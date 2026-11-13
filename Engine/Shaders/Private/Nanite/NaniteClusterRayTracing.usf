@@ -9,6 +9,7 @@
 
 #if NANITE_HIERARCHY_TRAVERSAL
 
+#	define NANITE_TRAVERSAL_REPORT_DROPPED_WORK 1
 #	include "NaniteHierarchyTraversal.ush"
 
 #endif
@@ -34,6 +35,10 @@
 #define NANITE_RAYTRACING_AS_CACHE_HIT_INDEX     ((~0U)-1U)
 #define NANITE_RAYTRACING_AS_SKIP_INDEX          ((~0U)-2U)
 #define NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX (NANITE_RAYTRACING_AS_SKIP_INDEX)
+
+// BLASRebuildFlags bits, one word per geometry at its base BLAS data index.
+#define NANITE_RAYTRACING_BLAS_REBUILD_BIT			1u	// Some request of the geometry missed the BLAS cache (see MarkBLASCacheMissesCS).
+#define NANITE_RAYTRACING_BLAS_DROPPED_WORK_BIT		2u	// A full traversal queue dropped part of the geometry's cuts, so its BLASes are incomplete.
 
 StructuredBuffer<FClusterStreamOutRequest> StreamOutRequests;
 uint NumStreamOutRequests;
@@ -172,9 +177,21 @@ uint GetAssemblyPartDataEnd(uint AssemblyPartDataOffset, uint NumAssemblyTransfo
 // Whether InitQueueCS seeds the geometry's cut traversal this frame: it's referenced and MarkBLASCacheMissesCS flagged its base BLAS for a rebuild.
 // ClearAssemblyPartStateCS must clear the assembly part state of exactly these geometries. A traversed geometry with stale claim bits
 // would seed none of its parts, and AllocateBLASCS would cache them as empty.
-bool ShouldTraverseGeometry(StructuredBuffer<uint> InReferenceErrors, ByteAddressBuffer InBLASRebuildFlags, uint RuntimeResourceID, uint BaseBLASDataIndex)
+template<typename TRebuildFlagsBuffer>
+bool ShouldTraverseGeometry(StructuredBuffer<uint> InReferenceErrors, TRebuildFlagsBuffer InBLASRebuildFlags, uint RuntimeResourceID, uint BaseBLASDataIndex)
 {
 	return IsGeometryReferenced(InReferenceErrors, RuntimeResourceID) && InBLASRebuildFlags.Load(BaseBLASDataIndex * 4u) != 0u;
+}
+
+// Flags a geometry whose cut traversal lost work to a full queue, so that AllocateBLASCS doesn't cache any of its BLASes.
+void MarkGeometryDroppedWork(RWByteAddressBuffer InOutBLASRebuildFlags, uint BaseBLASDataIndex)
+{
+	InOutBLASRebuildFlags.InterlockedOr(BaseBLASDataIndex * 4u, NANITE_RAYTRACING_BLAS_DROPPED_WORK_BIT);
+}
+
+bool HasGeometryDroppedWork(ByteAddressBuffer InBLASRebuildFlags, uint BaseBLASDataIndex)
+{
+	return (InBLASRebuildFlags.Load(BaseBLASDataIndex * 4u) & NANITE_RAYTRACING_BLAS_DROPPED_WORK_BIT) != 0u;
 }
 
 // Float bits of the error a request's BLAS is cut at, which is also its BLAS cache key.
@@ -205,6 +222,8 @@ RWByteAddressBuffer AssemblyPartData;
 // Seed count followed by one candidate node per claimed assembly part, consumed by PrepareAssemblyPartSeedsCS.
 RWByteAddressBuffer AssemblyPartSeeds;
 uint MaxAssemblyPartSeeds;
+
+RWByteAddressBuffer RWBLASRebuildFlags;
 
 // A part's cut is shared by all its present instances, so it uses the largest of their scales.
 // Final once pass 1's node levels are done, which is before pass 2 and ClusterCull read it.
@@ -379,6 +398,11 @@ struct FTraversalCallback
 	{
 	}
 
+	void OnDroppedWork()
+	{
+		MarkGeometryDroppedWork(RWBLASRebuildFlags, RequestData.BaseBLASDataIndex);
+	}
+
 	void StoreChildNode(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice)
 	{
 		FCandidateNodeRT Node;
@@ -519,7 +543,7 @@ void MarkBLASCacheMissesCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_G
 	if (!bCacheHit)
 	{
 		// Mark the base slot because the base request seeds the traversal in InitQueueCS.
-		RWBLASRebuildFlags.Store(RequestData.BaseBLASDataIndex * 4u, 1u);
+		RWBLASRebuildFlags.Store(RequestData.BaseBLASDataIndex * 4u, NANITE_RAYTRACING_BLAS_REBUILD_BIT);
 	}
 }
 
@@ -532,7 +556,7 @@ RWByteAddressBuffer Nodes;
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddressesBuffer;
 
 StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
-ByteAddressBuffer BLASRebuildFlags;
+RWByteAddressBuffer RWBLASRebuildFlags;
 StructuredBuffer<uint> ReferenceErrors;
 RWByteAddressBuffer RWBLASData;
 
@@ -564,7 +588,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	}
 	// Use BaseBLASDataIndex in ShouldTraverseGeometry(...) since every request of a geometry must reach the same verdict,
 	// otherwise a part could reuse its cache entry while the base seeds a traversal that then emits clusters into it.
-	else if (!ShouldTraverseGeometry(ReferenceErrors, BLASRebuildFlags, RequestData.RuntimeResourceID, RequestData.BaseBLASDataIndex))
+	else if (!ShouldTraverseGeometry(ReferenceErrors, RWBLASRebuildFlags, RequestData.RuntimeResourceID, RequestData.BaseBLASDataIndex))
 	{
 		// Reuse: fill this BLAS from its OWN cache entry. No traversal or build needed.
 		const FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[RequestData.BLASDataIndex];
@@ -598,6 +622,10 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 				Node.RequestIndex = Index;
 				Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 				StoreCandidateNodeRT(Nodes, NodeOffset, Node);
+			}
+			else
+			{
+				MarkGeometryDroppedWork(RWBLASRebuildFlags, RequestData.BaseBLASDataIndex);
 			}
 		}
 	}
@@ -1054,6 +1082,7 @@ RWByteAddressBuffer RWResourceData;
 StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
 RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
 StructuredBuffer<uint> ReferenceErrors;
+ByteAddressBuffer BLASRebuildFlags;
 uint BLASCacheEnabled;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -1077,6 +1106,15 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	const FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[CacheIndex];
 
+	const bool bDroppedWork = HasGeometryDroppedWork(BLASRebuildFlags, RequestData.BaseBLASDataIndex);
+	if (BLASCacheEnabled && bDroppedWork)
+	{
+		// The traversal dropped some of this geometry's work, so its BLASes are incomplete. They are still used this frame but must not be cached.
+		// Zeroed metadata is always a miss (the CPU never issues UpdateSequenceId 0), so next frame the whole geometry is traversed again.
+		// The cache requests below leave each slot's allocation unchanged rather than resizing it to fit the incomplete build.
+		RWBLASCacheMetadata[CacheIndex] = (FNaniteRayTracingASCacheMetadata)0;
+	}
+
 	// Shared assembly part builds aren't what instances read. FillAssemblyTransformBLASDataCS accounts for the per-transform records instead.
 	BRANCH
 	if ((BuildIndex < NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX || BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX) && !IsSharedAssemblyPartRequest(RequestData))
@@ -1096,12 +1134,13 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			// No build for this BLAS so just store an empty cache request to release any bytes the slot holds. 
 			// This covers both an unreferenced geometry and a part that was rebuilt and emitted nothing, and neither should keep an allocation.
 			FNaniteRayTracingASCacheRequest CacheRequest = (FNaniteRayTracingASCacheRequest)0;
+			CacheRequest.Size = bDroppedWork ? NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP : 0u;
 			StoreElement(RWBLASCacheRequest, CacheIndex, CacheRequest);
 
-			// Reaching here with a referenced geometry means the cut ran and this part genuinely produced no clusters.
+			// Reaching here with a referenced geometry means the cut ran and this part genuinely produced no clusters, unless the queue dropped some.
 			// Once we confirm that the entry was released (CacheEntry.ByteSize == 0) we update the metadata so this is considered a cache hit next frame
 			// (othewise it would be treated as a miss every frame and cause the whole geometry to rebuld).
-			if (IsGeometryReferenced(ReferenceErrors, RequestData.RuntimeResourceID) && CacheEntry.ByteSize == 0)
+			if (!bDroppedWork && IsGeometryReferenced(ReferenceErrors, RequestData.RuntimeResourceID) && CacheEntry.ByteSize == 0)
 			{
 				FNaniteRayTracingASCacheMetadata CacheMetadata = (FNaniteRayTracingASCacheMetadata)0;
 				CacheMetadata.Key = GetRequestCutErrorUint(ReferenceErrors, RequestData);
@@ -1120,6 +1159,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			// No build for this BLAS so just store an empty cache request to release any bytes the slot holds.
 			// TODO: Figure out some estimate size for when build is not skipped
 			FNaniteRayTracingASCacheRequest CacheRequest = (FNaniteRayTracingASCacheRequest)0;
+			CacheRequest.Size = bDroppedWork ? NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP : 0u;
 			StoreElement(RWBLASCacheRequest, CacheIndex, CacheRequest);
 		}
 		StatsBufferInterlockedInc(NANITERT_STAT_BLAS_SKIPPED_COUNT);
@@ -1160,7 +1200,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		RWDstAddresses[MoveIndex] = FinalAddress;
 
 		// Confirm this slot is now built in the cache buffer
-		if (BLASCacheEnabled)
+		if (BLASCacheEnabled && !bDroppedWork)
 		{
 			FNaniteRayTracingASCacheMetadata CacheMetadata = (FNaniteRayTracingASCacheMetadata)0;
 			CacheMetadata.Key = GetRequestCutErrorUint(ReferenceErrors, RequestData);
@@ -1189,7 +1229,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	if (BLASCacheEnabled)
 	{
 		FNaniteRayTracingASCacheRequest CacheRequest;
-		CacheRequest.Size = BLASSize;
+		CacheRequest.Size = bDroppedWork ? NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP : BLASSize;
 		StoreElement(RWBLASCacheRequest, CacheIndex, CacheRequest);
 	}
 }
@@ -1245,28 +1285,62 @@ RWByteAddressBuffer Nodes;
 ByteAddressBuffer AssemblyPartSeeds;
 uint MaxAssemblyPartSeeds;
 
+RWByteAddressBuffer RWBLASRebuildFlags;
+
 // Restarts the node queue with the claimed assembly parts for the second traversal pass.
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void PrepareAssemblyPartSeedsCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
-	const uint NumSeeds = min(AssemblyPartSeeds.Load(0), min(MaxAssemblyPartSeeds, MaxNodes));
+	const uint NumClaimedSeeds = min(AssemblyPartSeeds.Load(0), MaxAssemblyPartSeeds);
+	const uint NumSeeds = min(NumClaimedSeeds, MaxNodes);
 
 	if (Index == 0)
 	{
+		// The cut traversal only uses pass index 0, so the other node total keeps the first pass's for TraversalFeedbackCS.
+		QueueState[0].NodeWriteTotal[1] = QueueState[0].NodeWriteTotal[0];
+
 		// The first pass's nodes are no longer needed. Its candidate clusters stay queued for the ClusterCull that follows both passes.
+		// The total counts every claimed seed so that it stays the requested demand. Seeds past MaxNodes already fill the queue, so nothing more is stored either way.
 		QueueState[0].NodeWriteOffset[0][0] = NumSeeds;
-		QueueState[0].NodeWriteTotal[0] = NumSeeds;
+		QueueState[0].NodeWriteTotal[0] = NumClaimedSeeds;
 	}
 
 	if (Index < NumSeeds)
 	{
 		Nodes.Store3(Index * GetCandidateNodeSizeRT(), AssemblyPartSeeds.Load3(4u + Index * GetCandidateNodeSizeRT()));
 	}
+	else if (Index < NumClaimedSeeds)
+	{
+		const FCandidateNodeRT Seed = UnpackCandidateNodeRT(uint4(AssemblyPartSeeds.Load3(4u + Index * GetCandidateNodeSizeRT()), 0u));
+		MarkGeometryDroppedWork(RWBLASRebuildFlags, CutRequests[Seed.RequestIndex].BaseBLASDataIndex);
+	}
 }
 
 #endif // PrepareAssemblyPartSeedsCS
+
+#ifdef TraversalFeedbackCS
+
+#include "../GPUMessaging.ush"
+
+uint StatusMessageId;
+
+[numthreads(1, 1, 1)]
+void TraversalFeedbackCS()
+{
+	// The allocators count requested work, including what didn't fit. NodeWriteTotal[1] holds the first pass's when there's a second (see PrepareAssemblyPartSeedsCS).
+	const uint PeakNodes = max(QueueState[0].NodeWriteTotal[0], QueueState[0].NodeWriteTotal[1]);
+	const uint PeakCandidateClusters = QueueState[0].TotalClusters;
+
+	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 4U);
+	GPUMessageWriteItem(Mw, PeakNodes);
+	GPUMessageWriteItem(Mw, MaxNodes);
+	GPUMessageWriteItem(Mw, PeakCandidateClusters);
+	GPUMessageWriteItem(Mw, MaxCandidateClusters);
+}
+
+#endif // TraversalFeedbackCS
 
 #ifdef FillAssemblyTransformBLASDataCS
 

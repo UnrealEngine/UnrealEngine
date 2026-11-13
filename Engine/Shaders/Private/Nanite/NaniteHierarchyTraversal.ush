@@ -35,6 +35,11 @@
 	#define NANITE_TRAVERSAL_OUTPUT_CLUSTERS 1
 #endif
 
+// A callback that defines this to 1 implements OnDroppedWork(), called when a full queue drops a child node or part of a cluster range.
+#ifndef NANITE_TRAVERSAL_REPORT_DROPPED_WORK
+	#define NANITE_TRAVERSAL_REPORT_DROPPED_WORK 0
+#endif
+
 #if NANITE_CULLING_SIMPLE
 	#define NANITE_CLUSTER_CULL_DISPATCH_SIZE NANITE_SIMPLE_CLUSTER_CULL_DISPATCH_SIZE
 #else
@@ -153,12 +158,12 @@ void NodeCull(uint GroupID, uint GroupIndex)
 
 		BRANCH
 #if NANITE_TRAVERSAL_OUTPUT_CLUSTERS
-		if (bOutput && FrontierSlice.bLeaf && MaxCandidateClusters != 0u)
+		if (bOutput && FrontierSlice.bLeaf)
 		{
 			uint CandidateRecordIndex;
 			uint ClusterStreamEnd;
-			uint StoredClusterCount;
-			if (AllocateCandidateClusterRange<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>(
+			uint StoredClusterCount = 0u;	// Stays 0 when there's no candidate cluster capacity.
+			if (MaxCandidateClusters != 0u && AllocateCandidateClusterRange<NANITE_PASS_INDEX, NANITE_CULLING_CLASS_INDEX>(
 				FrontierSlice.NumChildren,
 				CandidateRecordIndex,
 				ClusterStreamEnd,
@@ -178,6 +183,13 @@ void NodeCull(uint GroupID, uint GroupIndex)
 				}
 			#endif
 			}
+
+		#if NANITE_TRAVERSAL_REPORT_DROPPED_WORK
+			if (StoredClusterCount < FrontierSlice.NumChildren)
+			{
+				TraversalCallback.OnDroppedWork();
+			}
+		#endif
 		}
 		else
 #endif
@@ -192,6 +204,12 @@ void NodeCull(uint GroupID, uint GroupIndex)
 
 				TraversalCallback.StoreChildNode(CandidateNodeIndex, FrontierSlice);
 			}
+		#if NANITE_TRAVERSAL_REPORT_DROPPED_WORK
+			else
+			{
+				TraversalCallback.OnDroppedWork();
+			}
+		#endif
 		}
 	}
 

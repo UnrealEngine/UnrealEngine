@@ -767,7 +767,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddressesBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASClusterCounts)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
@@ -865,6 +865,8 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AssemblyPartData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AssemblyPartSeeds)
 			SHADER_PARAMETER(uint32, MaxAssemblyPartSeeds)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
@@ -943,6 +945,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWResourceData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingASCacheMetadata>, RWBLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
@@ -998,6 +1001,9 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyPartSeeds)
 			SHADER_PARAMETER(uint32, MaxAssemblyPartSeeds)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
 		END_SHADER_PARAMETER_STRUCT()
 
 		static const uint32 ThreadGroupSize = 64;
@@ -1138,6 +1144,43 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingAppendInstancesFeedbackCS, "/Engine/Private/Nanite/NaniteRayTracingInstances.usf", "NaniteRayTracingAppendInstancesFeedbackCS", SF_Compute);
 
+	// Tracks the worst overflow of a GPU budget seen recently.
+	// Several samples can arrive per frame, so keep track of overflow rather than keeping the latest sample,
+	// otherwise a sample that fits could overwrite one that overflowed in the same frame.
+	struct FNaniteRayTracingOverflowState
+	{
+		double LatestOverflowTime = -MAX_dbl;
+		uint32 LatestOverflowPeak = 0;
+		uint32 LatestCapacity = 0;
+		uint32 HighWaterMark = 0;
+		uint32 HighWaterMarkCapacity = 0;
+
+		// Returns true when this sample raises the overflow high water mark, ie. it is worth logging once.
+		bool Update(const uint32 AllocatedEntries, const uint32 MaxEntries)
+		{
+			// A budget change starts a new high water mark, so an overflow under a lower budget is logged even below an earlier peak.
+			if (MaxEntries != HighWaterMarkCapacity)
+			{
+				HighWaterMark = 0;
+				HighWaterMarkCapacity = MaxEntries;
+			}
+
+			bool bNewHighWaterMark = false;
+
+			if (AllocatedEntries > MaxEntries)
+			{
+				LatestOverflowTime = FPlatformTime::Seconds();
+				LatestOverflowPeak = AllocatedEntries;
+				LatestCapacity = MaxEntries;
+				bNewHighWaterMark = AllocatedEntries > HighWaterMark;
+			}
+
+			HighWaterMark = FMath::Max(HighWaterMark, AllocatedEntries);
+
+			return bNewHighWaterMark;
+		}
+	};
+
 	class FNaniteRayTracingAppendInstancesFeedbackStatus : public FRenderResource
 	{
 	public:
@@ -1149,50 +1192,14 @@ namespace Nanite
 	private:
 		static constexpr double OverflowWarningSeconds = 2.0;
 
-		// Tracks the worst append instance overflow seen recently. 
-		// One sample arrives per layer/view instance buffer build, so keep track of overflow rather than keeping the lastest sample
-		// otherwise a layer that fits could overwrite a layer that overflowed in the same frame.
-		struct FOverflowState
-		{
-			double LatestOverflowTime = -MAX_dbl;
-			uint32 LatestOverflowPeak = 0;
-			uint32 LatestCapacity = 0;
-			uint32 HighWaterMark = 0;
-			uint32 HighWaterMarkCapacity = 0;
-
-			// Returns true when this sample raises the overflow high water mark, ie. it is worth logging once.
-			bool Update(const uint32 AllocatedEntries, const uint32 MaxEntries)
-			{
-				// A budget change starts a new high water mark, so an overflow under a lower budget is logged even below an earlier peak.
-				if (MaxEntries != HighWaterMarkCapacity)
-				{
-					HighWaterMark = 0;
-					HighWaterMarkCapacity = MaxEntries;
-				}
-
-				bool bNewHighWaterMark = false;
-
-				if (AllocatedEntries > MaxEntries)
-				{
-					LatestOverflowTime = FPlatformTime::Seconds();
-					LatestOverflowPeak = AllocatedEntries;
-					LatestCapacity = MaxEntries;
-					bNewHighWaterMark = AllocatedEntries > HighWaterMark;
-				}
-
-				HighWaterMark = FMath::Max(HighWaterMark, AllocatedEntries);
-
-				return bNewHighWaterMark;
-			}
-		};
-
 		GPUMessage::FSocket StatusFeedbackSocket;
 		FDelegateHandle ScreenMessageDelegate;
 
-		FOverflowState OverflowState;
+		// One sample arrives per layer/view instance buffer build.
+		FNaniteRayTracingOverflowState OverflowState;
 
 		// Assembly instance runs share the append budget but can overflow on their own (each visible assembly instance needs at least one run).
-		FOverflowState RunOverflowState;
+		FNaniteRayTracingOverflowState RunOverflowState;
 
 		// Messages are received on the render thread while the on screen message delegate is broadcast from the game thread.
 		FCriticalSection OverflowStateSection;
@@ -1290,6 +1297,123 @@ namespace Nanite
 
 		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAppendInstancesFeedbackCS>(PermutationVector);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AppendInstancesFeedback"), ComputePassFlags, ComputeShader, PassParameters, FIntVector(1, 1, 1));
+	}
+
+	class FNaniteRayTracingTraversalFeedbackCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingTraversalFeedbackCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingTraversalFeedbackCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
+
+			SHADER_PARAMETER_STRUCT_INCLUDE(GPUMessage::FParameters, GPUMessageParams)
+			SHADER_PARAMETER(uint32, StatusMessageId)
+		END_SHADER_PARAMETER_STRUCT()
+
+		using FPermutationDomain = TShaderPermutationDomain<>;
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingTraversalFeedbackCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "TraversalFeedbackCS", SF_Compute);
+
+	// Reports overflow of the node and candidate cluster queues shared by the BLAS cut traversal. Geometries that lost work aren't cached (see AllocateBLASCS),
+	// so a persistent overflow rebuilds them every frame.
+	class FNaniteRayTracingTraversalFeedbackStatus : public FRenderResource
+	{
+	public:
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+		virtual void ReleaseRHI() override;
+
+		uint32 GetStatusMessageId() const { return StatusFeedbackSocket.GetMessageId().GetIndex(); }
+
+	private:
+		static constexpr double OverflowWarningSeconds = 2.0;
+
+		GPUMessage::FSocket StatusFeedbackSocket;
+		FDelegateHandle ScreenMessageDelegate;
+
+		FNaniteRayTracingOverflowState NodeOverflowState;
+		FNaniteRayTracingOverflowState CandidateClusterOverflowState;
+
+		// Messages are received on the render thread while the on screen message delegate is broadcast from the game thread.
+		FCriticalSection OverflowStateSection;
+	};
+
+	TGlobalResource<FNaniteRayTracingTraversalFeedbackStatus> GNaniteRayTracingTraversalFeedbackStatus;
+
+	void FNaniteRayTracingTraversalFeedbackStatus::InitRHI(FRHICommandListBase& RHICmdList)
+	{
+		if (!ScreenMessageDelegate.IsValid())
+		{
+			// WARNING: FCoreDelegates::OnGetOnScreenMessages is invoked from the Game Thread! See FNaniteRayTracingAppendInstancesFeedbackStatus::InitRHI.
+			ScreenMessageDelegate = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages)
+				{
+					const double CurrentTime = FPlatformTime::Seconds();
+
+					FScopeLock Lock(&OverflowStateSection);
+
+					if (CurrentTime - NodeOverflowState.LatestOverflowTime < OverflowWarningSeconds)
+					{
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(
+							TEXT("Nanite ray tracing BLAS cut node queue overflow detected: %u / %u (high water mark %u), ")
+							TEXT("increase 'r.Nanite.MaxNodes' to prevent potential visual artifacts and repeated BLAS rebuilds."),
+							NodeOverflowState.LatestOverflowPeak, NodeOverflowState.LatestCapacity, NodeOverflowState.HighWaterMark)));
+					}
+
+					if (CurrentTime - CandidateClusterOverflowState.LatestOverflowTime < OverflowWarningSeconds)
+					{
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(
+							TEXT("Nanite ray tracing BLAS cut candidate cluster queue overflow detected: %u / %u (high water mark %u), ")
+							TEXT("increase 'r.Nanite.MaxCandidateClusters' to prevent potential visual artifacts and repeated BLAS rebuilds."),
+							CandidateClusterOverflowState.LatestOverflowPeak, CandidateClusterOverflowState.LatestCapacity, CandidateClusterOverflowState.HighWaterMark)));
+					}
+				});
+		}
+
+		StatusFeedbackSocket = GPUMessage::RegisterHandler(TEXT("NaniteRayTracing.TraversalFeedback"),
+			[this](GPUMessage::FReader Message)
+			{
+				const uint32 PeakNodes = Message.Read<uint32>(0);
+				const uint32 MaxNodes = Message.Read<uint32>(0);
+				const uint32 PeakCandidateClusters = Message.Read<uint32>(0);
+				const uint32 MaxCandidateClusters = Message.Read<uint32>(0);
+
+				bool bNewNodeHighWaterMark = false;
+				bool bNewCandidateClusterHighWaterMark = false;
+				{
+					FScopeLock Lock(&OverflowStateSection);
+					bNewNodeHighWaterMark = NodeOverflowState.Update(PeakNodes, MaxNodes);
+					bNewCandidateClusterHighWaterMark = CandidateClusterOverflowState.Update(PeakCandidateClusters, MaxCandidateClusters);
+				}
+
+				if (bNewNodeHighWaterMark)
+				{
+					UE_LOGF(LogRenderer, Warning, "Nanite ray tracing BLAS cut node queue overflow (%u / %u). Affected geometries are incomplete and not cached, so they rebuild until their cuts fit. Increase r.Nanite.MaxNodes to prevent potential visual artifacts.", PeakNodes, MaxNodes);
+				}
+
+				if (bNewCandidateClusterHighWaterMark)
+				{
+					UE_LOGF(LogRenderer, Warning, "Nanite ray tracing BLAS cut candidate cluster queue overflow (%u / %u). Affected geometries are incomplete and not cached, so they rebuild until their cuts fit. Increase r.Nanite.MaxCandidateClusters to prevent potential visual artifacts.", PeakCandidateClusters, MaxCandidateClusters);
+				}
+			});
+	}
+
+	void FNaniteRayTracingTraversalFeedbackStatus::ReleaseRHI()
+	{
+		StatusFeedbackSocket.Reset();
+
+		FCoreDelegates::OnGetOnScreenMessages.Remove(ScreenMessageDelegate);
+		ScreenMessageDelegate.Reset();
+	}
+
+	static void NaniteRayTracingTraversalFeedback(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const FRayTracingQueueParameters& QueueParameters)
+	{
+		FNaniteRayTracingTraversalFeedbackCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingTraversalFeedbackCS::FParameters>();
+		PassParameters->QueueParameters = QueueParameters;
+		PassParameters->GPUMessageParams = GPUMessage::GetShaderParameters(GraphBuilder);
+		PassParameters->StatusMessageId = GNaniteRayTracingTraversalFeedbackStatus.GetStatusMessageId();
+
+		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingTraversalFeedbackCS>();
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::TraversalFeedback"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
 	}
 
 #endif // !UE_BUILD_SHIPPING
@@ -4566,7 +4690,7 @@ namespace Nanite
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 			PassParameters->RWBLASClusterCounts = GraphBuilder.CreateUAV(BLASClusterCountBuffer);
 
-			PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
+			PassParameters->RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
 
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
 
@@ -4607,6 +4731,8 @@ namespace Nanite
 			SharedParameters.AssemblyPartData = GraphBuilder.CreateUAV(AssemblyPartDataRDG);
 			SharedParameters.AssemblyPartSeeds = GraphBuilder.CreateUAV(AssemblyPartSeedsRDG);
 			SharedParameters.MaxAssemblyPartSeeds = TotalSharedAssemblyParts;
+
+			SharedParameters.RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
 
 			ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
@@ -4663,6 +4789,8 @@ namespace Nanite
 					PassParameters->QueueParameters = QueueParameters;
 					PassParameters->AssemblyPartSeeds = GraphBuilder.CreateSRV(AssemblyPartSeedsRDG);
 					PassParameters->MaxAssemblyPartSeeds = TotalSharedAssemblyParts;
+					PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+					PassParameters->RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
 
 					auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingPrepareAssemblyPartSeedsCS>();
 
@@ -4698,6 +4826,10 @@ namespace Nanite
 					0
 				);
 			}
+
+#if !UE_BUILD_SHIPPING
+			NaniteRayTracingTraversalFeedback(GraphBuilder, ShaderMap, QueueParameters);
+#endif
 		}
 
 		EnqueueBLASClusterCountReadback(GraphBuilder, BLASClusterCountBuffer, MoveTemp(ReadbackRequests));
@@ -4791,6 +4923,7 @@ namespace Nanite
 				PassParameters->RWBLASCacheRequest = GraphBuilder.CreateUAV(BLASCacheRequestBuffer);
 				PassParameters->RWBLASCacheMetadata = GraphBuilder.CreateUAV(BLASCacheMetadataBufferRDG);
 				PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
+				PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
 				PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 
 				FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;

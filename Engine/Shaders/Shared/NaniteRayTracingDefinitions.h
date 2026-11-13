@@ -237,9 +237,13 @@ struct FStreamingTraversalRequest
 	UINT32_TYPE AssemblyTransformOffset;
 };
 
+// Cache request size that leaves the slot's allocation as the CPU currently holds it. Requests are processed several frames after the GPU writes them,
+// so echoing the size seen in the allocation table could undo a newer request. Never a valid size since sizes are multiples of the AS alignment.
+#define NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP 0xFFFFFFFFu
+
 struct FNaniteRayTracingASCacheRequest
 {
-	UINT32_TYPE Size;
+	UINT32_TYPE Size;	// Bytes to allocate, 0 to release, or NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP
 };
 
 struct FNaniteRayTracingASCacheEntry

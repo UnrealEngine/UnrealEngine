@@ -143,6 +143,12 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 		const FNaniteRayTracingASCacheRequest Request = Requests[CacheIndex];
 		FNaniteRayTracingASCacheEntry& Entry = CachedASes[CacheIndex];
 
+		// The GPU didn't want this slot resized, so leave whatever an earlier request made of it.
+		if (Request.Size == NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP)
+		{
+			continue;
+		}
+
 		// NOTE: The CPU side is only concerned with allocation.
 		if (Entry.ByteSize != 0)
 		{
@@ -168,7 +174,7 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 		FNaniteRayTracingASCacheEntry& Entry = CachedASes[CacheIndex];
 
 		// Allocate if there is an active request and the slot is empty
-		if (Entry.ByteSize == 0 && Request.Size != 0)
+		if (Entry.ByteSize == 0 && Request.Size != 0 && Request.Size != NANITE_RAYTRACING_AS_CACHE_REQUEST_KEEP)
 		{
 			check((Request.Size % GRHIGlobals.RayTracing.AccelerationStructureAlignment) == 0);
 			const int32 AllocOffset = Allocator.Allocate(Request.Size);
