@@ -56,7 +56,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtLargeWorldCoordinatesRealProperty? LargeWorldCoordinatesRealProperty(UhtPropertyResolveArgs args)
 		{
-			if (!args.PropertySettings.Outer.HeaderFile.IsNoExportTypes)
+			if (!args.PropertySettings.Outer.IsNoExportType)
 			{
 				args.TokenReader.LogError("FLargeWorldCoordinatesReal is intended for LWC support only and should not be used outside of NoExportTypes.h");
 			}

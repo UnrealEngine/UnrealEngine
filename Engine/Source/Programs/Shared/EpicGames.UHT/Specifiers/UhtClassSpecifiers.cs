@@ -338,7 +338,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
 		private static void InterfaceSpecifier(UhtSpecifierContext specifierContext)
 		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
+			if (!specifierContext.Type.IsNoExportType)
 			{
 				specifierContext.MessageSite.LogError("The 'Interface' class specifier is only valid in the NoExportTypes.h file");
 			}

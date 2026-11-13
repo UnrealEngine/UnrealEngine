@@ -2520,7 +2520,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// In the original UHT, we don't export IInterface (it wasn't even in the header file)
-			if (HeaderFile.IsNoExportTypes && SourceName == "IInterface")
+			if (IsNoExportType && SourceName == "IInterface")
 			{
 				return;
 			}

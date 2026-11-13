@@ -920,7 +920,7 @@ static class UhtCodeGeneratorTypeExtensions
 					UhtClass? superClass = classObj.SuperClass;
 					if (superClass != null)
 					{
-						if (!superClass.HeaderFile.IsNoExportTypes)
+						if (!superClass.IsNoExportType)
 						{
 							superClassObjectInitializerConstructorDeclared = superClass.ConstructorType == UhtConstructorType.ObjectInitializer;
 						}

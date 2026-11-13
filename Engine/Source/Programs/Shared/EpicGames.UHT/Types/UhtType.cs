@@ -612,6 +612,12 @@ namespace EpicGames.UHT.Types
 		public UhtHeaderFile HeaderFile => _headerFile ?? throw new UhtIceException("Attempt to fetch the header file for a type that isn't associated with a header");
 
 		/// <summary>
+		/// Return true if this type was declared in the "NoExportTypes.h" header file
+		/// </summary>
+		[JsonIgnore]
+		public bool IsNoExportType => _headerFile != null && _headerFile.IsNoExportTypes;
+
+		/// <summary>
 		/// Every type in a session is assigned a unique, non-zero id.
 		/// </summary>
 		[JsonIgnore]

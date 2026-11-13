@@ -41,7 +41,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void HasDefaultsSpecifier(UhtSpecifierContext specifierContext)
 		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
+			if (!specifierContext.Type.IsNoExportType)
 			{
 				specifierContext.MessageSite.LogError("The 'HasDefaults' struct specifier is only valid in the NoExportTypes.h file");
 			}
@@ -52,7 +52,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void HasNoOpConstructorSpecifier(UhtSpecifierContext specifierContext)
 		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
+			if (!specifierContext.Type.IsNoExportType)
 			{
 				specifierContext.MessageSite.LogError("The 'HasNoOpConstructor' struct specifier is only valid in the NoExportTypes.h file");
 			}
@@ -63,7 +63,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void IsAlwaysAccessibleSpecifier(UhtSpecifierContext specifierContext)
 		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
+			if (!specifierContext.Type.IsNoExportType)
 			{
 				specifierContext.MessageSite.LogError("The 'IsAlwaysAccessible' struct specifier is only valid in the NoExportTypes.h file");
 			}
@@ -74,7 +74,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void IsCoreTypeSpecifier(UhtSpecifierContext specifierContext)
 		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
+			if (!specifierContext.Type.IsNoExportType)
 			{
 				specifierContext.MessageSite.LogError("The 'IsCoreType' struct specifier is only valid in the NoExportTypes.h file");
 			}
