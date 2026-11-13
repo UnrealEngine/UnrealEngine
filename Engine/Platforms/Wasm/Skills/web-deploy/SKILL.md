@@ -28,8 +28,13 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
 
 ## 1. Preflight
 
-1. emscripten 6.0.10: `WASM_EMSDK_ROOT` (or `EMSDK`) points at an activated emsdk. Without it, stop and ask the user to
-   install it (`emsdk install 6.0.10`, `emsdk activate 6.0.10`).
+1. emscripten 6.0.10 (emsdk). With AutoSDK (`UE_SDKS_ROOT` set, `Host<OS>/Wasm/6.0.10` synced under it) there is nothing
+   to set: leave `WASM_EMSDK_ROOT` and `EMSDK` unset (either one turns the AutoSDK emsdk off; a stale `EMSDK` from another
+   emsdk is the usual trap, `Docs/GettingStarted.md`, Install emscripten). Without AutoSDK, `WASM_EMSDK_ROOT` names an emsdk
+   with 6.0.10 installed and activated. Check: `Engine\Build\BatchFiles\RunUBT.bat -Mode=ValidatePlatforms -Platforms=Wasm`
+   prints `##PlatformValidate: Wasm VALID`. Only when neither AutoSDK nor `WASM_EMSDK_ROOT` gives one (`Wasm INVALID`),
+   stop and ask the user to sync the AutoSDK folder or install emsdk (`emsdk install 6.0.10`, `emsdk activate 6.0.10`, then
+   set `WASM_EMSDK_ROOT`).
 2. The project: an existing `.uproject`, or a new one from a stock template (the New Project dialog's result, made
    headless). A C++ template (TP_ThirdPerson, TP_FirstPerson, TP_TopDown, ...) gives a code project, the route for a web
    game: build its `<Name>Editor Win64 Development` and `<Name> Wasm <Config>` targets (or let `BuildCookRun -build` do it)
@@ -47,10 +52,13 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    C++ Class in the editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is
    a content-only project. ...`), and the editor's Platforms menu greys out Wasm, giving the same reason as the tooltip. So
    prefer a C++ template.
-3. Plugins the web cannot run: editor AI toolsets (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash an Wasm cook;
-   `OnlineSubsystemUtils` (enabled by default) and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32
-   and wasm64), but online subsystems do not run in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in
-   the `.uproject` (`--web-ready` does it).
+3. Editor AI plugins, what is tested: the stock Third Person project with `AIAssistant` and `ToolsetRegistry` on cooked for
+   Wasm on RC2 (UE-410387 J1), and so did the QFE default with `AllToolsets` on. On Dev-Release-5.9 a Third Person project
+   with `AIAssistant` and `ToolsetRegistry` on also cooked for Wasm, and one whose `.uproject` turns `AllToolsets` on stopped
+   the cook with "Asset manager settings do not include a rule for assets of type GameFeatureData" (what to do:
+   `Docs/GettingStarted.md`, Make a project). Plugins the web cannot run: `OnlineSubsystemUtils` (enabled by default) and
+   `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32 and wasm64), but online subsystems do not run
+   in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in the `.uproject` (`--web-ready` does it).
 4. A Blueprint-only project that enables a plugin the engine does not enable by default (the stock templates do, for example
    `GameplayStateTree`) cannot run on the engine's prebuilt `UnrealGame`: it needs its own game target, which UnrealBuildTool
    makes as a temporary target named after the project. `BuildCookRun -build` (step 3) builds it; if you build steps yourself,
@@ -70,7 +78,10 @@ StartMode=Click            ; the click is the gesture browsers need for sound an
 MobileDevices=Warn
 ```
 
-Every key: `Docs/PageContract.md`. Renderer tiers and how the page picks one: `Docs/Performance.md`.
+Every key, with its default: `Engine/Platforms/Wasm/Source/Developer/WasmTargetPlatform/Public/WasmTargetSettings.h`; the
+common ones, `StartMode` among them: `Docs/GettingStarted.md` (section 3, Settings first). `StartMode=Click` does not hold
+the load: the game downloads, starts and loads its level behind the cover, and the click only lifts it. The page `<meta>`
+tags the keys become: `Docs/PageContract.md`. Renderer tiers and how the page picks one: `Docs/Performance.md`.
 
 ## 3. Package
 
@@ -106,10 +117,9 @@ Pass when `result.json` says `pass: true` (READY reached) and the console has no
 each load's `result.json`: READY = `markers_s.ready` (seconds since navigation start; `ready_s` is the harness's own clock and
 includes the browser start), download before READY = `bytes.before_ready` (bytes; a cold load unless `--profile warm`; not
 measured with `--url`), errors = `counters.webgpu_errors`. The tier that ran is `result.json` `tier.ran` (`forward`, `deferred` or `desktop`, from
-the RHI's `WebGPU tier:` line). A Shipping or Test page without logging prints no tier line, so `tier.ran` is null and
-`--expect-tier` fails every load there: confirm tiers on a Development stage of the same project (step 3 with
-`-clientconfig=Development`) and report its `tier.ran`. `--expect-tier <tier>`
-with `--query tier=<tier>` fails a load on which another tier ran.
+the RHI's `WebGPU tier:` line, which every configuration prints, Shipping and Test included, so `tier.ran` is filled on the
+Shipping stage too). `--expect-tier <tier>`
+with `--query tier=<tier>` fails a load on which another tier ran, or on which no tier line was printed.
 A Shipping or Test page drops UE arguments from the link (console: `PAGE ARGS dropped ...`): `boot` still measures READY and
 bytes, but frame numbers (`idle`, `perf`) need a Development stage (or the `QueryArgs=all` setting). A project fixture adds input steps
 (`"page": ["--input-anchor", "READY", "--input", "1:click=960,540;2.5:down=KeyW;5:up=KeyW;5.6:key=Space;6:shot=jump"]`).
@@ -146,4 +156,4 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://<host>/
 ## Report
 
 Give the user: the stage folder, `check_stage.py`'s verdict, the boot result (READY = `markers_s.ready` from the stage you built) and the tier
-that ran per load (`result.json` `tier.ran`, from a Development stage of the same project), the download before READY (`bytes.before_ready`), the deploy plan's folder and anything it blocked on, and the next step that needs them.
+that ran per load (`result.json` `tier.ran`), the download before READY (`bytes.before_ready`), the deploy plan's folder and anything it blocked on, and the next step that needs them.
