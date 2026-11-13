@@ -57,7 +57,10 @@ python ...\webrun.py verify --stage <copy of the stage>
 python ...\selftest\selftest.py
 ```
 
-Exit code: 0 when every measured load passed, else the failing load's `exit_code`; 2 for a setup error of the tool.
+Exit code: 0 when every measured load passed, else the failing load's `exit_code`; 2 for a setup error of the tool, or
+when `run_page.py` refused the load (its exit 2, e.g. an argument it does not take): that load has no `result.json`, and
+`webrun.json` carries `run_page.py`'s message (`setup_error`, `run_page_stderr`). A load whose result cannot be built
+fails with `run_page.py`'s exit code (else 1) and the error as a reason (`result_error`), not a traceback.
 
 ## Fixtures
 

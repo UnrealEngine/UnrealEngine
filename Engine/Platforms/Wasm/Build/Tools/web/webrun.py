@@ -33,12 +33,15 @@ warm, <out>/cold and <out>/warm for a pair. Its last line per load is the brief.
   -WebRelay and -tracehost (and -trace=cpu,gpu,frame,log,bookmark unless --args has -trace=), and the stream lands in
   <load dir>/session.utrace.gz (gunzip it and open it in Unreal Insights), or goes to --trace-server (a trace server).
 Exit code: 0 when every measured load passed, else the first failing load's exit_code (1 error, 3 crash, 124 timeout);
-2 on a setup error of this tool.
+2 on a setup error of this tool, or when run_page.py refused the load (its exit 2): then the load has no result.json, and
+webrun.json carries run_page.py's message (setup_error, run_page_stderr). A load whose result cannot be built fails with
+run_page.py's exit code (else 1) and the error as a reason (result_error).
 """
 
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime
 import hashlib
 import json
@@ -363,12 +366,40 @@ LOAD_FILES = ("console.log", "console.log.gz", "result.json", "load.json", "brow
               "webrun.json", "final.png", "serve.err", "session.utrace.gz", "insights.json", "relay.jsonl")
 
 
-def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path | None, saved: str) -> dict:
-    out.mkdir(parents=True, exist_ok=True)
+def clear_load(out: Path) -> None:
+    """Remove what a load leaves in its folder (but its browser profile)."""
     for name in LOAD_FILES:
         (out / name).unlink(missing_ok=True)
     for folder in ("opfs", "video"):
         shutil.rmtree(out / folder, ignore_errors=True)
+
+
+def for_stream(text: str, stream) -> str:
+    """text with what the stream's encoding cannot write as backslash escapes, so printing it cannot raise."""
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    try:
+        return text.encode(encoding, errors="backslashreplace").decode(encoding, errors="replace")
+    except LookupError:   # an encoding name codecs does not know: ASCII is safe anywhere
+        return text.encode("ascii", errors="backslashreplace").decode("ascii")
+
+
+def unbuilt_result(out: Path, code: int, error: Exception) -> dict:
+    """A load whose result result_v1 cannot build: a failed load, never a pass. It keeps run_page.py's own result.json keys
+    (its never-pass fallback when its build failed too) and takes its exit code: that result's, else run_page.py's, else 1."""
+    try:
+        raw = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    why = f"the load's result could not be built ({type(error).__name__}: {error})"
+    exit_code = next((c for c in (raw.get("exit_code"), code) if isinstance(c, int) and c != M.EXIT_OK), M.EXIT_ERROR)
+    return {**raw, "pass": False, "exit_code": exit_code, "reasons": [*(raw.get("reasons") or []), why],
+            "warnings": list(raw.get("warnings") or []), "result_error": why}
+
+
+def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path | None, saved: str) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    clear_load(out)
     port = args.port or free_port()
     log = out / "serve.jsonl"
     log.unlink(missing_ok=True)
@@ -499,10 +530,33 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
                      "--settle-max", str(args.cold_settle_max if args.cold_settle_max else 180)]
         restore = set_affinity(args.cpus)
         try:
-            child = subprocess.Popen(page)
+            # stderr still reaches the console as it comes; its tail is kept for a refused run (exit 2), which says why there
+            # only. A piped child writes its locale's code page, so it is asked for UTF-8: its bytes are then known, and they
+            # are decoded and written as text in this process's own stderr encoding
+            child = subprocess.Popen(page, stderr=subprocess.PIPE, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         finally:
             restore()
+        stderr_tail = collections.deque(maxlen=40)
+
+        def tee_stderr():
+            for line in child.stderr:
+                stderr_tail.append(line)
+                text = line.decode("utf-8", errors="backslashreplace")
+                if text.endswith("\r\n"):
+                    text = text[:-2] + "\n"   # the text stream writes its own line ending
+                try:
+                    sys.stderr.write(for_stream(text, sys.stderr))
+                    sys.stderr.flush()
+                except (OSError, ValueError):
+                    pass   # keep draining the pipe, or run_page.py could block on a full one
+
+        tee = threading.Thread(target=tee_stderr, daemon=True)
+        tee.start()
         code = child.wait()
+        # a refusal comes before the browser, so nothing else holds the pipe: read it to its end for the whole message. Otherwise
+        # a process run_page.py left behind may still hold it, so do not wait long
+        refused = code == M.EXIT_SETUP and not (out / "result.json").is_file()
+        tee.join(None if refused else 10)
     finally:
         try:
             if server is not None:
@@ -516,10 +570,22 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
                 stop_process(relay)
                 (out / "insights.json").write_text(json.dumps(insights, indent=1), encoding="utf-8")
                 print(f"webrun insights: {json.dumps(insights)}", flush=True)
+    if refused:
+        # run_page.py refused the run before it opened the page (bad arguments): a harness setup error, not a game result
+        # (bytes that are not UTF-8, such as a non-ASCII option in a legacy code page, are kept as \x.. escapes, not guessed at)
+        text = b"".join(stderr_tail).decode("utf-8", errors="backslashreplace").strip()
+        message = next((line for line in reversed(text.splitlines()) if line.strip()), "no message")
+        print(for_stream(f"webrun {out.name}: SETUP({M.EXIT_SETUP}) run_page.py refused the run: {message}", sys.stdout),
+              flush=True)
+        return {"pass": False, "exit_code": M.EXIT_SETUP, "run_page_exit": code, "setup_error": message,
+                "run_page_stderr": text, "reasons": [f"run_page.py refused the run: {message}"]}
     if server is not None:
         subprocess.call([sys.executable, str(HERE / "load_report.py"), "--serve-log", str(log), "--run", str(out), "--stage",
                          str(args.stage), "--json", str(out / "load.json")], stdout=subprocess.DEVNULL)
-    result = result_v1.build(out, context=context, fixture=context["fixture"])
+    try:
+        result = result_v1.build(out, context=context, fixture=context["fixture"])
+    except Exception as error:   # noqa: BLE001 (a result that cannot be built is a failed load, not a traceback)
+        result = unbuilt_result(out, code, error)
     if args.headless and fixture.get("frames"):
         result["warnings"].append("headless: requestAnimationFrame runs at about 15 Hz, so the frame numbers do not count")
     result["run_page_exit"] = code
@@ -612,14 +678,26 @@ def finish(args, fixture: dict, out: Path, context: dict, saved: str) -> int:
             args, fixture, first, {**context, "profile": "cold" if args.profile == "pair" else "prime"}, None, saved)
         second = out / "warm" if args.profile == "pair" else out
         shutil.rmtree(second / "profile", ignore_errors=True)
-        if not (first / "profile").is_dir():
-            raise SetupError(f"the first load left no Chrome profile in {first} (see its console.log): no warm load")
-        shutil.copytree(first / "profile", second / "profile", ignore=shutil.ignore_patterns("Singleton*", "*.lock"))
-        results["warm"] = one_load(args, fixture, second, {**context, "profile": "warm"}, second / "profile", saved)
-    measured = {k: v for k, v in results.items() if k != "prime"}
+        if any("setup_error" in r for r in results.values()):
+            clear_load(second)   # a refused first load: no warm load, and nothing of an earlier run's warm load in its folder
+            for name in ("context.json", "serve.jsonl"):
+                (second / name).unlink(missing_ok=True)
+        else:
+            if not (first / "profile").is_dir():
+                raise SetupError(f"the first load left no Chrome profile in {first} (see its console.log): no warm load")
+            shutil.copytree(first / "profile", second / "profile", ignore=shutil.ignore_patterns("Singleton*", "*.lock"))
+            results["warm"] = one_load(args, fixture, second, {**context, "profile": "warm"}, second / "profile", saved)
+    # a load run_page.py refused has no game result: its entry carries run_page.py's message instead of a brief
     (out / "webrun.json").write_text(json.dumps({k: {"pass": v["pass"], "exit_code": v.get("exit_code"), "reasons": v["reasons"],
-                                                     "brief": result_v1.brief(v)} for k, v in results.items()}, indent=1),
+                                                     **({"setup_error": v["setup_error"], "run_page_stderr": v["run_page_stderr"]}
+                                                        if "setup_error" in v else {"brief": result_v1.brief(v)})}
+                                                 for k, v in results.items()}, indent=1),
                                      encoding="utf-8")
+    error = next((v["setup_error"] for v in results.values() if "setup_error" in v), None)
+    if error is not None:
+        print(for_stream(f"webrun: setup error: run_page.py refused the run: {error}", sys.stderr), file=sys.stderr)
+        return M.EXIT_SETUP
+    measured = {k: v for k, v in results.items() if k != "prime"}
     failing = [r for r in measured.values() if not r["pass"]]
     return int(failing[0].get("exit_code") or M.EXIT_ERROR) if failing else 0
 
