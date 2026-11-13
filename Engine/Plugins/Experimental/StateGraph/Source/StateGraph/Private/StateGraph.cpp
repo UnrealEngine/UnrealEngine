@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Modules/ModuleManager.h"
 
 #include <atomic>
@@ -58,7 +59,7 @@ public:
 	/** Snapshots every StateGraph.* section. Runs at module startup in game; low level tests create GConfig later, so Find also runs it on first use. */
 	void Initialize()
 	{
-		FWriteScopeLock Lock(SectionsLock);
+		UE::TWriteScopeLock Lock(SectionsLock);
 		if (bInitialized.load(std::memory_order_acquire))
 		{
 			return;
@@ -83,7 +84,7 @@ public:
 		ConfigSectionsChangedDelegate.Reset();
 		bRegistered.store(false);
 
-		FWriteScopeLock Lock(SectionsLock);
+		UE::TWriteScopeLock Lock(SectionsLock);
 		Sections.Empty();
 		bInitialized.store(false, std::memory_order_release);
 	}
@@ -101,7 +102,7 @@ public:
 			Initialize();
 		}
 
-		FReadScopeLock Lock(SectionsLock);
+		UE::TReadScopeLock Lock(SectionsLock);
 		const FSectionSettings* Settings = Sections.Find(SectionName);
 		return Settings ? *Settings : FSectionSettings();
 	}
@@ -110,7 +111,7 @@ public:
 	void Refresh(const FString& SectionName)
 	{
 		const FSectionSettings Settings = ReadSection(SectionName);
-		FWriteScopeLock Lock(SectionsLock);
+		UE::TWriteScopeLock Lock(SectionsLock);
 		Sections.Add(SectionName, Settings);
 	}
 
@@ -144,7 +145,7 @@ private:
 	}
 
 	static constexpr const TCHAR* SectionPrefix = TEXT("StateGraph.");
-	FRWLock SectionsLock;
+	FTransactionallySafeRWLock SectionsLock;
 	TMap<FString, FSectionSettings> Sections;
 	FDelegateHandle ConfigSectionsChangedDelegate;
 	std::atomic<bool> bRegistered = false;
