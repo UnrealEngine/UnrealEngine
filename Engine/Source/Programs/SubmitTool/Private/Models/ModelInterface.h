@@ -130,7 +130,12 @@ public:
 	bool IsCLValidForIntegration() const											{ return ValidationService->GetIsRunSuccessful(false); }
 	bool CanLaunchPreflight() const;
 	void EvaluateDisabledValidatorsTag();
-	void EvaluateFailedValidatorsTag();
+	/// InRecordedFailures are validators the failed-validations window recorded regardless of bRegisterFailureInCLDescription.
+	void EvaluateFailedValidatorsTag(const TSet<FName>& InRecordedFailures = TSet<FName>());
+	/// Appends each tag the description does not already contain as a whole word; a submit that fails removes the ones it added.
+	void ApplyResolutionTags(const TArray<FString>& InTags);
+	/// Index of InTag in InDescription where it stands as a whole word (case-insensitive), or INDEX_NONE.
+	static int32 FindWholeTag(const FString& InDescription, const FString& InTag);
 	void ReevaluateSubmitToolTag();
 	void UpdateSubmitToolTag(bool InbAdd);
 	bool HasSubmitToolTag() const;
@@ -292,6 +297,7 @@ private:
 	FDelegateHandle OnValidationFinishedHandle;
 	FDelegateHandle OnPresubmitFinishedHandle;
 	FDelegateHandle OnSingleValidationFinishedHandle;
+	FDelegateHandle OnAppStateChangedHandle;
 	TUniquePtr<FProcessWrapper> DescGenProcess;
 	FString GeneratedDescription;
 
@@ -313,6 +319,13 @@ private:
 	bool bPreflightQueued = false;
 	bool bIsControlledLock = false;
 	bool bShelfDeletedForSubmit = false;
+
+	// Resolution tags the current submit attempt added to the description.
+	TArray<FString> TagsAddedForSubmit;
+	// True while StartSubmitProcess runs, which spans its modal prompts.
+	bool bStartingSubmit = false;
+	void OnAppStateChanged(const ESubmitToolAppState InFrom, const ESubmitToolAppState InTo);
+	void RemoveTagsAddedForSubmit();
 	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 

@@ -14,11 +14,16 @@
 #include "SubmitToolCoreUtils.h"
 
 #include "HAL/PlatformProcess.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "View/SubmitToolStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
 
@@ -119,6 +124,7 @@ bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<
 
 	bRequestedDigestRefresh = false;
 	ReportedFingerprintMismatches.Reset();
+	UnverifiedPreflightIds.Reset();
 
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
 	{
@@ -247,6 +253,274 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 					]
 				]
 			]
+		];
+}
+
+FString FPreflightValidator::GetJobUrl(const FString& InPFId) const
+{
+	return FString::Printf(TEXT("%sjob/%s"), *SubmitToolParameters.HordeParameters.HordeServerAddress, *InPFId);
+}
+
+TSharedRef<SWidget> FPreflightValidator::MakePreflightSummary(const FPreflightData& InPreflight) const
+{
+	FText StatusText;
+	FSlateColor StatusColor;
+	if (InPreflight.CachedResults.State != EPreflightState::Completed)
+	{
+		StatusText = LOCTEXT("PreflightRunning", "Running");
+		StatusColor = FStyleColors::Warning;
+	}
+	else if (InPreflight.CachedResults.Outcome == EPreflightOutcome::Warnings)
+	{
+		StatusText = LOCTEXT("PreflightWarnings", "Completed with warnings");
+		StatusColor = FStyleColors::Warning;
+	}
+	else if (InPreflight.CachedResults.WasSuccessful())
+	{
+		StatusText = LOCTEXT("PreflightSucceeded", "Succeeded");
+		StatusColor = FStyleColors::Success;
+	}
+	else
+	{
+		StatusText = LOCTEXT("PreflightFailed", "Failed");
+		StatusColor = FStyleColors::Error;
+	}
+
+	const FTimespan Age = FDateTime::UtcNow() - InPreflight.UpdateTime;
+	const FText AgeText = Age.GetTotalHours() >= 1.0
+		? FText::Format(LOCTEXT("PreflightAgeHours", "updated {0}h ago"), FMath::FloorToInt(Age.GetTotalHours()))
+		: FText::Format(LOCTEXT("PreflightAgeMinutes", "updated {0}m ago"), FMath::Max(0, FMath::FloorToInt(Age.GetTotalMinutes())));
+
+	TSharedRef<SVerticalBox> Errors = SNew(SVerticalBox);
+	for (const FString& Error : InPreflight.CachedResults.Errors)
+	{
+		Errors->AddSlot()
+		.AutoHeight()
+		.Padding(12.0f, 2.0f, 0.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.AutoWrapText(true)
+			.Text(FText::FromString(Error))
+		];
+	}
+
+	const FString Url = GetJobUrl(InPreflight.ID);
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+		.Padding(10.0f, 8.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SHyperlink)
+					.Text(FText::FromString(InPreflight.ID))
+					.ToolTipText(FText::FromString(Url))
+					.OnNavigate_Lambda([Url]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); })
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNullWidget::NullWidget
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::GetFontStyle("SmallFontBold"))
+					.ColorAndOpacity(StatusColor)
+					.Text(StatusText)
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(FText::Format(LOCTEXT("PreflightDetails", "{0}  -  template {1}, {2}"), FText::FromString(InPreflight.Name), FText::FromString(InPreflight.TemplateId), AgeText))
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				Errors
+			]
+		];
+}
+
+TSharedRef<SWidget> FPreflightValidator::MakeFailureView(const TSharedRef<FFailureResolutionState>& InState) const
+{
+	const TSharedPtr<IPreflightService> PreflightService = ServiceProvider.Pin()->GetService<IPreflightService>();
+	const TArray<const FPreflightData*> TaggedPreflights = PreflightService.IsValid() ? PreflightService->GetTaggedPreflights() : TArray<const FPreflightData*>();
+
+	// Polls re-run ValidatePreflights without resetting the caches, so the same reason can be logged more than once.
+	const FString NamePrefix = FString::Printf(TEXT("[%s] "), *GetValidatorName());
+	TArray<FString> Messages = GetErrorMessages();
+	Messages.Append(GetWarningMessages());
+	TArray<FString> Reasons;
+	for (const FString& PreflightId : UnverifiedPreflightIds)
+	{
+		Reasons.Add(FString::Printf(TEXT("%s could not be verified with Horde, check that the id is correct and that there are no connection errors."), *PreflightId));
+	}
+	for (const FString& Message : Messages)
+	{
+		Reasons.AddUnique(Message.StartsWith(NamePrefix) ? Message.RightChop(NamePrefix.Len()) : Message);
+	}
+
+	const bool bAnyRunning = TaggedPreflights.ContainsByPredicate([](const FPreflightData* InData) { return InData != nullptr && InData->CachedResults.State != EPreflightState::Completed; });
+
+	const FText TagId = PreflightTag != nullptr ? FText::FromString(PreflightTag->Definition.GetTagId()) : FText::GetEmpty();
+	FText Summary;
+	if (PreflightTag == nullptr || PreflightTag->GetValues().IsEmpty())
+	{
+		Summary = FText::Format(LOCTEXT("NoPreflightTag", "This change has no {0} tag, so no preflight is linked to it."), TagId);
+	}
+	else if (IsWaitingForTagValidation())
+	{
+		Summary = FText::Format(LOCTEXT("PreflightTagNotValidated", "The {0} tag has not passed validation yet, so its preflights were not checked."), TagId);
+	}
+	else if (TaggedPreflights.IsEmpty())
+	{
+		Summary = FText::Format(LOCTEXT("NoTaggedPreflight", "None of the preflights on the {0} tag could be verified with Horde."), TagId);
+	}
+	else if (bAnyRunning && Reasons.IsEmpty())
+	{
+		Summary = LOCTEXT("PreflightStillRunning", "A tagged preflight has not finished yet, so its result is not known.");
+	}
+	else
+	{
+		Summary = LOCTEXT("PreflightRequirementsNotMet", "The preflight requirements for this change have not been met.");
+	}
+
+	TSharedRef<SVerticalBox> ReasonRows = SNew(SVerticalBox);
+	for (const FString& Reason : Reasons)
+	{
+		ReasonRows->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 1.0f)
+		[
+			SNew(STextBlock)
+			.AutoWrapText(true)
+			.Text(FText::Format(LOCTEXT("ReasonBullet", "-  {0}"), FText::FromString(Reason)))
+		];
+	}
+
+	TSharedRef<SVerticalBox> PreflightRows = SNew(SVerticalBox);
+	for (const FPreflightData* Preflight : TaggedPreflights)
+	{
+		if (Preflight != nullptr)
+		{
+			PreflightRows->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 0.0f, 0.0f, 6.0f)
+			[
+				MakePreflightSummary(*Preflight)
+			];
+		}
+	}
+
+	TArray<FString> RequiredTemplates;
+	if (PreflightService.IsValid())
+	{
+		for (const FPreflightTemplateDefinition* Required : PreflightService->GetRequiredPreflightTemplates())
+		{
+			RequiredTemplates.AddUnique(Required->Template);
+		}
+	}
+
+	const bool bShowSuggested = PreflightService.IsValid() && !SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != PreflightService->GetDefaultPreflightTemplate();
+	const FString NewestId = PreflightService.IsValid() ? PreflightService->GetNewestTaggedPreflightId() : FString();
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(STextBlock)
+			.AutoWrapText(true)
+			.Text(Summary)
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 12.0f)
+		[
+			SNew(SBox)
+			.Visibility(Reasons.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			[
+				ReasonRows
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+		[
+			SNew(STextBlock)
+			.Visibility(TaggedPreflights.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+			.Text(FText::Format(LOCTEXT("TaggedPreflightsHeading", "Tagged {0}|plural(one=preflight,other=preflights)"), TaggedPreflights.Num()))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			PreflightRows
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Visibility(RequiredTemplates.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+			.AutoWrapText(true)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text(FText::Format(LOCTEXT("RequiredTemplates", "Required templates for these files: {0}"), FText::FromString(FString::Join(RequiredTemplates, TEXT(", ")))))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Visibility(bShowSuggested ? EVisibility::Visible : EVisibility::Collapsed)
+			.AutoWrapText(true)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text(FText::Format(LOCTEXT("SuggestedTemplate", "Suggested template for this change: {0}"), FText::FromString(SuggestedTemplate.Template)))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 8.0f, 0.0f, 12.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.Visibility(NewestId.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+				.Text(LOCTEXT("OpenNewestPreflight", "Open latest preflight"))
+				.OnClicked_Lambda([Url = GetJobUrl(NewestId)]()
+				{
+					FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+					return FReply::Handled();
+				})
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+			.Text(LOCTEXT("PreflightHowToContinue", "How do you want to continue?"))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			MakeFailureResolutionOptionsWidget(InState)
 		];
 }
 
@@ -439,6 +713,8 @@ TSharedPtr<SWidget> FPreflightValidator::GetValidatorUI() const
 		Skip();
 		return;
 	}
+
+	UnverifiedPreflightIds = TArray<FString>(UnverifiedPreflights);
 
 	if (RunningPreflights > 0)
 	{

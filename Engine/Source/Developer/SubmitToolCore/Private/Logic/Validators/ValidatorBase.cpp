@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Logic/Validators/ValidatorBase.h"
+#include "Framework/Text/SlateHyperlinkRun.h"
 #include "HAL/FileManagerGeneric.h"
+#include "HAL/PlatformProcess.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
 #include "Misc/Timespan.h"
@@ -16,7 +18,15 @@
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Logic/Services/Interfaces/IDialogService.h"
+#include "Styling/AppStyle.h"
 #include "SubmitToolCoreUtils.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "ValidatorBase"
 
 FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	ValidatorNameID(InNameId),
@@ -347,34 +357,42 @@ void FValidatorBase::InvalidateLocalFileModifications()
 {
 	if (IsEnabled() && (Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::LocalFiles && (State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Skipped))
 	{
-		FFileManagerGeneric FileManager;
-		for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
+		const FString Filename = FindFileModifiedSinceStart();
+		if (!Filename.IsEmpty())
 		{
-			bool bIncrementallySkipped;
-
-			if (AppliesToFile(File, false, bIncrementallySkipped))
+			if (GetIsRunning())
 			{
-				FString Filename = File->GetFilename();
-				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
-				if (FileModifiedDate.ModificationTime > Start)
-				{
-					if (GetIsRunning())
-					{
-						UE_LOGF(LogValidators, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
-						UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
-					}
-					else
-					{
-						UE_LOGF(LogValidators, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
-						UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
-					}
+				UE_LOGF(LogValidators, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
+				UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
+			}
+			else
+			{
+				UE_LOGF(LogValidators, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
+				UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
+			}
 
-					Invalidate();
-					break;
-				}
+			Invalidate();
+		}
+	}
+}
+
+FString FValidatorBase::FindFileModifiedSinceStart() const
+{
+	FFileManagerGeneric FileManager;
+	for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
+	{
+		bool bIncrementallySkipped;
+		if (AppliesToFile(File, false, bIncrementallySkipped))
+		{
+			FString Filename = File->GetFilename();
+			if (FileManager.GetStatData(*Filename).ModificationTime > Start)
+			{
+				return Filename;
 			}
 		}
 	}
+
+	return FString();
 }
 
 const FString FValidatorBase::GetStatusText() const
@@ -927,3 +945,127 @@ bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FS
 
 	return OutFilteredFiles.Num() > 0;
 }
+
+TArray<FFailureResolutionOption> FValidatorBase::GetFailureResolutionOptions() const
+{
+	FFailureResolutionOption SubmitAnyway;
+	SubmitAnyway.Id = TEXT("SubmitAnyway");
+	SubmitAnyway.Label = LOCTEXT("SubmitAnyway", "Submit anyway");
+	if (Definition->bRegisterFailureInCLDescription)
+	{
+		SubmitAnyway.Description = LOCTEXT("SubmitAnywayRecorded", "The failure is recorded in #FailedValidations.");
+	}
+
+	return { SubmitAnyway };
+}
+
+TSharedRef<SWidget> FValidatorBase::MakeFailureView(const TSharedRef<FFailureResolutionState>& InState) const
+{
+	// Popup messages may quote link attributes with ', which the rich text parser does not accept.
+	FString PopupMessage = GetPopupMessageWhenFailedText();
+	if (PopupMessage.Contains(TEXT("<a")))
+	{
+		PopupMessage.ReplaceInline(TEXT("'"), TEXT("\""));
+	}
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+		[
+			SNew(SRichTextBlock)
+			.AutoWrapText(true)
+			.DecoratorStyleSet(&FAppStyle::Get())
+			.Text(FText::FromString(PopupMessage))
+			+ SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateLambda([](const FSlateHyperlinkRun::FMetadata& InMetadata)
+			{
+				if (const FString* Url = InMetadata.Find(TEXT("href")))
+				{
+					FPlatformProcess::LaunchURL(**Url, nullptr, nullptr);
+				}
+			}))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+			.Text(LOCTEXT("HowToContinue", "How do you want to continue?"))
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			MakeFailureResolutionOptionsWidget(InState)
+		];
+}
+
+TSharedRef<SWidget> FValidatorBase::MakeFailureResolutionOptionsWidget(const TSharedRef<FFailureResolutionState>& InState) const
+{
+	TSharedRef<SVerticalBox> Options = SNew(SVerticalBox);
+	for (const FFailureResolutionOption& Option : GetFailureResolutionOptions())
+	{
+		const FName OptionId = Option.Id;
+		// The text sits beside the radio rather than inside it, so it gets the row's width and wraps; clicking it selects too.
+		Options->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 4.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Top)
+			.Padding(0.0f, 1.0f, 6.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "RadioButton")
+				.AccessibleText(Option.Description.IsEmpty() ? Option.Label : FText::Format(LOCTEXT("OptionAccessibleText", "{0}. {1}"), Option.Label, Option.Description))
+				.IsChecked_Lambda([InState, OptionId]() { return InState->SelectedOption == OptionId ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([InState, OptionId](ECheckBoxState InNewState)
+				{
+					if (InNewState == ECheckBoxState::Checked)
+					{
+						InState->SelectedOption = OptionId;
+					}
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.ContentPadding(0.0f)
+				.IsFocusable(false)
+				.OnClicked_Lambda([InState, OptionId]()
+				{
+					InState->SelectedOption = OptionId;
+					return FReply::Handled();
+				})
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(FAppStyle::GetFontStyle("BoldFont"))
+						.Text(Option.Label)
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Visibility(Option.Description.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
+						.AutoWrapText(true)
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Text(Option.Description)
+					]
+				]
+			]
+		];
+	}
+
+	return Options;
+}
+
+#undef LOCTEXT_NAMESPACE

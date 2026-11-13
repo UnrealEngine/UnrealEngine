@@ -11,6 +11,7 @@
 
 #include "Models/SCFile.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
+#include "Logic/Validators/FailureResolution.h"
 #include "Logic/Validators/ValidatorDefinition.h"
 #include "Logic/Validators/ValidatorOptionsProvider.h"
 
@@ -165,6 +166,8 @@ public:
 	virtual bool Activate();
 
 	virtual void InvalidateLocalFileModifications();
+	/// Returns the first file this validator applies to that was modified after its last run started, or empty.
+	FString FindFileModifiedSinceStart() const;
 	virtual bool EvaluateTagSkip();
 	virtual bool IsRelevantToCL() const;
 
@@ -234,6 +237,21 @@ public:
 
 	// Optional: return a custom Slate widget to display in this validator's row. Default returns null (no custom UI).
 	virtual TSharedPtr<SWidget> GetValidatorUI() const { return nullptr; }
+
+	/// Whether this validator gets a tab in the failed-validations window at submit. Default: it has a popup message and has not passed.
+	virtual bool NeedsSubmitDecision() const
+	{
+		return GetShowPopupWhenFailed() && !GetHasPassed();
+	}
+
+	/// The options on this validator's tab; headless -accept-failed picks the first one. Default: a single "Submit anyway".
+	virtual TArray<FFailureResolutionOption> GetFailureResolutionOptions() const;
+
+	/// The body of this validator's tab. Default: the popup message followed by the options. InState records the choice.
+	virtual TSharedRef<SWidget> MakeFailureView(const TSharedRef<FFailureResolutionState>& InState) const;
+
+	/// One selectable row per GetFailureResolutionOptions() entry, writing the choice into InState. For views that add content around it.
+	TSharedRef<SWidget> MakeFailureResolutionOptionsWidget(const TSharedRef<FFailureResolutionState>& InState) const;
 
 	virtual const TArray<FAnalyticsEventAttribute> GetTelemetryAttributes() const;
 	

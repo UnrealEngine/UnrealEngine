@@ -19,6 +19,7 @@
 #include "Configuration/Configuration.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/StringOutputDevice.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -31,6 +32,7 @@
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
 #include "Logic/Services/DialogService.h"
 #include "SubmitToolCoreUtils.h"
+#include "View/Widgets/FailedValidationsDialog.h"
 
 constexpr float ShutdownSCCDrainSeconds = 2.f;
 constexpr float ShutdownSCCDrainPollTime = 0.1f;
@@ -189,10 +191,13 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	OnPresubmitFinishedHandle = PresubmitOperationsService->OnTasksQueueFinished.Add(FOnTaskFinished::FDelegate::CreateRaw(this, &FModelInterface::OnPresubmitOperationsComplete));
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModelInterface::Tick));
+	OnAppStateChangedHandle = OnStateChanged.AddRaw(this, &FModelInterface::OnAppStateChanged);
 }
 
 FModelInterface::~FModelInterface()
 {
+	OnStateChanged.Remove(OnAppStateChangedHandle);
+
 	// Both ticker delegates bind raw this.
 	FTSTicker::RemoveTicker(TickHandle);
 	FTSTicker::RemoveTicker(ValidateTickHandle);
@@ -483,7 +488,78 @@ void FModelInterface::EvaluateDisabledValidatorsTag()
 }
 
 
-void FModelInterface::EvaluateFailedValidatorsTag()
+int32 FModelInterface::FindWholeTag(const FString& InDescription, const FString& InTag)
+{
+	for (int32 Index = InDescription.Find(InTag, ESearchCase::IgnoreCase); Index != INDEX_NONE; Index = InDescription.Find(InTag, ESearchCase::IgnoreCase, ESearchDir::FromStart, Index + 1))
+	{
+		const int32 End = Index + InTag.Len();
+		if ((Index == 0 || FChar::IsWhitespace(InDescription[Index - 1])) && (End == InDescription.Len() || FChar::IsWhitespace(InDescription[End])))
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+void FModelInterface::ApplyResolutionTags(const TArray<FString>& InTags)
+{
+	FString DescriptionCopy = ChangelistService->GetCLDescription();
+	bool bUpdateDescription = false;
+
+	TagsAddedForSubmit.Reset();
+	for (const FString& Tag : InTags)
+	{
+		if (!Tag.IsEmpty() && FindWholeTag(DescriptionCopy, Tag) == INDEX_NONE)
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Added resolution tag %ls", *Tag);
+			DescriptionCopy.Append(TEXT("\n") + Tag);
+			TagsAddedForSubmit.Add(Tag);
+			bUpdateDescription = true;
+		}
+	}
+
+	if (bUpdateDescription)
+	{
+		ChangelistService->SetCLDescription(DescriptionCopy, true);
+		TagService->ParseCLDescription();
+	}
+}
+
+void FModelInterface::OnAppStateChanged(const ESubmitToolAppState InFrom, const ESubmitToolAppState InTo)
+{
+	// The next attempt asks again, so a submit that did not finish takes back the tags its choices added.
+	if (InFrom == ESubmitToolAppState::Submitting && InTo != ESubmitToolAppState::Finished)
+	{
+		RemoveTagsAddedForSubmit();
+	}
+}
+
+void FModelInterface::RemoveTagsAddedForSubmit()
+{
+	FString DescriptionCopy = ChangelistService->GetCLDescription();
+	bool bUpdateDescription = false;
+	for (const FString& Tag : TagsAddedForSubmit)
+	{
+		const int32 Index = FindWholeTag(DescriptionCopy, Tag);
+		if (Index != INDEX_NONE)
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Removed resolution tag %ls, the submit did not go through", *Tag);
+			const bool bOwnLine = Index > 0 && DescriptionCopy[Index - 1] == TCHAR('\n');
+			DescriptionCopy.RemoveAt(bOwnLine ? Index - 1 : Index, bOwnLine ? Tag.Len() + 1 : Tag.Len());
+			bUpdateDescription = true;
+		}
+	}
+	TagsAddedForSubmit.Reset();
+
+	if (bUpdateDescription)
+	{
+		ChangelistService->SetCLDescription(DescriptionCopy, true);
+		TagService->ParseCLDescription();
+	}
+}
+
+void FModelInterface::EvaluateFailedValidatorsTag(const TSet<FName>& InRecordedFailures)
 {
 	bool bUpdateDescription = false;
 
@@ -498,9 +574,8 @@ void FModelInterface::EvaluateFailedValidatorsTag()
 		TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
 
 		if (ValidatorPtr != nullptr &&
-		ValidatorPtr->Definition->bRegisterFailureInCLDescription &&
-		!ValidatorPtr->GetHasPassed() &&
-		!ValidatorPtr->Definition->bIsDisabled)
+		((ValidatorPtr->Definition->bRegisterFailureInCLDescription && !ValidatorPtr->GetHasPassed() && !ValidatorPtr->Definition->bIsDisabled)
+			|| InRecordedFailures.Contains(ValidatorPtr->GetValidatorNameId())))
 		{
 			if (FailedValidatorsString.Len() != 0)
 			{
@@ -674,6 +749,18 @@ void FModelInterface::UpdateSwarmReviewDescription()
 
 void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 {
+	// Auto-submit can call this again when a validator finishes during a submit, including while this call's prompts are open.
+	if (SubmitToolState == ESubmitToolAppState::Submitting || bStartingSubmit)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "CL %ls is already being submitted. Ignoring the new submit request.", *GetCLID());
+		return;
+	}
+	bStartingSubmit = true;
+	ON_SCOPE_EXIT
+	{
+		bStartingSubmit = false;
+	};
+
 	PresubmitOperationsService->ResetStates();
 
 	// Check if any last minute file changes have come in that invalidated any validators.
@@ -690,104 +777,95 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			return;
 		}
 
-		TStringBuilder<1024> SubmitOverFailedValidatorsMessages;
-		TArray<TPair<FString, FString>> SubmitOverFailedValidators; // (name, id)
+		TArray<FString> ResolutionTags;
+		TSet<FName> RecordedFailures;
 
+		TArray<TSharedPtr<const FValidatorBase>> NeedingDecision;
 		for (const TWeakPtr<const FValidatorBase>& Validator : ValidationService->GetTasks())
 		{
 			TSharedPtr<const FValidatorBase> ValidatorPtr = Validator.Pin();
-
-			if (ValidatorPtr != nullptr)
+			if (ValidatorPtr != nullptr && ValidatorPtr->NeedsSubmitDecision())
 			{
-				// If it was an active validator that failed, and has a popup message set up, build the message
-				if (ValidatorPtr->GetShowPopupWhenFailed() &&
-					!ValidatorPtr->GetHasPassed())
-				{
-					if (SubmitOverFailedValidatorsMessages.Len() != 0)
-					{
-						SubmitOverFailedValidatorsMessages << TEXT("\n");
-					}
-
-					SubmitOverFailedValidatorsMessages << TEXT("- <RichTextBlock.Red>") << ValidatorPtr->GetValidatorName() << TEXT("</> - ") << ValidatorPtr->GetPopupMessageWhenFailedText() << TEXT("\n");
-					SubmitOverFailedValidators.Emplace(ValidatorPtr->GetValidatorName(), ValidatorPtr->GetValidatorNameId().ToString());
-				}
+				NeedingDecision.Add(ValidatorPtr);
 			}
 		}
 
-		if (SubmitOverFailedValidatorsMessages.Len() > 0)
+		// Compared once the last prompt has closed: files edited while any prompt is open invalidate validators.
+		TArray<EValidationStates> StatesShown;
+		for (const TSharedPtr<const FValidatorBase>& Validator : NeedingDecision)
 		{
-			SubmitOverFailedValidatorsMessages.InsertAt(0, TEXT("This change has failed important validations, please review each one carefully and confirm you want to continue:\n\n"));
+			StatesShown.Add(Validator->GetState());
+		}
 
-			// With no Slate application this dialog cannot be built or answered; the headless branch
-			// below re-reads -accept-failed instead of relying on FNullDialogService's default answer.
-			if (FSlateApplication::IsInitialized())
+		if (!NeedingDecision.IsEmpty())
+		{
+			TMap<FName, FName> ChosenOptions;
+
+			// With no Slate application the window cannot be built or answered; headless runs read -accept-failed instead.
+			if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
 			{
-				TArray<FString> Buttons{TEXT("Continue with submission"), TEXT("Cancel")};
-
-				bool bConfirmedSubmission = false;
-
-				TSharedPtr<SHorizontalBox> ConfirmSubmission = SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SCheckBox)
-						.IsChecked_Lambda([&bConfirmedSubmission]() { return bConfirmedSubmission ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-						.OnCheckStateChanged_Lambda([&bConfirmedSubmission](ECheckBoxState InNewState)
-							{
-								bConfirmedSubmission = InNewState == ECheckBoxState::Checked;
-							})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SButton)
-						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-						.IsFocusable(false)
-						.OnClicked_Lambda([&bConfirmedSubmission]() { bConfirmedSubmission = !bConfirmedSubmission; return FReply::Handled(); })
-						[
-							SNew(STextBlock)
-								.Justification(ETextJustify::Left)
-								.MinDesiredWidth(60)
-								.Text(FText::FromString(TEXT("I confirm I want to submit with these failed validations")))
-						]
-				];
-
-				auto BtnEnabledFunc = [&bConfirmedSubmission](size_t InBtnIdx)
+				// Test mode answers dialogs through FNullDialogService, which accepts; the window would wait for input.
+				for (const TSharedPtr<const FValidatorBase>& Validator : NeedingDecision)
 				{
-					if (InBtnIdx == static_cast<size_t>(EDialogFactoryResult::Confirm))
+					const TArray<FFailureResolutionOption> Options = Validator->GetFailureResolutionOptions();
+					if (!Options.IsEmpty())
 					{
-						return bConfirmedSubmission;
+						UE_LOGF(LogSubmitTool, Display, "[NullDialog] '%ls' needs a decision, taking its first option.", *Validator->GetValidatorName());
+						ChosenOptions.Add(Validator->GetValidatorNameId(), Options[0].Id);
 					}
-
-					return true;
-				};
-
-				EDialogFactoryResult DialogResult = ServiceProvider->GetService<IDialogService>()->ShowDialog(FText::FromString(TEXT("Submit with failed validators")), FText::FromString(SubmitOverFailedValidatorsMessages.ToString()), Buttons, ConfirmSubmission, BtnEnabledFunc);
-
-				if (DialogResult != EDialogFactoryResult::Confirm)
+				}
+			}
+			else if (FSlateApplication::IsInitialized())
+			{
+				FFailedValidationsDialogResult DialogResult = SFailedValidationsDialog::ShowModal(NeedingDecision);
+				if (!DialogResult.bConfirmed)
 				{
+					UE_LOGF(LogSubmitTool, Log, "Submission canceled from the failed validations window");
+					if (DialogResult.ActionAfterCancel)
+					{
+						DialogResult.ActionAfterCancel();
+					}
 					return;
 				}
+
+				ChosenOptions = MoveTemp(DialogResult.ChosenOptions);
 			}
 			else
 			{
-				// SubmitOverFailedValidators was built above, after CheckForFileEdits, so this checks the
-				// current failed set rather than the one the caller saw.
+				// NeedingDecision was built above, after CheckForFileEdits, so this checks the current set rather than the one the caller saw.
 				TArray<FString> AcceptedFailures;
 				FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::AcceptFailed, AcceptedFailures);
 
-				for (const TPair<FString, FString>& Failed : SubmitOverFailedValidators)
+				for (const TSharedPtr<const FValidatorBase>& Validator : NeedingDecision)
 				{
-					if (!AcceptedFailures.Contains(Failed.Key) && !AcceptedFailures.Contains(Failed.Value))
+					const TArray<FFailureResolutionOption> Options = Validator->GetFailureResolutionOptions();
+					if (Options.IsEmpty() || (!AcceptedFailures.Contains(Validator->GetValidatorName()) && !AcceptedFailures.Contains(Validator->GetValidatorNameId().ToString())))
 					{
-						UE_LOGF(LogSubmitTool, Error, "Submission blocked: '%ls' did not pass and is not in -accept-failed.", *Failed.Key);
+						UE_LOGF(LogSubmitTool, Error, "Submission blocked: '%ls' needs a decision and is not in -accept-failed.", *Validator->GetValidatorName());
 						return;
 					}
+
+					ChosenOptions.Add(Validator->GetValidatorNameId(), Options[0].Id);
 				}
 
-				UE_LOGF(LogSubmitTool, Display, "Proceeding past failed-validator confirmation; all listed validators are in -accept-failed.");
+				UE_LOGF(LogSubmitTool, Display, "Proceeding past the failed validations; every listed validator is in -accept-failed and takes its first option.");
+			}
+
+			// Applied with the other description tags further down, once nothing else can abort the submit.
+			for (const TSharedPtr<const FValidatorBase>& Validator : NeedingDecision)
+			{
+				const FName* ChosenOption = ChosenOptions.Find(Validator->GetValidatorNameId());
+				for (const FFailureResolutionOption& Option : Validator->GetFailureResolutionOptions())
+				{
+					if (ChosenOption != nullptr && Option.Id == *ChosenOption)
+					{
+						ResolutionTags.Append(Option.TagsToAdd);
+						if (Option.bRecordAsFailedValidation)
+						{
+							RecordedFailures.Add(Validator->GetValidatorNameId());
+						}
+					}
+				}
 			}
 		}
 
@@ -851,11 +929,6 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 			}
 		}
-
-		// After the decline paths above: Dispose() flushes the description to P4 from WaitingUserInput.
-		EvaluateFailedValidatorsTag();
-		EvaluateDisabledValidatorsTag();
-		UpdateSubmitToolTag(true);
 
 		if (HasShelvedFiles())
 		{
@@ -925,11 +998,36 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			}
 		}
 
+		CheckForFileEdits();
+		bool bDecisionsOutdated = ValidationService->GetTasks().ContainsByPredicate([&NeedingDecision](const TWeakPtr<const FValidatorBase>& InValidator)
+		{
+			const TSharedPtr<const FValidatorBase> ValidatorPtr = InValidator.Pin();
+			return ValidatorPtr != nullptr && ValidatorPtr->NeedsSubmitDecision() && !NeedingDecision.Contains(ValidatorPtr);
+		});
+		for (int32 Index = 0; Index < NeedingDecision.Num() && !bDecisionsOutdated; ++Index)
+		{
+			bDecisionsOutdated = NeedingDecision[Index]->GetState() != StatesShown[Index];
+		}
+		if (!IsCLValid() || bDecisionsOutdated)
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Submission canceled: validations changed while the submit prompts were open.");
+			ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(TEXT("Submission canceled")), FText::FromString(TEXT("Validation results changed while the submit prompts were open, for example because a file was edited. Review the validators and submit again.")));
+			return;
+		}
+
+		// After the decline paths above: Dispose() flushes the description to P4 from WaitingUserInput.
+		ApplyResolutionTags(ResolutionTags);
+		EvaluateFailedValidatorsTag(RecordedFailures);
+		EvaluateDisabledValidatorsTag();
+		UpdateSubmitToolTag(true);
+
 		const ESubmitToolAppState PreviousState = SubmitToolState;
 		ChangeState(ESubmitToolAppState::Submitting, IsIntegrationRequired() && LockdownStatus.bIsAllowlisted);
-		if (PreviousState == ESubmitToolAppState::Submitting || SubmitToolState != ESubmitToolAppState::Submitting)
+		if (SubmitToolState != ESubmitToolAppState::Submitting)
 		{
 			UE_LOGF(LogSubmitTool, Warning, "Cannot submit CL %ls from state '%ls'. Aborting submit.", *GetCLID(), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(PreviousState)));
+			// No Submitting transition happened, so OnAppStateChanged will not take this attempt's tags back.
+			RemoveTagsAddedForSubmit();
 			return;
 		}
 
@@ -1194,7 +1292,14 @@ void FModelInterface::Submit()
 
 void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 {
-	if (bInSuccess)
+	// A changelist refresh while presubmit ran can move the state off Submitting, which also took back this attempt's resolution tags.
+	if (bInSuccess && SubmitToolState != ESubmitToolAppState::Submitting)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "CL %ls changed while presubmit operations were running. Aborting submit.", *GetCLID());
+		PresubmitOperationsService->ResetStates();
+		RestoreShelfAfterFailedSubmit();
+	}
+	else if (bInSuccess)
 	{
 		Submit();
 	}

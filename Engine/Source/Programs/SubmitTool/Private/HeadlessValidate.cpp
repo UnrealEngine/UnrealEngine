@@ -313,7 +313,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	int32 OptionalFailed = 0;
 	int32 Skipped = 0;
 	// Validators the -accept-failed gate must clear: anything Failed/Timeout, plus anything that would
-	// prompt for confirmation (GetShowPopupWhenFailed && !passed, which includes Not_Run).
+	// get a tab in the failed-validations window (NeedsSubmitDecision).
 	TArray<TPair<FString, FString>> SubmitBlockers; // (name, id)
 	TArray<FString> FailedValidatorNames;
 	TArray<TSharedPtr<FJsonValue>> ValidatorSummaries;
@@ -338,7 +338,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 			++(bRequired ? RequiredFailed : OptionalFailed);
 			FailedValidatorNames.Add(Validator->GetValidatorName());
 		}
-		if (bFailed || (Validator->GetShowPopupWhenFailed() && !Validator->GetHasPassed()))
+		if (bFailed || Validator->NeedsSubmitDecision())
 		{
 			SubmitBlockers.Emplace(Validator->GetValidatorName(), Validator->GetValidatorNameId().ToString());
 		}

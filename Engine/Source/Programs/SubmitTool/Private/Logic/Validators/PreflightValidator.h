@@ -29,8 +29,11 @@ public:
 	virtual FString GetQueuedStatusDetail() const override;
 	virtual FString GetOperatorBlockReason() const override;
 	virtual TSharedPtr<SWidget> GetValidatorUI() const override;
+	virtual TSharedRef<SWidget> MakeFailureView(const TSharedRef<FFailureResolutionState>& InState) const override;
 protected:
 	const FString GetURLTextblock(const FString& InPFId) const;
+	FString GetJobUrl(const FString& InPFId) const;
+	TSharedRef<SWidget> MakePreflightSummary(const FPreflightData& InPreflight) const;
 
 	///
 	/// True while the tag holds a value the Tag validator has not looked at yet, so its values cannot be trusted
@@ -50,6 +53,9 @@ protected:
 
 	// Stealth mode leaves validation running, so polls re-report the same preflight.
 	TSet<FString> ReportedFingerprintMismatches;
+
+	// Tag values that look like preflight ids but are not in the Horde data.
+	TArray<FString> UnverifiedPreflightIds;
 
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;
