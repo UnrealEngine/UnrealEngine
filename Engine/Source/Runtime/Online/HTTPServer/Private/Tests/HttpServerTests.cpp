@@ -337,9 +337,66 @@ bool FHttpServerWriteContextFlagQueriesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Helper: create a loopback TCP socket pair for integration testing
 namespace HttpServerTestHelpers
 {
+	class FHttpServerTestSocket : public FSocket
+	{
+	public:
+		explicit FHttpServerTestSocket(FUniqueSocket InSocket)
+			: FSocket(InSocket->GetSocketType(), InSocket->GetDescription(), InSocket->GetProtocol())
+			, Socket(MoveTemp(InSocket))
+		{
+		}
+
+		virtual bool Send(const uint8* Data, int32 Count, int32& BytesSent) override
+		{
+			// Loopback buffers can drain without a client read, so hold writes until the test releases them.
+			if (bWritesBlocked)
+			{
+				BytesSent = 0;
+				return true;
+			}
+			return Socket->Send(Data, Count, BytesSent);
+		}
+
+		virtual bool Shutdown(ESocketShutdownMode Mode) override { return Socket->Shutdown(Mode); }
+		virtual bool Close() override { return Socket->Close(); }
+		virtual bool Bind(const FInternetAddr& Address) override { return Socket->Bind(Address); }
+		virtual bool Connect(const FInternetAddr& Address) override { return Socket->Connect(Address); }
+		virtual bool Listen(int32 MaxBacklog) override { return Socket->Listen(MaxBacklog); }
+		virtual bool WaitForPendingConnection(bool& bHasPendingConnection, const FTimespan& WaitTime) override { return Socket->WaitForPendingConnection(bHasPendingConnection, WaitTime); }
+		virtual bool HasPendingData(uint32& PendingDataSize) override { return Socket->HasPendingData(PendingDataSize); }
+		virtual FSocket* Accept(const FString& Description) override { return Socket->Accept(Description); }
+		virtual FSocket* Accept(FInternetAddr& Address, const FString& Description) override { return Socket->Accept(Address, Description); }
+		virtual bool Recv(uint8* Data, int32 BufferSize, int32& BytesRead, ESocketReceiveFlags::Type Flags = ESocketReceiveFlags::None) override { return Socket->Recv(Data, BufferSize, BytesRead, Flags); }
+		virtual bool Wait(ESocketWaitConditions::Type Condition, FTimespan WaitTime) override { return Socket->Wait(Condition, WaitTime); }
+		virtual ESocketConnectionState GetConnectionState() override { return Socket->GetConnectionState(); }
+		virtual void GetAddress(FInternetAddr& Address) override { Socket->GetAddress(Address); }
+		virtual bool GetPeerAddress(FInternetAddr& Address) override { return Socket->GetPeerAddress(Address); }
+		virtual bool SetNonBlocking(bool bIsNonBlocking = true) override { return Socket->SetNonBlocking(bIsNonBlocking); }
+		virtual bool SetBroadcast(bool bAllowBroadcast = true) override { return Socket->SetBroadcast(bAllowBroadcast); }
+		virtual bool SetNoDelay(bool bIsNoDelay = true) override { return Socket->SetNoDelay(bIsNoDelay); }
+		virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->JoinMulticastGroup(GroupAddress); }
+		virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->JoinMulticastGroup(GroupAddress, InterfaceAddress); }
+		virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->LeaveMulticastGroup(GroupAddress); }
+		virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->LeaveMulticastGroup(GroupAddress, InterfaceAddress); }
+		virtual bool SetMulticastLoopback(bool bLoopback) override { return Socket->SetMulticastLoopback(bLoopback); }
+		virtual bool SetMulticastTtl(uint8 TimeToLive) override { return Socket->SetMulticastTtl(TimeToLive); }
+		virtual bool SetMulticastInterface(const FInternetAddr& InterfaceAddress) override { return Socket->SetMulticastInterface(InterfaceAddress); }
+		virtual bool SetReuseAddr(bool bAllowReuse = true) override { return Socket->SetReuseAddr(bAllowReuse); }
+		virtual bool SetLinger(bool bShouldLinger = true, int32 Timeout = 0) override { return Socket->SetLinger(bShouldLinger, Timeout); }
+		virtual bool SetRecvErr(bool bUseErrorQueue = true) override { return Socket->SetRecvErr(bUseErrorQueue); }
+		virtual bool SetSendBufferSize(int32 Size, int32& NewSize) override { return Socket->SetSendBufferSize(Size, NewSize); }
+		virtual bool SetReceiveBufferSize(int32 Size, int32& NewSize) override { return Socket->SetReceiveBufferSize(Size, NewSize); }
+		virtual int32 GetPortNo() override { return Socket->GetPortNo(); }
+
+		bool bWritesBlocked = false;
+
+	private:
+		FUniqueSocket Socket;
+	};
+
+	// Helper: create a loopback TCP socket pair for integration testing
 	struct FLoopbackSocketPair
 	{
 		FSocket* ServerSocket = nullptr;
@@ -828,10 +885,7 @@ bool FHttpServerReadErrorDisconnectOptionTest::RunTest(const FString& Parameters
 	{
 		return false;
 	}
-	int32 BufferSize = 0;
-	Sockets.ServerSocket->SetSendBufferSize(4096, BufferSize);
-	Sockets.ClientSocket->SetReceiveBufferSize(4096, BufferSize);
-	FSocket* const ServerSocket = Sockets.ServerSocket;
+	FHttpServerTestSocket* const ServerSocket = new FHttpServerTestSocket(FUniqueSocket(Sockets.ServerSocket, FSocketDeleter(Sockets.SocketSubsystem)));
 	auto Router = MakeShared<FHttpRouter>();
 	auto Connection = MakeShared<FHttpConnection>(ServerSocket, Router, 0, 0);
 	Sockets.ServerSocket = nullptr;
@@ -863,25 +917,7 @@ bool FHttpServerReadErrorDisconnectOptionTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("The client half-closes after its malformed request"), Sockets.ClientSocket->Shutdown(ESocketShutdownMode::Write));
 	TestTrue(TEXT("The malformed request reaches the server"), ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1)));
 
-	TArray<uint8> FillBytes;
-	FillBytes.Init('x', 65536);
-	bool bSocketBlocked = false;
-	for (int32 Attempt = 0; Attempt < 256 && !bSocketBlocked; ++Attempt)
-	{
-		if (!ServerSocket->Send(FillBytes.GetData(), FillBytes.Num(), BytesSent))
-		{
-			const ESocketErrors Error = Sockets.SocketSubsystem->GetLastErrorCode();
-			bSocketBlocked = Error == SE_EWOULDBLOCK || Error == SE_TRY_AGAIN;
-			break;
-		}
-		bSocketBlocked = BytesSent == 0;
-	}
-	if (!TestTrue(TEXT("Backpressure holds the parser error response in Writing"), bSocketBlocked))
-	{
-		Connection->RequestDestroy(false);
-		Router->UnbindRoute(Handle);
-		return false;
-	}
+	ServerSocket->bWritesBlocked = true;
 	AddExpectedError(TEXT("errors.com.epicgames.httpserver.invalid_content_length_header"), EAutomationExpectedErrorFlags::Contains, 1);
 	Connection->Tick(0.0f);
 	// One read takes one receive, so a request split across segments needs further ticks before the parser error response starts.
@@ -895,6 +931,16 @@ bool FHttpServerReadErrorDisconnectOptionTest::RunTest(const FString& Parameters
 		TestTrue(TEXT("The half-close reaches the pending writer"), ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(1)));
 		Connection->Tick(0.0f);
 		TestEqual(TEXT("The half-closed parser error response keeps writing after an opted-in request"), Connection->GetState(), EHttpConnectionState::Writing);
+		ServerSocket->bWritesBlocked = false;
+		for (int32 Attempt = 0; Attempt < 1000 && Connection->GetState() == EHttpConnectionState::Writing; ++Attempt)
+		{
+			Connection->Tick(0.0f);
+			FPlatformProcess::Sleep(0.001f);
+		}
+		TestEqual(TEXT("The connection closes after the parser error response completes"), Connection->GetState(), EHttpConnectionState::Destroyed);
+		const FString ErrorResponse = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("invalid_content_length_header"));
+		TestTrue(TEXT("The half-closed client receives the bad request status"), ErrorResponse.StartsWith(TEXT("HTTP/1.1 400")));
+		TestTrue(TEXT("The half-closed client receives the parser error body"), ErrorResponse.Contains(TEXT("invalid_content_length_header")));
 	}
 	Connection->RequestDestroy(false);
 	Router->UnbindRoute(Handle);
@@ -1017,27 +1063,30 @@ bool FHttpServerStreamingQueueBackpressureTest::RunTest(const FString& Parameter
 	{
 		return false;
 	}
-	int32 BufferSize = 0;
-	Sockets.ServerSocket->SetSendBufferSize(4096, BufferSize);
-	Sockets.ClientSocket->SetReceiveBufferSize(4096, BufferSize);
+	FHttpServerTestSocket ServerSocket(FUniqueSocket(Sockets.ServerSocket, FSocketDeleter(Sockets.SocketSubsystem)));
+	Sockets.ServerSocket = nullptr;
 	auto Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
 	auto Complete = MakeShared<TAtomic<bool>>(false);
 	auto Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Ok;
 	Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
 	Response->StreamingBodyQueue = Queue;
 	Response->StreamingBodyComplete = Complete;
 	const FHttpServerResponse* RetainedResponse = Response.Get();
-	FHttpConnectionResponseWriteContext WriteContext(Sockets.ServerSocket);
+	FHttpConnectionResponseWriteContext WriteContext(&ServerSocket);
 	WriteContext.ResetContext(MoveTemp(Response));
-	constexpr int32 ChunkSize = 16 * 1024 * 1024;
-	for (int32 Index = 0; Index < 16 && RetainedResponse->Body.IsEmpty(); ++Index)
-	{
-		TArray<uint8> Chunk;
-		Chunk.Init('a', ChunkSize);
-		Queue->Enqueue(MoveTemp(Chunk));
-		TestEqual(TEXT("An open producer keeps the connection writing"), WriteContext.WriteStream(0.0f), EHttpConnectionContextState::Continue);
-	}
-	TestFalse(TEXT("The socket reaches backpressure before the queue-bound check"), RetainedResponse->Body.IsEmpty());
+	Queue->Enqueue(TArray<uint8>{ 'i' });
+	TestEqual(TEXT("The initial queue chunk writes before backpressure"), WriteContext.WriteStream(0.0f), EHttpConnectionContextState::Continue);
+	const FString InitialOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("1\r\ni\r\n"));
+	TestTrue(TEXT("Response headers arrive before body writes are blocked"), InitialOutput.StartsWith(TEXT("HTTP/1.1 200\r\n")));
+	TestTrue(TEXT("The initial queue chunk reaches the client"), InitialOutput.EndsWith(TEXT("1\r\ni\r\n")));
+	ServerSocket.bWritesBlocked = true;
+	constexpr int32 ChunkSize = 64 * 1024;
+	TArray<uint8> Chunk;
+	Chunk.Init('a', ChunkSize);
+	Queue->Enqueue(MoveTemp(Chunk));
+	TestEqual(TEXT("An open producer keeps the connection writing"), WriteContext.WriteStream(0.0f), EHttpConnectionContextState::Continue);
+	TestFalse(TEXT("Controlled writes hold the body before the queue-bound check"), RetainedResponse->Body.IsEmpty());
 	TArray<uint8> SecondChunk;
 	SecondChunk.Init('b', ChunkSize);
 	Queue->Enqueue(MoveTemp(SecondChunk));
