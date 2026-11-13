@@ -16,6 +16,7 @@ namespace Gauntlet
 	/// The overlay executable will automatically be applied as long as the following conditions are met
 	///		- The build being used supports Overlay executables. See BuildFlags.CanReplaceExecutable
 	///		- The development executable's write time is newer than that of the supplied builds write time
+	///		- If -DevRoles is given (for example -DevRoles=Server,Client), the role is in that list. Other roles keep the base executable
 	/// </summary>
 	public class OverlayExecutable
 	{
@@ -45,13 +46,19 @@ namespace Gauntlet
 		/// Attempts to get the path to a local executable if it is newer than the base executable
 		/// </summary>
 		/// <param name="BaseExecutable">The base executable to use if an overlay does not exist</param>
-		/// <param name="OverlayExecutable"></param>
+		/// <param name="OverlayExecutable">The executable to run: the overlay, or BaseExecutable when this returns false</param>
 		/// <param name="ExtensionOverride">What extension the overlay file should have</param>
 		/// <returns>True if a local, newer executable that matches the role's requirements exists</returns>
 		/// <exception cref="AutomationException"></exception>
 		public bool GetOverlay(string BaseExecutable, out string OverlayExecutable, string ExtensionOverride = null)
 		{
-			OverlayExecutable = null;
+			OverlayExecutable = BaseExecutable;
+
+			if (!IsOverlayAllowedForRole(Role))
+			{
+				Log.Info("Role {Role} is not in -DevRoles. Skipping overlay for this role", Role);
+				return false;
+			}
 
 			// If no base executable is specified we'll skip the "newer" check and just return a local binary that matches the role
 			if (string.IsNullOrEmpty(BaseExecutable))
@@ -127,6 +134,39 @@ namespace Gauntlet
 
 			OverlayExecutable = LocalExecutable;
 			return true;
+		}
+
+		private static readonly string[] DevRoleNames = Array.FindAll(Enum.GetNames<UnrealTargetRole>(), Name => Name != nameof(UnrealTargetRole.Unknown));
+
+		public static bool HasDevRoles => !string.IsNullOrWhiteSpace(Globals.Params.ParseValue("DevRoles", null));
+
+		/// <summary>
+		/// True when the role may take an overlay: -DevRoles lists it, or -DevRoles is not given.
+		/// Throws if -DevRoles holds a name that is not a role.
+		/// </summary>
+		public static bool IsOverlayAllowedForRole(UnrealTargetRole RoleType)
+		{
+			string DevRoles = Globals.Params.ParseValue("DevRoles", null);
+			if (string.IsNullOrWhiteSpace(DevRoles))
+			{
+				return true;
+			}
+
+			bool bAllowed = false;
+			foreach (string DevRole in DevRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+			{
+				if (!Array.Exists(DevRoleNames, Name => string.Equals(Name, DevRole, StringComparison.OrdinalIgnoreCase)))
+				{
+					throw new AutomationException("Overlay Error: -DevRoles has an unknown role '{0}'. Valid roles: {1}", DevRole, string.Join(", ", DevRoleNames));
+				}
+
+				if (string.Equals(DevRole, RoleType.ToString(), StringComparison.OrdinalIgnoreCase))
+				{
+					bAllowed = true;
+				}
+			}
+
+			return bAllowed;
 		}
 	}
 }
