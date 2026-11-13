@@ -117,7 +117,7 @@ function showUnsupported(stop) {
 function fail(message, stop) {
   if (failed || recovering) return;
   // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name)
-  const kind = stop === 'file' ? null : classifyLine(String(message)) || (abortMemory(String(message)) ? 'out-of-memory' : null);
+  const kind = stop === 'file' ? null : classifyLine(String(message)) || abortKind(String(message));
   if (kind) { failKind(kind, String(message)); return; }
   // (a stop's own card wins: a page opened from disk fails its fetches too)
   if (!stop && networkLost(String(message))) {
@@ -276,12 +276,16 @@ function rememberLine(t) {
   engineLines.push(line.slice(0, 300));
   if (engineLines.length > 60) engineLines.shift();
   // the engine's fatal error, for the stop card (stopLead): "Fatal error: [File:...] [Line: n]" and its message, on that line or
-  // the next one of the same print, without the call stack that can follow ("at ..." lines) or a repeated "Fatal error:". The
-  // engine's one-line harness marker after it (WasmPlatformOutputDevices.cpp: "HARNESS ABORT <message>", the stack joined in) is
-  // not taken
-  const at = /^HARNESS /.test(line) ? -1 : line.indexOf('Fatal error:');
-  if (at >= 0) {
-    lastFatal = line.slice(at).replace(/^(?:Fatal error:\s*)+/, 'Fatal error: ').split('\n').map((l) => l.trim())
+  // the next one of the same print, without the call stack that can follow ("at ..." lines) or a repeated "Fatal error:". Only
+  // where the engine prints it: at the start of the print or after a log line's prefix ("[time][frame]LogX: "), so a line that
+  // quotes "Fatal error:" (a browser's or a script's text) is not taken. The engine's one-line harness marker after it
+  // (WasmPlatformOutputDevices.cpp: "HARNESS ABORT <message>", the stack joined in) is not taken. The prefix is matched before
+  // the redaction (which would mask a long category name as a token), the rest is redacted as the report's lines are
+  const raw = String(t);
+  const at = /^HARNESS /.test(raw) ? null : /^(?:\[[^\]\n]*\])*(?:Log\w+: )?(?=Fatal error:)/.exec(raw);
+  const rest = at ? redactLine(raw.slice(at[0].length)) : '';
+  if (rest.startsWith('Fatal error:')) {
+    lastFatal = rest.replace(/^(?:Fatal error:\s*)+/, 'Fatal error: ').split('\n').map((l) => l.trim())
       .filter((l) => l && !/^at\s/.test(l)).slice(0, 2).join(' ').slice(0, 400);
   }
 }
@@ -376,22 +380,33 @@ window.addEventListener('ue-error', (event) => {
   const d = event.detail || {};
   if (d.kind && d.kind !== 'page') failKind(d.kind, d.message);
 });
-// Lines that name a failure the player should hear about. A printed line opens the out-of-memory card only when it is a stop:
+// Lines that name a failure the player should hear about. A printed line opens the device-lost card only when the line is the
+// RHI's: "WEBGPU ERROR device lost" or "WebGPU device lost" at the start of a line, after one or two "Fatal error: " or
+// "HARNESS ABORT ", after the fatal line's "Fatal error: [File:...] [Line: n]" and its line break, after LogWebGPU's error
+// or fatal prefix, or in Emscripten's "Aborted(...)". A printed line opens the out-of-memory card only when it is a stop:
 // "Ran out of memory" (the line every out-of-memory stop prints: the platform's sized stop, the RHI's stop after a buffer mapped
 // at creation fails, and the graphics device's out-of-memory stop, which comes with the RHI change that calls
 // ueOnWebGPUOutOfMemory) or TraceLog's "OOM allocating <n> bytes" at the start of a line, after one or two "Fatal error: " or
 // "HARNESS ABORT " (the fatal output device's lines, which the error stream can print twice), after the fatal line's
-// "[File:...] [Line: n]" and its line break, or after LogMemory's or LogTrace's fatal prefix; and Emscripten's "Cannot
-// enlarge memory" and its "Aborted(OOM)". A line that only carries the text
-// (a WebGPU error the RHI or the bindings print with the browser's "Out of memory", "Freeing ... to handle out of memory")
-// opens no card. An abort's message keeps the whole pattern (fail)
+// "Fatal error: [File:...] [Line: n]" and its line break, or after LogMemory's or LogTrace's fatal prefix; and Emscripten's
+// "Cannot enlarge memory" and its "Aborted(OOM)". A line that only carries the text (a WebGPU error the RHI or the bindings
+// print with the browser's "Out of memory", "Freeing ... to handle out of memory") opens no card, nor does a line that only
+// quotes a lost device. "The start of a line" is the start of the print: text after a line break inside a print is the
+// engine's only in the fatal line's shape. An abort's message keeps the whole patterns (fail: abortKind)
 function classifyLine(t) {
-  if (/WEBGPU ERROR device lost|WebGPU device lost/.test(t)) return 'device-lost';
-  if (/(?:^(?:HARNESS ABORT )?(?:Fatal error: ){0,2}|\[Line: \d+\]\s+|^(?:\[[^\]\n]*\])*Log(?:Memory|Trace): Fatal(?: error)?: )(?:Ran out of memory|OOM allocating \d)|^Cannot enlarge memory|^Aborted\((?:OOM\b|Cannot enlarge memory)/m.test(t)) return 'out-of-memory';
+  if (/(?:^(?:HARNESS ABORT )?(?:Fatal error: ){0,2}|^(?:HARNESS ABORT )?(?:Fatal error: ){1,2}\[File:[^\]\n]*\] \[Line: \d+\]\s+|^(?:\[[^\]\n]*\])*LogWebGPU: (?:Error|Fatal(?: error)?): |^Aborted\()(?:WEBGPU ERROR device lost|WebGPU device lost)/.test(t)) return 'device-lost';
+  if (/(?:^(?:HARNESS ABORT )?(?:Fatal error: ){0,2}|^(?:HARNESS ABORT )?(?:Fatal error: ){1,2}\[File:[^\]\n]*\] \[Line: \d+\]\s+|^(?:\[[^\]\n]*\])*Log(?:Memory|Trace): Fatal(?: error)?: )(?:Ran out of memory|OOM allocating \d)|^Cannot enlarge memory|^Aborted\((?:OOM\b|Cannot enlarge memory)/.test(t)) return 'out-of-memory';
   return null;
 }
-// An abort's message (onAbort, the window's error event): any text that names running out of memory
-function abortMemory(t) { return /Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t); }
+// An abort's message (onAbort, the window's error event): any text that names a lost device or running out of memory
+function abortKind(t) {
+  if (/WEBGPU ERROR device lost|WebGPU device lost/.test(t)) return 'device-lost';
+  return /Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t) ? 'out-of-memory' : null;
+}
+// This page's stops are anchored (PageContract.md, Page hooks): classifyLine and rememberLine take only the engine's own line
+// shapes, so a printed line that quotes a browser's text cannot stop the game or lead its card. The WebGPU bindings may then
+// print that text as the browser gave it. A project's own wasm-play.js without these anchors leaves it unset
+window.ueStopsAnchored = true;
 
 // A line under the bar that stays while loading (browser advice, a compat warning)
 function notice(text) {
