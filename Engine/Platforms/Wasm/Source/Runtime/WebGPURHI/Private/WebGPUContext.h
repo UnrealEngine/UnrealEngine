@@ -42,7 +42,9 @@ namespace UE::WebGPU
 		// The open pass's depth target when the pass writes its depth aspect (PassDepthWritten) or its stencil
 		// aspect (PassStencilWritten): a draw that would also sample that aspect binds a stand-in (Firefox's wgpu rejects the
 		// encoder, Dawn allowed it); null otherwise. Per aspect: a DepthRead_StencilWrite pass (mobile fog, deferred shadow
-		// projection) samples SceneDepth legally, and the stand-in there painted far-plane fog over the scene
+		// projection) samples SceneDepth legally, and the stand-in there painted far-plane fog over the scene. A target attached
+		// writable only because read-only depth fails (bForcedWritableDepth) is set here too, and its draws sample its copy
+		// (WebGPUDepthAspectCopy.h)
 		FRHITexture* PassDepthWritten = nullptr;
 		FRHITexture* PassStencilWritten = nullptr;
 		uint32 SampleCount = 1;

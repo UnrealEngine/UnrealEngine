@@ -11,9 +11,6 @@
 #include "Misc/Parse.h"
 #include <atomic>
 
-#if PLATFORM_WASM
-#include <emscripten/em_asm.h>
-#endif
 
 namespace UE::WebGPU
 {
@@ -774,24 +771,6 @@ namespace UE::WebGPU
 
 	namespace
 	{
-		/**
-		 * WebKit: the user agent has AppleWebKit but neither Chrome/ nor Chromium/ (Chromium browsers keep AppleWebKit in
-		 * theirs), which is Safari and every iOS browser. Read once from the navigator; the engine runs on a Worker, whose
-		 * WorkerNavigator has userAgent too (as in WebGPUDevice.cpp)
-		 */
-		bool IsWebKit()
-		{
-#if PLATFORM_WASM
-			static const bool bWebKit = EM_ASM_INT({
-				var Agent = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
-				return (Agent.indexOf("AppleWebKit") >= 0 && Agent.indexOf("Chrome/") < 0 && Agent.indexOf("Chromium/") < 0) ? 1 : 0;
-			}) != 0;
-			return bWebKit;
-#else
-			return false;
-#endif
-		}
-
 		/** -WebGPURenderBundles=0|1 (honoured in Shipping too), which wins over r.WebGPU.RenderBundles; -1 when not given */
 		int32 RenderBundlesCommandLine()
 		{
@@ -808,7 +787,7 @@ namespace UE::WebGPU
 	{
 		const int32 Value = CVarRenderBundles.GetValueOnAnyThread();
 		const int32 CommandLine = RenderBundlesCommandLine();
-		const bool bWebKit = IsWebKit();
+		const bool bWebKit = GWebGPU.WebKitMajor >= 0;   // the RHI's WebKit detector (WebGPUDevice.cpp)
 		// The default (-1) is off on WebKit: there render bundles still corrupt the frame (black floor, black geometry,
 		// missing shadows) even with vertex-only pipelines given an empty fragment stage, while r.WebGPU.RenderBundles=0
 		// renders correctly (UE-411296). Chromium keeps them (+11% on mobile forward)
@@ -817,8 +796,8 @@ namespace UE::WebGPU
 			: Value > 0 || (Value < 0 && GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5 && !bWebKit);
 		static const bool bLogged = [&]()
 		{
-			UE_LOGF(LogWebGPU, Display, "WebGPU render bundles: %ls (r.WebGPU.RenderBundles %d, -WebGPURenderBundles %d, WebKit %ls)",
-				bEnabled ? TEXT("on") : TEXT("off"), Value, CommandLine, bWebKit ? TEXT("yes") : TEXT("no"));
+			UE_LOGF(LogWebGPU, Display, "WebGPU render bundles: %ls (r.WebGPU.RenderBundles %d, -WebGPURenderBundles %d, WebKit %d)",
+				bEnabled ? TEXT("on") : TEXT("off"), Value, CommandLine, GWebGPU.WebKitMajor);
 			return true;
 		}();
 		(void)bLogged;

@@ -9,10 +9,14 @@
 // (GWebGPU.bWritableDepthAttachments; the texture's bForcedWritableDepth, set by every RHI pass that attaches it as depth and
 // read only while that pass is open). Its draws sample the copy of whichever aspect they asked for. The pass writes no depth;
 // it writes stencil only when it is DepthRead_StencilWrite (bForcedPassWritesStencil), and those writes still count, so then
-// only the depth in the copy is current and stencil views bind the stand-in. The depth copy is made at every forced pass's
-// begin when it is stale (at most one copy per depth write); the stencil copy once a draw has asked for it, or in kept-work
-// scopes and passes whose draws must not be skipped. Not covered: a multisampled forced target (no copy is made at more than
-// one sample; its sampling binds the stand-in).
+// only the depth in the copy is current. The depth copy is made at every forced pass's begin when it is stale (at most one
+// copy per depth write); the stencil copy once a draw has asked for it, or in kept-work scopes and passes whose draws must
+// not be skipped.
+//
+// The stand-in binds instead of a copy (WEBGPU_DEPTH_SRV; the one list, which the other comments refer to) when:
+// - the copy refuses the target (CanCopyDepthTarget: multisampled or cube; a forced one is named once by a warning);
+// - a stencil view is sampled in a pass that writes stencil (the copy's stencil is not current there);
+// - an aspect is sampled that no draw had asked for yet (the first such pass; the copy is made from the next one on).
 
 #pragma once
 
@@ -21,15 +25,22 @@
 
 namespace UE::WebGPU
 {
+	/** Whether a copy of this depth target can be made (not for multisampled and cube targets). Executor */
+	bool CanCopyDepthTarget(FWebGPUTexture* Texture);
+
 	/** A pass or a copy writes these aspects of a depth-stencil texture: copies of them made before are stale. Executor */
 	void NoteDepthStencilWrites(FRHITexture* DepthWritten, FRHITexture* StencilWritten);
 
-	/** Before a pass begins (no pass open on the encoder): when the pass writes one aspect of its depth target and draws asked
-	 *  for the other aspect of that texture, brings the texture's copy up to date. Executor */
+	/** Before a pass begins (no pass open on the encoder): brings the depth target's copy up to date for the pass's draws. For a
+	 *  target attached writable only because read-only depth fails (bForcedWritableDepth): its depth whenever stale; its
+	 *  stencil once a draw asked or in kept-work and must-draw passes, and not in a pass that writes stencil. Otherwise, where
+	 *  usage is tracked for the whole texture: when the pass writes one aspect and draws asked for the other. Targets the copy
+	 *  refuses get none (the file comment's list). Executor */
 	void CopyDepthAspectForPass(FRHITexture* DepthWritten, FRHITexture* StencilWritten);
 
 	/** The view of the copy of the aspect a binding samples (the stencil aspect for a stencil-plane view), when the copy holds
-	 *  that aspect as it is now. Otherwise false, and the copy is made from the next pass of this kind on. Executor */
+	 *  that aspect as it is now (both users: the whole-texture aspect copy and a forced target's copy). Otherwise false, and
+	 *  the stand-in binds for that draw: the cases are the file comment's list. Executor */
 	bool DepthAspectCopyView(FWebGPUTexture* Texture, FRHIResource* Bound, const FWebGPUShaderBinding& Binding, bool bStencilView,
 		WGPUTextureView& OutView, EWebGPUSampleType& OutType);
 }
