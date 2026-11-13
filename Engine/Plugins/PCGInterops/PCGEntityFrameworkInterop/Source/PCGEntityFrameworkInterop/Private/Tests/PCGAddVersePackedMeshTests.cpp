@@ -945,12 +945,13 @@ namespace FPCGAddVersePackedMeshTests
 				Settings->SetFlags(RF_Public | RF_Standalone);
 
 				// Guarantees the saved file and the authored package are gone however this It exits: a failed save,
-				// a failed deliberate unload below, or an early return. SettingsPackage is nulled once the deliberate
+				// a failed deliberate unload below, or an early return. bSettingsPackageUnloaded is set once the deliberate
 				// unload below succeeds, so the happy path does not unload it a second time here.
+				bool bSettingsPackageUnloaded = false;
 				ON_SCOPE_EXIT
 				{
 					IFileManager::Get().Delete(*SettingsFilename, false, true, true);
-					if (SettingsPackage != nullptr)
+					if (!bSettingsPackageUnloaded)
 					{
 						FText UnloadErrorMessage;
 						UPackageTools::UnloadPackages({ SettingsPackage }, UnloadErrorMessage, /*bUnloadDirtyPackages*/ true);
@@ -973,7 +974,7 @@ namespace FPCGAddVersePackedMeshTests
 				{
 					return;
 				}
-				SettingsPackage = nullptr;
+				bSettingsPackageUnloaded = true;
 				// Nothing else references the authored settings, so a genuine reload (not the still-resident object) is exercised below.
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 				if (!TestNull(TEXT("Authored settings package fully unloaded"), FindPackage(nullptr, *SettingsPackageName)))
