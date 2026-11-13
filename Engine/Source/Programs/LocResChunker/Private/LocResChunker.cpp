@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "HAL/FileManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
 #include "Interfaces/IPluginManager.h"
@@ -127,11 +126,10 @@ static int32 RunLocResChunker(const FString& ProjectName)
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
 
-	FString ProjectId, OplogId, CookDir, OutputDir, PlatformName;
-	// Read the ids and paths without a stop at separators. The quotes that UAT puts around them do not get to this process.
-	// A shard oplog id ends in a shard id in parentheses, and a path can contain a comma or a parenthesis.
-	if (!FParse::Value(CmdLine, TEXT("CookDir="), CookDir, /*bShouldStopOnSeparator*/ false) || CookDir.IsEmpty() ||
-		!FParse::Value(CmdLine, TEXT("OutputDir="), OutputDir, /*bShouldStopOnSeparator*/ false) || OutputDir.IsEmpty() ||
+	FString ProjectId, OplogId, CookDir, PlatformName;
+	// The ids are read without stopping at separators: the quotes UAT puts around them do not survive the launch, and a
+	// shard oplog id ends in a parenthesised shard id.
+	if (!FParse::Value(CmdLine, TEXT("CookDir="), CookDir) || CookDir.IsEmpty() ||
 		!FParse::Value(CmdLine, TEXT("OplogId="), OplogId, /*bShouldStopOnSeparator*/ false) || OplogId.IsEmpty() ||
 		!FParse::Value(CmdLine, TEXT("ProjectId="), ProjectId, /*bShouldStopOnSeparator*/ false) || ProjectId.IsEmpty() ||
 		!FParse::Value(CmdLine, TEXT("Platform="), PlatformName) || PlatformName.IsEmpty())
@@ -141,20 +139,10 @@ static int32 RunLocResChunker(const FString& ProjectName)
 		UE_LOGF(LogLocResChunker, Error, "Run with -project=<Project.uproject> plus:");
 		UE_LOGF(LogLocResChunker, Error, "    -ProjectId=<zen project id>          (Required; Zen project id for the cook platform)");
 		UE_LOGF(LogLocResChunker, Error, "    -OplogId=<zen oplog id>              (Required; Zen oplog id for the cook platform)");
-		UE_LOGF(LogLocResChunker, Error, "    -CookDir=<cook output dir>           (Required; holds ue.projectstore)");
-		UE_LOGF(LogLocResChunker, Error, "    -OutputDir=<dir>                     (Required; empty directory for the output, in the cook output layout)");
+		UE_LOGF(LogLocResChunker, Error, "    -CookDir=<cook output dir>           (Required)");
 		UE_LOGF(LogLocResChunker, Error, "    -Platform=<IniPlatformName>          (Required; the cook's target platform, e.g. Windows)");
 		UE_LOGF(LogLocResChunker, Error, "    -NamedPakChunkConfigSection=<sect>   (Optional; config section holding the chunk-id->name override)");
 		UE_LOGF(LogLocResChunker, Error, "    -COOKCULTURES=en+fr+de+...           (Optional; overrides CulturesToStage)");
-		return 1;
-	}
-
-	// Staging takes every file in OutputDir, so a file of an earlier run would ship. The caller clears the directory.
-	TArray<FString> ExistingFiles;
-	IFileManager::Get().FindFilesRecursive(ExistingFiles, *OutputDir, TEXT("*"), /*Files*/true, /*Directories*/false);
-	if (!ExistingFiles.IsEmpty())
-	{
-		UE_LOGF(LogLocResChunker, Error, "The output directory '%ls' contains %d file(s) of an earlier run. Clear it before each run.", *OutputDir, ExistingFiles.Num());
 		return 1;
 	}
 
@@ -168,14 +156,6 @@ static int32 RunLocResChunker(const FString& ProjectName)
 		UE_LOGF(LogLocResChunker, Error, "Failed to load the Game config hierarchy for platform '%ls' from '%ls'.", *PlatformName, *Context.ProjectConfigDir);
 		return 1;
 	}
-
-#if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
-	// A config that is read into a local file does not get the -ini: overrides of the command line. UAT gives this tool the
-	// overrides that its chunk assigner read, so apply them here. Then both read the same values.
-	FConfigCommandStream CommandLineOverrides;
-	FConfigFile::OverrideFromCommandline(&CommandLineOverrides, TEXT("Game"));
-	GameConfig.ApplyFile(&CommandLineOverrides);
-#endif
 
 	// The cook's ue.projectstore names the zenserver holding the oplog; the command line ids say which oplog.
 	UE::FZenProjectStoreInfo ProjectStoreInfo;
@@ -191,19 +171,8 @@ static int32 RunLocResChunker(const FString& ProjectName)
 		return 1;
 	}
 
-	const UE::IoStore::Private::FChunkAssignment Assignment = AssignmentStatus.ConsumeValueOrDie();
-	const TMap<FString, TArray<FName>> FilesPerContainer = Assignment.ToChunkPackageMap();
-
-	// The chunk of each container in the chunk assignment, by the container names of ToChunkPackageMap
-	TMap<FString, int32> ContainerToChunk;
-	for (const UE::IoStore::Private::FContainerChunk& Container : Assignment.Containers)
-	{
-		if (Container.ContainerChunkId != MAX_uint32)
-		{
-			ContainerToChunk.Add(Container.Name.IsEmpty() ? FString::Printf(TEXT("pakchunk%u"), Container.ContainerChunkId) : Container.Name, static_cast<int32>(Container.ContainerChunkId));
-		}
-	}
-	if (FilesPerContainer.IsEmpty())
+	const TMap<FString, TArray<FName>> ChunkPackages = AssignmentStatus.ConsumeValueOrDie().ToChunkPackageMap();
+	if (ChunkPackages.IsEmpty())
 	{
 		UE_LOGF(LogLocResChunker, Warning, "No chunk assignments found in oplog %ls.%ls", *ProjectId, *OplogId);
 		return 0;
@@ -211,9 +180,7 @@ static int32 RunLocResChunker(const FString& ProjectName)
 
 	const TMap<FString, int32> NamedChunkNameToId = BuildNamedChunkNameToId(NamedPakChunkConfigSection, PlatformName, GameConfig);
 
-	// The debug manifests and archives go to the Metadata directory of the cook, which staging does not stage
-	const FString MetadataDir = FPaths::Combine(CookDir, ProjectName, TEXT("Metadata"));
-	return UE::LocalizationChunking::GenerateLocalizationByChunk(OutputDir, MetadataDir, ProjectName, FilesPerContainer, ContainerToChunk, NamedChunkNameToId, GameConfig);
+	return UE::LocalizationChunking::GenerateLocalizationByChunk(CookDir, ProjectName, ChunkPackages, NamedChunkNameToId, GameConfig);
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
@@ -225,7 +192,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Point the engine at the -project's directory before PreInit (before ProjectDir() is first cached) so that paths correctly resolved.
 	const FString CmdLine = FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
 	FString ProjectPath;
-	if (!FParse::Value(*CmdLine, TEXT("project="), ProjectPath, /*bShouldStopOnSeparator*/ false) || ProjectPath.IsEmpty())
+	if (!FParse::Value(*CmdLine, TEXT("project="), ProjectPath) || ProjectPath.IsEmpty())
 	{
 		UE_LOGF(LogLocResChunker, Error, "No project set; pass -project=<Project.uproject> so its DefaultGame.ini can be read.");
 		return 1;

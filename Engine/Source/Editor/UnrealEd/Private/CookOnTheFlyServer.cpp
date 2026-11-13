@@ -13122,35 +13122,19 @@ void UCookOnTheFlyServer::RegisterLocalizationChunkDataGenerator()
 		}
 	}
 
-	// The chunk assignment after the cook reads bChunkPluginLocalizationTargets from the config of the target platform, so read it from there too
-	bool bChunkPluginLocalizationTargets = PackagingSettings->bChunkPluginLocalizationTargets;
-	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
-	{
-		bool bPlatformChunkPluginLocalizationTargets = false;
-		if (FConfigCacheIni* PlatformConfig = FConfigCacheIni::ForPlatform(*TargetPlatform->IniPlatformName());
-			PlatformConfig && PlatformConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bChunkPluginLocalizationTargets"), bPlatformChunkPluginLocalizationTargets, GGameIni))
-		{
-			bChunkPluginLocalizationTargets |= bPlatformChunkPluginLocalizationTargets;
-		}
-	}
-
 	// Localization chunking is disabled when there are no localization targets to chunk
-	if (LocalizationTargetsToChunk.IsEmpty() && !bChunkPluginLocalizationTargets)
+	if (LocalizationTargetsToChunk.IsEmpty())
 	{
 		return;
 	}
 
-	// The chunking during the cook processes only the project targets
-	if (!LocalizationTargetsToChunk.IsEmpty())
+	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
-		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
-		{
-			FAssetRegistryGenerator& RegistryGenerator = *(PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator);
-			TSharedRef<FCookLocalizationChunkDataGenerator> LocalizationGenerator =
-				MakeShared<FCookLocalizationChunkDataGenerator>(RegistryGenerator.GetPakchunkIndex(PackagingSettings->LocalizationTargetCatchAllChunkId),
-					LocalizationTargetsToChunk, CookByTheBookOptions->AllCulturesToCook);
-			RegistryGenerator.RegisterChunkDataGenerator(MoveTemp(LocalizationGenerator));
-		}
+		FAssetRegistryGenerator& RegistryGenerator = *(PlatformManager->GetPlatformData(TargetPlatform)->RegistryGenerator);
+		TSharedRef<FCookLocalizationChunkDataGenerator> LocalizationGenerator =
+			MakeShared<FCookLocalizationChunkDataGenerator>(RegistryGenerator.GetPakchunkIndex(PackagingSettings->LocalizationTargetCatchAllChunkId),
+				LocalizationTargetsToChunk, CookByTheBookOptions->AllCulturesToCook);
+		RegistryGenerator.RegisterChunkDataGenerator(MoveTemp(LocalizationGenerator));
 	}
 
 	FLocalizationCookArtifact* LocalizationArtifact = new FLocalizationCookArtifact(CookByTheBookOptions->AllCulturesToCook);

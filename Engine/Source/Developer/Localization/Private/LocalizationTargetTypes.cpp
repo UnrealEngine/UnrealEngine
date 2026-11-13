@@ -76,20 +76,6 @@ FChunkedLocalizationTarget FChunkedLocalizationTarget::MakeProjectTarget(FString
 	Target.TargetName = MoveTemp(InTargetName);
 	Target.ContentDestRoot = MoveTemp(InContentDestRoot);
 	Target.MetadataDestRoot = MoveTemp(InMetadataDestRoot);
-	// A project target always stages its primary output through chunk 0
-	Target.PrimaryChunks = { 0 };
-	return Target;
-}
-
-FChunkedLocalizationTarget FChunkedLocalizationTarget::MakePluginTarget(FString InTargetName, const FString& InPluginContentDir, FString InContentDestRoot, FString InMetadataDestRoot)
-{
-	FChunkedLocalizationTarget Target;
-	Target.SourceRoot = InPluginContentDir / TEXT("Localization") / InTargetName;
-	Target.TargetName = MoveTemp(InTargetName);
-	Target.ContentDestRoot = MoveTemp(InContentDestRoot);
-	Target.MetadataDestRoot = MoveTemp(InMetadataDestRoot);
-	// The plugin localization gather keeps the configs of the target in the plugin directory
-	Target.ConfigDir = FPaths::GetPath(InPluginContentDir) / TEXT("Config") / TEXT("Localization");
 	return Target;
 }
 

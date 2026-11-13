@@ -2337,36 +2337,6 @@ namespace AutomationScripts
 						throw new AutomationException(String.Format("A package store manifest or project store is required when staging to IoStore. Expected to find cooked directory {0}. Ensure that cooking was successful.", SC.PlatformCookDir));
 					}
 
-					// Stage the per-chunk localization that LocResChunker wrote during this run's chunk assignment. It comes after the
-					// source localization and the cooked files, so it replaces the files that have the same staged path.
-					// The chunk assignment holds each of these files as "../../../<staged path>" (ApplyUfsPathPrefix). The pak
-					// step matches PakFileInternalRoot plus the staged path, so each file goes to the pak of its chunk.
-					// A DLC build uses the DLC branch above, which stages the source localization of the DLC plugin.
-					if (Params.RunChunkAssigner)
-					{
-						DirectoryReference LocalizationChunksDir = OplogChunkAssigner.GetLocalizationChunksDir(SC.ProjectRoot, SC.CookPlatform);
-						if (DirectoryReference.Exists(LocalizationChunksDir))
-						{
-							List<FileReference> LocalizationChunkFiles = DirectoryReference.EnumerateFiles(LocalizationChunksDir, "*", SearchOption.AllDirectories).ToList();
-							foreach (FileReference LocalizationChunkFile in LocalizationChunkFiles)
-							{
-								// The output layout is "<ProjectName>/<path under the project>". Stage each file at the staged path of the
-								// source file at that path. Then a directory remap or an additional plugin directory gives both files the
-								// same staged path, and the chunk file replaces the source file.
-								string RelativePath = LocalizationChunkFile.MakeRelativeTo(LocalizationChunksDir);
-								int ProjectNameEnd = RelativePath.IndexOfAny(new[] { '/', '\\' });
-								if (ProjectNameEnd < 0)
-								{
-									// LocResChunker writes no file directly into the output directory
-									continue;
-								}
-								FileReference SourceFile = FileReference.Combine(SC.ProjectRoot, RelativePath.Substring(ProjectNameEnd + 1));
-								SC.StageFile(StagedFileType.UFS, LocalizationChunkFile, SC.GetStagedFileLocation(SourceFile));
-							}
-							Logger.LogInformation("Staged {Count} localization chunk file(s) from {Directory}.", LocalizationChunkFiles.Count, LocalizationChunksDir);
-						}
-					}
-
 					SC.StageVulkanValidationLayerFiles(Params, StagedFileType.NonUFS, DirectoryReference.Combine(SC.EngineRoot, "Binaries", "ThirdParty", "Vulkan", SC.PlatformDir), StageFilesSearch.AllDirectories);
 
 					// CrashReportClient is a standalone slate app that does not look in the generated pak file, so it needs the Content/Slate and Shaders/StandaloneRenderer folders Non-UFS
@@ -7533,10 +7503,6 @@ namespace AutomationScripts
 			}
 			else if (Params.ShouldRunChunkAssigner(DeployContext))
 			{
-				// Staging takes the localization chunks under this flag, so delete the output of an earlier run here. The
-				// chunk assigner below can skip its run, and then nothing else clears them.
-				OplogChunkAssigner.ClearLocalizationChunksDir(DeployContext.ProjectRoot, DeployContext.CookPlatform);
-
 				LoadPackageStoreData(Params, DeployContext);
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)
 				{

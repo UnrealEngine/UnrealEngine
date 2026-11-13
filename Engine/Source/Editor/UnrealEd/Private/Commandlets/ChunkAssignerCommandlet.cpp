@@ -22,8 +22,10 @@
 #include "IO/IoBuffer.h"
 #include "IoStoreChunkAssignment.h"
 #include "Serialization/LargeMemoryReader.h"
+#include "Misc/App.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "LocalizationChunkAssignment.h"
@@ -659,6 +661,22 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		// store (see LoadAllChunksInfoCsv) when present; it is optional, so a miss is silently skipped.
 		const FString AllChunksInfoFile = FPaths::Combine(FPaths::GetPath(DevAssetRegistryFile), TEXT("AllChunksInfo.csv"));
 		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, *ZenStoreClient, ProjectId, OplogId, PackageSizes, PackageChunks))
+		{
+			return Ret;
+		}
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("GenerateLocalization")))
+	{
+		// In-editor the game config is fully loaded; read the same GGameIni the settings CDO reads from so the
+		// values (and thus the output) match the previous CDO-based path exactly.
+		const FConfigFile* GameConfig = GConfig ? GConfig->FindConfigFile(GGameIni) : nullptr;
+		if (!GameConfig)
+		{
+			UE_LOGF(LogUnrealChunkAssigner, Error, "Game config (%ls) is not loaded; cannot generate localization by chunk.", *GGameIni);
+			return 1;
+		}
+		if (int32 Ret = UE::LocalizationChunking::GenerateLocalizationByChunk(CookDir, FApp::GetProjectName(), ChunkPackages, NamedChunkNameToId, *GameConfig))
 		{
 			return Ret;
 		}

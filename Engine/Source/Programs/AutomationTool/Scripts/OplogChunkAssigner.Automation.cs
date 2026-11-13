@@ -89,40 +89,6 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// The directory that LocResChunker writes its per-chunk localization to, in the cook output layout. Each chunk
-		/// assignment clears it first, and staging stages it after the cooked files.
-		/// </summary>
-		public static DirectoryReference GetLocalizationChunksDir(DirectoryReference ProjectDir, string CookPlatform)
-		{
-			// ClearLocalizationChunksDir deletes this directory recursively, so the platform must be one directory name
-			if (string.IsNullOrEmpty(CookPlatform) || CookPlatform == "." || CookPlatform == ".." || CookPlatform.IndexOfAny(['/', '\\', ':']) >= 0 || CookPlatform.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-			{
-				throw new AutomationException("Cook platform '{0}' is not a valid directory name.", CookPlatform);
-			}
-			return DirectoryReference.Combine(ProjectDir, "Saved", "LocalizationChunks", CookPlatform);
-		}
-
-		/// <summary>
-		/// Delete the localization chunks of an earlier run. Staging takes every file in this directory. Thus each run that
-		/// can stage it must clear it first, also when the chunk assignment does not run.
-		/// </summary>
-		public static void ClearLocalizationChunksDir(DirectoryReference ProjectDir, string CookPlatform)
-		{
-			// A context that is not cooked has no cook platform, and thus no localization chunks
-			if (string.IsNullOrEmpty(CookPlatform))
-			{
-				return;
-			}
-
-			DirectoryReference localizationChunksDir = GetLocalizationChunksDir(ProjectDir, CookPlatform);
-			if (DirectoryReference.Exists(localizationChunksDir))
-			{
-				Logger.LogInformation("Clearing localization chunks dir: {Dir}", localizationChunksDir);
-				DirectoryReference.Delete(localizationChunksDir, true);
-			}
-		}
-
-		/// <summary>
 		/// Run OplogChunkAssigner from a staging context, deriving parameters from ProjectParams and DeploymentContext.
 		/// </summary>
 		public static void RunFromStagingContext(ProjectParams Params, DeploymentContext SC)
@@ -141,9 +107,7 @@ namespace AutomationScripts.Oplog
 			string cookPlatform = SC.CookPlatform;
 			string cookDir = SC.PlatformCookDir.FullName;
 			string outputDir = Path.Combine(SC.MetadataDir.FullName, "ChunkManifest");
-			// LocResChunker splits the localization targets of the base project. A DLC build stages only the localization of its
-			// plugin (see the DLC branch of CreateStagingManifest), so it skips the split.
-			bool skipLocalization = Params.SkipChunkAssignerLocalization || Params.HasDLCName;
+			bool skipLocalization = Params.SkipChunkAssignerLocalization;
 
 			ZenRunContext.GetRobustHostNameAndPortStrings(SC.PackageStoreData.ZenServerStore.HostName, SC.PackageStoreData.ZenServerStore.HostPort,
 				out string SocketHostNameAndPort, out string HttpHostNameAndPort);
@@ -297,10 +261,6 @@ namespace AutomationScripts.Oplog
 				OutputFilesDir.GetFiles("*.json", SearchOption.AllDirectories).ToList().ForEach(File => File.Delete());
 			}
 
-			// The localization chunks of an earlier run do not match this chunk assignment, and staging takes every file
-			// in this directory. Clear it on every run, also when this run skips localization.
-			ClearLocalizationChunksDir(ProjectFile.Directory, cookPlatform);
-
 			// ---- Read target receipt (only when there is a stage target) ----
 			// When SC.StageTargets is empty there is no target to read a receipt from, so Receipt stays null.
 			// This could happen when running a DLC pak and using post cook chunk assignment for DLCs.
@@ -340,10 +300,6 @@ namespace AutomationScripts.Oplog
 			assigner.OplogWriter = oplogWriter;
 			assigner.MetadataOutputDir = outputDir;
 			assigner.StagingContext = stagingContext;
-			if (skipLocalization)
-			{
-				assigner.SkipLocalization = true;
-			}
 
 			// ---- Assign packages to chunks ----
 			ChunkAssignments assignments = assigner.AssignChunks(entries, TargetPlatform, Receipt);
@@ -442,13 +398,9 @@ namespace AutomationScripts.Oplog
 			}
 
 			// ---- Generate per-chunk localization with the standalone LocResChunker tool ----
-			if (assigner.SkipLocalization)
+			if (!skipLocalization)
 			{
-				Logger.LogInformation("{Assigner} skips the split of the localization into chunks, so LocResChunker does not run.", assigner.GetType().Name);
-			}
-			else
-			{
-				RunLocResChunker(ProjectFile, projectId, oplogId, normalizedCookDir, GetLocalizationChunksDir(ProjectFile.Directory, cookPlatform), TargetPlatform, engineIni, CustomConfigArgs);
+				RunLocResChunker(ProjectFile, projectId, oplogId, normalizedCookDir, TargetPlatform, engineIni);
 			}
 
 			Logger.LogInformation("OplogChunkAssigner complete.");
@@ -457,18 +409,15 @@ namespace AutomationScripts.Oplog
 		/// <summary>
 		/// Split localized text into per-chunk LocRes/LocMeta by running a standalone LocResChunker program,
 		/// reading the chunk assignment from the same Zen oplog the commandlet used.
-		/// Replacement of the old ChunkAssignerCommandlet -GenerateLocalization. The output goes to
-		/// <paramref name="localizationChunksDir"/>, not to the cook output, so the next incremental cook does not see it.
+		/// Replacement of the old ChunkAssignerCommandlet -GenerateLocalization.
 		/// </summary>
 		private static void RunLocResChunker(
 			FileReference ProjectFile,
 			string projectId,
 			string oplogId,
 			string normalizedCookDir,
-			DirectoryReference localizationChunksDir,
 			UnrealTargetPlatform TargetPlatform,
-			ConfigHierarchy engineIni,
-			string[]? configOverrides)
+			ConfigHierarchy engineIni)
 		{
 			// LocResChunker is game-agnostic: it takes the IniPlatformName directly and the game's AssetManager config section for the named-pakchunk override
 			string iniPlatformName = ConfigHierarchy.GetIniPlatformName(TargetPlatform);
@@ -496,17 +445,10 @@ namespace AutomationScripts.Oplog
 			Args.Append($" -ProjectId=\"{projectId}\"");
 			Args.Append($" -OplogId=\"{oplogId}\"");
 			Args.Append($" -CookDir=\"{normalizedCookDir}\"");
-			DirectoryReference.CreateDirectory(localizationChunksDir);
-			Args.Append($" -OutputDir=\"{localizationChunksDir.FullName}\"");
 			Args.Append($" -Platform=\"{iniPlatformName}\"");
 			if (!string.IsNullOrEmpty(namedChunkSection))
 			{
 				Args.Append($" -NamedPakChunkConfigSection=\"{namedChunkSection}\"");
-			}
-			// The chunk assigner read its config with these overrides. LocResChunker must read the same values.
-			foreach (string configOverride in configOverrides ?? [])
-			{
-				Args.Append($" -{configOverride}");
 			}
 
 			Logger.LogInformation("Running LocResChunker for platform '{Platform}' ...", iniPlatformName);
