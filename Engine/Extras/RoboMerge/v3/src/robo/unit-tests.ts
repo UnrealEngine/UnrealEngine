@@ -33,6 +33,7 @@ import { runTests as p4util_runTests } from '../common/p4util-tests';
 import { runTests as logStore_runTests } from '../common/log-store-tests';
 import { runTests as logAccess_runTests } from './log-access-tests';
 import { runTests as logRedact_runTests } from './log-redact-tests';
+import { runTests as stompVerify_runTests } from './stomp-verify-tests';
 
 const unitTestsLogger = new ContextualLogger('Unit Tests')
 
@@ -68,7 +69,8 @@ const tests = [
 	statusViews_runTests,
 	caller_runTests,
 	callerTimeouts_runTests,
-	autoBranchUpdater_runTests
+	autoBranchUpdater_runTests,
+	stompVerify_runTests
 ]
 
 async function run() {

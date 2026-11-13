@@ -1514,13 +1514,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	// chunk count, not file count, and individual chunk failures don't discard
 	// successful chunks' data — jobs whose chunk failed simply won't be in the
 	// returned Map and fall through to calc-issue in the caller's cleanup pass.
+	// No -i: an inherited record carries its ancestor's depotFile, and when that is
+	// another queried file it would replace that file's own record.
 	private async _batchedFilelogByDepot(args: string[], longOutput: boolean, label: string): Promise<Map<string, FilelogZTagRecord>> {
 		const chunks: string[][] = []
 		const batchSize = RoboArgs.stompVerifyBatchSize
 		for (let i = 0; i < args.length; i += batchSize) {
 			chunks.push(args.slice(i, i + batchSize))
 		}
-		const settled = await Promise.allSettled(chunks.map(chunk => this.p4.filelogMany(null, chunk, longOutput)))
+		const settled = await Promise.allSettled(chunks.map(chunk => this.p4.filelogMany(null, chunk, longOutput, false)))
 		const byDepot = new Map<string, FilelogZTagRecord>()
 		let failedChunks = 0
 		for (const result of settled) {
