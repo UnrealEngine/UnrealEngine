@@ -11,11 +11,12 @@
 #define LUMEN_WORLD_CACHE_ACCUMULATION_SCALE		1000.0
 
 // Debug stats written by LumenWorldCacheUpdateCS and printed by LumenWorldCacheDebugStatsCS
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES	0
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED		1
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW		2
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED	3
-#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES	4
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES				0
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED					1
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW					2
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED				3
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES				4
+#define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED_OUT_OF_RANGE	5
 
 #if LUMEN_WORLD_CACHE_RW
 RWBuffer<uint> RWLumenWorldCacheEntryState;
@@ -29,7 +30,6 @@ uint LumenWorldCacheFrameIndex;
 float LumenWorldCacheMaxRayIntensity;
 float LumenWorldCachePreExposure;
 float3 LumenWorldCacheQuantizationError;
-float3 LumenWorldCacheSnappedCameraRelativeCacheOrigin;
 
 float3 GetWorldCacheCellSnappedCameraRelativePosition(uint3 CellCoord, uint ClipmapIndex)
 {
@@ -49,13 +49,11 @@ FWorldCacheHashKey UnpackWorldCacheHashKey(uint HashKey)
 	return Key;
 }
 
-// Key stores cell coordinates mod 256, so unwrap them relative to the cache origin
-uint3 GetWorldCacheCellCoordFromKey(FWorldCacheHashKey Key)
+// Key stores cell coordinates mod 256, so unwrap them into [-128, 127] cells around the cache origin cell of the key's clipmap
+int3 GetWorldCacheCellOffsetFromKey(FWorldCacheHashKey Key, uint3 CacheOriginCellCoord)
 {
-	const uint3 CacheOriginCellCoord = GetWorldCacheCellCoord(LumenWorldCacheSnappedCameraRelativeCacheOrigin, Key.ClipmapIndex);
-	int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheOriginCellCoord) & 0xFF);
-	CellCoordOffset = select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
-	return CacheOriginCellCoord + uint3(CellCoordOffset);
+	const int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheOriginCellCoord) & 0xFF);
+	return select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
 }
 
 struct FWorldCacheEntryState

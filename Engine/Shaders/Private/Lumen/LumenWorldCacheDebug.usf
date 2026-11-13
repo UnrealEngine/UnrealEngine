@@ -26,7 +26,7 @@ void PrintLabel(inout FShaderPrintContext Context, FShaderPrintText Label)
 {
 	const float StartX = Context.Pos.x;
 	Print(Context, Label, FontWhite);
-	Context.Pos.x = StartX + Context.Config.FontSpacing.x * 16;
+	Context.Pos.x = StartX + Context.Config.FontSpacing.x * 18;
 }
 
 void PrintCount(inout FShaderPrintContext Context, FShaderPrintText Label, uint Value)
@@ -80,6 +80,7 @@ void LumenWorldCacheDebugStatsCS()
 	PrintCount(Context, TEXT("Used"), NumUsed);
 	PrintCount(Context, TEXT("New"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW]);
 	PrintCount(Context, TEXT("Evicted"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED]);
+	PrintCount(Context, TEXT("EvictedOutOfRange"), DebugStats[LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED_OUT_OF_RANGE]);
 	EndSection(Context);
 
 	// Paths traced this frame

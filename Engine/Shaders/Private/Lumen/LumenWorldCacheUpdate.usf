@@ -12,13 +12,12 @@
 uint NumFramesToKeepUnusedEntries;
 float MaxFramesAccumulated;
 float3 SnappedCameraRelativeHistoryCacheOrigin;
+uint MaxEntryCellOffset;
 
 // Clipmap index is relative to camera position and after camera movement history lookup may need to check a different clipmap level
-uint FindHistoryClipmapEntry(uint HashKey)
+uint FindHistoryClipmapEntry(uint HashKey, uint3 CellCoord)
 {
 	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
-	const uint3 CellCoord = GetWorldCacheCellCoordFromKey(Key);
-
 	const float3 CellCenterSnappedCameraRelativePosition = GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + 0.5f * GetWorldCacheCellSize(Key.ClipmapIndex);
 
 	const uint HistoryClipmapHashKey = GetWorldCacheHashKeyFromRelativePosition(CellCenterSnappedCameraRelativePosition - SnappedCameraRelativeHistoryCacheOrigin, CellCenterSnappedCameraRelativePosition, Key.FaceIndex);
@@ -67,7 +66,12 @@ void LumenWorldCacheUpdateCS(
 
 		const uint NumAccumulatedSamplesThisFrame = RWLumenWorldCacheAccumulation[EntryIndex].w;
 
-		if (NumAccumulatedSamplesThisFrame > 0)
+		const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+		const uint3 CacheOriginCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) >> Key.ClipmapIndex;
+		const int3 CellOffset = GetWorldCacheCellOffsetFromKey(Key, CacheOriginCellCoord);
+		const bool bOutOfRange = any(abs(CellOffset) > int(MaxEntryCellOffset));
+
+		if (NumAccumulatedSamplesThisFrame > 0 && !bOutOfRange)
 		{
 			float3 Lighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheAccumulation[EntryIndex].xyz, NumAccumulatedSamplesThisFrame);
 
@@ -78,7 +82,7 @@ void LumenWorldCacheUpdateCS(
 			uint HistoryEntryIndex = EntryIndex;
 			uint HistoryNumFramesAccumulated = EntryState.NumFramesAccumulated;
 
-			const uint HistoryClipmapEntryIndex = FindHistoryClipmapEntry(HashKey);
+			const uint HistoryClipmapEntryIndex = FindHistoryClipmapEntry(HashKey, CacheOriginCellCoord + uint3(CellOffset));
 
 			if (HistoryClipmapEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 			{
@@ -115,7 +119,7 @@ void LumenWorldCacheUpdateCS(
 
 		EntryState.NumFramesUnused = NumAccumulatedSamplesThisFrame > 0 ? 0 : min(EntryState.NumFramesUnused + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED);
 
-		const bool bEvict = EntryState.NumFramesUnused >= NumFramesToKeepUnusedEntries;
+		const bool bEvict = bOutOfRange || EntryState.NumFramesUnused >= NumFramesToKeepUnusedEntries;
 		if (bEvict)
 		{
 			RWLumenWorldCacheHashKeys[EntryIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
@@ -137,6 +141,7 @@ void LumenWorldCacheUpdateCS(
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED, NumAccumulatedSamplesThisFrame > 0 ? 1 : 0);
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW, NumAccumulatedSamplesThisFrame > 0 && bNewEntry ? 1 : 0);
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED, bEvict ? 1 : 0);
+			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED_OUT_OF_RANGE, bOutOfRange ? 1 : 0);
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES, NumAccumulatedSamplesThisFrame);
 		}
 		#endif

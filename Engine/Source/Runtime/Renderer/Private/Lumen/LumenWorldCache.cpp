@@ -257,7 +257,6 @@ namespace LumenWorldCache
 		OutParameters.LumenWorldCacheTranslatedWorldToCacheOffset = ViewContext ? FVector3f(-ViewContext->View->ViewMatrices.GetPreViewTranslation() - ViewContext->CacheOrigin) : FVector3f::ZeroVector;
 		OutParameters.LumenWorldCacheSnappedCameraCellCoord = ViewContext ? ViewContext->SnappedCameraCellCoord : FIntVector::ZeroValue;
 		OutParameters.LumenWorldCacheSnappedCameraTranslatedWorldPosition = ViewContext ? FVector3f(ViewContext->SnappedCameraPosition + ViewContext->View->ViewMatrices.GetPreViewTranslation()) : FVector3f::ZeroVector;
-		OutParameters.LumenWorldCacheSnappedCameraRelativeCacheOrigin = ViewContext ? FVector3f(ViewContext->CacheOrigin - ViewContext->SnappedCameraPosition) : FVector3f::ZeroVector;
 	}
 
 	void SetSamplingParameters(
@@ -290,6 +289,36 @@ namespace LumenWorldCache
 		}
 
 		OutParameters.LumenWorldCacheIndirectLighting = GraphBuilder.CreateSRV(ViewContext && ViewContext->IndirectLighting ? ViewContext->IndirectLighting : DummyLighting, LightingFormat);
+	}
+
+	// Keys store cell coordinates mod 256 so we have to evict entries which moved too far
+	// OriginMovementMarginCells here reduces aliasing probability when sampling history entries before the update pass
+	constexpr int32 OriginMovementMarginCells = 8;
+
+	static uint32 GetMaxEntryCellOffset(uint32 ClipmapResolution)
+	{
+		return ClipmapResolution / 2 + 1 + OriginMovementMarginCells;
+	}
+
+	static int32 GetMaxClipmapResolution()
+	{
+		return 2 * ((255 - OriginMovementMarginCells) / 2 - 1 - OriginMovementMarginCells);
+	}
+
+	static FVector GetFinestCellCoord(const FVector& Position, double FinestCellSize)
+	{
+		return FVector(
+			FMath::FloorToDouble(Position.X / FinestCellSize),
+			FMath::FloorToDouble(Position.Y / FinestCellSize),
+			FMath::FloorToDouble(Position.Z / FinestCellSize));
+	}
+
+	static FIntVector WrapCellCoord(const FVector& CellCoord)
+	{
+		return FIntVector(
+			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CellCoord.X))),
+			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CellCoord.Y))),
+			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CellCoord.Z))));
 	}
 }
 
@@ -340,6 +369,7 @@ class FLumenWorldCacheUpdateCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumFramesToKeepUnusedEntries)
 		SHADER_PARAMETER(float, MaxFramesAccumulated)
 		SHADER_PARAMETER(FVector3f, SnappedCameraRelativeHistoryCacheOrigin)
+		SHADER_PARAMETER(uint32, MaxEntryCellOffset)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDebugStats)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -607,12 +637,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	ViewContext.MaxEntries = MaxEntries;
 	ViewContext.MaxEntriesLog2 = MaxEntriesLog2;
 	ViewContext.FirstClipmapRadius = FMath::Clamp(CVarLumenWorldCacheFirstClipmapRadius.GetValueOnRenderThread(), 32.0f, 8192.0f);
-
-	// Keys store cell coordinates mod 256 and unwrap them into [-128, 127] around the cache origin, so a clipmap spanning +/- (ClipmapResolution / 2 + 1) cells plus cache origin movement has to fit into it
-	const int32 WrapMargin = 2;
-	const int32 MaxClipmapResolution = 2 * (127 - 1 - WrapMargin);
-	ViewContext.ClipmapResolution = FMath::Clamp(CVarLumenWorldCacheClipmapResolution.GetValueOnRenderThread(), 2, MaxClipmapResolution);
-
+	ViewContext.ClipmapResolution = FMath::Clamp(CVarLumenWorldCacheClipmapResolution.GetValueOnRenderThread(), 2, LumenWorldCache::GetMaxClipmapResolution());
 	ViewContext.CacheOrigin = -View.ViewMatrices.GetPreViewTranslation();
 	ViewContext.HistoryCacheOrigin = ViewContext.CacheOrigin;
 
@@ -620,17 +645,10 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	{
 		const double FinestCellSize = ViewContext.GetFirstClipmapCellSize();
 		const FVector CameraPosition = -View.ViewMatrices.GetPreViewTranslation();
-
-		const FVector CameraCellCoord(
-			FMath::FloorToDouble(CameraPosition.X / FinestCellSize),
-			FMath::FloorToDouble(CameraPosition.Y / FinestCellSize),
-			FMath::FloorToDouble(CameraPosition.Z / FinestCellSize));
+		const FVector CameraCellCoord = LumenWorldCache::GetFinestCellCoord(CameraPosition, FinestCellSize);
 
 		ViewContext.SnappedCameraPosition = CameraCellCoord * FinestCellSize;
-		ViewContext.SnappedCameraCellCoord = FIntVector(
-			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CameraCellCoord.X))),
-			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CameraCellCoord.Y))),
-			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CameraCellCoord.Z))));
+		ViewContext.SnappedCameraCellCoord = LumenWorldCache::WrapCellCoord(CameraCellCoord);
 	}
 
 	if (View.ViewState
@@ -908,6 +926,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			PassParameters->NumFramesToKeepUnusedEntries = FMath::Clamp(CVarLumenWorldCacheNumFramesToKeepUnusedEntries.GetValueOnRenderThread(), 1, 255);
 			PassParameters->MaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
 			PassParameters->SnappedCameraRelativeHistoryCacheOrigin = FVector3f(ViewContext.HistoryCacheOrigin - ViewContext.SnappedCameraPosition);
+			PassParameters->MaxEntryCellOffset = LumenWorldCache::GetMaxEntryCellOffset(ViewContext.ClipmapResolution);
 			PassParameters->RWDebugStats = DebugStats ? GraphBuilder.CreateUAV(DebugStats) : nullptr;
 
 			FLumenWorldCacheUpdateCS::FPermutationDomain PermutationVector;
