@@ -281,6 +281,11 @@ namespace UnrealBuildTool
 				.. referenceAssemblyStrings.Select(x => MetadataReference.CreateFromFile(Assembly.Load(x).Location))
 			];
 
+			// The engine rules assembly also compiles the rules of a project or plugin under the engine, so each type that one of them takes from another conflicts with the imported type
+			DirectoryReference engineRulesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "BuildRules");
+			bool isEngineChildAssembly = outputAssemblyPath.IsUnderDirectory(Unreal.EngineDirectory) && !outputAssemblyPath.IsUnderDirectory(engineRulesDirectory) && referencedAssembies != null && referencedAssembies.Any(x => new FileReference(x).IsUnderDirectory(engineRulesDirectory));
+			Dictionary<string, ReportDiagnostic>? specificDiagnosticOptions = isEngineChildAssembly ? new() { ["CS0436"] = ReportDiagnostic.Suppress } : null;
+
 			CSharpCompilationOptions compilationOptions = new(
 				outputKind: OutputKind.DynamicallyLinkedLibrary,
 #if DEBUG
@@ -292,7 +297,8 @@ namespace UnrealBuildTool
 				warningLevel: 4,
 				deterministic: true,
 				assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default,
-				reportSuppressedDiagnostics: true
+				reportSuppressedDiagnostics: true,
+				specificDiagnosticOptions: specificDiagnosticOptions
 			);
 
 			CSharpCompilation compilation = CSharpCompilation.Create(
