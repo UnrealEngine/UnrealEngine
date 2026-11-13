@@ -1196,8 +1196,10 @@ namespace Jupiter.Implementation
 				// open Windows reader prevents replacement. Shared-root Legacy mode relies on this.
 				usageContext.MarkUncertain();
 			}
-			catch (UnauthorizedAccessException) when (!overwrite && File.Exists(destination.FullName))
+			catch (UnauthorizedAccessException) when ((!overwrite || OperatingSystem.IsWindows()) && File.Exists(destination.FullName))
 			{
+				// Windows can report access denied rather than a sharing violation when an
+				// open reader prevents replacement. Keep the existing blob in that case too.
 				usageContext.MarkUncertain();
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

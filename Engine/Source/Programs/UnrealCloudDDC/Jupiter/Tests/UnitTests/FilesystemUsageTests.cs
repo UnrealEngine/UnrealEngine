@@ -222,16 +222,31 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task BufferedReplacementWhileReadingAccountsThePublishedFileAsync()
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task BufferedReplacementWhileReadingAccountsThePublishedFileAsync(bool openContents)
 		{
 			await using Fixture fixture = await Fixture.CreateAsync();
 			await fixture.Store.PutObjectAsync(s_namespace, new byte[17], s_blob);
 			await using BlobContents original = await fixture.Store.GetObjectAsync(s_namespace, s_blob, LastAccessTrackingFlags.DoTracking);
 			using FilesystemBufferedPayload payload = await fixture.CreatePayloadAsync(new byte[29]);
-			await fixture.Store.MoveBufferedPayloadAsync(s_namespace, s_blob, payload, CancellationToken.None);
 			long expected = OperatingSystem.IsWindows() ? 17 : 29;
+			if (openContents)
+			{
+				await using BlobContents published = await fixture.Store.MoveBufferedPayloadAndOpenAsync(s_namespace, s_blob, payload, CancellationToken.None);
+				await using MemoryStream publishedBytes = new MemoryStream();
+				await published.Stream.CopyToAsync(publishedBytes);
+				Assert.AreEqual(expected, published.Length);
+				Assert.AreEqual(expected, publishedBytes.Length);
+			}
+			else
+			{
+				await fixture.Store.MoveBufferedPayloadAsync(s_namespace, s_blob, payload, CancellationToken.None);
+			}
 			Assert.AreEqual(expected, fixture.Usage.EstimatedBytes);
 			Assert.AreEqual(expected, await fixture.Store.CalculateDiskSpaceUsedAsync());
+			Assert.IsFalse(File.Exists(payload.TempFile.FullName));
+			Assert.AreEqual(1, Directory.EnumerateFiles(Path.Combine(fixture.Root, s_namespace.ToString()), "*", SearchOption.AllDirectories).Count());
 			await using MemoryStream originalBytes = new MemoryStream();
 			await original.Stream.CopyToAsync(originalBytes);
 			Assert.AreEqual(17L, originalBytes.Length);
