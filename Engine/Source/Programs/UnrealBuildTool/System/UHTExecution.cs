@@ -136,6 +136,11 @@ namespace UnrealBuildTool
 		public List<FileItem> InternalUObjectHeaders = [];
 
 		/// <summary>
+		/// Headers with UObjects that we won't generate code for, but need to track anyway.
+		/// </summary>
+		public List<FileItem> ExcludedUObjectHeaders = [];
+
+		/// <summary>
 		/// Private headers with UObjects
 		/// </summary>
 		public List<FileItem> PrivateUObjectHeaders = [];
@@ -673,6 +678,7 @@ namespace UnrealBuildTool
 						.. Info.PublicUObjectHeaders,
 						.. Info.InternalUObjectHeaders,
 						.. Info.PrivateUObjectHeaders,
+						.. Info.ExcludedUObjectHeaders,
 					];
 					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Module.Rules.bUsePrecompiled));
 				}
@@ -872,7 +878,7 @@ namespace UnrealBuildTool
 						}
 						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Tests")) && !IncludeTestsFolder)
 						{
-							// Do not add test file to any list if explicitly excluded
+							ModuleInfo.ExcludedUObjectHeaders.Add(HeaderFile);
 							bFoundHeaderLocation = true;
 						}
 					}
