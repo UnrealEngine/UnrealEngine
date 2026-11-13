@@ -49,7 +49,7 @@ TAutoConsoleVariable<int32> CVarPredictsClientErrorReportMaxTextSize(
 	64 * 1024,
 	TEXT("Maximum total text size (bytes) accepted for one client <predicts> runtime-error report. The message and the rendered callstack share this single budget."));
 
-bool GPredictsTransportUseDataStreams = false;
+bool GPredictsTransportUseDataStreams = true;
 FAutoConsoleVariableRef CVarPredictsTransportUseDataStreams(
 	TEXT("Verse.Predicts.Transport.UseDataStreams"),
 	GPredictsTransportUseDataStreams,
