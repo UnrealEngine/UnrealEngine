@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Resolved when needed, importing it would load ole32.dll into every detoured process
 static void* LazyCoTaskMemAlloc(SIZE_T size)
 {
-	static decltype(CoTaskMemAlloc)* func = []()
+	decltype(CoTaskMemAlloc)* coTaskMemAlloc = g_coTaskMemAlloc;
+	if (!coTaskMemAlloc)
+	{
+		// Before the combase detours set g_coTaskMemAlloc, or inside an attach pass. The reference is kept, since the caller frees the memory with CoTaskMemFree
+		if (HMODULE ole32Module = LoadLibraryW(L"ole32.dll"))
 		{
-			HMODULE module = GetModuleHandleW(L"combase.dll");
-			if (!module)
-				module = LoadLibraryW(L"ole32.dll");
-			return module ? (decltype(CoTaskMemAlloc)*)(void*)GetProcAddress(module, "CoTaskMemAlloc") : nullptr;
-		}();
-	return func ? func(size) : nullptr;
+			coTaskMemAlloc = (decltype(CoTaskMemAlloc)*)(void*)GetProcAddress(ole32Module, "CoTaskMemAlloc");
+		}
+	}
+	return coTaskMemAlloc ? coTaskMemAlloc(size) : nullptr;
 }
 
 HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken, PWSTR* ppszPath)
@@ -29,16 +30,22 @@ HRESULT Detoured_SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HAND
 	writer.WriteU32(dwFlags);
 	BinaryReader reader = writer.Flush();
 	HRESULT res = reader.ReadU32();
+	StringBuffer<> path;
+	if (res == S_OK)
+	{
+		reader.ReadString(path);
+	}
+	RPC_MESSAGE_END // The allocation below can load ole32.dll, which must not happen while holding the communication lock
 	*ppszPath = NULL;
 	if (res == S_OK)
 	{
-		StringBuffer<> path;
-		reader.ReadString(path);
 		u32 memSize = (path.count+1)*2;
 		void* mem = LazyCoTaskMemAlloc(memSize);
 		UBA_ASSERT(mem);
 		if (!mem)
+		{
 			return E_FAIL;
+		}
 		memcpy(mem, path.data, memSize);
 		*ppszPath = (PWSTR)mem;
 	}

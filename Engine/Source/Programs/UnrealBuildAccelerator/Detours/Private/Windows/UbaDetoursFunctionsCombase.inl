@@ -1,19 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Resolved when needed, importing it would load ole32.dll into every detoured process.
-// Only called from objects handed out by Detoured_CoCreateInstance, so the module implementing CoCreateInstance is loaded
+// Only called from objects handed out by Detoured_CoCreateInstance, so the combase detours, which set g_coTaskMemFree, are attached
 static void LazyCoTaskMemFree(void* mem)
 {
-	static decltype(CoTaskMemFree)* func = []()
-		{
-			HMODULE module = GetLoadedModuleNoSyscall(TCV("combase.dll"));
-			if (!module)
-				module = GetLoadedModuleNoSyscall(TCV("ole32.dll"));
-			return module ? (decltype(CoTaskMemFree)*)(void*)GetProcAddress(module, "CoTaskMemFree") : nullptr;
-		}();
-	UBA_ASSERT(func);
-	if (func)
-		func(mem);
+	decltype(CoTaskMemFree)* coTaskMemFree = g_coTaskMemFree;
+	UBA_ASSERT(coTaskMemFree);
+	if (coTaskMemFree)
+	{
+		coTaskMemFree(mem);
+	}
 }
 
 // IFileOperation runs deletes through the shell, which post-processes them with recycle bin validation of the item's drive.
@@ -21,7 +16,7 @@ static void LazyCoTaskMemFree(void* mem)
 // dialog and the process hangs forever (seen with clang-cl crash cleanup, llvm::sys::fs::remove_directories).
 // This object performs plain delete batches itself through the (detoured) file apis and forwards everything else to the
 // real file operation object. Deletes are always permanent, recycle flags are ignored.
-class UbaFileOperation : public IFileOperation
+class UbaFileOperation final : public IFileOperation
 {
 public:
 	UbaFileOperation(DWORD clsContext) : m_clsContext(clsContext) {}
