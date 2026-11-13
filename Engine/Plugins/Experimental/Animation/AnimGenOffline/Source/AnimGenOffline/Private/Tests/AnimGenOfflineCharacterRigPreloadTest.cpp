@@ -257,7 +257,7 @@ namespace UE::AnimGenOffline
 
 	bool FAnimGenOfflinePartialRigPreloadTest::RunTest(const FString& Parameters)
 	{
-		const FString PackageName = TEXT("/Game/AnimGenOfflineAutomation/PartialRigPreload_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString PackageName = TEXT("/Temp/AnimGenOfflineTests/PartialRigPreload_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const TStrongObjectPtr<UPackage> PackageGuard(CreatePackage(*PackageName));
 		UPackage* Package = PackageGuard.Get();
 		if (!Package)
@@ -366,7 +366,7 @@ namespace UE::AnimGenOffline
 
 	bool FAnimGenOfflineIncrementalRigResolverTest::RunTest(const FString& Parameters)
 	{
-		const FString PackageName = TEXT("/Game/AnimGenOfflineAutomation/IncrementalRig_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FString PackageName = TEXT("/Temp/AnimGenOfflineTests/IncrementalRig_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const TStrongObjectPtr<UPackage> PackageGuard(CreatePackage(*PackageName));
 		const TStrongObjectPtr<UPackage> FallbackPackageGuard(CreatePackage(*(PackageName + TEXT("_Fallback"))));
 		UPackage* Package = PackageGuard.Get();

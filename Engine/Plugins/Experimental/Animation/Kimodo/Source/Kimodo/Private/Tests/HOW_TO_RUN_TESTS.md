@@ -101,6 +101,12 @@ Target Pose stays the default, selected effector channels key their target track
 `Animation.AnimGenOffline.Kimodo.Sequencer.TargetPoseKeying.ClearedAnchorMoveMaintainsAnchors` verifies that reused generated-motion anchors hold
 after clearing animation in both full and pose-only passes, including moved keys.
 
+`SplineEditModeAddKeyPreservesCapturedPoses`, its `RetargetedManny` variant, `SplineViewModeAddKeyPreservesCapturedPoses`, and
+`SplineEditModeControlEditPreservesCapturedPoses` use a character that follows a spline through Sequencer. Keying the generated
+frame with the keyframe button or editing a rig control at frame 60 must leave the poses captured at frames 30 and 90 in
+place, and all three poses must sit apart along the spline. A spline rail only moves the character when it ticks, so these
+cases catch pose anchors and live captures read from a stale rail position.
+
 `Animation.AnimGenOffline.Kimodo.Sequencer.SettingsLifetimeRestoresEditorSettings` checks that unused fixtures preserve editor settings, discarded
 latent commands restore Live Updates and Target Pose Stamping, and normal completion does not restore twice.
 `Animation.AnimGenOffline.Kimodo.Sequencer.TargetPoseKeying.MissingOverlappingSectionAbortsCleanly` clears the secondary section before the

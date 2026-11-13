@@ -151,6 +151,20 @@ namespace UE::AnimGenOffline
 		TestTrue(TEXT("Transient Blueprint shell constructs in less than two seconds"), ShellSeconds < 2.0);
 		TestTrue(TEXT("The Blueprint dialog has a real native window"), Dialog->GetNativeWindow().IsValid());
 		AddInfo(FString::Printf(TEXT("Transient Blueprint shell constructed in %.3f ms."), ShellSeconds * 1000.0));
+		if (!Dialog->ListView)
+		{
+			AddError(TEXT("Transient Blueprint initialization requires a generator list."));
+			FSlateApplication::Get().RequestDestroyWindow(Dialog);
+			return false;
+		}
+		// Installed generator plugins must not add retargeter validation to the procedural fixture.
+		Dialog->Items.Reset();
+		{
+			TGuardValue<bool> ApplyingGuard(Dialog->bApplyingCharacterSettings, true);
+			Dialog->ListView->ClearSelection();
+		}
+		Dialog->SelectedClass.Reset();
+		Dialog->ConfiguredGeneratorClass.Reset();
 		Dialog->StartInitialization();
 		TestTrue(TEXT("Blueprint initialization registers the normal core ticker"), Dialog->InitializationTimer.IsValid());
 		const double InitializationStart = FPlatformTime::Seconds();

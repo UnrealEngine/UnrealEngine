@@ -1671,6 +1671,27 @@ namespace UE::AnimGenOffline
 		return ValidateRigHierarchy(Rig->GetHierarchy(), Rig->GetSupportedEvents(), Mesh, OutError);
 	}
 
+	bool FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(const UMovieSceneSequence* Sequence,
+		const FSoftObjectPath& RigPath, FText& OutError)
+	{
+		OutError = FText::GetEmpty();
+		const ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequence);
+		UObject* RigAsset = RigPath.ResolveObject();
+		if (LevelSequence == nullptr || RigAsset == nullptr)
+		{
+			return true;
+		}
+		const FControlRigAssetStrongReference Reference(RigAsset);
+		FString ReferenceError;
+		if (!Reference.IsValid() || UControlRigSequencerEditorLibrary::IsControlRigReferenceAllowed(LevelSequence, Reference, ReferenceError))
+		{
+			return true;
+		}
+		OutError = FText::Format(LOCTEXT("RigReferenceRefused", "Sequence '{0}' cannot use Control Rig '{1}'. {2}."),
+			FText::FromString(LevelSequence->GetName()), FText::FromString(RigPath.GetAssetName()), FText::FromString(ReferenceError));
+		return false;
+	}
+
 	bool FAnimGenOfflineControlRigAuthoring::AdoptTrack(ISequencer& Sequencer, const FGuid& Binding,
 		UMovieSceneControlRigParameterTrack& Track, FText& OutError)
 	{
@@ -1887,6 +1908,21 @@ namespace UE::AnimGenOffline
 				return false;
 			}
 		}
+		UMovieSceneControlRigParameterTrack* Track = nullptr;
+		for (UMovieSceneControlRigParameterTrack* ExistingTrack : Tracks)
+		{
+			if (ExistingTrack && ExistingTrack->GetControlRig() && !ExistingTrack->GetControlRig()->IsAdditive() && Reference.IsSourceOf(ExistingTrack->GetControlRig()))
+			{
+				Track = ExistingTrack;
+				break;
+			}
+		}
+
+		// Reusing a track adds no asset reference, so only a new track has to pass the sequence's reference rules.
+		if (Track == nullptr && !IsRigReferenceAllowed(Sequence, RigPath, OutError))
+		{
+			return false;
+		}
 		if (!AnimationBinding.IsValid())
 		{
 			OutError = LOCTEXT("AmbiguousRigTarget", "The character has inconsistent Main Mesh bindings. Add the character again before adding a Control Rig.");
@@ -1925,15 +1961,6 @@ namespace UE::AnimGenOffline
 		}
 		const FScopedEvaluationChange EvaluationGuard;
 		const FScopedTransaction Transaction(LOCTEXT("SetupRig", "Set Up Control Rig"));
-		UMovieSceneControlRigParameterTrack* Track = nullptr;
-		for (UMovieSceneControlRigParameterTrack* ExistingTrack : Tracks)
-		{
-			if (ExistingTrack && ExistingTrack->GetControlRig() && !ExistingTrack->GetControlRig()->IsAdditive() && Reference.IsSourceOf(ExistingTrack->GetControlRig()))
-			{
-				Track = ExistingTrack;
-				break;
-			}
-		}
 		const bool bCreatedRig = Track == nullptr;
 		if (!Track)
 		{

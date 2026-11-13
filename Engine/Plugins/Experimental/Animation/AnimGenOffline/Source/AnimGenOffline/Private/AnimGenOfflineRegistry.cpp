@@ -27,6 +27,19 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	bool FAnimGenOfflineRegistry::HasPoseGeneratorFactory(const UClass* PoseGeneratorClass) const
+	{
+		while (PoseGeneratorClass && PoseGeneratorClass != UObject::StaticClass())
+		{
+			if (PoseGeneratorClassToFactory.Contains(PoseGeneratorClass))
+			{
+				return true;
+			}
+			PoseGeneratorClass = PoseGeneratorClass->GetSuperClass();
+		}
+		return false;
+	}
+
 	bool FAnimGenOfflineRegistry::IsPoseGeneratorModule(FName ScriptPackageName) const
 	{
 		for (const TPair<UClass*, FMakePoseGeneratorEditor>& Factory : PoseGeneratorClassToFactory)

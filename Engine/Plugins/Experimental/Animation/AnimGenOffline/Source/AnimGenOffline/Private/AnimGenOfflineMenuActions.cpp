@@ -10,6 +10,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Notifications/INotificationWidget.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
@@ -18,6 +19,7 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineEditorSettings.h"
 #include "AnimGenOfflineGeneratorSection.h"
@@ -82,6 +84,9 @@
 
 namespace UE::AnimGenOffline
 {
+	static TWeakPtr<SDockTab> PendingSettingsTab;
+	static TWeakPtr<FActiveTimerHandle> PendingSettingsTimer;
+
 	class FCharacterAdditionProgressContent : public INotificationWidget
 	{
 	public:
@@ -252,6 +257,7 @@ namespace UE::AnimGenOffline
 		TSharedPtr<FAnimGenOfflinePreparedCharacter> PreparedCharacter;
 		TOptional<FSoftObjectPath> ResolvedRig;
 		TStrongObjectPtr<UObject> RigAsset;
+		FText RigFallbackReason;
 		TSharedPtr<FCharacterAdditionNotification> Progress;
 		bool bRigLoadAnnounced = false;
 		bool bReadyToSetup = false;
@@ -380,6 +386,16 @@ namespace UE::AnimGenOffline
 						LOCTEXT("CharacterRigLoadFailedDetail", "The character was added, but the selected Control Rig could not be loaded."));
 					return false;
 				}
+
+				// The dialog can confirm before it has checked the rig, or check it against another sequence.
+				// Auto therefore falls back to FK bone controls here when this sequence refuses the rig.
+				FText ReferenceError;
+				if (Settings.RigSelection == EAnimGenOfflineRigSelection::Auto &&
+					!FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(LevelSequence, RigPath, ReferenceError))
+				{
+					RigFallbackReason = ReferenceError;
+					ResolvedRig.GetValue().Reset();
+				}
 				RigAsset.Reset(RigPath.ResolveObject());
 				if (!bReadyToSetup)
 				{
@@ -394,7 +410,9 @@ namespace UE::AnimGenOffline
 				if (FAnimGenOfflineControlRigAuthoring::Setup(*PinnedSequencer, Binding, RigPath, Error, true, false))
 				{
 					bSucceeded = true;
-					Progress->Finish(SNotificationItem::CS_Success, LOCTEXT("CharacterAdditionReady", "Character and Sequencer tracks are ready."));
+					Progress->Finish(SNotificationItem::CS_Success, RigFallbackReason.IsEmpty()
+						? LOCTEXT("CharacterAdditionReady", "Character and Sequencer tracks are ready.")
+						: FText::Format(LOCTEXT("CharacterAdditionReadyFKFallback", "Character and Sequencer tracks are ready. {0} Auto used FK bone controls."), RigFallbackReason));
 					return false;
 				}
 			}
@@ -1645,8 +1663,8 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineMenuActions::OnOpenAnimGenOfflineSettings()
 	{
-		// UAnimGenOfflineEditorSettings declares container=Editor, category=Plugins, section=AnimGenOffline,
-		// so ShowViewer with those three names opens the page directly without scrolling.
+		CancelPendingSettingsSelection();
+		// Opening preferences can refresh the registered settings, so select the page again after the window initializes.
 		ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings");
 		if (!SettingsModule)
 		{
@@ -1654,7 +1672,42 @@ namespace UE::AnimGenOffline
 				TEXT("Settings module is not available; cannot open Editor Preferences."));
 			return;
 		}
-		SettingsModule->ShowViewer(TEXT("Editor"), TEXT("Plugins"), TEXT("AnimGenOffline"));
+		const UAnimGenOfflineEditorSettings* Settings = GetDefault<UAnimGenOfflineEditorSettings>();
+		if (!Settings)
+		{
+			return;
+		}
+		SettingsModule->ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+		const TSharedPtr<SDockTab> SettingsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(FName("EditorSettings")));
+		if (!SettingsTab)
+		{
+			return;
+		}
+		PendingSettingsTab = SettingsTab;
+		PendingSettingsTimer = SettingsTab->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([](double CurrentTime, float DeltaTime)
+		{
+			PendingSettingsTab.Reset();
+			PendingSettingsTimer.Reset();
+			ISettingsModule* ActiveSettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+			const UAnimGenOfflineEditorSettings* ActiveSettings = GetDefault<UAnimGenOfflineEditorSettings>();
+			if (ActiveSettingsModule && ActiveSettings)
+			{
+				ActiveSettingsModule->ShowViewer(ActiveSettings->GetContainerName(), ActiveSettings->GetCategoryName(), ActiveSettings->GetSectionName());
+			}
+			return EActiveTimerReturnType::Stop;
+		}));
+	}
+
+	void FAnimGenOfflineMenuActions::CancelPendingSettingsSelection()
+	{
+		const TSharedPtr<SDockTab> SettingsTab = PendingSettingsTab.Pin();
+		const TSharedPtr<FActiveTimerHandle> SettingsTimer = PendingSettingsTimer.Pin();
+		PendingSettingsTab.Reset();
+		PendingSettingsTimer.Reset();
+		if (SettingsTab && SettingsTimer)
+		{
+			SettingsTab->UnRegisterActiveTimer(SettingsTimer.ToSharedRef());
+		}
 	}
 
 } // namespace UE::AnimGenOffline

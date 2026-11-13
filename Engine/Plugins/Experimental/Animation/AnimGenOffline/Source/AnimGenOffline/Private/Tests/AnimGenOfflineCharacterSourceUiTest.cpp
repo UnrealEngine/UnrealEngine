@@ -4,7 +4,12 @@
 #include "SAnimGenOfflineAddCharacterDialog.h"
 
 #include "AnimGenOfflineCharacterSource.h"
+#include "AnimGenOfflineControlRigAuthoring.h"
 #include "AnimGenOfflineGeneratorSection.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
+#include "LevelSequence.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "ReferenceSkeleton.h"
@@ -24,6 +29,8 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "HAL/PlatformTime.h"
+#include "ISinglePropertyView.h"
+#include "PropertyHandle.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -124,6 +131,129 @@ namespace UE::AnimGenOffline
 		return true;
 	}
 
+	// Refuses every reference, so the rig reference checks do not depend on any project's reference rules.
+	class FAnimGenOfflineRefuseAllReferenceFilter final : public IAssetReferenceFilter
+	{
+	public:
+		virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override
+		{
+			if (OutOptionalFailureReason != nullptr)
+			{
+				*OutOptionalFailureReason = FText::FromString(TEXT("Refused by the test filter"));
+			}
+			return false;
+		}
+	};
+
+	// 1. Load the plugin Control Rig, build an unsaved Level Sequence, and make the editor refuse every asset reference.
+	// 2. Verify the shared check reports the reason, Auto falls back to FK with a warning, and a manual rig stays unresolved.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineControlRigReferenceRulesTest,
+		"Animation.AnimGenOffline.Core.Character.Source.ControlRigReferenceRules",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineControlRigReferenceRulesTest::RunTest(const FString& Parameters)
+	{
+		UEditorEngine* Editor = GEditor;
+		if (Editor == nullptr)
+		{
+			AddError(TEXT("Control Rig reference rules require the editor engine."));
+			return false;
+		}
+		const FSoftObjectPath RigPath(TEXT("/AnimGenOffline/Characters/UE5_Mannequins/Rigs/CR_Mannequin_Body.CR_Mannequin_Body"));
+		const TStrongObjectPtr<UObject> RigGuard(RigPath.TryLoad());
+		const FString FixturePackageName = TEXT("/AnimGenOffline/Tests/RigReference_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const TStrongObjectPtr<UPackage> FixturePackageGuard(CreatePackage(*FixturePackageName));
+		UPackage* FixturePackage = FixturePackageGuard.Get();
+		if (RigGuard.Get() == nullptr || FixturePackage == nullptr)
+		{
+			AddError(TEXT("Control Rig reference rules require the plugin Control Rig and an unsaved package fixture."));
+			return false;
+		}
+		const TStrongObjectPtr<ULevelSequence> SequenceGuard(NewObject<ULevelSequence>(FixturePackage, "Sequence", RF_Public));
+		ULevelSequence* Sequence = SequenceGuard.Get();
+		if (Sequence == nullptr)
+		{
+			AddError(TEXT("Control Rig reference rules require a Level Sequence fixture."));
+			return false;
+		}
+		Sequence->Initialize();
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+
+		// The filter of the running editor is set aside first, so a filter an extension installed cannot refuse the rig.
+		const UEditorEngine::FOnMakeAssetReferenceFilter PreviousFilter = Editor->OnMakeAssetReferenceFilter();
+		ON_SCOPE_EXIT
+		{
+			Editor->OnMakeAssetReferenceFilter() = PreviousFilter;
+		};
+		Editor->OnMakeAssetReferenceFilter().Unbind();
+
+		FText ReferenceError;
+		TestTrue(TEXT("A sequence may use the plugin Control Rig without a reference filter"),
+			FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(Sequence, RigPath, ReferenceError));
+
+		Editor->OnMakeAssetReferenceFilter().BindLambda([](const FAssetReferenceFilterContext& Context) -> TSharedPtr<IAssetReferenceFilter>
+		{
+			return MakeShared<FAnimGenOfflineRefuseAllReferenceFilter>();
+		});
+
+		TestTrue(TEXT("FK bone controls need no rig asset and always pass"),
+			FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(Sequence, FSoftObjectPath(), ReferenceError));
+		TestFalse(TEXT("A refused Control Rig is reported"),
+			FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(Sequence, RigPath, ReferenceError));
+		TestTrue(TEXT("The report carries the editor's reason"), ReferenceError.ToString().Contains(TEXT("Refused by the test filter")));
+		TestTrue(TEXT("The report names the Control Rig"), ReferenceError.ToString().Contains(TEXT("CR_Mannequin_Body")));
+
+		Dialog->Options.RigSelection = EAnimGenOfflineRigSelection::Auto;
+		Dialog->ResolvedControlRigAssetPath = RigPath;
+		Dialog->bCharacterRigResolved = true;
+		Dialog->ApplyControlRigReferenceRules(Sequence);
+		TestTrue(TEXT("Auto stays resolved when its rig is refused"), Dialog->bCharacterRigResolved);
+		TestTrue(TEXT("Auto falls back to FK bone controls"), Dialog->ResolvedControlRigAssetPath.IsNull());
+		TestTrue(TEXT("The FK fallback warning carries the reason"), Dialog->RefusedControlRigWarning.ToString().Contains(TEXT("Refused by the test filter")));
+
+		Dialog->Options.RigSelection = EAnimGenOfflineRigSelection::Explicit;
+		Dialog->Options.ControlRigAssetPath = RigPath;
+		Dialog->ResolvedControlRigAssetPath = RigPath;
+		Dialog->bCharacterRigResolved = true;
+		Dialog->ApplyControlRigReferenceRules(Sequence);
+		TestFalse(TEXT("A refused manual rig is left unresolved"), Dialog->bCharacterRigResolved);
+		TestTrue(TEXT("The manual rig status carries the reason"), Dialog->CharacterRigStatus.ToString().Contains(TEXT("Refused by the test filter")));
+		TestTrue(TEXT("A manual rig shows an error instead of the FK fallback warning"), Dialog->RefusedControlRigWarning.IsEmpty());
+
+		Dialog->ResolvedControlRigAssetPath = RigPath;
+		Dialog->bCharacterRigResolved = true;
+		Dialog->ApplyControlRigReferenceRules(nullptr);
+		TestTrue(TEXT("Without an open sequence the rig is left alone"), Dialog->bCharacterRigResolved && Dialog->ResolvedControlRigAssetPath == RigPath);
+		return true;
+	}
+
+	// 1. Open the Add Character dialog and read the property handle behind its Control Rig asset picker.
+	// 2. Verify the handle is editable and carries the metadata that shows engine and plugin content in the picker.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineControlRigPickerContentTest,
+		"Animation.AnimGenOffline.Core.Character.Source.ControlRigPickerShowsEngineAndPluginContent",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineControlRigPickerContentTest::RunTest(const FString& Parameters)
+	{
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+		const TSharedPtr<ISinglePropertyView> PropertyView = Dialog->ControlRigPickerPropertyView;
+		if (!PropertyView.IsValid())
+		{
+			AddError(TEXT("The Control Rig picker has no property view."));
+			return false;
+		}
+		const TSharedPtr<IPropertyHandle> PropertyHandle = PropertyView->GetPropertyHandle();
+		if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+		{
+			AddError(TEXT("The Control Rig picker has no valid property handle."));
+			return false;
+		}
+		TestTrue(TEXT("The Control Rig picker shows engine content"), PropertyHandle->HasMetaData(TEXT("ForceShowEngineContent")));
+		TestTrue(TEXT("The Control Rig picker shows plugin content"), PropertyHandle->HasMetaData(TEXT("ForceShowPluginContent")));
+		TestTrue(TEXT("The Control Rig picker property stays editable"), PropertyHandle->IsEditable());
+		return true;
+	}
+
 	// 1. Switch and reopen source modes, select component targets, and vary prepared source, rig, and retargeter diagnostics.
 	// 2. Verify remembered settings, picker reuse, target identity, advisory validation, and confirmation gates.
 	// 3. Restore serialized editor user state and configuration when the scoped fixtures leave scope.
@@ -175,6 +305,21 @@ namespace UE::AnimGenOffline
 		UserState->SetLastCharacterSettings(FAnimGenOfflineCharacterSettings());
 		UserState->SetCharacterSourceMode(EAnimGenOfflineCharacterSourceMode::LevelActor);
 		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+		if (!Dialog->ListView)
+		{
+			AddError(TEXT("Character source UI requires a generator list."));
+			return false;
+		}
+		// Installed generator plugins must not drive retargeter validation for the procedural fixtures.
+		Dialog->Items.Reset();
+		{
+			TGuardValue<bool> ApplyingGuard(Dialog->bApplyingCharacterSettings, true);
+			Dialog->ListView->ClearSelection();
+		}
+		Dialog->SelectedClass.Reset();
+		Dialog->ConfiguredGeneratorClass.Reset();
+		// Synchronous checks never pump the core ticker, so drain validation queued during construction.
+		Dialog->TickCharacterValidation(0.0f);
 		TestTrue(TEXT("Remembered Level Actor mode opens Blueprint controls"), Dialog->CharacterSourceMode == EAnimGenOfflineCharacterSourceMode::Blueprint);
 		TestTrue(TEXT("An empty actor selection has no configured favorite error"), Dialog->CharacterSourceError.IsEmpty());
 		TestFalse(TEXT("An empty actor selection cannot be confirmed"), Dialog->IsCharacterSourceReady());

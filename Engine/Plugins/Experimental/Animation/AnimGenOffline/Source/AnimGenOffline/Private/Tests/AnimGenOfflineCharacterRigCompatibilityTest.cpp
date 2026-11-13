@@ -52,7 +52,7 @@ namespace UE::AnimGenOffline
 		struct FCompatibilityFixture
 		{
 			FCompatibilityFixture()
-				: Package(CreatePackage(*(TEXT("/Game/AnimGenOfflineAutomation/RigCompatibility_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)))),
+				: Package(CreatePackage(*(TEXT("/Temp/AnimGenOfflineTests/RigCompatibility_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)))),
 				Skeleton(NewObject<USkeleton>(Package.Get(), "Skeleton")),
 				Mesh(NewObject<USkeletalMesh>(Package.Get(), "Mesh", RF_Public)),
 				Rig(NewObject<UControlRigRuntimeAsset>(Package.Get(), "Rig", RF_Public))

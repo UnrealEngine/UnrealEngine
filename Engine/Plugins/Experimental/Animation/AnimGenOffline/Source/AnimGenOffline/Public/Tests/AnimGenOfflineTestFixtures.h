@@ -50,6 +50,10 @@ namespace UE::AnimGenOffline::Tests
 	// so a step waits only as long as it needs to. A timeout still ends the command, leaving the assertions to fail.
 	UE_API TFunction<bool()> MakeReadinessPoll(TFunction<bool(int32 NumPolls)> Predicate, double DeadlineSeconds);
 
+	// True when the editor was launched with -unattended. FApp::IsUnattended() is also true while any automation
+	// test runs, so it cannot tell a headless test editor from an interactive one.
+	UE_API bool IsUnattendedTestEditor();
+
 	// Returns false if cleanup must wait. Unattended runs also release undo history.
 	// Asset purges also stop inference workers at unattended test boundaries with no active fixture.
 	UE_API bool ReleaseTestMemory(bool bReleaseAssets = false);

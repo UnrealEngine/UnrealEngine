@@ -44,7 +44,6 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "ToolMenu.h"
-#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/AutomationTest.h"
@@ -306,11 +305,17 @@ namespace UE::AnimGenOffline::Tests
 		return TestNamespace;
 	}
 
+	bool IsUnattendedTestEditor()
+	{
+		static const bool bUnattendedLaunch = FParse::Param(FCommandLine::Get(), TEXT("unattended"));
+		return bUnattendedLaunch;
+	}
+
 	void BeginTestMemoryTracking()
 	{
 		const FString TestPath = FAutomationTestFramework::Get().GetCurrentTestFullPath();
 		const FString TestNamespace(GetTestPluginNamespace(TestPath));
-		if (FApp::IsUnattended() && Private::PreviousTestNamespace != TestNamespace)
+		if (IsUnattendedTestEditor() && Private::PreviousTestNamespace != TestNamespace)
 		{
 			Private::bAssetPurgePending = true;
 		}
@@ -344,7 +349,7 @@ namespace UE::AnimGenOffline::Tests
 			{
 				return false;
 			}
-			if (Transactor && FApp::IsUnattended())
+			if (Transactor && IsUnattendedTestEditor())
 			{
 				Transactor->Reset(NSLOCTEXT("AnimGenOfflineTests", "TestMemoryCleanup", "Automation test completed"));
 			}
@@ -353,7 +358,7 @@ namespace UE::AnimGenOffline::Tests
 		const FPlatformMemoryStats MemoryBefore = FPlatformMemory::GetStats();
 		const int32 NumObjectsBefore = GUObjectArray.GetObjectArrayNumMinusAvailable();
 		const double CleanupStartTime = FPlatformTime::Seconds();
-		const bool bPurgeAssets = bReleaseAssets && FApp::IsUnattended();
+		const bool bPurgeAssets = bReleaseAssets && IsUnattendedTestEditor();
 		if (bPurgeAssets)
 		{
 			FAnimGenOfflineModule::ShutdownWorkerProcess();

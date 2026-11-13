@@ -27,11 +27,22 @@
 #include "AnimGenOfflineControlRigAuthoring.h"
 #include "AnimGenOfflineGeneratorTrack.h"
 #include "HAL/PlatformTime.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateNoResource.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Input/HittestGrid.h"
 #include "Layout/Children.h"
+#include "Layout/Geometry.h"
+#include "Layout/SlateRect.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Misc/ScopeExit.h"
+#include "Rendering/DrawElementTypes.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/SlateLayoutTransform.h"
+#include "Styling/WidgetStyle.h"
+#include "Types/PaintArgs.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Misc/CommandLine.h"
@@ -923,19 +934,73 @@ bool FAnimGenOfflineWorkerProtocolTest::RunTest(const FString& Parameters)
 }
 
 
-// 1. Enter nested generator edit suppression scopes and verify edit classification, balanced surplus pops, and expiring refresh grace.
-// 2. Queue a batch containing a blocked section and duplicate valid inputs and verify only one job is counted.
-// 3. Coalesce a regenerate request and verify batch membership persists, then submit a replacement batch and verify old totals decrease.
-// 4. Cancel repeatedly and verify the new batch decrements only once and the manager becomes idle.
+namespace UE::AnimGenOffline::Tests
+{
+	static int32 CountVisibleNotificationProgressBars(const TSharedRef<SWidget>& Widget);
+
+	static void FindNotificationProgressBars(const TSharedRef<SWidget>& Widget, TArray<TSharedRef<SProgressBar>>& OutProgressBars)
+	{
+		if (Widget->GetType() == FName("SProgressBar"))
+		{
+			OutProgressBars.Add(StaticCastSharedRef<SProgressBar>(Widget));
+			return;
+		}
+		if (FChildren* Children = Widget->GetChildren())
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
+			{
+				FindNotificationProgressBars(Children->GetChildAt(ChildIndex), OutProgressBars);
+			}
+		}
+	}
+
+	static float MeasureProgressBarFill(const TSharedRef<SProgressBar>& ProgressBar)
+	{
+		static const FSlateColorBrush FillBrush(FLinearColor::White);
+		static const FSlateNoResource BackgroundBrush;
+		const FVector2f BarSize(320.0f, 6.0f);
+		const TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(BarSize);
+		ProgressBar->SetFillImage(&FillBrush);
+		ProgressBar->SetBackgroundImage(&BackgroundBrush);
+		ProgressBar->SetBarFillStyle(EProgressBarFillStyle::Scale);
+		FHittestGrid HitTestGrid;
+		HitTestGrid.SetHittestArea(FVector2f::ZeroVector, BarSize);
+		const FPaintArgs PaintArgs(nullptr, HitTestGrid, FVector2f::ZeroVector, 0.0, 0.0f);
+		const FGeometry Geometry = FGeometry::MakeRoot(BarSize, FSlateLayoutTransform());
+		FSlateWindowElementList DrawElements(Window);
+		ProgressBar->SlatePrepass(1.0f);
+		ProgressBar->Paint(PaintArgs, Geometry, FSlateRect(0.0f, 0.0f, BarSize.X, BarSize.Y),
+			DrawElements, 0, FWidgetStyle(), true);
+		const FSlateDrawElementArray<FSlateBoxElement>& Boxes =
+			DrawElements.GetUncachedDrawElements().Get<static_cast<uint8>(EElementType::ET_Box)>();
+		if (Boxes.IsEmpty())
+		{
+			return 0.0f;
+		}
+		return Boxes.Last().GetLocalSize().X / BarSize.X;
+	}
+}
+
+// Exercise accounting for duplicate, superseded, canceled, and successful jobs, plus suppression grace.
+// Verify the notification paints both progress bars at full width on successful completion.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineBatchAccountingTest, "Animation.AnimGenOffline.Core.Generation.BatchAccounting",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FAnimGenOfflineBatchAccountingTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::AnimGenOffline;
+	using namespace UE::AnimGenOffline::Tests;
 	TStrongObjectPtr<UAnimGenOfflineGeneratorSection> Section(NewObject<UAnimGenOfflineGeneratorSection>());
 	Section->SetPoseGenerator(NewObject<UAnimGenOfflineRegressionGenerator>(Section.Get()), false);
 	FAnimGenOfflineGenerationManager Manager;
+	FSlateNotificationManager& Notifications = FSlateNotificationManager::Get();
+	const bool bAllowedNotifications = Notifications.AreNotificationsAllowed();
+	Notifications.SetAllowNotifications(true);
+	ON_SCOPE_EXIT
+	{
+		Manager.Shutdown();
+		Notifications.SetAllowNotifications(bAllowedNotifications);
+	};
 	Manager.PushAutoGenerateSuppression();
 	Manager.PushAutoGenerateSuppression();
 	Manager.PopAutoGenerateSuppression();
@@ -963,6 +1028,12 @@ bool FAnimGenOfflineBatchAccountingTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const TSharedPtr<FAnimGenOfflineGenerationManager::FBatchState> FirstBatch = Manager.PendingQueue[0].Batch;
+	if (!FirstBatch || !FirstBatch->ProgressNotification)
+	{
+		AddError(TEXT("The first batch needs a progress notification."));
+		return false;
+	}
+	const TSharedPtr<SNotificationItem> FirstNotification = FirstBatch->ProgressNotification;
 	TestEqual(TEXT("Duplicate batch inputs count once"), FirstBatch->NumTotal, 1);
 	Manager.RequestRegenerate(Section.Get(), {}, false);
 	TestTrue(TEXT("Coalesced edit preserves batch membership"), Manager.PendingQueue[0].Batch == FirstBatch);
@@ -970,12 +1041,123 @@ bool FAnimGenOfflineBatchAccountingTest::RunTest(const FString& Parameters)
 		TRange<FFrameNumber>::Empty(), FPlatformTime::Seconds());
 	TestEqual(TEXT("Superseded batch has no remaining jobs"), FirstBatch->NumRemaining, 0);
 	TestEqual(TEXT("Superseded job is removed from old total"), FirstBatch->NumTotal, 0);
+	TestEqual(TEXT("Superseded generation does not show successful completion"), FirstNotification->GetCompletionState(), SNotificationItem::CS_None);
 	const TSharedPtr<FAnimGenOfflineGenerationManager::FBatchState> SecondBatch = Manager.PendingQueue[0].Batch;
+	if (!SecondBatch || !SecondBatch->ProgressNotification)
+	{
+		AddError(TEXT("The second batch needs a progress notification."));
+		return false;
+	}
+	const TSharedPtr<SNotificationItem> SecondNotification = SecondBatch->ProgressNotification;
 	Manager.CancelRequestsFor(Section.Get());
 	TestEqual(TEXT("Cancellation closes new batch once"), SecondBatch->NumRemaining, 0);
 	Manager.CancelRequestsFor(Section.Get());
 	TestEqual(TEXT("Repeated cancellation cannot double count"), SecondBatch->NumRemaining, 0);
 	TestFalse(TEXT("Canceled batch leaves manager idle"), Manager.IsBusy());
+	TestEqual(TEXT("Canceled generation does not show successful completion"), SecondNotification->GetCompletionState(), SNotificationItem::CS_None);
+	for (int32 NumJobs = 1; NumJobs <= 2; ++NumJobs)
+	{
+		Manager.RequestGenerateBatch({Section.Get()}, {}, NumJobs - 1, NumJobs - 1, 0,
+			TRange<FFrameNumber>::Empty(), FPlatformTime::Seconds());
+		if (Manager.PendingQueue.Num() != 1)
+		{
+			AddError(TEXT("The completion test needs one remaining job."));
+			return false;
+		}
+		const TSharedPtr<FAnimGenOfflineGenerationManager::FBatchState> CompletedBatch = Manager.PendingQueue[0].Batch;
+		if (!CompletedBatch)
+		{
+			AddError(TEXT("The queued job needs a batch."));
+			return false;
+		}
+		const TSharedPtr<SNotificationItem> CompletionNotification = CompletedBatch->ProgressNotification;
+		if (!CompletionNotification)
+		{
+			AddError(TEXT("The completing batch needs a progress notification."));
+			return false;
+		}
+		TArray<TSharedRef<SProgressBar>> ProgressBars;
+		ProgressBars.Reserve(2);
+		FindNotificationProgressBars(CompletionNotification.ToSharedRef(), ProgressBars);
+		TestEqual(TEXT("The batch notification owns total and current progress bars"), ProgressBars.Num(), 2);
+		const float LastReportedProgress = NumJobs == 1 ? 0.8f : 0.97f;
+		for (const TSharedRef<SProgressBar>& ProgressBar : ProgressBars)
+		{
+			ProgressBar->SetPercent(0.0f);
+			TestEqual(TEXT("An empty progress bar has no painted fill"), MeasureProgressBarFill(ProgressBar), 0.0f);
+			ProgressBar->SetPercent(LastReportedProgress);
+			TestEqual(TEXT("The bar paints its last reported progress before completion"),
+				MeasureProgressBarFill(ProgressBar), LastReportedProgress);
+		}
+		if (ProgressBars.Num() != 2)
+		{
+			return false;
+		}
+		const TSharedPtr<SWidget> CurrentProgressContainer = ProgressBars.Last()->GetParentWidget();
+		if (!CurrentProgressContainer)
+		{
+			AddError(TEXT("The current progress bar needs its visibility container."));
+			return false;
+		}
+		CurrentProgressContainer->SetVisibility(EVisibility::Collapsed);
+		TestEqual(TEXT("Initialization hides the current progress bar"),
+			CountVisibleNotificationProgressBars(CompletionNotification.ToSharedRef()), NumJobs - 1);
+		Manager.PendingQueue.Reset();
+		Manager.AccountBatchJobFinished(CompletedBatch, true, TRange<FFrameNumber>::Empty());
+		TestEqual(TEXT("Completion makes the appropriate progress bars visible"),
+			CountVisibleNotificationProgressBars(CompletionNotification.ToSharedRef()), NumJobs);
+		TestEqual(TEXT("The final successful job completes its progress notification"),
+			CompletionNotification->GetCompletionState(), SNotificationItem::CS_Success);
+		for (const TSharedRef<SProgressBar>& ProgressBar : ProgressBars)
+		{
+			TestEqual(TEXT("Successful completion paints the progress bar at full width before fadeout"),
+				MeasureProgressBarFill(ProgressBar), 1.0f);
+		}
+	}
+	Manager.RequestGenerateBatch({Section.Get()}, {}, 1, 1, 0, TRange<FFrameNumber>::Empty(), FPlatformTime::Seconds());
+	if (Manager.PendingQueue.Num() != 1)
+	{
+		AddError(TEXT("The partially completed batch needs one remaining job."));
+		return false;
+	}
+	const TSharedPtr<FAnimGenOfflineGenerationManager::FBatchState> CanceledRemainderBatch = Manager.PendingQueue[0].Batch;
+	if (!CanceledRemainderBatch || !CanceledRemainderBatch->ProgressNotification)
+	{
+		AddError(TEXT("The partially completed batch needs its notification."));
+		return false;
+	}
+	const TSharedPtr<SNotificationItem> CanceledRemainderNotification = CanceledRemainderBatch->ProgressNotification;
+	Manager.CancelRequestsFor(Section.Get());
+	TestEqual(TEXT("Canceling the remaining job does not complete its progress"),
+		CanceledRemainderNotification->GetCompletionState(), SNotificationItem::CS_None);
+	TestEqual(TEXT("Cancellation retains the earlier successful result"), CanceledRemainderBatch->NumSucceeded, 1);
+	const TStrongObjectPtr<UAnimGenOfflineGeneratorSection> RemainingSection(NewObject<UAnimGenOfflineGeneratorSection>());
+	if (!RemainingSection)
+	{
+		AddError(TEXT("The cancellation ordering check needs a second section."));
+		return false;
+	}
+	RemainingSection->SetPoseGenerator(NewObject<UAnimGenOfflineRegressionGenerator>(RemainingSection.Get()), false);
+	Manager.RequestGenerateBatch({Section.Get(), RemainingSection.Get()}, {}, 0, 0, 0,
+		TRange<FFrameNumber>::Empty(), FPlatformTime::Seconds());
+	if (Manager.PendingQueue.Num() != 2)
+	{
+		AddError(TEXT("The cancellation ordering check needs two queued jobs."));
+		return false;
+	}
+	const TSharedPtr<FAnimGenOfflineGenerationManager::FBatchState> PartiallyCanceledBatch = Manager.PendingQueue[0].Batch;
+	if (!PartiallyCanceledBatch || !PartiallyCanceledBatch->ProgressNotification)
+	{
+		AddError(TEXT("The partially canceled batch needs a notification."));
+		return false;
+	}
+	const TSharedPtr<SNotificationItem> PartiallyCanceledNotification = PartiallyCanceledBatch->ProgressNotification;
+	Manager.CancelRequestsFor(Section.Get());
+	Manager.PendingQueue.Reset();
+	Manager.AccountBatchJobFinished(PartiallyCanceledBatch, true, TRange<FFrameNumber>::Empty());
+	TestEqual(TEXT("A final success does not mark an earlier canceled batch successful"),
+		PartiallyCanceledNotification->GetCompletionState(), SNotificationItem::CS_None);
+	TestEqual(TEXT("A partially canceled batch retains its successful result"), PartiallyCanceledBatch->NumSucceeded, 1);
 	Manager.Shutdown();
 
 	// The grace window has to expire on its own, otherwise edit-driven auto-generate would stay disabled for good.
