@@ -586,6 +586,140 @@ namespace UE::Entity::Private
 		return true;
 	}
 
+	static int32 CleanupComponentsImplementation = 1;
+	static FAutoConsoleVariableRef CVarCleanupComponentsImplementation(
+		TEXT("Entity.CleanupComponentsImplementation"),
+		CleanupComponentsImplementation,
+		TEXT("Selects how entity::Initialize removes invalid components. 0: Legacy, 1: KeyTypeArray."));
+
+	static bool IsValidComponent(const verse::component* Component)
+	{
+		return IsValid(Component) && !Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
+	}
+
+	static void CleanupComponentsLegacy(TNotNull<verse::entity*> Entity)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::EntityComponentCleanup::RemoveInvalidComponentsLegacy);
+
+		TSet<const verse::component*> SeenComponents;
+		FEntitySerializedDataAccess::RemoveComponentByPredicate(Entity, [Entity, &SeenComponents](verse::component* Component)
+		{
+			if (!IsValidComponent(Component))
+			{
+				UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is invalid",
+					*GetNameSafe(Entity), NotNullGet(Entity),
+					*GetNameSafe(Component), Component);
+				return true;
+			}
+
+			const TSubclassOf<verse::component> ComponentKeyType = verse::component::GetComponentKeyType(Component->GetClass());
+			auto SecondComponentTypePredicate = [Entity, ComponentKeyType, Component](const verse::component* SecondComponent)
+			{
+				if (IsValid(SecondComponent) &&
+					Component != SecondComponent &&
+					!SecondComponent->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists) && // Skipping invalid classes
+					SecondComponent->GetComponentKeyType() == ComponentKeyType)
+				{
+					UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is the same type as %ls(0x%p)",
+						*GetNameSafe(Entity), NotNullGet(Entity),
+						*GetNameSafe(Component), Component,
+						*GetNameSafe(SecondComponent), SecondComponent);
+					return true;
+				}
+				return false;
+			};
+			if (FEntitySerializedDataAccess::FindComponentByPredicate(Entity, SecondComponentTypePredicate) != nullptr)
+			{
+				return true;
+			}
+
+			// Recorded only after the checks above, so a repeat of a removed pointer is not treated as a duplicate
+			bool bIsAlreadyInSet = false;
+			SeenComponents.Add(Component, &bIsAlreadyInSet);
+			if (bIsAlreadyInSet)
+			{
+				UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is already in the components list",
+					*GetNameSafe(Entity), NotNullGet(Entity),
+					*GetNameSafe(Component), Component);
+				return true;
+			}
+
+			return false;
+		}, /*bSkipValidCheck =*/ true);
+	}
+
+	/** Caches all key types in an array, then removes all invalids, duplicates and duplicate key types walking both arrays in parallel. */
+	static void CleanupComponentsKeyTypeArray(TNotNull<verse::entity*> Entity)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::EntityComponentCleanup::RemoveInvalidComponentsKeyTypeArray);
+
+		struct FComponentEntry
+		{
+			const verse::component* Component = nullptr;
+			const UClass* KeyType = nullptr;
+		};
+		
+		constexpr bool bSkipValidCheck = true;
+
+		TArray<FComponentEntry, TInlineAllocator<32>> Entries;
+		Entries.Reserve(FEntitySerializedDataAccess::GetNumComponents(Entity));
+		FEntitySerializedDataAccess::ForEachComponent(Entity, [&Entries](verse::component* Component)
+		{
+			Entries.Add({ Component, IsValidComponent(Component) ? Component->GetComponentKeyType().Get() : nullptr });
+			return EIteration::Continue;
+		}, bSkipValidCheck);
+
+		int32 Index = 0;
+		FEntitySerializedDataAccess::RemoveComponentByPredicate(Entity, [Entity, &Entries, &Index](verse::component* Component)
+		{
+			const int32 CurrentIndex = Index++;
+			check(Entries[CurrentIndex].Component == Component);
+
+			const UClass* KeyType = Entries[CurrentIndex].KeyType;
+			if (!KeyType)
+			{
+				UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is invalid",
+					*GetNameSafe(Entity), NotNullGet(Entity),
+					*GetNameSafe(Component), Component);
+				return true;
+			}
+
+			for (int32 OtherIndex = CurrentIndex + 1; OtherIndex < Entries.Num(); ++OtherIndex)
+			{
+				const auto& [OtherComponent, OtherKeyType] = Entries[OtherIndex];
+				if (OtherComponent == Component)
+				{
+					UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is already in the components list",
+						*GetNameSafe(Entity), NotNullGet(Entity),
+						*GetNameSafe(Component), Component);
+					return true;
+				}
+				
+				if (OtherKeyType == KeyType)
+				{
+					UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is the same type as %ls(0x%p)",
+						*GetNameSafe(Entity), NotNullGet(Entity),
+						*GetNameSafe(Component), Component,
+						*GetNameSafe(OtherComponent), OtherComponent);
+					return true;
+				}
+			}
+
+			return false;
+		}, bSkipValidCheck);
+	}
+
+	static void CleanupComponents(TNotNull<verse::entity*> Entity)
+	{
+		if (CleanupComponentsImplementation == 1)
+		{
+			CleanupComponentsKeyTypeArray(Entity);
+		}
+		else
+		{
+			CleanupComponentsLegacy(Entity);
+		}
+	}
 } // UE::Entity::Private
 
 namespace verse {
@@ -1923,52 +2057,7 @@ void entity::Initialize(entity* InParent)
 	// There seems to be entities that are not resaved during cook so we need to do this even none editor builds
 
 	// Removing invalid components, repeated references to the same component, and the one of the same type
-	TSet<const component*> SeenComponents;
-	FEntitySerializedDataAccess::RemoveComponentByPredicate(this, [this, &SeenComponents](component* Component)
-	{
-		if (!IsValid(Component) || Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
-		{
-			UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is invalid", 
-				*GetNameSafe(this), this, 
-				*GetNameSafe(Component), Component);
-			return true;
-		}
-
-		const TSubclassOf<component> Type = Component->GetClass();
-		TSubclassOf<component> ComponentKeyType = component::GetComponentKeyType(Type);
-		auto SecondComponentTypePredicate = [this, Type, ComponentKeyType, Component](const component* SecondComponent)
-		{
-			if (IsValid(SecondComponent) &&
-				Component != SecondComponent && 
-				!SecondComponent->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists) && // Skipping invalid classes
-				SecondComponent->GetComponentKeyType() == ComponentKeyType)
-			{
-				UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is the same type as %ls(0x%p)", 
-					*GetNameSafe(this), this, 
-					*GetNameSafe(Component), Component,
-					*GetNameSafe(SecondComponent), SecondComponent);
-				return true;
-			}
-			return false;
-		};
-		if (FEntitySerializedDataAccess::FindComponentByPredicate(this, SecondComponentTypePredicate) != nullptr)
-		{
-			return true;
-		}
-
-		// Recorded only after the checks above, so a repeat of a removed pointer is not treated as a duplicate
-		bool bIsAlreadyInSet = false;
-		SeenComponents.Add(Component, &bIsAlreadyInSet);
-		if (bIsAlreadyInSet)
-		{
-			UE_LOGF(LogEntity, Log, "Entity '%ls(0x%p)' Removing component %ls(0x%p) as it is already in the components list",
-				*GetNameSafe(this), this,
-				*GetNameSafe(Component), Component);
-			return true;
-		}
-
-		return false;
-	}, /*bSkipValidCheck =*/ true);
+	UE::Entity::Private::CleanupComponents(this);
 
 	// This is used as a safety against UE-202028, force delete of a prefab creates null entries in the array of entities
 	FEntitySerializedDataAccess::RemoveOwnedEntityByPredicate(this, [this](entity* Entity)
