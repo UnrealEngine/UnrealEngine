@@ -98,6 +98,19 @@ Without ICU nothing reads the ICU data, so the `[WasmICUData]` rule in `Config/B
 `Engine/Content/Internationalization` out of the paks (about 8 MB of Brotli download with the `All` preset); a project that
 builds ICU for Wasm sets `bDisabled=true` in that section of its `Config/DefaultPakFileRules.ini`.
 
+**Installed (Launcher) engine.** It compiles the engine's modules once, for its own UnrealGame target with the defaults
+above, and links them into every game, so a Target.cs setting that changes how engine code compiles needs a source build of
+the engine. With the installed engine UBT stops with its shared build environment error ("modifies the values of
+properties") when a game turns a default above back on, changes `bWithServerCode` or one of the game's choices above, or
+changes one of the `WasmPlatform` compile settings `bWasm64`, `bSimd128`, `bSseEmulation`, `Malloc`, `ExtraCompileArgs`,
+`bHonorSizeOptimization` or `LTO` from its default. Set those inside the Wasm check above: UBT compares them for every target in
+a shared build environment (every target with the installed engine, and editor targets with any engine). Do not get around the
+error with `bOverrideBuildEnvironment`: the setting then reaches only the project's code (with `bSimd128` or `bSseEmulation`,
+the engine headers the project compiles then fail to build). The UBT options `-WasmSizeOpt` and `-WASMLTO=` reach only the
+project's own modules there, and `-WasmMalloc=` links an allocator the engine's Core was not compiled for
+(`-WasmMalloc=dlmalloc` fails to link); UBT warns about them. Link settings (memory, stack, pthread pool, `-WasmKeepNames`) and
+every Project Settings > Platforms > Wasm option work with both engines.
+
 ## 3. Build, cook, package
 
 From the editor: **Platforms > Wasm > Package Project**. From a shell:

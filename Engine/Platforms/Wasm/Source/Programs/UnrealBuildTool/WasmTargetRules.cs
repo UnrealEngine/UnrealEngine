@@ -15,6 +15,7 @@ namespace UnrealBuildTool
 		/// Build for wasm64 (Memory64, -m64) instead of wasm32.
 		/// </summary>
 		[CommandLine("-Wasm64")]
+		[RequiresUniqueBuildEnvironment]
 		public bool bWasm64 = true;
 
 		/// <summary>Keep the wasm64 code but lower it to 32-bit memory at link (-sMEMORY64=2), so browsers without Memory64
@@ -67,15 +68,18 @@ namespace UnrealBuildTool
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
-		/// (a three-cycle soak peaked at 1.19 GB against mimalloc's 3.48 GB)). Link only. Set from a target, or -WasmMalloc=dlmalloc on the UBT command line</summary>
+		/// (a three-cycle soak peaked at 1.19 GB against mimalloc's 3.48 GB)). Read by the link and by Core's memory statistics (WASM_MALLOC_NAME), which an installed engine compiles for the default. Set from a target, or -WasmMalloc=dlmalloc on the UBT command line</summary>
 		[CommandLine("-WasmMalloc=")]
+		[RequiresUniqueBuildEnvironment]
 		public string Malloc = "emmalloc";
 
 		/// <summary>Compile with WebAssembly SIMD (-msimd128)</summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bSimd128 = true;
 
 		/// <summary>Emulate SSE through Emscripten's headers (-msse4.1, needs bSimd128): UE's SSE vector math
 		/// (WASM_SSE_EMULATION, PLATFORM_ENABLE_VECTORINTRINSICS); its scalar fallback lacks functions Chaos and VectorVM use</summary>
+		[RequiresUniqueBuildEnvironment]
 		public bool bSseEmulation = true;
 
 		/// <summary>Link for Node as well as the browser, and exit the runtime when main returns (smoke programs)</summary>
@@ -115,6 +119,7 @@ namespace UnrealBuildTool
 		/// <summary>Compile modules at -Oz/-Os when their OptimizationLevel asks for size
 		/// (OptimizeForSizeModules, -OptimizationLevel=Size). Opt-in (default false: the default -O3/-O2 everywhere); -WasmSizeOpt</summary>
 		[CommandLine("-WasmSizeOpt")]
+		[RequiresUniqueBuildEnvironment]
 		public bool bHonorSizeOptimization = false;
 
 		/// <summary>em++'s optimization level at link, which sets Binaryen's wasm-opt passes. Empty
@@ -126,10 +131,12 @@ namespace UnrealBuildTool
 		/// <summary>Link-time optimization, empty for none (default), "thin" or "full". Links of a
 		/// large game take far longer; measure frame time before keeping it. -WASMLTO=thin on the UBT command line</summary>
 		[CommandLine("-WASMLTO=")]
+		[RequiresUniqueBuildEnvironment]
 		public string LTO = "";
 
 		/// <summary>Extra compiler arguments (for size: -fc++-static-destructors=thread-local drops the exit-time destructor
 		/// registrations of globals; measure first)</summary>
+		[RequiresUniqueBuildEnvironment]
 		public string ExtraCompileArgs = "";
 
 		/// <summary>Extra linker (em++) arguments</summary>
