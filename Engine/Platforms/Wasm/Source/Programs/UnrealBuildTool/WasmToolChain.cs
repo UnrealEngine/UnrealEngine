@@ -4,8 +4,11 @@
 // flags `em++ --cflags -pthread` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
 // Platform/Linux/LinuxToolChain.cs, much reduced: one monolithic binary, no shared libraries, no symbol tools.
 //
-// Module rules pass Emscripten link settings (ports such as -sUSE_ZLIB=1) as PublicSystemLibraries entries starting with
-// "-s" or "--"; this toolchain hands those to em++ verbatim.
+// Module rules pass Emscripten link settings and ports (-sUSE_ZLIB=1, --use-port=<file>.py) as PublicSystemLibraries entries
+// starting with "-s" or "--". Each entry is one literal em++ argument, never shell-quoted: the toolchain quotes it for em++'s
+// response file (QuotePassThrough), and a --use-port file whose path em++ would cut at a folder's ':' is passed relative to the
+// link's working directory (GetLoadablePortArgument). Shell text with its own quoting goes in the target's
+// WasmPlatform.ExtraLinkArgs.
 
 using System;
 using System.Collections.Generic;
@@ -241,24 +244,101 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static string Quote(string Argument)
+		/// <summary>
+		/// One argument as em++ and clang read it back from a response file. em++ splits its response file with Python's shlex in
+		/// POSIX mode (tools/response_file.py) and clang with LLVM's GNU tokenizer; both return the text inside double quotes
+		/// unchanged once '\' and '"' are escaped
+		/// </summary>
+		/// <param name="argument">The argument, such as a path</param>
+		/// <returns>The argument in double quotes, with '\' and '"' escaped</returns>
+		internal static string QuoteForResponseFile(string argument) => $"\"{argument.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+
+		/// <summary>
+		/// Whether a response-file tokenizer would read part of the text as separators or quoting
+		/// </summary>
+		/// <param name="text">The text</param>
+		/// <returns>True when the text holds whitespace, an apostrophe, a double quote or a backslash</returns>
+		static bool NeedsQuoting(string text) => text.Any(c => Char.IsWhiteSpace(c) || c == '\'' || c == '"' || c == '\\');
+
+		/// <summary>
+		/// A compile argument for clang's response file, such as -ffile-prefix-map with an engine path that holds an apostrophe, a
+		/// space or a Windows path's '\'
+		/// </summary>
+		/// <param name="Argument">The argument</param>
+		/// <returns>The argument, quoted when it needs it; one that starts with '"' is already quoted</returns>
+		static string Quote(string Argument) => (NeedsQuoting(Argument) && !Argument.StartsWith('"')) ? QuoteForResponseFile(Argument) : Argument;
+
+		/// <summary>
+		/// A module's em++ argument (a PublicSystemLibraries entry starting with '-') for the link's response file. The entry is
+		/// one literal argument, never shell text: its value (after the first '=') is always quoted, and so is the whole entry when
+		/// it has no '=' or its text before the '=' needs it, so em++'s POSIX split of the file reads back exactly what the module
+		/// wrote, an engine root such as D:/Team's_UE, a space or a Windows path's '\' included
+		/// </summary>
+		/// <param name="argument">The module's argument, such as --use-port=D:/Team's_UE/Engine/.../emdawnwebgpu.port.py</param>
+		/// <returns>The argument for the response file</returns>
+		internal static string QuotePassThrough(string argument)
 		{
-			return (Argument.Contains(' ', StringComparison.Ordinal) && !Argument.StartsWith('"')) ? $"\"{Argument}\"" : Argument;
+			int equalsIndex = argument.IndexOf('=', StringComparison.Ordinal);
+			if (equalsIndex < 0 || NeedsQuoting(argument[..equalsIndex]))
+			{
+				return QuoteForResponseFile(argument);
+			}
+			return $"{argument[..(equalsIndex + 1)]}{QuoteForResponseFile(argument[(equalsIndex + 1)..])}";
 		}
 
 		/// <summary>
-		/// em++ splits response-file arguments at spaces, so a pass-through setting such as --use-port=path needs its value quoted
-		/// when the path has one (an installed engine under Program Files)
+		/// em++ reads a ':' after the second character of a --use-port value as the start of the port's options
+		/// (tools/ports/__init__.py, split_port_options), so a module's port file whose full path has one (an engine or project
+		/// under a folder such as /srv/ue:5.9) is passed relative to the link's working directory, which em++ resolves it
+		/// against; the port's options, if any, follow it unchanged
 		/// </summary>
-		static string QuotePassThrough(string Argument)
+		/// <param name="argument">A module's em++ argument, such as --use-port=/srv/ue:5.9/Engine/.../emdawnwebgpu.port.py</param>
+		/// <param name="workingDirectory">The link's working directory</param>
+		/// <returns>An argument from which em++ loads the same port; every other argument, and a port path em++ reads whole, unchanged</returns>
+		/// <exception cref="BuildException">The port's path relative to the working directory has such a ':' too (a rooted port file, or
+		/// a relative one with a '/' or '\' before that ':'; without one the value is a built-in port's name, which em++ itself checks)</exception>
+		internal static string GetLoadablePortArgument(string argument, DirectoryReference workingDirectory)
 		{
-			if (!Argument.Contains(' ', StringComparison.Ordinal) || Argument.Contains('"', StringComparison.Ordinal))
+			const string Prefix = "--use-port=";
+			if (!argument.StartsWith(Prefix, StringComparison.Ordinal))
 			{
-				return Argument;
+				return argument;
 			}
-			int EqualsIndex = Argument.IndexOf('=', StringComparison.Ordinal);
-			return EqualsIndex < 0 ? $"\"{Argument}\"" : $"{Argument[..(EqualsIndex + 1)]}\"{Argument[(EqualsIndex + 1)..]}\"";
+			// The port file is the value up to the first ".py" that ends it or is followed by ':' and the port's options; a value
+			// without one is a built-in port's name
+			string value = argument[Prefix.Length..];
+			int fileEnd = -1;
+			for (int pyIndex = value.IndexOf(".py", StringComparison.Ordinal); pyIndex >= 0 && fileEnd < 0; pyIndex = value.IndexOf(".py", pyIndex + 1, StringComparison.Ordinal))
+			{
+				int end = pyIndex + 3;
+				fileEnd = (end == value.Length || value[end] == ':') ? end : -1;
+			}
+			if (fileEnd < 0 || !HasPortOptionsSeparator(value[..fileEnd]))
+			{
+				return argument;
+			}
+			// em++ cuts the file's path at a folder's ':'. A rooted path is made relative to the working directory and a relative
+			// one is checked as written; a value whose text before that ':' holds no '/' is a built-in port's name and its options
+			string portFile = value[..fileEnd];
+			bool isRooted = Path.IsPathRooted(portFile);
+			if (!isRooted && value[..value.IndexOf(':', 2)].IndexOfAny(['/', '\\']) < 0)
+			{
+				return argument;
+			}
+			string relativePortFile = isRooted ? Path.GetRelativePath(workingDirectory.FullName, portFile).Replace(Path.DirectorySeparatorChar, '/') : portFile;
+			if (HasPortOptionsSeparator(relativePortFile))
+			{
+				throw new BuildException($"em++ cannot load the port {portFile}: --use-port reads a ':' after the second character as the start of the port's options, and the port's path relative to the link's working directory ({workingDirectory}) has one too. Use a port path without ':'.");
+			}
+			return $"{Prefix}{relativePortFile}{value[fileEnd..]}";
 		}
+
+		/// <summary>
+		/// Whether em++'s --use-port parser would cut a value at a ':'
+		/// </summary>
+		/// <param name="value">The --use-port value</param>
+		/// <returns>True when the value has a ':' after its second character (the first two may be a Windows drive)</returns>
+		static bool HasPortOptionsSeparator(string value) => value.Length > 2 && value.IndexOf(':', 2) >= 0;
 
 		/// <summary>
 		/// With UBA object compression (bStoreObjFilesCompressed, Target.bAllowUbaCompression), a compile or PCH action that runs in
@@ -473,24 +553,24 @@ namespace UnrealBuildTool
 
 			List<string> ResponseLines = [];
 			ResponseLines.AddRange(GetEmscriptenLinkArguments(LinkEnvironment));
-			ResponseLines.Add($"-o \"{OutputFile.AbsolutePath.Replace('\\', '/')}\"");
+			ResponseLines.Add($"-o {QuoteForResponseFile(OutputFile.AbsolutePath.Replace('\\', '/'))}");
 
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				ResponseLines.Add($"\"{InputFile.AbsolutePath.Replace('\\', '/')}\"");
+				ResponseLines.Add(QuoteForResponseFile(InputFile.AbsolutePath.Replace('\\', '/')));
 				LinkAction.PrerequisiteItems.Add(InputFile);
 			}
 
 			foreach (DirectoryReference LibraryPath in LinkEnvironment.SystemLibraryPaths)
 			{
-				ResponseLines.Add($"-L\"{LibraryPath.FullName.Replace('\\', '/')}\"");
+				ResponseLines.Add($"-L{QuoteForResponseFile(LibraryPath.FullName.Replace('\\', '/'))}");
 			}
 
 			// Static libraries go in one group: module order is not dependency order
 			ResponseLines.Add("-Wl,--start-group");
 			foreach (FileReference Library in LinkEnvironment.Libraries)
 			{
-				ResponseLines.Add($"\"{Library.FullName.Replace('\\', '/')}\"");
+				ResponseLines.Add(QuoteForResponseFile(Library.FullName.Replace('\\', '/')));
 				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
 			}
 			List<string> PassThrough = [];
@@ -498,11 +578,12 @@ namespace UnrealBuildTool
 			{
 				if (SystemLibrary.StartsWith("-", StringComparison.Ordinal))
 				{
-					PassThrough.Add(QuotePassThrough(SystemLibrary)); // Emscripten settings and ports (-sUSE_ZLIB=1, --use-port=...)
+					// Emscripten settings and ports (-sUSE_ZLIB=1, --use-port=...)
+					PassThrough.Add(QuotePassThrough(GetLoadablePortArgument(SystemLibrary, LinkWorkingDirectory)));
 				}
 				else if (Path.IsPathRooted(SystemLibrary))
 				{
-					ResponseLines.Add($"\"{SystemLibrary.Replace('\\', '/')}\"");
+					ResponseLines.Add(QuoteForResponseFile(SystemLibrary.Replace('\\', '/')));
 				}
 				else if (SystemLibrary != "pthread" && SystemLibrary != "dl" && SystemLibrary != "rt" && SystemLibrary != "m")
 				{
@@ -539,7 +620,7 @@ namespace UnrealBuildTool
 			[
 				"-pthread",
 				"-sPROXY_TO_PTHREAD",
-				$"-sPTHREAD_POOL_SIZE=\"{Rules.PthreadPoolSize}\"",
+				$"-sPTHREAD_POOL_SIZE={QuoteForResponseFile(Rules.PthreadPoolSize)}",
 				"-sALLOW_MEMORY_GROWTH=1",
 				$"-sINITIAL_MEMORY={Rules.InitialMemoryMB}MB",
 				$"-sMAXIMUM_MEMORY={Rules.MaximumMemoryMB}MB",
@@ -559,12 +640,12 @@ namespace UnrealBuildTool
 				"-Wl,--error-limit=0",
 				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
-				$"--js-library=\"{WasmFsFetchLibrary.FullName.Replace('\\', '/')}\"",
+				$"--js-library={QuoteForResponseFile(WasmFsFetchLibrary.FullName.Replace('\\', '/'))}",
 				// 2 GB heap addressing (emscripten's CAN_ADDRESS_2GB) for a link lowered to 32-bit memory whose maximum heap is over 2 GB;
 				// the port decides from the link's final settings (Build/Link/unsigned_heap_offsets.port.py). Quoted and relative to the
 				// link's working directory, so the engine's path is not in it: em++ splits its response file as a POSIX shell does and
 				// reads a ':' after a port path's second character as the start of the port's options
-				$"--use-port=\"{UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory).Replace('\\', '/')}\"",
+				$"--use-port={QuoteForResponseFile(UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory).Replace('\\', '/'))}",
 				// Emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
 				// the glue it already holds as a Blob, and wasmMemory, so a page's device profile can give a fixed memory
 				// (Build/Template/wasm-profile.js; without one the glue makes its own, as before)
@@ -630,7 +711,7 @@ namespace UnrealBuildTool
 			// (scripts/trim_code.py wasm <wasm> --map <wasm>.map --symbols <js>.symbols)
 			if (Target.bWriteSizeReport)
 			{
-				Arguments.Add($"-Wl,-Map=\"{GetSizeReportMapFile(LinkEnvironment).FullName.Replace('\\', '/')}\"");
+				Arguments.Add($"-Wl,-Map={QuoteForResponseFile(GetSizeReportMapFile(LinkEnvironment).FullName.Replace('\\', '/'))}");
 			}
 			if (Rules.bSeparateDwarf)
 			{
