@@ -37,6 +37,8 @@ float3   PreViewTranslation;
 float2   ViewportSizePx;
 float    NearClippingDistance;
 uint     LineCount;
+uint     bIsPerspectiveProjection;    // 0 for orthographic views, where the near-plane W clip in MainVS must be skipped.
+float3   ViewForward;    // World-space view axis, the view direction at every point under orthographic projection.
 
 float4 UnpackColorR8G8B8A8(uint Packed)
 {
@@ -73,23 +75,30 @@ void MainVS(
 	// ground plane" symptom). Match FBatchedElements::Draw at BatchedElements.cpp:1047-1066:
 	// both endpoints behind = skip the line; one behind = lerp it to the near plane along the
 	// segment.
-	const float NearClipW = max(NearClippingDistance, 0.001);
-	if (StartClip.w < NearClipW && EndClip.w < NearClipW)
+	//
+	// The W clip exists only to protect the perspective divide, so it is skipped for orthographic views: there clip.w == 1.0
+	// for every vertex regardless of depth, and any NearClippingDistance above 1 would otherwise cull every line.
+	// Orthographic depth is carried by clip.z and the hardware clips it against the near plane as usual.
+	if (bIsPerspectiveProjection != 0u)
 	{
-		// Off-screen NDC; rasterizer trivially rejects.
-		OutPosition = float4(2.0, 2.0, 2.0, 1.0);
-		OutColor    = float4(0.0, 0.0, 0.0, 0.0);
-		return;
-	}
-	if (StartClip.w < NearClipW)
-	{
-		const float Along = (NearClipW - StartClip.w) / (EndClip.w - StartClip.w);
-		StartClip = lerp(StartClip, EndClip, Along);
-	}
-	if (EndClip.w < NearClipW)
-	{
-		const float Along = (NearClipW - EndClip.w) / (StartClip.w - EndClip.w);
-		EndClip = lerp(EndClip, StartClip, Along);
+		const float NearClipW = max(NearClippingDistance, 0.001);
+		if (StartClip.w < NearClipW && EndClip.w < NearClipW)
+		{
+			// Off-screen NDC; rasterizer trivially rejects.
+			OutPosition = float4(2.0, 2.0, 2.0, 1.0);
+			OutColor    = float4(0.0, 0.0, 0.0, 0.0);
+			return;
+		}
+		if (StartClip.w < NearClipW)
+		{
+			const float Along = (NearClipW - StartClip.w) / (EndClip.w - StartClip.w);
+			StartClip = lerp(StartClip, EndClip, Along);
+		}
+		if (EndClip.w < NearClipW)
+		{
+			const float Along = (NearClipW - EndClip.w) / (StartClip.w - EndClip.w);
+			EndClip = lerp(EndClip, StartClip, Along);
+		}
 	}
 
 	const bool bIsEnd   = (VertexID & 2u) != 0u;
@@ -106,10 +115,15 @@ void MainVS(
 		const float LineLenWorld = length(LineDirWorld);
 		LineDirWorld = (LineLenWorld > 1e-4) ? LineDirWorld / LineLenWorld : float3(1, 0, 0);
 
-		// Camera at origin in translated space, so view direction at the endpoint is just the normalized translated position.
-		float3 ViewDirAtBase = BasePosTranslated;
-		const float ViewLen = length(ViewDirAtBase);
-		ViewDirAtBase = (ViewLen > 1e-4) ? ViewDirAtBase / ViewLen : float3(0, 0, 1);
+		// Under orthographic projection every point is viewed along the same axis, so the camera position says nothing about the view direction.
+		float3 ViewDirAtBase = ViewForward;
+		if (bIsPerspectiveProjection != 0u)
+		{
+			// Camera at origin in translated space, so the view direction at the endpoint is just the normalized translated position.
+			ViewDirAtBase = BasePosTranslated;
+			const float ViewLen = length(ViewDirAtBase);
+			ViewDirAtBase = (ViewLen > 1e-4) ? ViewDirAtBase / ViewLen : float3(0, 0, 1);
+		}
 
 		float3 PerpWorld = cross(LineDirWorld, ViewDirAtBase);
 		const float PerpLen = length(PerpWorld);

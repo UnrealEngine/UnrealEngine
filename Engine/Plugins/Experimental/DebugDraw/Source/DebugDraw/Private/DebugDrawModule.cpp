@@ -16,6 +16,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/LogMacros.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -28,6 +29,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "RHIFeatureLevel.h"
 #include "SceneViewExtension.h"
 #include "ShaderCore.h"
 #include "Templates/UniquePtr.h"
@@ -38,6 +40,10 @@
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogDebugDraw);
+
+// LLM tag for the DebugDraw pool memory (line / triangle / glyph pools + label pool).
+// The baked atlas RHI textures and font UObjects keep their own RHI / UObject tags.
+LLM_DEFINE_TAG(DebugDraw);
 
 // Forward declarations from DebugDrawLabelPool.cpp.
 // Wired from StartupModule / ShutdownModule + OnEndFrame so EnqueueLabel drains to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
@@ -242,7 +248,9 @@ namespace UE::DebugDraw::Private
 
 	bool IsEnabled()
 	{
-		return GEnabled != 0;
+		// GMaxRHIFeatureLevel because submission has no view context; an editor mobile preview leaves it at the desktop max, so
+		// previews are dropped by the render-side gate in FDebugDrawViewExtension::PostRenderViewFamily_RenderThread instead.
+		return GEnabled != 0 && AreShadersSupported(GMaxRHIFeatureLevel);
 	}
 
 	//------------------------------------------------------------------------------------------
@@ -2574,12 +2582,17 @@ namespace UE::DebugDraw
 
 namespace UE::DebugDraw::Private
 {
+// Compiled out when UE_DEBUG_RENDERING_ENABLED is off: the public API and label pool are no-ops there.
+#if UE_DEBUG_RENDERING_ENABLED
+
 	static TSharedPtr<FDebugDrawViewExtension, ESPMode::ThreadSafe> GDebugDrawViewExtension;
 	static FDelegateHandle GPostEngineInitHandle;
 	static FDelegateHandle GEndFrameHandle;
 
 	static void OnPostEngineInit()
 	{
+		LLM_SCOPE_BYTAG(DebugDraw);
+
 		GDebugDrawViewExtension = FSceneViewExtensions::NewExtension<FDebugDrawViewExtension>();
 
 		// Bitmap glyph bake. Runs on the game thread once Slate is up.
@@ -2647,6 +2660,9 @@ namespace UE::DebugDraw::Private
 	{
 		// Using DbgDraw_ keyword to easily A/B the legacy scene-proxy against the shader-pipeline.
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Module_OnEndFrame);
+
+		// Attribute the auto-grow / auto-shrink pool reallocations below to the DebugDraw tag; peak pool memory lives here.
+		LLM_SCOPE_BYTAG(DebugDraw);
 
 		// Snapshot, Reset, and pool resize all run on the game thread inside FCoreDelegates::OnEndFrame.
 		// The engine task-graph drains in-frame parallel work before this delegate fires, so no writers are in flight here.
@@ -2870,7 +2886,7 @@ namespace UE::DebugDraw::Private
 				FrameData.TextAtlasPageTextures = MoveTemp(AtlasPagesData);
 			});
 	}
-
+#endif // UE_DEBUG_RENDERING_ENABLED
 }
 
 //------------------------------------------------------------------------------------------
@@ -2884,13 +2900,25 @@ void FDebugDrawModule::StartupModule()
 {
 	using namespace UE::DebugDraw::Private;
 
-	// Map this plugin's Shaders/ directory so the IMPLEMENT_GLOBAL_SHADER virtual paths (/Plugin/DebugDraw/Private/DebugDraw/...) resolve at shader compile time.
+#if UE_DEBUG_RENDERING_ENABLED
+	LLM_SCOPE_BYTAG(DebugDraw);
+
+	// Map the plugin Shaders/ dir for the view-extension global shaders (compiled only when the macro is on).
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DebugDraw")))
 	{
 		const FString PluginShaderDir = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Shaders"));
 		AddShaderSourceDirectoryMapping(TEXT("/Plugin/DebugDraw"), PluginShaderDir);
 	}
 
+	// Non-rendering targets (dedicated server / -nullrhi / commandlet) can never present debug draws, so allocate nothing.
+	// CanEverRender is settled during engine PreInit, well before this PostConfigInit module load, so it is final here.
+	if (!FApp::CanEverRender())
+	{
+		UE_LOGF(LogDebugDraw, Log, "%hs: rendering disabled (CanEverRender == false); DebugDraw pools not allocated.", __FUNCTION__);
+		return;
+	}
+
+	// Allocate pools + label pool and wire the per-frame drain synchronously so a Hot Reload re-runs them.
 	// Snapshot of the configured starting allocation; auto-shrink will not drop below these.
 	GInitialMaxLines = GMaxLines;
 	GInitialMaxTriangles = GMaxTriangles;
@@ -2907,12 +2935,15 @@ void FDebugDrawModule::StartupModule()
 
 	GPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&OnPostEngineInit);
 	GEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
+#endif // UE_DEBUG_RENDERING_ENABLED
 }
 
 void FDebugDrawModule::ShutdownModule()
 {
 	using namespace UE::DebugDraw::Private;
 
+#if UE_DEBUG_RENDERING_ENABLED
+	// Mirror of the OnPostEngineInit setup; inert on non-rendering targets (default handles, null view extension, empty pools).
 	FCoreDelegates::OnEndFrame.Remove(GEndFrameHandle);
 	FCoreDelegates::GetOnPostEngineInit().Remove(GPostEngineInitHandle);
 
@@ -2968,4 +2999,5 @@ void FDebugDrawModule::ShutdownModule()
 	}
 	GRuntimeBitmapFont = nullptr;
 	GRuntimeBitmapFace = nullptr;
+#endif // UE_DEBUG_RENDERING_ENABLED
 }

@@ -134,7 +134,8 @@ void EnqueueLabel(const FVector& WorldLocation, const FColor& Color, const FStri
 
 void FLabelPool::Init(const int32 MaxLabels)
 {
-	const int32 Clamped = FMath::Max(MaxLabels, Private::MinPoolSize);
+	// Same [MinPoolSize, MaxPoolSize] range the CVar help text documents.
+	const int32 Clamped = FMath::Clamp(MaxLabels, Private::MinPoolSize, Private::MaxPoolSize);
 	// Zero-init so an AutoRTFM rollback on a never-yet-written slot restores deterministic zeros (DescriptionLen=0 -> Drain reads an empty FStringView) instead of uninitialized memory.
 	Storage.SetNumZeroed(Clamped);
 	PreCulledFlags.SetNumZeroed(Clamped);
@@ -339,6 +340,8 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 void InitLabelPool()
 {
 	Private::GLabelPool.Init(Private::GMaxLabelSlots);
+	// Mirror the clamped capacity back so the CVar reads what the pool allocated, as AutoGrowIfNeeded does on growth.
+	Private::GMaxLabelSlots = Private::GLabelPool.GetCapacity();
 }
 
 void ShutdownLabelPool()
