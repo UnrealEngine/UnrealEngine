@@ -142,10 +142,9 @@ namespace UE::Chaos::ClothAsset::Private
 
 
 	// Return the property's key index in the facade, resolving the direct name first and then its aliases in order, or INDEX_NONE.
-	static int32 ResolvePropertyKeyIndex(const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FName PropertyName)
+	static int32 ResolvePropertyKeyIndex(const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, const FName PropertyName)
 	{
-		check(PropertyFacade);
-		const int32 KeyIndex = PropertyFacade->GetKeyNameIndex(PropertyName);
+		const int32 KeyIndex = PropertyFacade.GetKeyNameIndex(PropertyName);
 		if (KeyIndex != INDEX_NONE)
 		{
 			return KeyIndex;
@@ -154,7 +153,7 @@ namespace UE::Chaos::ClothAsset::Private
 		{
 			for (const FName& FoundAlias : *FoundAliases)
 			{
-				const int32 AliasKeyIndex = PropertyFacade->GetKeyNameIndex(FoundAlias);
+				const int32 AliasKeyIndex = PropertyFacade.GetKeyNameIndex(FoundAlias);
 				if (AliasKeyIndex != INDEX_NONE)
 				{
 					return AliasKeyIndex;
@@ -162,6 +161,21 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 		return INDEX_NONE;
+	}
+
+	// Return the property value read from the facade with its aliases resolved, or DefaultValue when the facade or the property is missing
+	template<typename ValueType, typename ReadValueFunction>
+	static ValueType ReadPropertyValue(const TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>& PropertyFacade, const FName PropertyName, const ValueType& DefaultValue, ReadValueFunction&& ReadValue)
+	{
+		if (PropertyFacade)
+		{
+			const int32 KeyIndex = ResolvePropertyKeyIndex(*PropertyFacade, PropertyName);
+			if (KeyIndex != INDEX_NONE)
+			{
+				return ReadValue(*PropertyFacade, KeyIndex);
+			}
+		}
+		return DefaultValue;
 	}
 
 	void SetValueWithAlias(const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& PropertyFacade, const FName PropertyName, const TFunctionRef<void(const FName&)>& SetValue)
@@ -182,62 +196,73 @@ namespace UE::Chaos::ClothAsset::Private
 
 }
 
-void UChaosClothAssetInteractor::SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades)
+void UChaosClothAssetInteractor::SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades, const TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>& InAssetCollectionPropertyFacades)
 {
-	ModelPropertyFacades.Reset(1);
-	TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>& ModelFacades = ModelPropertyFacades.Emplace_GetRef();
-	ModelFacades.Reserve(InCollectionPropertyFacades.Num());
-	for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& InFacade : InCollectionPropertyFacades)
-	{
-		ModelFacades.Emplace(InFacade);
-	}
-}
-
-void UChaosClothAssetInteractor::SetModelProperties(const TArray<TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>>& InModelCollectionPropertyFacades)
-{
-	ModelPropertyFacades.Reset(InModelCollectionPropertyFacades.Num());
-	for (const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InModelFacades : InModelCollectionPropertyFacades)
-	{
-		TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>& ModelFacades = ModelPropertyFacades.Emplace_GetRef();
-		ModelFacades.Reserve(InModelFacades.Num());
-		for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& InFacade : InModelFacades)
-		{
-			ModelFacades.Emplace(InFacade);
-		}
-	}
+	CollectionPropertyFacades = TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>(InCollectionPropertyFacades);
+	AssetCollectionPropertyFacades = TArray<TWeakPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>(InAssetCollectionPropertyFacades);
 }
 
 void UChaosClothAssetInteractor::ResetProperties()
 {
-	ModelPropertyFacades.Reset();
+	for (const TObjectPtr<UChaosClothAssetInteractor>& ChildModelInteractor : ChildModelInteractors)
+	{
+		if (ChildModelInteractor)
+		{
+			ChildModelInteractor->ResetProperties();
+		}
+	}
+	CollectionPropertyFacades.Reset();
+	AssetCollectionPropertyFacades.Reset();
 }
 
-TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> UChaosClothAssetInteractor::GetPrimaryModelFacade(int32 LODIndex) const
+const UChaosClothAssetInteractor& UChaosClothAssetInteractor::GetPrimaryModelInteractor() const
 {
-	return ModelPropertyFacades.Num() && ModelPropertyFacades[0].IsValidIndex(LODIndex) ? ModelPropertyFacades[0][LODIndex].Pin() : nullptr;
+	// Unassigned models have no properties, and a parent without any valid child has no properties of its own either
+	const TObjectPtr<UChaosClothAssetInteractor>* const PrimaryModelInteractor = ChildModelInteractors.FindByPredicate(
+		[](const TObjectPtr<UChaosClothAssetInteractor>& ChildModelInteractor)
+		{
+			return ChildModelInteractor && !ChildModelInteractor->CollectionPropertyFacades.IsEmpty();
+		});
+	return PrimaryModelInteractor ? **PrimaryModelInteractor : *this;
+}
+
+TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> UChaosClothAssetInteractor::GetPropertyFacade(int32 LODIndex) const
+{
+	const TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>& PrimaryPropertyFacades = GetPrimaryModelInteractor().CollectionPropertyFacades;
+	return PrimaryPropertyFacades.IsValidIndex(LODIndex) ? PrimaryPropertyFacades[LODIndex].Pin() : nullptr;
+}
+
+TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade> UChaosClothAssetInteractor::GetAssetPropertyFacade(int32 LODIndex) const
+{
+	const TArray<TWeakPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>& PrimaryAssetPropertyFacades = GetPrimaryModelInteractor().AssetCollectionPropertyFacades;
+	return PrimaryAssetPropertyFacades.IsValidIndex(LODIndex) ? PrimaryAssetPropertyFacades[LODIndex].Pin() : nullptr;
 }
 
 void UChaosClothAssetInteractor::ForEachPropertyFacade(int32 LODIndex, const TFunctionRef<void(const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>&)>& Visit)
 {
-	for (const TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>& ModelFacades : ModelPropertyFacades)
+	if (!ChildModelInteractors.IsEmpty())
 	{
-		if (LODIndex == INDEX_NONE)
+		for (const TObjectPtr<UChaosClothAssetInteractor>& ChildModelInteractor : ChildModelInteractors)
 		{
-			for (const TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>& WeakFacade : ModelFacades)
+			if (ChildModelInteractor)
 			{
-				if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = WeakFacade.Pin())
-				{
-					Visit(PropertyFacade);
-				}
+				ChildModelInteractor->ForEachPropertyFacade(LODIndex, Visit);
 			}
 		}
-		else if (ModelFacades.IsValidIndex(LODIndex))
+	}
+	else if (LODIndex == INDEX_NONE)
+	{
+		for (const TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>& WeakFacade : CollectionPropertyFacades)
 		{
-			if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = ModelFacades[LODIndex].Pin())
+			if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = WeakFacade.Pin())
 			{
 				Visit(PropertyFacade);
 			}
 		}
+	}
+	else if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPropertyFacade(LODIndex))
+	{
+		Visit(PropertyFacade);
 	}
 }
 
@@ -245,32 +270,27 @@ TArray<FName> UChaosClothAssetInteractor::GetAllPropertyNames(int32 LODIndex) co
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 
-	// Enumerate the primary (first) bound model only, keeping discovery consistent with the getters
 	TSet<FName> Keys;
-	if (ModelPropertyFacades.Num())
+	if (LODIndex == INDEX_NONE)
 	{
-		const TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>& ModelFacades = ModelPropertyFacades[0];
-		if (LODIndex == INDEX_NONE)
+		for (const TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>& WeakFacade : GetPrimaryModelInteractor().CollectionPropertyFacades)
 		{
-			for (const TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>& WeakFacade : ModelFacades)
+			if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = WeakFacade.Pin())
 			{
-				if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = WeakFacade.Pin())
+				Keys.Reserve(Keys.Num() + PropertyFacade->Num() + Aliases.Num());
+				for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
 				{
-					Keys.Reserve(Keys.Num() + PropertyFacade->Num() + Aliases.Num());
-					for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
-					{
-						Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
-					}
+					Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
 				}
 			}
 		}
-		else if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
+	}
+	else if (TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPropertyFacade(LODIndex))
+	{
+		Keys.Reserve(PropertyFacade->Num());  // Keys is empty in this single-LOD branch
+		for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
 		{
-			Keys.Reserve(PropertyFacade->Num());  // Keys is empty in this single-LOD branch
-			for (int32 KeyIndex = 0; KeyIndex < PropertyFacade->Num(); ++KeyIndex)
-			{
-				Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
-			}
+			Keys.Add(PropertyFacade->GetKeyName(KeyIndex));
 		}
 	}
 
@@ -303,99 +323,141 @@ TArray<FString> UChaosClothAssetInteractor::GetAllProperties(int32 LODIndex) con
 float UChaosClothAssetInteractor::GetFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return PropertyFacade->GetValue<float>(KeyIndex);
-		}
-	}
-	return DefaultValue;
+			return PropertyFacade.GetValue<float>(KeyIndex);
+		});
 }
 
 float UChaosClothAssetInteractor::GetLowFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return PropertyFacade->GetLowValue<float>(KeyIndex);
-		}
-	}
-	return DefaultValue;
+			return PropertyFacade.GetLowValue<float>(KeyIndex);
+		});
 }
 
 float UChaosClothAssetInteractor::GetHighFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return PropertyFacade->GetHighValue<float>(KeyIndex);
-		}
-	}
-	return DefaultValue;
+			return PropertyFacade.GetHighValue<float>(KeyIndex);
+		});
 }
 
 FVector2D UChaosClothAssetInteractor::GetWeightedFloatPropertyValue(const FName PropertyName, int32 LODIndex, FVector2D DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return FVector2D(PropertyFacade->GetWeightedFloatValue(KeyIndex));
-		}
-	}
-	return DefaultValue;
+			return FVector2D(PropertyFacade.GetWeightedFloatValue(KeyIndex));
+		});
 }
 
 int32 UChaosClothAssetInteractor::GetIntPropertyValue(const FName PropertyName, int32 LODIndex, int32 DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return PropertyFacade->GetValue<int32>(KeyIndex);
-		}
-	}
-	return DefaultValue;
+			return PropertyFacade.GetValue<int32>(KeyIndex);
+		});
 }
 
 FVector UChaosClothAssetInteractor::GetVectorPropertyValue(const FName PropertyName, int32 LODIndex, FVector DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return FVector(PropertyFacade->GetValue<FVector3f>(KeyIndex));
-		}
-	}
-	return DefaultValue;
+			return FVector(PropertyFacade.GetValue<FVector3f>(KeyIndex));
+		});
 }
 
 FString UChaosClothAssetInteractor::GetStringPropertyValue(const FName PropertyName, int32 LODIndex, const FString& DefaultValue) const
 {
 	using namespace UE::Chaos::ClothAsset::Private;
-	if (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPrimaryModelFacade(LODIndex))
-	{
-		const int32 KeyIndex = ResolvePropertyKeyIndex(PropertyFacade, PropertyName);
-		if (KeyIndex != INDEX_NONE)
+	return ReadPropertyValue(GetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
 		{
-			return PropertyFacade->GetStringValue(KeyIndex);
-		}
-	}
-	return DefaultValue;
+			return PropertyFacade.GetStringValue(KeyIndex);
+		});
+}
+
+float UChaosClothAssetInteractor::GetAssetFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return PropertyFacade.GetValue<float>(KeyIndex);
+		});
+}
+
+float UChaosClothAssetInteractor::GetAssetLowFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return PropertyFacade.GetLowValue<float>(KeyIndex);
+		});
+}
+
+float UChaosClothAssetInteractor::GetAssetHighFloatPropertyValue(const FName PropertyName, int32 LODIndex, float DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return PropertyFacade.GetHighValue<float>(KeyIndex);
+		});
+}
+
+FVector2D UChaosClothAssetInteractor::GetAssetWeightedFloatPropertyValue(const FName PropertyName, int32 LODIndex, FVector2D DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return FVector2D(PropertyFacade.GetWeightedFloatValue(KeyIndex));
+		});
+}
+
+int32 UChaosClothAssetInteractor::GetAssetIntPropertyValue(const FName PropertyName, int32 LODIndex, int32 DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return PropertyFacade.GetValue<int32>(KeyIndex);
+		});
+}
+
+FVector UChaosClothAssetInteractor::GetAssetVectorPropertyValue(const FName PropertyName, int32 LODIndex, FVector DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return FVector(PropertyFacade.GetValue<FVector3f>(KeyIndex));
+		});
+}
+
+FString UChaosClothAssetInteractor::GetAssetStringPropertyValue(const FName PropertyName, int32 LODIndex, const FString& DefaultValue) const
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	return ReadPropertyValue(GetAssetPropertyFacade(LODIndex), PropertyName, DefaultValue,
+		[](const ::Chaos::Softs::FCollectionPropertyConstFacade& PropertyFacade, int32 KeyIndex)
+		{
+			return PropertyFacade.GetStringValue(KeyIndex);
+		});
 }
 
 void UChaosClothAssetInteractor::SetPropertySet(const FClothAssetInteractorPropertyBag& PropertySet, int32 LODIndex)
@@ -541,4 +603,39 @@ void UChaosClothAssetInteractor::SetStringPropertyValue(const FName PropertyName
 					PropertyFacade->SetStringValue(Name, Value);
 				});
 		});
+}
+
+void UChaosClothAssetInteractor::ResetPropertyValue(const FName PropertyName, int32 LODIndex)
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+	for (const TObjectPtr<UChaosClothAssetInteractor>& ChildModelInteractor : ChildModelInteractors)
+	{
+		if (ChildModelInteractor)
+		{
+			ChildModelInteractor->ResetPropertyValue(PropertyName, LODIndex);
+		}
+	}
+	for (int32 PropertyLODIndex = 0; PropertyLODIndex < CollectionPropertyFacades.Num(); ++PropertyLODIndex)
+	{
+		if (LODIndex == INDEX_NONE || LODIndex == PropertyLODIndex)
+		{
+			const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> PropertyFacade = GetPropertyFacade(PropertyLODIndex);
+			const TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade> AssetPropertyFacade = GetAssetPropertyFacade(PropertyLODIndex);
+			if (PropertyFacade && AssetPropertyFacade)
+			{
+				// Copy the stored values so the dirty flags are set
+				SetValueWithAlias(PropertyFacade, PropertyName,
+					[&PropertyFacade, &AssetPropertyFacade](const FName& Name)
+					{
+						const int32 AssetKeyIndex = AssetPropertyFacade->GetKeyNameIndex(Name);
+						if (AssetKeyIndex != INDEX_NONE)
+						{
+							PropertyFacade->SetWeightedValue(Name,
+								AssetPropertyFacade->GetLowValue<FVector3f>(AssetKeyIndex), AssetPropertyFacade->GetHighValue<FVector3f>(AssetKeyIndex));
+							PropertyFacade->SetStringValue(Name, AssetPropertyFacade->GetStringValue(AssetKeyIndex));
+						}
+					});
+			}
+		}
+	}
 }

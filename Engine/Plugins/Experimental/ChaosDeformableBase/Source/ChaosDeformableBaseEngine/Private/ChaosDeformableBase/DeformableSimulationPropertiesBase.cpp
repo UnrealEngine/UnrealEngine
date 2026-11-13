@@ -11,6 +11,7 @@ void FChaosDeformableSimulationPropertiesBase::Initialize(const TArray<TSharedRe
 	using namespace ::Chaos::Softs;
 	PropertyCollections.Reset(AssetPropertyCollections.Num());
 	CollectionPropertyFacades.Reset(AssetPropertyCollections.Num());
+	AssetCollectionPropertyFacades.Reset(AssetPropertyCollections.Num());
 	for (const TSharedRef<const FManagedArrayCollection>& AssetPropertyCollection : AssetPropertyCollections)
 	{
 		TSharedPtr<FManagedArrayCollection> PropertyCollection = MakeShared<FManagedArrayCollection>();
@@ -18,5 +19,6 @@ void FChaosDeformableSimulationPropertiesBase::Initialize(const TArray<TSharedRe
 		CollectionPropertyMutableFacade->Copy(*AssetPropertyCollection);  // This only copies properties from the asset's collection (in case it also contains other groups)
 		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherit from non mutable ones
 		PropertyCollections.Emplace(MoveTemp(PropertyCollection));
+		AssetCollectionPropertyFacades.Emplace(MakeShared<FCollectionPropertyConstFacade>(AssetPropertyCollection));
 	}
 }

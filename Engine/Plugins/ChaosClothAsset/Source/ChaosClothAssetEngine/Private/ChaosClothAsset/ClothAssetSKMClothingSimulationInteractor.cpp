@@ -3,16 +3,27 @@
 #include "ChaosClothAsset/ClothAssetSKMClothingSimulationInteractor.h"
 #include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingAsset.h"
+#include "ChaosClothAsset/ClothAssetSKMClothingInteractor.h"
 #include "ChaosClothAsset/ClothAssetSKMClothingSimulation.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "Chaos/PBDAnimDriveConstraint.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetSKMClothingSimulationInteractor)
 
-void UChaosClothAssetSKMClothingInteractor::Initialize(const UChaosClothAssetSKMClothingAsset* InClothingAsset, int32 InClothingId)
+UChaosClothAssetInteractor* UChaosClothAssetSKMClothingSimulationInteractor::GetClothingModelInteractor(const FName ClothingAssetName, int32 AssetModelIndex) const
 {
-	ClothingId = InClothingId;
-	ClothingAsset = InClothingAsset;
+	const TObjectPtr<UClothingInteractor>* const ClothingInteractor = ClothingInteractors.Find(ClothingAssetName);
+	const UChaosClothAssetSKMClothingInteractor* const SKMClothingInteractor = ClothingInteractor ? Cast<UChaosClothAssetSKMClothingInteractor>(*ClothingInteractor) : nullptr;
+	return SKMClothingInteractor && SKMClothingInteractor->ChildModelInteractors.IsValidIndex(AssetModelIndex) ?
+		SKMClothingInteractor->ChildModelInteractors[AssetModelIndex] :
+		nullptr;
+}
+
+int32 UChaosClothAssetSKMClothingSimulationInteractor::GetNumClothingModels(const FName ClothingAssetName) const
+{
+	const TObjectPtr<UClothingInteractor>* const ClothingInteractor = ClothingInteractors.Find(ClothingAssetName);
+	const UChaosClothAssetSKMClothingInteractor* const SKMClothingInteractor = ClothingInteractor ? Cast<UChaosClothAssetSKMClothingInteractor>(*ClothingInteractor) : nullptr;
+	return SKMClothingInteractor ? SKMClothingInteractor->ChildModelInteractors.Num() : 0;
 }
 
 void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationInterface* Simulation, const IClothingSimulationContext* Context)
@@ -31,7 +42,7 @@ void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationIn
 	}
 	Commands.Reset();
 
-	// Refresh the Clothing Data interactors with the property facades of all their bound models, but only when the simulation recreated them.
+	// Refresh the child interactors with the property facades of their asset model, but only when the simulation recreated them.
 	// Every child compares against the same simulation-wide revision, so the compare lives here once rather than on each child.
 	const uint32 PropertyFacadesRevision = SKMClothingSimulation->GetPropertyFacadesRevision();
 	if (LastPropertyFacadesRevision != PropertyFacadesRevision)
@@ -44,23 +55,16 @@ void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationIn
 			{
 				continue;
 			}
-			TArray<TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>> ModelPropertyFacades;
-			ModelPropertyFacades.Reserve(ClothingAsset->GetNumAssetModels());
-			TArray<TPair<const UChaosClothAssetBase*, int32>, TInlineAllocator<4>> UniqueAssetModels;
-			for (int32 AssetModelIndex = 0; AssetModelIndex < ClothingAsset->GetNumAssetModels(); ++AssetModelIndex)
+			// Repeated (asset, model) pairs resolve to the same facades, so their children drive the same cloth.
+			// An unassigned asset model gets no facades and drives nothing.
+			for (int32 AssetModelIndex = 0; AssetModelIndex < SKMClothingInteractor->ChildModelInteractors.Num(); ++AssetModelIndex)
 			{
 				const UChaosClothAssetBase* const Asset = ClothingAsset->GetAssetModelAsset(AssetModelIndex);
 				const int32 ModelIndex = ClothingAsset->GetSimulationModelIndex(AssetModelIndex);
-				// Repeated (asset, model) pairs share one facade set, so store the first occurrence only
-				if (!Asset || ModelIndex == INDEX_NONE ||
-					UniqueAssetModels.Contains(TPair<const UChaosClothAssetBase*, int32>(Asset, ModelIndex)))
-				{
-					continue;
-				}
-				UniqueAssetModels.Emplace(Asset, ModelIndex);
-				ModelPropertyFacades.Emplace(SKMClothingSimulation->GetModelPropertyFacades(Asset, ModelIndex));
+				SKMClothingInteractor->ChildModelInteractors[AssetModelIndex]->SetProperties(
+					SKMClothingSimulation->GetModelPropertyFacades(Asset, ModelIndex),
+					SKMClothingSimulation->GetModelAssetPropertyFacades(Asset, ModelIndex));
 			}
-			SKMClothingInteractor->SetModelProperties(ModelPropertyFacades);
 		}
 		LastPropertyFacadesRevision = PropertyFacadesRevision;
 	}

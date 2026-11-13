@@ -99,6 +99,17 @@ namespace UE::Chaos::ClothAsset
 		return AssetClothSimulationProperties[Location.SimDataIndex].Value[Location.AssetModelIndex].CollectionPropertyFacades;
 	}
 
+	const TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>& FSKMClothingSimulation::GetModelAssetPropertyFacades(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+		static const TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>> EmptyFacades;
+		const FAssetModelLocation Location = FindAssetModel(Asset, ModelIndex);
+		if (!Location.IsValid() || !AssetClothSimulationProperties[Location.SimDataIndex].Value.IsValidIndex(Location.AssetModelIndex))
+		{
+			return EmptyFacades;
+		}
+		return AssetClothSimulationProperties[Location.SimDataIndex].Value[Location.AssetModelIndex].AssetCollectionPropertyFacades;
+	}
+
 	UChaosClothAssetInteractor* FSKMClothingSimulation::GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
 	{
 		const FAssetModelLocation Owner = FindAssetModel(Asset, ModelIndex);

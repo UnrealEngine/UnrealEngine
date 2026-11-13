@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ClothingSimulationInteractor.h"
 #include "ClothAssetSKMClothingSimulationInteractor.generated.h"
 
@@ -10,31 +9,22 @@ namespace UE::Chaos::ClothAsset
 {
 	class FSKMClothingSimulation;
 }
-class UChaosClothAssetSKMClothingAsset;
-
-/**
- * One aggregate interactor per Clothing Data, with a stable identity for its lifetime.
- * Drives every bound model through weak references onto the simulation-owned property facades, refreshed on facade revision change during Sync.
- */
-UCLASS(Transient, NotBlueprintType, Hidden, HideDropdown, MinimalAPI)
-class UChaosClothAssetSKMClothingInteractor final : public UChaosClothAssetInteractor
-{
-	GENERATED_BODY()
-
-private:
-	friend UChaosClothAssetSKMClothingSimulationInteractor;
-
-	void Initialize(const UChaosClothAssetSKMClothingAsset* InClothingAsset, int32 InClothingId);
-
-	UPROPERTY()
-	TObjectPtr<const UChaosClothAssetSKMClothingAsset> ClothingAsset;
-};
+class UChaosClothAssetInteractor;
 
 /** Simulation interactor for Cloth Assets running through a Skeletal Mesh simulation. */
 UCLASS(Transient, BlueprintType, MinimalAPI)
 class UChaosClothAssetSKMClothingSimulationInteractor final : public UClothingSimulationInteractor
 {
 	GENERATED_BODY()
+
+public:
+	/** Return the interactor driving a single asset model of the named Clothing Data, or null when there is none. */
+	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
+	CHAOSCLOTHASSETENGINE_API UChaosClothAssetInteractor* GetClothingModelInteractor(const FName ClothingAssetName, int32 AssetModelIndex) const;
+
+	/** Return the number of asset models of the named Clothing Data, the valid range of the asset model index. */
+	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
+	CHAOSCLOTHASSETENGINE_API int32 GetNumClothingModels(const FName ClothingAssetName) const;
 
 private:
 	DECLARE_DELEGATE_OneParam(FCommand, UE::Chaos::ClothAsset::FSKMClothingSimulation*)

@@ -20,6 +20,7 @@ namespace Chaos
 	class FClothVisualizationNoGC;
 	namespace Softs
 	{
+		class FCollectionPropertyConstFacade;
 		class FCollectionPropertyFacade;
 	}
 }
@@ -59,6 +60,12 @@ namespace UE::Chaos::ClothAsset
 		/** Return the property facades of the specified asset and model, indexed by LOD. */
 		const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& GetModelPropertyFacades(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
+		/**
+		 * Return the asset property facades of the specified asset and model, indexed by LOD.
+		 * These are read-only facades over the original values stored in the asset, never modified by interactors.
+		 */
+		const TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>& GetModelAssetPropertyFacades(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
+
 		/** Return the revision incremented whenever the property facades are recreated, so interactors only refresh on change. */
 		uint32 GetPropertyFacadesRevision() const
 		{
@@ -66,7 +73,7 @@ namespace UE::Chaos::ClothAsset
 		}
 
 		/** Return the property interactor owning the specified asset and model. */
-		UE_DEPRECATED(6.0, "Use the component's GetClothingSimulationInteractor()->GetClothingInteractor() instead; note that interactor's setters write every bound model, not just this one.")
+		UE_DEPRECATED(6.0, "Use the component's GetClothingSimulationInteractor(), cast to UChaosClothAssetSKMClothingSimulationInteractor, then GetClothingModelInteractor() with the asset model index instead.")
 		UChaosClothAssetInteractor* GetPropertyInteractor(const UChaosClothAssetBase* Asset, int32 ModelIndex) const;
 
 		/** Return the visualization object for this simulation. */

@@ -9,6 +9,7 @@
 
 namespace Chaos::Softs
 {
+class FCollectionPropertyConstFacade;
 class FCollectionPropertyFacade;
 }
 struct FClothAssetInteractorPropertyBag;
@@ -19,11 +20,14 @@ class UChaosClothAssetInteractor : public UClothingInteractor
 	GENERATED_BODY()
 public:
 
-	/** Set properties this interactor references.*/
-	CHAOSCLOTHASSETENGINE_API void SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades);
+	/** Set properties this interactor references, and the asset properties they were copied from.*/
+	CHAOSCLOTHASSETENGINE_API void SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades, const TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>>& InAssetCollectionPropertyFacades);
 
-	/** Set the property facades for every bound model of a Clothing Data, so one interactor drives them all. */
-	void SetModelProperties(const TArray<TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>>& InModelCollectionPropertyFacades);
+	UE_DEPRECATED(6.0, "Use SetProperties with the asset collection property facades instead.")
+	void SetProperties(const TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>>& InCollectionPropertyFacades)
+	{
+		SetProperties(InCollectionPropertyFacades, {});
+	}
 
 	/** Empty references to all properties.*/
 	CHAOSCLOTHASSETENGINE_API void ResetProperties();
@@ -63,6 +67,34 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
 	CHAOSCLOTHASSETENGINE_API FString GetStringPropertyValue(const FName PropertyName, int32 LODIndex = 0, const FString& DefaultValue = "") const;
 
+	/** Get the value for a property cast to float, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API float GetAssetFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+
+	/** Get the low value for a weighted property value, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API float GetAssetLowFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+
+	/** Get the high value for a weighted property value, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API float GetAssetHighFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, float DefaultValue = 0.f) const;
+
+	/** Get the low and high values for a weighted property value, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API FVector2D GetAssetWeightedFloatPropertyValue(const FName PropertyName, int32 LODIndex = 0, FVector2D DefaultValue = FVector2D(0., 0.)) const;
+
+	/** Get the value for a property cast to int, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API int32 GetAssetIntPropertyValue(const FName PropertyName, int32 LODIndex = 0, int32 DefaultValue = 0) const;
+
+	/** Get the value for a property cast to vector, as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API FVector GetAssetVectorPropertyValue(const FName PropertyName, int32 LODIndex = 0, FVector DefaultValue = FVector(0.)) const;
+
+	/** Get the string value for a property (typically the associated map name for weighted values), as stored in the Cloth Asset. DefaultValue will be returned if the property is not found.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API FString GetAssetStringPropertyValue(const FName PropertyName, int32 LODIndex = 0, const FString& DefaultValue = "") const;
+
 	/** Set properties from an interactor data set */
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
 	CHAOSCLOTHASSETENGINE_API void SetPropertySet(const FClothAssetInteractorPropertyBag& PropertySet, int32 LODIndex = -1);
@@ -94,6 +126,10 @@ public:
 	/**Set the string value for a property (if it exists). This is typically the map name associated with a property. All LODs will be set when LODIndex = -1.*/
 	UFUNCTION(BlueprintCallable, Category = ClothProperty)
 	CHAOSCLOTHASSETENGINE_API void SetStringPropertyValue(const FName PropertyName, int32 LODIndex = -1, const FString& Value = "");
+
+	/** Reset a property to the value stored in the Cloth Asset, undoing any value set through this interactor. All LODs are reset when LODIndex = -1.*/
+	UFUNCTION(BlueprintCallable, Category = ClothProperty)
+	CHAOSCLOTHASSETENGINE_API void ResetPropertyValue(const FName PropertyName, int32 LODIndex = -1);
 
 	// Deprecated string-based key versions.
 	/** Generate a list of all properties held by this interactor. Properties for all LODs will be returned if LODIndex = -1.*/
@@ -212,13 +248,27 @@ public:
 		SetStringPropertyValue(FName(PropertyName), LODIndex, Value);
 	}
 
+protected:
+	/** One child per bound model when this interactor drives several, otherwise empty and this interactor drives its own model. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UChaosClothAssetInteractor>> ChildModelInteractors;
+
 private:
+	/** Return the first child with properties, or this interactor when there are no children. */
+	const UChaosClothAssetInteractor& GetPrimaryModelInteractor() const;
+
 	/** Return the primary (first) bound model's facade at LODIndex, or null when there is none. */
-	TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> GetPrimaryModelFacade(int32 LODIndex) const;
+	TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade> GetPropertyFacade(int32 LODIndex) const;
+
+	/**
+	 * Return the primary (first) bound model's asset facade at LODIndex, or null when there is none.
+	 * It reads the original asset values, while the property facade holds the runtime values changed by the setters.
+	 */
+	TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade> GetAssetPropertyFacade(int32 LODIndex) const;
 
 	/** Visit every bound model's facade at LODIndex, or at every LOD when LODIndex is INDEX_NONE, for the aggregate setters. */
 	void ForEachPropertyFacade(int32 LODIndex, const TFunctionRef<void(const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>&)>& Visit);
 
-	// The property facades for each bound model, indexed by model then by LOD
-	TArray<TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>>> ModelPropertyFacades;
+	TArray<TWeakPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
+	TArray<TWeakPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>> AssetCollectionPropertyFacades;
 };

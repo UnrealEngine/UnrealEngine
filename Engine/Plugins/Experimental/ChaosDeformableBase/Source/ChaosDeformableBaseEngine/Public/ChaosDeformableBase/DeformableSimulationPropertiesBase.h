@@ -10,6 +10,7 @@ struct FManagedArrayCollection;
 
 namespace Chaos::Softs
 {
+	class FCollectionPropertyConstFacade;
 	class FCollectionPropertyFacade;
 }
 
@@ -24,6 +25,7 @@ struct FChaosDeformableSimulationPropertiesBase
 
 	TArray<TSharedPtr<const FManagedArrayCollection>> PropertyCollections;
 	TArray<TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>> CollectionPropertyFacades;
+	TArray<TSharedPtr<const ::Chaos::Softs::FCollectionPropertyConstFacade>> AssetCollectionPropertyFacades;  // Read-only facades over the original asset values
 
 	CHAOSDEFORMABLEBASEENGINE_API void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
 };

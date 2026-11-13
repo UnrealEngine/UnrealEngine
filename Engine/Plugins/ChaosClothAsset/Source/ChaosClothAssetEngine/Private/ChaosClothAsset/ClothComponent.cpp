@@ -34,7 +34,7 @@ void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const F
 	{
 		ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
 	}
-	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades);
+	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades, AssetCollectionPropertyFacades);
 }
 
 UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectInitializer)
@@ -150,11 +150,15 @@ void UChaosClothComponent::UpdateConfigProperties()
 				if (AssetCollections.Num() == PropertyCollections.Num())
 				{
 					TArray<TSharedPtr<FCollectionPropertyFacade>>& CollectionPropertyFacades = ClothSimulationProperties[ModelIndex].CollectionPropertyFacades;
+					TArray<TSharedPtr<const FCollectionPropertyConstFacade>>& AssetCollectionPropertyFacades = ClothSimulationProperties[ModelIndex].AssetCollectionPropertyFacades;
 					check(CollectionPropertyFacades.Num() == AssetCollections.Num());
+					check(AssetCollectionPropertyFacades.Num() == AssetCollections.Num());
 					for (int32 LODIndex = 0; LODIndex < AssetCollections.Num(); ++LODIndex)
 					{
 						CollectionPropertyFacades[LODIndex]->UpdateProperties(AssetCollections[LODIndex].ToSharedPtr());
+						AssetCollectionPropertyFacades[LODIndex] = MakeShared<FCollectionPropertyConstFacade>(AssetCollections[LODIndex]);
 					}
+					ClothSimulationProperties[ModelIndex].ClothOutfitInteractor->SetProperties(CollectionPropertyFacades, AssetCollectionPropertyFacades);  // Only the asset facades are new, the runtime facades were updated in place above
 				}
 			}
 		}
