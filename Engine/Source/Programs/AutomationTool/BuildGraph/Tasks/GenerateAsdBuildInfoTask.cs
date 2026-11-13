@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
@@ -27,6 +28,14 @@ namespace AutomationTool.Tasks
 		/// <summary>Output file outside the SODB directory, which generatesodb cleans.</summary>
 		[TaskParameter]
 		public string OutputFile { get; set; }
+
+		/// <summary>
+		/// Optional build info metadata file: a JSON object holding ASD.ManifestPath, the CDN-relative manifest path
+		/// also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store can
+		/// find the PSDBs, since the random upload path cannot be derived from the build.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string BuildMetadataFile { get; set; }
 
 		/// <summary>Tag carrying the identity to downstream nodes.</summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.TagList)]
@@ -55,10 +64,24 @@ namespace AutomationTool.Tasks
 			FileReference outputFile = ResolveFile(_parameters.OutputFile);
 			DirectoryReference.CreateDirectory(outputFile.Directory);
 			await buildInfo.WriteAsync(outputFile);
-			buildProducts.Add(outputFile);
+			List<FileReference> outputFiles = new List<FileReference> { outputFile };
+
+			if (!string.IsNullOrEmpty(_parameters.BuildMetadataFile))
+			{
+				FileReference metadataFile = ResolveFile(_parameters.BuildMetadataFile);
+				DirectoryReference.CreateDirectory(metadataFile.Directory);
+				Dictionary<string, string> metadata = new Dictionary<string, string>
+				{
+					["ASD.ManifestPath"] = AsdToolUtils.GetCdnManifestPath(buildInfo.UploadPath),
+				};
+				await FileReference.WriteAllTextAsync(metadataFile, JsonSerializer.Serialize(metadata));
+				outputFiles.Add(metadataFile);
+			}
+
+			buildProducts.UnionWith(outputFiles);
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))
 			{
-				FindOrAddTagSet(tagNameToFileSet, tagName).Add(outputFile);
+				FindOrAddTagSet(tagNameToFileSet, tagName).UnionWith(outputFiles);
 			}
 		}
 
