@@ -18,6 +18,7 @@ inside its `<head>`: without one the tag goes before its first `</head>` and the
 | `ue-project` | `%UE_PROJECT%` | the project name; a page without one shows an error card |
 | `ue-args` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25 -NoLogThread` | UE switches every load gets (Chrome stops at about 76 Workers; 1.25 keeps a standby worker per task queue inside the pthread pool) |
 | `ue-max-dpr` | `1` | device pixels per CSS pixel for the render target |
+| `ue-touch-dpr` | `2` | a touch screen's (touch points and a coarse pointer) render target: at least this many device pixels per CSS pixel, at most the device's, the density a native phone build gives the game; the 3D scene keeps the `ue-max-dpr` resolution (`Module.sceneScale`). `1` gives a touch screen the `ue-max-dpr` render target, as before |
 | `ue-start` | `auto` | `auto`: the cover lifts when the game is ready; `click`: it waits for a click (the gesture for sound and pointer lock) |
 | `ue-start-gate` | `auto` | when the page may start loading ([The start gate](#the-start-gate-ios-link-previews)): `auto` (the gate on iPhone and iPad only), `tap` (on iPhone and iPad, always wait for one touch or key), `focus` (the gate on every device), `off`; `?startgate=` overrides it |
 | `ue-hint` | empty | key hint shown while playing, `Esc=Menu;Tab=Controls`; none by default |
@@ -266,10 +267,14 @@ so such a compute failure is only logged unless the kernel is frame-critical; fr
 - `Module.ueWebPage = { lock(), wanted }`: the page calls `lock()` on clicks in the canvas; `wanted = false` says the game's
   menu is open (the hint switches its first key to "Back to the game"). The page installs a default with pointer lock.
 - `Module.ueAudioContext`: the page resumes it on the first gesture.
-- `Module.canvasScale`: the device pixels per CSS pixel the page sized the canvas with (`wasm-loader.js`: at most `ue-max-dpr`),
+- `Module.canvasScale`: the device pixels per CSS pixel the page sized the canvas with (`wasm-loader.js`: at most `ue-max-dpr`, or
+  `ue-touch-dpr` on a touch screen),
   set before the engine starts. The engine sizes the canvas and maps pointer and touch coordinates with it for the page's life,
   so a phone turned while the game loads keeps it. A custom page that sizes the canvas itself sets it too; without it the engine
   falls back to the canvas's width over its CSS width when it starts, which is wrong if the page turned before then.
+- `Module.sceneScale`: set only when the canvas is denser than `ue-max-dpr` (a touch screen): the 3D scene's share of the canvas's
+  resolution. The engine renders the scene at it (`r.SecondaryScreenPercentage.GameViewport`, unless the project, the command line
+  or a device profile set that), so the scene costs what it did at `ue-max-dpr` while the UI and touch controls get the full canvas.
 - `window.ueExtraArgs`: arguments a page script adds before the game starts (an intro shell).
 - **The intro-shell slot**: `<meta name="ue-shell" content="shell/intro.js">` (setting `IntroShellScript`) loads a
   project-staged script after the page scripts. It calls `ue.shell.register({ show(container), handoff(), hideLoader })`:
