@@ -27,7 +27,7 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 | [Performance.md](Performance.md) | frame pacing, threads, the two renderer tiers, start-up time |
 | [SupportMatrix.md](SupportMatrix.md) | browsers, GPUs, operating systems, phones |
 | [Networking.md](Networking.md) | HTTP, sockets, multiplayer, cross-origin rules |
-| [Troubleshooting.md] | known traps of the web platform, by symptom |
+| [Troubleshooting.md](Troubleshooting.md) | known traps of the web platform, by symptom |
 | [PageContract.md](PageContract.md) | the page's settings, query parameters, events, console lines and hooks |
 | [THIRD-PARTY.md](THIRD-PARTY.md) | third-party code in the web kit and its licences |
 
@@ -40,9 +40,14 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
   source build with `Engine/Platforms/Wasm`.
 - **An agent:** an LLM coding assistant that reads this guide and follows the `web-deploy` skill. Preview 1's web path
   is written for an agent doing the work, with a person reviewing.
-- **emscripten 6.0.10** (`Config/Wasm_SDK.json`; no other version is accepted). UBT and the editor look in this order:
-  `WASM_EMSDK_ROOT`, `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10`. To install: clone emsdk, `emsdk install 6.0.10`,
-  `emsdk activate 6.0.10`, set `WASM_EMSDK_ROOT` to that folder, restart the editor (it reads the variable at start).
+- **emscripten 6.0.10** (`Config/Wasm_SDK.json`; no other version is accepted). Clone emsdk and run `emsdk install 6.0.10`,
+  then either `emsdk activate 6.0.10 --permanent` (on Windows: writes `EMSDK` to your user environment; simplest if it is your only
+  emsdk) or `emsdk activate 6.0.10` with `WASM_EMSDK_ROOT` set to that folder (if `EMSDK` names another emscripten version
+  for other projects). If you use AutoSDK: sync `$(UE_SDKS_ROOT)/Host<OS>/Wasm/6.0.10` and leave `WASM_EMSDK_ROOT` and
+  `EMSDK` unset. Restart the editor and what you start it from (it reads the variables at start); on Mac and Linux, start the editor from a terminal that ran `source ./emsdk_env.sh` (or exported `WASM_EMSDK_ROOT`).
+  UBT and the editor look in
+  this order: `WASM_EMSDK_ROOT`, `EMSDK`, then AutoSDK; the first one set wins
+  ([GettingStarted.md](GettingStarted.md#install-emscripten), section 2).
 - **A browser with WebGPU:** desktop Chrome or Edge (see [SupportMatrix.md](SupportMatrix.md)).
 - **Python 3** for the tools under `Build/Tools` (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works;
   the harness also needs Playwright, `Build/Tools/web/requirements.txt`).
@@ -157,7 +162,8 @@ stage that an earlier engine build restaged keeps its old lists until its next p
 
 ## 4. Run locally
 
-- **Editor:** pick **Local Browser** (or Chrome, Edge, Firefox when installed) in the Launch drop-down. The editor builds,
+- **Editor:** under **Platforms > Wasm** (or **Quick Launch**), pick **Local Browser** (or Chrome, Edge, Firefox when
+  installed). The editor builds,
   cooks, stages, starts the engine's web server (`Build/Tools/web/serve.py`: cross-origin isolation, byte ranges, `.br`) on
   `http://127.0.0.1:8900` and opens the page. A named browser runs with its own profile under `<Project>/Saved/Wasm/BrowserProfile`.
 - **Scripted, from the editor:** the console command `Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]`
