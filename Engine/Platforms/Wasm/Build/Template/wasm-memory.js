@@ -5,7 +5,7 @@
 // use: a heap whose in-use bytes stay flat can still grow, by fragmentation or by blocks that live only briefly. Every 10 s from
 // 5 s after the page starts the recorder takes a sample: the linear memory's size and the allocator's top (emmalloc's first root
 // region's end pointer, found once by its signature in the heap's first 64 MB, which the allocator has already touched), the
-// Workers made and alive since it started, and the JS heap where the browser reports it. Every 20 s for the first 3 minutes,
+// Workers made and alive since the page started, and the JS heap where the browser reports it. Every 20 s for the first 3 minutes,
 // then every 60 s, it also walks the allocator's regions (a few tens of ms on the main thread for a heap of several hundred MB): in use, free,
 // the largest free block, free space by block size (< 64 KB, < 1 MB, < 8 MB, larger: fragmentation shows as many small free
 // blocks), and what the heap grew into since the last walk: the used blocks above its top by size (< 4 KB, < 64 KB, < 1 MB,
@@ -24,22 +24,10 @@
   const project = pageMeta('ue-project') || 'game';
   const lastKey = 'ue.' + project + '.memLast';
   const samples = [];
-  const info = { root: 0, rootKind: '', walks: 0, walkMs: 0, lastTop: 0, lastWalk: null, made: 0, alive: 0, previous: null, off: '' };
+  const info = { root: 0, rootKind: '', walks: 0, walkMs: 0, lastTop: 0, lastWalk: null, previous: null, off: '' };
   try { info.previous = JSON.parse(sessionStorage.getItem(lastKey) || 'null'); sessionStorage.removeItem(lastKey); } catch (e) { info.previous = null; }
-  // The Workers made from here on, and those not yet terminated
-  const Native = window.Worker;
-  if (Native) {
-    window.Worker = function (url, options) {
-      const worker = new Native(url, options);
-      info.made++;
-      info.alive++;
-      const terminate = worker.terminate ? worker.terminate.bind(worker) : null;
-      let ended = false;
-      worker.terminate = () => { if (!ended) { ended = true; info.alive--; } if (terminate) terminate(); };
-      return worker;
-    };
-    window.Worker.prototype = Native.prototype;
-  }
+  // The Workers made since the page started, and those not yet terminated (wasm-play.js ueWorkers)
+  const workers = window.ueWorkers || { made: 0, alive: 0 };
   // The game's linear memory: wasm-harness.js keeps the memory the game's module was instantiated with
   const memory = () => (window.__harness && window.__harness.memory) || null;
   const MB = 1048576;
@@ -94,7 +82,7 @@
 
   function sample(walk) {
     const s = { t_s: Math.round(performance.now() / 1000), cover: document.body && document.body.dataset ? document.body.dataset.cover || '' : '',
-      workers: info.alive, workers_made: info.made };
+      workers: workers.alive, workers_made: workers.made };
     try {
       const mem = memory();
       const buffer = mem && mem.buffer;
@@ -141,8 +129,8 @@
   }
   function report() {
     return { version: 1, page: location.pathname, at: new Date().toISOString(), t_ms: Math.round(performance.now()), samples: samples.slice(),
-      heap_root: info.root, heap_root_kind: info.rootKind, walks: info.walks, walk_ms_max: info.walkMs, workers_made: info.made,
-      workers_alive: info.alive, previous: info.previous, user_agent: navigator.userAgent };
+      heap_root: info.root, heap_root_kind: info.rootKind, walks: info.walks, walk_ms_max: info.walkMs, workers_made: workers.made,
+      workers_alive: workers.alive, previous: info.previous, user_agent: navigator.userAgent };
   }
   const url = pageMeta('ue-memory-report-url');
   const target = url && (/^https:\/\//.test(url) || /^\/(?!\/)/.test(url)) ? url : '';
