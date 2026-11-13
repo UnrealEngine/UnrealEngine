@@ -108,8 +108,12 @@ private:
 
 	/** Handles the UTakePresetSettings::RecordTargetClass changing. Recreates the object if recording a transaction or refreshes sequencer if undo / redoing. */
 	void OnTakePresetSettingsChanged();
-	/** If the transaction changes the UTakePresetSettings::RecordTargetClass, temporarily closes the sequencer in order to refresh it. */
-	void OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const;
+	/**
+	 * If the transaction changes the UTakePresetSettings::RecordTargetClass or the pending take, temporarily closes the sequencer in order to refresh it.
+	 * Pending take changes are only handled while the sequencer is showing the pending take. In that case the sequencer is closed before undo / redo
+	 * replaces the transient take preset's level sequence, and reopened on the next tick if UTakeRecorderUserSettings::bIsSequenceOpen is true.
+	 */
+	void OnBeforeRedoUndo(const FTransactionContext& TransactionContext);
 
 	TSharedRef<SWidget> OnOpenSequenceToRecordIntoMenu();
 
