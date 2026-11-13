@@ -25,8 +25,7 @@ public class ShaderFormatWGSL : ModuleRules
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
 
 		// The Tint kit: include/ (ue_tint.h) and lib/<host>/ (the in-process library, <host> = <platform>/<architecture>/Release).
-		// Nothing is staged: the library is linked in, and the Tint executables (bin/<host>/, used only with WEBGPU_TINT_INPROCESS=0
-		// or for a call the library cannot make) are found in the kit by ShaderFormatWGSL.cpp
+		// Nothing is staged: the library is linked in, and it is the only Tint the shader format runs
 		string TintRoot = Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059");
 		string TintHostDir = null;
 		string TintLibraryName = null;
@@ -49,7 +48,7 @@ public class ShaderFormatWGSL : ModuleRules
 		// ue_tint.h, its C API (plain C: no Tint or SPIRV-Tools header reaches this module)
 		PrivateIncludePaths.Add(Path.Combine(TintRoot, "include"));
 		// ue_tint, the in-process Tint, linked in on Win64, Mac and Linux (one archive per host with only the UETint_* symbols
-		// global); any other host runs the Tint executables
+		// global); a host without it cannot compile web shaders
 		bool bWithUeTint = TintHostDir != null;
 		PrivateDefinitions.Add("WITH_UE_TINT=" + (bWithUeTint ? "1" : "0"));
 		if (bWithUeTint)
