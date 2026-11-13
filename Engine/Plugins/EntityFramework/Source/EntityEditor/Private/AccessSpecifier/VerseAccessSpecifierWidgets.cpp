@@ -143,13 +143,13 @@ namespace UE::EntityEditor::AccessSpecifier
 
 		IDetailCategoryBuilder& Category = Layout.EditCategory(
 			AccessSpecifiersCategoryName,
-			LOCTEXT("VerseAccessCategory", "Field Attributes"),
+			LOCTEXT("FieldAttributesCategory", "Field Attributes"),
 			ECategoryPriority::Important);
 
 		const bool bEditable = AllTargetsDeclaredHere(*Storage, Targets);
 
 		AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Read,
-			LOCTEXT("AccessLabel", "Access"),
+			LOCTEXT("FieldAccessLabel", "Access"),
 			LOCTEXT("AccessLabel_Tooltip", "Controls who can see and use this field. PUBLIC: Anyone can access it, including code and content outside this module. INTERNAL: Only code and content in the same module can access it. PRIVATE: Can only be accessed within the class that declares it."),
 			bEditable);
 
