@@ -33,9 +33,9 @@ float3 LumenWorldCacheSnappedCameraRelativeCacheOrigin;
 
 float3 GetWorldCacheCellSnappedCameraRelativePosition(uint3 CellCoord, uint ClipmapIndex)
 {
-	const uint3 MinClipmapCellCoord = CellCoord << (ClipmapIndex - LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP);
-	const int3 MinClipmapCellCoordOffset = int3(MinClipmapCellCoord - uint3(LumenWorldCacheSnappedCameraCellCoord));
-	return MinClipmapCellCoordOffset * GetWorldCacheCellSize(LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP);
+	const uint3 FinestCellCoord = CellCoord << ClipmapIndex;
+	const int3 FinestCellCoordOffset = int3(FinestCellCoord - uint3(LumenWorldCacheSnappedCameraCellCoord));
+	return FinestCellCoordOffset * LumenWorldCacheFirstClipmapCellSize;
 }
 
 FWorldCacheHashKey UnpackWorldCacheHashKey(uint HashKey)
@@ -56,12 +56,6 @@ uint3 GetWorldCacheCellCoordFromKey(FWorldCacheHashKey Key)
 	int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheOriginCellCoord) & 0xFF);
 	CellCoordOffset = select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
 	return CacheOriginCellCoord + uint3(CellCoordOffset);
-}
-
-float3 GetWorldCacheCellMinTranslatedWorldPosition(FWorldCacheHashKey Key)
-{
-	const uint3 CellCoord = GetWorldCacheCellCoordFromKey(Key);
-	return GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + LumenWorldCacheSnappedCameraTranslatedWorldPosition - LUMEN_WORLD_CACHE_POSITION_BIAS;
 }
 
 struct FWorldCacheEntryState

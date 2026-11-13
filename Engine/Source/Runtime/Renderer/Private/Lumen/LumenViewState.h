@@ -342,7 +342,8 @@ public:
 
 	uint32 MaxEntries = 0;
 	EPixelFormat LightingFormat = PF_Unknown;
-	float CellSize = 0.0f;
+	float FirstClipmapRadius = 0.0f;
+	uint32 ClipmapResolution = 0;
 	FVector CacheOrigin = FVector::ZeroVector;
 
 	void SafeRelease();

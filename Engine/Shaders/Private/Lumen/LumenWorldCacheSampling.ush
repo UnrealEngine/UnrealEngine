@@ -39,53 +39,54 @@ Buffer<float3> LumenWorldCacheIndirectLighting;
 
 uint LumenWorldCacheMaxEntries;
 uint LumenWorldCacheHashToIndexShift;
-float LumenWorldCacheCellSize;
+float LumenWorldCacheFirstClipmapCellSize;
+float LumenWorldCacheClipmapDistanceScaleSq;
 float LumenWorldCacheOneOverPreExposure;
 uint LumenWorldCacheFilterLookup;
 
 // Added to a translated world position to get a cache relative position. Equals camera position minus cache origin, so it's 0 unless the cache is frozen
 float3 LumenWorldCacheTranslatedWorldToCacheOffset;
 
-// Snapped to the finest grid (MinClipmap)
+// Snapped to the finest clipmap grid
 int3 LumenWorldCacheSnappedCameraCellCoord;
 float3 LumenWorldCacheSnappedCameraTranslatedWorldPosition;
 
 uint GetWorldCacheClipmapIndex(float3 CacheRelativePosition)
 {
 	const float DistanceSq = dot(CacheRelativePosition, CacheRelativePosition);
-	return clamp(0.5 * log2(DistanceSq), LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP, LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP);
+	return clamp(0.5 * log2(DistanceSq * LumenWorldCacheClipmapDistanceScaleSq), 0, LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP);
 }
 
 float GetWorldCacheCellSize(uint ClipmapIndex)
 {
-	return exp2(ClipmapIndex) * LumenWorldCacheCellSize;
+	return exp2(ClipmapIndex) * LumenWorldCacheFirstClipmapCellSize;
 }
 
 uint3 GetWorldCacheCellCoord(float3 SnappedCameraRelativePosition, uint ClipmapIndex)
 {
-	const float MinClipmapCellSize = GetWorldCacheCellSize(LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP);
-	const uint3 MinClipmapCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) + uint3(int3(floor(SnappedCameraRelativePosition / MinClipmapCellSize)));
-	return MinClipmapCellCoord >> (ClipmapIndex - LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP);
+	const uint3 FinestCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) + uint3(int3(floor(SnappedCameraRelativePosition / LumenWorldCacheFirstClipmapCellSize)));
+	return FinestCellCoord >> ClipmapIndex;
 }
 
+// Face indices start at 1, so a valid hash key is never 0 (LUMEN_WORLD_CACHE_INVALID_HASH_KEY)
 uint GetWorldCacheFaceIndex(float3 WorldNormal)
 {
 	const float3 AbsWorldNormal = abs(WorldNormal);
 	const float MaxAbsComponent = max3(AbsWorldNormal.x, AbsWorldNormal.y, AbsWorldNormal.z);
 
-	uint FaceIndex = 0;
+	uint FaceIndex = 1;
 
 	if (AbsWorldNormal.x == MaxAbsComponent)
 	{
-		FaceIndex = WorldNormal.x > 0 ? 0 : 1;
+		FaceIndex = WorldNormal.x > 0 ? 1 : 2;
 	}
 	else if (AbsWorldNormal.y == MaxAbsComponent)
 	{
-		FaceIndex = WorldNormal.y > 0 ? 2 : 3;
+		FaceIndex = WorldNormal.y > 0 ? 3 : 4;
 	}
 	else
 	{
-		FaceIndex = WorldNormal.z > 0 ? 4 : 5;
+		FaceIndex = WorldNormal.z > 0 ? 5 : 6;
 	}
 
 	return FaceIndex;
