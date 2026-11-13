@@ -1217,6 +1217,48 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
+		public async Task SuspectHistoryIsSummarizedTestAsync()
+		{
+			IJob job1 = CreateJob(MainStreamId, 300, "Test Build", Graph);
+			await UpdateCompleteStepAsync(job1, 0, 0, JobStepOutcome.Success);
+			IJob job2 = CreateJob(MainStreamId, 305, "Test Build", Graph);
+			await UpdateCompleteStepAsync(job2, 0, 0, JobStepOutcome.Failure);
+			IJob job3 = CreateJob(MainStreamId, 315, "Test Build", Graph);
+			await UpdateCompleteStepAsync(job3, 0, 0, JobStepOutcome.Failure);
+			string[] lines =
+			{
+				FileReference.Combine(WorkspaceDir, "fog.cpp").FullName + @"(78): error C2664: cannot convert argument 2",
+			};
+			IJob job4 = CreateJob(MainStreamId, 325, "Test Build", Graph);
+			await ParseEventsAsync(job4, 0, 0, lines);
+			await UpdateCompleteStepAsync(job4, 0, 0, JobStepOutcome.Failure);
+
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues.Count);
+			Assert.AreEqual(3, (await IssueCollection.FindSuspectsAsync(issues[0])).Count);
+
+			// Fail again without changing the suspects
+			IJob job5 = CreateJob(MainStreamId, 325, "Test Build", Graph);
+			await ParseEventsAsync(job5, 0, 0, lines);
+			await UpdateCompleteStepAsync(job5, 0, 0, JobStepOutcome.Failure);
+
+			IAuditLogChannel<int> log = IssueCollection.GetLogger(issues[0].Id);
+			await log.FlushAsync();
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in log.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+
+			Assert.AreEqual(0, messages.Count(x => x.Contains("Added 0 suspect", StringComparison.Ordinal)));
+			Assert.AreEqual(0, messages.Count(x => x.Contains("Removed 0 suspect", StringComparison.Ordinal)));
+			Assert.AreEqual(0, messages.Count(x => x.Contains("Added suspect ", StringComparison.Ordinal)));
+			Assert.AreEqual(0, messages.Count(x => x.Contains("Removed suspect ", StringComparison.Ordinal)));
+			Assert.AreEqual(1, messages.Count(x => x.Contains("suspect(s)", StringComparison.Ordinal)));
+			Assert.AreEqual(1, messages.Count(x => x.Contains("Added 3 suspect(s)", StringComparison.Ordinal)));
+		}
+
+		[TestMethod]
 		public async Task GetTagSuspectsTestAsync()
 		{
 			// Scenario: Job step fails at CL 325

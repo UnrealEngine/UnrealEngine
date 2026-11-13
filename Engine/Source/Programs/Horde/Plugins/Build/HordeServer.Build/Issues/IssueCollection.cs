@@ -1160,26 +1160,40 @@ namespace HordeServer.Issues
 			}
 		}
 
+		const int MaxLoggedSuspects = 10;
+
+		async Task<string> FormatSuspectsAsync(List<(UserId UserId, CommitId Commit)> suspects, CancellationToken cancellationToken)
+		{
+			List<string> items = new List<string>();
+			foreach ((UserId userId, CommitId commit) in suspects.OrderBy(x => x.Commit.ToString(), StringComparer.Ordinal).ThenBy(x => x.UserId.ToString(), StringComparer.Ordinal).Take(MaxLoggedSuspects))
+			{
+				items.Add($"{await GetUserNameAsync(userId, cancellationToken)} ({userId}) for commit {commit}");
+			}
+			if (suspects.Count > MaxLoggedSuspects)
+			{
+				items.Add($"and {suspects.Count - MaxLoggedSuspects} more");
+			}
+			return String.Join(", ", items);
+		}
+
 		async Task LogIssueSuspectChangesAsync(ILogger issueLogger, IReadOnlyList<IssueSuspectDocument> oldIssueSuspects, List<IssueSuspectDocument> newIssueSuspects, CancellationToken cancellationToken)
 		{
 			HashSet<(UserId, CommitId)> oldSuspects = new HashSet<(UserId, CommitId)>(oldIssueSuspects.Select(x => (x.AuthorId, (CommitId)x.CommitId)));
 			HashSet<(UserId, CommitId)> newSuspects = new HashSet<(UserId, CommitId)>(newIssueSuspects.Select(x => (x.AuthorId, (CommitId)x.CommitId)));
-			int addedSuspects = 0;
-			int removedSuspects = 0;
 
-			foreach ((UserId userId, CommitId commit) in newSuspects.Where(x => !oldSuspects.Contains(x)))
+			// Write at most one entry per direction, and none if the suspect set did not change. Writing an entry per suspect (and
+			// an entry for a count of zero) made up most of the issue history.
+			List<(UserId, CommitId)> addedSuspects = newSuspects.Where(x => !oldSuspects.Contains(x)).ToList();
+			if (addedSuspects.Count > 0)
 			{
-				issueLogger.LogDebug("Added suspect {UserName} ({UserId}) for commit {Commit}", await GetUserNameAsync(userId, cancellationToken), userId, commit);
-				addedSuspects++;
-			}
-			foreach ((UserId userId, CommitId commit) in oldSuspects.Where(x => !newSuspects.Contains(x)))
-			{
-				issueLogger.LogDebug("Removed suspect {UserName} ({UserId}) for commit {Commit}", await GetUserNameAsync(userId, cancellationToken), userId, commit);
-				removedSuspects++;
+				issueLogger.LogInformation("Added {NumSuspects} suspect(s): {Suspects}", addedSuspects.Count, await FormatSuspectsAsync(addedSuspects, cancellationToken));
 			}
 
-			issueLogger.LogInformation("Added {AddedSuspects} suspect(s). See Debug level logging for details.", addedSuspects);
-			issueLogger.LogInformation("Removed {RemovedSuspects} suspect(s). See Debug level logging for details.", removedSuspects);
+			List<(UserId, CommitId)> removedSuspects = oldSuspects.Where(x => !newSuspects.Contains(x)).ToList();
+			if (removedSuspects.Count > 0)
+			{
+				issueLogger.LogInformation("Removed {NumSuspects} suspect(s): {Suspects}", removedSuspects.Count, await FormatSuspectsAsync(removedSuspects, cancellationToken));
+			}
 
 			HashSet<UserId> oldDeclinedBy = new HashSet<UserId>(oldIssueSuspects.Where(x => x.DeclinedAt != null).Select(x => x.AuthorId));
 			HashSet<UserId> newDeclinedBy = new HashSet<UserId>(newIssueSuspects.Where(x => x.DeclinedAt != null).Select(x => x.AuthorId));
