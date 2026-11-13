@@ -761,7 +761,7 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::RenameWidget(UWidgetBlueprint* W
 
 	if (!WidgetBlueprint->WidgetTree || WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: Widget does not belong to WidgetBlueprint."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidget: Widget does not belong to WidgetBlueprint. The passed widget must be in the widget blueprint's tree."));
 		return FUMGWidgetInfo();
 	}
 
@@ -966,6 +966,13 @@ void UWidgetBlueprintEditorSubsystem::ToggleWidgetAsVariable(UWidgetBlueprint* W
 	if (!WidgetBlueprint || !Widget)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("ToggleWidgetAsVariable: WidgetBlueprint and Widget are required."));
+		return;
+	}
+
+	if (WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("ToggleWidgetAsVariable: Widget '%s' does not belong to WidgetBlueprint '%s'. The passed widget must be in the widget blueprint's tree."), *GetNameSafe(Widget), *WidgetBlueprint->GetName()));
 		return;
 	}
 
@@ -1650,7 +1657,7 @@ TArray<FUMGWidgetInfo> UWidgetBlueprintEditorSubsystem::WrapWidgets(UWidgetBluep
 		if (!Widget || BP->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("WrapWidgets: Widget '%s' does not belong to WidgetBlueprint '%s'."), *GetNameSafe(Widget), *BP->GetName()));
+				TEXT("WrapWidgets: Widget '%s' does not belong to WidgetBlueprint '%s'. The passed widget must be in the widget blueprint's tree."), *GetNameSafe(Widget), *BP->GetName()));
 			return Result;
 		}
 	}
@@ -2891,7 +2898,7 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::SetNamedSlotContent(UWidgetBluep
 		if (WidgetTree->FindWidget(HostWidget->GetFName()) != HostWidget)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("SetNamedSlotContent: HostWidget '%s' does not belong to WidgetBlueprint."), *HostWidget->GetName()));
+				TEXT("SetNamedSlotContent: HostWidget '%s' does not belong to WidgetBlueprint '%s'. The passed host must be in the widget blueprint's tree."), *HostWidget->GetName(), *WidgetBlueprint->GetName()));
 			return EmptyInfo;
 		}
 
