@@ -1804,7 +1804,7 @@ public class WasmPlatform : Platform
 							}
 						}
 						OrphanFiles.ForEach(FileReference.Delete);
-						Logger.LogInformation("Wasm: the {Tier} tier's cold shader container {Chunk} removed: this staging made no {Tier} tier container", Tier, Orphan);
+						Logger.LogInformation("Wasm: the {Tier} tier's cold shader container {Chunk} removed: this staging made no tier container for it", Tier, Orphan);
 					}
 				}
 				if (bMadePaks && DirectoryReference.Exists(Target.ParentDirectory))
