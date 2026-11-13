@@ -548,6 +548,17 @@ void UGaussianSplat::CacheDerivedData()
 	{
 		BuildDerivedData();
 
+		const FGaussianSplatFormatQuantized& Quantized = RuntimeDataStruct.Get<FGaussianSplatFormatQuantized>();
+		const uint64 DerivedDataSize = FGaussianSplatBuilder::GetQuantizedDerivedDataSize(Quantized.NumSplats, Quantized.Clusters.Num(), GetSHDimension());
+		const uint64 MaxDerivedDataSizeInBytes = FGaussianSplatBuilder::GetMaxDerivedDataSizeInBytes();
+		if (DerivedDataSize > MaxDerivedDataSizeInBytes)
+		{
+			UE_LOGF(LogTemp, Warning,
+				"Cannot write derived-data cache for Gaussian Splat '%ls'. Derived-data size (%llu bytes) exceeds limit (%llu bytes).",
+				*GetPathName(), DerivedDataSize, MaxDerivedDataSizeInBytes);
+			return;
+		}
+
 		FMemoryWriter Writer(DerivedDataBytes);
 		RuntimeDataStruct.Get<FGaussianSplatFormat>().DerivedDataWrite(Writer);
 		GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedDataBytes, GetPathName());

@@ -4,11 +4,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
 
+#include "GaussianSplat.h"
 #include "GaussianSplatBuilder.h"
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatImportValidation.h"
 #include "GaussianSplatLevelOfDetailBuilder.h"
+#include "GaussianSplatTestUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/MemoryWriter.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace GaussianSplatTests
 {
@@ -124,6 +132,45 @@ TEST_CLASS_WITH_FLAGS(FGaussianSplatOversizedImportGuardTests, "GaussianSplat.Ed
 				ASSERT_THAT(AreEqual(1, Feedback.GetNumErrors()));
 			}
 		}
+	}
+
+	TEST_METHOD(SerializedSize_MatchesActualWriter_ForEverySHDegreeAndGeneratedLODs)
+	{
+		for (int32 SHDegree = 0; SHDegree <= 3; ++SHDegree)
+		{
+			FGaussianSplatBuilder Builder = GaussianSplatTests::MakeSyntheticBuilder(65, SHDegree);
+			TStrongObjectPtr<UGaussianSplat> Asset(NewObject<UGaussianSplat>(GetTransientPackage(), NAME_None, RF_Transient));
+			Asset->SetData(Builder);
+			const FGaussianSplatFormat* RuntimeData = Asset->GetRuntimeData<FGaussianSplatFormat>();
+			ASSERT_THAT(IsNotNull(RuntimeData));
+			ASSERT_THAT(IsTrue(RuntimeData->NumSplats > 65));
+			TArray<uint8> Bytes;
+			FMemoryWriter Writer(Bytes);
+			const_cast<FGaussianSplatFormat*>(RuntimeData)->DerivedDataWrite(Writer);
+			ASSERT_THAT(AreEqual(uint64(Bytes.Num()), FGaussianSplatBuilder::GetQuantizedDerivedDataSize(RuntimeData->NumSplats, RuntimeData->Clusters.Num(), GaussianSplatCommon::GetSHDimension(SHDegree))));
+		}
+	}
+
+	TEST_METHOD(CacheMiss_OverBudget_KeepsRuntimeDataWithoutWritingDDC)
+	{
+		ASSERT_THAT(IsNull(IConsoleManager::Get().FindConsoleVariable(TEXT("r.GaussianSplat.MaxDerivedDataBytes"))));
+		const uint64 OriginalBudget = FGaussianSplatBuilder::GetMaxDerivedDataSizeInBytes();
+		ASSERT_THAT(AreEqual(uint64(MAX_int32 - 1), OriginalBudget));
+		ON_SCOPE_EXIT { FGaussianSplatBuilder::SetMaxDerivedDataSizeInBytes(OriginalBudget); };
+		FGaussianSplatBuilder::SetMaxDerivedDataSizeInBytes(128);
+
+		// Give both builds identical source data that is unique to this test run.
+		FGaussianSplatBuilder Builder = GaussianSplatTests::MakeSyntheticBuilder(8, 1);
+		const FGuid SourceId = FGuid::NewGuid();
+		Builder.SHData[0] = FVector3f(SourceId.A, SourceId.B, SourceId.C) / float(MAX_uint32);
+		FGaussianSplatBuilder SecondBuilder = Builder;
+		TStrongObjectPtr<UGaussianSplat> Asset(NewObject<UGaussianSplat>(GetTransientPackage(), NAME_None, RF_Transient));
+		this->Assert.ExpectError(TEXT("Cannot write derived-data cache for Gaussian Splat"), 2);
+		Asset->SetData(Builder);
+		ASSERT_THAT(IsNotNull(Asset->GetRuntimeData<FGaussianSplatFormat>()));
+		ASSERT_THAT(AreEqual(8, Asset->GetNumSplats()));
+		Asset->SetData(SecondBuilder);
+		ASSERT_THAT(IsNotNull(Asset->GetRuntimeData<FGaussianSplatFormat>()));
 	}
 };
 
