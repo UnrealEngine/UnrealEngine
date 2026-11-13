@@ -112,6 +112,41 @@ function splitArgs(text) {
   if (started) out.push(current);
   return out;
 }
+// UE-411539: a game code file (the script or the module) whose bytes differ from wasm-cache.json (size or sha1) is not run. The
+// data cache (sw.js) fetches it once more with cache: 'reload'; one that still differs it refuses (HTTP 502, X-UE-Mismatch: what
+// it found) and it tells the page ('mismatch'); the page checks the game script itself too (WebCrypto, the same once more), so a
+// load without the data cache (?sw=0) runs no differing script either (the module is checked only by the data cache: hashing its
+// 100+ MB here would hold another copy of it). The stop is the error card (failKind 'mismatch': UE_RUN ERROR). A data file that
+// differs is a warning, once (the line under the bar, the toast), one PAGE MISMATCH line per file and the error report's
+// 'mismatches'; the game loads on
+const mismatchOf = (response) => {
+  try { const h = response && response.status === 502 && response.headers.get('X-UE-Mismatch'); return h ? JSON.parse(h) : null; } catch (e) { return null; }
+};
+// {size, sha1} of the bytes when they differ from the listed file; null when they match or cannot be checked (no WebCrypto, no sha1)
+async function bodyDiffers(bytes, listed) {
+  if (!listed || !/^[0-9a-f]{40}$/i.test(listed.sha1 || '') || !(window.crypto && crypto.subtle)) return null;
+  const sha1 = [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return sha1 === listed.sha1.toLowerCase() && (!listed.size || bytes.byteLength === listed.size) ? null : { size: bytes.byteLength, sha1 };
+}
+const mismatchText = (m) => {
+  let file = String(m.url);
+  try { file = new URL(m.url, location.href).pathname; } catch (e) { /* as given */ }
+  const got = m.got || {};
+  return `${file} is ${got.size ?? '?'} bytes, sha1 ${got.sha1 || '?'}; wasm-cache.json lists ${m.size} bytes, sha1 ${m.sha1}`;
+};
+const mismatchSeen = new Set();
+let codeStopped = false;   // a game code file differed: the game script is not appended, or not started once loaded
+function onMismatch(m) {
+  if (!m || !m.url || mismatchSeen.has(m.url)) return;
+  mismatchSeen.add(m.url);
+  (window.ueMismatches = window.ueMismatches || []).push({ kind: m.kind, url: m.url, size: m.size, sha1: m.sha1, got: m.got });   // the error report
+  if (m.kind === 'code') { codeStopped = true; failKind('mismatch', mismatchText(m)); return; }
+  console.log('PAGE MISMATCH data ' + mismatchText(m) + '; loading on (read from the network, not kept)');
+  if (window.ueMismatches.filter((x) => x.kind !== 'code').length > 1) return;
+  const text = T('Some game files on this site do not match their list, so parts of the game may be missing or wrong. Reload the page later; if this repeats, tell the site.');
+  notice(text);
+  toast(text);
+}
 // The host's kill switch for the data cache: wasm-cache.json is {"sw": "off"}
 async function swKilled() {
   try { const list = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json(); return !!(list && !Array.isArray(list) && list.sw === 'off'); } catch (e) { return false; }
@@ -422,6 +457,23 @@ async function swKilled() {
         if (navigator.serviceWorker.controller) {
           cached = true;
           mark('sw');
+          // The worker's 'mismatch' messages, listened for before this page binds its list and asks for its files (a message
+          // with no listener yet is lost, and the worker tells each page once). The worker serves every page of its scope: a
+          // mismatch counts here only for a file this page's own list names with the same sha1 (another tab's build may list
+          // the same URL with another sha1 or size; an entry without a sha1 cannot tell builds apart and counts)
+          const ownMismatch = (m) => {
+            try {
+              const href = new URL(m.url, location.href).href;
+              const f = files.find((x) => new URL(x.url, location.href).href === href);
+              return !!f && (!f.sha1 || String(f.sha1).toLowerCase() === String(m.sha1 || '').toLowerCase())
+                && (!f.size || !m.size || f.size === m.size);
+            } catch (e) { return false; }
+          };
+          navigator.serviceWorker.addEventListener('message', (event) => {
+            const data = event.data || {};
+            if (data.type === 'mismatch' && ownMismatch(data)) onMismatch(data);
+          });
+          navigator.serviceWorker.controller.postMessage({ type: 'mismatches' });   // any found before this listener (another tab's load)
           // First the list this page read, so the worker serves this page (and its Workers) that build's files
           // even after a deploy or a worker restart; then every game file's whole-file load (sw.js prefetch)
           navigator.serviceWorker.controller.postMessage({ type: 'bind', files });
@@ -506,7 +558,12 @@ async function swKilled() {
   const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
     ? WebAssembly.compileStreaming(earlyResponse()).catch((e) => {
       console.log('PAGE WASM_EARLY compile failed, compiling from bytes: ' + e);
-      return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes));
+      // a module that differs from the list (the data cache's read of it errored, then it refuses it): the page stops
+      return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => {
+        const m = mismatchOf(r);
+        if (m) { onMismatch(m); throw Object.assign(new Error('the game module differs from wasm-cache.json'), { mismatch: true }); }
+        return r.arrayBuffer();
+      }).then((bytes) => WebAssembly.compile(bytes));
     })
     : null;
   if (earlyModule) {
@@ -561,6 +618,7 @@ async function swKilled() {
     navigator.serviceWorker.addEventListener('message', (event) => {
       const data = event.data || {};
       if (data.type === 'log') { console.log(data.text); return; }
+      if (data.type === 'mismatch') return;   // the listener above (this page's own files only)
       // The worker could not keep the files (storage full) or was turned off by the host
       if (data.type === 'storage-low') { notice(T('This browser has no room to keep the game, so it downloads again on the next visit.')); return; }
       if (data.type === 'sw-off') { console.log('PAGE SW_OFF: the data cache is off for this site; this load runs uncached'); return; }
@@ -617,8 +675,9 @@ async function swKilled() {
     arguments: args,
     // the module compiled since the page started it (above); Emscripten passes the imports and takes the instance
     ...(earlyModule ? { instantiateWasm: (imports, done) => {
+      // (a module that differs from wasm-cache.json has stopped the page already: onMismatch)
       earlyModule.then((module) => WebAssembly.instantiate(module, imports).then((instance) => done(instance, module)))
-        .catch((e) => { console.log('HARNESS ABORT wasm instantiate: ' + e); fail('The game could not start: ' + e); });
+        .catch((e) => { if (e && e.mismatch) return; console.log('HARNESS ABORT wasm instantiate: ' + e); fail('The game could not start: ' + e); });
       return {};
     } } : {}),
     canvas: canvas,
@@ -681,11 +740,27 @@ async function swKilled() {
   // otherwise refetches it per Worker (56 x 273 KB on one game). ?blob=0 loads it by URL
   script.src = scriptUrl;
   let scriptText = null;   // the game script, where the page read it (a device profile's memory checks the glue takes it)
+  let firstDiffers = null;   // {size, sha1} of a first glue body that differed: a second fetch that fails then stops the page too
   if (query.get('blob') !== '0') {
     try {
-      const response = await fetch(scriptUrl);
+      let response = await fetch(scriptUrl);
+      if (mismatchOf(response)) { onMismatch(mismatchOf(response)); return; }
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      const text = scriptText = await response.text();
+      let bytes = await response.arrayBuffer();
+      // the page's own check (a load without the data cache, or one whose worker read the script from the network): once more
+      // with cache: 'reload', then no script that still differs runs
+      let got = await bodyDiffers(bytes, listed);
+      if (got) {
+        firstDiffers = got;
+        console.log(`PAGE MISMATCH ${scriptUrl}: ${got.size} bytes sha1 ${got.sha1}, the list says ${listed.size} bytes sha1 ${listed.sha1}; fetching it again (cache: reload)`);
+        response = await fetch(scriptUrl, { cache: 'reload' });
+        if (mismatchOf(response)) { onMismatch(mismatchOf(response)); return; }
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        bytes = await response.arrayBuffer();
+        got = await bodyDiffers(bytes, listed);
+        if (got) { onMismatch({ kind: 'code', url: new URL(scriptUrl, location.href).href, size: listed.size, sha1: listed.sha1, got }); return; }
+      }
+      const text = scriptText = new TextDecoder().decode(bytes);
       // A script linked without mainScriptUrlOrBlob in INCOMING_MODULE_JS_API does not read it, and its ASSERTIONS build aborts
       // when the property is set (ignoredModuleProp("mainScriptUrlOrBlob")): use the Blob only for a script that reads it
       const readsBlob = /Module\[["']mainScriptUrlOrBlob["']\]|Module\.mainScriptUrlOrBlob\b/.test(text)
@@ -694,6 +769,11 @@ async function swKilled() {
         script.src = window.Module.mainScriptUrlOrBlob = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
       }
     } catch (e) {
+      if (firstDiffers) {
+        console.log(`PAGE MISMATCH ${scriptUrl}: the second fetch failed (${e}); the script that differed is not run`);
+        onMismatch({ kind: 'code', url: new URL(scriptUrl, location.href).href, size: listed.size, sha1: listed.sha1, got: firstDiffers });
+        return;
+      }
       console.log('game script Blob unavailable, loading by URL: ' + e);
     }
   }
@@ -729,8 +809,10 @@ async function swKilled() {
     if (profile && (profile.configured || profile.forced) && typeof profile.describe === 'function') {
       try { console.log(profile.describe()); } catch (e) { console.log('PAGE PROFILE ' + profile.name + ': its settings could not be printed: ' + e); }
     }
+    if (codeStopped) return;   // a code file differed while the script loaded (onMismatch has stopped the page)
     try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
   };
   script.onerror = () => fail('The game script could not be loaded: ' + script.src);
+  if (codeStopped) return;
   document.body.appendChild(script);
 })();

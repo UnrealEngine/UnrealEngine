@@ -163,6 +163,8 @@ const errorCards = {
   // UE-411928: the download's connection went away (the card said only "The game could not start: TypeError: Failed to fetch").
   // The data cache keeps what arrived and loads the rest on the next load (sw.js retryBroken, RESUME)
   'network': 'The connection to the game server was lost while the game was downloading. Reload to continue the download.',
+  // a game code file that differs from wasm-cache.json (wasm-loader.js onMismatch); the detail names the file and both sha1s
+  'mismatch': 'The game files on this site do not match their list, so the game was not started. Reload the page; if this repeats, the site has an incomplete or mixed upload.',
 };
 const errorTitles = {
   'network': 'The connection was lost.',
@@ -184,7 +186,8 @@ function failKind(kind, detail) {
 // An error report to the project's endpoint (<meta name="ue-crash-url">, setting CrashReportUrl), off by default.
 // ue-crash-consent: "ask" (the default: the error card offers "Send a report"; nothing leaves before the click) or "always".
 // The report: kind, message, the last engine lines, browser and GPU, the page path without its query, the build's files'
-// sha1s; no cookies, no storage contents, no query string. One report per page load
+// sha1s and those of any file that differed from wasm-cache.json (mismatches); no cookies, no storage contents, no query
+// string. One report per page load
 // A report carries no command line and no query string. The engine's 'LogInit: Command Line:' (and any line that
 // echoes the arguments) holds ?args= and the tokens a portal adds, so it is dropped; in other lines URL queries, key=value
 // secrets and long token-like runs are masked
@@ -209,7 +212,8 @@ function crashReport(kind, message) {
     try { compat = window.ueCompat ? { browser: window.ueCompat.browser(), adapter: (await window.ueCompat.probe()).adapter } : null; } catch (e) { compat = null; }
     const report = { version: 1, project: pageMeta('ue-project'), title: document.title, kind, message: redactLine(message).slice(0, 4000),
       page: location.pathname, time: new Date().toISOString(), uptime_ms: Math.round(performance.now()), lines: engineLines.slice(),
-      browser: compat && compat.browser, adapter: compat && compat.adapter, files: (window.ueStageFiles || []).slice(0, 20) };
+      browser: compat && compat.browser, adapter: compat && compat.adapter, files: (window.ueStageFiles || []).slice(0, 20),
+      mismatches: [...(window.ueMismatches || [])].sort((a, b) => (a.kind === 'code' ? 0 : 1) - (b.kind === 'code' ? 0 : 1)).slice(0, 20) };   // files that differed from wasm-cache.json (wasm-loader.js onMismatch)
     try {
       await fetch(url, { method: 'POST', mode: 'cors', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
       console.log('PAGE CRASH_REPORT sent');
