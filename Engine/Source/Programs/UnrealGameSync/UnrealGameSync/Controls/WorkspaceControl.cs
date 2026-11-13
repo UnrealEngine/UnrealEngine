@@ -1171,6 +1171,7 @@ namespace UnrealGameSync
 				if (lastVisibleIndex >= 0)
 				{
 					newPendingMaxChanges = _listIndexToChangeIndex[lastVisibleIndex];
+					newPendingMaxChanges = GetMinChangesToResolveArchives(newPendingMaxChanges);
 				}
 				newPendingMaxChanges = PerforceMonitor.InitialMaxChangesValue + ((Math.Max(newPendingMaxChanges - PerforceMonitor.InitialMaxChangesValue, 0) + BuildListExpandCount - 1) / BuildListExpandCount) * BuildListExpandCount;
 
@@ -1183,6 +1184,35 @@ namespace UnrealGameSync
 					_perforceMonitor.PendingMaxChanges = newPendingMaxChanges;
 				}
 			}
+		}
+
+		// Content changes can only sync precompiled binaries by walking back to the nearest code change (see GetArchiveForChangeNumberUncached),
+		// so shrinking the list to just the visible rows would drop that code change and disable every visible row again until "Show more..." is
+		// clicked. Keep the list extended back to the nearest code change that is already loaded. Only changes that have already been fetched are
+		// considered, so this never causes more to be requested from the server.
+		int GetMinChangesToResolveArchives(int changeIndex)
+		{
+			if (_projectSettings.ArchivesDeactivated)
+			{
+				return changeIndex;
+			}
+
+			List<ChangesRecord> changes = _perforceMonitor!.GetChanges();
+			for (int idx = changeIndex; idx < changes.Count; idx++)
+			{
+				// The archive lookup only walks changes that pass the list filters, so skip the hidden ones here too
+				if (_sortedChangeNumbers.BinarySearch(changes[idx].Number) < 0)
+				{
+					continue;
+				}
+
+				PerforceChangeDetails? details;
+				if (!_perforceMonitor.TryGetChangeDetails(changes[idx].Number, out details) || details.ContainsCode)
+				{
+					return Math.Max(changeIndex, idx + 1);
+				}
+			}
+			return changeIndex;
 		}
 
 		void StartSync(int changeNumber, bool skipKnownChangeLists)
