@@ -25,6 +25,12 @@ namespace UnrealBuildTool
 		/// <summary>The WasmFS fetch backend that replaces emscripten's (see the file's header)</summary>
 		static FileReference WasmFsFetchLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasmfs_fetch.js");
 
+		/// <summary>The port that turns on emscripten's 2 GB heap addressing for a lowered Memory64 link (see the file's header)</summary>
+		static FileReference UnsignedHeapOffsetsPort => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "unsigned_heap_offsets.port.py");
+
+		/// <summary>The working directory of every em++ link (LinkFiles); the toolchain's port is passed relative to it</summary>
+		static DirectoryReference LinkWorkingDirectory => Unreal.EngineSourceDirectory;
+
 		static List<string>? CachedEmscriptenCFlags;
 		static readonly System.Threading.Lock CFlagsLock = new();
 
@@ -442,7 +448,7 @@ namespace UnrealBuildTool
 
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
-			LinkAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			LinkAction.WorkingDirectory = LinkWorkingDirectory;
 			LinkAction.CommandPath = GetEmxx();
 			LinkAction.CommandDescription = "Link";
 			LinkAction.CommandVersion = Info.ClangVersionString;
@@ -516,6 +522,7 @@ namespace UnrealBuildTool
 			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(WasmFsFetchLibrary));
+			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(UnsignedHeapOffsetsPort));
 			LinkAction.CommandArguments = $"@\"{ResponseFileName.FullName.Replace('\\', '/')}\"";
 
 			return OutputFile;
@@ -553,6 +560,11 @@ namespace UnrealBuildTool
 				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
 				$"--js-library=\"{WasmFsFetchLibrary.FullName.Replace('\\', '/')}\"",
+				// 2 GB heap addressing (emscripten's CAN_ADDRESS_2GB) for a link lowered to 32-bit memory whose maximum heap is over 2 GB;
+				// the port decides from the link's final settings (Build/Link/unsigned_heap_offsets.port.py). Quoted and relative to the
+				// link's working directory, so the engine's path is not in it: em++ splits its response file as a POSIX shell does and
+				// reads a ':' after a port path's second character as the start of the port's options
+				$"--use-port=\"{UnsignedHeapOffsetsPort.MakeRelativeTo(LinkWorkingDirectory).Replace('\\', '/')}\"",
 				// Emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
 				// the glue it already holds as a Blob, and wasmMemory, so a page's device profile can give a fixed memory
 				// (Build/Template/wasm-profile.js; without one the glue makes its own, as before)
