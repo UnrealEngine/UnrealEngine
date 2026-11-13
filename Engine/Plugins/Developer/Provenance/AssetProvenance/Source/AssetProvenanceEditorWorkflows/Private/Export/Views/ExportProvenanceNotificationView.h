@@ -10,7 +10,7 @@ namespace UE::AssetProvenanceEditorWorkflows
 {
 class FExportProvenanceViewModel;
 
-/** Tells the user that provenance was not exported for some of the exported files. */
+/** Tells the user which exports were rolled back, or kept without provenance. */
 class FExportProvenanceNotificationView : public FNoncopyable
 {
 public:
@@ -22,7 +22,8 @@ private:
 
 	const TSharedRef<FExportProvenanceViewModel> ViewModel;
 
-	void ShowFailureNotification(int32 InNumFiles);
+	void ShowRolledBackNotification(int32 InNumFiles);
+	void ShowRollbackFailedNotification(int32 InNumFiles);
 	void ShowNotSupportedNotification(int32 InNumFiles);
 };
 }

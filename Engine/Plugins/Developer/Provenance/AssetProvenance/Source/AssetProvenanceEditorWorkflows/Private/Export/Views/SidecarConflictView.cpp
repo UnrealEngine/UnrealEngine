@@ -22,7 +22,7 @@ constexpr int32 SkipButtonIndex = 1;
 static TSharedRef<SWidget> MakeContent(FSidecarConflictWorkflow& InWorkflow)
 {
 	const FText Message = FText::Format(
-		LOCTEXT("Message", "The provenance sidecar '{0}' already exists.\n\nDo you want to overwrite it?"),
+		LOCTEXT("Message", "The provenance sidecar '{0}' already exists.\n\nDo you want to overwrite it? If you don't, the file is not exported."),
 		FText::FromString(FPaths::GetCleanFilename(InWorkflow.GetSidecarPath()))
 		);
 	const FText DontAskAgainToolTip = LOCTEXT(
@@ -68,7 +68,7 @@ static TArray<SCustomDialog::FButton> MakeButtons()
 			.SetToolTipText(LOCTEXT("OverwriteToolTip", "Replaces this sidecar with the provenance of the exported file."))
 			.SetPrimary(true),
 		SCustomDialog::FButton(LOCTEXT("Skip", "Skip"))
-			.SetToolTipText(LOCTEXT("SkipToolTip", "Keeps this sidecar as it is. The exported file gets no sidecar."))
+			.SetToolTipText(LOCTEXT("SkipToolTip", "Keeps this sidecar as it is and cancels the export of the file."))
 	};
 }
 }

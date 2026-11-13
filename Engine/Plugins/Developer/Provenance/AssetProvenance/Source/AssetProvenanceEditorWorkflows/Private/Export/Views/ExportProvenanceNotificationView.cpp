@@ -29,20 +29,34 @@ namespace UE::AssetProvenanceEditorWorkflows
 FExportProvenanceNotificationView::FExportProvenanceNotificationView(const TSharedRef<FExportProvenanceViewModel>& InViewModel)
 	: ViewModel(InViewModel)
 {
-	ViewModel->OnRequestFailureNotification().AddRaw(this, &FExportProvenanceNotificationView::ShowFailureNotification);
+	ViewModel->OnRequestRolledBackNotification().AddRaw(this, &FExportProvenanceNotificationView::ShowRolledBackNotification);
+	ViewModel->OnRequestRollbackFailedNotification().AddRaw(this, &FExportProvenanceNotificationView::ShowRollbackFailedNotification);
 	ViewModel->OnRequestNotSupportedNotification().AddRaw(this, &FExportProvenanceNotificationView::ShowNotSupportedNotification);
 }
 
 FExportProvenanceNotificationView::~FExportProvenanceNotificationView()
 {
-	ViewModel->OnRequestFailureNotification().RemoveAll(this);
+	ViewModel->OnRequestRolledBackNotification().RemoveAll(this);
+	ViewModel->OnRequestRollbackFailedNotification().RemoveAll(this);
 	ViewModel->OnRequestNotSupportedNotification().RemoveAll(this);
 }
 
-void FExportProvenanceNotificationView::ShowFailureNotification(int32 InNumFiles)
+void FExportProvenanceNotificationView::ShowRolledBackNotification(int32 InNumFiles)
 {
 	const FText Text = FText::Format(
-		LOCTEXT("Failed", "Provenance was not exported for {0} {0}|plural(one=file,other=files)."), FText::AsNumber(InNumFiles)
+		LOCTEXT("RolledBack", "{0} {0}|plural(one=file was,other=files were) not exported, because provenance could not be exported."),
+		FText::AsNumber(InNumFiles)
+		);
+	ExportNotificationViewDetail::ShowFailedNotification(Text);
+}
+
+void FExportProvenanceNotificationView::ShowRollbackFailedNotification(int32 InNumFiles)
+{
+	const FText Text = FText::Format(
+		LOCTEXT(
+			"RollbackFailed", "{0} exported {0}|plural(one=file does,other=files do) not contain provenance data, and the export could not be undone."
+			),
+		FText::AsNumber(InNumFiles)
 		);
 	ExportNotificationViewDetail::ShowFailedNotification(Text);
 }

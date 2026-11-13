@@ -3,10 +3,30 @@
 #include "Export/ExportListener.h"
 
 #include "AssetExportTask.h"
-#include "Export/Data/ExportedAsset.h"
 #include "Exporters/Exporter.h"
-#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+
+namespace UE::AssetProvenanceEditorWorkflows::ExportListenerDetail
+{
+static FExportedAsset MakeExportedAsset(const UAssetExportTask& InTask, uint64 InExportId, bool bInIsNested)
+{
+	UObject* const Object = InTask.Object.Get();
+	const FString Extension = FPaths::GetExtension(InTask.Filename);
+	// Scripted exports may leave the exporter to the engine, which picks it by the file's extension.
+	const bool bFindExporter = !InTask.Exporter && Object;
+	const UExporter* const Exporter = bFindExporter ? UExporter::FindExporter(Object, *Extension) : InTask.Exporter.Get();
+	const bool bExportsSeveralFiles = Exporter && Object && Exporter->GetFileCount(Object) > 1;
+
+	return FExportedAsset{
+		.ExportId = InExportId,
+		.Object = Object,
+		.Filename = InTask.Filename,
+		.bExportsSeveralFiles = bExportsSeveralFiles,
+		.bAutomated = InTask.bAutomated,
+		.bIsNested = bInIsNested
+	};
+}
+}
 
 namespace UE::AssetProvenanceEditorWorkflows
 {
@@ -24,9 +44,11 @@ FExportListener::~FExportListener()
 
 void FExportListener::OnPreAssetExportTask(const UAssetExportTask& InTask)
 {
-	// MinValue when the file does not exist yet.
-	const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*InTask.Filename);
-	PendingExports.Add(FPendingExport{ .Task = &InTask, .Filename = InTask.Filename, .TimeStampBeforeExport = TimeStamp });
+	const bool bIsNested = !PendingExports.IsEmpty();
+	const FExportedAsset Asset = ExportListenerDetail::MakeExportedAsset(InTask, NextExportId++, bIsNested);
+	PendingExports.Add(FPendingExport{ .Task = &InTask, .Asset = Asset });
+
+	OnAssetExportStartingDelegate.Broadcast(Asset);
 }
 
 void FExportListener::OnPostAssetExportTask(const UAssetExportTask& InTask, bool bInSuccess)
@@ -37,21 +59,6 @@ void FExportListener::OnPostAssetExportTask(const UAssetExportTask& InTask, bool
 	}
 
 	const FPendingExport PendingExport = PendingExports.Pop();
-
-	// A task can succeed without writing its file, e.g. when the exporter was cancelled or the file was already identical.
-	const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*PendingExport.Filename);
-	const bool bWroteFile = bInSuccess && TimeStamp != FDateTime::MinValue() && TimeStamp != PendingExport.TimeStampBeforeExport;
-	if (!bWroteFile)
-	{
-		return;
-	}
-
-	// Scripted exports may leave the exporter to the engine, which picks it by the file's extension.
-	UObject* const Object = InTask.Object.Get();
-	const FString Extension = FPaths::GetExtension(PendingExport.Filename);
-	UExporter* const Exporter = InTask.Exporter ? InTask.Exporter.Get() : UExporter::FindExporter(Object, *Extension);
-
-	const FExportedAsset ExportedAsset{ .Object = Object, .Exporter = Exporter, .Filename = PendingExport.Filename, .bAutomated = InTask.bAutomated };
-	OnAssetExportedDelegate.Broadcast(ExportedAsset);
+	OnAssetExportEndedDelegate.Broadcast(PendingExport.Asset, bInSuccess);
 }
 }

@@ -14,7 +14,7 @@ struct ASSETPROVENANCEEDITORWORKFLOWS_API FAssetProvenanceEditorWorkflows_Export
 	GENERATED_BODY()
 
 	/**
-	 * What to do when the sidecar file an export writes already exists.
+	 * What to do when the sidecar file an export writes already exists. Skip keeps the sidecar and cancels the export.
 	 *
 	 * The command line overrides this: -ExportedProvenanceOverwritesSidecars (or =true) overwrites, and
 	 * -ExportedProvenanceOverwritesSidecars=false skips. Unattended exports never ask, so they skip unless told otherwise.

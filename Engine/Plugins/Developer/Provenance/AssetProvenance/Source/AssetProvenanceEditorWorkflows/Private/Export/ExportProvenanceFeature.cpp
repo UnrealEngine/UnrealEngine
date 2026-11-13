@@ -20,6 +20,7 @@ FExportProvenanceFeature::FExportProvenanceFeature()
 	, NotificationView(ViewModel)
 	, SidecarConflictView(ViewModel)
 {
-	Listener.OnAssetExported().AddSP(ViewModel, &FExportProvenanceViewModel::HandleAssetExported);
+	Listener.OnAssetExportStarting().AddSP(ViewModel, &FExportProvenanceViewModel::HandleAssetExportStarting);
+	Listener.OnAssetExportEnded().AddSP(ViewModel, &FExportProvenanceViewModel::HandleAssetExportEnded);
 }
 }

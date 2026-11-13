@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Export/Data/ExportedAsset.h"
 #include "HAL/Platform.h"
 #include "Misc/Optional.h"
 #include "Settings/ExportSettings.h"
@@ -24,10 +26,13 @@ class IUnrealAssetProvenanceManager;
 
 namespace UE::AssetProvenanceEditorWorkflows
 {
+class FExportRollback;
 class FSidecarConflictWorkflow;
-struct FExportedAsset;
 
-/** Writes an exported asset's provenance into, or next to, the exported file, as FExportSettings asks. */
+/**
+ * Writes an exported asset's provenance into, or next to, the exported file, as FExportSettings asks.
+ * Rolls the export back when its provenance cannot be exported.
+ */
 class FExportProvenanceViewModel : public FNoncopyable
 {
 public:
@@ -44,7 +49,14 @@ public:
 		);
 	~FExportProvenanceViewModel();
 
-	void HandleAssetExported(const FExportedAsset& InExportedAsset);
+	/** Backs up the files the export may overwrite, so that the export can be rolled back. */
+	void HandleAssetExportStarting(const FExportedAsset& InAsset);
+
+	/**
+	 * Exports the asset's provenance with the file it wrote, or rolls the export back when that fails.
+	 * Also rolls back an export that failed after it changed the file, without a notification.
+	 */
+	void HandleAssetExportEnded(const FExportedAsset& InAsset, bool bInSucceeded);
 
 	/**
 	 * Asks the user whether an existing sidecar may be overwritten. Not broadcast for unattended exports.
@@ -53,8 +65,11 @@ public:
 	 */
 	FOnSidecarConflict& OnSidecarConflict() { return OnSidecarConflictDelegate; }
 
-	/** Broadcast when provenance could not be exported for some files: once per export operation, or once per late answer. */
-	FOnRequestNotification& OnRequestFailureNotification() { return OnRequestFailureNotificationDelegate; }
+	/** Broadcast at the end of an export operation in which files were rolled back, because their provenance could not be exported. */
+	FOnRequestNotification& OnRequestRolledBackNotification() { return OnRequestRolledBackNotificationDelegate; }
+
+	/** Broadcast at the end of an export operation in which files could not be fully rolled back. */
+	FOnRequestNotification& OnRequestRollbackFailedNotification() { return OnRequestRollbackFailedNotificationDelegate; }
 
 	/** Broadcast at the end of an export operation in which assets with provenance exported to several files. */
 	FOnRequestNotification& OnRequestNotSupportedNotification() { return OnRequestNotSupportedNotificationDelegate; }
@@ -66,7 +81,12 @@ private:
 	{
 		TUniquePtr<FSidecarConflictWorkflow> Workflow;
 		TSharedRef<AssetProvenance::IUnrealAssetProvenance> Provenance;
-		FString File;
+
+		/** The export that waits for the answer. */
+		FExportedAsset Asset;
+
+		/** Restores the files if the sidecar is not written. Null when the export was not backed up. */
+		TUniquePtr<FExportRollback> Rollback;
 	};
 
 	AssetProvenance::IAssetProvenanceModule& ProvenanceModule;
@@ -74,45 +94,72 @@ private:
 	const FExportSettings& Settings;
 	TWeakObjectPtr<UProvenanceEditorWorkflowUserSettings> UserSettings;
 
+	/** Backups of the exports that are running, by FExportedAsset::ExportId. */
+	TMap<uint64, TUniquePtr<FExportRollback>> PendingRollbacks;
+
 	TArray<FPendingSidecarConflict> PendingSidecarConflicts;
 
 	bool bIsOperationInProgress = false;
 
-	/** Only counts exports that may show UI. Unattended failures are logged. */
-	int32 NumFailedInOperation = 0;
+	/** Only counts exports that may show UI. Unattended rollbacks are logged. */
+	int32 NumRolledBackInOperation = 0;
+	int32 NumRollbackFailedInOperation = 0;
 	int32 NumNotSupportedInOperation = 0;
 
+	/** Asks the user whether an existing sidecar may be overwritten. */
 	FOnSidecarConflict OnSidecarConflictDelegate;
-	FOnRequestNotification OnRequestFailureNotificationDelegate;
+
+	/** Broadcast at the end of an export operation in which files were rolled back. */
+	FOnRequestNotification OnRequestRolledBackNotificationDelegate;
+
+	/** Broadcast at the end of an export operation in which files could not be fully rolled back. */
+	FOnRequestNotification OnRequestRollbackFailedNotificationDelegate;
+
+	/** Broadcast at the end of an export operation in which assets exported to several files. */
 	FOnRequestNotification OnRequestNotSupportedNotificationDelegate;
 
+	/** Counts an asset with provenance that was exported to several files, which provenance export does not support yet. */
+	void ReportSeveralFilesNotSupported(const FExportedAsset& InAsset);
+
+	/** Exports the asset's provenance with the file the export wrote, or rolls the export back when that fails. */
+	void ExportProvenanceOrRollBack(const FExportedAsset& InAsset, TUniquePtr<FExportRollback> InRollback);
+
 	/**
-	 * @return Whether InFile carries InProvenance as the settings ask, as far as is known now. Skipping a sidecar is not a
-	 * failure, and neither is a sidecar that waits for the user's answer.
+	 * @param InOutRollback Taken when the sidecar waits for the user's answer.
+	 * @return Whether the exported file carries InProvenance as the settings ask, as far as is known now. A sidecar that waits for the
+	 * user's answer is not a failure.
 	 */
 	bool ExportProvenance(
-		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, bool bInIsAttended
+		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, bool bInIsAttended,
+		TUniquePtr<FExportRollback>& InOutRollback
 		);
 	bool ExportSidecar(
-		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, const FString& InSidecarPath, bool bInIsAttended
+		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, const FString& InSidecarPath,
+		bool bInIsAttended, TUniquePtr<FExportRollback>& InOutRollback
 		);
 
 	/** @return Whether to overwrite the existing sidecar, or unset when the user has to be asked. */
 	TOptional<bool> GetSidecarConflictChoice(const FString& InSidecarPath, bool bInIsAttended) const;
 
 	void StartSidecarConflictWorkflow(
-		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, const FString& InSidecarPath
+		const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, const FString& InSidecarPath,
+		TUniquePtr<FExportRollback> InRollback
 		);
 	void HandleSidecarConflictResolved(FSidecarConflictWorkflow& InWorkflow);
 	void RememberSidecarConflictChoice(bool bInOverwrite);
 
-	/** @return Whether the sidecar holds InProvenance, or was kept because InOverwrite is false. */
+	/** @return Whether the sidecar now holds InProvenance. False when InOverwrite is false, so the existing sidecar is kept. */
 	bool ResolveSidecarConflict(
 		AssetProvenance::IUnrealAssetProvenance& InProvenance, const FString& InFile, const FString& InSidecarPath, bool bInOverwrite
 		);
 
-	/** Counts a failure into the current export operation, or reports it on its own when the operation already ended. */
-	void ReportLateFailure();
+	/**
+	 * Rolls back an export whose provenance could not be exported, and counts it into the current or a new export operation.
+	 * Keeps the file of a nested export, which counts as a failed rollback.
+	 *
+	 * @param InRollback Null when the export was not backed up, which counts as a failed rollback.
+	 */
+	void RollBackExport(const FExportedAsset& InAsset, TUniquePtr<FExportRollback> InRollback, bool bInIsAttended);
 
 	/** Schedules FinishOperation at the end of the current frame, once per operation. */
 	void RequestFinishOperationAtEndOfFrame();

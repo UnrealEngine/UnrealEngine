@@ -3,44 +3,54 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
-#include "Misc/DateTime.h"
+#include "Export/Data/ExportedAsset.h"
 #include "Templates/UnrealTemplate.h"
 
 class UAssetExportTask;
 
 namespace UE::AssetProvenanceEditorWorkflows
 {
-struct FExportedAsset;
-
-/** Reports every file an export task writes, along with the asset it was exported from. */
+/** Reports every export task, along with the asset it exports and the file it exports to. */
 class FExportListener : public FNoncopyable
 {
 public:
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetExported, const FExportedAsset& /*ExportedAsset*/);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAssetExportStarting, const FExportedAsset& /*Asset*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAssetExportEnded, const FExportedAsset& /*Asset*/, bool /*bSucceeded*/);
 
 	FExportListener();
 	~FExportListener();
 
-	/** Broadcast when an export task wrote its file. Not broadcast for tasks that wrote nothing, e.g. a cancelled export. */
-	FOnAssetExported& OnAssetExported() { return OnAssetExportedDelegate; }
+	/** Broadcast before an export task runs. Followed by OnAssetExportEnded with the same FExportedAsset. */
+	FOnAssetExportStarting& OnAssetExportStarting() { return OnAssetExportStartingDelegate; }
+
+	/**
+	 * Broadcast when an export task returns. A task can succeed without writing its file, e.g. when the exporter was cancelled or
+	 * the file was already identical, and can fail after it partly wrote its file.
+	 */
+	FOnAssetExportEnded& OnAssetExportEnded() { return OnAssetExportEndedDelegate; }
 
 private:
 
-	/** The target file as it was before an export task ran, to tell whether the task wrote it. */
+	/** An export task that is running, and what it exports. */
 	struct FPendingExport
 	{
 		const UAssetExportTask* Task = nullptr;
-		FString Filename;
-		FDateTime TimeStampBeforeExport;
+		FExportedAsset Asset;
 	};
 
 	/** A stack, because an exporter may run export tasks of its own. */
 	TArray<FPendingExport> PendingExports;
 
-	FOnAssetExported OnAssetExportedDelegate;
+	/** The FExportedAsset::ExportId of the next export task. */
+	uint64 NextExportId = 0;
+
+	/** Broadcast before an export task runs. */
+	FOnAssetExportStarting OnAssetExportStartingDelegate;
+
+	/** Broadcast when an export task returns. */
+	FOnAssetExportEnded OnAssetExportEndedDelegate;
 
 	void OnPreAssetExportTask(const UAssetExportTask& InTask);
 	void OnPostAssetExportTask(const UAssetExportTask& InTask, bool bInSuccess);

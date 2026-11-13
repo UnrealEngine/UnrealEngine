@@ -3,10 +3,10 @@
 #include "Export/ViewModels/ExportProvenanceViewModel.h"
 
 #include "CoreGlobals.h"
-#include "Exporters/Exporter.h"
 #include "Export/Data/EExportTarget.h"
 #include "Export/Data/ExportedAsset.h"
 #include "Export/Models/ExportedFileProvenanceWriter.h"
+#include "Export/Models/ExportRollback.h"
 #include "Export/ViewModels/SidecarConflictWorkflow.h"
 #include "HAL/FileManager.h"
 #include "IAssetProvenanceModule.h"
@@ -28,6 +28,18 @@ static bool IsUnattended(bool bInIsAutomatedExport)
 	return bInIsAutomatedExport || FApp::IsUnattended() || GIsRunningUnattendedScript || IsRunningCommandlet();
 }
 
+/** @return The sidecar path for InFile, or empty when InProvenance's standard is not registered. */
+static FString GetSidecarPath(
+	const AssetProvenance::IAssetProvenanceModule& InProvenanceModule, const AssetProvenance::IUnrealAssetProvenance& InProvenance,
+	const FString& InFile
+	)
+{
+	using namespace AssetProvenance;
+
+	const TOptional<FProvenanceStandardRef> Standard = InProvenanceModule.GetStandardByName(InProvenance.GetStandardIdentifier());
+	return Standard ? ExportedFileProvenanceWriter::GetSidecarPath(*Standard->Standard, InFile) : FString();
+}
+
 /** @return Whether -ExportedProvenanceOverwritesSidecars[=true|false] says to overwrite existing sidecars, or unset when it is absent. */
 static TOptional<bool> GetCommandLineSidecarConflictChoice()
 {
@@ -45,7 +57,8 @@ static TOptional<bool> GetCommandLineSidecarConflictChoice()
 static TOptional<bool> SkipUnattendedSidecarConflict(const FString& InSidecarPath)
 {
 	UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning,
-		"Skipped writing the provenance sidecar '%ls' because it already exists. Pass -ExportedProvenanceOverwritesSidecars to overwrite it.",
+		"The provenance sidecar '%ls' already exists, and unattended exports do not ask to overwrite it. "
+		"Pass -ExportedProvenanceOverwritesSidecars to overwrite it.",
 		*InSidecarPath
 		);
 	return false;
@@ -72,13 +85,90 @@ FExportProvenanceViewModel::~FExportProvenanceViewModel()
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 }
 
-void FExportProvenanceViewModel::HandleAssetExported(const FExportedAsset& InExportedAsset)
+void FExportProvenanceViewModel::HandleAssetExportStarting(const FExportedAsset& InAsset)
 {
 	using namespace AssetProvenance;
 
-	UObject* const Asset = InExportedAsset.Object.Get();
-	const UExporter* const Exporter = InExportedAsset.Exporter.Get();
-	if (Settings.Mode == EExportMode::Disabled || !Asset || !Exporter)
+	// We do not support multiple file export for now so exports to several files are not rolled back
+	UObject* const Asset = InAsset.Object.Get();
+	if (Settings.Mode == EExportMode::Disabled || !Asset || InAsset.bExportsSeveralFiles)
+	{
+		return;
+	}
+
+	const TValueOrError<TSharedRef<IUnrealAssetProvenance>, FFindProvenanceError> Found = ProvenanceManager.FindProvenance(*Asset);
+	if (Found.HasError())
+	{
+		return;
+	}
+
+	const FString SidecarPath = ExportViewModelDetail::GetSidecarPath(ProvenanceModule, *Found.GetValue(), InAsset.Filename);
+	PendingRollbacks.Add(InAsset.ExportId, MakeUnique<FExportRollback>(InAsset.Filename, SidecarPath));
+}
+
+void FExportProvenanceViewModel::HandleAssetExportEnded(const FExportedAsset& InAsset, bool bInSucceeded)
+{
+	// Exports to several files are not backed up, so success is all that tells whether they wrote anything.
+	if (InAsset.bExportsSeveralFiles)
+	{
+		if (bInSucceeded)
+		{
+			ReportSeveralFilesNotSupported(InAsset);
+		}
+		return;
+	}
+
+	// Every return that does not roll back keeps the export and deletes the backups.
+	TUniquePtr<FExportRollback> Rollback;
+	PendingRollbacks.RemoveAndCopyValue(InAsset.ExportId, Rollback);
+	if (!Rollback || !Rollback->HasFileChanged())
+	{
+		return;
+	}
+
+	if (!bInSucceeded)
+	{
+		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning, "The export of '%ls' failed after it changed the file.", *InAsset.Filename);
+		Rollback->RollBack();
+		return;
+	}
+
+	ExportProvenanceOrRollBack(InAsset, MoveTemp(Rollback));
+}
+
+void FExportProvenanceViewModel::ReportSeveralFilesNotSupported(const FExportedAsset& InAsset)
+{
+	using namespace AssetProvenance;
+
+	UObject* const Asset = InAsset.Object.Get();
+	if (Settings.Mode == EExportMode::Disabled || !Asset)
+	{
+		return;
+	}
+
+	const TValueOrError<TSharedRef<IUnrealAssetProvenance>, FFindProvenanceError> Found = ProvenanceManager.FindProvenance(*Asset);
+	if (Found.HasError())
+	{
+		return;
+	}
+
+	// In this case, we don't know where to place provenance data. We'll implement this if it's needed.
+	UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning,
+		"Provenance was not exported for '%ls', because exporting provenance is not supported yet for assets that export to several files.",
+		*Asset->GetPathName()
+		);
+
+	RequestFinishOperationAtEndOfFrame();
+	const bool bIsAttended = !ExportViewModelDetail::IsUnattended(InAsset.bAutomated);
+	NumNotSupportedInOperation += bIsAttended ? 1 : 0;
+}
+
+void FExportProvenanceViewModel::ExportProvenanceOrRollBack(const FExportedAsset& InAsset, TUniquePtr<FExportRollback> InRollback)
+{
+	using namespace AssetProvenance;
+
+	UObject* const Asset = InAsset.Object.Get();
+	if (!Asset)
 	{
 		return;
 	}
@@ -90,57 +180,52 @@ void FExportProvenanceViewModel::HandleAssetExported(const FExportedAsset& InExp
 	}
 
 	RequestFinishOperationAtEndOfFrame();
-	const bool bIsAttended = !ExportViewModelDetail::IsUnattended(InExportedAsset.bAutomated);
+	const bool bIsAttended = !ExportViewModelDetail::IsUnattended(InAsset.bAutomated);
 
-	// In this case, we don't know where to place provenance data. We'll implement this if it's needed.
-	if (Exporter->GetFileCount(Asset) > 1)
+	const bool bExported = ExportProvenance(Found.GetValue(), InAsset, bIsAttended, InRollback);
+	if (!bExported)
 	{
-		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning,
-			"Provenance was not exported for '%ls', because exporting provenance is not supported yet for assets that export to several files.",
-			*Asset->GetPathName()
-			);
-		NumNotSupportedInOperation += bIsAttended ? 1 : 0;
-		return;
+		RollBackExport(InAsset, MoveTemp(InRollback), bIsAttended);
 	}
-
-	const bool bExported = ExportProvenance(Found.GetValue(), InExportedAsset.Filename, bIsAttended);
-	NumFailedInOperation += !bExported && bIsAttended ? 1 : 0;
 }
 
 bool FExportProvenanceViewModel::ExportProvenance(
-	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, bool bInIsAttended
+	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, bool bInIsAttended,
+	TUniquePtr<FExportRollback>& InOutRollback
 	)
 {
 	using namespace AssetProvenance;
 
+	const FString& File = InAsset.Filename;
 	const TOptional<FProvenanceStandardRef> Standard = ProvenanceModule.GetStandardByName(InProvenance->GetStandardIdentifier());
 	if (!Standard)
 	{
 		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning, "Provenance was not exported to '%ls', because its standard '%ls' is not registered.",
-			*InFile, *InProvenance->GetStandardIdentifier().ToString()
+			*File, *InProvenance->GetStandardIdentifier().ToString()
 			);
 		return false;
 	}
 
-	const TOptional<EExportTarget> Target = ExportedFileProvenanceWriter::GetTarget(Settings.Mode, *Standard->Standard, InFile);
+	const TOptional<EExportTarget> Target = ExportedFileProvenanceWriter::GetTarget(Settings.Mode, *Standard->Standard, File);
 	// Unset only when exporting provenance is disabled, so nothing was asked for.
 	if (!Target)
 	{
 		return true;
 	}
 
-	const FString SidecarPath = ExportedFileProvenanceWriter::GetSidecarPath(*Standard->Standard, InFile);
+	const FString SidecarPath = ExportedFileProvenanceWriter::GetSidecarPath(*Standard->Standard, File);
 
 	static_assert(static_cast<int32>(EExportTarget::Count) == 3, "EExportTarget gained a value; handle it below.");
 	switch (*Target)
 	{
 	case EExportTarget::Embed:
-		return ExportedFileProvenanceWriter::Embed(*InProvenance, InFile);
+		return ExportedFileProvenanceWriter::Embed(*InProvenance, File);
 	case EExportTarget::Sidecar:
-		return ExportSidecar(InProvenance, InFile, SidecarPath, bInIsAttended);
+		return ExportSidecar(InProvenance, InAsset, SidecarPath, bInIsAttended, InOutRollback);
 	case EExportTarget::EmbedAndSidecar:
 		// Embedded first: the sidecar binds to the file's bytes, which embedding changes.
-		return ExportedFileProvenanceWriter::Embed(*InProvenance, InFile) && ExportSidecar(InProvenance, InFile, SidecarPath, bInIsAttended);
+		return ExportedFileProvenanceWriter::Embed(*InProvenance, File)
+			&& ExportSidecar(InProvenance, InAsset, SidecarPath, bInIsAttended, InOutRollback);
 	default:
 		checkNoEntry();
 		return false;
@@ -148,22 +233,23 @@ bool FExportProvenanceViewModel::ExportProvenance(
 }
 
 bool FExportProvenanceViewModel::ExportSidecar(
-	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, const FString& InSidecarPath, bool bInIsAttended
+	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, const FString& InSidecarPath,
+	bool bInIsAttended, TUniquePtr<FExportRollback>& InOutRollback
 	)
 {
 	if (!IFileManager::Get().FileExists(*InSidecarPath))
 	{
-		return ExportedFileProvenanceWriter::WriteSidecar(*InProvenance, InFile, InSidecarPath);
+		return ExportedFileProvenanceWriter::WriteSidecar(*InProvenance, InAsset.Filename, InSidecarPath);
 	}
 
 	const TOptional<bool> bOverwrite = GetSidecarConflictChoice(InSidecarPath, bInIsAttended);
 	if (!bOverwrite)
 	{
-		StartSidecarConflictWorkflow(InProvenance, InFile, InSidecarPath);
+		StartSidecarConflictWorkflow(InProvenance, InAsset, InSidecarPath, MoveTemp(InOutRollback));
 		return true;
 	}
 
-	return ResolveSidecarConflict(*InProvenance, InFile, InSidecarPath, *bOverwrite);
+	return ResolveSidecarConflict(*InProvenance, InAsset.Filename, InSidecarPath, *bOverwrite);
 }
 
 TOptional<bool> FExportProvenanceViewModel::GetSidecarConflictChoice(const FString& InSidecarPath, bool bInIsAttended) const
@@ -195,17 +281,26 @@ TOptional<bool> FExportProvenanceViewModel::GetSidecarConflictChoice(const FStri
 }
 
 void FExportProvenanceViewModel::StartSidecarConflictWorkflow(
-	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FString& InFile, const FString& InSidecarPath
+	const TSharedRef<AssetProvenance::IUnrealAssetProvenance>& InProvenance, const FExportedAsset& InAsset, const FString& InSidecarPath,
+	TUniquePtr<FExportRollback> InRollback
 	)
 {
 	const FSidecarConflictWorkflow::FOnResolved OnResolved = FSidecarConflictWorkflow::FOnResolved::CreateRaw(
 		this, &FExportProvenanceViewModel::HandleSidecarConflictResolved
 		);
+
+	// Until the user answers, other exports or processes may write the files, and rolling back must not undo that.
+	if (InRollback)
+	{
+		InRollback->RecordExportedState();
+	}
+
 	PendingSidecarConflicts.Add(
 		FPendingSidecarConflict{
 			.Workflow = MakeUnique<FSidecarConflictWorkflow>(InSidecarPath, OnResolved),
 			.Provenance = InProvenance,
-			.File = InFile
+			.Asset = InAsset,
+			.Rollback = MoveTemp(InRollback)
 		}
 	);
 
@@ -225,7 +320,7 @@ void FExportProvenanceViewModel::HandleSidecarConflictResolved(FSidecarConflictW
 	}
 
 	// Moved out, so the workflow lives until this returns and the array may change while the sidecar is written.
-	const FPendingSidecarConflict Pending = MoveTemp(PendingSidecarConflicts[PendingIndex]);
+	FPendingSidecarConflict Pending = MoveTemp(PendingSidecarConflicts[PendingIndex]);
 	PendingSidecarConflicts.RemoveAt(PendingIndex);
 
 	const bool bOverwrite = InWorkflow.ShouldOverwrite();
@@ -234,18 +329,33 @@ void FExportProvenanceViewModel::HandleSidecarConflictResolved(FSidecarConflictW
 		RememberSidecarConflictChoice(bOverwrite);
 	}
 
+	// Only attended exports ask the user.
+	constexpr bool bIsAttended = true;
+
 	if (Pending.Provenance->IsStale())
 	{
 		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning, "The provenance sidecar '%ls' was not written, because its asset is gone.",
 			*InWorkflow.GetSidecarPath()
 			);
-		ReportLateFailure();
+		RollBackExport(Pending.Asset, MoveTemp(Pending.Rollback), bIsAttended);
 		return;
 	}
 
-	if (!ResolveSidecarConflict(*Pending.Provenance, Pending.File, InWorkflow.GetSidecarPath(), bOverwrite))
+	// The sidecar would describe content this export did not write.
+	const bool bFileChangedMeanwhile = bOverwrite && Pending.Rollback && Pending.Rollback->HasFileChangedSinceExport();
+	if (bFileChangedMeanwhile)
 	{
-		ReportLateFailure();
+		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning, "The provenance sidecar '%ls' was not written, because '%ls' changed after the export.",
+			*InWorkflow.GetSidecarPath(), *Pending.Asset.Filename
+			);
+		RollBackExport(Pending.Asset, MoveTemp(Pending.Rollback), bIsAttended);
+		return;
+	}
+
+	const bool bResolved = ResolveSidecarConflict(*Pending.Provenance, Pending.Asset.Filename, InWorkflow.GetSidecarPath(), bOverwrite);
+	if (!bResolved)
+	{
+		RollBackExport(Pending.Asset, MoveTemp(Pending.Rollback), bIsAttended);
 	}
 }
 
@@ -267,22 +377,47 @@ bool FExportProvenanceViewModel::ResolveSidecarConflict(
 {
 	if (!bInOverwrite)
 	{
-		UE_LOGF(LogAssetProvenanceEditorWorkflows, Log, "Kept the existing provenance sidecar '%ls'.", *InSidecarPath);
-		return true;
+		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning, "Kept the existing provenance sidecar '%ls', so '%ls' is not exported.",
+			*InSidecarPath, *InFile
+			);
+		return false;
 	}
 
 	return ExportedFileProvenanceWriter::WriteSidecar(InProvenance, InFile, InSidecarPath);
 }
 
-void FExportProvenanceViewModel::ReportLateFailure()
+void FExportProvenanceViewModel::RollBackExport(const FExportedAsset& InAsset, TUniquePtr<FExportRollback> InRollback, bool bInIsAttended)
 {
-	if (bIsOperationInProgress)
+	// Removing or restoring the file would break the export that runs this one, if that export references the file.
+	if (InAsset.bIsNested)
 	{
-		++NumFailedInOperation;
+		UE_LOGF(LogAssetProvenanceEditorWorkflows, Warning,
+			"Kept '%ls', although its provenance could not be exported, because the export that started its export may reference it.",
+			*InAsset.Filename
+			);
+	}
+	else if (!InRollback)
+	{
+		UE_LOGF(LogAssetProvenanceEditorWorkflows, Error, "Could not roll back the export of '%ls', because it was not backed up.",
+			*InAsset.Filename
+			);
+	}
+
+	const bool bRolledBack = !InAsset.bIsNested && InRollback && InRollback->RollBack();
+	if (!bInIsAttended)
+	{
 		return;
 	}
 
-	OnRequestFailureNotificationDelegate.Broadcast(1);
+	// Also reports rollbacks that come after their export operation ended, e.g. once the user answered a sidecar conflict.
+	RequestFinishOperationAtEndOfFrame();
+	if (bRolledBack)
+	{
+		++NumRolledBackInOperation;
+		return;
+	}
+
+	++NumRollbackFailedInOperation;
 }
 
 void FExportProvenanceViewModel::RequestFinishOperationAtEndOfFrame()
@@ -300,9 +435,14 @@ void FExportProvenanceViewModel::FinishOperation()
 {
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 
-	if (NumFailedInOperation > 0)
+	if (NumRolledBackInOperation > 0)
 	{
-		OnRequestFailureNotificationDelegate.Broadcast(NumFailedInOperation);
+		OnRequestRolledBackNotificationDelegate.Broadcast(NumRolledBackInOperation);
+	}
+
+	if (NumRollbackFailedInOperation > 0)
+	{
+		OnRequestRollbackFailedNotificationDelegate.Broadcast(NumRollbackFailedInOperation);
 	}
 
 	if (NumNotSupportedInOperation > 0)
@@ -311,7 +451,8 @@ void FExportProvenanceViewModel::FinishOperation()
 	}
 
 	bIsOperationInProgress = false;
-	NumFailedInOperation = 0;
+	NumRolledBackInOperation = 0;
+	NumRollbackFailedInOperation = 0;
 	NumNotSupportedInOperation = 0;
 }
 }
