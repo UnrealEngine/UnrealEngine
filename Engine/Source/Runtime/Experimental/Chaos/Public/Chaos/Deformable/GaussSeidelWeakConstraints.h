@@ -42,6 +42,20 @@ namespace Chaos::Softs
 		FSolverReal RestLength = (FSolverReal)0.;
 	};
 
+	// Non-owning view of one spring constraint, for the per-iteration residual code that must not copy the index and weight arrays
+	struct FGaussSeidelSpringConstraintSingleDataRef
+	{
+		const TArray<int32>& SingleIndices;
+		const TArray<int32>& SingleSecondIndices;
+		FSolverReal SingleStiffness;
+		const TArray<FSolverReal>& SingleWeights;
+		const TArray<FSolverReal>& SingleSecondWeights;
+		bool bIsAnisotropic;
+		const TVec3<FSolverReal>& SingleNormal;
+		bool bIsZeroRestLength;
+		FSolverReal RestLength;
+	};
+
 	class FGaussSeidelSpringConstraintData : public TArrayCollection
 	{
 	public:
@@ -95,6 +109,22 @@ namespace Chaos::Softs
 		void SetRestLength(const int32 Index, const FSolverReal InRestLength) { MRestLength[Index] = InRestLength; }
 
 		CHAOS_API const FGaussSeidelSpringConstraintSingleData GetSingleConstraintData(const int32 ConstraintIndex) const;
+
+		/** Return a view of a valid constraint without copying its arrays. */
+		FGaussSeidelSpringConstraintSingleDataRef GetSingleConstraintDataRef(const int32 ConstraintIndex) const
+		{
+			checkSlow(ConstraintIndex > INDEX_NONE && static_cast<uint32>(ConstraintIndex) < MSize);
+			return FGaussSeidelSpringConstraintSingleDataRef{
+				MIndices[ConstraintIndex],
+				MSecondIndices[ConstraintIndex],
+				MStiffness[ConstraintIndex],
+				MWeights[ConstraintIndex],
+				MSecondWeights[ConstraintIndex],
+				MIsAnisotropic[ConstraintIndex],
+				MNormals[ConstraintIndex],
+				MIsZeroRestLength[ConstraintIndex],
+				MRestLength[ConstraintIndex] };
+		}
 
 	private:
 		TArrayCollectionArray<TArray<int32>> MIndices;
@@ -218,7 +248,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	protected:
-		// Skips when rest lengths are authoritative (rows-built); otherwise dispatches to SetConstraintsRestLengthInternal.
+		// Keeps authoritative (rows-built) rest lengths, except anisotropic springs which get their signed normal offset at rest; otherwise dispatches to SetConstraintsRestLengthInternal.
 		CHAOS_API void SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
 
 		CHAOS_API void UpdateTriangleNormalAndNodalWeight(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, bool bUseParticleX);
@@ -241,7 +271,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CHAOS_API virtual void SetNoCollisionData();
 
 		FGaussSeidelSpringConstraintData ConstraintsData;
-		// Set by the rows constructor whose rest lengths are authoritative, disabling the positional recompute in SetConstraintsRestLength.
+		// Set by the rows constructor whose rest lengths are authoritative, disabling the positional recompute in SetConstraintsRestLength (except for anisotropic springs).
 		bool bHasExplicitRestLengths = false;
 		TArray<TArray<FSolverReal>> NodalWeights;
 		TArray<TArray<int32>> WCIncidentElements;
@@ -263,6 +293,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	private:
 		// Positional rest-length recompute hook; only reachable through the guarded SetConstraintsRestLength above.
 		CHAOS_API virtual void SetConstraintsRestLengthInternal(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
+
+		// Rest length from the rest positions: zero, the signed normal offset for anisotropic springs, or the spring length
+		FSolverReal ComputeRestLength(int32 ConstraintIdx, const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles) const;
 
 		CHAOS_API virtual void ComputeIncidentElements();
 

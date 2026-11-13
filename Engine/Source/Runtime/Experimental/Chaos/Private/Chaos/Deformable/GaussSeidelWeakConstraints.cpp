@@ -485,7 +485,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const int32 LocalIndex = ExtraWCIncidentElementsLocal[IncidentIdx][LocalIdx];
 					const int32 ConstraintIndex = ExtraWCIncidentElements[IncidentIdx][LocalIdx] + InitialWCSize;
 
-					const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+					const FGaussSeidelSpringConstraintSingleDataRef SingleData = ConstraintsData.GetSingleConstraintDataRef(ConstraintIndex);
 
 					FSolverReal Weight = FSolverReal(0);
 					if (LocalIndex >= SingleData.SingleIndices.Num())
@@ -562,7 +562,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void FGaussSeidelSpringConstraints::AddZeroRestLengthWCResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
 	{
-		const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+		const FGaussSeidelSpringConstraintSingleDataRef SingleData = ConstraintsData.GetSingleConstraintDataRef(ConstraintIndex);
 
 		const TVec3<FSolverReal> SpringEdge = ComputeSpringEdge(InParticles, SingleData.SingleIndices, SingleData.SingleSecondIndices,
 			SingleData.SingleWeights, SingleData.SingleSecondWeights, /*bUseParticleX =*/false);
@@ -596,7 +596,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FGaussSeidelSpringConstraints::AddWCResidual(const FSolverParticlesRange& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian) const
 	{
-		const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+		const FGaussSeidelSpringConstraintSingleDataRef SingleData = ConstraintsData.GetSingleConstraintDataRef(ConstraintIndex);
 
 		const TVec3<FSolverReal> SpringEdge = ComputeSpringEdge(InParticles, SingleData.SingleIndices, SingleData.SingleSecondIndices,
 			SingleData.SingleWeights, SingleData.SingleSecondWeights, /*bUseParticleX =*/false);
@@ -637,8 +637,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void FGaussSeidelSpringConstraints::SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles)
 	{
 		// Row-built constraints carry their authoritative rest lengths, which must not be overwritten by any recompute override.
+		// An anisotropic spring only measures along the normal, so its rest length is still its signed normal offset at rest.
 		if (bHasExplicitRestLengths)
 		{
+			for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ++ConstraintIdx)
+			{
+				if (ConstraintsData.GetIsAnisotropic(ConstraintIdx))  // Zero rest length springs stay zero
+				{
+					ConstraintsData.SetRestLength(ConstraintIdx, ComputeRestLength(ConstraintIdx, InParticles, InSecondParticles));
+				}
+			}
 			return;
 		}
 		SetConstraintsRestLengthInternal(InParticles, InSecondParticles);
@@ -648,28 +656,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ++ConstraintIdx)
 		{
-			if (ConstraintsData.GetIsZeroRestLength(ConstraintIdx))
-			{
-				ConstraintsData.SetRestLength(ConstraintIdx, (FSolverReal)0.);
-			}
-			else
-			{
-				const TArray<int32>& Indices = ConstraintsData.GetIndices(ConstraintIdx);
-				const TArray<int32>& SecondIndices = ConstraintsData.GetSecondIndices(ConstraintIdx);
-				const TArray<FSolverReal>& Weights = ConstraintsData.GetWeights(ConstraintIdx);
-				const TArray<FSolverReal>& SecondWeights = ConstraintsData.GetSecondWeights(ConstraintIdx);
-				const TVec3<FSolverReal> RestSpringEdge = ComputeSpringEdge(InParticles, InSecondParticles, Indices, SecondIndices, Weights, SecondWeights, /*bUseParticleX =*/true);
-				if (ConstraintsData.GetIsAnisotropic(ConstraintIdx))
-				{
-					//if the spring is anisotropic, rest length could be negative depending on the normal direction
-					ConstraintsData.SetRestLength(ConstraintIdx, TVec3<FSolverReal>::DotProduct(ConstraintsData.GetNormal(ConstraintIdx), RestSpringEdge));
-				}
-				else
-				{
-					ConstraintsData.SetRestLength(ConstraintIdx, RestSpringEdge.Size());
-				}
-			}
+			ConstraintsData.SetRestLength(ConstraintIdx, ComputeRestLength(ConstraintIdx, InParticles, InSecondParticles));
 		}
+	}
+
+	FSolverReal FGaussSeidelSpringConstraints::ComputeRestLength(int32 ConstraintIdx, const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles) const
+	{
+		if (ConstraintsData.GetIsZeroRestLength(ConstraintIdx))
+		{
+			return (FSolverReal)0.;
+		}
+		const TVec3<FSolverReal> RestSpringEdge = ComputeSpringEdge(InParticles, InSecondParticles, ConstraintsData.GetIndices(ConstraintIdx), ConstraintsData.GetSecondIndices(ConstraintIdx),
+			ConstraintsData.GetWeights(ConstraintIdx), ConstraintsData.GetSecondWeights(ConstraintIdx), /*bUseParticleX =*/true);
+		// If the spring is anisotropic, the rest length can be negative depending on the normal direction
+		return ConstraintsData.GetIsAnisotropic(ConstraintIdx) ?
+			TVec3<FSolverReal>::DotProduct(ConstraintsData.GetNormal(ConstraintIdx), RestSpringEdge) :
+			RestSpringEdge.Size();
 	}
 
 	void FGaussSeidelSpringConstraints::UpdateTriangleNormalAndNodalWeight(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, bool bUseParticleX)
@@ -994,7 +996,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
 		for (int32 ConstraintIndex = StartIdx; ConstraintIndex < EndIdx; ++ConstraintIndex)
 		{
-			const FGaussSeidelSpringConstraintSingleData& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+			const FGaussSeidelSpringConstraintSingleDataRef SingleData = ConstraintsData.GetSingleConstraintDataRef(ConstraintIndex);
 			if (!DeformableDebugDrawFilter::ShouldDrawCrossAssetBinding(Params.Filter, TargetFilter, SingleData.SingleIndices, SingleData.SingleSecondIndices))
 			{
 				continue;

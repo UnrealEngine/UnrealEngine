@@ -194,7 +194,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const GSConstraintHandle* SingleHandle = ConstraintHandles[i];
 				const FSolverReal NewStiffness = StiffnessPerConstraint[i];
 				const int32 ConstraintIndex = SingleHandle->ConstraintIndex;
-				const FGaussSeidelSpringConstraintSingleData& SingleConstraintData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+				const FGaussSeidelSpringConstraintSingleDataRef SingleConstraintData = ConstraintsData.GetSingleConstraintDataRef(ConstraintIndex);
 				FSolverReal NewConstraintStiffness = (FSolverReal)0.;
 				for (int32 k = 0; k < SingleConstraintData.SingleWeights.Num(); k++)
 				{
