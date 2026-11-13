@@ -1015,6 +1015,7 @@ void AActor::SetIsTemporarilyHiddenInEditor( bool bIsHidden )
 	{
 		bHiddenEdTemporary = bIsHidden;
 		MarkComponentsRenderStateDirty();
+		FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(MakeArrayView<AActor*>({ this }));
 
 		// When updating the visibility we need to add the sync tag to the row in TEDS to ensure the visibility is synced in TEDS properly
 		using namespace UE::Editor::DataStorage;
@@ -1039,6 +1040,7 @@ bool AActor::SetIsHiddenEdLayer(bool bIsHiddenEdLayer)
 	{
 		bHiddenEdLayer = bIsHiddenEdLayer;
 		MarkComponentsRenderStateDirty();
+		FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(MakeArrayView<AActor*>({ this }));
 		return true;
 	}
 	return false;

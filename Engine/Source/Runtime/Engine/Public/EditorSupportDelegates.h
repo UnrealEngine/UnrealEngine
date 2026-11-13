@@ -14,6 +14,7 @@ struct FValue;
 }
 }
 
+class AActor;
 class UPackage;
 enum class EMaterialParameterType : uint8;
 
@@ -35,6 +36,8 @@ struct FEditorSupportDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMaterialUsageFlagsChanged, class UMaterial*, int32); 
 	/** delegate type for numeric parameter default change event */
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnNumericParameterDefaultChanged, class UMaterialExpression*, EMaterialParameterType, FName, const UE::Shader::FValue&);
+	/** delegate type for actor editor visibility change events ( Params: TConstArrayView<AActor*> Actors ) */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnActorEditorVisibilityChanged, TConstArrayView<AActor*>);
 	/** delegate type for identifying packages that belong to independently published user modules*/
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsUserModulePackage, const UPackage*);
 
@@ -62,6 +65,8 @@ struct FEditorSupportDelegates
 	static ENGINE_API FOnNumericParameterDefaultChanged NumericParameterDefaultChanged;
 	/** Sent when an editor-time material edit may have invalidated cached FX-system view relevance (Cascade listens to refresh PSCs). */
 	static ENGINE_API FSimpleMulticastDelegate OnFXSystemRefreshNeeded;
+	/** Sent after the editor visibility of one or more actors (AActor::IsHiddenEd) changed. */
+	static ENGINE_API FOnActorEditorVisibilityChanged ActorEditorVisibilityChanged;
 	/** Returns whether the given package belongs to an independently published user module (e.g. a UEFN project plugin). */
 	static ENGINE_API FIsUserModulePackage IsUserModulePackage;
 };

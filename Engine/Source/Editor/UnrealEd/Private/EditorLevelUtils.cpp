@@ -1119,6 +1119,7 @@ void UEditorLevelUtils::SetLevelVisibilityTemporarily(ULevel* Level, bool bShoul
 	}
 
 	// Set the visibility of each actor in the p-level
+	TArray<AActor*> ActorsWithChangedVisibility;
 	for (decltype(Level->Actors)::TIterator ActorIter(Level->Actors); ActorIter; ++ActorIter)
 	{
 		AActor* CurActor = *ActorIter;
@@ -1126,7 +1127,13 @@ void UEditorLevelUtils::SetLevelVisibilityTemporarily(ULevel* Level, bool bShoul
 		{
 			CurActor->bHiddenEdLevel = !bShouldBeVisible;
 			CurActor->MarkComponentsRenderStateDirty();
+			ActorsWithChangedVisibility.Add(CurActor);
 		}
+	}
+
+	if (!ActorsWithChangedVisibility.IsEmpty())
+	{
+		FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(ActorsWithChangedVisibility);
 	}
 
 	// Set the visibility of each BSP surface in the p-level
@@ -1180,6 +1187,7 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 			Level->Modify();
 		}
 		// Set the visibility of each actor in the p-level
+		TArray<AActor*> ActorsWithChangedVisibility;
 		for (decltype(Level->Actors)::TIterator PLevelActorIter(Level->Actors); PLevelActorIter; ++PLevelActorIter)
 		{
 			AActor* CurActor = *PLevelActorIter;
@@ -1193,7 +1201,13 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 				CurActor->bHiddenEdLevel = !bShouldBeVisible;
 				CurActor->RegisterAllComponents();
 				CurActor->MarkComponentsRenderStateDirty();
+				ActorsWithChangedVisibility.Add(CurActor);
 			}
+		}
+
+		if (!ActorsWithChangedVisibility.IsEmpty())
+		{
+			FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(ActorsWithChangedVisibility);
 		}
 
 		// Set the visibility of each BSP surface in the p-level
@@ -1306,12 +1320,14 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 
 		// Iterate over the level's actors, making a list of their layers and unhiding the layers.
 		auto& Actors = Level->Actors;
+		TArray<AActor*> ActorsWithChangedVisibility;
 		for (int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex)
 		{
 			AActor* Actor = Actors[ActorIndex];
 			if (Actor)
 			{
 				bool bModified = false;
+				bool bVisibilityChanged = false;
 				if (bShouldBeVisible && bForceLayersVisible &&
 					Layers->IsActorValidForLayer(Actor))
 				{
@@ -1323,6 +1339,7 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 							bModified = Actor->Modify(false);
 						}
 						Actor->bHiddenEdLayer = false;
+						bVisibilityChanged = true;
 					}
 
 					const bool bIsVisible = true;
@@ -1346,8 +1363,20 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 					{
 						Actor->UnregisterAllComponents();
 					}
+
+					bVisibilityChanged = true;
+				}
+
+				if (bVisibilityChanged)
+				{
+					ActorsWithChangedVisibility.Add(Actor);
 				}
 			}
+		}
+
+		if (!ActorsWithChangedVisibility.IsEmpty())
+		{
+			FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(ActorsWithChangedVisibility);
 		}
 	}
 

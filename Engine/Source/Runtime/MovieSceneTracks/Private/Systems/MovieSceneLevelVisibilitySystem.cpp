@@ -18,6 +18,10 @@
 
 #include "Algo/Find.h"
 
+#if WITH_EDITOR
+#include "EditorSupportDelegates.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLevelVisibilitySystem)
 
 namespace UE
@@ -52,6 +56,7 @@ void SetLevelVisibility(ULevelStreaming& Level, bool bVisible, EFlushLevelStream
 		if (LoadedLevel != nullptr)
 		{
 			auto& Actors = LoadedLevel->Actors;
+			TArray<AActor*> ActorsWithChangedVisibility;
 			for ( int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex )
 			{
 				AActor* Actor = Actors[ActorIndex];
@@ -68,8 +73,15 @@ void SetLevelVisibility(ULevelStreaming& Level, bool bVisible, EFlushLevelStream
 						{
 							Actor->UnregisterAllComponents();
 						}
+
+						ActorsWithChangedVisibility.Add(Actor);
 					}
 				}
+			}
+
+			if (!ActorsWithChangedVisibility.IsEmpty())
+			{
+				FEditorSupportDelegates::ActorEditorVisibilityChanged.Broadcast(ActorsWithChangedVisibility);
 			}
 		}
 	}
