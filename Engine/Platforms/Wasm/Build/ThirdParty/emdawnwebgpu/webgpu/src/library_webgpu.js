@@ -110,6 +110,138 @@
 var LibraryWebGPU = {
   $WebGPU__deps: [],
   $WebGPU: {
+    // UE 5.9 change: the bindings' own lines about a browser answer they did not expect, and the text of the stop an unexpected
+    // createBuffer exception ends with (Build/TemplateTests/bindings_lines.mjs runs this block). bindings-lines begin
+    // How the block handles a value the browser gave (an exception, a rejection reason, a device): each of its properties is
+    // read at most once, inside safeRead, into a local (exceptionFacts reads an exception once, and the handlers pass the
+    // facts on); every text is a local checked with typeof at its last step, with a literal fallback. So no helper throws, and
+    // each returns a string, whatever the reads did. The link writes this object out by stringifying it: its members are
+    // functions and plain data only
+    safeRead: (read, fallback) => {
+      try {
+        return read();
+      } catch (e) {
+        return fallback;
+      }
+    },
+    // A string, or the fallback for anything else
+    textOr: (text, fallback) => (typeof text === 'string') ? text : fallback,
+    // What the lines and the engine need of a thrown or rejected value, each property read once:
+    // - name: its name when that is a string (for the map statuses), else undefined
+    // - className: the class, lowercased, as the lines print it: null; a value that is not an object, its typeof; else its
+    //   name (an Error or DOMException), else its constructor's name (a GPUError, which has no name), else object
+    // - message: the whole text, which the engine gets: its message when that is a string; an object without one is named by
+    //   its class (never String() of an object: that runs the object's own code); any other value as text
+    // - line: the message's first line, for the bindings' own one-line reports
+    exceptionFacts: (ex) => {
+      var isObject = ex !== null && (typeof ex === 'object' || typeof ex === 'function');
+      var name = isObject ? WebGPU.safeRead(() => ex.name, undefined) : undefined;
+      var message = isObject ? WebGPU.safeRead(() => ex.message, undefined) : undefined;
+      var className = 'object';
+      if (ex === null) {
+        className = 'null';
+      } else if (!isObject) {
+        className = typeof ex;
+      } else if (typeof name === 'string' && name !== '') {
+        className = name.toLowerCase();
+      } else {
+        var ctor = WebGPU.safeRead(() => ex.constructor, undefined);
+        var ctorName = (ctor !== null && ctor !== undefined) ? WebGPU.safeRead(() => ctor.name, undefined) : undefined;
+        if (typeof ctorName === 'string' && ctorName !== '') className = ctorName.toLowerCase();
+      }
+      var text = (typeof message === 'string') ? message
+        : isObject ? 'a value of class ' + className + ' with no message'
+        : WebGPU.safeRead(() => String(ex), undefined);
+      text = WebGPU.textOr(text, '(the browser gave a value with no readable text)');
+      return {
+        name: (typeof name === 'string') ? name : undefined,
+        className: WebGPU.textOr(className, 'object'),
+        message: text,
+        line: WebGPU.textOr(text.split('\n')[0], ''),
+      };
+    },
+    // a size as the lines print it (the catch passes a number; anything else prints as ?)
+    sizeText: (size) => (typeof size === 'number') ? String(size) : '?',
+    // A map rejection's answer, from its facts: 'aborted' (AbortError), 'error' (OperationError) or 'unexpected' (anything
+    // else: Error, and a report line). Upstream read stringToUTF8OnStack(ex.message): with ASSERTIONS that threw before
+    // answering for every message that is not a string, without it only for a missing one (null, undefined); the rest got
+    // status 0
+    mapAsyncStatus: (facts) => facts.name === 'AbortError' ? 'aborted' : facts.name === 'OperationError' ? 'error' : 'unexpected',
+    // A line that only reports. The browser's text is lowercased, and marked so (the stops below do the same): the page
+    // classifies every printed line with a case-sensitive pattern (wasm-play.js classifyLine), and none of the bindings' lines
+    // may open its out-of-memory card. A stopgap until that pattern matches only the lines of a real stop. It covers only the
+    // lines added here; the lines the engine already prints with the browser's message are unchanged by it
+    bindingsNote: (what, facts) => 'WebGPU bindings: ' + what + ' (' + facts.className + '): ' + facts.line.toLowerCase() +
+      ' [browser text lowercased]; later ones of this kind are not printed',
+    // Each report kind (a closed list): its latch key and its line. Any other kind is the 'unknown' kind, with a fixed line
+    bindingsReport: (what, facts, size) => {
+      switch (what) {
+        case 'mapAsync': return ['mapAsync', WebGPU.bindingsNote('mapAsync rejected', facts)];
+        case 'popErrorScope': return ['popErrorScope', WebGPU.bindingsNote('popErrorScope gave an unknown error class', facts)];
+        case 'createBufferMapped':
+          return ['createBufferMapped',
+            WebGPU.bindingsNote('createBuffer (mapped at creation, ' + WebGPU.sizeText(size) + ' bytes) threw', facts)];
+        // a failed creation that was not mapped: the browser-failure stop's first clause, and that the buffer is null
+        case 'createBufferUnmapped':
+          return ['createBufferUnmapped',
+            WebGPU.createBufferBrowserText(size, facts) + '; the buffer is null; later ones of this kind are not printed'];
+        default: return ['unknown', 'WebGPU bindings: a report of an unknown kind; later ones of this kind are not printed'];
+      }
+    },
+    // A report kind's line, as printed
+    bindingsLine: (what, facts, size) => WebGPU.bindingsReport(what, facts, size)[1],
+    // The kinds already reported, by the keys bindingsReport gives (a plain object, looked up as its own properties only)
+    notedKinds: {},
+    // Prints a kind's report line the first time, nothing after that: an answer that repeats every frame (a readback's map)
+    // prints one line, not one per frame. It gates the line only; the engine still gets every answer and its message. It
+    // cannot throw: a report must never change what the engine gets or what the caller returns
+    noteOnce: (what, facts, size) => {
+      try {
+        var report = WebGPU.bindingsReport(what, facts, size);
+        var key = report[0];
+        if (Object.prototype.hasOwnProperty.call(WebGPU.notedKinds, key)) return;
+        err(WebGPU.textOr(report[1], 'WebGPU bindings: a report that could not be built'));
+        WebGPU.notedKinds[key] = true;
+      } catch (e) {
+        // nothing: the line is lost, the answer is not; the next one of this kind tries again
+      }
+    },
+    // A createBuffer exception is classified by whether our side of the call was valid, never by the exception's class (a
+    // browser may throw any class for its own failure). The reason our side was invalid, or null when it was valid. A size
+    // over the device's limit is the browser's refusal, not ours. The catch passes its own values (device, size, mapped) and
+    // calls it once; it reads device.createBuffer once, inside safeRead (upstream's call before it reads it too: if the two
+    // reads differ, this one decides, and nothing throws)
+    createBufferBug: (device, size, mapped) => {
+      var create = (device !== null && device !== undefined) ? WebGPU.safeRead(() => device.createBuffer, undefined) : undefined;
+      return (typeof create !== 'function') ? 'a device handle that names no device'
+        : !(Number.isSafeInteger(size) && size >= 0) ? 'a size the API does not take'
+        : (mapped && size % 4 !== 0) ? 'a size mapped at creation that is not a multiple of 4'
+        : null;
+    },
+    // The rule for a createBuffer exception, given the catch's createBufferBug result and the build (assertions: Emscripten's ASSERTIONS, the setting upstream's bare
+    // assertion in the handler was compiled under; the toolchain links Debug, DebugGame and Development with it, Test and
+    // Shipping without):
+    // - 'bug': our side was invalid; a stop that names why, in every build
+    // - 'mapped': valid and mapped at creation; a line, then NULL, which the engine's mapped-creation helpers take as out of
+    //   memory, in every build (the line carries the browser's name and text before the engine's stop)
+    // - 'unmapped-stop' (with assertions): valid and not mapped; a stop that names what the browser threw
+    // - 'unmapped-null' (without assertions): the same failure; a line, then NULL as upstream
+    // The API reports a failed allocation of a buffer that is not mapped through an error scope, not an exception
+    createBufferOutcome: (bug, mapped, assertions) => bug ? 'bug' : mapped ? 'mapped' : assertions ? 'unmapped-stop' : 'unmapped-null',
+    // The browser's own failure of a valid creation that was not mapped: the stop's text, and the first clause of its line
+    createBufferBrowserText: (size, facts) => 'WebGPU: the browser failed to create a buffer (' + WebGPU.sizeText(size) +
+      ' bytes): createBuffer threw (' + facts.className + '): ' + facts.line.toLowerCase() + ' [browser text lowercased]',
+    // The two stops' texts (bug: the catch's createBufferBug result). Neither matches the page's out-of-memory pattern: the
+    // browser's name and text are lowercased
+    createBufferStopText: (bug, size, mapped, facts) => {
+      return bug
+        ? 'WebGPU: createBuffer was called with ' + bug + ' (' + WebGPU.sizeText(size) + ' bytes' +
+          (mapped ? ', mapped at creation' : '') + "); our bug, not the browser's. It threw (" + facts.className + '): ' +
+          facts.line.toLowerCase() + ' [browser text lowercased]'
+        : WebGPU.createBufferBrowserText(size, facts);
+    },
+    // bindings-lines end
+
     // Note that external users should not depend on any of the internal
     // implementation details in this sub-object, as they are subject to
     // change to support new features or optimizations. Instead, external
@@ -1144,13 +1276,18 @@ var LibraryWebGPU = {
       {{{ runtimeKeepalivePop() }}} // mapAsync rejected
       callUserCallback(() => {
         var sp = stackSave();
-        var messagePtr = stringToUTF8OnStack(ex.message);
-        var status =
-          ex.name === 'AbortError' ? {{{ gpu.MapAsyncStatus.Aborted }}} :
-          ex.name === 'OperationError' ? {{{ gpu.MapAsyncStatus.Error }}} :
-          0;
-        {{{ gpu.makeCheck('status') }}}
+        // UE 5.9 change: a rejection of another kind (another name, or not an Error at all) is a failed map, reported once
+        // (mapAsyncStatus). Upstream threw before answering for a message that is not a string (with ASSERTIONS) or a missing
+        // one (without), and gave the rest status 0, which failed an assertion or completed the map as Success. Nothing here throws before the
+        // engine's answer (the reads are safe, noteOnce cannot throw) except a message too long for the stack, as upstream;
+        // the report line comes first
+        var facts = WebGPU.exceptionFacts(ex);
+        var messagePtr = stringToUTF8OnStack(facts.message);
+        var answer = WebGPU.mapAsyncStatus(facts);
+        var status = (answer === 'aborted') ? {{{ gpu.MapAsyncStatus.Aborted }}} : {{{ gpu.MapAsyncStatus.Error }}};
+        if (answer === 'unexpected') WebGPU.noteOnce('mapAsync', facts);
         _emwgpuOnMapAsyncCompleted(futureId, status, {{{ gpu.passAsPointer('messagePtr') }}});
+        stackRestore(sp);   // UE 5.9 change: the message's stack bytes were never given back (upstream has the same leak)
         delete WebGPU.Internals.bufferOnUnmaps[bufferPtr];
       });
     }));
@@ -1649,13 +1786,21 @@ var LibraryWebGPU = {
     try {
       buffer = device.createBuffer(desc);
     } catch (ex) {
-      // The only exception should be RangeError if mapping at creation ran out of memory.
-      {{{ gpu.makeCheck('ex instanceof RangeError') }}}
-      {{{ gpu.makeCheck('mappedAtCreation') }}}
+      // UE 5.9 change: routed by createBufferOutcome (the rule is stated there), never by the exception's class; the build
+      // reaches it here, from the setting upstream's assertion in this handler was compiled under
+      var assertions = false;
 #if ASSERTIONS
-      err('createBuffer threw:', ex);
+      assertions = true;
 #endif
-      return false;
+      var size = desc["size"];
+      var facts = WebGPU.exceptionFacts(ex);
+      var bug = WebGPU.createBufferBug(device, size, mappedAtCreation);
+      var outcome = WebGPU.createBufferOutcome(bug, mappedAtCreation, assertions);
+      if (outcome === 'mapped' || outcome === 'unmapped-null') {
+        WebGPU.noteOnce(outcome === 'mapped' ? 'createBufferMapped' : 'createBufferUnmapped', facts, size);
+        return false;
+      }
+      abort(WebGPU.createBufferStopText(bug, size, mappedAtCreation, facts));
     }
     WebGPU.Internals.jsObjectInsert(bufferPtr, buffer);
     if (mappedAtCreation) {
@@ -1988,16 +2133,18 @@ var LibraryWebGPU = {
     WebGPU.Internals.futureInsert(futureId, device.popErrorScope().then((gpuError) => {
       {{{ runtimeKeepalivePop() }}} // popErrorScope fulfilled
       callUserCallback(() => {
+        // UE 5.9 change: the error's name and message are read once, safely (an error of an unknown class may have none);
+        // upstream read gpuError.message
+        var facts = gpuError ? WebGPU.exceptionFacts(gpuError) : null;
         var type = {{{ gpu.ErrorType.Unknown }}};
         if (!gpuError) type = {{{ gpu.ErrorType.NoError }}};
         else if (gpuError instanceof GPUValidationError) type = {{{ gpu.ErrorType.Validation }}};
         else if (gpuError instanceof GPUOutOfMemoryError) type = {{{ gpu.ErrorType.OutOfMemory }}};
         else if (gpuError instanceof GPUInternalError) type = {{{ gpu.ErrorType.Internal }}};
-#if ASSERTIONS
-        else assert(false);
-#endif
+        // UE 5.9 change: an error of another class is Unknown, reported once (it failed a bare assertion with ASSERTIONS)
+        else WebGPU.noteOnce('popErrorScope', facts);
         var sp = stackSave();
-        var messagePtr = gpuError ? stringToUTF8OnStack(gpuError.message) : 0;
+        var messagePtr = facts ? stringToUTF8OnStack(facts.message) : 0;
         _emwgpuOnPopErrorScopeCompleted(futureId,
           {{{ gpu.PopErrorScopeStatus.Success }}}, type,
           {{{ gpu.passAsPointer('messagePtr') }}});
@@ -2007,7 +2154,8 @@ var LibraryWebGPU = {
       {{{ runtimeKeepalivePop() }}} // popErrorScope rejected
       callUserCallback(() => {
         var sp = stackSave();
-        var messagePtr = stringToUTF8OnStack(ex.message);
+        // UE 5.9 change: the message is read once, safely (a rejection may not be an Error)
+        var messagePtr = stringToUTF8OnStack(WebGPU.exceptionFacts(ex).message);
         _emwgpuOnPopErrorScopeCompleted(futureId,
           {{{ gpu.PopErrorScopeStatus.Success }}}, {{{ gpu.ErrorType.Unknown }}},
           {{{ gpu.passAsPointer('messagePtr') }}});
