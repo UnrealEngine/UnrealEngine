@@ -19,6 +19,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ClearQuad.h"
 #include "AmbientLightingVolumeRendering.h"
+#include "ShaderPlatformCachedIniValue.h"
 
 TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
 	TEXT("r.Mobile.DiffuseFromCapture"),
@@ -87,6 +88,29 @@ static FAutoConsoleVariableRef CVarMobileUseLightStencilCulling(
 	TEXT("Whether to use stencil to cull local lights. 0 is off (default), 1 is on"),
 	ECVF_RenderThreadSafe
 );
+
+static TAutoConsoleVariable<bool> CVarMobileDeferredLightingCameraInsideLightDepthTest(
+	TEXT("r.Mobile.DeferredLighting.CameraInsideLightDepthTest"),
+	false,
+	TEXT("Whether mobile deferred shading depth-tests the back faces of a local light's geometry when the camera is inside (or close to\n")
+	TEXT("inside) it, and in ortho views, where every local light draws its back faces: they are drawn with a farther-or-equal depth\n")
+	TEXT("test, so only the scene in front of the geometry's far side runs the light's pixel shader. Otherwise they are drawn with no\n")
+	TEXT("depth test, and every pixel they cover that passes the stencil test runs it. The lit pixels are the same: the geometry bounds\n")
+	TEXT("the light's influence, as the depth test of its front faces when the camera is outside relies on too. Light stencil culling\n")
+	TEXT("(r.Mobile.UseLightStencilCulling) depth-tests the back faces this way for every light already. Not modifiable at runtime, as\n")
+	TEXT("the light pipelines that PSO precaching collects follow it; recorded PSO caches and pipeline prewarm lists keep the light\n")
+	TEXT("pipelines of the value they were recorded with.\n")
+	TEXT("Default = false."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+// Read per shader platform, like r.Mobile.ExtendedGBuffer: the light passes ask with the view's platform and the local light material
+// PSO precache with the material's; both are GMaxRHIShaderPlatform in a cooked game (PSO precaching is off in editor builds)
+static bool UseCameraInsideLightDepthTest(const FStaticShaderPlatform ShaderPlatform)
+{
+	static FShaderPlatformCachedIniValue<bool> CameraInsideLightDepthTestIniValue(CVarMobileDeferredLightingCameraInsideLightDepthTest.AsVariable());
+	return CameraInsideLightDepthTestIniValue.Get(ShaderPlatform);
+}
 
 int32 GMobileIgnoreDeferredShadingSkyLightChannels = 0;
 static FAutoConsoleVariableRef CVarMobileIgnoreDeferredShadingSkyLightChannels(
@@ -894,7 +918,7 @@ static int RenderDirectionalLights(
 }
 
 template<uint32 LightingChannel, bool bEnableShadingModelSupport>
-static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry)
+static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, bool bCameraInsideLightDepthTest)
 {
 	if (GMobileUseLightStencilCulling != 0)
 	{
@@ -913,13 +937,25 @@ static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializ
 	{
 		if (bCameraInsideLightGeometry)
 		{
-			// Render backfaces with depth tests disabled since the camera is inside (or close to inside) the light geometry
+			// Render backfaces since the camera is inside (or close to inside) the light geometry: with depth tests disabled, or with a
+			// farther-or-equal depth test, which shades only the scene in front of the geometry's far side (as with light stencil culling)
 			GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-				false, CF_Always,
-				true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
-				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-				GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
+			if (bCameraInsideLightDepthTest)
+			{
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+					false, CF_DepthFartherOrEqual,
+					true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+					false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+					GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
+			}
+			else
+			{
+				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+					false, CF_Always,
+					true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+					false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+					GET_STENCIL_MOBILE_SM_MASK(0xff) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
+			}
 		}
 		else
 		{
@@ -935,32 +971,32 @@ static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializ
 }
 
 template <bool bEnableShadingModelSupport>
-static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, uint32 LightingChannel)
+static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, bool bCameraInsideLightDepthTest, uint32 LightingChannel)
 {
 	// TODO: support multi-channel lights?
 	switch (LightingChannel)
 	{
 	default:
-		SetLocalLightRasterizerAndDepthState<0, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<0, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest);
 		break;
 	case 1:
-		SetLocalLightRasterizerAndDepthState<1, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<1, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest);
 		break;
 	case 2:
-		SetLocalLightRasterizerAndDepthState<2, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry);
+		SetLocalLightRasterizerAndDepthState<2, bEnableShadingModelSupport>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest);
 		break;
 	}
 }
 
-static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, uint32 LightingChannel, bool bEnableShadingModelSupport)
+static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, bool bReverseCulling, bool bCameraInsideLightGeometry, bool bCameraInsideLightDepthTest, uint32 LightingChannel, bool bEnableShadingModelSupport)
 {
 	if (bEnableShadingModelSupport)
 	{
-		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
+		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest, LightingChannel);
 	}
 	else
 	{
-		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
+		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest, LightingChannel);
 	}
 }
 
@@ -972,14 +1008,15 @@ static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializ
 			// Always draw backfaces in ortho
 			//@todo - accurate ortho camera / light intersection
 			|| !View.IsPerspectiveProjection());
+	const bool bCameraInsideLightDepthTest = UseCameraInsideLightDepthTest(View.GetShaderPlatform());
 
 	if (bEnableShadingModelSupport)
 	{
-		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
+		SetLocalLightRasterizerAndDepthState<true>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest, LightingChannel);
 	}
 	else
 	{
-		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
+		SetLocalLightRasterizerAndDepthState<false>(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, bCameraInsideLightDepthTest, LightingChannel);
 	}
 }
 
@@ -1535,7 +1572,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 			GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, LightingChannel, bEnableShadingModelSupport);
+			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, bReverseCulling, bCameraInsideLightGeometry, UseCameraInsideLightDepthTest(Material.GetShaderPlatform()), LightingChannel, bEnableShadingModelSupport);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RHIVertexShader;
