@@ -97,6 +97,19 @@ namespace UnrealBuildTool
 			return null;
 		}
 
+		/// <summary>
+		/// The LLVM version the Clang this toolchain compiles with is based on: clang-cl's or Intel's compiler's on Windows; on Apple, the
+		/// version Apple_SDK.json maps the installed Xcode to (UBT's convention for ClangToolChainInfo.ClangVersion). May ask the compiler,
+		/// so call it only when needed. A toolchain that wraps one whose compiler parses the arguments (PVS-Studio) forwards the call.
+		/// It reports the main compiler only: an Apple build's portable toolchain (PortableToolchain.ClangPath) is not asked, and
+		/// Intel's compiler without ld.lld.exe reports Windows_SDK.json's minimum. A toolchain that cannot ask its compiler throws.
+		/// </summary>
+		/// <returns>The version, or null when this toolchain does not compile with Clang</returns>
+		public virtual Version? GetClangVersion()
+		{
+			return null;
+		}
+
 		public virtual FileItem? CopyDebuggerVisualizer(FileItem SourceFile, DirectoryReference IntermediateDirectory, IActionGraphBuilder Graph)
 		{
 			return null;

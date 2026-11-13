@@ -11,6 +11,17 @@ namespace UnrealBuildTool.Tests
 	public class TargetRulesTests
 	{
 		[TestMethod]
+		public void TestNoStaticDestructorsClangVersion()
+		{
+			// -fc++-static-destructors=thread-local is in the first LLVM 20 release; 20.0.x are main-branch snapshots
+			Assert.IsFalse(UEBuildTarget.SupportsNoStaticDestructors(null));
+			Assert.IsFalse(UEBuildTarget.SupportsNoStaticDestructors(new System.Version(19, 1, 7)));
+			Assert.IsFalse(UEBuildTarget.SupportsNoStaticDestructors(new System.Version(20, 0, 9)));
+			Assert.IsTrue(UEBuildTarget.SupportsNoStaticDestructors(new System.Version(20, 1, 0)));
+			Assert.IsTrue(UEBuildTarget.SupportsNoStaticDestructors(new System.Version(23, 1, 4)));
+		}
+
+		[TestMethod]
 		public void TestTargetRequiresUniqueEnvironmentFirstOrder()
 		{
 			DirectoryReference testStubsDirectory = TestDirs.Stubs;

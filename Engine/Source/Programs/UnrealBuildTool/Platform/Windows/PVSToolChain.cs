@@ -618,6 +618,9 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
+		public override Version? GetClangVersion() => InnerToolChain.GetClangVersion();
+
+		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
 		{
 			InnerToolChain.GetVersionInfo(Lines);
