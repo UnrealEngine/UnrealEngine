@@ -466,26 +466,23 @@ bool UCommonSessionSubsystem::CanHostOnlineMode(ECommonSessionOnlineMode OnlineM
 		return true;
 	}
 
-	// LAN and online hosts listen on the game port (or one of the next ports, as the net driver does when it is taken); probe
-	// once, since it does not change at run time
+	// Asks only whether the platform can listen at all, on a port the OS picks, so busy game ports and the net driver's own
+	// choice of transport don't matter. A stream socket, since a web browser binds datagram sockets (relayed) but has no
+	// stream sockets
 	static const bool bCanListen = []()
 	{
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-		if (SocketSubsystem == nullptr)
+		FUniqueSocket Socket = (SocketSubsystem != nullptr) ? SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("CommonSessionListenProbe"), false) : FUniqueSocket();
+		bool bListened = false;
+		if (Socket.IsValid())
 		{
-			return false;
+			TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+			Address->SetAnyAddress();
+			Address->SetPort(0);
+			bListened = Socket->Bind(*Address) && Socket->Listen(1);
 		}
-		FUniqueSocket Socket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("CommonSessionListenProbe"), false);
-		if (!Socket.IsValid())
-		{
-			return false;
-		}
-		TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
-		Address->SetAnyAddress();
-		Address->SetPort(FURL::UrlConfig.DefaultPort);
-		const bool bBound = SocketSubsystem->BindNextPort(Socket.Get(), *Address, 16, 1) != 0;
-		UE_LOG(LogCommonSession, Log, TEXT("Listening on the game port %s on this platform"), bBound ? TEXT("is available") : TEXT("is unavailable: LAN and online sessions cannot be hosted"));
-		return bBound;
+		UE_LOG(LogCommonSession, Log, TEXT("Listening sockets %s on this platform"), bListened ? TEXT("are available") : TEXT("are unavailable: LAN and online sessions cannot be hosted"));
+		return bListened;
 	}();
 	return bCanListen;
 }
@@ -977,11 +974,20 @@ void UCommonSessionSubsystem::QuickPlaySession(APlayerController* JoiningOrHosti
 		return;
 	}
 
-	// Quick play searches first and hosts only when nothing is found; HostSession checks hosting itself
+	// Quick play searches first and hosts only when nothing is found, so it needs both. Check hosting before searching: the
+	// LAN search binds a listening beacon socket too, and a failed quick play search reports no create or join completion
 	if (!CanJoinOnlineMode(HostRequest->OnlineMode))
 	{
 		UE_LOG(LogCommonSession, Warning, TEXT("QuickPlaySession: this platform cannot find sessions of the requested mode (no datagram network sockets)"));
 		SetCreateSessionError(NSLOCTEXT("NetworkErrors", "OnlineModeUnfindable", "This platform cannot find LAN or online games: it has no datagram network sockets."));
+		OnCreateSessionComplete(NAME_None, false);
+		return;
+	}
+
+	if (!CanHostOnlineMode(HostRequest->OnlineMode))
+	{
+		UE_LOG(LogCommonSession, Warning, TEXT("QuickPlaySession: this platform cannot host sessions of the requested mode (no listening network sockets)"));
+		SetCreateSessionError(NSLOCTEXT("NetworkErrors", "OnlineModeUnsupported", "This platform cannot host LAN or online games: it has no listening network sockets."));
 		OnCreateSessionComplete(NAME_None, false);
 		return;
 	}
