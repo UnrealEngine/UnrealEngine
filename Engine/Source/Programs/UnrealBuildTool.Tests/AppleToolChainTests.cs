@@ -28,11 +28,11 @@ public class AppleToolChainTests
 	{
 		UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatformOrMakeTemp<ApplePlatformSDK>("Apple");
 		Assert.IsNotNull(sdk);
-		Tuple<Version, Version>[] mapping = sdk.GetVersionNumberRangeArrayFromConfig("AppleVersionToLLVMVersions").
-			Select(x => new Tuple<Version, Version>(new Version(x.Min.ToString()), new Version(x.Max.ToString()))).ToArray();
+		Tuple<Version, Version>[] mapping = [.. sdk.GetVersionNumberRangeArrayFromConfig("AppleVersionToLLVMVersions").
+			Select(x => new Tuple<Version, Version>(new Version(x.Min.ToString()), new Version(x.Max.ToString())))];
 		Assert.AreNotEqual(0, mapping.Length, "Apple_SDK.json has no AppleVersionToLLVMVersions");
 
-		Version appleVersion = new Version(ApplePlatformSDK.NormalizeXcodeVersion(xcodeVersion)!);
+		Version appleVersion = new(ApplePlatformSDK.NormalizeXcodeVersion(xcodeVersion)!);
 		Assert.AreEqual(new Version(expectedLLVMVersion), AppleToolChain.MapAppleVersionToLLVMVersion(appleVersion, mapping), $"Xcode {xcodeVersion}");
 	}
 
