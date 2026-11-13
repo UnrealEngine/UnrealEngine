@@ -3,7 +3,6 @@
 using AutomationTool;
 using EpicGames.Core;
 using Microsoft.Build.Framework;
-using OpenQA.Selenium;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

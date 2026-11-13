@@ -2,12 +2,6 @@
 using AutomationTool;
 using EpicGames.Core;
 using Newtonsoft.Json;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Appium;
-using OpenQA.Selenium.Appium.Enums;
-using OpenQA.Selenium.Appium.iOS;
-using OpenQA.Selenium.Appium.Service;
-using OpenQA.Selenium.Support.UI;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -123,26 +117,27 @@ namespace Gauntlet
 			/// tunnel rather than classic usbmuxd. On the legacy (non-devicectl) path, Appium still manages
 			/// WDA's build/launch itself as before.
 			/// </summary>
-			public AppiumOptions GetCapabilities(string UUID, string PackageName, string DeviceIPAddress, string OSVersion)
+			internal AppiumCapabilities GetCapabilities(string UUID, string PackageName, string DeviceIPAddress, string OSVersion)
 			{
-				AppiumOptions Capabilities = new AppiumOptions();
-				Capabilities.PlatformName = "iOS";
-				Capabilities.AutomationName = AutomationName;
-				Capabilities.AddAdditionalAppiumOption("udid", UUID);
-				Capabilities.AddAdditionalAppiumOption("bundleId", PackageName);
-				Capabilities.AddAdditionalAppiumOption("autoAcceptAlerts", true);
-				Capabilities.AddAdditionalAppiumOption("defaultAlertAction", "accept");
-				Capabilities.AddAdditionalAppiumOption("xcodeOrgId", OrgId);
-				Capabilities.AddAdditionalAppiumOption("xcodeSigningId", SigningId);
-				Capabilities.AddAdditionalAppiumOption("autoLaunch", false);
+				AppiumCapabilities Capabilities = new()
+				{
+					AutomationName = AutomationName,
+					Udid = UUID,
+					BundleId = PackageName,
+					AutoAcceptAlerts = true,
+					DefaultAlertAction = "accept",
+					XcodeOrgId = OrgId,
+					XcodeSigningId = SigningId,
+					AutoLaunch = false,
+				};
 
 				if (TargetDeviceIOS.UseDeviceCtl)
 				{
-					Capabilities.AddAdditionalAppiumOption("skipLogCapture", true);
+					Capabilities = Capabilities with { SkipLogCapture = true };
 
 					if (!string.IsNullOrEmpty(DeviceIPAddress))
 					{
-						Capabilities.AddAdditionalAppiumOption("webDriverAgentUrl", $"http://{DeviceIPAddress}:{WdaPort}");
+						Capabilities = Capabilities with { WebDriverAgentUrl = new Uri($"http://{DeviceIPAddress}:{WdaPort}") };
 					}
 					else
 					{
@@ -151,9 +146,7 @@ namespace Gauntlet
 				}
 				else
 				{
-					Capabilities.AddAdditionalAppiumOption("usePreinstalledWDA", true);
-					Capabilities.AddAdditionalAppiumOption("updatedWDABundleId", WdaBundleId);
-					Capabilities.AddAdditionalAppiumOption("wdaLaunchTimeout", WdaLaunchTimeoutMs);
+					Capabilities = Capabilities with { UsePreinstalledWda = true, UpdatedWdaBundleId = WdaBundleId, WdaLaunchTimeout = WdaLaunchTimeoutMs };
 				}
 
 				// Needed even with webDriverAgentUrl set: without it, Appium falls back to auto-detecting
@@ -161,12 +154,12 @@ namespace Gauntlet
 				// devicectl/RemotePairing-only devices ("Could not find the expected device").
 				if (!string.IsNullOrEmpty(OSVersion))
 				{
-					Capabilities.PlatformVersion = OSVersion;
+					Capabilities = Capabilities with { PlatformVersion = OSVersion };
 				}
 
 				if (Log.Level == LogLevel.Verbose)
 				{
-					Capabilities.AddAdditionalAppiumOption("showXcodeLog", true);
+					Capabilities = Capabilities with { ShowXcodeLog = true };
 				}
 
 				return Capabilities;
@@ -205,12 +198,12 @@ namespace Gauntlet
 		/// <summary>
 		/// Driver handle
 		/// </summary>
-		private IOSDriver Driver = null;
+		private AppiumSession Driver = null;
 
 		/// <summary>
 		/// Server handle
 		/// </summary>
-		private AppiumLocalService Server = null;
+		private AppiumServer Server = null;
 
 		private Thread MonitorThread = null;
 
@@ -438,23 +431,13 @@ namespace Gauntlet
 
 						// Start Appium Server
 						Log.Info("Starting Appium server for device {0} (attempt {1}/{2})", UUID, attemptCount, MaxRetries);
-						AppiumServiceBuilder ServerBuilder = new AppiumServiceBuilder()
-							.UsingAnyFreePort()
-							.WithIPAddress("127.0.0.1")
-							.WithEnvironment(new Dictionary<string, string> { { "APPIUM_XCUITEST_PREFER_DEVICECTL", "1" } });
-
-						if (!string.IsNullOrEmpty(AppiumConfig.AppiumLocation) && FileExists(AppiumConfig.AppiumLocation))
-						{
-							ServerBuilder.WithAppiumJS(new System.IO.FileInfo(AppiumConfig.AppiumLocation));
-						}
-
-						Server = ServerBuilder.Build();
-						Server.Start();
+						string AppiumJs = !string.IsNullOrEmpty(AppiumConfig.AppiumLocation) && FileExists(AppiumConfig.AppiumLocation) ? AppiumConfig.AppiumLocation : null;
+						Server = new AppiumServer(AppiumJs, new Dictionary<string, string> { { "APPIUM_XCUITEST_PREFER_DEVICECTL", "1" } });
 						Log.Verbose("Appium server started successfully");
 
 						// Create Webdriver instance
 						Log.Info("Creating WebDriver for device {0} (attempt {1}/{2})", UUID, attemptCount, MaxRetries);
-						Driver = new IOSDriver(Server, AppiumConfig.GetCapabilities(UUID, PackageName, DeviceIPAddress, OSVersion));
+						Driver = new AppiumSession(Server.Url, AppiumConfig.GetCapabilities(UUID, PackageName, DeviceIPAddress, OSVersion));
 						Log.Info("Successfully created WebDriver for device {0}", UUID);
 						break; // Success - exit retry loop
 					}
@@ -631,21 +614,21 @@ namespace Gauntlet
 		public bool CheckAppInForeground(string appID, int retries = 5)
 		{
 			bool bInForeground = false;
-			var appState = Driver.GetAppState(appID);
+			AppiumAppState appState = Driver.QueryAppState(appID);
 
 			switch (appState)
 			{
-				case AppState.RunningInForeground:
+				case AppiumAppState.RunningInForeground:
 					bInForeground = true;
 					Log.Verbose("{0} app in Foreground", appID);
 					break;
-				case AppState.RunningInBackground:
+				case AppiumAppState.RunningInBackground:
 					Log.Verbose("{0} app in Background", appID);
 					break;
-				case AppState.RunningInBackgroundOrSuspended:
+				case AppiumAppState.RunningInBackgroundOrSuspended:
 					Log.Verbose("{0} app in Background or Suspended", appID);
 					break;
-				case AppState.NotRunning:
+				case AppiumAppState.NotRunning:
 					Log.Verbose("{0} app not running", appID);
 					break;
 			}
@@ -665,12 +648,13 @@ namespace Gauntlet
 		/// </summary>
 		private void CheckAndDismissAlert(string ScreenshotDirectory)
 		{
-			IAlert FoundAlert = null;
+			bool bFoundAlert = false;
 			try
 			{
-				FoundAlert = Driver.SwitchTo().Alert();
+				Driver.GetAlertText();
+				bFoundAlert = true;
 			}
-			catch (NoAlertPresentException)
+			catch (AppiumException Ex) when (Ex.Error == AppiumException.NoSuchAlert)
 			{
 				// No in-app alert present
 			}
@@ -681,7 +665,7 @@ namespace Gauntlet
 
 			try
 			{
-				if (FoundAlert != null)
+				if (bFoundAlert)
 				{
 					Log.Info("Found Alert, trying to dismiss");
 
@@ -697,7 +681,7 @@ namespace Gauntlet
 
 							string FileName = $"alert-{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
 							string FilePath = Path.Combine(ScreenshotDirectory, FileName);
-							(Driver as ITakesScreenshot).GetScreenshot().SaveAsFile(FilePath);
+							File.WriteAllBytes(FilePath, Driver.GetScreenshotPng());
 							Log.Info("Saved alert screenshot to: {0}", FilePath);
 						}
 					}
@@ -713,18 +697,18 @@ namespace Gauntlet
 					{
 						try
 						{
-							IWebElement AllowButton = Driver.FindElement(By.XPath("//XCUIElementTypeButton[@name='Allow']"));
+							string AllowButton = Driver.FindElement("//XCUIElementTypeButton[@name='Allow']");
 							Log.Info("Found Allow Button, clicking (attempt {0})", Attempt + 1);
-							AllowButton.Click();
+							Driver.Click(AllowButton);
 							bClicked = true;
 							Log.Info("Successfully clicked Allow button");
 						}
-						catch (NoSuchElementException)
+						catch (AppiumException Ex) when (Ex.Error == AppiumException.NoSuchElement)
 						{
 							Log.Info("Allow button not found on attempt {0}", Attempt + 1);
 							break; // Button doesn't exist, don't retry
 						}
-						catch (StaleElementReferenceException)
+						catch (AppiumException Ex) when (Ex.Error == AppiumException.StaleElementReference)
 						{
 							Log.Verbose("Button became stale on attempt {0}, retrying...", Attempt + 1);
 							Thread.Sleep(100); // Brief delay before retry
@@ -742,7 +726,7 @@ namespace Gauntlet
 					}
 				}
 			}
-			catch (UnhandledAlertException)
+			catch (AppiumException Ex) when (Ex.Error == AppiumException.UnexpectedAlertOpen)
 			{
 				// Alert handling already in progress
 			}
@@ -762,9 +746,7 @@ namespace Gauntlet
 			{
 				// Look for the Allow button used by iOS permission prompts.
 				// This catches popups (e.g. Local Network privacy) that aren't surfaced as system alerts but are view elements.
-				IReadOnlyCollection<IWebElement> PopupButtons = Driver.FindElements(By.XPath(
-					"//XCUIElementTypeButton[@name='Allow']"
-				));
+				IReadOnlyList<string> PopupButtons = Driver.FindElements("//XCUIElementTypeButton[@name='Allow']");
 
 				if (PopupButtons.Count >= 1)
 				{
@@ -777,7 +759,7 @@ namespace Gauntlet
 						{
 							string FileName = $"popup-{DateTime.Now.ToString("yy-MM-dd-HH-mm-ss-ff")}.png";
 							string FilePath = Path.Combine(ScreenshotDirectory, FileName);
-							(Driver as ITakesScreenshot).GetScreenshot().SaveAsFile(FilePath);
+							File.WriteAllBytes(FilePath, Driver.GetScreenshotPng());
 							Log.Info("Saved popup screenshot to: {0}", FilePath);
 						}
 					}
@@ -786,16 +768,16 @@ namespace Gauntlet
 						Log.Verbose("Failed to capture popup screenshot: {0}", Ex.Message);
 					}
 
-					foreach (IWebElement Button in PopupButtons)
+					foreach (string Button in PopupButtons)
 					{
-						string ButtonName = Button.GetAttribute("name");
+						string ButtonName = Driver.GetAttribute(Button, "name");
 						if (!string.IsNullOrEmpty(ButtonName))
 						{
 							string TrimmedName = ButtonName.Trim();
 							if (TrimmedName.Equals("Allow", StringComparison.OrdinalIgnoreCase))
 							{
 								Log.Info("Clicking accept button on popup: {0}", ButtonName);
-								Button.Click();
+								Driver.Click(Button);
 								if (!string.IsNullOrEmpty(PackageName))
 								{
 									Thread.Sleep(300);
@@ -848,7 +830,7 @@ namespace Gauntlet
 			{
 				try
 				{
-					(Driver as ITakesScreenshot).GetScreenshot().SaveAsFile(FilePath);
+					File.WriteAllBytes(FilePath, Driver.GetScreenshotPng());
 					Log.Verbose("Saved screenshot to: {ScreenshotFile}", FilePath);
 					break; // Success - exit retry loop
 				}
