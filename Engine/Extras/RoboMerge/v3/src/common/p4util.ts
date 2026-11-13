@@ -137,6 +137,10 @@ async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: Perforc
 		}
 	}
 
+	// RoboMerge never leaves files in a default changelist, but a merge integrates into it before making its own
+	// and a crash in between could
+	await p4.revertDefault(workspace, edgeServerAddress)
+
 	logger.info(`Resetting workspace ${workspace.name} to revision 0`)
 	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
 }

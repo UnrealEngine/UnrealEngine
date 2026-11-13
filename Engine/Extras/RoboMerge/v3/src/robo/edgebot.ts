@@ -797,8 +797,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	}
 
 	// Reclaim stranded pending changelists on this edge's client -- the cause of an
-	// 'already integrated in pending changelist' collision. Revert+delete each (other
-	// than our own current attempt CL, cleaned up separately) so the merge can re-run
+	// 'already integrated in pending changelist' collision. Revert+delete each (the merge
+	// has no changelist of its own yet; its files are in the default one) so it can re-run
 	// cleanly next tick, and record each to the admin collision audit so the swallow is
 	// visible and investigable. Best-effort; never throws.
 	private async reclaimStrandedIntegrationCls(pending: PendingChange, edgeServerAddress?: string) {
@@ -815,9 +815,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return
 		}
 		for (const cl of strandedCls) {
-			if (cl.change === pending.newCl) {
-				continue // our own just-created attempt CL; cleaned up by the caller
-			}
 			let fileCount = -1
 			try {
 				fileCount = (await this.p4.opened(workspace, cl.change)).length
@@ -863,8 +860,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		const edgeServerAddress = info.edgeServerToHostShelf && info.edgeServerToHostShelf.address
 
-		// create a new CL
-		const changenum = await this.p4.new_cl(info.targetWorkspace, desc, undefined, edgeServerAddress)
+		// Integrate into the default changelist, and make the merge's own changelist only if that opened files:
+		// a third or so of merges have nothing to integrate. Whatever fails after the integrate reverts the
+		// default changelist, so nothing is left there.
+		let changenum = 0
 
 		try {
 			// try to integrate
@@ -891,7 +890,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			this.currentIntegrationStartTimestamp = Date.now()
 			await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {changelist: changenum, edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
+			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
+			if (mode === 'integrated') {
+				// exactly what the integrate opened: change -i refuses a file that isn't open
+				const opened = new Set((results as {depotFile?: string}[]).map(r => r.depotFile).filter((f): f is string => !!f))
+				changenum = await this.p4.new_cl(info.targetWorkspace, desc, [...opened], edgeServerAddress)
+			}
 
 			const pending: PendingChange = {change: info, action: target, newCl: changenum}
 
@@ -928,8 +932,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			if (mode === 'integration_already_in_progress') {
 				if (!RoboArgs.disableIntegrationCollisionSwallow) {
 					await this.reclaimStrandedIntegrationCls(pending, edgeServerAddress)
-					// abandon our own (empty) attempt CL; the change re-integrates next tick
-					await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
+					// the change re-integrates next tick
+					await this.p4.revertDefault(info.targetWorkspace, edgeServerAddress)
 					return new EdgeIntegrationDetails('skipped')
 				}
 				// Swallow disabled: fall through to the block path below, but still capture
@@ -940,6 +944,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			// A request already merged this CL, e.g. a resolver's shelf for a move p4 won't integrate
 			if (this.blockageMerged && this.blockageMerged.cl === info.cl) {
+				await this.p4.revertDefault(info.targetWorkspace, edgeServerAddress)
 				return await this.SkipIntegration(pending, edgeServerAddress,
 					`CL ${info.cl} was already merged to ${this.targetBranch.name} by ${this.blockageMerged.by}`, 'already_integrated')
 			}
@@ -959,11 +964,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				failure  = { kind: 'Integration error', description }
 			}
 
-			// Revert attempt
-			if (pending.newCl > 0) {
-				await this.p4.revertAndDelete(info.targetWorkspace, pending.newCl, edgeServerAddress)
-				pending.newCl = -1
-			}
+			// Revert attempt: the integrate may have opened some files, e.g. all but one exclusively opened elsewhere
+			await this.p4.revertDefault(info.targetWorkspace, edgeServerAddress)
+			pending.newCl = -1
 			
 			const autoUnlocking = !pending.change.userRequest && !afterAutoUnlock && this.autoUnlockAllowed(exclusiveFiles)
 
@@ -983,9 +986,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 		catch (err) {
-			this.edgeBotLogger.printException(err, sanitizeError(`Integration of CL ${to_integrate} to ${this.targetBranch.name} threw after opening CL ${changenum}; reverting so it cannot strand and wedge the edge`))
-			await this.logPendingClDiagnostic(info.targetWorkspace, this.p4, `after integrate threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum})`)
+			this.edgeBotLogger.printException(err, sanitizeError(`Integration of CL ${to_integrate} to ${this.targetBranch.name} threw${changenum > 0 ? ` after opening CL ${changenum}` : ''}; reverting so it cannot strand and wedge the edge`))
+			await this.logPendingClDiagnostic(info.targetWorkspace, this.p4, `after integrate threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum || 'not made'})`)
 			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
+			await this.p4.revertDefault(info.targetWorkspace, edgeServerAddress).catch(revertErr =>
+				this.edgeBotLogger.printException(revertErr, 'Failed to revert the default changelist after an error'))
 			throw err
 		}
 

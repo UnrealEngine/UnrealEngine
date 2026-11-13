@@ -360,7 +360,7 @@ export interface EditChangeOpts {
 export interface IntegrateOpts {
 	edgeServerAddress?: string
 	nullMerge?: boolean
-	changelist?: number	// destination CL the opened files go into; omit for a preview (-n opens nothing)
+	changelist?: number	// destination CL the opened files go into; omit for the default changelist or a preview (-n opens nothing)
 	maxFiles?: number	// -m: stop after this many files (with preview, a cheap "does anything map" probe)
 	preview?: boolean	// -n: report what would integrate without opening files
 	virtual?: boolean       // -v: do the integrate as virtual
@@ -1637,7 +1637,7 @@ export class PerforceContext {
 					return ["integration_already_in_progress", []];
 				}
 				const wsName = coercePerforceWorkspace(roboWorkspace)?.name || String(roboWorkspace)
-				this.logger.warn(sanitizeError(`integrate hit 'already integrated in pending changelist' for CL ${opts.changelist} on client ${wsName} -- a prior integration is still open on this client (likely a stranded changelist). p4 output: ${('' + output).trim()}`))
+				this.logger.warn(sanitizeError(`integrate hit 'already integrated in pending changelist' for CL ${source.changelist} on client ${wsName} -- a prior integration is still open on this client (likely a stranded changelist). p4 output: ${('' + output).trim()}`))
 				return ["integration_already_in_progress", []];
 			}
 			else if (output.match(/No file\(s\) at that changelist number\.\n/)) {
@@ -2003,6 +2003,13 @@ export class PerforceContext {
 		const workspace = coercePerforceWorkspace(roboWorkspace);
 		const path = workspace && workspace.name ? `//${workspace.name}/...` : ''
 		return this._revert(roboWorkspace, ['revert', ...(opts || []), '-c', changelist.toString(), path], edgeServerAddress)
+	}
+
+	// Reverts whatever is open in the workspace's default changelist
+	revertDefault(roboWorkspace: RoboWorkspace, edgeServerAddress?: string) {
+		const workspace = coercePerforceWorkspace(roboWorkspace);
+		const path = workspace && workspace.name ? `//${workspace.name}/...` : ''
+		return this._revert(roboWorkspace, ['revert', '-c', 'default', path], edgeServerAddress)
 	}
 
 	revertAndDelete(roboWorkspace: string, cl: number, edgeServerAddress?: string) {

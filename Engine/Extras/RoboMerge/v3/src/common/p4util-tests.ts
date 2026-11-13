@@ -141,6 +141,20 @@ export async function runTests(parentLogger: ContextualLogger) {
 	deleted = await deleteWith([async () => { throw [new Error('P4 Error: connect failed'), 'connect failed\n'] }])
 	expect('any other failure is passed on', !!deleted.err, deleted)
 
+	// revertDefault: only the workspace's default changelist, and nothing open there is not an error
+	{
+		const commands: string[][] = []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4._execP4 = async (_ws: any, args: string[]) => {
+			commands.push(args)
+			throw [new Error('P4 Error'), '//ws/... - file(s) not opened on this client.\n']
+		}
+		let threw = false
+		await p4.revertDefault({name: 'ws', directory: '.'}).catch(() => { threw = true })
+		expect('revertDefault reverts the default changelist of the workspace, and nothing open is fine',
+			!threw && commands.length === 1 && commands[0].join(' ') === 'revert -c default //ws/...', commands)
+	}
+
 	const chunks = chunkByArgLength(Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`))
 	expect('chunkByArgLength keeps every path, in order, under the limit',
 		chunks.flat().every((p, i) => p.endsWith(`/${i}`)) && chunks.flat().length === 300 && chunks.length > 1
