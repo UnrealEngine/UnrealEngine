@@ -640,7 +640,11 @@ public:
 
 	NAVIGATIONSYSTEM_API virtual void Tick(float DeltaSeconds) override;	
 
-	UWorld* GetWorld() const override { return GetOuterUWorld(); }
+	/** Returns null on the class default object, matching UWorldSubsystem::GetWorld, since the CDO has no world outer. */
+	UWorld* GetWorld() const override
+	{
+		return HasAnyFlags(RF_ClassDefaultObject) ? nullptr : GetOuterUWorld();
+	}
 
 	UCrowdManagerBase* GetCrowdManager() const { return CrowdManager.Get(); }
 
