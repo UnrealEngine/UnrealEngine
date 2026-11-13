@@ -150,7 +150,13 @@ UTmvMediaFileSequenceFrameProducer::UTmvMediaFileSequenceFrameProducer()
 bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 {
 	Super::Start(InParentJob); // set status to "started".
-	
+
+	// A listener of the stage starting can have stopped the job: nothing is read then.
+	if (GetStageStatus() != ETmvMediaTranscodeStageStatus::Started)
+	{
+		return true;
+	}
+
 	// This could be either the first image of the sequence, or a directory.
 	// Note: must be resolved on the main thread because Zenloader can't flush async load on async thread.
 	InputMediaPath = InParentJob->Settings.GetAbsoluteInputPath();
@@ -208,6 +214,13 @@ void UTmvMediaFileSequenceFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob
 		SourceProbe = nullptr;
 		StartReading(InParentJob);
 	}
+
+	// Read all the files, or stopped: the reading task has returned.
+	if (ReadingTask.IsValid() && ReadingTask.IsReady())
+	{
+		ReadingTask.Reset();
+		SetStageStatus(ETmvMediaTranscodeStageStatus::Stopped, InParentJob);
+	}
 }
 
 void UTmvMediaFileSequenceFrameProducer::StartReading(UTmvMediaTranscodeJob* InParentJob)
@@ -222,14 +235,15 @@ void UTmvMediaFileSequenceFrameProducer::StartReading(UTmvMediaTranscodeJob* InP
 	TWeakObjectPtr<UTmvMediaTranscodeJob> ParentJobWeak = InParentJob;
 	TWeakObjectPtr<UTmvMediaFileSequenceFrameProducer> SelfWeak(this);
 
-	Async(EAsyncExecution::Thread, [SelfWeak, ParentJobWeak, SequencePath = InputMediaPath]()
+	// The stage stops on the game thread once this has returned (see Tick and RequestStop): from here, the job could be
+	// discarded before the task released it.
+	ReadingTask = Async(EAsyncExecution::Thread, [SelfWeak, ParentJobWeak, SequencePath = InputMediaPath]()
 	{
 		TStrongObjectPtr<UTmvMediaTranscodeJob> ParentJob = ParentJobWeak.Pin();
 		TStrongObjectPtr<UTmvMediaFileSequenceFrameProducer> Self = SelfWeak.Pin();
 		if (ParentJob && Self)
 		{
 			Self->ProcessAllImages(ParentJob.Get(), SequencePath);
-			Self->SetStageStatus(ETmvMediaTranscodeStageStatus::Stopped, ParentJob.Get());
 		}
 	});
 }
@@ -242,13 +256,14 @@ void UTmvMediaFileSequenceFrameProducer::RequestStop(UTmvMediaTranscodeJob* InPa
 		SourceProbe = nullptr;
 	}
 
-	if (NumActiveFrames > 0)
+	if (ReadingTask.IsValid() && !ReadingTask.IsReady())
 	{
 		// Stopping is not immediate, need to wait for the processing thread to return.
 		SetStageStatus(ETmvMediaTranscodeStageStatus::Stopping, InParentJob);
 		return;
 	}
 
+	ReadingTask.Reset();
 	Super::RequestStop(InParentJob);
 }
 
@@ -418,9 +433,15 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		// Wait for threads to finish if we have too many. Poll finely: the memory clamp can settle on
 		// one or two frames for high-resolution sequences, and at that width the loop sits at capacity
 		// on every iteration, so a coarse sleep would be added to each frame's turnaround.
-		while (NumActiveFrames >= NumThreads)
+		while (NumActiveFrames >= NumThreads && !IsCancelled(InParentJob))
 		{
 			FPlatformProcess::Sleep(0.01f);
+		}
+
+		// Do we want to cancel? Checked before each frame is dispatched, so none starts after a cancel.
+		if (IsCancelled(InParentJob))
+		{
+			break;
 		}
 
 		UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, static_cast<int32>(FMath::Min<int64>(FrameIndex + 1, MAX_int32)),
@@ -481,12 +502,6 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 				InParentJob->FramesInFlight = NumThreads;
 				bConcurrencyClamped = true;
 			}
-		}
-
-		// Do we want to cancel?
-		if (IsCancelled(InParentJob))
-		{
-			break;
 		}
 	}
 
