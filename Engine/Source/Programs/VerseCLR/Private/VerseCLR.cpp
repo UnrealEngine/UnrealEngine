@@ -232,6 +232,8 @@ public:
     };
 };
 
+// Only desktop builds have someone at a terminal to type into the prompt.
+#if PLATFORM_DESKTOP
 class AUTORTFM_DISABLE InteractiveCommand : public TCommand<InteractiveCommand>
 {
 public:
@@ -266,6 +268,7 @@ public:
 private:
     CommandsStorage& _CommandsRef;
 };
+#endif // PLATFORM_DESKTOP
 
 struct AUTORTFM_DISABLE ExecuteTargetContext : public ProjectCommandContext
 {
@@ -465,7 +468,9 @@ CmdRunner::RunResult SolarisMain()
     Commands.Insert<CmdRunner::ListCommand>(LogFunction);
     Commands.Insert<CmdRunner::ExecuteFunctionCommand>(PrintInvokeResult);
     Commands.Insert<CmdRunner::TargetCommand>(Commands);
+#if PLATFORM_DESKTOP
     Commands.Insert<CmdRunner::InteractiveCommand>(Commands);
+#endif
 
     uLang::TArray<uLang::TSRef<CmdRunner::Command>> CommandsWithHelp;
     Commands.ForEachCommand([&](const uLang::TSRef<CmdRunner::Command>& Object) {

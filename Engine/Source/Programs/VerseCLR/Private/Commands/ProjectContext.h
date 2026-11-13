@@ -6,6 +6,8 @@
 #include "uLang/Common/Text/UTF8String.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "SolFileSystemBroker.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
@@ -88,11 +90,21 @@ private:
     }
 
     // The compiler needs absolute package directories. Where BaseDir() is empty (consoles) the path stays relative, so the
-    // platform file manager maps it onto its mount (host:/ or rom:/) instead.
+    // platform file manager maps it onto its mount (host:/ or rom:/) instead. -VerseBaseDir gives the base where that
+    // mapping can't (some platforms lowercase it), as in SolarisModule.
     static FString VniVerseDirectory(const FString& VerseDirectoryPath)
     {
         FString Directory = FPaths::ConvertRelativePathToFull(VerseDirectoryPath);
-        return FPaths::IsRelative(Directory) ? IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Directory) : Directory;
+        if (!FPaths::IsRelative(Directory))
+        {
+            return Directory;
+        }
+        FString VerseBaseDir;
+        if (FParse::Value(FCommandLine::Get(), TEXT("VerseBaseDir="), VerseBaseDir))
+        {
+            return FPaths::ConvertRelativePathToFull(VerseBaseDir, VerseDirectoryPath);
+        }
+        return IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Directory);
     }
 
     void InjectVNIPackagesIntoProject(uLang::TSRef<uLang::CSourceProject> Project)

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/SourceProject/IFileSystem.h"
@@ -45,9 +47,16 @@ private:
 
     uLang::CUTF8String BuildProjectDirectory()
     {
-       return FULangConversionUtils::FStringToULangStr(FPaths::ConvertRelativePathToFull(
-            _EnginePath.AsCString(),
-            GetEngineInPath().AsCString()));
+        const FString EnginePath = FULangConversionUtils::ULangStrToFString(_EnginePath);
+        const FString EngineInPath = FULangConversionUtils::ULangStrToFString(GetEngineInPath());
+        FString Directory = FPaths::ConvertRelativePathToFull(EnginePath, EngineInPath);
+        // Where RootDir() is relative (consoles), -VerseBaseDir gives an absolute base, as for the VNI packages.
+        FString VerseBaseDir;
+        if (FPaths::IsRelative(Directory) && FParse::Value(FCommandLine::Get(), TEXT("VerseBaseDir="), VerseBaseDir))
+        {
+            Directory = FPaths::ConvertRelativePathToFull(VerseBaseDir, FPaths::Combine(EnginePath, EngineInPath));
+        }
+        return FULangConversionUtils::FStringToULangStr(Directory);
     }
 
         const uLang::CUTF8String& GetEngineInPath() const
