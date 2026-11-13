@@ -30,6 +30,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FString> Warnings;
 		TOptional<TArray<FString>> BeforeCompileErrors;
 		TArray<TWeakObjectPtr<UEdGraphNode>> PendingPlacements;
+		// Set when the graphs the mutation targets held level actor references before it began.
+		TOptional<FGraphDslError> LevelActorRefusal;
 	};
 
 	/** Blueprint domain with a conservative granular tier: any operation that cannot preserve
@@ -80,6 +82,9 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Compile after mutation and reject only errors absent from the baseline.
 		virtual bool VerifyAfterMutation(UObject* Asset, const FString& Scope, FGraphDslError& OutError) override;
+
+		// The refusal of Asset's running mutation, or null when it may proceed.
+		const FGraphDslError* FindMutationRefusal(const UObject* Asset);
 
 	protected:
 		// Capture the verification's compile-error baseline; see VerifyAfterMutation.

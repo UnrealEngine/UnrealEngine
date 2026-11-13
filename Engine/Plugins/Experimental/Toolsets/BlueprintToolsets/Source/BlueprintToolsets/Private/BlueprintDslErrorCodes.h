@@ -12,6 +12,10 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 
 	// --- Asset and entry routing ---
 	inline constexpr FLazyName MacroLibraryUnsupported(TEXT("macro-library-unsupported"));
+	inline constexpr FLazyName AnimBlueprintUnsupported(TEXT("anim-blueprint-unsupported"));
+	inline constexpr FLazyName UnsupportedGraph(TEXT("unsupported-graph"));
+	inline constexpr FLazyName LevelNotOpen(TEXT("level-not-open"));
+	inline constexpr FLazyName LevelActorReference(TEXT("level-actor-reference"));
 	inline constexpr FLazyName EventDeleteNeedsScope(TEXT("event-delete-needs-scope"));
 	inline constexpr FLazyName EntrySharesNodes(TEXT("entry-shares-nodes"));
 	inline constexpr FLazyName FnGraphMissing(TEXT("fn-graph-missing"));

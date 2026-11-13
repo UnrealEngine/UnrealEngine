@@ -5,18 +5,25 @@
 #include "BlueprintDslDomain.h"
 #include "BlueprintDslDomainInternal.h"
 #include "BlueprintDslOps.h"
+#include "BlueprintDslSupport.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslTextEdits.h"
 #include "GraphDsl/GraphDslDocs.h"
+#include "GraphDsl/GraphDslErrorCodes.h"
 #include "GraphDsl/GraphDslService.h"
-#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "ToolsetRegistry/AssetHelpers.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace
 {
@@ -53,6 +60,41 @@ namespace
 	UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain& BlueprintDomain()
 	{
 		return UE::GraphDsl::BlueprintDsl::FBlueprintDslDomain::Get();
+	}
+
+	/** Whether loading ObjectPath would load a whole package the user hasn't opened: the path names a
+	 *  sub-object or a map, and its package is not in memory. Checked without loading anything. */
+	bool WouldLoadUnopenedPackage(const FSoftObjectPath& ObjectPath)
+	{
+		if (ObjectPath.IsNull() || FindPackage(nullptr, *ObjectPath.GetLongPackageName()) != nullptr)
+		{
+			return false;
+		}
+		if (!ObjectPath.GetSubPathString().IsEmpty())
+		{
+			return true;
+		}
+		// A package-only path loads the package's same-named asset, so look that asset up instead.
+		const FSoftObjectPath LookupPath = ObjectPath.GetAssetFName().IsNone()
+			? FSoftObjectPath(FTopLevelAssetPath(ObjectPath.GetLongPackageFName(), FName(FPackageName::GetShortName(ObjectPath.GetLongPackageName()))))
+			: ObjectPath;
+		const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(LookupPath);
+		return AssetData.IsValid() && AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName();
+	}
+
+	// Loads the Blueprint at AssetPath for Diff and FindNodeReferences, raising a script error on failure.
+	UBlueprint* LoadBlueprintForDiff(const FString& AssetPath)
+	{
+		const FSoftObjectPath ObjectPath(AssetPath);
+		if (WouldLoadUnopenedPackage(ObjectPath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(UE::GraphDsl::FGraphDslError::Make(
+				UE::GraphDsl::ErrorCodes::AssetPackageNotLoaded, UE::GraphDsl::EGraphDslErrorKind::BadArgs,
+				FString::Printf(TEXT("'%s' is inside %s, which isn't loaded; open it in the editor first."), *AssetPath, *ObjectPath.GetLongPackageName()))
+				.FormatForModel());
+			return nullptr;
+		}
+		return Cast<UBlueprint>(UE::ToolsetRegistry::LoadAssetForDiff(AssetPath, UBlueprint::StaticClass()));
 	}
 }  // namespace
 
@@ -201,12 +243,12 @@ namespace
 
 FString UBlueprintDslToolset::Diff(const FString& OldAssetPath, const FString& NewAssetPath)
 {
-	UBlueprint* OldBlueprint = Cast<UBlueprint>(UE::ToolsetRegistry::LoadAssetForDiff(OldAssetPath, UBlueprint::StaticClass()));
+	UBlueprint* OldBlueprint = LoadBlueprintForDiff(OldAssetPath);
 	if (!OldBlueprint)
 	{
 		return FString();
 	}
-	UBlueprint* NewBlueprint = Cast<UBlueprint>(UE::ToolsetRegistry::LoadAssetForDiff(NewAssetPath, UBlueprint::StaticClass()));
+	UBlueprint* NewBlueprint = LoadBlueprintForDiff(NewAssetPath);
 	if (!NewBlueprint)
 	{
 		return FString();
@@ -252,7 +294,7 @@ FString UBlueprintDslToolset::FindNodeReferences(const FString& AssetPath, const
 {
 	constexpr int32 MaxMatches = 50;
 
-	UBlueprint* Blueprint = Cast<UBlueprint>(UE::ToolsetRegistry::LoadAssetForDiff(AssetPath, UBlueprint::StaticClass()));
+	UBlueprint* Blueprint = LoadBlueprintForDiff(AssetPath);
 	if (!Blueprint)
 	{
 		return FString();
@@ -263,11 +305,15 @@ FString UBlueprintDslToolset::FindNodeReferences(const FString& AssetPath, const
 		UKismetSystemLibrary::RaiseScriptError(Error.FormatForModel());
 		return FString();
 	}
-	UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
-	if (!Graph && !Blueprint->FunctionGraphs.IsEmpty())
+	const TArray<UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo> Infos = UE::GraphDsl::BlueprintDsl::NativeOps().GetGraphInfos(Blueprint);
+	const UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo* Searched = Infos.FindByPredicate(
+		[](const UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo& Info) { return Info.bMainEventGraph; });
+	if (!Searched)
 	{
-		Graph = Blueprint->FunctionGraphs[0];
+		Searched = Infos.FindByPredicate(
+			[](const UE::GraphDsl::BlueprintDsl::FBlueprintDslGraphInfo& Info) { return Info.bFunctionGraph; });
 	}
+	UEdGraph* Graph = Searched ? Searched->Graph : nullptr;
 	if (!Graph)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("This Blueprint has no event or function graph to search."));
@@ -290,6 +336,11 @@ FString UBlueprintDslToolset::FindNodeReferences(const FString& AssetPath, const
 		Result += FString::Printf(TEXT("%d more matches; refine the query.\n"), Matches.Num() - MaxMatches);
 	}
 	return Result;
+}
+
+bool UBlueprintDslToolset::ServesBlueprintClass(const UBlueprint* Blueprint)
+{
+	return Blueprint && UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass());
 }
 
 bool UBlueprintDslToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const

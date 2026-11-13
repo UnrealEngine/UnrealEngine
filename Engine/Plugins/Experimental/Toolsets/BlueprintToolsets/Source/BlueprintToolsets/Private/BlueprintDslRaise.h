@@ -32,6 +32,10 @@ namespace UE::GraphDsl::BlueprintDsl
 	// Add position metadata only where the diff planner can edit the bind precisely.
 	void StampBindIdentity(FDslForm& Bind, const UEdGraphNode* Node);
 
+	/** Fails with LevelActorReference when the graphs, or collapsed graphs inside them, hold actor
+	 *  literals or actor-bound events. ScopeNodes, when set, limits the graphs' own nodes. */
+	bool CheckNoLevelActorReferences(TConstArrayView<const UEdGraph*> Graphs, const TSet<const UEdGraphNode*>* ScopeNodes, FGraphDslError& OutError);
+
 	// Entry parameters omit empty, zero, false, null-object, and empty-container defaults.
 	bool ShouldEmitParamDefault(const FBlueprintDslPinInfo& Pin);
 

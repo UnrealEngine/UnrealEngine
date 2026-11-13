@@ -11,10 +11,15 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
+#include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Engine/LevelScriptBlueprint.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GraphDsl/GraphDslTestKit.h"
 #include "K2Node_CallFunction.h"
@@ -26,6 +31,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
 // Real-Blueprint fixtures and builders shared by round-trip, graph-shape, and refusal specs.
@@ -351,14 +357,15 @@ namespace BlueprintDslTest
 	{
 		TArray<TWeakObjectPtr<UBlueprint>> Fixtures;
 
-		UBlueprint* Make(UPackage* Package, const TCHAR* AssetName, UClass* ParentClass = AActor::StaticClass())
+		UBlueprint* Make(UPackage* Package, const TCHAR* AssetName, UClass* ParentClass = AActor::StaticClass(),
+			UClass* BlueprintClass = UBlueprint::StaticClass(), UClass* GeneratedClass = UBlueprintGeneratedClass::StaticClass(),
+			EBlueprintType Type = BPTYPE_Normal)
 		{
 			Package->ClearFlags(RF_Transient);
 			// Use a fresh name because the spec may run repeatedly in one editor session.
-			const FName Unique = MakeUniqueObjectName(Package, UBlueprint::StaticClass(), FName(AssetName));
+			const FName Unique = MakeUniqueObjectName(Package, BlueprintClass, FName(AssetName));
 			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
-				ParentClass, Package, Unique, BPTYPE_Normal,
-				UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+				ParentClass, Package, Unique, Type, BlueprintClass, GeneratedClass);
 			Fixtures.Add(Blueprint);
 			return Blueprint;
 		}
@@ -415,6 +422,43 @@ namespace BlueprintDslTest
 			Assets.Reset();
 			Fixtures.Release();
 		}
+	};
+
+	/** A level Blueprint in its own editor world, with one spawned actor. The world is not the
+	 *  editor's, so a case opens its level with UE::BlueprintDsl::Private::FScopedOpenLevelOverride. */
+	struct FLevelScriptFixture
+	{
+		UWorld* World = nullptr;
+		ULevelScriptBlueprint* Blueprint = nullptr;
+		AActor* Actor = nullptr;
+
+		FLevelScriptFixture()
+		{
+			// Use a fresh name because the spec may run repeatedly in one editor session.
+			const FString PackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(TEXT("/Temp/GraphDslLevelScript"))).ToString();
+			UPackage* Package = CreatePackage(*PackageName);
+			World = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld*/ false, FName(FPackageName::GetShortName(PackageName)), Package);
+			// Registered with the engine as an opened map's world is; without a context, DestroyActor logs "World has no context!".
+			GEngine->CreateNewWorldContext(EWorldType::Editor).SetCurrentWorld(World);
+			Blueprint = World->PersistentLevel->GetLevelScriptBlueprint(/*bDontCreate*/ false);
+			Actor = World->SpawnActor<AActor>();
+		}
+
+		~FLevelScriptFixture()
+		{
+			FBlueprintActionDatabase::Get().ClearAssetActions(Blueprint);
+			UPackage* Package = World->GetPackage();
+			// Restored so nothing downstream considers this package for saving.
+			Package->SetDirtyFlag(false);
+			Package->SetFlags(RF_Transient);
+			// The undo buffer records the level and its Blueprint's graphs, which would keep the world reachable.
+			GEditor->ResetTransaction(INVTEXT("Graph DSL level script test teardown"));
+			World->DestroyWorld(/*bInformEngineOfWorld*/ false);
+			GEngine->DestroyWorldContext(World);
+		}
+
+		FLevelScriptFixture(const FLevelScriptFixture&) = delete;
+		FLevelScriptFixture& operator=(const FLevelScriptFixture&) = delete;
 	};
 
 	// Writes Doc through the service, the path every tool write takes.

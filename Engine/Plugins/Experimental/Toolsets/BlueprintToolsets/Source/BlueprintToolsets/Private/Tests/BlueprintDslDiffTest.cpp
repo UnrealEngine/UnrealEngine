@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BlueprintDslDomain.h"
+#include "BlueprintDslTestBlueprint.h"
 #include "BlueprintDslTestFixture.h"
 #include "BlueprintDslToolset.h"
 #include "BlueprintToolset.h"
@@ -10,7 +11,6 @@
 #include "Algo/Count.h"
 #include "Components/SceneComponent.h"
 #include "Curves/CurveFloat.h"
-#include "Engine/LevelScriptBlueprint.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GraphDsl/GraphDslService.h"
@@ -240,7 +240,7 @@ void FBlueprintDslDiffSpec::Define()
 	It(TEXT("raises for a Blueprint subclass and for a macro library instead of returning an empty diff"), [this]()
 	{
 		UBlueprint* Plain = Make(TEXT("RefusePlain"));
-		UE::GraphDsl::TestKit::TGraphDslAssetFixture<ULevelScriptBlueprint> LevelScript(TEXT("/Temp/GraphDslDiff_LevelScript"));
+		UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprintDslUnlistedTestBlueprint> Unlisted(TEXT("/Temp/GraphDslDiff_Unlisted"));
 		UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprint> MacroLibrary(TEXT("/Temp/GraphDslDiff_MacroLibrary"), TEXT("Macros"),
 			[this](UPackage* Package, const TCHAR* AssetName)
 			{
@@ -253,12 +253,12 @@ void FBlueprintDslDiffSpec::Define()
 			});
 
 		AddExpectedErrorPlain(TEXT("assets are not supported"));
-		Diff(LevelScript.Path, Plain->GetPathName());
+		Diff(Unlisted.Path, Plain->GetPathName());
 		TestTrue(TEXT("a subclass on the old side is refused"), Errors->GetException().Contains(TEXT("assets are not supported")));
 		Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 
 		AddExpectedErrorPlain(TEXT("assets are not supported"));
-		Diff(Plain->GetPathName(), LevelScript.Path);
+		Diff(Plain->GetPathName(), Unlisted.Path);
 		TestTrue(TEXT("a subclass on the new side is refused"), Errors->GetException().Contains(TEXT("assets are not supported")));
 		Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 
@@ -391,11 +391,11 @@ void FBlueprintDslDiffSpec::Define()
 
 		It(TEXT("refuses FindNodeReferences on a Blueprint subclass"), [this]()
 		{
-			UE::GraphDsl::TestKit::TGraphDslAssetFixture<ULevelScriptBlueprint> LevelScript(TEXT("/Temp/GraphDslDiff_FindNodesSubclass"));
+			UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprintDslUnlistedTestBlueprint> Unlisted(TEXT("/Temp/GraphDslDiff_FindNodesSubclass"));
 			AddExpectedErrorPlain(TEXT("assets are not supported"), EAutomationExpectedErrorFlags::Contains, -1);
-			Errors->CaptureErrorsIn([&LevelScript]()
+			Errors->CaptureErrorsIn([&Unlisted]()
 			{
-				UBlueprintDslToolset::FindNodeReferences(LevelScript.Path, TEXT("print"));
+				UBlueprintDslToolset::FindNodeReferences(Unlisted.Path, TEXT("print"));
 			});
 			TestTrue(TEXT("the subclass is refused"), Errors->GetException().Contains(TEXT("assets are not supported")));
 			Errors = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();

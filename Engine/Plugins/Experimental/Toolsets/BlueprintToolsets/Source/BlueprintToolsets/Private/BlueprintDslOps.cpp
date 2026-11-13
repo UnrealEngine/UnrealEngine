@@ -3,6 +3,7 @@
 #include "BlueprintDslOps.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintDslSupport.h"
 #include "BlueprintProbeScope.h"
 
 #include "Algo/Compare.h"
@@ -738,13 +739,14 @@ namespace UE::GraphDsl::BlueprintDsl
 	TArray<FBlueprintDslGraphInfo> FBlueprintDslOps::GetGraphInfos(UObject* BlueprintAsset)
 	{
 		/**
+		 * Only top-level graphs with a served schema are candidates (see IsServedGraph).
 		 * Function entries identify function graphs, including construction scripts. An exact
 		 * K2Node_Tunnel identifies macro/composite boundaries; derived macro instances do not.
 		 * Dispatcher signatures are excluded by name. The main event page sorts first.
 		 */
 		TArray<FBlueprintDslGraphInfo> Infos;
 		UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintAsset);
-		if (!Blueprint || BlueprintAsset->GetClass() != UBlueprint::StaticClass())
+		if (!Blueprint || !UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()))
 		{
 			return Infos;
 		}
@@ -752,9 +754,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		const UEdGraph* MainEventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
 		TArray<UEdGraph*> Pages;
 		TArray<UEdGraph*> Functions;
-		for (UEdGraph* Graph : UBlueprintEditorLibrary::ListGraphs(Blueprint))
+		for (UEdGraph* Graph : UE::BlueprintDsl::GetTopLevelGraphs(*Blueprint))
 		{
-			if (!Graph || DispatcherNames.Contains(Graph->GetFName()))
+			if (!UE::BlueprintDsl::IsServedGraph(*Blueprint, *Graph) || DispatcherNames.Contains(Graph->GetFName()))
 			{
 				continue;
 			}

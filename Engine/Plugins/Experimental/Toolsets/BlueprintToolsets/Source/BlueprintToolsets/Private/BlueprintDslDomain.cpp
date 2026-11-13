@@ -9,10 +9,18 @@
 #include "BlueprintDslLower.h"
 #include "BlueprintDslRaise.h"
 #include "BlueprintDslShared.h"
+#include "BlueprintDslSupport.h"
+#include "Animation/AnimBlueprint.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Engine/Blueprint.h"
+#include "Engine/Level.h"
+#include "Engine/LevelScriptBlueprint.h"
+#include "Engine/World.h"
 #include "BlueprintDslOps.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "GraphDsl/DslCommentRuns.h"
 #include "GraphDsl/DslForm.h"
@@ -35,17 +43,41 @@ namespace UE::GraphDsl::BlueprintDsl
 	UBlueprint* RequireBlueprint(UObject* Asset, FGraphDslError& OutError)
 	{
 		UBlueprint* Blueprint = Asset ? Cast<UBlueprint>(Asset) : nullptr;
+		if (const UWorld* World = Cast<UWorld>(Asset); World && World->PersistentLevel)
+		{
+			// Unloaded or not yet created, the Level Blueprint is named after the map's package, as ULevel names it.
+			const ULevelScriptBlueprint* LevelScript = World->PersistentLevel->GetLevelScriptBlueprint(/*bDontCreate*/ true);
+			const FString LevelScriptPath = LevelScript ? LevelScript->GetPathName() : FString::Printf(TEXT("%s.%s"),
+				*World->PersistentLevel->GetPathName(), *FPackageName::GetShortName(World->GetPackage()->GetFName().GetPlainNameString()));
+			OutError = FGraphDslError::Make(ErrorCodes::WrongAssetClass, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("\"%s\" is a map; its Level Blueprint is at '%s'."), *World->GetPathName(), *LevelScriptPath));
+			return nullptr;
+		}
 		if (!Blueprint)
 		{
 			OutError = FGraphDslError::Make(ErrorCodes::WrongAssetClass, EGraphDslErrorKind::BadArgs,
 				FString::Printf(TEXT("Asset is not a Blueprint: %s"), Asset ? *Asset->GetPathName() : TEXT("None")));
 			return nullptr;
 		}
-		if (Asset->GetClass() != UBlueprint::StaticClass())
+		if (Blueprint->IsA<UAnimBlueprint>())
+		{
+			OutError = FGraphDslError::Make(ErrorCodes::AnimBlueprintUnsupported, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("\"%s\" is an Animation Blueprint; the Blueprint Graph DSL doesn't support Animation Blueprints yet."),
+				*Blueprint->GetName()));
+			return nullptr;
+		}
+		if (!UE::BlueprintDsl::IsServedBlueprintClass(Blueprint->GetClass()))
 		{
 			OutError = FGraphDslError::Make(ErrorCodes::UnsupportedAssetClass, EGraphDslErrorKind::BadArgs, FString::Printf(
-				TEXT("\"%s\" assets are not supported by the blueprint domain yet; only plain Blueprint assets are."),
-				*Asset->GetClass()->GetName()));
+				TEXT("\"%s\" assets are not supported by the blueprint domain; supported: %s."),
+				*Blueprint->GetClass()->GetName(), *FString::Join(UE::BlueprintDsl::GetServedBlueprintClassDisplayNames(), TEXT(", "))));
+			return nullptr;
+		}
+		if (Blueprint->IsA<ULevelScriptBlueprint>() && !UE::BlueprintDsl::IsLevelOpenInEditor(Blueprint->GetTypedOuter<ULevel>()))
+		{
+			OutError = FGraphDslError::Make(ErrorCodes::LevelNotOpen, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("\"%s\" belongs to a level that isn't open in the editor; open the map first."),
+				*Blueprint->GetName()));
 			return nullptr;
 		}
 		// Macro libraries contain only macro graphs, which the DSL cannot represent.
@@ -87,6 +119,20 @@ namespace UE::GraphDsl::BlueprintDsl
 				break;
 			}
 		}
+		const UBlueprint* Blueprint = Cast<UBlueprint>(Asset);
+		if (!Graph && Blueprint)
+		{
+			for (const UEdGraph* TopLevel : UE::BlueprintDsl::GetTopLevelGraphs(*Blueprint))
+			{
+				if (Names::EqualsNoCase(TopLevel->GetName(), Segments[0]) && !UE::BlueprintDsl::IsServedGraph(*Blueprint, *TopLevel))
+				{
+					OutError = FGraphDslError::Make(ErrorCodes::UnsupportedGraph, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("Graph \"%s\" isn't a Blueprint script graph (schema %s) and has no Graph DSL representation."),
+						*TopLevel->GetName(), TopLevel->Schema ? *TopLevel->Schema->GetName() : TEXT("None")));
+					return false;
+				}
+			}
+		}
 		if (!Graph)
 		{
 			// List scope-ready spellings, so names containing '/' arrive pre-encoded.
@@ -106,7 +152,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	FBlueprintDslOps* GranularOps(UObject* Asset)
 	{
 		FGraphDslError Discard;
-		return RequireBlueprint(Asset, Discard) ? &NativeOps() : nullptr;
+		return RequireBlueprint(Asset, Discard) && !FBlueprintDslDomain::Get().FindMutationRefusal(Asset) ? &NativeOps() : nullptr;
 	}
 
 	namespace
@@ -178,7 +224,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	FBlueprintDslDomain::FBlueprintDslDomain()
 	{
 		Info.DomainName = TEXT("blueprint");
-		Info.AssetClasses.Add(UBlueprint::StaticClass());
+		Info.AssetClasses = UE::BlueprintDsl::GetServedBlueprintClasses();
 		// Entries are keyed by head and name; statement-body edits require a full rebuild.
 		Info.ContainerHeads = { TEXT("event"), TEXT("fn") };
 		Info.Vocabulary = { TEXT("event"), TEXT("fn") };
@@ -223,11 +269,21 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	bool FBlueprintDslDomain::Lower(UObject* Asset, const FString& Scope, const TArray<FDslForm>& Forms, TArray<FString>& OutWarnings, FGraphDslError& OutError)
 	{
+		if (const FGraphDslError* Refusal = FindMutationRefusal(Asset))
+		{
+			OutError = *Refusal;
+			return false;
+		}
 		return LowerBlueprintForms(Asset, Scope, Forms, OutWarnings, OutError);
 	}
 
 	EGraphDslOpResult FBlueprintDslDomain::LowerEntry(UObject* Asset, const FGraphDslOpContext& Ctx, const FDslForm& EntryForm, TArray<FString>& OutWarnings, FGraphDslError& OutError)
 	{
+		if (const FGraphDslError* Refusal = FindMutationRefusal(Asset))
+		{
+			OutError = *Refusal;
+			return EGraphDslOpResult::Failed;
+		}
 		switch (LowerEntryBlueprintForms(Asset, Ctx.Scope, Ctx.Entry, EntryForm, OutWarnings, OutError))
 		{
 		case EBpLowerEntryStatus::Succeeded:
@@ -852,6 +908,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return EGraphDslDeleteEntry::Failed;
 		}
+		if (const FGraphDslError* Refusal = FindMutationRefusal(Asset))
+		{
+			OutError = *Refusal;
+			return EGraphDslDeleteEntry::Failed;
+		}
 		FBlueprintDslOps* Ops = &NativeOps();
 		const TArray<FBlueprintDslGraphInfo> Infos = Ops->GetGraphInfos(Asset);
 
@@ -862,6 +923,15 @@ namespace UE::GraphDsl::BlueprintDsl
 			if (!Graph)
 			{
 				return EGraphDslDeleteEntry::NotFound;
+			}
+			// The mutation preflight covered only the scoped graphs, and this graph can be outside them.
+			if (Asset->IsA<ULevelScriptBlueprint>())
+			{
+				const UEdGraph* const Graphs[] = { Graph };
+				if (!CheckNoLevelActorReferences(Graphs, /*ScopeNodes*/ nullptr, OutError))
+				{
+					return EGraphDslDeleteEntry::Failed;
+				}
 			}
 			const FBlueprintDslOpResult Result = Ops->DeleteGraph(Graph);
 			if (!Result.bSuccess)
@@ -964,14 +1034,50 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	// Mutation lifecycle
 
-	void FBlueprintDslDomain::OnBeginMutation(UBlueprint* Blueprint, const FString& /*Scope*/)
+	const FGraphDslError* FBlueprintDslDomain::FindMutationRefusal(const UObject* Asset)
 	{
-		// Capture existing compile errors without disturbing entry order.
+		const FBpMutationScratch* Scratch = FindScratch(Asset);
+		return Scratch && Scratch->LevelActorRefusal.IsSet() ? &Scratch->LevelActorRefusal.GetValue() : nullptr;
+	}
+
+	void FBlueprintDslDomain::OnBeginMutation(UBlueprint* Blueprint, const FString& Scope)
+	{
 		FBlueprintDslOps* Ops = GranularOps(Blueprint);
 		if (!Ops)
 		{
 			return;
 		}
+		// Lowering deletes stale nodes, so a level actor reference must be refused before it can be dropped unseen.
+		if (Blueprint->IsA<ULevelScriptBlueprint>())
+		{
+			TArray<const UEdGraph*> Graphs;
+			if (Scope.IsEmpty())
+			{
+				for (const FBlueprintDslGraphInfo& GraphInfo : Ops->GetGraphInfos(Blueprint))
+				{
+					Graphs.Add(GraphInfo.Graph);
+				}
+			}
+			else
+			{
+				TArray<TPair<UEdGraph*, FString>> Targets;
+				FGraphDslError ScopeError;
+				if (ResolveScope(*Ops, Blueprint, Scope, Targets, ScopeError))
+				{
+					for (const TPair<UEdGraph*, FString>& Target : Targets)
+					{
+						Graphs.Add(Target.Key);
+					}
+				}
+			}
+			FGraphDslError Refusal;
+			if (!CheckNoLevelActorReferences(Graphs, /*ScopeNodes*/ nullptr, Refusal))
+			{
+				ScratchFor(Blueprint).LevelActorRefusal = MoveTemp(Refusal);
+				return;
+			}
+		}
+		// Capture existing compile errors without disturbing entry order.
 		const FBlueprintDslCompileResult Result = CompileKeepingEntryPositions(*Ops, Blueprint);
 		if (Result.bSuccess)
 		{

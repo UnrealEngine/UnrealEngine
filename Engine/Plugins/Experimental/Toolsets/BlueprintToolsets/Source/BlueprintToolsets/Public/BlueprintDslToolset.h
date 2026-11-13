@@ -7,8 +7,11 @@
 
 #include "BlueprintDslToolset.generated.h"
 
+class UBlueprint;
+
 /**
- * Graph DSL tools for Blueprint assets.
+ * Graph DSL tools for Blueprint assets, including Level Blueprints, whose path is
+ * "<MapPath>.<MapName>:PersistentLevel.<MapName>".
  */
 UCLASS(BlueprintType)
 class UBlueprintDslToolset : public UToolsetDefinition
@@ -24,7 +27,7 @@ public:
 	 * entry. Backtick-quote a segment containing spaces, syntax characters, or `/`; `` `A/B` `` is
 	 * one segment. Set bIncludePositions only when node positions are needed.
 	 *
-	 * @param AssetPath        Content-browser path to the Blueprint, e.g. "/Game/BP/MyActor.MyActor".
+	 * @param AssetPath        Path to the Blueprint, e.g. "/Game/BP/MyActor.MyActor".
 	 * @param Scope            Sub-document selector; empty selects the whole asset.
 	 * @param bIncludePositions Include :!pos metadata on each named bind's node.
 	 */
@@ -46,7 +49,7 @@ public:
 	 *
 	 * Dsl is omitted when bDslOmitted is true because the submitted document is already canonical.
 	 *
-	 * @param AssetPath Content-browser path to the Blueprint.
+	 * @param AssetPath Path to the Blueprint.
 	 * @param Dsl       Complete DSL document to apply to the selected scope.
 	 * @param Scope     Sub-document selector; empty selects the whole asset.
 	 */
@@ -67,7 +70,7 @@ public:
 	 * When bDslOmitted is true, apply the replacements to your existing copy. Otherwise Dsl is the
 	 * authoritative canonical text for later edits.
 	 *
-	 * @param AssetPath Content-browser path to the Blueprint.
+	 * @param AssetPath Path to the Blueprint.
 	 * @param Edits     Ordered list of text replacements to apply.
 	 * @param Revision  Revision token from the most recent Read/Write/Edit on this asset.
 	 * @param Scope     Sub-document selector from the operation that returned Revision.
@@ -99,7 +102,7 @@ public:
 	 * as :`Prop` (wire Source). Write an (Instanced /Script/Pkg.Base) property with a concrete
 	 * class-headed value: (class:/Script/Pkg.Concrete :`Field` value ...). Empty sections are omitted.
 	 *
-	 * @param AssetPath Content-browser path to the Blueprint the node would be created in.
+	 * @param AssetPath Path to the Blueprint the node would be created in.
 	 * @param NodeType  Node type as it appears as a DSL call head; backticks are optional.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
@@ -109,8 +112,8 @@ public:
 	 * Returns a line diff between two Blueprints' graphs, as DSL, and their class defaults. Empty
 	 * when they match.
 	 *
-	 * @param OldAssetPath Content-browser path to the Blueprint on the old side of the diff.
-	 * @param NewAssetPath Content-browser path to the Blueprint on the new side of the diff.
+	 * @param OldAssetPath Path to the Blueprint on the old side of the diff.
+	 * @param NewAssetPath Path to the Blueprint on the new side of the diff.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FString Diff(const FString& OldAssetPath, const FString& NewAssetPath);
@@ -120,11 +123,19 @@ public:
 	 * (case and spaces ignored), with each one's palette category and name. The reference, not the
 	 * palette name, is what goes in a Write or Edit call head.
 	 *
-	 * @param AssetPath Content-browser path to the Blueprint whose event graph (else first function graph) is searched.
+	 * @param AssetPath Path to the Blueprint whose event graph (else first function graph) is searched.
 	 * @param Query     Text to look for, e.g. "print string".
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FString FindNodeReferences(const FString& AssetPath, const FString& Query);
+
+	/**
+	 * Whether the C++ Blueprint Graph DSL serves this Blueprint's class.
+	 *
+	 * @param Blueprint The Blueprint to check.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "GraphDsl")
+	static bool ServesBlueprintClass(const UBlueprint* Blueprint);
 
 	//~ Begin UToolsetDefinition interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;

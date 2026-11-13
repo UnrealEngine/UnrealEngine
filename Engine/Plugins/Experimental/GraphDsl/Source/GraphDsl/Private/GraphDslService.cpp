@@ -2,6 +2,9 @@
 
 #include "GraphDsl/GraphDslService.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Engine/World.h"
 #include "GraphDsl/DslFormArgs.h"
 #include "GraphDsl/DslFormatter.h"
 #include "GraphDsl/DslMetaKeywords.h"
@@ -15,13 +18,54 @@
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
+#include "Misc/PackageName.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::GraphDsl
 {
 	namespace
 	{
+		/** Whether loading ObjectPath would load a whole package the user hasn't opened: the path names a
+		 *  sub-object or a map, and its package is not in memory. Checked without loading anything. */
+		bool WouldLoadUnopenedPackage(const FSoftObjectPath& ObjectPath)
+		{
+			if (ObjectPath.IsNull() || FindPackage(nullptr, *ObjectPath.GetLongPackageName()) != nullptr)
+			{
+				return false;
+			}
+			if (!ObjectPath.GetSubPathString().IsEmpty())
+			{
+				return true;
+			}
+			// A package-only path loads the package's same-named asset, so look that asset up instead.
+			const FSoftObjectPath LookupPath = ObjectPath.GetAssetFName().IsNone()
+				? FSoftObjectPath(FTopLevelAssetPath(ObjectPath.GetLongPackageFName(), FName(FPackageName::GetShortName(ObjectPath.GetLongPackageName()))))
+				: ObjectPath;
+			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(LookupPath);
+			return AssetData.IsValid() && AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName();
+		}
+
+		// Loads the object at AssetPath, refusing without loading a path WouldLoadUnopenedPackage reports.
+		UObject* LoadAsset(const FString& AssetPath, FGraphDslError& OutError)
+		{
+			const FSoftObjectPath ObjectPath(AssetPath);
+			if (WouldLoadUnopenedPackage(ObjectPath))
+			{
+				OutError = FGraphDslError::Make(ErrorCodes::AssetPackageNotLoaded, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("'%s' is inside %s, which isn't loaded; open it in the editor first."), *AssetPath, *ObjectPath.GetLongPackageName()));
+				return nullptr;
+			}
+			UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+			if (Asset == nullptr)
+			{
+				OutError = FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
+					FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath));
+			}
+			return Asset;
+		}
+
 		// Records that the failure's rollback was not confirmed, keeping the original reason first.
 		void AppendUnverifiedRollback(FGraphDslError& Error)
 		{
@@ -326,11 +370,11 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 
 		FRaisedDocument Doc;
@@ -358,11 +402,11 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 
 		TArray<FDslDanglingComment> DanglingComments;
@@ -407,11 +451,11 @@ namespace UE::GraphDsl
 		}
 		// Equivalent quoted and unquoted scope spellings share one session.
 		const FString Scope = Names::CanonicalScope(InScope);
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 		const FString SessionPath = Asset->GetPathName();
 
@@ -917,11 +961,11 @@ namespace UE::GraphDsl
 			return MakeError(FGraphDslError::Make(ErrorCodes::MissingNodeType, EGraphDslErrorKind::BadArgs,
 				TEXT("NodeType is empty. Pass a node type spelled the way it appears as a call head in DSL text.")));
 		}
-		UObject* Asset = LoadObject<UObject>(nullptr, *AssetPath);
+		FGraphDslError LoadError;
+		UObject* Asset = LoadAsset(AssetPath, LoadError);
 		if (Asset == nullptr)
 		{
-			return MakeError(FGraphDslError::Make(ErrorCodes::AssetLoadFailed, EGraphDslErrorKind::BadArgs,
-				FString::Printf(TEXT("Could not load an asset at '%s'."), *AssetPath)));
+			return MakeError(MoveTemp(LoadError));
 		}
 		// Decode optional backticks before consulting the domain's node catalog.
 		FGraphDslNodeSchema Schema;

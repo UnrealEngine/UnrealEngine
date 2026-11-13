@@ -10,6 +10,9 @@
 #include "GraphDsl/DslFormatter.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_ActorBoundEvent.h"
+#include "K2Node_Composite.h"
+#include "K2Node_Literal.h"
 #include "K2Node_Self.h"
 
 namespace UE::GraphDsl::BlueprintDsl
@@ -48,6 +51,49 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			return true;
 		}
+
+		void CollectLevelActorReferences(const UEdGraph& Graph, const FString& Label,
+			const TSet<const UEdGraphNode*>* ScopeNodes, TArray<FString>& OutReferences)
+		{
+			for (const UEdGraphNode* Node : Graph.Nodes)
+			{
+				if (!Node)
+				{
+					continue;
+				}
+				const bool bInScope = !ScopeNodes || ScopeNodes->Contains(Node);
+				if (bInScope && (Node->IsA<UK2Node_Literal>() || Node->IsA<UK2Node_ActorBoundEvent>()))
+				{
+					OutReferences.Add(FString::Printf(TEXT("%s: %s"), *Label, *Node->GetNodeTitle(ENodeTitleType::ListView).ToString()));
+				}
+				else if (const UK2Node_Composite* Composite = Cast<UK2Node_Composite>(Node); Composite && Composite->BoundGraph)
+				{
+					// A scoped entry can sit inside a collapsed graph whose composite is outside the scope.
+					CollectLevelActorReferences(*Composite->BoundGraph,
+						FString::Printf(TEXT("%s/%s"), *Label, *Composite->BoundGraph->GetName()), bInScope ? nullptr : ScopeNodes, OutReferences);
+				}
+			}
+		}
+	}
+
+	bool CheckNoLevelActorReferences(TConstArrayView<const UEdGraph*> Graphs, const TSet<const UEdGraphNode*>* ScopeNodes, FGraphDslError& OutError)
+	{
+		TArray<FString> References;
+		for (const UEdGraph* Graph : Graphs)
+		{
+			if (Graph)
+			{
+				CollectLevelActorReferences(*Graph, Graph->GetName(), ScopeNodes, References);
+			}
+		}
+		if (References.IsEmpty())
+		{
+			return true;
+		}
+		OutError = FGraphDslError::Make(ErrorCodes::LevelActorReference, EGraphDslErrorKind::BadArgs, FString::Printf(
+			TEXT("Level actor references (actor literals and actor-bound events) have no Graph DSL representation yet; edit these graphs in the Blueprint editor: %s"),
+			*FString::Join(References, TEXT(", "))));
+		return false;
 	}
 
 	// Add position metadata only where the diff planner can edit the bind precisely.
@@ -1046,6 +1092,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 
+		// The nodes an entry scope reads; unused for a whole-graph read.
+		TSet<FNodeKey> ScopeNodes;
 		if (!EntryName.IsEmpty())
 		{
 			TArray<FNodeKey> Matches;
@@ -1082,6 +1130,15 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 			EntryNodes = MoveTemp(Matches);
+			ScopeNodes = Reachable;
+		}
+		if (!bAllowUnresolved)
+		{
+			const UEdGraph* const Graphs[] = { Setup.Graph };
+			if (!CheckNoLevelActorReferences(Graphs, EntryName.IsEmpty() ? nullptr : &ScopeNodes, OutError))
+			{
+				return false;
+			}
 		}
 		/** One label addresses one entry. The engine allows duplicates for some kinds (two
 		 *  input-key nodes for the same key), and a write would silently collapse them. */

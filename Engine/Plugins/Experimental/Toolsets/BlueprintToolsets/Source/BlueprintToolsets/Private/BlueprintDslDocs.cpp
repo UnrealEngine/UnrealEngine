@@ -13,6 +13,10 @@ namespace UE::GraphDsl::BlueprintDsl
 Blueprint graphs combine statement exec flow with data expressions. Preserve graph-owned names
 exactly as Read returns them.
 
+Level Blueprints are supported while their map is open in the editor; actor literals and
+actor-bound events are not. A Level Blueprint's path is `<MapPath>.<MapName>:PersistentLevel.<MapName>`,
+for example `/Game/Maps/Arena.Arena:PersistentLevel.Arena`.
+
 NODE NAMES
 
 Function and variable call heads are references (`Owner.Member`, or `self.Member` for this

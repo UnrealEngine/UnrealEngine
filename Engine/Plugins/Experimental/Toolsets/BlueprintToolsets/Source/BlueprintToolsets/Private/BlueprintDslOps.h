@@ -178,8 +178,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FBlueprintDslPinInfo> OutputPins;
 	};
 
-	/** A graph the dialect can represent. GetGraphInfos omits macro, composite-tunnel, and
-	 * dispatcher-signature graphs. Event pages come first (main, then by name), followed by
+	/** A graph the dialect can represent. GetGraphInfos omits child graphs, graphs whose schema is
+	 * not exactly K2, and macro, composite-tunnel, and dispatcher-signature graphs. Event pages come first (main, then by name), followed by
 	 * function graphs by name. */
 	struct FBlueprintDslGraphInfo
 	{
@@ -294,7 +294,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 	public:
 		/** The dialect's target graphs in canonical order (see FBlueprintDslGraphInfo). Empty when
-		 *  the asset is not a plain Blueprint asset. */
+		 *  the asset's class is not one the dialect serves. */
 		TArray<FBlueprintDslGraphInfo> GetGraphInfos(UObject* BlueprintAsset);
 
 		// Compile the Blueprint and collect per-node error lines; see FBlueprintDslCompileResult.
