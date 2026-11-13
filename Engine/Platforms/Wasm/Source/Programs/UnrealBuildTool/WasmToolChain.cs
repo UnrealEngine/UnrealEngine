@@ -8,7 +8,9 @@
 // starting with "-s" or "--". Each entry is one literal em++ argument, never shell-quoted: the toolchain quotes it for em++'s
 // response file (QuotePassThrough), and a --use-port file whose path em++ would cut at a folder's ':' is passed relative to the
 // link's working directory (GetLoadablePortArgument). Shell text with its own quoting goes in the target's
-// WasmPlatform.ExtraLinkArgs.
+// WasmPlatform.ExtraLinkArgs. A --use-port file and the files under its folder are link inputs (GetPortPackageFiles): editing
+// or deleting one relinks, but a file added to the folder with no other change relinks only after a port-file edit, a makefile
+// regeneration or a clean build (UnrealBuildTool's makefile watches no folders: UE-412217).
 
 using System;
 using System.Collections.Generic;
@@ -24,6 +26,10 @@ namespace UnrealBuildTool
 	{
 		readonly ReadOnlyTargetRules Target;
 		readonly WasmPlatformSDK SDK;
+
+		/// <summary>The files of the module ports this target's links read (LinkFiles), reported as makefile external dependencies</summary>
+		readonly HashSet<FileItem> PortPackageFiles = [];
+		readonly System.Threading.Lock PortPackageFilesLock = new();
 
 		/// <summary>The WasmFS fetch backend that replaces emscripten's (see the file's header)</summary>
 		static FileReference WasmFsFetchLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasmfs_fetch.js");
@@ -78,6 +84,17 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference Bin = WasmPlatformSDK.GetLlvmBinDir();
 			return new ClangToolChainInfo(null, FileReference.Combine(Bin, "clang++" + ExeSuffix), FileReference.Combine(Bin, "llvm-ar" + ExeSuffix), Logger);
+		}
+
+		/// <inheritdoc/>
+		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		{
+			base.GetExternalDependencies(ExternalDependencies);
+			// A port file that changes or goes away regenerates the makefile, which enumerates the port's folder again
+			lock (PortPackageFilesLock)
+			{
+				ExternalDependencies.UnionWith(PortPackageFiles);
+			}
 		}
 
 		public override void GetVersionInfo(List<string> Lines)
@@ -304,27 +321,16 @@ namespace UnrealBuildTool
 			{
 				return argument;
 			}
-			// The port file is the value up to the first ".py" that ends it or is followed by ':' and the port's options; a value
-			// without one is a built-in port's name
 			string value = argument[Prefix.Length..];
-			int fileEnd = -1;
-			for (int pyIndex = value.IndexOf(".py", StringComparison.Ordinal); pyIndex >= 0 && fileEnd < 0; pyIndex = value.IndexOf(".py", pyIndex + 1, StringComparison.Ordinal))
-			{
-				int end = pyIndex + 3;
-				fileEnd = (end == value.Length || value[end] == ':') ? end : -1;
-			}
-			if (fileEnd < 0 || !HasPortOptionsSeparator(value[..fileEnd]))
+			string? portFile = GetPortFile(argument);
+			if (portFile == null || !HasPortOptionsSeparator(portFile))
 			{
 				return argument;
 			}
 			// em++ cuts the file's path at a folder's ':'. A rooted path is made relative to the working directory and a relative
-			// one is checked as written; a value whose text before that ':' holds no '/' is a built-in port's name and its options
-			string portFile = value[..fileEnd];
+			// one is checked as written
+			int fileEnd = portFile.Length;
 			bool isRooted = Path.IsPathRooted(portFile);
-			if (!isRooted && value[..value.IndexOf(':', 2)].IndexOfAny(['/', '\\']) < 0)
-			{
-				return argument;
-			}
 			string relativePortFile = isRooted ? Path.GetRelativePath(workingDirectory.FullName, portFile).Replace(Path.DirectorySeparatorChar, '/') : portFile;
 			if (HasPortOptionsSeparator(relativePortFile))
 			{
@@ -339,6 +345,135 @@ namespace UnrealBuildTool
 		/// <param name="value">The --use-port value</param>
 		/// <returns>True when the value has a ':' after its second character (the first two may be a Windows drive)</returns>
 		static bool HasPortOptionsSeparator(string value) => value.Length > 2 && value.IndexOf(':', 2) >= 0;
+
+		/// <summary>
+		/// The port file a module's --use-port entry names, read as em++ reads it: the value up to the first ".py" that ends it or
+		/// is followed by ':' and the port's options
+		/// </summary>
+		/// <param name="argument">A module's em++ argument, such as --use-port=D:/UE/Engine/.../emdawnwebgpu.port.py</param>
+		/// <returns>The port file as written (rooted, or relative to the link's working directory); null for another argument or a
+		/// built-in port (a name, with options that may end in .py, before a ':' with no '/' or '\' ahead of it)</returns>
+		internal static string? GetPortFile(string argument)
+		{
+			const string Prefix = "--use-port=";
+			if (!argument.StartsWith(Prefix, StringComparison.Ordinal))
+			{
+				return null;
+			}
+			string value = argument[Prefix.Length..];
+			int fileEnd = -1;
+			for (int pyIndex = value.IndexOf(".py", StringComparison.Ordinal); pyIndex >= 0 && fileEnd < 0; pyIndex = value.IndexOf(".py", pyIndex + 1, StringComparison.Ordinal))
+			{
+				int end = pyIndex + 3;
+				fileEnd = (end == value.Length || value[end] == ':') ? end : -1;
+			}
+			if (fileEnd < 0)
+			{
+				return null;
+			}
+			string portFile = value[..fileEnd];
+			if (HasPortOptionsSeparator(portFile) && !Path.IsPathRooted(portFile) && value[..value.IndexOf(':', 2)].IndexOfAny(['/', '\\']) < 0)
+			{
+				return null;
+			}
+			return portFile;
+		}
+
+		/// <summary>The most files a port's folder may add to a link's prerequisites; a port sits in its own package folder</summary>
+		const int MaxPortPackageFiles = 500;
+
+		/// <summary>Folders a port's package never reads from: Python's bytecode cache (em++ writes it while it links) and build output</summary>
+		static readonly HashSet<string> SkippedPortFolders = new(StringComparer.OrdinalIgnoreCase) { "__pycache__", "Intermediate", "Saved", "Binaries", "DerivedDataCache", "obj" };
+
+		/// <summary>
+		/// How a port's folder is listed: hidden and system entries are left out; an unreadable folder throws, so the caller falls
+		/// back to the port file with a warning (folder links are left out by the walk, linked files are kept)
+		/// </summary>
+		static readonly EnumerationOptions PortPackageEnumeration = new() { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+
+		/// <summary>
+		/// Whether a file in a port's folder is one no port reads: dot files, Python bytecode, and editor and merge leftovers (name~,
+		/// .swp, #name#, .tmp, .orig, .rej)
+		/// </summary>
+		/// <param name="name">The file's name</param>
+		/// <returns>True when the file is not a package file</returns>
+		static bool IsSkippedPortFile(string name) => name.StartsWith('.') || name.EndsWith('~') || (name.StartsWith('#') && name.EndsWith('#'))
+			|| new[] { ".pyc", ".swp", ".tmp", ".orig", ".rej" }.Any(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+
+		/// <summary>
+		/// The files a module port hands em++: the port file and every file under its folder (its JS libraries, archives and
+		/// sources), without Python's bytecode cache, build output (Intermediate, Saved, Binaries, DerivedDataCache, obj), dot files
+		/// and folders, hidden or system files, editor and merge leftovers or folder links. The list is made with the makefile: a file
+		/// added to the folder later is seen only when the makefile is made again (a port-file edit, a deleted package file, a clean
+		/// build; UE-412217)
+		/// </summary>
+		/// <param name="portFile">The port file</param>
+		/// <param name="logger">For the warning, printed when the makefile is made, when the folder holds more than MaxPortPackageFiles
+		/// files or cannot be listed</param>
+		/// <returns>The files, sorted; only the port file when the folder holds too many or cannot be listed; empty when the port file
+		/// does not exist</returns>
+		internal static List<FileReference> GetPortPackageFiles(FileReference portFile, ILogger logger)
+		{
+			if (!FileReference.Exists(portFile))
+			{
+				return [];
+			}
+			List<FileReference> files = [];
+			try
+			{
+				Stack<DirectoryInfo> folders = new([portFile.Directory.ToDirectoryInfo()]);
+				while (folders.Count > 0)
+				{
+					DirectoryInfo folder = folders.Pop();
+					foreach (FileInfo file in folder.EnumerateFiles("*", PortPackageEnumeration))
+					{
+						if (!IsSkippedPortFile(file.Name) || file.FullName.Equals(portFile.FullName, StringComparison.OrdinalIgnoreCase))
+						{
+							files.Add(new FileReference(file));
+						}
+					}
+					foreach (DirectoryInfo child in folder.EnumerateDirectories("*", PortPackageEnumeration))
+					{
+						if (!child.Name.StartsWith('.') && !SkippedPortFolders.Contains(child.Name) && !child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+						{
+							folders.Push(child);
+						}
+					}
+					if (files.Count > MaxPortPackageFiles)
+					{
+						logger.LogWarning("The port {PortFile} sits in a folder with more than {MaxFiles} files: only the port file is a link prerequisite, so editing its other files does not relink. Put the port in its own package folder.", portFile, MaxPortPackageFiles);
+						return [portFile];
+					}
+				}
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				logger.LogWarning("The folder of the port {PortFile} cannot be listed ({Reason}): only the port file is a link prerequisite, so editing its other files does not relink.", portFile, ex.Message);
+				return [portFile];
+			}
+			// The port file is always an input, even when its attributes leave it out of the listing
+			if (!files.Contains(portFile))
+			{
+				files.Add(portFile);
+			}
+			files.Sort((a, b) => String.CompareOrdinal(a.FullName, b.FullName));
+			return files;
+		}
+
+		/// <summary>
+		/// A fingerprint of which files a port's package holds, for the link's command version: a file added to or removed from the
+		/// list relinks once. Made from the files' paths relative to the port's folder, with '/' separators, sorted ordinally, so it
+		/// is the same on every machine and workspace root and in any enumeration order
+		/// </summary>
+		/// <param name="portFolder">The port file's folder</param>
+		/// <param name="files">The package's files (GetPortPackageFiles), in any order</param>
+		/// <returns>The fingerprint, a hash in hex</returns>
+		internal static string GetPortPackageFingerprint(DirectoryReference portFolder, IEnumerable<FileReference> files)
+		{
+			List<string> relativePaths = [.. files.Select(x => x.MakeRelativeTo(portFolder).Replace(Path.DirectorySeparatorChar, '/'))];
+			relativePaths.Sort(StringComparer.Ordinal);
+			return IoHash.Compute(System.Text.Encoding.UTF8.GetBytes(String.Join('\n', relativePaths))).ToString();
+		}
 
 		/// <summary>
 		/// A path as em++, clang and llvm-ar take it on this host: on Windows '\' is the separator and becomes '/'; on Linux and
@@ -566,6 +701,10 @@ namespace UnrealBuildTool
 				LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(GetSizeReportMapFile(LinkEnvironment)));
 			}
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
+			// An outdated link's outputs are deleted before the build runs (as CreateArchive and MacToolChain do): a relink that only
+			// the command version records (the ports' file lists, the emsdk version) is recorded in the action history before the link
+			// runs, so a failed link must leave no outputs to be found up to date on the next build
+			LinkAction.DeleteItems.UnionWith(LinkAction.ProducedItems);
 
 			List<string> ResponseLines = [];
 			ResponseLines.AddRange(GetEmscriptenLinkArguments(LinkEnvironment));
@@ -590,12 +729,37 @@ namespace UnrealBuildTool
 				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
 			}
 			List<string> PassThrough = [];
+			List<string> PortFingerprints = [];
 			foreach (string SystemLibrary in LinkEnvironment.SystemLibraries.Distinct())
 			{
 				if (SystemLibrary.StartsWith("-", StringComparison.Ordinal))
 				{
 					// Emscripten settings and ports (-sUSE_ZLIB=1, --use-port=...)
 					PassThrough.Add(QuotePassThrough(GetLoadablePortArgument(SystemLibrary, LinkWorkingDirectory)));
+					// A module port and the files it hands em++ are link inputs: editing one relinks (em++ resolves a relative port
+					// against the link's working directory)
+					if (GetPortFile(SystemLibrary) is string PortFile)
+					{
+						FileReference PortFileReference = Path.IsPathRooted(PortFile) ? new FileReference(PortFile) : FileReference.Combine(LinkWorkingDirectory, PortFile);
+						// A missing port fails here, before a makefile without its package is saved (em++ would fail the link anyway)
+						if (!FileReference.Exists(PortFileReference))
+						{
+							throw new BuildException($"The Wasm link of {OutputFile.Location.GetFileName()} uses the port {PortFileReference} ({SystemLibrary}, a PublicSystemLibraries entry of one of its modules, such as WebGPU.Build.cs for emdawnwebgpu), which does not exist. Restore the port's folder, or fix the entry in that module's Build.cs.");
+						}
+						List<FileReference> PackageFiles = GetPortPackageFiles(PortFileReference, Logger);
+						// Which files the package holds is an input too (a port links its kit archive only if it exists): a file
+						// removed from the list relinks once
+						PortFingerprints.Add(GetPortPackageFingerprint(PortFileReference.Directory, PackageFiles));
+						foreach (FileReference PackageFile in PackageFiles)
+						{
+							FileItem PackageItem = FileItem.GetItemByFileReference(PackageFile);
+							LinkAction.PrerequisiteItems.Add(PackageItem);
+							lock (PortPackageFilesLock)
+							{
+								PortPackageFiles.Add(PackageItem);
+							}
+						}
+					}
 				}
 				else if (Path.IsPathRooted(SystemLibrary))
 				{
@@ -620,6 +784,10 @@ namespace UnrealBuildTool
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(WasmFsFetchLibrary));
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(UnsignedHeapOffsetsPort));
+			if (PortFingerprints.Count > 0)
+			{
+				LinkAction.CommandVersion = $"{Info.ClangVersionString} ports {String.Join(',', PortFingerprints)}";
+			}
 			LinkAction.CommandArguments = $"@\"{ToToolPath(ResponseFileName.FullName)}\"";
 
 			return OutputFile;
