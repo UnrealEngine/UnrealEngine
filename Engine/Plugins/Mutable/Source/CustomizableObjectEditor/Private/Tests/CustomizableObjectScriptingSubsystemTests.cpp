@@ -7,6 +7,8 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
@@ -148,6 +150,32 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	const FCustomizableObjectScriptingPropertyInfo* FindProperty(const TArray<FCustomizableObjectScriptingPropertyInfo>& Properties, const FString& Name) const
 	{
 		return Properties.FindByPredicate([&](const FCustomizableObjectScriptingPropertyInfo& Info) { return Info.Name == Name; });
+	}
+
+
+	FString GetLayoutSetting(const FCustomizableObjectScriptingLayoutInfo& Layout, const FString& Name) const
+	{
+		const FCustomizableObjectScriptingPropertyInfo* Setting = FindProperty(Layout.Properties, Name);
+		return Setting ? Setting->Value : FString();
+	}
+
+
+	FString GetBlockField(const FCustomizableObjectScriptingLayoutBlockInfo& Block, const FString& Name) const
+	{
+		const FCustomizableObjectScriptingPropertyInfo* Field = FindProperty(Block.Properties, Name);
+		return Field ? Field->Value : FString();
+	}
+
+
+	/** A block's Min or Max as a cell, parsed from its text value. */
+	FIntPoint GetBlockCell(const FCustomizableObjectScriptingLayoutBlockInfo& Block, const FString& Name) const
+	{
+		int32 X = 0;
+		int32 Y = 0;
+		const FString Value = GetBlockField(Block, Name);
+		FParse::Value(*Value, TEXT("X="), X);
+		FParse::Value(*Value, TEXT("Y="), Y);
+		return FIntPoint(X, Y);
 	}
 
 
@@ -1709,39 +1737,43 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			// and the compiler dropped the patched images and their parameters
 			UCustomizableObject* Object = CreateObject(TEXT("CO_EditLayout"));
 			const FCustomizableObjectScriptingNodeInfo Edit = Scripting->AddNode(Object, TEXT("UCONodeModifierEditSkeletalMeshSection"), {}, FVector2D(-500, 0));
-			auto GetLayoutSetting = [](const FCustomizableObjectScriptingNodeInfo& Node, const FString& Name)
+			auto GetLayout = [this, Object, &Edit]()
 			{
-				const FCustomizableObjectScriptingPropertyInfo* Setting = Node.Layouts.IsEmpty() ? nullptr : Node.Layouts[0].Properties.FindByPredicate(
-					[&Name](const FCustomizableObjectScriptingPropertyInfo& Info) { return Info.Name == Name; });
-				return Setting ? Setting->Value : FString();
+				return Scripting->GetLayoutInfo(Object, Edit.Name, 0);
 			};
 
-			TestEqual(TEXT("One layout"), Edit.Layouts.Num(), 1);
-			TestEqual(TEXT("No block selected"), GetLayoutSetting(Edit, TEXT("Blocks")), FString(TEXT("()")));
+			TestEqual(TEXT("One layout"), Edit.NumLayouts, 1);
+			TestTrue(TEXT("No block selected"), GetLayout().Blocks.IsEmpty());
 
-			const FCustomizableObjectScriptingNodeInfo Set = Scripting->SetLayout(Object, Edit.Name, 0,
-				{ { TEXT("GridSize"), TEXT("(X=8,Y=8)") }, { TEXT("Blocks"), TEXT("((Min=(X=0,Y=0),Max=(X=4,Y=2)))") } });
-			const FString Blocks = GetLayoutSetting(Set, TEXT("Blocks"));
-			TestEqual(TEXT("GridSize"), GetLayoutSetting(Set, TEXT("GridSize")), FString(TEXT("(X=8,Y=8)")));
-			// Fields with their default value are not exported, e.g. Min=(X=0,Y=0)
-			TestTrue(FString::Printf(TEXT("Block set: %s"), *Blocks), Blocks.StartsWith(TEXT("((Max=(X=4,Y=2),")) && !Blocks.Contains(TEXT("),(")));
-			TestFalse(TEXT("Block given an Id"), Blocks.Contains(TEXT("Id=00000000000000000000000000000000")));
+			Scripting->SetLayoutProperties(Object, Edit.Name, 0, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } });
+			Scripting->AddLayoutBlock(Object, Edit.Name, 0, FIntPoint(0, 0), FIntPoint(4, 2), {});
+			const FCustomizableObjectScriptingLayoutInfo SetLayout = GetLayout();
+			TestEqual(TEXT("GridSize"), GetLayoutSetting(SetLayout, TEXT("GridSize")), FString(TEXT("(X=8,Y=8)")));
+			const FCustomizableObjectScriptingPropertyInfo* GridSize = FindProperty(SetLayout.Properties, TEXT("GridSize"));
+			TestTrue(TEXT("GridSize modified"), GridSize && GridSize->bIsModified);
+			TestNull(TEXT("Blocks not listed as a setting"), FindProperty(SetLayout.Properties, TEXT("Blocks")));
+			TestTrue(TEXT("Block set"), SetLayout.Blocks.Num() == 1 && GetBlockField(SetLayout.Blocks[0], TEXT("Min")) == TEXT("(X=0,Y=0)") && GetBlockField(SetLayout.Blocks[0], TEXT("Max")) == TEXT("(X=4,Y=2)"));
+			FGuid BlockId;
+			TestTrue(TEXT("Block given an Id"), SetLayout.Blocks.Num() == 1 && FGuid::Parse(SetLayout.Blocks[0].Id, BlockId) && BlockId.IsValid());
 
 			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
-			TestEqual(TEXT("Blocks undone"), GetLayoutSetting(Scripting->GetNodeInfo(Object, Edit.Name), TEXT("Blocks")), FString(TEXT("()")));
+			TestTrue(TEXT("Blocks undone"), GetLayout().Blocks.IsEmpty());
+			TestTrue(TEXT("Undo the grid"), GEditor->UndoTransaction());
 
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] GridSize must be powers of two"));
-			Scripting->SetLayout(Object, Edit.Name, 0, { { TEXT("GridSize"), TEXT("(X=3,Y=4)") } });
+			Scripting->SetLayoutProperties(Object, Edit.Name, 0, { { TEXT("GridSize"), TEXT("(X=3,Y=4)") } });
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Block 0 "));
-			Scripting->SetLayout(Object, Edit.Name, 0, { { TEXT("Blocks"), TEXT("((Min=(X=2,Y=0),Max=(X=6,Y=2)))") } });
-			AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
-			Scripting->SetLayout(Object, Edit.Name, 0, { { TEXT("UVChannel"), TEXT("1") } });
+			Scripting->AddLayoutBlock(Object, Edit.Name, 0, FIntPoint(2, 0), FIntPoint(6, 2), {});
+			AddExpectedErrorPlain(TEXT("has no settable property 'UVChannel'"));
+			Scripting->SetLayoutProperties(Object, Edit.Name, 0, { { TEXT("UVChannel"), TEXT("1") } });
+			AddExpectedErrorPlain(TEXT("has no settable property 'Blocks'"));
+			Scripting->SetLayoutProperties(Object, Edit.Name, 0, { { TEXT("Blocks"), TEXT("()") } });
 			AddExpectedErrorPlain(TEXT("[NotFound:LayoutIndex]"));
-			Scripting->SetLayout(Object, Edit.Name, 1, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } });
+			Scripting->SetLayoutProperties(Object, Edit.Name, 1, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } });
 			const FCustomizableObjectScriptingNodeInfo Parameter = AddFloatParameter(Object);
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeNameOrPinPath]"));
-			Scripting->SetLayout(Object, Parameter.Name, 0, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } });
-			TestEqual(TEXT("Rejected values left the layout unchanged"), GetLayoutSetting(Scripting->GetNodeInfo(Object, Edit.Name), TEXT("Blocks")), FString(TEXT("()")));
+			Scripting->SetLayoutProperties(Object, Parameter.Name, 0, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } });
+			TestTrue(TEXT("Rejected values left the layout unchanged"), GetLayout().Blocks.IsEmpty());
 		});
 
 		It(TEXT("sets the layout of a Skeletal Mesh node's mesh pin, as its layout editor does"), [this]()
@@ -1750,33 +1782,215 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
 				{ { TEXT("SkeletalMesh"), TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") } }, FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* MeshPin = Mesh.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output") && !Pin.Layouts.IsEmpty(); });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output") && Pin.NumLayouts > 0; });
 			if (!TestNotNull(TEXT("Mesh pin with layouts"), MeshPin))
 			{
 				return;
 			}
 
 			const FString PinPath = MeshPin->Path;
-			const FString PinName = MeshPin->Name;
-			const FCustomizableObjectScriptingNodeInfo Set = Scripting->SetLayout(Object, PinPath, 0,
-				{ { TEXT("PackingStrategy"), TEXT("Fixed") }, { TEXT("MaxGridSize"), TEXT("(X=8,Y=8)") }, { TEXT("GridSize"), TEXT("(X=8,Y=4)") },
-				  { TEXT("Blocks"), TEXT("((Min=(X=0,Y=0),Max=(X=8,Y=2)),(Min=(X=0,Y=2),Max=(X=4,Y=4),Priority=1))") } }, TEXT("Output"));
-			const FCustomizableObjectScriptingPinInfo* SetPin = FindPin(Set, PinName, TEXT("Output"));
-			auto GetSetting = [SetPin](const FString& Name)
-			{
-				const FCustomizableObjectScriptingPropertyInfo* Setting = SetPin && !SetPin->Layouts.IsEmpty() ? SetPin->Layouts[0].Properties.FindByPredicate(
-					[&Name](const FCustomizableObjectScriptingPropertyInfo& Info) { return Info.Name == Name; }) : nullptr;
-				return Setting ? Setting->Value : FString();
-			};
-
-			TestEqual(TEXT("PackingStrategy"), GetSetting(TEXT("PackingStrategy")), FString(TEXT("Fixed")));
-			TestEqual(TEXT("GridSize"), GetSetting(TEXT("GridSize")), FString(TEXT("(X=8,Y=4)")));
-			const FString Blocks = GetSetting(TEXT("Blocks"));
-			TestTrue(FString::Printf(TEXT("Two blocks: %s"), *Blocks), Blocks.StartsWith(TEXT("((Max=(X=8,Y=2),")) && Blocks.Contains(TEXT("),(Min=(X=0,Y=2),Max=(X=4,Y=4),Priority=1,")));
+			Scripting->SetLayoutProperties(Object, PinPath, 0,
+				{ { TEXT("PackingStrategy"), TEXT("Fixed") }, { TEXT("MaxGridSize"), TEXT("(X=8,Y=8)") }, { TEXT("GridSize"), TEXT("(X=8,Y=4)") } }, TEXT("Output"));
+			TArray<FString> DefaultBlockIds;
+			Algo::Transform(Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks, DefaultBlockIds, &FCustomizableObjectScriptingLayoutBlockInfo::Id);
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, DefaultBlockIds, TEXT("Output"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(8, 2), {}, TEXT("Output"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 2), FIntPoint(4, 4), { { TEXT("Priority"), TEXT("1") } }, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutInfo SetLayout = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output"));
+			TestEqual(TEXT("PackingStrategy"), GetLayoutSetting(SetLayout, TEXT("PackingStrategy")), FString(TEXT("Fixed")));
+			TestEqual(TEXT("MaxGridSize"), GetLayoutSetting(SetLayout, TEXT("MaxGridSize")), FString(TEXT("(X=8,Y=8)")));
+			TestEqual(TEXT("GridSize"), GetLayoutSetting(SetLayout, TEXT("GridSize")), FString(TEXT("(X=8,Y=4)")));
+			TestEqual(TEXT("Default AutomaticBlocksStrategy"), GetLayoutSetting(SetLayout, TEXT("AutomaticBlocksStrategy")), FString(TEXT("Rectangles")));
+			TestTrue(TEXT("Two blocks"), SetLayout.Blocks.Num() == 2 && GetBlockField(SetLayout.Blocks[0], TEXT("Max")) == TEXT("(X=8,Y=2)")
+				&& GetBlockField(SetLayout.Blocks[1], TEXT("Min")) == TEXT("(X=0,Y=2)") && GetBlockField(SetLayout.Blocks[1], TEXT("Max")) == TEXT("(X=4,Y=4)") && GetBlockField(SetLayout.Blocks[1], TEXT("Priority")) == TEXT("1"));
 
 			// With the fixed strategy, the grid cannot outgrow its maximum
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] GridSize (X=16,Y=4) must not be larger than MaxGridSize"));
-			Scripting->SetLayout(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=16,Y=4)") } }, TEXT("Output"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=16,Y=4)") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("FirstLODToIgnore must be 0 or more"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("FirstLODToIgnore"), TEXT("-1") } }, TEXT("Output"));
+
+			// Integers are decimal numbers: the engine's import reads value names of any enum ("two" as 1), and hex as 0
+			AddExpectedErrorPlain(TEXT("'two' is not a valid int32 value for property 'FirstLODToIgnore'"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("FirstLODToIgnore"), TEXT("two") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("'(X=two,Y=4)' is not a valid FIntPoint value for property 'GridSize'"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=two,Y=4)") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("'(X=4.5,Y=4)' is not a valid FIntPoint value for property 'GridSize'"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=4.5,Y=4)") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("'0x10' is not a valid uint32 value for property 'Priority'"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), { { TEXT("Priority"), TEXT("0x10") } }, TEXT("Output"));
+
+			// A path to no texture imports as none: refused, not set as no mask
+			AddExpectedErrorPlain(TEXT("no such object of that class"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), { { TEXT("Mask"), TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") } }, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutBlockInfo NoMask = Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), { { TEXT("Mask"), TEXT("None") } }, TEXT("Output"));
+			TestTrue(TEXT("Mask None accepted"), !NoMask.Id.IsEmpty() && !NoMask.bHasMask);
+			TestEqual(TEXT("Only the valid block added"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), 3);
+		});
+
+		It(TEXT("previews, consolidates, adds, edits and removes the blocks of a mesh pin's layout, as its layout editor does"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_LayoutBlocks"));
+			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
+				{ { TEXT("SkeletalMesh"), TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") } }, FVector2D(-500, 0));
+			const FCustomizableObjectScriptingPinInfo* MeshPin = Mesh.Pins.FindByPredicate(
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output") && Pin.NumLayouts > 0; });
+			if (!TestNotNull(TEXT("Mesh pin with layouts"), MeshPin))
+			{
+				return;
+			}
+
+			const FString PinPath = MeshPin->Path;
+			auto GetBlocks = [this, Object, &PinPath]()
+			{
+				return Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks;
+			};
+
+			auto GetBlockIds = [](const TArray<FCustomizableObjectScriptingLayoutBlockInfo>& Blocks)
+			{
+				TArray<FString> Ids;
+				Algo::Transform(Blocks, Ids, &FCustomizableObjectScriptingLayoutBlockInfo::Id);
+				return Ids;
+			};
+
+			// A new layout has one block covering the grid
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, GetBlockIds(Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks), TEXT("Output"));
+
+			// Without blocks, the UVs all get automatic blocks
+			const FCustomizableObjectScriptingLayoutUVInfo Preview = Scripting->GetLayoutUVInfo(Object, PinPath, 0, TEXT("Output"));
+			TestEqual(TEXT("Grid size"), Preview.GridSize, FIntPoint(4, 4));
+			TestTrue(TEXT("Used cells, inside the grid"), !Preview.UsedCells.IsEmpty() && Algo::AllOf(Preview.UsedCells, [](const FIntPoint& Cell)
+			{
+				return Cell.X >= 0 && Cell.Y >= 0 && Cell.X < 4 && Cell.Y < 4;
+			}));
+			TestTrue(TEXT("Without blocks, every used cell is unassigned"), Preview.UnassignedCells == Preview.UsedCells);
+			TestTrue(TEXT("UVs of the layout's own mesh"), Preview.UVsSourceNode.IsEmpty() && Preview.UVsSourceAsset.IsEmpty());
+			TestTrue(TEXT("Automatic blocks"), Preview.AutomaticBlocks.Num() > 0);
+			// A UV of 1 falls in the cell after the grid's last (NodeLayout's TODO), so Max is not checked against the grid size
+			TestTrue(TEXT("Non-empty automatic blocks, without masks"), Algo::AllOf(Preview.AutomaticBlocks, [this](const FCustomizableObjectScriptingLayoutBlockInfo& Block)
+			{
+				const FIntPoint Min = GetBlockCell(Block, TEXT("Min"));
+				const FIntPoint Max = GetBlockCell(Block, TEXT("Max"));
+				return Min.X >= 0 && Min.Y >= 0 && Min.X < Max.X && Min.Y < Max.Y && !Block.bHasMask && Block.Id.IsEmpty();
+			}));
+
+			const TArray<FCustomizableObjectScriptingLayoutBlockInfo> Consolidated = Scripting->AddAutomaticLayoutBlocks(Object, PinPath, 0, TEXT("Output"));
+			TestEqual(TEXT("Automatic blocks consolidated"), Consolidated.Num(), Preview.AutomaticBlocks.Num());
+			TestTrue(TEXT("Consolidated blocks returned as stored"), GetBlockIds(Consolidated) == GetBlockIds(GetBlocks()));
+			const FCustomizableObjectScriptingLayoutUVInfo ConsolidatedUVInfo = Scripting->GetLayoutUVInfo(Object, PinPath, 0, TEXT("Output"));
+			TestEqual(TEXT("No automatic blocks left"), ConsolidatedUVInfo.AutomaticBlocks.Num(), 0);
+			TestEqual(TEXT("No unassigned cells left"), ConsolidatedUVInfo.UnassignedCells.Num(), 0);
+			TestTrue(TEXT("Undo consolidation"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Consolidation undone"), GetBlocks().Num(), 0);
+
+			// A block past the grid (a UV of 1 makes automatic blocks past it) does not stop editing the others
+			const TArray<FCustomizableObjectScriptingLayoutBlockInfo> WithOutside = Scripting->AddAutomaticLayoutBlocks(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("A consolidated block past the grid"), WithOutside.ContainsByPredicate([this](const FCustomizableObjectScriptingLayoutBlockInfo& Block)
+			{
+				const FIntPoint Max = GetBlockCell(Block, TEXT("Max"));
+				return Max.X > 4 || Max.Y > 4;
+			}));
+			TestFalse(TEXT("Block added next to a block past the grid"), Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), {}, TEXT("Output")).Id.IsEmpty());
+			TestTrue(TEXT("Undo block"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo consolidation again"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Back to no blocks"), GetBlocks().Num(), 0);
+
+			const FCustomizableObjectScriptingLayoutBlockInfo Added = Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), { { TEXT("Priority"), TEXT("2") } }, TEXT("Output"));
+			TestTrue(TEXT("Block added with its fields"), GetBlockField(Added, TEXT("Min")) == TEXT("(X=0,Y=0)") && GetBlockField(Added, TEXT("Max")) == TEXT("(X=1,Y=1)") && GetBlockField(Added, TEXT("Priority")) == TEXT("2") && !Added.Id.IsEmpty());
+			const FCustomizableObjectScriptingPropertyInfo* AddedPriority = FindProperty(Added.Properties, TEXT("Priority"));
+			const FCustomizableObjectScriptingPropertyInfo* AddedMask = FindProperty(Added.Properties, TEXT("Mask"));
+			TestTrue(TEXT("Block fields listed with what is modified"), AddedPriority && AddedPriority->bIsModified && AddedMask && !AddedMask->bIsModified);
+			const TArray<FString> Ids = GetBlockIds(GetBlocks());
+			if (!TestTrue(TEXT("Block added, with the returned Id"), Ids.Num() == 1 && Ids[0] == Added.Id))
+			{
+				return;
+			}
+
+			// A partial struct only sets the fields it lists
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Max"), TEXT("(X=2)") }, { TEXT("Priority"), TEXT("3") } }, TEXT("Output"));
+			const TArray<FCustomizableObjectScriptingLayoutBlockInfo> Edited = GetBlocks();
+			TestTrue(TEXT("Block edited"), Edited.Num() == 1 && GetBlockField(Edited[0], TEXT("Max")) == TEXT("(X=2,Y=1)") && GetBlockField(Edited[0], TEXT("Priority")) == TEXT("3"));
+			TestTrue(TEXT("Block Id kept"), GetBlockIds(Edited) == Ids);
+
+			// GetLayoutInfo reads what the writes set, with the same arguments
+			const FCustomizableObjectScriptingLayoutInfo Layout = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("GetLayoutInfo reads the blocks"), GetBlockIds(Layout.Blocks) == Ids && GetBlockField(Layout.Blocks[0], TEXT("Max")) == TEXT("(X=2,Y=1)") && GetBlockField(Layout.Blocks[0], TEXT("Priority")) == TEXT("3"));
+			TestEqual(TEXT("GetLayoutInfo reads the settings"), GetLayoutSetting(Layout, TEXT("GridSize")), FString(TEXT("(X=4,Y=4)")));
+			AddExpectedErrorPlain(TEXT("[NotFound:LayoutIndex]"));
+			Scripting->GetLayoutInfo(Object, PinPath, 5, TEXT("Output"));
+
+			// A new GridSize without Blocks moves the blocks to keep covering the same UVs, as the layout editor does
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=8,Y=8)") } }, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutInfo Larger = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("Blocks scaled to a larger grid"), GetBlockIds(Larger.Blocks) == Ids && GetBlockField(Larger.Blocks[0], TEXT("Min")) == TEXT("(X=0,Y=0)") && GetBlockField(Larger.Blocks[0], TEXT("Max")) == TEXT("(X=4,Y=2)"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=2,Y=1)") } }, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutInfo Smaller = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("Blocks scaled to a smaller grid, rounded outwards"), GetBlockIds(Smaller.Blocks) == Ids && GetBlockField(Smaller.Blocks[0], TEXT("Max")) == TEXT("(X=1,Y=1)"));
+			TestTrue(TEXT("Undo smaller grid"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Undo larger grid"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Grid changes undone"), GetBlockField(Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks[0], TEXT("Max")) == TEXT("(X=2,Y=1)"));
+
+			// A smaller GridSize that would make separate blocks overlap is refused: the second would get no vertices in the shared cells
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(2, 0), FIntPoint(4, 1), {}, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] The new GridSize would make blocks 0 and 1 overlap"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("GridSize"), TEXT("(X=1,Y=1)") } }, TEXT("Output"));
+			const FCustomizableObjectScriptingLayoutInfo NotShrunk = Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output"));
+			TestTrue(TEXT("Overlapping grid not set"), GetLayoutSetting(NotShrunk, TEXT("GridSize")) == TEXT("(X=4,Y=4)") && NotShrunk.Blocks.Num() == 2
+				&& GetBlockField(NotShrunk.Blocks[1], TEXT("Min")) == TEXT("(X=2,Y=0)"));
+			TestTrue(TEXT("Undo second block"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Second block undone"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), 1);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Block 0 (Min=(X=0,Y=0), Max=(X=5,Y=1)) must be a rectangle"));
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Max"), TEXT("(X=5,Y=1)") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Block 0 Priority must be from 0 to 2147483647."));
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Priority"), TEXT("2147483648") } }, TEXT("Output"));
+			// Out of the uint32 range: refused when read, not wrapped (-1 as 4294967295, 4294967297 as 1)
+			AddExpectedErrorPlain(TEXT("'-1' is not a valid uint32 value for property 'Priority'"));
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Priority"), TEXT("-1") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("'4294967297' is not a valid uint32 value for property 'Priority'"));
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Priority"), TEXT("4294967297") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Layout blocks have no settable field 'Id'"));
+			Scripting->SetLayoutBlockProperties(Object, PinPath, 0, Ids, { { TEXT("Id"), FGuid::NewGuid().ToString() } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[NotFound:BlockIds]"));
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, { FGuid::NewGuid().ToString() }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:BlockIds]"));
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, {}, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Block 1 "));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(3, 3), FIntPoint(5, 4), {}, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Layout blocks have no settable field 'Min' here"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), { { TEXT("Min"), TEXT("(X=1,Y=0)") } }, TEXT("Output"));
+			const TArray<FCustomizableObjectScriptingLayoutBlockInfo> Unchanged = GetBlocks();
+			TestTrue(TEXT("Rejected values left the blocks unchanged"), GetBlockIds(Unchanged) == Ids && GetBlockField(Unchanged[0], TEXT("Max")) == TEXT("(X=2,Y=1)"));
+
+			Scripting->RemoveLayoutBlocks(Object, PinPath, 0, Ids, TEXT("Output"));
+			TestEqual(TEXT("Block removed"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), 0);
+			TestTrue(TEXT("Undo removal"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Removal undone"), GetBlockIds(GetBlocks()) == Ids);
+
+			// The layout editor offers neither for these layouts
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("AutomaticBlocksStrategy"), TEXT("UVIslands") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("has the UVIslands AutomaticBlocksStrategy: only Rectangles makes blocks to consolidate"));
+			Scripting->AddAutomaticLayoutBlocks(Object, PinPath, 0, TEXT("Output"));
+			Scripting->SetLayoutProperties(Object, PinPath, 0, { { TEXT("PackingStrategy"), TEXT("Overlay") } }, TEXT("Output"));
+			AddExpectedErrorPlain(TEXT("has the Overlay PackingStrategy, which ignores blocks"));
+			Scripting->AddLayoutBlock(Object, PinPath, 0, FIntPoint(0, 0), FIntPoint(1, 1), {}, TEXT("Output"));
+		});
+
+		It(TEXT("previews the layout of an Edit Mesh Section without a mesh to modify"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ModifierLayoutPreview"));
+			const FCustomizableObjectScriptingNodeInfo Edit = Scripting->AddNode(Object, TEXT("UCONodeModifierEditSkeletalMeshSection"), {}, FVector2D(-500, 0));
+
+			// No mesh section has the tags the modifier requires, so there are no UVs to show
+			const FCustomizableObjectScriptingLayoutUVInfo Preview = Scripting->GetLayoutUVInfo(Object, Edit.Name, 0);
+			TestEqual(TEXT("No used cells"), Preview.UsedCells.Num(), 0);
+			TestTrue(TEXT("No layout the UVs are from"), Preview.UVsSourceNode.IsEmpty() && Preview.UVsSourceAsset.IsEmpty());
+			TestEqual(TEXT("No automatic blocks"), Preview.AutomaticBlocks.Num(), 0);
+
+			AddExpectedErrorPlain(TEXT("has no mesh to make blocks from its UVs"));
+			Scripting->AddAutomaticLayoutBlocks(Object, Edit.Name, 0);
+			AddExpectedErrorPlain(TEXT("[NotFound:LayoutIndex]"));
+			Scripting->GetLayoutUVInfo(Object, Edit.Name, 1);
 		});
 	});
 

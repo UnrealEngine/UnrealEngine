@@ -5,6 +5,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Math/IntPoint.h"
 #include "Math/Vector2D.h"
 #include "Misc/Guid.h"
 #include "UObject/ObjectPtr.h"
@@ -50,6 +51,28 @@ struct FCustomizableObjectScriptingPropertyInfo
 	bool bIsReadOnly = false;
 };
 
+/** A block of a UV layout: a rectangle of grid cells. Cell (0,0) is the top left one, at UV (0,0); X follows U, Y follows V. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingLayoutBlockInfo
+{
+	GENERATED_BODY()
+
+	/** Id the block functions take: 32 hex digits. Empty for automatic blocks, which are not stored. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Id;
+
+	/**
+	 * The fields SetLayoutBlockProperties sets: Min (top left cell, e.g. "(X=0,Y=0)"), Max (bottom right corner, excluded),
+	 * Priority (Fixed PackingStrategy only), bReduceBothAxes, bReduceByTwo and Mask (a texture asset, "None" if none or generated).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
+
+	/** True if the block has a mask: Mask, or one the UVIslands AutomaticBlocksStrategy generates. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bHasMask = false;
+};
+
 /**
  * A UV layout, as the node's layout editor edits it: the grid a mesh's textures are packed into and its blocks, on a mesh pin
  * (one per UV channel), or the blocks a modifier edits or removes (e.g. the blocks an Edit Mesh Section patches).
@@ -59,7 +82,7 @@ struct FCustomizableObjectScriptingLayoutInfo
 {
 	GENERATED_BODY()
 
-	/** Index to pass to SetLayout. */
+	/** LayoutIndex the layout functions take. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	int32 Index = 0;
 
@@ -67,10 +90,58 @@ struct FCustomizableObjectScriptingLayoutInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	int32 UVChannel = 0;
 
-	/** The layout's settings, which SetLayout sets: GridSize, MaxGridSize, Blocks (each with Min and Max in grid cells,
-	 * Priority, bReduceBothAxes, bReduceByTwo, Mask and Id), PackingStrategy, AutomaticBlocksStrategy, ... */
+	/**
+	 * The settings SetLayoutProperties sets: GridSize and MaxGridSize (e.g. "(X=8,Y=8)"), PackingStrategy ("Resizable", "Fixed"
+	 * or "Overlay"), AutomaticBlocksStrategy ("Rectangles", "UVIslands" or "Ignore"), AutomaticBlocksMergeStrategy,
+	 * BlockReductionMethod, bIgnoreUnassignedVertexWarning and FirstLODToIgnore.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
+
+	/** The layout's blocks, which the block functions edit by Id. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingLayoutBlockInfo> Blocks;
+};
+
+/** What the layout editor shows of a UV layout's mesh: the cells its UVs fall in, and the automatic blocks. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingLayoutUVInfo
+{
+	GENERATED_BODY()
+
+	/** The layout's GridSize, which the cells are in. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FIntPoint GridSize = FIntPoint::ZeroValue;
+
+	/**
+	 * Cells the mesh's vertices fall in, as compiling assigns vertices to blocks: UV (U,V) is in cell (floor(U * GridSize.X),
+	 * floor(V * GridSize.Y)), clamped to the grid. For a modifier's layout, the UVs of the layout it modifies. Empty if there
+	 * is no mesh, it cannot be loaded, it lacks the layout's LOD, section or UV channel, or the user cannot see its folder
+	 * (or the folder of the object holding the modified layout).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FIntPoint> UsedCells;
+
+	/**
+	 * UsedCells no block covers. Compiling makes automatic blocks for the UV islands fully outside every block (none with the
+	 * Ignore AutomaticBlocksStrategy, which drops their UVs), and squashes an island partly in a block into the block holding
+	 * most of its vertices.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FIntPoint> UnassignedCells;
+
+	/** For a modifier's layout: the node whose layout the UVs are from, empty if none was found. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString UVsSourceNode;
+
+	/** For a modifier's layout: the object holding UVsSourceNode. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString UVsSourceAsset;
+
+	/** The blocks compiling makes for the UVs outside every block, which AddAutomaticLayoutBlocks adds. Empty without a mesh
+	 * or with the Ignore strategy. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingLayoutBlockInfo> AutomaticBlocks;
 };
 
 /** A pin of a Customizable Object graph node. */
@@ -144,9 +215,9 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
 
-	/** The UV layouts of a mesh pin (e.g. of a Skeletal Mesh or Table node), one per UV channel, which SetLayout sets. */
+	/** Number of UV layouts of a mesh pin, one per UV channel. Read them with GetLayoutInfo. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	TArray<FCustomizableObjectScriptingLayoutInfo> Layouts;
+	int32 NumLayouts = 0;
 };
 
 /** A node of a Customizable Object graph, or a comment. */
@@ -212,10 +283,9 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
 
-	/** The node's own UV layouts, which SetLayout sets: e.g. the blocks an Edit Mesh Section patches or a Remove Mesh Blocks
-	 * removes. Layouts of mesh pins are in their Layouts. Only filled by the functions returning a single node. */
+	/** Number of the node's own UV layouts (e.g. an Edit Mesh Section's). Read them with GetLayoutInfo. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	TArray<FCustomizableObjectScriptingLayoutInfo> Layouts;
+	int32 NumLayouts = 0;
 };
 
 /** A link from an output pin to an input pin. */

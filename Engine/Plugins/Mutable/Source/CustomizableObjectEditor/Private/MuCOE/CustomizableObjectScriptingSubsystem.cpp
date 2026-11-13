@@ -6,6 +6,7 @@
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/CustomizableObjectSchemaActions.h"
@@ -13,6 +14,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSectionBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
@@ -20,9 +22,9 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Algo/Transform.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "AssetToolsModule.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -44,6 +46,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "Templates/Greater.h"
 #include "ToolsetCore/ToolsetPermissionProvider.h"
 #include "ToolsetCore/ToolsetRegistration.h"
 #include "UObject/Package.h"
@@ -808,20 +811,20 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** The settings of a UV layout that can be read and set: those its layout editor edits. */
+	/** The settings of a UV layout that can be read and set, not its blocks. */
 	const TArray<FProperty*>& GetSettableLayoutProperties()
 	{
 		static const TArray<FProperty*> Properties = []()
 		{
-			// Which mesh, section and UV channel the layout is for: set by its node
-			static const FName IdentityProperties[] = { TEXT("LOD"), TEXT("Material"), TEXT("UVChannel"), TEXT("LayoutName") };
+			// Set by its node (which mesh, section and UV channel), or by the block functions
+			static const FName ExcludedProperties[] = { TEXT("LOD"), TEXT("Material"), TEXT("UVChannel"), TEXT("LayoutName"), GET_MEMBER_NAME_CHECKED(UCustomizableObjectLayout, Blocks) };
 
 			TArray<FProperty*> Result;
 			for (TFieldIterator<FProperty> It(UCustomizableObjectLayout::StaticClass(), EFieldIteratorFlags::IncludeSuper); It; ++It)
 			{
 				FProperty* Property = *It;
 				if (Property->GetOwnerClass() == UCustomizableObjectLayout::StaticClass() && !Property->HasAnyPropertyFlags(CPF_Transient | CPF_Deprecated)
-					&& !Algo::Find(IdentityProperties, Property->GetFName()))
+					&& !Algo::Find(ExcludedProperties, Property->GetFName()))
 				{
 					Result.Add(Property);
 				}
@@ -1259,21 +1262,69 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** @param Defaults What a new container holds (e.g. a new node of the same type), whose layouts tell which values are modified. */
-	TArray<FCustomizableObjectScriptingLayoutInfo> GetLayoutInfos(const UObject* Container, const UObject* Defaults)
+	/** The fields of a layout block that can be set, not its Id. */
+	const TArray<FProperty*>& GetSettableBlockProperties()
 	{
-		TArray<FCustomizableObjectScriptingLayoutInfo> Result;
-		const TArray<UCustomizableObjectLayout*> Layouts = GetLayouts(Container);
-		const TArray<UCustomizableObjectLayout*> NewLayouts = GetLayouts(Defaults);
-		for (int32 Index = 0; Index < Layouts.Num(); ++Index)
+		static const TArray<FProperty*> Properties = []()
 		{
-			FCustomizableObjectScriptingLayoutInfo& Info = Result.AddDefaulted_GetRef();
-			Info.Index = Index;
-			Info.UVChannel = Layouts[Index]->GetUVChannel();
-			Info.Properties = GetPropertyInfos(Layouts[Index], GetSettableLayoutProperties(), NewLayouts.IsValidIndex(Index) ? NewLayouts[Index] : nullptr);
+			TArray<FProperty*> Result;
+			for (TFieldIterator<FProperty> It(FCustomizableObjectLayoutBlock::StaticStruct()); It; ++It)
+			{
+				if (It->HasAnyPropertyFlags(CPF_Edit))
+				{
+					Result.Add(*It);
+				}
+			}
+
+			return Result;
+		}();
+
+		return Properties;
+	}
+
+
+	/** A stored or automatic layout block, as the scripting functions report it. */
+	FCustomizableObjectScriptingLayoutBlockInfo MakeLayoutBlockInfo(const FCustomizableObjectLayoutBlock& Block)
+	{
+		// Tells which values are modified
+		static const FCustomizableObjectLayoutBlock NewBlock;
+
+		FCustomizableObjectScriptingLayoutBlockInfo Info;
+		Info.Id = Block.bIsAutomatic ? FString() : Block.Id.ToString();
+		Info.bHasMask = Block.Mask != nullptr;
+		for (const FProperty* Property : GetSettableBlockProperties())
+		{
+			FCustomizableObjectScriptingPropertyInfo& PropertyInfo = Info.Properties.AddDefaulted_GetRef();
+			PropertyInfo.Name = Property->GetName();
+			PropertyInfo.Type = Property->GetCPPType();
+			PropertyInfo.bIsInDetailsPanel = true;
+			PropertyInfo.bIsModified = !Property->Identical_InContainer(&Block, &NewBlock);
+
+			// A generated mask is not an asset, and cannot be set back
+			const bool bGeneratedMask = Property->GetFName() == GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Mask) && Block.Mask && !Block.Mask->IsAsset();
+			if (bGeneratedMask)
+			{
+				PropertyInfo.Value = TEXT("None");
+			}
+			else
+			{
+				Property->ExportTextItem_InContainer(PropertyInfo.Value, &Block, nullptr, nullptr, PPF_None);
+			}
 		}
 
-		return Result;
+		return Info;
+	}
+
+
+	/** @param NewLayout The same layout of a new node or pin data, which tells which values are modified. */
+	FCustomizableObjectScriptingLayoutInfo MakeLayoutInfo(const UCustomizableObjectLayout* Layout, int32 Index, const UCustomizableObjectLayout* NewLayout)
+	{
+		FCustomizableObjectScriptingLayoutInfo Info;
+		Info.Index = Index;
+		Info.UVChannel = Layout->GetUVChannel();
+		Info.Properties = GetPropertyInfos(Layout, GetSettableLayoutProperties(), NewLayout);
+		Algo::Transform(Layout->Blocks, Info.Blocks, &MakeLayoutBlockInfo);
+		return Info;
 	}
 
 
@@ -1315,7 +1366,7 @@ namespace UE::CustomizableObjectScripting::Private
 				const UCustomizableObjectNodePinData* PinData = TypedNode->GetPinData(*Pin);
 				const UCustomizableObjectNodePinData* NewPinData = PinData ? GetNewPinData(Pin, PinData) : nullptr;
 				Info.Properties = GetPropertyInfos(PinData, GetSettablePinProperties(PinData), NewPinData);
-				Info.Layouts = GetLayoutInfos(PinData, NewPinData);
+				Info.NumLayouts = GetLayouts(PinData).Num();
 			}
 
 			for (const UEdGraphPin* Linked : Pin->LinkedTo)
@@ -1369,10 +1420,10 @@ namespace UE::CustomizableObjectScripting::Private
 		}
 
 		Info.Pins = GetPinInfos(Node);
+		Info.NumLayouts = GetLayouts(Node).Num();
 		if (bWithProperties)
 		{
 			Info.Properties = GetPropertyInfos(Node);
-			Info.Layouts = GetLayoutInfos(Node, GetNewNode(Node->GetClass()));
 		}
 
 		return Info;
@@ -1380,6 +1431,209 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	using FPropertyValues = TArray<TPair<FProperty*, FDefaultConstructedPropertyElement>>;
+
+	/**
+	 * Whether Text is a decimal integer that the integer property holds, e.g. "-12" for an int32. The engine's integer import
+	 * also reads value names of any enum (e.g. "two" as 1) and hex (as 0), and wraps values out of the type's range.
+	 */
+	bool IsDecimalIntegerOf(const FNumericProperty& Property, const FString& Text)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		const bool bNegative = Trimmed.StartsWith(TEXT("-"));
+		const int32 Start = bNegative || Trimmed.StartsWith(TEXT("+")) ? 1 : 0;
+		if (Trimmed.Len() <= Start)
+		{
+			return false;
+		}
+
+		const bool bUnsigned = Property.IsA<FByteProperty>() || Property.IsA<FUInt16Property>() || Property.IsA<FUInt32Property>() || Property.IsA<FUInt64Property>();
+		const int32 Bits = Property.GetElementSize() * 8;
+		const uint64 MaxPositive = bUnsigned ? (Bits == 64 ? MAX_uint64 : (uint64(1) << Bits) - 1) : (uint64(1) << (Bits - 1)) - 1;
+		const uint64 MaxMagnitude = bNegative ? (bUnsigned ? 0 : MaxPositive + 1) : MaxPositive;
+
+		uint64 Magnitude = 0;
+		for (int32 Index = Start; Index < Trimmed.Len(); ++Index)
+		{
+			const TCHAR Char = Trimmed[Index];
+			if (!FChar::IsDigit(Char))
+			{
+				return false;
+			}
+
+			const uint64 Digit = Char - TCHAR('0');
+			if (Digit > MaxMagnitude || Magnitude > (MaxMagnitude - Digit) / 10)
+			{
+				return false;
+			}
+
+			Magnitude = Magnitude * 10 + Digit;
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Splits a parenthesized list, "(A,B,(C,D))", into its top-level elements "A", "B" and "(C,D)", keeping quoted text whole.
+	 * Returns false if Text is not one.
+	 */
+	bool SplitParenthesizedList(const FString& Text, TArray<FString>& OutElements)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		if (Trimmed.Len() < 2 || Trimmed[0] != TCHAR('(') || Trimmed[Trimmed.Len() - 1] != TCHAR(')'))
+		{
+			return false;
+		}
+
+		int32 Depth = 0;
+		bool bInQuotes = false;
+		int32 ElementStart = 1;
+		for (int32 Index = 1; Index < Trimmed.Len() - 1; ++Index)
+		{
+			const TCHAR Char = Trimmed[Index];
+			if (bInQuotes)
+			{
+				if (Char == TCHAR('\\'))
+				{
+					++Index;
+				}
+				else if (Char == TCHAR('"'))
+				{
+					bInQuotes = false;
+				}
+			}
+			else if (Char == TCHAR('"'))
+			{
+				bInQuotes = true;
+			}
+			else if (Char == TCHAR('('))
+			{
+				++Depth;
+			}
+			else if (Char == TCHAR(')'))
+			{
+				--Depth;
+			}
+			else if (Char == TCHAR(',') && Depth == 0)
+			{
+				OutElements.Add(Trimmed.Mid(ElementStart, Index - ElementStart).TrimStartAndEnd());
+				ElementStart = Index + 1;
+			}
+		}
+
+		const FString LastElement = Trimmed.Mid(ElementStart, Trimmed.Len() - 1 - ElementStart).TrimStartAndEnd();
+		if (!LastElement.IsEmpty() || !OutElements.IsEmpty())
+		{
+			OutElements.Add(LastElement);
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Whether every integer in a property's text value is a decimal number its type holds (IsDecimalIntegerOf), also in the
+	 * fields of structs ("(X=1,Y=2)") and the elements of arrays, sets and static arrays. Text in another format (e.g. of a
+	 * struct with its own) is left to the engine's import.
+	 * @param bWhole Whether Text is the whole property, a list of elements for a static array, rather than one element.
+	 */
+	bool HasValidIntegers(const FProperty* Property, const FString& Text, bool bWhole = true)
+	{
+		TArray<FString> Elements;
+		auto AllElementsValid = [&Elements](const FProperty* ElementProperty)
+		{
+			return Algo::AllOf(Elements, [ElementProperty](const FString& Element) { return HasValidIntegers(ElementProperty, Element, false); });
+		};
+
+		if (bWhole && Property->ArrayDim > 1)
+		{
+			return !SplitParenthesizedList(Text, Elements) || AllElementsValid(Property);
+		}
+
+		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+		{
+			return !NumericProperty->IsInteger() || NumericProperty->IsEnum() || IsDecimalIntegerOf(*NumericProperty, Text);
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return !SplitParenthesizedList(Text, Elements) || AllElementsValid(ArrayProperty->Inner);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			return !SplitParenthesizedList(Text, Elements) || AllElementsValid(SetProperty->ElementProp);
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			if (!SplitParenthesizedList(Text, Elements))
+			{
+				return true;
+			}
+
+			for (const FString& Element : Elements)
+			{
+				int32 EqualsIndex = INDEX_NONE;
+				if (!Element.FindChar(TCHAR('='), EqualsIndex))
+				{
+					continue;
+				}
+
+				// "Name(Index)=" or "Name[Index]=" sets one element of a static array field
+				FString FieldName = Element.Left(EqualsIndex).TrimStartAndEnd();
+				int32 IndexStart = INDEX_NONE;
+				const bool bIsElement = FieldName.FindChar(TCHAR('('), IndexStart) || FieldName.FindChar(TCHAR('['), IndexStart);
+				if (bIsElement)
+				{
+					FieldName.LeftInline(IndexStart);
+				}
+
+				const FProperty* Field = FindFProperty<FProperty>(StructProperty->Struct, *FieldName);
+				if (Field && !HasValidIntegers(Field, Element.Mid(EqualsIndex + 1), !bIsElement))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Reads a text value of a property into Value, over its current value, so that a partial struct merges into it. Raises
+	 * and returns false unless the whole text is a valid value.
+	 */
+	bool ImportGivenValue(const FProperty* Property, const FString& GivenText, void* Value)
+	{
+		// An empty container may be given as nothing, as it used to be exported
+		const FString TrimmedText = GivenText.TrimStartAndEnd();
+		const FString Text = TrimmedText.IsEmpty() && IsContainerProperty(Property) ? FString(TEXT("()")) : GivenText;
+
+		// The whole text must be read: a numeric property reads "abc" as 0, and "1.5abc" as 1.5, without failing
+		const TCHAR* End = HasValidIntegers(Property, Text) ? ImportPropertyValue(Property, *Text, Value) : nullptr;
+		while (End && FChar::IsWhitespace(*End))
+		{
+			++End;
+		}
+
+		// A path to no object of the property's class imports as none, without failing
+		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+		const bool bIsMissingObject = End && ObjectProperty && !Property->IsA<FSoftObjectProperty>() && Property->ArrayDim == 1
+			&& !ObjectProperty->GetObjectPropertyValue(Value) && !TrimmedText.Equals(TEXT("None"), ESearchCase::IgnoreCase);
+
+		const bool bIsText = Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>();
+		if (!End || *End != TCHAR('\0') || (!bIsText && Text.TrimStartAndEnd().IsEmpty()) || bIsMissingObject)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("'%s' is not a valid %s value for property '%s'%s."),
+				*GivenText, *Property->GetCPPType(), *Property->GetName(), bIsMissingObject ? TEXT(": no such object of that class") : TEXT("")));
+			return false;
+		}
+
+		return true;
+	}
+
 
 	/**
 	 * Converts the text values of properties of a node or of a pin's data, starting from the current values of Container so
@@ -1424,24 +1678,10 @@ namespace UE::CustomizableObjectScripting::Private
 				continue;
 			}
 
-			// An empty container may be given as nothing, as it used to be exported
-			const FString& GivenText = **FoundText;
-			const FString Text = GivenText.TrimStartAndEnd().IsEmpty() && IsContainerProperty(Property) ? FString(TEXT("()")) : GivenText;
-
 			void* Value = OutValues.Emplace_GetRef(Property, FDefaultConstructedPropertyElement(Property)).Value.GetObjAddress();
 			Property->CopyCompleteValue(Value, Property->ContainerPtrToValuePtr<void>(Container));
-			// The whole text must be read: a numeric property reads "abc" as 0, and "1.5abc" as 1.5, without failing
-			const TCHAR* End = ImportPropertyValue(Property, *Text, Value);
-			while (End && FChar::IsWhitespace(*End))
+			if (!ImportGivenValue(Property, **FoundText, Value))
 			{
-				++End;
-			}
-
-			const bool bIsText = Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>();
-			if (!End || *End != TCHAR('\0') || (!bIsText && Text.TrimStartAndEnd().IsEmpty()))
-			{
-				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("'%s' is not a valid %s value for property '%s'."),
-					*GivenText, *Property->GetCPPType(), *Property->GetName()));
 				return false;
 			}
 		}
@@ -1608,6 +1848,7 @@ namespace UE::CustomizableObjectScripting::Private
 		FIntPoint GridSize = Layout->GetGridSize();
 		FIntPoint MaxGridSize = Layout->GetMaxGridSize();
 		ECustomizableObjectTextureLayoutPackingStrategy PackingStrategy = Layout->PackingStrategy;
+		int32 FirstLODToIgnore = Layout->GetFirstLODToIgnoreWarnings();
 		const TArray<FCustomizableObjectLayoutBlock>* Blocks = &Layout->Blocks;
 		for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
 		{
@@ -1629,6 +1870,17 @@ namespace UE::CustomizableObjectScripting::Private
 			{
 				Blocks = static_cast<const TArray<FCustomizableObjectLayoutBlock>*>(Address);
 			}
+			else if (Name == TEXT("FirstLODToIgnore"))
+			{
+				FirstLODToIgnore = *static_cast<const int32*>(Address);
+			}
+		}
+
+		// As its layout editor's spin box
+		if (FirstLODToIgnore < 0)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("FirstLODToIgnore must be 0 or more, not %d."), FirstLODToIgnore));
+			return false;
 		}
 
 		// The sizes its grid size lists offer
@@ -1656,14 +1908,65 @@ namespace UE::CustomizableObjectScripting::Private
 			return false;
 		}
 
+		// Only the values the edit sets are checked: the Priority of the blocks it adds or changes, the rectangle of those it adds
+		// or moves (of all of them if GridSize changes), so that a value already out of range does not stop unrelated edits
+		const bool bGridSizeChanged = GridSize != Layout->GetGridSize();
 		for (int32 Index = 0; Index < Blocks->Num(); ++Index)
 		{
 			const FCustomizableObjectLayoutBlock& Block = (*Blocks)[Index];
+			const FCustomizableObjectLayoutBlock* CurrentBlock = Layout->Blocks.FindByPredicate([&Block](const FCustomizableObjectLayoutBlock& Candidate)
+			{
+				return Candidate.Id == Block.Id;
+			});
+
+			// Priority is unsigned: a negative value wraps around. The layout editor allows 0 to MAX_int32.
+			if ((!CurrentBlock || CurrentBlock->Priority != Block.Priority) && Block.Priority > static_cast<uint32>(MAX_int32))
+			{
+				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Block %d Priority must be from 0 to %d."), Index, MAX_int32));
+				return false;
+			}
+
+			if (!bGridSizeChanged && CurrentBlock && CurrentBlock->Min == Block.Min && CurrentBlock->Max == Block.Max)
+			{
+				continue;
+			}
+
 			if (Block.Min.X < 0 || Block.Min.Y < 0 || Block.Max.X > GridSize.X || Block.Max.Y > GridSize.Y || Block.Min.X >= Block.Max.X || Block.Min.Y >= Block.Max.Y)
 			{
 				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Block %d (Min=(X=%d,Y=%d), Max=(X=%d,Y=%d)) must be a rectangle of grid cells inside GridSize (X=%d,Y=%d)."),
 					Index, Block.Min.X, Block.Min.Y, Block.Max.X, Block.Max.Y, GridSize.X, GridSize.Y));
 				return false;
+			}
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Raises if scaling the blocks to a new grid size makes two blocks without a mask overlap that did not before, as only
+	 * the first one would then get the vertices of the shared cells (ClassifyMeshVerticesInLayout ignores the blocks with a mask).
+	 */
+	bool ValidateScaledBlocksDoNotOverlap(const TArray<FCustomizableObjectLayoutBlock>& Blocks, const TArray<FCustomizableObjectLayoutBlock>& ScaledBlocks)
+	{
+		auto Overlap = [](const FCustomizableObjectLayoutBlock& A, const FCustomizableObjectLayoutBlock& B)
+		{
+			return A.Min.X < B.Max.X && B.Min.X < A.Max.X && A.Min.Y < B.Max.Y && B.Min.Y < A.Max.Y;
+		};
+
+		check(Blocks.Num() == ScaledBlocks.Num());
+		for (int32 Index = 0; Index < ScaledBlocks.Num(); ++Index)
+		{
+			for (int32 OtherIndex = Index + 1; OtherIndex < ScaledBlocks.Num(); ++OtherIndex)
+			{
+				if (!ScaledBlocks[Index].Mask && !ScaledBlocks[OtherIndex].Mask && Overlap(ScaledBlocks[Index], ScaledBlocks[OtherIndex])
+					&& !Overlap(Blocks[Index], Blocks[OtherIndex]))
+				{
+					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(
+						TEXT("The new GridSize would make blocks %d and %d overlap, so block %d would get no vertices in the shared cells. Move or remove one of them first, or use a larger GridSize."),
+						Index, OtherIndex, OtherIndex));
+					return false;
+				}
 			}
 		}
 
@@ -2055,6 +2358,226 @@ namespace UE::CustomizableObjectScripting::Private
 	{
 		Graph->NotifyGraphChanged();
 		Object->MarkPackageDirty();
+	}
+
+
+	/** A UV layout of a node, or of one of its mesh pins, as the layout functions address it. */
+	struct FResolvedLayout
+	{
+		UEdGraph* Graph = nullptr;
+		UCustomizableObjectNode* Node = nullptr;
+		UCustomizableObjectLayout* Layout = nullptr;
+
+		/** The mesh pin holding the layout, null for a node's own layouts. */
+		const UEdGraphPin* Pin = nullptr;
+
+		/** What holds the layouts: the node, or the pin's data. */
+		const UObject* Container = nullptr;
+
+		/** Names the layout in errors, e.g. "Layout 0 of Output pin 'X.Mesh'". */
+		FString Description;
+	};
+
+
+	/**
+	 * Finds a layout by its node, or the path of its mesh pin, and its index. Raises and returns false if there is none.
+	 * @param bForWriting Also raises if Object cannot be edited.
+	 */
+	bool ResolveLayout(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction, bool bForWriting, FResolvedLayout& OutResolved)
+	{
+		OutResolved.Graph = ResolveGraph(Object);
+		if (!OutResolved.Graph || (bForWriting && !ValidateWritable(Object, TEXT("Object"))))
+		{
+			return false;
+		}
+
+		// Node names cannot contain a '.': a path with one is a pin's
+		FString OwnerDescription;
+		if (NodeNameOrPinPath.Contains(TEXT(".")))
+		{
+			TOptional<EEdGraphPinDirection> PinDirection;
+			if (!ParsePinDirection(Direction, TEXT("Direction"), PinDirection))
+			{
+				return false;
+			}
+
+			UEdGraphPin* Pin = ResolvePin(OutResolved.Graph, NodeNameOrPinPath, PinDirection, TEXT("NodeNameOrPinPath"));
+			if (!Pin)
+			{
+				return false;
+			}
+
+			OutResolved.Pin = Pin;
+			OutResolved.Node = Cast<UCustomizableObjectNode>(Pin->GetOwningNode());
+			OutResolved.Container = OutResolved.Node ? OutResolved.Node->GetPinData(*Pin) : nullptr;
+			OwnerDescription = FString::Printf(TEXT("%s pin '%s'"), GetPinDirectionName(Pin), *GetPinPath(Pin));
+		}
+		else
+		{
+			UEdGraphNode* GraphNode = ResolveNode(OutResolved.Graph, NodeNameOrPinPath, TEXT("NodeNameOrPinPath"));
+			if (!GraphNode)
+			{
+				return false;
+			}
+
+			OutResolved.Node = Cast<UCustomizableObjectNode>(GraphNode);
+			OutResolved.Container = OutResolved.Node;
+			OwnerDescription = FString::Printf(TEXT("Node '%s'"), *NodeNameOrPinPath);
+		}
+
+		const TArray<UCustomizableObjectLayout*> Layouts = GetLayouts(OutResolved.Container);
+		if (Layouts.IsEmpty())
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("NodeNameOrPinPath"), FString::Printf(TEXT("%s has no layouts: only nodes and pins with NumLayouts above 0 have."), *OwnerDescription));
+			return false;
+		}
+
+		if (!Layouts.IsValidIndex(LayoutIndex))
+		{
+			RaiseError(ErrorCode::NotFound, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has no layout %d. Layout indices: 0 to %d."), *OwnerDescription, LayoutIndex, Layouts.Num() - 1));
+			return false;
+		}
+
+		OutResolved.Layout = Layouts[LayoutIndex];
+		OutResolved.Description = FString::Printf(TEXT("Layout %d of %s"), LayoutIndex, *OwnerDescription);
+		return true;
+	}
+
+
+	/**
+	 * Raises if Object's chain of parents loops (e.g. made with the base Object node's parent picker, which only refuses the
+	 * object itself): it has no root, which making automatic layout blocks needs, as compiling does.
+	 */
+	bool ValidateHasRootObject(const UCustomizableObject* Object)
+	{
+		if (!GraphTraversal::GetRootObject(Object))
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("Customizable Object '%s' cannot make automatic layout blocks: its chain of parents loops back to it. Make one of them a root object with SetParentObject."),
+				*Object->GetPathName()));
+			return false;
+		}
+
+		return true;
+	}
+
+
+	/** Whether the user can see a layout's object and its mesh, as the content browser would: what they cannot see is not reported. */
+	bool IsLayoutVisible(const UCustomizableObjectLayout& Layout)
+	{
+		const TSoftObjectPtr<UStreamableRenderAsset> Mesh = Layout.GetMesh();
+		return IsFolderVisible(Layout.GetPackage()->GetName()) && (Mesh.IsNull() || IsFolderVisible(Mesh.ToSoftObjectPath().GetLongPackageName()));
+	}
+
+
+	/** Raises if the layout's blocks cannot be edited: the layout editor does not edit an Overlay layout's. */
+	bool ValidateBlocksEditable(const FResolvedLayout& Resolved)
+	{
+		if (Resolved.Layout->PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Overlay)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has the Overlay PackingStrategy, which ignores blocks: its layout editor does not edit them."),
+				*Resolved.Description));
+			return false;
+		}
+
+		return true;
+	}
+
+
+	/** Adds a copy of the layout's Blocks to Values, to edit, then check and set. */
+	TArray<FCustomizableObjectLayoutBlock>& AddBlocksValue(const UCustomizableObjectLayout* Layout, FPropertyValues& Values)
+	{
+		FProperty* Property = FindFProperty<FProperty>(UCustomizableObjectLayout::StaticClass(), GET_MEMBER_NAME_CHECKED(UCustomizableObjectLayout, Blocks));
+		TArray<FCustomizableObjectLayoutBlock>& Blocks = *static_cast<TArray<FCustomizableObjectLayoutBlock>*>(
+			Values.Emplace_GetRef(Property, FDefaultConstructedPropertyElement(Property)).Value.GetObjAddress());
+		Blocks = Layout->Blocks;
+		return Blocks;
+	}
+
+
+	/** Finds blocks of a layout by their Id. Raises and returns false if none is given, or any is not found. */
+	bool ResolveBlockIndices(const FResolvedLayout& Resolved, const TArray<FString>& BlockIds, TArray<int32>& OutIndices)
+	{
+		if (BlockIds.IsEmpty())
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("BlockIds"), TEXT("BlockIds must list at least one block."));
+			return false;
+		}
+
+		for (const FString& Text : BlockIds)
+		{
+			FGuid Id;
+			const int32 Index = FGuid::Parse(Text.TrimStartAndEnd(), Id) ? Resolved.Layout->FindBlock(Id) : INDEX_NONE;
+			if (Index == INDEX_NONE)
+			{
+				TArray<FString> Ids;
+				for (const FCustomizableObjectLayoutBlock& Block : Resolved.Layout->Blocks)
+				{
+					Ids.Add(Block.Id.ToString());
+				}
+
+				RaiseError(ErrorCode::NotFound, TEXT("BlockIds"), FString::Printf(TEXT("%s has no block '%s'. Block Ids: %s"),
+					*Resolved.Description, *Text, *JoinNames(Ids)));
+				return false;
+			}
+
+			OutIndices.AddUnique(Index);
+		}
+
+		return true;
+	}
+
+
+	/**
+	 * Reads the fields Properties gives onto Block, by name, over its current values. Raises and returns false if a name is
+	 * not a settable field or is in ExcludedNames, or a value cannot be converted.
+	 */
+	bool ImportBlockFields(const TMap<FString, FString>& Properties, FCustomizableObjectLayoutBlock& Block, const TArray<FName>& ExcludedNames = {})
+	{
+		const TArray<FProperty*>& SettableProperties = GetSettableBlockProperties();
+		for (const TPair<FString, FString>& Pair : Properties)
+		{
+			FProperty* const* Found = SettableProperties.FindByPredicate([&Pair, &ExcludedNames](const FProperty* Candidate)
+			{
+				return !ExcludedNames.Contains(Candidate->GetFName()) && Candidate->GetName().Equals(Pair.Key, ESearchCase::IgnoreCase);
+			});
+
+			if (!Found)
+			{
+				TArray<FString> Names;
+				for (const FProperty* Candidate : SettableProperties)
+				{
+					if (!ExcludedNames.Contains(Candidate->GetFName()))
+					{
+						Names.Add(Candidate->GetName());
+					}
+				}
+
+				RaiseError(ErrorCode::NotFound, TEXT("Properties"), FString::Printf(TEXT("Layout blocks have no settable field '%s' here. Fields: %s"), *Pair.Key, *JoinNames(Names)));
+				return false;
+			}
+
+			if (!ImportGivenValue(*Found, Pair.Value, (*Found)->ContainerPtrToValuePtr<void>(&Block)))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+
+	/** Sets checked values on a layout, as its layout editor does, as one undo step. */
+	void SetLayoutValues(UCustomizableObject* Object, const FResolvedLayout& Resolved, const FPropertyValues& Values, const FText& TransactionName)
+	{
+		const FScopedTransaction Transaction(TransactionName);
+		Resolved.Node->Modify();
+		Resolved.Layout->Modify();
+		for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
+		{
+			Value.Key->CopyCompleteValue(Value.Key->ContainerPtrToValuePtr<void>(Resolved.Layout), Value.Value.GetObjAddress());
+		}
+
+		NotifyGraphEdited(Object, Resolved.Graph);
 	}
 
 
@@ -3274,104 +3797,292 @@ void UCustomizableObjectScriptingSubsystem::SetPinHidden(UCustomizableObject* Ob
 }
 
 
-FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetLayout(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction)
+void UCustomizableObjectScriptingSubsystem::SetLayoutProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TMap<FString, FString>& Properties, const FString& Direction)
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	UEdGraph* Graph = ResolveGraph(Object);
-	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	FResolvedLayout Resolved;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved))
 	{
-		return {};
-	}
-
-	// Node names cannot contain a '.': a path with one is a pin's
-	UCustomizableObjectNode* Node = nullptr;
-	const UObject* Container = nullptr;
-	FString OwnerDescription;
-	if (NodeNameOrPinPath.Contains(TEXT(".")))
-	{
-		TOptional<EEdGraphPinDirection> PinDirection;
-		if (!ParsePinDirection(Direction, TEXT("Direction"), PinDirection))
-		{
-			return {};
-		}
-
-		UEdGraphPin* Pin = ResolvePin(Graph, NodeNameOrPinPath, PinDirection, TEXT("NodeNameOrPinPath"));
-		if (!Pin)
-		{
-			return {};
-		}
-
-		Node = Cast<UCustomizableObjectNode>(Pin->GetOwningNode());
-		Container = Node ? Node->GetPinData(*Pin) : nullptr;
-		OwnerDescription = FString::Printf(TEXT("%s pin '%s'"), GetPinDirectionName(Pin), *GetPinPath(Pin));
-	}
-	else
-	{
-		UEdGraphNode* GraphNode = ResolveNode(Graph, NodeNameOrPinPath, TEXT("NodeNameOrPinPath"));
-		if (!GraphNode)
-		{
-			return {};
-		}
-
-		Node = Cast<UCustomizableObjectNode>(GraphNode);
-		Container = Node;
-		OwnerDescription = FString::Printf(TEXT("Node '%s'"), *NodeNameOrPinPath);
-	}
-
-	const TArray<UCustomizableObjectLayout*> Layouts = GetLayouts(Container);
-	if (Layouts.IsEmpty())
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("NodeNameOrPinPath"), FString::Printf(TEXT("%s has no layouts: only nodes and pins with Layouts have."), *OwnerDescription));
-		return {};
-	}
-
-	if (!Layouts.IsValidIndex(LayoutIndex))
-	{
-		RaiseError(ErrorCode::NotFound, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has no layout %d. Layout indices: 0 to %d."), *OwnerDescription, LayoutIndex, Layouts.Num() - 1));
-		return {};
+		return;
 	}
 
 	if (Properties.IsEmpty())
 	{
 		RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), TEXT("Properties must set at least one setting."));
-		return {};
+		return;
 	}
 
 	// Every value is converted and checked before any is set
-	UCustomizableObjectLayout* Layout = Layouts[LayoutIndex];
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Layout, GetSettableLayoutProperties(), FString::Printf(TEXT("Layout %d of %s"), LayoutIndex, *OwnerDescription), Properties, Values)
-		|| !ValidateObjectReferences(Layout, Object, Values) || !ValidateEditable(Layout, Values, FString::Printf(TEXT("layout %d of %s"), LayoutIndex, *OwnerDescription))
-		|| !ValidateLayoutValues(Layout, Values))
+	if (!ConvertPropertyValues(Resolved.Layout, GetSettableLayoutProperties(), Resolved.Description, Properties, Values))
+	{
+		return;
+	}
+
+	// A new GridSize moves the blocks to it, as the layout editor does
+	const TPair<FProperty*, FDefaultConstructedPropertyElement>* GridSizeValue = Values.FindByPredicate([](const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value)
+	{
+		return Value.Key->GetFName() == TEXT("GridSize");
+	});
+
+	const TArray<FCustomizableObjectLayoutBlock>* ScaledBlocks = nullptr;
+	if (GridSizeValue)
+	{
+		const FIntPoint NewGridSize = *static_cast<const FIntPoint*>(GridSizeValue->Value.GetObjAddress());
+		TArray<FCustomizableObjectLayoutBlock>& Blocks = AddBlocksValue(Resolved.Layout, Values);
+		UCustomizableObjectLayout::ScaleBlocks(Blocks, Resolved.Layout->GetGridSize(), NewGridSize);
+		ScaledBlocks = &Blocks;
+	}
+
+	if (!ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateEditable(Resolved.Layout, Values, Resolved.Description)
+		|| !ValidateLayoutValues(Resolved.Layout, Values) || (ScaledBlocks && !ValidateScaledBlocksDoNotOverlap(Resolved.Layout->Blocks, *ScaledBlocks)))
+	{
+		return;
+	}
+
+	SetLayoutValues(Object, Resolved, Values, LOCTEXT("SetLayoutProperties", "Set Layout"));
+}
+
+
+FCustomizableObjectScriptingLayoutInfo UCustomizableObjectScriptingSubsystem::GetLayoutInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved))
 	{
 		return {};
 	}
 
-	// As the layout editor, which sets the values and marks the layout and its node modified
-	const FScopedTransaction Transaction(LOCTEXT("SetLayout", "Set Layout"));
-	Node->Modify();
-	Layout->Modify();
-	for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
+	// The same layout of a new node or pin data tells which values are modified
+	const UObject* Defaults = Resolved.Pin ? static_cast<const UObject*>(GetNewPinData(Resolved.Pin, Cast<UCustomizableObjectNodePinData>(Resolved.Container))) : GetNewNode(Resolved.Node->GetClass());
+	const TArray<UCustomizableObjectLayout*> NewLayouts = GetLayouts(Defaults);
+	return MakeLayoutInfo(Resolved.Layout, LayoutIndex, NewLayouts.IsValidIndex(LayoutIndex) ? NewLayouts[LayoutIndex] : nullptr);
+}
+
+
+FCustomizableObjectScriptingLayoutUVInfo UCustomizableObjectScriptingSubsystem::GetLayoutUVInfo(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ false, Resolved) || !ValidateHasRootObject(Object))
 	{
-		Value.Key->CopyCompleteValue(Value.Key->ContainerPtrToValuePtr<void>(Layout), Value.Value.GetObjAddress());
+		return {};
 	}
 
-	// Blocks are told apart by their Id, as new blocks get one (FCustomizableObjectLayoutBlock)
-	TSet<FGuid> BlockIds;
-	for (FCustomizableObjectLayoutBlock& Block : Layout->Blocks)
+	check(Resolved.Layout);
+
+	FCustomizableObjectScriptingLayoutUVInfo Info;
+
+	// As the layout editor, which shows a modifier's blocks over the UVs of a layout it modifies
+	const UCustomizableObjectLayout* UVsLayout = Resolved.Layout;
+	if (UCustomizableObjectNodeModifierEditMeshSectionBase* Modifier = Cast<UCustomizableObjectNodeModifierEditMeshSectionBase>(Resolved.Node))
 	{
-		bool bIsAlreadyInSet = false;
-		BlockIds.Add(Block.Id, &bIsAlreadyInSet);
-		if (!Block.Id.IsValid() || bIsAlreadyInSet)
+		UVsLayout = Modifier->GetPossibleParentLayout();
+		if (UVsLayout && IsLayoutVisible(*UVsLayout))
 		{
-			Block.Id = FGuid::NewGuid();
-			BlockIds.Add(Block.Id);
+			Info.UVsSourceNode = UVsLayout->GetOuter()->GetName();
+			Info.UVsSourceAsset = UVsLayout->GetOutermostObject()->GetPathName();
 		}
 	}
 
-	NotifyGraphEdited(Object, Graph);
-	return MakeNodeInfo(Node, /*bWithProperties*/ true);
+	// UVs from an object or a mesh the user cannot see are not reported, as for an asset they look up
+	if (UVsLayout && !IsLayoutVisible(*UVsLayout))
+	{
+		UVsLayout = nullptr;
+	}
+
+	// In the layout's own grid, which a modifier's blocks are in
+	const FIntPoint GridSize = Resolved.Layout->GetGridSize();
+	Info.GridSize = GridSize;
+	if (UVsLayout && GridSize.X > 0 && GridSize.Y > 0)
+	{
+		// The cells of the vertices, as compiling assigns vertices to blocks (ClassifyMeshVerticesInLayout). GetUVs gives each
+		// triangle as its edges, so every vertex is among their ends.
+		TArray<FVector2f> EdgeEnds;
+		UVsLayout->GetUVs(EdgeEnds);
+
+		TBitArray<> Used(false, GridSize.X * GridSize.Y);
+		for (const FVector2f& UV : EdgeEnds)
+		{
+			const int32 X = FMath::Clamp(FMath::FloorToInt32(UV.X * GridSize.X), 0, GridSize.X - 1);
+			const int32 Y = FMath::Clamp(FMath::FloorToInt32(UV.Y * GridSize.Y), 0, GridSize.Y - 1);
+			Used[Y * GridSize.X + X] = true;
+		}
+
+		for (int32 Y = 0; Y < GridSize.Y; ++Y)
+		{
+			for (int32 X = 0; X < GridSize.X; ++X)
+			{
+				if (!Used[Y * GridSize.X + X])
+				{
+					continue;
+				}
+
+				const FIntPoint Cell(X, Y);
+				Info.UsedCells.Add(Cell);
+
+				const bool bAssigned = Resolved.Layout->Blocks.ContainsByPredicate([&Cell](const FCustomizableObjectLayoutBlock& Block)
+				{
+					return Cell.X >= Block.Min.X && Cell.X < Block.Max.X && Cell.Y >= Block.Min.Y && Cell.Y < Block.Max.Y;
+				});
+
+				if (!bAssigned)
+				{
+					Info.UnassignedCells.Add(Cell);
+				}
+			}
+		}
+	}
+
+	if (!IsLayoutVisible(*Resolved.Layout))
+	{
+		return Info;
+	}
+
+	Resolved.Layout->GenerateAutomaticBlocksFromUVs();
+	for (const FCustomizableObjectLayoutBlock& Block : Resolved.Layout->AutomaticBlocks)
+	{
+		Info.AutomaticBlocks.Add(MakeLayoutBlockInfo(Block));
+	}
+
+	return Info;
+}
+
+
+TArray<FCustomizableObjectScriptingLayoutBlockInfo> UCustomizableObjectScriptingSubsystem::AddAutomaticLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
+		|| !ValidateHasRootObject(Object))
+	{
+		return {};
+	}
+
+	// As the layout editor: the other strategies make no blocks, or blocks with masks
+	UCustomizableObjectLayout* Layout = Resolved.Layout;
+	if (Layout->AutomaticBlocksStrategy != ECustomizableObjectLayoutAutomaticBlocksStrategy::Rectangles)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has the %s AutomaticBlocksStrategy: only Rectangles makes blocks to consolidate."),
+			*Resolved.Description, *StaticEnum<ECustomizableObjectLayoutAutomaticBlocksStrategy>()->GetNameStringByValue(int64(Layout->AutomaticBlocksStrategy))));
+		return {};
+	}
+
+	// A mesh the user cannot see is reported as none
+	if (Layout->GetMesh().IsNull() || !IsLayoutVisible(*Layout))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("LayoutIndex"), FString::Printf(TEXT("%s has no mesh to make blocks from its UVs."), *Resolved.Description));
+		return {};
+	}
+
+	if (!UE::Mutable::Private::LoadObject(Layout->GetMesh()))
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("LayoutIndex"), FString::Printf(TEXT("%s: could not load its mesh '%s'."),
+			*Resolved.Description, *Layout->GetMesh().ToString()));
+		return {};
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddAutomaticLayoutBlocks", "Consolidate Blocks"));
+	Resolved.Node->Modify();
+	Layout->Modify();
+	Layout->GenerateAutomaticBlocksFromUVs();
+	Layout->ConsolidateAutomaticBlocks();
+
+	NotifyGraphEdited(Object, Resolved.Graph);
+
+	TArray<FCustomizableObjectScriptingLayoutBlockInfo> Blocks;
+	Algo::Transform(Layout->Blocks, Blocks, &MakeLayoutBlockInfo);
+	return Blocks;
+}
+
+
+FCustomizableObjectScriptingLayoutBlockInfo UCustomizableObjectScriptingSubsystem::AddLayoutBlock(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, FIntPoint Min, FIntPoint Max, const TMap<FString, FString>& Properties, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved))
+	{
+		return {};
+	}
+
+	// Min and Max are given typed
+	FPropertyValues Values;
+	FCustomizableObjectLayoutBlock& Block = AddBlocksValue(Resolved.Layout, Values).Emplace_GetRef(Min, Max);
+	if (!ImportBlockFields(Properties, Block, { GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Min), GET_MEMBER_NAME_CHECKED(FCustomizableObjectLayoutBlock, Max) })
+		|| !ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
+	{
+		return {};
+	}
+
+	SetLayoutValues(Object, Resolved, Values, LOCTEXT("AddLayoutBlock", "Add Block"));
+	return MakeLayoutBlockInfo(Resolved.Layout->Blocks.Last());
+}
+
+
+void UCustomizableObjectScriptingSubsystem::RemoveLayoutBlocks(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	TArray<int32> Indices;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
+		|| !ResolveBlockIndices(Resolved, BlockIds, Indices))
+	{
+		return;
+	}
+
+	FPropertyValues Values;
+	TArray<FCustomizableObjectLayoutBlock>& Blocks = AddBlocksValue(Resolved.Layout, Values);
+	Indices.Sort(TGreater<int32>());
+	for (const int32 Index : Indices)
+	{
+		Blocks.RemoveAt(Index);
+	}
+
+	SetLayoutValues(Object, Resolved, Values, LOCTEXT("RemoveLayoutBlocks", "Remove Block"));
+}
+
+
+void UCustomizableObjectScriptingSubsystem::SetLayoutBlockProperties(UCustomizableObject* Object, const FString& NodeNameOrPinPath, int32 LayoutIndex, const TArray<FString>& BlockIds, const TMap<FString, FString>& Properties, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	FResolvedLayout Resolved;
+	TArray<int32> Indices;
+	if (!ResolveLayout(Object, NodeNameOrPinPath, LayoutIndex, Direction, /*bForWriting*/ true, Resolved) || !ValidateBlocksEditable(Resolved)
+		|| !ResolveBlockIndices(Resolved, BlockIds, Indices))
+	{
+		return;
+	}
+
+	if (Properties.IsEmpty())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), TEXT("Properties must set at least one field."));
+		return;
+	}
+
+	// Every value is converted and checked before any is set
+	FPropertyValues Values;
+	TArray<FCustomizableObjectLayoutBlock>& Blocks = AddBlocksValue(Resolved.Layout, Values);
+	for (const int32 Index : Indices)
+	{
+		if (!ImportBlockFields(Properties, Blocks[Index]))
+		{
+			return;
+		}
+	}
+
+	if (!ValidateObjectReferences(Resolved.Layout, Object, Values) || !ValidateLayoutValues(Resolved.Layout, Values))
+	{
+		return;
+	}
+
+	SetLayoutValues(Object, Resolved, Values, LOCTEXT("SetLayoutBlockProperties", "Edit Block"));
 }
 
 

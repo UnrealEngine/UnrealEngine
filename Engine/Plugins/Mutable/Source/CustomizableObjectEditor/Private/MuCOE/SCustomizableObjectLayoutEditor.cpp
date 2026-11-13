@@ -831,7 +831,7 @@ void SCustomizableObjectLayoutEditor::OnGridSizeChanged(TSharedPtr<FString> NewS
 		Node->Modify();
 		CurrentLayout->Modify();
 
-		CurrentLayout->SetGridSize(GridSize);
+		CurrentLayout->ResizeGrid(GridSize);
 
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -861,7 +861,7 @@ void SCustomizableObjectLayoutEditor::OnMaxGridSizeChanged(TSharedPtr<FString> N
 		FIntPoint GridSize = CurrentLayout->GetGridSize();
 		GridSize.X = FMath::Clamp(GridSize.X, 1, Size);
 		GridSize.Y = FMath::Clamp(GridSize.Y, 1, Size);
-		CurrentLayout->SetGridSize(GridSize);
+		CurrentLayout->ResizeGrid(GridSize);
 		
 		// Reset to update the UI.
 		UpdateLayout(CurrentLayout);
@@ -963,7 +963,7 @@ void SCustomizableObjectLayoutEditor::OnPackagingStrategyChanged(TSharedPtr<FStr
 			FIntPoint GridSize = CurrentLayout->GetGridSize();
 			GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 			GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-			CurrentLayout->SetGridSize(GridSize);
+			CurrentLayout->ResizeGrid(GridSize);
 		}
 
 		// Reset to update the UI.
@@ -1547,7 +1547,7 @@ void SCustomizableObjectLayoutEditor::FillLayoutComboBoxOptions()
 			{
 				GridSize.X = FMath::Clamp(GridSize.X, 1, MaxGridSize);
 				GridSize.Y = FMath::Clamp(GridSize.Y, 1, MaxGridSize);
-				CurrentLayout->SetGridSize(GridSize);
+				CurrentLayout->ResizeGrid(GridSize);
 			}
 		}
 
