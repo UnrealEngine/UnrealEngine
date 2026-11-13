@@ -5,6 +5,7 @@
 #include "PostProcess/PostProcessEndpoints.h"
 #include "RenderBroker.h"
 #include "ScreenPass.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -13,9 +14,11 @@
 #define UE_WITH_RENDER_VISUALIZATION (!UE_BUILD_SHIPPING)
 #endif
 
+class FCanvas;
 class FRDGBuilder;
 class FSceneRenderer;
 class FViewInfo;
+enum class EDisplayCompositeFlags : uint8;
 
 namespace UE::Renderer::ViewModes
 {
@@ -40,7 +43,11 @@ namespace UE::Renderer::ViewModes
 	};
 
 	/** Adds an internal request for an endpoint to the renderer. */
-	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale = 1.0f);
+	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale = 1.0f, FInstancedStruct Parameters = FInstancedStruct());
+
+	/** Adds an internal request for an endpoint to the renderer, with a transform for all its texture outputs. */
+	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, const Requests::FOutputTransform& DefaultOutputTransform,
+		FInstancedStruct Parameters = FInstancedStruct());
 
 	/** The response to a request, or null if there's no request, or it wasn't answered or failed. */
 	const Requests::FPendingResponse* GetResponse(const FSceneRenderer& Renderer, const TSharedPtr<const Requests::FRequest>& Request);
@@ -76,4 +83,18 @@ namespace UE::Renderer::ViewModes
 	
 	/** Draws Input into Output in grayscale, to show a view mode's colors over the scene. Input and Output share their encoding. */
 	void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output);
+
+	/**
+	 * AddDisplayCompositePass of Source stretched over DestRect, clipped to Output's view rect so it can't draw over a neighboring view.
+	 * DestRect is in texels of Output's texture.
+	 */
+	void AddClippedDisplayCompositePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, const FIntRect& DestRect,
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags);
+
+	/**
+	 * AddDrawCanvasPass whose canvas draws in texels relative to Output's view rect, matching the passes drawn into the view rect.
+	 * By default, a canvas spreads the whole render target over its view rect.
+	 */
+	void AddDrawViewCanvasPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const FViewInfo& View, const FScreenPassRenderTarget& Output,
+		TFunction<void(FCanvas&)> Function);
 }

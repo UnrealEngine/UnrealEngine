@@ -36,12 +36,16 @@ enum class EDisplayCompositeFlags : uint8
 
 	/** Color holds sRGB encoded values, e.g. false colors meant to be shown as is on an SDR display. */
 	SRGB = 1 << 2,
+
+	/** The foreground's red channel is shown as grey, e.g. for single channel textures or depth. */
+	Monochrome = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EDisplayCompositeFlags);
 
 /**
  * Composites Foreground over the display-referred color in Output, blending in linear space and applying the view's display
- * transform to the foreground, so it shows the same on any output device. Foreground.ViewRect is stretched over Output.ViewRect.
+ * transform to the foreground, so it shows the same on any output device. Foreground.ViewRect is stretched over ForegroundDestRect, in texels
+ * of Output's texture, or over Output.ViewRect when it's empty. Only Output.ViewRect is drawn.
  */
 void AddDisplayCompositePass(
 	FRDGBuilder& GraphBuilder,
@@ -49,4 +53,5 @@ void AddDisplayCompositePass(
 	const FScreenPassTexture& Foreground,
 	const FScreenPassRenderTarget& Output,
 	EDisplayColorEncoding OutputEncoding,
-	EDisplayCompositeFlags Flags = EDisplayCompositeFlags::None);
+	EDisplayCompositeFlags Flags = EDisplayCompositeFlags::None,
+	const FIntRect& ForegroundDestRect = FIntRect());

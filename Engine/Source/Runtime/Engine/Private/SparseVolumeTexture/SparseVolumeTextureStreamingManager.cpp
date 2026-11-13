@@ -579,10 +579,12 @@ const FStreamingDebugInfo* FStreamingManager::GetStreamingDebugInfo(FRDGBuilder&
 		}
 		
 		FStreamingDebugInfo::FSVT::FInstance* Instances = GraphBuilder.AllocPODArray<FStreamingDebugInfo::FSVT::FInstance>(NumInstances);
+		int32 NumPlayingInstances = 0;
 		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 		{
+			// Unused instances are kept until InstanceCleanupThreshold expires: only list the ones requested in the last update or since.
 			FStreamingInstance* StreamingInstance = SVTInfo->StreamingInstances[InstanceIndex].Get();
-			if (StreamingInstance)
+			if (StreamingInstance && (UpdateIndex - StreamingInstance->GetUpdateIndex()) <= 1)
 			{
 				FStreamingDebugInfo::FSVT::FInstance Instance;
 				Instance.Key = StreamingInstance->GetKey();
@@ -593,7 +595,7 @@ const FStreamingDebugInfo* FStreamingManager::GetStreamingDebugInfo(FRDGBuilder&
 				Instance.RequestedMip = StreamingInstance->GetLowestRequestedMipLevel();
 				Instance.InBudgetMip = StreamingInstance->GetLowestMipLevelInBandwidthBudget();
 
-				Instances[InstanceIndex] = Instance;
+				Instances[NumPlayingInstances++] = Instance;
 			}
 		}
 
@@ -603,14 +605,14 @@ const FStreamingDebugInfo* FStreamingManager::GetStreamingDebugInfo(FRDGBuilder&
 		SVT.FrameStreamingPercentages = StreamingPercentages;
 		SVT.Instances = Instances;
 		SVT.NumFrames = NumFrames;
-		SVT.NumInstances = NumInstances;
+		SVT.NumInstances = NumPlayingInstances;
 	}
 
 	FStreamingDebugInfo* DebugInfo = GraphBuilder.AllocPOD<FStreamingDebugInfo>();
 	DebugInfo->SVTs = DebugInfoSVTs;
 	DebugInfo->NumSVTs = SVTArrayWriteSlot;
 	DebugInfo->RequestedBandwidth = float(TotalRequestedBandwidth / 1024.0 / 1024.0);
-	DebugInfo->BandwidthLimit = float(BandwidthLimit / 1024.0 / 1024.0);
+	DebugInfo->BandwidthLimit = GSVTStreamingBandwidthLimit > 0 ? float(BandwidthLimit / 1024.0 / 1024.0) : 0.0f;
 	DebugInfo->BandwidthScale = float(DownscaleFactor);
 	
 	return DebugInfo;

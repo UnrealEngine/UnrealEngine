@@ -2481,6 +2481,9 @@ public:
 	void SetupVolumetricFog();
 
 	bool ShouldRenderVolumetricFog() const;
+
+	/** The access the shadow map atlases are left in for external use after rendering their depth. */
+	ERHIAccess GetShadowMapAtlasAccessFinal() const;
 	void ComputeVolumetricFog(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
 	virtual bool IsLumenEnabled(const FViewInfo& View) const { return false; }

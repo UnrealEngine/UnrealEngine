@@ -38,6 +38,7 @@ public:
 		SHADER_PARAMETER(uint32, bStraightAlpha)
 		SHADER_PARAMETER(uint32, bOpaque)
 		SHADER_PARAMETER(uint32, bSRGB)
+		SHADER_PARAMETER(uint32, bMonochrome)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
 		SHADER_PARAMETER(float, OpaqueAlpha)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDisplayEncodingParameters, DisplayEncoding)
@@ -53,7 +54,8 @@ void AddDisplayCompositePass(
 	const FScreenPassTexture& Foreground,
 	const FScreenPassRenderTarget& Output,
 	EDisplayColorEncoding OutputEncoding,
-	EDisplayCompositeFlags Flags)
+	EDisplayCompositeFlags Flags,
+	const FIntRect& ForegroundDestRect)
 {
 	check(Foreground.IsValid() && Output.IsValid());
 
@@ -87,7 +89,7 @@ void AddDisplayCompositePass(
 	PassParameters->OutputMin = Output.ViewRect.Min;
 	PassParameters->ForegroundTexture = Foreground.Texture;
 	PassParameters->ForegroundSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->SvPositionToForegroundTexel = FScreenTransform::SvPositionToViewportUV(Output.ViewRect)
+	PassParameters->SvPositionToForegroundTexel = FScreenTransform::SvPositionToViewportUV(ForegroundDestRect.Area() > 0 ? ForegroundDestRect : Output.ViewRect)
 		* FScreenTransform::ChangeTextureBasisFromTo(ForegroundViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition);
 	PassParameters->ForegroundMin = FVector2f(Foreground.ViewRect.Min);
 	PassParameters->ForegroundMax = FVector2f(Foreground.ViewRect.Max);
@@ -95,6 +97,7 @@ void AddDisplayCompositePass(
 	PassParameters->bStraightAlpha = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::StraightAlpha);
 	PassParameters->bOpaque = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Opaque);
 	PassParameters->bSRGB = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SRGB);
+	PassParameters->bMonochrome = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Monochrome);
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
 	// Scene color alpha is inverted (0 is opaque), unless post processing inverted it back, see EngineShowFlags.AlphaInvert.
 	PassParameters->OpaqueAlpha = View.Family->EngineShowFlags.AlphaInvert ? 1.0f : 0.0f;

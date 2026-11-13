@@ -198,8 +198,7 @@
 #include "SceneViewState.h"
 #include "FogSeparateComposition.h"
 #include "DepthCopy.h"
-#include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
-#include "PostProcess/PostProcessVisualizeCSMOverlay.h"
+#include "Visualization/CSMOverlayVisualization.h"
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
 #endif
@@ -4186,10 +4185,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		RenderTranslucencyVolumeVisualization(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures);
 
-		if (Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]))
-		{
-			RenderVisualizeCSMOverlay(GraphBuilder, Views, SceneTextures, Scene, VisibleLightInfos);
-		}
+		UE::Renderer::CSMOverlay::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures);
 
 		// Resolve the scene color for post processing.
 		AddResolveSceneColorPass(GraphBuilder, Views, SceneTextures.Color);
@@ -4228,11 +4224,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			PostProcessingInputs.bSeparateCustomStencil = SceneTextures.CustomDepth.bSeparateStencilBuffer;
 			PostProcessingInputs.PathTracingResources = PathTracingResources;
 			PostProcessingInputs.OriginalSceneDepthForStencil = TranslucencyVelocityContext.OriginalSceneDepthForStencil;
-			
-			if (Views.Num() > 0 && ShouldVisualizeCSMDepthBuffers(Views[0]))
-			{
-				PostProcessingInputs.CSMDepthBufferTiles = CollectVisualizeCSMDepthBufferTiles(SortedShadowsForShadowDepthPass.ShadowMapAtlases);
-			}
+
 
 			FRDGTextureRef InstancedEditorDepthTexture = nullptr; // Used to pass instanced stereo depth data from primary to secondary views
 

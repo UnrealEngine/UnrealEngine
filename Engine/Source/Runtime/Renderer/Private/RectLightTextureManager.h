@@ -35,7 +35,4 @@ RENDERER_API FRHITexture* GetAtlasTexture();
 // Update the rect light atlas texture
 RENDERER_API void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderPlatform);
 
-// Return the rect light atlas debug pass
-RENDERER_API void AddDebugPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture);
-
 } 

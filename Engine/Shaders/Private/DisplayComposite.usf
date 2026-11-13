@@ -20,6 +20,7 @@ float2 ForegroundExtentInverse;
 uint bStraightAlpha;
 uint bOpaque;
 uint bSRGB;
+uint bMonochrome;
 
 // Without alpha propagation, the output's alpha is passed through. OpaqueAlpha is the output's alpha for full coverage.
 uint bProcessAlpha;
@@ -44,8 +45,13 @@ float4 SampleForeground(float2 SvPosition)
 	// Gather order: (0, 1), (1, 1), (1, 0), (0, 0) from the corner.
 	const float2 GatherUV = (Corner + 1.0) * ForegroundExtentInverse;
 	float4 Red = ForegroundTexture.GatherRed(ForegroundSampler, GatherUV);
-	float4 Green = ForegroundTexture.GatherGreen(ForegroundSampler, GatherUV);
-	float4 Blue = ForegroundTexture.GatherBlue(ForegroundSampler, GatherUV);
+	float4 Green = Red;
+	float4 Blue = Red;
+	if (!bMonochrome)
+	{
+		Green = ForegroundTexture.GatherGreen(ForegroundSampler, GatherUV);
+		Blue = ForegroundTexture.GatherBlue(ForegroundSampler, GatherUV);
+	}
 	float4 Alpha = 1.0;
 
 	if (bSRGB)

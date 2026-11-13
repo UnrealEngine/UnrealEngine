@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CSMDepthBuffersVisualization.h"
+#include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
 #include "LightFunctionAtlasVisualization.h"
 #include "LocalFogVolumeVisualization.h"
+#include "RectLightAtlasVisualization.h"
 #include "RenderTargetViewModeCompositor.h"
 #include "SceneExtensions.h"
 #include "SceneRendering.h"
+#include "SparseVolumeTextureStreamingVisualization.h"
 #include "ToonProfileVisualization.h"
 
 #if UE_WITH_RENDER_VISUALIZATION
@@ -33,9 +37,13 @@ namespace UE::Renderer::Visualization
 			virtual void PostRender(FRDGBuilder& GraphBuilder) override
 			{
 				const FSceneRenderer& SceneRenderer = static_cast<const FSceneRenderer&>(GetSceneRenderer());
+				CSMDepthBuffers::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				IESAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				IlluminanceMeter::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				LightFunctionAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				LocalFogVolume::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				RectLightAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				SparseVolumeTextureStreaming::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				ToonProfile::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 			}
 		};

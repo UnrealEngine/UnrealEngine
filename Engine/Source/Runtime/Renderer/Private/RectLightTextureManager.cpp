@@ -7,8 +7,6 @@
 #include "ShaderParameters.h"
 #include "ShaderParameterStruct.h"
 #include "RenderGraphUtils.h"
-#include "ShaderPrintParameters.h"
-#include "ShaderPrint.h"
 #include "RenderingThread.h"
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
@@ -21,6 +19,9 @@
 #include "ScreenPass.h"
 #include "RectLightTexture.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderBroker.h"
+#include "Visualization/RectLightAtlasVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Possible improvements:
@@ -32,18 +33,6 @@ static TAutoConsoleVariable<int32> CVarRectLightTextureResolution(
 	TEXT("r.RectLightAtlas.MaxResolution"),
 	4096,
 	TEXT("The maximum resolution for storing rect. light textures.\n"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarRectLighTextureDebug(
-	TEXT("r.RectLightAtlas.Debug"),
-	0,
-	TEXT("Enable rect. light atlas debug information."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarRectLighTextureDebugMipLevel(
-	TEXT("r.RectLightAtlas.Debug.MipLevel"),
-	0,
-	TEXT("Set MIP level for visualizing atlas texture in debug mode."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRectLighForceUpdate(
@@ -412,133 +401,6 @@ static FRDGTextureRef AddRectLightClearPass(
 	return OutputTexture;
 }
 #endif
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-// Debug
-class FRectLightAtlasDebugInfoCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FRectLightAtlasDebugInfoCS);
-	SHADER_USE_PARAMETER_STRUCT(FRectLightAtlasDebugInfoCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntPoint, AtlasResolution)
-		SHADER_PARAMETER(float, AtlasMaxMipLevel)
-		SHADER_PARAMETER(float, Occupancy)
-		SHADER_PARAMETER(uint32, SlotCount)
-		SHADER_PARAMETER(uint32, HorizonCount)
-		SHADER_PARAMETER(uint32, FreeCount)
-		SHADER_PARAMETER(FIntPoint, OutputResolution)
-		SHADER_PARAMETER(uint32, AtlasMIPIndex)
-		SHADER_PARAMETER(uint32, AtlasSourceTextureMIPBias)
-		SHADER_PARAMETER(uint32, AtlasFormat)
-		SHADER_PARAMETER(uint32, ForceUpdate)
-		SHADER_PARAMETER(uint32, ResetOnChange)
-		SHADER_PARAMETER(uint32, ClearAtlas)
-		SHADER_PARAMETER_SAMPLER(SamplerState, AtlasSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, AtlasTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutputTexture)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SlotBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, HorizonBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, FreeBuffer)
-		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return ShaderPrint::IsSupported(Parameters.Platform) && PlatformSupportsRectLightAtlas(Parameters.Platform); }
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("SHADER_DEBUG"), 1);
-	}
-	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return EShaderPermutationPrecacheRequest::NotPrecached;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FRectLightAtlasDebugInfoCS, "/Engine/Private/RectLightAtlas.usf", "MainCS", SF_Compute);
-
-static FRDGTextureRef AddRectLightDebugInfoPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FRDGTextureDesc& OutputDesc)
-{
-	// Force ShaderPrint on.
-	ShaderPrint::SetEnabled(true);
-
-	FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputDesc.Extent, OutputDesc.Format, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource), TEXT("RectLight.DebugTexture"));
-
-	FGlobalShaderMap* ShaderMap = View.ShaderMap;
-
-	FRDGTextureRef AtlasTexture = GRectLightTextureManager.AtlasTexture ? GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture) : GSystemTextures.GetBlackDummy(GraphBuilder);
-	
-	uint32 ValidSlotCount = 0;
-	uint32 OccupiedPixels = 0;
-	TArray<FAtlasSlot> ValidSlots;
-	ValidSlots.Reserve(GRectLightTextureManager.AtlasSlots.Num());
-	for (const FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
-	{
-		if (Slot.IsValid())
-		{
-			ValidSlots.Add(Slot);
-			OccupiedPixels += Slot.Rect.Resolution.X * Slot.Rect.Resolution.Y;
-		}
-	}
-
-#if USE_PACKING_MODE == 1
-	const TArray<FAtlasHorizon>& Horizons = GRectLightTextureManager.AtlasLayout.Horizons;
-	const TArray<FAtlasRect>& FreeRects = GRectLightTextureManager.AtlasLayout.FreeRects;
-#else
-	const TArray<FAtlasHorizon> Horizons;
-	const TArray<FAtlasRect> FreeRects;
-#endif
-
-	// Create a buffer with all the valid slot to highlight them on the debug view
-	FRDGBufferRef SlotBuffer = CreateSlotBuffer(GraphBuilder, ValidSlots, TEXT("RectLight.AtlasSlotBuffer"));
-	FRDGBufferRef HorizonBuffer = CreateSlotBuffer(GraphBuilder, Horizons, TEXT("RectLight.HorizonBuffer"));
-	FRDGBufferRef FreeBuffer = CreateSlotBuffer(GraphBuilder, FreeRects, TEXT("RectLight.FreeBuffer"));
-
-	uint32 AtlasFormat = 2;
-	switch (AtlasTexture->Desc.Format)
-	{
-		case PF_FloatR11G11B10 : AtlasFormat = 0; break;
-		case PF_FloatRGBA : AtlasFormat = 1; break;
-		default: AtlasFormat = 2; break;
-	}	
-
-	const FIntPoint OutputResolution(OutputTexture->Desc.Extent);
-	FRectLightAtlasDebugInfoCS::FParameters* Parameters = GraphBuilder.AllocParameters<FRectLightAtlasDebugInfoCS::FParameters>();
-	Parameters->AtlasResolution = AtlasTexture->Desc.Extent;
-	Parameters->AtlasMaxMipLevel = AtlasTexture->Desc.NumMips;
-	Parameters->AtlasSourceTextureMIPBias = GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias;
-	Parameters->AtlasFormat = AtlasFormat;
-	Parameters->Occupancy = OccupiedPixels / float(AtlasTexture->Desc.Extent.X * AtlasTexture->Desc.Extent.Y);
-	Parameters->SlotCount = ValidSlots.Num();
-	Parameters->HorizonCount = Horizons.Num();
-	Parameters->FreeCount = FreeRects.Num();
-	Parameters->OutputResolution = OutputResolution;
-	Parameters->ForceUpdate = CVarRectLighForceUpdate.GetValueOnRenderThread() > 0;
-	Parameters->ResetOnChange = CVarRectLighResetOnChange.GetValueOnRenderThread() > 0;
-	Parameters->ClearAtlas = CVarRectLighClearAtlas.GetValueOnRenderThread() > 0;
-	Parameters->AtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	Parameters->AtlasTexture = AtlasTexture;
-	Parameters->SlotBuffer = GraphBuilder.CreateSRV(SlotBuffer, PF_R16G16B16A16_UINT);
-	Parameters->HorizonBuffer = GraphBuilder.CreateSRV(HorizonBuffer, PF_R16G16B16A16_UINT);
-	Parameters->FreeBuffer = GraphBuilder.CreateSRV(FreeBuffer, PF_R16G16B16A16_UINT);
-	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	Parameters->AtlasMIPIndex = FMath::Clamp(CVarRectLighTextureDebugMipLevel.GetValueOnRenderThread(), 0u, Parameters->AtlasMaxMipLevel-1);
-	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintParameters);
-	Parameters->OutputTexture = GraphBuilder.CreateUAV(OutputTexture);
-
-	TShaderMapRef<FRectLightAtlasDebugInfoCS> ComputeShader(ShaderMap);
-	const FIntVector DispatchCount = DispatchCount.DivideAndRoundUp(FIntVector(OutputResolution.X, OutputResolution.Y, 1), FIntVector(8, 8, 1));
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("RectLightAtlas::DebugInfo"), ComputeShader, Parameters, DispatchCount);
-
-	return OutputTexture;
-}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Rect VS
@@ -1943,32 +1805,100 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const EShaderPlatform ShaderP
 	}
 }
 
-void AddDebugPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture)
+#if UE_WITH_RENDER_VISUALIZATION
+static void AppendRegion(TArray<FRectLightAtlasRegion>& OutRegions, const FAtlasRect& Rect)
 {
-	if (CVarRectLighTextureDebug.GetValueOnRenderThread() > 0 
-		&& ShaderPrint::IsSupported(View.Family->GetShaderPlatform()) 
-		&& PlatformSupportsRectLightAtlas(View.Family->GetShaderPlatform()))
+	OutRegions.Add({ .Min = Rect.Origin, .Max = Rect.Origin + Rect.Resolution });
+}
+
+static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	using namespace UE::Renderer::Requests;
+	using UE::Renderer::RectLightAtlas::AtlasEndpoint;
+	using UE::Renderer::RectLightAtlas::AtlasEndpointOutput;
+	static const FText Description = INVTEXT(
+		"The rect light atlas: the source textures of the rect lights, filtered into slots with a mip chain.\n"
+		"Atlas: the mip of Parameters.MipIndex, clamped to the mips. Linear light color, PF_FloatR11G11B10, or PF_FloatRGBA with r.RectLightAtlas.Format 1.\n"
+		"Texels outside the slots in Data are undefined, unless r.RectLightAtlas.ClearAtlas clears them to black, as are a slot's texels in the mips above its last mip.\n"
+		"Data: the resolution of mip 0, the mip count and returned mip, the format, the source texture mip bias, and in mip 0 texels,\n"
+		"the slots and their last mip, the packer's horizons and its free rects. No Atlas output and a zero resolution when no slot is allocated in the atlas.");
+
+	FBroker& Broker = FBroker::Get(View);
+	const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+		.EndpointName = AtlasEndpoint,
+		.ParametersType = FRectLightAtlasRequestParameters::StaticStruct(),
+		.PrimaryOutput = AtlasEndpointOutput,
+		.Description = Description });
+	if (Requests.IsEmpty())
 	{
-		if (FRDGTextureRef DebugOutput = AddRectLightDebugInfoPass(GraphBuilder, View, OutputTexture->Desc))
+		return;
+	}
+
+	if (!PlatformSupportsRectLightAtlas(View.GetShaderPlatform()))
+	{
+		for (const FRequest* Request : Requests)
 		{
-			// Debug output is blend on top of the SceneColor/OutputTexture, as debug pass is a CS pass, and SceneColor/OutputTexture might not have a UAV flag
-			FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-			Parameters->InputTexture = DebugOutput;
-			Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
+			Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("RectLightAtlas", "Unsupported", "The platform doesn't support rect light source textures."));
+		}
+		return;
+	}
 
-			const FScreenPassTextureViewport InputViewport(DebugOutput->Desc.Extent);
-			const FScreenPassTextureViewport OutputViewport(OutputTexture);
-			TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
-
-			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-			FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
-			FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
-
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("RectLightAtlas::BlitDebug"), View, OutputViewport, InputViewport, VertexShader, PixelShader, BlendState, DepthStencilState, Parameters, EScreenPassDrawFlags::None);
+	FRectLightAtlasResponseData Data;
+	for (const FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
+	{
+		// A slot registered while the atlas is locked has no origin until the next update.
+		if (Slot.IsValid() && Slot.Rect.Origin != InvalidOrigin)
+		{
+			Data.Slots.Add({ .Region = { .Min = Slot.Rect.Origin, .Max = Slot.Rect.Origin + Slot.Rect.Resolution }, .MaxMipIndex = GetSlotMaxMIPLevel(Slot) });
 		}
 	}
+#if USE_PACKING_MODE == 1
+	for (const FAtlasHorizon& Horizon : GRectLightTextureManager.AtlasLayout.Horizons)
+	{
+		AppendRegion(Data.Horizons, Traits_GetRect(Horizon));
+	}
+#endif
+#if USE_WASTE_RECT
+	for (const FAtlasRect& FreeRect : GRectLightTextureManager.AtlasLayout.FreeRects)
+	{
+		AppendRegion(Data.FreeRects, FreeRect);
+	}
+#endif
+	Data.SourceTextureMipBias = GRectLightTextureManager.AtlasLayout.SourceTextureMIPBias;
+	Data.bForceUpdate = CVarRectLighForceUpdate.GetValueOnRenderThread() > 0;
+	Data.bResetOnChange = CVarRectLighResetOnChange.GetValueOnRenderThread() > 0;
+	Data.bClearAtlas = CVarRectLighClearAtlas.GetValueOnRenderThread() > 0;
+
+	// The atlas outlives its last slot, so it is only returned while it holds one.
+	FRDGTextureRef AtlasTexture = GRectLightTextureManager.AtlasTexture && !Data.Slots.IsEmpty() ? GraphBuilder.RegisterExternalTexture(GRectLightTextureManager.AtlasTexture) : nullptr;
+	if (AtlasTexture)
+	{
+		// UpdateAtlasTexture leaves the atlas in SRV-only external access, which the broker's copy can't read from.
+		GraphBuilder.UseInternalAccessMode(AtlasTexture);
+		Data.Resolution = AtlasTexture->Desc.Extent;
+		Data.MipCount = AtlasTexture->Desc.NumMips;
+		Data.Format = GPixelFormats[AtlasTexture->Desc.Format].Name;
+	}
+
+	for (const FRequest* Request : Requests)
+	{
+		FResponseBuilder Response;
+		if (AtlasTexture)
+		{
+			const FRectLightAtlasRequestParameters* Parameters = Request->Parameters.GetPtr<FRectLightAtlasRequestParameters>();
+			Data.MipIndex = FMath::Clamp(Parameters ? Parameters->MipIndex : 0, 0, Data.MipCount - 1);
+			Response.Textures.Add({ .Name = AtlasEndpointOutput, .Texture = FScreenPassTexture(AtlasTexture, FIntRect()), .MipIndex = Data.MipIndex });
+		}
+		Response.Data = FInstancedStruct::Make(Data);
+		Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+	}
+
+	if (AtlasTexture)
+	{
+		GraphBuilder.UseExternalAccessMode(AtlasTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
+	}
 }
+#endif // UE_WITH_RENDER_VISUALIZATION
 
 FRHITexture* GetAtlasTexture()
 {
@@ -2020,3 +1950,15 @@ FAtlasTextureInvalidationScope::~FAtlasTextureInvalidationScope()
 }
 
 } // namespace RectLightAtlas
+
+#if UE_WITH_RENDER_VISUALIZATION
+void UE::Renderer::RectLightAtlas::RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& SceneRenderer)
+{
+	RDG_EVENT_SCOPE(GraphBuilder, "RectLightAtlasVisualization");
+	for (const FViewInfo& View : SceneRenderer.Views)
+	{
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		::RectLightAtlas::RespondToEndpointRequests(GraphBuilder, View);
+	}
+}
+#endif // UE_WITH_RENDER_VISUALIZATION

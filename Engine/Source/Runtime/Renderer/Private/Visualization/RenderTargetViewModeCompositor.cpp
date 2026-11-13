@@ -2,12 +2,19 @@
 
 #include "RenderTargetViewModeCompositor.h"
 #include "AmbientLightingVolumeVisualization.h"
+#include "CanvasTypes.h"
+#include "CSMDepthBuffersVisualization.h"
+#include "CSMOverlayVisualization.h"
 #include "GlobalShader.h"
+#include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
 #include "LightFunctionAtlasVisualization.h"
 #include "LocalFogVolumeVisualization.h"
+#include "PostProcess/DisplayComposite.h"
+#include "RectLightAtlasVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
+#include "SparseVolumeTextureStreamingVisualization.h"
 #include "ToonProfileVisualization.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
 #include "VisualizeTexture.h"
@@ -27,18 +34,37 @@ IMPLEMENT_GLOBAL_SHADER(FDesaturatePS, "/Engine/Private/Desaturate.usf", "Desatu
 
 namespace UE::Renderer::ViewModes
 {
-	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale)
+	namespace
 	{
-		TSharedRef<Requests::FRequest> Request = MakeShared<Requests::FRequest>();
-		Request->Endpoint = Endpoint;
-		Request->Context = Renderer.ViewFamily.RenderContext;
-		Request->ViewIndex = ViewIndex;
-		Request->AcceptedAccess = ERenderEndpointAccess::Internal;
+		TSharedRef<Requests::FRequest> MakeViewRequest(const FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, FInstancedStruct&& Parameters)
+		{
+			TSharedRef<Requests::FRequest> Request = MakeShared<Requests::FRequest>();
+			Request->Endpoint = Endpoint;
+			Request->Parameters = MoveTemp(Parameters);
+			Request->Context = Renderer.ViewFamily.RenderContext;
+			Request->ViewIndex = ViewIndex;
+			Request->AcceptedAccess = ERenderEndpointAccess::Internal;
+			Request->CreateDefaultResponsePool(0);
+			return Request;
+		}
+	}
+
+	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale, FInstancedStruct Parameters)
+	{
+		TSharedRef<Requests::FRequest> Request = MakeViewRequest(Renderer, ViewIndex, Endpoint, MoveTemp(Parameters));
 		if (Scale != 1.0f)
 		{
 			Request->OutputTransforms.Add(NAME_None, Requests::FOutputTransform{ .MaxScale = Scale });
 		}
-		Request->CreateDefaultResponsePool(0);
+		Renderer.RenderBroker->AddRequest(Request);
+		return Request;
+	}
+
+	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, const Requests::FOutputTransform& DefaultOutputTransform,
+		FInstancedStruct Parameters)
+	{
+		TSharedRef<Requests::FRequest> Request = MakeViewRequest(Renderer, ViewIndex, Endpoint, MoveTemp(Parameters));
+		Request->DefaultOutputTransform = DefaultOutputTransform;
 		Renderer.RenderBroker->AddRequest(Request);
 		return Request;
 	}
@@ -87,6 +113,34 @@ namespace UE::Renderer::ViewModes
 		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Desaturate"), View, FScreenPassTextureViewport(Output), FScreenPassTextureViewport(Input), VertexShader, PixelShader, Parameters);
 	}
 
+	void AddClippedDisplayCompositePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, const FIntRect& DestRect,
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags)
+	{
+		FIntRect ClippedRect = DestRect;
+		ClippedRect.Clip(Output.ViewRect);
+		// IsEmpty only checks for zero width and height.
+		if (Source.ViewRect.Area() <= 0 || DestRect.Area() <= 0 || ClippedRect.Area() <= 0)
+		{
+			return;
+		}
+
+		FScreenPassRenderTarget ClippedOutput = Output;
+		ClippedOutput.ViewRect = ClippedRect;
+		ClippedOutput.LoadAction = ERenderTargetLoadAction::ELoad;
+		// Source stays mapped to the whole DestRect: only the clipped part of it is drawn.
+		AddDisplayCompositePass(GraphBuilder, View, Source, ClippedOutput, OutputEncoding, Flags, DestRect);
+	}
+
+	void AddDrawViewCanvasPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const FViewInfo& View, const FScreenPassRenderTarget& Output,
+		TFunction<void(FCanvas&)> Function)
+	{
+		AddDrawCanvasPass(GraphBuilder, MoveTemp(PassName), View, Output, [Function = MoveTemp(Function)](FCanvas& Canvas)
+		{
+			Canvas.SetBaseTransform(FCanvas::CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height()));
+			Function(Canvas);
+		});
+	}
+
 	void SetOutputEncoding(const FViewInfo& View, EDisplayColorEncoding Encoding)
 	{
 		check(View.Family && View.Family->bIsViewFamilyInfo);
@@ -115,7 +169,12 @@ namespace UE::Renderer::ViewModes
 			IlluminanceMeter::ViewModes::CreateRenderTargetCompositor(),
 			ToonProfile::ViewModes::CreateRenderTargetCompositor(),
 			LightFunctionAtlas::ViewModes::CreateRenderTargetCompositor(),
+			RectLightAtlas::ViewModes::CreateRenderTargetCompositor(),
+			IESAtlas::ViewModes::CreateRenderTargetCompositor(),
 			LocalFogVolume::ViewModes::CreateRenderTargetCompositor(),
+			CSMOverlay::ViewModes::CreateRenderTargetCompositor(),
+			CSMDepthBuffers::ViewModes::CreateRenderTargetCompositor(),
+			SparseVolumeTextureStreaming::ViewModes::CreateRenderTargetCompositor(),
 			AmbientLightingVolume::ViewModes::CreateRenderTargetCompositor(),
 			VirtualShadowMap::ViewModes::CreateRenderTargetCompositor(),
 			VisualizeTexture::CreateRenderTargetCompositor(),

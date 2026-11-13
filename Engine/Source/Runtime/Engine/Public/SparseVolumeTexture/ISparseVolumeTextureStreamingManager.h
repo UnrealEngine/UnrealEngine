@@ -31,6 +31,7 @@ struct FStreamingDebugInfo
 		FName AssetName;
 		const float* FrameResidencyPercentages;
 		const float* FrameStreamingPercentages;
+		/** The instances requested in the last update or since. */
 		const FInstance* Instances;
 		int32 NumFrames;
 		int32 NumInstances;
@@ -39,6 +40,7 @@ struct FStreamingDebugInfo
 	const FSVT* SVTs;
 	int32 NumSVTs;
 	float RequestedBandwidth;
+	/** In MiB/s, 0 when the bandwidth isn't limited. */
 	float BandwidthLimit;
 	float BandwidthScale;
 };

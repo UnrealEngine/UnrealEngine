@@ -6,8 +6,6 @@
 #include "ShaderParameters.h"
 #include "ShaderParameterStruct.h"
 #include "RenderGraphUtils.h"
-#include "ShaderPrintParameters.h"
-#include "ShaderPrint.h"
 #include "RenderingThread.h"
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
@@ -21,6 +19,9 @@
 #include "Engine/TextureLightProfile.h"
 #include "PixelShaderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderBroker.h"
+#include "Visualization/IESAtlasVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Config
@@ -35,12 +36,6 @@ static TAutoConsoleVariable<int32> CVarIESTextureMaxProfileCount(
 	TEXT("r.IESAtlas.MaxProfileCount"),
 	32,
 	TEXT("The maximum number of IES profiles which can be stored.\n"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarIESTextureDebug(
-	TEXT("r.IESAtlas.Debug"),
-	0,
-	TEXT("Enable IES atlas debug information."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarIESForceUpdate(
@@ -96,103 +91,6 @@ struct FIESTextureManager : public FRenderResource
 
 // lives on the render thread
 TGlobalResource<FIESTextureManager> GIESTextureManager;
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-// Debug
-
-class FIESAtlasDebugInfoCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FIESAtlasDebugInfoCS);
-	SHADER_USE_PARAMETER_STRUCT(FIESAtlasDebugInfoCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntPoint, AtlasResolution)
-		SHADER_PARAMETER(uint32, AtlasSliceCount)
-		SHADER_PARAMETER(uint32, TotalSlotCount)
-		SHADER_PARAMETER(uint32, ValidSlotCount)
-		SHADER_PARAMETER(uint32, UsedSliceCount)
-		SHADER_PARAMETER(uint32, bForceUpdate)
-		SHADER_PARAMETER(FIntPoint, OutputResolution)
-		SHADER_PARAMETER_SAMPLER(SamplerState, AtlasSampler)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ValidSliceBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, AtlasTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutputTexture)
-		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return ShaderPrint::IsSupported(Parameters.Platform); }
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("SHADER_DEBUG"), 1);
-	}
-	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return EShaderPermutationPrecacheRequest::NotPrecached;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FIESAtlasDebugInfoCS, "/Engine/Private/IESAtlas.usf", "MainCS", SF_Compute);
-
-static FRDGTextureRef AddIESDebugPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FRDGTextureDesc& OutputDesc)
-{
-	// Force ShaderPrint on.
-	ShaderPrint::SetEnabled(true);
-
-	FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(OutputDesc.Extent, OutputDesc.Format, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource), TEXT("IESAtlas.DebugTexture"));
-	FRDGTextureRef AtlasTexture = GIESTextureManager.AtlasTexture ? GraphBuilder.RegisterExternalTexture(GIESTextureManager.AtlasTexture) : GSystemTextures.GetBlackDummy(GraphBuilder);
-
-	const FIntPoint OutputResolution(OutputTexture->Desc.Extent);
-	FIESAtlasDebugInfoCS::FParameters* Parameters = GraphBuilder.AllocParameters<FIESAtlasDebugInfoCS::FParameters>();
-	Parameters->AtlasResolution = AtlasTexture->Desc.Extent;
-	Parameters->AtlasSliceCount = AtlasTexture->Desc.ArraySize;
-	Parameters->ValidSlotCount = 0;
-	Parameters->UsedSliceCount = 0;
-	Parameters->TotalSlotCount = 0;
-	Parameters->bForceUpdate = CVarIESForceUpdate.GetValueOnRenderThread() > 0 ? 1u : 0u;
-	Parameters->OutputResolution = OutputResolution;
-	Parameters->AtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	Parameters->AtlasTexture = AtlasTexture;
-	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, Parameters->ShaderPrintParameters);
-	Parameters->OutputTexture = GraphBuilder.CreateUAV(OutputTexture);
-
-	TArray<uint32> ValidSliceBuffer;
-	const uint32 SliceInfoInBytes = sizeof(uint32);
-	ValidSliceBuffer.Init(0, Parameters->AtlasSliceCount);
-	for (const FAtlasSlot& Slot : GIESTextureManager.Slots)
-	{
-		Parameters->TotalSlotCount++;
-		if (Slot.IsValid())
-		{
-			Parameters->ValidSlotCount++;
-			if (Slot.SliceIndex != InvalidSliceIndex)
-			{
-				ValidSliceBuffer[Slot.SliceIndex] = 1;
-				Parameters->UsedSliceCount++;
-			}
-		}
-	}
-	
-	// Upload buffer with valid slice index info
-	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(SliceInfoInBytes, ValidSliceBuffer.Num()), TEXT("IESAtlas.DebugValidSliceBuffer"));
-	GraphBuilder.QueueBufferUpload(Buffer, ValidSliceBuffer.GetData(), ValidSliceBuffer.Num() * SliceInfoInBytes);
-	Parameters->ValidSliceBuffer = GraphBuilder.CreateSRV(Buffer, PF_R32_UINT);
-	
-	TShaderMapRef<FIESAtlasDebugInfoCS> ComputeShader(View.ShaderMap);
-	const FIntVector DispatchCount = DispatchCount.DivideAndRoundUp(FIntVector(OutputResolution.X, OutputResolution.Y, 1), FIntVector(8, 8, 1));
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("IESAtlas::DebugInfo"), ComputeShader, Parameters, DispatchCount);
-
-	return OutputTexture;
-}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Add pass
@@ -618,30 +516,67 @@ void UpdateAtlasTexture(FRDGBuilder& GraphBuilder, const FStaticShaderPlatform S
 	}
 }
 
-void AddDebugPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture)
+#if UE_WITH_RENDER_VISUALIZATION
+static void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
-	if (CVarIESTextureDebug.GetValueOnRenderThread() > 0 && ShaderPrint::IsSupported(View.Family->GetShaderPlatform()))
+	using namespace UE::Renderer::Requests;
+	using UE::Renderer::IESAtlas::AtlasEndpoint;
+	using UE::Renderer::IESAtlas::GetAtlasEndpointSliceOutput;
+	static const FText Description = INVTEXT(
+		"The IES light profile atlas: a texture array with a slice per light profile.\n"
+		"Slice_0, Slice_1, ...: the slices holding a profile, Data.Resolution, PF_R16F. The red channel of the profile's UTextureLightProfile, resampled.\n"
+		"Data: the slice resolution and count, the slices holding a profile, the number of registered profiles, and r.IESAtlas.ForceUpdate.\n"
+		"No outputs and a zero resolution when the atlas isn't allocated.");
+
+	FBroker& Broker = FBroker::Get(View);
+	const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, { .EndpointName = AtlasEndpoint, .Description = Description });
+	if (Requests.IsEmpty())
 	{
-		if (FRDGTextureRef DebugOutput = AddIESDebugPass(GraphBuilder, View, OutputTexture->Desc))
+		return;
+	}
+
+	FIESAtlasResponseData Data;
+	Data.bForceUpdate = CVarIESForceUpdate.GetValueOnRenderThread() > 0;
+
+	FRDGTextureRef AtlasTexture = GIESTextureManager.AtlasTexture ? GraphBuilder.RegisterExternalTexture(GIESTextureManager.AtlasTexture) : nullptr;
+	if (AtlasTexture)
+	{
+		// UpdateAtlasTexture leaves the atlas in SRV-only external access, which the broker's copy can't read from.
+		GraphBuilder.UseInternalAccessMode(AtlasTexture);
+		Data.Resolution = AtlasTexture->Desc.Extent;
+		Data.SliceCount = AtlasTexture->Desc.ArraySize;
+	}
+
+	for (const FAtlasSlot& Slot : GIESTextureManager.Slots)
+	{
+		if (Slot.IsValid())
 		{
-			// Debug output is blend on top of the SceneColor/OutputTexture, as debug pass is a CS pass, and SceneColor/OutputTexture might not have a UAV flag
-			FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-			Parameters->InputTexture = DebugOutput;
-			Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			Parameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
-
-			const FScreenPassTextureViewport InputViewport(DebugOutput->Desc.Extent);
-			const FScreenPassTextureViewport OutputViewport(OutputTexture);
-			TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
-
-			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
-			FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
-			FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
-
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("IESAtlas::BlitDebug"), View, OutputViewport, InputViewport, VertexShader, PixelShader, BlendState, DepthStencilState, Parameters, EScreenPassDrawFlags::None);
+			++Data.ProfileCount;
+			if (AtlasTexture && Slot.SliceIndex < uint32(Data.SliceCount))
+			{
+				Data.UsedSlices.Add(int32(Slot.SliceIndex));
+			}
 		}
 	}
+	Data.UsedSlices.Sort();
+
+	for (const FRequest* Request : Requests)
+	{
+		FResponseBuilder Response;
+		for (const int32 Slice : Data.UsedSlices)
+		{
+			Response.Textures.Add({ .Name = GetAtlasEndpointSliceOutput(Slice), .Texture = FScreenPassTexture(AtlasTexture), .Slice = Slice });
+		}
+		Response.Data = FInstancedStruct::Make(Data);
+		Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+	}
+
+	if (AtlasTexture)
+	{
+		GraphBuilder.UseExternalAccessMode(AtlasTexture, ERHIAccess::SRVMask, ERHIPipeline::All);
+	}
 }
+#endif // UE_WITH_RENDER_VISUALIZATION
 
 FRHITexture* GetAtlasTexture()
 {
@@ -649,3 +584,15 @@ FRHITexture* GetAtlasTexture()
 }
 
 } // namespace IESAtlas
+
+#if UE_WITH_RENDER_VISUALIZATION
+void UE::Renderer::IESAtlas::RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& SceneRenderer)
+{
+	RDG_EVENT_SCOPE(GraphBuilder, "IESAtlasVisualization");
+	for (const FViewInfo& View : SceneRenderer.Views)
+	{
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		::IESAtlas::RespondToEndpointRequests(GraphBuilder, View);
+	}
+}
+#endif // UE_WITH_RENDER_VISUALIZATION

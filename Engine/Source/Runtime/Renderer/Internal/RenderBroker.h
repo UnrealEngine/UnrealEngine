@@ -163,7 +163,7 @@ namespace UE::Renderer::Requests
 		void AddRequest(const TSharedRef<const FRequest>& Request);
 
 		/**
-		 * The response to a request of this render as built so far, or null if it isn't answered yet. Its resources may only be used
+		 * The response to a request of this render as built so far, or null if it isn't answered yet. Its resources may only be read,
 		 * in the render's graph, before Finish.
 		 */
 		const FPendingResponse* GetPendingResponse(const FRequest& Request) const;

@@ -27,7 +27,6 @@
 #include "HairStrands/HairStrandsUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "HighResScreenshot.h"
-#include "IESTextureManager.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneData.h"
@@ -93,7 +92,6 @@
 #include "PostProcess/TemporalAA.h"
 #include "PostProcess/VisualizeMotionVectors.h"
 #include "PostProcess/VisualizeShadingModels.h"
-#include "RectLightTextureManager.h"
 #include "RenderBroker.h"
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
@@ -124,7 +122,6 @@
 #include "ShaderPrintParameters.h"
 #include "ShowFlags.h"
 #include "SkyAtmosphereRendering.h"
-#include "SparseVolumeTexture/SparseVolumeTextureStreamingVisualize.h"
 #include "Stats/Stats.h"
 #include "StereoRendering.h"
 #include "StereoRenderUtils.h"
@@ -2309,18 +2306,6 @@ void AddPostProcessingPasses(
 		}
 		#endif
 
-		{
-			RectLightAtlas::AddDebugPass(GraphBuilder, View, SceneColor.Texture);
-			IESAtlas::AddDebugPass(GraphBuilder, View, SceneColor.Texture);
-		}
-
-		// Piggy back off of OnScreenDebug to avoid having to create a new show flag just for this simple debug visualization. Otherwise it might render into certain thumbnails.
-		// In the future it might be worth it to introduce a show flag?
-		if (EngineShowFlags.OnScreenDebug)
-		{
-			UE::SVT::AddStreamingDebugPass(GraphBuilder, View, SceneColor);
-		}
-
 		if (ShaderPrint::IsEnabled(View.ShaderPrintData))
 		{
 			ShaderPrint::DrawGlobalToView(GraphBuilder, View, SceneColor, SceneDepth);
@@ -2346,11 +2331,6 @@ void AddPostProcessingPasses(
 		PassSequence.AcceptOverrideIfLastPass(EPass::AlphaInvert, PassInputs.OverrideOutput);
 		PassInputs.SceneColor = SceneColor;
 		SceneColor = AlphaInvert::AddAlphaInvertPass(GraphBuilder, View, PassInputs);
-	}
-
-	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
-	{
-		(void)AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 
@@ -4009,11 +3989,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	{
 		const uint32 RTMultiViewCount = View.GetMultiViewCount();
 		AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput, RTMultiViewCount);
-	}
-
-	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
-	{
-		(void)AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 

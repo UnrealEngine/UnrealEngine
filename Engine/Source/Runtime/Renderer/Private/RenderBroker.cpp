@@ -472,7 +472,7 @@ namespace UE::Renderer::Requests
 		 * point sampled by their first sample, in the compute pass only.
 		 * Source describes the 2D subresource that is read.
 		 */
-		EOutputPass SelectOutputPass(const FRDGTextureDesc& Source, const FRDGTextureDesc& Destination, bool bNeedsResampling, EShaderPlatform ShaderPlatform)
+		EOutputPass SelectOutputPass(const FRDGTextureDesc& Source, const FRDGTextureDesc& Destination, const FOutputMapping& Mapping, EShaderPlatform ShaderPlatform)
 		{
 			if (Destination.NumSamples > 1 || Source.Dimension != ETextureDimension::Texture2D || Destination.Dimension != ETextureDimension::Texture2D)
 			{
@@ -499,8 +499,11 @@ namespace UE::Renderer::Requests
 				return EOutputPass::ResampleRaster;
 			}
 
-			// Block compressed copies would need block aligned regions.
-			if (!bNeedsResampling && Source.Format == Destination.Format && !IsBlockCompressedFormat(Source.Format))
+			// Block compressed copies would need block aligned regions. Depth can only be copied as whole subresources, e.g. on D3D12.
+			const bool bCopiesWholeSubresource = Mapping.SourceRect == FIntRect(FIntPoint::ZeroValue, Source.Extent)
+				&& Mapping.DrawnRect == FIntRect(FIntPoint::ZeroValue, Destination.Extent);
+			if (!Mapping.NeedsResampling() && Source.Format == Destination.Format && !IsBlockCompressedFormat(Source.Format)
+				&& (!IsDepthTexture(Source) || bCopiesWholeSubresource))
 			{
 				return EOutputPass::Copy;
 			}
@@ -532,9 +535,13 @@ namespace UE::Renderer::Requests
 			{
 				return LOCTEXT("Not2D", "only 2D textures are supported.");
 			}
-			if (FRenderResponseResampleCS::GetValueType(Source) != FRenderResponseResampleCS::GetValueType(Destination) || IsDepthTexture(Destination))
+			if (IsDepthTexture(Destination))
 			{
-				return FText::Format(LOCTEXT("ValueTypeMismatch", "the source format {0} and destination format {1} hold different kinds of values (float, uint or int; depth reads as float, and can't be written)."),
+				return LOCTEXT("DepthDestination", "depth destinations can't be written, only copied into as a whole, from a depth texture of the same format and size.");
+			}
+			if (FRenderResponseResampleCS::GetValueType(Source) != FRenderResponseResampleCS::GetValueType(Destination))
+			{
+				return FText::Format(LOCTEXT("ValueTypeMismatch", "the source format {0} and destination format {1} hold different kinds of values (float, uint or int; depth reads as float)."),
 					SourceFormat, DestinationFormat);
 			}
 			if (!FRenderResponseResampleCS::CanResample(Source))
@@ -911,7 +918,7 @@ namespace UE::Renderer::Requests
 
 		FName TransformKey;
 		const FOutputTransform* RequestedTransform = FindOutputTransform(Request, Slot->PrimaryOutput, Output, TransformKey);
-		const FOutputTransform Transform = RequestedTransform ? *RequestedTransform : FOutputTransform();
+		const FOutputTransform Transform = RequestedTransform ? *RequestedTransform : Request.DefaultOutputTransform.Get(FOutputTransform());
 
 		const int32 PoolTextureIndex = FindPoolTextureIndex(Slot->PoolTextures, Slot->PrimaryOutput, Output);
 		const TRefCountPtr<IPooledRenderTarget> PoolTexture = PoolTextureIndex != INDEX_NONE ? Slot->PoolTextures[PoolTextureIndex].Texture : nullptr;
@@ -961,7 +968,7 @@ namespace UE::Renderer::Requests
 		const FRequest& Request = *Slot.Request;
 		const ERHIFeatureLevel::Type FeatureLevel = ViewFamily.GetFeatureLevel();
 		const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
-		const FOutputTransform DefaultTransform;
+		const FOutputTransform DefaultTransform = Request.DefaultOutputTransform.Get(FOutputTransform());
 		const TRefCountPtr<IPooledRenderTarget> NoPoolTexture;
 
 		// Pending responses hold graph resources, so Finish must run in the graph they're built in.
@@ -1134,11 +1141,11 @@ namespace UE::Renderer::Requests
 
 				const FIntPoint Extent = Viewport.IsEmpty() ? Mapping.DrawnRect.Size() : Viewport.Size();
 				FRDGTextureDesc OutputDesc = GetAllocatedOutputDesc(SourceDesc, GetAllocatedOutputFormat(SourceDesc), Extent);
-				EOutputPass Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping.NeedsResampling(), ShaderPlatform);
+				EOutputPass Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping, ShaderPlatform);
 				if (const EPixelFormat FallbackFormat = GetFallbackOutputFormat(SourceDesc); Pass == EOutputPass::None && FallbackFormat != PF_Unknown)
 				{
 					OutputDesc = GetAllocatedOutputDesc(SourceDesc, FallbackFormat, Extent);
-					Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping.NeedsResampling(), ShaderPlatform);
+					Pass = SelectOutputPass(SourceDesc, OutputDesc, Mapping, ShaderPlatform);
 				}
 				if (Pass == EOutputPass::None)
 				{
@@ -1172,7 +1179,7 @@ namespace UE::Renderer::Requests
 				continue;
 			}
 
-			const EOutputPass Pass = SelectOutputPass(SourceDesc, TargetTexture->Desc, Mapping.NeedsResampling(), ShaderPlatform);
+			const EOutputPass Pass = SelectOutputPass(SourceDesc, TargetTexture->Desc, Mapping, ShaderPlatform);
 			if (Pass == EOutputPass::None)
 			{
 				FailSlot(Slot, EResultCode::BadRequest, FText::Format(

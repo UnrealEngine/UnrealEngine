@@ -9,16 +9,8 @@ SamplerState SceneDepthSampler;
 
 FScreenTransform PassSvPositionToViewportUV;
 FScreenTransform ViewportUVToDepthUV;
-float4 CascadeAlphaFractions;
-float4 FarCascadeAlphaFractions;
 float4x4 FarTranslatedWorldToShadowMatrix[4];
 float4 FarShadowmapMinMax[4];
-
-float DiagonalStripesPattern(float2 ScreenPos, float Thickness)
-{
-	float V = frac((ScreenPos.x + ScreenPos.y) / Thickness);
-	return step(0.5f, V);
-}
 
 // The near branch mirrors ComputeDirectionalLightDynamicShadowing; the forward path has no far-cascade matrices, so the far branch is overlay-only.
 uint ClassifyCascade(float3 TranslatedWorldPos, float SceneDepth)
@@ -63,7 +55,8 @@ uint ClassifyCascade(float3 TranslatedWorldPos, float SceneDepth)
 	return 8u; // truly beyond all cascades
 }
 
-void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+// Outputs the cascade, see UE::Renderer::CSMOverlay::NoCascade.
+void ClassifyPS(float4 SvPosition : SV_POSITION, out uint OutCascade : SV_Target0)
 {
 	float2 ViewportUV = ApplyScreenTransform(SvPosition.xy, PassSvPositionToViewportUV);
 	float2 DepthUV = ApplyScreenTransform(ViewportUV, ViewportUVToDepthUV);
@@ -74,6 +67,22 @@ void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 	float4 TranslatedWorldPos = mul(float4(SvPosition.xy, DeviceZ, 1.0), View.SVPositionToTranslatedWorld);
 	TranslatedWorldPos.xyz /= TranslatedWorldPos.w;
 
+	OutCascade = ClassifyCascade(TranslatedWorldPos.xyz, SceneDepth);
+}
+
+Texture2D<uint> CascadeTexture;
+float4 CascadeFreshness;
+float4 FarCascadeFreshness;
+
+float DiagonalStripesPattern(float2 ScreenPos, float Thickness)
+{
+	float V = frac((ScreenPos.x + ScreenPos.y) / Thickness);
+	return step(0.5f, V);
+}
+
+// Colors the cascades of ClassifyPS with straight alpha, more transparent the longer a cascade's depth is reused.
+void ColorizePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
 	const float4 CascadeColors[9] =
 	{
 		float4(1.0, 0.0, 0.0, 0.35), // CSM 0: red
@@ -87,13 +96,12 @@ void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 		float4(1.0, 0.0, 1.0, 0.5),  // beyond all shadows: pink
 	};
 
-	uint CascadeIndex = ClassifyCascade(TranslatedWorldPos.xyz, SceneDepth);
-
-	float AlphaFraction = (CascadeIndex < 4u) ? CascadeAlphaFractions[CascadeIndex]
-						: (CascadeIndex < 8u) ? FarCascadeAlphaFractions[CascadeIndex - 4u]
-						: 1.0;
+	const uint CascadeIndex = min(CascadeTexture.Load(int3(SvPosition.xy, 0)), 8u);
+	const float Freshness = (CascadeIndex < 4u) ? CascadeFreshness[CascadeIndex]
+						  : (CascadeIndex < 8u) ? FarCascadeFreshness[CascadeIndex - 4u]
+						  : 1.0;
 	OutColor = CascadeColors[CascadeIndex];
-	OutColor.a *= AlphaFraction;
+	OutColor.a *= Freshness;
 	if (CascadeIndex == 8u)
 	{
 		OutColor.a *= DiagonalStripesPattern(SvPosition.xy, 32.0f);

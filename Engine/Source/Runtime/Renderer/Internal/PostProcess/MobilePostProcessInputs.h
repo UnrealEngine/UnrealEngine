@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
+#include "RenderGraphDefinitions.h"
 
 class FSceneTextureUniformParameters;
 
@@ -11,7 +11,6 @@ struct FMobilePostProcessingInputs
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures = nullptr;
 	FRDGTextureRef ViewFamilyTexture = nullptr;
 	FRDGTextureRef ViewFamilyDepthTexture = nullptr;
-	TArray<FVisualizeCSMDepthBufferTile> CSMDepthBufferTiles;
 
 	void Validate() const
 	{

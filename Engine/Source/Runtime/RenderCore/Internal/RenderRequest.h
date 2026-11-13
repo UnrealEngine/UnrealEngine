@@ -180,6 +180,8 @@ namespace UE::Renderer::Requests
 	/**
 	 * Answers a request for one rendered frame. Clients get it with pooled resources, see FResponse; inside the renderer,
 	 * the broker builds it with graph resources first.
+	 * The textures and buffers are read-only: they may be the renderer's own resources, or shared with other requests.
+	 * Textures the client provided through FRequest::SetResponsePool may be written again once the response's handle is released.
 	 */
 	template<typename TextureType, typename BufferType>
 	struct TResponse
@@ -302,10 +304,16 @@ namespace UE::Renderer::Requests
 
 		/**
 		 * Optional: how texture outputs are returned, by output name as in the response. The None key maps to the endpoint's
-		 * primary output (FEndpointOffer::PrimaryOutput). Outputs without a transform are returned unchanged. A
+		 * primary output (FEndpointOffer::PrimaryOutput). Outputs without a transform use DefaultOutputTransform. A
 		 * transform for an output the producer doesn't produce makes the response Partial.
 		 */
 		TMap<FName, FOutputTransform> OutputTransforms;
+
+		/**
+		 * Optional: the transform for texture outputs without one in OutputTransforms, e.g. for endpoints whose output names
+		 * aren't known up front. Unset returns them unchanged.
+		 */
+		TOptional<FOutputTransform> DefaultOutputTransform;
 
 		/** The default maximum number of responses in flight: one for the client to read while the renderer draws the next. */
 		static constexpr int32 DefaultMaxResponsesInFlight = 2;

@@ -1856,8 +1856,7 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		FRDGTextureRef AtlasDepthTexture = GraphBuilder.RegisterExternalTexture(ShadowMapAtlas.RenderTargets.DepthTarget);
 		const FIntPoint AtlasSize = AtlasDepthTexture->Desc.Extent;
 
-		// On mobile CSM atlas sampled only in pixel shaders
-		ERHIAccess AtlasDepthTextureAccessFinal = (IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog() ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask);
+		const ERHIAccess AtlasDepthTextureAccessFinal = GetShadowMapAtlasAccessFinal();
 
 		// Check if we are using timesliced shadows for a runtime reflection capture
 		if (Views[0].IsRuntimeReflectionCapture())
@@ -2029,6 +2028,12 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 	}
 
 	ExternalAccessQueue.Submit(GraphBuilder);
+}
+
+ERHIAccess FSceneRenderer::GetShadowMapAtlasAccessFinal() const
+{
+	// On mobile CSM atlas sampled only in pixel shaders
+	return IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog() ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask;
 }
 
 void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager &InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue)

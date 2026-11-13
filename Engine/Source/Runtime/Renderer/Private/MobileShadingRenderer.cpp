@@ -75,8 +75,7 @@
 #include "PipelineStateCache.h"
 #include "PlanarReflectionSceneProxy.h"
 #include "PostProcess/AlphaInvert.h"
-#include "PostProcess/PostProcessVisualizeCSMDepthBuffers.h"
-#include "PostProcess/PostProcessVisualizeCSMOverlay.h"
+#include "Visualization/CSMOverlayVisualization.h"
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
@@ -795,7 +794,7 @@ void FMobileSceneRenderer::InitViews(
 	const bool bPostProcessUsesSceneDepth = PostProcessUsesSceneDepth(Views[0]);
 	const bool bRequireSeparateViewPass = Views.Num() > 1 && !Views[0].bIsMobileMultiViewEnabled;
 	bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
-	const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
+	const bool bVisualizeCSMOverlay = Views.Num() > 0 && UE::Renderer::CSMOverlay::HasEndpointRequest(Views[0]);
 	bool bDistortionRequiresSceneDepth = false;
 	if (!bTonemapSubpass)
 	{
@@ -1500,7 +1499,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FVirtualTextureSystem::Get().FinalizeRequests(GraphBuilder, this);
 		}
 
-		const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
+		const bool bVisualizeCSMOverlay = Views.Num() > 0 && UE::Renderer::CSMOverlay::HasEndpointRequest(Views[0]);
 		const bool bNeedsForwardLightData =	bDeferredShading || bEnableClusteredLocalLights || bEnableClusteredReflections || bVisualizeCSMOverlay;
 
 		if (bNeedsForwardLightData)
@@ -2007,10 +2006,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			Scene->GetExtension<FDistanceFieldSceneExtension>().RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures, *this);
 		}
 
-		if (Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]))
-		{
-			RenderVisualizeCSMOverlay(GraphBuilder, Views, SceneTextures, Scene, VisibleLightInfos);
-		}
+		UE::Renderer::CSMOverlay::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures);
 
 		if (ViewFamily.bResolveScene)
 		{
@@ -2025,11 +2021,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					PostProcessingInputs.ViewFamilyTexture = ViewFamilyTexture;
 					PostProcessingInputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
 					PostProcessingInputs.SceneTextures = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, ESceneTextureSetupMode::All);
-					
-					if (ShouldVisualizeCSMDepthBuffers(*MainView))
-					{
-						PostProcessingInputs.CSMDepthBufferTiles = CollectVisualizeCSMDepthBufferTiles(SortedShadowsForShadowDepthPass.ShadowMapAtlases);
-					}
 
 					for (int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)
 					{
