@@ -430,11 +430,11 @@ namespace verse
 
 		ApplyInteractionTraceResponse();
 
-		// Deferred to Mass only where the world hosts it: elsewhere no processor completes the body.
+		// Deferred to Mass only where the world hosts the Mass simulation, whose phases run the processor that completes the body.
 		verse::entity* Entity = GetOwner()->GetEntity();
 		if (VerseRigidBody::Private::bEnableInitializationInMass
 			&& UE::SceneGraphAPI::Mass::IsMassEnabled()
-			&& UE::SceneGraphMass::DoesWorldHostMassEntities(Entity))
+			&& UE::SceneGraphMass::DoesWorldHostMassSimulation(Entity))
 		{
 			FMassPhysicsBodyInstanceFragment BodyFragment(SharedBodyInstance.ToSharedRef());
 			BodyFragment.BodyInstanceOwnerObject = GetOwner();

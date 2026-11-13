@@ -70,7 +70,6 @@ namespace UE::SceneGraphConfig
 				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
 				{
 					// The Mass implementation needs the world's Mass entity manager.
-					// Asset editor previews and thumbnails have none today.
 					if (!UE::SceneGraphMass::DoesWorldHostMassEntities(&Owner))
 					{
 						return MakeUnique<FMeshEntityComponentImpl_Static>(Owner);

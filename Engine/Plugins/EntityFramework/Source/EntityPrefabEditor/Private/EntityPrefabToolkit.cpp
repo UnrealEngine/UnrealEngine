@@ -111,7 +111,6 @@
 #include "EntityPrefab.h"
 #include "EntityPrefabVersePathRow.h"
 #include "IVerseAccessSpecifierProvider.h"
-#include "MassEntitySubsystem.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/SVerseAccessSpecifierCombo.h"
 #include "Widgets/SVerseScopeGrantsList.h"
@@ -512,10 +511,7 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, co
 {
 	FPreviewScene::ConstructionValues PreviewSceneArgs;
 	PreviewSceneArgs.AllowLumenPrimitiveTrackingInPreviewWorld(true);
-	{
-		UMassEntitySubsystem::FScopedAllowCreationForWorld AllowMassEntitySubsystemScope;
-		AdvancedPreviewScene = MakeShared<FAdvancedPreviewScene>(PreviewSceneArgs);
-	}
+	AdvancedPreviewScene = MakeShared<FAdvancedPreviewScene>(PreviewSceneArgs);
 
 	// Apply small Z offset to not hide the grid
 	constexpr float DefaultFloorOffset = 1.0f;

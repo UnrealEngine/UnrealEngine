@@ -41,6 +41,11 @@ void UMassEndOfFrameSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+bool UMassEndOfFrameSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return DoesCoreSupportWorldType(WorldType);
+}
+
 void UMassEndOfFrameSubsystem::BeginDestroy()
 {
 	// A world purged without cleanup skips Deinitialize, so the delegates come off here.

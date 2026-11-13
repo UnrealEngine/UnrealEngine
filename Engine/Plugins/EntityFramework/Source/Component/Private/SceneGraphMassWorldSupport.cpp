@@ -9,6 +9,9 @@
 #include "MassEntitySubsystem.h"
 #include "MassSignalSubsystem.h"
 #include "Templates/Casts.h"
+#include "UObject/Class.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::SceneGraphMass
 {
@@ -27,15 +30,35 @@ namespace UE::SceneGraphMass
 		return Object ? Object->GetWorld() : nullptr;
 	}
 
+	static bool HostsMassEntities(const UWorld& World)
+	{
+		// Queried rather than derived from the world type, so the result also honors mass.RuntimeSubsystemsEnabled.
+		// The Mass presentation builds no render state without signals, so an entity manager alone does not qualify.
+		return World.HasSubsystem<UMassEntitySubsystem>() && World.HasSubsystem<UMassSignalSubsystem>();
+	}
+
+	static bool HostsMassSimulation(const UWorld& World)
+	{
+		// UMassSimulationSubsystem belongs to a plugin module this one does not depend on, so its class resolves by path.
+		static TWeakObjectPtr<UClass> SimulationSubsystemClass;
+		UClass* Class = SimulationSubsystemClass.Get();
+		if (Class == nullptr)
+		{
+			Class = FindObject<UClass>(nullptr, TEXT("/Script/MassSimulation.MassSimulationSubsystem"));
+			SimulationSubsystemClass = Class;
+		}
+		return Class != nullptr && World.GetSubsystemBase(Class) != nullptr;
+	}
+
 	bool DoesWorldHostMassEntities(const UObject* Object)
 	{
-		// Queried rather than derived from the world type,
-		// so the result also honors mass.RuntimeSubsystemsEnabled and the subsystem creation overrides the tests use.
-		// The prefab editor forces the entity subsystem alone into its preview world,
-		// and the Mass presentation builds no render state without signals.
 		const UWorld* World = ResolveInitializationWorld(Object);
-		return World != nullptr
-			&& World->GetSubsystem<UMassEntitySubsystem>() != nullptr
-			&& World->GetSubsystem<UMassSignalSubsystem>() != nullptr;
+		return World != nullptr && HostsMassEntities(*World);
+	}
+
+	bool DoesWorldHostMassSimulation(const UObject* Object)
+	{
+		const UWorld* World = ResolveInitializationWorld(Object);
+		return World != nullptr && HostsMassEntities(*World) && HostsMassSimulation(*World);
 	}
 } // UE::SceneGraphMass

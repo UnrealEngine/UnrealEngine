@@ -20,11 +20,14 @@ class UMassEntitySubsystem : public UMassSubsystemBase
 	GENERATED_BODY()
 
 	//~USubsystem interface
-	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void PostInitialize() override;
 	UE_API virtual void Deinitialize() override;
 	//~End of USubsystem interface
+
+	//~UWorldSubsystem interface
+	UE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	//~End of UWorldSubsystem interface
 
 public:
 	UE_API UMassEntitySubsystem();
@@ -44,13 +47,10 @@ public:
 		return *EntityManager.Get();
 	}
 
-	// Worlds created within this scope will opt-in to subsystem creation
-	struct FScopedAllowCreationForWorld : private FNoncopyable
+	struct UE_DEPRECATED(6.0, "The scope no longer creates the subsystem for any world type. "
+		"In editor builds, editor preview worlds host the Mass core by world type (UMassSubsystemBase::DoesCoreSupportWorldType): remove the scope there.")
+	FScopedAllowCreationForWorld : private FNoncopyable
 	{
-		UE_API FScopedAllowCreationForWorld();
-		UE_API ~FScopedAllowCreationForWorld();
-	private:
-		bool bOldForceAllowEntitySubsystemCreation = false;
 	};
 
 protected:

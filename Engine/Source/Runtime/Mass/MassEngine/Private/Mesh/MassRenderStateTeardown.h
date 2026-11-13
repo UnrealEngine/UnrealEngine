@@ -67,7 +67,7 @@ class UMassRenderStateTeardownSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 protected:
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void PreDeinitialize() override;
 	virtual void Deinitialize() override;

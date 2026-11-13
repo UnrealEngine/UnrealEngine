@@ -81,6 +81,25 @@ bool UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(UObject* Outer)
 	return UE::Mass::Private::bRuntimeSubsystemsEnabled;
 }
 
+bool UMassSubsystemBase::DoesCoreSupportWorldType(const EWorldType::Type WorldType)
+{
+	if (WorldType == EWorldType::Game || WorldType == EWorldType::Editor || WorldType == EWorldType::PIE)
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	// The editor preview worlds join in editor builds only.
+	// Elsewhere UE::Mass::Utils::GetProcessorExecutionFlagsForWorld gives them the game flags, as it does a game preview world.
+	// A world with the game flags instantiates every game observer processor.
+	// Some of those look up subsystems a preview world does not have, without declaring them as requirements.
+	// The other Mass subsystems stay out as well, since several depend on subsystems a preview world does not have (ZoneGraph, navigation).
+	return WorldType == EWorldType::EditorPreview;
+#else
+	return false;
+#endif // WITH_EDITOR
+}
+
 bool UMassSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return UMassSubsystemBase::AreRuntimeMassSubsystemsAllowed(Outer) && Super::ShouldCreateSubsystem(Outer);

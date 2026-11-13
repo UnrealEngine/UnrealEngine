@@ -17,6 +17,12 @@ UE_DEFINE_MASS_SUBSYSTEM_WRAPPER(UMassSignalSubsystem, FMassSystem_MassSignalSub
 
 CSV_DEFINE_CATEGORY(MassSignalsCounters, true);
 
+bool UMassSignalSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	// The presentation signals its entities wherever the Mass core lives, which in editor builds includes the editor preview worlds.
+	return UMassSubsystemBase::DoesCoreSupportWorldType(WorldType);
+}
+
 void UMassSignalSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);

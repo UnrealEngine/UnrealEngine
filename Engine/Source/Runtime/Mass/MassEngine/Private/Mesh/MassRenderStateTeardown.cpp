@@ -13,6 +13,7 @@
 #include "MassEngineSceneUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MassRenderStateBindings.h"
+#include "MassSubsystemBase.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Misc/Optional.h"
 #include "Misc/NotNull.h"
@@ -124,31 +125,12 @@ namespace UE::MassEngine::Mesh
 	}
 }
 
-bool UMassRenderStateTeardownSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+bool UMassRenderStateTeardownSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
-	if (!Super::ShouldCreateSubsystem(Outer))
-	{
-		return false;
-	}
-
-	const UWorld* World = Cast<UWorld>(Outer);
-	if (!World)
-	{
-		return false;
-	}
-
-	// Only the world types that run Mass render state processors need the sweep.
-	// Preview, RPC and inactive worlds would just register a delegate that never has anything to do.
-	switch (World->WorldType)
-	{
-	case EWorldType::Game:
-	case EWorldType::PIE:
-	case EWorldType::Editor:
-		return true;
-
-	default:
-		return false;
-	}
+	// Only the worlds that run the Mass render state processors need the sweep, which are the worlds hosting the Mass core.
+	// An editor preview world recreates its scene and takes global reregisters like any editor world.
+	// RPC and inactive worlds would just register a delegate that never has anything to do.
+	return UMassSubsystemBase::DoesCoreSupportWorldType(WorldType);
 }
 
 void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Collection)

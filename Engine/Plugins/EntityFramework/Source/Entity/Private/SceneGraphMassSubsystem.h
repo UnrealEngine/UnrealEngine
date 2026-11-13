@@ -22,6 +22,8 @@ struct FMassEntityManager;
  * Deinitialization order between world subsystems is not guaranteed and not needed:
  * Release() unregisters at the execution manager, which stays valid after the phase itself was destroyed.
  * The publication logic lives in EntityMassHelper.cpp.
+ * Lives in every world that hosts the Mass core (UMassSubsystemBase::DoesCoreSupportWorldType).
+ * In editor builds that includes the editor preview worlds.
  *
  * Also warns once per game world when SceneGraph entities have built Mass entities but mass.SimulationTickingEnabled is off:
  * Mass is not ticking such a world, so the presentation of those entities that goes through Mass stays empty with no other symptom.
@@ -38,6 +40,7 @@ public:
 	virtual void Deinitialize() override;
 	virtual void BeginDestroy() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 
 	FSceneGraphMassTransformQueue& GetTransformQueue()
 	{

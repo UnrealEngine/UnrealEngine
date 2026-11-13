@@ -53,6 +53,8 @@ namespace UE::MassEngine::EndOfFrameStageNames
  * The stages are hosted here until MassEngine owns a coordinator of its own.
  * The stages are built at PostInitialize, so the world presents from its first draw, and released at Deinitialize.
  * A module unload drops the stage processors its packages defined.
+ * Lives in every world that hosts the Mass core (UMassSubsystemBase::DoesCoreSupportWorldType).
+ * In editor builds an editor preview world therefore presents from its draws too.
  * The processors get a DeltaTime of the world seconds since the world's previous pass, 0 for the first pass and for a repeat pass in the same frame.
  */
 UCLASS(MinimalAPI)
@@ -83,6 +85,10 @@ protected:
 	virtual void PostInitialize() override;
 	virtual void Deinitialize() override;
 	//~End of USubsystem interface
+
+	//~UWorldSubsystem interface
+	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	//~End of UWorldSubsystem interface
 
 	//~UObject interface
 	virtual void BeginDestroy() override;

@@ -45,6 +45,16 @@ class UMassSubsystemBase : public UWorldSubsystem
 
 public:
 	static UE_API bool AreRuntimeMassSubsystemsAllowed(UObject* Outer);
+
+	/**
+	 * Whether worlds of the given type host the Mass core: the entity manager, the signals and the end-of-frame presentation.
+	 * Those are the default world subsystem types plus, in editor builds, the editor preview worlds.
+	 * Content presented through Mass has to render there too (an asset editor viewport, a thumbnail).
+	 * A game preview world is left out, and so is an editor preview world outside the editor.
+	 * The other Mass subsystems keep the default types.
+	 */
+	static UE_API bool DoesCoreSupportWorldType(EWorldType::Type WorldType);
+
 	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
 	{
 		return InitializationState;

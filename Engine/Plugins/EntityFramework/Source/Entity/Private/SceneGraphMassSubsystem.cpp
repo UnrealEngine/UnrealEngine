@@ -11,6 +11,7 @@
 #include "Mass/EntityManager.h"
 #include "MassEndOfFrameSubsystem.h"
 #include "MassEntitySubsystem.h"
+#include "MassSubsystemBase.h"
 #include "SceneGraphMassLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphMassSubsystem)
@@ -27,6 +28,13 @@ static bool IsMassSimulationTickingEnabled()
 	return SimulationTickingEnabledCVar == nullptr || SimulationTickingEnabledCVar->GetBool();
 }
 } // UE::SceneGraph::Private
+
+bool USceneGraphMassSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	// Follows the Mass core, which reaches the editor preview worlds in editor builds.
+	// Without it nothing there orders the end-of-frame pass after the transform computation.
+	return UMassSubsystemBase::DoesCoreSupportWorldType(WorldType);
+}
 
 void USceneGraphMassSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {

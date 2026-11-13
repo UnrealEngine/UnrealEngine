@@ -15,6 +15,7 @@
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
 #include "Mass/TestableEnsures.h"
+#include "Mesh/MassEngineMeshFragments.h"
 #include "ObjectTrace.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -2107,6 +2108,29 @@ void MarkMassEntityPendingDestroy(TNotNull<verse::entity*> Entity)
 	}
 }
 
+#if WITH_EDITOR
+/**
+ * Takes the entity's typed element back from the Mass entity about to be queued for destruction.
+ * The entity destroys that element when it is collected, which can come before the queue is flushed.
+ * A prefab recompile collects the entities it replaced right away, and a preview world that is not drawn again flushes nothing.
+ * A handle still in the fragment by then references a destroyed element.
+ */
+static void ReleaseTypedElement(FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle)
+{
+	// Mass is processing, or this is not the game thread: the fragment is not safe to write.
+	// While Mass is processing, the destruction queued next runs when that processing ends.
+	if (EntityManager.RequiresDeferredCommands() || !EntityManager.IsEntityActive(EntityHandle))
+	{
+		return;
+	}
+
+	if (FMassTypeElementFragment* TypeElementFragment = EntityManager.GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
+	{
+		TypeElementFragment->TypeElementHandle.Release();
+	}
+}
+#endif // WITH_EDITOR
+
 void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::DestroyMassEntity);
@@ -2139,14 +2163,18 @@ void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 	}
 	else if (State.EntityHandle.IsSet())
 	{
-		if (const UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
+		if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld()))
 		{
 			UE_SUPPRESS(LogSceneGraphMass, Verbose,
 			{
 				UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls]", __FUNCTION__, *State.EntityHandle.DebugGetDescription());
 			})
 
-			EntitySubsystem->GetEntityManager().Defer().DestroyEntity(State.EntityHandle);
+			FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+#if WITH_EDITOR
+			ReleaseTypedElement(EntityManager, State.EntityHandle);
+#endif // WITH_EDITOR
+			EntityManager.Defer().DestroyEntity(State.EntityHandle);
 		}
 
 		TRACE_INSTANCE_LIFETIME_END(Entity, State.EntityHandle.AsNumber());

@@ -103,7 +103,11 @@ protected:
 	// USubsystem implementation Begin
 	MASSSIGNALS_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	MASSSIGNALS_API virtual void Deinitialize() override;
-	// USubsystem implementation End	
+	// USubsystem implementation End
+
+	// UWorldSubsystem implementation Begin
+	MASSSIGNALS_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	// UWorldSubsystem implementation End
 
 	MASSSIGNALS_API virtual void Tick(float DeltaTime) override;
 	MASSSIGNALS_API virtual TStatId GetStatId() const override;
