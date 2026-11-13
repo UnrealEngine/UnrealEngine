@@ -801,12 +801,15 @@ function restartPage(marker, fallback, line) {
   return true;
 }
 const fellBack = () => { try { return !!sessionStorage.getItem(gpuFallbackKey); } catch (e) { return true; } };
-// The renderer this start runs, from the switches the page passed (wasm-compat.js tierArgs): desktop, deferred or forward
+// The renderer this start runs, from its whole command line as the engine reads it (wasm-compat.js runningTier and its one
+// reader of the tier switches, tierSwitches: any case, '-' or '/'): desktop, deferred or forward. Every fallback record reads
+// it (recordGpuFallback; the failed-pipeline hook when the RHI names no tier). Without wasm-compat.js (which index.html loads
+// before this script), the link's or the stage's own tier arguments, in any case with '-' or '/'
 const runningTier = () => {
   const a = (window.Module && window.Module.arguments) || [];
-  // wasm-compat.js knows the stage's tiers, so a start without tier switches (the project's own tier) is not taken for forward
   if (window.ueCompat && typeof window.ueCompat.runningTier === 'function') return window.ueCompat.runningTier(a);
-  return a.includes('-WebGPUSM5') ? 'desktop' : a.includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
+  const has = (name) => a.some((x) => String(x).toLowerCase().replace(/^\//, '-') === name);
+  return has('-webgpusm5') ? 'desktop' : has('-webgpumobiledeferred') && !has('-webgpunomobiledeferred') ? 'deferred' : 'forward';
 };
 // The kernels whose loss leaves no usable frame: without instance culling the forward scene is garbled, without it or the light
 // grid the deferred or desktop frame is black. A render pipeline loses one material; three, the frame
@@ -859,19 +862,19 @@ window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback, limit, rhiTie
 // A GPU stop on the deferred or desktop renderer (a lost device's stop, a graphics device out of memory): this tab's next start
 // takes the forward renderer (wasm-compat.js gpuFallback), so the player's reload does not start the failing renderer again,
 // and the restart marker makes that start say why in a toast. Only for a start with an explicit upper-tier argument: a start
-// without one runs whatever the RHI picks. The hooks get no tier from the RHI: the RHI's tier line is printed on the game
-// thread and never passes through print. Nothing on forward, after this tab's fallback, while the page reloads, after it
+// without one runs whatever the RHI picks. The tier is read from the switches (runningTier, the page's one reader), not from
+// the RHI's 'ue-webgpu-tier' event: that comes only once the RHI has decided its tier, and a loss can come before it. Nothing
+// on forward, after this tab's fallback, while the page reloads, after it
 // stopped or ended, or on a harness run unless the link asks with ?gpufallback=1. Prints PAGE GPU_FALLBACK when it records
 function recordGpuFallback(why, marker, extra) {
   const from = runningTier();
   if (from === 'forward' || fellBack() || recovering || failed || coverState === 'ended') return false;
   if (harness && query.get('gpufallback') !== '1') return false;
-  const args = (window.Module && window.Module.arguments) || [];
   // (the RHI's precedence: -WebGPUSM5 wins over -WebGPUNoSM5, except in a Linux browser, where -WebGPUNoSM5 wins and
-  // runningTier() gives the mobile tier; -WebGPUNoMobileDeferred wins over -WebGPUMobileDeferred)
-  const upperArg = args.includes('-WebGPUSM5')
-    || (args.includes('-WebGPUMobileDeferred') && !args.includes('-WebGPUNoMobileDeferred'));
-  if (!upperArg) return false;
+  // runningTier() gives the mobile tier; -WebGPUNoMobileDeferred wins over -WebGPUMobileDeferred), read by the same reader as
+  // runningTier (UE-414068: any case, '-' or '/')
+  const asksUpperTier = window.ueCompat && window.ueCompat.asksUpperTier;   // (a project's own older wasm-compat.js: none)
+  if (typeof asksUpperTier !== 'function' || !asksUpperTier((window.Module && window.Module.arguments) || [])) return false;
   try { sessionStorage.setItem(gpuFallbackKey, JSON.stringify({ why, from, at: Date.now(), ...extra })); sessionStorage.setItem(gpuRestartKey, marker); } catch (e) { return false; }   // storage off
   console.log('PAGE GPU_FALLBACK ' + marker + ' (from ' + from + ')');
   return true;

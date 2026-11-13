@@ -549,9 +549,9 @@ async function swKilled() {
             // the pick's and a bench's: script.onload), so the tier is read from all of it in the RHI's order (ueCompat.runningTier).
             // A start without tier switches (?compat=1, a harness run without ?tier=) runs the project's tier. A wrong guess costs
             // only this prefetch: the RHI mounts the tier it runs (WebGPUDevice.cpp)
-            const all = base.concat(args || [], (window.ueBench && window.ueBench.args) || []);
-            const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(all)
-              : all.includes('-WebGPUSM5') ? 'desktop' : all.includes('-WebGPUNoMobileDeferred') ? 'forward' : all.includes('-WebGPUMobileDeferred') ? 'deferred' : 'forward';
+            const all = base.concat(args || [], outside((window.ueBench && window.ueBench.args) || [], ''));
+            // (without wasm-compat.js: forward, and the RHI's tier event corrects it)
+            const running = window.ueCompat && typeof window.ueCompat.runningTier === 'function' ? window.ueCompat.runningTier(all) : 'forward';
             const tier = running === 'forward' ? 'mobile' : running;
             if (loadsStopped) return;
             if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
@@ -724,7 +724,8 @@ async function swKilled() {
   const engineGame = pageMeta('ue-game') === 'UnrealGame';
   const stagedArgs = splitArgs(staged).filter((a) => engineGame || !/^-project=/i.test(a));
   const queryArgs = linkArgs(splitArgs(query.get('args') || ''));
-  const isMap = (a) => a && !a.startsWith('-');
+  // (a tier switch written with '/', such as ?args=/WebGPUSM5, is a switch, not a map: the engine reads it as one)
+  const isMap = (a) => a && !a.startsWith('-') && !/^\/webgpu(no)?(sm5|mobiledeferred)$/i.test(a);
   const map = isMap(queryArgs[0]) ? queryArgs.shift() : isMap(stagedArgs[0]) ? stagedArgs.shift() : null;
   if (isMap(stagedArgs[0])) stagedArgs.shift();
   if (staged) console.log('LOADTIME staged_cmdline ' + Math.round(performance.now()) + ' ' + staged.trim());
@@ -736,7 +737,11 @@ async function swKilled() {
   // An intro shell sets window.ueExtraArgs; wait for its script (at most 3 s) so a cached load does not
   // build the command line before it ran
   if (window.ueShellReady) await Promise.race([window.ueShellReady, new Promise((r) => setTimeout(r, 3000))]);
-  const args = (map ? [map] : []).concat(queryArgs, stagedArgs, window.ueExtraArgs || [], defaults, profileIni,
+  // After this tab's GPU fallback the pick's forward switches decide the tier: a tier switch from anywhere else is dropped
+  // (wasm-compat.js dropTierSwitches, UE-414087), so the start runs the forward renderer its toast names
+  const outside = (list, where) => (window.ueCompat && window.ueCompat.dropTierSwitches ? window.ueCompat.dropTierSwitches(list, where) : list);
+  const args = (map ? outside([map], 'the map argument') : []).concat(outside(queryArgs, "the link's ?args="), outside(stagedArgs, 'the staged command line'),
+    outside(window.ueExtraArgs || [], 'window.ueExtraArgs'), outside(defaults, "the page's ue-args"), outside(profileIni, 'the device profile'),
     // -ForceRes: the display metrics report r.SetRes' 1280x720, so without it the engine picked a smaller window (888x500);
     // the canvas is already at its density (ue-max-dpr, or ue-touch-dpr on a touch screen)
     ['-resx=' + canvas.width, '-resy=' + canvas.height, '-windowed', '-ForceRes'],
@@ -916,7 +921,7 @@ async function swKilled() {
     const namesCount = (list) => Array.isArray(list) && list.some((a) => /^-WebWorkerThreads=/i.test(a));
     if (namesCount(window.Module.arguments) || namesCount(window.ueBench && window.ueBench.args)) picked = picked.filter((a) => !/^-WebWorkerThreads=/i.test(a));
     window.Module.arguments.push(...picked);
-    if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...window.ueBench.args);   // a staged wasm-bench.js
+    if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...outside(window.ueBench.args, 'wasm-bench.js'));   // a staged wasm-bench.js
     // The device wasm-prewarm.js made during the download, for the engine's WebGPU RHI to take (it checks the device has what
     // it would request itself); not ready within 2 s, the RHI requests its own
     if (window.uePrewarm) {
