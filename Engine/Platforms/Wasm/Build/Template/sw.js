@@ -361,31 +361,39 @@ async function prefetchLate(clientId, from, posted) {
   await Promise.all(wanted.filter(textPak).map(([url, entry]) => fillFor(clientId, url, entry)));
   // the message that released holds the worker until these files are stored too
   await Promise.all(wanted.map(([url, entry]) => writes.get(url + '?v=' + entry.sha1)).filter(Boolean).map((w) => w.catch(() => {})));
-  if (started && wasmStoredAtStart) {
+  // (this page's own visit: a return visit's, or a module of its list this worker's load read through the HTTP cache)
+  const returning = !!storedAtStart.get(clientId);
+  if (started && (returning || [...map.entries()].some(([url, entry]) => httpLoaded.has(url + '?v=' + entry.sha1)))) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
-    await fillHttpCache(map, clientId);
+    await fillHttpCache(map, clientId, returning);
   }
 }
 // The browser keeps the code it compiled for a WebAssembly module beside the HTTP cache entry the module came from, and a
-// return visit compiles the HTTP cache's copy of the game's module when there is one (wasm-loader.js). So this worker puts
-// the module in the HTTP cache when it has no copy yet: on the first return visit, 5 s after the game is ready, so a first
-// visit carries no extra download and no start does: one more download of it, at idle. A load with force-cache during the
-// first visit's start would need no second download, but the HTTP cache's write slowed the worker's own download (Lyra,
-// 300 Mbit/s: 45 MB in 2.8 s instead of 1.5 s, the first visit's ready 1.3-1.5 s later). Its URL carries the file's sha1,
-// so a cached copy is always current
+// return visit compiles the HTTP cache's copy of the game's module when there is one (wasm-loader.js). So this worker's own
+// whole-file load of the module goes through the HTTP cache (force-cache, viaHttpCache): the one download of the first visit
+// leaves the browser its copy too. 5 s after that visit's ready this worker checks whether the browser kept it and records
+// the answer, so the next visit compiles the HTTP cache's copy, and a module the browser did not keep is never downloaded
+// for it again. (UE-410984: the load used no-store and the copy was made by a second download of the whole module, 5 s after
+// the first return visit's ready.) Its URL carries the file's
+// sha1, so a cached copy is always current. A module an earlier worker stored without that copy (its load used no-store, or
+// the load resumed: a Range answer is not the whole file) is copied as before: one download, on its first return visit, at idle
 // The outcome is kept in this scope's cache (HTTP_COPY), so each copy is made once per module and browser profile, not on every
 // worker start (UE-410984: the in-memory record of earlier builds was lost with each worker, and every return visit downloaded
 // the module again): {held: {sha1: bytes} of modules the HTTP cache kept, refused: {sha1: bytes} of those it did not keep, limit:
-// the smallest size it did not keep} (bytes: the response's Content-Length, the size the HTTP cache keeps).
+// the smallest size a copy's download found it did not keep} (bytes: the response's Content-Length, the size the HTTP cache keeps).
 // The copy is checked with only-if-cached at once: Chrome drops an entry over its per-entry limit (an eighth of its cache size,
 // which it sizes per machine) without an error. Measured, Chrome 157 on Linux: --disk-cache-size 320 MB kept 40 MB and not 45 MB,
 // 200 MB kept 25 MB and not 30 MB, the default kept 100 MB and not 150 MB; the reporter's Chrome 156 kept 30 MB and not 45 MB, so
-// Lyra's 44.5 MB module fits on one machine and not on another, and no fixed size can stand for the limit. A module as large
-// as one refused is not tried again (the next deploy's module of that size neither). The page asks the HTTP cache only for a
+// Lyra's 44.5 MB module fits on one machine and not on another, and no fixed size can stand for the limit. A refused module is
+// not tried again, and no module as large as one a copy's download found refused is copied (its own load through the HTTP
+// cache is still checked: that costs no download). The page asks the HTTP cache only for a
 // module this record holds (wasm-loader.js earlyResponse: an only-if-cached miss is a red console error in Chrome)
 const isWasm = (url) => /\/Binaries\/Wasm\/[^/]+\.wasm$/.test(url);
-let wasmStoredAtStart = false;   // the latest visit's prefetch found the module in Cache Storage (a return visit)
+const storedAtStart = new Map();   // page -> its prefetch found its module in Cache Storage (a return visit)
 const httpCopied = new Set();    // url?v=sha1 of modules this worker has dealt with (copied, found, refused), or whose copy is under way
+const httpLoaded = new Map();    // url?v=sha1 -> wire bytes of modules whose whole body this worker's own load read through the HTTP cache
+// the game's module, whole and unsplit (a file in parts or staged pieces has no single HTTP cache entry to compile from)
+const viaHttpCache = (url, entry) => isWasm(url) && !entry.parts && !entry.body;
 const HTTP_COPY = INTERNAL + 'http-copy';
 async function readHttpCopy() {
   try {
@@ -395,7 +403,10 @@ async function readHttpCopy() {
     return { held: map('held'), refused: map('refused'), limit: (record && Number(record.limit)) || 0 };
   } catch (e) { return { held: {}, refused: {}, limit: 0 }; }
 }
-async function writeHttpCopy(record, map) {
+// (one write at a time in this worker: each merges with what the one before it stored)
+let httpCopyWrite = Promise.resolve();
+const writeHttpCopy = (record, map) => (httpCopyWrite = httpCopyWrite.then(() => mergeHttpCopy(record, map), () => mergeHttpCopy(record, map)));
+async function mergeHttpCopy(record, map) {
   // Pages of two builds can be live in one scope (prune keeps each live page's manifest), so the record is not cut to the
   // caller's list: it is merged with what is stored now (another page's write since this one read it) and keeps the newest
   // 16 modules of each kind, which bounds it across deploys
@@ -413,7 +424,8 @@ async function writeHttpCopy(record, map) {
 }
 const httpHeld = (key) => fetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
   .then((r) => { if (r.body) r.body.cancel().catch(() => {}); return r.ok; }, () => false);
-async function fillHttpCache(map, page) {
+// (returning: the page's prefetch found its module stored, so a module stored without an HTTP cache copy may be copied)
+async function fillHttpCache(map, page, returning) {
   let record = null;
   for (const [url, entry] of map.entries()) {
     if (!isWasm(url) || entry.parts) continue;
@@ -426,19 +438,36 @@ async function fillHttpCache(map, page) {
     try {
       if (!record) record = await readHttpCopy();
       const known = !!record.held[entry.sha1];
-      if (!known && (record.refused[entry.sha1] || (record.limit && wire >= record.limit))) {
-        post({ type: 'log', text: `SW HTTP_COPY ${name} skipped: ${record.refused[entry.sha1] || wire} bytes, the HTTP cache did not keep ${record.limit}` });
+      // (a module this worker's load just read through the HTTP cache is asked about even so: the probe costs no download)
+      if (!known && !httpLoaded.has(key) && (record.refused[entry.sha1] || (record.limit && wire >= record.limit))) {
+        post({ type: 'log', text: `SW HTTP_COPY ${name} skipped: ${record.refused[entry.sha1] || wire} bytes, the HTTP cache did not keep ${record.refused[entry.sha1] || record.limit}` });
         done = true;
         continue;
       }
       // one copy already there (this record, or one an earlier worker made before the record existed): no download. A held
-      // copy the browser has since evicted is copied again (the page's one probe of it missed)
+      // copy the browser has since evicted is copied again (the page's one probe of it missed); a later visit this worker
+      // serves asks again (not done: only a copy or a refusal is final)
       if (await httpHeld(key)) {
+        httpLoaded.delete(key);   // (its load's copy is checked: a later miss is an eviction, copied again on a return visit)
         if (!known) { record.held[entry.sha1] = wire; await writeHttpCopy(record, map); }
-        done = true;
         continue;
       }
       if (known) { delete record.held[entry.sha1]; await writeHttpCopy(record, map); }
+      // this worker's load read the module's whole body through the HTTP cache and the browser did not keep it (over its
+      // per-entry limit): recorded without a second download. Only this module is: a miss here can also be an eviction since the
+      // load, and the size limit is kept to spare a copy's download, which a later module's own load does not need
+      if (httpLoaded.has(key)) {
+        const sent = httpLoaded.get(key) || wire;
+        record.refused[entry.sha1] = sent;
+        await writeHttpCopy(record, map);
+        done = true;
+        post({ type: 'log', text: `SW HTTP_COPY ${name}: not kept by the HTTP cache (${sent} bytes, over its per-entry limit); not tried again` });
+        continue;
+      }
+      // a module this worker's load did not read through the HTTP cache is copied only on this page's return visit, and only
+      // while the data cache holds it (stored whole or in pieces, as cachedResponse reads it)
+      const store = await openCache();
+      if (!returning || (!(await store.match(key)) && !(await store.match(key + '&parts')))) continue;
       if (stoppedPages.has(page)) return;   // (stopLoads; a stop during the copy aborts it)
       if (!pageAborts.has(page) && typeof AbortController === 'function') pageAborts.set(page, new AbortController());
       const response = await fetch(key, pageAborts.has(page) ? { cache: 'force-cache', signal: pageAborts.get(page).signal } : { cache: 'force-cache' });
@@ -507,8 +536,11 @@ async function prefetch(clientId) {
   const data = wanted.filter(([url, entry]) => !isBinary(url) && !isLate(entry) && !isTierContainer(url, entry));
   // A visit that finds every boot file cached has no boot download to protect: the late containers load now
   const store = await caches.open(CACHE);
-  wasmStoredAtStart = false;
-  for (const [url, entry] of code) if (isWasm(url) && await store.match(url + '?v=' + entry.sha1 + '&parts')) wasmStoredAtStart = true;
+  let storedNow = false;
+  for (const [url, entry] of code) if (isWasm(url) && await store.match(url + '?v=' + entry.sha1 + '&parts')) storedNow = true;
+  storedAtStart.delete(clientId);
+  storedAtStart.set(clientId, storedNow);
+  if (storedAtStart.size > 32) storedAtStart.delete(storedAtStart.keys().next().value);   // (the oldest pages': bounded)
   let warm = true;
   for (const [url, entry] of code.concat(data)) {
     const key = url + '?v=' + entry.sha1;
@@ -885,7 +917,9 @@ class Sha1 {
 async function fetchWhole(key, entry, url, load = loads.get(key)) {
   const stoppable = (init) => (load && load.abort ? { ...init, signal: load.abort.signal } : init);
   if (!entry.parts && entry.body) return fetchPieces(key, entry, url);
-  if (!entry.parts) return fetch(key, stoppable(lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' }));
+  // (the game's module through the HTTP cache, so the browser keeps its copy from this one download: viaHttpCache)
+  const mode = viaHttpCache(url, entry) ? 'force-cache' : 'no-store';
+  if (!entry.parts) return fetch(key, stoppable(lowPriority.has(key) ? { cache: mode, priority: 'low' } : { cache: mode }));
   const scope = self.registration.scope;
   const bodies = [];
   for (const part of entry.parts) {
@@ -1934,6 +1968,8 @@ function fill(url, entry, page) {
     }
     blobs.set(key, blob);
     held = blob;
+    // the module's whole body, its sha1 checked, came through the HTTP cache (fetchWhole): fillHttpCache asks whether it was kept
+    if (!resuming && viaHttpCache(url, entry)) httpLoaded.set(key, Number(response.headers.get('Content-Length')) || entry.br || entry.size || 0);
     moduleEarly();
     const stored = new Response(null);   // reads take the file from blobs
     writing.then(async () => {
