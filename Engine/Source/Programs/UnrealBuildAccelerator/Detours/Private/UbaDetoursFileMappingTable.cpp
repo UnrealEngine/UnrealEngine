@@ -543,6 +543,22 @@ namespace uba
 			FatalError(1362, TC("Failed to map %llu committed bytes of shared memory handle 0x%llx into %llu reserved bytes"), committed, handle.ToU64(), capacity);
 	}
 
+	static void WriteLoaderPaths(BinaryWriter& writer, const tchar* const* loaderPaths)
+	{
+		u16& bytes = *(u16*)writer.AllocWrite(2);
+		auto pos = writer.GetPosition();
+		if (loaderPaths)
+			for (auto i = loaderPaths; *i; ++i)
+			{
+				u64 len = TStrlen(*i);
+				u64 size = GetStringWriteSize(*i, len);
+				if (size > 65535 - (writer.GetPosition() - pos) || size > writer.GetCapacityLeft())
+					FatalError(1363, TC("Library search paths exceed the RPC capacity"));
+				writer.WriteString(*i, len);
+			}
+		bytes = u16(writer.GetPosition() - pos);
+	}
+
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)
 	{
 		StringKey fileNameKey;
@@ -569,12 +585,7 @@ namespace uba
 			RPC_MESSAGE(GetFullFileName, getFullFileName)
 			writer.WriteString(path);
 			writer.WriteStringKey(fileNameKey);
-			u16& bytes = *(u16*)writer.AllocWrite(2);
-			auto pos = writer.GetPosition();
-			if (loaderPaths)
-				for (auto i=loaderPaths; *i; ++i)
-					writer.WriteString(*i);
-			bytes = u16(writer.GetPosition() - pos);
+			WriteLoaderPaths(writer, loaderPaths);
 			BinaryReader reader = writer.Flush();
 			reader.ReadString(tempBuf);
 			if (useVirtualName)
@@ -622,12 +633,7 @@ namespace uba
 			RPC_MESSAGE(GetFullFileName, getFullFileName)
 			writer.WriteString(path);
 			writer.WriteStringKey(fileNameKey);
-			u16& bytes = *(u16*)writer.AllocWrite(2);
-			auto pos = writer.GetPosition();
-			if (loaderPaths)
-				for (auto i=loaderPaths; *i; ++i)
-					writer.WriteString(*i);
-			bytes = u16(writer.GetPosition() - pos);
+			WriteLoaderPaths(writer, loaderPaths);
 			BinaryReader reader = writer.Flush();
 			reader.ReadString(outReal);
 			reader.ReadString(outVirtual);
