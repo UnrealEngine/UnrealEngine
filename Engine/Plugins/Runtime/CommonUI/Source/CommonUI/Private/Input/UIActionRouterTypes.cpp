@@ -1923,6 +1923,17 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 	TSharedPtr<SWidget> AutoRestoreTarget = LeafWidget->AutoRestoresFocus() ? PinnedLeafmostNode->GetFocusFallbackTarget() : nullptr;
 	UWidget* DesiredTarget = LeafWidget->GetDesiredFocusTarget();
 
+	// Slate focuses disabled widgets; drop a restore target that was disabled, or whose parent was, after it was cached
+	for (TSharedPtr<SWidget> Widget = AutoRestoreTarget; Widget; Widget = Widget->GetParentWidget())
+	{
+		if (!Widget->IsEnabled())
+		{
+			AutoRestoreTarget.Reset();
+			PinnedLeafmostNode->ClearFocusRestorationTarget();
+			break;
+		}
+	}
+
 	const bool bCheckForKeyboardAndParentage = CVarCheckKeyboardFocusAndParentage.GetValueOnAnyThread();
 	if (bCheckForKeyboardAndParentage)
 	{
