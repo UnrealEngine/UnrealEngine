@@ -168,6 +168,20 @@ namespace UnrealBuildTool
 		}
 		private WarningLevel _castFunctionTypeMismatchWarningLevel;
 
+		/// <summary>
+		/// Indicates what warning/error level to treat user-defined literal operators declared in the deprecated form with a space before the suffix (operator "" _x).
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[WarningsMSCV(["/wd5311"], null, ["/we5311"])]
+		[BasicWarningLevelDefault(WarningLevel.Warning)]
+		public WarningLevel DeprecatedLiteralOperatorWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.DeprecatedLiteralOperatorWarningLevel, _deprecatedLiteralOperatorWarningLevel);
+			set => _deprecatedLiteralOperatorWarningLevel = value;
+		}
+		private WarningLevel _deprecatedLiteralOperatorWarningLevel;
+
 		#region -- CppCompileEnvironment Settings
 
 		/// <summary>
