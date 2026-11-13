@@ -3281,7 +3281,7 @@ static void NotifyBSPNeedsRebuild(const FString& PackageName)
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
 		LOCTEXT("RebuildGeometry", "Rebuild Geometry"),
 		FText(),
-		FSimpleDelegate::CreateLambda([&RemoveNotification]{
+		FSimpleDelegate::CreateLambda([RemoveNotification]{
 			TArray<TWeakObjectPtr<ULevel>> LevelsToRebuild;
 			ABrush::NeedsRebuild(&LevelsToRebuild);
 			for (const TWeakObjectPtr<ULevel>& Level : LevelsToRebuild)
@@ -3300,7 +3300,7 @@ static void NotifyBSPNeedsRebuild(const FString& PackageName)
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
 		LOCTEXT("DontRebuild", "Don't Rebuild"),
 		FText(),
-		FSimpleDelegate::CreateLambda([&RemoveNotification]{
+		FSimpleDelegate::CreateLambda([RemoveNotification]{
 			RemoveNotification();
 		}),
 		SNotificationItem::CS_None)
