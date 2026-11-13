@@ -35,6 +35,27 @@ public class WasmToolChainTests
 	}
 
 	[TestMethod]
+	public void TestToolPathForHost()
+	{
+		Func<string, char, string>? toToolPath = GetWasmToolChainMethod<Func<string, char, string>>("ToToolPathForSeparator");
+		Func<string, string>? quote = GetWasmToolChainMethod<Func<string, string>>("QuoteForResponseFile");
+		if (toToolPath == null || quote == null)
+		{
+			Assert.Inconclusive("This UnrealBuildTool has no Wasm platform extension");
+			return;
+		}
+
+		// Windows: '\' is the separator and becomes '/', so a quoted path holds nothing llvm-ar's Windows tokenizer would read differently
+		Assert.AreEqual("C:/Team's_UE/Engine/Intermediate/Core.o", toToolPath("C:\\Team's_UE\\Engine\\Intermediate\\Core.o", '\\'));
+		Assert.AreEqual("\"C:/Team's_UE/Engine/Intermediate/Core.o\"", quote(toToolPath("C:\\Team's_UE\\Engine\\Intermediate\\Core.o", '\\')));
+		// Linux and Mac: '\' is a character of a folder name and stays; the quoted form escapes it for the GNU tokenizer
+		Assert.AreEqual("/srv/ue\\5.9/Engine/Intermediate/Core.o", toToolPath("/srv/ue\\5.9/Engine/Intermediate/Core.o", '/'));
+		Assert.AreEqual("\"/srv/ue\\\\5.9/Engine/Intermediate/Core.o\"", quote(toToolPath("/srv/ue\\5.9/Engine/Intermediate/Core.o", '/')));
+		// The two -ffile-prefix-map forms of a root are one on Linux and Mac (the toolchain drops the duplicate)
+		Assert.AreEqual("/srv/ue/Engine", toToolPath("/srv/ue/Engine", '/'));
+	}
+
+	[TestMethod]
 	public void TestQuoteCompileArgument()
 	{
 		Func<string, string>? quote = GetWasmToolChainMethod<Func<string, string>>("Quote");
