@@ -72,8 +72,10 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // input's source file and entry point, not the job's shader name, so cached stubs drop the name that varied between cooks;
 // ...11: a function declared to return RWBuffer<T> returns each ?: (as if/else) and each other return that is not a plain
 // reference through a local (ReturnChosenRWBuffersThroughIf: Niagara's GPU data channel writes were stubs); ...12: a dynamic
-// store into a local vector or small array that leaves a loop stores through constant element addresses (SelectDynamicLocalStores)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000012");
+// store into a local vector or small array that leaves a loop stores through constant element addresses (SelectDynamicLocalStores);
+// ...5A020010 (Dev-Release-5.9's range): float textures the shader only loads, and the engine's depth-holding texture parameters
+// (WGSL::HoldsDepth), are declared unfilterable-float
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020010");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -1111,6 +1113,98 @@ namespace WGSL
 			Out.Add(MoveTemp(Decl));
 		}
 		return Out;
+	}
+
+	/**
+	 * The engine's texture parameters that hold depth (scene, custom and shadow depth; the HZB build reads scene depth through
+	 * ParentTextureMip, and its own mips with the same point sampler), by the last part of the WGSL name (a uniform buffer
+	 * member's name follows its buffer's and "_": MobileBasePass_SceneTextures_SceneDepthTexture) without trailing digits
+	 * (CubeFaceShadowDepthTexture0-5). A depth view binds only as depth or unfilterable-float and samples only through a
+	 * non-filtering sampler, so these are declared unfilterable-float, and the bind group layout no longer waits for the draw to
+	 * know (M1 of the web PSO plan). The names are exact: StaticShadowDepthTexture is an R16F map that is sampled bilinearly
+	 */
+	bool HoldsDepth(const FString& Name)
+	{
+		static const TCHAR* const DepthNames[] = { TEXT("SceneDepthTexture"), TEXT("CustomDepthTexture"), TEXT("ShadowDepthTexture"),
+			TEXT("CubeFaceShadowDepthTexture"), TEXT("ShadowDepthCubeTexture"), TEXT("SourceDepthAtlas"), TEXT("DirectionalLightShadowmapAtlas"),
+			TEXT("DirectionalLightShadowTexture"), TEXT("ParentTextureMip"), TEXT("SceneDepthCopyTexture"), TEXT("LocalLightShadowTexture") };
+		int32 Underscore = INDEX_NONE;
+		Name.FindLastChar(TEXT('_'), Underscore);
+		int32 End = Name.Len();
+		while (End > Underscore + 1 && FChar::IsDigit(Name[End - 1]))
+		{
+			--End;
+		}
+		const FString Leaf = Name.Mid(Underscore + 1, End - Underscore - 1);
+		for (const TCHAR* DepthName : DepthNames)
+		{
+			if (Leaf.Equals(DepthName, ESearchCase::CaseSensitive))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The module-scope textures the shader samples or gathers through a sampler: the texture of each textureSample* /
+	 * textureGather* call (a gather's component comes first), as the RHI pairs them with their samplers (WebGPUBindGroups.cpp
+	 * SamplerPairs). False when a call passes a texture or sampler that is not a module-scope one (Textures, Samplers): the RHI
+	 * cannot pair that module's calls either and makes all its samplers non-filtering once one of its textures is unfilterable,
+	 * so such a module declares nothing and keeps the layout the draw decides, as before
+	 */
+	bool SampledTextures(const FString& Wgsl, const TSet<FString>& Textures, const TSet<FString>& Samplers, TSet<FString>& Out,
+		TMap<FString, TSet<FString>>* OutSamplersOf = nullptr)
+	{
+		auto IsIdent = [](TCHAR C) { return FChar::IsAlnum(C) || C == TEXT('_'); };
+		for (int32 At = Wgsl.Find(TEXT("texture"), ESearchCase::CaseSensitive); At != INDEX_NONE;
+			At = Wgsl.Find(TEXT("texture"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 7))
+		{
+			if (At > 0 && IsIdent(Wgsl[At - 1]))
+			{
+				continue;
+			}
+			const bool bGather = FCString::Strncmp(*Wgsl + At + 7, TEXT("Gather"), 6) == 0;
+			if (!bGather && FCString::Strncmp(*Wgsl + At + 7, TEXT("Sample"), 6) != 0)
+			{
+				continue;
+			}
+			int32 Cursor = At + 7;
+			while (Cursor < Wgsl.Len() && IsIdent(Wgsl[Cursor])) { ++Cursor; }
+			while (Cursor < Wgsl.Len() && FChar::IsWhitespace(Wgsl[Cursor])) { ++Cursor; }
+			if (Cursor >= Wgsl.Len() || Wgsl[Cursor] != TEXT('('))
+			{
+				continue;   // a name that starts like the builtins, not a call
+			}
+			// the first three arguments as written (nested brackets kept)
+			FString Args[3];
+			int32 NumArgs = 0;
+			int32 Depth = 0;
+			int32 ArgStart = Cursor + 1;
+			for (int32 Index = Cursor + 1; Index < Wgsl.Len() && NumArgs < 3; ++Index)
+			{
+				const TCHAR C = Wgsl[Index];
+				if (C == TEXT('(') || C == TEXT('[')) { ++Depth; }
+				else if ((C == TEXT(')') || C == TEXT(']')) && Depth > 0) { --Depth; }
+				else if ((C == TEXT(',') || C == TEXT(')')) && Depth == 0)
+				{
+					Args[NumArgs++] = Wgsl.Mid(ArgStart, Index - ArgStart).TrimStartAndEnd();
+					ArgStart = Index + 1;
+					if (C == TEXT(')')) { break; }
+				}
+			}
+			const int32 First = bGather && NumArgs == 3 && !Textures.Contains(Args[0]) ? 1 : 0;
+			if (First + 1 >= NumArgs || !Textures.Contains(Args[First]) || !Samplers.Contains(Args[First + 1]))
+			{
+				return false;
+			}
+			Out.Add(Args[First]);
+			if (OutSamplersOf)
+			{
+				OutSamplersOf->FindOrAdd(Args[First]).Add(Args[First + 1]);
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -3710,6 +3804,12 @@ namespace WGSL
 
 void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 {
+	// An engine source (/Engine/...): the cook's depth-name rule applies to it (CompileWGSLShaderFrom). A compile argument, so the
+	// job's input hash, which does not hash the source path, tells engine and project shaders with the same text apart
+	if (Input.VirtualSourceFilePath.StartsWith(TEXT("/Engine/")))
+	{
+		Input.Environment.SetCompileArgument(TEXT("WGSL_ENGINE_SOURCE"), true);
+	}
 	Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 1);
 	Input.Environment.SetDefine(TEXT("COMPILER_WGSL"), 1);
 	Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE"), 1);
@@ -4245,8 +4345,29 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	}
 
 	// WebGPU types from the WGSL declarations (Tint keeps the group and binding numbers)
+	const TArray<WGSL::FDecl> Decls = WGSL::ParseDeclarations(Wgsl);
+	TSet<FString> TextureNames;
+	TSet<FString> SamplerNames;
+	for (const WGSL::FDecl& Decl : Decls)
+	{
+		if (Decl.Type.StartsWith(TEXT("texture_")))
+		{
+			TextureNames.Add(Decl.Name);
+		}
+		else if (Decl.Type.StartsWith(TEXT("sampler")))
+		{
+			SamplerNames.Add(Decl.Name);
+		}
+	}
+	TSet<FString> SampledTextureNames;
+	TMap<FString, TSet<FString>> SamplersOf;   // texture name: the samplers it is sampled through
+	const bool bSampledKnown = WGSL::SampledTextures(Wgsl, TextureNames, SamplerNames, SampledTextureNames, &SamplersOf);
+	// The depth-name rule's scope (below), from a compile argument so the job's input hash and the DDC key carry it
+	const bool bEngineShader = Input.Environment.GetCompileArgument(TEXT("WGSL_ENGINE_SOURCE"), false);
+	TSet<FString> NonFilteringSamplers;
+	TMap<FString, int32> SamplerEntries;   // sampler name: its table index
 	TSet<int32> Declared;
-	for (const WGSL::FDecl& Decl : WGSL::ParseDeclarations(Wgsl))
+	for (const WGSL::FDecl& Decl : Decls)
 	{
 		const int32 Index = Table.IndexOfByPredicate([&Decl](const FWebGPUShaderBinding& B) { return B.Group == Decl.Group && B.Binding == Decl.Binding; });
 		if (Index == INDEX_NONE)
@@ -4300,7 +4421,43 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 				return 0;
 			}
 		}
+		// A float texture's sample type from the module, so its bind group layout entry does not wait for the draw (M1 of the
+		// web PSO plan): one the shader only loads takes unfilterable-float, to which every float format and depth view binds,
+		// and so does a depth-holding parameter, whose samplers the RHI then declares non-filtering. The names are the engine's
+		// (WGSL::HoldsDepth), so the depth rule applies to engine shaders only: a project or plugin shader reusing a name for
+		// colour data, through a sampler it shares with other textures, keeps the draw-decided layout
+		if (bSampledKnown && Entry.Kind == EWebGPUBindingKind::SampledTexture && Entry.SampleType == EWebGPUSampleType::Float && !Entry.bMultisampled
+			&& ((bEngineShader && WGSL::HoldsDepth(Decl.Name)) || !SampledTextureNames.Contains(Decl.Name)))
+		{
+			Entry.SampleType = EWebGPUSampleType::UnfilterableFloat;
+			if (const TSet<FString>* Through = SamplersOf.Find(Decl.Name))
+			{
+				NonFilteringSamplers.Append(*Through);
+			}
+		}
+		// An integer texture's type is the module's too: its samplers are non-filtering whatever binds
+		if (bSampledKnown && Entry.Kind == EWebGPUBindingKind::SampledTexture && (Entry.SampleType == EWebGPUSampleType::Sint || Entry.SampleType == EWebGPUSampleType::Uint))
+		{
+			if (const TSet<FString>* Through = SamplersOf.Find(Decl.Name))
+			{
+				NonFilteringSamplers.Append(*Through);
+			}
+		}
+		if (Entry.Kind == EWebGPUBindingKind::Sampler)
+		{
+			SamplerEntries.Add(Decl.Name, Index);
+		}
 		Declared.Add(Index);
+	}
+	// The samplers of the textures declared unfilterable-float above are non-filtering, decided here once from the same text
+	// (a sampler binding's SampleType UnfilterableFloat; the RHI reads it and keeps its own pairing for textures that only the
+	// draw makes unfilterable)
+	for (const FString& Sampler : NonFilteringSamplers)
+	{
+		if (const int32* SamplerIndex = SamplerEntries.Find(Sampler))
+		{
+			Table[*SamplerIndex].SampleType = EWebGPUSampleType::UnfilterableFloat;
+		}
 	}
 	// Bindings Tint removed (unused after its own passes) leave the table: the bind group layout must match the module
 	TArray<FWebGPUShaderBinding> Kept;
@@ -4869,6 +5026,37 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 		}
 	}
+}
+
+// Run in the editor with `Automation RunTests Shaders.WGSL`
+TEST_CASE_NAMED(FShaderFormatWGSLSampleTypeTest, "Shaders::WGSL::DeclaredSampleTypes", "[EditorContext][EngineFilter]")
+{
+	// The engine's depth-holding parameters by name: uniform buffer prefixes and trailing digits drop, the rest matches exactly
+	CHECK(WGSL::HoldsDepth(TEXT("MobileBasePass_SceneTextures_SceneDepthTexture")));
+	CHECK(WGSL::HoldsDepth(TEXT("CubeFaceShadowDepthTexture3")));
+	CHECK(WGSL::HoldsDepth(TEXT("MobileBasePass_SceneDepthCopyTexture")));
+	CHECK(WGSL::HoldsDepth(TEXT("LocalLightShadowTexture")));
+	CHECK_FALSE(WGSL::HoldsDepth(TEXT("StaticShadowDepthTexture")));
+	CHECK_FALSE(WGSL::HoldsDepth(TEXT("SceneColorTexture")));
+
+	// The textures a module samples through a sampler, as the RHI pairs them
+	const TSet<FString> Textures = { TEXT("T0"), TEXT("T1"), TEXT("T2") };
+	const TSet<FString> Samplers = { TEXT("S0") };
+	TSet<FString> Sampled;
+	TMap<FString, TSet<FString>> SamplersOf;
+	CHECK(WGSL::SampledTextures(TEXT("let a = textureSample(T0, S0, uv); let b = textureLoad(T1, p, 0); let c = textureGather(0i, T2, S0, uv);"), Textures, Samplers, Sampled, &SamplersOf));
+	CHECK(Sampled.Contains(TEXT("T0")));
+	CHECK_FALSE(Sampled.Contains(TEXT("T1")));
+	CHECK(Sampled.Contains(TEXT("T2")));
+	// The pairs the cook marks the samplers from (a sampler of a texture declared unfilterable-float is non-filtering)
+	CHECK(SamplersOf.Contains(TEXT("T0")) && SamplersOf[TEXT("T0")].Contains(TEXT("S0")));
+	CHECK_FALSE(SamplersOf.Contains(TEXT("T1")));
+	Sampled.Reset();
+	CHECK(WGSL::SampledTextures(TEXT("let a = textureSampleLevel(T0, S0, f(uv[1], 2.0), 0.0);"), Textures, Samplers, Sampled));
+	CHECK(Sampled.Contains(TEXT("T0")));
+	// A texture or sampler passed in as a function parameter cannot be paired: the module declares nothing
+	Sampled.Reset();
+	CHECK_FALSE(WGSL::SampledTextures(TEXT("fn f(t : texture_2d<f32>, s : sampler) -> vec4f { return textureSample(t, s, vec2f()); }"), Textures, Samplers, Sampled));
 }
 
 #endif // WITH_TESTS
