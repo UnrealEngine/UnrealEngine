@@ -465,7 +465,7 @@ private:
 		{
 			MenuBuilder.BeginSection("Pass", LOCTEXT("AddPassSectionLabel", "Pass"));
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("SelectLayerToAddPassLabel", "Select a layer to add a pass"),
+				LOCTEXT("SelectLayerToAddPassLabel", "Select a Layer to add a Pass"),
 				LOCTEXT("SelectLayerToAddPassToolTip", "Select a layer in the tree to choose a pass to add to it."),
 				FSlateIcon(),
 				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]
