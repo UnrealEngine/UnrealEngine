@@ -113,8 +113,8 @@ private:
 	/** Adds the Final row of the edited material instance or function instance, and the row naming its final ancestor. */
 	void CreateFinalWidgets(IDetailCategoryBuilder& InOutCategoryBuilder);
 
-	/** Adds the row that discards the overrides of the edited asset that are set aside for a final ancestor, shown while it has any. */
-	void CreateSetAsideFinalOverridesWidgets(IDetailCategoryBuilder& InOutCategoryBuilder);
+	/** Adds the row that discards the overrides of the edited asset that are stashed for a final ancestor, shown while it has any. */
+	void CreateStashedFinalOverridesWidgets(IDetailCategoryBuilder& InOutCategoryBuilder);
 
 	EVisibility IsOverriddenAndVisible(TAttribute<bool> IsOverridden) const;
 	EVisibility IsOverriddenAndVisibleShadingModels(TAttribute<bool> IsOverridden) const;

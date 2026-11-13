@@ -5267,14 +5267,14 @@ bool UMaterialInstance::HasStaticPermutationOverrides() const
 	return HasStaticParameters() || BasePropertyOverrides.HasPermutingOverrides();
 }
 
-bool UMaterialInstance::HasSetAsideStaticPermutationOverrides() const
+bool UMaterialInstance::HasStashedStaticPermutationOverrides() const
 {
 	return FinalStash.bValid;
 }
 
-bool UMaterialInstance::ClearSetAsideStaticPermutationOverrides()
+bool UMaterialInstance::ClearStashedStaticPermutationOverrides()
 {
-	if (!HasSetAsideStaticPermutationOverrides())
+	if (!HasStashedStaticPermutationOverrides())
 	{
 		return false;
 	}
@@ -5414,7 +5414,7 @@ namespace MaterialInstance_Private
 namespace MaterialInstance_Private
 {
 	/**
-	 * The layer guids of the stack InMaterial would have if no instance were final: the nearest stack stored or set aside up the
+	 * The layer guids of the stack InMaterial would have if no instance were final: the nearest stack stored or stashed up the
 	 * parent chain. It is the stack the layer values of an instance that inherits its stack from InMaterial were authored against.
 	 */
 	static TArray<FGuid> GetAuthoredLayerGuids(UMaterialInterface const* InMaterial)
@@ -5449,14 +5449,14 @@ namespace MaterialInstance_Private
 	}
 }
 
-bool UMaterialInstance::IsStaticParameterSetAsideForFinal(FMaterialParameterInfo const& InParameterInfo) const
+bool UMaterialInstance::IsStaticParameterStashedForFinal(FMaterialParameterInfo const& InParameterInfo) const
 {
 	if (!FinalStash.bValid)
 	{
 		return false;
 	}
 
-	// The static parameters set aside are keyed by the layer stack set aside with them
+	// The static parameters stashed are keyed by the layer stack stashed with them
 	FMaterialParameterInfo StashedParameterInfo = InParameterInfo;
 	const int32 LayerIndex = MaterialInstance_Private::GetLayerIndexOfParameter(InParameterInfo);
 	if (LayerIndex != INDEX_NONE && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
@@ -5502,7 +5502,7 @@ bool UMaterialInstance::EnforceFinal()
 
 	if (Stash.bValid && !bBelowFinal)
 	{
-		// Put back what was set aside. The values go back to the layers of the instance's own stack, with the dormant ones.
+		// Put back what was stashed. The values go back to the layers of the instance's own stack, with the dormant ones.
 		// They are then keyed by the stack they were authored against again.
 		if (Stash.StaticParametersRuntime.bHasMaterialLayers)
 		{
@@ -5516,7 +5516,7 @@ bool UMaterialInstance::EnforceFinal()
 		Stash = FMaterialInstanceFinalStash();
 		bChanged = true;
 
-		// The overrides put back missed the parameter renames and parent layer changes made while they were set aside. PostLoad does this itself.
+		// The overrides put back missed the parameter renames and parent layer changes made while they were stashed. PostLoad does this itself.
 		if (GIsEditor && Parent && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 		{
 			UpdateParameters();
@@ -5525,7 +5525,7 @@ bool UMaterialInstance::EnforceFinal()
 
 	if (bBelowFinal && HasStaticPermutationOverrides())
 	{
-		// With overrides already set aside these are new ones written past the editor's locks, they are dropped
+		// With overrides already stashed these are new ones written past the editor's locks, they are dropped
 		if (!Stash.bValid)
 		{
 			Stash.bValid = true;
@@ -5558,7 +5558,7 @@ bool UMaterialInstance::EnforceFinal()
 	}
 
 	// An instance that stores no stack keys its layer values by the stack it inherits. Below a final ancestor that stack can change
-	// under it: its own stack was set aside above or earlier, a parent's was set aside or put back, or the final ancestor's changed.
+	// under it: its own stack was stashed above or earlier, a parent's was stashed or put back, or the final ancestor's changed.
 	// Its values then follow their layers. Until they are first rekeyed they are keyed by the stack its parents authored.
 	if (!StaticParametersRuntime.bHasMaterialLayers && bParentHasLayerGuids && (bBelowFinal || !LayerValueKeys.LayerValueGuids.IsEmpty()))
 	{
@@ -5616,8 +5616,8 @@ void UMaterialInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 	}
 
 	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, overrides
-	// set aside for a final ancestor count, they are still authored on it.
-	const bool bHasOverrides = HasStaticPermutationOverrides() || HasSetAsideStaticPermutationOverrides();
+	// stashed for a final ancestor count, they are still authored on it.
+	const bool bHasOverrides = HasStaticPermutationOverrides() || HasStashedStaticPermutationOverrides();
 	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", bHasOverrides ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
@@ -5626,9 +5626,9 @@ EDataValidationResult UMaterialInstance::IsDataValid(FDataValidationContext& Con
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
 	// Only the final rule is reported here. Restrictive mode keeps its load warning, so its content is not newly flagged.
-	if (HasSetAsideStaticPermutationOverrides())
+	if (HasStashedStaticPermutationOverrides())
 	{
-		Context.AddError(FText::Format(NSLOCTEXT("MaterialInstance", "StaticPermutationUnderFinal", "{0} derives from final {1}, so its overrides that generate shader permutations are set aside. Clear them with Clear Set Aside Overrides in the material instance editor."),
+		Context.AddError(FText::Format(NSLOCTEXT("MaterialInstance", "StaticPermutationUnderFinal", "{0} derives from final {1}, so its overrides that generate shader permutations are blocked. Clear them with Clear Blocked Overrides in the material instance editor."),
 			FText::FromString(GetPathName()), FText::FromString(GetPathNameSafe(FindFinalAncestor()))));
 		Result = EDataValidationResult::Invalid;
 	}
@@ -5722,10 +5722,10 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	// Transient instances (editor previews) can carry overrides under a final parent, they are not authored content
 	if (!bOldDisallowStaticParameterPermutations && bDisallowStaticParameterPermutations && GetPackage() != GetTransientPackage())
 	{
-		if (HasSetAsideStaticPermutationOverrides())
+		if (HasStashedStaticPermutationOverrides())
 		{
 			UE_LOGF(LogMaterial, Warning,
-				"Material instance '%ls' derives from final '%ls', so its overrides that generate shader permutations are set aside.",
+				"Material instance '%ls' derives from final '%ls', so its overrides that generate shader permutations are blocked.",
 				*GetPathName(), *GetPathNameSafe(FindFinalAncestor()));
 		}
 		else if (bHasStaticPermutationResource)
@@ -5991,7 +5991,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 			bPendingFullRedundancyCheck = true;
 		}
 
-		// Overrides set aside or put back change whether the instance has a permutation, whatever the caller asked for
+		// Overrides stashed or put back change whether the instance has a permutation, whatever the caller asked for
 		if (bSetParent && (RecacheShaders || bEnforcedFinal))
 		{
 			// delete all the existing resources that may have previous parent as the owner
@@ -6759,7 +6759,7 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	const FStaticParameterSet CurrentParameters = GetStaticParameters();
 	const FMaterialInstanceBasePropertyOverrides CurrentBasePropertyOverrides = BasePropertyOverrides;
 
-	// Below a final ancestor, or with overrides set aside for one, the new overrides are stored and go through EnforceFinal like
+	// Below a final ancestor, or with overrides stashed for one, the new overrides are stored and go through EnforceFinal like
 	// those found at load. What it leaves is what the instance renders with and is compared from here on.
 	bool bEnforcedFinal = false;
 	if (EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || FinalStash.bValid))
@@ -6795,9 +6795,13 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 		// A forced update gives the instance a permutation of its own, which a final ancestor does not allow
 		bHasStaticPermutationResource = bWantsStaticPermutationResource || (bForceStaticPermutationUpdate && (bIsStaticMeshUsagePreview || !FindFinalAncestor()));
 		StaticParametersRuntime = CompareParameters.GetRuntime();
-		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
+		// A cooked instance has no editor only data
+		if (EditorOnly)
+		{
+			EditorOnly->StaticParameters = CompareParameters.EditorOnly;
+		}
 
-		// An instance that was redundant with its parent has no render proxy, as PostLoad leaves one whose overrides are all set aside
+		// An instance that was redundant with its parent has no render proxy, as PostLoad leaves one whose overrides are all stashed
 		if (!GetInstanceRenderProxy() && Parent && !IsRenderRedundant() && InitializeRenderProxy(ERenderProxyInitMode::Deferred))
 		{
 			FlushFallbackProxyDependents();
@@ -6927,13 +6931,13 @@ void UMaterialInstance::CleanupTextureOverrides()
 		return;
 	}
 
-	// Static switches set aside for a final ancestor come back when it is cleared, and can reach textures the current ones do not.
+	// Static switches stashed for a final ancestor come back when it is cleared, and can reach textures the current ones do not.
 	// The switches of the parents apply to this instance too. Bounded walk, a corrupt parent chain can loop.
 	TArray<UMaterialInstance const*, TInlineAllocator<8>> VisitedInstances;
 	for (UMaterialInstance const* Instance = this; Instance && !VisitedInstances.Contains(Instance); Instance = Cast<UMaterialInstance>(Instance->Parent))
 	{
 		VisitedInstances.Add(Instance);
-		if (Instance->HasSetAsideStaticPermutationOverrides())
+		if (Instance->HasStashedStaticPermutationOverrides())
 		{
 			return;
 		}
@@ -7013,7 +7017,7 @@ namespace MaterialInstance_Private
 {
 	/**
 	 * Enforces the final rule on every loaded strict descendant of InInstance after its final flag or parent changed, then recomputes
-	 * their static permutations. Their overrides are set aside or put back, and the load time warning is repeated.
+	 * their static permutations. Their overrides are stashed or put back, and the load time warning is repeated.
 	 * Open instance editors are rebuilt so their override rows lock or unlock.
 	 */
 	static void RefreshDescendantStaticPermutationRules(UMaterialInstance& InInstance)

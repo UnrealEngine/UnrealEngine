@@ -15594,7 +15594,7 @@ namespace MaterialFunctionInstance_Private
 
 bool UMaterialFunctionInstance::EnforceFinal()
 {
-	const bool bHasStash = HasSetAsideStaticPermutationOverrides();
+	const bool bHasStash = HasStashedStaticPermutationOverrides();
 	if (!FindFinalAncestor())
 	{
 		if (!bHasStash)
@@ -15611,7 +15611,7 @@ bool UMaterialFunctionInstance::EnforceFinal()
 		return false;
 	}
 
-	// With overrides already set aside these are new ones written past the editor's locks, they are dropped
+	// With overrides already stashed these are new ones written past the editor's locks, they are dropped
 	MaterialFunctionInstance_Private::RemoveStaticOverrides(StaticSwitchParameterValues, bHasStash ? nullptr : &FinalStashStaticSwitchParameterValues);
 	MaterialFunctionInstance_Private::RemoveStaticOverrides(StaticComponentMaskParameterValues, bHasStash ? nullptr : &FinalStashStaticComponentMaskParameterValues);
 	return true;
@@ -15641,41 +15641,41 @@ bool UMaterialFunctionInstance::EnforceFinalOnDescendants()
 			continue;
 		}
 
-		const bool bHadSetAsideOverrides = Candidate->HasSetAsideStaticPermutationOverrides();
+		const bool bHadStashedOverrides = Candidate->HasStashedStaticPermutationOverrides();
 		if (!Candidate->EnforceFinal())
 		{
 			continue;
 		}
 		bChanged = true;
 
-		if (Candidate->HasSetAsideStaticPermutationOverrides())
+		if (Candidate->HasStashedStaticPermutationOverrides())
 		{
-			UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are set aside.",
+			UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are blocked.",
 				*Candidate->GetPathName(), *GetPathNameSafe(Candidate->FindFinalAncestor()));
 		}
-		else if (bHadSetAsideOverrides)
+		else if (bHadStashedOverrides)
 		{
-			// Overrides that were put back missed the parameter renames made while they were set aside
+			// Overrides that were put back missed the parameter renames made while they were stashed
 			Candidate->UpdateParameterSet();
 		}
 	}
 	return bChanged;
 }
 
-bool UMaterialFunctionInstance::HasSetAsideStaticPermutationOverrides() const
+bool UMaterialFunctionInstance::HasStashedStaticPermutationOverrides() const
 {
 	return !FinalStashStaticSwitchParameterValues.IsEmpty() || !FinalStashStaticComponentMaskParameterValues.IsEmpty();
 }
 
-bool UMaterialFunctionInstance::IsStaticParameterSetAsideForFinal(FName InParameterName) const
+bool UMaterialFunctionInstance::IsStaticParameterStashedForFinal(FName InParameterName) const
 {
 	return FinalStashStaticSwitchParameterValues.ContainsByPredicate([InParameterName](FStaticSwitchParameter const& InParameter) { return InParameter.ParameterInfo.Name == InParameterName; })
 		|| FinalStashStaticComponentMaskParameterValues.ContainsByPredicate([InParameterName](FStaticComponentMaskParameter const& InParameter) { return InParameter.ParameterInfo.Name == InParameterName; });
 }
 
-bool UMaterialFunctionInstance::ClearSetAsideStaticPermutationOverrides()
+bool UMaterialFunctionInstance::ClearStashedStaticPermutationOverrides()
 {
-	if (!HasSetAsideStaticPermutationOverrides())
+	if (!HasStashedStaticPermutationOverrides())
 	{
 		return false;
 	}
@@ -15697,7 +15697,7 @@ namespace MaterialFunctionInstance_Private
 	/**
 	 * Final changes which static overrides the descendants of InInstance may store, so the rule is enforced on the loaded ones
 	 * first. Recompiling then bumps its StateId, which is in the shader map id of every material that uses it or a descendant,
-	 * and recompiles those materials. Descendants whose overrides are set aside are reported, as they are on load and by data
+	 * and recompiles those materials. Descendants whose overrides are stashed are reported, as they are on load and by data
 	 * validation.
 	 */
 	static void RecompileAfterFinalChange(UMaterialFunctionInstance& InInstance)
@@ -15747,8 +15747,8 @@ void UMaterialFunctionInstance::GetAssetRegistryTags(FAssetRegistryTagsContext C
 	}
 
 	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, overrides
-	// set aside for a final ancestor count, they are still authored on it.
-	const bool bHasOverrides = HasStaticPermutationOverrides() || HasSetAsideStaticPermutationOverrides();
+	// stashed for a final ancestor count, they are still authored on it.
+	const bool bHasOverrides = HasStaticPermutationOverrides() || HasStashedStaticPermutationOverrides();
 	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", bHasOverrides ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
@@ -15756,9 +15756,9 @@ EDataValidationResult UMaterialFunctionInstance::IsDataValid(FDataValidationCont
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	if (HasSetAsideStaticPermutationOverrides())
+	if (HasStashedStaticPermutationOverrides())
 	{
-		Context.AddError(FText::Format(NSLOCTEXT("MaterialFunctionInstance", "StaticOverrideUnderFinal", "{0} derives from final {1}, so its static parameter overrides are set aside. Clear them with Clear Set Aside Overrides in the material function instance editor."),
+		Context.AddError(FText::Format(NSLOCTEXT("MaterialFunctionInstance", "StaticOverrideUnderFinal", "{0} derives from final {1}, so its static parameter overrides are blocked. Clear them with Clear Blocked Overrides in the material function instance editor."),
 			FText::FromString(GetPathName()), FText::FromString(GetPathNameSafe(FindFinalAncestor()))));
 		Result = EDataValidationResult::Invalid;
 	}
@@ -16043,11 +16043,11 @@ void UMaterialFunctionInstance::PostLoad()
 	}
 
 #if WITH_EDITOR
-	// Same rule as material instances under a final parent, the overrides are set aside and the content is reported
+	// Same rule as material instances under a final parent, the overrides are stashed and the content is reported
 	EnforceFinal();
-	if (HasSetAsideStaticPermutationOverrides())
+	if (HasStashedStaticPermutationOverrides())
 	{
-		UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are set aside.",
+		UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are blocked.",
 			*GetPathName(), *GetPathNameSafe(FindFinalAncestor()));
 	}
 #endif // WITH_EDITOR

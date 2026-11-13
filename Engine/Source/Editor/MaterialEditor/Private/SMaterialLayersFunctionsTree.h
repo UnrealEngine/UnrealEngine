@@ -156,7 +156,7 @@ public:
 	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) = 0;
 	virtual void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) {}
 	virtual void AddRootNodeLayer() {}
-	virtual bool HasSetAsideLayerStackOverride() const { return false; }
+	virtual bool HasStashedLayerStackOverride() const { return false; }
 };
 class SMaterialLayersFunctionsInstanceTree : public SMaterialLayersTree
 {
@@ -213,8 +213,8 @@ public:
 	/** True below a final ancestor, where this instance inherits its layer stack, so the stack's structure may not change. */
 	bool IsLayerStackLocked() const;
 
-	/** True while a layer stack of the edited instance is set aside for a final ancestor, the tree then shows the stack it inherits. */
-	virtual bool HasSetAsideLayerStackOverride() const override;
+	/** True while a layer stack of the edited instance is stashed for a final ancestor, the tree then shows the stack it inherits. */
+	virtual bool HasStashedLayerStackOverride() const override;
 
 	TSharedRef<SWidget> CreateThumbnailWidget(EMaterialParameterAssociation InAssociation, int32 InIndex, float InThumbnailSize);
 	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) override;

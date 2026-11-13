@@ -723,7 +723,7 @@ struct FMaterialInstanceFinalStash
 {
 	GENERATED_BODY()
 
-	/** False when nothing is set aside, the other members are then empty. */
+	/** False when nothing is stashed, the other members are then empty. */
 	UPROPERTY()
 	bool bValid = false;
 
@@ -742,8 +742,8 @@ struct FMaterialInstanceFinalStash
 /**
  * Which stack the layer and blend parameter values of a material instance are keyed by, when it is not the one it authored them
  * against. Layer values are keyed by position in a stack. Below a final ancestor the stack an instance inherits can change under
- * it, when its own stack or a parent's is set aside or put back, or the final ancestor's changes, and its values then follow their
- * layers by guid. See UMaterialInstance::EnforceFinal. Kept apart from FMaterialInstanceFinalStash, the overrides set aside can be
+ * it, when its own stack or a parent's is stashed or put back, or the final ancestor's changes, and its values then follow their
+ * layers by guid. See UMaterialInstance::EnforceFinal. Kept apart from FMaterialInstanceFinalStash, the overrides stashed can be
  * discarded while the values stay keyed as they are.
  */
 USTRUCT()
@@ -1032,7 +1032,7 @@ public:
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UObject>> EnumerationObjects;
 
-	/** Overrides set aside for a final ancestor, see EnforceFinal. Kept on the instance, the editor only data object is also cooked for cooked editors. */
+	/** Overrides stashed for a final ancestor, see EnforceFinal. Kept on the instance, the editor only data object is also cooked for cooked editors. */
 	UPROPERTY()
 	FMaterialInstanceFinalStash FinalStash;
 
@@ -1421,32 +1421,32 @@ public:
 
 	/**
 	 * Returns true if this instance stores static parameter, material layer or permuting base property overrides. Below a final
-	 * ancestor it stores none once EnforceFinal has run, see HasSetAsideStaticPermutationOverrides for the ones set aside.
+	 * ancestor it stores none once EnforceFinal has run, see HasStashedStaticPermutationOverrides for the ones stashed.
 	 */
 	ENGINE_API bool HasStaticPermutationOverrides() const;
 
 	/**
 	 * Keeps the rule that an instance below a final ancestor stores no override that needs a static permutation, so every reader
 	 * of its static parameters, layer stack and base property overrides sees what it renders with. Overrides that break the rule
-	 * are moved to FinalStash, or dropped if overrides are already set aside there.
+	 * are moved to FinalStash, or dropped if overrides are already stashed there.
 	 * Returns true if anything changed.
 	 */
 	ENGINE_API bool EnforceFinal();
 
-	/** Returns true if overrides of this instance are set aside for a final ancestor, see EnforceFinal. */
-	ENGINE_API bool HasSetAsideStaticPermutationOverrides() const;
+	/** Returns true if overrides of this instance are stashed for a final ancestor, see EnforceFinal. */
+	ENGINE_API bool HasStashedStaticPermutationOverrides() const;
 
 	/**
-	 * Returns true if a static switch or component mask override of InParameterInfo is set aside for a final ancestor.
+	 * Returns true if a static switch or component mask override of InParameterInfo is stashed for a final ancestor.
 	 * InParameterInfo is keyed by the layer stack the instance renders with, as the editor lists its parameters.
 	 */
-	ENGINE_API bool IsStaticParameterSetAsideForFinal(FMaterialParameterInfo const& InParameterInfo) const;
+	ENGINE_API bool IsStaticParameterStashedForFinal(FMaterialParameterInfo const& InParameterInfo) const;
 
 	/**
-	 * Discards the overrides set aside for a final ancestor, so they do not come back if the instance stops having one.
+	 * Discards the overrides stashed for a final ancestor, so they do not come back if the instance stops having one.
 	 * Returns false if there were none. The rendered result does not change.
 	 */
-	ENGINE_API bool ClearSetAsideStaticPermutationOverrides();
+	ENGINE_API bool ClearStashedStaticPermutationOverrides();
 
 	/**
 	 * Recomputes the static permutations of the loaded descendants after bFinal changed, and rebuilds their open instance editors.

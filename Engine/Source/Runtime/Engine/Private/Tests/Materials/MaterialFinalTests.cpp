@@ -148,7 +148,7 @@ namespace MaterialFinalTests
 		return !EditorEngine || !EditorEngine->IsPlayingSessionInEditor();
 	}
 
-	static TCHAR const* const FinalPermutationWarning = TEXT("so its overrides that generate shader permutations are set aside");
+	static TCHAR const* const FinalPermutationWarning = TEXT("so its overrides that generate shader permutations are blocked");
 }
 
 using namespace MaterialFinalTests;
@@ -227,24 +227,24 @@ bool FMaterialFinalMICToggleRefreshesDescendantsTest::RunTest(const FString& Par
 	EditFinal(*Parent, true);
 	TestTrue(TEXT("Finalising the parent disallows permutations on the loaded child"), Child->bDisallowStaticParameterPermutations);
 	TestTrue(TEXT("Finalising the parent disallows permutations on the loaded grandchild"), Grandchild->bDisallowStaticParameterPermutations);
-	TestFalse(TEXT("Finalising the parent sets the loaded grandchild's override aside"), static_cast<bool>(Grandchild->BasePropertyOverrides.bOverride_TwoSided));
-	TestTrue(TEXT("The grandchild reports the override set aside"), Grandchild->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Finalising the parent stashes the loaded grandchild's override"), static_cast<bool>(Grandchild->BasePropertyOverrides.bOverride_TwoSided));
+	TestTrue(TEXT("The grandchild reports the override stashed"), Grandchild->HasStashedStaticPermutationOverrides());
 	TestFalse(TEXT("The grandchild renders like its parent"), Grandchild->IsTwoSided());
 
 	EditFinal(*Parent, false);
 	TestFalse(TEXT("Clearing final allows permutations on the child again"), Child->bDisallowStaticParameterPermutations);
 	TestFalse(TEXT("Clearing final allows permutations on the grandchild again"), Grandchild->bDisallowStaticParameterPermutations);
 	TestTrue(TEXT("Clearing final puts the grandchild's override back"), Grandchild->BasePropertyOverrides.bOverride_TwoSided && Grandchild->BasePropertyOverrides.TwoSided);
-	TestFalse(TEXT("Nothing is set aside without a final ancestor"), Grandchild->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Nothing is stashed without a final ancestor"), Grandchild->HasStashedStaticPermutationOverrides());
 	TestTrue(TEXT("The grandchild renders with its override again"), Grandchild->IsTwoSided());
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICChildPermutationOverridesSetAsideTest,
-	"Engine.Materials.Final.MICChildPermutationOverridesSetAside",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICChildPermutationOverridesStashedTest,
+	"Engine.Materials.Final.MICChildPermutationOverridesStashed",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMaterialFinalMICChildPermutationOverridesSetAsideTest::RunTest(const FString& Parameters)
+bool FMaterialFinalMICChildPermutationOverridesStashedTest::RunTest(const FString& Parameters)
 {
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
@@ -270,14 +270,14 @@ bool FMaterialFinalMICChildPermutationOverridesSetAsideTest::RunTest(const FStri
 	TestEqual(TEXT("Blend mode falls back to the parent"), Child->GetBlendMode(), FinalParent->GetBlendMode());
 	TestEqual(TEXT("An override that does not change shader code still applies"), Child->GetMaxWorldPositionOffsetDisplacement(), 5.0f);
 	TestFalse(TEXT("No cached base property needs a permutation"), Child->HasOverridenBaseProperties());
-	TestTrue(TEXT("The child reports the overrides set aside"), Child->HasSetAsideStaticPermutationOverrides());
+	TestTrue(TEXT("The child reports the overrides stashed"), Child->HasStashedStaticPermutationOverrides());
 	TestFalse(TEXT("The child stores no override that needs a permutation"), Child->HasStaticPermutationOverrides());
 	TestFalse(TEXT("The two sided override is not stored"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_TwoSided));
 	TestFalse(TEXT("The blend mode override is not stored"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_BlendMode));
 	TestTrue(TEXT("The override that does not change shader code is still stored"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_MaxWorldPositionOffsetDisplacement));
 	TestFalse(TEXT("Enforcing again changes nothing"), Child->EnforceFinal());
 
-	// An override written past the editor's locks while others are set aside is dropped, the ones set aside are kept
+	// An override written past the editor's locks while others are stashed is dropped, the ones stashed are kept
 	Child->BasePropertyOverrides.bOverride_bIsThinSurface = true;
 	TestTrue(TEXT("Enforcing drops a new permuting override"), Child->EnforceFinal());
 	TestFalse(TEXT("The new override is not stored"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_bIsThinSurface));
@@ -290,7 +290,7 @@ bool FMaterialFinalMICChildPermutationOverridesSetAsideTest::RunTest(const FStri
 	TestNotEqual(TEXT("Without a final ancestor blend mode is overridden"), Child->GetBlendMode(), FinalParent->GetBlendMode());
 	TestFalse(TEXT("The override dropped below the final ancestor does not come back"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_bIsThinSurface));
 	TestEqual(TEXT("The override that does not change shader code is unchanged"), Child->GetMaxWorldPositionOffsetDisplacement(), 5.0f);
-	TestFalse(TEXT("Without a final ancestor nothing is set aside"), Child->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Without a final ancestor nothing is stashed"), Child->HasStashedStaticPermutationOverrides());
 	return true;
 }
 
@@ -338,11 +338,11 @@ bool FMaterialFinalPermutingOverridesClassifiedTest::RunTest(const FString& Para
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalLayerStackSetAsideTest,
-	"Engine.Materials.Final.LayerStackSetAside",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalLayerStackStashedTest,
+	"Engine.Materials.Final.LayerStackStashed",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMaterialFinalLayerStackSetAsideTest::RunTest(const FString& Parameters)
+bool FMaterialFinalLayerStackStashedTest::RunTest(const FString& Parameters)
 {
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
@@ -387,7 +387,7 @@ bool FMaterialFinalLayerStackSetAsideTest::RunTest(const FString& Parameters)
 	Parent->bFinal = true;
 	TestTrue(TEXT("Enforcing the final rule changes a child with its own layer stack"), Child->EnforceFinal());
 	TestFalse(TEXT("The child stores no layer stack"), Child->GetStaticParameters().bHasMaterialLayers);
-	TestTrue(TEXT("The child reports the stack set aside"), Child->HasSetAsideStaticPermutationOverrides());
+	TestTrue(TEXT("The child reports the stack stashed"), Child->HasStashedStaticPermutationOverrides());
 	{
 		FMaterialLayersFunctions RenderedLayers;
 		TestTrue(TEXT("The child inherits a layer stack"), Child->GetMaterialLayers(RenderedLayers));
@@ -404,13 +404,13 @@ bool FMaterialFinalLayerStackSetAsideTest::RunTest(const FString& Parameters)
 	{
 		FMaterialParameterMetadata Meta;
 		TestFalse(TEXT("No value is left on the index the layer had in the child's stack"), Child->GetParameterOverrideValue(EMaterialParameterType::Scalar, ValueOnMovedLayer, Meta));
-		TestFalse(TEXT("The value of the layer only the child has is set aside"), Child->GetParameterOverrideValue(EMaterialParameterType::Scalar, ValueOnOwnLayer, Meta));
+		TestFalse(TEXT("The value of the layer only the child has is stashed"), Child->GetParameterOverrideValue(EMaterialParameterType::Scalar, ValueOnOwnLayer, Meta));
 	}
 	TestFalse(TEXT("Enforcing again changes nothing"), Child->EnforceFinal());
 
 	// The grandchild now inherits the final ancestor's stack, its value was keyed by the child's
 	TestTrue(TEXT("Enforcing rekeys the values of a grandchild that inherits its stack"), Grandchild->EnforceFinal());
-	TestFalse(TEXT("The grandchild has nothing set aside"), Grandchild->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("The grandchild has nothing stashed"), Grandchild->HasStashedStaticPermutationOverrides());
 	{
 		FMaterialParameterMetadata Meta;
 		if (TestTrue(TEXT("The grandchild's value follows its layer to the final ancestor's stack"), Grandchild->GetParameterOverrideValue(EMaterialParameterType::Scalar, FMaterialParameterInfo(TEXT("LayerScalar"), EMaterialParameterAssociation::LayerParameter, 1), Meta)))
@@ -425,7 +425,7 @@ bool FMaterialFinalLayerStackSetAsideTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The grandchild renders with the final ancestor's stack"), RenderedLayers.Layers.Num(), ParentLayers.Layers.Num());
 	}
 
-	// The final ancestor reorders its stack while the child's is set aside, the child's value follows its layer again
+	// The final ancestor reorders its stack while the child's is stashed, the child's value follows its layer again
 	FMaterialLayersFunctions ReorderedParentLayers = ParentLayers;
 	ReorderedParentLayers.MoveBlendedLayer(1, 2);
 	Parent->SetMaterialLayers(ReorderedParentLayers);
@@ -453,7 +453,7 @@ bool FMaterialFinalLayerStackSetAsideTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("Enforcing the grandchild again changes nothing"), Grandchild->EnforceFinal());
 	TestTrue(TEXT("The child stores its layer stack again"), Child->GetStaticParameters().bHasMaterialLayers);
-	TestFalse(TEXT("Nothing is set aside without a final ancestor"), Child->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Nothing is stashed without a final ancestor"), Child->HasStashedStaticPermutationOverrides());
 	{
 		FMaterialLayersFunctions RestoredLayers;
 		TestTrue(TEXT("The child has a layer stack"), Child->GetMaterialLayers(RestoredLayers));
@@ -505,7 +505,7 @@ bool FMaterialFinalStaticMeshUsagePreviewTest::RunTest(const FString& Parameters
 
 	TestTrue(TEXT("The preview is below a final ancestor"), Preview->FindFinalAncestor() == FinalParent.Get());
 	TestTrue(TEXT("The preview keeps its static mesh usage override"), (Preview->GetUsageFlags() & StaticMeshBit) != 0);
-	TestFalse(TEXT("Nothing of the preview is set aside"), Preview->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Nothing of the preview is stashed"), Preview->HasStashedStaticPermutationOverrides());
 
 	// Control: an ordinary instance below the final ancestor loses the same usage override
 	TStrongObjectPtr<UMaterialInstanceConstant> Child = CreateInstance(FinalParent.Get(), false);
@@ -513,7 +513,7 @@ bool FMaterialFinalStaticMeshUsagePreviewTest::RunTest(const FString& Parameters
 	Child->BasePropertyOverrides.UsageFlags = StaticMeshBit;
 	TestTrue(TEXT("The final rule is enforced on an ordinary child"), Child->EnforceFinal());
 	Child->UpdateOverridableBaseProperties();
-	TestFalse(TEXT("An ordinary child's static mesh usage override is set aside"), (Child->GetUsageFlags() & StaticMeshBit) != 0);
+	TestFalse(TEXT("An ordinary child's static mesh usage override is stashed"), (Child->GetUsageFlags() & StaticMeshBit) != 0);
 	return true;
 }
 
@@ -621,22 +621,22 @@ bool FMaterialFinalMICRegistryTagsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A child without overrides has no static permutation overrides"), Value, FString(TEXT("False")));
 	}
 
-	// Set aside under the final parent, the tag still reports the authored override
+	// Stashed under the final parent, the tag still reports the authored override
 	Child->BasePropertyOverrides.bOverride_TwoSided = true;
 	Child->EnforceFinal();
 	FAssetData const OverridingChildData(Child.Get());
 	if (TestTrue(TEXT("An overriding child has the HasStaticPermutationOverrides tag"), OverridingChildData.GetTagValue(TEXT("HasStaticPermutationOverrides"), Value)))
 	{
-		TestEqual(TEXT("A permuting override set aside is reported"), Value, FString(TEXT("True")));
+		TestEqual(TEXT("A permuting override stashed is reported"), Value, FString(TEXT("True")));
 	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICClearSetAsideOverridesTest,
-	"Engine.Materials.Final.MICClearSetAsideOverrides",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMICClearStashedOverridesTest,
+	"Engine.Materials.Final.MICClearStashedOverrides",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMaterialFinalMICClearSetAsideOverridesTest::RunTest(const FString& Parameters)
+bool FMaterialFinalMICClearStashedOverridesTest::RunTest(const FString& Parameters)
 {
 	TStrongObjectPtr<UMaterial> Material = CreateMaterial();
 	TStrongObjectPtr<UMaterialInstanceConstant> FinalParent = CreateInstance(Material.Get(), true);
@@ -653,16 +653,16 @@ bool FMaterialFinalMICClearSetAsideOverridesTest::RunTest(const FString& Paramet
 	Child->EnforceFinal();
 	Child->UpdateOverridableBaseProperties();
 
-	if (!TestTrue(TEXT("The child starts with overrides set aside"), Child->HasSetAsideStaticPermutationOverrides()))
+	if (!TestTrue(TEXT("The child starts with overrides stashed"), Child->HasStashedStaticPermutationOverrides()))
 	{
 		return false;
 	}
 
-	TestTrue(TEXT("Clearing reports that it cleared something"), Child->ClearSetAsideStaticPermutationOverrides());
-	TestFalse(TEXT("Nothing is set aside after clearing"), Child->HasSetAsideStaticPermutationOverrides());
+	TestTrue(TEXT("Clearing reports that it cleared something"), Child->ClearStashedStaticPermutationOverrides());
+	TestFalse(TEXT("Nothing is stashed after clearing"), Child->HasStashedStaticPermutationOverrides());
 	TestTrue(TEXT("An override that does not change shader code is kept"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_MaxWorldPositionOffsetDisplacement));
 	TestEqual(TEXT("The kept override still applies"), Child->GetMaxWorldPositionOffsetDisplacement(), 5.0f);
-	TestFalse(TEXT("A second clear has nothing to do"), Child->ClearSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("A second clear has nothing to do"), Child->ClearStashedStaticPermutationOverrides());
 
 	// Cleared overrides do not come back with the final ancestor gone
 	FinalParent->bFinal = false;
@@ -671,19 +671,19 @@ bool FMaterialFinalMICClearSetAsideOverridesTest::RunTest(const FString& Paramet
 	TestFalse(TEXT("The blend mode override is gone"), static_cast<bool>(Child->BasePropertyOverrides.bOverride_BlendMode));
 	TestEqual(TEXT("The usage flag overrides are gone"), Child->BasePropertyOverrides.bOverride_UsageFlags, 0u);
 
-	// Control: overrides that are not set aside are left alone
+	// Control: overrides that are not stashed are left alone
 	TStrongObjectPtr<UMaterialInstanceConstant> Unrestricted = CreateInstance(Material.Get(), false);
 	Unrestricted->BasePropertyOverrides.bOverride_TwoSided = true;
-	TestFalse(TEXT("Without a final ancestor there is nothing to clear"), Unrestricted->ClearSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Without a final ancestor there is nothing to clear"), Unrestricted->ClearStashedStaticPermutationOverrides());
 	TestTrue(TEXT("Without a final ancestor the override is kept"), static_cast<bool>(Unrestricted->BasePropertyOverrides.bOverride_TwoSided));
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIDescendantOverridesSetAsideTest,
-	"Engine.Materials.Final.MFIDescendantOverridesSetAside",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIDescendantOverridesStashedTest,
+	"Engine.Materials.Final.MFIDescendantOverridesStashed",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMaterialFinalMFIDescendantOverridesSetAsideTest::RunTest(const FString& Parameters)
+bool FMaterialFinalMFIDescendantOverridesStashedTest::RunTest(const FString& Parameters)
 {
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
@@ -707,10 +707,10 @@ bool FMaterialFinalMFIDescendantOverridesSetAsideTest::RunTest(const FString& Pa
 	TestTrue(TEXT("The child has static overrides"), Child->HasStaticPermutationOverrides());
 	TestTrue(TEXT("Enforcing the final rule changes a child with static overrides"), Child->EnforceFinal());
 	TestFalse(TEXT("The child stores no static override"), Child->HasStaticPermutationOverrides());
-	TestTrue(TEXT("The child reports the override set aside"), Child->HasSetAsideStaticPermutationOverrides());
+	TestTrue(TEXT("The child reports the override stashed"), Child->HasStashedStaticPermutationOverrides());
 	TestFalse(TEXT("Enforcing again changes nothing"), Child->EnforceFinal());
-	TestTrue(TEXT("The switch is reported as set aside"), Child->IsStaticParameterSetAsideForFinal(TEXT("UseRed")));
-	TestFalse(TEXT("Another parameter is not reported as set aside"), Child->IsStaticParameterSetAsideForFinal(TEXT("Other")));
+	TestTrue(TEXT("The switch is reported as stashed"), Child->IsStaticParameterStashedForFinal(TEXT("UseRed")));
+	TestFalse(TEXT("Another parameter is not reported as stashed"), Child->IsStaticParameterStashedForFinal(TEXT("Other")));
 	{
 		FMaterialParameterMetadata Meta;
 		TestFalse(TEXT("The child's static override does not apply under a final ancestor"), Child->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta));
@@ -735,7 +735,7 @@ bool FMaterialFinalMFIDescendantOverridesSetAsideTest::RunTest(const FString& Pa
 	FinalInstance->bFinal = false;
 	TestTrue(TEXT("Without a final ancestor the child may override"), Child->IsStaticPermutationAllowed());
 	TestTrue(TEXT("Enforcing without a final ancestor puts the override back"), Child->EnforceFinal());
-	TestFalse(TEXT("Without a final ancestor nothing is set aside"), Child->HasSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("Without a final ancestor nothing is stashed"), Child->HasStashedStaticPermutationOverrides());
 	{
 		FMaterialParameterMetadata Meta;
 		if (TestTrue(TEXT("Without a final ancestor the child's static override applies"), Child->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, TEXT("UseRed"), Meta)))
@@ -795,22 +795,22 @@ bool FMaterialFinalMFIRegistryTagsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A child without overrides has no static permutation overrides"), Value, FString(TEXT("False")));
 	}
 
-	// Set aside under the final parent, the tag still reports the authored override
+	// Stashed under the final parent, the tag still reports the authored override
 	Child->StaticSwitchParameterValues.Emplace(FMaterialParameterInfo(TEXT("UseRed")), true, true, SwitchGuid);
 	Child->EnforceFinal();
 	FAssetData const OverridingChildData(Child.Get());
 	if (TestTrue(TEXT("An overriding child has the HasStaticPermutationOverrides tag"), OverridingChildData.GetTagValue(TEXT("HasStaticPermutationOverrides"), Value)))
 	{
-		TestEqual(TEXT("A static override set aside is reported"), Value, FString(TEXT("True")));
+		TestEqual(TEXT("A static override stashed is reported"), Value, FString(TEXT("True")));
 	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIClearSetAsideOverridesTest,
-	"Engine.Materials.Final.MFIClearSetAsideOverrides",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialFinalMFIClearStashedOverridesTest,
+	"Engine.Materials.Final.MFIClearStashedOverrides",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FMaterialFinalMFIClearSetAsideOverridesTest::RunTest(const FString& Parameters)
+bool FMaterialFinalMFIClearStashedOverridesTest::RunTest(const FString& Parameters)
 {
 	FGuid SwitchGuid;
 	TStrongObjectPtr<UMaterialFunctionMaterialLayer> Layer = CreateLayerWithStaticSwitch(SwitchGuid);
@@ -822,19 +822,19 @@ bool FMaterialFinalMFIClearSetAsideOverridesTest::RunTest(const FString& Paramet
 	FinalInstance->EnforceFinal();
 	Child->EnforceFinal();
 
-	if (!TestTrue(TEXT("The child starts with overrides set aside"), Child->HasSetAsideStaticPermutationOverrides()))
+	if (!TestTrue(TEXT("The child starts with overrides stashed"), Child->HasStashedStaticPermutationOverrides()))
 	{
 		return false;
 	}
 	TestEqual(TEXT("The overridden switch entry is not stored"), Child->StaticSwitchParameterValues.Num(), 0);
 	TestEqual(TEXT("An entry without bOverride is kept"), Child->StaticComponentMaskParameterValues.Num(), 1);
 
-	TestFalse(TEXT("The final instance has nothing set aside to clear"), FinalInstance->ClearSetAsideStaticPermutationOverrides());
+	TestFalse(TEXT("The final instance has nothing stashed to clear"), FinalInstance->ClearStashedStaticPermutationOverrides());
 	TestEqual(TEXT("The final instance keeps its own override"), FinalInstance->StaticSwitchParameterValues.Num(), 1);
 
-	TestTrue(TEXT("Clearing reports that it cleared something"), Child->ClearSetAsideStaticPermutationOverrides());
-	TestFalse(TEXT("Nothing is set aside after clearing"), Child->HasSetAsideStaticPermutationOverrides());
-	TestFalse(TEXT("A second clear has nothing to do"), Child->ClearSetAsideStaticPermutationOverrides());
+	TestTrue(TEXT("Clearing reports that it cleared something"), Child->ClearStashedStaticPermutationOverrides());
+	TestFalse(TEXT("Nothing is stashed after clearing"), Child->HasStashedStaticPermutationOverrides());
+	TestFalse(TEXT("A second clear has nothing to do"), Child->ClearStashedStaticPermutationOverrides());
 
 	// Cleared overrides do not come back with the final ancestor gone
 	FinalInstance->bFinal = false;

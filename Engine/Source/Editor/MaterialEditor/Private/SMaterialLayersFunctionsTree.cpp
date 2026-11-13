@@ -210,7 +210,7 @@ bool SMaterialLayersFunctionsInstanceTree::IsLayerStackLocked() const
 	return FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance) != nullptr;
 }
 
-bool SMaterialLayersFunctionsInstanceTree::HasSetAsideLayerStackOverride() const
+bool SMaterialLayersFunctionsInstanceTree::HasStashedLayerStackOverride() const
 {
 	// Function instances have no layer stack
 	if (!MaterialEditorInstance || MaterialEditorInstance->bIsFunctionPreviewMaterial || !MaterialEditorInstance->SourceInstance)
@@ -1544,7 +1544,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 					return NestedTree->RelinkLayersToParent();
 				});
 
-			// Below a final ancestor the instance inherits its layer stack, so no layers may be added and a stack set aside is flagged
+			// Below a final ancestor the instance inherits its layer stack, so no layers may be added and a stack stashed is flagged
 			const bool bLayerStackLocked = FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(Cast<UMaterialEditorInstanceConstant>(MaterialEditorInstance)) != nullptr;
 
 			TSharedRef<SWidget> HeaderNameWidget = SNew(STextBlock)
@@ -1553,10 +1553,10 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 			{
 				TAttribute<bool> HasLayerStackOverride = TAttribute<bool>::CreateSPLambda(this, [this]() -> bool
 					{
-						return NestedTree->HasSetAsideLayerStackOverride();
+						return NestedTree->HasStashedLayerStackOverride();
 					});
-				HeaderNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(HeaderNameWidget, HasLayerStackOverride,
-					LOCTEXT("SetAsideLayerStackOverride", "An ancestor instance is final, so this instance's own layer stack is set aside and the inherited one is shown. Clear Set Aside Overrides discards it."));
+				HeaderNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithStashedOverrideWarning(HeaderNameWidget, HasLayerStackOverride,
+					LOCTEXT("StashedLayerStackOverride", "An ancestor instance is final, so this instance's own layer stack is blocked and the inherited one is shown. Clear Blocked Overrides discards it."));
 			}
 
 			HeaderBox = SNew(SHorizontalBox)

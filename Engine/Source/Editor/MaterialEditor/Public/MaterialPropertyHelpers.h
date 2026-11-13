@@ -221,26 +221,26 @@ public:
 	/** Returns the final material instance or material function instance above the asset InMaterialEditorInstance edits, else null. */
 	static UE_API UObject const* FindFinalAncestorOfEditedAsset(UMaterialEditorInstanceConstant const* InMaterialEditorInstance);
 
-	/** Puts a warning icon before InNameWidget, shown while InIsSetAsideOverride is true, for an override of the instance that is set aside for a final ancestor. */
-	static UE_API TSharedRef<SWidget> WrapNameWidgetWithSetAsideOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsSetAsideOverride, FText const& InToolTip = FText::GetEmpty());
+	/** Puts a warning icon before InNameWidget, shown while InIsStashedOverride is true, for an override of the instance that is stashed for a final ancestor. */
+	static UE_API TSharedRef<SWidget> WrapNameWidgetWithStashedOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsStashedOverride, FText const& InToolTip = FText::GetEmpty());
 
-	/** The name widget of a parameter row, with the set aside override warning for static parameters below a final ancestor. */
+	/** The name widget of a parameter row, with the stashed override warning for static parameters below a final ancestor. */
 	static UE_API TSharedRef<SWidget> CreateParameterNameWidget(UDEditorParameterValue* InParameter, TSharedPtr<IPropertyHandle> InParameterValueProperty, UMaterialEditorParameters* InMaterialEditorParameters);
 
 	/** Returns true when the asset InMaterialEditorInstance edits may not create new static parameter overrides. OutReason gets the tooltip text. */
 	static UE_API bool IsStaticParameterOverrideDisallowed(UMaterialEditorInstanceConstant const* InMaterialEditorInstance, FText& OutReason);
 
 	/**
-	 * Returns true if the asset InMaterialEditorInstance edits has overrides set aside for a final ancestor: static parameters, and
+	 * Returns true if the asset InMaterialEditorInstance edits has overrides stashed for a final ancestor: static parameters, and
 	 * for material instances permuting base properties, usage flags and a layer stack. See UMaterialInstance::EnforceFinal.
 	 */
-	static UE_API bool HasSetAsideFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance);
+	static UE_API bool HasStashedFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance);
 
 	/**
-	 * Discards the overrides HasSetAsideFinalOverrides finds, as one transaction on the edited asset, and rebuilds the open
+	 * Discards the overrides HasStashedFinalOverrides finds, as one transaction on the edited asset, and rebuilds the open
 	 * instance editors. What the asset renders with does not change.
 	 */
-	static UE_API void ClearSetAsideFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance);
+	static UE_API void ClearStashedFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance);
 
 	static UE_API EVisibility ShouldShowExpression(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, FGetShowHiddenParameters ShowHiddenDelegate);
 	static EVisibility ShouldShowExpression(TObjectPtr<UDEditorParameterValue> Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, FGetShowHiddenParameters ShowHiddenDelegate) { return ShouldShowExpression(Parameter.Get(), MaterialEditorInstance, ShowHiddenDelegate); }

@@ -211,22 +211,22 @@ static void GetAssetData(
 
 /**
  * How GetAssetData reads the static state of a material instance.
- * Below a final ancestor a loaded instance stores no permutation overrides, they are set aside in its FinalStash, see UMaterialInstance::EnforceFinal.
+ * Below a final ancestor a loaded instance stores no permutation overrides, they are in its FinalStash, see UMaterialInstance::EnforceFinal.
  */
 enum class EStaticStateView : uint8
 {
 	/** What the instance renders with. */
 	Rendered,
 	/**
-	 * What the instance and its parents authored, as if no instance were final: overrides set aside count as stored. For callers that
+	 * What the instance and its parents authored, as if no instance were final: overrides stashed count as stored. For callers that
 	 * resolve final ancestors themselves, like the group storage and the hierarchy walks, so that clearing a final flag is evaluated
 	 * with the overrides that come back. The PermutationHash gathered this way is not meaningful.
 	 */
 	Authored,
 };
 
-/** Finds the static switch or component mask override set aside for InParameterInfo in InFinalStash. */
-static bool GetSetAsideParameterValue(FMaterialInstanceFinalStash const& InFinalStash, EMaterialParameterType InType, FMaterialParameterInfo const& InParameterInfo, FMaterialParameterMetadata& OutMeta)
+/** Finds the static switch or component mask override stashed for InParameterInfo in InFinalStash. */
+static bool GetStashedParameterValue(FMaterialInstanceFinalStash const& InFinalStash, EMaterialParameterType InType, FMaterialParameterInfo const& InParameterInfo, FMaterialParameterMetadata& OutMeta)
 {
 	if (!InFinalStash.bValid)
 	{
@@ -260,8 +260,8 @@ static bool GetSetAsideParameterValue(FMaterialInstanceFinalStash const& InFinal
 	return false;
 }
 
-/** Returns true if InMaterial or one of its parents has overrides set aside for a final ancestor. Without any, the authored view is the rendered one. */
-static bool HasSetAsideOverridesInChain(UMaterialInterface const* InMaterial)
+/** Returns true if InMaterial or one of its parents has overrides stashed for a final ancestor. Without any, the authored view is the rendered one. */
+static bool HasStashedOverridesInChain(UMaterialInterface const* InMaterial)
 {
 	// Bounded walk, a corrupt parent chain can loop
 	TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
@@ -279,7 +279,7 @@ static bool HasSetAsideOverridesInChain(UMaterialInterface const* InMaterial)
 /** Gets a static switch or component mask value of InMaterial in the given view. The nearest override up the parent chain wins. */
 static bool GetStaticParameterValue(UMaterialInterface const* InMaterial, EStaticStateView InView, EMaterialParameterType InType, FMaterialParameterInfo const& InParameterInfo, FMaterialParameterMetadata& OutMeta)
 {
-	if (InView == EStaticStateView::Authored && HasSetAsideOverridesInChain(InMaterial))
+	if (InView == EStaticStateView::Authored && HasStashedOverridesInChain(InMaterial))
 	{
 		// Bounded walk, a corrupt parent chain can loop
 		TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
@@ -291,7 +291,7 @@ static bool GetStaticParameterValue(UMaterialInterface const* InMaterial, EStati
 			}
 			Visited.Add(Instance);
 
-			if (GetSetAsideParameterValue(Instance->FinalStash, InType, InParameterInfo, OutMeta) || Instance->GetParameterOverrideValue(InType, InParameterInfo, OutMeta))
+			if (GetStashedParameterValue(Instance->FinalStash, InType, InParameterInfo, OutMeta) || Instance->GetParameterOverrideValue(InType, InParameterInfo, OutMeta))
 			{
 				return true;
 			}
@@ -301,10 +301,10 @@ static bool GetStaticParameterValue(UMaterialInterface const* InMaterial, EStati
 	return InMaterial && InMaterial->GetParameterValue(InType, InParameterInfo, OutMeta);
 }
 
-/** Return the layer hash of InMaterial in the given view. In the authored view the nearest stored or set aside stack up the parent chain wins. */
+/** Return the layer hash of InMaterial in the given view. In the authored view the nearest stored or stashed stack up the parent chain wins. */
 static uint32 BuildLayerHash(UMaterialInterface const* InMaterial, EStaticStateView InView)
 {
-	if (InView == EStaticStateView::Authored && HasSetAsideOverridesInChain(InMaterial))
+	if (InView == EStaticStateView::Authored && HasStashedOverridesInChain(InMaterial))
 	{
 		// Bounded walk, a corrupt parent chain can loop
 		TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
@@ -319,10 +319,10 @@ static uint32 BuildLayerHash(UMaterialInterface const* InMaterial, EStaticStateV
 			FMaterialInstanceFinalStash const& FinalStash = Instance->FinalStash;
 			if (FinalStash.bValid && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
 			{
-				FMaterialLayersFunctions SetAsideLayers;
-				static_cast<FMaterialLayersFunctionsRuntimeData&>(SetAsideLayers) = FinalStash.StaticParametersRuntime.MaterialLayers;
-				SetAsideLayers.EditorOnly = FinalStash.StaticParameters.MaterialLayers;
-				return GetTypeHash(SetAsideLayers.GetStaticPermutationString());
+				FMaterialLayersFunctions StashedLayers;
+				static_cast<FMaterialLayersFunctionsRuntimeData&>(StashedLayers) = FinalStash.StaticParametersRuntime.MaterialLayers;
+				StashedLayers.EditorOnly = FinalStash.StaticParameters.MaterialLayers;
+				return GetTypeHash(StashedLayers.GetStaticPermutationString());
 			}
 			if (Instance->GetStaticParameters().bHasMaterialLayers)
 			{
@@ -911,11 +911,11 @@ static void UpdateValidMaterialInstances(UMaterial const& InMaterial, TConstArra
 
 		// Only store the asset data if the child differs from the parent.
 		// Otherwise we can assume the asset data is default and save some asset size by not storing it.
-		// Final instances, and instances with overrides set aside on them or their parents, are stored too, so the hierarchy walks stay right when a final flag changes.
-		const bool bHasSetAsideOverrides = HasSetAsideOverridesInChain(MaterialInstance);
-		if (Hash != PermutationHashStack[CurrentDepth - 1] || MaterialInstance->bFinal || bHasSetAsideOverrides)
+		// Final instances, and instances with overrides stashed on them or their parents, are stored too, so the hierarchy walks stay right when a final flag changes.
+		const bool bHasStashedOverrides = HasStashedOverridesInChain(MaterialInstance);
+		if (Hash != PermutationHashStack[CurrentDepth - 1] || MaterialInstance->bFinal || bHasStashedOverrides)
 		{
-			if (bHasSetAsideOverrides)
+			if (bHasStashedOverrides)
 			{
 				GetAssetData(*MaterialInstance, PermutationData, MaterialInstanceAssetData, EStaticStateView::Authored);
 				MaterialInstanceAssetData.PermutationHash = Hash;

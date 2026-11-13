@@ -117,7 +117,7 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	/**
 	 * Keeps the rule that an instance below a final ancestor stores no static switch or component mask override, so every reader
 	 * of them sees what materials compile it with. Overrides that break the rule are moved to the FinalStash arrays, or dropped
-	 * if overrides are already set aside there. Without a final ancestor the overrides set aside are put back.
+	 * if overrides are already stashed there. Without a final ancestor the overrides stashed are put back.
 	 *
 	 * Called on load, when the parent changes, when the function instance editor applies its values and for loaded descendants
 	 * when bFinal changes. Changes stored data only, the caller recompiles. Does not dirty the package, the result is the same
@@ -131,17 +131,17 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	 */
 	ENGINE_API bool EnforceFinalOnDescendants();
 
-	/** Returns true if static overrides of this instance are set aside for a final ancestor, see EnforceFinal. */
-	ENGINE_API bool HasSetAsideStaticPermutationOverrides() const;
+	/** Returns true if static overrides of this instance are stashed for a final ancestor, see EnforceFinal. */
+	ENGINE_API bool HasStashedStaticPermutationOverrides() const;
 
-	/** Returns true if a static switch or component mask override of the parameter InParameterName is set aside for a final ancestor. */
-	ENGINE_API bool IsStaticParameterSetAsideForFinal(FName InParameterName) const;
+	/** Returns true if a static switch or component mask override of the parameter InParameterName is stashed for a final ancestor. */
+	ENGINE_API bool IsStaticParameterStashedForFinal(FName InParameterName) const;
 
 	/**
-	 * Discards the static overrides set aside for a final ancestor, so they do not come back if the instance stops having one.
+	 * Discards the static overrides stashed for a final ancestor, so they do not come back if the instance stops having one.
 	 * Returns false if there were none. Materials using it compile the same code.
 	 */
-	ENGINE_API bool ClearSetAsideStaticPermutationOverrides();
+	ENGINE_API bool ClearStashedStaticPermutationOverrides();
 #endif // WITH_EDITOR
 
 	//~ Begin UMaterialFunctionInterface interface

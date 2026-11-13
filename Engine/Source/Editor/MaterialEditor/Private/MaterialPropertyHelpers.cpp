@@ -1288,7 +1288,7 @@ FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Para
 	return GetParameterTooltip(Parameter, MaterialEditorInstance->Parent ? MaterialEditorInstance->Parent->GetMaterial() : nullptr);
 }
 
-TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsSetAsideOverride, FText const& InToolTip)
+TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithStashedOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsStashedOverride, FText const& InToolTip)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -1298,8 +1298,8 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverride
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush("Icons.Warning"))
-			.ToolTipText(InToolTip.IsEmpty() ? LOCTEXT("SetAsideOverrideWarning", "An ancestor instance is final, so this instance's override is set aside and the inherited value applies. Clear Set Aside Overrides discards it.") : InToolTip)
-			.Visibility_Lambda([InIsSetAsideOverride]() { return InIsSetAsideOverride.Get() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.ToolTipText(InToolTip.IsEmpty() ? LOCTEXT("StashedOverrideWarning", "An ancestor instance is final, so this instance's override is blocked and the inherited value applies. Clear Blocked Overrides discards it.") : InToolTip)
+			.Visibility_Lambda([InIsStashedOverride]() { return InIsStashedOverride.Get() ? EVisibility::Visible : EVisibility::Collapsed; })
 		]
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
@@ -1318,10 +1318,10 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::CreateParameterNameWidget(UDEditor
 		return NameWidget;
 	}
 
-	// The row shows the inherited value, the override set aside is on the edited asset
+	// The row shows the inherited value, the override stashed is on the edited asset
 	TWeakObjectPtr<UMaterialEditorInstanceConstant> WeakMaterialEditorInstance(MaterialEditorInstance);
 	const FMaterialParameterInfo ParameterInfo = InParameter->ParameterInfo;
-	return WrapNameWidgetWithSetAsideOverrideWarning(NameWidget, TAttribute<bool>::CreateLambda([WeakMaterialEditorInstance, ParameterInfo]()
+	return WrapNameWidgetWithStashedOverrideWarning(NameWidget, TAttribute<bool>::CreateLambda([WeakMaterialEditorInstance, ParameterInfo]()
 		{
 			UMaterialEditorInstanceConstant const* LocalMaterialEditorInstance = WeakMaterialEditorInstance.Get();
 			if (!LocalMaterialEditorInstance)
@@ -1330,9 +1330,9 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::CreateParameterNameWidget(UDEditor
 			}
 			if (LocalMaterialEditorInstance->bIsFunctionPreviewMaterial)
 			{
-				return LocalMaterialEditorInstance->SourceFunction && LocalMaterialEditorInstance->SourceFunction->IsStaticParameterSetAsideForFinal(ParameterInfo.Name);
+				return LocalMaterialEditorInstance->SourceFunction && LocalMaterialEditorInstance->SourceFunction->IsStaticParameterStashedForFinal(ParameterInfo.Name);
 			}
-			return LocalMaterialEditorInstance->SourceInstance && LocalMaterialEditorInstance->SourceInstance->IsStaticParameterSetAsideForFinal(ParameterInfo);
+			return LocalMaterialEditorInstance->SourceInstance && LocalMaterialEditorInstance->SourceInstance->IsStaticParameterStashedForFinal(ParameterInfo);
 		}));
 }
 
@@ -1378,36 +1378,36 @@ bool FMaterialPropertyHelpers::IsStaticParameterOverrideDisallowed(UMaterialEdit
 	return true;
 }
 
-bool FMaterialPropertyHelpers::HasSetAsideFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance)
+bool FMaterialPropertyHelpers::HasStashedFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance)
 {
 	if (!InMaterialEditorInstance)
 	{
 		return false;
 	}
 
-	// The overrides are set aside on the edited asset, the editor instance only holds what the asset renders with
+	// The overrides are stashed on the edited asset, the editor instance only holds what the asset renders with
 	if (InMaterialEditorInstance->bIsFunctionPreviewMaterial)
 	{
-		return InMaterialEditorInstance->SourceFunction && InMaterialEditorInstance->SourceFunction->HasSetAsideStaticPermutationOverrides();
+		return InMaterialEditorInstance->SourceFunction && InMaterialEditorInstance->SourceFunction->HasStashedStaticPermutationOverrides();
 	}
-	return InMaterialEditorInstance->SourceInstance && InMaterialEditorInstance->SourceInstance->HasSetAsideStaticPermutationOverrides();
+	return InMaterialEditorInstance->SourceInstance && InMaterialEditorInstance->SourceInstance->HasStashedStaticPermutationOverrides();
 }
 
-void FMaterialPropertyHelpers::ClearSetAsideFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance)
+void FMaterialPropertyHelpers::ClearStashedFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance)
 {
-	if (!HasSetAsideFinalOverrides(InOutMaterialEditorInstance))
+	if (!HasStashedFinalOverrides(InOutMaterialEditorInstance))
 	{
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("ClearSetAsideFinalOverrides", "Clear Set Aside Overrides"));
+	const FScopedTransaction Transaction(LOCTEXT("ClearStashedFinalOverrides", "Clear Blocked Overrides"));
 	if (InOutMaterialEditorInstance->bIsFunctionPreviewMaterial)
 	{
-		InOutMaterialEditorInstance->SourceFunction->ClearSetAsideStaticPermutationOverrides();
+		InOutMaterialEditorInstance->SourceFunction->ClearStashedStaticPermutationOverrides();
 	}
 	else
 	{
-		InOutMaterialEditorInstance->SourceInstance->ClearSetAsideStaticPermutationOverrides();
+		InOutMaterialEditorInstance->SourceInstance->ClearStashedStaticPermutationOverrides();
 	}
 
 	// The rows that report the overrides are built from the asset
