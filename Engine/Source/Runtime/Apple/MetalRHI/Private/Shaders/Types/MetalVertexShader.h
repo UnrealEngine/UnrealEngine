@@ -23,5 +23,11 @@ public:
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
     MTLFunctionPtr GetObjectFunctionForGeometryEmulation();
+
+    /**
+     * Gets the object function name for geometry emulation.
+     * Returns the function name at index 0 in the library, which is the object stage function.
+     */
+    NS::String* GetObjectFunctionNameNS() const;
 #endif
 };

@@ -257,9 +257,10 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
    
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
-		// Linear output to Apple's specific format.
-		OutputDevice = EDisplayOutputFormat::HDR_LinearEXR;
-		ColorGamut = EDisplayColorGamut::sRGB_D65;
+		// Output PQ-encoded Rec. 2020 to match PF_PLATFORM_HDR_0 in FMetalDynamicRHI
+		// and the layer color space in ResizeMetalLayer.
+		OutputDevice = (DisplayNitLevel == 1000) ? EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 : EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+		ColorGamut = EDisplayColorGamut::Rec2020_D65;
 	}
 
 	static float GetVirtualKeyboardInputHeight();

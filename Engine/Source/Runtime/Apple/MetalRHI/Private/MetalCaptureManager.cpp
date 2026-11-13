@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalCaptureManager.cpp: Metal RHI GPU frame capture manager implementation.
+=============================================================================*/
+
 #include "MetalCaptureManager.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandQueue.h"
 
 bool GMetalSupportsCaptureManager = false;
 
-FMetalCaptureManager::FMetalCaptureManager(MTL::Device* InDevice, FMetalCommandQueue& InQueue)
+FMetalCaptureManager::FMetalCaptureManager(MTL::Device* InDevice, FMetalCommandQueueBase& InQueue)
 : Device(InDevice)
 , Queue(InQueue)
 {

@@ -49,7 +49,7 @@ FMetalSuballocatedUniformBuffer::FMetalSuballocatedUniformBuffer(FMetalDevice& I
 	{
 		if (BackingBuffer)
 		{
-			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, BackingBuffer.Get(), 0);
+			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, BackingBuffer.GetReference(), 0);
 		}
 		else
 		{
@@ -64,7 +64,7 @@ FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
 	if(BackingBuffer)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
-		BackingBuffer.Reset();
+		BackingBuffer.SafeRelease();
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
@@ -93,7 +93,7 @@ void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, co
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BackingBuffer && BindlessHandle.IsValid())
 	{
-		Device.GetBindlessDescriptorManager()->UpdateDescriptor(RHICmdList, BindlessHandle, BackingBuffer.Get(), EMetalDescriptorUpdateType::GPU);
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(RHICmdList, BindlessHandle, BackingBuffer.GetReference(), EMetalDescriptorUpdateType::GPU);
 	}
 #endif
 }
@@ -102,13 +102,11 @@ void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, co
 // pushes the data in Contents into that GPU backing store
 // The amount of data read from Contents is given by the Layout
 void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
-{    
-	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
-	
+{
 	if(BackingBuffer)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
-		BackingBuffer.Reset();
+		BackingBuffer.SafeRelease();
 	}
 	
 	FMetalPooledBufferArgs ArgsCPU(&Device, GetSize(), BUF_Static, MTL::StorageModeShared);
@@ -116,7 +114,7 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 	
 	if(!BackingBuffer)
 	{
-		UE_LOGF(LogMetal, Fatal, "BackingBuffer returned from MetalTempAllocator::Allocate is nullptr");
+		UE_LOGF(LogMetal, Fatal, "BackingBuffer returned from FMetalDevice::CreatePooledBuffer is nullptr");
 	}
 	
 	uint8* ConstantSpace = reinterpret_cast<uint8*>(BackingBuffer->Contents());

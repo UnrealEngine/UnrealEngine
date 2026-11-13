@@ -6,7 +6,9 @@
 
 #include "MetalTransitionData.h"
 #include "MetalRHIContext.h"
+#include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
+#include "RHICoreTransitions.h"
 
 //------------------------------------------------------------------------------
 
@@ -14,13 +16,117 @@
 
 //------------------------------------------------------------------------------
 
+/**
+ * Maps ERHIAccess flags to Metal pipeline stages for precise barrier synchronization.
+ *
+ * @param Access The RHI access flags to map
+ * @return MTL::Stages bitmask representing the Metal pipeline stages
+ */
+static MTL::Stages GetMetalStagesForAccess(ERHIAccess Access)
+{
+	MTL::Stages Stages = 0;
+
+	// Vertex / index buffers are vertex-stage input only.
+	if (EnumHasAnyFlags(Access, ERHIAccess::VertexOrIndexBuffer))
+	{
+		Stages |= MTL::StageVertex;
+	}
+
+	// Indirect arguments: read by whichever stage launches the draw/dispatch.
+	if (EnumHasAnyFlags(Access, ERHIAccess::IndirectArgs))
+	{
+		Stages |= MTL::StageVertex | MTL::StageDispatch | MTL::StageObject | MTL::StageMesh;
+	}
+
+	// Graphics SRV reads in the pixel/fragment stage.
+	if (EnumHasAnyFlags(Access, ERHIAccess::SRVGraphicsPixel))
+	{
+		Stages |= MTL::StageFragment;
+	}
+
+	// "Non-pixel" graphics SRV reads = anything graphics that isn't fragment.
+	if (EnumHasAnyFlags(Access, ERHIAccess::SRVGraphicsNonPixel))
+	{
+		Stages |= MTL::StageVertex | MTL::StageObject | MTL::StageMesh | MTL::StageTile;
+	}
+
+	// Compute shader SRV / UAV reads/writes run in the dispatch stage.
+	if (EnumHasAnyFlags(Access, ERHIAccess::SRVCompute | ERHIAccess::UAVCompute))
+	{
+		Stages |= MTL::StageDispatch;
+	}
+
+	// Graphics UAV read-modify-write.
+	if (EnumHasAnyFlags(Access, ERHIAccess::UAVGraphics))
+	{
+		Stages |= MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageObject | MTL::StageMesh;
+	}
+
+	// Render targets / depth / stencil are written and read at the end of fragment processing.
+	if (EnumHasAnyFlags(Access, ERHIAccess::RTV | ERHIAccess::DSVRead | ERHIAccess::DSVWrite))
+	{
+		Stages |= MTL::StageFragment;
+	}
+
+	// Copy / resolve operations run on the blit stage (unified compute encoder on Metal 4,
+	// dedicated blit encoder on Metal 3).
+	if (EnumHasAnyFlags(Access, ERHIAccess::CopySrc | ERHIAccess::CopyDest |
+								 ERHIAccess::ResolveSrc | ERHIAccess::ResolveDst))
+	{
+		Stages |= MTL::StageBlit;
+	}
+
+#if METAL_RHI_RAYTRACING
+	// AS build / refit / copy produces the structure on the acceleration-structure stage.
+	if (EnumHasAnyFlags(Access, ERHIAccess::BVHWrite))
+	{
+		Stages |= MTL::StageAccelerationStructure;
+	}
+
+	// AS reads happen on the ray-tracing dispatch (RGS traversal) and on a TLAS build reading its
+	// BLASes.
+	if (EnumHasAnyFlags(Access, ERHIAccess::BVHRead))
+	{
+		Stages |= MTL::StageDispatch | MTL::StageAccelerationStructure;
+	}
+#endif
+
+	if (EnumHasAnyFlags(Access, ERHIAccess::ShadingRateSource))
+	{
+		Stages |= MTL::StageFragment;
+	}
+
+	// CPU readback: the only GPU-side op is the synchronize/blit (host has no Metal stage).
+	if (EnumHasAnyFlags(Access, ERHIAccess::CPURead))
+	{
+		Stages |= MTL::StageBlit;
+	}
+
+	// Present: content is finalized at color-output; the display read is outside the stage model.
+	if (EnumHasAnyFlags(Access, ERHIAccess::Present))
+	{
+		Stages |= MTL::StageFragment;
+	}
+
+	// Unknown (and Discard-as-before) requires a full barrier.
+	if (EnumHasAnyFlags(Access, ERHIAccess::Unknown) || Stages == 0)
+	{
+		return MTL::StageAll;
+	}
+
+	return Stages;
+}
+
+//------------------------------------------------------------------------------
+
 #pragma mark - Metal RHI Resource Transition Data Implementation -
 
 
-FMetalTransitionData::FMetalTransitionData(ERHIPipeline                         InSrcPipelines,
-										   ERHIPipeline                         InDstPipelines,
-										   ERHITransitionCreateFlags            InCreateFlags,
-										   TArrayView<const FRHITransitionInfo> InInfos)
+FMetalTransitionData::FMetalTransitionData(ERHIPipeline                                InSrcPipelines,
+										   ERHIPipeline                                InDstPipelines,
+										   ERHITransitionCreateFlags                   InCreateFlags,
+										   TArrayView<const FRHITransitionInfo>        InInfos,
+										   TArrayView<const FRHITransientAliasingInfo> InAliasingInfos)
 {
 	SrcPipelines   = InSrcPipelines;
 	DstPipelines   = InDstPipelines;
@@ -29,123 +135,303 @@ FMetalTransitionData::FMetalTransitionData(ERHIPipeline                         
 	bCrossPipeline = (SrcPipelines != DstPipelines);
 
 	Infos.Append(InInfos.GetData(), InInfos.Num());
+	AliasingInfos.Append(InAliasingInfos.GetData(), InAliasingInfos.Num());
 }
 
-void FMetalTransitionData::BeginResourceTransitions() const
+bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMetal4, MTL::Stages& OutSrcStages, MTL::Stages& OutDstStages, bool& bOutHasUAVAccess) const
 {
+	OutSrcStages     = 0;
+	OutDstStages     = 0;
+	bOutHasUAVAccess = false;
+
+	bool bHasStageWork = false;
+
+	// bIsMetal4: Metal 4 orders one-sided UAV<->SRV via its stage barrier, so it only needs the compute
+	// memoryBarrier for a UAV->UAV RMW. Metal 3's stage barriers are no-ops, so any UAV producer read later
+	// (e.g. the SkyAtmosphere Transmittance UAV write consumed as an SRV by MultiScattering) needs the
+	// memoryBarrier too, else the read races the write under concurrent dispatch.
+
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (!Info.Resource || Info.AccessAfter == ERHIAccess::Discard)
+		{
+			continue;
+		}
+
+		// Resolve Unknown/Discard before-state to the resource's tracked access, as D3D12/Vulkan do.
+		const UE::RHICore::FResourceState State(Context, SrcPipelines, DstPipelines, Info);
+
+		const bool bBeforeUAV = EnumHasAnyFlags(State.AccessBefore, ERHIAccess::UAVMask);
+		const bool bAfterUAV  = EnumHasAnyFlags(State.AccessAfter,  ERHIAccess::UAVMask);
+		const bool bIsUAVToUAV = bBeforeUAV && bAfterUAV;
+		bOutHasUAVAccess |= bIsMetal4 ? bIsUAVToUAV : (bBeforeUAV || bAfterUAV);
+
+		// Skip no-op transitions. UAV->UAV is excluded above so its stages still contribute.
+		if (State.AccessBefore == State.AccessAfter && !bIsUAVToUAV)
+		{
+			continue;
+		}
+
+		// On Metal 4 the first-use barrier orders memory leaving Discard against all prior work, so it
+		// doesn't widen the source stages of the transition's other state changes.
+		if (!(bIsMetal4 && Info.AccessBefore == ERHIAccess::Discard))
+		{
+			OutSrcStages |= GetMetalStagesForAccess(State.AccessBefore);
+		}
+		OutDstStages |= GetMetalStagesForAccess(State.AccessAfter);
+		bHasStageWork = true;
+
+		checkSlow(Info.Type == FRHITransitionInfo::EType::Texture ||
+				  Info.Type == FRHITransitionInfo::EType::Buffer  ||
+				  Info.Type == FRHITransitionInfo::EType::UAV     ||
+				  Info.Type == FRHITransitionInfo::EType::BVH);
+	}
+
+	// Conservative fallback for the transient-aliasing barrier, which reads DstStages even with no
+	// state change. On Metal 4 SrcStages can also be empty when every change leaves Discard; the
+	// first-use barrier covers those and the state barrier is skipped.
+	if (OutSrcStages == 0)
+	{
+		OutSrcStages = MTL::StageAll;
+	}
+	if (OutDstStages == 0)
+	{
+		OutDstStages = MTL::StageAll;
+	}
+
+	return bHasStageWork;
 }
 
-void FMetalTransitionData::EndResourceTransitions(FMetalCommandEncoder& CurrentEncoder, bool& UAVBarrier) const
+void FMetalTransitionData::GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const
+{
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (!Info.Resource)
+		{
+			continue;
+		}
+
+		const bool bIsUAVToUAV = EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVMask) && EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
+		if (Info.AccessBefore == Info.AccessAfter && !bIsUAVToUAV)
+		{
+			continue;
+		}
+
+		// A discard orders nothing itself, and a first use is ordered by the End's first-use barrier.
+		if (Info.AccessAfter == ERHIAccess::Discard || Info.AccessBefore == ERHIAccess::Discard)
+		{
+			continue;
+		}
+
+		InOutAfterStages  |= GetMetalStagesForAccess(Info.AccessBefore);
+		InOutBeforeStages |= GetMetalStagesForAccess(Info.AccessAfter);
+	}
+}
+
+bool FMetalTransitionData::AllStateChangesFromDiscard() const
+{
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (Info.Resource && Info.AccessAfter != ERHIAccess::Discard && Info.AccessBefore != Info.AccessAfter && Info.AccessBefore != ERHIAccess::Discard)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FMetalTransitionData::HasFirstUseOfDiscardedMemory() const
+{
+	if (HasAliasingAcquire())
+	{
+		return true;
+	}
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (Info.Resource && Info.AccessBefore == ERHIAccess::Discard && Info.AccessAfter != ERHIAccess::Discard)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FMetalTransitionData::HasAliasingAcquire() const
+{
+	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
+	{
+		if (AliasingInfo.Action == FRHITransientAliasingInfo::EAction::Acquire)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+template<typename TEnc>
+void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, TEnc& Encoder, MTL::Stages& UAVConsumerStages) const
 {
 	check(SrcPipelines == DstPipelines);
 
-	for (const auto& Info : Infos)
+	MTL::Stages SrcStages, DstStages;
+	bool bHasUAVAccess;
+	const bool bHasStageWork = ComputeStages(Context, TEnc::bIsMetal4, SrcStages, DstStages, bHasUAVAccess);
+	if (bHasUAVAccess)
 	{
-		if (nullptr == Info.Resource)
+		UAVConsumerStages |= DstStages;
+	}
+
+	// Determine which stages the current encoder can actually use. Shared with the aliasing barrier below.
+	MTL::Stages IntraPassStage = 0;
+	if (Encoder.IsComputeCommandEncoderActive())
+	{
+		IntraPassStage = MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure;
+	}
+	else if (Encoder.IsBlitCommandEncoderActive())
+	{
+		IntraPassStage = MTL::StageBlit;
+	}
+	else if (Encoder.IsRenderCommandEncoderActive())
+	{
+		// Any graphics stage the render encoder can host.
+		IntraPassStage = MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageObject | MTL::StageMesh;
+	}
+
+	// On Metal 4 the first-use barrier below orders discarded memory against all prior work.
+	const bool bFirstUseBarrier = TEnc::bIsMetal4 ? HasFirstUseOfDiscardedMemory() : HasAliasingAcquire();
+	const bool bCoveredByAcquire = TEnc::bIsMetal4 && bFirstUseBarrier && AllStateChangesFromDiscard();
+
+	// Resource-state barrier — only when an access actually changed.
+	if (bHasStageWork && !bCoveredByAcquire)
+	{
+		// Only an intra-encoder hazard needs this barrier. If the producer stages don't intersect the
+		// active encoder, the producer ran on a prior encoder and the consumer barrier below covers it.
+		const MTL::Stages EffectiveSrcStages = SrcStages & IntraPassStage;
+		if (EffectiveSrcStages != 0)
 		{
-			continue;
+			Encoder.SetIntraPassBarrier(EffectiveSrcStages, DstStages);
+
+			// The consumer may land in a later encoder: the intra barrier dies with this encoder and the
+			// consumer barrier below only orders against prior encoders — gate future encoders too.
+			Encoder.EmitProducerBarrier(EffectiveSrcStages, DstStages);
 		}
 
-		if (Info.AccessAfter == ERHIAccess::Discard)
+		// Consumer-side cross-encoder barrier. Gates this encoder's upcoming consumer stages against
+		// any queue-wide producer from a prior, already-ended encoder.
+		Encoder.EmitConsumerBarrier(SrcStages, DstStages);
+	}
+
+	// Transient aliasing: when RDG's transient allocator hands the same heap memory from one
+	// resource to another, order the new resource's first use against the prior occupant's work.
+	// Independent of the state barrier - a transition may carry only aliasing info. The prior
+	// occupant's discard emits nothing, so this waits on all prior work, but only gates the first
+	// access's stages.
+	if (bFirstUseBarrier)
+	{
+		if (IntraPassStage)
 		{
-			// Discard as a destination is a no-op
-			continue;
+			Encoder.SetIntraPassBarrier(IntraPassStage, DstStages);
 		}
-
-		checkf(Info.AccessAfter != ERHIAccess::Unknown, TEXT("Transitioning a resource to an unknown state is not allowed."));
-
-		UAVBarrier = UAVBarrier || EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVMask) || EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
-		
-		switch (Info.Type)
+		if constexpr (TEnc::bIsMetal4)
 		{
-			case FRHITransitionInfo::EType::UAV:
-			{
-				FMetalUnorderedAccessView* UAV = ResourceCast(Info.UAV);
-				
-				if (UAV->IsTexture())
-				{
-					FMetalSurface* Surface = ResourceCast(UAV->GetTexture());
-					if (Surface->Texture)
-					{
-						CurrentEncoder.TransitionResources(Surface->Texture.get());
-						if (Surface->MSAATexture)
-						{
-							CurrentEncoder.TransitionResources(Surface->MSAATexture.get());
-						}
-					}
-				}
-				else
-				{
-					FMetalRHIBuffer* Buffer = ResourceCast(UAV->GetBuffer());
-					CurrentEncoder.TransitionResources(Buffer->GetCurrentBuffer()->GetMTLBuffer());
-				}
-				break;
-			}
-			case FRHITransitionInfo::EType::Buffer:
-			{
-				auto Resource = ResourceCast(Info.Buffer);
-				if (Resource->GetCurrentBufferOrNull())
-				{
-					CurrentEncoder.TransitionResources(Resource->GetCurrentBuffer()->GetMTLBuffer());
-				}
-				
-				break;
-			}
-			case FRHITransitionInfo::EType::Texture:
-			{
-				FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(Info.Texture);
-				
-				if ((Surface != nullptr) && Surface->Texture)
-				{
-					CurrentEncoder.TransitionResources(Surface->Texture.get());
-					if (Surface->MSAATexture)
-					{
-						CurrentEncoder.TransitionResources(Surface->MSAATexture.get());
-					}
-				}
-				break;
-			}
-			case FRHITransitionInfo::EType::BVH:
-			{
-				// TODO: Carl - Metal 4
-				break;
-			}
-			default:
-			{
-				checkNoEntry();
-				break;
-			}
+			// The consumer barrier only gates this encoder, and RDG may end this before the real first use,
+			// so a producer barrier gates every later encoder instead of deferring the consumer to the next.
+			// Device visibility: transient placement-heap aliasing. ResourceAlias is only for simultaneously-live aliased VAs (sparse tiles).
+			Encoder.EmitConsumerBarrierForOpenEncoder(MTL::StageAll, DstStages);
+			Encoder.EmitQueueWideProducerBarrier(DstStages);
+		}
+		else
+		{
+			Encoder.EmitConsumerBarrier(MTL::StageAll, DstStages);
 		}
 	}
 }
 
-void FMetalRHICommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
+template void FMetalTransitionData::EndResourceTransitions<FMetal3CommandEncoder>(IRHIComputeContext&, FMetal3CommandEncoder&, MTL::Stages&) const;
+template void FMetalTransitionData::EndResourceTransitions<FMetal4CommandEncoder>(IRHIComputeContext&, FMetal4CommandEncoder&, MTL::Stages&) const;
+
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// The End's consumer barrier only gates the encoder it lands on, and under parallel translate
+		// that may be a context with no encoder at all. A producer barrier here, on the producer's
+		// encoder, gates every later encoder on the queue in submission order.
+		MTL::Stages AfterStages = 0;
+		MTL::Stages BeforeStages = 0;
+		for (const FRHITransition* Transition : Transitions)
+		{
+			Transition->GetPrivateData<FMetalTransitionData>()->GetBeginProducerStages(AfterStages, BeforeStages);
+		}
+
+		if (AfterStages != 0 && BeforeStages != 0)
+		{
+			Encoder.EmitBeginTransitionProducerBarrier(AfterStages, BeforeStages);
+		}
+	}
+}
+
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// An acquire's producer barrier needs an encoder to live on; a compute encoder can express it for any stages.
+		if (!bWithinRenderPass && !Encoder.HasOpenEncoder())
+		{
+			for (const FRHITransition* Transition : Transitions)
+			{
+				if (Transition->GetPrivateData<FMetalTransitionData>()->HasFirstUseOfDiscardedMemory())
+				{
+					BeginComputeEncoder();
+					break;
+				}
+			}
+		}
+	}
+
+	MTL::Stages UAVConsumerStages = 0;
+
 	for (auto Transition : Transitions)
 	{
-		Transition->GetPrivateData<FMetalTransitionData>()->BeginResourceTransitions();
+		Transition->GetPrivateData<FMetalTransitionData>()->EndResourceTransitions(*this, Encoder, UAVConsumerStages);
+	}
+
+	if (UAVConsumerStages != 0)
+	{
+		InsertComputeMemoryBarrier(UAVConsumerStages);
 	}
 }
 
-void FMetalRHICommandContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::InsertComputeMemoryBarrier(MTL::Stages ConsumerStages)
 {
-	bool UAVBarrier = false;
-	
-	for (auto Transition : Transitions)
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (Encoder.IsComputeCommandEncoderActive())
 	{
-		Transition->GetPrivateData<FMetalTransitionData>()->EndResourceTransitions(CurrentEncoder, UAVBarrier);
-	}
-	
-	if (UAVBarrier)
-	{
-		InsertComputeMemoryBarrier();
+		if constexpr (TEnc::bIsMetal4)
+		{
+			// Device visibility suffices for a UAV RMW (ResourceAlias is for aliased VAs); gate only the actual next-readers.
+			// Same-encoder ordering is already handled by EndResourceTransitions' SetIntraPassBarrier; this adds the producer axis for future encoders.
+			Encoder.EmitProducerBarrier(MTL::StageDispatch, ConsumerStages, /*bResourceAlias=*/false);
+			Encoder.FlushBarriers();
+		}
+		else
+		{
+			Encoder.GetComputeCommandEncoder()->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
+		}
 	}
 }
 
-void FMetalRHICommandContext::InsertComputeMemoryBarrier()
-{
-	if (CurrentEncoder.IsComputeCommandEncoderActive())
-	{
-		CurrentEncoder.GetComputeCommandEncoder()->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
-	}
-}
+#define METAL_INSTANTIATE_CONTEXT_TRANSITIONS(TEnc) \
+	template void TMetalRHICommandContext<TEnc>::RHIBeginTransitions(TArrayView<const FRHITransition*>); \
+	template void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITransition*>); \
+	template void TMetalRHICommandContext<TEnc>::InsertComputeMemoryBarrier(MTL::Stages);
+
+METAL_INSTANTIATE_CONTEXT_TRANSITIONS(FMetal3CommandEncoder)
+METAL_INSTANTIATE_CONTEXT_TRANSITIONS(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_CONTEXT_TRANSITIONS

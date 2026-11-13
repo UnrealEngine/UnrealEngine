@@ -1,17 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalBuffer.h: Metal RHI buffer and pooled/heap allocation definitions.
+=============================================================================*/
 
 #pragma once
 
 #include "MetalRHIPrivate.h"
 #include "MetalResources.h"
 #include "Containers/LockFreeList.h"
+#include "RHIPoolAllocator.h"
 #include "ResourcePool.h"
 
-class FMetalCommandQueue;
+class FMetalCommandQueueBase;
 class FMetalDevice;
-class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
 
 struct FMetalPooledBufferArgs
 {
@@ -31,12 +33,18 @@ struct FMetalPooledBufferArgs
 	EBufferUsageFlags Flags;
 	MTL::StorageMode Storage;
 	MTL::CPUCacheMode CpuCacheMode;
+
+	// The FRHIPoolResource that will own this allocation
+	FRHIPoolResource* Owner = nullptr;
 };
 
 class IMetalBufferAllocator
 {
 public:
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) = 0;
+
+	// Only for FMetalPoolAllocator
+	virtual class FMetalPoolAllocator* AsPoolAllocator() { return nullptr; }
 };
 
 class FMetalSubBufferHeap : public IMetalBufferAllocator
@@ -86,38 +94,6 @@ private:
 	MTLHeapPtr ParentHeap;
 	TArray<NS::Range> FreeRanges;
     TArray<Allocation> AllocRanges;
-};
-
-class FMetalSubBufferLinear : public IMetalBufferAllocator
-{
-public:
-	FMetalSubBufferLinear(FMetalDevice& MetalDevice, NS::UInteger Size, NS::UInteger Alignment, MTL::ResourceOptions, FCriticalSection& PoolMutex);
-	~FMetalSubBufferLinear();
-	
-	NS::String*         GetLabel() const;
-	MTL::Device*        GetDevice() const;
-	MTL::StorageMode    GetStorageMode() const;
-	MTL::CPUCacheMode   GetCpuCacheMode() const;
-	NS::UInteger        GetSize() const;
-	NS::UInteger        GetUsedSize() const;
-	bool	            CanAllocateSize(NS::UInteger Size) const;
-
-	void SetLabel(const NS::String* label);
-	
-	FMetalBufferPtr NewBuffer(NS::UInteger length);
-	MTL::PurgeableState SetPurgeableState(MTL::PurgeableState state);
-	void FreeRange(NS::Range const& Range);
-	
-	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
-	
-private:
-	FMetalDevice& 		Device;
-	FCriticalSection& 	PoolMutex;
-	NS::UInteger 		MinAlign;
-	NS::UInteger 		WriteHead;
-	NS::UInteger 		UsedSize;
-	NS::UInteger 		FreedSize;
-	MTL::Buffer* 		ParentBuffer;
 };
 
 class FMetalSubBufferMagazine : public IMetalBufferAllocator
@@ -179,6 +155,8 @@ struct FMetalRingBufferRef
 
 class FMetalResourceHeap;
 class FMetalCommandBuffer;
+class FMetalPoolAllocator;
+enum class EMetalMemoryClass : uint8;
 
 class FMetalSubBufferRing : public IMetalBufferAllocator
 {
@@ -225,7 +203,7 @@ class FMetalBufferPoolPolicyData
 {
 	enum BucketSizes
 	{
-		// These sizes are required for ring-buffers and esp. Managed Memory which is a Mac-only feature
+		// These sizes are required for ring-buffers
 		BucketSize256,
 		BucketSize512,
 		BucketSize1k,
@@ -460,9 +438,11 @@ public:
 	FMetalResourceHeap(FMetalDevice& MetalDevice);
 	~FMetalResourceHeap();
 	
-	void Init(FMetalCommandQueue& Queue);
-	
-	FMetalBufferPtr CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique = false);
+	void Init(FMetalCommandQueueBase& Queue);
+
+	const TArray<TUniquePtr<FMetalPoolAllocator>>& GetPoolAllocators() const { return PoolAllocators; }
+
+	FMetalBufferPtr CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique = false, FRHIPoolResource* InOwner = nullptr);
 	MTLTexturePtr CreateTexture(MTL::TextureDescriptor* Desc, FMetalSurface* Surface);
 	
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
@@ -474,14 +454,43 @@ public:
 #endif
 	
 	void Compact(bool const bForce);
-	
+
 private:
 	uint32 GetMagazineIndex(uint32 Size);
 	uint32 GetHeapIndex(uint32 Size);
 	TextureHeapSize TextureSizeToIndex(uint32 Size);
 	
 	MTLHeapPtr GetTextureHeap(MTL::TextureDescriptor* Desc, MTL::SizeAndAlign Size);
-	
+
+	FMetalPoolAllocator* FindPoolAllocator(EMetalMemoryClass InClass, ERHIPoolResourceTypes InType,
+											ERHIResourceAllocationStrategy InStrategy, uint32 InAlignment,
+											bool bInAccelerationStructures = false) const;
+
+	bool ReleaseTextureToPool(MTL::Texture* Texture);
+
+	FMetalBufferPtr CreateStandaloneBuffer(uint32 Size, MTL::ResourceOptions Options);
+	MTLTexturePtr CreateStandaloneTexture(MTL::TextureDescriptor* Desc);
+
+	bool ReleaseStandaloneBuffer(MTL::Buffer* InBuffer);
+	bool ReleaseStandaloneTexture(MTL::Texture* InTexture);
+
+#if METAL_RHI_RAYTRACING
+	MTLAccelerationStructurePtr CreateStandaloneAccelerationStructure(uint32 Size);
+	bool ReleaseStandaloneAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure);
+#endif
+
+	// Keyed on the native handle, guarded by InUseResourcesCS.
+	TSet<const void*> StandaloneResources;
+
+	bool bInitialized = false;
+
+	// Set once in Init. Selects between the pool/standalone pair and the legacy allocators.
+	bool bPoolingEnabled = false;
+
+#if METAL_RHI_RAYTRACING
+	bool ReleasePooledAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure);
+#endif
+
 private:
 	static uint32 MagazineSizes[NumMagazineSizes];
 	static uint32 HeapSizes[NumHeapSizes];
@@ -489,10 +498,12 @@ private:
 	static uint32 HeapAllocSizes[NumHeapSizes];
 	static uint32 HeapTextureHeapSizes[NumTextureHeapSizes];
 
-	FMetalDevice& 		Device;
-	FCriticalSection 	Mutex;
-	FMetalCommandQueue* Queue;
-	
+	FMetalDevice& 			Device;
+	FCriticalSection 		Mutex;
+	FMetalCommandQueueBase* Queue;
+
+	TArray<TUniquePtr<FMetalPoolAllocator>> PoolAllocators;
+
 	/** Small allocations (<= 4KB) are made from magazine allocators that use sub-ranges of a buffer */
     TArray<FMetalSubBufferMagazine*> SmallBuffers[NumUsageTypes][NumAllocTypes][NumMagazineSizes];
 
@@ -502,10 +513,6 @@ private:
 	
 	/** Larger buffers (up-to 32MB) that are subject to bucketing & pooling rather than sub-allocation */
 	FMetalBufferPool Buffers[NumAllocTypes];
-#if PLATFORM_MAC // All managed buffers are bucketed & pooled rather than sub-allocated to avoid memory consistency complexities
-	FMetalBufferPool ManagedBuffers;
-	TArray<FMetalSubBufferLinear*> ManagedSubHeaps;
-#endif
 	/** Anything else is just allocated directly from the device! */
 	
 	/** We can reuse texture allocations as well, to minimize their performance impact */
@@ -527,10 +534,13 @@ private:
 	
 	TMap<MTL::ResourceOptions, TDoubleLinkedList<MemoryBlock>*> FreeLists;
 	TMap<MTL::ResourceOptions, TDoubleLinkedList<MemoryBlock>*> UsedLists;
-	
+
+	/** Per-Options upper bound on the largest free block, used to skip the first-fit scan when nothing can fit.
+	 *  Grown on insert; lazily refreshed to the exact max after any full (miss) scan. Guarded by FreeListCS. */
+	TMap<MTL::ResourceOptions, uint64> FreeListMaxBlockSizeHint;
+
 	FCriticalSection                FreeListCS;
 	
-	// TODO: AAPL: Figure out how to guarantee index uniqueness without using a set (as iterators cant be hashed)
 	FCriticalSection             InUseResourcesCS;
 	TArray<FMetalListIterator>   InUseResources;
 	TQueue<uint32>               InUseResourcesFreeList;
@@ -539,5 +549,6 @@ private:
 	FMetalListIterator MergeBlocks(TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>& List, FMetalListIterator BlockItA, FMetalListIterator BlockItB);
 	void FreeBlock(const uint32 ResourceAllocationHandle);
 	FMetalListIterator FindOrAllocateBlock(uint32 Size, uint32 Alignment, MTL::ResourceOptions Options);
+
 	FMetalListIterator SplitBlock(TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>& List, FMetalListIterator BlockIt, const uint64 Offset, const uint32 Size);
 };

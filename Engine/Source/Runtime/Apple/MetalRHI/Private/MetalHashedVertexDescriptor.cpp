@@ -53,8 +53,9 @@ FMetalHashedVertexDescriptor& FMetalHashedVertexDescriptor::operator=(FMetalHash
 	{
 		VertexDescHash = Other.VertexDescHash;
 		VertexDesc = Other.VertexDesc;
-#if METAL_USE_METAL_SHADER_CONVERTER
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		IRVertexDesc = Other.IRVertexDesc;
+		bUsesIRVertexDesc = Other.bUsesIRVertexDesc;
 #endif
 	}
 	return *this;

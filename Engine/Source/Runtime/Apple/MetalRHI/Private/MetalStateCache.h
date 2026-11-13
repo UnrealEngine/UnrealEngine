@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalStateCache.h: Metal RHI state cache definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
-#include "MetalRHIPrivate.h"
 #include "MetalPipeline.h"
+#include "MetalRenderPassDesc.h"
 #include "MetalResources.h"
 #include "MetalState.h"
+#include "MetalTempAllocator.h"
 #include "MetalUniformBuffer.h"
 #include "Shaders/MetalShaderParameterCache.h"
 #include "MetalRHIRenderQuery.h"
@@ -41,6 +46,12 @@ enum EMetalRenderFlags
 };
 
 struct FMetalDescriptorHeap;
+
+/**
+ * FMetalStateCache:
+ *	State cache supporting both MTL::RenderPassDescriptor and MTL4::RenderPassDescriptor
+ *	via the FMetalRenderPassDesc wrapper.
+ */
 class FMetalStateCache
 {
 public:
@@ -62,7 +73,7 @@ public:
 	void SetRenderTargetsActive(bool const bActive);
 	void SetViewport(const MTL::Viewport& InViewport);
 	void SetViewports(const MTL::Viewport InViewport[], uint32 Count);
-	void SetVertexStream(uint32 const Index, FMetalBufferPtr Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length);
+	void SetVertexStream(uint32 const Index, const FMetalBufferPtr& Buffer, FMetalBufferData* Bytes, uint32 const Offset, uint32 const Length);
 	void SetGraphicsPipelineState(FMetalGraphicsPipelineState* State);
 	void BindUniformBuffer(EMetalShaderStages const Freq, uint32 const BufferIndex, FRHIUniformBuffer* BufferRHI);
 	
@@ -80,7 +91,7 @@ public:
 	 * @param Buffer The buffer to bind or nullptr to clear.
 	 * @param Bytes The FMetalBufferData to bind or nullptr to clear.
 	 * @param Offset The offset in the buffer or 0 when Buffer is nullptr.
-	 * @param Offset The length of data (caller accounts for Offset) in the buffer or 0 when Buffer is nullptr.
+	 * @param Length The length of data (caller accounts for Offset) in the buffer or 0 when Buffer is nullptr.
 	 * @param Index The index to modify.
 	 * @param Usage The resource usage flags.
 	 * @param Format The UAV pixel format.
@@ -88,7 +99,7 @@ public:
 	 */
 	void SetShaderBuffer(
 		EMetalShaderStages const Frequency
-		, FMetalBufferPtr Buffer
+		, const FMetalBufferPtr& Buffer
 		, FMetalBufferData* const Bytes
 		, NS::UInteger const Offset
 		, NS::UInteger const Length
@@ -96,7 +107,7 @@ public:
 		, MTL::ResourceUsage const Usage
 		, EPixelFormat const Format = PF_Unknown
 		, NS::UInteger const ElementRowPitch = 0
-		, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = {}
+		, const TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>>& ReferencedResources = {}
 	);
 
 #if METAL_RHI_RAYTRACING
@@ -112,29 +123,37 @@ public:
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 	void CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency);
-	void CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource = false);
-	
+
+	void CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource = false)
+	{
+		if (!bIsMetal4Device)
+		{
+			CacheResourceResidency(InResource, Frequency, bReadOnly, bForceUseResource);
+		}
+	}
+
     void IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV);
     void IRMakeUAVResident(EMetalShaderStages const Frequency, FMetalUnorderedAccessView* UAV);
     void IRMakeTextureResident(EMetalShaderStages const Frequency, MTL::Texture* Texture);
     
     void IRBindUniformBuffer(EMetalShaderStages const Frequency, int32 Index, FMetalUniformBuffer* UB);
-    void IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer);
+    void IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size);
 
 	/*
-	 * Write GPU data to ring buffer on CPU, returns GPU address of data written
+	 * Write GPU data to ring buffer on CPU, returns the window it was written to
 	 * @param Content Data to upload
 	 * @param Size Size in bytes
 	 */
-	FMetalBufferPtr IRSideUploadToBuffer(void const* Content, uint64 Size);
+	FMetalTransientAllocation IRSideUploadToBuffer(void const* Content, uint64 Size);
 	
-	template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-	void FlushUsedResources(FMetalCommandEncoder* Encoder);
-	
-    template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-    void IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder);
+	template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
+	void FlushUsedResources(TEnc* Encoder);
 
-    void IRMapVertexBuffers(MTL::RenderCommandEncoder* Encoder, bool bBindForMeshShaders = false);
+    template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
+    void IRBindResourcesToEncoder(ShaderType Shader, TEnc* Encoder);
+
+    template<typename TEnc>
+    void IRMapVertexBuffers(TEnc* CommandEncoder, bool bBindForMeshShaders = false);
 #endif
 
 	/*
@@ -158,14 +177,14 @@ public:
 	void SetShaderUnorderedAccessView(EMetalShaderStages ShaderStage, uint32 BindIndex, FMetalUnorderedAccessView* UAV);
 	void SetStateDirty(void);
 	void SetShaderBufferDirty(EMetalShaderStages const Frequency, NS::UInteger const Index);
-	void SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch = false);
-	void SetRenderState(FMetalCommandEncoder& CommandEncoder);
-	
-	void CommitRenderResources(FMetalCommandEncoder* Raster);	
-	void CommitComputeResources(FMetalCommandEncoder* Compute);
+	template<typename TEnc> void SetRenderStoreActions(TEnc* CommandEncoder, bool const bConditionalSwitch = false);
+	template<typename TEnc> void SetRenderState(TEnc* CommandEncoder);
 
-	void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, FMetalCommandEncoder& CommandEncoder);
-	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBufferRef QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext);
+	template<typename TEnc> void CommitRenderResources(TEnc* Raster);
+	template<typename TEnc> void CommitComputeResources(TEnc* Compute);
+
+	template<typename TEnc> void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, TEnc* CommandEncoder);
+	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBufferRef QueryBuffer, FMetalRenderPassDesc InDesc, bool bInIsParallelContext);
 	void EndRenderPass();
 	
 	FMetalShaderParameterCache& GetShaderParameters(EMetalShaderStages const Stage) { return ShaderParameters[Stage]; }
@@ -187,7 +206,7 @@ public:
 	bool NeedsToSetRenderTarget(const FRHIRenderPassInfo& RenderPassInfo);
 	bool HasValidDepthStencilSurface() const { return IsValidRef(DepthStencilSurface); }
 
-	MTL::RenderPassDescriptor* GetRenderPassDescriptor(void) const { return RenderPassDesc; }
+	FMetalRenderPassDesc GetRenderPassDescriptor(void) const { return RenderPassDesc; }
 	
 	uint32 GetSampleCount(void) const { return SampleCount; }
 	FMetalShaderPipeline* GetPipelineState() const;
@@ -195,11 +214,10 @@ public:
 	MTL::VisibilityResultMode GetVisibilityResultMode() { return VisibilityMode; }
 	uint32 GetVisibilityResultOffset() { return VisibilityOffset; }
 	
-	void SetRenderPipelineState(FMetalCommandEncoder& CommandEncoder);
-    void SetComputePipelineState(FMetalCommandEncoder& CommandEncoder);
-	void FlushVisibilityResults(FMetalCommandEncoder& CommandEncoder);
+	template<typename TEnc> void SetRenderPipelineState(TEnc* CommandEncoder);
+    template<typename TEnc> void SetComputePipelineState(TEnc* CommandEncoder);
 	
-	void ReleaseDescriptor(MTL::RenderPassDescriptor* Desc);
+	void ReleaseDescriptor(FMetalRenderPassDesc& Desc);
 	void ClearPreviousComputeState();
 	
 	FMetalDescriptorHeap* OverriddenDescriptorHeap = nullptr;
@@ -209,7 +227,21 @@ public:
 	}
 	
 	void ConditionalUpdateBackBuffer(FMetalSurface& Surface);
+
+	// Resolved per-attachment store actions populated by SetRenderPassInfo during StartRenderPass.
+	// The descriptor builder writes MTL::StoreActionUnknown into non-memoryless attachments as a
+	// "decide at encoder end" sentinel; these accessors expose the concrete value that the encoder
+	// would normally apply at endEncoding time. Used by RHIEndParallelRenderPass to seed the
+	// chain's closing CB with the original render pass's intended store actions on Metal 4.
+	const MTL::StoreAction* GetColorStoreActions() const { return ColorStore; }
+	MTL::StoreAction GetDepthStoreAction() const { return DepthStore; }
+	MTL::StoreAction GetStencilStoreAction() const { return StencilStore; }
+
 private:
+#if METAL_USE_METAL_SHADER_CONVERTER
+	void CacheResourceResidency(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource);
+#endif
+
 	void SetDepthStencilState(FMetalDepthStencilState* InDepthStencilState);
 	void SetRasterizerState(FMetalRasterizerState* InRasterizerState);
 	
@@ -273,6 +305,16 @@ private:
 		MTL::ResourceUsage Usage[ML_MaxTextures];
 		/** A bitmask for which textures were bound by the application where a bit value of 1 is bound and 0 is unbound. */
 		FMetalTextureMask Bound;
+
+		void ResetBound()
+		{
+			for (uint32 Index = 0; Index < ML_MaxTextures; ++Index)
+			{
+				Textures[Index] = nullptr;
+				Usage[Index] = MTL::ResourceUsage(0);
+			}
+			Bound = 0;
+		}
 	};
 	
 	/** A structure of arrays for the current sampler binding settings. */
@@ -289,12 +331,14 @@ private:
 	void InternalResetStageBindings();
 	
 	FMetalDevice& Device;
+
+	const bool bIsMetal4Device;
 	
 	FMetalShaderParameterCache ShaderParameters[EMetalShaderStages::Num];
 
 	uint32 SampleCount;
 
-	TSet<TRefCountPtr<FRHIUniformBuffer>> ActiveUniformBuffers;
+	TArray<TRefCountPtr<FRHIUniformBuffer>> ActiveUniformBuffers;
 	FRHIUniformBuffer* BoundUniformBuffers[EMetalShaderStages::Num][ML_MaxBuffers];
 	
 	/** Bitfield for which uniform buffers are dirty */
@@ -326,13 +370,13 @@ private:
 	FMetalQueryBufferRef VisibilityResults;
     MTL::VisibilityResultMode VisibilityMode;
 	NS::UInteger VisibilityOffset;
-	NS::UInteger VisibilityWritten;
 
 	TRefCountPtr<FMetalDepthStencilState> DepthStencilState;
 	TRefCountPtr<FMetalRasterizerState> RasterizerState;
 	TRefCountPtr<FMetalGraphicsPipelineState> GraphicsPSO;
 	TRefCountPtr<FMetalComputeShader> ComputeShader;
 	TRefCountPtr<FMetalComputeShader> PreviousComputeShader;
+	FMetalShaderPipelinePtr PreviousComputePipeline;
 	FSpecializationContainerType ComputeSpecConstants;
 	
 	uint32 StencilRef;
@@ -354,71 +398,117 @@ private:
 	FTextureRHIRef DepthStencilSurface;
 	FTextureRHIRef DepthStencilResolve;
 
-    MTL::RenderPassDescriptor* RenderPassDesc;
+	FMetalRenderPassDesc RenderPassDesc;
 	uint32 RasterBits;
-    uint8 PipelineBits;
+	uint8 PipelineBits;
 	bool bIsRenderTargetActive;
 	bool bHasValidRenderTarget;
 	bool bHasValidColorTarget;
 	bool bIsParallelContext = false;
 };
 
-class FMetalRenderPassDescriptorPool
+/**
+ * TMetalRenderPassDescriptorPool:
+ *	Template pool for MTL::RenderPassDescriptor and MTL4::RenderPassDescriptor.
+ *	Both descriptor types share the same attachment types (MTL::RenderPassColorAttachmentDescriptor, etc.)
+ */
+template<typename RenderPassDescType>
+class TMetalRenderPassDescriptorPool
 {
 public:
-	FMetalRenderPassDescriptorPool()
+	TMetalRenderPassDescriptorPool()
 	{}
-	
-	~FMetalRenderPassDescriptorPool()
+
+	~TMetalRenderPassDescriptorPool()
 	{}
-	
-	MTL::RenderPassDescriptor* CreateDescriptor()
+
+	RenderPassDescType* CreateDescriptor()
 	{
-		MTL::RenderPassDescriptor* Desc = Cache.Pop();
+		RenderPassDescType* Desc = Cache.Pop();
 		if (!Desc)
 		{
-			Desc = MTL::RenderPassDescriptor::alloc()->init();
+			Desc = RenderPassDescType::alloc()->init();
 			check(Desc);
 		}
 		return Desc;
 	}
-	
-	void ReleaseDescriptor(MTL::RenderPassDescriptor* Desc)
-	{
-		MTL::RenderPassColorAttachmentDescriptorArray* Attachments = Desc->colorAttachments();
-		for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
-		{
-			MTL::RenderPassColorAttachmentDescriptor* Color = Attachments->object(i);
-			Color->setTexture(nullptr);
-			Color->setResolveTexture(nullptr);
-			Color->setStoreAction(MTL::StoreActionStore);
-		}
-		
-		MTL::RenderPassDepthAttachmentDescriptor* Depth = Desc->depthAttachment();
-		Depth->setTexture(nullptr);
-		Depth->setResolveTexture(nullptr);
-		Depth->setStoreAction(MTL::StoreActionStore);
 
-		MTL::RenderPassStencilAttachmentDescriptor* Stencil = Desc->stencilAttachment();
-		Stencil->setTexture(nullptr);
-		Stencil->setResolveTexture(nullptr);
-		Stencil->setStoreAction(MTL::StoreActionStore);
+	void ReleaseDescriptor(FMetalDevice& Device, RenderPassDescType* Desc);
 
-		Desc->setVisibilityResultBuffer(nullptr);
-		
-#if PLATFORM_MAC
-		Desc->setRenderTargetArrayLength(1);
-#endif
-		
-		Cache.Push(Desc);
-	}
-	
-	static FMetalRenderPassDescriptorPool& Get()
-	{
-		static FMetalRenderPassDescriptorPool sSelf;
-		return sSelf;
-	}
-	
 private:
-	TLockFreePointerListLIFO<MTL::RenderPassDescriptor> Cache;
+	TLockFreePointerListLIFO<RenderPassDescType> Cache;
 };
+
+using FMetalRenderPassDescriptorPool = TMetalRenderPassDescriptorPool<MTL::RenderPassDescriptor>;
+using FMetal4RenderPassDescriptorPool = TMetalRenderPassDescriptorPool<MTL4::RenderPassDescriptor>;
+
+inline FMetalRenderPassDescriptorPool& GetMetal3RenderPassDescriptorPool()
+{
+	static FMetalRenderPassDescriptorPool sSelf;
+	return sSelf;
+}
+
+inline FMetal4RenderPassDescriptorPool& GetMetal4RenderPassDescriptorPool()
+{
+	static FMetal4RenderPassDescriptorPool sSelf;
+	return sSelf;
+}
+
+// Template accessor for getting the appropriate pool based on RenderPassDescriptor type
+template<typename RenderPassDescType>
+TMetalRenderPassDescriptorPool<RenderPassDescType>& GetRenderPassDescriptorPool();
+
+template<>
+inline TMetalRenderPassDescriptorPool<MTL::RenderPassDescriptor>& GetRenderPassDescriptorPool<MTL::RenderPassDescriptor>()
+{
+	return GetMetal3RenderPassDescriptorPool();
+}
+
+template<>
+inline TMetalRenderPassDescriptorPool<MTL4::RenderPassDescriptor>& GetRenderPassDescriptorPool<MTL4::RenderPassDescriptor>()
+{
+	return GetMetal4RenderPassDescriptorPool();
+}
+
+/**
+ * FMetalRenderPassDescriptorPool:
+ *	Unified pool interface that returns FMetalRenderPassDesc wrappers.
+ *	Internally uses the templated pools for Metal 3 and Metal 4 descriptors.
+ */
+class FMetalUnifiedRenderPassDescriptorPool
+{
+public:
+	FMetalRenderPassDesc CreateDescriptor(bool bMetal4)
+	{
+		if (bMetal4)
+		{
+			return FMetalRenderPassDesc::CreateMetal4(GetMetal4RenderPassDescriptorPool().CreateDescriptor());
+		}
+		else
+		{
+			return FMetalRenderPassDesc::CreateMetal3(GetMetal3RenderPassDescriptorPool().CreateDescriptor());
+		}
+	}
+
+	void ReleaseDescriptor(FMetalDevice& Device, FMetalRenderPassDesc& Desc)
+	{
+		if (Desc.IsValid())
+		{
+			if (Desc.IsMetal4())
+			{
+				GetMetal4RenderPassDescriptorPool().ReleaseDescriptor(Device, Desc.GetMetal4());
+			}
+			else
+			{
+				GetMetal3RenderPassDescriptorPool().ReleaseDescriptor(Device, Desc.GetMetal3());
+			}
+			Desc.Reset();
+		}
+	}
+};
+
+inline FMetalUnifiedRenderPassDescriptorPool& GetUnifiedRenderPassDescriptorPool()
+{
+	static FMetalUnifiedRenderPassDescriptorPool sSelf;
+	return sSelf;
+}

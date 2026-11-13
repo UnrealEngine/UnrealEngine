@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalTempAllocator.cpp: Metal RHI temporary heap allocator implementation.
+=============================================================================*/
+
 #include "MetalTempAllocator.h"
 #include "MetalDevice.h"
 #include "MetalRHIPrivate.h"
@@ -15,57 +19,80 @@ FMetalTempAllocator::FMetalTempAllocator(FMetalDevice& InDevice, uint32_t InMinA
 	TotalAllocationStat = GET_STATID(STAT_MetalTempAllocatorAllocatedMemory);
 }
 
-FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
+FMetalTransientAllocation FMetalTempAllocator::AllocateTransient(const uint32_t Size)
 {
-    FScopeLock lock(&AllocatorLock);
+	const uint32 AlignedSize = Align(Size, Alignment);
 
-	uint32 AlignedSize = Align(Size, Alignment);
-	
+	UE::TUniqueLock Lock(AllocatorLock);
+
 	FTempBufferInfo* TempBuffer = nullptr;
-	for(FTempBufferInfo& Buffer : Buffers)
+	for(int32 Index = Buffers.Num() - 1; Index >= 0; --Index)
 	{
-		if(Buffer.Size - Buffer.Offset >= AlignedSize)
+		if(Buffers[Index].Size - Buffers[Index].Offset >= AlignedSize)
 		{
-			TempBuffer = &Buffer;
+			TempBuffer = &Buffers[Index];
 			break;
 		}
 	}
-	
+
 	if(TempBuffer == nullptr)
 	{
 		uint32_t BufferSize = FMath::Max((uint32_t)MinAllocationSize, AlignedSize);
 		TempBuffer = &Buffers.AddDefaulted_GetRef();
-								  
+
 		TotalAllocated += BufferSize;
 		INC_MEMORY_STAT_BY_FName(TotalAllocationStat.GetName(), BufferSize);
-		
-		TempBuffer->Offset = 0;
-		TempBuffer->Size = BufferSize; 
-		TempBuffer->Buffer = Device.GetDevice()->newBuffer(BufferSize, 
-														MTL::ResourceCPUCacheModeWriteCombined |
-														MTL::ResourceStorageModeShared);
-		
+
+
+		TempBuffer->Size = BufferSize;
+		TempBuffer->Buffer = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device,
+																			BufferSize,
+																			BUF_Static,
+																			MTL::StorageModeShared));
 		if(!TempBuffer->Buffer)
 		{
 			UE_LOGF(LogMetal, Fatal, "Failed to allocate MTL::Buffer in MetalTempAllocator::Allocate");
 		}
+
+		// Cursor is relative to this pooled sub-allocation; the pooled base offset is applied when addressing the parent MTL::Buffer.
+		TempBuffer->Offset = 0;
+		TempBuffer->BaseOffset = TempBuffer->Buffer->GetOffset();
+		TempBuffer->BaseGPUAddress = TempBuffer->Buffer->GetGPUAddress();
+		TempBuffer->BaseContents = static_cast<uint8_t*>(TempBuffer->Buffer->Contents());
 	}
-	
-	FMetalBufferPtr Buffer = FMetalBufferPtr(new FMetalBuffer(TempBuffer->Buffer, NS::Range(TempBuffer->Offset, AlignedSize), this));
+
+	FMetalTransientAllocation Allocation;
+	Allocation.Buffer     = TempBuffer->Buffer->GetMTLBuffer();
+	Allocation.Contents   = TempBuffer->BaseContents + TempBuffer->Offset;
+	Allocation.GPUAddress = TempBuffer->BaseGPUAddress + TempBuffer->Offset;
+	Allocation.Offset     = TempBuffer->BaseOffset + TempBuffer->Offset;
+	Allocation.Length     = AlignedSize;
+
 	TempBuffer->Offset += AlignedSize;
-	
+
+	return Allocation;
+}
+
+FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
+{
+	const FMetalTransientAllocation Allocation = AllocateTransient(Size);
+
+	FMetalBufferPtr Buffer = MakeRefCount<FMetalBuffer>(Allocation.Buffer,
+														NS::Range(Allocation.Offset, Allocation.Length),
+														this,
+														Allocation.GPUAddress);
 	if(!Buffer)
 	{
 		UE_LOGF(LogMetal, Fatal, "Failed to allocate FMetalBuffer in MetalTempAllocator::Allocate");
 	}
-	
+
 	return Buffer;
 }
 
 void FMetalTempAllocator::Cleanup()
 {
-	FScopeLock lock(&AllocatorLock);
-	
+	UE::TUniqueLock Lock(AllocatorLock);
+
 	TArray<FTempBufferInfo> OldBuffers;
 	
 	// Move all buffers that have been used in this window
@@ -83,17 +110,15 @@ void FMetalTempAllocator::Cleanup()
 	// Ensure that buffers are re-added to the pool when fences are complete (if we are below the target limit)
 	FMetalDynamicRHI::Get().DeferredDelete([this, OldBuffers]()
 	{
-		FScopeLock lock(&AllocatorLock);
+		UE::TUniqueLock Lock(AllocatorLock);
 		for(const FTempBufferInfo& Buffer : OldBuffers)
 		{
-			if((TotalAllocated + Buffer.Size) <= TargetAllocationLimit)
+			if(TotalAllocated <= TargetAllocationLimit)
 			{
 				Buffers.Add(Buffer);
 			}
 			else
 			{
-				Buffer.Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
-				Buffer.Buffer->release();
 				TotalAllocated -= Buffer.Size;
 				DEC_MEMORY_STAT_BY_FName(TotalAllocationStat.GetName(), Buffer.Size);
 			}

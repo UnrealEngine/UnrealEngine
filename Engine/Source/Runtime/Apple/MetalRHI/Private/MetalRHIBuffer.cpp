@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalVertexBuffer.cpp: Metal vertex buffer RHI implementation.
+	MetalRHIBuffer.cpp: Metal RHI buffer implementation.
 =============================================================================*/
 
 #include "MetalRHIPrivate.h"
@@ -10,6 +10,7 @@
 #include "MetalCommandBuffer.h"
 #include "MetalCommandQueue.h"
 #include "MetalDynamicRHI.h"
+#include "MetalPoolAllocator.h"
 #include "Containers/ResourceArray.h"
 #include "RenderUtils.h"
 #include "MetalLLM.h"
@@ -73,21 +74,48 @@ static EMetalBufferUsage GetMetalBufferUsage(EBufferUsageFlags InUsage)
 	return Usage;
 }
 
+// Lock/unlock blit copies are in 4-byte multiples on macOS (1 byte on iOS), so the allocation has to
+// be rounded up to match.
+static uint32 GetBlitCompatibleSize(uint32 InSize)
+{
+#if PLATFORM_MAC
+	return Align(InSize, 4);
+#else
+	return InSize;
+#endif
+}
+
 bool FMetalRHIBuffer::UsePrivateMemory() const
 {
-	if(EnumHasAnyFlags(GetUsage(), BUF_KeepCPUAccessible) && FMetalCommandQueue::IsUMASystem())
+	if (PlacementHeap)
+	{
+		return PlacementHeap->storageMode() == MTL::StorageModePrivate;
+	}
+	if (EnumHasAnyFlags(GetUsage(), BUF_KeepCPUAccessible) && FMetalCommandQueueBase::IsUMASystem())
 	{
 		return false;
 	}
-	
 	return Device.SupportsFeature(EMetalFeaturesEfficientBufferBlits);
 }
 
+FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset)
+	: FMetalRHIBuffer(RHICmdList, MetalDevice, CreateDesc, nullptr, InPlacementHeap, InPlacementOffset)
+{
+}
+
 FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray)
+	: FMetalRHIBuffer(RHICmdList, MetalDevice, CreateDesc, InResourceArray, nullptr, 0)
+{
+}
+
+FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc,
+								 FResourceArrayUploadInterface* InResourceArray, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset)
 	: FRHIBuffer(CreateDesc)
 	, Device(MetalDevice)
 	, Size(CreateDesc.Size)
 	, Mode(BUFFER_STORAGE_MODE)
+	, PlacementHeap(InPlacementHeap)
+	, PlacementOffset(InPlacementOffset)
 {
 #if METAL_RHI_RAYTRACING
 	if (EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure))
@@ -98,30 +126,27 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 #endif
 
 	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(CreateDesc.Usage);
-	
-	const bool bIsStatic  	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Static);
-	const bool bIsDynamic 	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Dynamic);
-	const bool bIsVolatile	= EnumHasAnyFlags(CreateDesc.Usage, BUF_Volatile);
-	const bool bIsNull		= EnumHasAnyFlags(CreateDesc.Usage, BUF_NullResource);
-	const bool bWantsView 	= EnumHasAnyFlags(CreateDesc.Usage, BUF_ShaderResource | BUF_UnorderedAccess);
-	
-	uint32_t ValidateTypeCount = (uint32_t)bIsStatic + (uint32_t)bIsDynamic +
-								(uint32_t)bIsVolatile + (uint32_t)bIsNull;
-	
-	check(ValidateTypeCount == 1);
+
+	// Transient buffers bypass MetalModifyBufferCreateDesc, so they carry no lifetime flag.
+	if (!InPlacementHeap)
+	{
+		const uint32 LifetimeFlagCount =
+			  (uint32)EnumHasAnyFlags(CreateDesc.Usage, BUF_Static)
+			+ (uint32)EnumHasAnyFlags(CreateDesc.Usage, BUF_Dynamic)
+			+ (uint32)EnumHasAnyFlags(CreateDesc.Usage, BUF_Volatile)
+			+ (uint32)EnumHasAnyFlags(CreateDesc.Usage, BUF_NullResource);
+
+		check(LifetimeFlagCount == 1);
+	}
 
 	Mode = UsePrivateMemory() ? MTL::StorageModePrivate : BUFFER_STORAGE_MODE;
 	
 	if (CreateDesc.Size)
 	{
 		checkf(CreateDesc.Size <= Device.GetDevice()->maxBufferLength(), TEXT("Requested buffer size larger than supported by device."));
-			
-#if PLATFORM_MAC
-		// Buffer can be blit encoder copied on lock/unlock, we need to know that the buffer size is large enough for copy operations that are in multiples of
-		// 4 bytes on macOS, iOS can be 1 byte.  Update size to know we have at least this much buffer memory, it will be larger in the end.
-		Size = Align(CreateDesc.Size, 4);
-#endif
-		
+
+		Size = GetBlitCompatibleSize(CreateDesc.Size);
+
 		AllocateBuffer();
 	}
 
@@ -155,15 +180,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 		else
 		{
 			FMetalBufferPtr TheBuffer = GetCurrentBuffer();
-			MTL::Buffer* MTLBuffer = TheBuffer->GetMTLBuffer();
 			FMemory::Memcpy(TheBuffer->Contents(), InResourceArray->GetResourceData(), CreateDesc.Size);
-#if PLATFORM_MAC 
-			if (Mode == MTL::StorageModeManaged)
-			{
-				NS::Range ModifyRange = NS::Range(TheBuffer->GetOffset(), TheBuffer->GetLength());
-				MTLBuffer->didModifyRange(ModifyRange);
-			}
-#endif
 		}
 
 		// Discard the resource array's contents.
@@ -178,21 +195,32 @@ FMetalRHIBuffer::~FMetalRHIBuffer()
 
 void FMetalRHIBuffer::SwitchBuffer(FRHICommandListBase& RHICmdList)
 {
+	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
+
 	AllocateBuffer();
 	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
 }
 
-void FMetalRHIBuffer::AllocateBuffer()
+void FMetalRHIBuffer::SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer)
 {
-	if(CurrentBuffer)
-	{
-		ReleaseBuffer();
-	}
-	
-	uint32 AllocSize = Size;
-	
-	const bool bWantsView = EnumHasAnyFlags(GetDesc().Usage, BUF_ShaderResource | BUF_UnorderedAccess);
-	
+	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
+
+	SetupBackingBuffer(MoveTemp(InBuffer));
+	bIsFirstLock = false;
+
+	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
+}
+
+void FMetalRHIBuffer::GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment)
+{
+	// Rounded here, not by the callers, so a heap reservation can't come out smaller than what
+	// AllocateBuffer goes on to request. Idempotent for an already-rounded size.
+	const uint32 BaseSize = GetBlitCompatibleSize(InSize);
+
+	uint32 AllocSize = BaseSize;
+
+	const bool bWantsView = EnumHasAnyFlags(InUsage, BUF_ShaderResource | BUF_UnorderedAccess);
+
 	// These allocations will not go into the pool.
 	uint32 RequestedBufferOffsetAlignment = BufferOffsetAlignment;
 	if(bWantsView)
@@ -201,17 +229,17 @@ void FMetalRHIBuffer::AllocateBuffer()
 		// We don't know upfront the pixel format that may be requested for an SRV so we can't use minimumLinearTextureAlignmentForPixelFormat:
 		RequestedBufferOffsetAlignment = BufferBackedLinearTextureOffsetAlignment;
 	}
-	
-	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(GetDesc().Usage);
-	
+
+	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(InUsage);
+
 	if (EnumHasAnyFlags(MetalUsage, EMetalBufferUsage::LinearTex))
 	{
-		if (EnumHasAnyFlags(GetDesc().Usage, BUF_UnorderedAccess))
+		if (EnumHasAnyFlags(InUsage, BUF_UnorderedAccess))
 		{
 			// Padding for write flushing when not using linear texture bindings for buffers
 			AllocSize = Align(AllocSize + 512, 1024);
 		}
-		
+
 		if (bWantsView)
 		{
 			uint32 NumElements = AllocSize;
@@ -233,7 +261,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 					checkf(SizeX <= GMaxTextureDimensions, TEXT("Calculated width %u is greater than maximum permitted %d when converting buffer of size %u to a 2D texture."), Dimension, (int32)GMaxTextureDimensions, AllocSize);
 					if(Dimension <= GMaxTextureDimensions)
 					{
-						AllocSize = Align(Size, Dimension);
+						AllocSize = Align(BaseSize, Dimension);
 						NumElements = AllocSize;
 						SizeX = NumElements;
 					}
@@ -241,62 +269,206 @@ void FMetalRHIBuffer::AllocateBuffer()
 					{
 						// We don't know the Pixel Format and so the bytes per element for the potential linear texture
 						// Use max texture dimension as the align to be a worst case rather than crashing
-						AllocSize = Align(Size, GMaxTextureDimensions);
+						AllocSize = Align(BaseSize, GMaxTextureDimensions);
 						break;
 					}
 				}
 			}
-			
+
 			AllocSize = Align(AllocSize, 1024);
 		}
 	}
-	AllocSize = Align(AllocSize, RequestedBufferOffsetAlignment);
-	
+
+	OutAllocSize = Align(AllocSize, RequestedBufferOffsetAlignment);
+	OutAlignment = RequestedBufferOffsetAlignment;
+}
+
+FMetalBufferPtr FMetalRHIBuffer::CreateBackingBuffer()
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	uint32 AllocSize = 0;
+	uint32 RequestedBufferOffsetAlignment = 0;
+	GetAllocationSizeAndAlignment(GetDesc().Usage, Size, AllocSize, RequestedBufferOffsetAlignment);
+
 	FMetalBufferPtr Buffer = nullptr;
 
-#if METAL_POOL_BUFFER_BACKING
-	FMetalPooledBufferArgs ArgsCPU(&Device, AllocSize, GetDesc().Usage, Mode);
-	Buffer = Device.CreatePooledBuffer(ArgsCPU);
-#else
-	NS::UInteger Options = (((NS::UInteger) Mode) << MTL::ResourceStorageModeShift);
-
-	// Allocate one.
-	MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options);
-	Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
-	
-	METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
-	
-	const bool bIsStatic = EnumHasAnyFlags(GetDesc().Usage, BUF_Static);
-	if(bIsStatic)
+	const bool bUsePlacement = (PlacementHeap != nullptr);
+	if (bUsePlacement)
 	{
-		FString Label = FString::Printf(TEXT("Static on frame %u"), Device.GetFrameNumberRHIThread());
-		BufferPtr->setLabel(FStringToNSString(Label));
+		const NS::UInteger PlacedOptions = (((NS::UInteger)Mode) << MTL::ResourceStorageModeShift);
+
+		MTL::Buffer* PlacedBuffer = PlacementHeap->newBuffer(AllocSize, (MTL::ResourceOptions)PlacedOptions, PlacementOffset);
+		METAL_FATAL_ASSERT(PlacedBuffer, TEXT("Failed to place a %u byte buffer at heap offset %llu"), AllocSize, PlacementOffset);
+
+		// FreePolicy::Owner releases the MTLBuffer object; the memory belongs to the heap.
+		Buffer = FMetalBufferPtr(new FMetalBuffer(PlacedBuffer, FMetalBuffer::FreePolicy::Owner));
 	}
 	else
+#if METAL_POOL_BUFFER_BACKING
 	{
-		FString Label = FString::Printf(TEXT("Buffer on frame %u"), Device.GetFrameNumberRHIThread());
-		BufferPtr->setLabel(FStringToNSString(Label));
+		FMetalPooledBufferArgs ArgsCPU(&Device, AllocSize, GetDesc().Usage, Mode);
+
+		// Claim the allocation so defrag can relocate it through OnAllocationMoved.
+		ArgsCPU.Owner = this;
+
+		Buffer = Device.CreatePooledBuffer(ArgsCPU);
+	}
+#else
+	{
+		NS::UInteger Options = (((NS::UInteger) Mode) << MTL::ResourceStorageModeShift);
+
+		// Allocate one.
+		MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options);
+		Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
+
+		METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+		const bool bIsStatic = EnumHasAnyFlags(GetDesc().Usage, BUF_Static);
+		if(bIsStatic)
+		{
+			FString Label = FString::Printf(TEXT("Static on frame %u"), Device.GetFrameNumberRHIThread());
+			BufferPtr->setLabel(FStringToNSString(Label));
+		}
+		else
+		{
+			FString Label = FString::Printf(TEXT("Buffer on frame %u"), Device.GetFrameNumberRHIThread());
+			BufferPtr->setLabel(FStringToNSString(Label));
+		}
+#endif
 	}
 #endif
-	
-	MetalBufferStats::UpdateBufferStats(GetDesc(), Buffer->GetLength(), true);
-	CurrentBuffer = Buffer;
-	
+
 	check(Buffer);
 	check(AllocSize <= Buffer->GetLength());
 	check(Buffer->GetMTLBuffer()->storageMode() == Mode);
+
+#if RHI_USE_RESOURCE_DEBUG_NAME
+	// Pooled sub-allocations share a parent MTLBuffer, so only label when we own the whole thing.
+	if (Buffer->GetOffset() == 0 && Buffer->GetLength() == Buffer->GetMTLBuffer()->length())
+	{
+		Buffer->SetLabel(TCHAR_TO_UTF8(*GetName().ToString()));
+	}
+#endif
+
+	return Buffer;
+}
+
+void FMetalRHIBuffer::SetupBackingBuffer(FMetalBufferPtr&& InBuffer)
+{
+	check(InBuffer);
+
+	if (CurrentBuffer)
+	{
+		check(!PlacementHeap);
+		ReleaseBuffer();
+	}
+
+	// Transient memory is accounted for by the heap, not per-resource (as in D3D12).
+	if (!PlacementHeap)
+	{
+		MetalBufferStats::UpdateBufferStats(GetDesc(), InBuffer->GetLength(), true);
+	}
+
+	CurrentBuffer = MoveTemp(InBuffer);
+}
+
+void FMetalRHIBuffer::AllocateBuffer()
+{
+	SetupBackingBuffer(CreateBackingBuffer());
 }
 
 void FMetalRHIBuffer::ReleaseBuffer()
 {
 	if(CurrentBuffer)
-	{	
-		MetalBufferStats::UpdateBufferStats(GetDesc(), CurrentBuffer->GetLength(), false);
+	{
+		if (!PlacementHeap)
+		{
+			MetalBufferStats::UpdateBufferStats(GetDesc(), CurrentBuffer->GetLength(), false);
+		}
+
 		METAL_INC_DWORD_STAT_BY(MemFreed, CurrentBuffer->GetLength(), GetUsage());
+
+		// Disown the pooled block before handing the buffer to deferred deletion.
+		if (IMetalBufferAllocator* BufferAllocator = CurrentBuffer->GetAllocator())
+		{
+			if (FMetalPoolAllocator* PoolAllocator = BufferAllocator->AsPoolAllocator())
+			{
+				PoolAllocator->ClearAllocationOwner(CurrentBuffer.GetReference());
+			}
+		}
+
 		FMetalDynamicRHI::Get().DeferredDelete(CurrentBuffer);
-		CurrentBuffer.Reset();
+		CurrentBuffer.SafeRelease();
 	}
 } 
+
+bool FMetalRHIBuffer::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
+{
+	const bool bInvalidBuffer = !CurrentBuffer;
+
+	// Placement-heap buffers belong to a transient heap, not a pool.
+	const bool bHasPlacementHeap = PlacementHeap != nullptr;
+
+	if (bInvalidBuffer || bHasPlacementHeap)
+	{
+		return false;
+	}
+
+	IMetalBufferAllocator* BufferAllocator = CurrentBuffer->GetAllocator();
+	FMetalPoolAllocator* Allocator = BufferAllocator ? BufferAllocator->AsPoolAllocator() : nullptr;
+	if (Allocator == nullptr)
+	{
+		return false;	// legacy heap, magazine, ring or temp allocator
+	}
+
+	// Can't transfer if lock is inflight or transfer is in progress.
+	if (CurrentLockMode != RLM_Num || TransferBuffer.IsValid())
+	{
+		return false;
+	}
+
+#if METAL_RHI_RAYTRACING
+	// TODO: Carl - AS currently not supported
+	if (IsAccelerationStructure())
+	{
+		return false;
+	}
+#endif
+
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	FRHIPoolAllocationData& NewData = *Request.NewData;
+	const uint32 AllocSize = CurrentBuffer->GetLength();
+	const uint32 NewOffset = NewData.GetOffset();
+
+	FMetalBufferPtr NewBuffer;
+	if (Allocator->GetConfig().Strategy == ERHIResourceAllocationStrategy::PlacedResource)
+	{
+		MTL::Heap* Heap = Allocator->GetHeapForBlock(NewData);
+		const MTL::ResourceOptions Options = MetalResourceOptionsForClass(Allocator->GetConfig().MemoryClass, Device.IsMetal4Device());
+		NewBuffer = FMetalBufferPtr(new FMetalBuffer(Heap->newBuffer(AllocSize, Options, NewOffset), NS::Range(0, AllocSize), Allocator));
+	}
+	else
+	{
+		NewBuffer = FMetalBufferPtr(new FMetalBuffer(Allocator->GetBackingBufferForBlock(NewData), NS::Range(NewOffset, AllocSize), Allocator));
+	}
+
+	if (!NewBuffer || !NewBuffer->GetMTLBuffer())
+	{
+		return false;
+	}
+
+	Allocator->RekeyLiveAllocation(CurrentBuffer.GetReference(), NewBuffer.GetReference());
+	CurrentBuffer = NewBuffer;
+
+	// Repoints every linked SRV/UAV and their bindless descriptors
+	FMetalContextArray MetalContexts(Request.Contexts);
+	UpdateLinkedViews(MetalContexts[ERHIPipeline::Graphics]);
+
+	return true;
+}
 
 void FMetalRHIBuffer::AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode)
 {
@@ -311,7 +483,7 @@ void FMetalRHIBuffer::AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, ERes
 bool FMetalRHIBuffer::RequiresTransferBuffer()
 {
 	const bool bIsStatic = EnumHasAnyFlags(GetUsage(), BUF_Static);
-	return (Mode == MTL::StorageModePrivate || (Mode == MTL::StorageModeShared && bIsStatic));
+	return (Mode == MTL::StorageModePrivate || (Mode == MTL::StorageModeShared && bIsStatic)) || PlacementHeap != nullptr;
 }
 
 static uint32 AdjustLockSize(uint32 Size, uint32 Offset)
@@ -354,6 +526,8 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 
 		bIsFirstLock = false;
 
+		check(!PlacementHeap);
+
 		if(bUseTransferBuffer)
 		{			
 			TransferBuffer = Device.GetTransferAllocator()->Allocate(Len);
@@ -372,6 +546,8 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 		check(InLockMode == EResourceLockMode::RLM_ReadOnly);
 		// assumes offset is 0 for reads.
 		check(Offset == 0);
+
+		check(!PlacementHeap);
 
 		if (Mode == MTL::StorageModePrivate)
 		{
@@ -393,26 +569,6 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 			
 			ReturnPointer = TransferBuffer->Contents();
 		}
-#if PLATFORM_MAC
-		else if(Mode == MTL::StorageModeManaged)
-		{
-			SCOPE_CYCLE_COUNTER(STAT_MetalBufferPageOffTime);
-			
-			FRHICommandListImmediate& ImmediateCmdList = RHICmdList.GetAsImmediate();
-			
-			ImmediateCmdList.EnqueueLambda([this](FRHICommandListBase& ExecutingCmdList)
-			{
-				FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
-				// Synchronise the buffer with the CPU
-				Context.SynchronizeResource(GetCurrentBuffer()->GetMTLBuffer());
-			});
-			
-			//kick the current command buffer.
-			ImmediateCmdList.SubmitAndBlockUntilGPUIdle();
-			
-			ReturnPointer = GetCurrentBuffer()->Contents();
-		}
-#endif
 		else
 		{
 			// Shared
@@ -468,12 +624,6 @@ void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 			
 			TransferBuffer = nullptr;
 		}
-#if PLATFORM_MAC
-		else if (Mode == MTL::StorageModeManaged)
-		{
-			CurrentBufferToUnlock->GetMTLBuffer()->didModifyRange(NS::Range(LockOffset + CurrentBufferToUnlock->GetOffset(), LockSize));
-		}
-#endif //PLATFORM_MAC
 		else
 		{
 			// shared buffers are always mapped so nothing happens
@@ -501,7 +651,8 @@ void FMetalRHIBuffer::UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMet
 {
 	check(InTransferBuffer);
 	check(UploadSize);
-	
+	check(!PlacementHeap);
+
 	RHICmdList.EnqueueLambda(
 		[this, InTransferBuffer = MoveTemp(InTransferBuffer), UploadSize](FRHICommandListBase& RHICmdList) mutable
 		{
@@ -543,7 +694,16 @@ void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
     Size = Other.Size;
     Mode = Other.Mode;
     
-	Other.CurrentBuffer.Reset();
+	// If pool allocated we need to change owner
+	if (CurrentBuffer && CurrentBuffer->GetAllocator())
+	{
+		if (FMetalPoolAllocator* Allocator = CurrentBuffer->GetAllocator()->AsPoolAllocator())
+		{
+			Allocator->TransferAllocationOwner(CurrentBuffer.GetReference(), this);
+		}
+	}
+
+	Other.CurrentBuffer.SafeRelease();
     Other.TransferBuffer = nullptr;
     Other.CurrentLockMode = RLM_Num;
     Other.LockOffset = 0;
@@ -662,9 +822,16 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 			}
 			else
 			{
-				Result = FMemory::Malloc(SizeRHI, 16);
+				// Storage is already Shared here, so rename up front and hand back the replacement's
+				// own memory: the caller writes straight into what the GPU will read, with no shadow
+				// copy at unlock. The outgoing backing stays live for in-flight work until
+				// ReleaseBuffer's deferred delete retires it.
+				check(Offset == 0);
 
-				GBufferLockTracker.Lock(Buffer, Result, Offset, SizeRHI, LockMode);
+				FMetalBufferPtr PendingBuffer = Buffer->CreateBackingBuffer();
+				Result = PendingBuffer->Contents();
+
+				GBufferLockTracker.Lock(Buffer, new FMetalRHILockBuffer(MoveTemp(PendingBuffer)), Offset, SizeRHI, LockMode);
 			}
 		}
 
@@ -703,18 +870,16 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 			else
 			{
 				check(Params.Buffer);
-				
-				RHICmdList.EnqueueLambda([Buffer, Params](FRHICommandListBase& RHICmdList)
+
+				FMetalRHILockBuffer* LockBuffer = reinterpret_cast<FMetalRHILockBuffer*>(Params.Buffer);
+				FMetalBufferPtr PendingBuffer = MoveTemp(LockBuffer->Buffer);
+				delete LockBuffer;
+
+				RHICmdList.EnqueueLambda([Buffer, PendingBuffer = MoveTemp(PendingBuffer)](FRHICommandListBase& RHICmdList) mutable
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateBuffer_Execute);
 
-					void* LockData = Buffer->Lock(RHICmdList, Params.LockMode, Params.Offset, Params.BufferSize);
-
-					FMemory::Memcpy(LockData, Params.Buffer, Params.BufferSize);
-
-					Buffer->Unlock(RHICmdList);
-
-					FMemory::Free(Params.Buffer);
+					Buffer->SetupWriteLockBuffer(RHICmdList, MoveTemp(PendingBuffer));
 				});
 				RHICmdList.RHIThreadFence(true);
 			}

@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalBindlessDescriptors.cpp: Metal RHI bindless descriptor manager implementation.
+=============================================================================*/
+
 #include "MetalBindlessDescriptors.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
@@ -9,8 +13,10 @@
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 
 #include "MetalDevice.h"
-#include "MetalCommandEncoder.h"
+#include "Metal3CommandEncoder.h"
+#include "Metal4CommandEncoder.h"
 #include "MetalDynamicRHI.h"
+#include "Shaders/Types/MetalComputeShader.h"
 
 int32 GBindlessResourceDescriptorHeapCount = 768 * 1024;
 static FAutoConsoleVariableRef CVarBindlessResourceDescriptorHeapCount(
@@ -178,18 +184,6 @@ void FMetalDescriptorHeap::UpdateDescriptorImmediately(FRHIDescriptorHandle Desc
 	GetDescriptorMemory()[DescriptorIndex] = DescriptorData;
 }
 
-void FMetalDescriptorHeap::BindToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex)
-{
-	FRHIDescriptorAllocatorRange AllocatedRange(0, 0);
-	if (Manager && Manager->GetAllocatedRange(AllocatedRange))
-	{
-		uint32 DescriptorCount = AllocatedRange.Last;
-		const uint64 HeapSize = DescriptorCount * sizeof(IRDescriptorTableEntry);
-		
-		Encoder->SetShaderBuffer(FunctionType, ResourceHeap->GetCurrentBuffer(), 0, HeapSize, BindIndex, MTL::ResourceUsageRead);
-	}
-}
-
 FMetalBindlessDescriptorManager::FMetalBindlessDescriptorManager(FMetalDevice& MetalDevice)
 	: Device(MetalDevice)
 	, StandardResources(Device, ERHIDescriptorTypeMask::Standard)
@@ -304,10 +298,10 @@ void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHIC
 	UpdateDescriptor(RHICmdList, DescriptorHandle, Descriptor, UpdateType);
 }
 
-void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType)
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType)
 {
-	IRDescriptorTableEntry Descriptor = CreateDescriptor(Resource);
-	
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Texture);
+
 	if (Context && UpdateType != EMetalDescriptorUpdateType::Immediate)
 	{
 		check(GIsRHIInitialized);
@@ -319,7 +313,23 @@ void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* 
 	}
 }
 
-void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates)
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType)
+{
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Resource);
+
+	if (Context && UpdateType != EMetalDescriptorUpdateType::Immediate)
+	{
+		check(GIsRHIInitialized);
+		Context->EnqueueDescriptorUpdate(DescriptorHandle, Descriptor);
+	}
+	else
+	{
+		StandardResources.UpdateDescriptorImmediately(DescriptorHandle, Descriptor);
+	}
+}
+
+template<typename TEnc>
+void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, TEnc& Encoder, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates)
 {
 	const uint32_t NumDescriptors = PendingDescriptorUpdates.Num();
 	
@@ -346,11 +356,11 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 	FMemory::Memcpy(DescriptorIndiciesBuffer->Contents(), PendingDescriptorUpdates.Indices.GetData(), NumDescriptors * sizeof(uint32));
 	
 	// Create descriptor handles and bind buffers to descriptor heap
-	FRHIDescriptorHandle DescriptorEntriesHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CreateDescriptor(DescriptorEntriesBuffer.Get()));
-	FRHIDescriptorHandle DescriptorIndicesHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CreateDescriptor(DescriptorIndiciesBuffer.Get()));
+	FRHIDescriptorHandle DescriptorEntriesHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CreateDescriptor(DescriptorEntriesBuffer.GetReference()));
+	FRHIDescriptorHandle DescriptorIndicesHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CreateDescriptor(DescriptorIndiciesBuffer.GetReference()));
 	
 	FMetalRHIBuffer* DestBuffer = StandardResources.GetHeap();
-	FRHIDescriptorHandle DestBufferHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferUAV, CreateDescriptor(DestBuffer->GetCurrentBuffer().Get()));
+	FRHIDescriptorHandle DestBufferHandle = Heap->AllocateDescriptor(ERHIDescriptorType::BufferUAV, CreateDescriptor(DestBuffer->GetCurrentBuffer().GetReference()));
 
 	// Create a temporary uniform buffer
 	uint32* UBDataPtr = reinterpret_cast<uint32*>(FMemory::Malloc(4 * sizeof(uint32)));
@@ -370,15 +380,65 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 
 	Context.GetStateCache().SetOverriddenDescriptorHeap(Heap);
 
-	FMetalBufferPtr NullBuffer;
-	Context.GetStateCache().IRBindPackedUniforms(EMetalShaderStages::Compute, 0, (const uint8*)UBDataPtr, 16, NullBuffer);
+	Context.GetStateCache().IRBindPackedUniforms(EMetalShaderStages::Compute, 0, (const uint8*)UBDataPtr, 16);
 	Context.GetStateCache().GetShaderParameters(EMetalShaderStages::Compute).MarkAllDirty();
 
-	Context.RHIDispatchComputeShader(1, 1, 1);
-	
-	// Insert a compute memory barrier after this write for subsequent compute shader reads of bindless heap
-	Context.InsertComputeMemoryBarrier();
-	
+	// Perform the descriptor update dispatch directly (not through RHIDispatchComputeShader)
+	// to have full control over barrier handling. We must not consume barriers that were
+	// set up for the user's subsequent draw/dispatch operations.
+	{
+		Context.BeginComputeEncoder();
+		check(Encoder.IsComputeCommandEncoderActive());
+
+		// Commit compute resources (same as PrepareToDispatch but without StateCache state pollution)
+		Context.GetStateCache().CommitComputeResources(&Encoder);
+
+		// Unconditionally set PSO — bypass StateCache dedup guard since this is an internal dispatch
+		// on a potentially-reused encoder where the PSO must always be explicitly set.
+		// Reusing encoders can cause the PreviousComputeShader dedup guard to incorrectly skip the PSO.
+		FMetalShaderPipelinePtr Pipeline = Context.GetStateCache().GetComputeShader()->GetPipeline();
+		check(Pipeline);
+		Encoder.SetComputePipelineState(Pipeline);
+
+		TRefCountPtr<FMetalComputeShader> DispatchShader = Context.GetStateCache().GetComputeShader();
+		check(DispatchShader);
+
+		MTL::Size ThreadgroupCounts = MTL::Size(DispatchShader->NumThreadsX, DispatchShader->NumThreadsY, DispatchShader->NumThreadsZ);
+		MTL::Size Threadgroups = MTL::Size(1, 1, 1);
+
+		if constexpr (TEnc::bIsMetal4)
+		{
+			// On Metal 4, MTL4ComputeCommandEncoder runs all commands concurrently by default.
+			// We need an intra-pass barrier
+			MTL4::ComputeCommandEncoder* MTL4Encoder = reinterpret_cast<MTL4::ComputeCommandEncoder*>(Encoder.GetComputeCommandEncoder());
+			check(MTL4Encoder);
+
+			MTL4Encoder->barrierAfterEncoderStages(
+				MTL::StageDispatch | MTL::StageBlit, // afterEncoderStages:  what already ran (the producer)
+				MTL::StageDispatch,                  // beforeEncoderStages: our dispatch must wait (the consumer)
+				MTL4::VisibilityOptionDevice);
+
+			Encoder.CommitArgumentTables();
+			MTL4Encoder->dispatchThreadgroups(Threadgroups, ThreadgroupCounts);
+
+			MTL4Encoder->barrierAfterEncoderStages(
+				MTL::StageDispatch,                  // afterEncoderStages:  our dispatch (the producer)
+				MTL::StageDispatch | MTL::StageBlit, // beforeEncoderStages: everything after must wait (the consumer)
+				MTL4::VisibilityOptionDevice);
+
+			Encoder.EmitProducerBarrier(MTL::StageDispatch, MTL::StageAll, /*bResourceAlias=*/false);
+		}
+		else
+		{
+			Encoder.GetComputeCommandEncoder()->dispatchThreadgroups(Threadgroups, ThreadgroupCounts);
+
+			// Metal 3: memory barrier to ensure descriptor heap writes are visible to subsequent work
+			Encoder.GetComputeCommandEncoder()->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
+		}
+
+		Context.EndComputeEncoder();
+	}
+
 	Context.GetStateCache().SetOverriddenDescriptorHeap(nullptr);
 
 	FMetalDynamicRHI::Get().DeferredDelete([DescriptorEntriesBuffer, DescriptorIndiciesBuffer, Heap, UBDataPtr]()
@@ -388,10 +448,7 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 	});
 }
 
-void FMetalBindlessDescriptorManager::BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency)
-{
-	StandardResources.BindToEncoder(Encoder, FunctionType, kIRStandardHeapBindPoint);
-	SamplerResources.BindToEncoder(Encoder, FunctionType, kIRSamplerHeapBindPoint);
-}
+template void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates<FMetal3CommandEncoder>(FMetalRHICommandContext&, FMetal3CommandEncoder&, const FMetalPendingDescriptorUpdates&);
+template void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates<FMetal4CommandEncoder>(FMetalRHICommandContext&, FMetal4CommandEncoder&, const FMetalPendingDescriptorUpdates&);
 
 #endif //PLATFORM_SUPPORTS_BINDLESS_RENDERING

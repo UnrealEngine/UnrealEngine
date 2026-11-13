@@ -19,13 +19,13 @@
 #ifndef IRVERSION_H
 #define IRVERSION_H
 
-#define IR_VERSION_MAJOR 3
-#define IR_VERSION_MINOR 1
+#define IR_VERSION_MAJOR 4
+#define IR_VERSION_MINOR 0
 #define IR_VERSION_PATCH 1
 
 #define IR_SUPPORTS_VERSION(major, minor, patch) \
-	((major < IR_VERSION_MAJOR) || \
-	(major == IR_VERSION_MAJOR && minor < IR_VERSION_MINOR) || \
-	(major == IR_VERSION_MAJOR && minor == IR_VERSION_MINOR && patch <= IR_VERSION_PATCH))
+    ((major < IR_VERSION_MAJOR) || \
+    (major == IR_VERSION_MAJOR && minor < IR_VERSION_MINOR) || \
+    (major == IR_VERSION_MAJOR && minor == IR_VERSION_MINOR && patch <= IR_VERSION_PATCH))
 
 #endif // IRVERSION_H

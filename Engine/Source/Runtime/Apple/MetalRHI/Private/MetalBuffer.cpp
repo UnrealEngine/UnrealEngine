@@ -1,15 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalBuffer.cpp: Metal RHI buffer and heap allocation implementation.
+=============================================================================*/
+
 #include "MetalBuffer.h"
 #include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalCommandQueue.h"
 #include "MetalDevice.h"
 #include "MetalLLM.h"
+#include "MetalPoolAllocator.h"
 #include "MetalProfiler.h"
 #include "MetalRHIPrivate.h"
 #include "MetalDynamicRHI.h"
 #include "Templates/AlignmentTemplates.h"
+#include "Logging/StructuredLog.h"
 #include <objc/runtime.h>
 
 DECLARE_MEMORY_STAT(TEXT("Used Device Buffer Memory"), STAT_MetalDeviceBufferMemory, STATGROUP_MetalRHI);
@@ -42,6 +48,14 @@ static FAutoConsoleVariableRef CVarMetalMaxBucketSize(
 	GMetalMaxBucketSize,
 	TEXT("Set the Max Bucket Size for the Pooled Buffer. (Default: 33547255)"));
 
+static int32 GMetalStandaloneRenderTargets = 1;
+static FAutoConsoleVariableRef CVarMetalStandaloneRenderTargets(
+	TEXT("rhi.Metal.PoolAllocator.StandaloneRenderTargets"),
+	GMetalStandaloneRenderTargets,
+	TEXT("Allocate render target and depth-stencil textures standalone instead of placing them in texture pools, matching D3D12's committed RT/DS textures.\n")
+	TEXT("Pooled render targets cannot be defragmented by default, so a single long-lived one pins its 64MB pool.\n")
+	TEXT("Only affects textures created after a change. (Default: 1)"));
+
 #if METAL_DEBUG_OPTIONS
 extern int32 GMetalBufferScribble;
 #endif
@@ -50,16 +64,19 @@ extern int32 GMetalResourcePurgeOnDelete;
 
 FMetalBuffer::~FMetalBuffer()
 {
-    Release();
+    FreeResource();
 }
 
 FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, FreePolicy InFreePolicy)
 : Buffer(Handle)
 , Allocator(nullptr)
 , SubRange(0, Handle->length())
+, GPUAddress(0)
 , OnFreePolicy(InFreePolicy)
 {
-	if(OnFreePolicy == FreePolicy::Owner)
+	// Heap-placed buffers are accounted for by their heap (see LogAllocHeap); logging them here too
+	// would double-count them in the Platform tracker.
+	if(OnFreePolicy == FreePolicy::Owner && Handle->heap() == nullptr)
 	{
 		INC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
 		MetalLLM::LogAllocBufferNative(Buffer);
@@ -70,11 +87,22 @@ FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAll
 : Buffer(Handle)
 , Allocator(InAllocator)
 , SubRange(Range)
+, GPUAddress(0)
 , OnFreePolicy(FreePolicy::BufferAllocator)
 {
 }
 
-void FMetalBuffer::Release()
+FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator, uint64_t InGPUAddress)
+: Buffer(Handle)
+, Allocator(InAllocator)
+, SubRange(Range)
+, GPUAddress(InGPUAddress)
+, OnFreePolicy(FreePolicy::BufferAllocator)
+{
+	checkSlow(InGPUAddress == Handle->gpuAddress() + Range.location);
+}
+
+void FMetalBuffer::FreeResource()
 {
     check(!GIsRHIInitialized || (OnFreePolicy != FreePolicy::Owner || bMarkedDeleted));
     
@@ -86,10 +114,12 @@ void FMetalBuffer::Release()
 	}
 	else if(OnFreePolicy == FreePolicy::Owner)
 	{
-		MetalLLM::LogFreeBufferNative(Buffer);
-		
-		DEC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
-		if (GMetalResourcePurgeOnDelete)
+		if (!Buffer->heap())
+		{
+			MetalLLM::LogFreeBufferNative(Buffer);
+			DEC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
+		}
+		if (GMetalResourcePurgeOnDelete && !Buffer->heap())
 		{
 			Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
 		}
@@ -104,14 +134,11 @@ FMetalSubBufferHeap::FMetalSubBufferHeap(FMetalDevice& MetalDevice, NS::UInteger
 , MinAlign(Alignment)
 , UsedSize(0)
 {
-	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
+	Options = (MTL::ResourceOptions)FMetalCommandQueueBase::GetCompatibleResourceOptions(Options);
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	NS::UInteger FullSize = Align(Size, Alignment);
 	
 	MTL::StorageMode Storage = (MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
-#if PLATFORM_MAC
-	check(Storage != MTL::StorageModeManaged /* Managed memory cannot be safely suballocated! When you overwrite existing data the GPU buffer is immediately disposed of! */);
-#endif
 
 	if (bSupportsHeaps && Storage == MTL::StorageModePrivate)
 	{
@@ -122,6 +149,10 @@ FMetalSubBufferHeap::FMetalSubBufferHeap(FMetalDevice& MetalDevice, NS::UInteger
 		Desc->setStorageMode(Storage);
 		ParentHeap = NS::TransferPtr(Device.GetDevice()->newHeap(Desc));
         Desc->release();
+		
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.AddResidencyDeferred(ParentHeap.get());
+
 		check(ParentHeap);
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocHeap(ParentHeap.get());
@@ -139,7 +170,7 @@ FMetalSubBufferHeap::FMetalSubBufferHeap(FMetalDevice& MetalDevice, NS::UInteger
 	}
 	INC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, FullSize);
 	INC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, FullSize);
-	
+
 }
 
 FMetalSubBufferHeap::~FMetalSubBufferHeap()
@@ -148,6 +179,9 @@ FMetalSubBufferHeap::~FMetalSubBufferHeap()
 	{
 		DEC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, ParentHeap->size());
 		DEC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, ParentHeap->size());
+
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.RemoveResidencyDeferred(ParentHeap.get());
 	}
 	else
 	{
@@ -491,166 +525,6 @@ MTL::PurgeableState FMetalSubBufferHeap::SetPurgeableState(MTL::PurgeableState s
 	}
 }
 
-#pragma mark --
-
-FMetalSubBufferLinear::FMetalSubBufferLinear(FMetalDevice& MetalDevice, NS::UInteger Size, NS::UInteger Alignment, MTL::ResourceOptions Options, FCriticalSection& InPoolMutex)
-: Device(MetalDevice)
-, PoolMutex(InPoolMutex)
-, MinAlign(Alignment)
-, WriteHead(0)
-, UsedSize(0)
-, FreedSize(0)
-{
-	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
-	NS::UInteger FullSize = Align(Size, Alignment);
-	
-	MTL::StorageMode Storage = (MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
-	
-    ParentBuffer = Device.GetDevice()->newBuffer(FullSize, Options);
-    
-	check(ParentBuffer);
-	check(ParentBuffer->length() >= FullSize);
-    
-#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
-	MetalLLM::LogAllocBufferNative(ParentBuffer);
-#endif
-    
-	INC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, FullSize);
-	INC_MEMORY_STAT_BY(STAT_MetalLinearBufferUnusedMemory, FullSize);
-}
-
-FMetalSubBufferLinear::~FMetalSubBufferLinear()
-{
-	DEC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, ParentBuffer->length());
-	DEC_MEMORY_STAT_BY(STAT_MetalLinearBufferUnusedMemory, ParentBuffer->length());
-	
-	if(ParentBuffer)
-	{
-		MetalLLM::LogFreeBufferNative(ParentBuffer);
-		
-		if (GMetalResourcePurgeOnDelete)
-		{
-			ParentBuffer->setPurgeableState(MTL::PurgeableStateEmpty);
-		}
-		ParentBuffer->release();
-		ParentBuffer = nullptr;
-	}
-}
-
-void FMetalSubBufferLinear::FreeRange(NS::Range const& Range)
-{
-#if METAL_DEBUG_OPTIONS
-	if (GIsRHIInitialized)
-	{
-        assert(Range.location < ParentBuffer->length());
-        assert(Range.length && (Range.location + Range.length) <= ParentBuffer->length());
-        
-		Device.ValidateIsInactiveBuffer(ParentBuffer, Range);
-	}
-#endif
-	
-	FScopeLock Lock(&PoolMutex);
-	{
-		FreedSize += Range.length;
-		INC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, Range.length);
-		INC_MEMORY_STAT_BY(STAT_MetalLinearBufferUnusedMemory, Range.length);
-		DEC_MEMORY_STAT_BY(STAT_MetalLinearBufferMemory, Range.length);
-		if (FreedSize == UsedSize)
-		{
-			UsedSize = 0;
-			FreedSize = 0;
-			WriteHead = 0;
-		}
-	}
-}
-
-void FMetalSubBufferLinear::ReleaseBuffer(FMetalBuffer* Buffer)
-{
-	FreeRange(Buffer->GetRange());
-}
-
-NS::String* FMetalSubBufferLinear::GetLabel() const
-{
-	return ParentBuffer->label();
-}
-
-MTL::Device* FMetalSubBufferLinear::GetDevice() const
-{
-	return ParentBuffer->device();
-}
-
-MTL::StorageMode FMetalSubBufferLinear::GetStorageMode() const
-{
-	return ParentBuffer->storageMode();
-}
-
-MTL::CPUCacheMode FMetalSubBufferLinear::GetCpuCacheMode() const
-{
-	return ParentBuffer->cpuCacheMode();
-}
-
-NS::UInteger FMetalSubBufferLinear::GetSize() const
-{
-	return ParentBuffer->length();
-}
-
-NS::UInteger FMetalSubBufferLinear::GetUsedSize() const
-{
-	return UsedSize;
-}
-
-void FMetalSubBufferLinear::SetLabel(const NS::String* label)
-{
-	ParentBuffer->setLabel(label);
-}
-
-bool FMetalSubBufferLinear::CanAllocateSize(NS::UInteger Size) const
-{
-	if (WriteHead < GetSize())
-	{
-		NS::UInteger Alignment = FMath::Max(NS::UInteger(MinAlign), NS::UInteger(Size & ~(Size - 1llu)));
-		NS::UInteger NewWriteHead = Align(WriteHead, Alignment);
-		return (GetSize() - NewWriteHead) > Size;
-	}
-	else
-	{
-		return 0;
-	}
-}
-
-FMetalBufferPtr FMetalSubBufferLinear::NewBuffer(NS::UInteger length)
-{
-	FScopeLock Lock(&PoolMutex);
-	NS::UInteger Alignment = FMath::Max(NS::UInteger(MinAlign), NS::UInteger(length & ~(length - 1llu)));
-	NS::UInteger Size = Align(length, Alignment);
-	NS::UInteger NewWriteHead = Align(WriteHead, Alignment);
-	
-	FMetalBufferPtr Result = nullptr;
-	if ((GetSize() - NewWriteHead) > Size)
-	{
-		NS::Range Range(NewWriteHead, Size);
-		DEC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, Range.length);
-		DEC_MEMORY_STAT_BY(STAT_MetalLinearBufferUnusedMemory, Range.length);
-		INC_MEMORY_STAT_BY(STAT_MetalLinearBufferMemory, Range.length);
-        
-        assert(Range.Location < ParentBuffer->getLength());
-        assert(Range.Length && (Range.Location + Range.length) <= ParentBuffer->getLength());
-        
-        Result = FMetalBufferPtr(new FMetalBuffer(ParentBuffer, Range, this));
-		UsedSize += Size;
-		WriteHead = NewWriteHead + Size;
-	}
-	
-	return Result;
-}
-
-MTL::PurgeableState FMetalSubBufferLinear::SetPurgeableState(MTL::PurgeableState state)
-{
-	return ParentBuffer->setPurgeableState(state);
-}
-
-#pragma mark --
-
 FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::UInteger Size, NS::UInteger ChunkSize, MTL::ResourceOptions Options)
 : Device(MetalDevice)
 , MinAlign(ChunkSize)
@@ -658,7 +532,7 @@ FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::
 , OutstandingAllocs(0)
 , UsedSize(0)
 {
-	Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
+	Options = (MTL::ResourceOptions)FMetalCommandQueueBase::GetCompatibleResourceOptions(Options);
     static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
     MTL::StorageMode Storage = (MTL::StorageMode)((Options & MTL::ResourceStorageModeMask) >> MTL::ResourceStorageModeShift);
     if (PLATFORM_IOS && bSupportsHeaps && Storage == MTL::StorageModePrivate)
@@ -668,9 +542,6 @@ FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::
     
     NS::UInteger FullSize = Align(Size, MinAlign);
 	
-#if PLATFORM_MAC
-	check(Storage != MTL::StorageModeManaged /* Managed memory cannot be safely suballocated! When you overwrite existing data the GPU buffer is immediately disposed of! */);
-#endif
 
 	if (bSupportsHeaps && Storage == MTL::StorageModePrivate)
 	{
@@ -681,8 +552,11 @@ FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::
 		Desc->setStorageMode(Storage);
 		ParentHeap = NS::TransferPtr(Device.GetDevice()->newHeap(Desc));
         Desc->release();
+		
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.AddResidencyDeferred(ParentHeap.get());
+
 		check(ParentHeap);
-		//METAL_FATAL_ASSERT(ParentHeap, TEXT("Failed to create heap of size %u and resource options %u"), Size, (uint32)Options);
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocHeap(ParentHeap.get());
 #endif
@@ -692,11 +566,10 @@ FMetalSubBufferMagazine::FMetalSubBufferMagazine(FMetalDevice& MetalDevice, NS::
         ParentBuffer = Device.GetDevice()->newBuffer(FullSize, Options);
 		check(ParentBuffer);
 		check(ParentBuffer->length() >= FullSize);
-		//METAL_FATAL_ASSERT(ParentBuffer, TEXT("Failed to create heap of size %u and resource options %u"), Size, (uint32)Options);
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocBufferNative(ParentBuffer);
 #endif
-		
+
 		INC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, FullSize);
 		INC_MEMORY_STAT_BY(STAT_MetalMagazineBufferUnusedMemory, FullSize);
         uint32 BlockCount = FullSize / ChunkSize;
@@ -710,6 +583,9 @@ FMetalSubBufferMagazine::~FMetalSubBufferMagazine()
 	{
 		DEC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, ParentHeap->size());
 		DEC_MEMORY_STAT_BY(STAT_MetalMagazineBufferUnusedMemory, ParentHeap->size());
+
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.RemoveResidencyDeferred(ParentHeap.get());
 	}
 	else
 	{
@@ -966,7 +842,7 @@ FMetalSubBufferRing::FMetalSubBufferRing(FMetalDevice& MetalDevice, NS::UInteger
 	}
 	else
 	{
-		Options = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(Options);
+		Options = (MTL::ResourceOptions)FMetalCommandQueueBase::GetCompatibleResourceOptions(Options);
 	}
 #if !defined(WITH_IOS_SIMULATOR) || !WITH_IOS_SIMULATOR
 	check(Storage != MTL::StorageModePrivate /* Private memory requires command-buffers and encoders to properly marshal! */);
@@ -1028,16 +904,6 @@ FMetalBufferPtr FMetalSubBufferRing::NewBuffer(NS::UInteger Size, uint32 Alignme
 			WriteHead += FullSize;
 			return NewBuffer;
 		}
-#if PLATFORM_MAC
-		else if (Storage == MTL::StorageModeManaged)
-		{
-			Submit();
-            RingBufferRef = MakeShared<FMetalRingBufferRef, ESPMode::ThreadSafe>(Device, Device.GetResourceHeap().CreateBuffer(BufferSize, MinAlign, BUF_Dynamic, Options, true));
-			WriteHead = 0;
-			CommitHead = 0;
-			SubmitHead = 0;
-		}
-#endif
 		else
 		{
 			WriteHead = 0;
@@ -1067,7 +933,6 @@ FMetalBufferPtr FMetalSubBufferRing::NewBuffer(NS::UInteger Size, uint32 Alignme
 		FMemory::Memset(((uint8*)NewBuffer->Contents()), 0x0, FullSize);
 		
 		WriteHead += FullSize;
-		// NewBuffer.MarkSingleUse();
 		return NewBuffer;
 	}
 }
@@ -1107,15 +972,6 @@ void FMetalSubBufferRing::Submit()
 {
 	if (RingBufferRef.IsValid() && WriteHead != SubmitHead)
 	{
-#if PLATFORM_MAC
-		if (Storage == MTL::StorageModeManaged)
-		{
-			check(SubmitHead < WriteHead);
-			NS::Range ModifiedRange(SubmitHead, Align(WriteHead - SubmitHead, MinAlign));
-            RingBufferRef->GetMTLBuffer()->didModifyRange(ModifiedRange);
-		}
-#endif
-
 		SubmitHead = WriteHead;
 	}
 }
@@ -1124,9 +980,6 @@ void FMetalSubBufferRing::Commit(FMetalCommandBuffer* CmdBuf)
 {
 	if (RingBufferRef.IsValid() && WriteHead != CommitHead)
 	{
-#if PLATFORM_MAC
-		check(Storage != MTL::StorageModeManaged || CommitHead < WriteHead);
-#endif
 		Submit();
 		
 		NS::UInteger BytesWritten = 0;
@@ -1151,8 +1004,8 @@ void FMetalSubBufferRing::Commit(FMetalCommandBuffer* CmdBuf)
 		CommitHead = WriteHead;
 		
 		TArray<NS::Range> Ranges = MoveTemp(AllocatedRanges);
-		
-		MTL::HandlerFunction Handler = [CmdBufferRingBuffer, CommitOffset, WriteOffset, Ranges](MTL::CommandBuffer* InBuffer)
+
+		CmdBuf->AddCompletedHandler([CmdBufferRingBuffer, CommitOffset, WriteOffset, Ranges](FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error*)
 		{
 #if METAL_DEBUG_OPTIONS
 			if (GMetalBufferScribble && CommitOffset != WriteOffset)
@@ -1170,8 +1023,7 @@ void FMetalSubBufferRing::Commit(FMetalCommandBuffer* CmdBuf)
 			}
 #endif
 			CmdBufferRingBuffer->SetLastRead(WriteOffset);
-		};
-		CmdBuf->GetMTLCmdBuffer()->addCompletedHandler(Handler);
+		});
 	}
 }
 
@@ -1219,7 +1071,7 @@ MTL::Buffer* FMetalBufferPoolPolicyData::CreateResource(FRHICommandListBase&, Cr
 	
 	NS::UInteger CpuCacheMode = (NS::UInteger)Args.CpuCacheMode << MTL::ResourceCpuCacheModeShift;
 	NS::UInteger StorageMode = (NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift;
-	MTL::ResourceOptions ResourceOptions = FMetalCommandQueue::GetCompatibleResourceOptions(MTL::ResourceOptions(CpuCacheMode | StorageMode | MTL::ResourceHazardTrackingModeUntracked));
+	MTL::ResourceOptions ResourceOptions = FMetalCommandQueueBase::GetCompatibleResourceOptions(MTL::ResourceOptions(CpuCacheMode | StorageMode | MTL::ResourceHazardTrackingModeUntracked));
 	
 	MTL::Buffer* NewBuf = Args.Device->GetDevice()->newBuffer(BufferSize, ResourceOptions);
 
@@ -1376,9 +1228,28 @@ FMetalResourceHeap::~FMetalResourceHeap()
 	Compact(true);
 }
 
-void FMetalResourceHeap::Init(FMetalCommandQueue& InQueue)
+void FMetalResourceHeap::Init(FMetalCommandQueueBase& InQueue)
 {
 	Queue = &InQueue;
+
+	const bool bPoolsSupported = Device.SupportsFeature(EMetalFeaturesHeaps);
+	if (MetalUsePoolAllocator() && bPoolsSupported)
+	{
+		PoolAllocators.Reserve(GMetalPoolConfigs.Num());
+		for (const FMetalPoolConfig& Config : GMetalPoolConfigs)
+		{
+			if (MetalPoolConfigSupportedOnDevice(Device, Config))
+			{
+				PoolAllocators.Emplace(MakeUnique<FMetalPoolAllocator>(Device, Config));
+			}
+		}
+
+		bPoolingEnabled = true;
+	}
+
+	bInitialized = true;
+
+	UE_LOGFMT(LogMetal, Display, "FMetalResourceHeap::Init built {NumInstances} pool allocator instance(s)", PoolAllocators.Num());
 }
 
 uint32 FMetalResourceHeap::GetMagazineIndex(uint32 Size)
@@ -1500,6 +1371,10 @@ MTLHeapPtr FMetalResourceHeap::GetTextureHeap(MTL::TextureDescriptor* Desc, MTL:
 				HeapDesc->setCpuCacheMode(Desc->cpuCacheMode());
 				Result = NS::TransferPtr(Device.GetDevice()->newHeap(HeapDesc));
                 HeapDesc->release();
+				
+				FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+				CommandQueue.AddResidencyDeferred(Result.get());
+
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 				MetalLLM::LogAllocHeap(Result.get());
 #endif
@@ -1590,7 +1465,7 @@ void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 	auto BlockIt = InUseResources[ResourceAllocationHandle];
 	MemoryBlock& AllocatedBlock = *BlockIt;
 	check(AllocatedBlock.Resource != nullptr);
-	// AllocatedBlock.Resource->release(); // Will be released once the resource dtor is called (otherwise we may end up double-releasing).
+	
 	AllocatedBlock.Resource = nullptr;
 	{
 		FScopeLock InUseFreeListScopeLock(&InUseResourcesCS);
@@ -1599,6 +1474,8 @@ void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 
 	auto& FreeList = FreeLists[AllocatedBlock.Options];
 	auto& UsedList = UsedLists[AllocatedBlock.Options];
+	// Captured before any merge: AllocatedBlock's node may be removed by coalescing below.
+	uint64& MaxBlockSizeHint = FreeListMaxBlockSizeHint.FindOrAdd(AllocatedBlock.Options);
 
 	// Find where this block should be placed in the list
 	TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator NextBlockIt(FreeList->GetHead());
@@ -1672,10 +1549,21 @@ void FMetalResourceHeap::FreeBlock(const uint32 ResourceAllocationHandle)
 	
 	// If heap is completely deallocated then remove it
 	MemoryBlock& CurrentBlock = *BlockIt;
-	
+
+	// Grow the largest-free-block hint with the (possibly coalesced) block we just freed.
+	MaxBlockSizeHint = FMath::Max(MaxBlockSizeHint, (uint64)CurrentBlock.Size);
+
 	if(CurrentBlock.Size == CurrentBlock.Heap->size())
 	{
-		FMetalDynamicRHI::Get().DeferredDelete([HeapPtr = CurrentBlock.Heap](){});
+		FMetalDynamicRHI::Get().DeferredDelete([InDevice = &Device, HeapPtr = CurrentBlock.Heap]()
+		{
+			FMetalCommandQueueBase& CommandQueue = InDevice->GetCommandQueue(EMetalQueueType::Direct);
+			CommandQueue.RemoveResidencyDeferred(HeapPtr.get());
+		});
+
+		DEC_MEMORY_STAT_BY(STAT_MetalHeapBufferMemory, CurrentBlock.Size);
+		DEC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, CurrentBlock.Size);
+
 		CurrentBlock.Heap = nullptr;
 		FreeList->RemoveNode(BlockIt.GetNode(), false);
 	}
@@ -1694,38 +1582,41 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 
 	auto& FreeList = FreeLists[Options];
 	auto& UsedList = UsedLists[Options];
+	uint64& MaxBlockSizeHint = FreeListMaxBlockSizeHint.FindOrAdd(Options);
 
-	// Look for the first existing block with enough space
-	if (!FreeList->IsEmpty())
+	using FListNode = TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TDoubleLinkedListNode;
+	FListNode* FoundNode = nullptr;
+
+	// First-fit scan, but only when a block could plausibly fit. MaxBlockSizeHint is an upper bound on
+	// the largest free block, so Size > hint proves nothing fits and we skip straight to growing.
+	if (!FreeList->IsEmpty() && Size <= MaxBlockSizeHint)
 	{
+		uint64 MaxSeen = 0;
 		for (TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator It(FreeList->GetHead()); It; ++It)
 		{
 			FMetalResourceHeap::MemoryBlock& Block = *It;
 			check(Block.Resource == nil);
 
-			uint64 AlignedOffset = Align(Block.Offset, Alignment);
-			uint64 WastedSpace = AlignedOffset - Block.Offset;
+			MaxSeen = FMath::Max(MaxSeen, (uint64)Block.Size);
 
+			const uint64 AlignedOffset = Align(Block.Offset, Alignment);
+			const uint64 WastedSpace = AlignedOffset - Block.Offset;
 			if (Block.Size >= (Size + WastedSpace))
 			{
-				// If the block doesn't fit perfectly we need to split
-				if (Block.Size > Size)
-				{
-					auto MidIt = SplitBlock(*FreeList, It, AlignedOffset, Size);
-					It = MidIt;
-				}
-
-				// Transfert node from free to used list
-				FreeList->RemoveNode(It.GetNode(), false);
-				UsedList->AddHead(It.GetNode());
-
-				DEC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, (*It).Size);
-				
-				return It;
+				FoundNode = It.GetNode();
+				break;
 			}
 		}
+
+		// A full scan with no fit observed every block, so refresh the hint to the exact maximum.
+		if (!FoundNode)
+		{
+			MaxBlockSizeHint = MaxSeen;
+		}
 	}
-	
+
+	// No reusable block: grow by one heap and carve from it directly (no rescan of the fragments).
+	if (!FoundNode)
 	{
 		uint64 NewBlockSize = FMath::Max(Size, METALHEAP_DEFAULT_BLOCKSIZE);
 
@@ -1738,10 +1629,15 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 		HeapDesc->setStorageMode(StorageMode);
 		HeapDesc->setCpuCacheMode(CpuMode);
 		HeapDesc->setType(MTL::HeapTypePlacement);
-		HeapDesc->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
+		HeapDesc->setHazardTrackingMode(Device.IsMetal4Device() ?
+										MTL::HazardTrackingModeUntracked :
+										MTL::HazardTrackingModeTracked);
 
 		MTLHeapPtr BlockHeap = NS::TransferPtr(Device.GetDevice()->newHeap(HeapDesc));
 		HeapDesc->release();
+
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.AddResidencyDeferred(BlockHeap.get());
 
 		MemoryBlock NewBlock;
 		NewBlock.Heap = BlockHeap;
@@ -1751,20 +1647,213 @@ TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FMetalResourceHeap
 		NewBlock.Options = Options;
 
 		FreeList->AddTail(NewBlock);
-		
+		MaxBlockSizeHint = FMath::Max(MaxBlockSizeHint, (uint64)NewBlock.Size);
+
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		MetalLLM::LogAllocHeap(BlockHeap.get());
 #endif
-		INC_MEMORY_STAT_BY(STAT_MetalHeapBufferMemory, NewBlockSize);
-		INC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, NewBlockSize);
 
-		// Try again, but this time a fitting block will be immediately available at the front of the list
-		return FindOrAllocateBlock(Size, Alignment, Options);
+		INC_MEMORY_STAT_BY(STAT_MetalHeapBufferMemory, NewBlock.Size);
+		INC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, NewBlock.Size);
+
+		// The freshly grown block is at the tail and is guaranteed large enough.
+		FoundNode = FreeList->GetTail();
+	}
+
+	// Common allocate path, shared by the scan-hit and grow cases.
+	TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>::TIterator FoundIt(FoundNode);
+	{
+		FMetalResourceHeap::MemoryBlock& Block = *FoundIt;
+		const uint64 AlignedOffset = Align(Block.Offset, Alignment);
+
+		// If the block doesn't fit perfectly we need to split (also carves off any alignment pad).
+		if (Block.Size > Size)
+		{
+			FoundIt = SplitBlock(*FreeList, FoundIt, AlignedOffset, Size);
+		}
+
+		// Transfer node from free to used list.
+		FreeList->RemoveNode(FoundIt.GetNode(), false);
+		UsedList->AddHead(FoundIt.GetNode());
+
+		DEC_MEMORY_STAT_BY(STAT_MetalHeapBufferUnusedMemory, (*FoundIt).Size);
+
+		return FoundIt;
 	}
 }
 
-FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique)
+FMetalPoolAllocator* FMetalResourceHeap::FindPoolAllocator(EMetalMemoryClass InClass, ERHIPoolResourceTypes InType,
+	ERHIResourceAllocationStrategy InStrategy, uint32 InAlignment, bool bInAccelerationStructures) const
 {
+	for (const TUniquePtr<FMetalPoolAllocator>& Allocator : PoolAllocators)
+	{
+		if (Allocator->SupportsAllocation(InClass, InType, InStrategy, InAlignment, bInAccelerationStructures))
+		{
+			return Allocator.Get();
+		}
+	}
+
+	return nullptr;
+}
+
+// Residency removal can evict a resource even before it is deallocated, so it must wait for the GPU.
+// The retained pointer keeps the resource alive until the callback drops the last reference.
+template<typename TResource>
+static void MetalQueueStandaloneResidencyRemoval(FMetalDevice& InDevice, NS::SharedPtr<TResource> InResource)
+{
+	// The deferred-delete queue is no longer drained during shutdown; RHIBlockUntilGPUIdle() has
+	// already run by this point, so it's safe to enqueue the removal directly rather than wait for it.
+	if (!GIsMetalInitialized)
+	{
+		InDevice.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencyDeferred((MTL::Allocation*)InResource.get());
+		return;
+	}
+
+	FMetalDynamicRHI::Get().DeferredDelete([InDevicePtr = &InDevice, Retained = InResource]()
+	{
+		InDevicePtr->GetCommandQueue(EMetalQueueType::Direct).RemoveResidencyDeferred((MTL::Allocation*)Retained.get());
+	});
+}
+
+FMetalBufferPtr FMetalResourceHeap::CreateStandaloneBuffer(uint32 Size, MTL::ResourceOptions Options)
+{
+	NS::SharedPtr<MTL::Buffer> Buffer = NS::TransferPtr(Device.GetDevice()->newBuffer(Size, Options));
+	if (!Buffer)
+	{
+		return nullptr;
+	}
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogAllocBufferNative(Buffer.get());
+#endif
+
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred((MTL::Allocation*)Buffer.get());
+
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		StandaloneResources.Add(Buffer.get());
+	}
+
+	return FMetalBufferPtr(new FMetalBuffer(Buffer->retain(), NS::Range(0, Size), this));
+}
+
+MTLTexturePtr FMetalResourceHeap::CreateStandaloneTexture(MTL::TextureDescriptor* Desc)
+{
+	MTLTexturePtr Texture = NS::TransferPtr(Device.GetDevice()->newTexture(Desc));
+	if (!Texture)
+	{
+		return nullptr;
+	}
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogAllocTexture(Texture.get());
+#endif
+
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred((MTL::Allocation*)Texture.get());
+
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		StandaloneResources.Add(Texture.get());
+	}
+
+	return Texture;
+}
+
+bool FMetalResourceHeap::ReleaseStandaloneBuffer(MTL::Buffer* InBuffer)
+{
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		if (StandaloneResources.Remove(InBuffer) == 0)
+		{
+			return false;
+		}
+	}
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogFreeBufferNative(InBuffer);
+#endif
+
+	MetalQueueStandaloneResidencyRemoval(Device, NS::TransferPtr(InBuffer));
+	return true;
+}
+
+bool FMetalResourceHeap::ReleaseStandaloneTexture(MTL::Texture* InTexture)
+{
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		if (StandaloneResources.Remove(InTexture) == 0)
+		{
+			return false;
+		}
+	}
+
+#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
+	MetalLLM::LogFreeTexture(InTexture);
+#endif
+
+	MetalQueueStandaloneResidencyRemoval(Device, NS::RetainPtr(InTexture));
+	return true;
+}
+
+#if METAL_RHI_RAYTRACING
+MTLAccelerationStructurePtr FMetalResourceHeap::CreateStandaloneAccelerationStructure(uint32 Size)
+{
+	MTLAccelerationStructurePtr AccelerationStructure = NS::TransferPtr(Device.GetDevice()->newAccelerationStructure(Size));
+	if (!AccelerationStructure)
+	{
+		return nullptr;
+	}
+
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred((MTL::Allocation*)AccelerationStructure.get());
+
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		StandaloneResources.Add(AccelerationStructure.get());
+	}
+
+	return AccelerationStructure;
+}
+
+bool FMetalResourceHeap::ReleaseStandaloneAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure)
+{
+	{
+		FScopeLock ScopeLock(&InUseResourcesCS);
+		if (StandaloneResources.Remove(InAccelerationStructure) == 0)
+		{
+			return false;
+		}
+	}
+
+	MetalQueueStandaloneResidencyRemoval(Device, NS::RetainPtr(InAccelerationStructure));
+	return true;
+}
+#endif // METAL_RHI_RAYTRACING
+
+FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique, FRHIPoolResource* InOwner)
+{
+	check(bInitialized || !MetalUsePoolAllocator());
+
+	if (bPoolingEnabled)
+	{
+		// bForceUnique creates a standalone resource
+		if (!bForceUnique)
+		{
+			const EMetalMemoryClass MemoryClass = MetalMemoryClassForResourceOptions(Options);
+			const ERHIResourceAllocationStrategy Strategy = MetalBackingStrategyForBuffer(Flags, Alignment);
+
+			if (FMetalPoolAllocator* Allocator = FindPoolAllocator(MemoryClass, ERHIPoolResourceTypes::Buffers, Strategy, Alignment))
+			{
+				if (FMetalBufferPtr Buffer = Allocator->AllocateBuffer(Size, Alignment, InOwner))
+				{
+					return Buffer;
+				}
+			}
+		}
+
+		// Oversized, over-aligned, no matching pool, or force-unique.
+		return CreateStandaloneBuffer(Size, Options);
+	}
+
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	if (bSupportsHeaps)
 	{
@@ -1820,50 +1909,6 @@ FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, 
 	{
 		switch (StorageMode)
 		{
-	#if PLATFORM_MAC
-			case MTL::StorageModeManaged:
-			{
-				// TextureBuffers must be 1024 aligned.
-				check(Alignment == 256 || Alignment == 1024);
-				FScopeLock Lock(&Mutex);
-
-				// Disabled Managed sub-allocation as it seems inexplicably slow on the GPU				
-				 if (!bForceUnique && BlockSize <= HeapSizes[NumHeapSizes - 1])
-				 {
-				 	FMetalSubBufferLinear* Found = nullptr;
-				 	for (FMetalSubBufferLinear* Heap : ManagedSubHeaps)
-				 	{
-				 		if (Heap->CanAllocateSize(BlockSize))
-				 		{
-				 			Found = Heap;
-				 			break;
-				 		}
-				 	}
-				 	if (!Found)
-				 	{
-				 		Found = new FMetalSubBufferLinear(Device, HeapAllocSizes[NumHeapSizes - 1], BufferOffsetAlignment, MTL::ResourceOptions((NS::UInteger)Options & (MTL::ResourceStorageModeMask|MTL::ResourceHazardTrackingModeMask)), Mutex);
-				 		ManagedSubHeaps.Add(Found);
-				 	}
-				 	check(Found);
-					
-				 	return Found->NewBuffer(BlockSize);
-				 }
-				 else
-				 {
-					MTL::Buffer* MTLBuffer = ManagedBuffers.CreatePooledResource(FRHICommandListExecutor::GetImmediateCommandList(), FMetalPooledBufferArgs(&Device, BlockSize, Flags, StorageMode, CpuMode));
-                    Buffer = FMetalBufferPtr(new FMetalBuffer(MTLBuffer, NS::Range(0, MTLBuffer->length()), this));
-					 
-					if (GMetalResourcePurgeInPool)
-					{
-						Buffer->GetMTLBuffer()->setPurgeableState(MTL::PurgeableStateNonVolatile);
-					}
-					DEC_MEMORY_STAT_BY(STAT_MetalBufferUnusedMemory, Buffer->GetLength());
-					DEC_MEMORY_STAT_BY(STAT_MetalPooledBufferUnusedMemory, Buffer->GetLength());
-					INC_MEMORY_STAT_BY(STAT_MetalPooledBufferMemory, Buffer->GetLength());
-				}
-				break;
-			}
-	#endif
 			case MTL::StorageModePrivate:
 			case MTL::StorageModeShared:
 			{
@@ -1961,9 +2006,16 @@ FMetalBufferPtr FMetalResourceHeap::CreateBuffer(uint32 Size, uint32 Alignment, 
 
 void FMetalResourceHeap::ReleaseBuffer(FMetalBuffer* Buffer)
 {
+	// Pooled buffers carry FMetalPoolAllocator as their IMetalBufferAllocator and release straight
+	// back to it from FMetalBuffer::FreeResource();
     MTL::Buffer* MTLBuffer = Buffer->GetMTLBuffer();
 	MTL::StorageMode StorageMode = MTLBuffer->storageMode();
-	
+
+	if (ReleaseStandaloneBuffer(MTLBuffer))
+	{
+		return;
+	}
+
 	FScopeLock ScopeLock(&InUseResourcesCS);
 	
 	auto It = AllocationHandlesLUT.Find(MTLBuffer);
@@ -1994,17 +2046,13 @@ void FMetalResourceHeap::ReleaseBuffer(FMetalBuffer* Buffer)
         
 		switch (StorageMode)
 		{
-	#if PLATFORM_MAC
-			case MTL::StorageModeManaged:
-			{
-				ManagedBuffers.ReleasePooledResource(Buffer->GetMTLBuffer());
-				break;
-			}
-	#endif
 			case MTL::StorageModePrivate:
 			case MTL::StorageModeShared:
 			{
-				Buffers[(NS::UInteger)StorageMode].ReleasePooledResource(Buffer->GetMTLBuffer());
+				// Buffers[] is indexed by AllocTypes, not the raw MTL::StorageMode value - they only
+				// happen to agree for Shared (both 0). Must match CreateBuffer's mapping.
+				const AllocTypes Storage = StorageMode != MTL::StorageModePrivate ? AllocShared : AllocPrivate;
+				Buffers[Storage].ReleasePooledResource(Buffer->GetMTLBuffer());
 				break;
 			}
 			default:
@@ -2020,6 +2068,39 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
 {
 	LLM_SCOPE_METAL(ELLMTagMetal::Textures);
 	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Textures);
+
+	check(bInitialized || !MetalUsePoolAllocator());
+
+	if (bPoolingEnabled)
+	{
+		const bool bIsRenderTarget = (Desc->usage() & MTL::TextureUsageRenderTarget) != 0;
+		if (Desc->storageMode() != MTL::StorageModeMemoryless && !(bIsRenderTarget && GMetalStandaloneRenderTargets != 0))
+		{
+			const EMetalMemoryClass MemoryClass = MetalMemoryClassForResourceOptions(Desc->resourceOptions());
+			const ERHIPoolResourceTypes ResourceType = bIsRenderTarget
+				? ERHIPoolResourceTypes::RTDSTextures
+				: ERHIPoolResourceTypes::NonRTDSTextures;
+
+			if (FMetalPoolAllocator* Allocator = FindPoolAllocator(MemoryClass, ResourceType, ERHIResourceAllocationStrategy::PlacedResource, 1))
+			{
+				if (MTLTexturePtr Texture = Allocator->AllocateTexture(Desc, Surface))
+				{
+					// Records where the texture came from so OnAllocationMoved can resolve the pool.
+					// Without it the surface has no way back to its allocator and declines every move.
+					if (Surface != nullptr)
+					{
+						checkf(Surface->PoolAllocator == nullptr || Surface->PoolAllocator == Allocator,
+							TEXT("Surface's blocks moved between pool allocator instances; PoolAllocator assumes they never do."));
+						Surface->PoolAllocator = Allocator;
+					}
+					return Texture;
+				}
+			}
+		}
+
+		// Memoryless, standalone render target, oversized, over-aligned (MSAA), or no matching pool.
+		return CreateStandaloneTexture(Desc);
+	}
 
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	if (bSupportsHeaps)
@@ -2078,8 +2159,46 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
 	}
 }
 
+#if METAL_RHI_RAYTRACING
+bool FMetalResourceHeap::ReleasePooledAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure)
+{
+	for (const TUniquePtr<FMetalPoolAllocator>& Allocator : PoolAllocators)
+	{
+		if (Allocator->ReleaseAccelerationStructure(InAccelerationStructure))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
+bool FMetalResourceHeap::ReleaseTextureToPool(MTL::Texture* Texture)
+{
+	if (!Texture || Texture->buffer() || Texture->parentTexture())
+	{
+		return false;
+	}
+
+	for (const TUniquePtr<FMetalPoolAllocator>& Allocator : PoolAllocators)
+	{
+		if (Allocator->ReleaseTexture(Texture))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FMetalResourceHeap::ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Texture)
 {
+	if (ReleaseTextureToPool(Texture.get()) || ReleaseStandaloneTexture(Texture.get()))
+	{
+		return;
+	}
+
 	FScopeLock ScopeLock(&InUseResourcesCS);
 	
 	if (Texture && !Texture->buffer() && !Texture->parentTexture())
@@ -2089,6 +2208,10 @@ void FMetalResourceHeap::ReleaseTexture(FMetalSurface* Surface, MTLTexturePtr Te
 		{
 			FreeBlock(*It);
 			AllocationHandlesLUT.Remove(Texture.get());
+		}
+		else if (Texture->heap())
+		{
+			return;
 		}
 		else if (Texture->usage() & MTL::TextureUsageRenderTarget)
 		{
@@ -2107,11 +2230,27 @@ FMetalAccelerationStructure* FMetalResourceHeap::CreateAccelerationStructure(uin
 	LLM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
 	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::AccelerationStructures);
 
+	check(bInitialized || !MetalUsePoolAllocator());
+	
 	static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 	check(bSupportsHeaps);
-	
+
 	MTLAccelerationStructurePtr AccelerationStructure;
-	
+
+	if (bPoolingEnabled)
+	{
+		if (FMetalPoolAllocator* Allocator = FindPoolAllocator(EMetalMemoryClass::DeviceOnly, ERHIPoolResourceTypes::Buffers, ERHIResourceAllocationStrategy::PlacedResource, 1, true))
+		{
+			if (MTLAccelerationStructurePtr Pooled = Allocator->AllocateAccelerationStructure(Size))
+			{
+				return new FMetalAccelerationStructure(Pooled, Size);
+			}
+		}
+
+		// Declined, oversized, or no AS pool on this device
+		return new FMetalAccelerationStructure(CreateStandaloneAccelerationStructure(Size), Size);
+	}
+
 	{
 		FScopeLock ScopeLock(&InUseResourcesCS);
 		
@@ -2157,9 +2296,17 @@ void FMetalResourceHeap::ReleaseAccelerationStructure(FMetalAccelerationStructur
 {
 	if (AccelerationStructure)
 	{
-		FScopeLock ScopeLock(&InUseResourcesCS);
-		
 		MTLAccelerationStructurePtr AS = AccelerationStructure->GetAccelerationStructure();
+
+		if (AS && 
+				(ReleasePooledAccelerationStructure(AS.get()) || ReleaseStandaloneAccelerationStructure(AS.get())))
+		{
+			delete AccelerationStructure;
+			return;
+		}
+
+		FScopeLock ScopeLock(&InUseResourcesCS);
+
 		if (AS)
 		{
 			auto It = AllocationHandlesLUT.Find(AS.get());
@@ -2169,7 +2316,7 @@ void FMetalResourceHeap::ReleaseAccelerationStructure(FMetalAccelerationStructur
 				AllocationHandlesLUT.Remove(AS.get());
 			}
 		}
-		
+
 		delete AccelerationStructure;
 		AccelerationStructure = nullptr;
 	}
@@ -2223,18 +2370,6 @@ void FMetalResourceHeap::Compact(bool const bForce)
 		Buffers[AllocTypeIndex].DrainPool(bForce);
 	}
 	
-#if PLATFORM_MAC
-	ManagedBuffers.DrainPool(bForce);
-	for (auto It = ManagedSubHeaps.CreateIterator(); It; ++It)
-	{
-		FMetalSubBufferLinear* Data = *It;
-		if (Data->GetUsedSize() == 0 || bForce)
-		{
-			It.RemoveCurrent();
-			delete Data;
-		}
-	}
-#endif
 	TexturePool.Drain(bForce);
 	TargetPool.Drain(bForce);
 }

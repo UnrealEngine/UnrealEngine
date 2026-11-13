@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalProfiler.h: Metal RHI GPU profiler definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
@@ -64,7 +68,7 @@ class FMetalSyncPoint;
 
 enum class EMetalBreadcrumbTrackerType : uint8
 {
-	Invalid = 0, // sentinel: a default-constructed tracker asserts in the resolver
+	Invalid = 0,
 	Begin,
 	End,
 	Encode,
@@ -76,11 +80,13 @@ struct FMetalBreadcrumbInstance : public FRefCountedObject
 {
 	FRHIBreadcrumbNode* Node = nullptr;
 	bool bWithinRenderPass = false;
-	bool bTopResolved = false;
+	bool bEndResolved = false;            // Set by OnBreadcrumbEnd or context-destructor orphan-mark.
+	                                      // Inspected by OnBreadcrumbBegin to skip Active-list insertion
+	                                      // when no End will follow (orphan) or End already ran (resolver
+	                                      // reordering under future multi-queue).
 	uint64_t* TimestampTOP = nullptr;
 	uint64_t* TimestampBOP = nullptr;
 	TArray<FMetalCounterSamplePtr> Samples;
-	FMetalCommandBuffer* BeginCmdBuffer = nullptr;
 };
 
 struct FMetalBreadcrumbTrackerObject
@@ -88,9 +94,10 @@ struct FMetalBreadcrumbTrackerObject
 	EMetalBreadcrumbTrackerType Type = EMetalBreadcrumbTrackerType::Invalid;
 	FMetalCommandBuffer* CmdBuffer = nullptr;
 	FMetalCounterSamplePtr CounterSample;
-	TRefCountPtr<FMetalBreadcrumbInstance> Instance;   // null for Encode
+	TRefCountPtr<FMetalBreadcrumbInstance> Instance;   // Begin/End trackers hold an owning ref; null for Encode
 };
 
+// Tracks per-pair breadcrumb instances across encoders.
 class FMetalBreadcrumbProfiler
 {
 public:
@@ -107,21 +114,25 @@ public:
 	{
 	}
 
-	inline TRefCountPtr<FMetalBreadcrumbInstance> GetBreadcrumbEvent(FRHIBreadcrumbNode* Node, bool bWithinRenderPass)
+	inline TRefCountPtr<FMetalBreadcrumbInstance> AllocateInstance(FRHIBreadcrumbNode* Node, bool bWithinRenderPass)
+	{
+		FMetalBreadcrumbInstance* NewInstance = new FMetalBreadcrumbInstance;
+		NewInstance->Node = Node;
+		NewInstance->bWithinRenderPass = bWithinRenderPass;
+		return TRefCountPtr<FMetalBreadcrumbInstance>(NewInstance);
+	}
+
+	// Mark an instance as orphaned. Called by ~FMetalRHICommandContext / ResetContext for any Begin
+	// that was recorded but whose End was gated out (parallel-pass asymmetry).
+	inline void MarkOrphaned(FMetalBreadcrumbInstance* InInstance)
 	{
 		FScopeLock Lock(&Mutex);
-		TRefCountPtr<FMetalBreadcrumbInstance>& InstanceRef = CreatedBreadcrumbs.FindOrAdd(Node);
-		if (!InstanceRef.IsValid())
-		{
-			InstanceRef = new FMetalBreadcrumbInstance;
-			InstanceRef->Node = Node;
-		}
-		InstanceRef->bWithinRenderPass |= bWithinRenderPass;
-		return InstanceRef;
+		InInstance->bEndResolved = true;
 	}
 
 	inline void AddSample(FMetalCounterSamplePtr Sample)
 	{
+		FScopeLock Lock(&Mutex);
 		for (const TRefCountPtr<FMetalBreadcrumbInstance>& ActiveInstance : ActiveBreadcrumbs)
 		{
 			ActiveInstance->Samples.Add(Sample);
@@ -130,86 +141,51 @@ public:
 
 	inline void OnBreadcrumbBegin(FMetalBreadcrumbInstance* InInstance)
 	{
-		ActiveBreadcrumbs.Add(InInstance);
-	}
+		FScopeLock Lock(&Mutex);
 
-	inline void ResolveTopForCmdBuffer(FMetalCommandBuffer* CmdBuffer)
-	{
-		for (const TRefCountPtr<FMetalBreadcrumbInstance>& ActiveInstance : ActiveBreadcrumbs)
+		if (!InInstance->bEndResolved)
 		{
-			if (ActiveInstance->BeginCmdBuffer != CmdBuffer || ActiveInstance->bTopResolved)
-			{
-				continue;
-			}
-
-			if (uint64_t* Start = ActiveInstance->TimestampTOP)
-			{
-				if (ActiveInstance->bWithinRenderPass || ActiveInstance->Samples.Num() == 0)
-				{
-					*Start = 0;
-				}
-				else
-				{
-					uint64_t MinStart = 0;
-					for (const FMetalCounterSamplePtr& Sample : ActiveInstance->Samples)
-					{
-						uint64_t StartTime, EndTime;
-						Sample->ResolveStageCounters(StartTime, EndTime);
-
-						MinStart = MinStart > 0 ? FMath::Min(StartTime, MinStart) : StartTime;
-					}
-					*Start = MinStart;
-				}
-			}
-			ActiveInstance->bTopResolved = true;
+			ActiveBreadcrumbs.Add(InInstance);
 		}
 	}
 
 	inline void OnBreadcrumbEnd(FMetalBreadcrumbInstance* InInstance)
 	{
-		uint64_t* Start = InInstance->bTopResolved ? nullptr : InInstance->TimestampTOP;
-		uint64_t* End   = InInstance->TimestampBOP;
+		FScopeLock Lock(&Mutex);
 
-		if (InInstance->bWithinRenderPass || InInstance->Samples.Num() == 0)
+		ActiveBreadcrumbs.RemoveSingle(InInstance);
+
+		uint64_t* Start = InInstance->TimestampTOP;
+		uint64_t* End = InInstance->TimestampBOP;
+
+		if (Start && End)
 		{
-			if (Start) 
-			{ 
-				*Start = 0; 
-			} 
-			if (End)
+			if (InInstance->bWithinRenderPass || InInstance->Samples.Num() == 0)
 			{
+				*Start = 0;
 				*End = 0;
 			}
-		}
-		else
-		{
-			for (const FMetalCounterSamplePtr& Sample : InInstance->Samples)
+			else
 			{
-				uint64_t StartTime, EndTime;
-				Sample->ResolveStageCounters(StartTime, EndTime);
-				if (Start) 
-				{ 
+				for (const FMetalCounterSamplePtr& Sample : InInstance->Samples)
+				{
+					uint64_t StartTime, EndTime;
+					Sample->ResolveStageCounters(StartTime, EndTime);
+
 					*Start = *Start > 0 ? FMath::Min(StartTime, *Start) : StartTime;
-				}
-				if (End)
-				{ 
 					*End = *End > 0 ? FMath::Max(EndTime, *End) : EndTime;
 				}
 			}
 		}
-		InInstance->bTopResolved = true;
-
-		ActiveBreadcrumbs.Remove(InInstance);
-		CreatedBreadcrumbs.Remove(InInstance->Node);
+		
+		InInstance->bEndResolved = true;
 	}
 
-	// Resolves all the breadcrumbs added to the command buffer
-	void ResolveBreadcrumbTrackerStream(FMetalCommandBuffer* CmdBuffer);
+	// Resolves all the breakcrumbs added to the command buffer
+	void ResolveBreadcrumbTrackerStream(TArray<FMetalBreadcrumbTrackerObject>& BreadcrumbTrackerStream);
 
 private:
 	TArray<TRefCountPtr<FMetalBreadcrumbInstance>> ActiveBreadcrumbs;
-
-	TMap<FRHIBreadcrumbNode*, TRefCountPtr<FMetalBreadcrumbInstance>> CreatedBreadcrumbs;
 
 	static FMetalBreadcrumbProfiler* Instance;
 	FCriticalSection Mutex;

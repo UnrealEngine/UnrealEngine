@@ -10,6 +10,8 @@
 #include "MetalGraphicsPipelineState.h"
 #include "MetalVertexDeclaration.h"
 #include "MetalRHIContext.h"
+#include "MetalRHICommandContextT.h"
+#include "MetalCommandTrace.h"
 #include "GlobalShader.h"
 #include "OneColorShader.h"
 #include "RHICommandList.h"
@@ -96,22 +98,19 @@ static FORCEINLINE EMetalShaderStages GetShaderStage(FRHIGraphicsShader* ShaderR
 void FMetalRHICommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBufferRHI,uint32 Offset)
 {
     MTL_SCOPED_AUTORELEASE_POOL;;
-    
+
     FMetalRHIBuffer* VertexBuffer = ResourceCast(VertexBufferRHI);
-    
-    FMetalBufferPtr TheBuffer = nullptr;
-    if (VertexBuffer)
-    {
-        TheBuffer = VertexBuffer->GetCurrentBuffer();
-    }
-    
-    StateCache.SetVertexStream(StreamIndex, VertexBuffer ? TheBuffer : nullptr, nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
+
+    static const FMetalBufferPtr NullBuffer;
+    const FMetalBufferPtr& TheBuffer = VertexBuffer ? VertexBuffer->GetCurrentBuffer() : NullBuffer;
+
+    StateCache.SetVertexStream(StreamIndex, TheBuffer, nullptr, Offset, VertexBuffer ? VertexBuffer->GetSize() : 0);
 }
 
 static void SetUniformBufferInternal(FMetalStateCache& StateCache, FMetalShaderData* ShaderData, EMetalShaderStages Stage, uint32 BufferIndex, FRHIUniformBuffer* UBRHI)
 {
     StateCache.BindUniformBuffer(Stage, BufferIndex, UBRHI);
-        
+
     FMetalShaderBindings& Bindings = ShaderData->Bindings;
     if ((Bindings.ConstantBuffers) & (1 << BufferIndex))
     {
@@ -218,8 +217,11 @@ void FMetalRHICommandContext::RHISetComputePipelineState(FRHIComputePipelineStat
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 
-static void IRBindIndirectMeshDrawArguments(MTL::RenderCommandEncoder* Encoder, MTL::PrimitiveType PrimitiveType, FMetalBufferPtr TheBackingBuffer, const uint32 ArgumentOffset, FMetalStateCache& State)
+template<typename TEnc>
+static void IRBindIndirectMeshDrawArguments(TEnc* CommandEncoder, MTL::PrimitiveType PrimitiveType, FMetalBufferPtr TheBackingBuffer, const uint32 ArgumentOffset, FMetalStateCache& State)
 {
+	MTL::RenderCommandEncoder* Encoder = CommandEncoder->GetRenderCommandEncoder();
+	
 	IRRuntimeDrawInfo DrawInfos = { 0 };
 	DrawInfos.primitiveTopology = static_cast<uint8_t>(PrimitiveType);
 	
@@ -231,7 +233,7 @@ static void IRBindIndirectMeshDrawArguments(MTL::RenderCommandEncoder* Encoder, 
 	Encoder->setObjectBuffer(TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset, kIRArgumentBufferDrawArgumentsBindPoint);
 	Encoder->setObjectBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
 	
-	State.IRMapVertexBuffers(Encoder, true);
+	State.IRMapVertexBuffers(CommandEncoder, true);
 }
 
 #endif
@@ -268,81 +270,101 @@ static IRRuntimeDrawInfo IRRuntimeCalculateDrawInfoForGSEmulation(IRRuntimePrimi
 }
 #endif
 
-void FMetalRHICommandContext::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
 	RHI_DISPATCH_CALL_INC();
 
     MTL_SCOPED_AUTORELEASE_POOL;
-    
+
 	ThreadGroupCountX = FMath::Max(ThreadGroupCountX, 1u);
 	ThreadGroupCountY = FMath::Max(ThreadGroupCountY, 1u);
 	ThreadGroupCountZ = FMath::Max(ThreadGroupCountZ, 1u);
-	
+
 	BeginComputeEncoder();
-	check(CurrentEncoder.GetCommandBuffer());
-	check(CurrentEncoder.IsComputeCommandEncoderActive());
+	check(Encoder.GetCommandBuffer());
+	check(Encoder.IsComputeCommandEncoderActive());
 
 	PrepareToDispatch();
-	
+
+	// Flush any pending barriers before dispatch (Metal 4 only, no-op for Metal 3)
+	Encoder.FlushBarriers();
+
 	// Bind shader resources
 	if(!IsMetalBindlessEnabled())
 	{
-		StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, CurrentEncoder);
-		
+		StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, &Encoder);
+
 		FMetalComputeShader const* ComputeShader = StateCache.GetComputeShader();
 		if (ComputeShader->SideTableBinding >= 0)
 		{
-			CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
+			Encoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
 			StateCache.SetShaderBuffer(EMetalShaderStages::Compute, nullptr, nullptr, 0, 0, ComputeShader->SideTableBinding, MTL::ResourceUsage(0));
 		}
 	}
-	
-	StateCache.SetComputePipelineState(CurrentEncoder);
-	
+
+	StateCache.SetComputePipelineState(&Encoder);
+
 	TRefCountPtr<FMetalComputeShader> ComputeShader = StateCache.GetComputeShader();
 	check(ComputeShader);
-	
+
 	MTL::Size ThreadgroupCounts = MTL::Size(ComputeShader->NumThreadsX, ComputeShader->NumThreadsY, ComputeShader->NumThreadsZ);
 	check(ComputeShader->NumThreadsX > 0 && ComputeShader->NumThreadsY > 0 && ComputeShader->NumThreadsZ > 0);
 	MTL::Size Threadgroups = MTL::Size(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
-	CurrentEncoder.GetComputeCommandEncoder()->dispatchThreadgroups(Threadgroups, ThreadgroupCounts);
-	
+
+	Encoder.CommitArgumentTables();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Per-dispatch debug group so a reused compute encoder shows one named scope per dispatch in captures.
+	Encoder.PushDebugGroup(ComputeShader->GetDebugLabelNS());
+#endif
+
+	METAL_TRACE_DISPATCH(Encoder.GetCommandBuffer(), DispatchThreadgroups, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+	Encoder.GetComputeCommandEncoder()->dispatchThreadgroups(Threadgroups, ThreadgroupCounts);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	Encoder.PopDebugGroup();
+#endif
+
 	EndComputeEncoder();
 }
 
-void FMetalRHICommandContext::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
 {
 	RHI_DISPATCH_CALL_INC();
 
     MTL_SCOPED_AUTORELEASE_POOL;
-    
+
 	if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
 	{
 		FMetalRHIBuffer* VertexBuffer = ResourceCast(ArgumentBufferRHI);
-		
+
 		check(VertexBuffer);
 		{
 			BeginComputeEncoder();
-			
-			check(CurrentEncoder.GetCommandBuffer());
-			check(CurrentEncoder.IsComputeCommandEncoderActive());
-			
+
+			check(Encoder.GetCommandBuffer());
+			check(Encoder.IsComputeCommandEncoderActive());
+
 			PrepareToDispatch();
-			
+
+			Encoder.FlushBarriers();
+
 			// Bind shader resources
 			if(!IsMetalBindlessEnabled())
 			{
-				StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, CurrentEncoder);
-				
+				StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, &Encoder);
+
 				FMetalComputeShader const* ComputeShader = StateCache.GetComputeShader();
 				if (ComputeShader->SideTableBinding >= 0)
 				{
-					CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
+					Encoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
 					StateCache.SetShaderBuffer(EMetalShaderStages::Compute, nullptr, nullptr, 0, 0, ComputeShader->SideTableBinding, MTL::ResourceUsage(0));
 				}
 			}
-			
-			StateCache.SetComputePipelineState(CurrentEncoder);
+
+			StateCache.SetComputePipelineState(&Encoder);
 			
 			TRefCountPtr<FMetalComputeShader> ComputeShader = StateCache.GetComputeShader();
 			check(ComputeShader);
@@ -350,9 +372,30 @@ void FMetalRHICommandContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Argum
 			MTL::Size ThreadgroupCounts = MTL::Size(ComputeShader->NumThreadsX, ComputeShader->NumThreadsY, ComputeShader->NumThreadsZ);
 			check(ComputeShader->NumThreadsX > 0 && ComputeShader->NumThreadsY > 0 && ComputeShader->NumThreadsZ > 0);
 
-			CurrentEncoder.GetComputeCommandEncoder()->dispatchThreadgroups(VertexBuffer->GetCurrentBuffer()->GetMTLBuffer(),
-																	VertexBuffer->GetCurrentBuffer()->GetOffset() + ArgumentOffset, ThreadgroupCounts);
-			
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+			Encoder.PushDebugGroup(ComputeShader->GetDebugLabelNS());
+#endif
+
+			if constexpr (TEnc::bIsMetal4)
+			{
+				MTL4::ComputeCommandEncoder* MTL4Encoder = reinterpret_cast<MTL4::ComputeCommandEncoder*>(Encoder.GetComputeCommandEncoder());
+
+				Encoder.CommitArgumentTables();
+
+				METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroupsIndirect);
+				MTL4Encoder->dispatchThreadgroups(VertexBuffer->GetCurrentBuffer()->GetGPUAddress() + ArgumentOffset, ThreadgroupCounts);
+			}
+			else
+			{
+				METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroupsIndirect);
+				Encoder.GetComputeCommandEncoder()->dispatchThreadgroups(VertexBuffer->GetCurrentBuffer()->GetMTLBuffer(),
+																				 VertexBuffer->GetCurrentBuffer()->GetOffset() + ArgumentOffset, ThreadgroupCounts);
+			}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+			Encoder.PopDebugGroup();
+#endif
+
 			EndComputeEncoder();
 		}
 	}
@@ -436,14 +479,15 @@ void FMetalRHICommandContext::RHISetScissorRect(bool bEnable,uint32 MinX,uint32 
 	StateCache.SetScissorRect(bEnable, Scissor);
 }
 
-void FMetalRHICommandContext::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
     FMetalGraphicsPipelineState* PipelineState = ResourceCast(GraphicsState);
     if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelResetOnBind && StateCache.GetGraphicsPSO() != PipelineState)
     {
-		CurrentEncoder.ResetLive();
+		Encoder.ResetLive();
     }
 	StateCache.SetGraphicsPipelineState(PipelineState);
 
@@ -855,41 +899,43 @@ void FMetalRHICommandContext::SetRenderTargetsAndClear(const FRHISetRenderTarget
 	}
 }
 
-void FMetalRHICommandContext::CommitRenderResourceTables(void)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::CommitRenderResourceTables()
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalCommitRenderResourceTablesTime);
-	
-	StateCache.CommitRenderResources(&CurrentEncoder);
-	
+
+	StateCache.CommitRenderResources(&Encoder);
+
 	if(!IsMetalBindlessEnabled())
 	{
-		StateCache.CommitResourceTable(EMetalShaderStages::Vertex, MTL::FunctionTypeVertex, CurrentEncoder);
-		
+		StateCache.CommitResourceTable(EMetalShaderStages::Vertex, MTL::FunctionTypeVertex, &Encoder);
+
 		FMetalGraphicsPipelineState const* BoundShaderState = StateCache.GetGraphicsPSO();
 		
 		if (BoundShaderState->VertexShader->SideTableBinding >= 0)
 		{
-			CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeVertex, BoundShaderState->VertexShader->SideTableBinding);
+			Encoder.SetShaderSideTable(MTL::FunctionTypeVertex, BoundShaderState->VertexShader->SideTableBinding);
 			StateCache.SetShaderBuffer(EMetalShaderStages::Vertex, nullptr, nullptr, 0, 0, BoundShaderState->VertexShader->SideTableBinding, MTL::ResourceUsage(0));
 		}
 		
 		if (IsValidRef(BoundShaderState->PixelShader))
 		{
-			StateCache.CommitResourceTable(EMetalShaderStages::Pixel, MTL::FunctionTypeFragment, CurrentEncoder);
+			StateCache.CommitResourceTable(EMetalShaderStages::Pixel, MTL::FunctionTypeFragment, &Encoder);
 			if (BoundShaderState->PixelShader->SideTableBinding >= 0)
 			{
-				CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeFragment, BoundShaderState->PixelShader->SideTableBinding);
+				Encoder.SetShaderSideTable(MTL::FunctionTypeFragment, BoundShaderState->PixelShader->SideTableBinding);
 				StateCache.SetShaderBuffer(EMetalShaderStages::Pixel, nullptr, nullptr, 0, 0, BoundShaderState->PixelShader->SideTableBinding, MTL::ResourceUsage(0));
 			}
 		}
 	}
 }
 
-bool FMetalRHICommandContext::PrepareToDraw(uint32 PrimitiveType)
+template<typename TEnc>
+bool TMetalRHICommandContext<TEnc>::PrepareToDraw(uint32 PrimitiveType)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalPrepareDrawTime);
-	TRefCountPtr<FMetalGraphicsPipelineState> CurrentPSO = StateCache.GetGraphicsPSO();
-	check(IsValidRef(CurrentPSO));
+	FMetalGraphicsPipelineState* CurrentPSO = StateCache.GetGraphicsPSO();
+	check(CurrentPSO);
 	
 	FMetalHashedVertexDescriptor const& VertexDesc = CurrentPSO->VertexDeclaration->Layout;
 	
@@ -932,51 +978,54 @@ bool FMetalRHICommandContext::PrepareToDraw(uint32 PrimitiveType)
 	return true;
 }
 
-void FMetalRHICommandContext::PrepareToRender(uint32 PrimitiveType)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::PrepareToRender(uint32 PrimitiveType)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalPrepareToRenderTime);
-	
-	check(CurrentEncoder.IsRenderCommandEncoderActive());
-	
+
+	check(Encoder.IsRenderCommandEncoderActive());
+
 	// Set raster state
-	StateCache.SetRenderState(CurrentEncoder);
-	
+	StateCache.SetRenderState(&Encoder);
+
 	// Bind shader resources
 	CommitRenderResourceTables();
-	
-	StateCache.SetRenderPipelineState(CurrentEncoder);
+
+	StateCache.SetRenderPipelineState(&Encoder);
 }
 
-void FMetalRHICommandContext::PrepareToDispatch()
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::PrepareToDispatch()
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalPrepareToDispatchTime);
-	
-	check(CurrentEncoder.GetCommandBuffer());
-	check(CurrentEncoder.IsComputeCommandEncoderActive());
-	
+
+	check(Encoder.GetCommandBuffer());
+	check(Encoder.IsComputeCommandEncoderActive());
+
 	// Bind shader resources
-	StateCache.CommitComputeResources(&CurrentEncoder);
+	StateCache.CommitComputeResources(&Encoder);
 
 	if(!IsMetalBindlessEnabled())
 	{
-		StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, CurrentEncoder);
-		
+		StateCache.CommitResourceTable(EMetalShaderStages::Compute, MTL::FunctionTypeKernel, &Encoder);
+
 		FMetalComputeShader const* ComputeShader = StateCache.GetComputeShader();
 		if (ComputeShader->SideTableBinding >= 0)
 		{
-			CurrentEncoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
+			Encoder.SetShaderSideTable(MTL::FunctionTypeKernel, ComputeShader->SideTableBinding);
 			StateCache.SetShaderBuffer(EMetalShaderStages::Compute, nullptr, nullptr, 0, 0, ComputeShader->SideTableBinding, MTL::ResourceUsage(0));
 		}
 	}
-	
-	StateCache.SetComputePipelineState(CurrentEncoder);
+
+	StateCache.SetComputePipelineState(&Encoder);
 }
 
-void FMetalRHICommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 	SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
-   
+
 	EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
 
 	// how many verts to render
@@ -995,7 +1044,7 @@ void FMetalRHICommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 Nu
 		check(GeometryShader);
 		
 		PrepareToRender(PrimitiveType);
-		
+
 		IRRuntimeDrawInfo DrawInfos = IRRuntimeCalculateDrawInfoForGSEmulation((IRRuntimePrimitiveType)TranslatePrimitiveType(PrimitiveType),
 																			  VertexShader->Bindings.OutputSizeVS,
 																			  GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS,
@@ -1026,15 +1075,20 @@ void FMetalRHICommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 Nu
 		DrawArgs.vertexCountPerInstance = NumVertices;
 		DrawArgs.startVertexLocation = BaseVertexIndex;
 		
-		CurrentEncoder.GetRenderCommandEncoder()->setMeshBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
-		CurrentEncoder.GetRenderCommandEncoder()->setMeshBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
+		Encoder.GetRenderCommandEncoder()->setMeshBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
+		Encoder.GetRenderCommandEncoder()->setMeshBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
 		
-		CurrentEncoder.GetRenderCommandEncoder()->setObjectBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
-		CurrentEncoder.GetRenderCommandEncoder()->setObjectBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
+		Encoder.GetRenderCommandEncoder()->setObjectBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
+		Encoder.GetRenderCommandEncoder()->setObjectBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
 		
-		StateCache.IRMapVertexBuffers(CurrentEncoder.GetRenderCommandEncoder(), true);
-		
-		CurrentEncoder.GetRenderCommandEncoder()->drawMeshThreadgroups(objectThreadgroupCount,
+		StateCache.IRMapVertexBuffers(&Encoder, true);
+
+		Encoder.CommitArgumentTables();
+		if constexpr (TEnc::bIsMetal4)
+		{
+			Encoder.MarkRenderEncoderDrawn();
+		}
+		Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(objectThreadgroupCount,
 																	MTL::Size::Make(ObjectThreadgroupSize, 1, 1),
 																	MTL::Size::Make(MeshThreadgroupSize, 1, 1));
 	}
@@ -1042,54 +1096,51 @@ void FMetalRHICommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 Nu
 
 	PrepareToRender(PrimitiveType);
 
+	// Flush any pending barriers before draw (Metal 4 only, no-op for Metal 3)
+	Encoder.FlushBarriers();
+
+	bool bBindless = false;
 #if METAL_USE_METAL_SHADER_CONVERTER
-	if(IsMetalBindlessEnabled())
+	bBindless = IsMetalBindlessEnabled();
+	if (bBindless)
 	{
-		StateCache.IRMapVertexBuffers(CurrentEncoder.GetRenderCommandEncoder());
-		IRRuntimeDrawPrimitives(CurrentEncoder.GetRenderCommandEncoder(), TranslatePrimitiveType(PrimitiveType), BaseVertexIndex, NumVertices, NumInstances, 0);
+		StateCache.IRMapVertexBuffers(&Encoder);
 	}
-	else
 #endif
-	{
-		CurrentEncoder.GetRenderCommandEncoder()->drawPrimitives(TranslatePrimitiveType(PrimitiveType), BaseVertexIndex, NumVertices, NumInstances);
-	}
+	Encoder.DrawPrimitives(TranslatePrimitiveType(PrimitiveType), BaseVertexIndex, NumVertices, NumInstances, 0, bBindless);
 }
 
-void FMetalRHICommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    
+
     if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
     {
-		check(CurrentEncoder.IsRenderCommandEncoderActive());
-		
+		check(Encoder.IsRenderCommandEncoderActive());
+
         SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
         EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
-        
+
         RHI_DRAW_CALL_INC();
         FMetalRHIBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
-		
+
 		FMetalBufferPtr TheBackingBuffer = ArgumentBuffer->GetCurrentBuffer();
 		check(TheBackingBuffer);
-		
+
 		PrepareToRender(PrimitiveType);
-		
+
+		Encoder.FlushBarriers();
+
+		bool bBindless = false;
 #if METAL_USE_METAL_SHADER_CONVERTER
-		if(IsMetalBindlessEnabled())
+		bBindless = IsMetalBindlessEnabled();
+		if (bBindless)
 		{
-			uint32 NullBuffer = 0x0;
-			CurrentEncoder.GetRenderCommandEncoder()->setVertexBytes(&NullBuffer, sizeof(uint32), kIRArgumentBufferUniformsBindPoint);
-			CurrentEncoder.GetRenderCommandEncoder()->useResource(TheBackingBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
-			
-			StateCache.IRMapVertexBuffers(CurrentEncoder.GetRenderCommandEncoder());
-			IRRuntimeDrawPrimitives(CurrentEncoder.GetRenderCommandEncoder(), TranslatePrimitiveType(PrimitiveType), TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset);		
+			StateCache.IRMapVertexBuffers(&Encoder);
 		}
-		else
 #endif
-		{
-			CurrentEncoder.GetRenderCommandEncoder()->drawPrimitives(TranslatePrimitiveType(PrimitiveType),
-																	 TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset);
-		}
+		Encoder.DrawPrimitivesIndirect(TranslatePrimitiveType(PrimitiveType), TheBackingBuffer, ArgumentOffset, bBindless);
 	}
     else
     {
@@ -1098,7 +1149,8 @@ void FMetalRHICommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffe
 }
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-void FMetalRHICommandContext::RHIDispatchMeshShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDispatchMeshShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -1111,7 +1163,8 @@ void FMetalRHICommandContext::RHIDispatchMeshShader(uint32 ThreadGroupCountX, ui
 #endif
 }
 
-void FMetalRHICommandContext::RHIDispatchIndirectMeshShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectMeshShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -1119,23 +1172,30 @@ void FMetalRHICommandContext::RHIDispatchIndirectMeshShader(FRHIBuffer* Argument
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 	uint32 PrimitiveType = StateCache.GetPrimitiveType();
-	PrepareToRender(PrimitiveType);
-	
+
 	FMetalRHIBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
-	
+
 	FMetalBufferPtr TheBackingBuffer = ArgumentBuffer->GetCurrentBuffer();
 	check(TheBackingBuffer);
-	
+
 	PrepareToRender(PrimitiveType);
+
+	Encoder.FlushBarriers();
 
 	if(IsMetalBindlessEnabled())
 	{
-		IRBindIndirectMeshDrawArguments(CurrentEncoder.GetRenderCommandEncoder(), TranslatePrimitiveType(PrimitiveType), TheBackingBuffer, ArgumentOffset, StateCache);
+		IRBindIndirectMeshDrawArguments(&Encoder, TranslatePrimitiveType(PrimitiveType), TheBackingBuffer, ArgumentOffset, StateCache);
 	}
-	
+
 	// TODO: Cache this at RHI init time?
 	const uint32 MSThreadGroupSize = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(GMaxRHIShaderPlatform);
-	CurrentEncoder.GetRenderCommandEncoder()->drawMeshThreadgroups(TheBackingBuffer->GetMTLBuffer(),
+	METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DrawMeshThreadgroupsIndirect);
+	
+	if constexpr (TEnc::bIsMetal4)
+	{
+		Encoder.MarkRenderEncoderDrawn();
+	}
+	Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(TheBackingBuffer->GetMTLBuffer(),
 																ArgumentOffset,
 																MTL::Size::Make(MSThreadGroupSize, 1, 1),
 																MTL::Size::Make(MSThreadGroupSize, 1, 1));
@@ -1145,15 +1205,16 @@ void FMetalRHICommandContext::RHIDispatchIndirectMeshShader(FRHIBuffer* Argument
 }
 #endif
 
-void FMetalRHICommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance,
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI, int32 BaseVertexIndex, uint32 FirstInstance,
 	uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    
+
 	SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
 	checkf(GRHISupportsBaseVertexIndex || BaseVertexIndex == 0, TEXT("BaseVertexIndex must be 0, see GRHISupportsBaseVertexIndex"));
 	checkf(GRHISupportsFirstInstance || FirstInstance == 0, TEXT("FirstInstance must be 0, see GRHISupportsFirstInstance"));
-	check(CurrentEncoder.IsRenderCommandEncoderActive());
+	check(Encoder.IsRenderCommandEncoderActive());
 	
 	EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
 	
@@ -1208,103 +1269,71 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI
 		}
 	}
 #endif
-	
+
 	PrepareToRender(PrimitiveType);
-	
+
+	Encoder.FlushBarriers();
+
 	NS::UInteger NumIndices = GetVertexCountForPrimitiveCount(NumPrimitives, PrimitiveType);
 	uint32 IndexStride = IndexBuffer->GetStride();
-	
-#if METAL_USE_METAL_SHADER_CONVERTER
-	if(IsMetalBindlessEnabled())
-	{
-		FMetalBufferPtr IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
-		uint32 BaseIndexLocation = IndexBufferPtr->GetOffset() + (StartIndex * IndexStride);
-		MTL::IndexType IndexType = ((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32);
-		
-		StateCache.IRMapVertexBuffers(CurrentEncoder.GetRenderCommandEncoder());
-	
-		CurrentEncoder.GetRenderCommandEncoder()->useResource(IndexBufferPtr->GetMTLBuffer(), MTL::ResourceUsageRead);
-		
-		IRRuntimeDrawIndexedPrimitives(CurrentEncoder.GetRenderCommandEncoder(), TranslatePrimitiveType(PrimitiveType), NumIndices, IndexType, IndexBufferPtr->GetMTLBuffer(), BaseIndexLocation, NumInstances, BaseVertexIndex, FirstInstance);
-	}
-	else
-#endif
-	{
-		FMetalBufferPtr IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
 
-		if (GRHISupportsBaseVertexIndex && GRHISupportsFirstInstance)
-		{
-			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(TranslatePrimitiveType(PrimitiveType), NumIndices,
-																			((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32),
-																			IndexBufferPtr->GetMTLBuffer(), IndexBufferPtr->GetOffset() + (StartIndex * IndexStride),
-																			NumInstances, BaseVertexIndex, FirstInstance);
-		}
-		else
-		{
-			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(TranslatePrimitiveType(PrimitiveType),
-																			NumIndices,
-																			((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32),
-																			IndexBufferPtr->GetMTLBuffer(), IndexBufferPtr->GetOffset() + (StartIndex * IndexStride),
-																			NumInstances);
-		}
+	const FMetalBufferPtr& IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
+	MTL::IndexType IndexType = ((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32);
+
+	bool bBindless = false;
+#if METAL_USE_METAL_SHADER_CONVERTER
+	bBindless = IsMetalBindlessEnabled();
+	if (bBindless)
+	{
+		StateCache.IRMapVertexBuffers(&Encoder);
 	}
+#endif
+
+	Encoder.DrawIndexedPrimitives(TranslatePrimitiveType(PrimitiveType), NumIndices, IndexType, IndexBufferPtr,
+		StartIndex * IndexStride, NumInstances, BaseVertexIndex, FirstInstance, bBindless);
 }
 
-void FMetalRHICommandContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    
+
 	if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
-		check(CurrentEncoder.IsRenderCommandEncoderActive());
-		
+		check(Encoder.IsRenderCommandEncoderActive());
+
 		EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
-		
+
 		if(!PrepareToDraw(PrimitiveType))
 		{
 			return;
 		}
-		
+
 		RHI_DRAW_CALL_INC();
 		FMetalRHIBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
 		FMetalRHIBuffer* ArgumentsBuffer = ResourceCast(ArgumentBufferRHI);
-		
-		FMetalBufferPtr TheBackingIndexBuffer = IndexBuffer->GetCurrentBuffer();
-		FMetalBufferPtr TheBackingBuffer = ArgumentsBuffer->GetCurrentBuffer();
-		
+
+		const FMetalBufferPtr& TheBackingIndexBuffer = IndexBuffer->GetCurrentBuffer();
+		const FMetalBufferPtr& TheBackingBuffer = ArgumentsBuffer->GetCurrentBuffer();
+
 		check(TheBackingIndexBuffer);
 		check(TheBackingBuffer);
-		
+
 		PrepareToRender(PrimitiveType);
-		
+
+		Encoder.FlushBarriers();
+
+		bool bBindless = false;
 #if METAL_USE_METAL_SHADER_CONVERTER
-		if(IsMetalBindlessEnabled())
+		bBindless = IsMetalBindlessEnabled();
+		if (bBindless)
 		{
-			// TODO: Carl - Remove this when API validation is fixed
-			// Binding to uniforms bind point to work around error in API validation
-			uint32 NullBuffer = 0x0;
-			CurrentEncoder.GetRenderCommandEncoder()->setVertexBytes(&NullBuffer, sizeof(uint32), kIRArgumentBufferUniformsBindPoint);
-			
-			StateCache.IRMapVertexBuffers(CurrentEncoder.GetRenderCommandEncoder());
-			
-			CurrentEncoder.GetRenderCommandEncoder()->useResource(TheBackingBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
-			CurrentEncoder.GetRenderCommandEncoder()->useResource(TheBackingIndexBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
-			
-			IRRuntimeDrawIndexedPrimitives(CurrentEncoder.GetRenderCommandEncoder(), TranslatePrimitiveType(PrimitiveType), IndexBuffer->GetIndexType(), TheBackingIndexBuffer->GetMTLBuffer(), TheBackingIndexBuffer->GetOffset(), TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset);
+			StateCache.IRMapVertexBuffers(&Encoder);
 		}
-		else
 #endif
-		{
-			CurrentEncoder.GetRenderCommandEncoder()->drawIndexedPrimitives(
-				TranslatePrimitiveType(PrimitiveType),
-				IndexBuffer->GetIndexType(),
-				TheBackingIndexBuffer->GetMTLBuffer(),
-				TheBackingIndexBuffer->GetOffset(),
-				TheBackingBuffer->GetMTLBuffer(), 
-				TheBackingBuffer->GetOffset() + ArgumentOffset
-			);
-		}
+		Encoder.DrawIndexedPrimitivesIndirect(TranslatePrimitiveType(PrimitiveType), IndexBuffer->GetIndexType(),
+			TheBackingIndexBuffer, TheBackingBuffer, ArgumentOffset, bBindless);
 	}
 	else
 	{
@@ -1323,6 +1352,33 @@ void FMetalRHICommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 }
 
 #if PLATFORM_USES_FIXED_RHI_CLASS
-#define INTERNAL_DECORATOR(Method) ((FMetalRHICommandContext&)CmdList.GetContext()).FMetalRHICommandContext::Method
 #include "RHICommandListCommandExecutes.inl"
 #endif
+
+#define METAL_INSTANTIATE_CONTEXT_COMMANDS(TEnc) \
+	template void TMetalRHICommandContext<TEnc>::RHIDispatchComputeShader(uint32, uint32, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectComputeShader(FRHIBuffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState*, uint32, bool); \
+	template void TMetalRHICommandContext<TEnc>::RHIDrawPrimitive(uint32, uint32, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIDrawPrimitiveIndirect(FRHIBuffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitive(FRHIBuffer*, int32, uint32, uint32, uint32, uint32, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer*, FRHIBuffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::CommitRenderResourceTables(); \
+	template void TMetalRHICommandContext<TEnc>::PrepareToRender(uint32); \
+	template bool TMetalRHICommandContext<TEnc>::PrepareToDraw(uint32); \
+	template void TMetalRHICommandContext<TEnc>::PrepareToDispatch();
+
+METAL_INSTANTIATE_CONTEXT_COMMANDS(FMetal3CommandEncoder)
+METAL_INSTANTIATE_CONTEXT_COMMANDS(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_CONTEXT_COMMANDS
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+#define METAL_INSTANTIATE_CONTEXT_MESH(TEnc) \
+	template void TMetalRHICommandContext<TEnc>::RHIDispatchMeshShader(uint32, uint32, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectMeshShader(FRHIBuffer*, uint32);
+
+METAL_INSTANTIATE_CONTEXT_MESH(FMetal3CommandEncoder)
+METAL_INSTANTIATE_CONTEXT_MESH(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_CONTEXT_MESH
+#endif
+

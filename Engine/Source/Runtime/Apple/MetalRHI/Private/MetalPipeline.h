@@ -141,7 +141,6 @@ public:
     MTLRenderPipelineDescriptorPtr RenderDesc;
 	MTLMeshRenderPipelineDescriptorPtr MeshRenderDesc;
     MTLRenderPipelineDescriptorPtr StreamDesc;
-    MTLComputePipelineDescriptorPtr ComputeDesc;
 #endif
 };
 

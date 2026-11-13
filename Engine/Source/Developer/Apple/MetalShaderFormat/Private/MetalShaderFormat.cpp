@@ -117,14 +117,11 @@ public:
 		Result = HashCombine(Result, GetTypeHash(UE_SHADER_METAL_VER));
 		Result = HashCombine(Result, GetTypeHash(ShaderConductorVersionHash));
 
-		// Read bindless configuration directly from config using the shader format name
-		// TODO: Replace this in 5.9+ to enable for all platforms
-		if (ShaderPlatform == SP_METAL_SM6)
-		{
-			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MAJOR));
-			Result = HashCombine(Result, GetTypeHash(IR_VERSION_MINOR));
-			Result = HashCombine(Result, GetTypeHash(IR_VERSION_PATCH));
-		}
+		Result = HashCombine(Result, GetTypeHash(FMetalCompilerToolchain::Get()->GetShaderConverterVersionString()));
+
+		// Compatibility flags change MSC codegen, so they must invalidate cached shaders.
+		Result = HashCombine(Result, GetTypeHash(uint32(GMetalIRCompatibilityFlags)));
+		Result = HashCombine(Result, GetTypeHash(uint32(GMetalIRRayTracingCompatibilityFlags)));
 
 		return Result;
 	}
@@ -853,6 +850,7 @@ void FMetalCompilerToolchain::Init()
 			}
 			UE_LOGF(LogMetalCompilerSetup, Log, "Mac metalfe version %ls", *MetalCompilerVersionString[AppleSDKMac]);
 			UE_LOGF(LogMetalCompilerSetup, Log, "Mobile metalfe version %ls", *MetalCompilerVersionString[AppleSDKMobile]);
+			UE_LOGF(LogMetalCompilerSetup, Log, "Metal Shader Converter version %ls", *MetalShaderConverterVersionString);
 		}
 		else
 		{
@@ -883,6 +881,8 @@ void FMetalCompilerToolchain::Teardown()
 
 FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::FetchCompilerVersion()
 {
+	MetalShaderConverterVersionString = FString::Printf(TEXT("%d.%d.%d"), IR_VERSION_MAJOR, IR_VERSION_MINOR, IR_VERSION_PATCH);
+
 	EMetalToolchainStatus Result = EMetalToolchainStatus::Success;
 	{
 		int32 ReturnCode = 0;

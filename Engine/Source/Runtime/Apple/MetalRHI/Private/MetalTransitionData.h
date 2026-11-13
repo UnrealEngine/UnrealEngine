@@ -6,8 +6,8 @@
 
 #pragma once
 
+#include "MetalRHIPrivate.h"
 #include "RHITransition.h"
-#include "MetalFence.h"
 
 //------------------------------------------------------------------------------
 
@@ -15,20 +15,22 @@
 
 
 typedef TArray<FRHITransitionInfo, TInlineAllocator<4> > FMetalTransitionInfoArray;
+typedef TArray<FRHITransientAliasingInfo, TInlineAllocator<4> > FMetalTransitionAliasingInfoArray;
 
 
 //------------------------------------------------------------------------------
 
 #pragma mark - Metal RHI Resource Transition Data Class -
 
-class FMetalCommandEncoder;
+class IRHIComputeContext;
 class FMetalTransitionData
 {
 public:
-	explicit FMetalTransitionData(ERHIPipeline                         InSrcPipelines,
-								  ERHIPipeline                         InDstPipelines,
-								  ERHITransitionCreateFlags            InCreateFlags,
-								  TArrayView<const FRHITransitionInfo> InInfos);
+	explicit FMetalTransitionData(ERHIPipeline                                  InSrcPipelines,
+								  ERHIPipeline                                  InDstPipelines,
+								  ERHITransitionCreateFlags                     InCreateFlags,
+								  TArrayView<const FRHITransitionInfo>          InInfos,
+								  TArrayView<const FRHITransientAliasingInfo>   InAliasingInfos);
 
 	// The default destructor is sufficient.
 	~FMetalTransitionData() = default;
@@ -38,17 +40,30 @@ public:
 	FMetalTransitionData(const FMetalTransitionData&)  = delete;
 	FMetalTransitionData(const FMetalTransitionData&&) = delete;
 
-	// Begin resource transitions.
-	void BeginResourceTransitions() const;
+	// End resource transitions. Consumer-side cross-encoder barrier + collects UAV->UAV consumer stages.
+	template<typename TEnc>
+	void EndResourceTransitions(IRHIComputeContext& Context, TEnc& Encoder, MTL::Stages& UAVConsumerStages) const;
 
-	// End resource transitions.
-	void EndResourceTransitions(FMetalCommandEncoder& CurrentEncoder, bool& UAVBarrier) const;
+	// Accumulates the producer (after) and consumer (before) stages for a Begin-time producer barrier.
+	void GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const;
+
+	bool HasAliasingAcquire() const;
+
+	// First use of transient memory: an aliasing acquire, or a state change out of Discard.
+	bool HasFirstUseOfDiscardedMemory() const;
 
 private:
-	ERHIPipeline              SrcPipelines   = ERHIPipeline::Num;
-	ERHIPipeline              DstPipelines   = ERHIPipeline::Num;
-	ERHITransitionCreateFlags CreateFlags    = ERHITransitionCreateFlags::None;
-	bool                      bCrossPipeline = false;
-	FMetalTransitionInfoArray Infos          = {};
-	TRefCountPtr<FMetalFence> Fence          = nullptr;
+	// True when the first-use barrier covers every change: each starts or ends in Discard, or is a same-access UAV->UAV.
+	bool AllStateChangesFromDiscard() const;
+
+	// Resolves access via UE::RHICore::FResourceState and accumulates the Metal stage masks. Returns
+	// false when no info needs a resource-state barrier (all discard or no-op), so callers skip emission.
+	bool ComputeStages(IRHIComputeContext& Context, bool bIsMetal4, MTL::Stages& OutSrcStages, MTL::Stages& OutDstStages, bool& bOutHasUAVAccess) const;
+
+	ERHIPipeline                      SrcPipelines   = ERHIPipeline::Num;
+	ERHIPipeline                      DstPipelines   = ERHIPipeline::Num;
+	ERHITransitionCreateFlags         CreateFlags    = ERHITransitionCreateFlags::None;
+	bool                              bCrossPipeline = false;
+	FMetalTransitionInfoArray         Infos          = {};
+	FMetalTransitionAliasingInfoArray AliasingInfos  = {};
 };

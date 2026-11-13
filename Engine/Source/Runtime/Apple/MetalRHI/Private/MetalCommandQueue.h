@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalCommandQueue.h: Metal RHI command queue and allocator pool definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
@@ -7,15 +11,106 @@
 #include "RHI.h"
 #include "RHIFeatureLevel.h"
 #include "Containers/LockFreeList.h"
+#include <atomic>
 
 class FMetalCommandBuffer;
-class FMetalFence;
 class FMetalDevice;
+class FMetalCommandQueueBase;
+
+/** MTL4CommandAllocator occupancy, summed across queues once per frame for STATGROUP_MetalRHI. */
+struct FMetalCommandAllocatorStats
+{
+	uint32 LiveCount = 0;
+	uint32 FreeCount = 0;
+
+	// Ended this frame and reusable now, without waiting for the GPU.
+	uint32 SameFrameCount = 0;
+
+	// Most allocators simultaneously out of the pool last frame. This, not the end-of-frame
+	// occupancy above, is what actually sizes it.
+	uint32 PeakInUse = 0;
+
+	uint64 FreeBytes = 0;
+
+	// Climbing while LiveCount is flat means growth inside existing allocators: reset() never shrinks.
+	uint64 LargestFreeBytes = 0;
+};
+
+#if STATS
+void MetalUpdateCommandAllocatorStats(const FMetalCommandAllocatorStats& Stats);
+#endif
+
+/**
+ * Pool of MTL4CommandAllocators. An allocator cannot back a new command buffer while the commands
+ * it already encoded are in flight, so each freed allocator is stamped with the frame signal it was
+ * used in and only handed out once that frame is confirmed complete on the GPU (see
+ * FMetalDynamicRHI::RHIEndFrame).
+ */
+class FMetalCommandAllocatorPool
+{
+public:
+	FMetalCommandAllocatorPool(FMetalDevice& InDevice);
+	~FMetalCommandAllocatorPool();
+
+	/** Mints a new allocator if nothing free has retired yet. */
+	MTL4::CommandAllocator* AcquireAllocator(uint64 LastRetiredFrameSignal);
+
+	/** @param FrameSignal frame the allocator was used in; 0 means never used, so reusable now. */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
+
+	/**
+	 * Return an ended allocator for immediate reuse by any thread within this frame. Legal without
+	 * reset once endCommandBuffer() has been called, so unlike ReleaseAllocator this needs no GPU
+	 * wait.
+	 */
+	void ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator);
+
+	/** Hand this frame's reusable allocators to the GPU-gated free list, stamped with FrameSignal. */
+	void DrainSameFrameReuse(uint64 FrameSignal);
+
+	/** Peak simultaneous checkouts since the last call, and resets the tracker. */
+	uint32 ConsumePeakInUse();
+
+	/** Allocators currently handed out and not yet returned. */
+	int32 GetCheckedOutCount() const;
+
+	void AccumulateStats(FMetalCommandAllocatorStats& IOStats) const;
+
+private:
+	MTL4::CommandAllocator* MintAllocator();
+	void DestroyAllocator(MTL4::CommandAllocator* Allocator);
+
+	struct FFreeAllocatorEntry
+	{
+		MTL4::CommandAllocator* Allocator;
+		uint64 FrameSignal;
+	};
+
+	FMetalDevice& Device;
+
+	mutable FCriticalSection PoolLock;
+
+	TArray<FFreeAllocatorEntry> FreeAllocators;
+
+	// Ended this frame and immediately reusable by any thread, no reset and no GPU wait. Drained
+	// into FreeAllocators at the frame boundary so reset() stays gated and capacity growth stays
+	// bounded to one frame's commands.
+	TArray<MTL4::CommandAllocator*> SameFrameReuse;
+
+	// Lifetime totals, not current occupancy.
+	uint64 NumMinted = 0;
+	uint64 NumDestroyed = 0;
+
+	// Allocators handed out and not yet returned - Acquire is the only way out of the free list and
+	// Release the only way back, so this is exactly (live - free), and its peak sizes the pool.
+	int32 CheckedOutCount = 0;
+	int32 PeakCheckedOut = 0;
+};
 
 class FMetalTiming
 {
 public:
-	FMetalCommandQueue& Queue;
+	FMetalCommandQueueBase& Queue;
 
 	// Timer calibration data
 	uint64 GPUFrequency = 0, GPUTimestamp = 0;
@@ -23,13 +118,17 @@ public:
 
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 
-	FMetalTiming(FMetalCommandQueue& Queue);
+	FMetalTiming(FMetalCommandQueueBase& Queue);
 };
 
+typedef TFunction<void(FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error* Error)> MetalCommandBufferCompletionCallback;
+
 /**
- * FMetalCommandQueue:
+ * FMetalCommandQueueBase:
+ *	Abstract base class for Metal command queues.
+ *	Provides common functionality for both Metal 3 and Metal 4 implementations.
  */
-class FMetalCommandQueue
+class FMetalCommandQueueBase
 {
 public:
 #pragma mark - Public C++ Boilerplate -
@@ -37,45 +136,78 @@ public:
 	/**
 	 * Constructor
 	 * @param Device The Metal device to create on.
-	 * @param MaxNumCommandBuffers The maximum number of incomplete command-buffers, defaults to 0 which implies the system default.
 	 */
-	FMetalCommandQueue(FMetalDevice& Device, uint32 const MaxNumCommandBuffers = 0);
-	
+	FMetalCommandQueueBase(FMetalDevice& Device, bool bInIsMetal4);
+
 	/** Destructor */
-	~FMetalCommandQueue(void);
-	
+	virtual ~FMetalCommandQueueBase();
+
 #pragma mark - Public Command Buffer Mutators -
 
-	/**
-	 * Start encoding to CommandBuffer. It is an error to call this with any outstanding command encoders or current command buffer.
-	 * Instead call EndEncoding & CommitCommandBuffer before calling this.
-	 * @param CommandBuffer The new command buffer to begin encoding to.
-	 */
-    FMetalCommandBuffer* CreateCommandBuffer(void);
-	
+	/** Create a new command buffer. */
+	virtual FMetalCommandBuffer* CreateCommandBuffer() = 0;
+
 	/**
 	 * Commit the supplied command buffer immediately.
 	 * @param CommandBuffer The command buffer to commit, must not be null
- 	 */
-	void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer);
+	 */
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) = 0;
 
-	/** @returns Creates a new MTLFence or nullptr if this is unsupported */
-	FMetalFence* CreateFence(NS::String* Label) const;
-	
+	/**
+	 * Commit multiple command buffers,  Metal 4 overrides this to submit atomically
+	 */
+	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers)
+	{
+		for (FMetalCommandBuffer* CommandBuffer : CommandBuffers)
+		{
+			CommitCommandBuffer(CommandBuffer);
+		}
+	}
+
+	/*
+	 * Adds/removes a resource from the Metal4 MTL::ResidencySet (no-op on Metal 3). The commit is
+	 * batched to the next queue submit rather than issued synchronously.
+	 * Non-virtual: branches on bIsMetal4 to the Metal-4 impl (no-op on Metal 3).
+	 */
+	void AddResidencyDeferred(MTL::Allocation* Resource);
+	void RemoveResidencyDeferred(MTL::Allocation* Resource);
+
+	/*
+	 * Attaches/detaches a whole residency set to the Metal 4 queue (no-op on Metal 3), applied at the
+	 * next queue submit. Used for sets the RHI does not own, such as CAMetalLayer::residencySet().
+	 * Removal must only be requested once the GPU has finished with the set's resources.
+	 */
+	void AddResidencySetDeferred(MTL::ResidencySet* InResidencySet);
+	void RemoveResidencySetDeferred(MTL::ResidencySet* InResidencySet);
+
+	/*
+	 * Allocator-pool frame-signal bookkeeping and stats (no-op on Metal 3). Non-virtual: branch on
+	 * bIsMetal4, same pattern as AddResidencyDeferred. Retire must only be called once that frame's
+	 * GPU work is known done - see FMetalDynamicRHI::RHIEndFrame.
+	 */
+	void AdvanceAllocatorFrameSignal(uint64 NewFrameSignal);
+	void MarkAllocatorFrameSignalRetired(uint64 FrameSignal);
+	void AccumulateAllocatorStats(FMetalCommandAllocatorStats& IOStats);
+
+	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) {};
+
 #pragma mark - Public Command Queue Accessors -
-	
+
 	/** @returns The command queue's native device. */
-	FMetalDevice& GetDevice(void);
-	
-	/** @returns The command queue's native device. */
-	MTL::CommandQueue* GetQueue(void) { return CommandQueue; }
+	FMetalDevice& GetDevice() { return Device; }
+
+	/**
+	 * @returns The native Metal command queue, or nullptr for Metal 4.
+	 * Only FMetal3CommandQueue has a native command queue.
+	 */
+	virtual MTL::CommandQueue* GetQueue() { return nullptr; }
 
 	/** Converts a Metal v1.1+ resource option to something valid on the current version. */
 	static MTL::ResourceOptions GetCompatibleResourceOptions(MTL::ResourceOptions Options);
-	
+
 	/**
 	* @param InFeature A specific Metal feature to check for.
-	* @returns True if RHISupportsSeparateMSAAAndResolveTextures will be true.  
+	* @returns True if RHISupportsSeparateMSAAAndResolveTextures will be true.
 	* Currently Mac only.
 	*/
 	static inline bool SupportsSeparateMSAAAndResolveTarget() { return (PLATFORM_MAC != 0 || GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5); }
@@ -86,8 +218,8 @@ public:
 #pragma mark - Public Debug Support -
 
 	/** Inserts a boundary that marks the end of a frame for the debug capture tool. */
-	void InsertDebugCaptureBoundary(void);
-	
+	virtual void InsertDebugCaptureBoundary() = 0;
+
 	struct : public TQueue<FMetalPayload*, EQueueMode::Mpsc>
 	{
 		FMetalPayload* Peek()
@@ -98,19 +230,25 @@ public:
 			}
 
 			return nullptr;
-		}		
+		}
 	} PendingSubmission, PendingInterrupt;
 
-	FMetalPayload* PayloadToSubmit  = nullptr;
-	
+	FMetalPayload* PayloadToSubmit = nullptr;
+
 	using FPayloadArray = TArray<FMetalPayload*>;
 
 	// Batches the current payload's command lists, returning the latest fence value signaled for this queue.
 	uint64 FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown);
-	
+
 	FMetalSignalEvent& GetSignalEvent()
 	{
 		return SignalEvent;
+	}
+
+	// Wakes the interrupt thread when the GPU advances SignalEvent (see FlushBatchedPayloads).
+	MTL::SharedEventListener* GetCompletionListener()
+	{
+		return CompletionListener;
 	}
 
 	TArray<FMetalRHIRenderQuery*> TimestampQueries;
@@ -119,19 +257,218 @@ public:
 
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 	FMetalTiming* Timing = nullptr;
-	
+
+	/**
+	 * Metal 4 Command Queue failure reporting function.
+	 * @param Error The error from the failed command queue.
+	 * @param CommandBuffer Optional command buffer for trace dumping on error.
+	 */
+	static void HandleMetal4CommandQueueError(NS::Error* Error, FMetalCommandBuffer* CommandBuffer = nullptr);
+
 	/**
 	 * Command buffer failure reporting function.
-	 * @param CompletedBuffer The buffer to check for failure.
+	 * @param Error The error from the failed command buffer.
+	 * @param CommandBuffer Optional command buffer for trace dumping on error.
 	 */
-	static void HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer);
+	static void HandleMetalCommandBufferFailure(NS::Error* Error, FMetalCommandBuffer* CommandBuffer = nullptr);
 
-private:
-#pragma mark - Private Member Variables -
+protected:
+#pragma mark - Protected Member Variables -
 	FMetalDevice& Device;
-	MTL::CommandQueue* CommandQueue;
+	const bool bIsMetal4;
 	int32 RuntimeDebuggingLevel;
 	static NS::UInteger PermittedOptions;
-	
+
 	FMetalSignalEvent SignalEvent;
+	MTL::SharedEventListener* CompletionListener = nullptr;
+};
+
+/**
+ * FMetal3CommandQueue:
+ *	Metal 3 implementation of the command queue.
+ *	Uses MTL::CommandQueue for command buffer creation.
+ */
+class FMetal3CommandQueue : public FMetalCommandQueueBase
+{
+public:
+	/**
+	 * Constructor
+	 * @param Device The Metal device to create on.
+	 * @param MaxNumCommandBuffers The maximum number of incomplete command-buffers, defaults to 0 which implies the system default.
+	 */
+	FMetal3CommandQueue(FMetalDevice& Device, uint32 MaxNumCommandBuffers = 0);
+
+	virtual ~FMetal3CommandQueue();
+
+	virtual FMetalCommandBuffer* CreateCommandBuffer() override;
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) override;
+	virtual void InsertDebugCaptureBoundary() override;
+
+	virtual MTL::CommandQueue* GetQueue() override { return CommandQueue; }
+
+private:
+	MTL::CommandQueue* CommandQueue;
+};
+
+/**
+ * FMetal4CommandQueue:
+ *	Metal 4 implementation of the command queue.
+ *	Uses FMetalCommandAllocatorPool for command buffer creation.
+ */
+class FMetal4CommandQueue : public FMetalCommandQueueBase
+{
+public:
+	/**
+	 * Constructor
+	 * @param Device The Metal device to create on.
+	 */
+	FMetal4CommandQueue(FMetalDevice& Device);
+
+	virtual ~FMetal4CommandQueue();
+
+	virtual FMetalCommandBuffer* CreateCommandBuffer() override;
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) override;
+	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers) override;
+	virtual void InsertDebugCaptureBoundary() override;
+
+	/** Gated on GPU retirement. For chain links, and for allocators that were never ended. */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
+
+	/**
+	 * Return an ended allocator for immediate reuse by any thread this frame.
+	 *
+	 * Every allocator comes here, chain links included. That is only safe while Metal 4 parallel
+	 * render passes stay disabled (GRHIGlobals.ParallelRenderPasses.Supported, see MetalRHI.cpp):
+	 * a resuming-side link's allocator corrupts the pass if it begins any new command buffer before
+	 * the chain completes on the GPU (Apple driver bug, seen as MTL4CommandQueueErrorTimeout).
+	 * Re-enabling them means restoring the GPU-signal gate for links.
+	 */
+	void ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator);
+
+	/*
+	 * Metal-4 residency-set update. Reached via FMetalCommandQueueBase's non-virtual forwarder.
+	 */
+	void AddResidencyDeferredImpl(MTL::Allocation* Resource);
+	void RemoveResidencyDeferredImpl(MTL::Allocation* Resource);
+	void AddResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet);
+	void RemoveResidencySetDeferredImpl(MTL::ResidencySet* InResidencySet);
+
+	/** Submission thread only. Returns the commit's sequence number for its feedback handler. */
+	uint64 MarkCommitIssued() { return CommitsIssued.fetch_add(1, std::memory_order_relaxed); }
+
+	/** Driver feedback thread. */
+	void AccumulateFeedbackGPUTime(uint64 CommitSeq, double GPUStartTimeSeconds, double GPUEndTimeSeconds);
+
+	/**
+	 * GPU busy cycles for the newest fully completed engine frame, or the last value published if none
+	 * is ready. Unset only before the first. Frame boundary only.
+	 */
+	TOptional<uint64> CalculateFrameGPUBusyTime(uint32 CurrentFrameNumber);
+
+	/** Frame boundary only, after CalculateFrameGPUBusyTime. */
+	void CloseFrameWindow(uint32 FrameNumber);
+
+	/*
+	 * Reached via FMetalCommandQueueBase's non-virtual forwarders.
+	 */
+	void AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal);
+	void MarkAllocatorFrameSignalRetiredImpl(uint64 FrameSignal);
+	void AccumulateAllocatorStatsImpl(FMetalCommandAllocatorStats& IOStats);
+
+	/*
+	 * Applies every queued change in order and issues one commit, then attaches/detaches queued
+	 * residency sets.
+	 */
+	void FlushResidencyChanges();
+
+	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) override final;
+
+	MTL4::CommandQueue* GetMTLCommandQueue()
+	{
+		return CommandQueue;
+	}
+
+private:
+	struct FPendingResidencyChange
+	{
+		NS::SharedPtr<MTL::Allocation> Resource;
+		bool bAdd = false;
+	};
+
+	struct FPendingResidencySetChange
+	{
+		MTLResidencySetPtr ResidencySet;
+		bool bAdd = false;
+	};
+
+	struct FExternalResidencySet
+	{
+		MTLResidencySetPtr ResidencySet;
+		int32 RefCount = 0;
+		bool bAttached = false;
+	};
+
+	FMetalCommandAllocatorPool AllocatorPool;
+	MTL4::CommandQueue* CommandQueue;
+
+	std::atomic<uint64> CurrentAllocatorFrameSignal { 1 };
+	std::atomic<uint64> LastRetiredAllocatorFrameSignal { 0 };
+
+	// Peak simultaneous checkouts last frame.
+	uint32 PeakInUseLastFrame = 0;
+
+	// A frame's busy time is the union of all intervals overlapping its wall-clock window, including
+	// earlier frames' work running into it, so feedback needs no frame identity.
+	struct FGPUInterval
+	{
+		// Seqlock: 0 while writing, else WriteIndex+1.
+		std::atomic<uint64> Seq { 0 };
+		std::atomic<uint64> Start { 0 };
+		std::atomic<uint64> End   { 0 };
+	};
+
+	static constexpr uint32 MaxGPUIntervals = 512;
+	FGPUInterval GPUIntervals[MaxGPUIntervals];
+	std::atomic<uint64> GPUIntervalWriteIndex { 0 };
+
+	// Keyed by engine FrameNumber, so busy time can never exceed its frame.
+	static constexpr uint32 NumFrameBoundaries = 16;
+	uint64 FrameBoundaries[NumFrameBoundaries] = {};
+
+	// FrameNumber + 1 of the frame each slot holds; 0 means never written.
+	uint64 FrameBoundaryTags[NumFrameBoundaries] = {};
+
+	// A window is complete once every commit issued before its end has reported. Feedback can
+	// arrive out of order, so completion is tracked per commit and only counted once contiguous.
+	std::atomic<uint64> CommitsIssued { 0 };
+	static constexpr uint32 MaxTrackedCommits = 1024;
+	std::atomic<uint64> CommitCompletions[MaxTrackedCommits] = {};	// CommitSeq + 1 once reported.
+	uint64 ContiguousCommitsCompleted = 0;	// Submission thread only.
+	uint64 FrameIssuedWatermark[NumFrameBoundaries] = {};
+
+	// Submission thread only.
+	uint64 LastPublishedGPUTimeFrame = 0;
+	TOptional<uint64> LastPublishedGPUBusyCycles;
+
+	// Residency sets are not inherently thread safe
+	FCriticalSection ResidencySetLock;
+
+	// Separate from ResidencySetLock so the batched commit does not block resource-creating thread.
+	FCriticalSection ResidencyPendingLock;
+
+	// Ordered, never split into add/remove sets: a freed heap's address can be reused by a later
+	// newHeap, so only strict program order reproduces the intended final state.
+	TArray<FPendingResidencyChange> PendingResidencyChanges;
+
+	// Guarded by ResidencyPendingLock, ordered for the same reason as PendingResidencyChanges.
+	TArray<FPendingResidencySetChange> PendingResidencySetChanges;
+
+	// Externally owned sets requested for CommandQueue, excluding ResidencySet, in request order. Refcounted because
+	// a deferred remove can land after the same set was re-added. Sets beyond the queue limit stay unattached until a
+	// slot frees. Submission thread only.
+	TArray<FExternalResidencySet> ExternalResidencySets;
+	int32 NumAttachedExternalResidencySets = 0;
+
+	// Currently a single global residency set
+	MTLResidencySetPtr ResidencySet;
 };

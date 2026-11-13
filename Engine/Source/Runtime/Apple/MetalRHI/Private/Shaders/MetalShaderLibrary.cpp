@@ -131,7 +131,9 @@ template<typename ShaderType>
 static TRefCountPtr<FRHIShader> CreateMetalShader(FMetalDevice& Device, TConstArrayView<uint8> InView,  MTLLibraryPtr InLibrary)
 {
 	ShaderType* Shader = new ShaderType(Device, FRHICreateShaderDesc(InView), InLibrary);
-	if (!Shader->GetFunction())
+	// Specialized shaders are compiled lazily with their constant values; eagerly validating one
+	// here would pass an empty set and trip the NumSpecializationConstants check.
+	if (!Shader->HasSpecializationConstants() && !Shader->GetFunction())
 	{
 		delete Shader;
 		Shader = nullptr;

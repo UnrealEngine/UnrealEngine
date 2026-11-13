@@ -159,9 +159,18 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 
 	inline static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{
-		// ScRGB, 1000 or 2000 nits, DCI-P3
-		OutputDevice = DisplayNitLevel == 1000 ? EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB : EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
-		ColorGamut = EDisplayColorGamut::DCIP3_D65;
+		// Match PF_PLATFORM_HDR_0 in FMetalDynamicRHI and the layer color space in ResizeMetalLayer.
+#if WITH_EDITOR
+		// ScRGB, 1000 or 2000 nits
+		OutputDevice = (DisplayNitLevel == 1000) ? EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB : EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB;
+		// Rec709
+		ColorGamut = EDisplayColorGamut::sRGB_D65;
+#else
+		// ST-2084, 1000 or 2000 nits
+		OutputDevice = (DisplayNitLevel == 1000) ? EDisplayOutputFormat::HDR_ACES_1000nit_ST2084 : EDisplayOutputFormat::HDR_ACES_2000nit_ST2084;
+		// Rec2020
+		ColorGamut = EDisplayColorGamut::Rec2020_D65;
+#endif
 	}
 };
 

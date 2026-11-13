@@ -565,7 +565,6 @@ static TSet<FString> ReflectDXILResourceNames(const TArray<uint32>& DxilData)
 // OutExcludedResources carries the raw name-keyed exclusion data for that resolution step.
 static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusions(
 	const FShaderCompilerInput& Input,
-	CrossCompiler::FShaderConductorContext& CompilerContext,
 	const CrossCompiler::FShaderConductorOptions& Options,
 	const TArray<FString>& ExtraArgs,
 	const FAnsiString& OriginalSourceData,
@@ -706,12 +705,17 @@ static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusio
 					VariantDefs.SetDefine(FName(*Pair.Value), CurrentValues[Pair.Key]);
 				}
 
-				CompilerContext.LoadSource(PatchedSource, Input.VirtualSourceFilePath, Input.EntryPointName,
+				// LoadSource appends defines rather than replacing them, so a shared context would see every previous
+				// variant's _DEFAULT define (macro redefinition, an error under warnings-as-errors).
+				CrossCompiler::FShaderConductorContext VariantCompilerContext;
+				VariantCompilerContext.LoadSource(PatchedSource, Input.VirtualSourceFilePath, Input.EntryPointName,
 					(EShaderFrequency)Input.Target.Frequency, &VariantDefs, &ExtraArgs);
 
 				TArray<uint32> VariantDxilData;
-				if (!CompilerContext.CompileHlslToDxil(Options, VariantDxilData))
+				if (!VariantCompilerContext.CompileHlslToDxil(Options, VariantDxilData))
 				{
+					VariantCompilerContext.FlushErrors(Output.Errors);
+
 					FString ValStr;
 					for (int32 v : CurrentValues) { ValStr.Appendf(TEXT("%d,"), v); }
 					Output.AddErrorf(
@@ -1139,11 +1143,13 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 		// First serialize the metallib to disk and then strip it
 		const FString& TempDir = FMetalCompilerToolchain::Get()->GetLocalTempDir();
 		const FString MetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibrary-"), *FMetalCompilerToolchain::MetalLibraryExtension);
-		
+		const FString StrippedMetalLibFilePath = FPaths::CreateTempFilename(*TempDir, TEXT("MSCLibraryStripped-"), *FMetalCompilerToolchain::MetalLibraryExtension);
+
 		ON_SCOPE_EXIT
 		{
-			// Clean up the .metallib file
+			// Clean up the .metallib files
 			IFileManager::Get().Delete(*MetalLibFilePath);
+			IFileManager::Get().Delete(*StrippedMetalLibFilePath);
 		};
 		
 		// Serialize it back to the OutputFile
@@ -1155,18 +1161,19 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 			return;
 		}
 		
-		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, MetalLibFilePath, false))
+		// Strip to a distinct path: overwriting in place a file this process wrote leaves UBA's cached file size stale
+		if (!FMetalCompilerToolchain::Get()->StripMetalLib(AppleSDKMac, MetalLibFilePath, StrippedMetalLibFilePath, false))
 		{
 			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to strip a metallib '%s'!"), *MetalLibFilePath);
 			Output.bSucceeded = false;
 
 			return;
 		}
-		
+
 		// Serialize it back to the OutputFile
-		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *MetalLibFilePath))
+		if (!FFileHelper::LoadFileToArray(InMetalBytecode.OutputFile, *StrippedMetalLibFilePath))
 		{
-			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *MetalLibFilePath);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to read a metallib '%s'!"), *StrippedMetalLibFilePath);
 			Output.bSucceeded = false;
 
 			return;
@@ -1265,11 +1272,6 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			ExtraArgs.Add(TEXT("-Zi"));
 			ExtraArgs.Add(TEXT("-Qembed_debug"));
 			ExtraArgs.Add(TEXT("--ignore-line-directives"));
-		}
-		else if (Input.IsRayTracingShader()) // This is required for RT shaders pending a discussion with Apple
-		{
-			ExtraArgs.Add(TEXT("-Zi"));
-			ExtraArgs.Add(TEXT("-Qembed_debug"));
 		}
 		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_Debug) || Input.Environment.CompilerFlags.Contains(CFLAG_SkipOptimizationsDXC))
@@ -1389,7 +1391,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		{
 			TSet<FString> UnspecializedResourceNames = ReflectDXILResourceNames(DxilData);
 			MSCSpecConstData = ProcessMSCSpecializationConstantsWithExclusions(
-				Input, CompilerContext, Options, ExtraArgs, SourceData,
+				Input, Options, ExtraArgs, SourceData,
 				UnspecializedResourceNames, MSCSpecConstNameExclusions, Output);
 
 			if (Output.Errors.Num() > 0)
@@ -1543,7 +1545,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRCompiler* CompilerInstance = IRCompilerCreate();
 		IRCompilerSetGlobalRootSignature(CompilerInstance, RootSignature);
 		IRCompilerSetStageInGenerationMode(CompilerInstance, IRStageInCodeGenerationModeUseSeparateStageInFunction);
-		IRCompilerSetCompatibilityFlags(CompilerInstance, (IRCompatibilityFlags)(IRCompatibilityFlagBoundsCheck | IRCompatibilityFlagPositionInvariance | IRCompatibilityFlagSampleNanToZero | IRCompatibilityFlagTexWriteRoundingRTZ));
+		IRCompilerSetCompatibilityFlags(CompilerInstance, Input.IsRayTracingShader() ? GMetalIRRayTracingCompatibilityFlags : GMetalIRCompatibilityFlags);
 		IRCompilerSetMinimumGPUFamily(CompilerInstance, IRGPUFamilyMetal3);
 		IRCompilerSetMinimumDeploymentTarget(CompilerInstance, IROperatingSystem_macOS, "15.0.0");
 		

@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	MetalBindlessDescriptors.h: Metal RHI bindless descriptor manager definitions.
+=============================================================================*/
 
 #pragma once
 
@@ -10,7 +13,6 @@
 #include "MetalShaderResources.h"
 #include "RHIDescriptorAllocator.h"
 
-class FMetalCommandEncoder;
 class FMetalDevice;
 
 struct IRDescriptorTableEntry;
@@ -59,7 +61,15 @@ struct FMetalDescriptorHeap
 	void                 FreeDescriptor(FRHIDescriptorHandle DescriptorHandle);
 
 	void UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData);
-	void BindToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex);
+	template<typename TEnc> void BindToEncoder(TEnc* Encoder, MTL::FunctionType FunctionType, uint32 BindIndex)
+	{
+		if (Manager)
+		{
+			const uint64 HeapSize = Manager->GetCapacity() * sizeof(IRDescriptorTableEntry);
+
+			Encoder->SetShaderBuffer(FunctionType, ResourceHeap->GetCurrentBuffer(), 0, HeapSize, BindIndex, MTL::ResourceUsageRead);
+		}
+	}
 
 	ERHIDescriptorTypeMask GetTypeMask() const
 	{
@@ -109,10 +119,17 @@ public:
 	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry Descriptor, EMetalDescriptorUpdateType UpdateType);
 	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType);
 	void UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, FMetalBuffer* Buffer, EMetalDescriptorUpdateType UpdateType);
+
+	void UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType);
 	void UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType);
-	
-	void FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates);
-    void BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency);
+
+	template<typename TEnc>
+	void FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, TEnc& Encoder, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates);
+    template<typename TEnc> void BindDescriptorHeapsToEncoder(TEnc* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency)
+    {
+        StandardResources.BindToEncoder(Encoder, FunctionType, kIRStandardHeapBindPoint);
+        SamplerResources.BindToEncoder(Encoder, FunctionType, kIRSamplerHeapBindPoint);
+    }
 
 	FMetalRHIBuffer* GetStandardResourceHeap() 
 	{

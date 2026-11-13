@@ -276,6 +276,9 @@ public:
 
 	static void UpdateScreensArray();
 
+	/** Visits every screen. Main thread only, where the screens are also updated. */
+	static void ForEachScreen(TFunctionRef<void(const FMacScreen&)> Callback);
+
 	static FMacScreenRef FindScreenBySlatePosition(double X, double Y);
 
 	static FMacScreenRef FindScreenByCocoaPosition(double X, double Y);

@@ -62,21 +62,19 @@ constexpr uint64_t kIRStandardHeapBindPoint                = 0;
 #define BUFFER_CACHE_MODE MTL::ResourceCPUCacheModeDefaultCache
 
 #if PLATFORM_MAC
-#define BUFFER_MANAGED_MEM MTL::ResourceStorageModeManaged
 #define BUFFER_STORAGE_MODE MTL::StorageModeShared
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModeManaged
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModeShared
 #define BUFFER_DYNAMIC_REALLOC BUF_AnyDynamic
 // How many possible vertex streams are allowed
 const uint32 MaxMetalStreams = 31;
 #else
-#define BUFFER_MANAGED_MEM 0
 
 #if WITH_IOS_SIMULATOR
 #define BUFFER_STORAGE_MODE MTL::StorageModePrivate
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModePrivate
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModePrivate
 #else
 #define BUFFER_STORAGE_MODE MTL::StorageModeShared
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModeShared
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModeShared
 #endif
 
 #define BUFFER_DYNAMIC_REALLOC BUF_AnyDynamic
@@ -124,6 +122,17 @@ extern bool GMetalCommandBufferDebuggingEnabled;
 #define ENABLE_METAL_GPUEVENTS     (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENTS_IN_TEST))
 #define ENABLE_METAL_GPUPROFILE    (ENABLE_METAL_GPUEVENTS && 1)
 
+/**
+ * Breadcrumb debug-group labels are only ever read by external tooling, and MTLCaptureManager's
+ * isCapturing() does not cover an Instruments system trace, so they cannot be gated at runtime.
+ * Kept separate from ENABLE_METAL_GPUEVENTS so Test still gets the GPU timestamps without paying
+ * for the per-breadcrumb TCHAR -> UTF8 -> NSString conversion.
+ */
+#ifndef ENABLE_METAL_GPUEVENT_LABELS_IN_TEST
+    #define ENABLE_METAL_GPUEVENT_LABELS_IN_TEST 0
+#endif
+#define ENABLE_METAL_GPUEVENT_LABELS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || (UE_BUILD_TEST && ENABLE_METAL_GPUEVENT_LABELS_IN_TEST))
+
 #define UNREAL_TO_METAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
 #define METAL_TO_UNREAL_BUFFER_INDEX(Index) ((MaxMetalStreams - 1) - Index)
 
@@ -144,6 +153,24 @@ FORCEINLINE bool IsMetalBindlessEnabled()
 {
 	return GRHIGlobals.bSupportsBindless;
 }
+
+class FMetalDevice;
+struct FMetalTextureCreateDesc;
+
+// Linear layout of a buffer-backed texture. Shared so a transient heap reservation describes the
+// same allocation FMetalSurface goes on to make.
+struct FMetalTextureBufferLayout
+{
+	bool         bBufferBacked            = false;
+	bool         bTextureArrayWithAtomics = false;
+	NS::UInteger BytesPerRow              = 0;
+	NS::UInteger Length                   = 0;
+	NS::UInteger TextureAlignment         = 0;
+
+	bool IsBufferBacked() const { return bBufferBacked || bTextureArrayWithAtomics; }
+};
+
+FMetalTextureBufferLayout GetMetalTextureBufferLayout(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc);
 
 // Access the underlying surface object from any kind of texture
 FMetalSurface* GetMetalSurfaceFromRHITexture(FRHITexture* Texture);

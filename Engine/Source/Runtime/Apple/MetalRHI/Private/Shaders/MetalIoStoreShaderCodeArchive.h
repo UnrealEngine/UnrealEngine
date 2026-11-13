@@ -4,11 +4,16 @@
 
 #include "ShaderCodeArchive.h"
 #include "Async/EventCount.h"
+#include "Containers/Queue.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include <atomic>
+
+struct FMetalShaderObjects;
 
 /**
  * Metal-specific extension of FIoStoreShaderCodeArchive.
- * Tracks created shaders and releases Metal objects (MTLFunction/MTLLibrary) on Teardown,
+ * Tracks the Metal objects (MTLFunction/MTLLibrary) of created shaders and releases them on close and Teardown,
  * independently of when FRHIShader objects are destroyed.
  */
 class FMetalIoStoreShaderCodeArchive : public FIoStoreShaderCodeArchive
@@ -25,8 +30,8 @@ protected:
 	virtual void OnShaderGroupDataOwnerReleased() override;
 
 private:
-	/** Helper function to call ReleaseMetalObjects for all shader types. */
-	static void ReleaseMetalObjectsForShader(FRHIShader* Shader);
+	/** Calls Visitor for each FMetalShaderObjects of a shader of any type. */
+	static void ForEachShaderObjects(FRHIShader* Shader, TFunctionRef<void(const TSharedRef<FMetalShaderObjects>&)> Visitor);
 
 	/** Releases all Metal objects and waits for pending dispatch_data_t destructors. */
 	void ReleaseMetalObjectsAndWait();
@@ -40,6 +45,6 @@ private:
 	/** Notified each time a dispatch_data_t destructor completes for this archive. */
 	UE::FEventCount DispatchDataDestructorEvent;
 
-	/** All shaders created from this archive. Lock-free MPSC queue since CreateShader can be called from multiple threads. */
-	TQueue<TRefCountPtr<FRHIShader>, EQueueMode::Mpsc> CreatedShaders;
+	/** Weak tracking allows unused shaders to die before archive close. Multiple producers; drained at close or Teardown. */
+	TQueue<TWeakPtr<FMetalShaderObjects>, EQueueMode::Mpsc> CreatedShaderObjects;
 };

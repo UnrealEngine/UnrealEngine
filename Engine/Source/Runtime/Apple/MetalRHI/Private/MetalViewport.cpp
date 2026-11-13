@@ -108,8 +108,17 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 				return;
 			}
 
-			TSharedPtr<SWindow> Window = MetalViewport->GetBackingSlateWindow();
-			
+			TSharedPtr<SWindow> Window;
+			{
+				// The viewport can be destroyed while this block is queued; it unregisters under this lock.
+				FScopeLock Lock(&FMetalViewport::ViewportsMutex);
+				if (!FMetalViewport::Viewports.Contains(MetalViewport))
+				{
+					return;
+				}
+				Window = MetalViewport->GetBackingSlateWindow();
+			}
+
 			if(Window.IsValid())
 			{
 				FHittestGrid& HittestGrid = Window->GetHittestGrid();
@@ -144,10 +153,34 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 
 @end
 
+// Balances the alloc in CreateNewMetalView.
+static void ReleaseMetalViewOnMainThread(FMetalView* View)
+{
+	MainThreadCall(^{
+		[View release];
+	}, false);
+}
+
 #endif
 
 FCriticalSection FMetalViewport::ViewportsMutex;
 TSet<FMetalViewport*> FMetalViewport::Viewports;
+
+// Detaching can evict the layer's drawables, so it must wait for any GPU work still using them.
+static void DetachLayerResidencySetDeferred(FMetalDevice& InDevice, MTLResidencySetPtr LayerResidencySet)
+{
+	// The deferred-delete queue is no longer drained during shutdown, and the GPU is already idle.
+	if (!GIsMetalInitialized)
+	{
+		InDevice.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+		return;
+	}
+
+	FMetalDynamicRHI::Get().DeferredDelete([InDevicePtr = &InDevice, LayerResidencySet = MoveTemp(LayerResidencySet)]()
+	{
+		InDevicePtr->GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+	});
+}
 
 FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
 	: Device(InDevice)
@@ -222,6 +255,8 @@ FMetalViewport::~FMetalViewport()
 	FCoreDelegates::ApplicationReceivedScreenOrientationChangedNotificationDelegate.Remove(OrientationChangedHandle);
 #endif
 
+	ReleaseDrawable();
+
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	for(TPair<int32, DrawLayer>& DrawLayer : DrawLayers)
 	{
@@ -229,13 +264,25 @@ FMetalViewport::~FMetalViewport()
 		DrawLayer.Value.BackBuffer[1].SafeRelease();
 		check(!IsValidRef(DrawLayer.Value.BackBuffer[0]));
 		check(!IsValidRef(DrawLayer.Value.BackBuffer[1]));
+		ReleaseMetalViewOnMainThread(DrawLayer.Value.View);
+		DrawLayer.Value.View = nil;
 	}
 #else
 	BackBuffer[0].SafeRelease();	// when the rest of the engine releases it, its framebuffers will be released too (those the engine knows about)
 	BackBuffer[1].SafeRelease();
 	check(!IsValidRef(BackBuffer[0]));
 	check(!IsValidRef(BackBuffer[1]));
+#if PLATFORM_MAC
+	ReleaseMetalViewOnMainThread(View);
+	View = nil;
 #endif
+#endif
+
+	for (TPair<int32, MTLResidencySetPtr>& LayerResidencySet : LayerResidencySets)
+	{
+		DetachLayerResidencySetDeferred(Device, MoveTemp(LayerResidencySet.Value));
+	}
+	LayerResidencySets.Empty();
 }
 
 #if PLATFORM_MAC
@@ -254,7 +301,11 @@ FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrde
 	CGFloat bgColor[] = { 0.0, 0.0, 0.0, 0.0 };
 	Layer.edgeAntialiasingMask = 0;
 	Layer.masksToBounds = YES;
-	Layer.backgroundColor = CGColorCreate(CGColorSpaceCreateDeviceRGB(), bgColor);
+	CGColorSpaceRef ColorSpace = CGColorSpaceCreateDeviceRGB();
+	CGColorRef BackgroundColor = CGColorCreate(ColorSpace, bgColor);
+	Layer.backgroundColor = BackgroundColor;
+	CGColorRelease(BackgroundColor);
+	CGColorSpaceRelease(ColorSpace);
 	Layer.presentsWithTransaction = NO;
 	Layer.anchorPoint = CGPointMake(0.5, 0.5);
 	Layer.frame = ContentRect;
@@ -268,7 +319,8 @@ FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrde
 	[Layer removeAllAnimations];
 	
 	[MetalView setLayer:Layer];
-	
+	[Layer release];
+
 	if(bIsContentView)
 	{		
 		[WindowHandle setContentView: MetalView];
@@ -300,16 +352,28 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 		[Viewport = this, OldNativeLayer](FRHICommandListImmediate& RHICmdList)
 		{
 			GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
+			{
+				FScopeLock Lock(&Viewport->Mutex);
+				Viewport->ReleaseDrawable(OldNativeLayer);
+			}
 			dispatch_sync(dispatch_get_main_queue(), ^
 		    {
 				FScopeLock Lock(&Viewport->Mutex);
-				
+
 				[Viewport->DrawLayers[OldNativeLayer].View removeFromSuperview];
-				
+				[Viewport->DrawLayers[OldNativeLayer].View release];
+
 				Viewport->DrawLayers[OldNativeLayer].BackBuffer[0].SafeRelease();
 				Viewport->DrawLayers[OldNativeLayer].BackBuffer[1].SafeRelease();
 				
 				Viewport->DrawLayers.Remove(OldNativeLayer);
+
+				// The GPU is idle, so the layer's residency set can be detached without waiting.
+				MTLResidencySetPtr LayerResidencySet;
+				if (Viewport->LayerResidencySets.RemoveAndCopyValue(OldNativeLayer, LayerResidencySet))
+				{
+					Viewport->Device.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencySetDeferred(LayerResidencySet.get());
+				}
 			});
 		});
 }
@@ -510,23 +574,42 @@ void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 I
 #endif
 }
 
-#if PLATFORM_MAC
 void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bool bUseHDR,
 					  uint32 InSizeX, uint32 InSizeY)
-{	
+{
 	MetalLayer.drawableSize = CGSizeMake(InSizeX, InSizeY);
-	
+	bool bUpdateColorspace = MetalLayer.colorspace == nil;
+
 	if (MetalFormat != (MTL::PixelFormat)MetalLayer.pixelFormat)
 	{
 		MetalLayer.pixelFormat = (MTLPixelFormat)MetalFormat;
+		bUpdateColorspace = true;
 	}
-	
-	if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
+
+#if !PLATFORM_TVOS
+	if (@available(macOS 10.11, iOS 16.0, visionOS 1.0, *))
 	{
-		MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
+		if (bUseHDR != MetalLayer.wantsExtendedDynamicRangeContent)
+		{
+			MetalLayer.wantsExtendedDynamicRangeContent = bUseHDR;
+			bUpdateColorspace = true;
+		}
+	}
+#endif
+
+	// The layer colorspace must match the output encoding.
+	if (bUpdateColorspace)
+	{
+		const CFStringRef ColorSpaceName = bUseHDR
+			? ((MetalFormat == MTL::PixelFormatRGB10A2Unorm || MetalFormat == MTL::PixelFormatBGR10A2Unorm)
+				? kCGColorSpaceITUR_2100_PQ
+				: kCGColorSpaceExtendedLinearSRGB)
+			: kCGColorSpaceSRGB;
+		const CGColorSpaceRef ColorSpace = CGColorSpaceCreateWithName(ColorSpaceName);
+		MetalLayer.colorspace = ColorSpace;
+		CGColorSpaceRelease(ColorSpace);
 	}
 }
-#endif
 
 void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bWaitForRenderingThread)
 {
@@ -602,11 +685,6 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 #endif		
 	});
 #else
-	// A note on HDR in iOS
-	// Setting the pixel format to one of the Apple XR formats is all you need.
-	// iOS expects the app to output in sRGB regadless of the display
-	// (even though Apple's HDR displays are P3)
-	// and its compositor will do the conversion.
 	{
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 		__block UIInterfaceOrientationMask CachedOrientationMask;
@@ -615,16 +693,8 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		dispatch_sync(dispatch_get_main_queue(), ^{
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			FIOSView* IOSView = AppDelegate.IOSView;
-			
-			CAMetalLayer* MetalLayer = (CAMetalLayer*) IOSView.layer;
-			
-			if (MetalFormat != (MTL::PixelFormat) MetalLayer.pixelFormat)
-			{
-				MetalLayer.pixelFormat = (MTLPixelFormat) MetalFormat;
-			}
-			
-			[IOSView UpdateRenderWidth:InSizeX andHeight:InSizeY];
-			
+			ResizeMetalLayer((CAMetalLayer*)IOSView.layer, MetalFormat, bUseHDR, InSizeX, InSizeY);
+
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 			CachedOrientationMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:(FIOSApplication::CachedOrientation)];
 #endif
@@ -794,6 +864,11 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 		if (Drawable != nullptr)
 		{
 			Drawable->retain();
+
+			// MTL4 requires an explicit queue-level wait on the drawable before any command buffer writes to its texture
+			Device.GetCommandQueue(EMetalQueueType::Direct).WaitForDrawable(Drawable);
+
+			UpdateLayerResidencySet(DrawLayerIndexValue, Drawable->layer());
 		}
 	}
 	
@@ -802,6 +877,30 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 #endif
 	
 	return Drawable;
+}
+
+void FMetalViewport::UpdateLayerResidencySet(int32 DrawLayerKey, CA::MetalLayer* Layer)
+{
+	MTL::ResidencySet* LayerResidencySet = Device.IsMetal4Device() ? Layer->residencySet() : nullptr;
+	if (!LayerResidencySet)
+	{
+		return;
+	}
+
+	// The layer hands out a new set if its device changes, so compare instead of attaching once.
+	MTLResidencySetPtr& AttachedResidencySet = LayerResidencySets.FindOrAdd(DrawLayerKey);
+	if (AttachedResidencySet.get() == LayerResidencySet)
+	{
+		return;
+	}
+
+	if (AttachedResidencySet)
+	{
+		DetachLayerResidencySetDeferred(Device, MoveTemp(AttachedResidencySet));
+	}
+
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencySetDeferred(LayerResidencySet);
+	AttachedResidencySet = NS::RetainPtr(LayerResidencySet);
 }
 
 CA::MetalDrawable* FMetalViewport::GetDrawable(EMetalViewportAccessFlag Accessor,
@@ -968,6 +1067,10 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 		
 		if (GMetalSupportsIntermediateBackBuffer)
 		{
+			// TODO: route this copy through the unified compute encoder for Metal 4 — MTL4 command
+			// buffers have no blitCommandEncoder, so the raw encoder below is Metal 3 only.
+			checkf(!CommandBuffer->IsMetal4(), TEXT("Intermediate back-buffer presents are not yet supported on the Metal 4 RHI"));
+
 			TRefCountPtr<FMetalSurface> Texture = GetBackBuffer(EMetalViewportAccessRHI, DrawLayer);
 			check(IsValidRef(Texture));
 			
@@ -982,9 +1085,6 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 
 			Encoder->copyFromTexture(Src.get(), 0, 0, MTL::Origin(0, 0, 0), MTL::Size(Width, Height, 1), Dst.get(), 0, 0, MTL::Origin(0, 0, 0));
 			Encoder->endEncoding();
-			
-			LocalDrawable->release();
-			LocalDrawable = nullptr;
 		}
 		
 		if(!bLayersToDraw)
@@ -1006,6 +1106,95 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 	};
 }
 
+void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
+									const TArray<CommittedDrawable>& CommittedDrawables,
+									CA::MetalDrawable* LocalDrawable,
+									dispatch_semaphore_t FrameSemaphore,
+									double MinPresentDuration
+#if PLATFORM_MAC
+									, FMetalView* ViewToResumeRendering
+#endif
+									)
+{
+	// Shared completion handler: signal/release the frame semaphore, release the committed
+	// drawables, and (Mac) resume window rendering.
+	CommandBuffer->AddCompletedHandler([CommittedDrawables, LocalDrawable, FrameSemaphore
+#if PLATFORM_MAC
+									   , ViewToResumeRendering
+#endif
+									   ](FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error*)
+	{
+		dispatch_semaphore_signal(FrameSemaphore);
+		dispatch_release(FrameSemaphore);
+
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Drawable)
+			{
+				CommittedDrawableInstance.Drawable->release();
+			}
+		}
+
+		if (LocalDrawable != nullptr)
+		{
+			LocalDrawable->release();
+		}
+
+#if PLATFORM_MAC
+		MainThreadCall(^{
+			FCocoaWindow* Window = (FCocoaWindow*)[ViewToResumeRendering window];
+			[Window startRendering];
+		}, false);
+#endif
+	});
+
+	if (Device.IsMetal4Device())
+	{
+		// Metal 4: drawables are signalled and presented from the command queue when the command buffer is committed
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+			{
+				CommandBuffer->AddDrawable(CommittedDrawableInstance.Drawable, MinPresentDuration);
+			}
+		}
+	}
+	else
+	{
+#if PLATFORM_MAC
+		// Metal 3 (Mac): present via a scheduled handler.
+		MTL::HandlerFunction ScheduledHandler = [CommittedDrawables](MTL::CommandBuffer*)
+		{
+			int32 DrawablesPresented = 0;
+			for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+			{
+				if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+				{
+					CommittedDrawableInstance.Drawable->present();
+					++DrawablesPresented;
+				}
+			}
+			UE_LOG(LogMetal, Verbose, TEXT("Metal3: Presented %d drawable(s) in scheduled handler"), DrawablesPresented);
+		};
+
+		CommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(ScheduledHandler);
+#else // PLATFORM_MAC
+		// Metal 3 (iOS/tvOS/visionOS): present directly on the command buffer.
+		uint32 FramePace = FPlatformRHIFramePacer::GetFramePace();
+		float FrameMinPresentDuration = FramePace ? (1.0f / (float)FramePace) : 0.0f;
+
+		if (FrameMinPresentDuration && GEnablePresentPacing)
+		{
+			CommandBuffer->GetMTLCmdBuffer()->presentDrawableAfterMinimumDuration(LocalDrawable, 1.0f/(float)FramePace);
+		}
+		else
+		{
+			CommandBuffer->GetMTLCmdBuffer()->presentDrawable(LocalDrawable);
+		}
+#endif // PLATFORM_MAC
+	}
+}
+
 void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 {
 	FPlatformAtomics::InterlockedDecrement(&FrameAvailable);
@@ -1022,6 +1211,8 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 #endif
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	CA::MetalDrawable* LocalDrawable = nullptr; // no single LocalDrawable in multiview; the Mac paths use CommittedDrawables
+
 	for(TPair<int32, DrawLayer> &DrawLayer : DrawLayers)
 	{
 		CommittedDrawables.Add(GetCommittedDrawableToPresent(DrawLayer.Key, CommandBuffer, 
@@ -1036,69 +1227,39 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 	
 	if(!bLayersToDraw)
 	{
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Drawable)
+			{
+				CommittedDrawableInstance.Drawable->release();
+			}
+		}
+
+		if (LocalDrawable != nullptr)
+		{
+			LocalDrawable->release();
+		}
+
 		return;
 	}
 
 	dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
 	dispatch_retain(FrameSemaphore);
-	
-#if PLATFORM_MAC
-	MTL::HandlerFunction CommandBufferHandler = [TheView, CommittedDrawables, FrameSemaphore](MTL::CommandBuffer* cmd_buf)
-#else
-	MTL::HandlerFunction CommandBufferHandler = [CommittedDrawables, FrameSemaphore](MTL::CommandBuffer* cmd_buf)
-#endif
-	{
-		dispatch_semaphore_signal(FrameSemaphore);
-		dispatch_release(FrameSemaphore);
 
-		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
-		{
-			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
-			{
-				CommittedDrawableInstance.Drawable->release();
-			}
-		}
 #if PLATFORM_MAC
-		MainThreadCall(^{
-			FCocoaWindow* Window = (FCocoaWindow*)[TheView window];
-			[Window startRendering];
-		}, false);
-#endif
-	};
-	
-#if PLATFORM_MAC		// Mac needs the older way to present otherwise we end up with bad behaviour of the completion handlers that causes GPU timeouts.
-	MTL::HandlerFunction ScheduledHandler = [CommittedDrawables](MTL::CommandBuffer*)
-	{
-		int DrawablesPresented = 0;
-		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
-		{
-			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
-			{
-				CommittedDrawableInstance.Drawable->present();
-				++DrawablesPresented;
-			}
-		}
-	};
-			
-	CommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
-	CommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(ScheduledHandler);
+	EnqueuePresent(CommandBuffer, CommittedDrawables,
+				   LocalDrawable,
+				   FrameSemaphore, 0.0 /* Mac has no present pacing */, TheView);
 
 #else // PLATFORM_MAC
-	CommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
-
 	{
+		// Effective minimum present duration for the Metal 4 path: gated on present pacing
+		// exactly as the Metal 3 path is. The Metal 3 tail inside EnqueuePresent recomputes
+		// its own duration and is unaffected by this value.
 		uint32 FramePace = FPlatformRHIFramePacer::GetFramePace();
-		float MinPresentDuration = FramePace ? (1.0f / (float)FramePace) : 0.0f;
-		
-		// Queue this on the current command buffer to ensure that all work is committed prior to the present, present only knows about dependencies on committed work.
-		if (MinPresentDuration && GEnablePresentPacing)
-		{
-			CommandBuffer->GetMTLCmdBuffer()->presentDrawableAfterMinimumDuration(LocalDrawable, 1.0f/(float)FramePace);
-		}
-		else
-		{
-			CommandBuffer->GetMTLCmdBuffer()->presentDrawable(LocalDrawable);
-		}
+		double MinPresentDuration = (FramePace && GEnablePresentPacing) ? (1.0 / (double)FramePace) : 0.0;
+
+		EnqueuePresent(CommandBuffer, CommittedDrawables, LocalDrawable, FrameSemaphore, MinPresentDuration);
 	}
 #endif // PLATFORM_MAC
 	
@@ -1171,11 +1332,11 @@ void FMetalViewport::Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsy
 void FMetalViewport::GetDrawableImmersiveTextures(EMetalViewportAccessFlag Accessor, cp_drawable_t SwiftDrawable, MTL::Texture*& OutColorTexture, MTL::Texture*& OutDepthTexture)
 {
 	check(SwiftDrawable != nullptr);
-	
+
 	// get the color texture out and use that with the RHI
 	uint32 Index = GetViewportIndex(Accessor);
 	uint32 TextureCount = cp_drawable_get_texture_count(SwiftDrawable);
-	check(TextureCount = 1);
+	check(TextureCount == 1);
 	OutColorTexture = (__bridge MTL::Texture*)cp_drawable_get_color_texture(SwiftDrawable, 0);
 	OutDepthTexture = (__bridge MTL::Texture*)cp_drawable_get_depth_texture(SwiftDrawable, 0);
 	DrawableTextures[Index] = OutColorTexture;
@@ -1262,12 +1423,11 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 		{
 			dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
 			dispatch_retain(FrameSemaphore);
-			MTL::HandlerFunction CommandBufferHandler = [FrameSemaphore](MTL::CommandBuffer* cmd_buf)
+			FinalCommandBuffer->AddCompletedHandler([FrameSemaphore](FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error*)
 			{
 				dispatch_semaphore_signal(FrameSemaphore);
 				dispatch_release(FrameSemaphore);
-			};
-			FinalCommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
+			});
 		}
 		
 		if (VisionOSParams.SwiftDrawable)
@@ -1329,32 +1489,19 @@ void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const
                 bNeedNativePresent = CustomPresent->Present(Viewport, *this, SyncInterval);
                 SetCustomPresentViewport(nullptr);
 			}
-			
-			if (!CurrentEncoder.GetCommandBuffer())
-			{
-				StartCommandBuffer();
-			}
-			FMetalCommandBuffer* CurrentCommandBuffer = CurrentEncoder.GetCommandBuffer();
-			check(CurrentCommandBuffer && CurrentCommandBuffer->GetMTLCmdBuffer());
-			
-			MTL::HandlerFunction Handler = [CustomPresent](MTL::CommandBuffer*) {
-				CustomPresent->PostPresent();
-			};
-			
-			CurrentCommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(Handler);
 		}
 #endif
 		
 		if (bNeedNativePresent)
 		{
-			FMetalCommandBuffer* CommandBuffer = CurrentEncoder.GetCommandBuffer();
-			if(!CommandBuffer)
-			{
-				StartCommandBuffer();
-				CommandBuffer = CurrentEncoder.GetCommandBuffer();
-			}
-			Viewport->Present(CommandBuffer, InPresentArgs.bLockToVsync);
+			Viewport->Present(GetCurrentCommandBuffer(), InPresentArgs.bLockToVsync);
 		}
+#if PLATFORM_MAC || PLATFORM_VISIONOS
+		if (CustomPresent != nullptr)
+		{
+			CustomPresent->PostPresent();
+		}
+#endif
 	}
 	
 	Device.EndDrawingViewport(InPresentArgs);

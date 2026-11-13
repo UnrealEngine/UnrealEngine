@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalLLM.h: Metal RHI low-level memory tracking definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
@@ -9,7 +13,7 @@
 #include "RHICoreStats.h"
 
 class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 @interface FMetalDeallocHandler : FApplePlatformObject<NSObject>
 {
@@ -58,8 +62,11 @@ namespace MetalLLM
     void LogAllocBufferNative(MTL::Buffer* Buffer);
 	void LogFreeBufferNative(MTL::Buffer* Buffer);
 	void LogAllocHeap(MTL::Heap* Heap);
-	
+
 	void LogAliasTexture(MTL::Texture* Texture);
+
+	// Publishes the live heap totals to STAT_MetalHeapMemory/STAT_MetalHeapCount. Call once per frame.
+	void UpdateHeapStats();
 }
 
 namespace MetalBufferStats

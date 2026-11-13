@@ -10,7 +10,7 @@
 
 class FMetalDevice;
 class FMetalBuffer;
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 class FMetalRHIStagingBuffer final : public FRHIStagingBuffer
 {

@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalUAV.cpp: Metal RHI UAV and SRV implementation.
+=============================================================================*/
 
 #include "MetalRHIPrivate.h"
 #include "Apple/ScopeAutoreleasePool.h"
@@ -125,6 +128,10 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 FMetalShaderResourceView::~FMetalShaderResourceView()
 {
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// Leave the surface's LinkedViews list before dropping our reference to it.
+	Unlink();
+	SurfaceOverride = nullptr;
+
 	if (IsMetalBindlessEnabled())
 	{
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
@@ -212,7 +219,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
 				NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
-				const uint32 MinimumByteAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(Format);
+				const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
 				const uint32 MinimumElementAlignment = MinimumByteAlignment / Info.StrideInBytes;
 				uint32 NumElements = Align(Info.NumElements, MinimumElementAlignment);
 				uint32 SizeInBytes = NumElements * Info.StrideInBytes;
@@ -253,7 +260,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
 		}
 	}
 #if METAL_USE_METAL_SHADER_CONVERTER
-	else if (SurfaceOverride != nullptr)
+	else if (SurfaceOverride.IsValid())
 	{
 		MTLTexturePtr View = SurfaceOverride->Texture;
 		InitAsTextureView(View);
@@ -425,7 +432,7 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
 				MTL::PixelFormat Format = (MTL::PixelFormat)GMetalBufferFormats[Info.Format].LinearTextureFormat;
                 NS::UInteger Options = ((NS::UInteger)Buffer->Mode) << MTL::ResourceStorageModeShift;
 
-                const uint32 MinimumByteAlignment = Device.GetDevice()->minimumLinearTextureAlignmentForPixelFormat(Format);
+                const uint32 MinimumByteAlignment = Device.GetMinimumLinearTextureAlignment(Info.Format);
                 const uint32 MinimumElementAlignment = MinimumByteAlignment / Info.StrideInBytes;
                 uint32 NumElements = Align(Info.NumElements, MinimumElementAlignment);
                 uint32 SizeInBytes = NumElements * Info.StrideInBytes;
@@ -603,18 +610,32 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 		FMetalBufferPtr Buffer = SourceBuffer->GetCurrentBuffer();
 		uint32 Size = Info.SizeInBytes;
 		uint32 AlignedSize = Align(Size, BufferOffsetAlignment);
-		FMetalPooledBufferArgs Args(&Device, AlignedSize, BUF_Dynamic, MTL::StorageModeShared);
 
-		FMetalBufferPtr Temp = Device.CreatePooledBuffer(Args);
+		// The clear runs as blit-stage work but UAV transitions only gate dispatch stages; order the
+		// copy against prior compute/blit work on the destination ourselves (no-op on Metal 3).
+		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/false);
 
-		uint32* ContentBytes = (uint32*)Temp->Contents();
-		for (uint32 Element = 0; Element < (AlignedSize >> 2); ++Element)
+		const uint8 PatternByte = uint8(Pattern & 0xFF);
+		if (Pattern == PatternByte * 0x01010101u)
 		{
-			ContentBytes[Element] = Pattern;
+			// Uniform byte pattern (the common case, incl. clear-to-zero): native fillBuffer avoids
+			// the CPU-staged temp buffer and copy below.
+			Context.FillBuffer(Buffer->GetMTLBuffer(), NS::Range(Buffer->GetOffset() + Info.OffsetInBytes, Size), PatternByte);
 		}
+		else
+		{
+			FMetalBufferPtr Temp = Device.GetTransferAllocator()->Allocate(AlignedSize);
 
-		Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
-		FMetalDynamicRHI::Get().DeferredDelete(Temp);
+			uint32* ContentBytes = (uint32*)Temp->Contents();
+			for (uint32 Element = 0; Element < (AlignedSize >> 2); ++Element)
+			{
+				ContentBytes[Element] = Pattern;
+			}
+
+			Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
+		}
+		// UAV transitions don't name the blit stage, so order later same-encoder consumers here.
+		Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
 	});
 }
 #endif // UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER

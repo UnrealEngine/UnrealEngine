@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalResources.h: Metal resource RHI definitions..
+	MetalResources.h: Metal resource RHI definitions.
 =============================================================================*/
 
 #pragma once
@@ -10,7 +10,9 @@
 #include "BoundShaderStateCache.h"
 #include "MetalShaderResources.h"
 #include "MetalSubmission.h"
+#include "RHIPoolAllocator.h"
 #include "ShaderCodeArchive.h"
+#include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 
 #define UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER 1
@@ -38,7 +40,6 @@ struct FMetalRenderPipelineHash
 };
 
 class FMetalSubBufferHeap;
-class FMetalSubBufferLinear;
 class FMetalSubBufferMagazine;
 class FMetalDevice;
 
@@ -48,7 +49,8 @@ inline uint32 GetTypeHash(const MTL::Buffer* BufferPtr)
 }
 
 class IMetalBufferAllocator;
-class FMetalBuffer
+
+class FMetalBuffer : public TRefCountingMixin<FMetalBuffer>
 {
 public:
 	enum class FreePolicy
@@ -60,7 +62,8 @@ public:
 	
 	FMetalBuffer(MTL::Buffer* Handle, FreePolicy Allocation);
 	FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator);
-	
+	FMetalBuffer(MTL::Buffer* Handle, NS::Range Range, IMetalBufferAllocator* InAllocator, uint64_t InGPUAddress);
+
 	virtual ~FMetalBuffer();
     
     uint32 GetOffset()
@@ -91,28 +94,46 @@ public:
 	
 	uint64_t GetGPUAddress()
 	{
-		return Buffer->gpuAddress() + GetOffset();
+		if (GPUAddress == 0)
+		{
+			GPUAddress = Buffer->gpuAddress() + GetOffset();
+		}
+
+		return GPUAddress;
 	}
 	
 	MTL::Buffer* GetMTLBuffer() {return Buffer;};
+
+	IMetalBufferAllocator* GetAllocator() const { return Allocator; }
     
     void MarkDeleted()
     {
         bMarkedDeleted = true;
     }
-    
-private:
-	void Release();
 	
+	void SetLabel(const char* Name)
+	{
+		NS::SharedPtr<NS::String> Label = NS::TransferPtr(NS::String::alloc()->init(Name, NS::UTF8StringEncoding));
+		Buffer->setLabel(Label.get());
+	}
+
+private:
+
+	// Frees the underlying Metal resource according to OnFreePolicy.
+	void FreeResource();
+
 	MTL::Buffer* Buffer;
 	IMetalBufferAllocator* Allocator;
-    
+
     NS::Range SubRange;
+
+	uint64_t GPUAddress;
+
 	FreePolicy OnFreePolicy;
     bool bMarkedDeleted = false;
 };
 
-typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
+typedef TRefCountPtr<FMetalBuffer> FMetalBufferPtr;
 
 #if METAL_RHI_RAYTRACING
 class FMetalAccelerationStructure
@@ -120,15 +141,21 @@ class FMetalAccelerationStructure
 public:
 	FMetalAccelerationStructure(MTLAccelerationStructurePtr InAccelerationStructure, uint32_t InSize) :
 		AccelerationStructure(InAccelerationStructure),
-		Size(InSize)
+		Size(InSize),
+		GPUResourceID(InAccelerationStructure ? InAccelerationStructure->gpuResourceID()._impl : 0)
 	{
 	}
-	
+
 	~FMetalAccelerationStructure();
-	
+
 	uint32_t GetSize() const
 	{
 		return Size;
+	}
+
+	uint64 GetGPUResourceID() const
+	{
+		return GPUResourceID;
 	}
 	
 	void SetLabel(const FString& Label)
@@ -159,9 +186,11 @@ public:
 	}
 	
 private:
-	MTLAccelerationStructurePtr AccelerationStructure; 
+	MTLAccelerationStructurePtr AccelerationStructure;
 	uint32_t Size;
-	
+
+	uint64 GPUResourceID;
+
 	FMetalBufferPtr IndirectArgumentBuffer;
 	FMetalBufferPtr HitContributionsBuffer;
 };
@@ -210,14 +239,21 @@ inline uint32 GetTypeHash(const MTLTexturePtr& TexturePtr)
 }
 
 // Metal RHI texture resource
-class METALRHI_API FMetalSurface : public FRHITexture, public FMetalViewableResource
+class METALRHI_API FMetalSurface : public FRHITexture, public FMetalViewableResource, public FRHIPoolResource
 {
 public:
-	/** 
+	/**
 	 * Constructor that will create Texture and Color/DepthBuffers as needed
 	 */
-	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc);
-	
+	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc, MTL::Heap* InPlacementHeap = nullptr, uint64 InPlacementOffset = 0);
+
+	/**
+	Relocate this surface's pooled backing to Request.NewData's pool and offset: recreate the
+	MTL::Texture there, then refresh every linked view (which also repoints their bindless
+	descriptors). The data copy is scheduled by the caller, not here.
+	*/
+	bool OnAllocationMoved(const FRHIPoolMoveRequest& Request);
+
 	/**
 	 * Destructor
 	 */
@@ -241,12 +277,12 @@ public:
 	void Initialize(FRHICommandListBase& RHICmdList);
 
 	/** @returns A newly allocated buffer object large enough for the surface within the texture specified. */
-	MTL::Buffer* AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride);
+	FMetalBufferPtr AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride);
 
 	/** Apply the data in Buffer to the surface specified.
 	 * Will also handle destroying SourceBuffer appropriately.
 	 */
-	void UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext* Context, MTL::Buffer* SourceBuffer, uint32 MipIndex, uint32 ArrayIndex);
+	void UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext* Context, FMetalBufferPtr SourceBuffer, uint32 MipIndex, uint32 ArrayIndex);
 	
 	/**
 	 * Locks one of the texture's mip-maps.
@@ -298,7 +334,19 @@ public:
 	{
 		return Texture.get();
 	}
-	
+
+#if RHI_ENABLE_RESOURCE_INFO
+	virtual bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override
+	{
+		OutResourceInfo = FRHIResourceInfo{};
+		OutResourceInfo.Name = GetName();
+		OutResourceInfo.Type = GetType();
+		OutResourceInfo.VRamAllocation.AllocationSize = TotalTextureSize;
+		OutResourceInfo.IsTransient = bHeapPlaced;
+		return true;
+	}
+#endif
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     virtual FRHIDescriptorHandle GetDefaultBindlessHandle() const override final
     {
@@ -327,7 +375,30 @@ public:
 	
 	// For back-buffers, the owning viewport.
 	class FMetalViewport* Viewport;
-	
+
+	// Set only when Texture came from a pool.
+	class FMetalPoolAllocator* PoolAllocator = nullptr;
+
+	// Retained so a relocated texture can be recreated exactly.
+	MTLTextureDescriptorPtr TextureDescriptor;
+
+	// True while a Lock()/Unlock() pair is outstanding on any mip/slice.
+	bool HasOutstandingLock() const { return OutstandingLockCount > 0; }
+
+	// Blocks relocation for the scope, for CPU-visible reads of Texture that don't go through
+	// Lock()/Unlock() (e.g. a blit-based readback holding a raw MTL::Texture* across a GPU flush).
+	struct FScopedTextureAccess
+	{
+		explicit FScopedTextureAccess(FMetalSurface& InSurface) : Surface(InSurface) { ++Surface.OutstandingLockCount; }
+		~FScopedTextureAccess() { check(Surface.OutstandingLockCount > 0); --Surface.OutstandingLockCount; }
+
+		FScopedTextureAccess(const FScopedTextureAccess&) = delete;
+		FScopedTextureAccess& operator=(const FScopedTextureAccess&) = delete;
+
+	private:
+		FMetalSurface& Surface;
+	};
+
 private:
 	/** Safely releases the texture when not in use
 	 * @param MTLTexturePtr Texture from surface to be released
@@ -337,10 +408,21 @@ private:
 	FCriticalSection DrawableMutex;
 	
 protected:
-	
+
+	// Non-zero while a Lock()/Unlock() pair is outstanding on any mip/slice.
+	int32 OutstandingLockCount = 0;
+
 	// how much memory is allocated for this texture
 	uint64 TotalTextureSize;
-	
+
+	// True when Texture is placed in an RDG transient placement heap. The heap accounts for the placed
+	// bytes (as in D3D12), so they are excluded from the global texture stats.
+	bool bHeapPlaced = false;
+
+	// Bytes of this surface reported to the global texture stats: everything for a standalone surface,
+	// only the allocations made outside the heap (the MSAA target) for a heap-placed one.
+	uint64 StatTrackedTextureSize = 0;
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FRHIDescriptorHandle 	BindlessHandle;
 #endif
@@ -369,17 +451,39 @@ public:
 	uint32 Len = 0;
 };
 
-class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource
+class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource, public FRHIPoolResource
 {
 public:
+	/**
+	Relocate this buffer's pooled backing to Request.NewData's pool and offset: recreate the
+	MTL::Buffer there, then refresh every linked view (which also repoints their bindless
+	descriptors).
+	*/
+	bool OnAllocationMoved(const FRHIPoolMoveRequest& Request);
 	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray);
+	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset);
+
 	virtual ~FMetalRHIBuffer();
-	
+
 	bool RequiresTransferBuffer();
-	
+
+	static void GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment);
+
+	/** Allocates a backing store without adopting it. Pass the result to SetupBackingBuffer, or drop it to release the allocation. */
+	FMetalBufferPtr CreateBackingBuffer();
+
+	/** Adopts InBuffer as the current backing store, deferred-deleting the outgoing one. */
+	void SetupBackingBuffer(FMetalBufferPtr&& InBuffer);
+
 	void AllocateBuffer();
 	void ReleaseBuffer();
 	void SwitchBuffer(FRHICommandListBase& RHICmdList);
+
+	/**
+	 * Completes an orphan-on-write lock whose replacement backing store was allocated up front and
+	 * written directly by the caller. Must run bottom-of-pipe: it relinks views like SwitchBuffer.
+	 */
+	void SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer);
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
@@ -407,7 +511,28 @@ public:
 	{
 		return CurrentBuffer;
 	}
-	
+
+#if RHI_ENABLE_RESOURCE_INFO
+	virtual bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override
+	{
+		OutResourceInfo = FRHIResourceInfo{};
+		OutResourceInfo.Name = GetName();
+		OutResourceInfo.Type = GetType();
+		if (CurrentBuffer)
+		{
+			OutResourceInfo.VRamAllocation.AllocationSize = CurrentBuffer->GetLength();
+		}
+#if METAL_RHI_RAYTRACING
+		else if (AccelerationStructure)
+		{
+			OutResourceInfo.VRamAllocation.AllocationSize = AccelerationStructure->GetSize();
+		}
+#endif // METAL_RHI_RAYTRACING
+		OutResourceInfo.IsTransient = PlacementHeap != nullptr;
+		return true;
+	}
+#endif
+
 	// 16- or 32-bit; used for index buffers only.
 	MTL::IndexType GetIndexType() const
 	{
@@ -448,6 +573,9 @@ public:
 	// Storage mode
 	MTL::StorageMode Mode;
 
+	MTL::Heap* PlacementHeap = nullptr;
+	uint64 PlacementOffset = 0;
+
 	// Current lock mode. RLM_Num indicates this buffer is not locked.
 	EResourceLockMode CurrentLockMode = RLM_Num;
 	
@@ -458,6 +586,9 @@ public:
 #endif
 
 private:
+	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc,
+					FResourceArrayUploadInterface* InResourceArray, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset);
+
 	// Allocate the CPU accessible buffer for data transfer.
 	void AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode);
 };
@@ -597,7 +728,17 @@ public:
         return BindlessHandle;
     }
 	
-	FMetalSurface* SurfaceOverride;
+	TRefCountPtr<FMetalSurface> SurfaceOverride;
+
+	void SetSurfaceOverride(FMetalSurface* NewSurface)
+	{
+		Unlink();
+		SurfaceOverride = NewSurface;
+		if (SurfaceOverride)
+		{
+			LinkHead(SurfaceOverride->LinkedViews);
+		}
+	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 

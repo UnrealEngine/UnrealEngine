@@ -1,19 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*==============================================================================
-	MetalRayTracing.cpp: MetalRT Implementation
+	MetalRayTracing.cpp: Metal RHI ray tracing implementation.
 ==============================================================================*/
 
 #include "MetalRayTracing.h"
 
 #if METAL_RHI_RAYTRACING
 
+#include "MetalCompiler.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIContext.h"
+#include "MetalRHICommandContextT.h"
 #include "MetalShaderTypes.h"
 #include "MetalBindlessDescriptors.h"
 #include "MetalResourceCollection.h"
 #include "MetalStaticSamplers.h"
+#include "MetalCommandBuffer.h"
+#include "MetalCommandQueue.h"
+#include "MetalCommandTrace.h"
+
+#include "Metal/MTL4AccelerationStructure.hpp"
 #include "Shaders/Types/MetalRayShader.h"
 #include "BuiltInRayTracingShaders.h"
 #include "RayTracingValidationShaders.h"
@@ -817,7 +824,7 @@ public:
 		}
 	}
 	
-	void AddBindingTableHeaps(uint32 WorkerIndex, TSet<MTL::Heap*>& InHeaps)
+	void AddBindingTableHeaps(uint32 WorkerIndex, const TArray<MTL::Heap*>& InHeaps)
 	{
 		BindingTableHeaps[WorkerIndex].Append(InHeaps);
 	}
@@ -886,8 +893,9 @@ class FMetalRayTracingPipelineState : public FRHIRayTracingPipelineState
 public:
 	UE_NONCOPYABLE(FMetalRayTracingPipelineState)
 
-	FMetalRayTracingPipelineState(FMetalDevice& Device, const FRayTracingPipelineStateInitializer& Initializer) 
+	FMetalRayTracingPipelineState(FMetalDevice& Device, const FRayTracingPipelineStateInitializer& Initializer)
 			: FRHIRayTracingPipelineState(Initializer)
+			, Device(Device)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_RTPSO_CreatePipeline);
 		
@@ -1028,28 +1036,31 @@ public:
 			return;
 		}
 
-		MTL::Device* MTLDevice = Device.GetDevice();
-		
-		MTL::ComputePipelineDescriptor* ComputePSODescriptor = MTL::ComputePipelineDescriptor::alloc()->init();
-		
-		TArray<MTL::Function*> NonBinaryFunctions;
-		TArray<MTL::Function*> BinaryFunctions;
-		
-		auto AddFunction = [&NonBinaryFunctions, &BinaryFunctions](MTLFunctionPtr Function)
+		// Collect linked-function references (library + name). The active backend's compiler turns
+		// these into MTL::LinkedFunctions (Metal 3) or an MTL4::StaticLinkingDescriptor (Metal 4),
+		// which is what lets the resulting PSO vend visible/intersection function tables. The function
+		// tables themselves are filled separately from AllShaderFunctions below.
+		TArray<FMetalShaderReference> LinkedShaderRefs;
+		TArray<FMetalShaderReference> BinaryLinkedShaderRefs;
+		TSet<MTL::Function*> SeenLinkedFunctions;
+		FMetalShaderReference ComputeShaderRef;
+
+		auto AddFunction = [&LinkedShaderRefs, &BinaryLinkedShaderRefs, &SeenLinkedFunctions](MTLFunctionPtr Function, MTLLibraryPtr FunctionLibrary)
 		{
+			if (!Function || SeenLinkedFunctions.Contains(Function.get()))
+			{
+				return;
+			}
+			SeenLinkedFunctions.Add(Function.get());
+
+			FMetalShaderReference Ref(FunctionLibrary, Function->name());
 			if (Function->options() & MTLFunctionOptionCompileToBinary)
 			{
-				if(!BinaryFunctions.Contains(Function.get()))
-				{
-					BinaryFunctions.Add(Function.get());
-				}
+				BinaryLinkedShaderRefs.Add(Ref);
 			}
 			else
 			{
-				if(!NonBinaryFunctions.Contains(Function.get()))
-				{
-					NonBinaryFunctions.Add(Function.get());
-				}
+				LinkedShaderRefs.Add(Ref);
 			}
 		};
 
@@ -1066,12 +1077,12 @@ public:
 				if (Shader.HasVisibleFunctionEntryPoint())
 				{
 					// RayGen, ClosestHit, Miss, Callable
-					AddFunction(Shader.GetEntryPointFunction());
+					AddFunction(Shader.GetEntryPointFunction(), Shader.GetEntryPointLibrary());
 				}
 				if (Shader.HasIntersectionFunctionEntryPoint())
 				{
 					// AnyHit/Intersection
-					AddFunction(Shader.GetAnyHitAndIntersectionFunction());
+					AddFunction(Shader.GetAnyHitAndIntersectionFunction(), Shader.GetIntersectionLibrary());
 				}
 				
 				Library.Identifiers[Index] = ShaderIdentifier;
@@ -1081,6 +1092,7 @@ public:
 		// Retrieve intersection function wrappers and raygen
 		{
 			IRCompiler* CompilerInstance = IRCompilerCreate();
+			IRCompilerSetCompatibilityFlags(CompilerInstance, GMetalIRRayTracingCompatibilityFlags);
 			
 			IRRayTracingPipelineConfiguration* PipelineConfig = IRRayTracingPipelineConfigurationCreate();
 			IRRayTracingPipelineConfigurationSetPipelineFlags(PipelineConfig, IRRaytracingPipelineFlagNone);
@@ -1099,20 +1111,17 @@ public:
 				const bool bIntersectionWrapperCreated = IRMetalLibSynthesizeIndirectIntersectionFunction(CompilerInstance, Binary);
 				check(bIntersectionWrapperCreated);
 
-				NS::Error* Error = nullptr;
-				MTLLibraryPtr Library = NS::TransferPtr(MTLDevice->newLibrary(IRMetalLibGetBytecodeData(Binary), &Error));
-				
+				FMetalCompilationResult LibResult = Device.GetCompiler()->CompileLibrary(IRMetalLibGetBytecodeData(Binary));
+				check(LibResult.bSuccess);
+				MTLLibraryPtr Library = LibResult.Library;
+
 				NS::Array* FunctionNames = Library->functionNames();
 				check(FunctionNames->count() == 1);
-				
-				MTL::FunctionDescriptor* Descriptor = MTL::FunctionDescriptor::alloc()->init();
-				Descriptor->setName((NS::String*)FunctionNames->object(0));
-				
-				MTLFunctionPtr IntersectionWrapperFunction = NS::TransferPtr(Library->newFunction(Descriptor, &Error));
-				Descriptor->release();
-				
-				checkf(IntersectionWrapperFunction && !Error, TEXT("%s"), *NSStringToFString(Error->description()));
-				AddFunction(IntersectionWrapperFunction);
+
+				FMetalFunctionResult FuncResult = Device.GetCompiler()->GetFunction(Library, (NS::String*)FunctionNames->object(0));
+				checkf(FuncResult.bSuccess, TEXT("%s"), *NSStringToFString(FuncResult.Error->description()));
+				MTLFunctionPtr IntersectionWrapperFunction = FuncResult.Function;
+				AddFunction(IntersectionWrapperFunction, Library);
 
 				IRMetalLibBinaryDestroy(Binary);
 				
@@ -1128,17 +1137,18 @@ public:
 				IRMetalLibBinary* pMetalLibBin = IRMetalLibBinaryCreate();
 				bool Result = IRMetalLibSynthesizeIndirectRayDispatchFunction(CompilerInstance, pMetalLibBin);
 				check(Result);
-				
-				NS::Error* Error = nullptr;
-				
-				MTLLibraryPtr Library = NS::TransferPtr(MTLDevice->newLibrary(IRMetalLibGetBytecodeData(pMetalLibBin), &Error));
-				check(Library);
-				
-				MTLFunctionPtr RaygenIndirection = NS::TransferPtr(Library->newFunction(NS::String::string(kIRRayDispatchIndirectionKernelName, NS::UTF8StringEncoding)));
-				check(RaygenIndirection);
-				
-				ComputePSODescriptor->setComputeFunction(RaygenIndirection.get());
-				
+
+				FMetalCompilationResult LibResult = Device.GetCompiler()->CompileLibrary(IRMetalLibGetBytecodeData(pMetalLibBin));
+				check(LibResult.bSuccess);
+				MTLLibraryPtr Library = LibResult.Library;
+
+				FMetalFunctionResult FuncResult = Device.GetCompiler()->GetFunction(Library, NS::String::string(kIRRayDispatchIndirectionKernelName, NS::UTF8StringEncoding));
+				check(FuncResult.bSuccess);
+
+				// The indirection kernel is the pipeline's compute function; the compiler resolves it
+				// from library + name for the active backend.
+				ComputeShaderRef = FMetalShaderReference(Library, NS::String::string(kIRRayDispatchIndirectionKernelName, NS::UTF8StringEncoding));
+
 				IRMetalLibBinaryDestroy(pMetalLibBin);
 			}
 			
@@ -1181,48 +1191,27 @@ public:
 		MapShaderIdentifiersToShaders(MissShaderEntries);
 		MapShaderIdentifiersToShaders(CallableShaderEntries);
 
-		MTL::LinkedFunctions *LinkedFunctions = MTL::LinkedFunctions::alloc()->init();
-		auto SortFunctionsByName = [](TArray<MTL::Function*>& InArray) -> NS::Array*
-		{
-			InArray.Sort([](const MTL::Function& A, const MTL::Function& B)
-			{
-				return NSStringToFString(A.name()) < NSStringToFString(B.name()); 
-			});
-			
-			NS::Array* OutArray = NS::Array::alloc()->init((const NS::Object* const*)InArray.GetData(), InArray.Num())->autorelease();
-			return OutArray;
-		};
-		
-		LinkedFunctions->setFunctions(SortFunctionsByName(NonBinaryFunctions));
-		LinkedFunctions->setBinaryFunctions(SortFunctionsByName(BinaryFunctions));
-		
-		ComputePSODescriptor->setSupportAddingBinaryFunctions(true);
+		// Build the RT compute pipeline through the active backend's compiler so the linked functions
+		// register correctly: Metal 3 -> MTL::LinkedFunctions, Metal 4 -> MTL4::StaticLinkingDescriptor.
+		// Building via the legacy MTL3 device API on a Metal 4 device yields a pipeline that cannot
+		// vend a visible/intersection function table (newVisibleFunctionTable returns nil).
+		const int32 NumLinkedFunctions = LinkedShaderRefs.Num();
+		const int32 NumBinaryLinkedFunctions = BinaryLinkedShaderRefs.Num();
 
-		ComputePSODescriptor->setLinkedFunctions(LinkedFunctions);
-		ComputePSODescriptor->setMaxCallStackDepth(RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH + 1);
+		FMetalComputePipelineConfig RTPipelineConfig;
+		RTPipelineConfig.ComputeShader = ComputeShaderRef;
+		RTPipelineConfig.LinkedShaders = MoveTemp(LinkedShaderRefs);
+		RTPipelineConfig.BinaryLinkedShaders = MoveTemp(BinaryLinkedShaderRefs);
+		RTPipelineConfig.MaxCallStackDepth = RAY_TRACING_MAX_ALLOWED_RECURSION_DEPTH + 1;
 
-		NS::Error *Error = nullptr;
-		
+		FMetalPipelineResult PipelineResult = Device.GetCompiler()->CreateComputePipeline(RTPipelineConfig);
+
 		PipelineStateObject = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));
-		PipelineStateObject->ComputePipelineState = NS::TransferPtr(MTLDevice->newComputePipelineState(ComputePSODescriptor, 0, nullptr, &Error));
-		
-		UE_CLOGF((PipelineStateObject->ComputePipelineState.get() == nullptr), LogMetal, Error, "Invalid Compute Pipeline State, Descriptor: %ls", *NSStringToFString(ComputePSODescriptor->description()));
-		
-		LinkedFunctions->release();
+		PipelineStateObject->ComputePipelineState = PipelineResult.ComputePipeline;
 
-		if (!PipelineStateObject || Error)
-		{
-			UE_LOGF(LogMetal, Error, "Cannot create pipeline state with error: %ls", *NSStringToFString(Error->description()));
-		}
-		else
-		{
-			UE_LOGF(LogMetal, Log, "Created a PSO with %llu non-binary and %llu binary functions", (uint64)NonBinaryFunctions.Num(), (uint64)BinaryFunctions.Num());
-		}
-		check(PipelineStateObject);
-
-		ComputePSODescriptor->release();
-		BinaryFunctions.Empty();
-		NonBinaryFunctions.Empty();
+		checkf(PipelineStateObject->ComputePipelineState.get() != nullptr,
+			TEXT("Failed to create ray tracing compute pipeline state: %s"),
+			PipelineResult.Error ? *NSStringToFString(PipelineResult.Error->description()) : TEXT("unknown error"));
 
 		{
 			MTL::VisibleFunctionTableDescriptor* Desc = MTL::VisibleFunctionTableDescriptor::alloc()->init();
@@ -1266,6 +1255,10 @@ public:
 			Desc->release();
 		}
 
+		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
+		CommandQueue.AddResidencyDeferred(VisibleFunctionTable);
+		CommandQueue.AddResidencyDeferred(IntersectionFunctionTable);
+
 		check(PipelineStateObject);
 
 		LinkTime += FPlatformTime::Cycles64();
@@ -1295,15 +1288,36 @@ public:
 		{
 			delete Pair.Value;
 		}
-		
-		VisibleFunctionTable->release();
-		IntersectionFunctionTable->release();
+
+		// Partial pipelines return before the tables are built, so they may be null here.
+		// In-flight dispatches reference the tables only by gpuResourceID; defer to GPU completion.
+		if (VisibleFunctionTable || IntersectionFunctionTable)
+		{
+			FMetalDynamicRHI::Get().DeferredDelete([InDevice = &Device,
+													VisibleTable = VisibleFunctionTable,
+													IntersectionTable = IntersectionFunctionTable]()
+			{
+				FMetalCommandQueueBase& CommandQueue = InDevice->GetCommandQueue(EMetalQueueType::Direct);
+				if (VisibleTable)
+				{
+					CommandQueue.RemoveResidencyDeferred(VisibleTable);
+					VisibleTable->release();
+				}
+				if (IntersectionTable)
+				{
+					CommandQueue.RemoveResidencyDeferred(IntersectionTable);
+					IntersectionTable->release();
+				}
+			});
+		}
 	}
 
 	FMetalRayShaderLibrary RayGenShaders;
 	FMetalRayShaderLibrary MissShaders;
 	FMetalRayShaderLibrary HitGroupShaders;
 	FMetalRayShaderLibrary CallableShaders;
+
+	FMetalDevice& Device;
 
 	FMetalShaderPipelinePtr PipelineStateObject;
 	MTLFunctionPtr TriangleIntersectionFunction;
@@ -1590,9 +1604,10 @@ private:
 FMetalRayTracingCompactionRequestHandler::FMetalRayTracingCompactionRequestHandler(FMetalDevice& Device)
 	: SizeBufferMaxCapacity(GMetalRayTracingMaxBatchedCompaction)
 {
-	MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(GMetalRayTracingMaxBatchedCompaction * sizeof(uint32), MTL::ResourceStorageModeShared);
-	CompactedStructureSizeBuffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
-
+	CompactedStructureSizeBuffer = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device,
+																					GMetalRayTracingMaxBatchedCompaction * sizeof(uint64),
+																					BUF_Static,
+																					MTL::StorageModeShared));
 	check(CompactedStructureSizeBuffer);
 }
 
@@ -1645,52 +1660,58 @@ bool FMetalRayTracingCompactionRequestHandler::ReleaseRequest(FMetalRayTracingGe
 	return true;
 }
 
-void FMetalRHICommandContext::WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr AccelerationStructure, FMetalBufferPtr CompactedStructureSizeBuffer, uint32 Offset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr AccelerationStructure, FMetalBufferPtr CompactedStructureSizeBuffer, uint32 Offset)
 {
-	if (!CurrentEncoder.GetCommandBuffer())
+	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
-		check(CurrentEncoder.GetCommandBuffer());
+		check(Encoder.GetCommandBuffer());
 	}
 	
-	if(!CurrentEncoder.IsAccelerationStructureCommandEncoderActive())
+	if (!Encoder.IsAccelerationStructureCommandEncoderActive())
 	{
 		StateCache.ClearPreviousComputeState();
-		if(CurrentEncoder.IsAnyCommandEncoderActive())
+		if (Encoder.IsAnyCommandEncoderActive())
 		{
-			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			Encoder.EndEncoding();
 		}
 		
 		// TODO: Carl - Sample Counters
-		CurrentEncoder.BeginAccelerationStructureCommandEncoding();
+		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
-	MTL::AccelerationStructureCommandEncoder* CommandEncoder = CurrentEncoder.GetAccelerationStructureCommandEncoder();
-	CommandEncoder->writeCompactedAccelerationStructureSize(AccelerationStructure.get(), CompactedStructureSizeBuffer->GetMTLBuffer(), Offset);
+	// GetMTLBuffer() is the shared parent, so the sub-allocation offset has to be added here - the
+	// encoders take a raw MTL::Buffer and cannot know it, while the CPU readback goes through
+	// Contents() which does apply it. Without this the GPU writes over a neighbouring allocation and
+	// the size is never observed.
+	Encoder.WriteCompactedAccelerationStructureSize(AccelerationStructure.get(),
+		CompactedStructureSizeBuffer->GetMTLBuffer(),
+		CompactedStructureSizeBuffer->GetOffset() + Offset);
 }
 
-void FMetalRHICommandContext::CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr AccelerationStructureSrc, MTLAccelerationStructurePtr AccelerationStructureDest)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr AccelerationStructureSrc, MTLAccelerationStructurePtr AccelerationStructureDest)
 {
-	if (!CurrentEncoder.GetCommandBuffer())
+	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
-		check(CurrentEncoder.GetCommandBuffer());
+		check(Encoder.GetCommandBuffer());
 	}
 	
-	if(!CurrentEncoder.IsAccelerationStructureCommandEncoderActive())
+	if (!Encoder.IsAccelerationStructureCommandEncoderActive())
 	{
 		StateCache.ClearPreviousComputeState();
-		if(CurrentEncoder.IsAnyCommandEncoderActive())
+		if (Encoder.IsAnyCommandEncoderActive())
 		{
-			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			Encoder.EndEncoding();
 		}
 		
 		// TODO: Carl - Sample Counters
-		CurrentEncoder.BeginAccelerationStructureCommandEncoding();
+		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
-	MTL::AccelerationStructureCommandEncoder* CommandEncoder = CurrentEncoder.GetAccelerationStructureCommandEncoder();
-	CommandEncoder->copyAndCompactAccelerationStructure(AccelerationStructureSrc.get(), AccelerationStructureDest.get());
+	Encoder.CopyAndCompactAccelerationStructure(AccelerationStructureSrc.get(), AccelerationStructureDest.get());
 }
 
 void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& Context)
@@ -1706,24 +1727,25 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 	// Process active requests.
 	if(CompactionQuerySyncPoint && CompactionQuerySyncPoint->IsComplete())
 	{
-		// Try to readback active requests.
-		uint32* CompactedSizes = (uint32*)CompactedStructureSizeBuffer->Contents();
-		
+		// Try to readback active requests. Slots are uint64 (see buffer alloc above).
+		uint64* CompactedSizes = (uint64*)CompactedStructureSizeBuffer->Contents();
+
 		for (FMetalRayTracingGeometry* ActiveRequestsTail : ActiveRequests)
-		{	
+		{
 			if(!ActiveRequestsTail)
 			{
 				continue;
 			}
-			
-			uint32 CompactedSize = CompactedSizes[ActiveRequestsTail->CompactionSizeIndex];
+
+			uint64 CompactedSize = CompactedSizes[ActiveRequestsTail->CompactionSizeIndex];
 			check(CompactedSize != 0);
-			
+			checkf(CompactedSize <= TNumericLimits<uint32>::Max(), TEXT("Compacted AS size %llu exceeds uint32 range expected by CreateAccelerationStructure"), CompactedSize);
+
 			FMetalAccelerationStructure* SrcBuffer = ActiveRequestsTail->GetAccelerationStructure();
 			MTLAccelerationStructurePtr SrcBLAS = SrcBuffer->GetAccelerationStructure();
 			
 			// Allocate new acceleration structure with compacted size
-			FMetalAccelerationStructure* DestAccelerationStructure = Context.GetDevice().GetResourceHeap().CreateAccelerationStructure(CompactedSize);
+			FMetalAccelerationStructure* DestAccelerationStructure = Context.GetDevice().GetResourceHeap().CreateAccelerationStructure(static_cast<uint32>(CompactedSize));
 			
 			if(GetEmitDrawEvents())
 			{
@@ -1748,7 +1770,9 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 	// Process pending requests.
 	if(ActiveRequests.IsEmpty())
 	{
-		uint32* CompactedSizes = (uint32*)CompactedStructureSizeBuffer->Contents();
+		// uint64 slot stride matches the buffer layout (see ctor) — required for MTL4's 64-bit
+		// write and harmless for MTL3's 32-bit write (high 4 bytes stay at pre-zero of 0).
+		uint64* CompactedSizes = (uint64*)CompactedStructureSizeBuffer->Contents();
 		uint32 CompactionIndex = 0;
 		
 		while (!PendingRequests.IsEmpty())
@@ -1759,7 +1783,7 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 			CompactedSizes[Geometry->CompactionSizeIndex] = 0;
 			
 			FMetalAccelerationStructure* AccelerationStructure = Geometry->GetAccelerationStructure();
-			Context.WriteCompactedAccelerationStructureSize(AccelerationStructure->GetAccelerationStructure(), CompactedStructureSizeBuffer, Geometry->CompactionSizeIndex * sizeof(uint32));
+			Context.WriteCompactedAccelerationStructureSize(AccelerationStructure->GetAccelerationStructure(), CompactedStructureSizeBuffer, Geometry->CompactionSizeIndex * sizeof(uint64));
 			
 			ActiveRequests.Add(Geometry);			
 			PendingRequests.Remove(Geometry);
@@ -1776,10 +1800,11 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 	}
 }
 
-/** Fills a MTLPrimitiveAccelerationStructureDescriptor with infos provided by the UE5 geometry descriptor.
- * This function assumes that GeometryDescriptors has already been allocated, and that you are responsible of its lifetime.
+/** Fills a Metal 3 MTL::PrimitiveAccelerationStructureDescriptor from a UE5 geometry initializer.
+ * Caller owns the descriptor lifetime; geometry sub-descriptors are released via
+ * ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL3.
  */
-static void FillPrimitiveAccelerationStructureDesc(FMetalDevice& Device, MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor, const FRayTracingGeometryInitializer& Initializer)
+static void FillPrimitiveAccelerationStructureDescMTL3(FMetalDevice& Device, MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor, const FRayTracingGeometryInitializer& Initializer)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 	
@@ -1888,18 +1913,154 @@ static void FillPrimitiveAccelerationStructureDesc(FMetalDevice& Device, MTL::Pr
 	AccelerationStructureDescriptor->setGeometryDescriptors(NS::Array::alloc()->init((const NS::Object* const*)GeometryDescriptors.GetData(), GeometryDescriptors.Num()));
 }
 
-void ReleasePrimitiveAccelerationStructureGeometryDescriptors(MTL::PrimitiveAccelerationStructureDescriptor* Desc)
+void ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL3(MTL::PrimitiveAccelerationStructureDescriptor* Desc)
 {
 	// Because of lack of NS::MutableArray in Metal-cpp we need to manually free descriptors for all acceleration structures
-	// instead of creating them on the stack when calculating size 
+	// instead of creating them on the stack when calculating size
 	NS::Array* GeometryDescriptors = Desc->geometryDescriptors();
-	
+
 	for(uint32 Idx = 0; Idx < GeometryDescriptors->count(); Idx++)
 	{
-		GeometryDescriptors->object(Idx)->release();	
+		GeometryDescriptors->object(Idx)->release();
 	}
-	
-	GeometryDescriptors->release();	
+
+	GeometryDescriptors->release();
+}
+
+static void FillPrimitiveAccelerationStructureDescMTL4(FMetalDevice& Device, MTL4::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor, const FRayTracingGeometryInitializer& Initializer)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	TArray<MTL4::AccelerationStructureGeometryDescriptor*> GeometryDescriptors;
+
+	FMetalRHIBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
+
+	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
+	{
+		FMetalRHIBuffer* VertexBuffer = ResourceCast(Segment.VertexBuffer.GetReference());
+		check(VertexBuffer);
+
+		const FMetalBufferPtr VertexBufferRes = VertexBuffer->GetCurrentBufferOrNull();
+
+		if (Initializer.GeometryType == RTGT_Triangles)
+		{
+			MTL4::AccelerationStructureTriangleGeometryDescriptor* GeometryDescriptor = MTL4::AccelerationStructureTriangleGeometryDescriptor::alloc()->init();
+
+			switch (Segment.VertexBufferElementType)
+			{
+				case VET_Float4:
+					GeometryDescriptor->setVertexFormat(MTL::AttributeFormatFloat4);
+					break;
+				case VET_Float3:
+					GeometryDescriptor->setVertexFormat(MTL::AttributeFormatFloat3);
+					break;
+				case VET_Float2:
+					GeometryDescriptor->setVertexFormat(MTL::AttributeFormatFloat2);
+					break;
+				case VET_Half2:
+					GeometryDescriptor->setVertexFormat(MTL::AttributeFormatHalf2);
+					break;
+				default:
+					checkNoEntry();
+					break;
+			}
+
+			GeometryDescriptor->setOpaque(Segment.bForceOpaque);
+			GeometryDescriptor->setTriangleCount((Segment.bEnabled) ? Segment.NumPrimitives : 0);
+			GeometryDescriptor->setAllowDuplicateIntersectionFunctionInvocation(Segment.bAllowDuplicateAnyHitShaderInvocation);
+
+			if (IndexBuffer != nullptr)
+			{
+				FMetalBufferPtr IndexBufferRes = IndexBuffer->GetCurrentBufferOrNull();
+
+				// Metal does not provide the same size for an AS without an index buffer, so provide a dummy, size doesn't matter
+				if (!IndexBufferRes)
+				{
+					IndexBufferRes = Device.DummyIndexBuffer;
+				}
+
+				GeometryDescriptor->setIndexType(IndexBuffer->GetIndexType());
+
+				const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+				const uint32 IndexBufferOffset = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
+
+				MTL::Buffer* IndexMTLBuffer = IndexBufferRes->GetMTLBuffer();
+				const NS::UInteger IndexTotalOffset = IndexBufferRes->GetOffset() + IndexBufferOffset;
+				GeometryDescriptor->setIndexBuffer(MTL4::BufferRange(IndexMTLBuffer->gpuAddress() + IndexTotalOffset, IndexMTLBuffer->length() - IndexTotalOffset));
+			}
+
+			if (VertexBufferRes)
+			{
+				MTL::Buffer* VertexMTLBuffer = VertexBufferRes->GetMTLBuffer();
+				const NS::UInteger VertexTotalOffset = VertexBufferRes->GetOffset() + Segment.VertexBufferOffset;
+				GeometryDescriptor->setVertexBuffer(MTL4::BufferRange(VertexMTLBuffer->gpuAddress() + VertexTotalOffset, VertexMTLBuffer->length() - VertexTotalOffset));
+			}
+			else
+			{
+				GeometryDescriptor->setVertexBuffer(MTL4::BufferRange(0, 0));
+			}
+			GeometryDescriptor->setVertexStride(Segment.VertexBufferStride);
+
+			GeometryDescriptor->setIntersectionFunctionTableOffset(0);
+
+			GeometryDescriptors.Add(GeometryDescriptor);
+		}
+		else if (Initializer.GeometryType == RTGT_Procedural)
+		{
+			MTL4::AccelerationStructureBoundingBoxGeometryDescriptor* GeometryDescriptor = MTL4::AccelerationStructureBoundingBoxGeometryDescriptor::alloc()->init();
+
+			GeometryDescriptor->setOpaque(Segment.bForceOpaque);
+			GeometryDescriptor->setAllowDuplicateIntersectionFunctionInvocation(Segment.bAllowDuplicateAnyHitShaderInvocation);
+
+			GeometryDescriptor->setBoundingBoxStride(Segment.VertexBufferStride);
+			if (VertexBufferRes)
+			{
+				MTL::Buffer* BBoxMTLBuffer = VertexBufferRes->GetMTLBuffer();
+				const NS::UInteger BBoxTotalOffset = VertexBufferRes->GetOffset() + Segment.VertexBufferOffset;
+				GeometryDescriptor->setBoundingBoxBuffer(MTL4::BufferRange(BBoxMTLBuffer->gpuAddress() + BBoxTotalOffset, BBoxMTLBuffer->length() - BBoxTotalOffset));
+			}
+			else
+			{
+				GeometryDescriptor->setBoundingBoxBuffer(MTL4::BufferRange(0, 0));
+			}
+			GeometryDescriptor->setBoundingBoxCount(Segment.NumPrimitives);
+
+			GeometryDescriptor->setIntersectionFunctionTableOffset(1);
+
+			GeometryDescriptors.Add(GeometryDescriptor);
+		}
+		else
+		{
+			check(0);
+		}
+	}
+
+	uint32 Usage = MTLAccelerationStructureUsageNone;
+
+	if (Initializer.bAllowUpdate)
+	{
+		Usage = MTL::AccelerationStructureUsageRefit;
+	}
+	else if (Initializer.bFastBuild)
+	{
+		Usage = MTL::AccelerationStructureUsagePreferFastBuild;
+	}
+
+	AccelerationStructureDescriptor->setUsage(Usage);
+	AccelerationStructureDescriptor->setGeometryDescriptors(NS::Array::alloc()->init((const NS::Object* const*)GeometryDescriptors.GetData(), GeometryDescriptors.Num()));
+}
+
+void ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL4(MTL4::PrimitiveAccelerationStructureDescriptor* Desc)
+{
+	// MTL4 sibling of the MTL3 version above — same structural shape, just typed for MTL4 descriptors.
+	NS::Array* GeometryDescriptors = Desc->geometryDescriptors();
+
+	for (uint32 Idx = 0; Idx < GeometryDescriptors->count(); Idx++)
+	{
+		GeometryDescriptors->object(Idx)->release();
+	}
+
+	GeometryDescriptors->release();
 }
 
 static FRayTracingAccelerationStructureSize CalcRayTracingGeometrySize(FMetalDevice& Device, MTL::AccelerationStructureDescriptor* AccelerationStructureDescriptor)
@@ -1916,25 +2077,48 @@ static FRayTracingAccelerationStructureSize CalcRayTracingGeometrySize(FMetalDev
 
 FRayTracingAccelerationStructureSize FMetalDynamicRHI::RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
-	
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (Device->IsMetal4Device())
+	{
+		// MTL4 has no autoreleased ::descriptor() factory — alloc/init/release manually.
+		MTL4::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = MTL4::PrimitiveAccelerationStructureDescriptor::alloc()->init();
+		FillPrimitiveAccelerationStructureDescMTL4(*Device, AccelerationStructureDescriptor, Initializer);
+
+		FRayTracingAccelerationStructureSize Ret = CalcRayTracingGeometrySize(*Device, AccelerationStructureDescriptor);
+
+		ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL4(AccelerationStructureDescriptor);
+		AccelerationStructureDescriptor->release();
+		return Ret;
+	}
+
 	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = MTL::PrimitiveAccelerationStructureDescriptor::descriptor();
-	FillPrimitiveAccelerationStructureDesc(*Device, AccelerationStructureDescriptor, Initializer);
+	FillPrimitiveAccelerationStructureDescMTL3(*Device, AccelerationStructureDescriptor, Initializer);
 
 	FRayTracingAccelerationStructureSize Ret = CalcRayTracingGeometrySize(*Device, AccelerationStructureDescriptor);
-	
-	ReleasePrimitiveAccelerationStructureGeometryDescriptors(AccelerationStructureDescriptor);
+
+	ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL3(AccelerationStructureDescriptor);
 	return Ret;
 }
 
 FRayTracingAccelerationStructureSize FMetalDynamicRHI::RHICalcRayTracingSceneSize(const FRayTracingSceneInitializer& Initializer)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
-    
-    MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::descriptor();
-    InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
+	MTL_SCOPED_AUTORELEASE_POOL;
 
-    return CalcRayTracingGeometrySize(*Device, InstanceDescriptor);
+	if (Device->IsMetal4Device())
+	{
+		MTL4::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL4::InstanceAccelerationStructureDescriptor::alloc()->init();
+		InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
+
+		FRayTracingAccelerationStructureSize Ret = CalcRayTracingGeometrySize(*Device, InstanceDescriptor);
+		InstanceDescriptor->release();
+		return Ret;
+	}
+
+	MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::descriptor();
+	InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
+
+	return CalcRayTracingGeometrySize(*Device, InstanceDescriptor);
 }
 
 FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer)
@@ -1948,8 +2132,17 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 	RebuildDescriptors();
 
 	// NOTE: We do not use the RHI API in order to avoid re-filling another descriptor.
-	SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptor);
-	
+	// CalcRayTracingGeometrySize takes the MTL base type; MTL4 descriptors C++-inherit from it so
+	// the implicit upcast works when passing the MTL4 descriptor pointer.
+	if (Device.IsMetal4Device())
+	{
+		SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptorMTL4);
+	}
+	else
+	{
+		SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptor);
+	}
+
 	AccelerationStructureIndex = 0;
 
 	// If this RayTracingGeometry going to be used as streaming destination
@@ -2033,9 +2226,15 @@ void FMetalRayTracingGeometry::ReleaseDescriptors()
 {
 	if(AccelerationStructureDescriptor)
 	{
-		ReleasePrimitiveAccelerationStructureGeometryDescriptors(AccelerationStructureDescriptor);
+		ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL3(AccelerationStructureDescriptor);
 		AccelerationStructureDescriptor->release();
 		AccelerationStructureDescriptor = nullptr;
+	}
+	if (AccelerationStructureDescriptorMTL4)
+	{
+		ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL4(AccelerationStructureDescriptorMTL4);
+		AccelerationStructureDescriptorMTL4->release();
+		AccelerationStructureDescriptorMTL4 = nullptr;
 	}
 }
 
@@ -2051,13 +2250,19 @@ void FMetalRayTracingGeometry::RemoveCompactionRequest()
 
 void FMetalRayTracingGeometry::RebuildDescriptors()
 {
-	if(AccelerationStructureDescriptor)
+	// ReleaseDescriptors handles both members; whichever was populated last gets cleaned up.
+	ReleaseDescriptors();
+
+	if (Device.IsMetal4Device())
 	{
-		ReleaseDescriptors();
+		AccelerationStructureDescriptorMTL4 = MTL4::PrimitiveAccelerationStructureDescriptor::alloc()->init();
+		FillPrimitiveAccelerationStructureDescMTL4(Device, AccelerationStructureDescriptorMTL4, Initializer);
 	}
-	
-	AccelerationStructureDescriptor = MTL::PrimitiveAccelerationStructureDescriptor::alloc()->init();
-	FillPrimitiveAccelerationStructureDesc(Device, AccelerationStructureDescriptor, Initializer);
+	else
+	{
+		AccelerationStructureDescriptor = MTL::PrimitiveAccelerationStructureDescriptor::alloc()->init();
+		FillPrimitiveAccelerationStructureDescMTL3(Device, AccelerationStructureDescriptor, Initializer);
+	}
 }
 
 static void SetRayTracingHitGroup(
@@ -2194,6 +2399,7 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	struct FTaskContext
 	{
 		uint32 WorkerIndex = 0;
+		mutable TArray<MTL::Heap*> Heaps;
 	};
 
 	TArray<FTaskContext, TInlineAllocator<FMetalRayTracingShaderBindingTable::MaxBindingWorkers>> TaskContexts;
@@ -2213,7 +2419,9 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	
 	auto BindingTask = [this, Pipeline, Bindings, ShaderTable, BindingType, &CacheLock, &UsedResources](const FTaskContext& Context, int32 CurrentIndex)
 	{
-		TSet<MTL::Heap*> Heaps;
+		TArray<MTL::Heap*>& Heaps = Context.Heaps;
+		Heaps.Reset();
+
 		const FRayTracingLocalShaderBindings& Binding = Bindings[CurrentIndex];
 
 		if (BindingType == ERayTracingBindingType::HitGroup)
@@ -2239,9 +2447,9 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 				{
 					auto AddHeapFromResource = [&Heaps](MTL::Resource* Resource)
 					{
-						if(Resource->heap())
+						if (MTL::Heap* Heap = Resource->heap())
 						{
-							Heaps.Add(Resource->heap());
+							Heaps.AddUnique(Heap);
 						}
 					};
 					
@@ -2334,7 +2542,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferSRV, Buffer->GetCurrentBuffer().Get(), ExtraOffset);	
+			FRHIDescriptorHandle BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferSRV, Buffer->GetCurrentBuffer().GetReference(), ExtraOffset);	
 			return BindlessHandle;
 		}
 		return FRHIDescriptorHandle();
@@ -2395,12 +2603,24 @@ FMetalRayTracingScene::FMetalRayTracingScene(FMetalDevice& InDevice, FRayTracing
 	: Device(InDevice),
 	Initializer(MoveTemp(InInitializer))
 {
-	MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::alloc()->init();
-	InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
+	if (Device.IsMetal4Device())
+	{
+		MTL4::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL4::InstanceAccelerationStructureDescriptor::alloc()->init();
+		InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
 
-	SizeInfo = CalcRayTracingGeometrySize(Device, InstanceDescriptor);
-	
-	InstanceDescriptor->release();
+		SizeInfo = CalcRayTracingGeometrySize(Device, InstanceDescriptor);
+
+		InstanceDescriptor->release();
+	}
+	else
+	{
+		MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::alloc()->init();
+		InstanceDescriptor->setInstanceCount(Initializer.MaxNumInstances);
+
+		SizeInfo = CalcRayTracingGeometrySize(Device, InstanceDescriptor);
+
+		InstanceDescriptor->release();
+	}
 }
 
 FMetalRayTracingScene::~FMetalRayTracingScene()
@@ -2409,6 +2629,8 @@ FMetalRayTracingScene::~FMetalRayTracingScene()
 
 void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffset)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	check(IsInRHIThread() || !IsRunningRHIInSeparateThread());
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
@@ -2426,104 +2648,151 @@ void FMetalRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 
 uint64 FMetalRayTracingGeometry::GetGPUAddress() const
 {
-	return AccelerationStructure->GetAccelerationStructure()->gpuResourceID()._impl;
+	return AccelerationStructure->GetGPUResourceID();
 }
 
-void FMetalRHICommandContext::BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32 InstanceBufferOffset, 
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32 InstanceBufferOffset, 
 														 FMetalBufferPtr ScratchBuffer, uint32 ScratchBufferOffset,
 														 FMetalBufferPtr HitGroupContributionsBuffer, uint32 HitGroupContributionsBufferOffset, 
 														 uint32 MaxNumInstances, FMetalAccelerationStructure* AS)
 {
-	if (!CurrentEncoder.GetCommandBuffer())
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
-		check(CurrentEncoder.GetCommandBuffer());
+		check(Encoder.GetCommandBuffer());
 	}
 	
-	if(!CurrentEncoder.IsAccelerationStructureCommandEncoderActive())
+	if (!Encoder.IsAccelerationStructureCommandEncoderActive())
 	{
 		StateCache.ClearPreviousComputeState();
-		if(CurrentEncoder.IsAnyCommandEncoderActive())
+		if (Encoder.IsAnyCommandEncoderActive())
 		{
-			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			Encoder.EndEncoding();
 		}
 		
 		// TODO: Carl - Sample Counters
-		CurrentEncoder.BeginAccelerationStructureCommandEncoding();
+		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
-	MTL::AccelerationStructureCommandEncoder* CommandEncoder = CurrentEncoder.GetAccelerationStructureCommandEncoder();
-	
-	MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::descriptor();
-	InstanceDescriptor->setInstanceCount(MaxNumInstances);
-	InstanceDescriptor->setInstanceDescriptorBuffer(CurInstanceBuffer->GetMTLBuffer());
-	InstanceDescriptor->setInstanceDescriptorBufferOffset(InstanceBufferOffset);
-	InstanceDescriptor->setInstanceDescriptorStride(GRHIRayTracingInstanceDescriptorSize);
-	InstanceDescriptor->setInstanceDescriptorType(MTL::AccelerationStructureInstanceDescriptorTypeIndirect);
-
 	AS->SetHitContributionsBuffer(HitGroupContributionsBuffer);
-	
+
 	FMetalBufferPtr IndirectArgs = AS->GetIndirectArgumentBuffer();
 	MTLAccelerationStructurePtr NativeAS = AS->GetAccelerationStructure();
 
 	IRRaytracingAccelerationStructureGPUHeader* Header = (IRRaytracingAccelerationStructureGPUHeader*)IndirectArgs->Contents();
 	memset(Header, 0, sizeof(IRRaytracingAccelerationStructureGPUHeader));
-	
-	Header->accelerationStructureID = NativeAS->gpuResourceID()._impl;
+
+	Header->accelerationStructureID = AS->GetGPUResourceID();
 	Header->addressOfInstanceContributions = (uint64_t)HitGroupContributionsBuffer->GetGPUAddress() + HitGroupContributionsBufferOffset;
 
 	check(Header->addressOfInstanceContributions);
-	CommandEncoder->buildAccelerationStructure(NativeAS.get(), InstanceDescriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// MTL4 instance descriptor: buffer is a BufferRange (gpuAddress+offset, length), not a buffer/offset pair.
+		MTL4::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL4::InstanceAccelerationStructureDescriptor::alloc()->init();
+		InstanceDescriptor->setInstanceCount(MaxNumInstances);
+		{
+			MTL::Buffer* InstBuf = CurInstanceBuffer->GetMTLBuffer();
+			InstanceDescriptor->setInstanceDescriptorBuffer(MTL4::BufferRange(InstBuf->gpuAddress() + InstanceBufferOffset, InstBuf->length() - InstanceBufferOffset));
+		}
+		InstanceDescriptor->setInstanceDescriptorStride(GRHIRayTracingInstanceDescriptorSize);
+		InstanceDescriptor->setInstanceDescriptorType(MTL::AccelerationStructureInstanceDescriptorTypeIndirect);
+
+		Encoder.BuildAccelerationStructureMTL4(NativeAS.get(), InstanceDescriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+
+		InstanceDescriptor->release();
+	}
+	else
+	{
+		MTL::InstanceAccelerationStructureDescriptor* InstanceDescriptor = MTL::InstanceAccelerationStructureDescriptor::descriptor();
+		InstanceDescriptor->setInstanceCount(MaxNumInstances);
+		InstanceDescriptor->setInstanceDescriptorBuffer(CurInstanceBuffer->GetMTLBuffer());
+		InstanceDescriptor->setInstanceDescriptorBufferOffset(InstanceBufferOffset);
+		InstanceDescriptor->setInstanceDescriptorStride(GRHIRayTracingInstanceDescriptorSize);
+		InstanceDescriptor->setInstanceDescriptorType(MTL::AccelerationStructureInstanceDescriptorTypeIndirect);
+
+		Encoder.BuildAccelerationStructure(NativeAS.get(), InstanceDescriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+	}
 }
 
-void FMetalRHICommandContext::BuildAccelerationStructure(MTLAccelerationStructurePtr AS, MTL::AccelerationStructureDescriptor* Descriptor,
-														 FMetalBufferPtr ScratchBuffer, uint32 ScratchBufferOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalBufferPtr ScratchBuffer, uint32 ScratchBufferOffset)
 {
-	if (!CurrentEncoder.GetCommandBuffer())
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
-		check(CurrentEncoder.GetCommandBuffer());
+		check(Encoder.GetCommandBuffer());
 	}
-	
-	if(!CurrentEncoder.IsAccelerationStructureCommandEncoderActive())
+
+	if (!Encoder.IsAccelerationStructureCommandEncoderActive())
 	{
 		StateCache.ClearPreviousComputeState();
-		if(CurrentEncoder.IsAnyCommandEncoderActive())
+		if (Encoder.IsAnyCommandEncoderActive())
 		{
-			CurrentEncoderFence = CurrentEncoder.EndEncoding();
+			Encoder.EndEncoding();
 		}
-		
+
 		// TODO: Carl - Sample Counters
-		CurrentEncoder.BeginAccelerationStructureCommandEncoding();
+		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
-	MTL::AccelerationStructureCommandEncoder* CommandEncoder = CurrentEncoder.GetAccelerationStructureCommandEncoder();
+	MTLAccelerationStructurePtr AS = Geometry->GetAccelerationStructure()->GetAccelerationStructure();
 
-	CommandEncoder->buildAccelerationStructure(AS.get(), Descriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+	// Dispatch on device: each path takes a different descriptor type. RebuildDescriptors
+	// populates exactly one of the two descriptor members based on the same IsMetal4Device check.
+	if constexpr (TEnc::bIsMetal4)
+	{
+		checkf(Geometry->AccelerationStructureDescriptorMTL4, TEXT("MTL4 descriptor missing — RebuildDescriptors must run first"));
+		Encoder.BuildAccelerationStructureMTL4(AS.get(), Geometry->AccelerationStructureDescriptorMTL4, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+	}
+	else
+	{
+		checkf(Geometry->AccelerationStructureDescriptor, TEXT("MTL descriptor missing — RebuildDescriptors must run first"));
+		Encoder.BuildAccelerationStructure(AS.get(), Geometry->AccelerationStructureDescriptor, ScratchBuffer->GetMTLBuffer(), ScratchBufferOffset);
+	}
 }
 
-void FMetalRHICommandContext::RefitAccelerationStructure(MTLAccelerationStructurePtr SrcBLAS, MTLAccelerationStructurePtr DestBLAS, MTL::PrimitiveAccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, uint32 ScratchOffset)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DestBLAS, MTL::Buffer* ScratchBuffer, uint32 ScratchOffset)
 {
-	if (!CurrentEncoder.GetCommandBuffer())
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if (!Encoder.GetCommandBuffer())
 	{
 		StartCommandBuffer();
-		check(CurrentEncoder.GetCommandBuffer());
-	}
-	
-	if(!CurrentEncoder.IsAccelerationStructureCommandEncoderActive())
-	{
-		StateCache.ClearPreviousComputeState();
-		if(CurrentEncoder.IsAnyCommandEncoderActive())
-		{
-			CurrentEncoderFence = CurrentEncoder.EndEncoding();
-		}
-		
-		// TODO: Carl - Sample Counters
-		CurrentEncoder.BeginAccelerationStructureCommandEncoding();
+		check(Encoder.GetCommandBuffer());
 	}
 
-	MTL::AccelerationStructureCommandEncoder* CommandEncoder = CurrentEncoder.GetAccelerationStructureCommandEncoder();
-	CommandEncoder->refitAccelerationStructure(SrcBLAS.get(), Descriptor, DestBLAS.get(), ScratchBuffer, ScratchOffset);
+	if (!Encoder.IsAccelerationStructureCommandEncoderActive())
+	{
+		StateCache.ClearPreviousComputeState();
+		if (Encoder.IsAnyCommandEncoderActive())
+		{
+			Encoder.EndEncoding();
+		}
+
+		// TODO: Carl - Sample Counters
+		Encoder.BeginAccelerationStructureCommandEncoding();
+	}
+
+	MTLAccelerationStructurePtr SrcBLAS = Geometry->GetAccelerationStructure()->GetAccelerationStructure();
+
+	if constexpr (TEnc::bIsMetal4)
+	{
+		checkf(Geometry->AccelerationStructureDescriptorMTL4, TEXT("MTL4 descriptor missing — RebuildDescriptors must run first"));
+		Encoder.RefitAccelerationStructureMTL4(SrcBLAS.get(), Geometry->AccelerationStructureDescriptorMTL4, DestBLAS.get(), ScratchBuffer, ScratchOffset);
+	}
+	else
+	{
+		checkf(Geometry->AccelerationStructureDescriptor, TEXT("MTL descriptor missing — RebuildDescriptors must run first"));
+		Encoder.RefitAccelerationStructure(SrcBLAS.get(), Geometry->AccelerationStructureDescriptor, DestBLAS.get(), ScratchBuffer, ScratchOffset);
+	}
 }
 
 void FMetalRayTracingScene::BuildAccelerationStructure(FMetalRHICommandContext& CommandContext,
@@ -2575,7 +2844,8 @@ void FMetalRayTracingScene::BuildAccelerationStructure(FMetalRHICommandContext& 
 											  CurHitGroupContributionsBuffer, HitGroupContributionOffset, NumInstances, GetAccelerationStructure());
 }
 
-void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
 	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
 	{
@@ -2595,7 +2865,8 @@ void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRa
 	}
 }
 
-void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 {
 	checkf(ScratchBufferRange.Buffer != nullptr, TEXT("BuildAccelerationStructures requires valid scratch buffer"));
 
@@ -2656,8 +2927,15 @@ void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRa
 		Geometry->ValidateIndexBufferStride();
 
 		Geometry->RebuildDescriptors();
-		Geometry->SizeInfo = CalcRayTracingGeometrySize(Device, Geometry->AccelerationStructureDescriptor);
-		
+		if constexpr (TEnc::bIsMetal4)
+		{
+			Geometry->SizeInfo = CalcRayTracingGeometrySize(Device, Geometry->AccelerationStructureDescriptorMTL4);
+		}
+		else
+		{
+			Geometry->SizeInfo = CalcRayTracingGeometrySize(Device, Geometry->AccelerationStructureDescriptor);
+		}
+
 		uint64 ScratchBufferRequiredSize = bIsUpdate ? Geometry->SizeInfo.UpdateScratchSize : Geometry->SizeInfo.BuildScratchSize;
 		
 		checkf(ScratchBufferRequiredSize + ScratchBufferOffset <= ScratchBufferSize,
@@ -2682,28 +2960,18 @@ void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRa
 	for (FGeometryBuildData& BuildRequest : GeometryToBuild)
 	{
 		FMetalRayTracingGeometry* Geometry = BuildRequest.Geometry;
-		
-		BuildAccelerationStructure(Geometry->GetAccelerationStructure()->GetAccelerationStructure(), Geometry->AccelerationStructureDescriptor,
-										   ScratchBufferRes, BuildRequest.Offset);
+
+		BuildAccelerationStructure(Geometry, ScratchBufferRes, BuildRequest.Offset);
 	}
 
 	for (FGeometryBuildData& RefitRequest : GeometryToRefit)
 	{
 		FMetalRayTracingGeometry* Geometry = RefitRequest.Geometry;
 		uint32 ScratchOffset = RefitRequest.Offset;
- 
-		FMetalAccelerationStructure* ReadStruct = Geometry->GetAccelerationStructure();
-		
-		MTLAccelerationStructurePtr SrcBLAS = ReadStruct->GetAccelerationStructure();
+
 		MTLAccelerationStructurePtr DstBLAS = {};
 
-		RefitAccelerationStructure(
-			SrcBLAS,
-			DstBLAS,
-			Geometry->AccelerationStructureDescriptor,
-			ScratchBufferRes->GetMTLBuffer(),
-			ScratchOffset
-		);
+		RefitAccelerationStructure(Geometry, DstBLAS, ScratchBufferRes->GetMTLBuffer(), ScratchOffset);
 	}
 
 	for (const FRayTracingGeometryBuildParams& P : Params)
@@ -2731,16 +2999,14 @@ void FMetalRHICommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingS
 	MetalScene->BindBuffer(InBuffer, InBufferOffset);
 }
 
-static void DispatchRays(FMetalRHICommandContext& Context,
-						FMetalCommandEncoder& Encoder,
-						FMetalDevice& Device,
-						FMetalStateCache& StateCache,
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::DispatchRays(
 						const FRayTracingShaderBindings& GlobalResourceBindings,
 						FMetalRayShader* RayGenShader,
 						const FMetalRayTracingPipelineState* Pipeline,
 						const IRDispatchRaysDescriptor& RaysDescriptor,
-						FMetalBufferPtr ArgBuffer = FMetalBufferPtr(),
-						uint32 ArgumentOffset = 0)
+						FMetalBufferPtr ArgBuffer,
+						uint32 ArgumentOffset)
 {
 	FMetalBufferPtr DispatchRayArgs = Device.GetUniformAllocator()->Allocate(sizeof(IRDispatchRaysArgument));
 	check(DispatchRayArgs);
@@ -2757,31 +3023,43 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 	// Upload Argument buffer if applicable
 	if (ArgBuffer)
 	{
-		Context.BeginBlitEncoder();
-		
+		BeginBlitEncoder();
+
+		Encoder.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/false);
+
 		Encoder.PushDebugGroup(FStringToNSString(FString(TEXT("DispatchRays: Upload ArgBuffer"))));
-		 
+
 		uint32 DispatchRayDescSize = sizeof(IRDispatchRaysDescriptor);
 		IndirectArgsOffset = offsetof(IRDispatchRaysDescriptor, Width);
-		
+
+		// MTL4 reuses one compute encoder for the args-CS dispatch, this blit, and the ray dispatch,
+		// so the args-CS-write -> blit-read hazard is intra-encoder; the cross-encoder consumer barrier
+		// above doesn't cover it. CopyFromBufferToBuffer flushes pending intra-pass barriers first.
+		if constexpr (TEnc::bIsMetal4)
+		{
+			Encoder.SetIntraPassBarrier(MTL::StageDispatch, MTL::StageBlit, /*bResourceAlias=*/false);
+		}
+
 		// Copy GPU computed indirect args to resource
-		Context.CopyFromBufferToBuffer(ArgBuffer, ArgumentOffset, DispatchRayArgs, IndirectArgsOffset, 12);
-		
+		CopyFromBufferToBuffer(ArgBuffer, ArgumentOffset, DispatchRayArgs, IndirectArgsOffset, 12);
+
+		Encoder.EmitProducerBarrier(MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/false);
+
 		Encoder.PopDebugGroup();
-		
-		Context.EndBlitEncoder();
+
+		EndBlitEncoder();
 	}
 	else
 	{
 		check(RaysDescriptor.Width != 0 && RaysDescriptor.Height != 0);
 	}
-	
-	Context.PushDescriptorUpdates();
 
-	Context.BeginComputeEncoder();
-	
+	PushDescriptorUpdates();
+
+	BeginComputeEncoder();
+
 	Encoder.PushDebugGroup(FStringToNSString(FString(TEXT("DispatchRays: Compute"))));
-	
+
 	Encoder.SetComputePipelineState(Pipeline->PipelineStateObject);
 	
 	const uint64 GRSSize = RayGenShader->GetGlobalRootSignatureSize();
@@ -2890,15 +3168,15 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 		}
 	}
 	
-	const FRHIShaderBindingLayout& ShaderBindingLayout = Context.GetShaderBindingLayout();
-	const TArray<FRHIUniformBuffer*>& StaticUniformBuffers = Context.GetStaticUniformBuffers();
-	
-	for (uint32 Index = 0; Index < ShaderBindingLayout.GetNumUniformBufferEntries(); ++Index)
+	const FRHIShaderBindingLayout& LocalShaderBindingLayout = GetShaderBindingLayout();
+	const TArray<FRHIUniformBuffer*>& LocalStaticUniformBuffers = GetStaticUniformBuffers();
+
+	for (uint32 Index = 0; Index < LocalShaderBindingLayout.GetNumUniformBufferEntries(); ++Index)
 	{
-		const FRHIUniformBufferShaderBindingLayout& LayoutEntry = ShaderBindingLayout.GetUniformBufferEntry(Index);
+		const FRHIUniformBufferShaderBindingLayout& LayoutEntry = LocalShaderBindingLayout.GetUniformBufferEntry(Index);
 		const uint32 RootParameterSlotIndex = LayoutEntry.CBVResourceIndex;
 
-		FRHIUniformBuffer* UniformBuffer = StaticUniformBuffers[Index];
+		FRHIUniformBuffer* UniformBuffer = LocalStaticUniformBuffers[Index];
 		checkf(UniformBuffer, TEXT("Static uniform buffer at index %d is referenced in the shader binding layout but not provided in the last RHISetStaticUniformBuffers() command"), Index);
 
 		FMetalUniformBuffer *UB = ResourceCast(UniformBuffer);
@@ -2932,39 +3210,76 @@ static void DispatchRays(FMetalRHICommandContext& Context,
 	UseResources.Add(Pipeline->IntersectionFunctionTable);
 	
 	Encoder.UseResources(UseResources, MTL::ResourceUsageRead);
-	
+
 	StateCache.CacheOrSkipResourceResidencyUpdate(StandardResourceHeap->GetMTLBuffer(), EMetalShaderStages::Compute, true);
 	StateCache.CacheOrSkipResourceResidencyUpdate(SamplerResourceHeap->GetMTLBuffer(), EMetalShaderStages::Compute, true);
 	StateCache.CacheOrSkipResourceResidencyUpdate(DispatchRayArgs->GetMTLBuffer(), EMetalShaderStages::Compute, true);
 	StateCache.CacheOrSkipResourceResidencyUpdate(GRSBuffer->GetMTLBuffer(), EMetalShaderStages::Compute, true);
 
-	MTL::ComputeCommandEncoder* ComputeCommandEncoder = Encoder.GetComputeCommandEncoder();
-	
-	ComputeCommandEncoder->setBuffer(DispatchRayArgs->GetMTLBuffer(), DispatchRayArgs->GetOffset(), kIRRayDispatchArgumentsBindPoint);
+	// Bind the IR dispatch-rays argument buffer at kIRRayDispatchArgumentsBindPoint.
+	// Metal 4 has no setBuffer — the address goes into the kernel argument table,
+	// committed by CommitArgumentTables() below.
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// Offset 0: SetShaderBuffer adds the buffer's own sub-allocation offset (GetGPUAddress already includes it).
+		Encoder.SetShaderBuffer(MTL::FunctionTypeKernel, DispatchRayArgs, 0, sizeof(IRDispatchRaysArgument), kIRRayDispatchArgumentsBindPoint, MTL::ResourceUsageRead);
+		StateCache.FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel>(&Encoder);
+	}
+	else
+	{
+		Encoder.GetComputeCommandEncoder()->setBuffer(DispatchRayArgs->GetMTLBuffer(), DispatchRayArgs->GetOffset(), kIRRayDispatchArgumentsBindPoint);
+		StateCache.FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel>(&Encoder);
+	}
 
-	StateCache.FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel>(&Encoder);
-	
+	Encoder.CommitArgumentTables();
+
+	// MTL4: the indirect dispatch reads ArgBuffer (threadgroup count) and the blit-written
+	// DispatchRayArgs (ray-grid dims) on this same reused compute encoder. Gate the dispatch against
+	// both the prior args-CS dispatch and the blit.
+	if (ArgBuffer != nullptr && TEnc::bIsMetal4)
+	{
+		Encoder.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageDispatch, /*bResourceAlias=*/false);
+	}
+
+	// Emit transition-staged intra barriers (e.g. TLAS BVHWrite->BVHRead) on both dispatch paths (no-op on Metal 3).
+	Encoder.FlushBarriers();
+
 	if (ArgBuffer != nullptr)
 	{
-		ComputeCommandEncoder->dispatchThreadgroups(ArgBuffer->GetMTLBuffer(), 
-													ArgBuffer->GetOffset() + ArgumentOffset, MTL::Size::Make(32, 1, 1));
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroups);
+		if constexpr (TEnc::bIsMetal4)
+		{
+			// Metal 4 indirect dispatch takes a GPU address (GetGPUAddress already
+			// includes the sub-allocation offset), not buffer + byte offset.
+			MTL4::ComputeCommandEncoder* ComputeCommandEncoder = reinterpret_cast<MTL4::ComputeCommandEncoder*>(Encoder.GetComputeCommandEncoder());
+			ComputeCommandEncoder->dispatchThreadgroups(ArgBuffer->GetGPUAddress() + ArgumentOffset, MTL::Size::Make(32, 1, 1));
+		}
+		else
+		{
+			Encoder.GetComputeCommandEncoder()->dispatchThreadgroups(ArgBuffer->GetMTLBuffer(),
+														ArgBuffer->GetOffset() + ArgumentOffset, MTL::Size::Make(32, 1, 1));
+		}
 	}
 	else
 	{
 		const uint32 Width = RaysDescriptor.Width;
 		const uint32 Height = RaysDescriptor.Height;
-		
+
 		const MTL::Size ThreadgroupSize = Height > 1 ? MTL::Size::Make(8, 4, 1) : MTL::Size::Make(32, 1, 1);
-		ComputeCommandEncoder->dispatchThreads(MTL::Size::Make(Width, Height, 1), ThreadgroupSize);
+
+		// Direct dispatchThreads shares one selector across Metal 3 and Metal 4.
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DispatchThreadgroups);
+		Encoder.GetComputeCommandEncoder()->dispatchThreads(MTL::Size::Make(Width, Height, 1), ThreadgroupSize);
 	}
-	
+
 	StateCache.Reset();
 
 	Encoder.PopDebugGroup();
-	Context.EndComputeEncoder();
+	EndComputeEncoder();
 }
 
-void FMetalRHICommandContext::RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* InRayGenShader,
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* InRayGenShader,
 												  FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 												  uint32 Width, uint32 Height)
 {
@@ -2992,10 +3307,11 @@ void FMetalRHICommandContext::RHIRayTraceDispatch(FRHIRayTracingPipelineState* R
 	
 	SBT->MakeResident(StateCache);
 	
-	DispatchRays(*this, CurrentEncoder, Device, StateCache, GlobalResourceBindings, RayGenShader, Pipeline, RaysDescriptor);
+	DispatchRays(GlobalResourceBindings, RayGenShader, Pipeline, RaysDescriptor);
 }
 
-void FMetalRHICommandContext::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* InRayTracingPipelineState, FRHIRayTracingShader* InRayGenShader,
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* InRayTracingPipelineState, FRHIRayTracingShader* InRayGenShader,
 														   FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& GlobalResourceBindings,
 														   FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
 {
@@ -3025,7 +3341,7 @@ void FMetalRHICommandContext::RHIRayTraceDispatchIndirect(FRHIRayTracingPipeline
 	
 	SBT->MakeResident(StateCache);
 	
-	DispatchRays(*this, CurrentEncoder, Device, StateCache, GlobalResourceBindings, RayGenShader, Pipeline, RaysDescriptor, ArgBuffer, ArgumentOffset);
+	DispatchRays(GlobalResourceBindings, RayGenShader, Pipeline, RaysDescriptor, ArgBuffer, ArgumentOffset);
 }
 
 FRayTracingSceneRHIRef FMetalDynamicRHI::RHICreateRayTracingScene(FRayTracingSceneInitializer Initializer)
@@ -3071,4 +3387,20 @@ void FMetalDevice::CleanUpRayTracing()
 	delete RayTracingCompactionRequestHandler;
 	delete RayTracingPipelineCache;
 }
+#define METAL_INSTANTIATE_CONTEXT_RAYTRACING(TEnc) \
+	template void TMetalRHICommandContext<TEnc>::WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr, FMetalBufferPtr, uint32); \
+	template void TMetalRHICommandContext<TEnc>::CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr, MTLAccelerationStructurePtr); \
+	template void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalBufferPtr, uint32, FMetalBufferPtr, uint32, FMetalBufferPtr, uint32, uint32, FMetalAccelerationStructure*); \
+	template void TMetalRHICommandContext<TEnc>::BuildAccelerationStructure(FMetalRayTracingGeometry*, FMetalBufferPtr, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RefitAccelerationStructure(FMetalRayTracingGeometry*, MTLAccelerationStructurePtr, MTL::Buffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams>, const FRHIBufferRange&); \
+	template void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams>); \
+	template void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatch(FRHIRayTracingPipelineState*, FRHIRayTracingShader*, FRHIShaderBindingTable*, const FRayTracingShaderBindings&, uint32, uint32); \
+	template void TMetalRHICommandContext<TEnc>::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState*, FRHIRayTracingShader*, FRHIShaderBindingTable*, const FRayTracingShaderBindings&, FRHIBuffer*, uint32); \
+	template void TMetalRHICommandContext<TEnc>::DispatchRays(const FRayTracingShaderBindings&, FMetalRayShader*, const FMetalRayTracingPipelineState*, const IRDispatchRaysDescriptor&, FMetalBufferPtr, uint32);
+
+METAL_INSTANTIATE_CONTEXT_RAYTRACING(FMetal3CommandEncoder)
+METAL_INSTANTIATE_CONTEXT_RAYTRACING(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_CONTEXT_RAYTRACING
+
 #endif // METAL_RHI_RAYTRACING

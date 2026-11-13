@@ -149,10 +149,12 @@ FMetalQueryBufferRef FMetalQueryBufferPool::AcquireQueryBuffer(uint32_t NumOcclu
 		static bool bSupportsHeaps = Device.SupportsFeature(EMetalFeaturesHeaps);
 		if(bSupportsHeaps)
 		{
-			HazardTrackingMode = MTL::ResourceHazardTrackingModeTracked;
+			HazardTrackingMode = Device.IsMetal4Device() ? 
+									MTL::ResourceHazardTrackingModeUntracked :
+									MTL::ResourceHazardTrackingModeTracked;
 		}
 		
-		Buffer = Device.GetResourceHeap().CreateBuffer(BufferSize, 16, BUF_Dynamic, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(BUFFER_CACHE_MODE | HazardTrackingMode | MTL::ResourceStorageModeShared)), true);
+		Buffer = Device.GetResourceHeap().CreateBuffer(BufferSize, 16, BUF_Dynamic, FMetalCommandQueueBase::GetCompatibleResourceOptions((MTL::ResourceOptions)(BUFFER_CACHE_MODE | HazardTrackingMode | MTL::ResourceStorageModeShared)), true);
 		
 		FMemory::Memzero((((uint8*)Buffer->Contents())), BufferSize);
 	}

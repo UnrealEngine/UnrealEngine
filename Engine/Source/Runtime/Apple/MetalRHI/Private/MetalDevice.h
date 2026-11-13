@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalDevice.h: Metal RHI device definitions.
+=============================================================================*/
 
 #pragma once
 
@@ -10,6 +13,10 @@
 #include "MetalTempAllocator.h"
 #include "MetalStateCache.h"
 #include "MetalCounterSampler.h"
+#include "Metal4TimestampPool.h"
+
+#include <atomic>
+#include "MetalCompiler.h"
 
 #if PLATFORM_IOS
 #include "IOS/IOSView.h"
@@ -42,8 +49,6 @@ typedef NS_OPTIONS(uint32, EMetalFeatures)
 	EMetalFeaturesValidation = 1 << 5,
 	/** Supports the explicit MTLHeap APIs */
 	EMetalFeaturesHeaps = 1 << 6,
-	/** Supports the explicit MTLFence APIs */
-	EMetalFeaturesFences = 1 << 7,
 	/** Supports MSAA Depth Resolves */
 	EMetalFeaturesMSAADepthResolve = 1 << 8,
 	/** Supports Store & Resolve in a single store action */
@@ -94,6 +99,7 @@ enum class EMetalShaderValidationType
 	ShaderName,
 };
 
+class FMetal4ArgumentTablePool;
 class FMetalBindlessDescriptorManager;
 class FMetalStaticSamplers;
 class FMetalRayTracingCompactionRequestHandler;
@@ -137,7 +143,7 @@ public:
         return FrameNumberRHIThread;
     }
 	
-	FMetalCommandQueue& GetCommandQueue(EMetalQueueType QueueType)
+	FMetalCommandQueueBase& GetCommandQueue(EMetalQueueType QueueType)
 	{
 		check(QueueType < EMetalQueueType::Count);
 		return *CommandQueues[(uint32_t)QueueType];
@@ -165,7 +171,11 @@ public:
 	{
 		return Device;
 	}
-	
+
+	/** Minimum linear texture alignment. A device constant, so the driver is only asked once per format. */
+	uint32 GetMinimumLinearTextureAlignment(MTL::PixelFormat Format);
+	uint32 GetMinimumLinearTextureAlignment(EPixelFormat Format);
+
 	inline int32 GetRuntimeDebuggingLevel(void) const
 	{
 		return RuntimeDebuggingLevel;
@@ -185,16 +195,53 @@ public:
 	{
 		return CounterSampler;
 	}
-	
+
+	// Null on Metal 3 devices.
+	FMetal4TimestampPool* GetTimestampPool()
+	{
+		return TimestampPool;
+	}
+
 	bool IsShaderValidationEnabled()
 	{
 		return bShaderValidationEnabled;
 	}
+
+	FORCEINLINE FMetal4ArgumentTablePool* GetArgumentTablePool()
+	{
+		return ArgumentTablePool;
+	}
 	
-	void ForceHeapSupport()
+	FORCEINLINE void ForceHeapSupport()
 	{
 		Features |= EMetalFeaturesHeaps;
 	}
+
+	// True if this device supports Metal 4 APIs.
+	FORCEINLINE bool IsMetal4Device() const
+	{
+		return bIsMetal4Device;
+	}
+
+	/**
+	 * Returns a cached "always-pass, no depth-write, no stencil" depth-stencil state object.
+	 * Metal 4 devices use this as the fallback bound on render encoders when the engine passes
+	 * a nullptr DSS
+	 */
+	FORCEINLINE MTL::DepthStencilState* GetDefaultDepthStencilState() const
+	{
+		return DefaultDepthStencilState;
+	}
+
+	/**
+	 * Returns the compiler appropriate for this device (Metal 3 or Metal 4).
+	 * The returned compiler lifetime is managed by FMetalDevice.
+	 */
+	IMetalCompiler* GetCompiler()
+	{
+		return Compiler.Get();
+	}
+
 private:
 	FMetalDevice(MTL::Device* MetalDevices);
 	
@@ -202,11 +249,18 @@ private:
 	
 private:
 	MTL::Device* Device;
-	
-	TArray<FMetalCommandQueue*, TInlineAllocator<(uint32)EMetalQueueType::Count>> CommandQueues;
+
+	// Indexed by MTL::PixelFormat, whose values reach the 500s. Zero means not yet resolved.
+	static constexpr uint32 MaxCachedPixelFormats = 1024;
+	std::atomic<uint32> LinearTextureAlignment[MaxCachedPixelFormats] = {};
+
+	TArray<FMetalCommandQueueBase*, TInlineAllocator<(uint32)EMetalQueueType::Count>> CommandQueues;
 	
 	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */
 	dispatch_semaphore_t FrameSemaphore;
+	
+	// Argument Table Pool used for Metal 4
+	FMetal4ArgumentTablePool* ArgumentTablePool = nullptr;
 	
 	/** Dynamic memory heap */
 	FMetalResourceHeap Heap;
@@ -218,11 +272,8 @@ private:
 	FMetalTempAllocator* TransferBufferAllocator;
 	
 #if METAL_DEBUG_OPTIONS
-	/** The list of fences for the current frame */
-	TArray<FMetalFence*> FrameFences;
-    
     FCriticalSection ActiveBuffersMutex;
-    
+
     /** These are the active buffers that cannot be CPU modified */
     TMap<MTL::Buffer*, TArray<NS::Range>> ActiveBuffers;
 #endif
@@ -248,9 +299,20 @@ private:
 	int32 RuntimeDebuggingLevel = 0;
 	
 	FMetalCounterSampler* CounterSampler = nullptr;
-	
+
+	FMetal4TimestampPool* TimestampPool = nullptr;
+
 	bool bShaderValidationEnabled = false;
-	
+
+	/** Whether this device supports Metal 4 APIs (macOS 26+ / iOS 26+ on M1/A14+) */
+	bool bIsMetal4Device = false;
+
+	/** Cached "always-pass, no-write" DSS used as fallback for MTL4 SetDepthStencilState(null). */
+	MTL::DepthStencilState* DefaultDepthStencilState = nullptr;
+
+	/** Compiler abstraction - either FMetal3Compiler or FMetal4Compiler */
+	TUniquePtr<IMetalCompiler> Compiler;
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     /** Bindless Descriptor Heaps manager. */
     FMetalBindlessDescriptorManager* BindlessDescriptorManager;
@@ -273,5 +335,24 @@ public:
 	// Dummy Index buffer used when creating descriptors
 	FMetalBufferPtr DummyIndexBuffer;
 #endif // METAL_RHI_RAYTRACING
+};
+
+class FMetal4ArgumentTablePool
+{
+public:
+	FMetal4ArgumentTablePool(FMetalDevice& InDevice);
+	~FMetal4ArgumentTablePool();
+	
+	MTL4ArgumentTablePtr AllocateArgumentTable();
+	void FreeArgumentTable(MTL4ArgumentTablePtr ArgumentTable);
+	
+private:
+	FMetalDevice& Device;
+	NS::SharedPtr<MTL4::ArgumentTableDescriptor> ArgumentTableDesc;
+	
+	FCriticalSection PoolLock;
+
+	/** Free argument tables available for reuse */
+	TQueue< MTL4ArgumentTablePtr> FreeArgumentTables;
 };
 

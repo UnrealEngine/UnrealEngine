@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalRHIContext.h: Public Metal RHI command context definitions.
+=============================================================================*/
+
 #pragma once
 
 // Metal RHI public headers.
@@ -9,7 +13,7 @@
 #include "MetalResources.h"
 #include "MetalViewport.h"
 #include "MetalDevice.h"
-#include "MetalCommandEncoder.h"
+#include "MetalEncoderCommon.h"
 #include "MetalRHIRenderQuery.h"
 #include "MetalBindlessDescriptors.h"
 #include "RHICore.h"
@@ -22,11 +26,37 @@ namespace MetalRHIVisionOS
 }
 #endif
 
+struct FMetalPayload;
+// Forward-declared so the BLAS build/refit wrappers below can take it without dragging
+// MetalRayTracing.h into every translation unit that includes MetalRHIContext.h.
+class FMetalRayTracingGeometry;
+
 struct FMetalParallelRenderPassInfo
 {
+	// Metal 3: parent's parallel encoder; children call renderCommandEncoder() on it.
+	// Null on the Metal 4 path — Metal 4 children own their own command buffers.
 	MTLParallelRenderCommandEncoderPtr ParallelEncoder;
-	MTL::RenderPassDescriptor* RenderPassDesc = nullptr;
+	FMetalRenderPassDesc RenderPassDesc;
+
+	// Metal 4: child-payload collection plumbing. The submission path commits each payload's
+	// CommandBuffersToExecute as a single MTL4::CommandQueue::commit(CBs[], N, opts) call (see
+	// Metal4Submission.md §4.1), so to commit a suspend/resume chain atomically we merge all
+	// children's payloads into the parent's payload in RHIEndParallelRenderPass. Empty / unused
+	// on the Metal 3 path.
+	TArray<FMetalPayload*> ChildPayloads;
+	FCriticalSection ChildPayloadsCS;
+
+	// Metal 4: monotonic chain-position counter. Incremented in RHIGetParallelCommandContext;
+	// the child whose ContextIndex == 0 takes the Suspending-only encoder role at spawn time.
+	// Subsequent children get Resuming|Suspending. Mirrors VulkanSubmission.cpp:314
+	// (NumParallelContexts++). Encoder options are immutable post-creation on
+	// MTL4::RenderCommandEncoder, so chain position must be assigned at spawn, not at end.
+	std::atomic<int32> NumChildren { 0 };
 };
+
+#if WITH_RHI_BREADCRUMBS
+struct FMetalBreadcrumbInstance;
+#endif
 
 enum class EMetalFlushFlags
 {
@@ -35,36 +65,31 @@ enum class EMetalFlushFlags
 	// Block the calling thread until the submission thread has dispatched all work.
 	WaitForSubmission = 1,
 
-	// Both the calling thread until the GPU has signaled completion of all dispatched work.
+	// Block the calling thread until the GPU has signaled completion of all dispatched work.
 	WaitForCompletion = 2
 };
 ENUM_CLASS_FLAGS(EMetalFlushFlags)
 
-/** The interface RHI command context. */
 class FMetalRHICommandContext : public IRHICommandContext
 {
 public:
-	FMetalRHICommandContext(FMetalDevice& Device);
 	virtual ~FMetalRHICommandContext();
-	
+
 	static inline FMetalRHICommandContext& Get(FRHICommandListBase& CmdList)
 	{
 		check(CmdList.IsBottomOfPipe());
 		return static_cast<FMetalRHICommandContext&>(CmdList.GetContext().GetLowestLevelContext());
 	}
-	
-	void ResetContext();
-	void BeginComputeEncoder();
-	void EndComputeEncoder();
-	void BeginBlitEncoder();
-	void EndBlitEncoder();
+
+	// Encoder-touching lifecycle: implemented by TMetalRHICommandContext<TEnc>.
+	virtual void ResetContext() = 0;
+	virtual void BeginComputeEncoder() = 0;
+	virtual void EndComputeEncoder() = 0;
+	virtual void BeginBlitEncoder() = 0;
+	virtual void EndBlitEncoder() = 0;
 
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
-	
-	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) final override;
-	
-	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	
+
 	// Useful when used with geometry shader (emit polygons to different viewports), otherwise SetViewPort() is simpler
 	// @param Count >0
 	// @param Data must not be 0
@@ -97,9 +122,7 @@ public:
 	// @param MaxX excluding like Win32 RECT
 	// @param MaxY excluding like Win32 RECT
 	virtual void RHISetScissorRect(bool bEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY) final override;
-	
-	virtual void RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState) final override;
-	
+
 	virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) final override;
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* Buffer) final override;
 
@@ -113,20 +136,6 @@ public:
 	void SetRenderTargets(uint32 NumSimultaneousRenderTargets, const FRHIRenderTargetView* NewRenderTargets, const FRHIDepthRenderTargetView* NewDepthStencilTarget);
 	
 	void SetRenderTargetsAndClear(const FRHISetRenderTargetsInfo& RenderTargetsInfo);
-	
-	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
-	
-	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-	
-	// @param NumPrimitives need to be >0
-	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) final override;
-	
-	virtual void RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-    virtual void RHIDispatchMeshShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) final override;
-    virtual void RHIDispatchIndirectMeshShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
-#endif
 
 	/**
 	* Sets Depth Bounds Testing with the given min/max depth.
@@ -136,67 +145,39 @@ public:
 	*/
 	virtual void RHISetDepthBounds(float MinDepth, float MaxDepth) final override;
 
-#if WITH_RHI_BREADCRUMBS
-	virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override;
-	virtual void RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) final override;
-#endif
-
 	virtual void RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* DestinationStagingBufferRHI, uint32 Offset, uint32 NumBytes) final override;
 	virtual void RHIWriteGPUFence(FRHIGPUFence* FenceRHI) final override;
 
-	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions);
-	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions);
-
-	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName) final override;
-	virtual void RHIEndParallelRenderPass() final override;
-	
-	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) final override;
-	virtual void RHIEndRenderPass() final override;
-	
-	virtual void RHINextSubpass() final override;
-
 #if METAL_RHI_RAYTRACING
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override;
-	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
-	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
-	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
-									 FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
-									 uint32 Width, uint32 Height) final override;
-	
-	virtual void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* InRayTracingPipelineState, FRHIRayTracingShader* InRayGenShader,
-											 FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& GlobalResourceBindings,
-											 FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) final override;
 	virtual void RHISetBindingsOnShaderBindingTable(
 		FRHIShaderBindingTable* SBT, FRHIRayTracingPipelineState* Pipeline,
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		ERayTracingBindingType BindingType) final override;
-	
+
 	void RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer);
-	
-	void WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr AccelerationStructure, FMetalBufferPtr CompactedStructureSizeBuffer, uint32_t Offset);
-	void CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr AccelerationStructureSrc, MTLAccelerationStructurePtr AccelerationStructureDest);
-	
-	void BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32_t InstanceBufferOffset, FMetalBufferPtr ScratchBuffer, 
-									uint32_t ScratchBufferOffset, FMetalBufferPtr HitGroupContributionsBuffer, uint32_t HitGroupContributionsBufferOffset, uint32_t MaxNumInstances, FMetalAccelerationStructure* AS);
-	void BuildAccelerationStructure(MTLAccelerationStructurePtr AS, MTL::AccelerationStructureDescriptor* Descriptor,
-									FMetalBufferPtr ScratchBuffer, uint32_t ScratchBufferOffset);
-	
-	void RefitAccelerationStructure(MTLAccelerationStructurePtr SrcBLAS, MTLAccelerationStructurePtr DstBLAS, MTL::PrimitiveAccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset);
+
+	virtual void WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr AccelerationStructure, FMetalBufferPtr CompactedStructureSizeBuffer, uint32_t Offset) = 0;
+	virtual void CopyAndCompactAccelerationStructure(MTLAccelerationStructurePtr AccelerationStructureSrc, MTLAccelerationStructurePtr AccelerationStructureDest) = 0;
+
+	virtual void BuildAccelerationStructure(FMetalBufferPtr CurInstanceBuffer, uint32_t InstanceBufferOffset, FMetalBufferPtr ScratchBuffer,
+									uint32_t ScratchBufferOffset, FMetalBufferPtr HitGroupContributionsBuffer, uint32_t HitGroupContributionsBufferOffset, uint32_t MaxNumInstances, FMetalAccelerationStructure* AS) = 0;
+	// BLAS build/refit take the geometry so the implementation can pick the right descriptor
+	// (MTL3 vs MTL4) cached on FMetalRayTracingGeometry.
+	virtual void BuildAccelerationStructure(FMetalRayTracingGeometry* Geometry, FMetalBufferPtr ScratchBuffer, uint32_t ScratchBufferOffset) = 0;
+	virtual void RefitAccelerationStructure(FMetalRayTracingGeometry* Geometry, MTLAccelerationStructurePtr DstBLAS, MTL::Buffer* ScratchBufferRes, uint32_t ScratchOffset) = 0;
 #endif // METAL_RHI_RAYTRACING
 
-	void FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value);
-	void CopyFromTextureToBuffer(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, FMetalBufferPtr toBuffer, uint32 destinationOffset, uint32 destinationBytesPerRow, uint32 destinationBytesPerImage, MTL::BlitOption options);
-	void CopyFromBufferToTexture(FMetalBufferPtr Buffer, uint32 sourceOffset, uint32 sourceBytesPerRow, uint32 sourceBytesPerImage, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin, MTL::BlitOption options);
-	void CopyFromTextureToTexture(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin);
-	void CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestinationBuffer, NS::UInteger DestinationOffset, NS::UInteger Size);
-	
-	void CommitRenderResourceTables(void);
-	void PrepareToRender(uint32 PrimitiveType);
-	bool PrepareToDraw(uint32 PrimitiveType);
-	void PrepareToDispatch();
-	void SetupParallelContext(const FRHIParallelRenderPassInfo* ParallelRenderPassInfo);
-	
-	void Finalize(TArray<FMetalPayload*>& OutPayloads);
+	virtual void FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value) = 0;
+	virtual void CopyFromTextureToBuffer(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, FMetalBufferPtr toBuffer, uint32 destinationOffset, uint32 destinationBytesPerRow, uint32 destinationBytesPerImage, MTL::BlitOption options) = 0;
+	virtual void CopyFromBufferToTexture(FMetalBufferPtr Buffer, uint32 sourceOffset, uint32 sourceBytesPerRow, uint32 sourceBytesPerImage, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin, MTL::BlitOption options) = 0;
+	virtual void CopyFromTextureToTexture(MTL::Texture* Texture, uint32 sourceSlice, uint32 sourceLevel, MTL::Origin sourceOrigin, MTL::Size sourceSize, MTL::Texture* toTexture, uint32 destinationSlice, uint32 destinationLevel, MTL::Origin destinationOrigin) = 0;
+	virtual void CopyFromTextureToTexture(MTL::Texture* Texture, MTL::Texture* toTexture) = 0;
+	virtual void CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestinationBuffer, NS::UInteger DestinationOffset, NS::UInteger Size) = 0;
+
+	virtual void SetupParallelContext(const FRHIParallelRenderPassInfo* ParallelRenderPassInfo) = 0;
+
+	virtual void Finalize(TArray<FMetalPayload*>& OutPayloads) = 0;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void EnqueueDescriptorUpdate(FRHIDescriptorHandle InHandle, const IRDescriptorTableEntry& InDescriptor)
@@ -205,8 +186,13 @@ public:
 	}
 #endif
 	
-	void PushDescriptorUpdates();
-	void InsertComputeMemoryBarrier();
+	virtual void PushDescriptorUpdates() = 0;
+	virtual void InsertComputeMemoryBarrier(MTL::Stages ConsumerStages = MTL::StageAll) = 0;
+
+	// Context-level barrier surface for resource TUs (Texture/UAV uploads); no-ops on Metal 3.
+	virtual void EmitProducerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false) = 0;
+	virtual void EmitConsumerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false) = 0;
+	virtual void SetIntraPassBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false) = 0;
 	
 	enum class EPhase
 	{
@@ -256,9 +242,6 @@ public:
 	// Inserts a command that blocks the GPU queue until the specified sync point is signaled.
 	void WaitSyncPoint(FMetalSyncPoint* SyncPoint);
 	
-	void SynchronizeResource(MTL::Resource* Resource);
-	void SynchronizeTexture(MTL::Texture* Texture, uint32 Slice, uint32 Level);
-	
 	/** Update the event to capture all GPU work so far enqueued by this encoder. */
 	void SignalEvent(MTLEventPtr Event, uint32_t SignalCount);
 	
@@ -279,7 +262,7 @@ public:
     FRHIViewport* CustomPresentViewport = nullptr;
 
 	FMetalCommandBuffer* GetCurrentCommandBuffer();
-	
+
 	void BeginRecursiveCommand()
 	{
 		// Nothing to do
@@ -294,13 +277,13 @@ public:
 	{
 		return QueryBuffer.ToSharedRef();
 	}
-	
+
 	inline FMetalStateCache& GetStateCache()
 	{
 		return StateCache;
 	}
 	
-	inline FMetalCommandQueue& GetCommandQueue()
+	inline FMetalCommandQueueBase& GetCommandQueue()
 	{
 		return CommandQueue;
 	}
@@ -321,45 +304,77 @@ public:
 		return ShaderBindingLayout ? *ShaderBindingLayout : Default;
 	}
 	
-	void StartCommandBuffer();
-	void EndCommandBuffer();
+	virtual void StartCommandBuffer() = 0;
+	virtual void EndCommandBuffer() = 0;
 	
 	void FlushProfilerStats();
 	
 	void FlushCommands(EMetalFlushFlags Flags);
-	
-protected:
-	FMetalDevice& Device;
-	
-	/** The wrapper around the device command-queue for creating & committing command buffers to */
-	FMetalCommandQueue& CommandQueue;
 
-	FMetalCommandEncoder CurrentEncoder;
-	
+	// True between RHIBeginParallelRenderPass and the child's Finalize (Metal 4 path) — i.e.
+	// when this context is currently a child of a parallel pass. Mirrors Vulkan's
+	// FVulkanCommandListContext::GetParallelRenderPassInfo() shape. Used by RHIFinalizeContexts
+	// to redirect the child's payload into the parent's info struct instead of forwarding
+	// downstream. Returns null on the Metal 3 path and outside parallel passes.
+	FMetalParallelRenderPassInfo* GetParallelInfo() const { return ParallelInfo; }
+
+	// Called by FMetalDynamicRHI::RHIGetParallelCommandContext immediately after popping this
+	// context from the pool, before SetupParallelContext runs. Pins the chain-position bits
+	// the child's first MTL4::RenderCommandEncoder will be created with — encoder options are
+	// immutable post-creation on MTL4, so this can't be deferred.
+	void SetChainPosition(EMetal4RenderEncoderChainPosition InChainPosition) { ChainPosition = InChainPosition; }
+
+protected:
+	// The derived template passes a reference to its own (not-yet-constructed) encoder member;
+	// this ctor must only store it, never dereference it.
+	FMetalRHICommandContext(FMetalDevice& Device, FMetalEncoderCommon& InEncoderCommon);
+
+	FMetalDevice& Device;
+
+	/** The wrapper around the device command-queue for creating & committing command buffers to */
+	FMetalCommandQueueBase& CommandQueue;
+
+	/** Shared (branch-free) view of the concrete encoder owned by the derived template. */
+	FMetalEncoderCommon& EncoderCommon;
+
 	/** The cache of all tracked & accessible state. */
 	FMetalStateCache StateCache;
-	
+
 	/** A pool of buffers for writing visibility query results. */
 	TSharedPtr<FMetalQueryBufferPool, ESPMode::ThreadSafe> QueryBuffer;
-	
-	MTL::RenderPassDescriptor* RenderPassDesc = nullptr;
 
-	TRefCountPtr<FMetalFence> CurrentEncoderFence;
+	FMetalRenderPassDesc RenderPassDesc;
+
 	uint64_t UploadSyncCounter = 0;
-	
+
 	bool bWithinRenderPass = false;
 	bool bIsParallelContext = false;
-	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
+
+	// Metal 4 parallel-pass state. Set by RHIGetParallelCommandContext when a child context
+	// is spawned for a parallel render pass; consumed by SetupParallelContext (to open the
+	// child's encoder with the right chain-position bits) and by Finalize (to redirect the
+	// child's payload into ParallelInfo->ChildPayloads). Both null/Standalone outside a
+	// parallel pass and on the Metal 3 path.
+	FMetalParallelRenderPassInfo* ParallelInfo = nullptr;
+	EMetal4RenderEncoderChainPosition ChainPosition = EMetal4RenderEncoderChainPosition::Standalone;
+
+#if WITH_RHI_BREADCRUMBS
+	// Per-context lookup table pairing RHIBeginBreadcrumbGPU → RHIEndBreadcrumbGPU by Node identity.
+	// Holds an owning TRefCountPtr to each Instance for the Begin→End span; entry is removed in
+	// RHIEndBreadcrumbGPU. Per-context scoping plus refcount avoids the cross-CB pointer-collision
+	// that the previous global Node→Event map suffered.
+	TMap<FRHIBreadcrumbNode*, TRefCountPtr<FMetalBreadcrumbInstance>> ActiveBreadcrumbInstances;
+#endif
 
 	TArray<FRHIUniformBuffer*> StaticUniformBuffers;
-	
+
 	// The array of recorded payloads the submission thread will process.
 	// These are returned when the context is finalized.
 	TArray<FMetalPayload*> Payloads;
 
 	// A sync point signaled when all payloads in this context have completed.
 	FMetalSyncPointRef ContextSyncPoint;
-	
+
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
 	
 	const FRHIShaderBindingLayout* ShaderBindingLayout = nullptr;
@@ -368,6 +383,13 @@ protected:
 	FMetalPendingDescriptorUpdates PendingDescriptorUpdates;
 #endif
 	
+protected:
+#if WITH_RHI_BREADCRUMBS
+	// Drains ActiveBreadcrumbInstances by marking each entry orphaned in the profiler; called
+	// from the dtor and the template's ResetContext.
+	void DrainActiveBreadcrumbInstances();
+#endif
+
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 };

@@ -2108,84 +2108,91 @@ void FMacApplication::UpdateScreensArray()
 		{
 			GAllScreens.Add(MakeShareable(new FMacScreen(Screen)));
 		}
+
+		NSRect WholeWorkspace = {{0, 0}, {0, 0}};
+		for (FMacScreenRef& CurScreen : GAllScreens)
+		{
+			WholeWorkspace = NSUnionRect(WholeWorkspace, CurScreen->Frame);
+		}
+
+		const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+
+		TArray<FMacScreenRef> SortedScreens;
+		for (FMacScreenRef& CurScreen : GAllScreens)
+		{
+			CurScreen->Frame.origin.y = CurScreen->FramePixels.origin.y = WholeWorkspace.origin.y + WholeWorkspace.size.height - CurScreen->Frame.size.height - CurScreen->Frame.origin.y;
+			CurScreen->VisibleFrame.origin.y = CurScreen->VisibleFramePixels.origin.y = WholeWorkspace.origin.y + WholeWorkspace.size.height - CurScreen->VisibleFrame.size.height - CurScreen->VisibleFrame.origin.y;
+
+			SortedScreens.Add(CurScreen);
+		}
+
+		SortedScreens.Sort([](const FMacScreenRef& A, const FMacScreenRef& B) -> bool { return A->Frame.origin.x < B->Frame.origin.x; });
+
+		for (int32 Index = 0; Index < SortedScreens.Num(); ++Index)
+		{
+			FMacScreenRef& CurScreen = SortedScreens[Index];
+			const double DPIScaleFactor = bUseHighDPIMode ? CurScreen->Screen.backingScaleFactor : 1.0;
+			if (DPIScaleFactor != 1.0)
+			{
+				CurScreen->FramePixels.size.width = CurScreen->Frame.size.width * DPIScaleFactor;
+				CurScreen->FramePixels.size.height = CurScreen->Frame.size.height * DPIScaleFactor;
+				CurScreen->VisibleFramePixels.size.width = CurScreen->VisibleFrame.size.width * DPIScaleFactor;
+				CurScreen->VisibleFramePixels.size.height = CurScreen->VisibleFrame.size.height * DPIScaleFactor;
+
+				for (int32 OtherIndex = Index + 1; OtherIndex < SortedScreens.Num(); ++OtherIndex)
+				{
+					FMacScreenRef& OtherScreen = SortedScreens[OtherIndex];
+					const double DiffFrame = (OtherScreen->Frame.origin.x - CurScreen->Frame.origin.x) * DPIScaleFactor;
+					const double DiffVisibleFrame = (OtherScreen->VisibleFrame.origin.x - CurScreen->VisibleFrame.origin.x) * DPIScaleFactor;
+					OtherScreen->FramePixels.origin.x = CurScreen->FramePixels.origin.x + DiffFrame;
+					OtherScreen->VisibleFramePixels.origin.x = CurScreen->VisibleFramePixels.origin.x + DiffVisibleFrame;
+				}
+			}
+		}
+
+		SortedScreens.Sort([](const FMacScreenRef& A, const FMacScreenRef& B) -> bool { return A->Frame.origin.y < B->Frame.origin.y; });
+
+		for (int32 Index = 0; Index < SortedScreens.Num(); ++Index)
+		{
+			FMacScreenRef& CurScreen = SortedScreens[Index];
+			const double DPIScaleFactor = bUseHighDPIMode ? CurScreen->Screen.backingScaleFactor : 1.0;
+			if (DPIScaleFactor != 1.0)
+			{
+				for (int32 OtherIndex = Index + 1; OtherIndex < SortedScreens.Num(); ++OtherIndex)
+				{
+					FMacScreenRef& OtherScreen = SortedScreens[OtherIndex];
+					const double DiffFrame = (OtherScreen->Frame.origin.y - CurScreen->Frame.origin.y) * DPIScaleFactor;
+					const double DiffVisibleFrame = (OtherScreen->VisibleFrame.origin.y - CurScreen->VisibleFrame.origin.y) * DPIScaleFactor;
+					OtherScreen->FramePixels.origin.y = CurScreen->FramePixels.origin.y + DiffFrame;
+					OtherScreen->VisibleFramePixels.origin.y = CurScreen->VisibleFramePixels.origin.y + DiffVisibleFrame;
+				}
+			}
+		}
+
+		// The primary screen needs to be at (0,0), so we need to offset all screen origins by its position
+		FMacScreenRef& PrimaryScreen = GAllScreens[0];
+		const FVector2D FrameOffset(PrimaryScreen->Frame.origin.x, PrimaryScreen->Frame.origin.y);
+		const FVector2D FramePixelsOffset(PrimaryScreen->FramePixels.origin.x, PrimaryScreen->FramePixels.origin.y);
+		for (FMacScreenRef& CurScreen : GAllScreens)
+		{
+			CurScreen->Frame.origin.x -= FrameOffset.X;
+			CurScreen->Frame.origin.y -= FrameOffset.Y;
+			CurScreen->VisibleFrame.origin.x -= FrameOffset.X;
+			CurScreen->VisibleFrame.origin.y -= FrameOffset.Y;
+			CurScreen->FramePixels.origin.x -= FramePixelsOffset.X;
+			CurScreen->FramePixels.origin.y -= FramePixelsOffset.Y;
+			CurScreen->VisibleFramePixels.origin.x -= FramePixelsOffset.X;
+			CurScreen->VisibleFramePixels.origin.y -= FramePixelsOffset.Y;
+		}
 	});
+}
 
-	FScopeLock Lock(&GAllScreensMutex);
-
-	NSRect WholeWorkspace = {{0, 0}, {0, 0}};
-	for (FMacScreenRef& CurScreen : GAllScreens)
+void FMacApplication::ForEachScreen(TFunctionRef<void(const FMacScreen&)> Callback)
+{
+	check([NSThread isMainThread]);
+	for (const FMacScreenRef& Screen : GAllScreens)
 	{
-		WholeWorkspace = NSUnionRect(WholeWorkspace, CurScreen->Frame);
-	}
-
-	const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
-
-	TArray<FMacScreenRef> SortedScreens;
-	for (FMacScreenRef& CurScreen : GAllScreens)
-	{
-		CurScreen->Frame.origin.y = CurScreen->FramePixels.origin.y = WholeWorkspace.origin.y + WholeWorkspace.size.height - CurScreen->Frame.size.height - CurScreen->Frame.origin.y;
-		CurScreen->VisibleFrame.origin.y = CurScreen->VisibleFramePixels.origin.y = WholeWorkspace.origin.y + WholeWorkspace.size.height - CurScreen->VisibleFrame.size.height - CurScreen->VisibleFrame.origin.y;
-
-		SortedScreens.Add(CurScreen);
-	}
-
-	SortedScreens.Sort([](const FMacScreenRef& A, const FMacScreenRef& B) -> bool { return A->Frame.origin.x < B->Frame.origin.x; });
-
-	for (int32 Index = 0; Index < SortedScreens.Num(); ++Index)
-	{
-		FMacScreenRef& CurScreen = SortedScreens[Index];
-		const double DPIScaleFactor = bUseHighDPIMode ? CurScreen->Screen.backingScaleFactor : 1.0;
-		if (DPIScaleFactor != 1.0)
-		{
-			CurScreen->FramePixels.size.width = CurScreen->Frame.size.width * DPIScaleFactor;
-			CurScreen->FramePixels.size.height = CurScreen->Frame.size.height * DPIScaleFactor;
-			CurScreen->VisibleFramePixels.size.width = CurScreen->VisibleFrame.size.width * DPIScaleFactor;
-			CurScreen->VisibleFramePixels.size.height = CurScreen->VisibleFrame.size.height * DPIScaleFactor;
-
-			for (int32 OtherIndex = Index + 1; OtherIndex < SortedScreens.Num(); ++OtherIndex)
-			{
-				FMacScreenRef& OtherScreen = SortedScreens[OtherIndex];
-				const double DiffFrame = (OtherScreen->Frame.origin.x - CurScreen->Frame.origin.x) * DPIScaleFactor;
-				const double DiffVisibleFrame = (OtherScreen->VisibleFrame.origin.x - CurScreen->VisibleFrame.origin.x) * DPIScaleFactor;
-				OtherScreen->FramePixels.origin.x = CurScreen->FramePixels.origin.x + DiffFrame;
-				OtherScreen->VisibleFramePixels.origin.x = CurScreen->VisibleFramePixels.origin.x + DiffVisibleFrame;
-			}
-		}
-	}
-
-	SortedScreens.Sort([](const FMacScreenRef& A, const FMacScreenRef& B) -> bool { return A->Frame.origin.y < B->Frame.origin.y; });
-
-	for (int32 Index = 0; Index < SortedScreens.Num(); ++Index)
-	{
-		FMacScreenRef& CurScreen = SortedScreens[Index];
-		const double DPIScaleFactor = bUseHighDPIMode ? CurScreen->Screen.backingScaleFactor : 1.0;
-		if (DPIScaleFactor != 1.0)
-		{
-			for (int32 OtherIndex = Index + 1; OtherIndex < SortedScreens.Num(); ++OtherIndex)
-			{
-				FMacScreenRef& OtherScreen = SortedScreens[OtherIndex];
-				const double DiffFrame = (OtherScreen->Frame.origin.y - CurScreen->Frame.origin.y) * DPIScaleFactor;
-				const double DiffVisibleFrame = (OtherScreen->VisibleFrame.origin.y - CurScreen->VisibleFrame.origin.y) * DPIScaleFactor;
-				OtherScreen->FramePixels.origin.y = CurScreen->FramePixels.origin.y + DiffFrame;
-				OtherScreen->VisibleFramePixels.origin.y = CurScreen->VisibleFramePixels.origin.y + DiffVisibleFrame;
-			}
-		}
-	}
-
-	// The primary screen needs to be at (0,0), so we need to offset all screen origins by its position
-	FMacScreenRef& PrimaryScreen = GAllScreens[0];
-	const FVector2D FrameOffset(PrimaryScreen->Frame.origin.x, PrimaryScreen->Frame.origin.y);
-	const FVector2D FramePixelsOffset(PrimaryScreen->FramePixels.origin.x, PrimaryScreen->FramePixels.origin.y);
-	for (FMacScreenRef& CurScreen : GAllScreens)
-	{
-		CurScreen->Frame.origin.x -= FrameOffset.X;
-		CurScreen->Frame.origin.y -= FrameOffset.Y;
-		CurScreen->VisibleFrame.origin.x -= FrameOffset.X;
-		CurScreen->VisibleFrame.origin.y -= FrameOffset.Y;
-		CurScreen->FramePixels.origin.x -= FramePixelsOffset.X;
-		CurScreen->FramePixels.origin.y -= FramePixelsOffset.Y;
-		CurScreen->VisibleFramePixels.origin.x -= FramePixelsOffset.X;
-		CurScreen->VisibleFramePixels.origin.y -= FramePixelsOffset.Y;
+		Callback(*Screen);
 	}
 }
 

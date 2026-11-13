@@ -34,10 +34,6 @@ class FMetalComputeShader : public TMetalBaseShader<FRHIComputeShader, SF_Comput
 {
 public:
 	FMetalComputeShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
-	virtual ~FMetalComputeShader();
-
-	// Release the Metal Pipeline.
-	virtual void ReleaseMetalObjects() override;
 
 	/** With bAllowFailure, a failed compile returns null instead of being fatal. */
 	FMetalShaderPipelinePtr GetPipeline(const FSpecializationContainerType& SpecConstants = {}, bool bAllowFailure = false);
@@ -51,10 +47,4 @@ public:
 	/** Meta-data for function table binding indexes (UINT32_MAX if unavailable). */
 	FMetalRayTracingHeader RayTracingBindings;
 #endif // METAL_RHI_RAYTRACING
-
-private:
-	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
-	TMap<uint32, FMetalShaderPipelinePtr> Pipelines;
-
-	FCriticalSection PipelineCS;
 };

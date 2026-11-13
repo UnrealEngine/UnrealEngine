@@ -7,42 +7,91 @@
 #pragma once
 
 #include "Apple/ScopeAutoreleasePool.h"
+#include "Containers/Set.h"
 #include "Misc/Paths.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "MetalCommandQueue.h"
+#include "MetalCompiler.h"
 #include "MetalDevice.h"
 #include "MetalProfiler.h"
 #include "MetalShaderResources.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Serialization/MemoryReader.h"
 #include "Shaders/Debugging/MetalShaderDebugCache.h"
 #include "Shaders/MetalCompiledShaderKey.h"
 #include "Shaders/MetalCompiledShaderCache.h"
+#include "Templates/SharedPointer.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICoreShader.h"
 
-//------------------------------------------------------------------------------
-
-#pragma mark - Metal RHI Base Shader Class Support Routines
-
 
 extern MTL::LanguageVersion ValidateVersion(uint32 Version);
-
-
-//------------------------------------------------------------------------------
-
-#pragma mark - Metal RHI Base Shader Class Template Defines
-
 
 /** Set to 1 to enable shader debugging (makes the driver save the shader source) */
 #define DEBUG_METAL_SHADERS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 
 
-//------------------------------------------------------------------------------
+class FMetalShaderPipeline;
+typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;
 
-#pragma mark - Metal RHI Base Shader Class Template
+/**
+ * Metal objects created for a shader. Owned separately from the shader so that the shader library it was created from can
+ * release them before the library's memory is unmapped, without touching a shader that may be getting destroyed.
+ */
+struct FMetalShaderObjects
+{
+	~FMetalShaderObjects()
+	{
+		Release();
+	}
+
+	/**
+	 * Releases owned Metal objects and evicts tracked cache entries. Idempotent. Callers must stop requesting functions and
+	 * pipelines before release. Pending async results cannot repopulate the cache.
+	 */
+	void Release()
+	{
+		FScopeLock PipelinesScopeLock(&ComputePipelinesLock);
+		FWriteScopeLock WriteLock(Lock);
+		FScopeLock ReleasedScopeLock(&ReleasedLock);
+		bReleased = true;
+		for (const FMetalCompiledShaderKey& Key : CompiledShaderCacheKeys)
+		{
+			GetMetalCompiledShaderCache().Remove(Key);
+		}
+		CompiledShaderCacheKeys.Empty();
+		ComputePipelines.Empty();
+		Functions.Empty();
+		Library.reset();
+	}
+
+	/** Guards Library, Functions and CompiledShaderCacheKeys, and the owning shader's LibraryFunctionIndex. */
+	mutable FRWLock Lock;
+
+	// This is the MTLLibrary for the shader so we can dynamically refine the MTLFunction
+	MTLLibraryPtr Library;
+
+	// Compiled MTLFunctions keyed by spec const hash (0 = unspecialized).
+	TMap<uint64, MTLFunctionPtr> Functions;
+
+	/** Compiled shader cache entries this shader looked up or added, including ones only async compiles add. */
+	TSet<FMetalCompiledShaderKey> CompiledShaderCacheKeys;
+
+	/** Guards bReleased. Async compile completions take it and may run while Lock is held, so it must never be held while acquiring Lock. */
+	FCriticalSection ReleasedLock;
+	bool bReleased = false;
+
+	/** Guards ComputePipelines. Held for all of Release, so pipeline creation cannot interleave with it. Acquired before Lock, never while it is held. */
+	FCriticalSection ComputePipelinesLock;
+
+	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
+	TMap<uint64, FMetalShaderPipelinePtr> ComputePipelines;
+};
 
 struct FMetalShaderData
 {
@@ -70,20 +119,54 @@ struct FMetalShaderData
 
     /** Unique identifier for the owning FRHIShaderLibrary, used to scope the compiled shader cache per library. 0 if no library. */
     uint64 LibrarySeed = 0;
-    
-    // Compiled MTLFunctions keyed by spec const hash (0 = unspecialized).
-    TMap<uint32, MTLFunctionPtr> Functions;
 
-    // Guards concurrent access to Functions.
-    mutable FRWLock FunctionsLock;
-    // This is the MTLLibrary for the shader so we can dynamically refine the MTLFunction
-    MTLLibraryPtr Library;
+    /** The shader's Metal objects. Never reassigned. Separate allocation lets expired archive weak pointers retain only the control block. */
+    const TSharedRef<FMetalShaderObjects> Objects = MakeShareable(new FMetalShaderObjects());
 
     /** The debuggable text source */
     NS::String* MetalCodeNSString = nullptr;
 
     /** Index of the function (in the library) pointing to the function requested by the user (when GetCompiledFunction() is called with an explicit index). */
     uint32 LibraryFunctionIndex = -1;
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+    /** Human-readable shader name (FShaderCodeName) for capture labels; empty when shader debug names are stripped. */
+    FString DebugLabelName;
+#endif
+
+    /**
+     * Build an MTL::FunctionConstantValues* from a spec-const value array. Returns nullptr when SpecConstants is empty.
+     * The shader's MSC flag selects between the IRRuntime layout (UInt4-per-constant) and the direct MTL::DataTypeInt path.
+     * Caller owns the returned pointer and must release() when finished.
+     */
+    MTL::FunctionConstantValues* BuildFunctionConstantValues(const FSpecializationContainerType& SpecConstants) const
+    {
+        if (SpecConstants.IsEmpty())
+        {
+            return nullptr;
+        }
+
+        MTL::FunctionConstantValues* Values = MTL::FunctionConstantValues::alloc()->init();
+#if METAL_USE_METAL_SHADER_CONVERTER
+        const bool bUseMSC = EnumHasAnyFlags(Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter);
+#endif
+        for (int32 i = 0; i < SpecConstants.Num(); ++i)
+        {
+#if METAL_USE_METAL_SHADER_CONVERTER
+            if (bUseMSC)
+            {
+                // MSC function constants require MTLDataTypeUInt4 (16 bytes per constant)
+                IRRuntimeFunctionConstantValue FCValue = {};
+                FCValue.i0 = SpecConstants[i];
+                IRRuntimeSetFunctionConstantValue(Values, (uint16_t)i, &FCValue);
+                continue;
+            }
+#endif
+            int32 Value = SpecConstants[i];
+            Values->setConstantValue(&Value, MTL::DataTypeInt, NS::UInteger(i));
+        }
+        return Values;
+    }
 };
 
 template<typename BaseResourceType, int32 ShaderType>
@@ -108,25 +191,41 @@ public:
 	void Init(const FRHICreateShaderDesc& CreateShaderDesc, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled = false, bool bUseExtendedCodeSection = false);
 	void Destroy();
 
-	/** Releases MTLFunction and MTLLibrary references. Called during shader library teardown to free Metal objects
-	 *  while the FRHIShader may still be alive (held by materials, PSO cache, etc.). */
-	virtual void ReleaseMetalObjects()
-	{
-		FWriteScopeLock WriteLock(FunctionsLock);
-		for (const auto& Entry : Functions)
-		{
-			FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, Entry.Key);
-			GetMetalCompiledShaderCache().Remove(Key);
-		}
-		Library.reset();
-		Functions.Empty();
-	}
-
 	virtual FString GetFunctionName()
 	{
 		return FString::Printf(TEXT("Main_%0.8x_%0.8x"), SourceLen, SourceCRC);
 	}
-	
+
+	/** The shader's MTLLibrary, for high-level pipeline creation. */
+	MTLLibraryPtr GetLibrary() const
+	{
+		FReadScopeLock ReadLock(Objects->Lock);
+		return Objects->Library;
+	}
+
+	/**
+	 * Gets the shader function name as NS::String for high-level pipeline creation.
+	 * Uses the library function index if available, otherwise generates the name.
+	 */
+	NS::String* GetFunctionNameNS() const
+	{
+		FReadScopeLock ReadLock(Objects->Lock);
+		if (LibraryFunctionIndex != -1 && Objects->Library.get() != nullptr)
+		{
+			// Autoreleased like the fallback below, so the name outlives a concurrent Release of the library.
+			return ((NS::String*)Objects->Library->functionNames()->object(LibraryFunctionIndex))->retain()->autorelease();
+		}
+		return FStringToNSString(const_cast<TMetalBaseShader*>(this)->GetFunctionName());
+	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	/** Readable name for GPU-capture debug groups; falls back to the Metal function name when the debug name was stripped. */
+	NS::String* GetDebugLabelNS() const
+	{
+		return DebugLabelName.IsEmpty() ? GetFunctionNameNS() : FStringToNSString(DebugLabelName);
+	}
+#endif
+
 	/**
 	 * Gets the Metal source code as an NSString if available or build a string with the hash & function name inside instead.
 	 */
@@ -140,20 +239,37 @@ public:
 protected:
 	bool bIsExtendedBytecode = 0;
 
+#if METAL_RHI_RAYTRACING
+	/** 64-bit hash of GetFunctionName() captured at Init, so cache keys built later match the one the function was cached under. */
+	uint64 FunctionNameHash = 0;
+#endif
+
+	FMetalCompiledShaderKey GetCompiledShaderKey(uint64 SpecConstHash) const
+	{
+		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, LibrarySeed, SpecConstHash);
+#if METAL_RHI_RAYTRACING
+		Key.FunctionNameHash = FunctionNameHash;
+		Key.bIsExtendedBytecode = bIsExtendedBytecode;
+#endif
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		Key.LibraryFunctionIndex = (int32)LibraryFunctionIndex;
+#endif
+		return Key;
+	}
+
 	FMetalDevice& Device;
 	MTLFunctionPtr GetCompiledFunction(bool const bAsync = false, const int32 FunctionIndex = -1, bool bCompileToBinary = false, const FSpecializationContainerType& SpecConstants = {});
 };
-
-
-//------------------------------------------------------------------------------
-
-#pragma mark - Metal RHI Base Shader Class Template Member Functions
 
 
 template<typename BaseResourceType, int32 ShaderType>
 void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShaderDesc& CreateShaderDesc, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled, bool bUseExtendedCodeSection)
 {
 	FShaderCodeReader ShaderCode(CreateShaderDesc.Code);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	DebugLabelName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
+#endif
 
 	FMemoryReaderView Ar(CreateShaderDesc.Code, true);
 
@@ -259,21 +375,31 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 		MetalCodeNSString->retain();
 	}
 
-	Library = InLibrary;
+	// Until construction finishes no other thread uses Library or Functions, so Init sets them without locking.
+	Objects->Library = InLibrary;
 
 	LibrarySeed = reinterpret_cast<uint64>(CreateShaderDesc.Library);
 
 	bool bNeedsCompiling = false;
 
-	FMetalCompiledShaderKey Key(Header.SourceLen, Header.SourceCRC, bIsExtendedBytecode, LibrarySeed);
+#if METAL_RHI_RAYTRACING
+	// Only ray tracing shaders override GetFunctionName(); every other name is derived from SourceLen/SourceCRC, which the key already holds.
+	if (IsRayTracingShaderFrequency((EShaderFrequency)ShaderType))
+	{
+		FunctionNameHash = GetMetalFunctionNameHash(GetFunctionName());
+	}
+#endif
+
+	const FMetalCompiledShaderKey Key = GetCompiledShaderKey(0);
+	Objects->CompiledShaderCacheKeys.Add(Key);
 
 	FCachedCompiledShader CachedShader = GetMetalCompiledShaderCache().Find(Key);
 	if (CachedShader.Function)
 	{
-		Functions.Add(0, CachedShader.Function);
-		if (!Library)
+		Objects->Functions.Add(0, CachedShader.Function);
+		if (!Objects->Library)
 		{
-			Library = CachedShader.Library;
+			Objects->Library = CachedShader.Library;
 		}
 	}
 	else
@@ -282,13 +408,13 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	}
 
 	Bindings = Header.Bindings;
-	if (bNeedsCompiling || !Library)
+	if (bNeedsCompiling || !Objects->Library)
 	{
 		if (bOfflineCompile METAL_DEBUG_OPTION(&& !(bHasShaderSource && bForceTextShaders)))
 		{
 			if (InLibrary)
 			{
-				Library = InLibrary;
+				Objects->Library = InLibrary;
 			}
 			else
 			{
@@ -325,13 +451,13 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 				}
 
 				// load up the already compiled shader
-				NS::Error* AError;
-				Library = NS::TransferPtr(Device.GetDevice()->newLibrary(GCDBuffer, &AError));
+				FMetalCompilationResult CompileResult = Device.GetCompiler()->CompileLibrary(GCDBuffer);
+				Objects->Library = CompileResult.Library;
 				dispatch_release(GCDBuffer);
 
-				if (!Library)
+				if (!CompileResult.bSuccess)
 				{
-                    UE_LOGF(LogMetal, Display, "Failed to create library: %ls", *NSStringToFString(AError->description()));
+                    UE_LOGF(LogMetal, Display, "Failed to create library: %ls", *NSStringToFString(CompileResult.Error->description()));
 				}
 			}
 		}
@@ -352,28 +478,27 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
             FinalShaderString.Replace(TEXT("#pragma once"), TEXT(""));
             NS::String* NewShaderString = FStringToNSString(FinalShaderString);
 
-            MTL::CompileOptions* CompileOptions = MTL::CompileOptions::alloc()->init();
-            check(CompileOptions);
+			FMetalCompileOptions CompileOpts;
 
 #if DEBUG_METAL_SHADERS
 			static bool bForceFastMath = FParse::Param(FCommandLine::Get(), TEXT("metalfastmath"));
 			static bool bForceNoFastMath = FParse::Param(FCommandLine::Get(), TEXT("metalnofastmath"));
 			if (bForceNoFastMath)
 			{
-				CompileOptions->setFastMathEnabled(NO);
+				CompileOpts.bFastMathEnabled = false;
 			}
 			else if (bForceFastMath)
 			{
-				CompileOptions->setFastMathEnabled(YES);
+				CompileOpts.bFastMathEnabled = true;
 			}
 			else
 #endif
 			{
-				CompileOptions->setFastMathEnabled((BOOL)(!(Header.CompileFlags & (1 << CFLAG_NoFastMath))));
+				CompileOpts.bFastMathEnabled = !(Header.CompileFlags & (1 << CFLAG_NoFastMath));
 			}
 
 #if !PLATFORM_MAC || DEBUG_METAL_SHADERS
-            NS::Dictionary* PreprocessorMacros = nullptr;;
+            NS::Dictionary* PreprocessorMacros = nullptr;
 #if !PLATFORM_MAC // Pretty sure that as_type-casts work on macOS, but they don't for half2<->uint on older versions of the iOS runtime compiler.
 			PreprocessorMacros = NS::Dictionary::dictionary(NS::String::string("1", NS::UTF8StringEncoding),
                                                             NS::String::string("METAL_RUNTIME_COMPILER", NS::UTF8StringEncoding));
@@ -384,8 +509,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 #endif
             if(PreprocessorMacros)
             {
-                CompileOptions->setPreprocessorMacros(PreprocessorMacros);
-                PreprocessorMacros->release();
+                CompileOpts.PreprocessorMacros = PreprocessorMacros;
             }
 #endif
 
@@ -422,25 +546,22 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 					break;
 #endif
 			}
-			CompileOptions->setLanguageVersion(MetalVersion);
+			CompileOpts.LanguageVersion = MetalVersion;
+			CompileOpts.bPreserveInvariance = (ShaderType == SF_Vertex && MetalVersion > MTL::LanguageVersion2_2);
 
-			if(ShaderType == SF_Vertex && MetalVersion > MTL::LanguageVersion2_2)
-			{
-				CompileOptions->setPreserveInvariance(YES);
-			}
+			FMetalCompilationResult CompileResult = Device.GetCompiler()->CompileLibrary(NewShaderString, CompileOpts);
+			Objects->Library = CompileResult.Library;
 
-			NS::Error* Error = nullptr;
-			Library = NS::TransferPtr(Device.GetDevice()->newLibrary(NewShaderString, CompileOptions, &Error));
-			if (Library.get() == nullptr)
+			if (!CompileResult.bSuccess)
 			{
 				UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(NewShaderString));
-				UE_LOGF(LogRHI, Fatal, "Failed to create shader: %ls", *NSStringToFString(Error->description()));
+				UE_LOGF(LogRHI, Fatal, "Failed to create shader: %ls", *NSStringToFString(CompileResult.Error->description()));
 			}
-			else if (Error != nullptr)
+			else if (CompileResult.Error != nullptr)
 			{
 				// Warning...
 				UE_LOGF(LogRHI, Warning, "*********** Warning\n%ls", *NSStringToFString(NewShaderString));
-				UE_LOGF(LogRHI, Warning, "Created shader with warnings: %ls", *NSStringToFString(Error->description()));
+				UE_LOGF(LogRHI, Warning, "Created shader with warnings: %ls", *NSStringToFString(CompileResult.Error->description()));
 			}
 
 			MetalCodeNSString = NewShaderString;
@@ -495,43 +616,49 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 	checkf(NumSpecializationConstants == 0 || SpecConstants.Num() == NumSpecializationConstants,
 		TEXT("Shader expects %d specialization constants but %d were provided."), NumSpecializationConstants, SpecConstants.Num());
 
-	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+	const uint64 SpecConstHash = GetMetalSpecializationConstantsHash(SpecConstants);
 
 	// FunctionIndex selects an entry point by index, used by the MSC path for geometry emulation.
 	// Only relevant when there are no spec constants — if the requested index has changed, evict
-	// the cached function so a new entry point is compiled.
+	// the cached functions so a new entry point is compiled.
 	const bool bNeedToRecreateFunction = SpecConstants.IsEmpty() && (LibraryFunctionIndex != FunctionIndex);
 
 	// Fast path: read lock — covers the common case where the function is already compiled.
 	if (!bNeedToRecreateFunction)
 	{
-		FReadScopeLock ReadLock(FunctionsLock);
-		if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))
+		FReadScopeLock ReadLock(Objects->Lock);
+		if (MTLFunctionPtr* Cached = Objects->Functions.Find(SpecConstHash))
 		{
 			return *Cached;
 		}
 	}
 
-	FWriteScopeLock WriteLock(FunctionsLock);
+	FWriteScopeLock WriteLock(Objects->Lock);
+	MTLLibraryPtr& Library = Objects->Library;
 
 	if (bNeedToRecreateFunction)
 	{
-		// Evict any previously cached function for this hash (no-op if absent) since
-		// the requested FunctionIndex has changed and we need to compile a new entry point.
-		Functions.Remove(SpecConstHash);
+		// Every function cached so far was built for the old entry point: drop them locally and from the
+		// global cache (whose keys use the old index) before switching, so none are returned or orphaned.
+		for (const auto& Entry : Objects->Functions)
+		{
+			GetMetalCompiledShaderCache().Remove(GetCompiledShaderKey(Entry.Key));
+		}
+		Objects->Functions.Empty();
 		LibraryFunctionIndex = FunctionIndex;
 	}
-	else if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))
+	else if (MTLFunctionPtr* Cached = Objects->Functions.Find(SpecConstHash))
 	{
 		// Another thread won the write lock first and populated Functions after we dropped the read lock.
 		return *Cached;
 	}
 
-	const FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, SpecConstHash);
+	const FMetalCompiledShaderKey Key = GetCompiledShaderKey(SpecConstHash);
+	Objects->CompiledShaderCacheKeys.Add(Key);
 
 	if (MTLFunctionPtr GlobalCached = GetMetalCompiledShaderCache().Find(Key).Function)
 	{
-		Functions.Add(SpecConstHash, GlobalCached);
+		Objects->Functions.Add(SpecConstHash, GlobalCached);
 		return GlobalCached;
 	}
 
@@ -545,64 +672,54 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 		Descriptor->setOptions(MTLFunctionOptionCompileToBinary);
 	}
 
-	// Set function constant values when specializing.
-	MTL::FunctionConstantValues* ConstantValues = nullptr;
-	if (!SpecConstants.IsEmpty())
+	MTL::FunctionConstantValues* ConstantValues = BuildFunctionConstantValues(SpecConstants);
+	ON_SCOPE_EXIT { if (ConstantValues) { ConstantValues->release(); } };
+	if (ConstantValues)
 	{
-		ConstantValues = MTL::FunctionConstantValues::alloc()->init();
-#if METAL_USE_METAL_SHADER_CONVERTER
-		const bool bUseMSC = EnumHasAnyFlags(Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter);
-#endif
-		for (int32 i = 0; i < SpecConstants.Num(); ++i)
-		{
-#if METAL_USE_METAL_SHADER_CONVERTER
-			if (bUseMSC)
-			{
-				// MSC function constants require MTLDataTypeUInt4 (16 bytes per constant)
-				IRRuntimeFunctionConstantValue FCValue = {};
-				FCValue.i0 = SpecConstants[i];
-				IRRuntimeSetFunctionConstantValue(ConstantValues, (uint16_t)i, &FCValue);
-			}
-			else
-#endif
-			{
-				int32 Value = SpecConstants[i];
-				ConstantValues->setConstantValue(&Value, MTL::DataTypeInt, NS::UInteger(i));
-			}
-		}
 		Descriptor->setConstantValues(ConstantValues);
 	}
-	ON_SCOPE_EXIT { if (ConstantValues) { ConstantValues->release(); } };
 
-	auto LogFunctionError = [this](MTL::Function* NewFunction, NS::Error* Error)
-	{
-		UE_CLOGF(NewFunction == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
-		UE_CLOGF(NewFunction == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
-	};
+	UE_CLOG(!Library, LogMetal, Fatal,
+		TEXT("GetCompiledFunction: Library is null! SourceLen=%u, SourceCRC=%u, bAsync=%d, FunctionIndex=%d"),
+		SourceLen, SourceCRC, bAsync, FunctionIndex);
 
 	if (bAsync)
 	{
-		const std::function<void(MTL::Function* pFunction, NS::Error* pError)> Handler = [Key, this, LogFunctionError](MTL::Function* NewFunction, NS::Error* Error)
-		{
-			LogFunctionError(NewFunction, Error);
-			GetMetalCompiledShaderCache().Add(Key, Library, NS::RetainPtr(NewFunction));
-		};
-
 		NS::Array* FunctionNames = Library->functionNames();
 		check(FunctionNames->count());
 
-		Library->newFunction(Descriptor, Handler);
+		// Capture Key and Library by value; the Library smart pointer keeps the MTLLibrary alive until the callback fires.
+		// The Descriptor lifetime is bounded by this scope's ON_SCOPE_EXIT — Metal's newFunction retains it as needed.
+		// Once the shader's objects are destroyed or released, the result must not repopulate the cache.
+		const TWeakPtr<FMetalShaderObjects> WeakObjects = Objects;
+		Device.GetCompiler()->GetFunctionAsync(Library, Descriptor,
+			[Key, Lib = Library, WeakObjects](FMetalFunctionResult FuncResult)
+			{
+				UE_CLOGF(!FuncResult.bSuccess, LogMetal, Error,
+					"Failed to create function: %ls", *NSStringToFString(FuncResult.Error->description()));
+				check(FuncResult.bSuccess);
+				if (const TSharedPtr<FMetalShaderObjects> PinnedObjects = WeakObjects.Pin())
+				{
+					FScopeLock ReleasedScopeLock(&PinnedObjects->ReleasedLock);
+					if (!PinnedObjects->bReleased)
+					{
+						GetMetalCompiledShaderCache().Add(Key, Lib, FuncResult.Function);
+					}
+				}
+			});
 
 		return MTLFunctionPtr();
 	}
 
-	NS::Error* Error = nullptr;
-	MTLFunctionPtr NewFunc = NS::TransferPtr(Library->newFunction(Descriptor, &Error));
-	LogFunctionError(NewFunc.get(), Error);
-	check(NewFunc);
+	FMetalFunctionResult FuncResult = Device.GetCompiler()->GetFunction(Library, Descriptor);
+	UE_CLOGF(!FuncResult.bSuccess, LogMetal, Error,
+		"Failed to create function: %ls", *NSStringToFString(FuncResult.Error->description()));
+	UE_CLOGF(!FuncResult.bSuccess, LogMetal, Fatal,
+		"*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
+	check(FuncResult.Function);
 
-	GetMetalCompiledShaderCache().Add(Key, Library, NewFunc);
-	Functions.Add(SpecConstHash, NewFunc);
+	GetMetalCompiledShaderCache().Add(Key, Library, FuncResult.Function);
+	Objects->Functions.Add(SpecConstHash, FuncResult.Function);
 
-	return NewFunc;
+	return FuncResult.Function;
 }

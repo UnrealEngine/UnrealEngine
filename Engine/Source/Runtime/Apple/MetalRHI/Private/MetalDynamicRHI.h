@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalDynamicRHI.h: Public Metal RHI definitions..
+	MetalDynamicRHI.h: Public Metal RHI definitions.
 =============================================================================*/
 
 #pragma once 
 
 #include "CoreMinimal.h"
+#include "HDRHelper.h"
 #include "IMetalDynamicRHI.h"
+#include <atomic>
 
 // Metal RHI public headers.
 #include "MetalThirdParty.h"
@@ -25,13 +27,12 @@ class FMetalRayTracingCompactionRequestHandler;
 
 struct FMetalDeferredDeleteObject
 {
-	typedef TVariant<FMetalBufferPtr, 
+	typedef TVariant<FMetalBufferPtr,
 					MTLTexturePtr,
 					NS::Object*,
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 					FRHIDescriptorHandle,
 #endif
-					FMetalFence*,
 #if METAL_RHI_RAYTRACING
 					FMetalAccelerationStructure*,
 #endif
@@ -53,9 +54,6 @@ struct FMetalDeferredDeleteObject
 	{}
 #endif
 
-	explicit FMetalDeferredDeleteObject(FMetalFence* InFence) : Storage(TInPlaceType<FMetalFence*>(), InFence)
-	{}
-	
 #if METAL_RHI_RAYTRACING
 	explicit FMetalDeferredDeleteObject(FMetalAccelerationStructure* InAccelerationStructure) : Storage(TInPlaceType<FMetalAccelerationStructure*>(), InAccelerationStructure)
 	{}
@@ -101,7 +99,7 @@ public:
 	
 	// FDynamicRHI interface.
 	virtual void Init();
-	virtual void Shutdown() {}
+	virtual void Shutdown();
 	virtual const TCHAR* GetName() override { return TEXT("Metal"); }
 
 	virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList) final override;
@@ -149,6 +147,8 @@ public:
 	virtual void RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates) final override;
 #endif
 
+	virtual IRHITransientResourceAllocator* RHICreateTransientResourceAllocator() final override;
+
 	virtual FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex) final override;
 	virtual uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format) final override;
 	virtual void RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats) final override;
@@ -184,6 +184,7 @@ public:
 	virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
 	virtual bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle) final override;
 	virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
+	virtual void RHIGetDisplaysInformation(FDisplayInformationArray& OutDisplayInformation) final override;
 	virtual MTL::Device* RHIGetDevice() final override;
 	virtual void* METALRHI_API RHIGetNativeDevice() final override;
 	virtual void* METALRHI_API RHIGetNativeGraphicsQueue() final override;
@@ -257,7 +258,7 @@ public:
 	void SubmitPayloads(TArray<FMetalPayload*>&& Payloads);
 	
 	// Ensures all prior batched command lists have reached the MetalQueue
-	void FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& PayloadsToHandDown);
+	void FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArray& PayloadsToHandDown);
 
 	// Processes the interrupt queue on the calling thread, until the specified GraphEvent is signaled.
 	// If the GraphEvent is nullptr, processes the queue until no further progress is made.
@@ -270,7 +271,7 @@ public:
 
 	struct FMetalTimingArray : public TArray<TUniquePtr<FMetalTiming>, TInlineAllocator<GMetalMaxNumQueues>>
 	{
-		FMetalTiming* CreateNew(FMetalCommandQueue& Queue)
+		FMetalTiming* CreateNew(FMetalCommandQueueBase& Queue)
 		{
 			return Emplace_GetRef(MakeUnique<FMetalTiming>(Queue)).Get();
 		}
@@ -292,16 +293,34 @@ public:
 	FProcessResult ProcessInterruptQueue();
 	
 	// Enumerates all queues across all devices and active adapters
-	void ForEachQueue(TFunctionRef<void(FMetalCommandQueue&)> Callback);
+	void ForEachQueue(TFunctionRef<void(FMetalCommandQueueBase&)> Callback);
 
 private:
 	FMetalDevice* Device;
 	FTextureMemoryStats MemoryStats;
+
+	// Shared by every transient allocator instance; created on first use.
+	class FMetalTransientHeapCache* TransientHeapCache = nullptr;
+	FCriticalSection TransientHeapCacheCS;
+
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
-	
+
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FMetalDeferredDeleteObject> ObjectsToDelete;
+
+	// Capture screen properties on the main thread; protect cached reads with DisplayInformationCS.
+	struct FDisplayInformationCache
+	{
+		FCriticalSection DisplayInformationCS;
+		FDisplayInformationArray DisplayInformation;
+		std::atomic<bool> bValid { false };
+		std::atomic<bool> bRefreshPending { false };
+	};
+	// Queued refreshes hold their own reference and may run after the RHI is gone.
+	TSharedRef<FDisplayInformationCache> DisplayInformationCache = MakeShared<FDisplayInformationCache>();
+	static void RefreshDisplayInformation(FDisplayInformationCache& Cache);
+	void QueueDisplayInformationRefresh();
 
 #if METAL_USE_METAL_SHADER_CONVERTER
     struct IRCompiler* CompilerInstance;

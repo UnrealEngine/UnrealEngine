@@ -277,6 +277,7 @@ bool FMacWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Hei
 		SCOPED_AUTORELEASE_POOL;
 		return WindowHandle.screen.frame;
 	});
+
 	const FMacScreenRef Screen = FMacApplication::FindScreenByCocoaPosition(NSMidX(Frame), NSMidY(Frame));
 	X = FMath::TruncToInt(NSMinX(Screen->FramePixels));
 	Y = FMath::TruncToInt(NSMinY(Screen->FramePixels));

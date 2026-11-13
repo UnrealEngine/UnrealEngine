@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalSubmission.cpp: Metal RHI submission pipe implementation.
+=============================================================================*/
+
 #include "MetalSubmission.h"
 #include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
@@ -25,6 +29,14 @@ static TAutoConsoleVariable<int32> CVarMetalRHIUseSubmissionThread(
 	TEXT("  0: No\n")
 	TEXT("  1: Yes\n"),
 	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarMetalRHIBlockOnSubmit(
+	TEXT("MetalRHI.BlockOnSubmit"),
+	0,
+	TEXT("Debug CVar to wait on the GPU when submitting a payload.\n")
+	TEXT("  0: No\n")
+	TEXT("  1: Yes\n"),
+	ECVF_Default);
 
 #define METAL_USE_INTERRUPT_THREAD 1
 #define METAL_USE_SUBMISSION_THREAD 1
@@ -122,7 +134,7 @@ void FMetalDynamicRHI::InitializeSubmissionPipe()
 		TArray<FMetalPayload*> Payloads;
 		TArray<UE::RHI::GPUProfiler::FQueue> ProfilerQueues;
 		
-		ForEachQueue([&](FMetalCommandQueue& Queue)
+		ForEachQueue([&](FMetalCommandQueueBase& Queue)
 		{			
 			FMetalPayload* Payload = Payloads.Emplace_GetRef(new FMetalPayload(Queue));
 			Payload->Timing = CurrentTimingPerQueue.CreateNew(Queue);
@@ -186,13 +198,19 @@ FDynamicRHI::FRHIFinalizeContextsResult FMetalDynamicRHI::RHIFinalizeContexts(FR
 	{
 		if (FMetalRHICommandContext* Context = static_cast<FMetalRHICommandContext*>(Args.Contexts[Pipeline]))
 		{
+			const bool bIsParallelChild = Context->GetParallelInfo() != nullptr;
+
 			FMetalFinalizedCommands Commands;
 			Context->Finalize(Commands);
 			Context->ResetContext();
 
 			MetalCommandContextPool.Push(Context);
-		
-			Result.CommandLists[Pipeline] = new FMetalFinalizedCommands(MoveTemp(Commands));
+
+			// Parallel children redirect their payloads into ParallelInfo->ChildPayloads inside Finalize
+			if (!bIsParallelChild)
+			{
+				Result.CommandLists[Pipeline] = new FMetalFinalizedCommands(MoveTemp(Commands));
+			}
 		}
 	}
 
@@ -234,6 +252,11 @@ void FMetalDynamicRHI::SubmitCommands(TConstArrayView<FMetalFinalizedCommands*> 
 	}
 
 	SubmitPayloads(MoveTemp(AllPayloads));
+	
+	if(CVarMetalRHIBlockOnSubmit.GetValueOnAnyThread() == 1)
+	{
+		RHIBlockUntilGPUIdle();
+	}
 }
 
 void FMetalDynamicRHI::SubmitPayloads(TArray<FMetalPayload*>&& Payloads)
@@ -277,7 +300,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 	SCOPED_NAMED_EVENT_TEXT("SubmissionQueue_Process", FColor::Turquoise);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ProcessSubmissionQueue"));
 
-	FMetalCommandQueue::FPayloadArray PayloadsToHandDown;
+	FMetalCommandQueueBase::FPayloadArray PayloadsToHandDown;
 	FProcessResult Result;
 
 	auto FlushPayloads = [&PayloadsToHandDown, &Result, DynamicRHI = this]()
@@ -322,11 +345,11 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 		// Process all queues (across all devices and adapters) to flush work.
 		// Any sync point waits where the fence value is unknown will be left in the 
 		// appropriate queue, to be processed the next time commands are submitted.
-		ForEachQueue([&](FMetalCommandQueue& CurrentQueue)
+		ForEachQueue([&](FMetalCommandQueueBase& CurrentQueue)
 		{
 			while (true)
 			{
-				TArray<FMetalCommandQueue*, TInlineAllocator<GMetalMaxNumQueues>> QueuesWithPayloads;
+				TArray<FMetalCommandQueueBase*, TInlineAllocator<GMetalMaxNumQueues>> QueuesWithPayloads;
 				{
 					FMetalPayload* Payload = CurrentQueue.PendingSubmission.Peek();
 					if (!Payload)
@@ -372,19 +395,22 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 						FMetalCommandBuffer* CurrentCommandBuffer = Payload->CommandBuffersToExecute[Index];
 						
 #if !UE_BUILD_SHIPPING
-						MTL::CommandBuffer* MTLCmdBuffer = CurrentCommandBuffer->GetMTLCmdBuffer();
-						
-						id<MTLLogContainer> logs = (__bridge id<MTLLogContainer>)MTLCmdBuffer->logs();
-						for (id<MTLFunctionLog> log : logs)
+						if(!Device->IsMetal4Device())
 						{
-							MTL::FunctionLog* FunctionLog = (__bridge MTL::FunctionLog*)log;
-							if(FunctionLog)
+							MTL::CommandBuffer* MTLCmdBuffer = CurrentCommandBuffer->GetMTLCmdBuffer();
+							
+							id<MTLLogContainer> logs = (__bridge id<MTLLogContainer>)MTLCmdBuffer->logs();
+							for (id<MTLFunctionLog> log : logs)
 							{
-								MTL::FunctionLogDebugLocation* DebugLocation = FunctionLog->debugLocation();
-								
-								if(DebugLocation)
+								MTL::FunctionLog* FunctionLog = (__bridge MTL::FunctionLog*)log;
+								if(FunctionLog)
 								{
-									UE_LOGF(LogMetal, Warning, "Shader Validation Log:\n functionName: %ls\nencoder: %ls\nline: %lld\ncolumn: %lld", *NSStringToFString(DebugLocation->functionName()), *NSStringToFString(FunctionLog->encoderLabel()), DebugLocation->line(), DebugLocation->column());
+									MTL::FunctionLogDebugLocation* DebugLocation = FunctionLog->debugLocation();
+									
+									if(DebugLocation)
+									{
+										UE_LOGF(LogMetal, Warning, "Shader Validation Log:\n functionName: %ls\nencoder: %ls\nline: %llu\ncolumn: %llu", *NSStringToFString(DebugLocation->functionName()), *NSStringToFString(FunctionLog->encoderLabel()), DebugLocation->line(), DebugLocation->column());
+									}
 								}
 							}
 						}
@@ -397,7 +423,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 
 				// Queues with work to submit other than the current one (CurrentQueue) are performing barrier operations.
 				// Submit this work first, followed by a fence signal + enqueued wait.
-				for (FMetalCommandQueue* OtherQueue : QueuesWithPayloads)
+				for (FMetalCommandQueueBase* OtherQueue : QueuesWithPayloads)
 				{
 					if (OtherQueue != &CurrentQueue)
 					{
@@ -424,7 +450,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 	return Result;
 }
 
-uint64 FMetalCommandQueue::FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown)
+uint64 FMetalCommandQueueBase::FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteCommandList);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ExecuteCommandLists"));
@@ -454,25 +480,16 @@ uint64 FMetalCommandQueue::FinalizePayload(bool bRequiresSignal, FPayloadArray& 
 	return SignalEvent.NextCompletionValue;
 }
 
-void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& PayloadsToSubmit)
+void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArray& PayloadsToSubmit)
 {
 	uint32 FirstPayload = 0, LastPayload = 0;
 
-	auto Wait = [this](FMetalPayload* Payload)
+	// Wake the interrupt thread when the GPU advances SignalEvent to a payload's value, so it
+	// stops polling and resolves. (The ~1ms tick and submission kick are independent backstops.)
+	auto ArmCompletionKick = [this](FMetalCommandQueueBase& Queue, uint64 Value)
 	{
-		FMetalCommandQueue& Queue = Payload->Queue;
-
-		// Wait for queue fences
-		for (auto& [LocalFence, Value] : Payload->QueueFencesToWait)
-		{
-			FMetalCommandBuffer* CurrentCommandBuffer = Queue.CreateCommandBuffer();
-			CurrentCommandBuffer->GetMTLCmdBuffer()->encodeWait(LocalFence.MetalEvent, Value);
-			Queue.CommitCommandBuffer(CurrentCommandBuffer);
-			
-			DeferredDelete([CurrentCommandBuffer]() {
-				delete CurrentCommandBuffer;
-			});
-		}
+		MTL::SharedEventNotificationFunction Kick = [this](MTL::SharedEvent*, uint64_t) { if (InterruptThread) { InterruptThread->Kick(); } };
+		Queue.GetSignalEvent().MetalEvent->notifyListener(Queue.GetCompletionListener(), Value, Kick);
 	};
 
 	auto Flush = [&]()
@@ -480,57 +497,107 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 		if (FirstPayload == LastPayload)
 			return;
 
-		FMetalCommandQueue& Queue = PayloadsToSubmit[FirstPayload]->Queue;
+		FMetalCommandQueueBase& Queue = PayloadsToSubmit[FirstPayload]->Queue;
 
 		uint64 Time = FPlatformTime::Cycles64();
 
-		TArray<FMetalCommandBuffer*> CommandBuffers;
-		
-		// Accumulate the command lists from the payload
+		// Each payload's CBs are committed as one atomic batch via CommitCommandBufferBatch.
+		// On Metal 4 this maps to a single MTL4::CommandQueue::commit(CBs[], N, opts) call,
+		// which is the trigger Apple requires for suspend/resume render-encoder merging
+		// (see Metal4Submission.md §2.3). On Metal 3 the base-class default falls back to
+		// per-CB commits — identical to the prior submission path.
 		for (uint32 Index = FirstPayload; Index < LastPayload; ++Index)
 		{
 			FMetalPayload* Payload = PayloadsToSubmit[Index];
 			check(&Payload->Queue == &Queue);
 
+			if (Payload->CommandBuffersToExecute.Num() == 0)
+			{
+				continue;
+			}
+
+			// Metal 3: encodeWait gates only commands encoded after it, but the work CBs are already
+			// recorded by submit time — so gate via a dedicated wait-only CB committed ahead of them.
+			// Metal 4 applies the waits as queue ops in its batch commit, so the first work CB is fine.
+			if (Payload->QueueFencesToWait.Num())
+			{
+				if (Queue.GetDevice().IsMetal4Device())
+				{
+					for (auto& [Fence, Value] : Payload->QueueFencesToWait)
+					{
+						Payload->CommandBuffersToExecute[0]->AddWaitEvent(Fence.MetalEvent, Value);
+					}
+				}
+				else
+				{
+					FMetalCommandBuffer* WaitCommandBuffer = Queue.CreateCommandBuffer();
+					for (auto& [Fence, Value] : Payload->QueueFencesToWait)
+					{
+						WaitCommandBuffer->AddWaitEvent(Fence.MetalEvent, Value);
+					}
+					Payload->CommandBuffersToExecute.Insert(WaitCommandBuffer, 0);
+				}
+			}
+			Payload->CommandBuffersToExecute.Last()->AddSignalSharedEvent(Queue.GetSignalEvent().MetalEvent, Payload->CompletionFenceValue);
+
 			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, Time);
-				Payload->Queue.CommitCommandBuffer(CommandBuffer);
+#if WITH_RHI_BREADCRUMBS
+				CommandBuffer->BreadcrumbRange = Payload->BreadcrumbRange;
+#endif
 			}
+
+			Queue.CommitCommandBufferBatch(Payload->CommandBuffersToExecute);
+
+			ArmCompletionKick(Queue, Payload->CompletionFenceValue);
 		}
 
 		FirstPayload = LastPayload;
 	};
 
-	auto Signal = [this](FMetalPayload* Payload)
+	// Payloads with no work CBs can't ride one for their completion / fence signal, so they get
+	// a dedicated CB that waits (if specified) then signals CompletionFenceValue. Also handles
+	// the submission-side EndFrame / SubmissionEvent for every payload routed here.
+	auto Signal = [&](FMetalPayload* Payload)
 	{
-		FMetalCommandQueue& Queue = Payload->Queue;
+		FMetalCommandQueueBase& Queue = Payload->Queue;
 
-		// Signal the queue fence
-		if (Payload->RequiresQueueFenceSignal())
+		if (Payload->CommandBuffersToExecute.Num() == 0)
 		{
-			check(Queue.GetSignalEvent().LastSignaledValue < Payload->CompletionFenceValue);
-
 			FMetalCommandBuffer* CommandBuffer = Queue.CreateCommandBuffer();
-			
-			MTL::HandlerFunction CompletionHandler = [this](MTL::CommandBuffer* CompletedBuffer)
+
+			for (auto& [Fence, Value] : Payload->QueueFencesToWait)
 			{
-				if(InterruptThread)
-				{
-					InterruptThread->Kick();
-				}
-			};
-			
-			CommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CompletionHandler);
-			CommandBuffer->GetMTLCmdBuffer()->encodeSignalEvent(Queue.GetSignalEvent().MetalEvent, Payload->CompletionFenceValue);
+				CommandBuffer->AddWaitEvent(Fence.MetalEvent, Value);
+			}
+
+			CommandBuffer->AddSignalSharedEvent(Queue.GetSignalEvent().MetalEvent, Payload->CompletionFenceValue);
 			Payload->SignalCommandBuffer = CommandBuffer;
-		
+
 			Queue.CommitCommandBuffer(CommandBuffer);
-			Queue.GetSignalEvent().LastSignaledValue.store(Payload->CompletionFenceValue, std::memory_order_release);
+
+			ArmCompletionKick(Queue, Payload->CompletionFenceValue);
 		}
 
 		if (Payload->EndFrameEvent.IsSet())
 		{
+			if (Device->IsMetal4Device())
+			{
+				// Only publishes frames whose commits have all reported; lags a frame or two.
+				FMetal4CommandQueue& Metal4Queue = static_cast<FMetal4CommandQueue&>(Payload->Queue);
+
+				const uint32 FrameNumber = Payload->EndFrameEvent->FrameNumber;
+
+				Payload->ExternalGPUTime = Metal4Queue.CalculateFrameGPUBusyTime(FrameNumber);
+				if (Payload->ExternalGPUTime.IsSet())
+				{
+					Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameTime>(*Payload->ExternalGPUTime);
+				}
+
+				Metal4Queue.CloseFrameWindow(FrameNumber);
+			}
+
 			Payload->EndFrameEvent->CPUTimestamp = FPlatformTime::Cycles64();
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
 		}
@@ -542,7 +609,7 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 		}
 	};
 
-	FMetalCommandQueue* PrevQueue = nullptr;
+	FMetalCommandQueueBase* PrevQueue = nullptr;
 	for (FMetalPayload* Payload : PayloadsToSubmit)
 	{
 		if (PrevQueue != &Payload->Queue)
@@ -553,12 +620,6 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 
 		Payload->Queue.PendingInterrupt.Enqueue(Payload);
 
-		if (Payload->HasWaitWork())
-		{
-			Flush();
-			Wait(Payload);
-		}
-
 		if (Payload->HasPreExecuteWork())
 		{
 			Flush();
@@ -567,7 +628,9 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& P
 
 		LastPayload++;
 
-		if (Payload->HasSignalWork())
+		// Work-bearing payloads signal completion via their work CBs (in Flush). Payloads with
+		// no work CBs, or with submission-side signal work, are finalised through Signal().
+		if (Payload->CommandBuffersToExecute.Num() == 0 || Payload->HasSignalWork())
 		{
 			Flush();
 			Signal(Payload);
@@ -659,34 +722,67 @@ void FMetalDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 
 void FMetalDynamicRHI::ProcessPendingCommandBuffers(TArrayView<FMetalCommandBuffer*> CommandBuffers)
 {
-	double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
+	const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
 
 	for (FMetalCommandBuffer* CommandBuffer : CommandBuffers)
 	{
-		MTL::CommandBuffer* CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
+		check(CommandBuffer);
 
 #if WITH_RHI_BREADCRUMBS
-		FMetalBreadcrumbProfiler::GetInstance()->ResolveBreadcrumbTrackerStream(CommandBuffer);
+		FMetalBreadcrumbProfiler::GetInstance()->ResolveBreadcrumbTrackerStream(CommandBuffer->BreadcrumbTrackerStream);
 #endif
+
+		// Every reserved slot must be resolved or its heap page leaks (see FMetal4TimestampPool).
+		if (CommandBuffer->Metal4TimestampQueries.Num())
+		{
+			FMetal4TimestampPool* Pool = Device->GetTimestampPool();
+			check(Pool);
+			Pool->ResolveQueries(CommandBuffer->Metal4TimestampQueries);
+		}
 
 		uint64_t* Start = CommandBuffer->BeginWorkTimestamp;
 		uint64_t* End = CommandBuffer->EndWorkTimestamp;
 
-		if(CommandBuffer->CounterSamples.Num())
+		// Null for internal command buffers (e.g. signal CBs) with no profiler timing slot.
+		if (Start && End)
 		{
-			for(FMetalCounterSamplePtr Sample : CommandBuffer->CounterSamples)
+			if (Device->IsMetal4Device())
 			{
-				uint64_t StartTime, EndTime;
-				Sample->ResolveStageCounters(StartTime, EndTime);
+				// Filled by ResolveQueries above; relaxed-granularity TBDR timestamps can be coarse.
+				// 0 is an unwritten slot, so a lone valid side stands in for both rather than being clamped to 0.
+				if (*Start == 0 || *End == 0)
+				{
+					*Start = *End = FMath::Max(*Start, *End);
+				}
+				else if (*Start > *End)
+				{
+					*Start = *End;
+				}
+			}
+			else if (CommandBuffer->CounterSamples.Num())
+			{
+				for (FMetalCounterSamplePtr Sample : CommandBuffer->CounterSamples)
+				{
+					uint64_t StartTime, EndTime;
+					Sample->ResolveStageCounters(StartTime, EndTime);
 
-				*Start = *Start > 0 ? FMath::Min(StartTime, *Start) : StartTime;
-				*End = *End > 0 ? FMath::Max(EndTime, *End) : EndTime;
+					*Start = *Start > 0 ? FMath::Min(StartTime, *Start) : StartTime;
+					*End = *End > 0 ? FMath::Max(EndTime, *End) : EndTime;
+				}
+			}
+			else
+			{
+				// Read GPU times directly from the completed CB (no completion handler caches them).
+				*Start = CommandBuffer->GetMTLCmdBuffer()->GPUStartTime() / SecondsPerCycle;
+				*End = CommandBuffer->GetMTLCmdBuffer()->GPUEndTime() / SecondsPerCycle;
 			}
 		}
-		else
+
+		// Run completion callbacks here (drawable release, frame-semaphore signal, ring-buffer free)
+		// rather than in the async feedback handler, so they can't race the CB's deletion.
+		for (const MetalCommandBufferCompletionCallback& Callback : CommandBuffer->GetCompletionCallbacks())
 		{
-			*Start = CompletedBuffer->GPUStartTime() / SecondsPerCycle;
-			*End = CompletedBuffer->GPUEndTime() / SecondsPerCycle;
+			Callback(CommandBuffer, 0, 0, CommandBuffer->CompletionError.get());
 		}
 
 		delete CommandBuffer;
@@ -722,60 +818,40 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 	Timer.Tick();
 
 	FProcessResult Result;
-	ForEachQueue([&](FMetalCommandQueue& CurrentQueue)
+	ForEachQueue([&](FMetalCommandQueueBase& CurrentQueue)
 	{
 		while (FMetalPayload* Payload = CurrentQueue.PendingInterrupt.Peek())
 		{
 			if (!Payload->bSubmitted)
 				break;
 
-			// Check for GPU completion
-			FMetalSignalEvent& CurrentEvent = CurrentQueue.GetSignalEvent();
-
-			uint64 LastSignaledFenceValue = CurrentEvent.LastSignaledValue.load(std::memory_order_acquire);
-			
-			// Handle command buffer errors and check that every work command buffer has finished on the GPU. 
-			bool bWorkCommandBuffersFinished = true;
-			for(FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
+			if (CurrentQueue.GetSignalEvent().MetalEvent->signaledValue() < Payload->CompletionFenceValue)
 			{
-				MTL::CommandBuffer* CompletedBuffer = CommandBuffer->GetMTLCmdBuffer();
-				MTL::CommandBufferStatus CBStatus = CompletedBuffer->status();
-				if (CBStatus == MTL::CommandBufferStatusError)
-				{
-					FMetalCommandQueue::HandleMetalCommandBufferFailure(CompletedBuffer);
-				}
-				else if (CBStatus != MTL::CommandBufferStatusCompleted)
-				{
-					bWorkCommandBuffersFinished = false;
-				}
-			}
-
-			MTL::CommandBufferStatus Status = MTL::CommandBufferStatusCompleted;
-
-			if(Payload->SignalCommandBuffer)
-			{
-				MTL::CommandBuffer* SignalBuffer = Payload->SignalCommandBuffer->GetMTLCmdBuffer();
-				Status = SignalBuffer->status();
-				if(Status == MTL::CommandBufferStatusError)
-				{
-					FMetalCommandQueue::HandleMetalCommandBufferFailure(SignalBuffer);
-				}
-			}
-
-			// Remove Completed status check when we remove completion handlers
-			bool bCommandBufferFinished = bWorkCommandBuffersFinished
-				&& (Status == MTL::CommandBufferStatusCompleted || Status == MTL::CommandBufferStatusError);
-			if (!bCommandBufferFinished)
-			{
-				// Skip processing this queue and move on to the next. Retried on the next interrupt
-				// tick (the thread self-wakes on a 1ms timeout) once the work has completed.
 				Result.Status |= EQueueStatus::Pending;
 				break;
 			}
 
-			if(Payload->SignalCommandBuffer)
+			bool bFeedbackFinished = !Payload->SignalCommandBuffer || Payload->SignalCommandBuffer->IsFeedbackFinished();
+			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
-				delete Payload->SignalCommandBuffer;
+				bFeedbackFinished &= CommandBuffer->IsFeedbackFinished();
+			}
+			if (!bFeedbackFinished)
+			{
+				Result.Status |= EQueueStatus::Pending;
+				break;
+			}
+
+			if (!Payload->EventStream.IsEmpty())
+			{			
+				check(CurrentQueue.Timing);
+				CurrentQueue.Timing->EventStream.Append(MoveTemp(Payload->EventStream));
+			}
+			
+			if (Payload->Timing.IsSet())
+			{
+				// Switch the new timing struct into the queue. This redirects timestamp results to separate each frame's work.
+				CurrentQueue.Timing = Payload->Timing.GetValue();
 			}
 
 			// Resolve query results
@@ -787,15 +863,18 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 				
 				for (FMetalRHIRenderQuery* TimestampQuery : Payload->BatchedObjects.TimestampQueries)
 				{
-					MTL::CommandBuffer* CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
-					
-					// If there are no commands in the command buffer then this can be zero
-					// In this case GPU start time is also not correct - we need to fall back standard behaviour
-					// Only seen empty command buffers at the very end of a frame
-					
-					// Convert seconds to microseconds
-					TimestampQuery->Result = uint64(CmdBuffer->GPUEndTime()) * 1000000;
-					
+					if (!Device->IsMetal4Device())
+					{
+						MTL::CommandBuffer* CmdBuffer = TimestampQuery->CommandBuffer->GetMTLCmdBuffer();
+
+						// If there are no commands in the command buffer then this can be zero
+						// In this case GPU start time is also not correct - we need to fall back standard behaviour
+						// Only seen empty command buffers at the very end of a frame
+
+						// Convert seconds to microseconds
+						TimestampQuery->Result = uint64(CmdBuffer->GPUEndTime()) * 1000000;
+					}
+
 					if(TimestampQuery->Result == 0)
 					{
 						TimestampQuery->Result = (FPlatformTime::ToMilliseconds64(mach_absolute_time()) * 1000.0);
@@ -804,22 +883,16 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 					TimestampQuery->Release();
 				}
 			}
-
-			// Resolve breadcrumb/work timestamps into the payload's EventStream chunks before they are
-			// appended to Queue.Timing, so no write targets a chunk ProcessEvents has already freed.
-			ProcessPendingCommandBuffers(Payload->CommandBuffersToExecute);
-
-			if (!Payload->EventStream.IsEmpty())
+		
+			// Resolve and destroy every CB the payload owns (work CBs plus its signal CB, if any).
+			// The shared-event gate above guarantees their GPU work is complete.
+			TArray<FMetalCommandBuffer*, TInlineAllocator<8>> PayloadCommandBuffers;
+			PayloadCommandBuffers.Append(Payload->CommandBuffersToExecute);
+			if (Payload->SignalCommandBuffer)
 			{
-				check(CurrentQueue.Timing);
-				CurrentQueue.Timing->EventStream.Append(MoveTemp(Payload->EventStream));
+				PayloadCommandBuffers.Add(Payload->SignalCommandBuffer);
 			}
-
-			if (Payload->Timing.IsSet())
-			{
-				// Switch the new timing struct into the queue. This redirects timestamp results to separate each frame's work.
-				CurrentQueue.Timing = Payload->Timing.GetValue();
-			}
+			ProcessPendingCommandBuffers(PayloadCommandBuffers);
 
 			// Signal the CPU events of all sync points associated with this batch.
 			for (FMetalSyncPointRef& SyncPoint : Payload->SyncPointsToSignal)
@@ -829,7 +902,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 					SyncPoint->GraphEvent->DispatchSubsequents();
 				}
 			}
-			
+
 			// At this point, the current command list has completed on the GPU.
 			CurrentQueue.PendingInterrupt.Pop();
 			Result.Status |= EQueueStatus::Processed;
@@ -843,7 +916,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 	return Result;
 }
 
-FMetalPayload::FMetalPayload(FMetalCommandQueue& Queue)
+FMetalPayload::FMetalPayload(FMetalCommandQueueBase& Queue)
 	: Queue(Queue)
 	, EventStream(Queue.GetProfilerQueue())
 {}
@@ -858,4 +931,63 @@ void FMetalPayload::PreExecute()
 	{
 		PreExecuteCallback(Queue.GetQueue());
 	}
+}
+
+void FMetalPayload::Merge(FMetalPayload& Other)
+{
+	// Both payloads must target the same queue — chain CBs commit through one queue commit call.
+	check(&Queue == &Other.Queue);
+
+	// Child payloads only carry recording-time state. Submission-time fields are populated
+	// by the submission pipeline on the merged parent payload AFTER this Merge runs, so the
+	// child's copies must be empty. Mirrors the assert structure of VulkanSubmission.cpp:47-64.
+	check(Other.SignalCommandBuffer == nullptr);
+	check(!Other.PreExecuteCallback);
+	check(Other.CompletionFenceValue == 0);
+	check(!Other.SubmissionEvent.IsValid());
+	check(!Other.SubmissionTime.IsSet());
+	check(!Other.Timing.IsSet());
+	check(!Other.EndFrameEvent.IsSet());
+	check(Other.QueueFencesToWait.IsEmpty());
+	check(!Other.bSubmitted.load(std::memory_order_relaxed));
+
+	// Append recording-time fields. SyncPointsToWait's TArray base is appended directly; the
+	// Index field stays at this payload's value (submission-thread iteration state).
+	CommandBuffersToExecute.Append(MoveTemp(Other.CommandBuffersToExecute));
+	static_cast<TArray<FMetalSyncPointRef>&>(SyncPointsToWait).Append(MoveTemp(static_cast<TArray<FMetalSyncPointRef>&>(Other.SyncPointsToWait)));
+	SyncPointsToSignal.Append(MoveTemp(Other.SyncPointsToSignal));
+
+	// Per-CB query batches from the child's CBs. Append both arrays — the submission pipeline
+	// drains them when CBs complete (see MetalSubmission.cpp:846-851).
+	BatchedObjects.OcclusionQueries.Append(MoveTemp(Other.BatchedObjects.OcclusionQueries));
+	BatchedObjects.TimestampQueries.Append(MoveTemp(Other.BatchedObjects.TimestampQueries));
+
+	// Profiler event stream — child's recorded events become part of the parent's stream.
+	EventStream.Append(MoveTemp(Other.EventStream));
+
+#if WITH_RHI_BREADCRUMBS
+	// Breadcrumb allocator array: the TSharedPtr is constructed once per FMetalFinalizedCommands
+	// and shared across all payloads in that Finalize batch (MetalSubmission.cpp:222-237).
+	// We must NOT MoveTemp out of *Other.BreadcrumbAllocators — that would empty the array seen
+	// by sibling payloads that share the same TSharedPtr.
+	if (Other.BreadcrumbAllocators.IsValid() && Other.BreadcrumbAllocators.Get() != BreadcrumbAllocators.Get())
+	{
+		if (BreadcrumbAllocators.IsValid())
+		{
+			// Copy-append. Each element is a TSharedRef<FRHIBreadcrumbAllocator> — cheap to copy.
+			BreadcrumbAllocators->Append(*Other.BreadcrumbAllocators);
+		}
+		else
+		{
+			// Parent has nothing yet; share the child's TSharedPtr without copying contents.
+			BreadcrumbAllocators = Other.BreadcrumbAllocators;
+		}
+	}
+	// BreadcrumbRange (linked-list pair {First, Last}) is established by the engine's breadcrumb
+	// tracker, not the child payload's Finalize. Children do not produce independent ranges to
+	// merge — the engine threads the range through the parent's recording. Left untouched here.
+#endif
+
+	// OR the bAlwaysSignal flag: if any child wants the merged payload to signal, it must.
+	bAlwaysSignal |= Other.bAlwaysSignal;
 }

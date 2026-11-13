@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*==============================================================================
-	MetalRayTracing.h: MetalRT Implementation
+	MetalRayTracing.h: Metal RHI ray tracing definitions.
 ==============================================================================*/
 
 #pragma once
@@ -11,6 +11,13 @@
 #include "RayTracingBuiltInResources.h"
 
 #if METAL_RHI_RAYTRACING
+
+// Forward declarations for MTL4 acceleration-structure descriptor types
+namespace MTL4
+{
+class PrimitiveAccelerationStructureDescriptor;
+class AccelerationStructureGeometryDescriptor;
+}
 
 struct FMetalHitGroupSystemParameters
 {	
@@ -40,7 +47,6 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetGPUAddress(); }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	/** FRHIRayTracingGeometry Interface */
 
 	void RebuildDescriptors();
 
@@ -50,7 +56,10 @@ public:
 	using FRHIRayTracingGeometry::SizeInfo;
 	using FRHIRayTracingGeometry::ValidateIndexBufferStride;
 
+	// Per-device-path descriptor storage. Exactly one of these is populated for the lifetime of the
+	// geometry (BLAS)
 	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = nullptr;
+	MTL4::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptorMTL4 = nullptr;
 
 	bool bHasPendingCompactionRequests;
 	uint32 CompactionSizeIndex;
@@ -70,8 +79,6 @@ public:
 	
 private:
 	FMetalDevice& Device;
-	
-	TArray<MTL::AccelerationStructureTriangleGeometryDescriptor*> GeomArray;
 
 	uint32 AccelerationStructureIndex;
 	FMetalAccelerationStructure* AccelerationStructure = nullptr;
