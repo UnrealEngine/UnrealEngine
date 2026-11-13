@@ -4,6 +4,7 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Chooser.h"
+#include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
@@ -31,6 +32,17 @@ namespace UE::PoseSearch::Private
 			ensure(CheckConsistency(Chooser));
 			FMapping::ApplyMappingToAllColumns(Chooser);
 		}
+	}
+
+	// cook saves strip disabled rows and columns out of the live table in place, shifting the row indices the mapping is keyed on and
+	// destroying any disabled FPoseSearchColumn the mapping points to, with no PostEditChange following
+	static void OnDisabledDataRemoved(UChooserTable* Chooser)
+	{
+		// database index builds read the mapping on workers: the strip, and so this rewrite, must stay on the game thread, where the cooker has
+		// already waited for the nested databases to finish indexing (UPoseSearchDatabase::IsCachedCookedPlatformDataLoaded) before PreSave
+		ensure(IsInGameThread());
+		ensure(CheckConsistency(Chooser));
+		FMapping::ApplyMappingToAllColumns(Chooser);
 	}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 } // namespace UE::PoseSearch::Private
@@ -64,12 +76,15 @@ public:
 
 #if WITH_EDITOR
 		OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&UE::PoseSearch::Private::OnObjectPropertyChanged);
+		OnDisabledDataRemovedHandle = UChooserTable::OnDisabledDataRemoved.AddStatic(&UE::PoseSearch::Private::OnDisabledDataRemoved);
 #endif // WITH_EDITOR
 	}
 
 	virtual void ShutdownModule() override
 	{
 #if WITH_EDITOR
+		UChooserTable::OnDisabledDataRemoved.Remove(OnDisabledDataRemovedHandle);
+		OnDisabledDataRemovedHandle.Reset();
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 		OnObjectPropertyChangedHandle.Reset();
 #endif // WITH_EDITOR
@@ -154,6 +169,7 @@ private:
 
 #if WITH_EDITOR
 	FDelegateHandle OnObjectPropertyChangedHandle;
+	FDelegateHandle OnDisabledDataRemovedHandle;
 #endif // WITH_EDITOR
 };
 

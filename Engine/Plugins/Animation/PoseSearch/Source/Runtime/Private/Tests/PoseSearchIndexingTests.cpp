@@ -9,6 +9,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
 #include "Animation/Skeleton.h"
+#include "Chooser.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -20,14 +21,19 @@
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
+#include "ObjectChooser_Asset.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
+#include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "PoseSearch/PoseSearchIndex.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchDerivedDataKey.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Position.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "ReferenceSkeleton.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
@@ -740,6 +746,160 @@ bool FPoseSearchIndexingInFlightEditTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Index cardinality follows the edited schema"), Database->GetSearchIndex().GetNumDimensions(), Schema->SchemaCardinality);
 			TestEqual(TEXT("The in-flight request was cancelled and a new one started"), Fixture->Log.CountBeginCache(*Database), 2);
 		});
+	return true;
+}
+
+namespace UE::PoseSearch::Private
+{
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+
+	// root chooser owning a database and pose search columns whose rows reference the sequences, the layout of a motion matching chooser in content
+	struct FChooserDatabaseLayout
+	{
+		UChooserTable* RootChooser = nullptr;
+		UPoseSearchDatabase* Database = nullptr;
+		FPoseSearchColumn* Column = nullptr;
+	};
+
+	static FPoseSearchColumn& AddColumnReferencing(UChooserTable& Chooser, UPoseSearchDatabase& Database, TConstArrayView<UAnimSequence*> Sequences, bool bDisabled)
+	{
+		FInstancedStruct& ColumnData = Chooser.ColumnsStructs.AddDefaulted_GetRef();
+		ColumnData.InitializeAs<FPoseSearchColumn>();
+		FChooserColumnBase& ColumnBase = ColumnData.GetMutable<FChooserColumnBase>();
+		ColumnBase.Initialize(&Chooser);
+		ColumnBase.bDisabled = bDisabled;
+		ColumnBase.SetNumRows(Sequences.Num());
+
+		FPoseSearchColumn& Column = ColumnData.GetMutable<FPoseSearchColumn>();
+		for (int32 RowIndex = 0; RowIndex < Sequences.Num(); ++RowIndex)
+		{
+			FPoseSearchColumnRow& Row = Column.EditRowValue(RowIndex);
+			Row.Database = &Database;
+			Row.Data.AnimAsset = Sequences[RowIndex];
+		}
+		return Column;
+	}
+
+	static FChooserDatabaseLayout MakeChooserDatabase(FIndexingTestFixture& Fixture, const UPoseSearchSchema* Schema, TConstArrayView<UAnimSequence*> Sequences, TConstArrayView<int32> DisabledRows, bool bWithDisabledColumn)
+	{
+		FChooserDatabaseLayout Layout;
+		Layout.RootChooser = Fixture.Keep(NewObject<UChooserTable>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UChooserTable::StaticClass(), TEXT("CHT_IndexingTest")), RF_Transactional));
+		Layout.Database = Fixture.Keep(NewObject<UPoseSearchDatabase>(Layout.RootChooser, MakeUniqueObjectName(Layout.RootChooser, UPoseSearchDatabase::StaticClass(), TEXT("PSD_IndexingTest")), RF_Transactional));
+		Layout.Database->Schema = Schema;
+		Layout.Database->PoseSearchMode = EPoseSearchMode::BruteForce;
+		Layout.RootChooser->AddNestedObject(Layout.Database);
+
+		// the row results reference the sequences too: the mapping checks the column data against them
+		for (UAnimSequence* Sequence : Sequences)
+		{
+			FInstancedStruct& Result = Layout.RootChooser->ResultsStructs.AddDefaulted_GetRef();
+			Result.InitializeAs<FAssetChooser>();
+			Result.GetMutable<FAssetChooser>().Asset = Sequence;
+		}
+		Layout.RootChooser->DisabledRows.SetNumZeroed(Sequences.Num());
+		for (int32 RowIndex : DisabledRows)
+		{
+			Layout.RootChooser->DisabledRows[RowIndex] = true;
+		}
+
+		Layout.Column = &AddColumnReferencing(*Layout.RootChooser, *Layout.Database, Sequences, false);
+		if (bWithDisabledColumn)
+		{
+			AddColumnReferencing(*Layout.RootChooser, *Layout.Database, Sequences, true);
+		}
+
+		Layout.RootChooser->PostEditChange();
+		return Layout;
+	}
+
+	// the animation each index entry resolves to through the database, the lookup IndexDatabase and the runtime search perform
+	static TArray<const UObject*> ResolveEntries(const UPoseSearchDatabase& Database, TConstArrayView<FSearchIndexAsset> Entries)
+	{
+		TArray<const UObject*> Animations;
+		for (const FSearchIndexAsset& Entry : Entries)
+		{
+			const FPoseSearchDatabaseAnimationAsset* DatabaseAsset = Database.GetDatabaseAnimationAsset(Entry.GetSourceAssetIdx());
+			Animations.Add(DatabaseAsset ? DatabaseAsset->GetAnimationAsset() : nullptr);
+		}
+		return Animations;
+	}
+
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+} // namespace UE::PoseSearch::Private
+
+// the cooked index is built before UChooserTable::PreSave strips the disabled rows out of the chooser, so its entries have to keep resolving to the
+// same animations through the mapping rebuilt from the stripped table, which is the mapping the cooked game builds on load
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingChooserStripRowsTest, "Animation.PoseSearch.Indexing.Chooser.IndexSurvivesCookStripOfDisabledRows", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchIndexingChooserStripRowsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	TSharedRef<FIndexingTestFixture> Fixture = MakeShared<FIndexingTestFixture>();
+	if (!TestNotNull(TEXT("SkeletalCube skeleton"), Fixture->Skeleton))
+	{
+		return false;
+	}
+
+	UAnimSequence* Sequences[] = { Fixture->MakeSequence(TEXT("Seq_Row0")), Fixture->MakeSequence(TEXT("Seq_Row1")), Fixture->MakeSequence(TEXT("Seq_Row2")), Fixture->MakeSequence(TEXT("Seq_Row3")) };
+	const FChooserDatabaseLayout Layout = MakeChooserDatabase(*Fixture, Fixture->MakeSchema(), Sequences, { 1 }, false);
+	TestEqual(TEXT("Entries skip the disabled row"), Layout.Database->GetNumAnimationAssets(), 3);
+
+	if (!TestEqual(TEXT("Build"), LexToString(BuildIndexAndWait(Layout.Database)), LexToString(EAsyncBuildIndexResult::Success)))
+	{
+		return false;
+	}
+
+	const TArray<FSearchIndexAsset> CookedEntries(Layout.Database->GetSearchIndex().Assets);
+	const TArray<const UObject*> ExpectedAnimations = { Sequences[0], Sequences[2], Sequences[3] };
+	TestTrue(TEXT("Index entries resolve to the enabled rows before the strip"), ResolveEntries(*Layout.Database, CookedEntries) == ExpectedAnimations);
+
+	// what cook PreSave does to the chooser, after the cooker has already waited for this index
+	Layout.RootChooser->PopulateCookedData(true);
+	TestEqual(TEXT("Rows after the strip"), Layout.RootChooser->ResultsStructs.Num(), 3);
+	TestEqual(TEXT("Entries after the strip"), Layout.Database->GetNumAnimationAssets(), 3);
+	TestTrue(TEXT("Index entries resolve to the same animations after the strip"), ResolveEntries(*Layout.Database, CookedEntries) == ExpectedAnimations);
+
+	// the search result path: entry -> chooser row -> row data
+	for (int32 EntryIndex = 0; EntryIndex < CookedEntries.Num(); ++EntryIndex)
+	{
+		const int32 RowIndex = Layout.Column->GetMapping().GetRowIndex(CookedEntries[EntryIndex].GetSourceAssetIdx(), Layout.Database);
+		TestEqual(*FString::Printf(TEXT("Row data of entry %d after the strip"), EntryIndex), static_cast<const UObject*>(Layout.Column->GetRowValue(RowIndex).Data.AnimAsset.Get()), ExpectedAnimations[EntryIndex]);
+	}
+	return true;
+}
+
+// a disabled column is not evaluated and the cook strips it: its rows must not be database entries, or the index built before the strip is
+// offset against the mapping of the cooked chooser
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingChooserStripColumnTest, "Animation.PoseSearch.Indexing.Chooser.IndexSurvivesCookStripOfDisabledColumn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchIndexingChooserStripColumnTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	TSharedRef<FIndexingTestFixture> Fixture = MakeShared<FIndexingTestFixture>();
+	if (!TestNotNull(TEXT("SkeletalCube skeleton"), Fixture->Skeleton))
+	{
+		return false;
+	}
+
+	UAnimSequence* Sequences[] = { Fixture->MakeSequence(TEXT("Seq_Row0")), Fixture->MakeSequence(TEXT("Seq_Row1")) };
+	const FChooserDatabaseLayout Layout = MakeChooserDatabase(*Fixture, Fixture->MakeSchema(), Sequences, {}, true);
+	TestEqual(TEXT("A disabled column contributes no entries"), Layout.Database->GetNumAnimationAssets(), 2);
+
+	if (!TestEqual(TEXT("Build"), LexToString(BuildIndexAndWait(Layout.Database)), LexToString(EAsyncBuildIndexResult::Success)))
+	{
+		return false;
+	}
+
+	const TArray<FSearchIndexAsset> CookedEntries(Layout.Database->GetSearchIndex().Assets);
+	const TArray<const UObject*> ExpectedAnimations = { Sequences[0], Sequences[1] };
+	TestTrue(TEXT("Index entries resolve to the enabled column rows before the strip"), ResolveEntries(*Layout.Database, CookedEntries) == ExpectedAnimations);
+
+	Layout.RootChooser->PopulateCookedData(true);
+	TestEqual(TEXT("Columns after the strip"), Layout.RootChooser->ColumnsStructs.Num(), 1);
+	TestEqual(TEXT("Entries after the strip"), Layout.Database->GetNumAnimationAssets(), 2);
+	TestTrue(TEXT("Index entries resolve to the same animations after the strip"), ResolveEntries(*Layout.Database, CookedEntries) == ExpectedAnimations);
 	return true;
 }
 

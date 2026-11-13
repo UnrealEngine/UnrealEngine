@@ -45,6 +45,15 @@ namespace UE::PoseSearch
 		return PoseSearchColumn->GetRowValue(RowIndex).Database;
 	}
 
+	bool IsDisabled(const FPoseSearchColumn* PoseSearchColumn)
+	{
+#if WITH_EDITORONLY_DATA
+		return PoseSearchColumn->bDisabled;
+#else
+		return false;
+#endif // WITH_EDITORONLY_DATA
+	}
+
 	const FInstancedStruct& GetResult(const UChooserTable* Chooser, int32 RowIndex)
 	{
 		check(Chooser);
