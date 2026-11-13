@@ -3,7 +3,7 @@
 #define PCG_TILE_SIZE {TileSize}
 
 // Stateless integer hash (lowbias32 from hash-prospector).
-uint PCGMeshTerrain_IntegerHash(uint InValue)
+uint IntegerHash(uint InValue)
 {
 	InValue ^= InValue >> 16;
 	InValue *= 0x7feb352du;
@@ -13,13 +13,13 @@ uint PCGMeshTerrain_IntegerHash(uint InValue)
 }
 
 // Maps the hash of InValue to [0, 1). Keeps 24 bits, the float mantissa precision, so the result never rounds up to 1.0.
-float PCGMeshTerrain_IntegerHashFraction(uint InValue)
+float IntegerHashFraction(uint InValue)
 {
-	return (PCGMeshTerrain_IntegerHash(InValue) >> 8) * (1.0f / 16777216.0f);
+	return (IntegerHash(InValue) >> 8) * (1.0f / 16777216.0f);
 }
 
 // Element InIndex of the Halton low-discrepancy sequence in InBase, in [0, 1). Use a different prime base per dimension, e.g. 2 and 3 for 2D. Index 0 always returns 0, so start sequences at 1.
-float PCGMeshTerrain_Halton(uint InIndex, uint InBase)
+float HaltonSequence(uint InIndex, uint InBase)
 {
 	float Value = 0.0f;
 	float Fraction = 1.0f;
@@ -34,46 +34,109 @@ float PCGMeshTerrain_Halton(uint InIndex, uint InBase)
 	return Value;
 }
 
-// Chart coverage at UV. Zero outside the texture.
-float Coverage(float2 UV)
+// Baked position at Texel. Clamps to the texture edge, as a clamp sampler would.
+float4 LoadPosition(int2 Texel, int2 Resolution)
 {
-	if (any(UV < 0.0f) || any(UV >= 1.0f))
-	{
-		return 0.0f;
-	}
-
-	return Positions_Sample(0, UV).w;
+	return Positions_Load(0, uint2(clamp(Texel, int2(0, 0), Resolution - 1)));
 }
 
-float3 SampleWorldPosition(float2 UV)
+// Uncovered texels take the average of their covered neighbors, so bilinear position samples stay on the surface at chart edges.
+// Coverage stays unpadded so candidates fade out where they land near the padding.
+float4 PadPosition(int2 Texel, float4 Position, int2 Resolution)
 {
-	return mul(float4(Positions_Sample(0, UV).xyz, 1.0f), MeshTerrain_GetLocalToWorld()).xyz;
+	if (Position.w == 1.0f)
+	{
+		return Position;
+	}
+
+	// Out of bounds taps read the edge texel, so pad around that texel.
+	Texel = clamp(Texel, int2(0, 0), Resolution - 1);
+
+	float3 Sum = 0.0f;
+	float Weight = 0.0f;
+
+	UNROLL
+	for (int Dy = -1; Dy <= 1; ++Dy)
+	{
+		UNROLL
+		for (int Dx = -1; Dx <= 1; ++Dx)
+		{
+			if (Dx == 0 && Dy == 0)
+			{
+				continue;
+			}
+
+			const float4 Neighbor = LoadPosition(Texel + int2(Dx, Dy), Resolution);
+			if (Neighbor.w == 1.0f)
+			{
+				Sum += Neighbor.xyz;
+				Weight += 1.0f;
+			}
+		}
+	}
+
+	return float4(Weight > 0.0f ? Sum / Weight : Position.xyz, Position.w);
+}
+
+// Bilinear sample of the baked positions: xyz is the padded local position, w the chart coverage (zero outside the texture).
+float4 SamplePosition(float2 UV)
+{
+	const int2 Resolution = MeshTerrain_GetResolution();
+
+	// Texel centers sit at half texel offsets, matching the hardware filter.
+	const float2 TexelCoord = UV * float2(Resolution) - 0.5f;
+	const float2 BaseCoord = floor(TexelCoord);
+	const float2 Weights = TexelCoord - BaseCoord;
+	const int2 Base = int2(BaseCoord);
+
+	float4 P00 = LoadPosition(Base, Resolution);
+	float4 P10 = LoadPosition(Base + int2(1, 0), Resolution);
+	float4 P01 = LoadPosition(Base + int2(0, 1), Resolution);
+	float4 P11 = LoadPosition(Base + int2(1, 1), Resolution);
+
+	// Interior samples read four covered texels, so only chart edges pay for the padding.
+	if (min(min(P00.w, P10.w), min(P01.w, P11.w)) != 1.0f)
+	{
+		P00 = PadPosition(Base, P00, Resolution);
+		P10 = PadPosition(Base + int2(1, 0), P10, Resolution);
+		P01 = PadPosition(Base + int2(0, 1), P01, Resolution);
+		P11 = PadPosition(Base + int2(1, 1), P11, Resolution);
+	}
+
+	float4 Result = lerp(lerp(P00, P10, Weights.x), lerp(P01, P11, Weights.x), Weights.y);
+
+	if (any(UV < 0.0f) || any(UV >= 1.0f))
+	{
+		Result.w = 0.0f;
+	}
+
+	return Result;
 }
 
 // Surface-aligned rotation from finite differences of the baked positions, one texel along U and V.
 float4 SampleRotation(float2 UV, float3 WorldPosition)
 {
 	const float2 Step = 1.0f / float2(MeshTerrain_GetResolution());
-	float2 OffsetU = float2(Step.x, 0.0f);
-	float2 OffsetV = float2(0.0f, Step.y);
 	float Sign = 1.0f;
 
 	// Near a chart edge the forward neighbor lands mostly on uncovered texels, so difference backward instead.
 	// Each flip reverses the cross product, so Sign tracks it.
-	if (Coverage(UV + OffsetU) < 0.25f)
+	float4 SampleU = SamplePosition(UV + float2(Step.x, 0.0f));
+	if (SampleU.w < 0.25f)
 	{
-		OffsetU = -OffsetU;
+		SampleU = SamplePosition(UV - float2(Step.x, 0.0f));
 		Sign = -Sign;
 	}
 
-	if (Coverage(UV + OffsetV) < 0.25f)
+	float4 SampleV = SamplePosition(UV + float2(0.0f, Step.y));
+	if (SampleV.w < 0.25f)
 	{
-		OffsetV = -OffsetV;
+		SampleV = SamplePosition(UV - float2(0.0f, Step.y));
 		Sign = -Sign;
 	}
 
-	const float3 TangentU = SampleWorldPosition(UV + OffsetU) - WorldPosition;
-	const float3 TangentV = SampleWorldPosition(UV + OffsetV) - WorldPosition;
+	const float3 TangentU = mul(float4(SampleU.xyz, 1.0f), MeshTerrain_GetLocalToWorld()).xyz - WorldPosition;
+	const float3 TangentV = mul(float4(SampleV.xyz, 1.0f), MeshTerrain_GetLocalToWorld()).xyz - WorldPosition;
 
 	// Mirroring reverses the tangent cross product but must preserve the outward surface normal.
 	Sign *= determinant((float3x3)MeshTerrain_GetLocalToWorld()) < 0.0f ? -1.0f : 1.0f;
@@ -138,29 +201,31 @@ void PCGMeshTerrainSamplerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 	const uint TileSlot = Index / CandidatesPerTile;
 	const uint2 Tile = uint2(TileCoords_Load(TileSlot * 2u), TileCoords_Load(TileSlot * 2u + 1u));
 	const uint SampleIndex = Index % CandidatesPerTile;
-	const uint TileSeed = PCGMeshTerrain_IntegerHash(Seed ^ PCGMeshTerrain_IntegerHash(Tile.x) ^ PCGMeshTerrain_IntegerHash(Tile.y + 0x9e3779b9u));
-	const uint PointSeed = PCGMeshTerrain_IntegerHash(TileSeed ^ PCGMeshTerrain_IntegerHash(SampleIndex + 1u));
+	const uint TileSeed = IntegerHash(Seed ^ IntegerHash(Tile.x) ^ IntegerHash(Tile.y + 0x9e3779b9u));
+	const uint PointSeed = IntegerHash(TileSeed ^ IntegerHash(SampleIndex + 1u));
 
 	Out_SetSeed(DataIndex, Index, PointSeed);
 
 	// Stochastic rounding keeps low and fractional densities unbiased without reseeding when the generation bounds change.
-	if (SampleIndex >= uint(floor(PointsPerTile)) && PCGMeshTerrain_IntegerHashFraction(TileSeed ^ 0xa511e9b3u) >= frac(PointsPerTile))
+	if (SampleIndex >= uint(floor(PointsPerTile)) && IntegerHashFraction(TileSeed ^ 0xa511e9b3u) >= frac(PointsPerTile))
 	{
 		return;
 	}
 
-	const float2 Shift = float2(PCGMeshTerrain_IntegerHashFraction(TileSeed), PCGMeshTerrain_IntegerHashFraction(TileSeed ^ 0x63d83595u));
-	const float2 Sample = frac(float2(PCGMeshTerrain_Halton(SampleIndex + 1u, 2u), PCGMeshTerrain_Halton(SampleIndex + 1u, 3u)) + Shift);
+	const float2 Shift = float2(IntegerHashFraction(TileSeed), IntegerHashFraction(TileSeed ^ 0x63d83595u));
+	const float2 Sample = frac(float2(HaltonSequence(SampleIndex + 1u, 2u), HaltonSequence(SampleIndex + 1u, 3u)) + Shift);
 	const float2 UV = (float2(Tile) + Sample) * float(PCG_TILE_SIZE) / float2(Resolution);
 
 	// Keep candidates with probability equal to the bilinear coverage, so density fades out over the last texel of a chart instead of
 	// cutting off at the first uncovered texel center. Candidates kept in partially covered texels take their position from the padding.
-	if (PCGMeshTerrain_IntegerHashFraction(PointSeed ^ 0x2c1b3c6du) >= Coverage(UV))
+	const float4 PositionSample = SamplePosition(UV);
+
+	if (IntegerHashFraction(PointSeed ^ 0x2c1b3c6du) >= PositionSample.w)
 	{
 		return;
 	}
 
-	const float3 WorldPosition = SampleWorldPosition(UV);
+	const float3 WorldPosition = mul(float4(PositionSample.xyz, 1.0f), MeshTerrain_GetLocalToWorld()).xyz;
 
 	if (!all(isfinite(WorldPosition)) || !IntersectAABB(WorldPosition, GetComponentBoundsMin(), GetComponentBoundsMax()))
 	{

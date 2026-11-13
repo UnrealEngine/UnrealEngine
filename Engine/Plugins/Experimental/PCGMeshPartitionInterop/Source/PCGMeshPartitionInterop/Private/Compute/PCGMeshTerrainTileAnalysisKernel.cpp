@@ -63,9 +63,9 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMeshTerrainTileAnalysisKernel::Comp
 	if (InOutputPinLabel == PCGMeshTerrainSampler::PositionsPinLabel)
 	{
 		FPCGDataDesc& Data = Description->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::BaseTexture, Layout->Resolution);
-		// The sampler interpolates positions bilinearly, so both formats are float.
+		// The sampler interpolates positions, so both formats are float. It filters by hand to pad uncovered texels, so the texture is never filtered by a sampler.
 		Data.SetRenderTargetFormat(Layout->bFullPrecisionPositions ? EPCGRenderTargetFormat::RGBA32f : EPCGRenderTargetFormat::RGBA16f);
-		Data.SetTextureFilter(EPCGTextureFilter::Bilinear);
+		Data.SetTextureFilter(EPCGTextureFilter::Point);
 	}
 	else if (ensure(InOutputPinLabel == PCGMeshTerrainSampler::TileCoordsPinLabel))
 	{
@@ -112,13 +112,23 @@ FString UPCGMeshTerrainTileAnalysisKernel::GetCookedSource(FPCGGPUCompilationCon
 	return FString::Format(*Super::GetCookedSource(InOutContext), Defines);
 }
 
-void UPCGMeshTerrainTileAnalysisKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
+UPCGComputeDataInterface* UPCGMeshTerrainTileAnalysisKernel::CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const
 {
-	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
+	check(InParams.Context);
+	check(InParams.PinProperties);
+	check(InParams.ObjectOuter);
 
-	UPCGMeshTerrainTileAnalysisDataInterface* DataInterface = InOutContext.NewObject_AnyThread<UPCGMeshTerrainTileAnalysisDataInterface>(InObjectOuter);
-	DataInterface->SetProducerKernel(this);
-	OutDataInterfaces.Add(DataInterface);
+	// The graph is split after this kernel, so Positions gets a data interface on each side of the split. On the output side we use the tile analysis data interface,
+	// which unwraps into the texture and exports it. On the sampler's input side we use the default texture data interface, which reads the exported texture.
+	// We use bProducedByCPU to detect which side of the split we are on, because for the input side the producer is in the other graph.
+	if (InParams.PinProperties->Label == PCGMeshTerrainSampler::PositionsPinLabel && !InParams.bProducedByCPU)
+	{
+		UPCGMeshTerrainTileAnalysisDataInterface* DataInterface = InParams.Context->NewObject_AnyThread<UPCGMeshTerrainTileAnalysisDataInterface>(InParams.ObjectOuter);
+		DataInterface->SetRequiresExport(InParams.bRequiresExport);
+		return DataInterface;
+	}
+
+	return Super::CreateOutputPinDataInterface(InParams);
 }
 
 bool UPCGMeshTerrainTileAnalysisKernel::UploadInputPinDataToGPU(FName InPinLabel) const

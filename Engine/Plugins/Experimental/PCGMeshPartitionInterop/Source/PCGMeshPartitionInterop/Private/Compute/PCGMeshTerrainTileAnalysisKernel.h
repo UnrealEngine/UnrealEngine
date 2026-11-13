@@ -9,7 +9,7 @@
 
 namespace UE::MeshPartition
 {
-/** Bakes a mesh terrain section, pads the baked positions and compacts the tiles that overlap the generation bounds into a list on the GPU. */
+/** Bakes the positions of a mesh terrain section and compacts the tiles that overlap the generation bounds into a list on the GPU. */
 UCLASS()
 class UPCGMeshTerrainTileAnalysisKernel : public UPCGComputeKernel
 {
@@ -27,7 +27,7 @@ public:
 	virtual const TCHAR* GetSourceFilePath() const override { return TEXT("/PCGMeshPartitionInteropShaders/PCGMeshTerrainTileAnalysis.usf"); }
 	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const override;
 	virtual FString GetEntryPoint() const override { return TEXT("PCGMeshTerrainTileAnalysisCS"); }
-	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
+	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const override;
 	virtual bool UploadInputPinDataToGPU(FName InPinLabel) const override;
 	// Split graph to read back the tile count, which sizes the sampler output.
 	virtual bool SplitGraphAtOutput() const override { return true; }

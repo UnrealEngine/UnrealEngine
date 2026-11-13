@@ -11,6 +11,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGDataDescription.h"
 #include "Data/PCGMeshTerrainSectionData.h"
+#include "Data/PCGTextureData.h"
 
 #include "MeshPartitionCompiledSection.h"
 
@@ -22,14 +23,15 @@
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "StaticMeshResources.h"
 #include "SystemTextures.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Actor.h"
+#include "Containers/Ticker.h"
 #include "Misc/App.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "UObject/UObjectGlobals.h"
@@ -51,22 +53,22 @@ const TCHAR* UPCGMeshTerrainTileAnalysisDataInterface::GetClassName() const
 	return TEXT("PCGMeshTerrainTileAnalysis");
 }
 
-void UPCGMeshTerrainTileAnalysisDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+void UPCGMeshTerrainTileAnalysisDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrainAnalysis_GetLocalToWorld"))
+		.SetName(TEXT("GetLocalToWorld"))
 		.AddReturnType(EShaderFundamentalType::Float, 4, 4);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrainAnalysis_GetMaskTolerance"))
+		.SetName(TEXT("GetMaskTolerance"))
 		.AddReturnType(EShaderFundamentalType::Float);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrainAnalysis_GetResolution"))
+		.SetName(TEXT("GetResolution"))
 		.AddReturnType(EShaderFundamentalType::Int, 2);
 
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("MeshTerrainAnalysis_LoadPosition"))
+		.SetName(TEXT("LoadPosition"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
 		.AddParam(EShaderFundamentalType::Int, 2);
 }
@@ -91,10 +93,10 @@ void UPCGMeshTerrainTileAnalysisDataInterface::GetHLSL(FString& OutHLSL, const F
 		"float {DataInterfaceName}_MaskTolerance;\n"
 		"int2 {DataInterfaceName}_Resolution;\n"
 		"\n"
-		"float4x4 MeshTerrainAnalysis_GetLocalToWorld_{DataInterfaceName}() { return {DataInterfaceName}_LocalToWorld; }\n"
-		"float MeshTerrainAnalysis_GetMaskTolerance_{DataInterfaceName}() { return {DataInterfaceName}_MaskTolerance; }\n"
-		"int2 MeshTerrainAnalysis_GetResolution_{DataInterfaceName}() { return {DataInterfaceName}_Resolution; }\n"
-		"float4 MeshTerrainAnalysis_LoadPosition_{DataInterfaceName}(int2 Texel) { return {DataInterfaceName}_Positions.Load(int3(Texel, 0)); }\n");
+		"float4x4 GetLocalToWorld_{DataInterfaceName}() { return {DataInterfaceName}_LocalToWorld; }\n"
+		"float GetMaskTolerance_{DataInterfaceName}() { return {DataInterfaceName}_MaskTolerance; }\n"
+		"int2 GetResolution_{DataInterfaceName}() { return {DataInterfaceName}_Resolution; }\n"
+		"float4 LoadPosition_{DataInterfaceName}(int2 Texel) { return {DataInterfaceName}_Positions.Load(int3(Texel, 0)); }\n");
 	OutHLSL += Source.Replace(TEXT("{DataInterfaceName}"), *InDataInterfaceName);
 }
 
@@ -397,12 +399,18 @@ FComputeDataProviderRenderProxy* UPCGMeshTerrainTileAnalysisDataProvider::GetRen
 	return new FPCGMeshTerrainTileAnalysisDataProviderProxy(*this);
 }
 
-FPCGMeshTerrainTileAnalysisDataProviderProxy::FPCGMeshTerrainTileAnalysisDataProviderProxy(const UPCGMeshTerrainTileAnalysisDataProvider& Provider)
+FPCGMeshTerrainTileAnalysisDataProviderProxy::FPCGMeshTerrainTileAnalysisDataProviderProxy(UPCGMeshTerrainTileAnalysisDataProvider& Provider)
 	: Layout(Provider.Layout)
 	, LODResources(Provider.LODResources)
 #if WITH_EDITOR
 	, PreviewMeshBuffers(Provider.PreviewMeshBuffers)
 #endif
+	, ExportMode(Provider.GetExportMode())
+	, PinDesc(Provider.GetPinDescription())
+	, OutputPinLabel(Provider.GetOutputPinLabel())
+	, OutputPinLabelAlias(Provider.GetOutputPinLabelAlias())
+	, OriginatingGenerationCount(Provider.GetGenerationCounter())
+	, DataProviderWeakPtr_GT(&Provider)
 {
 }
 
@@ -413,6 +421,29 @@ bool FPCGMeshTerrainTileAnalysisDataProviderProxy::IsValid(const FValidationData
 
 void FPCGMeshTerrainTileAnalysisDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, const FAllocationData& InAllocationData)
 {
+	// No description means the section cannot be sampled. Nothing is exported and every tile reads as uncovered, so the sampler produces no points.
+	const FPCGDataDesc* PositionsDesc = PinDesc && !PinDesc->GetDataDescriptions().IsEmpty() ? &PinDesc->GetDataDescriptions()[0] : nullptr;
+	if (!PositionsDesc)
+	{
+		PositionsRDG = GSystemTextures.GetBlackDummy(GraphBuilder);
+
+		if (ExportMode != EPCGExportMode::NoExport)
+		{
+			ExportPositions(nullptr);
+		}
+
+		return;
+	}
+
+	// The unwrap draws straight into the exported texture and the analysis kernel only reads it, so it never needs a UAV.
+	// The transparent clear keeps texels outside the UV charts at (0,0,0,0), which reads as uncovered.
+	const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
+		FIntPoint(PositionsDesc->GetElementCount().X, PositionsDesc->GetElementCount().Y),
+		PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(PositionsDesc->GetRenderTargetFormat()),
+		FClearValueBinding(FLinearColor::Transparent),
+		TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	PositionsRDG = GraphBuilder.CreateTexture(Desc, TEXT("PCGMeshTerrainTileAnalysis.Positions"));
+
 	PCGUnwrapMesh::FUnwrapParams UnwrapParams;
 
 #if WITH_EDITOR
@@ -434,27 +465,52 @@ void FPCGMeshTerrainTileAnalysisDataProviderProxy::AllocateResources(FRDGBuilder
 	UnwrapParams.Resolution = Layout.Resolution;
 	UnwrapParams.PositionOffset = Layout.PositionOffset;
 
-	if (!UnwrapParams.Meshes.IsEmpty() && PCGUnwrapMesh::ValidateParams(UnwrapParams))
+	bool bUnwrapAdded = false;
+	if (!UnwrapParams.Meshes.IsEmpty() && Layout.Resolution == Desc.Extent && PCGUnwrapMesh::ValidateParams(UnwrapParams))
 	{
-		// The unwrap clears on load, so texels outside the UV charts stay (0,0,0,0) and read as uncovered.
-		// @todo_pcg: This texture and the padded Positions output are both full resolution. Padding could run in place,
-		// since it only reads covered texels and only writes uncovered ones, if the unwrap drew directly into the output or the sampler padded while sampling.
-		const EPixelFormat PixelFormat = GetPixelFormatFromRenderTargetFormat(PCGComputeHelpers::GetCompatibleRenderTargetFormat(Layout.bFullPrecisionPositions ? RTF_RGBA32f : RTF_RGBA16f));
-		const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(Layout.Resolution, PixelFormat, FClearValueBinding(FLinearColor::Transparent), TexCreate_ShaderResource | TexCreate_RenderTargetable);
-		FRDGTextureRef Positions = GraphBuilder.CreateTexture(Desc, TEXT("PCGMeshTerrainTileAnalysis.Positions"));
-
 		RDG_EVENT_SCOPE(GraphBuilder, "PCGMeshTerrainUnwrap");
-		if (PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, Positions, UnwrapParams))
-		{
-			PositionsRDG = Positions;
-		}
+		bUnwrapAdded = PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, PositionsRDG, UnwrapParams);
 	}
 
 	// Without an unwrap every tile is uncovered, so the sampler produces no points.
-	if (!PositionsRDG)
+	if (!bUnwrapAdded)
 	{
-		PositionsRDG = GSystemTextures.GetBlackDummy(GraphBuilder);
+		AddClearRenderTargetPass(GraphBuilder, PositionsRDG, FLinearColor::Transparent);
 	}
+
+	if (ExportMode != EPCGExportMode::NoExport)
+	{
+		ExportPositions(GraphBuilder.ConvertToExternalTexture(PositionsRDG));
+	}
+}
+
+void FPCGMeshTerrainTileAnalysisDataProviderProxy::ExportPositions(TRefCountPtr<IPooledRenderTarget> ExportedPositions) const
+{
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPositions = MoveTemp(ExportedPositions), DataProviderWeakPtr = DataProviderWeakPtr_GT, PinDesc = PinDesc, ExportMode = ExportMode, OutputPinLabel = OutputPinLabel, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
+	{
+		// A graph cancellation can destroy the provider before this runs.
+		UPCGMeshTerrainTileAnalysisDataProvider* DataProvider = DataProviderWeakPtr.Get();
+		if (!DataProvider || DataProvider->GetGenerationCounter() != GenerationCount)
+		{
+			return;
+		}
+
+		UPCGDataBinding* Binding = DataProvider->GetDataBinding();
+		if (ExportedPositions && Binding && PinDesc && !PinDesc->GetDataDescriptions().IsEmpty())
+		{
+			const FPCGDataDesc& PositionsDesc = PinDesc->GetDataDescriptions()[0];
+			const FTransform& TextureTransform = PositionsDesc.GetTextureTransform();
+			const FVector2D TexelSize = FVector2D(2.0 * TextureTransform.GetScale3D().X, 2.0 * TextureTransform.GetScale3D().Y) / FVector2D(PositionsDesc.GetElementCount().X, PositionsDesc.GetElementCount().Y);
+
+			UPCGTextureData* ExportedData = NewObject<UPCGTextureData>();
+			ExportedData->TexelSize = TexelSize.GetMin();
+			ExportedData->Initialize(ExportedPositions, /*InTextureIndex=*/0, TextureTransform);
+
+			Binding->ReceiveDataFromGPU_GameThread(ExportedData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PositionsDesc);
+		}
+
+		DataProvider->OnDataExported_GameThread().Broadcast();
+	});
 }
 
 void FPCGMeshTerrainTileAnalysisDataProviderProxy::GatherDispatchData(const FDispatchData& InDispatchData)

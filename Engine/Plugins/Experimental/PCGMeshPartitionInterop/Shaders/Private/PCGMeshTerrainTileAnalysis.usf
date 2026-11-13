@@ -2,40 +2,6 @@
 
 #define PCG_TILE_SIZE {TileSize}
 
-// Matches the bake's one-texel dilation: uncovered texels take the average of their covered neighbors so bilinear position samples stay on the surface at chart edges.
-float3 PadPosition(int2 Texel, float4 Position, int2 Resolution)
-{
-	if (Position.w == 1.0f)
-	{
-		return Position.xyz;
-	}
-
-	float3 Sum = 0.0f;
-	float Weight = 0.0f;
-
-	UNROLL
-	for (int Dy = -1; Dy <= 1; ++Dy)
-	{
-		UNROLL
-		for (int Dx = -1; Dx <= 1; ++Dx)
-		{
-			if (Dx == 0 && Dy == 0)
-			{
-				continue;
-			}
-
-			const float4 Neighbor = MeshTerrainAnalysis_LoadPosition(clamp(Texel + int2(Dx, Dy), int2(0, 0), Resolution - 1));
-			if (Neighbor.w == 1.0f)
-			{
-				Sum += Neighbor.xyz;
-				Weight += 1.0f;
-			}
-		}
-	}
-
-	return Weight > 0.0f ? Sum / Weight : Position.xyz;
-}
-
 #define PCG_TEXELS_PER_TILE (PCG_TILE_SIZE * PCG_TILE_SIZE)
 
 // Set by any texel of the group's tile that lies within the tolerance-expanded bounds.
@@ -63,27 +29,24 @@ void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	const uint TileIndex = ThreadIndex / PCG_TEXELS_PER_TILE;
 	const uint TexelIndex = ThreadIndex % PCG_TEXELS_PER_TILE;
 
-	const int2 Resolution = MeshTerrainAnalysis_GetResolution();
+	const int2 Resolution = Positions_GetResolution();
 	const uint NumTilesX = uint(Resolution.x) / PCG_TILE_SIZE;
 	const int2 TileOrigin = int2(TileIndex % NumTilesX, TileIndex / NumTilesX) * PCG_TILE_SIZE;
 	const int2 Texel = TileOrigin + int2(TexelIndex % PCG_TILE_SIZE, TexelIndex / PCG_TILE_SIZE);
 
-	const float4 Position = MeshTerrainAnalysis_LoadPosition(Texel);
+	const float4 Position = Positions_LoadPosition(Texel);
 
 	// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
 	if (Position.w != 0.0f)
 	{
-		const float Tolerance = MeshTerrainAnalysis_GetMaskTolerance();
-		const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), MeshTerrainAnalysis_GetLocalToWorld()).xyz;
+		const float Tolerance = Positions_GetMaskTolerance();
+		const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), Positions_GetLocalToWorld()).xyz;
 
 		if (IntersectAABB(WorldPosition, GetComponentBoundsMin() - Tolerance, GetComponentBoundsMax() + Tolerance))
 		{
 			InterlockedOr(TileSelected, 1u);
 		}
 	}
-
-	// Coverage stays unpadded so the sampler can fade out candidates that land near the padding.
-	Positions_Store(0, uint2(Texel), float4(PadPosition(Texel, Position, Resolution), Position.w));
 
 	GroupMemoryBarrierWithGroupSync();
 

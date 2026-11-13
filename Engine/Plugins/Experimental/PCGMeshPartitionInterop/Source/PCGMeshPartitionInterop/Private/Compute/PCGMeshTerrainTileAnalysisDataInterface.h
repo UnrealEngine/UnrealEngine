@@ -10,11 +10,14 @@
 #include "RenderGraphResources.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "PCGMeshTerrainTileAnalysisDataInterface.generated.h"
 
 class UStaticMesh;
+struct FPCGDataCollectionDesc;
 struct FStaticMeshLODResources;
+struct IPooledRenderTarget;
 
 namespace PCGUnwrapMesh
 {
@@ -26,14 +29,15 @@ namespace UE::MeshPartition
 class FPCGMeshTerrainTileAnalysisDataInterfaceParameters;
 class UPreviewMeshComponent;
 
+/** Output data interface of the tile analysis Positions pin. It unwraps the section mesh directly into the exported positions texture, which the analysis kernel only reads. */
 UCLASS()
-class UPCGMeshTerrainTileAnalysisDataInterface : public UPCGComputeDataInterface
+class UPCGMeshTerrainTileAnalysisDataInterface : public UPCGExportableDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	virtual const TCHAR* GetClassName() const override;
-	virtual void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	virtual void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	virtual void GetShaderParameters(const TCHAR* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	virtual void GetHLSL(FString& OutHLSL, const FString& InDataInterfaceName) const override;
 	virtual UComputeDataProvider* CreateDataProvider() const override;
@@ -41,7 +45,7 @@ public:
 
 /** Resolves the section layout and the mesh to unwrap on the game thread. The unwrap itself is drawn into the compute graph's render graph by the proxy. */
 UCLASS()
-class UPCGMeshTerrainTileAnalysisDataProvider : public UPCGComputeDataProvider
+class UPCGMeshTerrainTileAnalysisDataProvider : public UPCGExportableDataProvider
 {
 	GENERATED_BODY()
 
@@ -80,7 +84,7 @@ private:
 class FPCGMeshTerrainTileAnalysisDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	explicit FPCGMeshTerrainTileAnalysisDataProviderProxy(const UPCGMeshTerrainTileAnalysisDataProvider& Provider);
+	explicit FPCGMeshTerrainTileAnalysisDataProviderProxy(UPCGMeshTerrainTileAnalysisDataProvider& Provider);
 
 	virtual bool IsValid(const FValidationData& InValidationData) const override;
 	virtual void AllocateResources(FRDGBuilder& GraphBuilder, const FAllocationData& InAllocationData) override;
@@ -89,11 +93,23 @@ public:
 private:
 	using FParameters = FPCGMeshTerrainTileAnalysisDataInterfaceParameters;
 
+	/** Hands the positions texture back to the game thread as the Positions pin data. */
+	void ExportPositions(TRefCountPtr<IPooledRenderTarget> ExportedPositions) const;
+
 	PCGMeshTerrainSampler::FSectionLayout Layout;
 	TArray<TRefCountPtr<const FStaticMeshLODResources>> LODResources;
 #if WITH_EDITOR
 	TSharedPtr<const PCGUnwrapMesh::FUnwrapMeshBuffers, ESPMode::ThreadSafe> PreviewMeshBuffers;
 #endif
 	FRDGTextureRef PositionsRDG = nullptr;
+
+	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc;
+	FName OutputPinLabel;
+	FName OutputPinLabelAlias;
+	/** Generation count of the data provider when the proxy was created. Exports from a stale execution are dropped. */
+	uint64 OriginatingGenerationCount = 0;
+	/** Do not access from the render thread. */
+	TWeakObjectPtr<UPCGMeshTerrainTileAnalysisDataProvider> DataProviderWeakPtr_GT;
 };
 }
