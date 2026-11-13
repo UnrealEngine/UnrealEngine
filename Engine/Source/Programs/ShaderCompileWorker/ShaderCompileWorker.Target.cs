@@ -54,6 +54,9 @@ public class ShaderCompileWorkerTarget : TargetRules
 		// Force all shader formats to be built and included.
 		bForceBuildShaderFormats = true;
 
+		// Lets the editor check that this worker was built from the same source as the modules they share
+		bWriteModuleSourceHashes = true;
+
 		// ShaderCompileWorker is a console application, not a Windows app (sets entry point to main(), instead of WinMain())
 		bIsBuildingConsoleApplication = true;
 

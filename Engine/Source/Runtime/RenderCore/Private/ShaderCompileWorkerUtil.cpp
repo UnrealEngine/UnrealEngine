@@ -7,7 +7,9 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/UnrealMemory.h"
 #include "Hash/xxhash.h"
+#include "IO/IoHash.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -22,10 +24,16 @@
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
+#include "Modules/ModuleManifest.h"
+#include "Misc/App.h"
+#if UE_SHADER_COMPILE_WORKER_UTIL_READS_TARGET_RECEIPT
+#include "TargetReceipt.h"
+#endif
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderBuildSchema.h"
 #include "ShaderDiagnostics.h"
 
@@ -159,9 +167,90 @@ static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 Cur
 	}
 }
 
-static TMap<FName, uint32> GetFormatVersionMap()
+// Kinds of entry in the version map; the kind prefixes the key, so format and module names can't collide
+enum class EWorkerVersionKind : uint8
 {
-	TMap<FName, uint32> FormatVersionMap;
+	Format,
+	Module,
+};
+
+static constexpr const TCHAR* WorkerVersionKeyPrefixes[] = { TEXT("Format:"), TEXT("Module:") };
+
+static FName MakeWorkerVersionKey(EWorkerVersionKind Kind, FName Name)
+{
+	return FName(WriteToString<128>(WorkerVersionKeyPrefixes[static_cast<uint8>(Kind)], Name));
+}
+
+static EWorkerVersionKind ParseWorkerVersionKey(FName Key, FString& OutName)
+{
+	const FString KeyString = Key.ToString();
+	const EWorkerVersionKind Kind = KeyString.StartsWith(WorkerVersionKeyPrefixes[static_cast<uint8>(EWorkerVersionKind::Module)]) ? EWorkerVersionKind::Module : EWorkerVersionKind::Format;
+	OutName = KeyString.RightChop(FCString::Strlen(WorkerVersionKeyPrefixes[static_cast<uint8>(Kind)]));
+	return Kind;
+}
+
+// The base FArchive drops FNames, and the local worker path serializes straight into a file archive
+static void SerializeVersionMap(FArchive& Ar, TMap<FName, uint64>& VersionMap)
+{
+	FNameAsStringProxyArchive NameAsStringAr(Ar);
+	NameAsStringAr << VersionMap;
+}
+
+// Module source hashes are written by UnrealBuildTool to the module manifest beside each module's binary, or to the target receipt for a
+// monolithic target. A build without them (e.g. an installed build without receipts) adds none, and only format versions are compared.
+static void AddModuleSourceHashes(TMap<FName, uint64>& VersionMap)
+{
+	auto AddHashes = [&VersionMap](const TMap<FString, FIoHash>& ModuleSourceHashes)
+	{
+		for (const TPair<FString, FIoHash>& Pair : ModuleSourceHashes)
+		{
+			// The first 64 bits are plenty to tell two builds of a module apart
+			uint64 Hash;
+			FMemory::Memcpy(&Hash, Pair.Value.GetBytes(), sizeof(Hash));
+			VersionMap.Add(MakeWorkerVersionKey(EWorkerVersionKind::Module, *Pair.Key), Hash);
+		}
+	};
+
+#if UE_SHADER_COMPILE_WORKER_UTIL_READS_TARGET_RECEIPT
+	for (const FString& BaseDir : { FPaths::ProjectDir(), FPaths::EngineDir() })
+	{
+		FTargetReceipt Receipt;
+		if (Receipt.Read(FTargetReceipt::GetDefaultPath(*BaseDir, FPlatformMisc::GetUBTTargetName(), FPlatformProcess::GetBinariesSubdirectory(), FApp::GetBuildConfiguration(), FPlatformProcess::GetArchitectureSuffix())))
+		{
+			AddHashes(Receipt.ModuleSourceHashes);
+			return;
+		}
+	}
+#elif !IS_MONOLITHIC
+	TArray<FModuleStatus> ModuleStatuses;
+	FModuleManager::Get().QueryModules(ModuleStatuses);
+
+	// Every module in a folder shares its manifest, including modules the module manager doesn't track
+	TSet<FString> ModuleDirectories;
+	for (const FModuleStatus& ModuleStatus : ModuleStatuses)
+	{
+		if (!ModuleStatus.FilePath.IsEmpty())
+		{
+			ModuleDirectories.Add(FPaths::GetPath(ModuleStatus.FilePath));
+		}
+	}
+
+	for (const FString& ModuleDirectory : ModuleDirectories)
+	{
+		FModuleManifest Manifest;
+		const bool bIsGameDirectory = !FPaths::IsUnderDirectory(ModuleDirectory, FPaths::EngineDir());
+		if (FModuleManifest::TryRead(FModuleManifest::GetFileName(ModuleDirectory, bIsGameDirectory), Manifest))
+		{
+			AddHashes(Manifest.ModuleSourceHashes);
+		}
+	}
+#endif
+}
+
+// Everything the editor and the worker must agree on: the version of each shader format, and the source of each module both load
+static TMap<FName, uint64> GetVersionMap()
+{
+	TMap<FName, uint64> VersionMap;
 
 	const TArray<const class IShaderFormat*>& ShaderFormats = GetTargetPlatformManagerRef().GetShaderFormats();
 	check(ShaderFormats.Num());
@@ -173,11 +262,14 @@ static TMap<FName, uint32> GetFormatVersionMap()
 		for (int32 InnerIndex = 0; InnerIndex < OutFormats.Num(); InnerIndex++)
 		{
 			uint32 Version = ShaderFormats[Index]->GetVersion(OutFormats[InnerIndex]);
-			FormatVersionMap.Add(OutFormats[InnerIndex], Version);
+			VersionMap.Add(MakeWorkerVersionKey(EWorkerVersionKind::Format, OutFormats[InnerIndex]), Version);
 		}
 	}
 
-	return FormatVersionMap;
+	// After GetShaderFormats, which loads the shader format modules
+	AddModuleSourceHashes(VersionMap);
+
+	return VersionMap;
 }
 
 static const TCHAR* GetCompileJobSuccessText(FShaderCompileJob* SingleJob)
@@ -230,7 +322,7 @@ namespace ShaderCompileWorkerError
 		ModalErrorOrLog(TEXT("ShaderCompileWorker crashed"), *FString::Printf(TEXT("Exception:\n%s\n\nCallstack:\n%s"), ExceptionInfo, Callstack));
 	}
 
-	void HandleBadShaderFormatVersion(const TCHAR* Data)
+	void HandleBadVersion(const TCHAR* Data)
 	{
 		ModalErrorOrLog(TEXT("ShaderCompileWorker failed"), Data);
 	}
@@ -434,8 +526,8 @@ bool FShaderCompileWorkerUtil::HandleWorkerCrash(
 		LogQueuedCompileJobs(QueuedJobs, NumProcessedJobs);
 		ShaderCompileWorkerError::HandleGeneralCrash(ExceptionInfo.GetData(), Callstack.GetData());
 		break;
-	case FSCWErrorCode::BadShaderFormatVersion:
-		ShaderCompileWorkerError::HandleBadShaderFormatVersion(ExceptionInfo.GetData());
+	case FSCWErrorCode::BadVersion:
+		ShaderCompileWorkerError::HandleBadVersion(ExceptionInfo.GetData());
 		break;
 	case FSCWErrorCode::BadInputVersion:
 		ShaderCompileWorkerError::HandleBadInputVersion(ExceptionInfo.GetData());
@@ -552,28 +644,28 @@ bool FShaderCompileWorkerUtil::WriteTasks(TConstArrayView<FShaderCommonCompileJo
 	uint8 SharedInputsExternalized = bExternalizeSharedInputs ? 1 : 0;
 	TransferFile << SharedInputsExternalized;
 
-	static TMap<FName, uint32> FormatVersionMap = GetFormatVersionMap();
+	static TMap<FName, uint64> VersionMap = GetVersionMap();
 
 	if (bExternalizeSharedInputs)
 	{
-		// The format version map is process-constant, so a single fixed path serves the whole session.
-		FString FormatVersionMapPath = MakeSharedInputVirtualPath(*SharedInputCache, TEXT("FormatVersionMap"));
+		// The version map is process-constant, so a single fixed path serves the whole session.
+		FString VersionMapPath = MakeSharedInputVirtualPath(*SharedInputCache, TEXT("VersionMap"));
 		bool bAlreadyEmitted = false;
-		SharedInputCache->EmittedPersistentPaths.Add(FormatVersionMapPath, &bAlreadyEmitted);
+		SharedInputCache->EmittedPersistentPaths.Add(VersionMapPath, &bAlreadyEmitted);
 		if (!bAlreadyEmitted)
 		{
 			TArray<uint8> Bytes;
 			FMemoryWriter Writer(Bytes);
-			BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::FormatVersionMapMagic);
-			Writer << FormatVersionMap;
-			FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::FormatVersionMapMagic);
-			OutSharedInputs->Add({ FormatVersionMapPath, MakeSharedBufferFromArray(MoveTemp(Bytes)), /*bSessionPersistent*/ true });
+			BeginExternalizedSharedInput(Writer, FExternalizedSharedInputHeader::VersionMapMagic);
+			SerializeVersionMap(Writer, VersionMap);
+			FinalizeExternalizedSharedInput(Writer, Bytes, FExternalizedSharedInputHeader::VersionMapMagic);
+			OutSharedInputs->Add({ VersionMapPath, MakeSharedBufferFromArray(MoveTemp(Bytes)), /*bSessionPersistent*/ true });
 		}
-		TransferFile << FormatVersionMapPath;
+		TransferFile << VersionMapPath;
 	}
 	else
 	{
-		TransferFile << FormatVersionMap;
+		SerializeVersionMap(TransferFile, VersionMap);
 	}
 
 	TArray<FShaderCompileJob*> QueuedSingleJobs;
@@ -1224,12 +1316,12 @@ const TArray<const IShaderFormat*>& FShaderCompileWorkerUtil::GetShaderFormats()
 	return Formats;
 }
 
-// Like GetFormatVersionMap above but does not rely on TargetPlatformManager.
-[[nodiscard]] static const TMap<FName, uint32>& GetShaderFormatVersionMap()
+// Like GetVersionMap above but does not rely on TargetPlatformManager.
+[[nodiscard]] static const TMap<FName, uint64>& GetWorkerVersionMap()
 {
-	static const TMap<FName, uint32> Versions = []
+	static const TMap<FName, uint64> Versions = []
 	{
-		TMap<FName, uint32> Output;
+		TMap<FName, uint64> Output;
 		for (const IShaderFormat* ShaderFormat : FShaderCompileWorkerUtil::GetShaderFormats())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderFormat);
@@ -1239,28 +1331,56 @@ const TArray<const IShaderFormat*>& FShaderCompileWorkerUtil::GetShaderFormats()
 			{
 				UE_LOGFMT(LogShaders, Display, "Available Shader Format {Format}", Format);
 				uint32 Version = ShaderFormat->GetVersion(Format);
-				Output.Add(Format, Version);
+				Output.Add(MakeWorkerVersionKey(EWorkerVersionKind::Format, Format), Version);
 			}
 		}
+
+		// After GetShaderFormats, which loads the shader format modules
+		AddModuleSourceHashes(Output);
 		return Output;
 	}();
 	return Versions;
 }
 
-[[nodiscard]] static bool VerifyFormatVersions(const TMap<FName, uint32>& FormatVersionMap, TMap<FName, uint32>& ReceivedFormatVersionMap)
+[[nodiscard]] static bool VerifyVersions(const TMap<FName, uint64>& VersionMap, const TMap<FName, uint64>& ReceivedVersionMap)
 {
-	for (const TTuple<FName, uint32>& Pair : ReceivedFormatVersionMap)
+	TStringBuilder<256> MismatchedModules;
+	TStringBuilder<256> MismatchedFormats;
+	for (const TTuple<FName, uint64>& Pair : ReceivedVersionMap)
 	{
-		if (const uint32* Expected = FormatVersionMap.Find(Pair.Key))
+		const uint64* WorkerVersion = VersionMap.Find(Pair.Key);
+		if (WorkerVersion && *WorkerVersion != Pair.Value)
 		{
-			if (Pair.Value != *Expected)
+			FString Name;
+			if (ParseWorkerVersionKey(Pair.Key, Name) == EWorkerVersionKind::Module)
 			{
-				FSCWErrorCode::Report(FSCWErrorCode::BadShaderFormatVersion, FString::Printf(TEXT("Mismatched shader version for format %s: Found version %u but expected %u; did you forget to build ShaderCompilerWorker?"), *Pair.Key.ToString(), Pair.Value, *Expected));
-				return false;
+				MismatchedModules << (MismatchedModules.Len() ? TEXT(", ") : TEXT("")) << Name;
+			}
+			else
+			{
+				MismatchedFormats.Appendf(TEXT("%s%s (editor %llu, worker %llu)"), MismatchedFormats.Len() ? TEXT(", ") : TEXT(""), *Name, Pair.Value, *WorkerVersion);
 			}
 		}
 	}
-	return true;
+
+	if (MismatchedModules.Len() == 0 && MismatchedFormats.Len() == 0)
+	{
+		return true;
+	}
+
+	TStringBuilder<1024> Message;
+	if (MismatchedModules.Len())
+	{
+		Message << TEXT("ShaderCompileWorker was built from different source than the editor for modules: ") << MismatchedModules << TEXT(". Rebuild ShaderCompileWorker.\n");
+	}
+	if (MismatchedFormats.Len())
+	{
+		// With matching module source, a format mismatch comes from the environment: compiler binaries, SDKs or shader format config
+		Message << TEXT("ShaderCompileWorker's shader format versions don't match the editor's: ") << MismatchedFormats
+			<< TEXT(". Make sure both use the same SDKs, toolchains and shader format settings, or rebuild ShaderCompileWorker if it's out of date.");
+	}
+	FSCWErrorCode::Report(FSCWErrorCode::BadVersion, Message.ToString());
+	return false;
 }
 
 using UE::ShaderBuild::ReadParameterStructure;
@@ -1395,37 +1515,37 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 	InputFile << SharedInputsExternalized;
 	const bool bSharedInputsExternalized = SharedInputsExternalized != 0;
 
-	TMap<FName, uint32> ReceivedFormatVersionMap;
+	TMap<FName, uint64> ReceivedVersionMap;
 	if (bSharedInputsExternalized)
 	{
-		FString FormatVersionMapPath;
-		InputFile << FormatVersionMapPath;
-		TArray<uint8> Blob = LoadSharedInputFile(FormatVersionMapPath);
+		FString VersionMapPath;
+		InputFile << VersionMapPath;
+		TArray<uint8> Blob = LoadSharedInputFile(VersionMapPath);
 		if (Blob.IsEmpty())
 		{
-			FSCWErrorCode::Report(FSCWErrorCode::MissingVirtualInputFile, FString::Printf(TEXT("Failed to load shared format version map file '%s'."), *FormatVersionMapPath));
+			FSCWErrorCode::Report(FSCWErrorCode::MissingVirtualInputFile, FString::Printf(TEXT("Failed to load shared version map file '%s'."), *VersionMapPath));
 			return;
 		}
-		if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::FormatVersionMapMagic, FormatVersionMapPath))
+		if (!ValidateExternalizedSharedInput(Blob, FExternalizedSharedInputHeader::VersionMapMagic, VersionMapPath))
 		{
 			return;
 		}
 		FMemoryReader Reader(Blob);
 		Reader.Seek(FExternalizedSharedInputHeader::SerializedSize);
-		Reader << ReceivedFormatVersionMap;
+		SerializeVersionMap(Reader, ReceivedVersionMap);
 	}
 	else
 	{
-		InputFile << ReceivedFormatVersionMap;
+		SerializeVersionMap(InputFile, ReceivedVersionMap);
 	}
 
-	const TMap<FName, uint32>& FormatVersionMap = GetShaderFormatVersionMap();
+	const TMap<FName, uint64>& VersionMap = GetWorkerVersionMap();
 
 	const bool bIsDebugCompile = !DebugSourceFiles.IsEmpty();
 
-	// When running a debug compile we are more permissive w.r.t. format versions.
+	// When running a debug compile we are more permissive w.r.t. versions.
 	// Instead of requiring all versions match, we check only the version for the debug compilation that we will execute.
-	if (!bIsDebugCompile && !VerifyFormatVersions(FormatVersionMap, ReceivedFormatVersionMap))
+	if (!bIsDebugCompile && !VerifyVersions(VersionMap, ReceivedVersionMap))
 	{
 		return;
 	}
@@ -1508,17 +1628,18 @@ void FShaderCompileWorkerUtil::ProcessInputFromArchive(
 
 	OutNumProcessedJobs = 0;
 
-	auto SetupDebugCompile = [&FormatVersionMap, &ReceivedFormatVersionMap, &DumpDebugInfoPathOverride](FShaderCompileJob& Job, const TCHAR* SourcePath, const TCHAR* SecondarySourcePath = nullptr)
+	auto SetupDebugCompile = [&VersionMap, &ReceivedVersionMap, &DumpDebugInfoPathOverride](FShaderCompileJob& Job, const TCHAR* SourcePath, const TCHAR* SecondarySourcePath = nullptr)
 	{
 		Job.Input.DebugInfoFlags |= EShaderDebugInfoFlags::CompileFromDebugUSF;
 
-		checkf(FormatVersionMap.FindRef(Job.Input.ShaderFormat, 0) == ReceivedFormatVersionMap.FindRef(Job.Input.ShaderFormat, 0),
-			TEXT("Format mismatch for shader format %s: this worker has version %u, the build which generated this debug compile input had %u (0 means that build recorded no version for the format).\n")
+		const FName FormatKey = MakeWorkerVersionKey(EWorkerVersionKind::Format, Job.Input.ShaderFormat);
+		checkf(VersionMap.FindRef(FormatKey, 0) == ReceivedVersionMap.FindRef(FormatKey, 0),
+			TEXT("Format mismatch for shader format %s: this worker has version %llu, the build which generated this debug compile input had %llu (0 means that build recorded no version for the format).\n")
 			TEXT("Ensure SDK/tools for this platform match that build.\n")
 			TEXT("This check is skippable, with the caveat that this debug compilation may fail for unexpected reasons and/or results may be different."),
 			*Job.Input.ShaderFormat.ToString(),
-			FormatVersionMap.FindRef(Job.Input.ShaderFormat, 0),
-			ReceivedFormatVersionMap.FindRef(Job.Input.ShaderFormat, 0));
+			VersionMap.FindRef(FormatKey, 0),
+			ReceivedVersionMap.FindRef(FormatKey, 0));
 
 		if (!DumpDebugInfoPathOverride.IsEmpty())
 		{

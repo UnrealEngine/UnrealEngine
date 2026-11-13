@@ -26,7 +26,7 @@ struct FExternalizedSharedInputHeader
 {
 	static constexpr uint32 EnvironmentMagic = 0x55454E56;        // 'UENV'
 	static constexpr uint32 ParameterStructureMagic = 0x55535452; // 'USTR'
-	static constexpr uint32 FormatVersionMapMagic = 0x55464D54;   // 'UFMT'
+	static constexpr uint32 VersionMapMagic = 0x55564552;         // 'UVER'
 
 	uint32 Magic = 0;
 	uint64 PayloadSize = 0;
@@ -163,7 +163,7 @@ struct FSCWErrorCode
 		NotSet = -1,
 		Success,
 		GeneralCrash,
-		BadShaderFormatVersion,
+		BadVersion,
 		BadInputVersion,
 		BadSingleJobHeader,
 		BadPipelineJobHeader,

@@ -30,6 +30,14 @@ public class RenderCore : ModuleRules
 			DynamicallyLoadedModuleNames.Add("TargetPlatform");
 			PrivateIncludePathModuleNames.Add("IoStoreUtilities");
 		}
+
+		// A monolithic editor has no module manifests, so the module source hashes compared with ShaderCompileWorker come from its target receipt
+		bool bReadsTargetReceipt = Target.bBuildEditor && Target.LinkType == TargetLinkType.Monolithic;
+		PrivateDefinitions.Add($"UE_SHADER_COMPILE_WORKER_UTIL_READS_TARGET_RECEIPT={(bReadsTargetReceipt ? 1 : 0)}");
+		if (bReadsTargetReceipt)
+		{
+			PrivateDependencyModuleNames.Add("DesktopPlatform");
+		}
 		// shader runtime usage visualization requires ability to create images - it is only used in non-editor desktop development targets
 		// UE_BUILD_DEVELOPMENT is also defined for DebugGame
 		else if (Target.Type != TargetType.Program && (Target.Configuration == UnrealTargetConfiguration.Development || Target.Configuration == UnrealTargetConfiguration.DebugGame) && Array.IndexOf(Utils.GetPlatformsInClass(UnrealPlatformClass.Desktop), Target.Platform) >= 0)
