@@ -844,17 +844,40 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 							rcReal sfloat2 = (Inter[left][1] + t2 * dy) - bmin[1];
 							ds = (sfloat2 - sfloat) / rcReal(xloop1 - xloop0);
 						}
-						for (int x = xloop0; x <= xloop1; x++, sfloat += ds)
+//@UE BEGIN
+						// This gives the same result as addSpanSample at (x, y), (x - 1, y), (x, y - 1) and (x - 1, y - 1) for each x.
+						// Rows y and y - 1 widen once to the columns xloop0 - 1 through xloop1.
+						if (xloop0 <= xloop1)
 						{
-							const int sint = (int)rcClamp((int)rcFloor(sfloat * ich), -RANGE, RANGE);
+							addFlatSpanSample(hf, xloop0 - 1, y);
+							addFlatSpanSample(hf, xloop1, y);
+							addFlatSpanSample(hf, xloop0 - 1, y - 1);
+							addFlatSpanSample(hf, xloop1, y - 1);
+							rcTempSpan* rowSpans = &hf.tempspans[SampleIndex(hf, xloop0 - 1, y)];
+							rcTempSpan* belowSpans = &hf.tempspans[SampleIndex(hf, xloop0 - 1, y - 1)];
+							int prevSint = (int)rcClamp((int)rcFloor(sfloat * ich), -RANGE, RANGE);
+							for (int x = xloop0; x <= xloop1; x++, sfloat += ds, rowSpans++, belowSpans++)
+							{
+								const int sint = (int)rcClamp((int)rcFloor(sfloat * ich), -RANGE, RANGE);
 #if TEST_NEW_RASTERIZER
-							rcAssert(sint >= triangle_ismin - 1 && sint <= triangle_ismax + 1);
+								rcAssert(sint >= triangle_ismin - 1 && sint <= triangle_ismax + 1);
 #endif
-							addSpanSample(hf, x, y, sint);
-							addSpanSample(hf, x - 1, y, sint);
-							addSpanSample(hf, x, y - 1, sint);
-							addSpanSample(hf, x - 1, y - 1, sint);
+								// Cell x - 1 takes the samples of x - 1 and x; cell xloop0 - 1 only that of xloop0.
+								const int lo = intMin(prevSint, sint);
+								const int hi = intMax(prevSint, sint);
+								rowSpans->sminmax[0] = intMin(rowSpans->sminmax[0], lo);
+								rowSpans->sminmax[1] = intMax(rowSpans->sminmax[1], hi);
+								belowSpans->sminmax[0] = intMin(belowSpans->sminmax[0], lo);
+								belowSpans->sminmax[1] = intMax(belowSpans->sminmax[1], hi);
+								prevSint = sint;
+							}
+							// The last cell of the run, xloop1, only takes the sample of xloop1.
+							rowSpans->sminmax[0] = intMin(rowSpans->sminmax[0], prevSint);
+							rowSpans->sminmax[1] = intMax(rowSpans->sminmax[1], prevSint);
+							belowSpans->sminmax[0] = intMin(belowSpans->sminmax[0], prevSint);
+							belowSpans->sminmax[1] = intMax(belowSpans->sminmax[1], prevSint);
 						}
+//@UE END
 					}
 					// reset for next triangle
 					Hits.Hits[0] = 0;
