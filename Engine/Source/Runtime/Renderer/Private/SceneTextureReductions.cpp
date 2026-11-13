@@ -95,6 +95,13 @@ class FHZBBuildCS : public FGlobalShader
 		{
 			return false;
 		}
+		// The mobile tier of the reduced web shader set (r.Shaders.WebReducedGlobalShaders) builds only the mobile renderer's HZB, the
+		// furthest depth of the scene depth (FMobileSceneRenderer::RenderHZB): no closest depth or visibility buffer
+		if (IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform)
+			&& (PermutationVector.Get<FDimClosest>() || PermutationVector.Get<FDimVisBufferFormat>() != 0))
+		{
+			return false;
+		}
 
 		return true;
 	}

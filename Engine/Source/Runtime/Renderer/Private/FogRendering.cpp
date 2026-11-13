@@ -287,10 +287,12 @@ class FExponentialHeightFogPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// The reduced web shader set: no inscattering cubemap or local fog volume, trilinear volumetric fog filtering (RenderViewFog)
+		// The reduced web shader set: no inscattering cubemap, trilinear volumetric fog filtering, local fog volumes only where the
+		// project supports them (RenderViewFog)
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (IsWebReducedGlobalShaderPlatform(Parameters.Platform)
-			&& (PermutationVector.Get<FSupportFogInScatteringTexture>() || PermutationVector.Get<FSupportLocalFogVolume>() || PermutationVector.Get<FVolumetricFogFilteringQuality>() != 0))
+			&& (PermutationVector.Get<FSupportFogInScatteringTexture>() || PermutationVector.Get<FVolumetricFogFilteringQuality>() != 0
+				|| (PermutationVector.Get<FSupportLocalFogVolume>() && AreLocalFogVolumesLeftOutOfWebReducedSet(Parameters.Platform))))
 		{
 			return false;
 		}
@@ -604,7 +606,7 @@ static void RenderViewFog(
 	// The reduced web shader set (FExponentialHeightFogPS::ShouldCompilePermutation)
 	const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
 	const bool bUseFogInscatteringColorCubemap = !bWebReduced && View.FogInscatteringColorCubemap != nullptr && !IsSkyLightCaptureAffectsHeightFogTextureEnabled(View);
-	bFogComposeLocalFogVolumes = bFogComposeLocalFogVolumes && !bWebReduced;
+	bFogComposeLocalFogVolumes = bFogComposeLocalFogVolumes && !AreLocalFogVolumesLeftOutOfWebReducedSet(View.GetShaderPlatform());
 	FExponentialHeightFogPS::FPermutationDomain PsPermutationVector;
 	PsPermutationVector.Set<FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
 	PsPermutationVector.Set<FSupportFogDirectionalLightInScattering>(!bUseFogInscatteringColorCubemap && View.bUseDirectionalInscattering);

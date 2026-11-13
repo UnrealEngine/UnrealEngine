@@ -309,6 +309,22 @@ RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform
 RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
 
 /**
+ * Whether the reduced web set (IsWebReducedGlobalShaderPlatform) leaves out the screen-space AO shaders on Platform, and the renderer
+ * its AO passes. The mobile tier keeps them where mobile AO is on (IsMobileAmbientOcclusionEnabled, or mobile deferred shading with
+ * the full depth before its lighting); the desktop tier never does.
+ */
+RENDERCORE_API bool IsAmbientOcclusionLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/**
+ * Whether the mobile tier of the reduced web set leaves out the HZB on Platform. It keeps it for its users there, mobile AO and
+ * mobile SSR (AreMobileScreenSpaceReflectionsEnabled, or mobile deferred shading with the full depth before its lighting).
+ */
+RENDERCORE_API bool IsMobileHZBLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/** Whether the reduced web set leaves out local fog volumes on Platform: the project does not support them there (r.SupportLocalFogVolumes). */
+RENDERCORE_API bool AreLocalFogVolumesLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/**
  * Whether the distance-field material nodes (DistanceToNearestSurface, DistanceFieldGradient, DistanceFieldApproxAO) take the
  * web fallback on Platform instead of failing the material: a web shader platform without distance fields (the web's mobile
  * forward and mobile deferred tiers; the desktop web tier has them and compiles the real lookups), and the editor's previews of

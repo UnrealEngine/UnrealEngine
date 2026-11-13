@@ -29,9 +29,9 @@ static FAutoConsoleVariableRef CVarMobileMobileSSRIntensity(
 bool IsMobileSSREnabled(const FViewInfo& View)
 {
 	const EShaderPlatform Platform = View.GetShaderPlatform();
-	if (IsWebMobileReducedGlobalShaderPlatform(Platform))
+	if (IsMobileHZBLeftOutOfWebReducedSet(Platform))
 	{
-		return false; // The reduced web shader set builds no HZB (r.Shaders.WebReducedGlobalShaders)
+		return false; // The reduced web shader set builds no HZB on this platform (r.Shaders.WebReducedGlobalShaders)
 	}
 	
 	bool bDeferredWithFullDepth = false;

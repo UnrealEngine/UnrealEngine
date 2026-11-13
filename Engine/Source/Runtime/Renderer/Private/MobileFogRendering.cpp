@@ -99,10 +99,13 @@ class FMobileFogPS : public FGlobalShader
 			return false;
 		}
 
-		// The reduced web shader set has no volumetric fog, local fog volume, inscattering cubemap or second fog term here
-		// (FMobileSceneRenderer::RenderFog)
+		// The reduced web shader set has no volumetric fog, inscattering cubemap or second fog term here, and local fog volumes only
+		// where the project supports them (FMobileSceneRenderer::RenderFog). This pass then composes them from their half resolution
+		// texture (2): it samples them itself (1) only with volumetric fog
+		const int32 LocalFogVolumeMode = PermutationVector.Get<FSupportLocalFogVolume>();
 		if (IsWebReducedGlobalShaderPlatform(Parameters.Platform)
-			&& (PermutationVector.Get<FSupportVolumetricFog>() || PermutationVector.Get<FSupportLocalFogVolume>() != 0
+			&& (PermutationVector.Get<FSupportVolumetricFog>() || LocalFogVolumeMode == 1
+				|| (LocalFogVolumeMode == 2 && AreLocalFogVolumesLeftOutOfWebReducedSet(Parameters.Platform))
 				|| PermutationVector.Get<FSupportFogInScatteringTexture>() || PermutationVector.Get<FSupportFogSecondTerm>()))
 		{
 			return false;
@@ -206,7 +209,7 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	bFogHasComposedLocalFogVolumes = bShouldRenderVolumetricFog && ShouldRenderLocalFogVolume(Scene, *View.Family) && ShouldRenderLocalFogVolumeInVolumetricFog(Scene, *View.Family, bShouldRenderVolumetricFog);
 	const bool bComposeHalfResLFV = View.LocalFogVolumeViewData.bUseHalfResLocalFogVolume;
 	bFogHasComposedLocalFogVolumes |= bComposeHalfResLFV;
-	bFogHasComposedLocalFogVolumes &= !bWebReduced;
+	bFogHasComposedLocalFogVolumes &= !AreLocalFogVolumesLeftOutOfWebReducedSet(View.GetShaderPlatform());
 
 	FMobileFogPS::FPermutationDomain PsPermutationVector;
 	PsPermutationVector.Set<FMobileFogPS::FSupportHeightFog>(bUseHeightFog);
