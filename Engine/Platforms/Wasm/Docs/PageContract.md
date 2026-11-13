@@ -152,9 +152,32 @@ Old name read by the page for one release: `LOADING_READY`.
 
 The page's GPU check (only with `ue-gpucheck` 1, or the tier pick of a stage with more than one tier on a device that is no
 phone or tablet) passes `-WebScreenPercentage=NN` and
-`-WebQualityPreset=Low|Medium|High|Epic|Cinematic`. WasmPage applies them once at engine init as game settings
-(`r.ScreenPercentage`, the `sg.*` groups), and only while the player has no saved scalability settings; it prints
-`UE_RUN CONFIG {"web_screen_percentage":..,"web_quality_preset":..,"applied":..,"reason":..}`.
+`-WebQualityPreset=Low|Medium|High|Epic|Cinematic`. WasmPage applies them at engine init as game settings
+(`r.ScreenPercentage`, the `sg.*` groups) at each start until the player has chosen scalability settings. Saved
+settings alone are no such choice, since the engine saves GameUserSettings `[ScalabilityGroups]` at every orderly exit.
+The choice is recorded when it is made: from the end of the first frame after the startup level has loaded, any change of
+a scalability group (a settings screen, `Scalability::SetQualityLevels`, an `sg.*` console variable set directly) adds
+the levels it leaves to GameUserSettings `[WebStart] PlayerLevels` (the last 8 level sets chosen, newest first). A change
+through `Scalability::SetQualityLevels` is recorded inside that call, once all its groups are set, so a settings screen's
+save writes the chosen levels in the record too; an `sg.*` variable set directly is recorded at the end of its frame (a
+save in that same frame stores those levels without the record, and the next save carries it). Levels equal to the
+start's are not added, except on a start that kept the player's levels (its loaded levels stay in the record, which
+follows the levels from engine init on). A start keeps the levels it loads when they are any of the recorded ones, so the
+choice stands once the game has saved its settings with the record (a visit that saves no settings keeps neither); a
+save of the file that does not write the levels leaves the earlier recorded levels in place, and a start without a choice
+starts an empty record. A reload of the file reaches the record at the next 60-frame check. Game code that sets the levels after that first
+frame counts as the player's choice (an automatic benchmark, a resolution quality that follows the window size with
+`bUseDesiredScreenHeight`); on a start that did not keep the player's levels, code that sets them before does not, and on a
+start that kept them the record follows every change from engine init on. Levels saved by a build that kept no record
+are no choice. Known limits, each of which makes the page's pick apply once over the player's levels (the player can
+choose again): an `sg.*` variable set directly and saved in the same frame (a Blueprint console command followed by Save
+Settings) with no later save; a forced reload of the settings file (`UGameUserSettings::LoadSettings(true)`) followed by a
+save before the next 60-frame check; an `sg.*` value outside its levels, which the next start reads back clamped; more
+than 8 changes and then a save of the file that does not write the levels; a choice of exactly the start's levels (it
+cannot be told from a cancelled preview, which restores them, so it is not recorded). A start whose page passes neither switch keeps
+the levels it loads, whatever saved them, an earlier start's pick included, and prints nothing. A start that passes either prints
+`UE_RUN CONFIG {"web_screen_percentage":..,"web_quality_preset":..,"applied":..,"reason":..}`; the reason is
+`no player choice`, `unknown preset` or `the player chose scalability settings`.
 
 ## Renderer tiers
 

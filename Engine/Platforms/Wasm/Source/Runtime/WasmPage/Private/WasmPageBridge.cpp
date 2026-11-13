@@ -16,6 +16,7 @@
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "Scalability.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/UObjectGlobals.h"
@@ -262,12 +263,14 @@ namespace UE::WasmPage
 	}
 #endif
 
+	static void WatchPlayerChoice(const FState& S);
 	static void OnEndFrame()
 	{
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
 		PollExec();
 #endif
 		FState& S = State();
+		WatchPlayerChoice(S);
 		if (S.bReady)
 		{
 			TickHold(S);
@@ -315,10 +318,121 @@ namespace UE::WasmPage
 		}
 	}
 
-	// The page's first-visit GPU check passes a starting resolution and quality (wasm-compat.js startArgs):
-	// -WebScreenPercentage=NN and -WebQualityPreset=Low|Medium|High|Epic|Cinematic. They apply once, as game settings, and
-	// only while the player has no saved scalability settings (GameUserSettings [ScalabilityGroups]), so a choice made in a
-	// game's menu stands. The result is a UE_RUN CONFIG line
+	// The page's GPU check passes a starting resolution and quality (wasm-compat.js startArgs): -WebScreenPercentage=NN and
+	// -WebQualityPreset=Low|Medium|High|Epic|Cinematic. They apply at engine init as game settings at each start until the
+	// player has chosen scalability settings, so a choice made in a game's menu stands. Saved settings (GameUserSettings
+	// [ScalabilityGroups]) are no such choice: every UGameUserSettings::SaveSettings writes them, the engine's own at each
+	// orderly exit too (UGameEngine::PreExit). The choice is recorded when it is made instead (WatchPlayerChoice), as the
+	// levels chosen, and a start keeps the levels it loads when they are the recorded ones. A start whose page passes neither
+	// keeps the levels it loads, whatever saved them (an earlier start's pick too). A start with either prints a UE_RUN CONFIG line
+	static const TCHAR* const WebStartSection = TEXT("WebStart");
+	static const TCHAR* const PlayerLevelsKey = TEXT("PlayerLevels");
+	static constexpr int32 MaxPlayerLevels = 8;
+	static bool bStartChosen = false;   // the start kept the player's levels (ApplyWebStartSettings)
+
+	static FString LevelsToString(const Scalability::FQualityLevels& L)
+	{
+		// (%g: the precision a float console variable keeps when its value is set again from the saved settings)
+		return FString::Printf(TEXT("%g,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"), L.ResolutionQuality, L.ViewDistanceQuality, L.AntiAliasingQuality,
+			L.ShadowQuality, L.GlobalIlluminationQuality, L.ReflectionQuality, L.PostProcessQuality, L.TextureQuality, L.EffectsQuality,
+			L.FoliageQuality, L.ShadingQuality, L.LandscapeQuality);
+	}
+
+	// Each change of the scalability levels adds the levels it leaves to GameUserSettings [WebStart] PlayerLevels (the last
+	// MaxPlayerLevels level sets the player chose, newest first), in memory. Scalability::SetQualityLevels (a settings screen,
+	// a benchmark) records inside the call: it broadcasts OnScalabilitySettingsChanged once all its groups are set, before
+	// UGameUserSettings::ApplySettings saves, so that save writes the levels in the record. An sg.* console variable set
+	// directly is recorded at the end of its frame (a save in that same frame stores those levels without their record, and
+	// the next save carries it). A start keeps the levels it loads when they are any of the recorded ones, so a save of the
+	// file that does not write the levels (another setting saved right after a change) leaves the earlier levels recorded
+	// too. Recording starts at the end of the first frame after the startup level has loaded (changes made before then, in
+	// that frame too, are the start's levels; levels equal to them are not added), or
+	// at engine init on a start that kept the player's levels, whose loaded levels stay in the record. A reload of the
+	// settings file reaches the record at the next 60-frame poll
+	static Scalability::FQualityLevels& StartLevels()
+	{
+		static Scalability::FQualityLevels Levels(false);
+		return Levels;
+	}
+
+	static void RecordPlayerLevels()
+	{
+		if (!GConfig)
+		{
+			return;
+		}
+		const Scalability::FQualityLevels Now = Scalability::GetQualityLevels();
+		// The start's levels are no choice (a settings screen's cancelled preview restores them)
+		if (!bStartChosen && Now == StartLevels())
+		{
+			return;
+		}
+		const FString NowText = LevelsToString(Now);
+		const FString StartText = LevelsToString(StartLevels());
+		FString Recorded;
+		GConfig->GetString(WebStartSection, PlayerLevelsKey, Recorded, GGameUserSettingsIni);
+		TArray<FString> Sets;
+		Recorded.ParseIntoArray(Sets, TEXT(";"), true);
+		if (Sets.Num() > 0 && Sets[0] == NowText)
+		{
+			return;
+		}
+		Sets.Remove(NowText);
+		Sets.Insert(NowText, 0);
+		// The oldest go first, except the levels a kept start loaded
+		for (int32 Index = Sets.Num() - 1; Sets.Num() > MaxPlayerLevels && Index > 0; --Index)
+		{
+			if (!(bStartChosen && Sets[Index] == StartText))
+			{
+				Sets.RemoveAt(Index);
+			}
+		}
+		GConfig->SetString(WebStartSection, PlayerLevelsKey, *FString::Join(Sets, TEXT(";")), GGameUserSettingsIni);
+	}
+
+	static bool bPlayerChoiceArmed = false;
+	static bool bPlayerLevelsDirty = false;   // an sg.* console variable changed this frame
+	static void ArmPlayerChoice()
+	{
+		if (bPlayerChoiceArmed || !GConfig)
+		{
+			return;
+		}
+		bPlayerChoiceArmed = true;
+		StartLevels() = Scalability::GetQualityLevels();
+		Scalability::OnScalabilitySettingsChanged.AddLambda([](const Scalability::FQualityLevels&) { RecordPlayerLevels(); });
+		const TCHAR* Groups[] = { TEXT("sg.ResolutionQuality"), TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"),
+			TEXT("sg.ShadowQuality"), TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"),
+			TEXT("sg.TextureQuality"), TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("sg.LandscapeQuality") };
+		for (const TCHAR* Group : Groups)
+		{
+			if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Group))
+			{
+				// (SetQualityLevels sets its groups one at a time: recording here would record its half-applied levels)
+				Var->OnChangedDelegate().AddLambda([](IConsoleVariable*) { bPlayerLevelsDirty = true; });
+			}
+		}
+		RecordPlayerLevels();
+	}
+
+	static void WatchPlayerChoice(const FState& S)
+	{
+		static int32 Frames = 0;
+		if (!S.bLevelLoaded || !GConfig)
+		{
+			return;
+		}
+		if (!bPlayerChoiceArmed)
+		{
+			ArmPlayerChoice();
+		}
+		else if (bPlayerLevelsDirty || ++Frames % 60 == 0)
+		{
+			bPlayerLevelsDirty = false;
+			RecordPlayerLevels();
+		}
+	}
+
 	static void ApplyWebFrameRateLimit(const TCHAR* Cmd);
 	static void ApplyWebStartSettings()
 	{
@@ -328,11 +442,28 @@ namespace UE::WasmPage
 		FString Preset;
 		const bool bHasSp = FParse::Value(Cmd, TEXT("-WebScreenPercentage="), ScreenPercentage) && ScreenPercentage >= 25 && ScreenPercentage <= 200;
 		const bool bHasPreset = FParse::Value(Cmd, TEXT("-WebQualityPreset="), Preset);
+		// Chosen when the levels the game loaded (its saved settings, applied at engine init) are among the ones recorded with
+		// the choice (RecordPlayerLevels); a start without a choice starts an empty record. Levels saved by a build that kept no record are no choice either
+		FString Recorded;
+		TArray<FString> RecordedSets;
+		if (GConfig && GConfig->GetString(WebStartSection, PlayerLevelsKey, Recorded, GGameUserSettingsIni))
+		{
+			Recorded.ParseIntoArray(RecordedSets, TEXT(";"), true);
+		}
+		bool bChosen = RecordedSets.Contains(LevelsToString(Scalability::GetQualityLevels()));
+		if (GConfig && !bChosen)
+		{
+			GConfig->RemoveKey(WebStartSection, PlayerLevelsKey, GGameUserSettingsIni);
+		}
+		bStartChosen = bChosen;
+		if (bChosen)
+		{
+			ArmPlayerChoice();
+		}
 		if (!bHasSp && !bHasPreset)
 		{
 			return;
 		}
-		const bool bSaved = GConfig && GConfig->DoesSectionExist(TEXT("ScalabilityGroups"), GGameUserSettingsIni);
 		int32 Level = -1;
 		const TCHAR* Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
@@ -344,7 +475,7 @@ namespace UE::WasmPage
 		}
 		// Through UGameUserSettings, so the game's own ApplySettings() keeps these levels (setting only the cvars,
 		// its first ApplySettings() restored the defaults it had loaded). Its resolution scale stops at 100 %
-		UGameUserSettings* UserSettings = (!bSaved && GEngine) ? GEngine->GetGameUserSettings() : nullptr;
+		UGameUserSettings* UserSettings = (!bChosen && GEngine) ? GEngine->GetGameUserSettings() : nullptr;
 		if (UserSettings)
 		{
 			if (Level >= 0)
@@ -357,7 +488,7 @@ namespace UE::WasmPage
 			}
 			UserSettings->ApplyNonResolutionSettings();
 		}
-		else if (!bSaved)
+		else if (!bChosen)
 		{
 			if (bHasSp)
 			{
@@ -380,9 +511,9 @@ namespace UE::WasmPage
 				}
 			}
 		}
+		const char* Reason = bChosen ? "the player chose scalability settings" : bHasPreset && Level < 0 ? "unknown preset" : "no player choice";
 		printf("UE_RUN CONFIG {\"web_screen_percentage\":%d,\"web_quality_preset\":\"%s\",\"applied\":%s,\"reason\":\"%s\"}\n",
-			bHasSp ? ScreenPercentage : 0, TCHAR_TO_UTF8(*Preset), bSaved ? "false" : "true",
-			bSaved ? "saved scalability settings exist" : (bHasPreset && Level < 0 ? "unknown preset" : "first start"));
+			bHasSp ? ScreenPercentage : 0, TCHAR_TO_UTF8(*Preset), !bChosen && (bHasSp || Level >= 0) ? "true" : "false", Reason);
 		fflush(stdout);
 	}
 
