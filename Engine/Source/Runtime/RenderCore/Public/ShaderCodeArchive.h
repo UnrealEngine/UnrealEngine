@@ -841,6 +841,13 @@ public:
 
 	friend RENDERCORE_API FArchive& operator <<(FArchive& Ar, FIoStoreShaderCodeArchiveHeader& Ref);
 
+	/**
+	 * Calls Callback with the chunk id of the shader group of each shader in the shader map, in shader order, so a group several
+	 * of the map's shaders share is reported once per shader. With bSkipRayTracingOnlyGroups, groups holding only ray tracing
+	 * shaders are skipped. Needs only the header, so tools can resolve shader maps without an RHI shader library.
+	 */
+	RENDERCORE_API void ForEachShaderGroupChunkInShaderMap(int32 ShaderMapIndex, bool bSkipRayTracingOnlyGroups, TFunctionRef<void(const FIoChunkId&)> Callback) const;
+
 	inline uint64 GetShaderUncompressedSize(int ShaderIndex) const
 	{
 		const FIoStoreShaderCodeEntry& ThisShaderEntry = ShaderEntries[ShaderIndex];
@@ -911,6 +918,11 @@ public:
 	/** This function creates the archive header, including splitting shaders into groups. */
 	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader);
 	RENDERCORE_API static void SaveIoStoreShaderCodeArchive(const FIoStoreShaderCodeArchiveHeader& Header, FArchive& OutLibraryAr);
+	/**
+	 * Reads a library SaveIoStoreShaderCodeArchive wrote. Returns false if it has another version, the archive errors, or the
+	 * header is malformed (mismatched array sizes or an index out of range), so the header's lookups are safe on success.
+	 */
+	[[nodiscard]] RENDERCORE_API static bool LoadIoStoreShaderCodeArchiveHeader(FArchive& LibraryAr, FIoStoreShaderCodeArchiveHeader& OutHeader);
 	RENDERCORE_API static FIoStoreShaderCodeArchive* Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
 
 	using FCreateIoStoreShaderCodeArchiveDelegate = TFunction<FIoStoreShaderCodeArchive*(EShaderPlatform, const FString&, FIoDispatcher&)>;
@@ -1136,9 +1148,6 @@ private:
 		checkf(PtrPtr != nullptr, TEXT("The preload entry for a shader group we assumed to exist does not exist!"));
 		return *PtrPtr;
 	}
-
-	/** Returns true if the group contains only RTX shaders. We can avoid preloading it when running with RTX off. */
-	bool GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex) const;
 
 	/** Optional, materialization table for runtime reconstruction */
 	TSharedPtr<FShaderMaterializationTable> MaterializationTableRef;

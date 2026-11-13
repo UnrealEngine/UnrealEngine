@@ -2717,6 +2717,101 @@ void FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(const FIoStoreShade
 	OutLibraryAr << const_cast<FIoStoreShaderCodeArchiveHeader &>(Header);
 }
 
+/**
+ * Checks every index the header's lookups follow, so a truncated or corrupt library is rejected when it is loaded rather than
+ * read out of bounds later. Shader hashes and entries share the shader index, and group hashes and entries the group index.
+ */
+static bool IsIoStoreShaderCodeArchiveHeaderValid(const FIoStoreShaderCodeArchiveHeader& Header)
+{
+	if (Header.ShaderMapHashes.Num() != Header.ShaderMapEntries.Num()
+		|| Header.ShaderHashes.Num() != Header.ShaderEntries.Num()
+		|| Header.ShaderGroupIoHashes.Num() != Header.ShaderGroupEntries.Num())
+	{
+		return false;
+	}
+
+	const uint64 NumShaderIndices = static_cast<uint64>(Header.ShaderIndices.Num());
+	for (const FIoStoreShaderMapEntry& ShaderMapEntry : Header.ShaderMapEntries)
+	{
+		// The cook never writes an empty shader map (FShaderCodeArchive asserts NumShaders > 0), and one would resolve to no chunks.
+		if (ShaderMapEntry.NumShaders == 0
+			|| static_cast<uint64>(ShaderMapEntry.ShaderIndicesOffset) + ShaderMapEntry.NumShaders > NumShaderIndices)
+		{
+			return false;
+		}
+	}
+	for (const FIoStoreShaderGroupEntry& GroupEntry : Header.ShaderGroupEntries)
+	{
+		// Groups are built from the shaders assigned to them, so an empty one is malformed, and it would count as ray tracing only.
+		if (GroupEntry.NumShaders == 0
+			|| static_cast<uint64>(GroupEntry.ShaderIndicesOffset) + GroupEntry.NumShaders > NumShaderIndices)
+		{
+			return false;
+		}
+	}
+
+	const uint64 NumShaders = static_cast<uint64>(Header.ShaderEntries.Num());
+	for (const uint32 ShaderIndex : Header.ShaderIndices)
+	{
+		if (ShaderIndex >= NumShaders)
+		{
+			return false;
+		}
+	}
+
+	const uint64 NumShaderGroups = static_cast<uint64>(Header.ShaderGroupEntries.Num());
+	for (const FIoStoreShaderCodeEntry& ShaderEntry : Header.ShaderEntries)
+	{
+		if (ShaderEntry.ShaderGroupIndex >= NumShaderGroups)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FIoStoreShaderCodeArchive::LoadIoStoreShaderCodeArchiveHeader(FArchive& LibraryAr, FIoStoreShaderCodeArchiveHeader& OutHeader)
+{
+	uint32 Version = 0;
+	LibraryAr << Version;
+	if (LibraryAr.IsError() || Version != CurrentVersion)
+	{
+		return false;
+	}
+	LibraryAr << OutHeader;
+	return !LibraryAr.IsError() && IsIoStoreShaderCodeArchiveHeaderValid(OutHeader);
+}
+
+/** Returns true if every shader in the group is a ray tracing shader, so the group is not needed while ray tracing is off. */
+static bool GroupOnlyContainsRayTracingShaders(const FIoStoreShaderCodeArchiveHeader& Header, int32 ShaderGroupIndex)
+{
+	const FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[ShaderGroupIndex];
+	for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopIdxIdx; ++ShaderIdxIdx)
+	{
+		const int32 ShaderIndex = Header.ShaderIndices[ShaderIdxIdx];
+		if (!IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(Header.ShaderEntries[ShaderIndex].Frequency)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FIoStoreShaderCodeArchiveHeader::ForEachShaderGroupChunkInShaderMap(int32 ShaderMapIndex, bool bSkipRayTracingOnlyGroups, TFunctionRef<void(const FIoChunkId&)> Callback) const
+{
+	const FIoStoreShaderMapEntry& ShaderMapEntry = ShaderMapEntries[ShaderMapIndex];
+	for (uint32 Index = 0u; Index < ShaderMapEntry.NumShaders; ++Index)
+	{
+		const int32 ShaderIndex = ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + Index];
+		const int32 ShaderGroupIndex = static_cast<int32>(ShaderEntries[ShaderIndex].ShaderGroupIndex);
+		if (bSkipRayTracingOnlyGroups && GroupOnlyContainsRayTracingShaders(*this, ShaderGroupIndex))
+		{
+			continue;
+		}
+		Callback(ShaderGroupIoHashes[ShaderGroupIndex]);
+	}
+}
+
 // Dumps all shader, shader map, and shader group hashes and how they are connected to a text file for debugging purposes.
 static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& InLibraryHeader, FArchive& Ar)
 {
@@ -3223,21 +3318,6 @@ bool FIoStoreShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArra
 	);
 }
 
-bool FIoStoreShaderCodeArchive::GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex) const
-{
-	const FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[ShaderGroupIndex];
-	for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopIdxIdx; ++ShaderIdxIdx)
-	{
-		int32 ShaderIndex = Header.ShaderIndices[ShaderIdxIdx];
-		if (!IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(Header.ShaderEntries[ShaderIndex].Frequency)))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 bool FIoStoreShaderCodeArchive::PreloadShaderMapGroups(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents,
 #if UE_SCA_DEBUG_PRELOADING
 	const FString& CallsiteInfo,
@@ -3254,7 +3334,7 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMapGroups(int32 ShaderMapIndex, FGr
 		const int32 ShaderGroupIndex = GetGroupIndexForShader(ShaderIndex);
 
 #if RHI_RAYTRACING
-		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && GroupOnlyContainsRaytracingShaders(ShaderGroupIndex))
+		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && GroupOnlyContainsRayTracingShaders(Header, ShaderGroupIndex))
 		{
 			MarkPreloadEntrySkipped(ShaderGroupIndex
 #if UE_SCA_DEBUG_PRELOADING
@@ -3312,23 +3392,11 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 
 bool FIoStoreShaderCodeArchive::ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const
 {
-	// Invoke callback for the shader group of each shader within the specified shadermap
-	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
-	for (uint32 Index = 0u; Index < ShaderMapEntry.NumShaders; ++Index)
-	{
-		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + Index];
-		const int32 ShaderGroupIndex = GetGroupIndexForShader(ShaderIndex);
-
+	bool bSkipRayTracingOnlyGroups = false;
 #if RHI_RAYTRACING
-		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && GroupOnlyContainsRaytracingShaders(ShaderGroupIndex))
-		{
-			continue;
-		}
+	bSkipRayTracingOnlyGroups = !IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled();
 #endif
-
-		const FIoChunkId& ShaderGroupChunkId = Header.ShaderGroupIoHashes[ShaderGroupIndex];
-		IoChunkIdResolvedFunc(ShaderGroupChunkId);
-	}
+	Header.ForEachShaderGroupChunkInShaderMap(ShaderMapIndex, bSkipRayTracingOnlyGroups, IoChunkIdResolvedFunc);
 	return true;
 }
 

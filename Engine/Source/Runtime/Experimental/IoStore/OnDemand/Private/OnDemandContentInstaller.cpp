@@ -694,7 +694,10 @@ struct FInstallSoftRefFilter
 namespace
 {
 
-/** One shader map a resolved package needs, with the chunk id of every mounted shader library's copy of it. */
+/**
+ * One shader map a resolved package needs, with the chunk ids of every mounted shader library's copy of it. A copy is
+ * one chunk per shader group the shader map uses, and each library's copy is in that library's container.
+ */
 struct FShaderMapCopies
 {
 	FPackageId PackageId;
@@ -753,17 +756,19 @@ void ResolveOneShaderMapCopy(
 		}
 	};
 
+	// Adds every shader group chunk of the copy in this container, since a shader map can span several groups.
 	auto AddCopyInContainer = [&AddShaderMapChunk](const FShaderMapCopies& Copies, FOnDemandChunkInfoList& ContainerChunks) -> bool
 	{
+		bool bAdded = false;
 		for (const FIoChunkId& ChunkId : Copies.ChunkIds)
 		{
 			if (const int32 EntryIndex = ContainerChunks.SharedContainer->FindChunkEntryIndex(ChunkId); EntryIndex != INDEX_NONE)
 			{
 				AddShaderMapChunk(ChunkId, ContainerChunks, EntryIndex);
-				return true;
+				bAdded = true;
 			}
 		}
-		return false;
+		return bAdded;
 	};
 
 	for (const FShaderMapCopies& Copies : ShaderMapCopies)
