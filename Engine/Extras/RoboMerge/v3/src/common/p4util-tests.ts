@@ -160,6 +160,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 		chunks.flat().every((p, i) => p.endsWith(`/${i}`)) && chunks.flat().length === 300 && chunks.length > 1
 			&& chunks.every(c => c.join(' ').length < 16000), chunks.map(c => c.length))
 
+	// changes and integrated split a long list of paths across commands and return every record in path order
+	{
+		const commands: string[][] = []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.execAndParse = async (_ws: any, args: string[]) => {
+			commands.push(args)
+			return args.filter(a => a.startsWith('//')).map(a => ({change: 1, toFile: a.split('@')[0]}))
+		}
+		const paths = Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`)
+		const inOrder = (records: any[]) => records.length === 300 && records.every((r, i) => r.toFile === paths[i])
+		const pathsUnderLimit = () => commands.length > 1 && commands.every(c => c.filter(a => a.startsWith('//')).join(' ').length < 16000)
+		const changes = await p4.changes(paths, {since: 5, limit: 2})
+		expect('changes splits the paths, keeps its flags on every command and returns all records in order',
+			inOrder(changes) && pathsUnderLimit() && commands.every(c => c[0] === 'changes' && c.includes('-m2') && c.filter(a => a.startsWith('//')).every(a => a.endsWith('@5,now'))), commands.map(c => c.length))
+		commands.length = 0
+		const integrated = await p4.integrated(null, paths, {intoOnly: true, skipMissing: true})
+		expect('integrated splits the paths, keeps its flags on every command and returns all records in order',
+			inOrder(integrated) && pathsUnderLimit() && commands.every(c => c[0] === 'integrated' && c[1] === '--into-only'), commands.map(c => c.length))
+	}
+
 	if (fails === 0) {
 		logger.info(`P4Util tests passed (${assertions} assertions)`)
 	}

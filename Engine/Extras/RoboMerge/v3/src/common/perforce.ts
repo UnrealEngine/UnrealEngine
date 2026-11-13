@@ -8,7 +8,7 @@ import { roboAnalytics } from '../robo/roboanalytics';
 import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
-import { decodeP4Path, makeRegexFromPerforcePath } from './p4util';
+import { chunkByArgLength, decodeP4Path, makeRegexFromPerforcePath } from './p4util';
 import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
 import { currentCoreOp, currentScope, p4ProgramArgs } from './caller';
@@ -764,23 +764,26 @@ export class PerforceContext {
 	 * Get a list of changes in a path since a specific CL
 	 * @return Promise to list of changelists
 	 */
-	changes(path_in: string | string[], opts?: ChangesOpts): Promise<Change[]> {
+	async changes(path_in: string | string[], opts?: ChangesOpts): Promise<Change[]> {
 		const paths = typeof path_in === 'string' ? [path_in] : path_in
 		if (paths.length === 0) {
-			return Promise.resolve([])
+			return []
 		}
 		opts = opts || {}
 		const rangeStr = opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : '')
 		const range = rangeStr ? '@' + rangeStr : ''
-		const args = ['changes', '-l',
+		const flags = ['-l',
 			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
-			...(opts.limit ? [`-m${opts.limit}`] : []),
-			...paths.map(p => p + range)];
+			...(opts.limit ? [`-m${opts.limit}`] : [])]
 
-		return this.execAndParse(null, args, {quiet: opts.quiet||true}, {
-			expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
-			optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
-		}) as Promise<unknown> as Promise<Change[]>
+		// p4 lists each path's changes in turn (-m applies per path), so the chunks' results in order are what one command would give
+		const quiet = opts.quiet||true
+		const results = await Promise.all(chunkByArgLength(paths.map(p => p + range)).map(chunk =>
+			this.execAndParse(null, ['changes', ...flags, ...chunk], {quiet}, {
+				expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
+				optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
+			})))
+		return results.flat() as unknown[] as Change[]
 	}
 
 	async latestChange(path: string, workspace?: RoboWorkspace): Promise<Change> {
@@ -2519,11 +2522,12 @@ export class PerforceContext {
 				args.push(opts.startCL.toString())
 			}
 		}
-		args.push(...paths)
 
 		try {
-			const records = await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})
-			return (records as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
+			// callers sort the records out by toFile, so it makes no difference which command a path went in
+			const results = await Promise.all(chunkByArgLength(paths).map(chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
+			return (results.flat() as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
