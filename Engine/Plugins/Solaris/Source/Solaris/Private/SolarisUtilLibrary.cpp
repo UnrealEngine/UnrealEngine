@@ -558,8 +558,13 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execUnsafeCast)
 	}
 }
 
+// Defined with the other call-site caches below.
+static FProperty* FindPredictsVarProperty(const uint8* CallSiteAddress, UClass* Class, const verse::string& FieldName);
+
 static void PredictsGetVar(FFrame& Stack, RESULT_DECL, const bool bIsRef)
 {
+	const uint8* CallSiteAddress = Stack.Code;
+
 	// arg1: "any", with an object (or a reference to one) inside
 
 	Stack.MostRecentProperty = nullptr;
@@ -618,11 +623,7 @@ static void PredictsGetVar(FFrame& Stack, RESULT_DECL, const bool bIsRef)
 #endif
 	VersePredicts().ServerMarkObjectFieldDirty(World, Self, *FieldName);
 
-	UVerseClass* Class = CastChecked<UVerseClass>(Self->GetClass());
-	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FAnsiString{**FieldName});
-	checkf(VarInfo, TEXT("missing FProperty for <predicts> field `%hs` for class `%s`"), *FAnsiString{**FieldName}, *Class->GetPathName());
-	FProperty* Prop = Class->FindPropertyByName(VarInfo->PropertyName);
-	check(Prop);
+	FProperty* Prop = FindPredictsVarProperty(CallSiteAddress, Self->GetClass(), *FieldName);
 
 	Stack.MostRecentProperty = Prop;
 	Stack.MostRecentPropertyAddress = Prop->ContainerPtrToValuePtr<uint8>(Self);
@@ -713,13 +714,15 @@ namespace
 {
 	// Two-way set-associative call-site cache with FIFO replacement.
 	// A zeroed key must never match a lookup, because Empty() zeroes every entry.
+	// Arguments after the key go to the slow path only, so the value must follow from the key alone.
 	template<typename KeyType, typename ValueType, auto SlowPathFunc, int32 NumSets>
 	class TCallSiteCache
 	{
 		static_assert(FMath::IsPowerOfTwo(NumSets));
 
 	public:
-		FORCEINLINE const ValueType& FindOrAdd(const uint8* CallSiteAddress, const KeyType& Key)
+		template<typename... SlowPathArgTypes>
+		FORCEINLINE const ValueType& FindOrAdd(const uint8* CallSiteAddress, const KeyType& Key, SlowPathArgTypes&&... SlowPathArgs)
 		{
 			const uint64 SetIndex = GetCacheBucketIndex(CallSiteAddress);
 			FEntry* Set = Sets[SetIndex];
@@ -731,7 +734,7 @@ namespace
 				}
 			}
 
-			return Add(SetIndex, Key);
+			return Add(SetIndex, Key, Forward<SlowPathArgTypes>(SlowPathArgs)...);
 		}
 
 		void Empty()
@@ -759,7 +762,8 @@ namespace
 			ValueType Value;
 		};
 
-		FORCENOINLINE const ValueType& Add(uint64 SetIndex, const KeyType& Key)
+		template<typename... SlowPathArgTypes>
+		FORCENOINLINE const ValueType& Add(uint64 SetIndex, const KeyType& Key, SlowPathArgTypes&&... SlowPathArgs)
 		{
 			FEntry* Set = Sets[SetIndex];
 			for (int32 EntryIndex = Ways - 1; EntryIndex > 0; --EntryIndex)
@@ -767,7 +771,7 @@ namespace
 				Set[EntryIndex] = Set[EntryIndex - 1];
 			}
 			Set[0].Key = Key;
-			Set[0].Value = SlowPathFunc(Key);
+			Set[0].Value = SlowPathFunc(Key, Forward<SlowPathArgTypes>(SlowPathArgs)...);
 			bEmpty = false;
 			return Set[0].Value;
 		}
@@ -837,6 +841,37 @@ static FClassVar FindClassVarInClass(const FClassVarKey& Key)
 // The property and accessors change only when the class is garbage collected or the compiler destroys its properties
 // or adds accessors, all of which clear the cache.
 static TCallSiteCache<FClassVarKey, FClassVar, FindClassVarInClass, 2048> ClassVarCache;
+
+namespace
+{
+	struct FPredictsVarKey
+	{
+		UClass* Class;
+		const uint8* CallSite;
+
+		bool operator==(const FPredictsVarKey&) const = default;
+	};
+}
+
+static FProperty* FindPredictsVarInClass(const UClass* ObjectClass, const FAnsiString& FieldName)
+{
+	const UVerseClass* Class = CastChecked<UVerseClass>(ObjectClass);
+	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FieldName);
+	checkf(VarInfo, TEXT("missing FProperty for <predicts> field `%hs` for class `%s`"), *FieldName, *Class->GetPathName());
+	FProperty* Prop = Class->FindPropertyByName(VarInfo->PropertyName);
+	check(Prop);
+	return Prop;
+}
+
+// A call site always reads the same field: the compiler passes the field's own name to the <predicts> var intrinsics as a
+// string literal. The bytecode at a call site and the property change only when the function or class is garbage
+// collected or the compiler destroys its properties, all of which clear the cache.
+static TCallSiteCache<FPredictsVarKey, FProperty*, [](const FPredictsVarKey& Key, const verse::string& FieldName) { return FindPredictsVarInClass(Key.Class, FAnsiString{*FieldName}); }, 1024> PredictsVarCache;
+
+static FProperty* FindPredictsVarProperty(const uint8* CallSiteAddress, UClass* Class, const verse::string& FieldName)
+{
+	return PredictsVarCache.FindOrAdd(CallSiteAddress, FPredictsVarKey{Class, CallSiteAddress}, FieldName);
+}
 
 // The accessor branches of the class var thunks stay out of line so the storage branch, which is what runs when the var
 // has no accessors, is the whole thunk body.
@@ -1242,6 +1277,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallFunction)
 void USolarisUtilLibrary::FlushCallSiteCaches()
 {
 	ClassVarCache.Empty();
+	PredictsVarCache.Empty();
 	CallCache.Empty();
 }
 
