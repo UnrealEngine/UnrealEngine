@@ -75,7 +75,8 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // store into a local vector or small array that leaves a loop stores through constant element addresses (SelectDynamicLocalStores);
 // ...5A020010 (Dev-Release-5.9's range): float textures the shader only loads, and the engine's depth-holding texture parameters
 // (WGSL::HoldsDepth), are declared unfilterable-float
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020010");
+// ...5A020011: memory-only barriers in compute shaders are written as workgroup control barriers (PromoteMemoryBarriers)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020011");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -359,12 +360,19 @@ namespace WGSL
 	 * exit code, and its stdout and stderr. They are the codes the Tint executable of the same build ended with, kept so a
 	 * stub's error text and the derived-data keys stay as they were: an internal compiler error is 0xC0000409 on Windows
 	 * (the MSVC CRT's abort) and -1 elsewhere (not run without a time limit), the deadline is -2 ("Tint timed out after N s.").
+	 * An error that printed nothing gets a "Tint wrote no diagnostic" stderr.
 	 * False for UETINT_STATUS_INTERNAL (the library could not make the call; the compile fails with its reason).
 	 */
 	bool TintResultToExec(const UETintResult& Result, double TimeoutSeconds, bool& bOutLaunched, int32& OutReturnCode, FString& OutStdOut, FString& OutStdErr)
 	{
 		OutStdOut = TintText(Result.out_text, Result.out_len);
 		OutStdErr = TintText(Result.err_text, Result.err_len);
+		if ((Result.status == UETINT_STATUS_ERROR || Result.status == UETINT_STATUS_ICE)
+			&& OutStdOut.TrimStartAndEnd().IsEmpty() && OutStdErr.TrimStartAndEnd().IsEmpty())
+		{
+			OutStdErr = FString::Printf(TEXT("Tint wrote no diagnostic (library status %d, %s)"), int32(Result.status),
+				Result.status == UETINT_STATUS_ICE ? TEXT("internal compiler error") : TEXT("rejected"));
+		}
 		switch (Result.status)
 		{
 		case UETINT_STATUS_OK:
@@ -2873,19 +2881,19 @@ namespace WGSL
 	 * Device memory scope; Tint rejects that ("control barrier requires workgroup memory scope", Niagara's fused ribbon
 	 * generation). WGSL's barriers all have workgroup scope, so the memory scope becomes the execution scope (Workgroup) and the
 	 * semantics stay: Tint then emits workgroupBarrier, storageBarrier and textureBarrier per semantics bit. Cross-workgroup
-	 * visibility at the barrier, which WGSL cannot express, is the difference. Returns true when the module changed.
+	 * visibility at the barrier, which WGSL cannot express, is the difference. Returns the number of barriers narrowed.
 	 */
-	bool NarrowBarrierMemoryScope(TArray<uint32>& Spirv)
+	int32 NarrowBarrierMemoryScope(TArray<uint32>& Spirv)
 	{
 		constexpr uint32 ScopeDevice = 1, ScopeWorkgroup = 2;
 		TMap<uint32, uint32> Constants;
-		bool bChanged = false;
+		int32 NumNarrowed = 0;
 		for (int32 Word = 5; Word < Spirv.Num();)
 		{
 			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
 			if (Count == 0 || Word + int32(Count) > Spirv.Num())
 			{
-				return bChanged;
+				return NumNarrowed;
 			}
 			if (Opcode == 43 /* OpConstant */ && Count == 4)
 			{
@@ -2898,12 +2906,119 @@ namespace WGSL
 				if (Execution && Memory && *Execution == ScopeWorkgroup && *Memory == ScopeDevice)
 				{
 					Spirv[Word + 2] = Spirv[Word + 1];
-					bChanged = true;
+					++NumNarrowed;
 				}
 			}
 			Word += Count;
 		}
-		return bChanged;
+		return NumNarrowed;
+	}
+
+	/**
+	 * Rewrites each OpMemoryBarrier (WGSL has no memory-only barrier) in a compute module as a Workgroup OpControlBarrier.
+	 * Limits: non-uniform control flow is still rejected by Tint; a Device memory scope is written at Workgroup scope.
+	 * Returns the barriers rewritten; OutDeviceScope counts the device-scope ones.
+	 */
+	int32 PromoteMemoryBarriers(TArray<uint32>& Spirv, int32& OutDeviceScope, int32* OutGroupSyncBarriers = nullptr)
+	{
+		constexpr uint32 OpEntryPoint = 15, OpTypeInt = 21, OpConstant = 43, OpControlBarrier = 224, OpMemoryBarrier = 225;
+		constexpr uint32 ScopeDevice = 1, ScopeWorkgroup = 2, ExecutionModelGLCompute = 5;
+		OutDeviceScope = 0;
+		int32 NumGroupSync = 0;
+		ON_SCOPE_EXIT
+		{
+			if (OutGroupSyncBarriers)
+			{
+				*OutGroupSyncBarriers = NumGroupSync;
+			}
+		};
+		if (Spirv.Num() < 5)
+		{
+			return 0;
+		}
+		TMap<uint32, uint32> Constants;
+		uint32 UintType = 0, WorkgroupScope = 0;
+		int32 UintTypeWord = -1, NumBarriers = 0;
+		bool bCompute = false;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == OpEntryPoint && Count >= 2)
+			{
+				if (Spirv[Word + 1] != ExecutionModelGLCompute)
+				{
+					return 0;
+				}
+				bCompute = true;
+			}
+			else if (Opcode == OpTypeInt && Count == 4 && Spirv[Word + 2] == 32 && Spirv[Word + 3] == 0 && UintTypeWord < 0)
+			{
+				UintType = Spirv[Word + 1];
+				UintTypeWord = Word;
+			}
+			else if (Opcode == OpConstant && Count == 4)
+			{
+				Constants.Add(Spirv[Word + 2], Spirv[Word + 3]);
+				if (WorkgroupScope == 0 && UintTypeWord >= 0 && Spirv[Word + 1] == UintType && Spirv[Word + 3] == ScopeWorkgroup)
+				{
+					WorkgroupScope = Spirv[Word + 2];
+				}
+			}
+			else if (Opcode == OpMemoryBarrier && Count == 3)
+			{
+				++NumBarriers;
+			}
+			else if (Opcode == OpControlBarrier && Count == 4)
+			{
+				++NumGroupSync;
+			}
+			Word += Count;
+		}
+		if (NumBarriers == 0 || UintTypeWord < 0 || !bCompute)
+		{
+			return 0;
+		}
+		const bool bAddScope = WorkgroupScope == 0;
+		if (bAddScope)
+		{
+			WorkgroupScope = Spirv[3];   // the module's id bound: a new id
+		}
+		TArray<uint32> Out;
+		Out.Reserve(Spirv.Num() + NumBarriers + 4);
+		Out.Append(Spirv.GetData(), 5);
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Opcode == OpMemoryBarrier && Count == 3)
+			{
+				const uint32* Memory = Constants.Find(Spirv[Word + 1]);
+				if (Memory && *Memory == ScopeDevice)
+				{
+					++OutDeviceScope;
+				}
+				Out.Append({ (4u << 16) | OpControlBarrier, WorkgroupScope, WorkgroupScope, Spirv[Word + 2] });
+			}
+			else
+			{
+				Out.Append(Spirv.GetData() + Word, int32(Count));
+				if (bAddScope && Word == UintTypeWord)
+				{
+					// A constant follows its type in the types and constants section
+					Out.Append({ (4u << 16) | OpConstant, UintType, WorkgroupScope, ScopeWorkgroup });
+				}
+			}
+			Word += Count;
+		}
+		if (bAddScope)
+		{
+			Out[3] = WorkgroupScope + 1;
+		}
+		Spirv = MoveTemp(Out);
+		return NumBarriers;
 	}
 
 	/**
@@ -3639,6 +3754,8 @@ namespace WGSL
 		FString Why;   // the stub's class, empty for a translated shader
 		FString Wgsl;  // the translated module
 		FStubBindings StubBindings;
+		int32 MemoryBarriers = 0;
+		int32 DeviceScopeBarriers = 0;
 	};
 
 	FString JsonEscape(const FString& In)
@@ -3661,8 +3778,9 @@ namespace WGSL
 	}
 
 	/** One JSON line per compile in <WEBGPU_SWEEP_DIR>/<format>-<pid>.jsonl: the shader, stub or not and why, its
-	 *  first error, its WGSL bindings by kind, and a Tint WGSL round trip of the module (the resolver's checks, uniformity
-	 *  included, which the SPIR-V-to-WGSL pass does not run). Each translated module is kept as wgsl/<md5>.wgsl. */
+	 *  first error, its WGSL bindings by kind, its rewritten barriers (mem_barriers, dev_barriers), and a Tint WGSL round trip
+	 *  of the module (the resolver's checks, uniformity included, which the SPIR-V-to-WGSL pass does not run). Each translated
+	 *  module is kept as wgsl/<md5>.wgsl. */
 	void WriteSweepRecord(const FShaderCompilerInput& Input, const FShaderCompilerOutput& Output, const FSweepInfo& Info)
 	{
 		static const FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_SWEEP_DIR"));
@@ -3714,11 +3832,11 @@ namespace WGSL
 		}
 		const FString Line = FString::Printf(TEXT("{\"format\":\"%s\",\"group\":\"%s\",\"name\":\"%s\",\"source\":\"%s\",\"entry\":\"%s\",\"freq\":%d,\"ok\":%s,\"stub\":%s,\"why\":\"%s\",")
 			TEXT("\"error\":\"%s\",\"wgsl_bytes\":%d,\"md5\":\"%s\",\"ub\":%d,\"tex\":%d,\"smp\":%d,\"sb_ro\":%d,\"sb_rw\":%d,\"stex\":%d,")
-			TEXT("\"tint\":%s,\"tint_error\":\"%s\"}\n"),
+			TEXT("\"mem_barriers\":%d,\"dev_barriers\":%d,\"tint\":%s,\"tint_error\":\"%s\"}\n"),
 			*Input.ShaderFormat.ToString(), *JsonEscape(Input.DebugGroupName), *JsonEscape(Input.GenerateShaderName()), *JsonEscape(Input.VirtualSourceFilePath), *JsonEscape(Input.EntryPointName), int32(Input.Target.Frequency),
 			Output.bSucceeded ? TEXT("true") : TEXT("false"), Info.Why.IsEmpty() ? TEXT("false") : TEXT("true"), *JsonEscape(Info.Why),
 			*JsonEscape(FirstError), FTCHARToUTF8(*Info.Wgsl).Length(), *Md5, NumUB, NumTex, NumSampler, NumStorageRead, NumStorage, NumStorageTex,
-			Info.Wgsl.IsEmpty() ? TEXT("null") : (bTintOk ? TEXT("true") : TEXT("false")), *JsonEscape(TintError.Left(600)));
+			Info.MemoryBarriers, Info.DeviceScopeBarriers, Info.Wgsl.IsEmpty() ? TEXT("null") : (bTintOk ? TEXT("true") : TEXT("false")), *JsonEscape(TintError.Left(600)));
 		static FCriticalSection Lock;
 		FScopeLock Scope(&Lock);
 		const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("%s-%u.jsonl"), *Input.ShaderFormat.ToString(), FPlatformProcess::GetCurrentProcessId()));
@@ -4223,7 +4341,16 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 
 	WGSL::CollapseSwitchForwarders(Spirv);
 	WGSL::DropImageGatherExtended(Spirv);
-	WGSL::NarrowBarrierMemoryScope(Spirv);
+	// The barrier warnings are added once the module is kept (after the last check that can fail it)
+	int32 DeviceScopeBarriers = 0, GroupSyncBarriers = 0;
+	const int32 MemoryBarriers = WGSL::PromoteMemoryBarriers(Spirv, DeviceScopeBarriers, &GroupSyncBarriers);
+	DeviceScopeBarriers += WGSL::NarrowBarrierMemoryScope(Spirv);
+	Sweep.MemoryBarriers = MemoryBarriers;
+	Sweep.DeviceScopeBarriers = DeviceScopeBarriers;
+	if (DeviceScopeBarriers > 0)
+	{
+		Output.bForceLogDiagnosticMessages = true;
+	}
 	WGSL::ClampNonFiniteConstants(Spirv);
 	WGSL::NormalizeFragmentInterpolation(Spirv);
 	// Both tiers: without it every storage image DXC left without a format is a stub (Substrate's specular profiles)
@@ -4309,6 +4436,15 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	}
 	if (!bTranslated)
 	{
+		// Tint names only the WGSL builtin: prefix the HLSL barriers it was promoted from
+		if (!WGSL::GTintUnavailable && MemoryBarriers > 0 && Output.Errors.IsValidIndex(ErrorsBeforeTint)
+			&& Output.Errors[ErrorsBeforeTint].StrippedErrorMessage.Contains(TEXT("Barrier' must only be called from uniform control flow")))
+		{
+			const FString Cause = GroupSyncBarriers == 0
+				? FString::Printf(TEXT("WGSL: %d memory-only barrier(s) written with group sync (WGSL allows barriers only in uniform control flow): "), MemoryBarriers)
+				: FString::Printf(TEXT("WGSL: %d memory-only barrier(s) written with group sync, %d with group sync in the source (WGSL allows barriers only in uniform control flow): "), MemoryBarriers, GroupSyncBarriers);
+			Output.Errors[ErrorsBeforeTint].StrippedErrorMessage = Cause + Output.Errors[ErrorsBeforeTint].StrippedErrorMessage;
+		}
 		// Tint read the module and rejected it: a stub. A Tint that could not run is a compile error to retry,
 		// never a stub, whatever the reason.
 		if (bAllowStubs && !WGSL::GTintUnavailable)
@@ -4706,6 +4842,16 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	Output.SerializeShaderCodeValidation();
 	Parser.ValidateShaderParameterTypes(Input, true, Output);
 	Compiler.FlushErrors(Output.Errors);
+	if (Output.bSucceeded && MemoryBarriers > 0)
+	{
+		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %d memory barrier(s) without group sync (GroupMemoryBarrier, DeviceMemoryBarrier, AllMemoryBarrier) written as barriers with group sync: WGSL has no memory-only barrier, so every invocation of the workgroup waits there"), MemoryBarriers)));
+	}
+	if (Output.bSucceeded && DeviceScopeBarriers > 0)
+	{
+		// Named: a forced line of a global shader has no header naming the shader, and equal lines of different shaders merge
+		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %s|%s: %d device-scope barrier(s) (DeviceMemoryBarrier, AllMemoryBarrier and their WithGroupSync forms) written at workgroup scope: storageBarrier and textureBarrier order storage and texture memory within the workgroup only, and WGSL has no barrier across workgroups"),
+			*Input.VirtualSourceFilePath, *Input.EntryPointName, DeviceScopeBarriers)));
+	}
 	Sweep.Wgsl = Wgsl;
 	return WgslUtf8.Length();
 }
@@ -5057,6 +5203,320 @@ TEST_CASE_NAMED(FShaderFormatWGSLSampleTypeTest, "Shaders::WGSL::DeclaredSampleT
 	// A texture or sampler passed in as a function parameter cannot be paired: the module declares nothing
 	Sampled.Reset();
 	CHECK_FALSE(WGSL::SampledTextures(TEXT("fn f(t : texture_2d<f32>, s : sampler) -> vec4f { return textureSample(t, s, vec2f()); }"), Textures, Samplers, Sampled));
+}
+
+// Run in the editor with `Automation RunTests Shaders.WGSL`
+TEST_CASE_NAMED(FShaderFormatWGSLBarrierTest, "Shaders::WGSL::Barriers", "[EditorContext][EngineFilter]")
+{
+	if (!WGSL::FindTintLibrary())
+	{
+		return;
+	}
+	struct FBarrier
+	{
+		const TCHAR* Call;
+		bool bMemoryOnly;
+		bool bDeviceScope;
+		int32 Workgroup, Storage, Texture;
+	};
+	static const FBarrier Barriers[] =
+	{
+		{ TEXT("GroupMemoryBarrier"), true, false, 1, 0, 0 },
+		{ TEXT("DeviceMemoryBarrier"), true, true, 0, 1, 1 },
+		{ TEXT("AllMemoryBarrier"), true, true, 1, 1, 1 },
+		{ TEXT("GroupMemoryBarrierWithGroupSync"), false, false, 1, 0, 0 },
+		{ TEXT("DeviceMemoryBarrierWithGroupSync"), false, true, 0, 1, 1 },
+		{ TEXT("AllMemoryBarrierWithGroupSync"), false, true, 1, 1, 1 },
+	};
+	struct FFlow
+	{
+		const TCHAR* What;
+		const TCHAR* Body;    // BARRIER: the barrier call
+		bool bUniform;
+	};
+	static const FFlow Flows[] =
+	{
+		{ TEXT("uniform"), TEXT("Shared[Index] = Index; BARRIER(); Out[Index] = Shared[63 - Index];"), true },
+		{ TEXT("under a uniform-buffer condition in a loop"),
+			TEXT("Shared[Index] = Index; for (uint i = 0; i < NumIter; ++i) { if (Enable != 0) { BARRIER(); } Shared[Index] += Shared[(Index + 1) & 63]; } Out[Index] = Shared[63 - Index];"), true },
+		{ TEXT("non-uniform (invocation index)"),
+			TEXT("Shared[Index] = Index; if (Out[0] > Index) { BARRIER(); } Out[Index] = Shared[63 - Index];"), false },
+		{ TEXT("non-uniform (a loop bounded by a wave value)"),
+			TEXT("uint Tail = WaveReadLaneAt(Index * 3u, 0); for (uint Head = 0; Head < Tail; Head += 8) { Shared[Index] = Head; BARRIER(); Out[Index] += Shared[(Index + 1) & 63]; }"), false },
+	};
+	auto Count = [](const FString& Text, const TCHAR* What)
+	{
+		int32 N = 0;
+		for (int32 At = Text.Find(What, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Text.Find(What, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1))
+		{
+			++N;
+		}
+		return N;
+	};
+
+	const FShaderConductorModuleWrapper Libraries;   // keeps DXC and ShaderConductor loaded, as the module does
+	const CrossCompiler::FShaderConductorOptions Options = WGSL::GetDxcOptions(FShaderCompilerFlags());
+	for (const FBarrier& Barrier : Barriers)
+	{
+		for (const FFlow& Flow : Flows)
+		{
+			const FString Source = FString::Printf(TEXT("RWStructuredBuffer<uint> Out;\ncbuffer Params { uint NumIter; uint Enable; };\ngroupshared uint Shared[64];\n")
+				TEXT("[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\t%s\n}\n"), *FString(Flow.Body).Replace(TEXT("BARRIER"), Barrier.Call, ESearchCase::CaseSensitive));
+			const FString What = FString::Printf(TEXT("%s, %s"), Barrier.Call, Flow.What);
+			CrossCompiler::FShaderConductorContext Compiler;
+			TArray<FString> ExtraDxcArgs;
+			WGSL::AddDxcArguments(ExtraDxcArgs);
+			const FShaderSource::FStringType Ansi(Source);
+			TArray<uint32> Spirv;
+			const ANSICHAR* StripArgs[] = { "--strip-reflect" };
+			const bool bCompiled = Compiler.LoadSource(Ansi, TEXT("/Engine/Private/WGSLBarrierTest.usf"), TEXT("MainCS"), SF_Compute, nullptr, &ExtraDxcArgs)
+				&& Compiler.CompileHlslToSpirv(Options, Spirv) && Spirv.Num() > 0 && Compiler.OptimizeSpirv(Spirv, StripArgs, UE_ARRAY_COUNT(StripArgs));
+			TArray<FShaderCompilerError> DxcErrors;
+			Compiler.FlushErrors(DxcErrors);
+			if (!bCompiled)
+			{
+				FString Messages;
+				for (const FShaderCompilerError& Error : DxcErrors)
+				{
+					Messages += Error.GetErrorString() + TEXT("\n");
+				}
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: DXC compiles the fixture: %s"), *What, *Messages), bCompiled);
+				continue;
+			}
+
+			for (const FName Format : { NAME_SF_WEBGPU_ES3_1, NAME_SF_WEBGPU_SM5 })
+			{
+				FShaderCompilerInput Input;
+				Input.ShaderFormat = Format;
+				const FString Where = FString::Printf(TEXT("%s, %s"), *What, *Format.ToString());
+
+				if (Barrier.bMemoryOnly)
+				{
+					FString Unused;
+					FShaderCompilerOutput Raw;
+					const bool bRawTranslated = WGSL::RunTint(Input, Spirv, Unused, Raw);
+					const FString RawError = Raw.Errors.Num() ? Raw.Errors.Last().StrippedErrorMessage : FString();
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: without the passes Tint rejects OpMemoryBarrier: %s"), *Where, *RawError),
+						!bRawTranslated && RawError.Contains(TEXT("OpMemoryBarrier")));
+				}
+
+				TArray<uint32> Rewritten = Spirv;
+				int32 DeviceScope = 0;
+				const int32 Promoted = WGSL::PromoteMemoryBarriers(Rewritten, DeviceScope);
+				DeviceScope += WGSL::NarrowBarrierMemoryScope(Rewritten);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: %d memory-only barrier(s) rewritten"), *Where, Promoted), Promoted == (Barrier.bMemoryOnly ? 1 : 0));
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: %d device-scope barrier(s) written at workgroup scope"), *Where, DeviceScope), DeviceScope == (Barrier.bDeviceScope ? 1 : 0));
+
+				FString Wgsl;
+				FShaderCompilerOutput Output;
+				const bool bTranslated = WGSL::RunTint(Input, Rewritten, Wgsl, Output);
+				const FString Error = Output.Errors.Num() ? Output.Errors.Last().StrippedErrorMessage : FString();
+				if (Flow.bUniform)
+				{
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: translates: %s"), *Where, *Error), bTranslated);
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: WGSL barriers"), *Where),
+						Count(Wgsl, TEXT("workgroupBarrier()")) == Barrier.Workgroup && Count(Wgsl, TEXT("storageBarrier()")) == Barrier.Storage
+						&& Count(Wgsl, TEXT("textureBarrier()")) == Barrier.Texture);
+					FString ValidateError;
+					const bool bValid = !bTranslated || WGSL::ValidateWgsl(Wgsl, ValidateError, 0.0, WGSL::IsDesktopTier(Format));
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the WGSL validates: %s"), *Where, *ValidateError), bValid);
+				}
+				else
+				{
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: refused as non-uniform: %s"), *Where, *Error),
+						!bTranslated && Error.Contains(TEXT("must only be called from uniform control flow")));
+				}
+			}
+		}
+	}
+
+	auto CompileFixture = [&Options](const TCHAR* Source, const TCHAR* Entry, EShaderFrequency Frequency, TArray<uint32>& OutSpirv)
+	{
+		CrossCompiler::FShaderConductorContext Compiler;
+		TArray<FString> ExtraDxcArgs;
+		WGSL::AddDxcArguments(ExtraDxcArgs);
+		const FShaderSource::FStringType Ansi(Source);
+		const ANSICHAR* StripArgs[] = { "--strip-reflect" };
+		return Compiler.LoadSource(Ansi, TEXT("/Engine/Private/WGSLBarrierTest.usf"), Entry, Frequency, nullptr, &ExtraDxcArgs)
+			&& Compiler.CompileHlslToSpirv(Options, OutSpirv) && OutSpirv.Num() > 5 && Compiler.OptimizeSpirv(OutSpirv, StripArgs, UE_ARRAY_COUNT(StripArgs));
+	};
+	auto HasWorkgroupScopeConstant = [](const TArray<uint32>& Spirv)
+	{
+		TSet<uint32> UintTypes;
+		for (int32 Word = 5; Word < Spirv.Num() && (Spirv[Word] >> 16) > 0;)
+		{
+			const uint32 Words = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Opcode == 21 /* OpTypeInt */ && Words == 4 && Spirv[Word + 2] == 32 && Spirv[Word + 3] == 0)
+			{
+				UintTypes.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode == 43 /* OpConstant */ && Words == 4 && UintTypes.Contains(Spirv[Word + 1]) && Spirv[Word + 3] == 2)
+			{
+				return true;
+			}
+			Word += Words;
+		}
+		return false;
+	};
+
+	{
+		TArray<uint32> Spirv;
+		if (CompileFixture(TEXT("RWStructuredBuffer<uint> Out;\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tOut[Index] = Index;\n\tDeviceMemoryBarrier();\n\tOut[63 - Index] += 1;\n}\n"),
+			TEXT("MainCS"), SF_Compute, Spirv))
+		{
+			const bool bHadScope = HasWorkgroupScopeConstant(Spirv);
+			CHECK_FALSE_MESSAGE(TEXT("the device-only fixture has no Workgroup scope constant, so the pass adds one"), bHadScope);
+			const uint32 Bound = Spirv[3];
+			TArray<uint32> Rewritten = Spirv;
+			int32 DeviceScope = 0;
+			CHECK(WGSL::PromoteMemoryBarriers(Rewritten, DeviceScope) == 1);
+			CHECK(DeviceScope == 1);
+			CHECK_MESSAGE(FString::Printf(TEXT("the id bound grows exactly when a constant is added (the module had one: %d)"), bHadScope ? 1 : 0),
+				Rewritten[3] == (bHadScope ? Bound : Bound + 1));
+			CHECK_MESSAGE(FString(TEXT("one word more for the barrier, four for an added constant")), Rewritten.Num() == Spirv.Num() + 1 + (bHadScope ? 0 : 4));
+			CHECK(HasWorkgroupScopeConstant(Rewritten));
+			for (const FName Format : { NAME_SF_WEBGPU_ES3_1, NAME_SF_WEBGPU_SM5 })
+			{
+				FShaderCompilerInput Input;
+				Input.ShaderFormat = Format;
+				FString Wgsl;
+				FShaderCompilerOutput Output;
+				const bool bTranslated = WGSL::RunTint(Input, Rewritten, Wgsl, Output);
+				CHECK_MESSAGE(FString::Printf(TEXT("the device-only module translates (%s): %s"), *Format.ToString(), Output.Errors.Num() ? *Output.Errors.Last().StrippedErrorMessage : TEXT("")),
+					bTranslated && Count(Wgsl, TEXT("storageBarrier()")) == 1 && Count(Wgsl, TEXT("textureBarrier()")) == 1);
+			}
+		}
+		else
+		{
+			CHECK_MESSAGE(FString(TEXT("DXC compiles the device-scope fixture")), false);
+		}
+	}
+
+	{
+		struct FUntouched
+		{
+			const TCHAR* What;
+			const TCHAR* Source;
+			const TCHAR* Entry;
+			EShaderFrequency Frequency;
+		};
+		static const FUntouched Untouched[] =
+		{
+			{ TEXT("a compute module with only group-sync barriers"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tAllMemoryBarrierWithGroupSync();\n\tOut[Index] = Shared[63 - Index];\n}\n"),
+				TEXT("MainCS"), SF_Compute },
+			{ TEXT("a pixel module with DeviceMemoryBarrier"),
+				TEXT("RWStructuredBuffer<uint> Out;\nfloat4 MainPS(float4 Position : SV_Position) : SV_Target0\n{\n\tOut[uint(Position.x)] = 1;\n\tDeviceMemoryBarrier();\n\tOut[uint(Position.y)] += 1;\n\treturn 1;\n}\n"),
+				TEXT("MainPS"), SF_Pixel },
+		};
+		for (const FUntouched& Case : Untouched)
+		{
+			TArray<uint32> Spirv;
+			if (!CompileFixture(Case.Source, Case.Entry, Case.Frequency, Spirv))
+			{
+				CHECK_MESSAGE(FString::Printf(TEXT("DXC compiles %s"), Case.What), false);
+				continue;
+			}
+			TArray<uint32> Rewritten = Spirv;
+			int32 DeviceScope = -1;
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: nothing rewritten"), Case.What), WGSL::PromoteMemoryBarriers(Rewritten, DeviceScope) == 0 && DeviceScope == 0);
+			CHECK_MESSAGE(FString::Printf(TEXT("%s: the same words"), Case.What), Rewritten == Spirv);
+		}
+	}
+
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty())
+	{
+		struct FCompileCase
+		{
+			const TCHAR* What;
+			const TCHAR* Source;
+			const TCHAR* Entry;
+			EShaderFrequency Frequency;
+			bool bStub;
+			int32 MemoryBarriers, DeviceScopeBarriers;
+			const TCHAR* StubLine;
+		};
+		static const FCompileCase Cases[] =
+		{
+			{ TEXT("GroupMemoryBarrier, uniform"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tGroupMemoryBarrier();\n\tOut[Index] = Shared[63 - Index];\n}\n"),
+				TEXT("MainCS"), SF_Compute, false, 1, 0, nullptr },
+			{ TEXT("DeviceMemoryBarrier, uniform"),
+				TEXT("RWStructuredBuffer<uint> Out;\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tOut[Index] = Index;\n\tDeviceMemoryBarrier();\n\tOut[63 - Index] += 1;\n}\n"),
+				TEXT("MainCS"), SF_Compute, false, 1, 1, nullptr },
+			{ TEXT("AllMemoryBarrierWithGroupSync, uniform"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tAllMemoryBarrierWithGroupSync();\n\tOut[Index] = Shared[63 - Index];\n}\n"),
+				TEXT("MainCS"), SF_Compute, false, 0, 1, nullptr },
+			{ TEXT("GroupMemoryBarrier, non-uniform"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tif (Out[0] > Index) { GroupMemoryBarrier(); }\n\tOut[Index] = Shared[63 - Index];\n}\n"),
+				TEXT("MainCS"), SF_Compute, true, 1, 0, TEXT("memory-only barrier(s) written with group sync (WGSL allows barriers only in uniform control flow)") },
+			{ TEXT("DeviceMemoryBarrier, non-uniform"),
+				TEXT("RWStructuredBuffer<uint> Out;\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tOut[Index] = Index;\n\tif (Out[0] > Index) { DeviceMemoryBarrier(); }\n\tOut[63 - Index] += 1;\n}\n"),
+				TEXT("MainCS"), SF_Compute, true, 1, 1, TEXT("memory-only barrier(s) written with group sync (WGSL allows barriers only in uniform control flow)") },
+			{ TEXT("L1 (known limit): GroupMemoryBarrier after a loop whose exit reads a read-write buffer"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tuint Spin = 0;\n\twhile (Out[0] == 0) { Spin++; }\n\tGroupMemoryBarrier();\n\tOut[Index + 1] = Shared[63 - Index] + Spin;\n}\n"),
+				TEXT("MainCS"), SF_Compute, false, 1, 0, nullptr },
+			{ TEXT("L2: GroupMemoryBarrier inside a loop whose exit reads a read-write buffer"),
+				TEXT("RWStructuredBuffer<uint> Out;\ngroupshared uint Shared[64];\n[numthreads(64, 1, 1)]\nvoid MainCS(uint Index : SV_GroupIndex)\n{\n\tShared[Index] = Index;\n\tuint Spin = 0;\n\twhile (Out[0] == 0) { GroupMemoryBarrier(); Spin++; }\n\tOut[Index + 1] = Shared[63 - Index] + Spin;\n}\n"),
+				TEXT("MainCS"), SF_Compute, true, 1, 0, TEXT("memory-only barrier(s) written with group sync (WGSL allows barriers only in uniform control flow)") },
+			{ TEXT("DeviceMemoryBarrier in a pixel shader"),
+				TEXT("RWStructuredBuffer<uint> Out;\nfloat4 MainPS(float4 Position : SV_Position) : SV_Target0\n{\n\tOut[uint(Position.x)] = 1;\n\tDeviceMemoryBarrier();\n\tOut[uint(Position.y)] += 1;\n\treturn 1;\n}\n"),
+				TEXT("MainPS"), SF_Pixel, true, 0, 0, TEXT("OpMemoryBarrier") },
+		};
+		auto IsBarrierNote = [](const FShaderCompilerError& Error, const TCHAR* What)
+		{
+			return Error.StrippedErrorMessage.StartsWith(TEXT("warning: WGSL: ")) && Error.StrippedErrorMessage.Contains(What);
+		};
+		for (const FCompileCase& Case : Cases)
+		{
+			for (const FName Format : { NAME_SF_WEBGPU_ES3_1, NAME_SF_WEBGPU_SM5 })
+			{
+				FShaderCompilerInput Input;
+				Input.ShaderFormat = Format;
+				Input.Target.Frequency = Case.Frequency;
+				Input.EntryPointName = Case.Entry;
+				Input.VirtualSourceFilePath = TEXT("/Engine/Private/WGSLBarrierTest.usf");
+				FShaderCompilerOutput Output;
+				WGSL::FSweepInfo Sweep;
+				WGSL::GTintUnavailable = false;
+				const int32 Bytes = CompileWGSLShaderFrom(Input, Case.Source, Output, Sweep);
+				FString Messages;
+				for (const FShaderCompilerError& Error : Output.Errors)
+				{
+					Messages += Error.StrippedErrorMessage + TEXT(" | ");
+				}
+				const FString Where = FString::Printf(TEXT("%s, %s (messages: %s)"), Case.What, *Format.ToString(), *Messages);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: compiles"), *Where), Output.bSucceeded);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: %s"), *Where, Case.bStub ? TEXT("a stub") : TEXT("translated")), Sweep.Why.IsEmpty() != Case.bStub && (Bytes > 0) != Case.bStub);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: sweep counts %d / %d"), *Where, Sweep.MemoryBarriers, Sweep.DeviceScopeBarriers),
+					Sweep.MemoryBarriers == Case.MemoryBarriers && Sweep.DeviceScopeBarriers == Case.DeviceScopeBarriers);
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: logs its messages exactly when a device scope was narrowed"), *Where),
+					Output.bForceLogDiagnosticMessages == (Case.DeviceScopeBarriers > 0));
+				const bool bMemoryNote = Output.Errors.ContainsByPredicate([&IsBarrierNote](const FShaderCompilerError& Error) { return IsBarrierNote(Error, TEXT("memory barrier(s) without group sync")); });
+				const bool bDeviceNote = Output.Errors.ContainsByPredicate([&IsBarrierNote](const FShaderCompilerError& Error) { return IsBarrierNote(Error, TEXT("device-scope barrier(s)")); });
+				CHECK_MESSAGE(FString::Printf(TEXT("%s: the barrier notes only on a translated module"), *Where),
+					bMemoryNote == (!Case.bStub && Case.MemoryBarriers > 0) && bDeviceNote == (!Case.bStub && Case.DeviceScopeBarriers > 0));
+				if (bDeviceNote)
+				{
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the device-scope note names the shader"), *Where),
+						Output.Errors.ContainsByPredicate([](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.Contains(TEXT("/Engine/Private/WGSLBarrierTest.usf|MainCS: ")); }));
+				}
+				if (Case.bStub)
+				{
+					const FShaderCompilerError* First = Output.Errors.FindByPredicate([](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.StartsWith(TEXT("warning: WGSL stub (")); });
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the stub's first line names the cause (%s)"), *Where, Case.StubLine), First && First->StrippedErrorMessage.Contains(Case.StubLine));
+					// FinishWGSLStub keeps the first 300 characters
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the cooked stub line keeps the translator's text"), *Where),
+						Case.MemoryBarriers == 0 || (First && First->StrippedErrorMessage.Left(300).Contains(TEXT("must only be called from uniform control flow"))));
+				}
+				else
+				{
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the WGSL has the barrier"), *Where),
+						Sweep.Wgsl.Contains(TEXT("workgroupBarrier()")) || Sweep.Wgsl.Contains(TEXT("storageBarrier()")));
+				}
+			}
+		}
+	}
 }
 
 #endif // WITH_TESTS
