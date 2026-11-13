@@ -1638,12 +1638,6 @@ void FVulkanDevice::InitGPU()
 
 	PipelineStateCache->InitAndLoad(CacheFilenames);
 
-	if (RHISupportsRayTracing(GMaxRHIShaderPlatform) && GetOptionalExtensions().HasRaytracingExtensions())
-	{
-		check(RayTracingCompactionRequestHandler == nullptr);
-		RayTracingCompactionRequestHandler = new FVulkanRayTracingCompactionRequestHandler(*this);
-	}
-
 	UE_LOGF(LogVulkanRHI, Display, "Vulkan Graphic Pipeline Libraries are %s. (FastLink=%s)", 
 		SupportsGraphicPipelineLibraries() ? "ENABLED" : "DISABLED",
 		GetOptionalExtensionProperties().GraphicsPipelineLibraryProperties.graphicsPipelineLibraryFastLinking ? "TRUE" : "FALSE");

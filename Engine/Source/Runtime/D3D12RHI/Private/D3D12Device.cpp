@@ -199,11 +199,6 @@ FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 
 FD3D12Device::~FD3D12Device()
 {
-#if D3D12_RHI_RAYTRACING
-	delete RayTracingCompactionRequestHandler;
-	RayTracingCompactionRequestHandler = nullptr;
-#endif
-
 	DestroyExplicitDescriptorCache(); // #dxr_todo UE-72158: unify RT descriptor cache with main FD3D12DescriptorCache
 
 	// Cleanup the allocator near the end, as some resources may be returned to the allocator or references are shared by multiple GPUs
@@ -446,8 +441,6 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 #if D3D12_RHI_RAYTRACING
 	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 	{
-		check(RayTracingCompactionRequestHandler == nullptr);
-		RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
 		for (FD3D12Queue& Queue : Queues)
 		{
 			const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);

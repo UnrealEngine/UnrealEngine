@@ -523,15 +523,6 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 			{
 				Device->GetDefaultBufferAllocator().BeginFrame(Contexts);
 				Device->GetTextureAllocator().BeginFrame(Contexts);
-
-			#if D3D12_RHI_RAYTRACING
-				// @todo dev-pr - explicit use of graphics context - nothing is synchronizing async compute - needs refactor
-				FD3D12RayTracingCompactionRequestHandler* const RayTracingCompactionRequestHandler = Device->GetRayTracingCompactionRequestHandler();
-				if (RayTracingCompactionRequestHandler)
-				{
-					RayTracingCompactionRequestHandler->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
-				}
-			#endif
 			}
 		}
 	});

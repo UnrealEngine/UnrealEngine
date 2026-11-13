@@ -22,8 +22,8 @@ enum class ERayTracingTestbedRequirements : uint8
 
 	OpacityMicromaps = 1 << 1,
 
-	// Compaction by FRayTracingGeometryManager, which is read-only and set at startup (r.RayTracing.Compaction.Explicit)
-	ExplicitCompaction = 1 << 2,
+	// Compaction by FRayTracingGeometryManager (see FRayTracingGeometryManager::IsCompactionEnabled)
+	ManagerCompaction = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ERayTracingTestbedRequirements)
 
@@ -55,9 +55,9 @@ public:
 		}
 
 #if RHI_RAYTRACING
-		if (EnumHasAnyFlags(Requirements, ERayTracingTestbedRequirements::ExplicitCompaction) && (!FRayTracingGeometryManager::IsExplicitCompactionEnabled() || !IsRayTracingEnabled()))
+		if (EnumHasAnyFlags(Requirements, ERayTracingTestbedRequirements::ManagerCompaction) && (!FRayTracingGeometryManager::IsCompactionEnabled() || !IsRayTracingEnabled()))
 		{
-			return SkipTest(TEXT("Requires ray tracing to be enabled and r.RayTracing.Compaction.Explicit=1 (read-only, set at startup)."), OutReason, OutWarn);
+			return SkipTest(TEXT("Requires ray tracing to be enabled and compaction by the Ray Tracing Geometry Manager (not available in commandlets)."), OutReason, OutWarn);
 		}
 #endif // RHI_RAYTRACING
 
@@ -84,7 +84,7 @@ private:
 using FRayTracingTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::None>;
 using FRayTracingCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction>;
 using FRayTracingOpacityMicromapTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::OpacityMicromaps>;
-using FRayTracingManagerCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction | ERayTracingTestbedRequirements::ExplicitCompaction>;
+using FRayTracingManagerCompactionTestbedBase = TRayTracingTestbedBase<ERayTracingTestbedRequirements::Compaction | ERayTracingTestbedRequirements::ManagerCompaction>;
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

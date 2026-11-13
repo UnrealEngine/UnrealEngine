@@ -65,15 +65,7 @@ static int32 GD3D12RayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarD3D12RayTracingAllowCompaction(
 	TEXT("r.D3D12.RayTracing.AllowCompaction"),
 	GD3D12RayTracingAllowCompaction,
-	TEXT("Whether to automatically perform compaction for static acceleration structures to save GPU memory. (default = 1)\n"),
-	ECVF_ReadOnly
-);
-
-static int32 GD3D12RayTracingMaxBatchedCompaction = 64;
-static FAutoConsoleVariableRef CVarD3D12RayTracingMaxBatchedCompaction(
-	TEXT("r.D3D12.RayTracing.MaxBatchedCompaction"),
-	GD3D12RayTracingMaxBatchedCompaction,
-	TEXT("Maximum of amount of compaction requests and rebuilds per frame. (default = 64)\n"),
+	TEXT("Whether acceleration structures can be compacted to save GPU memory. (default = 1)\n"),
 	ECVF_ReadOnly
 );
 
@@ -813,166 +805,6 @@ static FD3D12ShaderIdentifier GetShaderIdentifier(ID3D12StateObject* StateObject
 
 	return GetShaderIdentifier(PipelineProperties, ExportName);
 }
-
-FD3D12RayTracingCompactionRequestHandler::FD3D12RayTracingCompactionRequestHandler(FD3D12Device* Device)
-	: FD3D12DeviceChild(Device)
-{
-	const size_t BufferSize = GD3D12RayTracingMaxBatchedCompaction * sizeof(uint64);
-
-	const D3D12_RESOURCE_DESC ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(BufferSize, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-
-	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::Create(TEXT("PostBuildInfoBuffer"), BufferSize, 0, BUF_UnorderedAccess | BUF_SourceCopy)
-		.SetInitialState(ERHIAccess::UAVCompute)
-		.SetGPUMask(FRHIGPUMask::FromIndex(GetParentDevice()->GetGPUIndex()));
-
-	PostBuildInfoBuffer = GetParentDevice()->GetParentAdapter()->CreateRHIBuffer(
-		ResourceDesc,
-		8,
-		CreateDesc,
-		ED3D12ResourceStateMode::MultiState,
-		ED3D12Access::UAVCompute
-	);
-	SetD3D12ResourceName(PostBuildInfoBuffer->GetResource(), TEXT("PostBuildInfoBuffer"));
-
-	PostBuildInfoStagingBuffer = RHICreateStagingBuffer();
-}
-
-void FD3D12RayTracingCompactionRequestHandler::RequestCompact(FD3D12RayTracingGeometry* InRTGeometry)
-{
-	uint32 GPUIndex = GetParentDevice()->GetGPUIndex();
-	check(InRTGeometry->PerGPUData[GPUIndex].AccelerationStructureBuffer);
-	ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(InRTGeometry->Initializer);
-	check(EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction) &&
-		EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::FastTrace) &&
-		!EnumHasAnyFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate));
-
-	FScopeLock Lock(&CS);
-	PendingRequests.Add(InRTGeometry);
-}
-
-bool FD3D12RayTracingCompactionRequestHandler::ReleaseRequest(FD3D12RayTracingGeometry* InRTGeometry)
-{
-	FScopeLock Lock(&CS);
-
-	// Remove from pending list, not found then try active requests
-	if (PendingRequests.Remove(InRTGeometry) <= 0)
-	{
-		// If currently enqueued, then clear pointer to not handle the compaction request anymore			
-		for (int32 BLASIndex = 0; BLASIndex < ActiveBLASGPUAddresses.Num(); ++BLASIndex)
-		{
-			if (ActiveRequests[BLASIndex] == InRTGeometry)
-			{
-				ActiveRequests[BLASIndex] = nullptr;
-				return true;
-			}
-		}
-
-		return false;
-	}
-	else
-	{
-		return true;
-	}
-}
-
-void FD3D12RayTracingCompactionRequestHandler::Update(FD3D12CommandContext& Context)
-{
-	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/Compaction"));
-	FScopeLock Lock(&CS);
-
-	// process previous build request data retrieval
-	uint32 GPUIndex = GetParentDevice()->GetGPUIndex();
-
-	if (ActiveBLASGPUAddresses.Num() > 0)
-	{
-		// Ensure that our builds & copies have finished on GPU when enqueued - if still busy then wait until done
-		if (PostBuildInfoBufferReadbackSyncPoint && !PostBuildInfoBufferReadbackSyncPoint->IsComplete())
-		{
-			return;
-		}
-
-		// Readback the sizes from the readback buffer and schedule new builds ops on the RTGeometry objects
-		uint64* SizesAfterCompaction = (uint64*)PostBuildInfoStagingBuffer->Lock(0, ActiveBLASGPUAddresses.Num() * sizeof(uint64));
-		for (int32 BLASIndex = 0; BLASIndex < ActiveBLASGPUAddresses.Num(); ++BLASIndex)
-		{
-			if (ActiveRequests[BLASIndex] != nullptr)
-			{
-				ActiveRequests[BLASIndex]->CompactAccelerationStructure(Context, GPUIndex, SizesAfterCompaction[BLASIndex]);
-			}
-		}
-		PostBuildInfoStagingBuffer->Unlock();
-
-		// reset working values
-		PostBuildInfoBufferReadbackSyncPoint = nullptr;
-		ActiveRequests.Empty(ActiveRequests.Num());
-		ActiveBLASGPUAddresses.Empty(ActiveBLASGPUAddresses.Num());
-	}
-
-	// build a new set of build requests to extract the build data	
-	for (FD3D12RayTracingGeometry* RTGeometry : PendingRequests)
-	{
-		ActiveRequests.Add(RTGeometry);
-
-		FD3D12ResourceLocation& ResourceLocation = RTGeometry->PerGPUData[GPUIndex].AccelerationStructureBuffer.GetReference()->ResourceLocation;
-		ActiveBLASGPUAddresses.Add(ResourceLocation.GetGPUVirtualAddress());
-
-		Context.UpdateResidency(ResourceLocation.GetResource());
-
-		// enqueued enough requests for this update round
-		if (ActiveRequests.Num() >= GD3D12RayTracingMaxBatchedCompaction)
-		{
-			break;
-		}
-	}
-
-	// Do we have requests?
-	if (ActiveRequests.Num() > 0)
-	{
-		// clear out all of the pending requests, don't allow the array to shrink
-		PendingRequests.RemoveAt(0, ActiveRequests.Num(), EAllowShrinking::No);
-
-		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC PostBuildInfoDesc = {};
-		PostBuildInfoDesc.DestBuffer = PostBuildInfoBuffer->ResourceLocation.GetGPUVirtualAddress();
-		PostBuildInfoDesc.InfoType = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE;
-
-		//PostBuildInfoBuffer enters in D3D12_RESOURCE_STATE_UNORDERED_ACCESS
-		//Context.TransitionResource(PostBuildInfoBuffer->GetResource(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, 0);
-
-		// @TODO - Might do better if we had a way to say "BVHPostBuildInfoRead"
-		// Force UAV barrier to make sure all previous builds ops are finished
-		Context.AddGlobalBarrier(
-			ED3D12Access::BVHWrite,
-			ED3D12Access::BVHRead);
-
-		Context.UpdateResidency(PostBuildInfoBuffer->GetResource());
-
-		// Must flush barriers before making a direct call to a D3D API
-		Context.FlushResourceBarriers();
-
-		// Emit the RT post build info from the selected requests
-		Context.RayTracingCommandList()->EmitRaytracingAccelerationStructurePostbuildInfo(&PostBuildInfoDesc, ActiveBLASGPUAddresses.Num(), ActiveBLASGPUAddresses.GetData());
-
-		// Transition to copy source and perform the copy to readback
-		Context.AddBarrier(
-			PostBuildInfoBuffer->GetResource(),
-			ED3D12Access::UAVCompute,
-			ED3D12Access::CopySrc,
-			0);
-
-		Context.RHICopyToStagingBuffer(PostBuildInfoBuffer, PostBuildInfoStagingBuffer, 0, sizeof(uint64) * ActiveBLASGPUAddresses.Num());
-
-		Context.AddBarrier(
-			PostBuildInfoBuffer->GetResource(),
-			ED3D12Access::CopySrc,
-			ED3D12Access::UAVCompute,
-			0);
-
-		// Update the sync point
-		PostBuildInfoBufferReadbackSyncPoint = Context.GetContextSyncPoint();
-	}
-}
-
 
 // Cache for ray tracing pipeline collection objects, containing single shaders that can be linked into full pipelines.
 class FD3D12RayTracingPipelineCache : FD3D12AdapterChild
@@ -4234,8 +4066,6 @@ void FD3D12RayTracingGeometry::TakeOwnership(FD3D12RayTracingGeometry& Other)
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& OtherGPUState = Other.PerGPUData[GPUIndex];
-		checkf(!OtherGPUState.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.DebugName.ToString());
-
 		PerGPUData[GPUIndex].AccelerationStructureBuffer = MoveTemp(OtherGPUState.AccelerationStructureBuffer);
 		PerGPUData[GPUIndex].bIsAccelerationStructureDirty = OtherGPUState.bIsAccelerationStructureDirty;
 	}
@@ -4268,20 +4098,6 @@ void FD3D12RayTracingGeometry::TakeOwnership(FD3D12RayTracingGeometry& Other)
 
 void FD3D12RayTracingGeometry::ReleaseOwnership()
 {
-	// Remove compaction request if still pending
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
-	{
-		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
-		if (PerGPUState.bHasPendingCompactionRequests)
-		{
-			check(PerGPUState.AccelerationStructureBuffer);
-			FD3D12Device* Device = PerGPUState.AccelerationStructureBuffer.GetReference()->GetParentDevice();
-			bool bRequestFound = Device->GetRayTracingCompactionRequestHandler()->ReleaseRequest(this);
-			check(bRequestFound);
-			PerGPUState.bHasPendingCompactionRequests = false;
-		}
-	}
-
 	// Unregister as dependent resource on vertex and index buffers & clear the SRVs
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
@@ -5005,58 +4821,6 @@ void FD3D12RayTracingGeometry::CreateLocalGeometryDescOmm(
 
 #endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
-static bool ShouldCompactAfterBuild(ERayTracingAccelerationStructureFlags BuildFlags)
-{
-	return EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction | ERayTracingAccelerationStructureFlags::FastTrace)
-		&& !EnumHasAnyFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate);
-}
-
-void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext& CommandContext, uint32 InGPUIndex, uint64 InSizeAfterCompaction)
-{
-	LLM_SCOPE_BYNAME(TEXT("FD3D12RT/CompactBLAS"));
-
-	FPerGPUState& PerGPUState = PerGPUData[InGPUIndex];
-
-	// Should have a pending request
-	check(PerGPUState.bHasPendingCompactionRequests);
-	PerGPUState.bHasPendingCompactionRequests = false;
-
-	ensureMsgf(InSizeAfterCompaction > 0, TEXT("Compacted acceleration structure size is expected to be non-zero. This error suggests that GPU readback synchronization is broken."));
-	if (InSizeAfterCompaction == 0)
-	{
-		return;
-	}
-
-	DecrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
-
-	UnregisterD3D12RayTracingGeometry(this);
-
-	// Move old AS into this temporary variable which gets released when this function returns
-	TRefCountPtr<FD3D12Buffer> OldAccelerationStructure = PerGPUState.AccelerationStructureBuffer;
-
-	PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(CommandContext.GetParentAdapter(), InGPUIndex, InSizeAfterCompaction, ERayTracingBufferType::AccelerationStructure, DebugName);
-	PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
-
-	IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
-
-	CommandContext.UpdateResidency(OldAccelerationStructure->GetResource());
-	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
-
-	CommandContext.RayTracingCommandList()->CopyRaytracingAccelerationStructure(
-		PerGPUState.AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress(),
-		OldAccelerationStructure->ResourceLocation.GetGPUVirtualAddress(),
-		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT
-	);
-
-	AccelerationStructureCompactedSize = InSizeAfterCompaction;
-
-	RegisterD3D12RayTracingGeometry(this);
-
-#if ENABLE_RESIDENCY_MANAGEMENT
-	++ResourceGeneration;
-#endif
-}
-
 FD3D12RayTracingScene::FD3D12RayTracingScene(FD3D12Adapter* Adapter, FRayTracingSceneInitializer InInitializer)
 	: FD3D12AdapterChild(Adapter), Initializer(MoveTemp(InInitializer))
 {
@@ -5690,14 +5454,6 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 
 		if (Geometry->IsDirty(GPUIndex))
 		{
-			// Geometries with a compacted size output are compacted by the caller (RHICopyAccelerationStructures), not by the RHI.
-			ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
-			if (ShouldCompactAfterBuild(GeometryBuildFlags) && P.CompactedSizeOutputBuffer == nullptr)
-			{
-				GetParentDevice()->GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
-				Geometry->PerGPUData[GPUIndex].bHasPendingCompactionRequests = true;
-			}
-
 			Geometry->SetDirty(GetGPUMask(), false);
 		}
 	}

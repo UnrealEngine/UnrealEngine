@@ -21,10 +21,6 @@
 
 class FMetalDevice;
 
-#if METAL_RHI_RAYTRACING
-class FMetalRayTracingCompactionRequestHandler;
-#endif // METAL_RHI_RAYTRACING
-
 struct FMetalDeferredDeleteObject
 {
 	typedef TVariant<FMetalBufferPtr,

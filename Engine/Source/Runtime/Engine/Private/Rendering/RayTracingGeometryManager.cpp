@@ -192,21 +192,11 @@ static FAutoConsoleCommand CmdDumpUnreferencedAlwaysResidentGeometries(
 	ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
-// Read-only: until the RHI compaction handlers are removed, a geometry must not be built both with and without a compacted size output,
-// since a compaction the RHI queued for an earlier build could then compact a later build in place with the earlier size.
-static int32 GRayTracingCompactionExplicit = 1;
-static FAutoConsoleVariableRef CVarRayTracingCompactionExplicit(
-	TEXT("r.RayTracing.Compaction.Explicit"),
-	GRayTracingCompactionExplicit,
-	TEXT("Whether the Ray Tracing Geometry Manager compacts acceleration structures after they are built, instead of the RHI (default 1)."),
-	ECVF_ReadOnly
-);
-
 static int32 GRayTracingCompactionMaxPerFrame = 64;
 static FAutoConsoleVariableRef CVarRayTracingCompactionMaxPerFrame(
 	TEXT("r.RayTracing.Compaction.MaxPerFrame"),
 	GRayTracingCompactionMaxPerFrame,
-	TEXT("Maximum number of ray tracing geometries compacted per frame when r.RayTracing.Compaction.Explicit is enabled."),
+	TEXT("Maximum number of ray tracing geometries compacted per frame by the Ray Tracing Geometry Manager."),
 	ECVF_RenderThreadSafe
 );
 
@@ -214,7 +204,7 @@ static int32 GRayTracingCompactionMaxMBPerFrame = 0;
 static FAutoConsoleVariableRef CVarRayTracingCompactionMaxMBPerFrame(
 	TEXT("r.RayTracing.Compaction.MaxMBPerFrame"),
 	GRayTracingCompactionMaxMBPerFrame,
-	TEXT("Maximum size of the compacted acceleration structures allocated per frame when r.RayTracing.Compaction.Explicit is enabled (0 = no limit, default).\n")
+	TEXT("Maximum size of the compacted acceleration structures allocated per frame by the Ray Tracing Geometry Manager (0 = no limit, default).\n")
 	TEXT("Limits the peak memory, since the uncompacted acceleration structures are only released once the GPU is done with them."),
 	ECVF_RenderThreadSafe
 );
@@ -1005,11 +995,10 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 	ModifiedGroups.Add(Handle);
 }
 
-bool FRayTracingGeometryManager::IsExplicitCompactionEnabled()
+bool FRayTracingGeometryManager::IsCompactionEnabled()
 {
-	// Commandlets never tick the manager, so size readbacks would pile up. They keep using the RHI compaction.
-	return GRayTracingCompactionExplicit != 0
-		&& GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction
+	// Commandlets never tick the manager, so size readbacks would pile up. Their acceleration structures aren't compacted.
+	return GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction
 		&& !IsRunningCommandlet();
 }
 
@@ -1042,7 +1031,7 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(RayTracing::FGeometry
 			{
 				RegisteredGeometry.Size = RHICalcRayTracingGeometrySize(GeometryInitializer).ResultSize;
 
-				if (RHIIsRayTracingGeometryCompactable(GeometryInitializer))
+				if (IsCompactionEnabled() && RHIIsRayTracingGeometryCompactable(GeometryInitializer))
 				{
 					RegisteredGeometry.Size = uint32(RegisteredGeometry.Size * GRayTracingApproximateCompactionRatio);
 				}
@@ -1268,7 +1257,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 void FRayTracingGeometryManager::ProcessCompaction(FRHICommandList& RHICmdList)
 {
-	if (!IsExplicitCompactionEnabled() || !IsRayTracingEnabled())
+	if (!IsCompactionEnabled() || !IsRayTracingEnabled())
 	{
 		// When ray tracing is disabled all geometries are evicted, so none of the sizes in flight can be used anymore.
 		// Batches in flight aren't reused: the GPU may still write their buffers.
@@ -1515,7 +1504,7 @@ void FRayTracingGeometryManager::FlushCompactionForTest(FRHICommandListImmediate
 
 	FScopeLock ScopeLock(&MainCS);
 
-	if (!IsExplicitCompactionEnabled())
+	if (!IsCompactionEnabled())
 	{
 		return;
 	}
@@ -2504,7 +2493,7 @@ bool FRayTracingGeometryManager::IsCompactionCandidate(const FBuildRequest& InBu
 {
 	const FRayTracingGeometry& Geometry = *InBuildRequest.Owner;
 
-	return IsExplicitCompactionEnabled()
+	return IsCompactionEnabled()
 		&& InBuildRequest.BuildMode == EAccelerationStructureBuildMode::Build
 		&& !RegisteredGeometry.bCompacted
 		&& RHIIsRayTracingGeometryCompactable(Geometry.GetInitializer());

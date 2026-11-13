@@ -26,7 +26,6 @@ class FVulkanGeneratedCommandsManager;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
-class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
 struct FVulkanParallelRenderPassInfo;
 class FVulkanFenceManager;
@@ -449,11 +448,6 @@ public:
 		return PhysicalDeviceProperties.GetSubgroup();
 	}
 
-	FVulkanRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler()
-	{
-		return RayTracingCompactionRequestHandler; 
-	}
-
 	FVulkanRayTracingPipelineLibraryCache* GetRayTracingPipelineLibraryCache()
 	{
 		return RayTracingPipelineLibraryCache;
@@ -766,7 +760,6 @@ private:
 	TArray<VkPhysicalDeviceFragmentShadingRateKHR> FragmentShadingRates;
 	TStaticArray<VkExtent2D, (EVRSShadingRate::VRSSR_Last+1)> FragmentSizeMap;
 
-	FVulkanRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler = nullptr;
 	FVulkanRayTracingPipelineLibraryCache* RayTracingPipelineLibraryCache = nullptr;
 
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;

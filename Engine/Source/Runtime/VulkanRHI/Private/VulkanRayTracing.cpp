@@ -17,15 +17,7 @@ static int32 GVulkanRayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarVulkanRayTracingAllowCompaction(
 	TEXT("r.Vulkan.RayTracing.AllowCompaction"),
 	GVulkanRayTracingAllowCompaction,
-	TEXT("Whether to automatically perform compaction for static acceleration structures to save GPU memory. (default = 1)\n"),
-	ECVF_ReadOnly
-);
-
-static int32 GVulkanRayTracingMaxBatchedCompaction = 64;
-static FAutoConsoleVariableRef CVarVulkanRayTracingMaxBatchedCompaction(
-	TEXT("r.Vulkan.RayTracing.MaxBatchedCompaction"),
-	GVulkanRayTracingMaxBatchedCompaction,
-	TEXT("Maximum of amount of compaction requests and rebuilds per frame. (default = 64)\n"),
+	TEXT("Whether acceleration structures can be compacted to save GPU memory. (default = 1)\n"),
 	ECVF_ReadOnly
 );
 
@@ -123,12 +115,6 @@ static void AddAccelerationStructureBuildBarrier(VkCommandBuffer CommandBuffer)
     VkPipelineStageFlags dstStage = VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     
 	VulkanRHI::vkCmdPipelineBarrier(CommandBuffer, srcStage, dstStage, 0, 1, &Barrier, 0, nullptr, 0, nullptr);
-}
-
-static bool ShouldCompactAfterBuild(ERayTracingAccelerationStructureFlags BuildFlags)
-{
-	return EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction | ERayTracingAccelerationStructureFlags::FastTrace)
-		&& !EnumHasAnyFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate);
 }
 
 static VkBuildAccelerationStructureFlagBitsKHR TranslateRayTracingAccelerationStructureFlags(ERayTracingAccelerationStructureFlags Flags)
@@ -421,7 +407,6 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 			TEXT("Ray tracing geometry '%s': ResultSizeOverride (%llu) must not exceed the build size (%llu)."), *DebugName.ToString(), Initializer.ResultSizeOverride, SizeInfo.ResultSize);
 
 		AccelerationStructureSize = Initializer.ResultSizeOverride;
-		AccelerationStructureCompactedSize = Initializer.ResultSizeOverride;
 	}
 
 	FString DebugNameString = Initializer.DebugName.ToString();
@@ -474,15 +459,12 @@ void FVulkanRayTracingGeometry::TakeOwnership(FVulkanRayTracingGeometry& Other)
 	// Clean up any resource this geometry already owns
 	ReleaseOwnership();
 
-	checkf(!Other.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.DebugName.ToString());
-
 	// Transfer ownership of Other's resources to this instance
 	Handle = Other.Handle;
 	Other.Handle = VK_NULL_HANDLE;
 
 	Address = Other.Address;
 	AccelerationStructureBuffer = MoveTemp(Other.AccelerationStructureBuffer);
-	AccelerationStructureCompactedSize = Other.AccelerationStructureCompactedSize;
 	SizeInfo = Other.SizeInfo;
 
 	// Like buffers, this geometry keeps its own names
@@ -500,7 +482,6 @@ void FVulkanRayTracingGeometry::TakeOwnership(FVulkanRayTracingGeometry& Other)
 
 void FVulkanRayTracingGeometry::ReleaseOwnership()
 {
-	RemoveCompactionRequest();
 	ReleaseBindlessHandles();
 	HitGroupSystemParameters.Reset();
 
@@ -528,83 +509,10 @@ void FVulkanRayTracingGeometry::ReleaseOwnership()
 
 	AccelerationStructureBuffer.SafeRelease();
 	Address = 0;
-	AccelerationStructureCompactedSize = 0;
 
 	Initializer = FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName);
 	SizeInfo = {};
 }
-
-void FVulkanRayTracingGeometry::RemoveCompactionRequest()
-{
-	if (bHasPendingCompactionRequests)
-	{
-		check(AccelerationStructureBuffer);
-		bool bRequestFound = Device->GetRayTracingCompactionRequestHandler()->ReleaseRequest(this);
-		check(bRequestFound);
-		bHasPendingCompactionRequests = false;
-	}
-}
-
-void FVulkanRayTracingGeometry::CompactAccelerationStructure(FVulkanCommandBuffer& CmdBuffer, uint64 InSizeAfterCompaction)
-{
-	check(bHasPendingCompactionRequests);
-	bHasPendingCompactionRequests = false;
-
-	ensureMsgf(InSizeAfterCompaction > 0, TEXT("Compacted acceleration structure size is expected to be non-zero. This error suggests that GPU readback synchronization is broken."));
-	if (InSizeAfterCompaction == 0)
-	{
-		return;
-	}
-
-	DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingBLASMemory, AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingStaticBLASMemory, AccelerationStructureBuffer->GetSize());
-
-	// Move old AS into this temporary variable which gets released when this function returns	
-	TRefCountPtr<FVulkanBuffer> OldAccelerationStructure = AccelerationStructureBuffer;
-	VkAccelerationStructureKHR OldHandle = Handle;
-
-	const FString DebugNameString = Initializer.DebugName.ToString();
-	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::Create(*DebugNameString, InSizeAfterCompaction, 0, BUF_AccelerationStructure)
-		.SetInitialState(ERHIAccess::BVHWrite);
-
-	AccelerationStructureBuffer = new FVulkanBuffer(*Device, CreateDesc);
-
-	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingBLASMemory, AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_VulkanRayTracingStaticBLASMemory, AccelerationStructureBuffer->GetSize());
-
-	VkDevice NativeDevice = Device->GetHandle();
-
-	VkAccelerationStructureCreateInfoKHR CreateInfo;
-	ZeroVulkanStruct(CreateInfo, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR);
-	CreateInfo.buffer = AccelerationStructureBuffer->GetHandle();
-	CreateInfo.offset = AccelerationStructureBuffer->GetOffset();
-	CreateInfo.size = InSizeAfterCompaction;
-	CreateInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAccelerationStructureKHR(NativeDevice, &CreateInfo, VULKAN_CPU_ALLOCATOR, &Handle));
-	VULKAN_SET_DEBUG_NAME(*Device, VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, Handle, TEXT("%s (compact)"), *DebugName.ToString());
-	VkAccelerationStructureDeviceAddressInfoKHR DeviceAddressInfo;
-	ZeroVulkanStruct(DeviceAddressInfo, VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR);
-	DeviceAddressInfo.accelerationStructure = Handle;
-	Address = VulkanDynamicAPI::vkGetAccelerationStructureDeviceAddressKHR(NativeDevice, &DeviceAddressInfo);
-
-	// Add a barrier to make sure acceleration structure are synchronized correctly for the copy command.
-	AddAccelerationStructureBuildBarrier(CmdBuffer.GetHandle());
-
-	VkCopyAccelerationStructureInfoKHR CopyInfo;
-	ZeroVulkanStruct(CopyInfo, VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR);
-	CopyInfo.src = OldHandle;
-	CopyInfo.dst = Handle;
-	CopyInfo.mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
-	VulkanDynamicAPI::vkCmdCopyAccelerationStructureKHR(CmdBuffer.GetHandle(), &CopyInfo);
-
-	AccelerationStructureCompactedSize = InSizeAfterCompaction;
-
-	Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, OldHandle);
-}
-
 
 void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 {
@@ -1369,20 +1277,11 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 
 		if (P.CompactedSizeOutputBuffer)
 		{
-			// Geometries with a compacted size output are compacted by the caller (RHICopyAccelerationStructures), not by the RHI.
 			checkf(P.BuildMode == EAccelerationStructureBuildMode::Build && RHIIsRayTracingGeometryCompactable(Geometry->Initializer),
 				TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires a full build of a geometry eligible for compaction."), *Geometry->DebugName.ToString());
 			checkf(IsAligned(P.CompactedSizeOutputOffset, sizeof(uint64)), TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset must be 8-byte aligned."), *Geometry->DebugName.ToString());
 
 			CompactedSizeQueryHandles.Add(Geometry->Handle);
-			continue;
-		}
-
-		ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
-		if (ShouldCompactAfterBuild(GeometryBuildFlags))
-		{
-			Device.GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
-			Geometry->bHasPendingCompactionRequests = true;
 		}
 	}
 
@@ -1962,182 +1861,6 @@ const TArray<uint8>& FVulkanRayTracingPipelineState::GetShaderHandles(EShaderFre
 {
 	return GetShaderData(Frequency).ShaderHandles;
 }
-
-FVulkanRayTracingCompactedSizeQueryPool::FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries)
-	: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
-{
-	QueryOutput.SetNumZeroed(InMaxQueries);
-	if (bIsDirty)
-	{
-		VulkanRHI::vkResetQueryPoolEXT(InDevice.GetHandle(), QueryPool, 0, MaxQueries);
-	}
-}
-
-void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext& CommandContext)
-{
-	SyncPoint = CommandContext.GetContextSyncPoint();
-}
-
-void FVulkanRayTracingCompactedSizeQueryPool::Reset()
-{
-	VulkanRHI::vkResetQueryPoolEXT(Device.GetHandle(), QueryPool, 0, MaxQueries);
-	SyncPoint = nullptr;
-	check(QueryOutput.Num() == MaxQueries);
-	FMemory::Memzero(QueryOutput.GetData(), MaxQueries * sizeof(uint64));
-}
-
-bool FVulkanRayTracingCompactedSizeQueryPool::TryGetResults(uint32 NumResults)
-{
-	if (!SyncPoint.IsValid() || !SyncPoint->IsComplete())
-	{
-		return false;
-	}
-
-	VkResult Result = VulkanRHI::vkGetQueryPoolResults(Device.GetHandle(), QueryPool, 0, NumResults, NumResults * sizeof(uint64), QueryOutput.GetData(), sizeof(uint64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-	if (Result == VK_SUCCESS)
-	{
-		return true;
-	}
-	return false;
-}
-
-FVulkanRayTracingCompactionRequestHandler::FVulkanRayTracingCompactionRequestHandler(FVulkanDevice& InDevice)
-	: Device(InDevice)
-{
-	QueryPool = new FVulkanRayTracingCompactedSizeQueryPool(InDevice, GVulkanRayTracingMaxBatchedCompaction);
-
-	ActiveRequests.Reserve(GVulkanRayTracingMaxBatchedCompaction);
-	ActiveBLASes.Reserve(GVulkanRayTracingMaxBatchedCompaction);
-}
-
-FVulkanRayTracingCompactionRequestHandler::~FVulkanRayTracingCompactionRequestHandler()
-{
-	check(PendingRequests.IsEmpty());
-	delete QueryPool;
-}
-
-void FVulkanRayTracingCompactionRequestHandler::RequestCompact(FVulkanRayTracingGeometry* InRTGeometry)
-{
-	check(InRTGeometry->AccelerationStructureBuffer);
-	ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(InRTGeometry->Initializer);
-	check(EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction) &&
-		EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::FastTrace) &&
-		!EnumHasAnyFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate));
-
-	FScopeLock Lock(&CS);
-	PendingRequests.Add(InRTGeometry);
-}
-
-bool FVulkanRayTracingCompactionRequestHandler::ReleaseRequest(FVulkanRayTracingGeometry* InRTGeometry)
-{
-	FScopeLock Lock(&CS);
-
-	// Remove from pending list, not found then try active requests
-	if (PendingRequests.Remove(InRTGeometry) <= 0)
-	{
-		// If currently enqueued, then clear pointer to not handle the compaction request anymore			
-		for (int32 BLASIndex = 0; BLASIndex < ActiveBLASes.Num(); ++BLASIndex)
-		{
-			if (ActiveRequests[BLASIndex] == InRTGeometry)
-			{
-				ActiveRequests[BLASIndex] = nullptr;
-				return true;
-			}
-		}
-
-		return false;
-	}
-	else
-	{
-		return true;
-	}
-}
-
-void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext& InCommandContext)
-{
-	LLM_SCOPE_BYNAME(TEXT("FVulkanRT/Compaction"));
-	FScopeLock Lock(&CS);
-
-	// If we have an active batch, wait on those queries and launch compaction when the complete
-	if (ActiveBLASes.Num() > 0)
-	{		
-		if (QueryPool->TryGetResults(ActiveBLASes.Num()))
-		{
-			FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
-
-			// Compact
-			for (int32 BLASIndex = 0; BLASIndex < ActiveBLASes.Num(); ++BLASIndex)
-			{
-				if (ActiveRequests[BLASIndex] != nullptr)
-				{
-					ActiveRequests[BLASIndex]->CompactAccelerationStructure(CmdBuffer, QueryPool->QueryOutput[BLASIndex]);
-				}
-			}
-
-			QueryPool->Reset();
-
-			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
-
-			ActiveRequestsSyncPoint = InCommandContext.GetContextSyncPoint();
-		}
-
-		// Only one active batch at a time (otherwise track the offset for when we launch queries)
-		return;
-	}
-	// If we have an active batch, wait until the compaction went through to launch another batch
-	else if (ActiveRequests.Num() > 0)
-	{
-		if (ActiveRequestsSyncPoint.IsValid())
-		{
-			if (!ActiveRequestsSyncPoint->IsComplete())
-			{
-				return;
-			}
-
-			ActiveRequestsSyncPoint = nullptr;
-		}
-
-		ActiveRequests.Empty(GVulkanRayTracingMaxBatchedCompaction);
-	}
-
-	check(ActiveBLASes.Num() == 0);
-	check(ActiveRequests.Num() == 0);
-
-	// build a new set of build requests to extract the build data	
-	for (FVulkanRayTracingGeometry* RTGeometry : PendingRequests)
-	{
-		ActiveRequests.Add(RTGeometry);
-		ActiveBLASes.Add(RTGeometry->Handle);
-
-		// enqueued enough requests for this update round
-		if (ActiveRequests.Num() >= GVulkanRayTracingMaxBatchedCompaction)
-		{
-			break;
-		}
-	}
-
-	// Do we have requests?
-	if (ActiveRequests.Num() > 0)
-	{
-		// clear out all of the pending requests, don't allow the array to shrink
-		PendingRequests.RemoveAt(0, ActiveRequests.Num(), EAllowShrinking::No);
-
-		// Barrier here is not stricly necessary as it is added after the build.
-		// AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
-
-		// Write compacted size info from the selected requests
-		VulkanDynamicAPI::vkCmdWriteAccelerationStructuresPropertiesKHR(
-			InCommandContext.GetCommandBuffer().GetHandle(),
-			ActiveBLASes.Num(), ActiveBLASes.GetData(),
-			VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
-			QueryPool->GetHandle(),
-			0
-		);
-
-		QueryPool->EndBatch(InCommandContext);
-	}
-}
-
 
 static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandListContext& Context, const FRayTracingShaderBindings& InGlobalResourceBindings)
 {
