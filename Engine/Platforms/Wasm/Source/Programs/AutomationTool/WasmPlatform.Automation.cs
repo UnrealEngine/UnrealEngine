@@ -1593,7 +1593,14 @@ public class WasmPlatform : Platform
 	static IEnumerable<FileReference> DeferredLooseFiles(DeploymentContext SC)
 	{
 		return DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories)
-			.Where(x => DeferredTierFile.IsMatch(x.GetFileName()) && !(SC.MetadataDir != null && x.IsUnderDirectory(SC.MetadataDir)) && !x.FullName.Replace('\\', '/').Contains("/Metadata/"));
+			.Where(x => DeferredTierFile.IsMatch(x.GetFileName()) && !(SC.MetadataDir != null && x.IsUnderDirectory(SC.MetadataDir)) && !InCookMetadata(SC, x));
+	}
+
+	/// <summary>Whether a cooked file is in a Metadata folder of the cook (the cooker's own data, never staged loose): tested on its
+	/// path under the cook folder, so a project or engine that sits under a folder named Metadata is not taken for one</summary>
+	static bool InCookMetadata(DeploymentContext SC, FileReference File)
+	{
+		return ("/" + File.MakeRelativeTo(SC.PlatformCookDir).Replace('\\', '/')).Contains("/Metadata/");
 	}
 
 	/// <summary>The WebGPU features the cooked textures need, for the page's compatibility check (ue-texture-formats, from
@@ -1696,7 +1703,7 @@ public class WasmPlatform : Platform
 		long DesktopBytes = 0, DeferredBytes = 0;
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories))
 		{
-			if (!LooseTierFile(File.GetFileName()) || (SC.MetadataDir != null && File.IsUnderDirectory(SC.MetadataDir)) || File.FullName.Replace('\\', '/').Contains("/Metadata/"))
+			if (!LooseTierFile(File.GetFileName()) || (SC.MetadataDir != null && File.IsUnderDirectory(SC.MetadataDir)) || InCookMetadata(SC, File))
 			{
 				continue;
 			}
@@ -1844,9 +1851,12 @@ public class WasmPlatform : Platform
 		// The game's own port, the same on every launch: the page's data cache (sw.js, Cache Storage) belongs to the origin, port
 		// included, and with a free port each time (--port 0) every launch downloaded the whole game again. 8910-8989 from the
 		// game's name (FNV-1a; 8900 is -run's), and the next 9 when it is busy (serve.py --port-tries), so two games rarely share
-		// an origin (they would each prune the other's cached files)
+		// an origin (they would each prune the other's cached files). The cook flavor (Wasm_ASTC: its archive is a Wasm_ASTC
+		// folder, so it has no page folder suffix) and the page folder's suffix are in the hash too, so sibling archives of one
+		// game (Wasm and Wasm_ASTC, Release and Shipping) get origins of their own; the plain Wasm archive keeps the port it had
+		string Flavor = String.Equals(SC.FinalCookPlatform, "Wasm", StringComparison.OrdinalIgnoreCase) ? "" : "_" + SC.FinalCookPlatform;
 		uint Hash = 2166136261;
-		foreach (char C in Game.ToLowerInvariant())
+		foreach (char C in (Game + Flavor + LauncherSuffix).ToLowerInvariant())
 		{
 			Hash = unchecked((Hash ^ C) * 16777619u);
 		}
@@ -1958,6 +1968,13 @@ public class WasmPlatform : Platform
 		bool bEndWithPage = ServeSeconds <= 0 && !Args.Any(x => x.Equals("-WasmKeepServing", StringComparison.OrdinalIgnoreCase));
 		if (bEndWithPage)
 		{
+			// Without a browser the run ends only when someone opens the page and closes it again: an unattended run would wait
+			// for ever, so it stops here and says what to add
+			if (!bOpenBrowser && Params.Unattended)
+			{
+				throw new AutomationException("Wasm: -run -unattended without a browser (-WasmNoBrowser, or UE59_WASM_NO_BROWSER=1 from the editor's Wasm.LaunchOn -NoBrowser) " +
+					"would wait for a page nobody opens. Add -WasmServeSeconds=<seconds> to serve for a fixed time");
+			}
 			ServeArgs += " --exit-after-session 10 --game-run";
 		}
 		// -WasmNet=<profile> shapes the responses (serve.py --net: none, 300mbit, 50mbit, 10mbit, <mbit>:<rtt ms> or <mbit>/<rtt ms>)
@@ -2005,11 +2022,11 @@ public class WasmPlatform : Platform
 		}
 		string Query = QueryParts.Count == 0 ? "" : "?" + String.Join("&", QueryParts);
 		string Url = String.Format("http://127.0.0.1:{0}/index.html{1}", Port, Query);
-		bool bServing = WaitForPage(String.Format("http://127.0.0.1:{0}/index.html", Port), 15);
-		if (!bServing)
+		string NotServing = WaitForPage(String.Format("http://127.0.0.1:{0}/index.html", Port), 15, Server, FileReference.Combine(SC.StageDirectory, "index.html"), Port);
+		if (NotServing != null)
 		{
 			Server.StopProcess();
-			throw new AutomationException("Wasm: the web server did not answer on port {0} within 15 s", Port);
+			throw new AutomationException("Wasm: the web server for {0} is not serving on port {1} within 15 s: {2}. Pass -WasmPort=<port> for another port, or stop the other server", SC.StageDirectory, Port, NotServing);
 		}
 		Logger.LogInformation("Wasm: serving {Stage} at {Url}{Net}", SC.StageDirectory, Url, Net == null ? "" : " (network profile " + Net + ")");
 		// Without a browser (-WasmNoBrowser) the chosen browser is still resolved and its command line logged
@@ -2076,21 +2093,8 @@ public class WasmPlatform : Platform
 		try
 		{
 			// PlistBuddy reads both the XML and the binary plist forms
-			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo("/usr/libexec/PlistBuddy")
-			{
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
-				UseShellExecute = false,
-			};
-			StartInfo.ArgumentList.Add("-c");
-			StartInfo.ArgumentList.Add("Print :CFBundleShortVersionString");
-			StartInfo.ArgumentList.Add(Plist);
-			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
-			{
-				string Output = Proc.StandardOutput.ReadToEnd().Trim();
-				Proc.WaitForExit();
-				return Proc.ExitCode == 0 && !String.IsNullOrWhiteSpace(Output) ? Output : null;
-			}
+			string Output = RunForOutput("/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", Plist)?.Trim();
+			return !String.IsNullOrWhiteSpace(Output) ? Output : null;
 		}
 		catch (Exception)
 		{
@@ -2104,19 +2108,9 @@ public class WasmPlatform : Platform
 	{
 		try
 		{
-			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo(Exe, "--version")
-			{
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
-				UseShellExecute = false,
-			};
-			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
-			{
-				string Output = Proc.StandardOutput.ReadToEnd();
-				Proc.WaitForExit();
-				System.Text.RegularExpressions.Match VersionMatch = System.Text.RegularExpressions.Regex.Match(Output, @"\d+(\.\d+)+");
-				return Proc.ExitCode == 0 && VersionMatch.Success ? VersionMatch.Value : null;
-			}
+			string Output = RunForOutput(Exe, "--version");
+			System.Text.RegularExpressions.Match VersionMatch = System.Text.RegularExpressions.Regex.Match(Output ?? "", @"\d+(\.\d+)+");
+			return VersionMatch.Success ? VersionMatch.Value : null;
 		}
 		catch (Exception)
 		{
@@ -2130,26 +2124,50 @@ public class WasmPlatform : Platform
 	{
 		try
 		{
-			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo("xdg-settings", "get default-web-browser")
-			{
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
-				UseShellExecute = false,
-			};
-			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
-			{
-				string Desktop = Proc.StandardOutput.ReadToEnd().Trim();
-				Proc.WaitForExit();
-				if (Desktop.StartsWith("google-chrome", StringComparison.OrdinalIgnoreCase)) { return "Chrome"; }
-				if (Desktop.StartsWith("microsoft-edge", StringComparison.OrdinalIgnoreCase)) { return "Edge"; }
-				if (Desktop.Contains("firefox", StringComparison.OrdinalIgnoreCase)) { return "Firefox"; }
-				if (Desktop.Contains("chromium", StringComparison.OrdinalIgnoreCase)) { return "Chromium"; }
-			}
+			string Desktop = RunForOutput("xdg-settings", "get", "default-web-browser")?.Trim() ?? "";
+			if (Desktop.StartsWith("google-chrome", StringComparison.OrdinalIgnoreCase)) { return "Chrome"; }
+			if (Desktop.StartsWith("microsoft-edge", StringComparison.OrdinalIgnoreCase)) { return "Edge"; }
+			if (Desktop.Contains("firefox", StringComparison.OrdinalIgnoreCase)) { return "Firefox"; }
+			if (Desktop.Contains("chromium", StringComparison.OrdinalIgnoreCase)) { return "Chromium"; }
 		}
 		catch (Exception)
 		{
 		}
 		return null;
+	}
+
+	/// <summary>A short-lived tool's standard output when it exits with 0 within 10 s, else null. Its standard error is read
+	/// alongside and dropped (a tool that writes more of it than the pipe holds would otherwise block before its output is read)</summary>
+	static string RunForOutput(string Exe, params string[] Arguments)
+	{
+		System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo(Exe)
+		{
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+		};
+		foreach (string Argument in Arguments)
+		{
+			StartInfo.ArgumentList.Add(Argument);
+		}
+		using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
+		{
+			Proc.ErrorDataReceived += (Sender, Line) => { };
+			Proc.BeginErrorReadLine();
+			System.Threading.Tasks.Task<string> Output = Proc.StandardOutput.ReadToEndAsync();
+			if (!Proc.WaitForExit(10000))
+			{
+				try { Proc.Kill(true); } catch (Exception) { }
+				return null;
+			}
+			// the output ends when the pipe closes, which a child of the tool that inherited it can hold open: bounded too, and the
+			// stderr reader is not waited for (its lines are dropped)
+			if (Proc.ExitCode != 0 || !Output.Wait(2000))
+			{
+				return null;
+			}
+			return Output.Result;
+		}
 	}
 
 	/// <summary>The browser's executable where it is installed, or null</summary>
@@ -2264,21 +2282,55 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>True once the URL answers 200 within the given seconds</summary>
-	static bool WaitForPage(string Url, int Seconds)
+	/// <summary>Null once this run's own server answers the stage's index.html within the given seconds, else why not. Another
+	/// server on the port (another workspace's run, an orphaned server) is not taken for this one: serve.py, which cannot bind the
+	/// port then, has exited, or the page it answers is not this stage's</summary>
+	static string WaitForPage(string Url, int Seconds, IProcessResult Server, FileReference StagePage, int Port)
 	{
+		// serve.py prints "serve: http://127.0.0.1:<port>/ from <root>" once it has bound the port: with its output captured, a
+		// page is taken only after that line, so an answer from a server that held the port first (even an identical page) is not
+		string Bound = $"://127.0.0.1:{Port}/ from ";
+		// (a page that can't be read here is not compared: the run then only checks that serve.py is still running)
+		byte[] Expected = null;
+		try
+		{
+			Expected = FileReference.Exists(StagePage) ? FileReference.ReadAllBytes(StagePage) : null;
+		}
+		catch (Exception Ex)
+		{
+			Logger.LogWarning("Wasm: could not read {Page} to check the server on the port: {Message}", StagePage, Ex.Message);
+		}
 		using (System.Net.Http.HttpClient Client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) })
 		{
 			DateTime End = DateTime.UtcNow.AddSeconds(Seconds);
 			while (DateTime.UtcNow < End)
 			{
+				if (Server.HasExited)
+				{
+					return "the web server exited before it answered (is the port in use by another server?)";
+				}
+				string Output = Server.Output;
+				if (Output != null && !Output.Contains(Bound))
+				{
+					Thread.Sleep(250);
+					continue;
+				}
 				try
 				{
 					using (System.Net.Http.HttpResponseMessage Response = Client.GetAsync(Url).GetAwaiter().GetResult())
 					{
 						if ((int)Response.StatusCode == 200)
 						{
-							return true;
+							byte[] Body = Response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+							if (Expected != null && !Body.AsSpan().SequenceEqual(Expected))
+							{
+								// serve.py may still be starting while another server holds the port: it exits shortly
+								Thread.Sleep(500);
+								return Server.HasExited
+									? "another web server holds the port (it answers another page); serve.py could not bind it"
+									: "the port answers a page that is not this stage's index.html (another web server holds it)";
+							}
+							return null;
 						}
 					}
 				}
@@ -2288,7 +2340,7 @@ public class WasmPlatform : Platform
 				Thread.Sleep(250);
 			}
 		}
-		return false;
+		return Server.HasExited ? "the web server exited before it answered" : "no answer";
 	}
 
 	/// <summary>BuildCookRun -deploy plans a deploy of the staged folder with the deploy tool
