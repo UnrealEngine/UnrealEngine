@@ -89,7 +89,12 @@ and Android) and compiled by the GPU driver.
      skips the replay, so it logs every pipeline it creates.
   2. Merge the runs' console logs:
      `python -I Engine/Platforms/Wasm/Build/Tools/web/pipeline_list.py --out <Project>/Build/Wasm/PipelinePrewarm <console.log>... [--replace]`.
-     It writes `PipelinePrewarm-<shader format>.jsonl` per tier, first used first.
+     It writes `PipelinePrewarm-<shader format>.jsonl` per tier, first used first. Pipelines a run first made after READY
+     go after an `{"after":"ready"}` line, and the game compiles them from its ready signal (`Wasm.PipelinePrewarmSplit`).
+     A pipeline stays before that line when a use of it that could not wait (a dispatch, or a draw that writes depth or
+     stencil or that a capture needs) came soon after READY: such a pipeline missing at that use is made synchronously and
+     holds the page's frames. The window is 10 s on the desktop tier and off on the mobile tiers unless `--soon-window`
+     sets it; the recording marks those uses and logs its ready signal for the tool.
   3. Stage as usual: UAT copies the lists loose into the project's `Content` folder, and each tier's list is fetched only
      by players on that tier (the forward and deferred tiers have separate shader formats, so separate lists).
   Re-record after changes that alter shaders: the replay counts and skips lines whose shaders are not in the build.

@@ -28,6 +28,9 @@ public:
 	/** True once the ready signal went out. */
 	static bool IsReady();
 
+	/** When the ready signal went out (FPlatformTime::Seconds()); 0 before it. */
+	static double ReadySeconds();
+
 	/** Keeps the default rule from sending the ready signal until every hold is released. Game thread. */
 	static void HoldReady(FName Reason);
 	static void ReleaseReady(FName Reason);

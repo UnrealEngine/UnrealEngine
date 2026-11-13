@@ -7,7 +7,10 @@
 //
 // Record: run with -WebGPUPipelineRecord. Each new pipeline is logged as "UE_PIPELINE <shader format> <json>", so a harness
 //   run's console log holds the list; Engine/Platforms/Wasm/Build/Tools/web/pipeline_list.py merges such logs into
-//   <Project>/Build/Wasm/PipelinePrewarm/PipelinePrewarm-<shader format>.jsonl.
+//   <Project>/Build/Wasm/PipelinePrewarm/PipelinePrewarm-<shader format>.jsonl. Once the game is ready the run also logs
+//   "UE_PIPELINE_READY <seconds>" on the clock of the records' "t", so the tool can tell how soon after it a use that could
+//   not wait for a pipeline came (a record with "sync"), and "UE_PIPELINE_MAP <seconds>" when a map change (a map load or
+//   a seamless travel) starts after that.
 // Replay: UAT stages those lists loose as <Project>/Content/PipelinePrewarm-<shader format>.jsonl, one per renderer tier (the
 //   desktop tier's is fetched only by a desktop-tier player). At the end of engine init, before the startup map loads, the
 //   running tier's list is read and each pipeline is rebuilt (shaders from the shader library by hash, states from the
@@ -41,6 +44,8 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ShaderCodeLibrary.h"
+#include "Engine/World.h"
+#include "UObject/UObjectGlobals.h"
 #include <atomic>
 
 #if PLATFORM_WASM
@@ -64,9 +69,10 @@ namespace UE::WasmPage::PipelinePrewarm
 	static FAutoConsoleVariableRef CVarPrewarmSplit(
 		TEXT("Wasm.PipelinePrewarmSplit"),
 		GPrewarmSplit,
-		TEXT("1 (default): the pipelines after a list's {\"after\":\"ready\"} line (pipeline_list.py puts the pipelines first made after ")
-		TEXT("the recording's ready signal there) are queued at the game's ready signal, so they do not compete with the start-up ")
-		TEXT("pipelines for the browser's compile threads. 0: the whole list is queued at the end of engine init"));
+		TEXT("1 (default): the pipelines after a list's {\"after\":\"ready\"} line (the after-ready part pipeline_list.py writes; ")
+		TEXT("its docstring has the rule) are ")
+		TEXT("queued at the game's ready signal, so they do not compete with the start-up pipelines for the browser's compile ")
+		TEXT("threads. 0: the whole list is queued at the end of engine init"));
 
 	static int32 GPrewarmPSOCache = 1;
 	static FAutoConsoleVariableRef CVarPrewarmPSOCache(
@@ -492,6 +498,9 @@ namespace UE::WasmPage::PipelinePrewarm
 	static int32 GFramesSinceQueued = 0;   // game thread
 	/** The list's lines after its {"after":"ready"} line, queued at the ready signal (Wasm.PipelinePrewarmSplit); game thread */
 	static TArray<FString> GAfterReady;
+	/** The list is split, even with nothing after its {"after":"ready"} line: the PSO cache and the -WasmPipelineListToPSOCache
+	 *  export go with the after-ready part, at the ready signal; game thread */
+	static bool GSplitPending = false;
 	static double GListStartSeconds = 0.0;
 	/** Render thread, across the start-up and after-ready parts: the keys queued so far (a PSO cache entry the list holds is
 	 *  left to the list) and the pipelines -WasmPipelineListToPSOCache exports (written once, with the last part) */
@@ -662,7 +671,8 @@ namespace UE::WasmPage::PipelinePrewarm
 	}
 
 	/** End of engine init (the shader library is open, the startup map not loaded yet): read the running tier's list and
-	 *  queue its start-up part, and the PSO cache unless the list has an after-ready part (then the PSO cache goes with that) */
+	 *  queue its start-up part, and the PSO cache unless the list is split (it has an {"after":"ready"} line, even with
+	 *  nothing after it; then the PSO cache goes with the after-ready part) */
 	static void Replay()
 	{
 		if (GPrewarm == 0 || FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineRecord")))
@@ -681,6 +691,7 @@ namespace UE::WasmPage::PipelinePrewarm
 		const int32 Split = GPrewarmSplit != 0 ? Texts.IndexOfByPredicate(&IsAfterReadyLine) : INDEX_NONE;
 		if (Split != INDEX_NONE)
 		{
+			GSplitPending = true;
 			GAfterReady.Append(Texts.GetData() + Split + 1, Texts.Num() - Split - 1);
 			Texts.SetNum(Split);
 		}
@@ -688,7 +699,7 @@ namespace UE::WasmPage::PipelinePrewarm
 		AddListLines(Texts, *Replay, Seen);
 		// With a split, the PSO cache's entries are queued after the list's after-ready part: queued here, any of them that the
 		// after-ready part holds would compile twice (once with unbound layouts) and compete with the start-up pipelines
-		const bool bLast = GAfterReady.Num() == 0;
+		const bool bLast = !GSplitPending;
 		if (GPrewarmPSOCache != 0 && bLast)
 		{
 			LoadPSOCaches(*Replay, Seen);
@@ -722,18 +733,17 @@ namespace UE::WasmPage::PipelinePrewarm
 		}
 		UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d after-ready pipelines in the list, %d PSO cache entries in %d files, %d shaders preloading"),
 			*Replay->ShaderFormat, Replay->Lines.Num(), Replay->PSOs.Num(), Replay->PSOFiles, Replay->Preloaded.Num());
-		if (Replay->Lines.Num() > 0 || Replay->PSOs.Num() > 0)
-		{
-			QueueReplay(MoveTemp(Replay), TEXT("after-ready"), true);
-		}
+		// Queued even when empty: as the last part, it writes the -WasmPipelineListToPSOCache export
+		QueueReplay(MoveTemp(Replay), TEXT("after-ready"), true);
 	}
 
 	/** Game thread: once the queued prewarm's render pipelines have compiled, the RHI's statistics (created, skipped and why) */
 	static void TickReplay()
 	{
 		// The RHI's executor takes the queued prewarms over the next frames: wait some before reading "nothing compiling"
-		if (GAfterReady.Num() > 0 && FWasmPageBridge::IsReady())
+		if (GSplitPending && FWasmPageBridge::IsReady())
 		{
+			GSplitPending = false;
 			QueueAfterReady();
 		}
 		if (GPrewarmQueued && ++GFramesSinceQueued >= 60 && WebGPUPendingRenderPipelines() == 0)
@@ -752,19 +762,27 @@ namespace UE::WasmPage::PipelinePrewarm
 		}
 	}
 
-	/** -WebGPUPipelineRecord: the RHI's new lines into the log, one "UE_PIPELINE <shader format> <json>" each */
+	/** -WebGPUPipelineRecord: the RHI's new lines into the log, one "UE_PIPELINE <shader format> <json>" each, and once the game
+	 *  is ready, when that happened on the lines' clock ("t", seconds since the engine started), so pipeline_list.py can tell
+	 *  how soon after it each use that could not wait came (a line with "sync") */
 	static void FlushRecorded()
 	{
 		TArray<FString> Lines;
 		WebGPUTakeRecordedPipelines(Lines);
-		if (Lines.Num() == 0)
+		if (Lines.Num() > 0)
 		{
-			return;
+			const FString ShaderFormat = ShaderFormatName();
+			for (const FString& Line : Lines)
+			{
+				UE_LOG(LogWasmPipelines, Display, TEXT("UE_PIPELINE %s %s"), *ShaderFormat, *Line);
+			}
 		}
-		const FString ShaderFormat = ShaderFormatName();
-		for (const FString& Line : Lines)
+		static bool bReadyLogged = false;
+		if (!bReadyLogged && FWasmPageBridge::IsReady())
 		{
-			UE_LOG(LogWasmPipelines, Display, TEXT("UE_PIPELINE %s %s"), *ShaderFormat, *Line);
+			bReadyLogged = true;
+			// Not "UE_PIPELINE <shader format>": a tool that reads records takes "UE_PIPELINE" as a word and this for one
+			UE_LOG(LogWasmPipelines, Display, TEXT("UE_PIPELINE_READY %.3f"), FWasmPageBridge::ReadySeconds() - GStartTime);
 		}
 	}
 
@@ -793,10 +811,25 @@ namespace UE::WasmPage::PipelinePrewarm
 		}
 	}
 
+	/** -WebGPUPipelineRecord: a map change (a map load or a seamless travel) that starts after the game was ready ends the time in
+	 *  which pipeline_list.py counts a use that could not wait as soon after READY (that time is for the map the game was on at
+	 *  READY). Stamped when the change starts on the game thread: draws of that map in the frames after it fall outside the
+	 *  window, so the cut errs toward the after-ready part, where those pipelines went before the window */
+	static void LogMapChange()
+	{
+		static const bool bRecord = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineRecord"));
+		if (bRecord && FWasmPageBridge::IsReady())
+		{
+			UE_LOG(LogWasmPipelines, Display, TEXT("UE_PIPELINE_MAP %.3f"), FPlatformTime::Seconds() - GStartTime);
+		}
+	}
+
 	static FDelayedAutoRegisterHelper GRegister(EDelayedRegisterRunPhase::ObjectSystemReady, []()
 	{
 		FCoreDelegates::GetOnPostEngineInit().AddStatic(&Replay);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
+		FCoreUObjectDelegates::PreLoadMap.AddLambda([](const FString&) { LogMapChange(); });
+		FWorldDelegates::OnSeamlessTravelStart.AddLambda([](UWorld*, const FString&) { LogMapChange(); });
 	});
 }
 
