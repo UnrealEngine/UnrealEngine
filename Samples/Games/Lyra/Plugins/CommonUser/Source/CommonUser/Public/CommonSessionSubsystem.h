@@ -288,16 +288,17 @@ public:
 	COMMONUSER_API virtual UCommonSession_SearchSessionRequest* CreateOnlineSearchSessionRequest();
 
 	/**
-	 * True if this platform can host sessions of this mode. Offline always works; LAN and online hosting listen on the game
-	 * port, which a platform without listening sockets (a web browser) cannot bind. Menus use this to hide hosting choices
-	 * that cannot work.
+	 * True if this platform can host sessions of this mode. Offline always works; LAN and online hosting need a platform that
+	 * can open a listening socket, which a web browser cannot. It does not check for a free game port; a busy port fails the
+	 * host when the net driver listens. Menus use this to hide hosting choices that cannot work.
 	 */
 	UFUNCTION(BlueprintPure, Category=Session)
 	COMMONUSER_API virtual bool CanHostOnlineMode(ECommonSessionOnlineMode OnlineMode) const;
 
 	/**
 	 * True if this platform can find and join sessions of this mode. Offline always works; LAN and online sessions need a
-	 * datagram socket to reach the host. Menus use this to hide quick play and browse choices that cannot work.
+	 * datagram socket to reach the host. Menus use this to hide browse choices that cannot work. Quick play hosts when it finds
+	 * nothing, so it also needs CanHostOnlineMode.
 	 */
 	UFUNCTION(BlueprintPure, Category=Session)
 	COMMONUSER_API virtual bool CanJoinOnlineMode(ECommonSessionOnlineMode OnlineMode) const;
