@@ -351,11 +351,23 @@ async function swKilled() {
   // A file split into parts (a host's per-file limit) loads only through the data cache: without it the game would
   // stop on a missing file deep in the load
   const splitFiles = files.filter((f) => Array.isArray(f.parts) && f.parts.length);
+  // a late file is never split (PageContract.md; check_stage.py refuses it): before its release the data cache reads it as ranges
+  // of its own URL, which a host of its parts does not serve, so the game would stop on a failed read during start-up.
+  // Decided here, before the page binds the data cache, prefetches or compiles anything
+  const splitLate = splitFiles.find((f) => f.late);
+  if (splitLate) {
+    fail('This site splits a file the game loads after it starts into parts, which this page cannot read. The site needs to send it whole: ' + splitLate.url);
+    return;
+  }
   // The data cache (sw.js): Brotli whole-file loads and a second visit from Cache Storage. On by default; ?sw=0 runs without it
   // and removes a registered one
   let cached = false;
   // adds the picked tier's start files to the start-up download count, once that count exists (below)
   let countTier = () => {};
+  // posts the tier the RHI runs when it differs from the tier the page posted (its fallbacks): the RHI's 'ue-webgpu-tier' event
+  // (WebGPUDevice.cpp, once, after its tier decision)
+  let repostTier = () => {};
+  window.addEventListener('ue-webgpu-tier', (event) => { const t = event.detail && event.detail.tier; if (t) repostTier(t); });
   // the engine's command line before the pick's and a bench's arguments, once it is built (below, where window.Module is made)
   let resolveEngineArgs = null;
   const engineArgs = new Promise((resolve) => { resolveEngineArgs = resolve; });
@@ -425,6 +437,14 @@ async function swKilled() {
             if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
             controller.postMessage({ type: 'prefetch-tier', tier });
             countTier(running);
+            let posted = running;
+            repostTier = (rhiTier) => {
+              if (rhiTier === posted) return;
+              console.log(`PAGE TIER the RHI runs ${rhiTier} (the page posted ${posted}): its files load instead`);
+              posted = rhiTier;
+              controller.postMessage({ type: 'prefetch-tier', tier: rhiTier === 'forward' ? 'mobile' : rhiTier });
+              countTier(rhiTier);
+            };
           }, () => {});
         } else {
           console.log('service worker not controlling this load (a hard reload): uncached');

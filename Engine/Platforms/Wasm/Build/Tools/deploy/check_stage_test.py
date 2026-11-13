@@ -2,7 +2,7 @@
 """Tests for check_stage.py's page-tag rules on a small synthetic stage:
   python check_stage_test.py
 A tier's late .ucas ("tier" with "late") below Content/TierPaks or in Content/Paks passes; a "tier" outside forward, deferred and
-desktop fails; "tier" without "late" on a Content/Paks file fails; a Content/TierPaks file tagged with another tier fails."""
+desktop fails; "tier" without "late" on a Content/Paks file fails; a Content/TierPaks file tagged with another tier fails; a late file split into "parts" fails."""
 import hashlib
 import json
 import os
@@ -44,7 +44,7 @@ def tag_checks(extra):
     with tempfile.TemporaryDirectory() as stage:
         make_stage(stage, extra)
         r = check_stage.check(stage)
-    return [c for c in r['checks'] if '"late"' in c['check'] or '"tier"' in c['check']]
+    return [c for c in r['checks'] if '"late"' in c['check'] or '"tier"' in c['check'] or '"cold"' in c['check']]
 
 
 def expect(name, extra, want):
@@ -68,5 +68,16 @@ expect('"tier" without "late" on a Content/Paks file fails',
        [('Game/Content/Paks/pakchunk2-Wasm.ucas', {'tier': 'forward'})], False)
 expect('a Content/TierPaks file without its tier fails',
        [('Game/Content/TierPaks/deferred/Paks/pakchunk97-Wasm.ucas', {'tier': 'forward'})], False)
+expect('a tier cold container: cold on all its files, late on its .ucas',
+       [('Game/Content/TierPaks/forward/Cold/Paks/pakchunk96-Wasm.ucas', {'tier': 'forward', 'cold': True, 'late': True}),
+        ('Game/Content/TierPaks/forward/Cold/Paks/pakchunk96-Wasm.utoc', {'tier': 'forward', 'cold': True})], True)
+expect('"cold" outside a tier cold container fails',
+       [('Game/Content/TierPaks/forward/Paks/pakchunk98-Wasm.ucas', {'tier': 'forward', 'cold': True})], False)
+expect('a cold container file without "cold" fails',
+       [('Game/Content/TierPaks/deferred/Cold/Paks/pakchunk95-Wasm.utoc', {'tier': 'deferred'})], False)
+expect('a late file split into "parts" fails (the page reads a late file before its release as ranges of its own url)',
+       [('Game/Content/Paks/pakchunk3-Wasm.ucas', {'late': True, 'parts': [{'url': 'Game/Content/Paks/pakchunk3-Wasm.ucas.0', 'sha1': '0'}]})], False)
+expect('a start-up file split into "parts" passes',
+       [('Game/Content/Paks/pakchunk0-Wasm.utoc', {'parts': [{'url': 'Game/Content/Paks/pakchunk0-Wasm.utoc.0', 'sha1': '0'}]})], True)
 print('all passed' if not FAILED else f'{len(FAILED)} FAILED')
 sys.exit(1 if FAILED else 0)

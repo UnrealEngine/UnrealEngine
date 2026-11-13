@@ -40,15 +40,19 @@ self.addEventListener('install', () => self.skipWaiting());
 // The optional containers (pakchunk<N>optional: for example textures' top mips) are late too, and so is the late text pak:
 // BaseWasmPakFileRules.ini [WasmLateText] puts the text and fonts a first visit does not read there (Lyra: 64 MB of Brotli).
 // UAT tags each of these "late": true in wasm-cache.json (WasmPlatform.Automation.cs IsLate); the page never matches chunk
-// numbers. A tier's shader container is never late (isTierContainer)
+// numbers. A tier's container is late only where it is a cold shader container's code (isTierContainer)
 const isLate = (entry) => !!(entry && entry.late);
 // A tier's shader container (BaseWasmPakFileRules.ini [WasmForwardTierContainer], [WasmDeferredTierContainer]: each mobile tier's
 // shader libraries in a container of their own, so the first chunk's container carries neither tier's): UAT stages it below
 // Content/TierPaks/<tier>/Paks/ (or a texture set's folder below that), outside the boot-time pak scan, and tags its .ucas, .utoc and
 // .pak "tier": "forward" or "deferred" (WasmPlatform.Automation.cs TierOf). The engine mounts only the running tier's container,
 // once its WebGPU RHI has made the final tier decision (WebGPUDevice.cpp), so no start reads another tier's container. None of
-// them is start-up data or late: the page's pick loads its own tier's container whole (prefetchTier, tierStartFiles); a read of
+// them is shared start-up data: the page's pick loads its own tier's container whole (prefetchTier, tierStartFiles); a read of
 // another tier's container (the RHI fell back from the pick) starts that file's one whole-file load
+// A tier's cold shader container (Content/TierPaks/<tier>/Cold/Paks, tagged "cold"; BaseWasmPakFileRules.ini [WasmForwardTierCold],
+// [WasmDeferredTierCold]) is one of these too, the one tier container that is late: its .pak and .utoc load at the pick with the
+// tier's container (the RHI mounts both), its code (.ucas, "late") only after this page's late release (prefetchLate), and nothing
+// reads it ahead (tierStartFiles skips late files)
 const isTierContainer = (url, entry) => !!(entry && entry.tier) && /\/Content\/TierPaks\//.test(url);
 // The tier each page picked, by its bound file list (manifestFor: one map per page), for the late release that waits for that
 // tier's start files. Per page, not per worker: one worker serves every open page and its I/O workers, and another page of the
@@ -57,13 +61,23 @@ const tierPicked = new WeakMap();
 // The tiers whose late files a page's late release has loaded (prefetchLate, or a pick after it: prefetchTier)
 const lateTiers = new WeakMap();
 const lateTiersLoaded = (map) => { if (!lateTiers.has(map)) lateTiers.set(map, new Set()); return lateTiers.get(map); };
+// The bound file lists (pages) whose late release happened: the page's 'prefetch-late', its warm release or the worker's 20 s
+// timer for it. Per page: one worker serves every page and reload of the site until it stops, and a later page's start must not
+// load its late files because an earlier page was released. lateReleased only says whether any page was (the /__sw report)
+const released = new WeakSet();
 let lateReleased = false;
+// Whether a request's page was released, for its reads: only a bound page's own list counts. A client with no binding gets the
+// newest list (manifestFor), one map shared by every unbound client, so its release would say nothing about this client's page
+const releasedPage = (map) => released.has(map) && [...bound.values()].some((b) => b.map === map);
+// A page's late files: the untagged ones and its picked tier's (another tier's late file, such as its cold shader code, is never
+// this page's); with no pick yet, the untagged ones
+const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(entry) && (!entry.tier || entry.tier === tier));
 self.addEventListener('message', (event) => {
   indexStore();   // before the first fill queues a write
   const from = event.source && event.source.id;
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
-  if (event.data && event.data.type === 'prefetch-late') { lateReleased = true; event.waitUntil(prefetchLate(from)); }
+  if (event.data && event.data.type === 'prefetch-late') event.waitUntil(prefetchLate(from));
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
   // the page's WebAssembly.Module exists: the module's downloaded chunks that page read are detached (moduleCompiled)
   if (event.data && event.data.type === 'module-compiled' && typeof event.data.url === 'string') moduleCompiled(event.data.url, from);
@@ -108,7 +122,7 @@ const isTierFile = (url, entry, tier) => !!entry && entry.tier === tier && !isTi
 const isTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
 // A tier's start files: its shader container (.ucas, .utoc, .pak: the engine mounts it and opens its libraries on the way to its
 // first frame) and its loose start files
-// (a late file of the tier loads after the game is ready, prefetchLate, never at the pick)
+// (a late file of the tier loads after this page's late release, prefetchLate, or at a pick that comes after it)
 const tierStartFiles = (map, tier) => [...map.entries()]
   .filter(([url, entry]) => (isTierContainer(url, entry) && entry.tier === tier && !isLate(entry)) || (isTierFile(url, entry, tier) && isTierBootFile(url)));
 async function prefetchTier(clientId, posted) {
@@ -117,7 +131,7 @@ async function prefetchTier(clientId, posted) {
   const map = await manifestFor(clientId);
   tierPicked.set(map, tier);
   // a pick that arrives after the late release (it skipped this tier's late files, prefetchLate's filter): they load now, once
-  if (lateReleased && !lateTiersLoaded(map).has(tier)) {
+  if (released.has(map) && !lateTiersLoaded(map).has(tier)) {
     lateTiersLoaded(map).add(tier);
     const late = [...map.entries()].filter(([url, entry]) => isLate(entry) && entry.tier === tier && cacheable(url, entry));
     if (late.length) post({ type: 'log', text: `SW LATE ${tier} picked after the release: ${late.length} late files of the tier load now` });
@@ -226,8 +240,10 @@ async function prefetchFile(clientId, url) {
 // visit that releases the late containers at once, during the start, passes false
 async function prefetchLate(clientId, started = true) {
   const map = await manifestFor(clientId);
+  released.add(map);
+  lateReleased = true;
   // (a late file of one tier, tagged "tier", only for the tier this page picked: another tier's file is never this start's)
-  const late = [...map.entries()].filter(([, entry]) => isLate(entry) && (!entry.tier || entry.tier === tierPicked.get(map)));
+  const late = pageLate(map, tierPicked.get(map));
   if (tierPicked.has(map)) lateTiersLoaded(map).add(tierPicked.get(map));
   post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
   // The later chunks' containers (the gameplay maps) load first, and the late text pak's chunk (a late .pak: text and fonts a
@@ -348,17 +364,20 @@ const warmAtPick = new WeakSet();
 async function releaseLateIfWarm(clientId, map, tier) {
   if (!warmAtPick.has(map)) return;
   warmAtPick.delete(map);
-  if (lateReleased) return;
+  if (released.has(map)) return;
   const store = await caches.open(CACHE);
-  for (const [url, entry] of tierStartFiles(map, tier)) {
-    const key = url + '?v=' + entry.sha1;
-    if (!(await store.match(key + '&parts')) && !(await store.match(key))) {
-      post({ type: 'log', text: `SW LATE waits: the ${tier} tier's ${url.split('/').pop()} is not cached` });
+  const stored = async ([url, entry]) => { const key = url + '?v=' + entry.sha1; return !!(await store.match(key + '&parts')) || !!(await store.match(key)); };
+  for (const file of tierStartFiles(map, tier)) {
+    if (!(await stored(file))) {
+      post({ type: 'log', text: `SW LATE waits: the ${tier} tier's ${file[0].split('/').pop()} is not cached` });
       return;
     }
   }
-  if (lateReleased) return;
-  lateReleased = true;
+  // (only this page's late files count: another tier's cold code, never loaded on this device, would make every settled visit
+  // release during its start)
+  let lateMissing = false;
+  for (const file of pageLate(map, tier)) if (!(await stored(file))) { lateMissing = true; break; }
+  if (!lateMissing || released.has(map)) return;
   post({ type: 'log', text: `SW LATE at once (every boot file is cached, the ${tier} tier's too; a late one is not)` });
   prefetchLate(clientId, false);
 }
@@ -386,23 +405,24 @@ async function prefetch(clientId) {
     const key = url + '?v=' + entry.sha1;
     if (!(await store.match(key + '&parts')) && !(await store.match(key))) { warm = false; break; }
   }
+  // A stage with files of one tier (its container, its loose start files, its late cold code) is warm only when the picked tier's
+  // are cached too: a forward start after deferred visits still downloads the forward container, and the late containers would
+  // share the link with it. Which tier counts, and which late files are this page's, is known at the pick (prefetchTier ->
+  // releaseLateIfWarm)
+  const tiered = [...map.values()].some((entry) => entry.tier);
   // ... unless the late containers are all cached too (+0.5 s on a settled warm visit otherwise), when they need no fill at all
   let lateMissing = false;
-  if (warm) {
-    for (const [url, entry] of [...map.entries()].filter(([, entry]) => isLate(entry))) {
+  if (warm && !tiered) {
+    for (const [url, entry] of pageLate(map, undefined)) {
       const key = url + '?v=' + entry.sha1;
       if (!(await store.match(key + '&parts')) && !(await store.match(key))) { lateMissing = true; break; }
     }
   }
-  // A stage with files of one tier (its container, its loose start files) is warm only when the picked tier's are cached too:
-  // a forward start after deferred visits still downloads the forward container, and the late containers would share the link
-  // with it. Which tier counts is known at the pick (prefetchTier -> releaseLateIfWarm)
-  if (warm && lateMissing && !lateReleased) {
-    if ([...map.values()].some((entry) => entry.tier)) {
+  if (warm && !released.has(map)) {
+    if (tiered) {
       warmAtPick.add(map);
       if (tierPicked.has(map)) releaseLateIfWarm(clientId, map, tierPicked.get(map));
-    } else {
-      lateReleased = true;
+    } else if (lateMissing) {
       post({ type: 'log', text: 'SW LATE at once (every boot file is cached, a late one is not)' });
       prefetchLate(clientId, false);
     }
@@ -435,12 +455,11 @@ async function prefetch(clientId) {
   // only if it has not 20 s after the boot containers are in does the worker release them itself
   // (after the picked tier's start files too: they are not start-up data above, and the first frame may still need them)
   setTimeout(async () => {
-    if (lateReleased) return;
+    if (released.has(map)) return;
     const tier = tierPicked.get(map);
     const loads = tier ? tierStartFiles(map, tier).map(([url, entry]) => pending.get(url + '?v=' + entry.sha1)).filter(Boolean) : [];
     if (loads.length) await Promise.all(loads.map((load) => load.catch(() => null)));
-    if (lateReleased) return;
-    lateReleased = true;
+    if (released.has(map)) return;
     post({ type: 'log', text: 'SW LATE 20 s after the boot containers (the page released nothing)' + (loads.length ? `, after the ${tier} tier's start files` : '') });
     prefetchLate(clientId);
   }, 20000);
@@ -1620,7 +1639,8 @@ self.addEventListener('fetch', (event) => {
   // The fetch backend asks for <directory>//<name>: collapse repeated slashes in the path before the lookup
   const url = request.url.split('?')[0].split('#')[0].replace(/([^:\/])\/{2,}/g, '$1/');
   event.respondWith((async () => {
-    const entry = (await manifestFor(event.clientId)).get(url);
+    const map = await manifestFor(event.clientId);
+    const entry = map.get(url);
     if (!entry) return fetch(request).then((r) => isolated(r, request));
     // The fetch backend's size probe (HEAD, Range: bytes=0-) is answered from the list, so a host's precompressed
     // .br can never report a compressed length
@@ -1637,8 +1657,9 @@ self.addEventListener('fetch', (event) => {
     if (hit) { report(url, entry.size, true); return slice(key, hit, range, url); }
     // a late chunk's range read before the level goes to the network. a whole read does not:
     // WasmFS's fetch backend reads a small file whole at its mount, and that plain GET went out on every load while this worker
-    // loaded the same bytes again after the level; a whole read joins the file's one load
-    if (isLate(entry) && !lateReleased && !pending.has(key) && range) {
+    // loaded the same bytes again after the level; a whole read joins the file's one load. A late file is never split into parts
+    // (PageContract.md; check_stage.py refuses it, the page stops on one), so its own URL serves the range
+    if (isLate(entry) && !releasedPage(map) && !pending.has(key) && range) {
       if (!EARLY_LATE_FILL || !cacheable(url, entry)) return rangeNetwork(cache, key, url, range, entry);
       // (sw.js?late=early) this read starts the file's one load below, at low priority, and is answered as any read of a file
       // still arriving

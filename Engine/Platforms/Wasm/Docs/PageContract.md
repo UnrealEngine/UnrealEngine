@@ -78,6 +78,7 @@ Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
 | `ue-ready` | the game is ready (the cover lifts) | - | `ue-site-ready`, `ue-interactive` |
 | `ue-warmup` | a game or the prewarm reports pending work | `{pso, textures}` | - |
 | `ue-webgpu-device` | the WebGPU RHI initialises and the page left a device in `Module.preinitializedWebGPUDevice` (`wasm-prewarm.js` makes it during the download) | `{page, why}`: `page` true when the RHI took it (it has every feature and limit the RHI asks for); otherwise why not, and the page releases it | - |
+| `ue-webgpu-tier` | the WebGPU RHI has decided its tier, after its fallbacks | `{tier}`: `forward`, `deferred` or `desktop`; the loader re-posts `prefetch-tier` when it differs from the page's pick | - |
 | `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
 | `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
 | `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`) | - |
@@ -256,12 +257,13 @@ Launch On (the last two switches reach UAT as `UE59_WASM_SERVE_SECONDS` / `UE59_
 
 ## The data cache (sw.js)
 
-**Reserved entry keys.** UAT writes `"tier"` and `"late"` on `wasm-manifest.json` and `wasm-cache.json` entries, and the page
-decides what to load from them; a project must not set them itself, nor `"cold"`, which is reserved for per-tier cold shader
-containers (name its own keys differently). `"tier"` is one of `forward`, `deferred` or `desktop`: a file of one renderer tier (a
+**Reserved entry keys.** UAT writes `"tier"`, `"late"` and `"cold"` on `wasm-manifest.json` and `wasm-cache.json` entries, and the
+page decides what to load from them; a project must not set them itself (name its own keys differently). `"tier"` is one of `forward`, `deferred` or `desktop`: a file of one renderer tier (a
 mobile tier's shader container below `Content/TierPaks/<tier>/Paks`, which the WebGPU RHI mounts only on that tier, or a tier's
 loose files); the page prefetches the picked tier's and never another tier's. `"late"`: loaded after the game is ready (later
-and optional chunks' containers, a ShaderColdContainers chunk among them, and the late text pak). `check_stage.py` fails a stage
+and optional chunks' containers, a ShaderColdContainers chunk among them, the late text pak, and a tier's cold shader container's
+code). `"cold"`: a file of a tier's cold shader container (`Content/TierPaks/<tier>/Cold/Paks`, BaseWasmPakFileRules.ini
+`[WasmForwardTierCold]`, `[WasmDeferredTierCold]`): mounted by the RHI with its tier, its code fetched after ready by that tier only. `check_stage.py` fails a stage
 whose tags break these rules (a `"tier"` outside the three values among them).
 
 The page posts the `wasm-cache.json` it read to the worker (`{type: 'bind', files}`) before the prefetch. The worker answers
@@ -269,5 +271,5 @@ that page, and its Workers (matched to the newest live page when they first ask)
 cache across restarts, and prunes only files that neither the current list nor a live page's list names: a tab keeps its
 build across a deploy. A file is stored as complete only when its bytes hash to the list's sha1. A list that cannot be
 fetched falls back to the last good one (one retry per 10 s). A file over 1 GiB, and every file not yet cached after a store failed for lack of room, is read from the network as ranges and never stored (`SW UNCACHED`, `SW STORE_BROKEN`, logged once). A read whose Blob cannot be read goes to the network (`SW READ_FAILED`). `{"sw": "off"}` in `wasm-cache.json` turns the worker off
-(and the isolation fallback with it). A file split into `parts` needs the worker: without it the page stops with a message.
+(and the isolation fallback with it). A file split into `parts` needs the worker: without it the page stops with a message. A `"late"` file must not be split (`check_stage.py` refuses it): before the release the worker reads a late file as ranges of its own URL, which a host of its parts does not serve, until the list records where each part starts.
 With `ue-sw-isolation` 1 the worker adds COOP/COEP only to the game page's own navigation and same-origin Worker scripts.
