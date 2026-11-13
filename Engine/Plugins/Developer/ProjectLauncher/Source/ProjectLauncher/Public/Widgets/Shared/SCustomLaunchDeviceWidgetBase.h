@@ -44,6 +44,13 @@ protected:
 	UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfoForDeviceID( const FString& DeviceID ) const;
 	UE_API FText GetDisplayNameForDevice( const TSharedPtr<FString>& DeviceID ) const;
 
+	/**
+	 * Device IDs are <Variant>@<Device>, so one device has a different ID for each of its platform variants.
+	 * Returns true if both IDs are for the same device, whichever variants they name.
+	 * The device for ListedDeviceID must be connected to match a different variant; otherwise only an identical ID matches.
+	 */
+	UE_API bool IsSameDevice( const FString& ListedDeviceID, const FString& OtherDeviceID ) const;
+
 	TSet<FString> KnownDeviceIDs;
 	TArray<TSharedPtr<FString>> AllDeviceIDs;
 
