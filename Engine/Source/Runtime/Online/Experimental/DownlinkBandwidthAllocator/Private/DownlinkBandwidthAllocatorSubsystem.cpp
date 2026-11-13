@@ -1449,6 +1449,10 @@ bool UDownlinkBandwidthAllocatorSubsystem::IsUsingGameplayPrioritization() const
 {
 	return bAllocatorReady && CurrentGameplayPriorityState == UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::InGameplay;
 }
+bool UDownlinkBandwidthAllocatorSubsystem::IsEnforcingAllocations() const
+{
+	return HasValueEnforcementPassed();
+}
 
 bool UDownlinkBandwidthAllocatorSubsystem::IsServiceCurrentlyRegistered(const FString& ServiceName) const
 {

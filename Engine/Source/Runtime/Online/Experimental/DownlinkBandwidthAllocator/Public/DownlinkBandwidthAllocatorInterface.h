@@ -157,6 +157,9 @@ public:
 	// Check for whether or not the allocator is utilizing additional gameplay bandwidth protections
 	virtual bool IsUsingGameplayPrioritization() const = 0;
 
+	// Check whether the allocator enforces its allocations (Enforced) or only computes them (DarkLaunch)
+	virtual bool IsEnforcingAllocations() const = 0;
+
 	// Check if service is still registered with bandwidth allocator
 	virtual bool IsServiceCurrentlyRegistered(const FString& ServiceName) const = 0;
 

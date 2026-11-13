@@ -316,6 +316,7 @@ public:
 	UE_API virtual void ReportBandwidthUtilizationKbps(const FString& ServiceName, int32 BandwidthUsedKbps) override;
 	UE_API virtual void TrackAllocatorErrors() override;
 	UE_API virtual bool IsUsingGameplayPrioritization() const override;
+	UE_API virtual bool IsEnforcingAllocations() const override;
 	UE_API virtual bool IsServiceCurrentlyRegistered(const FString& ServiceName) const override;
 	UE_API virtual double GetLastCompletedBandwidthMeasurementTimeSec() const override;
 	//~ End IDownlinkBandwidthAllocatorInterface
