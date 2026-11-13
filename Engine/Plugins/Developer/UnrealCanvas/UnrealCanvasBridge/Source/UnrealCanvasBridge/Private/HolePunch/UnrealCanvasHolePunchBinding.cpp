@@ -6,10 +6,12 @@
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 #include "HolePunch/UnrealCanvasPunchMediaKinds.h"
 #include "HolePunch/UnrealCanvasPunchMeshViews.h"
+#include "HolePunch/UnrealCanvasPunchStill.h"
 #include "UnrealCanvasViewportSharedOutput.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Editor.h"
 #include "HAL/PlatformTime.h"
 #include "IImageWrapperModule.h"
 #include "Misc/Paths.h"
@@ -217,6 +219,44 @@ static void ParseCamera(const FJsonObject& Obj, FUnrealCanvasHolePunchRect& Out)
 	Out.CameraLookAt = FVector(LookAt[0], LookAt[1], LookAt[2]);
 }
 
+/** The camera of the page's view standing in for this one (`standInCam`: {"loc","look"}), all or nothing. */
+static void ParseStandInCamera(const FJsonObject& Obj, FUnrealCanvasHolePunchRect& Out)
+{
+	const TSharedPtr<FJsonObject>* Camera = nullptr;
+	double Location[3];
+	double LookAt[3];
+	if (!Obj.TryGetObjectField(TEXT("standInCam"), Camera)
+		|| !TryGetTripleField(**Camera, TEXT("loc"), Location)
+		|| !TryGetTripleField(**Camera, TEXT("look"), LookAt))
+	{
+		return;
+	}
+	Out.bHasStandInCamera = true;
+	Out.StandInCameraLocation = FVector(Location[0], Location[1], Location[2]);
+	Out.StandInCameraLookAt = FVector(LookAt[0], LookAt[1], LookAt[2]);
+}
+
+TOptional<FUnrealCanvasPunchLight> FUnrealCanvasPunchLight::Parse(const FJsonObject& Obj)
+{
+	const TSharedPtr<FJsonObject>* Light = nullptr;
+	double Intensity = 0.0;
+	double Yaw = 0.0;
+	double Pitch = 0.0;
+	if (!Obj.TryGetObjectField(TEXT("light"), Light)
+		|| !(*Light)->TryGetNumberField(TEXT("intensity"), Intensity) || !FMath::IsFinite(Intensity)
+		|| !(*Light)->TryGetNumberField(TEXT("yaw"), Yaw) || !FMath::IsFinite(Yaw)
+		|| !(*Light)->TryGetNumberField(TEXT("pitch"), Pitch) || !FMath::IsFinite(Pitch))
+	{
+		return {};
+	}
+	FUnrealCanvasPunchLight Out;
+	Out.Key.Intensity = static_cast<float>(FMath::Clamp(Intensity, 0.0, 20.0));
+	Out.Key.Yaw = static_cast<float>(FMath::Clamp(Yaw, -180.0, 180.0));
+	Out.Key.Pitch = static_cast<float>(FMath::Clamp(Pitch, -90.0, 90.0));
+	(*Light)->TryGetBoolField(TEXT("floor"), Out.bFloor);
+	return Out;
+}
+
 static TArray<TSharedPtr<FJsonValue>> MakeTripleValue(double X, double Y, double Z)
 {
 	return { MakeShared<FJsonValueNumber>(X), MakeShared<FJsonValueNumber>(Y), MakeShared<FJsonValueNumber>(Z) };
@@ -257,10 +297,13 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	Obj->TryGetStringField(TEXT("file2"), R.File2);
 	Obj->TryGetStringField(TEXT("hash2"), R.Hash2);
 	Obj->TryGetStringField(TEXT("mode"), R.Mode);
+	Obj->TryGetStringField(TEXT("nav"), R.Nav);
 	Obj->TryGetStringField(TEXT("link"), R.Link);
 	Obj->TryGetStringField(TEXT("label"), R.Label);
 	ParseMediaSurfaceFields(*Obj, R);
 	ParseCamera(*Obj, R);
+	ParseStandInCamera(*Obj, R);
+	R.Light = FUnrealCanvasPunchLight::Parse(*Obj);
 
 	TArray<FUnrealCanvasHolePunchRect> NewSurfaces;
 	const TArray<TSharedPtr<FJsonValue>>* Extra = nullptr;
@@ -282,6 +325,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 			(*SurfaceObj)->TryGetStringField(TEXT("hash"), Surface.Hash);
 			(*SurfaceObj)->TryGetStringField(TEXT("src"), Surface.SrcFile);
 			(*SurfaceObj)->TryGetStringField(TEXT("mode"), Surface.Mode);
+			(*SurfaceObj)->TryGetStringField(TEXT("nav"), Surface.Nav);
 			(*SurfaceObj)->TryGetStringField(TEXT("link"), Surface.Link);
 			(*SurfaceObj)->TryGetStringField(TEXT("label"), Surface.Label);
 			ParseMediaSurfaceFields(**SurfaceObj, Surface);
@@ -299,6 +343,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	}
 
 	bool bContentChanged = false;
+	bool bLightChanged = false;
 	{
 		FScopeLock ScopeLock(&Lock);
 
@@ -306,6 +351,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 		{
 			VisibleSinceAt = R.ReceivedAt;
 		}
+		bLightChanged = !(R.Light == Latest.Light);
 
 		// Low-frequency diagnostic: content identity transitions are the
 		// events every punch bug reduces to — log them all.
@@ -366,6 +412,10 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	{
 		OnContentChanged.Broadcast();
 	}
+	if (bLightChanged)
+	{
+		OnLightChanged.Broadcast();
+	}
 }
 
 void UUnrealCanvasHolePunchBinding::GetFrame(FWebJSResponse Response)
@@ -388,6 +438,18 @@ void UUnrealCanvasHolePunchBinding::RequestFrame(TFunction<void(const FString&)>
 	{
 		Done(FString());
 	}
+}
+
+void UUnrealCanvasHolePunchBinding::RenderStill(const FString& RequestJson, FWebJSResponse Response)
+{
+	// Game thread (CEF dispatch). Answered once the content is converted and drawn, seconds later for a new mesh.
+	FUnrealCanvasPunchStillRequest Request;
+	if (!FUnrealCanvasPunchStillRequest::Parse(RequestJson, Request))
+	{
+		Response.Success(TEXT("{\"error\":\"The request names no content.\"}"));
+		return;
+	}
+	UE::UnrealCanvas::PunchStill::Render(Request, [Response](const FString& Result) { Response.Success(Result); });
 }
 
 FString UUnrealCanvasHolePunchBinding::MediaControl(const FString& CommandJson)
@@ -763,7 +825,49 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\",\"stills\",\"sceneCovers\",\"conversionProgress\",\"cameraNav\"]");
+}
+
+FString UUnrealCanvasHolePunchBinding::GetConversionProgress(const FString& RequestJson)
+{
+	FUnrealCanvasConversionProgress Progress;
+	TSharedPtr<FJsonObject> Request;
+	FString View;
+	FString Hash;
+	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(RequestJson), Request) && Request.IsValid()
+		&& Request->TryGetStringField(TEXT("view"), View) && Request->TryGetStringField(TEXT("hash"), Hash) && GEditor)
+	{
+		if (const UUnrealCanvasAssetConversionCache* Cache = GEditor->GetEditorSubsystem<UUnrealCanvasAssetConversionCache>())
+		{
+			Progress = Cache->GetConversionProgress(View, Hash.ToLower());
+		}
+	}
+	const TCHAR* Stage = TEXT("none");
+	switch (Progress.Stage)
+	{
+	case FUnrealCanvasConversionProgress::EStage::Queued:
+		Stage = TEXT("queued");
+		break;
+	case FUnrealCanvasConversionProgress::EStage::Importing:
+		Stage = TEXT("importing");
+		break;
+	case FUnrealCanvasConversionProgress::EStage::Cached:
+		Stage = TEXT("cached");
+		break;
+	default:
+		break;
+	}
+
+	const TSharedRef<FJsonObject> Answer = MakeShared<FJsonObject>();
+	Answer->SetStringField(TEXT("stage"), Stage);
+	Answer->SetNumberField(TEXT("ahead"), Progress.Ahead);
+	Answer->SetNumberField(TEXT("elapsed"), FMath::RoundToDouble(Progress.ElapsedSeconds * 10.0) / 10.0);
+	Answer->SetNumberField(TEXT("estimate"), FMath::RoundToDouble(Progress.EstimatedSeconds * 10.0) / 10.0);
+	FString Out;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	FJsonSerializer::Serialize(Answer, Writer);
+	return Out;
 }
 
 FString UUnrealCanvasHolePunchBinding::GetContentState()
@@ -987,6 +1091,7 @@ FUnrealCanvasHolePunchRect UUnrealCanvasHolePunchBinding::WipeSideB(const FUnrea
 	B.Hash = R.Hash2;
 	B.SrcFile.Reset();
 	B.bHasCamera = false;
+	B.bHasStandInCamera = false;
 	if (B.File.IsEmpty())
 	{
 		B.View.Reset();

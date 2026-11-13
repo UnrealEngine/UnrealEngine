@@ -3,6 +3,9 @@
 #include "Install/UnrealCanvasAssetPlan.h"
 
 #include "UnrealCanvasExternalNames.h"
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
+#include "Containers/Map.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Internationalization.h"
@@ -121,6 +124,81 @@ namespace UE::UnrealCanvasBridge
 			}
 		}
 		return Result;
+	}
+
+	TArray<FUnrealCanvasAssetChoice> MakeAssetChoices(
+		const FUnrealCanvasReleaseInfo& Manifest,
+		const TArray<FString>& OfferedIds,
+		const FString& PlatformKey)
+	{
+		TArray<FUnrealCanvasAssetChoice> Choices;
+
+		// Keyed apart from Choices' ids: an item of its own takes the item's id, which
+		// may also be a group's, and must not take that group's items in.
+		TMap<FString, int32> GroupChoiceIndices;
+
+		for (const FString& Id : FilterSelection(Manifest, OfferedIds, PlatformKey))
+		{
+			const FUnrealCanvasAssetItem* Item = Manifest.FindAsset(Id);
+			const FUnrealCanvasAssetPlatform* Platform = Item ? Item->FindPlatform(PlatformKey) : nullptr;
+			if (!Platform)
+			{
+				continue;
+			}
+
+			const FUnrealCanvasAssetGroup* Group = Item->Group.IsEmpty() ? nullptr : Manifest.FindAssetGroup(Item->Group);
+			const int32* ExistingIndex = Group ? GroupChoiceIndices.Find(Group->Id) : nullptr;
+			FUnrealCanvasAssetChoice* Choice = ExistingIndex ? &Choices[*ExistingIndex] : nullptr;
+			if (!Choice)
+			{
+				const int32 NewIndex = Choices.AddDefaulted();
+				if (Group)
+				{
+					GroupChoiceIndices.Add(Group->Id, NewIndex);
+				}
+				Choice = &Choices[NewIndex];
+				Choice->Id = Group ? Group->Id : Item->Id;
+				Choice->Label = Group ? Group->Label : Item->Label;
+				Choice->Summary = Group ? Group->Summary : Item->Summary;
+				Choice->InfoUrl = Group ? Group->InfoUrl : FString();
+			}
+
+			Choice->ItemIds.Add(Id);
+			// Clamped as MakeDownloadItems does: the size is a hint the parser does not validate.
+			Choice->Size += FMath::Max<int64>(0, Platform->Size);
+		}
+		return Choices;
+	}
+
+	bool WasChoiceDeclined(const FUnrealCanvasAssetChoice& Choice, const TArray<FString>& DeclinedIds)
+	{
+		// All rather than any: an item a group gains in a later release is news the
+		// user has not turned down yet.
+		return Choice.ItemIds.Num() > 0 && Algo::AllOf(Choice.ItemIds,
+			[&DeclinedIds](const FString& Id) { return DeclinedIds.Contains(Id); });
+	}
+
+	void UpdateDeclinedAssetIds(
+		TArray<FString>& DeclinedIds,
+		const TArray<FUnrealCanvasAssetChoice>& Choices,
+		const TArray<FString>& SelectedIds)
+	{
+		for (const FUnrealCanvasAssetChoice& Choice : Choices)
+		{
+			const bool bSelected = Algo::AnyOf(Choice.ItemIds,
+				[&SelectedIds](const FString& Id) { return SelectedIds.Contains(Id); });
+			for (const FString& Id : Choice.ItemIds)
+			{
+				if (bSelected)
+				{
+					DeclinedIds.Remove(Id);
+				}
+				else
+				{
+					DeclinedIds.AddUnique(Id);
+				}
+			}
+		}
 	}
 
 	TArray<FUnrealCanvasAssetDownloadItem> MakeDownloadItems(

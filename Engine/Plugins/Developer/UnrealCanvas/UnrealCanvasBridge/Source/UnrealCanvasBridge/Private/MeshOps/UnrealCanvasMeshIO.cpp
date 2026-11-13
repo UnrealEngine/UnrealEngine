@@ -11,6 +11,8 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/MeshNormals.h"
+#include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
+#include "DynamicMeshEditor.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -724,7 +726,46 @@ void FMeshLoad::CopyFromImport()
 		return;
 	}
 	Source = TEXT("glb");
-	Finish(FString());
+
+	// glTF has one index per vertex for all attributes, so the import splits every
+	// vertex a UV seam or hard edge runs through, and ops that need connectivity
+	// crack or crease along those open edges. Merge them back, on a worker, and weld
+	// the attributes that agree across them; values that differ, like a seam's UVs, stay split.
+	BeginMeshWork();
+	Async(EAsyncExecution::ThreadPool, [Self = AsShared().ToSharedPtr()]() mutable
+	{
+		Self->Mesh->EditMesh([&Self](UE::Geometry::FDynamicMesh3& M)
+		{
+			UE::Geometry::FDynamicMeshEditor Editor(&M);
+			UE::Geometry::FDynamicMeshEditResult SplitResult;
+			Editor.SplitBowties(SplitResult);
+			UE::Geometry::FMergeCoincidentMeshEdges Merge(&M);
+			Merge.bWeldAttrsOnMergedEdges = true;
+
+			// Unit vectors weld when Abs(1 - Dot) is at most the threshold, and the default
+			// of 0 keeps equal normals apart whenever their dot product rounds off 1. Allow
+			// 0.1 degrees, as the Weld Edges tool does. UVs and colors weld only when equal.
+			const float UnitVectorThreshold = FMath::Abs(1.f - FMath::Cos(FMath::DegreesToRadians(0.1f)));
+			Merge.SplitAttributeWelder.NormalVecDotThreshold = UnitVectorThreshold;
+			Merge.SplitAttributeWelder.TangentVecDotThreshold = UnitVectorThreshold;
+			Merge.Apply();
+
+			// Welding attributes can join overlay elements into bowties.
+			if (M.HasAttributes())
+			{
+				M.Attributes()->SplitAllBowties();
+			}
+			M.CompactInPlace();
+			UE_LOGF(LogUnrealCanvasBridge, Verbose, "Mesh tools: %ls had %d open edges, %d after welding.",
+				*FPaths::GetCleanFilename(Self->Path), Merge.InitialNumBoundaryEdges, Merge.FinalNumBoundaryEdges);
+		});
+		// As in OnImported: the load is released on the game thread, never on a worker.
+		AsyncTask(ENamedThreads::GameThread, [Self = MoveTemp(Self)]()
+		{
+			Self->Finish(FString());
+		});
+		EndMeshWork();
+	});
 }
 
 void FMeshLoad::Finish(const FString& Error)

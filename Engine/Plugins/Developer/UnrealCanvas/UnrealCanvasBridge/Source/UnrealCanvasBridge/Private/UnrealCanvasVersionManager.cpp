@@ -129,7 +129,7 @@ FText FUnrealCanvasVersionInfo::GetDisplayText() const
 	}
 	if (bNotInstalled)
 	{
-		return FText::FromString(FString::Printf(TEXT("%s%s  (Perforce, not installed)"), *DateStr, *Version));
+		return FText::FromString(FString::Printf(TEXT("%s%s  (Not installed)"), *DateStr, *Version));
 	}
 	if (bIsUnreleased)
 	{
@@ -175,11 +175,11 @@ FText FUnrealCanvasVersionInfo::GetTooltip() const
 	}
 	else if (bNotInstalled)
 	{
-		Tooltip = TEXT("The release in your Perforce workspace. Pick it to install it and run it.");
+		Tooltip = TEXT("The release included with the plugin. Pick it to install it and run it.");
 	}
 	else if (bIsUnreleased)
 	{
-		Tooltip = TEXT("Not released through Perforce yet - listed because Show Preview and Unreleased Builds is on");
+		Tooltip = TEXT("Not released yet - listed because Show Preview and Unreleased Builds is on");
 	}
 	else if (bIsReleaseBranch && !Branch.IsEmpty())
 	{

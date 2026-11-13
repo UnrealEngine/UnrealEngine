@@ -27,4 +27,13 @@ namespace UE::UnrealCanvasBridge
 	 * bExportVertexColors: an asset's often hold masks rather than color.
 	 */
 	bool ExportMeshToGlb(UObject* Mesh, const FString& OutPath, FString& OutError, bool bExportVertexColors = false);
+
+	/**
+	 * Exports Asset as ExportMeshToGlb does, as an asset export the editor's export listeners see, so AssetProvenance
+	 * writes the provenance Asset carries beside the file, as it does for a file the user exports. After a successful
+	 * export, the sidecar an earlier export left beside OutPath is deleted whether or not a new one gets written, unless
+	 * another file in that folder shares OutPath's name, which may own it; then it is kept (Provenance::RemoveSidecar).
+	 * A failed export leaves the file an earlier export wrote to OutPath in place. Call from RunOnEditorTimer.
+	 */
+	bool ExportAssetToGlb(UObject& Asset, const FString& OutPath, FString& OutError);
 }

@@ -54,6 +54,17 @@ namespace UE::UnrealCanvasBridge
 		FString Label;
 		FString Summary;
 
+		/** Id of the FUnrealCanvasAssetGroup the consent dialog offers this item in.
+		 *  Empty in manifests that predate groups, where the item is a choice of its own. */
+		FString Group;
+
+		/** SPDX expression, shown in the consent dialog. Empty when the manifest names none. */
+		FString License;
+
+		/** Page holding the license text, which the consent dialog links. Always https:
+		 *  the parser drops any other value rather than hand the OS a scheme to launch. */
+		FString LicenseUrl;
+
 		/** "local" (under the Assets root) or "shared" (under the AI models root). */
 		FString Scope;
 
@@ -67,6 +78,19 @@ namespace UE::UnrealCanvasBridge
 		/** Descriptor for the given platform, falling back to the "all" entry.
 		 *  Null when this item is not offered on that platform. */
 		const FUnrealCanvasAssetPlatform* FindPlatform(const FString& PlatformKey) const;
+	};
+
+	/** Stage-2 items offered as one choice: everything one feature needs, such as a
+	 *  model's weights and the code that runs them. */
+	struct FUnrealCanvasAssetGroup
+	{
+		FString Id;
+		FString Label;
+		FString Summary;
+
+		/** Page about the feature, which the consent dialog links. Empty when the manifest
+		 *  names none. Always https, as an item's LicenseUrl is. */
+		FString InfoUrl;
 	};
 
 	/** Parsed release manifest. Only schema 1 is accepted. */
@@ -90,11 +114,17 @@ namespace UE::UnrealCanvasBridge
 		 *  does — an absent block is valid, not a parse failure. */
 		TArray<FUnrealCanvasAssetItem> Assets;
 
+		/** The "assets" block's groups, in manifest order. Empty in manifests that predate them. */
+		TArray<FUnrealCanvasAssetGroup> AssetGroups;
+
 		/** Asset for the given platform key, or nullptr when the manifest omits it. */
 		const FUnrealCanvasPlatformAsset* FindPlatform(const FString& PlatformKey) const;
 
 		/** Stage-2 item by id, or nullptr. */
 		const FUnrealCanvasAssetItem* FindAsset(const FString& Id) const;
+
+		/** Stage-2 group by id, or nullptr. */
+		const FUnrealCanvasAssetGroup* FindAssetGroup(const FString& Id) const;
 	};
 
 	/** Manifest platform key for the running platform, or empty on an unsupported one. */

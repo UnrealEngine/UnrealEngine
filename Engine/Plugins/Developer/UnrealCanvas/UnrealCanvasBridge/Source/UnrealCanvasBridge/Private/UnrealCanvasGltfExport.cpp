@@ -2,13 +2,17 @@
 
 #include "UnrealCanvasGltfExport.h"
 
+#include "AssetExportTask.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
+#include "Exporters/Exporter.h"
 #include "Exporters/GLTFExporter.h"
 #include "HAL/FileManager.h"
 #include "MeshDescription.h"
+#include "Misc/Paths.h"
 #include "Options/GLTFExportOptions.h"
+#include "UnrealCanvasAssetProvenance.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -46,6 +50,36 @@ namespace
 		Copy->Build(/*bInSilent*/ true);
 		return Copy;
 	}
+
+	UGLTFExportOptions* MakeGlbExportOptions(const UObject* Mesh, bool bExportVertexColors)
+	{
+		UGLTFExportOptions* Options = NewObject<UGLTFExportOptions>();
+		Options->bExportVertexSkinWeights = true;
+		Options->bExportVertexColors = bExportVertexColors;
+		// Render data is welded and complete for ordinary meshes, but a Nanite
+		// mesh's render data is its coarse fallback. Export those from the source
+		// model, which has every triangle (one vertex per corner, so the file is
+		// larger): the hi-res one through a copy when the import kept one.
+		const UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh);
+		Options->bExportSourceModel = StaticMesh && StaticMesh->IsNaniteEnabled();
+		return Options;
+	}
+
+	bool ExportMeshWithOptions(UObject* Mesh, const UGLTFExportOptions& Options, const FString& OutPath, FString& OutError)
+	{
+		const UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh);
+		const TStrongObjectPtr<UStaticMesh> HiResCopy(StaticMesh && Options.bExportSourceModel ? MakeHiResCopy(*StaticMesh) : nullptr);
+		UObject* Exported = HiResCopy ? HiResCopy.Get() : Mesh;
+
+		FGLTFExportMessages Messages;
+		const bool bOk = UGLTFExporter::ExportToGLTF(Exported, OutPath, &Options, {}, Messages);
+		if (!bOk || !IFileManager::Get().FileExists(*OutPath))
+		{
+			OutError = Messages.Errors.Num() > 0 ? FString::Join(Messages.Errors, TEXT("; ")) : TEXT("export produced no file");
+			return false;
+		}
+		return true;
+	}
 }
 
 void RunOnEditorTimer(TFunction<void()> Work, TFunction<void()> OnNoEditor)
@@ -65,25 +99,53 @@ void RunOnEditorTimer(TFunction<void()> Work, TFunction<void()> OnNoEditor)
 
 bool ExportMeshToGlb(UObject* Mesh, const FString& OutPath, FString& OutError, bool bExportVertexColors)
 {
-	TStrongObjectPtr<UGLTFExportOptions> Options(NewObject<UGLTFExportOptions>());
-	Options->bExportVertexSkinWeights = true;
-	Options->bExportVertexColors = bExportVertexColors;
-	// Render data is welded and complete for ordinary meshes, but a Nanite
-	// mesh's render data is its coarse fallback. Export those from the source
-	// model, which has every triangle (one vertex per corner, so the file is
-	// larger): the hi-res one through a copy when the import kept one.
-	const UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh);
-	Options->bExportSourceModel = StaticMesh && StaticMesh->IsNaniteEnabled();
-	const TStrongObjectPtr<UStaticMesh> HiResCopy(StaticMesh && Options->bExportSourceModel ? MakeHiResCopy(*StaticMesh) : nullptr);
-	UObject* Exported = HiResCopy ? HiResCopy.Get() : Mesh;
+	const TStrongObjectPtr<UGLTFExportOptions> Options(MakeGlbExportOptions(Mesh, bExportVertexColors));
+	return ExportMeshWithOptions(Mesh, *Options, OutPath, OutError);
+}
 
-	FGLTFExportMessages Messages;
-	const bool bOk = UGLTFExporter::ExportToGLTF(Exported, OutPath, Options.Get(), {}, Messages);
-	if (!bOk || !IFileManager::Get().FileExists(*OutPath))
+bool ExportAssetToGlb(UObject& Asset, const FString& OutPath, FString& OutError)
+{
+	UGLTFExportOptions* const Options = MakeGlbExportOptions(&Asset, /*bExportVertexColors*/ false);
+	const TStrongObjectPtr<UAssetExportTask> Task(NewObject<UAssetExportTask>());
+	Task->Object = &Asset;
+	Task->Exporter = UExporter::FindExporter(&Asset, TEXT("glb"));
+	Task->Options = Options;
+	Task->Filename = OutPath;
+	Task->bAutomated = true;
+	Task->bPrompt = false;
+	Task->bReplaceIdentical = true;
+
+	// AssetProvenance writes provenance only for a file whose timestamp the export changed, compared to the second, so
+	// overwriting an export made earlier in the same second would look like no write. The earlier file is set aside
+	// instead, and put back if the export fails.
+	IFileManager& FileManager = IFileManager::Get();
+	const FString SetAsidePath = FPaths::CreateTempFilename(
+		*FPaths::GetPath(OutPath), *(FPaths::GetBaseFilename(OutPath) + TEXT("-")), TEXT(".previous"));
+	const bool bSetAside = FileManager.FileExists(*OutPath)
+		&& FileManager.Move(*SetAsidePath, *OutPath, /*Replace*/ false, /*EvenIfReadOnly*/ true, /*Attributes*/ false, /*bDoNotRetryOrError*/ true);
+
+	// Announced around the export instead of run through UExporter::RunAssetExportTask, which would export Task's
+	// object itself: a Nanite mesh exports through a transient hi-res copy, which carries no provenance.
+	UExporter::OnPreAssetExportTask.Broadcast(*Task);
+	const bool bExported = ExportMeshWithOptions(&Asset, *Options, OutPath, OutError);
+	if (bSetAside)
 	{
-		OutError = Messages.Errors.Num() > 0 ? FString::Join(Messages.Errors, TEXT("; ")) : TEXT("export produced no file");
-		return false;
+		if (bExported)
+		{
+			FileManager.Delete(*SetAsidePath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+		}
+		else
+		{
+			FileManager.Move(*OutPath, *SetAsidePath);
+		}
 	}
-	return true;
+	if (bExported)
+	{
+		// An earlier export's sidecar binds the bytes just replaced, and AssetProvenance keeps one it finds in an
+		// automated export.
+		Provenance::RemoveSidecar(OutPath);
+	}
+	UExporter::OnPostAssetExportTask.Broadcast(*Task, bExported);
+	return bExported;
 }
 }

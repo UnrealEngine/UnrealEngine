@@ -52,7 +52,8 @@ namespace UE::UnrealCanvasBridge::MeshOps
 	/**
 	 * One .glb from Unreal Canvas storage, loaded as an editable mesh. The geometry comes
 	 * from the GLB's sidecar when the store has one (exact, and no copy on the game
-	 * thread), otherwise from the GLB imported through the conversion cache. The
+	 * thread), otherwise from the GLB imported through the conversion cache, with
+	 * the edges glTF splits at UV seams and hard edges welded back. The
 	 * material slots always come from the import. A skinned GLB imports as a
 	 * skeletal mesh and loads with its bones and bone weights.
 	 * An empty Path loads an empty mesh with no material slots, for ops that

@@ -33,7 +33,9 @@
 
 #include "UnrealCanvasAssetConversionCache.generated.h"
 
+class FUnrealCanvasConverterProcess;
 class UStaticMesh;
+struct FUnrealCanvasConverterJob;
 
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUnrealCanvasCacheEntryReady,
 	const FString& /*Key*/, bool /*bSuccess*/, const FSoftObjectPath& /*Primary*/);
@@ -66,11 +68,13 @@ struct FUnrealCanvasConversionKindDesc
 	FString FamilyDir;          // cache subfolder, e.g. "Splats"
 	TArray<FString> Extensions; // lowercase, no dot
 
-	/** Convert an artifact file into assets under DestFolder; returns the
-	 *  primary asset (nullptr + OutError on failure). Runs on the game thread
-	 *  from the cache's paced job pump. OutSiblings collects every other
-	 *  created asset so the entry owns its whole folder. An import that has not
-	 *  run yet sets OutPending and returns nullptr. */
+	/** Convert an artifact file into assets under DestFolder and save them;
+	 *  returns the primary asset (nullptr + OutError on failure). Runs on the
+	 *  game thread: of the converter process (a commandlet, where it may run
+	 *  to completion), or of the editor from the cache's paced job pump when no
+	 *  converter can run. OutSiblings collects every other created asset so the
+	 *  entry owns its whole folder. An import that has not run yet sets
+	 *  OutPending and returns nullptr. */
 	TFunction<UObject*(const FString& FilePath, const FString& DestFolder, const FString& AssetName, TArray<FString>& OutSiblings, FString& OutError, FUnrealCanvasPendingImport& OutPending)> Import;
 	/** Optional: transient preview import for HASH-LESS files (pre-run
 	 *  uploads) — returns a transient-package asset a viewer can apply
@@ -82,6 +86,30 @@ struct FUnrealCanvasConversionKindDesc
 	 *  splat void (floor + environment off), false = the mesh lighting
 	 *  profile. Read by whichever viewport is hosting the asset. */
 	bool bSplatEnvironment = false;
+	/** Seconds an import of this kind takes per MB of its file, for estimates before the session has timed one
+	 *  (GetConversionProgress). 0 = no estimate until then. */
+	double DefaultSecondsPerMB = 0.0;
+};
+
+/** Where the conversion of one artifact stands (UUnrealCanvasAssetConversionCache::GetConversionProgress). */
+struct FUnrealCanvasConversionProgress
+{
+	enum class EStage : uint8
+	{
+		/** Not converting and not cached: never asked for, or its conversion failed. */
+		None,
+		Queued,
+		Importing,
+		Cached,
+	};
+	EStage Stage = EStage::None;
+	/** Conversions that run before it (Queued only). */
+	int32 Ahead = 0;
+	/** Seconds it has been importing (Importing only). */
+	double ElapsedSeconds = 0.0;
+	/** Seconds the whole import is expected to take, from the size of its file and the seconds per MB this
+	 *  session's imports of its kind took; 0 when unknown. */
+	double EstimatedSeconds = 0.0;
 };
 
 /** One converted artifact: the primary asset plus any siblings the import
@@ -99,51 +127,51 @@ struct FUnrealCanvasCacheEntry
 	int64 SizeBytes = 0;       // on-disk size of the entry's package folder
 };
 
-UCLASS()
-class UNREALCANVASASSETCACHE_API UUnrealCanvasAssetConversionCache : public UEditorSubsystem
+UCLASS(MinimalAPI)
+class UUnrealCanvasAssetConversionCache : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UNREALCANVASASSETCACHE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UNREALCANVASASSETCACHE_API virtual void Deinitialize() override;
 
 	/** Mounted content root (ConversionCacheMountRoot). The disk backing is dynamic —
 	 *  <UnrealCanvasStorageRoot>/unreal-cache, learned from artifact paths — and the
 	 *  mount is registered by this subsystem on first use. */
-	static const TCHAR* MountRoot;
+	UNREALCANVASASSETCACHE_API static const TCHAR* MountRoot;
 
 	/** Recipe token for an artifact kind ("splat" -> "splat1"); empty when the
 	 *  kind has no conversion recipe yet. Alphanumeric only — tokens appear in
 	 *  package paths. Bump the version digit when importer behavior changes. */
-	static FString RecipeForKind(const FString& Kind);
+	UNREALCANVASASSETCACHE_API static FString RecipeForKind(const FString& Kind);
 
 	/** Kind registry (see FUnrealCanvasConversionKindDesc). */
-	static void RegisterConversionKind(const FUnrealCanvasConversionKindDesc& Desc);
-	static const FUnrealCanvasConversionKindDesc* FindConversionKind(const FString& Kind);
-	static const FUnrealCanvasConversionKindDesc* FindConversionKindForExtension(const FString& Ext);
-	static const FUnrealCanvasConversionKindDesc* FindConversionKindForRecipe(const FString& Recipe);
+	UNREALCANVASASSETCACHE_API static void RegisterConversionKind(const FUnrealCanvasConversionKindDesc& Desc);
+	UNREALCANVASASSETCACHE_API static const FUnrealCanvasConversionKindDesc* FindConversionKind(const FString& Kind);
+	UNREALCANVASASSETCACHE_API static const FUnrealCanvasConversionKindDesc* FindConversionKindForExtension(const FString& Ext);
+	UNREALCANVASASSETCACHE_API static const FUnrealCanvasConversionKindDesc* FindConversionKindForRecipe(const FString& Recipe);
 
 	static FString MakeKey(const FString& Hash, const FString& Recipe)
 	{
 		return Hash + TEXT("_") + Recipe;
 	}
 
-	static bool IsValidArtifactHash(const FString& Hash);
+	UNREALCANVASASSETCACHE_API static bool IsValidArtifactHash(const FString& Hash);
 
 	/** Whether Bytes' SHA-256 is Hash, a valid artifact hash (lowercase hex). */
-	static bool ArtifactHashMatches(TArrayView64<const uint8> Bytes, const FString& Hash);
+	UNREALCANVASASSETCACHE_API static bool ArtifactHashMatches(TArrayView64<const uint8> Bytes, const FString& Hash);
 
 	/** Derive the Unreal Canvas storage root from an artifact path (blob-store and
 	 *  index-tree paths both live directly under it); empty when the path has
 	 *  neither shape. From the path's shape only: it does not check that the
 	 *  path exists, is canonical, or is under the mounted root. */
-	static FString DeriveStorageRoot(const FString& FilePath);
+	UNREALCANVASASSETCACHE_API static FString DeriveStorageRoot(const FString& FilePath);
 
 	/** Every registered conversion kind (seeds built-ins on first use) — the
 	 *  capability handshake: a client only offers a native view for kinds
 	 *  this build can actually resolve. */
-	static TArray<FString> GetRegisteredKinds();
+	UNREALCANVASASSETCACHE_API static TArray<FString> GetRegisteredKinds();
 
 	/** True for a few frames after the mount (re)registers: package loads
 	 *  under a brand-new mount fail transiently on some engine versions.
@@ -159,17 +187,21 @@ public:
 	 *            this request (bad hash, unsupported kind, missing file, no
 	 *            derivable storage root) — callers must not wait. Game thread. */
 	enum class EResolve : uint8 { Hit, Pending, Rejected };
-	EResolve ResolveOrEnqueue(const FString& Kind, const FString& FilePath, const FString& Hash, FSoftObjectPath& OutPrimary);
+	UNREALCANVASASSETCACHE_API EResolve ResolveOrEnqueue(const FString& Kind, const FString& FilePath, const FString& Hash, FSoftObjectPath& OutPrimary);
 
 	/** Speculative path (ConvertArtifact MCP tool). Returns a status string:
 	 *  "cached" (OutAssetPath set) | "importing" | "queued" | "unsupported" |
 	 *  "missing-file" | "bad-hash" | "no-storage-root" (the artifact path has
 	 *  neither /blobs/ nor /index/, so no cache location can be derived).
 	 *  Game thread. */
-	FString EnqueueConvert(const FString& Kind, const FString& FilePath, const FString& Hash, bool bUrgent, FString& OutAssetPath);
+	UNREALCANVASASSETCACHE_API FString EnqueueConvert(const FString& Kind, const FString& FilePath, const FString& Hash, bool bUrgent, FString& OutAssetPath);
 
 	/** Fires on the game thread when a queued conversion finishes. */
 	FOnUnrealCanvasCacheEntryReady OnEntryReady;
+
+	/** Where the conversion of the artifact Hash of Kind stands, for a viewer that shows its own picture of the
+	 *  content until Unreal can. Game thread. */
+	UNREALCANVASASSETCACHE_API FUnrealCanvasConversionProgress GetConversionProgress(const FString& Kind, const FString& Hash) const;
 
 	/** Promotion: duplicate a cached entry's assets into user content
 	 *  (DestFolder/DestName), retarget every inter-asset reference onto the
@@ -181,7 +213,7 @@ public:
 	 *  came out as a different class than the caller asked for.
 	 *  False = no usable entry / occupied destination / class mismatch —
 	 *  caller falls back to a regular import. Game thread. */
-	bool PromoteEntry(const FString& Kind, const FString& SourceFilePath, const FString& Hash,
+	UNREALCANVASASSETCACHE_API bool PromoteEntry(const FString& Kind, const FString& SourceFilePath, const FString& Hash,
 		const FString& DestFolder, const FString& DestName,
 		const FString& RequiredPrimaryClass, bool bCenterAtGround, bool bReplaceExisting, TArray<UObject*>& OutAssets);
 
@@ -189,20 +221,20 @@ public:
 	 *  (and simple collision) of every mesh by one offset, so their combined
 	 *  bounds' bottom-center lands on the origin and the parts of a multi-object
 	 *  import keep their places. The caller saves the meshes. Game thread. */
-	static void RecenterStaticMeshesAtGround(TConstArrayView<UStaticMesh*> StaticMeshes);
+	UNREALCANVASASSETCACHE_API static void RecenterStaticMeshesAtGround(TConstArrayView<UStaticMesh*> StaticMeshes);
 
 	/** The other static meshes of the entry Key, loaded into OutParts: a GLB or
 	 *  FBX with several objects converts to one static mesh each, and a viewer
 	 *  draws them with the primary. False when one of the entry's assets does not
 	 *  load, which leaves the entry as broken as an unloadable primary (see
 	 *  NotifyLoadFailed). An unknown key has no parts. Game thread. */
-	bool LoadEntryMeshParts(const FString& Key, TArray<UStaticMesh*>& OutParts) const;
+	UNREALCANVASASSETCACHE_API bool LoadEntryMeshParts(const FString& Key, TArray<UStaticMesh*>& OutParts) const;
 
 	/** A cache hit's package failed to load (e.g. written by a NEWER engine
 	 *  version — the one direction UE cannot read). Drops the entry and its
 	 *  files so the next resolve regenerates with THIS editor's version,
 	 *  which everyone at-or-above can load. Game thread. */
-	void NotifyLoadFailed(const FString& Hash, const FString& Recipe);
+	UNREALCANVASASSETCACHE_API void NotifyLoadFailed(const FString& Hash, const FString& Recipe);
 
 private:
 	struct FJob
@@ -212,11 +244,15 @@ private:
 		FString FilePath;
 		FString Hash;
 		FString Recipe;
+		/** The artifact's size when it was queued, for the progress estimate. */
+		int64 SourceBytes = 0;
 		bool bUrgent = false;
 		/** Earliest FPlatformTime::Seconds() the pump may run this job — used
 		 *  by the cross-editor claim to poll for another editor's in-flight
 		 *  import of the same key instead of racing it. 0 = runnable now. */
 		double NotBefore = 0.0;
+		/** The converter could not convert it: the editor imports it itself. */
+		bool bInEditor = false;
 	};
 
 	/** A job whose import is still running: it keeps its entry-folder claim
@@ -229,13 +265,23 @@ private:
 		/** When the pump last bumped the claim folder's timestamp. */
 		double LastClaimTouch = 0.0;
 		FUnrealCanvasPendingImport Import;
+		/** When the import started (FPlatformTime::Seconds()). */
+		double StartedAt = 0.0;
+		/** Set when the converter runs the import, and the editor only loads its result. */
+		TSharedPtr<FUnrealCanvasConverterJob> ConverterJob;
 	};
 
 	bool TickPump(float DeltaSeconds);
 	void RunJob(const FJob& Job);
+	/** Hands Job to the converter process, starting it when needed. Null when it should import in the editor. */
+	TSharedPtr<FUnrealCanvasConverterJob> SubmitToConverter(const FJob& Job, const FString& Folder, const FString& AssetName);
 	/** Records the import's result: the entry on success, else releases the
-	 *  claim. Broadcasts OnEntryReady either way. */
-	void FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error);
+	 *  claim. Broadcasts OnEntryReady either way. True on success. */
+	bool FinishJob(const FJob& Job, const FString& EntryDiskDir, UObject* Primary, TArray<FString> Siblings, FString Error);
+	/** Folds a finished import's time into its kind's seconds per MB, which later estimates read. */
+	void RecordImportTime(const FJob& Job, double Seconds);
+	/** Seconds an import of Kind is expected to take for a file of SourceBytes; 0 when unknown. */
+	double EstimateImportSeconds(const FString& Kind, int64 SourceBytes) const;
 	/** True for a package an import queued in Interchange will still save. */
 	bool IsUnderPendingImport(const FString& PackageName) const;
 
@@ -277,6 +323,12 @@ private:
 	TArray<FJob> Queue; // urgent jobs at the front
 	TArray<FPendingJob> PendingImports;
 	TSet<FString> QueuedOrInFlight;
+	/** Seconds per MB this session's imports of each kind took, a running average (RecordImportTime). */
+	TMap<FString, double> SecondsPerMBByKind;
+	/** Started on the first conversion handed to it, and stopped with the cache. */
+	TSharedPtr<FUnrealCanvasConverterProcess> Converter;
+	/** Artifacts the converter ended while converting this session: never imported again, here or in the editor. */
+	TSet<FString> KeysTheConverterEndedOn;
 	FTSTicker::FDelegateHandle PumpHandle;
 	/** Keeps every package under the mount out of the editor's dirty set, for the whole session. */
 	FDelegateHandle DirtyGuardHandle;

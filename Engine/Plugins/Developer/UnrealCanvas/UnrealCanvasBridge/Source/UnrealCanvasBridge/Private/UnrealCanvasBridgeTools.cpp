@@ -3428,6 +3428,7 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 			IFileManager::Get().DeleteDirectory(*TempDir, false, true);
 			return false;
 		}
+		UE::UnrealCanvasBridge::Provenance::CopySidecar(FilePath, TempFilePath);
 
 		// A PREVIOUS import/promotion may occupy ChosenFolder/ChosenName while
 		// THIS import couldn't promote (evicted entry, mesh-class change).
@@ -3519,6 +3520,11 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 			SkeletalPipeline.Reset(NewObject<UInterchangeGenericAssetsPipeline>());
 			SkeletalPipeline->CommonMeshesProperties->ForceAllMeshAsType =
 				EInterchangeForceMeshType::IFMT_SkeletalMesh;
+
+			// Keep the file's normals, as the engine's glTF pipelines do. This pipeline
+			// starts from the C++ defaults, which recompute them over a mesh that glTF
+			// splits at every UV seam.
+			SkeletalPipeline->CommonMeshesProperties->bRecomputeNormals = false;
 			PipelineOverride.Reset(NewObject<UInterchangePipelineStackOverride>());
 			PipelineOverride->AddPipeline(SkeletalPipeline.Get());
 			ImportTask->Options = PipelineOverride.Get();
@@ -3911,6 +3917,7 @@ void FUnrealCanvasSpawnMeshAtTool::RunAsync(
 				IFileManager::Get().MakeDirectory(*TempDir, true);
 				const FString TempFilePath = TempDir / (AssetName + TEXT(".") + FileExtension);
 				IFileManager::Get().Copy(*TempFilePath, *NormalizedPath);
+				UE::UnrealCanvasBridge::Provenance::CopySidecar(NormalizedPath, TempFilePath);
 
 				TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>());
 				ImportTask->Filename        = TempFilePath;
@@ -4854,6 +4861,8 @@ FString FUnrealCanvasExportAssetTool::GetDescription() const
 	return TEXT("Exports a Static or Skeletal mesh asset from the content browser to a .glb file on disk and "
 		"returns the file path. Used by the Unreal Canvas Mesh Input node to bring an existing Unreal mesh into the "
 		"canvas (e.g. to feed the Auto-Rig node). Skeletal meshes export with skeleton + skin weights embedded. "
+		"The asset's provenance, if it has any, may be written beside the file as a .c2pa sidecar with the same name, "
+		"when the editor's export provenance is on and signing is set up. "
 		"Runs on the game thread; completes asynchronously.");
 }
 
@@ -4937,7 +4946,7 @@ void FUnrealCanvasExportAssetTool::RunAsync(
 		const FString OutPath = FPaths::Combine(OutDir, BaseName + TEXT(".glb"));
 
 		FString ErrText;
-		if (!UE::UnrealCanvasBridge::ExportMeshToGlb(Asset, OutPath, ErrText))
+		if (!UE::UnrealCanvasBridge::ExportAssetToGlb(*Asset, OutPath, ErrText))
 		{
 			// Plain-text error — the WebUI's parseExportResponse falls back to the
 			// raw text when the result isn't the success JSON, so no escaping needed.

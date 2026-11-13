@@ -55,6 +55,8 @@ public class UnrealCanvasAssetCache : ModuleRules
 			"DataValidation",
 			// Substrate::IsSubstrateEnabled picks the mesh recipe's variant.
 			"RenderCore",
+			// The converter waits for its derived-data writes before it answers a job.
+			"DerivedDataCache",
 		});
 
 		// SHA-256 of artifact bytes (UUnrealCanvasAssetConversionCache::ArtifactHashMatches).
