@@ -7,6 +7,11 @@ Everything here also works in Shipping: nothing depends on the engine log.
 
 UAT stages the template and fills `%UE_PROJECT%` (the folder of the game's `.js` and `.wasm`) and `%UE_TITLE%`. A project can
 change the other settings in its own copy of the template.
+The template's head holds one `<!--UE_HEAD_INJECT-->` marker, on its own line inside `<head>`: the tags the packager adds after staging (`-WasmAddTextureSet`'s
+`ue-texture-sets`) go on the line after it. A project's own template (`Build/Wasm/Template/index.html`) should add the marker
+inside its `<head>`: without one the tag goes before its first `</head>` and the package warns to add it; more than one marker
+(or no marker and no `</head>`) stops the package with an error naming the page. `-WasmAddTextureSet` in
+`-AdditionalPackageOptions` is split like a command line: a path with spaces needs double quotes.
 
 | Meta | Default | Meaning |
 |---|---|---|
