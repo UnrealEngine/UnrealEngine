@@ -110,6 +110,7 @@ int32 NodeID{0};
 bool bUseReachabilityBasedReplication{false};
 bool bClientAborted{false};
 double ClientExecutionTimeOverrideSeconds{-1.0};
+bool bCircuitBreakerWarnOnly{false};
 
 FVersePredictsTestingModule& TestingModule()
 {

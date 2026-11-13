@@ -2549,9 +2549,47 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	/** Set once the connection stops reading the server's data stream; the breaker then stays tripped, because the stream can't be resumed. A replacement connection gets a new client state and a full resync. */
 	bool bLostServerDataStream{false};
 
+	bool IsVkEdit() const
+	{
+#if WITH_ENGINE
+		const UObject* Context = WorldContext.Get();
+		const TFunction<bool(UWorld*)>& IsVkEditHook = Node.Module._IsVkEditHook;
+		return Context && IsVkEditHook && IsVkEditHook(Context->GetWorld());
+#else
+		return false;
+#endif
+	}
+
 	void ReportCircuitBreakerTrip(const FFrame* Frame, EClientCircuitBreakerTripReason Reason)
 	{
 		++Stats.NumCircuitBreakerTrips;
+
+		bool bWarnOnly = false;
+		switch (Reason)
+		{
+		case EClientCircuitBreakerTripReason::ExecutionFailures:
+			// Iterating on island code in vkedit doesn't turn client <predicts> off.
+#if WITH_ENGINE
+			bWarnOnly = IsVkEdit();
+#else
+			bWarnOnly = TestEnv::bCircuitBreakerWarnOnly;
+#endif
+			break;
+		case EClientCircuitBreakerTripReason::DataStreamDesync:
+			// The stream can't be resumed, so client <predicts> goes off in vkedit too.
+			break;
+		}
+
+		if (bWarnOnly)
+		{
+			PREDICTS_LOG(Warning, Node.NodeID,
+				"<predicts> code raised a runtime error or repeatedly ran too long on this client; in a published island, this client would turn <predicts> off at this point");
+			// Reached only in vkedit and in VerseTestScriptCmd. A call that is still unwinding is charged to the reset
+			// breaker when it ends, and the frame's execution time so far drops out of its stats. Neither matters for
+			// a frame that has just tripped the breaker.
+			CircuitBreaker.Reset();
+			return;
+		}
 
 		if (_CachedVerseScope)
 		{
@@ -3411,6 +3449,7 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 	DebugGetIrisHandle = {};
 	TestEnv::bClientAborted = false;
 	TestEnv::ClientExecutionTimeOverrideSeconds = -1.0;
+	TestEnv::bCircuitBreakerWarnOnly = false;
 #endif
 }
 
@@ -4216,18 +4255,9 @@ bool IVersePredictsModule::IsRunningInNonVkEditClientPredictsContext()
 	{
 		return false;
 	}
-#if WITH_ENGINE
-	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
-	FClientState* Client = _Clients.Get(Node);
-	if (!Client)
-	{
-		return false;
-	}
-	const UObject* WorldContext = Client->WorldContext.Get();
-	return WorldContext && !(_IsVkEditHook && _IsVkEditHook(WorldContext->GetWorld()));
-#else
-	return true;
-#endif
+
+	const FClientState* Client = FindClient(verse::GetTLSPredictsClientContextNodeID());
+	return Client && !Client->IsVkEdit();
 }
 
 bool IVersePredictsModule::IsRunningInClientPredictsContext()

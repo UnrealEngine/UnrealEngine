@@ -207,6 +207,15 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetClientCircu
 	VersePredicts().ClientResetCircuitBreaker();
 }
 
+void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugSetCircuitBreakerWarnOnly(bool bWarnOnly)
+{
+#if WITH_ENGINE
+	unimplemented();
+#else
+	Verse::Predicts::Testing::bCircuitBreakerWarnOnly = bWarnOnly;
+#endif
+}
+
 double VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugGetClientExecutionTimeLimit()
 {
 	return VerseHangDetection::VerseHangThreshold();

@@ -91,6 +91,9 @@ public:
 	static void PredictsDebugResetClientCircuitBreaker();
 
 	UFUNCTION(Verse = (verse_callable))
+	static void PredictsDebugSetCircuitBreakerWarnOnly(bool bWarnOnly);
+
+	UFUNCTION(Verse = (verse_callable))
 	static double PredictsDebugGetClientExecutionTimeLimit();
 
 	UFUNCTION(Verse = (verse_callable))

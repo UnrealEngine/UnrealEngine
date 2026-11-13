@@ -69,6 +69,9 @@ extern bool bClientAborted;
 // when non-negative, every top-level client call and coroutine resume is charged this many seconds
 // against the per-tick budget instead of its measured wall time.
 extern double ClientExecutionTimeOverrideSeconds;
+// when set, a client's circuit breaker is warn-only, as in vkedit: when it trips on execution failures,
+// the client warns and resets the breaker instead of turning client <predicts> off.
+extern bool bCircuitBreakerWarnOnly;
 
 ETestMode GetTestMode();
 FString TestModeString();

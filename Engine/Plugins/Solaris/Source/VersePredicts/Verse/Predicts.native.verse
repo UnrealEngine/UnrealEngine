@@ -40,6 +40,10 @@ PredictsDebugSetClientExecutionLimits<epic_internal><native>(FrameBudgetSeconds:
 PredictsDebugSetClientExecutionTimeOverride<epic_internal><native>(Seconds:float)<transacts>:void
 PredictsDebugSetCircuitBreakerParams<epic_internal><native>(Capacity:float, LeakRate:float)<transacts>:void
 PredictsDebugResetClientCircuitBreaker<epic_internal><native>()<transacts>:void
+# makes a client's circuit breaker warn-only, as in vkedit: when it trips on execution failures, the client
+# warns and resets the breaker instead of turning client <predicts> off. lasts until the next
+# PredictsDebugResetAllDataAndCallbacks
+PredictsDebugSetCircuitBreakerWarnOnly<epic_internal><native>(WarnOnly:logic)<transacts>:void
 PredictsDebugGetClientExecutionTimeLimit<epic_internal><native>()<predicts><transacts>:float
 PredictsDebugGetClientExecutionTimeRemaining<epic_internal><native>()<predicts><transacts>:float
 PredictsDebugSetPredictsEnabledCVar<epic_internal><native>(Enabled:logic)<transacts>:void
