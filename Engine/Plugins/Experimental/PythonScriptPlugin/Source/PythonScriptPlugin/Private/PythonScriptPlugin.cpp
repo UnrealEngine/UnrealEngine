@@ -115,9 +115,9 @@
 // UE59 (5.9-new; no UE6 CL): where CPython writes compiled bytecode. Empty (the default, 5.8's
 // behaviour) leaves sys.pycache_prefix unset: __pycache__ beside each .py, or PYTHONPYCACHEPREFIX if the user set it.
 // "auto" is <Project or Engine>/Intermediate/PythonCache, so no __pycache__ folders appear next to engine, plugin or
-// project sources (the large-game web port saw 32 rewritten Perforce-tracked .pyc files); a project opts in with
+// project sources (one large project saw 32 rewritten Perforce-tracked .pyc files); a project opts in with
 // [ConsoleVariables] Engine.Python.PycachePrefix=auto in its DefaultEngine.ini, or -PythonPycachePrefix=auto.
-// Read once, when the interpreter starts. (Review R5 P16: the default was "auto".)
+// Read once, when the interpreter starts.
 static TAutoConsoleVariable<FString> CVarUE59PycachePrefix(
 	TEXT("Engine.Python.PycachePrefix"),
 	TEXT(""),
