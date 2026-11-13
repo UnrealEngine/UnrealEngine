@@ -15,6 +15,7 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSystem.h"
+#include "PropertyAccessCheck.h"
 #include "PropertyBindingDataView.h"
 #include "UObject/Package.h"
 #include "UObject/StructOnScope.h"
@@ -292,7 +293,34 @@ FResolvedParameterBinding::~FResolvedParameterBinding() = default;
 
 bool FResolvedParameterBinding::IsEditable() const
 {
-	return GetOwner().CanEditChange(Location.MemberProperty);
+	UObject& Owner = GetOwner();
+	if (!Owner.CanEditChange(Location.MemberProperty))
+	{
+		return false;
+	}
+
+	UE::PropertyEditor::FCanSetPropertyContext MemberContext;
+	MemberContext.Property = Location.MemberProperty;
+	MemberContext.OwnerStruct = Owner.GetClass();
+	MemberContext.ContainerMemory = &Owner;
+	MemberContext.OwnerObject = &Owner;
+	MemberContext.bIgnorePropertyFlags = true;
+	if (!UE::PropertyEditor::CheckCanSetProperty(MemberContext).IsAllowed())
+	{
+		return false;
+	}
+
+	if (Location.ContainerStruct == nullptr || Location.BindingProperty == Location.MemberProperty)
+	{
+		return true;
+	}
+	UE::PropertyEditor::FCanSetPropertyContext NestedContext;
+	NestedContext.Property = Location.BindingProperty;
+	NestedContext.OwnerStruct = Location.ContainerStruct;
+	NestedContext.ContainerMemory = reinterpret_cast<const uint8*>(Location.Binding) - Location.BindingProperty->GetOffset_ForInternal();
+	NestedContext.OwnerObject = &Owner;
+	NestedContext.bIgnorePropertyFlags = true;
+	return UE::PropertyEditor::CheckCanSetProperty(NestedContext).IsAllowed();
 }
 
 const FNiagaraParameterBindingInterface* FResolvedParameterBinding::FindDefault()

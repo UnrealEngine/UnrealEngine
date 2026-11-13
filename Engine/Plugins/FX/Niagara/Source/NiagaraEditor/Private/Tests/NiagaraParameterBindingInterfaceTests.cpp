@@ -1200,6 +1200,19 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestEqual("Under the Meshes member", Location.MemberProperty->GetFName(), FName(TEXT("Meshes")));
 		});
 
+		It("refuses a nested binding its element's EditCondition disables, and only in that element", [this, StaticLOD]()
+		{
+			Renderer->Meshes[0].LODMode = ENiagaraMeshLODMode::LODBias;
+			Renderer->Meshes[1].LODMode = ENiagaraMeshLODMode::LODLevel;
+			TestFalse("The LOD level is refused while the element uses LOD bias", UE::Niagara::AssetOperations::CanSetParameterBinding(*Renderer, Renderer->Meshes[0].LODLevelBinding, StaticLOD));
+			TestFalse("The set is refused", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[0].LODLevelBinding, StaticLOD));
+			TestTrue("The binding is left alone", Renderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName() != StaticLOD.GetName());
+			TestTrue("The other element, in LOD level mode, still accepts it", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[1].LODLevelBinding, StaticLOD));
+
+			Renderer->Meshes[0].LODMode = ENiagaraMeshLODMode::LODLevel;
+			TestTrue("Once the element uses LOD level the set is accepted", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[0].LODLevelBinding, StaticLOD));
+		});
+
 		It("sets one element without touching the other", [this, StaticLOD]()
 		{
 			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Renderer, Renderer->Meshes[1].LODLevelBinding, StaticLOD));
