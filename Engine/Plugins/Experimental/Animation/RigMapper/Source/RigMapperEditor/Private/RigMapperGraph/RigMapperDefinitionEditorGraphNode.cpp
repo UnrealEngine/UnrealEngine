@@ -9,23 +9,90 @@
 #include "PropertyEditorModule.h"
 #include "EdGraph/EdGraphPin.h"
 #include "SGraphNodeComment.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
+#include "Editor/TransBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphNode)
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphNode"
 
+namespace UE::RigMapper::GraphNode::Private
+{
+	/** Graphs whose nodes the undo or redo in progress restored, the buffer applying it, and the binding that recomputes them. */
+	static TArray<TWeakObjectPtr<URigMapperDefinitionEditorGraph>> PendingUndoGraphs;
+	static TWeakObjectPtr<UTransBuffer> PendingUndoBuffer;
+	static FDelegateHandle PendingUndoHandle;
+
+	static void RecomputePendingUndoGraphs()
+	{
+		if (UTransBuffer* Buffer = PendingUndoBuffer.Get())
+		{
+			Buffer->OnTransactionStateChanged().Remove(PendingUndoHandle);
+		}
+		PendingUndoHandle.Reset();
+		PendingUndoBuffer.Reset();
+		const TArray<TWeakObjectPtr<URigMapperDefinitionEditorGraph>> Graphs = MoveTemp(PendingUndoGraphs);
+		PendingUndoGraphs.Reset();
+		for (const TWeakObjectPtr<URigMapperDefinitionEditorGraph>& WeakGraph : Graphs)
+		{
+			if (URigMapperDefinitionEditorGraph* Graph = WeakGraph.Get())
+			{
+				Graph->RecomputeDefinitionOutOfSync();
+			}
+		}
+	}
+
+	/**
+	 * Recomputes InGraph's sync state once InBuffer finishes the undo or redo it is applying, rather than once per
+	 * restored node: each recompute compiles the whole graph. Every restored object's PostEditUndo, which resolves
+	 * pin links, has run by then.
+	 */
+	static void RecomputeWhenUndoFinishes(URigMapperDefinitionEditorGraph& InGraph, UTransBuffer& InBuffer)
+	{
+		PendingUndoGraphs.AddUnique(&InGraph);
+		if (PendingUndoHandle.IsValid() && PendingUndoBuffer.Get() == &InBuffer)
+		{
+			return;
+		}
+		if (UTransBuffer* StaleBuffer = PendingUndoBuffer.Get())
+		{
+			StaleBuffer->OnTransactionStateChanged().Remove(PendingUndoHandle);
+		}
+		PendingUndoBuffer = &InBuffer;
+		PendingUndoHandle = InBuffer.OnTransactionStateChanged().AddLambda(
+			[](const FTransactionContext&, const ETransactionStateEventType InEventType)
+			{
+				if (InEventType == ETransactionStateEventType::UndoRedoFinalized)
+				{
+					RecomputePendingUndoGraphs();
+				}
+			});
+	}
+}
+
+void URigMapperDefinitionEditorGraphNode::CancelPendingUndoRecompute(const URigMapperDefinitionEditorGraph* InGraph)
+{
+	// The binding stays until the undo finishes, which then finds nothing to recompute for this graph.
+	UE::RigMapper::GraphNode::Private::PendingUndoGraphs.RemoveAll(
+		[InGraph](const TWeakObjectPtr<URigMapperDefinitionEditorGraph>& InPendingGraph)
+		{
+			return InPendingGraph.Get() == InGraph;
+		});
+}
+
 TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateNode(UEdGraphNode* Node) const
 {
 	if (URigMapperDefinitionEditorGraphNode* ThisNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
 	{
-		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Node->GetGraph()))
-		{
-			Graph->RequestRefreshLayout(false);
-		}
-
 		TSharedRef<SGraphNode> GraphNode = SNew(SRigMapperDefinitionGraphEditorNode, ThisNode);
 		GraphNode->SlatePrepass();
-		ThisNode->SetDimensions(GraphNode->GetDesiredSize());		
+
+		// Cache the real measured size so the next layout pass uses it. Never request a layout here:
+		// widget creation is not always part of a RebuildGraph flow (nodes are also created lazily
+		// when scrolled into view), and user-arranged positions take precedence over re-layout.
+		ThisNode->SetDimensions(GraphNode->GetDesiredSize());
+
 		return GraphNode;
 	}
 	if (URigMapperCommentNode* CommentNode = Cast<URigMapperCommentNode>(Node))
@@ -56,15 +123,40 @@ void URigMapperDefinitionEditorGraphNode::SetupNode(const FString& InNodeName, E
 void URigMapperDefinitionEditorGraphNode::PostLoad()
 {
 	Super::PostLoad();
+	RebuildPinCaches();
+	UpdateNodeFields();
+}
 
+void URigMapperDefinitionEditorGraphNode::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	if (Ar.IsLoading())
+	{
+		// Transactions can recreate pins at new addresses. Restore these derived arrays during load,
+		// before a graph/definition undo callback can compile us; our own PostEditUndo may run later.
+		RebuildPinCaches();
+	}
+}
+
+void URigMapperDefinitionEditorGraphNode::RebuildPinCaches()
+{
 	InputPins.Reset();
 	OutputPins.Reset();
 	for (UEdGraphPin* Pin : Pins)
 	{
-		if (Pin->Direction == EGPD_Input) { InputPins.Add(Pin); }
-		else if (Pin->Direction == EGPD_Output) { OutputPins.Add(Pin); }
+		if (!Pin)
+		{
+			continue;
+		}
+		if (Pin->Direction == EGPD_Input)
+		{
+			InputPins.Add(Pin);
+		}
+		else if (Pin->Direction == EGPD_Output)
+		{
+			OutputPins.Add(Pin);
+		}
 	}
-	UpdateNodeFields();
 }
 
 void URigMapperDefinitionEditorGraphNode::UpdateNodeFields()
@@ -117,6 +209,11 @@ void URigMapperDefinitionEditorGraphNode::RelinkFeature(const FString& InNewInpu
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewInput)
@@ -140,6 +237,11 @@ void URigMapperDefinitionEditorGraphNode::AddNewInputLink(const FString& InNewIn
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& InFeatureName)
@@ -174,6 +276,11 @@ void URigMapperDefinitionEditorGraphNode::RemoveLinksToFeature(const FString& In
 		}
 	}
 	UpdateNodeFields();
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* Pin)
@@ -187,6 +294,11 @@ void URigMapperDefinitionEditorGraphNode::PinConnectionListChanged(UEdGraphPin* 
 	{
 		RelinkFeature(TEXT(""), Pin);
 	}
+
+	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph()))
+	{
+		RigMapperGraph->MarkDefinitionOutOfSync();
+	}
 }
 
 void URigMapperDefinitionEditorGraphNode::PreEditChange(FProperty* PropertyAboutToChange)
@@ -196,6 +308,36 @@ void URigMapperDefinitionEditorGraphNode::PreEditChange(FProperty* PropertyAbout
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(URigMapperDefinitionEditorGraphNode, NodeName))
 	{
 		PreviousNodeName = NodeName;
+	}
+}
+
+void URigMapperDefinitionEditorGraphNode::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// NodeTitle is a cached FText, not a UPROPERTY, so undo restores NodeName without it.
+	UpdateNodeFields();
+	// A transaction that recorded only nodes does not run the graph's PostEditUndo, which would recompute this. One that
+	// recorded the graph does, once, rather than once per node.
+	URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(GetGraph());
+	if (!RigMapperGraph || !RigMapperGraph->Nodes.Contains(this))
+	{
+		return;
+	}
+	UTransactor* Transactor = GIsTransacting && GEditor ? GEditor->Trans.Get() : nullptr;
+	if (Transactor && Transactor->IsObjectTransacting(RigMapperGraph))
+	{
+		return;
+	}
+	// Applied by the editor's undo buffer: recompute once when it finishes. Anything else applying a transaction
+	// gives no such notification.
+	UTransBuffer* Buffer = Cast<UTransBuffer>(Transactor);
+	if (Buffer && Buffer->IsObjectTransacting(this))
+	{
+		UE::RigMapper::GraphNode::Private::RecomputeWhenUndoFinishes(*RigMapperGraph, *Buffer);
+	}
+	else
+	{
+		RigMapperGraph->RecomputeDefinitionOutOfSync();
 	}
 }
 
@@ -210,6 +352,8 @@ void URigMapperDefinitionEditorGraphNode::PostEditChangeChainProperty(FPropertyC
 	{
 		return;
 	}
+
+	RigMapperGraph->MarkDefinitionOutOfSync();
 
 	if (NodeType == ERigMapperFeatureType::WeightedSum || NodeType == ERigMapperFeatureType::MathOp)
 	{
@@ -409,7 +553,17 @@ void URigMapperDefinitionEditorGraphNode_WeightedSum::ApplyToDefinition(URigMapp
 	Feature.Inputs.Empty();
 	for (const FRigMapperWsInput& Input : WeightedInputs)
 	{
-		if (!Input.Name.IsEmpty())
+		if (Input.Name.IsEmpty())
+		{
+			continue;
+		}
+		// The map is keyed by driver name, so a driver linked to two pins must sum its weights to evaluate
+		// like the graph shows; Add would keep only the last pin's weight.
+		if (double* ExistingWeight = Feature.Inputs.Find(Input.Name))
+		{
+			*ExistingWeight += Input.Weight;
+		}
+		else
 		{
 			Feature.Inputs.Add(Input.Name, Input.Weight);
 		}
