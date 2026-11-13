@@ -154,6 +154,10 @@ $ bReplaceModuleManifests (Boolean): Write module manifests, and the class manif
 
 $ bSupportDelayedCompiledInTypes (Boolean): For a monolithic target, emit what a program needs to delay registering a module's compiled-in types until the module loads (SetDelayCompiledInTypesOfUnloadedModules): the Projects module of each binary gets a table of the modules every linked module links against compiled into it (FCompiledInModuleDependencies), and a native-class manifest (.uclasses) beside the executable lists the types of every module linked into it except precompiled ones. Off by default: the manifest is staged with the executable, and nothing else uses either. A program looks for the manifest beside the executable that is running, and it is named after the executable that is linked (the console app with bBuildConsoleAppOnly): the -Cmd companion of bBuildAdditionalConsoleApp (on by default for Editor targets) finds none, and a bShouldCompileAsDLL target, or an executable with an output per architecture, gets none at all. A program without the manifest can't find delayed types by name, so it shouldn't delay them.
 
+$ bWriteModuleSourceHashes (Boolean): Write a hash of each module's source files (ModuleSourceHashes) to the module manifest beside the module's binary, or to the target receipt for a monolithic target, so processes can check that the modules they share were built from the same source.
+
+$ ModuleSourceHashTargets (List&lt;String&gt;): Other targets whose modules also get a source hash in this target (see bWriteModuleSourceHashes), resolved from the rules of their Development configuration for this platform. Defaults to EditorModuleSourceHashTargets for Editor targets; the default is copied when first read, so set Type before modifying it.
+
 $ VSTestRunSettingsFile (FileReference): Set this to reference a VSTest run settings file from generated projects.
 
 $ BuildPlugins (List&lt;String&gt;): Additional plugins that are built for this target type but not enabled.
