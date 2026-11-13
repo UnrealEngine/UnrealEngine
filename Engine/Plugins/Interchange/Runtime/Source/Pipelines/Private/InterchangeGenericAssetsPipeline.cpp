@@ -2071,7 +2071,7 @@ void SInterchangeGenericAssetMaterialConflictWidget::Construct(const FArguments&
 			[
 				SNew(SButton)
 					.HAlign(HAlign_Center)
-					.Text(NSLOCTEXT("SInterchangeGenericAssetMaterialConflictWidget", "SInterchangeGenericAssetMaterialConflictWidget_Done", "Done"))
+					.Text(NSLOCTEXT("SInterchangeGenericAssetMaterialConflictWidget", "SInterchangeGenericAssetMaterialConflictWidget_Close", "Close"))
 					.OnClicked(this, &SInterchangeGenericAssetMaterialConflictWidget::OnDone)
 			]
 		]
@@ -2162,7 +2162,7 @@ void SInterchangeGenericAssetSkeletonConflictWidget::Construct(const FArguments&
 				[
 					SNew(SButton)
 					.HAlign(HAlign_Center)
-					.Text(NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "ConstructDoneButton", "Done"))
+					.Text(NSLOCTEXT("SInterchangeGenericAssetSkeletonConflictWidget", "ConstructCloseButton", "Close"))
 					.OnClicked(this, &SInterchangeGenericAssetSkeletonConflictWidget::OnDone)
 				]
 			]
