@@ -89,7 +89,7 @@ stays in the engine for testing:
 ## 2. Prerequisites
 
 - UE 5.9 with the web libraries: the installed (Launcher) build from this preview on, or a source build that includes
-  `Engine/Platforms/Wasm`. Windows is the documented host.
+  `Engine/Platforms/Wasm`. Windows is the main documented host; Linux and Mac work with the notes below.
 - A C++ project ([Make a project](#make-a-project) below). A content-only (Blueprint-only) project needs one C++ class
   added (section 1).
 - An agent (an LLM coding assistant) to do the work with the `web-deploy` skill
@@ -101,8 +101,11 @@ stays in the engine for testing:
   `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works, and the commands in this guide use it, so no Python on
   `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/Mac/bin/python3` or
   `Engine/Binaries/ThirdParty/Python3/Linux/bin/python3` in place of that path. The browser harness (`webrun.py`, `run_page.py`) also needs
-  Playwright (`Build/Tools/web/requirements.txt`), with which it runs your installed Chrome. Install it into the engine's
-  Python once: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe -m pip install -r Engine\Platforms\Wasm\Build\Tools\web\requirements.txt`.
+  Playwright (`Build/Tools/web/requirements.txt`), with which it runs your installed Chrome. Install it once into a virtual
+  environment of your own, so the engine's Python stays as installed:
+  `Engine\Binaries\ThirdParty\Python3\Win64\python.exe -m venv %USERPROFILE%\ue-web-venv`, then
+  `%USERPROFILE%\ue-web-venv\Scripts\python.exe -m pip install -r Engine\Platforms\Wasm\Build\Tools\web\requirements.txt`.
+  Run the harness with that environment's `python.exe`.
 - Chrome or Edge with WebGPU.
 
 ### Install emscripten
@@ -116,15 +119,25 @@ stays in the engine for testing:
    emsdk install 6.0.10
    ```
 
+   On Mac and Linux: `./emsdk install 6.0.10` (and `./emsdk activate 6.0.10` below).
+
 3. Make it the emsdk the engine finds, in one of two ways:
    - Run `emsdk activate 6.0.10 --permanent`. It writes `EMSDK` (and emsdk's other variables) to your user environment.
      This is the simplest way if it is your only emsdk. A plain `emsdk activate 6.0.10` sets them only in that command
      prompt, so an editor started from anywhere else does not see them. `--permanent` works on Windows only.
-   - Or run `emsdk activate 6.0.10` and set `WASM_EMSDK_ROOT` to that folder, if `EMSDK` already points at another
+   - Or run `emsdk activate 6.0.10` (`./emsdk activate 6.0.10` on Mac and Linux) and set `WASM_EMSDK_ROOT` to that
+     folder, if `EMSDK` already points at another
      emscripten version that other projects use. `WASM_EMSDK_ROOT` takes precedence, so the engine uses 6.0.10 and the
      other projects keep theirs.
 4. **Restart the editor**, and the launcher or command prompt you start it from. The editor reads environment variables only
-   at start-up. On Mac and Linux, an editor started from the Epic Games Launcher, the Dock or Finder does not see shell variables: run `source ./emsdk_env.sh` (or export `WASM_EMSDK_ROOT`) in a terminal and start the editor from that terminal.
+   at start-up.
+   - On Mac, an editor started from the Epic Games Launcher, the Dock or Finder does not see shell variables: run
+     `source ./emsdk_env.sh` (or export `WASM_EMSDK_ROOT`) in a terminal and start the editor from that terminal.
+   - On Linux, an editor started from the desktop does not see a terminal's variables either. Start it from that terminal, or
+     set `WASM_EMSDK_ROOT` for your login in one of two ways: add `export WASM_EMSDK_ROOT=<absolute emsdk path>` to
+     `~/.profile`, or put the line `WASM_EMSDK_ROOT=<absolute emsdk path>` in a file under `~/.config/environment.d/`
+     whose name ends in `.conf` (`KEY=VALUE` lines without `export`; `${HOME}` is expanded there, `~` is not). Editors
+     started from the desktop see it after the next login.
 
 **If you use AutoSDK** (`UE_SDKS_ROOT` is set):
 
@@ -143,18 +156,25 @@ folder.
 
 1. `WASM_EMSDK_ROOT`: the emsdk folder. Use it for an emsdk you installed by hand.
 2. `EMSDK`: the variable emsdk's own scripts set (`emsdk activate --permanent` writes it to your user environment).
-3. AutoSDK: `%UE_SDKS_ROOT%\HostWin64\Wasm\6.0.10` (`HostMac` or `HostLinux` on those hosts). The emsdk is this folder
+3. AutoSDK: `%UE_SDKS_ROOT%\HostWin64\Wasm\6.0.10` (`$UE_SDKS_ROOT/HostMac/Wasm/6.0.10` or
+   `$UE_SDKS_ROOT/HostLinux/Wasm/6.0.10` on those hosts). The emsdk is this folder
    or its `Emscripten` subfolder, whichever contains a `.emscripten` file.
 
 Setting `WASM_EMSDK_ROOT` or `EMSDK` also turns off the AutoSDK setup script, so the sysroot is not built for you.
 
 The SDK counts as valid only if `<emsdk>\upstream\emscripten\emscripten-version.txt` reads `6.0.10` and the `em++`
-launcher is in `<emsdk>\upstream\emscripten`.
+launcher is in `<emsdk>\upstream\emscripten` (`<emsdk>/upstream/emscripten/...` on Mac and Linux).
 
 ### Verify
 
 ```bat
 Engine\Build\BatchFiles\RunUAT.bat Turnkey -command=VerifySdk -platform=Wasm
+```
+
+On Mac and Linux:
+
+```sh
+Engine/Build/BatchFiles/RunUAT.sh Turnkey -command=VerifySdk -platform=Wasm
 ```
 
 You can also open **Platforms > Wasm** in the editor, which shows the SDK status. If the SDK is missing, a build fails
@@ -390,7 +410,7 @@ Then open `http://127.0.0.1:8900/index.html`.
 | Option | Meaning |
 |---|---|
 | `--root <folder>` | The staged `Wasm` folder (required). |
-| `--port <n>` | Port (default **8800**; `0` picks a free one). |
+| `--port <n>` | Port (default **8800**; `0` picks a free one). Launch On and UAT's `-run` serve on 8900 (`-WasmPort=`), and the examples here pass `--port 8900` to match. |
 | `--bind <address>` | Address to listen on (default `127.0.0.1`). |
 | `--open <page>` | Open this page in the default browser once listening. |
 | `--net none\|300mbit\|50mbit\|10mbit\|<Mbit>/<ms>` | Shape bandwidth and round-trip time to test slow connections. |
@@ -581,7 +601,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   2. Save the console log. The harness writes `console.log` for you, for example:
 
      ```bat
-     Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <OutputFolder>\Wasm --fixture boot --args=-WebGPUPipelineRecord --out <dir>
+     %USERPROFILE%\ue-web-venv\Scripts\python.exe Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <OutputFolder>\Wasm --fixture boot --args=-WebGPUPipelineRecord --out <dir>
      ```
 
      Write `--args=` with the `=`: a value that starts with `-` is otherwise read as an option.
