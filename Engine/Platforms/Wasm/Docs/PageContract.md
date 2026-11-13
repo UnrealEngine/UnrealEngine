@@ -40,7 +40,8 @@ inside its `<head>`: without one the tag goes before its first `</head>` and the
 **The data cache (sw.js)** keeps one cache per page scope (`ue-data-v2:<path>`), skips storing a file that would not fit the
 origin's quota (the page then shows a one-line notice and the file comes from the network), and reports its state at
 `<scope>/__sw`. **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache,
-unregisters, and the load runs uncached.
+unregisters, and the load runs uncached: without the listing the page finds the game script by name (a HEAD for `<Game>.js`, then
+`<Game>-Wasm-Shipping.js`, `-Test.js`, `-DebugGame.js`; `PAGE SCRIPT unlisted: <url>`), so a Shipping stage starts too (UE-412638).
 
 **Isolation fallback**: a host that cannot send COOP/COEP (a plain static host) sets `<meta name="ue-sw-isolation"
 content="1">` (setting `bInjectIsolationHeaders`). A non-isolated load then registers `sw.js?isolate=1`, which adds COOP and COEP

@@ -785,7 +785,23 @@ async function swKilled() {
   const game = gameMeta && !gameMeta.startsWith('%') ? gameMeta : project;
   const scriptName = new RegExp('^' + game.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:-Wasm-[A-Za-z]+)?\\.js$');
   const listed = files.find(f => f.url.startsWith(project + '/Binaries/Wasm/') && scriptName.test(f.url.split('/').pop()));
-  const scriptUrl = listed ? listed.url : project + '/Binaries/Wasm/' + game + '.js';
+  // Without the listing (the host's kill switch {"sw":"off"}, or a stage packaged before wasm-cache.json) the page does not know
+  // the script's -Wasm-<Config> suffix: it asks for each name (HEAD), <Game>.js first, and keeps the one the host has (a
+  // Shipping stage's <Game>.js is a 404, UE-412638). A host that refuses HEAD (not a 404) leaves <Game>.js, as before
+  let scriptUrl = listed ? listed.url : null;
+  // (a HEAD that does not settle within 5 s ends the search like a refused one: a stalled host does not hold the start)
+  const probeWait = () => new Promise((resolve) => setTimeout(() => resolve(0), 5000));
+  for (const config of listed ? [] : ['', 'Shipping', 'Test', 'DebugGame']) {
+    const url = project + '/Binaries/Wasm/' + game + (config ? '-Wasm-' + config : '') + '.js';
+    const status = await Promise.race([fetch(url, { method: 'HEAD', cache: 'no-cache' }).then((r) => (r.ok ? 200 : r.status), () => 0), probeWait()]);
+    if (status === 200) { scriptUrl = url; break; }
+    if (status !== 404) break;
+  }
+  if (!scriptUrl) scriptUrl = project + '/Binaries/Wasm/' + game + '.js';
+  if (!listed) {
+    console.log('PAGE SCRIPT unlisted: ' + scriptUrl);
+    window.ueStageFiles.push({ url: scriptUrl });   // the error report and wasm-memory.js see the script's configuration
+  }
   // Fetch the game script once and hand the same Blob URL to every pthread Worker (Module.mainScriptUrlOrBlob): the pool
   // otherwise refetches it per Worker (56 x 273 KB on one game). ?blob=0 loads it by URL
   script.src = scriptUrl;
