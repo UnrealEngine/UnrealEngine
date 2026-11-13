@@ -106,6 +106,8 @@
     window.uePrewarm = { mode: 'off', start: () => {}, device: () => Promise.resolve(null) };
   };
   if (asked === '0' || asked === 'off') return off('asked');
+  // a page opened from disk fetches nothing (the loader stops it: wasm-compat.js fromDisk; its listing fetch was a CORS error)
+  if (location.protocol === 'file:') return off('file');
   if (firefox && !asked) return off('firefox');
   if (!navigator.gpu || typeof GPUAdapter === 'undefined' || typeof GPUDevice === 'undefined') return off('no WebGPU');
   const mode = asked === 'capture' ? 'capture' : asked === 'device' ? 'device' : 'replay';

@@ -6,7 +6,7 @@ Each row is a known trap of the web platform, by what you see.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A blank page or "SharedArrayBuffer is not defined" from `file://` | the game needs a cross-origin isolated page | serve it: `Build/Tools/web/serve.py --root <stage>\Wasm`, or UAT `-run` |
+| "<Game> can't run from a file on disk" ('This page must be served over http(s)'), or on an older page a blank page or the isolation card, from `file://` | the browser loads no game file from disk and never isolates a `file://` page | serve it: the archive's `Play_<Project>.bat` / `play-<project>.sh`, `Build/Tools/web/serve.py --root <stage>\Wasm`, or UAT `-run` |
 | "The page is not cross-origin isolated" or `crossOriginIsolated` is `false` on a host | COOP/COEP headers missing, or the game runs in an iframe of a page that is not isolated (a portal) | the host's row in [Cross-origin isolation by host](Deploy.md#cross-origin-isolation-by-host): headers, the host's option (itch.io: Embed options > SharedArrayBuffer support), or the isolation fallback (`bInjectIsolationHeaders`, top-level pages only) |
 | "This browser has no WebGPU" in Chrome on Linux | stock Chrome on Linux has no WebGPU adapter | start Chrome with `--enable-features=Vulkan --use-angle=vulkan` |
 | The page says the browser cannot run the game | a check failed (WebGPU, cross-origin isolation, texture formats, memory) | open `?compat=1` for the reason; use a current Chrome, Edge or Safari |
