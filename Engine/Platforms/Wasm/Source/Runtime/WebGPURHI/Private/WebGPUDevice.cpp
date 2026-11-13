@@ -7,6 +7,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Modules/ModuleManager.h"
 #include "RenderResource.h"
 #include "RHIShaderPlatform.h"
@@ -88,12 +89,90 @@ EM_JS(int, WebGPUCallPageDeviceLost, (int Reason, const char* Message), {
 });
 
 // Tells the page whether the RHI took its device ({page, why}); the page releases a device that was not taken. EM_JS passes a
-// pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
+// pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString. The page's listeners run outside the request's watch
+// (WebGPUWatchRequest): dispatchEvent reports a listener's exception through the error event before it returns, and that
+// exception is the page's, not a failed request
 EM_JS(void, WebGPUAnswerPageDevice, (int bTaken, const char* Why), {
 	if (typeof window !== 'undefined' && window.dispatchEvent) {
-		window.dispatchEvent(new CustomEvent('ue-webgpu-device', { detail: { page: !!bTaken, why: Why ? UTF8ToString(Number(Why)) : "" } }));
+		var Watch = Module['ueWebGPURequestWatch'];
+		var Depth = Watch ? Watch.depth : 0;
+		if (Watch) {
+			Watch.depth = 0;
+		}
+		try {
+			window.dispatchEvent(new CustomEvent('ue-webgpu-device', { detail: { page: !!bTaken, why: Why ? UTF8ToString(Number(Why)) : "" } }));
+		} finally {
+			if (Watch) {
+				Watch.depth = Depth;
+			}
+		}
 	}
 });
+
+// 1 when the browser's adapters have GPUAdapter.info. Browsers before it (Chromium before 127) have none, and the glue's
+// wgpuAdapterGetInfo reads it unchecked: the TypeError ended the adapter callback without an answer, and Init waited for good
+EM_JS(int, WebGPUAdapterHasInfo, (), {
+	return (typeof GPUAdapter !== 'undefined' && 'info' in GPUAdapter.prototype) ? 1 : 0;
+});
+
+// The adapter and device request's code on the main thread (the executor) runs inside WebGPURequestEnter(1) and
+// WebGPURequestEnter(-1). A JS exception out of that code (the glue throws, or the browser does) skips the leave, never answers the
+// request and surfaces as the page's unhandled rejection or error event: then its text goes to Reason (ASCII, at most ReasonBytes
+// with the terminator) and Failed becomes 1, which Init's wait reads. Pointers are BigInts on wasm64, so they are made Numbers
+EM_JS(void, WebGPUWatchRequest, (int* Failed, char* Reason, int ReasonBytes), {
+	var Watch = { failed: Number(Failed), reason: Number(Reason), bytes: ReasonBytes, depth: 0, open: true };
+	var Report = function(Ex) {
+		if (!Watch.open || Watch.depth <= 0) {
+			return;
+		}
+		Watch.open = false;
+		var Text = (Ex && Ex.message) ? String(Ex.name || 'Error') + ': ' + String(Ex.message) : String(Ex);
+		var Count = Math.min(Text.length, Watch.bytes - 1);
+		for (var Index = 0; Index < Count; Index++) {
+			var Code = Text.charCodeAt(Index);
+			HEAPU8[Watch.reason + Index] = (Code >= 32 && Code < 127) ? Code : 63;
+		}
+		HEAPU8[Watch.reason + Count] = 0;
+		Atomics.store(HEAP32, Watch.failed / 4, 1);
+	};
+	Watch.onRejection = function(Event) { Report(Event.reason); };
+	Watch.onError = function(Event) { Report(Event.error || Event.message); };
+	globalThis.addEventListener('unhandledrejection', Watch.onRejection);
+	globalThis.addEventListener('error', Watch.onError);
+	Module['ueWebGPURequestWatch'] = Watch;
+});
+
+EM_JS(void, WebGPURequestEnter, (int Delta), {
+	var Watch = Module['ueWebGPURequestWatch'];
+	if (Watch) {
+		Watch.depth += Delta;
+	}
+});
+
+EM_JS(void, WebGPUUnwatchRequest, (), {
+	var Watch = Module['ueWebGPURequestWatch'];
+	if (Watch) {
+		globalThis.removeEventListener('unhandledrejection', Watch.onRejection);
+		globalThis.removeEventListener('error', Watch.onError);
+		Module['ueWebGPURequestWatch'] = null;
+	}
+});
+
+namespace
+{
+	// Written by WebGPUWatchRequest's handlers on the main thread, read by Init's wait on the game thread. Globals rather than the
+	// request's state on Init's stack, so a late report writes nowhere it matters
+	int32 GWebGPURequestThrew = 0;
+	ANSICHAR GWebGPURequestThrowReason[512] = {};
+}
+#else
+static int WebGPUAdapterHasInfo()
+{
+	return 1;
+}
+static void WebGPURequestEnter(int)
+{
+}
 #endif
 
 // UE 5.9: the desktop tier is wanted when the project targets it ([/Script/WasmTargetPlatform.WasmTargetSettings]
@@ -916,10 +995,15 @@ void FWebGPUDynamicRHI::Init()
 	GWebGPUExecutor.BeginAsync();
 	GWebGPUExecutor.Enqueue([&State]()
 	{
+#if PLATFORM_WASM
+		WebGPUWatchRequest(&GWebGPURequestThrew, GWebGPURequestThrowReason, int(UE_ARRAY_COUNT(GWebGPURequestThrowReason)));
+#endif
+		WebGPURequestEnter(1);
 		if (!WebGPUCreateInstance())
 		{
 			State.Message = TEXT("wgpuCreateInstance failed");
 			State.Done->Trigger();
+			WebGPURequestEnter(-1);
 			return;
 		}
 		WGPURequestAdapterOptions Options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
@@ -942,21 +1026,33 @@ void FWebGPUDynamicRHI::Init()
 		AdapterCallback.callback = [](WGPURequestAdapterStatus Status, WGPUAdapter Adapter, WGPUStringView Message, void* User1, void*)
 		{
 			FWebGPURequestState& Request = *static_cast<FWebGPURequestState*>(User1);
+			WebGPURequestEnter(1);
 			if (Status != WGPURequestAdapterStatus_Success || !Adapter)
 			{
 				Request.Message = FString::Printf(TEXT("no WebGPU adapter: %s"), *WebGPUToString(Message));
 				Request.Done->Trigger();
+				WebGPURequestEnter(-1);
 				return;
 			}
 			GWebGPU.Adapter = Adapter;
 
+			// Without the adapter's info the adapter is unnamed and has no subgroup sizes (the desktop tier's wave sizes take their floor)
 			WGPUAdapterInfo Info = WGPU_ADAPTER_INFO_INIT;
-			wgpuAdapterGetInfo(Adapter, &Info);
+			const bool bHasInfo = WebGPUAdapterHasInfo() != 0;
+			if (bHasInfo)
+			{
+				wgpuAdapterGetInfo(Adapter, &Info);
+			}
+			else
+			{
+				UE_LOGF(LogWebGPU, Warning, "WebGPU: the browser's adapter has no info (GPUAdapter.info): its name and subgroup sizes are unknown");
+			}
 			const FString Vendor = WebGPUToString(Info.vendor);
 			const FString Architecture = WebGPUToString(Info.architecture);
 			const FString Device = WebGPUToString(Info.device);
 			const FString Description = WebGPUToString(Info.description);
-			GWebGPU.AdapterName = !Device.IsEmpty() ? Device : (!Description.IsEmpty() ? Description : FString::Printf(TEXT("%s %s"), *Vendor, *Architecture));
+			const FString VendorArchitecture = FString::Printf(TEXT("%s %s"), *Vendor, *Architecture).TrimStartAndEnd();
+			GWebGPU.AdapterName = !Device.IsEmpty() ? Device : (!Description.IsEmpty() ? Description : (!VendorArchitecture.IsEmpty() ? VendorArchitecture : FString(TEXT("Unknown"))));
 			GWebGPU.VendorId = Info.vendorID != 0 ? Info.vendorID : VendorIdFromString(Vendor);
 			GWebGPU.Backend = Info.backendType;
 #if PLATFORM_WASM
@@ -1002,7 +1098,10 @@ void FWebGPUDynamicRHI::Init()
 			}
 			GWebGPU.SubgroupMinSize = Info.subgroupMinSize;
 			GWebGPU.SubgroupMaxSize = Info.subgroupMaxSize;
-			wgpuAdapterInfoFreeMembers(Info);
+			if (bHasInfo)
+			{
+				wgpuAdapterInfoFreeMembers(Info);
+			}
 
 			WGPULimits AdapterLimits = WGPU_LIMITS_INIT;
 			wgpuAdapterGetLimits(Adapter, &AdapterLimits);
@@ -1238,6 +1337,7 @@ void FWebGPUDynamicRHI::Init()
 			DeviceCallback.callback = [](WGPURequestDeviceStatus Status, WGPUDevice Device, WGPUStringView Message, void* User1, void*)
 			{
 				FWebGPURequestState& Inner = *static_cast<FWebGPURequestState*>(User1);
+				WebGPURequestEnter(1);
 				if (Status == WGPURequestDeviceStatus_Success && Device)
 				{
 					GWebGPU.Device = Device;
@@ -1250,6 +1350,7 @@ void FWebGPUDynamicRHI::Init()
 					Inner.Message = FString::Printf(TEXT("WebGPU device request failed: %s"), *WebGPUToString(Message));
 				}
 				Inner.Done->Trigger();
+				WebGPURequestEnter(-1);
 			};
 #if PLATFORM_WASM
 			// The device the page made during the download, when it is the device this request would make
@@ -1260,14 +1361,38 @@ void FWebGPUDynamicRHI::Init()
 				wgpuDeviceGetLimits(PageDevice, &GWebGPU.Limits);
 				Request.bOk = true;
 				Request.Done->Trigger();
+				WebGPURequestEnter(-1);
 				return;
 			}
 #endif
 			wgpuAdapterRequestDevice(Adapter, &DeviceDesc, DeviceCallback);
+			WebGPURequestEnter(-1);
 		};
 		wgpuInstanceRequestAdapter(GWebGPUExecutor.Instance, &Options, AdapterCallback);
+		WebGPURequestEnter(-1);
 	});
+#if PLATFORM_WASM
+	// A request that threw on the main thread has no answer coming (WebGPUWatchRequest), and one the browser never answers would
+	// wait for good: either stops the start with its reason, which the page's error card shows (the fatal error aborts). Its
+	// event is not returned to the pool, as a late answer may still trigger it
+	const double Deadline = FPlatformTime::Seconds() + 60.0;
+	while (!State.Done->Wait(50))
+	{
+		if (FPlatformAtomics::AtomicRead(&GWebGPURequestThrew) != 0)
+		{
+			UE_LOGF(LogWebGPU, Fatal, "The graphics adapter request failed in the browser: %s", GWebGPURequestThrowReason);
+			return;
+		}
+		if (FPlatformTime::Seconds() > Deadline)
+		{
+			UE_LOGF(LogWebGPU, Fatal, "The browser did not answer the graphics adapter request within 60 seconds");
+			return;
+		}
+	}
+	GWebGPUExecutor.Enqueue([]() { WebGPUUnwatchRequest(); });
+#else
 	State.Done->Wait();
+#endif
 	GWebGPUExecutor.EndAsync();
 	FPlatformProcess::ReturnSynchEventToPool(State.Done);
 	if (!State.bOk)
