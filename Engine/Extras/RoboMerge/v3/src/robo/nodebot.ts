@@ -1158,7 +1158,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			// Get information about the pending changelist as a whole
 			const remainingFiles = resolveResult.getConflicts()
 			if (remainingFiles.length > 0) {
-				// Chunks run in parallel via Promise.all so wall-clock scales with
+				// Chunks run in parallel so wall-clock scales with
 				// chunk count, not file count. ConflictedResolveNFile.clientFile is
 				// the LOCAL disk path (matches p4 where's `path` field), while p4
 				// where's `clientFile` is client-syntax — index both so lookup works
@@ -1330,7 +1330,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
 				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
 				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, {quiet: true})
-				
+				// a file that can't be checked must not pass as binary
+				if (depotPaths.length === 0 || fstatResults.length < depotPaths.length) {
+					throw new Error(`could only check ${fstatResults.length} of ${batch.length} files`)
+				}
+
 				// Check each result directly
 				for (const fstatResult of fstatResults) {
 					const stompable = fstatResult.headType.startsWith('binary') || isStompableNonBinary(fstatResult.depotFile)
@@ -1509,7 +1513,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	// Run a batched p4 filelog across the given pre-built path#rev,rev args,
-	// chunked at RoboArgs.stompVerifyBatchSize to keep argv under platform limits.
+	// chunked at RoboArgs.stompVerifyBatchSize to ease P4 load (filelogMany keeps each command under the length limit).
 	// Chunks fire in parallel via Promise.allSettled so wall-clock scales with
 	// chunk count, not file count, and individual chunk failures don't discard
 	// successful chunks' data — jobs whose chunk failed simply won't be in the

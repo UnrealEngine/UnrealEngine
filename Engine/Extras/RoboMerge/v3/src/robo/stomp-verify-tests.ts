@@ -42,6 +42,31 @@ export async function runTests(parentLogger: ContextualLogger) {
 	expect("each file keeps its own record, not another queried file's inherited one",
 		byDepot.get('//Src/A.uasset') === ownA && byDepot.get('//Src/B.uasset') === ownB, [...byDepot.entries()])
 
+
+	// limited mode (too many files for the full check): every conflicted file must be found and binary
+	const limited = async (whereRecords: any[], fstatRecords: any[]) => {
+		const bot: any = Object.create(NodeBot.prototype)
+		bot.nodeBotLogger = logger
+		bot.p4 = {
+			swarmURL: '',
+			where: async () => whereRecords,
+			fstat: async () => fstatRecords
+		}
+		return bot._evaluateConflictForStompLimitedMode(1, {
+			client: 'ws',
+			resolveResult: {remainingConflicts: [{clientFile: '/ws/A.uasset'}, {clientFile: '/ws/B.uasset'}], successfullyParsedConflicts: true}
+		})
+	}
+	const bothFiles = [{depotFile: '//Tgt/A.uasset'}, {depotFile: '//Tgt/B.uasset'}]
+	let result = await limited(bothFiles, [{depotFile: '//Tgt/A.uasset', headType: 'binary'}, {depotFile: '//Tgt/B.uasset', headType: 'binary+l'}])
+	expect('limited mode passes when every file is binary', result.success && result.remainingAllBinary === true, result)
+	result = await limited(bothFiles, [{depotFile: '//Tgt/A.uasset', headType: 'binary'}, {depotFile: '//Tgt/B.uasset', headType: 'text'}])
+	expect('limited mode refuses a text file', result.success && result.remainingAllBinary === false, result)
+	result = await limited([], [])
+	expect('limited mode fails when no file maps to a depot path', !result.success, result)
+	result = await limited(bothFiles, [{depotFile: '//Tgt/A.uasset', headType: 'binary'}])
+	expect('limited mode fails when a file has no fstat record', !result.success, result)
+
 	if (savedArgs) {
 		RoboArgs.Init(savedArgs)
 	}

@@ -778,7 +778,7 @@ export class PerforceContext {
 
 		// p4 lists each path's changes in turn (-m applies per path), so the chunks' results in order are what one command would give
 		const quiet = opts.quiet||true
-		const results = await Promise.all(chunkByArgLength(paths.map(p => p + range)).map(chunk =>
+		const results = await allSettledOrThrow(chunkByArgLength(paths.map(p => p + range)).map(chunk =>
 			this.execAndParse(null, ['changes', ...flags, ...chunk], {quiet}, {
 				expected: {change: 'integer', client: 'string', user: 'string', desc: 'string'},
 				optional: {shelved: 'integer', oldChange: 'integer', IsPromoted: 'integer'}
@@ -2434,11 +2434,13 @@ export class PerforceContext {
 		await this.editChange(roboWorkspace, changelist, opts)
 	}
 
-	where(roboWorkspace: RoboWorkspace, clientPath: string|string[]) {
+	async where(roboWorkspace: RoboWorkspace, clientPath: string|string[]) {
 		if (typeof clientPath === "string") {
 			clientPath = [clientPath]
 		}
-		return this.execAndParse(roboWorkspace, ['where', ...clientPath], {quiet: !PerforceContext.devMode})
+		const results = await allSettledOrThrow(chunkByArgLength(clientPath).map(chunk =>
+			this.execAndParse(roboWorkspace, ['where', ...chunk], {quiet: !PerforceContext.devMode})))
+		return results.flat()
 	}
 
 	async filelog(roboWorkspace: RoboWorkspace, depotPath: string, beginRev: string, endRev: string, longOutput = false) {
@@ -2461,10 +2463,11 @@ export class PerforceContext {
 		if (longOutput) {
 			args.push('-l')
 		}
-		args.push(...pathsWithRevs)
 
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet:true}, {skipWarnings: true})
+			const results = await allSettledOrThrow(chunkByArgLength(pathsWithRevs).map(chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet:true}, {skipWarnings: true})))
+			return results.flat()
 		}
 		catch (reason) {
 			throw isExecP4Error(reason) ? reason[0] : reason
@@ -2484,9 +2487,10 @@ export class PerforceContext {
 		if (opts?.includeDigest) {
 			args.push('-Ol')
 		}
-		args.push(...depotPath)
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})
+			const results = await allSettledOrThrow(chunkByArgLength(depotPath).map(chunk =>
+				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
+			return results.flat()
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2525,7 +2529,7 @@ export class PerforceContext {
 
 		try {
 			// callers sort the records out by toFile, so it makes no difference which command a path went in
-			const results = await Promise.all(chunkByArgLength(paths).map(chunk =>
+			const results = await allSettledOrThrow(chunkByArgLength(paths).map(chunk =>
 				this.execAndParse(roboWorkspace, [...args, ...chunk], {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})))
 			return (results.flat() as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}

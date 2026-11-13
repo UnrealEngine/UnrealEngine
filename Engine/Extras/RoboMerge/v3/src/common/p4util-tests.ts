@@ -178,6 +178,34 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const integrated = await p4.integrated(null, paths, {intoOnly: true, skipMissing: true})
 		expect('integrated splits the paths, keeps its flags on every command and returns all records in order',
 			inOrder(integrated) && pathsUnderLimit() && commands.every(c => c[0] === 'integrated' && c[1] === '--into-only'), commands.map(c => c.length))
+		commands.length = 0
+		const whereRecords = await p4.where('ws', paths)
+		expect('where splits the paths and returns all records in order',
+			inOrder(whereRecords) && pathsUnderLimit() && commands.every(c => c[0] === 'where'), commands.map(c => c.length))
+		commands.length = 0
+		const fstatRecords = await p4.fstat('ws', paths, {includeDigest: true, skipMissing: true})
+		expect('fstat splits the paths, keeps its flags on every command and returns all records in order',
+			inOrder(fstatRecords) && pathsUnderLimit() && commands.every(c => c[0] === 'fstat' && c[1] === '-Ol'), commands.map(c => c.length))
+		commands.length = 0
+		const filelogRecords = await p4.filelogMany(null, paths, true, false)
+		expect('filelogMany splits the paths, keeps its flags on every command and returns all records in order',
+			inOrder(filelogRecords) && pathsUnderLimit() && commands.every(c => c[0] === 'filelog' && c[1] === '-l'), commands.map(c => c.length))
+
+		// a failed command waits for the others: callers may hold the client lock until the last one stops
+		let running = 0
+		let runningWhenRejected = -1
+		p4.execAndParse = async (_ws: any, args: string[]) => {
+			const first = args.includes(paths[0])
+			++running
+			await new Promise(resolve => setTimeout(resolve, first ? 0 : 20))
+			--running
+			if (first) {
+				throw [new Error('P4 Error'), 'connect failed\n']
+			}
+			return []
+		}
+		await p4.fstat('ws', paths).catch(() => { runningWhenRejected = running })
+		expect('a failed command is passed on only once the others have stopped', runningWhenRejected === 0, runningWhenRejected)
 	}
 
 	if (fails === 0) {
