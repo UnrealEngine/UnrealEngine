@@ -18,6 +18,7 @@ using UBACloud.Tests.Support;
 namespace UBACloud.Tests.Agent
 {
 	[TestClass]
+	[OSCondition(OperatingSystems.Linux, IgnoreMessage = "The helper agent runs on the Linux helper VMs only.")]
 	public class ComputeListenerTests
 	{
 		static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(30);
