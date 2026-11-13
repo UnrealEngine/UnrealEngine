@@ -161,6 +161,8 @@ struct FOnDemandContainer
 	FSharedContainerHeader					Header;
 	FIASHostGroup							HostGroup;
 	FString									MountId;
+	int32									MountOrder = 0;
+	uint32									MountSeqNo = 0;
 	/** Path of the .uondemandtoc this container was read from. MountIds are chosen by callers, so this is the only link back to a file. */
 	FString									TocPath;
 	TConstArrayView<FOnDemandPartitionEntry> PartitionEntries;
@@ -911,6 +913,7 @@ private:
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;
+	std::atomic_uint32_t					NextMountSeqNo{1};
 	/** Weak; live while anything holds them. Their referenced chunks stay readable and purge-protected. */
 	TArray<FWeakOnDemandContainer>			UnmountedContainers;
 	mutable UE::FSharedMutex				ContainerMutex;

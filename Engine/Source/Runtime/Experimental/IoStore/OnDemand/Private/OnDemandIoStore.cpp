@@ -283,8 +283,8 @@ static void LogMounted(FSharedOnDemandContainer Container)
 
 	TStringBuilder<128> Sb;
 	Sb << Container->Flags;
-	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', MountId='%ls', Entries=%d, Flags='%ls', InstallCas='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
-		*Container->Name(), *Container->MountId, Container->ChunkEntries.Num(), Sb.ToString(), LexToString(Container->InstallCasType), *Container->HostGroupName.ToString(),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Mounting container '%ls', MountId='%ls', Order=%d, Entries=%d, Flags='%ls', InstallCas='%ls', HostGroup='%ls', TocSize=%.2lf KiB, Storage='%ls'",
+		*Container->Name(), *Container->MountId, Container->MountOrder, Container->ChunkEntries.Num(), Sb.ToString(), LexToString(Container->InstallCasType), *Container->HostGroupName.ToString(),
 		double(Container->Storage.GetView().GetSize()) / 1024.0,
 		Container->Storage.StorageType() == FOnDemandTocStorageType::MemoryMapped ? TEXT("MemoryMapped") : TEXT("Memory"));
 }
@@ -1213,66 +1213,70 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 	return FOnDemandChunkInfo();
 }
 
+static EIoErrorCode FindInstalledChunkEntry(
+	TConstArrayView<FSharedOnDemandContainer> Containers,
+	TConstArrayView<FWeakOnDemandContainer> UnmountedContainers,
+	const FIoChunkId& ChunkId,
+	FSharedOnDemandContainer& OutContainer,
+	int32& OutEntryIndex)
+{
+	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+
+	bool bMountedEntry = false;
+	for (const FSharedOnDemandContainer& Container : Containers)
+	{
+		if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
+		{
+			continue;
+		}
+
+		const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
+		if (EntryIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		bMountedEntry = true;
+		if (Container->IsReferenced(EntryIndex))
+		{
+			OutContainer = Container;
+			OutEntryIndex = EntryIndex;
+			return EIoErrorCode::Ok;
+		}
+	}
+
+	// Fall back to referenced entries in unmounted containers
+	for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
+	{
+		FSharedOnDemandContainer Container = WeakContainer.Pin();
+		if (!Container.IsValid() || !Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand))
+		{
+			continue;
+		}
+
+		const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
+		if (EntryIndex != INDEX_NONE && Container->IsReferenced(EntryIndex))
+		{
+			OutContainer = MoveTemp(Container);
+			OutEntryIndex = EntryIndex;
+			return EIoErrorCode::Ok;
+		}
+	}
+
+	return bMountedEntry ? EIoErrorCode::NotInstalled : EIoErrorCode::UnknownChunkID;
+}
+
 void FOnDemandIoStore::ForEachInstalledChunkEntry(
 	TConstArrayView<FIoChunkId> ChunkIds,
 	TFunctionRef<bool(const FIoChunkId&, EIoErrorCode, const FSharedOnDemandContainer&, int32)> Visit) const
 {
-	auto FindEntry = [this](const FIoChunkId& ChunkId, FSharedOnDemandContainer& OutContainer, int32& OutEntryIndex) -> EIoErrorCode
-	{
-		const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
-
-		bool bMountedEntry = false;
-		for (const FSharedOnDemandContainer& Container : Containers)
-		{
-			if (!EnumHasAllFlags(Container->Flags, ContainerFlags))
-			{
-				continue;
-			}
-
-			const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
-			if (EntryIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			if (Container->IsReferenced(EntryIndex))
-			{
-				OutContainer = Container;
-				OutEntryIndex = EntryIndex;
-				return EIoErrorCode::Ok;
-			}
-
-			bMountedEntry = true;
-			break;
-		}
-
-		// Fall back to referenced entries in unmounted containers
-		for (const FWeakOnDemandContainer& WeakContainer : UnmountedContainers)
-		{
-			FSharedOnDemandContainer Container = WeakContainer.Pin();
-			if (!Container.IsValid() || !Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand))
-			{
-				continue;
-			}
-
-			const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId);
-			if (EntryIndex != INDEX_NONE && Container->IsReferenced(EntryIndex))
-			{
-				OutContainer = MoveTemp(Container);
-				OutEntryIndex = EntryIndex;
-				return EIoErrorCode::Ok;
-			}
-		}
-
-		return bMountedEntry ? EIoErrorCode::NotInstalled : EIoErrorCode::UnknownChunkID;
-	};
 
 	TSharedLock Lock(ContainerMutex);
 	for (const FIoChunkId& ChunkId : ChunkIds)
 	{
 		FSharedOnDemandContainer Container;
 		int32 EntryIndex = INDEX_NONE;
-		const EIoErrorCode ErrorCode = FindEntry(ChunkId, Container, EntryIndex);
+		const EIoErrorCode ErrorCode = FindInstalledChunkEntry(Containers, UnmountedContainers, ChunkId, Container, EntryIndex);
 		if (Visit(ChunkId, ErrorCode, Container, EntryIndex) == false)
 		{
 			break;
@@ -1655,6 +1659,11 @@ void FOnDemandIoStore::EnqueueMountRequest(FOnDemandMountArgs&& Args, FOnDemandM
 		Args.MountId = Args.FilePath;
 	}
 
+	if (Args.Order < 0)
+	{
+		Args.Order = FPakFileExt::GetDefaultOrder(Args.FilePath) + FPakFileExt::GetPatchOrderOffset(Args.FilePath);
+	}
+
 	FSharedMountRequest MountRequest = MakeShared<FMountRequest>();
 	MountRequest->Args = MoveTemp(Args);
 	MountRequest->OnCompleted = MoveTemp(OnCompleted);
@@ -1737,6 +1746,12 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 	if (FIoStatus Status = CreateContainersFromToc(Args, ExistingContainers, RequestedContainers); !Status.IsOk())
 	{
 		return Status;
+	}
+
+	for (FSharedOnDemandContainer& Container : RequestedContainers)
+	{
+		Container->MountOrder	= Args.Order;
+		Container->MountSeqNo	= NextMountSeqNo.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	{
@@ -1883,8 +1898,24 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 	{
 		UE::TUniqueLock Lock(ContainerMutex);
-		// Any new mounts must be added to the end of the list. Existing mounts my already hold refcounts, so the new container shouldn't shadow them.
-		Containers.Append(MoveTemp(RequestedContainers));
+		for (FSharedOnDemandContainer& Container : RequestedContainers)
+		{
+			const int32 MountIndex = Algo::UpperBound(
+				Containers,
+				Container,
+				[](const FSharedOnDemandContainer& A, const FSharedOnDemandContainer& B)
+				{
+					if (A->MountOrder != B->MountOrder)
+					{
+						return A->MountOrder > B->MountOrder;
+					}
+					return A->MountSeqNo > B->MountSeqNo;
+				});
+
+			UE_LOGF(LogIoStoreOnDemand, Log, "Inserted container '%ls', MountId='%ls', Order=%d, Slot=%d",
+				*Container->Name(), *Container->MountId, Container->MountOrder, MountIndex);
+			Containers.Insert(MoveTemp(Container), MountIndex);
+		}
 	}
 
 	if (bInstallCacheDisabled == false && ensureMsgf(PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
@@ -2928,6 +2959,66 @@ TEST_CASE("IoStore::OnDemand::IoStore::InstallSizeCountsEachChunkOnce", "[IoStor
 	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 1024 + 2048);
 	CHECK(GetUncountedDiskSize(SecondChunks, CountedChunks) == 4096);
 	CHECK(GetUncountedDiskSize(FirstChunks, CountedChunks) == 0);
+}
+
+TEST_CASE("IoStore::OnDemand::IoStore::FindInstalledChunkEntry", "[IoStoreOnDemand]")
+{
+	const FIoChunkId					ChunkId			= CreateIoChunkId(1, 0, EIoChunkType::ExportBundleData);
+	const TArray<FIoChunkId>			ChunkIds		= { ChunkId };
+	const TArray<FOnDemandChunkEntry>	ChunkEntries	= { FOnDemandChunkEntry() };
+
+	auto MakeContainer = [&ChunkIds, &ChunkEntries](bool bReferenced)
+	{
+		FSharedOnDemandContainer Container = MakeShared<FOnDemandContainer>();
+		Container->ChunkIds		= ChunkIds;
+		Container->ChunkEntries	= ChunkEntries;
+		Container->Flags		= EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
+		Container->ChunkReferences.Init(ChunkIds.Num());
+		if (bReferenced)
+		{
+			Container->ChunkReferences.AddRef(0);
+		}
+		return Container;
+	};
+
+	FSharedOnDemandContainer	FoundContainer;
+	int32						FoundEntryIndex = INDEX_NONE;
+
+	SECTION("PrefersReferencedHigherContainer")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(true), MakeContainer(true) };
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::Ok);
+		CHECK(FoundContainer == Containers[0]);
+		CHECK(FoundEntryIndex == 0);
+	}
+
+	SECTION("FallsBackToReferencedLowerContainer")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(false), MakeContainer(true) };
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::Ok);
+		CHECK(FoundContainer == Containers[1]);
+	}
+
+	SECTION("FallsBackToReferencedUnmountedContainer")
+	{
+		const TArray<FSharedOnDemandContainer>	Containers	= { MakeContainer(false) };
+		const FSharedOnDemandContainer			Unmounted	= MakeContainer(true);
+		const TArray<FWeakOnDemandContainer>	Weak		= { Unmounted };
+		CHECK(FindInstalledChunkEntry(Containers, Weak, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::Ok);
+		CHECK(FoundContainer == Unmounted);
+	}
+
+	SECTION("NotInstalled")
+	{
+		const TArray<FSharedOnDemandContainer> Containers = { MakeContainer(false), MakeContainer(false) };
+		CHECK(FindInstalledChunkEntry(Containers, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::NotInstalled);
+		CHECK(FoundContainer.IsValid() == false);
+	}
+
+	SECTION("UnknownChunk")
+	{
+		CHECK(FindInstalledChunkEntry({}, {}, ChunkId, FoundContainer, FoundEntryIndex) == EIoErrorCode::UnknownChunkID);
+	}
 }
 
 #endif // WITH_IOSTORE_ONDEMAND_TESTS

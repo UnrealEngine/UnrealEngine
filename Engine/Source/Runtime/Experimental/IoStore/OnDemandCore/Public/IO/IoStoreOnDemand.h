@@ -161,6 +161,8 @@ struct FOnDemandMountArgs
 	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
 	EOnDemandMountOptions Options = EOnDemandMountOptions::None;
+	/** The mount order. */
+	int32 Order = INDEX_NONE;
 };
 
 /** Holds information about a mount request. */
