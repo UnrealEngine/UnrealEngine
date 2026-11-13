@@ -115,6 +115,7 @@ namespace HordeServer.Agents.Leases
 
 		/// <summary>
 		/// Sets the outcome of a lease
+		/// Secret material in the payload (bearer tokens, compute keys, workspace credentials) is cleared as part of the same update, see <see cref="LeasePayloadSecrets"/>.
 		/// </summary>
 		/// <param name="leaseId">The lease to update</param>
 		/// <param name="finishTime">Time at which the lease finished</param>

@@ -285,6 +285,20 @@ namespace HordeServer.Agents.Leases
 				.Set(x => x.Outcome, outcome)
 				.Set(x => x.OutcomeReason, outcomeReason);
 
+			// Blank bearer tokens, compute keys and workspace credentials in the same write which completes the lease. The payload
+			// is immutable while the lease is active, so reading it here cannot race with another writer of the field.
+			LeaseDocument? payloadDocument = await _leases.Find(filter).Project<LeaseDocument>(Builders<LeaseDocument>.Projection.Include(x => x.Payload)).FirstOrDefaultAsync(cancellationToken);
+			if (payloadDocument == null)
+			{
+				return false;
+			}
+
+			byte[]? clearedPayload = LeasePayloadSecrets.Clear(payloadDocument.Payload);
+			if (clearedPayload != null)
+			{
+				update = update.Set(x => x.Payload, clearedPayload);
+			}
+
 			if (output is { Length: > 0 })
 			{
 				update = update.Set(x => x.Output, output);
