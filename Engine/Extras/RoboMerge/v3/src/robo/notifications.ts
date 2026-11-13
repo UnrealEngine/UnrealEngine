@@ -470,12 +470,13 @@ export class SlackMessages {
 		if (isUserAKnownBot(emailAddress)) {
 			return null
 		}
-		const user = await this.getSlackUser(emailAddress)
-		if (!user) {
-			const errorMsg = `Unable to add ${emailAddress} to channel <#${channel}>`
+		const lookup = await this.slack.lookupUserByEmail(emailAddress.toLowerCase())
+		if (!('id' in lookup)) {
+			const errorMsg = `Unable to add ${emailAddress} to channel <#${channel}>: Slack user lookup failed: ${lookup.error}`
 			this.smLogger.error(errorMsg)
 			return errorMsg
 		}
+		const user = lookup.id
 		const result = await this.slack.addUserToChannel(user, channel, externalUser)
 		if (result.ok || result.error === "already_in_channel") {
 			return null
