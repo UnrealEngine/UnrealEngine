@@ -72,6 +72,10 @@ enum class EJsonObjectImportFlags
 	 * rolled back, so import into a copy to keep the target intact. A TArray or TSet declares these on the
 	 * container, and they apply to each of its elements. Without this flag the metadata is not enforced, as it is
 	 * a hint to editor UI that C++ may exceed. Needs the property metadata, so it checks nothing without WITH_METADATA.
+	 *
+	 * Also fails, with the same diagnostic, a JSON number that the integer property's own type cannot hold (3000000000
+	 * for an int32, 300 or -1 for a uint8). Without this flag such a number is silently narrowed as it is stored
+	 * (3000000000 becomes -1294967296). This needs no metadata, so it holds without WITH_METADATA.
 	 */
 	EnforceDeclaredBounds = 1 << 1,
 };
@@ -86,7 +90,7 @@ enum class EJsonImportDiagnosticKind : uint8
 {
 	UnmatchedKey,   // a JSON key resolved to no FProperty on the target struct
 	TypeMismatch,   // a scalar property was given a JSON value of an incompatible type
-	OutOfBounds,    // a value broke the ClampMin/ClampMax/MaxLength its property declares, with EnforceDeclaredBounds
+	OutOfBounds,    // a value broke the ClampMin/ClampMax/MaxLength its property declares, or an integer type's range, with EnforceDeclaredBounds
 };
 
 /**

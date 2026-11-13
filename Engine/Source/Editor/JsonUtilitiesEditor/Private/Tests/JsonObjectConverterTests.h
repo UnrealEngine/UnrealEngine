@@ -429,4 +429,16 @@ struct FJsonObjectConverterBounds
 
 	UPROPERTY()
 	int32 Unbounded = 0;
+
+	UPROPERTY()
+	uint8 UnboundedByte = 0;
+
+	UPROPERTY()
+	uint64 UnboundedWide = 0;
+
+	UPROPERTY()
+	TArray<int32> UnboundedInts;
+
+	UPROPERTY()
+	EJsonObjectConverterTestEnum Mode = EJsonObjectConverterTestEnum::Alpha;
 };

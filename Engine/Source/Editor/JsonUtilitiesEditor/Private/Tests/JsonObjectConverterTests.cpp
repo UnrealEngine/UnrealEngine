@@ -2248,6 +2248,236 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Unbounded", Target.Unbounded, 1000000);
 		});
 
+		It("Accepts both limits of an integer type", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Unbounded"), 2147483647.0);
+			Json->SetNumberField(TEXT("UnboundedByte"), 255.0);
+			Json->SetNumberField(TEXT("UnboundedWide"), 9007199254740992.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported the upper limits", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Unbounded", Target.Unbounded, 2147483647);
+			TestEqual("UnboundedByte", static_cast<int32>(Target.UnboundedByte), 255);
+			TestEqual("UnboundedWide", Target.UnboundedWide, static_cast<uint64>(9007199254740992));
+
+			Json->SetNumberField(TEXT("Unbounded"), -2147483648.0);
+			Json->SetNumberField(TEXT("UnboundedByte"), 0.0);
+			TestTrue("Imported the lower limits", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Unbounded", Target.Unbounded, MIN_int32);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Fails on a number an integer type can't hold instead of narrowing it", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// 3000000000 narrows to -1294967296 in an int32, which is a value the property can hold.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Unbounded"), 3000000000.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
+				TestEqual("Path", Diagnostics[0].Path, FString(TEXT("Unbounded")));
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer that fits int32, got 3000000000")));
+			}
+
+			// The first number past each limit.
+			for (const double Number : { 2147483648.0, -2147483649.0 })
+			{
+				Json->SetNumberField(TEXT("Unbounded"), Number);
+				Diagnostics.Reset();
+				TestFalse(*FString::Printf(TEXT("Rejected %.0f"), Number),
+					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+				TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1);
+			}
+		});
+
+		It("Fails on a number an unsigned integer type can't hold", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+
+			// 256 narrows to 0 and -1 to 255 in a uint8.
+			for (const double Number : { 256.0, -1.0 })
+			{
+				Json->SetNumberField(TEXT("UnboundedByte"), Number);
+				Diagnostics.Reset();
+				TestFalse(*FString::Printf(TEXT("Rejected %.0f for a uint8"), Number),
+					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+				if (TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1))
+				{
+					TestEqual("Message", Diagnostics[0].Message,
+						FString::Printf(TEXT("takes an integer that fits uint8, got %.0f"), Number));
+				}
+			}
+
+			// 2^64 is the first number a uint64 can't hold, and a negative one never fits.
+			Json->RemoveField(TEXT("UnboundedByte"));
+			for (const double Number : { 18446744073709551616.0, -1.0 })
+			{
+				Json->SetNumberField(TEXT("UnboundedWide"), Number);
+				Diagnostics.Reset();
+				TestFalse(*FString::Printf(TEXT("Rejected %.0f for a uint64"), Number),
+					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+				TestEqual(*FString::Printf(TEXT("One diagnostic for %.0f"), Number), Diagnostics.Num(), 1);
+			}
+		});
+
+		It("Checks each element of an integer array against the type's range", [this, ImportBounds, ArrayOf]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetArrayField(TEXT("UnboundedInts"), ArrayOf({ 1.0, 3000000000.0 }));
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Path", Diagnostics[0].Path, FString(TEXT("UnboundedInts[1]")));
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer that fits int32, got 3000000000")));
+			}
+
+			Json->SetArrayField(TEXT("UnboundedInts"), ArrayOf({ 1.0, 2147483647.0 }));
+			Diagnostics.Reset();
+			TestTrue("Accepted inside the range", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Imported", Target.UnboundedInts, TArray<int32>({ 1, MAX_int32 }));
+		});
+
+		It("Refuses a number far outside any integer type without storing it", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// Casting 1e300 to an integer is undefined, so the import has to refuse it before it narrows the number.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Unbounded"), 1e300);
+			FJsonObjectConverterBounds Target;
+			Target.Unbounded = 7;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Left unwritten", Target.Unbounded, 7);
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
+			}
+
+			Json->SetNumberField(TEXT("Unbounded"), -1e300);
+			Diagnostics.Reset();
+			TestFalse("Rejected the negative", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("One diagnostic for the negative", Diagnostics.Num(), 1);
+		});
+
+		It("Fails on a number an enum's underlying type can't hold", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// 256 narrows to 0 in the uint8 under the enum, which is a value the enum has.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Mode"), 256.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestTrue("OutOfBounds", Diagnostics[0].Kind == EJsonImportDiagnosticKind::OutOfBounds);
+				TestEqual("Path", Diagnostics[0].Path, FString(TEXT("Mode")));
+			}
+
+			Json->SetNumberField(TEXT("Mode"), 1.0);
+			Diagnostics.Reset();
+			TestTrue("Accepted a number the type holds", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestTrue("Imported", Target.Mode == EJsonObjectConverterTestEnum::Beta);
+
+			// Without the flag the number narrows as before.
+			Json->SetNumberField(TEXT("Mode"), 257.0);
+			Diagnostics.Reset();
+			TestTrue("Narrowed without the flag", ImportBounds(Json, EJsonObjectImportFlags::None, Target, Diagnostics));
+			TestTrue("Narrowed as before", Target.Mode == EJsonObjectConverterTestEnum::Beta);
+		});
+
+		It("Accepts a number an import callback converted into the type's range", [this]()
+		{
+			// The callback turns 1000, which a uint8 can't hold, into 1, which it can. What counts is what it stored.
+			const FJsonObjectConverter::CustomImportCallback Callback = FJsonObjectConverter::CustomImportCallback::CreateLambda(
+				[](const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+				{
+					const FByteProperty* ByteProperty = CastField<FByteProperty>(Property);
+					double Number = 0.0;
+					if (ByteProperty && JsonValue->TryGetNumber(Number) && Number == 1000.0)
+					{
+						ByteProperty->SetIntPropertyValue(Value, static_cast<int64>(1));
+						return true;
+					}
+					return false;
+				});
+
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("UnboundedByte"), 1000.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FText FailReason;
+			TestTrue("Imported", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterBounds::StaticStruct(), &Target, 0, 0, false, &FailReason, &Callback, &Diagnostics, EJsonObjectImportFlags::EnforceDeclaredBounds));
+			TestEqual("Stored what the callback converted", static_cast<int32>(Target.UnboundedByte), 1);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Stores a uint64 from 2^63 up as given instead of casting it through int64", [this, ImportBounds]()
+		{
+			// 2^63 + 2048 is the first number past 2^63 that a double can tell apart from it.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			for (const uint64 Expected : { 9223372036854775808ull, 9223372036854777856ull, 18446744073709549568ull })
+			{
+				Json->SetNumberField(TEXT("UnboundedWide"), static_cast<double>(Expected));
+				Target.UnboundedWide = 0;
+				Diagnostics.Reset();
+				TestTrue(*FString::Printf(TEXT("Imported %llu"), Expected),
+					ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+				TestEqual(*FString::Printf(TEXT("Stored %llu"), Expected), Target.UnboundedWide, Expected);
+				TestEqual(*FString::Printf(TEXT("No diagnostics for %llu"), Expected), Diagnostics.Num(), 0);
+			}
+		});
+
+		It("Reports a declared bound in preference to the type's range", [this, ImportBounds]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Count"), 3000000000.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestFalse("Rejected", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
+			{
+				TestEqual("Message", Diagnostics[0].Message, FString(TEXT("takes an integer from 0 to 10, got 3000000000")));
+			}
+		});
+
+		It("Still truncates a fractional number inside the type's range", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("Unbounded"), 1.9);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::EnforceDeclaredBounds, Target, Diagnostics));
+			TestEqual("Truncated", Target.Unbounded, 1);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
+		It("Leaves the narrowing alone without the flag", [this, ImportBounds]()
+		{
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("UnboundedByte"), 300.0);
+			FJsonObjectConverterBounds Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Imported", ImportBounds(Json, EJsonObjectImportFlags::None, Target, Diagnostics));
+			TestEqual("Narrowed as before", static_cast<int32>(Target.UnboundedByte), 44);
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+		});
+
 		It("Is forwarded by JsonObjectToUStruct's templated overload", [this]()
 		{
 			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
