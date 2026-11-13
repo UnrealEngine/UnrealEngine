@@ -34,6 +34,9 @@ struct FDerivedDistortionData
 
 	/** When dirty, derived data needs to be recomputed */
 	bool bIsDirty = true;
+
+	/** Whether the last derived-map processing job succeeded. */
+	bool bLastJobSucceeded = false;
 };
 
 /**
