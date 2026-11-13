@@ -1018,7 +1018,9 @@ async function cachedResponse(cache, key) {
   }
 }
 // (a "/<Project>//Content/Paks/..." URL showed next to the normal one) a listed file always goes to the network by its
-// collapsed URL (the fetch backend asks for <dir>//<name>), so a host and the browser cache see one URL per file
+// collapsed URL (the fetch backend asks for <dir>//<name>), so a host and the browser cache see one URL per file, and by its
+// versioned one (<url>?v=<sha1>, the cache key its whole-file load asks for): a read that falls back to the network never asks
+// for the bare URL, which a newer deployment may answer with its own bytes
 const toNetwork = (url, range) => fetch(url, range ? { headers: { Range: range } } : {});
 
 // (a warm boot still read pakchunk1's mount ranges from the network) a range read of a file that is not in
@@ -1106,7 +1108,7 @@ function queuedPut(cache, key, makeBody) {
 }
 async function rangeNetwork(cache, key, url, range, entry) {
   const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
-  if (!match || !entry.size) return toNetwork(url, range);
+  if (!match || !entry.size) return toNetwork(key, range);
   const first = Number(match[1]);
   const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
   const held = (await rangesOf(cache, key)).find(([a, z]) => a <= first && last <= z);
@@ -1119,7 +1121,7 @@ async function rangeNetwork(cache, key, url, range, entry) {
         'Content-Range': 'bytes ' + first + '-' + last + '/' + entry.size, 'Content-Length': String(last - first + 1) }) });
     }
   }
-  const response = await toNetwork(url, range);
+  const response = await toNetwork(key, range);
   const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
   if (got && isLate(entry)) {   // only the late containers: a boot file is stored whole by its fill
     const a = Number(got[1]);
@@ -1416,16 +1418,20 @@ function fill(url, entry) {
       loaded += piece.size;
     }
     let reported = 0;
-    const progress = { parts, loaded, done: false, failed: false, wake: [], started: Date.now(), netBytes: 0 };
+    const progress = { parts, loaded, done: false, failed: false, wake: [], started: performance.now(), netBytes: 0 };
     // the page's whole read of the module while it downloads (the fetch handler)
     if (module) progress.stream = (client) => moduleStream(module, progress, client);
     const notify = () => { const wake = progress.wake; progress.wake = []; for (const f of wake) f(); };
     arriving.set(key, progress);
     started(progress);
     const reader = response.body.getReader();
+    // a read that waited RANGE_WAIT_STALL_MS on this load with no byte arriving ends it: the load then fails as one that broke off
+    // (its file and every later read go to the network), with no second copy of its bytes in flight
+    progress.stop = () => { progress.stalled = true; reader.cancel().catch(() => {}); };
     try {
       for (;;) {
         const { done, value } = await reader.read();
+        if (progress.stalled) throw new TypeError(`stalled: no byte for ${RANGE_WAIT_STALL_MS} ms`);
         if (done) break;
         parts.push(value);
         for (let at = 0; at < value.byteLength;) {   // exact piece boundaries
@@ -1437,6 +1443,7 @@ function fill(url, entry) {
         }
         loaded += value.byteLength;
         progress.loaded = loaded;
+        progress.lastByteAt = performance.now();
         notify();
         if (loaded - reported >= (1 << 20)) { reported = loaded; report(url, loaded, false); }
       }
@@ -1538,13 +1545,23 @@ function fill(url, entry) {
 // done at its current rate, and only up to RANGE_NET_MAX_BYTES of raw bytes per file (each such byte is fetched twice)
 const RANGE_NET_MIN_S = 0.5;
 const RANGE_NET_MAX_BYTES = Infinity;   // a 32 MiB cap cost 9.2 s at 50 Mbit (reads waited for the fill again)
+// ...and never for a file of RANGE_WAIT_BYTES or less: the fetch backend's first read of a file is its first two 1 MiB chunks
+// (WasmIoWorker.cpp FirstFetch, Range: bytes=0-2097151), which for such a file is half of it or more, raw, while its whole-file
+// load (Brotli) brings those bytes in fewer bytes on the wire. In a load's first 0.2 s its rate is not known, so the time rule
+// above sent every such read to the network: each project shader archive of a deferred cold load came twice (UE-411929).
+// Only a file loaded as one stream from byte 0: a container staged in pieces (head, body, tail) keeps the rules above
+const RANGE_WAIT_BYTES = 4 * 1024 * 1024;
+// a read waiting on a load that has brought no byte for RANGE_WAIT_STALL_MS (since its last byte, or its start: a stalled
+// connection) goes to the network, and so does every later read of it while it stays quiet; a load that breaks off (a cut-off
+// connection) wakes its reads at once, which then read the file from the network
+const RANGE_WAIT_STALL_MS = 1000;
 function worthNetwork(progress, entry, range) {
   const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
-  if (!match || !entry.size) return false;
+  if (!match || !entry.size || (entry.size <= RANGE_WAIT_BYTES && !entry.head && !entry.body && !entry.tail)) return false;
   const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
   const bytes = last - Number(match[1]) + 1;
   if (progress.netBytes + bytes > RANGE_NET_MAX_BYTES) return false;
-  const seconds = (Date.now() - progress.started) / 1000;
+  const seconds = (performance.now() - progress.started) / 1000;
   const rate = seconds > 0.2 ? progress.loaded / seconds : 0;   // bytes per second of the fill (decoded)
   if (rate > 0 && (last + 1 - progress.loaded) / rate < RANGE_NET_MIN_S) return false;
   progress.netBytes += bytes;
@@ -1559,13 +1576,23 @@ function arrivedBy(progress, entry, range) {
   return progress.loaded > last;
 }
 
-async function partial(progress, entry, range, url) {
+// stallMs: 'stalled' once the load has brought no byte for that long (0: wait for as long as the load runs)
+async function partial(progress, entry, range, url, stallMs = 0) {
   const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
   if (!match || !entry.size) return null;
   const first = Number(match[1]);
   const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
   if (first > last) return null;
-  while (progress.loaded <= last && !progress.done) await new Promise((f) => progress.wake.push(f));
+  while (progress.loaded <= last && !progress.done) {
+    const quiet = stallMs - (performance.now() - (progress.lastByteAt || progress.started));   // (a monotonic clock: a wall-clock change moves no stall)
+    if (stallMs && quiet <= 0) return 'stalled';
+    await new Promise((f) => {
+      // a wait that times out takes its wake callback back out of the load's list (a stalled load keeps no callback per read)
+      const wake = () => { clearTimeout(timer); f(); };
+      const timer = stallMs ? setTimeout(() => { const i = progress.wake.indexOf(wake); if (i >= 0) progress.wake.splice(i, 1); f(); }, quiet) : 0;
+      progress.wake.push(wake);
+    });
+  }
   if (progress.done) return null;
   // Only the pieces the range covers (a Blob of everything arrived would copy up to the whole file per read)
   const pieces = [];
@@ -1602,7 +1629,7 @@ async function slice(key, response, range, url, client) {
   let blob = blobs.get(key);
   if (!blob) {
     try { blob = response.body ? await response.blob() : null; } catch (e) { blob = null; }
-    if (!blob) { failed.add(key); return toNetwork(url, range); }
+    if (!blob) { failed.add(key); return toNetwork(key, range); }
     blobs.set(key, blob);
   }
   const match = /^bytes=(\d*)-(\d*)$/.exec(range || '');
@@ -1618,7 +1645,7 @@ async function slice(key, response, range, url, client) {
   }
   if (!match) {
     const whole = await readable(key, blob, url, range);
-    if (!whole) return toNetwork(url, range);
+    if (!whole) return toNetwork(key, range);
     return new Response(whole, { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(blob.size) }) });
   }
   let first = match[1] === '' ? Math.max(0, blob.size - Number(match[2])) : Number(match[1]);
@@ -1630,7 +1657,7 @@ async function slice(key, response, range, url, client) {
   // answered (readable), and every engine read waited for that copy (warm Lyra: 251 reads in engine_preinit, median 8.5 ms,
   // the worker's thread 0.56 s busy). The Blob slice is the answer now, so the browser hands the bytes to the reader without
   // this thread; the check that a stored copy is still readable is made once per CACHE_PART_BYTES piece instead (a 1-byte read)
-  if (!(await piecesReadable(key, blob, first, last, url, range))) return toNetwork(url, range);
+  if (!(await piecesReadable(key, blob, first, last, url, range))) return toNetwork(key, range);
   return new Response(blob.slice(first, last + 1), { status: 206, headers: headers(typeOf(url), {
     'Content-Range': `bytes ${first}-${last}/${blob.size}`, 'Content-Length': String(last - first + 1) }) });
 }
@@ -1695,7 +1722,7 @@ self.addEventListener('fetch', (event) => {
     const range = request.headers.get('Range');
     const cache = await openCache();
     const key = url + '?v=' + entry.sha1;
-    if (failed.has(key)) return toNetwork(url, range);
+    if (failed.has(key)) return toNetwork(key, range);
     if (blobs.has(key)) return slice(key, null, range, url, event.clientId);
     // a file this worker is loading, or one Cache Storage has nothing of, is not looked up there (see indexStore)
     const hit = !pending.has(key) && await mayBeStored(key) ? await cachedResponse(cache, key) : null;
@@ -1718,7 +1745,7 @@ self.addEventListener('fetch', (event) => {
     // the reads
     // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never
     // count against the room again)
-    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) return toNetwork(url, range);
+    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) return toNetwork(key, range);
     // The event holds the worker until the whole-file load and its cache writes (pieces, sha1 check, index) are done
     const filling = fill(url, entry);
     holdFor(event, filling.then(() => writes.get(key)).catch(() => {}));
@@ -1736,10 +1763,15 @@ self.addEventListener('fetch', (event) => {
         post({ type: 'log', text: 'SW RANGE_NET ' + url.split('/').pop() + ' ' + range });
         return rangeNetwork(cache, key, url, range, entry);
       }
-      const answer = await partial(progress, entry, range, url);
+      const answer = await partial(progress, entry, range, url, RANGES_TO_NETWORK ? RANGE_WAIT_STALL_MS : 0);
+      if (answer === 'stalled') {
+        post({ type: 'log', text: `SW RANGE_STALL ${url.split('/').pop()} ${range}: its load brought no byte for ${RANGE_WAIT_STALL_MS} ms, ended; from the network` });
+        if (progress.stop) progress.stop();
+        return rangeNetwork(cache, key, url, range, entry);
+      }
       if (answer) return answer;
     }
     const filled = await filling;
-    return filled ? slice(key, filled, range, url, event.clientId) : toNetwork(url, range);
+    return filled ? slice(key, filled, range, url, event.clientId) : toNetwork(key, range);
   })());
 });
