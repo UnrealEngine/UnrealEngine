@@ -78,6 +78,7 @@ void FLoreSourceControlModule::StartupModule()
 		LoreSourceControlFocus->Initialize();
 	}
 	LoreSourceControlGuidCache = MakeShared<FLoreSourceControlGuidCache>();
+	LoreSourceControlSubmittable = MakeShared<FLoreSourceControlSubmittable>();
 
 	// Must happen here, so integrations that apply their own values after loading this module take precedence.
 	LoadSettings();
@@ -320,6 +321,7 @@ void FLoreSourceControlModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature("SourceControl", LoreSourceControlProvider.Get());
 
 	// Destroy the helper classes
+	LoreSourceControlSubmittable.Reset();
 	LoreSourceControlGuidCache.Reset();
 	LoreSourceControlFocus.Reset();
 	LoreAssetsTracker.Reset();
@@ -403,22 +405,22 @@ void FLoreSourceControlModule::SetCompatibilityVersion(const FString& InCompatib
 	CompatibilityVersion = InCompatibilityVersion;
 }
 
-bool FLoreSourceControlModule::GetAutoCheckout()
+bool FLoreSourceControlModule::GetAutoCheckout() const
 {
 	return GetDefault<UEditorLoadingSavingSettings>()->GetAutomaticallyCheckoutOnAssetModification();
 }
 
-bool FLoreSourceControlModule::GetAutoUndoOnFailedCheckout()
+bool FLoreSourceControlModule::GetAutoUndoOnFailedCheckout() const
 {
 	return LoreAssetsTracker->GetAutoUndoOnFailedCheckout();
 }
 
-bool FLoreSourceControlModule::GetAutoBackupOnSave()
+bool FLoreSourceControlModule::GetAutoBackupOnSave() const
 {
 	return bUseAutoBackupOnSave;
 }
 
-bool FLoreSourceControlModule::GetAutoBackupOnExternalSave()
+bool FLoreSourceControlModule::GetAutoBackupOnExternalSave() const
 {
 	return bUseAutoBackupOnSave && bUseAutoBackupOnExternalSave;
 }

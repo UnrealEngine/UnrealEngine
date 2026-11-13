@@ -8,6 +8,7 @@
 #include "LoreSourceControlModule.h"
 #include "LoreSourceControlNotification.h"
 #include "LoreSourceControlSchema.h"
+#include "LoreSourceControlSubmittable.h"
 #include "LoreSourceControlTasks.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -161,6 +162,7 @@ static TMap<FString, FString> CurrentRevisionId;										// The revision that i
 static TMap<FString, TSet<FString>> BranchChanges;										// The set of file changes compared to the parent branch.
 static TMap<FString, TSet<FString>> UnsavedChanges;										// The set of file changes compared to the last commit.
 static TMap<FString, TSet<FString>> CombinedChanges;									// The set of combined file changes.
+static TMap<FString, TSet<FString>> SubmittableChanges;									// The set of submittable file changes shown in the 'Submit Files' dialog.
 static TMap<FString, TSet<FString>> DirectoryChanges;									// The set of directory changes.
 static TMap<FString, TMap<FString, FLoreSourceControlBranchRef>> Branches;				// The branches.
 static TMap<FString, TMap<FString, FLoreSourceControlSnapshotRef>> Revisions;			// The revisions.
@@ -1455,21 +1457,75 @@ static void UpdateRevisionCache(const FString& InRepositoryRoot, const TArray<FL
 	LoreSourceControlCached::Lock.Unlock();
 }
 
-static void UpdateCombinedChangesCache(const FString& InRepositoryRoot)
+// Submittability is only evaluated when a file becomes combined; this relies on the cache being reset whenever the submittable rules can change (project, provider, mounts).
+template <typename ContainerType>
+static void UpdateCombinedChangesCache(const FString& InRepositoryRoot, const ContainerType& InFiles, const TSet<FString>& InChanged)
 {
+	const FLoreSourceControlSubmittable& Submittable = FLoreSourceControlModule::Get().GetSubmittable();
+
 	LoreSourceControlCached::Lock.Lock();
 	{
+		const TSet<FString>& BranchChanges = LoreSourceControlCached::BranchChanges.FindOrAdd(InRepositoryRoot);
+		const TSet<FString>& UnsavedChanges = LoreSourceControlCached::UnsavedChanges.FindOrAdd(InRepositoryRoot);
 		TSet<FString>& CombinedChanges = LoreSourceControlCached::CombinedChanges.FindOrAdd(InRepositoryRoot);
+		TSet<FString>& SubmittableChanges = LoreSourceControlCached::SubmittableChanges.FindOrAdd(InRepositoryRoot);
 
-		CombinedChanges.Empty();
-
-		if (TSet<FString>* Changes = LoreSourceControlCached::BranchChanges.Find(InRepositoryRoot))
+		if (InFiles.Num() > 0)
 		{
-			CombinedChanges.Append(*Changes);
+			// Only the given files can have changed; a file stays combined while it's in either branch or unsaved changes.
+			auto UpdateFile = [&BranchChanges, &UnsavedChanges, &CombinedChanges, &SubmittableChanges, &Submittable](const FString& File)
+			{
+				if (BranchChanges.Contains(File) || UnsavedChanges.Contains(File))
+				{
+					const bool bIsAlreadyCombined = CombinedChanges.Contains(File);
+
+					if (!bIsAlreadyCombined)
+					{
+						CombinedChanges.Add(File);
+					}
+					if (!bIsAlreadyCombined && Submittable.IsFileSubmittable(File))
+					{
+						SubmittableChanges.Add(File);
+					}
+				}
+				else
+				{
+					CombinedChanges.Remove(File);
+					SubmittableChanges.Remove(File);
+				}
+			};
+
+			for (const FString& File : InFiles)
+			{
+				UpdateFile(File);
+			}
+			for (const FString& File : InChanged)
+			{
+				UpdateFile(File);
+			}
 		}
-		if (TSet<FString>* Changes = LoreSourceControlCached::UnsavedChanges.Find(InRepositoryRoot))
+		else
 		{
-			CombinedChanges.Append(*Changes);
+			TSet<FString> NewCombinedChanges;
+			NewCombinedChanges.Append(BranchChanges);
+			NewCombinedChanges.Append(UnsavedChanges);
+
+			for (const FString& File : CombinedChanges)
+			{
+				if (!NewCombinedChanges.Contains(File))
+				{
+					SubmittableChanges.Remove(File);
+				}
+			}
+			for (const FString& File : NewCombinedChanges)
+			{
+				if (!CombinedChanges.Contains(File) && Submittable.IsFileSubmittable(File))
+				{
+					SubmittableChanges.Add(File);
+				}
+			}
+
+			CombinedChanges = MoveTemp(NewCombinedChanges);
 		}
 	}
 	LoreSourceControlCached::Lock.Unlock();
@@ -1503,7 +1559,7 @@ static void UpdateBranchChangesCache(const FString& InRepositoryRoot, const TArr
 		LoreSourceControlCached::Lock.Unlock();
 	}
 
-	UpdateCombinedChangesCache(InRepositoryRoot);
+	UpdateCombinedChangesCache(InRepositoryRoot, InFiles, InChanged);
 }
 
 template <typename ContainerType>
@@ -1535,7 +1591,7 @@ static void UpdateUnsavedChangesCache(const FString& InRepositoryRoot, const Con
 		LoreSourceControlCached::Lock.Unlock();
 	}
 
-	UpdateCombinedChangesCache(InRepositoryRoot);
+	UpdateCombinedChangesCache(InRepositoryRoot, InFiles, InChanged);
 }
 
 template <typename ContainerType>
@@ -8017,6 +8073,7 @@ void Reset()
 	BranchChanges.Empty();
 	UnsavedChanges.Empty();
 	CombinedChanges.Empty();
+	SubmittableChanges.Empty();
 	DirectoryChanges.Empty();
 	Branches.Empty();
 	Revisions.Empty();
@@ -8090,6 +8147,28 @@ uint32 GetLocalFileChanges(const FString& InRepositoryRoot, TSet<FString>& OutFi
 	FScopeLock ScopedLock(&Lock);
 
 	if (TSet<FString>* Changes = CombinedChanges.Find(InRepositoryRoot))
+	{
+		OutFiles.Append(*Changes);
+	}
+	return OutFiles.Num();
+}
+
+uint32 GetLocalSubmittableFileChanges(const FString& InRepositoryRoot)
+{
+	FScopeLock ScopedLock(&Lock);
+
+	if (TSet<FString>* Changes = SubmittableChanges.Find(InRepositoryRoot))
+	{
+		return Changes->Num();
+	}
+	return 0;
+}
+
+uint32 GetLocalSubmittableFileChanges(const FString& InRepositoryRoot, TSet<FString>& OutFiles)
+{
+	FScopeLock ScopedLock(&Lock);
+
+	if (TSet<FString>* Changes = SubmittableChanges.Find(InRepositoryRoot))
 	{
 		OutFiles.Append(*Changes);
 	}

@@ -775,8 +775,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToCheckIn() const
 
 			++NumRepositories;
 			
-			const uint32 NumLocalFileChanges = LoreSourceControlCached::GetLocalFileChanges(RepositoryRoot);
-			if (NumLocalFileChanges > 0)
+			const uint32 NumLocalSubmittableFileChanges = LoreSourceControlCached::GetLocalSubmittableFileChanges(RepositoryRoot);
+			if (NumLocalSubmittableFileChanges > 0)
 			{
 				return TOptional<bool>(true);
 			}
@@ -796,8 +796,8 @@ TOptional<bool> FLoreSourceControlProvider::HasChangesToCheckIn() const
 			return TOptional<bool>();
 		}
 
-		const uint32 NumLocalFileChanges = LoreSourceControlCached::GetLocalFileChanges(RepositoryRoot);
-		if (NumLocalFileChanges > 0)
+		const uint32 NumLocalSubmittableFileChanges = LoreSourceControlCached::GetLocalSubmittableFileChanges(RepositoryRoot);
+		if (NumLocalSubmittableFileChanges > 0)
 		{
 			return TOptional<bool>(true);
 		}
@@ -1753,14 +1753,17 @@ void FLoreSourceControlProvider::UpdateSavesCache(const TArray<FString>& InModif
 {
 	check(IsInGameThread());
 
-	const bool bAutoBackupOnSave = FLoreSourceControlModule::Get().GetAutoBackupOnSave();
-	const bool bAutoBackupOnExternalSave = FLoreSourceControlModule::Get().GetAutoBackupOnExternalSave();
+	const FLoreSourceControlModule& LoreSourceControlModule = FLoreSourceControlModule::Get();
+	const FLoreSourceControlSubmittable& LoreSourceControlSubmittable = LoreSourceControlModule.GetSubmittable();
+
+	const bool bAutoBackupOnSave = LoreSourceControlModule.GetAutoBackupOnSave();
+	const bool bAutoBackupOnExternalSave = LoreSourceControlModule.GetAutoBackupOnExternalSave();
 
 	TSet<FString> RepositoryRoots;
 	for (const FString& Filename : InModifications)
 	{
-		const bool bIsUnderSourceControl = LoreSourceControlUtils::IsUnderSourceControlLocation(Filename);
-		if (bIsUnderSourceControl)
+		const bool bIsSubmittable = LoreSourceControlSubmittable.IsFileSubmittable(Filename);
+		if (bIsSubmittable)
 		{
 			SavesUpcoming.Emplace(Filename);
 
@@ -1793,7 +1796,8 @@ void FLoreSourceControlProvider::UpdateSavesCache(const FString& InModification)
 
 	if (!InModification.IsEmpty())
 	{
-		if (LoreSourceControlUtils::IsUnderSourceControlLocation(InModification))
+		const bool bIsSubmittable = FLoreSourceControlModule::Get().GetSubmittable().IsFileSubmittable(InModification);
+		if (bIsSubmittable)
 		{
 			SavesUpcoming.Emplace(InModification);
 		}

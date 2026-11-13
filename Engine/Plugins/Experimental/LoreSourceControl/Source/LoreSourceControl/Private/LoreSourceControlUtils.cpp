@@ -212,19 +212,8 @@ void UpdateSourceControlProjects(TArray<FSourceControlProjectInfo>&& InProjects)
 	}
 
 	// Locations derive from projects.
-	if (Projects.IsEmpty())
-	{
-		// UE style - focus on content only.
-		Locations = SourceControlHelpers::GetSourceControlLocations(/*bContentOnly*/true);
-	}
-	else
-	{
-		// UEFN style - focus on the entire project directory. Custom projects can have
-		// overlapping roots (e.g. one project's dir nested under another's), so prune
-		// descendants to avoid double-iterating the same files on disk.
-		Locations = SourceControlHelpers::GetSourceControlLocations(/*bContentOnly*/false);
-		DeduplicateOverlappingLocations(Locations);
-	}
+	Locations = SourceControlHelpers::GetSourceControlLocations(/*bContentOnly*/false);
+	DeduplicateOverlappingLocations(Locations);
 
 	// Repositories derive from projects.
 	if (Projects.IsEmpty())

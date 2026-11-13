@@ -291,7 +291,7 @@ static bool HasChangesToCheckIn()
 /** Returns if there are uncommitted changes in the given repository. */
 static bool HasChangesToCheckIn(const FString& InRepositoryRoot)
 {
-	return LoreSourceControlCached::GetLocalFileChanges(InRepositoryRoot) > 0;
+	return LoreSourceControlCached::GetLocalSubmittableFileChanges(InRepositoryRoot) > 0;
 }
 
 /** Returns if there are branches to unarchive. */

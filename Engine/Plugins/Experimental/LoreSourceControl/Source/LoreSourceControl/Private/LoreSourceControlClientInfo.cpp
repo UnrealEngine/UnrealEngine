@@ -339,7 +339,10 @@ void FLoreSourceControlClientInfo::RegisterProjectDirectoryWatchers()
 		const TArray<FString> Locations = LoreSourceControlUtils::GetSourceControlLocations();
 		for (const FString& Location : Locations)
 		{
-			RegisterProjectDirectoryWatcher(Location);
+			if (IFileManager::Get().DirectoryExists(*Location))
+			{
+				RegisterProjectDirectoryWatcher(Location);
+			}
 		}
 
 		const TArray<FString> TriggerFilePaths = GetTriggerFilePaths(ProjectDirectory);

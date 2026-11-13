@@ -51,6 +51,15 @@ uint32 GetLocalFileChanges(const FString& InRepositoryRoot);
 uint32 GetLocalFileChanges(const FString& InRepositoryRoot, TSet<FString>& OutFiles);
 
 /**
+ * Gets the *** cached *** local number of submittable changes for the given repository root.
+ * These are the local changes that the 'Submit Files' dialog shows.
+ * @note See SourceControlWindows
+ * @note See RevisionControl.ChoosePackagesToCheckIn.EnableAllFiles
+ */
+uint32 GetLocalSubmittableFileChanges(const FString& InRepositoryRoot);
+uint32 GetLocalSubmittableFileChanges(const FString& InRepositoryRoot, TSet<FString>& OutFiles);
+
+/**
  * Gets the *** cached *** local directory changes for the given repository root.
  */
 uint32 GetLocalDirectoryChanges(const FString& InRepositoryRoot);

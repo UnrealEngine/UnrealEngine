@@ -12,6 +12,7 @@
 #include "LoreSourceControlMenuExtensions.h"
 #include "LoreSourceControlDrawerManager.h"
 #include "LoreSourceControlGuidCache.h"
+#include "LoreSourceControlSubmittable.h"
 #include "UnrealEdMisc.h"
 
 class FSpawnTabArgs;
@@ -77,16 +78,16 @@ public:
 	FString GetCompatibilityVersion() const;
 
 	/** Access the auto checkout setting */
-	bool GetAutoCheckout();
+	bool GetAutoCheckout() const;
 
 	/** Access the auto undo on failed checkout setting */
-	bool GetAutoUndoOnFailedCheckout();
+	bool GetAutoUndoOnFailedCheckout() const;
 
 	/** Access the auto backup on save setting */
-	bool GetAutoBackupOnSave();
+	bool GetAutoBackupOnSave() const;
 
 	/** Access the auto backup on external edit setting. Secondary to the auto backup on save setting, which gates it */
-	bool GetAutoBackupOnExternalSave();
+	bool GetAutoBackupOnExternalSave() const;
 
 	/** Saves per project user settings (uproject) or broadcasts the change */
 	void SaveSetting(FName PropertyName, bool bValue);
@@ -145,6 +146,12 @@ public:
 		return *LoreSourceControlGuidCache;
 	}
 
+	/** Access the Lore source control submittable helper */
+	const FLoreSourceControlSubmittable& GetSubmittable() const
+	{
+		return *LoreSourceControlSubmittable;
+	}
+
 	/** Access the FLoreSourceControlModule */
 	static inline FLoreSourceControlModule& Get()
 	{
@@ -191,6 +198,9 @@ private:
 
 	/** The Lore source control guid cache */
 	TSharedPtr<FLoreSourceControlGuidCache> LoreSourceControlGuidCache;
+
+	/** The Lore source control submittable helper */
+	TSharedPtr<FLoreSourceControlSubmittable> LoreSourceControlSubmittable;
 
 	/** The Lore conflict resolution tab */
 	TWeakPtr<SDockTab> LoreConflictResolutionTab;
