@@ -39,7 +39,7 @@ EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform Shade
 	return MobileForwardLocalLightsIniValue > 0 ? EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED: EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 }
 
-uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
+uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel, const FStaticShaderPlatform Platform)
 {
 	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit))
 	{
@@ -51,7 +51,7 @@ uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
 	}
 
 	// mark everyhing as MSM_DefaultLit if GBuffer CustomData is not supported
-	return MobileUsesGBufferCustomData(GMaxRHIShaderPlatform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
+	return MobileUsesGBufferCustomData(Platform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
 template <bool bDepthWrite>
@@ -115,7 +115,8 @@ static void SetMobileBasePassDepthState(
 
 	if (bUsesDeferredShading)
 	{
-		StencilValue |= GetMobileShadingModelStencilValue(ShadingModels);
+		// The material's platform, which is the scene's that the light passes read; it is GMaxRHIShaderPlatform outside an editor preview
+		StencilValue |= GetMobileShadingModelStencilValue(ShadingModels, Material.GetShaderPlatform());
 		StencilValue |= STENCIL_LIGHTING_CHANNELS_MASK(PrimitiveSceneProxy ? PrimitiveSceneProxy->GetLightingChannelStencilValue() : 0x00);
 	}
 	else
