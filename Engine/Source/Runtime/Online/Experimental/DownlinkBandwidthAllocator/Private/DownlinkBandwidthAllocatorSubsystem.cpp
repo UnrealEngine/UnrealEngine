@@ -796,6 +796,9 @@ FBandwidthAllocatorTelemetry UDownlinkBandwidthAllocatorSubsystem::GetTelemetryS
 		{
 			Telemetry.ReactivePingImprovementUnderLowBandwidthMs = Telemetry.ReactiveAveragePingWorseQualityMs - Telemetry.ReactiveAveragePingLowUsageMs;
 		}
+
+		//Do a copy so that it can be used outside of the Mutex Lock
+		Telemetry.AverageUsagePerService = TelemetryAverageUsagePerService;
 	}
 	
 	Telemetry.bEnforcing = HasValueEnforcementPassed();
@@ -854,6 +857,9 @@ void UDownlinkBandwidthAllocatorSubsystem::ResetTelemetryCounters()
 	TelemetryGameplayScoreDeltaSampleCount = 0;
 
 	ResetReactiveTelemetryCounters();
+
+	// Also reset service usage tracking
+	TelemetryAverageUsagePerService.Empty();
 }
 
 TArray<FBandwidthServiceSnapshot> UDownlinkBandwidthAllocatorSubsystem::GetServiceSnapshots() const
@@ -1043,6 +1049,8 @@ void UDownlinkBandwidthAllocatorSubsystem::Tick()
 
 	// One sample per poll interval, whatever number of times CalculatePriorityBucketsAndDistributeBandwidth ran this tick
 	AccumulateGameplayProtectionTelemetry();
+
+	AccumulateServiceUsageTelemetry();
 
 #if CSV_PROFILER_STATS
 	UpdateCsvStats();
@@ -2439,6 +2447,35 @@ void UDownlinkBandwidthAllocatorSubsystem::AccumulateGameplayProtectionTelemetry
 	{
 		TelemetryGameplayScoreDeltaSum += CurrentGameplayScoringDelta;
 		++TelemetryGameplayScoreDeltaSampleCount;
+	}
+}
+
+void UDownlinkBandwidthAllocatorSubsystem::AccumulateServiceUsageTelemetry()
+{
+	UE::TScopeLock Lock(Mutex);
+
+	for (TPair<UE::BandwidthAllocatorInterface::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+	{
+		UE::BandwidthAllocatorInterface::FServiceHandleID HandleId = ServicePair.Key;
+		FManagedService& ServiceRef = ServicePair.Value;
+		if (ServiceRef.bActiveConnection)
+		{
+			if (FBandwidthServiceAverageUsage* ServiceAverageUsagePtr = TelemetryAverageUsagePerService.Find(HandleId))
+			{
+				ServiceAverageUsagePtr->SampleCount++;
+				ServiceAverageUsagePtr->AllocatedBandwidthKbpsSum += ServiceRef.AllotedBandwidthKbps;
+				ServiceAverageUsagePtr->BandwidthUtilizationKbpsSum += ServiceRef.BandwidthUtilizedByServiceKbps;
+			}
+			else
+			{
+				FBandwidthServiceAverageUsage NewAverageUsage;
+				NewAverageUsage.ServiceName = ServiceRef.ServiceName;
+				NewAverageUsage.SampleCount = 1;
+				NewAverageUsage.AllocatedBandwidthKbpsSum = ServiceRef.AllotedBandwidthKbps;
+				NewAverageUsage.BandwidthUtilizationKbpsSum = ServiceRef.BandwidthUtilizedByServiceKbps;
+				TelemetryAverageUsagePerService.Add(HandleId, MoveTemp(NewAverageUsage));
+			}
+		}
 	}
 }
 

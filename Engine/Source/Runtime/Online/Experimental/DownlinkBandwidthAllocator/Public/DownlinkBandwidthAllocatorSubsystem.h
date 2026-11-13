@@ -192,6 +192,15 @@ struct FManagedService
 	UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback OnBandwidthUpdate;
 };
 
+// Used to track the allocated and used bandwidth for each service for telemetry purposes
+struct FBandwidthServiceAverageUsage
+{
+	FString ServiceName;
+	int32 SampleCount = 0;
+	int32 AllocatedBandwidthKbpsSum = 0;
+	int32 BandwidthUtilizationKbpsSum = 0;
+};
+
 // Telemetry snapshot for analytics reporting
 struct FBandwidthAllocatorTelemetry
 {
@@ -249,6 +258,9 @@ struct FBandwidthAllocatorTelemetry
 	float MeasurementVariancePercent = 0.f;
 	int32 MeasurementMinKbps = 0;
 	int32 MeasurementMaxKbps = 0;
+
+	// Service tracking
+	TMap<UE::BandwidthAllocatorInterface::FServiceHandleID, FBandwidthServiceAverageUsage> AverageUsagePerService;
 };
 
 struct FBandwidthServiceSnapshot
@@ -512,6 +524,9 @@ private:
 	// Adds one sample to the gameplay protection telemetry averages.
 	void AccumulateGameplayProtectionTelemetry();
 
+	// Adds a sample to the service usage telemetry for active services
+	void AccumulateServiceUsageTelemetry();
+
 	// Adds one completed reactive window to the reactive protection telemetry. bPingDiffEvaluated is false when the window skipped the network quality comparison.
 	// bDecreasedForWorseQuality is true when the comparison found worse quality and the decision stepped the rating down.
 	void AccumulateReactiveProtectionTelemetry(const UE::BandwidthAllocatorInterface::FReactiveBandwidthWindowMeasurement& CompletedWindow, bool bPingDiffEvaluated, bool bDecreasedForWorseQuality);
@@ -673,6 +688,9 @@ private:
 	int32 TelemetryReactiveLowUsageWindowCount = 0;
 	double TelemetryReactiveWorseQualityPingSum = 0.0;
 	int32 TelemetryReactiveWorseQualityWindowCount = 0;
+
+	// Used to track the average bandwidth budget and actual usage for each service
+	TMap<UE::BandwidthAllocatorInterface::FServiceHandleID, FBandwidthServiceAverageUsage> TelemetryAverageUsagePerService;
 
 	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
 	double LastMeasurementTimeSec = 0.0;
