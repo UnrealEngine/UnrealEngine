@@ -236,6 +236,10 @@ struct FSearchContext
 	float GetCurrentBestTotalCost() const { return MAX_FLT; }
 
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
+	// returns true if every Role of Schema has been added via AddRole. Building a query for a Schema with a missing Role resolves it through
+	// GetPoseHistory / GetContext, which index the role map unchecked, so GetOrBuildQuery must not be called for such a Schema.
+	// OutUnregisteredRole, if provided, receives the first missing Role
+	UE_API bool AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole = nullptr) const;
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
 	// returns false if the query built for Schema contains non finite values and cannot be used to search. The query must have already been built via GetOrBuildQuery
 	UE_API bool IsQueryValid(const UPoseSearchSchema* Schema) const;

@@ -673,21 +673,31 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		});
 
 	TArray<uint64, TInlineAllocator<64>> DatabaseIds;
-	int32 DbEntryIdx = 0;
 
-	TraceState.DatabaseEntries.SetNum(SearchContext.GetBestPoseCandidatesMap().Num());
+	TraceState.DatabaseEntries.Reserve(SearchContext.GetBestPoseCandidatesMap().Num());
 	for (TPair<const UPoseSearchDatabase*, FSearchContext::FBestPoseCandidates> DatabaseBestPoseCandidates : SearchContext.GetBestPoseCandidatesMap())
 	{
 		const UPoseSearchDatabase* Database = DatabaseBestPoseCandidates.Key;
 		check(Database);
 
-		FTraceMotionMatchingStateDatabaseEntry& DbEntry = TraceState.DatabaseEntries[DbEntryIdx];
+		// the requested databases are part of SearchId, which tells the nodes of one anim instance apart in the rewind debugger, so the database
+		// is hashed even when its entry is skipped below
+		TRACE_OBJECT(Database);
+		const uint64 DatabaseId = FObjectTrace::GetObjectId(Database);
+		DatabaseIds.Add(DatabaseId);
+
+		// a throttled frame tracks every requested database without searching it, so a database that UPoseSearchDatabase::Search rejected
+		// for using roles not registered in the SearchContext can be tracked too: building its query would hit the same unchecked role lookup
+		if (!SearchContext.AreSchemaRolesRegistered(Database->Schema))
+		{
+			continue;
+		}
+
+		FTraceMotionMatchingStateDatabaseEntry& DbEntry = TraceState.DatabaseEntries.AddDefaulted_GetRef();
+		DbEntry.DatabaseId = DatabaseId;
 
 		// if throttling is on, the continuing pose can be valid, but no actual search occurred, so the query will not be cached, and we need to build it
 		DbEntry.QueryVector = SearchContext.GetOrBuildQuery(Database->Schema);
-		TRACE_OBJECT(Database);
-		DbEntry.DatabaseId = FObjectTrace::GetObjectId(Database);
-		DatabaseIds.Add(DbEntry.DatabaseId);
 
 		DatabaseBestPoseCandidates.Value.IterateOverBestPoseCandidates([&DbEntry](const FSearchContext::FPoseCandidate& PoseCandidate)
 			{
@@ -699,8 +709,6 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				DbEntry.PoseEntries.Add(PoseEntry);
 				return false;
 			});
-
-		++DbEntryIdx;
 	}
 
 	// @todo: reenable this code if needed
