@@ -154,6 +154,13 @@ FPlatformMemoryStats FWasmPlatformMemory::GetStats()
 	return MemoryStats;
 }
 
+uint64 FWasmPlatformMemory::GetMemoryUsedFast()
+{
+	// Static data, the browser main thread's stack and everything the allocator has claimed, without a lock or a free-list
+	// walk (see the declaration). Unlike the heap's size, it moves with every claim in a growable memory too
+	return uint64(UPTRINT(sbrk(0)));
+}
+
 const FPlatformMemoryConstants& FWasmPlatformMemory::GetConstants()
 {
 	// Built once, on the first call (during Core's static initialization)
