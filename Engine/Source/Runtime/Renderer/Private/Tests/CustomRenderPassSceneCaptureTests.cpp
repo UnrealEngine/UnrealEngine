@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"
+#include "RenderTargetReadbackTestUtils.h"
 #include "Tests/AutomationCommon.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
@@ -45,12 +46,14 @@ bool FVerifyCustomRenderPassSceneCaptureCommand::Update()
 
 	FlushRenderingCommands();
 
-	TArray<FLinearColor> Pixels;
+	// Read back in the target's own 8-bit format; a float readback of a normalized 8-bit target is invalid on OpenGL ES.
 	FTextureRenderTargetResource* Resource = State->RenderTarget->GameThread_GetRenderTargetResource();
-	const bool bRead = Resource && Resource->ReadLinearColorPixels(Pixels, FReadSurfaceDataFlags(RCM_UNorm, CubeFace_MAX));
-	const bool bAnyWritten = Pixels.ContainsByPredicate([](const FLinearColor& Pixel)
+	const TArray<FColor> Pixels = Resource ? UE::Renderer::Tests::ReadBackRenderTarget8Bit(*Resource) : TArray<FColor>();
+	const bool bRead = Pixels.Num() > 0;
+	// Any color channel, since the target may be RGBA or BGRA.
+	const bool bAnyWritten = Pixels.ContainsByPredicate([](const FColor& Pixel)
 	{
-		return Pixel.R > 0.0f;
+		return Pixel.R > 0 || Pixel.G > 0 || Pixel.B > 0;
 	});
 
 	State->Test->TestTrue(TEXT("Render target was read back"), bRead);
@@ -86,7 +89,7 @@ bool FCustomRenderPassSceneCaptureTest::RunTest(const FString& Parameters)
 	AllowRenderInMainRenderer->Set(true, ECVF_SetByCode);
 
 	State->RenderTarget.Reset(NewObject<UTextureRenderTarget2D>());
-	// 8 bit, as some RHIs can only read back 8888 and 10:10:10:2 surfaces. Scene depth saturates, which still passes the R > 0 check.
+	// 8 bit, as some RHIs can only read back 8888 and 10:10:10:2 surfaces. Scene depth saturates, which still passes the written check.
 	State->RenderTarget->RenderTargetFormat = RTF_RGBA8;
 	State->RenderTarget->ClearColor = FLinearColor::Transparent;
 	State->RenderTarget->InitAutoFormat(256, 256);

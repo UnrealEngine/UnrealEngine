@@ -8,6 +8,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"
+#include "RenderTargetReadbackTestUtils.h"
 #include "Tests/AutomationCommon.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
@@ -46,9 +47,9 @@ bool FCanvasMaterialTileTest::RunTest(const FString& Parameters)
 	UKismetRenderingLibrary::DrawMaterialToRenderTarget(World, RenderTarget.Get(), Material.Get());
 	FlushRenderingCommands();
 
-	TArray<FColor> Pixels;
 	FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource();
-	const bool bRead = Resource && Resource->ReadPixels(Pixels);
+	const TArray<FColor> Pixels = Resource ? UE::Renderer::Tests::ReadBackRenderTarget8Bit(*Resource) : TArray<FColor>();
+	const bool bRead = Pixels.Num() > 0;
 	const bool bAnyWritten = Pixels.ContainsByPredicate([](const FColor& Pixel)
 	{
 		return Pixel.R > 0 || Pixel.G > 0 || Pixel.B > 0;
