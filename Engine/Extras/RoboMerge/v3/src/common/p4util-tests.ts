@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from './logger'
-import { chunkByArgLength, decodeP4Path } from './p4util'
+import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, decodeP4Path } from './p4util'
 import { checkTaggedResult, isExecP4Error, P4PathError, PerforceContext } from './perforce'
 import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
 import { CallerStats } from './caller-stats'
@@ -183,6 +183,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await p4.revertDefault({name: 'ws', directory: '.'}).catch(() => { threw = true })
 		expect('revertDefault reverts the default changelist of the workspace, and nothing open is fine',
 			!threw && commands.length === 1 && commands[0].join(' ') === 'revert -c default //ws/...', commands)
+	}
+
+	// cleaning an edge workspace: its pending changelists and shelves live on the edge server
+	{
+		const addresses: {[command: string]: unknown} = {}
+		const record = (command: string, address: unknown) => { addresses[command] = address }
+		const p4: any = {
+			serverAddress: 'commit:1666',
+			get_pending_changes: async (_ws: string, address?: string) => { record('changes', address); return [{change: 7, shelved: ''}] },
+			delete_shelved: async (_ws: any, _cl: number, address?: string) => record('shelve -d', address),
+			revert: async (_ws: any, _cl: number, _opts: string[], address?: string) => record('revert', address),
+			deleteCl: async (_ws: any, _cl: number, address?: string) => record('change -d', address),
+			revertDefault: async (_ws: any, address?: string) => record('revert default', address),
+			sync: async (_ws: any, _path: string, opts?: {edgeServerAddress?: string}) => record('sync', opts?.edgeServerAddress)
+		}
+		await cleanWorkspace(logger, p4, 'P4UTILTESTBOT', {name: 'ws', directory: '.'}, '//ws/...', 'edge:1666')
+		await clearCleanedWorkspaces('P4UTILTESTBOT')
+		const commands = ['changes', 'shelve -d', 'revert', 'change -d', 'revert default', 'sync']
+		expect('cleaning an edge workspace runs every command on the edge server',
+			commands.every(c => addresses[c] === 'edge:1666'), addresses)
 	}
 
 	const chunks = chunkByArgLength(Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`))

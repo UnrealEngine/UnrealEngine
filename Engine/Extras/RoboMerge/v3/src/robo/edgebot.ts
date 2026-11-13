@@ -1705,10 +1705,13 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 			else {
 				// Pre-reverted path still needs to pause the edge so the
-				// failure isn't silently swallowed.
-				this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				// failure isn't silently swallowed. A request doesn't block, as on every other failure path.
+				if (!pending.change.userRequest) {
+					this.blockAfterFailedMerge(failure, pending, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+				}
 			}
-			await this.sourceNode.handleMergeFailure(failure, pending, true)
+			// only a CL still there was shelved for the requester
+			await this.sourceNode.handleMergeFailure(failure, pending, pending.newCl > 0)
 		}
 
 		// For user-initiated reconsiders, handlePostIntegrationFailure creates a shelf
@@ -2112,7 +2115,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					const p4 = shelveOpts?.targetServerP4 || this.p4
 					const edgeServer = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 					try {
-						await p4.delete_shelved(pending.change.targetWorkspace, orphanCl)
+						await p4.delete_shelved(pending.change.targetWorkspace, orphanCl, edgeServer)
 						await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, orphanCl, edgeServer)
 					}
 					catch (cleanupErr) {

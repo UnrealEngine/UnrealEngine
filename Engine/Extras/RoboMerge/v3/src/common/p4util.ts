@@ -98,7 +98,7 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 }
 
 async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
-	const changes = await p4.get_pending_changes(workspace.name) as Change[]
+	const changes = await p4.get_pending_changes(workspace.name, edgeServerAddress) as Change[]
 
 	// Diagnostic: a client booting with leftover pending changelists is the fingerprint
 	// of a stranded-CL wedge that outlived the previous process. Log which ones up front.
@@ -112,7 +112,7 @@ async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: Perforc
 		if (change.shelved !== undefined) {
 			logger.info(`Attempting to delete shelved files in ${changeStr}`)
 			try {
-				await p4.delete_shelved(workspace, change.change)
+				await p4.delete_shelved(workspace, change.change, edgeServerAddress)
 			}
 			catch (err) {
 				// the delete below then fails and says so
