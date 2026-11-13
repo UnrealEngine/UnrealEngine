@@ -26,7 +26,7 @@ Project Settings > Platforms > Wasm > Error reports (`[/Script/WasmTargetPlatfor
 | Setting | Page `<meta>` | What |
 |---|---|---|
 | `CrashReportUrl` | `ue-crash-url` | the endpoint, https (http only on `localhost` or `127.0.0.1`, for a local receiver). Empty (the default): no report, ever. Applies to every configuration, Shipping included |
-| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report" and nothing leaves before the click. False (`always`): the report goes at once |
+| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report" and nothing leaves before the click; a line under the buttons says what the report holds and names the endpoint's host. False (`always`): the report goes at once |
 | `CrashReportFormat` | `ue-crash-format` | `Json` (default, `json`): one JSON POST, for an endpoint of your own (the format the page sent before). `CrashReportClient` (`crc`): CrashReportClient's Data Router upload, for the engine's crash pipeline |
 | `bCrashReportEnsures` | `ue-crash-ensures` | also report the engine's first four distinct ensures, as non-fatal reports (only with `bCrashReportAsksFirst` False: the game goes on, so nobody is asked). Default False |
 | `bCrashReportIncludeLog` | `ue-crash-log` | also send the game's log (`<Project>.log`), the context's game data (`FGenericCrashContext::SetGameData`) and the last 60 engine lines (masked as the console's are, up to 300 characters each), the log and game data as written, as CrashReportClient's `bSendLogFile` does on other platforms. Default False: a report carries the crash context (its game data left out), its call stack and the browser's details only |

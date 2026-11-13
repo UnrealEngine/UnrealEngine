@@ -604,7 +604,30 @@ function crashReport(kind, message) {
   };
   if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(); return; }
   const b = $('report');
-  if (b) { b.hidden = false; b.onclick = send; }
+  if (b) { b.hidden = false; b.onclick = send; reportNote(url); }
+}
+// One line under the error card's buttons (consent "ask" only): what the report holds and the endpoint's host, so the player
+// sees what the click sends before it. Both formats carry the crash context (the game's name, the engine version, the GPU, the
+// memory stats, LoginId and MachineId: a random ID the engine keeps for this browser; EpicAccountId when the player is signed in, the
+// crc query's UserID too; GameSessionID and UserActivityHint), the page's path (no query), browser and GPU details and the binaries' sha1s (WasmCrashInfo.json; the JSON report's own fields), and with
+// ue-crash-log 1 the game's log, the context's game data and the last engine lines
+function reportNote(url) {
+  const card = $('error');
+  if (!card || $('report-note')) return;
+  let host = '';
+  try { host = new URL(url).host; } catch (e) { return; }
+  const note = document.createElement('p');
+  note.id = 'report-note';
+  Object.assign(note.style, { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' });
+  // (through the page strings, T, as the card's other texts; {host} is the endpoint's)
+  const text = reportsLog()
+    ? "Sends this to {host}: the error and its call stack, the page's address, the game's name and engine version, your browser, graphics card and memory figures, the game files' checksums, the game's session ID and what you were doing in it, a random ID for this browser, your account ID if you're signed in, and the game's log and crash data."
+    : "Sends this to {host}: the error and its call stack, the page's address, the game's name and engine version, your browser, graphics card and memory figures, the game files' checksums, the game's session ID and what you were doing in it, a random ID for this browser, and your account ID if you're signed in.";
+  note.textContent = T(text).replace('{host}', () => host);
+  card.appendChild(note);
+  // (the button's description too, so a screen reader reads it with the button)
+  const button = $('report');
+  if (button) button.setAttribute('aria-describedby', 'report-note');
 }
 // The engine's ensures ('ue-ensure' {context}, WasmPlatformCrashContext.cpp): non-fatal reports, only with ue-crash-ensures 1
 // and consent always (the game goes on, so nobody is asked); the engine sends its first four distinct ones
