@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/DisplayComposite.h"
-#include "CommonRenderResources.h"
 #include "HDRHelper.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "SceneRendering.h"
+#include "SystemTextures.h"
 
 FDisplayEncodingParameters GetDisplayEncodingParameters(const FViewInfo& View, EDisplayColorEncoding Encoding)
 {
@@ -28,8 +28,9 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BackgroundTexture)
-		SHADER_PARAMETER(FIntPoint, OutputMin)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ForegroundTexture)
+		SHADER_PARAMETER(FIntPoint, BackgroundOffset)
+		SHADER_PARAMETER(uint32, bHasBackground)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ForegroundTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ForegroundSampler)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToForegroundTexel)
 		SHADER_PARAMETER(FVector2f, ForegroundMin)
@@ -39,6 +40,8 @@ public:
 		SHADER_PARAMETER(uint32, bOpaque)
 		SHADER_PARAMETER(uint32, bSRGB)
 		SHADER_PARAMETER(uint32, bMonochrome)
+		SHADER_PARAMETER(uint32, bOutputDevice)
+		SHADER_PARAMETER(uint32, bDisplayGamma)
 		SHADER_PARAMETER(uint32, bProcessAlpha)
 		SHADER_PARAMETER(float, OpaqueAlpha)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDisplayEncodingParameters, DisplayEncoding)
@@ -55,49 +58,60 @@ void AddDisplayCompositePass(
 	const FScreenPassRenderTarget& Output,
 	EDisplayColorEncoding OutputEncoding,
 	EDisplayCompositeFlags Flags,
-	const FIntRect& ForegroundDestRect)
+	const FIntRect& ForegroundDestRect,
+	const FScreenPassTexture& Background)
 {
 	check(Foreground.IsValid() && Output.IsValid());
+	check(!Background.IsValid() || Background.ViewRect.Size() == Output.ViewRect.Size());
 
-	// Output is read and written: blend from a copy of the pixels the pass covers.
 	const FIntPoint OutputSize = Output.ViewRect.Size();
-	FRDGTextureDesc BackgroundDesc = FRDGTextureDesc::Create2D(OutputSize, Output.Texture->Desc.Format, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable);
-	BackgroundDesc.Flags |= Output.Texture->Desc.Flags & TexCreate_SRGB;
-	FRDGTextureRef Background = GraphBuilder.CreateTexture(BackgroundDesc, TEXT("DisplayComposite.Background"));
+	const bool bOpaque = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Opaque);
 
-	// The output may be a swapchain image, which can't be copied from on Vulkan (no transfer source usage) and can't be
-	// sampled on D3D12 (no shader resource usage): draw the pixels out when the output can be sampled, copy them otherwise.
-	if (EnumHasAnyFlags(Output.Texture->Desc.Flags, TexCreate_ShaderResource))
+	// Bilinear filtering skips texels when minifying more than 2x: sample the smallest mip that isn't magnified.
+	const FIntRect DestRect = ForegroundDestRect.Area() > 0 ? ForegroundDestRect : Output.ViewRect;
+	const FVector2f Minification = FVector2f(Foreground.ViewRect.Size()) / FVector2f(DestRect.Size().ComponentMax(FIntPoint(1, 1)));
+	const float LeastMinification = FMath::Min(Minification.X, Minification.Y);
+	int32 MipIndex = LeastMinification > 1.0f ? FMath::Min(FMath::FloorToInt32(FMath::Log2(LeastMinification)), int32(Foreground.Texture->Desc.NumMips) - 1) : 0;
+	// A mip texel straddling an edge of the view rect, e.g. of a crop, averages in texels outside it, which clamping can't remove: sample the
+	// largest such mip the view rect is aligned to. The texture's edges are aligned to any mip, an odd sized level drops texels instead.
+	const FIntPoint Extent = Foreground.Texture->Desc.Extent;
+	const auto IsAlignedToMip = [&Foreground, Extent](int32 Mip)
 	{
-		FCopyRectPS::FParameters* CopyParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
-		CopyParameters->InputTexture = Output.Texture;
-		CopyParameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
-		CopyParameters->RenderTargets[0] = FRenderTargetBinding(Background, ERenderTargetLoadAction::ENoAction);
-
-		TShaderMapRef<FCopyRectPS> CopyPixelShader(View.ShaderMap);
-		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("DisplayComposite.Background"), View, FScreenPassTextureViewport(Background), FScreenPassTextureViewport(Output), CopyPixelShader, CopyParameters);
-	}
-	else
+		const int32 Mask = (1 << Mip) - 1;
+		const FIntRect& Rect = Foreground.ViewRect;
+		return (Rect.Min.X & Mask) == 0 && (Rect.Min.Y & Mask) == 0
+			&& ((Rect.Max.X & Mask) == 0 || Rect.Max.X >= Extent.X)
+			&& ((Rect.Max.Y & Mask) == 0 || Rect.Max.Y >= Extent.Y);
+	};
+	while (MipIndex > 0 && !IsAlignedToMip(MipIndex))
 	{
-		AddCopyTexturePass(GraphBuilder, Output.Texture, Background, Output.ViewRect.Min, FIntPoint::ZeroValue, OutputSize);
+		--MipIndex;
 	}
-
-	const FScreenPassTextureViewport ForegroundViewport(Foreground);
+	const FIntPoint MipExtent = FIntPoint(Extent.X >> MipIndex, Extent.Y >> MipIndex).ComponentMax(FIntPoint(1, 1));
+	// Mip texel i covers mip 0 texels [i, i + 1) << MipIndex, so the view rect maps to the mip by scaling, without rounding. The texels the
+	// view rect touches bound the filter: an odd sized mip level drops the last texel of the level above.
+	const float MipScale = 1.0f / float(1 << MipIndex);
+	const FIntRect MipViewRect(FIntPoint::DivideAndRoundDown(Foreground.ViewRect.Min, 1 << MipIndex),
+		FIntPoint::DivideAndRoundUp(Foreground.ViewRect.Max, 1 << MipIndex).ComponentMin(MipExtent));
 
 	FDisplayCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDisplayCompositePS::FParameters>();
-	PassParameters->BackgroundTexture = Background;
-	PassParameters->OutputMin = Output.ViewRect.Min;
-	PassParameters->ForegroundTexture = Foreground.Texture;
+	PassParameters->BackgroundTexture = Background.IsValid() ? Background.Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
+	PassParameters->BackgroundOffset = Background.ViewRect.Min - Output.ViewRect.Min;
+	PassParameters->bHasBackground = Background.IsValid();
+	PassParameters->ForegroundTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Foreground.Texture, MipIndex));
 	PassParameters->ForegroundSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->SvPositionToForegroundTexel = FScreenTransform::SvPositionToViewportUV(ForegroundDestRect.Area() > 0 ? ForegroundDestRect : Output.ViewRect)
-		* FScreenTransform::ChangeTextureBasisFromTo(ForegroundViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition);
-	PassParameters->ForegroundMin = FVector2f(Foreground.ViewRect.Min);
-	PassParameters->ForegroundMax = FVector2f(Foreground.ViewRect.Max);
-	PassParameters->ForegroundExtentInverse = FVector2f(1.0f / Foreground.Texture->Desc.Extent.X, 1.0f / Foreground.Texture->Desc.Extent.Y);
+	PassParameters->SvPositionToForegroundTexel = FScreenTransform::SvPositionToViewportUV(DestRect)
+		* FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Foreground), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition)
+		* MipScale;
+	PassParameters->ForegroundMin = FVector2f(MipViewRect.Min);
+	PassParameters->ForegroundMax = FVector2f(MipViewRect.Max);
+	PassParameters->ForegroundExtentInverse = FVector2f(1.0f / MipExtent.X, 1.0f / MipExtent.Y);
 	PassParameters->bStraightAlpha = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::StraightAlpha);
-	PassParameters->bOpaque = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Opaque);
+	PassParameters->bOpaque = bOpaque;
 	PassParameters->bSRGB = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::SRGB);
 	PassParameters->bMonochrome = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::Monochrome);
+	PassParameters->bDisplayGamma = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::DisplayGamma);
+	PassParameters->bOutputDevice = EnumHasAnyFlags(Flags, EDisplayCompositeFlags::OutputDevice);
 	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
 	// Scene color alpha is inverted (0 is opaque), unless post processing inverted it back, see EngineShowFlags.AlphaInvert.
 	PassParameters->OpaqueAlpha = View.Family->EngineShowFlags.AlphaInvert ? 1.0f : 0.0f;

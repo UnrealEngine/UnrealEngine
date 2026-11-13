@@ -31,7 +31,7 @@ enum class EDisplayCompositeFlags : uint8
 	/** Color isn't premultiplied by alpha. */
 	StraightAlpha = 1 << 0,
 
-	/** Alpha is ignored: the foreground replaces the output. */
+	/** Alpha is ignored: the foreground covers what it's composited over. */
 	Opaque = 1 << 1,
 
 	/** Color holds sRGB encoded values, e.g. false colors meant to be shown as is on an SDR display. */
@@ -39,13 +39,29 @@ enum class EDisplayCompositeFlags : uint8
 
 	/** The foreground's red channel is shown as grey, e.g. for single channel textures or depth. */
 	Monochrome = 1 << 3,
+
+	/**
+	 * Color holds values encoded with the view's display gamma (View.InverseGamma), see EDisplayColorEncoding::DisplayGamma.
+	 * Values are decoded after mip selection, so a foreground with mips must have been filtered as linear values.
+	 */
+	DisplayGamma = 1 << 4,
+
+	/**
+	 * Color holds values encoded for the view's output device, as the tonemapper writes them, see EDisplayColorEncoding::OutputDevice.
+	 * They're decoded to the output device's linear color, not Rec.709, so the output should be in the same encoding, e.g. scene color
+	 * redrawn scaled. Decoded after mip selection, like DisplayGamma.
+	 */
+	OutputDevice = 1 << 5,
 };
 ENUM_CLASS_FLAGS(EDisplayCompositeFlags);
 
 /**
- * Composites Foreground over the display-referred color in Output, blending in linear space and applying the view's display
- * transform to the foreground, so it shows the same on any output device. Foreground.ViewRect is stretched over ForegroundDestRect, in texels
- * of Output's texture, or over Output.ViewRect when it's empty. Only Output.ViewRect is drawn.
+ * Composites Foreground over the display-referred color in Background, blending in linear space and applying the view's display transform
+ * to the foreground, so it shows the same on any output device, and writes the result into Output's view rect. Background's view rect is
+ * the same size as Output's and maps to it texel for texel; without a background, the foreground is composited over opaque black. Output
+ * isn't read, so it can be a back buffer that can be neither sampled nor copied from. Foreground.ViewRect is stretched over
+ * ForegroundDestRect, in texels of Output's texture, or over Output.ViewRect when it's empty, filtered from the foreground's mips when it's
+ * minified, from those its view rect is aligned to. Only Output.ViewRect is drawn.
  */
 void AddDisplayCompositePass(
 	FRDGBuilder& GraphBuilder,
@@ -54,4 +70,5 @@ void AddDisplayCompositePass(
 	const FScreenPassRenderTarget& Output,
 	EDisplayColorEncoding OutputEncoding,
 	EDisplayCompositeFlags Flags = EDisplayCompositeFlags::None,
-	const FIntRect& ForegroundDestRect = FIntRect());
+	const FIntRect& ForegroundDestRect = FIntRect(),
+	const FScreenPassTexture& Background = FScreenPassTexture());

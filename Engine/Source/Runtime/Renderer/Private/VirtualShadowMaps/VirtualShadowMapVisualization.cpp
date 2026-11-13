@@ -161,10 +161,9 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 				TileRect.Min.Y = bBottomRow ? (OutputRect.Max.Y - TileMargin - TileHeight) : (OutputRect.Min.Y + TileMargin);
 				TileRect.Max = TileRect.Min + FIntPoint(TileWidth, TileHeight);
 
-				// Opaque black behind the tile, so transparent pixels in the visualization don't let the scene bleed through.
-				AddClearRenderTargetPass(GraphBuilder, Output.Texture, FLinearColor::Black, TileRect);
+				// Over opaque black, so transparent pixels in the visualization don't let the scene bleed through.
 				AddDisplayCompositePass(GraphBuilder, View, Tiles[TileIndex].Texture, FScreenPassRenderTarget(Output.Texture, TileRect, ERenderTargetLoadAction::ELoad),
-					OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB);
+					OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB, GetUncroppedViewRect(View, TileRect));
 
 				TileLabels.Add({ GetModeDisplayName(Tiles[TileIndex].ModeID), FIntPoint(TileRect.Min.X + 8, TileRect.Max.Y - 19) });
 			}
@@ -196,7 +195,7 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 			const FScreenPassTexture& SceneColor,
 			const FScreenPassTexture& AuthoringOverlay)
 		{
-			FScreenPassTexture Visualization = GetTexture(VisualizationResponse);
+			const FScreenPassTexture Visualization = GetTexture(VisualizationResponse);
 			if (!Visualization.IsValid())
 			{
 				return;
@@ -211,31 +210,27 @@ namespace UE::Renderer::VirtualShadowMap::ViewModes
 			{
 				VisualizationOutput.ViewRect.Max = VisualizationOutput.ViewRect.Min + Output.ViewRect.Size() / 3;
 			}
-			else if (VisualizeLayout == 2)	// Split screen
+			// The view maps to the whole thumbnail, or to the whole output of which the split screen draws the left half.
+			const FIntRect VisualizationRect = GetUncroppedViewRect(View, VisualizationOutput.ViewRect);
+			if (VisualizeLayout == 2)		// Split screen
 			{
-				Visualization.ViewRect.Max.X = Visualization.ViewRect.Min.X + Visualization.ViewRect.Width() / 2;
 				VisualizationOutput.ViewRect.Max.X = VisualizationOutput.ViewRect.Min.X + VisualizationOutput.ViewRect.Width() / 2;
 			}
 
 			if (VisualizeLayout == 0)
 			{
 				// Blend with the desaturated scene, under the authoring overlay.
-				if (SceneColor.IsValid())
+				const FViewLayer Layers[] =
 				{
-					AddDesaturatePass(GraphBuilder, View, SceneColor, Output);
-				}
-
-				AddDisplayCompositePass(GraphBuilder, View, Visualization, VisualizationOutput, OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB);
-
-				if (AuthoringOverlay.IsValid())
-				{
-					AddDisplayCompositePass(GraphBuilder, View, AuthoringOverlay, Output, OutputEncoding);
-				}
+					{ .Texture = Visualization, .Flags = EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB },
+					{ .Texture = AuthoringOverlay },
+				};
+				AddViewLayersPass(GraphBuilder, View, SceneColor, true, Layers, Output, OutputEncoding);
 			}
 			else
 			{
 				// On a black background, next to the image.
-				AddDisplayCompositePass(GraphBuilder, View, Visualization, VisualizationOutput, OutputEncoding, EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SRGB);
+				AddDisplayCompositePass(GraphBuilder, View, Visualization, VisualizationOutput, OutputEncoding, EDisplayCompositeFlags::Opaque | EDisplayCompositeFlags::SRGB, VisualizationRect);
 			}
 
 			const FVirtualShadowMapVisualizationResponseData* Data = VisualizationResponse->Data.GetPtr<FVirtualShadowMapVisualizationResponseData>();

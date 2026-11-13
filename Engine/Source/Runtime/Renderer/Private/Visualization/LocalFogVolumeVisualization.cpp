@@ -11,6 +11,7 @@
 #include "LocalFogVolumeRendering.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
+#include "PostProcess/PostProcessEndpoints.h"
 #include "RenderBroker.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
@@ -29,7 +30,8 @@ class FLocalFogVolumeTilesVisualizePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, TilesTexture)
 		SHADER_PARAMETER(FIntPoint, TilesMin)
 		SHADER_PARAMETER(FIntPoint, TilesSize)
-		SHADER_PARAMETER(FVector2f, OutputSizeInverse)
+		SHADER_PARAMETER(FVector2f, OutputToTilesScale)
+		SHADER_PARAMETER(FVector2f, OutputToTilesBias)
 		SHADER_PARAMETER(uint32, bShowNonContributing)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -149,11 +151,14 @@ namespace UE::Renderer::LocalFogVolume::ViewModes
 
 	namespace
 	{
-		void AddTilesOverlayPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Tiles, bool bShowNonContributing,
-			const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+		/** The tile colors over Output's view rect as presented, display-referred, as they were blended over the scene color. */
+		FScreenPassTexture AddTilesOverlayPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Tiles, bool bShowNonContributing,
+			const FScreenPassRenderTarget& Output)
 		{
-			// Drawn at the output resolution, so each output pixel shows the tile of the nearest pixel, without filtering.
+			// Drawn at the output resolution, so each output pixel shows the tile of the nearest pixel, without filtering. Only the part of the
+			// view the presented image shows, see GetViewCropUVRect.
 			const FIntPoint OverlaySize = Output.ViewRect.Size();
+			const FBox2f CropUVRect = GetViewCropUVRect(View);
 			const FRDGTextureDesc OverlayDesc = FRDGTextureDesc::Create2D(OverlaySize, PF_B8G8R8A8, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 			FRDGTextureRef Overlay = GraphBuilder.CreateTexture(OverlayDesc, TEXT("LocalFogVolume.TilesVisualization"));
 
@@ -161,15 +166,14 @@ namespace UE::Renderer::LocalFogVolume::ViewModes
 			PassParameters->TilesTexture = Tiles.Texture;
 			PassParameters->TilesMin = Tiles.ViewRect.Min;
 			PassParameters->TilesSize = Tiles.ViewRect.Size();
-			PassParameters->OutputSizeInverse = FVector2f(1.0f / OverlaySize.X, 1.0f / OverlaySize.Y);
+			PassParameters->OutputToTilesScale = CropUVRect.GetSize() * FVector2f(Tiles.ViewRect.Size()) / FVector2f(OverlaySize);
+			PassParameters->OutputToTilesBias = CropUVRect.Min * FVector2f(Tiles.ViewRect.Size());
 			PassParameters->bShowNonContributing = bShowNonContributing;
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(Overlay, ERenderTargetLoadAction::ENoAction);
 
 			TShaderMapRef<FLocalFogVolumeTilesVisualizePS> PixelShader(View.ShaderMap);
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("Tiles"), PixelShader, PassParameters, FIntRect(FIntPoint::ZeroValue, OverlaySize));
-
-			// The colors are display-referred, as they were blended over the scene color.
-			AddDisplayCompositePass(GraphBuilder, View, FScreenPassTexture(Overlay), Output, OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB);
+			return FScreenPassTexture(Overlay);
 		}
 
 		void AddStartDistancesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, const FLocalFogVolumeTilesResponseData& Data)
@@ -206,22 +210,26 @@ namespace UE::Renderer::LocalFogVolume::ViewModes
 				}
 				bShowNonContributing = TileDebugMode == 1;
 
-				TilesRequests.SetNum(Renderer.Views.Num());
+				ViewRequests.SetNum(Renderer.Views.Num());
 				for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
 				{
-					TilesRequests[ViewIndex] = AddViewRequest(Renderer, ViewIndex, TilesEndpoint);
+					FViewRequests& Requested = ViewRequests[ViewIndex];
+					Requested.Tiles = AddViewRequest(Renderer, ViewIndex, TilesEndpoint);
+					Requested.SceneColor = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::SceneColor);
+					Requested.AuthoringOverlay = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::AuthoringOverlay);
 				}
 				return true;
 			}
 
 			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override
 			{
-				if (!TilesRequests.IsValidIndex(ViewIndex))
+				if (!ViewRequests.IsValidIndex(ViewIndex))
 				{
 					return;
 				}
 
-				const Requests::FPendingResponse* TilesResponse = GetResponse(Renderer, TilesRequests[ViewIndex]);
+				const FViewRequests& Requested = ViewRequests[ViewIndex];
+				const Requests::FPendingResponse* TilesResponse = GetResponse(Renderer, Requested.Tiles);
 				const FLocalFogVolumeTilesResponseData* Data = TilesResponse ? TilesResponse->Data.GetPtr<FLocalFogVolumeTilesResponseData>() : nullptr;
 				if (!Data)
 				{
@@ -235,7 +243,12 @@ namespace UE::Renderer::LocalFogVolume::ViewModes
 				const FScreenPassTexture Tiles = GetTexture(TilesResponse);
 				if (Tiles.IsValid())
 				{
-					AddTilesOverlayPass(GraphBuilder, View, Tiles, bShowNonContributing, Output, OutputEncoding);
+					const FViewLayer Layers[] =
+					{
+						{ .Texture = AddTilesOverlayPass(GraphBuilder, View, Tiles, bShowNonContributing, Output), .Flags = EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB, .bCroppedToOutput = true },
+						{ .Texture = GetTexture(GetResponse(Renderer, Requested.AuthoringOverlay)) },
+					};
+					AddViewLayersPass(GraphBuilder, View, GetTexture(GetResponse(Renderer, Requested.SceneColor)), false, Layers, Output, OutputEncoding);
 				}
 
 				AddStartDistancesPass(GraphBuilder, View, Output, *Data);
@@ -244,8 +257,15 @@ namespace UE::Renderer::LocalFogVolume::ViewModes
 		private:
 			bool bShowNonContributing = false;
 
+			struct FViewRequests
+			{
+				TSharedPtr<const Requests::FRequest> Tiles;
+				TSharedPtr<const Requests::FRequest> SceneColor;
+				TSharedPtr<const Requests::FRequest> AuthoringOverlay;
+			};
+
 			/** Per view. */
-			TArray<TSharedPtr<const Requests::FRequest>, TInlineAllocator<1>> TilesRequests;
+			TArray<FViewRequests, TInlineAllocator<1>> ViewRequests;
 		};
 	}
 

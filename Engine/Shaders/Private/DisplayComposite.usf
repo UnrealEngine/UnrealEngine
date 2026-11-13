@@ -4,15 +4,17 @@
 #include "ScreenPass.ush"
 #include "DisplayEncoding.ush"
 
-// Copy of the output's display-referred color in its view rect, which starts at OutputMin.
+// Display-referred color to composite over, texel for texel with the output's view rect: SvPosition + BackgroundOffset. Without a
+// background, the foreground is composited over opaque black.
 Texture2D BackgroundTexture;
-int2 OutputMin;
+int2 BackgroundOffset;
+uint bHasBackground;
 
 // See EDisplayCompositeFlags.
 Texture2D ForegroundTexture;
 SamplerState ForegroundSampler;
 FScreenTransform SvPositionToForegroundTexel;
-// The foreground's view rect in texels.
+// The texels of the sampled mip that the foreground's view rect touches.
 float2 ForegroundMin;
 float2 ForegroundMax;
 float2 ForegroundExtentInverse;
@@ -21,8 +23,10 @@ uint bStraightAlpha;
 uint bOpaque;
 uint bSRGB;
 uint bMonochrome;
+uint bDisplayGamma;
+uint bOutputDevice;
 
-// Without alpha propagation, the output's alpha is passed through. OpaqueAlpha is the output's alpha for full coverage.
+// Without alpha propagation, the background's alpha is passed through. OpaqueAlpha is the alpha of full coverage.
 uint bProcessAlpha;
 float OpaqueAlpha;
 
@@ -60,6 +64,23 @@ float4 SampleForeground(float2 SvPosition)
 		Green = sRGBToLinear4(saturate(Green));
 		Blue = sRGBToLinear4(saturate(Blue));
 	}
+	else if (bDisplayGamma)
+	{
+		Red = pow(max(Red, 0.0), rcp(InverseGamma.x));
+		Green = pow(max(Green, 0.0), rcp(InverseGamma.x));
+		Blue = pow(max(Blue, 0.0), rcp(InverseGamma.x));
+	}
+	else if (bOutputDevice)
+	{
+		UNROLL
+		for (int Texel = 0; Texel < 4; Texel++)
+		{
+			const float3 Linear = DecodeOutputDeviceColor(float3(Red[Texel], Green[Texel], Blue[Texel]), OutputDevice, TonemappingSDRInvEOTF, bDisplayGammaAdjusted != 0);
+			Red[Texel] = Linear.r;
+			Green[Texel] = Linear.g;
+			Blue[Texel] = Linear.b;
+		}
+	}
 
 	if (!bOpaque)
 	{
@@ -82,13 +103,15 @@ float4 SampleForeground(float2 SvPosition)
 
 void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	const float4 Background = BackgroundTexture.Load(int3(int2(SvPosition.xy) - OutputMin, 0));
+	const float4 Background = bHasBackground ? BackgroundTexture.Load(int3(int2(SvPosition.xy) + BackgroundOffset, 0)) : float4(0.0, 0.0, 0.0, OpaqueAlpha);
 	const float4 Foreground = SampleForeground(SvPosition.xy);
 
 	OutColor.rgb = Background.rgb;
 	if (any(Foreground != 0))
 	{
-		OutColor.rgb = EncodeDisplayColor(DecodeDisplayColor(Background.rgb) * (1 - Foreground.a) + LinearRec709ToDisplayLinear(Foreground.rgb));
+		// Output device values decode to the output device's linear color already.
+		const float3 ForegroundDisplayLinear = bOutputDevice ? Foreground.rgb : LinearRec709ToDisplayLinear(Foreground.rgb);
+		OutColor.rgb = EncodeDisplayColor(DecodeDisplayColor(Background.rgb) * (1 - Foreground.a) + ForegroundDisplayLinear);
 	}
 	OutColor.a = bProcessAlpha ? lerp(Background.a, OpaqueAlpha, Foreground.a) : Background.a;
 }

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common.ush"
+#include "ScreenPass.ush"
 
 Texture2D InputTexture;
 SamplerState InputSampler;
+FScreenTransform SvPositionToInputTextureUV;
 
 float Grayscale(float3 SourceClr)
 {
@@ -11,10 +13,10 @@ float Grayscale(float3 SourceClr)
 }
 
 float4 DesaturatePS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0
+	float4 SvPosition : SV_POSITION
 ) : SV_Target0
 {
-	float2 UV = UVAndScreenPos.xy;
+	float2 UV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
 	float4 Color = Texture2DSample(InputTexture, InputSampler, UV);
 	Color.rgb = Grayscale(Color.rgb);
 	return Color;

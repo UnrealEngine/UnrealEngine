@@ -55,11 +55,36 @@ namespace UE::Renderer::ViewModes
 	/** The first texture of a response, or an invalid texture. */
 	FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response);
 
+	/**
+	 * The rect of the view in the view family texture, the Output view rect of IRenderTargetViewModeCompositor::Compose. Only valid once the view
+	 * rects are prepared, after IRenderTargetViewModeCompositor::AddRequests: RawOutput views output their ViewRect.
+	 */
+	FIntRect GetOutputRect(const FViewInfo& View);
+
+	/**
+	 * Where a texture covering the whole view, like an endpoint output in view space, maps to when Rect shows the view as presented. The
+	 * secondary upscale crops the view, e.g. camera overscan's border, so the whole view extends past Rect; stretching it over this rect and
+	 * drawing only Rect shows the framing of the final image. Rect itself when the view isn't cropped, see IsSecondaryViewCropApplied.
+	 */
+	FIntRect GetUncroppedViewRect(const FViewInfo& View, const FIntRect& Rect);
+
+	/**
+	 * Whether the view's final image is the crop rect of the view: when its post processing ran the secondary upscale, which mobile post
+	 * processing only does for a secondary spatial upscaler. See SetPostProcessingOutput.
+	 */
+	bool IsSecondaryViewCropApplied(const FViewInfo& View);
+
+	/** The part of the view the presented image shows, in UV of the whole view: (0, 0) to (1, 1) when not cropped. See GetUncroppedViewRect. */
+	FBox2f GetViewCropUVRect(const FViewInfo& View);
+
 	/** The texture output of that name of a response, or an invalid texture. */
 	FScreenPassTexture GetTexture(const Requests::FPendingResponse* Response, FName Output);
 
-	/** Tells the view mode compositor the encoding of the view's final image. Called by post processing. */
-	void SetOutputEncoding(const FViewInfo& View, EDisplayColorEncoding Encoding);
+	/**
+	 * Tells the view mode compositor about the view's final image: its encoding, and whether the secondary upscale produced it, cropping
+	 * the view. Called by post processing.
+	 */
+	void SetPostProcessingOutput(const FViewInfo& View, EDisplayColorEncoding Encoding, bool bSecondaryUpscale);
 
 	/** Composes the view modes of all systems, listed in the cpp. */
 	class FRenderTargetViewModeCompositor final : public IRenderTargetViewModeCompositor
@@ -72,16 +97,30 @@ namespace UE::Renderer::ViewModes
 		void ComposeViewFamily(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, FRDGTextureRef ViewFamilyTexture) const;
 
 	private:
-		friend void SetOutputEncoding(const FViewInfo& View, EDisplayColorEncoding Encoding);
+		friend void SetPostProcessingOutput(const FViewInfo& View, EDisplayColorEncoding Encoding, bool bSecondaryUpscale);
+		friend bool IsSecondaryViewCropApplied(const FViewInfo& View);
+
+		/** See SetPostProcessingOutput. Views without post processing keep the defaults. */
+		struct FViewOutput
+		{
+			EDisplayColorEncoding Encoding = EDisplayColorEncoding::OutputDevice;
+			bool bSecondaryUpscale = false;
+		};
+
+		/** The output of the view, or null without a view mode compositor. */
+		static FViewOutput* FindViewOutput(const FViewInfo& View);
 
 		/** The systems' compositors with requests, composed in this order. */
 		TArray<TUniquePtr<IRenderTargetViewModeCompositor>> Compositors;
 
-		/** Per view, see SetOutputEncoding. Views without post processing keep the output device encoding. */
-		TArray<EDisplayColorEncoding, TInlineAllocator<1>> OutputEncodings;
+		/** Per view. */
+		TArray<FViewOutput, TInlineAllocator<1>> ViewOutputs;
 	};
 	
-	/** Draws Input into Output in grayscale, to show a view mode's colors over the scene. Input and Output share their encoding. */
+	/**
+	 * Draws Input, covering the whole view, into Output's view rect in grayscale, to show a view mode's colors over the scene. Input and Output
+	 * share their encoding. See GetUncroppedViewRect.
+	 */
 	void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output);
 
 	/**
@@ -92,8 +131,37 @@ namespace UE::Renderer::ViewModes
 		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding, EDisplayCompositeFlags Flags);
 
 	/**
+	 * Draws Source, display-referred color in SourceEncoding covering the whole view, into Output's view rect, replacing what's there: a copy
+	 * when the encodings and sizes match and the view isn't cropped, e.g. for color drawn into the post processing chain's scene color,
+	 * otherwise filtered from Source's mips, decoded per SourceEncoding. See GetUncroppedViewRect.
+	 */
+	void AddDrawDisplayTexturePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, EDisplayColorEncoding SourceEncoding,
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding);
+
+	/** A layer of AddViewLayersPass. */
+	struct FViewLayer
+	{
+		FScreenPassTexture Texture;
+		/** None by default. */
+		EDisplayCompositeFlags Flags{};
+
+		/** Texture shows the output's view rect as presented, rather than the whole view. See GetUncroppedViewRect. */
+		bool bCroppedToOutput = false;
+	};
+
+	/**
+	 * Draws SceneColor (PostProcess.SceneColor, in OutputEncoding), desaturated if requested, with Layers composited over it in order into
+	 * Output's view rect, replacing what's there; without scene color, the layers are composited over black. Layers blend in linear space,
+	 * which reads the color under them, and Output can be a back buffer that can't be read: they're blended in offscreen textures, the last
+	 * of which is drawn into Output. Invalid layers are skipped; nothing is drawn without a valid one. See GetUncroppedViewRect.
+	 */
+	void AddViewLayersPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, bool bDesaturateSceneColor,
+		TConstArrayView<FViewLayer> Layers, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding);
+
+	/**
 	 * AddDrawCanvasPass whose canvas draws in texels relative to Output's view rect, matching the passes drawn into the view rect.
-	 * By default, a canvas spreads the whole render target over its view rect.
+	 * By default, a canvas spreads the whole render target over its view rect. The base transform has no DPI scale, so text item
+	 * positions are texels too (their DPI scaling cancels out) and glyphs are drawn at the font's size.
 	 */
 	void AddDrawViewCanvasPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const FViewInfo& View, const FScreenPassRenderTarget& Output,
 		TFunction<void(FCanvas&)> Function);

@@ -120,7 +120,9 @@ void AmbientLightingVolumeWorldCullingClassifyPS(
 Texture2D<uint> ClassificationTexture;
 int2 ClassificationMin;
 int2 ClassificationSize;
-float2 OutputSizeInverse;
+// Output pixel to pixel relative to ClassificationMin.
+float2 OutputToClassificationScale;
+float2 OutputToClassificationBias;
 uint MaxVoxelInstanceCount;
 uint bSingleVolumePerVoxel;
 uint bMissingLightingAlternateColor;
@@ -130,8 +132,7 @@ void AmbientLightingVolumeWorldCullingVisualizePS(
 	out float4 OutColor : SV_Target0)
 {
 	// Each output pixel shows the classification of the nearest pixel.
-	const float2 UV = SvPosition.xy * OutputSizeInverse;
-	const int2 ClassificationTexel = ClassificationMin + min(int2(UV * ClassificationSize), ClassificationSize - 1);
+	const int2 ClassificationTexel = ClassificationMin + clamp(int2(SvPosition.xy * OutputToClassificationScale + OutputToClassificationBias), 0, ClassificationSize - 1);
 	const uint Classification = ClassificationTexture.Load(int3(ClassificationTexel, 0));
 
 	// Darken pixels out of the world culling volume by default.

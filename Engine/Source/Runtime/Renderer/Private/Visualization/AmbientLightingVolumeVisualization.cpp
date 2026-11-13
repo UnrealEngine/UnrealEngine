@@ -13,6 +13,7 @@
 #include "GlobalShader.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
+#include "PostProcess/PostProcessEndpoints.h"
 #include "PrimitiveDrawingUtils.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderBroker.h"
@@ -65,7 +66,8 @@ class FAmbientLightingVolumeWorldCullingVisualizePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ClassificationTexture)
 		SHADER_PARAMETER(FIntPoint, ClassificationMin)
 		SHADER_PARAMETER(FIntPoint, ClassificationSize)
-		SHADER_PARAMETER(FVector2f, OutputSizeInverse)
+		SHADER_PARAMETER(FVector2f, OutputToClassificationScale)
+		SHADER_PARAMETER(FVector2f, OutputToClassificationBias)
 		SHADER_PARAMETER(uint32, MaxVoxelInstanceCount)
 		SHADER_PARAMETER(uint32, bSingleVolumePerVoxel)
 		SHADER_PARAMETER(uint32, bMissingLightingAlternateColor)
@@ -397,11 +399,14 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 
 	namespace
 	{
-		void AddWorldCullingOverlayPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Classification, const FAmbientLightingVolumeWorldCullingResponseData& Data,
-			const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+		/** The classification colors over Output's view rect as presented, display-referred, as they were drawn over the tonemapped scene. */
+		FScreenPassTexture AddWorldCullingOverlayPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Classification, const FAmbientLightingVolumeWorldCullingResponseData& Data,
+			const FScreenPassRenderTarget& Output)
 		{
-			// Drawn at the output resolution, so each output pixel shows the classification of the nearest pixel, without filtering.
+			// Drawn at the output resolution, so each output pixel shows the classification of the nearest pixel, without filtering. Only the
+			// part of the view the presented image shows, see GetViewCropUVRect.
 			const FIntPoint OverlaySize = Output.ViewRect.Size();
+			const FBox2f CropUVRect = GetViewCropUVRect(View);
 			const FRDGTextureDesc OverlayDesc = FRDGTextureDesc::Create2D(OverlaySize, PF_B8G8R8A8, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 			FRDGTextureRef Overlay = GraphBuilder.CreateTexture(OverlayDesc, TEXT("AmbientLightingVolume.WorldCullingVisualization"));
 
@@ -409,7 +414,8 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 			PassParameters->ClassificationTexture = Classification.Texture;
 			PassParameters->ClassificationMin = Classification.ViewRect.Min;
 			PassParameters->ClassificationSize = Classification.ViewRect.Size();
-			PassParameters->OutputSizeInverse = FVector2f(1.0f / OverlaySize.X, 1.0f / OverlaySize.Y);
+			PassParameters->OutputToClassificationScale = CropUVRect.GetSize() * FVector2f(Classification.ViewRect.Size()) / FVector2f(OverlaySize);
+			PassParameters->OutputToClassificationBias = CropUVRect.Min * FVector2f(Classification.ViewRect.Size());
 			PassParameters->MaxVoxelInstanceCount = Data.MaxVoxelInstanceCount;
 			PassParameters->bSingleVolumePerVoxel = Data.bSingleVolumePerVoxel;
 			PassParameters->bMissingLightingAlternateColor = FMath::Frac(View.Family->Time.GetRealTimeSeconds()) >= 0.5;
@@ -417,9 +423,7 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 
 			TShaderMapRef<FAmbientLightingVolumeWorldCullingVisualizePS> PixelShader(View.ShaderMap);
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("WorldCulling"), PixelShader, PassParameters, FIntRect(FIntPoint::ZeroValue, OverlaySize));
-
-			// The colors are display-referred, as they were drawn over the tonemapped scene.
-			AddDisplayCompositePass(GraphBuilder, View, FScreenPassTexture(Overlay), Output, OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB);
+			return FScreenPassTexture(Overlay);
 		}
 
 		void AddWorldCullingKeyPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, const FAmbientLightingVolumeWorldCullingResponseData& Data)
@@ -564,6 +568,8 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 					FViewRequests& Requested = ViewRequests[ViewIndex];
 					Requested.WorldCulling = AddViewRequest(Renderer, ViewIndex, WorldCullingEndpoint);
 					Requested.Priority = AddViewRequest(Renderer, ViewIndex, PriorityEndpoint);
+					Requested.SceneColor = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::SceneColor);
+					Requested.AuthoringOverlay = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::AuthoringOverlay);
 				}
 				return true;
 			}
@@ -590,15 +596,20 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 				const FViewInfo& View = Renderer.Views[ViewIndex];
 
 				const FScreenPassTexture Classification = GetTexture(WorldCullingResponse);
-				if (WorldCullingData && Classification.IsValid())
-				{
-					AddWorldCullingOverlayPass(GraphBuilder, View, Classification, *WorldCullingData, Output, OutputEncoding);
-				}
-
 				const FScreenPassTexture Wireframes = GetTexture(PriorityResponse);
-				if (Wireframes.IsValid())
+				if ((WorldCullingData && Classification.IsValid()) || Wireframes.IsValid())
 				{
-					AddDisplayCompositePass(GraphBuilder, View, Wireframes, Output, OutputEncoding, EDisplayCompositeFlags::None);
+					const FViewLayer Layers[] =
+					{
+						{
+							.Texture = WorldCullingData && Classification.IsValid() ? AddWorldCullingOverlayPass(GraphBuilder, View, Classification, *WorldCullingData, Output) : FScreenPassTexture(),
+							.Flags = EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB,
+							.bCroppedToOutput = true,
+						},
+						{ .Texture = Wireframes },
+						{ .Texture = GetTexture(GetResponse(Renderer, Requested.AuthoringOverlay)) },
+					};
+					AddViewLayersPass(GraphBuilder, View, GetTexture(GetResponse(Renderer, Requested.SceneColor)), false, Layers, Output, OutputEncoding);
 				}
 
 				if (WorldCullingData)
@@ -617,6 +628,8 @@ namespace UE::Renderer::AmbientLightingVolume::ViewModes
 			{
 				TSharedPtr<const Requests::FRequest> WorldCulling;
 				TSharedPtr<const Requests::FRequest> Priority;
+				TSharedPtr<const Requests::FRequest> SceneColor;
+				TSharedPtr<const Requests::FRequest> AuthoringOverlay;
 			};
 
 			/** Per view. */

@@ -10,6 +10,7 @@
 #include "Engine/Engine.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
+#include "PostProcess/PostProcessEndpoints.h"
 #include "RenderBroker.h"
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
@@ -430,7 +431,10 @@ namespace UE::Renderer::CSMOverlay::ViewModes
 				ViewRequests.SetNum(Renderer.Views.Num());
 				for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
 				{
-					ViewRequests[ViewIndex] = AddViewRequest(Renderer, ViewIndex, Endpoint);
+					FViewRequests& Requested = ViewRequests[ViewIndex];
+					Requested.Cascades = AddViewRequest(Renderer, ViewIndex, Endpoint);
+					Requested.SceneColor = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::SceneColor);
+					Requested.AuthoringOverlay = AddViewRequest(Renderer, ViewIndex, PostProcess::Endpoints::AuthoringOverlay);
 				}
 				return true;
 			}
@@ -442,7 +446,8 @@ namespace UE::Renderer::CSMOverlay::ViewModes
 					return;
 				}
 
-				const Requests::FPendingResponse* Response = GetResponse(Renderer, ViewRequests[ViewIndex]);
+				const FViewRequests& Requested = ViewRequests[ViewIndex];
+				const Requests::FPendingResponse* Response = GetResponse(Renderer, Requested.Cascades);
 				const FCSMCascadesResponseData* Data = Response ? Response->Data.GetPtr<FCSMCascadesResponseData>() : nullptr;
 				const FScreenPassTexture Cascades = GetTexture(Response);
 				if (!Data || !Cascades.IsValid())
@@ -454,13 +459,25 @@ namespace UE::Renderer::CSMOverlay::ViewModes
 
 				const FViewInfo& View = Renderer.Views[ViewIndex];
 				const FScreenPassTexture Colors = AddColorizePass(GraphBuilder, View, Cascades, *Data);
-				AddDisplayCompositePass(GraphBuilder, View, Colors, Output, OutputEncoding, EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB);
+				const FViewLayer Layers[] =
+				{
+					{ .Texture = Colors, .Flags = EDisplayCompositeFlags::StraightAlpha | EDisplayCompositeFlags::SRGB },
+					{ .Texture = GetTexture(GetResponse(Renderer, Requested.AuthoringOverlay)) },
+				};
+				AddViewLayersPass(GraphBuilder, View, GetTexture(GetResponse(Renderer, Requested.SceneColor)), false, Layers, Output, OutputEncoding);
 				AddLegendPass(GraphBuilder, View, Output, *Data);
 			}
 
 		private:
+			struct FViewRequests
+			{
+				TSharedPtr<const Requests::FRequest> Cascades;
+				TSharedPtr<const Requests::FRequest> SceneColor;
+				TSharedPtr<const Requests::FRequest> AuthoringOverlay;
+			};
+
 			/** Per view. */
-			TArray<TSharedPtr<const Requests::FRequest>, TInlineAllocator<1>> ViewRequests;
+			TArray<FViewRequests, TInlineAllocator<1>> ViewRequests;
 		};
 	}
 

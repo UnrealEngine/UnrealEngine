@@ -2040,7 +2040,7 @@ void AddPostProcessingPasses(
 	const EDisplayColorEncoding SceneColorEncoding = PassSequence.IsEnabled(EPass::Tonemap) && bPostProcessingEnabled && !DoShowFlagsForceTonemapperGammaOnly(*View.Family)
 		? EDisplayColorEncoding::OutputDevice
 		: EDisplayColorEncoding::DisplayGamma;
-	UE::Renderer::ViewModes::SetOutputEncoding(View, SceneColorEncoding);
+	UE::Renderer::ViewModes::SetPostProcessingOutput(View, SceneColorEncoding, PassSequence.IsEnabled(EPass::SecondaryUpscale));
 	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, SceneColorEncoding);
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -2612,7 +2612,7 @@ void AddDebugViewPostProcessingPasses(
 	}
 
 	// Debug view modes only use the gamma-only tonemapper, if any.
-	UE::Renderer::ViewModes::SetOutputEncoding(View, EDisplayColorEncoding::DisplayGamma);
+	UE::Renderer::ViewModes::SetPostProcessingOutput(View, EDisplayColorEncoding::DisplayGamma, PassSequence.IsEnabled(EPass::SecondaryUpscale));
 	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, EDisplayColorEncoding::DisplayGamma);
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -3811,7 +3811,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			? EDisplayColorEncoding::Linear
 			: EDisplayColorEncoding::DisplayGamma;
 	}
-	UE::Renderer::ViewModes::SetOutputEncoding(View, SceneColorEncoding);
+	UE::Renderer::ViewModes::SetPostProcessingOutput(View, SceneColorEncoding, PassSequence.IsEnabled(EPass::SecondaryUpscale));
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))

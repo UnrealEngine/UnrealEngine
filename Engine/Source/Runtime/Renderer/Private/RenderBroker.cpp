@@ -348,7 +348,8 @@ namespace UE::Renderer::Requests
 		/**
 		 * Maps the source region SourceViewRect into Viewport, which is the region to draw into, or empty for unbounded.
 		 * bCanScale is false for formats that can only be copied. Returns false if the transform can't be applied: the crop
-		 * selects no pixels, the scale limits are invalid, or the format can't be scaled and the limits exclude 1.
+		 * or a bounded viewport selects no pixels on an axis, the scale limits are invalid, the format can't be scaled and the limits exclude 1, or an unbounded
+		 * output would exceed the maximum texture size even at MinScale.
 		 */
 		bool MapTransform(const FOutputTransform& Transform, const FIntRect& SourceViewRect, const FIntRect& Viewport, bool bCanScale, FOutputMapping& OutMapping)
 		{
@@ -366,12 +367,18 @@ namespace UE::Renderer::Requests
 				SourceViewRect.Min + FIntPoint(FMath::RoundToInt32(Crop.Min.X * ViewSize.X), FMath::RoundToInt32(Crop.Min.Y * ViewSize.Y)),
 				SourceViewRect.Min + FIntPoint(FMath::RoundToInt32(Crop.Max.X * ViewSize.X), FMath::RoundToInt32(Crop.Max.Y * ViewSize.Y)));
 			CropRect.Clip(SourceViewRect);
-			if (CropRect.IsEmpty())
+			// FIntRect::IsEmpty only checks for both axes being zero.
+			if (CropRect.Width() <= 0 || CropRect.Height() <= 0)
 			{
 				return false;
 			}
 
+			// An empty viewport is unbounded, but one with a single zero axis would draw nothing.
 			const bool bBounded = !Viewport.IsEmpty();
+			if (bBounded && (Viewport.Width() <= 0 || Viewport.Height() <= 0))
+			{
+				return false;
+			}
 			const FIntPoint CropSize = CropRect.Size();
 
 			// Scale
@@ -380,6 +387,17 @@ namespace UE::Renderer::Requests
 			{
 				const float FitScale = FMath::Min(float(Viewport.Width()) / float(CropSize.X), float(Viewport.Height()) / float(CropSize.Y));
 				Scale = FMath::Clamp(FitScale, MinScale, MaxScale);
+			}
+			else
+			{
+				// The output is allocated at the drawn size, which must be a valid texture size.
+				const float MaxDimension = float(GetMax2DTextureDimension());
+				const float FitScale = FMath::Min(MaxDimension / float(CropSize.X), MaxDimension / float(CropSize.Y));
+				if (FitScale < MinScale)
+				{
+					return false;
+				}
+				Scale = FMath::Min(Scale, FitScale);
 			}
 
 			if (!bCanScale)
@@ -393,6 +411,10 @@ namespace UE::Renderer::Requests
 
 			FIntPoint SourceSize = CropSize;
 			FIntPoint DrawnSize(FMath::Max(FMath::RoundToInt32(CropSize.X * Scale), 1), FMath::Max(FMath::RoundToInt32(CropSize.Y * Scale), 1));
+			if (!bBounded)
+			{
+				DrawnSize = DrawnSize.ComponentMin(FIntPoint(int32(GetMax2DTextureDimension())));
+			}
 
 			// Clipping drops whole source pixels, so the drawn pixels keep the exact scale and may fall short of the viewport.
 			const auto ClipAxis = [Scale](int32 ViewportSize, int32 CropAxisSize, int32& InOutSourceSize, int32& InOutDrawnSize)
@@ -935,7 +957,7 @@ namespace UE::Renderer::Requests
 		if (!MapTransform(Transform, Input.Rect, Viewport, /*bCanScale*/ true, Mapping))
 		{
 			FailSlot(*Slot, EResultCode::BadRequest, FText::Format(
-				LOCTEXT("InvalidProducerTransform", "The output transform for {0} of the {1} request can't be applied: the crop must select pixels, and MinScale must not exceed MaxScale."),
+				LOCTEXT("InvalidProducerTransform", "The output transform for {0} of the {1} request can't be applied: the crop and viewport must select pixels, MinScale must not exceed MaxScale, and the output must fit the maximum texture size at MinScale."),
 				FText::FromName(Output),
 				FText::FromName(Request.Endpoint)));
 			return false;
@@ -1113,7 +1135,7 @@ namespace UE::Renderer::Requests
 			if (!MapTransform(Transform, SourceViewRect, Viewport, bCanScale, Mapping))
 			{
 				FailSlot(Slot, EResultCode::BadRequest, FText::Format(
-					LOCTEXT("InvalidTransform", "The output transform for {0} of the {1} request can't be applied: the crop must select pixels, MinScale must not exceed MaxScale, and since format {2} can't be resampled, the scale range must include 1."),
+					LOCTEXT("InvalidTransform", "The output transform for {0} of the {1} request can't be applied: the crop and viewport must select pixels, MinScale must not exceed MaxScale, the output must fit the maximum texture size at MinScale, and since format {2} can't be resampled, the scale range must include 1."),
 					FText::FromName(Output),
 					FText::FromName(Request.Endpoint),
 					FText::FromString(GPixelFormats[SourceDesc.Format].Name)));

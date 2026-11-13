@@ -10,6 +10,7 @@
 #include "IlluminanceMeterVisualization.h"
 #include "LightFunctionAtlasVisualization.h"
 #include "LocalFogVolumeVisualization.h"
+#include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
 #include "RectLightAtlasVisualization.h"
 #include "RenderGraphBuilder.h"
@@ -27,6 +28,7 @@ class FDesaturatePS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -47,6 +49,39 @@ namespace UE::Renderer::ViewModes
 			Request->CreateDefaultResponsePool(0);
 			return Request;
 		}
+	}
+
+	FIntRect GetOutputRect(const FViewInfo& View)
+	{
+		// See FScreenPassRenderTarget::CreateViewFamilyOutput
+		return View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput ? View.ViewRect : View.UnscaledViewRect;
+	}
+
+	FIntRect GetUncroppedViewRect(const FViewInfo& View, const FIntRect& Rect)
+	{
+		// See the SecondaryToOutput stage of AddUpscalePass, which stretches the crop rect of the view over the output.
+		const FIntPoint ViewSize = View.GetSecondaryViewRectSize();
+		const FIntRect CropRect = View.GetSecondaryViewCropRect();
+		if (!IsSecondaryViewCropApplied(View) || CropRect == FIntRect(FIntPoint::ZeroValue, ViewSize) || CropRect.Area() <= 0)
+		{
+			return Rect;
+		}
+
+		const FVector2f Scale = FVector2f(Rect.Size()) / FVector2f(CropRect.Size());
+		const FVector2f Min = FVector2f(Rect.Min) - FVector2f(CropRect.Min) * Scale;
+		const FVector2f Max = Min + FVector2f(ViewSize) * Scale;
+		return FIntRect(FMath::RoundToInt(Min.X), FMath::RoundToInt(Min.Y), FMath::RoundToInt(Max.X), FMath::RoundToInt(Max.Y));
+	}
+
+	FBox2f GetViewCropUVRect(const FViewInfo& View)
+	{
+		const FIntPoint ViewSize = View.GetSecondaryViewRectSize();
+		const FIntRect CropRect = View.GetSecondaryViewCropRect();
+		if (!IsSecondaryViewCropApplied(View) || CropRect.Area() <= 0 || ViewSize.X <= 0 || ViewSize.Y <= 0)
+		{
+			return FBox2f(FVector2f::ZeroVector, FVector2f::UnitVector);
+		}
+		return FBox2f(FVector2f(CropRect.Min) / FVector2f(ViewSize), FVector2f(CropRect.Max) / FVector2f(ViewSize));
 	}
 
 	TSharedRef<const Requests::FRequest> AddViewRequest(FSceneRenderer& Renderer, int32 ViewIndex, FName Endpoint, float Scale, FInstancedStruct Parameters)
@@ -103,14 +138,18 @@ namespace UE::Renderer::ViewModes
 
 	void AddDesaturatePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Input, const FScreenPassRenderTarget& Output)
 	{
-		TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
 		TShaderMapRef<FDesaturatePS> PixelShader(View.ShaderMap);
 
+		// Input is mapped to the uncropped rect, of which only Output's view rect is drawn.
+		const FScreenPassTextureViewport DestViewport(Output.Texture, GetUncroppedViewRect(View, Output.ViewRect));
 		FDesaturatePS::FParameters* Parameters = GraphBuilder.AllocParameters<FDesaturatePS::FParameters>();
 		Parameters->InputTexture = Input.Texture;
 		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Parameters->SvPositionToInputTextureUV =
+			FScreenTransform::ChangeTextureBasisFromTo(DestViewport, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Desaturate"), View, FScreenPassTextureViewport(Output), FScreenPassTextureViewport(Input), VertexShader, PixelShader, Parameters);
+		FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("Desaturate"), PixelShader, Parameters, Output.ViewRect);
 	}
 
 	void AddClippedDisplayCompositePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, const FIntRect& DestRect,
@@ -131,6 +170,79 @@ namespace UE::Renderer::ViewModes
 		AddDisplayCompositePass(GraphBuilder, View, Source, ClippedOutput, OutputEncoding, Flags, DestRect);
 	}
 
+	void AddDrawDisplayTexturePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& Source, EDisplayColorEncoding SourceEncoding,
+		const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+	{
+		// A copy is exact, but can't filter.
+		const FIntRect DestRect = GetUncroppedViewRect(View, Output.ViewRect);
+		if (SourceEncoding == OutputEncoding && DestRect == Output.ViewRect && Source.ViewRect.Size() == Output.ViewRect.Size())
+		{
+			AddDrawTexturePass(GraphBuilder, View, Source, Output);
+		}
+		else
+		{
+			const EDisplayCompositeFlags Flags = EDisplayCompositeFlags::Opaque | (SourceEncoding == EDisplayColorEncoding::Linear ? EDisplayCompositeFlags::None
+				: SourceEncoding == EDisplayColorEncoding::DisplayGamma ? EDisplayCompositeFlags::DisplayGamma
+				: EDisplayCompositeFlags::OutputDevice);
+			AddDisplayCompositePass(GraphBuilder, View, Source, Output, OutputEncoding, Flags, DestRect);
+		}
+	}
+
+	void AddViewLayersPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, bool bDesaturateSceneColor,
+		TConstArrayView<FViewLayer> Layers, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding)
+	{
+		const bool bHasLayer = Layers.ContainsByPredicate([](const FViewLayer& Layer) { return Layer.Texture.IsValid(); });
+		if (!bHasLayer || Output.ViewRect.Area() <= 0)
+		{
+			return;
+		}
+
+		// The layers are blended in Output's view rect moved to the origin, in Output's format.
+		const FIntRect LayerRect(FIntPoint::ZeroValue, Output.ViewRect.Size());
+		const FIntRect UncroppedRect = GetUncroppedViewRect(View, LayerRect);
+		const FRDGTextureDesc LayerDesc = FRDGTextureDesc::Create2D(LayerRect.Size(), Output.Texture->Desc.Format, FClearValueBinding::None,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable | (Output.Texture->Desc.Flags & TexCreate_SRGB));
+		const auto CreateLayerTarget = [&GraphBuilder, &LayerDesc, &LayerRect]()
+		{
+			return FScreenPassRenderTarget(GraphBuilder.CreateTexture(LayerDesc, TEXT("ViewLayers")), LayerRect, ERenderTargetLoadAction::ENoAction);
+		};
+
+		FScreenPassTexture Composite;
+		if (SceneColor.IsValid())
+		{
+			// Scene color that maps to the layers texel for texel is composited over as is.
+			if (!bDesaturateSceneColor && UncroppedRect == LayerRect && SceneColor.ViewRect.Size() == LayerRect.Size())
+			{
+				Composite = SceneColor;
+			}
+			else
+			{
+				const FScreenPassRenderTarget Background = CreateLayerTarget();
+				if (bDesaturateSceneColor)
+				{
+					AddDesaturatePass(GraphBuilder, View, SceneColor, Background);
+				}
+				else
+				{
+					AddDrawDisplayTexturePass(GraphBuilder, View, SceneColor, OutputEncoding, Background, OutputEncoding);
+				}
+				Composite = Background;
+			}
+		}
+
+		for (const FViewLayer& Layer : Layers)
+		{
+			if (Layer.Texture.IsValid())
+			{
+				const FScreenPassRenderTarget LayerOutput = CreateLayerTarget();
+				AddDisplayCompositePass(GraphBuilder, View, Layer.Texture, LayerOutput, OutputEncoding, Layer.Flags, Layer.bCroppedToOutput ? LayerRect : UncroppedRect, Composite);
+				Composite = LayerOutput;
+			}
+		}
+
+		AddDrawTexturePass(GraphBuilder, View, Composite, Output);
+	}
+
 	void AddDrawViewCanvasPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const FViewInfo& View, const FScreenPassRenderTarget& Output,
 		TFunction<void(FCanvas&)> Function)
 	{
@@ -141,18 +253,32 @@ namespace UE::Renderer::ViewModes
 		});
 	}
 
-	void SetOutputEncoding(const FViewInfo& View, EDisplayColorEncoding Encoding)
+	FRenderTargetViewModeCompositor::FViewOutput* FRenderTargetViewModeCompositor::FindViewOutput(const FViewInfo& View)
 	{
 		check(View.Family && View.Family->bIsViewFamilyInfo);
 		const FSceneRenderer& Renderer = *static_cast<const FSceneRenderer*>(View.Family->GetSceneRenderer());
-		if (Renderer.ViewModeCompositor)
+		if (!Renderer.ViewModeCompositor)
 		{
-			const int32 ViewIndex = UE_PTRDIFF_TO_INT32(&View - Renderer.Views.GetData());
-			if (Renderer.ViewModeCompositor->OutputEncodings.IsValidIndex(ViewIndex))
-			{
-				Renderer.ViewModeCompositor->OutputEncodings[ViewIndex] = Encoding;
-			}
+			return nullptr;
 		}
+		const int32 ViewIndex = UE_PTRDIFF_TO_INT32(&View - Renderer.Views.GetData());
+		TArray<FViewOutput, TInlineAllocator<1>>& ViewOutputs = Renderer.ViewModeCompositor->ViewOutputs;
+		return ViewOutputs.IsValidIndex(ViewIndex) ? &ViewOutputs[ViewIndex] : nullptr;
+	}
+
+	void SetPostProcessingOutput(const FViewInfo& View, EDisplayColorEncoding Encoding, bool bSecondaryUpscale)
+	{
+		if (FRenderTargetViewModeCompositor::FViewOutput* ViewOutput = FRenderTargetViewModeCompositor::FindViewOutput(View))
+		{
+			ViewOutput->Encoding = Encoding;
+			ViewOutput->bSecondaryUpscale = bSecondaryUpscale;
+		}
+	}
+
+	bool IsSecondaryViewCropApplied(const FViewInfo& View)
+	{
+		const FRenderTargetViewModeCompositor::FViewOutput* ViewOutput = FRenderTargetViewModeCompositor::FindViewOutput(View);
+		return ViewOutput && ViewOutput->bSecondaryUpscale;
 	}
 
 	bool FRenderTargetViewModeCompositor::AddRequests(FSceneRenderer& Renderer)
@@ -187,7 +313,7 @@ namespace UE::Renderer::ViewModes
 				Compositors.Add(MoveTemp(Compositor));
 			}
 		}
-		OutputEncodings.Init(EDisplayColorEncoding::OutputDevice, Renderer.Views.Num());
+		ViewOutputs.SetNum(Renderer.Views.Num());
 		return !Compositors.IsEmpty();
 	}
 
@@ -214,9 +340,7 @@ namespace UE::Renderer::ViewModes
 		{
 			const FViewInfo& View = Renderer.Views[ViewIndex];
 
-			// See FScreenPassRenderTarget::CreateViewFamilyOutput
-			const FIntRect OutputRect = View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput ? View.ViewRect : View.UnscaledViewRect;
-			Compose(GraphBuilder, Renderer, ViewIndex, FScreenPassRenderTarget(ViewFamilyTexture, OutputRect, ERenderTargetLoadAction::ELoad), OutputEncodings[ViewIndex]);
+			Compose(GraphBuilder, Renderer, ViewIndex, FScreenPassRenderTarget(ViewFamilyTexture, GetOutputRect(View), ERenderTargetLoadAction::ELoad), ViewOutputs[ViewIndex].Encoding);
 		}
 	}
 }
