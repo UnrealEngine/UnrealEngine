@@ -22,8 +22,8 @@ the web by scripts and agents:
   Options: --desktop-tier also sets bTargetDesktopTier=True (the web's SM5 tier, experimental, is cooked beside the mobile
   tiers, or beside the forward tier alone with --forward-only); --web-setting KEY=VALUE adds more keys to that section
   (the summary reports the tiers the file ends up with); --web-ready keeps plugins the
-  web cannot run off for Wasm only (PlatformDenyList in the .uproject: OnlineSubsystemUtils and OnlineSubsystemNull, since
-  online subsystems do not run in the browser; libOpus, which Voice links, ships prebuilt for the web).
+  web cannot run off for Wasm only (PlatformDenyList in the .uproject; none at present: OnlineSubsystemUtils holds the UDP
+  net driver and OnlineSubsystemNull the sessions and LAN beacon the relay carries, and libOpus ships for the web).
 
     python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--forward-only]
                                    [--desktop-tier] [--variant <Name>] [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready]
@@ -245,8 +245,9 @@ NEW_PROJECT_VALUES = [
     ('DefaultGame.ini', 'ConsoleVariables', 'CommonUI.FallbackToDesiredOnAutoRestoreFailure', '1', True),
 ]
 WEB_SECTION = '/Script/WasmTargetPlatform.WasmTargetSettings'
-# plugins enabled by default that the web cannot run (--web-ready): online subsystems do not run in the browser
-WEB_DENY_PLUGINS = ['OnlineSubsystemUtils', 'OnlineSubsystemNull']
+# plugins enabled by default that the web cannot run (--web-ready). Not OnlineSubsystemUtils (IpNetDriver) or
+# OnlineSubsystemNull (sessions, LAN beacon): the web socket subsystem relays their UDP, so joining a server needs them
+WEB_DENY_PLUGINS = []
 
 
 def walk(top):
@@ -571,7 +572,7 @@ def _fill(root, template, src, source_uproject, out, final, name, tname, code, d
           f'{f", {len(class_renames)} class redirects" if class_renames else ""}; shared packs {", ".join(packs) or "none"}; '
           f'Substrate, Lumen and the new-project values set{f"; variant {variant}" if variant else ""}'
           f'; tiers: {", ".join(tiers)}{tier_note}'
-          f'{"; web-ready plugin rules" if web_ready else ""}')
+          f'{"; web-ready plugin rules" if web_ready and WEB_DENY_PLUGINS else ""}')
     return uproject
 
 
@@ -615,6 +616,7 @@ def self_test():
         assert destination('Content/TP/TP_Map.umap', defs, 'TP', 'Web') == 'Content/TP/TP_Map.umap'
         assert ignored('Content/TP/Animations/A.uasset', defs, 'TP', 'Web') and ignored('Binaries/x.dll', defs, 'TP', 'Web')
         assert not ignored('Content/TP/AnimationsX/A.uasset', defs, 'TP', 'Web')
+        assert not {'OnlineSubsystemUtils', 'OnlineSubsystemNull'} & set(WEB_DENY_PLUGINS)  # the net driver joins through the relay
         ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="A",NewClassName="B")')
         ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="C",NewClassName="D")')
         ini.add('/Script/Engine.Engine', '+ActiveClassRedirects', '(OldClassName="A",NewClassName="B")')
