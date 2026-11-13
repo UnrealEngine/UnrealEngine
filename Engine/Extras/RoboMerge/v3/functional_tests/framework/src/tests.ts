@@ -77,6 +77,7 @@ import { ShelveAndSkip } from './tests/shelve-and-skip'
 import { SlowMergeNoRetry, SlowMergeNoRetryBotLevel } from './tests/slow-merge-no-retry'
 import { ShelveAndSkipDisallowed } from './tests/shelve-and-skip-disallowed'
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
+import { ReconsiderPopulateRefused } from './tests/reconsider-populate-refused'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
 import { StompBackoutRestoreAddAdd, StompBackoutRestoreBinary, StompBackoutRestoreBlocked, StompBackoutRestoreFollowupMerge, StompBackoutRestoreManual, StompBackoutRestoreMove, StompBackoutRestoreOriginalMissing, StompBackoutRestoreOversized, StompBackoutRestoreReconsiderRevisit, StompBackoutRestoreSkipBackout, StompBackoutRestoreSourceDelete, StompBackoutRestoreTargetDelete, StompBackoutRestoreTrackChange } from './tests/stomp-backout-restore'
@@ -404,7 +405,8 @@ async function go() {
 		new ExclusiveCheckoutAutoUnlockEdgeOptOut(p4),
 		new ExclusiveCheckoutAutoUnlockMaxFiles(p4),
 		new ExclusiveCheckoutAutoUnlockSlowMerge(p4),
-		new SubmitShelfUnblocksAtOnce(p4)
+		new SubmitShelfUnblocksAtOnce(p4),
+		new ReconsiderPopulateRefused(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

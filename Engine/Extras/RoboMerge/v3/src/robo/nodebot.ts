@@ -30,6 +30,7 @@ import { changelistFilters, combineMacros, computeTargets, descriptionParsers, f
 import { checkResolvedBy, checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
 import { Status } from './status';
 import { GraphAPI } from './graph';
+import { isPopulate } from './trackchange';
 
 /**********************************
  * Bot monitoring a single stream
@@ -643,6 +644,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// prep the change
 		const change = changeResult as Change
 		change.isUserRequest = true
+
+		if (isPopulate(change.desc)) {
+			await this.sendErrorNotificationToUser(
+				fromQueue.who,
+				fromQueue.cl,
+				`Reconsider Request Rejected -- Populate`,
+				`Reconsider request for CL ${fromQueue.cl} on ${this.fullName} was rejected: populates can't be reconsidered.\n\n` +
+				`Please perform this merge manually instead of using the reconsider feature.`
+			)
+			this.nodeBotLogger.warn(`${this.fullName} - Reconsider request for CL ${fromQueue.cl} rejected: populate`)
+			return { error: `CL ${fromQueue.cl} is a populate, which can't be reconsidered`, notified: true }
+		}
 
 		// Check if the change exceeds the maximum file limit for reconsider requests
 		if (RoboArgs.maxReconsiderFiles > 0) {

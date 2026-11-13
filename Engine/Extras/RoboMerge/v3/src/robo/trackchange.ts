@@ -57,6 +57,21 @@ interface GatherOptions {
     inSourceChain?: boolean
 }
 
+// First lines only a populate writes: P4V's Populate Stream default, `p4 populate` without -d,
+// and "Populate <target> from <source> at CL <n>" or "... from <source>@<n>" (StreamCreation,
+// PainlessPopulate, by hand). Whole formats rather than a word, since nodebot refuses
+// reconsiders of a match.
+const POPULATE_FIRST_LINES = [
+    /^Initial branch of files from /,
+    /^Populate -/,
+    /^Populate \S+ from \S+?( at CL ?| ?@ ?)\d+/
+]
+
+export function isPopulate(description: string) {
+    const firstLine = description.trimStart().split(/\r?\n/)[0]
+    return POPULATE_FIRST_LINES.some(re => re.test(firstLine))
+}
+
 export function getStreamFromPath(path: string) {
     const match = path.match(/\/\/[^\/]*\/[^\/]*/)
     return (match ? match[0] : null)
@@ -180,7 +195,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             return 'automerge'
         } else if (opts?.initialSubmit) {
             return 'initialSubmit'
-        } else if (desc.includes("Populate")) {
+        } else if (isPopulate(desc)) {
             return 'populate'
         } else {
             return 'manual_merge'
@@ -291,7 +306,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     opts = { ...opts, parentCL: newSources[0] }
                 }
                 else {
-                    const isPopulate = desc.description.includes("Populate")
+                    const descIsPopulate = isPopulate(desc.description)
 
                     // Look at one file's integration records and, if any of them describe an
                     // inbound merge into this CL, fstat the source side to discover the parent
@@ -321,7 +336,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         // If we only have one entry and this isn't a populate, expand to get
                         // more files to check. Populates touch the whole stream — fanning into
                         // hundreds of files isn't going to find a source that entry 0 didn't.
-                        if (desc.entries.length == 1 && !isPopulate) {
+                        if (desc.entries.length == 1 && !descIsPopulate) {
                             await getMoreDescEntries(p4, cl, desc)
                         }
 

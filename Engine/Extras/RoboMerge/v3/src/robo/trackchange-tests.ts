@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { ContextualLogger } from '../common/logger'
 import { Node } from './graph'
-import { isSameRootIntegration, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
+import { isPopulate, isSameRootIntegration, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
 
 const colors = require('colors')
 colors.enable()
@@ -119,6 +119,33 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(!isSameRootIntegration(
 				{toFile: '//Deep/Team/Stream/a.txt', fromFile: '//Deep/Team/Other/a.txt'}, nodeMergeRoot(deep)!),
 			'two depth-2 streams in one depot are not the same root')
+	})();
+
+	(() => {
+		testName = 'isPopulate matches populate formats, not the word'
+		for (const desc of [
+			'Initial branch of files from Main (//Depot/Main) to Dev-A (//Depot/Dev-A)\n',
+			'Initial branch of files from //Depot/Main to //Depot/Dev-A',
+			'Populate -S //Depot/Release-1 -r.',
+			'Populate -r -S //Depot/Dev-A from //Depot/Main@1234',
+			'Populate Release-2 from Dev-Release-2 at CL 1234',
+			'Populate Release-1 from Dev-Release-1 at CL1234',
+			'Populate Dev-A from Main at CL 1234 (part 3/218)\r\nextra line',
+			'Populate //Depot/Dev-A from //Depot/Main@1234 (slice 3/218)',
+			'Populate //Depot/Dev-B from //Depot/Release-1 @ 1234',
+		]) {
+			assert(isPopulate(desc), `populate: ${JSON.stringify(desc)}`)
+		}
+		for (const desc of [
+			'New city: Populated all the denizens',
+			'Populate the city with denizens',
+			'Populate the city from the spreadsheet',
+			'Fix PopulateWidgets crash\n\nPopulate -S in a later line',
+			'Thanks to Pat Populate',
+			'Merging //Depot/Main to Dev-A (//Depot/Dev-A)',
+		]) {
+			assert(!isPopulate(desc), `not a populate: ${JSON.stringify(desc)}`)
+		}
 	})();
 
 	if (fails === 0) {
