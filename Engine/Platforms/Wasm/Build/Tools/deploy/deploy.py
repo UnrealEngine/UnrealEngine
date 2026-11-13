@@ -16,12 +16,14 @@ owner's explicit OK) can carry it out:
                      [--previous <id> ...] [--keep 1] --out <folder>
     python deploy.py --self-test
 
-Exit codes: 0 plan written, 1 blocked (scan findings or host limits), 2 usage. Stdlib only.
+Exit codes: 0 plan written, 1 blocked (a non-Shipping stage, scan findings or host limits), 2 usage. Stdlib only.
 """
 import argparse
 import fnmatch
+import glob
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -41,6 +43,13 @@ CACHE_RULE = 'no-cache'
 
 def type_of(name):
     return TYPES.get(os.path.splitext(name)[1].lower(), 'application/octet-stream')
+
+
+def stage_configs(stage):
+    """The configurations of the stage's game binaries, from UE's names: <Game>.wasm is Development, <Game>-Wasm-<Config>.wasm
+    any other configuration (webrun.py config_of)."""
+    matches = [re.search(r'-Wasm-(\w+)\.wasm$', p) for p in glob.glob(os.path.join(glob.escape(stage), '*', 'Binaries', 'Wasm', '*.wasm'))]
+    return sorted({m.group(1) if m else 'Development' for m in matches})
 
 
 def load_hosts():
@@ -166,6 +175,9 @@ def self_test():
         open(os.path.join(stage, 'big.ucas'), 'wb').write(b'\x00' * (26214400 + 1))
         r = plan(stage, 'pages', 'v4')
         check(r['blocked'] and any('per file' in p for p in r['problems']), "a file over Pages' 25 MiB blocks a pages plan")
+        check(stage_configs(stage) == ['Development'], 'Game.wasm is a Development stage')
+        os.rename(wasm, os.path.join(os.path.dirname(wasm), 'Game-Wasm-Shipping.wasm'))
+        check(stage_configs(stage) == ['Shipping'], 'Game-Wasm-Shipping.wasm is a Shipping stage')
     print('all passed' if ok else 'FAILED')
     return 0 if ok else 1
 
@@ -178,6 +190,8 @@ def main():
     ap.add_argument('--previous', nargs='*', default=[], help='earlier prefixes, oldest first')
     ap.add_argument('--keep', type=int, default=1, help='earlier prefixes kept for tabs still open on them')
     ap.add_argument('--out', help='folder for deploy-plan.json, deploy-plan.txt and the host configuration')
+    ap.add_argument('--allow-non-shipping', action='store_true',
+                    help='plan a Development, Debug or Test stage anyway: internal testing only, never a public host')
     ap.add_argument('--deny-host', action='append', default=[], help='extra host or machine name the scan must not find')
     ap.add_argument('--upload', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--self-test', action='store_true')
@@ -191,8 +205,20 @@ def main():
     if not (a.stage and a.host and a.prefix and a.out) or not os.path.isdir(a.stage):
         ap.print_usage()
         return 2
+    other = [c for c in stage_configs(a.stage) if c != 'Shipping']
+    if other and not a.allow_non_shipping:
+        # an older plan left in --out must not look like this stage's
+        for name in ('deploy-plan.json', 'deploy-plan.txt'):
+            if os.path.isfile(os.path.join(a.out, name)):
+                os.remove(os.path.join(a.out, name))
+        print(f"BLOCKED: the stage is a {' and '.join(other)} build, not Shipping: package with -clientconfig=Shipping to deploy "
+              "(for an internal host only: --allow-non-shipping, UAT -WasmDeployAllowNonShipping)")
+        return 1
     r = plan(a.stage, a.host, a.prefix, a.previous, a.keep,
              deny_hosts=sorted(release_scan.default_hosts()) + a.deny_host)
+    if other:
+        r['notes'].append(f"a {' and '.join(other)} stage, planned with --allow-non-shipping: it keeps source paths and accepts "
+                          "?args= from a link, so deploy it only to an internal host")
     print(write(r, a.out))
     return 1 if r['blocked'] else 0
 
