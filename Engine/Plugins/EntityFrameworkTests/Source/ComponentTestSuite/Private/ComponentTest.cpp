@@ -5,7 +5,9 @@
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "ExecutionManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "TransformEntityComponent.h"
 
 #if WITH_EDITOR
@@ -67,7 +69,26 @@ namespace FCoreComponentTest
 		verse::entity* IntermediateEntity = nullptr;
 		verse::entity* ChildEntity = nullptr;
 		verse::transform_component* ChildTransComp = nullptr;
+		verse::entity* NewParentEntity = nullptr;
 		TFunction<FTransform(verse::transform_component*)> GetGlobalFTransformFunc;
+
+		void CreateNewParentEntity()
+		{
+			NewParentEntity = NewObject<verse::entity>(World);
+			check(NewParentEntity);
+			FEntityAutomationAccess::NotifyInitialize(NewParentEntity, World);
+		}
+
+		// The order of an inventory item drop: the item moves while its descendants still follow it, then it is detached, moved and added to a new parent
+		void DetachMoveAndReAddIntermediate(const FTransform& DropTransform)
+		{
+			verse::transform_component* IntermediateTransComp = IntermediateEntity->GetComponentByType<verse::transform_component>();
+			check(IntermediateTransComp);
+			IntermediateTransComp->SetGlobalFTransform(FTransform(FVector(100.0, 0.0, 0.0)));
+			IntermediateEntity->RemoveFromParentNative();
+			IntermediateTransComp->SetGlobalFTransform(DropTransform);
+			NewParentEntity->AddEntitiesNative({ IntermediateEntity });
+		}
 
 		END_DEFINE_SPEC(FComponentTemplateTestFixture)
 
@@ -420,9 +441,138 @@ namespace FCoreComponentTest
 					ENTITY_TEST_TRUE(TEXT("Expecting the child transform to stay at same location"), GetGlobalFTransformFunc(ChildTransComp).GetLocation().Equals(StartTransform.GetLocation()));
 				});
 
+				It("Reparent right after moving keeps the descendant local transform", [this, Iterator]()
+				{
+					if (Iterator != 1)
+					{
+						return;
+					}
+					const FTransform ChildLocalTransform(FVector(10.0, 20.0, 30.0));
+					ChildTransComp->SetLocalFTransform(ChildLocalTransform);
+					FExecutionManager::Get().Execute();
+					CreateNewParentEntity();
+
+					// The move leaves the child's cached global transform stale until its pending update runs
+					const FTransform NewIntermediateTransform(FRotator(0.0, 90.0, 0.0), FVector(100.0, 0.0, 0.0));
+					UE::SceneGraphAPI::SetGlobalFTransform(IntermediateEntity, NewIntermediateTransform);
+					NewParentEntity->AddEntitiesNative({ IntermediateEntity });
+
+					verse::transform_component* IntermediateTransComp = IntermediateEntity->GetComponentByType<verse::transform_component>();
+					ENTITY_TEST_TRUE(TEXT("Expecting the intermediate to keep its new transform"), GetGlobalFTransformFunc(IntermediateTransComp).Equals(NewIntermediateTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to follow the intermediate"), GetGlobalFTransformFunc(ChildTransComp).Equals(ChildLocalTransform * NewIntermediateTransform));
+					FExecutionManager::Get().Execute();
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+				});
+
+				It("Detach, move and re-add keeps the descendant local transform", [this, Iterator]()
+				{
+					if (Iterator != 1)
+					{
+						return;
+					}
+					const FTransform ChildLocalTransform(FVector(10.0, 20.0, 30.0));
+					ChildTransComp->SetLocalFTransform(ChildLocalTransform);
+					FExecutionManager::Get().Execute();
+					CreateNewParentEntity();
+
+					const FTransform DropTransform(FRotator(0.0, 90.0, 0.0), FVector(0.0, 0.0, 500.0));
+					DetachMoveAndReAddIntermediate(DropTransform);
+
+					verse::transform_component* IntermediateTransComp = IntermediateEntity->GetComponentByType<verse::transform_component>();
+					ENTITY_TEST_TRUE(TEXT("Expecting the intermediate to keep its drop transform"), GetGlobalFTransformFunc(IntermediateTransComp).Equals(DropTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to follow the intermediate"), GetGlobalFTransformFunc(ChildTransComp).Equals(ChildLocalTransform * DropTransform));
+					FExecutionManager::Get().Execute();
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+				});
+
+				It("Detach, move and re-add keeps the local transform of a descendant that follows it through an origin", [this, Iterator]()
+				{
+					if (Iterator != 1)
+					{
+						return;
+					}
+					// The origin proxy has the child as its outer, so a rename of the intermediate also renames the outer chain of the proxy
+					verse::entity_origin* Origin = NewObject<verse::entity_origin>(ChildEntity);
+					Origin->SetEntityNative(IntermediateEntity);
+					UE::SceneGraphAPI::SetTransformOrigin(ChildEntity, Origin);
+
+					const FTransform ChildLocalTransform(FVector(10.0, 20.0, 30.0));
+					ChildTransComp->SetLocalFTransform(ChildLocalTransform);
+					FExecutionManager::Get().Execute();
+					CreateNewParentEntity();
+
+					const FTransform DropTransform(FRotator(0.0, 90.0, 0.0), FVector(0.0, 0.0, 500.0));
+					DetachMoveAndReAddIntermediate(DropTransform);
+
+					verse::transform_component* IntermediateTransComp = IntermediateEntity->GetComponentByType<verse::transform_component>();
+					ENTITY_TEST_TRUE(TEXT("Expecting the intermediate to keep its drop transform"), GetGlobalFTransformFunc(IntermediateTransComp).Equals(DropTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to follow the intermediate"), GetGlobalFTransformFunc(ChildTransComp).Equals(ChildLocalTransform * DropTransform));
+					FExecutionManager::Get().Execute();
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its local transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+				});
+
+				It("Reparent to a new parent keeps the global transform", [this, Iterator]()
+				{
+					if (Iterator != 1)
+					{
+						return;
+					}
+					ChildTransComp->SetLocalFTransform(FTransform(FVector(10.0, 20.0, 30.0)));
+					FExecutionManager::Get().Execute();
+					const FTransform ChildGlobalTransform = GetGlobalFTransformFunc(ChildTransComp);
+
+					const FTransform NewParentTransform(FRotator(0.0, 45.0, 0.0), FVector(-200.0, 50.0, 10.0));
+					NewParentEntity = NewObject<verse::entity>(World);
+					check(NewParentEntity);
+					UE::SceneGraphAPI::SetGlobalFTransform(NewParentEntity, NewParentTransform);
+					FEntityAutomationAccess::NotifyInitialize(NewParentEntity, World);
+
+					NewParentEntity->AddEntitiesNative({ ChildEntity });
+
+					const FTransform ExpectedLocalTransform = ChildGlobalTransform.GetRelativeTransform(NewParentTransform);
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its global transform"), GetGlobalFTransformFunc(ChildTransComp).Equals(ChildGlobalTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child local transform to be relative to the new parent"), ChildTransComp->GetLocalFTransform().Equals(ExpectedLocalTransform));
+					FExecutionManager::Get().Execute();
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to keep its global transform"), GetGlobalFTransformFunc(ChildTransComp).Equals(ChildGlobalTransform));
+					ENTITY_TEST_TRUE(TEXT("Expecting the child local transform to be relative to the new parent"), ChildTransComp->GetLocalFTransform().Equals(ExpectedLocalTransform));
+				});
+
+				It("Detach, move and re-add rewrites the descendant local transform when SceneGraph.Transform.KeepLocalWhenDependencyIsUnchanged is false", [this, Iterator]()
+				{
+					if (Iterator != 1)
+					{
+						return;
+					}
+					IConsoleVariable* KeepLocalCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.Transform.KeepLocalWhenDependencyIsUnchanged"));
+					ENTITY_TEST_NOT_NULL(TEXT("Expecting the rollback CVar to exist"), KeepLocalCVar);
+					const bool bOldKeepLocal = KeepLocalCVar->GetBool();
+					KeepLocalCVar->Set(false, ECVF_SetByCode);
+					ON_SCOPE_EXIT
+					{
+						KeepLocalCVar->Set(bOldKeepLocal, ECVF_SetByCode);
+					};
+
+					const FTransform ChildLocalTransform(FVector(10.0, 20.0, 30.0));
+					ChildTransComp->SetLocalFTransform(ChildLocalTransform);
+					FExecutionManager::Get().Execute();
+					CreateNewParentEntity();
+
+					DetachMoveAndReAddIntermediate(FTransform(FRotator(0.0, 90.0, 0.0), FVector(0.0, 0.0, 500.0)));
+
+					ENTITY_TEST_FALSE(TEXT("Expecting the child local transform to be rewritten from its cached global transform"), ChildTransComp->GetLocalFTransform().Equals(ChildLocalTransform));
+				});
 
 				AfterEach([this, Iterator]()
 				{
+					if (NewParentEntity)
+					{
+						FEntityAutomationAccess::NotifyUninitialize(NewParentEntity, World);
+						NewParentEntity = nullptr;
+					}
+
 					switch(Iterator)
 					{
 						case 0:

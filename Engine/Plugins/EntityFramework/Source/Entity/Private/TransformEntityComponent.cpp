@@ -13,6 +13,7 @@
 #include "Mass/EntityView.h"
 #include "Net/Core/Misc/NetContext.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/PackageStructuredMetadata.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -169,6 +170,11 @@ static FAutoConsoleVariableRef CVarPredictsOriginTransformReadPolicy(TEXT("Scene
 static int32 GPredictsOriginTransformWritePolicy = 4;
 static FAutoConsoleVariableRef CVarPredictsOriginTransformWritePolicy(TEXT("SceneGraph.Predicts.OriginTransformWrite"), GPredictsOriginTransformWritePolicy,
 	TEXT("What a client <predicts> write to a transform under an origin does, itself or through an ancestor, since a resimulation never rewinds what the origin follows: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
+	ECVF_Default);
+
+static bool GKeepLocalWhenDependencyIsUnchanged = true;
+static FAutoConsoleVariableRef CVarKeepLocalWhenDependencyIsUnchanged(TEXT("SceneGraph.Transform.KeepLocalWhenDependencyIsUnchanged"), GKeepLocalWhenDependencyIsUnchanged,
+	TEXT("When a reparent or a rename changes only the outer names of the dependency of a transform_component, it keeps its local transform instead of its cached global transform. False restores the previous behavior."),
 	ECVF_Default);
 
 /**
@@ -1193,7 +1199,7 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		bReevaluatingTransform = bOldReevaluatingTransform;
 	};
 
-	uint32 NewDependentTag;
+	FDependentTag NewDependentTag;
 	FTransform NewDependentTransform;
 	FUpdateConnectorList NewDependentTransformUpdateConnectors;
 	const bool bOldOriginBased = bOriginBasedTransform;
@@ -1322,12 +1328,12 @@ void transform_component::ConditionalReevaluateOriginAndUpdateTransform()
 	ReevaluateOriginAndUpdateTransformInternal(TransformChangedSignal, EOriginChangedTransformBehavior::Default, ConsumedSerial);
 }
 
-void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag, bool* bOutOriginBased) const
+void transform_component::GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag, bool* bOutOriginBased) const
 {
 	OutDependentList.Reset();
 	if (OutDependentTag)
 	{
-		*OutDependentTag = 0;
+		*OutDependentTag = FDependentTag();
 	}
 	if (bOutOriginBased)
 	{
@@ -1341,15 +1347,16 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		return;
 	}
 
-	auto GetDependantHash = [](const UObject* Object, const uint32 Hash) -> uint32
+	auto GetDependantHash = [](const UObject* Object, const uint32 Hash) -> FDependentTag
 	{
+		const uint32 IdentityTag = GKeepLocalWhenDependencyIsUnchanged ? HashCombineFast(Hash, GetTypeHash(FObjectKey(Object))) : 0;
 		uint32 Result = Hash;
 		while (Object)
 		{
 			Result = HashCombineFast(Result, GetTypeHash(Object->GetFName()));
 			Object = Object->GetOuter();
 		}
-		return Result;
+		return FDependentTag(Result, IdentityTag);
 	};
 
 	if (UObject* OriginProxyObject = UE::TransformUtils::GetValidOriginObject(OriginProxyInternal.Get()))

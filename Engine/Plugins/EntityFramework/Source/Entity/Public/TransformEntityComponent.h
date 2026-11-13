@@ -219,11 +219,37 @@ private:
 	using FUpdateConnectorList = TArray<FUpdateConnectorWeak, TInlineAllocator<1>>;
 	
 	/**
+	 * Tells one dependency from another.
+	 * NameTag hashes the names on the outer chain of the dependency, so a rename or a reparent of an outer changes it.
+	 * IdentityTag hashes the identity of the dependency object, so it stays the same when only the names change. It is 0 when it is unknown.
+	 * Do not use this as a key in a set or a map: the comparison is not transitive.
+	 */
+	struct FDependentTag
+	{
+		FDependentTag() = default;
+		FDependentTag(const uint32 InNameTag, const uint32 InIdentityTag)
+			: NameTag(InNameTag)
+			, IdentityTag(InIdentityTag)
+		{
+		}
+
+		/** The same dependency when the names are the same, or when the object is the same and only its outer names changed */
+		bool operator==(const FDependentTag& Other) const
+		{
+			return NameTag == Other.NameTag || (IdentityTag != 0 && IdentityTag == Other.IdentityTag);
+		}
+
+	private:
+		uint32 NameTag = 0;
+		uint32 IdentityTag = 0;
+	};
+
+	/**
 	 * The dependency this transform composes over: its transform, the connectors that signal its changes,
 	 * a tag telling one dependency from another, and whether the dependency makes this an origin-based transform.
 	 * Origin-based is true under an origin of any kind, the parent's own answer under a parent, false with no dependency.
 	 */
-	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, uint32* OutDependentTag = nullptr, bool* bOutOriginBased = nullptr) const;
+	void GetDependentInformation(FTransform& OutDependentTransform, FUpdateConnectorList& OutDependentList, FDependentTag* OutDependentTag = nullptr, bool* bOutOriginBased = nullptr) const;
 	void InitializeTransformDependency();
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
@@ -293,7 +319,7 @@ private:
 	FUpdateConnector UpdateTransformsConnector;
 
 	FUpdateConnectorList LastDependentTransformUpdateConnectors;
-	uint32 LastDependentTag;
+	FDependentTag LastDependentTag;
 	// Signal serial of UpdateTransformsConnector consumed by the last ReevaluateOriginAndUpdateTransform;
 	// the getters and UpdateTransforms reevaluate only when FExecutionManager::NeedsUpdate reports newer.
 	uint64 LastUpdateTransformsSignalSerial:56 = 0;
