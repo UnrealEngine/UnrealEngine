@@ -30,6 +30,7 @@ class ULandscapeSplineControlPoint;
 class ULandscapeSplineSegment;
 class ULandscapeHeightfieldCollisionComponent;
 class ULandscapeInfo;
+class FLandscapeActorDesc;
 class FModulateAlpha;
 struct FLandscapeEditorLayerSettings;
 struct FLandscapeTargetLayerSettings;
@@ -519,6 +520,13 @@ private:
 	bool UpdateLayerInfoMapInternal(ALandscapeProxy* Proxy);
 	bool TryAddToModifiedPackages(UPackage* InPackage, const ALandscape* InLandscapeOverride = nullptr);
 	void ProcessDeferredDeletions();
+
+	/**
+	 * Calls Fn for the World Partition actor desc of each of this landscape's proxies that is not loaded.
+	 * Skips proxies that are loaded, and proxies that were deleted but whose deletion is not saved yet.
+	 * Does nothing outside World Partition.
+	 */
+	void ForEachUnloadedProxyDesc(TFunctionRef<bool(const FLandscapeActorDesc&)> Fn) const;
 
 	void OnMarkPackageDirty(UPackage* InPackage, bool bIsDirty);
 #endif
