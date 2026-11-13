@@ -248,6 +248,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingTraversalStatistics);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingIndirectInstanceData);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingClusterOps);
+	GET_SECTION_BOOL_HELPER(bSupportsRayTracingOpacityMicromaps);
 	GET_SECTION_BOOL_HELPER(bSupportsRayTracingCompactedSizeShader);
 	GET_SECTION_BOOL_HELPER(bSupportsPathTracing);
 	GET_SECTION_BOOL_HELPER(bSupportsShaderExecutionReordering);
@@ -619,6 +620,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(StaticShaderBindingLayoutSupport);
 
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingClusterOps);
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingOpacityMicromaps);
 				
 				// Settings that will never be supported in preview
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);

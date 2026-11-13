@@ -744,8 +744,12 @@ RENDERCORE_API bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform);
 // This function may only be called at runtime, never during cooking.
 extern RENDERCORE_API bool IsRayTracingAllowed();
 
+// Compile-time counterpart of AreOpacityMicromapsEnabled(): whether the shader platform supports opacity micromaps and the project enables them.
+// Safe to call while cooking.
+extern RENDERCORE_API bool AreOpacityMicromapsEnabledForProject(EShaderPlatform ShaderPlatform);
+
 // Returns 'true' when opacity micromaps may be built and referenced by ray tracing pipelines.
-// Requires device support, and can be disabled per-project with r.RayTracing.OpacityMicromaps.ProjectEnabled.
+// Requires device support and AreOpacityMicromapsEnabledForProject(GMaxRHIShaderPlatform).
 // This function may only be called at runtime, never during cooking.
 extern RENDERCORE_API bool AreOpacityMicromapsEnabled();
 

@@ -458,7 +458,7 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports async indirect ray trace dispatch calls. Implies SupportsAsyncRayTraceDispatch and SupportsDispatchIndirect. */
 		bool SupportsAsyncRayTraceDispatchIndirect = false;
 
-		/** Whether or not the RHI supports NVIDIA Cluster Operations **/
+		/** Whether or not the RHI supports cluster operations. */
 		bool SupportsClusterOps = false;
 
 		/** Whether or not the RHI supports the AMD Hit Token extension. */
@@ -491,7 +491,7 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports linear swept sphere primitives **/
 		bool SupportsLinearSweptSpheres = false;
 
-		/** Whether or not the RHI supports opacity micromaps **/
+		/** Whether or not the RHI supports opacity micromaps. */
 		bool SupportsOpacityMicromaps = false;
 
 		/** Required alignment for ray tracing acceleration structures. */
