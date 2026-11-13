@@ -171,47 +171,30 @@ void FFabToolsetJsonSpec::Define()
 		});
 	});
 
-	Describe("Install kind", [this]()
+	Describe("Date validation", [this]()
 	{
-		It("routes an asset pack to a content install", [this]()
+		It("accepts a calendar day written YYYY-MM-DD", [this]()
 		{
-			TestTrue(TEXT("asset pack"),
-				FabToolsetJson::GetInstallKind(TEXT("asset_pack")) == FabToolsetJson::EFabInstallKind::Content);
+			TestTrue(TEXT("plain"), FabToolsetJson::IsIsoDate(TEXT("2026-01-15")));
+			TestTrue(TEXT("leap day"), FabToolsetJson::IsIsoDate(TEXT("2024-02-29")));
 		});
 
-		It("refuses a complete project, whose manifest the pack download rejects", [this]()
+		It("rejects other layouts, which the route would read its own way", [this]()
 		{
-			TestTrue(TEXT("complete project"),
-				FabToolsetJson::GetInstallKind(TEXT("complete_project")) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestFalse(TEXT("empty"), FabToolsetJson::IsIsoDate(FString()));
+			TestFalse(TEXT("slashes"), FabToolsetJson::IsIsoDate(TEXT("2026/01/15")));
+			TestFalse(TEXT("day first"), FabToolsetJson::IsIsoDate(TEXT("15-01-2026")));
+			TestFalse(TEXT("unpadded"), FabToolsetJson::IsIsoDate(TEXT("2026-1-15")));
+			TestFalse(TEXT("with time"), FabToolsetJson::IsIsoDate(TEXT("2026-01-15T00:00:00")));
+			TestFalse(TEXT("words"), FabToolsetJson::IsIsoDate(TEXT("last month")));
+			TestFalse(TEXT("signed month"), FabToolsetJson::IsIsoDate(TEXT("2026-+1-15")));
+			TestFalse(TEXT("space-padded month"), FabToolsetJson::IsIsoDate(TEXT("2026- 1-15")));
 		});
 
-		It("routes a code plugin to a plugin install", [this]()
+		It("rejects a day the calendar does not have", [this]()
 		{
-			// The distinction the whole parameter exists for: same resolved download, different
-			// destination, and only this field says which.
-			TestTrue(TEXT("code plugin"),
-				FabToolsetJson::GetInstallKind(TEXT("code_plugin")) == FabToolsetJson::EFabInstallKind::Plugin);
-		});
-
-		It("reads the method regardless of case", [this]()
-		{
-			// Fab has spelled these in both cases across its APIs. The word selects the install.
-			TestTrue(TEXT("upper case"),
-				FabToolsetJson::GetInstallKind(TEXT("CODE_PLUGIN")) == FabToolsetJson::EFabInstallKind::Plugin);
-			TestTrue(TEXT("mixed case"),
-				FabToolsetJson::GetInstallKind(TEXT("Asset_Pack")) == FabToolsetJson::EFabInstallKind::Content);
-		});
-
-		It("refuses a method it does not know", [this]()
-		{
-			// Empty, a real but uninstallable method, and something invented. All three are the
-			// caller not passing the field through, and all three have one remedy.
-			TestTrue(TEXT("empty"),
-				FabToolsetJson::GetInstallKind(FString()) == FabToolsetJson::EFabInstallKind::Unsupported);
-			TestTrue(TEXT("engine"),
-				FabToolsetJson::GetInstallKind(TEXT("engine")) == FabToolsetJson::EFabInstallKind::Unsupported);
-			TestTrue(TEXT("invented"),
-				FabToolsetJson::GetInstallKind(TEXT("plugin")) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestFalse(TEXT("month 13"), FabToolsetJson::IsIsoDate(TEXT("2026-13-01")));
+			TestFalse(TEXT("not a leap year"), FabToolsetJson::IsIsoDate(TEXT("2026-02-29")));
 		});
 	});
 
@@ -252,19 +235,25 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("run collapses"),
 				FabToolsetJson::SanitizeDisplayTitle(TEXT("Norway \n\t Maple"), TEXT("fallback")),
 				TEXT("Norway Maple"));
+
+			// The Unicode line breaks end a line just as a newline does.
+			for (const TCHAR LineBreak : {static_cast<TCHAR>(0x0085), static_cast<TCHAR>(0x2028), static_cast<TCHAR>(0x2029)})
+			{
+				TestEqual(FString::Printf(TEXT("U+%04X becomes a space"), static_cast<uint32>(LineBreak)),
+					FabToolsetJson::SanitizeDisplayTitle(TEXT("Norway") + FString::Chr(LineBreak) + TEXT("Maple"), TEXT("fallback")),
+					TEXT("Norway Maple"));
+			}
 		});
 
-		It("breaks no line on the Unicode line separators either", [this]()
+		It("bounds the length", [this]()
 		{
-			// Slate starts a new line at these as it does at a newline. Built from the code points so
-			// the source file stays ASCII.
-			const FString LineSeparator = TEXT("Norway") + FString::Chr(static_cast<TCHAR>(0x2028)) + TEXT("Maple");
-			TestEqual(TEXT("line separator"),
-				FabToolsetJson::SanitizeDisplayTitle(LineSeparator, TEXT("fallback")), TEXT("Norway Maple"));
+			// Whatever this returns is echoed in the result as the name of the download, so it has
+			// to be the part that fits rather than everything the caller sent.
+			const FString TooLong = FString::ChrN(400, TEXT('a'));
+			const FString Clamped = FabToolsetJson::SanitizeDisplayTitle(TooLong, TEXT("fallback"));
 
-			const FString NextLine = TEXT("Norway") + FString::Chr(static_cast<TCHAR>(0x0085)) + TEXT("Maple");
-			TestEqual(TEXT("next line"),
-				FabToolsetJson::SanitizeDisplayTitle(NextLine, TEXT("fallback")), TEXT("Norway Maple"));
+			TestTrue(TEXT("shortened"), Clamped.Len() < TooLong.Len());
+			TestFalse(TEXT("not the fallback"), Clamped.Equals(TEXT("fallback")));
 		});
 
 		It("keeps a surrogate pair whole at the length limit", [this]()
@@ -283,17 +272,6 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("pair kept when it fits"),
 				FabToolsetJson::SanitizeDisplayTitle(FString::ChrN(Limit - 2, TEXT('a')) + Pair, TEXT("fallback")),
 				FString::ChrN(Limit - 2, TEXT('a')) + Pair);
-		});
-
-		It("bounds the length", [this]()
-		{
-			// Whatever this returns is echoed in the result as the name of the download, so it has
-			// to be the part that fits rather than everything the caller sent.
-			const FString TooLong = FString::ChrN(400, TEXT('a'));
-			const FString Clamped = FabToolsetJson::SanitizeDisplayTitle(TooLong, TEXT("fallback"));
-
-			TestTrue(TEXT("shortened"), Clamped.Len() < TooLong.Len());
-			TestFalse(TEXT("not the fallback"), Clamped.Equals(TEXT("fallback")));
 		});
 	});
 
@@ -330,6 +308,7 @@ void FFabToolsetJsonSpec::Define()
 			const FString Error = ErrorFor(FString(), TEXT("unreal-engine"), RunningVersion, TEXT("asset_pack"));
 			TestTrue(TEXT("names the argument"), Error.Contains(TEXT("listingId is required")));
 			TestTrue(TEXT("names the tool to call"), Error.Contains(TEXT("search_fab_my_library")));
+			TestTrue(TEXT("names the route for free listings"), Error.Contains(TEXT("search_fab_listings")));
 		});
 
 		It("rejects a listing id that was not copied unchanged", [this, ErrorFor]()
@@ -343,6 +322,12 @@ void FFabToolsetJsonSpec::Define()
 			TestTrue(TEXT("missing"), ErrorFor(ListingId, FString()).Contains(TEXT("assetFormat must be")));
 			TestTrue(TEXT("unity"), ErrorFor(ListingId, TEXT("unity")).Contains(TEXT("assetFormat must be")));
 			TestTrue(TEXT("usd"), ErrorFor(ListingId, TEXT("usd")).Contains(TEXT("assetFormat must be")));
+		});
+
+		It("takes the format exactly as returned", [this, ErrorFor, ListingId]()
+		{
+			// Results spell it in lower case, and the caller is told to pass it unchanged.
+			TestTrue(TEXT("upper case"), ErrorFor(ListingId, TEXT("GLB")).Contains(TEXT("assetFormat must be")));
 		});
 
 		It("requires an engine version for the Unreal format", [this, ErrorFor, ListingId]()
@@ -408,14 +393,34 @@ void FFabToolsetJsonSpec::Define()
 
 	Describe("Format filter", [this]()
 	{
-		It("asks for every format install_fab_listing installs when none is named", [this]()
+		It("names no format when the caller names none, so that each tool applies its own default", [this]()
 		{
-			TArray<FString> Formats;
+			// search_fab_listings then asks for the installable formats, and search_fab_my_library for every
+			// format the user owns.
+			TArray<FString> Formats = {TEXT("stale")};
 			TestTrue(TEXT("accepted"), FabToolsetJson::ResolveAssetFormatFilter(FString(), Formats));
-			TestEqual(TEXT("installable formats"), Formats, FabToolsetJson::GetInstallableFormats());
+			TestTrue(TEXT("no format"), Formats.IsEmpty());
 
+			Formats = {TEXT("stale")};
 			TestTrue(TEXT("only separators"), FabToolsetJson::ResolveAssetFormatFilter(TEXT(" , ,"), Formats));
-			TestEqual(TEXT("installable formats again"), Formats, FabToolsetJson::GetInstallableFormats());
+			TestTrue(TEXT("no format again"), Formats.IsEmpty());
+		});
+
+		It("accepts every format the website library's Formats filter offers", [this]()
+		{
+			const TCHAR* const WebsiteFormats[] =
+			{
+				TEXT("uefn"), TEXT("uefn-source"), TEXT("unreal-engine"), TEXT("unity"), TEXT("metahuman"), TEXT("fbx"),
+				TEXT("glb"), TEXT("gltf"), TEXT("obj"), TEXT("usd"), TEXT("usdz"), TEXT("3ds-max"), TEXT("blender"),
+				TEXT("cinema-4d"), TEXT("maya"), TEXT("z-brush"), TEXT("texture-set"), TEXT("converted-files"),
+				TEXT("additional-files"),
+			};
+
+			for (const TCHAR* Format : WebsiteFormats)
+			{
+				TArray<FString> Formats;
+				TestTrue(Format, FabToolsetJson::ResolveAssetFormatFilter(Format, Formats) && Formats.Contains(Format));
+			}
 		});
 
 		It("advertises the installable formats as search_fab_listings' AssetFormats default", [this]()
@@ -444,6 +449,146 @@ void FFabToolsetJsonSpec::Define()
 			TArray<FString> Formats;
 			TestFalse(TEXT("rejected"), FabToolsetJson::ResolveAssetFormatFilter(TEXT("unity,blend"), Formats));
 			TestTrue(TEXT("nothing to search"), Formats.IsEmpty());
+		});
+	});
+
+	Describe("Rating filter", [this]()
+	{
+		const auto FindSearchFunction = [this]() -> const UFunction*
+		{
+			const UFunction* const Function = UFabToolset::StaticClass()->FindFunctionByName(
+				GET_FUNCTION_NAME_CHECKED(UFabToolset, SearchFabListings));
+			TestNotNull(TEXT("SearchFabListings"), Function);
+			return Function;
+		};
+
+		It("advertises a whole-number MinAverageRating from 0 to 5, defaulting to no filter", [this, FindSearchFunction]()
+		{
+			const UFunction* const Function = FindSearchFunction();
+			if (!Function)
+			{
+				return;
+			}
+
+			const FProperty* const Param = Function->FindPropertyByName(TEXT("MinAverageRating"));
+			if (!TestNotNull(TEXT("parameter"), Param))
+			{
+				return;
+			}
+
+			// An integer in the tool schema, so a host passes no fraction for it.
+			TestNotNull(TEXT("integer"), CastField<FIntProperty>(Param));
+			TestEqual(TEXT("default is no filter"), Function->GetMetaData(TEXT("CPP_Default_MinAverageRating")), TEXT("0"));
+			TestEqual(TEXT("schema minimum"), Param->GetMetaData(TEXT("ClampMin")), TEXT("0"));
+			TestEqual(TEXT("schema maximum"), Param->GetMetaData(TEXT("ClampMax")), TEXT("5"));
+
+			const FString ToolTip = Param->GetMetaData(TEXT("ToolTip"));
+			TestTrue(TEXT("says whole numbers"), ToolTip.Contains(TEXT("whole number from 1 to 5")));
+			TestTrue(TEXT("says how to omit it"), ToolTip.Contains(TEXT("pass 0, for no rating filter")));
+			TestTrue(TEXT("says how to ask for 4.5"), ToolTip.Contains(TEXT("pass 4, then keep only results whose rating is at least 4.5")));
+		});
+
+		It("adds MinAverageRating, then Tags, after every earlier parameter", [this, FindSearchFunction]()
+		{
+			// Appended, so that a C++ call written for the earlier parameters still means what it did.
+			const UFunction* const Function = FindSearchFunction();
+			if (!Function)
+			{
+				return;
+			}
+
+			TArray<FString> Params;
+			for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			{
+				if (!It->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					Params.Add(It->GetName());
+				}
+			}
+
+			if (TestTrue(TEXT("has parameters"), Params.Num() >= 3))
+			{
+				TestEqual(TEXT("last"), Params.Last(), TEXT("Tags"));
+				TestEqual(TEXT("rating before it"), Params[Params.Num() - 2], TEXT("MinAverageRating"));
+				TestEqual(TEXT("licenses before that"), Params[Params.Num() - 3], TEXT("Licenses"));
+			}
+		});
+
+		It("tells the agent not to claim a fraction the filter cannot apply", [this, FindSearchFunction]()
+		{
+			const UFunction* const Function = FindSearchFunction();
+			if (!Function)
+			{
+				return;
+			}
+
+			const FString ToolTip = Function->GetMetaData(TEXT("ToolTip"));
+			TestTrue(TEXT("whole numbers only"), ToolTip.Contains(TEXT("MinAverageRating takes whole numbers only")));
+			TestTrue(TEXT("filters the fraction itself"), ToolTip.Contains(TEXT("keep only")));
+			TestTrue(TEXT("never claims the fraction"), ToolTip.Contains(TEXT("never say the filter itself applied 4.5")));
+			TestTrue(TEXT("pages only as far as needed"), ToolTip.Contains(TEXT("only as far as the user's request needs")));
+		});
+
+		It("rejects a rating outside 0 to 5 before any request", [this]()
+		{
+			// Matched on the message: the module lookup that follows also answers with an error, and the check
+			// is only worth anything if it runs ahead of that and of the request.
+			for (const int32 Rating : { -1, 6, 45 })
+			{
+				const TStrongObjectPtr<UAsyncFunctionResultString> Result(UFabToolset::SearchFabListings(
+					TEXT("rock"), FString(), false, FString(), 12, FString(), FString(), FString(), FString(), FString(), FString(), Rating));
+				const FString Error = Result.IsValid() ? Result->Error : FString();
+				TestTrue(*FString::Printf(TEXT("%d rejected"), Rating), Error.Contains(TEXT("MinAverageRating must be a whole number from 1 to 5")));
+				TestTrue(*FString::Printf(TEXT("%d explains 4.5"), Rating), Error.Contains(TEXT("pass 4")));
+			}
+		});
+
+		It("gives search_fab_my_library the same whole-number MinAverageRating, after every earlier parameter", [this]()
+		{
+			const UFunction* const Function = UFabToolset::StaticClass()->FindFunctionByName(
+				GET_FUNCTION_NAME_CHECKED(UFabToolset, SearchFabMyLibrary));
+			if (!TestNotNull(TEXT("SearchFabMyLibrary"), Function))
+			{
+				return;
+			}
+
+			const FProperty* const Param = Function->FindPropertyByName(TEXT("MinAverageRating"));
+			if (!TestNotNull(TEXT("parameter"), Param))
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("integer"), CastField<FIntProperty>(Param));
+			TestEqual(TEXT("default is no filter"), Function->GetMetaData(TEXT("CPP_Default_MinAverageRating")), TEXT("0"));
+			TestEqual(TEXT("schema minimum"), Param->GetMetaData(TEXT("ClampMin")), TEXT("0"));
+			TestEqual(TEXT("schema maximum"), Param->GetMetaData(TEXT("ClampMax")), TEXT("5"));
+			TestTrue(TEXT("says the results carry no rating"), Param->GetMetaData(TEXT("ToolTip")).Contains(TEXT("These results carry no rating")));
+
+			TArray<FString> Params;
+			for (TFieldIterator<FProperty> It(Function); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			{
+				if (!It->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					Params.Add(It->GetName());
+				}
+			}
+
+			if (TestTrue(TEXT("has parameters"), Params.Num() >= 2))
+			{
+				TestEqual(TEXT("last"), Params.Last(), TEXT("MinAverageRating"));
+				TestEqual(TEXT("added since before it"), Params[Params.Num() - 2], TEXT("AddedSince"));
+			}
+		});
+
+		It("rejects a library rating outside 0 to 5 before any request", [this]()
+		{
+			for (const int32 Rating : { -1, 6, 45 })
+			{
+				const TStrongObjectPtr<UAsyncFunctionResultString> Result(UFabToolset::SearchFabMyLibrary(
+					TEXT("rock"), FString(), FString(), 12, FString(), FString(), FString(), FString(), FString(), FString(), FString(), FString(), Rating));
+				const FString Error = Result.IsValid() ? Result->Error : FString();
+				TestTrue(*FString::Printf(TEXT("%d rejected"), Rating), Error.Contains(TEXT("MinAverageRating must be a whole number from 1 to 5")));
+			}
 		});
 	});
 
@@ -486,6 +631,50 @@ void FFabToolsetJsonSpec::Define()
 		It("routes nothing for the Unreal format, which installs from a manifest", [this]()
 		{
 			TestTrue(TEXT("unreal"), FabToolsetJson::GetImportAssetType(TEXT("unreal-engine"), TEXT("Pack.manifest")).IsEmpty());
+		});
+	});
+
+	Describe("Install kind", [this]()
+	{
+		It("routes an asset pack to a content install", [this]()
+		{
+			TestTrue(TEXT("asset pack"),
+				FabToolsetJson::GetInstallKind(TEXT("asset_pack")) == FabToolsetJson::EFabInstallKind::Content);
+		});
+
+		It("refuses a complete project, whose manifest the pack download rejects", [this]()
+		{
+			TestTrue(TEXT("complete project"),
+				FabToolsetJson::GetInstallKind(TEXT("complete_project")) == FabToolsetJson::EFabInstallKind::Unsupported);
+		});
+
+		It("routes a code plugin to a plugin install", [this]()
+		{
+			// The distinction the whole parameter exists for: same resolved download, different
+			// destination, and only this field says which.
+			TestTrue(TEXT("code plugin"),
+				FabToolsetJson::GetInstallKind(TEXT("code_plugin")) == FabToolsetJson::EFabInstallKind::Plugin);
+		});
+
+		It("reads the method regardless of case", [this]()
+		{
+			// Fab has spelled these in both cases across its APIs. The word selects the install.
+			TestTrue(TEXT("upper case"),
+				FabToolsetJson::GetInstallKind(TEXT("CODE_PLUGIN")) == FabToolsetJson::EFabInstallKind::Plugin);
+			TestTrue(TEXT("mixed case"),
+				FabToolsetJson::GetInstallKind(TEXT("Asset_Pack")) == FabToolsetJson::EFabInstallKind::Content);
+		});
+
+		It("refuses a method it does not know", [this]()
+		{
+			// Empty, a real but uninstallable method, and something invented. All three are the
+			// caller not passing the field through, and all three have one remedy.
+			TestTrue(TEXT("empty"),
+				FabToolsetJson::GetInstallKind(FString()) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestTrue(TEXT("engine"),
+				FabToolsetJson::GetInstallKind(TEXT("engine")) == FabToolsetJson::EFabInstallKind::Unsupported);
+			TestTrue(TEXT("invented"),
+				FabToolsetJson::GetInstallKind(TEXT("plugin")) == FabToolsetJson::EFabInstallKind::Unsupported);
 		});
 	});
 
@@ -541,6 +730,28 @@ void FFabToolsetJsonSpec::Define()
 			TestTrue(TEXT("gltf needs no method"), Result.Options[1].DistributionMethod.IsEmpty());
 			TestEqual(TEXT("metahuman"), Result.Options[2].AssetFormat, TEXT("metahuman"));
 			TestEqual(TEXT("metahuman build"), Result.Options[2].EngineVersion, TEXT("UE_5.6"));
+		});
+
+		It("offers the formats in order of preference rather than Fab's", [this]()
+		{
+			// The agent installs the first option when the user names no format, and Fab lists fbx before gltf.
+			// Fab's order here is fbx, converted-files, gltf, glb, unreal-engine.
+			FFabOwnedListing Owned = MakeInstallableOwned();
+			for (const TCHAR* Code : {TEXT("glb"), TEXT("gltf"), TEXT("converted-files"), TEXT("fbx")})
+			{
+				FFabCatalogAssetFormat Format;
+				Format.Code = Code;
+				Owned.AssetFormats.Insert(Format, 0);
+			}
+
+			TArray<FString> Order;
+			for (const FabToolsetJson::FInstallOption& Option : FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0)).Options)
+			{
+				Order.Add(Option.AssetFormat);
+			}
+
+			// Sensitive, because install_fab_listing takes the codes only as written.
+			TestEqualSensitive(TEXT("order"), FString::Join(Order, TEXT(",")), TEXT("unreal-engine,glb,gltf,fbx,converted-files"));
 		});
 
 		It("offers a Megascans listing gltf in place of the other Interchange formats", [this]()
@@ -732,40 +943,6 @@ void FFabToolsetJsonSpec::Define()
 
 	Describe("Library results", [this]()
 	{
-		It("carries the seller id and license slugs the library filters take", [this]()
-		{
-			FFabOwnedListing Owned = MakeInstallableOwned();
-			Owned.SellerId = TEXT("s1");
-			Owned.LicenseSlugs = {TEXT("professional")};
-
-			FFabOwnedListingPage Page;
-			Page.Listings.Add(Owned);
-			Page.Listings.Add(MakeUnityOnlyOwned());
-
-			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
-			if (!Root)
-			{
-				AddError(TEXT("The serialized page was not readable JSON."));
-				return;
-			}
-
-			const TArray<TSharedPtr<FJsonValue>>& Results = Root->GetArrayField(TEXT("results"));
-			if (!TestEqual(TEXT("two results"), Results.Num(), 2))
-			{
-				return;
-			}
-
-			const TSharedPtr<FJsonObject> WithBoth = Results[0]->AsObject();
-			TestEqual(TEXT("sellerId"), WithBoth->GetStringField(TEXT("sellerId")), TEXT("s1"));
-			const TArray<TSharedPtr<FJsonValue>>& Licenses = WithBoth->GetArrayField(TEXT("licenses"));
-			TestTrue(TEXT("licenses"), Licenses.Num() == 1 && Licenses[0]->AsString() == TEXT("professional"));
-
-			// Absent rather than empty, so that neither reads as a value to filter on.
-			const TSharedPtr<FJsonObject> WithNeither = Results[1]->AsObject();
-			TestFalse(TEXT("no sellerId"), WithNeither->HasField(TEXT("sellerId")));
-			TestFalse(TEXT("no licenses"), WithNeither->HasField(TEXT("licenses")));
-		});
-
 		It("carries each option's arguments beside the listing id and title", [this]()
 		{
 			// The model cannot construct or guess these, so a result that drops one strands the
@@ -803,6 +980,99 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("engineVersion"), Option->GetStringField(TEXT("engineVersion")), TEXT("UE_5.6"));
 			TestEqual(TEXT("distributionMethod"), Option->GetStringField(TEXT("distributionMethod")), TEXT("asset_pack"));
 			TestFalse(TEXT("no reason beside options"), Result->HasField(TEXT("notInstallableReason")));
+		});
+
+		It("carries the seller id and license slugs the library filters take", [this]()
+		{
+			FFabOwnedListing Owned = MakeInstallableOwned();
+			Owned.SellerId = TEXT("s1");
+			Owned.LicenseSlugs = {TEXT("professional")};
+
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(Owned);
+			Page.Listings.Add(MakeUnityOnlyOwned());
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Root)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>& Results = Root->GetArrayField(TEXT("results"));
+			if (!TestEqual(TEXT("two results"), Results.Num(), 2))
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> WithBoth = Results[0]->AsObject();
+			TestEqual(TEXT("sellerId"), WithBoth->GetStringField(TEXT("sellerId")), TEXT("s1"));
+			const TArray<TSharedPtr<FJsonValue>>& Licenses = WithBoth->GetArrayField(TEXT("licenses"));
+			TestTrue(TEXT("licenses"), Licenses.Num() == 1 && Licenses[0]->AsString() == TEXT("professional"));
+
+			// Absent rather than empty, so that neither reads as a value to filter on.
+			const TSharedPtr<FJsonObject> WithNeither = Results[1]->AsObject();
+			TestFalse(TEXT("no sellerId"), WithNeither->HasField(TEXT("sellerId")));
+			TestFalse(TEXT("no licenses"), WithNeither->HasField(TEXT("licenses")));
+		});
+
+		It("carries the listing's Fab page only when Fab gives one", [this]()
+		{
+			// The link a caller names the result with, without asking listing detail for each one.
+			FFabOwnedListing Linked = MakeInstallableOwned();
+			Linked.FabUrl = TEXT("https://www.fab.com/listings/ac91908b-5c8b-4073-b4e0-d60c18798125");
+
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(Linked);
+			Page.Listings.Add(MakeUnityOnlyOwned());
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Root)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>& Results = Root->GetArrayField(TEXT("results"));
+			if (!TestEqual(TEXT("two results"), Results.Num(), 2))
+			{
+				return;
+			}
+
+			// Sensitive, because the path of a URL can be case-sensitive.
+			TestEqualSensitive(TEXT("linked"), Results[0]->AsObject()->GetStringField(TEXT("fabUrl")),
+				TEXT("https://www.fab.com/listings/ac91908b-5c8b-4073-b4e0-d60c18798125"));
+
+			// Absent rather than empty, so that nothing reads as a link to copy.
+			TestFalse(TEXT("unlinked"), Results[1]->AsObject()->HasField(TEXT("fabUrl")));
+		});
+
+		It("carries the Unreal format's target platforms when Fab lists them", [this]()
+		{
+			FFabOwnedListing Owned = MakeInstallableOwned();
+			Owned.AssetFormats[0].TargetPlatforms = {TEXT("Windows"), TEXT("Mac")};
+
+			FFabOwnedListingPage Page;
+			Page.Listings.Add(Owned);
+			Page.Listings.Add(MakeInstallableOwned());
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeOwnedListingPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Root)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>& Results = Root->GetArrayField(TEXT("results"));
+			if (!TestEqual(TEXT("two results"), Results.Num(), 2))
+			{
+				return;
+			}
+
+			TArray<FString> Platforms;
+			TestTrue(TEXT("platforms"), Results[0]->AsObject()->TryGetStringArrayField(TEXT("targetPlatforms"), Platforms));
+			TestEqual(TEXT("as listed"), Platforms, TArray<FString>{TEXT("Windows"), TEXT("Mac")});
+			TestFalse(TEXT("none invented"), Results[1]->AsObject()->HasField(TEXT("targetPlatforms")));
 		});
 
 		It("leaves out the fields a format does not take", [this]()
@@ -929,6 +1199,38 @@ void FFabToolsetJsonSpec::Define()
 			}
 		});
 
+		It("carries engine versions, target platforms and distribution method from the Unreal format", [this]()
+		{
+			FFabCatalogAssetFormat Unreal;
+			Unreal.Code = TEXT("unreal-engine");
+			Unreal.EngineVersions = {TEXT("UE_5.5"), TEXT("UE_5.6")};
+			Unreal.TargetPlatforms = {TEXT("Windows"), TEXT("Linux")};
+			Unreal.DistributionMethod = TEXT("asset_pack");
+
+			FFabCatalogListing Listing;
+			Listing.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Listing.AssetFormats = {Unreal};
+
+			FFabCatalogPage Page;
+			Page.Listings.Add(Listing);
+
+			const TSharedPtr<FJsonObject> Result =
+				FirstResultOf(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Result)
+			{
+				return;
+			}
+
+			TArray<FString> Versions;
+			TArray<FString> Platforms;
+			TestTrue(TEXT("versions"), Result->TryGetStringArrayField(TEXT("engineVersions"), Versions));
+			TestTrue(TEXT("platforms"), Result->TryGetStringArrayField(TEXT("targetPlatforms"), Platforms));
+			// Sensitive, because FFabEngineVersion::Parse reads the UE_ prefix only as written.
+			TestEqualSensitive(TEXT("versions as listed"), FString::Join(Versions, TEXT(",")), TEXT("UE_5.5,UE_5.6"));
+			TestEqual(TEXT("platforms as listed"), Platforms, TArray<FString>{TEXT("Windows"), TEXT("Linux")});
+			TestEqual(TEXT("method"), Result->GetStringField(TEXT("distributionMethod")), TEXT("asset_pack"));
+		});
+
 		It("states an empty list rather than leaving the field out", [this]()
 		{
 			// "None of these installs" is the answer a caller is looking for.
@@ -981,6 +1283,37 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("id"), LicenseJson->GetStringField(TEXT("licenseId")), TEXT("l1"));
 			TestEqual(TEXT("nothing else"), LicenseJson->Values.Num(), 2);
 			TestFalse(TEXT("no price"), Result->HasField(TEXT("startingPrice")));
+		});
+
+		It("reports whether each listing is free", [this]()
+		{
+			FFabCatalogListing Paid;
+			Paid.Uid = TEXT("a1");
+
+			FFabCatalogListing Free;
+			Free.Uid = TEXT("a2");
+			Free.bIsFree = true;
+
+			FFabCatalogPage Page;
+			Page.Listings = {Paid, Free};
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+			if (!Root)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>& Results = Root->GetArrayField(TEXT("results"));
+			if (!TestEqual(TEXT("two results"), Results.Num(), 2))
+			{
+				return;
+			}
+
+			// TryGet, because GetBoolField also reads a missing field as false.
+			bool bPaidFree = true;
+			TestTrue(TEXT("paid"), Results[0]->AsObject()->TryGetBoolField(TEXT("free"), bPaidFree) && !bPaidFree);
+			TestTrue(TEXT("free"), Results[1]->AsObject()->GetBoolField(TEXT("free")));
 		});
 
 		It("carries the seller id the seller filters take, and only when Fab sent one", [this]()
@@ -1084,6 +1417,316 @@ void FFabToolsetJsonSpec::Define()
 			// No thumbnail rather than a clear image of 18+ content.
 			TestFalse(TEXT("mature, no blurred copy"), Results[2]->AsObject()->HasField(TEXT("thumbnailUrl")));
 		});
+
+		It("leaves the cursor out on the last page", [this]()
+		{
+			FFabCatalogPage Page;
+			const TSharedPtr<FJsonObject> LastPage = ParseObject(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+
+			Page.NextCursor = TEXT("bz0x");
+			const TSharedPtr<FJsonObject> MorePages = ParseObject(FabToolsetJson::SerializeCatalogPage(FString(), Page, MakeEngine(6, 0)));
+
+			if (!LastPage || !MorePages)
+			{
+				AddError(TEXT("The serialized page was not readable JSON."));
+				return;
+			}
+
+			TestFalse(TEXT("no cursor"), LastPage->HasField(TEXT("nextCursor")));
+			// Sensitive, because Fab must get the cursor back exactly as it sent it.
+			TestEqualSensitive(TEXT("cursor passed through"), MorePages->GetStringField(TEXT("nextCursor")), TEXT("bz0x"));
+		});
+	});
+
+	Describe("Listing details", [this]()
+	{
+		It("bounds a long description and says it did", [this]()
+		{
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+
+			FString Description;
+			while (Description.Len() < 5000)
+			{
+				Description += TEXT("modular medieval buildings ");
+			}
+			Detail.Description = Description;
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Root)
+			{
+				AddError(TEXT("The detail result was not readable JSON."));
+				return;
+			}
+
+			const FString Bounded = Root->GetStringField(TEXT("description"));
+			TestTrue(TEXT("shortened"), Bounded.Len() < Description.Len());
+			TestTrue(TEXT("says so"), Root->GetBoolField(TEXT("descriptionTruncated")));
+			TestFalse(TEXT("no trailing space"), Bounded.EndsWith(TEXT(" ")));
+
+			// A hard cut at the bound ends inside "medieval", so only the text after the cut shows a whole word.
+			TestEqual(TEXT("ends on a whole word"), Description.Mid(Bounded.Len(), 1), TEXT(" "));
+		});
+
+		It("cuts a long description at a line break too", [this]()
+		{
+			// Seven characters a line, so the length bound falls inside a word.
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("a1");
+			while (Detail.Description.Len() < 5000)
+			{
+				Detail.Description += TEXT("abcdef\n");
+			}
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Root)
+			{
+				AddError(TEXT("The detail result was not readable JSON."));
+				return;
+			}
+
+			TestTrue(TEXT("ends on a whole word"), Root->GetStringField(TEXT("description")).EndsWith(TEXT("abcdef")));
+		});
+
+		It("keeps a surrogate pair whole where a description is cut without a space", [this]()
+		{
+			// Text with no space near the limit keeps the hard cut, and the first half of a pair alone
+			// is not a character. The limit is read back from a description that has to be cut rather
+			// than repeated here.
+			FFabListingDetail Probe;
+			Probe.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Probe.Description = FString::ChrN(4000, TEXT('a'));
+			const TSharedPtr<FJsonObject> ProbeRoot = ParseObject(FabToolsetJson::SerializeListingDetail(Probe));
+			if (!ProbeRoot)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+			const int32 Limit = ProbeRoot->GetStringField(TEXT("description")).Len();
+
+			FString Pair;
+			Pair.AppendChar(static_cast<TCHAR>(0xD83D));
+			Pair.AppendChar(static_cast<TCHAR>(0xDE00));
+
+			FFabListingDetail Detail = Probe;
+			Detail.Description = FString::ChrN(Limit - 1, TEXT('a')) + Pair + FString::ChrN(100, TEXT('a'));
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Root)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestEqual(TEXT("pair dropped when only half fits"),
+				Root->GetStringField(TEXT("description")), FString::ChrN(Limit - 1, TEXT('a')));
+			TestTrue(TEXT("marked as cut"), Root->GetBoolField(TEXT("descriptionTruncated")));
+		});
+
+		It("reports both AI flags whether or not they are set", [this]()
+		{
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("a1");
+			const TSharedPtr<FJsonObject> Unset = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+
+			Detail.bIsAiForbidden = true;
+			Detail.bIsAiGenerated = true;
+			const TSharedPtr<FJsonObject> Set = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+
+			if (!Unset || !Set)
+			{
+				AddError(TEXT("The detail result was not readable JSON."));
+				return;
+			}
+
+			bool bValue = true;
+			TestTrue(TEXT("training forbidden sent when false"), Unset->TryGetBoolField(TEXT("aiTrainingForbidden"), bValue) && !bValue);
+			bValue = true;
+			TestTrue(TEXT("generated sent when false"), Unset->TryGetBoolField(TEXT("aiGenerated"), bValue) && !bValue);
+			TestTrue(TEXT("training forbidden"), Set->GetBoolField(TEXT("aiTrainingForbidden")));
+			TestTrue(TEXT("generated"), Set->GetBoolField(TEXT("aiGenerated")));
+		});
+
+		It("prices each license on its own, and only a paid one Fab priced in a named currency", [this]()
+		{
+			FFabLicensePrice SalePrice;
+			SalePrice.CurrencyCode = TEXT("EUR");
+			SalePrice.Price = 11.35;
+			SalePrice.DiscountedPrice = 9.08;
+			SalePrice.DiscountPercentage = 20;
+			SalePrice.EffectiveDiscountPercentage = 13;
+			SalePrice.LowestPriorPrice = 10.5;
+			SalePrice.DiscountEndDate = TEXT("2026-11-03T00:00:00Z");
+
+			FFabLicensePrice ListPrice;
+			ListPrice.CurrencyCode = TEXT("EUR");
+			ListPrice.Price = 53.44;
+			ListPrice.DiscountedPrice = 53.44;
+
+			FFabLicensePrice ZeroPrice;
+			ZeroPrice.CurrencyCode = TEXT("EUR");
+
+			FFabLicensePrice NoCurrency = ListPrice;
+			NoCurrency.CurrencyCode.Reset();
+
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Detail.Licenses.SetNum(5);
+			Detail.Licenses[0].Price = SalePrice;
+			Detail.Licenses[1].Price = ListPrice;
+			Detail.Licenses[2].bIsFree = true;
+			Detail.Licenses[2].Price = ZeroPrice;
+			Detail.Licenses[4].Price = NoCurrency;
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			const TArray<TSharedPtr<FJsonValue>>* Licenses = nullptr;
+			if (!Root || !Root->TryGetArrayField(TEXT("licenses"), Licenses) || Licenses == nullptr)
+			{
+				AddError(TEXT("licenses missing."));
+				return;
+			}
+
+			if (!TestEqual(TEXT("five licenses"), Licenses->Num(), 5))
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject> OnSale = (*Licenses)[0]->AsObject();
+			TestFalse(TEXT("on sale: not free"), OnSale->GetBoolField(TEXT("free")));
+			TestEqual(TEXT("on sale: price"), OnSale->GetNumberField(TEXT("price")), 11.35);
+			TestEqual(TEXT("on sale: currency"), OnSale->GetStringField(TEXT("priceCurrency")), TEXT("EUR"));
+			TestEqual(TEXT("on sale: discounted"), OnSale->GetNumberField(TEXT("discountedPrice")), 9.08);
+			TestEqual(TEXT("on sale: discount"), OnSale->GetNumberField(TEXT("discountPercentage")), 20.0);
+			TestEqual(TEXT("on sale: effective"), OnSale->GetNumberField(TEXT("effectiveDiscountPercentage")), 13.0);
+			TestEqual(TEXT("on sale: lowest prior"), OnSale->GetNumberField(TEXT("lowestPriorPrice")), 10.5);
+			TestEqual(TEXT("on sale: ends"), OnSale->GetStringField(TEXT("discountEndDate")), TEXT("2026-11-03T00:00:00Z"));
+
+			const TSharedPtr<FJsonObject> FullPrice = (*Licenses)[1]->AsObject();
+			TestEqual(TEXT("full price: price"), FullPrice->GetNumberField(TEXT("price")), 53.44);
+			TestFalse(TEXT("full price: no sale"), FullPrice->HasField(TEXT("discountedPrice")));
+			TestFalse(TEXT("full price: no discount"), FullPrice->HasField(TEXT("discountPercentage")));
+			TestFalse(TEXT("full price: no end"), FullPrice->HasField(TEXT("discountEndDate")));
+
+			const TSharedPtr<FJsonObject> Free = (*Licenses)[2]->AsObject();
+			TestTrue(TEXT("free"), Free->GetBoolField(TEXT("free")));
+			TestFalse(TEXT("free: no zero price"), Free->HasField(TEXT("price")));
+
+			const TSharedPtr<FJsonObject> Unpriced = (*Licenses)[3]->AsObject();
+			TestFalse(TEXT("unpriced: not free"), Unpriced->GetBoolField(TEXT("free")));
+			TestFalse(TEXT("unpriced: no price"), Unpriced->HasField(TEXT("price")));
+
+			TestFalse(TEXT("no currency: no price"), (*Licenses)[4]->AsObject()->HasField(TEXT("price")));
+			TestFalse(TEXT("no listing price"), Root->HasField(TEXT("startingPrice")));
+		});
+
+		It("gives the listing's fabUrl", [this]()
+		{
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Detail.FabUrl = TEXT("https://www.fab.com/listings/9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			TestTrue(TEXT("fabUrl"), Root.IsValid()
+				&& Root->GetStringField(TEXT("fabUrl")) == TEXT("https://www.fab.com/listings/9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b"));
+		});
+
+		It("states a limited-time free offer and when it ends, and nothing otherwise", [this]()
+		{
+			// The only thing that tells a caller this listing will not install, in any format,
+			// until the user adds it to their library.
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("e57ff036-fb84-4c86-af7d-8c2a75965c73");
+
+			const TSharedPtr<FJsonObject> Priced = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Priced)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestFalse(TEXT("no flag without an offer"), Priced->HasField(TEXT("limitedTimeFree")));
+			TestFalse(TEXT("no end without an offer"), Priced->HasField(TEXT("freeUntil")));
+
+			Detail.bIsLimitedTimeFree = true;
+			Detail.LimitedTimeFreeUntil = TEXT("2026-10-20T13:59:00Z");
+			const TSharedPtr<FJsonObject> Limited = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Limited)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TestTrue(TEXT("flagged"), Limited->GetBoolField(TEXT("limitedTimeFree")));
+			TestEqual(TEXT("ends"), Limited->GetStringField(TEXT("freeUntil")), TEXT("2026-10-20T13:59:00Z"));
+			TestFalse(TEXT("not free for good"), Limited->GetBoolField(TEXT("free")));
+		});
+
+		It("reports the Unreal format's specs where the detail route gave them", [this]()
+		{
+			FFabCatalogAssetFormat Unreal;
+			Unreal.Code = TEXT("unreal-engine");
+			Unreal.EngineVersions = {TEXT("UE_5.4"), TEXT("UE_5.6")};
+			Unreal.TargetPlatforms = {TEXT("Windows"), TEXT("Mac")};
+			Unreal.DistributionMethod = TEXT("code_plugin");
+
+			FFabCatalogAssetFormat Fbx;
+			Fbx.Code = TEXT("fbx");
+
+			FFabListingDetail Detail;
+			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Detail.AssetFormats = {Unreal, Fbx};
+			Detail.AssetFormatCodes = {TEXT("unreal-engine"), TEXT("fbx")};
+
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+			if (!Root)
+			{
+				AddError(TEXT("The listing detail was not readable JSON."));
+				return;
+			}
+
+			TArray<FString> Codes;
+			TArray<FString> Versions;
+			TArray<FString> Platforms;
+			TestTrue(TEXT("codes"), Root->TryGetStringArrayField(TEXT("assetFormats"), Codes));
+			TestEqual(TEXT("codes unchanged"), Codes, TArray<FString>{TEXT("unreal-engine"), TEXT("fbx")});
+			TestTrue(TEXT("versions"), Root->TryGetStringArrayField(TEXT("engineVersions"), Versions));
+			TestEqual(TEXT("versions as reported"), Versions, TArray<FString>{TEXT("UE_5.4"), TEXT("UE_5.6")});
+			TestTrue(TEXT("platforms"), Root->TryGetStringArrayField(TEXT("targetPlatforms"), Platforms));
+			TestEqual(TEXT("platforms as reported"), Platforms, TArray<FString>{TEXT("Windows"), TEXT("Mac")});
+			TestEqual(TEXT("method"), Root->GetStringField(TEXT("distributionMethod")), TEXT("code_plugin"));
+		});
+
+		It("invents no specs where the detail route gave none", [this]()
+		{
+			// An older deployment, or a caller that fills only the codes: no field at all, so nothing reads
+			// as "supports no engine version" or "no platform".
+			FFabCatalogAssetFormat Unreal;
+			Unreal.Code = TEXT("unreal-engine");
+
+			FFabListingDetail Unreported;
+			Unreported.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Unreported.AssetFormats = {Unreal};
+			Unreported.AssetFormatCodes = {TEXT("unreal-engine")};
+
+			FFabListingDetail CodesOnly;
+			CodesOnly.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			CodesOnly.AssetFormatCodes = {TEXT("unreal-engine")};
+
+			for (const FFabListingDetail& Detail : {Unreported, CodesOnly})
+			{
+				const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
+				if (!Root)
+				{
+					AddError(TEXT("The listing detail was not readable JSON."));
+					return;
+				}
+
+				TestTrue(TEXT("codes kept"), Root->HasField(TEXT("assetFormats")));
+				TestFalse(TEXT("no versions"), Root->HasField(TEXT("engineVersions")));
+				TestFalse(TEXT("no platforms"), Root->HasField(TEXT("targetPlatforms")));
+				TestFalse(TEXT("no method"), Root->HasField(TEXT("distributionMethod")));
+			}
+		});
 	});
 
 	Describe("Install results", [this]()
@@ -1108,6 +1751,7 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("engineVersion"), Root->GetStringField(TEXT("engineVersion")), TEXT("UE_5.6"));
 			TestEqual(TEXT("title"), Root->GetStringField(TEXT("title")), TEXT("Norway Maple"));
 			TestEqual(TEXT("kind"), Root->GetStringField(TEXT("kind")), TEXT("content"));
+			TestTrue(TEXT("message says it is not ready"), Root->GetStringField(TEXT("message")).Contains(TEXT("not ready yet")));
 			TestFalse(TEXT("no url field"), Root->HasField(TEXT("downloadUrl")));
 		});
 
@@ -1234,155 +1878,181 @@ void FFabToolsetJsonSpec::Define()
 		});
 	});
 
-	Describe("Listing detail", [this]()
+	Describe("Megascans routing", [this]()
 	{
-		It("keeps a surrogate pair whole where a description is cut without a space", [this]()
-		{
-			// Text with no space near the limit keeps the hard cut, and the first half of a pair alone
-			// is not a character. The limit is read back from a description that has to be cut rather
-			// than repeated here.
-			FFabListingDetail Probe;
-			Probe.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
-			Probe.Description = FString::ChrN(4000, TEXT('a'));
-			const TSharedPtr<FJsonObject> ProbeRoot = ParseObject(FabToolsetJson::SerializeListingDetail(Probe));
-			if (!ProbeRoot)
-			{
-				AddError(TEXT("The listing detail was not readable JSON."));
-				return;
-			}
-			const int32 Limit = ProbeRoot->GetStringField(TEXT("description")).Len();
-
-			FString Pair;
-			Pair.AppendChar(static_cast<TCHAR>(0xD83D));
-			Pair.AppendChar(static_cast<TCHAR>(0xDE00));
-
-			FFabListingDetail Detail = Probe;
-			Detail.Description = FString::ChrN(Limit - 1, TEXT('a')) + Pair + FString::ChrN(100, TEXT('a'));
-
-			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
-			if (!Root)
-			{
-				AddError(TEXT("The listing detail was not readable JSON."));
-				return;
-			}
-
-			TestEqual(TEXT("pair dropped when only half fits"),
-				Root->GetStringField(TEXT("description")), FString::ChrN(Limit - 1, TEXT('a')));
-			TestTrue(TEXT("marked as cut"), Root->GetBoolField(TEXT("descriptionTruncated")));
-		});
-
-		It("prices each license on its own, and only a paid one Fab priced in a named currency", [this]()
-		{
-			FFabLicensePrice SalePrice;
-			SalePrice.CurrencyCode = TEXT("EUR");
-			SalePrice.Price = 11.35;
-			SalePrice.DiscountedPrice = 9.08;
-			SalePrice.DiscountPercentage = 20;
-			SalePrice.EffectiveDiscountPercentage = 13;
-			SalePrice.LowestPriorPrice = 10.5;
-			SalePrice.DiscountEndDate = TEXT("2026-11-03T00:00:00Z");
-
-			FFabLicensePrice ListPrice;
-			ListPrice.CurrencyCode = TEXT("EUR");
-			ListPrice.Price = 53.44;
-			ListPrice.DiscountedPrice = 53.44;
-
-			FFabLicensePrice ZeroPrice;
-			ZeroPrice.CurrencyCode = TEXT("EUR");
-
-			FFabLicensePrice NoCurrency = ListPrice;
-			NoCurrency.CurrencyCode.Reset();
-
-			FFabListingDetail Detail;
-			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
-			Detail.Licenses.SetNum(5);
-			Detail.Licenses[0].Price = SalePrice;
-			Detail.Licenses[1].Price = ListPrice;
-			Detail.Licenses[2].bIsFree = true;
-			Detail.Licenses[2].Price = ZeroPrice;
-			Detail.Licenses[4].Price = NoCurrency;
-
-			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
-			const TArray<TSharedPtr<FJsonValue>>* Licenses = nullptr;
-			if (!Root || !Root->TryGetArrayField(TEXT("licenses"), Licenses) || Licenses == nullptr)
-			{
-				AddError(TEXT("licenses missing."));
-				return;
-			}
-
-			if (!TestEqual(TEXT("five licenses"), Licenses->Num(), 5))
-			{
-				return;
-			}
-
-			const TSharedPtr<FJsonObject> OnSale = (*Licenses)[0]->AsObject();
-			TestFalse(TEXT("on sale: not free"), OnSale->GetBoolField(TEXT("free")));
-			TestEqual(TEXT("on sale: price"), OnSale->GetNumberField(TEXT("price")), 11.35);
-			TestEqual(TEXT("on sale: currency"), OnSale->GetStringField(TEXT("priceCurrency")), TEXT("EUR"));
-			TestEqual(TEXT("on sale: discounted"), OnSale->GetNumberField(TEXT("discountedPrice")), 9.08);
-			TestEqual(TEXT("on sale: discount"), OnSale->GetNumberField(TEXT("discountPercentage")), 20.0);
-			TestEqual(TEXT("on sale: effective"), OnSale->GetNumberField(TEXT("effectiveDiscountPercentage")), 13.0);
-			TestEqual(TEXT("on sale: lowest prior"), OnSale->GetNumberField(TEXT("lowestPriorPrice")), 10.5);
-			TestEqual(TEXT("on sale: ends"), OnSale->GetStringField(TEXT("discountEndDate")), TEXT("2026-11-03T00:00:00Z"));
-
-			const TSharedPtr<FJsonObject> FullPrice = (*Licenses)[1]->AsObject();
-			TestEqual(TEXT("full price: price"), FullPrice->GetNumberField(TEXT("price")), 53.44);
-			TestFalse(TEXT("full price: no sale"), FullPrice->HasField(TEXT("discountedPrice")));
-			TestFalse(TEXT("full price: no discount"), FullPrice->HasField(TEXT("discountPercentage")));
-			TestFalse(TEXT("full price: no end"), FullPrice->HasField(TEXT("discountEndDate")));
-
-			const TSharedPtr<FJsonObject> Free = (*Licenses)[2]->AsObject();
-			TestTrue(TEXT("free"), Free->GetBoolField(TEXT("free")));
-			TestFalse(TEXT("free: no zero price"), Free->HasField(TEXT("price")));
-
-			const TSharedPtr<FJsonObject> Unpriced = (*Licenses)[3]->AsObject();
-			TestFalse(TEXT("unpriced: not free"), Unpriced->GetBoolField(TEXT("free")));
-			TestFalse(TEXT("unpriced: no price"), Unpriced->HasField(TEXT("price")));
-
-			TestFalse(TEXT("no currency: no price"), (*Licenses)[4]->AsObject()->HasField(TEXT("price")));
-			TestFalse(TEXT("no listing price"), Root->HasField(TEXT("startingPrice")));
-		});
-
-		It("gives the listing's fabUrl", [this]()
+		It("routes by the listing's seller when detail answers and names it", [this]()
 		{
 			FFabListingDetail Detail;
-			Detail.Uid = TEXT("9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
-			Detail.FabUrl = TEXT("https://www.fab.com/listings/9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b");
+			Detail.bIsQuixel = true;
+			Detail.bHasSellerIdentity = true;
 
-			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
-			TestTrue(TEXT("fabUrl"), Root.IsValid()
-				&& Root->GetStringField(TEXT("fabUrl")) == TEXT("https://www.fab.com/listings/9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b"));
+			bool bIsQuixel = false;
+			FString Error;
+			TestTrue(TEXT("installs"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(), bIsQuixel, Error));
+			TestTrue(TEXT("megascans"), bIsQuixel);
+
+			Detail.bIsQuixel = false;
+			TestTrue(TEXT("installs too"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(), bIsQuixel, Error));
+			TestFalse(TEXT("generic"), bIsQuixel);
+
+			// Detail's own answer is the newer one, over anything remembered from a search - either way.
+			Detail.bIsQuixel = true;
+			TestTrue(TEXT("installs again"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(false), bIsQuixel, Error));
+			TestTrue(TEXT("by detail"), bIsQuixel);
+
+			Detail.bIsQuixel = false;
+			TestTrue(TEXT("installs once more"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(true), bIsQuixel, Error));
+			TestFalse(TEXT("by detail again"), bIsQuixel);
 		});
 
-		It("states a limited-time free offer and when it ends, and nothing otherwise", [this]()
+		It("routes a detail that does not name the seller by what an earlier answer said, or not at all", [this]()
 		{
-			// The only thing that tells a caller this listing will not install, in any format,
-			// until the user adds it to their library.
+			// A detail answer without a seller says nothing either way: it must not stand for "not Megascans",
+			// nor overwrite an earlier answer that named the seller.
 			FFabListingDetail Detail;
-			Detail.Uid = TEXT("e57ff036-fb84-4c86-af7d-8c2a75965c73");
+			Detail.bHasSellerIdentity = false;
 
-			const TSharedPtr<FJsonObject> Priced = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
-			if (!Priced)
+			bool bIsQuixel = false;
+			FString Error;
+			TestTrue(TEXT("known Megascans installs"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(true), bIsQuixel, Error));
+			TestTrue(TEXT("through the Megascans import"), bIsQuixel);
+			TestTrue(TEXT("no error"), Error.IsEmpty());
+
+			bIsQuixel = true;
+			TestTrue(TEXT("known generic installs"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(false), bIsQuixel, Error));
+			TestFalse(TEXT("through the generic import"), bIsQuixel);
+
+			bIsQuixel = true;
+			TestFalse(TEXT("unknown is not installed"), FabToolsetJson::ResolveGltfArchiveRoute(true, Detail, FString(), TOptional<bool>(), bIsQuixel, Error));
+			TestFalse(TEXT("not routed"), bIsQuixel);
+			TestTrue(TEXT("says nothing was installed"), Error.Contains(TEXT("Nothing was installed")));
+			TestTrue(TEXT("says why"), Error.Contains(TEXT("do not name its seller")));
+			TestTrue(TEXT("offers the library search"), Error.Contains(TEXT("search_fab_my_library")));
+		});
+
+		It("installs a listing detail does not show through the import an earlier answer from Fab named", [this]()
+		{
+			// A listing no longer public answers not found, and its owner can still download it; only an earlier
+			// search or library answer from Fab says which import it needs.
+			for (const EFabCatalogFailure Failure : {EFabCatalogFailure::NotFound, EFabCatalogFailure::MatureContentHidden})
 			{
-				AddError(TEXT("The listing detail was not readable JSON."));
+				FFabListingDetail Failed;
+				Failed.Failure = Failure;
+
+				bool bIsQuixel = false;
+				FString Error;
+				TestTrue(TEXT("megascans installs"), FabToolsetJson::ResolveGltfArchiveRoute(
+					false, Failed, TEXT("Fab has no such listing."), TOptional<bool>(true), bIsQuixel, Error));
+				TestTrue(TEXT("through the Megascans import"), bIsQuixel);
+				TestTrue(TEXT("no error"), Error.IsEmpty());
+
+				bIsQuixel = true;
+				TestTrue(TEXT("generic installs"), FabToolsetJson::ResolveGltfArchiveRoute(
+					false, Failed, TEXT("Fab has no such listing."), TOptional<bool>(false), bIsQuixel, Error));
+				TestFalse(TEXT("through the generic import"), bIsQuixel);
+				TestTrue(TEXT("no error either"), Error.IsEmpty());
+			}
+		});
+
+		It("fails a listing detail does not show when no earlier answer from Fab named it, rather than guessing", [this]()
+		{
+			// A 404 alone says nothing about the seller: either import could be the wrong one.
+			for (const EFabCatalogFailure Failure : {EFabCatalogFailure::NotFound, EFabCatalogFailure::MatureContentHidden})
+			{
+				FFabListingDetail Failed;
+				Failed.Failure = Failure;
+
+				bool bIsQuixel = true;
+				FString Error;
+				TestFalse(TEXT("not installed"), FabToolsetJson::ResolveGltfArchiveRoute(
+					false, Failed, TEXT("Fab has no such listing."), TOptional<bool>(), bIsQuixel, Error));
+				TestFalse(TEXT("not routed"), bIsQuixel);
+				TestTrue(TEXT("says nothing was installed"), Error.Contains(TEXT("Nothing was installed")));
+				TestTrue(TEXT("says why"), Error.Contains(TEXT("whether it is Quixel Megascans content")));
+				TestTrue(TEXT("offers the library search"), Error.Contains(TEXT("search_fab_my_library")));
+				TestTrue(TEXT("offers the Fab tab"), Error.Contains(TEXT("Fab tab")));
+			}
+		});
+
+		It("fails, and says so on its own, when Fab has switched listing details off", [this]()
+		{
+			// Not a missing listing, and not a reason to guess: a Megascans archive would import untextured.
+			FFabListingDetail Failed;
+			Failed.Failure = EFabCatalogFailure::EndpointDisabled;
+
+			// Whatever an earlier answer said: only a refusal of the listing itself falls back on it.
+			for (const TOptional<bool>& KnownQuixel : {TOptional<bool>(), TOptional<bool>(true), TOptional<bool>(false)})
+			{
+				bool bIsQuixel = true;
+				FString Error;
+				TestFalse(TEXT("not installed"), FabToolsetJson::ResolveGltfArchiveRoute(
+					false, Failed, TEXT("This Fab tool is not available now."), KnownQuixel, bIsQuixel, Error));
+				TestFalse(TEXT("not routed"), bIsQuixel);
+				TestTrue(TEXT("says nothing was installed"), Error.Contains(TEXT("Nothing was installed")));
+				TestTrue(TEXT("names the switched-off route"), Error.Contains(TEXT("switched off listing details")));
+				TestTrue(TEXT("says not to retry"), Error.Contains(TEXT("do not retry")));
+				TestTrue(TEXT("offers the way on"), Error.Contains(TEXT("Fab tab")));
+			}
+		});
+
+		It("fails, rather than guessing, when the lookup itself failed", [this]()
+		{
+			FFabListingDetail Failed;
+			Failed.Failure = EFabCatalogFailure::Other;
+
+			for (const TOptional<bool>& KnownQuixel : {TOptional<bool>(), TOptional<bool>(true), TOptional<bool>(false)})
+			{
+				bool bIsQuixel = true;
+				FString Error;
+				TestFalse(TEXT("not installed"), FabToolsetJson::ResolveGltfArchiveRoute(
+					false, Failed, TEXT("Could not reach Fab. Check your network connection."), KnownQuixel, bIsQuixel, Error));
+				TestFalse(TEXT("not routed"), bIsQuixel);
+				TestTrue(TEXT("passes the cause on"), Error.Contains(TEXT("Could not reach Fab")));
+				TestFalse(TEXT("not called switched off"), Error.Contains(TEXT("switched off")));
+
+				TestFalse(TEXT("no cause given"), FabToolsetJson::ResolveGltfArchiveRoute(false, Failed, FString(), KnownQuixel, bIsQuixel, Error));
+				TestTrue(TEXT("says to retry"), Error.Contains(TEXT("Try again shortly")));
+			}
+		});
+	});
+
+	Describe("Seller search", [this]()
+	{
+		It("gives each seller's id and name, and leaves out what Fab did not report", [this]()
+		{
+			FFabSeller Seller;
+			Seller.SellerId = TEXT("s-1");
+			Seller.SellerName = TEXT("StoneForge");
+
+			FFabSellerPage Page;
+			Page.Sellers.Add(Seller);
+
+			const TSharedPtr<FJsonObject> Result = FirstResultOf(FabToolsetJson::SerializeSellerPage(TEXT("stone"), Page));
+			if (!Result)
+			{
 				return;
 			}
 
-			TestFalse(TEXT("no flag without an offer"), Priced->HasField(TEXT("limitedTimeFree")));
-			TestFalse(TEXT("no end without an offer"), Priced->HasField(TEXT("freeUntil")));
+			TestEqual(TEXT("sellerId"), Result->GetStringField(TEXT("sellerId")), TEXT("s-1"));
+			TestEqual(TEXT("sellerName"), Result->GetStringField(TEXT("sellerName")), TEXT("StoneForge"));
+			TestFalse(TEXT("no empty profileUrl"), Result->HasField(TEXT("profileUrl")));
+			TestFalse(TEXT("no empty traderStatus"), Result->HasField(TEXT("traderStatus")));
 
-			Detail.bIsLimitedTimeFree = true;
-			Detail.LimitedTimeFreeUntil = TEXT("2026-10-20T13:59:00Z");
-			const TSharedPtr<FJsonObject> Limited = ParseObject(FabToolsetJson::SerializeListingDetail(Detail));
-			if (!Limited)
+			const TSharedPtr<FJsonObject> Root = ParseObject(FabToolsetJson::SerializeSellerPage(TEXT("stone"), Page));
+			TestFalse(TEXT("no cursor on the last page"), Root && Root->HasField(TEXT("nextCursor")));
+		});
+
+		It("rejects a name Fab would refuse before sending anything", [this]()
+		{
+			// These run ahead of the module lookup, so none starts a request.
+			for (const TCHAR* Name : {TEXT(""), TEXT("ab"), TEXT("  ab  ")})
 			{
-				AddError(TEXT("The listing detail was not readable JSON."));
-				return;
+				const TStrongObjectPtr<UAsyncFunctionResultString> Result(UFabToolset::SearchFabSellers(Name));
+				TestTrue(FString::Printf(TEXT("'%s' rejected"), Name), Result.IsValid() && Result->Error.Contains(TEXT("3 to 250 characters")));
 			}
 
-			TestTrue(TEXT("flagged"), Limited->GetBoolField(TEXT("limitedTimeFree")));
-			TestEqual(TEXT("ends"), Limited->GetStringField(TEXT("freeUntil")), TEXT("2026-10-20T13:59:00Z"));
-			TestFalse(TEXT("not free for good"), Limited->GetBoolField(TEXT("free")));
+			const TStrongObjectPtr<UAsyncFunctionResultString> TooLong(UFabToolset::SearchFabSellers(FString::ChrN(251, TEXT('a'))));
+			TestTrue(TEXT("251 characters rejected"), TooLong.IsValid() && TooLong->Error.Contains(TEXT("3 to 250 characters")));
 		});
 	});
 
@@ -1401,6 +2071,30 @@ void FFabToolsetJsonSpec::Define()
 			TestEqual(TEXT("status"), Root->GetStringField(TEXT("status")), TEXT("browser-opened"));
 			TestTrue(TEXT("message names the follow-up call"),
 				Root->GetStringField(TEXT("message")).Contains(TEXT("search_fab_my_library")));
+		});
+	});
+
+	Describe("Tool guidance", [this]()
+	{
+		const auto ToolTipOf = [this](FName FunctionName)
+		{
+			const UFunction* const Function = UFabToolset::StaticClass()->FindFunctionByName(FunctionName);
+			TestNotNull(*FunctionName.ToString(), Function);
+			return Function ? Function->GetMetaData(TEXT("ToolTip")) : FString();
+		};
+
+		It("gives library results a fabUrl to copy rather than sending the agent to listing details for one", [this, ToolTipOf]()
+		{
+			const FString ToolTip = ToolTipOf(GET_FUNCTION_NAME_CHECKED(UFabToolset, SearchFabMyLibrary));
+			TestTrue(TEXT("fabUrl named"), ToolTip.Contains(TEXT("fabUrl is the listing's page on Fab")));
+			TestFalse(TEXT("old advice gone"), ToolTip.Contains(TEXT("These results carry no fabUrl")));
+		});
+
+		It("no longer says listing details can never report engine versions", [this, ToolTipOf]()
+		{
+			const FString ToolTip = ToolTipOf(GET_FUNCTION_NAME_CHECKED(UFabToolset, GetFabListingDetails));
+			TestFalse(TEXT("old claim gone"), ToolTip.Contains(TEXT("It does NOT report supported engine versions")));
+			TestTrue(TEXT("when reported"), ToolTip.Contains(TEXT("appear only when Fab reports them")));
 		});
 	});
 }

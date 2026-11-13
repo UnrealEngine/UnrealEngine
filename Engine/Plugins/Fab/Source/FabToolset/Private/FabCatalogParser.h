@@ -37,8 +37,8 @@ namespace FabCatalogParser
 	 * Whether a download location is a UNC path on the internal build share that Gamedev serves.
 	 *
 	 * Matched through the separator after the host, so that \\epicgames.net.example.com\ - a host
-	 * anyone can register - is not taken for it. FabAssetInstaller uses this too, and turns only
-	 * these paths into file:// urls.
+	 * anyone can register - is not taken for it. The Fab module's FabAssetInstaller::IsInternalShareUrl
+	 * matches the same paths, and turns only these into file:// urls.
 	 */
 	bool IsInternalShareUrl(const FString& Url);
 
@@ -53,7 +53,12 @@ namespace FabCatalogParser
 	 */
 	FString ParseNextCursor(const TSharedRef<FJsonObject>& Envelope);
 
-	/** Parses one assetFormats entry. Technical specs are absent on listing detail. */
+	/**
+	 * Parses one assetFormats entry.
+	 *
+	 * technicalSpecs may be absent or null - older deployments of listing detail leave it out - and then
+	 * the format carries its code and name only. Nothing is filled in for what Fab did not report.
+	 */
 	FFabCatalogAssetFormat ParseAssetFormat(const TSharedRef<FJsonObject>& FormatJson);
 
 	/** Parses one search result. */
@@ -70,8 +75,16 @@ namespace FabCatalogParser
 	/** Parses a listing detail response, which is a bare object rather than an envelope. */
 	bool ParseListingDetail(const FString& ResponseJson, FFabListingDetail& OutDetail, FString& OutError);
 
-	/** Parses a library search response. */
+	/**
+	 * Parses a library search response.
+	 *
+	 * Each entry's FabUrl is the entry's own fabUrl, which the nested listing does not carry. It is null,
+	 * and FabUrl empty, for an entry Fab gives no store page.
+	 */
 	bool ParseOwnedListingPage(const FString& ResponseJson, FFabOwnedListingPage& OutPage, FString& OutError);
+
+	/** Parses a seller search response. A seller with no id is dropped: nothing can filter on it. */
+	bool ParseSellerPage(const FString& ResponseJson, FFabSellerPage& OutPage, FString& OutError);
 
 	/**
 	 * Parses a download-info response.
@@ -101,13 +114,26 @@ namespace FabCatalogParser
 	FString ParseErrorDetail(const FString& ResponseJson);
 
 	/**
-	 * The detail of a download-info refusal naming the EULA the signed-in account has not accepted, or
-	 * empty when the body is not one.
+	 * The detail of a download-info refusal naming the license agreement the signed-in account has not
+	 * accepted, or empty when the body is not one.
 	 *
-	 * Fab checks the account's own acceptance - the Fab EULA, or the UEM EULA for a Legacy UEM listing -
-	 * and the detail names which one applies and links it.
+	 * Fab checks the account's own acceptance, and the detail names which agreement applies and links
+	 * it. Recognised by the agreement's name, in either form Fab has used: the legal names - the Fab
+	 * End User License Agreement and the Epic Content License Agreement - or the older "EULA" spelling.
+	 * A refusal naming neither - a license the account lacks, mature content, a region - is not one.
 	 */
 	FString ParseEulaRefusal(const FString& ResponseJson);
+
+	/**
+	 * The detail of a refusal of a listing Fab does not offer in the caller's region, or empty when the body
+	 * is not one.
+	 *
+	 * Fab refuses a free listing whose seller has not declared their EU trader status wherever its DSA rules
+	 * apply to the caller. Download info tells a signed-in caller "This content is unavailable in your region";
+	 * details and download info tell a signed-out one the content "is subject to region restrictions", with
+	 * the listing's Fab link. Recognised by "in your region" or "region restrictions", never by "region" alone.
+	 */
+	FString ParseRegionRefusal(const FString& ResponseJson);
 
 	/**
 	 * Whether an error body is Fab switching the route off: {"detail": ..., "code": "endpoint_disabled"}.

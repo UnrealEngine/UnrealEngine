@@ -11,13 +11,24 @@ class IFabWorkflow;
 namespace FabAssetInstaller
 {
 	/**
+	 * Whether a download location is a UNC path on the internal build share that Gamedev serves.
+	 *
+	 * Matched through the separator after the host, so that \\epicgames.net.example.com\ - a host
+	 * anyone can register - is not taken for it. Only these paths become file:// urls.
+	 */
+	bool IsInternalShareUrl(const FString& Url);
+
+	/** Whether a download, or any CDN root it fetches chunks from, is on the internal build share. */
+	bool UsesInternalShare(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata);
+
+	/**
 	 * The url to hand the download layer for a manifest or file, or empty, with an error logged, when
 	 * the editor must not fetch from DownloadUrl.
 	 *
 	 * Allows http, https and the internal build share, whose paths become file:// urls. The Fab web
-	 * page hands over urls without going through FabCatalogParser, so every web-page path runs them
-	 * through this. Any other location - a UNC path to another host, or a file:// url - would make
-	 * Windows connect over SMB and offer the user's credentials to that host.
+	 * page hands over urls that nothing else has checked, so every web-page path runs them through
+	 * this. Any other location - a UNC path to another host, or a file:// url - would make Windows
+	 * connect over SMB and offer the user's credentials to that host.
 	 */
 	FString NormalizeDownloadUrl(const FString& DownloadUrl);
 

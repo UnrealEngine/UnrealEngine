@@ -7,6 +7,7 @@
 #include "Containers/StringConv.h"
 #include "Dom/JsonObject.h"
 #include "Misc/Char.h"
+#include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
@@ -23,16 +24,30 @@ namespace
 	constexpr int32 MaxDisplayTitleLength = 120;
 
 	/**
+	 * How much of a listing description is kept.
+	 *
+	 * Fab descriptions are seller-written marketing copy and routinely run past ten thousand
+	 * characters. All of it would stay in the agent's context for the rest of the conversation, to
+	 * answer a question that the first paragraph or two settles.
+	 */
+	constexpr int32 MaxDescriptionLength = 1500;
+
+	/**
 	 * Whether a caller-supplied asset format is one Fab recognises.
 	 *
 	 * Checked against a list rather than forwarded. A made-up code is not rejected by the search
 	 * route - it is ignored, so a typo would come back as an unfiltered result set and be reported
 	 * to the user as matching the format they asked about.
+	 *
+	 * The codes Fab's listings carry, as read off live search responses, and every format the website
+	 * library's Formats filter offers.
 	 */
 	bool IsKnownAssetFormat(const FString& Format)
 	{
 		static const TCHAR* const KnownFormats[] =
 		{
+			TEXT("uefn"),
+			TEXT("uefn-source"),
 			TEXT("unreal-engine"),
 			TEXT("unity"),
 			TEXT("fbx"),
@@ -42,6 +57,14 @@ namespace
 			TEXT("metahuman"),
 			TEXT("blender"),
 			TEXT("usd"),
+			TEXT("usdz"),
+			TEXT("obj"),
+			TEXT("maya"),
+			TEXT("3ds-max"),
+			TEXT("z-brush"),
+			TEXT("cinema-4d"),
+			TEXT("texture-set"),
+			TEXT("additional-files"),
 		};
 
 		for (const TCHAR* Known : KnownFormats)
@@ -68,15 +91,6 @@ namespace
 		return Out;
 	}
 
-	/**
-	 * How much of a listing description is kept.
-	 *
-	 * Fab descriptions are seller-written marketing copy and routinely run past ten thousand
-	 * characters. All of it would stay in the agent's context for the rest of the conversation, to
-	 * answer a question that the first paragraph or two settles.
-	 */
-	constexpr int32 MaxDescriptionLength = 1500;
-
 	/** The description, cut at a word boundary when it is too long to emit whole. */
 	FString TruncateDescription(const FString& Description, bool& bOutTruncated)
 	{
@@ -90,31 +104,23 @@ namespace
 
 		// Cut back to whitespace so the text ends on a whole word. A partial word reads as a
 		// corrupted value rather than as a shortened one, and a caller relaying it would repeat the
-		// fragment. Any whitespace counts: seller copy breaks lines with newlines and tabs as often
-		// as it separates words with spaces.
-		const int32 LastSpace = Truncated.FindLastCharByPredicate([](TCHAR Char) { return FChar::IsWhitespace(Char); });
-		if (LastSpace != INDEX_NONE && LastSpace > MaxDescriptionLength / 2)
+		// fragment. Any whitespace, because descriptions break their paragraphs on newlines.
+		const int32 LastBreak = Truncated.FindLastCharByPredicate([](TCHAR Char) { return FChar::IsWhitespace(Char); });
+		if (LastBreak > MaxDescriptionLength / 2)
 		{
-			Truncated.LeftInline(LastSpace);
+			Truncated.LeftInline(LastBreak);
 		}
 		else if (StringConv::IsHighSurrogate(Truncated[Truncated.Len() - 1]))
 		{
-			// Text written without spaces keeps the hard cut, which can split a surrogate pair. Its
-			// first half alone is not a character, as in SanitizeDisplayTitle, so it goes too.
+			// No break to cut back to, and the bound fell between the two halves of a surrogate pair.
 			Truncated.LeftChopInline(1);
 		}
 
 		return Truncated.TrimEnd();
 	}
 
-	/** Adds an array field, or nothing at all when there is nothing to say. */
-	void AddStringArray(const TSharedRef<FJsonObject>& Json, const FString& Field, const TArray<FString>& Values)
+	TArray<TSharedPtr<FJsonValue>> ToJsonStrings(const TArray<FString>& Values)
 	{
-		if (Values.IsEmpty())
-		{
-			return;
-		}
-
 		TArray<TSharedPtr<FJsonValue>> Array;
 		Array.Reserve(Values.Num());
 		for (const FString& Value : Values)
@@ -122,7 +128,16 @@ namespace
 			Array.Add(MakeShared<FJsonValueString>(Value));
 		}
 
-		Json->SetArrayField(Field, Array);
+		return Array;
+	}
+
+	/** Adds an array field, or nothing at all when there is nothing to say. */
+	void AddStringArray(const TSharedRef<FJsonObject>& Json, const FString& Field, const TArray<FString>& Values)
+	{
+		if (!Values.IsEmpty())
+		{
+			Json->SetArrayField(Field, ToJsonStrings(Values));
+		}
 	}
 
 	/**
@@ -168,6 +183,23 @@ namespace
 		{
 			Json->SetStringField(TEXT("discountEndDate"), Price.DiscountEndDate);
 		}
+	}
+
+	/**
+	 * Adds the rating and how many ratings it averages.
+	 *
+	 * Omitted entirely when nothing has rated the listing. A zero average over zero ratings is not
+	 * a bad rating, and emitting it as a number invites exactly that reading.
+	 */
+	void AddRating(const TSharedRef<FJsonObject>& Json, double Average, int32 Count)
+	{
+		if (Count <= 0)
+		{
+			return;
+		}
+
+		Json->SetNumberField(TEXT("rating"), Average);
+		Json->SetNumberField(TEXT("ratingCount"), Count);
 	}
 
 	/** Adds each license's name and id, which is all search reports about them. */
@@ -219,23 +251,6 @@ namespace
 		Json->SetArrayField(TEXT("licenses"), Values);
 	}
 
-	/**
-	 * Adds the rating and how many ratings it averages.
-	 *
-	 * Omitted entirely when nothing has rated the listing. A zero average over zero ratings is not
-	 * a bad rating, and emitting it as a number invites exactly that reading.
-	 */
-	void AddRating(const TSharedRef<FJsonObject>& Json, double Average, int32 Count)
-	{
-		if (Count <= 0)
-		{
-			return;
-		}
-
-		Json->SetNumberField(TEXT("rating"), Average);
-		Json->SetNumberField(TEXT("ratingCount"), Count);
-	}
-
 	/** Adds the first thumbnail, when there is one. */
 	void AddThumbnail(const TSharedRef<FJsonObject>& Json, const TArray<FFabCatalogThumbnail>& Thumbnails)
 	{
@@ -272,13 +287,32 @@ namespace
 	}
 
 	/**
-	 * Adds the format codes, and the Unreal format's engine support when there is an Unreal format.
+	 * Adds the Unreal format's engine support, target platforms and distribution method, each only
+	 * when Fab reported it.
 	 *
-	 * The engine versions are lifted out of the Unreal format rather than emitted per format,
-	 * because they only exist there - the other formats have no engine to be compatible with, and
-	 * nesting the answer inside an array the caller then has to search for the right element earns
-	 * nothing.
+	 * Lifted out of the Unreal format rather than emitted per format, because they only exist there -
+	 * the other formats have no engine to be compatible with, and nesting the answer inside an array the
+	 * caller then has to search for the right element earns nothing. An empty list is left out rather
+	 * than emitted, so that "not reported" cannot be read as "none".
 	 */
+	void AddUnrealFormatSpecs(const TSharedRef<FJsonObject>& Json, const TArray<FFabCatalogAssetFormat>& Formats)
+	{
+		const FFabCatalogAssetFormat* const Format = FFabCatalogAssetFormat::FindUnrealEngine(Formats);
+		if (!Format)
+		{
+			return;
+		}
+
+		AddStringArray(Json, TEXT("engineVersions"), Format->EngineVersions);
+		AddStringArray(Json, TEXT("targetPlatforms"), Format->TargetPlatforms);
+
+		if (!Format->DistributionMethod.IsEmpty())
+		{
+			Json->SetStringField(TEXT("distributionMethod"), Format->DistributionMethod);
+		}
+	}
+
+	/** Adds the format codes, and what AddUnrealFormatSpecs adds for an Unreal format. */
 	void AddAssetFormats(const TSharedRef<FJsonObject>& Json, const TArray<FFabCatalogAssetFormat>& Formats)
 	{
 		TArray<FString> Codes;
@@ -292,23 +326,7 @@ namespace
 		}
 
 		AddStringArray(Json, TEXT("assetFormats"), Codes);
-
-		for (const FFabCatalogAssetFormat& Format : Formats)
-		{
-			if (!Format.IsUnrealEngine())
-			{
-				continue;
-			}
-
-			AddStringArray(Json, TEXT("engineVersions"), Format.EngineVersions);
-
-			if (!Format.DistributionMethod.IsEmpty())
-			{
-				Json->SetStringField(TEXT("distributionMethod"), Format.DistributionMethod);
-			}
-
-			return;
-		}
+		AddUnrealFormatSpecs(Json, Formats);
 	}
 
 	/** The arguments one install option passes to install_fab_listing, with empty ones left out. */
@@ -432,6 +450,80 @@ bool FabToolsetJson::IsSafeIdentifier(const FString& Id)
 	return true;
 }
 
+bool FabToolsetJson::IsIsoDate(const FString& Date)
+{
+	// The length, separators and digits pin the layout, which ParseIso8601 does not: it skips any
+	// separator, reads a sign or a space as part of a number, and also takes a time. It still rejects
+	// a day the calendar does not have.
+	if (Date.Len() != 10)
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Date.Len(); ++Index)
+	{
+		const bool bIsSeparator = Index == 4 || Index == 7;
+		if (bIsSeparator ? Date[Index] != TEXT('-') : !FChar::IsDigit(Date[Index]))
+		{
+			return false;
+		}
+	}
+
+	FDateTime Parsed;
+	return FDateTime::ParseIso8601(*Date, Parsed);
+}
+
+FString FabToolsetJson::SanitizeDisplayTitle(const FString& Title, const FString& Fallback)
+{
+	FString Clean;
+	Clean.Reserve(MaxDisplayTitleLength);
+
+	for (const TCHAR Char : Title)
+	{
+		if (Clean.Len() >= MaxDisplayTitleLength)
+		{
+			break;
+		}
+
+		// Turned into spaces rather than kept: the notification is a single line, and a control
+		// character or line separator in it renders as a box or silently ends the line. The C0 and
+		// C1 ranges are spelled out because FChar::IsControl answers from the platform locale. Other
+		// Unicode is kept - unlike an identifier, a title is expected to be in the user's own
+		// language, so the ASCII allowlist IsSafeIdentifier uses would be wrong here.
+		const bool bIsControl = Char < TEXT(' ') || (Char >= 0x7F && Char <= 0x9F) || FChar::IsLinebreak(Char);
+		const TCHAR Next = bIsControl ? TEXT(' ') : Char;
+
+		// A run of whitespace collapses to one space, so a title broken across lines reads as a
+		// title rather than as a gap.
+		if (Next == TEXT(' ') && Clean.EndsWith(TEXT(" "), ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
+
+		// The last slot would keep half of a surrogate pair and cut the other half.
+		if (Clean.Len() == MaxDisplayTitleLength - 1 && StringConv::IsHighSurrogate(Next))
+		{
+			break;
+		}
+
+		Clean.AppendChar(Next);
+	}
+
+	Clean.TrimStartAndEndInline();
+
+	// Collapses a title that was only whitespace or only control characters, as well as one that was
+	// never supplied. All three leave the install with no name to show.
+	return Clean.IsEmpty() ? Fallback : Clean;
+}
+
+bool FabToolsetJson::IsInstallableFormat(const FString& AssetFormat)
+{
+	return GetInstallableFormats().ContainsByPredicate([&AssetFormat](const FString& Installable)
+	{
+		return AssetFormat.Equals(Installable, ESearchCase::CaseSensitive);
+	});
+}
+
 FabToolsetJson::EFabInstallKind FabToolsetJson::GetInstallKind(const FString& DistributionMethod)
 {
 	// Not complete_project: its manifest carries a .uproject, which the pack download refuses.
@@ -448,46 +540,34 @@ FabToolsetJson::EFabInstallKind FabToolsetJson::GetInstallKind(const FString& Di
 	return EFabInstallKind::Unsupported;
 }
 
-FString FabToolsetJson::SanitizeDisplayTitle(const FString& Title, const FString& Fallback)
+FString FabToolsetJson::GetImportAssetType(const FString& AssetFormat, const FString& FileName)
 {
-	FString Clean;
-	Clean.Reserve(MaxDisplayTitleLength);
-
-	for (const TCHAR Char : Title)
+	if (AssetFormat == TEXT("metahuman"))
 	{
-		// A surrogate pair is kept whole or not at all. Its first half alone, left as the last
-		// character, is not a character: it reaches the notification as a box and the import's
-		// folder name as a '?'.
-		const int32 Room = MaxDisplayTitleLength - Clean.Len();
-		if (Room <= 0 || (Room == 1 && StringConv::IsHighSurrogate(Char)))
-		{
-			break;
-		}
-
-		// Turned into spaces rather than kept: the notification is a single line, and a control
-		// character in it renders as a box or silently ends the line. The C1 controls and the
-		// Unicode line and paragraph separators count as well, because Slate breaks a line on
-		// those as it does on a newline. Unicode above that is kept - unlike an identifier, a title
-		// is expected to be in the user's own language, so the ASCII allowlist IsSafeIdentifier
-		// uses would be wrong here.
-		const bool bIsControl = Char < TEXT(' ') || (Char >= 0x7F && Char <= 0x9F) || FChar::IsLinebreak(Char);
-		const TCHAR Next = bIsControl ? TEXT(' ') : Char;
-
-		// A run of whitespace collapses to one space, so a title broken across lines reads as a
-		// title rather than as a gap.
-		if (Next == TEXT(' ') && Clean.EndsWith(TEXT(" "), ESearchCase::CaseSensitive))
-		{
-			continue;
-		}
-
-		Clean.AppendChar(Next);
+		return AssetFormat;
 	}
 
-	Clean.TrimStartAndEndInline();
+	const bool bIsInterchangeFormat = AssetFormat == TEXT("glb") || AssetFormat == TEXT("gltf") || AssetFormat == TEXT("fbx");
+	if (!bIsInterchangeFormat && AssetFormat != TEXT("converted-files"))
+	{
+		return FString();
+	}
 
-	// Collapses a title that was only whitespace or only control characters, as well as one that was
-	// never supplied. All three leave the install path with no name to show.
-	return Clean.IsEmpty() ? Fallback : Clean;
+	const FString Extension = FPaths::GetExtension(FileName).ToLower();
+	if (Extension == TEXT("glb") || Extension == TEXT("gltf") || Extension == TEXT("fbx"))
+	{
+		return Extension;
+	}
+
+	if (Extension == TEXT("zip"))
+	{
+		// glb, gltf and fbx all select the same Interchange workflow, which finds the model inside the
+		// archive itself - so an archive of converted files needs only to be routed to it, and gltf
+		// does that as well as either of the others.
+		return bIsInterchangeFormat ? AssetFormat : FString(TEXT("gltf"));
+	}
+
+	return FString();
 }
 
 const TArray<FString>& FabToolsetJson::GetInstallableFormats()
@@ -537,50 +617,7 @@ bool FabToolsetJson::ResolveAssetFormatFilter(const FString& AssetFormats, TArra
 		}
 	}
 
-	if (OutFormats.IsEmpty())
-	{
-		OutFormats = GetInstallableFormats();
-	}
-
 	return true;
-}
-
-bool FabToolsetJson::IsInstallableFormat(const FString& AssetFormat)
-{
-	return GetInstallableFormats().ContainsByPredicate([&AssetFormat](const FString& Installable)
-	{
-		return AssetFormat.Equals(Installable, ESearchCase::CaseSensitive);
-	});
-}
-
-FString FabToolsetJson::GetImportAssetType(const FString& AssetFormat, const FString& FileName)
-{
-	if (AssetFormat == TEXT("metahuman"))
-	{
-		return AssetFormat;
-	}
-
-	const bool bIsInterchangeFormat = AssetFormat == TEXT("glb") || AssetFormat == TEXT("gltf") || AssetFormat == TEXT("fbx");
-	if (!bIsInterchangeFormat && AssetFormat != TEXT("converted-files"))
-	{
-		return FString();
-	}
-
-	const FString Extension = FPaths::GetExtension(FileName).ToLower();
-	if (Extension == TEXT("glb") || Extension == TEXT("gltf") || Extension == TEXT("fbx"))
-	{
-		return Extension;
-	}
-
-	if (Extension == TEXT("zip"))
-	{
-		// glb, gltf and fbx all select the same Interchange workflow, which finds the model inside the
-		// archive itself - so an archive of converted files needs only to be routed to it, and gltf
-		// does that as well as either of the others.
-		return bIsInterchangeFormat ? AssetFormat : FString(TEXT("gltf"));
-	}
-
-	return FString();
 }
 
 TArray<FabToolsetJson::FInstallOption> FabToolsetJson::GetInstallOptions(
@@ -712,6 +749,13 @@ TArray<FabToolsetJson::FInstallOption> FabToolsetJson::GetInstallOptions(
 		});
 	}
 
+	// Fab's order puts fbx before gltf, and the agent installs the first option when the user names no format.
+	const TArray<FString>& Preference = GetInstallableFormats();
+	Options.StableSort([&Preference](const FInstallOption& A, const FInstallOption& B)
+	{
+		return Preference.IndexOfByKey(A.AssetFormat) < Preference.IndexOfByKey(B.AssetFormat);
+	});
+
 	return Options;
 }
 
@@ -751,6 +795,82 @@ FabToolsetJson::FInstallability FabToolsetJson::GetInstallability(const FFabOwne
 	}
 
 	return Result;
+}
+
+bool FabToolsetJson::ResolveGltfArchiveRoute(
+	bool bDetailOk,
+	const FFabListingDetail& Detail,
+	const FString& DetailError,
+	const TOptional<bool>& KnownQuixel,
+	bool& bOutIsQuixel,
+	FString& OutError)
+{
+	bOutIsQuixel = false;
+	OutError.Reset();
+
+	if (bDetailOk)
+	{
+		// Detail is Fab's newest word, but only where it names the seller. One that does not says
+		// nothing either way, and must not stand for "not Megascans".
+		if (Detail.bHasSellerIdentity)
+		{
+			bOutIsQuixel = Detail.bIsQuixel;
+			return true;
+		}
+
+		if (KnownQuixel.IsSet())
+		{
+			bOutIsQuixel = KnownQuixel.GetValue();
+			return true;
+		}
+
+		OutError = TEXT(
+			"Nothing was installed. Fab's listing details for this listing do not name its seller, and no earlier "
+			"search_fab_my_library or search_fab_listings result in this session did either, so it is not known "
+			"whether it is Quixel Megascans content, which decides how a gltf archive is imported. Find it with "
+			"search_fab_my_library and try again, try another of the listing's installOptions, or install it from "
+			"the Fab tab.");
+		return false;
+	}
+
+	switch (Detail.Failure)
+	{
+	case EFabCatalogFailure::NotFound:
+		// fallthrough
+	case EFabCatalogFailure::MatureContentHidden:
+		// Detail will not show this listing to this account, which says nothing against its owner
+		// downloading it - nor which import it needs. Only an earlier answer from Fab can say that.
+		if (KnownQuixel.IsSet())
+		{
+			bOutIsQuixel = KnownQuixel.GetValue();
+			return true;
+		}
+
+		OutError = TEXT(
+			"Nothing was installed. Fab's listing details do not show this listing to this account, and no earlier "
+			"search_fab_my_library or search_fab_listings result in this session said whether it is Quixel Megascans "
+			"content, which decides how a gltf archive is imported. Find it with search_fab_my_library and try again, "
+			"try another of the listing's installOptions, or install it from the Fab tab.");
+		return false;
+
+	case EFabCatalogFailure::EndpointDisabled:
+		OutError = TEXT(
+			"Nothing was installed. Fab has switched off listing details, which install_fab_listing reads to tell "
+			"whether a gltf archive is Quixel Megascans content, and so how to import it. That stays switched off "
+			"for now, so do not retry this option, and get_fab_listing_details is unavailable too. Tell the user; "
+			"another of the listing's installOptions may still install, or they can install it from the Fab tab.");
+		return false;
+
+	default:
+		OutError = DetailError.IsEmpty()
+			? FString(TEXT("Nothing was installed: Fab could not be asked whether this gltf archive is Quixel Megascans "
+				"content, which decides how it is imported. Try again shortly."))
+			: FString::Printf(
+				TEXT("Nothing was installed: Fab could not be asked whether this gltf archive is Quixel Megascans "
+					 "content, which decides how it is imported. The lookup failed: %ls"),
+				*DetailError);
+		return false;
+	}
 }
 
 FString FabToolsetJson::SerializeInstallStarted(
@@ -804,6 +924,26 @@ FString FabToolsetJson::SerializeInstallAlreadyRunning(const FString& ListingId,
 	return SerializeObject(Root);
 }
 
+bool FabToolsetJson::HasDistinctFileIds(const TArray<FFabResolvedDownload>& Files)
+{
+	// FString hashes and compares without case, which is how install_fab_listing matches the
+	// fileId it is given, so two ids this treats as distinct are ones that call can tell apart.
+	TSet<FString> FileIds;
+	for (const FFabResolvedDownload& File : Files)
+	{
+		bool bAlreadyInSet = false;
+		FileIds.Add(File.ArtifactId, &bAlreadyInSet);
+
+		// IsSafeIdentifier rejects an empty id too, and install_fab_listing refuses a fileId it rejects.
+		if (!IsSafeIdentifier(File.ArtifactId) || bAlreadyInSet)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 FString FabToolsetJson::SerializeChooseFile(
 	const FString& ListingId,
 	const FString& AssetFormat,
@@ -833,26 +973,6 @@ FString FabToolsetJson::SerializeChooseFile(
 			 "arguments and that file's fileId."));
 
 	return SerializeObject(Root);
-}
-
-bool FabToolsetJson::HasDistinctFileIds(const TArray<FFabResolvedDownload>& Files)
-{
-	// FString hashes and compares without case, which is how install_fab_listing matches the
-	// fileId it is given, so two ids this treats as distinct are ones that call can tell apart.
-	TSet<FString> SeenIds;
-	SeenIds.Reserve(Files.Num());
-
-	for (const FFabResolvedDownload& File : Files)
-	{
-		bool bIsAlreadySeen = false;
-		SeenIds.Add(File.ArtifactId, &bIsAlreadySeen);
-		if (bIsAlreadySeen || !IsSafeIdentifier(File.ArtifactId))
-		{
-			return false;
-		}
-	}
-
-	return true;
 }
 
 FString FabToolsetJson::SerializeSignInStarted()
@@ -915,7 +1035,11 @@ FString FabToolsetJson::SerializeListingDetail(const FFabListingDetail& Detail)
 
 	AddStringArray(Root, TEXT("tags"), Detail.Tags);
 	AddListingLicenses(Root, Detail.Licenses);
+
+	// The codes as before, from the field older callers fill. The Unreal format's specs come from the
+	// whole formats, and only where the route reported them.
 	AddStringArray(Root, TEXT("assetFormats"), Detail.AssetFormatCodes);
+	AddUnrealFormatSpecs(Root, Detail.AssetFormats);
 
 	Root->SetBoolField(TEXT("free"), Detail.bIsFree);
 
@@ -947,21 +1071,11 @@ FString FabToolsetJson::SerializeListingDetail(const FFabListingDetail& Detail)
 		Root->SetBoolField(TEXT("mature"), true);
 	}
 
-	// Surfaced only when set, and only these two of the several AI flags Fab carries. They bear on
-	// what the user may do with the asset, which is worth saying unprompted; the rest are catalog
-	// bookkeeping.
-	if (Detail.bIsAiForbidden)
-	{
-		Root->SetBoolField(TEXT("aiTrainingForbidden"), true);
-	}
+	// Only these two of the several AI flags Fab carries: they bear on what the user may do with the
+	// asset; the rest are catalog bookkeeping. Sent even when false, as Fab sends them.
+	Root->SetBoolField(TEXT("aiTrainingForbidden"), Detail.bIsAiForbidden);
+	Root->SetBoolField(TEXT("aiGenerated"), Detail.bIsAiGenerated);
 
-	if (Detail.bIsAiGenerated)
-	{
-		Root->SetBoolField(TEXT("aiGenerated"), true);
-	}
-
-	// No engineVersions field at all - see the header. An empty array would read as "supports
-	// nothing", which is a stronger claim than the route ever makes.
 	return SerializeObject(Root);
 }
 
@@ -980,6 +1094,12 @@ FString FabToolsetJson::SerializeOwnedListingPage(const FString& Query, const FF
 		Json->SetStringField(TEXT("title"), Owned.Title);
 		Json->SetStringField(TEXT("seller"), Owned.SellerName);
 		Json->SetStringField(TEXT("listingType"), Owned.ListingType);
+
+		// Left out rather than empty when there is none, as in a search result, so that no link is offered.
+		if (!Owned.FabUrl.IsEmpty())
+		{
+			Json->SetStringField(TEXT("fabUrl"), Owned.FabUrl);
+		}
 
 		// What the seller and license filters take, which the name and display text are not.
 		if (!Owned.SellerId.IsEmpty())
@@ -1015,6 +1135,42 @@ FString FabToolsetJson::SerializeOwnedListingPage(const FString& Query, const FF
 		else
 		{
 			Json->SetStringField(TEXT("notInstallableReason"), Installability.Reason);
+		}
+
+		Results.Add(MakeShared<FJsonValueObject>(Json));
+	}
+	Root->SetArrayField(TEXT("results"), Results);
+
+	if (Page.HasMore())
+	{
+		Root->SetStringField(TEXT("nextCursor"), Page.NextCursor);
+	}
+
+	return SerializeObject(Root);
+}
+
+FString FabToolsetJson::SerializeSellerPage(const FString& Query, const FFabSellerPage& Page)
+{
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("query"), Query);
+
+	TArray<TSharedPtr<FJsonValue>> Results;
+	Results.Reserve(Page.Sellers.Num());
+	for (const FFabSeller& Seller : Page.Sellers)
+	{
+		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Json->SetStringField(TEXT("sellerId"), Seller.SellerId);
+		Json->SetStringField(TEXT("sellerName"), Seller.SellerName);
+
+		// Omitted when Fab gives none, as fabUrl is, so that the agent gives no link rather than an empty one.
+		if (!Seller.TraderStatus.IsEmpty())
+		{
+			Json->SetStringField(TEXT("traderStatus"), Seller.TraderStatus);
+		}
+
+		if (!Seller.ProfileUrl.IsEmpty())
+		{
+			Json->SetStringField(TEXT("profileUrl"), Seller.ProfileUrl);
 		}
 
 		Results.Add(MakeShared<FJsonValueObject>(Json));

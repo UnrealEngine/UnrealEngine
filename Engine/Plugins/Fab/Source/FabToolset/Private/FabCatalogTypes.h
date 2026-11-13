@@ -12,13 +12,14 @@
 #include "Misc/Optional.h"
 
 /**
- * Types for the /p/agents API - catalog search, listing detail, library search and download-info.
+ * Types for the /p/agents API - catalog search, listing detail, library search, download-info and seller search.
  *
  * Everything is keyed on listing uids. A listing becomes an install through download-info, which
  * resolves one format of it - for the Unreal Engine format, one engine version and platform - to a
  * download, and reports the catalog item id and namespace alongside it.
  *
- * Everything is header-only, so FabToolset uses these types without Fab exporting them.
+ * FabToolset's own: FFabCatalogClient requests and parses these from Fab's agents API itself, so a
+ * new field needs no change to the Fab module's public headers.
  */
 
 /**
@@ -98,10 +99,11 @@ struct FFabCatalogThumbnail
 /**
  * What one asset format of a listing offers.
  *
- * The engine versions matter well beyond display: download-info takes one for the Unreal format,
- * and listing detail does not report them. Search and library search do. So a caller that intends to
- * install has to carry them forward from one of those, because a detail-only path cannot recover
- * them.
+ * The engine versions matter well beyond display: download-info takes one for the Unreal format.
+ * Search and library search report them, under each format's technicalSpecs. Listing detail reports
+ * them only where Fab's detail route carries technicalSpecs too, which older deployments do not - so a
+ * caller that intends to install carries them forward from a search, and treats their absence on a
+ * detail as unknown rather than as none.
  */
 struct FFabCatalogAssetFormat
 {
@@ -115,9 +117,18 @@ struct FFabCatalogAssetFormat
 	 * Engine versions this format supports, as reported: "UE_5.6".
 	 *
 	 * The Unreal Engine and MetaHuman formats only. Both build per engine version, and Fab reports
-	 * them under a key of their own for each; this holds whichever belongs to the format.
+	 * them under a key of their own for each; this holds whichever belongs to the format. Empty when
+	 * the response carries no technicalSpecs, which says nothing about what the format supports.
 	 */
 	TArray<FString> EngineVersions;
+
+	/**
+	 * The target platforms Fab lists for the Unreal Engine format, as reported: "Windows", "Mac".
+	 *
+	 * The Unreal Engine format only, for the same reason as EngineVersions: the key is that format's
+	 * own, and read for another it would tie an exchange file to platforms. Empty when Fab reports none.
+	 */
+	TArray<FString> TargetPlatforms;
 
 	/** asset_pack, complete_project, code_plugin or engine, as reported. Empty for non-Unreal formats. */
 	FString DistributionMethod;
@@ -241,9 +252,16 @@ struct FFabCatalogListing
 	/**
 	 * Whether this is a Quixel Megascans listing, whose materials are built only by the Megascans
 	 * import - see FFabAssetMetadata::IsQuixel. Fab reports no flag for it, so the parser derives it
-	 * from the seller's uid.
+	 * from the seller's sellerId or uid. Only Fab's word when bHasSellerIdentity is set; otherwise false
+	 * for want of knowing.
 	 */
 	bool bIsQuixel = false;
+
+	/**
+	 * Whether the answer named the seller's sellerId or uid, so that bIsQuixel says what Fab reported
+	 * rather than nothing. False when the seller, or both of its ids, was missing or null.
+	 */
+	bool bHasSellerIdentity = false;
 
 	double AverageRating = 0.0;
 	int32 RatingCount = 0;
@@ -271,9 +289,9 @@ struct FFabCatalogPage
 /**
  * Filters for a catalog search.
  *
- * Only the subset a caller in the editor has any use for: the library search's filters, plus free.
- * The endpoint accepts a great many more - tags, engine versions, ratings, polygon counts - which
- * nothing here asks for.
+ * Only the subset a caller in the editor has any use for: the library search's filters, plus free
+ * and a minimum rating. The endpoint accepts a great many more - tags, engine versions, polygon
+ * counts - which nothing here asks for.
  */
 struct FFabCatalogSearchFilter
 {
@@ -296,7 +314,7 @@ struct FFabCatalogSearchFilter
 
 	/**
 	 * As FFabOwnedListingFilter takes them, each empty for no restriction. The endpoint rejects a
-	 * listing type, category or license it does not know, naming the field. An unknown seller
+	 * listing type, category, tag or license it does not know, naming the field. An unknown seller
 	 * matches nothing.
 	 */
 	TArray<FString> ListingTypes;
@@ -308,11 +326,54 @@ struct FFabCatalogSearchFilter
 
 	TArray<FString> Licenses;
 
+	/** Tag slugs, each of which a result must carry, as FFabOwnedListingFilter::Tags. */
+	TArray<FString> Tags;
+
 	/** Results to return. The endpoint caps this at 24. 0 means the client's default. */
 	int32 MaxResults = 0;
 
 	/** Opaque cursor from a previous page. */
 	FString Cursor;
+
+	/**
+	 * Only listings whose average rating is at least this many stars, as min_average_rating takes it:
+	 * a whole number from 1 to 5. 0, the default, applies no rating filter. Sent as given; the endpoint
+	 * rejects a value it does not take.
+	 */
+	int32 MinAverageRating = 0;
+};
+
+/**
+ * Why a catalog request failed, where a caller acts on the difference.
+ *
+ * The message passed beside it is still what to show. This is for a caller that has to decide what to
+ * do next, so that it decides on a value the client set rather than on the wording of a message.
+ */
+enum class EFabCatalogFailure : uint8
+{
+	/** The request succeeded. */
+	None,
+
+	/**
+	 * Any failure without a kind of its own below: no connection, a timeout, a server error,
+	 * throttling, a token Fab refused, or a response that could not be read.
+	 */
+	Other,
+
+	/**
+	 * Fab switched the route off on purpose ({"code": "endpoint_disabled"}). A retry gets the same
+	 * answer, and it says nothing about the listing.
+	 */
+	EndpointDisabled,
+
+	/**
+	 * 404: no such listing, or one that is not publicly visible - which a listing its owner can still
+	 * download may be.
+	 */
+	NotFound,
+
+	/** 403 refusing mature (18+) content to this caller: signed out, or an age rating restriction. */
+	MatureContentHidden,
 };
 
 /** Full detail for one listing. */
@@ -342,6 +403,9 @@ struct FFabListingDetail
 	/** See FFabCatalogListing::bIsQuixel. */
 	bool bIsQuixel = false;
 
+	/** See FFabCatalogListing::bHasSellerIdentity. */
+	bool bHasSellerIdentity = false;
+
 	/**
 	 * Whether a priced license is discounted to nothing for now, as Fab's limited-time free program
 	 * does, and when the offer ends, as Fab reports it. Only detail can say: search reports that a
@@ -365,13 +429,26 @@ struct FFabListingDetail
 	TArray<FFabCatalogThumbnail> Thumbnails;
 
 	/**
-	 * Format codes only.
-	 *
-	 * Detail reports which formats exist but not what they support - no engine versions, no
-	 * platforms, no distribution method. Search reports all three. A caller that needs them must
-	 * keep them from the search hit rather than expect to read them back here.
+	 * Format codes only, as AssetFormats lists them. Kept for callers written before AssetFormats.
 	 */
 	TArray<FString> AssetFormatCodes;
+
+	/**
+	 * Each format, with what Fab reports it supports: engine versions, target platforms and the Unreal
+	 * format's distribution method, from its technicalSpecs.
+	 *
+	 * Older deployments of the detail route report which formats exist but not what they support, and
+	 * leave those empty. Empty there means unreported, not unsupported: a caller that needs them keeps
+	 * them from the search hit when this route has none.
+	 */
+	TArray<FFabCatalogAssetFormat> AssetFormats;
+
+	/**
+	 * Why the lookup failed, passed in place of a detail beside the failure's message. None on success.
+	 *
+	 * A detail that failed has nothing else set, so this is the only field worth reading on one.
+	 */
+	EFabCatalogFailure Failure = EFabCatalogFailure::None;
 };
 
 /**
@@ -389,6 +466,9 @@ struct FFabOwnedListing
 	FString ListingType;
 	FString SellerName;
 
+	/** The listing's page on Fab. Empty for an entry Fab gives none, as for one not acquired as a listing. */
+	FString FabUrl;
+
 	/** The seller's id. The library search's seller filters take this, not SellerName. */
 	FString SellerId;
 
@@ -397,6 +477,9 @@ struct FFabOwnedListing
 
 	/** See FFabCatalogListing::bIsQuixel. */
 	bool bIsQuixel = false;
+
+	/** See FFabCatalogListing::bHasSellerIdentity. */
+	bool bHasSellerIdentity = false;
 
 	/** How it was acquired, as reported. */
 	FString Source;
@@ -443,7 +526,7 @@ struct FFabOwnedListingFilter
 
 	/**
 	 * The rest of the website library's filters, each empty for no restriction. The endpoint rejects
-	 * a listing type or category it does not know, naming the field. An unknown license or seller
+	 * a listing type, category or tag it does not know, naming the field. An unknown license or seller
 	 * matches nothing.
 	 */
 	TArray<FString> ListingTypes;
@@ -455,8 +538,56 @@ struct FFabOwnedListingFilter
 
 	TArray<FString> Licenses;
 
+	/**
+	 * Tag slugs, each of which a result must carry. The website's style and technical-feature filters
+	 * are tags as well: the endpoint merges them into this one.
+	 */
+	TArray<FString> Tags;
+
+	/** Only entitlements added to the library on or after this day, as YYYY-MM-DD. Empty for no limit. */
+	FString AddedSince;
+
+	/** As FFabCatalogSearchFilter::MinAverageRating: a whole number from 1 to 5, or 0 for no rating filter. */
+	int32 MinAverageRating = 0;
+
 	/** Sort order, as the endpoint names them. Empty uses the endpoint's own default. */
 	FString SortBy;
+
+	/** Results to return. The endpoint caps this at 24. 0 means the client's default. */
+	int32 MaxResults = 0;
+
+	FString Cursor;
+};
+
+/** A Fab seller, as seller search returns it. Public profile fields only. */
+struct FFabSeller
+{
+	/** What the catalog and library searches' seller filters take. */
+	FString SellerId;
+
+	FString SellerName;
+
+	/** As the seller's Fab profile shows it: trader, non-trader or undeclared, as reported. */
+	FString TraderStatus;
+
+	/** The seller's page on Fab. */
+	FString ProfileUrl;
+};
+
+/** A page of sellers. See FFabCatalogPage for the cursor. */
+struct FFabSellerPage
+{
+	TArray<FFabSeller> Sellers;
+	FString NextCursor;
+
+	bool HasMore() const { return !NextCursor.IsEmpty(); }
+};
+
+/** What a seller search asks for. */
+struct FFabSellerSearchFilter
+{
+	/** A seller's name or part of it. The endpoint takes 3 to 250 characters, and rejects anything else. */
+	FString Query;
 
 	/** Results to return. The endpoint caps this at 24. 0 means the client's default. */
 	int32 MaxResults = 0;
@@ -528,7 +659,7 @@ struct FFabResolvedDownload
  * What download-info resolved one format of a listing to.
  *
  * ItemId and Namespace name the catalog item behind the listing. An install keys on the listing uid
- * rather than on ItemId, as the Fab tab does - see IFabModule::GetDownloadInfo.
+ * rather than on ItemId, as the Fab tab does - see FFabCatalogClient::GetDownloadInfo.
  */
 struct FFabDownloadInfo
 {
@@ -562,3 +693,4 @@ DECLARE_DELEGATE_ThreeParams(FFabCatalogSearchDelegate, bool /*bOk*/, const FFab
 DECLARE_DELEGATE_ThreeParams(FFabListingDetailDelegate, bool /*bOk*/, const FFabListingDetail& /*Detail*/, const FString& /*Error*/);
 DECLARE_DELEGATE_ThreeParams(FFabOwnedListingDelegate, bool /*bOk*/, const FFabOwnedListingPage& /*Page*/, const FString& /*Error*/);
 DECLARE_DELEGATE_ThreeParams(FFabDownloadInfoDelegate, bool /*bOk*/, const FFabDownloadInfo& /*Info*/, const FString& /*Error*/);
+DECLARE_DELEGATE_ThreeParams(FFabSellerSearchDelegate, bool /*bOk*/, const FFabSellerPage& /*Page*/, const FString& /*Error*/);

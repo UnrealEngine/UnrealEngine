@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 
 #include "FabCatalogTypes.h"
 
@@ -42,6 +43,38 @@ namespace FabToolsetJson
 	 */
 	bool IsSafeIdentifier(const FString& Id);
 
+	/**
+	 * Whether a caller's date is a calendar day written YYYY-MM-DD.
+	 *
+	 * Checked rather than forwarded: the library route parses dates leniently, so "03/04/2026" would come
+	 * back filtered by a day the user may not have meant, with nothing to say so.
+	 */
+	bool IsIsoDate(const FString& Date);
+
+	/**
+	 * A caller-supplied title, as it may appear in the editor's download notification.
+	 *
+	 * The title reaches these tools from the model rather than from Fab: the download response
+	 * carries no name, so the only copy of it is the one a search result returned. It is a
+	 * display string and not an identifier, so spaces and punctuation pass where IsSafeIdentifier
+	 * would reject them - but it is bounded in length and stripped of control characters, because
+	 * the editor renders it in a notification sized for a name. The Interchange import also names its
+	 * folder under /Game/Fab after it, through FAssetUtils::SanitizeFolderName, which replaces every
+	 * path and object-path character - so the title cannot reach outside that folder either.
+	 *
+	 * @param Fallback returned when nothing usable survives. Pass the listing id.
+	 */
+	FString SanitizeDisplayTitle(const FString& Title, const FString& Fallback);
+
+	/**
+	 * Whether install_fab_listing installs a format: unreal-engine, glb, gltf, fbx, converted-files or
+	 * metahuman.
+	 *
+	 * The set is what FabAssetInstaller has a workflow for. Every other format a listing can carry -
+	 * unity, usd, blender and the rest - downloads as files the editor has no import route for.
+	 */
+	bool IsInstallableFormat(const FString& AssetFormat);
+
 	/** Which install a distribution method starts, and whether it is one these tools can start. */
 	enum class EFabInstallKind : uint8
 	{
@@ -76,43 +109,6 @@ namespace FabToolsetJson
 	EFabInstallKind GetInstallKind(const FString& DistributionMethod);
 
 	/**
-	 * A caller-supplied title, as it may appear in the editor's download notification.
-	 *
-	 * The title reaches these tools from the model rather than from Fab: the download response
-	 * carries no name, so the only copy of it is the one a search result returned. It is a
-	 * display string and not an identifier, so spaces and punctuation pass where IsSafeIdentifier
-	 * would reject them - but it is bounded in length and stripped of control characters, because
-	 * the editor renders it in a notification sized for a name. The Interchange import also names its
-	 * folder under /Game/Fab after it, through FAssetUtils::SanitizeFolderName, which replaces every
-	 * path and object-path character - so the title cannot reach outside that folder either.
-	 *
-	 * @param Fallback returned when nothing usable survives. Pass the listing id.
-	 */
-	FString SanitizeDisplayTitle(const FString& Title, const FString& Fallback);
-
-	/**
-	 * Whether install_fab_listing installs a format: unreal-engine, glb, gltf, fbx, converted-files or
-	 * metahuman.
-	 *
-	 * The set is what FabAssetInstaller has a workflow for. Every other format a listing can carry -
-	 * unity, usd, blender and the rest - downloads as files the editor has no import route for.
-	 */
-	bool IsInstallableFormat(const FString& AssetFormat);
-
-	/** The formats IsInstallableFormat accepts, which the search tools ask for when the caller names none. */
-	const TArray<FString>& GetInstallableFormats();
-
-	/**
-	 * The format codes a search asks Fab for, from a caller's comma-separated AssetFormats, or false,
-	 * with OutFormats empty, when one of them is not a format Fab recognises.
-	 *
-	 * Every format install_fab_listing installs when the caller names none: the rest download as files
-	 * this editor cannot import. glb and gltf each bring converted-files with them. The search routes
-	 * match a listing that has any of the codes.
-	 */
-	bool ResolveAssetFormatFilter(const FString& AssetFormats, TArray<FString>& OutFormats);
-
-	/**
 	 * The FFabAssetMetadata::AssetType that routes one downloaded file of a non-Unreal format to its
 	 * import workflow, or empty when the editor does not import that file.
 	 *
@@ -123,6 +119,24 @@ namespace FabToolsetJson
 	 * workflow unpacks before looking for the model inside.
 	 */
 	FString GetImportAssetType(const FString& AssetFormat, const FString& FileName);
+
+	/**
+	 * The formats IsInstallableFormat accepts, which search_fab_listings asks for when the caller names none.
+	 * In order of preference, which GetInstallOptions sorts its options by: fbx comes after every format but
+	 * converted-files and metahuman.
+	 */
+	const TArray<FString>& GetInstallableFormats();
+
+	/**
+	 * The format codes a search asks Fab for, from a caller's comma-separated AssetFormats, or false,
+	 * with OutFormats empty, when one of them is not a format Fab recognises.
+	 *
+	 * Empty when the caller names none, and each tool decides what that means: search_fab_listings asks
+	 * for GetInstallableFormats, because the rest download as files this editor cannot import, and
+	 * search_fab_my_library for every format the user owns. glb and gltf each bring converted-files with
+	 * them. The search routes match a listing that has any of the codes.
+	 */
+	bool ResolveAssetFormatFilter(const FString& AssetFormats, TArray<FString>& OutFormats);
 
 	/** One way install_fab_listing can install a listing: the arguments it takes besides listingId and title. */
 	struct FInstallOption
@@ -137,7 +151,8 @@ namespace FabToolsetJson
 	};
 
 	/**
-	 * The formats of a listing this editor can install, with what install_fab_listing needs for each.
+	 * The formats of a listing this editor can install, with what install_fab_listing needs for each, in
+	 * the order of GetInstallableFormats rather than Fab's.
 	 *
 	 * Ownership is not considered - see GetInstallability for that. The Unreal format is offered only
 	 * with a distribution method this editor installs and a build it can load, and MetaHuman only with
@@ -179,6 +194,32 @@ namespace FabToolsetJson
 	FInstallability GetInstallability(const FFabOwnedListing& Owned, const FFabEngineVersion& RunningEngine);
 
 	/**
+	 * How install_fab_listing routes a gltf archive once listing detail has answered, or failed to: true
+	 * with bOutIsQuixel set, or false with OutError, phrased for the caller, when it must not be installed.
+	 *
+	 * Only a gltf zip reaches the Megascans import, and only Fab's own answers say whether a listing is
+	 * Megascans. A wrong guess either way imports it wrongly, so nothing is ever decided by guessing:
+	 * - Detail answered and named the seller: its seller decides.
+	 * - Detail answered without naming the seller, or refused the listing itself - not found, as a listing
+	 *   no longer public is, or mature content hidden from this account: KnownQuixel decides, when an
+	 *   earlier answer from Fab in this session and environment named the seller - see
+	 *   FFabCatalogClient::FindKnownQuixelListing. Neither a 404 nor a detail without a seller proves anything, so
+	 *   without one the install fails and says why, rather than taking the generic import.
+	 * - Fab switched the route off: fails, and says so on its own, so that it is not mistaken for a
+	 *   retryable failure or for a missing listing.
+	 * - Any other failure says nothing about the listing: fails, with its cause.
+	 *
+	 * Decided on Detail.Failure, which the client sets, rather than on DetailError's wording.
+	 */
+	bool ResolveGltfArchiveRoute(
+		bool bDetailOk,
+		const FFabListingDetail& Detail,
+		const FString& DetailError,
+		const TOptional<bool>& KnownQuixel,
+		bool& bOutIsQuixel,
+		FString& OutError);
+
+	/**
 	 * An install_fab_listing result. Reports a started download, never a finished install.
 	 *
 	 * Title is echoed back rather than taken on trust: it arrives from the caller, and
@@ -213,6 +254,18 @@ namespace FabToolsetJson
 	FString SerializeInstallAlreadyRunning(const FString& ListingId, const FString& AssetFormat, const FString& Title);
 
 	/**
+	 * Whether every file carries a fileId that a "choose-file" result can be answered with: present,
+	 * accepted by IsSafeIdentifier, and different from every other file's.
+	 *
+	 * Fab does not promise an artifactId on each file. Without this check the caller would be offered
+	 * a choice it cannot make: install_fab_listing rejects an unsafe fileId, and an empty or repeated
+	 * one cannot pick out a single file, so every answer leads back to the same choice.
+	 *
+	 * Compared without case, as install_fab_listing matches a fileId.
+	 */
+	bool HasDistinctFileIds(const TArray<FFabResolvedDownload>& Files);
+
+	/**
 	 * An install_fab_listing result for a format that resolved to several files the editor can import.
 	 *
 	 * Nothing is started. The files differ in ways download-info does not describe - quality tiers,
@@ -229,18 +282,6 @@ namespace FabToolsetJson
 		const FString& AssetFormat,
 		const FString& Title,
 		const TArray<FFabResolvedDownload>& Files);
-
-	/**
-	 * Whether every file carries a fileId that a "choose-file" result can be answered with: present,
-	 * accepted by IsSafeIdentifier, and different from every other file's.
-	 *
-	 * Fab does not promise an artifactId on each file. Without this check the caller would be offered
-	 * a choice it cannot make: install_fab_listing rejects an unsafe fileId, and an empty or repeated
-	 * one cannot pick out a single file, so every answer leads back to the same choice.
-	 *
-	 * Compared without case, as install_fab_listing matches a fileId.
-	 */
-	bool HasDistinctFileIds(const TArray<FFabResolvedDownload>& Files);
 
 	/** A fab_sign_in result. Reports an opened browser, never a signed-in user. */
 	FString SerializeSignInStarted();
@@ -261,8 +302,10 @@ namespace FabToolsetJson
 	 * words of marketing copy, and all of it would stay in the agent's context for the rest of the
 	 * conversation to answer a question a paragraph settles.
 	 *
-	 * Carries no engineVersions: the detail route does not report them. The field is omitted rather
-	 * than emitted empty, so that it cannot be read as "supports no engine version".
+	 * assetFormats lists the format codes, as it always has. engineVersions, targetPlatforms and
+	 * distributionMethod describe the Unreal format, as in a search result, and only when the detail
+	 * route reported them: each is omitted rather than emitted empty, so that an older deployment that
+	 * reports none cannot be read as "supports no engine version" or "no platform".
 	 */
 	FString SerializeListingDetail(const FFabListingDetail& Detail);
 
@@ -271,7 +314,11 @@ namespace FabToolsetJson
 	 *
 	 * Every result is marked owned, which is the one thing this route knows that the listing search
 	 * does not, and carries its GetInstallability verdict: installOptions when it installs,
-	 * notInstallableReason when it does not.
+	 * notInstallableReason when it does not. fabUrl is the listing's page whenever the parser has one -
+	 * see FFabOwnedListing::FabUrl - and omitted otherwise.
 	 */
 	FString SerializeOwnedListingPage(const FString& Query, const FFabOwnedListingPage& Page, const FFabEngineVersion& RunningEngine);
+
+	/** A search_fab_sellers result: { query, results: [{ sellerId, sellerName, traderStatus, profileUrl }], nextCursor }. */
+	FString SerializeSellerPage(const FString& Query, const FFabSellerPage& Page);
 }
