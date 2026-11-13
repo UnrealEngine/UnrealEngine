@@ -79,6 +79,8 @@ private:
 	};
 
 	bool IsPacketWindowFull() const;
+	/** Whether the packet the connection has not sent yet already holds a bunch of this channel. */
+	bool HasWrittenToOpenPacket() const;
 	void DiscardAllRecords();
 
 	void SendOpenBunch();

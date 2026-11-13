@@ -367,7 +367,8 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	UE::Net::FScopedNetStatsContext ScopedNetStatsContext(RepSystem);
 
 	// Currently we want to use a full bunch so we flush if we have to
-	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS;
+	// The connection acks a packet once per channel, so a bunch an earlier write left in the open packet needs a flush even when it is smaller than a packet header.
+	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS || HasWrittenToOpenPacket();
 
 	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, bIndependentPackets, MaxBunchBits, MaxBytes, &ScopedNetStatsContext]() -> UDataStream::EWriteResult
 	{
@@ -376,6 +377,11 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 			IRIS_PROFILER_SCOPE(UDataStreamChannel_PreSendBunchAndFlushNet);
 			Connection->FlushNet();
 			bNeedsPreSendFlush = false;
+
+			if (IsPacketWindowFull())
+			{
+				return UDataStream::EWriteResult::NoData;
+			}
 		}
 
 		// Make sure that packet header is written first to ensure that trace data is updated correctly
@@ -481,6 +487,8 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		ChannelRecord.Record = Record;
 		ChannelRecord.PacketId = PacketIds.First;
 
+		ensureMsgf(WriteRecords.IsEmpty() || WriteRecords.PeekAtOffset(WriteRecords.Count() - 1).PacketId != ChannelRecord.PacketId, TEXT("Two bunches of the data stream channel in packet %u, it will be acked once."), ChannelRecord.PacketId);
+
 		WriteRecords.Enqueue(ChannelRecord);
 
 		// If we are allowed to write more data, we need to flush
@@ -578,6 +586,11 @@ void UDataStreamChannel::ReceivedNak(int32 PacketId)
 		WriteRecords.Pop();
 	}
 
+}
+
+bool UDataStreamChannel::HasWrittenToOpenPacket() const
+{
+	return !WriteRecords.IsEmpty() && Connection->SendBuffer.GetNumBits() > 0 && WriteRecords.PeekAtOffset(WriteRecords.Count() - 1).PacketId == static_cast<uint32>(Connection->OutPacketId);
 }
 
 // Some DataStreams require perfect acking. If the ack sequence window is full we would get NAKs for packets thay may have been received.
