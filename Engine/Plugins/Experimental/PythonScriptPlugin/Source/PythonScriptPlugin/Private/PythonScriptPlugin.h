@@ -383,6 +383,17 @@ private:
 	 */
 	static bool IsStartupScriptPermitted(const FString& InFilenamePath, const FPathPermissionList& InPermissionList);
 
+	/** Test a package path that a Python file has already been attributed to (eg, "/MyPlugin/Python/my_script") against the supplied Python allow paths. */
+	static bool IsStartupScriptPackagePathPermitted(const FString& InPackagePath, const FPathPermissionList& InPermissionList);
+
+	/**
+	 * Test whether a Python file may be run explicitly (eg, "py <file>"). A file under a content root's Python folder, or under an
+	 * additional path registered with a mount point root, is Python content and needs the same permission as its start-up scripts,
+	 * including the RegisterPythonContentAllowAllOverride override; any other file is unrestricted. Additional paths can only be
+	 * consulted on the game thread, so elsewhere a file is attributed by its mount alone. Always true outside restrictive editor mode.
+	 */
+	bool IsPythonFileRunPermitted(const FString& InFilenamePath) const;
+
 	/**
 	 * Reconcile path admission and loaded content against the current effective permission set.
 	 * Uses UnloadPythonContentModulesToPending to include dependents and restore only surviving original producers.
@@ -496,6 +507,18 @@ private:
 	void OnUnloadPackages(const TSet<UPackage*> PackagesToUnload);
 
 	void PopulatePythonFileContextMenu(UToolMenu* InMenu);
+
+	/**
+	 * Run a Python file on behalf of the Content Browser, applying the same restrictive mode permissions as the start-up scripts of
+	 * Python content, since the file is run by absolute path and would otherwise bypass them.
+	 */
+	void RunContentBrowserPythonFile(const FName InFilePath, const FString& InFilename);
+
+	/** Add or remove the Python file mount of a content root (eg, "/MyPlugin"), so that it only exists while its Python folder exists on disk. */
+	void SyncPythonFileMount(FStringView InRootPath);
+
+	/** Register or unregister the content modules (and sync any Content Browser file mounts) of content roots whose top-level Python folder was just added or removed. */
+	void OnAssetRegistryPathsChanged(TConstArrayView<FStringView> InPaths);
 
 	TStrongObjectPtr<UContentBrowserFileDataSource> PythonFileDataSource;
 #endif	// WITH_EDITOR

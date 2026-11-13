@@ -21,7 +21,7 @@
 #include "EngineAnalytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
 #include "Interfaces/IPluginManager.h"
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Logging/MessageLog.h"
 #include "Modules/ModuleManager.h"
@@ -84,6 +84,8 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserFileDataCore.h"
 #include "ContentBrowserFileDataSource.h"
+#include "PythonScriptContentBrowserHooks.h"
+#include "UObject/StructOnScope.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Misc/FeedbackContext.h"
 #include "IPipInstall.h"
@@ -134,6 +136,28 @@ static FAutoConsoleVariableRef CVarIsPythonInRestrictiveMode(TEXT("Engine.Python
 
 static bool bIsEnabledByDefault = true;
 static FAutoConsoleVariableRef CVarIsPythonEnabledByDefault(TEXT("Engine.Python.IsEnabledByDefault"), bIsEnabledByDefault, TEXT("True if Python is enabled by default (after checking any command line overrides), or False if it should be considered disabled. This must be set prior to OnPostEngineInit."));
+
+static bool bIsContentBrowserIntegrationEnabledByDefault = false;
+static FAutoConsoleVariableRef CVarIsContentBrowserIntegrationEnabledByDefault(TEXT("Engine.Python.IsContentBrowserIntegrationEnabledByDefault"), bIsContentBrowserIntegrationEnabledByDefault, TEXT("True if Python scripts are available in the Content Browser by default, unless overridden by PythonScriptPluginUserSettings. This must be set before Python is initialized."));
+
+#if WITH_EDITOR
+bool IsContentBrowserIntegrationEnabled()
+{
+	switch (GetDefault<UPythonScriptPluginUserSettings>()->EnableContentBrowserIntegrationOverride)
+	{
+		case EPythonContentBrowserIntegrationOverrideState::Enable:
+			return true;
+
+		case EPythonContentBrowserIntegrationOverrideState::Disable:
+			return false;
+
+		default:
+			break;
+	}
+
+	return bIsContentBrowserIntegrationEnabledByDefault;
+}
+#endif	// WITH_EDITOR
 
 bool IsPythonEnabled()
 {
@@ -1635,9 +1659,9 @@ bool FPythonScriptPlugin::InitializePython()
 		FPackageName::OnMountPointDismounted().AddRaw(this, &FPythonScriptPlugin::OnMountPointDismounted);
 		FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FPythonScriptPlugin::OnAssetReload);
 
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FPythonScriptPlugin::OnAssetRenamed);
-		AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FPythonScriptPlugin::OnAssetRemoved);
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.OnAssetRenamed().AddRaw(this, &FPythonScriptPlugin::OnAssetRenamed);
+		AssetRegistry.OnAssetRemoved().AddRaw(this, &FPythonScriptPlugin::OnAssetRemoved);
 
 #if WITH_EDITOR
 		if (GEditor)
@@ -1785,13 +1809,23 @@ bool FPythonScriptPlugin::InitializePython()
 
 #if WITH_EDITOR
 	// Initialize the Content Browser integration
-	if (GIsEditor && !IsRunningCommandlet() && GetDefault<UPythonScriptPluginUserSettings>()->bEnableContentBrowserIntegration)
+	if (GIsEditor && !IsRunningCommandlet() && UE::Python::Private::IsContentBrowserIntegrationEnabled())
 	{
 		ContentBrowserFileData::FFileConfigData PythonFileConfig;
 		{
 			auto PyItemPreview = [this](const FName InFilePath, const FString& InFilename)
 			{
-				ExecPythonCommand(*InFilename);
+				RunContentBrowserPythonFile(InFilePath, InFilename);
+				return true;
+			};
+
+			auto PyItemCreate = [](const FName InFilePath, const FString& InFilename, const FStructOnScope& /*InCreationConfig*/)
+			{
+				if (!FFileHelper::SaveStringToFile(TEXT(""), *InFilename))
+				{
+					return false;
+				}
+				PythonScriptContentBrowserHooks::OnPythonFileCreated().Broadcast(InFilePath, InFilename);
 				return true;
 			};
 
@@ -1811,18 +1845,19 @@ bool FPythonScriptPlugin::InitializePython()
 			PyFileActions.PassesFilter.BindStatic(&ContentBrowserFileData::FDefaultFileActions::ItemPassesFilter, true);
 			PyFileActions.GetAttribute.BindStatic(&ContentBrowserFileData::FDefaultFileActions::GetItemAttribute);
 			PyFileActions.Preview.BindLambda(PyItemPreview);
+			PyFileActions.Create.BindLambda(PyItemCreate);
 			PythonFileConfig.RegisterFileActions(PyFileActions);
 		}
 
 		PythonFileDataSource.Reset(NewObject<UContentBrowserFileDataSource>(GetTransientPackage(), "PythonData"));
 		PythonFileDataSource->Initialize(PythonFileConfig);
 
+		// Only content roots that have a Python folder get a file mount; folders created or removed later are tracked through the asset registry (see below)
 		TArray<FString> RootPaths;
 		FPackageName::QueryRootContentPaths(RootPaths);
 		for (const FString& RootPath : RootPaths)
 		{
-			const FString RootFilesystemPath = FPackageName::LongPackageNameToFilename(RootPath);
-			PythonFileDataSource->AddFileMount(*(RootPath / TEXT("Python")), RootFilesystemPath / TEXT("Python"));
+			SyncPythonFileMount(RootPath);
 		}
 
 		{
@@ -1831,6 +1866,16 @@ bool FPythonScriptPlugin::InitializePython()
 			{
 				Menu->AddDynamicSection(TEXT("DynamicSection_PythonScriptPlugin"), FNewToolMenuDelegate::CreateRaw(this, &FPythonScriptPlugin::PopulatePythonFileContextMenu));
 			}
+		}
+	}
+
+	// Python folders created or removed after their content root mounted still need their content modules (and any Content Browser file mounts) updated
+	if (GIsEditor)
+	{
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			AssetRegistry->OnPathsAdded().AddRaw(this, &FPythonScriptPlugin::OnAssetRegistryPathsChanged);
+			AssetRegistry->OnPathsRemoved().AddRaw(this, &FPythonScriptPlugin::OnAssetRegistryPathsChanged);
 		}
 	}
 #endif	// WITH_EDITOR
@@ -1878,6 +1923,11 @@ void FPythonScriptPlugin::ShutdownPython()
 #if WITH_EDITOR
 	// Remove the Content Browser integration
 	UToolMenus::UnregisterOwner(this);
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnPathsAdded().RemoveAll(this);
+		AssetRegistry->OnPathsRemoved().RemoveAll(this);
+	}
 	PythonFileDataSource.Reset();
 #endif	// WITH_EDITOR
 
@@ -1928,14 +1978,10 @@ void FPythonScriptPlugin::ShutdownPython()
 	PendingAdditionalPathPackagePurges.Reset();
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 
-	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
 	{
-		IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
-		if (AssetRegistry)
-		{
-			AssetRegistry->OnAssetRenamed().RemoveAll(this);
-			AssetRegistry->OnAssetRemoved().RemoveAll(this);
-		}
+		AssetRegistry->OnAssetRenamed().RemoveAll(this);
+		AssetRegistry->OnAssetRemoved().RemoveAll(this);
 	}
 
 #if WITH_EDITOR
@@ -2482,6 +2528,13 @@ bool FPythonScriptPlugin::RunFile(
 	};
 
 	const FString ResolvedFilePath = ResolveFilePath();
+	if (!IsPythonFileRunPermitted(ResolvedFilePath))
+	{
+		InOutPythonCommand.CommandResult = FString::Printf(TEXT("Cannot execute Python file '%s': Python content in this location is not allowed to run."), *ResolvedFilePath);
+		UE_LOGF(LogPython, Error, "%ls", *InOutPythonCommand.CommandResult);
+		return false;
+	}
+
 	{
 		FPyScopedGIL GIL;
 		if (!DeferredContentModuleUnloads.IsEmpty() || bProcessingDeferredContentModuleUnloads)
@@ -2690,9 +2743,14 @@ void FPythonScriptPlugin::OnMountPointDismounted(const TRefCountPtr<UE::PackageN
 	}
 
 #if WITH_EDITOR
+	// The content root is still resolvable while it dismounts, so remove its file mount directly rather than syncing it
 	if (PythonFileDataSource)
 	{
-		PythonFileDataSource->RemoveFileMount(*(AssetPath / TEXT("Python")));
+		const FName PythonMountPath(AssetPath / TEXT("Python"));
+		if (PythonFileDataSource->HasFileMount(PythonMountPath))
+		{
+			PythonFileDataSource->RemoveFileMount(PythonMountPath);
+		}
 	}
 #endif	// WITH_EDITOR
 }
@@ -2736,10 +2794,7 @@ void FPythonScriptPlugin::OnContentPathMounted(const FString& InAssetPath, const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::OnContentPathMounted)
 
 #if WITH_EDITOR
-	if (PythonFileDataSource)
-	{
-		PythonFileDataSource->AddFileMount(*(InAssetPath / TEXT("Python")), InFilesystemPath / TEXT("Python"));
-	}
+	SyncPythonFileMount(InAssetPath);
 #endif	// WITH_EDITOR
 
 	if (bIsShuttingDown || IsEngineExitRequested())
@@ -3433,6 +3488,9 @@ bool FPythonScriptPlugin::IsStartupScriptPermitted(const FString& InFilenamePath
 		return true;
 	}
 
+	// Python filenames can contain dots (eg, "my.tool.py") that are not valid in package names, but they must still be attributed
+	const FPackageName::EConvertFlags ConvertFlags = FPackageName::EConvertFlags::AllowDots;
+
 	// Temporary compatibility: dynamic-interpreter callers grant project access through asset-folder permissions.
 	// Boot-time interpreters require explicit Python grants instead.
 	if (UE::Python::Private::bIsPythonLifeCycleDynamic)
@@ -3440,24 +3498,88 @@ bool FPythonScriptPlugin::IsStartupScriptPermitted(const FString& InFilenamePath
 		FPathPermissionList LegacyPermissionList = InPermissionList;
 		LegacyPermissionList.Append(IAssetTools::Get().GetFolderPermissionList().Get());
 		FString PackagePath;
-		return FPackageName::TryConvertFilenameToLongPackageName(InFilenamePath, PackagePath)
+		return FPackageName::TryConvertFilenameToLongPackageName(InFilenamePath, PackagePath, nullptr, ConvertFlags)
 			&& LegacyPermissionList.PassesStartsWithFilter(PackagePath);
 	}
 
-	// An empty allow list would pass everything, which is the opposite of what restrictive mode with no grants means
-	if (!InPermissionList.HasAllowListEntries())
+	// Python grants use package paths. Additional paths registered with a mount point root are judged by that root, the same way their generated types are attributed.
+	// An unmapped absolute filename can come back as a "package name" that is just the filename without its extension, so require a mounted root.
+	FString PackagePath;
+	if (!FPackageName::TryConvertFilenameToLongPackageName(InFilenamePath, PackagePath, nullptr, ConvertFlags) || FPackageName::GetPackageMountPoint(PackagePath).IsNone())
 	{
-		return false;
+		PackagePath.Reset();
+		if (!FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(InFilenamePath, PackagePath))
+		{
+			return false;
+		}
+	}
+	return IsStartupScriptPackagePathPermitted(PackagePath, InPermissionList);
+#else	// WITH_EDITOR
+	return true;
+#endif	// WITH_EDITOR
+}
+
+bool FPythonScriptPlugin::IsStartupScriptPackagePathPermitted(const FString& InPackagePath, const FPathPermissionList& InPermissionList)
+{
+	// An empty allow list would pass everything, which is the opposite of what restrictive mode with no grants means
+	return InPermissionList.HasAllowListEntries() && InPermissionList.PassesStartsWithFilter(InPackagePath);
+}
+
+bool FPythonScriptPlugin::IsPythonFileRunPermitted(const FString& InFilenamePath) const
+{
+#if WITH_EDITOR
+	if (!StartupScriptAllowAllOwners.IsEmpty() || !UE::Python::Private::bIsPythonInRestrictiveMode)
+	{
+		return true;
 	}
 
-	// Python grants use package paths. Additional paths registered with a mount point root are judged by that
-	// root, the same way their generated types are attributed.
-	FString PackagePath;
-	if (!FPackageName::TryConvertFilenameToLongPackageName(InFilenamePath, PackagePath) && !FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(InFilenamePath, PackagePath))
+	// Collapse any ".." (eg, from a relative filename resolved against a sys.path entry), so that the file is attributed by where it really is
+	FString Filename = FPaths::ConvertRelativePathToFull(InFilenamePath);
+	FPaths::NormalizeFilename(Filename);
+
+	const TSharedPtr<IPlugin> PythonPlugin = IPluginManager::Get().FindPlugin("PythonScriptPlugin");
+	if (PythonPlugin && FPaths::IsUnderDirectory(Filename, PythonPlugin->GetContentDir() / TEXT("Python")))
 	{
-		return false;
+		return true;
 	}
-	return InPermissionList.PassesStartsWithFilter(PackagePath);
+
+	// Attribute the file the same way PyUtil::GetGeneratedTypeOuterAndName attributes the types it declares; only Python content is restricted
+	FString PackagePath;
+	// An unmapped absolute filename can come back as a "package name" that is just the filename without its extension, so require a mounted root.
+	// Python filenames can contain dots (eg, "my.tool.py") that are not valid in package names, but they must still be attributed.
+	if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackagePath, nullptr, FPackageName::EConvertFlags::AllowDots))
+	{
+		if (const FName MountPoint = FPackageName::GetPackageMountPoint(PackagePath, /*InWithoutSlashes*/false); !MountPoint.IsNone())
+		{
+			// Python content lives in a content root's top-level Python folder, eg "/MyPlugin/Python/my_script"; the root may span several path components
+			if (!FStringView(PackagePath).RightChop(MountPoint.GetStringLength()).StartsWith(TEXTVIEW("Python/"), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+		else
+		{
+			PackagePath.Reset();
+		}
+	}
+	if (PackagePath.IsEmpty())
+	{
+		// A file under an additional path registered with a mount point root belongs to that root, so it needs that root's permission.
+		// Those mappings can only be queried on the game thread, so a file run from another thread is attributed by its mount alone.
+		if (!IsInGameThread() || !FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(Filename, PackagePath))
+		{
+			return true;
+		}
+	}
+
+	// The legacy dynamic-lifecycle rules also consult the asset folder permissions
+	if (UE::Python::Private::bIsPythonLifeCycleDynamic)
+	{
+		return IsStartupScriptPermitted(Filename, BuildStartupScriptPermissionList());
+	}
+
+	// Check the attributed path directly, since converting the filename again could attribute it differently
+	return IsStartupScriptPackagePathPermitted(PackagePath, BuildStartupScriptPermissionList());
 #else	// WITH_EDITOR
 	return true;
 #endif	// WITH_EDITOR
@@ -4464,6 +4586,110 @@ void FPythonScriptPlugin::OnUnloadPackages(const TSet<UPackage*> PackagesToUnloa
 	}
 }
 
+void FPythonScriptPlugin::SyncPythonFileMount(FStringView InRootPath)
+{
+	if (!PythonFileDataSource)
+	{
+		return;
+	}
+
+	const FString MountPath = FString(InRootPath) / TEXT("Python");
+	const FName MountPathName(MountPath);
+
+	FString MountDiskPath;
+	const bool bPythonFolderExists = FPackageName::TryConvertLongPackageNameToFilename(MountPath, MountDiskPath)
+		&& IFileManager::Get().DirectoryExists(*MountDiskPath);
+
+	if (bPythonFolderExists == PythonFileDataSource->HasFileMount(MountPathName))
+	{
+		return;
+	}
+
+	if (bPythonFolderExists)
+	{
+		MountDiskPath.RemoveFromEnd(TEXT("/"));
+		PythonFileDataSource->AddFileMount(MountPathName, MountDiskPath);
+	}
+	else
+	{
+		PythonFileDataSource->RemoveFileMount(MountPathName);
+	}
+}
+
+void FPythonScriptPlugin::OnAssetRegistryPathsChanged(TConstArrayView<FStringView> InPaths)
+{
+	for (const FStringView Path : InPaths)
+	{
+		// Only a content root's top-level Python folder matters, eg "/MyPlugin/Python"; the root may span several path components
+		const FName MountPoint = FPackageName::GetPackageMountPoint(Path, /*InWithoutSlashes*/false);
+		if (MountPoint.IsNone() || !Path.RightChop(MountPoint.GetStringLength()).Equals(TEXTVIEW("Python"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+
+		FString RootPath = MountPoint.ToString();
+		RootPath.RemoveFromEnd(TEXT("/"));
+		SyncPythonFileMount(RootPath);
+
+		// Mounting the content root only registered a content module if its Python folder already existed at the time
+		const FString ContentModuleName = RootPath.RightChop(1);
+		FString RootDiskPath;
+		const bool bPythonFolderExists = FPackageName::TryConvertLongPackageNameToFilename(RootPath / TEXT(""), RootDiskPath)
+			&& IFileManager::Get().DirectoryExists(*(RootDiskPath / TEXT("Python")));
+		const bool bIsContentModuleRegistered = FindPythonContentModuleIndex(ContentModuleName) != INDEX_NONE;
+		if (bPythonFolderExists && !bIsContentModuleRegistered)
+		{
+			RegisterPythonContentModuleFromMountPoint(RootPath, RootDiskPath);
+		}
+		else if (!bPythonFolderExists && bIsContentModuleRegistered)
+		{
+			// Unregister it so that recreating the folder registers it afresh and runs its start-up script again
+			TArray<FString> PreviouslyRegisteredContentModuleNames;
+			for (const FPythonContentModule& ContentModule : PythonContentModules)
+			{
+				PreviouslyRegisteredContentModuleNames.Add(ContentModule.Info.Name);
+			}
+
+			UnloadPythonContentModules(MakeArrayView(&ContentModuleName, 1));
+
+			// Unloading also takes down the content modules whose generated classes depend on this one, so bring back those whose Python folders remain
+			for (const FString& PreviouslyRegisteredContentModuleName : PreviouslyRegisteredContentModuleNames)
+			{
+				FString DependentDiskPath;
+				if (PreviouslyRegisteredContentModuleName != ContentModuleName
+					&& FindPythonContentModuleIndex(PreviouslyRegisteredContentModuleName) == INDEX_NONE
+					&& FPackageName::TryConvertLongPackageNameToFilename(TEXT("/") + PreviouslyRegisteredContentModuleName / TEXT(""), DependentDiskPath)
+					&& IFileManager::Get().DirectoryExists(*(DependentDiskPath / TEXT("Python"))))
+				{
+					LoadPythonContentModule(PreviouslyRegisteredContentModuleName);
+				}
+			}
+		}
+	}
+}
+
+void FPythonScriptPlugin::RunContentBrowserPythonFile(const FName InFilePath, const FString& InFilename)
+{
+	// Listeners may grant permission in response (eg, by asking the user), so check only once they have run
+	PythonScriptContentBrowserHooks::OnPythonFileRun().Broadcast(InFilePath, InFilename);
+
+	// RunFile enforces this too; checking here as well lets the Content Browser tell the user why nothing ran
+	if (!IsPythonFileRunPermitted(InFilename))
+	{
+		const FText Message = FText::Format(LOCTEXT("ContentBrowserPythonFileNotPermitted", "'{0}' was not run because Python scripts in '{1}' are not allowed to run."),
+			FText::FromString(FPaths::GetCleanFilename(InFilename)), FText::FromName(InFilePath));
+		UE_LOGF(LogPython, Warning, "%ls", *Message.ToString());
+
+		FMessageLog MessageLog("EditorErrors");
+		MessageLog.SetCurrentPage(LOCTEXT("MessageLogPage", "Python"));
+		MessageLog.Warning(Message);
+		MessageLog.Notify(Message, EMessageSeverity::Warning, /*bForce*/true);
+		return;
+	}
+
+	ExecPythonCommand(*InFilename);
+}
+
 void FPythonScriptPlugin::PopulatePythonFileContextMenu(UToolMenu* InMenu)
 {
 	const UContentBrowserDataMenuContext_FileMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
@@ -4499,7 +4725,7 @@ void FPythonScriptPlugin::PopulatePythonFileContextMenu(UToolMenu* InMenu)
 			{
 				for (const TSharedRef<const FContentBrowserFileItemDataPayload>& SelectedPythonFile : SelectedPythonFiles)
 				{
-					ExecPythonCommand(*SelectedPythonFile->GetFilename());
+					RunContentBrowserPythonFile(SelectedPythonFile->GetInternalPath(), SelectedPythonFile->GetFilename());
 				}
 			});
 

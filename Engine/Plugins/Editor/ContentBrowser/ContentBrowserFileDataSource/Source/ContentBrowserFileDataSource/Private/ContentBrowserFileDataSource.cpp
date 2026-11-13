@@ -15,6 +15,8 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDataUtils.h"
 #include "AssetTypeActions_Base.h"
+#include "IAssetTools.h"
+#include "Misc/NamePermissionList.h"
 #include "ToolMenuSection.h"
 #include "SourceControlHelpers.h"
 
@@ -26,6 +28,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogContentBrowserFileDataSource, Warning, Warning);
 
 namespace ContentBrowserFileDataSource
 {
+	/**
+	 * Whether the editor's writable folder permissions allow new files and folders to be created in a folder.
+	 * The folder's on-disk read-only attribute is deliberately not consulted, as Windows doesn't use it to prevent creating files in a directory.
+	 */
+	bool CanCreateInFolder(const FName InInternalPath, FText* OutErrorMsg)
+	{
+		if (!IAssetTools::Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(InInternalPath))
+		{
+			ContentBrowserFileData::SetOptionalErrorMessage(OutErrorMsg, FText::Format(LOCTEXT("Error_FolderIsLocked", "Folder '{0}' is read only and its contents cannot be edited"), FText::FromName(InInternalPath)));
+			return false;
+		}
+
+		return true;
+	}
+
 	FStringView GetRootOfPath(FStringView InPath)
 	{
 		const TCHAR* DataPtr = InPath.GetData();
@@ -1049,7 +1066,8 @@ bool UContentBrowserFileDataSource::CanCreateFolder(const FName InPath, FText* O
 		}
 	}
 
-	return ContentBrowserFileData::CanModifyDirectory(InternalDiskPath, OutErrorMsg);
+	return ContentBrowserFileDataSource::CanCreateInFolder(InternalPath, OutErrorMsg)
+		&& ContentBrowserFileData::CanModifyDirectory(InternalDiskPath, OutErrorMsg);
 }
 
 bool UContentBrowserFileDataSource::CreateFolder(const FName InPath, const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter, FContentBrowserItemDataTemporaryContext& OutPendingItem)
@@ -2079,6 +2097,7 @@ void UContentBrowserFileDataSource::PopulateAddNewContextMenu(UToolMenu* InMenu)
 		IsKnownFileMount(FirstSelectedPath, &FirstSelectedDiskPath);
 
 		// Create
+		if (ContentBrowserFileDataSource::CanCreateInFolder(FirstSelectedPath, nullptr))
 		{
 			FToolMenuSection& Section = InMenu->AddSection("ContentBrowserCreateFile", LOCTEXT("CreateFileMenuHeading", "Create File"));
 
@@ -2112,6 +2131,12 @@ void UContentBrowserFileDataSource::PopulateAddNewContextMenu(UToolMenu* InMenu)
 void UContentBrowserFileDataSource::OnNewFileRequested(const FName InDestFolderPath, const FString InDestFolder, TSharedRef<const ContentBrowserFileData::FFileActions> InFileActions, UContentBrowserDataMenuContext_AddNewMenu::FOnBeginItemCreation InOnBeginItemCreation)
 {
 	if (!ensure(InOnBeginItemCreation.IsBound()))
+	{
+		return;
+	}
+
+	// The menu only offers this for creatable folders, but the permissions can change while it is open
+	if (!ContentBrowserFileDataSource::CanCreateInFolder(InDestFolderPath, nullptr))
 	{
 		return;
 	}
