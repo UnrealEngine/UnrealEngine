@@ -2658,11 +2658,12 @@ void FAsyncPoseSearchDatabasesManagement::OnAssetsPreDelete(TArray<UObject*> con
 			// Database can be null if the task was Cancelled/Ended/Failed and Database was already garbage collected, but Tick hasn't been called yet to remove the task
 			if (const UPoseSearchDatabase* Database = TaskPtr->GetDatabase())
 			{
-				MappedAsyncCacheTasks.Add(Database).Add(AsyncCacheTask);
+				MappedAsyncCacheTasks.FindOrAdd(Database).Add(AsyncCacheTask);
 
+				// several databases share the outer when they are nested in the same chooser: TMap::Add would replace their array with each of them
 				if (const UObject* NonPackageOuter = GetNonPackageOuter(Database))
 				{
-					MappedAsyncCacheTasks.Add(NonPackageOuter).Add(AsyncCacheTask);
+					MappedAsyncCacheTasks.FindOrAdd(NonPackageOuter).Add(AsyncCacheTask);
 				}
 			}
 		}
