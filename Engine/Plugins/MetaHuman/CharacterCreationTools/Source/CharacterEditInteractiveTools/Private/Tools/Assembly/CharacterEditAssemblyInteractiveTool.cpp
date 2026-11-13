@@ -180,6 +180,23 @@ void UCharacterEditAssemblyInteractiveTool::Setup()
 	AddToolPropertySource(Properties);
 
 	RefreshPropertiesFromHost();
+
+	// The host's selection can change under the panel: re-seeded from the asset, or restored by undo. Only a changed
+	// selection refreshes it, since the host also notifies as a run starts and ends, and a refresh rebuilds the details
+	// rows, losing a field the user is typing in.
+	if (IsValid(HostTool))
+	{
+		HostTool->OnChanged.AddWeakLambda(this, [this]()
+		{
+			if (IsValid(Properties) && IsValid(HostTool)
+				&& (Properties->PipelineClass != HostTool->AssemblyState.SelectedPipelineClass
+					|| Properties->Appearance != HostTool->AssemblyState.AppearanceName
+					|| Properties->Pipeline != HostTool->GetSelectedPipelineInstance()))
+			{
+				RefreshPropertiesFromHost();
+			}
+		});
+	}
 }
 
 void UCharacterEditAssemblyInteractiveTool::RefreshPropertiesFromHost()
@@ -338,6 +355,10 @@ void UCharacterEditAssemblyInteractiveTool::Shutdown(EToolShutdownType ShutdownT
 	}
 	Properties = nullptr;
 
+	if (IsValid(HostTool))
+	{
+		HostTool->OnChanged.RemoveAll(this);
+	}
 	HostTool = nullptr;
 	BuildInputAPI = nullptr;
 

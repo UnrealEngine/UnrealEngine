@@ -3,7 +3,9 @@
 #pragma once
 
 // Core
+#include "Misc/NotNull.h"
 #include "Templates/Casts.h"
+#include "Templates/FunctionFwd.h"
 
 // CoreUObject
 #include "UObject/Object.h"
@@ -44,6 +46,9 @@ public:
 
 	/** Detaches every registered tool from its editing session (calls UCharacterEditToolBase::Shutdown on each). */
 	UE_API void ShutdownAll();
+
+	/** Calls InCallable on every valid registered tool. */
+	UE_API void ForEachTool(TFunctionRef<void(TNotNull<UCharacterEditToolBase*>)> InCallable) const;
 
 private:
 	UPROPERTY()

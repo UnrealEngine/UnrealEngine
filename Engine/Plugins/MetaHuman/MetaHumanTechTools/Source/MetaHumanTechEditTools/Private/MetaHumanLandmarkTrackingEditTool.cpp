@@ -177,6 +177,12 @@ void UMetaHumanLandmarkTrackingEditTool::RebuildPresentation()
 	OnPresentationChanged.Broadcast();
 }
 
+void UMetaHumanLandmarkTrackingEditTool::SetState(const FMHTechLandmarkTrackingState& InState)
+{
+	State = InState;
+	ReconcileAfterUndo();
+}
+
 void UMetaHumanLandmarkTrackingEditTool::ReconcileAfterUndo()
 {
 	// Transactions can outlive the editor session. Never recreate resources after Shutdown.

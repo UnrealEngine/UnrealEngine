@@ -22,12 +22,14 @@
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanMeshMerge.h"
 
+#include "Tools/CharacterEditAssetLock.h"
 #include "Tools/CharacterEditToolBase.h"
 
 #include "MetaHumanSkeletalMeshEditTool.generated.h"
 
 #define UE_API METAHUMANTECHEDITTOOLS_API
 
+class UAsyncFunctionResultVoid;
 class USkeletalMesh;
 class USkeleton;
 class UStaticMesh;
@@ -388,6 +390,24 @@ public:
 	/** Returns the currently selected fixed body name. */
 	UE_API FName GetSelectedBodyMesh() const;
 
+	/** For scripts: GetSelectedBodyMesh, raising a script error when the tool no longer edits a character. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetSelectedBodyMesh"), Category = "MetaHuman|Sculpt")
+	UE_API FName ScriptGetSelectedBodyMesh() const;
+
+	/** For scripts: the names of the fixed bodies SelectBodyMesh accepts; empty when the config doesn't use a fixed body set. */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API TArray<FName> GetBodyMeshNames() const;
+
+	/**
+	 * For scripts: selects a fixed body through SetFixedBodyMesh, adapting the face's neck to it, as one undoable edit.
+	 * The fit takes seconds, so it runs on the next editor tick: the call returns a result to await, and other script
+	 * edits on the character are refused until it completes. Raises a script error for an unknown body, while a sculpt
+	 * drag is in progress, whose end would commit over the selection, or while another script edit is running; a failed
+	 * or canceled fit completes the result with an error.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "MetaHuman|Sculpt")
+	UE_API UAsyncFunctionResultVoid* SelectBodyMesh(FName BodyMeshName);
+
 	/**
 	 * Commits the fixed-body selection and, when neck-adapt data exists, its adapted face state in one transaction.
 	 * Invalidates the body target for host replacement.
@@ -594,6 +614,16 @@ public:
 
 	/** Returns the committed serialized state by const reference. The reference belongs to the tool and must not outlive it. */
 	UE_API const FEditState& GetCommittedState() const;
+
+	/**
+	 * Replaces the committed state with one the host holds, such as its asset's after something else edited the asset,
+	 * and re-applies it as undo does. Uncommitted edits are discarded. Records no transaction and broadcasts no commit.
+	 * Returns false, keeping the committed state, for a state that cannot be brought up to date.
+	 */
+	UE_API bool SetCommittedState(const FEditState& InState);
+
+	/** True between BeginInteraction and EndInteraction or CancelInteraction, while a drag holds its own baseline. */
+	UE_API bool IsInteracting() const;
 
 	/** Sets the session label unlabeled commits use. An empty label selects the default per-commit labels. */
 	UE_API void SetTransactionLabel(const FText& InLabel);
@@ -891,6 +921,16 @@ private:
 	bool InitIdentityStates(FEditState& InOutEditState, const FInitExtensionParams& InExtensions);
 
 	/**
+	 * InitIdentityStates without installing the states: builds them from InOutEditState, migrating a version-1 face and
+	 * adapting a default or migrated one, and writes default or upgraded buffers back to InOutEditState.
+	 */
+	bool NormalizeIdentityStates(
+		FEditState& InOutEditState,
+		const FInitExtensionParams& InExtensions,
+		TSharedPtr<FFaceState>& OutFaceState,
+		TSharedPtr<FBodyState>& OutBodyState) const;
+
+	/**
 	 * Creates states from saved data or empty-buffer defaults without installing them.
 	 * Callers migrate v1 states and adapt default faces.
 	 */
@@ -918,6 +958,18 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FMetaHumanSkeletalMeshEditToolSpec;
 #endif
+
+	/** The deferred half of SelectBodyMesh: fits the body and completes InResult. */
+	void RunPendingSelectBodyMesh(FName InBodyMeshName, TNotNull<UAsyncFunctionResultVoid*> InResult);
+
+	/** Fails a pending SelectBodyMesh and frees the asset for other script edits, for Shutdown. */
+	void CancelPendingSelectBodyMesh();
+
+	/** Holds the edited asset's lock from SelectBodyMesh until its deferred fit lands, fails or is canceled. */
+	FCharacterEditOperation PendingSelectBodyMeshOperation;
+
+	/** Not a UPROPERTY: the ticker keeps the pending result alive, and undo must not record it. */
+	TWeakObjectPtr<UAsyncFunctionResultVoid> PendingSelectBodyMeshResult;
 
 	TSharedPtr<FIdentityModels> IdentityModels;
 

@@ -57,6 +57,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
 	UE_API bool Initialize(const FCharacterEditViewportProfileToolInitParams& InParams);
 
+	/** The profile a state naming InProfileName shows: that profile if the config has it, otherwise the config's default. */
+	UE_API FName ResolveProfileName(FName InProfileName) const;
+
 	/** Null restores and detaches. Detach or shut down before destroying the controller. */
 	UE_API void SetViewportController(ICharacterViewportProfileController* InController);
 
@@ -176,6 +179,7 @@ public:
 	UE_API virtual void Shutdown() override;
 
 #if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 #endif
@@ -184,7 +188,6 @@ protected:
 	UE_API virtual void ReconcileAfterUndo() override;
 
 private:
-	FName ResolveProfileName(FName InProfileName) const;
 	void ApplyToViewport();
 	void ApplyPostProcessSettings();
 	void ApplyShowFlagSettings();

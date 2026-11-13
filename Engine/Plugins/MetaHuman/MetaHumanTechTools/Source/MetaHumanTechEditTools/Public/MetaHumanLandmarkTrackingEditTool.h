@@ -55,6 +55,12 @@ public:
 		return State;
 	}
 
+	/**
+	 * Replaces the state with one the host holds, such as its asset's after something else edited the asset, and
+	 * rebuilds the presentation as undo does. Records no transaction and broadcasts no commit.
+	 */
+	UE_API void SetState(const FMHTechLandmarkTrackingState& InState);
+
 	TSharedPtr<FMHTechCurveController> GetCurveController() const
 	{
 		return CurveController;

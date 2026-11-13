@@ -497,6 +497,12 @@ void UCharacterEditAssemblyTool::Shutdown()
 	Super::Shutdown();
 }
 
+void UCharacterEditAssemblyTool::SetState(const FCharacterEditAssemblyToolState& InState)
+{
+	AssemblyState = InState;
+	NotifyChanged();
+}
+
 void UCharacterEditAssemblyTool::ReconcileAfterUndo()
 {
 	// Selection and the configured-pipeline map are the tool's entire state, and every mutation is
@@ -506,6 +512,9 @@ void UCharacterEditAssemblyTool::ReconcileAfterUndo()
 	// A host mirroring this state onto its own asset does not change that, provided it enrols the asset in
 	// the same transaction: the configured pipelines are outered to StateOwner, so undo restores the tool's
 	// references and the asset's in one step, and their properties are never copied in the first place.
+	//
+	// The panel still caches the selection, so it is told.
+	NotifyChanged();
 }
 
 #undef LOCTEXT_NAMESPACE

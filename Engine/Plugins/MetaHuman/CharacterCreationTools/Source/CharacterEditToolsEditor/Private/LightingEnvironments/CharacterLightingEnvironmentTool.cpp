@@ -4,8 +4,12 @@
 
 // Core
 #include "Algo/Contains.h"
+#include "CoreGlobals.h"
 #include "Logging/TokenizedMessage.h"
+#include "Misc/ITransaction.h"
+#include "Misc/NotNull.h"
 #include "Misc/PackageName.h"
+#include "Templates/UnrealTemplate.h"
 
 // CoreUObject
 #include "UObject/Linker.h"
@@ -20,6 +24,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 // Transactions
 #include "ScopedTransaction.h"
@@ -35,6 +40,7 @@
 #include "LightingEnvironments/ICharacterLightingEnvironmentBackground.h"
 #include "LightingEnvironments/ICharacterEnvironmentLightRig.h"
 #include "LightingEnvironments/ICharacterLightingCameraProvider.h"
+#include "Tools/CharacterEditAssetLock.h"
 #include "Tools/LightingEnvironments/CharacterLightingEnvironmentConfig.h"
 
 #define LOCTEXT_NAMESPACE "CharacterLightingEnvironmentTool"
@@ -70,6 +76,39 @@ namespace
 		Level->SetShouldBeLoaded(false);
 		Level->SetShouldBeVisibleInEditor(false);
 		Level->SetIsRequestingUnloadAndRemoval(true);
+	}
+
+	// Drops an unloaded streaming level from the preview world and discards it, its inner world and its actors.
+	static void DiscardUnloadedLevel(TNotNull<UWorld*> InPreviewWorld, TNotNull<ULevel*> InLevel)
+	{
+		// Nothing done to the discarded level may be recorded: an enclosing transaction would keep the level alive, and
+		// destroying a child actor component's child modifies the child and its level even when the component isn't.
+		TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
+		InPreviewWorld->RemoveLevel(InLevel);
+
+		// Tear down the inner world before GC (matches UEditorLevelUtils::PrivateDestroyLevel).
+		if (UWorld* InnerWorld = InLevel->GetTypedOuter<UWorld>())
+		{
+			if (InnerWorld != InPreviewWorld)
+			{
+				InnerWorld->CleanupWorld();
+				InnerWorld->MarkAsGarbage();
+			}
+		}
+
+		// Unloading destroys none of the level's actors, so editor systems that track actors until they are destroyed
+		// or collected, such as the editor data storage, would otherwise keep querying them, and through them this
+		// discarded level, until the next garbage collection.
+		for (AActor* Actor : InLevel->Actors)
+		{
+			if (IsValid(Actor))
+			{
+				Actor->MarkComponentsAsGarbage(/*bModify*/ false);
+				Actor->MarkAsGarbage();
+			}
+		}
+		InLevel->MarkAsGarbage();
 	}
 }
 
@@ -168,18 +207,7 @@ void UCharacterLightingEnvironmentTool::TearDownPreview()
 		{
 			if (IsValid(LoadedLevel))
 			{
-				World->RemoveLevel(LoadedLevel);
-
-				// Tear down the inner world before GC (matches UEditorLevelUtils::PrivateDestroyLevel).
-				if (UWorld* InnerWorld = LoadedLevel->GetTypedOuter<UWorld>())
-				{
-					if (InnerWorld != World)
-					{
-						InnerWorld->CleanupWorld();
-						InnerWorld->MarkAsGarbage();
-					}
-				}
-				LoadedLevel->MarkAsGarbage();
+				DiscardUnloadedLevel(World, LoadedLevel);
 			}
 		}
 	}
@@ -295,6 +323,64 @@ FName UCharacterLightingEnvironmentTool::GetActiveScenario() const
 {
 	// The active name is a scenario only when not a custom preset.
 	return IsActiveEnvironmentCustom() ? NAME_None : State.ActiveEnvironmentName;
+}
+
+TArray<FName> UCharacterLightingEnvironmentTool::GetScenarioNames() const
+{
+	TArray<FName> Names;
+	const UCharacterLightingEnvironmentConfig* ScenarioSet = GetEnvironmentSet();
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetScenarioNames"));
+	if (!bIsAttached || !ScenarioSet)
+	{
+		return Names;
+	}
+
+	const TConstArrayView<FCharacterLightingScenario> CustomEnvironments = GetCustomLightingEnvironments();
+	for (const FCharacterLightingScenario& Scenario : ScenarioSet->Scenarios)
+	{
+		const bool bIsHidden = Algo::ContainsBy(CustomEnvironments, Scenario.Name, &FCharacterLightingScenario::Name);
+		// None is the unset selection, so an unnamed scenario cannot be selected.
+		if (!Scenario.Name.IsNone() && !bIsHidden && !ResolveScenarioLevelAssetName(Scenario.Name).IsEmpty())
+		{
+			Names.Add(Scenario.Name);
+		}
+	}
+	return Names;
+}
+
+void UCharacterLightingEnvironmentTool::ScriptSetActiveScenario(const FName ScenarioName)
+{
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SetActiveScenario"));
+	if (!Operation.IsAcquired())
+	{
+		return;
+	}
+
+	const TArray<FName> Names = GetScenarioNames();
+	if (!Names.Contains(ScenarioName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetActiveScenario: no lighting scenario named '%s'; valid scenarios: %s."),
+			*ScenarioName.ToString(), *FString::JoinBy(Names, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return;
+	}
+
+	// Unchanged: selecting again would record and dirty the asset for nothing.
+	if (GetActiveScenario() == ScenarioName)
+	{
+		return;
+	}
+
+	const bool bIsShown = SetActiveScenario(ScenarioName);
+	if (!bIsShown)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetActiveScenario: the scenario '%s' could not be shown; see the output log."), *ScenarioName.ToString()));
+	}
+}
+
+FName UCharacterLightingEnvironmentTool::ScriptGetActiveScenario() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetActiveScenario"));
+	return bIsAttached ? GetActiveScenario() : NAME_None;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1191,18 +1277,7 @@ void UCharacterLightingEnvironmentTool::UnloadCustomEnvironmentLevels()
 		{
 			if (IsValid(LoadedLevel))
 			{
-				PreviewWorld->RemoveLevel(LoadedLevel);
-
-				// Tear down the inner world before GC (matches UEditorLevelUtils::PrivateDestroyLevel).
-				if (UWorld* InnerWorld = LoadedLevel->GetTypedOuter<UWorld>())
-				{
-					if (InnerWorld != PreviewWorld.Get())
-					{
-						InnerWorld->CleanupWorld();
-						InnerWorld->MarkAsGarbage();
-					}
-				}
-				LoadedLevel->MarkAsGarbage();
+				DiscardUnloadedLevel(PreviewWorld.Get(), LoadedLevel);
 			}
 		}
 	}

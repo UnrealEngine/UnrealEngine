@@ -21,6 +21,7 @@ public class MetaHumanTechEditTools : ModuleRules
 			"GeometryScriptingEditor",
 			"CharacterEditTools",
 			"MetaHumanTechEditState",
+			"AsyncFunctionResult", // SelectBodyMesh returns an async result
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -4,7 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "Internationalization/Text.h"
 #include "Misc/NotNull.h"
 #include "Math/Color.h"
 #include "Templates/Function.h"
@@ -41,6 +43,9 @@ class UCharacterWardrobeTool : public UCharacterEditToolBase
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(const UCharacterMaterialEditConfig*, FMaterialEditConfigResolverDelegate, TNotNull<const UMetaHumanItemPipeline*>);
 
+	/** Prepares a wardrobe item before it is added to a slot, such as converting it to the host's pipelines; false refuses it with a reason. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FPrepareWardrobeItemDelegate, FName /*SlotName*/, TNotNull<UMetaHumanWardrobeItem*> /*WardrobeItem*/, FText& /*OutFailureReason*/);
+
 	//~ Setup
 	struct FInitParams
 	{
@@ -52,6 +57,9 @@ public:
 
 		/** Lets the host provide material hierarchy data without a dependency on its pipeline types. */
 		FMaterialEditConfigResolverDelegate ResolveMaterialEditConfig;
+
+		/** Run by WearItem on an item new to the Collection, as the host's wardrobe panel runs it; unbound adds items as they are. */
+		FPrepareWardrobeItemDelegate PrepareWardrobeItem;
 	};
 
 	/** Seeds state: the edited Collection and the default-items catalog. Call once. */
@@ -59,6 +67,47 @@ public:
 
 	/** The visible, assignable pipeline slots (excludes the reserved Character slot and hidden / virtual slots), sorted. */
 	UE_API TArray<FName> GetVisibleSlots() const;
+
+	/** For scripts: GetVisibleSlots, raising a script error when the tool no longer edits a character. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetVisibleSlots"), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FName> ScriptGetVisibleSlots() const;
+
+	//~Scripting
+	//
+	// Items are named by their wardrobe item asset's path, or for an item owned by the Collection by its principal
+	// asset's path, plus "#Variation" when the item has one.
+
+	/** For scripts: the items in the Collection for the slot, worn or not. */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> GetItemIds(FName SlotName) const;
+
+	/** For scripts: the items worn in the slot. */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> GetWornItemIds(FName SlotName) const;
+
+	/** For scripts: the slot's default catalog items, which WearItem adds to the Collection when they aren't in it. */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> GetCatalogItemIds(FName SlotName) const;
+
+	/**
+	 * For scripts: wears an item in the slot as one undoable edit: one already in the Collection (GetItemIds) or one from
+	 * the slot's catalog (GetCatalogItemIds), which is prepared and added first. Returns the IDs of the items it took off,
+	 * as wearing in a single-selection slot replaces the item worn there. Raises a script error when the slot or item is
+	 * unknown or the item can't be used in the slot.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> WearItem(FName SlotName, const FString& ItemId);
+
+	/**
+	 * For scripts: WearItem for a wardrobe item asset that is in neither the Collection nor the catalog, loaded from
+	 * AssetPath. Raises a script error when nothing at the path is a wardrobe item.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> WearItemAsset(FName SlotName, const FString& AssetPath);
+
+	/** For scripts: takes a worn item off as one undoable edit, leaving it in the Collection. Raises a script error when it isn't worn. */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
+	UE_API void TakeOffItem(FName SlotName, const FString& ItemId);
 
 	/** True if the slot allows more than one item to be worn at once. */
 	UE_API bool DoesSlotAllowMultipleSelection(FName SlotName) const;
@@ -226,7 +275,21 @@ protected:
 	//~End UCharacterEditToolBase interface
 
 private:
+	/**
+	 * Wears InExisting, or else prepares and adds InWardrobeItem, in the slot as one undoable edit, for WearItem and
+	 * WearItemAsset. Raises InUnknownItemError when there is neither. Returns the IDs of the items it took off.
+	 */
+	TArray<FString> WearInSlot(
+		FName InSlotName,
+		const FString& InRequestedId,
+		const FMetaHumanCharacterPaletteItem* InExisting,
+		UMetaHumanWardrobeItem* InWardrobeItem,
+		const TCHAR* InOperationName,
+		const FString& InUnknownItemError);
+
 	FMaterialEditConfigResolverDelegate ResolveMaterialEditConfig;
+
+	FPrepareWardrobeItemDelegate PrepareWardrobeItem;
 
 	/**
 	 * Records the tool and its Collection for undo (call before a mutation, within a transaction).

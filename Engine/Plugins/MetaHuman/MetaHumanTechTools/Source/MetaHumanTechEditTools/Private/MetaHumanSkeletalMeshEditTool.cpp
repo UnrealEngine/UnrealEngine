@@ -9,6 +9,8 @@
 #include "MetaHumanCommonDataUtils.h"
 
 #include "Animation/Skeleton.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "DNA.h"
 #include "SkelMeshDNAUtils.h"
 #include "DNAReader.h"
@@ -16,6 +18,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
@@ -255,6 +258,24 @@ bool UMetaHumanSkeletalMeshEditTool::InitIdentityStates(FEditState& InOutEditSta
 {
 	TSharedPtr<FFaceState> NewFace;
 	TSharedPtr<FBodyState> NewBody;
+	const bool bIsNormalized = NormalizeIdentityStates(InOutEditState, InExtensions, NewFace, NewBody);
+	if (!bIsNormalized)
+	{
+		return false;
+	}
+	FaceState = NewFace.ToSharedRef();
+	BodyState = NewBody.ToSharedRef();
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::NormalizeIdentityStates(
+	FEditState& InOutEditState,
+	const FInitExtensionParams& InExtensions,
+	TSharedPtr<FFaceState>& OutFaceState,
+	TSharedPtr<FBodyState>& OutBodyState) const
+{
+	TSharedPtr<FFaceState> NewFace;
+	TSharedPtr<FBodyState> NewBody;
 	const bool bFaceWasDefault = InOutEditState.FaceStateData.GetSize() == 0;
 	const bool bBodyWasDefault = InOutEditState.BodyStateData.GetSize() == 0;
 	if (!MaterializeStatesFromEditState(InOutEditState, InExtensions, NewFace, NewBody))
@@ -281,17 +302,17 @@ bool UMetaHumanSkeletalMeshEditTool::InitIdentityStates(FEditState& InOutEditSta
 		}
 	}
 
-	FaceState = NewFace.ToSharedRef();
-	BodyState = NewBody.ToSharedRef();
+	TSharedRef<FFaceState> Face = NewFace.ToSharedRef();
+	const TSharedRef<FBodyState> Body = NewBody.ToSharedRef();
 
 	// Adapt only what is not already adapted: a default state (fresh archetype) or a just-migrated v1 state.
 	if (bFaceWasDefault || bIsV1Face)
 	{
-		FaceState = AdaptFaceStateToBody(FaceState, *BodyState);
+		Face = AdaptFaceStateToBody(Face, *Body);
 
 		// Save the adapted face state as the initial committed state.
 		FSharedBuffer FaceBuffer;
-		FaceState->Serialize(FaceBuffer);
+		Face->Serialize(FaceBuffer);
 		InOutEditState.FaceStateData = FaceBuffer;
 	}
 
@@ -299,7 +320,7 @@ bool UMetaHumanSkeletalMeshEditTool::InitIdentityStates(FEditState& InOutEditSta
 	if (IsBodyModelValid() && (bBodyWasDefault || bIsV1Face))
 	{
 		FSharedBuffer BodyBuffer;
-		if (!BodyState->Serialize(BodyBuffer))
+		if (!Body->Serialize(BodyBuffer))
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Initialize: failed to serialize the initial body state");
 			return false;
@@ -307,6 +328,8 @@ bool UMetaHumanSkeletalMeshEditTool::InitIdentityStates(FEditState& InOutEditSta
 		InOutEditState.BodyStateData = MoveTemp(BodyBuffer);
 	}
 
+	OutFaceState = Face;
+	OutBodyState = Body;
 	return true;
 }
 
@@ -863,6 +886,117 @@ TConstArrayView<FMetaHumanIdentityBodyMesh> UMetaHumanSkeletalMeshEditTool::GetA
 FName UMetaHumanSkeletalMeshEditTool::GetSelectedBodyMesh() const
 {
 	return CommittedEditState.BodyMeshName;
+}
+
+FName UMetaHumanSkeletalMeshEditTool::ScriptGetSelectedBodyMesh() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetSelectedBodyMesh"));
+	return bIsAttached ? GetSelectedBodyMesh() : NAME_None;
+}
+
+TArray<FName> UMetaHumanSkeletalMeshEditTool::GetBodyMeshNames() const
+{
+	TArray<FName> Names;
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetBodyMeshNames"));
+	if (bIsAttached)
+	{
+		for (const FMetaHumanIdentityBodyMesh& Body : GetAvailableBodyMeshes())
+		{
+			Names.Add(Body.Name);
+		}
+	}
+	return Names;
+}
+
+UAsyncFunctionResultVoid* UMetaHumanSkeletalMeshEditTool::SelectBodyMesh(const FName BodyMeshName)
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("SelectBodyMesh"));
+	if (!bIsAttached)
+	{
+		return nullptr;
+	}
+
+	const TArray<FName> Names = GetBodyMeshNames();
+	if (!Names.Contains(BodyMeshName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SelectBodyMesh: no body named '%s'; valid bodies: %s."),
+			*BodyMeshName.ToString(), *FString::JoinBy(Names, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return nullptr;
+	}
+	if (IsInteracting())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SelectBodyMesh: the character is being sculpted in its editor; try again when the drag ends."));
+		return nullptr;
+	}
+
+	// Held until the fit lands, so other script edits on the character wait for it rather than interleaving.
+	FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SelectBodyMesh"));
+	if (!Operation.IsAcquired())
+	{
+		return nullptr;
+	}
+	PendingSelectBodyMeshOperation = MoveTemp(Operation);
+
+	UAsyncFunctionResultVoid* Result = UE::AsyncFunctionResult::RunOnNextTick<UAsyncFunctionResultVoid>(
+		[WeakThis = TWeakObjectPtr<ThisClass>(this), BodyMeshName](const TStrongObjectPtr<UAsyncFunctionResultVoid>& InResult)
+		{
+			ThisClass* This = WeakThis.Get();
+			// Canceling has already failed the result; only a tool that went away without canceling leaves it pending.
+			if (!This || This->PendingSelectBodyMeshResult.Get() != InResult.Get())
+			{
+				if (!InResult->bIsComplete)
+				{
+					InResult->SetError(FString::Printf(TEXT("SelectBodyMesh: %s"), *UE::AsyncFunctionResult::CancelError));
+				}
+				return;
+			}
+			This->RunPendingSelectBodyMesh(BodyMeshName, InResult.Get());
+		});
+	PendingSelectBodyMeshResult = Result;
+	return Result;
+}
+
+void UMetaHumanSkeletalMeshEditTool::RunPendingSelectBodyMesh(const FName InBodyMeshName, TNotNull<UAsyncFunctionResultVoid*> InResult)
+{
+	FString Error;
+	if (!GetEditedAsset())
+	{
+		Error = TEXT("SelectBodyMesh: the tool stopped editing the character before the fit ran.");
+	}
+	else if (IsInteracting())
+	{
+		Error = TEXT("SelectBodyMesh: a sculpt drag started before the fit ran; try again when it ends.");
+	}
+	else
+	{
+		const bool bIsSelected = SetFixedBodyMesh(InBodyMeshName);
+		if (!bIsSelected)
+		{
+			Error = FString::Printf(TEXT("SelectBodyMesh: could not fit the face to body '%s'; see the output log."), *InBodyMeshName.ToString());
+		}
+	}
+
+	// Freed before completing, so a script continuing from the result can edit the character at once.
+	PendingSelectBodyMeshOperation.Release();
+	PendingSelectBodyMeshResult.Reset();
+	if (Error.IsEmpty())
+	{
+		InResult->SetCompleted();
+	}
+	else
+	{
+		InResult->SetError(Error);
+	}
+}
+
+void UMetaHumanSkeletalMeshEditTool::CancelPendingSelectBodyMesh()
+{
+	if (UAsyncFunctionResultVoid* Result = PendingSelectBodyMeshResult.Get())
+	{
+		Result->SetError(FString::Printf(TEXT("SelectBodyMesh: %s"), *UE::AsyncFunctionResult::CancelError));
+	}
+	PendingSelectBodyMeshResult.Reset();
+	PendingSelectBodyMeshOperation.Release();
 }
 
 // Changing the body does not re-align previously committed face DNA; callers own DNA freshness.
@@ -1870,10 +2004,58 @@ void UMetaHumanSkeletalMeshEditTool::RevertToCommitted()
 	ReconcileToCommittedState();
 }
 
+bool UMetaHumanSkeletalMeshEditTool::SetCommittedState(const FEditState& InState)
+{
+	FEditState NewState = InState;
+
+	// As Initialize does: the config decides the body mode, and a fixed-body config always selects a body, falling back
+	// to its default for a selection the config no longer has.
+	const bool bFixedBodyType = Config && Config->BodyMode == EMetaHumanIdentityBodyMode::FixedMeshSet;
+	NewState.bFixedBodyType = bFixedBodyType;
+	if (bFixedBodyType)
+	{
+		if (NewState.BodyMeshName.IsNone() || !Config->FindBodyMesh(NewState.BodyMeshName))
+		{
+			if (const FMetaHumanIdentityBodyMesh* DefaultBody = Config->FindDefaultBodyMesh())
+			{
+				NewState.BodyMeshName = DefaultBody->Name;
+			}
+		}
+	}
+
+	// As Initialize does: a version-1 face is migrated and a missing body is filled in with the default, since
+	// reconciling restores only current, complete states. An undo of the asset can bring back such data. The states
+	// built here are discarded; reconciling builds the tool's own. A state with no face at all is left alone: its
+	// default face would be adapted to the body the tool shows now rather than the state's, which reconciling installs.
+	if (IdentityModels.IsValid() && NewState.FaceStateData.GetSize() > 0)
+	{
+		TSharedPtr<FFaceState> NormalizedFace;
+		TSharedPtr<FBodyState> NormalizedBody;
+		if (!NormalizeIdentityStates(NewState, Extensions, NormalizedFace, NormalizedBody))
+		{
+			UE_LOGF(LogMetaHumanTechEditTools, Warning,
+				"SetCommittedState: the identity state could not be brought up to date; the committed state is kept");
+			return false;
+		}
+	}
+
+	CommittedEditState = MoveTemp(NewState);
+	ReconcileToCommittedState();
+	return true;
+}
+
+bool UMetaHumanSkeletalMeshEditTool::IsInteracting() const
+{
+	return InteractionFaceSnapshot.IsValid();
+}
+
 void UMetaHumanSkeletalMeshEditTool::Shutdown()
 {
+	// A fit still waiting for its tick would run on the meshes released below.
+	CancelPendingSelectBodyMesh();
+
 	// Drop weak targets and identity models so later undo cannot update released meshes; the host retains ownership.
-	
+
 	FaceTarget = FMetaHumanSkelMeshEditTarget();
 	BodyTarget = FMetaHumanSkelMeshEditTarget();
 

@@ -2,6 +2,9 @@
 
 #include "Tools/CharacterEditToolRegistry.h"
 
+// Core
+#include "Templates/Function.h"
+
 // CharacterEditTools
 #include "Tools/CharacterEditToolBase.h"
 
@@ -38,6 +41,17 @@ void UCharacterEditToolRegistry::ShutdownAll()
 		if (IsValid(ToolPair.Value))
 		{
 			ToolPair.Value->Shutdown();
+		}
+	}
+}
+
+void UCharacterEditToolRegistry::ForEachTool(TFunctionRef<void(TNotNull<UCharacterEditToolBase*>)> InCallable) const
+{
+	for (const TPair<FName, TObjectPtr<UCharacterEditToolBase>>& ToolPair : Tools)
+	{
+		if (IsValid(ToolPair.Value))
+		{
+			InCallable(ToolPair.Value.Get());
 		}
 	}
 }

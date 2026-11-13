@@ -101,6 +101,13 @@ public:
 	UE_API UMetaHumanCollectionPipeline* GetSelectedPipelineInstance() const;
 
 	/**
+	 * Replaces the state with one the host holds, such as its asset's after something else edited the asset, as undo
+	 * restores it, and broadcasts OnChanged. The pipelines it refers to must already be outered to the state owner.
+	 * Records no transaction and broadcasts no commit.
+	 */
+	UE_API void SetState(const FCharacterEditAssemblyToolState& InState);
+
+	/**
 	 * Sets the apperance to be used when assembling the character.
 	 */
 	UE_API void SetAppearanceName(FName InAppearanceName);

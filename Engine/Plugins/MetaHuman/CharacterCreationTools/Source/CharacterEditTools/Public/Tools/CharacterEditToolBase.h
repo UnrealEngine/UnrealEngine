@@ -41,7 +41,17 @@ public:
 
 #if WITH_EDITOR
 	//~Begin UObject interface
-	/** Reconciles the preview to the undo-restored State, then fires OnCommitted to re-mirror onto the asset. */
+	/**
+	 * Also records the edited asset in any transaction the tool records itself in, so undo restores the asset together
+	 * with the tool. The asset, not the tool, is the source of truth; the tool's own record only keeps its working state
+	 * in step.
+	 */
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+
+	/**
+	 * Reconciles the preview to the undo-restored State, then fires OnCommitted so the host can refresh what depends on
+	 * it. The asset needs no mirroring: it is in the same undo step and has been restored already.
+	 */
 	UE_API virtual void PostEditUndo() override;
 	//~End UObject interface
 #endif
@@ -52,13 +62,21 @@ public:
 	 */
 	UE_API virtual void Shutdown();
 
-	/** Attaches the tool to the lock of the asset it edits. The tool's session owner calls this; null detaches it. */
+	/** Attaches the tool to the lock of the asset it edits. The tool's host calls this; null detaches it. */
 	UE_API void SetAssetLock(TSharedPtr<FCharacterEditAssetLock> InLock);
 
 	/** The asset this tool edits, or null when the tool is detached or the asset has gone. */
 	UE_API UObject* GetEditedAsset() const;
 
 protected:
+#if WITH_EDITOR
+	/**
+	 * Records only the tool, not its edited asset, for edits to settings the asset does not store, such as viewport
+	 * debug settings. Such an edit would otherwise dirty the asset and copy all of it into the undo buffer.
+	 */
+	UE_API bool ModifyToolOnly(bool bAlwaysMarkDirty = true);
+#endif
+
 	/**
 	 * Starts a script-facing operation on the edited asset. Raises a script error and returns an unacquired
 	 * operation when the tool is detached, its asset has gone, or another operation on the asset is in flight.

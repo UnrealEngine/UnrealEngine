@@ -4,6 +4,7 @@
 
 // Core
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "Templates/UnrealTemplate.h"
 
 // Engine
@@ -15,6 +16,31 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterEditToolBase)
 
 #if WITH_EDITOR
+bool UCharacterEditToolBase::ModifyToolOnly(bool bAlwaysMarkDirty)
+{
+	return Super::Modify(bAlwaysMarkDirty);
+}
+
+bool UCharacterEditToolBase::Modify(bool bAlwaysMarkDirty)
+{
+	const bool bSavedToTransactionBuffer = Super::Modify(bAlwaysMarkDirty);
+
+	// Tools notify their host either inside or after their transaction, so a host cannot reliably add the asset to
+	// it from the commit handler. Recording it here covers every tool whose own edit was recorded; a tool that isn't
+	// transactional, such as the animation preview, edits nothing the asset stores. GIsTransacting excludes undo and
+	// redo, which restore the asset from its own record, and bSuppressCommit excludes reconciling, which changes
+	// nothing on it.
+	if (bSavedToTransactionBuffer && GUndo && !GIsTransacting && !bSuppressCommit)
+	{
+		if (UObject* Asset = GetEditedAsset())
+		{
+			Asset->Modify(bAlwaysMarkDirty);
+		}
+	}
+
+	return bSavedToTransactionBuffer;
+}
+
 void UCharacterEditToolBase::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -25,7 +51,8 @@ void UCharacterEditToolBase::PostEditUndo()
 		ReconcileAfterUndo();
 	}
 
-	// The asset isn't part of this tool-only transaction, so its mirror is stale; have the host re-mirror it.
+	// An attached tool's asset was restored by the same transaction, so this re-mirror writes the values it already
+	// holds; it keeps hosts in sync that mirror into objects outside the transaction (for example export snapshots).
 	OnCommitted.Broadcast();
 }
 #endif
@@ -49,7 +76,7 @@ bool UCharacterEditToolBase::CheckScriptAttached(const FString& InOperationName)
 {
 	if (!GetEditedAsset())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: tool '%s' is no longer attached to an asset; get the tool again from the character editing subsystem."),
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: tool '%s' is no longer attached to an asset; get the tool again from where it came from."),
 			*InOperationName, *ToolName.ToString()));
 		return false;
 	}

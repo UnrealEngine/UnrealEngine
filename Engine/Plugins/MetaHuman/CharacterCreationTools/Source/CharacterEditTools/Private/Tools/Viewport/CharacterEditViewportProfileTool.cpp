@@ -6,6 +6,7 @@
 #include "CharacterEditToolsLog.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
 #include "Math/UnrealMathUtility.h"
 #include "ShowFlags.h"
 #include "Tools/Viewport/ICharacterViewportProfileController.h"
@@ -382,7 +383,7 @@ bool UCharacterEditViewportProfileTool::SetDebugPartSettings(
 		FScopedTransaction Transaction(LOCTEXT("EditViewportDebugSettings", "Edit Viewport Debug Settings"), !bSuppressCommit);
 		if (!bSuppressCommit)
 		{
-			Modify();
+			ModifyToolOnly();
 		}
 #endif
 		*PartSettings = SanitizedSettings;
@@ -415,7 +416,7 @@ void UCharacterEditViewportProfileTool::ResetDebugSettings()
 		FScopedTransaction Transaction(LOCTEXT("ResetViewportDebugSettings", "Reset Viewport Debug Settings"), !bSuppressCommit);
 		if (!bSuppressCommit)
 		{
-			Modify();
+			ModifyToolOnly();
 		}
 #endif
 		DebugSettings = DefaultSettings;
@@ -488,7 +489,7 @@ bool UCharacterEditViewportProfileTool::SetShowFlagSettings(const TArray<FEngine
 		FScopedTransaction Transaction(LOCTEXT("EditShowFlagSettings", "Edit Viewport Show Flags"), !bSuppressCommit);
 		if (!bSuppressCommit)
 		{
-			Modify();
+			ModifyToolOnly();
 		}
 #endif
 		WorkingState.ShowFlagSettings = MoveTemp(NormalizedSettings);
@@ -585,7 +586,7 @@ void UCharacterEditViewportProfileTool::ResetShowFlagSettings()
 			FScopedTransaction Transaction(LOCTEXT("ResetViewportShowFlags", "Reset Viewport Show Flags"), !bSuppressCommit && bSettingsChanged);
 			if (!bSuppressCommit && bSettingsChanged)
 			{
-				Modify();
+				ModifyToolOnly();
 			}
 #endif
 			WorkingState.ShowFlagSettings = MoveTemp(AuthoredSettings);
@@ -610,7 +611,7 @@ void UCharacterEditViewportProfileTool::SetPostProcessSettings(const FPostProces
 		FScopedTransaction Transaction(LOCTEXT("EditPostProcess", "Edit Viewport Post Process Settings"), !bSuppressCommit);
 		if (!bSuppressCommit)
 		{
-			Modify();
+			ModifyToolOnly();
 		}
 #endif
 		WorkingState.PostProcessSettings = InSettings;
@@ -636,7 +637,7 @@ void UCharacterEditViewportProfileTool::RefreshViewport()
 		FScopedTransaction Transaction(LOCTEXT("ResetViewportProfile", "Reset Viewport Profile"), bShouldRecordReset);
 		if (bShouldRecordReset)
 		{
-			Modify();
+			ModifyToolOnly();
 		}
 #endif
 		RestoreAuthoredPreviewSettings();
@@ -672,6 +673,14 @@ void UCharacterEditViewportProfileTool::Shutdown()
 }
 
 #if WITH_EDITOR
+void UCharacterEditViewportProfileTool::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	// Replaces UObject's PreEditChange, whose only work is Modify: the details panel edits only WorkingState, a preview
+	// the character doesn't store, so only the tool is recorded. As there, undo and a non-serialized property don't dirty.
+	const bool bIsSerialized = !PropertyAboutToChange || !PropertyAboutToChange->HasAnyPropertyFlags(CPF_SkipSerialization);
+	ModifyToolOnly(!GIsTransacting && bIsSerialized);
+}
+
 void UCharacterEditViewportProfileTool::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

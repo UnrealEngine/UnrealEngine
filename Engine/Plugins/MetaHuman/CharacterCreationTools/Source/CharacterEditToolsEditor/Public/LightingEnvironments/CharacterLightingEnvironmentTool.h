@@ -101,13 +101,37 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Lighting Environment")
 	UE_API UCharacterLightingEnvironmentConfig* GetEnvironmentSet() const;
 
-	/** Shows the scenario with this Name and clears any custom environment; returns true if found. */
-	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Lighting Environment")
+	/**
+	 * Shows the scenario with this Name and clears any custom environment; returns true if found. Python uses
+	 * ScriptSetActiveScenario under this name instead.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (ScriptNoExport), Category = "CharacterEdit|Lighting Environment")
 	UE_API bool SetActiveScenario(FName ScenarioName);
 
-	/** The Name of the active set scenario, or NAME_None when a custom environment is active (or none). */
-	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Lighting Environment")
+	/**
+	 * The Name of the active set scenario, or NAME_None when a custom environment is active (or none). Python uses
+	 * ScriptGetActiveScenario under this name instead.
+	 */
+	UFUNCTION(BlueprintPure, meta = (ScriptNoExport), Category = "CharacterEdit|Lighting Environment")
 	UE_API FName GetActiveScenario() const;
+
+	/**
+	 * For scripts: SetActiveScenario as one undoable edit, raising a script error, which lists the valid names, for a
+	 * name GetScenarioNames doesn't offer, and when the tool no longer edits a character.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "SetActiveScenario"), Category = "CharacterEdit|Lighting Environment")
+	UE_API void ScriptSetActiveScenario(FName ScenarioName);
+
+	/** For scripts: GetActiveScenario, raising a script error when the tool no longer edits a character. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetActiveScenario"), Category = "CharacterEdit|Lighting Environment")
+	UE_API FName ScriptGetActiveScenario() const;
+
+	/**
+	 * For scripts: the Names of the set's scenarios that SetActiveScenario can show, leaving out any without a level and
+	 * any that share a Name with a custom environment, which a saved selection would resolve to instead.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Lighting Environment")
+	UE_API TArray<FName> GetScenarioNames() const;
 
 	//~ Custom environment (a provider preset streamed in place of the set's scenarios)
 	/** Unloads the active custom environment and returns to the set's default scenario. */

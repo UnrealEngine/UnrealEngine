@@ -4,8 +4,13 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
+#include "Containers/UnrealString.h"
+#include "Internationalization/Text.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "ScopedTransaction.h"
 #include "Tools/Wardrobe/CharacterWardrobeItemState.h"
 #include "Tools/Wardrobe/CharacterWardrobeToolConfig.h"
+#include "MetaHumanCharacterEditorPipeline.h"
 #include "MetaHumanCharacterPaletteItem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
@@ -17,7 +22,9 @@
 #include "MetaHumanWardrobeItem.h"
 #include "UObject/SoftObjectPath.h"
 #include "StructUtils/PropertyBag.h"
+#include "Tools/CharacterEditAssetLock.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterWardrobeTool)
 
@@ -26,6 +33,7 @@ void UCharacterWardrobeTool::Initialize(const FInitParams& InParams)
 	Collection = InParams.Collection;
 	Config = InParams.Config;
 	ResolveMaterialEditConfig = InParams.ResolveMaterialEditConfig;
+	PrepareWardrobeItem = InParams.PrepareWardrobeItem;
 }
 
 const UMetaHumanInstance* UCharacterWardrobeTool::GetCharacterInstance() const
@@ -817,3 +825,238 @@ void UCharacterWardrobeTool::MarkModified()
 		Collection->Modify();
 	}
 }
+
+#define LOCTEXT_NAMESPACE "CharacterWardrobeTool"
+
+namespace UE::CharacterEditTools::WardrobeTool::Private
+{
+	FString GetItemId(const FMetaHumanCharacterPaletteItem& InItem)
+	{
+		// Named as the Collection keys the item: an item owned by the Collection is a subobject that each copy of the
+		// Collection duplicates under a new name, so it is named by its principal asset instead of its own path.
+		FString Path;
+		if (InItem.WardrobeItem)
+		{
+			Path = InItem.WardrobeItem->IsExternal()
+				? InItem.WardrobeItem->GetPathName()
+				: InItem.WardrobeItem->PrincipalAsset.ToSoftObjectPath().ToString();
+		}
+		const FName Variation = InItem.GetItemKey().Variation;
+		return Variation.IsNone() ? Path : FString::Printf(TEXT("%s#%s"), *Path, *Variation.ToString());
+	}
+
+	TArray<FString> GetItemIds(TConstArrayView<FMetaHumanCharacterPaletteItem> InItems)
+	{
+		TArray<FString> Ids;
+		for (const FMetaHumanCharacterPaletteItem& Item : InItems)
+		{
+			if (Item.WardrobeItem)
+			{
+				Ids.Add(GetItemId(Item));
+			}
+		}
+		return Ids;
+	}
+
+	const FMetaHumanCharacterPaletteItem* FindItemById(TConstArrayView<FMetaHumanCharacterPaletteItem> InItems, const FString& InId)
+	{
+		// An entry with no wardrobe item has no ID to name it by, and an empty ID names nothing.
+		return InItems.FindByPredicate([&InId](const FMetaHumanCharacterPaletteItem& Item)
+		{
+			return Item.WardrobeItem && !InId.IsEmpty() && GetItemId(Item).Equals(InId, ESearchCase::IgnoreCase);
+		});
+	}
+}
+
+TArray<FName> UCharacterWardrobeTool::ScriptGetVisibleSlots() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetVisibleSlots"));
+	return bIsAttached ? GetVisibleSlots() : TArray<FName>();
+}
+
+TArray<FString> UCharacterWardrobeTool::GetItemIds(const FName SlotName) const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetItemIds"));
+	return bIsAttached ? UE::CharacterEditTools::WardrobeTool::Private::GetItemIds(GetSlotItems(SlotName)) : TArray<FString>();
+}
+
+TArray<FString> UCharacterWardrobeTool::GetWornItemIds(const FName SlotName) const
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	TArray<FString> Ids;
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetWornItemIds"));
+	if (bIsAttached)
+	{
+		for (const FMetaHumanCharacterPaletteItem& Item : GetSlotItems(SlotName))
+		{
+			if (Item.WardrobeItem && IsWorn(SlotName, Item.GetItemKey()))
+			{
+				Ids.Add(GetItemId(Item));
+			}
+		}
+	}
+	return Ids;
+}
+
+TArray<FString> UCharacterWardrobeTool::GetCatalogItemIds(const FName SlotName) const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetCatalogItemIds"));
+	return bIsAttached ? UE::CharacterEditTools::WardrobeTool::Private::GetItemIds(GetDefaultItemsForSlot(SlotName)) : TArray<FString>();
+}
+
+namespace UE::CharacterEditTools::WardrobeTool::Private
+{
+	/** The entry for a wardrobe item already in the slot, however its variation was generated. */
+	const FMetaHumanCharacterPaletteItem* FindItemByWardrobeItem(TConstArrayView<FMetaHumanCharacterPaletteItem> InItems, TNotNull<const UMetaHumanWardrobeItem*> InWardrobeItem)
+	{
+		const FSoftObjectPath WardrobeItemPath(InWardrobeItem);
+		return InItems.FindByPredicate([&WardrobeItemPath](const FMetaHumanCharacterPaletteItem& Item)
+		{
+			return Item.WardrobeItem && FSoftObjectPath(Item.WardrobeItem.Get()) == WardrobeItemPath;
+		});
+	}
+}
+
+TArray<FString> UCharacterWardrobeTool::WearItem(const FName SlotName, const FString& ItemId)
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(SlotName);
+	const FMetaHumanCharacterPaletteItem* Existing = FindItemById(SlotItems, ItemId);
+	UMetaHumanWardrobeItem* WardrobeItem = nullptr;
+	if (!Existing)
+	{
+		const TArray<FMetaHumanCharacterPaletteItem> Catalog = GetDefaultItemsForSlot(SlotName);
+		const FMetaHumanCharacterPaletteItem* FromCatalog = FindItemById(Catalog, ItemId);
+		WardrobeItem = FromCatalog ? FromCatalog->WardrobeItem.Get() : nullptr;
+	}
+	const FString UnknownItemError = FString::Printf(TEXT("WearItem: '%s' is not in the slot or its catalog; use one from get_item_ids or get_catalog_item_ids, or wear_item_asset for an asset path."), *ItemId);
+	return WearInSlot(SlotName, ItemId, Existing, WardrobeItem, TEXT("WearItem"), UnknownItemError);
+}
+
+TArray<FString> UCharacterWardrobeTool::WearItemAsset(const FName SlotName, const FString& AssetPath)
+{
+	// Loaded only when the slot is valid, so a bad call never loads anything.
+	const TArray<FName> Slots = GetVisibleSlots();
+	UMetaHumanWardrobeItem* WardrobeItem = nullptr;
+	if (Slots.Contains(SlotName) && !AssetPath.IsEmpty())
+	{
+		WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *AssetPath);
+	}
+	const FString UnknownItemError = FString::Printf(TEXT("WearItemAsset: '%s' is not a wardrobe item asset."), *AssetPath);
+	return WearInSlot(SlotName, AssetPath, nullptr, WardrobeItem, TEXT("WearItemAsset"), UnknownItemError);
+}
+
+TArray<FString> UCharacterWardrobeTool::WearInSlot(
+	const FName InSlotName,
+	const FString& InRequestedId,
+	const FMetaHumanCharacterPaletteItem* InExisting,
+	UMetaHumanWardrobeItem* InWardrobeItem,
+	const TCHAR* InOperationName,
+	const FString& InUnknownItemError)
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	TArray<FString> TakenOffIds;
+	const FCharacterEditOperation Operation = BeginScriptOperation(InOperationName);
+	if (!Operation.IsAcquired())
+	{
+		return TakenOffIds;
+	}
+
+	const TArray<FName> Slots = GetVisibleSlots();
+	if (!Slots.Contains(InSlotName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: no wardrobe slot named '%s'; valid slots: %s."),
+			InOperationName, *InSlotName.ToString(), *FString::JoinBy(Slots, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return TakenOffIds;
+	}
+	if (!InExisting && !InWardrobeItem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(InUnknownItemError);
+		return TakenOffIds;
+	}
+
+	// An item added while another slot already held it gets a generated variation, so its ID no longer matches the
+	// catalog's or the asset's: wear that entry rather than adding another.
+	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(InSlotName);
+	const FMetaHumanCharacterPaletteItem* Existing = InExisting ? InExisting : FindItemByWardrobeItem(SlotItems, InWardrobeItem);
+	const TArray<FString> WornBefore = GetWornItemIds(InSlotName);
+
+	// A refusal below leaves the Collection unchanged, so the transaction is left to close rather than canceled: a
+	// cancel nested in a script's own transaction would discard the whole script's.
+	FScopedTransaction Transaction(LOCTEXT("WearItem", "Wear Wardrobe Item"));
+
+	FMetaHumanPaletteItemKey Key = Existing ? Existing->GetItemKey() : FMetaHumanPaletteItemKey();
+	if (!Existing)
+	{
+		FText FailureReason;
+		bool bIsPrepared = true;
+		if (PrepareWardrobeItem.IsBound())
+		{
+			bIsPrepared = PrepareWardrobeItem.Execute(InSlotName, InWardrobeItem, FailureReason);
+		}
+		if (!bIsPrepared)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' cannot be used in slot '%s': %s"),
+				InOperationName, *InRequestedId, *InSlotName.ToString(), *FailureReason.ToString()));
+			return TakenOffIds;
+		}
+		// Tested first: AddWardrobeItem records the Collection, and the asset through this tool, before it tests, which
+		// would dirty the asset for a refused item.
+		const UMetaHumanCollectionEditorPipeline* EditorPipeline = GetEditorPipeline();
+		const bool bIsCompatible = EditorPipeline
+			&& EditorPipeline->TestWardrobeItemCompatibilityWithSlot(InSlotName, InWardrobeItem) != EMetaHumanWardrobeItemCompatibility::None;
+		const bool bIsAdded = bIsCompatible && AddWardrobeItem(InSlotName, InWardrobeItem, Key);
+		if (!bIsAdded)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' could not be added to slot '%s'; check that it fits the slot."),
+				InOperationName, *InRequestedId, *InSlotName.ToString()));
+			return TakenOffIds;
+		}
+	}
+	SetWorn(InSlotName, Key, true);
+
+	const TArray<FString> WornAfter = GetWornItemIds(InSlotName);
+	for (const FString& Id : WornBefore)
+	{
+		if (!WornAfter.Contains(Id))
+		{
+			TakenOffIds.Add(Id);
+		}
+	}
+	return TakenOffIds;
+}
+
+void UCharacterWardrobeTool::TakeOffItem(const FName SlotName, const FString& ItemId)
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("TakeOffItem"));
+	if (!Operation.IsAcquired())
+	{
+		return;
+	}
+
+	const TArray<FName> Slots = GetVisibleSlots();
+	if (!Slots.Contains(SlotName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("TakeOffItem: no wardrobe slot named '%s'; valid slots: %s."),
+			*SlotName.ToString(), *FString::JoinBy(Slots, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return;
+	}
+
+	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(SlotName);
+	const FMetaHumanCharacterPaletteItem* Existing = FindItemById(SlotItems, ItemId);
+	if (!Existing || !IsWorn(SlotName, Existing->GetItemKey()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("TakeOffItem: '%s' is not worn in slot '%s'."), *ItemId, *SlotName.ToString()));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("TakeOffItem", "Take Off Wardrobe Item"));
+	SetWorn(SlotName, Existing->GetItemKey(), false);
+}
+
+#undef LOCTEXT_NAMESPACE

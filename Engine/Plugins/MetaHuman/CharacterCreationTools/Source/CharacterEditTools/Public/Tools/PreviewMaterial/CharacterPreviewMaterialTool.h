@@ -119,6 +119,18 @@ public:
 	/** Effective appearance: the persisted selection, else the config set's DefaultAppearance, else NAME_None. */
 	UE_API FName GetActiveAppearance() const;
 
+	/** For scripts: GetActiveAppearance, raising a script error when the tool no longer edits a character. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetActiveAppearance"), Category = "Character Preview Material")
+	UE_API FName ScriptGetActiveAppearance() const;
+
+	/** For scripts: the keys of the appearances the picker offers, in its order. */
+	UFUNCTION(meta = (PythonCallable), Category = "Character Preview Material")
+	UE_API TArray<FName> GetAppearanceNames() const;
+
+	/** For scripts: selects one of GetAppearanceNames as one undoable edit. Raises a script error for any other name. */
+	UFUNCTION(meta = (PythonCallable), Category = "Character Preview Material")
+	UE_API void SelectAppearance(FName AppearanceName);
+
 	/** Display name of the active appearance, or empty. */
 	UE_API FText GetActiveDisplayName() const;
 
@@ -136,6 +148,9 @@ public:
 
 	/** Current working material-override state. */
 	UE_API const FCharacterMaterialOverrideState& GetMaterialOverrideState() const;
+
+	/** The last committed material-override state, without any live preview. */
+	UE_API const FCharacterMaterialOverrideState& GetCommittedMaterialOverrideState() const;
 
 	/** What the Material Edit tools may write to the slots currently holding an override; pass to their SetTargetMeshes(). */
 	UE_API const TArray<FCharacterMaterialSlotRestriction>& GetOverrideRestrictions() const;

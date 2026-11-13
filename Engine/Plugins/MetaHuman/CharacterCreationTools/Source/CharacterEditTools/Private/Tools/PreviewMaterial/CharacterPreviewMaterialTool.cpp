@@ -6,9 +6,11 @@
 #include "CharacterEditToolsLog.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Templates/Tuple.h"
+#include "Tools/CharacterEditAssetLock.h"
 #include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
 
 #if WITH_EDITOR
@@ -297,6 +299,51 @@ TArray<UCharacterPreviewMaterialTool::FAppearanceEntry> UCharacterPreviewMateria
 	return Appearances;
 }
 
+TArray<FName> UCharacterPreviewMaterialTool::GetAppearanceNames() const
+{
+	TArray<FName> Names;
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetAppearanceNames"));
+	if (bIsAttached)
+	{
+		for (const FAppearanceEntry& Entry : GetAppearances())
+		{
+			// None is the unset selection, so an unnamed appearance cannot be selected.
+			if (!Entry.Key.IsNone())
+			{
+				Names.Add(Entry.Key);
+			}
+		}
+	}
+	return Names;
+}
+
+void UCharacterPreviewMaterialTool::SelectAppearance(const FName AppearanceName)
+{
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SelectAppearance"));
+	if (!Operation.IsAcquired())
+	{
+		return;
+	}
+
+	const TArray<FName> Names = GetAppearanceNames();
+	if (!Names.Contains(AppearanceName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SelectAppearance: no appearance named '%s'; valid appearances: %s."),
+			*AppearanceName.ToString(), *FString::JoinBy(Names, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return;
+	}
+
+	// Set even when the tool already shows it: the asset is the source of truth and may hold another appearance that the
+	// tool hasn't been re-seeded with yet, and the commit writes the choice to the asset.
+	SetActiveAppearance(AppearanceName);
+}
+
+FName UCharacterPreviewMaterialTool::ScriptGetActiveAppearance() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetActiveAppearance"));
+	return bIsAttached ? GetActiveAppearance() : NAME_None;
+}
+
 const FCharacterPreviewMaterialState& UCharacterPreviewMaterialTool::GetState() const
 {
 	return State;
@@ -368,6 +415,11 @@ const TArray<FCharacterMaterialSlotRestriction>& UCharacterPreviewMaterialTool::
 const FCharacterMaterialOverrideState& UCharacterPreviewMaterialTool::GetMaterialOverrideState() const
 {
 	return WorkingMaterialOverrideState;
+}
+
+const FCharacterMaterialOverrideState& UCharacterPreviewMaterialTool::GetCommittedMaterialOverrideState() const
+{
+	return MaterialOverrideState;
 }
 
 void UCharacterPreviewMaterialTool::PreviewMaterialOverrides(const FCharacterMaterialOverrideState& InState)
