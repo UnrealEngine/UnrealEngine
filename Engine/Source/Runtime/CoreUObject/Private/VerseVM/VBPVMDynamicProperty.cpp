@@ -75,3 +75,21 @@ uint32 FVerseDynamicProperty::GetValueTypeHashInternal(const void* Src) const
 {
 	return UE::Verse::FRuntimeTypeDynamic::Get().GetValueHash(Src);
 }
+
+bool FVerseDynamicProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const
+{
+	// A value's type may contain struct types, at any depth, that are unreachable in the same GC as the
+	// value's owner, and the purge frees objects in no particular order. The value must be destructed
+	// while every unreachable object is still allocated, which for a native owner means its
+	// FinishDestroy rather than its destructor.
+	return true;
+}
+
+void FVerseDynamicProperty::FinishDestroyInternal(void* Data) const
+{
+	UE::FDynamicallyTypedValue* Values = GetPropertyValuePtr(Data);
+	for (int32 Index = 0; Index < ArrayDim; ++Index)
+	{
+		Values[Index].SetToNull();
+	}
+}

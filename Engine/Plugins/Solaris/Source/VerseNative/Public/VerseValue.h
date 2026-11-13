@@ -54,6 +54,14 @@ struct FVerseValue
 		return &Value.GetType() != &UE::FDynamicallyTypedValue::NullType();
 	}
 
+	// For an owner's FinishDestroy. The value's type may contain struct types, at any depth, that are unreachable
+	// in the same GC as the owner, and the purge frees unreachable objects in no particular order, so the value
+	// must be destructed before the owner's destructor runs.
+	void FinishDestroy()
+	{
+		Value.SetToNull();
+	}
+
 	template<typename ValueType>
 	explicit FVerseValue(const ValueType& InValue)
 	{
@@ -159,6 +167,12 @@ private:
 	bool IsInitialized() const
 	{
 		return !Value.Get().IsUninitialized();
+	}
+
+	// For an owner's FinishDestroy. The VerseVM's GC traces the value, so nothing about it depends on the order in
+	// which the purge frees objects.
+	void FinishDestroy()
+	{
 	}
 
 	FVerseValue(const FVerseValue& Other)

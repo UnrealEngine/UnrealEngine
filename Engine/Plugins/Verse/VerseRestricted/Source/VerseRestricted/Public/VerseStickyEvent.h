@@ -23,6 +23,9 @@ public:
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
+	// UObject interface
+	UE_API virtual void FinishDestroy() override;
+
 protected:
 	UE_API virtual FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call) override;
 

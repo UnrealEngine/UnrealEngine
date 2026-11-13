@@ -69,3 +69,12 @@ void verse::sticky_event::AddReferencedObjects(UObject* InThis, FReferenceCollec
 
 	Instance->SignalArg.AddReferencedObjects(Collector);
 }
+
+//-------------------------------------------------------------------------------------------------
+void verse::sticky_event::FinishDestroy()
+{
+	// The payload's type may contain struct types, at any depth, that are collected along with this event, and
+	// the payload has to be destructed while they still exist.
+	SignalArg.FinishDestroy();
+	Super::FinishDestroy();
+}
