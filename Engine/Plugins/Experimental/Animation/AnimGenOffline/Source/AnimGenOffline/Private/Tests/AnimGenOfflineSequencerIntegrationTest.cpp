@@ -7,7 +7,6 @@
 #include "Tests/AutomationCommon.h"
 #include "LevelSequence.h"
 #include "ScopedTransaction.h"
-#include "Misc/App.h"
 #include "AnimGenOfflineGeneratorTrack.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
@@ -140,7 +139,7 @@ bool FAnimGenOfflineClosedSequenceMemoryTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::AnimGenOffline::Tests;
 
-	if (!FApp::IsUnattended())
+	if (!IsUnattendedTestEditor())
 	{
 		AddWarning(TEXT("Undo history reclamation requires an unattended test editor."));
 		return true;
