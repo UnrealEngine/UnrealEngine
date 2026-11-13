@@ -16,6 +16,27 @@ const hint = $('hint');
 const startOnClick = pageMeta('ue-start', 'auto') === 'click' && !harness;
 if (harness) cover.hidden = true;
 let failed = false;
+// The game's Workers: every Worker made from here on (the engine's pthreads and I/O worker, which the browser main thread
+// makes, and the page's prewarm workers) and those not yet terminated, so a fatal stop can end them (stopGame). The memory
+// recorder (wasm-memory.js) reads the counts
+const ueWorkers = (() => {
+  const live = new Set();
+  const workers = { made: 0, live, stopped: false, get alive() { return live.size; } };
+  const Native = window.Worker;
+  if (!Native) return workers;
+  window.Worker = function (url, options) {
+    const worker = new Native(url, options);
+    workers.made++;
+    live.add(worker);
+    const terminate = worker.terminate ? worker.terminate.bind(worker) : null;
+    worker.terminate = () => { live.delete(worker); if (terminate) terminate(); };
+    if (workers.stopped) worker.terminate();   // a thread the engine asked for before the stop
+    return worker;
+  };
+  window.Worker.prototype = Native.prototype;
+  return workers;
+})();
+window.ueWorkers = ueWorkers;
 // The cover's state, forward only, on every load path (cached, uncached, reload, hard reload):
 //   loading (page, browser check, download) -> engine (script and runtime) -> level (the startup level, warm-up)
 //   -> ready (the engine's ready signal) -> [click (ue-start=click)] -> lifted;   failed and ended (the end card) from any state.
@@ -160,6 +181,20 @@ function failQuiet(message) {
   $('error-text').textContent = message;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (document.pointerLockElement) document.exitPointerLock();
+  Promise.resolve().then(stopGame);   // after fail() or failKind() has also handed the error report its lines
+}
+// Nothing of a stopped game runs on behind its card: the wasm runtime aborts only the thread that failed, so the page ends the
+// engine's Workers (game, render, task and I/O threads) and closes the game's audio context. The log download and the error
+// report read OPFS and the page's own data, not the Workers. A stop before the start (this browser, GPU or site) finds none
+function stopGame() {
+  if (ueWorkers.stopped) return;
+  ueWorkers.stopped = true;
+  const workers = ueWorkers.alive;
+  for (const worker of [...ueWorkers.live]) { try { worker.terminate(); } catch (e) { /* already gone */ } }
+  const context = audioContext();
+  const audio = context ? context.state : 'none';
+  if (context && context.state !== 'closed') context.close().catch(() => {});
+  if (workers || context) console.log('PAGE STOP workers=' + workers + ' audio=' + audio);
 }
 // What a player reads when the game stops, by kind. The engine raises 'ue-error' {kind, message}; the loader also
 // recognises the engine's own lines (wasm-loader.js print/printErr) and Emscripten's abort text

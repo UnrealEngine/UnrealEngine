@@ -333,6 +333,11 @@ forward renderer is true. Without a fallback such switches stand as before (a te
   resumes it on the way back only if the page suspended it; a context the game suspended or closed is left as it is, and no
   gesture resumes it while hidden. While the tab is hidden (from the start too, for a page opened in a background tab) the page
   looks once a second for a running context, such as one the game made or played again while hidden, and suspends it the same way.
+  When the game stops on the error card the page closes it.
+- `window.ueWorkers` (`made`, `alive`): the Workers made through `window.Worker` since `wasm-play.js` loaded (the engine's pthreads
+  and I/O worker, which the browser main thread makes). When the page shows the error card (after the error report has its lines)
+  it terminates them all, and any made later, and prints `PAGE STOP workers=<n> audio=<state>`: nothing of a stopped game keeps
+  running behind the card. The log download and the error report read OPFS and the page's own data, so both work after the stop.
 - `Module.canvasScale`: the device pixels per CSS pixel the page sized the canvas with (`wasm-loader.js`: at most `ue-max-dpr`, or
   `ue-touch-dpr` on a touch screen),
   set before the engine starts. The engine sizes the canvas and maps pointer and touch coordinates with it for the page's life,
