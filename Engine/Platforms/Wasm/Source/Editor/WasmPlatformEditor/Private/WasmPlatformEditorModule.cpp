@@ -494,14 +494,20 @@ namespace UE::WasmPlatformEditor
 			UE_LOGF(LogWasmLaunch, Display, "Wasm PLATFORMSMENU %ls", *Line);
 		}
 		UE_LOGF(LogWasmLaunch, Display, "Wasm PLATFORMSMENU DONE entries=%d", Lines.Num());
+		// A list that was asked for but not written fails the dump: a script reading -Out= would otherwise read a stale or missing file
+		bool bWritten = true;
 		if (!OutFile.IsEmpty())
 		{
-			FFileHelper::SaveStringArrayToFile(Lines, *OutFile);
+			bWritten = FFileHelper::SaveStringArrayToFile(Lines, *OutFile);
+			if (!bWritten)
+			{
+				UE_LOGF(LogWasmLaunch, Error, "Wasm PLATFORMSMENU could not write %ls", *OutFile);
+			}
 		}
 		if (bExit)
 		{
 			GLog->Flush();
-			FPlatformMisc::RequestExitWithStatus(true, Lines.Num() > 0 ? 0 : 1, TEXT("Wasm.PlatformsMenu"));
+			FPlatformMisc::RequestExitWithStatus(true, Lines.Num() > 0 && bWritten ? 0 : 1, TEXT("Wasm.PlatformsMenu"));
 		}
 	}
 }
