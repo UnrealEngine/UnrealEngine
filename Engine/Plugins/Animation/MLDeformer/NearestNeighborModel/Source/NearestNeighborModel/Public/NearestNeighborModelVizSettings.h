@@ -12,7 +12,7 @@ namespace UE::NearestNeighborModel
 };
 
 /**
- * The vizualization settings specific to the the vertex delta model.
+ * Visualization settings specific to the Nearest Neighbor Model.
  */
 UCLASS(MinimalAPI)
 class UNearestNeighborModelVizSettings 

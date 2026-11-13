@@ -28,7 +28,7 @@ int32 FMLDeformerGeomCacheTrainingInputAnim::GetNumFramesToSample() const
 		int32 SafeStartFrame = FMath::Min<int32>(GetStartFrame(), GetEndFrame());
 		int32 SafeEndFrame = FMath::Max<int32>(GetStartFrame(), GetEndFrame());
 
-		if (SafeStartFrame >= GeomCache->GetEndFrame() - GeomCache->GetStartFrame())
+		if (SafeStartFrame >= NumAnimFrames)
 		{
 			return 0;
 		}

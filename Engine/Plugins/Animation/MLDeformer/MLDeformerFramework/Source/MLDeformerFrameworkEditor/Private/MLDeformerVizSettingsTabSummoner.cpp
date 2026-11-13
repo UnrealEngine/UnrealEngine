@@ -33,7 +33,8 @@ namespace UE::MLDeformer
 
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-		Editor.Pin()->SetVizSettingsDetailsView(DetailsView);
+		DetailsView->OnFinishedChangingProperties().AddSP(InEditor, &FMLDeformerEditorToolkit::OnFinishedChangingDetails);
+		InEditor->SetVizSettingsDetailsView(DetailsView);
 	}
 
 	TSharedPtr<SToolTip> FMLDeformerVizSettingsTabSummoner::CreateTabToolTipWidget(const FWorkflowTabSpawnInfo& Info) const
@@ -55,9 +56,16 @@ namespace UE::MLDeformer
 			];
 
 		// Init the viz settings details panel.
-		UMLDeformerVizSettings* VizSettings = Editor.Pin()->GetActiveModel() ? Editor.Pin()->GetActiveModel()->GetModel()->GetVizSettings() : nullptr;
-		Editor.Pin()->GetVizSettingsDetailsView()->OnFinishedChangingProperties().AddSP(Editor.Pin().ToSharedRef(), &FMLDeformerEditorToolkit::OnFinishedChangingDetails);
-		Editor.Pin()->GetVizSettingsDetailsView()->SetObject(VizSettings);
+		const TSharedPtr<FMLDeformerEditorToolkit> EditorToolkit = Editor.Pin();
+		if (!EditorToolkit)
+		{
+			return Content;
+		}
+
+		FMLDeformerEditorModel* ActiveEditorModel = EditorToolkit->GetActiveModel();
+		UMLDeformerModel* Model = ActiveEditorModel ? ActiveEditorModel->GetModel() : nullptr;
+		UMLDeformerVizSettings* VizSettings = Model ? Model->GetVizSettings() : nullptr;
+		DetailsView->SetObject(VizSettings);
 
 		return Content;
 	}

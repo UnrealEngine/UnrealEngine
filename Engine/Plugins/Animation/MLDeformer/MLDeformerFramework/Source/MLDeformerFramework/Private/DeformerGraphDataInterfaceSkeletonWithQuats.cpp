@@ -102,7 +102,7 @@ TCHAR const* UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetShaderVirt
 
 void UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetShaderHash(FString& InOutKey) const
 {
-	GetShaderFileHash(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5).AppendString(InOutKey);
+	GetShaderFileHashPlatformInvariant(TemplateFilePath).AppendString(InOutKey);
 }
 
 void UDeformerGraphSkeletonWithWeightedQuatsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
@@ -138,7 +138,6 @@ namespace UE::MLDeformer
 			SceneInterface = SkinnedMeshComponent->GetScene();
 			ComponentId = SkinnedMeshComponent->GetPrimitiveSceneId();
 		}
-		BoneRevisionNumber = SkinnedMeshComponent != nullptr ? SkinnedMeshComponent->GetBoneTransformRevisionNumber() : 0;
 	}
 
 	bool FDeformerGraphSkeletonWithWeightedQuatsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

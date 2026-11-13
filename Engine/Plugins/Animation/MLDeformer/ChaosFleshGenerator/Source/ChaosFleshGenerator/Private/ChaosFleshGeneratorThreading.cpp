@@ -82,6 +82,7 @@ namespace UE::Chaos::FleshGenerator
 		if (Executer.IsValid())
 		{
 			Executer->EnsureCompletion();
+			Executer.Reset();
 		}
 		for (TSharedPtr<FSimResource>& SimResource : SimResources)
 		{

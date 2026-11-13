@@ -78,7 +78,6 @@ private:
 
 	FSceneInterface* SceneInterface = nullptr;
 	FPrimitiveComponentId ComponentId;
-	uint32 BoneRevisionNumber = 0;
 	TArray<TArray<FQuat4f> > PerSectionRefToLocalQuats;
 	TArray<FRDGBufferSRVRef> PerSectionRefToLocalQuatsSRVs;
 };

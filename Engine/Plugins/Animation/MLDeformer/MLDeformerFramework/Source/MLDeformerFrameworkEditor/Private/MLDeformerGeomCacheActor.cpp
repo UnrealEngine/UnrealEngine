@@ -65,6 +65,11 @@ namespace UE::MLDeformer
 		if (GeomCacheComponent)
 		{
 			GeomCacheComponent->SetManualTick(true);
+			if (IsTrainingActor())
+			{
+				GeomCacheComponent->SetCurrentTime(TimeInSeconds);
+				GeomCacheComponent->Play();
+			}
 			GeomCacheComponent->TickAtThisTime(TimeInSeconds, false, false, false);
 		}
 	}

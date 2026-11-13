@@ -6,9 +6,6 @@
 #include "Logging/LogMacros.h"
 #include "ChaosFleshGeneratorSimulation.h"
 
-//#include "Async/AsyncWork.h"
-//#include "TickableEditorObject.h"
-//#include "UObject/StrongObjectPtr.h"
 
 class FAsyncTaskNotification;
 class UGeometryCache;
