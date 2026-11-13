@@ -7,6 +7,7 @@
 #include "StateTreeExecutionExtension.h"
 #include "StateTreeStatePath.h"
 #include "StateTreeTasksStatus.h"
+#include "StateTreeTransitionPayload.h"
 #include "UObject/ObjectKey.h"
 
 #include "StateTreeExecutionTypes.generated.h"
@@ -283,6 +284,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Fallback of the transition if it fails to select the target state */
 	UPROPERTY(EditDefaultsOnly, Category = "Default")
 	EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
+
+	/** Payloads (FStateTreeTransitionPayloadBase) delivered to the selected states' tasks in FStateTreeTransitionResult::Payloads. */
+	UPROPERTY(EditDefaultsOnly, Category = "Default", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTransitionPayloadBase", ExcludeBaseStruct))
+	TArray<FInstancedStruct> Payloads;
 
 	/** StateTree frame that was active when the transition was requested. Filled in by the StateTree execution context. */
 	UE::StateTree::FActiveFrameID SourceFrameID;
@@ -728,6 +733,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FStateTreeSharedEvent CapturedEvent;
+
+	/**
+	 * The transition's payloads, authored and produced by its conditions, captured when the delay started.
+	 * Conditions are not re-evaluated when the delay expires.
+	 */
+	UPROPERTY()
+	TArray<FInstancedStruct> CapturedPayloads;
 
 	UPROPERTY()
 	float TimeLeft = 0.0f;
@@ -1351,6 +1363,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::None;
 
+	/**
+	 * Payloads carried by the transition that caused the state change (authored, added by conditions, or from a request).
+	 * Oldest first, see FStateTreeTransitionPayloadBase::Resolve.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
+	TArray<FInstancedStruct> Payloads;
+
+	/** @return the payload of exactly T, else the first one deriving from T, or nullptr. */
+	template<typename T>
+	const T* FindPayload() const
+	{
+		return UE::StateTree::TransitionPayload::Find<T>(Payloads);
+	}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Use the StateTreeExecutionContext.RequestTransitionResult.Selection.SelectedState instead.")
 	/** States selected as result of the transition. */
@@ -1473,10 +1499,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** The selected states. */
 	UPROPERTY()
 	TArray<FStateTreeEvent> Events;
-	
+
 	/** Priority of the transition that caused the state change. */
 	UPROPERTY()
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::None;
+
+	/**
+	 * Payloads carried by the transition, see FStateTreeTransitionResult::Payloads. Replicated with the recorded transition like
+	 * the payloads of Events: object references that are not net-addressable arrive null on clients.
+	 */
+	UPROPERTY()
+	TArray<FInstancedStruct> Payloads;
 
 #if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

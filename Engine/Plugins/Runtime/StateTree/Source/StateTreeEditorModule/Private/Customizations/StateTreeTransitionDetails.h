@@ -68,6 +68,7 @@ private:
 	TSharedPtr<IPropertyHandle> DelayDurationProperty;
 	TSharedPtr<IPropertyHandle> DelayRandomVarianceProperty;
 	TSharedPtr<IPropertyHandle> ConditionsProperty;
+	TSharedPtr<IPropertyHandle> PayloadsProperty;
 	TSharedPtr<IPropertyHandle> IDProperty;
 
 	TSharedPtr<SBorder> RowBorder;

@@ -19,6 +19,7 @@
 #include "StateTreePropertyRefHelpers.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeTransitionPayload.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
 #include "StructUtils/UserDefinedStruct.h"
@@ -1715,6 +1716,51 @@ bool FStateTreeCompiler::CreateStateTransitions()
 
 			CompactTransition.ChangeTypeTargetStateRule = Transition.ReactivateTargetState;
 			CompactTransition.bTransitionEnabled = Transition.bTransitionEnabled;
+
+			for (int32 PayloadIndex = 0; PayloadIndex < Transition.Payloads.Num(); ++PayloadIndex)
+			{
+				const FInstancedStruct& Payload = Transition.Payloads[PayloadIndex];
+				const UScriptStruct* PayloadStruct = Payload.GetScriptStruct();
+				if (!UE::StateTree::TransitionPayload::IsPayloadStruct(PayloadStruct))
+				{
+					bTransitionSucceeded = false;
+					Log.Reportf(EMessageSeverity::Error,
+						TEXT("Transition to '%s' has an empty or invalid payload at index %d. Payloads must derive from FStateTreeTransitionPayloadBase."),
+						*Transition.State.Name.ToString(), PayloadIndex);
+					continue;
+				}
+
+				// Authored payloads are copied as they are, so two of the same struct must be ones that keep both by design
+				const FInstancedStruct* Duplicate = UE::StateTree::TransitionPayload::FindExact(CompactTransition.Payloads, PayloadStruct);
+				if (Duplicate && Duplicate->Get<const FStateTreeTransitionPayloadBase>().Resolve(Payload.Get<const FStateTreeTransitionPayloadBase>()) != EStateTreeTransitionPayloadResolution::KeepBoth)
+				{
+					bTransitionSucceeded = false;
+					Log.Reportf(EMessageSeverity::Error,
+						TEXT("Transition to '%s' has more than one payload of type '%s' (index %d). Only one is used; remove the others."),
+						*Transition.State.Name.ToString(), *PayloadStruct->GetName(), PayloadIndex);
+					continue;
+				}
+
+				// Payloads are shared by every instance of the tree, so an instanced object would be one shared object posing as a
+				// per-owner one
+				const FProperty* InstancedProperty = nullptr;
+				for (TPropertyValueIterator<FProperty> It(PayloadStruct, Payload.GetMemory()); It && InstancedProperty == nullptr; ++It)
+				{
+					if (It->Key->IsA<FObjectPropertyBase>() && It->Key->HasAnyPropertyFlags(CPF_InstancedReference))
+					{
+						InstancedProperty = It->Key;
+					}
+				}
+				if (InstancedProperty)
+				{
+					bTransitionSucceeded = false;
+					Log.Reportf(EMessageSeverity::Error,
+						TEXT("Transition to '%s': payload '%s' (index %d) has the instanced object property '%s'. Payloads are shared by every instance of the tree; use a plain object reference instead."),
+						*Transition.State.Name.ToString(), *PayloadStruct->GetName(), PayloadIndex, *InstancedProperty->GetName());
+					continue;
+				}
+				CompactTransition.Payloads.Add(Payload);
+			}
 
 			if (Transition.bDelayTransition)
 			{

@@ -702,6 +702,10 @@ struct FCompactStateTransition
 	UPROPERTY()
 	FStateTreeDelegateDispatcher RequiredDelegateDispatcher;
 
+	/** Authored payloads (FStateTreeTransitionPayloadBase) delivered in FStateTreeTransitionResult::Payloads when the transition is taken. */
+	UPROPERTY()
+	TArray<FInstancedStruct> Payloads;
+
 	/** The amount of memory used by the condition when it uses the evaluation scope data type. */
 	UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement ConditionEvaluationScopeMemoryRequirement;
 

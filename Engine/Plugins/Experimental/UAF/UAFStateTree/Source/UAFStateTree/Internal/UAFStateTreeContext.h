@@ -8,6 +8,7 @@
 
 namespace UE::UAF
 {
+	class FUAFAnimGraphUpdateContext;
 	struct FUAFTransitionDesc;
 	struct FUAFAnimNodeDesc;
 }
@@ -34,6 +35,7 @@ struct FUAFStateTreeContext
 	virtual bool StartAnimation(const UE::UAF::FUAFAnimNodeDesc* NodeDesc, const UE::UAF::FUAFTransitionDesc* TransitionDesc) const { return false; }
     virtual void QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo) const {};
 	virtual FUAFAssetInstance* GetVariablesOwner() const { return nullptr; }
+	virtual UE::UAF::FUAFAnimGraphUpdateContext* GetUpdateContext() const { return nullptr; }
 };
 
 

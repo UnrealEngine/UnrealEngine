@@ -39,6 +39,11 @@ struct FUAFTimeRemainingCondition : public FUAFVariableConditionBase
 	UPROPERTY(EditAnywhere, Category = Default)
 	FBindableDouble CompareValue = 0.25;
 
+	// Shorten the time remaining by the length of the blend this transition will use (its UAF Blend payload, else the
+	// blend stack default), so the next animation starts blending in before this one runs out.
+	UPROPERTY(EditAnywhere, Category = Default)
+	bool bEarlyOutForBlending = true;
+
 	// Tolerance for equality checks. When > 0, Equal means |Value - CompareValue| <= Tolerance.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))
 	double Tolerance = 0.001;

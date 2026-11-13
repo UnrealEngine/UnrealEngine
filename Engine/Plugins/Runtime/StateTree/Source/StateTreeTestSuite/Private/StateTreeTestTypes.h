@@ -470,6 +470,10 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions:%s"), *InstanceData.GetArrayDescription()));
+		if (CustomTriggerTransitionsFunc)
+		{
+			CustomTriggerTransitionsFunc(Context, this);
+		}
 	}
 
 	virtual bool Link(FStateTreeLinker& Linker) override
@@ -482,6 +486,8 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomEnterStateFunc;
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomExitStateFunc;
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTickFunc;
+	// Runs while transitions are triggered, where a requested transition is applied directly instead of buffered
+	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PrintValue*)> CustomTriggerTransitionsFunc;
 };
 
 USTRUCT(meta = (Hidden))
@@ -1829,4 +1835,104 @@ struct FTestTask_NestedInputValidation : public FStateTreeTaskBase
 	{
 		return EStateTreeRunStatus::Running;
 	}
+};
+
+/** Transition payload carrying one value. With bKeepExisting it refuses to be replaced by a later payload of the same type. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_Int : public FStateTreeTransitionPayloadBase
+{
+	GENERATED_BODY()
+
+	FTestPayload_Int() = default;
+	explicit FTestPayload_Int(const int32 InValue, const bool bInKeepExisting = false) : Value(InValue), bKeepExisting(bInKeepExisting) {}
+
+	virtual EStateTreeTransitionPayloadResolution Resolve(const FStateTreeTransitionPayloadBase& NewPayload) const override
+	{
+		return bKeepExisting ? EStateTreeTransitionPayloadResolution::KeepExisting : EStateTreeTransitionPayloadResolution::ReplaceWithNew;
+	}
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	UPROPERTY()
+	bool bKeepExisting = false;
+};
+
+/** Derives from FTestPayload_Int. Resolution is per exact struct, so it coexists with a FTestPayload_Int on the same transition. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_DerivedInt : public FTestPayload_Int
+{
+	GENERATED_BODY()
+
+	FTestPayload_DerivedInt() = default;
+	explicit FTestPayload_DerivedInt(const int32 InValue) : FTestPayload_Int(InValue) {}
+};
+
+/** Logs "Payload=<Value>" for every FTestPayload_Int on the transition, or "NoPayload". */
+USTRUCT()
+struct FTestTask_RecordPayloads : public FTestTask_Stand
+{
+	GENERATED_BODY()
+
+	FTestTask_RecordPayloads() = default;
+	FTestTask_RecordPayloads(const FName InName) : FTestTask_Stand(InName) {}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		bool bFoundPayload = false;
+		for (const FInstancedStruct& Payload : Transition.Payloads)
+		{
+			if (const FTestPayload_Int* IntPayload = Payload.GetPtr<const FTestPayload_Int>())
+			{
+				TestLog.Log(Name, FString::Printf(TEXT("Payload=%d"), IntPayload->Value));
+				bFoundPayload = true;
+			}
+		}
+		if (!bFoundPayload)
+		{
+			TestLog.Log(Name, TEXT("NoPayload"));
+		}
+		return FTestTask_Stand::EnterState(Context, Transition);
+	}
+};
+
+USTRUCT()
+struct FTestCondition_AppendPayloadInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 Value = 0;
+};
+
+/** Adds FTestPayload_Int(Value) for the transition, then returns bResult, so a failing one shows that its payload is dropped. */
+USTRUCT(meta = (Hidden))
+struct FTestCondition_AppendPayload : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestCondition_AppendPayloadInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
+	{
+		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		Context.AddTransitionPayload<FTestPayload_Int>(InstanceData.Value);
+		return bResult;
+	}
+
+	UPROPERTY()
+	bool bResult = true;
+};
+
+/** A payload with an instanced object property, which the compiler rejects. */
+USTRUCT(meta = (Hidden))
+struct FTestPayload_Instanced : public FStateTreeTransitionPayloadBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Instanced)
+	TObjectPtr<UObject> Object;
 };
