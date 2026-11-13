@@ -381,6 +381,21 @@ private:
 
 	void RegisterBuiltInMessageTypes();
 
+	/** Adds the built-in multi-session wrapper entries to the active sessions map. */
+	void AddWrapperSessions();
+
+	/**
+	 * Releases the manager's references to all tracked session objects and restores the built-in wrapper entries.
+	 * The wrapper entries are re-added so the map invariants hold if a handler registers again afterwards.
+	 */
+	void ResetActiveSessions();
+
+	/**
+	 * Drains the tracked sessions while the UScriptStructs behind their FInstancedStruct payloads are still alive.
+	 * Bound to FCoreDelegates::OnEnginePreExit: the bridges unregister at UnloadModulesAtShutdown, which runs after AppPreExit's final purge has freed those structs.
+	 */
+	void OnEnginePreExit();
+
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
 	void BroadcastSupportedMessageTypes();
