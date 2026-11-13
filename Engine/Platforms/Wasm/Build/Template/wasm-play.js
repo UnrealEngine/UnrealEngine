@@ -131,11 +131,16 @@ function fail(message, stop) {
   // on iOS the fix is the device or its system, never another browser: a browser stop there is a device stop in the
   // UE_RUN ERROR line and the report as well as on the card
   if (stop === 'browser' && window.ueCompat && window.ueCompat.browser && window.ueCompat.browser().os === 'iOS') stop = 'device';
-  const detail = { kind: 'page', message: String(message), ...(unsupportedTitles[stop] ? { stop } : {}) };
+  // a stop of the game itself (not this browser, GPU, device or site) leads with a missing or cut-short file, or the engine's
+  // fatal error line for an abort (stopLead)
+  const lead = unsupportedTitles[stop] ? null : stopLead('page', String(message));
+  const detail = { kind: 'page', message: String(message), ...(unsupportedTitles[stop] ? { stop } : {}), ...(lead && lead.file ? { file: lead.file } : {}) };
   console.log('UE_RUN ERROR ' + JSON.stringify(detail));
   window.dispatchEvent(new CustomEvent('ue-error', { detail }));
   if (unsupportedTitles[stop]) showUnsupported(stop);
-  failQuiet(message);
+  failQuiet(lead ? lead.text + '\n\n' + message : message);
+  cardLead = lead && lead.file ? lead.text : '';
+  gameStopped = !unsupportedTitles[stop];
   // a page opened from disk is no crash to report
   if (stop === 'file') return;
   // wasm traps, Emscripten aborts and script errors are the commonest crash: they reach the report too
@@ -178,9 +183,75 @@ function failKind(kind, detail) {
   if (failed || recovering) return;
   const text = T(errorCards[kind] || errorCards.abort);
   if (errorTitles[kind]) $('error-title').textContent = T(errorTitles[kind]);
-  console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || '') }));
-  failQuiet(text + (detail ? '\n\n' + detail : ''));
+  const lead = stopLead(kind, String(detail || ''));
+  console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || ''), ...(lead && lead.file ? { file: lead.file } : {}) }));
+  const body = text + (detail ? '\n\n' + detail : '');
+  // a missing file comes first; the engine's fatal error line goes under the card's headline, above the engine's exit
+  failQuiet(!lead ? body : lead.file ? lead.text + '\n\n' + body : text + '\n\n' + lead.text + (detail ? '\n\n' + detail : ''));
+  cardLead = lead && lead.file ? lead.text : '';
+  // (a GPU, memory or connection stop has its own cause: a file report that comes later does not lead its card)
+  gameStopped = kind !== 'device-lost' && kind !== 'out-of-memory' && kind !== 'network';
   crashReport(kind, String(detail || ''));
+}
+
+// What the stop card leads with (UE-411936: a missing file stopped the game as "The game ended with code 1." or "native code
+// called abort()", and a `debug crash` lost its "Fatal error:" line):
+// - a file of the game the host is missing (HTTP 4xx or 5xx) or has cut short, which the data cache reports for any listed file
+//   (sw.js fileProblem, message 'file-problem'), or the loader finds for the game's module; whatever the engine fails with
+//   later, the file is the cause: the card names it and asks for it to be uploaded again;
+// - else, for an abort, the engine's last "Fatal error:" line (redacted as the report's lines are);
+// - else, for a compile error of a module cut short, that the game's module is incomplete on this site.
+// The worker's report is listened for from this script on, before the loader binds the worker, so none is lost
+const fileProblems = [];
+let lastFatal = '';
+let gameStopped = false;   // the card is a stop of the game (not of this browser, GPU, device or site)
+let cardLead = '';   // the file line the card leads with now (a later report replaces it)
+function noteFileProblem(d) {
+  if (!d || typeof d.path !== 'string' || !d.path) return;
+  // a page scope can hold two games: another game's file is not this load's
+  const project = pageMeta('ue-project');
+  // (the engine's shared files, below Engine/, are this load's too)
+  if (project && !project.startsWith('%') && /^[^/]+\//.test(d.path) && !d.path.startsWith(project + '/') && !d.path.startsWith('Engine/')) return;
+  if (fileProblems.some((f) => f.path === d.path)) return;
+  const got = Number(d.got);
+  const file = { path: d.path, status: Number(d.status) || 0, expected: Number(d.expected) || 0, got: Number.isFinite(got) ? got : -1 };
+  console.log('PAGE FILE_PROBLEM ' + JSON.stringify(file));
+  fileProblems.push(file);
+  // the card is up already (the engine stopped before the report came): it leads with the files now, after each later report too
+  if (failed && gameStopped) {
+    const text = $('error-text').textContent;
+    const body = cardLead && text.startsWith(cardLead + '\n\n') ? text.slice(cardLead.length + 2) : text;
+    cardLead = fileProblemText();
+    $('error-text').textContent = cardLead + '\n\n' + body;
+  }
+}
+window.ueFileProblem = noteFileProblem;   // the loader's own finding (wasm-loader.js: a module read short)
+if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+  navigator.serviceWorker.addEventListener('message', (event) => { if (event.data && event.data.type === 'file-problem') noteFileProblem(event.data); });
+}
+function fileProblemText() {
+  const files = fileProblems;
+  const f = files[0];
+  // (a 416 for a range inside the list's size is a file cut short: its card reads as a short file's). The values go in through
+  // functions, so a $ in a path is not read as a replacement pattern
+  const why = f.status >= 400 && f.status !== 416 ? 'HTTP ' + f.status : f.got >= 0 && f.expected ? T('%s of %s bytes').replace('%s', () => f.got).replace('%s', () => f.expected) : T('incomplete');
+  const more = files.slice(1, 4).map((g) => g.path);
+  return T('A file of the game is missing (or incomplete) on this site: %s. Upload it again.').replace('%s', () => f.path + ' (' + why + ')')
+    + (more.length ? '\n' + T('Also missing or incomplete: %s').replace('%s', () => more.join(', ') + (files.length > 4 ? ', ...' : '')) : '');
+}
+// a module cut short fails its compile with a section that "extends past end of the module" or a read that "fell off end"
+// (V8), "unexpected end" (V8, JavaScriptCore) or "end of stream"/"not enough data" (SpiderMonkey)
+const truncatedModule = (t) => /CompileError/.test(t) && /past end|fell off end|unexpected end|end of (?:the )?(?:module|stream|file)|not enough data|truncated/i.test(t);
+function stopLead(kind, message) {
+  // (a stop with its own cause, the GPU, memory or the connection, keeps its card: a file problem leads an engine exit or abort)
+  if (fileProblems.length && kind !== 'device-lost' && kind !== 'out-of-memory' && kind !== 'network') return { text: fileProblemText(), file: fileProblems[0] };
+  if (truncatedModule(message)) {
+    const module = window.ueModuleFile || '';
+    return { text: T("The game's module is incomplete on this site: %s. Upload it again.").replace('%s', module || T('its .wasm file')) };
+  }
+  const abort = kind === 'abort' || /\b(Aborted|abort|RuntimeError|unreachable|trap)\b/i.test(message);
+  if (abort && lastFatal) return { text: lastFatal };
+  return null;
 }
 
 // An error report to the project's endpoint (<meta name="ue-crash-url">, setting CrashReportUrl), off by default.
@@ -200,7 +271,20 @@ function redactLine(t) {
     .replace(/(-?\b(?:auth\w*|token|password|passwd|secret|key|code|ticket|session\w*|epicapp\w*|exchangecode)\s*[=:]\s*)("[^"]*"|\S+)/gi, '$1[removed]')
     .replace(/[A-Za-z0-9+/_\-]{32,}={0,2}/g, '[token removed]');
 }
-function rememberLine(t) { engineLines.push(redactLine(t).slice(0, 300)); if (engineLines.length > 60) engineLines.shift(); }
+function rememberLine(t) {
+  const line = redactLine(t);
+  engineLines.push(line.slice(0, 300));
+  if (engineLines.length > 60) engineLines.shift();
+  // the engine's fatal error, for the stop card (stopLead): "Fatal error: [File:...] [Line: n]" and its message, on that line or
+  // the next one of the same print, without the call stack that can follow ("at ..." lines) or a repeated "Fatal error:". The
+  // engine's one-line harness marker after it (WasmPlatformOutputDevices.cpp: "HARNESS ABORT <message>", the stack joined in) is
+  // not taken
+  const at = /^HARNESS /.test(line) ? -1 : line.indexOf('Fatal error:');
+  if (at >= 0) {
+    lastFatal = line.slice(at).replace(/^(?:Fatal error:\s*)+/, 'Fatal error: ').split('\n').map((l) => l.trim())
+      .filter((l) => l && !/^at\s/.test(l)).slice(0, 2).join(' ').slice(0, 400);
+  }
+}
 let crashSent = false;
 function crashReport(kind, message) {
   const url = pageMeta('ue-crash-url');
