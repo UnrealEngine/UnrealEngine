@@ -682,7 +682,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 						CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 						CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
 
-						SceneRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, FIntPoint(CubeWidthLow, CubeWidthLow));
+						SceneRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, FIntRect(FIntPoint::ZeroValue, FIntPoint(CubeWidthLow, CubeWidthLow)));
 					}
 					else
 					{
