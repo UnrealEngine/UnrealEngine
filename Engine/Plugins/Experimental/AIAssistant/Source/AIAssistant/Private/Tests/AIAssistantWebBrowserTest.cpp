@@ -13,6 +13,7 @@
 #include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserWindow.h"
+#include "Misc/EngineBuildSettings.h"
 #include "Tests/AIAssistantFakeWebApi.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
@@ -158,7 +159,7 @@ namespace UE::AIAssistant
 		/** Calls the browser's page load error handling directly, not through an embedded browser callback. */
 		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser) { Browser.OnPageLoadError(); }
 		/** Handles a queued page load error for the browser window's current state. */
-		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState) { Browser.HandlePageLoadError(DocumentState); }
+		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState, int32 LoadError = 0) { Browser.HandlePageLoadError(DocumentState, LoadError); }
 		/** Makes a web application as the browser does, on the web API that WebApiFactory makes (test-only bridge). */
 		static TSharedPtr<FWebApplication> CreateWebApplication(SAIAssistantWebBrowser& Browser, TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory)
 		{
@@ -1000,6 +1001,23 @@ BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserPageLoadTimerSpec, "AIAssistant.Assistan
 			false);
 	}
 
+	/** Whether Slate is initialized. Records the skip when it is not. */
+	bool CanUseSlate()
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			return true;
+		}
+		AddInfo(TEXT("Skipped: Slate is not initialized."));
+		return false;
+	}
+
+	/** Whether the card shows what this build shows: the expected reason in internal builds, and nothing in others. */
+	static bool ShowsDetailForBuild(const FString& Detail, bool bIsExpectedReason)
+	{
+		return FEngineBuildSettings::IsInternalBuild() ? bIsExpectedReason : Detail.IsEmpty();
+	}
+
 	/** Ticks the page load timer in frames of FrameSeconds until it stops or Seconds have passed. Returns whether it is still ticking. */
 	bool TickPageLoadTimerFor(float Seconds, float FrameSeconds)
 	{
@@ -1079,6 +1097,274 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 				TEXT("the page load failed"),
 				FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser),
 				FString(TEXT("Error")));
+		});
+
+		It(TEXT("keeps reconnecting after a load times out, and says why in internal builds"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("Load timed out"), EAutomationExpectedMessageFlags::MatchType::Contains, 3, false);
+			int32 ReconnectCount = 0;
+			// As Construct's handler does, each reconnect installs a new web application, without the reload.
+			const TWeakPtr<SAIAssistantWebBrowser> WeakBrowser = Browser;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [WeakBrowser, &ReconnectCount]()
+			{
+				++ReconnectCount;
+				if (const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin())
+				{
+					FWebBrowserSelectionTestAccessor::InstallWebApplication(*PinnedBrowser, MakeShared<FPagelessWebApplication>());
+				}
+			});
+			float PreviousLoadTimeoutInSeconds = 0.0f;
+			for (int32 Load = 1; Load <= 3; ++Load)
+			{
+				StartPageLoad();
+				TestTrue(FString::Printf(TEXT("load %d waits longer than the load before"), Load), LoadTimeoutInSeconds > PreviousLoadTimeoutInSeconds);
+				PreviousLoadTimeoutInSeconds = LoadTimeoutInSeconds;
+				TestFalse(FString::Printf(TEXT("load %d times out"), Load), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.5f));
+				TestEqual(FString::Printf(TEXT("reconnects after load %d"), Load), ReconnectCount, Load);
+			}
+			TestEqual(TEXT("the connection widget is reconnecting"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(FString::Printf(TEXT("internal builds say why: %s"), *Detail), ShowsDetailForBuild(Detail, Detail.StartsWith(TEXT("The page did not load within"))));
+		});
+
+		It(TEXT("waits for Reconnect after a load error that reloading does not fix, and reconnects again after Reconnect"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 3);
+			AddExpectedMessage(TEXT("stopped reconnecting"), EAutomationExpectedMessageFlags::MatchType::Contains, 2, false);
+			int32 ReconnectCount = 0;
+			const TWeakPtr<SAIAssistantWebBrowser> WeakBrowser = Browser;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [WeakBrowser, &ReconnectCount]()
+			{
+				++ReconnectCount;
+				if (const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin())
+				{
+					FWebBrowserSelectionTestAccessor::InstallWebApplication(*PinnedBrowser, MakeShared<FPagelessWebApplication>());
+				}
+			});
+			// ERR_CERT_DATE_INVALID.
+			StartPageLoad();
+			const float FirstLoadTimeoutInSeconds = LoadTimeoutInSeconds;
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error, -201);
+			TestEqual(TEXT("a certificate error does not reconnect"), ReconnectCount, 0);
+			TestEqual(TEXT("the connection widget waits for Reconnect"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Disconnected);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(FString::Printf(TEXT("internal builds say why: %s"), *Detail), ShowsDetailForBuild(Detail, Detail.Contains(TEXT("certificate error (network error -201)"))));
+			// A later failure, even one that reloading can fix, keeps waiting. ERR_NAME_NOT_RESOLVED.
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error, -105);
+			TestEqual(TEXT("a later failure does not reconnect"), ReconnectCount, 0);
+			TestTrue(TEXT("the later load used a longer timeout"), LoadTimeoutInSeconds > FirstLoadTimeoutInSeconds);
+			const TSharedPtr<SWidgetSwitcher> ReconnectSwitcher = FindReconnectSwitcher(WebConnectionWidget);
+			if (!TestTrue(TEXT("the connection widget has a Reconnect button"), ReconnectSwitcher.IsValid() && ReconnectSwitcher->GetNumWidgets() == 2 && ReconnectSwitcher->GetWidget(0).IsValid() && ReconnectSwitcher->GetWidget(0)->GetType() == TEXT("SButton")))
+			{
+				return;
+			}
+			const TSharedRef<SButton> ReconnectButton = StaticCastSharedRef<SButton>(ReconnectSwitcher->GetWidget(0).ToSharedRef());
+			TestTrue(TEXT("Reconnect is enabled"), ReconnectButton->IsEnabled());
+			ReconnectButton->SimulateClick();
+			TestEqual(TEXT("Reconnect reconnects"), ReconnectCount, 1);
+			// After Reconnect, the load starts with the default timeout, and an error that reloading can fix reconnects again.
+			StartPageLoad();
+			TestEqual(TEXT("Reconnect starts with the default timeout"), LoadTimeoutInSeconds, FirstLoadTimeoutInSeconds);
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error, -105);
+			TestEqual(TEXT("a lost connection reconnects"), ReconnectCount, 2);
+		});
+
+		It(TEXT("waits for Reconnect at once when a page outside main_url times out"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			ExpectTimeoutMessage();
+			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			AddExpectedMessage(TEXT("stopped reconnecting"), EAutomationExpectedMessageFlags::MatchType::Contains, 2, false);
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			int32 ReconnectCount = 0;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, TEXT("https://elsewhere.example/page"));
+			TestFalse(TEXT("the load times out"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the panel does not reconnect"), ReconnectCount, 0);
+			TestEqual(TEXT("the connection widget waits for Reconnect"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Disconnected);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(TEXT("internal builds say which page and main_url"), ShowsDetailForBuild(Detail, Detail.Contains(TEXT("but the panel ended up on https://elsewhere.example, which is outside main_url"))));
+			// A failure that arrives later does not reconnect either.
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser);
+			TestEqual(TEXT("a later failure does not reconnect"), ReconnectCount, 0);
+		});
+
+		It(TEXT("says in internal builds that main_url uses another scheme than the page it led to"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			ExpectTimeoutMessage();
+			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			AddExpectedMessage(TEXT("stopped reconnecting"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			FConfig BridgeConfig;
+			BridgeConfig.MainUrl = TEXT("http://assistant.example/embed-view/assistant");
+			FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, []() {});
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, TEXT("https://assistant.example/embed-view/assistant"));
+			TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			const FString Expected = TEXT("main_url is http://assistant.example/embed-view/assistant, but the site sent the panel to https://assistant.example. The editor connects only pages under main_url, including http or https, so change main_url to use https.");
+			TestEqual(TEXT("the reason names main_url and the scheme to use"), Detail, FEngineBuildSettings::IsInternalBuild() ? Expected : FString());
+		});
+
+		It(TEXT("reconnects when the page that replaced one outside main_url times out"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			ExpectTimeoutMessage();
+			int32 ReconnectCount = 0;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, TEXT("https://elsewhere.example/page"));
+			FWebNavigationRequest MainFrameRequest{};
+			MainFrameRequest.bIsMainFrame = true;
+			FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://elsewhere.example/next"), MainFrameRequest);
+			LoadTimeoutInSeconds = FWebBrowserSelectionTestAccessor::GetPageLoadTimeoutSeconds(*Browser);
+			TestFalse(TEXT("the new page's load times out"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the panel reconnects"), ReconnectCount, 1);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(FString::Printf(TEXT("internal builds name the timeout, not the earlier page: %s"), *Detail), ShowsDetailForBuild(Detail, Detail.StartsWith(TEXT("The page did not load within"))));
+		});
+
+		It(TEXT("clears the reason for a failed load once the assistant reports ready"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			ExpectTimeoutMessage();
+			// As Construct's handler does, the reconnect installs a new web application, without the reload.
+			const TWeakPtr<SAIAssistantWebBrowser> WeakBrowser = Browser;
+			const TSharedRef<FFakeWebApiEnvironment> ReconnectEnvironment = Environment.ToSharedRef();
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [WeakBrowser, ReconnectEnvironment]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin())
+				{
+					FWebBrowserSelectionTestAccessor::InstallWebApplication(*PinnedBrowser, MakeFakeWebApiApplication(*PinnedBrowser, ReconnectEnvironment));
+				}
+			});
+			StartPageLoad();
+			TestFalse(TEXT("the first load times out"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("internal builds say why the load failed"), !WebConnectionWidget->GetDetail().IsEmpty(), FEngineBuildSettings::IsInternalBuild());
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()) || !CompleteAssistantHandshake(*this, *Environment->WebApi))
+			{
+				return;
+			}
+			TestFalse(TEXT("the ready assistant stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestTrue(TEXT("the reason is cleared"), WebConnectionWidget->GetDetail().IsEmpty());
+		});
+
+		It(TEXT("scrolls a long reason, so the card keeps its height for the Reconnect button"), [this]()
+		{
+			if (!CanUseSlate())
+			{
+				return;
+			}
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, []() {});
+			WebConnectionWidget->SlatePrepass(1.0f);
+			const float HeightWithoutReason = WebConnectionWidget->GetDesiredSize().Y;
+			FString LongReason;
+			for (int32 Line = 0; Line < 60; ++Line)
+			{
+				LongReason += TEXT("A line of the reason.\n");
+			}
+			WebConnectionWidget->SetDetail(FText::AsCultureInvariant(LongReason));
+			WebConnectionWidget->SlatePrepass(1.0f);
+			// Sixty lines of the reason's text are several hundred units tall.
+			const float AddedHeight = WebConnectionWidget->GetDesiredSize().Y - HeightWithoutReason;
+			TestTrue(FString::Printf(TEXT("the reason adds at most its scroll area's height to the card: %.0f"), AddedHeight), AddedHeight > 0.0f && AddedHeight <= 150.0f);
+		});
+
+		It(TEXT("waits for Reconnect when the agent bridge refuses a redirect from main_url, even after the browser reports the abort"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("Refused to load"), ELogVerbosity::Warning);
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedMessage(TEXT("stopped reconnecting"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			FConfig BridgeConfig;
+			BridgeConfig.MainUrl = TEXT("http://localhost:4206/embed-view");
+			BridgeConfig.Agent.Emplace().Command = TEXT("run-agent");
+			FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+			int32 ReconnectCount = 0;
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+			StartPageLoad();
+			FWebNavigationRequest Redirect{};
+			Redirect.bIsMainFrame = true;
+			Redirect.bIsRedirect = true;
+			TestTrue(TEXT("the redirect is refused"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://localhost:4206/embed-view"), Redirect));
+			// ERR_ABORTED, which reloading would repeat.
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error, -3);
+			TestEqual(TEXT("the panel does not reconnect"), ReconnectCount, 0);
+			TestEqual(TEXT("the connection widget waits for Reconnect"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Disconnected);
+			const FString Detail = WebConnectionWidget->GetDetail().ToString();
+			TestTrue(FString::Printf(TEXT("internal builds name main_url and the redirect: %s"), *Detail), ShowsDetailForBuild(Detail, Detail == TEXT("main_url is http://localhost:4206/embed-view, but the site redirected the panel to https://localhost:4206, which is outside main_url.")));
+		});
+
+		It(TEXT("shows a bot check that a page reaches after the panel stopped reconnecting"), [this]()
+		{
+			if (!CanUseSlate() || !TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedMessage(TEXT("stopped reconnecting"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, []() {});
+			StartPageLoad();
+			// ERR_CERT_DATE_INVALID.
+			FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error, -201);
+			if (!TestEqual(TEXT("the connection widget waits for Reconnect"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Disconnected))
+			{
+				return;
+			}
+			FWebNavigationRequest MainFrameRequest{};
+			MainFrameRequest.bIsMainFrame = true;
+			FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, FConfig::Load().MainUrl, MainFrameRequest);
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> AvailabilityCalls = Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+			if (!TestEqual(TEXT("the load completion asks whether the page is available"), AvailabilityCalls.Num(), 1))
+			{
+				return;
+			}
+			FWebApiAvailability Challenge;
+			Challenge.bIsChallenge = true;
+			Environment->WebApi->CompleteAsyncFunction(AvailabilityCalls[0], Challenge.ToJson(false), false);
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			if (!TestEqual(TEXT("the web application waits for the check"), WebApplication->GetLoadState(), FWebApplication::ELoadState::AwaitingChallenge))
+			{
+				return;
+			}
+			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestEqual(TEXT("the card gives way to the check"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Connected);
 		});
 
 		It(TEXT("keeps running after the page loads until the assistant reports ready"), [this]()

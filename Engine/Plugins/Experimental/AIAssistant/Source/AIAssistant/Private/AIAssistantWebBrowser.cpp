@@ -11,6 +11,7 @@
 #include "AIAssistantWebJavaScriptExecutor.h"
 
 #include "Async/Async.h"
+#include "Misc/EngineBuildSettings.h"
 #include "Async/UniqueLock.h"
 #include "WebBrowserModule.h"
 #include "IWebBrowserWindow.h"
@@ -98,6 +99,47 @@ namespace
 	constexpr float InitialConversationSelectionRetryDelaySeconds = 0.25f;
 	constexpr float MaximumConversationSelectionRetryDelaySeconds = 2.0f;
 
+	// Chromium network errors for an address the panel cannot load: an invalid URL, a scheme it does not load, a
+	// redirect loop, an invalid or unsafe redirect, an unsafe port, or a request that the browser blocks.
+	bool IsUnloadableAddressError(int32 LoadError)
+	{
+		for (const int32 Error : {-300, -301, -302, -303, -310, -311, -312, -20})
+		{
+			if (LoadError == Error)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Chromium's certificate errors, and the two outside their range: an invalid proxy certificate and a malformed server
+	// certificate.
+	bool IsCertificateError(int32 LoadError)
+	{
+		return (LoadError <= -200 && LoadError > -300) || LoadError == -136 || LoadError == -167;
+	}
+
+	// Certificate errors and addresses that the panel cannot load fail the same way again. Other errors, such as a lost
+	// connection, can pass.
+	bool IsRetryableLoadError(int32 LoadError)
+	{
+		return !IsCertificateError(LoadError) && !IsUnloadableAddressError(LoadError);
+	}
+
+	FString DescribeLoadError(int32 LoadError)
+	{
+		if (IsCertificateError(LoadError))
+		{
+			return FString::Printf(TEXT("The page failed to load because of a certificate error (network error %d)."), LoadError);
+		}
+		if (IsUnloadableAddressError(LoadError))
+		{
+			return FString::Printf(TEXT("The page failed to load because main_url, or a redirect from it, is an address the panel cannot load (network error %d)."), LoadError);
+		}
+		return FString::Printf(TEXT("The page failed to load (network error %d)."), LoadError);
+	}
+
 }
 
 float SAIAssistantWebBrowser::GetConversationSelectionRetryDelay(int32 ConsecutiveFailures)
@@ -144,6 +186,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 			})
 		.OnReconnect_Lambda([this]() -> void
 			{
+				OnReconnectStarting();
 				if (WebBrowserWidget.IsValid())
 				{
 					UE_LOGF(LogAIAssistant, Display, "Reconnecting...");
@@ -253,7 +296,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				{
 					if (const TSharedPtr<IWebBrowserWindow> BrowserWindow = WeakWebBrowserWindow.Pin())
 					{
-						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState());
+						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState(), BrowserWindow->GetLoadError());
 					}
 				}
 				return;
@@ -264,7 +307,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				{
 					if (const TSharedPtr<IWebBrowserWindow> BrowserWindow = WeakWebBrowserWindow.Pin())
 					{
-						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState());
+						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState(), BrowserWindow->GetLoadError());
 					}
 				}
 			});
@@ -365,6 +408,20 @@ void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 	{
 		UE_LOGF(LogAIAssistant, Error, "Load failed");
 	}
+	const FString Detail = PageLoadFailure.IsSet() ? PageLoadFailure->Detail
+		: !bTimedOut ? FString(TEXT("The page failed to load."))
+		: PageLoadState.load() == EPageLoadState::Loaded
+			? FString::Printf(TEXT("The page loaded, but the assistant did not report ready within %.0f seconds."), PageLoadTimeoutSeconds)
+			: FString::Printf(TEXT("The page did not load within %.0f seconds."), PageLoadTimeoutSeconds);
+	const bool bRetryable = !PageLoadFailure.IsSet() || PageLoadFailure->bRetryable;
+	PageLoadFailure.Reset();
+	// A failure that reloading does not fix, or a later one, waits for the user's reconnect.
+	bWaitingForReconnect = bWaitingForReconnect || !bRetryable;
+	if (WebConnectionWidget.IsValid())
+	{
+		// Internal builds say why, because main_url and the page's address help a developer fix it.
+		WebConnectionWidget->SetDetail(FEngineBuildSettings::IsInternalBuild() ? FText::AsCultureInvariant(Detail) : FText::GetEmpty());
+	}
 	PageLoadState = EPageLoadState::Error;
 	StopPageLoadTimer();
 	// The timer stops before the reconnect, so the reconnect does not stop the timer of its own reload. The failed page's
@@ -380,8 +437,27 @@ void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 	{
 		UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
 		WebConnectionWidget->Disconnect();
-		WebConnectionWidget->StartReconnecting();
+		if (bWaitingForReconnect)
+		{
+			UE_LOGF(LogAIAssistant, Warning, "The assistant panel stopped reconnecting, because reloading does not fix this failure: %ls", *Detail);
+		}
+		else
+		{
+			TGuardValue<bool> ReconnectingAfterPageLoadError(bReconnectingAfterPageLoadError, true);
+			WebConnectionWidget->StartReconnecting();
+		}
 	}
+}
+
+void SAIAssistantWebBrowser::OnReconnectStarting()
+{
+	if (bReconnectingAfterPageLoadError)
+	{
+		return;
+	}
+	// The Reconnect button, or a reconnect after a failed web application, starts again with the default timeout.
+	bWaitingForReconnect = false;
+	PageLoadTimeout.Reset();
 }
 
 bool SAIAssistantWebBrowser::HandleBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request)
@@ -415,6 +491,13 @@ bool SAIAssistantWebBrowser::HandleBeforeNavigation(const FString& Url, const FW
 					LogAIAssistant, Warning,
 					"Refused to load %ls in the assistant panel, which allows only pages under main_url %ls",
 					*Url, *BridgeConfig->MainUrl);
+				if (Request.bIsRedirect)
+				{
+					// Reloading main_url repeats the redirect, so the failed load waits for Reconnect.
+					PageLoadFailure = FPageLoadFailure{
+						FString::Printf(TEXT("main_url is %s, but the site redirected the panel to %s, which is outside main_url."), *BridgeConfig->MainUrl, *FPlatformHttp::GetUrlBase(Url)),
+						false};
+				}
 			}
 			return true; // ..means block navigation in THIS browser
 		}
@@ -434,17 +517,24 @@ bool SAIAssistantWebBrowser::HandleBeforeNavigation(const FString& Url, const FW
 	if (Request.bIsMainFrame)
 	{
 		PageLoadState = EPageLoadState::Loading;
+		// A failure recorded for the replaced page does not describe the new one.
+		PageLoadFailure.Reset();
 		StartPageLoadTimer();
 		OnPageReplaced.Broadcast();
 	}
 	return bBlockNavigation;
 }
 
-void SAIAssistantWebBrowser::HandlePageLoadError(EWebBrowserDocumentState DocumentState)
+void SAIAssistantWebBrowser::HandlePageLoadError(EWebBrowserDocumentState DocumentState, int32 LoadError)
 {
 	if (DocumentState != EWebBrowserDocumentState::Error || PageLoadState.load() == EPageLoadState::Error)
 	{
 		return;
+	}
+	// A failure already recorded for this load, such as a refused redirect, explains the error that follows it.
+	if (LoadError != 0 && !PageLoadFailure.IsSet())
+	{
+		PageLoadFailure = FPageLoadFailure{DescribeLoadError(LoadError), IsRetryableLoadError(LoadError)};
 	}
 	OnPageLoadError();
 }
@@ -477,8 +567,23 @@ void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState Do
 	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
 	const FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->GetOrLoad()->MainUrl;
 	const bool bIsAssistantPage = IsMainPageUrl(MainUrl, PageUrl);
+	PageLoadFailure.Reset();
 	if (!bIsAssistantPage)
 	{
+		// Reloading main_url leads to the same page. Name main_url first, because a scheme that differs is the usual
+		// cause, such as an http main_url that the site redirects to https.
+		const int32 MainSchemeEnd = MainUrl.Find(TEXT("://"));
+		const int32 PageSchemeEnd = PageUrl.Find(TEXT("://"));
+		const FString PageScheme = PageSchemeEnd != INDEX_NONE ? PageUrl.Left(PageSchemeEnd) : FString();
+		const FString PageSite = FPlatformHttp::GetUrlBase(PageUrl);
+		const bool bOnlySchemeDiffers = MainSchemeEnd != INDEX_NONE && !PageScheme.IsEmpty()
+			&& !MainUrl.Left(MainSchemeEnd).Equals(PageScheme, ESearchCase::IgnoreCase)
+			&& IsMainPageUrl(PageScheme + MainUrl.RightChop(MainSchemeEnd), PageUrl);
+		PageLoadFailure = FPageLoadFailure{
+			bOnlySchemeDiffers
+				? FString::Printf(TEXT("main_url is %s, but the site sent the panel to %s. The editor connects only pages under main_url, including http or https, so change main_url to use %s."), *MainUrl, *PageSite, *PageScheme.ToLower())
+				: FString::Printf(TEXT("main_url is %s, but the panel ended up on %s, which is outside main_url."), *MainUrl, *PageSite),
+			false};
 		if (bFirstLoadReport)
 		{
 			UE_LOGF(LogAIAssistant, Display, "The assistant panel loaded a page from %ls, which is outside main_url %ls", *FPlatformHttp::GetUrlBase(PageUrl), *MainUrl);
@@ -834,8 +939,21 @@ bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
 		{
 			ApplicationLoadState = WebApplication->GetLoadState();
 		}, false);
+		// A navigation that finished after the panel stopped reconnecting can still connect, and a bot check needs the
+		// user, so the card gives way to either.
+		if ((ApplicationLoadState == FWebApplication::ELoadState::Complete || ApplicationLoadState == FWebApplication::ELoadState::AwaitingChallenge)
+			&& bWaitingForReconnect && WebConnectionWidget.IsValid())
+		{
+			bWaitingForReconnect = false;
+			WebConnectionWidget->Connect();
+		}
 		if (ApplicationLoadState == FWebApplication::ELoadState::Complete)
 		{
+			// The reason describes a failure the panel recovered from, so a later failure does not show it.
+			if (WebConnectionWidget.IsValid())
+			{
+				WebConnectionWidget->SetDetail(FText::GetEmpty());
+			}
 			ResetPageLoadTimer();
 			return false;
 		}
@@ -964,7 +1082,11 @@ void SAIAssistantWebBrowser::SetUpWebConnectionWidget(TFunction<void()>&& OnReco
 				checkNoEntry();
 				return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
 			})
-		.OnReconnect_Lambda(MoveTemp(OnReconnect));
+		.OnReconnect_Lambda([this, OnReconnect = MoveTemp(OnReconnect)]() -> void
+			{
+				OnReconnectStarting();
+				OnReconnect();
+			});
 }
 #endif
 

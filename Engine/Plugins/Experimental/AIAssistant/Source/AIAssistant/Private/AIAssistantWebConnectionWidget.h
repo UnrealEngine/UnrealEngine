@@ -56,6 +56,11 @@ public:
 	AIASSISTANT_API void Disconnect();
 
 	/**
+	 * Force connected state, for a connection that the owner regained without a reconnect.
+	 */
+	AIASSISTANT_API void Connect();
+
+	/**
 	 * Start attempt to acquire connected state.
 	 */
 	AIASSISTANT_API void StartReconnecting();
@@ -69,8 +74,14 @@ public:
 	 * Update to check reconnection. Should probably only call this if not using the reconnecting ticker, which calls this automatically.
 	 */
 	AIASSISTANT_API void UpdateReconnecting();
-	
-	
+
+	/**
+	 * Set a line under the message that says why the connection failed. Empty hides it.
+	 */
+	AIASSISTANT_API void SetDetail(const FText& InDetail);
+	AIASSISTANT_API const FText& GetDetail() const;
+
+
 private:
 
 	
@@ -85,6 +96,7 @@ private:
 	FTSTicker::FDelegateHandle ReconnectingTicker;
 	FOnRequestConnectionState OnRequestConnectionStateFunction;
 	double LastReconnectAttemptSeconds = 0.0;
+	FText Detail;
 };
 
 

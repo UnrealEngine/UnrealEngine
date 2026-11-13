@@ -6,6 +6,7 @@
 
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -128,6 +129,32 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 															]
 														+ SVerticalBox::Slot()
 															.AutoHeight()
+															.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+															[
+																// The card clips, so a long reason scrolls instead of pushing the Reconnect button out.
+																SNew(SBox)
+																	.MaxDesiredHeight(96.0f)
+																	.Visibility_Lambda([this]() -> EVisibility
+																		{
+																			return Detail.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+																		})
+																	[
+																		SNew(SScrollBox)
+																			+ SScrollBox::Slot()
+																				[
+																					SNew(STextBlock)
+																						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+																						.Text_Lambda([this]() -> FText { return Detail; })
+																						.ColorAndOpacity(FStyleColors::Error)
+																						.AutoWrapText(true)
+																						// A URL can be wider than the card, so it wraps between any characters.
+																						.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+																						.Justification(ETextJustify::Center)
+																				]
+																	]
+															]
+														+ SVerticalBox::Slot()
+															.AutoHeight()
 															.HAlign(HAlign_Fill)
 															[
 																SNew(SBox)
@@ -201,6 +228,33 @@ void SAIAssistantWebConnectionWidget::Disconnect()
 	
 	ConnectionState = EConnectionState::Disconnected;
 	OnDisconnectedDelegate.ExecuteIfBound();
+}
+
+
+void SAIAssistantWebConnectionWidget::SetDetail(const FText& InDetail)
+{
+	Detail = InDetail;
+}
+
+
+const FText& SAIAssistantWebConnectionWidget::GetDetail() const
+{
+	return Detail;
+}
+
+
+void SAIAssistantWebConnectionWidget::Connect()
+{
+	if (ConnectionState == EConnectionState::Connected)
+	{
+		return;
+	}
+
+
+	StopReconnecting();
+
+	ConnectionState = EConnectionState::Connected;
+	OnConnectedDelegate.ExecuteIfBound();
 }
 
 

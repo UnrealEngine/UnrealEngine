@@ -240,7 +240,10 @@ private:
 	// such as a redirect to a login page that loads but never reports ready, so it is logged at
 	// Display level; any other failure is logged as an error.
 	void OnPageLoadError(bool bTimedOut = false);
-	void HandlePageLoadError(EWebBrowserDocumentState DocumentState);
+	// LoadError is the browser's network error code for the failed load, or 0.
+	void HandlePageLoadError(EWebBrowserDocumentState DocumentState, int32 LoadError = 0);
+	// Runs before each reconnect handler.
+	void OnReconnectStarting();
 	// Handles document completion using PageUrl, the main frame's loaded URL, to authorize web API setup.
 	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState, const FString& PageUrl);
 	// Applies the navigation policy. Returns true to block the navigation.
@@ -333,6 +336,18 @@ private:
 	// Handle to the page load ticker.
 	FTSTicker::FDelegateHandle PageLoadTickerHandle;
 	TOptional<FLoadTimeout> PageLoadTimeout;
+	// Why the current load failed or is not connected, known before OnPageLoadError, which uses it.
+	struct FPageLoadFailure
+	{
+		FString Detail;
+		// Whether reloading main_url can fix the failure.
+		bool bRetryable = true;
+	};
+	TOptional<FPageLoadFailure> PageLoadFailure;
+	// Whether the panel stopped reconnecting after a failure that reloading does not fix. The user's reconnect clears it.
+	bool bWaitingForReconnect = false;
+	// Whether OnPageLoadError is starting the reconnect, which keeps the timeout's backoff.
+	bool bReconnectingAfterPageLoadError = false;
 	// Timeout of the running page load timer, and the frame time credited to it so far.
 	float PageLoadTimeoutSeconds = 0.0f;
 	float PageLoadElapsedSeconds = 0.0f;
