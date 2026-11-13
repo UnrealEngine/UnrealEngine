@@ -1027,7 +1027,7 @@ namespace MP4Boxes
 			uint8 subsample_priority = 0;
 			uint8 discardable = 0;
 		};
-		using FSubsampleList = TChunkedArray<FSubsample, 16>;
+		using FSubsampleList = TChunkedArray<FSubsample, sizeof(FSubsample)*16>;
 		struct FEntry
 		{
 			uint32 FirstSampleNumber = 0;	// Sample number starts at 1, so 0 is not valid.
@@ -1500,7 +1500,7 @@ namespace MP4Boxes
 			uint32 SAPType : 3;
 			uint32 SAPDeltaTime : 28;
 		};
-		using FEntryList = TChunkedArray<FEntry, 1024>;
+		using FEntryList = TChunkedArray<FEntry, sizeof(FEntry)*1024>;
 		UE_API uint32 GetReferenceID();
 		UE_API uint32 GetTimescale();
 		UE_API uint64 GetEarliestPresentationTime();
