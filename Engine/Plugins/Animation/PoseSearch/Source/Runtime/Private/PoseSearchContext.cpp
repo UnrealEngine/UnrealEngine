@@ -1330,6 +1330,23 @@ TConstArrayView<float> FSearchContext::GetCachedQuery(const UPoseSearchSchema* S
 	return TConstArrayView<float>();
 }
 
+bool FSearchContext::AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole) const
+{
+	check(Schema);
+	for (const FPoseSearchRoledSkeleton& RoledSkeleton : Schema->GetRoledSkeletons())
+	{
+		if (!RoleToIndex.Contains(RoledSkeleton.Role))
+		{
+			if (OutUnregisteredRole)
+			{
+				*OutUnregisteredRole = RoledSkeleton.Role;
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
 TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* Schema)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_GetOrBuildQuery);
