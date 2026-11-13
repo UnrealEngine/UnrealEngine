@@ -254,14 +254,23 @@ function stopLead(kind, message) {
   return null;
 }
 
-// An error report to the project's endpoint (<meta name="ue-crash-url">, setting CrashReportUrl), off by default.
+// Error reports to the project's endpoint (<meta name="ue-crash-url">, setting CrashReportUrl), off by default
+// (Docs/CrashReporting.md). https only (http on localhost or 127.0.0.1, a secure context, for a local receiver).
 // ue-crash-consent: "ask" (the default: the error card offers "Send a report"; nothing leaves before the click) or "always".
-// The report: kind, message, the last engine lines, browser and GPU, the page path without its query, the build's files'
-// sha1s and those of any file that differed from wasm-cache.json (mismatches); no cookies, no storage contents, no query
-// string. One report per page load
-// A report carries no command line and no query string. The engine's 'LogInit: Command Line:' (and any line that
-// echoes the arguments) holds ?args= and the tokens a portal adds, so it is dropped; in other lines URL queries, key=value
-// secrets and long token-like runs are masked
+// ue-crash-format: "json" (the default: one JSON POST: kind, message, browser and GPU, the build's binaries' sha1s, the files
+// that differed from wasm-cache.json, and the crash context's type, GUID and call stack) or "crc" (CrashReportClient's Data
+// Router upload, a zlib-compressed CR1 container of CrashContext.runtime-xml and WasmCrashInfo.json, which the engine's crash
+// pipeline accepts). One crash report per page load. ue-crash-ensures "1" (bCrashReportEnsures, with consent "always"
+// only): each of the engine's first four distinct ensures is a non-fatal report too. ue-crash-log "1" (bCrashReportIncludeLog;
+// "0" by default): the report also carries the game's log and the context's game data as written, and the last engine lines (masked, 300 characters each), as
+// CrashReportClient's bSendLogFile does on other platforms; by default it carries only the crash context (without its game
+// data) and the portable call stack.
+// The crash context: the engine writes it before it aborts (a check() or fatal error, an out-of-memory; on any thread) into a
+// block of its memory the page reads after the module stopped (Module.ueCrash, WasmPlatformCrashContext.cpp). A crash that never
+// reaches C++ (a wasm trap, an Emscripten abort, a script error) gets the engine's session template (the same XML with the
+// message and the call stack left open) filled from the JavaScript stack, or a minimal context when the engine never ran.
+// A report carries no cookies, no storage contents, no command line and no page query string: the crash context's command line
+// (which holds ?args= and the tokens a portal adds) is removed, and URL query strings are removed from its call stack and its error message
 const engineLines = [];
 function redactLine(t) {
   const s = String(t);
@@ -289,29 +298,322 @@ function rememberLine(t) {
       .filter((l) => l && !/^at\s/.test(l)).slice(0, 2).join(' ').slice(0, 400);
   }
 }
-let crashSent = false;
-function crashReport(kind, message) {
+function crashUrl() {
   const url = pageMeta('ue-crash-url');
-  if (!url || !/^https:\/\//.test(url) || crashSent) return;
+  return /^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?([/?#]|$)/i.test(url) ? url : '';
+}
+// What the page saw of a crash before it assembles the report (wasm-loader.js crashNote calls): the JavaScript stacks of traps
+// and aborts (a pthread's comes as printErr 'UE_CRASH_STACK <json>' from Build/Link/wasm_crash.js, or as Emscripten's own stack
+// line with ASSERTIONS), the abort's text, and when the first sign came
+const crashSeen = { stacks: [], abort: '', first: 0, thread: '' };
+// Whether a pthread's 'UE_CRASH_STACK <json>' line (Build/Link/wasm_crash.js) is a wasm trap or an abort (a
+// WebAssembly.RuntimeError, which Emscripten's abort throws too), which leave the module's state undefined, rather than a
+// JavaScript exception in a callback; a glue without the trap field: by its message
+function crashStackFatal(line) {
+  let d = null;
+  try { d = JSON.parse(String(line).slice(15)); } catch (e) { return false; }
+  return d && typeof d.trap === 'boolean' ? d.trap : /^(?:Uncaught )?RuntimeError\b|Aborted\(/.test(String((d && d.message) || ''));
+}
+function crashNote(source, text) {
+  const t = String(text || '');
+  // (a pthread's JavaScript exception that is no trap or abort is not a crash: its stack would stand for a later one's)
+  if (t.startsWith('UE_CRASH_STACK ') && !crashStackFatal(t)) return;
+  if (!crashSeen.first && (source !== 'err' || /UE_CRASH_|RuntimeError|Aborted\(|sent an error!|uncaught exception/.test(t))) crashSeen.first = performance.now();
+  if (source === 'abort') { crashSeen.abort = crashSeen.abort || t; return; }
+  let stack = '';
+  if (t.startsWith('UE_CRASH_STACK ')) { try { const d = JSON.parse(t.slice(15)); stack = String(d.stack || d.message || ''); } catch (e) { stack = ''; } }
+  else if (source === 'start' && /\n\s*at |@/.test(t)) stack = t;   // a start-up error (wasm-loader.js), wasm frames or not
+  else if ((source === 'error' || (source === 'err' && /RuntimeError|Aborted\(|uncaught|sent an error!/i.test(t))) && /\n\s*at |@/.test(t) && /wasm-function\[|\.wasm/.test(t)) stack = t;
+  if (stack && crashSeen.stacks.length < 8 && !crashSeen.stacks.includes(stack)) crashSeen.stacks.push(stack.slice(0, 32768));
+  // where the first stack came from: a pthread Worker (its UE_CRASH_STACK line, or Emscripten's printErr of it) or this thread
+  if (stack && !crashSeen.thread) crashSeen.thread = source === 'error' || source === 'start' ? 'main' : 'pthread';
+}
+// The engine's crash block (WasmPlatformCrashContext.cpp): { state, context, session } as text, or null when the engine never
+// registered it (it stopped before PlatformPreInit, or a page script stopped the start)
+function readCrashBlock() {
+  const block = window.Module && Module.ueCrash;
+  if (!block || typeof block.words !== 'function') return null;
+  try {
+    const w = block.words();
+    if (w[0] !== 0x43574555) return null;
+    const text = (offset, length) => new TextDecoder().decode(block.bytes(offset, Math.min(length, 1 << 20)));
+    const load = (i) => (typeof SharedArrayBuffer !== 'undefined' && w.buffer instanceof SharedArrayBuffer ? Atomics.load(w, i) : w[i]);
+    const state = load(2), seq = load(4);
+    const session = seq > 0 && seq % 2 === 0 ? text(block.session, w[5]) : '';
+    return { state, flags: w[7], context: state === 2 ? text(block.context, w[3]) : '', session: load(4) === seq ? session : '' };
+  } catch (e) { console.log('PAGE CRASH_REPORT crash block unreadable: ' + e); return null; }
+}
+// Waits for what the report needs: the engine's context (its fatal path writes it before the abort that ends the module) or, for
+// a crash that never reaches C++, a JavaScript stack; at most 2 s after the first sign of the crash
+async function crashSettle() {
+  const start = crashSeen.first || performance.now();
+  for (;;) {
+    const block = readCrashBlock();
+    const now = performance.now();
+    if (block && block.state === 2) return block;
+    if (now - start > 2000 || (!block && now - start > 300) || (crashSeen.stacks.length && (!block || block.state === 0) && now - start > 300)) return block;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+// (the characters XML 1.0 does not allow, such as a control character in a script error's message, are dropped)
+const xmlEscape = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const xmlUnescape = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const tagRe = (tag) => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const xmlField = (xml, tag) => { const m = new RegExp('<' + tagRe(tag) + '>([^]*?)</' + tagRe(tag) + '>').exec(xml); return m ? xmlUnescape(m[1]) : ''; };
+const xmlSet = (xml, tag, escaped) => xml.replace(new RegExp('<' + tagRe(tag) + '>[^]*?</' + tagRe(tag) + '>'), () => '<' + tag + '>' + escaped + '</' + tag + '>');
+// The game's module file, as the stage lists it (window.ueStageFiles); its symbol map is <game script>.symbols
+function crashBinaries() {
+  const all = window.ueStageFiles || [];
+  const files = all.slice(0, 20);
+  const wasm = all.find((f) => /\.wasm$/.test(f.url));
+  const game = pageMeta('ue-game') || pageMeta('ue-project');
+  const base = (f) => f.url.split('/').pop();
+  const script = all.find((f) => game && (base(f) === game + '.js' || (base(f).startsWith(game + '-Wasm-') && base(f).endsWith('.js')))) || all.find((f) => /\.js$/.test(f.url) && !/worklet|worker/i.test(base(f)));
+  return { files, module: wasm ? wasm.url.split('/').pop() : '', symbols: script ? script.url.split('/').pop() + '.symbols' : '' };
+}
+// A JavaScript stack's wasm frames as the engine's portable call stack (module, base 0, the byte offset in the module) and their
+// hash (FGenericCrashContext::AddPortableCallStackHash: SHA-1 over each offset as a little-endian uint64, upper-case hex)
+async function portableStack(stack, module) {
+  const offsets = [...String(stack).matchAll(/wasm-function\[\d+\]:0x([0-9a-f]+)/gi)].map((m) => BigInt('0x' + m[1]));
+  const name = xmlEscape(module || 'game.wasm');
+  const lines = offsets.map((o) => (name + ' ').padEnd(name.length + 1) + ' 0x0000000000000000 + ' + o.toString(16).padEnd(16));
+  let hash = '';
+  if (offsets.length && window.crypto && crypto.subtle) {
+    const bytes = new Uint8Array(offsets.length * 8);
+    const view = new DataView(bytes.buffer);
+    offsets.forEach((o, i) => view.setBigUint64(i * 8, o, true));
+    try { hash = [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase(); } catch (e) { hash = ''; }
+  }
+  return { section: offsets.length ? '<PCallStack>\n' + lines.join('\n') + '\n</PCallStack>' : '<PCallStack></PCallStack>', hash };
+}
+// The JavaScript stack as <CallStack> lines: the frames, without the page's query strings (all of a query, up to the frame's
+// :line:column or :wasm-function[N] or its end)
+// (every frame is kept, repeated ones too: a recursion's depth is part of the stack; a query ends at the frame's line and
+// column, or at the frame's end, so a ")" inside it does not end it)
+const stackLines = (stack) => String(stack).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Error')
+  .map((l) => l.replace(/\?[^\s]*?(?=(?::\d+){1,2}\)?(?:\s|$)|:wasm-function\[|\)?(?:\s|$))/g, '')).join('\n');
+// Whether the project sends its log and crash data too (ue-crash-log 1, setting bCrashReportIncludeLog)
+const reportsLog = () => pageMeta('ue-crash-log', '0') === '1';
+// A URL's query string, removed: after a URL with a scheme, a path, or a file name (game.js?token=...): anything with a "."
+// or a "/" before the "?"
+const dropUrlQueries = (s) => String(s).replace(/([^\s?#"'<>]*[./][^\s?#"'<>]*)\?[^\s<>]*/g, '$1');
+// A context before it leaves: its command line removed, URL query strings removed from its call stack, its error message and
+// its engine data, and, unless the project sends its log (reportsLog), its game data (FGenericCrashContext::SetGameData, a project's
+// own values) left out
+function cleanContext(xml) {
+  // The engine names a frame without a file name in its URL by the module name UBT would give (Wasm.Module); the staged file
+  // the page loaded is the name the .psym has, so those frames take it (a fatal context and an ensure's alike)
+  const bin = crashBinaries();
+  const named = xmlField(xml, 'Wasm.Module');
+  if (bin.module && named && named !== bin.module) {
+    xml = xml.replace(/<PCallStack>[^]*?<\/PCallStack>/, (s) => s.split('\n').map((l) => (l.startsWith(named + ' ') ? bin.module + l.slice(named.length) : l)).join('\n'));
+    xml = xmlSet(xml, 'Wasm.Module', xmlEscape(bin.module));
+  }
+  xml = xmlSet(xml, 'CommandLine', '[command line removed]');
+  xml = xmlSet(xml, 'ErrorMessage', xmlEscape(dropUrlQueries(xmlField(xml, 'ErrorMessage'))));
+  xml = xmlSet(xml, 'CallStack', xmlEscape(stackLines(xmlField(xml, 'CallStack'))));
+  // (the engine data holds URLs too: BuildURL, ExecutingJobURL; and the user activity hint can be one)
+  xml = xml.replace(/<EngineData>[^]*?<\/EngineData>/, (m) => dropUrlQueries(m));
+  xml = xmlSet(xml, 'UserActivityHint', xmlEscape(dropUrlQueries(xmlField(xml, 'UserActivityHint'))));
+  if (!reportsLog()) xml = xml.replace(/<GameData>[^]*?<\/GameData>/, '<GameData>\n</GameData>');
+  return xml;
+}
+// The crash type of a context the page completes, by the page's kind (the engine's own context has its type: OutOfMemory
+// after FPlatformMemory::OnOutOfMemory, GPUCrash after the RHI's lost device, WasmPlatformCrashContext.cpp)
+const pageCrashTypes = { 'out-of-memory': 'OutOfMemory', 'device-lost': 'GPUCrash' };
+// The crash context to send: the engine's (masked), else its session template or a minimal context completed from what the
+// page saw. kind: the page's kind (abort, out-of-memory, device-lost, page)
+async function crashContext(block, kind, message) {
+  const bin = crashBinaries();
+  let xml = block && block.context ? block.context : '';
+  const source = xml ? 'engine' : block && block.session ? 'session' : 'page';
+  const stack = crashSeen.stacks[0] || '';
+  const jsMessage = crashSeen.abort ? 'Aborted(' + crashSeen.abort + ')' : message;
+  if (!xml) {
+    const guid = 'UECC-Wasm-' + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase() + '_0000';
+    xml = block && block.session ? block.session : '<?xml version="1.0" encoding="UTF-8"?>\n<FGenericCrashContext>\n<RuntimeProperties>\n'
+      + '<CrashVersion>3</CrashVersion>\n<CrashGUID>' + guid + '</CrashGUID>\n<IsEnsure>false</IsEnsure>\n<IsAssert>false</IsAssert>\n'
+      + '<CrashType>' + (pageCrashTypes[kind] || 'Crash') + '</CrashType>\n<ErrorMessage>@@UE_WASM_ERROR_MESSAGE@@</ErrorMessage>\n'
+      + '<GameName>UE-' + xmlEscape(pageMeta('ue-project')) + '</GameName>\n<ExecutableName>' + xmlEscape(pageMeta('ue-game') || pageMeta('ue-project')) + '</ExecutableName>\n'
+      + '<MemoryStats.bIsOOM>0</MemoryStats.bIsOOM>\n<PlatformName>Wasm</PlatformName>\n<PlatformNameIni>Wasm</PlatformNameIni>\n<CommandLine></CommandLine>\n'
+      + '<CallStack>@@UE_WASM_CALLSTACK@@</CallStack>\n<PCallStack></PCallStack>\n<PCallStackHash></PCallStackHash>\n</RuntimeProperties>\n'
+      + '<PlatformProperties>\n</PlatformProperties>\n</FGenericCrashContext>\n';
+    // (the session template says Crash: a stop the page classified is an out-of-memory or a lost GPU device)
+    if (pageCrashTypes[kind]) xml = xmlSet(xmlSet(xml, 'CrashType', pageCrashTypes[kind]), 'IsAssert', 'false');
+    if (kind === 'out-of-memory') xml = xmlSet(xml, 'MemoryStats.bIsOOM', '1');
+    const portable = await portableStack(stack, bin.module);
+    xml = xml.replace('@@UE_WASM_ERROR_MESSAGE@@', () => xmlEscape(jsMessage)).replace('@@UE_WASM_CALLSTACK@@', () => xmlEscape(stackLines(stack)))
+      .replace(/<PCallStack>[^]*?<\/PCallStack>/, () => portable.section);
+    xml = xmlSet(xml, 'PCallStackHash', portable.hash);
+    // the session template was serialized when the engine started; the crash is when the page first saw it (crashSeen.first),
+    // not when the report is sent (after a click under consent "ask")
+    const started = window.Module && Module.ueCrash && Number(Module.ueCrash.started) || 0;
+    xml = xmlSet(xml, 'SecondsSinceStart', String(Math.max(0, Math.round(((crashSeen.first || performance.now()) - started) / 1000))));
+  }
+  xml = cleanContext(xml);
+  // what the page knows: its kind, the JavaScript stack of a trap (also with the engine's context), the browser
+  const browser = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : {};
+  const extra = [['Wasm.ContextSource', source], ['Wasm.PageKind', kind], ...(source === 'engine' ? [] : [['Wasm.JsThread', crashSeen.thread || 'unknown']]),
+    ['Wasm.Browser', [browser.name, browser.version, browser.os].filter(Boolean).join(' ')],
+    ['Wasm.Module', bin.module], ['Wasm.Symbols', bin.symbols], ...(source === 'engine' && stack ? [['Wasm.JsStack', stackLines(stack)]] : [])]
+    .map(([k, v]) => '<' + k + '>' + xmlEscape(v) + '</' + k + '>\n').join('');
+  xml = xml.includes('</PlatformProperties>') ? xml.replace('</PlatformProperties>', () => extra + '</PlatformProperties>') : xml;
+  return xml;
+}
+// The game's log for the report (only with reportsLog): the OPFS log file (its last 2 MB, as written) when the page can read
+// it, else the engine lines the page kept when the game stopped (lines); { text, source }
+async function crashLog(lines) {
+  const name = (window.ueLogFile || (pageMeta('ue-project') || 'game') + '.log').toLowerCase();
+  try {
+    const root = await navigator.storage.getDirectory();
+    const file = await (await (await root.getDirectoryHandle('logs')).getFileHandle(name)).getFile();
+    // a log this page load's engine has not named (window.ueLogFile), or has not written since the page loaded, is another
+    // session's or another tab's: not this crash's
+    if (!window.ueLogFile || file.lastModified < performance.timeOrigin) throw new Error('not this session\'s log');
+    return { text: await file.slice(Math.max(0, file.size - (2 << 20))).text(), source: 'opfs' };
+  } catch (e) {
+    return { text: lines.join('\n'), source: 'lines' };
+  }
+}
+// CrashReportClient's upload (Engine/Source/Runtime/CrashReportCore/Private/CrashUpload.cpp FCrashUploadToDataRouter): the header
+// ('CR1', the report folder and <folder>.uecrash as 260-character ANSI arrays, the uncompressed size, the file count), then
+// each file (its index, its name as a 260-character array, its bytes as a sized array), all little-endian, the whole
+// zlib-compressed (CompressionStream 'deflate' is zlib; without it, stored deflate blocks, still valid zlib)
+function crashContainer(folder, files) {
+  const ansi = (s, min) => { const b = new Uint8Array(Math.max(s.length, min)); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) < 128 ? s.charCodeAt(i) : 63; return b; };
+  const parts = [];
+  const int = (v) => { const b = new Uint8Array(4); new DataView(b.buffer).setInt32(0, v, true); parts.push(b); };
+  const arr = (s, min) => { const b = ansi(s, min); int(b.length); parts.push(b); };
+  parts.push(new Uint8Array([67, 82, 49]));   // 'CR1'
+  arr(folder, 260); arr(folder + '.uecrash', 260);
+  const sizeAt = parts.length; int(0); int(files.length);
+  files.forEach((f, i) => { int(i); arr(f.name, 260); int(f.data.length); parts.push(f.data); });
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  new DataView(parts[sizeAt].buffer).setInt32(0, total, true);
+  const out = new Uint8Array(total);
+  let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+async function zlib(bytes) {
+  if (typeof CompressionStream === 'function') {
+    try { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()); } catch (e) { /* stored blocks below */ }
+  }
+  const blocks = Math.max(1, Math.ceil(bytes.length / 65535));
+  const out = new Uint8Array(2 + bytes.length + blocks * 5 + 4);
+  out[0] = 0x78; out[1] = 0x01;
+  let at = 2, a = 1, b = 0;
+  for (let i = 0; i < blocks; i++) {
+    const chunk = bytes.subarray(i * 65535, (i + 1) * 65535);
+    out[at++] = i === blocks - 1 ? 1 : 0;
+    out[at++] = chunk.length & 255; out[at++] = chunk.length >> 8; out[at++] = ~chunk.length & 255; out[at++] = (~chunk.length >> 8) & 255;
+    out.set(chunk, at); at += chunk.length;
+  }
+  for (let i = 0; i < bytes.length; i++) { a = (a + bytes[i]) % 65521; b = (b + a) % 65521; }
+  new DataView(out.buffer).setUint32(at, ((b << 16) | a) >>> 0, false);
+  return out;
+}
+// The JSON report (ue-crash-format json, and WasmCrashInfo.json in the container); lines: the engine lines as they were when the
+// game stopped (crashReport), not when the report is sent, which with consent "ask" is after a click, when later lines can have
+// pushed the stop's own out of the 60 the page keeps
+async function crashJson(kind, message, xml, lines) {
+  let compat = null;
+  try { compat = window.ueCompat ? { browser: window.ueCompat.browser(), adapter: (await window.ueCompat.probe()).adapter } : null; } catch (e) { compat = null; }
+  const bin = crashBinaries();
+  return { version: 2, project: pageMeta('ue-project'), title: document.title, kind, message: redactLine(dropUrlQueries(message)).slice(0, 4000),
+    page: location.pathname, time: new Date().toISOString(), uptime_ms: Math.round(performance.now()), ...(reportsLog() ? { lines: lines.slice(-60) } : {}),
+    browser: compat && compat.browser, adapter: compat && compat.adapter, files: bin.files, symbols: bin.symbols,
+    mismatches: [...(window.ueMismatches || [])].sort((a, b) => (a.kind === 'code' ? 0 : 1) - (b.kind === 'code' ? 0 : 1)).slice(0, 20),   // files that differed from wasm-cache.json (wasm-loader.js onMismatch)
+    crash_type: xmlField(xml, 'CrashType'), crash_guid: xmlField(xml, 'CrashGUID'), error_message: xmlField(xml, 'ErrorMessage'), callstack: xmlField(xml, 'CallStack'), context_source: xmlField(xml, 'Wasm.ContextSource') || (kind === 'ensure' ? 'engine' : 'page') };
+}
+// One upload in the chosen format; kind 'ensure' is the engine's non-fatal report (its own context); lines: crashJson's
+async function crashUpload(url, kind, message, xml, lines = engineLines.slice()) {
+  const format = pageMeta('ue-crash-format', 'json') === 'crc' ? 'crc' : 'json';
+  const report = await crashJson(kind, message, xml, lines);
+  let body, type, target = url;
+  if (format === 'json') {
+    // (the game's log too with ue-crash-log 1, as the crc container carries it; never for an ensure, whose game goes on)
+    const log = kind === 'ensure' || !reportsLog() ? null : await crashLog(lines);
+    if (log) { report.log = log.text; report.log_source = log.source; }
+    body = new TextEncoder().encode(JSON.stringify({ ...report, context: xml }));   // bytes: the keepalive limit counts them
+    type = 'application/json';
+  } else {
+    const encode = (s) => new TextEncoder().encode(s);
+    const folder = xmlField(xml, 'CrashGUID') || 'UECC-Wasm-unknown_0000';
+    const game = (xmlField(xml, 'GameName') || 'UE-' + (pageMeta('ue-project') || 'game')).replace(/^UE-/, '');
+    const log = kind === 'ensure' || !reportsLog() ? null : await crashLog(lines);
+    if (log) report.log_source = log.source;
+    const files = [{ name: 'CrashContext.runtime-xml', data: encode(xml) }, { name: 'WasmCrashInfo.json', data: encode(JSON.stringify(report, null, 1)) }];
+    if (log) files.push({ name: game + '.log', data: encode(log.text) });
+    body = await zlib(crashContainer(folder, files));
+    type = 'application/octet-stream';
+    // FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal build),
+    // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId)
+    const user = [xmlField(xml, 'LoginId'), xmlField(xml, 'EpicAccountId'), ''].join('|');
+    const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion'),
+      AppEnvironment: /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild')) ? 'Dev' : 'Release', UploadType: 'crashreports', UserID: user });
+    const u = new URL(url);
+    u.hash = '';
+    params.forEach((v, k) => u.searchParams.set(k, v));
+    target = u.toString();
+  }
+  // keepalive (the upload outlives a reload) only under the browser's 64 KB keepalive limit
+  const response = await fetch(target, { method: 'POST', mode: 'cors', keepalive: kind !== 'ensure' && body.length < 60000, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': type }, body });
+  console.log('PAGE CRASH_REPORT sent ' + format + ' ' + kind + ' ' + body.length + ' bytes, status ' + (response && response.status));
+  // (an endpoint that refuses the report is a failed upload: the button offers it again)
+  if (!response || response.status < 200 || response.status >= 300) throw new Error('the endpoint answered HTTP ' + (response && response.status));
+}
+let crashSent = false;
+let crashPending = null;
+// Out-of-memory stops are reported only when the project asks for them (ue-crash-oom 1, setting bCrashReportOutOfMemory): on
+// phones and tablets the browser's memory limit, not a bug, ends most of them
+const reportsOutOfMemory = () => pageMeta('ue-crash-oom', '0') === '1';
+function crashReport(kind, message) {
+  const url = crashUrl();
+  if (!url || crashSent || crashPending) return;
+  if (kind === 'out-of-memory' && !reportsOutOfMemory()) { console.log('PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)'); return; }
+  // (the engine lines as they are at the stop: a click under consent "ask" can come after more of them)
+  crashPending = { kind, message, lines: engineLines.slice() };
+  crashSeen.first = crashSeen.first || performance.now();
   const send = async () => {
     if (crashSent) return;
     crashSent = true;
-    let compat = null;
-    try { compat = window.ueCompat ? { browser: window.ueCompat.browser(), adapter: (await window.ueCompat.probe()).adapter } : null; } catch (e) { compat = null; }
-    const report = { version: 1, project: pageMeta('ue-project'), title: document.title, kind, message: redactLine(message).slice(0, 4000),
-      page: location.pathname, time: new Date().toISOString(), uptime_ms: Math.round(performance.now()), lines: engineLines.slice(),
-      browser: compat && compat.browser, adapter: compat && compat.adapter, files: (window.ueStageFiles || []).slice(0, 20),
-      mismatches: [...(window.ueMismatches || [])].sort((a, b) => (a.kind === 'code' ? 0 : 1) - (b.kind === 'code' ? 0 : 1)).slice(0, 20) };   // files that differed from wasm-cache.json (wasm-loader.js onMismatch)
+    const b = $('report'); if (b) { b.disabled = true; b.textContent = T('Send a report'); }
     try {
-      await fetch(url, { method: 'POST', mode: 'cors', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
-      console.log('PAGE CRASH_REPORT sent');
-      const b = $('report'); if (b) { b.disabled = true; b.textContent = 'Report sent'; }
-    } catch (e) { console.log('PAGE CRASH_REPORT failed: ' + e); }
+      const block = await crashSettle();
+      const args = (window.Module && Array.isArray(Module.arguments) ? Module.arguments : []).map(String);
+      if ((block && block.flags & 1) || args.some((a) => /^-nocrashreports$/i.test(a))) { console.log('PAGE CRASH_REPORT not sent: -nocrashreports'); if (b) b.textContent = 'Report not sent'; return; }
+      const xml = await crashContext(block, kind, message);
+      // (the engine's context can say out-of-memory where the page saw only the abort that followed it)
+      if (xmlField(xml, 'CrashType') === 'OutOfMemory' && !reportsOutOfMemory()) {
+        console.log('PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)');
+        if (b) b.textContent = 'Report not sent';
+        return;
+      }
+      console.log('PAGE CRASH_CONTEXT ' + JSON.stringify({ source: /<Wasm\.ContextSource>engine</.test(xml) ? 'engine' : block && block.session ? 'session' : 'page',
+        type: xmlField(xml, 'CrashType'), guid: xmlField(xml, 'CrashGUID'), frames: (xml.match(/^.* 0x0{16} \+ /gm) || []).length }));
+      await crashUpload(url, kind, message, xml, crashPending.lines);
+      if (b) b.textContent = 'Report sent';
+    } catch (e) {
+      console.log('PAGE CRASH_REPORT failed: ' + e);
+      // a failed upload can be sent again from the card (with consent always too)
+      crashSent = false;
+      if (b) { b.disabled = false; b.hidden = false; b.onclick = send; }
+    }
   };
   if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(); return; }
   const b = $('report');
   if (b) { b.hidden = false; b.onclick = send; }
 }
+// The engine's ensures ('ue-ensure' {context}, WasmPlatformCrashContext.cpp): non-fatal reports, only with ue-crash-ensures 1
+// and consent always (the game goes on, so nobody is asked); the engine sends its first four distinct ones
+window.addEventListener('ue-ensure', (event) => {
+  const url = crashUrl();
+  const d = event.detail || {};
+  if (!url || pageMeta('ue-crash-ensures', '0') !== '1' || pageMeta('ue-crash-consent', 'ask') !== 'always' || typeof d.context !== 'string') return;
+  const message = xmlField(d.context, 'ErrorMessage');
+  const xml = cleanContext(d.context);
+  crashUpload(url, 'ensure', message, xml).catch((e) => console.log('PAGE CRASH_REPORT ensure failed: ' + e));
+});
 // The end card. The engine says it is ending ('ue-exit' {code}, WasmPage at engine exit: QuitGame, the console's
 // exit, -UERunExitAfterReady); the page shows the card over the last frame: "Play again" reloads, and a project link
 // (<meta name="ue-end-link" content="https://..."> with ue-end-link-text) is offered as a plain link the player clicks (a page

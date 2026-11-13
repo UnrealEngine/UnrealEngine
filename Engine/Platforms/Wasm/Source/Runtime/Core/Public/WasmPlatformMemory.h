@@ -48,6 +48,13 @@ struct FWasmPlatformMemory : public FGenericPlatformMemory
 	 */
 	[[noreturn]] static CORE_API void OnOutOfMemory(uint64 Size, uint32 Alignment);
 
+	/** The backup pool the generic out-of-memory handler frees before its fatal error, so that the crash context for the page's
+	 *  crash report (WasmPlatformCrashContext.cpp) can still be serialized: 2 MiB, taken at Init */
+	static uint32 GetBackMemoryPoolSize()
+	{
+		return 2 * 1024 * 1024;
+	}
+
 	/**
 	 * WebAssembly has no virtual memory: a "reservation" is one aligned malloc of the whole size, and commit and decommit do
 	 * nothing. Only the few users that need the type unconditionally (FVirtualStackAllocator) see it:

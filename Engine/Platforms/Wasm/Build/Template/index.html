@@ -124,9 +124,16 @@
 <meta name="ue-end-link-text" content="">
 <!-- An intro shell: a script the project stages (Build/Wasm/Template) that registers with ue.shell; empty: none -->
 <meta name="ue-shell" content="">
-<!-- Error reports: an https endpoint that takes a JSON POST (empty: none) and when to send (ask|always) -->
+<!-- Error reports (Docs/CrashReporting.md): an https endpoint (empty: none), when to send (ask|always), the upload format (json,
+     the default: one JSON POST; crc: CrashReportClient's compressed upload, which the engine's crash pipeline takes) and whether the engine's
+     ensures are reported too (1, with consent always), whether an out-of-memory stop is reported (1; 0: never), and whether the
+     game's log and crash data go too (1; 0, the default: only the crash context and its call stack) -->
 <meta name="ue-crash-url" content="">
 <meta name="ue-crash-consent" content="ask">
+<meta name="ue-crash-format" content="json">
+<meta name="ue-crash-ensures" content="0">
+<meta name="ue-crash-oom" content="0">
+<meta name="ue-crash-log" content="0">
 <!-- The memory recorder (?memory=1, wasm-memory.js): an https or same-origin endpoint that takes its JSON reports (empty: none) -->
 <meta name="ue-memory-report-url" content="">
 <script>

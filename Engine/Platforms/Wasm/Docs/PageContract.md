@@ -61,13 +61,30 @@ to the game page's navigation (its folder or that folder's `index.html`) and its
 files it serves, and reloads once (remembered for the tab in `sessionStorage`); a load that is still
 not isolated shows the compatibility message. `webdoctor.py` says whether a host needs it.
 
-**Error reports** (off by default): `ue-crash-url` (setting `CrashReportUrl`, https only) receives one JSON POST per
-page load when the game stops: kind, message, the last 60 engine lines, browser and GPU, the page path without its query, the
-binaries' sha1s, and `mismatches` (the files that differed from `wasm-cache.json`, with both sha1s); `credentials: 'omit'`. The lines carry no command line (`LogInit: Command Line`, `UE_RUN CONFIG` are
-replaced by `[command line removed]`); URL queries, `key=value` secrets and long token-like runs are masked. Wasm traps,
-Emscripten aborts and script errors are reported (kind `abort` or `page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
-"Send a report" and nothing leaves before the click; `always`: sent at once. Symbolizing the stack uses the
-`.js.symbols` in `Wasm-Debug`.
+**Error reports** (off by default; [CrashReporting.md](CrashReporting.md)): `ue-crash-url` (setting `CrashReportUrl`, https
+only; http on `localhost` or `127.0.0.1` for a local receiver) receives one crash report per page load when the game stops, in
+every build configuration; empty (the template's value, and what a project without the setting stages), the page sends
+nothing anywhere, never shows "Send a report", and a pthread's stop (`UE_CRASH_STACK`, Emscripten's "sent an error!") or
+an unhandled wasm rejection does not stop the page. `ue-crash-format` (setting `CrashReportFormat`): `json` (default) or `crc`;
+`crc` is CrashReportClient's Data Router upload, a zlib-compressed CR1 container of `CrashContext.runtime-xml` (the engine's crash
+context: written by the engine before it aborts, or completed by the page from the JavaScript stack for a wasm trap or an
+Emscripten abort) and `WasmCrashInfo.json` (kind, browser and GPU, the binaries' sha1s, the symbol map's name, and
+`mismatches`: the files that differed from `wasm-cache.json`, with both sha1s), plus `<Project>.log` with `ue-crash-log` `1`,
+posted as `application/octet-stream` with the query `AppID=CrashReporter&AppVersion=<engine version>&AppEnvironment=
+<Dev|Release>&UploadType=crashreports&UserID=<LoginId>|<EpicAccountId>|`; `json` is one JSON POST: kind, message, browser and
+GPU, the page path without its query, the binaries' sha1s, `mismatches`, the last 60 engine lines with `ue-crash-log` `1`, and
+the context's `crash_type`, `crash_guid`, `error_message`, `callstack` and `context`. `credentials: 'omit'` either way. The
+context's `<CommandLine>` is removed and URL query strings are removed from its call stack and its `<ErrorMessage>`; its `<GameData>` is left
+out unless `ue-crash-log` is `1`. Wasm traps, Emscripten aborts and script errors are reported (kind `abort` or
+`page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
+"Send a report" and nothing leaves before the click; `always`: sent at once. `ue-crash-ensures` `1` (setting
+`bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are non-fatal reports too (event
+`ue-ensure`). `ue-crash-log` `1` (setting `bCrashReportIncludeLog`; default `0`): the report also carries the game's log,
+the context's game data as written and the last 60 engine lines (masked, up to 300 characters each); with `0` it carries the crash context (without its game
+data), its call stack and the browser's details only. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
+`out-of-memory` card, or an engine context of type `OutOfMemory`) is reported too; with `0` it is never uploaded. A lost GPU
+device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashreports` on the command line: no report. Symbolizing: `Build/Tools/deploy/symbolize.py` with the
+`.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.
 
 **Error cards:** `device-lost` and `out-of-memory` have their own text; the page picks them from the engine's `ue-error`
 `{kind}` event, from the engine's lines (`WEBGPU ERROR device lost`, `Ran out of memory`) or from Emscripten's abort text.
@@ -95,7 +112,8 @@ the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm
 replays; default all of it, with the in-flight cap kept after the engine takes the device), `?prewarm=capture` (records the
 engine's GPU creation calls for `Build/Tools/web/prewarm_pack.py`; `?prewarm_capture_s=` seconds after ready, default 8), `?debug=1` (an overlay with frame rate and worst frame,
 cover state, load marks, wasm memory, the last engine lines and the service worker's `/__sw` state; Ctrl+Alt+D toggles it).
-Crash stacks: `Build/Tools/deploy/symbolize.py --symbols <archive>/Wasm-Debug/.../<Game>.js.symbols <report>`.
+Crash stacks: `Build/Tools/deploy/symbolize.py --symbols <archive>/Wasm-Debug/.../<Game>.js.symbols [--wasm <Game>.wasm] <report>`
+(a crash report's upload body, its `CrashContext.runtime-xml`, the JSON report or any text; [CrashReporting.md](CrashReporting.md)).
 
 ## Engine to page: events (`window`)
 
@@ -111,6 +129,7 @@ Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
 | `ue-webgpu-tier` | the WebGPU RHI has decided its tier, after its fallbacks | `{tier}`: `forward`, `deferred` or `desktop`; the loader re-posts `prefetch-tier` when it differs from the page's pick | - |
 | `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
 | `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
+| `ue-ensure` | an ensure failed (the engine's first four distinct ones; the game goes on) | `{context}`: its crash context XML (type `Ensure`), which the page reports with `ue-crash-ensures` 1 | - |
 | `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done, message, question}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`; `message`: why, when the engine exited on a message box the browser cannot show, e.g. a map that is not packaged, also printed as `UE_RUN EXIT_MESSAGE {code, question, message}`; `question`: that box asked something and got the default answer) | - |
 
 **The cover's states**, forward only on every load path: `loading` > `engine` > `level` > `ready` > (`click` with
@@ -178,6 +197,9 @@ does not load `wasm-gate.js` is not gated (everything treats a missing `window.u
 | `UE_RUN DONE 0` | engine | with `-UERunExitAfterReady=<s>`: that many seconds after ready, then the engine exits |
 | `UE_RUN ERROR <json>` | page | with `ue-error`; `{"kind":"mismatch",...}` when a game code file differs from `wasm-cache.json` |
 | `PAGE VISIT gate\|wait\|start <ms> mode=.. ios=.. ...` | page | the start gate: what the page saw at open (`gate`, with `open=0\|off\|not-ios\|harness`), when the cover asks for a tap (`wait`), and when loading starts (`start`, with `reason=tap\|key\|activation\|standalone\|focus` and `after=<ms>`); each with `visibility`, `focus`, `activation`, `standalone`, `size` (the viewport) and `screen` |
+| `UE_CRASH_CONTEXT ready` | engine (stderr) | its fatal path wrote the crash context into `Module.ueCrash`'s block, just before the abort |
+| `UE_CRASH_STACK <json>` | a pthread Worker (stderr, `Build/Link/wasm_crash.js`) | an exception ended that pthread: `{message, stack}`; the page stops on it |
+| `PAGE CRASH_CONTEXT <json>`, `PAGE CRASH_REPORT sent <format> <kind> <bytes> bytes, status <n>` | page | the report's context (`source` engine, session or page; type, GUID, portable frames) and its upload |
 | `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |
 
 Old name read by the page for one release: `LOADING_READY`.

@@ -25,6 +25,7 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 | [Shipping.md](Shipping.md) | Development vs Shipping, what gets staged, the debug folder, download size |
 | [Deploy.md](Deploy.md) | putting a stage on a static host: headers, Brotli, COOP/COEP, the service worker, `-deploy` |
 | [Debugging.md](Debugging.md) | logs, markers, symbols, WebGPU traces, the harness |
+| [CrashReporting.md](CrashReporting.md) | crash reports: setting an endpoint, the upload format, consent and what a report carries, symbolizing, testing |
 | [Performance.md](Performance.md) | frame pacing, threads, the two renderer tiers, start-up time |
 | [SupportMatrix.md](SupportMatrix.md) | browsers, GPUs, operating systems, phones |
 | [Networking.md](Networking.md) | HTTP, sockets, multiplayer, cross-origin rules |
@@ -136,6 +137,16 @@ target's precompiled modules and gets the same warnings and refusal. A target in
 link the engine modules of their own `-precompile` run instead; UBT does not check those, so build them with the settings that
 run used. Link settings (memory, stack, pthread pool, `-WasmKeepNames`) and every Project Settings > Platforms > Wasm option
 work with both engines.
+
+**Crash reports are off by default; crash symbols are written on build machines** ([CrashReporting.md](CrashReporting.md)).
+Without project settings the page sends nothing anywhere and its error cards are as without crash reports. Reports go once
+`CrashReportUrl` names an endpoint, in `[/Script/WasmTargetPlatform.WasmTargetSettings]` (the project's
+`Platforms/Wasm/Config/WasmEngine.ini`). The function-only `<Game>.wasm.psym` (a build product beside the `.js`; Lyra
+Development: 7 to 14 s after the link) is written by default only where `IsBuildMachine=1` (Horde); `-WasmPsym` / `-NoWasmPsym`
+on the UBT command line or `bWritePsym=True` / `False` in the ini's `[WasmCrashSymbols]` section override it. Line records (`-WasmPsymLines`, or
+`bPsymLines=True` in `[WasmCrashSymbols]`; Development, DebugGame and Debug) are off everywhere by default: they make Lyra
+Development's link 29 s to 199 s. A content-only project runs the installed engine's `UnrealGame`, whose `.psym` is the engine
+build's.
 
 **Emscripten link settings from modules.** A module passes em++ settings and ports as `PublicSystemLibraries` entries that
 start with `-s` or `--` (`-sUSE_ZLIB=1`, `--use-port=<file>.py`). Each entry is one em++ argument, never shell-quoted: UBT
