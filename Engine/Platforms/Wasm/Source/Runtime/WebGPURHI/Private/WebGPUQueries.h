@@ -19,6 +19,12 @@ namespace UE::WebGPU
 	 * frames as the sum of the passes' begin-to-end times (span_ms, the value published before; above gpu_ms where spans
 	 * overlap or a begin was not written) and the part of gpu_ms that lies before the latest pass end kept for the last closed
 	 * frame that had a usable pass (overlap_ms). A frame keeps at most 8,192 usable passes, and one with more is untimed.
+	 * A pass that begins no later than the first pass of the frame before is not timed by its own begin (on an Intel Arc A770
+	 * in Chrome and Edge the begin timestamp kept one value while the end advanced, UE-413256): its frame, and the frame before
+	 * when that one read the same begin, are untimed. After 3 such frames in a row (logged once) the RHI stops using begin
+	 * timestamps: each timed submission opens with an empty anchor pass and a pass is timed from the latest end timestamp
+	 * before it in its submission to its own end. -WebGPUTestStuckBeginTimestamp (not Shipping) makes every begin read the
+	 * first begin read back, to test it.
 	 */
 	bool TimestampsEnabled();
 
@@ -44,7 +50,8 @@ namespace UE::WebGPU
 	 * LastGPUFrameMs gives the value last published: the time covered by the usable passes read back for one frame (overlapping spans count once; 0 if
 	 * sets were read back and none of their passes is usable; the dynamic resolution heuristic's estimate is then infinite, which sends it towards its
 	 * upper limit). A frame publishes when the first readback of a later frame closes it while a GPU frame time is requested, unless one of its
-	 * submissions went untimed, it has more usable passes than MaxFrameSpans, or it began in an ended timing epoch; then, and for a frame without any
+	 * submissions went untimed, it has more usable passes than MaxFrameSpans, a pass of it has a stale begin (TimestampsEnabled), or it began in an
+	 * ended timing epoch; then, and for a frame without any
 	 * timed pass, the last value stays. Passes whose timestamps are lost unseen (for example a failed readback, a pass past MaxTimedPasses, passes before
 	 * timing was on) are left out: the frame publishes what was read. Any thread; negative until a frame publishes (from the start and after timing
 	 * restarts), while no GPU frame time is requested, and once the query set proves unusable. Read by RHIEndFrame for the GPU profiler (FFrameTime).
