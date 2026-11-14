@@ -9,6 +9,8 @@ public class WebBrowser : ModuleRules
 	{
 		bRequiresPlatformSDK = true;
 
+		PrivateIncludePathModuleNames.Add("DesktopPlatform");
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
