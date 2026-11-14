@@ -68,13 +68,32 @@ public:
 		// If the override output is provided, it means that this is the last pass in post processing.
 		if (!Output.IsValid())
 		{
-			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("DistortionCompositePass"));
+			if (bDepthProcessing)
+			{
+				// The shared color helper forces scene-color format; depth must preserve its selected precision.
+				const FIntRect OutputRect(FIntPoint::ZeroValue, PassContext.OutputViewRect.Size());
+				const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(OutputRect.Size(), DepthOutputFormat,
+					FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+				Output = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("DepthDistortionCompositePass")),
+					OutputRect, ERenderTargetLoadAction::ENoAction);
+			}
+			else
+			{
+				Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("DistortionCompositePass"));
+			}
 		}
 
-		FLensDistortionLUT ViewDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
+		FLensDistortionLUT ViewDistortionLUT = bDepthProcessing ? FLensDistortionLUT{} : LensDistortion::GetLUTUnsafe(InView);
 		bool bValidLensDistortion = ViewDistortionLUT.IsEnabled();
 
-		if (!bValidLensDistortion)
+		if (bDepthProcessing)
+		{
+			// Source data belongs to the Composite camera, even when an unrelated editor viewport or capture
+			// triggers preprocessing first. Missing calibration must never fall back to that view or Panini.
+			bValidLensDistortion = DepthCameraActorId.IsSet() && LensDistortionSVE
+				&& LensDistortionSVE->RenderViewDistortionLUT(GraphBuilder, DepthCameraActorId.GetValue(), ViewDistortionLUT);
+		}
+		else if (!bValidLensDistortion)
 		{
 			// Explicitely render view distortion LUT if existing view one doesn't yet exist, i.e. in a pre-processing context.
 			if (InView.Family->EngineShowFlags.LensDistortion && FPaniniProjectionConfig::IsEnabledByCVars())
@@ -106,8 +125,9 @@ public:
 			FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
 			FCompositePassDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDistortionShader::FParameters>();
-			// Always use bilinear: distortion resamples through a displacement LUT, mapping texels to fractional coordinates.
-			PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
+			// Color uses bilinear. Depth defaults to nearest to avoid inventing surfaces across discontinuities.
+			PassParameters->Input = GetScreenPassTextureInput(Input, bDepthProcessing
+				? Metadata.GetSamplerState() : TStaticSamplerState<SF_Bilinear>::GetRHI());
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 			if (ViewDistortionLUT.IsEnabled())
 			{
@@ -160,6 +180,9 @@ public:
 
 	TSharedPtr<FLensDistortionSceneViewExtension, ESPMode::ThreadSafe> LensDistortionSVE;
 	ECompositeDistortion Distortion;
+	bool bDepthProcessing = false;
+	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
+	TOptional<uint32> DepthCameraActorId;
 };
 
 UCompositePassDistortion::UCompositePassDistortion(const FObjectInitializer& ObjectInitializer)
@@ -201,12 +224,21 @@ bool UCompositePassDistortion::GetIsActive() const
 	return bIsDistortionActive;
 }
 
+bool UCompositePassDistortion::HasCalibrationForCamera(uint32 InCameraActorId) const
+{
+	const TOptional<EDistortionRenderingMode> RenderingMode = LensDistortionSVE
+		? LensDistortionSVE->GetRenderingMode_AnyThread(InCameraActorId) : TOptional<EDistortionRenderingMode>();
+	return RenderingMode.IsSet() && RenderingMode.GetValue() == EDistortionRenderingMode::TemporalSuperResolution;
+}
+
 FCompositeCorePassProxy* UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->Distortion = Distortion;
 	Proxy->LensDistortionSVE = LensDistortionSVE;
+	Proxy->bDepthProcessing = InContext.bIsDepthProcessing;
+	Proxy->DepthOutputFormat = InContext.DepthOutputFormat;
+	Proxy->DepthCameraActorId = InContext.DepthCameraActorId;
 
 	return Proxy;
 }
-

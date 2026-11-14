@@ -10,6 +10,8 @@
 #include "Engine/Texture.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IDetailPropertyRow.h"
+#include "IDetailGroup.h"
+#include "IPropertyUtilities.h"
 #include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
 #include "PropertyHandle.h"
@@ -19,6 +21,9 @@
 #include "SWarningOrErrorBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/Text/STextBlock.h"
+#include "UI/CompositeDepthPassListOwner.h"
+#include "UI/SCompositePassTreePanel.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeDepthMeshComponentCustomization"
 
@@ -138,6 +143,53 @@ void FCompositeDepthMeshComponentCustomization::CustomizeDetails(IDetailLayoutBu
 	AddGenerateGridMeshRow(CompositeCategory, GetCustomizedDepthMeshComponents(DetailBuilder));
 
 	AddDepthMeshProperty(DetailBuilder, CompositeCategory, GET_MEMBER_NAME_CHECKED(UCompositeDepthMeshComponent, ScaleFactor));
+
+	AddDepthMeshProperty(DetailBuilder, CompositeCategory, GET_MEMBER_NAME_CHECKED(UCompositeDepthMeshComponent, DepthTextureFilter));
+	AddDepthMeshProperty(DetailBuilder, CompositeCategory, GET_MEMBER_NAME_CHECKED(UCompositeDepthMeshComponent, DepthPrecision));
+
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UCompositeDepthMeshComponent, DepthPasses), UCompositeDepthMeshComponent::StaticClass());
+	const TArray<TWeakObjectPtr<UCompositeDepthMeshComponent>> Components = DetailBuilder.GetObjectsOfTypeBeingCustomized<UCompositeDepthMeshComponent>();
+	if (Components.Num() == 1)
+	{
+		const TWeakObjectPtr<UCompositeDepthMeshComponent> WeakComponent = Components[0];
+		CompositeCategory.AddCustomRow(LOCTEXT("DepthProcessingStatus", "Depth Processing Status"))
+		.Visibility(TAttribute<EVisibility>::CreateLambda([WeakComponent]
+		{
+			return WeakComponent.IsValid() && !WeakComponent->GetDepthProcessingWarning().IsEmpty()
+				? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+		.WholeRowContent()
+		[
+			SNew(SWarningOrErrorBox)
+			.MessageStyle(EMessageStyle::Warning)
+			.Message_Lambda([WeakComponent]
+			{
+				return WeakComponent.IsValid() ? WeakComponent->GetDepthProcessingWarning() : FText::GetEmpty();
+			})
+		];
+
+		IDetailGroup& Group = CompositeCategory.AddGroup("DepthProcessing", LOCTEXT("DepthProcessing", "Depth Processing"), false, true);
+		Group.AddWidgetRow().WholeRowContent()
+		[
+			SNew(SCompositePassTreePanel, MakeShared<FCompositeDepthPassListOwner>(WeakComponent))
+			.OnLayoutSizeChanged(FSimpleDelegate::CreateLambda([Utilities = TWeakPtr<IPropertyUtilities>(DetailBuilder.GetPropertyUtilities())]
+			{
+				if (TSharedPtr<IPropertyUtilities> PinnedUtilities = Utilities.Pin())
+				{
+					PinnedUtilities->RequestRefresh();
+				}
+			}))
+		];
+	}
+	else
+	{
+		CompositeCategory.AddCustomRow(LOCTEXT("DepthProcessing", "Depth Processing")).WholeRowContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("SelectOneDepthMesh", "Select one depth mesh to edit its processing stack."))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+	}
 }
 
 void FCompositeDepthMeshComponentCustomization::AddGenerateGridMeshRow(IDetailCategoryBuilder& Category, const TArray<TWeakObjectPtr<UCompositeDepthMeshComponent>>& Components)

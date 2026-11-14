@@ -5,10 +5,30 @@
 #include "CoreTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "CompositeMediaProfileConsumer.h"
+#include "SceneRenderingAllocator.h"
 
 #include "CompositeDepthMeshComponent.generated.h"
 
 #define UE_API COMPOSITE_API
+
+class ACompositeActor;
+class UCompositePassBase;
+class UTextureRenderTarget2D;
+struct FCompositeTraversalContext;
+
+UENUM(BlueprintType)
+enum class ECompositeDepthTextureFilter : uint8
+{
+	Nearest,
+	Bilinear
+};
+
+UENUM(BlueprintType)
+enum class ECompositeDepthPrecision : uint8
+{
+	HalfFloat UMETA(DisplayName = "16-bit Float"),
+	FullFloat UMETA(DisplayName = "32-bit Float")
+};
 
 UCLASS(MinimalAPI, ClassGroup = Composite, editinlinenew, HideCategories = (Transform, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), PrioritizeCategories = ("Composite"), meta = (BlueprintSpawnableComponent))
 class UCompositeDepthMeshComponent : public UStaticMeshComponent, public ICompositeMediaProfileConsumer
@@ -30,6 +50,7 @@ public:
 	UE_API virtual void OnComponentCreated() override;
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
+	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	//~ End UActorComponent interface
 
 #if WITH_EDITOR
@@ -71,6 +92,40 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetScaleFactor(float InValue);
 
+	/** Resolve the active Composite in this world. No plate association or separate camera reference is required. */
+	UE_API ACompositeActor* ResolveCompositeActor() const;
+
+	/** Build a depth-only preprocessing subgraph. Called by the resolved Composite when gathering frame work. */
+	UE_API void AddPreprocessingPasses(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator);
+
+	/** Restore the unprocessed source, optionally only if its current output was produced by the specified Composite. */
+	UE_API void ResetDepthProcessing(const ACompositeActor* InCompositeActor = nullptr);
+
+	/** Diagnostic shown beside the stack, including unsupported passes inserted outside the editor. */
+	UE_API FText GetDepthProcessingWarning() const;
+
+	/** Class-level capability used by both editor menus and runtime validation. */
+	UE_API static bool IsDepthPassClassSupported(const UClass* InClass);
+
+	UFUNCTION()
+	UE_API TArray<UClass*> GetAllowedDepthPassClasses() const;
+
+	/**
+	 * Depth input preprocessing, executed bottom-up like layer passes, before mesh rendering.
+	 * Only depth-compatible passes are accepted. No decoding or alpha-to-depth masking is implicit.
+	 * Post-process materials must output the depth representation expected by the mesh material.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Composite", meta = (DisplayName = "Depth Processing", GetAllowedClasses = "GetAllowedDepthPassClasses"))
+	TArray<TObjectPtr<UCompositePassBase>> DepthPasses;
+
+	/** Resampling in depth distortion passes. Nearest avoids blending foreground/background depths; bilinear is opt-in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	ECompositeDepthTextureFilter DepthTextureFilter = ECompositeDepthTextureFilter::Nearest;
+
+	/** Precision of intermediate and output textures. Defaults to 16F for media depth; select 32F when numeric range/precision requires it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	ECompositeDepthPrecision DepthPrecision = ECompositeDepthPrecision::HalfFloat;
+
 	/**
 	 * Planar grid mesh cell counts. Lower resolutions trade reconstruction detail for performance.
 	 *
@@ -94,6 +149,14 @@ protected:
 	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 private:
+	/** Persistent scene-material input. RGBA preserves numeric depth and any auxiliary channels. */
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<UTextureRenderTarget2D> ProcessedDepthTexture;
+
+	/** Source/context used to build the currently bound output; changes invalidate it even through direct property writes. */
+	TWeakObjectPtr<UTexture> ProcessedSourceTexture;
+	TWeakObjectPtr<ACompositeActor> ProcessedCompositeActor;
+
 	/* Convert material to MID and update its parameters. */
 	void UpdateMaterial();
 };
