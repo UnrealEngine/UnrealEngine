@@ -27,7 +27,6 @@ class FD3D12Buffer;
 class FD3D12Queue;
 class FD3D12ExplicitDescriptorHeapCache;
 class FD3D12RayTracingPipelineCache;
-class FD3D12RayTracingCompactionRequestHandler;
 struct FD3D12RayTracingPipelineInfo;
 
 //
@@ -182,7 +181,6 @@ public:
 
 	FD3D12RayTracingPipelineCache*			  GetRayTracingPipelineCache           () { return RayTracingPipelineCache;            }
 	FD3D12Buffer*							  GetRayTracingDispatchRaysDescBuffer  (ED3D12QueueType QueueType) { return Queues[(uint32)QueueType].RayTracingDispatchRaysDescBuffer; }
-	FD3D12RayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() { return RayTracingCompactionRequestHandler; }
 
 	TRefCountPtr<ID3D12StateObject>			  DeserializeRayTracingStateObject(D3D12_SHADER_BYTECODE Bytecode, ID3D12RootSignature* RootSignature);
 
@@ -327,7 +325,6 @@ private:
 
 #if D3D12_RHI_RAYTRACING
 	FD3D12RayTracingPipelineCache* RayTracingPipelineCache = nullptr;
-	FD3D12RayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler = nullptr;
 // #dxr_todo UE-72158: unify RT descriptor cache with main FD3D12DescriptorCache
 #endif
 

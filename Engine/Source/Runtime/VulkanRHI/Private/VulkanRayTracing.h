@@ -203,8 +203,6 @@ public:
 	using FRHIRayTracingGeometry::SizeInfo;
 	using FRHIRayTracingGeometry::ValidateIndexBufferStride;
 	
-	void RemoveCompactionRequest();
-	void CompactAccelerationStructure(FVulkanCommandBuffer& CmdBuffer, uint64 InSizeAfterCompaction);
 
 	void SetupHitGroupSystemParameters();
 	void ReleaseBindlessHandles();
@@ -214,8 +212,6 @@ public:
 	VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
 	VkDeviceAddress Address = 0;
 	TRefCountPtr<FVulkanBuffer> AccelerationStructureBuffer;
-	bool bHasPendingCompactionRequests = false;
-	uint64 AccelerationStructureCompactedSize = 0;
 
 	FVulkanDevice* const Device = nullptr;
 
@@ -322,46 +318,5 @@ public:
 
 	friend FVulkanCommandListContext;
 	friend FVulkanRayTracingScene;
-};
-
-class FVulkanRayTracingCompactedSizeQueryPool : public FVulkanQueryPool
-{
-public:
-	FVulkanRayTracingCompactedSizeQueryPool(FVulkanDevice& InDevice, uint32 InMaxQueries);
-
-	void EndBatch(FVulkanCommandListContext& CommandContext);
-	bool TryGetResults(uint32 NumResults);
-	void Reset();
-
-	TArray<uint64> QueryOutput;
-	FVulkanSyncPointRef SyncPoint;
-};
-
-// Manages all the pending BLAS compaction requests
-class FVulkanRayTracingCompactionRequestHandler
-{
-public:
-	UE_NONCOPYABLE(FVulkanRayTracingCompactionRequestHandler)
-
-	FVulkanRayTracingCompactionRequestHandler(FVulkanDevice& InDevice);
-	~FVulkanRayTracingCompactionRequestHandler();
-
-	void RequestCompact(FVulkanRayTracingGeometry* InRTGeometry);
-	bool ReleaseRequest(FVulkanRayTracingGeometry* InRTGeometry);
-
-	void Update(FVulkanCommandListContext& InCommandContext);
-
-private:
-	FVulkanDevice& Device;
-
-	FCriticalSection CS;
-	TArray<FVulkanRayTracingGeometry*> PendingRequests;
-	TArray<VkAccelerationStructureKHR> ActiveBLASes;
-
-	// Keep references on FVulkanRayTracingGeometry until lifetime issue is found (this prevents cancellation)
-	TArray<TRefCountPtr<FVulkanRayTracingGeometry>> ActiveRequests;
-	FVulkanSyncPointRef ActiveRequestsSyncPoint;
-
-	FVulkanRayTracingCompactedSizeQueryPool* QueryPool = nullptr;
 };
 

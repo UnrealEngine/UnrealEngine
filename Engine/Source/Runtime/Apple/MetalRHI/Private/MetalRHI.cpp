@@ -1239,16 +1239,6 @@ void FMetalDynamicRHI::Init()
 
 void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Metal EndFrame"),
-		[this](FMetalContextArray const& Contexts)
-	{
-		MTL_SCOPED_AUTORELEASE_POOL;
-
-#if METAL_RHI_RAYTRACING
-		Device->UpdateRayTracing(*Contexts[ERHIPipeline::Graphics]);
-#endif // METAL_RHI_RAYTRACING
-	});
-
 	if (MetalUsePoolAllocator())
 	{
 		RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Metal PoolDefrag"),

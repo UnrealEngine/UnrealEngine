@@ -102,7 +102,6 @@ enum class EMetalShaderValidationType
 class FMetal4ArgumentTablePool;
 class FMetalBindlessDescriptorManager;
 class FMetalStaticSamplers;
-class FMetalRayTracingCompactionRequestHandler;
 class FMetalRayTracingPipelineCache;
 
 class FMetalDevice
@@ -320,16 +319,12 @@ private:
 #endif
 
 #if METAL_RHI_RAYTRACING
-	FMetalRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler;
 	FMetalRayTracingPipelineCache* RayTracingPipelineCache;
-	
+
 	void InitializeRayTracing();
 	void CleanUpRayTracing();
-	
-public:
-	void UpdateRayTracing(FMetalRHICommandContext& Context);
 
-	inline FMetalRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() const { return RayTracingCompactionRequestHandler; }
+public:
 	inline FMetalRayTracingPipelineCache* GetRayTracingPipelineCache() const { return RayTracingPipelineCache; }
 	
 	// Dummy Index buffer used when creating descriptors

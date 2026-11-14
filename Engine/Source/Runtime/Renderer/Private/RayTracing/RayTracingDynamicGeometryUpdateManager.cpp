@@ -858,10 +858,10 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 
 	// These builds bypass FRayTracingGeometryManager, which then can't tell that a compacted size it recorded is stale,
 	// nor keep a full build out of an acceleration structure it compacted.
-	const bool bExplicitCompaction = FRayTracingGeometryManager::IsExplicitCompactionEnabled();
-	auto EnsureNotCompactable = [bExplicitCompaction](const FRayTracingGeometry& Geometry)
+	const bool bCompactionEnabled = FRayTracingGeometryManager::IsCompactionEnabled();
+	auto EnsureNotCompactable = [bCompactionEnabled](const FRayTracingGeometry& Geometry)
 		{
-			ensureMsgf(!bExplicitCompaction || !RHIIsRayTracingGeometryCompactable(Geometry.GetInitializer()),
+			ensureMsgf(!bCompactionEnabled || !RHIIsRayTracingGeometryCompactable(Geometry.GetInitializer()),
 				TEXT("Dynamic ray tracing geometry '%s' must not be compactable: set bFastBuild, or bAllowCompaction = false."),
 				*Geometry.GetInitializer().DebugName.ToString());
 		};

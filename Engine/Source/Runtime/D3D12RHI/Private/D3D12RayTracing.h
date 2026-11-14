@@ -202,7 +202,6 @@ public:
 
 	void SetupHitGroupSystemParameters(uint32 InGPUIndex);
 	void UpdateResidency(FD3D12CommandContext& CommandContext);
-	void CompactAccelerationStructure(FD3D12CommandContext& CommandContext, uint32 InGPUIndex, uint64 InSizeAfterCompaction);
 	void CreateAccelerationStructureBuildDesc(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress,
 		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutDesc, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC>& OutGeometryDescs) const;
 #if WITH_NVAPI
@@ -262,7 +261,6 @@ public:
 		TRefCountPtr<FD3D12Buffer> AccelerationStructureBuffer;
 		bool bIsAccelerationStructureDirty = false;
 		bool bRegisteredAsRenameListener = false;
-		bool bHasPendingCompactionRequests = false;
 		TArray<FD3D12HitGroupSystemParameters> HitGroupSystemParameters;
 		TSharedPtr<FD3D12ShaderResourceView> HitGroupSystemIndexBufferSRV;
 		TArray<TSharedPtr<FD3D12ShaderResourceView>> HitGroupSystemSegmentVertexBufferSRVs;
@@ -340,36 +338,6 @@ public:
 	void UpdateResidency(FD3D12CommandContext& CommandContext, bool bIncludeDispatchResources) const;
 
 	bool bBuilt = false;
-};
-
-// Manages all the pending BLAS compaction requests
-class FD3D12RayTracingCompactionRequestHandler : FD3D12DeviceChild
-{
-public:
-
-	UE_NONCOPYABLE(FD3D12RayTracingCompactionRequestHandler)
-
-	FD3D12RayTracingCompactionRequestHandler(FD3D12Device* Device);
-	~FD3D12RayTracingCompactionRequestHandler()
-	{
-		check(PendingRequests.IsEmpty());
-	}
-
-	void RequestCompact(FD3D12RayTracingGeometry* InRTGeometry);
-	bool ReleaseRequest(FD3D12RayTracingGeometry* InRTGeometry);
-
-	void Update(FD3D12CommandContext& InCommandContext);
-
-private:
-
-	FCriticalSection CS;
-	TArray<FD3D12RayTracingGeometry*> PendingRequests;
-	TArray<FD3D12RayTracingGeometry*> ActiveRequests;
-	TArray<D3D12_GPU_VIRTUAL_ADDRESS> ActiveBLASGPUAddresses;
-
-	TRefCountPtr<FD3D12Buffer> PostBuildInfoBuffer;
-	FStagingBufferRHIRef PostBuildInfoStagingBuffer;
-	FD3D12SyncPointRef PostBuildInfoBufferReadbackSyncPoint;
 };
 
 #endif // D3D12_RHI_RAYTRACING

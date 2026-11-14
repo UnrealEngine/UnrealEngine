@@ -22,7 +22,6 @@ class FVulkanBindlessDescriptorManager;
 class FVulkanTransientHeapCache;
 class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
-class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
 struct FVulkanParallelRenderPassInfo;
 class FVulkanFenceManager;
@@ -399,11 +398,6 @@ public:
 		return GpuSubgroupProps;
 	}
 
-	FVulkanRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler()
-	{
-		return RayTracingCompactionRequestHandler; 
-	}
-
 	FVulkanRayTracingPipelineLibraryCache* GetRayTracingPipelineLibraryCache()
 	{
 		return RayTracingPipelineLibraryCache;
@@ -691,7 +685,6 @@ private:
 	VkPhysicalDeviceIDPropertiesKHR GpuIdProps;
 	VkPhysicalDeviceSubgroupProperties GpuSubgroupProps;
 
-	FVulkanRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler = nullptr;
 	FVulkanRayTracingPipelineLibraryCache* RayTracingPipelineLibraryCache = nullptr;
 
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;

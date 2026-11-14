@@ -50,8 +50,6 @@ public:
 
 	void RebuildDescriptors();
 
-	void RemoveCompactionRequest();
-
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
 	using FRHIRayTracingGeometry::ValidateIndexBufferStride;
@@ -61,9 +59,6 @@ public:
 	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = nullptr;
 	MTL4::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptorMTL4 = nullptr;
 
-	bool bHasPendingCompactionRequests;
-	uint32 CompactionSizeIndex;
-
 	static constexpr uint32 IndicesPerPrimitive = 3; // Triangle geometry only
 
 	inline FMetalAccelerationStructure* GetAccelerationStructure() const
@@ -71,7 +66,6 @@ public:
 		return AccelerationStructure;
 	}
 	
-	void SetAccelerationStructure(FMetalAccelerationStructure* InBuffer);
 	void SetupHitGroupSystemParameters();
 	void ReleaseBindlessHandles();
 	

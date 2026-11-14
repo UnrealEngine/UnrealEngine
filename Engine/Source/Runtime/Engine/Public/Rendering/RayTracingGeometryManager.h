@@ -70,8 +70,7 @@ public:
 	ENGINE_API virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) override;
 	ENGINE_API void ResetVisibleGeometries(); // TODO: Temp - is it needed?
 
-	// Whether this manager compacts acceleration structures itself (r.RayTracing.Compaction.Explicit) instead of the RHI.
-	ENGINE_API static bool IsExplicitCompactionEnabled();
+	ENGINE_API static bool IsCompactionEnabled();
 
 #if WITH_DEV_AUTOMATION_TESTS || WITH_EDITOR
 	ENGINE_API bool IsGeometryCompacted(RayTracing::FGeometryHandle Handle, uint32* OutRegisteredSize = nullptr);
@@ -374,7 +373,7 @@ private:
 	TSet<RayTracing::FGeometryHandle> ModifiedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ModifiedGroups;
 
-	// Explicit compaction state, guarded by MainCS
+	// Compaction state, guarded by MainCS
 	TArray<FCompactionSizeBatch> CompactionSizeBatches;
 	TArray<FCompactionSizeBatch> FreeCompactionSizeBatches;
 	TArray<FCompactionReady> ReadyCompactions;

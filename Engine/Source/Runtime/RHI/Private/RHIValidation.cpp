@@ -660,7 +660,7 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 		const FRayTracingGeometryInitializer& DstInitializer = P.Dst->GetInitializer();
 		const FRayTracingGeometryInitializer& SrcInitializer = P.Src->GetInitializer();
 
-		// Conservative for geometries compacted in place by the RHI, whose memory is smaller than SizeInfo.ResultSize without a ResultSizeOverride
+		// Compacted geometries only allocate their ResultSizeOverride (see FRayTracingGeometryInitializer::ResultSizeOverride), others the build size
 		auto GetAccelerationStructureSize = [](const FRHIRayTracingGeometry* Geometry)
 		{
 			const uint64 ResultSizeOverride = Geometry->GetInitializer().ResultSizeOverride;

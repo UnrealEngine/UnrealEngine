@@ -33,7 +33,7 @@ static int32 GMetalRayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarMetalRayTracingAllowCompaction(
 	TEXT("r.Metal.RayTracing.AllowCompaction"),
 	GMetalRayTracingAllowCompaction,
-	TEXT("Whether to automatically perform compaction for static acceleration structures to save GPU memory. (default = 1)\n"),
+	TEXT("Whether acceleration structures can be compacted to save GPU memory. (default = 1)\n"),
 	ECVF_ReadOnly
 );
 
@@ -45,14 +45,6 @@ static FAutoConsoleVariableRef CVarMetalRayTracingDebugForceFastTrace(
 	TEXT("0: Use build mode requested by high-level code (Default)\n")
 	TEXT("1: Force fast build mode\n")
 	TEXT("2: Force fast trace mode\n"),
-	ECVF_ReadOnly
-);
-
-static int32 GMetalRayTracingMaxBatchedCompaction = 64;
-static FAutoConsoleVariableRef CVarMetalRayTracingMaxBatchedCompaction(
-	TEXT("r.Metal.RayTracing.MaxBatchedCompaction"),
-	GMetalRayTracingMaxBatchedCompaction,
-	TEXT("Maximum of amount of compaction requests and rebuilds per frame. (default = 64)\n"),
 	ECVF_ReadOnly
 );
 
@@ -1565,102 +1557,6 @@ static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureB
 	return BuildFlags;
 }
 
-static bool ShouldCompactAfterBuild(ERayTracingAccelerationStructureFlags BuildFlags)
-{
-	return EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction | ERayTracingAccelerationStructureFlags::FastTrace)
-		&& !EnumHasAnyFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate);
-}
-
-// Manages all the pending BLAS compaction requests
-class FMetalRayTracingCompactionRequestHandler
-{
-public:
-	UE_NONCOPYABLE(FMetalRayTracingCompactionRequestHandler)
-
-	FMetalRayTracingCompactionRequestHandler(FMetalDevice& DeviceContext);
-	~FMetalRayTracingCompactionRequestHandler();
-
-	void RequestCompact(FMetalRayTracingGeometry* InRTGeometry);
-	bool ReleaseRequest(FMetalRayTracingGeometry* InRTGeometry);
-
-	void Update(FMetalRHICommandContext& Context);
-
-private:
-	/** Enqueued requests (waiting on size request submit). */
-	TArray<FMetalRayTracingGeometry*> PendingRequests;
-
-	/** Enqueued compaction requests (submitted compaction size requests; waiting on readback and actual compaction). */
-	TArray<FMetalRayTracingGeometry*> ActiveRequests;
-
-	/** Buffer used for compacted size readback. */
-	FMetalBufferPtr CompactedStructureSizeBuffer;
-
-	/** Size entry allocated in the CompactedStructureSizeBuffer (in element count). */
-	uint32 SizeBufferMaxCapacity;
-	
-	FCriticalSection CS;
-	FMetalSyncPoint* CompactionQuerySyncPoint = nullptr;
-};
-
-FMetalRayTracingCompactionRequestHandler::FMetalRayTracingCompactionRequestHandler(FMetalDevice& Device)
-	: SizeBufferMaxCapacity(GMetalRayTracingMaxBatchedCompaction)
-{
-	CompactedStructureSizeBuffer = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device,
-																					GMetalRayTracingMaxBatchedCompaction * sizeof(uint64),
-																					BUF_Static,
-																					MTL::StorageModeShared));
-	check(CompactedStructureSizeBuffer);
-}
-
-FMetalRayTracingCompactionRequestHandler::~FMetalRayTracingCompactionRequestHandler()
-{
-	check(PendingRequests.IsEmpty());
-	
-	FMetalDynamicRHI::Get().DeferredDelete(CompactedStructureSizeBuffer);
-	
-	if(CompactionQuerySyncPoint)
-	{
-		CompactionQuerySyncPoint->Release();
-		CompactionQuerySyncPoint = nullptr;
-	}
-}
-
-void FMetalRayTracingCompactionRequestHandler::RequestCompact(FMetalRayTracingGeometry* InRTGeometry)
-{
-	FScopeLock Lock(&CS);
-	
-	check(InRTGeometry->GetAccelerationStructure());
-	ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(InRTGeometry->Initializer);
-	check(EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowCompaction) &&
-		EnumHasAllFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::FastTrace) &&
-		!EnumHasAnyFlags(GeometryBuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate));
-
-	PendingRequests.Add(InRTGeometry);
-}
-
-bool FMetalRayTracingCompactionRequestHandler::ReleaseRequest(FMetalRayTracingGeometry* InRTGeometry)
-{
-	FScopeLock Lock(&CS);
-
-	// Remove from pending list, not found then try active requests
-	if (PendingRequests.Remove(InRTGeometry) <= 0)
-	{
-		// If currently enqueued, then clear pointer to not handle the compaction request anymore			
-		for (int32 BLASIndex = 0; BLASIndex < ActiveRequests.Num(); ++BLASIndex)
-		{
-			if (ActiveRequests[BLASIndex] == InRTGeometry)
-			{
-				ActiveRequests[BLASIndex] = nullptr;
-				return true;
-			}
-		}
-
-		return false;
-	}
-	
-	return true;
-}
-
 template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::WriteCompactedAccelerationStructureSize(MTLAccelerationStructurePtr AccelerationStructure, FMetalBufferPtr CompactedStructureSizeBuffer, uint32 Offset)
 {
@@ -1713,92 +1609,6 @@ void TMetalRHICommandContext<TEnc>::CopyAndCompactAccelerationStructure(MTLAccel
 	}
 
 	Encoder.CopyAndCompactAccelerationStructure(AccelerationStructureSrc.get(), AccelerationStructureDest.get());
-}
-
-void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& Context)
-{
-	FScopeLock Lock(&CS);
-	
-	// Early exit to avoid unecessary encoding breaks.
-	if (PendingRequests.IsEmpty() && ActiveRequests.IsEmpty())
-	{
-		return;
-	}
-	
-	// Process active requests.
-	if(CompactionQuerySyncPoint && CompactionQuerySyncPoint->IsComplete())
-	{
-		// Try to readback active requests. Slots are uint64 (see buffer alloc above).
-		uint64* CompactedSizes = (uint64*)CompactedStructureSizeBuffer->Contents();
-
-		for (FMetalRayTracingGeometry* ActiveRequestsTail : ActiveRequests)
-		{
-			if(!ActiveRequestsTail)
-			{
-				continue;
-			}
-
-			uint64 CompactedSize = CompactedSizes[ActiveRequestsTail->CompactionSizeIndex];
-			check(CompactedSize != 0);
-			checkf(CompactedSize <= TNumericLimits<uint32>::Max(), TEXT("Compacted AS size %llu exceeds uint32 range expected by CreateAccelerationStructure"), CompactedSize);
-
-			FMetalAccelerationStructure* SrcBuffer = ActiveRequestsTail->GetAccelerationStructure();
-			MTLAccelerationStructurePtr SrcBLAS = SrcBuffer->GetAccelerationStructure();
-			
-			// Allocate new acceleration structure with compacted size
-			FMetalAccelerationStructure* DestAccelerationStructure = Context.GetDevice().GetResourceHeap().CreateAccelerationStructure(static_cast<uint32>(CompactedSize));
-			
-			if(GetEmitDrawEvents())
-			{
-				FString DebugNameString = ActiveRequestsTail->Initializer.DebugName.ToString();
-				DestAccelerationStructure->GetAccelerationStructure()->setLabel(FStringToNSString(DebugNameString));
-			}
-			check(DestAccelerationStructure);
-			
-			MTLAccelerationStructurePtr DestBLAS = DestAccelerationStructure->GetAccelerationStructure();
-			Context.CopyAndCompactAccelerationStructure(SrcBLAS, DestBLAS);
-			
-			// Swap acceleration structure buffers 
-			ActiveRequestsTail->SetAccelerationStructure(DestAccelerationStructure);	
-		}
-		
-		ActiveRequests.Empty(ActiveRequests.Num());
-		
-		CompactionQuerySyncPoint->Release();
-		CompactionQuerySyncPoint = nullptr;
-	}
-	
-	// Process pending requests.
-	if(ActiveRequests.IsEmpty())
-	{
-		// uint64 slot stride matches the buffer layout (see ctor) and the 64-bit size written by both MTL3 and MTL4
-		// (see WriteCompactedAccelerationStructureSize). Slots are zeroed so that a missing write fails the check on readback.
-		uint64* CompactedSizes = (uint64*)CompactedStructureSizeBuffer->Contents();
-		uint32 CompactionIndex = 0;
-		
-		while (!PendingRequests.IsEmpty())
-		{
-			FMetalRayTracingGeometry* Geometry = PendingRequests[0];
-			
-			Geometry->CompactionSizeIndex = CompactionIndex++;
-			CompactedSizes[Geometry->CompactionSizeIndex] = 0;
-			
-			FMetalAccelerationStructure* AccelerationStructure = Geometry->GetAccelerationStructure();
-			Context.WriteCompactedAccelerationStructureSize(AccelerationStructure->GetAccelerationStructure(), CompactedStructureSizeBuffer, Geometry->CompactionSizeIndex * sizeof(uint64));
-			
-			ActiveRequests.Add(Geometry);			
-			PendingRequests.Remove(Geometry);
-			
-			// enqueued enough requests for this update round
-			if (ActiveRequests.Num() >= GMetalRayTracingMaxBatchedCompaction)
-			{
-				break;
-			}
-		}
-		
-		CompactionQuerySyncPoint = Context.GetContextSyncPoint();
-		CompactionQuerySyncPoint->AddRef();
-	}
 }
 
 /** Fills a Metal 3 MTL::PrimitiveAccelerationStructureDescriptor from a UE5 geometry initializer.
@@ -2124,7 +1934,6 @@ FRayTracingAccelerationStructureSize FMetalDynamicRHI::RHICalcRayTracingSceneSiz
 
 FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer)
 	: FRHIRayTracingGeometry(InInitializer),
-	bHasPendingCompactionRequests(false),
 	Device(InDevice)
 {
 	// Null geometries are placeholders that own no memory until they take ownership of another geometry (see FMetalRayTracingGeometry::TakeOwnership).
@@ -2181,8 +1990,6 @@ void FMetalRayTracingGeometry::TakeOwnership(FMetalRayTracingGeometry& Other)
 	// Clean up any resource this geometry already owns
 	ReleaseOwnership();
 
-	checkf(!Other.bHasPendingCompactionRequests, TEXT("Cannot take ownership of ray tracing geometry (%s) with a pending compaction request."), *Other.Initializer.DebugName.ToString());
-
 	// Transfer ownership of Other's resources to this instance
 	AccelerationStructure = Other.AccelerationStructure;
 	Other.AccelerationStructure = nullptr;
@@ -2205,8 +2012,6 @@ void FMetalRayTracingGeometry::TakeOwnership(FMetalRayTracingGeometry& Other)
 
 void FMetalRayTracingGeometry::ReleaseOwnership()
 {
-	RemoveCompactionRequest();
-	
 	if(AccelerationStructure)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(AccelerationStructure);
@@ -2234,16 +2039,6 @@ void FMetalRayTracingGeometry::ReleaseDescriptors()
 		ReleasePrimitiveAccelerationStructureGeometryDescriptorsMTL4(AccelerationStructureDescriptorMTL4);
 		AccelerationStructureDescriptorMTL4->release();
 		AccelerationStructureDescriptorMTL4 = nullptr;
-	}
-}
-
-void FMetalRayTracingGeometry::RemoveCompactionRequest()
-{
-	if (bHasPendingCompactionRequests)
-	{
-		check(GetAccelerationStructure());
-		bool bRequestFound = Device.GetRayTracingCompactionRequestHandler()->ReleaseRequest(this);
-		bHasPendingCompactionRequests = false;
 	}
 }
 
@@ -2521,15 +2316,6 @@ void FMetalRHICommandContext::RHISetBindingsOnShaderBindingTable(
 	ParallelForWithExistingTaskContext(TEXT("SetRayTracingBindings"), MakeArrayView(TaskContexts), NumBindings, ItemsPerTask, BindingTask);
 	
 	ShaderTable->MarkBufferDirty();
-}
-
-void FMetalRayTracingGeometry::SetAccelerationStructure(FMetalAccelerationStructure* InBuffer)
-{
-	if(AccelerationStructure)
-	{
-		FMetalDynamicRHI::Get().DeferredDelete(AccelerationStructure);
-	}
-	AccelerationStructure = InBuffer;
 }
 
 void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
@@ -2985,7 +2771,6 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 
 		if (P.CompactedSizeOutputBuffer)
 		{
-			// Geometries with a compacted size output are compacted by the caller (RHICopyAccelerationStructures), not by the RHI.
 			checkf(!bIsUpdate && RHIIsRayTracingGeometryCompactable(Geometry->Initializer),
 				TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires a full build of a geometry eligible for compaction."), *Geometry->Initializer.DebugName.ToString());
 			checkf(IsAligned(P.CompactedSizeOutputOffset, sizeof(uint64)), TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset must be 8-byte aligned."), *Geometry->Initializer.DebugName.ToString());
@@ -2993,16 +2778,7 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 			FMetalRHIBuffer* OutputBuffer = ResourceCast(P.CompactedSizeOutputBuffer);
 			WriteCompactedAccelerationStructureSize(Geometry->GetAccelerationStructure()->GetAccelerationStructure(), OutputBuffer->GetCurrentBuffer(), static_cast<uint32>(P.CompactedSizeOutputOffset));
 		}
-		else if (!bIsUpdate)
-		{
-			ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
-			if (ShouldCompactAfterBuild(GeometryBuildFlags))
-			{
-				Device.GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
-				Geometry->bHasPendingCompactionRequests = true;
-			}
-		}
-		
+
 		Geometry->SetupHitGroupSystemParameters();
 	}
 }
@@ -3437,22 +3213,13 @@ FShaderBindingTableRHIRef FMetalDynamicRHI::RHICreateShaderBindingTable(FRHIComm
 
 void FMetalDevice::InitializeRayTracing()
 {
-	// Explicitly request a pointer to the DeviceContext since the CompactionHandler
-	// is initialized before the global getter is setup.
-	RayTracingCompactionRequestHandler = new FMetalRayTracingCompactionRequestHandler(*this);
 	DummyIndexBuffer = GetResourceHeap().CreateBuffer(64, 16, BUF_Static, MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared, true);
 	
 	RayTracingPipelineCache = new FMetalRayTracingPipelineCache();
 }
 
-void FMetalDevice::UpdateRayTracing(FMetalRHICommandContext& Context)
-{
-	RayTracingCompactionRequestHandler->Update(Context);
-}
-
 void FMetalDevice::CleanUpRayTracing()
 {
-	delete RayTracingCompactionRequestHandler;
 	delete RayTracingPipelineCache;
 }
 #define METAL_INSTANTIATE_CONTEXT_RAYTRACING(TEnc) \

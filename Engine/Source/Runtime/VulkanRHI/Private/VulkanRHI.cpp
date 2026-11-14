@@ -1231,11 +1231,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		extern uint32 GVulkanRHIDeletionFrameNumber;
 		++GVulkanRHIDeletionFrameNumber;
-
-		if (GRHISupportsRayTracing)
-		{
-			Context.Device.GetRayTracingCompactionRequestHandler()->Update(Context);
-		}
 	});
 }
 

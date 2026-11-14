@@ -1505,12 +1505,6 @@ void FVulkanDevice::InitGPU()
 
 	PipelineStateCache->InitAndLoad(CacheFilenames);
 
-	if (RHISupportsRayTracing(GMaxRHIShaderPlatform) && GetOptionalExtensions().HasRaytracingExtensions())
-	{
-		check(RayTracingCompactionRequestHandler == nullptr);
-		RayTracingCompactionRequestHandler = new FVulkanRayTracingCompactionRequestHandler(*this);
-	}
-
 	FVulkanPlatform::PostInitGPU(*this);
 }
 
