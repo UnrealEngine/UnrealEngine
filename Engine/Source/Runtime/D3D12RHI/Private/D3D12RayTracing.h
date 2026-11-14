@@ -248,6 +248,9 @@ public:
 	}
 	bool BuffersValid(uint32 GPUIndex) const;
 
+	// Byte offset of the first index of a segment, relative to Initializer.IndexBufferOffset. Only valid for indexed geometry.
+	uint32 GetSegmentIndexBufferOffsetInBytes(int32 SegmentIndex) const;
+
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
 

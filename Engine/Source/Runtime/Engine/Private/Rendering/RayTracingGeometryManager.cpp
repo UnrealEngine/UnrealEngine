@@ -6,6 +6,7 @@
 #include "SceneInterface.h"
 #include "ComponentRecreateRenderStateContext.h"
 
+#include "RHIRayTracing.h"
 #include "RHIResources.h"
 #include "RHICommandList.h"
 
@@ -1808,8 +1809,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 				// if VB/IB are not being used for dynamic BLAS updates (eg: WPO)
 				// and the RHI doesn't need them either (hit shaders not supported / inline SBT not required)
 				// then we can stream-out the buffers after BLAS is built
-				if (!GRHIGlobals.RayTracing.SupportsShaders
-					&& !GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT
+				if (!UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild()
 					&& bOnDemandGeometryBuffersStreaming
 					&& !ReferencedGeometryGroupsForDynamicUpdate.Contains(RegisteredGeometry.Geometry->GroupHandle))
 				{

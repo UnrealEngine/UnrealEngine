@@ -64,6 +64,7 @@
 #include "RHICommandList.h"
 #include "RHIContext.h"
 #include "RHIPipeline.h"
+#include "RHIRayTracing.h"
 #include "RHIResources.h"
 #include "RHIShaderBindingLayout.h"
 #include "SceneInterface.h"
@@ -1067,7 +1068,7 @@ namespace RayTracing
 			return;
 		}
 
-		const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
+		const bool bVertexBufferRequired = UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild();
 
 		// Sized once up front so the tasks launched below can safely hold views into it.
 		WorkItems.SetNum(NumInstances);

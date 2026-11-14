@@ -13,6 +13,7 @@
 #include "UnrealEngine.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RHIRayTracing.h"
 
 #if RHI_RAYTRACING
 
@@ -998,7 +999,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(FRDGBuilder& Graph
 	}
 
 	// Vertex buffers only need to be kept alive after BLAS build when the SBT references them.
-	const bool bVertexBufferRequired = GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT;
+	const bool bVertexBufferRequired = UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild();
 
 	if (bVertexBufferRequired)
 	{

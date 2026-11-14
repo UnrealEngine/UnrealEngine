@@ -23,6 +23,7 @@
 #include "D3D12RayTracingDebug.h"
 #include "D3D12ExplicitDescriptorCache.h"
 #include "D3D12ResourceCollection.h"
+#include "RHIRayTracing.h"
 #include "RHIShaderBindingLayout.h"
 #include "RHIUniformBufferUtilities.h"
 #include "RHIResourceUtils.h"
@@ -2345,7 +2346,11 @@ public:
 
 		if (Geometry != nullptr)
 		{
-			SystemParameters = Geometry->PerGPUData[Device->GetGPUIndex()].HitGroupSystemParameters[GeometrySegmentIndex];
+			const TArray<FD3D12HitGroupSystemParameters>& GeometryParameters = Geometry->PerGPUData[Device->GetGPUIndex()].HitGroupSystemParameters;
+			checkf(GeometryParameters.IsValidIndex(GeometrySegmentIndex),
+				TEXT("Hit group parameters of segment %u of geometry '%s' aren't set up (see UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild)."),
+				GeometrySegmentIndex, *Geometry->DebugName.ToString());
+			SystemParameters = GeometryParameters[GeometrySegmentIndex];
 		}
 		else
 		{
@@ -4545,6 +4550,17 @@ void FD3D12RayTracingGeometry::ResourceRenamed(FD3D12ContextArray const& Context
 		{
 			SetupHitGroupSystemParameters(GPUIndex);
 		}
+		else
+		{
+			// A buffer was streamed out: the cached parameters hold GPU addresses of released memory.
+			// They are set up again when the buffers are streamed back in (branch above).
+			TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
+			if (!HitGroupSystemParametersForThisGPU.IsEmpty())
+			{
+				HitGroupSystemParametersForThisGPU.Empty();
+				BindingInvalidationNotifier.Notify();
+			}
+		}
 	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
@@ -4612,8 +4628,20 @@ void FD3D12RayTracingGeometry::UpdateResidency(FD3D12CommandContext& CommandCont
 	CommandContext.UpdateResidency(PerGPUData[GPUIndex].AccelerationStructureBuffer->GetResource());
 }
 
+uint32 FD3D12RayTracingGeometry::GetSegmentIndexBufferOffsetInBytes(int32 SegmentIndex) const
+{
+	const uint32 LocalIndicesPerPrimitive = Initializer.GeometryType == RTGT_LinearSweptSpheres ? IndicesPerLinearSweptSphere : IndicesPerTriangle;
+	return Initializer.GetIndexBufferStride() * Initializer.Segments[SegmentIndex].FirstPrimitive * LocalIndicesPerPrimitive;
+}
+
 void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 {
+	// Nothing reads the parameters and the buffers may already be streamed out. Builds don't depend on them either.
+	if (!UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild())
+	{
+		return;
+	}
+
 	bool bBindless = AreBindlessResourcesEnabledForRayTracing(GetParentAdapter());
 
 	bool bAnyBuffersUpdated = true;
@@ -4634,7 +4662,6 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
 		const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 		checkf(!IndexBuffer || (Initializer.IndexBufferOffset % RHI_RAW_VIEW_ALIGNMENT) == 0, TEXT("The byte offset of raw views must be a multiple of %d (specified offset: %d)."), RHI_RAW_VIEW_ALIGNMENT, Initializer.IndexBufferOffset);
-		const uint32 LocalIndicesPerPrimitive = Initializer.GeometryType == RTGT_LinearSweptSpheres ? IndicesPerLinearSweptSphere : IndicesPerTriangle;
 
 		for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
 		{
@@ -4663,7 +4690,7 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 				{
 					SystemParameters.IndexBuffer = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + Initializer.IndexBufferOffset;
 				}
-				SystemParameters.RootConstants.IndexBufferOffsetInBytes = IndexStride * Segment.FirstPrimitive * LocalIndicesPerPrimitive;
+				SystemParameters.RootConstants.IndexBufferOffsetInBytes = GetSegmentIndexBufferOffsetInBytes(SegmentIndex);
 				SystemParameters.RootConstants.FirstPrimitive = Segment.FirstPrimitive;
 			}
 
@@ -4724,9 +4751,6 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 	ValidateIndexBufferStride();
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
-		
-	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
-	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
 
 	ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
 
@@ -4739,7 +4763,6 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 		D3D12_RAYTRACING_GEOMETRY_DESC& Desc = OutGeometryDescs[SegmentIndex];
 
 		const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
-		const FD3D12HitGroupSystemParameters& SystemParameters = HitGroupSystemParametersForThisGPU[SegmentIndex];
 		
 		FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
 
@@ -4763,7 +4786,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 				check(Desc.Triangles.IndexCount <= Segment.NumPrimitives * FD3D12RayTracingGeometry::IndicesPerTriangle);
 
 				Desc.Triangles.IndexFormat = (IndexStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
-				Desc.Triangles.IndexBuffer = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + Initializer.IndexBufferOffset + SystemParameters.RootConstants.IndexBufferOffsetInBytes;
+				Desc.Triangles.IndexBuffer = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + Initializer.IndexBufferOffset + GetSegmentIndexBufferOffsetInBytes(SegmentIndex);
 			}
 			else
 			{
@@ -4860,9 +4883,6 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 	check(IndexBuffer != nullptr);
-		
-	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
-	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
 
 	TranslateRayTracingGeometryDescsEx(Initializer, OutGeometryDescsEx);
 
@@ -4871,7 +4891,6 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	{
 		NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX& Desc = OutGeometryDescsEx[SegmentIndex];
 		const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
-		const FD3D12HitGroupSystemParameters& SystemParameters = HitGroupSystemParametersForThisGPU[SegmentIndex];
 
 		FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
 
@@ -4879,7 +4898,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 
 		Desc.lss.indexCount = Segment.bEnabled ? Segment.NumPrimitives * IndicesPerLinearSweptSphere : 0;
 		Desc.lss.indexFormat = (IndexBufferStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
-		Desc.lss.indexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + Initializer.IndexBufferOffset + SystemParameters.RootConstants.IndexBufferOffsetInBytes;
+		Desc.lss.indexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + Initializer.IndexBufferOffset + GetSegmentIndexBufferOffsetInBytes(SegmentIndex);
 		Desc.lss.indexBuffer.StrideInBytes = IndexBufferStride;
 		Desc.lss.vertexPositionBuffer.StartAddress = VertexBuffer->ResourceLocation.GetGPUVirtualAddress() + Segment.VertexBufferOffset;
 		Desc.lss.vertexPositionBuffer.StrideInBytes = Segment.VertexBufferStride;
@@ -5152,7 +5171,7 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 			
 			OutResidencyInfo.CachedDispatchResources.Reset();
 
-			if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+			if (UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild())
 			{
 				if (Geometry->Initializer.IndexBuffer)
 				{
@@ -5193,7 +5212,7 @@ void FD3D12RayTracingScene::UpdateResidencyTracking(FD3D12CommandContext& Comman
 		checkf(!Geometry->IsDirty(GPUIndex),
 			TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
 
-		if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+		if (UE::RHI::RayTracing::AreGeometryBuffersRequiredAfterBuild())
 		{
 			checkf(Geometry->BuffersValid(GPUIndex),
 				TEXT("Index and vertex buffers for all geometries must be valid (streamed in) when adding geometry to the top level acceleration structure for the scene"));
@@ -5750,7 +5769,7 @@ void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRay
 		FD3D12RayTracingGeometry* Dst = FD3D12DynamicRHI::ResourceCast(P.Dst);
 		FD3D12RayTracingGeometry* Src = FD3D12DynamicRHI::ResourceCast(P.Src);
 
-		checkf(P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone ? RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer) : RHIIsRayTracingGeometryBindingEquivalent(Dst->Initializer, Src->Initializer),
+		checkf(UE::RHI::RayTracing::IsValidAccelerationStructureCopyDst(P.Mode, Dst->Initializer, Src->Initializer),
 			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent (Clone) or binding-equivalent (Compact) to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
 		checkf(!Src->IsDirty(GPUIndex), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->DebugName.ToString());
 
@@ -5774,7 +5793,6 @@ void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRay
 		Dst->UnregisterAsRenameListener(GPUIndex);
 		Dst->RegisterAsRenameListener(GPUIndex);
 		Dst->SetupHitGroupSystemParameters(GPUIndex);
-		Dst->UpdateResidency(*this);
 		Dst->SetDirty(GetGPUMask(), false);
 
 #if ENABLE_RESIDENCY_MANAGEMENT
