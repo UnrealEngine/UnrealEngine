@@ -1289,6 +1289,121 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		return -1;
 	}
 
+	/**
+	 * T27 (UE-413118): a CPU buffer upload (a write lock of a vertex buffer) recorded between two draws of one render pass. The
+	 * pass is a 4x MSAA colour target that resolves and discards its samples (Clear_DontStore with a resolve target, as the
+	 * mobile renderer's MSAA scene colour), with an occlusion query open around the upload and the second draw. Draw 1 fills
+	 * the left half from the buffer's old vertices; the lock then rewrites them to the right half, which draw 2 fills. Every
+	 * draw must land in the one pass: the left half holds draw 1's colour (a pass ended at the upload discarded those samples
+	 * and the next segment's resolve wrote zeros over them), the right half draw 2's, and the query counts draw 2's samples
+	 * (a query ended with the first segment read 0). Draw 1 must still read the old vertices (an upload moved before the pass
+	 * in place would have moved draw 1 to the right half too). Each arm has its own pass name: the RHI remembers a pass that it
+	 * split once and stores its samples from then on, so only a pass's first instance shows the loss.
+	 */
+	void T27UploadInPassArm(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, bool bDynamic)
+	{
+		const FVector3f Left[6] = { FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, 1, 0.5f) };
+		const FVector3f Right[6] = { FVector3f(0, -1, 0.5f), FVector3f(0, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(0, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		// static: the whole buffer is rewritten; dynamic: a buffer twice the size, its first half rewritten (a pooled buffer
+		// locked for the bytes a frame needs)
+		const uint32 Bytes = sizeof(Left);
+		FBufferRHIRef VB;
+		if (bDynamic)
+		{
+			VB = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateVertex(Name, Bytes * 2).AddUsage(BUF_Dynamic).SetInitialState(ERHIAccess::VertexOrIndexBuffer));
+			void* Init = RHICmdList.LockBuffer(VB, 0, Bytes, RLM_WriteOnly);
+			FMemory::Memcpy(Init, Left, Bytes);
+			RHICmdList.UnlockBuffer(VB);
+		}
+		else
+		{
+			VB = MakeVertices(RHICmdList, Left);
+		}
+		FTextureRHIRef Msaa = MakeTarget(RHICmdList, *FString::Printf(TEXT("%sMsaa"), Name), PF_R8G8B8A8, FLinearColor::Black, 4);
+		const FRHITextureCreateDesc ResolveDesc = FRHITextureCreateDesc::Create2D(*FString::Printf(TEXT("%sResolve"), Name), TestSize, TestSize, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::ResolveTargetable | ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::ResolveDst);
+		FTextureRHIRef Resolve = RHICmdList.CreateTexture(ResolveDesc);
+		// made before the pass: the pass's occlusion query set is chosen when it begins
+		FRenderQueryRHIRef Query = RHICreateRenderQuery(RQT_Occlusion);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();   // the buffer's first contents and the targets exist before the pass
+
+		FRHIRenderPassInfo Pass(Msaa, ERenderTargetActions::Clear_DontStore, Resolve);
+		RHICmdList.BeginRenderPass(Pass, Name);
+		SetColorPipeline(RHICmdList, Msaa);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 0, 0, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.BeginRenderQuery(Query);
+		void* Mapped = RHICmdList.LockBuffer(VB, 0, Bytes, RLM_WriteOnly);
+		FMemory::Memcpy(Mapped, Right, Bytes);
+		RHICmdList.UnlockBuffer(VB);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(0, 1, 0, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderQuery(Query);
+		RHICmdList.EndRenderPass();
+
+		const TArray<FColor> Pixels = Read(RHICmdList, Resolve);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		// occlusion results never block: poll until the readback arrives
+		uint64 Samples = 0;
+		bool bResult = false;
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (!(bResult = RHIGetRenderQueryResult(Query, Samples, false)) && FPlatformTime::Seconds() < Deadline)
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			FPlatformProcess::SleepNoStats(0.005f);
+		}
+		const FColor LeftColor = At(Pixels, 64, 128), RightColor = At(Pixels, 192, 128);
+		const bool bLeft = Near(LeftColor, FColor(255, 0, 0, 255)), bRight = Near(RightColor, FColor(0, 255, 0, 255));
+		Report(*FString::Printf(TEXT("%s-left-draw1"), Name), bLeft, FString::Printf(TEXT("left %s (draw 1's red expected)"), *ColorText(LeftColor)));
+		Report(*FString::Printf(TEXT("%s-right-draw2"), Name), bRight, FString::Printf(TEXT("right %s (draw 2's green expected)"), *ColorText(RightColor)));
+		Report(*FString::Printf(TEXT("%s-occlusion"), Name), bResult && Samples > 0, FString::Printf(TEXT("query result %s samples %llu (draw 2 is visible: non-zero expected)"),
+			bResult ? TEXT("ready") : TEXT("not ready"), (unsigned long long)Samples));
+		SaveImage(Name, Pixels, TestSize, TestSize);
+	}
+
+	/**
+	 * T27 (UE-413118), the upload before the pass's first draw: an RHI render pass whose WebGPU pass has not begun yet (a pass
+	 * without a resolve begins at its first draw) while the submission's encoder is open (a pass into another target came
+	 * first). The upload rewrites part of a static buffer (only the first 6 of its 12 vertices) and must reach the draw that
+	 * follows: the left half holds the clear, the right half the draw.
+	 */
+	void T24UploadBeforeFirstDraw(FRHICommandListImmediate& RHICmdList)
+	{
+		const TCHAR* Name = TEXT("T27-upload-before-first-draw");
+		const FVector3f Initial[12] = {
+			FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, 1, 0.5f),
+			FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(0, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(0, 1, 0.5f) };
+		const FVector3f Right[6] = { FVector3f(0, -1, 0.5f), FVector3f(0, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(0, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Initial);
+		FTextureRHIRef Scratch = MakeTarget(RHICmdList, TEXT("T24Scratch"));
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T24FirstDraw"));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		DrawTriangle(RHICmdList, Scratch);   // opens the submission's encoder
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, Name);
+		void* Mapped = RHICmdList.LockBuffer(VB, 0, sizeof(Right), RLM_WriteOnly);
+		FMemory::Memcpy(Mapped, Right, sizeof(Right));
+		RHICmdList.UnlockBuffer(VB);
+		SetColorPipeline(RHICmdList, Target);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(0, 0, 1, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor LeftColor = At(Pixels, 64, 128), RightColor = At(Pixels, 192, 128);
+		Report(Name, Near(LeftColor, FColor(0, 0, 0, 255)) && Near(RightColor, FColor(0, 0, 255, 255)),
+			FString::Printf(TEXT("left %s (the clear) right %s (the draw of the uploaded vertices, blue)"), *ColorText(LeftColor), *ColorText(RightColor)));
+	}
+
+	void T27UploadInPass(FRHICommandListImmediate& RHICmdList)
+	{
+		T27UploadInPassArm(RHICmdList, TEXT("T27-upload-in-msaa-pass-static"), false);
+		T27UploadInPassArm(RHICmdList, TEXT("T27-upload-in-msaa-pass-dynamic"), true);
+		T24UploadBeforeFirstDraw(RHICmdList);
+	}
+
 	void T19TwinCoherence(FRHICommandListImmediate& RHICmdList)
 	{
 		constexpr uint32 Bytes = 256;
@@ -3627,6 +3742,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T21ReadbackPlacement(RHICmdList);
 	GCurrentTest = TEXT("T19TwinCoherence");
 	T19TwinCoherence(RHICmdList);
+	GCurrentTest = TEXT("T27UploadInPass");
+	T27UploadInPass(RHICmdList);
 	GCurrentTest = TEXT("T24SubwordLock");
 	T24SubwordLock(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))

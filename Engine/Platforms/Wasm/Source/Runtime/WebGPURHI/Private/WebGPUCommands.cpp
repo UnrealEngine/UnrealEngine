@@ -134,9 +134,9 @@ namespace UE::WebGPU
 	};
 	FLazyPass GLazyPass;
 
-	// A command that cannot run inside a render pass (a buffer upload kept in order with the passes, a copy, a UAV clear) ends
-	// the open pass even when it comes between two draws of one RHI render pass, e.g. the primitive-id upload of a dynamic mesh
-	// pass, recorded inside the pass. WebGPU cannot reopen an ended pass, so the next draw of the same RHI pass begins a new one
+	// A command that cannot run inside a render pass (a copy, a UAV clear, a buffer upload that cannot take a fresh handle:
+	// WebGPURenameForUploadInPass, WebGPUResources.cpp) ends the open pass even when it comes between two draws of one RHI
+	// render pass. WebGPU cannot reopen an ended pass, so the next draw of the same RHI pass begins a new one
 	// on the same attachments, loading what the first one stored. Without this such draws found no pass and were dropped (the
 	// volumetric cloud tracing and cloud shadow passes drew nothing, and their render target composed as opaque black).
 	struct FResumePass
@@ -290,6 +290,15 @@ namespace UE::WebGPU
 	{
 		// a pass ended by the engine but held open for merging (GPassEndPending) is not the engine's open pass
 		return GLazyPass.bActive || (Exec().Pass && !GPassEndPending);
+	}
+
+	EUploadPassState UploadPassState()
+	{
+		if (Exec().Pass && !GPassEndPending)
+		{
+			return EUploadPassState::Open;
+		}
+		return GLazyPass.bActive ? EUploadPassState::NotBegun : EUploadPassState::None;
 	}
 
 	FWebGPUTexture* AsTexture(FRHIResource* Resource)

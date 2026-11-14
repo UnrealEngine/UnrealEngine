@@ -531,6 +531,58 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 	return Buffer->LockMemory.GetData();
 }
 
+/**
+ * A write lock's upload recorded between two draws of an open render pass (an unlock the RHI records as a command, so it runs
+ * in command order: the primitive-id upload of a dynamic mesh pass). Ending the pass for an encoder copy splits it: the next
+ * draw begins a new pass that loads the attachments, so a discarded MSAA, depth or stencil attachment loses what was drawn
+ * before (the first instance of the pass), an occlusion query open at the split counts none of the later draws, and every
+ * split costs a pass end, a begin and a load. Instead the buffer gets a fresh handle, written by a queue write, which lands
+ * before this command buffer and so before the pass: the draws already encoded keep the old handle and its contents, the later
+ * ones bind the new one (vertex, index and bind group handles are resolved from Buffer->Buffer at each draw), and nothing
+ * already encoded reads or writes the new handle. The old handle is destroyed after the submit. Only when the upload decides
+ * every byte the later draws may read: a whole-buffer write, or a write lock of a Dynamic or Volatile buffer, whose other bytes
+ * a write lock leaves undefined on the other RHIs too (they rename such buffers); RLM_WriteOnly_NoOverwrite keeps the contents.
+ * A twin (typed views) is dropped with the handle and remade from the new one at its next bind. False: the caller ends the
+ * pass and keeps the upload in the encoder's order, as before. Executor
+ */
+static bool WebGPURenameForUploadInPass(FWebGPUBuffer* Buffer, uint32 Offset, const TArray<uint8>& Data, EResourceLockMode LockMode, uint64 BufferSize,
+	EBufferUsageFlags Usage)
+{
+	const bool bWhole = Offset == 0 && uint64(Data.Num()) >= BufferSize;
+	const bool bUndefinedRest = EnumHasAnyFlags(Usage, BUF_Dynamic | BUF_Volatile);
+	// a pending pack of typed UAV writes would write the old twin's elements into the new handle
+	const bool bTwinWritesPending = Buffer->Expanded && WebGPUHasTwinWrites();
+	if (LockMode != RLM_WriteOnly || !(bWhole || bUndefinedRest) || !Buffer->Buffer || !Buffer->bOwnsHandle || bTwinWritesPending)
+	{
+		return false;
+	}
+	const FAnsiString Label(Buffer->GetName().IsNone() ? TEXT("Buffer") : *Buffer->GetName().ToString());
+	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+	Desc.label = WebGPUString(*Label);
+	Desc.size = Buffer->AllocatedSize;
+	Desc.usage = BufferUsage(Usage);
+	WGPUBuffer Fresh = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);   // created zeroed
+	if (!Fresh)
+	{
+		return false;
+	}
+	FSubmitStats::Add(EStat::BuffersCreated);
+	const WGPUBuffer Old = Buffer->Buffer;
+	ForgetBindGroupsUsing(Old);   // cached bind groups, bound-state memos and render bundles that bind it
+	UntrackBuffer(Old);
+	WebGPUDeferDestroy(Old);   // after the submit that holds the draws encoded with it
+	Buffer->Buffer = Fresh;
+	TrackBuffer(Fresh, Label, Buffer->AllocatedSize);   // -WebGPUDumpBuffers
+	if (Buffer->Expanded)
+	{
+		WebGPUReleaseExpanded(Buffer->Expanded);   // the draws encoded so far read the old twin
+		Buffer->Expanded = nullptr;
+		Buffer->ExpandedSize = 0;
+	}
+	WriteBufferPadded(Fresh, Offset, Data.GetData(), Data.Num(), BufferSize);
+	return true;
+}
+
 void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)
 {
 	FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(BufferRHI);
@@ -540,7 +592,9 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 		const uint32 Offset = Buffer->LockOffset;
 		// read now: a later RHIReplaceResources sets the new size before its swap of the handle runs on the executor
 		const uint64 BufferSize = Buffer->GetSize();
-		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUBuffer>(Buffer), Offset, BufferSize, Data = MoveTemp(Data)]() mutable
+		const EBufferUsageFlags Usage = Buffer->GetUsage();   // likewise
+		const EResourceLockMode LockMode = Buffer->LockMode;
+		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUBuffer>(Buffer), Offset, BufferSize, Usage, LockMode, Data = MoveTemp(Data)]() mutable
 		{
 			ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
 			WebGPUNoteBufferWrite(Keep.GetReference());   // an expanded twin refills
@@ -577,6 +631,20 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 			// after the upload and overwrote it. While that command buffer is open the write goes in its order
 			if (Exec().Encoder)
 			{
+				// Not by ending an open render pass where that can be avoided (WebGPURenameForUploadInPass)
+				const EUploadPassState PassState = UploadPassState();
+				if (PassState == EUploadPassState::Open && WebGPURenameForUploadInPass(Keep.GetReference(), Offset, Data, LockMode, BufferSize, Usage))
+				{
+					return;
+				}
+				if (PassState == EUploadPassState::NotBegun)
+				{
+					// nothing of the RHI pass is encoded yet: the copy goes before its WebGPU pass, which still begins at its first
+					// draw with its own load and store ops (ending it here began and ended an empty pass that stores everything)
+					EndComputePass();
+					WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Offset, Data.GetData(), Data.Num(), BufferSize);
+					return;
+				}
 				EndPassIfOpen();
 				WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Offset, Data.GetData(), Data.Num(), BufferSize);
 				return;
