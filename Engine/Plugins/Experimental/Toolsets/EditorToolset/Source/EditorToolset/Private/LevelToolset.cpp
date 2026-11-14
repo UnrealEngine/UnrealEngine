@@ -4,6 +4,7 @@
 
 #include "ActorEditorUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
 #include "Algo/AnyOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
@@ -1033,8 +1034,12 @@ ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 			const bool bLoading = Subsystem && Subsystem->IsLoading(LevelInstance);
 			if (!bLoading && FPlatformTime::Seconds() > Deadline)
 			{
-				// Refused while PIE is active, which can start during the wait.
-				const bool bRemoved = Eas()->DestroyActor(LevelInstance);
+				bool bRemoved = false;
+				{
+					UE::AsyncFunctionResult::FScopedCaptureStep CaptureStep(Result.Get());
+					// Refused while PIE is active, which can start during the wait.
+					bRemoved = Eas()->DestroyActor(LevelInstance);
+				}
 				Result->SetError(FString::Printf(
 					TEXT("Level %s did not finish loading in time; the level instance %s."), *LevelPath,
 					bRemoved ? TEXT("was removed") : TEXT("could not be removed and is still in the level")));
