@@ -70,4 +70,11 @@ public:
 	 * @return Scrubber Widget
 	 */
 	virtual TSharedRef<IMediaPlayerSlider> CreateMediaPlayerSliderWidget(const TArrayView<TWeakObjectPtr<UMediaPlayer>> InMediaPlayers, const FSliderStyle& InStyle = FCoreStyle::Get().GetWidgetStyle<FSliderStyle>("Slider")) = 0;
+
+	/**
+	 * Creates a widget listing the metadata samples a media player receives, with the payload of the selected one.
+	 * @param InMediaPlayer The player whose metadata samples are listed. The widget does not keep it alive.
+	 * @return Metadata widget
+	 */
+	virtual TSharedRef<SWidget> CreateMetadataWidget(UMediaPlayer& InMediaPlayer) = 0;
 };

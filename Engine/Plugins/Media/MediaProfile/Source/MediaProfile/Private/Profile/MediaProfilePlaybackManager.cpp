@@ -644,6 +644,8 @@ UMediaTexture* UMediaProfilePlaybackManager::OpenSourceFromIndex(int32 InMediaSo
 	FMediaPlayerOptions Options;
 	Options.PlayOnOpen = EMediaPlayerOptionBooleanOverride::Enabled;
 	Options.Loop = EMediaPlayerOptionBooleanOverride::Enabled;
+	// The default options select no metadata track. The player only selects it once something consumes metadata.
+	Options.Tracks.Metadata = 0;
 	
 	if (MediaSourcePlayer->OpenSourceWithOptions(MediaSource, Options))
 	{
@@ -717,6 +719,12 @@ bool UMediaProfilePlaybackManager::IsSourceOpen(UMediaSource* InMediaSource, voi
 	
 	int32 MediaSourceIndex = MediaProfile->FindMediaSourceIndex(InMediaSource);
 	return IsSourceOpenFromIndex(MediaSourceIndex, InConsumer);
+}
+
+UMediaPlayer* UMediaProfilePlaybackManager::GetSourceMediaPlayerFromIndex(int32 InMediaSourceIndex) const
+{
+	UMediaPlayer* MediaPlayer = IsSourceOpenFromIndex(InMediaSourceIndex) ? MediaSourcePlayers.FindRef(InMediaSourceIndex).Get() : nullptr;
+	return MediaPlayer && !MediaPlayer->HasError() ? MediaPlayer : nullptr;
 }
 
 void UMediaProfilePlaybackManager::CloseSourceFromIndex(int32 InMediaSourceIndex, const FCloseSourceArgs& InArgs)
@@ -1497,47 +1505,46 @@ void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaS
 		return;
 	}
 	
-	// First, remove the existing media player from the list of media players and shift all slots below it up one
-	UMediaPlayer* MediaPlayer = nullptr;
-	if (InOriginalMediaSourceIndex != INDEX_NONE)
+	// First, remove the existing media player from the list of media players and shift all slots below it up one. Second,
+	// insert the media player back into the list, shifting all slots at or below that index down one. The map is rebuilt
+	// rather than shifted in place, which left stale entries when some media sources have no player.
+	UMediaPlayer* MediaPlayer = InOriginalMediaSourceIndex != INDEX_NONE ? MediaSourcePlayers.FindRef(InOriginalMediaSourceIndex).Get() : nullptr;
+
+	TMap<int32, TObjectPtr<UMediaPlayer>> ShiftedMediaSourcePlayers;
+	for (const TPair<int32, TObjectPtr<UMediaPlayer>>& Pair : MediaSourcePlayers)
 	{
-		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex].Get() : nullptr;
-		int32 LastIndex = INDEX_NONE;
-		for (int32 Index = InOriginalMediaSourceIndex + 1; Index < MediaProfile->NumMediaSources(); ++Index)
+		if (Pair.Key == InOriginalMediaSourceIndex)
 		{
-			if (MediaSourcePlayers.Contains(Index))
-			{
-				MediaSourcePlayers.Add(Index - 1, MediaSourcePlayers[Index]);
-				LastIndex = Index;
-			}
+			continue;
 		}
 
-		if (LastIndex != INDEX_NONE)
+		int32 Index = Pair.Key;
+		if (InOriginalMediaSourceIndex != INDEX_NONE && Index > InOriginalMediaSourceIndex)
 		{
-			MediaSourcePlayers.Remove(LastIndex);
+			--Index;
 		}
+		if (InNewMediaSourceIndex != INDEX_NONE && Index >= InNewMediaSourceIndex)
+		{
+			++Index;
+		}
+		ShiftedMediaSourcePlayers.Add(Index, Pair.Value);
 	}
 
-	// Second, insert the media player back into the list, shifting all slots at or below that index down one
 	if (InNewMediaSourceIndex != INDEX_NONE)
 	{
-		for (int32 Index = MediaProfile->NumMediaSources() - 1; Index >= InNewMediaSourceIndex; --Index)
-		{
-			if (MediaSourcePlayers.Contains(Index))
-			{
-				MediaSourcePlayers.Add(Index + 1, MediaSourcePlayers[Index]);
-			}
-		}
-
 		if (MediaPlayer)
 		{
-			MediaSourcePlayers.Add(InNewMediaSourceIndex, MediaPlayer);
+			ShiftedMediaSourcePlayers.Add(InNewMediaSourceIndex, MediaPlayer);
 		}
 	}
-	else
+	else if (MediaPlayer)
 	{
+		// The media source was removed, and the map no longer holds its player for CloseSourceFromIndex to close
+		MediaPlayer->Close();
 		SourceConsumers.Remove(MediaPlayer);
 	}
+
+	MediaSourcePlayers = MoveTemp(ShiftedMediaSourcePlayers);
 
 	// Finally, refresh all media textures to have the correct media player attached
 	for (int32 Index = 0; Index < MediaSourceTextures.Num(); ++Index)

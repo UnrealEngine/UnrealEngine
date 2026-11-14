@@ -42,6 +42,7 @@
 #include "Visualizers/MediaSoundComponentVisualizer.h"
 #include "ToolMenus.h"
 #include "Widgets/SMediaPlayerEditorMedia.h"
+#include "Widgets/SMediaPlayerEditorMetadata.h"
 #include "Widgets/SMediaPlayerSlider.h"
 
 #include "MediaPlayerEditorLog.h"
@@ -95,6 +96,11 @@ public:
 	{
 		return SNew(SMediaPlayerSlider, InMediaPlayers)
 		.Style(&InStyle);
+	}
+
+	virtual TSharedRef<SWidget> CreateMetadataWidget(UMediaPlayer& InMediaPlayer) override
+	{
+		return SNew(SMediaPlayerEditorMetadata, InMediaPlayer);
 	}
 
 	//~ IModuleInterface interface

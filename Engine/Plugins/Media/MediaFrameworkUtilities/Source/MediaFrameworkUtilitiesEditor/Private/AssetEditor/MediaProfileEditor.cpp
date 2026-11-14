@@ -9,6 +9,7 @@
 #include "LevelEditorViewport.h"
 #include "MediaProfileEditorUserSettings.h"
 #include "SMediaProfileDetailsPanel.h"
+#include "SMediaProfileMetadataPanel.h"
 #include "SMediaProfileSourcesTreeView.h"
 #include "SMediaProfileViewport.h"
 #include "CaptureCardMediaSource.h"
@@ -19,6 +20,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/FileHelper.h"
+#include "MediaPlayerEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
@@ -45,6 +47,7 @@ const FName FMediaProfileEditor::MediaOutputTabId =  FName(TEXT("MediaOutput"));
 const FName FMediaProfileEditor::MediaTreeTabId =  FName(TEXT("MediaTree"));
 const FName FMediaProfileEditor::DetailsTabId =  FName(TEXT("Details"));
 const FName FMediaProfileEditor::TimecodeTabId =  FName(TEXT("Timecode"));
+const FName FMediaProfileEditor::MetadataTabId =  FName(TEXT("Metadata"));
 const FString FMediaProfileEditor::DefaultLayoutName = TEXT("Default Layout");
 
 namespace UE::MediaProfileEditor::Private
@@ -390,6 +393,13 @@ void FMediaProfileEditor::RegisterTabSpawners(const TSharedRef<class FTabManager
 		.SetDisplayName(LOCTEXT("TimecodeTabDisplayName", "Timecode/Genlock"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ToolbarIcon.Timecode")));
+
+	const TSharedPtr<ISlateStyle> MediaPlayerEditorStyle = FModuleManager::LoadModuleChecked<IMediaPlayerEditorModule>("MediaPlayerEditor").GetStyle();
+	InTabManager->RegisterTabSpawner(MetadataTabId, FOnSpawnTab::CreateSP(this, &FMediaProfileEditor::SpawnTab_Metadata))
+		.SetDisplayName(LOCTEXT("MetadataTabDisplayName", "Metadata"))
+		.SetTooltipText(LOCTEXT("MetadataTabTooltip", "Metadata samples received by the selected media source"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(MediaPlayerEditorStyle.IsValid() ? FSlateIcon(MediaPlayerEditorStyle->GetStyleSetName(), "MediaPlayerEditor.Tabs.Info") : FSlateIcon());
 }
 
 void FMediaProfileEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -400,6 +410,7 @@ void FMediaProfileEditor::UnregisterTabSpawners(const TSharedRef<class FTabManag
 	InTabManager->UnregisterTabSpawner(MediaTreeTabId);
 	InTabManager->UnregisterTabSpawner(DetailsTabId);
 	InTabManager->UnregisterTabSpawner(TimecodeTabId);
+	InTabManager->UnregisterTabSpawner(MetadataTabId);
 }
 
 FName FMediaProfileEditor::GetToolkitFName() const
@@ -638,6 +649,7 @@ TSharedRef<FTabManager::FLayout> FMediaProfileEditor::GetDefaultLayout() const
 						->SetSizeCoefficient(0.6f)
 						->AddTab(DetailsTabId, ETabState::OpenedTab)
 						->AddTab(TimecodeTabId, ETabState::OpenedTab)
+						->AddTab(MetadataTabId, ETabState::ClosedTab)
 					)
 				)
 			)
@@ -655,6 +667,13 @@ TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_MediaOutput(const FSpawnTabAr
 
 TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_MediaTree(const FSpawnTabArgs& InArgs)
 {
+	// A new tree starts with nothing selected.
+	SelectedMediaSourceIndices.Reset();
+	if (const TSharedPtr<SMediaProfileMetadataPanel> Panel = MetadataPanel.Pin())
+	{
+		Panel->SetMediaSourceIndices(SelectedMediaSourceIndices);
+	}
+
 	return SNew(SDockTab)
 		.Label(LOCTEXT("MediaTreeTabLabel", "Media"))
 		[
@@ -682,6 +701,18 @@ TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Timecode(const FSpawnTabArgs&
 		[
 			SNew(SMediaFrameworkTimecodeGenlockPanel)
 				.MediaProfile(MediaProfileBeingEdited)
+		];
+}
+
+TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_Metadata(const FSpawnTabArgs& InArgs)
+{
+	const TSharedRef<SMediaProfileMetadataPanel> Panel = SNew(SMediaProfileMetadataPanel, MediaProfileBeingEdited, SelectedMediaSourceIndices);
+	MetadataPanel = Panel;
+
+	return SNew(SDockTab)
+		.Label(LOCTEXT("MetadataTabLabel", "Metadata"))
+		[
+			Panel
 		];
 }
 
@@ -1363,13 +1394,18 @@ void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaI
 
 void FMediaProfileEditor::OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs)
 {
-	if (!DetailsPanel.IsValid())
+	if (DetailsPanel.IsValid())
 	{
-		return;
+		ViewportPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
+		DetailsPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
 	}
 
-	ViewportPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
-	DetailsPanel->SetSelectedMediaItems(SelectedMediaSources, SelectedMediaOutputs);
+	// After the viewport, which opens the selected sources, so the panel can attach to their players before samples arrive
+	SelectedMediaSourceIndices = SelectedMediaSources;
+	if (const TSharedPtr<SMediaProfileMetadataPanel> Panel = MetadataPanel.Pin())
+	{
+		Panel->SetMediaSourceIndices(SelectedMediaSourceIndices);
+	}
 }
 
 void FMediaProfileEditor::OnMapChange(uint32 InMapFlags)

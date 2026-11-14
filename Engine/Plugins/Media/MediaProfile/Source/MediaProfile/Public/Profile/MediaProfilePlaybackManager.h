@@ -121,6 +121,13 @@ public:
 	 * @return true if the media source is open (and being used by InConsumer, if provided); otherwise false
 	 */
 	UE_API bool IsSourceOpen(UMediaSource* InMediaSource, void* InConsumer = nullptr) const;
+
+	/**
+	 * Gets the media player playing the specified media source
+	 * @param InMediaSourceIndex The index of the media source within the media profile
+	 * @return The media player of the media source, or null if the media source is not open or its player has an error
+	 */
+	UE_API UMediaPlayer* GetSourceMediaPlayerFromIndex(int32 InMediaSourceIndex) const;
 	
 	/** Arguments that control what happens when a media source is closed */
 	struct FCloseSourceArgs

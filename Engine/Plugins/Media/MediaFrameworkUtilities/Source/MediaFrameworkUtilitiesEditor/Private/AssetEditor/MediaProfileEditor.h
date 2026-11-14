@@ -16,6 +16,7 @@ class UMediaCapture;
 class UMediaProfile;
 class UMediaProfileEditorCaptureSettings;
 class SMediaProfileDetailsPanel;
+class SMediaProfileMetadataPanel;
 
 /**
  * Media profile editor 2.0, which replaces the old, simple editor with a more robust one
@@ -28,6 +29,7 @@ private:
 	static const FName MediaTreeTabId;
 	static const FName DetailsTabId;
 	static const FName TimecodeTabId;
+	static const FName MetadataTabId;
 	
 	static const FString DefaultLayoutName;
 
@@ -91,6 +93,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_MediaTree(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Timecode(const FSpawnTabArgs& InArgs);
+	TSharedRef<SDockTab> SpawnTab_Metadata(const FSpawnTabArgs& InArgs);
 
 	/** Raised when something has requested that a tab be manually opened/focused */
 	void OpenTab(FName InTabId);
@@ -182,6 +185,11 @@ private:
 	TObjectPtr<UMediaProfile> MediaProfileBeingEdited;
 
 	TSharedPtr<SMediaProfileDetailsPanel> DetailsPanel;
+	/** Weak, so that closing the Metadata tab destroys it. */
+	TWeakPtr<SMediaProfileMetadataPanel> MetadataPanel;
+
+	/** The selected media sources, for the Metadata tab. */
+	TArray<int32> SelectedMediaSourceIndices;
 	TSharedPtr<SMediaProfileViewport> ViewportPanel;
 	
 	/** Timecode/Genlock header widget that is displayed in the editor's primary toolbar */
