@@ -2077,9 +2077,16 @@ bool IsRayTracingAllowed()
 	return (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled && GRHISupportsInlineRayTracing;
 }
 
+bool AreOpacityMicromapsEnabledForProject(EShaderPlatform ShaderPlatform)
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportsRayTracingOpacityMicromaps(ShaderPlatform)
+		&& IsRayTracingEnabledForProject(ShaderPlatform)
+		&& GRayTracingOpacityMicromapsProjectEnabled;
+}
+
 bool AreOpacityMicromapsEnabled()
 {
-	return GRHIGlobals.RayTracing.SupportsOpacityMicromaps && GRayTracingOpacityMicromapsProjectEnabled;
+	return GRHIGlobals.RayTracing.SupportsOpacityMicromaps && AreOpacityMicromapsEnabledForProject(GMaxRHIShaderPlatform);
 }
 
 bool IsRayTracingEnabled()

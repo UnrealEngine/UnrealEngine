@@ -1213,6 +1213,8 @@ static void DisableRayTracingSupport()
 
 	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = false;
 	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = false;
+	GRHIGlobals.RayTracing.SupportsClusterOps = false;
+	GRHIGlobals.RayTracing.SupportsOpacityMicromaps = false;
 }
 
 static void ClearPSODriverCache()
@@ -1725,9 +1727,18 @@ void FD3D12DynamicRHI::Init()
 				}
 
 				// Ray Tracing Cluster Ops
-				{
-					GRHIGlobals.RayTracing.SupportsClusterOps = false;
+				GRHIGlobals.RayTracing.SupportsClusterOps = false;
 
+				if (!GRHIGlobals.RayTracing.Supported)
+				{
+					UE_LOGF(LogD3D12RHI, Log, "Ray Tracing Cluster Operations disabled: ray tracing is not supported");
+				}
+				else if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(GMaxRHIShaderPlatform))
+				{
+					UE_LOGF(LogD3D12RHI, Log, "Ray Tracing Cluster Operations disabled: shader platform %ls does not support them", *FDataDrivenShaderPlatformInfo::GetName(GMaxRHIShaderPlatform).ToString());
+				}
+				else
+				{
 					ID3D12Device5* Device5 = GetAdapter().GetD3DDevice5();
 					NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS ClusterOpsCaps = {};
 					NvAPI_Status NvStatusRayTracingClusterOps;
@@ -1745,11 +1756,11 @@ void FD3D12DynamicRHI::Init()
 					{
 						GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment = NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT;
 						GRHIGlobals.RayTracing.ClusterAccelerationStructureTemplateAlignment = NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT;
-						UE_LOGF(LogD3D12RHI, Log, "NVIDIA Ray Tracing Cluster Operations supported and enabled");
+						UE_LOGF(LogD3D12RHI, Log, "Ray Tracing Cluster Operations supported and enabled");
 					}
 					else
 					{
-						UE_LOGF(LogD3D12RHI, Log, "NVIDIA Ray Tracing Cluster Operations not supported on this device");
+						UE_LOGF(LogD3D12RHI, Log, "Ray Tracing Cluster Operations not supported on this device");
 					}
 				}
 			}
