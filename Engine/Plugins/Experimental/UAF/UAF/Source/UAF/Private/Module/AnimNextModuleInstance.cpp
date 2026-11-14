@@ -827,6 +827,7 @@ void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEven
 
 void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InEventArguments)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(RigVMAccessDetector);
 	if (FUAFScriptComponent* ScriptComponent = TryGetComponent<FUAFScriptComponent>())
 	{
 		FAnimNextModuleContextData ContextData(*this, InEventName, InDeltaTime);
