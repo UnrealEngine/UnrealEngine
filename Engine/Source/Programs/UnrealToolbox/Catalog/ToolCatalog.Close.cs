@@ -31,7 +31,7 @@ namespace UnrealToolbox
 
 		static string[] CloseExecutablePaths(ToolLaunchContext context)
 		{
-			List<string> paths = new List<string>();
+			List<string> paths = new List<string>(context.RuntimeExecutablePaths);
 			if (context.ExternalExecutablePath is string external && !ToolProcessSnapshot.IsSharedLauncher(external)
 				&& Path.GetExtension(external).ToUpperInvariant() is not (".CMD" or ".BAT" or ".PS1" or ".SH" or ".PY" or ".JS"))
 			{
@@ -51,15 +51,31 @@ namespace UnrealToolbox
 			return paths.Distinct(ToolProcessSnapshot.PathComparer).ToArray();
 		}
 
-		(ToolRuntimeStatus Status, ToolProcessSnapshot.ProcessInfo[] Processes) ReadCloseProcesses(string[] paths, CancellationToken cancellationToken)
+		(ToolRuntimeStatus Status, ToolProcessSnapshot.ProcessInfo[] Processes) ReadCloseProcesses(string[] paths, IReadOnlyDictionary<string, string> runtimes, CancellationToken cancellationToken)
 		{
 			IReadOnlyList<ToolProcessSnapshot.ProcessInfo> snapshot = _processSnapshot.Observe(true, cancellationToken);
-			IReadOnlyDictionary<string, ToolRuntimeStatus> statuses = ToolProcessSnapshot.Match(paths, snapshot, OperatingSystem.IsWindows(), cancellationToken);
-			ToolProcessSnapshot.ProcessInfo[] processes = snapshot.Where(process => ToolProcessSnapshot.Match(paths, new[] { process }, OperatingSystem.IsWindows(), cancellationToken)
-				.Values.Any(status => status == ToolRuntimeStatus.Running)).ToArray();
-			ToolRuntimeStatus status = processes.Length > 0 ? ToolRuntimeStatus.Running
-				: paths.Length == 0 || statuses.Values.Any(value => value == ToolRuntimeStatus.Unknown) ? ToolRuntimeStatus.Unknown : ToolRuntimeStatus.NotRunning;
-			return (status, processes);
+			List<ToolProcessSnapshot.ProcessInfo> processes = new List<ToolProcessSnapshot.ProcessInfo>();
+			bool running = false;
+			bool unknown = paths.Length == 0 || ToolProcessSnapshot.MatchRuntime(paths, Array.Empty<ToolProcessSnapshot.ProcessInfo>(), OperatingSystem.IsWindows(), runtimes, cancellationToken: cancellationToken)
+				.Values.Any(status => status == ToolRuntimeStatus.Unknown);
+			foreach (ToolProcessSnapshot.ProcessInfo process in snapshot)
+			{
+				IReadOnlyDictionary<string, ToolRuntimeStatus> statuses = ToolProcessSnapshot.MatchRuntime(paths, new[] { process }, OperatingSystem.IsWindows(), runtimes, snapshot, cancellationToken: cancellationToken);
+				if (statuses.Values.Any(status => status == ToolRuntimeStatus.Running))
+				{
+					running = true;
+					bool ownsMainApplication = runtimes.Count == 0 || ToolProcessSnapshot.MatchRuntime(paths,
+						new[] { process }, OperatingSystem.IsWindows(), runtimes, snapshot, includePreloads: false, cancellationToken: cancellationToken)
+						.Values.Any(status => status == ToolRuntimeStatus.Running);
+					// A loaded CLI blocks updates, but Close owns only its main application.
+					if (ownsMainApplication)
+					{
+						processes.Add(process);
+					}
+				}
+				unknown |= statuses.Values.Any(status => status == ToolRuntimeStatus.Unknown);
+			}
+			return (running ? ToolRuntimeStatus.Running : unknown ? ToolRuntimeStatus.Unknown : ToolRuntimeStatus.NotRunning, processes.ToArray());
 		}
 
 		async Task<bool> CloseApplicationBeforeUpdateAsync(Item item, CancellationToken cancellationToken)
@@ -86,10 +102,12 @@ namespace UnrealToolbox
 		async Task<ToolCloseResult> CloseToolAsync(Item item, Func<ToolCloseReason, CancellationToken, Task<bool>> confirmForceClose, CancellationToken cancellationToken)
 		{
 			ArgumentNullException.ThrowIfNull(confirmForceClose);
+			ItemState state;
 			ToolLaunchContext? context;
 			lock (_workerThreadLockObject)
 			{
-				context = GetCloseContext(item, item._state);
+				state = item._state;
+				context = GetCloseContext(item, state);
 				if (!_items.TryGetValue(item.Id, out Item? current) || !ReferenceEquals(current, item) || context == null)
 				{
 					return new ToolCloseResult(false, "The application's installation is unavailable. Refresh its status before closing it.");
@@ -106,24 +124,28 @@ namespace UnrealToolbox
 			{
 				string commands = CloseCommandIdentity(context);
 				string[] paths = CloseExecutablePaths(context);
-				ItemState state = GetItemStateSnapshot(item);
-				if (HasInterpreterRuntime(state))
+				IReadOnlyDictionary<string, string> runtimes = GetInterpreterRuntimePaths(state);
+				if (runtimes.Count > 0)
 				{
-					// A shared runtime cannot identify which application can receive a close request.
-					string? executable = GetRuntimeExecutablePath(state);
-					ToolRuntimeStatus runtime = executable == null ? ToolRuntimeStatus.Unknown
-						: await Task.Run(() => ToolProcessSnapshot.MatchRuntime(new[] { executable }, _processSnapshot.Observe(true, token), OperatingSystem.IsWindows(), new[] { executable }, token)[executable], token).ConfigureAwait(false);
-					return runtime == ToolRuntimeStatus.NotRunning ? new ToolCloseResult(true)
-						: new ToolCloseResult(false, "Toolbox could not identify this app's process. Finish its session, then try Close again.");
+					paths = GetRuntimeExecutablePaths(state);
 				}
-				(ToolRuntimeStatus status, ToolProcessSnapshot.ProcessInfo[] identities) = await Task.Run(() => ReadCloseProcesses(paths, token), token).ConfigureAwait(false);
+				(ToolRuntimeStatus status, ToolProcessSnapshot.ProcessInfo[] identities) = await Task.Run(() => ReadCloseProcesses(paths, runtimes, token), token).ConfigureAwait(false);
+				if (!IsCurrentCloseContext(item, context, commands))
+				{
+					return new ToolCloseResult(false, "The application changed. Try Close again.");
+				}
 				if (status == ToolRuntimeStatus.NotRunning)
 				{
 					return new ToolCloseResult(true);
 				}
-				if (!IsCurrentCloseContext(item, context, commands))
+				if (status == ToolRuntimeStatus.Running && identities.Length == 0 && context.Config.CloseCommand == null && context.Config.CloseMcp == null)
 				{
-					return new ToolCloseResult(false, "The application changed. Try Close again.");
+					return new ToolCloseResult(false, "This CLI is still running in another application. Close that application, then try Close again.");
+				}
+				// A declared close request needs no process identity, so it still runs for an unidentified process.
+				if (status == ToolRuntimeStatus.Unknown && context.Config.CloseCommand == null && context.Config.CloseMcp == null)
+				{
+					return new ToolCloseResult(false, "Toolbox could not identify this app's process. Close the app, then select Refresh status. Open the log if the check fails again.");
 				}
 				using ToolCloseProcesses processes = await Task.Run(() => new ToolCloseProcesses(identities), token).ConfigureAwait(false);
 				Func<CancellationToken, Task>? close = context.Config.CloseCommand != null || context.Config.CloseMcp != null
@@ -132,10 +154,25 @@ namespace UnrealToolbox
 					closeToken => Task.FromResult(IsCurrentCloseContext(item, context, commands)), _logger, cancellationToken: token).ConfigureAwait(false);
 				if (result.Closed)
 				{
-					(ToolRuntimeStatus finalStatus, _) = await Task.Run(() => ReadCloseProcesses(paths, token), token).ConfigureAwait(false);
-					if (finalStatus != ToolRuntimeStatus.NotRunning)
+					Stopwatch exitWait = Stopwatch.StartNew();
+					while (true)
 					{
-						result = new ToolCloseResult(false, "Application exit could not be confirmed. Close the application manually or try Close again.");
+						(ToolRuntimeStatus finalStatus, _) = await Task.Run(() => ReadCloseProcesses(paths, runtimes, token), token).ConfigureAwait(false);
+						if (!IsCurrentCloseContext(item, context, commands))
+						{
+							result = new ToolCloseResult(false, "The application changed. Try Close again.");
+							break;
+						}
+						if (finalStatus == ToolRuntimeStatus.NotRunning)
+						{
+							break;
+						}
+						if (paths.Length == 0 || exitWait.Elapsed >= ToolCloseProcesses.GracePeriod)
+						{
+							result = new ToolCloseResult(false, "Application exit could not be confirmed. Close the application manually or try Close again.");
+							break;
+						}
+						await Task.Delay(100, token).ConfigureAwait(false);
 					}
 				}
 				_logger.LogInformation("Application close completed, exit confirmed {Closed}, error {HasError}", result.Closed, result.Error != null);

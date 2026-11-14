@@ -8,14 +8,14 @@
 	<StackPanel Margin="20" Spacing="12">
 		<TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
 		<TextBlock Text="Launch profile"/>
-		<ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" HorizontalAlignment="Stretch">
+		<ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" IsEnabled="{Binding !IsLaunching}" HorizontalAlignment="Stretch">
 			<ComboBox.ItemTemplate>
 				<DataTemplate x:DataType="local:ToolLaunchProfile"><TextBlock Text="{Binding Name}"/></DataTemplate>
 			</ComboBox.ItemTemplate>
 		</ComboBox>
 		<TextBlock Text="Working directory"/>
 		<Grid ColumnDefinitions="*,Auto">
-			<TextBox Text="{Binding WorkingDirectory, Mode=TwoWay}" IsReadOnly="{Binding IsDirectoryFixed}"/>
+			<TextBox Text="{Binding WorkingDirectory, Mode=TwoWay}" IsReadOnly="{Binding IsDirectoryFixed}" IsEnabled="{Binding !IsLaunching}"/>
 			<Button Grid.Column="1" Margin="8 0 0 0" IsEnabled="{Binding CanChooseDirectory}" Click="OnBrowseClickAsync">Browse...</Button>
 		</Grid>
 		<TextBlock Text="{Binding DirectoryExplanation}" TextWrapping="Wrap"/>
@@ -23,7 +23,7 @@
 		<TextBlock Text="Checking folder..." IsVisible="{Binding IsValidating}"/>
 		<TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap"/>
 		<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-			<Button IsCancel="True" Click="OnCancelClick">Cancel</Button>
+			<Button IsCancel="True" IsEnabled="{Binding CanCancel}" Click="OnCancelClick">Cancel</Button>
 			<Button IsDefault="True" IsEnabled="{Binding CanLaunch}" Click="OnRunClickAsync">Run in terminal</Button>
 		</StackPanel>
 	</StackPanel>

@@ -15,6 +15,7 @@ namespace UnrealToolbox
 		readonly Func<string, FileAttributes> _externalFileAttributesReader;
 		readonly WindowsInstalledVersion.PeFileVersionReader _peProductVersionReader;
 		readonly TimeSpan _externalObservationTimeout;
+		readonly TimeProvider _externalObservationTimeProvider;
 
 		async Task RefreshExternalInstallationsAsync(CancellationToken cancellationToken)
 		{
@@ -38,8 +39,33 @@ namespace UnrealToolbox
 				});
 		}
 
-		async Task RefreshExternalInstallationAsync(Item item, CancellationToken cancellationToken)
+		async Task<ExternalToolObservation?> RefreshExternalInstallationAsync(Item item, CancellationToken cancellationToken, bool requireFresh = false)
 		{
+			TimeSpan waitTimeout;
+			Task<ExternalToolObservation>? previousRead;
+			lock (_workerThreadLockObject)
+			{
+				waitTimeout = item._state.ToolOwnedIntegration?.ReadDescriptor().ContractVersion == 2 ? TimeSpan.FromSeconds(125) : _externalObservationTimeout;
+				previousRead = requireFresh ? item._externalObservationReadTask : null;
+			}
+			if (previousRead is { IsCompleted: false })
+			{
+				// Drain the pre-boundary read without creating a second native reader for this item.
+				try
+				{
+					await previousRead.WaitAsync(waitTimeout, _externalObservationTimeProvider, cancellationToken).ConfigureAwait(false);
+				}
+				catch (TimeoutException)
+				{
+					_logger.LogWarning("Fresh installation observation postponed while the previous read is still running");
+					return null;
+				}
+				catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+				{
+					_logger.LogDebug(exception, "Previous installation observation ended before the fresh read");
+				}
+			}
+			cancellationToken.ThrowIfCancellationRequested();
 			ToolOwnedIntegration integration;
 			Task<ExternalToolObservation> readTask;
 			ToolOwnedIntegration? readIntegration;
@@ -48,12 +74,12 @@ namespace UnrealToolbox
 			{
 				if (item._state.ToolOwnedIntegration is not ToolOwnedIntegration currentIntegration)
 				{
-					return;
+					return null;
 				}
 				integration = currentIntegration;
-				generation = ++item._externalObservationGeneration;
 				if (item._externalObservationReadTask == null || item._externalObservationReadTask.IsCompleted)
 				{
+					item._externalObservationGeneration++;
 					item._externalObservationReadIntegration = integration;
 					item._externalObservationReadTask = Task.Run(async () =>
 					{
@@ -69,8 +95,9 @@ namespace UnrealToolbox
 									return new ExternalToolObservation(Error: "The fixed host adapter is unavailable on this platform. Use the owner's setup guidance.");
 								}
 								using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-								timeout.CancelAfter(TimeSpan.FromSeconds(20));
+								timeout.CancelAfter(TimeSpan.FromSeconds(60));
 								ExternalToolObservation installation = await _externalHostAdapters.ObserveAsync(descriptor, timeout.Token).ConfigureAwait(false);
+								timeout.CancelAfter(TimeSpan.FromSeconds(60));
 								try
 								{
 									return await _externalHostAdapters.CheckForUpdatesAsync(descriptor, installation, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
@@ -95,13 +122,20 @@ namespace UnrealToolbox
 				}
 				readTask = item._externalObservationReadTask;
 				readIntegration = item._externalObservationReadIntegration;
+				// Coalesced callers share publication ownership. A new read or descriptor supersedes them.
+				if (!ReferenceEquals(readIntegration, integration))
+				{
+					item._externalObservationGeneration++;
+				}
+				generation = item._externalObservationGeneration;
 			}
 
 			bool usesFixedHostAdapter = integration.ReadDescriptor().ContractVersion == 2;
 			ExternalToolObservation observation;
 			try
 			{
-				observation = await readTask.WaitAsync(usesFixedHostAdapter ? TimeSpan.FromSeconds(25) : _externalObservationTimeout, cancellationToken);
+				// The new read has its full budget after the pre-boundary read drains.
+				observation = await readTask.WaitAsync(waitTimeout, _externalObservationTimeProvider, cancellationToken);
 				if (!ReferenceEquals(readIntegration, integration))
 				{
 					observation = new ExternalToolObservation(Error: "The previous status check has finished. Refresh status to check the current descriptor.");
@@ -138,9 +172,14 @@ namespace UnrealToolbox
 			cancellationToken.ThrowIfCancellationRequested();
 			lock (_workerThreadLockObject)
 			{
-				if (item._externalObservationGeneration != generation || !ReferenceEquals(item._state.ToolOwnedIntegration, integration))
+				if (!ReferenceEquals(item._state.ToolOwnedIntegration, integration))
 				{
-					return;
+					return null;
+				}
+				if (item._externalObservationGeneration != generation)
+				{
+					// A later refresh owns publication, but this caller retains its own fresh evidence.
+					return observation;
 				}
 				ExternalToolObservation? previous = item._state.ExternalObservation;
 				if (observation.UpdateError != null)
@@ -191,6 +230,7 @@ namespace UnrealToolbox
 				StartProjectContextPreparation(startRefresh: false);
 			}
 			PostMainThreadUpdate();
+			return observation;
 		}
 
 		ExternalToolObservation ReadExternalInstallation(ToolOwnedIntegration integration)

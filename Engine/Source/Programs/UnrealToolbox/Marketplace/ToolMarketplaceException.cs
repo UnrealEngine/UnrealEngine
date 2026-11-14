@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Tools;
+
 namespace UnrealToolbox
 {
 	/// <summary>
@@ -8,8 +10,11 @@ namespace UnrealToolbox
 	/// </summary>
 	sealed class ToolMarketplaceException : Exception
 	{
-		public ToolMarketplaceException(string message) : base(message)
+		public ToolId? ToolId { get; }
+
+		public ToolMarketplaceException(string message, ToolId? toolId = null, Exception? innerException = null) : base(message, innerException)
 		{
+			ToolId = toolId;
 		}
 	}
 

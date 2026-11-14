@@ -14,6 +14,10 @@ namespace UnrealToolbox.Cli
 		{
 			try
 			{
+				if (String.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), TerminalRunner.CommandHostName, StringComparison.OrdinalIgnoreCase))
+				{
+					return await TerminalRunner.RunRetainedAsync(args);
+				}
 				if (args.Length == 0 || IsHelp(args[0]) || (args.Length == 2 && String.Equals(args[0], "terminal-run", StringComparison.OrdinalIgnoreCase) && IsHelp(args[1])))
 				{
 					PrintUsage();
@@ -686,7 +690,7 @@ namespace UnrealToolbox.Cli
 			Console.WriteLine("    [--version <version>] [--profile <profile>] [--param <key=value>] [--source-path <relative-path>] [--setup-url <url>] [--support-url <url>]");
 			Console.WriteLine("  UnrealToolbox.Cli manifest add-claude-plugin [<plugin-id>|--id <plugin-id>] --out <package-dir>");
 			Console.WriteLine("    [--display-name <name>] [--description <text>] [--version <version>] [--policy <policy>] [--marketplace <name>] [--marketplace-url <url>] [--scope <user>]");
-			Console.WriteLine("  UnrealToolbox.Cli terminal-run --executable <absolute-exe> --working-directory <absolute-folder> -- [arguments...]");
+			Console.WriteLine("  UnrealToolbox.Cli terminal-run --executable <absolute-exe> --working-directory <absolute-folder> [--title <name>] [--codex-npm-root <absolute-folder>] [--close-key ctrl-c|ctrl-d|ctrl-d-then-ctrl-c|escape-then-ctrl-d] -- [arguments...]");
 			Console.WriteLine("    Windows native executables only. Opens an independent console and retains a PowerShell prompt.");
 			Console.WriteLine("  UnrealToolbox.Cli run-local <package-dir> [--toolbox <path-to-UnrealToolbox>]");
 			Console.WriteLine("    Set UNREAL_TOOLBOX_EXE to omit --toolbox.");

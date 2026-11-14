@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -17,9 +20,364 @@ namespace UnrealToolbox.Tests
 
 		public ToolCloseProcessesTests(ITestOutputHelper output) => _output = output;
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CloseAcceptsCanonicalCaseAliasesOfTheCapturedImage(bool upperCase)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows image paths can differ in casing.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			string image = Assert.IsType<string>(child.Identity.ExecutablePath);
+			using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { child.Identity with { ExecutablePath = upperCase ? image.ToUpperInvariant() : image.ToLowerInvariant() } });
+			Assert.False(child.Process.HasExited);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TerminalCloseResponseSurvivesADelayedRead(bool accepted)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			TaskCompletionSource delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, _ => { delivered.TrySetResult(); return Task.FromResult(accepted); }, listener.Token);
+			try
+			{
+				using NamedPipeClientStream pipe = new NamedPipeClientStream(".", TerminalCloseProtocol.PipeName(child.Process), PipeDirection.InOut,
+					PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+				await pipe.ConnectAsync(5000, TestContext.Current.CancellationToken);
+				await pipe.WriteAsync(new byte[] { 1 }, TestContext.Current.CancellationToken);
+				await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await Task.Delay(100, TestContext.Current.CancellationToken);
+				byte[] response = new byte[1];
+				Assert.Equal(1, await pipe.ReadAsync(response, TestContext.Current.CancellationToken));
+				Assert.Equal(accepted ? (byte)1 : (byte)0, response[0]);
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Fact]
+		public async Task TerminalCloseRequestForAnUnavailableProcessDoesNotAbortFallback()
+		{
+			using Process unavailable = new Process();
+			Assert.False(await TerminalCloseProtocol.TryRequestAsync(unavailable, true, TestContext.Current.CancellationToken));
+		}
+
+		[Fact]
+		public async Task TerminalCloseListenerRetriesAfterAShortcutFailure()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			int requests = 0;
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, _ =>
+			{
+				if (++requests == 1)
+				{
+					throw new Win32Exception(5);
+				}
+				child.Process.StandardInput.Close();
+				return Task.FromResult(true);
+			}, listener.Token);
+			try
+			{
+				using (NamedPipeClientStream disconnected = new NamedPipeClientStream(".", TerminalCloseProtocol.PipeName(child.Process), PipeDirection.InOut,
+					PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+				{
+					await disconnected.ConnectAsync(5000, TestContext.Current.CancellationToken);
+				}
+				Assert.False(await TerminalCloseProtocol.TryRequestAsync(child.Process, TestContext.Current.CancellationToken));
+				Assert.False(child.Process.HasExited);
+				Assert.True(await TerminalCloseProtocol.TryRequestAsync(child.Process, TestContext.Current.CancellationToken));
+				await child.Process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(2, requests);
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TerminalInterruptFallbackWaitsForTheCompleteExitGrace(bool slowInterruptCleanup)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			TimeSpan grace = slowInterruptCleanup ? TimeSpan.FromSeconds(2) : TimeSpan.FromMilliseconds(300);
+			Stopwatch elapsed = new Stopwatch();
+			TimeSpan exitGrace = TimeSpan.Zero;
+			Task shutdown = Task.CompletedTask;
+			bool eofRequested = false;
+			bool interrupted = false;
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, async (interrupt, token) =>
+			{
+				if (interrupt)
+				{
+					Assert.True(eofRequested);
+					exitGrace = elapsed.Elapsed;
+					interrupted = true;
+					shutdown = Task.Run(async () =>
+					{
+						if (slowInterruptCleanup)
+						{
+							await Task.Delay(TimeSpan.FromMilliseconds(1250), TestContext.Current.CancellationToken);
+						}
+						child.Process.StandardInput.Close();
+					});
+				}
+				else
+				{
+					await Task.Delay(TimeSpan.FromMilliseconds(200), token);
+					elapsed.Restart();
+					eofRequested = true;
+				}
+				return true;
+			}, listener.Token);
+			try
+			{
+				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { child.Identity });
+				ToolCloseResult result = await processes.CloseAsync(null, (_, _) => throw new InvalidOperationException("The interrupt fallback must precede Force Close."),
+					_ => Task.FromResult(true), NullLogger.Instance, grace, TestContext.Current.CancellationToken);
+				Assert.True(result.Closed);
+				Assert.True(interrupted);
+				// The Windows timer can expire within one clock tick of the requested interval.
+				Assert.True(exitGrace >= grace - TimeSpan.FromMilliseconds(20), "EOF must receive the complete exit grace after delivery before an interrupt.");
+				Assert.True(child.Process.HasExited);
+			}
+			finally
+			{
+				listener.Cancel();
+				try
+				{
+					await shutdown.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+				}
+				finally
+				{
+					try { await server; }
+					catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeliveredTerminalRequestRetainsItsExitGraceWhenAcknowledgementIsLost(bool disconnectAcknowledgement)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			TaskCompletionSource received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TimeSpan grace = TimeSpan.FromSeconds(2);
+			TimeSpan observedGrace = TimeSpan.Zero;
+			Stopwatch elapsed = new Stopwatch();
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, async (interrupt, token) =>
+			{
+				if (interrupt)
+				{
+					observedGrace = elapsed.Elapsed;
+					return false;
+				}
+				elapsed.Start();
+				received.SetResult();
+				if (disconnectAcknowledgement)
+				{
+					throw new IOException("Simulate losing the acknowledgement after delivery.");
+				}
+				await Task.Delay(750, token);
+				return true;
+			}, listener.Token);
+			try
+			{
+				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { child.Identity });
+				Task<ToolCloseResult> close = processes.CloseAsync(null, (_, _) => Task.FromResult(false),
+					_ => Task.FromResult(true), NullLogger.Instance, grace, TestContext.Current.CancellationToken);
+				await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+				Assert.False((await close.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).Closed);
+				// The grace timer uses the coarse system tick, so it can fire slightly before the stopwatch reaches the full period.
+				Assert.True(observedGrace >= grace - TimeSpan.FromMilliseconds(100), "A delivered request must receive the complete exit grace before an interrupt.");
+				Assert.False(child.Process.HasExited, "Acknowledgement timeout must retain the actual process exit wait.");
+				child.Process.StandardInput.Close();
+				await child.Process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(child.Process.HasExited);
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Fact]
+		public async Task MissingTerminalEndpointDoesNotStarveAnotherApplicationCloseRequest()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess missing = new ToolCloseTestProcess();
+			using ToolCloseTestProcess missingSecond = new ToolCloseTestProcess();
+			using ToolCloseTestProcess missingThird = new ToolCloseTestProcess();
+			using ToolCloseTestProcess missingFourth = new ToolCloseTestProcess();
+			using ToolCloseTestProcess reachable = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			int requests = 0;
+			Stopwatch elapsed = new Stopwatch();
+			TimeSpan requestDelay = TimeSpan.MaxValue;
+			Task server = TerminalCloseProtocol.ListenAsync(reachable.Process, _ =>
+			{
+				requestDelay = elapsed.Elapsed;
+				requests++;
+				reachable.Process.StandardInput.Close();
+				return Task.FromResult(true);
+			}, listener.Token);
+			try
+			{
+				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { missing.Identity, missingSecond.Identity, missingThird.Identity, missingFourth.Identity, reachable.Identity });
+				elapsed.Start();
+				ToolCloseResult result = await processes.CloseAsync(null, (_, _) => Task.FromResult(false), _ => Task.FromResult(true),
+					NullLogger.Instance, gracePeriod: TimeSpan.FromMilliseconds(200), cancellationToken: TestContext.Current.CancellationToken);
+				Assert.Equal(1, requests);
+				Assert.True(requestDelay < TimeSpan.FromSeconds(1), "A reachable request must arrive before the four missing endpoints can time out sequentially.");
+				await reachable.Process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(result.Closed);
+				Assert.False(missing.Process.HasExited, "Force Close refusal must preserve the process without an endpoint.");
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Fact]
+		public async Task CooperativeTerminalWaitsForItsStartingCloseEndpoint()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			Task<bool> request = TerminalCloseProtocol.TryRequestAsync(child.Process, TestContext.Current.CancellationToken);
+			Assert.False(request.IsCompleted, "A Close request must wait while its starting endpoint is unavailable.");
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, _ =>
+			{
+				child.Process.StandardInput.Close();
+				return Task.FromResult(true);
+			}, listener.Token);
+			try
+			{
+				Assert.True(await request);
+				await child.Process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Fact]
+		public async Task CooperativeTerminalConnectionHonorsCallerCancellation()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			Task<bool> request = TerminalCloseProtocol.TryRequestAsync(child.Process, cancellation.Token);
+			cancellation.Cancel();
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await request);
+			Assert.False(child.Process.HasExited);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task CooperativeTerminalUsesTheSharedCloseWorkflowAndDefersWhenExitIsDeclined(bool acceptsClose)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			int requests = 0;
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, _ =>
+			{
+				requests++;
+				if (acceptsClose)
+				{
+					child.Process.StandardInput.Close();
+				}
+				return Task.FromResult(true);
+			}, listener.Token);
+			try
+			{
+				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { child.Identity });
+				int confirmations = 0;
+				ToolCloseResult result = await processes.CloseAsync(null, (_, _) =>
+				{
+					confirmations++;
+					return Task.FromResult(false);
+				}, _ => Task.FromResult(true), NullLogger.Instance, gracePeriod: TimeSpan.FromSeconds(1));
+				Assert.Equal(1, requests);
+				Assert.Equal(acceptsClose, result.Closed);
+				Assert.Equal(acceptsClose ? 0 : 1, confirmations);
+				Assert.Equal(acceptsClose, child.Process.HasExited);
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
+		[Fact]
+		public async Task RejectedTerminalEofStillReceivesItsDeclaredInterruptFallback()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal helper close endpoint.");
+			using ToolCloseTestProcess child = new ToolCloseTestProcess();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			List<bool> requests = new List<bool>();
+			Task server = TerminalCloseProtocol.ListenAsync(child.Process, (interrupt, _) =>
+			{
+				requests.Add(interrupt);
+				if (interrupt)
+				{
+					child.Process.StandardInput.Close();
+				}
+				return Task.FromResult(interrupt);
+			}, listener.Token);
+			try
+			{
+				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { child.Identity });
+				ToolCloseResult result = await processes.CloseAsync(null, (_, _) => throw new InvalidOperationException("A supported interrupt must be attempted before Force Close."),
+					_ => Task.FromResult(true), NullLogger.Instance, TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+				Assert.True(result.Closed);
+				Assert.True(child.Process.HasExited);
+				Assert.Equal(new[] { false, true }, requests);
+			}
+			finally
+			{
+				listener.Cancel();
+				try { await server; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
+			}
+		}
+
 		[Fact]
 		public Task NativeWindowAcceptsTheDefaultCloseMainWindowRequest()
 			=> VerifyNativeWindowCloseAsync("exit", null);
+
+		[Fact]
+		public Task NativeWindowClosesWhenAnAcknowledgedTerminalShortcutDoesNotExit()
+			=> VerifyNativeWindowCloseAsync("exit", null, terminalAcknowledges: true);
 
 		[Theory]
 		[InlineData("hidden", ToolCloseReason.WindowUnavailable)]
@@ -27,7 +385,7 @@ namespace UnrealToolbox.Tests
 		public Task NativeWindowLeavesTheApplicationRunningWhenForceIsDeclined(string behavior, ToolCloseReason expectedReason)
 			=> VerifyNativeWindowCloseAsync(behavior, expectedReason);
 
-		async Task VerifyNativeWindowCloseAsync(string behavior, ToolCloseReason? expectedReason)
+		async Task VerifyNativeWindowCloseAsync(string behavior, ToolCloseReason? expectedReason, bool terminalAcknowledges = false)
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Native Windows CloseMainWindow contract.");
 			string script = Path.Combine(TestDirectories.GetTempPath(), "ToolboxCloseWindow-" + Guid.NewGuid().ToString("N") + ".ps1");
@@ -102,6 +460,9 @@ namespace UnrealToolbox.Tests
 			}
 			using Process child = Process.Start(start) ?? throw new InvalidOperationException("The native close fixture did not start.");
 			Task<string> startupErrors = child.StandardError.ReadToEndAsync();
+			using CancellationTokenSource listener = new CancellationTokenSource();
+			Task endpoint = Task.CompletedTask;
+			int terminalRequests = 0;
 			try
 			{
 				using Process caller = Process.GetCurrentProcess();
@@ -121,6 +482,14 @@ namespace UnrealToolbox.Tests
 				}
 				Assert.False(child.HasExited, child.HasExited ? await startupErrors.WaitAsync(TimeSpan.FromSeconds(5)) : null);
 				Assert.True((child.MainWindowHandle != IntPtr.Zero) == (behavior != "hidden"), $"The native fixture did not expose the expected window state within {startup.Elapsed}. See fixture startup output.");
+				if (terminalAcknowledges)
+				{
+					endpoint = TerminalCloseProtocol.ListenAsync(child, _ =>
+					{
+						Interlocked.Increment(ref terminalRequests);
+						return Task.FromResult(true);
+					}, listener.Token);
+				}
 				ToolProcessSnapshot.ProcessInfo identity = new ToolProcessSnapshot.ProcessInfo(child.ProcessName, ProcessUtils.GetProcessImageName(child.Id), child.Id, child.StartTime.ToUniversalTime());
 				using ToolCloseProcesses processes = new ToolCloseProcesses(new[] { identity });
 				int prompts = 0;
@@ -131,10 +500,11 @@ namespace UnrealToolbox.Tests
 					Assert.False(child.HasExited);
 					return Task.FromResult(false);
 				}, _ => Task.FromResult(true), NullLogger.Instance,
-					gracePeriod: expectedReason == null ? null : TimeSpan.FromMilliseconds(250));
+					gracePeriod: expectedReason == null ? terminalAcknowledges ? TimeSpan.FromSeconds(1) : null : TimeSpan.FromMilliseconds(250));
 				Assert.Equal(expectedReason == null, result.Closed);
 				Assert.Equal(expectedReason == null, child.HasExited);
 				Assert.Equal(expectedReason == null ? 0 : 1, prompts);
+				Assert.Equal(terminalAcknowledges ? 1 : 0, Volatile.Read(ref terminalRequests));
 				if (behavior == "hide")
 				{
 					Stopwatch hiding = Stopwatch.StartNew();
@@ -148,6 +518,9 @@ namespace UnrealToolbox.Tests
 			}
 			finally
 			{
+				listener.Cancel();
+				try { await endpoint; }
+				catch (OperationCanceledException) when (listener.IsCancellationRequested) { }
 				if (!child.HasExited)
 				{
 					child.Kill();
@@ -407,7 +780,7 @@ namespace UnrealToolbox.Tests
 		internal Process Process { get; }
 		internal ToolProcessSnapshot.ProcessInfo Identity { get; }
 
-		internal ToolCloseTestProcess(string? executablePath = null)
+		internal ToolCloseTestProcess(string? executablePath = null, IReadOnlyList<string>? arguments = null)
 		{
 			ProcessStartInfo start = new ProcessStartInfo(executablePath ?? (OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "findstr.exe") : "/bin/cat"))
 			{
@@ -417,7 +790,14 @@ namespace UnrealToolbox.Tests
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,
 			};
-			if (OperatingSystem.IsWindows())
+			if (arguments != null)
+			{
+				foreach (string argument in arguments)
+				{
+					start.ArgumentList.Add(argument);
+				}
+			}
+			else if (OperatingSystem.IsWindows())
 			{
 				start.ArgumentList.Add(".*");
 			}

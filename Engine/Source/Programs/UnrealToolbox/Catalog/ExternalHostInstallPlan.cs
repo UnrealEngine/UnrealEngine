@@ -5,6 +5,9 @@ namespace UnrealToolbox
 	/// <summary>A fixed host refusal whose message is safe for local guidance and diagnostics.</summary>
 	public sealed class ExternalHostInstallRefusedException : InvalidOperationException
 	{
+		internal bool AlreadyUpToDate { get; init; }
+		internal bool UpdatePostponed { get; init; }
+
 		internal ExternalHostInstallRefusedException(string message) : base(message)
 		{
 		}
@@ -113,6 +116,10 @@ namespace UnrealToolbox
 		public string? ApplicationVersion { get; init; }
 		/// <summary>The registered Windows package entry used to preserve application identity at launch.</summary>
 		public string? ApplicationUserModelId { get; init; }
+		/// <summary>Native launchers from the same verified package, including its other architectures.</summary>
+		public IReadOnlyList<string> RuntimeExecutablePaths { get; init; } = Array.Empty<string>();
+		/// <summary>Node wrapper entrypoints retained for process detection when a native launcher is selected.</summary>
+		public IReadOnlyDictionary<string, string> RuntimeScriptPaths { get; init; } = new Dictionary<string, string>();
 		/// <summary>The registered Windows package version identifies the update artifact.</summary>
 		[System.Text.Json.Serialization.JsonIgnore]
 		public bool UsesPackageVersion => Source == "Windows registered package";

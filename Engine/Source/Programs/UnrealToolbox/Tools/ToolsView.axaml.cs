@@ -641,7 +641,8 @@ namespace UnrealToolbox
 				}
 				catch (Exception exception)
 				{
-					dialog.Title = isUpdate ? "Unable to prepare update" : "Unable to prepare installation";
+					dialog.Title = exception is ExternalHostInstallRefusedException { AlreadyUpToDate: true } ? "Up to date"
+						: isUpdate ? "Unable to prepare update" : "Unable to prepare installation";
 					dialog.Content = exception is ExternalHostInstallRefusedException ? exception.Message
 						: "Toolbox could not verify the official source or installation prerequisites. Recheck your connection and the tool's status, then try again.";
 					dialog.PrimaryButtonText = String.Empty;

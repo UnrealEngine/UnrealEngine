@@ -25,6 +25,16 @@ namespace UnrealToolbox.Tests
 		public void Dispose() => Directory.Delete(_root, true);
 
 		[Fact]
+		public void MacNativeNpmLaunchKeepsAnEqualsSignInTheExecutableSeparateFromEnvironmentAssignments()
+		{
+			string executable = "/selected=package/codex";
+			DetachedLaunch launch = ToolCatalog.CreateMacTerminalLaunch(executable, "/workspace", new[] { "literal argument" }, "/selected=package");
+			string command = launch.Arguments.Last();
+			Assert.Contains("'CODEX_MANAGED_PACKAGE_ROOT=/selected=package'", command, StringComparison.Ordinal);
+			Assert.Contains("'/bin/sh' '-c' 'exec \"$@\"' '--' '/selected=package/codex' 'literal argument'", command, StringComparison.Ordinal);
+		}
+
+		[Fact]
 		public void TerminalHandoffUsesExistingResolutionAndLiteralFixedThenSavedArguments()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
@@ -38,6 +48,34 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(Path.Combine(_root, "cli", "UnrealToolbox.Cli.exe"), host.Executable);
 			Assert.Null(command.LaunchHelper);
 			Assert.Equal(new[] { "fixed value", "--" }, command.Arguments);
+		}
+
+		[Fact]
+		public void UnsuitableGeneratedTitlesKeepTheNativeLaunchUsable()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			ToolCommand command = new ToolCommand { FileName = "native.exe", Arguments = new List<string> { "fixed value" } };
+			foreach (string title in new[] { new string('x', 257), "Tool\nCLI", "Tool\0CLI", " \t " })
+			{
+				DetachedLaunch host = ToolCatalog.CreateTerminalLaunch(command, _root, _workspace, new[] { "saved value" }, _root, title: title);
+				TerminalLaunchCommand child = TerminalLaunchCommand.Parse(host.Arguments.Skip(1).ToArray());
+				Assert.Null(child.Title);
+				Assert.Equal(Path.Combine(_root, "native.exe"), child.Executable);
+				Assert.Equal(_workspace, child.WorkingDirectory);
+				Assert.Equal(new[] { "fixed value", "saved value" }, child.Arguments);
+			}
+		}
+
+		[Theory]
+		[InlineData(1)]
+		[InlineData(256)]
+		public void ValidGeneratedTitlesReachTheTerminalHelper(int length)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			string title = new string('x', length);
+			DetachedLaunch host = ToolCatalog.CreateTerminalLaunch(new ToolCommand { FileName = "native.exe" }, _root, _workspace, Array.Empty<string>(), _root, title: title);
+			TerminalLaunchCommand child = TerminalLaunchCommand.Parse(host.Arguments.Skip(1).ToArray());
+			Assert.Equal(title, child.Title);
 		}
 
 		[Fact]

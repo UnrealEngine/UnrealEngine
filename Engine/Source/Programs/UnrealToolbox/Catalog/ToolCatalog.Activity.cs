@@ -155,10 +155,12 @@ namespace UnrealToolbox
 			{
 				ExternalToolOperationStatus.Completed when operation == committedOperation => ToolActivityOutcome.Succeeded,
 				ExternalToolOperationStatus.Failed => ToolActivityOutcome.Failed,
+				ExternalToolOperationStatus.Deferred => ToolActivityOutcome.Cancelled,
 				ExternalToolOperationStatus.HandoffOpened => ToolActivityOutcome.HandoffOpened,
 				_ => ToolActivityOutcome.Unconfirmed,
 			};
 			ToolActivityReason reason = outcome == ToolActivityOutcome.Failed ? ToolActivityReason.OperationFailed
+				: operation.Status == ExternalToolOperationStatus.Deferred ? ToolActivityReason.Validation
 				: outcome == ToolActivityOutcome.Succeeded ? ToolActivityReason.None
 				: operation.Status == ExternalToolOperationStatus.Completed ? ToolActivityReason.StateSave : ToolActivityReason.ObservationUnavailable;
 			TryRecordActivity(new ToolActivityRecord(operation.Id, item.Id,
@@ -169,7 +171,7 @@ namespace UnrealToolbox
 					_ => ToolActivityKind.OwnerRemove,
 				},
 				previous?.Origin ?? (operation.IsAutomaticUpdate ? ToolActivityOrigin.Automatic : newOperation ? ToolActivityOrigin.User : ToolActivityOrigin.Unknown), previous?.StartedAtUtc ?? operation.RequestedAt,
-				outcome is ToolActivityOutcome.Succeeded or ToolActivityOutcome.Failed ? previous?.Outcome == outcome ? previous.CompletedAtUtc : now : null, now,
+				outcome is ToolActivityOutcome.Succeeded or ToolActivityOutcome.Failed or ToolActivityOutcome.Cancelled ? previous?.Outcome == outcome ? previous.CompletedAtUtc : now : null, now,
 				previous?.BeforeVersion ?? (newOperation ? state.ExternalObservation?.Version : null), state.ExternalObservation?.Version,
 				state.MarketplaceSource?.Kind.ToString(), outcome, reason));
 		}

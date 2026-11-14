@@ -19,6 +19,7 @@ namespace UnrealToolbox
 				Description = live.Description,
 				MsiProductId = live.MsiProductId,
 				LatestMarketplace = live.LatestMarketplace,
+				MarketplaceRefreshError = live.MarketplaceRefreshError,
 				MarketplaceSource = live.MarketplaceSource,
 				LifecycleTransitionBlocked = live.LifecycleTransitionBlocked,
 				IsPinned = live.IsPinned,

@@ -17,6 +17,8 @@ namespace UnrealToolbox
 			public bool PostInstallPending { get; init; }
 			public bool? AutoUpdateOverride { get; init; }
 			public RuntimeObservation? RuntimeObservation { get; init; }
+			// Transient source diagnostics never enter persisted installation state.
+			public string? MarketplaceRefreshError { get; init; }
 			// Not persisted. See RememberRefusal.
 			public ToolDeploymentId? McpRefusedDeploymentId { get; init; }
 			public ToolDeploymentId? RefusedDeploymentId { get; init; }
@@ -59,9 +61,11 @@ namespace UnrealToolbox
 			string IToolCatalogItem.Description => _mainThreadState.Description;
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
 			bool IToolCatalogItem.IsLatestCached => _mainThreadState.LatestMarketplace?.IsCached == true;
+			string? IToolCatalogItem.MarketplaceRefreshError => _mainThreadState.MarketplaceRefreshError;
 			bool IToolCatalogItem.IsInstallReady => !_mainThreadState.LifecycleTransitionBlocked
 				&& (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration ? _catalog.CreateToolOwnedInfo(_mainThreadState, integration).CanInstall
-					: _mainThreadState.PostInstallPending || CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId) || _mainThreadState.LatestMarketplace?.IsCached == false);
+					: _mainThreadState.PostInstallPending || CanResumeRetainedMsi(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId)
+						|| (_mainThreadState.LatestMarketplace?.IsCached == false && String.IsNullOrWhiteSpace(_mainThreadState.MarketplaceRefreshError)));
 			bool IsInstallHandoffPending => CanResumeInstallHandoff(_mainThreadState, _mainThreadState.MsiLifecycleIntent?.DeploymentId);
 			bool IToolCatalogItem.IsInstallHandoffPending => IsInstallHandoffPending;
 			bool IToolCatalogItem.IsOwnedMsiRetryPending => false;
@@ -109,6 +113,7 @@ namespace UnrealToolbox
 				=> _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, expectedRevision, confirmedPreviousOperation, false, expectedSnapshotKey, requestedByMcp: true, cancellationToken: CancellationToken.None).WaitAsync(cancellationToken);
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
+			bool IToolCatalogItem.SourceIdentityUnverified => _mainThreadState.SourceIdentityUnverified;
 			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;
 			IReadOnlyList<string> IToolCatalogItem.DependencyNames => _mainThreadDependencyNames;
 			IReadOnlyList<string> IToolCatalogItem.RequiredByNames => _mainThreadRequiredByNames;

@@ -475,7 +475,7 @@ namespace UnrealToolbox
 		void ApplyToolOwnedMode(ToolOwnedToolInfo owned)
 		{
 			ExternalToolObservation observation = owned.Observation;
-			ExternalToolOperation? operation = IsPreviousOperationObserved(owned) ? null : owned.Operation;
+			ExternalToolOperation? operation = owned.GetAttentionOperation();
 			bool needsRetryConfirmation = !owned.IsBusy && operation?.Status is ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.HandoffOpened;
 			bool installed = IsToolOwnedInstalled(observation);
 
@@ -513,7 +513,7 @@ namespace UnrealToolbox
 			ShowStatusLink = owned.Operation?.Status is ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown || observation.Error != null;
 			Status = owned.IsBusy || failure != null || operation?.Status == ExternalToolOperationStatus.HandoffOpened
 				? operation?.Message ?? String.Empty
-				: observation.Error ?? observation.UpdateError ?? String.Empty;
+				: observation.Error ?? observation.UpdateError ?? (operation?.Status == ExternalToolOperationStatus.Deferred ? operation.Message : String.Empty);
 			ShowStatusText = !owned.IsBusy && !String.IsNullOrWhiteSpace(Status);
 
 			IsStatusBadgeClickable = false;
@@ -545,6 +545,11 @@ namespace UnrealToolbox
 					ExternalToolOperationKind.Remove => "Removal not verified",
 					_ => "Install not verified",
 				};
+				StatusBrush = CreateBrush(s_blockedColor);
+			}
+			else if (operation?.Status == ExternalToolOperationStatus.Deferred)
+			{
+				StatusText = "Update postponed";
 				StatusBrush = CreateBrush(s_blockedColor);
 			}
 			else if (installed)
@@ -579,30 +584,6 @@ namespace UnrealToolbox
 		static bool IsToolOwnedInstalled(ExternalToolObservation observation)
 			=> observation.Presence == ExternalToolPresence.Present
 				|| (observation.Presence == ExternalToolPresence.Unknown && observation.LastConfirmedPresence == ExternalToolPresence.Present);
-
-		// Fresh installation evidence can supersede the badge without changing the retained installer outcome.
-		static bool IsPreviousOperationObserved(ToolOwnedToolInfo owned)
-		{
-			if (owned.IsBusy || !owned.CanLaunch
-				|| owned.Operation is not { Status: ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown } operation
-				|| owned.Observation is not { Presence: ExternalToolPresence.Present, IsStale: false, Error: null, LastSuccessfulObservation: DateTimeOffset observed } observation
-				|| observed <= operation.RequestedAt)
-			{
-				return false;
-			}
-			if (operation.Kind == ExternalToolOperationKind.Install)
-			{
-				return owned.RequiresInstallPlan && operation.Status == ExternalToolOperationStatus.Unknown;
-			}
-			if (operation.Kind != ExternalToolOperationKind.Update || !Version.TryParse(observation.Version, out Version? installedVersion)
-				|| !Version.TryParse(operation.UpdateTarget, out Version? targetVersion))
-			{
-				return false;
-			}
-			Version installed = new Version(installedVersion.Major, installedVersion.Minor, Math.Max(0, installedVersion.Build), Math.Max(0, installedVersion.Revision));
-			Version requested = new Version(targetVersion.Major, targetVersion.Minor, Math.Max(0, targetVersion.Build), Math.Max(0, targetVersion.Revision));
-			return installed >= requested && (observation.OwnerUpdateAvailable != true || installed > requested);
-		}
 
 		// Tool-owned hosts share one browsing source. Installer plans name the official distribution source.
 		internal static ToolSourceInfo? GetDisplaySource(IToolCatalogItem item)
@@ -689,7 +670,8 @@ namespace UnrealToolbox
 				ToolRuntimeStatus.Unknown => "Toolbox could not determine whether the configured application process is running.",
 				_ => String.Empty,
 			};
-			StatusTooltip = String.IsNullOrEmpty(runtimeTooltip) ? StatusText : StatusText + Environment.NewLine + runtimeTooltip;
+			string statusTooltip = !String.IsNullOrWhiteSpace(_item.MarketplaceRefreshError) && (_item.Pending == null || _item.Pending.Failed) && String.IsNullOrWhiteSpace(_item.LifecycleError) ? _item.MarketplaceRefreshError : StatusText;
+			StatusTooltip = String.IsNullOrEmpty(runtimeTooltip) ? statusTooltip : statusTooltip + Environment.NewLine + runtimeTooltip;
 			return runtimeTooltip;
 		}
 
@@ -722,6 +704,7 @@ namespace UnrealToolbox
 
 			CurrentToolDeploymentInfo? current = _item.Current;
 			string? lifecycleError = _item.LifecycleError;
+			string? marketplaceError = _item.MarketplaceRefreshError;
 			bool isUnrealGameSyncTool = _item.Source?.Kind == ToolSourceKind.UnrealGameSync;
 			bool hasUsableCurrent = current != null && !_item.IsInstallHandoffPending && (current.Dir != null || isUnrealGameSyncTool) && String.IsNullOrWhiteSpace(lifecycleError);
 			PendingToolDeploymentInfo? pending = _item.Pending;
@@ -762,9 +745,11 @@ namespace UnrealToolbox
 			ShowAdd = _item.Latest != null && current == null;
 			ShowUpdate = hasUsableCurrent && HasMarketplaceUpdate();
 			CanInstall = _item.IsInstallReady && (pending == null || pending.Failed) && (String.IsNullOrWhiteSpace(lifecycleError) || _item.IsInstallHandoffPending || IsOwnedInstallRetry);
-			bool waitingForMarketplace = _item.ToolOwned == null && (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
+			bool waitingForMarketplace = _item.ToolOwned == null && (ShowAdd || ShowUpdate) && !_item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError) && String.IsNullOrWhiteSpace(marketplaceError);
 			InstallActionTooltip = !String.IsNullOrWhiteSpace(lifecycleError)
 				? lifecycleError
+				: !String.IsNullOrWhiteSpace(marketplaceError)
+				? marketplaceError
 				: pending?.Failed == true && !String.IsNullOrWhiteSpace(pending.Message)
 				? pending.Message
 				: waitingForMarketplace
@@ -774,8 +759,16 @@ namespace UnrealToolbox
 			{
 				Status = "Connecting to tool source...";
 			}
+			else if (!String.IsNullOrWhiteSpace(marketplaceError) && (pending == null || pending.Failed) && String.IsNullOrWhiteSpace(lifecycleError))
+			{
+				Status = marketplaceError;
+				if (pending?.Failed == true && !String.IsNullOrWhiteSpace(pending.Message) && !String.Equals(pending.Message, marketplaceError, StringComparison.Ordinal))
+				{
+					Status += Environment.NewLine + pending.Message;
+				}
+			}
 			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
-			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
+			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError) || (!String.IsNullOrWhiteSpace(marketplaceError) && pending == null)) && !String.IsNullOrWhiteSpace(Status);
 			ShowRepair = _item.CanRepair;
 			ShowRemove = current != null && (String.IsNullOrWhiteSpace(lifecycleError) || IsOwnedRemoveRetry);
 			UpdateInstallationRecovery();
@@ -811,37 +804,7 @@ namespace UnrealToolbox
 				? "No launch command is defined. Open the installed tool folder."
 				: (ShowOpenFolder ? "No applicable launch profile is available. Open the installed tool folder." : String.Empty);
 
-			ToolSourceInfo? source = GetDisplaySource(_item);
-			ShowSource = source != null;
-
-			if (source != null)
-			{
-				SourceTooltip = _item.ToolOwned?.SourceName ?? source.Detail;
-				if (source.Kind == ToolSourceKind.Horde)
-				{
-					SourceLabel = "Horde";
-					SourceBrush = CreateBrush(s_hordeSourceColor);
-				}
-				else if (source.Kind == ToolSourceKind.UnrealGameSync)
-				{
-					SourceLabel = current != null ? "Managed by UGS" : "UGS";
-					if (current != null)
-					{
-						SourceTooltip = "Installed and managed by UnrealGameSync. A separately installed Toolbox version may also appear.";
-					}
-					SourceBrush = CreateBrush(s_ugsSourceColor);
-				}
-				else if (source.Kind == ToolSourceKind.GitHub)
-				{
-					SourceLabel = "GitHub";
-					SourceBrush = CreateBrush(s_githubSourceColor);
-				}
-				else
-				{
-					SourceLabel = source.Detail;
-					SourceBrush = CreateBrush(s_externalSourceColor);
-				}
-			}
+			UpdateSourceLabel(current);
 
 			Initials = ComputeInitials(Name);
 			UpdateIconImage(current, _item.MarketplaceIcon);
@@ -861,6 +824,12 @@ namespace UnrealToolbox
 			{
 				StatusText = ShowRetrySaving ? "Retry saving" : ShowRecheckLocation ? "Recheck location" : lifecycleError;
 				IsStatusBadgeClickable = ShowRetrySaving || ShowRecheckLocation;
+				StatusBrush = CreateBrush(s_errorColor);
+				ShowStatusBadge = true;
+			}
+			else if (!canRetryPending && !_item.IsInstallReady && !String.IsNullOrWhiteSpace(marketplaceError) && (pending == null || pending.Failed))
+			{
+				StatusText = "Verification failed";
 				StatusBrush = CreateBrush(s_errorColor);
 				ShowStatusBadge = true;
 			}
@@ -954,11 +923,46 @@ namespace UnrealToolbox
 			PinOrder = _item.PinOrder;
 			PinBadgeText = _item.IsPinned ? "Unpin" : "Pin";
 
-			UpdateGridTooltip(waitingForMarketplace, lifecycleError, runtimeTooltip);
+			UpdateGridTooltip(waitingForMarketplace, !String.IsNullOrWhiteSpace(lifecycleError) ? lifecycleError : marketplaceError, runtimeTooltip);
 			ApplyItemMetadata();
 		}
 
-		void UpdateGridTooltip(bool waitingForMarketplace, string? lifecycleError, string runtimeTooltip)
+		void UpdateSourceLabel(CurrentToolDeploymentInfo? current)
+		{
+			ToolSourceInfo? source = GetDisplaySource(_item);
+			ShowSource = source != null;
+
+			if (source != null)
+			{
+				SourceTooltip = _item.ToolOwned?.SourceName ?? source.Detail;
+				if (source.Kind == ToolSourceKind.Horde)
+				{
+					SourceLabel = "Horde";
+					SourceBrush = CreateBrush(s_hordeSourceColor);
+				}
+				else if (source.Kind == ToolSourceKind.UnrealGameSync)
+				{
+					SourceLabel = current != null ? "Managed by UGS" : "UGS";
+					if (current != null)
+					{
+						SourceTooltip = "Installed and managed by UnrealGameSync. A separately installed Toolbox version may also appear.";
+					}
+					SourceBrush = CreateBrush(s_ugsSourceColor);
+				}
+				else if (source.Kind == ToolSourceKind.GitHub)
+				{
+					SourceLabel = "GitHub";
+					SourceBrush = CreateBrush(s_githubSourceColor);
+				}
+				else
+				{
+					SourceLabel = source.Detail;
+					SourceBrush = CreateBrush(s_externalSourceColor);
+				}
+			}
+		}
+
+		void UpdateGridTooltip(bool waitingForMarketplace, string? statusError, string runtimeTooltip)
 		{
 			// Build combined tooltip for grid tiles
 			StringBuilder tipBuilder = new StringBuilder();
@@ -983,10 +987,10 @@ namespace UnrealToolbox
 				tipBuilder.AppendLine();
 				tipBuilder.Append("Waiting for the tool source to connect before installation can start.");
 			}
-			if (!String.IsNullOrWhiteSpace(lifecycleError))
+			if (!String.IsNullOrWhiteSpace(statusError))
 			{
 				tipBuilder.AppendLine();
-				tipBuilder.Append(lifecycleError);
+				tipBuilder.Append(statusError);
 			}
 			if (!String.IsNullOrEmpty(runtimeTooltip))
 			{

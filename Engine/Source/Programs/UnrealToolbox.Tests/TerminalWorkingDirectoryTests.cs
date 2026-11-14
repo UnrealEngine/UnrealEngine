@@ -2,8 +2,11 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using EpicGames.Core;
 using Xunit;
 using TerminalTestItem = UnrealToolbox.Tests.ToolsWindowItemViewModelTests.FakeCatalogItem;
@@ -36,11 +39,11 @@ namespace UnrealToolbox.Tests
 			await viewModel.ValidationTask;
 			Assert.False(File.Exists(_settingsFile.FullName));
 
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 			Assert.Equal(directory, item.TerminalDirectory);
 			Assert.Null(viewModel.Error);
 			Assert.Null(settings.GetSelectedProfile(item.Id));
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(1, item.TerminalCalls);
 
 			using TerminalLaunchViewModel reopened = new TerminalLaunchViewModel(item, launchSettings: new ToolLaunchSettingsService(_settingsFile));
@@ -67,7 +70,7 @@ namespace UnrealToolbox.Tests
 				if (attemptLaunch)
 				{
 					item.TerminalResult = new TerminalLaunchResult(false, "Helper did not start");
-					Assert.False(viewModel.TryLaunch());
+					Assert.False(await viewModel.TryLaunchAsync());
 					Assert.Equal("Helper did not start", viewModel.Error);
 				}
 			}
@@ -111,7 +114,7 @@ namespace UnrealToolbox.Tests
 			viewModel.SelectedProfile = second;
 			Assert.Equal(secondDraft, viewModel.WorkingDirectory);
 			await viewModel.ValidationTask;
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 
 			Assert.Equal(firstSaved, settings.GetTerminalWorkingDirectory(item.Id, first, item.Profiles));
 			Assert.Equal(secondDraft, settings.GetTerminalWorkingDirectory(item.Id, second, item.Profiles));
@@ -132,7 +135,7 @@ namespace UnrealToolbox.Tests
 			viewModel.WorkingDirectory = rememberedDirectory;
 			Assert.Equal(fixedDirectory, viewModel.WorkingDirectory);
 			await viewModel.ValidationTask;
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 
 			Assert.Equal(fixedDirectory, item.TerminalDirectory);
 			Assert.Equal(rememberedDirectory, settings.GetTerminalWorkingDirectory(item.Id, item.Profiles[0], item.Profiles));
@@ -150,11 +153,11 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(missingDirectory, viewModel.WorkingDirectory);
 			await viewModel.ValidationTask;
 			Assert.False(viewModel.CanLaunch);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 			viewModel.WorkingDirectory = CreateDirectory("replacement");
 			await viewModel.ValidationTask;
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 			Assert.Equal(viewModel.WorkingDirectory, settings.GetTerminalWorkingDirectory(item.Id, item.Profiles[0], item.Profiles));
 		}
 
@@ -171,18 +174,18 @@ namespace UnrealToolbox.Tests
 			await viewModel.ValidationTask;
 			Directory.CreateDirectory(_settingsFile.FullName + ".incoming");
 
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 			Assert.Contains("terminal was opened", viewModel.Error);
 			Assert.Contains("could not be saved", viewModel.Error);
 			Assert.False(viewModel.CanLaunch);
 			viewModel.WorkingDirectory = savedDirectory;
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(1, item.TerminalCalls);
 			Assert.Equal(savedDirectory, new ToolLaunchSettingsService(_settingsFile).GetTerminalWorkingDirectory(item.Id, item.Profiles[0], item.Profiles));
 		}
 
 		[AvaloniaFact]
-		public void TerminalDirectoryUnreadableSettingsRequireExplicitFolderInsteadOfImplicitDefault()
+		public async Task TerminalDirectoryUnreadableSettingsRequireExplicitFolderInsteadOfImplicitDefault()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
 			File.WriteAllText(_settingsFile.FullName, "{ malformed");
@@ -190,7 +193,7 @@ namespace UnrealToolbox.Tests
 			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item, launchSettings: new ToolLaunchSettingsService(_settingsFile));
 			Assert.Empty(viewModel.WorkingDirectory);
 			Assert.Contains("could not be read", viewModel.Error);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 			Assert.Equal("{ malformed", File.ReadAllText(_settingsFile.FullName));
 		}
@@ -207,8 +210,69 @@ namespace UnrealToolbox.Tests
 			await validation;
 			Assert.False(viewModel.CanLaunch);
 			Assert.False(viewModel.IsValidating);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TerminalDialogHandoffKeepsItsChoiceAndCannotBeCanceledOrDuplicated(bool accepted)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
+			TerminalTestItem item = ToolsWindowItemViewModelTests.CreateTerminalItem();
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<TerminalLaunchResult> completed = new TaskCompletionSource<TerminalLaunchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			item.TerminalLaunchHandler = (_, _) =>
+			{
+				started.TrySetResult();
+				return completed.Task.GetAwaiter().GetResult();
+			};
+			Window owner = new Window();
+			using TerminalLaunchDialog dialog = new TerminalLaunchDialog(item);
+			owner.Show();
+			dialog.Show(owner);
+			TerminalLaunchViewModel viewModel = Assert.IsType<TerminalLaunchViewModel>(dialog.DataContext);
+			viewModel.WorkingDirectory = CreateDirectory("chosen");
+			await viewModel.ValidationTask;
+			ToolLaunchProfile selected = Assert.Single(viewModel.Profiles);
+			string directory = viewModel.WorkingDirectory;
+			Task<bool> launch = viewModel.TryLaunchAsync();
+			Task<bool>? duplicate = null;
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.False(viewModel.CanLaunch);
+				Assert.False(viewModel.CanChooseDirectory);
+				Assert.False(Assert.Single(dialog.GetLogicalDescendants().OfType<ComboBox>()).IsEnabled);
+				Assert.False(Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel")).IsEnabled);
+				viewModel.WorkingDirectory = CreateDirectory("other");
+				viewModel.SelectedProfile = null;
+				Assert.Equal(directory, viewModel.WorkingDirectory);
+				Assert.Same(selected, viewModel.SelectedProfile);
+				await viewModel.ValidationTask;
+				duplicate = viewModel.TryLaunchAsync();
+				Assert.True(duplicate.IsCompleted);
+				Assert.False(await duplicate);
+				dialog.Close();
+				Assert.True(dialog.IsVisible);
+				completed.SetResult(new TerminalLaunchResult(accepted, accepted ? null : "Helper did not start"));
+				Assert.Equal(accepted, await launch);
+				Assert.Equal(1, item.TerminalCalls);
+				Assert.Equal(selected.Id, item.TerminalProfile);
+				Assert.Equal(directory, item.TerminalDirectory);
+			}
+			finally
+			{
+				completed.TrySetResult(new TerminalLaunchResult(false, "Test cleanup"));
+				await launch;
+				if (duplicate != null)
+				{
+					await duplicate;
+				}
+				dialog.Close();
+				owner.Close();
+			}
 		}
 	}
 }

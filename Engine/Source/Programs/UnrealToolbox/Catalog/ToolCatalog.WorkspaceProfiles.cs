@@ -98,7 +98,16 @@ namespace UnrealToolbox
 						ThrowIfCommandRunsMsiexec(command.FileName, null, (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments), requestedByMcp, GetMsiexecRefusalMessage(context.ToolId), _logger);
 						if (useTerminal)
 						{
-							DetachedLaunch terminal = CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory, requestedByMcp, _logger);
+							DetachedLaunch terminal = CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory, requestedByMcp, _logger, GetItemStateSnapshot(item).Name, context.CodexNpmPackageRoot,
+								(context.Config.ExternalInstallation?.AdapterId ?? context.ToolId.ToString()) switch
+								{
+									"codex" => "escape-then-ctrl-d",
+									// One Ctrl+C leaves Claude Code running and discards a typed draft. Ctrl+D exits only from an empty prompt.
+									"claude-code" or "external-claude-code" => "ctrl-d",
+									"copilot-cli" => "ctrl-d-then-ctrl-c",
+									_ => "ctrl-c",
+								}, nodeEntrypoint: context.RuntimeScriptPaths.FirstOrDefault(entry => String.Equals(entry.Value, command.FileName,
+									OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Key);
 							if (context.ExternalExecutablePath == null && !context.ToolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 							{
 								LaunchLeasedContext(context, new CapturedLaunch(terminal.Executable, terminal.Arguments, terminal.WorkingDirectory)
@@ -146,32 +155,38 @@ namespace UnrealToolbox
 
 		IReadOnlyList<ToolLaunchProfile> GetToolProfiles(Item item)
 		{
-			if (_mainThreadProfileCache.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? cachedProfiles))
+			lock (_workerThreadLockObject)
 			{
-				return cachedProfiles;
-			}
+				if (_mainThreadProfileCache.TryGetValue(item.Id, out IReadOnlyList<ToolLaunchProfile>? cachedProfiles))
+				{
+					return cachedProfiles;
+				}
 
-			ToolLaunchContext? context = GetToolLaunchContext(item.Id, item._mainThreadState);
-			if (context?.Config.RunCommand == null)
-			{
-				return Array.Empty<ToolLaunchProfile>();
+				ToolLaunchContext? context = GetToolLaunchContext(item.Id, item._mainThreadState);
+				if (context?.Config.RunCommand == null)
+				{
+					return Array.Empty<ToolLaunchProfile>();
+				}
+				IReadOnlyList<ToolLaunchProfile> profiles = CreateToolProfiles(item.Id, context);
+				_mainThreadProfileCache[item.Id] = profiles;
+				return profiles;
 			}
-			IReadOnlyList<ToolLaunchProfile> profiles = CreateToolProfiles(item.Id, context);
-			_mainThreadProfileCache[item.Id] = profiles;
-			return profiles;
 		}
 
 		IReadOnlyList<ToolLaunchProfile> CreateToolProfiles(ToolId toolId, ToolLaunchContext context)
 		{
-			IReadOnlyList<ToolLaunchProfile> workspaceProfiles = Array.Empty<ToolLaunchProfile>();
-			if (context.Config.RunCommand?.GetWorkspaceTemplate() != null
-				&& _mainThreadWorkspaceProfiles.TryGetValue(toolId, out IReadOnlyList<ToolLaunchProfile>? generatedProfiles)
-				&& generatedProfiles.All(profile => profile.Id.DeploymentId == context.Identity.DeploymentId && profile.Id.ExternalIdentity == context.Identity.ExternalIdentity))
+			lock (_workerThreadLockObject)
 			{
-				workspaceProfiles = generatedProfiles;
-			}
+				IReadOnlyList<ToolLaunchProfile> workspaceProfiles = Array.Empty<ToolLaunchProfile>();
+				if (context.Config.RunCommand?.GetWorkspaceTemplate() != null
+					&& _mainThreadWorkspaceProfiles.TryGetValue(toolId, out IReadOnlyList<ToolLaunchProfile>? generatedProfiles)
+					&& generatedProfiles.All(profile => profile.Id.DeploymentId == context.Identity.DeploymentId && profile.Id.ExternalIdentity == context.Identity.ExternalIdentity))
+				{
+					workspaceProfiles = generatedProfiles;
+				}
 
-			return CreateToolDefinedProfiles(context, workspaceProfiles);
+				return CreateToolDefinedProfiles(context, workspaceProfiles);
+			}
 		}
 
 		WorkspaceProfileSnapshotResult CreateWorkspaceProfileSnapshot(ProjectContextSnapshot snapshot, CancellationToken cancellationToken)

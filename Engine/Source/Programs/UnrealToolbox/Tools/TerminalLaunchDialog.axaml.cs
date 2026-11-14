@@ -49,7 +49,7 @@ namespace UnrealToolbox
 		{
 			try
 			{
-				if (!_viewModel.TryLaunch())
+				if (!await _viewModel.TryLaunchAsync())
 				{
 					return;
 				}
@@ -86,9 +86,24 @@ namespace UnrealToolbox
 			}
 		}
 
-		void OnCancelClick(object? sender, RoutedEventArgs e) => Close();
+		void OnCancelClick(object? sender, RoutedEventArgs e)
+		{
+			if (_viewModel.CanCancel)
+			{
+				Close();
+			}
+		}
 
 		public void Dispose() => _viewModel.Dispose();
+
+		protected override void OnClosing(WindowClosingEventArgs e)
+		{
+			if (!_viewModel.CanCancel)
+			{
+				e.Cancel = true;
+			}
+			base.OnClosing(e);
+		}
 
 		protected override void OnClosed(EventArgs e)
 		{

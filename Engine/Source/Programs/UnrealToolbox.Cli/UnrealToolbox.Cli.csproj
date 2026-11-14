@@ -12,7 +12,22 @@
     <InternalsVisibleTo Include="UnrealToolbox.Tests" />
     <Compile Include="..\UnrealToolbox\Infrastructure\ToolUpdateProtocol.cs" Link="ToolUpdateProtocol.cs" />
     <Compile Include="..\UnrealToolbox\Infrastructure\Process\TerminalLaunchCommand.cs" Link="TerminalLaunchCommand.cs" />
+    <Compile Include="..\UnrealToolbox\Infrastructure\Process\TerminalCloseProtocol.cs" Link="TerminalCloseProtocol.cs" />
+    <Compile Include="..\UnrealToolbox\Infrastructure\WindowsFilePath.cs" Link="WindowsFilePath.cs" />
+    <Compile Include="..\UnrealToolbox\Infrastructure\Process\FileIdentity.cs" Link="FileIdentity.cs" />
+    <Compile Include="..\UnrealToolbox\Infrastructure\Process\MacProcessInfo.cs" Link="MacProcessInfo.cs" />
     <ProjectReference Include="..\UnrealToolbox.ToolManifest\UnrealToolbox.ToolManifest.csproj" />
     <ProjectReference Include="..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
   </ItemGroup>
+  <!-- A native alias preserves PowerShell argument transport while reusing the command lifecycle. -->
+  <Target Name="CopyTerminalCommandHost" BeforeTargets="GetCopyToOutputDirectoryItems" AfterTargets="Build"
+          DependsOnTargets="_CreateAppHost" Condition="'$(DesignTimeBuild)'!='true' and '$(UseAppHost)'=='true' and Exists('$(AppHostIntermediatePath)') and (('$(RuntimeIdentifier)'=='' and '$(OS)'=='Windows_NT') or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')))">
+    <Copy SourceFiles="$(AppHostIntermediatePath)" DestinationFiles="$(TargetDir)UnrealToolbox.TerminalCommand.exe" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <ContentWithTargetPath Include="$(TargetDir)UnrealToolbox.TerminalCommand.exe" TargetPath="UnrealToolbox.TerminalCommand.exe" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PublishTerminalCommandHost" AfterTargets="Publish" Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) and '$(UseAppHost)'=='true'">
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName).exe" DestinationFiles="$(PublishDir)UnrealToolbox.TerminalCommand.exe" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

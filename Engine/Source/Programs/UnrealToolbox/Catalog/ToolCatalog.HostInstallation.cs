@@ -12,16 +12,17 @@ namespace UnrealToolbox
 		void EnsureHostUpdateApplicationClosed(ItemState state, ToolOwnedToolDescriptor descriptor, bool isAutomaticUpdate, CancellationToken cancellationToken)
 		{
 			ToolRuntimeStatus status = ToolRuntimeStatus.Unknown;
-			if (GetRuntimeExecutablePath(state) is string executable)
+			string[] paths = GetRuntimeExecutablePaths(state);
+			if (paths.Length > 0)
 			{
-				IReadOnlyDictionary<string, ToolRuntimeStatus> statuses = ToolProcessSnapshot.MatchRuntime(new[] { executable },
+				IReadOnlyDictionary<string, ToolRuntimeStatus> statuses = ToolProcessSnapshot.MatchRuntime(paths,
 					_processSnapshot.Observe(true, cancellationToken), descriptor.Platform == "windows",
-					HasInterpreterRuntime(state) ? new[] { executable } : Array.Empty<string>(), cancellationToken);
-				status = statuses[executable];
+					GetInterpreterRuntimePaths(state), cancellationToken: cancellationToken);
+				status = GetObservedRuntimeStatus(paths, statuses);
 			}
 			if (isAutomaticUpdate && status != ToolRuntimeStatus.NotRunning)
 			{
-				throw new ExternalHostInstallRefusedException($"Automatic update postponed. Toolbox will retry when it can confirm that {descriptor.Name} is closed.");
+				throw new ExternalHostInstallRefusedException($"Automatic update postponed. Toolbox will retry when it can confirm that {descriptor.Name} is closed.") { UpdatePostponed = true };
 			}
 			if (status == ToolRuntimeStatus.Running)
 			{
@@ -46,16 +47,21 @@ namespace UnrealToolbox
 			{
 				return null;
 			}
-			await RefreshExternalInstallationAsync(item, cancellationToken).ConfigureAwait(false);
+			ExternalToolObservation? freshObservation = await RefreshExternalInstallationAsync(item, cancellationToken, requireFresh: isUpdate).ConfigureAwait(false);
 			ExternalHostInstallPlan plan;
 			if (isUpdate)
 			{
-				ItemState observed = GetItemStateSnapshot(item);
-				if (!CreateToolOwnedInfo(observed, integration).CanUpdate || observed.ExternalObservation is not ExternalToolObservation observation)
+				ItemState observed = GetItemStateSnapshot(item) with { ExternalObservation = freshObservation };
+				if (freshObservation == null || !CreateToolOwnedInfo(observed, integration).CanUpdate)
 				{
+					if (freshObservation is { Presence: ExternalToolPresence.Present, IsStale: false, UpdateError: null, LastSuccessfulUpdateCheck: not null, HasUpdate: false } current
+						&& (current.OwnerUpdateAvailable == false || ExternalToolObservation.CompareVersions(current.LatestVersion, current.Version) <= 0))
+					{
+						throw new ExternalHostInstallRefusedException($"{observed.Name} is up to date.") { AlreadyUpToDate = true };
+					}
 					throw new ExternalHostInstallRefusedException("A fresh update for the selected installation is unavailable. Refresh status before updating.");
 				}
-				plan = await _externalHostAdapters.PrepareUpdateAsync(descriptor, integration.ProfileIdentity.SnapshotKey, observation, cancellationToken).ConfigureAwait(false);
+				plan = await _externalHostAdapters.PrepareUpdateAsync(descriptor, integration.ProfileIdentity.SnapshotKey, freshObservation, cancellationToken).ConfigureAwait(false);
 			}
 			else
 			{
@@ -110,14 +116,21 @@ namespace UnrealToolbox
 				await _msiSemaphore.WaitAsync(cancellation.Token).ConfigureAwait(false);
 				installerLockAcquired = true;
 				SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Preparing, $"Preparing the official {action}.");
-				await RefreshExternalInstallationAsync(item, cancellation.Token).ConfigureAwait(false);
+				ExternalToolObservation? previousObservation = GetItemStateSnapshot(item).ExternalObservation;
+				ExternalToolObservation? freshObservation = await RefreshExternalInstallationAsync(item, cancellation.Token, requireFresh: true).ConfigureAwait(false);
+				if (freshObservation == null && !plan.IsUpdate && plan.AdapterId == "gateway")
+				{
+					freshObservation = await RefreshExternalInstallationAsync(item, cancellation.Token).ConfigureAwait(false);
+				}
 				ItemState state = GetItemStateSnapshot(item);
+				state = state with { ExternalObservation = freshObservation ?? state.ExternalObservation };
 				if (!ReferenceEquals(state.ToolOwnedIntegration, integration) || state.LifecycleTransitionBlocked || plan.ExpiresAt <= DateTimeOffset.UtcNow
 					|| operation.IsAutomaticUpdate && !IsAutomaticUpdateEnabled(item))
 				{
 					throw new ExternalHostInstallRefusedException("The confirmed installation plan changed or expired. Prepare and confirm a new plan.");
 				}
-				if (!plan.IsUpdate && state.ExternalObservation is { Presence: ExternalToolPresence.Present, IsStale: false, LastSuccessfulObservation: not null } existing
+				if (!plan.IsUpdate && (freshObservation != null || !ReferenceEquals(previousObservation, state.ExternalObservation))
+					&& state.ExternalObservation is { Presence: ExternalToolPresence.Present, IsStale: false, LastSuccessfulObservation: not null } existing
 					&& existing.Installations.Any(candidate => candidate.IsUsable))
 				{
 					SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.Completed, "An existing usable installation was found. No installer was run.");
@@ -125,11 +138,11 @@ namespace UnrealToolbox
 					outcome = "confirmed";
 					return true;
 				}
-				if (plan.IsUpdate && state.ExternalObservation is not { Presence: ExternalToolPresence.Present, IsStale: false })
+				if (plan.IsUpdate && freshObservation is not { Presence: ExternalToolPresence.Present, IsStale: false })
 				{
 					throw new ExternalHostInstallRefusedException("The selected installation could not be freshly verified before updating.");
 				}
-				if (!plan.IsUpdate && state.ExternalObservation?.Presence != ExternalToolPresence.Absent && plan.AdapterId != "gateway")
+				if (!plan.IsUpdate && freshObservation?.Presence != ExternalToolPresence.Absent && plan.AdapterId != "gateway")
 				{
 					throw new ExternalHostInstallRefusedException("Installation evidence is unknown. Refresh status before installing.");
 				}
@@ -139,7 +152,7 @@ namespace UnrealToolbox
 					EnsureHostUpdateApplicationClosed(GetItemStateSnapshot(item), integration.ReadDescriptor(), operation.IsAutomaticUpdate, cancellation.Token);
 					throw new ExternalHostInstallRefusedException(operation.IsAutomaticUpdate
 						? $"Automatic update postponed. Toolbox will retry after {integration.Name} closes."
-						: $"Update postponed. Close {integration.Name}, then try Update again.");
+						: $"Update postponed. Close {integration.Name}, then try Update again.") { UpdatePostponed = operation.IsAutomaticUpdate };
 				}
 				cancellation.Token.ThrowIfCancellationRequested();
 				void EnsureConfirmedPlanCurrent()
@@ -183,8 +196,7 @@ namespace UnrealToolbox
 				executionReturned = true;
 				outcome = result.ExitCode != 0 ? "failed" : "unverified";
 				SetExternalOperation(item, operation.Id, ExternalToolOperationStatus.AwaitingObservation, "Installer returned. Checking the exact package and usable launcher.");
-				await RefreshExternalInstallationAsync(item, _externalOperationsShutdown.Token).ConfigureAwait(false);
-				ExternalToolObservation? after = GetItemStateSnapshot(item).ExternalObservation;
+				ExternalToolObservation? after = await RefreshExternalInstallationAsync(item, _externalOperationsShutdown.Token, requireFresh: true).ConfigureAwait(false);
 				bool observed = after != null && _externalHostAdapters.IsResultObserved(plan, after);
 				ExternalToolOperationStatus status = result.ExitCode != 0 ? ExternalToolOperationStatus.Failed
 					: observed && result.CompletionTracked ? ExternalToolOperationStatus.Completed : ExternalToolOperationStatus.Unknown;
@@ -226,10 +238,18 @@ namespace UnrealToolbox
 				{
 					await ObserveHostAfterFailureAsync(item).ConfigureAwait(false);
 				}
-				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Failed,
+				bool postponed = !started && exception is ExternalHostInstallRefusedException { UpdatePostponed: true };
+				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : postponed ? ExternalToolOperationStatus.Deferred : ExternalToolOperationStatus.Failed,
 					exception is ExternalHostInstallRefusedException || IsExpectedRefusal(exception) ? exception.Message : "The official installation could not be verified. Refresh status or use the owner's guidance.");
-				_logger.LogWarning("Fixed host installation failed. Mutation started: {Started}. Refusal: {Refusal}", started,
-					exception is ExternalHostInstallRefusedException refusal ? refusal.Message : "unclassified");
+				if (postponed)
+				{
+					_logger.LogInformation("Automatic host update postponed before mutation for {ToolId}", item.Id);
+				}
+				else
+				{
+					_logger.LogWarning("Fixed host installation failed. Mutation started: {Started}. Refusal: {Refusal}", started,
+						exception is ExternalHostInstallRefusedException refusal ? refusal.Message : "unclassified");
+				}
 				await SaveStateInBackgroundAsync().ConfigureAwait(false);
 				return false;
 			}
@@ -277,7 +297,7 @@ namespace UnrealToolbox
 			}
 			try
 			{
-				await RefreshExternalInstallationAsync(item, _externalOperationsShutdown.Token).ConfigureAwait(false);
+				await RefreshExternalInstallationAsync(item, _externalOperationsShutdown.Token, requireFresh: true).ConfigureAwait(false);
 			}
 			catch (Exception)
 			{

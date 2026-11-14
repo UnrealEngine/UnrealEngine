@@ -48,14 +48,44 @@ namespace UnrealToolbox
 			&& (OwnerUpdateAvailable == true || IsNewerVersion(Version, LatestVersion));
 
 		static bool IsNewerVersion(string? installedVersion, string? latestVersion)
+			=> CompareVersions(latestVersion, installedVersion) > 0;
+
+		internal static int? CompareVersions(string? firstVersion, string? secondVersion)
 		{
-			if (!System.Version.TryParse(installedVersion, out System.Version? installed)
-				|| !System.Version.TryParse(latestVersion, out System.Version? latest))
+			if (System.Version.TryParse(firstVersion, out System.Version? first) && System.Version.TryParse(secondVersion, out System.Version? second))
 			{
-				return false;
+				return new System.Version(first.Major, first.Minor, Math.Max(0, first.Build), Math.Max(0, first.Revision))
+					.CompareTo(new System.Version(second.Major, second.Minor, Math.Max(0, second.Build), Math.Max(0, second.Revision)));
 			}
-			return new System.Version(latest.Major, latest.Minor, Math.Max(0, latest.Build), Math.Max(0, latest.Revision))
-				> new System.Version(installed.Major, installed.Minor, Math.Max(0, installed.Build), Math.Max(0, installed.Revision));
+			if (firstVersion == null || secondVersion == null || !EpicGames.Core.SemVer.TryParse(firstVersion, out _)
+				|| !EpicGames.Core.SemVer.TryParse(secondVersion, out _))
+			{
+				return null;
+			}
+			string[] firstParts = firstVersion.Split('+')[0].Split('-', 2);
+			string[] secondParts = secondVersion.Split('+')[0].Split('-', 2);
+			int core = EpicGames.Core.SemVer.Parse(firstParts[0]).CompareTo(EpicGames.Core.SemVer.Parse(secondParts[0]));
+			if (core != 0 || firstParts.Length != 2 || secondParts.Length != 2)
+			{
+				return core != 0 ? core : secondParts.Length - firstParts.Length;
+			}
+			// Hyphens belong to prerelease identifiers. Only dots separate those identifiers.
+			string[] firstIdentifiers = firstParts[1].Split('.');
+			string[] secondIdentifiers = secondParts[1].Split('.');
+			for (int index = 0; index < Math.Min(firstIdentifiers.Length, secondIdentifiers.Length); index++)
+			{
+				string left = firstIdentifiers[index];
+				string right = secondIdentifiers[index];
+				bool leftNumeric = left.All(Char.IsAsciiDigit);
+				bool rightNumeric = right.All(Char.IsAsciiDigit);
+				int compared = leftNumeric && rightNumeric && left.Length != right.Length ? left.Length.CompareTo(right.Length)
+					: leftNumeric != rightNumeric ? leftNumeric ? -1 : 1 : String.CompareOrdinal(left, right);
+				if (compared != 0)
+				{
+					return compared;
+				}
+			}
+			return firstIdentifiers.Length.CompareTo(secondIdentifiers.Length);
 		}
 	}
 
@@ -89,5 +119,42 @@ namespace UnrealToolbox
 		/// <summary>A known owner mutation, including a process whose visible wait was canceled.</summary>
 		public bool IsBusy => IsProcessRunning || Operation?.Status is ExternalToolOperationStatus.Preparing
 			or ExternalToolOperationStatus.Running or ExternalToolOperationStatus.AwaitingObservation;
+
+		internal ExternalToolOperation? GetAttentionOperation()
+		{
+			if (Operation is not ExternalToolOperation operation)
+			{
+				return null;
+			}
+			// Older builds stored this exact pre-mutation automatic deferral as Failed.
+			if (operation is { Kind: ExternalToolOperationKind.Update, IsAutomaticUpdate: true, Status: ExternalToolOperationStatus.Failed, UpdateTarget: null }
+				&& (operation.Message.StartsWith("Automatic update postponed. Toolbox will retry when it can confirm that ", StringComparison.Ordinal)
+					&& operation.Message.EndsWith(" is closed.", StringComparison.Ordinal)
+					|| operation.Message.StartsWith("Automatic update postponed. Toolbox will retry after ", StringComparison.Ordinal)
+					&& operation.Message.EndsWith(" closes.", StringComparison.Ordinal)))
+			{
+				operation = operation with { Status = ExternalToolOperationStatus.Deferred };
+			}
+			if (IsBusy || !CanLaunch || operation.Status is not (ExternalToolOperationStatus.Failed or ExternalToolOperationStatus.Unknown or ExternalToolOperationStatus.Deferred)
+				|| Observation is not { Presence: ExternalToolPresence.Present, IsStale: false, Error: null, LastSuccessfulObservation: DateTimeOffset observed }
+				|| observed <= operation.RequestedAt)
+			{
+				return operation;
+			}
+			if (operation.Status == ExternalToolOperationStatus.Deferred)
+			{
+				return operation.Kind == ExternalToolOperationKind.Update && Observation.UpdateError == null
+					&& Observation.LastSuccessfulUpdateCheck > operation.RequestedAt && !Observation.HasUpdate
+					&& (Observation.OwnerUpdateAvailable == false || ExternalToolObservation.CompareVersions(Observation.Version, Observation.LatestVersion) >= 0)
+					? null : operation;
+			}
+			if (operation.Kind == ExternalToolOperationKind.Install)
+			{
+				return RequiresInstallPlan && operation.Status == ExternalToolOperationStatus.Unknown ? null : operation;
+			}
+			int? compared = ExternalToolObservation.CompareVersions(Observation.Version, operation.UpdateTarget);
+			return operation.Kind == ExternalToolOperationKind.Update && compared >= 0 && (Observation.OwnerUpdateAvailable != true || compared > 0)
+				? null : operation;
+		}
 	}
 }

@@ -45,13 +45,17 @@ namespace UnrealToolbox
 				bool available = state.Current != null && state.LatestMarketplace is { IsCached: false }
 					&& !state.LifecycleTransitionBlocked
 					&& state.LatestMarketplace.Id != state.Current.Id && !HasObservedLatestVersion(state)
-					&& String.IsNullOrWhiteSpace(state.LifecycleError) && !busy;
+					&& String.IsNullOrWhiteSpace(state.LifecycleError) && String.IsNullOrWhiteSpace(state.MarketplaceRefreshError) && !busy;
 				string? installBlockReason = GetFirstInstallBlockReason(item, busy);
 				ToolUpdateResponse status = new ToolUpdateResponse(true, busy ? "busy" : "ready", "Toolbox catalog status.",
 					request.ToolId, state.ObservedVersion ?? state.Current?.Version, state.LatestMarketplace?.Version,
 					state.LatestMarketplace?.Id.ToString(), available, installBlockReason == null, installBlockReason);
 				if (request.Operation == "status")
 				{
+					if (!String.IsNullOrWhiteSpace(state.MarketplaceRefreshError))
+					{
+						return status with { Ok = false, State = "unavailable", Message = state.MarketplaceRefreshError };
+					}
 					return status;
 				}
 				if (!available || request.DeploymentId != status.DeploymentId)
@@ -188,6 +192,10 @@ namespace UnrealToolbox
 			if (state.SaveRecovery != null || IsMsiLifecycleBlocked(state) || !String.IsNullOrWhiteSpace(state.LifecycleError))
 			{
 				return state.LifecycleError ?? "Resolve the tool's recovery state in Toolbox first.";
+			}
+			if (!String.IsNullOrWhiteSpace(state.MarketplaceRefreshError))
+			{
+				return state.MarketplaceRefreshError;
 			}
 			if (state.Current != null)
 			{

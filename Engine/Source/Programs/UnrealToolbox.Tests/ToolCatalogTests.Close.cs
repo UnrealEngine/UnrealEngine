@@ -36,10 +36,68 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task CatalogCloseForcesOnlyTheApprovedApplicationAndPublishesStoppedStatus()
+		public async Task CatalogDoesNotReportClosedWhenTheApplicationChangesDuringAStoppedProcessScan()
 		{
 			CurrentToolDeploymentInfo current = MakeCurrent();
-			string executable = CopyCloseFixture(current, "CloseRecorder");
+			string stoppedExecutable = CopyCloseFixture(current, "StoppedRecorder");
+			string runningExecutable = CopyCloseFixture(current, "RunningRecorder");
+			current.Config.RunCommand = new ToolCommand { FileName = stoppedExecutable };
+			using ToolCloseTestProcess child = new ToolCloseTestProcess(runningExecutable);
+			bool changeApplication = false;
+			ToolProcessSnapshot snapshot = new ToolProcessSnapshot(_ =>
+			{
+				if (changeApplication)
+				{
+					current.Config.RunCommand = new ToolCommand { FileName = runningExecutable };
+				}
+				return new[] { child.Identity };
+			});
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("close-test");
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry,
+				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance,
+				null, null, _configFile, _toolsDir, processSnapshot: snapshot);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("close-recorder"), "Close recorder", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			changeApplication = true;
+			ToolCloseResult result = await item.CloseAsync((_, _) => throw new InvalidOperationException("A changed application must be rechecked before Force Close."));
+			Assert.False(result.Closed);
+			Assert.NotNull(result.Error);
+			Assert.False(child.Process.HasExited);
+		}
+
+		[Fact]
+		public async Task CatalogDoesNotReportClosedWhenTheApplicationChangesDuringShutdown()
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			string executable = CopyCloseFixture(current, "OriginalRecorder");
+			string replacement = CopyCloseFixture(current, "ReplacementRecorder");
+			current.Config.RunCommand = new ToolCommand { FileName = executable };
+			using ToolCloseTestProcess child = new ToolCloseTestProcess(executable);
+			using ToolCloseTestProcess other = new ToolCloseTestProcess(replacement);
+			await using ToolMcpCloseInvokerTests.RunningMcpServer server = await ToolMcpCloseInvokerTests.RunningMcpServer.StartAsync(async token =>
+			{
+				current.Config.RunCommand = new ToolCommand { FileName = replacement };
+				child.Process.StandardInput.Close();
+				await child.Process.WaitForExitAsync(token);
+			});
+			current.Config.CloseMcp = new ToolMcpCloseCommand { Url = server.Url, Tool = "request_shutdown" };
+			await using ToolCatalog catalog = CreateCloseCatalog(child, other);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("close-recorder"), "Close recorder", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			ToolCloseResult result = await item.CloseAsync((_, _) => throw new InvalidOperationException("A cooperative close must not request Force Close."));
+			Assert.False(result.Closed);
+			Assert.NotNull(result.Error);
+			Assert.True(child.Process.HasExited);
+			Assert.False(other.Process.HasExited);
+		}
+
+		[Theory]
+		[InlineData("CloseRecorder")]
+		[InlineData("nodeeditor")]
+		public async Task CatalogCloseForcesOnlyTheApprovedApplicationAndPublishesStoppedStatus(string name)
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			string executable = CopyCloseFixture(current, name);
 			string otherExecutable = CopyCloseFixture(current, "UnrelatedRecorder");
 			current.Config.RunCommand = new ToolCommand { FileName = executable };
 			using ToolCloseTestProcess child = new ToolCloseTestProcess(executable);
@@ -103,6 +161,108 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, prompts);
 			Assert.True(child.Process.HasExited);
 			Assert.Equal("request_shutdown", server.Call.GetProperty("name").GetString());
+		}
+
+		[Fact]
+		public async Task CatalogSendsTheDeclaredCloseRequestWhenTheProcessCannotBeIdentified()
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			string executable = CopyCloseFixture(current, "CloseRecorder");
+			current.Config.RunCommand = new ToolCommand { FileName = executable };
+			await using ToolMcpCloseInvokerTests.RunningMcpServer server = await ToolMcpCloseInvokerTests.RunningMcpServer.StartAsync();
+			current.Config.CloseMcp = new ToolMcpCloseCommand { Url = server.Url, Tool = "request_shutdown" };
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("close-test");
+			// A process whose image path cannot be read matches by name only, so its identity stays unknown.
+			ToolProcessSnapshot snapshot = new ToolProcessSnapshot(_ => new[] { new ToolProcessSnapshot.ProcessInfo("CloseRecorder", null) });
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry,
+				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance,
+				null, null, _configFile, _toolsDir, processSnapshot: snapshot);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("close-recorder"), "Close recorder", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int prompts = 0;
+			ToolCloseResult result = await item.CloseAsync((_, _) => { prompts++; return Task.FromResult(false); });
+			Assert.Equal("request_shutdown", server.Call.GetProperty("name").GetString());
+			Assert.False(result.Closed);
+			Assert.NotNull(result.Error);
+			Assert.Equal(0, prompts);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CatalogWaitsForUnidentifiedApplicationToFinishDeclaredShutdown(bool includesIdentifiedProcess)
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			string executable = CopyCloseFixture(current, "CloseRecorder");
+			current.Config.RunCommand = new ToolCommand { FileName = executable };
+			using ToolCloseTestProcess child = new ToolCloseTestProcess(executable);
+			using ToolCloseTestProcess? identified = includesIdentifiedProcess ? new ToolCloseTestProcess(executable) : null;
+			TaskCompletionSource requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource scanned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task shutdown = Task.Run(async () =>
+			{
+				await scanned.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+				await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+				child.Process.StandardInput.Close();
+				await child.Process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+			});
+			await using ToolMcpCloseInvokerTests.RunningMcpServer server = await ToolMcpCloseInvokerTests.RunningMcpServer.StartAsync(async token =>
+			{
+				if (identified != null)
+				{
+					identified.Process.StandardInput.Close();
+					await identified.Process.WaitForExitAsync(token);
+				}
+				requested.TrySetResult();
+			});
+			current.Config.CloseMcp = new ToolMcpCloseCommand { Url = server.Url, Tool = "request_shutdown" };
+			ToolProcessSnapshot snapshot = new ToolProcessSnapshot(_ =>
+			{
+				ToolProcessSnapshot.ProcessInfo[] observed = (child.Process.HasExited ? Array.Empty<ToolProcessSnapshot.ProcessInfo>() : new[] { new ToolProcessSnapshot.ProcessInfo("CloseRecorder", null) })
+					.Concat(identified is { Process.HasExited: false } ? new[] { identified.Identity } : Array.Empty<ToolProcessSnapshot.ProcessInfo>()).ToArray();
+				if (requested.Task.IsCompleted)
+				{
+					scanned.TrySetResult();
+				}
+				return observed;
+			});
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("close-test");
+			await using ToolCatalog catalog = new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry,
+				new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown"), NullToolLaunchSettingsService.Instance,
+				null, null, _configFile, _toolsDir, processSnapshot: snapshot);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("close-recorder"), "Close recorder", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			try
+			{
+				ToolCloseResult result = await item.CloseAsync((_, _) => throw new InvalidOperationException("An unidentified application cannot be forced."),
+					TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(result.Closed);
+				Assert.True(child.Process.HasExited, "The declared request must retain the actual shutdown wait.");
+			}
+			finally
+			{
+				scanned.TrySetResult();
+				await shutdown.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+			}
+		}
+
+		[Fact]
+		public async Task ManagedRuntimeStatusReadsThePublishedObservationWithoutResolvingFilesAgain()
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			string executable = CopyCloseFixture(current, "RuntimeRecorder");
+			current.Config.RunCommand = new ToolCommand { FileName = Path.GetFileName(executable) };
+			using ToolCloseTestProcess child = new ToolCloseTestProcess(executable);
+			await using ToolCatalog catalog = CreateCloseCatalog(child);
+			ApplyAndFlush(catalog, MakeTool(new ToolId("runtime-recorder"), "Runtime recorder", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			catalog.RefreshRuntimeStatuses();
+			catalog.UpdateMainThread();
+			Assert.Equal(ToolRuntimeStatus.Running, item.RuntimeStatus);
+			File.Move(executable, executable + ".away");
+			Assert.Equal(ToolRuntimeStatus.Running, item.RuntimeStatus);
+			current.Config.RunCommand = new ToolCommand { FileName = "ChangedApplication.exe" };
+			Assert.Equal(ToolRuntimeStatus.Unknown, item.RuntimeStatus);
 		}
 
 		[Theory]

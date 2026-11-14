@@ -22,6 +22,8 @@ namespace UnrealToolbox.Tests
 			"external-codex", "fixture-r1", "Fixture", "Update policy fixture", "windows", "codex", "Owner", "Official", "https://example.invalid/setup");
 		readonly ToolOwnedToolDescriptor _chatGptDescriptor = ToolManifestAuthoring.CreateFixedAdapterDescriptor(
 			"external-chatgpt", "fixture-r1", "ChatGPT", "ChatGPT update fixture", "windows", "chatgpt", "OpenAI", "Official", "https://example.invalid/setup");
+		readonly ToolOwnedToolDescriptor _gatewayDescriptor = ToolManifestAuthoring.CreateFixedAdapterDescriptor(
+			"external-gateway", "fixture-r1", "Gateway", "Gateway install fixture", "windows", "gateway", "Epic", "Official", "https://example.invalid/setup");
 
 		public HostUpdateCatalogTests() => SynchronizationContext.SetSynchronizationContext(null);
 
@@ -50,25 +52,40 @@ namespace UnrealToolbox.Tests
 			public ExternalToolObservation? Observation { get; set; }
 			public string? ExecutablePath { get; set; }
 			public string? RuntimePath { get; set; }
+			public IReadOnlyDictionary<string, string> RuntimeScriptPaths { get; set; } = new Dictionary<string, string>();
 			public Exception? UpdateCheckError { get; set; }
+			public Func<ExternalToolObservation, CancellationToken, Task<ExternalToolObservation>>? UpdateCheck { get; set; }
 			public Action? OnRevalidate { get; set; }
 			public TaskCompletionSource Prepared { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			public TaskCompletionSource? ReleasePreparation { get; set; }
+			public TaskCompletionSource? ObservationStarted { get; set; }
+			public TaskCompletionSource? ReleaseObservation { get; set; }
+			public TaskCompletionSource? ExecutionStarted { get; set; }
+			public TaskCompletionSource? ReleaseExecution { get; set; }
 			public bool IsAvailable(string adapterId, string platform) => true;
 			public bool SupportsUpdates(string adapterId, string platform) => true;
-			public Task<ExternalToolObservation> ObserveAsync(ToolOwnedToolDescriptor descriptor, CancellationToken cancellationToken)
-				=> Task.FromResult(Observation ?? new ExternalToolObservation(ExternalToolPresence.Present, ExecutablePath, Version: Installed,
+			public async Task<ExternalToolObservation> ObserveAsync(ToolOwnedToolDescriptor descriptor, CancellationToken cancellationToken)
+			{
+				TaskCompletionSource? release = ReleaseObservation;
+				ObservationStarted?.TrySetResult();
+				if (release != null)
+				{
+					await release.Task.WaitAsync(cancellationToken);
+				}
+				return Observation ?? new ExternalToolObservation(ExternalToolPresence.Present, ExecutablePath, Version: Installed,
 					LastSuccessfulObservation: DateTimeOffset.UtcNow, LastConfirmedPresence: ExternalToolPresence.Present)
 				{
 					LatestVersion = Latest,
 					LastSuccessfulUpdateCheck = DateTimeOffset.UtcNow,
-					Installations = new[] { new ExternalHostInstallation("selected", ExecutablePath ?? "fixture", "Official", Version: Installed, RuntimePath: RuntimePath) },
+					Installations = new[] { new ExternalHostInstallation("selected", ExecutablePath ?? "fixture", "Official", Version: Installed, RuntimePath: RuntimePath) { RuntimeScriptPaths = RuntimeScriptPaths } },
 					SelectedInstallationId = "selected",
-				});
+				};
+			}
 			public Task<ExternalHostInstallPlan> PrepareAsync(ToolOwnedToolDescriptor descriptor, string snapshotKey, CancellationToken cancellationToken)
 				=> Task.FromResult(Plan(descriptor, snapshotKey, false));
 			public Task<ExternalToolObservation> CheckForUpdatesAsync(ToolOwnedToolDescriptor descriptor, ExternalToolObservation observation, CancellationToken cancellationToken)
-				=> UpdateCheckError == null ? Task.FromResult(observation) : Task.FromException<ExternalToolObservation>(UpdateCheckError);
+				=> UpdateCheck?.Invoke(observation, cancellationToken)
+					?? (UpdateCheckError == null ? Task.FromResult(observation) : Task.FromException<ExternalToolObservation>(UpdateCheckError));
 			public async Task<ExternalHostInstallPlan> PrepareUpdateAsync(ToolOwnedToolDescriptor descriptor, string snapshotKey, CancellationToken cancellationToken)
 			{
 				Prepared.TrySetResult();
@@ -87,7 +104,7 @@ namespace UnrealToolbox.Tests
 				OnRevalidate?.Invoke();
 				return Task.CompletedTask;
 			}
-			public Task<ExternalHostInstallExecutionResult> ExecuteAsync(ExternalHostInstallPlan plan, Func<CapturedLaunch, CancellationToken, Task<int>> runInstaller, Action mutationStarted, CancellationToken cancellationToken)
+			public async Task<ExternalHostInstallExecutionResult> ExecuteAsync(ExternalHostInstallPlan plan, Func<CapturedLaunch, CancellationToken, Task<int>> runInstaller, Action mutationStarted, CancellationToken cancellationToken)
 			{
 				mutationStarted();
 				Executions++;
@@ -95,7 +112,12 @@ namespace UnrealToolbox.Tests
 				{
 					Installed = Latest;
 				}
-				return Task.FromResult(new ExternalHostInstallExecutionResult(AdvanceVersion ? 0 : 17, Message: AdvanceVersion ? null : FailureMessage));
+				ExecutionStarted?.TrySetResult();
+				if (ReleaseExecution != null)
+				{
+					await ReleaseExecution.Task.WaitAsync(cancellationToken);
+				}
+				return new ExternalHostInstallExecutionResult(AdvanceVersion ? 0 : 17, Message: AdvanceVersion ? null : FailureMessage);
 			}
 			public bool IsResultObserved(ExternalHostInstallPlan plan, ExternalToolObservation observation) => observation.Version == Latest;
 		}
@@ -134,6 +156,195 @@ namespace UnrealToolbox.Tests
 
 		static Task WaitForAutomaticAsync(ToolCatalog catalog)
 			=> Task.WhenAll(Assert.IsType<List<Task>>(typeof(ToolCatalog).GetField("_automaticHostUpdates", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(catalog)).ToArray()).WaitAsync(TimeSpan.FromSeconds(10));
+
+		[Theory]
+		[InlineData("1.0.0")]
+		[InlineData("2.0.0")]
+		public async Task ConcurrentUpdatePreparationUsesTheFreshSharedRelease(string previousLatest)
+		{
+			UpdateAdapter adapter = new UpdateAdapter { Latest = previousLatest };
+			await using ToolCatalog catalog = Catalog(adapter, new ToolUpdatesDeploySettings());
+			IToolCatalogItem item = await ApplyAsync(catalog);
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ObservationStarted = started;
+			adapter.ReleaseObservation = release;
+			adapter.Latest = "3.0.0";
+			Task<ExternalHostInstallPlan?> preparation = item.PrepareHostUpdateAsync(CancellationToken.None);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task refresh = item.RefreshStatusAsync(CancellationToken.None);
+				release.SetResult();
+				Assert.IsType<ExternalHostInstallPlan>(await preparation);
+				await refresh;
+				catalog.UpdateMainThread();
+				Assert.Equal("3.0.0", item.ToolOwned?.Observation.LatestVersion);
+				Assert.Equal(0, adapter.Executions);
+				Assert.True(Assert.IsType<ToolOwnedToolInfo>(item.ToolOwned).CanUpdate);
+				Assert.NotNull(await item.PrepareHostUpdateAsync(CancellationToken.None));
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ConcurrentPreInstallRefreshesDoNotDiscardFreshEvidence(bool isUpdate, bool alreadyInstalled)
+		{
+			UpdateAdapter adapter = new UpdateAdapter();
+			if (!alreadyInstalled)
+			{
+				adapter.Observation = new ExternalToolObservation(ExternalToolPresence.Absent, LastSuccessfulObservation: DateTimeOffset.UtcNow,
+					LastConfirmedPresence: ExternalToolPresence.Absent);
+			}
+			await using ToolCatalog catalog = Catalog(adapter, new ToolUpdatesDeploySettings());
+			IToolCatalogItem item = await ApplyAsync(catalog);
+			ExternalHostInstallPlan plan = Assert.IsType<ExternalHostInstallPlan>(isUpdate
+				? await item.PrepareHostUpdateAsync(CancellationToken.None) : await item.PrepareHostInstallAsync(CancellationToken.None));
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ObservationStarted = started;
+			adapter.ReleaseObservation = release;
+			TaskCompletionSource mutation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ExecutionStarted = mutation;
+			adapter.ReleaseExecution = finish;
+			Task<bool> installation = item.RequestHostInstallAsync(plan);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task refresh = item.RefreshStatusAsync(CancellationToken.None);
+				release.SetResult();
+				bool needsInstaller = isUpdate || !alreadyInstalled;
+				if (needsInstaller)
+				{
+					await mutation.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					adapter.Observation = null;
+					finish.SetResult();
+				}
+				Assert.True(await installation);
+				await refresh;
+				catalog.UpdateMainThread();
+				Assert.Equal(needsInstaller ? 1 : 0, adapter.Executions);
+				Assert.Equal(ExternalToolOperationStatus.Completed, item.ToolOwned?.Operation?.Status);
+			}
+			finally
+			{
+				release.TrySetResult();
+				finish.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task GatewayUnknownEvidenceExceptionSurvivesAConcurrentPreInstallRefresh()
+		{
+			UpdateAdapter adapter = new UpdateAdapter { Observation = new ExternalToolObservation(Error: "Gateway status is unknown.") };
+			await using ToolCatalog catalog = Catalog(adapter, new ToolUpdatesDeploySettings());
+			IToolCatalogItem item = await ApplyAsync(catalog, _gatewayDescriptor);
+			ExternalHostInstallPlan plan = Assert.IsType<ExternalHostInstallPlan>(await item.PrepareHostInstallAsync(CancellationToken.None));
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ObservationStarted = started;
+			adapter.ReleaseObservation = release;
+			Task<bool> installation = item.RequestHostInstallAsync(plan);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task refresh = item.RefreshStatusAsync(CancellationToken.None);
+				release.SetResult();
+				Assert.False(await installation);
+				await refresh;
+				catalog.UpdateMainThread();
+				Assert.Equal(1, adapter.Executions);
+				Assert.Equal(ExternalToolOperationStatus.Unknown, item.ToolOwned?.Operation?.Status);
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task GatewayAdoptsAUsableInstallationSharedWithAConcurrentRefresh()
+		{
+			UpdateAdapter adapter = new UpdateAdapter { Observation = new ExternalToolObservation(Error: "Gateway status is unknown.") };
+			await using ToolCatalog catalog = Catalog(adapter, new ToolUpdatesDeploySettings());
+			IToolCatalogItem item = await ApplyAsync(catalog, _gatewayDescriptor);
+			ExternalHostInstallPlan plan = Assert.IsType<ExternalHostInstallPlan>(await item.PrepareHostInstallAsync(CancellationToken.None));
+			TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ObservationStarted = started;
+			adapter.ReleaseObservation = release;
+			Task<bool> installation = item.RequestHostInstallAsync(plan);
+			try
+			{
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				adapter.ObservationStarted = null;
+				adapter.ReleaseObservation = null;
+				adapter.Observation = null;
+				Task refresh = item.RefreshStatusAsync(CancellationToken.None);
+				Assert.False(refresh.IsCompleted);
+				Assert.False(installation.IsCompleted);
+				release.SetResult();
+				await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+				catalog.UpdateMainThread();
+				Assert.True(await installation.WaitAsync(TimeSpan.FromSeconds(5)));
+				catalog.UpdateMainThread();
+				Assert.Equal(ExternalToolPresence.Present, item.ToolOwned?.Observation.Presence);
+				Assert.Equal(0, adapter.Executions);
+				Assert.Equal(ExternalToolOperationStatus.Completed, item.ToolOwned?.Operation?.Status);
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+		}
+
+		[Fact]
+		public async Task ConcurrentPostInstallRefreshesShareFreshVerification()
+		{
+			UpdateAdapter adapter = new UpdateAdapter();
+			await using ToolCatalog catalog = Catalog(adapter, new ToolUpdatesDeploySettings());
+			IToolCatalogItem item = await ApplyAsync(catalog);
+			ExternalHostInstallPlan plan = Assert.IsType<ExternalHostInstallPlan>(await item.PrepareHostUpdateAsync(CancellationToken.None));
+			TaskCompletionSource executionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExecution = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource observationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseObservation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			adapter.ExecutionStarted = executionStarted;
+			adapter.ReleaseExecution = releaseExecution;
+			Task<bool> installation = item.RequestHostInstallAsync(plan);
+			try
+			{
+				await executionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await item.RefreshStatusAsync(CancellationToken.None);
+				catalog.UpdateMainThread();
+				Assert.Equal(adapter.Latest, item.ToolOwned?.Observation.Version);
+				adapter.ObservationStarted = observationStarted;
+				adapter.ReleaseObservation = releaseObservation;
+				releaseExecution.SetResult();
+				await observationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task refresh = item.RefreshStatusAsync(CancellationToken.None);
+				releaseObservation.SetResult();
+				Assert.True(await installation);
+				await refresh;
+				catalog.UpdateMainThread();
+				Assert.Equal(1, adapter.Executions);
+				ExternalToolOperation operation = Assert.IsType<ExternalToolOperation>(item.ToolOwned?.Operation);
+				Assert.Equal(ExternalToolOperationStatus.Completed, operation.Status);
+				Assert.Contains("freshly verified", operation.Message, StringComparison.OrdinalIgnoreCase);
+			}
+			finally
+			{
+				releaseExecution.TrySetResult();
+				releaseObservation.TrySetResult();
+			}
+		}
 
 		[Theory]
 		[InlineData("preparation")]
@@ -544,7 +755,7 @@ namespace UnrealToolbox.Tests
 			await WaitForAutomaticAsync(catalog);
 			catalog.UpdateMainThread();
 			Assert.Equal(0, adapter.Executions);
-			Assert.Equal(ExternalToolOperationStatus.Failed, item.ToolOwned?.Operation?.Status);
+			Assert.Equal(ExternalToolOperationStatus.Deferred, item.ToolOwned?.Operation?.Status);
 			Assert.Null(item.ToolOwned?.Operation?.UpdateTarget);
 			running = false;
 			adapter.OnRevalidate = null;

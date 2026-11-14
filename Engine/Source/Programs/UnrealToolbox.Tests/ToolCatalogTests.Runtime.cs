@@ -15,6 +15,30 @@ namespace UnrealToolbox.Tests
 {
 	public partial class ToolCatalogTests
 	{
+		[Theory]
+		[InlineData("named", true)]
+		[InlineData("terminal", false)]
+		[InlineData("multiple", false)]
+		[InlineData("workspace", false)]
+		public async Task ValidManagedRunProfilesPreserveRuntimePolling(string profile, bool identifiable)
+		{
+			await using ToolCatalog catalog = CreateExternalCatalog(runtimeProbe: (paths, _) => paths.ToDictionary(path => path, _ => ToolRuntimeStatus.NotRunning));
+			ToolCommand leaf = new ToolCommand { Name = "Selected profile", FileName = "Tool.exe", LaunchHelper = profile == "terminal" ? "terminal" : null, WorkspaceTool = profile == "workspace" };
+			ToolCommand command = profile == "multiple" ? new ToolCommand { Children = new List<ToolCommand> { leaf, new ToolCommand { Name = "Other profile", FileName = "Other.exe" } } } : leaf;
+			CurrentToolDeploymentInfo current = MakeCurrent(config: new ToolConfig { RunCommand = command });
+			File.WriteAllText(Path.Combine(Assert.IsType<DirectoryReference>(current.Dir).FullName, "Tool.exe"), "application fixture");
+			ApplyAndFlush(catalog, MakeTool(new ToolId("runtime-profiles"), "Runtime profiles", current: current));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			catalog.RefreshRuntimeStatuses();
+			catalog.UpdateMainThread();
+			Assert.Equal(identifiable ? ToolRuntimeStatus.NotRunning : ToolRuntimeStatus.Unknown, item.RuntimeStatus);
+			leaf.Name = "Changed profile";
+			Assert.Equal(ToolRuntimeStatus.Unknown, item.RuntimeStatus);
+			catalog.RefreshRuntimeStatuses();
+			catalog.UpdateMainThread();
+			Assert.Equal(identifiable ? ToolRuntimeStatus.NotRunning : ToolRuntimeStatus.Unknown, item.RuntimeStatus);
+		}
+
 		[Fact]
 		public async Task RuntimeStatusChangesDoNotChangeExternalInstallationEvidence()
 		{
@@ -156,6 +180,44 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, scans);
 			Assert.Equal(ToolRuntimeStatus.Running, external.RuntimeStatus);
 			Assert.All(((IToolCatalog)catalog).Items.Where(item => item.ToolOwned == null), item => Assert.Equal(ToolRuntimeStatus.NotRunning, item.RuntimeStatus));
+		}
+
+		[Fact]
+		public async Task ManagedRuntimeScanRejectsAnExecutableResolvedBeforeItsEnvironmentChanged()
+		{
+			string variable = "TOOLBOX_RUNTIME_FIXTURE_" + Guid.NewGuid().ToString("N");
+			CurrentToolDeploymentInfo current = MakeCurrent(config: new ToolConfig { RunCommand = new ToolCommand { FileName = "%" + variable + "%" } });
+			DirectoryReference directory = Assert.IsType<DirectoryReference>(current.Dir);
+			string first = Path.Combine(directory.FullName, "FirstManaged.exe");
+			string second = Path.Combine(directory.FullName, "SecondManaged.exe");
+			File.WriteAllText(first, "first fixture");
+			File.WriteAllText(second, "second fixture");
+			Environment.SetEnvironmentVariable(variable, first);
+			try
+			{
+				List<string[]> scannedPaths = new List<string[]>();
+				await using ToolCatalog catalog = CreateExternalCatalog(runtimeProbe: (paths, _) =>
+				{
+					scannedPaths.Add(paths.ToArray());
+					Environment.SetEnvironmentVariable(variable, second);
+					return paths.ToDictionary(path => path, _ => ToolRuntimeStatus.Running);
+				});
+				ApplyAndFlush(catalog, MakeTool(new ToolId("runtime-environment"), "Runtime environment", current: current));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				catalog.RefreshRuntimeStatuses();
+				catalog.UpdateMainThread();
+				Assert.Equal(first, Assert.Single(Assert.Single(scannedPaths)));
+				Assert.Equal(ToolRuntimeStatus.Unknown, item.RuntimeStatus);
+				catalog.RefreshRuntimeStatuses();
+				catalog.UpdateMainThread();
+				Assert.Equal(2, scannedPaths.Count);
+				Assert.Equal(second, Assert.Single(scannedPaths[1]));
+				Assert.Equal(ToolRuntimeStatus.Running, item.RuntimeStatus);
+			}
+			finally
+			{
+				Environment.SetEnvironmentVariable(variable, null);
+			}
 		}
 
 		[Fact]

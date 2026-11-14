@@ -250,6 +250,7 @@ namespace UnrealToolbox
 		async Task<(ToolCatalogRefreshSummary Summary, ToolCatalogRefreshResult Result)> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
 			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
+			Dictionary<(ToolSourceInfo? Source, ToolId Id), string> toolRefreshErrors = new Dictionary<(ToolSourceInfo? Source, ToolId Id), string>();
 			HashSet<ToolSourceInfo> prunableSources = new HashSet<ToolSourceInfo>();
 			HashSet<ToolSourceKind> prunableSourceKinds = new HashSet<ToolSourceKind>();
 			int successCount = 0;
@@ -261,6 +262,13 @@ namespace UnrealToolbox
 			foreach (MarketplacePollResult pollResult in pollResults)
 			{
 				marketplaceTools.AddRange(pollResult.Tools);
+				foreach (ToolMarketplaceException failure in pollResult.ToolFailures ?? Array.Empty<ToolMarketplaceException>())
+				{
+					if (failure.ToolId is ToolId toolId)
+					{
+						toolRefreshErrors[(pollResult.Source, toolId)] = failure.Message;
+					}
+				}
 				if (pollResult.Success)
 				{
 					successCount++;
@@ -286,7 +294,7 @@ namespace UnrealToolbox
 			// Cancellation runs asynchronously, so serialize pending MCP checks with automatic-update queueing.
 			lock (_lifecycleLockObject)
 			{
-				SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds, _refreshPassStartsAutomaticUpdates && !_mcpRefreshRequested);
+				SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds, _refreshPassStartsAutomaticUpdates && !_mcpRefreshRequested, toolRefreshErrors);
 			}
 			await RefreshExternalInstallationsAsync(cancellationToken);
 			lock (_lifecycleLockObject)
@@ -374,7 +382,7 @@ namespace UnrealToolbox
 				operation?.SetOutcome(refreshResult.ToString(), refreshResult == ToolCatalogRefreshResult.Success && isAuthoritative ? Sentry.SpanStatus.Ok : Sentry.SpanStatus.InternalError);
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative, tools);
 
-				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative, refreshResult);
+				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, isAuthoritative, refreshResult, partialFailures);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -542,7 +550,7 @@ namespace UnrealToolbox
 		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo> prunableSources)
 			=> SetMarketplaceTools(marketplaceTools, prunableSources, null);
 
-		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool startAutomaticUpdates = true)
+		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool startAutomaticUpdates = true, IReadOnlyDictionary<(ToolSourceInfo? Source, ToolId Id), string>? toolRefreshErrors = null)
 		{
 			lock (_workerThreadLockObject)
 			{
@@ -626,6 +634,8 @@ namespace UnrealToolbox
 					}
 
 					IReadOnlyList<ToolId>? depIds = tool.DependencyIds;
+					bool isPinned = false;
+					int pinOrder = 0;
 
 					if (newItems.TryGetValue(tool.Id, out Item? item))
 					{
@@ -642,9 +652,25 @@ namespace UnrealToolbox
 							&& (!item._state.SourceIdentityUnverified || item._state.MarketplaceSource.Kind != tool.Source.Kind)
 							&& !Equals(item._state.MarketplaceSource, tool.Source))
 						{
-							_logger.LogWarning("Ignoring marketplace tool {ToolId} from {Source} because the installed deployment belongs to {InstalledSource}", tool.Id, tool.Source, item._state.MarketplaceSource);
-							continue;
+							marketplaceToolIds.Remove(tool.Id);
+							if (item._state.MarketplaceSource.Kind == ToolSourceKind.UnrealGameSync)
+							{
+								// Authoritative UGS removal can release this ID before the selected offer is processed.
+								isPinned = item._state.IsPinned;
+								pinOrder = item._state.PinOrder;
+								PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSources, prunableSourceKinds, pruneInstalledUgs: true, onlyToolId: tool.Id);
+								newItems.TryGetValue(tool.Id, out item);
+							}
+							if (item != null)
+							{
+								_logger.LogWarning("Ignoring marketplace tool {ToolId} from {Source} because the installed deployment belongs to {InstalledSource}", tool.Id, tool.Source, item._state.MarketplaceSource);
+								continue;
+							}
+							marketplaceToolIds.Add(tool.Id);
 						}
+					}
+					if (item != null)
+					{
 						bool hasManagedState = item._state.Current != null || item._state.Pending != null
 							|| item._state.LatestMarketplace != null || item._state.MsiLifecycleIntent != null;
 						if ((item._state.ToolOwnedIntegration != null && (tool.ToolOwnedIntegration == null || !Equals(item._state.MarketplaceSource, tool.Source)))
@@ -706,13 +732,15 @@ namespace UnrealToolbox
 							&& (nextDescriptor.ContractVersion == 2
 								? previousDescriptor.ExternalInstallation?.AdapterId == nextDescriptor.ExternalInstallation?.AdapterId
 								: previousDescriptor.ExternalInstallation?.ExecutablePath == nextDescriptor.ExternalInstallation?.ExecutablePath);
+						ToolSourceInfo? marketplaceSource = tool.Source ?? (item._state.SourceIdentityUnverified ? null : item._state.MarketplaceSource);
 						item._state = item._state with
 						{
 							Name = tool.Name,
 							Description = tool.Description,
 							MsiProductId = msiProductId,
 							LatestMarketplace = latestDeployment,
-							MarketplaceSource = tool.Source ?? (item._state.SourceIdentityUnverified ? null : item._state.MarketplaceSource),
+							MarketplaceRefreshError = latestDeployment?.IsCached == false || !Equals(marketplaceSource, item._state.MarketplaceSource) ? null : item._state.MarketplaceRefreshError,
+							MarketplaceSource = marketplaceSource,
 							SourceIdentityUnverified = item._state.SourceIdentityUnverified && tool.Source == null,
 							DependencyNames = KeepIfEqual(item._state.DependencyNames, depNames),
 							DependencyIds = KeepIfEqual(item._state.DependencyIds, depIds),
@@ -740,7 +768,7 @@ namespace UnrealToolbox
 					}
 					else
 					{
-						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData, ToolOwnedIntegration: tool.ToolOwnedIntegration, ToolOwnedSourceAvailable: tool.ToolOwnedIntegration != null));
+						item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, tool.MsiProductId, null, null, latestDeployment, tool.Source, IsPinned: isPinned, PinOrder: pinOrder, DependencyNames: depNames, DependencyIds: depIds, MarketplaceIcon: tool.IconData, ToolOwnedIntegration: tool.ToolOwnedIntegration, ToolOwnedSourceAvailable: tool.ToolOwnedIntegration != null));
 						newItems[item.Id] = item;
 					}
 
@@ -778,29 +806,53 @@ namespace UnrealToolbox
 
 				_items = newItems;
 
-				// Unavailable locations require an explicit recheck so storage timeouts cannot stall refresh.
-				foreach (Item item in _items.Values)
+				ApplyRefreshErrorsAndStartAutomaticUpdates(toolRefreshErrors, startAutomaticUpdates);
+			}
+			PostMainThreadUpdate();
+		}
+
+		// Caller holds the worker lock because this writes item state and can queue update work.
+		void ApplyRefreshErrorsAndStartAutomaticUpdates(IReadOnlyDictionary<(ToolSourceInfo? Source, ToolId Id), string>? toolRefreshErrors, bool startAutomaticUpdates)
+		{
+			// Unavailable locations require an explicit recheck so storage timeouts cannot stall refresh.
+			foreach (Item item in _items.Values)
+			{
+				if (toolRefreshErrors != null)
 				{
-					if (startAutomaticUpdates && IsAutomaticUpdateEnabled(item) && item._state.Current != null && !item._state.LifecycleTransitionBlocked
-						&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
+					toolRefreshErrors.TryGetValue((item._state.MarketplaceSource, item.Id), out string? refreshError);
+					if (refreshError == null && item._state.SourceIdentityUnverified && item._state.MarketplaceSource is ToolSourceInfo unverifiedSource)
 					{
-						bool canAutomaticallyUpdate = item._state.IsManifestMsi
-							? _isWindows() && !item._state.CurrentMsiManualInstall
-							: !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId);
-						if (canAutomaticallyUpdate
-							&& item._state.LatestMarketplace != null
-							&& !item._state.LatestMarketplace.IsCached
-							&& item._state.LatestMarketplace.Id != item._state.Current.Id
-							&& item._state.RefusedDeploymentId != item._state.LatestMarketplace.Id
-							&& item._state.FailedDeploymentId != item._state.LatestMarketplace.Id
-							&& !HasObservedLatestVersion(item._state))
+						// Display a unique same-kind failure without claiming the legacy source identity is verified.
+						KeyValuePair<(ToolSourceInfo? Source, ToolId Id), string>[] sourceErrors = toolRefreshErrors
+							.Where(error => error.Key.Id == item.Id && error.Key.Source?.Kind == unverifiedSource.Kind).Take(2).ToArray();
+						if (sourceErrors.Length == 1)
 						{
-							UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);
+							refreshError = sourceErrors[0].Value;
 						}
+					}
+					if (refreshError != null)
+					{
+						item._state = item._state with { MarketplaceRefreshError = refreshError };
+					}
+				}
+				if (startAutomaticUpdates && IsAutomaticUpdateEnabled(item) && item._state.Current != null && !item._state.LifecycleTransitionBlocked
+					&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && String.IsNullOrWhiteSpace(item._state.MarketplaceRefreshError) && !IsMsiLifecycleBlocked(item._state))
+				{
+					bool canAutomaticallyUpdate = item._state.IsManifestMsi
+						? _isWindows() && !item._state.CurrentMsiManualInstall
+						: !item._state.Current.Config.ManualInstall && String.IsNullOrEmpty(item._state.MsiProductId);
+					if (canAutomaticallyUpdate
+						&& item._state.LatestMarketplace != null
+						&& !item._state.LatestMarketplace.IsCached
+						&& item._state.LatestMarketplace.Id != item._state.Current.Id
+						&& item._state.RefusedDeploymentId != item._state.LatestMarketplace.Id
+						&& item._state.FailedDeploymentId != item._state.LatestMarketplace.Id
+						&& !HasObservedLatestVersion(item._state))
+					{
+						UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);
 					}
 				}
 			}
-			PostMainThreadUpdate();
 		}
 
 		// Each poll returns new list and array instances, which compare by reference. Keeping the
@@ -855,7 +907,7 @@ namespace UnrealToolbox
 			};
 		}
 
-		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool pruneInstalledUgs = false)
+		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool pruneInstalledUgs = false, ToolId? onlyToolId = null)
 		{
 			if ((prunableSources == null || prunableSources.Count == 0)
 				&& (prunableSourceKinds == null || prunableSourceKinds.Count == 0))
@@ -866,6 +918,10 @@ namespace UnrealToolbox
 			bool changed = false;
 			foreach ((ToolId id, Item item) in items.ToArray())
 			{
+				if (onlyToolId is ToolId selectedId && id != selectedId)
+				{
+					continue;
+				}
 				ToolSourceInfo? source = item._state.MarketplaceSource;
 				bool sourceIsPrunable = source != null
 					&& ((prunableSources?.Contains(source) ?? false)
@@ -889,9 +945,10 @@ namespace UnrealToolbox
 						_unavailableToolIds.Remove(id);
 						changed = true;
 					}
-					else if (item._state.LatestMarketplace != null)
+					else if (item._state.LatestMarketplace != null || item._state.MarketplaceRefreshError != null)
 					{
-						item._state = item._state with { LatestMarketplace = null };
+						// The source no longer offers this tool, so an earlier failure to check its update no longer applies.
+						item._state = item._state with { LatestMarketplace = null, MarketplaceRefreshError = null };
 						changed = true;
 					}
 					else if (availabilityChanged)

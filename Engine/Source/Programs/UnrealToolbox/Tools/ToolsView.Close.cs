@@ -50,7 +50,7 @@ namespace UnrealToolbox
 					{
 						Title = "Unable to close " + item.Name,
 						Content = result.Error,
-						CloseButtonText = "Close",
+						CloseButtonText = "OK",
 					}, request.Token);
 				}
 				return result.Closed;

@@ -45,7 +45,12 @@ namespace UnrealToolbox
 					};
 				}
 				return new ToolLaunchContext(id, new ToolLaunchProfileId { ExternalIdentity = integration.ProfileIdentity },
-					new DirectoryReference(Path.GetDirectoryName(executable)!), descriptor, Path.GetFullPath(executable), applicationUserModelId);
+					new DirectoryReference(Path.GetDirectoryName(executable)!), descriptor, Path.GetFullPath(executable), applicationUserModelId)
+				{
+					CodexNpmPackageRoot = descriptor.ExternalInstallation?.AdapterId == "codex" && host is { Source: "npm", RuntimePath: null } ? host.PackagePath : null,
+					RuntimeExecutablePaths = host?.RuntimeExecutablePaths ?? Array.Empty<string>(),
+					RuntimeScriptPaths = GetInterpreterRuntimePaths(state),
+				};
 			}
 			return state.Current is { Dir: not null } current && String.IsNullOrWhiteSpace(state.LifecycleError)
 				? ToolLaunchContext.FromDeployment(id, current) : null;

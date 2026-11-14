@@ -28,7 +28,7 @@ namespace UnrealToolbox.Tests
 			Assert.Contains("com.apple.Terminal", launch.Arguments[1], StringComparison.Ordinal);
 			Assert.DoesNotContain("/tmp/unsafe", launch.Arguments[1], StringComparison.Ordinal);
 			Assert.Equal("--", launch.Arguments[2]);
-			Assert.Equal("cd '" + directory.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "' && exec '"
+			Assert.Equal("cd '" + directory.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "' && '"
 				+ executable.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "' '' 'literal '\"'\"' quote' '$(touch /tmp/unsafe)\nend tell' 'trailing\\'", launch.Arguments[3]);
 		}
 

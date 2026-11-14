@@ -22,7 +22,7 @@ namespace UnrealToolbox.Tests
 	public class ToolCatalogRefreshTests : IDisposable
 	{
 		readonly SynchronizationContext? _previousContext = SynchronizationContext.Current;
-		readonly DirectoryReference _root = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogRefreshTests), Guid.NewGuid().ToString("N")));
+		readonly DirectoryReference _root = new DirectoryReference(Path.Combine(TestDirectories.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolCatalogRefreshTests), Guid.NewGuid().ToString("N")));
 
 		public ToolCatalogRefreshTests()
 		{
@@ -65,7 +65,7 @@ namespace UnrealToolbox.Tests
 
 		sealed class RecoveryMarketplace : IToolMarketplace, IToolMarketplaceSource, IToolMarketplaceRefreshState
 		{
-			public ToolSourceInfo Source { get; } = new ToolSourceInfo(ToolSourceKind.External, "Recovery test");
+			public ToolSourceInfo Source { get; set; } = new ToolSourceInfo(ToolSourceKind.External, "Recovery test");
 			public bool IsConfigured => true;
 			public bool LastRefreshWasAuthoritative { get; set; } = true;
 			public IReadOnlyList<ToolMarketplaceException> LastRefreshPartialFailures { get; set; } = Array.Empty<ToolMarketplaceException>();
@@ -135,7 +135,8 @@ namespace UnrealToolbox.Tests
 			};
 			MarketplaceTool launchIt = new MarketplaceTool(new ToolId("launchit"), "LaunchIt", "", null, live, marketplace.Source);
 			MarketplaceTool coordinator = new MarketplaceTool(new ToolId("coordinator"), "Coordinator", "", null, live, marketplace.Source);
-			marketplace.Tools = new[] { launchIt, coordinator };
+			MarketplaceTool unrelated = coordinator with { Id = new ToolId("unrelated"), LatestDeployment = live with { IsCached = true } };
+			marketplace.Tools = new[] { launchIt, coordinator, unrelated };
 			await using ToolCatalog catalog = CreateCatalog(sentry.Sentry, marketplace);
 			catalog.AutoUpdate = false;
 			catalog.Start();
@@ -143,15 +144,304 @@ namespace UnrealToolbox.Tests
 
 			marketplace.Tools = new[] { launchIt };
 			marketplace.LastRefreshWasAuthoritative = false;
-			marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage) };
+			marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage, coordinator.Id) };
 			Assert.Equal(ToolCatalogRefreshResult.Failed,
 				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
 
 			Assert.Equal(recoveryMessage, ((IToolCatalog)catalog).RefreshError);
-			Assert.Contains(((IToolCatalog)catalog).Items, item => item.Id == coordinator.Id);
+			IToolCatalogItem blocked = Assert.Single(((IToolCatalog)catalog).Items, item => item.Id == coordinator.Id);
+			Assert.Equal(recoveryMessage, blocked.MarketplaceRefreshError);
+			Assert.False(blocked.IsInstallReady);
+			Assert.True(Assert.Single(((IToolCatalog)catalog).Items, item => item.Id == launchIt.Id).IsInstallReady);
+			Assert.Null(Assert.Single(((IToolCatalog)catalog).Items, item => item.Id == unrelated.Id).MarketplaceRefreshError);
+			Assert.DoesNotContain(recoveryMessage, File.ReadAllText(FileReference.Combine(_root, "Tools.json").FullName), StringComparison.Ordinal);
+
+			marketplace.Tools = new[] { launchIt, coordinator, unrelated };
+			marketplace.LastRefreshWasAuthoritative = true;
+			marketplace.LastRefreshPartialFailures = Array.Empty<ToolMarketplaceException>();
+			Assert.Equal(ToolCatalogRefreshResult.Success,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Null(blocked.MarketplaceRefreshError);
+			Assert.True(blocked.IsInstallReady);
 			await catalog.StopAsync(CancellationToken.None);
 			await sentry.FlushAsync();
 			Assert.Single(sentry.Transport.Events);
+		}
+
+		[Fact]
+		public async Task ApplicationUpdateCannotUseARetainedDeploymentUntilVerificationRecovers()
+		{
+			const string recoveryMessage = "Verification needs recovery.";
+			ToolId toolId = new ToolId("application-update-recovery");
+			ToolDeploymentId currentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
+			RecoveryMarketplace marketplace = new RecoveryMarketplace { Source = new ToolSourceInfo(ToolSourceKind.Horde, "Update repair test") };
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("An unavailable update must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(toolId, "Update repair test", "", null, latest, marketplace.Source);
+			marketplace.Tools = new[] { tool };
+			DirectoryReference currentDir = ManagedToolStorage.GetDeploymentDirectory(Path.Combine(_root.FullName, "Tools"), toolId, currentId);
+			DirectoryReference.CreateDirectory(currentDir);
+			FileReference.WriteAllText(FileReference.Combine(currentDir, "Toolbox.json"), "{}");
+			FileReference.WriteAllText(FileReference.Combine(_root, "Tools.json"), JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[] { new { id = toolId.ToString(), name = tool.Name, description = "", current = new { id = currentId.ToString(), version = "1.0" },
+					sourceKind = ToolSourceKind.Horde, sourceDetail = "Update repair test" } },
+			}));
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(ToolCatalogRefreshResult.Success,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.True(catalog.HandleToolUpdate(new ToolUpdateRequest("status", toolId.ToString())).UpdateAvailable);
+
+			marketplace.Tools = Array.Empty<MarketplaceTool>();
+			marketplace.LastRefreshWasAuthoritative = false;
+			marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage, toolId) };
+			Assert.Equal(ToolCatalogRefreshResult.Failed,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(currentId, item.Current?.Id);
+			Assert.Equal(latest.Id, item.Latest?.Id);
+			Assert.Equal(recoveryMessage, item.MarketplaceRefreshError);
+			ToolUpdateResponse blocked = catalog.HandleToolUpdate(new ToolUpdateRequest("status", toolId.ToString()));
+			Assert.False(blocked.Ok);
+			Assert.Equal("unavailable", blocked.State);
+			Assert.Equal(recoveryMessage, blocked.Message);
+			Assert.Equal(recoveryMessage, blocked.InstallBlockReason);
+			Assert.False(blocked.UpdateAvailable);
+			ToolUpdateResponse rejected = catalog.HandleToolUpdate(new ToolUpdateRequest("update", toolId.ToString(), latest.Id.ToString(), new[] { 1234 }),
+				_ => throw new InvalidOperationException("Verification must be checked before capturing application processes."));
+			Assert.False(rejected.Ok);
+			Assert.Equal("unavailable", rejected.State);
+			Assert.Null(item.Pending);
+
+			marketplace.Tools = new[] { tool };
+			marketplace.LastRefreshWasAuthoritative = true;
+			marketplace.LastRefreshPartialFailures = Array.Empty<ToolMarketplaceException>();
+			Assert.Equal(ToolCatalogRefreshResult.Success,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Null(item.MarketplaceRefreshError);
+			Assert.True(catalog.HandleToolUpdate(new ToolUpdateRequest("status", toolId.ToString())).UpdateAvailable);
+		}
+
+		[Fact]
+		public async Task PerToolRefreshErrorCannotAffectAnotherSourceWithTheSameId()
+		{
+			RecoveryMarketplace marketplace = new RecoveryMarketplace
+			{
+				LastRefreshWasAuthoritative = false,
+				LastRefreshPartialFailures = new[] { new ToolMarketplaceException("Other source needs recovery.", new ToolId("same-id")) },
+			};
+			MarketplaceToolDeployment live = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000003")), "1.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A refresh must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(new ToolId("same-id"), "Other tool", "", null, live, new ToolSourceInfo(ToolSourceKind.Horde, "Other"));
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.AutoUpdate = false;
+			catalog.SetMarketplaceTools(new[] { tool });
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Null(item.MarketplaceRefreshError);
+			Assert.True(item.IsInstallReady);
+		}
+
+		[Fact]
+		public async Task AuthoritativeRemovalClearsVerificationErrorWhenAnotherSourceOffersTheInstalledId()
+		{
+			ToolId toolId = new ToolId("same-id");
+			RecoveryMarketplace owner = new RecoveryMarketplace { LastRefreshWasAuthoritative = false,
+				LastRefreshPartialFailures = new[] { new ToolMarketplaceException("Owner verification failed.", toolId) } };
+			TestMarketplace other = new TestMarketplace();
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(ToolDeploymentId.Parse("000000000000000000000001"), "1.0", null, new ToolConfig());
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(ToolDeploymentId.Parse("000000000000000000000002"), "2.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A refresh must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(toolId, "Installed owner tool", "", null, latest, owner.Source, current);
+			await using ToolCatalog catalog = CreateCatalog(owner, other);
+			catalog.AutoUpdate = false;
+			catalog.SetMarketplaceTools(new[] { tool });
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal("Owner verification failed.", item.MarketplaceRefreshError);
+
+			owner.LastRefreshPartialFailures = Array.Empty<ToolMarketplaceException>();
+			owner.LastRefreshWasAuthoritative = true;
+			other.Poll = (_, _) => Task.FromResult<IReadOnlyList<MarketplaceTool>>(new[] { tool with { Source = new ToolSourceInfo(ToolSourceKind.Horde, "Other"), CurrentDeployment = null } });
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(owner.Source, item.Source);
+			Assert.Equal(current.Id, item.Current?.Id);
+			Assert.Null(item.Latest);
+			Assert.Null(item.MarketplaceRefreshError);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AuthoritativeUgsRemovalDiscoversTheSelectedAlternateOfferInTheSameRefresh(bool authoritative)
+		{
+			ToolId toolId = new ToolId("same-id");
+			RecoveryMarketplace owner = new RecoveryMarketplace
+			{
+				Source = new ToolSourceInfo(ToolSourceKind.UnrealGameSync, "UnrealGameSync"),
+			};
+			TestMarketplace alternate = new TestMarketplace();
+			CurrentToolDeploymentInfo installed = new CurrentToolDeploymentInfo(ToolDeploymentId.Parse("000000000000000000000001"), "1.0", null, new ToolConfig());
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(ToolDeploymentId.Parse("000000000000000000000002"), "2.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A catalog refresh must not download a package."),
+			};
+			MarketplaceTool ownerTool = new MarketplaceTool(toolId, "UGS owner", "", null, latest, owner.Source, installed);
+			owner.Tools = new[] { ownerTool };
+			await using ToolCatalog catalog = CreateCatalog(owner, alternate);
+			catalog.AutoUpdate = false;
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(installed.Id, Assert.Single(((IToolCatalog)catalog).Items).Current?.Id);
+			catalog.SetPinned(toolId, true);
+			catalog.UpdateMainThread();
+			int pinOrder = Assert.Single(((IToolCatalog)catalog).Items).PinOrder;
+			Assert.True(pinOrder > 0);
+
+			ToolSourceInfo alternateSource = new ToolSourceInfo(ToolSourceKind.Horde, "Alternate");
+			owner.Tools = Array.Empty<MarketplaceTool>();
+			owner.LastRefreshWasAuthoritative = authoritative;
+			alternate.Poll = (_, _) => Task.FromResult<IReadOnlyList<MarketplaceTool>>(new[] { ownerTool with
+			{
+				Name = "Alternate offer",
+				Source = alternateSource,
+				CurrentDeployment = null,
+			} });
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(authoritative ? alternateSource : owner.Source, item.Source);
+			if (authoritative)
+			{
+				Assert.Null(item.Current);
+			}
+			else
+			{
+				Assert.Equal(installed.Id, item.Current?.Id);
+			}
+			Assert.Equal(latest.Id, item.Latest?.Id);
+			Assert.Equal(authoritative ? "Alternate offer" : ownerTool.Name, item.Name);
+			Assert.True(item.IsPinned);
+			Assert.Equal(pinOrder, item.PinOrder);
+			await catalog.DisposeAsync();
+			using JsonDocument saved = JsonDocument.Parse(File.ReadAllText(FileReference.Combine(_root, "Tools.json").FullName));
+			JsonElement savedItem = Assert.Single(saved.RootElement.GetProperty("items").EnumerateArray());
+			Assert.True(savedItem.GetProperty("isPinned").GetBoolean());
+			Assert.Equal(pinOrder, savedItem.GetProperty("pinOrder").GetInt32());
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerificationFailureClearsWhenACachedOfferChangesSource(bool hasCachedDeployment)
+		{
+			ToolId toolId = new ToolId("same-id");
+			RecoveryMarketplace original = new RecoveryMarketplace { LastRefreshWasAuthoritative = false,
+				LastRefreshPartialFailures = new[] { new ToolMarketplaceException("Original source needs recovery.", toolId) } };
+			TestMarketplace replacement = new TestMarketplace();
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(ToolDeploymentId.Parse("000000000000000000000002"), "2.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A catalog refresh must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(toolId, "Original tool", "", null, latest, original.Source);
+			await using ToolCatalog catalog = CreateCatalog(original, replacement);
+			catalog.AutoUpdate = false;
+			catalog.SetMarketplaceTools(new[] { tool });
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal("Original source needs recovery.", item.MarketplaceRefreshError);
+
+			ToolSourceInfo replacementSource = new ToolSourceInfo(ToolSourceKind.Horde, "Replacement");
+			replacement.Poll = (_, _) => Task.FromResult<IReadOnlyList<MarketplaceTool>>(new[] { tool with
+			{
+				Source = replacementSource,
+				LatestDeployment = hasCachedDeployment ? latest with { IsCached = true } : null,
+			} });
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(replacementSource, item.Source);
+			Assert.Null(item.MarketplaceRefreshError);
+			Assert.False(item.IsInstallReady);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyVerificationFailureRequiresOneMatchingSource(bool ambiguous)
+		{
+			const string message = "Verification needs recovery. Contact Toolbox support with the logs.";
+			ToolId toolId = new ToolId("legacy-tool");
+			DirectoryReference.CreateDirectory(_root);
+			FileReference.WriteAllText(FileReference.Combine(_root, "Tools.json"), JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[] { new { id = toolId.ToString(), name = "Legacy tool", description = "", sourceKind = ToolSourceKind.External, sourceDetail = "", isPinned = true } },
+			}));
+			RecoveryMarketplace first = new RecoveryMarketplace { LastRefreshWasAuthoritative = false,
+				LastRefreshPartialFailures = new[] { new ToolMarketplaceException(message, toolId) } };
+			RecoveryMarketplace second = new RecoveryMarketplace { Source = new ToolSourceInfo(ToolSourceKind.External, "Another source"), LastRefreshWasAuthoritative = false,
+				LastRefreshPartialFailures = ambiguous ? new[] { new ToolMarketplaceException("Another source failed.", toolId) } : Array.Empty<ToolMarketplaceException>() };
+			await using ToolCatalog catalog = CreateCatalog(first, second);
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			catalog.UpdateMainThread();
+
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(ambiguous ? null : message, item.MarketplaceRefreshError);
+			Assert.Equal(new ToolSourceInfo(ToolSourceKind.External, String.Empty), item.Source);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task PerToolRefreshErrorRequiresFreshMetadataToClear(bool sourceThrows)
+		{
+			const string recoveryMessage = "Verification needs recovery. Contact Toolbox support with the logs.";
+			RecoveryMarketplace marketplace = new RecoveryMarketplace { LastRefreshWasAuthoritative = false };
+			MarketplaceToolDeployment live = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000003")), "1.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A refresh must not download a package."),
+			};
+			MarketplaceTool tool = new MarketplaceTool(new ToolId("recovery-test"), "Recovery test", "", null, live, marketplace.Source);
+			marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage, tool.Id) };
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
+			catalog.AutoUpdate = false;
+			catalog.SetMarketplaceTools(new[] { tool });
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(recoveryMessage, item.MarketplaceRefreshError);
+
+			marketplace.LastRefreshPartialFailures = Array.Empty<ToolMarketplaceException>();
+			marketplace.Error = sourceThrows ? new IOException("Source unavailable.") : null;
+			marketplace.Tools = new[] { tool with { LatestDeployment = live with { IsCached = true } } };
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(recoveryMessage, item.MarketplaceRefreshError);
+			Assert.False(item.IsInstallReady);
+
+			marketplace.Error = null;
+			marketplace.Tools = new[] { tool };
+			marketplace.LastRefreshWasAuthoritative = true;
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Null(item.MarketplaceRefreshError);
+			Assert.True(item.IsInstallReady);
 		}
 
 		[Fact]

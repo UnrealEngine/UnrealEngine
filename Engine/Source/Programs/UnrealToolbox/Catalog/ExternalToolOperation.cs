@@ -30,6 +30,8 @@ namespace UnrealToolbox
 		Failed,
 		/// <summary>The owner may still be working. No automatic retry is permitted.</summary>
 		Unknown,
+		/// <summary>The automatic update was postponed before any installer mutation.</summary>
+		Deferred,
 	}
 
 	/// <summary>Durable intent and outcome. A process identifier is deliberately not persisted.</summary>

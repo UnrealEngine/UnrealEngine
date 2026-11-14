@@ -38,6 +38,9 @@ namespace UnrealToolbox
 		/// <summary>Whether the latest release is retained metadata rather than a live source result.</summary>
 		bool IsLatestCached => false;
 
+		/// <summary>A user-safe error from the last check of this tool's marketplace metadata.</summary>
+		string? MarketplaceRefreshError => null;
+
 		/// <summary>Whether a package-owned installation must complete or recover before other operations.</summary>
 		bool IsInstallHandoffPending => false;
 
@@ -60,7 +63,7 @@ namespace UnrealToolbox
 		/// <summary>The confirmed preference, or null to follow Toolbox settings.</summary>
 		bool? AutoUpdateOverride => null;
 
-		/// <summary>Why deployment policy suspends automatic updates without changing the saved choice.</summary>
+		/// <summary>Why automatic updates are suspended without changing the saved choice.</summary>
 		string? AutoUpdatePolicyReason => null;
 
 		/// <summary>
@@ -179,6 +182,9 @@ namespace UnrealToolbox
 		/// Source provenance information for this tool, if known
 		/// </summary>
 		ToolSourceInfo? Source { get; }
+
+		/// <summary>Whether the retained source identity has not been verified by its marketplace.</summary>
+		bool SourceIdentityUnverified => false;
 
 		/// <summary>
 		/// Optional marketplace-supplied icon data for display before installation.

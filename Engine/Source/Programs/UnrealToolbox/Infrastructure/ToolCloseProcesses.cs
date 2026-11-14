@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using EpicGames.Core;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
@@ -53,9 +53,10 @@ namespace UnrealToolbox
 					{
 						continue;
 					}
-					string? executable = OperatingSystem.IsWindows() ? ProcessUtils.GetProcessImageName(identity.Id) : process.MainModule?.FileName;
+					string? executable = ToolProcessSnapshot.ReadExecutablePath(process);
 					if (process.StartTime.ToUniversalTime() != identity.StartedUtc
-						|| executable == null || !ToolProcessSnapshot.PathComparer.Equals(Path.GetFullPath(executable), Path.GetFullPath(identity.ExecutablePath)))
+						|| executable == null || !String.Equals(Path.GetFullPath(executable), Path.GetFullPath(identity.ExecutablePath), StringComparison.Ordinal)
+							&& !String.Equals(ToolProcessSnapshot.ResolveExecutablePath(executable), ToolProcessSnapshot.ResolveExecutablePath(identity.ExecutablePath), StringComparison.Ordinal))
 					{
 						throw new InvalidOperationException("The application's process changed. Try Close again.");
 					}
@@ -75,7 +76,9 @@ namespace UnrealToolbox
 			cancellationToken.ThrowIfCancellationRequested();
 			bool requested = false;
 			ToolCloseReason reason = ToolCloseReason.RequestFailed;
+			ConcurrentBag<Process> terminalRequests = new ConcurrentBag<Process>();
 			using (CancellationTokenSource graceful = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+			using (CancellationTokenSource exiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 			{
 				graceful.CancelAfter(gracePeriod ?? GracePeriod);
 				try
@@ -87,27 +90,48 @@ namespace UnrealToolbox
 					}
 					else
 					{
-						bool anyWindow = false;
-						foreach (Process process in _processes)
+						reason = ToolCloseReason.WindowUnavailable;
+						(bool Attempted, bool HasWindow)[] requests = await Task.WhenAll(_processes.Select(async process =>
 						{
 							cancellationToken.ThrowIfCancellationRequested();
-							if (!process.HasExited)
+							bool attempted = false;
+							bool hasWindow = false;
+							try
 							{
-								anyWindow |= process.MainWindowHandle != IntPtr.Zero;
-								bool attempted = process.CloseMainWindow();
-								logger.LogInformation("Application close request for process {ProcessId}, attempted {Attempted}", process.Id, attempted);
-								requested |= attempted;
+								if (!process.HasExited)
+								{
+									TerminalCloseProtocol.RequestResult terminal = await TerminalCloseProtocol.TryRequestWithResultAsync(process, false, cancellationToken).ConfigureAwait(false);
+									attempted = terminal == TerminalCloseProtocol.RequestResult.Accepted;
+									if (terminal != TerminalCloseProtocol.RequestResult.Unavailable)
+									{
+										terminalRequests.Add(process);
+									}
+									process.Refresh();
+									if (OperatingSystem.IsWindows() && !process.HasExited && (!attempted || process.MainWindowHandle != IntPtr.Zero))
+									{
+										hasWindow = process.MainWindowHandle != IntPtr.Zero;
+									attempted |= process.CloseMainWindow();
+									}
+									logger.LogInformation("Application close request for process {ProcessId}, attempted {Attempted}", process.Id, attempted);
+								}
 							}
-						}
-						reason = anyWindow ? ToolCloseReason.RequestFailed : ToolCloseReason.WindowUnavailable;
+							catch (Exception exception) when (exception is not OperationCanceledException)
+							{
+								logger.LogWarning(exception, "Application close request failed for process {ProcessId}", process.Id);
+							}
+							return (Attempted: attempted, HasWindow: hasWindow);
+						})).ConfigureAwait(false);
+						requested = requests.Any(request => request.Attempted);
+						reason = requests.Any(request => request.HasWindow) ? ToolCloseReason.RequestFailed : ToolCloseReason.WindowUnavailable;
 					}
 					if (requested)
 					{
 						reason = ToolCloseReason.StillRunning;
-						await WaitAsync(graceful.Token).ConfigureAwait(false);
+						exiting.CancelAfter(gracePeriod ?? GracePeriod);
+						await WaitAsync(exiting.Token).ConfigureAwait(false);
 					}
 				}
-				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && graceful.IsCancellationRequested)
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && (graceful.IsCancellationRequested || exiting.IsCancellationRequested))
 				{
 					logger.LogInformation("Application close request exceeded its grace period");
 				}
@@ -120,6 +144,32 @@ namespace UnrealToolbox
 			if (_processes.All(process => process.HasExited))
 			{
 				return new ToolCloseResult(true);
+			}
+			if (requestClose == null && !terminalRequests.IsEmpty)
+			{
+				if (!await validateForceClose(cancellationToken).ConfigureAwait(false))
+				{
+					return new ToolCloseResult(false, "The application changed. Try Close again.");
+				}
+				// EOF gets the full exit grace before a terminal requests its declared interrupt fallback.
+				using CancellationTokenSource interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				try
+				{
+					bool[] accepted = await Task.WhenAll(terminalRequests.Where(process => !process.HasExited)
+						.Select(process => TerminalCloseProtocol.TryRequestAsync(process, true, cancellationToken))).ConfigureAwait(false);
+					if (accepted.Any(value => value))
+					{
+						interrupt.CancelAfter(gracePeriod ?? GracePeriod);
+						await WaitAsync(interrupt.Token).ConfigureAwait(false);
+					}
+				}
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+				{
+				}
+				if (_processes.All(process => process.HasExited))
+				{
+					return new ToolCloseResult(true);
+				}
 			}
 			logger.LogInformation("Application remains running, requesting Force Close approval with reason {Reason}", reason);
 			if (!await confirmForceClose(reason, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false))

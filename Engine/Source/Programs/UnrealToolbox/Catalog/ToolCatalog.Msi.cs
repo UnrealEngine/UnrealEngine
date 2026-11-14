@@ -572,23 +572,8 @@ namespace UnrealToolbox
 			}
 		}
 
-		static (ulong Volume, UInt128 Index) ReadWindowsFileIdentity(SafeFileHandle file)
-		{
-			if (!GetFileInformationByHandleEx(file, 18, out FileIdInformation information, (uint)Marshal.SizeOf<FileIdInformation>()))
-			{
-				throw new IOException("The MSI package's file identity could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
-			}
-			return (information.VolumeSerialNumber, ((UInt128)information.FileIdHigh << 64) | information.FileIdLow);
-		}
-
-		// FILE_ID_INFO preserves the full file identity on ReFS as well as NTFS.
-		[StructLayout(LayoutKind.Sequential)]
-		readonly struct FileIdInformation
-		{
-			public readonly ulong VolumeSerialNumber;
-			public readonly ulong FileIdLow;
-			public readonly ulong FileIdHigh;
-		}
+		internal static (ulong Volume, UInt128 Index) ReadWindowsFileIdentity(SafeFileHandle file)
+			=> WindowsFilePath.ReadFileIdentity(file, "The MSI package's file identity could not be read.");
 
 		// BY_HANDLE_FILE_INFORMATION. Only the native call writes it.
 		[StructLayout(LayoutKind.Sequential)]
@@ -609,10 +594,6 @@ namespace UnrealToolbox
 		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
-
-		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
-		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int informationClass, out FileIdInformation information, uint size);
 
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
 		static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, uint creation, uint flags, IntPtr template);

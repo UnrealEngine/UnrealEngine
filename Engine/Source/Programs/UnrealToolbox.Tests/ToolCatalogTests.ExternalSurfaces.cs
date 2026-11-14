@@ -54,13 +54,13 @@ namespace UnrealToolbox.Tests
 				descriptor.Revision = "metadata-refresh";
 				descriptor.Description = "Only catalog text changed.";
 				ApplyAndFlush(catalog, ExternalMarketplaceTool(descriptor));
-				Assert.True(dialog.TryLaunch(), dialog.Error);
+				Assert.True(await dialog.TryLaunchAsync(), dialog.Error);
 				DetachedLaunch launch = Assert.IsType<DetachedLaunch>(Assert.Single(runner.Detached));
 				TerminalLaunchCommand request = TerminalLaunchCommand.Parse(launch.Arguments.Skip(1).ToArray());
 				Assert.Equal(descriptor.ExternalInstallation.ExecutablePath, request.Executable);
 				Assert.Equal(fixedDirectory ? applicationDirectory : chosenDirectory, request.WorkingDirectory);
 				Assert.Null(item.Current);
-				Assert.False(dialog.TryLaunch());
+				Assert.False(await dialog.TryLaunchAsync());
 				using TerminalLaunchViewModel reopened = new TerminalLaunchViewModel(item, launchSettings: settings);
 				Assert.Equal(fixedDirectory ? applicationDirectory : chosenDirectory, Path.GetFullPath(reopened.WorkingDirectory));
 			}
@@ -119,7 +119,7 @@ namespace UnrealToolbox.Tests
 				// A changed executable discards earlier evidence; observe it so only the snapshot check can reject the launch.
 				await item.RefreshStatusAsync(CancellationToken.None);
 				catalog.UpdateMainThread();
-				Assert.False(dialog.TryLaunch());
+				Assert.False(await dialog.TryLaunchAsync());
 				Assert.Contains("changed", dialog.Error);
 				Assert.Empty(runner.Detached);
 			}

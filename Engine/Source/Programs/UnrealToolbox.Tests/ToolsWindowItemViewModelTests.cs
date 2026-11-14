@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Linq;
@@ -55,6 +55,7 @@ namespace UnrealToolbox.Tests
 			public bool SupportsManagedRootSelection { get; set; }
 			public string? ManagedToolsRoot { get; set; }
 			public string? LifecycleError { get; set; }
+			public string? MarketplaceRefreshError { get; set; }
 			public bool CanRetrySaving { get; set; }
 			public bool CanRecheckLocation { get; set; }
 			public int RetrySavingCalls { get; private set; }
@@ -91,6 +92,9 @@ namespace UnrealToolbox.Tests
 			public int InstallCalls { get; private set; }
 			public ManagedToolInstallRequest? InstallRequest { get; private set; }
 			public int UninstallCalls { get; private set; }
+			public bool CanRepair { get; set; }
+			public int RepairCalls { get; private set; }
+			public void Repair() => RepairCalls++;
 			public int RunCalls { get; private set; }
 			public int OpenDirectoryCalls { get; private set; }
 
@@ -121,12 +125,13 @@ namespace UnrealToolbox.Tests
 			public string? TerminalDirectory { get; private set; }
 			public ToolLaunchProfileId? TerminalProfile { get; private set; }
 			public TerminalLaunchResult TerminalResult { get; set; } = new TerminalLaunchResult(true, null);
+			public Func<ToolLaunchProfileId, string?, TerminalLaunchResult>? TerminalLaunchHandler { get; set; }
 			public TerminalLaunchResult RunProfileInTerminal(ToolLaunchProfileId profileId, string? workingDirectory)
 			{
 				TerminalCalls++;
 				TerminalDirectory = workingDirectory;
 				TerminalProfile = profileId;
-				return TerminalResult;
+				return TerminalLaunchHandler?.Invoke(profileId, workingDirectory) ?? TerminalResult;
 			}
 
 			/// <summary>Raises OnItemChanged. Tests should mutate state first, then call this.</summary>
@@ -250,12 +255,12 @@ namespace UnrealToolbox.Tests
 			item.Profiles = new[] { first, second };
 			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
 			Assert.Null(viewModel.SelectedProfile);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 			viewModel.SelectedProfile = second;
 			viewModel.WorkingDirectory = Path.GetTempPath();
 			await viewModel.ValidationTask;
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 			Assert.Equal(second.Id, item.TerminalProfile);
 			Assert.Null(item.SelectedProfile);
 		}
@@ -273,7 +278,7 @@ namespace UnrealToolbox.Tests
 			await viewModel.ValidationTask;
 			Assert.True(viewModel.CanLaunch);
 			item.Pending = new PendingToolDeploymentInfo(false, "Installing", item.Current!);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 		}
 
@@ -285,16 +290,16 @@ namespace UnrealToolbox.Tests
 			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
 			viewModel.WorkingDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 			await viewModel.ValidationTask;
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 			viewModel.WorkingDirectory = Path.GetTempPath();
 			await viewModel.ValidationTask;
 			item.TerminalResult = new TerminalLaunchResult(false, "Host could not start");
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal("Host could not start", viewModel.Error);
 			Assert.True(viewModel.CanLaunch);
 			item.TerminalResult = new TerminalLaunchResult(true, null);
-			Assert.True(viewModel.TryLaunch());
+			Assert.True(await viewModel.TryLaunchAsync());
 		}
 
 		[AvaloniaFact]
@@ -305,7 +310,7 @@ namespace UnrealToolbox.Tests
 			using TerminalLaunchViewModel viewModel = new TerminalLaunchViewModel(item);
 			await viewModel.ValidationTask;
 			item.Profiles[0].Command.Arguments = new List<string> { "changed after opening" };
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Contains("profile changed", viewModel.Error);
 			Assert.Equal(0, item.TerminalCalls);
 		}
@@ -336,7 +341,7 @@ namespace UnrealToolbox.Tests
 			}
 		}
 		[AvaloniaFact]
-		public void TerminalDialogExplainsUnsupportedAnnotatedScripts()
+		public async Task TerminalDialogExplainsUnsupportedAnnotatedScripts()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows terminal adapter.");
 			foreach (string fileName in new[] { "ushell.bat", "launch.cmd", "script.ps1" })
@@ -347,7 +352,7 @@ namespace UnrealToolbox.Tests
 				Assert.Empty(viewModel.Profiles);
 				Assert.Contains(".exe and .com", viewModel.Error);
 				Assert.Contains("not scripts or batch launchers", viewModel.Error);
-				Assert.False(viewModel.TryLaunch());
+				Assert.False(await viewModel.TryLaunchAsync());
 				Assert.Equal(0, item.TerminalCalls);
 			}
 		}
@@ -374,7 +379,7 @@ namespace UnrealToolbox.Tests
 				await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 				Assert.True(viewModel.IsValidating);
 				Assert.False(viewModel.CanLaunch);
-				Assert.False(viewModel.TryLaunch());
+				Assert.False(await viewModel.TryLaunchAsync());
 				Assert.Equal(0, item.TerminalCalls);
 			}
 			finally
@@ -447,7 +452,7 @@ namespace UnrealToolbox.Tests
 			}
 			Assert.False(viewModel.CanLaunch);
 			Assert.Contains("profile changed", viewModel.Error);
-			Assert.False(viewModel.TryLaunch());
+			Assert.False(await viewModel.TryLaunchAsync());
 			Assert.Equal(0, item.TerminalCalls);
 		}
 
@@ -468,7 +473,7 @@ namespace UnrealToolbox.Tests
 				await started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 				viewModel.Dispose();
 				Assert.False(viewModel.IsValidating);
-				Assert.False(viewModel.TryLaunch());
+				Assert.False(await viewModel.TryLaunchAsync());
 			}
 			finally
 			{
@@ -1691,6 +1696,106 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("Install", vm.StatusText);
 			await vm.AddAsync();
 			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task MarketplaceVerificationFailureStopsConnectingAndClearsAfterRefresh()
+		{
+			const string message = "Verification was interrupted. Contact Toolbox support with the logs.";
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.External);
+			item.IsInstallReady = false;
+			item.MarketplaceRefreshError = message;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("Verification failed", viewModel.StatusText);
+			Assert.Equal(message, viewModel.Status);
+			Assert.Equal(message, viewModel.StatusTooltip);
+			Assert.Equal(message, viewModel.InstallActionTooltip);
+			Assert.True(viewModel.ShowStatusText);
+			Assert.False(viewModel.IsBusy);
+			Assert.False(viewModel.CanInstall);
+			await viewModel.AddAsync();
+			Assert.Equal(0, item.InstallCalls);
+
+			item.MarketplaceRefreshError = null;
+			item.IsInstallReady = true;
+			item.RaiseChanged();
+			Assert.Equal("Install", viewModel.StatusText);
+			Assert.False(viewModel.ShowStatusText);
+			Assert.True(viewModel.CanInstall);
+			await viewModel.AddAsync();
+			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void MarketplaceVerificationFailurePreservesInstalledLaunchAndRemoval()
+		{
+			FakeCatalogItem item = CreateTerminalItem(helper: null);
+			item.IsInstallReady = false;
+			item.MarketplaceRefreshError = "Verification needs recovery.";
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("Verification failed", viewModel.StatusText);
+			Assert.True(viewModel.ShowRun);
+			Assert.True(viewModel.ShowRemove);
+			Assert.True(viewModel.CanRemove);
+			viewModel.Run();
+			viewModel.Remove();
+			Assert.Equal(1, item.RunCalls);
+			Assert.Equal(1, item.UninstallCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LatestVerificationGuidanceSurvivesAnOlderFailureAndLocalRetry(bool failedPending, bool locallyReady)
+		{
+			const string message = "The latest verification needs cache recovery.";
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.External);
+			item.IsInstallReady = locallyReady;
+			item.MarketplaceRefreshError = message;
+			item.Pending = failedPending ? new PendingToolDeploymentInfo(true, "An older installation failed.", item.Latest) : null;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal(failedPending ? message + Environment.NewLine + item.Pending!.Message : message, viewModel.Status);
+			Assert.Equal(message, viewModel.StatusTooltip);
+			Assert.Equal(message, viewModel.InstallActionTooltip);
+			Assert.True(viewModel.ShowStatusText);
+			Assert.False(viewModel.IsBusy);
+			Assert.Equal(locallyReady, viewModel.CanInstall);
+			Assert.Equal(locallyReady ? (failedPending ? "Retry" : "Install") : "Verification failed", viewModel.StatusText);
+			await viewModel.AddAsync();
+			Assert.Equal(locallyReady ? 1 : 0, item.InstallCalls);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerificationFailureKeepsAnIndependentRemovalOrRepairRetryAndBothFailureMessages(bool repair)
+		{
+			const string sourceMessage = "The latest verification needs cache recovery.";
+			const string operationMessage = "Close the other installer before retrying.";
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.External);
+			item.Current = MakeCurrent(new ToolConfig());
+			item.IsInstallReady = false;
+			item.CanRepair = repair;
+			item.MarketplaceRefreshError = sourceMessage;
+			item.Pending = new PendingToolDeploymentInfo(true, operationMessage, repair
+				? new MsiRepairDeploymentInfo(item.Current.Id, item.Current.Version) : item.Current);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+			Assert.Equal("Retry", viewModel.StatusText);
+			Assert.True(viewModel.IsStatusBadgeClickable);
+			Assert.True(viewModel.ShowStatusText);
+			Assert.False(viewModel.ShowStatusLink);
+			Assert.Equal(sourceMessage + Environment.NewLine + operationMessage, viewModel.Status);
+			Assert.Equal(sourceMessage, viewModel.StatusTooltip);
+			Assert.Equal(sourceMessage, viewModel.InstallActionTooltip);
+			await viewModel.StatusBadgeCommandAsync();
+			Assert.Equal(repair ? 1 : 0, item.RepairCalls);
+			Assert.Equal(repair ? 0 : 1, item.UninstallCalls);
+			Assert.Equal(0, item.InstallCalls);
 		}
 
 		[AvaloniaFact]

@@ -84,4 +84,14 @@ namespace UnrealToolbox
 		/// </summary>
 		ToolSourceInfo Source { get; }
 	}
+
+	/// <summary>Optional repair of an existing marketplace verification cache.</summary>
+	interface IToolMarketplaceCacheRepair : IToolMarketplaceSource
+	{
+		/// <summary>Inspects when the checksum is null. Otherwise repairs only the confirmed saved state.</summary>
+		Task<ToolCacheRepairResult> RepairCacheAsync(string toolId, string? expectedStateSha256, CancellationToken cancellationToken);
+	}
+
+	sealed record ToolCacheRepairResult(string State, string Message, string CacheIdentity, string? SavedStateSha256,
+		bool CanRepair, bool RequiresUserApproval);
 }
