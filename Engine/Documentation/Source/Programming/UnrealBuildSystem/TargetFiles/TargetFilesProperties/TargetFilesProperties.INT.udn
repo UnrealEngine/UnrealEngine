@@ -20,6 +20,8 @@ $ IncludeTestsFolder (Boolean): Whether the Tests folder at first level of modul
 
 $ Architecture (UnrealArch): Gets the Architecture in the normal case where there is a single Architecture in Architectures (this will throw an exception if there is more than one architecture specified)
 
+$ EmbedPluginDescriptors (List&lt;String&gt;): Plugins whose descriptors are embedded in the executable so the plugin manager can find them without a staged descriptor.
+
 $ DisablePluginModules (Dictionary&lt;String, HashSet&lt;String&gt;&gt;): Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise needs the rest of the plugin.
 
 $ bIWYU (Boolean): Enables "include what you use" by default for modules in this target. Changes the default PCH mode for any module in this project to PCHUsageMode.UseExplicitOrSharedPCHs.

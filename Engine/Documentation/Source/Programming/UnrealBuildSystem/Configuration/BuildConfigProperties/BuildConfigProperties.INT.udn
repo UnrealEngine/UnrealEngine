@@ -175,6 +175,8 @@ $ ShortenSizeTToIntWarningLevel : The compiler detected a conversion from size_t
 
 $ CastFunctionTypeMismatchWarningLevel : Indicates what warning/error level to treat function pointer casts to an incompatible function type, potentially leading to undefined behavior. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wcast-function-type-mismatch
 
+$ DeprecatedLiteralOperatorWarningLevel : Indicates what warning/error level to treat user-defined literal operators declared in the deprecated form with a space before the suffix (operator "" _x).
+
 $ DeprecationWarningLevel : Indicates what warning/error level to treat usages of functions, methods, or variables, that are marked as deprecated. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-declarations
 
 $ DeterministicWarningLevel : Indicates what warning/error level to treat usages of __DATE__ or __TIME__ as they prevent reproducible builds. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdate-time

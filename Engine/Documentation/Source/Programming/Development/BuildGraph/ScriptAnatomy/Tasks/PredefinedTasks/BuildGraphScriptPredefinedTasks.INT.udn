@@ -429,14 +429,15 @@ Compiles C# project files, and their dependencies.
 
 Generates a new random publication path. Run in a separate node so retries of SODB generation, packaging or publication reuse its saved build product instead of generating another client URL.
 
-|              |           |          |                                                                                   |
-| ------------ | --------- | -------- | --------------------------------------------------------------------------------- |
-| ArtifactId   | String    | Required | Application identity recorded in the SODB metadata.                               |
-| BuildVersion | String    | Required | Build version recorded in the SODB metadata, never used in the public path.       |
-| UploadRoot   | String    | Required | Fixed S3 prefix beneath which a cryptographically random directory is generated.  |
-| OutputFile   | String    | Required | Output file outside the SODB directory, which generatesodb cleans.                |
-| Tag          | TagList   | Optional | Tag carrying the identity to downstream nodes.                                    |
-| If           | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false. |
+|                   |           |          |                                                                                                                                                                                                                                                                                                     |
+| ----------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ArtifactId        | String    | Required | Application identity recorded in the SODB metadata.                                                                                                                                                                                                                                                 |
+| BuildVersion      | String    | Required | Build version recorded in the SODB metadata, never used in the public path.                                                                                                                                                                                                                         |
+| UploadRoot        | String    | Required | Fixed S3 prefix beneath which a cryptographically random directory is generated.                                                                                                                                                                                                                    |
+| OutputFile        | String    | Required | Output file outside the SODB directory, which generatesodb cleans.                                                                                                                                                                                                                                  |
+| BuildMetadataFile | String    | Optional | Optional build info metadata file: a JSON object holding ASD.ManifestPath, the CDN-relative manifest path also written to ASD.ini. PostBuild's MetadataJsonFilename attaches it to the posted build so the store can find the PSDBs, since the random upload path cannot be derived from the build. |
+| Tag               | TagList   | Optional | Tag carrying the identity to downstream nodes.                                                                                                                                                                                                                                                      |
+| If                | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                                   |
 
 ### GenerateAsdSodb
 
