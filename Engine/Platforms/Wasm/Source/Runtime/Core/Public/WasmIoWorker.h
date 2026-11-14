@@ -26,7 +26,7 @@ namespace UE::WasmIoWorker
 	 */
 	CORE_API int64 ReadFile(const char* Url, uint32 ChunkSize, uint64 Offset, uint64 Length, uint8* Dest);
 
-	/** The size of the file at Url (its first access fetches its first chunks), blocking; 0 when it cannot be fetched (does not
-	 * return when the connection is gone, as ReadFile) */
+	/** The size of the file at Url (its first access fetches its first chunks), blocking; -ENOENT when the host has no such file,
+	 * -EIO when it cannot be fetched otherwise (never 0: 0 is an empty file); does not return when the connection is gone, as ReadFile */
 	CORE_API int64 FileSize(const char* Url, uint32 ChunkSize);
 }
