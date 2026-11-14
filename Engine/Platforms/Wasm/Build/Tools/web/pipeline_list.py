@@ -275,7 +275,14 @@ def main(argv):
             key = identity(line)
             if key not in merged:
                 merged[key] = [line, after and not args.no_split, soon and not args.no_split]
-            elif not after:
+                continue
+            if "bb" in line:
+                # the targets any record of it marked as the back buffer (the RHI records a pipeline again when a later use
+                # draws to a back buffer its record did not mark). The union loses which targets were marked together; the
+                # replay (WasmPipelinePrewarm.cpp PrewarmRender) prewarms every combination of the marked targets, so each
+                # recorded combination is still prewarmed
+                merged[key][0] = dict(merged[key][0], bb=merged[key][0].get("bb", 0) | line["bb"])
+            if not after:
                 entry = merged[key]
                 if entry[1]:
                     entry[1], entry[2] = False, soon   # it moves to the start-up part, marked when only the window moved it

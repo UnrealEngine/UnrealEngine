@@ -38,6 +38,9 @@ namespace UE::WebGPU
 		WGPUCommandEncoder Encoder = nullptr;
 		WGPURenderPassEncoder Pass = nullptr;
 		TArray<WGPUTextureFormat, TInlineAllocator<8>> ColorFormats;
+		// The open pass's color targets that are the back buffer (bit N: ColorFormats[N]), whose format is the browser's canvas
+		// format: -WebGPUPipelineRecord writes it ("bb"), so a replay maps those targets to the running back buffer's format
+		uint32 BackBufferTargets = 0;
 		WGPUTextureFormat DepthFormat = WGPUTextureFormat_Undefined;
 		// The open pass's depth target when the pass writes its depth aspect (PassDepthWritten) or its stencil
 		// aspect (PassStencilWritten): a draw that would also sample that aspect binds a stand-in (Firefox's wgpu rejects the

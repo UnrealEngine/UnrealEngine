@@ -82,6 +82,16 @@ namespace UE::WasmPage::PipelinePrewarm
 		TEXT("engine's PSO cache files for the running shader format (<Project>/Content/PipelineCaches/<platform>/*.upipelinecache), ")
 		TEXT("leaving out the entries the list holds. 0: the list only. 2: the PSO cache only (to measure what it covers by itself)"));
 
+	static int32 GPrewarmBackBuffer = 1;
+	static FAutoConsoleVariableRef CVarPrewarmBackBuffer(
+		TEXT("Wasm.PipelinePrewarmBackBuffer"),
+		GPrewarmBackBuffer,
+		TEXT("1 (default): a list line's targets that were the back buffer when it was recorded (\"bb\", a mask by target) take this ")
+		TEXT("device's back-buffer format (the browser's canvas format: rgba8unorm on Chrome on Linux and Android, bgra8unorm on ")
+		TEXT("Chrome on Windows and macOS, Safari and Firefox), so a list recorded in one format prewarms the pipelines a draw of ")
+		TEXT("the other asks for. 0: the recorded formats as they are (the A/B arm and the rollback)"),
+		ECVF_RenderThreadSafe);   // read by the replay on the render thread
+
 	static float GReportSeconds = 5.0f;
 	static FAutoConsoleVariableRef CVarReportSeconds(
 		TEXT("Wasm.PipelineReportSeconds"),
@@ -155,7 +165,26 @@ namespace UE::WasmPage::PipelinePrewarm
 		TSet<uint32> Keys;
 		/** -WasmPipelineListToPSOCache: the list's render pipelines as PSO cache entries, written after the replay */
 		TSet<FPipelineCacheFileFormatPSO> Exported;
+		/** The running back buffer's WGPUTextureFormat (WebGPUBackBufferFormat), read once per part; and the render lines whose
+		 *  back-buffer targets ("bb") were recorded in another format and were mapped to it, those recorded in this format, and
+		 *  those with no "bb" (a list recorded before it: replayed with the recorded formats) */
+		uint32 BackBufferFormat = 0;
+		int32 BackBufferMapped = 0, BackBufferSame = 0, BackBufferUnmarked = 0;
 	};
+
+	/** A recorded color target's format on this device: a target the record marks as the back buffer (bit Target of its "bb")
+	 *  takes the device's back-buffer format (0: unknown, the recorded one stays); every other target keeps its recorded format */
+	constexpr uint32 ReplayTargetFormat(uint32 Recorded, uint32 BackBufferTargets, int32 Target, uint32 DeviceBackBuffer)
+	{
+		return Target >= 0 && Target < 32 && (BackBufferTargets & (1u << Target)) != 0 && DeviceBackBuffer != 0 ? DeviceBackBuffer : Recorded;
+	}
+	// WGPUTextureFormat_RGBA8Unorm 0x16 (Chrome on Linux and Android), WGPUTextureFormat_BGRA8Unorm 0x1B (Windows, macOS, Safari,
+	// Firefox), WGPUTextureFormat_RGBA16Float 0x28 (an off-screen target): only the marked target is mapped, in either direction
+	static_assert(ReplayTargetFormat(0x16, 1u, 0, 0x1B) == 0x1B && ReplayTargetFormat(0x1B, 1u, 0, 0x16) == 0x16
+		&& ReplayTargetFormat(0x16, 1u, 0, 0x16) == 0x16 && ReplayTargetFormat(0x16, 0u, 0, 0x1B) == 0x16
+		&& ReplayTargetFormat(0x28, 2u, 0, 0x1B) == 0x28 && ReplayTargetFormat(0x16, 2u, 1, 0x1B) == 0x1B
+		&& ReplayTargetFormat(0x16, 1u, 0, 0) == 0x16 && ReplayTargetFormat(0x16, ~0u, 40, 0x1B) == 0x16,
+		"a replayed target takes the device's back-buffer format only where the record marks it as the back buffer (UE-413628)");
 
 	/** A WGPUTextureFormat back to a pixel format (and the sRGB flag) that the RHI gives it: the first in EPixelFormat order,
 	 *  which WebGPUTextureFormatFor maps to the same format again */
@@ -380,6 +409,25 @@ namespace UE::WasmPage::PipelinePrewarm
 		{
 			Desc.ColorFormats.Add(Format);
 		}
+		// The targets that were the back buffer take this device's back-buffer format: the recording drew them in its browser's
+		// canvas format, and a draw here asks for its own (UE-413628). Before the key, so the PSO cache's dedup sees the same
+		int32 BackBufferTargets = 0;
+		bool bMapped = false;
+		const TArray<uint32, TInlineAllocator<8>> RecordedColors = Desc.ColorFormats;
+		if (!Line->TryGetNumberField(TEXT("bb"), BackBufferTargets))
+		{
+			++Counts.BackBufferUnmarked;
+		}
+		else if (GPrewarmBackBuffer != 0 && Counts.BackBufferFormat != 0)
+		{
+			for (int32 Target = 0; Target < Desc.ColorFormats.Num(); ++Target)
+			{
+				const uint32 Format = ReplayTargetFormat(Desc.ColorFormats[Target], uint32(BackBufferTargets), Target, Counts.BackBufferFormat);
+				bMapped |= Format != Desc.ColorFormats[Target];
+				Desc.ColorFormats[Target] = Format;
+			}
+			++(bMapped ? Counts.BackBufferMapped : Counts.BackBufferSame);
+		}
 		Desc.DepthFormat = uint32(Line->GetNumberField(TEXT("depth")));
 		Desc.SampleCount = FMath::Max(1u, uint32(Line->GetNumberField(TEXT("samples"))));
 		const TArray<uint32> Signatures = Words(Line, TEXT("sig"));
@@ -398,6 +446,38 @@ namespace UE::WasmPage::PipelinePrewarm
 		// The prewarm keeps the shaders and states alive until the RHI's executor has run it
 		WebGPUPrewarmRenderPipeline(Desc);
 		++Counts.Render;
+		if (bMapped)
+		{
+			// The same pipeline may also draw with only some of the marked targets on the back buffer, or none (a key does not say
+			// which target is the back buffer, and a list keeps one line per key with its records' masks combined): each such
+			// combination is prewarmed too, the recorded formats included. Up to 3 marked targets (8 combinations); past that,
+			// only the recorded formats
+			const uint32 Marked = uint32(BackBufferTargets);
+			const bool bEachCombination = FMath::CountBits(Marked) <= 3;
+			TArray<TArray<uint32, TInlineAllocator<8>>, TInlineAllocator<8>> Made;
+			Made.Add(Desc.ColorFormats);
+			uint32 Sub = Marked;
+			do
+			{
+				Sub = (Sub - 1) & Marked;   // the next smaller combination of the marked targets, down to none
+				if (!bEachCombination && Sub != 0)
+				{
+					continue;
+				}
+				for (int32 Target = 0; Target < RecordedColors.Num(); ++Target)
+				{
+					Desc.ColorFormats[Target] = ReplayTargetFormat(RecordedColors[Target], Sub, Target, Counts.BackBufferFormat);
+				}
+				if (!Made.Contains(Desc.ColorFormats))
+				{
+					Made.Add(Desc.ColorFormats);
+					Counts.Keys.Add(DescKey(VSHash, PSHash, Init.PrimitiveType, Elements, BlendInit, RasterInit, DepthInit, Desc));
+					WebGPUPrewarmRenderPipeline(Desc);
+					++Counts.Render;
+				}
+			}
+			while (Sub != 0);
+		}
 	}
 
 	/** Render thread: one graphics entry of the engine's PSO cache handed to the RHI with unbound layouts, unless the list
@@ -624,6 +704,7 @@ namespace UE::WasmPage::PipelinePrewarm
 		{
 			const double Start = FPlatformTime::Seconds();
 			FCounts Counts;
+			Counts.BackBufferFormat = WebGPUBackBufferFormat();
 			Counts.Keys = MoveTemp(GQueuedKeys);
 			Counts.Exported = MoveTemp(GExported);
 			for (const TSharedPtr<FJsonObject>& Line : Replay->Lines)
@@ -663,6 +744,12 @@ namespace UE::WasmPage::PipelinePrewarm
 			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render and %d compute %s pipelines queued in %.1f ms, %.2f s after engine init (%d shaders not in this build, %d unusable lines, %d lines under other levers)"),
 				*Replay->ShaderFormat, Counts.Render, Counts.Compute, Part, (FPlatformTime::Seconds() - Start) * 1000.0, FPlatformTime::Seconds() - Replay->StartSeconds,
 				Counts.MissingShader, Counts.Unusable, Replay->OtherLevers);
+			if (Counts.Render > 0)
+			{
+				UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %s back buffer: %d render lines drawing to the back buffer mapped to its format %u, %d recorded in it, %d lines without a back-buffer mask (replayed as recorded)%s"),
+					*Replay->ShaderFormat, Part, Counts.BackBufferMapped, Counts.BackBufferFormat, Counts.BackBufferSame, Counts.BackBufferUnmarked,
+					GPrewarmBackBuffer != 0 ? TEXT("") : TEXT(" (Wasm.PipelinePrewarmBackBuffer 0: not mapped)"));
+			}
 			if (Replay->PSOs.Num() > 0)
 			{
 				UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render pipelines queued from the PSO cache with unbound layouts (%d already in the list, %d shaders not in this build, %d entries left out: compute, or stages the web RHI has no pipeline for)"),
@@ -760,9 +847,10 @@ namespace UE::WasmPage::PipelinePrewarm
 			GPrewarmPartsSummarized = PartsQueued;
 			int32 Queued = 0, Created = 0, Skipped = 0;
 			WebGPUPrewarmStats(Queued, Created, Skipped);   // logs "WebGPU prewarm: ..."
-			GPSOStatsAt = GPSOCacheQueued ? FPlatformTime::Seconds() + 30.0 : 0.0;
+			GPSOStatsAt = FPlatformTime::Seconds() + 30.0;
 		}
-		// PSO cache entries: how many of their pipelines draws have used, 30 s after they compiled (the rest compiled for nothing)
+		// How many of the prewarmed pipelines (the list's and the PSO cache's) draws have used, 30 s after they compiled (the rest
+		// compiled for nothing, or for a draw later than that)
 		if (GPSOStatsAt > 0.0 && FPlatformTime::Seconds() >= GPSOStatsAt)
 		{
 			GPSOStatsAt = 0.0;

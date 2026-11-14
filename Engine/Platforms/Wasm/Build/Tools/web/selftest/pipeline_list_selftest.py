@@ -18,7 +18,7 @@ a finite number of milliseconds or is below 0; a clock value that is not one cou
 placed against its own ready signal; a merge writes new pre-READY lines before
 marked ones, clears the mark when a run makes the pipeline before its ready line, keeps it otherwise, and keeps the
 {"after":"ready"} line while marked lines remain, also with nothing after it; --no-split drops the marks; --prune marks from the
-logs alone. The temporary folder is removed when every check passes.
+logs alone; a record's back-buffer mask ("bb") reaches the list on its own line. The temporary folder is removed when every check passes.
 """
 
 from __future__ import annotations
@@ -279,6 +279,24 @@ def main() -> int:
     start, after, _ = read(pruned, DESK)
     check("--prune: only these logs' pipelines, marked by them", ids(start) == [(C, 3), (R, 5)] and marks(start) == [None, 1],
           str(start))
+
+    # The back-buffer mask ("bb", UE-413628): the replay maps the marked targets to the device's canvas format, so the list
+    # keeps it as recorded, on the line it was recorded on
+    marked = folder / "marked"
+    bb_line = dict(render(11, 1.0), colors=[22], bb=1)
+    off_line = dict(render(12, 1.0), colors=[22])
+    run(marked, "--replace", str(write_log(folder, "bb.log", ["log: UE_RUN BOOT page 75", record(MOB, bb_line), record(MOB, off_line),
+                                                                  "UE_RUN READY"])))
+    start, after, _ = read(marked, MOB)
+    check("\"bb\" kept on the line recorded with it, none added to another",
+          [(l["key"], l.get("bb")) for l in start] == [(11, 1), (12, None)], str(start))
+    # a pipeline made off-screen and recorded again for a later back-buffer use: one line, its targets' masks combined
+    again = dict(render(12, 2.0), colors=[22], bb=1)
+    run(marked, str(write_log(folder, "bb2.log", ["log: UE_RUN BOOT page 76", record(MOB, off_line), record(MOB, again),
+                                                  "UE_RUN READY"])))
+    start, after, _ = read(marked, MOB)
+    check("a later record with \"bb\" marks the pipeline's one line",
+          [(l["key"], l.get("bb")) for l in start] == [(11, 1), (12, 1)], str(start))
 
     if failures:
         print(f"pipeline_list selftest: {len(failures)} FAILED (files kept in {folder})")
