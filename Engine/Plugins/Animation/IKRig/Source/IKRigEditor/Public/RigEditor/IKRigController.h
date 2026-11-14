@@ -320,9 +320,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API const TArray<UIKRigEffectorGoal*>& GetAllGoals() const;
 
-	// Get the UObject for the settings associated with the given Goal in the given Solver.
-	// Solvers can define their own per-Goal settings depending on their needs. These are termed "Effectors".
 	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetGoalSettings(GoalName) instead.")
+	// Deprecated: returns nothing and raises a script error. Each solver has its own controller now: call GetSolverController(SolverIndex),
+	// then GetGoalSettings(GoalName) on the solver controller it returns.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API UObject* GetGoalSettingsForSolver(const FName GoalName, int32 SolverIndex) const;
 
@@ -403,8 +403,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API FTransform GetRefPoseTransformOfBone(const FName BoneName) const;
 
-	// Get the generic (Solver-specific) Bone settings UObject for this Bone in the given Solver.
 	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetBoneSettings(BoneName) instead.")
+	// Deprecated: returns nothing and raises a script error. Each solver has its own controller now: call GetSolverController(SolverIndex),
+	// then GetBoneSettings(BoneName) on the solver controller it returns.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API UObject* GetBoneSettings(const FName BoneName, int32 SolverIndex) const;
 
