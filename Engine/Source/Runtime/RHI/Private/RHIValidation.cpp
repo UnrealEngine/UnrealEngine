@@ -583,6 +583,69 @@ static FRHIRayTracingScene* GetRayTracingSceneFromView(FRHIShaderResourceView* S
 	return ViewDesc.Buffer.SRV.RayTracingScene;
 }
 
+static void ValidateRayTracingGeometryBuildOutput(const FRayTracingGeometryBuildParams& P)
+{
+	const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+
+	RHI_VALIDATION_CHECK(GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction,
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction."), *Initializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(P.BuildMode == EAccelerationStructureBuildMode::Build,
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer is only valid with EAccelerationStructureBuildMode::Build."), *Initializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryCompactable(Initializer),
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires a geometry eligible for compaction (see RHIIsRayTracingGeometryCompactable)."), *Initializer.DebugName.ToString()));
+	RHI_VALIDATION_CHECK(IsAligned(P.CompactedSizeOutputOffset, 8),
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset (%llu) must be 8-byte aligned."), *Initializer.DebugName.ToString(), P.CompactedSizeOutputOffset));
+
+	// Compare against the remaining size, since adding to a large offset can wrap
+	const uint32 OutputBufferSize = P.CompactedSizeOutputBuffer->GetSize();
+	RHI_VALIDATION_CHECK(OutputBufferSize >= sizeof(uint64) && P.CompactedSizeOutputOffset <= OutputBufferSize - sizeof(uint64),
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset (%llu) is out of bounds of buffer '%s' (%u bytes)."),
+			*Initializer.DebugName.ToString(), P.CompactedSizeOutputOffset, *P.CompactedSizeOutputBuffer->GetName().ToString(), OutputBufferSize));
+
+	// The size is written by the GPU (e.g. by a transfer on Vulkan), which volatile buffers don't support
+	const EBufferUsageFlags OutputBufferUsage = P.CompactedSizeOutputBuffer->GetUsage();
+	RHI_VALIDATION_CHECK(EnumHasAnyFlags(OutputBufferUsage, EBufferUsageFlags::UnorderedAccess) && !EnumHasAnyFlags(OutputBufferUsage, EBufferUsageFlags::Volatile),
+		*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer '%s' must be created with EBufferUsageFlags::UnorderedAccess and can't be Volatile."),
+			*Initializer.DebugName.ToString(), *P.CompactedSizeOutputBuffer->GetName().ToString()));
+}
+
+void FValidationRHI::ValidateRayTracingGeometryBuilds(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params)
+{
+	// The compacted sizes of a build call are written by the RHI as one operation, so builds can share an output buffer as long as they write different offsets
+	TArray<FRHIBuffer*, TInlineAllocator<4>> OutputBuffers;
+	TArray<TPair<FRHIBuffer*, uint64>, TInlineAllocator<8>> OutputSlots;
+
+	for (const FRayTracingGeometryBuildParams& P : Params)
+	{
+		const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+
+		RHI_VALIDATION_CHECK(P.BuildMode != EAccelerationStructureBuildMode::Build || Initializer.ResultSizeOverride == 0,
+			*FString::Printf(TEXT("Ray tracing geometry '%s' has a ResultSizeOverride (%llu bytes, e.g. it was compacted) and can't be fully built. Recreate it instead."),
+				*Initializer.DebugName.ToString(), Initializer.ResultSizeOverride));
+
+		if (P.CompactedSizeOutputBuffer == nullptr)
+		{
+			continue;
+		}
+
+		ValidateRayTracingGeometryBuildOutput(P);
+
+		// Offsets are 8-byte aligned and each size is 8 bytes, so outputs only overlap if they have the same offset
+		const TPair<FRHIBuffer*, uint64> OutputSlot(P.CompactedSizeOutputBuffer, P.CompactedSizeOutputOffset);
+		RHI_VALIDATION_CHECK(!OutputSlots.Contains(OutputSlot),
+			*FString::Printf(TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset (%llu) of buffer '%s' is also written by another build of the same call."),
+				*Initializer.DebugName.ToString(), P.CompactedSizeOutputOffset, *P.CompactedSizeOutputBuffer->GetName().ToString()));
+		OutputSlots.Add(OutputSlot);
+		OutputBuffers.AddUnique(P.CompactedSizeOutputBuffer);
+	}
+
+	// Asserting a UAV access once per build would require UAV barriers between builds sharing a buffer
+	for (FRHIBuffer* OutputBuffer : OutputBuffers)
+	{
+		Tracker->Assert(OutputBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+	}
+}
+
 void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
 {
 	for (const FRHIRayTracingAccelerationStructureCopyParams& P : Params)
@@ -597,16 +660,42 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 		const FRayTracingGeometryInitializer& DstInitializer = P.Dst->GetInitializer();
 		const FRayTracingGeometryInitializer& SrcInitializer = P.Src->GetInitializer();
 
+		// Conservative for geometries compacted in place by the RHI, whose memory is smaller than SizeInfo.ResultSize without a ResultSizeOverride
+		auto GetAccelerationStructureSize = [](const FRHIRayTracingGeometry* Geometry)
+		{
+			const uint64 ResultSizeOverride = Geometry->GetInitializer().ResultSizeOverride;
+			return ResultSizeOverride != 0 ? ResultSizeOverride : Geometry->GetSizeInfo().ResultSize;
+		};
+
+		const uint64 DstSize = GetAccelerationStructureSize(P.Dst);
+		const uint64 SrcSize = GetAccelerationStructureSize(P.Src);
+
 		RHI_VALIDATION_CHECK(!DstInitializer.IsNull(),
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must not be a null geometry."), *DstInitializer.DebugName.ToString()));
 		RHI_VALIDATION_CHECK(!SrcInitializer.IsNull(),
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Src geometry '%s' must own a built acceleration structure."), *SrcInitializer.DebugName.ToString()));
-		RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryTopologyEquivalent(DstInitializer, SrcInitializer),
-			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must have an initializer topology-equivalent to the one of Src geometry '%s' (see RHIIsRayTracingGeometryTopologyEquivalent)."),
-				*DstInitializer.DebugName.ToString(), *SrcInitializer.DebugName.ToString()));
-		RHI_VALIDATION_CHECK(P.Dst->GetSizeInfo().ResultSize >= P.Src->GetSizeInfo().ResultSize,
-			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' (%llu bytes) is smaller than clone source '%s' (%llu bytes)."),
-				*DstInitializer.DebugName.ToString(), P.Dst->GetSizeInfo().ResultSize, *SrcInitializer.DebugName.ToString(), P.Src->GetSizeInfo().ResultSize));
+
+		if (P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone)
+		{
+			RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryTopologyEquivalent(DstInitializer, SrcInitializer),
+				*FString::Printf(TEXT("RHICopyAccelerationStructures: clone Dst geometry '%s' must have an initializer topology-equivalent to the one of Src geometry '%s' (see RHIIsRayTracingGeometryTopologyEquivalent)."),
+					*DstInitializer.DebugName.ToString(), *SrcInitializer.DebugName.ToString()));
+			RHI_VALIDATION_CHECK(DstSize >= SrcSize,
+				*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' (%llu bytes) is smaller than clone source '%s' (%llu bytes)."),
+					*DstInitializer.DebugName.ToString(), DstSize, *SrcInitializer.DebugName.ToString(), SrcSize));
+		}
+		else
+		{
+			// Dst isn't rebuilt and its hit group data is set up from its own initializer, so it must reference the buffers the acceleration structure of Src was built from
+			RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryBindingEquivalent(DstInitializer, SrcInitializer),
+				*FString::Printf(TEXT("RHICopyAccelerationStructures: compaction Dst geometry '%s' must have an initializer binding-equivalent to the one of Src geometry '%s' (see RHIIsRayTracingGeometryBindingEquivalent)."),
+					*DstInitializer.DebugName.ToString(), *SrcInitializer.DebugName.ToString()));
+			RHI_VALIDATION_CHECK(DstInitializer.ResultSizeOverride > 0 && DstInitializer.ResultSizeOverride <= SrcSize,
+				*FString::Printf(TEXT("RHICopyAccelerationStructures: compaction Dst geometry '%s' must have a ResultSizeOverride (%llu bytes) in (0, %llu], the size of Src geometry '%s'."),
+					*DstInitializer.DebugName.ToString(), DstInitializer.ResultSizeOverride, SrcSize, *SrcInitializer.DebugName.ToString()));
+			RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryCompactable(SrcInitializer),
+				*FString::Printf(TEXT("RHICopyAccelerationStructures: compaction source '%s' is not eligible for compaction (see RHIIsRayTracingGeometryCompactable)."), *SrcInitializer.DebugName.ToString()));
+		}
 	}
 }
 

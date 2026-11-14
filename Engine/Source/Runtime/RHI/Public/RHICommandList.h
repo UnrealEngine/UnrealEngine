@@ -3538,6 +3538,7 @@ public:
 	}
 
 	// Copies built acceleration structures into other geometries (see ERHIRayTracingAccelerationStructureCopyMode for the requirements on Dst).
+	// ERHIRayTracingAccelerationStructureCopyMode::Compact additionally requires GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction.
 	// The caller must keep Dst and Src alive until the command has executed.
 	inline void CopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
 	{

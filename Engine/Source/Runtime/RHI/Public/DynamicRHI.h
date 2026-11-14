@@ -963,6 +963,12 @@ public:
 		return nullptr;
 	}
 
+	// Backend-specific part of RHIIsRayTracingGeometryCompactable(), e.g. minimum primitive counts below which BLASes are built without compaction support.
+	virtual bool RHIAllowsRayTracingGeometryCompaction(const FRayTracingGeometryInitializer& Initializer)
+	{
+		return true;
+	}
+
 	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer)
 	{
 		checkNoEntry();

@@ -197,6 +197,25 @@ FVulkanQueryPool* FVulkanDevice::AcquireTimingQueryPool()
 	return new FVulkanQueryPool(*this, GTimingQueryPoolSize, EVulkanQueryPoolType::Timestamp);
 }
 
+FVulkanQueryPool* FVulkanDevice::AcquireCompactedSizeQueryPool(uint32 NumQueries)
+{
+	FScopeLock Lock(&QueryPoolLock);
+
+	TArray<FVulkanQueryPool*>& FreeCompactedSizePools = FreeQueryPools[(int32)EVulkanQueryPoolType::ASCompactedSize];
+	for (int32 Index = FreeCompactedSizePools.Num() - 1; Index >= 0; --Index)
+	{
+		FVulkanQueryPool* Pool = FreeCompactedSizePools[Index];
+		checkSlow(Pool && (Pool->GetPoolType() == EVulkanQueryPoolType::ASCompactedSize));
+		if (Pool->GetMaxQueries() >= NumQueries)
+		{
+			FreeCompactedSizePools.RemoveAtSwap(Index, EAllowShrinking::No);
+			return Pool;
+		}
+	}
+
+	return new FVulkanQueryPool(*this, FMath::Max(1u, AlignArbitrary(NumQueries, 64u)), EVulkanQueryPoolType::ASCompactedSize);
+}
+
 void FVulkanDevice::ReleaseQueryPool(FVulkanQueryPool* Pool)
 {
 	FScopeLock Lock(&QueryPoolLock);

@@ -607,6 +607,13 @@ struct FRayTracingGeometryBuildParams
 	// Optional array of geometry segments that can be used to change per-segment vertex buffers.
 	// Only fields related to vertex buffer are used. If empty, then geometry vertex buffers are not changed.
 	TConstArrayView<FRayTracingGeometrySegment> Segments;
+
+	// Optional. When set, the size (uint64) of the acceleration structure after compaction is written to this buffer once the build completes.
+	// Only valid with BuildMode == Build, and RHIIsRayTracingGeometryCompactable(Initializer).
+	// The buffer must be created with EBufferUsageFlags::UnorderedAccess (not Volatile), be in UAVCompute state during the build, and the offset must be 8-byte aligned.
+	// With multiple GPUs, each GPU of the build writes its own compacted size to its copy of the buffer (see FRHIGPUBufferReadback::Lock(NumBytes, GPUIndex)).
+	FRHIBuffer* CompactedSizeOutputBuffer = nullptr;
+	uint64 CompactedSizeOutputOffset = 0;
 };
 
 enum class ERHIRayTracingAccelerationStructureCopyMode : uint8
@@ -614,6 +621,13 @@ enum class ERHIRayTracingAccelerationStructureCopyMode : uint8
 	// Dst must be a geometry whose initializer is topology-equivalent to the one of Src (see RHIIsRayTracingGeometryTopologyEquivalent).
 	// After the copy, Dst can be bound for rendering and updated with its own vertex buffers, independently of Src.
 	Clone,
+
+	// Requires GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction.
+	// Dst must be a geometry whose initializer is binding-equivalent to the one of Src (see RHIIsRayTracingGeometryBindingEquivalent),
+	// with ResultSizeOverride at least as large as the compacted size written by the build of Src (FRayTracingGeometryBuildParams::CompactedSizeOutputBuffer).
+	// With multiple GPUs, sizes can differ per GPU: ResultSizeOverride must cover the largest one of the GPUs the copy runs on.
+	// After the copy, Dst can be bound for rendering on those GPUs.
+	Compact,
 };
 
 struct FRHIRayTracingAccelerationStructureCopyParams

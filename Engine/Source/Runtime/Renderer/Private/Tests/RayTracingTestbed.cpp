@@ -73,10 +73,48 @@ public:
 	}
 };
 
+// Compaction tests are skipped on RHIs that don't support (or have disabled) acceleration structure compaction
+class FRayTracingCompactionTestbedBase : public FRayTracingTestbedBase
+{
+public:
+	FRayTracingCompactionTestbedBase(const FString& InName, const bool bInComplexTask)
+		: FRayTracingTestbedBase(InName, bInComplexTask)
+	{
+	}
+
+	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
+	{
+		if (!FRayTracingTestbedBase::CanRunInEnvironment(TestParams, OutReason, OutWarn))
+		{
+			return false;
+		}
+
+#if RHI_RAYTRACING
+		if (!GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction)
+		{
+			if (OutReason)
+			{
+				*OutReason = TEXT("RHI does not support acceleration structure compaction.");
+			}
+
+			if (OutWarn)
+			{
+				*OutWarn = false;
+			}
+
+			return false;
+		}
+#endif // RHI_RAYTRACING
+
+		return true;
+	}
+};
+
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBase, "System.Renderer.RayTracing.BasicRayTracing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Clone", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCloneAndUpdateTest, FRayTracingTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.CloneAndUpdate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTracingOpacityMicromapTestbedBase, "System.Renderer.RayTracing.OpacityMicromaps", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingCopyAccelerationStructureCompactTest, FRayTracingCompactionTestbedBase, "System.Renderer.RayTracing.CopyAccelerationStructure.Compact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::HighPriority | EAutomationTestFlags::EngineFilter)
 
 #if RHI_RAYTRACING
 
@@ -92,6 +130,9 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingOpacityMicromapTest, FRayTrac
 #include "Containers/StaticArray.h"
 #include "RenderUtils.h"
 #include "RHIUtilities.h"
+#include "RHIResourceReplace.h"
+#include "RHIGPUReadback.h"
+#include "DynamicRHI.h"
 #include "RayTracingGeometry.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "OpacityMicromapCurve.h"
@@ -140,7 +181,7 @@ namespace UE::RayTracingTestbed
 {
 	static constexpr uint32 NumRays = 4;
 
-	// Number of quads per side of the grid geometries.
+	// Number of quads per side of the grid geometries. The grids give compaction something to shrink, unlike the single triangle.
 	static constexpr uint32 GridQuadsPerSide = 32;
 
 	struct FResources
@@ -310,11 +351,14 @@ namespace UE::RayTracingTestbed
 		return GeometryInitializer;
 	}
 
-	static void BuildGeometry(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry, EAccelerationStructureBuildMode BuildMode)
+	// Builds or updates Geometry. When CompactedSizeOutputBuffer is set, the compacted size is written to its first 8 bytes.
+	static void BuildGeometry(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry, EAccelerationStructureBuildMode BuildMode, FRHIBuffer* CompactedSizeOutputBuffer = nullptr)
 	{
 		FRayTracingGeometryBuildParams GeometryBuildParams;
 		GeometryBuildParams.Geometry = Geometry;
 		GeometryBuildParams.BuildMode = BuildMode;
+		GeometryBuildParams.CompactedSizeOutputBuffer = CompactedSizeOutputBuffer;
+		GeometryBuildParams.CompactedSizeOutputOffset = 0;
 
 		const FRayTracingAccelerationStructureSize SizeInfo = Geometry->GetSizeInfo();
 		const uint64 GeometryScratchSize = BuildMode == EAccelerationStructureBuildMode::Update ? SizeInfo.UpdateScratchSize : SizeInfo.BuildScratchSize;
@@ -324,11 +368,34 @@ namespace UE::RayTracingTestbed
 		// RHICmdList.Transition(FRHITransitionInfo(Geometry, ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
 	}
 
-	static FRayTracingGeometryRHIRef CreateAndBuildGeometry(FRHICommandListImmediate& RHICmdList, const FResources& Resources, EGeometryShape Shape, bool bAllowUpdate = false)
+	// Fully builds all Params in a single RHIBuildAccelerationStructures call (RayTracing::BuildAccelerationStructures may split them into batches)
+	static void BuildGeometriesInSingleCall(FRHICommandListImmediate& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params)
+	{
+		const uint64 ScratchAlignment = FMath::Max<uint64>(GRHIGlobals.RayTracing.ScratchBufferAlignment, 1);
+
+		uint64 ScratchSize = 0;
+		for (const FRayTracingGeometryBuildParams& P : Params)
+		{
+			check(P.BuildMode == EAccelerationStructureBuildMode::Build);
+			ScratchSize += Align(P.Geometry->GetSizeInfo().BuildScratchSize, ScratchAlignment);
+		}
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(TEXT("RayTracingTestbedScratch"), ScratchSize, 0, EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::RayTracingScratch)
+			.SetInitialState(ERHIAccess::UAVCompute);
+		const FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(CreateDesc);
+
+		FRHIBufferRange ScratchBufferRange{};
+		ScratchBufferRange.Buffer = ScratchBuffer;
+		RHICmdList.BuildAccelerationStructures(Params, ScratchBufferRange);
+	}
+
+	// Creates and builds a BLAS. When CompactedSizeOutputBuffer is set, the compacted size is written to its first 8 bytes.
+	static FRayTracingGeometryRHIRef CreateAndBuildGeometry(FRHICommandListImmediate& RHICmdList, const FResources& Resources, EGeometryShape Shape, FRHIBuffer* CompactedSizeOutputBuffer = nullptr, bool bAllowUpdate = false)
 	{
 		FRayTracingGeometryRHIRef Geometry = RHICmdList.CreateRayTracingGeometry(CreateGeometryInitializer(Resources, Shape, bAllowUpdate));
 
-		BuildGeometry(RHICmdList, Geometry, EAccelerationStructureBuildMode::Build);
+		BuildGeometry(RHICmdList, Geometry, EAccelerationStructureBuildMode::Build, CompactedSizeOutputBuffer);
 
 		return Geometry;
 	}
@@ -605,6 +672,46 @@ namespace UE::RayTracingTestbed
 		RHICmdList.CopyAccelerationStructures(MakeConstArrayView(&CopyParams, 1));
 	}
 
+	static uint64 ReadGeometryAddress(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry)
+	{
+		uint64 Address = 0;
+		FRHIResource* Resources[] = { Geometry };
+
+		// The address is written by the RHI thread, so flush before reading it and before the resource array goes out of scope.
+		GDynamicRHI->RHIWriteResourceGPUAddresses(RHICmdList, 0, MakeConstArrayView(Resources), &Address);
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+
+		return Address;
+	}
+
+	// Compacts Geometry into a new geometry of CompactedSize bytes, moves the compacted memory into Geometry and releases the previous memory.
+	static void CompactAndReplaceGeometry(FRHICommandListImmediate& RHICmdList, FRHIRayTracingGeometry* Geometry, uint64 CompactedSize)
+	{
+		// Same buffers and names as Geometry, so that its hit group data and memory attribution stay the same once it takes ownership of Dst.
+		// Reading the RHI initializer is safe here since the RHI thread is flushed (TakeOwnership replaces it on the RHI thread).
+		FRayTracingGeometryInitializer DstInitializer = Geometry->GetInitializer();
+		DstInitializer.ResultSizeOverride = CompactedSize;
+
+		FRayTracingGeometryRHIRef Dst = RHICmdList.CreateRayTracingGeometry(DstInitializer);
+
+		FRHIRayTracingAccelerationStructureCopyParams CopyParams;
+		CopyParams.Dst = Dst;
+		CopyParams.Src = Geometry;
+		CopyParams.Mode = ERHIRayTracingAccelerationStructureCopyMode::Compact;
+		RHICmdList.CopyAccelerationStructures(MakeConstArrayView(&CopyParams, 1));
+
+		{
+			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
+			Batcher.EnqueueReplace(Geometry, Dst.GetReference());
+		}
+
+		// Geometry released its previous memory when taking ownership of Dst, which is now a null geometry.
+		// Drop it and wait for the GPU so that tracing can't succeed by reading the stale memory.
+		Dst.SafeRelease();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+	}
+
 	static bool RunBasicRayTracing_RenderThread(TArray<FString>& OutErrors)
 	{
 		check(IsInRenderingThread());
@@ -640,6 +747,215 @@ namespace UE::RayTracingTestbed
 		return TraceAndValidate(RHICmdList, Resources, Clone, EGeometryShape::Triangle, OutErrors);
 	}
 
+	static bool RunCopyAccelerationStructureCompact_RenderThread(EGeometryShape Shape, TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		const FResources Resources = CreateResources(RHICmdList);
+
+		// Backends may decide not to build small geometries with compaction support, in which case the compacted size can't be queried
+		const FRayTracingGeometryInitializer GeometryInitializer = CreateGeometryInitializer(Resources, Shape);
+		if (!RHIIsRayTracingGeometryCompactable(GeometryInitializer))
+		{
+			OutInfo.Add(FString::Printf(TEXT("%s: skipped, the RHI doesn't build this geometry with compaction support."), *GeometryInitializer.DebugName.ToString()));
+			return true;
+		}
+
+		// Filled with a sentinel so that a missing write can be told apart from a written zero
+		const uint64 SizeSentinel = 0xDEADBEEFDEADBEEFull;
+		FBufferRHIRef SizeBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("RayTracingTestbedCompactedSize"),
+			EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy,
+			ERHIAccess::UAVCompute,
+			MakeConstArrayView(&SizeSentinel, 1)
+		);
+
+		FRayTracingGeometryRHIRef Geometry = CreateAndBuildGeometry(RHICmdList, Resources, Shape, SizeBuffer);
+
+		RHICmdList.Transition(FRHITransitionInfo(SizeBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+
+		// With multiple GPUs, each GPU writes its own compacted size to its copy of the buffer
+		FRHIGPUBufferReadback SizeReadback(TEXT("RayTracingTestbedCompactedSize"));
+		SizeReadback.EnqueueCopy(RHICmdList, SizeBuffer, sizeof(uint64));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		const FString GeometryName = Geometry->GetInitializer().DebugName.ToString();
+		const uint64 UncompactedSize = Geometry->GetSizeInfo().ResultSize;
+
+		// Sizes can differ between GPUs, so the compaction destination must hold the largest one
+		uint64 CompactedSize = 0;
+		for (uint32 GPUIndex : SizeReadback.GetLastCopyGPUMask())
+		{
+			const uint64* MappedSize = (const uint64*)SizeReadback.Lock(sizeof(uint64), GPUIndex);
+			check(MappedSize);
+			const uint64 GPUCompactedSize = *MappedSize;
+			SizeReadback.Unlock();
+
+			if (GPUCompactedSize == SizeSentinel)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: compacted size was not written by the build on GPU %u."), *GeometryName, GPUIndex));
+				return false;
+			}
+
+			if (GPUCompactedSize == 0 || GPUCompactedSize > UncompactedSize)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: compacted size (%llu) on GPU %u is expected to be in (0, %llu]."), *GeometryName, GPUCompactedSize, GPUIndex, UncompactedSize));
+				return false;
+			}
+
+			OutInfo.Add(FString::Printf(TEXT("%s: compacted size on GPU %u: %llu / %llu bytes (%.1f%%)."), *GeometryName, GPUIndex, GPUCompactedSize, UncompactedSize, 100.0 * double(GPUCompactedSize) / double(UncompactedSize)));
+
+			CompactedSize = FMath::Max(CompactedSize, GPUCompactedSize);
+		}
+
+		const uint64 AddressBefore = ReadGeometryAddress(RHICmdList, Geometry);
+
+		CompactAndReplaceGeometry(RHICmdList, Geometry, CompactedSize);
+
+		const uint64 AddressAfter = ReadGeometryAddress(RHICmdList, Geometry);
+		if (AddressAfter == AddressBefore)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: address is expected to change after replacing it with the compacted copy (0x%llx)."), *GeometryName, AddressAfter));
+		}
+
+		// Geometry took the compaction destination's initializer, which marks it as compacted
+		const bool bStillEligible = RHIIsRayTracingGeometryCompactable(Geometry->GetInitializer());
+		if (bStillEligible)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: a compacted geometry is expected to be no longer eligible for compaction."), *GeometryName));
+		}
+
+		// With multiple GPUs, the rays are traced on every GPU but the results are only read back from the first one
+		const bool bTraceOK = TraceAndValidate(RHICmdList, Resources, Geometry, Shape, OutErrors);
+
+		return bTraceOK && AddressAfter != AddressBefore && !bStillEligible;
+	}
+
+	// Builds several geometries in one call, only some of them with a compacted size output, at non-zero offsets of a shared buffer.
+	// Backends map builds to their size results differently (by build index, or by counting the builds with an output), which a single build at offset 0 can't catch.
+	static bool RunCopyAccelerationStructureCompactMultipleBuilds_RenderThread(TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+	{
+		check(IsInRenderingThread());
+
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+		const FResources Resources = CreateResources(RHICmdList);
+
+		// The half grid has half the triangles of the grid, so it compacts to a smaller size and swapped results can be told apart
+		const FRayTracingGeometryInitializer GridInitializer = CreateGeometryInitializer(Resources, EGeometryShape::Grid);
+		FRayTracingGeometryInitializer HalfGridInitializer = GridInitializer;
+		HalfGridInitializer.DebugName = FName("DebugHalfGrid");
+		HalfGridInitializer.Segments[0].NumPrimitives /= 2;
+		HalfGridInitializer.TotalPrimitiveCount = HalfGridInitializer.Segments[0].NumPrimitives;
+
+		if (!RHIIsRayTracingGeometryCompactable(GridInitializer) || !RHIIsRayTracingGeometryCompactable(HalfGridInitializer))
+		{
+			OutInfo.Add(TEXT("Multiple builds: skipped, the RHI doesn't build the grids with compaction support."));
+			return true;
+		}
+
+		// Slots 0 and 3 aren't targeted by any build, so a write at a wrong offset shows up as an overwritten sentinel
+		const uint64 SizeSentinel = 0xDEADBEEFDEADBEEFull;
+		constexpr uint32 NumSizeSlots = 4;
+		constexpr uint32 GridSlot = 2;
+		constexpr uint32 HalfGridSlot = 1;
+		const uint64 InitialSizes[NumSizeSlots] = { SizeSentinel, SizeSentinel, SizeSentinel, SizeSentinel };
+
+		FBufferRHIRef SizeBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("RayTracingTestbedCompactedSizes"),
+			EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::SourceCopy,
+			ERHIAccess::UAVCompute,
+			MakeConstArrayView(InitialSizes)
+		);
+
+		FRayTracingGeometryRHIRef NoOutputGeometry = RHICmdList.CreateRayTracingGeometry(HalfGridInitializer);
+		FRayTracingGeometryRHIRef Grid = RHICmdList.CreateRayTracingGeometry(GridInitializer);
+		FRayTracingGeometryRHIRef HalfGrid = RHICmdList.CreateRayTracingGeometry(HalfGridInitializer);
+
+		// The first build has no output, and the output slots are in a different order than the builds
+		FRayTracingGeometryBuildParams BuildParams[3];
+		BuildParams[0].Geometry = NoOutputGeometry;
+		BuildParams[1].Geometry = Grid;
+		BuildParams[1].CompactedSizeOutputBuffer = SizeBuffer;
+		BuildParams[1].CompactedSizeOutputOffset = GridSlot * sizeof(uint64);
+		BuildParams[2].Geometry = HalfGrid;
+		BuildParams[2].CompactedSizeOutputBuffer = SizeBuffer;
+		BuildParams[2].CompactedSizeOutputOffset = HalfGridSlot * sizeof(uint64);
+
+		BuildGeometriesInSingleCall(RHICmdList, MakeConstArrayView(BuildParams));
+
+		RHICmdList.Transition(FRHITransitionInfo(SizeBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
+
+		FRHIGPUBufferReadback SizeReadback(TEXT("RayTracingTestbedCompactedSizes"));
+		SizeReadback.EnqueueCopy(RHICmdList, SizeBuffer, sizeof(InitialSizes));
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		bool bSizesOK = true;
+		uint64 GridCompactedSize = 0;
+		for (uint32 GPUIndex : SizeReadback.GetLastCopyGPUMask())
+		{
+			uint64 Sizes[NumSizeSlots];
+			{
+				const uint64* MappedSizes = (const uint64*)SizeReadback.Lock(sizeof(Sizes), GPUIndex);
+				check(MappedSizes);
+				FMemory::Memcpy(Sizes, MappedSizes, sizeof(Sizes));
+				SizeReadback.Unlock();
+			}
+
+			for (uint32 UnusedSlot : { 0u, 3u })
+			{
+				if (Sizes[UnusedSlot] != SizeSentinel)
+				{
+					OutErrors.Add(FString::Printf(TEXT("Multiple builds: slot %u was written on GPU %u (0x%llx), but no build has an output there."), UnusedSlot, GPUIndex, Sizes[UnusedSlot]));
+					bSizesOK = false;
+				}
+			}
+
+			const uint64 GridSize = Sizes[GridSlot];
+			const uint64 HalfGridSize = Sizes[HalfGridSlot];
+
+			if (GridSize == SizeSentinel || HalfGridSize == SizeSentinel)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Multiple builds: compacted sizes were not written on GPU %u (grid 0x%llx, half grid 0x%llx)."), GPUIndex, GridSize, HalfGridSize));
+				bSizesOK = false;
+				continue;
+			}
+
+			if (GridSize == 0 || GridSize > Grid->GetSizeInfo().ResultSize || HalfGridSize == 0 || HalfGridSize > HalfGrid->GetSizeInfo().ResultSize)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Multiple builds: compacted sizes on GPU %u are out of range (grid %llu of %llu, half grid %llu of %llu)."),
+					GPUIndex, GridSize, Grid->GetSizeInfo().ResultSize, HalfGridSize, HalfGrid->GetSizeInfo().ResultSize));
+				bSizesOK = false;
+				continue;
+			}
+
+			if (HalfGridSize >= GridSize)
+			{
+				OutErrors.Add(FString::Printf(TEXT("Multiple builds: the half grid is expected to compact to less than the grid on GPU %u (half grid %llu, grid %llu), the results may be mapped to the wrong builds."),
+					GPUIndex, HalfGridSize, GridSize));
+				bSizesOK = false;
+			}
+
+			OutInfo.Add(FString::Printf(TEXT("Multiple builds: compacted sizes on GPU %u: grid %llu, half grid %llu bytes."), GPUIndex, GridSize, HalfGridSize));
+
+			GridCompactedSize = FMath::Max(GridCompactedSize, GridSize);
+		}
+
+		if (!bSizesOK)
+		{
+			return false;
+		}
+
+		// The size read from the grid's slot must be enough to hold its compacted acceleration structure
+		CompactAndReplaceGeometry(RHICmdList, Grid, GridCompactedSize);
+
+		return TraceAndValidate(RHICmdList, Resources, Grid, EGeometryShape::Grid, OutErrors);
+	}
+
 	// Clones a built grid into a geometry that has the shifted grid vertices, then updates the clone with them: the update must not affect the source.
 	static bool RunCopyAccelerationStructureCloneAndUpdate_RenderThread(TArray<FString>& OutErrors)
 	{
@@ -650,7 +966,7 @@ namespace UE::RayTracingTestbed
 		const FResources Resources = CreateResources(RHICmdList);
 
 		constexpr bool bAllowUpdate = true;
-		FRayTracingGeometryRHIRef Source = CreateAndBuildGeometry(RHICmdList, Resources, EGeometryShape::Grid, bAllowUpdate);
+		FRayTracingGeometryRHIRef Source = CreateAndBuildGeometry(RHICmdList, Resources, EGeometryShape::Grid, nullptr, bAllowUpdate);
 		FRayTracingGeometryRHIRef Clone = RHICmdList.CreateRayTracingGeometry(CreateGeometryInitializer(Resources, EGeometryShape::ShiftedGrid, bAllowUpdate));
 
 		CloneGeometry(RHICmdList, Clone, Source);
@@ -1205,6 +1521,19 @@ bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
 		});
 }
 
+bool FRayTracingCopyAccelerationStructureCompactTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RayTracingTestbed;
+
+	return RunOnRenderThread(*this, [](TArray<FString>& OutErrors, TArray<FString>& OutInfo)
+		{
+			const bool bTrianglePassed = RunCopyAccelerationStructureCompact_RenderThread(EGeometryShape::Triangle, OutErrors, OutInfo);
+			const bool bGridPassed = RunCopyAccelerationStructureCompact_RenderThread(EGeometryShape::Grid, OutErrors, OutInfo);
+			const bool bMultipleBuildsPassed = RunCopyAccelerationStructureCompactMultipleBuilds_RenderThread(OutErrors, OutInfo);
+			return bTrianglePassed && bGridPassed && bMultipleBuildsPassed;
+		});
+}
+
 #else // !RHI_RAYTRACING
 
 bool FRayTracingTestbed::RunTest(const FString& Parameters)
@@ -1224,6 +1553,11 @@ bool FRayTracingCopyAccelerationStructureCloneAndUpdateTest::RunTest(const FStri
 }
 
 bool FRayTracingOpacityMicromapTest::RunTest(const FString& Parameters)
+{
+	return true;
+}
+
+bool FRayTracingCopyAccelerationStructureCompactTest::RunTest(const FString& Parameters)
 {
 	return true;
 }

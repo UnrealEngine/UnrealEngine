@@ -1770,8 +1770,8 @@ void FMetalRayTracingCompactionRequestHandler::Update(FMetalRHICommandContext& C
 	// Process pending requests.
 	if(ActiveRequests.IsEmpty())
 	{
-		// uint64 slot stride matches the buffer layout (see ctor) — required for MTL4's 64-bit
-		// write and harmless for MTL3's 32-bit write (high 4 bytes stay at pre-zero of 0).
+		// uint64 slot stride matches the buffer layout (see ctor) and the 64-bit size written by both MTL3 and MTL4
+		// (see WriteCompactedAccelerationStructureSize). Slots are zeroed so that a missing write fails the check on readback.
 		uint64* CompactedSizes = (uint64*)CompactedStructureSizeBuffer->Contents();
 		uint32 CompactionIndex = 0;
 		
@@ -2149,9 +2149,20 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 		SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptor);
 	}
 
+	// Compaction destinations only allocate the compacted size, while SizeInfo keeps the build requirements (see FRayTracingGeometryInitializer::ResultSizeOverride)
+	uint64 AccelerationStructureSize = SizeInfo.ResultSize;
+	if (Initializer.ResultSizeOverride != 0)
+	{
+		checkf(Initializer.ResultSizeOverride <= SizeInfo.ResultSize,
+			TEXT("Ray tracing geometry '%s': ResultSizeOverride (%llu) must not exceed the build size (%llu)."), *Initializer.DebugName.ToString(), Initializer.ResultSizeOverride, SizeInfo.ResultSize);
+		checkf(Initializer.ResultSizeOverride <= TNumericLimits<uint32>::Max(), TEXT("Ray tracing geometry '%s': ResultSizeOverride exceeds the uint32 range expected by CreateAccelerationStructure."), *Initializer.DebugName.ToString());
+
+		AccelerationStructureSize = Initializer.ResultSizeOverride;
+	}
+
 	FString DebugNameString = Initializer.DebugName.ToString();
 	
-	AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(SizeInfo.ResultSize);
+	AccelerationStructure = Device.GetResourceHeap().CreateAccelerationStructure(AccelerationStructureSize);
 	if(GetEmitDrawEvents())
 	{
 		AccelerationStructure->GetAccelerationStructure()->setLabel(FStringToNSString(DebugNameString));
@@ -2929,6 +2940,11 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 			TEXT("BLAS scratch buffer size is %ld bytes with offset %ld (%ld bytes available), but the build requires %lld bytes. "),
 			ScratchBufferSize, ScratchBufferOffset, ScratchBufferSize - ScratchBufferOffset, ScratchBufferRequiredSize);
 
+		// Compaction shrinks the acceleration structure memory but keeps SizeInfo, so a full build would write past its end
+		checkf(bIsUpdate || Geometry->GetAccelerationStructure()->GetAccelerationStructure()->size() >= Geometry->SizeInfo.ResultSize,
+			TEXT("Ray tracing geometry '%s' was compacted (%llu bytes, %llu required) and can't be fully rebuilt. Recreate it instead."),
+			*Geometry->Initializer.DebugName.ToString(), static_cast<uint64>(Geometry->GetAccelerationStructure()->GetAccelerationStructure()->size()), Geometry->SizeInfo.ResultSize);
+
 		if (!bIsUpdate)
 		{
 			GeometryToBuild.Add({Geometry, ScratchBufferOffset});
@@ -2966,7 +2982,17 @@ void TMetalRHICommandContext<TEnc>::RHIBuildAccelerationStructures(TConstArrayVi
 		FMetalRayTracingGeometry* const Geometry = ResourceCast(P.Geometry.GetReference());
 		const bool bIsUpdate = P.BuildMode == EAccelerationStructureBuildMode::Update;
 
-		if (!bIsUpdate)
+		if (P.CompactedSizeOutputBuffer)
+		{
+			// Geometries with a compacted size output are compacted by the caller (RHICopyAccelerationStructures), not by the RHI.
+			checkf(!bIsUpdate && RHIIsRayTracingGeometryCompactable(Geometry->Initializer),
+				TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires a full build of a geometry eligible for compaction."), *Geometry->Initializer.DebugName.ToString());
+			checkf(IsAligned(P.CompactedSizeOutputOffset, sizeof(uint64)), TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset must be 8-byte aligned."), *Geometry->Initializer.DebugName.ToString());
+
+			FMetalRHIBuffer* OutputBuffer = ResourceCast(P.CompactedSizeOutputBuffer);
+			WriteCompactedAccelerationStructureSize(Geometry->GetAccelerationStructure()->GetAccelerationStructure(), OutputBuffer->GetCurrentBuffer(), static_cast<uint32>(P.CompactedSizeOutputOffset));
+		}
+		else if (!bIsUpdate)
 		{
 			ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
 			if (ShouldCompactAfterBuild(GeometryBuildFlags))
@@ -2990,36 +3016,48 @@ void TMetalRHICommandContext<TEnc>::RHICopyAccelerationStructures(TConstArrayVie
 		FMetalRayTracingGeometry* const Dst = ResourceCast(P.Dst);
 		FMetalRayTracingGeometry* const Src = ResourceCast(P.Src);
 
-		checkf(RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer),
-			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent to Src geometry '%s'."), *Dst->Initializer.DebugName.ToString(), *Src->Initializer.DebugName.ToString());
+		checkf(P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone ? RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer) : RHIIsRayTracingGeometryBindingEquivalent(Dst->Initializer, Src->Initializer),
+			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent (Clone) or binding-equivalent (Compact) to Src geometry '%s'."), *Dst->Initializer.DebugName.ToString(), *Src->Initializer.DebugName.ToString());
 		checkf(Src->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->Initializer.DebugName.ToString());
 		checkf(Dst->GetAccelerationStructure(), TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must own an acceleration structure."), *Dst->Initializer.DebugName.ToString());
 
 		MTLAccelerationStructurePtr SrcBLAS = Src->GetAccelerationStructure()->GetAccelerationStructure();
 		MTLAccelerationStructurePtr DstBLAS = Dst->GetAccelerationStructure()->GetAccelerationStructure();
 
-		if (!Encoder.GetCommandBuffer())
+		if (P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Compact)
 		{
-			StartCommandBuffer();
-			check(Encoder.GetCommandBuffer());
+			CopyAndCompactAccelerationStructure(SrcBLAS, DstBLAS);
 		}
-
-		if (!Encoder.IsAccelerationStructureCommandEncoderActive())
+		else
 		{
-			StateCache.ClearPreviousComputeState();
-			if (Encoder.IsAnyCommandEncoderActive())
+			if (!Encoder.GetCommandBuffer())
 			{
-				Encoder.EndEncoding();
+				StartCommandBuffer();
+				check(Encoder.GetCommandBuffer());
 			}
 
-			Encoder.BeginAccelerationStructureCommandEncoding();
+			if (!Encoder.IsAccelerationStructureCommandEncoderActive())
+			{
+				StateCache.ClearPreviousComputeState();
+				if (Encoder.IsAnyCommandEncoderActive())
+				{
+					Encoder.EndEncoding();
+				}
+
+				Encoder.BeginAccelerationStructureCommandEncoding();
+			}
+
+			Encoder.CopyAccelerationStructure(SrcBLAS.get(), DstBLAS.get());
 		}
 
-		Encoder.CopyAccelerationStructure(SrcBLAS.get(), DstBLAS.get());
-
-		// The clone replaces a build of Dst: set up its hit group parameters like RHIBuildAccelerationStructures does
+		// The copy replaces a build of Dst: set up its hit group parameters like RHIBuildAccelerationStructures does
 		Dst->SetupHitGroupSystemParameters();
 	}
+}
+
+bool FMetalDynamicRHI::RHIAllowsRayTracingGeometryCompaction(const FRayTracingGeometryInitializer& Initializer)
+{
+	return EnumHasAnyFlags(GetRayTracingAccelerationStructureBuildFlags(Initializer), ERayTracingAccelerationStructureFlags::AllowCompaction);
 }
 
 void FMetalRHICommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScene* InScene, FRHIBuffer* InBuffer, uint32 InBufferOffset)
