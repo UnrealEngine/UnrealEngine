@@ -3862,7 +3862,7 @@ SwitchLookupTable::SwitchLookupTable(
         NextPowerOf2(std::max(UINT64_C(15), RawBitMapWidth - 1));
     APInt TableInt(BitMapWidth, 0);
     // HLSL Change End
-   for (uint64_t I = TableSize; I > 0; --I) {
+    for (uint64_t I = TableSize; I > 0; --I) {
       TableInt <<= IT->getBitWidth();
       // Insert values into the bitmap. Undef values are set to zero.
       if (!isa<UndefValue>(TableContents[I - 1])) {
