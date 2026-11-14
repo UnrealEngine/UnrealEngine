@@ -141,7 +141,20 @@ namespace UE::AIAssistant
 		/** Sets the page load state that the browser's load completion sets, directly, not through an embedded browser callback. */
 		static void SetPageLoaded(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loaded; }
 		static void SetPageLoading(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loading; }
-		static void HandlePageLoadCompleted(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState) { Browser.HandlePageLoadCompleted(DocumentState); }
+		/** Reports load completion for PageUrl without an embedded browser. */
+		static void HandlePageLoadCompleted(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState, const FString& PageUrl) { Browser.HandlePageLoadCompleted(DocumentState, PageUrl); }
+		/** Reports load completion for main_url from the configuration file. */
+		static void HandlePageLoadCompleted(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState)
+		{
+			HandlePageLoadCompleted(Browser, DocumentState, FConfig::Load().MainUrl);
+		}
+		/** Calls the browser's navigation handling directly, not through an embedded browser callback. */
+		static bool HandleBeforeNavigation(SAIAssistantWebBrowser& Browser, const FString& Url, const FWebNavigationRequest& Request) { return Browser.HandleBeforeNavigation(Url, Request); }
+		static void SetAgentProcessBridgeConfig(SAIAssistantWebBrowser& Browser, const TSharedPtr<const FConfig>& Config)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			Browser.AgentProcessBridgeConfig = Config;
+		}
 		/** Calls the browser's page load error handling directly, not through an embedded browser callback. */
 		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser) { Browser.OnPageLoadError(); }
 		/** Handles a queued page load error for the browser window's current state. */
@@ -232,7 +245,7 @@ namespace UE::AIAssistant
 	/** Answers a load completion's web API calls as a page with the eda API does, which completes the web application's load. */
 	static bool CompleteAssistantHandshake(FAutomationTestBase& Test, FFakeWebApi& WebApi)
 	{
-		FWebApiBoolResult Available;
+		FWebApiAvailability Available;
 		Available.bValue = true;
 		FAgentEnvironmentHandle AgentEnvironmentHandle;
 		AgentEnvironmentHandle.Hash.Hash = TEXT("fake_hash");
@@ -760,6 +773,31 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		TestTrue(TEXT("the browser uses the new web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == SecondWebApplication);
 	});
 
+	It("reports a main-frame navigation that it allows as a replaced page", [this]()
+	{
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
+		int32 ReplacedCount = 0;
+		Browser->OnPageReplaced.AddLambda([&ReplacedCount]() { ++ReplacedCount; });
+		FWebBrowserSelectionTestAccessor::SetPageLoaded(*Browser);
+		const bool bWasPageLoadTimerRunning = FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser);
+		FWebNavigationRequest SubFrameRequest{};
+		TestFalse(TEXT("a sub-frame navigation is allowed"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://assistant.example/frame"), SubFrameRequest));
+		TestEqual(TEXT("a sub-frame navigation keeps the page"), ReplacedCount, 0);
+		TestEqual(TEXT("a sub-frame navigation keeps the page loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		TestEqual(TEXT("a sub-frame navigation leaves the page load timer as it was"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser), bWasPageLoadTimerRunning);
+		FConfig BridgeConfig;
+		BridgeConfig.MainUrl = TEXT("https://assistant.example/embed");
+		BridgeConfig.Agent.Emplace().Command = TEXT("run-agent");
+		FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+		FWebNavigationRequest MainFrameRequest{};
+		MainFrameRequest.bIsMainFrame = true;
+		AddExpectedMessage(TEXT("Refused to load"), ELogVerbosity::Warning);
+		TestTrue(TEXT("a main-frame navigation outside main_url is blocked"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("custom-scheme:elsewhere"), MainFrameRequest));
+		TestEqual(TEXT("a blocked navigation keeps the page"), ReplacedCount, 0);
+		TestFalse(TEXT("a main-frame navigation inside main_url is allowed"), FWebBrowserSelectionTestAccessor::HandleBeforeNavigation(*Browser, TEXT("https://assistant.example/embed"), MainFrameRequest));
+		TestEqual(TEXT("an allowed main-frame navigation replaces the page once"), ReplacedCount, 1);
+	});
+
 	It("keeps a selection that has not finished when a new web application replaces the previous one", [this]()
 	{
 		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
@@ -865,7 +903,10 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		{
 			++FailureBroadcastCount;
 		});
-		NewWebApplication->OnBeforeNavigation(TEXT("about:blank"), FWebNavigationRequest());
+		FWebNavigationRequest ReloadRequest;
+		ReloadRequest.bIsMainFrame = true;
+		ReloadRequest.bIsRedirect = false;
+		NewWebApplication->OnBeforeNavigation(TEXT("about:blank"), ReloadRequest);
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 		TestEqual(TEXT("the reload's navigation resets the new web application"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
 		TestTrue(TEXT("the reload's navigation keeps the saved conversation desired"), FWebBrowserSelectionTestAccessor::HasDesiredConversation(*Browser));
@@ -1053,6 +1094,99 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			TestTrue(TEXT("a frame keeps the timer ticking"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
 		});
 
+		It(TEXT("makes no web API call to a page outside main_url, and fails its load at the timeout"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			ExpectTimeoutMessage();
+			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, TEXT("https://elsewhere.example/page"));
+			TestFalse(TEXT("the editor creates no web API for the page"), Environment->WebApi.IsValid());
+			TestFalse(TEXT("the timer stops at the timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the load failed"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Error")));
+		});
+
+		It(TEXT("restarts for a page outside main_url that replaced the ready assistant without a navigation, and fails its load at the timeout"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			if (!CompleteAssistantHandshake(*this, *Environment->WebApi))
+			{
+				return;
+			}
+			FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f);
+			if (!TestFalse(TEXT("the ready assistant stopped the timer"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser)))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			ExpectTimeoutMessage();
+			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, TEXT("https://elsewhere.example/page"));
+			TestTrue(TEXT("the timer runs again"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestFalse(TEXT("the timer stops at the timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
+			TestEqual(TEXT("the load failed"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Error")));
+		});
+
+		It(TEXT("checks a page against the agent bridge's main_url, which the panel loads while the bridge is on"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			FConfig BridgeConfig;
+			BridgeConfig.MainUrl = TEXT("https://assistant.example/embed");
+			FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, BridgeConfig.MainUrl);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("the editor asks the page whether it is available"), Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction()).Num(), 1);
+		});
+
+		// Public builds load FConfig::DefaultMainUrl. It ends in a slash, so IsMainPageUrl accepts only paths below it.
+		// The bridge configuration supplies main_url, because FCurrentConfig reads the machine's AIAssistant.json.
+		const auto ConnectsDefaultMainUrlPage = [this](const TCHAR* PageName, const FString& PageUrl)
+		{
+			It(FString::Printf(TEXT("connects the default main_url's page at %s"), PageName), [this, PageUrl]()
+			{
+				if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				FConfig BridgeConfig;
+				BridgeConfig.MainUrl = FConfig::DefaultMainUrl;
+				FWebBrowserSelectionTestAccessor::SetAgentProcessBridgeConfig(*Browser, MakeShared<const FConfig>(BridgeConfig));
+				StartPageLoad();
+				FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed, PageUrl);
+				if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+				{
+					return;
+				}
+				TestEqual(TEXT("the editor asks the page whether it is available"), Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction()).Num(), 1);
+			});
+		};
+		ConnectsDefaultMainUrlPage(TEXT("main_url"), FConfig::DefaultMainUrl);
+		ConnectsDefaultMainUrlPage(TEXT("main_url without its trailing slash"), FConfig::DefaultMainUrl.LeftChop(1));
+		ConnectsDefaultMainUrlPage(TEXT("a route"), FConfig::DefaultMainUrl + TEXT("unreal-engine"));
+		ConnectsDefaultMainUrlPage(TEXT("a conversation with a query and a fragment"), FConfig::DefaultMainUrl + TEXT("fortnite/conversations/01m76698ntm542j2rrs8ty6vk7?x=1#frag"));
+		ConnectsDefaultMainUrlPage(TEXT("the sign-in route with an encoded destination"), FConfig::DefaultMainUrl + TEXT("signin?destination=%2Fassistant%2Funreal-engine"));
+
 		It(TEXT("fails the load of a page whose assistant does not report ready within the timeout"), [this]()
 		{
 			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
@@ -1119,6 +1253,37 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			}
 			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
 			TestEqual(TEXT("the page stays loaded, for the Reconnect button to recover"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		});
+
+		It(TEXT("stops without failing or reloading a bot check page, which waits for the user"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			StartPageLoad();
+			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+			if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> AvailabilityCalls = Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+			if (!TestEqual(TEXT("the load completion asks whether the page is available"), AvailabilityCalls.Num(), 1))
+			{
+				return;
+			}
+			FWebApiAvailability Challenge;
+			Challenge.bIsChallenge = true;
+			Environment->WebApi->CompleteAsyncFunction(AvailabilityCalls[0], Challenge.ToJson(false), false);
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			if (!TestEqual(TEXT("the web application waits for the check"), WebApplication->GetLoadState(), FWebApplication::ELoadState::AwaitingChallenge))
+			{
+				return;
+			}
+			TestFalse(TEXT("the next frame stops the timer"), FWebBrowserSelectionTestAccessor::TickPageLoadTimer(*Browser, 0.1f));
+			TestFalse(TEXT("the timer is not running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+			TestEqual(TEXT("the check stays loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+			TestEqual(TEXT("the check shows instead of the Reconnect view"), FWebBrowserSelectionTestAccessor::DescribeConnectionState(*Browser), FString(TEXT("Connected")));
 		});
 
 		It(TEXT("credits a frame with no more than its per-frame limit"), [this]()

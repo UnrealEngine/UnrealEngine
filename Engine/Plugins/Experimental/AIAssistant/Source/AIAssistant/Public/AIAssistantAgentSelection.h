@@ -23,6 +23,9 @@ namespace UE::AIAssistant
 		bool bSelectable = false;
 		// Why the agent is not ready, such as how to install it. Omitted when there is nothing to add.
 		TOptional<FString> StatusText;
+		// What StatusText describes, for the page to word itself: "not_found", "refused", "not_approved"
+		// or "no_command". Omitted when the agent is ready.
+		TOptional<FString> Status;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("id", Id);
@@ -30,6 +33,7 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE("kind", Kind);
 			JSON_SERIALIZE("selectable", bSelectable);
 			JSON_SERIALIZE_OPTIONAL("statusText", StatusText);
+			JSON_SERIALIZE_OPTIONAL("status", Status);
 		END_JSON_SERIALIZER
 	};
 

@@ -204,53 +204,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.OnBeforeNavigation_Lambda(
 			[this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
-			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
-			// 'Navigation' means an attempt to redirect the current browser window.
-			bool bBlockNavigation = false;
-			// Initialize the bridge configuration before applying the navigation policy.
-			EnsureWebApplication();
-			if (Request.bIsMainFrame)
-			{
-				const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
-				const EMainFrameNavigation Navigation = BridgeConfig.IsValid()
-					? GetMainFrameNavigation(*BridgeConfig, Url)
-					: EMainFrameNavigation::Allow;
-				if (Navigation != EMainFrameNavigation::Allow)
-				{
-					// Reject before resetting page state so the retained page keeps its agents.
-					// A redirect is refused without a system browser, because each reconnect
-					// would repeat it.
-					if (Navigation == EMainFrameNavigation::OpenInSystemBrowser && !Request.bIsRedirect)
-					{
-						UE_LOGF(
-							LogAIAssistant, Display,
-							"Kept the assistant panel on its own pages rather than load %ls", *Url);
-						LoadUrl(Url, EOpenBrowserMode::System);
-					}
-					else
-					{
-						UE_LOGF(
-							LogAIAssistant, Warning,
-							"Refused to load %ls in the assistant panel, which allows only pages under main_url %ls",
-							*Url, *BridgeConfig->MainUrl);
-					}
-					return true; // ..means block navigation in THIS browser
-				}
-				// The page being replaced takes its notion of what it displays, and of what is
-				// waiting on the user, with it. The web application instance is reused across a
-				// navigation, so this is the only point that observes it. A sub-frame navigation
-				// leaves the page in place.
-				ResetNotificationsFrontendState();
-			}
-			WithWebApplication(
-				[this, &Url, &Request](
-					TSharedRef<FWebApplication> WebApplication) -> void
-				{
-					WebApplication->OnBeforeNavigation(Url, Request);
-				});
-			PageLoadState = EPageLoadState::Loading;
-			StartPageLoadTimer();
-			return bBlockNavigation;
+			return HandleBeforeNavigation(Url, Request);
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
@@ -325,7 +279,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				{
 					return;
 				}
-				This->HandlePageLoadCompleted(BrowserWindow->GetDocumentLoadingState());
+				This->HandlePageLoadCompleted(BrowserWindow->GetDocumentLoadingState(), BrowserWindow->GetUrl());
 			};
 			if (IsInGameThread())
 			{
@@ -430,6 +384,62 @@ void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 	}
 }
 
+bool SAIAssistantWebBrowser::HandleBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request)
+{
+	UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
+	// 'Navigation' means an attempt to redirect the current browser window.
+	bool bBlockNavigation = false;
+	// Initialize the bridge configuration before applying the navigation policy.
+	EnsureWebApplication();
+	if (Request.bIsMainFrame)
+	{
+		const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+		const EMainFrameNavigation Navigation = BridgeConfig.IsValid()
+			? GetMainFrameNavigation(*BridgeConfig, Url)
+			: EMainFrameNavigation::Allow;
+		if (Navigation != EMainFrameNavigation::Allow)
+		{
+			// Reject before resetting page state so the retained page keeps its agents.
+			// A redirect is refused without a system browser, because each reconnect
+			// would repeat it.
+			if (Navigation == EMainFrameNavigation::OpenInSystemBrowser && !Request.bIsRedirect)
+			{
+				UE_LOGF(
+					LogAIAssistant, Display,
+					"Kept the assistant panel on its own pages rather than load %ls", *Url);
+				LoadUrl(Url, EOpenBrowserMode::System);
+			}
+			else
+			{
+				UE_LOGF(
+					LogAIAssistant, Warning,
+					"Refused to load %ls in the assistant panel, which allows only pages under main_url %ls",
+					*Url, *BridgeConfig->MainUrl);
+			}
+			return true; // ..means block navigation in THIS browser
+		}
+		// The page being replaced takes its notion of what it displays, and of what is
+		// waiting on the user, with it. The web application instance is reused across a
+		// navigation, so this is the only point that observes it. A sub-frame navigation
+		// leaves the page in place.
+		ResetNotificationsFrontendState();
+	}
+	WithWebApplication(
+		[this, &Url, &Request](
+			TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			WebApplication->OnBeforeNavigation(Url, Request);
+		});
+	// A frame inside the page does not replace the page, so the page's load state and timer stay as they are.
+	if (Request.bIsMainFrame)
+	{
+		PageLoadState = EPageLoadState::Loading;
+		StartPageLoadTimer();
+		OnPageReplaced.Broadcast();
+	}
+	return bBlockNavigation;
+}
+
 void SAIAssistantWebBrowser::HandlePageLoadError(EWebBrowserDocumentState DocumentState)
 {
 	if (DocumentState != EWebBrowserDocumentState::Error || PageLoadState.load() == EPageLoadState::Error)
@@ -453,18 +463,37 @@ void SAIAssistantWebBrowser::InitializeWebApplication()
 	SetWebApplication(NewWebApplication);
 }
 
-void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState)
+void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState, const FString& PageUrl)
 {
 	check(IsInGameThread());
 	if (DocumentState != EWebBrowserDocumentState::Completed)
 	{
 		return;
 	}
+	const bool bFirstLoadReport = PageLoadState != EPageLoadState::Loaded;
 	PageLoadState = EPageLoadState::Loaded;
-	// Allow the agent bridge only on the assistant's own pages, because a redirect can land elsewhere without a
-	// navigation the policy sees.
-	const bool bAllowAgentProcessBridge = IsAgentProcessBridgePage(WebBrowserWidget.IsValid() ? WebBrowserWidget->GetUrl() : FString());
-	WithWebApplication([bAllowAgentProcessBridge](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge); });
+	// Validate the loaded main-frame URL before enabling the web API or agent bridge.
+	// Use the same main_url as LoadMainUrl.
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	const FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->GetOrLoad()->MainUrl;
+	const bool bIsAssistantPage = IsMainPageUrl(MainUrl, PageUrl);
+	if (!bIsAssistantPage)
+	{
+		if (bFirstLoadReport)
+		{
+			UE_LOGF(LogAIAssistant, Display, "The assistant panel loaded a page from %ls, which is outside main_url %ls", *FPlatformHttp::GetUrlBase(PageUrl), *MainUrl);
+		}
+		// If navigation did not start a load timer, start one to reconnect after the timeout.
+		if (!PageLoadTickerHandle.IsValid())
+		{
+			StartPageLoadTimer();
+		}
+	}
+	const bool bAllowAgentProcessBridge = IsAgentProcessBridgePage(PageUrl);
+	WithWebApplication([bAllowAgentProcessBridge, bIsAssistantPage](TSharedRef<FWebApplication> WebApplication)
+	{
+		WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge, bIsAssistantPage);
+	});
 	TrySelectDesiredConversation();
 	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
 	// boxes that are clicked on. Without this, this isn't always the case.
@@ -818,6 +847,13 @@ bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
 		if (ApplicationLoadState == FWebApplication::ELoadState::Error)
 		{
 			// A failed web application shows the connection widget's Reconnect button, so the page is not reloaded.
+			StopPageLoadTimer();
+			return false;
+		}
+		if (ApplicationLoadState == FWebApplication::ELoadState::AwaitingChallenge)
+		{
+			// A bot check can wait for the user, so it is not reloaded. Passing it loads the page again, which starts
+			// the timer again.
 			StopPageLoadTimer();
 			return false;
 		}
@@ -1183,6 +1219,10 @@ SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionSt
 			{
 			case FWebApplication::ELoadState::NotLoaded:
 				// Report the page load state.
+				break;
+			case FWebApplication::ELoadState::AwaitingChallenge:
+				// The loaded bot check shows, so the user can pass it.
+				ConnectionState = EConnectionState::Connected;
 				break;
 			case FWebApplication::ELoadState::Error:
 				ConnectionState = EConnectionState::Disconnected;

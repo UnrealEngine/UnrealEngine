@@ -13,6 +13,7 @@
 
 #include "AIAssistant.h"
 #include "AIAssistantConversationTypes.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantMessages.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantWebApplication.h"
@@ -288,8 +289,15 @@ namespace UE::AIAssistant
 			}
 			const FConversation& Conversation = Result.GetValue();
 			check(BoundConversationId.IsSet());
-			check(!Conversation.Descriptor.ConversationId.IsSet() ||
-				Conversation.Descriptor.ConversationId.GetValue().Id == BoundConversationId->Id);
+			// The page answers under the conversation's current ID, which differs from the bound
+			// one when the page renamed the conversation after it started generating.
+			if (Conversation.Descriptor.ConversationId.IsSet() &&
+				Conversation.Descriptor.ConversationId->Id != BoundConversationId->Id)
+			{
+				UE_LOGF(LogAIAssistant, Warning,
+					"Conversation %ls replied under the conversation ID %ls",
+					*BoundConversationId->Id, *Conversation.Descriptor.ConversationId->Id);
+			}
 			TOptional<FString> AgentText = ExtractLatestAgentText(Conversation);
 			if (!AgentText.IsSet())
 			{

@@ -269,7 +269,7 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 {
 	FFakeWebApiContainer WebApi;
 	auto Result = WebApi->IsAvailable();
-	FWebApiBoolResult ExpectedResult;
+	FWebApiAvailability ExpectedResult;
 	ExpectedResult.bValue = true;
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, TEXT(""),
@@ -1173,6 +1173,7 @@ void FAIAssistantWebApiTest::Define()
 			Codex.Kind = TEXT("acp");
 			Codex.bSelectable = false;
 			Codex.StatusText = TEXT("Install it");
+			Codex.Status = TEXT("not_found");
 			Agents.SelectedId = TEXT("codex");
 			Agents.RequestedAgentId = TEXT("claude-code");
 			Agents.LockedReason = TEXT("Locked");
@@ -1183,7 +1184,7 @@ void FAIAssistantWebApiTest::Define()
 					*this, nullptr, TEXT("setAvailableAgents"),
 					TEXT(R"json({"agents":[)json")
 					TEXT(R"json({"id":"eda","label":"Epic Developer Assistant","kind":"eda","selectable":true},)json")
-					TEXT(R"json({"id":"codex","label":"Codex","kind":"acp","selectable":false,"statusText":"Install it"}],)json")
+					TEXT(R"json({"id":"codex","label":"Codex","kind":"acp","selectable":false,"statusText":"Install it","status":"not_found"}],)json")
 					TEXT(R"json("selectedId":"codex","requestedAgentId":"claude-code","lockedReason":"Locked"})json")).IsValid());
 		});
 

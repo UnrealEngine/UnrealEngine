@@ -802,6 +802,63 @@ void FAIAssistantExternalAgentTest::Define()
 		});
 	});
 
+	Describe(TEXT("FindApprovedExternalAgent with a running agent"), [this]() -> void
+	{
+		It(TEXT("Keeps the running agent while the selected agent cannot start"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Running{Programs.Add(TEXT("running.exe")), {TEXT("acp")}};
+			Fake.ApprovedKeys.Add(Key(Running));
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+			TestEqual(TEXT("Refused"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), DescribeAgent(Running));
+			Settings->CustomAgentCommand = TEXT("agent");
+			TestEqual(TEXT("Not found"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), DescribeAgent(Running));
+		});
+
+		It(TEXT("Stops running an agent whose command now finds another program"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Found{FakeProgram(TEXT("other.exe")), {TEXT("acp")}};
+			Fake.Programs.Add(TEXT("running"), Found.Command);
+			Fake.ApprovedKeys.Add(Key(Found));
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+			AddExpectedMessage(TEXT("Cannot run the external agent"), EAutomationExpectedMessageFlags::Contains, 1);
+			const FExternalAgentLaunch Running{TEXT("running"), {TEXT("acp")}};
+			TestEqual(TEXT("Other program"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), TEXT("unset"));
+		});
+
+		It(TEXT("Runs what the selection resolves to when it can start"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Running{Programs.Add(TEXT("running.exe")), {TEXT("acp")}};
+			Fake.ApprovedKeys.Add(Key(Running));
+			Fake.Programs.Add(TEXT("agent"), FakeProgram(TEXT("agent.exe")));
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("agent");
+			TestEqual(TEXT("Needs approval"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), TEXT("unset"));
+			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 1);
+			Settings->CustomAgentCommand.Reset();
+			TestEqual(TEXT("No command"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), TEXT("unset"));
+			Settings->bUseExternalAgent = false;
+			TestEqual(TEXT("Service"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), TEXT("unset"));
+		});
+
+		It(TEXT("Stops running an agent that is no longer approved"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Running{Programs.Add(TEXT("running.exe")), {TEXT("acp")}};
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+			AddExpectedMessage(TEXT("Cannot run the external agent"), EAutomationExpectedMessageFlags::Contains, 1);
+			TestEqual(TEXT("Not approved"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make(), Running)), TEXT("unset"));
+		});
+	});
+
 	Describe(TEXT("ShouldReplaceExternalAgentBrowser"), [this]() -> void
 	{
 		const TOptional<FExternalAgentLaunch> None;
@@ -852,6 +909,37 @@ void FAIAssistantExternalAgentTest::Define()
 
 			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 3.0);
 			TestFalse(TEXT("Waits after the stop"), Wait.ShouldWait(3.0));
+		});
+
+		It(TEXT("Switches at once after a stop that the page then reports complete"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 3.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 3.0);
+
+			TestFalse(TEXT("Waits after the stop"), Wait.ShouldWait(3.0));
+		});
+
+		It(TEXT("Waits for a next round after a Complete whose start it did not see"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			TestTrue(TEXT("Waits for a next round"), Wait.ShouldWait(3.0));
+		});
+
+		It(TEXT("Waits for a next round after a stopped conversation starts and completes a new turn"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			TestTrue(TEXT("Waits for a next round"), Wait.ShouldWait(2.5));
 		});
 
 		It(TEXT("Waits for a next round after a round completes, then switches"), [this, NextRound]() -> void
@@ -995,11 +1083,28 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 			TestFalse(TEXT("ClaudeCode"), Available.Agents[1].bSelectable);
 			TestTrue(TEXT("ClaudeCodeInstallHint"), Available.Agents[1].StatusText.Get(FString()).Contains(TEXT("npm install")));
+			TestEqualSensitive(TEXT("ClaudeCodeStatus"), Available.Agents[1].Status.Get(FString()), FString(TEXT("not_found")));
 			TestTrue(TEXT("Codex"), Available.Agents[2].bSelectable);
 			TestFalse(TEXT("CodexStatusText"), Available.Agents[2].StatusText.IsSet());
+			TestFalse(TEXT("CodexStatus"), Available.Agents[2].Status.IsSet());
 			TestTrue(TEXT("OpenCode"), Available.Agents[4].bSelectable);
+			TestEqualSensitive(TEXT("OpenCodeStatus"), Available.Agents[4].Status.Get(FString()), FString(TEXT("not_approved")));
 			TestFalse(TEXT("Custom"), Available.Agents[5].bSelectable);
+			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("no_command")));
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
+		});
+
+		It(TEXT("Reports a Custom command the editor refuses to run"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+
+			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			{
+				TestTrue(TEXT("CustomSelectable"), Available.Agents[5].bSelectable);
+				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("refused")));
+			}
 		});
 
 		It(TEXT("Names a Custom agent after its program"), [this]() -> void

@@ -45,7 +45,7 @@ namespace UE::AIAssistant
 		// it with the key saved alongside its options before it starts an agent. Unset when no
 		// agent is configured.
 		TOptional<FString> AgentKey;
-		// JSON array of configured MCP descriptors or the editor MCP default, on "environment".
+		// JSON array of configured MCP descriptors or of the editor's running MCP server, on "environment".
 		// Omitted from JSON when empty.
 		FString McpServersRawJson;
 
@@ -62,8 +62,8 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
-	// Describes the editor's MCP server as an ACP server array, or returns unset when there is none.
-	// The host logs the array and sends it to the page unchecked, so it must be valid JSON and hold
+	// Describes the editor's MCP server as an ACP server array, or returns unset when no server is
+	// running. The host logs the array and sends it to the page unchecked, so it must be valid JSON and hold
 	// no credentials.
 	using FEditorMcpServersFinder = TFunction<TOptional<FString>()>;
 
@@ -148,8 +148,10 @@ namespace UE::AIAssistant
 		FConfig Config;
 		FAgentProcessFactory ProcessFactory;
 		FEditorMcpServersFinder FindEditorMcpServers;
-		// Log MCP discovery once per host, although each session requests settings again.
-		bool bLoggedMcpServers = false;
+		// The MCP server array last logged, or an empty string after logging that there was none.
+		// Unset until the first environment request after construction or SetConfig. Each session
+		// requests the environment again, so the host logs an answer only when it differs.
+		TOptional<FString> LoggedMcpServers;
 		// The browser window owns the page object, and it can be collected first during shutdown.
 		TWeakObjectPtr<UAIAssistantAgentProcessDelegate> AgentProcessDelegate;
 		uint64 AgentProcessDelegateAttachment = 0;
