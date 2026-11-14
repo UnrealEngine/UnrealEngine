@@ -168,8 +168,12 @@ public:
 	 *  Native: Drain pumps events right after this work item (PumpEvents) and continues */
 	void YieldAfterCurrent() { bYieldAfterCurrent = true; }
 
-	/** Wasm: a drain from the event loop (a producer's wake-up or the time budget); held while a present waits for its frame */
+	/** Wasm: a drain from the event loop (a producer's wake-up or the time budget); held while a present waits for its frame.
+	 *  Runs inside the main-thread guard (WebGPUGuardedMainThreadEntry, WebGPUDevice.cpp), as EndFrameWait does */
 	void DrainFromEventLoop();
+
+	/** Wasm, main thread, inside the guard only: the bodies of DrainFromEventLoop (Kind 0) and EndFrameWait (Kind 1, Serial) */
+	void RunGuardedMainThreadEntry(int32 Kind, uint32 Serial);
 
 	/** Wasm, main thread: the page was hidden or shown (document visibilitychange, and the state when the executor starts) */
 	void SetPageHidden(bool bHidden);
@@ -183,6 +187,9 @@ private:
 	bool RunNext();
 	/** Wasm, main thread: the frame callback (or a hidden page's timer) of the present's frame wait Serial drains */
 	void EndFrameWait(uint32 Serial);
+	/** Wasm, main thread: the unguarded bodies (RunGuardedMainThreadEntry) */
+	void DrainFromEventLoopBody();
+	void EndFrameWaitBody(uint32 Serial);
 
 	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> Queue;
 	FWebGPUClosureLog Closures;

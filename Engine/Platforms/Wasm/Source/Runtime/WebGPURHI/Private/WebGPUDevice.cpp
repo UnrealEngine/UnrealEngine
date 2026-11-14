@@ -38,6 +38,7 @@ extern CORE_API bool GIsGPUCrashed;
 #include <emscripten/eventloop.h>
 #include <emscripten/em_asm.h>
 #include <emscripten/em_js.h>
+#include <emscripten/em_macros.h>
 #include <stdio.h>
 #include <stdlib.h>
 #endif
@@ -792,7 +793,68 @@ void FWebGPUExecutor::Drain()
 }
 
 #if PLATFORM_WASM
+// UE-414229: the executor's main-thread entries, the drains that timers and animation frames start (DrainFromEventLoop and
+// EndFrameWait: every closure, so every WebGPU call the RHI makes there), run inside this guard. A JavaScript exception that
+// escapes a WebGPU call (the bindings call the browser's WebGPU objects, which may throw: a RangeError while a buffer mapped at
+// creation was written, seen on iOS) unwound the drain to Emscripten's callUserCallback, which rethrew it to the window's error
+// event. The page stops on an abort or a trap there, not on a JavaScript error, and no lost device followed: the rest of the
+// drain's closures and the frame's present were lost, every later pass failed with InvalidStateError, the frame stayed frozen
+// and the game and its sound ran on. Here such an exception is a stop: the RHI's fatal line with the exception's text, then
+// Emscripten's abort with it, whose onAbort shows the page's error card and stops the page (its workers and sound).
+// Emscripten's own unwinds and exits, a trap or an abort (already stops the page takes) and anything after an abort pass through.
+// No backslashes in this body (EM_JS's JavaScript is a C string literal)
+extern "C" EMSCRIPTEN_KEEPALIVE void WebGPUExecutorMainThreadEntry(int Kind, int Serial)
+{
+	GWebGPUExecutor.RunGuardedMainThreadEntry(Kind, uint32(Serial));
+}
+
+EM_JS(void, WebGPUGuardedMainThreadEntry, (int Kind, int Serial), {
+	try {
+		_WebGPUExecutorMainThreadEntry(Kind, Serial);
+	} catch (Ex) {
+		var Trap = typeof WebAssembly === 'object' && typeof WebAssembly.RuntimeError === 'function' && Ex instanceof WebAssembly.RuntimeError;
+		if (Ex === 'unwind' || Trap || (typeof ExitStatus !== 'undefined' && Ex instanceof ExitStatus) || (typeof ABORT !== 'undefined' && ABORT)) {
+			throw Ex;
+		}
+		var Text;
+		try {
+			Text = (Ex && typeof Ex === 'object' && 'message' in Ex) ? String(Ex.name || 'Error') + ': ' + String(Ex.message)
+				: (Ex && typeof Ex === 'object') ? 'a thrown object ' + JSON.stringify(Ex) : 'a thrown ' + typeof Ex + ' ' + String(Ex);
+		} catch (Unprintable) {
+			Text = 'an exception that cannot be printed';
+		}
+		var Message = 'WebGPU: a JavaScript exception escaped a WebGPU call on the browser main thread: ' + Text.split(String.fromCharCode(10)).join(' ');
+		if (Ex && Ex.stack) {
+			console.error('WebGPU main-thread exception stack: ' + String(Ex.stack));
+		}
+		err('Fatal error: ' + Message);
+		abort(Message);
+	}
+});
+
 void FWebGPUExecutor::DrainFromEventLoop()
+{
+	WebGPUGuardedMainThreadEntry(0, 0);
+}
+
+void FWebGPUExecutor::EndFrameWait(uint32 Serial)
+{
+	WebGPUGuardedMainThreadEntry(1, int(Serial));
+}
+
+void FWebGPUExecutor::RunGuardedMainThreadEntry(int32 Kind, uint32 Serial)
+{
+	if (Kind == 0)
+	{
+		DrainFromEventLoopBody();
+	}
+	else
+	{
+		EndFrameWaitBody(Serial);
+	}
+}
+
+void FWebGPUExecutor::DrainFromEventLoopBody()
 {
 	if (bAwaitingFrame)
 	{
@@ -805,7 +867,7 @@ void FWebGPUExecutor::DrainFromEventLoop()
 	Drain();
 }
 
-void FWebGPUExecutor::EndFrameWait(uint32 Serial)
+void FWebGPUExecutor::EndFrameWaitBody(uint32 Serial)
 {
 	if (!bFrameWaitPending || Serial != FrameWaitSerial)
 	{
