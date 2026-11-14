@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Materials/MaterialInterface.h"
+#include "Async/SharedLock.h"
 #include "Misc/ScopeRWLock.h"
 
 #include "MeshUVChannelInfo.h"
@@ -2322,6 +2323,7 @@ bool UMaterialInterface::ShouldStripUnusedDefaultTextures()
 TArray<const FMaterialResource*, TInlineAllocator<4>> UMaterialInterface::GetCookedCacheMaterialResources() const
 {
 	TArray<const FMaterialResource*, TInlineAllocator<4>> CookedResources;
+	UE::TSharedLock Lock(CachedMaterialResourcesForCookingMutex);
 	for (const auto& KVP : CachedMaterialResourcesForCooking)
 	{
 		const TArray<FMaterialResourceForCooking>& PlatformResources = KVP.Value;

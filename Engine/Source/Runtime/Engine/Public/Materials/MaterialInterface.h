@@ -6,6 +6,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "MaterialQualityLevel.h"
 #include "Async/RecursiveMutex.h"
+#include "Async/TransactionallySafeSharedMutex.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Materials/MaterialParameters.h"
@@ -676,6 +677,15 @@ protected:
 #if WITH_EDITOR
 		/** Material resources being cached for cooking. */
 		TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
+
+		/**
+		 * Guards CachedMaterialResourcesForCooking. Only the game thread modifies it, holding the lock exclusively. Multithreaded cook
+		 * saves read it off the game thread, both from this object's own package and from child material instances in other
+		 * packages saving shader stable keys; those reads hold the lock shared, and so must any new read made during a save.
+		 * It guards the map, not the state of the resources in it: the cooker does not finish their shader compilation while
+		 * other packages are saving.
+		 */
+		mutable UE::FTransactionallySafeSharedMutex CachedMaterialResourcesForCookingMutex;
 #endif
 
 private:
