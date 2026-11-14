@@ -429,6 +429,42 @@ void FAIAssistantAgentProcessHostTest::Define()
 				TEXT("SecondCarriesEmptyMcpServers"),
 				Harness.Executor.ExecutedJavaScriptText[1].Contains(TEXT("\"mcpServers\":[]")));
 		});
+
+		It(TEXT("Answers with the editor's MCP server only while it runs, and logs each change"), [this]() -> void
+		{
+			FHarness Harness{FString(), /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("given the editor's MCP server"),
+				ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/2, /*IsRegex=*/false);
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Environment(TEXT("7"));
+			Harness.EditorMcpServers.Reset();
+			Harness.Environment(TEXT("8"));
+			Harness.Environment(TEXT("9"));
+			Harness.EditorMcpServers = EditorMcpServersRawJson;
+			Harness.Environment(TEXT("10"));
+
+			const TArray<FString>& Events = Harness.Executor.ExecutedJavaScriptText;
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 4))
+			{
+				return;
+			}
+			const FString ExpectedEditorMcpServers = TEXT("\"mcpServers\":") + EditorMcpServersRawJson;
+			const FString ExpectedNoMcpServers = TEXT("\"mcpServers\":[]");
+			TestTrue(TEXT("RunningCarriesEditorMcpServers"), Events[0].Contains(ExpectedEditorMcpServers));
+			TestTrue(TEXT("StoppedCarriesEmptyMcpServers"), Events[1].Contains(ExpectedNoMcpServers));
+			TestTrue(TEXT("StillStoppedCarriesEmptyMcpServers"), Events[2].Contains(ExpectedNoMcpServers));
+			TestTrue(TEXT("RestartedCarriesEditorMcpServers"), Events[3].Contains(ExpectedEditorMcpServers));
+		});
 	});
 
 	Describe(TEXT("Open"), [this]() -> void

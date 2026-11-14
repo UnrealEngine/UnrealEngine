@@ -60,6 +60,15 @@ namespace UE::AIAssistant
 	namespace
 	{
 		/**
+		 * Whether a getConversation error reports that the page has no conversation with the
+		 * requested ID, as `Model {"id":...,"type":"ConversationId"} not found.` does.
+		 */
+		bool IsConversationNotFoundError(const FString& Error)
+		{
+			return Error.Contains(TEXT("ConversationId")) && Error.Contains(TEXT("} not found."));
+		}
+
+		/**
 		 * Parse the dev options JSON, warning once when a non-empty string is not valid JSON.
 		 *
 		 * @param DevOptionsRawJson The raw dev options string; may be empty.
@@ -477,9 +486,14 @@ namespace UE::AIAssistant
 		const FString& Url, const FWebNavigationRequest& Request)
 	{
 		(void)Url;
-		// End agents only for main-frame navigation. ResetPageState() also runs while the same
-		// page remains loaded and can still use its channels.
-		if (Request.bIsMainFrame && AgentProcessHost.IsValid())
+		// A frame inside the page, such as a bot check's widget, leaves the page, its agents and its web API in place.
+		if (!Request.bIsMainFrame)
+		{
+			return;
+		}
+		// ResetPageState() also runs while the same page remains loaded and can still use its
+		// channels, so the agents end here.
+		if (AgentProcessHost.IsValid())
 		{
 			AgentProcessHost->CloseAllChannels();
 		}
@@ -488,25 +502,71 @@ namespace UE::AIAssistant
 		LoadState = ELoadState::NotLoaded;
 	}
 
-	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge)
+	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge, bool bIsAssistantPage)
 	{
-		EnsureInitialized();
 		// The page polls for the bridge, so a host created after ue:ready is still found.
 		UpdateAgentProcessBinding(bAllowAgentProcessBridge);
-		bPageLoaded = true;
+		uint32 CheckedPageStateGeneration = 0;
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			// The browser reports a load again whenever a frame inside the page finishes loading. The page itself
+			// was checked already, or is being checked.
+			if (bPageLoaded && bLoadedPageIsAssistantPage == bIsAssistantPage)
+			{
+				return;
+			}
+			// If a load changes whether the page is under main_url, discard the earlier page's state.
+			// The browser already displays the replacement page. Disable API calls before draining queued tool responses.
+			if (bPageLoaded)
+			{
+				bApplicationAvailable = false;
+				ResetPageState();
+				LoadState = ELoadState::NotLoaded;
+			}
+			bPageLoaded = true;
+			bLoadedPageIsAssistantPage = bIsAssistantPage;
+			CheckedPageStateGeneration = PageStateGeneration;
+		}
+		// Recreate the staging backend after ResetPageState clears it.
+		EnsureInitialized();
+		// API setup shares the agent environment and registers callbacks that can supply tool calls.
+		// Only pages under main_url receive this setup.
+		if (!bIsAssistantPage)
+		{
+			UE_LOGF(LogAIAssistant, Warning, "The assistant panel loaded a page outside main_url, so the editor does not connect it to the assistant");
+			return;
+		}
 
 		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");
 		EnsureWebApi()->IsAvailable().Next(
-			[WeakThis = SharedThis(this).ToWeakPtr()](const auto& IsAvailable) mutable
+			[WeakThis = SharedThis(this).ToWeakPtr(), CheckedPageStateGeneration](const auto& IsAvailable) mutable
 			{
 				auto This = WeakThis.Pin();
 				UE_LOGF(
 					LogAIAssistant, Log, "Page load complete %s", This ? "ready" : "aborted");
 				if (!This) return;
 
+				{
+					// A reset or a navigation since the check started cancels it, and the page it checked is gone,
+					// so its result must not reset or fail the page that replaced it.
+					UE::TUniqueLock StateLock(This->StateMutex);
+					if (This->PageStateGeneration != CheckedPageStateGeneration)
+					{
+						UE_LOGF(LogAIAssistant, Log, "Ignored the availability check of a page that was replaced");
+						return;
+					}
+				}
 				// If the assistant isn't loaded, reset the application's state.
 				if (This->HandleErrorResult(TEXT("IsAvailable"), IsAvailable))
 				{
+					return;
+				}
+				if (IsAvailable.GetValue().bIsChallenge)
+				{
+					// Resetting would hide the check behind the Reconnect button and reload it, so it could never pass.
+					UE_LOGF(LogAIAssistant, Display, "The page is a bot check. Showing it until it passes");
+					UE::TUniqueLock StateLock(This->StateMutex);
+					This->LoadState = ELoadState::AwaitingChallenge;
 					return;
 				}
 				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
@@ -675,6 +735,10 @@ namespace UE::AIAssistant
 							return;
 						}
 						const auto& Conversation = Result.GetValue();
+						// A lookup by an earlier ID returns the conversation under its current ID.
+						// A stop and the agent's tools for its calls look calls up by that ID.
+						const FString& CurrentConversationId =
+							Conversation.Descriptor.ConversationId.Get(ConversationId).Id;
 						// Track tool calls that have already been handled.
 						This->TrackToolResponses(Conversation.Messages);
 						// A new conversation update means a new generation round;
@@ -682,11 +746,16 @@ namespace UE::AIAssistant
 						{
 							UE::TUniqueLock StateLock(This->StateMutex);
 							This->CancelledConversationIds.Remove(ConversationId.Id);
+							if (CurrentConversationId != ConversationId.Id)
+							{
+								This->CurrentConversationIdsByEarlierId.Add(
+									ConversationId.Id, CurrentConversationId);
+							}
 						}
 						// Process each message in the conversation.
 						for (const FMessage& Message : Conversation.Messages)
 						{
-							This->ProcessMessage(Message, ConversationId.Id);
+							This->ProcessMessage(Message, CurrentConversationId);
 						}
 						Promise->SetValue(MakeValue());
 					});
@@ -1583,7 +1652,8 @@ namespace UE::AIAssistant
 							case EAIAssistantConversationUpdateType::MessagesUpdated:
 							{
 								This->OnConversationUpdate(Event.ConversationId).Next(
-									[WeakThis](const auto& Result) {
+									[WeakThis, ConversationId = Event.ConversationId](
+										const auto& Result) {
 										auto This = WeakThis.Pin();
 										if (!This) return;
 										// A "canceled" result means the frontend aborted the
@@ -1593,6 +1663,30 @@ namespace UE::AIAssistant
 										if (Result.HasError() && Result.GetError() ==
 											UAIAssistantWebJavaScriptResultDelegate::CanceledError)
 										{
+											return;
+										}
+										// A lookup can arrive after the page removed the
+										// conversation, such as one the user deleted. Its
+										// queued tool calls would otherwise still start.
+										if (Result.HasError() &&
+											IsConversationNotFoundError(Result.GetError()))
+										{
+											UE_LOGF(LogAIAssistant, Display,
+												"Stopping a conversation the page no longer "
+												"has: %ls",
+												*Result.GetError());
+											This->OnStopGenerating(ConversationId);
+											FString CurrentId;
+											{
+												UE::TUniqueLock StateLock(This->StateMutex);
+												CurrentId = This->CurrentConversationIdsByEarlierId
+													.FindRef(ConversationId.Id);
+											}
+											if (!CurrentId.IsEmpty())
+											{
+												This->OnStopGenerating(
+													MakeConversationId(CurrentId));
+											}
 											return;
 										}
 										(void)This->HandleErrorResult(
@@ -2018,6 +2112,8 @@ namespace UE::AIAssistant
 	void FWebApplication::ResetPageState()
 	{
 		UE::TUniqueLock StateLock(StateMutex);
+		// Before the web API goes, because releasing it cancels the checks of the page it served.
+		++PageStateGeneration;
 		// A call belongs to the page that asked for it, so none may outlive the reset
 		// unanswered. Drained before anything else because answering runs back through this
 		// object, which still needs its web API and processed-id sets.
@@ -2040,6 +2136,7 @@ namespace UE::AIAssistant
 		// dropping it on a reload would destroy the only copy while leaving the message
 		// promising it sitting in a conversation that survives.
 		CancelledConversationIds.Empty();
+		CurrentConversationIdsByEarlierId.Empty();
 		MaybeWebApi.Reset();
 		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();

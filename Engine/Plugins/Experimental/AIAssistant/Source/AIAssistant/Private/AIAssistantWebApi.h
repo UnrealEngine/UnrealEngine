@@ -58,8 +58,11 @@ namespace UE::AIAssistant
 
 		AIASSISTANT_API virtual ~FWebApi();
 
-		// Whether the web API is available in the current execution environment.
-		AIASSISTANT_API TFuture<TValueOrError<FWebApiBoolResult, FString>> IsAvailable();
+		// Checks whether the loaded page runs the assistant. Resolves to the page's availability, or to an error
+		// string when the script fails. FWebApiAvailability::bValue is set once the page exposes the eda API.
+		// FWebApiAvailability::bIsChallenge is set when the page lacks it and looks like a bot check. When neither
+		// is set, the page is not available.
+		AIASSISTANT_API TFuture<TValueOrError<FWebApiAvailability, FString>> IsAvailable();
 
 		// Add a message to a conversation.
 		AIASSISTANT_API TFuture<TValueOrError<FConversationId, FString>> AddMessageToConversation(

@@ -189,7 +189,7 @@ namespace UE::AIAssistant
 	{
 		EndAllChannels();
 		Config = MoveTemp(InConfig);
-		bLoggedMcpServers = false;
+		LoggedMcpServers.Reset();
 	}
 
 	void FAgentProcessHost::HandleEnvironment(const FString& RequestId)
@@ -218,9 +218,12 @@ namespace UE::AIAssistant
 		}
 		const TOptional<FString> EditorMcpServers =
 			FindEditorMcpServers ? FindEditorMcpServers() : TOptional<FString>();
-		if (!bLoggedMcpServers)
+		// The editor's MCP server can start or stop between requests.
+		const FString McpServersToLog = EditorMcpServers.Get(FString());
+		if (!LoggedMcpServers.IsSet()
+			|| !LoggedMcpServers.GetValue().Equals(McpServersToLog, ESearchCase::CaseSensitive))
 		{
-			bLoggedMcpServers = true;
+			LoggedMcpServers = McpServersToLog;
 			if (EditorMcpServers.IsSet())
 			{
 				UE_LOGF(
@@ -232,8 +235,11 @@ namespace UE::AIAssistant
 			{
 				UE_LOGF(
 					LogAIAssistant, Warning,
-					"The agent has no editor tools, because this host has no MCP server. List MCP "
-					"servers under \"mcp_servers\" in the assistant configuration.");
+					"The agent has no editor tools, because this host has no MCP server running. To "
+					"give agents editor tools, start the server under Editor Preferences > Agentic "
+					"Workflows > Model Context Protocol, then start a new conversation. If another "
+					"editor uses the configured port, set a free port there first. A "
+					"-ModelContextProtocolPort=N launch argument overrides that setting.");
 			}
 		}
 		return EditorMcpServers.Get(NoMcpServers);

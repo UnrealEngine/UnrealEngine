@@ -425,6 +425,27 @@ namespace UE::AIAssistant
 		// request is showing.
 		FExternalAgentApprovalRequests PendingRequests;
 
+		TOptional<FExternalAgentLaunch> UseResolvedOrRunningAgent(
+			const FResolvedAgent& Resolved,
+			const FExternalAgentEnvironment& Environment,
+			const TOptional<FExternalAgentLaunch>& RunningAgent)
+		{
+			if (RunningAgent.IsSet()
+				&& (Resolved.State == EResolvedAgentState::NotFound || Resolved.State == EResolvedAgentState::Refused))
+			{
+				// The running agent goes on running only while it is the approved program it was.
+				const FResolvedAgent Running = ResolveAgent(RunningAgent, Environment);
+				if (Running.State == EResolvedAgentState::Approved && IsSameExternalAgent(Running.Agent, RunningAgent))
+				{
+					UE_LOGF(
+						LogAIAssistant, Display, "Kept the running agent, because the selected agent cannot start: %ls",
+						*Resolved.Problem.BuildSourceString());
+					return Running.Agent;
+				}
+			}
+			return UseResolvedAgent(Resolved, Environment);
+		}
+
 		FSimpleMulticastDelegate ExternalAgentApproved;
 
 		FAgentSelectionConfirmations AgentSelectionConfirmations;
@@ -598,6 +619,14 @@ namespace UE::AIAssistant
 		return UseResolvedAgent(ResolveSelectedAgent(Settings, Environment), Environment);
 	}
 
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const TOptional<FExternalAgentLaunch>& RunningAgent)
+	{
+		return UseResolvedOrRunningAgent(ResolveSelectedAgent(Settings, Environment), Environment, RunningAgent);
+	}
+
 	FString DescribeExternalAgentStatus(
 		const UAIAssistantContextUser& Settings,
 		const FExternalAgentEnvironment& Environment,
@@ -612,7 +641,7 @@ namespace UE::AIAssistant
 		return DescribeResolvedAgent(Settings, ResolveSelectedAgent(Settings, Environment));
 	}
 
-	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent()
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(const TOptional<FExternalAgentLaunch>& RunningAgent)
 	{
 		UAIAssistantContextUser* Settings = GetMutableDefault<UAIAssistantContextUser>();
 		const FExternalAgentEnvironment Environment = MakeEditorExternalAgentEnvironment();
@@ -620,7 +649,7 @@ namespace UE::AIAssistant
 		// The configuration names no agent when the panel asks the settings. The program and the
 		// stored approvals can change without a settings change, so the status follows each load.
 		Settings->ExternalAgentStatus = DescribeResolvedAgent(*Settings, Resolved);
-		return UseResolvedAgent(Resolved, Environment);
+		return UseResolvedOrRunningAgent(Resolved, Environment, RunningAgent);
 	}
 
 	bool IsSameExternalAgent(const TOptional<FExternalAgentLaunch>& A, const TOptional<FExternalAgentLaunch>& B)
@@ -707,16 +736,19 @@ namespace UE::AIAssistant
 			{
 			case EResolvedAgentState::NotFound:
 				Entry.bSelectable = false;
+				Entry.Status = TEXT("not_found");
 				Entry.StatusText = DescribeMissingProgram(
 					Preset.Agent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
 				break;
 			// The page offers approval for both, and a refused command explains itself in the status text.
 			case EResolvedAgentState::Refused:
 				Entry.bSelectable = true;
+				Entry.Status = TEXT("refused");
 				Entry.StatusText = Resolved.Problem.ToString();
 				break;
 			case EResolvedAgentState::NotApproved:
 				Entry.bSelectable = true;
+				Entry.Status = TEXT("not_approved");
 				Entry.StatusText = FText::Format(
 					LOCTEXT("AgentNeedsApproval", "The editor asks before it runs {0}."),
 					FText::FromString(FormatCommandLine(Resolved.Agent))).ToString();
@@ -726,6 +758,7 @@ namespace UE::AIAssistant
 				break;
 			default:
 				Entry.bSelectable = false;
+				Entry.Status = TEXT("no_command");
 				Entry.StatusText = LOCTEXT("StatusNoCommand", "Enter the program for the Custom agent.").ToString();
 				break;
 			}
@@ -1221,13 +1254,21 @@ namespace UE::AIAssistant
 		{
 		case EAIAssistantConversationUpdateType::Started:
 			GeneratingConversations.Add(Event.ConversationId);
+			StoppedConversations.Remove(Event.ConversationId);
 			break;
 		case EAIAssistantConversationUpdateType::Complete:
+		{
 			GeneratingConversations.Remove(Event.ConversationId);
-			LastCompleteSeconds = NowSeconds;
+			// The page also reports a stopped turn complete, right after Stopped. A stopped turn has no next round.
+			if (StoppedConversations.Remove(Event.ConversationId) == 0)
+			{
+				LastCompleteSeconds = NowSeconds;
+			}
 			break;
+		}
 		case EAIAssistantConversationUpdateType::Stopped:
 			GeneratingConversations.Remove(Event.ConversationId);
+			StoppedConversations.Add(Event.ConversationId);
 			break;
 		default:
 			break;
@@ -1253,6 +1294,7 @@ namespace UE::AIAssistant
 	void FExternalAgentSwitchWait::Reset()
 	{
 		GeneratingConversations.Reset();
+		StoppedConversations.Reset();
 		LastCompleteSeconds.Reset();
 		LastEventSeconds.Reset();
 	}

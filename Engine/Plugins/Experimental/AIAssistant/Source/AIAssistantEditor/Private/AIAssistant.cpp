@@ -201,9 +201,17 @@ namespace
 {
 	UE::AIAssistant::FCurrentConfig::FConstructorArgs CurrentConfigArgs;
 	CurrentConfigArgs.ConfigIniFilename = GEditorIni;
-	CurrentConfigArgs.FindApprovedExternalAgent = []() -> TOptional<UE::AIAssistant::FExternalAgentLaunch>
+	CurrentConfigArgs.FindApprovedExternalAgent = [this, WeakModuleAlive = ModuleAlive.ToWeakPtr()]() -> TOptional<UE::AIAssistant::FExternalAgentLaunch>
 	{
-		return UE::AIAssistant::FindApprovedExternalAgent();
+		// The open browser keeps the configuration, and with it this callback, after the module unloads.
+		if (!WeakModuleAlive.IsValid())
+		{
+			return UE::AIAssistant::FindApprovedExternalAgent({});
+		}
+		// A selected agent that cannot start keeps the agent the open panel runs, rather than switch the panel to the
+		// assistant service, and the agent report names the selected agent with the reason in its status, so the page
+		// can say why the switch failed.
+		return UE::AIAssistant::FindApprovedExternalAgent(WebBrowserExternalAgent);
 	};
 	CurrentConfig = MakeShared<UE::AIAssistant::FCurrentConfig>(CurrentConfigArgs);
 	if (!CurrentConfig->IsEnabled()) return;
@@ -322,6 +330,18 @@ namespace
 		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
 	}
 	FTSTicker::GetCoreTicker().RemoveTicker(ExternalAgentRefreshTickerHandle);
+	// The open tab keeps the browser after the module unloads.
+	RemoveWebBrowserListeners();
+}
+
+void FAIAssistantModule::RemoveWebBrowserListeners()
+{
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->OnConversationUpdated.Remove(ConversationUpdatedHandle);
+		AIAssistantWebBrowserWidget->OnWebApplicationReplaced.Remove(WebApplicationReplacedHandle);
+		AIAssistantWebBrowserWidget->OnPageReplaced.Remove(PageReplacedHandle);
+	}
 }
 
 void FAIAssistantModule::EnsureAssistantPanelOpen()
@@ -593,9 +613,12 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 		.OnTabClosed_Lambda(
 			[this](TSharedRef<SDockTab>) -> void
 			{
+				RemoveWebBrowserListeners();
 				AIAssistantWebBrowserWidget.Reset();
 				AIAssistantWebBrowserBox.Reset();
 				ExternalAgentSwitchWait.Reset();
+				// A closed panel runs no agent, so a selected agent that cannot start keeps none.
+				WebBrowserExternalAgent.Reset();
 			});
 
 	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
@@ -617,12 +640,35 @@ TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
 		.ConversationNotifications(ConversationNotifications)
 		.HostServices(UE::AIAssistant::CreateEditorWebApplicationHostServices());
 	WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
-	WebBrowser->OnConversationUpdated.AddLambda(
+	ConversationUpdatedHandle = WebBrowser->OnConversationUpdated.AddLambda(
 		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()](const UE::AIAssistant::FConversationUpdateEvent& Event) -> void
 		{
 			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
 			{
 				ExternalAgentSwitchWait.HandleConversationUpdated(Event, FPlatformTime::Seconds());
+			}
+		});
+	// Reconnect replaces the web application. The browser stops forwarding the replaced instance's updates, so
+	// ExternalAgentSwitchWait would never see that instance's turns end. Releasing the instance closes its agent channels,
+	// so none of those turns still runs. The new instance runs the agent of the configuration that Reconnect reloaded, which
+	// can be a switch that was still waiting, so the refresh that the reset releases compares against that agent.
+	WebApplicationReplacedHandle = WebBrowser->OnWebApplicationReplaced.AddLambda(
+		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()]() -> void
+		{
+			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
+			{
+				ExternalAgentSwitchWait.Reset();
+				WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
+			}
+		});
+	// A navigation keeps the web application but closes the replaced page's agent channels, and the new page never
+	// reports the replaced page's turns.
+	PageReplacedHandle = WebBrowser->OnPageReplaced.AddLambda(
+		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()]() -> void
+		{
+			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
+			{
+				ExternalAgentSwitchWait.Reset();
 			}
 		});
 	return WebBrowser;
@@ -635,7 +681,7 @@ void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FP
 	if (UE::AIAssistant::IsSameExternalAgent(Selected, SelectedExternalAgent))
 	{
 		// Other settings, such as the command of a Custom agent that is not selected, still change what the page
-		// lists. A scheduled switch tells the page once it applies, so the page never sees a selection run ahead.
+		// lists. A scheduled switch tells the page once it applies, or at once when the user accepted it from the page.
 		if (!ExternalAgentRefreshTickerHandle.IsValid() && AIAssistantWebBrowserWidget.IsValid())
 		{
 			AIAssistantWebBrowserWidget->UpdateAvailableAgents();
@@ -655,6 +701,12 @@ void FAIAssistantModule::HandleAgentSelectionConfirmed()
 {
 	// The user switched from the open panel, so a panel they close before the refresh stays closed.
 	ScheduleExternalAgentRefresh(/*bOpenPanel*/ false);
+	// The switch can wait for a running turn. Until it applies, the settings name the accepted agent while the panel
+	// still runs the previous one, which tells the page the user accepted, so it can stop the running answers.
+	if (AIAssistantWebBrowserWidget.IsValid())
+	{
+		AIAssistantWebBrowserWidget->UpdateAvailableAgents();
+	}
 }
 
 void FAIAssistantModule::HandleExternalAgentSelectionDeclined()
@@ -713,15 +765,20 @@ void FAIAssistantModule::RefreshExternalAgent()
 		return;
 	}
 	// A page with an agent selector switches in place and keeps its conversations. The wait for a running turn still
-	// applies, because the switch closes the agent channels. The page goes on reporting turns, so the wait is kept.
+	// applies, because the switch closes the agent channels. The wait lets a switch through with a turn still tracked
+	// only after it times out on that turn. Forgetting the turn keeps it from delaying each later switch by the full
+	// timeout.
 	if (AIAssistantWebBrowserWidget.IsValid() && AIAssistantWebBrowserWidget->SwitchExternalAgentInPlace())
 	{
 		WebBrowserExternalAgent = LoadedAgent;
+		ExternalAgentSwitchWait.Reset();
 		return;
 	}
 	// The engine's browser view queues game thread tasks that use it after a URL change. Game
 	// thread tasks run in order, so a task queued now releases the replaced browser after them.
 	AsyncTask(ENamedThreads::GameThread, [ReplacedWebBrowser = AIAssistantWebBrowserWidget]() -> void {});
+	// That task can run after the module unloads.
+	RemoveWebBrowserListeners();
 	ExternalAgentSwitchWait.Reset();
 	// The browser reloads the configuration during construction.
 	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
