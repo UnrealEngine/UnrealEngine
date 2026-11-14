@@ -29,7 +29,8 @@ FTransform FNiagaraEntitySceneComponentSocketUtils::GetLocalToWorldTransform() c
 		{
 			if (transform_component* TransformComponent = Entity->GetComponentByType<transform_component>())
 			{
-				return TransformComponent->GetGlobalFTransform();
+				// Presentation, not a read by predicted code: Niagara can call this inside Play(), which carries <predicts>.
+				return TransformComponent->GetGlobalFTransformUntracked();
 			}
 		}
 	}
@@ -387,7 +388,8 @@ bool FNiagaraEntitySceneComponentUtils::GetStaticMeshTransforms(UObject* Compone
 		return false;
 	}
 
-	OutComponentTransform = TransformComponent->GetGlobalFTransform();
+	// Presentation, not a read by predicted code: a system that samples the mesh calls this as it initializes inside Play(), which carries <predicts>.
+	OutComponentTransform = TransformComponent->GetGlobalFTransformUntracked();
 	OutInstanceTransforms.Empty();
 
 	return true;
@@ -449,7 +451,8 @@ bool FNiagaraEntitySceneComponentUtils::GetComponentToWorld(UObject* Component, 
 		return false;
 	}
 
-	OutTransform = TransformComponent->GetGlobalFTransform();
+	// Presentation, not a read by predicted code: a system that samples the skeletal mesh calls this as it initializes inside Play(), which carries <predicts>.
+	OutTransform = TransformComponent->GetGlobalFTransformUntracked();
 	return true;
 }
 

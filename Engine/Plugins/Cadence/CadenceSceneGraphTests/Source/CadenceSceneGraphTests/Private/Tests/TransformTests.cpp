@@ -7,9 +7,11 @@
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "CadenceTestWorlds.h"
+#include "Components/AudioComponent.h"
 #include "Entity.h"
 #include "EntityTestUtils.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -25,6 +27,7 @@
 #include "Net/ReplicatedMovementHandler.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
+#include "SoundComponent.h"
 #include "SpatialMath/Transform.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
@@ -1141,6 +1144,40 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		return TestTrue(FString::Printf(TEXT("the descendant parent's origin landed on the client within %.0f s"), MaxSetupSeconds), bOriginLanded);
 	}
 
+	// The server gives ServerEntity the probe's sound, which replicates, and the client's handler plays it from then on.
+	// Only the client's probe is handed the entity, so every play is the client's own prediction.
+	// False when nothing can be played: the error added, or the skip noted when this run has no sound at all.
+	bool GiveSoundAndPlayItOnTheClient(verse::entity* ServerEntity, verse::transform_component* ClientTransform)
+	{
+		// Without sound a sound_component presents nothing, and its Play then reads no transform.
+		if (!GEngine->UseSound())
+		{
+			AddInfo(TEXT("skipped: this run has no sound, so a sound presents nothing and its Play reads no transform"));
+			return false;
+		}
+		CallOn(Fixture.ServerContext.World, [this, ServerEntity]()
+		{
+			ServerProbe->GiveSound(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerEntity));
+		});
+		verse::entity* ClientEntity = ClientTransform->GetEntity();
+		TickUntilWithin([ClientEntity]() { return ClientEntity->GetComponentByType<verse::sound_component>() != nullptr; }, MaxSetupSeconds);
+		verse::sound_component* ClientSound = ClientEntity->GetComponentByType<verse::sound_component>();
+		if (!TestNotNull(*FString::Printf(TEXT("the sound replicated to the client within %.0f s"), MaxSetupSeconds), ClientSound))
+		{
+			return false;
+		}
+		// The audio component is what Play moves to the entity: without one the play under test reads nothing.
+		UAudioComponent* ClientAudio = ClientSound->GetAudioComponent();
+		if (!TestNotNull(TEXT("the client's sound has an audio component to move to its entity"), ClientAudio))
+		{
+			return false;
+		}
+		// The handler plays it every run: muted, so a run on a machine with speakers stays silent.
+		ClientAudio->SetVolumeMultiplier(0.0f);
+		ClientProbe->SoundEntity = ClientEntity;
+		return true;
+	}
+
 	// From now on ServerEntity moves at ServerSpeedX along X by the server clock; ClientTransform is its client copy.
 	void StartMoving(verse::entity* ServerEntity, const verse::transform_component* ClientTransform, double StepSeconds = 0.0)
 	{
@@ -2105,6 +2142,44 @@ void FPredictedTransformAccessTests::Define()
 			const int32 DescendantReads = ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::DescendantRead, /*bResimulating*/ true) - DescendantReadsBefore;
 			TestTrue(FString::Printf(TEXT("the client kept running its handler over %.1f s, no circuit breaker tripped: %d reads of the read target"), ObservationSeconds, ClientReads), ClientReads > 0);
 			TestEqual(FString::Printf(TEXT("the client recorded no read of the descendant under the client-set origin, each run aborted at the read: %d recorded\n%s"), DescendantReads, *ClientProbe->Dump()), DescendantReads, 0);
+		});
+
+		// A sound's Play carries <predicts> and moves its audio component to its entity.
+		// Where a sound is heard is presentation, not a read by predicted code,
+		// so no policy refuses it under an origin, where the default refuses a predicted read with a runtime error:
+		// the client's handler plays the sound in every forward run, its circuit breaker untripped.
+		It("sound plays under an origin", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			if (!GiveSoundAndPlayItOnTheClient(ServerOriginRead, ClientOriginRead))
+			{
+				return;
+			}
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientPlays = ClientProbe->CountAccesses(EPredictedTransformTarget::SoundPlay, /*bResimulating*/ false);
+			TestTrue(FString::Printf(TEXT("the client played the sound under the origin in its forward runs over %.1f s, no circuit breaker tripped at the first: %d plays\n%s"), ObservationSeconds, ClientPlays, *ClientProbe->Dump()), ClientPlays > 1);
+		});
+
+		// The same play on a free entity, where nothing refuses a predicted read and a read gets the transform tracked:
+		// a rewind would then restore a transform predicted code never read.
+		// Nothing else reads the late read target here, so only the play could get it tracked.
+		It("sound play tracks no transform", [this]()
+		{
+			if (!SetUpWorlds(EProbeWorlds::None))
+			{
+				return;
+			}
+			if (!GiveSoundAndPlayItOnTheClient(ServerLateRead, ClientLateRead))
+			{
+				return;
+			}
+			TickForSeconds(ObservationSeconds);
+			const int32 ClientPlays = ClientProbe->CountAccesses(EPredictedTransformTarget::SoundPlay, /*bResimulating*/ false);
+			TestTrue(FString::Printf(TEXT("the client played the sound in its forward runs over %.1f s: %d plays\n%s"), ObservationSeconds, ClientPlays, *ClientProbe->Dump()), ClientPlays > 1);
+			TestFalse(FString::Printf(TEXT("%.1f s of plays left the sound's entity untracked on the client"), ObservationSeconds), IsTrackedOnClient(ClientLateRead));
 		});
 
 		// A write predicted code makes a single time, at one heartbeat count on the server

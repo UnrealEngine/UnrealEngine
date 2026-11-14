@@ -30,6 +30,7 @@ namespace UE::CadenceSceneGraphTests::Private
 		case EPredictedTransformTarget::OriginNativeRead: return TEXT("OriginNativeRead");
 		case EPredictedTransformTarget::ScaleWrite: return TEXT("ScaleWrite");
 		case EPredictedTransformTarget::Collect: return TEXT("Collect");
+		case EPredictedTransformTarget::SoundPlay: return TEXT("SoundPlay");
 		default: return TEXT("SelfWrite");
 		}
 	}
@@ -173,6 +174,11 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::ScaleWriteTarget()
 	return AsTarget(FindChildAtY(GetEntity(), UE::CadenceSceneGraphTests::PredictedTransformTargets::ScaleWriteY));
 }
 
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::SoundTarget()
+{
+	return AsTarget(SoundEntity.Get());
+}
+
 void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
 {
 	const UWorld* World = GetWorld();
@@ -218,7 +224,7 @@ double predicts_transform_probe::ReadGlobalX(TNonNullPtr<entity> Target)
 
 void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
 {
-	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::Collect))
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::SoundPlay))
 	{
 		return;
 	}

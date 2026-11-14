@@ -20,8 +20,9 @@
 // the origin write target, another entity following the origin entity, written once a spec exposes it,
 // the origin read target read through a C++ native rather than the Verse getter, once a spec exposes that,
 // the scale write target, grown by the specs that create it,
-// or the probe's own entity hidden by the collect of a pickup probe, in the run that set its Collected var.
-enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite, Collect };
+// the probe's own entity hidden by the collect of a pickup probe, in the run that set its Collected var,
+// or the entity whose sound the handler played, once a spec hands the probe one.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite, NoTransformWrite, NativeWrite, OriginWrite, OriginNativeRead, ScaleWrite, Collect, SoundPlay };
 
 namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
 {
@@ -118,6 +119,10 @@ public:
 	// The origin read target is handed to the native read only once a spec switches this on.
 	bool bOriginNativeReadExposed = false;
 
+	// The entity whose sound the handler plays, handed to the handler while set.
+	// Held by pointer: a spec gives the sound to whichever target it wants played.
+	TWeakObjectPtr<entity> SoundEntity;
+
 	// The event whose <predicts> handler collects the pickup,
 	// signaled by a test on the server from outside any tick handler.
 	TVal<TInterfaceInstance<verse::listenable>> CollectEvent{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
@@ -140,6 +145,7 @@ public:
 	TOptional<TNonNullPtr<entity>> OriginNativeReadTarget();
 	TOptional<TNonNullPtr<entity>> ScaleWriteTarget();
 	TOptional<TNonNullPtr<entity>> UnitTarget();
+	TOptional<TNonNullPtr<entity>> SoundTarget();
 	void BeginRun(double DeltaTime);
 	void EndRun(double DeltaTime);
 	void RecordAccess(int64 Target, double X, double DeltaTime);

@@ -950,7 +950,9 @@ namespace verse
 
 	void sound_component::SyncAudioComponentTransform()
 	{
-		GetAudioComponent()->SetWorldTransform(TransformComponent->GetGlobalFTransform());
+		// Where a sound is heard is presentation, not a read by predicted code.
+		// Play() reaches here from client <predicts> code, where the gated getter refuses the read under an origin and tracks the transform otherwise.
+		GetAudioComponent()->SetWorldTransform(TransformComponent->GetGlobalFTransformUntracked());
 	}
 
 	void sound_component::UpdateTransform(float DeltaTime)

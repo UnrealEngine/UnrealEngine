@@ -79,6 +79,7 @@ public:
 	 * The global and local transforms healed and returned with no <predicts> gate and no tracking:
 	 * the transform graph's own reads, a dependency resolved while a transform heals, a write's read of what it composes over,
 	 * and the component's own reads ahead of its gates.
+	 * A presentation's read of where its entity is belongs here too, a sound placing its audio component: nothing it reads reaches predicted code.
 	 * A <predicts> read of the transform itself goes through the getters above.
 	 */
 	ENTITY_API FVTransform GetGlobalTransformUntracked() const;

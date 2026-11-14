@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+using { /Verse.org/Assets }
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
@@ -17,6 +18,7 @@ using { /Verse.org/SpatialMath }
 # or, when told to, moves the write target through a C++ native and the Scene Graph API instead,
 # and reads the origin read target through a C++ native once a spec exposes that.
 # The exposed origin accesses come last: a client refuses them, and a refusal can end the run.
+# After them it plays the sound of the entity a spec hands it, through the sound_component Play that carries <predicts>.
 # Told its entity is a pickup, it collects that entity
 # once the server-driven unit sibling has come forward of UnitCollectX,
 # setting Collected and hiding the entity in the same run, on the false-to-true transition alone,
@@ -61,6 +63,14 @@ HiddenUp<epic_internal>:float = -10000.0
 # The yaw a collected pickup is turned to as it is hidden (HiddenYaw in PredictsTransformProbe.h):
 # a rotation the payload has to carry whole along with the translation.
 HiddenYaw<epic_internal>:float = 90.0
+
+# The sound a spec gives one of the targets, which the handler plays once the spec hands the probe that target.
+# Its asset is a real MetaSound source: a sound without one presents nothing, and its Play then reads no transform.
+@experimental
+@hide_in_editor
+predicts_transform_probe_sound<epic_internal> := class(sound_component):
+    var AutoPlay<override>:logic = false
+    InternalMetaSoundAssetPath<override>:metasound = MakeAsset(metasound, "/Metasound/DefaultAssets/Sources/MSS_PlayRandom_Oneshot.MSS_PlayRandom_Oneshot")
 
 @experimental
 @hide_in_editor
@@ -127,6 +137,10 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     SetOriginEntity<native_callable>(Target:entity, Origin:entity):void =
         Target.SetOrigin(Origin)
 
+    # The specs call this on the server: Target gets the probe's sound, which replicates to the client.
+    GiveSound<native_callable>(Target:entity):void =
+        Target.AddComponents(array{predicts_transform_probe_sound{Entity := Target}})
+
     OnTick(DeltaTime:float)<predicts>:void =
         set Heartbeat += 1
         BeginRun(DeltaTime)
@@ -160,6 +174,9 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
             RecordAccess(10, Place(Target, OriginWriteX), DeltaTime)
         if (Target := OriginNativeReadTarget[]):
             RecordAccess(11, ReadGlobalX(Target), DeltaTime)
+        if (Target := SoundTarget[], Sound := Target.GetComponent[sound_component]):
+            Sound.Play()
+            RecordAccess(14, 0.0, DeltaTime)
         EndRun(DeltaTime)
 
     # The collect through the event: Collected and the hide in one run, on the false-to-true transition alone,
@@ -249,6 +266,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # The unit, a sibling of this probe's entity rather than a child:
     # the server-driven mover whose approach collects the pickup.
     UnitTarget<private><native>()<predicts><transacts><decides>:entity
+    # The entity whose sound the handler plays, handed out while a spec has set it.
+    SoundTarget<private><native>()<predicts><transacts><decides>:entity
 
     # Called first and last in every run, around every access:
     # a spec's way to read the world at the instant a replayed frame first runs,
@@ -260,6 +279,7 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     # 3 descendant read, 4 the probe's own entity, 5 late read, 6 origin read, 7 one-shot write,
     # 8 the write to the target without a transform component, 9 the write target moved by the C++ native,
     # 10 origin write, 11 the origin read target read by the C++ native, 12 the scale write, X then being the forward scale,
-    # 13 the probe's own entity hidden by the collect, X being the Up it was hidden at.
+    # 13 the probe's own entity hidden by the collect, X being the Up it was hidden at,
+    # 14 the entity whose sound the handler played, X unused.
     # DeltaTime tells a run of the variable frame's partial step, a fraction of a frame, from a whole frame's run.
     RecordAccess<private><native>(Target:int, X:float, DeltaTime:float)<predicts><transacts>:void

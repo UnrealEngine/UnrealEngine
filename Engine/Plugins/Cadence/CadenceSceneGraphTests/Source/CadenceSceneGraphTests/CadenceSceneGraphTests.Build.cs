@@ -31,6 +31,8 @@ namespace UnrealBuildTool.Rules
 					"IrisCore",
 					"NetCore",
 					"Verse",
+					/** /Verse.org/Assets: MakeAsset and the metasound type the transform probe's sound names its asset with. */
+					"VerseAssets",
 					"VerseEngine",
 					"VerseNative",
 					/** IVersePredictsModule: the predicts per-client state is reset between specs. */
