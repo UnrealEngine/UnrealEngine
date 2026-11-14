@@ -1363,6 +1363,73 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		Report(TEXT("T19-twin-coherence"), bAll, Detail.TrimStart());
 	}
 
+	// T24 (UE-413119) subword_lock: a CPU write (lock and unlock) of an R8_UINT buffer whose offset or end is not on a 4-byte
+	// boundary. WebGPU writes and copies buffers in whole 4-byte words; the bytes of the first and last word outside the write
+	// are another element's and must keep their values. Each case runs in both upload paths: with the command buffer being
+	// recorded open after a draw (the write goes in its order) and as the first command after a submit (a queue write). The
+	// packed bytes and the R8_UINT view (the typed-buffer twin) are both read back
+	void T24SubwordLock(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Elements = 16;
+		struct FCase { const TCHAR* Name; uint32 Offset; uint32 Size; };
+		const FCase Cases[] = {
+			{ TEXT("both"), 2, 4 },      // BUG.md: offset 2 size 4, elements 0-1 and 6-7 share its two words
+			{ TEXT("end"), 4, 3 },       // the end unaligned only: element 7 shares the last word
+			{ TEXT("start"), 1, 3 },     // the start unaligned only: element 0 shares the first word
+			{ TEXT("inside"), 9, 2 },    // inside one word: elements 8 and 11 share it
+			{ TEXT("aligned"), 4, 8 },   // the aligned fast path, for comparison
+		};
+		for (int32 Arm = 0; Arm < 2; ++Arm)
+		{
+			const TCHAR* ArmName = Arm == 0 ? TEXT("encoder") : TEXT("first");
+			for (const FCase& Case : Cases)
+			{
+				FBufferRHIRef Buffer = T19Buffer(RHICmdList, TEXT("T24SubwordLock"), Elements);
+				FShaderResourceViewRHIRef View = T19TypedSRV(RHICmdList, Buffer, PF_R8_UINT);
+				uint8 Expected[Elements];
+				{
+					uint8* Fill = static_cast<uint8*>(RHICmdList.LockBuffer(Buffer, 0, Elements, RLM_WriteOnly));
+					for (uint32 Index = 0; Index < Elements; ++Index)
+					{
+						Expected[Index] = uint8(0x11 + Index);
+						Fill[Index] = Expected[Index];
+					}
+					RHICmdList.UnlockBuffer(Buffer);
+				}
+				T19ViewValues(RHICmdList, View, Elements);   // the twin exists before the write, as in a game's later frames
+				if (Arm == 0)
+				{
+					FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T24"));
+					DrawTriangle(RHICmdList, Target);   // the command buffer being recorded stays open, its pass ended
+				}
+				else
+				{
+					RHICmdList.SubmitAndBlockUntilGPUIdle();   // nothing recorded: the write is the first command
+				}
+				uint8* Write = static_cast<uint8*>(RHICmdList.LockBuffer(Buffer, Case.Offset, Case.Size, RLM_WriteOnly));
+				for (uint32 Index = 0; Index < Case.Size; ++Index)
+				{
+					Write[Index] = uint8(0xA1 + Index);
+					Expected[Case.Offset + Index] = uint8(0xA1 + Index);
+				}
+				RHICmdList.UnlockBuffer(Buffer);
+				const TArray<uint8> Packed = T19Packed(RHICmdList, Buffer, Elements);
+				const TArray<uint32> Viewed = T19ViewValues(RHICmdList, View, Elements);
+				FString Got, Seen;
+				int32 BadPacked = -1, BadView = -1;
+				for (uint32 Index = 0; Index < Elements; ++Index)
+				{
+					Got += FString::Printf(TEXT("%02x"), Packed[Index]);
+					Seen += FString::Printf(TEXT("%02x"), Viewed[Index] & 0xFFu);
+					if (BadPacked < 0 && Packed[Index] != Expected[Index]) { BadPacked = int32(Index); }
+					if (BadView < 0 && Viewed[Index] != Expected[Index]) { BadView = int32(Index); }
+				}
+				Report(*FString::Printf(TEXT("T24-subword_lock-%s-%s"), ArmName, Case.Name), BadPacked < 0 && BadView < 0,
+					FString::Printf(TEXT("offset %u size %u packed %s view %s first_bad packed %d view %d"), Case.Offset, Case.Size, *Got, *Seen, BadPacked, BadView));
+			}
+		}
+	}
+
 	// T18: the readback hand-over (FWebGPUReadbackLanding, WebGPUReadback.cpp) of staging buffers and CPU-readback textures.
 	// A map lands while a reader holds the previous result, after a newer one, or fails; a reader locks twice; a lock waits
 	// past its deadline. Each leg checks one rule of the hand-over
@@ -3369,6 +3436,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T21ReadbackPlacement(RHICmdList);
 	GCurrentTest = TEXT("T19TwinCoherence");
 	T19TwinCoherence(RHICmdList);
+	GCurrentTest = TEXT("T24SubwordLock");
+	T24SubwordLock(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
 	{
 		GCurrentTest = TEXT("PresentTriangle");

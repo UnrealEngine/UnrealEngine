@@ -1189,8 +1189,25 @@ namespace UE::WebGPU
 	/** The CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
-	/** writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands */
-	void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size);
+	/** writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands; the bytes
+	 *  sharing a 4-byte word with the write keep their values (WebGPUCopyWordsInOrder, to the end of Buffer's own bytes).
+	 *  BufferSize is Buffer's size when the write was recorded: a later RHIReplaceResources changes GetSize() before its swap runs */
+	void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size, uint64 BufferSize);
+	/** Whether a CPU write of Size bytes at Offset shares a 4-byte word with bytes below KeepEnd that it does not write (UE-413119):
+	 *  an unaligned start, or an unaligned end before KeepEnd. Bytes from KeepEnd on are the buffer's own padding */
+	inline bool WebGPUWriteSharesWords(uint64 Offset, uint64 Size, uint64 KeepEnd)
+	{
+		return Size != 0 && ((Offset & 3) != 0 || (((Offset + Size) & 3) != 0 && Offset + Size < KeepEnd));
+	}
+	/**
+	 * Records in Encoder (no pass open) a write of Size bytes of Data at Offset of Buffer, widened to the whole 4-byte words it
+	 * touches (WebGPU writes and copies buffers in words). When the first or last word holds bytes below KeepEnd that the write
+	 * does not cover (WebGPUWriteSharesWords), those bytes keep their values: the encoder copies the edge words from Buffer into
+	 * a small buffer, merges the written bytes into them by byte mask (a one-thread compute pass) and copies them back after the
+	 * words between them, so the merge reads what the commands before it left there (the CPU has no copy of the buffer). Any
+	 * other write is the one staging copy it always was, the words' other bytes written as zero. Buffer needs CopySrc to merge
+	 */
+	void WebGPUCopyWordsInOrder(WGPUBuffer Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size, uint64 KeepEnd);
 	/** Buffer's packed bytes changed in Encoder (no pass open; an in-order write, a GPU copy): its twin, made from the typed
 	 *  view's format if it has none yet, refills there, in the same order */
 	void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder);
