@@ -6,7 +6,6 @@ public class MoverAnimNext : ModuleRules
 {
 	public MoverAnimNext(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bAllowUETypesInNamespaces = true;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
@@ -14,7 +13,6 @@ public class MoverAnimNext : ModuleRules
 				"Core",
 				"Mover",
 				"UAF",
-				"UAFAnimNode",
 				"PoseSearch"
 			}
 			);
@@ -26,13 +24,8 @@ public class MoverAnimNext : ModuleRules
 				"CoreUObject",
 				"RigVM",
 				"Engine",
-				"Chaos",
 				"PhysicsCore",
-				"DeveloperSettings",
-				"AnimationCore",
-				"ChaosMover",
-				"GameplayTags",
-				"UAFAnimGraph"
+				"DeveloperSettings"
 			}
 			);
 
