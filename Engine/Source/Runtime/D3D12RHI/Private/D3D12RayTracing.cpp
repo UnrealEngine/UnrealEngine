@@ -720,13 +720,13 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	Desc.Type = StateObjectType;
 
 #if WITH_NVAPI
-	bool bReorderingDisabled = false;
-	bool bClusterOpsDisabled = false;
-	if (IsRHIDeviceNVIDIA())
+	bool bNvShaderExtnSlotSet = false;
+	// NvAPI_Initialize can fail on NVIDIA devices (e.g. nvapi64.dll not in the system directory), in which case no NVAPI features are enabled.
+	if (IsRHIDeviceNVIDIA() && FD3D12DynamicRHI::GetD3DRHI()->IsNvAPIInitialized())
 	{
 		// Enable the NVAPI extension to allow shader extensions in ray tracing for shader execution reordering and cluster ops
 		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, UE_HLSL_SLOT_NV_SHADER_EXTN, UE_HLSL_SPACE_NV_SHADER_EXTN);
-		bReorderingDisabled = bClusterOpsDisabled = ensureMsgf(NvapiStatus == NVAPI_OK, TEXT("NVAPI ERROR %d on setup extensions\n"), NvapiStatus);
+		bNvShaderExtnSlotSet = ensureMsgf(NvapiStatus == NVAPI_OK, TEXT("NVAPI ERROR %d on setup extensions\n"), NvapiStatus);
 	}
 #endif
 
@@ -749,7 +749,7 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	}
 
 #if WITH_NVAPI
-	if (bReorderingDisabled && bClusterOpsDisabled)
+	if (bNvShaderExtnSlotSet)
 	{
 		// Disable the NVAPI extension slot again after state object creation.
 		NvAPI_Status NvapiStatus = NvAPI_D3D12_SetNvShaderExtnSlotSpaceLocalThread(RayTracingDevice, ~0u, 0);
