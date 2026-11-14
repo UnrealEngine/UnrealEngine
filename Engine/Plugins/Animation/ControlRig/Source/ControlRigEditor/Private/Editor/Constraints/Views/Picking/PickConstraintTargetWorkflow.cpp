@@ -12,9 +12,7 @@ namespace UE::ControlRigEditor
 {
 FPickConstraintTargetWorkflow::FPickConstraintTargetWorkflow(FOnConstrainableChanged InOnConstrainableChanged)
 	: OnConstrainableChanged(MoveTemp(InOnConstrainableChanged))
-	, ActorPickToken(MakeShared<FActorPickToken>())
 {
-	ActorPickToken->Workflow = this;
 }
 
 FPickConstraintTargetWorkflow::~FPickConstraintTargetWorkflow()
@@ -23,16 +21,6 @@ FPickConstraintTargetWorkflow::~FPickConstraintTargetWorkflow()
 	{
 		GLevelEditorModeTools().OnEditorModeIDChanged().Remove(ActorPickerModeChangedHandle);
 		ActorPickerModeChangedHandle.Reset();
-	}
-
-	// Only end a pick this workflow still owns: once another tool has taken the picker over, ending it would cancel that tool's pick.
-	ActorPickToken->Workflow = nullptr;
-	if (OwnsActorPick())
-	{
-		if (const FActorPickerModeModule* ActorPickerMode = FModuleManager::GetModulePtr<FActorPickerModeModule>("ActorPickerMode"))
-		{
-			ActorPickerMode->EndActorPickingMode();
-		}
 	}
 }
 void FPickConstraintTargetWorkflow::BeginActorPicking()
@@ -52,18 +40,7 @@ void FPickConstraintTargetWorkflow::BeginActorPicking()
 	ActorPickerMode.BeginActorPickingMode(
 		FOnGetAllowedClasses(),
 		FOnShouldFilterActor(),
-		MakeActorSelectedDelegate(ActorPickToken));
-}
-
-FOnActorSelected FPickConstraintTargetWorkflow::MakeActorSelectedDelegate(const TSharedRef<FActorPickToken>& InToken)
-{
-	return FOnActorSelected::CreateLambda([Token = InToken](AActor* InActor)
-	{
-		if (Token->Workflow)
-		{
-			Token->Workflow->SetAndPickSocketFromActor(InActor);
-		}
-	});
+		FOnActorSelected::CreateRaw(this, &FPickConstraintTargetWorkflow::SetAndPickSocketFromActor));
 }
 
 void FPickConstraintTargetWorkflow::OnEditorModeChanged(const FName& InModeID, bool bIsEntering)
