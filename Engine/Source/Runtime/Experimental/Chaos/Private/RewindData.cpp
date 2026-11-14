@@ -1362,7 +1362,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		}
 	}
 
-	if (bViewsDirty && Evolution)
+	if (bViewsDirty)
 	{
 		Evolution->GetParticles().UpdateDirtyViews();
 	}
