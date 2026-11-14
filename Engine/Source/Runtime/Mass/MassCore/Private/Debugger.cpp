@@ -394,7 +394,7 @@ int32 FMassDebugger::GetEntityRelations(const FMassEntityManager& EntityManager,
 	return NumRelations;
 }
 
-namespace UE::Mass::Debug::Private
+namespace UE::Mass::Debug::RelationsPrivate
 {
 	/** Matches every FTypeHandle whose hash is Hash, so a lookup never has to build a handle from an object pointer. */
 	struct FTypeHandleHashMatcher
@@ -445,7 +445,7 @@ namespace UE::Mass::Debug::Private
 		}
 		return nullptr;
 	}
-} // namespace UE::Mass::Debug::Private
+} // namespace UE::Mass::Debug::RelationsPrivate
 
 int32 FMassDebugger::GetEntityRelationLinks(const FMassEntityManager& EntityManager, const FMassEntityHandle Entity,
 	const UScriptStruct* RelationTag, const UE::Mass::Relations::ERelationRole EntityRole,
@@ -458,7 +458,7 @@ int32 FMassDebugger::GetEntityRelationLinks(const FMassEntityManager& EntityMana
 		return INDEX_NONE;
 	}
 
-	const UE::Mass::FRelationData* RelationData = UE::Mass::Debug::Private::FindRelationDataWithoutSideEffects(
+	const UE::Mass::FRelationData* RelationData = UE::Mass::Debug::RelationsPrivate::FindRelationDataWithoutSideEffects(
 		EntityManager.RelationManager.RelationsDataMap, RelationTag);
 	if (RelationData == nullptr)
 	{
