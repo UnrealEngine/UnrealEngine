@@ -1673,15 +1673,15 @@ void UEditorDataStorage::GetRelationObjects(
 	{
 		return;
 	}
+	// Append straight into OutObjects rather than through a temporary Mass array. A subject has few
+	// objects, so this costs no extra growth, and callers that reuse OutObjects don't allocate at all.
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
-	TArray<FMassEntityHandle> MassObjects = ActiveEditorEntityManager->GetRelationManager().GetRelationObjects(
-		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()));
-
-	OutObjects.Reserve(MassObjects.Num());
-	for (const FMassEntityHandle& Handle : MassObjects)
-	{
-		OutObjects.Add(FTedsRowHandle{ Handle.AsNumber() });
-	}
+	ActiveEditorEntityManager->GetRelationManager().ForEachRelationObject(
+		MassHandle, FMassEntityHandle::FromNumber(Subject.AsNumber()),
+		[&OutObjects](FMassEntityHandle Handle)
+		{
+			OutObjects.Add(FTedsRowHandle{ Handle.AsNumber() });
+		});
 }
 
 void UEditorDataStorage::GetRelationSubjects(
@@ -1701,15 +1701,15 @@ void UEditorDataStorage::GetRelationSubjects(
 	{
 		return;
 	}
+	// Append straight into OutSubjects rather than through a temporary Mass array. Callers that reuse
+	// OutSubjects don't allocate at all; for a new array, growth replaces the temporary array's allocation.
 	const UE::Mass::FTypeHandle MassHandle = Environment->GetRelationAdapter().GetMassHandle(Type);
-	TArray<FMassEntityHandle> MassSubjects = ActiveEditorEntityManager->GetRelationManager().GetRelationSubjects(
-		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()));
-
-	OutSubjects.Reserve(MassSubjects.Num());
-	for (const FMassEntityHandle& Handle : MassSubjects)
-	{
-		OutSubjects.Add(FTedsRowHandle{ Handle.AsNumber() });
-	}
+	ActiveEditorEntityManager->GetRelationManager().ForEachRelationSubject(
+		MassHandle, FMassEntityHandle::FromNumber(Object.AsNumber()),
+		[&OutSubjects](FMassEntityHandle Handle)
+		{
+			OutSubjects.Add(FTedsRowHandle{ Handle.AsNumber() });
+		});
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationObject(
@@ -1718,11 +1718,18 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationObject(
 {
 	using namespace UE::Editor::DataStorage;
 
-	TArray<RowHandle> Objects;
-	GetRelationObjects(Type, Subject, Objects);
-
-	// For relations with exclusive Object, there's at most one object
-	return Objects.Num() > 0 ? Objects[0] : InvalidRowHandle;
+	// Visit the objects in place instead of copying them into temporary arrays: this is called for
+	// every parent lookup, so it shouldn't allocate. For relations with an exclusive Object there's at
+	// most one object; otherwise keep the first one, as before.
+	RowHandle Result = InvalidRowHandle;
+	ForEachRelationObject(Type, Subject, [&Result](RowHandle Object)
+		{
+			if (Result == InvalidRowHandle)
+			{
+				Result = Object;
+			}
+		});
+	return Result;
 }
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationSubject(
@@ -1731,11 +1738,17 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::GetRelationSubject(
 {
 	using namespace UE::Editor::DataStorage;
 
-	TArray<RowHandle> Subjects;
-	GetRelationSubjects(Type, Object, Subjects);
-
-	// For relations with exclusive Subject, there's at most one subject
-	return Subjects.Num() > 0 ? Subjects[0] : InvalidRowHandle;
+	// Visit the subjects in place instead of copying them into temporary arrays. For relations with an
+	// exclusive Subject there's at most one subject; otherwise keep the first one, as before.
+	RowHandle Result = InvalidRowHandle;
+	ForEachRelationSubject(Type, Object, [&Result](RowHandle Subject)
+		{
+			if (Result == InvalidRowHandle)
+			{
+				Result = Subject;
+			}
+		});
+	return Result;
 }
 
 bool UEditorDataStorage::IsDescendantOf(

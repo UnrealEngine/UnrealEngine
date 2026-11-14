@@ -13,6 +13,11 @@ public class TedsCore : ModuleRules
 		
 		bForceIncludeTestsFolder = true;
 
+		// Perf tests (Perf.DataStorage.*) are heavy benchmarks for gathering timing data, so they're compiled out of the
+		// regular automated tests. Set this to true locally to build them.
+		bool bWithTedsPerfTests = false;
+		PrivateDefinitions.Add("WITH_TEDS_PERF_TESTS=" + (bWithTedsPerfTests ? "1" : "0"));
+
 		if (Target.bBuildEditor)
 		{
 			PublicIncludePaths.AddRange(new string[] {});
