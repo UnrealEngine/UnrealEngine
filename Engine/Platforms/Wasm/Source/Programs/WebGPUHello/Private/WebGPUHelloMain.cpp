@@ -3042,6 +3042,126 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		Report(TEXT("T17-fail-create-buffer"), false, FString::Printf(TEXT("case=%s via=%s: the operation returned"), *Case, *Via));
 	}
 
+	const char* CSPoison = R"WGSL(
+@group(0) @binding(0) var<storage, read_write> Data : array<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) Id : vec3u) {
+	if (Id.x < arrayLength(&Data)) { Data[Id.x] = 0xBADu; }
+})WGSL";
+
+	/**
+	 * T25 (-PipelineInternalErrorTest=render|compute, web only, not in the default set; UE-413264): a pipeline whose synchronous
+	 * creation reports an internal error (r.WebGPU.Test.PipelineInternalError picks the creation; the page's create call returns
+	 * an invalid pipeline and the error goes where a browser sends it) must not stay cached and bound. Each of -PipelineInternalErrorFrames=<n>
+	 * frames (default 6) records, in one submission, a pass that uses the failed pipeline (render: a triangle with an additive
+	 * blend, a pipeline of its own; compute: a dispatch of its own kernel) and then a witness pass (a triangle in this frame's
+	 * colour, red and green in turn, on black; blue before the first), and reads the witness back. A submission that sets an invalid pipeline is invalid as a
+	 * whole, so a lost witness is a frame the failed pipeline poisoned. Frame 0 may be lost: its pipeline is set before the
+	 * creation's error scopes answer. Every later frame must keep its witness and raise no WebGPU error
+	 */
+	void T25PipelineInternalError(FRHICommandListImmediate& RHICmdList, const FString& Case)
+	{
+		const TCHAR* Name = TEXT("T25-pipeline-internal-error");
+		if (Case != TEXT("render") && Case != TEXT("compute"))
+		{
+			Report(Name, false, FString::Printf(TEXT("unknown case %s (render or compute)"), *Case));
+			return;
+		}
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.PipelineInternalError"));
+		if (!CVar)
+		{
+			Report(Name, false, TEXT("no r.WebGPU.Test.PipelineInternalError (Shipping?)"));
+			return;
+		}
+		int32 Frames = 6;
+		FParse::Value(FCommandLine::Get(), TEXT("PipelineInternalErrorFrames="), Frames);
+		Frames = FMath::Clamp(Frames, 2, 600);
+		const bool bCompute = Case == TEXT("compute");
+		FTextureRHIRef Witness = MakeTarget(RHICmdList, TEXT("T25Witness"));
+		FTextureRHIRef Poisoned = MakeTarget(RHICmdList, TEXT("T25Poisoned"));
+		const FVector3f Vertices[3] = { FVector3f(-0.5f, -0.5f, 0.5f), FVector3f(0.0f, 0.5f, 0.5f), FVector3f(0.5f, -0.5f, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FComputeShaderRHIRef PoisonCS = MakeShader<FComputeShaderRHIRef>(EWebGPUShaderStage::Compute, CSPoison, { StorageBinding(0, 0, 0) });
+		FBufferRHIRef PoisonBuffer = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T25Poison"), 256)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource).SetInitialState(ERHIAccess::UAVCompute));
+		FUnorderedAccessViewRHIRef PoisonUAV = RHICmdList.CreateUnorderedAccessView(PoisonBuffer, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(PoisonBuffer));
+		// red and green for the frames in turn; blue for the warm-up, so a witness no frame drew never matches
+		const FLinearColor Colors[3] = { FLinearColor(1, 0, 0, 1), FLinearColor(0, 1, 0, 1), FLinearColor(0, 0, 1, 1) };
+		auto WitnessPass = [&](int32 ColorIndex)
+		{
+			FRHIRenderPassInfo Pass(Witness, ERenderTargetActions::Clear_Store);
+			RHICmdList.BeginRenderPass(Pass, TEXT("T25Witness"));
+			SetColorPipeline(RHICmdList, Witness);
+			SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), Colors[ColorIndex]);
+			RHICmdList.SetStreamSource(0, VB, 0);
+			RHICmdList.DrawPrimitive(0, 1, 1);
+			RHICmdList.EndRenderPass();
+		};
+		auto PoisonedWork = [&]()
+		{
+			if (bCompute)
+			{
+				SetComputePipelineState(RHICmdList, PoisonCS.GetReference());
+				FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+				Parameters.SetUAVParameter(0, PoisonUAV);
+				RHICmdList.SetBatchedShaderParameters(PoisonCS.GetReference(), Parameters);
+				RHICmdList.DispatchComputeShader(4, 1, 1);
+				return;
+			}
+			FRHIRenderPassInfo Pass(Poisoned, ERenderTargetActions::Clear_Store);
+			RHICmdList.BeginRenderPass(Pass, TEXT("T25Poisoned"));
+			FGraphicsPipelineStateInitializer Init;
+			RHICmdList.ApplyCachedRenderTargets(Init);
+			Init.BoundShaderState.VertexDeclarationRHI = GShaders.Float3;
+			Init.BoundShaderState.VertexShaderRHI = GShaders.Positions;
+			Init.BoundShaderState.PixelShaderRHI = GShaders.Color;
+			Init.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One>::GetRHI();   // a pipeline no other draw here makes
+			Init.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			Init.PrimitiveType = PT_TriangleList;
+			SetGraphicsPipelineState(RHICmdList, Init, 0);
+			SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 1, 1, 1));
+			RHICmdList.SetStreamSource(0, VB, 0);
+			RHICmdList.DrawPrimitive(0, 1, 1);
+			RHICmdList.EndRenderPass();
+		};
+		// The witness's pipeline first, before the hook is armed: the next synchronous creation is then the failed one
+		WitnessPass(2);
+		const FColor Warm = At(Read(RHICmdList, Witness), 128, 128);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		CVar->Set(1, ECVF_SetByCode);
+		const int32 ErrorsBefore = GWebGPUErrorCount.load();
+		const FString Armed = FString::Printf(TEXT("WEBGPUHELLO T25 armed case=%s frames=%d warm_witness=%s"), *Case, Frames, *ColorText(Warm));
+		FPlatformMisc::LocalPrint(*Armed);
+		UE_LOGF(LogWebGPUHello, Display, "%ls", *Armed);
+		int32 Lost = 0, LostAfterFirst = 0, ErrorsAfterFirst = 0;
+		int32 ErrorsAtFirst = ErrorsBefore;
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			PoisonedWork();
+			WitnessPass(Frame & 1);
+			const TArray<FColor> Pixels = Read(RHICmdList, Witness);   // submits both passes as one command buffer, waits for the GPU
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const FColor Center = At(Pixels, 128, 128), Corner = At(Pixels, 5, 5);
+			const bool bKept = Near(Center, Colors[Frame & 1].ToFColor(false)) && Near(Corner, FColor(0, 0, 0, 255));
+			const int32 Errors = GWebGPUErrorCount.load();
+			FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO T25 frame %d witness %s center %s corner %s webgpu_errors_so_far %d"), Frame,
+				bKept ? TEXT("kept") : TEXT("LOST"), *ColorText(Center), *ColorText(Corner), Errors - ErrorsBefore));
+			Lost += bKept ? 0 : 1;
+			if (Frame == 0)
+			{
+				ErrorsAtFirst = Errors;
+			}
+			else
+			{
+				LostAfterFirst += bKept ? 0 : 1;
+			}
+		}
+		ErrorsAfterFirst = GWebGPUErrorCount.load() - ErrorsAtFirst;
+		CVar->Set(0, ECVF_SetByCode);
+		Report(Name, LostAfterFirst == 0 && ErrorsAfterFirst == 0, FString::Printf(TEXT("case=%s frames=%d lost=%d lost_after_frame0=%d webgpu_errors_frame0=%d webgpu_errors_after_frame0=%d"),
+			*Case, Frames, Lost, LostAfterFirst, ErrorsAtFirst - ErrorsBefore, ErrorsAfterFirst));
+	}
+
 #if !PLATFORM_WASM
 	/**
 	 * -DawnMappedCreateProbe (native only, not a test: it prints what this Dawn build does): a buffer mapped at creation of
@@ -3393,6 +3513,23 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FWasmStartup::ExitProcess(Exit); // does not return
 #else
 		FPlatformMisc::RequestExitWithStatus(true, Exit, TEXT("WebGPUHello T20 done"));
+		return Exit;
+#endif
+	}
+	FString PipelineInternalErrorCase;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PipelineInternalErrorTest="), PipelineInternalErrorCase))
+	{
+		// T25 ends the run: the fault it injects stays in the pipeline cache
+		CreateShaders();
+		GCurrentTest = TEXT("T25PipelineInternalError");
+		T25PipelineInternalError(RHICmdList, PipelineInternalErrorCase);
+		const int32 Exit = GFailures == 0 ? 0 : 1;
+		FPlatformMisc::LocalPrint(Exit == 0 ? TEXT("WEBGPUHELLO PASS") : *FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), *GFirstFailure));
+		GLog->Flush();
+#if PLATFORM_WASM
+		FWasmStartup::ExitProcess(Exit); // does not return
+#else
+		FPlatformMisc::RequestExitWithStatus(true, Exit, TEXT("WebGPUHello T25 done"));
 		return Exit;
 #endif
 	}
