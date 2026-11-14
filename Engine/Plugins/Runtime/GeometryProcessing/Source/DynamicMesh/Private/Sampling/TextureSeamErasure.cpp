@@ -87,8 +87,9 @@ namespace TextureSeamErasureLocals
 				{
 					continue;
 				}
+				int32 Column = Row;
 				// Stop where this walk joins an earlier one for row K
-				for (int32 Column = Row; Mark[Column] != K; Column = Parent[Column])
+				while (Mark[Column] != K)
 				{
 					if (Parent[Column] == INDEX_NONE)
 					{
@@ -97,6 +98,7 @@ namespace TextureSeamErasureLocals
 					Mark[Column] = K;
 					++ColumnCounts[Column];
 					++Count;
+					Column = Parent[Column];
 				}
 			}
 			if (double(Count) > InBudget)
