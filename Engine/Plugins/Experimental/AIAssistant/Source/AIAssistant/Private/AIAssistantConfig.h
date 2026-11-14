@@ -35,8 +35,8 @@ namespace UE::AIAssistant
 		FString DevOptionsRawJson;
 		// Unset when configuration omits the agent or its command.
 		TOptional<FAgentConfig> Agent;
-		// Opaque MCP descriptors for the page. An empty string selects the editor MCP default.
-		// The JSON array "[]" explicitly disables that default. The agent can have its own servers.
+		// Opaque MCP descriptors for the page. An empty string selects the editor's MCP server
+		// while it runs. The JSON array "[]" explicitly disables that default. The agent can have its own servers.
 		FString McpServersRawJson;
 
 		BEGIN_JSON_SERIALIZER

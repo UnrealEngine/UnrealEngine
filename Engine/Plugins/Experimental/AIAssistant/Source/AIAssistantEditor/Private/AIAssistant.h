@@ -126,6 +126,8 @@ private:
 	void HandleAgentSelectionConfirmed();
 	void ScheduleExternalAgentRefresh(bool bOpenPanel);
 	void RefreshExternalAgent();
+	// Removes this module's listeners from the current browser, which can outlive the module.
+	void RemoveWebBrowserListeners();
 
 	/**
 	 * Start presenting notifications outside the editor's own UI: the taskbar flash and badge
@@ -147,10 +149,16 @@ private:
 	// The agent the current browser runs, so a change that resolves the same agent leaves the page alone. An in-place
 	// switch updates it.
 	TOptional<UE::AIAssistant::FExternalAgentLaunch> WebBrowserExternalAgent;
+	// Valid while the module exists, for the configuration's settings callback, which the open browser can keep longer.
+	TSharedRef<bool> ModuleAlive = MakeShared<bool>(true);
 	FTSTicker::FDelegateHandle ExternalAgentRefreshTickerHandle;
 	bool bOpenPanelOnExternalAgentRefresh = false;
 	// Only events from the current browser update this state.
 	UE::AIAssistant::FExternalAgentSwitchWait ExternalAgentSwitchWait;
+	// The current browser's listeners, which capture this module.
+	FDelegateHandle ConversationUpdatedHandle;
+	FDelegateHandle WebApplicationReplacedHandle;
+	FDelegateHandle PageReplacedHandle;
 	// Valid from startup to shutdown while the plugin is enabled. Shared with each web browser
 	// widget, and weakly with the status bar button's badge attributes.
 	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;

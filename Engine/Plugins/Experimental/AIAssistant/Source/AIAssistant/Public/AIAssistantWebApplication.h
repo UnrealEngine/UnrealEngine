@@ -61,6 +61,8 @@ namespace UE::AIAssistant
 			NotLoaded,
 			Error,
 			Complete,
+			// The page is a bot check, which loads the URL again once it passes, by itself or with the user's help.
+			AwaitingChallenge,
 		};
 
 		/**
@@ -203,10 +205,9 @@ namespace UE::AIAssistant
 		// Should be called before navigation to a new webpage occurs.
 		AIASSISTANT_API void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 
-		// Should be called to notify that a page load is complete. bAllowAgentProcessBridge says
-		// whether the loaded page may use agents, which decides whether to create the agent host.
-		// Page calls are authorized against the browser's current page as they arrive, not here.
-		AIASSISTANT_API void OnPageLoadComplete(bool bAllowAgentProcessBridge = true);
+		// Handles a completed page load. bIsAssistantPage permits web API setup for a page under main_url.
+		// bAllowAgentProcessBridge controls agent host creation. Each bridge call also checks the current page.
+		AIASSISTANT_API void OnPageLoadComplete(bool bAllowAgentProcessBridge = true, bool bIsAssistantPage = true);
 
 		// Notify the application that a page load error occurred.
 		AIASSISTANT_API void OnPageLoadError();
@@ -520,15 +521,22 @@ namespace UE::AIAssistant
 		// Set of conversation IDs that the user has cancelled via "Stop Generating".
 		// Guarded by StateMutex.
 		TSet<FString> CancelledConversationIds;
+		// The current ID of each conversation a lookup by an earlier ID returned, keyed by
+		// that earlier ID, so a stop by the earlier ID also reaches the current one.
+		// Guarded by StateMutex.
+		TMap<FString, FString> CurrentConversationIdsByEarlierId;
 
 		// Guards:
 		// * MaybeWebApi
 		// * bAgentEnvironmentIsUefn
 		// * bRequestedAgentEnvironmentIsUefn
 		// * bPageLoaded
+		// * bLoadedPageIsAssistantPage
 		// * bApplicationAvailable
 		// * LoadState
+		// * PageStateGeneration
 		// * CancelledConversationIds
+		// * CurrentConversationIdsByEarlierId
 		mutable UE::FRecursiveMutex StateMutex;
 
 		// Interface for the assistant web application.
@@ -541,10 +549,14 @@ namespace UE::AIAssistant
 
 		// Whether a page load is complete.
 		bool bPageLoaded = false;
+		// Whether the loaded page is under main_url. Valid while bPageLoaded is true.
+		bool bLoadedPageIsAssistantPage = false;
 		// Whether the application is available on the loaded page.
 		bool bApplicationAvailable = false;
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
+		// Advances with each page state reset, so a check that started before it is not taken for the current page.
+		uint32 PageStateGeneration = 0;
 
 		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
 		FTSTicker::FDelegateHandle AgentEnvironmentUpdateTickerHandle;

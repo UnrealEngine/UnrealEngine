@@ -40,7 +40,7 @@ namespace UE::AIAssistant
 		TFunction<void(const FString&)> RevealAsset;
 		// Optional factory for the page's agent process host. An unset factory disables the binding.
 		TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost;
-		// Describes the host's MCP server for agents, or returns unset when there is none.
+		// Describes the host's MCP server for agents, or returns unset when no server is running.
 		TFunction<TOptional<FString>()> FindEditorMcpServers;
 		// Shows a Content Browser folder, such as /Game/Foo. An unset function disables folder links.
 		TFunction<void(const FString&)> RevealFolder;
