@@ -39,6 +39,7 @@ namespace
 		uint32 Frame = 0;               // the render frame of its submission
 		uint32 Epoch = 0;               // GTimingEpoch when it started recording
 		bool bBusy = false;             // recording, or its map is pending
+		bool bEndAnchored = false;      // slot pair 0 is an empty anchor pass; each pass is timed from the end before it (GBeginStuck)
 	};
 
 	constexpr int32 MaxFrameSpans = 16 * int32(MaxTimedPasses);   // pass spans kept per frame; a frame with more usable passes is untimed
@@ -111,7 +112,31 @@ namespace
 		uint32 SumEpoch = 0;   // the epoch of SumFrame's sets
 		TArray<FPassSpan> FrameSpans;   // SumFrame's usable passes read back so far (the first MaxFrameSpans of them)
 		uint64 PrevFrameEnd = 0;        // the latest end among the kept passes of the last closed frame that had one, for overlap_ms
+		// The stuck begin check (GBeginStuck): the earliest begin among SumFrame's usable passes, that of the last closed frame
+		// that had one, whether a pass of SumFrame began no later than that, and the closed frames in a row that did
+		uint64 SumFrameMinBegin = 0;
+		uint64 PrevFrameMinBegin = 0;
+		bool bSumFrameStaleBegin = false;
+		int32 StaleBeginFrames = 0;
+		uint64 LastStaleBegin = 0, LastStaleBeginBefore = 0;   // the last stale begin seen and the begin it was compared with, for the log
 	};
+
+	/**
+	 * Closed frames in a row with a stale begin before pass timing stops using begin timestamps. A pass of a later frame always
+	 * begins after the first pass of the frame before began (one queue runs them in submission order), so a begin that is not
+	 * later is not the pass's own: an Intel Arc A770 in Chrome and Edge kept one begin value in every pass while the ends
+	 * advanced (UE-411822, UE-413256). A frame with such a pass never publishes (the last value stays); after this many in a
+	 * row the passes are timed from the end timestamp before them instead (GBeginStuck)
+	 */
+	constexpr int32 StaleBeginFramesForFallback = 3;
+	/**
+	 * The begin-of-pass timestamps did not advance (StaleBeginFramesForFallback): from then on each submission's first timed
+	 * pass is preceded by an empty compute pass (the anchor), and a pass's time runs from the latest end timestamp before it in
+	 * its submission (the anchor's or the previous pass's) to its own end. End timestamps are the ones that work on such an
+	 * adapter; one submission's passes run back to back, so the time between two ends is the later pass's (plus any untimed
+	 * work between them). Executor only; stays on for the run
+	 */
+	bool GBeginStuck = false;
 
 	std::atomic<double> GLastGPUFrameMs { -1.0 };
 	// The frame a timestamp set belongs to: the executor's, the frame of its next present (OnFramePresented). The render thread's
@@ -206,6 +231,19 @@ namespace
 		};
 		wgpuDevicePopErrorScope(GWebGPU.Device, Info);
 	}
+
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Test hook, -WebGPUTestStuckBeginTimestamp: every pass's begin timestamp reads the first begin ever read back, as on the
+	 * adapters of UE-413256 (an end that advances, a begin that keeps one value). Applied to the values read back, so the
+	 * check and the fallback see what such an adapter returns
+	 */
+	bool TestStuckBeginTimestamp()
+	{
+		static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("WebGPUTestStuckBeginTimestamp"));
+		return bOn;
+	}
+#endif
 
 	int32 TimestampInterval()
 	{
@@ -740,7 +778,23 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 			Set.bBusy = true;
 			Set.Names.Reset();
 			Set.Epoch = GTimingEpoch.load();
+			Set.bEndAnchored = GBeginStuck;
 			T.Current = Index;
+			if (Set.bEndAnchored)
+			{
+				// The anchor: an empty compute pass whose end timestamp the submission's first timed pass is timed from. No pass
+				// is open here (both callers end the open pass and ensure the encoder before they ask for timestamp writes)
+				Set.Names.Add(FString());
+				WGPUPassTimestampWrites Anchor = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+				Anchor.querySet = T.QuerySet;
+				Anchor.beginningOfPassWriteIndex = 0;   // both indices: the browsers' bindings reject an unset one
+				Anchor.endOfPassWriteIndex = 1;
+				WGPUComputePassDescriptor AnchorDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+				AnchorDesc.timestampWrites = &Anchor;
+				WGPUComputePassEncoder AnchorPass = wgpuCommandEncoderBeginComputePass(Exec().Encoder, &AnchorDesc);
+				wgpuComputePassEncoderEnd(AnchorPass);
+				wgpuComputePassEncoderRelease(AnchorPass);
+			}
 			break;
 		}
 		if (T.Current < 0)
@@ -821,7 +875,61 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		FTimestamps& T = TimestampState();
 		FTimestampSet& Set = T.Sets[int32(intptr_t(User1))];
 		const int32 Passes = Set.Names.Num();
-		if (Set.Frame != T.SumFrame)
+		const uint64* Ticks = Status == WGPUMapAsyncStatus_Success
+			? static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Passes) * 2 * sizeof(uint64))) : nullptr;
+#if !UE_BUILD_SHIPPING
+		TArray<uint64> StuckTicks;
+		if (Ticks && TestStuckBeginTimestamp())
+		{
+			static uint64 StuckBegin = 0;
+			StuckTicks = TArray<uint64>(Ticks, Passes * 2);
+			for (int32 Pass = 0; Pass < Passes; ++Pass)
+			{
+				StuckBegin = StuckBegin ? StuckBegin : StuckTicks[Pass * 2];
+				StuckTicks[Pass * 2] = StuckBegin;
+			}
+			Ticks = StuckTicks.GetData();
+		}
+#endif
+		// Each pass's span: its begin to its end, or for an end-anchored set the latest end before it in the submission to its
+		// end. Unusable (0, 0): an unwritten begin or an end not after it. A begin no later than the first begin of the frame
+		// before is stale (StaleBeginFramesForFallback)
+		TArray<FPassSpan, TInlineAllocator<64>> Spans;
+		TArray<double, TInlineAllocator<64>> SpanMs;   // the log's per-pass figure (span_ms, the pass list): as before, by begin
+		Spans.SetNumZeroed(Ticks ? Passes : 0);       // timestamps a pass whose begin was not written counts its end
+		SpanMs.SetNumZeroed(Ticks ? Passes : 0);
+		bool bStaleBegin = false;
+		const bool bClosesFrame = Set.Frame != T.SumFrame;
+		const uint64 FrameBeforeBegin = bClosesFrame && T.SumFrameMinBegin ? T.SumFrameMinBegin : T.PrevFrameMinBegin;
+		uint64 PrevEnd = 0;
+		for (int32 Pass = 0; Ticks && Pass < Passes; ++Pass)
+		{
+			const uint64 Begin = Set.bEndAnchored ? PrevEnd : Ticks[Pass * 2], End = Ticks[Pass * 2 + 1];
+			PrevEnd = FMath::Max(PrevEnd, End);
+			SpanMs[Pass] = End > Begin ? double(End - Begin) / 1.0e6 : 0.0;   // nanoseconds
+			if (Begin != 0 && End > Begin && !(Set.bEndAnchored && Pass == 0))
+			{
+				Spans[Pass] = FPassSpan{ Begin, End };
+				if (!Set.bEndAnchored && FrameBeforeBegin != 0 && Begin <= FrameBeforeBegin)
+				{
+					bStaleBegin = true;
+					T.LastStaleBegin = Begin;
+					T.LastStaleBeginBefore = FrameBeforeBegin;
+				}
+			}
+		}
+		if (bStaleBegin)
+		{
+			// Not this frame's begins; when this set closes the frame before, that frame read the same begin (its first pass
+			// was compared with nothing): neither publishes, and both are left out of the log's figures
+			T.UntimedFrames.Add(Set.Frame);
+			if (bClosesFrame && T.SumFrame != 0)
+			{
+				// it does not publish, but it does not count towards StaleBeginFramesForFallback: its own begins were not seen stale
+				T.UntimedFrames.Add(T.SumFrame);
+			}
+		}
+		if (bClosesFrame)
 		{
 			// Readbacks arrive in submission order, so a later frame's first one closes the frame being read back. Its GPU time
 			// is the time covered by its usable passes, not the sum of the passes' spans, which overlap on some GPUs
@@ -841,6 +949,26 @@ void UE::WebGPU::OnTimestampsSubmitted()
 			{
 				GLastGPUFrameMs.store(double(Union.BusyNs) / 1.0e6, std::memory_order_relaxed);
 			}
+			// The stuck begin check: a run of closed frames whose begins do not advance switches pass timing to end timestamps
+			if (T.bSumFrameStaleBegin)
+			{
+				if (++T.StaleBeginFrames >= StaleBeginFramesForFallback && !GBeginStuck)
+				{
+					GBeginStuck = true;
+					UE_LOGF(LogWebGPU, Warning, "WebGPU timestamps: the begin-of-pass timestamp does not advance (a pass began at %llu, no later than %llu, the first begin of the frame before; %d frames in a row up to frame %u): from here on pass times run from the end timestamp before each pass (an empty anchor pass opens each timed submission), and frames timed by begin timestamps do not publish",
+						(unsigned long long)T.LastStaleBegin, (unsigned long long)T.LastStaleBeginBefore, T.StaleBeginFrames, T.SumFrame);
+				}
+			}
+			else if (T.SumFrameMinBegin != 0)
+			{
+				T.StaleBeginFrames = 0;
+			}
+			if (T.SumFrameMinBegin != 0)
+			{
+				T.PrevFrameMinBegin = T.SumFrameMinBegin;
+			}
+			T.SumFrameMinBegin = 0;
+			T.bSumFrameStaleBegin = bStaleBegin;
 			T.SumFrame = Set.Frame;
 			T.SumEpoch = Set.Epoch;
 			for (auto It = T.UntimedFrames.CreateIterator(); It; ++It)
@@ -851,26 +979,33 @@ void UE::WebGPU::OnTimestampsSubmitted()
 				}
 			}
 		}
-		if (Status == WGPUMapAsyncStatus_Success)
+		else
 		{
-			const uint64* Ticks = static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Passes) * 2 * sizeof(uint64)));
-			for (int32 Pass = 0; Ticks && Pass < Passes; ++Pass)
+			T.bSumFrameStaleBegin |= bStaleBegin;
+		}
+		if (Ticks)
+		{
+			for (int32 Pass = Set.bEndAnchored ? 1 : 0; Pass < Passes; ++Pass)
 			{
-				const uint64 Begin = Ticks[Pass * 2], End = Ticks[Pass * 2 + 1];
-				const double Ms = End > Begin ? double(End - Begin) / 1.0e6 : 0.0;   // nanoseconds
+				const FPassSpan& Span = Spans[Pass];
+				const double Ms = SpanMs[Pass];
 				if (TimestampInterval() > 0)
 				{
 					T.PassMs.FindOrAdd(Set.Names[Pass]) += Ms;
 				}
 				T.TotalMs += Ms;
-				// An unwritten begin or an end not after it covers no time (for the union; span_ms and the pass list count as
-				// before). The list is bounded because a frame closes only at a present (offscreen there is none); a frame with
-				// more usable passes than the bound has incomplete timing and is marked untimed
-				if (Begin != 0 && End > Begin)
+				// An unwritten begin or an end not after it covers no time. The list is bounded because a frame closes only at a
+				// present (offscreen there is none); a frame with more usable passes than the bound has incomplete timing and is
+				// marked untimed
+				if (Span.End != 0)
 				{
+					if (!Set.bEndAnchored)
+					{
+						T.SumFrameMinBegin = T.SumFrameMinBegin ? FMath::Min(T.SumFrameMinBegin, Span.Begin) : Span.Begin;
+					}
 					if (T.FrameSpans.Num() < MaxFrameSpans)
 					{
-						T.FrameSpans.Add(FPassSpan{ Begin, End });
+						T.FrameSpans.Add(Span);
 					}
 					else
 					{
@@ -882,6 +1017,9 @@ void UE::WebGPU::OnTimestampsSubmitted()
 					T.FrameMs.FindOrAdd(Set.Frame).SpanMs += Ms;
 				}
 			}
+		}
+		if (Status == WGPUMapAsyncStatus_Success)
+		{
 			wgpuBufferUnmap(Set.Read);
 		}
 		Set.bBusy = false;
