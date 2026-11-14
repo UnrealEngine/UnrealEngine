@@ -439,6 +439,22 @@ try {
 		UnregisterEventCallback(TEXT("unregisterOnOpenSettings"), Handle);
 	}
 
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnOpenInCodeEditor(FOnOpenInCodeEditorCallback OnOpenInCodeEditor)
+	{
+		return RegisterEventCallback<FOpenInCodeEditorRequest>(
+			TEXT("registerOnOpenInCodeEditor"),
+			[OnOpenInCodeEditor = MoveTemp(OnOpenInCodeEditor)](const FOpenInCodeEditorRequest& Request) {
+				OnOpenInCodeEditor(Request);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnOpenInCodeEditor(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnOpenInCodeEditor"), Handle);
+	}
+
 	void FWebApi::UnregisterEventCallback(
 		const TCHAR* JsFunctionName,
 		const FEventCallbackHandle& Handle)

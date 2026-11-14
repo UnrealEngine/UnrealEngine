@@ -7075,6 +7075,169 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		});
 	}
 
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationOpenInCodeEditorSpec,
+		"AIAssistant.Assistant.WebApplication.OpenInCodeEditor",
+		AIAssistantTest::Flags)
+	END_DEFINE_SPEC(FAIAssistantWebApplicationOpenInCodeEditorSpec)
+
+	void FAIAssistantWebApplicationOpenInCodeEditorSpec::Define()
+	{
+		It(TEXT("registers with the page and forwards its request to the host"), [this]
+		{
+			TArray<FOpenInCodeEditorRequest> Opened;
+			FWebHostServices HostServices;
+			HostServices.OpenInCodeEditor = [&Opened](const FOpenInCodeEditorRequest& Request)
+			{
+				Opened.Add(Request);
+			};
+			FWebApplicationWithTracker WebApplicationWithTracker(
+				*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnOpenInCodeEditor"));
+			if (!TestEqual(TEXT("NumRegistrations"), Registrations.Num(), 1))
+			{
+				return;
+			}
+			WebApi->CompleteAsyncFunction(Registrations[0], TEXT("1"), false);
+
+			// The page's request reaches the host.
+			if (!TestTrue(TEXT("HasCallback"), WebApi->RegisteredCallbackHandlerIds.Num() > 0))
+			{
+				return;
+			}
+			WebApi->InvokeCallback(
+				WebApi->RegisteredCallbackHandlerIds.Last(),
+				TEXT(R"js({"content":"Print(\"Hi\")","language":"verse"})js"),
+				false);
+			if (!TestEqual(TEXT("NumOpened"), Opened.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("Content"), Opened[0].Content, FString(TEXT("Print(\"Hi\")")));
+			TestEqual(TEXT("Language"), Opened[0].Language, FString(TEXT("verse")));
+		});
+
+		It(TEXT("ignores a registration that completes after its page was replaced"), [this]
+		{
+			TArray<FOpenInCodeEditorRequest> Opened;
+			FWebHostServices HostServices;
+			HostServices.OpenInCodeEditor = [&Opened](const FOpenInCodeEditorRequest& Request)
+			{
+				Opened.Add(Request);
+			};
+			FWebApplicationWithTracker WebApplicationWithTracker(
+				*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> FirstWebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasFirstWebApi"), FirstWebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> FirstRegistrations =
+				FirstWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnOpenInCodeEditor"));
+			if (!TestEqual(TEXT("NumFirstRegistrations"), FirstRegistrations.Num(), 1))
+			{
+				return;
+			}
+
+			// The page reloads while its registration is pending, and the old page's answer
+			// arrives after the new page has started loading but before it registers. Taken as
+			// current, it would fill the handle and the new page would never be asked to register.
+			WebApplicationWithTracker.NavigateToMainUrl();
+			FirstWebApi->CompleteAsyncFunction(FirstRegistrations[0], TEXT("1"), false);
+			if (!TestTrue(TEXT("Reinitialized"), WebApplicationWithTracker.TestInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> SecondWebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasSecondWebApi"), SecondWebApi.IsValid())
+				|| !TestTrue(TEXT("SecondPageHasItsOwnWebApi"), SecondWebApi != FirstWebApi))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> SecondRegistrations =
+				SecondWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnOpenInCodeEditor"));
+			if (!TestEqual(TEXT("NumSecondRegistrations"), SecondRegistrations.Num(), 1))
+			{
+				return;
+			}
+			SecondWebApi->CompleteAsyncFunction(SecondRegistrations[0], TEXT("2"), false);
+			SecondWebApi->InvokeCallback(
+				SecondWebApi->RegisteredCallbackHandlerIds.Last(),
+				TEXT(R"js({"content":"Print(\"Hi\")","language":"verse"})js"),
+				false);
+			TestEqual(TEXT("NumOpened"), Opened.Num(), 1);
+		});
+
+		It(TEXT("does not register with the page when the host cannot open a code editor"), [this]
+		{
+			// A host without a code editor, such as a test host, leaves the page without the callback.
+			FWebApplicationWithTracker WebApplicationWithTracker(
+				*this, FString(), FWebHostServices());
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("NumRegistrations"),
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnOpenInCodeEditor")).Num(),
+				0);
+		});
+
+		It(TEXT("keeps the panel usable with a page that lacks the callback"), [this]
+		{
+			FWebHostServices HostServices;
+			HostServices.OpenInCodeEditor = [](const FOpenInCodeEditorRequest&) {};
+			FWebApplicationWithTracker WebApplicationWithTracker(
+				*this, FString(), MoveTemp(HostServices));
+			if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+			{
+				return;
+			}
+			const TSharedPtr<FFakeWebApi> WebApi = WebApplicationWithTracker.GetWebApi();
+			if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+			{
+				return;
+			}
+			const TArray<FFakeWebApi::FExecutedAsyncFunction> Registrations =
+				WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("registerOnOpenInCodeEditor"));
+			if (!TestEqual(TEXT("NumRegistrations"), Registrations.Num(), 1))
+			{
+				return;
+			}
+
+			// An older frontend has no registerOnOpenInCodeEditor. The panel keeps working without it.
+			AddExpectedMessage(
+				TEXT("registerOnOpenInCodeEditor unavailable"),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			WebApi->CompleteAsyncFunction(
+				Registrations[0], FString(TEXT("TypeError: the function is not defined")), true);
+			TestNotEqual(
+				TEXT("LoadStateNotError"),
+				static_cast<int32>(WebApplicationWithTracker.WebApplication->GetLoadState()),
+				static_cast<int32>(FWebApplication::ELoadState::Error));
+		});
+	}
+
 }
 
 #endif

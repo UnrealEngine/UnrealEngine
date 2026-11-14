@@ -16,6 +16,7 @@
 #include "AIAssistantAgentSelection.h"
 #include "AIAssistantAssetTypes.h"
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantCodeEditorTypes.h"
 #include "AIAssistantSettingsTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -60,6 +61,9 @@ namespace UE::AIAssistant
 		// Shows the host's settings window at the section the page names. An unset function leaves
 		// the page without a way to the settings.
 		TFunction<void(const FOpenSettingsRequest&)> OpenSettings;
+		// Opens a code snippet from the page in the user's code editor, such as Visual Studio Code. An unset function
+		// leaves the page without the action.
+		TFunction<void(const FOpenInCodeEditorRequest&)> OpenInCodeEditor;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 		// Agent environment name to report to the backend. When empty, the name follows the

@@ -17,12 +17,16 @@
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
+#include "ISourceCodeAccessModule.h"
+#include "ISourceCodeAccessor.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
 #include "ISettingsEditorModule.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "Misc/Base64.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
 #include "ModelContextProtocol.h"
@@ -34,8 +38,12 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Templates/Greater.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "AIAssistantAgentUndoStagingBackend.h"
@@ -213,6 +221,71 @@ namespace UE::AIAssistant
 			FPlatformProcess::ExploreFolder(*Path);
 		}
 
+		// In UEFN, open a Verse file the way its Content Browser does: in the user's Verse editor, normally VS Code with the
+		// project's workspace. UEFN's Solaris plugin provides that and other editors lack it, so it is called by name.
+		// Solaris opens a file its editors cannot with the file's default application, so only Verse files go to it.
+		// Return false for any other file, or when Solaris is not loaded or does not open the file.
+		bool OpenWithUefnVerseEditor(const FString& Path)
+		{
+			if (!FPaths::GetExtension(Path).Equals(TEXT("verse"), ESearchCase::IgnoreCase)
+				|| !FModuleManager::Get().IsModuleLoaded(TEXT("SolarisEditor")))
+			{
+				return false;
+			}
+			const UClass* const Library =
+				FindObject<UClass>(nullptr, TEXT("/Script/SolarisEditor.VerseEditorAccessLibrary"));
+			UFunction* const Function = Library ? Library->FindFunctionByName(TEXT("OpenVerseFile")) : nullptr;
+			FStrProperty* const PathProperty = Function ? FindFProperty<FStrProperty>(Function, TEXT("FilePath")) : nullptr;
+			FBoolProperty* const ResultProperty = Function ? FindFProperty<FBoolProperty>(Function, TEXT("ReturnValue")) : nullptr;
+			if (!PathProperty || !ResultProperty)
+			{
+				// A Solaris change to this function would otherwise only show as Verse snippets opening without the workspace.
+				static bool bWarned = false;
+				if (!bWarned)
+				{
+					bWarned = true;
+					UE_LOGF(LogAIAssistant, Warning, "Solaris is loaded, but VerseEditorAccessLibrary.OpenVerseFile(FilePath) was not found, so Verse snippets open in the Source Code editor");
+				}
+				return false;
+			}
+			FStructOnScope Parameters(Function);
+			PathProperty->SetPropertyValue_InContainer(Parameters.GetStructMemory(), Path);
+			Library->GetDefaultObject()->ProcessEvent(Function, Parameters.GetStructMemory());
+			return ResultProperty->GetPropertyValue_InContainer(Parameters.GetStructMemory());
+		}
+
+		void OpenInCodeEditor(const FOpenInCodeEditorRequest& Request)
+		{
+			const FString Path = WriteCodeEditorSnippet(Request.Content, Request.Language);
+			if (Path.IsEmpty())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't save the code snippet to open it in the code editor");
+				return;
+			}
+			if (OpenWithUefnVerseEditor(Path))
+			{
+				return;
+			}
+			// The accessor is the editor the user picked in Editor Preferences, such as Visual Studio Code. Unlike
+			// FSourceCodeNavigation, it does not require Visual Studio to be installed. The file is never opened with its
+			// default application, which could run a script.
+			if (ISourceCodeAccessModule* const SourceCodeAccess =
+				FModuleManager::LoadModulePtr<ISourceCodeAccessModule>("SourceCodeAccess"))
+			{
+				ISourceCodeAccessor& Accessor = SourceCodeAccess->GetAccessor();
+				if (Accessor.CanAccessSourceCode() && Accessor.OpenFileAtLine(Path, 0))
+				{
+					return;
+				}
+			}
+			UE_LOGF(LogAIAssistant, Warning, "No code editor could open %ls", *Path);
+			FNotificationInfo Notification(NSLOCTEXT(
+				"AIAssistantHostServices", "NoCodeEditor",
+				"No code editor is available. Choose one in Editor Preferences > Source Code."));
+			Notification.ExpireDuration = 4.0f;
+			FSlateNotificationManager::Get().AddNotification(Notification);
+		}
+
 		// The asset's thumbnail as a PNG data URL, or empty when it has none. A loaded asset uses its in-memory thumbnail, as
 		// the Content Browser shows, which can be newer than the saved one and is the only one an unsaved asset has; otherwise
 		// it is read from the package file. Neither loads the asset.
@@ -321,7 +394,47 @@ namespace UE::AIAssistant
 			RequestAgentSelection(AgentId);
 		};
 		HostServices.OpenSettings = OpenSettings;
+		HostServices.OpenInCodeEditor = OpenInCodeEditor;
 		return HostServices;
+	}
+
+	FString WriteCodeEditorSnippet(const FString& Content, const FString& Language)
+	{
+		// The page sends what the chat shows, so a snippet larger than this is not one a person reads.
+		constexpr int32 MaximumSnippetLength = 1024 * 1024;
+		if (Content.Len() > MaximumSnippetLength)
+		{
+			return FString();
+		}
+		// Extensions for the languages a code editor highlights. Shell and batch languages, whose files a double-click runs
+		// on their own, get .txt.
+		static const TMap<FString, FString> ExtensionsByLanguage = {
+			{TEXT("verse"), TEXT("verse")}, {TEXT("cpp"), TEXT("cpp")}, {TEXT("c"), TEXT("c")},
+			{TEXT("python"), TEXT("py")}, {TEXT("c_sharp"), TEXT("cs")}, {TEXT("csharp"), TEXT("cs")},
+			{TEXT("json"), TEXT("json")}, {TEXT("ini"), TEXT("ini")}, {TEXT("xml"), TEXT("xml")},
+			{TEXT("markdown"), TEXT("md")}};
+		const FString* const Extension = ExtensionsByLanguage.Find(Language.ToLower());
+		const FString Directory = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("AIAssistant"), TEXT("Snippets")));
+		// Keep only the newest snippets, so a page that asks repeatedly cannot fill the disk. Names start with a fixed-width
+		// time, so they sort by age, which file times too coarse for a burst of opens cannot do.
+		constexpr int32 MaximumSnippetFiles = 20;
+		TArray<FString> SnippetFiles;
+		IFileManager::Get().FindFiles(SnippetFiles, *FPaths::Combine(Directory, TEXT("Snippet-*")), /*Files*/ true, /*Directories*/ false);
+		SnippetFiles.Sort(TGreater<>());
+		for (int32 Index = MaximumSnippetFiles - 1; Index < SnippetFiles.Num(); ++Index)
+		{
+			IFileManager::Get().Delete(*FPaths::Combine(Directory, SnippetFiles[Index]));
+		}
+		// The name is generated, so nothing the page sends becomes part of the path.
+		const FString Path = FPaths::CreateTempFilename(*Directory,
+			*FString::Printf(TEXT("Snippet-%019lld-"), FDateTime::UtcNow().GetTicks()),
+			*(TEXT(".") + (Extension ? *Extension : FString(TEXT("txt")))));
+		if (!FFileHelper::SaveStringToFile(Content, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			return FString();
+		}
+		return Path;
 	}
 
 	TOptional<FSettingsSectionPath> FindSettingsSection(const FOpenSettingsRequest& Request)

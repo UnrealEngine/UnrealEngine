@@ -373,6 +373,9 @@ namespace UE::AIAssistant
 		// Handle the frontend asking for a settings section.
 		AIASSISTANT_API void OnOpenSettings(const FOpenSettingsRequest& Request);
 
+		// Handle the frontend asking to open a file in the user's code editor.
+		AIASSISTANT_API void OnOpenInCodeEditor(const FOpenInCodeEditorRequest& Request);
+
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -478,6 +481,8 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnAgentSelectHandle;
 		// Handle for open-settings callback registration.
 		TOptional<TTuple<FString, FString>> OnOpenSettingsHandle;
+		// Handle for open-in-code-editor callback registration.
+		TOptional<TTuple<FString, FString>> OnOpenInCodeEditorHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.

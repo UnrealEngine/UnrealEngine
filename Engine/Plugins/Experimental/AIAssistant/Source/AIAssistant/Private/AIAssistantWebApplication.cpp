@@ -1385,6 +1385,14 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnOpenInCodeEditor(const FOpenInCodeEditorRequest& Request)
+	{
+		if (HostServices.OpenInCodeEditor)
+		{
+			HostServices.OpenInCodeEditor(Request);
+		}
+	}
+
 	bool FWebApplication::SupportsAgentSelection() const
 	{
 		return OnAgentSelectHandle.IsSet();
@@ -1680,7 +1688,8 @@ namespace UE::AIAssistant
 			&& (!HostServices.GetAssetInfo || OnAssetInfoRequestHandle.IsSet())
 			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents
 				|| OnAgentSelectHandle.IsSet())
-			&& (!HostServices.OpenSettings || OnOpenSettingsHandle.IsSet()))
+			&& (!HostServices.OpenSettings || OnOpenSettingsHandle.IsSet())
+			&& (!HostServices.OpenInCodeEditor || OnOpenInCodeEditorHandle.IsSet()))
 		{
 			return;
 		}
@@ -2021,6 +2030,51 @@ namespace UE::AIAssistant
 							This->OnOpenSettingsHandle.Emplace(HandleOrError.GetValue());
 						});
 				}
+
+				if (This->HostServices.OpenInCodeEditor && !This->OnOpenInCodeEditorHandle.IsSet())
+				{
+					// A reset while the registration is pending replaces the page, so the old
+					// page's answer must not take the handle the new page's registration needs.
+					uint32 RegisteredPageStateGeneration = 0;
+					{
+						UE::TUniqueLock StateLock(This->StateMutex);
+						RegisteredPageStateGeneration = This->PageStateGeneration;
+					}
+					WebApi.RegisterOnOpenInCodeEditor(
+						[WeakThis](FOpenInCodeEditorRequest Request)
+						{
+							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+							{
+								This->OnOpenInCodeEditor(Request);
+							}
+						}).Next([WeakThis, RegisteredPageStateGeneration](
+							TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+						{
+							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+							{
+								UE::TUniqueLock StateLock(This->StateMutex);
+								if (This->PageStateGeneration != RegisteredPageStateGeneration)
+								{
+									return;
+								}
+							}
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(
+									LogAIAssistant, Warning,
+									"registerOnOpenInCodeEditor unavailable; "
+									"the page cannot open files in the code editor: %ls",
+									*HandleOrError.GetError());
+								return;
+							}
+							This->OnOpenInCodeEditorHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
 			});
 	}
 
@@ -2211,6 +2265,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnOpenSettings(*OnOpenSettingsHandle);
 			}
+			if (OnOpenInCodeEditorHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnOpenInCodeEditor(*OnOpenInCodeEditorHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -2224,6 +2282,7 @@ namespace UE::AIAssistant
 		OnAssetInfoRequestHandle.Reset();
 		OnAgentSelectHandle.Reset();
 		OnOpenSettingsHandle.Reset();
+		OnOpenInCodeEditorHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()

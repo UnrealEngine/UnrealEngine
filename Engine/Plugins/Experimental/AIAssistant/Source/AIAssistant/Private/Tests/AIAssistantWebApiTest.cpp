@@ -1395,6 +1395,96 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
+	Describe(TEXT("RegisterOnOpenInCodeEditor"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnOpenInCodeEditor(
+				[&CallCount](FOpenInCodeEditorRequest Request)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenInCodeEditor"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("CallCount"), CallCount, 0);
+		});
+
+		It(TEXT("delivers a code snippet and its language"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			TArray<FOpenInCodeEditorRequest> Requests;
+			auto Result = WebApi->RegisterOnOpenInCodeEditor(
+				[&Requests](FOpenInCodeEditorRequest Request)
+				{
+					Requests.Add(MoveTemp(Request));
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenInCodeEditor"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"content":"print(\"hi\")\n","language":"python"})js"), false);
+			if (TestEqual(TEXT("NumRequests"), Requests.Num(), 1))
+			{
+				TestEqual(TEXT("Content"), Requests[0].Content, FString(TEXT("print(\"hi\")\n")));
+				TestEqual(TEXT("Language"), Requests[0].Language, FString(TEXT("python")));
+			}
+		});
+
+		It(TEXT("stops delivering after UnregisterOnOpenInCodeEditor"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnOpenInCodeEditor(
+				[&CallCount](FOpenInCodeEditorRequest Request)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenInCodeEditor"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"content":"Print(\"Hi\")","language":"verse"})js"), false);
+
+			WebApi->UnregisterOnOpenInCodeEditor(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnOpenInCodeEditor"), *CallbackHandle).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"content":"Print(\"Bye\")","language":"verse"})js"), false);
+			TestEqual(TEXT("CallCount"), CallCount, 1);
+		});
+	});
+
 }
 
 

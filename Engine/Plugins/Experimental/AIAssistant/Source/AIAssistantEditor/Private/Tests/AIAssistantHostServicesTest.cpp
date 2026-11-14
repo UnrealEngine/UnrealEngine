@@ -16,6 +16,7 @@
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/PackageName.h"
@@ -475,6 +476,68 @@ void FAIAssistantHostServicesTest::Define()
 				return;
 			}
 			TestTrue(TEXT("PngDataUrl"), Info->Thumbnail.StartsWith(TEXT("data:image/png;base64,")));
+		});
+	});
+
+	Describe(TEXT("WriteCodeEditorSnippet"), [this]
+	{
+		It(TEXT("saves the snippet to a file the code editor may open, named for its language"), [this]
+		{
+			const TCHAR* const Code = TEXT("Hello := class:\n    Greet():void = Print(\"Hi\")\n");
+			for (const TPair<const TCHAR*, const TCHAR*> LanguageAndExtension : {
+					TPair<const TCHAR*, const TCHAR*>(TEXT("verse"), TEXT("verse")),
+					TPair<const TCHAR*, const TCHAR*>(TEXT("python"), TEXT("py")),
+					TPair<const TCHAR*, const TCHAR*>(TEXT("CPP"), TEXT("cpp")),
+					TPair<const TCHAR*, const TCHAR*>(TEXT("c_sharp"), TEXT("cs"))})
+			{
+				const FString Path = WriteCodeEditorSnippet(Code, LanguageAndExtension.Key);
+				ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+				TestEqual(LanguageAndExtension.Key, FPaths::GetExtension(Path), FString(LanguageAndExtension.Value));
+				TestTrue(TEXT("UnderSaved"), FPaths::IsUnderDirectory(
+					Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())));
+				FString Saved;
+				TestTrue(TEXT("Readable"), FFileHelper::LoadFileToString(Saved, *Path));
+				TestEqual(TEXT("Content"), Saved, FString(Code));
+			}
+		});
+
+		It(TEXT("saves a snippet in a language whose files could run as text"), [this]
+		{
+			for (const TCHAR* Language : {TEXT("bash"), TEXT("shell"), TEXT("bat"), TEXT("batch"), TEXT("javascript"), TEXT(""), TEXT("../exe")})
+			{
+				const FString Path = WriteCodeEditorSnippet(TEXT("echo hi"), Language);
+				ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+				TestEqual(Language, FPaths::GetExtension(Path), FString(TEXT("txt")));
+				TestTrue(TEXT("UnderSaved"), FPaths::IsUnderDirectory(
+					Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())));
+			}
+		});
+
+		It(TEXT("keeps only the newest snippet files"), [this]
+		{
+			TArray<FString> Written;
+			for (int32 Index = 0; Index < 25; ++Index)
+			{
+				Written.Add(WriteCodeEditorSnippet(FString::Printf(TEXT("print(%d)"), Index), TEXT("python")));
+			}
+			// Removes only the files this test wrote and that remain.
+			ON_SCOPE_EXIT
+			{
+				for (const FString& Path : Written)
+				{
+					IFileManager::Get().Delete(*Path, /*RequireExists*/ false);
+				}
+			};
+			TArray<FString> SnippetFiles;
+			IFileManager::Get().FindFiles(SnippetFiles, *FPaths::Combine(FPaths::GetPath(Written.Last()), TEXT("Snippet-*")), true, false);
+			TestTrue(FString::Printf(TEXT("At most 20 snippet files, found %d"), SnippetFiles.Num()), SnippetFiles.Num() <= 20);
+			TestTrue(TEXT("The newest snippet is kept"), IFileManager::Get().FileExists(*Written.Last()));
+			TestFalse(TEXT("The oldest snippet is removed"), IFileManager::Get().FileExists(*Written[0]));
+		});
+
+		It(TEXT("refuses a snippet too large to read"), [this]
+		{
+			TestEqual(TEXT("TooLarge"), WriteCodeEditorSnippet(FString::ChrN(1024 * 1024 + 1, TEXT('a')), TEXT("cpp")), FString());
 		});
 	});
 

@@ -17,6 +17,7 @@
 #include "AIAssistantLog.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationTypes.h"
+#include "AIAssistantCodeEditorTypes.h"
 #include "AIAssistantSettingsTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
@@ -225,6 +226,15 @@ namespace UE::AIAssistant
 
 		// Unregister open-settings callback.
 		void UnregisterOnOpenSettings(const FEventCallbackHandle& Registration);
+
+		using FOnOpenInCodeEditorCallback = TFunction<void(FOpenInCodeEditorRequest)>;
+
+		// Register a callback for when the user asks to open a file in their code editor from the frontend.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnOpenInCodeEditor(
+			FOnOpenInCodeEditorCallback OnOpenInCodeEditor);
+
+		// Unregister open-in-code-editor callback.
+		void UnregisterOnOpenInCodeEditor(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

@@ -24,6 +24,11 @@ namespace UE::AIAssistant
 	// shows, without regard to case. Return unset when the settings module has no such section.
 	TOptional<FSettingsSectionPath> FindSettingsSection(const FOpenSettingsRequest& Request);
 
+	// Save a code snippet from the page to a new file under Saved/AIAssistant/Snippets, for the code editor to open.
+	// The language picks the extension from a fixed list; a language whose files could run, or an unknown one, gets
+	// .txt. Return the file's absolute path, or empty when the snippet is too large or the file cannot be written.
+	FString WriteCodeEditorSnippet(const FString& Content, const FString& Language);
+
 	// Describe the editor's MCP server as a one-element ACP server array. Return unset when the
 	// MCP module is not loaded or its server is not running. This does not start the server.
 	TOptional<FString> FindEditorMcpServersRawJson();
