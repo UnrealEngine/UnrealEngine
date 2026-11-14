@@ -21,6 +21,8 @@
 #include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "CoreGlobals.h"
+#include "Templates/TypeHash.h"
+#include "UObject/UObjectArray.h"
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
@@ -361,6 +363,123 @@ void FMassDebugger::EnumerateChunks(const FMassArchetypeData& Archetype, TFuncti
 	{
 		Fn(Chunk);
 	}
+}
+
+int32 FMassDebugger::GetEntityRelations(const FMassEntityManager& EntityManager, const FMassEntityHandle Entity,
+	TArrayView<UE::Mass::Debug::FRelationParticipation> OutRelations)
+{
+	using namespace UE::Mass::Relations;
+
+	int32 NumRelations = 0;
+	for (const TPair<UE::Mass::FTypeHandle, UE::Mass::FRelationData>& Pair : EntityManager.RelationManager.RelationsDataMap)
+	{
+		const UE::Mass::FRelationData::FRelationInstanceData* InstanceData = Pair.Value.RoleMap.Find(Entity);
+		if (InstanceData == nullptr || InstanceData->IsEmpty())
+		{
+			continue;
+		}
+
+		if (NumRelations < OutRelations.Num())
+		{
+			const UE::Mass::FRelationTypeTraits& Traits = Pair.Value.Traits;
+			UE::Mass::Debug::FRelationParticipation& Participation = OutRelations[NumRelations];
+			const UScriptStruct* TagType = Traits.GetRelationTagType();
+			Participation.RelationTag = TagType;
+			Participation.RelationName = Traits.RelationName.IsNone() ? TagType->GetFName() : Traits.RelationName;
+			Participation.NumAsSubject = (*InstanceData)[ERelationRole::Object].Num();
+			Participation.NumAsObject = (*InstanceData)[ERelationRole::Subject].Num();
+		}
+		++NumRelations;
+	}
+	return NumRelations;
+}
+
+namespace UE::Mass::Debug::Private
+{
+	/** Matches every FTypeHandle whose hash is Hash, so a lookup never has to build a handle from an object pointer. */
+	struct FTypeHandleHashMatcher
+	{
+		uint32 Hash = 0;
+
+		friend bool operator==(const FTypeHandle& Handle, const FTypeHandleHashMatcher& Matcher)
+		{
+			return GetTypeHash(Handle) == Matcher.Hash;
+		}
+	};
+
+	/**
+	 * Finds the relation data registered for RelationTag without constructing an FObjectPtr, which a TObjectKey built from a
+	 * pointer does. That runs object handle read callbacks and the incremental GC barrier, both of which can lock, and
+	 * allocates a serial number for an object that has none.
+	 */
+	const FRelationData* FindRelationDataWithoutSideEffects(const TMap<FTypeHandle, FRelationData>& RelationsDataMap, const UScriptStruct* RelationTag)
+	{
+#if !UE_WITH_REMOTE_OBJECT_HANDLE
+		const int32 ObjectIndex = GUObjectArray.ObjectToIndex(RelationTag);
+		const int32 SerialNumber = GUObjectArray.GetSerialNumber(ObjectIndex);
+		// Registering a type built its object key, which gave it a serial number.
+		if (SerialNumber == 0)
+		{
+			return nullptr;
+		}
+
+		// GetTypeHash(FObjectKey) computes the same hash, and FTypeHandle hashes through it.
+		const uint32 KeyHash = HashCombine(ObjectIndex, SerialNumber);
+		const FRelationData* RelationData = RelationsDataMap.FindByHash(KeyHash, FTypeHandleHashMatcher{ .Hash = KeyHash });
+		if (RelationData == nullptr)
+		{
+			return nullptr;
+		}
+		if (RelationData->Traits.GetRelationTagType() == RelationTag)
+		{
+			return RelationData;
+		}
+		// A different registered type has the same hash, so only the walk below can tell them apart.
+#endif
+		for (const TPair<FTypeHandle, FRelationData>& Pair : RelationsDataMap)
+		{
+			if (Pair.Value.Traits.GetRelationTagType() == RelationTag)
+			{
+				return &Pair.Value;
+			}
+		}
+		return nullptr;
+	}
+} // namespace UE::Mass::Debug::Private
+
+int32 FMassDebugger::GetEntityRelationLinks(const FMassEntityManager& EntityManager, const FMassEntityHandle Entity,
+	const UScriptStruct* RelationTag, const UE::Mass::Relations::ERelationRole EntityRole,
+	TArrayView<FMassRelationRoleInstanceHandle> OutLinks, const int32 First)
+{
+	using namespace UE::Mass::Relations;
+
+	if (RelationTag == nullptr || First < 0 || EntityRole == ERelationRole::MAX)
+	{
+		return INDEX_NONE;
+	}
+
+	const UE::Mass::FRelationData* RelationData = UE::Mass::Debug::Private::FindRelationDataWithoutSideEffects(
+		EntityManager.RelationManager.RelationsDataMap, RelationTag);
+	if (RelationData == nullptr)
+	{
+		return INDEX_NONE;
+	}
+
+	const UE::Mass::FRelationData::FRelationInstanceData* InstanceData = RelationData->RoleMap.Find(Entity);
+	if (InstanceData == nullptr)
+	{
+		return 0;
+	}
+
+	const ERelationRole OppositeRole = EntityRole == ERelationRole::Subject ? ERelationRole::Object : ERelationRole::Subject;
+	const TArray<FMassRelationRoleInstanceHandle>& Links = (*InstanceData)[OppositeRole];
+
+	const int32 NumToCopy = FMath::Clamp(Links.Num() - First, 0, OutLinks.Num());
+	for (int32 Index = 0; Index < NumToCopy; ++Index)
+	{
+		OutLinks[Index] = Links[First + Index];
+	}
+	return Links.Num();
 }
 
 void FMassDebugger::GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats)

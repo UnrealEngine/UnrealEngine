@@ -9,6 +9,7 @@
 
 #define UE_API MASSCORE_API
 
+struct FMassDebugger;
 struct FMassEntityHandle;
 struct FMassEntityManager;
 struct FMassExecutionContext;
@@ -73,6 +74,8 @@ namespace UE::Mass
 
 	struct FRelationManager
 	{
+		friend struct ::FMassDebugger;
+
 		UE_API explicit FRelationManager(FMassEntityManager& EntityManager);
 
 		template<UE::Mass::CRelation T>

@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "HAL/PlatformTLS.h"
+#include "Mass/Debugger.h"
 #include "Mass/EntityBuilder.h"
 #include "Mass/RelationManager.h"
 #include "MassEntityTestTypes.h"
+#include "UObject/ObjectHandleTracking.h"
+#include "UObject/UObjectArray.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -1253,6 +1257,240 @@ namespace UE::Mass::Test::Relations
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FForEachRelationSubjectAndObject, "System.Mass.Relations.ForEachRelationSubjectAndObject");
+
+#if WITH_MASSENTITY_DEBUG
+	struct FDebuggerRelationTestBase : FRelationTestBase
+	{
+		FName GetExpectedRelationName() const
+		{
+			const UScriptStruct* TagType = RelationTraits->GetRelationTagType();
+			return RelationTraits->RelationName.IsNone() ? TagType->GetFName() : RelationTraits->RelationName;
+		}
+	};
+
+	struct FDebuggerRelationParticipation : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+			const FMassEntityHandle Child = Entities[0];
+			const FMassEntityHandle Parent = Entities[1];
+			const FMassEntityHandle Unrelated = Entities[2];
+
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Child, Parent);
+			EntityManager->FlushCommands();
+
+			const UScriptStruct* Tag = RelationTraits->GetRelationTagType();
+			UE::Mass::Debug::FRelationParticipation Out[4];
+
+			int32 Total = FMassDebugger::GetEntityRelations(*EntityManager, Child, Out);
+			AITEST_EQUAL("The child takes part in one relation type", Total, 1);
+			AITEST_TRUE("The child relation tag matches", Out[0].RelationTag == Tag);
+			AITEST_EQUAL("The child relation name matches", Out[0].RelationName, GetExpectedRelationName());
+			AITEST_EQUAL("The child is the subject of one link", Out[0].NumAsSubject, 1);
+			AITEST_EQUAL("The child is the object of no links", Out[0].NumAsObject, 0);
+
+			Out[0] = UE::Mass::Debug::FRelationParticipation();
+			Total = FMassDebugger::GetEntityRelations(*EntityManager, Parent, Out);
+			AITEST_EQUAL("The parent takes part in one relation type", Total, 1);
+			AITEST_TRUE("The parent relation tag matches", Out[0].RelationTag == Tag);
+			AITEST_EQUAL("The parent is the subject of no links", Out[0].NumAsSubject, 0);
+			AITEST_EQUAL("The parent is the object of one link", Out[0].NumAsObject, 1);
+
+			Total = FMassDebugger::GetEntityRelations(*EntityManager, Unrelated, Out);
+			AITEST_EQUAL("An unrelated entity takes part in no relation types", Total, 0);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationParticipation, "System.Mass.Relations.Debugger.Participation");
+
+	struct FDebuggerRelationLinks : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 4, Entities);
+			const FMassEntityHandle Parent = Entities[0];
+			const FMassEntityHandle Children[3] = { Entities[1], Entities[2], Entities[3] };
+
+			for (const FMassEntityHandle Child : Children)
+			{
+				RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Child, Parent);
+			}
+			EntityManager->FlushCommands();
+
+			const UScriptStruct* Tag = RelationTraits->GetRelationTagType();
+			FMassRelationRoleInstanceHandle Out[8];
+
+			int32 Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, Out);
+			AITEST_EQUAL("The parent has three links in the role", Num, 3);
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				AITEST_TRUE("Links resolve to the children in creation order", Out[Index].GetRoleEntityHandle(*EntityManager) == Children[Index]);
+			}
+
+			Out[0] = FMassRelationRoleInstanceHandle();
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, Out, 2);
+			AITEST_EQUAL("First = 2 still reports the full length", Num, 3);
+			AITEST_TRUE("First = 2 copies the last child", Out[0].GetRoleEntityHandle(*EntityManager) == Children[2]);
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, Out, 3);
+			AITEST_EQUAL("First past the end still reports the length", Num, 3);
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, TArrayView<FMassRelationRoleInstanceHandle>(Out, 2));
+			AITEST_EQUAL("A small buffer still reports the full length", Num, 3);
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Children[1], Tag, ERelationRole::Subject, Out);
+			AITEST_EQUAL("The child role has one link", Num, 1);
+			AITEST_TRUE("The child object is the parent", Out[0].GetRoleEntityHandle(*EntityManager) == Parent);
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, FMassRelation::StaticStruct(), ERelationRole::Object, Out);
+			AITEST_EQUAL("An unregistered tag returns INDEX_NONE", Num, static_cast<int32>(INDEX_NONE));
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, nullptr, ERelationRole::Object, Out);
+			AITEST_EQUAL("A null tag returns INDEX_NONE", Num, static_cast<int32>(INDEX_NONE));
+
+			Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, Out, -1);
+			AITEST_EQUAL("A negative First returns INDEX_NONE", Num, static_cast<int32>(INDEX_NONE));
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationLinks, "System.Mass.Relations.Debugger.Links");
+
+	struct FDebuggerRelationLinksSizeThenFill : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 3, Entities);
+			const FMassEntityHandle Parent = Entities[0];
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[1], Parent);
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[2], Parent);
+			EntityManager->FlushCommands();
+
+			const UScriptStruct* Tag = RelationTraits->GetRelationTagType();
+			const int32 Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, {});
+			AITEST_EQUAL("An empty buffer reports the length", Num, 2);
+
+			TArray<FMassRelationRoleInstanceHandle> Links;
+			Links.SetNum(Num);
+			AITEST_EQUAL("The second call reports the same length", FMassDebugger::GetEntityRelationLinks(*EntityManager, Parent, Tag, ERelationRole::Object, Links), Num);
+			AITEST_TRUE("The first link is filled in", Links[0].GetRoleEntityHandle(*EntityManager) == Entities[1]);
+			AITEST_TRUE("The second link is filled in", Links[1].GetRoleEntityHandle(*EntityManager) == Entities[2]);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationLinksSizeThenFill, "System.Mass.Relations.Debugger.LinksSizeThenFill");
+
+	struct FDebuggerRelationLinksNoSerialNumber : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 1, Entities);
+
+			// A struct nothing has keyed or weakly referenced has no serial number. Looking it up must not give it one,
+			// because a debugger calling in a stopped process can't have side effects.
+			const UScriptStruct* NeverKeyed = MakeRelationType("DebuggerNeverKeyedRelation");
+			const int32 ObjectIndex = GUObjectArray.ObjectToIndex(NeverKeyed);
+			AITEST_EQUAL("A fresh struct has no serial number", GUObjectArray.GetSerialNumber(ObjectIndex), 0);
+
+			FMassRelationRoleInstanceHandle Out[1];
+			const int32 Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Entities[0], NeverKeyed, ERelationRole::Object, Out);
+			AITEST_EQUAL("A never keyed struct returns INDEX_NONE", Num, static_cast<int32>(INDEX_NONE));
+			AITEST_EQUAL("The lookup leaves the serial number unallocated", GUObjectArray.GetSerialNumber(ObjectIndex), 0);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationLinksNoSerialNumber, "System.Mass.Relations.Debugger.LinksNoSerialNumber");
+
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+	struct FDebuggerRelationLinksNoHandleRead : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Entities[0], Entities[1]);
+			EntityManager->FlushCommands();
+
+			// Read callbacks can lock, which a debugger calling in a stopped process can't risk. Building an object key from a
+			// pointer goes through FObjectPtr and fires them, so the lookup must not.
+			const UScriptStruct* Tag = RelationTraits->GetRelationTagType();
+			// The callback is process-wide, so only reads on this thread count; that also keeps the counter single-threaded.
+			const uint32 TestThreadId = FPlatformTLS::GetCurrentThreadId();
+			int32 NumReadCallbacks = 0;
+			const UE::CoreUObject::FObjectHandleTrackingCallbackId CallbackId = UE::CoreUObject::AddObjectHandleReadCallback(
+				[TestThreadId, &NumReadCallbacks](const TArrayView<const UObject* const>&)
+				{
+					if (FPlatformTLS::GetCurrentThreadId() == TestThreadId)
+					{
+						++NumReadCallbacks;
+					}
+				});
+			FMassRelationRoleInstanceHandle Out[1];
+			const int32 Num = FMassDebugger::GetEntityRelationLinks(*EntityManager, Entities[1], Tag, ERelationRole::Object, Out);
+			UE::CoreUObject::RemoveObjectHandleReadCallback(CallbackId);
+
+			AITEST_EQUAL("The parent has one link", Num, 1);
+			AITEST_EQUAL("The lookup fires no object handle read callbacks", NumReadCallbacks, 0);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationLinksNoHandleRead, "System.Mass.Relations.Debugger.LinksNoHandleRead");
+#endif // UE_WITH_OBJECT_HANDLE_TRACKING
+
+	struct FDebuggerRelationOutTooSmall : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+			const FMassEntityHandle Child = Entities[0];
+			const FMassEntityHandle Parent = Entities[1];
+
+			// RelationTraits points into the type manager's map, which registering the second type can reallocate.
+			const UScriptStruct* FirstTag = RelationTraits->GetRelationTagType();
+			UScriptStruct* SecondRelationType = MakeRelationType("DebuggerSecondRelation");
+			const FTypeHandle SecondTypeHandle = EntityManager->GetTypeManager().RegisterType(CreateRelationTypeDescription(SecondRelationType));
+			AITEST_TRUE("The second relation type registers", SecondTypeHandle.IsValid());
+
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Child, Parent);
+			RelationshipManagerPtr->CreateRelationInstance(SecondTypeHandle, Child, Parent);
+			EntityManager->FlushCommands();
+
+			UE::Mass::Debug::FRelationParticipation Out[1];
+			const int32 Total = FMassDebugger::GetEntityRelations(*EntityManager, Child, Out);
+			AITEST_EQUAL("The total counts both types", Total, 2);
+			AITEST_TRUE("The buffer slot holds one of the two tags", Out[0].RelationTag == FirstTag || Out[0].RelationTag == SecondRelationType);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationOutTooSmall, "System.Mass.Relations.Debugger.OutSmallerThanTotal");
+
+	struct FDebuggerRelationDestroyed : FDebuggerRelationTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+			const FMassEntityHandle Child = Entities[0];
+			const FMassEntityHandle Parent = Entities[1];
+
+			RelationshipManagerPtr->CreateRelationInstance(RelationTypeHandle, Child, Parent);
+			EntityManager->FlushCommands();
+			RelationshipManagerPtr->DestroyRelationInstance(RelationTypeHandle, Child, Parent);
+			EntityManager->FlushCommands();
+
+			UE::Mass::Debug::FRelationParticipation Out[4];
+			AITEST_EQUAL("The child has no relation types after the link is destroyed", FMassDebugger::GetEntityRelations(*EntityManager, Child, Out), 0);
+			AITEST_EQUAL("The parent has no relation types after the link is destroyed", FMassDebugger::GetEntityRelations(*EntityManager, Parent, Out), 0);
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FDebuggerRelationDestroyed, "System.Mass.Relations.Debugger.EmptyAfterDestroy");
+#endif // WITH_MASSENTITY_DEBUG
 
 }// UE::Mass::Test::Relations
 

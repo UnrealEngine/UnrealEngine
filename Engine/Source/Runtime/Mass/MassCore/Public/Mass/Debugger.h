@@ -5,9 +5,11 @@
 #include "Mass/ProcessingTypes.h"
 #include "Mass/EntityTrace.h"
 #if WITH_MASSENTITY_DEBUG
+#include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Mass/DebuggerBreakpoints.h"
 #include "Mass/EntityQuery.h"
+#include "Mass/EntityRelations.h"
 #include "Mass/Processor.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "Logging/TokenizedMessage.h"
@@ -204,6 +206,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 } // namespace UE::Mass::Debug
 
+namespace UE::Mass::Debug
+{
+	/** One relation type an entity takes part in. @see FMassDebugger::GetEntityRelations */
+	struct FRelationParticipation
+	{
+		/** FRelationTypeTraits::GetRelationTagType(). Identifies the relation type. */
+		const UScriptStruct* RelationTag = nullptr;
+		/** FRelationTypeTraits::RelationName, or the tag struct's name when that is None. */
+		FName RelationName;
+		/** Links where the entity is the subject: RoleMap[Entity][Object].Num(). */
+		int32 NumAsSubject = 0;
+		/** Links where the entity is the object: RoleMap[Entity][Subject].Num(). */
+		int32 NumAsObject = 0;
+	};
+} // namespace UE::Mass::Debug
+
 struct FMassDebugger
 {
 	struct FEnvironment
@@ -272,6 +290,33 @@ struct FMassDebugger
 	static UE_API void GetArchetypeEntityStats(const FMassArchetypeHandle& ArchetypeHandle, UE::Mass::Debug::FArchetypeStats& OutStats);
 	static UE_API const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);
 	static UE_API TArray<FMassEntityHandle> GetEntitiesOfArchetype(const FMassArchetypeHandle& ArchetypeHandle);
+
+	/**
+	 * Lists the relation types Entity takes part in. Never allocates or locks, so a debugger can call it in a stopped process.
+	 * Reads without synchronization: if the process stopped inside a change to the relation maps, the call can read stale or
+	 * half-built data and fault, which a debugger expression unwinds.
+	 * Fills OutRelations in RelationsDataMap order with every type where Entity has a RoleMap entry with at least one non-empty role array.
+	 * @return the total number of such types, which can exceed OutRelations.Num()
+	 */
+	static UE_API int32 GetEntityRelations(const FMassEntityManager& EntityManager, FMassEntityHandle Entity,
+		TArrayView<UE::Mass::Debug::FRelationParticipation> OutRelations);
+
+	/**
+	 * Copies the relation links of Entity for one relation type. Never allocates, locks or writes outside OutLinks, so a debugger
+	 * can call it in a stopped process. Looks the type up by hash rather than walking every registered relation type.
+	 * Reads without synchronization: if the process stopped inside a change to the relation maps or a role array, the call can
+	 * copy a link that isn't written yet, or read half-built data and fault, which a debugger expression unwinds.
+	 * RelationTag must be nullptr or a live UScriptStruct, such as an FRelationParticipation::RelationTag: building the hash key
+	 * reads the object, so any other pointer can fault.
+	 * Reads the array of the role opposite EntityRole, so EntityRole == Subject gives the objects.
+	 * Copies [First, First + OutLinks.Num()) clipped to the array. To size a buffer, call with an empty OutLinks, allocate the
+	 * returned count, then call again.
+	 * @return the length of the role array, which can exceed OutLinks.Num(), or 0 when Entity has no entry for the type.
+	 *	INDEX_NONE when RelationTag isn't a registered relation type, EntityRole is MAX or First < 0.
+	 */
+	static UE_API int32 GetEntityRelationLinks(const FMassEntityManager& EntityManager, FMassEntityHandle Entity,
+		const UScriptStruct* RelationTag, UE::Mass::Relations::ERelationRole EntityRole,
+		TArrayView<FMassRelationRoleInstanceHandle> OutLinks, int32 First = 0);
 
 	static UE_API TConstArrayView<UMassCompositeProcessor::FDependencyNode> GetProcessingGraph(const UMassCompositeProcessor& GraphOwner);
 	static UE_API TConstArrayView<TObjectPtr<UMassProcessor>> GetHostedProcessors(const UMassCompositeProcessor& GraphOwner);
