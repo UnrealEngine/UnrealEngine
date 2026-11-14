@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "RayTracingCommon.ush"
+#include "/Engine/Shared/RayTracingBuiltInResources.h"
+
+// RayTracingHitGroupCommon.ush has the same loads, but it pulls in the base pass, which a global shader can't compile against.
+uint3 LoadTestTriangleIndices(uint PrimitiveId)
+{
+	const uint IndexStride = HitGroupSystemRootConstants.GetIndexStride();
+	const uint BaseIndex = PrimitiveId * 3;
+
+	if (IndexStride == 0)
+	{
+		return uint3(BaseIndex, BaseIndex + 1, BaseIndex + 2);
+	}
+
+	const uint OffsetInBytes = HitGroupSystemRootConstants.IndexBufferOffsetInBytes + BaseIndex * IndexStride;
+
+	if (IndexStride == 4)
+	{
+		return HitGroupSystemIndexBuffer.Load3(OffsetInBytes);
+	}
+
+	// ByteAddressBuffer loads must be DWORD aligned
+	const uint AlignedOffsetInBytes = OffsetInBytes & ~3u;
+	const uint2 PackedIndices = HitGroupSystemIndexBuffer.Load2(AlignedOffsetInBytes);
+
+	return AlignedOffsetInBytes == OffsetInBytes
+		? uint3(PackedIndices.x & 0xFFFF, PackedIndices.x >> 16, PackedIndices.y & 0xFFFF)
+		: uint3(PackedIndices.x >> 16, PackedIndices.y & 0xFFFF, PackedIndices.y >> 16);
+}
+
+float3 LoadTestVertexPosition(uint VertexIndex)
+{
+	// The vertex buffer offset is already applied when the buffer is bound to the hit group
+	return asfloat(HitGroupSystemVertexBuffer.Load3(VertexIndex * HitGroupSystemRootConstants.GetVertexStride()));
+}
+
+// Same outputs as IntersectionMainCHS, except that PrimitiveIndex is VERTEX_FETCH_MISMATCH_PRIMITIVE_INDEX when the triangle loaded through the
+// hit group system parameters of the record doesn't contain the hit point, i.e. the record doesn't reference the buffers of the hit geometry.
+// The test instances have an identity transform, so world space is object space.
+RAY_TRACING_ENTRY_CLOSEST_HIT(TestVertexFetchMainCHS,
+	FDefaultPayload, Payload,
+	FRayTracingIntersectionAttributes, Attributes)
+{
+	const uint3 Indices = LoadTestTriangleIndices(PrimitiveIndex());
+	const float2 Barycentrics = Attributes.GetBarycentrics();
+
+	const float3 FetchedHitPosition = LoadTestVertexPosition(Indices.x) * (1.0f - Barycentrics.x - Barycentrics.y)
+		+ LoadTestVertexPosition(Indices.y) * Barycentrics.x
+		+ LoadTestVertexPosition(Indices.z) * Barycentrics.y;
+	const float3 TracedHitPosition = WorldRayOrigin() + RayTCurrent() * WorldRayDirection();
+
+	const bool bFetchedTriangleMatches = all(abs(FetchedHitPosition - TracedHitPosition) <= VERTEX_FETCH_TOLERANCE);
+
+	Payload.HitT = RayTCurrent();
+	Payload.Barycentrics = Barycentrics;
+	Payload.InstanceIndex = InstanceIndex();
+	Payload.PrimitiveIndex = bFetchedTriangleMatches ? PrimitiveIndex() : VERTEX_FETCH_MISMATCH_PRIMITIVE_INDEX;
+}

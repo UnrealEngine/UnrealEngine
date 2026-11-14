@@ -7,6 +7,7 @@
 #if RHI_RAYTRACING
 
 #include "RayTracingPayloadType.h"
+#include "RHIResources.h"
 #include "ShaderParameterStruct.h"
 
 // C++ counter-part of FBasicRayData declared in RayTracingCommon.ush
@@ -77,6 +78,31 @@ public:
 	}
 };
 
+struct FBasicRayTracingPipeline
+{
+	FRayTracingPipelineState* PipelineState = nullptr;
+	FShaderBindingTableRHIRef SBT;
+	TShaderRef<FBasicOcclusionMainRGS> OcclusionRGS;
+	TShaderRef<FBasicIntersectionMainRGS> IntersectionRGS;
+};
+
+struct FBasicRayTracingPipelineOptions
+{
+	// FBasicIntersectionMainCHS when null. Must write the same payload, ERayTracingPayloadType::Default.
+	FRHIRayTracingShader* ClosestHitShader = nullptr;
+
+	ERayTracingShaderBindingTableLifetime SBTLifetime = ERayTracingShaderBindingTableLifetime::Transient;
+
+	// Allow is required to bind hit group records to geometries; the basic dispatches only set the default hit group.
+	ERayTracingHitGroupIndexingMode HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Disallow;
+};
+
+/**
+* Returns a ray tracing pipeline with FBasicOcclusionMainRGS, FBasicIntersectionMainRGS, a closest hit shader (FBasicIntersectionMainCHS by default) and FDefaultPayloadMS.
+* Its shader binding table has a single geometry segment, and no bindings: the caller sets them up and commits it.
+*/
+FBasicRayTracingPipeline GetBasicRayTracingPipeline(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, const FBasicRayTracingPipelineOptions& Options = {});
+
 /**
 * Trace rays from an input buffer of FBasicRayTracingRay.
 * Binary intersection results are written to output buffer as R32_UINTs.
@@ -85,9 +111,19 @@ public:
 void DispatchBasicOcclusionRays(FRHICommandList& RHICmdList, FRHIShaderResourceView* SceneView, FRHIRayTracingGeometry* Geometry, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumRays);
 
 /**
+* Same as above, through a pipeline from GetBasicRayTracingPipeline whose shader binding table is already set up and committed.
+*/
+void DispatchBasicOcclusionRays(FRHICommandList& RHICmdList, const FBasicRayTracingPipeline& Pipeline, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumRays);
+
+/**
 * Trace rays from an input buffer of FBasicRayTracingRay.
 * Primitive intersection results are written to output buffer as FBasicRayTracingIntersectionResult.
 */
 void DispatchBasicIntersectionRays(FRHICommandList& RHICmdList, FRHIShaderResourceView* SceneView, FRHIRayTracingGeometry* Geometry, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumRays);
+
+/**
+* Same as above, through a pipeline from GetBasicRayTracingPipeline whose shader binding table is already set up and committed.
+*/
+void DispatchBasicIntersectionRays(FRHICommandList& RHICmdList, const FBasicRayTracingPipeline& Pipeline, FRHIShaderResourceView* SceneView, FRHIShaderResourceView* RayBufferView, FRHIUnorderedAccessView* ResultView, uint32 NumRays);
 
 #endif // RHI_RAYTRACING

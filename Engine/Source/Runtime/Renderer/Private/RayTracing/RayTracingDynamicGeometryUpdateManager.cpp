@@ -856,7 +856,17 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 	uint64 BLASScratchSize = 0;
 	uint32 NumBuildPrimitives = 0;
 
-	auto AddRequestToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives](FUpdateRequest& UpdateRequest, EAccelerationStructureBuildMode BuildMode)
+	// These builds bypass FRayTracingGeometryManager, which then can't tell that a compacted size it recorded is stale,
+	// nor keep a full build out of an acceleration structure it compacted.
+	const bool bExplicitCompaction = FRayTracingGeometryManager::IsExplicitCompactionEnabled();
+	auto EnsureNotCompactable = [bExplicitCompaction](const FRayTracingGeometry& Geometry)
+		{
+			ensureMsgf(!bExplicitCompaction || !RHIIsRayTracingGeometryCompactable(Geometry.GetInitializer()),
+				TEXT("Dynamic ray tracing geometry '%s' must not be compactable: set bFastBuild, or bAllowCompaction = false."),
+				*Geometry.GetInitializer().DebugName.ToString());
+		};
+
+	auto AddRequestToBuildList = [this, &GraphBuilder, &BLASScratchSize, &NumBuildPrimitives, &EnsureNotCompactable](FUpdateRequest& UpdateRequest, EAccelerationStructureBuildMode BuildMode)
 		{
 			FRayTracingGeometry& RayTracingGeometry = *UpdateRequest.UpdateParams.Geometry;
 
@@ -920,6 +930,8 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 				checkf(RayTracingGeometry.RawData.IsEmpty() && GeometryInitializer.OfflineData == nullptr, TEXT("Dynamic ray tracing geometry '%s' is not expected to have offline acceleration structure data."), *GeometryInitializer.DebugName.ToString());
 				RayTracingGeometry.CreateRayTracingGeometry(GraphBuilder.RHICmdList, ERTAccelerationStructureBuildPriority::Skip);
 			}
+
+			EnsureNotCompactable(RayTracingGeometry);
 
 			if (bUseSharedVertexBuffer)
 			{
