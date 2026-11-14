@@ -30,7 +30,7 @@ struct FPartialClass
 	int32 Alignment = 0;
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	UClass* Class = nullptr;
+	UE::CodeGen::ConstInit::TCompiledInObjectPtr<UClass> Class = nullptr; // Can be in another module, fixed up in non-monolithic builds
 	FProperty* FirstProperty = nullptr;
 	UField* FirstChild = nullptr;
 	UField* EndChild = nullptr; // This is the first field _after_ the fields owned by this partial
@@ -54,6 +54,10 @@ struct FPartialClass
 	int32 NumInterfaces = 0;
 
 	int32* PartialOffsetPtr = nullptr; // Pointer to the native partial struct's static PartialOffset member (for fast access when calling GetPartial<Type>())
+
+	// Set instead of PartialOffsetPtr when the partial overrides a partial in another module, since the address of that member is not a constant
+	// in non-monolithic builds. PartialOffsetPtr is then assigned from it when the class is constructed
+	int32* (*GetPartialOffsetPtr)() = nullptr;
 
 	// The partial derives from a partial of a base class and is constructed in its place in objects of the owner class.
 	// It shares the base partial's memory and PartialOffset member, so it can't add data members of its own.

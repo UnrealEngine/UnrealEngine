@@ -43,6 +43,31 @@ namespace UE::CoreUObject::Private
 		check(SuperClass); // No root class will have CLASS_Partial set
 		ConstructUClassPartials(*SuperClass);
 
+		// Overriding partials are constructed in the memory of the base class partial they override
+		for (FPartialClass** Link = &Class.Partials; *Link; )
+		{
+			FPartialClass* It = *Link;
+			if (It->bOverridesBasePartial)
+			{
+				// The overriding partial inherits the static PartialOffset member of the partial it derives from
+				if (!It->PartialOffsetPtr)
+				{
+					It->PartialOffsetPtr = It->GetPartialOffsetPtr(); // The overridden partial is in another module
+				}
+				It->OverriddenPartial = FindPartialByOffsetPtr(*SuperClass, It->PartialOffsetPtr);
+
+				// UHT validates the override, so the overridden partial is only missing when LinkToClass rejected it for being
+				// registered too late. Then there's no memory for the override either, and it is left out the same way
+				if (!ensureAlwaysMsgf(It->OverriddenPartial, TEXT("Partial '%s' of class '%s' overrides a partial that no base class has, so the partial must not be used"), It->Name, *Class.GetName()))
+				{
+					*Link = It->NextPartial;
+					It->NextPartial = nullptr;
+					continue;
+				}
+			}
+			Link = &It->NextPartial;
+		}
+
 		FPartialClass* FirstPartial = Class.Partials;
 		if (!FirstPartial)
 		{
@@ -108,9 +133,6 @@ namespace UE::CoreUObject::Private
 
 			if (It->bOverridesBasePartial)
 			{
-				// The overriding partial inherits the static PartialOffset member of the partial it derives from
-				It->OverriddenPartial = FindPartialByOffsetPtr(*SuperClass, It->PartialOffsetPtr);
-				checkf(It->OverriddenPartial, TEXT("Partial '%s' of class '%s' overrides a partial that no base class has"), It->Name, *Class.GetName());
 				It->OverriddenPartial->bIsOverridden = true;
 				It->PartialOffset = It->OverriddenPartial->PartialOffset;
 			}
@@ -210,10 +232,17 @@ namespace UE::CoreUObject::Private
 
 	void FPartialClass::LinkToClass(UClass& PartialClass)
 	{
-		// The layout of a constructed class is final, so a partial registered after that (from a module loaded after the module of
-		// its class, or by a reload) would have no memory in objects of the class. Its zero PartialOffset would make GetPartial<>()
-		// return the object header, so it's left unlinked
-		if (PartialClass.HasAnyClassFlags(CLASS_Constructed))
+		// Partials can be in other modules than their class as long as the modules are loaded and initialized together.
+		// The layout of a constructed class is final, so a partial registered after that (from a module loaded after the class
+		// was constructed, or by a reload) would have no memory in objects of the class. It's reported and left unlinked.
+		// A negative PropertiesStartOffset means the partials are laid out already, which happens before the class is flagged as constructed
+		bool bIsLate = PartialClass.HasAnyClassFlags(CLASS_Constructed) || PartialClass.GetPropertiesStartOffset() < 0;
+#if UE_WITH_CONSTINIT_UOBJECT
+		// An earlier registration pass (a module loaded before object processing started) added the class and initialized its
+		// properties without flagging it as constructed
+		bIsLate |= !PartialClass.HasAnyFlags(RF_NeedInitialization);
+#endif
+		if (bIsLate)
 		{
 			if (IsReloadActive())
 			{
@@ -221,7 +250,7 @@ namespace UE::CoreUObject::Private
 			}
 			else
 			{
-				checkf(false, TEXT("Partial '%s' was registered after its class '%s' was constructed, so objects of the class have no memory for it. Move the partial to the module of its class"), Name, *PartialClass.GetName());
+				ensureAlwaysMsgf(false, TEXT("Partial '%s' was registered after its class '%s' was constructed, so objects of the class have no memory for it and the partial must not be used. Load the module of the partial together with the module of its class (same loading phase), or move the partial to the module of its class"), Name, *PartialClass.GetName());
 			}
 			return;
 		}

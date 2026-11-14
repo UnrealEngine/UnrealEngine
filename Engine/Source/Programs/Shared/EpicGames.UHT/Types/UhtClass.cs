@@ -679,7 +679,10 @@ namespace EpicGames.UHT.Types
 		private List<UhtClass>? _uniqueVerseInterfaces = null;
 		private UhtClass? _interfaceClass = null;
 		private UhtClass? _nativeInterfaceClass = null;
-		private static readonly Lock s_modulePartialsLock = new();
+		private static readonly Lock s_partialsLock = new();
+		private List<UhtPartial>? _partials = null;
+
+		// Only set when the class has partials in other modules, otherwise _partials is the list of the module too
 		private List<UhtPartial>? _modulePartials = null;
 
 		/// <summary>
@@ -704,12 +707,25 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		/// <summary>
-		/// Returns the partials of the class, which must be declared in the class's own module. Only valid once the bases are resolved.
+		/// Returns all the partials of the class, from every module. Only valid once the bases are resolved.
+		/// Use this to validate the class and its partials. The generated code of the class must not depend on partials in other modules,
+		/// see <see cref="GetModulePartials"/>.
+		/// </summary>
+		/// <returns>Partials sorted by name</returns>
+		public IReadOnlyList<UhtPartial> GetPartials()
+		{
+			return ClassFlags.HasAnyFlags(EClassFlags.Partial) && _partials != null ? _partials : [];
+		}
+
+		/// <summary>
+		/// Returns the partials of the class declared in the class's own module. Only valid once the bases are resolved.
+		/// These are the only partials the generated code of the class knows about, so the module of the class doesn't have to be
+		/// rebuilt when another module adds a partial.
 		/// </summary>
 		/// <returns>Partials sorted by name, the order their properties follow the class's own properties in</returns>
 		public IReadOnlyList<UhtPartial> GetModulePartials()
 		{
-			return ClassFlags.HasAnyFlags(EClassFlags.Partial) && _modulePartials != null ? _modulePartials : [];
+			return _modulePartials != null && ClassFlags.HasAnyFlags(EClassFlags.Partial) ? _modulePartials : GetPartials();
 		}
 
 		/// <summary>
@@ -721,20 +737,37 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Add a partial of the class, called by the partial when it resolves the class
 		/// </summary>
-		/// <param name="partial">Partial declared in the class's module</param>
-		internal void AddModulePartial(UhtPartial partial)
+		/// <param name="partial">Partial extending the class, from any module</param>
+		internal void AddPartial(UhtPartial partial)
 		{
 			// Partials in other headers resolve concurrently
-			lock (s_modulePartialsLock)
+			lock (s_partialsLock)
 			{
-				_modulePartials ??= [];
-				int index = 0;
-				while (index < _modulePartials.Count && String.CompareOrdinal(_modulePartials[index].SourceName, partial.SourceName) < 0)
+				_partials ??= [];
+				if (partial.Module == Module)
 				{
-					++index;
+					if (_modulePartials != null)
+					{
+						InsertPartialSorted(_modulePartials, partial);
+					}
 				}
-				_modulePartials.Insert(index, partial);
+				// First partial from another module, the lists differ from now on
+				else
+				{
+					_modulePartials ??= [.. _partials];
+				}
+				InsertPartialSorted(_partials, partial);
 			}
+		}
+
+		private static void InsertPartialSorted(List<UhtPartial> partials, UhtPartial partial)
+		{
+			int index = 0;
+			while (index < partials.Count && String.CompareOrdinal(partials[index].SourceName, partial.SourceName) < 0)
+			{
+				++index;
+			}
+			partials.Insert(index, partial);
 		}
 
 		/// <summary>
@@ -2311,7 +2344,7 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
-			IReadOnlyList<UhtPartial> partials = GetModulePartials();
+			IReadOnlyList<UhtPartial> partials = GetPartials();
 			for (int index = 0; index < partials.Count; ++index)
 			{
 				foreach (UhtType member in GetPartialMemberNameCandidates(partials[index]))
@@ -2345,7 +2378,7 @@ namespace EpicGames.UHT.Types
 			// The partial flag is inherited, so a class without it has no partials in its hierarchy
 			for (UhtClass? superClass = SuperClass; superClass != null && superClass.ClassFlags.HasAnyFlags(EClassFlags.Partial); superClass = superClass.SuperClass)
 			{
-				foreach (UhtPartial partial in superClass.GetModulePartials())
+				foreach (UhtPartial partial in superClass.GetPartials())
 				{
 					if (partial.FindEngineType(UhtFindOptions.PropertyOrFunction | UhtFindOptions.SelfOnly, name) is UhtType existing)
 					{

@@ -59,7 +59,8 @@ public class FoundationTests : TestModuleRules
 				"CoreUObject",
 				"TelemetryUtils",
 				"AssetRegistry",
-				"Serialization"
+				"Serialization",
+				"FoundationTestsPartialOwner" // Classes with partials in this module
 			});
 
 		// ZenOplogUtils relies on BuildServerInterface which only runs on desktop platforms

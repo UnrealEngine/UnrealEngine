@@ -1994,7 +1994,16 @@ namespace EpicGames.UHT.Types
 			}
 			else if (property.Outer is UhtPartial partial)
 			{
-				builder.Append($"&{partial.OwnerClass!.ConstInitSingletonName}, ");
+				if (partial.OwnerClass!.Module != partial.Module)
+				{
+					// The address of a class in another module is not a constant in non-monolithic builds.
+					// The class takes over the properties of the partial when it is constructed, and the owner is assigned when they are initialized
+					builder.Append("{}, ");
+				}
+				else
+				{
+					builder.Append($"&{partial.OwnerClass!.ConstInitSingletonName}, ");
+				}
 			}
 			else if (property.Outer is UhtObject obj)
 			{

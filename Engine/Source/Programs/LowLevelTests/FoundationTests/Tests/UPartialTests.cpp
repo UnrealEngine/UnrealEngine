@@ -7,6 +7,7 @@
 #include "UObject/UObjectPartials.h"
 #include "UPartialTestClasses.h"
 #include "UPartialTestPartials.h"
+#include "UPartialCrossModuleTestPartials.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -2464,7 +2465,7 @@ TEST_CASE("Partials FunctionOnly", "[CoreUObject][Partials][UFunctions]")
 }
 
 // A partial registered after its class was constructed (from a module loaded later) has no memory in objects of the class,
-// so registration must fail loudly instead of leaving GetPartial<>() pointing at the object header
+// so registration must report it (ensure) and leave the partial unlinked and the class untouched
 TEST_CASE("Partials LateRegistration", "[CoreUObject][Partials]")
 {
 	CollectGarbage(RF_NoFlags);
@@ -2479,7 +2480,7 @@ TEST_CASE("Partials LateRegistration", "[CoreUObject][Partials]")
 	LatePartial.Size = 4;
 	LatePartial.Alignment = 4;
 
-	REQUIRE_CHECK_MSG("was registered after its class", LatePartial.LinkToClass(*Class));
+	REQUIRE_ENSURE(LatePartial.LinkToClass(*Class));
 
 	// Left unlinked, and the class layout is untouched
 	CHECK(LatePartial.NextPartial == nullptr);
@@ -2494,6 +2495,109 @@ TEST_CASE("Partials LateRegistration", "[CoreUObject][Partials]")
 	CHECK(Partial.NativeA == 0x1111);
 	CHECK(Partial.NativeB == 0x2222);
 	CHECK(Obj->OwnerValue == 3);
+
+	CollectGarbage(RF_NoFlags);
+}
+
+// Partials can be in other modules than their class when the modules are loaded and initialized together. The class
+// (in FoundationTestsPartialOwner) is laid out with the partial of its own module and the partials in this module
+TEST_CASE("Partials CrossModule", "[CoreUObject][Partials][UHT]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	struct FReturnParams
+	{
+		int32 ReturnValue = 0;
+	};
+	auto CallUFunction = [](UObject* Obj, const TCHAR* Name)
+	{
+		UFunction* Func = Obj->FindFunction(FName(Name));
+		REQUIRE(Func != nullptr);
+		FReturnParams Params;
+		Obj->ProcessEvent(Func, &Params);
+		return Params.ReturnValue;
+	};
+
+	UClass* Class = UCrossModulePartialOwnerObject::StaticClass();
+	REQUIRE(Class->HasPartials());
+	REQUIRE(Class->GetOutermost() != UCrossModuleDerivedPartialOwnerObject::StaticClass()->GetOutermost());
+
+	UCrossModulePartialOwnerObject* Obj = NewObject<UCrossModulePartialOwnerObject>();
+	FCrossModuleOwnerModulePartial& OwnerModulePartial = Obj->GetPartial<FCrossModuleOwnerModulePartial>();
+	FCrossModulePartial& Partial = Obj->GetPartial<FCrossModulePartial>();
+	FCrossModuleAnotherPartial& AnotherPartial = Obj->GetPartial<FCrossModuleAnotherPartial>();
+
+	SECTION("All partials have memory of their own in front of the object")
+	{
+		CHECK((uint8*)&OwnerModulePartial + sizeof(FCrossModuleOwnerModulePartial) <= (uint8*)Obj);
+		CHECK((uint8*)&Partial + sizeof(FCrossModulePartial) <= (uint8*)Obj);
+		CHECK((uint8*)&AnotherPartial + sizeof(FCrossModuleAnotherPartial) <= (uint8*)Obj);
+		CHECK((void*)&Partial != (void*)&OwnerModulePartial);
+		CHECK((void*)&Partial != (void*)&AnotherPartial);
+		CHECK((void*)&AnotherPartial != (void*)&OwnerModulePartial);
+
+		CHECK(Obj->OwnerValue == 7);
+		CHECK(OwnerModulePartial.OwnerModuleValue == 21);
+		CHECK(Partial.CrossModuleValue == 31);
+		CHECK(Partial.CrossModuleString == TEXT("CrossModule"));
+		CHECK(AnotherPartial.AnotherValue == 41);
+		CHECK(&Partial.GetOwner() == Obj);
+		CHECK(&AnotherPartial.GetOwner() == Obj);
+	}
+	SECTION("Properties are registered on the class")
+	{
+		FIntProperty* OwnerModuleProp = FindFProperty<FIntProperty>(Class, TEXT("OwnerModuleValue"));
+		FIntProperty* CrossModuleProp = FindFProperty<FIntProperty>(Class, TEXT("CrossModuleValue"));
+		FStrProperty* CrossModuleStringProp = FindFProperty<FStrProperty>(Class, TEXT("CrossModuleString"));
+		FInt64Property* AnotherProp = FindFProperty<FInt64Property>(Class, TEXT("AnotherValue"));
+		REQUIRE(OwnerModuleProp != nullptr);
+		REQUIRE(CrossModuleProp != nullptr);
+		REQUIRE(CrossModuleStringProp != nullptr);
+		REQUIRE(AnotherProp != nullptr);
+
+		CHECK(OwnerModuleProp->ContainerPtrToValuePtr<int32>(Obj) == &OwnerModulePartial.OwnerModuleValue);
+		CHECK(CrossModuleProp->ContainerPtrToValuePtr<int32>(Obj) == &Partial.CrossModuleValue);
+		CHECK(CrossModuleStringProp->ContainerPtrToValuePtr<FString>(Obj) == &Partial.CrossModuleString);
+		CHECK(AnotherProp->ContainerPtrToValuePtr<int64>(Obj) == &AnotherPartial.AnotherValue);
+
+		CrossModuleProp->SetPropertyValue_InContainer(Obj, 50);
+		CHECK(Partial.CrossModuleValue == 50);
+	}
+	SECTION("Functions are registered on the class")
+	{
+		CHECK(CallUFunction(Obj, TEXT("GetKindUFunction")) == 1);
+		CHECK(CallUFunction(Obj, TEXT("GetOwnerAndPartialValue")) == 38);
+		Obj->OwnerValue = 10;
+		CHECK(CallUFunction(Obj, TEXT("GetOwnerAndPartialValue")) == 41);
+		CHECK(Obj->FindFunction(FName("GetDerivedOwnerValue")) == nullptr);
+	}
+	SECTION("Interfaces are registered on the class")
+	{
+		CHECK(Class->ImplementsInterface(UCrossModulePartialInterface::StaticClass()));
+		ICrossModulePartialInterface* Interface = Cast<ICrossModulePartialInterface>(Obj);
+		REQUIRE(Interface != nullptr);
+		CHECK(Interface == static_cast<ICrossModulePartialInterface*>(&Partial));
+		CHECK(Interface->GetCrossModuleValue() == 32);
+		CHECK(Cast<UCrossModulePartialOwnerObject>(Interface) == Obj);
+		CHECK(CallUFunction(Obj, TEXT("GetCrossModuleValue")) == 32);
+	}
+	SECTION("Subclass in this module overrides the partial from the module of its base class")
+	{
+		UCrossModuleDerivedPartialOwnerObject* Derived = NewObject<UCrossModuleDerivedPartialOwnerObject>();
+		FCrossModuleOverridingPartial& Overriding = Derived->GetPartial<FCrossModuleOverridingPartial>();
+		CHECK(&Derived->GetPartial<FCrossModuleOwnerModulePartial>() == &Overriding);
+		CHECK(Derived->GetPartial<FCrossModuleOwnerModulePartial>().GetKind() == 2);
+		CHECK(Overriding.OwnerModuleValue == 21);
+		CHECK(&Overriding.GetOwner() == Derived);
+		CHECK(CallUFunction(Derived, TEXT("GetKindUFunction")) == 2);
+		CHECK(CallUFunction(Derived, TEXT("GetDerivedOwnerValue")) == 100);
+
+		// The partials of the base class from this module are inherited too
+		CHECK(Derived->GetPartial<FCrossModulePartial>().CrossModuleValue == 31);
+		CHECK(Derived->GetPartial<FCrossModuleAnotherPartial>().AnotherValue == 41);
+		CHECK(Cast<ICrossModulePartialInterface>(Derived) == static_cast<ICrossModulePartialInterface*>(&Derived->GetPartial<FCrossModulePartial>()));
+		CHECK(CallUFunction(Derived, TEXT("GetOwnerAndPartialValue")) == 38);
+	}
 
 	CollectGarbage(RF_NoFlags);
 }

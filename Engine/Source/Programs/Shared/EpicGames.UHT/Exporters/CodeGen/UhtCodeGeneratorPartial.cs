@@ -145,6 +145,18 @@ static class UhtCodeGeneratorPartial
 			builder.Append("\t\tif constexpr (requires(const FObjectInitializer& Initializer) { T(Initializer); }) { new(Memory) T(ObjectInitializer); } else { new(Memory) T(); }\r\n");
 			builder.Append("\t}\r\n");
 			builder.Append($"\tstatic void DestructPartial(void* Memory) {{ (({partialFullName}*)Memory)->{partialFullName}::~{partial.SourceName}(); }}\r\n");
+			// An overriding partial shares the PartialOffset member of the partial at the root of its override chain. When that one is in
+			// another module, the address of the member is not a constant in non-monolithic builds, so it is fetched through a function
+			UhtPartial offsetOwner = partial;
+			while (offsetOwner.BasePartial != null)
+			{
+				offsetOwner = offsetOwner.BasePartial;
+			}
+			bool isOffsetInOtherModule = offsetOwner.Module != partial.Module;
+			if (isOffsetInOtherModule)
+			{
+				builder.Append($"\tstatic int32* GetPartialOffsetPtr() {{ return &{partialFullName}::PartialOffset; }}\r\n");
+			}
 			bool hasPostInitProperties = partial.HasPostInitPropertiesInHierarchy;
 			bool hasPostLoad = partial.HasPostLoadInHierarchy;
 			bool hasBeginDestroy = partial.HasBeginDestroyInHierarchy;
@@ -244,7 +256,8 @@ static class UhtCodeGeneratorPartial
 
 			builder.AppendConstInitBlock(session, () =>
 			{
-				builder.Append($"\t.Class = &{partial.OwnerClass!.ConstInitSingletonName},\r\n");
+				// The owner class can be in another module
+				builder.Append($"\t.Class = {linker.ConstInitSingletonRef(partial.OwnerClass!)},\r\n");
 
 				if (partial.Properties.Count > 0)
 				{
@@ -286,7 +299,14 @@ static class UhtCodeGeneratorPartial
 				builder.Append($"\t.NumInterfaces = {interfaces.Count},\r\n");
 			}
 
-			builder.Append($"\t.PartialOffsetPtr = &{partialFullName}::PartialOffset,\r\n");
+			if (isOffsetInOtherModule)
+			{
+				builder.Append("\t.GetPartialOffsetPtr = &UHT_STATICS::GetPartialOffsetPtr,\r\n");
+			}
+			else
+			{
+				builder.Append($"\t.PartialOffsetPtr = &{partialFullName}::PartialOffset,\r\n");
+			}
 			if (partial.BasePartial != null)
 			{
 				builder.Append("\t.bOverridesBasePartial = true,\r\n");

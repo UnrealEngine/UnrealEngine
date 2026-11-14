@@ -405,6 +405,8 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 			// Partial fields are not in their class's lists until ConstructUClassPartials runs, so link them separately
 			for (UE::CoreUObject::Private::FPartialClass* Partial : Reg.Objects.Partials)
 			{
+				// The class of the partial can be in another module
+				Linker.LinkCompiledInObjectPointer(Partial->Class);
 				for (FField* Prop = Partial->FirstProperty; Prop; Prop = Prop->Next)
 				{
 					Prop->LinkCompiledInPointerFields(Linker);
@@ -431,7 +433,8 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 				for (UE::CoreUObject::Private::FPartialClass* Partial : Generated.Objects.Partials)
 				{
 					UClass* PartialClass = Partial->Class;
-					if (!PartialClass->Partials)
+					// A class added by an earlier module load keeps its layout, LinkToClass reports the late partial
+					if (!PartialClass->Partials && PartialClass->HasAnyFlags(RF_NeedInitialization))
 					{
 						PartialClasses.Add(PartialClass);
 					}
@@ -868,8 +871,9 @@ void FField::InitializeConstInitField(FField* InOwner)
 
 void FField::InitializeConstInitField(UObject* InOwner)
 {
-	checkSlow(Owner.GetRawPointer() == InOwner);
-	Owner = FFieldVariant(Owner.ToUObjectUnsafe());
+	// Properties of a partial in another module than its class have no owner at compile time (the address is not a constant there)
+	checkSlow(Owner.GetRawPointer() == InOwner || !Owner.GetRawPointer());
+	Owner = FFieldVariant(InOwner);
 	checkSlow(Owner.IsUObject());
 	checkSlow((void*)NameTempUTF8 != (void*)GetFieldClassPrivate());
 	NamePrivate = NameTempUTF8;
@@ -883,7 +887,7 @@ static void InitializeConstInitProperties(UStruct* Struct)
 	TArray<FField*> InnerFields;
 	for (FProperty* Property = static_cast<FProperty*>(Struct->ChildProperties); Property; Property = static_cast<FProperty*>(Property->Next))
 	{
-		checkfSlow(Property->InternalGetOwnerAsUObjectUnsafe() == Struct, TEXT("ChildProperties linked list should only contain fields from a single struct in a hierarchy"));
+		checkfSlow(Property->InternalGetOwnerAsUObjectUnsafe() == Struct || !Property->InternalGetOwnerAsUObjectUnsafe(), TEXT("ChildProperties linked list should only contain fields from a single struct in a hierarchy"));
 		Property->InitializeConstInitProperty(Struct);
 		InnerFields.Reset();
 		Property->GetInnerFields(InnerFields);

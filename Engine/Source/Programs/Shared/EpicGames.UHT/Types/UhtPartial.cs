@@ -194,14 +194,10 @@ namespace EpicGames.UHT.Types
 						{
 							this.LogError($"Partial '{SourceName}' can only extend native classes ('{OwnerClassName}' is not native)");
 						}
-						// The owner class's generated code befriends its partials and declares the net fields of their replicated properties
-						else if (Module != OwnerClass.Module)
-						{
-							this.LogError($"Partial '{SourceName}' must be in the same module as '{OwnerClassName}'");
-						}
+						// The partial can be in another module than its owner class, as long as the modules are loaded together
 						else
 						{
-							OwnerClass.AddModulePartial(this);
+							OwnerClass.AddPartial(this);
 						}
 					}
 					break;
@@ -271,8 +267,8 @@ namespace EpicGames.UHT.Types
 									BasePartial = basePartial;
 
 									// Overriding partials are constructed in the memory of the partial they override, so a class can only have one per base partial.
-									// The module partials are sorted by name, so of two overrides the one later by name reports it.
-									foreach (UhtPartial partial in OwnerClass.GetModulePartials())
+									// The partials are sorted by name, so of two overrides the one later by name reports it.
+									foreach (UhtPartial partial in OwnerClass.GetPartials())
 									{
 										if (partial == this)
 										{
@@ -342,9 +338,9 @@ namespace EpicGames.UHT.Types
 				{
 					return classObj;
 				}
-				foreach (UhtPartial partial in classObj.GetModulePartials())
+				foreach (UhtPartial partial in classObj.GetPartials())
 				{
-					// The module partials are sorted by name
+					// The partials are sorted by name
 					if (partial == this)
 					{
 						break;
@@ -554,7 +550,7 @@ namespace EpicGames.UHT.Types
 			// Functions of partials are added to their owner class, so the partials of the owner and its base classes have them too
 			for (UhtClass? classObj = OwnerClass; classObj != null; classObj = classObj.SuperClass)
 			{
-				foreach (UhtPartial partial in classObj.GetModulePartials())
+				foreach (UhtPartial partial in classObj.GetPartials())
 				{
 					if (partial != this && partial.FindEngineType(UhtFindOptions.Function | UhtFindOptions.SelfOnly, name) is UhtFunction partialFunction)
 					{
@@ -567,8 +563,26 @@ namespace EpicGames.UHT.Types
 
 		private void ValidateProperties()
 		{
+			// The generated code of the owner class only knows about the partials in its own module
+			bool crossModule = OwnerClass != null && Module != OwnerClass.Module;
+
 			foreach (UhtProperty property in Properties)
 			{
+				if (crossModule)
+				{
+					// The owner class declares the net fields of the replicated properties of its partials
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
+					{
+						property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't be replicated, '{OwnerClassName}' is in another module ('{OwnerClass!.Module.ShortName}'). Move the partial to that module");
+					}
+
+					// The owner class only becomes a config class through its own properties and the partials in its module
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.Config) && !OwnerClass!.ClassFlags.HasAnyFlags(EClassFlags.Config))
+					{
+						property.LogError($"Partial '{SourceName}' property '{property.SourceName}' can't be a config property, '{OwnerClassName}' is in another module ('{OwnerClass.Module.ShortName}') and is not a config class. Move the partial to that module");
+					}
+				}
+
 				if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.RepNotify))
 				{
 					string name = property.RepNotifyName ?? String.Empty;
