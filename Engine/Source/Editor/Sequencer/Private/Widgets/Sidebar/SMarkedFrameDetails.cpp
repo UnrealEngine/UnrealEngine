@@ -74,6 +74,7 @@ void SMarkedFrameDetails::Construct(const FArguments& InArgs, const int32 InMark
 	OnMarkedFrameRemovedDelegate = InArgs._OnMarkedFrameRemoved;
 	OnTextCommittedViaEnter = InArgs._OnTextCommittedViaEnter;
 	OnFrameCommittedViaEnter = InArgs._OnFrameCommittedViaEnter;
+	bIgnoreMarksLock = InArgs._IgnoreMarksLock;
 	WeakSequencer = InWeakSequencer;
 	MarkedFrameIndex = InMarkedFrameIndex;
 
@@ -147,8 +148,8 @@ void SMarkedFrameDetails::Construct(const FArguments& InArgs, const int32 InMark
 		DetailsView->GetWidget().ToSharedRef()
 	];
 
-	// The marks lock only disables the Start Frame and End Frame rows (see AddStartFrameRow and
-	// AddEndFrameRow); the rest of the panel stays editable while locked
+	// The marks lock only disables the Start Frame and End Frame rows of an existing mark (see
+	// CanEditMarkedFrame); the rest of the panel stays editable while locked
 	SetEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrameIgnoringLock));
 
 	// Anything can edit or reorder the marked frames while this panel is alive, so follow this panel's
@@ -298,6 +299,12 @@ void SMarkedFrameDetails::NotifyPostChange(const FPropertyChangedEvent& InProper
 
 bool SMarkedFrameDetails::CanEditMarkedFrame() const
 {
+	// The lock protects existing marks from accidental moves, which a mark being created is not yet
+	if (bIgnoreMarksLock)
+	{
+		return CanEditMarkedFrameIgnoringLock();
+	}
+
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	return Sequencer.IsValid() && FSequencerMarkedFrameHelper::CanEditMarkedFrames(*Sequencer, /*bInShowError=*/false);
 }
@@ -566,7 +573,7 @@ void SMarkedFrameDetails::AddStartFrameRow(IDetailCategoryBuilder& InCategoryBui
 						ApplyStartFrame(InFrame, /*bInKeepSingleFrameMark=*/!bIsRange, /*bInCreateTransaction=*/true, /*bInAllowStructureRefresh=*/true);
 					}
 				}))
-		// The marks lock disables only the frame rows; the rest of the panel stays editable
+		// The marks lock disables only the frame rows (never for a mark being created); the rest of the panel stays editable
 		.IsEnabled(TAttribute<bool>::CreateSP(this, &SMarkedFrameDetails::CanEditMarkedFrame));
 }
 

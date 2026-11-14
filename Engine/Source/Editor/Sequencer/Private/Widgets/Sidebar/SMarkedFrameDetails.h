@@ -52,6 +52,7 @@ public:
 	SLATE_BEGIN_ARGS(SMarkedFrameDetails)
 		: _Layout(EMarkedFrameDetailsLayout::Sidebar)
 		, _AutoFocusLabel(true)
+		, _IgnoreMarksLock(false)
 	{}
 		/** Sidebar vs dialog presentation. Edits write to the MovieScene immediately in both. */
 		SLATE_ARGUMENT(EMarkedFrameDetailsLayout, Layout)
@@ -65,6 +66,9 @@ public:
 		/** In the dialog layout, focus and select the Label box once the window lays out. Off for retargets,
 		 * where stealing keyboard focus from the timeline would be disruptive. */
 		SLATE_ARGUMENT(bool, AutoFocusLabel)
+		/** The panel edits a mark being created in the Add dialog, so the marks lock (which protects existing
+		 * marks) does not disable the frame rows. Read-only still disables them. */
+		SLATE_ARGUMENT(bool, IgnoreMarksLock)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const int32 InMarkedFrameIndex, const TWeakPtr<FSequencer>& InWeakSequencer);
@@ -91,7 +95,7 @@ public:
 
 	bool CanEditMarkedFrame() const;
 
-	/** As CanEditMarkedFrame but ignores the marks lock, which only disables the frame rows */
+	/** As CanEditMarkedFrame but ignores the marks lock, which only disables the frame rows of existing marks */
 	bool CanEditMarkedFrameIgnoringLock() const;
 
 	/** True when the edited marked frame currently spans a range (Start != End) */
@@ -263,6 +267,9 @@ private:
 	TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface;
 	int32 MarkedFrameIndex = INDEX_NONE;
 	bool bIsRange = false;
+
+	/** True when the panel edits a mark being created, which the marks lock does not apply to. See IgnoreMarksLock. */
+	bool bIgnoreMarksLock = false;
 
 	/** True while a details view refresh is queued by SetIsRange, so repeated flips queue only one */
 	bool bPendingDetailsViewRefresh = false;

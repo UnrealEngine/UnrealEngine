@@ -408,6 +408,7 @@ TSharedRef<SMarkedFrameDetails> SMarkedFrameEdit::BuildDetailsWidget(const bool 
 	return SAssignNew(DetailsWidget, SMarkedFrameDetails, MarkedFrameIndex, WeakSequencer)
 		.Layout(EMarkedFrameDetailsLayout::Dialog)
 		.AutoFocusLabel(bInAutoFocusLabel)
+		.IgnoreMarksLock(bIsAdding)
 		.OnMarkedFrameRemoved(FSimpleDelegate::CreateSP(this, &SMarkedFrameEdit::CloseWindow))
 		.OnTextCommittedViaEnter(FSimpleDelegate::CreateSP(this, &SMarkedFrameEdit::FocusSelfForClose))
 		.OnFrameCommittedViaEnter(FSimpleDelegate::CreateSP(this, &SMarkedFrameEdit::FocusSelfForCloseAfterFrameCommit));
