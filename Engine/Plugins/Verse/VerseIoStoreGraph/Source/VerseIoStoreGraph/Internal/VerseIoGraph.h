@@ -24,7 +24,9 @@ namespace UE::Verse::IoStore
 
 class FReferenceId;
 
-/** One Verse definition, and what it directly references. */
+/**
+ * One Verse definition, and what it references: directly, or through private definitions that were inlined.
+ */
 struct FGraphNode
 {
 	/** Token package ID of this definition, from FReferenceId::CalculateReferenceOnlyPackageId. Listed in DebugPaths. */

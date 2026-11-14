@@ -17,8 +17,14 @@ public class VerseIoStoreGraphTests : TestModuleRules
 	{
 		OptimizeCode = CodeOptimization.Never;
 
+		// VerseCollapsedReferences.h is header-only over VerseNative's IAssetUsageGraph, which VerseIoStoreGraph itself
+		// only depends on in the editor.
+		PrivateIncludePathModuleNames.Add("VerseNative");
+
 		PrivateDependencyModuleNames.AddRange([
 			"Core",
+			"CoreUObject",
+			"uLangCore",
 			"VerseIoStoreGraph"
 		]);
 	}
