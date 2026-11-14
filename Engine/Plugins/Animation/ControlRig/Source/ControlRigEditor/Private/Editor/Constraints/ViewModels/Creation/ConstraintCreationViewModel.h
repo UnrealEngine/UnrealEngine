@@ -4,6 +4,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -12,6 +13,8 @@ struct FConstrainable;
 
 namespace UE::ControlRigEditor
 {
+class FPickConstraintTargetWorkflow;
+
 /** View model for the creation form. */
 class FConstraintCreationViewModel : public FNoncopyable
 {
@@ -51,12 +54,27 @@ public:
 	/** Exchanges the parent with the last child (children may hold several entries), reversing the constraint direction. */
 	void SwapChildrenAndParent();
 
-	/** @return true if a constraint can be created straight from the configured options (both a parent and a child are set). */
-	bool CanCreateConstraintFromChildren() const;
+	/**
+	 * @return true if a constraint can be added: a parent is set, and either a child is set or no viewport actor pick is in
+	 * progress (a missing child is picked in the viewport by AddConstraint). Drives both the Add Constraint button and the
+	 * CreateConstraint command.
+	 */
+	bool CanAddConstraint() const;
+	/**
+	 * Adds a constraint the way the Add Constraint button and the CreateConstraint command do: from the configured children
+	 * when a child is set, otherwise by entering viewport picking and creating the constraint once a child is picked.
+	 */
+	void AddConstraint();
+
 	/** Creates a constraint according to the options set in the options objects. */
 	void CreateConstraintFromChildren();
 	/** Creates a constraint using InChild as the child, leaving the options object's Child untouched. */
 	void CreateConstraint(const FConstrainable& InChild);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** The workflow AddConstraint uses to pick a missing child in the viewport. */
+	FPickConstraintTargetWorkflow& GetChildPickerWorkflowForTesting() { return *ChildPickerWorkflow; }
+#endif
 
 private:
 
@@ -68,6 +86,12 @@ private:
 
 	/** The options object this view model edits. */
 	TWeakObjectPtr<UControlRig_ConstraintCreationMainOptionsObject> OptionsObject;
+
+	/** Picks a child in the viewport when AddConstraint is used without a child set. Owned here so the button and the command share it. */
+	const TUniquePtr<FPickConstraintTargetWorkflow> ChildPickerWorkflow;
+
+	/** Creates the constraint from a child picked in the viewport (does not store the child in the options object). */
+	void OnChildPicked(const FConstrainable& InChild);
 
 	/** Creates a constraint from InChildActor to the configured parent, using the configured type and sequencer options. */
 	void CreateConstraintFromChildActor(AActor* InChildActor);

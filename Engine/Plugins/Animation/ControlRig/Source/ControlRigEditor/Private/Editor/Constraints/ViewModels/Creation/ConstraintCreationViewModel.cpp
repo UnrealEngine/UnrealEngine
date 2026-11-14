@@ -2,6 +2,7 @@
 
 #include "ConstraintCreationViewModel.h"
 
+#include "ActorPickerMode.h"
 #include "ConstraintChannel.h"
 #include "ConstraintsManager.h"
 #include "ControlRig.h"
@@ -18,6 +19,8 @@
 #include "Editor/Constraints/ConstraintsUtils.h"
 #include "Editor/Constraints/Data/Constrainable.h"
 #include "Editor/Constraints/Data/ConstraintInfo.h"
+#include "Editor/Constraints/Views/Picking/PickConstraintTargetWorkflow.h"
+#include "Modules/ModuleManager.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/EditModeAnimationUtil.h"
 #include "Transform/TransformConstraint.h"
@@ -31,6 +34,13 @@ namespace UE::ControlRigEditor
 {
 namespace CreationPrivate
 {
+// Returns whether the viewport actor picker is active, whoever started the pick.
+static bool IsActorPickInProgress()
+{
+	const FActorPickerModeModule* ActorPickerMode = FModuleManager::GetModulePtr<FActorPickerModeModule>("ActorPickerMode");
+	return ActorPickerMode && ActorPickerMode->IsInActorPickingMode();
+}
+
 // Returns the display label for InConstrainable (actor name, optionally suffixed with the socket), or empty text when unset.
 static FText GetConstrainableLabel(const FControlRig_Constrainable& InConstrainable)
 {
@@ -266,6 +276,7 @@ static UTickableTransformConstraint* CreateInfiniteConstraintOverExisting(
 
 FConstraintCreationViewModel::FConstraintCreationViewModel(UControlRig_ConstraintCreationMainOptionsObject* InOptionsObject)
 	: OptionsObject(InOptionsObject)
+	, ChildPickerWorkflow(MakeUnique<FPickConstraintTargetWorkflow>(FOnConstrainableChanged::CreateRaw(this, &FConstraintCreationViewModel::OnChildPicked)))
 {
 	GetConstraintCreationOptions()->OnConstraintTypeEdited().AddRaw(this, &FConstraintCreationViewModel::BroadcastRefreshConstraintOptions);
 	
@@ -367,9 +378,37 @@ void FConstraintCreationViewModel::SwapChildrenAndParent()
 	Options->SetChildrenAndParent(MoveTemp(NewChildren), MoveTemp(NewParent));
 }
 
-bool FConstraintCreationViewModel::CanCreateConstraintFromChildren() const
+bool FConstraintCreationViewModel::CanAddConstraint() const
 {
-	return IsParentSet() && AreChildrenSet();
+	// Without a child, AddConstraint starts a viewport pick. Starting it while any actor pick is running (e.g. the Parent
+	// eyedropper's) would take that pick over, so the next clicked actor would become a child instead of the parent.
+	return IsParentSet() && (AreChildrenSet() || !CreationPrivate::IsActorPickInProgress());
+}
+
+void FConstraintCreationViewModel::AddConstraint()
+{
+	if (!CanAddConstraint())
+	{
+		return;
+	}
+
+	if (AreChildrenSet())
+	{
+		CreateConstraintFromChildren();
+	}
+	else
+	{
+		// OnChildPicked creates the constraint once a child is picked.
+		ChildPickerWorkflow->BeginActorPicking();
+	}
+}
+
+void FConstraintCreationViewModel::OnChildPicked(const FConstrainable& InChild)
+{
+	if (CanConstraint(InChild))
+	{
+		CreateConstraint(InChild);
+	}
 }
 
 void FConstraintCreationViewModel::CreateConstraintFromChildren()
