@@ -13,7 +13,9 @@
 struct FWebGPUPrewarmDesc
 {
 	FGraphicsPipelineStateInitializer Init;    // BoundShaderState, BlendState, RasterizerState, DepthStencilState, PrimitiveType
-	TArray<uint32, TInlineAllocator<8>> ColorFormats;   // WGPUTextureFormat values, as recorded
+	/** WGPUTextureFormat values, as recorded, but for the targets the record marks as the back buffer ("bb"), which the game's
+	 *  replay gives this device's back-buffer format (WebGPUBackBufferFormat) */
+	TArray<uint32, TInlineAllocator<8>> ColorFormats;
 	uint32 DepthFormat = 0;                    // WGPUTextureFormat, 0 for none
 	uint32 SampleCount = 1;
 	uint32 Signatures[2] = { 0, 0 };           // the recorded bind-group layout signatures (vertex, pixel)
@@ -72,7 +74,8 @@ WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc&
  *  {"compiled","ms"} timing line when an asynchronous render pipeline finishes compiling */
 WEBGPURHI_API void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines);
 
-/** Render prewarms queued, created (a new cache entry) and skipped (WebGPUPrewarmRenderPipeline). The log line counts on
+/** Render prewarms queued, created (a new cache entry) and skipped (WebGPUPrewarmRenderPipeline), and of those created how
+ *  many a draw has asked for so far, with the render pipelines draws created themselves ("WebGPU prewarm use"). The log line counts on
  *  their own the render and compute lines skipped for dynamic offsets other than this device's, each once whatever else
  *  skips it, of the lines that have run (all those handed over once WebGPUPendingPrewarms() is 0). It also counts the
  *  entries with unbound layouts (bUnboundLayouts): queued, created, skipped for a storage texture, and how many of the
@@ -107,6 +110,7 @@ WEBGPURHI_API int32 WebGPUDrawsSkippedPending();
 WEBGPURHI_API FString WebGPUTakeWaitSummary();
 /** The WGPUTextureFormat of the back buffer (the browser's preferred canvas format, rgba8unorm on Linux Chrome; bgra8unorm with
  *  -WebGPUCanvasBGRA and natively), so a warm list recorded with one format maps its back-buffer
- *  pipelines to the running one */
+ *  pipelines to the running one: a record marks the targets that were the back buffer ("bb", a mask by target index) and
+ *  WasmPipelinePrewarm.cpp gives them this format. Its first call can wait for the executor: not from the executor */
 #define WEBGPU_HAS_BACKBUFFER_FORMAT 1
 WEBGPURHI_API uint32 WebGPUBackBufferFormat();
