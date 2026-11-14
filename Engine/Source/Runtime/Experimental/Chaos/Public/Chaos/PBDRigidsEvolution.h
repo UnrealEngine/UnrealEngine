@@ -468,11 +468,12 @@ public:
 
 	/**
 	* Enable a particle.Only enabled particles are simulated.
-	* If the particle has constraints connected to it they will also be enabled (assuming the other particles in the constraints are also enabled). 
+	* If the particle has constraints connected to it they will also be enabled (assuming the other particles in the constraints are also enabled).
+	* @param bUpdateViews If false, the caller must call UpdateDirtyViews on the particles before the particle views are used again
 	*/
-	void EnableParticle(FGeometryParticleHandle* Particle)
+	void EnableParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
-		Particles.EnableParticle(Particle);
+		Particles.EnableParticle(Particle, bUpdateViews);
 		EnableConstraints(Particle);
 		IslandManager.AddParticle(Particle);
 		DirtyParticle(*Particle, EPendingSpatialDataOperation::Add);
@@ -480,8 +481,9 @@ public:
 
 	/**
 	* Disable a particle so that it is no longer simulated. This also disables all constraints connected to the particle.
+	* @param bUpdateViews If false, the caller must call UpdateDirtyViews on the particles before the particle views are used again
 	*/
-	void DisableParticle(FGeometryParticleHandle* Particle)
+	void DisableParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 		TestModeParticleDisabled(Particle);
@@ -492,7 +494,7 @@ public:
 		IslandManager.RemoveParticle(Particle);
 
 		RemoveParticleFromAccelerationStructure(*Particle);
-		Particles.DisableParticle(Particle);
+		Particles.DisableParticle(Particle, bUpdateViews);
 		DisableConstraints(Particle);
 		DestroyTransientConstraints(Particle);
 
@@ -673,7 +675,8 @@ public:
 	// Wake a dynamic particle and reset sleep counters for its island
 	CHAOS_API void WakeParticle(FPBDRigidParticleHandle* Particle);
 
-	CHAOS_API void SetParticleSleepType(FPBDRigidParticleHandle* Particle, ESleepType InSleepType);
+	/** @param bUpdateViews If false, the caller must call UpdateDirtyViews on the particles before the particle views are used again */
+	CHAOS_API void SetParticleSleepType(FPBDRigidParticleHandle* Particle, ESleepType InSleepType, const bool bUpdateViews = true);
 
 	CHAOS_API void DisableParticles(const TSet<FGeometryParticleHandle*>& InParticles);
 

@@ -3630,7 +3630,7 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		GetEvolution()->SetIsDeterministic(IsDetemerministic());
 	}
 
-	void FPBDRigidsSolver::SetParticleDynamicMisc(FPBDRigidParticleHandle* Rigid, const FParticleDynamicMisc& DynamicMisc)
+	void FPBDRigidsSolver::SetParticleDynamicMisc(FPBDRigidParticleHandle* Rigid, const FParticleDynamicMisc& DynamicMisc, const bool bUpdateViews)
 	{
 		if (Rigid == nullptr)
 		{
@@ -3642,11 +3642,11 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		{
 			if (DynamicMisc.Disabled())
 			{
-				GetEvolution()->DisableParticle(Rigid);
+				GetEvolution()->DisableParticle(Rigid, bUpdateViews);
 			}
 			else
 			{
-				GetEvolution()->EnableParticle(Rigid);
+				GetEvolution()->EnableParticle(Rigid, bUpdateViews);
 			}
 		}
 
@@ -3676,8 +3676,9 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		Rigid->SetControlFlags(DynamicMisc.ControlFlags());
 		Rigid->SetIterationSettings(DynamicMisc.IterationSettings());
 
-		GetEvolution()->SetParticleObjectState(Rigid, DynamicMisc.ObjectState());
-		GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType());
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Rigid, 1);
+		GetEvolution()->SetParticlesObjectState(RigidParticles, DynamicMisc.ObjectState(), bUpdateViews);
+		GetEvolution()->SetParticleSleepType(Rigid, DynamicMisc.SleepType(), bUpdateViews);
 
 		GetEvolution()->GetIslandManager().FlagParticleUpdated(Rigid->Handle());
 	}

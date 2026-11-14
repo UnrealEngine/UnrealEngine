@@ -59,6 +59,18 @@ namespace Chaos
 			TEXT("p.Chaos.BubbleResim.IncludeKinematicParticlesInBubbleGrowth"),
 			bIncludeKinematicParticlesInBubbleGrowth,
 			TEXT("If true, kinematic particles overlapping resim bubbles cause the bubble to grow. Kinematic particles overlapping resim bubbles will always participate to the resim, regardless whether this is enabled or not."));
+
+		bool bSkipEmptyObjectStateUpdate = false;
+		static FAutoConsoleVariableRef CVarSkipEmptyObjectStateUpdate(
+			TEXT("p.Resim.SkipEmptyObjectStateUpdate"),
+			bSkipEmptyObjectStateUpdate,
+			TEXT("In ApplyTargets and StepNonResimParticles (with p.Resim.RewindDataOptimization), skip the object state update and the dirty view refresh if no particle was added to the update lists."));
+
+		bool bDeferParticleViewUpdates = false;
+		static FAutoConsoleVariableRef CVarDeferParticleViewUpdates(
+			TEXT("p.Resim.DeferParticleViewUpdates"),
+			bDeferParticleViewUpdates,
+			TEXT("In RewindToFrame, ApplyTargets and StepNonResimParticles (StepNonResimParticles only with p.Resim.RewindDataOptimization), refresh the particle views once at the end instead of after every particle enable, disable or state change."));
 	}
 	
 	namespace ResimDefines
@@ -370,6 +382,9 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 	StaticHandlesUpdateHolder.Reset(0);
 	KinematicHandlesUpdateHolder.Reset(0);
 
+	const bool bUpdateViews = !ResimConsoleVars::bDeferParticleViewUpdates;
+	bool bViewsDirty = false;
+
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		FGeometryParticleHandle* PTParticle = DirtyParticleInfo.GetObjectPtr();
@@ -392,7 +407,7 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 				Particle->SetV(Data.V());
 				Particle->SetW(Data.W());
 			});
-		RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.TargetStates, [this](auto Particle, const auto& Data)
+		RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.TargetStates, [this, bUpdateViews, &bViewsDirty](auto Particle, const auto& Data)
 		{ 
 			if (Particle == nullptr || Solver->GetEvolution() == nullptr)
 			{
@@ -404,12 +419,13 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 			{
 				if (Data.Disabled())
 				{
-					Solver->GetEvolution()->DisableParticle(Particle);
+					Solver->GetEvolution()->DisableParticle(Particle, bUpdateViews);
 				}
 				else
 				{
-					Solver->GetEvolution()->EnableParticle(Particle);
+					Solver->GetEvolution()->EnableParticle(Particle, bUpdateViews);
 				}
+				bViewsDirty |= !bUpdateViews;
 			}
 
 			// If we changed kinematics we need to rebuild the inertia conditioning
@@ -459,8 +475,16 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 #endif
 	}
 
+	// Without update list entries or deferred enable/disable view refreshes, nothing can be stale
+	const bool bHasObjectStateUpdates = bViewsDirty
+		|| !DynamicHandlesUpdateHolder.IsEmpty()
+		|| !SleepingHandlesUpdateHolder.IsEmpty()
+		|| !StaticHandlesUpdateHolder.IsEmpty()
+		|| !KinematicHandlesUpdateHolder.IsEmpty();
+
 	// Apply the accumulated object state changes once; nothing in the loop above reads the particle views.
-	if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
+	FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
+	if (Evolution && (bHasObjectStateUpdates || !ResimConsoleVars::bSkipEmptyObjectStateUpdate))
 	{
 		// Update the particles object states
 		Evolution->SetParticlesObjectState(DynamicHandlesUpdateHolder, EObjectStateType::Dynamic, false);
@@ -1220,6 +1244,9 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		}
 	}
 
+	const bool bUpdateViews = !ResimConsoleVars::bDeferParticleViewUpdates;
+	bool bViewsDirty = false;
+
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindParticles);
 		for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
@@ -1270,16 +1297,18 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 						Evolution->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
 						Particle->SetNonFrequentData(Data);
 					});
-				bAnyChange |= RewindHelper(KinematicParticle, bResimAsFollower, History.KinematicTarget, [Evolution](auto Particle, const auto& Data)
+				bAnyChange |= RewindHelper(KinematicParticle, bResimAsFollower, History.KinematicTarget, [Evolution, &bViewsDirty](auto Particle, const auto& Data)
 					{
 						if (Data.GetMode() != EKinematicTargetMode::None)
 						{
 							Particle->SetKinematicTarget(Data);
 							Evolution->GetParticles().MarkMovingKinematic(Particle->Handle());
+							// MarkMovingKinematic does not refresh the views; the first ApplyTargets of the resim does, unless it skips an empty update
+							bViewsDirty |= ResimConsoleVars::bSkipEmptyObjectStateUpdate;
 						}
 					});
 				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
-				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) { Solver->SetParticleDynamicMisc(Particle, Data);	});
+				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this, bUpdateViews, &bViewsDirty](auto Particle, const auto& Data) { Solver->SetParticleDynamicMisc(Particle, Data, bUpdateViews); bViewsDirty |= !bUpdateViews; });
 				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
 			}
 
@@ -1288,7 +1317,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 				//particle actually changes not just created/streamed so need to update its state
 
 				//Data changes so send back to GT for interpolation. TODO: improve this in case data ends up being identical in resim
-				Evolution->GetParticles().MarkTransientDirtyParticle(DirtyParticleInfo.GetObjectPtr());
+				Evolution->GetParticles().MarkTransientDirtyParticle(DirtyParticleInfo.GetObjectPtr(), bUpdateViews);
+				bViewsDirty |= !bUpdateViews;
 
 				DirtyParticleInfo.DirtyDynamics = INDEX_NONE;	//make sure to undo this as we want to record it again during resim
 
@@ -1317,7 +1347,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 				//hasn't initialized yet, so disable
 				//must do this after rewind because SetDynamicsMisc will re-enable
 				//(the disable is a temp way to ignore objects not spawned yet, they weren't really disabled which is why it gets re-enabled)
-				Evolution->DisableParticle(DirtyParticleInfo.GetObjectPtr());
+				Evolution->DisableParticle(DirtyParticleInfo.GetObjectPtr(), bUpdateViews);
+				bViewsDirty |= !bUpdateViews;
 			}
 
 			// If we modified the particle, trace it to CVD
@@ -1329,6 +1360,11 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			}
 #endif
 		}
+	}
+
+	if (bViewsDirty && Evolution)
+	{
+		Evolution->GetParticles().UpdateDirtyViews();
 	}
 
 	/** With no history every property reads as in sync, so nothing would desync or record it; desynced now, contact-driven motion during the resim is recorded. */
@@ -1446,6 +1482,10 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		KinematicHandlesUpdateHolder.Reset(0);
 	}
 
+	// Only the optimized path refreshes the views at the end
+	const bool bUpdateViews = !(bRewindDataOptimization && ResimConsoleVars::bDeferParticleViewUpdates);
+	bool bViewsDirty = false;
+
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
@@ -1508,7 +1548,7 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 		if (bRewindDataOptimization)
 		{
 			// Set disabled true/false and object state
-			bHasChanged |= RewindHelper(RigidParticle, History.DynamicsMisc, [this, bHasChanged](auto Particle, const auto& Data) -> bool
+			bHasChanged |= RewindHelper(RigidParticle, History.DynamicsMisc, [this, bHasChanged, bUpdateViews, &bViewsDirty](auto Particle, const auto& Data) -> bool
 				{
 					if (Particle == nullptr)
 					{
@@ -1520,12 +1560,13 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 					{
 						if (Data.Disabled())
 						{
-							Solver->GetEvolution()->DisableParticle(Particle);
+							Solver->GetEvolution()->DisableParticle(Particle, bUpdateViews);
 						}
 						else
 						{
-							Solver->GetEvolution()->EnableParticle(Particle);
+							Solver->GetEvolution()->EnableParticle(Particle, bUpdateViews);
 						}
+						bViewsDirty |= !bUpdateViews;
 						bAppliedChange |= true;
 					}
 
@@ -1600,7 +1641,14 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 #endif
 	}
 
-	if (bRewindDataOptimization)
+	// Without update list entries or deferred enable/disable view refreshes, nothing can be stale
+	const bool bHasObjectStateUpdates = bViewsDirty
+		|| !DynamicHandlesUpdateHolder.IsEmpty()
+		|| !SleepingHandlesUpdateHolder.IsEmpty()
+		|| !StaticHandlesUpdateHolder.IsEmpty()
+		|| !KinematicHandlesUpdateHolder.IsEmpty();
+
+	if (bRewindDataOptimization && (bHasObjectStateUpdates || !ResimConsoleVars::bSkipEmptyObjectStateUpdate))
 	{
 		if (FPBDRigidsEvolution* Evolution = Solver->GetEvolution())
 		{

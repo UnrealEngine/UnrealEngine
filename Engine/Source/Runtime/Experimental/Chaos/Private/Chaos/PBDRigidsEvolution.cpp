@@ -1385,20 +1385,21 @@ namespace Chaos
 		IslandManager.FlagParticleUpdated(Particle);
 	}
 
-	void FPBDRigidsEvolutionBase::SetParticleSleepType(FPBDRigidParticleHandle* Particle, ESleepType InSleepType)
+	void FPBDRigidsEvolutionBase::SetParticleSleepType(FPBDRigidParticleHandle* Particle, ESleepType InSleepType, const bool bUpdateViews)
 	{
 		//ESleepType InitialSleepType = Particle->SleepType();
 		const EObjectStateType InitialState = Particle->ObjectState();
 		Particle->SetSleepType(InSleepType);
 		const EObjectStateType ObjectState = Particle->ObjectState();
 
-		if (FPBDRigidClusteredParticleHandle* ClusteredParticle = Particle->CastToClustered())
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Particle, 1);
+		if (Particle->CastToClustered())
 		{
-			Particles.SetClusteredParticleSOA(ClusteredParticle);
+			Particles.SetClusteredParticlesSOA(RigidParticles, ObjectState, bUpdateViews, Particle->Sleeping());
 		}
 		else
 		{
-			Particles.SetDynamicParticleSOA(Particle);
+			Particles.SetDynamicParticlesSOA(RigidParticles, ObjectState, bUpdateViews);
 		}
 
 		if (InitialState != ObjectState)
@@ -1406,7 +1407,7 @@ namespace Chaos
 			if(ObjectState != EObjectStateType::Dynamic)
 			{
 				// even though we went to sleep, we should still report info back to GT
-				Particles.MarkTransientDirtyParticle(Particle);
+				Particles.MarkTransientDirtyParticle(Particle, bUpdateViews);
 			}
 		}
 

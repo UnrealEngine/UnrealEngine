@@ -595,7 +595,8 @@ public:
 	/**
 	 * A disabled particle is ignored by the solver.
 	 */
-	void DisableParticle(FGeometryParticleHandle* Particle)
+	/** @param bUpdateViews If false, the caller must call UpdateDirtyViews before the particle views are used again */
+	void DisableParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
 		// Rigid particles express their disabled state with a boolean.
 		// Disabled kinematic and static particles get shuffled to different SOAs.
@@ -616,7 +617,9 @@ public:
 			}
 			else
 			{
-				SetDynamicParticleSOA(PBDRigid);
+				// The views are refreshed once at the end of this function
+				TArrayView<FPBDRigidParticleHandle*> RigidParticles(&PBDRigid, 1);
+				SetDynamicParticlesSOA(RigidParticles, PBDRigid->ObjectState(), false);
 			}
 
 			// All active particles RIGID particles
@@ -639,10 +642,14 @@ public:
 
 		CheckParticleViewMask(Particle);
 
-		UpdateViews();
+		if (bUpdateViews)
+		{
+			UpdateViews();
+		}
 	}
 
-	void EnableParticle(FGeometryParticleHandle* Particle)
+	/** @param bUpdateViews If false, the caller must call UpdateDirtyViews before the particle views are used again */
+	void EnableParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
 		// Rigid particles express their disabled state with a boolean.
 		// Disabled kinematic and static particles get shuffled to differnt SOAs.
@@ -664,7 +671,9 @@ public:
 			}
 			else
 			{
-				SetDynamicParticleSOA(PBDRigid);
+				// The views are refreshed once at the end of this function
+				TArrayView<FPBDRigidParticleHandle*> RigidParticles(&PBDRigid, 1);
+				SetDynamicParticlesSOA(RigidParticles, PBDRigid->ObjectState(), false);
 			}
 
 			if (!PBDRigid->Sleeping() && Particle->ObjectState() == EObjectStateType::Dynamic)
@@ -683,7 +692,10 @@ public:
 
 		CheckParticleViewMask(Particle);
 
-		UpdateViews();
+		if (bUpdateViews)
+		{
+			UpdateViews();
+		}
 	}
 
 	/**

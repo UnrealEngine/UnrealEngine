@@ -351,7 +351,8 @@ namespace Chaos
 		CHAOS_API const FSingleParticlePhysicsProxy* GetParticleProxy_PT(const FGeometryParticleHandle& Handle) const;
 
 		// Interop utilities
-		CHAOS_API void SetParticleDynamicMisc(FPBDRigidParticleHandle* Rigid, const FParticleDynamicMisc& DynamicMisc);
+		/** @param bUpdateViews If false, the caller must call UpdateDirtyViews on the evolution particles before the particle views are used again */
+		CHAOS_API void SetParticleDynamicMisc(FPBDRigidParticleHandle* Rigid, const FParticleDynamicMisc& DynamicMisc, const bool bUpdateViews = true);
 
 		// Apply callbacks internally 
 		CHAOS_API virtual void ApplyCallbacks_Internal() override;
