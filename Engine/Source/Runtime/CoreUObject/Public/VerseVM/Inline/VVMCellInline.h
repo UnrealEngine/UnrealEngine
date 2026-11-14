@@ -64,6 +64,13 @@ CastType& VCell::StaticCast()
 }
 
 template <typename CastType>
+CastType& VCell::StaticCastUnchecked()
+{
+	static_assert(std::is_base_of_v<VCell, CastType>);
+	return *static_cast<CastType*>(this);
+}
+
+template <typename CastType>
 CastType* VCell::DynamicCast()
 {
 	return IsA<CastType>() ? static_cast<CastType*>(this) : nullptr;

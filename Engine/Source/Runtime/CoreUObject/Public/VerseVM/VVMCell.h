@@ -262,6 +262,11 @@ public:
 
 	template <typename CastType>
 	AUTORTFM_ENABLE CastType& StaticCast();
+	// No type check: the mutator may retype a live cell in place (InPlaceMakeImmutable), so entry
+	// points that can run on another thread (GC marking and census, the debugger) must trust the
+	// class info they dispatched through rather than re-read the header.
+	template <typename CastType>
+	CastType& StaticCastUnchecked();
 
 	template <typename CastType>
 	AUTORTFM_ENABLE CastType* DynamicCast();
