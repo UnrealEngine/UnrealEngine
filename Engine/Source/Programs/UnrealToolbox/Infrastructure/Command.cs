@@ -25,9 +25,9 @@ namespace UnrealToolbox
 
 	class CommandHelper
 	{
-		const string MutexName = "UnrealToolbox-CommandMutex";
+		internal const string MutexName = "UnrealToolbox-CommandMutex";
 
-		static readonly FileReference s_commandFile = FileReference.Combine(Program.DataDir, "Commands.json");
+		static FileReference CommandFile => FileReference.Combine(Program.DataDir, "Commands.json");
 
 		static readonly JsonSerializerOptions s_jsonOptions = new JsonSerializerOptions
 		{
@@ -40,28 +40,38 @@ namespace UnrealToolbox
 
 		public static void Enqueue(Command command)
 		{
-			RunUnderMutex(() =>
+			Enqueue(command, CommandFile, MutexName);
+		}
+
+		internal static void Enqueue(Command command, FileReference commandFile, string mutexName)
+		{
+			RunUnderMutex(mutexName, () =>
 			{
-				CommandList commandList = ReadCommandList();
+				CommandList commandList = ReadCommandList(commandFile);
 				commandList.Commands.Add(command);
-				WriteCommandList(commandList);
+				WriteCommandList(commandFile, commandList);
 			});
 		}
 
 		public static List<Command> DequeueAll()
 		{
+			return DequeueAll(CommandFile, MutexName);
+		}
+
+		internal static List<Command> DequeueAll(FileReference commandFile, string mutexName)
+		{
 			CommandList? commandList = null;
-			RunUnderMutex(() =>
+			RunUnderMutex(mutexName, () =>
 			{
-				commandList = ReadCommandList();
-				FileReference.Delete(s_commandFile);
+				commandList = ReadCommandList(commandFile);
+				FileReference.Delete(commandFile);
 			});
 			return commandList?.Commands ?? new List<Command>();
 		}
 
-		static void RunUnderMutex(Action action)
+		static void RunUnderMutex(string name, Action action)
 		{
-			using Mutex mutex = SingleInstanceMutex.OpenUserMutex(MutexName);
+			using Mutex mutex = SingleInstanceMutex.OpenUserMutex(name);
 			try
 			{
 				mutex.WaitOne();
@@ -81,10 +91,10 @@ namespace UnrealToolbox
 			}
 		}
 
-		static CommandList ReadCommandList()
+		static CommandList ReadCommandList(FileReference commandFile)
 		{
 			CommandList? commandList = null;
-			using (FileStream? stream = FileTransaction.OpenRead(s_commandFile))
+			using (FileStream? stream = FileTransaction.OpenRead(commandFile))
 			{
 				if (stream == null)
 				{
@@ -105,9 +115,9 @@ namespace UnrealToolbox
 			return commandList;
 		}
 
-		static void WriteCommandList(CommandList commandList)
+		static void WriteCommandList(FileReference commandFile, CommandList commandList)
 		{
-			using (FileTransactionStream? stream = FileTransaction.OpenWrite(s_commandFile))
+			using (FileTransactionStream? stream = FileTransaction.OpenWrite(commandFile))
 			{
 				JsonSerializer.Serialize(stream, commandList, s_jsonOptions);
 				stream.CompleteTransaction();

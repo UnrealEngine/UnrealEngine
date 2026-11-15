@@ -1,20 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 using EpicGames.Core;
+using FluentAvalonia.Styling;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32.SafeHandles;
 
 namespace UnrealToolbox
 {
 	static partial class Program
 	{
 		const string MutexName = "UnrealToolbox-Mutex";
+		internal const string PrimaryMutexName = "UnrealToolbox-PrimaryMutex";
+		internal const string ProfileStateMutexName = "UnrealToolbox-SharedState";
+		internal const string CloseWaitMutexNamePrefix = "UnrealToolbox-CloseWait-";
 		// Allow bounded tool verification to finish and leave time for shutdown cleanup.
 		static readonly TimeSpan s_closeWaitTimeout = TimeSpan.FromSeconds(90);
 		static readonly TimeSpan s_closeResendInterval = TimeSpan.FromSeconds(1);
@@ -274,18 +289,67 @@ namespace UnrealToolbox
 			using InstanceSignal closeEvent = CreateInstanceSignal(CloseEventName);
 			if (options.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
-				Process[] runningInstances = GetOtherProcessesWithSameName();
+				Process[] runningInstances = GetOtherToolboxProcesses(out Process[] unverifiedInstances);
+				List<EventWaitHandle> refusalCloseSignals = new List<EventWaitHandle>();
+				HashSet<int> otherWindowsSessions = new HashSet<int>();
 				try
 				{
-					closeEvent.Set();
-					Action? resendClose = ShouldResendClose(OperatingSystem.IsWindows()) ? closeEvent.Set : null;
-					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances, resendClose) ? 0 : 1;
+					if (OperatingSystem.IsWindows())
+					{
+						using Process currentProcess = Process.GetCurrentProcess();
+						foreach (Process runningInstance in runningInstances)
+						{
+							// Retain the event if this process has not created its refusal window yet.
+							refusalCloseSignals.Add(SignalRefusalClose(runningInstance.Id));
+							try
+							{
+								int session = runningInstance.SessionId;
+								if (session != currentProcess.SessionId)
+								{
+									otherWindowsSessions.Add(session);
+								}
+							}
+							catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+							{
+								// An exited process no longer needs a Close signal.
+							}
+						}
+					}
+					void SendClose()
+					{
+						closeEvent.Set();
+						if (OperatingSystem.IsWindows())
+						{
+							foreach (int session in otherWindowsSessions)
+							{
+								SignalWindowsSessionEvent(CloseEventName, session);
+							}
+						}
+						else
+						{
+							foreach (Process runningInstance in runningInstances)
+							{
+								SignalRefusalCloseSocket(runningInstance.Id);
+							}
+						}
+					}
+					SendClose();
+					Action? resendClose = ShouldResendClose(OperatingSystem.IsWindows()) || otherWindowsSessions.Count > 0 ? SendClose : null;
+					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances, resendClose, unverifiedInstances) ? 0 : 1;
 				}
 				finally
 				{
+					foreach (EventWaitHandle refusalCloseSignal in refusalCloseSignals)
+					{
+						refusalCloseSignal.Dispose();
+					}
 					foreach (Process runningInstance in runningInstances)
 					{
 						runningInstance.Dispose();
+					}
+					foreach (Process unverifiedInstance in unverifiedInstances)
+					{
+						unverifiedInstance.Dispose();
 					}
 				}
 			}
@@ -299,24 +363,19 @@ namespace UnrealToolbox
 			}
 
 			using InstanceSignal toolsEvent = CreateInstanceSignal(ToolsEventName);
-			if (!options.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
-			{
-				toolsEvent.Set();
-			}
-
 			using InstanceSignal commandEvent = CreateInstanceSignal(CommandEventName);
+			bool showTools = !options.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase));
+			List<string> launchUrls = new List<string>();
 			if (launchUrl != null)
 			{
-				CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = launchUrl });
-				commandEvent.Set();
+				launchUrls.Add(launchUrl);
 			}
 			foreach (string arg in options)
 			{
 				const string UrlArgument = "-Url=";
 				if (arg.StartsWith(UrlArgument, StringComparison.OrdinalIgnoreCase))
 				{
-					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
-					commandEvent.Set();
+					launchUrls.Add(arg.Substring(UrlArgument.Length));
 				}
 
 				const string LocalToolArgument = "-LocalTool=";
@@ -326,25 +385,46 @@ namespace UnrealToolbox
 				}
 			}
 
-			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
-			if (!mutex.Wait(TimeSpan.Zero))
+			void SendStartupCommands()
+			{
+				if (showTools)
+				{
+					toolsEvent.Set();
+				}
+				foreach (string url in launchUrls)
+				{
+					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = url });
+					commandEvent.Set();
+				}
+			}
+
+			// Workbench also holds the legacy mutex. A distinct primary identifies accepted Toolbox launches.
+			using SingleInstanceMutex commandsMutex = new SingleInstanceMutex(CommandHelper.MutexName);
+			commandsMutex.Wait(Timeout.InfiniteTimeSpan);
+			using SingleInstanceMutex primaryMutex = new SingleInstanceMutex(PrimaryMutexName);
+			if (!primaryMutex.Wait(TimeSpan.Zero))
 			{
 				// Another instance is running, and may still be starting.
+				SendStartupCommands();
+				commandsMutex.Release();
 				InstanceSignal.RetryUndelivered(SignalSocketFile, s_undeliveredSignalTimeout);
 				return 1;
 			}
-
-			phase = "opening application logs";
-			OpenApplicationLogs(() => Log.AddFileWriter("Default", LogFile));
 
 			phase = "application lifetime";
 			using ToolboxSentry.Operation? startup = diagnostics.StartOperation("app.startup");
 			AppBuilder builder = AppBuilder.Configure(() => new App(deployConfig, diagnostics, startup))
 				.UsePlatformDetect()
 				.LogToTrace();
-			RunApplicationLifetime(
+			using SingleInstanceMutex stateMutex = new SingleInstanceMutex(MutexName);
+			using SingleInstanceMutex? profileMutex = TryOpenProfileStateMutex(ProfileStateMutexName);
+			bool profileAccepted = false;
+			bool StartApplication() => RunApplicationLifetime(stateMutex, commandsMutex, profileMutex, HasOtherSessionLegacyInstance, out profileAccepted,
 				() =>
 				{
+					commandsMutex.Release();
+					SendStartupCommands();
+					OpenApplicationLogs(() => Log.AddFileWriter("Default", LogFile));
 					builder.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
 					if (builder.Instance is App completedApp)
 					{
@@ -359,8 +439,466 @@ namespace UnrealToolbox
 					}
 				},
 				Log.FlushAsync);
+			bool started = StartApplication();
+			if (!started && TryForwardLegacyStartup(stateMutex, profileAccepted, SignalSocketFile, IsLegacyToolboxProcess, SendStartupCommands))
+			{
+				commandsMutex.Release();
+				InstanceSignal.RetryUndelivered(SignalSocketFile, s_undeliveredSignalTimeout);
+				return 1;
+			}
+			if (!started && profileAccepted)
+			{
+				// The legacy owner may have exited while its identity was being checked.
+				started = StartApplication();
+			}
 
-			return 0;
+			if (!started)
+			{
+				primaryMutex.Release();
+				profileMutex?.Release();
+				commandsMutex.Release();
+				string message = profileMutex == null
+					? "Unreal Toolbox cannot open this account's shared state lock. Close other copies of Unreal Toolbox or Epic Workbench and retry. If this continues, contact IT support."
+					: "Unreal Toolbox cannot confirm exclusive access to this account's shared state. If another copy of Unreal Toolbox or Epic Workbench is running for this account, exit it from its tray menu and retry. If this continues, contact IT support.";
+				Log.Logger.LogWarning("{Message}", message);
+				if (Environment.UserInteractive && (showTools || launchUrls.Count > 0))
+				{
+					ShowStartupRefusal(message);
+				}
+			}
+			return started ? 0 : 1;
+		}
+
+		internal static bool TryForwardLegacyStartup(SingleInstanceMutex stateMutex, bool profileAccepted, FileReference socketFile, Func<int, bool> isToolboxProcess, Action forward)
+		{
+			if (!profileAccepted || stateMutex.Wait(TimeSpan.Zero))
+			{
+				return false;
+			}
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			for (; ; )
+			{
+				int? ownerId = stateMutex.GetOwnerProcessId() ?? (OperatingSystem.IsWindows() ? null : GetLegacySocketOwner(socketFile));
+				if (ownerId != null)
+				{
+					if (!isToolboxProcess(ownerId.Value))
+					{
+						return false;
+					}
+					if (stateMutex.Wait(TimeSpan.Zero)
+						|| (stateMutex.GetOwnerProcessId() ?? (OperatingSystem.IsWindows() ? null : GetLegacySocketOwner(socketFile))) != ownerId)
+					{
+						return false;
+					}
+					forward();
+					return true;
+				}
+				if (OperatingSystem.IsWindows() || stopwatch.Elapsed >= s_undeliveredSignalTimeout || stateMutex.Wait(TimeSpan.Zero))
+				{
+					return false;
+				}
+				Thread.Sleep(TimeSpan.FromMilliseconds(250));
+			}
+		}
+
+		static int? GetLegacySocketOwner(FileReference socketFile)
+		{
+			try
+			{
+				using Socket socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+				using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+				socket.ConnectAsync(new UnixDomainSocketEndPoint(socketFile.FullName), timeout.Token).AsTask().GetAwaiter().GetResult();
+				byte[] credentials = new byte[OperatingSystem.IsMacOS() ? sizeof(int) : 3 * sizeof(int)];
+				uint length = (uint)credentials.Length;
+				int result = OperatingSystem.IsMacOS()
+					? GetMacSocketOption(socket.SafeHandle, 0, 2, credentials, ref length) // SOL_LOCAL, LOCAL_PEERPID.
+					: GetLinuxSocketOption(socket.SafeHandle, 1, 17, credentials, ref length); // SOL_SOCKET, SO_PEERCRED.
+				return result == 0 && length == credentials.Length && BitConverter.ToInt32(credentials) > 0 ? BitConverter.ToInt32(credentials) : null;
+			}
+			catch (Exception exception) when (exception is SocketException or OperationCanceledException or ArgumentException)
+			{
+				return null;
+			}
+		}
+
+		[DllImport("libc", EntryPoint = "getsockopt")]
+		static extern int GetLinuxSocketOption(SafeSocketHandle socket, int level, int option, [Out] byte[] value, ref uint length);
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "getsockopt")]
+		static extern int GetMacSocketOption(SafeSocketHandle socket, int level, int option, [Out] byte[] value, ref uint length);
+
+		static bool IsLegacyToolboxProcess(int processId)
+		{
+			try
+			{
+				using Process process = Process.GetProcessById(processId);
+				return GetLegacyToolboxProcessIdentity(process, ownsLegacyMutex: true) == true;
+			}
+			catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception or NotSupportedException or UnauthorizedAccessException or IOException)
+			{
+				Log.Logger.LogWarning(exception, "Unable to identify the legacy instance for URL forwarding.");
+				return false;
+			}
+		}
+
+		static bool? GetLegacyToolboxProcessIdentity(Process process, bool ownsLegacyMutex = false)
+		{
+			string? image = ToolProcessSnapshot.ReadExecutablePath(process);
+			if (process.HasExited)
+			{
+				return false;
+			}
+			IReadOnlyList<string>? arguments;
+			try
+			{
+				arguments = ReadProcessArguments(process.Id);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
+			{
+				Log.Logger.LogWarning(exception, "Unable to read Toolbox instance arguments for process {ProcessId}.", process.Id);
+				arguments = null;
+			}
+			if (process.HasExited)
+			{
+				return false;
+			}
+			string name = image == null ? process.ProcessName : Path.GetFileNameWithoutExtension(image);
+			if (IsSharedDotNetHost(name) && (image == null || arguments == null || arguments.Count == 0) && !ownsLegacyMutex)
+			{
+				if (OperatingSystem.IsWindows())
+				{
+					ownsLegacyMutex = SingleInstanceMutex.GetOwnerProcessIdInSession(MutexName, process.SessionId) == process.Id;
+				}
+				else
+				{
+					using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
+					ownsLegacyMutex = mutex.GetOwnerProcessId() == process.Id;
+				}
+			}
+			if (image == null)
+			{
+				return name.Equals("UnrealToolbox", StringComparison.OrdinalIgnoreCase) || ownsLegacyMutex ? null : false;
+			}
+			return GetLegacyToolboxImageIdentity(image, arguments, ownsLegacyMutex, process.Id);
+		}
+
+		internal static bool? GetLegacyToolboxImageIdentity(string image, IReadOnlyList<string>? arguments, bool ownsLegacyMutex, int processId)
+		{
+			if (arguments == null || arguments.Count == 0)
+			{
+				string name = Path.GetFileNameWithoutExtension(image);
+				bool isNativeToolbox = name.Equals("UnrealToolbox", StringComparison.OrdinalIgnoreCase);
+				if (isNativeToolbox || IsSharedDotNetHost(name))
+				{
+					bool? waiting = IsWaitingForInstanceExit(processId);
+					if (waiting == true)
+					{
+						return false;
+					}
+					if (waiting == null && (isNativeToolbox || ownsLegacyMutex))
+					{
+						return null;
+					}
+				}
+				if (isNativeToolbox)
+				{
+					return ownsLegacyMutex ? true : null;
+				}
+				return IsSharedDotNetHost(name) && ownsLegacyMutex ? null : false;
+			}
+			return IsLegacyToolboxImage(image, arguments);
+		}
+
+		internal static IReadOnlyList<string>? ReadProcessArguments(int processId)
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return ReadWindowsProcessCommandLine(processId) is string commandLine ? CommandLineArguments.Split(commandLine) : null;
+			}
+			if (OperatingSystem.IsMacOS())
+			{
+				return ToolProcessSnapshot.ReadMacProcessArguments(processId, out _);
+			}
+			return OperatingSystem.IsLinux() ? ParseLinuxProcessArguments(File.ReadAllBytes($"/proc/{processId}/cmdline")) : null;
+		}
+
+		[SupportedOSPlatform("windows")]
+		static string? ReadWindowsProcessCommandLine(int processId)
+		{
+			using SafeProcessHandle process = OpenProcess(0x1000, false, processId); // PROCESS_QUERY_LIMITED_INFORMATION.
+			if (!process.IsInvalid)
+			{
+				// ProcessCommandLineInformation does not require reading another process's memory.
+				int status = NtQueryInformationProcess(process, 60, nint.Zero, 0, out int length);
+				int headerSize = Marshal.SizeOf<SingleInstanceMutex.UnicodeString>();
+				if ((status == unchecked((int)0xC0000004) || status == unchecked((int)0xC0000023)) && length >= headerSize && length <= 128 * 1024)
+				{
+					nint buffer = Marshal.AllocHGlobal(length);
+					try
+					{
+						if (NtQueryInformationProcess(process, 60, buffer, length, out int returned) == 0 && returned >= headerSize && returned <= length)
+						{
+							SingleInstanceMutex.UnicodeString value = Marshal.PtrToStructure<SingleInstanceMutex.UnicodeString>(buffer);
+							long offset = value._buffer.ToInt64() - buffer.ToInt64();
+							if (value._length > 0 && value._length % sizeof(char) == 0 && offset >= headerSize && offset <= returned && value._length <= returned - offset)
+							{
+								return Marshal.PtrToStringUni(value._buffer, value._length / sizeof(char));
+							}
+						}
+					}
+					finally
+					{
+						Marshal.FreeHGlobal(buffer);
+					}
+				}
+			}
+			return ProcessUtils.GetProcessCommandLine(processId);
+		}
+
+		[DllImport("ntdll.dll")]
+		static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass, nint information, int informationLength, out int returnedLength);
+
+		internal static string[] ParseLinuxProcessArguments(ReadOnlySpan<byte> data)
+		{
+			if (data.Length > 0 && data[^1] == 0)
+			{
+				data = data[..^1];
+			}
+			return Encoding.UTF8.GetString(data).Split('\0');
+		}
+
+		internal static bool IsLegacyToolboxImage(string image, IReadOnlyList<string>? arguments)
+		{
+			if (arguments == null || arguments.Count == 0)
+			{
+				return false;
+			}
+			string name = Path.GetFileNameWithoutExtension(image);
+			int entry = 0;
+			if (!name.Equals("UnrealToolbox", StringComparison.OrdinalIgnoreCase))
+			{
+				if (!IsSharedDotNetHost(name) || arguments.Count < 2)
+				{
+					return false;
+				}
+				entry = arguments[1].Equals("exec", StringComparison.Ordinal) ? 2 : 1;
+				while (entry < arguments.Count && arguments[entry].StartsWith('-'))
+				{
+					string option = arguments[entry++];
+					if (option is not ("--additional-deps" or "--additionalprobingpath" or "--depsfile" or "--fx-version" or "--roll-forward" or "--roll-forward-on-no-candidate-fx" or "--runtimeconfig") || entry >= arguments.Count)
+					{
+						return false;
+					}
+					entry++;
+				}
+				if (entry >= arguments.Count || !Path.GetExtension(arguments[entry]).Equals(".dll", StringComparison.OrdinalIgnoreCase)
+					|| !Path.GetFileNameWithoutExtension(arguments[entry]).Equals("UnrealToolbox", StringComparison.OrdinalIgnoreCase))
+				{
+					return false;
+				}
+			}
+			if (arguments.Count > entry + 1 && arguments[entry + 1].Equals("-Mcp", StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+			return !arguments.Skip(entry + 1).TakeWhile(argument => argument != "--").Any(argument =>
+				argument.Equals("-Close", StringComparison.OrdinalIgnoreCase) || argument.Equals("-Refresh", StringComparison.OrdinalIgnoreCase));
+		}
+
+		internal static SingleInstanceMutex? TryOpenProfileStateMutex(string name)
+		{
+			try
+			{
+				return new SingleInstanceMutex(name, currentSessionOnly: false);
+			}
+			catch (Exception exception) when (exception is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
+			{
+				Log.Logger.LogWarning(exception, "Unable to open the shared profile state lock.");
+				return null;
+			}
+		}
+
+		internal static void ShowStartupRefusal(string message)
+		{
+			try
+			{
+				using EventWaitHandle? windowsRefusalClose = OperatingSystem.IsWindows()
+					? OpenRefusalCloseSignal(Environment.ProcessId)
+					: null;
+				using InstanceSignalReceiver? unixRefusalClose = OperatingSystem.IsWindows() ? null
+					: TryCreateRefusalCloseReceiver();
+				using EventWaitHandle? localRefusalClose = windowsRefusalClose == null && unixRefusalClose == null ? new AutoResetEvent(false) : null;
+				EventWaitHandle refusalClose = windowsRefusalClose ?? unixRefusalClose?[CloseEventName] ?? localRefusalClose
+					?? throw new InvalidOperationException("No startup refusal close signal.");
+				// A refusal must not construct App or open the shared profile.
+				AppBuilder.Configure(() => new Application { Name = "Unreal Toolbox" })
+					.UsePlatformDetect()
+					.AfterSetup(builder =>
+					{
+						builder.Instance!.Styles.Add(new FluentAvaloniaTheme { PreferSystemTheme = true, PreferUserAccentColor = true });
+						((IClassicDesktopStyleApplicationLifetime)builder.Instance.ApplicationLifetime!).MainWindow = CreateStartupRefusalWindow(message, refusalClose);
+					})
+					.StartWithClassicDesktopLifetime(Array.Empty<string>(), ShutdownMode.OnMainWindowClose);
+			}
+			catch (Exception exception)
+			{
+				Log.Logger.LogWarning(exception, "Unable to display startup refusal. {Message}", message);
+			}
+		}
+
+		static InstanceSignalReceiver? TryCreateRefusalCloseReceiver()
+		{
+			try
+			{
+				return new InstanceSignalReceiver(new[] { CloseEventName }, isWindows: false,
+					GetRefusalCloseSocketFile(Environment.ProcessId, createDirectory: true), Log.Logger);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+			{
+				Log.Logger.LogWarning(exception, "Unable to initialize startup refusal IPC. The window's Close button remains available.");
+				return null;
+			}
+		}
+
+		internal static uint GetCurrentUnixUserId()
+		{
+			return OperatingSystem.IsMacOS() ? GetMacEffectiveUserId() : OperatingSystem.IsLinux() ? GetLinuxEffectiveUserId()
+				: throw new PlatformNotSupportedException("Unix user identity is unavailable on this platform.");
+		}
+
+		internal static FileReference GetRefusalCloseSocketFile(int processId, bool createDirectory = false)
+		{
+			uint userId = GetCurrentUnixUserId();
+			string? privateRoot = OperatingSystem.IsMacOS() ? s_darwinUserCacheDir.Value : $"/run/user/{userId}";
+			string directory = $"/tmp/UnrealToolbox-Refusal-{userId}";
+			bool privateRootAvailable = false;
+			try
+			{
+				privateRootAvailable = privateRoot != null && IsPrivateUnixDirectory(privateRoot);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
+			{
+				Log.Logger.LogDebug(exception, "Unable to verify the OS private directory for startup refusal IPC.");
+			}
+			if (privateRootAvailable && privateRoot != null
+				&& Encoding.UTF8.GetByteCount(Path.Combine(privateRoot, "UnrealToolbox-Refusal", $"{processId}.sock")) < 100)
+			{
+				directory = Path.Combine(privateRoot, "UnrealToolbox-Refusal");
+			}
+			return GetRefusalCloseSocketFile(processId, directory, createDirectory);
+		}
+
+		internal static FileReference GetRefusalCloseSocketFile(int processId, string directory, bool createDirectory)
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				throw new PlatformNotSupportedException("Startup refusal sockets are used only on Unix.");
+			}
+			if (createDirectory && SingleInstanceMutex.ReadUnixPathMetadata(directory) == null)
+			{
+				Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			}
+			if (!IsPrivateUnixDirectory(directory))
+			{
+				throw new IOException("The startup refusal directory is absent or is not a private directory owned by the current user.");
+			}
+			FileReference socket = FileReference.Combine(new DirectoryReference(directory), $"{processId}.sock");
+			if (Encoding.UTF8.GetByteCount(socket.FullName) >= 100)
+			{
+				throw new IOException("The startup refusal socket path exceeds the supported Unix path length.");
+			}
+			return socket;
+		}
+
+		static bool IsPrivateUnixDirectory(string path)
+		{
+			SingleInstanceMutex.UnixFileMetadata? metadata = SingleInstanceMutex.ReadUnixPathMetadata(path);
+			return metadata != null && (metadata.Value.Mode & 0xF000) == 0x4000
+				&& metadata.Value.OwnerUid == GetCurrentUnixUserId() && (metadata.Value.Mode & 0xFFF) == 0x1C0;
+		}
+
+		[DllImport("libc", EntryPoint = "geteuid")]
+		static extern uint GetLinuxEffectiveUserId();
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "geteuid")]
+		static extern uint GetMacEffectiveUserId();
+
+		internal static bool SignalRefusalCloseSocket(int processId)
+		{
+			try
+			{
+				return InstanceSignalReceiver.TrySend(GetRefusalCloseSocketFile(processId), CloseEventName);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+			{
+				Log.Logger.LogDebug(exception, "Unable to reach startup refusal IPC for process {ProcessId}.", processId);
+				return false;
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static string GetRefusalCloseEventName(int processId)
+		{
+			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+			string userSid = identity.User?.Value ?? throw new SecurityException("No current Windows user identity.");
+			return $"{CloseEventName}-Refusal-{processId}-{userSid}";
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static EventWaitHandle OpenRefusalCloseSignal(int processId)
+		{
+			return new EventWaitHandle(false, EventResetMode.AutoReset, GetRefusalCloseEventName(processId),
+				new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static EventWaitHandle SignalRefusalClose(int processId)
+		{
+			EventWaitHandle signal = OpenRefusalCloseSignal(processId);
+			try
+			{
+				signal.Set();
+				return signal;
+			}
+			catch
+			{
+				signal.Dispose();
+				throw;
+			}
+		}
+
+		internal static Window CreateStartupRefusalWindow(string message, EventWaitHandle refusalClose)
+		{
+			Button close = new Button { Content = "Close", IsDefault = true, IsCancel = true, HorizontalAlignment = HorizontalAlignment.Right };
+			Window window = new Window { Title = "Unreal Toolbox", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterScreen,
+				Content = new StackPanel { Margin = new Thickness(24), Spacing = 16, Children = { new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, close } } };
+			close.Click += (_, _) => window.Close();
+			RegisteredWaitHandle registration = ThreadPool.RegisterWaitForSingleObject(refusalClose,
+				(_, _) => Dispatcher.UIThread.Post(window.Close), null, Timeout.Infinite, executeOnlyOnce: true);
+			window.Closed += (_, _) => registration.Unregister(null);
+			return window;
+		}
+
+		internal static bool RunApplicationLifetime(SingleInstanceMutex stateMutex, SingleInstanceMutex commandsMutex, Action run, Action dispose, Func<Task> flushAsync)
+		{
+			if (!stateMutex.Wait(TimeSpan.Zero))
+			{
+				return false;
+			}
+			RunApplicationLifetime(run, () =>
+			{
+				// Retain command exclusion through receiver disposal and the later instance-lock release.
+				commandsMutex.Wait(Timeout.InfiniteTimeSpan);
+				dispose();
+			}, flushAsync);
+			return true;
+		}
+
+		internal static bool RunApplicationLifetime(SingleInstanceMutex stateMutex, SingleInstanceMutex commandsMutex, SingleInstanceMutex? profileMutex,
+			Func<bool> hasOtherSessionLegacyInstance, out bool profileAccepted, Action run, Action dispose, Func<Task> flushAsync)
+		{
+			profileAccepted = profileMutex?.Wait(TimeSpan.Zero) == true && !hasOtherSessionLegacyInstance();
+			return profileAccepted && RunApplicationLifetime(stateMutex, commandsMutex, run, dispose, flushAsync);
 		}
 
 		internal static void OpenApplicationLogs(Action openLogs)
@@ -461,35 +999,211 @@ namespace UnrealToolbox
 			return true;
 		}
 
-		// A build run as "dotnet UnrealToolbox.dll" shares its process name with every other .NET program, so only the mutex identifies it.
+		// A build run as "dotnet UnrealToolbox.dll" shares its process name, so its entry assembly must identify it.
 		internal static bool IsSharedDotNetHost(string processName) => processName.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
 
-		static Process[] GetOtherProcessesWithSameName()
+		[DllImport("advapi32.dll", SetLastError = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, int processId);
+
+		[DllImport("ntdll.dll")]
+		static extern int NtOpenEvent(out SafeWaitHandle eventHandle, uint access, ref SingleInstanceMutex.ObjectAttributes attributes);
+
+		[DllImport("ntdll.dll")]
+		static extern int NtSetEvent(SafeWaitHandle eventHandle, nint previousState);
+
+		[SupportedOSPlatform("windows")]
+		internal static bool SignalWindowsSessionEvent(string name, int sessionId)
 		{
-			using Process currentProcess = Process.GetCurrentProcess();
-			List<Process> runningInstances = new List<Process>();
-			if (IsSharedDotNetHost(currentProcess.ProcessName))
+			string path = sessionId == 0 ? $"\\BaseNamedObjects\\{name}" : $"\\Sessions\\{sessionId}\\BaseNamedObjects\\{name}";
+			nint text = Marshal.StringToHGlobalUni(path);
+			nint unicode = Marshal.AllocHGlobal(Marshal.SizeOf<SingleInstanceMutex.UnicodeString>());
+			try
 			{
-				return runningInstances.ToArray();
-			}
-			foreach (Process process in Process.GetProcessesByName(currentProcess.ProcessName))
-			{
-				if (process.Id == currentProcess.Id)
+				Marshal.StructureToPtr(new SingleInstanceMutex.UnicodeString { _length = checked((ushort)(path.Length * sizeof(char))), _maximumLength = checked((ushort)((path.Length + 1) * sizeof(char))), _buffer = text }, unicode, false);
+				SingleInstanceMutex.ObjectAttributes attributes = new SingleInstanceMutex.ObjectAttributes { _length = (uint)Marshal.SizeOf<SingleInstanceMutex.ObjectAttributes>(), _objectName = unicode, _attributes = 0x40 }; // OBJ_CASE_INSENSITIVE.
+				int status = NtOpenEvent(out SafeWaitHandle eventHandle, 2, ref attributes); // EVENT_MODIFY_STATE.
+				using (eventHandle)
 				{
-					process.Dispose();
+					return status == 0 && NtSetEvent(eventHandle, nint.Zero) == 0;
 				}
-				else
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(unicode);
+				Marshal.FreeHGlobal(text);
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static bool IsCurrentWindowsAccount(int processId)
+		{
+			using SafeProcessHandle process = OpenProcess(0x1000, false, processId); // PROCESS_QUERY_LIMITED_INFORMATION.
+			if (process.IsInvalid)
+			{
+				throw new Win32Exception(Marshal.GetLastPInvokeError());
+			}
+			if (!OpenProcessToken(process, 8, out SafeAccessTokenHandle token)) // TOKEN_QUERY.
+			{
+				int error = Marshal.GetLastPInvokeError();
+				token.Dispose();
+				throw new Win32Exception(error);
+			}
+			using (token)
+			using (WindowsIdentity owner = new WindowsIdentity(token.DangerousGetHandle()))
+			using (WindowsIdentity current = WindowsIdentity.GetCurrent())
+			{
+				SecurityIdentifier? ownerSid = owner.User;
+				SecurityIdentifier? currentSid = current.User;
+				if (ownerSid == null || currentSid == null)
+				{
+					throw new SecurityException("Unable to read the Windows account identity.");
+				}
+				return ownerSid.Equals(currentSid);
+			}
+		}
+
+		internal static Process[] GetOtherToolboxProcesses(out Process[] unverifiedInstances, Func<int, bool>? isCurrentWindowsAccount = null)
+		{
+			List<Process> runningInstances = new List<Process>();
+			List<Process> unverified = new List<Process>();
+			foreach (Process process in Process.GetProcessesByName("UnrealToolbox").Concat(Process.GetProcessesByName("dotnet")))
+			{
+				bool? accepted = false;
+				try
+				{
+					if (process.Id != Environment.ProcessId)
+					{
+						accepted = GetLegacyToolboxProcessIdentity(process);
+					}
+				}
+				catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception or SecurityException)
+				{
+					Log.Logger.LogWarning(exception, "Unable to verify a Close candidate for process {ProcessId}.", process.Id);
+					accepted = null;
+					if (OperatingSystem.IsWindows() && IsSharedDotNetHost(process.ProcessName))
+					{
+						try
+						{
+							accepted = SingleInstanceMutex.GetOwnerProcessIdInSession(MutexName, process.SessionId) == process.Id ? null : false;
+						}
+						catch (Exception ownershipException) when (ownershipException is ArgumentException or InvalidOperationException or Win32Exception or SecurityException)
+						{
+							Log.Logger.LogWarning(ownershipException, "Unable to verify legacy state lock ownership for Close candidate {ProcessId}.", process.Id);
+						}
+					}
+				}
+				if (accepted != false && OperatingSystem.IsWindows())
+				{
+					isCurrentWindowsAccount ??= IsCurrentWindowsAccount;
+					try
+					{
+						if (!isCurrentWindowsAccount(process.Id))
+						{
+							accepted = false;
+						}
+					}
+					catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception or SecurityException)
+					{
+						Log.Logger.LogWarning(exception, "Unable to verify the Windows account for Close candidate {ProcessId}.", process.Id);
+						accepted = null;
+					}
+				}
+				if (accepted == true)
 				{
 					runningInstances.Add(process);
 				}
+				else if (accepted == null)
+				{
+					unverified.Add(process);
+				}
+				else
+				{
+					process.Dispose();
+				}
 			}
+			unverifiedInstances = unverified.ToArray();
 			return runningInstances.ToArray();
 		}
 
-		internal static bool WaitForCurrentInstanceToExit(string mutexName, TimeSpan timeout, IReadOnlyList<Process>? runningInstances = null, Action? resendClose = null)
+		static bool HasOtherSessionLegacyInstance()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return false;
+			}
+			using Process currentProcess = Process.GetCurrentProcess();
+			HashSet<int> sessions = new HashSet<int>();
+			foreach (Process candidate in Process.GetProcesses())
+			{
+				using (candidate)
+				{
+					try
+					{
+						if (candidate.SessionId != currentProcess.SessionId)
+						{
+							sessions.Add(candidate.SessionId);
+						}
+					}
+					catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+					{
+						// An exited legacy process no longer owns the profile.
+					}
+				}
+			}
+			return HasOtherSessionLegacyInstance(sessions, MutexName, IsCurrentWindowsAccount);
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static bool HasOtherSessionLegacyInstance(IEnumerable<int> sessions, string mutexName, Func<int, bool> isCurrentAccount)
+		{
+			foreach (int session in sessions)
+			{
+				try
+				{
+					int? owner = SingleInstanceMutex.GetOwnerProcessIdInSession(mutexName, session);
+					if (owner == null)
+					{
+						continue;
+					}
+					if (isCurrentAccount(owner.Value))
+					{
+						return true;
+					}
+				}
+				catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception or SecurityException or UnauthorizedAccessException)
+				{
+					Log.Logger.LogWarning(exception, "Unable to verify legacy state lock ownership in session {SessionId}. Startup is refused.", session);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		internal static bool? IsWaitingForInstanceExit(int processId)
+		{
+			using SingleInstanceMutex marker = new SingleInstanceMutex($"{CloseWaitMutexNamePrefix}{processId}", currentSessionOnly: false);
+			int? owner = marker.GetOwnerProcessId();
+			if (owner != null)
+			{
+				return owner.Value == processId;
+			}
+			return marker.Wait(TimeSpan.Zero) ? false : null;
+		}
+
+		internal static bool WaitForCurrentInstanceToExit(string mutexName, TimeSpan timeout, IReadOnlyList<Process>? runningInstances = null, Action? resendClose = null,
+			IReadOnlyList<Process>? unverifiedInstances = null)
 		{
 			// Wait for the primary process to release its mutex and terminate before MSI checks installed files.
 			Stopwatch stopwatch = Stopwatch.StartNew();
+			using SingleInstanceMutex marker = new SingleInstanceMutex($"{CloseWaitMutexNamePrefix}{Environment.ProcessId}", currentSessionOnly: false);
+			if (!marker.Wait(GetRemainingTimeout(timeout, stopwatch)))
+			{
+				return false;
+			}
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(mutexName);
 			TimeSpan waitInterval = resendClose == null ? timeout : s_closeResendInterval;
 			for (; ; )
@@ -508,8 +1222,33 @@ namespace UnrealToolbox
 
 			foreach (Process runningInstance in runningInstances ?? Array.Empty<Process>())
 			{
-				if (!runningInstance.WaitForExit(GetRemainingTimeout(timeout, stopwatch)))
+				for (; ; )
 				{
+					TimeSpan remainingTimeout = GetRemainingTimeout(timeout, stopwatch);
+					if (runningInstance.WaitForExit(waitInterval < remainingTimeout ? waitInterval : remainingTimeout))
+					{
+						break;
+					}
+					if (resendClose == null || stopwatch.Elapsed >= timeout)
+					{
+						return false;
+					}
+					resendClose();
+				}
+			}
+			foreach (Process unverifiedInstance in unverifiedInstances ?? Array.Empty<Process>())
+			{
+				try
+				{
+					if (!unverifiedInstance.HasExited)
+					{
+						Log.Logger.LogWarning("Close could not verify the identity or exit of process {ProcessId}.", unverifiedInstance.Id);
+						return false;
+					}
+				}
+				catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+				{
+					Log.Logger.LogWarning(exception, "Close could not verify the exit of process {ProcessId}.", unverifiedInstance.Id);
 					return false;
 				}
 			}
@@ -556,22 +1295,328 @@ namespace UnrealToolbox
 	class SingleInstanceMutex : IDisposable
 	{
 		readonly Mutex _mutex;
+		readonly string _name;
 		bool _locked;
+		bool _reportedUnixOwnerFailure;
 
-		public SingleInstanceMutex(string name)
+		internal Exception? UnixOwnerReadFailure { get; private set; }
+
+		internal readonly record struct UnixFileMetadata(ulong Device, ulong Inode, uint Mode, uint OwnerUid, long Size);
+
+		[StructLayout(LayoutKind.Explicit, Size = 144)]
+		struct LinuxFileStatus
 		{
-			_mutex = OpenUserMutex(name);
+			[FieldOffset(0)] public ulong _device;
+			[FieldOffset(8)] public ulong _inode;
+			[FieldOffset(24)] public uint _mode;
+			[FieldOffset(28)] public uint _ownerUid;
+			[FieldOffset(48)] public long _size;
+		}
+
+		[StructLayout(LayoutKind.Explicit, Size = 144)]
+		struct MacFileStatus
+		{
+			[FieldOffset(0)] public uint _device;
+			[FieldOffset(4)] public ushort _mode;
+			[FieldOffset(8)] public ulong _inode;
+			[FieldOffset(16)] public uint _ownerUid;
+			[FieldOffset(96)] public long _size;
+		}
+
+		[StructLayout(LayoutKind.Explicit, Size = 72)]
+		struct MacAccountData
+		{
+			[FieldOffset(48)] public IntPtr _homeDirectory;
+		}
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "getuid")]
+		static extern uint GetMacUserId();
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "getpwuid_r")]
+		static extern int ReadMacAccountData(uint userId, out MacAccountData account, IntPtr buffer, nuint length, out IntPtr result);
+
+		[DllImport("libc", EntryPoint = "lstat", SetLastError = true)]
+		static extern int ReadLinuxPathStatus([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out LinuxFileStatus status);
+
+		[DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+		static extern int ReadLinuxFileStatus(SafeFileHandle file, out LinuxFileStatus status);
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "lstat", SetLastError = true)]
+		static extern int ReadMacPathStatus([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out MacFileStatus status);
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "lstat$INODE64", SetLastError = true)]
+		static extern int ReadMacPathStatusX64([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out MacFileStatus status);
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "fstat", SetLastError = true)]
+		static extern int ReadMacFileStatus(SafeFileHandle file, out MacFileStatus status);
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "fstat$INODE64", SetLastError = true)]
+		static extern int ReadMacFileStatusX64(SafeFileHandle file, out MacFileStatus status);
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct MutexOwnerInformation
+		{
+			public nint _processId;
+			public nint _threadId;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		internal struct UnicodeString
+		{
+			public ushort _length;
+			public ushort _maximumLength;
+			public nint _buffer;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		internal struct ObjectAttributes
+		{
+			public uint _length;
+			public nint _rootDirectory;
+			public nint _objectName;
+			public uint _attributes;
+			public nint _securityDescriptor;
+			public nint _securityQualityOfService;
+		}
+
+		[DllImport("ntdll.dll")]
+		static extern int NtQueryMutant(SafeWaitHandle mutex, int informationClass, out MutexOwnerInformation information, int informationLength, out int returnedLength);
+
+		[DllImport("ntdll.dll")]
+		static extern int NtOpenMutant(out SafeWaitHandle mutex, uint access, ref ObjectAttributes attributes);
+
+		[DllImport("ntdll.dll")]
+		static extern int RtlNtStatusToDosError(int status);
+
+		public SingleInstanceMutex(string name, bool currentSessionOnly = true)
+		{
+			_name = name;
+			_mutex = OpenUserMutex(name, currentSessionOnly);
+		}
+
+		internal int? GetOwnerProcessId()
+		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return GetUnixOwnerProcessId();
+			}
+			int length = Marshal.SizeOf<MutexOwnerInformation>();
+			return NtQueryMutant(_mutex.SafeWaitHandle, 1, out MutexOwnerInformation owner, length, out int returned) == 0 && returned == length && owner._processId > 0
+				? checked((int)owner._processId) : null;
+		}
+
+		internal static UnixFileMetadata? ReadUnixPathMetadata(string path)
+		{
+			path = Path.TrimEndingDirectorySeparator(path);
+			int result;
+			UnixFileMetadata metadata;
+			if (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+			{
+				result = ReadLinuxPathStatus(path, out LinuxFileStatus status);
+				metadata = new UnixFileMetadata(status._device, status._inode, status._mode, status._ownerUid, status._size);
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				MacFileStatus status;
+				result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+					? ReadMacPathStatusX64(path, out status) : ReadMacPathStatus(path, out status);
+				metadata = new UnixFileMetadata(status._device, status._inode, status._mode, status._ownerUid, status._size);
+			}
+			else
+			{
+				throw new PlatformNotSupportedException("Unix file metadata is unavailable on this platform.");
+			}
+			if (result == 0)
+			{
+				return metadata;
+			}
+			int error = Marshal.GetLastPInvokeError();
+			if (error == 2) // ENOENT.
+			{
+				return null;
+			}
+			throw new Win32Exception(error);
+		}
+
+		static UnixFileMetadata ReadUnixFileMetadata(SafeFileHandle file)
+		{
+			if (OperatingSystem.IsMacOS())
+			{
+				MacFileStatus status;
+				int result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+					? ReadMacFileStatusX64(file, out status) : ReadMacFileStatus(file, out status);
+				if (result != 0)
+				{
+					throw new Win32Exception(Marshal.GetLastPInvokeError());
+				}
+				return new UnixFileMetadata(status._device, status._inode, status._mode, status._ownerUid, status._size);
+			}
+			if (ReadLinuxFileStatus(file, out LinuxFileStatus linux) != 0)
+			{
+				throw new Win32Exception(Marshal.GetLastPInvokeError());
+			}
+			return new UnixFileMetadata(linux._device, linux._inode, linux._mode, linux._ownerUid, linux._size);
+		}
+
+		internal static string GetUnixMutexDirectory()
+		{
+			string sharedFilesDirectory = "/tmp";
+			if (OperatingSystem.IsMacOS() && Environment.GetEnvironmentVariable("DOTNET_SANDBOX_APPLICATION_GROUP_ID") is string applicationGroupId)
+			{
+				// CoreCLR uses the account database's home directory rather than the HOME environment variable.
+				sharedFilesDirectory = Path.Combine(GetMacAccountHomeDirectory(), "Library", "Group Containers") + "/" + applicationGroupId;
+			}
+			return Path.Combine(sharedFilesDirectory, $".dotnet-uid{Program.GetCurrentUnixUserId()}");
+		}
+
+		static string GetMacAccountHomeDirectory()
+		{
+			for (int length = 1024; length <= 65536; length *= 2)
+			{
+				IntPtr buffer = Marshal.AllocHGlobal(length);
+				try
+				{
+					int error = ReadMacAccountData(GetMacUserId(), out MacAccountData account, buffer, (nuint)length, out IntPtr result);
+					if (error == 34) // ERANGE.
+					{
+						continue;
+					}
+					if (error != 0)
+					{
+						throw new Win32Exception(error);
+					}
+					string? homeDirectory = result == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(account._homeDirectory);
+					if (String.IsNullOrEmpty(homeDirectory) || !Path.IsPathFullyQualified(homeDirectory))
+					{
+						throw new IOException("The current macOS account home directory cannot be verified.");
+					}
+					return homeDirectory;
+				}
+				finally
+				{
+					Marshal.FreeHGlobal(buffer);
+				}
+			}
+			throw new IOException("The current macOS account lookup exceeds the supported buffer size.");
+		}
+
+		int? GetUnixOwnerProcessId()
+		{
+			try
+			{
+				uint userId = Program.GetCurrentUnixUserId();
+				string root = GetUnixMutexDirectory();
+				SingleInstanceMutex.UnixFileMetadata? directory = ReadUnixPathMetadata(root);
+				if (directory == null || (directory.Value.Mode & 0xF000) != 0x4000
+					|| directory.Value.OwnerUid != userId || (directory.Value.Mode & 0x1FF) != 0x1C0
+					|| Path.GetFileName(_name) != _name)
+				{
+					throw new IOException("The runtime mutex directory cannot be verified.");
+				}
+				string path = Path.Combine(root, "shm", "global", _name);
+				UnixFileMetadata? entry = ReadUnixPathMetadata(path);
+				if (entry == null || (entry.Value.Mode & 0xF000) != 0x8000
+					|| entry.Value.OwnerUid != userId || (entry.Value.Mode & 0x1FF) != 0x180)
+				{
+					throw new IOException("The runtime mutex owner record cannot be verified.");
+				}
+				using SafeFileHandle file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+				UnixFileMetadata opened = ReadUnixFileMetadata(file);
+				if (opened != entry.Value || opened.Size < 64)
+				{
+					throw new IOException($"The runtime mutex owner record changed while opening it. Path metadata: {entry.Value}. Handle metadata: {opened}.");
+				}
+				byte[] first = new byte[64];
+				byte[] second = new byte[64];
+				// The runtime changes ownership through shared memory without flushing the file.
+				using MemoryMappedFile mapping = MemoryMappedFile.CreateFromFile(file, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
+				using MemoryMappedViewAccessor view = mapping.CreateViewAccessor(0, first.Length, MemoryMappedFileAccess.Read);
+				if (view.ReadArray(0, first, 0, first.Length) != first.Length || view.ReadArray(0, second, 0, second.Length) != second.Length
+					|| first[0] != 0 || first[1] != 1 || second[0] != 0 || second[1] != 1)
+				{
+					throw new IOException("The runtime mutex owner record has an unsupported type or version.");
+				}
+				// CoreCLR sync version 1 uses pthread mutexes on glibc x64 and the file-lock layout on Darwin.
+				// Header and alignment padding are undefined. Compare only the actual owner fields.
+				int processOffset = OperatingSystem.IsMacOS() ? 12 : 48;
+				int threadOffset = OperatingSystem.IsMacOS() ? 16 : 56;
+				uint processId = BitConverter.ToUInt32(first, processOffset);
+				ulong threadId = BitConverter.ToUInt64(first, threadOffset);
+				if (processId != BitConverter.ToUInt32(second, processOffset) || threadId != BitConverter.ToUInt64(second, threadOffset)
+					|| ReadUnixFileMetadata(file) != opened)
+				{
+					return null;
+				}
+				return processId > 0 && processId <= Int32.MaxValue && threadId > 0 && threadId != UInt64.MaxValue ? (int)processId : null;
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+			{
+				UnixOwnerReadFailure = exception;
+				if (!_reportedUnixOwnerFailure)
+				{
+					_reportedUnixOwnerFailure = true;
+					Log.Logger.LogWarning(exception, "Unable to read the runtime mutex owner. URL forwarding will use socket peer identity.");
+				}
+				return null;
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		internal static int? GetOwnerProcessIdInSession(string name, int sessionId)
+		{
+			string path = sessionId == 0 ? $"\\BaseNamedObjects\\{name}" : $"\\Sessions\\{sessionId}\\BaseNamedObjects\\{name}";
+			nint text = Marshal.StringToHGlobalUni(path);
+			nint unicode = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
+			try
+			{
+				Marshal.StructureToPtr(new UnicodeString { _length = checked((ushort)(path.Length * sizeof(char))), _maximumLength = checked((ushort)((path.Length + 1) * sizeof(char))), _buffer = text }, unicode, false);
+				ObjectAttributes attributes = new ObjectAttributes { _length = (uint)Marshal.SizeOf<ObjectAttributes>(), _objectName = unicode, _attributes = 0x40 }; // OBJ_CASE_INSENSITIVE.
+				int status = NtOpenMutant(out SafeWaitHandle mutex, 1, ref attributes); // MUTANT_QUERY_STATE.
+				using (mutex)
+				{
+					if (status == unchecked((int)0xC0000034) || status == unchecked((int)0xC000003A)) // Missing object or session path.
+					{
+						return null;
+					}
+					if (status != 0)
+					{
+						throw new Win32Exception(RtlNtStatusToDosError(status));
+					}
+					int length = Marshal.SizeOf<MutexOwnerInformation>();
+					status = NtQueryMutant(mutex, 1, out MutexOwnerInformation owner, length, out int returned);
+					if (status != 0)
+					{
+						throw new Win32Exception(RtlNtStatusToDosError(status));
+					}
+					if (returned != length || owner._processId < 0 || owner._processId > Int32.MaxValue)
+					{
+						throw new Win32Exception(13); // ERROR_INVALID_DATA.
+					}
+					return owner._processId > 0 ? (int)owner._processId : null;
+				}
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(unicode);
+				Marshal.FreeHGlobal(text);
+			}
 		}
 
 		/// <summary>
 		/// Opens a named mutex shared by every Toolbox process the current user runs. On Unix, .NET scopes a named mutex to the
 		/// process's session by default, and a browser or desktop launcher starts the URL handler in a session of its own.
 		/// </summary>
-		internal static Mutex OpenUserMutex(string name)
+		internal static Mutex OpenUserMutex(string name, bool currentSessionOnly = true)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				return new Mutex(false, name);
+				if (currentSessionOnly)
+				{
+					return new Mutex(false, name);
+				}
+				using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+				string userSid = identity.User?.Value ?? throw new SecurityException("No current Windows user identity.");
+				return new Mutex($"{name}-{userSid}", new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
 			}
 			return new Mutex(name, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
 		}

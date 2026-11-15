@@ -2,8 +2,15 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -11,6 +18,7 @@ using Avalonia.Headless.XUnit;
 using DesktopNotifications;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -18,6 +26,904 @@ namespace UnrealToolbox.Tests
 	[Collection("Sentry")]
 	public class ProgramTests
 	{
+		[Theory]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe" }, true)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Close" }, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Refresh" }, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Mcp" }, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-NoUpdate", "-Quiet", "-Url=unrealtoolbox://test" }, true)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "--", "-Close" }, true)]
+		[InlineData("/tools/UnrealToolbox.exe", null, false)]
+		[InlineData("/tools/EpicWorkbench.exe", null, false)]
+		[InlineData("/tools/UnrealToolbox.TufVerifier.exe", null, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "/tools/UnrealToolbox.dll", "--", "unrealtoolbox://test" }, true)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "/tools/UnrealToolbox.dll", "-close" }, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "exec", "--runtimeconfig", "/tools/UnrealToolbox.runtimeconfig.json", "/tools/UnrealToolbox.dll", "-Refresh" }, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "exec", "--runtimeconfig", "/tools/UnrealToolbox.runtimeconfig.json", "/tools/UnrealToolbox.dll" }, true)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "exec", "--runtimeconfig", "/tools/UnrealToolbox.runtimeconfig.json", "/tools/EpicWorkbench.dll" }, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "/tools/EpicWorkbench.dll", "/tools/UnrealToolbox.dll" }, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "exec", "--runtimeconfig" }, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "exec", "--unknown", "/tools/UnrealToolbox.dll" }, false)]
+		[InlineData("/tools/dotnet", null, false)]
+		public void LegacyOwnerIdentityAcceptsToolboxAndRejectsWorkbenchOrUnrelatedArguments(string image, string[]? arguments, bool expected)
+		{
+			Assert.Equal(expected, Program.IsLegacyToolboxImage(image, arguments));
+		}
+
+		[Theory]
+		[InlineData("/tools/UnrealToolbox.exe", null, false, null)]
+		[InlineData("/tools/UnrealToolbox.exe", new string[0], false, null)]
+		[InlineData("/tools/dotnet", null, true, null)]
+		[InlineData("/tools/dotnet", null, false, false)]
+		[InlineData("/tools/EpicWorkbench.exe", null, true, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Close" }, true, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Mcp" }, true, false)]
+		[InlineData("/tools/dotnet", new[] { "dotnet", "/tools/EpicWorkbench.dll" }, true, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Quiet" }, true, true)]
+		public void UnreadableToolboxCandidatesRemainUnverifiedWhileUnrelatedHostsAreExcluded(string image, string[]? arguments, bool ownsLegacyMutex, bool? expected)
+		{
+			Assert.Equal(expected, Program.GetLegacyToolboxImageIdentity(image, arguments, ownsLegacyMutex, Environment.ProcessId));
+		}
+
+		[Theory]
+		[InlineData("UnrealToolbox", "EpicWorkbench", true)]
+		[InlineData("EpicWorkbench", "UnrealToolbox", false)]
+		public void LegacyOwnerKeepsEmptyHostOptionsWhenChoosingTheEntryAssembly(string entryAssembly, string applicationArgument, bool expected)
+		{
+			byte[] commandLine = Encoding.UTF8.GetBytes($"dotnet\0--additionalprobingpath\0\0/tools/{entryAssembly}.dll\0/tools/{applicationArgument}.dll\0");
+			string[] arguments = Program.ParseLinuxProcessArguments(commandLine);
+			Assert.Equal("", arguments[2]);
+			Assert.Equal(expected, Program.IsLegacyToolboxImage("/tools/dotnet", arguments));
+		}
+
+		[Fact]
+		public async Task LegacyMutexOwnerIsReadFromTheRequestedWindowsSessionAsync()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows object namespaces.");
+			string name = $"Toolbox-Session-Owner-{Guid.NewGuid():N}";
+			using Process current = Process.GetCurrentProcess();
+			using ManualResetEventSlim owned = new ManualResetEventSlim();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			Task holder = Task.Factory.StartNew(() =>
+			{
+				using SingleInstanceMutex legacy = new SingleInstanceMutex(name);
+				Assert.True(legacy.Wait(TimeSpan.Zero));
+				owned.Set();
+				release.Wait();
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+			try
+			{
+				Assert.True(owned.Wait(TimeSpan.FromSeconds(5)));
+				Assert.Equal(Environment.ProcessId, SingleInstanceMutex.GetOwnerProcessIdInSession(name, current.SessionId));
+				Assert.Null(SingleInstanceMutex.GetOwnerProcessIdInSession(name, current.SessionId + 1000));
+			}
+			finally
+			{
+				release.Set();
+				await holder.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			Assert.Null(SingleInstanceMutex.GetOwnerProcessIdInSession(name, current.SessionId));
+		}
+
+		[Fact]
+		public async Task LegacyProfileAdmissionUsesActualOwnershipWithoutToolboxArgumentsAsync()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows legacy mutex and account ownership.");
+			string name = $"Toolbox-Profile-Owner-{Guid.NewGuid():N}";
+			using Process current = Process.GetCurrentProcess();
+			using ManualResetEventSlim owned = new ManualResetEventSlim();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			Task holder = Task.Factory.StartNew(() =>
+			{
+				using SingleInstanceMutex legacy = new SingleInstanceMutex(name);
+				Assert.True(legacy.Wait(TimeSpan.Zero));
+				owned.Set();
+				release.Wait();
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+			try
+			{
+				Assert.True(owned.Wait(TimeSpan.FromSeconds(5)));
+				int[] sessions = new[] { current.SessionId };
+				Assert.False(Program.IsLegacyToolboxImage("UnrealToolbox.exe", null));
+				Assert.False(Program.IsLegacyToolboxImage("EpicWorkbench.exe", new[] { "EpicWorkbench.exe" }));
+				Assert.True(Program.HasOtherSessionLegacyInstance(sessions, name, owner =>
+				{
+					Assert.Equal(Environment.ProcessId, owner);
+					return Program.IsCurrentWindowsAccount(owner);
+				}));
+				Assert.True(Program.HasOtherSessionLegacyInstance(sessions, name, _ => throw new UnauthorizedAccessException("The actual owner token is unreadable.")));
+				Assert.False(Program.HasOtherSessionLegacyInstance(sessions, name, _ => false));
+				Assert.False(Program.HasOtherSessionLegacyInstance(new[] { current.SessionId + 1000 }, name,
+					_ => throw new InvalidOperationException("An unowned mutex must not query an account.")));
+				using SingleInstanceMutex state = new SingleInstanceMutex(name + "-Available-State");
+				using SingleInstanceMutex commands = new SingleInstanceMutex(name + "-Commands");
+				using SingleInstanceMutex profile = new SingleInstanceMutex(name + "-Profile", currentSessionOnly: false);
+				Assert.True(state.Wait(TimeSpan.Zero));
+				int writers = 0;
+				Assert.False(Program.RunApplicationLifetime(state, commands, profile,
+					() => Program.HasOtherSessionLegacyInstance(sessions, name, Program.IsCurrentWindowsAccount), out bool profileAccepted,
+					() => writers++, () => writers++, () => { writers++; return Task.CompletedTask; }));
+				Assert.False(profileAccepted);
+				Assert.Equal(0, writers);
+				Assert.False(Program.TryForwardLegacyStartup(state, profileAccepted, new FileReference(Path.Combine(Path.GetTempPath(), $"Toolbox-Refused-{Guid.NewGuid():N}.sock")),
+					_ => throw new InvalidOperationException("A refused profile must not inspect URL identity."), () => writers++));
+				Assert.Equal(0, writers);
+			}
+			finally
+			{
+				release.Set();
+				await holder.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			Assert.False(Program.HasOtherSessionLegacyInstance(new[] { current.SessionId }, name,
+				_ => throw new InvalidOperationException("The released owner must not query an account.")));
+		}
+
+		[Fact]
+		public void DeniedLegacyMutexInspectionRefusesEveryProfileWriter()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows mutex access checks.");
+			string name = $"Toolbox-Denied-Legacy-{Guid.NewGuid():N}";
+			using Process current = Process.GetCurrentProcess();
+			using Mutex legacy = new Mutex(false, name);
+			Assert.True(legacy.WaitOne(TimeSpan.Zero));
+			try
+			{
+				Assert.Equal(Environment.ProcessId, SingleInstanceMutex.GetOwnerProcessIdInSession(name, current.SessionId));
+				using SafeWaitHandle securityHandle = OpenMutex(0x40000, false, name); // WRITE_DAC.
+				Assert.False(securityHandle.IsInvalid);
+				DenyKernelObjectAccess(securityHandle, 1); // MUTANT_QUERY_STATE.
+				Win32Exception failure = Assert.Throws<Win32Exception>(() => SingleInstanceMutex.GetOwnerProcessIdInSession(name, current.SessionId));
+				Assert.Equal(5, failure.NativeErrorCode);
+				using SingleInstanceMutex state = new SingleInstanceMutex(name + "-State");
+				using SingleInstanceMutex commands = new SingleInstanceMutex(name + "-Commands");
+				using SingleInstanceMutex profile = new SingleInstanceMutex(name + "-Profile", currentSessionOnly: false);
+				int writers = 0;
+				Assert.False(Program.RunApplicationLifetime(state, commands, profile,
+					() => Program.HasOtherSessionLegacyInstance(new[] { current.SessionId }, name,
+						_ => throw new InvalidOperationException("A failed mutex query must not become an owner PID.")), out bool profileAccepted,
+					() => writers++, () => writers++, () => { writers++; return Task.CompletedTask; }));
+				Assert.False(profileAccepted);
+				Assert.Equal(0, writers);
+			}
+			finally
+			{
+				legacy.ReleaseMutex();
+			}
+		}
+
+		[Fact]
+		public void WindowsInstanceArgumentsRemainReadableWhenProcessMemoryAccessIsDenied()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows limited process queries.");
+			using Process child = StartStdinBlockedProcess();
+			try
+			{
+				using SafeProcessHandle securityHandle = OpenProcessForInspection(0x40000, false, child.Id); // WRITE_DAC.
+				Assert.False(securityHandle.IsInvalid);
+				DenyKernelObjectAccess(securityHandle, 0x10); // PROCESS_VM_READ.
+				RunWithoutInspectionPrivileges(() =>
+				{
+					Assert.True(Program.IsCurrentWindowsAccount(child.Id));
+					Assert.Null(ProcessUtils.GetProcessCommandLine(child.Id));
+					IReadOnlyList<string>? arguments = Program.ReadProcessArguments(child.Id);
+					Assert.NotNull(arguments);
+					Assert.Contains("[Console]::ReadLine() | Out-Null", arguments);
+				});
+			}
+			finally
+			{
+				StopStdinBlockedProcess(child);
+			}
+		}
+
+		[Theory]
+		[InlineData("UnrealToolbox.exe", true)]
+		[InlineData("dotnet.exe", false)]
+		public void CloseCollectorRetainsUnverifiedNativeToolboxWithoutIncludingUnrelatedHosts(string binaryName, bool isToolboxCandidate)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows process account access checks.");
+			string root = Path.Combine(Path.GetTempPath(), $"Toolbox-Close-Inspection-{Guid.NewGuid():N}");
+			string image = Path.Combine(root, binaryName);
+			Directory.CreateDirectory(root);
+			try
+			{
+				File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sort.exe"), image);
+				using Process child = Process.Start(new ProcessStartInfo(image)
+				{
+					UseShellExecute = false,
+					CreateNoWindow = true,
+					WindowStyle = ProcessWindowStyle.Hidden,
+					RedirectStandardInput = true,
+					RedirectStandardOutput = true,
+					RedirectStandardError = true
+				}) ?? throw new InvalidOperationException("The disposable Close inspection process did not start.");
+				try
+				{
+					_ = child.Handle; // Keep the owned child handle available for cleanup after denying new query handles.
+					Assert.True(Program.IsCurrentWindowsAccount(child.Id));
+					void CheckCollectedChild(bool? accepted, Func<int, bool>? accountQuery = null)
+					{
+						Process[] running = Program.GetOtherToolboxProcesses(out Process[] unverified, accountQuery);
+						try
+						{
+							if (accepted == true)
+							{
+								Assert.Single(running, candidate => candidate.Id == child.Id);
+							}
+							else
+							{
+								Assert.DoesNotContain(running, candidate => candidate.Id == child.Id);
+							}
+							if (accepted == null)
+							{
+								Process unverifiedChild = Assert.Single(unverified, candidate => candidate.Id == child.Id);
+								int signals = 0;
+								Assert.False(Program.WaitForCurrentInstanceToExit($"Toolbox-Unverified-Close-{Guid.NewGuid():N}", TimeSpan.FromMilliseconds(100),
+									resendClose: () => signals++, unverifiedInstances: new[] { unverifiedChild }));
+								Assert.Equal(0, signals);
+							}
+							else
+							{
+								Assert.DoesNotContain(unverified, candidate => candidate.Id == child.Id);
+							}
+							Assert.False(child.HasExited);
+						}
+						finally
+						{
+							foreach (Process candidate in running)
+							{
+								candidate.Dispose();
+							}
+							foreach (Process candidate in unverified)
+							{
+								candidate.Dispose();
+							}
+						}
+					}
+					CheckCollectedChild(isToolboxCandidate);
+					CheckCollectedChild(false, processId => processId != child.Id && Program.IsCurrentWindowsAccount(processId));
+					CheckCollectedChild(isToolboxCandidate ? null : false, processId =>
+					{
+						if (processId == child.Id)
+						{
+							throw new Win32Exception(5);
+						}
+						return Program.IsCurrentWindowsAccount(processId);
+					});
+					using SafeProcessHandle securityHandle = OpenProcessForInspection(0x40000, false, child.Id); // WRITE_DAC.
+					Assert.False(securityHandle.IsInvalid);
+					DenyKernelObjectAccess(securityHandle, 0x1000); // PROCESS_QUERY_LIMITED_INFORMATION.
+					RunWithoutInspectionPrivileges(() =>
+					{
+						Win32Exception failure = Assert.Throws<Win32Exception>(() => Program.IsCurrentWindowsAccount(child.Id));
+						Assert.Equal(5, failure.NativeErrorCode);
+						CheckCollectedChild(isToolboxCandidate ? null : false);
+					});
+				}
+				finally
+				{
+					child.StandardInput.Close();
+					if (!child.WaitForExit(5000))
+					{
+						child.Kill(entireProcessTree: true);
+						Assert.True(child.WaitForExit(5000));
+					}
+				}
+			}
+			finally
+			{
+				File.Delete(image);
+				Directory.Delete(root);
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		static void RunWithoutInspectionPrivileges(Action action)
+		{
+			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+			Assert.True(CreateRestrictedToken(identity.AccessToken, 1, 0, nint.Zero, 0, nint.Zero, 0, nint.Zero,
+				out SafeAccessTokenHandle restrictedToken)); // DISABLE_MAX_PRIVILEGE prevents bypassing the test child's DACL.
+			using (restrictedToken)
+			{
+				WindowsIdentity.RunImpersonated(restrictedToken, action);
+			}
+		}
+
+		[DllImport("advapi32.dll", SetLastError = true)]
+		static extern bool CreateRestrictedToken(SafeAccessTokenHandle token, uint flags, uint disableSidCount, nint sidsToDisable,
+			uint deletePrivilegeCount, nint privilegesToDelete, uint restrictSidCount, nint sidsToRestrict, out SafeAccessTokenHandle restrictedToken);
+
+		[SupportedOSPlatform("windows")]
+		static void DenyKernelObjectAccess(SafeHandle handle, uint access)
+		{
+			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+			string sid = identity.User?.Value ?? throw new InvalidOperationException("No Windows user identity.");
+			Assert.True(ConvertStringSecurityDescriptorToSecurityDescriptor($"D:P(D;;0x{access:X};;;WD)(A;;GA;;;{sid})", 1, out nint descriptor, nint.Zero));
+			try
+			{
+				Assert.True(SetKernelObjectSecurity(handle, 4, descriptor)); // DACL_SECURITY_INFORMATION.
+			}
+			finally
+			{
+				LocalFree(descriptor);
+			}
+		}
+
+		[DllImport("kernel32.dll", EntryPoint = "OpenMutexW", CharSet = CharSet.Unicode, SetLastError = true)]
+		static extern SafeWaitHandle OpenMutex(uint access, bool inherit, string name);
+
+		[DllImport("kernel32.dll", EntryPoint = "OpenProcess", SetLastError = true)]
+		static extern SafeProcessHandle OpenProcessForInspection(uint access, bool inherit, int processId);
+
+		[DllImport("advapi32.dll", EntryPoint = "ConvertStringSecurityDescriptorToSecurityDescriptorW", CharSet = CharSet.Unicode, SetLastError = true)]
+		static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string descriptor, uint revision, out nint result, nint size);
+
+		[DllImport("advapi32.dll", SetLastError = true)]
+		static extern bool SetKernelObjectSecurity(SafeHandle handle, uint information, nint descriptor);
+
+		[DllImport("kernel32.dll")]
+		static extern nint LocalFree(nint memory);
+
+		[Fact]
+		public void CloseSignalTargetsTheRequestedWindowsSession()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows session event namespaces.");
+			string name = $"Toolbox-Session-Close-{Guid.NewGuid():N}";
+			using Process current = Process.GetCurrentProcess();
+			using EventWaitHandle target = new EventWaitHandle(false, EventResetMode.AutoReset, name);
+			using EventWaitHandle unrelated = new EventWaitHandle(false, EventResetMode.AutoReset, name + "-Other");
+			Assert.False(Program.SignalWindowsSessionEvent(name, current.SessionId + 1000));
+			Assert.False(target.WaitOne(TimeSpan.Zero));
+			Assert.True(Program.SignalWindowsSessionEvent(name, current.SessionId));
+			Assert.True(target.WaitOne(TimeSpan.Zero));
+			Assert.False(unrelated.WaitOne(TimeSpan.Zero));
+			Assert.False(target.WaitOne(TimeSpan.Zero));
+		}
+
+		[Theory]
+		[InlineData("/tools/UnrealToolbox.exe", null, true)]
+		[InlineData("/tools/UnrealToolbox.exe", new string[0], true)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Quiet" }, true)]
+		[InlineData("/tools/dotnet", null, false)]
+		[InlineData("/tools/EpicWorkbench.exe", null, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Close" }, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Refresh" }, false)]
+		[InlineData("/tools/UnrealToolbox.exe", new[] { "UnrealToolbox.exe", "-Mcp" }, false)]
+		public async Task LegacyForwardingRequiresTheIdentifiedOwnerAndAnAcceptedProfileAsync(string image, string[]? arguments, bool expected)
+		{
+			string root = Path.Combine(Path.GetTempPath(), $"Toolbox-Legacy-Forward-{Guid.NewGuid():N}");
+			Directory.CreateDirectory(root);
+			try
+			{
+				FileReference socket = Program.GetSignalSocketFile(new DirectoryReference(root), OperatingSystem.IsWindows() ? null : "/tmp");
+				using InstanceSignalReceiver? receiver = OperatingSystem.IsWindows() ? null
+					: new InstanceSignalReceiver(new[] { Program.CommandEventName }, isWindows: false, socket, NullLogger.Instance);
+				if (receiver != null)
+				{
+					Assert.True(receiver.IsListening);
+				}
+				using ManualResetEventSlim owned = new ManualResetEventSlim();
+				using ManualResetEventSlim release = new ManualResetEventSlim();
+				string mutexName = $"Toolbox-Legacy-Test-{Guid.NewGuid():N}";
+				Task holder = Task.Factory.StartNew(() =>
+				{
+					using SingleInstanceMutex legacy = new SingleInstanceMutex(mutexName);
+					Assert.True(legacy.Wait(TimeSpan.Zero));
+					owned.Set();
+					release.Wait();
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				try
+				{
+					Assert.True(owned.Wait(TimeSpan.FromSeconds(5)));
+					using SingleInstanceMutex contender = new SingleInstanceMutex(mutexName);
+					List<string> delivered = new List<string>();
+					void Forward() => delivered.Add("unrealtoolbox://legacy-owner");
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: false, socket,
+						_ => throw new InvalidOperationException("A refused profile must not probe or write commands."), Forward));
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						return false;
+					}, Forward));
+					Assert.Empty(delivered);
+					Assert.Equal(expected, Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						return Program.GetLegacyToolboxImageIdentity(image, arguments, ownsLegacyMutex: true, owner) == true;
+					}, Forward));
+					Assert.Equal(expected ? new[] { "unrealtoolbox://legacy-owner" } : Array.Empty<string>(), delivered);
+				}
+				finally
+				{
+					release.Set();
+					await holder.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		[Fact]
+		public async Task LegacyForwardingDoesNotTargetACloseWaiterWithUnreadableArgumentsAsync()
+		{
+			using Process child = StartStdinBlockedProcess();
+			using ManualResetEventSlim waiting = new ManualResetEventSlim();
+			string name = $"Toolbox-Close-Waiter-{Guid.NewGuid():N}";
+			Task<bool> closeWaiter = Task.Factory.StartNew(() => Program.WaitForCurrentInstanceToExit(name, TimeSpan.FromSeconds(30),
+				new[] { child }, resendClose: () => waiting.Set()), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+			try
+			{
+				Assert.True(waiting.Wait(TimeSpan.FromSeconds(5)));
+				using SingleInstanceMutex contender = new SingleInstanceMutex(name);
+				AssertCurrentMutexOwner(contender, name);
+				Assert.True(Program.IsWaitingForInstanceExit(Environment.ProcessId));
+				FileReference socket = Program.GetSignalSocketFile(new DirectoryReference(Path.Combine(Path.GetTempPath(), $"Toolbox-Close-Waiter-{Guid.NewGuid():N}")),
+					OperatingSystem.IsWindows() ? null : "/tmp");
+				int forwarded = 0;
+				foreach (IReadOnlyList<string>? arguments in new IReadOnlyList<string>?[] { null, Array.Empty<string>() })
+				{
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						return Program.GetLegacyToolboxImageIdentity("/tools/UnrealToolbox.exe", arguments, ownsLegacyMutex: true, owner) == true;
+					}, () => forwarded++));
+				}
+				Assert.Equal(0, forwarded);
+				Assert.False(child.HasExited);
+			}
+			finally
+			{
+				StopStdinBlockedProcess(child);
+				Assert.True(await closeWaiter.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			using SingleInstanceMutex next = new SingleInstanceMutex(name);
+			Assert.True(next.Wait(TimeSpan.Zero));
+		}
+
+		[Fact]
+		public async Task CloseWaitsForAnObserverToReleaseItsMarkerAsync()
+		{
+			using SingleInstanceMutex marker = new SingleInstanceMutex($"{Program.CloseWaitMutexNamePrefix}{Environment.ProcessId}", currentSessionOnly: false);
+			using ManualResetEventSlim started = new ManualResetEventSlim();
+			Assert.True(marker.Wait(TimeSpan.Zero));
+			Task<bool> close = Task.Factory.StartNew(() =>
+			{
+				started.Set();
+				return Program.WaitForCurrentInstanceToExit($"Toolbox-Close-Probe-{Guid.NewGuid():N}", TimeSpan.FromSeconds(5));
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+			try
+			{
+				Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+				Assert.False(close.Wait(TimeSpan.FromMilliseconds(100)));
+			}
+			finally
+			{
+				marker.Release();
+				Assert.True(await close.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+		}
+
+		[Fact]
+		public void AnotherObserverDoesNotGiveTheTargetACloseRole()
+		{
+			using Process child = StartStdinBlockedProcess();
+			string name = $"{Program.CloseWaitMutexNamePrefix}{child.Id}";
+			using SingleInstanceMutex marker = new SingleInstanceMutex(name, currentSessionOnly: false);
+			Assert.True(marker.Wait(TimeSpan.Zero));
+			try
+			{
+				AssertCurrentMutexOwner(marker, name);
+				Task observation = Task.Factory.StartNew(() =>
+				{
+					foreach (IReadOnlyList<string>? arguments in new IReadOnlyList<string>?[] { null, Array.Empty<string>() })
+					{
+						Assert.Null(Program.GetLegacyToolboxImageIdentity("/tools/UnrealToolbox.exe", arguments, ownsLegacyMutex: false, child.Id));
+						Assert.True(Program.GetLegacyToolboxImageIdentity("/tools/UnrealToolbox.exe", arguments, ownsLegacyMutex: true, child.Id));
+					}
+					Assert.False(Program.IsWaitingForInstanceExit(child.Id));
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				observation.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+				Assert.False(child.HasExited);
+			}
+			finally
+			{
+				marker.Release();
+				StopStdinBlockedProcess(child);
+			}
+		}
+
+		[Fact]
+		public async Task LegacyForwardingQueuesCommandsBeforeTheUnixReceiverStartsAsync()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64), "Unix owner metadata requires macOS or Linux x64.");
+			string root = Path.Combine(Path.GetTempPath(), $"Toolbox-Early-Legacy-{Guid.NewGuid():N}");
+			Directory.CreateDirectory(root);
+			try
+			{
+				FileReference socket = Program.GetSignalSocketFile(new DirectoryReference(root), "/tmp");
+				FileReference commandFile = new FileReference(Path.Combine(root, "Commands.json"));
+				string name = $"Toolbox-Early-Legacy-{Guid.NewGuid():N}";
+				string commandMutex = name + "-Commands";
+				using ManualResetEventSlim owned = new ManualResetEventSlim();
+				using ManualResetEventSlim release = new ManualResetEventSlim();
+				Task holder = Task.Factory.StartNew(() =>
+				{
+					using SingleInstanceMutex legacy = new SingleInstanceMutex(name);
+					Assert.True(legacy.Wait(TimeSpan.Zero));
+					owned.Set();
+					release.Wait();
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				try
+				{
+					Assert.True(owned.Wait(TimeSpan.FromSeconds(5)));
+					using SingleInstanceMutex contender = new SingleInstanceMutex(name);
+					AssertCurrentMutexOwner(contender, name);
+					Assert.False(File.Exists(socket.FullName));
+					void Forward() => CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = "unrealtoolbox://early-legacy" }, commandFile, commandMutex);
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: false, socket,
+						_ => throw new InvalidOperationException("A refused profile must not inspect its owner."), Forward));
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						return Program.IsLegacyToolboxImage("EpicWorkbench", new[] { "EpicWorkbench" });
+					}, Forward));
+					Assert.False(File.Exists(commandFile.FullName));
+					Assert.True(Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						return Program.IsLegacyToolboxImage("UnrealToolbox", new[] { "UnrealToolbox" });
+					}, Forward));
+					Assert.True(File.Exists(commandFile.FullName));
+					Assert.False(File.Exists(socket.FullName));
+					using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { Program.CommandEventName }, isWindows: false, socket, NullLogger.Instance);
+					Assert.True(receiver.IsListening);
+					Command delivered = Assert.Single(CommandHelper.DequeueAll(commandFile, commandMutex));
+					Assert.Equal(CommandType.OpenUrl, delivered.Type);
+					Assert.Equal("unrealtoolbox://early-legacy", delivered.Argument);
+					Assert.Empty(CommandHelper.DequeueAll(commandFile, commandMutex));
+					Assert.False(File.Exists(commandFile.FullName));
+				}
+				finally
+				{
+					release.Set();
+					await holder.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		[Fact]
+		public async Task LegacyOwnerExitDuringIdentityCheckDoesNotQueueCommandsAsync()
+		{
+			string root = Path.Combine(Path.GetTempPath(), $"Toolbox-Exiting-Legacy-{Guid.NewGuid():N}");
+			Directory.CreateDirectory(root);
+			try
+			{
+				string name = $"Toolbox-Exiting-Legacy-{Guid.NewGuid():N}";
+				using ManualResetEventSlim owned = new ManualResetEventSlim();
+				using ManualResetEventSlim release = new ManualResetEventSlim();
+				Task holder = Task.Factory.StartNew(() =>
+				{
+					using SingleInstanceMutex legacy = new SingleInstanceMutex(name);
+					Assert.True(legacy.Wait(TimeSpan.Zero));
+					owned.Set();
+					release.Wait();
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+				try
+				{
+					Assert.True(owned.Wait(TimeSpan.FromSeconds(5)));
+					using SingleInstanceMutex contender = new SingleInstanceMutex(name);
+					AssertCurrentMutexOwner(contender, name);
+					FileReference commands = new FileReference(Path.Combine(root, "Commands.json"));
+					FileReference socket = Program.GetSignalSocketFile(new DirectoryReference(root), OperatingSystem.IsWindows() ? null : "/tmp");
+					Assert.False(Program.TryForwardLegacyStartup(contender, profileAccepted: true, socket, owner =>
+					{
+						Assert.Equal(Environment.ProcessId, owner);
+						release.Set();
+						holder.GetAwaiter().GetResult();
+						return true;
+					}, () => CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = "unrealtoolbox://exited-owner" }, commands, name + "-Commands")));
+					Assert.False(File.Exists(commands.FullName));
+					Assert.True(contender.Wait(TimeSpan.Zero));
+				}
+				finally
+				{
+					release.Set();
+					await holder.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		static void AssertCurrentMutexOwner(SingleInstanceMutex mutex, string name)
+		{
+			using StringWriter output = new StringWriter();
+			using TextWriterTraceListener listener = new TextWriterTraceListener(output);
+			Trace.Listeners.Add(listener);
+			try
+			{
+				int? owner = mutex.GetOwnerProcessId();
+				string diagnostics = output.ToString() + mutex.UnixOwnerReadFailure;
+				if (owner != Environment.ProcessId && !OperatingSystem.IsWindows())
+				{
+					try
+					{
+						string root = SingleInstanceMutex.GetUnixMutexDirectory();
+						string path = Path.Combine(root, "shm", "global", name);
+						diagnostics += $"Runtime: {RuntimeInformation.FrameworkDescription}, {RuntimeInformation.ProcessArchitecture}\n"
+							+ $"Sandbox group: {Environment.GetEnvironmentVariable("DOTNET_SANDBOX_APPLICATION_GROUP_ID")}\n"
+							+ $"Directory: {SingleInstanceMutex.ReadUnixPathMetadata(root)}\n"
+							+ $"Record: {SingleInstanceMutex.ReadUnixPathMetadata(path)}\n";
+						using FileStream file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+						byte[] bytes = new byte[64];
+						int length = file.Read(bytes);
+						diagnostics += $"Record length: {file.Length}, first {length} bytes: {Convert.ToHexString(bytes.AsSpan(0, length))}\n";
+						if (file.Length >= bytes.Length)
+						{
+							using MemoryMappedFile mapping = MemoryMappedFile.CreateFromFile(file, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
+							using MemoryMappedViewAccessor view = mapping.CreateViewAccessor(0, bytes.Length, MemoryMappedFileAccess.Read);
+							length = view.ReadArray(0, bytes, 0, bytes.Length);
+							diagnostics += $"Shared first {length} bytes: {Convert.ToHexString(bytes.AsSpan(0, length))}\n";
+						}
+					}
+					catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or NotSupportedException)
+					{
+						diagnostics += exception.ToString();
+					}
+				}
+				Assert.True(owner == Environment.ProcessId, $"Expected mutex owner {Environment.ProcessId}, received {owner?.ToString() ?? "null"}.\n{diagnostics}");
+			}
+			finally
+			{
+				Trace.Listeners.Remove(listener);
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CloseSignalDismissesTheRefusalWindowWithoutClosingOtherWindowsAsync(bool signalBeforeWindowOpens)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows process-specific close signals.");
+			using EventWaitHandle? earlySignal = signalBeforeWindowOpens ? Program.SignalRefusalClose(Environment.ProcessId) : null;
+			using EventWaitHandle refusalClose = Program.OpenRefusalCloseSignal(Environment.ProcessId);
+			using EventWaitHandle globalSignal = EventWaitHandle.OpenExisting($"Global\\{Program.GetRefusalCloseEventName(Environment.ProcessId)}");
+			Window refusal = Program.CreateStartupRefusalWindow("This profile is in use.", refusalClose);
+			Window unrelated = new Window();
+			TaskCompletionSource closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			refusal.Closed += (_, _) => closed.TrySetResult();
+			try
+			{
+				refusal.Show();
+				unrelated.Show();
+				using EventWaitHandle? laterSignal = signalBeforeWindowOpens ? null : Program.SignalRefusalClose(Environment.ProcessId);
+				await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(unrelated.IsVisible);
+			}
+			finally
+			{
+				refusal.Close();
+				unrelated.Close();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task UnixCloseSignalDismissesTheRefusalWindowWithoutClosingOtherWindowsAsync()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64), "Unix refusal IPC requires macOS or Linux x64.");
+			Assert.False(Program.SignalRefusalCloseSocket(Environment.ProcessId));
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { Program.CloseEventName }, isWindows: false,
+				Program.GetRefusalCloseSocketFile(Environment.ProcessId, createDirectory: true), NullLogger.Instance);
+			Assert.True(receiver.IsListening);
+			Window refusal = Program.CreateStartupRefusalWindow("This profile is in use.", receiver[Program.CloseEventName]);
+			Window unrelated = new Window();
+			TaskCompletionSource closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			refusal.Closed += (_, _) => closed.TrySetResult();
+			try
+			{
+				refusal.Show();
+				unrelated.Show();
+				Assert.True(Program.SignalRefusalCloseSocket(Environment.ProcessId));
+				await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(unrelated.IsVisible);
+			}
+			finally
+			{
+				refusal.Close();
+				unrelated.Close();
+			}
+		}
+
+		[Fact]
+		public void RefusalSocketRejectsUnsafeDirectoriesWithoutChangingThem()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64), "Unix directory metadata requires macOS or Linux x64.");
+			string root = Path.Combine("/tmp", $"Toolbox-Refusal-Directory-{Guid.NewGuid():N}");
+			Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			try
+			{
+				string directory = Path.Combine(root, "missing");
+				Assert.Throws<IOException>(() => Program.GetRefusalCloseSocketFile(Environment.ProcessId, directory, createDirectory: false));
+				Assert.False(Directory.Exists(directory));
+				FileReference socket = Program.GetRefusalCloseSocketFile(Environment.ProcessId, directory, createDirectory: true);
+				Assert.Equal(directory, socket.Directory.FullName);
+				UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+				Assert.Equal(privateMode, File.GetUnixFileMode(directory));
+				File.SetUnixFileMode(directory, privateMode | UnixFileMode.GroupWrite);
+				Assert.Throws<IOException>(() => Program.GetRefusalCloseSocketFile(Environment.ProcessId, directory, createDirectory: true));
+				Assert.Equal(privateMode | UnixFileMode.GroupWrite, File.GetUnixFileMode(directory));
+				string safe = Path.Combine(root, "safe");
+				Directory.CreateDirectory(safe, privateMode);
+				string link = Path.Combine(root, "link");
+				Directory.CreateSymbolicLink(link, safe);
+				Assert.Throws<IOException>(() => Program.GetRefusalCloseSocketFile(Environment.ProcessId, link, createDirectory: true));
+				Assert.Equal(safe, new DirectoryInfo(link).LinkTarget);
+			}
+			finally
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void PublicSocketReservationDoesNotBlockThePrivateRefusalEndpoint()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64), "Unix refusal metadata requires macOS or Linux x64.");
+			int processId = -Random.Shared.Next(1, Int32.MaxValue);
+			string publicPath = $"/tmp/UnrealToolbox-Refusal-{Program.GetCurrentUnixUserId()}-{processId}.sock";
+			using Socket reservation = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+			reservation.Bind(new UnixDomainSocketEndPoint(publicPath));
+			try
+			{
+				FileReference socket = Program.GetRefusalCloseSocketFile(processId, createDirectory: true);
+				Assert.NotEqual(publicPath, socket.FullName);
+				Assert.True(Encoding.UTF8.GetByteCount(socket.FullName) < 100);
+				using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { Program.CloseEventName }, isWindows: false, socket, NullLogger.Instance);
+				Assert.True(receiver.IsListening);
+				Assert.True(Program.SignalRefusalCloseSocket(processId));
+				Assert.True(receiver[Program.CloseEventName].WaitOne(TimeSpan.FromSeconds(5)));
+				Assert.True(File.Exists(publicPath));
+			}
+			finally
+			{
+				reservation.Dispose();
+				File.Delete(publicPath);
+			}
+		}
+
+		[Fact]
+		public void ProfileStateMutexUsesTheGlobalUserNamespace()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows object namespaces.");
+			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+			string name = $"Toolbox-Profile-Test-{Guid.NewGuid()}";
+			using Mutex mutex = SingleInstanceMutex.OpenUserMutex(name, currentSessionOnly: false);
+			nint buffer = Marshal.AllocHGlobal(16384);
+			try
+			{
+				Assert.Equal(0, NtQueryObject(mutex.SafeWaitHandle.DangerousGetHandle(), 1, buffer, 16384, out _));
+				string? objectName = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), Marshal.ReadInt16(buffer) / 2);
+				Assert.Equal($"\\BaseNamedObjects\\{name}-{identity.User!.Value}", objectName);
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(buffer);
+			}
+		}
+
+		[DllImport("ntdll.dll")]
+		static extern int NtQueryObject(nint handle, int type, nint buffer, int length, out int needed);
+
+		[Fact]
+		public void ConflictingProfileObjectIsRefusedWithoutReportingAndAllowsRetry()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows object namespaces.");
+			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+			string name = $"Toolbox-Profile-Test-{Guid.NewGuid()}";
+			SentryTestScope scope = new SentryTestScope();
+			try
+			{
+				using EventWaitHandle conflict = new EventWaitHandle(false, EventResetMode.ManualReset, $"Global\\{name}-{identity.User!.Value}");
+				Assert.Null(Program.TryOpenProfileStateMutex(name));
+			}
+			finally
+			{
+				scope.Dispose();
+			}
+			Assert.Empty(scope.Transport.Events);
+			using SingleInstanceMutex? retry = Program.TryOpenProfileStateMutex(name);
+			Assert.NotNull(retry);
+			Assert.True(retry.Wait(TimeSpan.Zero));
+		}
+
+		[Fact]
+		public void ProfileStateExclusionOutlivesShutdownAndAllowsTheNextStartup()
+		{
+			string name = $"Toolbox-Profile-Test-{Guid.NewGuid()}";
+			using SingleInstanceMutex owner = new SingleInstanceMutex(name, currentSessionOnly: false);
+			using SingleInstanceMutex state = new SingleInstanceMutex(name + "-State");
+			using SingleInstanceMutex commands = new SingleInstanceMutex(name + "-Commands");
+			void CheckExclusion()
+			{
+				Assert.False(Task.Factory.StartNew(() =>
+				{
+					using SingleInstanceMutex contender = new SingleInstanceMutex(name, currentSessionOnly: false);
+					return contender.Wait(TimeSpan.Zero);
+				}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult());
+			}
+			Assert.True(Program.RunApplicationLifetime(state, commands, owner, () => false, out bool profileAccepted, CheckExclusion, CheckExclusion, () =>
+			{
+				CheckExclusion();
+				return Task.CompletedTask;
+			}));
+			Assert.True(profileAccepted);
+			owner.Release();
+			Assert.True(Task.Factory.StartNew(() =>
+			{
+				using SingleInstanceMutex next = new SingleInstanceMutex(name, currentSessionOnly: false);
+				return next.Wait(TimeSpan.Zero);
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult());
+		}
+
+		[Fact]
+		public void ShutdownExcludesStartupCommandsUntilInstanceLocksAreReleased()
+		{
+			string name = $"Toolbox-Shutdown-Commands-{Guid.NewGuid()}";
+			using SingleInstanceMutex commands = new SingleInstanceMutex(name);
+			using SingleInstanceMutex state = new SingleInstanceMutex(name + "-State");
+			Assert.True(commands.Wait(TimeSpan.Zero));
+			bool OtherLaunchCanQueue() => Task.Factory.StartNew(() =>
+			{
+				using SingleInstanceMutex contender = new SingleInstanceMutex(name);
+				return contender.Wait(TimeSpan.Zero);
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+			Assert.True(Program.RunApplicationLifetime(state, commands, () =>
+			{
+				commands.Release();
+				Assert.True(OtherLaunchCanQueue());
+			}, () => Assert.False(OtherLaunchCanQueue()), () =>
+			{
+				Assert.False(OtherLaunchCanQueue());
+				return Task.CompletedTask;
+			}));
+			Assert.False(OtherLaunchCanQueue());
+			state.Release();
+			commands.Release();
+			Assert.True(OtherLaunchCanQueue());
+		}
+
+		[Fact]
+		public void ConflictingProfileDoesNotRunApplicationOrShutdownWriters()
+		{
+			string name = $"Toolbox-Profile-Test-{Guid.NewGuid()}";
+			using SingleInstanceMutex owner = new SingleInstanceMutex(name, currentSessionOnly: false);
+			Assert.True(owner.Wait(TimeSpan.Zero));
+			int writers = 0;
+			bool TryStartup() => Task.Factory.StartNew(() =>
+			{
+				using SingleInstanceMutex contender = new SingleInstanceMutex(name, currentSessionOnly: false);
+				using SingleInstanceMutex state = new SingleInstanceMutex(name + "-Available-State");
+				using SingleInstanceMutex commands = new SingleInstanceMutex(name + "-Commands");
+				Assert.True(state.Wait(TimeSpan.Zero));
+				bool started = Program.RunApplicationLifetime(state, commands, contender, () => false, out bool profileAccepted,
+					() => writers++, () => writers++, () => { writers++; return Task.CompletedTask; });
+				Assert.Equal(started, profileAccepted);
+				return started;
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+			Assert.False(TryStartup());
+			Assert.Equal(0, writers);
+			owner.Release();
+			Assert.True(TryStartup());
+			Assert.Equal(3, writers);
+		}
 
 		[Fact]
 		public void ProcessDiagnosticsOutliveApplicationProviderAndCleanupFailures()
@@ -271,9 +1177,17 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void UpdateMutexTimeoutPreservesMetadataAndPayload(bool duringConstruction)
+		[InlineData("Construct", false)]
+		[InlineData("Construct", true)]
+		[InlineData("SetVersion", false)]
+		[InlineData("SetVersion", true)]
+		[InlineData("Stage", false)]
+		[InlineData("Stage", true)]
+		[InlineData("Publish", false)]
+		[InlineData("Publish", true)]
+		[InlineData("Promote", false)]
+		[InlineData("Promote", true)]
+		public void UpdateMutexTimeoutPreservesMetadataAndPayload(string operation, bool sharedAcrossSessions)
 		{
 			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
 			try
@@ -291,18 +1205,34 @@ namespace UnrealToolbox.Tests
 				string stagedPayload = Path.Combine(state.UpdateDir.FullName, "payload.txt");
 				File.WriteAllText(currentPayload, "current deployment");
 				File.WriteAllText(stagedPayload, "staged deployment");
+				DirectoryReference stagingDir = DirectoryReference.Combine(baseDir, "Ready");
+				Directory.CreateDirectory(stagingDir.FullName);
+				string replacementPayload = Path.Combine(stagingDir.FullName, "payload.txt");
+				File.WriteAllText(replacementPayload, "replacement deployment");
 
-				using SingleInstanceMutex owner = new SingleInstanceMutex(mutexName);
+				using SingleInstanceMutex owner = new SingleInstanceMutex(mutexName, currentSessionOnly: !sharedAcrossSessions);
 				Assert.True(owner.Wait(TimeSpan.Zero));
 				Task<Exception?> attempt = Task.Run(() => Record.Exception(() =>
 				{
-					if (duringConstruction)
+					switch (operation)
 					{
-						_ = new SelfUpdateState(baseDir, Array.Empty<string>(), mutexName, timeout);
-					}
-					else
-					{
-						state.TryLaunchLatest();
+						case "Construct":
+							_ = new SelfUpdateState(baseDir, Array.Empty<string>(), mutexName, timeout);
+							break;
+						case "SetVersion":
+							state.UpdateVersion = "replacement";
+							break;
+						case "Stage":
+							state.ShouldStageUpdate("replacement", "2.0.0");
+							break;
+						case "Publish":
+							state.TryPublishUpdate(stagingDir, "replacement", "2.0.0", CancellationToken.None);
+							break;
+						case "Promote":
+							state.TryLaunchLatest();
+							break;
+						default:
+							throw new ArgumentException("Unknown updater entry point.", nameof(operation));
 					}
 				}));
 				Assert.True(attempt.Wait(TimeSpan.FromSeconds(5)));
@@ -310,6 +1240,13 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(Metadata, File.ReadAllText(configFile));
 				Assert.Equal("current deployment", File.ReadAllText(currentPayload));
 				Assert.Equal("staged deployment", File.ReadAllText(stagedPayload));
+				Assert.Equal("replacement deployment", File.ReadAllText(replacementPayload));
+				owner.Release();
+				Assert.True(Task.Run(() =>
+				{
+					using SingleInstanceMutex next = new SingleInstanceMutex(mutexName, currentSessionOnly: false);
+					return next.Wait(TimeSpan.Zero);
+				}).GetAwaiter().GetResult());
 			}
 			finally
 			{
@@ -966,9 +1903,11 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void CancellationInterruptsUpdateMutexWaitWithoutMutatingPendingDeployment(bool publish)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void CancellationInterruptsUpdateMutexWaitWithoutMutatingPendingDeployment(bool publish, bool sharedAcrossSessions)
 		{
 			using StagingFixture fixture = new StagingFixture();
 			SelfUpdateState state = new SelfUpdateState(new DirectoryReference(fixture.Root.FullName), Array.Empty<string>(),
@@ -978,7 +1917,7 @@ namespace UnrealToolbox.Tests
 			string originalMetadata = File.ReadAllText(fixture.ConfigPath);
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			using ManualResetEventSlim attempting = new ManualResetEventSlim();
-			using SingleInstanceMutex owner = new SingleInstanceMutex(fixture.MutexName);
+			using SingleInstanceMutex owner = new SingleInstanceMutex(fixture.MutexName, currentSessionOnly: !sharedAcrossSessions);
 			Assert.True(owner.Wait(TimeSpan.Zero));
 			Task<Exception?> attempt = Task.Run(() => Record.Exception(() =>
 			{
@@ -1668,6 +2607,37 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void CloseResendsWhileAProcessIsAliveAfterTheStateMutexIsReleased()
+		{
+			using Process runningProcess = StartStdinBlockedProcess();
+			try
+			{
+				string name = $"UnrealToolbox-Test-{Guid.NewGuid()}";
+				using SingleInstanceMutex state = new SingleInstanceMutex(name);
+				Assert.True(state.Wait(TimeSpan.Zero));
+				state.Release();
+				int resent = 0;
+				Assert.True(Program.WaitForCurrentInstanceToExit(name, TimeSpan.FromSeconds(30), new[] { runningProcess }, () =>
+				{
+					resent++;
+					runningProcess.StandardInput.WriteLine("close");
+					runningProcess.StandardInput.Flush();
+				}));
+				Assert.True(resent > 0);
+				Assert.True(runningProcess.HasExited);
+				Assert.Equal(0, runningProcess.ExitCode);
+			}
+			finally
+			{
+				if (!runningProcess.HasExited)
+				{
+					runningProcess.Kill(entireProcessTree: true);
+					Assert.True(runningProcess.WaitForExit(5000));
+				}
+			}
+		}
+
+		[Fact]
 		public void CloseDoesNotCompleteWhileTheRunningProcessIsStillAlive()
 		{
 			using Process runningProcess = Process.GetCurrentProcess();
@@ -1678,6 +2648,69 @@ namespace UnrealToolbox.Tests
 				new[] { runningProcess });
 
 			Assert.False(exited);
+		}
+
+		[Fact]
+		public void CloseRequiresUnverifiedCandidatesToExitBeforeReportingSuccess()
+		{
+			using Process child = StartStdinBlockedProcess();
+			try
+			{
+				string name = $"Toolbox-Unverified-Close-{Guid.NewGuid():N}";
+				int signals = 0;
+				Assert.False(Program.WaitForCurrentInstanceToExit(name, TimeSpan.FromMilliseconds(100), resendClose: () => signals++, unverifiedInstances: new[] { child }));
+				Assert.Equal(0, signals);
+				Assert.False(child.HasExited);
+				child.StandardInput.WriteLine("close");
+				child.StandardInput.Flush();
+				Assert.True(child.WaitForExit(5000));
+				Assert.True(Program.WaitForCurrentInstanceToExit(name, TimeSpan.FromMilliseconds(100), unverifiedInstances: new[] { child }));
+			}
+			finally
+			{
+				StopStdinBlockedProcess(child);
+			}
+		}
+
+		static Process StartStdinBlockedProcess()
+		{
+			ProcessStartInfo start = new ProcessStartInfo(OperatingSystem.IsWindows()
+				? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe") : "/bin/sh")
+			{
+				UseShellExecute = false,
+				CreateNoWindow = true,
+				WindowStyle = ProcessWindowStyle.Hidden,
+				RedirectStandardInput = true,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true
+			};
+			if (OperatingSystem.IsWindows())
+			{
+				start.ArgumentList.Add("-NoProfile");
+				start.ArgumentList.Add("-NonInteractive");
+				start.ArgumentList.Add("-Command");
+				start.ArgumentList.Add("[Console]::ReadLine() | Out-Null");
+			}
+			else
+			{
+				start.ArgumentList.Add("-c");
+				start.ArgumentList.Add("read line");
+			}
+			return Process.Start(start) ?? throw new InvalidOperationException("The disposable inspection process did not start.");
+		}
+
+		static void StopStdinBlockedProcess(Process child)
+		{
+			if (!child.HasExited)
+			{
+				child.StandardInput.WriteLine("close");
+				child.StandardInput.Flush();
+				if (!child.WaitForExit(5000))
+				{
+					child.Kill(entireProcessTree: true);
+					Assert.True(child.WaitForExit(5000));
+				}
+			}
 		}
 
 		[Theory]

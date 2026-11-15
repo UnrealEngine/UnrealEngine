@@ -80,8 +80,9 @@ namespace UnrealToolbox
 			get => _config.Current.UpdateVersion ?? _promotedUpdateVersion;
 			set
 			{
+				using SingleInstanceMutex? sharedMutex = OperatingSystem.IsWindows() ? new SingleInstanceMutex(_updateMutexName, currentSessionOnly: false) : null;
 				using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
-				WaitForUpdateMutex(mutex);
+				WaitForUpdateMutex(mutex, sharedMutex);
 				ReloadState();
 				UpdateState(x => x.UpdateVersion = value);
 			}
@@ -96,8 +97,9 @@ namespace UnrealToolbox
 		{
 			_updateMutexName = updateMutexName;
 			_updateMutexTimeout = updateMutexTimeout;
+			using SingleInstanceMutex? sharedMutex = OperatingSystem.IsWindows() ? new SingleInstanceMutex(_updateMutexName, currentSessionOnly: false) : null;
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
-			WaitForUpdateMutex(mutex);
+			WaitForUpdateMutex(mutex, sharedMutex);
 
 			_baseDir = baseDir;
 			_config = new JsonConfig<JsonState>(FileReference.Combine(baseDir, "Update.json"));
@@ -166,8 +168,9 @@ namespace UnrealToolbox
 
 		public bool ShouldStageUpdate(string updateVersion, string? version, CancellationToken cancellationToken = default)
 		{
+			using SingleInstanceMutex? sharedMutex = OperatingSystem.IsWindows() ? new SingleInstanceMutex(_updateMutexName, currentSessionOnly: false) : null;
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
-			WaitForUpdateMutex(mutex, cancellationToken);
+			WaitForUpdateMutex(mutex, sharedMutex, cancellationToken);
 			ReloadState();
 			return IsDeploymentNeeded(updateVersion, version);
 		}
@@ -188,8 +191,9 @@ namespace UnrealToolbox
 			try
 			{
 				cancellationToken.ThrowIfCancellationRequested();
+				using SingleInstanceMutex? sharedMutex = OperatingSystem.IsWindows() ? new SingleInstanceMutex(_updateMutexName, currentSessionOnly: false) : null;
 				using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
-				WaitForUpdateMutex(mutex, cancellationToken);
+				WaitForUpdateMutex(mutex, sharedMutex, cancellationToken);
 				cancellationToken.ThrowIfCancellationRequested();
 				ReloadState();
 				if (!IsDeploymentNeeded(updateVersion, version))
@@ -427,8 +431,9 @@ namespace UnrealToolbox
 			Action<DirectoryReference, DirectoryReference>? moveDirectory = null)
 		{
 			moveDirectory ??= DirectoryReference.Move;
+			using SingleInstanceMutex? sharedMutex = OperatingSystem.IsWindows() ? new SingleInstanceMutex(_updateMutexName, currentSessionOnly: false) : null;
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
-			WaitForUpdateMutex(mutex);
+			WaitForUpdateMutex(mutex, sharedMutex);
 			ReloadState();
 			_promotedUpdateVersion = null;
 
@@ -569,11 +574,22 @@ namespace UnrealToolbox
 			}
 		}
 
-		void WaitForUpdateMutex(SingleInstanceMutex mutex, CancellationToken cancellationToken = default)
+		void WaitForUpdateMutex(SingleInstanceMutex mutex, SingleInstanceMutex? sharedMutex, CancellationToken cancellationToken = default)
+		{
+			long startTimestamp = Stopwatch.GetTimestamp();
+			if (sharedMutex != null)
+			{
+				// Updated Windows writers share a per-account lock and retain the legacy lock for same-session updaters.
+				WaitForUpdateMutex(sharedMutex, _updateMutexTimeout, cancellationToken);
+			}
+			WaitForUpdateMutex(mutex, _updateMutexTimeout - Stopwatch.GetElapsedTime(startTimestamp), cancellationToken);
+		}
+
+		static void WaitForUpdateMutex(SingleInstanceMutex mutex, TimeSpan timeout, CancellationToken cancellationToken)
 		{
 			if (!cancellationToken.CanBeCanceled)
 			{
-				if (!mutex.Wait(_updateMutexTimeout))
+				if (!mutex.Wait(timeout > TimeSpan.Zero ? timeout : TimeSpan.Zero))
 				{
 					throw new SelfUpdateMutexTimeoutException();
 				}
@@ -582,7 +598,7 @@ namespace UnrealToolbox
 
 			// The mutex must be acquired and released on this thread. Bound each wait so shutdown can cancel it.
 			long startTimestamp = Stopwatch.GetTimestamp();
-			TimeSpan remaining = _updateMutexTimeout;
+			TimeSpan remaining = timeout;
 			do
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -592,7 +608,7 @@ namespace UnrealToolbox
 					cancellationToken.ThrowIfCancellationRequested();
 					return;
 				}
-				remaining = _updateMutexTimeout - Stopwatch.GetElapsedTime(startTimestamp);
+				remaining = timeout - Stopwatch.GetElapsedTime(startTimestamp);
 			} while (remaining > TimeSpan.Zero);
 
 			cancellationToken.ThrowIfCancellationRequested();
