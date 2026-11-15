@@ -433,6 +433,7 @@ namespace UnrealToolbox
 			_serviceProvider.GetService<ToolUpdateServer>()?.Start();
 
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
+			notificationManager.OnToolNoticeActivated += OnToolNoticeActivated;
 			notificationManager.Start();
 			StartAiSettingsMonitoring();
 			_serviceProvider.GetRequiredService<ToolNoticeService>().Start();

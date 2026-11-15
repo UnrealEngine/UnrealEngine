@@ -222,6 +222,9 @@ namespace UnrealToolbox.Tests
 
 		sealed class FakePlatform : IActionableToastPlatform
 		{
+			readonly object _lockObject = new object();
+			readonly HashSet<ActionableToast> _failureRegistrations = new HashSet<ActionableToast>();
+			readonly HashSet<ActionableToast> _pendingFailures = new HashSet<ActionableToast>();
 			public List<ActionableToast> Shown { get; } = new List<ActionableToast>();
 			public ConcurrentBag<ActionableToast> Removed { get; } = new ConcurrentBag<ActionableToast>();
 			public HashSet<(string Tag, string Group)> History { get; } = new HashSet<(string Tag, string Group)>();
@@ -233,6 +236,10 @@ namespace UnrealToolbox.Tests
 			public event Action<ActionableToast, Exception>? Failed;
 			public void Show(ActionableToast toast)
 			{
+				lock (_lockObject)
+				{
+					_failureRegistrations.Add(toast);
+				}
 				Shown.Add(toast);
 				History.Add((toast.Tag, toast.Group));
 				if (FailShow)
@@ -240,15 +247,35 @@ namespace UnrealToolbox.Tests
 					throw new IOException("Fictional display failure");
 				}
 			}
+			public bool StopFailureNotifications(ActionableToast toast)
+			{
+				lock (_lockObject)
+				{
+					_failureRegistrations.Remove(toast);
+					return _pendingFailures.Remove(toast);
+				}
+			}
 			public void Remove(ActionableToast toast)
 			{
+				StopFailureNotifications(toast);
 				History.Remove((toast.Tag, toast.Group));
 				Removed.Add(toast);
 				RemovalCompleted.TrySetResult();
 			}
 			public void Activate(string argument) => Activated?.Invoke(argument);
 			public void Dismiss(ActionableToast toast, ActionableToastDismissalReason reason) => Dismissed?.Invoke(toast, reason);
-			public void Fail(ActionableToast toast) => Failed?.Invoke(toast, new IOException("Fictional Windows failure"));
+			public void Fail(ActionableToast toast)
+			{
+				lock (_lockObject)
+				{
+					if (!_failureRegistrations.Contains(toast))
+					{
+						return;
+					}
+					_pendingFailures.Add(toast);
+				}
+				Failed?.Invoke(toast, new IOException("Fictional Windows failure"));
+			}
 			public void Dispose() => Disposed = true;
 		}
 	}

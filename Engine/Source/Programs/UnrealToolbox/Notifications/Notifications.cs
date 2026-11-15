@@ -57,8 +57,12 @@ namespace UnrealToolbox
 		private INotificationManager? _platformManager;
 		readonly object _updateNotificationLock = new object();
 		readonly Dictionary<Notification, Action> _updateRestartRequests = new Dictionary<Notification, Action>(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<Notification, (string Key, string ToolName, ToolNotice Notice, Task<bool> DisplayFinished)> _toolNoticeOpenRequests = new Dictionary<Notification, (string Key, string ToolName, ToolNotice Notice, Task<bool> DisplayFinished)>(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<Notification, Action> _toolNoticeDisplayFailures = new Dictionary<Notification, Action>(ReferenceEqualityComparer.Instance);
 		readonly List<Task<bool>> _updateNotificationOperations = new List<Task<bool>>();
 		bool _disposing;
+
+		public event Action<string, ToolNotice>? OnToolNoticeActivated;
 
 		readonly ILogger<ToolboxNotificationManager> _logger;
 		private static readonly object s_lock = new object();
@@ -123,7 +127,7 @@ namespace UnrealToolbox
 		internal bool Start(bool isWindows)
 		{
 			return Start(isWindows, CreateWindowsNotificationManager,
-				() => ActionableNotificationBackend.CreateWindows(HandleActionableNotificationActivation, HandleActionableNotificationDismissal, _logger));
+				() => ActionableNotificationBackend.CreateWindows(HandleActionableNotificationActivation, HandleNativeToolNoticeFailure, _logger));
 		}
 
 		internal bool Start(bool isWindows, Func<INotificationManager> createPlatformManager, Func<ActionableNotificationBackend?> createActionablePlatformManager)
@@ -178,6 +182,16 @@ namespace UnrealToolbox
 			return new WindowsNotificationManager(context);
 		}
 
+		internal Task WaitForActionableNotificationOperationsAsync()
+		{
+			Task[] operations;
+			lock (_updateNotificationLock)
+			{
+				operations = _actionableNotificationOperations.ToArray();
+			}
+			return Task.WhenAll(operations);
+		}
+
 		public async ValueTask DisposeAsync()
 		{
 			Task<bool>[] updateNotificationOperations;
@@ -185,6 +199,10 @@ namespace UnrealToolbox
 			lock (_updateNotificationLock)
 			{
 				_disposing = true;
+				foreach (string key in _toolNoticeOpenRequests.Values.Select(request => request.Key).Distinct(StringComparer.Ordinal).ToArray())
+				{
+					InvalidateToolNotice(key);
+				}
 				foreach (ActionableNotificationRegistration registration in _actionableNotificationsByKey.Values.ToArray())
 				{
 					RetireActionableNotification(registration, hideNotification: true);
@@ -209,6 +227,9 @@ namespace UnrealToolbox
 				lock (_updateNotificationLock)
 				{
 					_updateRestartRequests.Clear();
+					_toolNoticeOpenRequests.Clear();
+					_toolNoticeDisplayFailures.Clear();
+					OnToolNoticeActivated = null;
 					platformManager = _platformManager;
 					_platformManager = null;
 					actionablePlatformManager = _actionablePlatformManager;
@@ -255,16 +276,154 @@ namespace UnrealToolbox
 
 		public Task<bool> ShowToolNoticeAsync(string toolName, ToolNotice notice)
 		{
+			return ShowToolNoticeAsync(toolName, toolName, notice, null);
+		}
+
+		internal Task<bool> ShowToolNoticeAsync(string key, string toolName, ToolNotice notice, Action? displayFailed)
+		{
 			lock (_updateNotificationLock)
 			{
+				if (_actionablePlatformManager is ActionableNotificationBackend actionablePlatformManager && !_disposing)
+				{
+					Task<bool> operation = ShowNativeToolNoticeCoreAsync(key, toolName, notice, displayFailed, actionablePlatformManager);
+					_updateNotificationOperations.RemoveAll(task => task.IsCompleted);
+					_updateNotificationOperations.Add(operation);
+					return operation;
+				}
+				// shortcut: legacy toasts lose Action Center routing after dismissal, remove this fallback when the TPS build supports the native backend.
 				INotificationManager? platformManager = _platformManager;
 				return platformManager == null || _disposing
 					? Task.FromResult(false)
-					: ShowToolNoticeAsync(toolName, notice, platformManager.ShowNotification);
+					: ShowLegacyToolNoticeAsync(key, toolName, notice, platformManager.ShowNotification);
+			}
+		}
+
+		internal void InvalidateToolNotice(string key)
+		{
+			lock (_updateNotificationLock)
+			{
+				string actionableKey = "tool-notice:" + key;
+				if (_actionableNotificationsByKey.TryGetValue(actionableKey, out ActionableNotificationRegistration? registration)
+					&& _actionablePlatformManager is ActionableNotificationBackend nativeBackend)
+				{
+					// Stop admission and collect captured failures before retiring the route.
+					_actionableNotificationOperations.Add(nativeBackend.HideNotification(registration.Notification, registration.DisplayFinished.Task, out bool displayFailed));
+					if (displayFailed)
+					{
+						HandleNativeToolNoticeFailure(registration.Notification);
+					}
+				}
+				foreach (Notification notification in _toolNoticeOpenRequests.Where(pair => String.Equals(pair.Value.Key, key, StringComparison.Ordinal)).Select(pair => pair.Key).ToArray())
+				{
+					Task<bool> displayFinished = _toolNoticeOpenRequests[notification].DisplayFinished;
+					_toolNoticeOpenRequests.Remove(notification);
+					if (_platformManager is INotificationManager legacyBackend)
+					{
+						_actionableNotificationOperations.Add(HideLegacyToolNoticeAsync(notification, displayFinished, legacyBackend));
+					}
+				}
+				InvalidateActionableNotification(actionableKey);
+			}
+		}
+
+		async Task HideLegacyToolNoticeAsync(Notification notification, Task<bool> displayFinished, INotificationManager platformManager)
+		{
+			try
+			{
+				if (await displayFinished)
+				{
+					await platformManager.HideNotification(notification);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogDebug("Closing a legacy tool notice was canceled");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to hide a retired tool notice");
+			}
+		}
+
+		async Task<bool> ShowNativeToolNoticeCoreAsync(string key, string toolName, ToolNotice notice, Action? displayFailed, ActionableNotificationBackend platformManager)
+		{
+			Notification? shownNotification = null;
+			int failed = 0;
+			bool displayed = false;
+			try
+			{
+				displayed = await ShowActionableNotificationAsync("tool-notice:" + key, $"{toolName}: {notice.Title}",
+					"Open Unreal Toolbox to read this tool's notice.", Array.Empty<ToolboxNotificationAction>(), _ =>
+					{
+						OnToolNoticeActivated?.Invoke(toolName, notice);
+						return Task.CompletedTask;
+					}, (notification, expires) =>
+					{
+						shownNotification = notification;
+						lock (_updateNotificationLock)
+						{
+							_toolNoticeDisplayFailures[notification] = () =>
+							{
+								Interlocked.Exchange(ref failed, 1);
+								displayFailed?.Invoke();
+							};
+						}
+						return platformManager.ShowNotification(notification, expires);
+					}, notification =>
+					{
+						lock (_updateNotificationLock)
+						{
+							_toolNoticeDisplayFailures.Remove(notification);
+						}
+						return platformManager.HideNotification(notification);
+					});
+				return displayed && Volatile.Read(ref failed) == 0;
+			}
+			catch (OperationCanceledException) when (Volatile.Read(ref failed) != 0)
+			{
+				return false;
+			}
+			finally
+			{
+				if (!displayed && shownNotification != null)
+				{
+					lock (_updateNotificationLock)
+					{
+						_toolNoticeDisplayFailures.Remove(shownNotification);
+					}
+				}
+			}
+		}
+
+		internal void HandleNativeToolNoticeFailure(Notification notification)
+		{
+			lock (_updateNotificationLock)
+			{
+				_actionablePlatformManager?.TryConsumeFailure(notification);
+				_toolNoticeDisplayFailures.Remove(notification, out Action? displayFailed);
+				if (!_actionableNotifications.ContainsKey(notification))
+				{
+					displayFailed = null;
+				}
+				// Failure recording finishes before route invalidation can return to its lifetime owner.
+				try
+				{
+					displayFailed?.Invoke();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to retry a failed tool notice");
+				}
+				HandleActionableNotificationDismissal(notification);
 			}
 		}
 
 		internal Task<bool> ShowToolNoticeAsync(string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
+		{
+			return ShowLegacyToolNoticeAsync(toolName, toolName, notice, showNotification);
+		}
+
+		Task<bool> ShowLegacyToolNoticeAsync(string key, string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
 		{
 			lock (_updateNotificationLock)
 			{
@@ -273,23 +432,32 @@ namespace UnrealToolbox
 					return Task.FromResult(false);
 				}
 
-				Task<bool> operation = ShowToolNoticeCoreAsync(toolName, notice, showNotification);
+				InvalidateToolNotice(key);
+				Task<bool> operation = ShowToolNoticeCoreAsync(key, toolName, notice, showNotification);
 				_updateNotificationOperations.RemoveAll(task => task.IsCompleted);
 				_updateNotificationOperations.Add(operation);
 				return operation;
 			}
 		}
 
-		async Task<bool> ShowToolNoticeCoreAsync(string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
+		async Task<bool> ShowToolNoticeCoreAsync(string key, string toolName, ToolNotice notice, Func<Notification, DateTimeOffset?, Task> showNotification)
 		{
+			Notification notification = new Notification
+			{
+				Title = $"{toolName}: {notice.Title}",
+				Body = "Open Unreal Toolbox to read this tool's notice."
+			};
+			TaskCompletionSource<bool> displayFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			lock (_updateNotificationLock)
+			{
+				_toolNoticeOpenRequests[notification] = (key, toolName, notice, displayFinished.Task);
+			}
+			bool displayed = false;
 			try
 			{
 				// Do not use the generic notification queue, which coalesces simultaneous messages.
-				await showNotification(new Notification
-				{
-					Title = $"{toolName}: {notice.Title}",
-					Body = "Open Unreal Toolbox to read this tool's notice."
-				}, DateTimeOffset.Now + TimeSpan.FromSeconds(30));
+				await showNotification(notification, DateTimeOffset.Now + TimeSpan.FromSeconds(30));
+				displayed = true;
 				return true;
 			}
 			catch (OperationCanceledException)
@@ -300,6 +468,17 @@ namespace UnrealToolbox
 			{
 				_logger.LogWarning(ex, "Unable to display a notice for tool {ToolName}", toolName);
 				return false;
+			}
+			finally
+			{
+				if (!displayed)
+				{
+					lock (_updateNotificationLock)
+					{
+						_toolNoticeOpenRequests.Remove(notification);
+					}
+				}
+				displayFinished.TrySetResult(displayed);
 			}
 		}
 
@@ -335,12 +514,34 @@ namespace UnrealToolbox
 
 		void OnNotificationActivated(object? sender, NotificationActivatedEventArgs args)
 		{
+			HandleToolNoticeNotificationActivation(args.Notification, args.ActionId);
 			HandleUpdateNotificationActivation(args.Notification, args.ActionId);
 		}
 
 		void OnNotificationDismissed(object? sender, NotificationDismissedEventArgs args)
 		{
+			lock (_updateNotificationLock)
+			{
+				_toolNoticeOpenRequests.Remove(args.Notification);
+			}
 			HandleUpdateNotificationDismissal(args.Notification);
+		}
+
+		internal void HandleToolNoticeNotificationActivation(Notification notification, string actionId)
+		{
+			if (!String.Equals(actionId, ActionableOpenActionId, StringComparison.Ordinal))
+			{
+				return;
+			}
+			(string Key, string ToolName, ToolNotice Notice, Task<bool> DisplayFinished) request;
+			lock (_updateNotificationLock)
+			{
+				if (_disposing || !_toolNoticeOpenRequests.Remove(notification, out request))
+				{
+					return;
+				}
+			}
+			OnToolNoticeActivated?.Invoke(request.ToolName, request.Notice);
 		}
 
 		internal void HandleUpdateNotificationActivation(Notification notification, string actionId)

@@ -26,7 +26,8 @@ namespace UnrealToolbox
 		readonly Dictionary<IToolNoticeSource, PollState> _sources;
 		readonly JsonConfig<ToolNoticeSettings> _settings;
 		readonly Dictionary<string, ToolNotice> _displayedNotices;
-		readonly Func<string, ToolNotice, Task<bool>> _showNoticeAsync;
+		readonly Func<string, string, ToolNotice, Action, Task<bool>> _showNoticeAsync;
+		readonly Action<string> _invalidateNotice;
 		readonly ILogger<ToolNoticeService> _logger;
 		readonly TimeProvider _timeProvider;
 		readonly SynchronizationContext? _synchronizationContext;
@@ -35,23 +36,31 @@ namespace UnrealToolbox
 		readonly object _lockObject = new object();
 		Dictionary<NoticeKey, string> _installedTools = new Dictionary<NoticeKey, string>();
 		readonly Dictionary<NoticeKey, ToolNotice> _notices = new Dictionary<NoticeKey, ToolNotice>();
+		readonly HashSet<(NoticeKey Key, ToolNotice Notice)> _failedNotices = new HashSet<(NoticeKey Key, ToolNotice Notice)>();
 		bool _refreshRequested = true;
 		bool _settingsDirty;
 		bool _disposed;
+		bool _acceptDisplayFailures = true;
 
 		public event Action? OnNoticesChanged;
 
 		public ToolNoticeService(IToolCatalog catalog, IEnumerable<IToolNoticeSource> sources, JsonConfig<ToolNoticeSettings> settings, ToolboxNotificationManager notificationManager, ILogger<ToolNoticeService> logger)
-			: this(catalog, sources, settings, notificationManager.ShowToolNoticeAsync, logger, TimeProvider.System)
+			: this(catalog, sources, settings, notificationManager.ShowToolNoticeAsync, notificationManager.InvalidateToolNotice, logger, TimeProvider.System)
 		{
 		}
 
 		internal ToolNoticeService(IToolCatalog catalog, IEnumerable<IToolNoticeSource> sources, JsonConfig<ToolNoticeSettings> settings, Func<string, ToolNotice, Task<bool>> showNoticeAsync, ILogger<ToolNoticeService> logger, TimeProvider timeProvider)
+			: this(catalog, sources, settings, (_, name, notice, _) => showNoticeAsync(name, notice), _ => { }, logger, timeProvider)
+		{
+		}
+
+		internal ToolNoticeService(IToolCatalog catalog, IEnumerable<IToolNoticeSource> sources, JsonConfig<ToolNoticeSettings> settings, Func<string, string, ToolNotice, Action, Task<bool>> showNoticeAsync, Action<string> invalidateNotice, ILogger<ToolNoticeService> logger, TimeProvider timeProvider)
 		{
 			_catalog = catalog;
 			_sources = sources.ToDictionary(source => source, _ => new PollState());
 			_settings = settings;
 			_showNoticeAsync = showNoticeAsync;
+			_invalidateNotice = invalidateNotice;
 			_logger = logger;
 			_timeProvider = timeProvider;
 			_synchronizationContext = SynchronizationContext.Current;
@@ -77,9 +86,11 @@ namespace UnrealToolbox
 
 		public async ValueTask DisposeAsync()
 		{
+			NoticeKey[] installedTools;
 			lock (_lockObject)
 			{
 				_disposed = true;
+				installedTools = _installedTools.Keys.ToArray();
 			}
 			_catalog.OnItemsChanged -= CaptureInstalledTools;
 			foreach (IToolNoticeSource source in _sources.Keys)
@@ -87,6 +98,16 @@ namespace UnrealToolbox
 				source.OnStateChanged -= RequestRefresh;
 			}
 			await _backgroundTask.DisposeAsync();
+			foreach (NoticeKey key in installedTools)
+			{
+				_invalidateNotice(key.SettingsKey);
+			}
+			lock (_lockObject)
+			{
+				_acceptDisplayFailures = false;
+			}
+			ApplyFailedDisplays();
+			SaveDisplayedNotices();
 		}
 
 		public ToolNotice? GetNotice(IToolCatalogItem item)
@@ -109,17 +130,21 @@ namespace UnrealToolbox
 				}
 			}
 			bool changed;
-			bool removedNotices;
+			bool removedNotices = false;
+			NoticeKey[] removedTools;
 			lock (_lockObject)
 			{
 				changed = !_installedTools.Keys.ToHashSet().SetEquals(installedTools.Keys);
+				removedTools = _installedTools.Keys.Where(key => !installedTools.ContainsKey(key)).ToArray();
 				_installedTools = installedTools;
-				NoticeKey[] removedKeys = _notices.Keys.Where(key => !installedTools.ContainsKey(key)).ToArray();
-				removedNotices = removedKeys.Length > 0;
-				foreach (NoticeKey key in removedKeys)
+				foreach (NoticeKey key in removedTools)
 				{
-					_notices.Remove(key);
+					removedNotices |= _notices.Remove(key);
 				}
+			}
+			foreach (NoticeKey key in removedTools)
+			{
+				_invalidateNotice(key.SettingsKey);
 			}
 			if (changed)
 			{
@@ -174,6 +199,8 @@ namespace UnrealToolbox
 				forceRefresh = _refreshRequested;
 				_refreshRequested = false;
 			}
+			ApplyFailedDisplays();
+			SaveDisplayedNotices();
 			foreach ((IToolNoticeSource source, PollState state) in _sources)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -257,30 +284,82 @@ namespace UnrealToolbox
 					if (!notices.TryGetValue(key.ToolId, out ToolNotice? notice))
 					{
 						// An authoritative clear allows the same message to be posted again later.
+						_invalidateNotice(key.SettingsKey);
 						_settingsDirty |= _displayedNotices.Remove(key.SettingsKey);
 					}
-					else if ((!_displayedNotices.TryGetValue(key.SettingsKey, out ToolNotice? displayed) || displayed != notice)
-						&& await _showNoticeAsync(name, notice))
+					else if (!_displayedNotices.TryGetValue(key.SettingsKey, out ToolNotice? displayed) || displayed != notice)
 					{
-						_displayedNotices[key.SettingsKey] = notice;
-						_settingsDirty = true;
+						// A replacement retires the previous native route even when its own display fails.
+						_settingsDirty |= _displayedNotices.Remove(key.SettingsKey);
+						bool submitted = await _showNoticeAsync(key.SettingsKey, name, notice, () => RecordDisplayFailure(key, notice));
+						bool invalidate;
+						lock (_lockObject)
+						{
+							invalidate = _disposed || !_installedTools.ContainsKey(key) || !_notices.TryGetValue(key, out ToolNotice? current) || current != notice;
+							if (submitted && !invalidate && !_failedNotices.Contains((key, notice)))
+							{
+								_displayedNotices[key.SettingsKey] = notice;
+								_settingsDirty = true;
+							}
+						}
+						if (invalidate)
+						{
+							_invalidateNotice(key.SettingsKey);
+						}
 					}
 				}
 			}
 			finally
 			{
 				// Preserve successful displays even if shutdown interrupts the remaining notifications.
-				if (_settingsDirty)
+				SaveDisplayedNotices();
+			}
+		}
+
+		void RecordDisplayFailure(NoticeKey key, ToolNotice notice)
+		{
+			lock (_lockObject)
+			{
+				if (!_acceptDisplayFailures)
 				{
-					try
-					{
-						_settings.UpdateSettings(new ToolNoticeSettings { DisplayedNotices = new Dictionary<string, ToolNotice>(_displayedNotices, StringComparer.Ordinal) });
-						_settingsDirty = false;
-					}
-					catch (Exception ex)
-					{
-						_logger.LogWarning(ex, "Unable to save displayed tool notices");
-					}
+					return;
+				}
+				_failedNotices.Add((key, notice));
+			}
+			_refreshEvent.Pulse();
+		}
+
+		// Native callbacks queue failures. Only the polling worker changes persisted acknowledgements.
+		void ApplyFailedDisplays()
+		{
+			(NoticeKey Key, ToolNotice Notice)[] failedNotices;
+			lock (_lockObject)
+			{
+				failedNotices = _failedNotices.ToArray();
+				_failedNotices.Clear();
+			}
+			foreach ((NoticeKey key, ToolNotice notice) in failedNotices)
+			{
+				if (_displayedNotices.TryGetValue(key.SettingsKey, out ToolNotice? displayed) && displayed == notice)
+				{
+					_displayedNotices.Remove(key.SettingsKey);
+					_settingsDirty = true;
+				}
+			}
+		}
+
+		void SaveDisplayedNotices()
+		{
+			if (_settingsDirty)
+			{
+				try
+				{
+					_settings.UpdateSettings(new ToolNoticeSettings { DisplayedNotices = new Dictionary<string, ToolNotice>(_displayedNotices, StringComparer.Ordinal) });
+					_settingsDirty = false;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to save displayed tool notices");
 				}
 			}
 		}

@@ -11,6 +11,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using DesktopNotifications;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
@@ -41,17 +42,31 @@ namespace UnrealToolbox.Tests
 		ToolNoticeService CreateService(Func<string, ToolNotice, Task<bool>>? showNoticeAsync = null)
 		{
 			return new ToolNoticeService(_catalog, new[] { _source },
-				new JsonConfig<ToolNoticeSettings>(new FileReference(Path.Combine(_directory, "ToolNotices.json"))),
+				CreateSettings(),
 				showNoticeAsync ?? ((_, notice) => { _displayed.Add(notice); return Task.FromResult(true); }),
 				NullLogger<ToolNoticeService>.Instance, _clock);
 		}
 
-		FakeItem AddTool(string id = "installed", bool installed = true, ToolSourceInfo? source = null)
+		JsonConfig<ToolNoticeSettings> CreateSettings()
+		{
+			return new JsonConfig<ToolNoticeSettings>(new FileReference(Path.Combine(_directory, "ToolNotices.json")));
+		}
+
+		static void StartNativeNotifications(ToolboxNotificationManager manager, ToolNoticePresentationTests.FakeToastPlatform native)
+		{
+			ToolNoticePresentationTests.FakeNotificationManager platform = new ToolNoticePresentationTests.FakeNotificationManager();
+			platform.DisplayCompletion.SetResult();
+			Assert.True(manager.Start(true, () => platform, () => new ActionableNotificationBackend(native,
+				manager.HandleActionableNotificationActivation, manager.HandleNativeToolNoticeFailure, NullLogger<ToolboxNotificationManager>.Instance)));
+		}
+
+		FakeItem AddTool(string id = "installed", bool installed = true, ToolSourceInfo? source = null, string? name = null)
 		{
 			FakeItem item = new FakeItem
 			{
 				Id = new ToolId(id),
 				Source = source ?? s_source,
+				DisplayName = name,
 				Current = installed ? new CurrentToolDeploymentInfo(ToolDeploymentId.Parse("000000000000000000000001"), "1.0", null, new ToolConfig()) : null
 			};
 			_catalog.ToolItems.Add(item);
@@ -192,6 +207,460 @@ namespace UnrealToolbox.Tests
 			_clock.Advance(TimeSpan.FromSeconds(34));
 			await service.RefreshDueAsync(CancellationToken.None);
 			Assert.Equal(2, attempts);
+		}
+
+		[Fact]
+		public async Task FailureBeforeTheDisplayTaskCompletesCannotAcknowledgeTheNotice()
+		{
+			FakeItem item = AddTool();
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			int attempts = 0;
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(_, _, _, failed) =>
+				{
+					if (++attempts == 1)
+					{
+						failed();
+					}
+					return Task.FromResult(true);
+				}, _ => { }, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Empty(settings.Current.DisplayedNotices);
+			Assert.Equal(s_notice, service.GetNotice(item));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(1, attempts);
+			Assert.Equal(1, _source.Requests);
+			_clock.Advance(TimeSpan.FromSeconds(34));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, attempts);
+			Assert.Equal(s_notice, Assert.Single(settings.Current.DisplayedNotices).Value);
+		}
+
+		[Fact]
+		public async Task NativeFailureAfterSubmissionRetriesOnlyItsOwnAcknowledgement()
+		{
+			AddTool("first");
+			AddTool("second");
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+			StartNativeNotifications(manager, native);
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				manager.ShowToolNoticeAsync, manager.InvalidateToolNotice, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, settings.Current.DisplayedNotices.Count);
+			ActionableToast failed = native.Shown.Single(toast => toast.Notification.Title == "first: Maintenance");
+			native.Fail(failed);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Single(native.Shown.Where(toast => toast.Notification.Title == "first: Maintenance"));
+			Assert.Equal(1, _source.Requests);
+			Assert.Single(settings.Current.DisplayedNotices);
+			_clock.Advance(TimeSpan.FromSeconds(34));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, native.Shown.Count(toast => toast.Notification.Title == "first: Maintenance"));
+			Assert.Single(native.Shown.Where(toast => toast.Notification.Title == "second: Maintenance"));
+			Assert.Equal(2, settings.Current.DisplayedNotices.Count);
+		}
+
+		[Fact]
+		public async Task RepeatedNativeDisplayFailuresRespectThePollDelay()
+		{
+			FakeItem item = AddTool();
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform { FailsDuringShow = true };
+			StartNativeNotifications(manager, native);
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				manager.ShowToolNoticeAsync, manager.InvalidateToolNotice, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			for (int attempt = 0; attempt < 3; attempt++)
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+			}
+			_clock.Advance(TimeSpan.FromSeconds(26));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(1, _source.Requests);
+			Assert.Single(native.Shown);
+			Assert.Empty(settings.Current.DisplayedNotices);
+			Assert.Equal(s_notice, service.GetNotice(item));
+			_clock.Advance(TimeSpan.FromSeconds(8));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, _source.Requests);
+			Assert.Equal(2, native.Shown.Count);
+			Assert.Empty(settings.Current.DisplayedNotices);
+		}
+
+		[Fact]
+		public async Task QueuedNativeFailureIsPersistedWhenItsSourceIsUnavailable()
+		{
+			FakeItem first = AddTool("first");
+			AddTool("second");
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+			StartNativeNotifications(manager, native);
+			await using (ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, CreateSettings(), manager, NullLogger<ToolNoticeService>.Instance))
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+				native.Fail(native.Shown.Single(toast => toast.Notification.Title == "first: Maintenance"));
+				_source.ReadAsync = _ => Task.FromResult<IReadOnlyDictionary<ToolId, ToolNotice>?>(null);
+				_source.RaiseChanged();
+				await service.RefreshDueAsync(CancellationToken.None);
+				Assert.Equal(2, _source.Requests);
+				JsonConfig<ToolNoticeSettings> persisted = CreateSettings();
+				persisted.LoadSettings(throwOnError: true);
+				Assert.Equal($"{s_source.Kind}:{s_source.Detail}:second", Assert.Single(persisted.Current.DisplayedNotices).Key);
+				Assert.Equal(s_notice, service.GetNotice(first));
+			}
+			_source.ReadAsync = null;
+			await using ToolNoticeService restarted = new ToolNoticeService(_catalog, new[] { _source }, CreateSettings(), manager, NullLogger<ToolNoticeService>.Instance);
+			await restarted.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, native.Shown.Count(toast => toast.Notification.Title == "first: Maintenance"));
+			Assert.Single(native.Shown.Where(toast => toast.Notification.Title == "second: Maintenance"));
+		}
+
+		[Fact]
+		public async Task FailedReplacementDoesNotRetainThePreviousNoticeAcknowledgement()
+		{
+			FakeItem first = AddTool("first");
+			AddTool("second");
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+			StartNativeNotifications(manager, native);
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				manager.ShowToolNoticeAsync, manager.InvalidateToolNotice, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, settings.Current.DisplayedNotices.Count);
+
+			ToolNotice replacement = s_notice with { Title = "Replacement", Body = "Updated maintenance." };
+			_source.Notices[first.Id] = replacement;
+			_source.RaiseChanged();
+			native.FailsDuringShow = true;
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal($"{s_source.Kind}:{s_source.Detail}:second", Assert.Single(settings.Current.DisplayedNotices).Key);
+			Assert.Equal(replacement, service.GetNotice(first));
+
+			native.FailsDuringShow = false;
+			_source.Notices[first.Id] = s_notice;
+			_source.RaiseChanged();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, native.Shown.Count(toast => toast.Notification.Title == "first: Maintenance"));
+			Assert.Single(native.Shown.Where(toast => toast.Notification.Title == "first: Replacement"));
+			Assert.Single(native.Shown.Where(toast => toast.Notification.Title == "second: Maintenance"));
+			Assert.Equal(2, settings.Current.DisplayedNotices.Count);
+			Assert.Equal(s_notice, settings.Current.DisplayedNotices[$"{s_source.Kind}:{s_source.Detail}:first"]);
+		}
+
+		[Fact]
+		public async Task AnOlderFailureCannotOverwriteTheFailureOfItsReplacement()
+		{
+			FakeItem first = AddTool("first");
+			AddTool("second");
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			ToolNotice replacement = s_notice with { Body = "Updated maintenance." };
+			Action? originalFailure = null;
+			Action? replacementFailure = null;
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(_, name, notice, failed) =>
+				{
+					if (name == "first")
+					{
+						if (notice == s_notice)
+						{
+							originalFailure = failed;
+						}
+						else
+						{
+							replacementFailure = failed;
+						}
+					}
+					return Task.FromResult(true);
+				}, _ => { }, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			_source.Notices[first.Id] = replacement;
+			_source.RaiseChanged();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.IsType<Action>(replacementFailure)();
+			Assert.IsType<Action>(originalFailure)();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, _source.Requests);
+			Assert.Equal($"{s_source.Kind}:{s_source.Detail}:second", Assert.Single(settings.Current.DisplayedNotices).Key);
+			_clock.Advance(TimeSpan.FromSeconds(34));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(replacement, settings.Current.DisplayedNotices[$"{s_source.Kind}:{s_source.Detail}:first"]);
+			Assert.Equal(2, settings.Current.DisplayedNotices.Count);
+		}
+
+		[Fact]
+		public async Task FailureForAnOldNoticeCannotRemoveItsReplacementAcknowledgement()
+		{
+			FakeItem item = AddTool();
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			Action? oldFailure = null;
+			int attempts = 0;
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(_, _, _, failed) =>
+				{
+					if (++attempts == 1)
+					{
+						oldFailure = failed;
+					}
+					return Task.FromResult(true);
+				}, _ => { }, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			ToolNotice replacement = s_notice with { Body = "The maintenance is complete." };
+			_source.Notices[item.Id] = replacement;
+			_source.RaiseChanged();
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.IsType<Action>(oldFailure)();
+			_clock.Advance(TimeSpan.FromSeconds(34));
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.Equal(2, attempts);
+			Assert.Equal(replacement, Assert.Single(settings.Current.DisplayedNotices).Value);
+		}
+
+		[Fact]
+		public async Task CollidingDisplayNamesKeepSeparateNativeRoutesAndClearTheCorrectTool()
+		{
+			FakeItem first = AddTool("first", name: "Shared tool");
+			FakeItem second = AddTool("second", name: "Shared tool");
+			ToolNotice secondNotice = s_notice with { Body = "Second tool notice" };
+			_source.Notices[second.Id] = secondNotice;
+			int activations = 0;
+			await using (ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance))
+			{
+				ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+				StartNativeNotifications(manager, native);
+				TaskCompletionSource<ToolNotice> clicked = new TaskCompletionSource<ToolNotice>(TaskCreationOptions.RunContinuationsAsynchronously);
+				manager.OnToolNoticeActivated += (_, notice) =>
+				{
+					Interlocked.Increment(ref activations);
+					clicked.TrySetResult(notice);
+				};
+				await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, CreateSettings(), manager, NullLogger<ToolNoticeService>.Instance);
+				await service.RefreshDueAsync(CancellationToken.None);
+				Assert.Equal(2, native.Shown.Count);
+				Assert.Empty(native.Removed);
+				_source.Notices.Remove(first.Id);
+				_source.RaiseChanged();
+				await service.RefreshDueAsync(CancellationToken.None);
+				await native.RemovalCompleted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				ActionableToast stale = Assert.Single(native.Removed);
+				ActionableToast current = native.Shown.Single(toast => !ReferenceEquals(toast, stale));
+				native.Activate(stale.BodyArgument);
+				native.Activate(current.BodyArgument);
+				await manager.WaitForActionableNotificationOperationsAsync().WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.Same(secondNotice, await clicked.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+				Assert.Equal(1, Volatile.Read(ref activations));
+			}
+			Assert.Equal(1, Volatile.Read(ref activations));
+		}
+
+		[Fact]
+		public async Task UninstallAndServiceShutdownRetireOnlyTheirOwnedNativeNotices()
+		{
+			FakeItem first = AddTool("first");
+			FakeItem second = AddTool("second");
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+			StartNativeNotifications(manager, native);
+			Assert.True(await manager.ShowActionableNotificationAsync("unrelated", "Unrelated", "Other owner", Array.Empty<ToolboxNotificationAction>(), _ => Task.CompletedTask));
+			ActionableToast unrelated = Assert.Single(native.Shown);
+			TaskCompletionSource firstRemoved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource secondRemoved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			native.RemovedNotification += toast =>
+			{
+				if (toast.Notification.Title == "first: Maintenance")
+				{
+					firstRemoved.TrySetResult();
+				}
+				else if (toast.Notification.Title == "second: Maintenance")
+				{
+					secondRemoved.TrySetResult();
+				}
+			};
+			await using (ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, CreateSettings(), manager, NullLogger<ToolNoticeService>.Instance))
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+				first.Current = null;
+				_catalog.RaiseChanged();
+				await firstRemoved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.Null(service.GetNotice(first));
+				Assert.Equal(s_notice, service.GetNotice(second));
+				Assert.Single(native.Removed);
+			}
+			await secondRemoved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(2, native.Removed.Count);
+			Assert.DoesNotContain(unrelated, native.Removed);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UninstallAndClearRetireLegacyToolNoticeRoutes(bool uninstall)
+		{
+			FakeItem first = AddTool("first", name: "Shared tool");
+			FakeItem second = AddTool("second", name: "Shared tool");
+			ToolNotice secondNotice = s_notice with { Body = "Second tool notice" };
+			_source.Notices[second.Id] = secondNotice;
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeNotificationManager platform = new ToolNoticePresentationTests.FakeNotificationManager();
+			platform.DisplayCompletion.SetResult();
+			Assert.True(manager.Start(true, () => platform, () => null));
+			List<ToolNotice> opened = new List<ToolNotice>();
+			manager.OnToolNoticeActivated += (_, notice) => opened.Add(notice);
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				manager.ShowToolNoticeAsync, manager.InvalidateToolNotice, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Notification[] shown = platform.Shown.ToArray();
+			Assert.Equal(2, shown.Length);
+			if (uninstall)
+			{
+				first.Current = null;
+				_catalog.RaiseChanged();
+			}
+			else
+			{
+				_source.Notices.Remove(first.Id);
+				_source.RaiseChanged();
+			}
+			await service.RefreshDueAsync(CancellationToken.None);
+			await manager.WaitForActionableNotificationOperationsAsync().WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Same(shown[0], Assert.Single(platform.Hidden));
+			Assert.Equal(uninstall ? 2 : 1, settings.Current.DisplayedNotices.Count);
+			platform.Activate(shown[0], ToolboxNotificationManager.ActionableOpenActionId);
+			Assert.Empty(opened);
+			platform.Activate(shown[1], ToolboxNotificationManager.ActionableOpenActionId);
+			Assert.Same(secondNotice, Assert.Single(opened));
+		}
+
+		[Fact]
+		public async Task UninstallDuringDisplayCannotRetainANativeRouteOrAcknowledgeTheNotice()
+		{
+			FakeItem item = AddTool();
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			List<string> invalidated = new List<string>();
+			HashSet<string> activeRoutes = new HashSet<string>(StringComparer.Ordinal);
+			await using ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(key, _, _, _) =>
+				{
+					item.Current = null;
+					_catalog.RaiseChanged();
+					activeRoutes.Add(key);
+					return Task.FromResult(true);
+				}, key => { invalidated.Add(key); activeRoutes.Remove(key); }, NullLogger<ToolNoticeService>.Instance, _clock);
+			await service.RefreshDueAsync(CancellationToken.None);
+			Assert.NotEmpty(invalidated);
+			Assert.All(invalidated, key => Assert.Equal($"{s_source.Kind}:{s_source.Detail}:{item.Id}", key));
+			Assert.Empty(activeRoutes);
+			Assert.Empty(settings.Current.DisplayedNotices);
+			Assert.Null(service.GetNotice(item));
+		}
+
+		[Fact]
+		public async Task QueuedFailureIsPersistedWhenTheServiceShutsDown()
+		{
+			AddTool();
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			Action? failure = null;
+			await using (ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(_, _, _, failed) =>
+				{
+					failure = failed;
+					return Task.FromResult(true);
+				}, _ => { }, NullLogger<ToolNoticeService>.Instance, _clock))
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+				Assert.IsType<Action>(failure)();
+				Assert.Single(settings.Current.DisplayedNotices);
+			}
+			JsonConfig<ToolNoticeSettings> persisted = CreateSettings();
+			persisted.LoadSettings(throwOnError: true);
+			Assert.Empty(persisted.Current.DisplayedNotices);
+		}
+
+		[Fact]
+		public async Task DisplayFailureDuringShutdownRetirementIsPersisted()
+		{
+			AddTool();
+			JsonConfig<ToolNoticeSettings> settings = CreateSettings();
+			Action? failure = null;
+			await using (ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, settings,
+				(_, _, _, failed) =>
+				{
+					failure = failed;
+					return Task.FromResult(true);
+				}, _ => Assert.IsType<Action>(failure)(), NullLogger<ToolNoticeService>.Instance, _clock))
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+				Assert.Single(settings.Current.DisplayedNotices);
+			}
+			JsonConfig<ToolNoticeSettings> persisted = CreateSettings();
+			persisted.LoadSettings(throwOnError: true);
+			Assert.Empty(persisted.Current.DisplayedNotices);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PendingNativeDisplayFailureIsPersistedBeforeShutdownFinishes(bool pauseBeforeBackendDelivery)
+		{
+			AddTool("first");
+			AddTool("second");
+			await using ToolboxNotificationManager manager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+			ToolNoticePresentationTests.FakeToastPlatform native = new ToolNoticePresentationTests.FakeToastPlatform();
+			StartNativeNotifications(manager, native);
+			TaskCompletionSource failurePaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource allowFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			ToolNoticeService service = new ToolNoticeService(_catalog, new[] { _source }, CreateSettings(), manager, NullLogger<ToolNoticeService>.Instance);
+			Task? failure = null;
+			Task? shutdown = null;
+			try
+			{
+				await service.RefreshDueAsync(CancellationToken.None);
+				ActionableToast failed = native.Shown.Single(toast => toast.Notification.Title == "first: Maintenance");
+				void PauseFailure(ActionableToast toast)
+				{
+					if (ReferenceEquals(toast, failed))
+					{
+						failurePaused.TrySetResult();
+						allowFailure.Task.GetAwaiter().GetResult();
+					}
+				}
+				if (pauseBeforeBackendDelivery)
+				{
+					native.FailureCaptured += PauseFailure;
+				}
+				else
+				{
+					native.RemovedNotification += PauseFailure;
+				}
+				failure = Task.Run(() => native.Fail(failed));
+				await failurePaused.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				shutdown = service.DisposeAsync().AsTask();
+				await shutdown.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.False(failure.IsCompleted);
+				JsonConfig<ToolNoticeSettings> persisted = CreateSettings();
+				persisted.LoadSettings(throwOnError: true);
+				Assert.Equal($"{s_source.Kind}:{s_source.Detail}:second", Assert.Single(persisted.Current.DisplayedNotices).Key);
+			}
+			finally
+			{
+				allowFailure.TrySetResult();
+				try
+				{
+					if (failure != null)
+					{
+						await failure.WaitAsync(TimeSpan.FromSeconds(10));
+					}
+				}
+				finally
+				{
+					shutdown ??= service.DisposeAsync().AsTask();
+					await shutdown.WaitAsync(TimeSpan.FromSeconds(10));
+				}
+			}
 		}
 
 		[Fact]
@@ -457,7 +926,8 @@ namespace UnrealToolbox.Tests
 		sealed class FakeItem : IToolCatalogItem
 		{
 			public ToolId Id { get; init; }
-			public string Name => Id.ToString();
+			public string? DisplayName { get; init; }
+			public string Name => DisplayName ?? Id.ToString();
 			public string Description => String.Empty;
 			public ToolDeploymentInfo? Latest => Current;
 			public bool IsInstallReady => true;

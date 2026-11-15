@@ -26,6 +26,8 @@ namespace UnrealToolbox
 		event Action<ActionableToast, ActionableToastDismissalReason>? Dismissed;
 		event Action<ActionableToast, Exception>? Failed;
 		void Show(ActionableToast toast);
+		// Stops admission and consumes captured failures without doing native removal work.
+		bool StopFailureNotifications(ActionableToast toast);
 		void Remove(ActionableToast toast);
 	}
 
@@ -39,6 +41,7 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 		readonly Dictionary<Notification, ActionableToast> _toasts = new Dictionary<Notification, ActionableToast>(ReferenceEqualityComparer.Instance);
 		readonly Dictionary<string, (Notification Notification, string ActionId)> _routes = new Dictionary<string, (Notification Notification, string ActionId)>(StringComparer.Ordinal);
+		readonly HashSet<Notification> _pendingFailures = new HashSet<Notification>(ReferenceEqualityComparer.Instance);
 		bool _disposed;
 
 		public ActionableNotificationBackend(IActionableToastPlatform platform, Action<Notification, string> activated, Action<Notification> dismissed, ILogger logger)
@@ -93,6 +96,7 @@ namespace UnrealToolbox
 			catch
 			{
 				RemoveRegistration(toast);
+				TryConsumeFailure(notification);
 				RemoveNativeToast(toast);
 				throw;
 			}
@@ -100,14 +104,26 @@ namespace UnrealToolbox
 
 		public Task HideNotification(Notification notification)
 		{
+			return HideNotification(notification, Task.CompletedTask, out _);
+		}
+
+		internal Task HideNotification(Notification notification, Task displayFinished, out bool displayFailed)
+		{
 			ActionableToast? toast;
+			bool remove;
 			lock (_lockObject)
 			{
 				_toasts.TryGetValue(notification, out toast);
+				remove = toast != null && RemoveRegistration(toast);
+				displayFailed = _pendingFailures.Remove(notification);
 			}
-			if (toast != null && RemoveRegistration(toast))
+			if (toast != null && remove)
 			{
-				_platform.Remove(toast);
+				return Task.Run(async () =>
+				{
+					await displayFinished;
+					RemoveNativeToast(toast);
+				});
 			}
 			return Task.CompletedTask;
 		}
@@ -128,20 +144,40 @@ namespace UnrealToolbox
 		void OnFailed(ActionableToast toast, Exception exception)
 		{
 			_logger.LogWarning(exception, "Windows rejected an actionable notification");
-			if (RemoveRegistration(toast))
+			if (RemoveRegistration(toast, recordFailure: true))
 			{
 				RemoveNativeToast(toast);
-				_dismissed(toast.Notification);
+				try
+				{
+					_dismissed(toast.Notification);
+				}
+				finally
+				{
+					TryConsumeFailure(toast.Notification);
+				}
 			}
 		}
 
-		bool RemoveRegistration(ActionableToast toast)
+		internal bool TryConsumeFailure(Notification notification)
+		{
+			lock (_lockObject)
+			{
+				return _pendingFailures.Remove(notification);
+			}
+		}
+
+		bool RemoveRegistration(ActionableToast toast, bool recordFailure = false)
 		{
 			lock (_lockObject)
 			{
 				if (!_toasts.Remove(toast.Notification))
 				{
 					return false;
+				}
+				bool nativeFailure = _platform.StopFailureNotifications(toast);
+				if (recordFailure || nativeFailure)
+				{
+					_pendingFailures.Add(toast.Notification);
 				}
 				_routes.Remove(toast.BodyArgument);
 				foreach ((string _, string argument) in toast.Actions)
@@ -177,6 +213,7 @@ namespace UnrealToolbox
 				toasts = _toasts.Values.ToArray();
 				_toasts.Clear();
 				_routes.Clear();
+				_pendingFailures.Clear();
 			}
 			_platform.Activated -= OnActivated;
 			_platform.Failed -= OnFailed;
@@ -203,6 +240,7 @@ namespace UnrealToolbox
 		readonly ToastNotifierCompat _notifier = ToastNotificationManagerCompat.CreateToastNotifier();
 		readonly Dictionary<ActionableToast, ToastNotification> _toasts = new Dictionary<ActionableToast, ToastNotification>();
 		readonly Dictionary<ToastNotification, ActionableToast> _contents = new Dictionary<ToastNotification, ActionableToast>();
+		readonly HashSet<ActionableToast> _pendingFailures = new HashSet<ActionableToast>();
 
 		public event Action<string>? Activated;
 		public event Action<ActionableToast, ActionableToastDismissalReason>? Dismissed;
@@ -237,6 +275,18 @@ namespace UnrealToolbox
 			_notifier.Show(toast);
 		}
 
+		public bool StopFailureNotifications(ActionableToast content)
+		{
+			lock (_lockObject)
+			{
+				if (_toasts.TryGetValue(content, out ToastNotification? toast))
+				{
+					_contents.Remove(toast);
+				}
+				return _pendingFailures.Remove(content);
+			}
+		}
+
 		public void Remove(ActionableToast content)
 		{
 			ToastNotification? toast;
@@ -246,6 +296,7 @@ namespace UnrealToolbox
 				{
 					_contents.Remove(toast);
 				}
+				_pendingFailures.Remove(content);
 			}
 			try
 			{
@@ -290,6 +341,11 @@ namespace UnrealToolbox
 			lock (_lockObject)
 			{
 				_contents.TryGetValue(toast, out content);
+				if (content != null)
+				{
+					// Retirement can consume this evidence before the backend callback runs.
+					_pendingFailures.Add(content);
+				}
 			}
 			if (content != null)
 			{
@@ -309,6 +365,7 @@ namespace UnrealToolbox
 				}
 				_toasts.Clear();
 				_contents.Clear();
+				_pendingFailures.Clear();
 			}
 		}
 	}
