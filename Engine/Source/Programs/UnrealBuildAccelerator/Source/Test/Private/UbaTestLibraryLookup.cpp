@@ -13,8 +13,11 @@ UBA_DEFINE_TEST_GROUP(LibraryLookup, 156)
 
 namespace uba
 {
-	static bool TestLibraryLookupRetry(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool failCopy)
+	enum class LibraryFailure { Request, Retrieve, Copy };
+
+	static bool TestLibraryLookupRetry(LoggerWithWriter& logger, const StringBufferBase& testRootDir, LibraryFailure failure)
 	{
+		bool hasLibrary = failure != LibraryFailure::Request;
 		NetworkBackendMemory backend(logger.m_writer);
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, logger.m_writer);
@@ -40,22 +43,27 @@ namespace uba
 		struct TestStorage : StorageImpl
 		{
 			using StorageImpl::StorageImpl;
+			bool failRetrieve = false;
+			bool failCopy = false;
+			u32 retrieves = 0;
 			u32 copies = 0;
 			virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& key, StringKey, const tchar*, FileMappingBuffer*, bool, u64, bool, u32) override
 			{
+				out.casKey = key;
+				if (++retrieves <= 2 && failRetrieve)
+					return false;
 				StringBuffer<> name;
 				if (!GetCasFileName(name, key))
 					return false;
 				FileAccessor file(m_logger, name.data);
 				if (!file.OpenMemoryRead())
 					return false;
-				out.casKey = key;
 				out.size = file.GetSize();
 				return true;
 			}
 			virtual bool CopyOrLink(const CasKey& key, const tchar* destination, u32 attributes, bool compressed, u32 clientId, const FormattingFunc& formatting, bool isTemp, bool allowHardLink) override
 			{
-				if (++copies <= 2)
+				if (++copies <= 2 && failCopy)
 					return false;
 				return StorageImpl::CopyOrLink(key, destination, attributes, compressed, clientId, formatting, isTemp, allowHardLink);
 			}
@@ -63,9 +71,11 @@ namespace uba
 		StorageCreateInfo storageInfo(root.data, logger.m_writer, client);
 		storageInfo.storeCompressed = false;
 		TestStorage storage(storageInfo);
+		storage.failRetrieve = failure == LibraryFailure::Retrieve;
+		storage.failCopy = failure == LibraryFailure::Copy;
 		CHECK_TRUE(storage.LoadCasTable(false));
 		const u8 contents[] = { 'l', 'i', 'b' };
-		if (failCopy)
+		if (hasLibrary)
 		{
 			sourceName.Append(root).EnsureEndsWithSlash().Append(TCV("source-library.so"));
 			FileAccessor source(logger, sourceName.data);
@@ -82,9 +92,9 @@ namespace uba
 		startInfo.application = GetSystemApplication();
 		startInfo.workingDir = root.data;
 
-		for (u32 attempt = 0; attempt != (failCopy ? 5u : 4u); ++attempt)
+		for (u32 attempt = 0; attempt != (hasLibrary ? 5u : 4u); ++attempt)
 		{
-			if (attempt == (failCopy ? 0u : 2u))
+			if (attempt == (hasLibrary ? 0u : 2u))
 				CHECK_TRUE(client.Connect(backend, TC("127.0.0.1"), 1234));
 			if (attempt == 4)
 				startInfo.workingDir = testRootDir.data; // New name lookup, same staged binary.
@@ -97,17 +107,23 @@ namespace uba
 			BinaryReader reader(request.GetData(), 0, request.GetPosition());
 			StackBinaryWriter<4096> response;
 			CHECK_TRUE(process.HandleGetFullFileName(reader, response));
+			if (storage.failRetrieve && attempt < 2)
+				CHECK_TRUE(storage.copies == 0);
 			CHECK_TRUE(process.HasFailedMessage() == (attempt < 2));
-			u32 expectedRequests = failCopy ? Min(attempt + 1, 3u) : u32(attempt >= 2);
+			u32 expectedRequests = hasLibrary ? Min(attempt + 1, 3u) : u32(attempt >= 2);
 			if (attempt == 4)
 				++expectedRequests;
 			CHECK_TRUE(requests == expectedRequests);
 			BinaryReader result(response.GetData(), 0, response.GetPosition());
 			TString fileName = result.ReadString();
-			if (failCopy)
+			if (hasLibrary)
 			{
-				CHECK_TRUE(storage.copies == (attempt < 3 ? attempt + 1 : 3));
-				CHECK_TRUE(FileExists(logger, fileName.c_str()) == (attempt >= 2));
+				CHECK_TRUE(storage.retrieves == expectedRequests);
+				CHECK_TRUE(storage.copies == (storage.failCopy ? Min(attempt + 1, 3u) : u32(attempt >= 2)));
+				if (storage.failRetrieve && attempt < 2)
+					CHECK_TRUE(fileName.empty());
+				else
+					CHECK_TRUE(FileExists(logger, fileName.c_str()) == (attempt >= 2));
 				if (attempt >= 2)
 				{
 					FileAccessor file(logger, fileName.c_str());
@@ -140,7 +156,7 @@ namespace uba
 			BinaryReader reader(request.GetData(), 0, request.GetPosition());
 			StackBinaryWriter<4096> response;
 			CHECK_TRUE(process.HandleGetFullFileName(reader, response));
-			CHECK_TRUE(!process.HasFailedMessage() && requests == (failCopy ? 4u : 1u));
+			CHECK_TRUE(!process.HasFailedMessage() && requests == (hasLibrary ? 4u : 1u));
 			BinaryReader result(response.GetData(), 0, response.GetPosition());
 			CHECK_TRUE(result.ReadString() == backedName.data);
 			CHECK_TRUE(result.ReadString() == writtenName.data);
@@ -153,12 +169,17 @@ namespace uba
 
 	UBA_TEST(LibraryLookup, RetryFailedRequest)
 	{
-		return TestLibraryLookupRetry(logger, testRootDir, false);
+		return TestLibraryLookupRetry(logger, testRootDir, LibraryFailure::Request);
 	}
 
 	UBA_TEST(LibraryLookup, RetryFailedCopy)
 	{
-		return TestLibraryLookupRetry(logger, testRootDir, true);
+		return TestLibraryLookupRetry(logger, testRootDir, LibraryFailure::Copy);
+	}
+
+	UBA_TEST(LibraryLookup, RetryFailedRetrieve)
+	{
+		return TestLibraryLookupRetry(logger, testRootDir, LibraryFailure::Retrieve);
 	}
 
 	UBA_TEST(LibraryLookup, RetryFailedDirectory)

@@ -334,7 +334,7 @@ namespace uba
 		CasKey newKey;
 		u64 fileSize;
 		if (!RetrieveCasFile(newKey, fileSize, casKey, {}, outVirtual.data, storeUncompressed))
-			UBA_ASSERTF(false, TC("Casfile not found for %s using %s"), outVirtual.data, CasKeyString(casKey).str);
+			return m_logger.Error(TC("Casfile not found for %s using %s"), outVirtual.data, CasKeyString(casKey).str);
 		StringBuffer<> destFile;
 		if (isAbsolute || fileName.Contains(TC(".."))) // This is not beautiful, but we need to keep some dlls in the sub folder (for cl.exe etc)
 			destFile.AppendFileName(fileName.data);
