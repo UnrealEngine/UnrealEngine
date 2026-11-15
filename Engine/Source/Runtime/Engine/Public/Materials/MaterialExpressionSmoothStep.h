@@ -16,14 +16,14 @@ class UMaterialExpressionSmoothStep : public UMaterialExpression
 
 public:
 
+	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstValue' if not specified"))
+	FExpressionInput Value;
+
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstMin' if not specified"))
 	FExpressionInput Min;
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstMax' if not specified"))
 	FExpressionInput Max;
-
-	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstValue' if not specified"))
-	FExpressionInput Value;
 
 	/** only used if Min is not hooked up */
 	UPROPERTY(EditAnywhere, Category = MaterialExpressionSmoothStep, meta = (OverridingInputProperty = "Min"))
