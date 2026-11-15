@@ -950,7 +950,7 @@ namespace uba
 			bool writeSuccess = true;
 			auto writeFiles = MakeGuard([&]()
 				{
-					if (!cancelled && (m_startInfo.writeOutputFilesOnFail || rules.IsExitCodeSuccess(exitCode)))
+					if (!cancelled && (m_startInfo.writeOutputFilesOnFail || (!HasFailedMessage() && rules.IsExitCodeSuccess(exitCode))))
 					{
 						if (!m_parentProcess)
 						{
@@ -964,8 +964,12 @@ namespace uba
 					}
 				});
 
-			if (rules.ShouldWriteFilesBeforeWaitOnExit())
+			bool writeBeforeWait = !cancelled && rules.ShouldWriteFilesBeforeWaitOnExit();
+			if (writeBeforeWait)
+			{
+				WaitForChildrenExit();
 				writeFiles.Execute();
+			}
 
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
@@ -976,7 +980,8 @@ namespace uba
 
 			// For some reason a parent can exit before a child. I've seen it happen on ClangEditor win64 and also with some experimental features enabled on msvc
 			// We need to wait also because we need all written files to be added in shared file system
-			WaitForChildrenExit();
+			if (!writeBeforeWait)
+				WaitForChildrenExit();
 
 			#if PLATFORM_WINDOWS
 			stdPipes.Stop();
@@ -2032,6 +2037,12 @@ namespace uba
 
 		// Transfer child times and clear
 		WaitForChildrenExit();
+		if (HasFailedMessage())
+		{
+			writer.WriteBool(false);
+			writer.WriteBool(true);
+			return true;
+		}
 
 		#if PLATFORM_WINDOWS
 		// Keep readers active while waiting for children, then finish all output
@@ -3613,6 +3624,8 @@ namespace uba
 				UBA_SHIPPING_ASSERTF(false, TC("Have to hard exit, this might crash the build if not"));
 				#endif
 			}
+			if (childProcess.HasFailedMessage())
+				CallSession(childProcess.m_firstMessageError, false);
 		}
 	}
 
