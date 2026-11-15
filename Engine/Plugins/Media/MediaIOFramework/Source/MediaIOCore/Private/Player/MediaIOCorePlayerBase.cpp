@@ -1300,6 +1300,9 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 		return false;
 	}
 
+	// From here on, every render either counts a shown frame or found none, so the shown count is a measurement.
+	JITRSamples->StartCounting_RenderThread();
+
 	// Pick a sample to render
 	FFrameInfo FrameInformation;
 	FrameInformation.RequestedTimecode = JITRProxySample->GetTimecode().Get(FTimecode());
@@ -1315,6 +1318,8 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 	}
 
 	LogBookmark(TEXT("JITR out"), SourceSample.ToSharedRef());
+
+	JITRSamples->CountPickedSample_RenderThread(SourceSample.ToSharedRef());
 
 	// Update proxy sample configuration
 	JITRProxySample->CopyConfiguration(SourceSample);
@@ -1594,6 +1599,63 @@ bool FMediaIOCorePlayerBase::FJITRMediaTextureSamples::PeekVideoSampleTime(FMedi
 void FMediaIOCorePlayerBase::FJITRMediaTextureSamples::FlushSamples()
 {
 	ProxySample.Reset();
+	bIsShownSampleTimeReset = true;
+}
+
+uint32 FMediaIOCorePlayerBase::FJITRMediaTextureSamples::GetNumDroppedVideoSamples(bool bInClearToZero)
+{
+	return bInClearToZero ? NumDroppedFrames.exchange(0) : NumDroppedFrames.load();
+}
+
+TOptional<uint32> FMediaIOCorePlayerBase::FJITRMediaTextureSamples::GetNumShownVideoFrames() const
+{
+	// Unset until the base class's just-in-time render ran: a player that renders just in time with its own code never
+	// counts, and the media player then counts its samples as before.
+	return bIsCountingFrames.load() ? TOptional<uint32>(NumShownFrames.load()) : TOptional<uint32>();
+}
+
+void FMediaIOCorePlayerBase::FJITRMediaTextureSamples::StartCounting_RenderThread()
+{
+	bIsCountingFrames = true;
+}
+
+void FMediaIOCorePlayerBase::FJITRMediaTextureSamples::CountPickedSample_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& InPickedSample)
+{
+	if (bIsShownSampleTimeReset.exchange(false))
+	{
+		LastShownSampleTime = FTimespan::MinValue();
+		LastShownSample.Reset();
+	}
+
+	const FTimespan PickedTime = InPickedSample->GetTime().Time;
+	const FTimespan FrameDuration = InPickedSample->GetDuration();
+	const bool bIsFirstFrame = (LastShownSampleTime == FTimespan::MinValue());
+
+	// Timecode evaluation can give distinct captured frames the same time, so a different sample with the same time is new
+	// too. A frame clearly older than the last one shown is a discontinuity, ex: the source restarted or its timecode went
+	// back, and counting starts again from it. Anything else is the last frame picked again.
+	const FTimespan HalfFrame = FrameDuration / 2;
+	const bool bIsNewer = PickedTime > LastShownSampleTime || (PickedTime == LastShownSampleTime && LastShownSample.Pin() != InPickedSample);
+	const bool bIsDiscontinuity = !bIsFirstFrame && PickedTime < LastShownSampleTime - HalfFrame;
+	if (!bIsFirstFrame && !bIsNewer && !bIsDiscontinuity)
+	{
+		return;
+	}
+
+	// Frames the time skips were never shown, whether they were passed over or evicted from the buffer before any pick. A
+	// gap of more than a second is a discontinuity too, ex: the source's timecode jumped, rather than a second of losses.
+	if (!bIsFirstFrame && !bIsDiscontinuity && FrameDuration > FTimespan::Zero())
+	{
+		const double GapSeconds = (PickedTime - LastShownSampleTime).GetTotalSeconds();
+		if (GapSeconds <= 1.0)
+		{
+			NumDroppedFrames += static_cast<uint32>(FMath::Max<int64>(FMath::RoundToInt64(GapSeconds / FrameDuration.GetTotalSeconds()) - 1, 0));
+		}
+	}
+
+	++NumShownFrames;
+	LastShownSampleTime = PickedTime;
+	LastShownSample = InPickedSample;
 }
 
 

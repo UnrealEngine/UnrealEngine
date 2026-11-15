@@ -22,6 +22,8 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/FrameRate.h"
 
+#include <atomic>
+
 #define UE_API MEDIAIOCORE_API
 
 class FMediaIOCoreAudioSampleBase;
@@ -439,11 +441,52 @@ private:
 		virtual bool FetchVideo(TRange<FTimespan> TimeRange, TSharedPtr<IMediaTextureSample>& OutSample) override;
 		virtual bool PeekVideoSampleTime(FMediaTimeStamp& TimeStamp) override;
 		virtual void FlushSamples() override;
+		/** The newer captured frames just-in-time rendering passed over, see CountPickedSample_RenderThread. */
+		virtual uint32 GetNumDroppedVideoSamples(bool bInClearToZero) override;
+		/** The captured frames just-in-time rendering showed, see CountPickedSample_RenderThread. Unset until StartCounting_RenderThread. */
+		virtual TOptional<uint32> GetNumShownVideoFrames() const override;
 		//~ End IMediaSamples interface
+
+		/**
+		 * Counts the captured frame just-in-time rendering picked: shown if it is a new frame, and the frames its time skips
+		 * since the last one shown as dropped, whether they were passed over or never kept. The proxy samples are
+		 * placeholders, so the media player counts delivered frames from these counts instead.
+		 *
+		 * @param InPickedSample The captured frame picked to render. The skipped frames are counted in its duration.
+		 */
+		void CountPickedSample_RenderThread(const TSharedRef<FMediaIOCoreTextureSampleBase>& InPickedSample);
+
+		/**
+		 * Makes the shown count a measurement: called by the base class's just-in-time render, which counts every frame it
+		 * shows. Until then, ex: for a player whose just-in-time render does not use it, GetNumShownVideoFrames is unset.
+		 */
+		void StartCounting_RenderThread();
 
 	public:
 		// JITR sample
 		TSharedPtr<FMediaIOCoreTextureSampleBase> ProxySample;
+
+	private:
+		/** Captured frames shown, cumulative. Written on the render thread. */
+		std::atomic<uint32> NumShownFrames = 0;
+
+		/** Newer captured frames passed over, cumulative. Written on the render thread. */
+		std::atomic<uint32> NumDroppedFrames = 0;
+
+		/** Time of the last captured frame shown, or MinValue before the first one. Render thread only. */
+		FTimespan LastShownSampleTime = FTimespan::MinValue();
+
+		/**
+		 * The last captured frame shown, to tell frames with the same time apart. Weak, so a pooled sample reused for a newer
+		 * frame is not taken for it. Render thread only.
+		 */
+		TWeakPtr<FMediaIOCoreTextureSampleBase> LastShownSample;
+
+		/** Whether StartCounting_RenderThread was called. */
+		std::atomic<bool> bIsCountingFrames = false;
+
+		/** Whether FlushSamples was called since the last pick, so the next frame starts the counting again. */
+		std::atomic<bool> bIsShownSampleTimeReset = false;
 	};
 
 	/** Is Just-In-Time Rendering enabled */
