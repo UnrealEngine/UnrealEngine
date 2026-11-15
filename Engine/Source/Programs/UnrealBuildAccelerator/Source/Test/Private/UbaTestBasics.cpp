@@ -109,6 +109,25 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Basic, BinaryStringCapacity)
+	{
+		for (const tchar* expected : { TC(""), TC("a"), TC("abc"), TC("\u00e4\u4e00") })
+		{
+			StackBinaryWriter<64> writer;
+			writer.WriteString(expected);
+			writer.WriteByte(0xa5);
+			u64 length = TStrlen(expected);
+			tchar buffer[16] = {};
+			buffer[length] = buffer[length + 1] = 0x7f;
+			BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+			CHECK_TRUE(reader.ReadString(buffer, length + 1) == length);
+			CHECK_TRUE(memcmp(buffer, expected, (length + 1) * sizeof(tchar)) == 0);
+			CHECK_TRUE(buffer[length + 1] == 0x7f);
+			CHECK_TRUE(reader.ReadByte() == 0xa5 && reader.GetLeft() == 0);
+		}
+		return true;
+	}
+
 	UBA_TEST(Basic, Time)
 	{
 #if 0
