@@ -273,6 +273,40 @@ TEST_CLASS_WITH_FLAGS(FCompositeDepthProcessingTests, "Composite.UnitTests.Depth
 		ASSERT_THAT(AreEqual(MeshOutput, GetBoundTexture()));
 	}
 
+	TEST_METHOD(ResetDoesNotReassignAnOutputReferencedByFrameWork)
+	{
+		AddMaterialPass();
+		FCompositeTraversalContext Context;
+		FSceneRenderingBulkObjectAllocator Allocator;
+		Mesh->AddPreprocessingPasses(Context, Allocator);
+		UTexture* PreviousOutput = GetBoundTexture();
+		ASSERT_THAT(IsNotNull(PreviousOutput));
+		ASSERT_THAT(IsTrue(PreviousOutput != Source));
+		const UE::CompositeCore::ResourceId PreviousOutputId = Context.PreprocessingPasses.begin()->Value[0]->GetDeclaredPrimaryOutputOverride().GetValue();
+		Mesh->ResetDepthProcessing();
+		ASSERT_THAT(AreEqual(static_cast<UTexture*>(Source), GetBoundTexture()));
+
+		ACompositeDepthMeshActor& OtherActor = Spawner->SpawnActor<ACompositeDepthMeshActor>();
+		UCompositeDepthMeshComponent* Other = OtherActor.FindComponentByClass<UCompositeDepthMeshComponent>();
+		Other->SetDepthTexture(Source);
+		UCompositePassMaterial* OtherPass = NewObject<UCompositePassMaterial>(Other);
+		OtherPass->PostProcessMaterial = UMaterial::GetDefaultMaterial(MD_PostProcess);
+		Other->DepthPasses.Add(OtherPass);
+		FCompositeTraversalContext OtherContext;
+		Other->AddPreprocessingPasses(OtherContext, Allocator);
+		UMaterialInstanceDynamic* OtherMaterial = Cast<UMaterialInstanceDynamic>(Other->GetMaterial(0));
+		ASSERT_THAT(IsNotNull(OtherMaterial));
+		UTexture* OtherOutput = nullptr;
+		OtherMaterial->GetTextureParameterValue(FMaterialParameterInfo(TEXT("CompositeDepthTexture")), OtherOutput);
+		ASSERT_THAT(IsNotNull(OtherOutput));
+		ASSERT_THAT(IsTrue(OtherOutput != Source));
+		ASSERT_THAT(IsFalse(OtherContext.PreprocessingPasses.IsEmpty()));
+		ASSERT_THAT(IsTrue(PreviousOutput != OtherOutput));
+		ASSERT_THAT(AreEqual(PreviousOutput,
+			Context.GetExternalTextures()[static_cast<uint32>(PreviousOutputId) - static_cast<uint32>(UE::CompositeCore::ResourceId::ExternalRangeStart)].Texture.Get()));
+		Other->ResetDepthProcessing();
+	}
+
 	TEST_METHOD(DisabledOrRemovedPassesRestoreTheOriginalSource)
 	{
 		UCompositePassMaterial* Pass = AddMaterialPass();

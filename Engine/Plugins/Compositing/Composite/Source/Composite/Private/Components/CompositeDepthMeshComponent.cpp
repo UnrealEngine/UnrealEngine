@@ -5,12 +5,12 @@
 #include "CompositeMediaProfileSource.h"
 #include "CompositeModule.h"
 #include "CompositeActor.h"
-#include "CompositeRenderTargetPool.h"
 #include "CompositeWorldSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "HDRHelper.h"
 #include "Materials/Material.h"
@@ -19,6 +19,8 @@
 #include "Passes/CompositePassMaterial.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #if WITH_EDITOR
@@ -188,7 +190,7 @@ void UCompositeDepthMeshComponent::GetActiveMediaProfileTextures(TArray<UTexture
 void UCompositeDepthMeshComponent::BeginDestroy()
 {
 	UE::Composite::MediaProfileSource::TryClose(this);
-	FCompositeRenderTargetPool::Get().ReleaseTarget(ProcessedDepthTexture);
+	ProcessedDepthTexture = nullptr;
 
 	Super::BeginDestroy();
 }
@@ -302,11 +304,8 @@ void UCompositeDepthMeshComponent::ResetDepthProcessing(const ACompositeActor* I
 
 	if (ProcessedDepthTexture)
 	{
-		// Unbind before returning the resource to the pool, where another consumer may reuse it.
-		TObjectPtr<UTextureRenderTarget2D> OldTarget = ProcessedDepthTexture;
 		ProcessedDepthTexture = nullptr;
 		UpdateMaterial();
-		FCompositeRenderTargetPool::Get().ReleaseTarget(OldTarget);
 	}
 	ProcessedSourceTexture.Reset();
 	ProcessedCompositeActor.Reset();
@@ -369,8 +368,21 @@ void UCompositeDepthMeshComponent::AddPreprocessingPasses(FCompositeTraversalCon
 		return;
 	}
 
-	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(this, ProcessedDepthTexture, Size,
-		DepthPrecision == ECompositeDepthPrecision::HalfFloat ? RTF_RGBA16f : RTF_RGBA32f);
+	const ETextureRenderTargetFormat Format = DepthPrecision == ECompositeDepthPrecision::HalfFloat ? RTF_RGBA16f : RTF_RGBA32f;
+	if (!IsValid(ProcessedDepthTexture) || ProcessedDepthTexture->SizeX != Size.X
+		|| ProcessedDepthTexture->SizeY != Size.Y || ProcessedDepthTexture->RenderTargetFormat != Format)
+	{
+		// Old frame work may still write its output after a reset or resize. Never reassign that target.
+		ProcessedDepthTexture = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		ProcessedDepthTexture->RenderTargetFormat = Format;
+		ProcessedDepthTexture->bForceLinearGamma = true;
+		ProcessedDepthTexture->bSupportsUAV = true;
+		ProcessedDepthTexture->AddressX = TA_Clamp;
+		ProcessedDepthTexture->AddressY = TA_Clamp;
+		ProcessedDepthTexture->InitAutoFormat(Size.X, Size.Y);
+	}
+	// Frame work resolves external textures lazily, including after the component releases its binding.
+	InFrameAllocator.Create<TStrongObjectPtr<UTextureRenderTarget2D>>(ProcessedDepthTexture.Get());
 	const ResourceId OutputId = InContext.FindOrCreateExternalTexture(ProcessedDepthTexture, Metadata);
 	LastProxy->DeclarePrimaryOutputOverride(OutputId);
 	InContext.PreprocessingPasses.FindOrAdd(SourceId).Add(LastProxy);
