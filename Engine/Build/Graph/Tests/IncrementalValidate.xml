@@ -1,6 +1,22 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd" >
 
+	<!--
+	Incremental cook validation: cooks a project with -IncrementalValidate (or the two-phase variant) and reports packages
+	whose incremental skip would have produced different bytes.
+
+	Platforms: TargetPlatform is one cook platform or several separated by +, e.g. WindowsClient+IOSClient. Every platform
+	has its own cook node(s), run in the listed order on the one agent.
+
+	Local graph generation:
+		Engine/Build/BatchFiles/RunUAT.bat BuildGraph ^
+			-Script=Engine/Build/Graph/Tests/IncrementalValidate.xml ^
+			-Target=IncrementalValidate ^
+			-set:ProjectName=Fortnite -set:ProjectFile=FortniteGame ^
+			-set:TargetPlatform=WindowsClient+IOSClient ^
+			-ListOnly
+	-->
+
 	<EnvVar Name="UE_HORDE_JOBID"/>
 	<EnvVar Name="UE_HORDE_STEPID"/>
 	<EnvVar Name="UE_HORDE_TEMPLATEID"/>
@@ -27,7 +43,7 @@
 	<Error Message="No project name specified" If="'$(ProjectName)' == '_Unknown_'"/>
 
 	<!-- Platform Options -->
-	<Option Name="TargetPlatform" DefaultValue="Windows" Restrict=".+" Description="The platform to cook"/>
+	<Option Name="TargetPlatform" DefaultValue="Windows" Restrict=".+" Description="The platform(s) to cook, separated by +. Each is validated by its own node(s), run in the listed order on the same agent."/>
 
 	<!-- Agent Options -->
 	<Option Name="AgentType" DefaultValue="" Description="The platform to cook"/>
@@ -36,7 +52,7 @@
 	<Option Name="WithUBA" Restrict="true|false" DefaultValue="true" Description="Whether to use UBA compile or not"/>
 	<Property Name="UBACompileArgs" Value=""/>
 	<Property Name="UBACompileArgs" Value="-UBA -ActionStallReportTime=300 -UBALinkRemote" If="$(WithUBA)"/>
-	
+
 	<!-- IncrementalValidate Options -->
 	<Option Name="IncrementalMode" DefaultValue="incremental" Restrict="legacyiterative|incremental" Description="Whether to cook using Incremental or LegacyIterative"/>
 	<Option Name="ValidateMode" DefaultValue="onephase" Restrict="onephase|twophase" Description="Whether to validate results in onephase (which reports indeterminism as a FalsePositiveIncrementalSkip error) or two phase (which detects indeterminism and downgrades it to a display message)"/>
@@ -71,19 +87,14 @@
 	<Property Name="TraceArgs" Value=""/>
 	<Property Name="TraceArgs" Value="-trace=cpu,loadtime,savetime,cook,contextswitch" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
 	<Property Name="ProfilingFilesLocalRootPath" Value="$(RootDir)/Engine/Intermediate/Profiling"/>
-	<Property Name="CookedMetaDataDir"/>
-	<Property Name="CookedMetaDataDir" Value="$(ProjectDir)/Saved/Cooked/$(TargetPlatform)/$(ProjectDirLeafName)/Metadata" If="'$(ProjectDir)' != '' and '$(ProjectDirLeafName)' != ''"/>
 	<Property Name="HordeArtifactDir" Value="$(RootDir)/Engine/Programs/AutomationTool/Saved/Logs"/>
 
-	<Property Name="CommonCookArgs" Value="-targetplatform=$(TargetPlatform) $(IncrementalArgs)"/>
+	<Property Name="CommonCookArgs" Value="$(IncrementalArgs)"/>
 	<Property Name="CommonCookArgs" Value="$(CommonCookArgs) -CustomConfig=$(CustomConfig)" If="'$(CustomConfig)' != ''"/>
 
 	<Property Name="CompileNodeName" Value="Compile $(EditorPlatform) $(ProjectName)"/>
-	<Property Name="IncrementalValidateSinglePhaseName" Value="Cook IncrementalValidateSinglePhase $(ProjectName) $(TargetPlatform)"/>
-	<Property Name="IncrementalValidatePhase1Name" Value="Cook IncrementalValidatePhase1 $(ProjectName) $(TargetPlatform)"/>
-	<Property Name="IncrementalValidatePhase2Name" Value="Cook IncrementalValidatePhase2 $(ProjectName) $(TargetPlatform)"/>
 
-	<Macro Name="Snapshot Publish" OptionalArguments="NameSuffix">
+	<Macro Name="Snapshot Publish" Arguments="Platform" OptionalArguments="NameSuffix">
 		<Property Name="ShouldSnapshotPublishCloud" Value="false"/>
 		<Property Name="ShouldSnapshotPublishCloud" Value="true" If="$(PublishCloudSnapshot) and '$(UE-CloudPublishHost)' != ''"/>
 
@@ -102,16 +113,86 @@
 			<Property Name="IsHordeEnv" Value="true" If="'$(UE_HORDE_JOBID)' != ''"/>
 			<Property Name="TargetType" Value="Server"/>
 			<Property Name="ClientPrefix" Value=""/>
-			<StringOp Input="$(TargetPlatform)" Method="SplitFirst" Arguments="Client" Output="ClientPrefix"/>
+			<StringOp Input="$(Platform)" Method="SplitFirst" Arguments="Client" Output="ClientPrefix"/>
 			<Property Name="TargetType" Value="Client" If="'$(ClientPrefix)' != ''"/>
 
-			<Property Name="SnapshotBuildMetaData" Value="name=$(SnapshotIdentifier).$(TargetPlatform);depot=$(Depot);buildGroup=$(BuildVersion);branch=$(Branch);baselineBranch=$(SnapshotBuildBaselineBranch);project=$(ProjectZenName);runtime=$(TargetType);platform=Win64;cookPlatform=$(TargetPlatform);changelist=$(Change);commit=$(Change);codeChangelist=$(CodeChange);codeCommit=$(CodeChange);isPreflight=$(IsPreflight);isBuildMachine=$(IsBuildMachine);isHordeEnv=$(IsHordeEnv)"/>
+			<Property Name="SnapshotBuildMetaData" Value="name=$(SnapshotIdentifier).$(Platform);depot=$(Depot);buildGroup=$(BuildVersion);branch=$(Branch);baselineBranch=$(SnapshotBuildBaselineBranch);project=$(ProjectZenName);runtime=$(TargetType);platform=Win64;cookPlatform=$(Platform);changelist=$(Change);commit=$(Change);codeChangelist=$(CodeChange);codeCommit=$(CodeChange);isPreflight=$(IsPreflight);isBuildMachine=$(IsBuildMachine);isHordeEnv=$(IsHordeEnv)"/>
 			<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);preflightChangelist=$(PreflightChange)" If="'$(PreflightChange)' != ''" />
 			<Property Name="SnapshotBuildMetaData" Value="$(SnapshotBuildMetaData);hordeTemplateId=$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''" />
 			<Log Message="Exporting cook state with metadata '$(SnapshotBuildMetaData)'"/>
-			<ZenExportSnapshot Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationStorageType="Builds" DestinationCloudHost="$(UE-CloudPublishHost)" DestinationCloudHttpVersion="$(UE-CloudPublishHttpVersion)" DestinationCloudNamespace="$(UE-CloudPublishNamespace)" DestinationCloudBucket="$(ProjectZenName).oplog-incrementalvalidate.$(SnapshotBranch).$(TargetPlatform)" DestinationIdentifier="$(SnapshotIdentifier).$(TargetPlatform)" Metadata="$(SnapshotBuildMetaData)"/>
+			<ZenExportSnapshot Project="$(ProjectFile)" Platform="$(Platform)" DestinationStorageType="Builds" DestinationCloudHost="$(UE-CloudPublishHost)" DestinationCloudHttpVersion="$(UE-CloudPublishHttpVersion)" DestinationCloudNamespace="$(UE-CloudPublishNamespace)" DestinationCloudBucket="$(ProjectZenName).oplog-incrementalvalidate.$(SnapshotBranch).$(Platform)" DestinationIdentifier="$(SnapshotIdentifier).$(Platform)" Metadata="$(SnapshotBuildMetaData)"/>
 		</Do>
 	</Macro>
+
+	<!--
+	     The cook node(s) that validate one platform. The first node follows $(Requires). On return IncrementalValidateLastNode
+	     names the platform's final node and IncrementalValidateTargets has it appended.
+	 -->
+	<Macro Name="IncrementalValidate Cook Nodes" Arguments="Platform;Requires">
+		<Property Name="PlatformHordeArtifactDir" Value="$(HordeArtifactDir)/$(Platform)"/>
+		<Property Name="PlatformCookArgs" Value="-targetplatform=$(Platform) $(CommonCookArgs)"/>
+		<Property Name="ProfilingZipName" Value="$(ProjectName)_IncrementalValidate_$(Platform).zip"/>
+		<Property Name="CookedMetaDataDir"/>
+		<Property Name="CookedMetaDataDir" Value="$(ProjectDir)/Saved/Cooked/$(Platform)/$(ProjectDirLeafName)/Metadata" If="'$(ProjectDir)' != '' and '$(ProjectDirLeafName)' != ''"/>
+
+		<Property Name="IncrementalValidateSinglePhaseName" Value="Cook IncrementalValidateSinglePhase $(ProjectName) $(Platform)"/>
+		<Property Name="IncrementalValidatePhase1Name" Value="Cook IncrementalValidatePhase1 $(ProjectName) $(Platform)"/>
+		<Property Name="IncrementalValidatePhase2Name" Value="Cook IncrementalValidatePhase2 $(ProjectName) $(Platform)"/>
+
+		<Node Name="$(IncrementalValidateSinglePhaseName)" Requires="$(Requires)">
+			<Property Name="TraceArgsFinal" Value=""/>
+			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidate_$(Platform).utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
+			<Do If="'$(TraceArgsFinal)' != '' and Exists('$(ProfilingFilesLocalRootPath)')">
+				<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
+			</Do>
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(PlatformCookArgs) $(TraceArgsFinal) -IncrementalValidate -IncrementalValidateAllowWrite" ErrorLevel="999"/>
+			<Do If="'$(TraceArgsFinal)' != ''">
+				<Zip FromDir="$(ProfilingFilesLocalRootPath)" Files="*.utrace" ZipFile="$(ProfilingFilesLocalRootPath)/$(ProfilingZipName)"/>
+				<Copy Files="$(ProfilingZipName)" From="$(ProfilingFilesLocalRootPath)" To="$(ProfilingFilesPublishRootPath)\$(EscapedBranch)-CL-$(Change)"/>
+			</Do>
+			<Do If="'$(StoreHordeArtifacts)' == 'true' and '$(CookedMetaDataDir)' != ''">
+				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(PlatformHordeArtifactDir)"/>
+				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(PlatformHordeArtifactDir)"/>
+			</Do>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" Platform="$(Platform)" NameSuffix="AfterSinglePhaseCook"/>
+		</Node>
+		<Node Name="$(IncrementalValidatePhase1Name)" Requires="$(Requires)">
+			<Property Name="TraceArgsFinal" Value=""/>
+			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidatePhase1_$(Platform).utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
+			<Do If="'$(TraceArgsFinal)' != '' and Exists('$(ProfilingFilesLocalRootPath)')">
+				<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
+			</Do>
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(PlatformCookArgs) $(TraceArgsFinal) -IncrementalValidatePhase1 -IncrementalValidateAllowWrite" ErrorLevel="999"/>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" Platform="$(Platform)" NameSuffix="AfterPhase1Cook"/>
+		</Node>
+		<Node Name="$(IncrementalValidatePhase2Name)" Requires="$(IncrementalValidatePhase1Name)">
+			<Property Name="TraceArgsFinal" Value=""/>
+			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidatePhase2_$(Platform).utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
+			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(PlatformCookArgs) $(TraceArgsFinal) -IncrementalValidatePhase2 -IncrementalValidateAllowWrite" ErrorLevel="999"/>
+			<Do If="'$(TraceArgsFinal)' != ''">
+				<Zip FromDir="$(ProfilingFilesLocalRootPath)" Files="*.utrace" ZipFile="$(ProfilingFilesLocalRootPath)/$(ProfilingZipName)"/>
+				<Copy Files="$(ProfilingZipName)" From="$(ProfilingFilesLocalRootPath)" To="$(ProfilingFilesPublishRootPath)\$(EscapedBranch)-CL-$(Change)"/>
+			</Do>
+			<Do If="'$(StoreHordeArtifacts)' == 'true' and '$(CookedMetaDataDir)' != ''">
+				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(PlatformHordeArtifactDir)"/>
+				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(PlatformHordeArtifactDir)"/>
+			</Do>
+
+			<!-- Exporting snapshot for developer debugging needs -->
+			<Expand Name="Snapshot Publish" Platform="$(Platform)" NameSuffix="AfterPhase2Cook"/>
+		</Node>
+
+		<Property Name="IncrementalValidateLastNode" Value="$(IncrementalValidateSinglePhaseName)" If="'$(ValidateMode)' == 'onephase'"/>
+		<Property Name="IncrementalValidateLastNode" Value="$(IncrementalValidatePhase2Name)" If="'$(ValidateMode)' == 'twophase'"/>
+		<Property Name="IncrementalValidateTargets" Value="$(IncrementalValidateTargets)$(IncrementalValidateLastNode);"/>
+	</Macro>
+
+	<Property Name="IncrementalValidateLastNode" Value="$(CompileNodeName)"/>
+	<Property Name="IncrementalValidateTargets" Value=""/>
 
 	<Agent Name="IncrementalValidateAgent" Type="$(AgentType)">
 		<!-- Update the Version.h and Build.version files if we're making a formal build on a build machine -->
@@ -123,55 +204,12 @@
 			<Compile Target="ZenLaunch" Platform="$(EditorPlatform)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 			<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 		</Node>
-		<Node Name="$(IncrementalValidateSinglePhaseName)" Requires="$(CompileNodeName)">
-			<Property Name="TraceArgsFinal" Value=""/>
-			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidate.utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
-			<Do If="'$(TraceArgsFinal)' != '' and Exists('$(ProfilingFilesLocalRootPath)')">
-				<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
-			</Do>
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) $(TraceArgsFinal) -IncrementalValidate -IncrementalValidateAllowWrite" ErrorLevel="999"/>
-			<Do If="'$(TraceArgsFinal)' != ''">
-				<Zip FromDir="$(ProfilingFilesLocalRootPath)" Files="*.utrace" ZipFile="$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidate.zip"/>
-				<Copy Files="$(ProjectName)_IncrementalValidate.zip" From="$(ProfilingFilesLocalRootPath)" To="$(ProfilingFilesPublishRootPath)\$(EscapedBranch)-CL-$(Change)"/>
-			</Do>
-			<Do If="'$(StoreHordeArtifacts)' == 'true' and '$(CookedMetaDataDir)' != ''">
-				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
-				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
-			</Do>
-
-			<!-- Exporting snapshot for developer debugging needs -->
-			<Expand Name="Snapshot Publish" NameSuffix="AfterSinglePhaseCook"/>
-		</Node>
-		<Node Name="$(IncrementalValidatePhase1Name)" Requires="$(CompileNodeName)">
-			<Property Name="TraceArgsFinal" Value=""/>
-			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidatePhase1.utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
-			<Do If="'$(TraceArgsFinal)' != '' and Exists('$(ProfilingFilesLocalRootPath)')">
-				<Delete Files="$(ProfilingFilesLocalRootPath)/..."/>
-			</Do>
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) $(TraceArgsFinal) -IncrementalValidatePhase1 -IncrementalValidateAllowWrite" ErrorLevel="999"/>
-
-			<!-- Exporting snapshot for developer debugging needs -->
-			<Expand Name="Snapshot Publish" NameSuffix="AfterPhase1Cook"/>
-		</Node>
-		<Node Name="$(IncrementalValidatePhase2Name)" Requires="$(IncrementalValidatePhase1Name)">
-			<Property Name="TraceArgsFinal" Value=""/>
-			<Property Name="TraceArgsFinal" Value="$(TraceArgs) -tracefile=&quot;$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidatePhase2.utrace&quot;" If="$(WithCookUTRACECapture) and '$(ProfilingFilesPublishRootPath)' != ''"/>
-			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) $(TraceArgsFinal) -IncrementalValidatePhase2 -IncrementalValidateAllowWrite" ErrorLevel="999"/>
-			<Do If="'$(TraceArgsFinal)' != ''">
-				<Zip FromDir="$(ProfilingFilesLocalRootPath)" Files="*.utrace" ZipFile="$(ProfilingFilesLocalRootPath)/$(ProjectName)_IncrementalValidate.zip"/>
-				<Copy Files="$(ProjectName)_IncrementalValidate.zip" From="$(ProfilingFilesLocalRootPath)" To="$(ProfilingFilesPublishRootPath)\$(EscapedBranch)-CL-$(Change)"/>
-			</Do>
-			<Do If="'$(StoreHordeArtifacts)' == 'true' and '$(CookedMetaDataDir)' != ''">
-				<Copy Files="ModifiedEditorPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
-				<Copy Files="ModifiedCookedPackages.txt" From="$(CookedMetaDataDir)" To="$(HordeArtifactDir)"/>
-			</Do>
-
-			<!-- Exporting snapshot for developer debugging needs -->
-			<Expand Name="Snapshot Publish" NameSuffix="AfterPhase2Cook"/>
-		</Node>
+		<!-- Each platform's first node follows the previous platform's last node, so the platforms cook one after another. -->
+		<ForEach Name="IncrementalValidatePlatform" Values="$(TargetPlatform)" Separator="+">
+			<Expand Name="IncrementalValidate Cook Nodes" Platform="$(IncrementalValidatePlatform)" Requires="$(IncrementalValidateLastNode)"/>
+		</ForEach>
 	</Agent>
 
-	<Aggregate Name="IncrementalValidate" Requires="$(IncrementalValidateSinglePhaseName)" If="'$(ValidateMode)' == 'onephase'"/>
-	<Aggregate Name="IncrementalValidate" Requires="$(IncrementalValidatePhase2Name)" If="'$(ValidateMode)' == 'twophase'"/>
+	<Aggregate Name="IncrementalValidate" Requires="$(IncrementalValidateTargets)"/>
 
 </BuildGraph>
