@@ -1509,6 +1509,16 @@ namespace uba
 
 		if (!loaderPaths.empty())
 		{
+			auto AppendDirectory = [](StringBufferBase& path, const TString& directory)
+				{
+					if (directory.empty())
+						return path.count != 0;
+					if (path.count + directory.size() + (directory.back() != PathSeparator) >= path.capacity)
+						return false;
+					path.Append(directory).EnsureEndsWithSlash();
+					return true;
+				};
+
 			for (auto& loaderPath : loaderPaths)
 			{
 				StringBuffer<> fullPath;
@@ -1516,8 +1526,11 @@ namespace uba
 				#if PLATFORM_LINUX
 				if (loaderPath[0] != '/') // TODO: Revisit this.. should be done in a less hacky way.
 				#endif
-					fullPath.Append(applicationDir).EnsureEndsWithSlash();
-				fullPath.Append(loaderPath).EnsureEndsWithSlash().Append(fileName);
+					if (!AppendDirectory(fullPath, applicationDir))
+						return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
+				if (!AppendDirectory(fullPath, loaderPath) || fullPath.count + fileName.count >= fullPath.capacity)
+					return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
+				fullPath.Append(fileName);
 				if (GetFileAttributesW(fullPath.data) == INVALID_FILE_ATTRIBUTES)
 					continue;
 				FixPath(fullPath.data, nullptr, 0, absoluteFile);
@@ -1534,7 +1547,9 @@ namespace uba
 			if (casKey == CasKeyZero && !IsAbsolutePath(fileName.data) && TStrchr(fileName.data, PathSeparator))
 			{
 				StringBuffer<> fullPath;
-				fullPath.Append(workingDir).EnsureEndsWithSlash().Append(fileName);
+				if (!AppendDirectory(fullPath, workingDir) || fullPath.count + fileName.count >= fullPath.capacity)
+					return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
+				fullPath.Append(fileName);
 				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
 				{
 					FixPath(fullPath.data, nullptr, 0, absoluteFile);
