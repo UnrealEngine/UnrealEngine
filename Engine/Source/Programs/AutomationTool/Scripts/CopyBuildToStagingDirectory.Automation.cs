@@ -6744,8 +6744,9 @@ namespace AutomationScripts
 			if (SC.OnlyAllowPackagesFromStdCookPathInIoStore &&
 				(!string.IsNullOrEmpty(Params.CookOutputDir) ?
 				!Filename.StartsWith(Params.CookOutputDir, StringComparison.InvariantCultureIgnoreCase) :
-				// Temporarily leave the hardcoded path check since CookOutputDir can be empty in some cases 
-				!Filename.ToLower().Contains("\\saved\\cooked\\")))
+				// Temporarily leave the hardcoded path check since CookOutputDir can be empty in some cases.
+				// Paths have forward slashes on Mac and Linux, so matching only backslashes would return true for every file.
+				!Filename.Replace('\\', '/').Contains("/saved/cooked/", StringComparison.OrdinalIgnoreCase)))
 			{
 				return true;
 			}
