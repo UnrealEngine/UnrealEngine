@@ -434,3 +434,29 @@ class UDerivedConstPartialOwnerObject : public UConstPartialOwnerObject
 {
 	GENERATED_BODY()
 };
+
+UCLASS()
+class UInstancedPartialSubobject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+// Has no instanced references of its own, only its partial has
+UCLASS(Partial)
+class UInstancedPartialOwnerObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	int32 OwnerValue = 1;
+};
+
+// Has neither instanced references nor partials of its own
+UCLASS()
+class UDerivedInstancedPartialOwnerObject : public UInstancedPartialOwnerObject
+{
+	GENERATED_BODY()
+};

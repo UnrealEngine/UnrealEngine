@@ -33,6 +33,10 @@ struct FCrossModuleAnotherPartial
 
 	UPROPERTY()
 	int64 AnotherValue = 41;
+
+	// The only instanced reference of the class, which its module doesn't know about
+	UPROPERTY(Instanced)
+	TObjectPtr<UObject> AnotherSubobject;
 };
 
 // Overrides a partial from the module of the base class

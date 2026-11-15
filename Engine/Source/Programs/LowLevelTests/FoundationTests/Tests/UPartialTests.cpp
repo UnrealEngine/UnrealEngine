@@ -2602,6 +2602,74 @@ TEST_CASE("Partials CrossModule", "[CoreUObject][Partials][UHT]")
 	CollectGarbage(RF_NoFlags);
 }
 
+// CLASS_HasInstancedReference is what makes objects instance the subobjects of their template. UHT sets it from the properties of the
+// class, so the runtime adds it for instanced properties in partials, also for subclasses and for partials in other modules
+TEST_CASE("Partials InstancedReference", "[CoreUObject][Partials]")
+{
+	CollectGarbage(RF_NoFlags);
+
+	SECTION("Class flag")
+	{
+		CHECK(UInstancedPartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+		CHECK(UDerivedInstancedPartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+		CHECK(UCrossModulePartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+		CHECK(UCrossModuleDerivedPartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+
+		// Partials without instanced properties don't set it
+		CHECK(!UConstPartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+		CHECK(!UDerivedConstPartialOwnerObject::StaticClass()->HasAnyClassFlags(CLASS_HasInstancedReference));
+	}
+
+	auto TestInstancing = [](UClass* Class)
+	{
+		UInstancedPartialOwnerObject* Template = NewObject<UInstancedPartialOwnerObject>(GetTransientPackage(), Class);
+		FInstancedReferencePartial& TemplatePartial = Template->GetPartial<FInstancedReferencePartial>();
+		TemplatePartial.Subobject = NewObject<UInstancedPartialSubobject>(Template);
+		TemplatePartial.Subobject->Value = 5;
+		TemplatePartial.Subobjects.Add(NewObject<UInstancedPartialSubobject>(Template));
+		TemplatePartial.Subobjects[0]->Value = 6;
+
+		UInstancedPartialOwnerObject* Obj = NewObject<UInstancedPartialOwnerObject>(GetTransientPackage(), Class, NAME_None, RF_NoFlags, Template);
+		FInstancedReferencePartial& Partial = Obj->GetPartial<FInstancedReferencePartial>();
+
+		// The object gets its own copies of the subobjects instead of sharing the ones of the template
+		REQUIRE(Partial.Subobject != nullptr);
+		CHECK(Partial.Subobject != TemplatePartial.Subobject);
+		CHECK(Partial.Subobject->GetOuter() == Obj);
+		CHECK(Partial.Subobject->Value == 5);
+
+		REQUIRE(Partial.Subobjects.Num() == 1);
+		REQUIRE(Partial.Subobjects[0] != nullptr);
+		CHECK(Partial.Subobjects[0] != TemplatePartial.Subobjects[0]);
+		CHECK(Partial.Subobjects[0]->GetOuter() == Obj);
+		CHECK(Partial.Subobjects[0]->Value == 6);
+	};
+
+	SECTION("Subobjects of the template are instanced")
+	{
+		TestInstancing(UInstancedPartialOwnerObject::StaticClass());
+	}
+
+	SECTION("Subobjects of the template are instanced for a subclass")
+	{
+		TestInstancing(UDerivedInstancedPartialOwnerObject::StaticClass());
+	}
+
+	SECTION("Partial in another module than the class")
+	{
+		UCrossModulePartialOwnerObject* Template = NewObject<UCrossModulePartialOwnerObject>();
+		Template->GetPartial<FCrossModuleAnotherPartial>().AnotherSubobject = NewObject<UInstancedPartialSubobject>(Template);
+
+		UCrossModulePartialOwnerObject* Obj = NewObject<UCrossModulePartialOwnerObject>(GetTransientPackage(), NAME_None, RF_NoFlags, Template);
+		UObject* Subobject = Obj->GetPartial<FCrossModuleAnotherPartial>().AnotherSubobject;
+		REQUIRE(Subobject != nullptr);
+		CHECK(Subobject != Template->GetPartial<FCrossModuleAnotherPartial>().AnotherSubobject);
+		CHECK(Subobject->GetOuter() == Obj);
+	}
+
+	CollectGarbage(RF_NoFlags);
+}
+
 // Live coding registers unchanged partials again after their class was constructed. They take over the layout of the partial the
 // class was constructed with instead of failing like a late registration
 TEST_CASE("Partials RelinkUnchanged", "[CoreUObject][Partials]")

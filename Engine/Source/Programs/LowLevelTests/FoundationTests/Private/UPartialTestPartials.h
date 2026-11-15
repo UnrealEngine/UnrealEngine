@@ -922,3 +922,15 @@ struct FDerivedConstOwnerPartial
 		DerivedPartialValue = NewValue;
 	}
 };
+
+UPARTIAL(UInstancedPartialOwnerObject)
+struct FInstancedReferencePartial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Instanced)
+	TObjectPtr<UInstancedPartialSubobject> Subobject;
+
+	UPROPERTY(Instanced)
+	TArray<TObjectPtr<UInstancedPartialSubobject>> Subobjects;
+};

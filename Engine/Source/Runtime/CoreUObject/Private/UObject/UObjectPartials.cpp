@@ -43,6 +43,11 @@ namespace UE::CoreUObject::Private
 		check(SuperClass); // No root class will have CLASS_Partial set
 		ConstructUClassPartials(*SuperClass);
 
+		// UHT sets CLASS_HasInstancedReference from the properties declared in the class and its base classes. It leaves out the
+		// properties of partials, which can be in modules the generated code of the class must not depend on. So the flag is
+		// completed here: from the partials of the class further down, and from the base class for the partials of base classes
+		Class.ClassFlags |= SuperClass->ClassFlags & CLASS_HasInstancedReference;
+
 		// Overriding partials are constructed in the memory of the base class partial they override
 		for (FPartialClass** Link = &Class.Partials; *Link; )
 		{
@@ -182,6 +187,7 @@ namespace UE::CoreUObject::Private
 
 		// Prepend the properties in reverse name order so they end up in name order
 		Algo::Sort(PartialsByName, [](const FPartialClass* A, const FPartialClass* B) { return FCString::Strcmp(A->Name, B->Name) > 0; });
+		bool bHasInstancedReference = false; // Same test as UHT does for the properties of the class
 		for (FPartialClass* It : PartialsByName)
 		{
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -191,6 +197,7 @@ namespace UE::CoreUObject::Private
 				for (FProperty* P = It->FirstProperty; P; P = (FProperty*)(P->Next))
 				{
 					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*P, It->PartialOffset + P->GetOffset_ForInternal());
+					bHasInstancedReference |= P->HasAnyPropertyFlags(CPF_InstancedReference | CPF_ContainsInstancedReference);
 					LastProperty = P;
 				}
 				LastProperty->Next = Class.ChildProperties;
@@ -204,9 +211,15 @@ namespace UE::CoreUObject::Private
 				{
 					FProperty* Property = UECodeGen_Private::ConstructFProperty(&Class, PropertyArray, NumProperties);
 					UEProperty_Private::FProperty_DoNotUse::Unsafe_AlterOffset(*Property, It->PartialOffset + Property->GetOffset_ForInternal());
+					bHasInstancedReference |= Property->HasAnyPropertyFlags(CPF_InstancedReference | CPF_ContainsInstancedReference);
 				}
 			}
 #endif
+		}
+
+		if (bHasInstancedReference)
+		{
+			Class.ClassFlags |= CLASS_HasInstancedReference;
 		}
 
 		if (OwnerProperties)
