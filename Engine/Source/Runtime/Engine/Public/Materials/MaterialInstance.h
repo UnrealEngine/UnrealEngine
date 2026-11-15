@@ -977,43 +977,43 @@ private:
 public:
 
 	/** Scalar parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FScalarParameterValue> ScalarParameterValues;
 
 	/** Vector parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FVectorParameterValue> VectorParameterValues;
 
 	/** DoubleVector parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FDoubleVectorParameterValue> DoubleVectorParameterValues;
 
 	/** Texture parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FTextureParameterValue> TextureParameterValues;
 
 	/** Texture Collection parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FTextureCollectionParameterValue> TextureCollectionParameterValues;
 
 	/** Texture Collection parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FParameterCollectionParameterValue> ParameterCollectionParameterValues;
 
 	/** RuntimeVirtualTexture parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FRuntimeVirtualTextureParameterValue> RuntimeVirtualTextureParameterValues;
 
 	/** Sparse Volume Texture parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
 
 	/** Font parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FFontParameterValue> FontParameterValues;
 
 	/** Toon Profile parameters. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder, TitleProperty = "Name"))
 	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
 
 	/** Material cache field parameters. Assigned by the system that owns the geometry, not authored. */
