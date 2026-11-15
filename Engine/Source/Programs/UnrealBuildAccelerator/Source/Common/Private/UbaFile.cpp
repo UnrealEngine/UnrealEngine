@@ -1636,7 +1636,6 @@ namespace uba
 			alreadyExists = true;
 			return true;
 		}
-		auto g = MakeGuard([&]() { cd.handled = true; });
 
 		if (uba::CreateDirectoryW(dir))
 		{
@@ -1645,12 +1644,14 @@ namespace uba
 				Sleep(1);
 			#endif
 			alreadyExists = false;
+			cd.handled = true;
 			return true;
 		}
 		u32 lastError = GetLastError();
 		if (lastError == ERROR_ALREADY_EXISTS)
 		{
 			alreadyExists = true;
+			cd.handled = true;
 			return true;
 		}
 		if (lastError != ERROR_PATH_NOT_FOUND)
@@ -1677,12 +1678,14 @@ namespace uba
 				Sleep(1);
 			#endif
 			alreadyExists = false;
+			cd.handled = true;
 			return true;
 		}
 		lastError = GetLastError();
 		if (lastError == ERROR_ALREADY_EXISTS)
 		{
 			alreadyExists = true;
+			cd.handled = true;
 			return true;
 		}
 		return logger.Error(TC("Failed to create directory %s (%s)"), dir, LastErrorToText(lastError).data);

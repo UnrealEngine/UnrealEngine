@@ -670,7 +670,9 @@ namespace uba
 			return true;
 		}
 
-		m_storage.CreateDirectory(out.data);
+		auto eraseOnFailure = MakeGuard([&]() { m_writtenBinFiles.erase(insres.first); });
+		if (!m_storage.CreateDirectory(out.data))
+			return false;
 		out.Append(binaryName);
 
 		//if (GetFileAttributesW(out.data) != INVALID_FILE_ATTRIBUTES)
@@ -689,7 +691,10 @@ namespace uba
 
 		constexpr bool writeCompressed = false;
 		constexpr bool isTemp = true;
-		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, 0, {}, isTemp, allowHardlink);
+		if (!m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, 0, {}, isTemp, allowHardlink))
+			return false;
+		eraseOnFailure.Cancel();
+		return true;
 	}
 
 	bool SessionClient::ProcessThreadStart(ProcessImpl& process)
@@ -1287,7 +1292,6 @@ namespace uba
 			out.virtualFileName.Append(rec.virtualName.c_str());
 			return true;
 		}
-		rec.handled = true;
 
 		// JVM dlopens a lib it wrote earlier in this tree (Room/sqlite-jdbc /tmp pattern); server hasn't seen the bytes yet, so check writtenFiles directly and hand back backedName.
 		if (IsAbsolutePath(msg.fileName.data))
@@ -1305,6 +1309,7 @@ namespace uba
 				rec.name = out.fileName.data;
 				rec.virtualName = out.virtualFileName.data;
 				out.mappedFileTableSize = AddFileMapping(appKey, msg.fileName.data, out.fileName.data);
+				rec.handled = true;
 				return true;
 			}
 		}
@@ -1321,6 +1326,7 @@ namespace uba
 		rec.name = out.fileName.data;
 		rec.virtualName = out.virtualFileName.data;
 		out.mappedFileTableSize = AddFileMapping(fileNameKey, msg.fileName.data, out.fileName.data);
+		rec.handled = true;
 		return true;
 	}
 
