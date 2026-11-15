@@ -18,6 +18,7 @@
 #include "ImgMediaSource.h"
 #include "Loader/ImgMediaLoader.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaPlayerFacade.h"
 #include "MediaTexture.h"
 #include "MediaTextureTracker.h"
@@ -245,6 +246,30 @@ FString FImgMediaPlayer::GetStats() const
 	}
 
 	return StatsString;
+}
+
+
+void FImgMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+#if IMGMEDIA_PLAYBACK_STATS
+	// The loader's worker writes the mip and tiling description while the sequence loads.
+	if (IsInitialized())
+	{
+		Loader->GetPlaybackInfo(OutSections.Emplace_GetRef(TEXT("ImgMedia")));
+	}
+#endif
+}
+
+
+uint32 FImgMediaPlayer::GetNumDroppedVideoSamples(bool bInClearToZero)
+{
+#if IMGMEDIA_PLAYBACK_STATS
+	if (IsInitialized())
+	{
+		return Loader->GetNumSkippedFrames(bInClearToZero);
+	}
+#endif
+	return 0;
 }
 
 

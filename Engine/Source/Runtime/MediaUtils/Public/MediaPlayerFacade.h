@@ -28,9 +28,11 @@
 #include "Misc/Timecode.h"
 #include "Misc/Variant.h"
 #include "Templates/Atomic.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+class FMediaFrameRateMonitor;
 class FMediaSampleCache;
 class IMediaModule;
 class IMediaOptions;
@@ -46,6 +48,8 @@ enum class EMediaTrackType;
 enum class EMediaTimeRangeType;
 
 struct FMediaAudioTrackFormat;
+struct FMediaPlaybackInfoSection;
+struct FMediaPlayerPlaybackStats;
 struct FMediaPlayerOptions;
 struct FMediaVideoTrackFormat;
 
@@ -239,7 +243,7 @@ public:
 	MEDIAUTILS_API const FGuid& GetGuid();
 
 	/**
-	 * Get debug information about the player and currently opened media.
+	 * Get playback information about the player and currently opened media.
 	 *
 	 * @return Information string.
 	 * @see GetStats
@@ -332,6 +336,30 @@ public:
 	 * @see GetInfo
 	 */
 	MEDIAUTILS_API FString GetStats() const;
+
+	/**
+	 * Get human readable diagnostics: a section common to all players (state, video format, frame delivery),
+	 * followed by the sections the player adds.
+	 *
+	 * @param OutSections Playback info sections to add to.
+	 * @see IMediaPlayer::GetPlaybackInfo
+	 */
+	MEDIAUTILS_API void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const;
+
+	/**
+	 * Get how video frames are delivered: the rate at which they reach the sample sinks, and the dropped frames (not ready
+	 * in time) and starved frames (engine frames where the shown frame had expired and nothing newer was available), over
+	 * the last second and since the last open, seek or flush. Refreshed four times a second.
+	 *
+	 * Dropped and starved frames are only counted after the first delivery: frames discarded while playback starts are
+	 * preroll. An engine frame shows one video frame, so when it is longer than a video frame, the others it covers are not
+	 * dropped: they show as a delivered rate below the source's. Keeping a frame that is still valid is not starvation,
+	 * even when the engine runs faster than the media.
+	 *
+	 * @return The video frame counts. Game thread only.
+	 * @see GetVideoTrackFrameRate
+	 */
+	MEDIAUTILS_API FMediaPlayerPlaybackStats GetPlaybackStats() const;
 
 	/**
 	 * Get the supported playback rates.
@@ -1114,6 +1142,9 @@ private:
 
 	/** Timecode of the video frame most recently delivered to the video sinks */
 	TOptional<FTimecode> MostRecentlyDeliveredVideoFrameTimecode;
+
+	/** Delivered, dropped and starved video frames. Game thread only. */
+	TPimplPtr<FMediaFrameRateMonitor> VideoFrameRateMonitor;
 
 	/** Timestamp of seek target location if seek is pending */
 	FMediaTimeStamp SeekTargetTime;
