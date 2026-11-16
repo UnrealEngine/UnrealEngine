@@ -1388,7 +1388,7 @@ void UMeshPartitionEditorComponent::GetModifiersToProcessForPreviews(TSet<MeshPa
 	{
 		return (Modifier != nullptr)
 			&& (Modifier->GetAffectedMeshPartition() == MeshPartition)
-			&& !Modifier->GetIsDisabledFlag()	 				// exclude modifiers which are disabled via persistent flag
+			&& !Modifier->IsDisabled()	 						// disabled modifiers, persistent or temporary, take no part in grouping
 			&& Modifier->IsRegistered()
 			&& (!Modifier->IsBase() || Modifier->IsFree())
 			&& Modifier->IntersectsAnyBounds(InBoundsToBuild);
@@ -1403,7 +1403,7 @@ void UMeshPartitionEditorComponent::GetModifiersToProcessForPreviews(TSet<MeshPa
 
 		Algo::TransformIf(PreviewSection->GetBaseModifiers(), OutModifiers, [](TWeakObjectPtr<MeshPartition::UModifierComponent> BaseModifier)
 		{
-			return BaseModifier.IsValid() && BaseModifier->IsRegistered();
+			return BaseModifier.IsValid() && BaseModifier->IsRegistered() && !BaseModifier->IsDisabled();
 		},
 		[](TWeakObjectPtr<MeshPartition::UModifierComponent> BaseModifier)
 		{
@@ -1441,7 +1441,8 @@ void UMeshPartitionEditorComponent::InvalidateConflictingPreviewSectionBuildCont
 
 			TaskGroup.ForEachBase([&TaskHandle, &InOutModifiers, &bHasTaskBeenCancelled](MeshPartition::UModifierComponent* BaseModifier)
 			{
-				if (ensure(BaseModifier != nullptr) && (InOutModifiers.Find(BaseModifier) != nullptr))
+				// Disabled bases are never gathered, build must be stale if it contains one
+				if (ensure(BaseModifier != nullptr) && ((InOutModifiers.Find(BaseModifier) != nullptr) || BaseModifier->IsDisabled()))
 				{
 					TaskHandle.Cancel();
 					bHasTaskBeenCancelled = true;
@@ -1463,7 +1464,7 @@ void UMeshPartitionEditorComponent::InvalidateConflictingPreviewSectionBuildCont
 						//  registration check is also necessary because when undoing modifier placement, the modifier is not actually
 						//  killed, so the pointer would be valid and we would end up processing a modifier that is not actually in the
 						// world.
-						if (Modifier->IsRegistered())
+						if (Modifier->IsRegistered() && !Modifier->IsDisabled())
 						{
 							InOutModifiers.Add(Modifier);
 						}
