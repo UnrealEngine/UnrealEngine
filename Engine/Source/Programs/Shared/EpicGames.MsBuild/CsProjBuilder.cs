@@ -222,19 +222,6 @@ namespace EpicGames.MsBuild
 					ProjectPath = ToRecordPath(Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath))
 				};
 
-				// A plugin's existing deps.json has no record to vouch for it any more, and the SDK only writes one that is missing
-				// or older than its inputs, so it's deleted for the build to write it again: the fresh record has no deps.json hash,
-				// so it never validates and the project is built. Projects skipped for their framework aren't built, so keep theirs.
-				if (buildRecord.IsPluginProject && !skippedProjects.Contains(projectPath))
-				{
-					FileReference depsFile = FileReference.Combine(projectPath.Directory, Path.ChangeExtension(targetPath, ".deps.json"));
-					if (FileReference.Exists(depsFile))
-					{
-						logger.LogDebug("Deleting \"{DepsFile}\", which no build record vouches for", depsFile);
-						FileReference.Delete(depsFile);
-					}
-				}
-
 				// the .csproj
 				buildRecord.Dependencies.Add(ToRecordPath(Path.GetRelativePath(project.DirectoryPath, project.FullPath)));
 
@@ -513,10 +500,6 @@ namespace EpicGames.MsBuild
 				if (buildSuccessLocal)
 				{
 					entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
-
-					// Computed directly, like the target's, since the hook's cache may hold the hash of a deps.json the build replaced
-					FileReference depsFile = fullPath.ChangeExtension(".deps.json");
-					entry.BuildRecord.DepsFileHash = entry.BuildRecord.IsPluginProject && FileReference.Exists(depsFile) ? HashFile(depsFile) : null;
 
 					foreach (string name in entry.BuildRecord.EnvironmentVariables.Keys.ToList())
 					{

@@ -5,8 +5,6 @@ using System.IO;
 using System.Reflection;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Trace;
-using UnrealBuildBase.PluginAssemblies;
 
 namespace AutomationTool
 {
@@ -106,16 +104,21 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="AssemblyPaths">The script assemblies to load and initialize</param>
 		/// <param name="Logger">Logger for output</param>
-		/// <param name="Tracer">Tracer for the run</param>
-		internal static void LoadScriptAssemblies(IReadOnlyCollection<FileReference> AssemblyPaths, ILogger Logger, Tracer Tracer)
+		internal static void LoadScriptAssemblies(IEnumerable<FileReference> AssemblyPaths, ILogger Logger)
 		{
-			ScriptModuleLoader Loader = ScriptModuleLoader.Create(AssemblyPaths, Logger, Tracer);
 			foreach (FileReference AssemblyLocation in AssemblyPaths)
 			{
+				// Load the assembly into our app domain
 				Logger.LogDebug("Loading script DLL: {AssemblyLocation}", AssemblyLocation);
 				try
 				{
-					AllScriptAssemblies.Add(Loader.Load(AssemblyLocation));
+					// Other modules' outputs hold copies of it with the same timestamp, and whichever the cache found first would
+					// otherwise be loaded; its own output is the directory BuildProducts must list
+					AssemblyUtils.AddFileToAssemblyCache(AssemblyLocation.FullName, replaceExisting: true);
+					// Add a resolver for the Assembly directory, so that its dependencies may be found alongside it
+					AssemblyUtils.InstallRecursiveAssemblyResolver(AssemblyLocation.Directory.FullName);
+					Assembly Assembly = AppDomain.CurrentDomain.Load(AssemblyName.GetAssemblyName(AssemblyLocation.FullName));
+					AllScriptAssemblies.Add(Assembly);
 				}
 				catch (Exception Ex)
 				{
@@ -128,22 +131,6 @@ namespace AutomationTool
 			EnumerateScriptCommands(Logger);
 
 			EnumerateBuildProducts();
-		}
-
-		/// <summary>
-		/// Reports which of the given script modules' dependencies are shared and which each module loads privately
-		/// without actually loading them.
-		/// </summary>
-		/// <param name="AssemblyPaths">The script assemblies to check</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <returns>True if a script module can't load its dependencies as it was built</returns>
-		public static bool CheckScriptModuleConflicts(IReadOnlyCollection<FileReference> AssemblyPaths, ILogger Logger)
-		{
-			PluginAssemblyGraph AssemblyGraph = ScriptModuleLoader.Analyse(AssemblyPaths);
-			bool bFoundConflicts = AssemblyGraph.LogFindings(Logger, asErrors: true);
-			Logger.LogInformation("\nChecked {NumModules} script modules: {NumShared} shared assemblies, {NumConflicts} conflicting, {NumPrivate} script modules loading assemblies privately.",
-				AssemblyPaths.Count, AssemblyGraph.SharedAssemblies.Count, AssemblyGraph.Conflicts.Count, AssemblyGraph.PrivateAssemblies.Count);
-			return bFoundConflicts;
 		}
 
 		public static Dictionary<string, Type> Commands

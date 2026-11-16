@@ -50,7 +50,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 15;
+		public static readonly int CurrentVersion = 14;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -104,12 +104,6 @@ namespace EpicGames.Core
 		/// for other projects, and until a build succeeds.
 		/// </summary>
 		public ulong? HostDepsFileHash { get; set; }
-
-		/// <summary>
-		/// Content hash (XxHash3) of the deps.json the last build left beside a script module or UBT plugin's target, which
-		/// lists the files its dependencies load from. Null for other projects, and until a build succeeds.
-		/// </summary>
-		public ulong? DepsFileHash { get; set; }
 
 		/// <summary>
 		/// Environment variables the project reads while it is evaluated, such as a platform SDK's location, with the values it
