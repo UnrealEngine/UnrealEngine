@@ -77,4 +77,11 @@ public:
 	 * @return Metadata widget
 	 */
 	virtual TSharedRef<SWidget> CreateMetadataWidget(UMediaPlayer& InMediaPlayer) = 0;
+
+	/**
+	 * Creates a widget showing a media player's playback info, as in the media editors' Stats tab.
+	 * @param InMediaPlayer The player whose playback info is shown. The widget does not keep it alive.
+	 * @return Stats widget
+	 */
+	virtual TSharedRef<SWidget> CreateStatsWidget(UMediaPlayer& InMediaPlayer) = 0;
 };

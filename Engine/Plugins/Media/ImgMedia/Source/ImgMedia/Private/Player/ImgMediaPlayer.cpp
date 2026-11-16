@@ -239,13 +239,8 @@ IMediaSamples& FImgMediaPlayer::GetSamples()
 
 FString FImgMediaPlayer::GetStats() const
 {
-	FString StatsString;
-	{
-		StatsString += TEXT("not implemented yet");
-		StatsString += TEXT("\n");
-	}
-
-	return StatsString;
+	// Reported through GetPlaybackInfo instead.
+	return FString();
 }
 
 

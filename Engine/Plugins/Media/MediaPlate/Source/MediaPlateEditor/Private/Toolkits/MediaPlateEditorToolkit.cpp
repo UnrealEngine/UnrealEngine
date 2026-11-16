@@ -35,6 +35,7 @@ namespace MediaPlateEditorToolkit
 	static const FName MediaDetailsTabId("MediaDetails");
 	static const FName MetadataTabId("Metadata");
 	static const FName PlaylistTabId("Playlist");
+	static const FName StatsTabId("Stats");
 	static const FName ViewerTabId("Viewer");
 }
 
@@ -86,7 +87,7 @@ void FMediaPlateEditorToolkit::Initialize(UMediaPlateComponent* InMediaPlate, co
 	BindCommands();
 
 	// create tab layout
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_MediaPlateEditor_v1.4")
+	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_MediaPlateEditor_v1.5")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -122,6 +123,7 @@ void FMediaPlateEditorToolkit::Initialize(UMediaPlateComponent* InMediaPlate, co
 								FTabManager::NewStack()
 								->AddTab(MediaPlateEditorToolkit::DetailsTabId, ETabState::OpenedTab)
 								->AddTab(MediaPlateEditorToolkit::MetadataTabId, ETabState::ClosedTab)
+								->AddTab(MediaPlateEditorToolkit::StatsTabId, ETabState::ClosedTab)
 								->SetForegroundTab(MediaPlateEditorToolkit::DetailsTabId)
 								->SetSizeCoefficient(0.8f)
 							)
@@ -223,6 +225,13 @@ void FMediaPlateEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(MediaPlayerEditorStyle.IsValid() ? FSlateIcon(MediaPlayerEditorStyle->GetStyleSetName(), "MediaPlayerEditor.Tabs.Info") : FSlateIcon());
 
+	// Stats tab.
+	InTabManager->RegisterTabSpawner(MediaPlateEditorToolkit::StatsTabId, FOnSpawnTab::CreateSP(this, &FMediaPlateEditorToolkit::HandleTabManagerSpawnTab, MediaPlateEditorToolkit::StatsTabId))
+		.SetDisplayName(LOCTEXT("StatsTabName", "Stats"))
+		.SetTooltipText(LOCTEXT("StatsTabTooltip", "Playback info of the media plate's player"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlateEditor.Tabs.Stats"));
+
 	// Playlist tab.
 	InTabManager->RegisterTabSpawner(MediaPlateEditorToolkit::PlaylistTabId, FOnSpawnTab::CreateSP(this, &FMediaPlateEditorToolkit::HandleTabManagerSpawnTab, MediaPlateEditorToolkit::PlaylistTabId))
 		.SetDisplayName(LOCTEXT("PlaylistTabName", "Playlist"))
@@ -242,6 +251,7 @@ void FMediaPlateEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTab
 
 	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::ViewerTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::PlaylistTabId);
+	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::StatsTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::MetadataTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::MediaDetailsTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlateEditorToolkit::DetailsTabId);
@@ -597,6 +607,13 @@ TSharedRef<SDockTab> FMediaPlateEditorToolkit::HandleTabManagerSpawnTab(const FS
 		if (MediaPlayer != nullptr)
 		{
 			TabWidget = FModuleManager::LoadModuleChecked<IMediaPlayerEditorModule>("MediaPlayerEditor").CreateMetadataWidget(*MediaPlayer);
+		}
+	}
+	else if (TabIdentifier == MediaPlateEditorToolkit::StatsTabId)
+	{
+		if (MediaPlayer != nullptr)
+		{
+			TabWidget = FModuleManager::LoadModuleChecked<IMediaPlayerEditorModule>("MediaPlayerEditor").CreateStatsWidget(*MediaPlayer);
 		}
 	}
 	else if (TabIdentifier == MediaPlateEditorToolkit::PlaylistTabId)

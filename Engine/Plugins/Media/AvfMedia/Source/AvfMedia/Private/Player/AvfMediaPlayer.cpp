@@ -641,6 +641,12 @@ FString FAvfMediaPlayer::GetStats() const
 }
 
 
+void FAvfMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+	Tracks->GetPlaybackInfo(OutSections);
+}
+
+
 IMediaTracks& FAvfMediaPlayer::GetTracks()
 {
 	return *Tracks;

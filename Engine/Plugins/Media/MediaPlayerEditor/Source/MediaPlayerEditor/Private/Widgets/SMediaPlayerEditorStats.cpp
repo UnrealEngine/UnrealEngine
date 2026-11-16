@@ -2,15 +2,17 @@
 
 #include "SMediaPlayerEditorStats.h"
 
-#include "Styling/AppStyle.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
-#include "Widgets/SBoxPanel.h"
+#include "MediaPlayerPlaybackInfo.h"
+#include "Misc/StringBuilder.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#include "HAL/PlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "SMediaPlayerEditorStats"
 
@@ -65,12 +67,36 @@ void SMediaPlayerEditorStats::Construct(const FArguments& InArgs, UMediaPlayer& 
 
 FText SMediaPlayerEditorStats::HandleStatsTextBlockText() const
 {
-	if (MediaPlayer->GetUrl().IsEmpty())
+	const UMediaPlayer* Player = MediaPlayer.Get();
+	if (!Player || Player->GetUrl().IsEmpty())
 	{
 		return LOCTEXT("NoMediaOpened", "No media opened");
 	}
 
-	return FText::FromString(MediaPlayer->GetPlayerFacade()->GetStats());
+	TArray<FMediaPlaybackInfoSection> Sections;
+	Player->GetPlayerFacade()->GetPlaybackInfo(Sections);
+
+	TStringBuilder<2048> Text;
+	for (const FMediaPlaybackInfoSection& Section : Sections)
+	{
+		Text << Section.Title << TEXT("\n");
+		for (const FMediaPlaybackInfoRow& Row : Section.Rows)
+		{
+			Text << TEXT("    ") << Row.Label << TEXT(": ") << Row.Value;
+			if (Row.Status == EMediaPlaybackInfoStatus::Warning)
+			{
+				Text << TEXT("  (warning)");
+			}
+			else if (Row.Status == EMediaPlaybackInfoStatus::Error)
+			{
+				Text << TEXT("  (error)");
+			}
+			Text << TEXT("\n");
+		}
+		Text << TEXT("\n");
+	}
+
+	return FText::FromString(FString(Text.ToView()).TrimEnd());
 }
 
 

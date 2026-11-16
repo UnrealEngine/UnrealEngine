@@ -6,12 +6,13 @@
 #include "Styling/ISlateStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class STextBlock;
 class UMediaPlayer;
 
 /**
- * Implements the stats panel of the MediaPlayer asset editor.
+ * Implements the stats panel of the media editors: the media player's playback info.
  */
 class SMediaPlayerEditorStats
 	: public SCompoundWidget
@@ -27,7 +28,7 @@ public:
 	 * Construct this widget
 	 *
 	 * @param InArgs The declaration data for this widget.
-	 * @param InMediaPlayer The MediaPlayer asset to show the information for.
+	 * @param InMediaPlayer The media player to show the information for.
 	 * @param InStyleSet The style set to use.
 	 */
 	void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer, const TSharedRef<ISlateStyle>& InStyle);
@@ -39,8 +40,8 @@ private:
 
 private:
 
-	/** Pointer to the MediaPlayer asset that is being viewed. */
-	UMediaPlayer* MediaPlayer;
+	/** The media player whose playback info is shown. Weak: another editor's player can go away while this is shown. */
+	TWeakObjectPtr<UMediaPlayer> MediaPlayer;
 
 	/** Text block for media statistics. */
 	TSharedPtr<STextBlock> StatsTextBlock;

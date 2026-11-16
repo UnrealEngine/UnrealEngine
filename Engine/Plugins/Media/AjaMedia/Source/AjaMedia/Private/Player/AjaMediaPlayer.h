@@ -71,6 +71,7 @@ public:
 	virtual void TickInput(FTimespan DeltaTime, FTimespan Timecode) override;
 
 	virtual FString GetStats() const override;
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 
 	bool SetRate(float Rate) override;
 
@@ -202,8 +203,11 @@ private:
 	/** Used to flag which sample types we advertise as supported for timed data monitoring */
 	EMediaIOSampleType SupportedSampleTypes = EMediaIOSampleType::None;
 
-	/** Previous frame timecode for stats purpose */
-	AJA::FTimecode AjaThreadPreviousFrameTimecode;
+	/**
+	 * Timecode of the newest captured frame, for the playback info, read on the game thread: hours, minutes, seconds and
+	 * frames in 16 bits each, and the top bit set once a timecode was read. Written on the AJA thread.
+	 */
+	std::atomic<uint64> AjaThreadNewestTimecode = 0;
 
 	/** Flag to indicate that pause is being requested */
 	std::atomic<bool> bPauseRequested = false;

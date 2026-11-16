@@ -22,6 +22,7 @@ class FAvfMediaAudioSamplePool;
 class FAvfMediaVideoSamplePool;
 class FAvfMediaVideoSampler;
 class FMediaSamples;
+struct FMediaPlaybackInfoSection;
 
 
 /**
@@ -76,6 +77,13 @@ public:
 	 * @param OutStats The string to append the statistics to.
 	 */
 	void AppendStats(FString &OutStats) const;
+
+	/**
+	 * Adds the selected video track's estimated bitrate to a media player's playback info.
+	 *
+	 * @param OutSections The playback info to add the AVF section to.
+	 */
+	void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const;
 
 	/**
 	 * Initialize the track collection.

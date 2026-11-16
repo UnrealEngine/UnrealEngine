@@ -14,6 +14,7 @@
 #include "AvfMediaPrivate.h"
 
 #include "Containers/ResourceArray.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaSamples.h"
 #include "Misc/ScopeLock.h"
 
@@ -378,6 +379,21 @@ void FAvfMediaTracks::AppendStats(FString &OutStats) const
 			OutStats += FString::Printf(TEXT("    %s\n"), *GetTrackDisplayName(EMediaTrackType::Video, TrackIndex).ToString());
 			OutStats += FString::Printf(TEXT("        BitRate: %i\n"), int([Track.AssetTrack estimatedDataRate]));
 		}
+	}
+}
+
+
+void FAvfMediaTracks::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+	FScopeLock Lock(&CriticalSection);
+
+	if (VideoTracks.IsValidIndex(SelectedVideoTrack))
+	{
+		const float BitsPerSecond = [VideoTracks[SelectedVideoTrack].AssetTrack estimatedDataRate];
+		const FString Bitrate = (BitsPerSecond >= 1000000.0f)
+			? FString::Printf(TEXT("%.1f Mbit/s"), BitsPerSecond / 1000000.0f)
+			: FString::Printf(TEXT("%.0f kbit/s"), BitsPerSecond / 1000.0f);
+		OutSections.Emplace_GetRef(TEXT("AVF")).AddRow(TEXT("Video bitrate"), Bitrate);
 	}
 }
 

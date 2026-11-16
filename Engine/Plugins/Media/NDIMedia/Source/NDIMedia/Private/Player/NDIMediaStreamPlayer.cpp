@@ -12,6 +12,7 @@
 #include "MediaIOCoreSamples.h"
 #include "MediaIOCoreTextureSampleBase.h"
 #include "MediaIOCoreTextureSampleConverter.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaSource.h"
@@ -522,6 +523,21 @@ FString FNDIMediaStreamPlayer::GetStats() const
 		Stats = FString(TEXT("Receiver not available."));
 	}
 	return Stats;
+}
+
+void FNDIMediaStreamPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+	if (!Receiver)
+	{
+		return;
+	}
+
+	// Counted by the NDI receiver since it connected, before any frame reaches the media player.
+	const FNDIMediaReceiverPerformanceData PerformanceData = Receiver->GetPerformanceData();
+	FMediaPlaybackInfoSection& Section = OutSections.Emplace_GetRef(TEXT("NDI"));
+	Section.AddRow(TEXT("Video frames"), FString::Printf(TEXT("%lld (%lld dropped)"), PerformanceData.VideoFrames, PerformanceData.DroppedVideoFrames));
+	Section.AddRow(TEXT("Audio frames"), FString::Printf(TEXT("%lld (%lld dropped)"), PerformanceData.AudioFrames, PerformanceData.DroppedAudioFrames));
+	Section.AddRow(TEXT("Metadata frames"), FString::Printf(TEXT("%lld (%lld dropped)"), PerformanceData.MetadataFrames, PerformanceData.DroppedMetadataFrames));
 }
 
 void FNDIMediaStreamPlayer::TickInput(FTimespan InDeltaTime, FTimespan InTime)

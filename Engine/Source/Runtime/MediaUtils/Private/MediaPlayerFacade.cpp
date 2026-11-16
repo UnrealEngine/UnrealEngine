@@ -582,6 +582,12 @@ void FMediaPlayerFacade::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutS
 		{
 			AudioSection.AddRow(TEXT("Decoder"), Decoder.GetValue<FString>());
 		}
+
+		const int32 NumQueuedSamples = CurrentPlayer->GetSamples().NumAudioSamples();
+		if (NumQueuedSamples >= 0)
+		{
+			AudioSection.AddRow(TEXT("Queued"), FString::FromInt(NumQueuedSamples));
+		}
 	}
 
 	CurrentPlayer->GetPlaybackInfo(OutSections);

@@ -16,7 +16,7 @@ class UMediaCapture;
 class UMediaProfile;
 class UMediaProfileEditorCaptureSettings;
 class SMediaProfileDetailsPanel;
-class SMediaProfileMetadataPanel;
+class SMediaProfileSourcePlayersPanel;
 
 /**
  * Media profile editor 2.0, which replaces the old, simple editor with a more robust one
@@ -30,6 +30,7 @@ private:
 	static const FName DetailsTabId;
 	static const FName TimecodeTabId;
 	static const FName MetadataTabId;
+	static const FName StatsTabId;
 	
 	static const FString DefaultLayoutName;
 
@@ -94,6 +95,10 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Timecode(const FSpawnTabArgs& InArgs);
 	TSharedRef<SDockTab> SpawnTab_Metadata(const FSpawnTabArgs& InArgs);
+	TSharedRef<SDockTab> SpawnTab_Stats(const FSpawnTabArgs& InArgs);
+
+	/** Shows the selected media sources in the Metadata and Stats tabs. */
+	void UpdateSourcePlayersPanels();
 
 	/** Raised when something has requested that a tab be manually opened/focused */
 	void OpenTab(FName InTabId);
@@ -185,10 +190,11 @@ private:
 	TObjectPtr<UMediaProfile> MediaProfileBeingEdited;
 
 	TSharedPtr<SMediaProfileDetailsPanel> DetailsPanel;
-	/** Weak, so that closing the Metadata tab destroys it. */
-	TWeakPtr<SMediaProfileMetadataPanel> MetadataPanel;
+	/** Weak, so that closing their tab destroys them. */
+	TWeakPtr<SMediaProfileSourcePlayersPanel> MetadataPanel;
+	TWeakPtr<SMediaProfileSourcePlayersPanel> StatsPanel;
 
-	/** The selected media sources, for the Metadata tab. */
+	/** The selected media sources, for the Metadata and Stats tabs. */
 	TArray<int32> SelectedMediaSourceIndices;
 	TSharedPtr<SMediaProfileViewport> ViewportPanel;
 	

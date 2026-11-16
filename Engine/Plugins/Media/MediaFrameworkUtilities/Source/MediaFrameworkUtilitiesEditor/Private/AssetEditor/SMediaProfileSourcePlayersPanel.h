@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Ticker.h"
+#include "Internationalization/Text.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -13,18 +15,22 @@ class UMediaPlayer;
 class UMediaProfile;
 
 /**
- * Lists the metadata samples received by the preview players of a media profile's selected media sources, in one column
- * per source. A player's list keeps receiving samples while the player is not shown, until the panel closes, so selecting
- * its source again shows its whole history.
+ * Shows a widget for the preview player of each of a media profile's selected media sources, in one column per source. A
+ * player's widget is kept while the player exists, until the panel closes, so selecting its source again shows the same
+ * widget, ex: with the metadata samples it received meanwhile.
  */
-class SMediaProfileMetadataPanel : public SCompoundWidget
+class SMediaProfileSourcePlayersPanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMediaProfileMetadataPanel)
+	SLATE_BEGIN_ARGS(SMediaProfileSourcePlayersPanel)
 		{ }
+		/** Makes the widget shown for a media source's player. */
+		SLATE_ARGUMENT(TFunction<TSharedRef<SWidget>(UMediaPlayer&)>, CreatePlayerWidget)
+		/** Shown when no media source is selected. */
+		SLATE_ARGUMENT(FText, NoSelectionText)
 	SLATE_END_ARGS()
 
-	virtual ~SMediaProfileMetadataPanel() override;
+	virtual ~SMediaProfileSourcePlayersPanel() override;
 
 	void Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile, const TArray<int32>& InMediaSourceIndices);
 
@@ -41,26 +47,33 @@ private:
 		int32 MediaSourceIndex = INDEX_NONE;
 		TWeakObjectPtr<UMediaPlayer> MediaPlayer;
 
+		/** Whether the column was made with a player: two invalid weak pointers compare equal, a destroyed player and none. */
+		bool bHasMediaPlayer = false;
+
 		bool operator==(const FColumn& Other) const
 		{
-			return MediaSourceIndex == Other.MediaSourceIndex && MediaPlayer == Other.MediaPlayer;
+			return MediaSourceIndex == Other.MediaSourceIndex && bHasMediaPlayer == Other.bHasMediaPlayer && MediaPlayer == Other.MediaPlayer;
 		}
 	};
 	using FColumns = TArray<FColumn, TInlineAllocator<MaxColumns>>;
 
 	/**
 	 * Rebuilds the columns when the shown media sources or their players change, since a player exists only while its source
-	 * is open, and drops the lists of players that no longer exist.
+	 * is open, and drops the widgets of players that no longer exist.
 	 * Runs every frame on the core ticker rather than an active timer, which does not run while the tab is in the background.
 	 */
 	bool HandleTicker(float InDeltaTime);
 
 	FColumns FindColumns() const;
 
-	/** Gets the list of a player's metadata samples, creating it the first time the player is shown. */
-	TSharedRef<SWidget> GetOrCreateMetadataList(UMediaPlayer& InMediaPlayer);
+	/** Gets a player's widget, creating it the first time the player is shown. */
+	TSharedRef<SWidget> GetOrCreatePlayerWidget(UMediaPlayer& InMediaPlayer);
 
 	void Refresh();
+
+	TFunction<TSharedRef<SWidget>(UMediaPlayer&)> CreatePlayerWidget;
+
+	FText NoSelectionText;
 
 	TWeakObjectPtr<UMediaProfile> MediaProfile;
 
@@ -70,8 +83,8 @@ private:
 	/** The columns the panel's content was made for. */
 	FColumns DisplayedColumns;
 
-	/** The lists of the players shown since the panel opened, shown or not. */
-	TMap<TWeakObjectPtr<UMediaPlayer>, TSharedRef<SWidget>> MetadataLists;
+	/** The widgets of the players shown since the panel opened, shown or not. */
+	TMap<TWeakObjectPtr<UMediaPlayer>, TSharedRef<SWidget>> PlayerWidgets;
 
 	TSharedPtr<SBox> Content;
 

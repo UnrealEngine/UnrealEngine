@@ -20,6 +20,7 @@
 #include "MediaIOCoreFileWriter.h"
 #include "MediaIOCoreSamples.h"
 #include "MediaIOCoreUtilities.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformProcess.h"
 #include "IAjaMediaModule.h"
@@ -133,6 +134,9 @@ void FAjaMediaPlayer::Close()
 		InputChannel = nullptr;
 	}
 
+	// Once no capture callback runs any more, so none writes the old stream's timecode back.
+	AjaThreadNewestTimecode = 0;
+
 	AudioSamplePool->Reset();
 	MetadataSamplePool->Reset();
 	TextureSamplePool->Reset();
@@ -179,8 +183,8 @@ FString FAjaMediaPlayer::GetStats() const
 	
 	if (bUseFrameTimecode)
 	{
-		//TODO This is not thread safe.
-		Stats += FString::Printf(TEXT("		Newest Timecode: %02d:%02d:%02d:%02d\n"), AjaThreadPreviousFrameTimecode.Hours, AjaThreadPreviousFrameTimecode.Minutes, AjaThreadPreviousFrameTimecode.Seconds, AjaThreadPreviousFrameTimecode.Frames);
+		const uint64 Timecode = AjaThreadNewestTimecode.load();
+		Stats += FString::Printf(TEXT("		Newest Timecode: %02u:%02u:%02u:%02u\n"), uint32((Timecode >> 48) & 0x7FFF), uint32((Timecode >> 32) & 0xFFFF), uint32((Timecode >> 16) & 0xFFFF), uint32(Timecode & 0xFFFF));
 	}
 	else
 	{
@@ -208,6 +212,25 @@ FString FAjaMediaPlayer::GetStats() const
 	Stats += FString::Printf(TEXT("		Frames dropped: %d"), LastFrameDropCount);
 
 	return Stats;
+}
+
+void FAjaMediaPlayer::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+	// The media player's own sections already show the input, its video format and the queued video frames.
+	FMediaPlaybackInfoSection& Section = OutSections.Emplace_GetRef(TEXT("AJA"));
+
+	if (bUseFrameTimecode)
+	{
+		const uint64 Timecode = AjaThreadNewestTimecode.load();
+		Section.AddRow(TEXT("Timecode"), (Timecode != 0)
+			? FString::Printf(TEXT("%02u:%02u:%02u:%02u"), uint32((Timecode >> 48) & 0x7FFF), uint32((Timecode >> 32) & 0xFFFF), uint32((Timecode >> 16) & 0xFFFF), uint32(Timecode & 0xFFFF))
+			: FString(TEXT("-")));
+	}
+
+	if (bVerifyFrameDropCount)
+	{
+		Section.AddRow(TEXT("Card dropped"), FString::Printf(TEXT("%u"), LastFrameDropCount));
+	}
 }
 
 #if WITH_EDITOR
@@ -504,8 +527,8 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			DecodedTimeF2 = TimecodeDecodedTime + FTimespan::FromSeconds(VideoFrameRate.AsInterval());
 		}
 
-		//Previous frame Timecode for stats purposes
-		AjaThreadPreviousFrameTimecode = InInputFrame.Timecode;
+		AjaThreadNewestTimecode = (uint64(1) << 63) | (uint64(InInputFrame.Timecode.Hours & 0x7FFF) << 48) | (uint64(InInputFrame.Timecode.Minutes & 0xFFFF) << 32)
+			| (uint64(InInputFrame.Timecode.Seconds & 0xFFFF) << 16) | uint64(InInputFrame.Timecode.Frames & 0xFFFF);
 
 		if (IsTimecodeLogEnabled())
 		{

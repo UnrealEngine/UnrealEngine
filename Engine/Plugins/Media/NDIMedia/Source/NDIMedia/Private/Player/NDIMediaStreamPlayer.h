@@ -38,6 +38,7 @@ public:
 	virtual bool Open(const FString& InUrl, const IMediaOptions* InOptions) override;
 	virtual void Close() override;
 	virtual FString GetStats() const override;
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const override;
 	virtual void TickInput(FTimespan InDeltaTime, FTimespan InTime) override;
 	virtual void TickFetch(FTimespan InDeltaTime, FTimespan InTime) override;
 	//~ End IMediaPlayer
