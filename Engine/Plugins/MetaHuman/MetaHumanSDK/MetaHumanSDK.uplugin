@@ -28,6 +28,11 @@
 			"Name": "InterchangeDNA",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ArtifactDownloadManager",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -56,6 +61,13 @@
 		},
 		{
 			"Name": "EOSShared",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
+			"Name": "OnlineSubsystem",
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"
