@@ -658,6 +658,74 @@ void FAIAssistantExternalAgentTest::Define()
 #endif
 	});
 
+	Describe(TEXT("FindProgramOnPathOrInNpmDirectory"), [this]() -> void
+	{
+		It(TEXT("Finds a program on a PATH that has no node"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			OnPath.Add(TEXT("agent.exe"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent.exe"), OnPath.Directory, TEXT(""), FString()),
+				FPaths::Combine(OnPath.Directory, TEXT("agent.exe")));
+		});
+
+#if PLATFORM_WINDOWS
+		It(TEXT("Finds a program on PATH before it searches the npm directory"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node.exe"));
+			OnPath.Add(TEXT("agent.exe"));
+			AppData.Add(TEXT("npm/agent.exe"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent.exe"), OnPath.Directory, TEXT(""), AppData.Directory),
+				FPaths::Combine(OnPath.Directory, TEXT("agent.exe")));
+		});
+
+		It(TEXT("Finds an npm .cmd shim in the npm directory when PATH has node and not the shim"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node.exe"));
+			AppData.Add(TEXT("npm/codex-acp.cmd"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData.Directory),
+				FPaths::Combine(AppData.Directory, TEXT("npm"), TEXT("codex-acp.CMD")));
+		});
+
+		It(TEXT("Finds no program in the npm directory when PATH has no node to run it"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			AppData.Add(TEXT("npm/codex-acp.cmd"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData.Directory),
+				FString());
+		});
+#else
+		It(TEXT("Searches only PATH on Mac and Linux"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node"));
+			AppData.Add(TEXT("npm/agent"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent"), OnPath.Directory, TEXT(""), AppData.Directory),
+				FString());
+		});
+#endif
+	});
+
 	Describe(TEXT("TurnOffDeclinedExternalAgent"), [this]() -> void
 	{
 		It(TEXT("Turns the mode off and keeps the agent choice while the settings resolve to the declined command line"), [this]() -> void

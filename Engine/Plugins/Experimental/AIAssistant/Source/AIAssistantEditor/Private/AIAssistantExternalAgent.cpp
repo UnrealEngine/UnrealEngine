@@ -557,10 +557,11 @@ namespace UE::AIAssistant
 			// runnable. The list resolves a handful of programs, and only when it is sent.
 			Environment.FindProgram = [](const FString& Name) -> FString
 			{
-				return FindProgramOnPath(
+				return FindProgramOnPathOrInNpmDirectory(
 					Name,
 					FPlatformMisc::GetEnvironmentVariable(TEXT("PATH")),
-					FPlatformMisc::GetEnvironmentVariable(TEXT("PATHEXT")));
+					FPlatformMisc::GetEnvironmentVariable(TEXT("PATHEXT")),
+					FPlatformMisc::GetEnvironmentVariable(TEXT("APPDATA")));
 			};
 			Environment.IsApproved = [](const FString& ApprovalKey) -> bool
 			{
@@ -1245,6 +1246,21 @@ namespace UE::AIAssistant
 			}
 		}
 		return FString();
+	}
+
+	FString FindProgramOnPathOrInNpmDirectory(
+		const FString& Name, const FString& PathVariable, const FString& PathExtVariable, const FString& AppDataVariable)
+	{
+		FString Program = FindProgramOnPath(Name, PathVariable, PathExtVariable);
+#if PLATFORM_WINDOWS
+		if (Program.IsEmpty() && !FindProgramOnPath(TEXT("node"), PathVariable, PathExtVariable).IsEmpty())
+		{
+			Program = FindProgramOnPath(Name, FPaths::Combine(AppDataVariable, TEXT("npm")), PathExtVariable);
+		}
+#else
+		(void)AppDataVariable;
+#endif
+		return Program;
 	}
 
 	void FExternalAgentSwitchWait::HandleConversationUpdated(const FConversationUpdateEvent& Event, double NowSeconds)

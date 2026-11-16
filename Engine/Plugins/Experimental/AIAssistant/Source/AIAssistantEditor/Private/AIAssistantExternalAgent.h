@@ -22,7 +22,7 @@ namespace UE::AIAssistant
 	// The editor services and project directory used to resolve and approve settings agents.
 	struct FExternalAgentEnvironment
 	{
-		// Returns the full path of a program name found on PATH, or an empty string.
+		// Returns the full path of the program found for a program name, or an empty string.
 		TFunction<FString(const FString&)> FindProgram;
 		// Returns whether the user approved the command line with this approval key.
 		TFunction<bool(const FString&)> IsApproved;
@@ -221,6 +221,14 @@ namespace UE::AIAssistant
 	// so an npm .cmd shim resolves. On Mac and Linux, only a file with execute permission matches.
 	FString FindProgramOnPath(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable);
+
+	// Searches PathVariable as FindProgramOnPath does. On Windows, when PathVariable does not have
+	// the program, the function also searches AppDataVariable\npm. The Node.js installer configures
+	// npm to install the programs of global packages there, and adds that directory to PATH only
+	// for the account that ran the installer. Those programs start node by name, so the function
+	// searches the directory only when PathVariable has node.
+	FString FindProgramOnPathOrInNpmDirectory(
+		const FString& Name, const FString& PathVariable, const FString& PathExtVariable, const FString& AppDataVariable);
 
 	// Approval notifications waiting for the user's answer, by approval key.
 	class FExternalAgentApprovalRequests
