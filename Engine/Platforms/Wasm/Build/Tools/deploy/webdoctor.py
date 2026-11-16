@@ -38,7 +38,10 @@
     differs; without the data cache the page itself checks only the game script
   - bodies webdoctor hashes or sizes (the game script, the whole .wasm, whole .wasm parts) are requested offering gzip and
     deflate only and decoded, so every Python reads the same bytes; a coding webdoctor did not offer is noted, not judged,
-    and a body that does not decode fails. A listed "br" (the staged .br's size) is judged by a GET offering br: a br answer
+    and a body that does not decode fails. A gzip body is decoded to its first member, as Chromium and Firefox decode it
+    (they drop the bytes after it): the listed size or sha1 judges that member, the bytes after it are a note when the
+    first member passes, and a body with bytes after its first member fails when no listed size or sha1 judges it. A
+    listed "br" (the staged .br's size) is judged by a GET offering br: a br answer
     of another length fails on a host that sent the plain GET with no Content-Encoding (a host of stored files, whose .br
     browsers get) and is a note on one that compressed it on the fly
   - every entry listed with "parts" (a host's per-file limit) is hosted only as its parts, which the data cache fetches in
@@ -264,21 +267,20 @@ OFFERED_ENCODINGS = 'gzip, deflate'
 
 
 def gunzip(data, limit=None):
-    """A gzip body as browsers decode it: each member in turn while the bytes after one start another (1f 8b); anything
-    else after a member is left, as before. limit: at most limit + 1 bytes of output across the members (a longer body
-    shows as limit + 1). Raises zlib.error for a member cut short."""
-    out = b''
-    while True:
-        d = zlib.decompressobj(31)
-        out += d.decompress(data, 0 if limit is None else limit + 1 - len(out))
-        if limit is not None and len(out) > limit:
-            return out   # at the cap: a longer body
-        out += d.flush()
-        if not d.eof:
-            raise zlib.error('the stream ends early')
-        data = d.unused_data
-        if not data.startswith(b'\x1f\x8b'):
-            return out
+    """(the bytes, n): a gzip body as browsers decode it, its first member only, and n, how many bytes follow that member.
+    Chromium (net/filter/gzip_source_stream.cc) and Firefox (nsHTTPCompressConv.cpp) stop at the end of the first
+    member and drop every byte after it without an error, so a body of several members (bgzip, or cat a.gz b.gz) hands
+    the page the first member alone; Safari's decoder is closed source and was not checked. The bytes after the first
+    member are never decoded. limit: at most limit + 1 bytes of output (a longer body shows as limit + 1, n 0). Raises
+    zlib.error for a member cut short."""
+    d = zlib.decompressobj(31)
+    out = d.decompress(data, 0 if limit is None else limit + 1)
+    if limit is not None and len(out) > limit:
+        return out, 0   # at the cap: a longer body
+    out += d.flush()
+    if not d.eof:
+        raise zlib.error('the stream ends early')
+    return out, len(d.unused_data)
 
 
 def coded_bound(limit):
@@ -293,11 +295,26 @@ def coded_bound(limit):
 NOT_OFFERED = 'not offered'   # a coding webdoctor did not offer and does not decode: noted, never failed
 UNDECODABLE = 'does not decode'   # the body does not decode under its stated codings: the browser fails it too
 BOUND = 'bound'   # an earlier layer is longer than coded_bound(limit): webdoctor stops there, as at the wire's bound
+# a gzip body with bytes after its first member (another member, e.g. bgzip or cat a.gz b.gz): decoded as browsers decode
+# it, the first member alone, which the caller judges (UE-413193): a listed size or sha1 judges it by itself, and where none
+# is listed the body fails, because nothing shows that the first member is the whole file
+EXTRA = 'bytes after the first gzip member'
+
+
+def extra_note(why, judged):
+    """decode_body()'s EXTRA text for a check's detail: judged, a listed size or sha1 the first member's bytes passed, which
+    makes it a note (Chromium and Firefox hand the page those bytes); else the reason a check fails."""
+    return why + ('; a note only: the listed size or sha1 matches the first member, which Chromium and Firefox hand the page '
+                  '(Safari\'s decoder was not checked); re-compress the file as one member' if judged else
+                  '; no listed size or sha1 judges it, so webdoctor cannot show that the first member is the whole file: '
+                  're-compress the file as one member')
 
 
 def decode_body(body, h, limit=None):
     """(the bytes the browser hands the page, '', '') after HTTP Content-Encoding decoding, as fetch() and a script load
-    decode them: gzip (every member, gunzip()) and deflate (zlib, or raw as browsers also take it), each coding in order.
+    decode them: gzip (its first member only, gunzip()) and deflate (zlib, or raw as browsers also take it), each coding in
+    order. A gzip layer with bytes after its first member gives (those bytes, why, EXTRA), why naming how many bytes
+    browsers drop there, for the caller to judge (extra_note()).
     limit: decode at most limit + 1 bytes of the body, the last layer decoded (a longer body shows as limit + 1); each
     earlier layer, the next layer's coded stream, at most coded_bound(limit) bytes. Else (None, why, kind): NOT_OFFERED for
     a coding webdoctor did not offer ('contents not hashed (served with Content-Encoding: <coding>, not offered)'): browsers
@@ -311,13 +328,17 @@ def decode_body(body, h, limit=None):
         return None, f'contents not hashed (served with Content-Encoding: {stated}, not offered)', NOT_OFFERED
     data = body
     layers = list(reversed(codings))
+    dropped = []   # bytes after the first member of a gzip layer, which browsers drop
     try:
         for k, c in enumerate(layers):
             # only the last layer decoded is the body and takes its cap; an earlier one is the next layer's coded stream, which
             # can be longer than the body it decodes to (incompressible data and each coding's framing), so it takes coded_bound()
             cap = limit if limit is None or k == len(layers) - 1 else coded_bound(limit)
-            if c != 'deflate':   # gzip: every member, as browsers decode it
-                out = gunzip(data, cap)
+            if c != 'deflate':   # gzip: its first member only, as browsers decode it
+                out, extra = gunzip(data, cap)
+                if extra:
+                    where = f' (Content-Encoding {stated}, layer {k + 1} of {len(layers)} decoded)' if len(layers) > 1 else ''
+                    dropped.append(f'{extra} coded bytes follow the first gzip member{where}, and Chromium and Firefox drop them')
             else:
                 tries = (15, -15)
                 for n, wbits in enumerate(tries):
@@ -340,6 +361,8 @@ def decode_body(body, h, limit=None):
             data = data[:limit + 1]
     except Exception as e:
         return None, f'does not decode as Content-Encoding: {stated} ({type(e).__name__})', UNDECODABLE
+    if dropped:
+        return data, '; '.join(dropped), EXTRA
     return data, '', ''
 
 
@@ -724,17 +747,24 @@ def doctor(url, hash_containers=False):
         else:
             ok, route = js_type in JS_TYPES, 'by URL' + ('' if js_type in JS_TYPES else ', which needs a JavaScript type')
         bad_coding = js_kind == UNDECODABLE
-        add(js_s == 200 and ok and not bad_coding, what, f'{script}: {js_s} {js_h.get("content-type")} {len(js_body)} bytes' + fallback +
+        listed_sha1 = sha1_of(listed_script) if listed_script else None
+        digest = hashlib.sha1(js_data).hexdigest() if listed_sha1 and js_s == 200 and ERROR not in js_h and js_data is not None else None
+        # bytes after the first gzip member, which browsers drop: judged by the listed sha1 below when there is one; without
+        # one nothing shows that the first member is the whole script, so the script fails (UE-413193)
+        unjudged_extra = js_kind == EXTRA and digest is None
+        extra_why = js_coding if js_kind == EXTRA else ''
+        if js_kind == EXTRA and (digest is None or digest == listed_sha1):   # (a stale hash names the cause in its own check)
+            js_coding = extra_note(js_coding, digest is not None)
+        add(js_s == 200 and ok and not bad_coding and not unjudged_extra, what,
+            f'{script}: {js_s} {js_h.get("content-type")} {len(js_body)} bytes' + fallback +
             (f'; loads {route}' if js_s == 200 and not bad_coding else '') + (f'; {js_coding}' if js_coding else ''), (js_s, js_h, (200,)))
         # A listed script read whole is hashed as the .wasm's parts are (the decoded bytes, a 40-hex sha1 only): the page
         # refuses a stale copy (wasm-loader.js bodyDiffers(); sw.js differs() for the data cache's): it fetches it once more
         # with cache: 'reload' and stops if it still differs. A script without such a sha1, or served with a coding
         # webdoctor does not decode, is not hashed (the script check says so)
-        listed_sha1 = sha1_of(listed_script) if listed_script else None
-        if listed_sha1 and js_s == 200 and ERROR not in js_h and js_data is not None:
-            digest = hashlib.sha1(js_data).hexdigest()
+        if digest is not None:
             add(digest == listed_sha1, 'the listed game script hashes to its sha1 (the page fetches a stale copy once more, then stops)',
-                f'{script}: sha1 {digest}, listed {listed_sha1}', None)
+                f'{script}: sha1 {digest}, listed {listed_sha1}' + (f'; {extra_why}' if extra_why and digest != listed_sha1 else ''), None)
         if listed_script and js_s == 200:
             br_copy(script, listed_script, 'the game script', js_h)
         # The .wasm the glue asks for: the Emscripten glue loads locateFile("<name>.wasm") (findWasmBinary()), which the
@@ -790,6 +820,10 @@ def doctor(url, hash_containers=False):
         planned = 0   # the listed sizes of the parts before this one (their read size when unlisted)
         unknown_from = None   # the first unlisted part whose decoded size is not known (a coding not offered)
         bad_codings, unjudged = [], []   # parts whose body does not decode; parts served with a coding webdoctor does not decode
+        extras = []   # 'part <i>: <why>' for parts with bytes after their first gzip member, which browsers drop (UE-413193)
+        extras_by_whole = []   # those of them with no listed size of their own: only the entry's size or sha1 judges their first member
+        # what judges a part's first member: its own listed size, the entry's listed size (the sum) or its 40-hex sha1 (the hash)
+        judged_whole = listed is not None or sha1_of(entry) is not None
         expect = (200,) if whole else (200, 206)
         for i, part in enumerate(parts):
             part = part if isinstance(part, dict) else {}
@@ -814,6 +848,7 @@ def doctor(url, hash_containers=False):
                                             headers={'Origin': page_origin, 'Accept-Encoding': OFFERED_ENCODINGS})
                 wire_cut = wire is not True and len(body) >= wire
                 data, coding, kind = decode_body(body, h, None if cap is True else cap - 1) if s == 200 and not wire_cut else (body, '', '')
+                extra_why = coding if kind == EXTRA else ''
                 # one outcome for a read stopped at coded_bound(), on the wire or in an earlier Content-Encoding layer: the part
                 # is longer than it may be (more than its cap), and not read to its end
                 stopped = wire_cut or kind == BOUND
@@ -829,6 +864,7 @@ def doctor(url, hash_containers=False):
                 elif not stopped:
                     digest.update(data)
             else:   # the first two bytes, and the part's size from the answer
+                extra_why = ''
                 s, h, body, final = request(purl, page=page_url, headers={'Range': 'bytes=0-1', **RANGE_HEADERS, 'Origin': page_origin},
                                             read=lambda status: 3 if status == 206 else False, final_url=True)
                 m = re.fullmatch(r'bytes 0-(\d+)/(\d+)', h.get('content-range', '').strip())
@@ -862,12 +898,20 @@ def doctor(url, hash_containers=False):
                 problems.append(f'part {i} {part.get("url")}: ' + ('missing (answered with an HTML page)' if html else f'{s} {size_text}') +
                                 (f', listed {psize}' if psize is not None else '') +
                                 (f' Content-Encoding={h["content-encoding"]}' if h.get('content-encoding') else '') +
-                                (f' ({h[ERROR]})' if ERROR in h else '') + (' (its body does not decode)' if bad else ''))
+                                (f' ({h[ERROR]})' if ERROR in h else '') + (' (its body does not decode)' if bad else '') +
+                                (f' ({extra_why})' if extra_why else ''))
+            elif extra_why and psize is None and not judged_whole:   # nothing judges the first member: it fails by itself
+                problems.append(f'part {i} {part.get("url")}: {extra_note(extra_why, False)}')
+            if extra_why:
+                extras.append(f'part {i}: {extra_why}')
+                if psize is None:
+                    extras_by_whole.append(f'part {i}: {extra_why}')
             acao = h.get('access-control-allow-origin', '').strip()
             if origin(final) != page_origin and acao not in ('*', page_origin):
                 foreign.append(f'part {i}: {final}: ' + ('an invalid port, so no origin' if origin(final).startswith('(no origin') else
                                                           f'Access-Control-Allow-Origin={h.get("access-control-allow-origin")}'))
         # a part that failed or answered another status fails every check made from the parts, with the reason
+        parts_check = len(out)   # (its detail takes the note on parts with bytes after their first gzip member, below)
         add(not problems, f'{name}\'s parts answer ' + ('200' if whole else 'a 2-byte range') + ' (the data cache fetches and joins them)',
             '; '.join(problems) or f'{len(parts)} parts, {total} bytes' +
             ('' if whole else '; part contents not hashed (--hash-containers reads and hashes them)') +
@@ -878,11 +922,15 @@ def doctor(url, hash_containers=False):
         add(not foreign, f'{name}\'s parts are on the page\'s origin, or allow the page (CORS)', '; '.join(foreign) or 'same origin', failed)
         size_text = f'at least {total} bytes (a part was not read to its end)' if cut else f'{total} bytes'
         if unjudged:   # a part served with a coding webdoctor does not decode: its decoded length is not known
-            add(not cut, f'{name}\'s parts add up to its listed size',
-                f'not judged: {"; ".join(unjudged)}' + (f'; {size_text}' if cut else ''), failed)
+            # nor the sum or the hash, so nothing judges the first member of a part with bytes after it: it fails by itself
+            add(not cut and not extras_by_whole, f'{name}\'s parts add up to its listed size',
+                f'not judged: {"; ".join(unjudged)}' + (f'; {size_text}' if cut else '') +
+                ''.join(f'; {extra_note(x, False)}' for x in extras_by_whole), failed)
         else:
-            add(not cut and (listed is None or total == listed), f'{name}\'s parts add up to its listed size',
-                f'{size_text}, listed {listed}' if listed is not None else f'{size_text}, no size listed', failed)
+            summed = not cut and (listed is None or total == listed)
+            add(summed, f'{name}\'s parts add up to its listed size',
+                (f'{size_text}, listed {listed}' if listed is not None else f'{size_text}, no size listed') +
+                ''.join(f'; {x}' for x in extras if not summed), failed)
         # sw.js hashes a code file's joined parts as they arrive (fill()'s hasher gate, a 40-hex sha1 only) and refuses one
         # that differs (differs(): fetched once more, and the page stops if it still differs); a container's are hashed
         # when stored (sha1Of()), and one that differs is not stored. Judged
@@ -891,8 +939,12 @@ def doctor(url, hash_containers=False):
             sha1 = sha1_of(entry)
             digest = digest.hexdigest()
             add(sha1 is None or digest == sha1, f'{name}\'s joined parts hash to its sha1 (as the data cache hashes them)',
-                'not compared: its sha1 is not 40 hex digits, and the data cache does not compare it either' if sha1 is None else
-                f'sha1 {digest}, listed {sha1}', None)
+                ('not compared: its sha1 is not 40 hex digits, and the data cache does not compare it either' if sha1 is None else
+                 f'sha1 {digest}, listed {sha1}') + ''.join(f'; {x}' for x in extras if sha1 is not None and digest != sha1), None)
+        # every check on the parts passed although a part has bytes after its first gzip member: the listing matches the first
+        # members, which Chromium and Firefox hand the page, so a note on the parts check
+        if extras and all(c['pass'] for c in out[parts_check:]):
+            out[parts_check]['detail'] += '; ' + extra_note('; '.join(extras), True)
 
     if wasm and split(wasm):
         through_parts(wasm)
@@ -914,8 +966,13 @@ def doctor(url, hash_containers=False):
         data, coding, kind = decode_body(body, h) if s == 200 else (body, '', '')
         expect = listed_size(wasm)[0]
         bad = kind == UNDECODABLE
-        add(not bad and (data is None or not expect or len(data) == expect), f'the whole-file .wasm GET is complete ({enc or "identity"})',
-            (f'{len(data)} bytes, expected {expect}' if data is not None else coding) + ('; contents not hashed' if data is not None else ''), r)
+        # bytes after the first gzip member, which browsers drop: the listed size judges the first member; without one
+        # nothing shows that it is the whole .wasm, so the GET fails (UE-413193)
+        sized = data is not None and bool(expect) and len(data) == expect
+        add(not bad and (data is None or not expect or len(data) == expect) and not (kind == EXTRA and not expect),
+            f'the whole-file .wasm GET is complete ({enc or "identity"})',
+            (f'{len(data)} bytes, expected {expect}' if data is not None else coding) + ('; contents not hashed' if data is not None else '') +
+            (f'; {coding if expect and not sized else extra_note(coding, sized)}' if kind == EXTRA else ''), r)
         if s == 200:
             br_copy(wasm['url'], wasm, 'the .wasm', h)
     for entry in files:   # every other entry listed with parts, in listing order
@@ -2023,14 +2080,17 @@ def listing_test():
                     return
                 if coding and 'Range' not in self.headers:
                     # the file with this Content-Encoding: gzip; br-stub (zlib bytes, which the test's stub decoder reads as br);
-                    # stale-br-stub (another file's bytes as such a sibling); br (raw bytes no decoder reads); bad-gzip (not gzip)
+                    # stale-br-stub (another file's bytes as such a sibling); br (raw bytes no decoder reads); bad-gzip (not gzip);
+                    # gzip2 (its two halves as two gzip members, cat a.gz b.gz); gzip+member (the whole file, then a second member)
                     data = open(self.translate_path(path), 'rb').read()
                     data = (gzip.compress(data) if coding == 'gzip' else b'not gzip' if coding == 'bad-gzip' else
                             gzip.compress(data[:len(data) // 2]) + gzip.compress(data[len(data) // 2:]) if coding == 'gzip2' else
+                            gzip.compress(data) + gzip.compress(b'more') if coding == 'gzip+member' else
                             zlib.compress(data) if coding == 'br-stub' else zlib.compress(b'// stale and longer') if coding == 'stale-br-stub' else data)
                     self.send_response(200)
-                    self.send_header('Content-Type', 'text/javascript' if path.endswith('.js') else 'application/octet-stream')
-                    self.send_header('Content-Encoding', 'gzip' if coding in ('bad-gzip', 'gzip2') else 'br' if coding.startswith(('br', 'stale-br')) else coding)
+                    self.send_header('Content-Type', 'text/javascript' if path.endswith('.js') else 'application/wasm' if path.endswith('.wasm')
+                                     else 'application/octet-stream')
+                    self.send_header('Content-Encoding', 'gzip' if coding in ('bad-gzip', 'gzip2', 'gzip+member') else 'br' if coding.startswith(('br', 'stale-br')) else coding)
                     self.send_header('Content-Length', str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -2287,13 +2347,35 @@ def listing_test():
               ([wasm_entry(), dict(script_entry, sha1=sha(b'old')), pak_entry], None, {}, {'coded': {'/G.js': 'gzip'}},
                {'the listed game script hashes': f'sha1 {sha(b"//")}, listed {sha(b"old")}'}, None,
                'a stale listed script served gzip fails by name'),
-              ([wasm_entry(), script_entry, pak_entry], None, {}, {'coded': {'/G.js': 'gzip2'}}, {},
-               ('the listed game script hashes', f'sha1 {sha(b"//")}, listed {sha(b"//")}'),
-               'a script served as two gzip members decodes whole (as browsers decode it) and passes'),
-              ([wasm_entry(parts=[{'url': W + '.0', 'sha1': sha(wasm_body[:cut]), 'size': cut}, {'url': W + '.1', 'sha1': sha(wasm_body[cut:]), 'size': 10000}]),
-                pak_entry], None, {W + '.1': wasm_body[cut:] + bytes(len(wasm_body))}, {'coded': {'/G.wasm.1': 'gzip2'}},
-               {KWP: '=part 1 G/Binaries/Wasm/G.wasm.1: 200 more than 10000 bytes, listed 10000 Content-Encoding=gzip', KWSUM: 'at least'}, None,
-               'a part of two gzip members whose second member takes it past the cap stops at the cap across members'),
+              # UE-413193: a gzip body of several members is judged on its first member, the bytes browsers hand the page
+              ([wasm_entry(), script_entry, pak_entry], None, {}, {'coded': {'/G.js': 'gzip2'}},
+               {'the listed game script hashes': f'sha1 {sha(b"/")}, listed {sha(b"//")}; 21 coded bytes follow the first gzip member'}, None,
+               'a listed script served as two gzip members fails its sha1 on the first member, which browsers hand the page, naming why'),
+              ([wasm_entry(), script_entry, pak_entry], None, {}, {'coded': {'/G.js': 'gzip+member'}}, {},
+               (KJS, "a note only: the listed size or sha1 matches the first member, which Chromium and Firefox hand the page (Safari's"),
+               'a listed script whose first gzip member is the whole script passes, with a note on the member after it'),
+              ({'sw': 'off'}, off_list, {}, {'coded': {'/G.js': 'gzip2'}},
+               {KJS: 'no listed size or sha1 judges it, so webdoctor cannot show that the first member is the whole file'}, None,
+               'an unlisted script (the kill switch) served as two gzip members fails by itself: nothing judges its first member'),
+              ([wasm_entry(), pak_entry], None, {}, {'coded': {'/G.wasm.1': 'gzip2'}},
+               {KWP: f'part 1 G/Binaries/Wasm/G.wasm.1: 200 {(len(wasm_body) - cut) // 2} bytes, listed {len(wasm_body) - cut} '
+                     'Content-Encoding=gzip (',
+                KWSUM: f'{cut + (len(wasm_body) - cut) // 2} bytes, listed {len(wasm_body)}; part 1: ',
+                KHASH: 'coded bytes follow the first gzip member'}, None,
+               'a .wasm part of two gzip members is judged on its first member only: its size, the sum and the hash fail, naming why '
+               '(the bytes after the first member are never decoded, so no cap is reached across members)'),
+              ([wasm_entry(), pak_entry], None, {}, {'coded': {'/G.wasm.1': 'gzip+member'}}, {},
+               (KWP, 'part 1: 24 coded bytes follow the first gzip member, and Chromium and Firefox drop them; a note only'),
+               'a .wasm part whose first gzip member matches its listed size and the joined sha1 passes, with a note'),
+              ({'sw': 'off'}, off_list, {}, {'coded': {'/G.wasm': 'gzip2'}},
+               {'the whole-file .wasm GET is complete': 'no listed size or sha1 judges it'}, None,
+               'an unlisted whole .wasm (the kill switch) served as two gzip members fails by itself'),
+              ([wasm_entry(parts=drop), pak_entry], None, {}, {'coded': {'/G.wasm': 'gzip2'}},
+               {'the whole-file .wasm GET is complete': f'{len(wasm_body) // 2} bytes, expected {len(wasm_body)}; contents not hashed; '}, None,
+               'a listed whole .wasm served as two gzip members fails its size on the first member, naming why'),
+              ([wasm_entry(parts=drop), pak_entry], None, {}, {'coded': {'/G.wasm': 'gzip+member'}}, {},
+               ('the whole-file .wasm GET is complete', "(Safari's decoder was not checked)"),
+               'a listed whole .wasm whose first gzip member has the listed size passes, with a note'),
               ([wasm_entry(parts=[{'url': W + '.0', 'sha1': sha(wasm_body[:cut])}, {'url': W + '.1', 'sha1': sha(wasm_body[cut:])}]), pak_entry],
                None, {W + '.0': wasm_body[:cut] + bytes(100)}, {'coded': {'/G.wasm.0': 'br'}}, {},
                (KWP, 'the caps of unlisted parts after part 0 are the file\'s listed size'),
@@ -2304,6 +2386,9 @@ def listing_test():
                'a .wasm part served gzip (the data cache\'s fetch() decodes it) is sized and hashed on its decoded bytes and passes'),
               ([wasm_entry(), pak_entry], None, {}, {'coded': {'/G.wasm.1': 'br'}}, {}, (KWSUM, 'not judged: part 1: contents not hashed (served with Content-Encoding: br, not offered)'),
                'a .wasm part served br is not hashed or summed, with a note (never a failure)'),
+              ([wasm_entry(parts=[{'url': W + '.0', 'sha1': sha(wasm_body[:cut])}, {'url': W + '.1', 'sha1': sha(wasm_body[cut:])}]), pak_entry],
+               None, {}, {'coded': {'/G.wasm.0': 'gzip2', '/G.wasm.1': 'br'}}, {KWSUM: 'no listed size or sha1 judges it'}, None,
+               'an unlisted part served as two gzip members fails when another part\'s coding leaves the sum and the hash unjudged'),
               ([wasm_entry(), pak_entry], None, {}, {'other': {'acao': '*'}, 'to_other': ('/wasm-cache.json',)}, {}, (KLIST, '2 entries'),
                'wasm-cache.json redirected to another origin that allows the page passes (the page\'s fetch() reads it)'),
               ([wasm_entry(), pak_entry], None, {}, {'other': {}, 'to_other': ('/wasm-cache.json',)},
@@ -2359,6 +2444,33 @@ def listing_test():
         hit &= not any(a.split('?')[0] == '/' + u for a in asked for u in listed_parts)   # an entry listed with parts is never asked for itself
         ok &= hit
         print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]})'))
+    return ok
+
+
+def gzip_members_test():
+    """gunzip() and decode_body() on a gzip body of several members (UE-413193): browsers decode the first member only and
+    drop the bytes after it, so webdoctor judges that member and names the bytes it dropped; a body of one member decodes
+    whole with nothing dropped."""
+    ok = True
+    one, two = b'first half ' * 300, b'second half ' * 300
+    multi = gzip.compress(one) + gzip.compress(two)
+    cases = (
+        (gunzip(gzip.compress(one + two)), (one + two, 0), 'a gzip body of one member decodes whole, nothing after it'),
+        (gunzip(multi), (one, len(gzip.compress(two))), 'a gzip body of two members decodes to its first member, the second counted, not decoded'),
+        (gunzip(multi, len(one) - 1), (one[:len(one)], 0), 'the cap stops a first member longer than it, as before'),
+        (gunzip(gzip.compress(one) + gzip.compress(b'') * 100000)[1], 20 * 100000,
+         '100000 more members are counted and never decoded'),
+        (decode_body(gzip.compress(one + two), {'content-encoding': 'gzip'}), (one + two, '', ''), 'decode_body(): one member, no note'),
+        (decode_body(multi, {'content-encoding': 'gzip'})[0::2], (one, EXTRA), 'decode_body(): two members give the first one and EXTRA'),
+        (decode_body(multi, {'content-encoding': 'gzip'})[1], f'{len(gzip.compress(two))} coded bytes follow the first gzip member, '
+         'and Chromium and Firefox drop them', 'decode_body(): the reason names the bytes dropped'),
+        (decode_body(zlib.compress(multi), {'content-encoding': 'gzip, deflate'})[0::2], (one, EXTRA),
+         'decode_body(): a gzip layer under deflate is read to its first member too'),
+    )
+    for got, want, what in cases:
+        hit = got == want
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' (got {str(got)[:200]})'))
     return ok
 
 
@@ -2563,6 +2675,7 @@ def self_test():
     ok = page_rules_test()
     ok &= page_url_test()
     ok &= range_probe_test()
+    ok &= gzip_members_test()
     ok &= wasm_parts_test()
     ok &= listing_test()
     ok &= browser_rules_test()
