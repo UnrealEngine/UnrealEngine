@@ -25,11 +25,15 @@
 #include "K2Node_VariableGet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Kismet/KismetTextLibrary.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "MVVMBlueprintFunctionReference.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewBinding.h"
+#include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMPropertyPath.h"
@@ -65,6 +69,11 @@ void SaveTestPackage(UObject* Asset, TArray<FString>& OutSavedFilePaths);
  *  contributing several Unconnected Delegate rows. Shared setup for tests that just need at least
  *  one Connected and one Unconnected row present. */
 void BuildMixedConnectionsWidget();
+
+/** Binds ViewModelId's TestField to TestBP's "Solo" TextDestination through Conv_IntToText, the way
+ *  the MVVM editor does: the conversion owns the input and SourcePath stays empty. Returns false,
+ *  having reported why, if the binding couldn't be set up. */
+bool AddConvertedTestFieldBinding(UMVVMEditorSubsystem* Subsystem, FGuid ViewModelId);
 
 END_DEFINE_SPEC(FWidgetConnectionMapperTest)
 
@@ -132,6 +141,35 @@ void FWidgetConnectionMapperTest::BuildMixedConnectionsWidget()
 	LegacyBinding.FunctionName = TEXT("GetSoloText");
 	LegacyBinding.Kind = EBindingKind::Function;
 	TestBP->Bindings.Add(LegacyBinding);
+}
+
+bool FWidgetConnectionMapperTest::AddConvertedTestFieldBinding(UMVVMEditorSubsystem* Subsystem, FGuid ViewModelId)
+{
+	FProperty* TestFieldProperty = UWidgetConnectionMapperTestViewModel::StaticClass()->FindPropertyByName(TEXT("TestField"));
+	FProperty* TextDestinationProperty = UWidgetConnectionMapperTestWidget::StaticClass()->FindPropertyByName(TEXT("TextDestination"));
+	const UFunction* ConversionFunction = UKismetTextLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_IntToText));
+	TestNotNull(TEXT("TestField property exists"), TestFieldProperty);
+	TestNotNull(TEXT("TextDestination property exists"), TextDestinationProperty);
+	TestNotNull(TEXT("Conv_IntToText exists"), ConversionFunction);
+	if (!TestFieldProperty || !TextDestinationProperty || !ConversionFunction)
+	{
+		return false;
+	}
+
+	FMVVMBlueprintViewBinding& Binding = Subsystem->AddBinding(TestBP);
+	Binding.BindingType = EMVVMBindingMode::OneWayToDestination;
+	Binding.DestinationPath.SetWidgetName(TEXT("Solo"));
+	Binding.DestinationPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TextDestinationProperty));
+	Subsystem->SetSourceToDestinationConversionFunction(TestBP, Binding, FMVVMBlueprintFunctionReference(TestBP, ConversionFunction));
+
+	FMVVMBlueprintPropertyPath TestFieldPath;
+	TestFieldPath.SetViewModelId(ViewModelId);
+	TestFieldPath.AppendPropertyPath(TestBP, UE::MVVM::FMVVMConstFieldVariant(TestFieldProperty));
+	const FName ValuePinName(TEXT("Value"));
+	Subsystem->SetPathForConversionFunctionArgument(TestBP, Binding, FMVVMBlueprintPinId(MakeArrayView(&ValuePinName, 1)), TestFieldPath, /*bSourceToDestination=*/true);
+
+	TestNotNull(TEXT("conversion function assigned"), Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/true));
+	return TestTrue(TEXT("precondition: SourcePath is empty once a conversion is assigned"), Binding.SourcePath.GetFieldPaths().IsEmpty());
 }
 
 void FWidgetConnectionMapperTest::Define()
@@ -429,6 +467,49 @@ void FWidgetConnectionMapperTest::Define()
 			TestTrue(TEXT("status is Misconfigured"), Row->Status == EWidgetConnectionStatus::Misconfigured);
 			TestTrue(TEXT("fixability is Fixable"), Row->Fixability == EWidgetConnectionFixability::Fixable);
 			TestTrue(TEXT("fix names a conversion function"), Row->Fix.Contains(TEXT("conversion function")));
+		});
+
+		It("a VM field bound through a conversion function reports one Connected row naming its ViewModel and source field", [this]()
+		{
+			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			UWidgetConnectionMapperTestWidget* Widget = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			TestBP->WidgetTree->RootWidget = Widget;
+
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+			UMVVMBlueprintView* View = Subsystem->RequestView(TestBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, UWidgetConnectionMapperTestViewModel::StaticClass());
+			const FMVVMBlueprintViewModelContext* ViewModelContext = View ? View->FindViewModel(ViewModelId) : nullptr;
+			TestNotNull(TEXT("ViewModel context added"), ViewModelContext);
+			if (!ViewModelContext || !AddConvertedTestFieldBinding(Subsystem, ViewModelId))
+			{
+				return;
+			}
+
+			const FWidgetConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetWidgetConnectionMap(TestBP);
+
+			TArray<const FWidgetConnectionEntry*> TestFieldRows;
+			for (const FWidgetConnectionEntry& Entry : Result.Connections)
+			{
+				if (Entry.Kind == EWidgetConnectionKind::VMFieldBinding && Entry.ConnectionName == TEXT("TestField"))
+				{
+					TestFieldRows.Add(&Entry);
+				}
+			}
+			TestEqual(TEXT("one TestField row: the binding, with no Unconnected duplicate"), TestFieldRows.Num(), 1);
+			if (TestFieldRows.Num() != 1)
+			{
+				return;
+			}
+			const FWidgetConnectionEntry& Row = *TestFieldRows[0];
+			TestTrue(TEXT("status is Connected"), Row.Status == EWidgetConnectionStatus::Connected);
+			TestEqual(TEXT("ViewModel names the bound context"), Row.ViewModel, ViewModelContext->GetViewModelName().ToString());
+			TestEqual(TEXT("widget"), Row.Widget, FString(TEXT("Solo")));
+			TestTrue(TEXT("no fix suggested"), Row.Fix.IsEmpty());
 		});
 
 		It("a mismatched-type VM field binding with no available conversion function reports Misconfigured/Unbridgeable", [this]()
@@ -923,6 +1004,65 @@ void FWidgetConnectionMapperTest::Define()
 				{
 					TestTrue(TEXT("VM_B TestField is Unconnected, not leaked as VM_A's Connected row"), TestFieldRowB->Status == EWidgetConnectionStatus::Unconnected);
 				}
+			}
+		});
+
+		It("keeps a widget's row for a ViewModel field it reads through a conversion function", [this]()
+		{
+			// GetReferencers needs packages saved to disk and rescanned.
+			UBlueprint* ViewModelBP = MakeViewModelBlueprint(TEXT("WBP_ConnMapperTest_VM_Conv_"));
+			TestNotNull(TEXT("ViewModelBP created"), ViewModelBP);
+			TestNotNull(TEXT("ViewModelBP compiled"), ViewModelBP ? ViewModelBP->GeneratedClass.Get() : nullptr);
+			if (!ViewModelBP || !ViewModelBP->GeneratedClass)
+			{
+				return;
+			}
+
+			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_ConnMapperTest_"), TestCounter);
+			UWidgetConnectionMapperTestWidget* Solo = TestBP->WidgetTree->ConstructWidget<UWidgetConnectionMapperTestWidget>(UWidgetConnectionMapperTestWidget::StaticClass(), TEXT("Solo"));
+			TestBP->WidgetTree->RootWidget = Solo;
+
+			UMVVMEditorSubsystem* Subsystem = GetMVVMSubsystem();
+			TestNotNull(TEXT("MVVM editor subsystem available"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+			Subsystem->RequestView(TestBP);
+			const FGuid ViewModelId = Subsystem->AddViewModel(TestBP, ViewModelBP->GeneratedClass);
+			if (!AddConvertedTestFieldBinding(Subsystem, ViewModelId))
+			{
+				return;
+			}
+
+			FKismetEditorUtilities::CompileBlueprint(TestBP);
+			FAssetRegistryModule::AssetCreated(TestBP);
+
+			TArray<FString> SavedFilePaths;
+			SaveTestPackage(ViewModelBP, SavedFilePaths);
+			SaveTestPackage(TestBP, SavedFilePaths);
+			TestEqual(TEXT("both packages saved"), SavedFilePaths.Num(), 2);
+			if (SavedFilePaths.Num() != 2)
+			{
+				return;
+			}
+			IAssetRegistry::Get()->ScanFilesSynchronous(SavedFilePaths, /*bForceRescan=*/true);
+
+			const FViewModelConnectionMapResult Result = UWidgetStaticAnalysisToolset::GetViewModelConnectionMap(TSubclassOf<UMVVMViewModelBase>(ViewModelBP->GeneratedClass));
+			TestEqual(TEXT("one referencing widget found"), Result.AvailableWidgetCount, 1);
+			if (Result.Widgets.Num() != 1)
+			{
+				return;
+			}
+			const FWidgetConnectionEntry* TestFieldRow = Result.Widgets[0].Connections.FindByPredicate([](const FWidgetConnectionEntry& Entry)
+			{
+				return Entry.ConnectionName == TEXT("TestField");
+			});
+			TestNotNull(TEXT("TestField row kept"), TestFieldRow);
+			if (TestFieldRow)
+			{
+				TestTrue(TEXT("TestField is Connected, not reported unbound"), TestFieldRow->Status == EWidgetConnectionStatus::Connected);
+				TestEqual(TEXT("widget"), TestFieldRow->Widget, FString(TEXT("Solo")));
 			}
 		});
 
