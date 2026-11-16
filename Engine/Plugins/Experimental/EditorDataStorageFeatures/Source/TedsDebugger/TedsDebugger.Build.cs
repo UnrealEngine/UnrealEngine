@@ -26,20 +26,25 @@ public class TedsDebugger : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
             	new string[]
             	{
-            		"TedsOutliner",
-		            "WorkspaceMenuStructure",
-		            "TypedElementFramework",
-		            "SceneOutliner",
-		            "SlateCore",
-		            "Slate",
-		            "InputCore",
+		            "ApplicationCore",
 		            "EditorWidgets",
-		            "ToolWidgets",
-		            "TedsTableViewer",
+		            "Engine",
+		            "InputCore",
+		            "MassCore",
+		            "SceneOutliner",
+		            "Slate",
+		            "SlateCore",
+		            "StatusBar",
 		            "TedsAlerts",
 		            "TedsCompositeWidgets",
+		            "TedsOutliner",
 		            "TedsQueryStack",
-		            "ApplicationCore"
+		            "TedsTableViewer",
+		            "ToolMenus",
+		            "ToolWidgets",
+		            "TypedElementFramework",
+		            "UnrealEd",
+		            "WorkspaceMenuStructure"
             	});
 			
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

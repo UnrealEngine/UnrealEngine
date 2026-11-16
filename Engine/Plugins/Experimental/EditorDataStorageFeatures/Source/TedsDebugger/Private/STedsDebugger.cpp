@@ -34,6 +34,9 @@ namespace UE::Editor::DataStorage::Debug
 		const FName DiscoveryTabName = TEXT("Discover");
 		const FName ContextHierarchyTabName = TEXT("Scope Hierarchy");
 		const FName BuildingBlocksTabName = TEXT("Building Blocks");
+
+		// Collected for as long as the debugger is open, because both the Tables and the Statistics tab are built from it.
+		constexpr EDebugOptions DebuggerOptions = EDebugOptions::TableMirror | EDebugOptions::MemoryTracking;
 	}
 
 enum class EQueryEditorTabs
@@ -46,6 +49,13 @@ enum class EQueryEditorTabs
 
 STedsDebugger::~STedsDebugger()
 {
+	if (bHasEnabledDebugOptions)
+	{
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		{
+			DataStorage->DisableDebugOptions(Private::DebuggerOptions);
+		}
+	}
 }
 
 void STedsDebugger::NavigateToRowHandle(RowHandle Row)
@@ -76,6 +86,13 @@ void STedsDebugger::NavigateToRowHandle(RowHandle Row)
 
 void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
+	// Enabled before any tab is spawned, so the tabs find the information already being collected.
+	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		DataStorage->EnableDebugOptions(Private::DebuggerOptions);
+		bHasEnabledDebugOptions = true;
+	}
+
 	// Create the tab manager for our sub tabs
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(ConstructUnderMajorTab);
 	TabManager->SetAllowWindowMenuBar(true);
@@ -243,7 +260,7 @@ TSharedRef<SDockTab> STedsDebugger::SpawnTableTab(const FSpawnTabArgs& Args)
 		.Label(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"));
 
 	DockTab->SetTabIcon(FAppStyle::GetBrush("LevelEditor.Tabs.Viewports"));
-	DockTab->SetContent(SNew(STableDebuggerTab));
+	DockTab->SetContent(SNew(STableDebuggerTab, DockTab));
 	return DockTab;
 }
 

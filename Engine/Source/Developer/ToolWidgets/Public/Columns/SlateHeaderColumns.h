@@ -25,4 +25,10 @@ struct FHeaderWidgetSizeColumn final : public FEditorDataStorageColumn
 	 */
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	float Width;
+
+	/** A column fixed at InWidth slate units that the user can't resize. */
+	static FHeaderWidgetSizeColumn Fixed(float InWidth)
+	{
+		return FHeaderWidgetSizeColumn{ .ColumnSizeMode = EColumnSizeMode::Fixed, .Width = InWidth };
+	}
 };

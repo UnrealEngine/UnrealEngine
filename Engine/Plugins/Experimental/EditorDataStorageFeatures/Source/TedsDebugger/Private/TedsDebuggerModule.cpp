@@ -6,6 +6,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
+#include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
@@ -31,7 +32,8 @@ void FTedsDebuggerModule::StartupModule()
 void FTedsDebuggerModule::ShutdownModule()
 {
 	UnregisterTabSpawners();
-	
+	UToolMenus::UnregisterOwner(UE_MODULE_NAME);
+
 	IModuleInterface::ShutdownModule();
 }
 

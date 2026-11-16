@@ -2,309 +2,435 @@
 
 #include "STedsTableDebugger.h"
 
+#include "Composites/STedsStatsWidget.h"
 #include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Editor.h"
+#include "Elements/Columns/TableColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Framework/TypedElementMetaData.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
-#include "TedsRowArrayNode.h"
+#include "HierarchyViewerIntefaces.h"
+#include "StatusBarService.h"
+#include "StatusBarSubsystem.h"
+#include "Styling/AppStyle.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Widgets/STedsHierarchyViewer.h"
+#include "Widgets/STedsSearchBox.h"
 #include "Widgets/STedsTableViewer.h"
+#include "Widgets/Table/STableInfoCard.h"
+#include "Widgets/Table/TableContentWindow.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "TedsTableDebuggerTab"
 
 namespace UE::Editor::DataStorage::Debug
 {
-	void STableDebuggerTab::Construct(const FArguments& InArgs)
+	static const FName StatusBarName("TedsDebugger.Tables.StatusBar");
+	static const FName StatsSectionName("Statistics");
+
+	// The handle column is left out because it is bookkeeping for the mirror rather than anything worth looking at.
+	static TArray<TWeakObjectPtr<const UScriptStruct>> GetTableViewerColumns()
+	{
+		return {
+			FTypedElementLabelColumn::StaticStruct(),
+			FTableTypeColumn::StaticStruct(),
+			FTableChildCountColumn::StaticStruct(),
+			FTableColumnCountColumn::StaticStruct(),
+			FTableRowCountColumn::StaticStruct(),
+			FTableChunkCountColumn::StaticStruct(),
+			FTableDrainCountColumn::StaticStruct(),
+			FTableChunkConfigColumn::StaticStruct(),
+			FTableMemoryColumn::StaticStruct() };
+	}
+
+	void STableDebuggerTab::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ParentTab)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		UiProvider = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-        checkf(Storage && UiProvider, TEXT("Cannot create the Table Debugger tab without TEDS Core or TEDS UI"));
-		
-		RefreshRootTables();
+		checkf(Storage && UiProvider, TEXT("Cannot create the Table Debugger tab without TEDS Core or TEDS UI."));
+
+		ContentWindow = MakeShared<FTableContentWindow>(*Storage);
+
+		// Built once and rearranged by RebuildLayout, so moving the cards keeps the viewer's selection and the cards' scroll.
+		TableViewerPanel = CreateTableViewer();
+		CardPanel = CreateCardPanel();
 
 		ChildSlot
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
+			SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.FillHeight(1.0f)
 			[
-				SNew(SSplitter)
-				.Orientation(Orient_Horizontal)
-				+SSplitter::Slot()
-				.Value(1.0f)
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
 				[
-					SNew(SSplitter)
-					.Orientation(Orient_Vertical)
-					+SSplitter::Slot()
-					.Value(1.0f)
-					[
-						CreateTreeView()
-					]
-					+SSplitter::Slot()
-					.Value(1.0f)
-					[
-						CreateInfoView()
-					]
-				]
-				+SSplitter::Slot()
-				.Value(2.0f)
-				[
-					CreateRowView()
+					SAssignNew(LayoutContainer, SBox)
 				]
 			]
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreateStatusBar(ParentTab)
+			]
 		];
+
+		RebuildLayout();
 	}
 
-	void STableDebuggerTab::RefreshRootTables()
+	TSharedRef<SWidget> STableDebuggerTab::CreateStatusBar(const TSharedRef<SDockTab>& ParentTab)
 	{
-		RootTables.Reset();
-		Storage->ListTables([this](TableHandle Table)
-			{
-				FTableInfoView TableInfo = Storage->GetTableInfo(Table);
-				if (TableInfo.Source == InvalidTableHandle)
+		UStatusBarSubsystem* StatusBarSubsystem = GEditor->GetEditorSubsystem<UStatusBarSubsystem>();
+		checkf(StatusBarSubsystem, TEXT("Cannot create the Table Debugger tab's status bar without the status bar subsystem."));
+
+		// The built in sections are all about the level editor's workflow and have nothing to say about tables.
+		using UE::Editor::Toolbars::ECreateStatusBarOptions;
+		constexpr ECreateStatusBarOptions StatusBarOptions =
+			ECreateStatusBarOptions::HideContentBrowser |
+			ECreateStatusBarOptions::HideOutputLog |
+			ECreateStatusBarOptions::HideSourceControl;
+
+		// Built before the toolbar is extended, since extending a menu that isn't registered yet leaves an unstyled placeholder.
+		TSharedRef<SWidget> StatusBar = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, ParentTab, StatusBarOptions);
+
+		// The menu is keyed by the name without its instance number, so the extension is added once for every tab.
+		static const FName ToolbarName(*(StatusBarName.ToString() + TEXT(".ToolBar")));
+		UToolMenus* ToolMenus = UToolMenus::Get();
+		if (UToolMenu* Toolbar = ToolMenus->ExtendMenu(ToolbarName); Toolbar && !Toolbar->FindSection(StatsSectionName))
+		{
+			FToolMenuOwnerScoped OwnerScope(UE_MODULE_NAME);
+			FToolMenuSection& Section = Toolbar->AddSection(StatsSectionName);
+
+			// Built per status bar rather than once, so each widget and the stats query it runs go away with their bar.
+			FToolMenuEntry Entry(UToolMenus::Get()->CurrentOwner(), StatsSectionName, EMultiBlockType::Widget);
+			Entry.MakeCustomWidget.BindLambda([](const FToolMenuContext&, const FToolMenuCustomWidgetContext&)
 				{
-					RootTables.Emplace(Table);
+					return SNew(STedsStatsWidget)
+						.StatGroup(TableStatsGroupName)
+						.Orientation(Orient_Horizontal);
+				});
+			Section.AddEntry(Entry);
+		}
+
+		return StatusBar;
+	}
+
+	void STableDebuggerTab::RebuildLayout()
+	{
+		LayoutContainer->SetContent(
+			SNew(SSplitter)
+			.Orientation(bShowCardsBeside ? Orient_Horizontal : Orient_Vertical)
+			+SSplitter::Slot()
+			.Value(bShowCardsBeside ? 3.0f : 2.0f)
+			[
+				TableViewerPanel.ToSharedRef()
+			]
+			+SSplitter::Slot()
+			.Value(1.0f)
+			[
+				CardPanel.ToSharedRef()
+			]);
+	}
+
+	void STableDebuggerTab::OnTableSelected(RowHandle MirrorRow, ESelectInfo::Type SelectInfo)
+	{
+		// Drop what is no longer selected and append what is new, so the first table clicked stays at the front.
+		TArray<FSelectedTable> CurrentTables;
+		TSet<TableHandle> CurrentHandles;
+		TableViewer->ForEachSelectedRow([this, &CurrentTables, &CurrentHandles](RowHandle Row)
+			{
+				const TableHandle Table = ResolveTable(Row);
+				if (Table != InvalidTableHandle)
+				{
+					CurrentTables.Add(FSelectedTable{ .Table = Table, .MirrorRow = Row });
+					CurrentHandles.Add(Table);
 				}
 			});
+
+		SelectedTables.RemoveAll([&CurrentHandles](const FSelectedTable& Existing)
+			{
+				return !CurrentHandles.Contains(Existing.Table);
+			});
+		TSet<TableHandle> KeptHandles;
+		KeptHandles.Reserve(SelectedTables.Num());
+		for (const FSelectedTable& Kept : SelectedTables)
+		{
+			KeptHandles.Add(Kept.Table);
+		}
+		for (const FSelectedTable& Current : CurrentTables)
+		{
+			if (!KeptHandles.Contains(Current.Table))
+			{
+				SelectedTables.Add(Current);
+			}
+		}
+
+		RebuildCards();
 	}
 
-	void STableDebuggerTab::OnTableSelection(TreeViewItem Item, ESelectInfo::Type SelectInfo)
+	TableHandle STableDebuggerTab::ResolveTable(RowHandle MirrorRow) const
 	{
-		// Fill in the row view
-		FRowHandleArray& Rows = QueryStack->GetMutableRows();
-		Rows.Reset();
-		if (Item)
+		TableHandle Table = InvalidTableHandle;
+		if (Storage->IsRowAvailable(MirrorRow))
 		{
-			Storage->ListTableRows(Item, [&Rows](FRowHandleArrayView Chunk)
-				{
-					Rows.Append(Chunk);
-				});
-
-			RowHandle GeneralPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetGeneralWidgetPurposeID());
-			RowHandle DefaultPurposeRowHandle = UiProvider->FindPurpose(UiProvider->GetDefaultWidgetPurposeID());
-
-			// Temporarily add the default purpose as a parent of the general purpose so the debugger can support both
-			Storage->AddColumn(GeneralPurposeRowHandle, FTableRowParentColumn{ .Parent = DefaultPurposeRowHandle });
-
-			const UScriptStruct* TagType = FEditorDataStorageTag::StaticStruct();
-			TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
-			Storage->ListTableColumns(Item, [&Columns, TagType](const UScriptStruct* ColumnType)
-				{
-					Columns.Add(ColumnType);
-					return true;
-				});
-			RowView->SetColumns(Columns);
-			if (RowForeignKeyColumn && !Columns.IsEmpty())
+			if (const FTableHandleColumn* HandleColumn = Storage->GetColumn<FTableHandleColumn>(MirrorRow))
 			{
-				RowView->AddCustomRowWidget(RowForeignKeyColumn.ToSharedRef());
+				Table = HandleColumn->Table;
+			}
+		}
+		return Table;
+	}
+
+	ECheckBoxState STableDebuggerTab::IsShowingHierarchy() const
+	{
+		return bShowHierarchy ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void STableDebuggerTab::OnShowHierarchyChanged(ECheckBoxState NewState)
+	{
+		bShowHierarchy = NewState == ECheckBoxState::Checked;
+		RebuildTableViewer();
+		// A rebuilt viewer starts with nothing selected without reporting it, so the cards are cleared here.
+		SelectedTables.Reset();
+		RebuildCards();
+	}
+
+	ECheckBoxState STableDebuggerTab::IsShowingCardsBeside() const
+	{
+		return bShowCardsBeside ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	void STableDebuggerTab::OnShowCardsBesideChanged(ECheckBoxState NewState)
+	{
+		bShowCardsBeside = NewState == ECheckBoxState::Checked;
+		RebuildLayout();
+	}
+
+	TSharedRef<SWidget> STableDebuggerTab::CreateTableViewer()
+	{
+		TableHierarchy = MakeShared<FHierarchyViewerData>(*Storage, Storage->FindHierarchyByName(TableInfoHierarchyName));
+
+		// The label gives the search box something to search, and only mirror rows carry the handle column.
+		FQueryDescription TableQueryDescription = Queries::Select()
+			.ReadOnly<FTypedElementLabelColumn>()
+			.Where()
+				.All<FTableHandleColumn>()
+			.Compile();
+		TableQuery = MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(TableQueryDescription));
+
+		SearchBox = SNew(STedsSearchBox)
+			.InSearchableQueryNode(TableQuery)
+			.InSearchableQueryFlags(QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate)
+			.OutSearchNode(&TableRows);
+
+		SAssignNew(TableViewerContainer, SBox);
+		RebuildTableViewer();
+
+		return SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SearchBox.ToSharedRef()
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+					.ToolTipText(LOCTEXT("ShowHierarchyTooltip",
+						"Show each table under the table it was derived from. Turn off for a flat list that sorts across all tables."))
+					.IsChecked(this, &STableDebuggerTab::IsShowingHierarchy)
+					.OnCheckStateChanged(this, &STableDebuggerTab::OnShowHierarchyChanged)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.EditHierarchy"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
+					.ToolTipText(LOCTEXT("ShowCardsBesideTooltip",
+						"Put the cards for the selected tables beside the list instead of below it."))
+					.IsChecked(this, &STableDebuggerTab::IsShowingCardsBeside)
+					.OnCheckStateChanged(this, &STableDebuggerTab::OnShowCardsBesideChanged)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Layout"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
+			+SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				TableViewerContainer.ToSharedRef()
+			];
+	}
+
+	void STableDebuggerTab::RebuildTableViewer()
+	{
+		const FText EmptyRowsMessage = LOCTEXT("NoTablesToShow", "No tables to show.");
+
+		// Whoever reads this tab is looking at TEDS itself, so the column tooltips name the types backing each column.
+		TSharedPtr<FMetaData> DebuggerMetaData = MakeShared<FMetaData>();
+		DebuggerMetaData->AddOrSetMutableData("bUseDisplayNameTooltip", false);
+
+		// A tree only ever sorts siblings against each other, so answering which table costs the most needs the flat viewer.
+		if (bShowHierarchy)
+		{
+			TSharedRef<SHierarchyViewer> Tree = SNew(SHierarchyViewer, TableHierarchy)
+				.TableViewerIdentifier("TableDebuggerTableTree")
+				.AllNodeProvider(TableRows)
+				.Columns(GetTableViewerColumns())
+				.GenericMetaData(DebuggerMetaData)
+				.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
+				.ExpandNewRows(true)
+				.ListSelectionMode(ESelectionMode::Multi)
+				.EmptyRowsMessage(EmptyRowsMessage)
+				.OnSelectionChanged(SHierarchyViewer::FOnSelectionChanged::CreateSP(this, &STableDebuggerTab::OnTableSelected));
+			TableViewer = Tree;
+			TableViewerContainer->SetContent(Tree);
+		}
+		else
+		{
+			TSharedRef<STedsTableViewer> List = SNew(STedsTableViewer)
+				.TableViewerIdentifier("TableDebuggerTableList")
+				.QueryStack(TableRows)
+				.Columns(GetTableViewerColumns())
+				.GenericMetaData(DebuggerMetaData)
+				.PrimaryColumn(FTypedElementLabelColumn::StaticStruct())
+				.ListSelectionMode(ESelectionMode::Multi)
+				.EmptyRowsMessage(EmptyRowsMessage)
+				.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateSP(this, &STableDebuggerTab::OnTableSelected));
+			TableViewer = List;
+			TableViewerContainer->SetContent(List);
+		}
+
+		SearchBox->SetTableViewerOwner(TableViewer);
+	}
+
+	TSharedRef<SWidget> STableDebuggerTab::CreateCardPanel()
+	{
+		// The table the others are read against stays put while they scroll, so it is always there to compare them to.
+		TSharedRef<SWidget> Panel = SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.MaxHeight(TAttribute<float>::CreateSP(this, &STableDebuggerTab::GetComparedCardMaxHeight))
+			[
+				SNew(SScrollBox)
+				+SScrollBox::Slot()
+				[
+					SAssignNew(ComparedCardBox, SBox)
+				]
+			]
+			+SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(CardList, SListView<FCardItem>)
+				.ListItemsSource(&CardItems)
+				.SelectionMode(ESelectionMode::None)
+				.OnGenerateRow(this, &STableDebuggerTab::OnGenerateCardRow)
+			];
+		RebuildCards();
+		return Panel;
+	}
+
+	float STableDebuggerTab::GetComparedCardMaxHeight() const
+	{
+		return CardPanel->GetTickSpaceGeometry().GetLocalSize().Y;
+	}
+
+	void STableDebuggerTab::RebuildCards()
+	{
+		CardItems.Reset();
+		if (SelectedTables.IsEmpty())
+		{
+			CardCache.Reset();
+			CardsComparedTable = InvalidTableHandle;
+			ComparedCardBox->SetContent(
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoTableSelected", "Select a table to see its foreign keys and columns."))
+				.AutoWrapText(true));
+		}
+		else
+		{
+			// The first table clicked is the one the rest are read against, so its own card is left as a plain listing.
+			TArray<FSelectedTable>::TConstIterator It = SelectedTables.CreateConstIterator();
+			const FSelectedTable& Compared = *It;
+			++It;
+
+			// Every other card shows its difference from the first table, so none of them survive that table changing.
+			if (Compared.Table != CardsComparedTable)
+			{
+				CardCache.Reset();
+				CardsComparedTable = Compared.Table;
+				ComparedCardBox->SetContent(
+					SNew(SBox)
+					.Padding(CardPadding)
+					[
+						SNew(STableInfoCard, *Storage, Compared.Table)
+						.MirrorRow(Compared.MirrorRow)
+						.ContentWindow(ContentWindow)
+					]);
 			}
 
-			// Remove the parenting chain after we have used it to generate widgets
-			Storage->RemoveColumns<FTableRowParentColumn>(GeneralPurposeRowHandle);
-		}
-		QueryStack->MarkDirty();
-
-		// Fill in the info view
-		auto TableTypeToString = [](ETableType Type)
+			TSet<TableHandle> StillSelected;
+			StillSelected.Reserve(SelectedTables.Num());
+			for (; It; ++It)
 			{
-				switch (Type)
+				CardItems.Add(MakeShared<FSelectedTable>(*It));
+				StillSelected.Add(It->Table);
+			}
+			for (TMap<TableHandle, TSharedPtr<STableInfoCard>>::TIterator CacheIt = CardCache.CreateIterator(); CacheIt; ++CacheIt)
+			{
+				if (!StillSelected.Contains(CacheIt.Key()))
 				{
-				case ETableType::Invalid:
-					return FString(TEXT("Invalid"));
-				case ETableType::Declared:
-					return FString(TEXT("Declared"));
-				case ETableType::Derivative:
-					return FString(TEXT("Derivative"));
-				case ETableType::Variant:
-					return FString(TEXT("Variant"));
-				case ETableType::Relation:
-					return FString(TEXT("Relation"));
-				default:
-					return FString(TEXT("Unknown"));
+					CacheIt.RemoveCurrent();
 				}
-			};
-
-		InfoLines.Reset();
-		if (Item)
-		{
-			FTableInfoView TableInfo = Storage->GetTableInfo(Item);
-			if (TableInfo.Type != ETableType::Invalid)
-			{
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Name"),
-						.Value = TableInfo.Name.ToString()
-					}));
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Type"),
-						.Value = TableTypeToString(TableInfo.Type)
-					}));
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Derivative count"),
-						.Value = FString::FromInt(TableInfo.Derivatives.Num())
-					}));
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Variant count"),
-						.Value = FString::FromInt(TableInfo.Variants.Num())
-					}));
-
-				TStringBuilder<256> TempString;
-				Storage->ListTableForeignKeyDomains(Item, false, [&TempString](const FName& DomainName)
-					{
-						TempString.Append(DomainName.ToString());
-						TempString.Add(TEXT('\n'));
-					});
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Foreign key domains (owned)"),
-						.Value = TempString.ToString()
-					}));
-
-				TempString.Reset();
-				Storage->ListTableForeignKeyDomains(Item, true, [&TempString](const FName& DomainName)
-					{
-						TempString.Append(DomainName.ToString());
-						TempString.Add(TEXT('\n'));
-					});
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Foreign key domains (all)"),
-						.Value = TempString.ToString()
-					}));
-
-				TempString.Reset();
-				Storage->ListTableColumns(Item, [&TempString](const UScriptStruct* Column)
-					{
-						TempString.Append(Column->GetName());
-						TempString.Add(TEXT('\n'));
-						return true;
-					});
-				InfoLines.Add(MakeShared<FTableInfoEntry>(FTableInfoEntry
-					{
-						.Key = TEXT("Columns"),
-						.Value = TempString.ToString()
-					}));
 			}
 		}
-
-		InfoView->RequestListRefresh();
+		CardList->RequestListRefresh();
 	}
 
-	TSharedRef<SWidget> STableDebuggerTab::CreateTreeView()
+	TSharedRef<ITableRow> STableDebuggerTab::OnGenerateCardRow(FCardItem Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		return SNew(STreeView<TreeViewItem>)
-			.TreeItemsSource(&RootTables)
-			.OnGenerateRow(this, &STableDebuggerTab::MakeTableRowWidget)
-			.OnGetChildren(this, &STableDebuggerTab::HandleGetChildrenForTree)
-			.SelectionMode(ESelectionMode::Single)
-			.OnSelectionChanged(this, &STableDebuggerTab::OnTableSelection);
-	}
-
-	TSharedRef<SWidget> STableDebuggerTab::CreateInfoView()
-	{
-		return SAssignNew(InfoView, SListView<InfoItem>)
-			.ListItemsSource(&InfoLines)
-			.HeaderRow
-			(
-				SNew(SHeaderRow)
-				+SHeaderRow::Column(TEXT("Key"))
-					.DefaultLabel(FText::GetEmpty())
-				+SHeaderRow::Column(TEXT("Value"))
-					.DefaultLabel(FText::GetEmpty())
-			)
-			.OnGenerateRow(this, &STableDebuggerTab::MakeInfoRowWidget);
-	}
-
-	TSharedRef<SWidget> STableDebuggerTab::CreateRowView()
-	{
-		CreateRowForeignKeyColumn();
-
-		QueryStack = MakeShared<QueryStack::FRowArrayNode>();
-
-		SAssignNew(RowView, STedsTableViewer)
-			.QueryStack(QueryStack)
-			.EmptyRowsMessage(LOCTEXT("NoSelectionMessageForTable", "Select a table to see content."));
-		return RowView.ToSharedRef();
-	}
-	
-	void STableDebuggerTab::CreateRowForeignKeyColumn()
-	{
-		auto AssignWidgetToColumn = [this](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
-			{
-				RowForeignKeyColumn = MakeShared<FTedsTableViewerColumn>(TEXT("Row Foreign Key"), WidgetConstructor);
-				return false;
-			};
-
-		UiProvider->CreateWidgetConstructors(
-			UiProvider->FindPurpose(IUiProvider::FPurposeInfo("General", "Cell", "RowForeignKey").GeneratePurposeID()),
-			FMetaDataView(), AssignWidgetToColumn);
-	}
-
-	TSharedRef<ITableRow> STableDebuggerTab::MakeTableRowWidget(TreeViewItem Item, const TSharedRef<STableViewBase>& Tree)
-	{
-		return SNew(STableTreeViewRow, *Storage, Item, Tree);
-	}
-
-	TSharedRef<ITableRow> STableDebuggerTab::MakeInfoRowWidget(InfoItem Item, const TSharedRef<STableViewBase>& Tree)
-	{
-		return SNew(SInfoRow, Item, Tree);
-	}
-
-	void STableDebuggerTab::HandleGetChildrenForTree(TreeViewItem Item, TArray<TreeViewItem>& Children)
-	{
-		FTableInfoView TableInfo = Storage->GetTableInfo(Item);
-		checkf(TableInfo.Type != ETableType::Invalid, TEXT("Received an invalid table handle while retrieving children."));
-
-		for (TableHandle Derivative : TableInfo.Derivatives)
+		TSharedPtr<STableInfoCard>& Card = CardCache.FindOrAdd(Item->Table);
+		if (!Card.IsValid())
 		{
-			Children.Emplace(Derivative);
-		}
-		for (TableHandle Variant : TableInfo.Variants)
-		{
-			Children.Emplace(Variant);
-		}
-	}
-
-	void STableDebuggerTab::STableTreeViewRow::Construct(const FArguments& InArgs, const ICoreProvider& InStorage, const TreeViewItem& InItem, 
-		const TSharedRef<STableViewBase>& InOwner)
-	{
-		FTableInfoView TableInfo = InStorage.GetTableInfo(InItem);
-		checkf(TableInfo.Type != ETableType::Invalid, TEXT("Received an invalid table handle for construction."));
-		
-		Super::Construct(Super::FArguments().Content()
-		[
-			SNew(STextBlock).Text(FText::FromName(TableInfo.Name))
-		], InOwner);
-	}
-
-	void STableDebuggerTab::SInfoRow::Construct(const FArguments& InArgs, const InfoItem& InItem, const TSharedRef<STableViewBase>& InOwner)
-	{
-		Item = InItem;
-
-		SMultiColumnTableRow::Construct(FSuperRowType::FArguments(), InOwner);
-	}
-
-	TSharedRef<SWidget> STableDebuggerTab::SInfoRow::GenerateWidgetForColumn(const FName& ColumnName)
-	{
-		if (ColumnName == TEXT("Key"))
-		{
-			return SNew(STextBlock)
-				.Text(FText::FromString(Item->Key));
-		}
-		else if (ColumnName == TEXT("Value"))
-		{
-			return SNew(STextBlock)
-				.Text(FText::FromString(Item->Value));
+			Card = SNew(STableInfoCard, *Storage, Item->Table)
+				.ComparedTable(CardsComparedTable)
+				.MirrorRow(Item->MirrorRow)
+				.ContentWindow(ContentWindow);
 		}
 
-		return SNullWidget::NullWidget;
+		return SNew(STableRow<FCardItem>, OwnerTable)
+			.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow"))
+			.Padding(CardPadding)
+			[
+				Card.ToSharedRef()
+			];
 	}
-	
+
 } // namespace UE::Editor::DataStorage::Debug
 
 #undef LOCTEXT_NAMESPACE

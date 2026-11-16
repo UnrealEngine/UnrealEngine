@@ -59,6 +59,9 @@ namespace UE::Editor::DataStorage
 
 			static constexpr int32 MaxQueryEditorTabs = 4;
 			TArray<TUniquePtr<QueryEditor::FTedsQueryEditorModel>, TInlineAllocator<MaxQueryEditorTabs>> Models;
+
+			// Set when the debug options were enabled, so they're only disabled if this debugger enabled them.
+			bool bHasEnabledDebugOptions = false;
 		};
 	} // namespace Debug
 } // namespace UE::Editor::DataStorage
