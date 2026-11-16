@@ -49,7 +49,7 @@ struct FUMGUIComponentInfo
  *   - Parent set        -> widget was added as a child of this panel
  *   - NamedSlotHost set -> widget is named slot content on this host
  *   - Both null         -> root widget
- *   - bInherited true   -> defined in the C++ parent class, not user-created
+ *   - bInherited true   -> defined by a parent class (C++ or Widget Blueprint), not in this blueprint
  */
 USTRUCT(BlueprintType, MinimalAPI)
 struct FUMGWidgetInfo
@@ -84,7 +84,7 @@ struct FUMGWidgetInfo
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	bool bIsVariable = false;
 
-	/** True if this widget is inherited from the C++ parent class. */
+	/** True if this widget is inherited: declared by the C++ parent class, or part of a parent Widget Blueprint's tree. */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	bool bInherited = false;
 
@@ -136,7 +136,7 @@ struct FUMGWidgetBlueprintInfo
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	int32 WidgetCount = 0;
 
-	/** Number of inherited widgets (from C++ parent class). */
+	/** Number of inherited widgets (see FUMGWidgetInfo::bInherited). */
 	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
 	int32 InheritedWidgetCount = 0;
 
@@ -453,8 +453,16 @@ public:
 	// ---- Widget Tree Traversal ----
 
 	/**
+	 * Source-asset counterpart of UWidgetBlueprintGeneratedClass::FindWidgetTreeOwningClass: WidgetBlueprint
+	 * if its tree has a root widget, otherwise the nearest ancestor Widget Blueprint whose tree has one.
+	 * Returns WidgetBlueprint when no ancestor has a root either.
+	 */
+	static UE_API const UWidgetBlueprint* FindWidgetTreeOwningBlueprint(const UWidgetBlueprint* WidgetBlueprint);
+
+	/**
 	 * Depth-first walk of a widget tree. Calls Visitor once per widget in order.
 	 * Handles panel children and named slot content. Cycle-safe.
+	 * Walks the FindWidgetTreeOwningBlueprint tree, with WidgetBlueprint's content in the inherited named slots it fills.
 	 *
 	 * @param WidgetBlueprint  Blueprint to traverse.
 	 * @param StartWidget      nullptr = walk from root widget.
@@ -470,7 +478,7 @@ public:
 		TFunctionRef<void(const UWidget* Widget, int32 Depth, FName SlotName)> Visitor);
 
 	/**
-	 * Returns the maximum depth of the widget tree from StartWidget.
+	 * Returns the maximum depth of the widgets WalkWidgetTree visits from StartWidget.
 	 * A leaf = 0; a node with one level of children = 1.
 	 * Returns -1 if WidgetBlueprint or its WidgetTree is null.
 	 */

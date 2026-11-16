@@ -12,10 +12,13 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/ComboBoxString.h"
+#include "Components/NamedSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Editor.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "Styling/SlateColor.h"
 #include "Templates/UniquePtr.h"
@@ -444,6 +447,78 @@ void FDescribeWidgetTest::Define()
 
 			TestEqual(TEXT("one widget"), Result.Widgets.Num(), 1);
 			if (Result.Widgets.Num() == 1) TestFalse(TEXT("Padding is bInherited=false"), Result.Widgets[0].bInherited);
+		});
+
+		It("describes a parent Widget Blueprint's layout, all inherited, for a child with no widgets of its own", [this]()
+		{
+			BuildFixture();
+			UWidgetBlueprint* ParentBP = TestBP;
+			FKismetEditorUtilities::CompileBlueprint(ParentBP);
+			if (!TestNotNull(TEXT("parent compiled"), ParentBP->GeneratedClass.Get()))
+			{
+				return;
+			}
+
+			const FString ChildName = FString::Printf(TEXT("WBP_InheritedChild_%d"), TestCounter++);
+			UPackage* ChildPackage = CreatePackage(*(Sandbox->Folder() / ChildName));
+			UWidgetBlueprint* ChildBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+				ChildPackage, FName(*ChildName), BPTYPE_Normal,
+				TSubclassOf<UUserWidget>(ParentBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+			if (!TestNotNull(TEXT("child created"), ChildBP))
+			{
+				return;
+			}
+
+			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP);
+			TestEqual(TEXT("the parent's four widgets"), Result.Widgets.Num(), 4);
+			TestFalse(TEXT("every widget is bInherited"), Result.Widgets.ContainsByPredicate(
+				[](const FWidgetDescriptionEntry& Entry) { return !Entry.bInherited; }));
+
+			const UWidget* Second = ParentBP->WidgetTree->FindWidget(TEXT("Second"));
+			const FWidgetDescriptionResult FromSecond = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP, Second);
+			TestEqual(TEXT("a StartWidget from the parent's tree is accepted"), FromSecond.Widgets.Num(), 1);
+			TestEqual(TEXT("depth of the inherited layout"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(ChildBP), 2);
+		});
+
+		It("reports the parent's UNamedSlot as NamedSlotHost of content a child puts in it", [this]()
+		{
+			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_SlotParent_"), TestCounter, Sandbox->Folder());
+			UNamedSlot* ContentSlot = TestBP->WidgetTree->ConstructWidget<UNamedSlot>(UNamedSlot::StaticClass(), TEXT("Content"));
+			TestBP->WidgetTree->RootWidget = ContentSlot;
+			FKismetEditorUtilities::CompileBlueprint(TestBP);
+
+			const FString ChildName = FString::Printf(TEXT("WBP_SlotChild_%d"), TestCounter++);
+			UPackage* ChildPackage = CreatePackage(*(Sandbox->Folder() / ChildName));
+			UWidgetBlueprint* ChildBP = UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
+				ChildPackage, FName(*ChildName), BPTYPE_Normal,
+				TSubclassOf<UUserWidget>(TestBP->GeneratedClass.Get()), nullptr, NAME_None, /*bRegisterAndCompile=*/false);
+			UWidgetBlueprintEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UWidgetBlueprintEditorSubsystem>() : nullptr;
+			TestNotNull(TEXT("child created"), ChildBP);
+			TestNotNull(TEXT("UMG editor subsystem available"), Subsystem);
+			if (!ChildBP || !Subsystem)
+			{
+				return;
+			}
+			const UWidget* Filled = Subsystem->SetNamedSlotContent(ChildBP, TEXT("Content"), UTextBlock::StaticClass(), TEXT("Filled")).Widget.Get();
+			TestNotNull(TEXT("child fills the inherited slot"), Filled);
+			if (!Filled)
+			{
+				return;
+			}
+
+			const FWidgetDescriptionResult Whole = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP);
+			TestEqual(TEXT("slot and its content"), Whole.Widgets.Num(), 2);
+			if (Whole.Widgets.Num() == 2)
+			{
+				TestEqual(TEXT("whole walk: host is the parent's slot"), Whole.Widgets[1].NamedSlotHost.Get(), static_cast<UWidget*>(ContentSlot));
+			}
+
+			const FWidgetDescriptionResult FromFilled = UWidgetStaticAnalysisToolset::DescribeWidget(ChildBP, Filled);
+			TestEqual(TEXT("one widget"), FromFilled.Widgets.Num(), 1);
+			if (FromFilled.Widgets.Num() == 1)
+			{
+				TestEqual(TEXT("StartWidget: host is the parent's slot"), FromFilled.Widgets[0].NamedSlotHost.Get(), static_cast<UWidget*>(ContentSlot));
+			}
 		});
 	});
 

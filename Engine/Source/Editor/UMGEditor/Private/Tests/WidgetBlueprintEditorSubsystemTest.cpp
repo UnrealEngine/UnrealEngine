@@ -2486,5 +2486,93 @@ void FWidgetBlueprintEditorSubsystemSpec_ComputeWidgetTreeDepth::Define()
 	});
 }
 
+// ============================================================================
+// A child of a Widget Blueprint: its own tree has no root, its layout is the parent's
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ChildOfWidgetBlueprint,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.ChildOfWidgetBlueprint", UE::UMGEditor::Tests::Flags)
+	UWidgetBlueprint* Parent = nullptr;
+	UWidgetBlueprint* Child = nullptr;
+	TArray<FString> Visits;
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_ChildOfWidgetBlueprint)
+
+void FWidgetBlueprintEditorSubsystemSpec_ChildOfWidgetBlueprint::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Parent: Root(Vertical)( First, Second, Content(NamedSlot) ); Child: no widgets of its own.
+	// The slot is empty: UMG refuses a subclass that fills a slot already holding content.
+	BeforeEach([this]()
+	{
+		Visits.Reset();
+		Parent = OpTest::CreateBlueprint(TEXT("InheritParent"));
+		UWidget* Root = OpTest::AddNamed(Parent, UVerticalBox::StaticClass(), TEXT("Root"), nullptr);
+		OpTest::AddNamed(Parent, UTextBlock::StaticClass(), TEXT("First"), Root);
+		OpTest::AddNamed(Parent, UTextBlock::StaticClass(), TEXT("Second"), Root);
+		OpTest::AddNamed(Parent, UNamedSlot::StaticClass(), TEXT("Content"), Root);
+		FKismetEditorUtilities::CompileBlueprint(Parent);
+		Child = OpTest::CreateBlueprint(TEXT("InheritChild"), nullptr, Parent->GeneratedClass.Get());
+	});
+
+	AfterEach([this]()
+	{
+		Parent = nullptr;
+		Child = nullptr;
+	});
+
+	auto CollectVisits = [this](const UWidget* Widget, int32 Depth, FName SlotName)
+	{
+		Visits.Add(FString::Printf(TEXT("%s:%d:%s"), *Widget->GetName(), Depth, *SlotName.ToString()));
+	};
+
+	It("walks and lists the parent's layout, all inherited, for a child with no widgets of its own", [this, CollectVisits]()
+	{
+		if (!TestNotNull(TEXT("child created"), Child) || !TestNull(TEXT("precondition: child has no root"), Child->WidgetTree->RootWidget.Get()))
+		{
+			return;
+		}
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Child, nullptr, INDEX_NONE, CollectVisits);
+		TestEqual(TEXT("visits"), FString::Join(Visits, TEXT(" ")), TEXT("Root:0:None First:1:None Second:1:None Content:1:None"));
+		TestEqual(TEXT("depth"), UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(Child), 1);
+
+		const FUMGWidgetTreeInfo Tree = OpTest::Utils()->GetWidgets(Child);
+		TestEqual(TEXT("widget count"), Tree.Info.WidgetCount, 4);
+		TestEqual(TEXT("all inherited"), Tree.Info.InheritedWidgetCount, 4);
+		TestTrue(TEXT("root class"), Tree.Info.RootWidgetClass == UVerticalBox::StaticClass());
+	});
+
+	It("puts the child's content in the inherited slot it fills", [this, CollectVisits]()
+	{
+		const FUMGWidgetInfo Filled = OpTest::Utils()->SetNamedSlotContent(Child, FName("Content"), UTextBlock::StaticClass(), FName("Filled"));
+		if (!TestNotNull(TEXT("child fills the inherited slot"), Filled.Widget.Get()))
+		{
+			return;
+		}
+		UWidgetBlueprintEditorSubsystem::WalkWidgetTree(Child, nullptr, INDEX_NONE, CollectVisits);
+		TestEqual(TEXT("visits"), FString::Join(Visits, TEXT(" ")), TEXT("Root:0:None First:1:None Second:1:None Content:1:None Filled:2:Content"));
+
+		const FUMGWidgetTreeInfo Tree = OpTest::Utils()->GetWidgets(Child);
+		TArray<FString> Names;
+		for (const FUMGWidgetInfo& Info : Tree.Widgets)
+		{
+			Names.Add(FString::Printf(TEXT("%s%s"), *Info.WidgetName.ToString(), Info.bInherited ? TEXT("") : TEXT("(own)")));
+		}
+		TestEqual(TEXT("widgets"), FString::Join(Names, TEXT(" ")), TEXT("Root First Second Content Filled(own)"));
+		if (Tree.Widgets.Num() == 5)
+		{
+			TestEqual(TEXT("the fill's host is the parent's slot"), Tree.Widgets[4].NamedSlotHost.Get(), Parent->WidgetTree->FindWidget(TEXT("Content")));
+		}
+	});
+}
+
 
 #endif // WITH_DEV_AUTOMATION_TESTS

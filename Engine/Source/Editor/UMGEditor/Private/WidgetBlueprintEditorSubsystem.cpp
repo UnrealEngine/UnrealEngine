@@ -9,6 +9,7 @@
 #include "Blueprint/WidgetNavigation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/ContentWidget.h"
+#include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
@@ -112,10 +113,34 @@ namespace Private
 		return nullptr;
 	}
 
+	/** Content that WidgetBlueprint and its ancestors below TreeOwner put into TreeOwner's UNamedSlots, keyed by slot name. */
+	TMap<FName, UWidget*> CollectInheritedNamedSlotContent(const UWidgetBlueprint* WidgetBlueprint, const UWidgetBlueprint* TreeOwner)
+	{
+		TMap<FName, UWidget*> ContentBySlotName;
+		for (const UWidgetBlueprint* Current = WidgetBlueprint; Current && Current != TreeOwner;
+			Current = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Current->ParentClass)))
+		{
+			if (!Current->WidgetTree)
+			{
+				continue;
+			}
+
+			for (const TPair<FName, TObjectPtr<UWidget>>& Binding : Current->WidgetTree->NamedSlotBindings)
+			{
+				if (Binding.Value)
+				{
+					ContentBySlotName.Add(Binding.Key, Binding.Value);
+				}
+			}
+		}
+		return ContentBySlotName;
+	}
+
+	/** InheritedSlotContent is visited as the content of the UNamedSlot with the same name. */
 	void WalkImpl(
 		const UWidget* Widget, const int32 Depth, const FName SlotName,
 		const int32 MaxDepth, const TFunctionRef<void(const UWidget*, int32, FName)>& Visitor,
-		TSet<const UWidget*>& Visited)
+		const TMap<FName, UWidget*>& InheritedSlotContent, TSet<const UWidget*>& Visited)
 	{
 		if (!Widget || Visited.Contains(Widget))
 			return;
@@ -127,11 +152,19 @@ namespace Private
 		if (MaxDepth >= 0 && Depth >= MaxDepth)
 			return;
 
+		if (Widget->IsA<UNamedSlot>())
+		{
+			if (UWidget* const* Content = InheritedSlotContent.Find(Widget->GetFName()))
+			{
+				WalkImpl(*Content, Depth + 1, Widget->GetFName(), MaxDepth, Visitor, InheritedSlotContent, Visited);
+			}
+		}
+
 		if (const UPanelWidget* Panel = Cast<const UPanelWidget>(Widget))
 		{
 			for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
 			{
-				WalkImpl(Panel->GetChildAt(i), Depth + 1, NAME_None, MaxDepth, Visitor, Visited);
+				WalkImpl(Panel->GetChildAt(i), Depth + 1, NAME_None, MaxDepth, Visitor, InheritedSlotContent, Visited);
 			}
 		}
 
@@ -144,43 +177,10 @@ namespace Private
 			{
 				if (const UWidget* Content = NamedSlot->GetContentForSlot(ChildSlotName))
 				{
-					WalkImpl(Content, Depth + 1, ChildSlotName, MaxDepth, Visitor, Visited);
+					WalkImpl(Content, Depth + 1, ChildSlotName, MaxDepth, Visitor, InheritedSlotContent, Visited);
 				}
 			}
 		}
-	}
-
-	int32 ComputeDepthImpl(const UWidget* Widget, TSet<const UWidget*>& Visited)
-	{
-		if (!Widget || Visited.Contains(Widget))
-			return 0;
-
-		Visited.Add(Widget);
-
-		int32 MaxChild = -1;
-		if (const UPanelWidget* Panel = Cast<const UPanelWidget>(Widget))
-		{
-			for (int32 i = 0; i < Panel->GetChildrenCount(); ++i)
-			{
-				MaxChild = FMath::Max(MaxChild, ComputeDepthImpl(Panel->GetChildAt(i), Visited));
-			}
-		}
-
-		if (const INamedSlotInterface* NamedSlot = Cast<const INamedSlotInterface>(Widget))
-		{
-			TArray<FName> SlotNames;
-			NamedSlot->GetSlotNames(SlotNames);
-
-			for (const FName& ChildSlotName : SlotNames)
-			{
-				if (const UWidget* Content = NamedSlot->GetContentForSlot(ChildSlotName))
-				{
-					MaxChild = FMath::Max(MaxChild, ComputeDepthImpl(Content, Visited));
-				}
-			}
-		}
-
-		return MaxChild + 1;
 	}
 }
 
@@ -1932,6 +1932,19 @@ bool UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(UWidgetBlueprin
 	return true;
 }
 
+const UWidgetBlueprint* UWidgetBlueprintEditorSubsystem::FindWidgetTreeOwningBlueprint(const UWidgetBlueprint* WidgetBlueprint)
+{
+	for (const UWidgetBlueprint* Current = WidgetBlueprint; Current;
+		Current = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Current->ParentClass)))
+	{
+		if (Current->WidgetTree && Current->WidgetTree->RootWidget)
+		{
+			return Current;
+		}
+	}
+	return WidgetBlueprint;
+}
+
 void UWidgetBlueprintEditorSubsystem::WalkWidgetTree(
 	const UWidgetBlueprint* WidgetBlueprint,
 	const UWidget* StartWidget,
@@ -1940,11 +1953,13 @@ void UWidgetBlueprintEditorSubsystem::WalkWidgetTree(
 {
 	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree) return;
 
-	const UWidget* Root = StartWidget ? StartWidget : WidgetBlueprint->WidgetTree->RootWidget;
+	const UWidgetBlueprint* TreeOwner = FindWidgetTreeOwningBlueprint(WidgetBlueprint);
+	const UWidget* Root = StartWidget ? StartWidget : TreeOwner->WidgetTree->RootWidget.Get();
 	if (!Root) return;
 
+	const TMap<FName, UWidget*> InheritedSlotContent = Private::CollectInheritedNamedSlotContent(WidgetBlueprint, TreeOwner);
 	TSet<const UWidget*> Visited;
-	Private::WalkImpl(Root, 0, NAME_None, MaxDepth, Visitor, Visited);
+	Private::WalkImpl(Root, 0, NAME_None, MaxDepth, Visitor, InheritedSlotContent, Visited);
 }
 
 int32 UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(
@@ -1953,11 +1968,12 @@ int32 UWidgetBlueprintEditorSubsystem::ComputeWidgetTreeDepth(
 {
 	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree) return -1;
 
-	const UWidget* Root = StartWidget ? StartWidget : WidgetBlueprint->WidgetTree->RootWidget;
-	if (!Root) return 0;
-
-	TSet<const UWidget*> Visited;
-	return Private::ComputeDepthImpl(Root, Visited);
+	int32 MaxVisitedDepth = 0;
+	WalkWidgetTree(WidgetBlueprint, StartWidget, INDEX_NONE, [&MaxVisitedDepth](const UWidget* Widget, int32 Depth, FName SlotName)
+	{
+		MaxVisitedDepth = FMath::Max(MaxVisitedDepth, Depth);
+	});
+	return MaxVisitedDepth;
 }
 
 bool UWidgetBlueprintEditorSubsystem::CanSetContentInNamedSlot(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content, FText& OutErrorMessage)
@@ -2210,8 +2226,18 @@ bool IsParentClassPropertyName(UWidgetBlueprint* BP, FName WidgetName)
 	return FindFProperty<FProperty>(ParentClass, WidgetName) != nullptr;
 }
 
-/** Depth-first walk of the widget tree. NamedSlotHostWidget is set when recursing into named slot content. */
-void CollectWidgets(UWidget* Widget, UPanelWidget* Parent, UWidget* NamedSlotHostWidget, UWidgetBlueprint* BP, TArray<FUMGWidgetInfo>& OutWidgets)
+/** Inherited when it comes from a parent Widget Blueprint's tree, or is named after a parent class property. */
+bool IsInheritedWidget(UWidgetBlueprint* BP, const UWidget* Widget)
+{
+	return !Widget->IsIn(BP->WidgetTree) || IsParentClassPropertyName(BP, Widget->GetFName());
+}
+
+/**
+ * Depth-first walk of the widget tree. NamedSlotHostWidget is set when recursing into named slot content.
+ * InheritedSlotContent is collected as the content of the UNamedSlot with the same name.
+ */
+void CollectWidgets(UWidget* Widget, UPanelWidget* Parent, UWidget* NamedSlotHostWidget, UWidgetBlueprint* BP,
+	const TMap<FName, UWidget*>& InheritedSlotContent, TArray<FUMGWidgetInfo>& OutWidgets)
 {
 	if (!Widget)
 	{
@@ -2226,15 +2252,23 @@ void CollectWidgets(UWidget* Widget, UPanelWidget* Parent, UWidget* NamedSlotHos
 	Info.NamedSlotHost = NamedSlotHostWidget;
 	Info.WidgetClassPath = GetResolvableClassPath(Widget->GetClass());
 	Info.WidgetName = Widget->GetFName();
-	Info.bInherited = IsParentClassPropertyName(BP, Widget->GetFName());
+	Info.bInherited = IsInheritedWidget(BP, Widget);
 	Info.bIsVariable = Widget->bIsVariable;
 	OutWidgets.Add(MoveTemp(Info));
+
+	if (Widget->IsA<UNamedSlot>())
+	{
+		if (UWidget* const* Content = InheritedSlotContent.Find(Widget->GetFName()))
+		{
+			CollectWidgets(*Content, nullptr, Widget, BP, InheritedSlotContent, OutWidgets);
+		}
+	}
 
 	if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
 	{
 		for (int32 i = 0; i < Panel->GetChildrenCount(); i++)
 		{
-			CollectWidgets(Panel->GetChildAt(i), Panel, nullptr, BP, OutWidgets);
+			CollectWidgets(Panel->GetChildAt(i), Panel, nullptr, BP, InheritedSlotContent, OutWidgets);
 		}
 	}
 
@@ -2246,7 +2280,7 @@ void CollectWidgets(UWidget* Widget, UPanelWidget* Parent, UWidget* NamedSlotHos
 		{
 			if (UWidget* Content = SlotHost->GetContentForSlot(SlotName))
 			{
-				CollectWidgets(Content, nullptr, Widget, BP, OutWidgets);
+				CollectWidgets(Content, nullptr, Widget, BP, InheritedSlotContent, OutWidgets);
 			}
 		}
 	}
@@ -3018,25 +3052,34 @@ FUMGWidgetTreeInfo UWidgetBlueprintEditorSubsystem::GetWidgets(UWidgetBlueprint*
 	}
 
 	UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
+	// A child of a Widget Blueprint has no root of its own; its layout is the parent's tree.
+	const UWidgetBlueprint* TreeOwner = FindWidgetTreeOwningBlueprint(WidgetBlueprint);
+	UWidgetTree* LayoutTree = TreeOwner->WidgetTree;
 
 	Result.Info.ParentClass = TSubclassOf<UUserWidget>(WidgetBlueprint->ParentClass);
 
-	if (WidgetTree->RootWidget)
+	if (LayoutTree->RootWidget)
 	{
-		Result.Info.RootWidgetClass = WidgetTree->RootWidget->GetClass();
+		Result.Info.RootWidgetClass = LayoutTree->RootWidget->GetClass();
 	}
 
-	if (WidgetTree->RootWidget)
+	const TMap<FName, UWidget*> InheritedSlotContent = Private::CollectInheritedNamedSlotContent(WidgetBlueprint, TreeOwner);
+	if (LayoutTree->RootWidget)
 	{
-		UE::UMGEditor::Private::CollectWidgets(WidgetTree->RootWidget, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
+		UE::UMGEditor::Private::CollectWidgets(LayoutTree->RootWidget, nullptr, nullptr, WidgetBlueprint, InheritedSlotContent, Result.Widgets);
 	}
 
-	// Collect inherited named slot content
+	// Collect inherited named slot content. Content filling a slot in a parent Widget Blueprint's layout was
+	// already collected in place above; content whose slot no longer exists there is still listed.
 	for (const auto& Binding : WidgetTree->NamedSlotBindings)
 	{
-		if (Binding.Value)
+		const bool bCollectedInPlace = Result.Widgets.ContainsByPredicate([&Binding](const FUMGWidgetInfo& Info)
 		{
-			UE::UMGEditor::Private::CollectWidgets(Binding.Value, nullptr, nullptr, WidgetBlueprint, Result.Widgets);
+			return Info.Widget == Binding.Value;
+		});
+		if (Binding.Value && !bCollectedInPlace)
+		{
+			UE::UMGEditor::Private::CollectWidgets(Binding.Value, nullptr, nullptr, WidgetBlueprint, InheritedSlotContent, Result.Widgets);
 		}
 	}
 
@@ -3047,7 +3090,7 @@ FUMGWidgetTreeInfo UWidgetBlueprintEditorSubsystem::GetWidgets(UWidgetBlueprint*
 	{
 		Visited.Add(Info.Widget.Get());
 	}
-	WidgetTree->ForEachWidget([&](UWidget* Widget)
+	LayoutTree->ForEachWidget([&](UWidget* Widget)
 	{
 		if (Widget && !Visited.Contains(Widget))
 		{
@@ -3057,7 +3100,7 @@ FUMGWidgetTreeInfo UWidgetBlueprintEditorSubsystem::GetWidgets(UWidgetBlueprint*
 			Info.Slot = Widget->Slot;
 			Info.WidgetClassPath = UE::UMGEditor::Private::GetResolvableClassPath(Widget->GetClass());
 			Info.WidgetName = Widget->GetFName();
-			Info.bInherited = UE::UMGEditor::Private::IsParentClassPropertyName(WidgetBlueprint, Widget->GetFName());
+			Info.bInherited = UE::UMGEditor::Private::IsInheritedWidget(WidgetBlueprint, Widget);
 			Info.bIsVariable = Widget->bIsVariable;
 			Result.Widgets.Add(MoveTemp(Info));
 		}
@@ -3070,7 +3113,7 @@ FUMGWidgetTreeInfo UWidgetBlueprintEditorSubsystem::GetWidgets(UWidgetBlueprint*
 	{
 		WidgetNamesInTree.Add(Info.WidgetName);
 	}
-	if (WidgetTree->RootWidget && WidgetBlueprint->ParentClass)
+	if (LayoutTree->RootWidget && WidgetBlueprint->ParentClass)
 	{
 		UClass* ParentClass = WidgetBlueprint->ParentClass;
 		for (TFieldIterator<FObjectProperty> It(ParentClass, EFieldIteratorFlags::IncludeSuper); It; ++It)
@@ -3091,15 +3134,17 @@ FUMGWidgetTreeInfo UWidgetBlueprintEditorSubsystem::GetWidgets(UWidgetBlueprint*
 		}
 	}
 
-	// Populate UIComponents for each widget from the blueprint extension
-	if (UUIComponentWidgetBlueprintExtension* Ext = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+	// Populate UIComponents for each widget from the extension of the blueprint that owns it; an inherited
+	// widget's components live on its parent blueprint.
+	for (FUMGWidgetInfo& WidgetInfo : Result.Widgets)
 	{
-		for (FUMGWidgetInfo& WidgetInfo : Result.Widgets)
+		if (!WidgetInfo.Widget)
 		{
-			if (!WidgetInfo.Widget)
-			{
-				continue;
-			}
+			continue;
+		}
+		const UWidgetBlueprint* ComponentOwner = WidgetInfo.Widget->GetTypedOuter<UWidgetBlueprint>();
+		if (UUIComponentWidgetBlueprintExtension* Ext = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(ComponentOwner ? ComponentOwner : WidgetBlueprint))
+		{
 			for (UUIComponent* Comp : Ext->GetComponentsFor(WidgetInfo.Widget.Get()))
 			{
 				if (Comp)
@@ -3684,4 +3729,4 @@ bool UWidgetBlueprintEditorSubsystem::CompileWidgetBlueprint(UWidgetBlueprint* W
 	return false;
 }
 
-#undef LOCTEXT_NAMESPACE
+#undef LOCTEXT_NAMESPACE
