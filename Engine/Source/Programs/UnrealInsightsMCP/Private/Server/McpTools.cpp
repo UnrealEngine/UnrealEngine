@@ -1458,8 +1458,9 @@ namespace
 
 	// The window decides which intervals count: the ones that start in [StartTime, EndTime). An omitted (negative)
 	// start is the start of the GPU data. An omitted end sets no limit, so an interval that starts at the end of the GPU
-	// data still counts. The range is the window clamped to the GPU data (0 to 0 with no interval), so time before the
-	// first or after the last interval is not idle. A range that would end before it starts is empty.
+	// data still counts. The range is the part of the window inside the GPU data, from the first interval start to the
+	// last interval end, so time before or after them is not idle. It is 0 to 0 when the window is outside the GPU data,
+	// and with no interval.
 	FGpuQueueWindowValues ComputeGpuQueueValues(const FGpuData& GpuData, double StartTime, double EndTime)
 	{
 		double DataStart = 0.0;
@@ -1469,8 +1470,12 @@ namespace
 		const double WindowEnd = EndTime >= 0.0 ? EndTime : std::numeric_limits<double>::max();
 
 		FGpuQueueWindowValues Result;
-		Result.RangeStart = FMath::Clamp(WindowStart, DataStart, DataEnd);
-		Result.RangeEnd = FMath::Max(FMath::Clamp(WindowEnd, DataStart, DataEnd), Result.RangeStart);
+		Result.RangeStart = FMath::Max(WindowStart, DataStart);
+		Result.RangeEnd = FMath::Min(WindowEnd, DataEnd);
+		if (Result.RangeStart > Result.RangeEnd)
+		{
+			Result.RangeStart = Result.RangeEnd = 0.0;
+		}
 		Result.RangeMs = (Result.RangeEnd - Result.RangeStart) * 1000.0;
 		const double PctPerMs = Result.RangeMs > 0.0 ? 100.0 / Result.RangeMs : 0.0;
 
@@ -1557,10 +1562,11 @@ FString TraceGpuQueues(const FInsightsTraceSession& Session, double StartTime, d
 			.Set(TEXT("avg_busy_ms_per_frame"), Round2(Values.AvgBusyMsPerFrame)));
 	}
 
+	// A caller can pass the range back as a time window, so the bounds are not rounded.
 	FJsonDomBuilder::FObject Json;
 	Json.Set(TEXT("range"), FJsonDomBuilder::FObject()
-			.Set(TEXT("start_s"), Round3(Window.RangeStart))
-			.Set(TEXT("end_s"), Round3(Window.RangeEnd))
+			.Set(TEXT("start_s"), Window.RangeStart)
+			.Set(TEXT("end_s"), Window.RangeEnd)
 			.Set(TEXT("range_ms"), Round2(Window.RangeMs)))
 		.Set(TEXT("queue_count"), GpuData.Queues.Num())
 		.Set(TEXT("queues"), QueueArr);
@@ -1723,8 +1729,22 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 			.Set(TEXT("gpu_wait"), GpuData.HasGpuWait())
 			.Set(TEXT("breadcrumbs"), GpuData.NumBreadcrumbs > 0)
 			.Set(TEXT("rdg_pass_name_scopes"), static_cast<double>(GpuData.NumRdgPassNameScopes))
-			.Set(TEXT("draw_scopes"), static_cast<double>(GpuData.NumDrawEventScopes)))
-		.Set(TEXT("queues"), QueueArr);
+			.Set(TEXT("draw_scopes"), static_cast<double>(GpuData.NumDrawEventScopes)));
+	if (!GpuData.FrameRanges.IsEmpty())
+	{
+		FJsonDomBuilder::FArray RegionArr;
+		// A caller can pass a region as a time window, so the bounds are not rounded.
+		for (const FGpuFrameRange& Range : GpuData.FrameRanges)
+		{
+			RegionArr.Add(FJsonDomBuilder::FObject()
+				.Set(TEXT("start_time"), Range.StartTime)
+				.Set(TEXT("end_time"), Range.EndTime)
+				.Set(TEXT("start_frame"), Range.StartFrame)
+				.Set(TEXT("num_frames"), Range.NumFrames));
+		}
+		Json.Set(TEXT("regions"), RegionArr);
+	}
+	Json.Set(TEXT("queues"), QueueArr);
 
 	// GPU frame time needs GpuWork. The budget and draw-event warnings qualify the frame values, so they come with them.
 	FJsonDomBuilder::FArray WarningsArr;
@@ -1734,11 +1754,6 @@ FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, 
 		const FGpuFrameSummary Summary = GpuData.ComputeFrameSummary(-1.0, -1.0, BudgetMs, 0);
 		const bool bHasFrames = Summary.NumFrames > 0;
 		Json.Set(TEXT("gpu_frame_count"), Summary.NumFrames);
-		if (bHasFrames)
-		{
-			Json.Set(TEXT("first_frame_s"), Round3(GpuData.Frames[Summary.FirstFrame].StartTime))
-				.Set(TEXT("last_frame_s"), Round3(GpuData.Frames[Summary.FirstFrame + Summary.NumFrames - 1].StartTime));
-		}
 		Json.Set(TEXT("metric"), TEXT("gpuwork_union"));
 		if (bHasFrames)
 		{

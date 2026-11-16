@@ -19,10 +19,16 @@ FGpuEditableProvider::FGpuEditableProvider(TraceServices::IAnalysisSession& InSe
 void FGpuEditableProvider::Finalize()
 {
 	// AddGpuQueue creates a queue with its work and breadcrumb timelines, so FindQueue never returns nullptr here
+	TMap<uint32, double> IncompleteFrameStarts;
 	for (TPair<uint32, TUniquePtr<FWorkTimeline>>& Pair : WorkTimelines)
 	{
 		FWorkTimeline& Timeline = *Pair.Value;
-		Timeline.CloseOpenScopes();
+		Timeline.CloseOpenScope();
+		for (const TPair<uint32, double>& Incomplete : Timeline.IncompleteFrameStarts)
+		{
+			double& Start = IncompleteFrameStarts.FindOrAdd(Incomplete.Key, Incomplete.Value);
+			Start = FMath::Min(Start, Incomplete.Value);
+		}
 		GpuData.EarliestStartTime = FMath::Min(GpuData.EarliestStartTime, Timeline.EarliestStartTime);
 		GpuData.LatestEndTime = FMath::Max(GpuData.LatestEndTime, Timeline.LatestEndTime);
 		GpuData.NumWorkIntervals += Timeline.NumWorkIntervals;
@@ -75,7 +81,7 @@ void FGpuEditableProvider::Finalize()
 		GpuData.Errors.Add(Queue.Errors);
 	}
 
-	GpuData.BuildFrames();
+	GpuData.BuildFrames(IncompleteFrameStarts);
 
 	WorkTimelines.Empty();
 	BreadcrumbTimelines.Empty();
@@ -252,11 +258,14 @@ TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& FGpuEdita
 void FGpuEditableProvider::FWorkTimeline::AppendBeginEvent(double StartTime, const TraceServices::FTimingProfilerEvent& Event)
 {
 	++NumEvents;
-	if (!OpenScopes.IsEmpty())
+	// GpuWork and GpuWait scopes do not nest on a queue: a begin while a scope is open means that the open scope's end is
+	// not in the trace (the gpu trace channel was turned off inside it). That scope is dropped, and its frame lost work.
+	if (OpenScope.IsSet())
 	{
-		++Errors.NumNestedBegins;
+		AddIncompleteFrame(*OpenScope);
+		++Errors.NumDroppedOpenScopes;
 	}
-	OpenScopes.Push({ StartTime, Event.TimerIndex });
+	OpenScope = FOpenScope{ StartTime, Event.TimerIndex };
 	LastTime = StartTime;
 }
 
@@ -269,15 +278,17 @@ void FGpuEditableProvider::FWorkTimeline::AppendEndEvent(double EndTime)
 void FGpuEditableProvider::FWorkTimeline::EndScope(double EndTime)
 {
 	LastTime = EndTime;
-	// The analyzer ends only the scopes on its own work stack, so this means the queue had no timeline when
-	// the scope began (queue declared after its first work).
-	if (OpenScopes.IsEmpty())
+	// The analyzer ends only the scopes on its own work stack, so this means the queue had no timeline when the scope began
+	// (queue declared after its first work), or the scope was dropped by AppendBeginEvent (its begin is still on the
+	// analyzer's stack).
+	if (!OpenScope.IsSet())
 	{
 		++Errors.NumEndsWithNoOpenScope;
 		return;
 	}
 
-	const FOpenScope Scope = OpenScopes.Pop(EAllowShrinking::No);
+	const FOpenScope Scope = *OpenScope;
+	OpenScope.Reset();
 
 	// GpuWork and GpuWait scopes always carry metadata, so their timer index is a ~MetadataIndex.
 	const uint32 MetadataIndex = ~Scope.TimerIndex;
@@ -312,11 +323,26 @@ void FGpuEditableProvider::FWorkTimeline::EndScope(double EndTime)
 	LatestEndTime = FMath::Max(LatestEndTime, Interval.EndTime);
 }
 
-void FGpuEditableProvider::FWorkTimeline::CloseOpenScopes()
+void FGpuEditableProvider::FWorkTimeline::AddIncompleteFrame(const FOpenScope& Scope)
 {
-	Errors.NumOpenAtEnd += uint32(OpenScopes.Num());
-	while (!OpenScopes.IsEmpty())
+	const uint32 MetadataIndex = ~Scope.TimerIndex;
+	if (MetadataIndex < uint32(Provider->Metadatas.Num()))
 	{
+		const uint32 Frame = Provider->Metadatas[MetadataIndex].Frame;
+		if (Frame != NoFrame && Frame != 0)
+		{
+			double& Start = IncompleteFrameStarts.FindOrAdd(Frame, Scope.StartTime);
+			Start = FMath::Min(Start, Scope.StartTime);
+		}
+	}
+}
+
+void FGpuEditableProvider::FWorkTimeline::CloseOpenScope()
+{
+	if (OpenScope.IsSet())
+	{
+		++Errors.NumOpenAtEnd;
+		AddIncompleteFrame(*OpenScope);
 		EndScope(LastTime);
 	}
 }

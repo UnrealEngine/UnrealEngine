@@ -1,25 +1,48 @@
 """GPU data of trace_open with include_gpu: the GPU queues as trace_gpu_queues gives them (work or wait); the GPU
-counters in trace_counter_values; the warnings of the trace_open answer (problems in the GPU data found at load);
+counters in trace_counter_values; the warnings of the trace_open answer (problems in the GPU data found at load; when
+the GPU data is in more than one region, which trace_gpu_overview lists in regions, the first warning gives the region
+count and says to use time windows inside one region);
 include_gpu and has_gpu_data true in the trace_open answer. Expected values come from the same run, not from one trace.
 Needs UIMCP_TEST_GPU_TRACE, a trace with GPU events (-trace=gpu,frame,cpu) from a real RHI: a -nullrhi run has a GPU
 queue but no GPU work, and fails the queues section. Any platform."""
 import itertools
 import os
+import re
 
 from common import (GPU_TRACE, Proxy, check, env_for, fresh_state, have_trace, info, need, report,
                     require_exe, section, skip, tool_json)
 
 require_exe()
 
+# The load warning for gaps in the GPU data is found by its region count ("3 regions") and its hint.
+REGION_COUNT = re.compile(r"\b(\d+) regions\b")
+REGION_HINT = "inside one region"
+
 if not have_trace(GPU_TRACE):
     skip("needs UIMCP_TEST_GPU_TRACE (a trace with GPU events)")
 
 
-def gpu_queues(proxy, rid):
-    """trace_gpu_queues with no argument, through call_tool: (its JSON result or {"error": ...}, isError)."""
-    msg = proxy.tool(rid, "call_tool", {"toolset_name": "trace-gpu", "tool_name": "trace_gpu_queues", "arguments": {}},
+def response_is_error(msg):
+    """isError of a call_tool response. False when the response or its result is not an object: tool_json then gives
+    an {"error": ...} object, so the checks fail and the script goes on."""
+    result = msg.get("result") if isinstance(msg, dict) else None
+    return isinstance(result, dict) and bool(result.get("isError"))
+
+
+def gpu_tool(proxy, rid, tool_name):
+    """A trace-gpu tool with no argument, through call_tool: (its JSON result or {"error": ...}, isError). A result that
+    is not a JSON object (null, a list, a number) is an error too, so the checks fail and the script goes on."""
+    msg = proxy.tool(rid, "call_tool", {"toolset_name": "trace-gpu", "tool_name": tool_name, "arguments": {}},
                      timeout=120)
-    return tool_json(msg), bool(msg and msg.get("result", {}).get("isError"))
+    result = tool_json(msg)
+    if not isinstance(result, dict):
+        result = {"error": f"not an object: {str(result)[:80]}"}
+    return result, response_is_error(msg)
+
+
+def gpu_queues(proxy, rid):
+    """trace_gpu_queues with no argument: as gpu_tool."""
+    return gpu_tool(proxy, rid, "trace_gpu_queues")
 
 
 def open_trace(proxy, rid, path):
@@ -93,10 +116,40 @@ for queue in working:
     check(isinstance(samples, int) and samples > 0,
           f"{draws_counter(queue)}: {found}, for a queue with {queue['work_count']} work intervals")
 
-section("warnings: the trace_open answer of a trace with good GPU data has no warnings key")
+section("warnings: the trace_open answer has no warning with a region count when trace_gpu_overview lists one region "
+        "or none; with more than one region, the first warning gives the region count and says to use time windows "
+        "inside one region")
 for warning in answer.get("warnings", []):
     info(warning)
-check("warnings" not in answer, f"no warnings key ({len(answer.get('warnings', []))} warnings)")
+view, is_error = gpu_tool(p, next(rids), "trace_gpu_overview")
+regions = view.get("regions")
+# A check, not a need: the has_gpu_data section below does not depend on the overview. Every overview answer has
+# gpu_data; a call with no answer does not. GPU data with scopes ("available") has frames, so it has regions; "empty"
+# (queues with no GPU scope) and "none" have none. Queues with work or wait have GPU scopes, so they need "available".
+available = view.get("gpu_data") == "available"
+if check(not is_error and "gpu_data" in view and (available or not has_activity)
+         and (isinstance(regions, list) and len(regions) > 0 if available else regions is None),
+         f"trace_gpu_overview answers: gpu_data {view.get('gpu_data')}"
+         f"{' (available: the queues have work or wait)' if has_activity else ''}, regions "
+         f"{'a list that is not empty' if available else 'not there'} ({str(regions)[:80]}, isError {is_error})"):
+    regions = regions or []
+    warnings = answer.get("warnings", [])
+    # Not a list of strings (e.g. one string): no warning can be read, so the checks below fail.
+    is_list = isinstance(warnings, list) and all(isinstance(warning, str) for warning in warnings)
+    shape = "" if is_list else f"; not a list of strings: {str(warnings)[:80]}"
+    warnings = warnings if is_list else []
+    if len(regions) <= 1:
+        # Other load warnings do not depend on the regions (e.g. a scope still open at the end of the trace).
+        counted = [warning for warning in warnings if REGION_COUNT.search(warning)]
+        check(is_list and not counted and answer.get("warnings") != [],
+              f"{len(regions)} regions (one or none): warnings a list of strings when there, no warning with a region "
+              f"count, and no empty warnings array ({len(warnings)} warnings: {counted[:1]}{shape})")
+    else:
+        first = warnings[0] if warnings else ""
+        found = REGION_COUNT.search(first)
+        check(found is not None and int(found.group(1)) == len(regions) and REGION_HINT in first,
+              f"{len(regions)} regions: the first warning has '{len(regions)} regions' and '{REGION_HINT}' "
+              f"({first[:120]}{shape})")
 
 section("has_gpu_data: include_gpu and has_gpu_data true in the trace_open answer of a trace with GPU events")
 check(answer.get("include_gpu") is True, f"include_gpu true ({answer.get('include_gpu')})")

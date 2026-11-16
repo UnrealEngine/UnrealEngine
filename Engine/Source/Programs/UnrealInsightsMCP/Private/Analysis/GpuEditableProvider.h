@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "TraceServices/Model/TimingProfiler.h"
@@ -69,11 +70,17 @@ private:
 			return LastTime;
 		}
 
-		// Ends the scopes still open at the end of the trace at the last time, like the engine's timeline.
-		void CloseOpenScopes();
+		// Ends the scope still open at the end of the trace at the last time, like the engine's timeline. Its frame is
+		// incomplete.
+		void CloseOpenScope();
 
 		TArray<FGpuWorkInterval> Intervals;
 		FGpuDataErrors Errors;
+
+		// The frames of the scopes dropped by AppendBeginEvent and of the scope still open at the end of the trace: they lost
+		// work, so FGpuData::BuildFrames removes them. Each with the earliest start of those scopes, the frame's start for
+		// the spans. Not frame 0 or a scope with no frame, which keep no interval.
+		TMap<uint32, double> IncompleteFrameStarts;
 
 		// Running values of Intervals, updated as each interval is added.
 		uint32 NumWorkIntervals = 0;
@@ -81,7 +88,7 @@ private:
 		double EarliestStartTime = std::numeric_limits<double>::max();
 		double LatestEndTime = std::numeric_limits<double>::lowest();
 
-		// The begin and end events the analyzer sent, also those of dropped intervals; not the ends CloseOpenScopes adds.
+		// The begin and end events the analyzer sent, also those of dropped intervals; not the ends CloseOpenScope adds.
 		uint32 NumEvents = 0;
 		// Intervals of frame 0, dropped.
 		uint32 NumFrameZeroIntervals = 0;
@@ -93,11 +100,15 @@ private:
 			uint32 TimerIndex = 0;
 		};
 
-		// Ends the innermost open scope at EndTime and keeps it as an interval, or counts why it is dropped.
+		// Ends the open scope at EndTime and keeps it as an interval, or counts why it is dropped.
 		void EndScope(double EndTime);
 
+		// Adds the frame of the scope to IncompleteFrameStarts, with the scope's start when it is the earliest.
+		void AddIncompleteFrame(const FOpenScope& Scope);
+
 		const FGpuEditableProvider* Provider;
-		TArray<FOpenScope> OpenScopes;
+		// GpuWork and GpuWait scopes do not nest, so a queue has at most one open scope.
+		TOptional<FOpenScope> OpenScope;
 		double LastTime = 0.0;
 	};
 

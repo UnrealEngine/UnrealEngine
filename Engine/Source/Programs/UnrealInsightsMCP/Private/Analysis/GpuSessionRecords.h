@@ -19,8 +19,8 @@ struct FGpuDataErrors
 	uint32 NumFrameDecodeFailures = 0;  // work intervals dropped: no decoded frame
 	uint32 NumEndsWithNoOpenScope = 0;  // work end events dropped: no open work scope
 	uint32 NumScopesWithNoMetadata = 0; // work scopes dropped: their timer index is not a metadata id
-	uint32 NumNestedBegins = 0;         // work scopes that begin while another one is open
-	uint32 NumOpenAtEnd = 0;            // work scopes still open at the end of the trace, ended at the last time
+	uint32 NumDroppedOpenScopes = 0;    // work scopes dropped: the next work scope on the queue began while they were open
+	uint32 NumOpenAtEnd = 0;            // work scopes still open at the end of the trace, ended at the last time; their frames are removed
 	uint64 NumUnnamedBreadcrumbs = 0;   // breadcrumb events whose timer never got a name
 	uint32 NumRedeclarations = 0;       // QueueSpec events for a known queue id with a different name, ignored
 	uint64 NumEventsBeforeQueueSpec = 0; // work, wait and breadcrumb begin and end events dropped: before the QueueSpec
@@ -30,7 +30,7 @@ struct FGpuDataErrors
 		NumFrameDecodeFailures += Other.NumFrameDecodeFailures;
 		NumEndsWithNoOpenScope += Other.NumEndsWithNoOpenScope;
 		NumScopesWithNoMetadata += Other.NumScopesWithNoMetadata;
-		NumNestedBegins += Other.NumNestedBegins;
+		NumDroppedOpenScopes += Other.NumDroppedOpenScopes;
 		NumOpenAtEnd += Other.NumOpenAtEnd;
 		NumUnnamedBreadcrumbs += Other.NumUnnamedBreadcrumbs;
 		NumRedeclarations += Other.NumRedeclarations;
@@ -79,6 +79,17 @@ struct FGpuFrame
 	double LastWorkEnd = 0.0;  // latest GpuWork end on any queue (GpuWait end for a frame with no GpuWork)
 	double UnionSeconds = 0.0; // length of the union of the frame's GpuWork intervals across queues
 	double IdleSeconds = 0.0;  // time in the frame's span with no GpuWork on any queue, of any frame
+	double SpanEnd = 0.0;      // next frame's StartTime, incomplete frames included (LastWorkEnd for the last frame)
+};
+
+// A run of GPU frames with consecutive numbers. With more than one range, the GPU data has gaps between them (e.g. the gpu
+// trace channel turned off for a time).
+struct FGpuFrameRange
+{
+	double StartTime = 0.0; // earliest StartTime of its frames
+	double EndTime = 0.0;   // latest LastWorkEnd of its frames
+	uint32 StartFrame = 0;  // the smallest frame number
+	int32 NumFrames = 0;
 };
 
 // One GPU frame on one queue
@@ -122,8 +133,8 @@ struct FGpuData
 	TMap<uint32, TArray<FGpuWorkInterval>> WorkIntervals; // by queue id, in the order they end
 	FGpuDataErrors Errors; // the sum of the queues' Errors
 
-	// Whole-trace values of the intervals of all queues, kept while loading. The times are valid only when there is an
-	// interval.
+	// Whole-trace values of the intervals of all queues, kept while loading, then set again by BuildFrames for the intervals
+	// it keeps. The times are valid only when there is an interval.
 	uint64 NumWorkIntervals = 0;
 	uint64 NumWaitIntervals = 0;
 	double EarliestStartTime = std::numeric_limits<double>::max();
@@ -136,7 +147,10 @@ struct FGpuData
 
 	// Per-frame values, built by BuildFrames after loading, read-only afterwards.
 	TArray<FGpuFrame> Frames;                 // in StartTime order (equal times: lower frame number first)
+	TArray<FGpuFrameRange> FrameRanges;       // in frame number order
 	TArray<FGpuFrameQueueValues> FrameQueues; // Frames.Num() x Queues.Num(), see GetFrameQueue
+	int32 NumIncompleteFrames = 0;            // frames removed by BuildFrames
+	uint64 NumIncompleteFrameIntervals = 0;   // their GpuWork and GpuWait intervals, removed from WorkIntervals
 	uint64 NumDrawEventScopes = 0;            // MaterialDrawEvent breadcrumbs, all queues
 	uint64 NumRdgPassNameScopes = 0;          // RDGEvent breadcrumbs (RDG pass names), all queues
 	uint64 NumBreadcrumbs = 0;                // breadcrumbs of all timers, unnamed ones too, all queues
@@ -177,13 +191,16 @@ struct FGpuData
 	// counts no interval.
 	TArray<FGpuQueueWindowStats> ComputeQueueWindowStats(double StartTime, double EndTime) const;
 
-	// Fills Frames and FrameQueues from WorkIntervals. A frame number with a GpuWork or a GpuWait interval on any queue
-	// is a frame.
-	void BuildFrames();
+	// Fills Frames, FrameQueues and FrameRanges from WorkIntervals. A frame number with a GpuWork or a GpuWait interval on
+	// any queue is a frame. The incomplete frames are removed, with their intervals on every queue: the frame before each
+	// jump in the frame numbers, the frame with the largest number (its work can be cut by the end of the trace), and
+	// InIncompleteFrameStarts (frames that lost a scope while loading, each with the earliest start of those scopes).
+	// The spans and the idle times are set before.
+	void BuildFrames(const TMap<uint32, double>& InIncompleteFrameStarts);
 
 	const FGpuFrameQueueValues& GetFrameQueue(int32 FrameIndex, int32 QueueIndex) const;
 
-	// From the frame's start to the next frame's start; for the last frame, to its LastWorkEnd.
+	// From the frame's start to its SpanEnd.
 	double GetFrameSpanSeconds(int32 FrameIndex) const;
 
 	double GetFrameMaxQueueBusySeconds(int32 FrameIndex) const;

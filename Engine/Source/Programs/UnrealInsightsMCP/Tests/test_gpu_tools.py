@@ -7,8 +7,11 @@ trace_gpu_frame_summary, the GPU time per GPU frame: its parameters; the keys an
 answer; the per-queue frames with work against trace_gpu_queues; adjacent windows that add up (a frame counts in the
 window it starts in); a window with no frame; the budget counts; the worst frames and top_n; argument errors.
 trace_gpu_overview, the one-shot GPU dashboard: its parameter; the keys and the capabilities; the queues of
-trace_gpu_queues and the frame values of trace_gpu_frame_summary, equal; its warnings; the GPU counter names, which
-trace_counter_values finds; argument errors.
+trace_gpu_queues and the frame values of trace_gpu_frame_summary, equal; its warnings; the regions, the parts of the
+GPU data with consecutive frame numbers (a trace with gaps in its GPU data, such as one whose gpu channel was turned
+off for a time, tests the path with more than one region); the GPU counter names, which trace_counter_values finds;
+argument errors. With no nested work on a queue, a queue is busy at most 100% of the time, and the busiest queue of a
+frame at most its GPU time.
 GPU analysis runs only with include_gpu: without it, no GPU keys in the trace_open answer, no GPU counters, and
 the trace-gpu tools ask for include_gpu=true; trace_sessions shows the flag of each trace. A trace without GPU events,
 opened with include_gpu: has_gpu_data false, the no-GPU-data error, and an overview with only gpu_data "none" and
@@ -18,7 +21,9 @@ trace with GPU events (-trace=gpu,frame,cpu); the no-GPU-data section needs UIMC
 events. Any platform."""
 import itertools
 import json
+import math
 import os
+import re
 
 from common import (GPU_TRACE, SMALL_TRACE, Proxy, check, env_for, fresh_state, have_trace, info, need, report,
                     require_exe, section, tool_json)
@@ -35,16 +40,28 @@ SECONDS = 0.0005
 # the keys in an object is not checked: JSON clients read keys by name.
 DISTRIBUTION = ("min", "avg", "p50", "p95", "p99", "max")
 IDLE_DISTRIBUTION = ("min", "avg", "p50")
-# The keys of a trace_gpu_overview answer with GPU work, plus "warnings" when there is a warning. The frame values
-# are the ones trace_gpu_frame_summary gives too.
-OVERVIEW_KEYS = ("gpu_data", "configuration", "capabilities", "queues", "gpu_frame_count", "first_frame_s",
-                 "last_frame_s", "metric", "gpu_time_ms", "max_queue_busy_ms", "budget_ms", "budget_source",
-                 "over_budget_count", "over_budget_pct", "max_queue_over_budget_count", "max_queue_over_budget_pct",
-                 "gpu_counters")
-FRAME_KEYS = OVERVIEW_KEYS[4:16]
+# The frame values of a trace_gpu_overview answer: the ones trace_gpu_frame_summary gives too.
+FRAME_KEYS = ("gpu_frame_count", "metric", "gpu_time_ms", "max_queue_busy_ms", "budget_ms", "budget_source",
+              "over_budget_count", "over_budget_pct", "max_queue_over_budget_count", "max_queue_over_budget_pct")
+# The keys of a trace_gpu_overview answer with GPU frames, plus "warnings" when there is a warning. No first_frame_s
+# or last_frame_s: the regions give the time span of the GPU data.
+OVERVIEW_KEYS = ("gpu_data", "configuration", "capabilities", "regions", "queues") + FRAME_KEYS + ("gpu_counters",)
+# The keys of one entry of the overview's regions. The load warning for gaps in the GPU data is found by its region
+# count ("3 regions").
+REGION_KEYS = ("start_time", "end_time", "start_frame", "num_frames")
+REGION_COUNT = re.compile(r"\b(\d+) regions\b")
+# A key phrase of the load warning for the work intervals dropped when the next one on their queue began.
+DROPPED_OPEN_PHRASE = "began while they were open"
 CAPABILITIES = ("gpu_work", "gpu_wait", "breadcrumbs", "rdg_pass_name_scopes", "draw_scopes")
 # The build configurations of the session metadata.
 CONFIGURATIONS = ("Unknown", "Debug", "DebugGame", "Development", "Shipping", "Test")
+
+
+def response_is_error(msg):
+    """isError of a call_tool response. False when the response or its result is not an object: tool_json then gives
+    an {"error": ...} object, so the checks fail and the script goes on."""
+    result = msg.get("result") if isinstance(msg, dict) else None
+    return isinstance(result, dict) and bool(result.get("isError"))
 
 
 def gpu_tool(proxy, rid, tool_name, arguments):
@@ -52,7 +69,7 @@ def gpu_tool(proxy, rid, tool_name, arguments):
     {"error": ...}, isError)."""
     msg = proxy.tool(rid, "call_tool", {"toolset_name": "trace-gpu", "tool_name": tool_name, "arguments": arguments},
                      timeout=120)
-    return msg, tool_json(msg), bool(msg and msg.get("result", {}).get("isError"))
+    return msg, tool_json(msg), response_is_error(msg)
 
 
 def gpu_queues(proxy, rid, arguments):
@@ -130,7 +147,8 @@ section("registry: list_toolsets lists trace-gpu, with GPU frame time and trace_
 state = fresh_state("gpu_tools_registry")
 p = Proxy(env_for(state, "gpu-tools-registry"), mode_args=())
 listed = p.tool(1, "list_toolsets", {}) or {}
-catalog = (listed.get("result", {}).get("content") or [{}])[0].get("text", "")
+listed_result = listed.get("result")
+catalog = ((listed_result if isinstance(listed_result, dict) else {}).get("content") or [{}])[0].get("text", "")
 need(catalog, f"the server starts and list_toolsets answers ({str(listed)[:100]})")
 gpu_line = next((line for line in catalog.splitlines() if line.startswith("- trace-gpu:")), "")
 check(gpu_line, "list_toolsets lists trace-gpu")
@@ -183,7 +201,8 @@ if not have_trace(GPU_TRACE):
          "argument errors, argument names in any case, the frame summary sections, the overview sections, the GPU "
          "trace opened without include_gpu); set UIMCP_TEST_GPU_TRACE to a trace with GPU events")
 else:
-    section("queues: no queue name twice; trace_sessions shows include_gpu true")
+    section("queues: no queue name twice; trace_sessions shows include_gpu true; no queue is busy or waiting more than "
+            "100% of the time")
     state = fresh_state("gpu_tools_queues")
     rids = itertools.count(1)
     p = Proxy(env_for(state, "gpu-tools-queues"), mode_args=())
@@ -197,6 +216,11 @@ else:
     names = [queue.get("name") for queue in whole["queues"]]
     # A queue declared twice would be listed twice.
     check(len(set(names)) == len(names), f"no queue name twice ({names})")
+    # A begin while a work interval is open on the queue drops the open one, so the intervals of a queue never
+    # overlap. Each percentage has 2 decimals.
+    over = [(queue.get("name"), queue.get("busy_pct"), queue.get("wait_pct")) for queue in whole["queues"]
+            if queue.get("busy_pct", 0) + queue.get("wait_pct", 0) > 100 + ROUNDING]
+    check(not over, f"every queue: busy_pct + wait_pct <= 100 (not: {over})")
 
     section("windows: an interval counts in the window it starts in, so two halves add up to the whole window")
     rng = whole.get("range", {})
@@ -218,36 +242,36 @@ else:
         for key in ("busy_ms", "wait_ms"):
             check(near(ab[key] + bc[key], ac[key]), f"{name}: {key} [a,b) {ab[key]} + [b,c) {bc[key]} = [a,c) {ac[key]}")
 
-    def check_empty_at(answer, is_error, edge, what):
-        """A window fully outside the GPU data: no error, start_s = end_s = edge, range_ms 0, every value 0."""
+    def check_empty(answer, is_error, what):
+        """A window outside the GPU data: no error, the range 0 to 0, range_ms 0, every value 0."""
         echoed = answer.get("range", {})
-        check(not is_error and echoed.get("start_s") == echoed.get("end_s") == edge and echoed.get("range_ms") == 0,
-              f"{what}: start_s = end_s = {edge}, range_ms 0 ({echoed}, isError {is_error})")
+        check(not is_error and echoed.get("start_s") == echoed.get("end_s") == 0 and echoed.get("range_ms") == 0,
+              f"{what}: start_s = end_s = 0, range_ms 0 ({echoed}, isError {is_error})")
         # A range of 0: the percentages must not divide by it.
         for name, queue in queues_of(answer).items():
             nonzero = [key for key in WINDOW_VALUES if queue.get(key) != 0]
             check(not nonzero, f"{what}, {name}: every value and percentage is 0 (not: {nonzero})")
 
-    section("a window before the GPU data: [0, start_s - 0.01) is empty, at the start of the GPU data")
+    section("a window before the GPU data: [0, start_s - 0.01) is empty, the range 0 to 0")
     if start > 0.02:
         _, answer, is_error = gpu_queues(p, next(rids), {"start_time": 0, "end_time": start - 0.01})
-        check_empty_at(answer, is_error, start, "[0, start_s - 0.01)")
+        check_empty(answer, is_error, "[0, start_s - 0.01)")
     else:
         info(f"skipped: a window before the GPU data, the GPU data starts at {start} s")
 
-    section("a window after the GPU data: with start_time only and with both edges, empty, at the end of the GPU data")
+    section("a window after the GPU data: with start_time only and with both edges, empty, the range 0 to 0")
     _, answer, is_error = gpu_queues(p, next(rids), {"start_time": end + 10})
-    check_empty_at(answer, is_error, end, "start_time only, end_s + 10")
+    check_empty(answer, is_error, "start_time only, end_s + 10")
     _, answer, is_error = gpu_queues(p, next(rids), {"start_time": end + 10, "end_time": end + 20})
-    check_empty_at(answer, is_error, end, "[end_s + 10, end_s + 20)")
+    check_empty(answer, is_error, "[end_s + 10, end_s + 20)")
 
-    section("windows partly outside the GPU data: the range is clamped to the GPU data, so the time outside it is not "
-            "idle, and the same intervals count")
+    section("windows partly outside the GPU data: the range is the part inside the GPU data, so the time outside it is "
+            "not idle, and the same intervals count; a window inside the GPU data gives its edges as given, and passed "
+            "back the same answer; the range is not rounded: end_s is the data end")
     mid = (start + end) / 2
-    # Each window gives the answer of the other one: the clamp makes its edge outside the data the data edge. The other
-    # window has no edge outside the data, so if idle_ms held the time outside the data, the queues would differ. The
-    # edge given inside the data is mid, not start_s or end_s: they have 3 decimals and can be rounded past an interval.
-    # Expected range edges: None = mid.
+    # Each window gives the answer of the other one: its edge outside the data becomes the data edge. The other window
+    # has no edge outside the data, so if idle_ms held the time outside the data, the queues would differ. The edge given
+    # inside the data is mid. Expected range edges: None = mid, as given.
     pairs = [("[mid, end_s + 10)", {"start_time": mid, "end_time": end + 10}, "start_time mid", {"start_time": mid},
               None, end)]
     if start > 0.02:
@@ -255,6 +279,11 @@ else:
                   ("[0, mid)", {"start_time": 0, "end_time": mid}, "end_time mid", {"end_time": mid}, start, None)]
     else:
         info(f"skipped: the windows that start at 0, the GPU data starts at {start} s")
+    # In GPU data that is only a few doubles long, mid, a or c can be on or outside a data edge, and the range stops at
+    # the edge: then the checks of an edge as given are skipped.
+    edges_inside = start < a < mid < c < end
+    if not edges_inside:
+        info(f"skipped: the checks of the edges as given (mid, [a, c)), the GPU data is {(end - start) * 1000:.1f} ms")
     for what, arguments, other_what, other_arguments, start_s, end_s in pairs:
         _, answer, is_error = gpu_queues(p, next(rids), arguments)
         _, other, other_is_error = gpu_queues(p, next(rids), other_arguments)
@@ -263,10 +292,56 @@ else:
         check(answer.get("range") == other.get("range") and queues_of(answer) == queues_of(other),
               f"{what}: the same range and queues as {other_what} ({answer.get('range')}, {other.get('range')})")
         echoed = answer["range"]
-        check((echoed.get("start_s") == start_s if start_s is not None else near(echoed.get("start_s"), mid, SECONDS))
-              and (echoed.get("end_s") == end_s if end_s is not None else near(echoed.get("end_s"), mid, SECONDS)),
+        if not edges_inside and None in (start_s, end_s):
+            continue
+        check(echoed.get("start_s") == (start_s if start_s is not None else mid)
+              and echoed.get("end_s") == (end_s if end_s is not None else mid),
               f"{what}: the range is clamped to the GPU data, {'start_s' if start_s is not None else 'mid'} to "
-              f"{'end_s' if end_s is not None else 'mid'} ({echoed})")
+              f"{'end_s' if end_s is not None else 'mid'} ({echoed}, mid {mid})")
+    # A window inside the GPU data, with edges not on a ms: the range is the window as given, so passed back it selects
+    # the same intervals. Rounded outward, it would grow by 1 ms each time and could count more.
+    if edges_inside:
+        _, inside, is_error = gpu_queues(p, next(rids), {"start_time": a, "end_time": c})
+        echoed = inside.get("range", {})
+        check(not is_error and echoed.get("start_s") == a and echoed.get("end_s") == c,
+              f"[a, c) inside the GPU data: the range is the window as given, [{a}, {c}) ({echoed})")
+        _, again, is_error = gpu_queues(p, next(rids), {"start_time": echoed.get("start_s", a),
+                                                        "end_time": echoed.get("end_s", c)})
+        check(not is_error and again.get("range") == echoed and queues_of(again) == queues_of(inside),
+              f"[a, c): the range passed back gives the same range and queues ({again.get('range')})")
+    # end_s is the data end, not rounded, and the range is closed: a window that starts at end_s meets the data at that
+    # time, and only a zero-length interval can start there. The range passed back as a window, which is half-open, is
+    # the answer with no argument without those intervals. A start on the next double above end_s is after the data.
+    if end > start:
+        _, at_end, is_error = gpu_queues(p, next(rids), {"start_time": end})
+        echoed = at_end.get("range", {})
+        check(not is_error and echoed.get("start_s") == echoed.get("end_s") == end and echoed.get("range_ms") == 0,
+              f"start_time end_s ({end}): the range is [{end}, {end}], range_ms 0 ({echoed})")
+        at_end_queues = queues_of(at_end)
+        not_zero_length = [name for name, queue in at_end_queues.items()
+                           if queue.get("work_count") != queue.get("zero_length_work_count")
+                           or queue.get("busy_ms") != 0 or queue.get("wait_ms") != 0]
+        check(not is_error and at_end_queues and not not_zero_length,
+              f"start_time end_s: only zero-length intervals count, busy_ms and wait_ms 0 (not: {not_zero_length})")
+        info("zero-length work at the data end: " + str({name: queue.get("work_count")
+                                                          for name, queue in at_end_queues.items()}))
+        _, passed_back, is_error = gpu_queues(p, next(rids), {"start_time": start, "end_time": end})
+        check(not is_error and passed_back.get("range") == whole.get("range"),
+              f"[start_s, end_s) passed back: the same range as no argument ({passed_back.get('range')})")
+        for name, queue in queues_of(whole).items():
+            back, last = queues_of(passed_back).get(name, {}), at_end_queues.get(name, {})
+            same = all(back.get(key) == queue.get(key) for key in ("busy_ms", "wait_ms", "idle_ms"))
+            counts = all(all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                             for value in (back.get(key), last.get(key)))
+                         and back[key] + last[key] == queue.get(key) for key in ("work_count", "zero_length_work_count"))
+            check(same and counts,
+                  f"{name}: [start_s, end_s) passed back has the busy, wait and idle time of no argument, and its "
+                  f"work_count and zero_length_work_count plus those at end_s are those of no argument ({back}, {last}, "
+                  f"{queue})")
+        _, answer, is_error = gpu_queues(p, next(rids), {"start_time": math.nextafter(end, math.inf)})
+        check_empty(answer, is_error, "start_time on the next double above end_s")
+    else:
+        info(f"skipped: the checks at the data end, the range is [{start}, {end}]")
 
     section("argument errors: -32602; a time must be a finite JSON number, small enough for the answer's milliseconds")
     # 1e304 s is 1e309 hundredths of a millisecond, past the double range: range_ms could not be rounded.
@@ -294,7 +369,7 @@ else:
           f"[{a:.3f}, {b:.3f}) with START_TIME and End_Time: the same queues as [a,b) (isError {is_error})")
 
     section("frame summary, whole trace: the keys of the answer; every distribution has its fields, sorted; the "
-            "queues of trace_gpu_queues; the default budget and its warning")
+            "busiest queue at most the GPU time; the queues of trace_gpu_queues; the default budget and its warning")
     _, summary, is_error = frame_summary(p, next(rids), {})
     need(not is_error and isinstance(summary.get("gpu_frame_count"), int) and summary["gpu_frame_count"] > 0,
          f"trace_gpu_frame_summary with no argument answers with frames ({str(summary)[:120]})")
@@ -311,7 +386,14 @@ else:
         check(is_distribution(dist, DISTRIBUTION), f"{what}: min, avg, p50, p95, p99, max, sorted ({dist})")
     check(is_distribution(summary.get("idle_ms"), IDLE_DISTRIBUTION),
           f"idle_ms: min, avg and p50 only, sorted ({summary.get('idle_ms')})")
-    gpu = summary.get("gpu_time_ms") or {}
+    # With no nested work, a queue's busy time in a frame is part of the union of the frame's work on all queues.
+    # Rounding keeps the order of two values. A value that is not an object has no max: the check fails.
+    busiest, gpu = summary.get("max_queue_busy_ms"), summary.get("gpu_time_ms")
+    busiest = busiest if isinstance(busiest, dict) else {}
+    gpu = gpu if isinstance(gpu, dict) else {}
+    busiest_max, gpu_max = busiest.get("max"), gpu.get("max")
+    check(all(isinstance(value, (int, float)) for value in (busiest_max, gpu_max)) and busiest_max <= gpu_max,
+          f"max_queue_busy_ms.max {busiest_max} <= gpu_time_ms.max {gpu_max}")
     check([queue.get("name") for queue in summary.get("queues", [])] == names,
           f"the queues of trace_gpu_queues, in the same order ({[queue.get('name') for queue in summary.get('queues', [])]})")
     warnings = summary.get("warnings", [])
@@ -440,11 +522,12 @@ else:
     for entry in worst:
         busy = list(entry.get("busy_ms", {}).values())
         if not (busy and entry.get("max_queue_busy_ms") == max(busy)
+                and entry.get("max_queue_busy_ms") <= entry.get("gpu_time_ms", 0)
                 and entry.get("gpu_time_ms", 0) <= sum(busy) + ROUNDING * len(busy)
                 and first - SECONDS <= entry.get("start_s", -1) <= last + SECONDS):
             bad.append(entry.get("gpu_frame"))
-    check(not bad, f"each worst frame: max_queue_busy_ms = its largest busy_ms, gpu_time_ms <= the sum of its busy_ms, "
-          f"start_s between the first and last frame (not: {bad})")
+    check(not bad, f"each worst frame: max_queue_busy_ms = its largest busy_ms and <= gpu_time_ms, gpu_time_ms <= the "
+          f"sum of its busy_ms, start_s between the first and last frame (not: {bad})")
 
     section("frame summary argument errors: -32602; budget_ms a finite JSON number above 0, top_n an integer of 0 or "
             "more, the times as for trace_gpu_queues; start_time -1 is omitted")
@@ -469,8 +552,8 @@ else:
     check(not is_error and upper_keys == lower_keys and upper_keys.get("top_n") == 2,
           f"BUDGET_MS and Top_N: the same answer as budget_ms and top_n (isError {is_error})")
 
-    section("overview, whole trace: the keys, the warnings key only with a warning; GPU data available, a "
-            "configuration name, the capabilities; the first and last frame; the distributions")
+    section("overview, whole trace: the keys (no first_frame_s or last_frame_s), the warnings key only with a "
+            "warning; GPU data available, a configuration name, the capabilities; the distributions")
     _, view, is_error = overview(p, next(rids), {})
     need(not is_error and view.get("gpu_data") == "available",
          f"trace_gpu_overview with no argument answers with GPU data ({str(view)[:120]})")
@@ -494,9 +577,6 @@ else:
     check(capabilities.get("gpu_wait") is has_wait,
           f"capabilities.gpu_wait {capabilities.get('gpu_wait')}: some trace_gpu_queues queue has wait_ms above 0 "
           f"({has_wait})")
-    view_first, view_last = view.get("first_frame_s"), view.get("last_frame_s")
-    check(isinstance(view_first, (int, float)) and isinstance(view_last, (int, float)) and view_first <= view_last,
-          f"first_frame_s {view_first} <= last_frame_s {view_last}")
     for key in ("gpu_time_ms", "max_queue_busy_ms"):
         check(is_distribution(view.get(key), DISTRIBUTION), f"{key}: min, avg, p50, p95, p99, max, sorted ({view.get(key)})")
 
@@ -513,7 +593,7 @@ else:
               f"{queue.get('name')}: {queue}, trace_gpu_queues avg_busy_ms_per_frame {other.get('avg_busy_ms_per_frame')}, "
               f"busy_pct {other.get('busy_pct')}")
 
-    section("overview frame values: the frame count, first and last frame, metric, distributions and budget values of "
+    section("overview frame values: the frame count, metric, distributions and budget values of "
             "trace_gpu_frame_summary, exactly, with no budget_ms, 1000 and the median GPU time")
     _, view_median, is_error = overview(p, next(rids), {"budget_ms": budget})
     need(not is_error and view_median.get("gpu_data") == "available",
@@ -541,6 +621,118 @@ else:
     if not has_draws and not load_warnings:
         check("warnings" not in view_1000,
               f"budget_ms 1000, no draw event, no load warning: no warnings key ({view_1000.get('warnings')})")
+
+    section("overview regions: a list that is not empty; each region a run of consecutive frame numbers, in frame "
+            "number order, a jump and no overlap in time between two; the frame counts add up; the frames of each "
+            "region start in it, no work between two regions, and no frame spans a gap; the region warning exactly with "
+            "more than one region, in the overview, not in trace_gpu_frame_summary; the dropped-scope warning only then")
+    regions = view.get("regions")
+    need(isinstance(regions, list) and regions,
+         f"a GPU trace with frames: regions is a list that is not empty ({str(regions)[:120]})")
+    info(f"{len(regions)} regions")
+    valid = []
+    for region in regions:
+        info(str(region))
+        region = region if isinstance(region, dict) else {}
+        start, end, start_frame, num_frames = (region.get(key) for key in REGION_KEYS)
+        numbers = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in (start, end))
+        if check(set(region) == set(REGION_KEYS) and all(isinstance(value, int) and not isinstance(value, bool)
+                                                         for value in (start_frame, num_frames))
+                 and num_frames > 0 and numbers and start <= end,
+                 f"{region}: exactly the keys; integer start_frame and num_frames, num_frames above 0; start_time <= "
+                 f"end_time (a closed range: the end is the latest work end)"):
+            valid.append(region)
+    # The checks below use only the regions that passed, so a bad value fails its check and stops nothing.
+    regions = valid
+    pairs = list(zip(regions, regions[1:]))
+    check(all(b["start_frame"] > a["start_frame"] + a["num_frames"] and b["start_time"] >= a["end_time"]
+              for a, b in pairs),
+          f"the regions are in frame number order, with a jump in frame numbers and no overlap in time between two "
+          f"({len(pairs)} pairs)")
+    total = sum(region["num_frames"] for region in regions)
+    check(total == view.get("gpu_frame_count"),
+          f"the num_frames add up to gpu_frame_count ({total}, {view.get('gpu_frame_count')})")
+    # A region's start is not rounded, and first_frame_s is rounded to 3 decimals: they differ by half a ms at most.
+    check(regions and near(regions[0]["start_time"], first, SECONDS),
+          f"the first region starts at the first_frame_s of trace_gpu_frame_summary, within half a ms "
+          f"({regions[0]['start_time'] if regions else None}, {first})")
+    # A region as it is, as a window, holds all its frames, and the time between two regions holds none.
+    for region in regions:
+        window = {"start_time": region["start_time"], "end_time": region["end_time"], "top_n": 100}
+        _, answer, is_error = frame_summary(p, next(rids), window)
+        check(not is_error and answer.get("gpu_frame_count") == region["num_frames"],
+              f"trace_gpu_frame_summary of region {region['start_frame']}: gpu_frame_count "
+              f"{answer.get('gpu_frame_count')} = num_frames {region['num_frames']}")
+        # The worst frames are a sample of the region's frames: their numbers are the region's.
+        numbers = [entry.get("gpu_frame") for entry in answer.get("worst_frames") or []]
+        # A boolean is an int in Python, so it is excluded by name.
+        outside = [number for number in numbers
+                   if not (isinstance(number, int) and not isinstance(number, bool)
+                           and region["start_frame"] <= number < region["start_frame"] + region["num_frames"])]
+        check(numbers and not outside,
+              f"region {region['start_frame']}: its {len(numbers)} worst frames have numbers in [start_frame, "
+              f"start_frame + num_frames) (not: {outside[:10]})")
+    # The incomplete frame next to a gap is left out with all its work and waits, on every queue. A region is closed, so
+    # the window starts on the next double above its end: a zero-length interval at its end is in the region. wait_ms has
+    # 2 decimals, so a wait shorter than 0.005 ms is not seen here.
+    for a, b in pairs:
+        low, high = math.nextafter(a["end_time"], math.inf), b["start_time"]
+        if low >= high:
+            info(f"skipped: the time between the regions of frames {a['start_frame']} and {b['start_frame']}, it is "
+                 f"{b['start_time'] - a['end_time']:.3f} s")
+            continue
+        _, frames, frames_error = frame_summary(p, next(rids), {"start_time": low, "end_time": high})
+        _, between, queues_error = gpu_queues(p, next(rids), {"start_time": low, "end_time": high})
+        work = [queue.get("work_count") for queue in between.get("queues", [])]
+        wait = [queue.get("wait_ms") for queue in between.get("queues", [])]
+        check(not frames_error and not queues_error and frames.get("gpu_frame_count") == 0 and work
+              and all(value == 0 for value in work + wait),
+              f"[{low:.4f}, {high:.4f}), between two regions: gpu_frame_count {frames.get('gpu_frame_count')}, "
+              f"work_count {work}, wait_ms {wait}, all 0")
+    # No kept frame spans a gap. The span of a region's last frames ends at the next frame's start. At a gap that frame is
+    # the removed incomplete frame, which began before the "off", so the span ends near the region's end. If that frame's
+    # start were taken after the "on", the span would end just before the next region. The check asks which end it is
+    # closer to, so it needs a gap longer than 2 frames (the region's average frame length), else the two ends are too
+    # close to tell apart. Frames longer than 0.5 s, or more than 100 in the last 0.5 s, can be left out of the window or
+    # of its worst frames: then they are not checked, and a window with no frame start is skipped.
+    for a, b in pairs:
+        gap = b["start_time"] - a["end_time"]
+        frame_length = (a["end_time"] - a["start_time"]) / a["num_frames"]
+        if gap <= 2 * frame_length:
+            info(f"skipped: the spans before the gap after region {a['start_frame']}, the gap is {gap:.3f} s, not more "
+                 f"than 2 frames of {frame_length * 1000:.2f} ms")
+            continue
+        middle = (a["end_time"] + b["start_time"]) / 2
+        low = max(a["start_time"], a["end_time"] - 0.5)
+        _, answer, is_error = frame_summary(p, next(rids), {"start_time": low, "end_time": a["end_time"], "top_n": 100})
+        if not is_error and answer.get("gpu_frame_count") == 0:
+            info(f"skipped: the spans before the gap after region {a['start_frame']}, no frame starts in "
+                 f"[{low:.3f}, {a['end_time']:.3f})")
+            continue
+        worst = answer.get("worst_frames") or []
+        # A frame with no start_s or span_ms has no span end to check: it fails the check.
+        timed = [entry for entry in worst
+                 if all(isinstance(entry.get(key), (int, float)) for key in ("start_s", "span_ms"))]
+        incomplete = [entry.get("gpu_frame") for entry in worst if entry not in timed]
+        ends = [(entry.get("gpu_frame"), round(entry["start_s"] + entry["span_ms"] / 1000, 3)) for entry in timed]
+        late = [(frame, end) for frame, end in ends if end > middle]
+        check(not is_error and ends and not incomplete and not late,
+              f"region {a['start_frame']}: its {len(worst)} frames that start in [{low:.3f}, {a['end_time']:.3f}) have "
+              f"start_s and span_ms (not: {incomplete[:5]}), and end their spans closer to the region's end than to the "
+              f"next region's start, {b['start_time']:.3f} (not: {late[:5]})")
+    region_warnings = [warning for warning in warnings if REGION_COUNT.search(warning)]
+    expected = [len(regions)] if len(regions) > 1 else []
+    check([int(REGION_COUNT.search(warning).group(1)) for warning in region_warnings] == expected,
+          f"{len(regions)} regions: {len(region_warnings)} overview warning with a region count, the count of the list "
+          f"({region_warnings})")
+    for what, other in (("no argument", summary), ("budget_ms 1000", given)):
+        found = [warning for warning in other.get("warnings", []) if REGION_COUNT.search(warning)]
+        check(not found, f"trace_gpu_frame_summary {what}: no warning with a region count ({found})")
+    # On a real trace, an open work interval is dropped when the gpu channel is turned off, and its frame is left out:
+    # that splits the GPU data into regions.
+    dropped = [warning for warning in load_warnings if DROPPED_OPEN_PHRASE in warning]
+    check(not dropped or len(regions) > 1,
+          f"{len(regions)} regions: the dropped-scope load warning only with more than one region ({dropped})")
 
     section("overview GPU counters: NumDraws then NumPrimitives for each queue, in the order of the queues; "
             "trace_counter_values finds each one by its full name")

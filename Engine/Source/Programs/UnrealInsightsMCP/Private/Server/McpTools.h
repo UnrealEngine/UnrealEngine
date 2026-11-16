@@ -393,10 +393,10 @@ namespace McpTools
 	 * @param StartTime  Window start in seconds; negative = the first interval start on any queue.
 	 * @param EndTime    Window end in seconds; negative = the range ends at the last interval end
 	 *                   on any queue, and no interval start is left out.
-	 *                   The range is clamped to the GPU data (the first interval start to the last
-	 *                   interval end, on any queue). A window that would end before it starts, or
-	 *                   one fully outside the GPU data, is empty (end = start = the nearest data edge).
-	 * @return JSON: {range:{start_s, end_s, range_ms}, queue_count, queues:[{name, gpu, type,
+	 *                   The range is the part of the window inside the GPU data (the first interval
+	 *                   start to the last interval end, on any queue); 0 to 0 for a window outside it.
+	 * @return JSON: {range:{start_s, end_s, range_ms} (passed back as a window, it
+	 *               selects the same intervals, except a zero-length one at end_s), queue_count, queues:[{name, gpu, type,
 	 *               index, work_count, zero_length_work_count, busy_ms, wait_ms, idle_ms,
 	 *               busy_pct, wait_pct, idle_pct, avg_busy_ms_per_frame}], warnings}. warnings only
 	 *               for GPU data with no GPU time (all values 0): queues without GPU scopes, or no interval
@@ -436,18 +436,23 @@ namespace McpTools
 	 * @param BudgetMs     GPU budget per frame in ms; a frame counts over budget when its time is above it.
 	 * @param bBudgetGiven False when BudgetMs is the default: the answer then warns about it.
 	 * @return JSON: {gpu_data, configuration, capabilities:{gpu_work, gpu_wait, breadcrumbs,
-	 *               rdg_pass_name_scopes, draw_scopes}, queues:[{name, avg_busy_ms_per_frame, busy_pct}],
-	 *               gpu_frame_count, first_frame_s, last_frame_s, metric, gpu_time_ms,
+	 *               rdg_pass_name_scopes, draw_scopes}, regions:[{start_time, end_time, start_frame,
+	 *               num_frames}], queues:[{name, avg_busy_ms_per_frame, busy_pct}],
+	 *               gpu_frame_count, metric, gpu_time_ms,
 	 *               max_queue_busy_ms, budget_ms, budget_source, over_budget_count, over_budget_pct,
 	 *               max_queue_over_budget_count, max_queue_over_budget_pct, gpu_counters, warnings}.
-	 *               queues and the frame values are the same as trace_gpu_queues and
+	 *               regions: the runs of GPU frames with consecutive numbers, in frame number order,
+	 *               from the first frame start to the last work end, so a region is a window that
+	 *               holds its frames (FGpuData::FrameRanges); more than
+	 *               one when the GPU data has gaps. Only when there is a GPU frame, also one with only
+	 *               GpuWait. queues and the frame values are the same as trace_gpu_queues and
 	 *               trace_gpu_frame_summary with no time arguments. With no GPU queue: only
 	 *               {gpu_data:"none", warnings}, not an error; warnings: that there is no GPU data,
 	 *               then those of trace_open. gpu_data is "empty" for queues without
 	 *               GPU scopes (FGpuData::HasNoGpuScopes), else "available". warnings: those of the
 	 *               frame values, then those of trace_open. With no GpuWork: no frame values,
-	 *               from gpu_frame_count to max_queue_over_budget_pct. With no frame: no first_frame_s,
-	 *               last_frame_s or distributions. warnings only when there is at least one.
+	 *               from gpu_frame_count to max_queue_over_budget_pct. With no frame: no
+	 *               distributions. warnings only when there is at least one.
 	 *               Errors: trace not loaded; opened without include_gpu.
 	 */
 	FString TraceGpuOverview(const FInsightsTraceSession& Session, double BudgetMs, bool bBudgetGiven, bool& bOutIsError);
