@@ -473,6 +473,14 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 	TArray<FPlatformFeatureLevelPair> FeatureLevels;
 	FindOrAddFeatureLevels(CompileOptions, FeatureLevels);
 
+	// Hosts that skip FEngineLoop::PreInit (UnrealConsole without rendering) never commit shader types
+	if (!NiagaraShaderType)
+	{
+		ensure(!FShaderTypeRegistration::AreShaderTypesInitialized());
+		UE_LOGF(LogNiagaraEditor, Error, "Can't compile Niagara system %ls: shader types aren't initialized in this process, so its scripts are left uncompiled.", *System->GetPathName());
+		return INDEX_NONE;
+	}
+
 	TArray<UNiagaraScript*> AllScripts;
 	TArray<FCompilableScriptInfo> ScriptsToCompile;
 	bool bHasScriptToCompile = false;
@@ -742,7 +750,7 @@ void FNiagaraSystemCompilingManager::FindOrAddFeatureLevels(const FCompileOption
 		NiagaraShaderType = NiagaraSystemCompilingManagerImpl::GetNiagaraShaderType();
 	}
 
-	if (ensure(NiagaraShaderType))
+	if (NiagaraShaderType)
 	{
 		if (CompileOptions.TargetPlatform)
 		{
