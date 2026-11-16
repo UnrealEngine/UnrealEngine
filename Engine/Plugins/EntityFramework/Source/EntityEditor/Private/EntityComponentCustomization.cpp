@@ -7,6 +7,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailGroup.h"
+#include "IDetailPropertyRow.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyNames.h"
 
@@ -41,6 +42,10 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 	CategoryLayoutBuilder.SetCategoryVisibility(true);
 	TMap<FString, IDetailGroup*> DetailGroups;
 	const UClass* VerseComponentClassType = verse::component::StaticClass();
+
+	using namespace UE::EntityEditor::AccessSpecifier;
+
+	const FDetailsAccessPreview DetailsPreview = GetDetailsAccessPreview(ObjectsBeingCustomized);
 	for (const FProperty* Property = ComponentClass->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
 	{
 		// Customization will move all property handles for this class into a category with the same name as the class itself
@@ -77,16 +82,25 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 			}
 		}
 		
+		const UE::Editor::DataStorage::FVerseAccessDecision PreviewDecision = DetailsPreview.GetPropertyDecision(*Property);
+		if (!PreviewDecision.bAllowed && DetailsPreview.AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview)
+		{
+			// Hidden, not just skipped, so the default layout doesn't add it back
+			DetailLayoutBuilder.HideProperty(PropertyHandle);
+			continue;
+		}
+
+		IDetailPropertyRow* PropertyRow = nullptr;
 		const FString& CategoryMetaData = Property->GetMetaData(TEXT("Category"));
 		if (CategoryMetaData.IsEmpty())
 		{
-			CategoryLayoutBuilder.AddProperty(PropertyHandle);
+			PropertyRow = &CategoryLayoutBuilder.AddProperty(PropertyHandle);
 		}
 		else
 		{
 			if (IDetailGroup** DetailGroup = DetailGroups.Find(CategoryMetaData))
 			{
-				(*DetailGroup)->AddPropertyRow(PropertyHandle.ToSharedRef());
+				PropertyRow = &(*DetailGroup)->AddPropertyRow(PropertyHandle.ToSharedRef());
 			}
 			else
 			{
@@ -131,9 +145,14 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 						PreviousDetailGroup = *DetailGroupPtr;
 					}
 							
-					PreviousDetailGroup->AddPropertyRow(PropertyHandle.ToSharedRef());
+					PropertyRow = &PreviousDetailGroup->AddPropertyRow(PropertyHandle.ToSharedRef());
 				}
 			}
+		}
+
+		if (PropertyRow && !PreviewDecision.bAllowed)
+		{
+			MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, *DetailsPreview.Storage, PreviewDecision);
 		}
 	}
 }

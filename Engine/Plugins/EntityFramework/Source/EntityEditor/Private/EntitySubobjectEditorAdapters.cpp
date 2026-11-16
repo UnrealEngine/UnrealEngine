@@ -21,6 +21,8 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "AccessSpecifier/VerseAccessPreview.h"
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -371,6 +373,15 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 	TArray<FSubobjectDataHandle> SubobjectDataHandles;
 	SubobjectDataHandles.Reserve(1 + ComponentBuckets.Num()); // Entity + Components
 
+	using namespace UE::EntityEditor::AccessSpecifier;
+
+	const FTedsRowHandle EditingScopeRow = Scope::GetCurrentScope();
+	const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> PublishedAccessPreview =
+		GetAccessPreview(*CoreProvider, EditingScopeRow);
+	const FVerseAccessPreviewColumn AccessPreview = PublishedAccessPreview.HasValue()
+		? PublishedAccessPreview.GetValue()
+		: FVerseAccessPreviewColumn();
+
 	// Create a Row for all entities
 	{
 		TableHandle TableHandle = FSubobjectDataSubsystemContextData_TedsRow::GetSubobjectItemTable(*CoreProvider);
@@ -395,9 +406,23 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 		FSubobjectDataSubsystemRowReferenceCollection* EntityCollection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(EntityEntryRow);
 		
 		EntityCollection->Rows.Reserve(EntityData.RowHandles.Num());
+		// The first entity the previewed path can't see says why the entry is marked
+		TOptional<FVerseAccessDecision> EntityMark;
 		for (auto RowHandle : EntityData.RowHandles)
 		{
 			EntityCollection->Rows.Add(FTedsRowHandle(RowHandle));
+			if (!EntityMark.IsSet())
+			{
+				FVerseAccessDecision Decision = GetAccessPreviewDecision(*CoreProvider, EditingScopeRow, RowHandle, AccessPreview);
+				if (!Decision.bAllowed)
+				{
+					EntityMark = MoveTemp(Decision);
+				}
+			}
+		}
+		if (EntityMark.IsSet() && AccessPreview.Visualization == EVerseAccessPreviewVisualization::Mark)
+		{
+			SetAccessPreviewMark(*CoreProvider, EntityEntryRow, EntityMark);
 		}
 
 		FSubobjectDataHandle EntitiesSubobjectHandle = CreateSubobjectData();
@@ -414,8 +439,6 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 
 	// Create child rows for all the components
 	{
-		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-
 		enum EComponentSetMode
 		{
 			Intersection,
@@ -439,6 +462,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 			TArray<RowHandle, TInlineAllocator<8>> BucketComponentRows;
 			BucketComponentRows.Reserve(ComponentBucket.Components.Num());
 			bool bAllAccessible = true;
+			TOptional<FVerseAccessDecision> ComponentMark;
 			for (verse::component* Component : ComponentBucket.Components)
 			{
 				const RowHandle ComponentRow = CoreProvider->LookupMappedRow(
@@ -453,6 +477,20 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 					bAllAccessible = false;
 					break;
 				}
+				// The previewed path also has to reach the component, or it is hidden or marked
+				FVerseAccessDecision PreviewDecision = GetAccessPreviewDecision(*CoreProvider, EditingScopeRow, ComponentRow, AccessPreview);
+				if (!PreviewDecision.bAllowed)
+				{
+					if (AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview)
+					{
+						bAllAccessible = false;
+						break;
+					}
+					if (!ComponentMark.IsSet())
+					{
+						ComponentMark = MoveTemp(PreviewDecision);
+					}
+				}
 			}
 			if (!bAllAccessible)
 			{
@@ -462,6 +500,10 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 			RowHandle ComponentEntryRow = CoreProvider->AddRow(FSubobjectDataSubsystemContextData_TedsRow::GetSubobjectItemTable(*CoreProvider));
 
 			CoreProvider->AddColumn<FSceneGraphSubobjectComponent>(ComponentEntryRow);
+			if (ComponentMark.IsSet())
+			{
+				SetAccessPreviewMark(*CoreProvider, ComponentEntryRow, ComponentMark);
+			}
 			CoreProvider->AddColumn(ComponentEntryRow,
 				FSceneGraphSubobjectRepresentedClass
 				{
@@ -1041,8 +1083,11 @@ FText FEntitySubobjectDataAdapter::GetDisplayNameContextModifiers(const FSubobje
 FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData& Data) const
 {
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::EntityEditor::AccessSpecifier;
 	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 	const ICoreProvider* CoreProvider = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+	FText SecondaryText;
 	if (RowData && CoreProvider && CoreProvider->IsRowAvailable(RowData->GetRow())
 		&& UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(*CoreProvider, *RowData))
 	{
@@ -1054,9 +1099,22 @@ FText FEntitySubobjectDataAdapter::GetSecondaryDisplayText(const FSubobjectData&
 			Class = verse::entity::StaticClass();
 		}
 
-		return Class ? FText::FromString(EntitySubobjectEditorAdapterLocals::GetClassDisplayName(Class)) : FText::GetEmpty();
+		SecondaryText = Class ? FText::FromString(EntitySubobjectEditorAdapterLocals::GetClassDisplayName(Class)) : FText::GetEmpty();
 	}
-	return Super::GetSecondaryDisplayText(Data);
+	else
+	{
+		SecondaryText = Super::GetSecondaryDisplayText(Data);
+	}
+
+	// The mark label follows the name, ahead of anything else shown there
+	if (GetAccessPreviewMark(Data).IsSet())
+	{
+		const FText MarkLabel = GetAccessPreviewMarkLabel();
+		return SecondaryText.IsEmpty()
+			? MarkLabel
+			: FText::Format(LOCTEXT("MarkedSecondaryText", "{0} {1}"), MarkLabel, SecondaryText);
+	}
+	return SecondaryText;
 }
 
 FText FEntitySubobjectDataAdapter::GetDisplayName(const FSubobjectData& Data) const
@@ -1115,6 +1173,16 @@ bool FEntitySubobjectDataAdapter::IsAssetVisible(const FSubobjectData& Data) con
 
 FText FEntitySubobjectDataAdapter::GetToolTipText(const FSubobjectData& Data) const
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::EntityEditor::AccessSpecifier;
+
+	// Rows the preview marks say why, like the outliner's marked cells
+	const TOptional<FVerseAccessDecision> Mark = GetAccessPreviewMark(Data);
+	if (ICoreProvider* Storage = Mark.IsSet() ? GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName) : nullptr)
+	{
+		return DescribeAccessDenial(*Storage, Mark.GetValue());
+	}
+
 	const FSubobjectDataSubsystemContextData_TedsRow* RowData = Data.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
 	UE::Editor::DataStorage::RowHandle Row = RowData ? RowData->GetRow() : UE::Editor::DataStorage::InvalidRowHandle;
 	if (RowData && Row != UE::Editor::DataStorage::InvalidRowHandle)

@@ -171,6 +171,9 @@ namespace UE::EntityEditor::VerseFields
 		EVerseFieldAccessVerb Verb,
 		EVerseAccessLevel NewAccess);
 
+	/** Activated whenever a field's access level is written, including by undo and redo, so processors can refresh what depends on it. */
+	inline const FName FieldAccessChangedActivationName = TEXT("VerseFields.FieldAccessChanged");
+
 	/** The entity row that owns FieldRow (the VerseFieldOf object), invalid when it has none. Returns an error when FieldRow is not a Field row. */
 	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetFieldOwnerRow(
 		const UE::Editor::DataStorage::ICoreProvider& Storage,

@@ -70,6 +70,7 @@ protected:
 	virtual void BindCommands() override;
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 	virtual void OnFocusViewportToSelection() override;
 	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	// ~End of SEditorViewport interface

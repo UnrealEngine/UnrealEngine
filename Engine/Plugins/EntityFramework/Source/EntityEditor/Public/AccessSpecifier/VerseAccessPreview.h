@@ -19,8 +19,8 @@ UE_DECLARE_ERROR(ENTITYEDITOR_API, UE::EntityEditor::AccessSpecifier, 1, ScopeRo
 	"Row {Row} is not an available scope row.", (uint64, Row, 0));
 
 /**
- * An access preview shows content as seen from another Verse path, kept separate from the editing scope content is edited in. It never
- * changes where new content goes. Details properties it marks are read-only while comparing.
+ * An access preview shows content as seen from another Verse path, kept separate from the editing scope content is edited in. It only
+ * changes what is shown, never what can be edited or where new content goes.
  */
 namespace UE::EntityEditor::AccessSpecifier
 {

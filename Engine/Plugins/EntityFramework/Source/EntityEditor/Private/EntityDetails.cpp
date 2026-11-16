@@ -70,6 +70,7 @@
 #include "EntityEditorStyle.h"
 #include "EntityOwnedComponentClassFilter.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "IDocumentation.h"
 #include "LevelEntity.h"
 #include "SceneGraphUtil.h"
@@ -845,7 +846,8 @@ namespace UE::EntityDetails
 
 	FSlateColor FEntityDetailsSCSEditorUICustomization::GetIconColorAndOpacity(const FSubobjectData& SubobjectData) const
 	{
-		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData))
+		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData)
+			|| UE::EntityEditor::AccessSpecifier::GetAccessPreviewMark(SubobjectData).IsSet())
 		{
 			return FSlateColor::UseSubduedForeground();
 		}
@@ -854,7 +856,8 @@ namespace UE::EntityDetails
 
 	FSlateColor FEntityDetailsSCSEditorUICustomization::GetRowNameColorAndOpacity(const FSubobjectData& SubobjectData) const
 	{
-		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData))
+		if (UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData)
+			|| UE::EntityEditor::AccessSpecifier::GetAccessPreviewMark(SubobjectData).IsSet())
 		{
 			return FSlateColor::UseSubduedForeground();
 		}
@@ -2491,6 +2494,37 @@ namespace UE::EntityDetails
 		}
 
 		UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder);
+
+		// Hide or mark the entity's properties the access preview can't see
+		{
+			using namespace UE::EntityEditor::AccessSpecifier;
+
+			const FDetailsAccessPreview DetailsPreview = GetDetailsAccessPreview(Objects);
+			if (DetailsPreview.AccessPreview.IsPreviewActive())
+			{
+				for (TFieldIterator<FProperty> It(DetailLayoutBuilder.GetBaseClass()); It; ++It)
+				{
+					const UE::Editor::DataStorage::FVerseAccessDecision PreviewDecision = DetailsPreview.GetPropertyDecision(**It);
+					if (PreviewDecision.bAllowed)
+					{
+						continue;
+					}
+					const TSharedRef<IPropertyHandle> PropertyHandle = DetailLayoutBuilder.GetProperty(It->GetFName(), It->GetOwnerClass());
+					if (!PropertyHandle->IsValidHandle())
+					{
+						continue;
+					}
+					if (DetailsPreview.AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview)
+					{
+						DetailLayoutBuilder.HideProperty(PropertyHandle);
+					}
+					else if (IDetailPropertyRow* PropertyRow = DetailLayoutBuilder.EditDefaultProperty(PropertyHandle))
+					{
+						MarkPropertyRowForAccessPreview(*PropertyRow, *PropertyHandle, *DetailsPreview.Storage, PreviewDecision);
+					}
+				}
+			}
+		}
 
 		TSharedPtr<SVerticalBox> WidgetContent;
 		IDetailCategoryBuilder& CategoryBuilder = DetailLayoutBuilder.EditCategory(TEXT("Tags"));

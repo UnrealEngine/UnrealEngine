@@ -106,6 +106,9 @@ namespace UE::EntityEditor::VerseFields::Private
 			}
 			break;
 		}
+
+		// Undo and redo restores also come through here, so they refresh like SetFieldAccess
+		Storage.ActivateQueries(FieldAccessChangedActivationName);
 	}
 
 	RowHandle TryAdoptExistingField(ICoreProvider& Storage, RowHandle ParentRow, FName MementoFName)

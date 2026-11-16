@@ -10,6 +10,7 @@
 #include "Tools/BaseAssetToolkit.h"
 #include "EditorUndoClient.h"
 #include "DataStorage/Handles.h"
+#include "Columns/VerseAccessSpecifierColumns.h"
 #include "DataStorage/Scope/EditorDataScopeTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/Optional.h"
@@ -203,6 +204,8 @@ protected:
 	UE_API virtual TSharedRef<SDockTab> SpawnTab_ClassSettings(const FSpawnTabArgs& Args);
 
 private:
+	TSharedRef<SDockTab> SpawnTab_PreviewAccess(const FSpawnTabArgs& Args);
+
 	//~ FTickableEditorObject Begin
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
@@ -256,6 +259,16 @@ private:
 	void SelectComponentsInSubobjectEditor(TConstArrayView<TWeakObjectPtr<verse::component>> Components);
 	
 	void GetHierarchyViewerCustomMapping(const FName& HierarchyId, const UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::FMapKey& OutMapKey) const;
+
+	/** Updates the outliner for the access preview: re-filters its rows, which Preview leaves out, and updates its cells' marks */
+	void RefreshOutlinerAccessPreview();
+
+	/** Updates every view that depends on Verse access after it changes: the outliner, the subobject tree, the details panel and the selection */
+	void RefreshVerseAccessViews();
+
+	/** Whether Preview hides any selected entity or component */
+	bool IsSelectionHiddenByAccessPreview() const;
+
 	FText GetOutlinerStatusBarText() const;
 	void OnModelChanged();
 
@@ -317,7 +330,16 @@ public:
 	/** Additional Tab to display a small subset of the Verse Class Settings panel. */
 	static UE_API const FName ClassSettingsTabID;
 
+	/** The bar a viewport shows while previewing access specifiers */
+	TSharedRef<SWidget> MakeAccessPreviewBanner();
+
+	/** Adds Preview Access Specifiers to the Tools menu of every prefab editor. Call once, from within a tool menu owner scope. */
+	static void RegisterToolsMenu();
+
 private:
+	/** Tab to choose the Verse path content is viewed as. Opened from the Tools menu or the viewport banner. */
+	static const FName PreviewAccessTabID;
+
 	/** Scene in which the 3D preview of the asset lives. */
 	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene;
 
@@ -378,6 +400,12 @@ private:
 
 	/** Context row for the Editor Scope Tree system */
 	UE::Editor::DataStorage::RowHandle PrefabEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
+
+	/** The access preview as of the last check */
+	FVerseAccessPreviewColumn LastAccessPreview;
+
+	/** Activates the processor that updates the access preview marks on the outliner's cells */
+	FName MarkOutlinerForAccessPreviewActivationName;
 
 	/** Editor Scope Tree row that anchors the Details panel below the prefab editor scope.
 	 *  Pushed in SpawnTab_Details so property visibility checks see the correct editing scope. */

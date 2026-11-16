@@ -10,6 +10,8 @@
 #include "EditorViewportTabContent.h"
 #include "MeshEntityComponent.h"
 #include "ScopedTransaction.h"
+#include "Toolkits/AssetEditorToolkitMenuContext.h"
+#include "ToolMenus.h"
 #include "EntityPrefabEditorContextMenu.h"
 #include "EntityPrefabEditorMenuContext.h"
 #include "EntityPrefabEditorViewportClient.h"
@@ -41,6 +43,7 @@
 #include "LevelEntity.h"
 #include "SceneGraphEditorSettings.h"
 #include "SceneGraphEditorUIUtil.h"
+#include "AccessSpecifier/VerseAccessPreview.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -52,6 +55,7 @@
 #include "TedsRowHandleSortNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "TedsTypeInfoUtils.h"
 #include "Algo/RemoveIf.h"
@@ -114,6 +118,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "Widgets/SVerseAccessSpecifierCombo.h"
 #include "Widgets/SVerseScopeGrantsList.h"
+#include "Widgets/VerseAccessPreviewWidgets.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabToolkit, Log, All);
 
@@ -122,6 +127,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabToolkit, Log, All);
 const FName FEntityPrefabToolkit::OutlinerTabID(TEXT("EntityPrefabToolkit_Outliner"));
 const FName FEntityPrefabToolkit::PreviewSettingsTabID(TEXT("EntityPrefabToolkit_PreviewSettings"));
 const FName FEntityPrefabToolkit::ClassSettingsTabID(TEXT("EntityPrefabToolkit_ClassSettings"));
+const FName FEntityPrefabToolkit::PreviewAccessTabID(TEXT("EntityPrefabToolkit_PreviewAccess"));
 
 namespace EntityPrefabToolkitLocals
 {
@@ -463,12 +469,27 @@ namespace EntityPrefabToolkitLocals
 
 		void UpdateRows()
 		{
+			using namespace UE::EntityEditor::AccessSpecifier;
+
+			// No preview if the editor's scope row is unavailable
+			const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> PublishedAccessPreview =
+				GetAccessPreview(*Storage, EditingContextRow);
+			const FVerseAccessPreviewColumn AccessPreview = PublishedAccessPreview.HasValue()
+				? PublishedAccessPreview.GetValue()
+				: FVerseAccessPreviewColumn();
+
 			Rows.Empty();
 			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
 			{
 				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
 					*Storage, EditingContextRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
 				{
+					// Rows the previewed path can't see are left out while the preview hides them. Compare marks their cells as they're built.
+					if (AccessPreview.Visualization == EVerseAccessPreviewVisualization::Preview
+						&& !GetAccessPreviewDecision(*Storage, EditingContextRow, Row, AccessPreview).bAllowed)
+					{
+						continue;
+					}
 					Rows.Add(Row);
 				}
 			}
@@ -538,7 +559,7 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, co
 	}
 
 	// Setup our default layout
-	StandaloneDefaultLayout = FTabManager::NewLayout(FName("EntityPrefabEditorLayout_v1"))
+	StandaloneDefaultLayout = FTabManager::NewLayout(FName("EntityPrefabEditorLayout_v2"))
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -547,6 +568,13 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, co
 			(
 				FTabManager::NewSplitter()
 				->SetOrientation(Orient_Horizontal)
+				->Split
+				(
+					// Beside the viewport, so the outliner and details stay in view while the preview settings change.
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.2f)
+					->AddTab(PreviewAccessTabID, ETabState::ClosedTab)
+				)
 				->Split
 				(
 					FTabManager::NewStack()
@@ -1353,6 +1381,15 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 
 	TSharedPtr<IHierarchyViewerDataInterface> HierarchyData = MakeShared<FHierarchyViewerData>(*DataStorage, DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName));
 
+	// Whether a row is hidden depends on the rows above it, so a reparent can change what the preview marks or hides
+	HierarchyData->OnHierarchyChangedEvent().AddSPLambda(this, [this](FTedsRowHandle) -> void
+	{
+		if (LastAccessPreview.IsPreviewActive())
+		{
+			bVerseAccessNeedsRefresh = true;
+		}
+	});
+
 	// General queries used for basic filters, add here so they are only added once and their lifetime 
 	// can be managed by the prefab editor (since SetupQueries runs PostInit)
 	PrefabColumnQueryHandle = DataStorage->RegisterQuery(
@@ -1539,6 +1576,12 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 	const RowHandle WidgetRow = HierarchyViewer->GetWidgetRowHandle();
 
 	DataStorage->AddColumn<FTableViewerRenameSelectionColumn>(WidgetRow);
+
+	// The outliner's widgets find the prefab editor's scope, and the access preview on it, through the outliner's widget row
+	if (DataStorage->IsRowAvailable(PrefabEditorScopeRow))
+	{
+		DataStorage->CreateRelation(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow, PrefabEditorScopeRow);
+	}
 
 	// Entity label widgets hide their GUID suffix while the hierarchy viewer's widget row has FHideEntityGuidsTag
 	auto ApplyShowEntityGuids = [DataStorage = DataStorage, WidgetRow, WeakShowEntityGuidsOption = ShowEntityGuidsOption.ToWeakPtr()]()
@@ -1793,6 +1836,75 @@ void FEntityPrefabToolkit::GetHierarchyViewerCustomMapping(const FName& InHierar
 	// Default to data row mapping if some other object by keeping the OutMapKey unset
 }
 
+void FEntityPrefabToolkit::RefreshOutlinerAccessPreview()
+{
+	if (VerseAccessNode)
+	{
+		VerseAccessNode->RefreshVerseAccessFilter();
+	}
+
+	if (!DataStorage || MarkOutlinerForAccessPreviewActivationName.IsNone())
+	{
+		return;
+	}
+
+	// Re-check the access preview marks on the outliner's built cells
+	DataStorage->ActivateQueries(MarkOutlinerForAccessPreviewActivationName);
+}
+
+void FEntityPrefabToolkit::RefreshVerseAccessViews()
+{
+	RefreshOutlinerAccessPreview();
+
+	// Preview hides what the previewed path can't see, so it can't stay selected. The root is never hidden.
+	if (IsSelectionHiddenByAccessPreview())
+	{
+		SelectEntity(GetRootEntity());
+	}
+	else
+	{
+		// The subobject tree and details show and label by access too. A new selection rebuilds them anyway.
+		SubobjectEditor->PrePotentialTargetChange();
+		SubobjectEditor->UpdateTree();
+		if (DetailsView)
+		{
+			DetailsView->ForceRefresh();
+		}
+	}
+}
+
+bool FEntityPrefabToolkit::IsSelectionHiddenByAccessPreview() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!DataStorage || !LastAccessPreview.IsPreviewActive() || LastAccessPreview.Visualization != EVerseAccessPreviewVisualization::Preview)
+	{
+		return false;
+	}
+
+	auto IsHidden = [this](const UObject* Object) -> bool
+	{
+		const FTedsRowHandle Row = DataStorage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Object));
+		return DataStorage->IsRowAvailable(Row)
+			&& !UE::EntityEditor::AccessSpecifier::GetAccessPreviewDecision(*DataStorage, PrefabEditorScopeRow, Row, LastAccessPreview).bAllowed;
+	};
+	for (const TWeakObjectPtr<verse::entity>& Entity : QuerySelectedEntities())
+	{
+		if (Entity.IsValid() && IsHidden(Entity.Get()))
+		{
+			return true;
+		}
+	}
+	for (const TWeakObjectPtr<verse::component>& Component : QuerySelectedComponents())
+	{
+		if (Component.IsValid() && IsHidden(Component.Get()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FEntityPrefabToolkit::OnModelChanged()
 {
 	using namespace UE::Editor::DataStorage;
@@ -1916,6 +2028,63 @@ void FEntityPrefabToolkit::AddReferencedObjects(FReferenceCollector& Collector)
 FString FEntityPrefabToolkit::GetReferencerName() const
 {
 	return TEXT("FEntityPrefabToolkit");
+}
+
+TSharedRef<SWidget> FEntityPrefabToolkit::MakeAccessPreviewBanner()
+{
+	const TWeakPtr<FEntityPrefabToolkit> WeakToolkit = StaticCastSharedRef<FEntityPrefabToolkit>(AsShared());
+	return SNew(SVerseAccessPreviewBanner)
+		// Tick already reads the preview, so the banner reuses it instead of looking it up each frame
+		.AccessPreview_Lambda([WeakToolkit]() -> FVerseAccessPreviewColumn
+		{
+			const TSharedPtr<FEntityPrefabToolkit> Toolkit = WeakToolkit.Pin();
+			return Toolkit ? Toolkit->LastAccessPreview : FVerseAccessPreviewColumn();
+		})
+		.OnOpenSettings_Lambda([WeakToolkit]() -> void
+		{
+			if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = WeakToolkit.Pin())
+			{
+				Toolkit->GetTabManager()->TryInvokeTab(PreviewAccessTabID);
+			}
+		});
+}
+
+void FEntityPrefabToolkit::RegisterToolsMenu()
+{
+	// Every prefab editor shares this menu, so the toolkit is looked up from the menu context each time it opens.
+	UToolMenu* ToolsMenu = UToolMenus::Get()->ExtendMenu("AssetEditor.EntityPrefabToolkit.MainMenu.Tools");
+	ToolsMenu->AddDynamicSection("PreviewAccess", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu) -> void
+	{
+		const UAssetEditorToolkitMenuContext* ToolkitContext = InMenu->FindContext<UAssetEditorToolkitMenuContext>();
+		if (!ToolkitContext)
+		{
+			return;
+		}
+
+		const TSharedPtr<FEntityPrefabToolkit> Toolkit = StaticCastSharedPtr<FEntityPrefabToolkit>(ToolkitContext->Toolkit.Pin());
+		// Read-only prefabs are cooked or published, so they have nothing to preview
+		if (!Toolkit || !Toolkit->DataStorage || !Toolkit->IsEditingEnabled()
+			|| !UE::EntityEditor::AccessSpecifier::IsAccessPreviewAvailable(*Toolkit->DataStorage, Toolkit->PrefabEditorScopeRow))
+		{
+			return;
+		}
+
+		FToolMenuSection& Section =
+			InMenu->AddSection("Access", LOCTEXT("AccessSection", "Access"), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
+		const TWeakPtr<FEntityPrefabToolkit> WeakToolkit = Toolkit;
+		Section.AddMenuEntry(
+			"PreviewAccessSpecifiers",
+			LOCTEXT("PreviewAccessSpecifiers", "Preview Access Specifiers"),
+			LOCTEXT("PreviewAccessSpecifiers_ToolTip", "See content as it is seen from another Verse path, without changing what you are editing."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visible"),
+			FUIAction(FExecuteAction::CreateLambda([WeakToolkit]() -> void
+			{
+				if (const TSharedPtr<FEntityPrefabToolkit> PinnedToolkit = WeakToolkit.Pin())
+				{
+					PinnedToolkit->GetTabManager()->TryInvokeTab(PreviewAccessTabID);
+				}
+			})));
+	}));
 }
 
 bool FEntityPrefabToolkit::CanDuplicateSelectedEntities() const
@@ -2238,9 +2407,10 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())
 	{
+		// The cell widget tag SetupQueries uses depends on the identifier
+		HierarchyViewer->SetTableViewerIdentifier(RootEntity->GetFName());
 		SetupQueries();
 		SelectEntity(nullptr);
-		HierarchyViewer->SetTableViewerIdentifier(RootEntity->GetFName()); // Safe to set since no UI Rows should be created at this point
 	}
 	else
 	{
@@ -2462,6 +2632,14 @@ void FEntityPrefabToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& In
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Settings"))
 		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Disabled);
+
+	// Opened from the Tools menu or the viewport banner. Read-only prefabs and cooked content has nothing to preview access for.
+	InTabManager->RegisterTabSpawner(PreviewAccessTabID, FOnSpawnTab::CreateSP(this, &FEntityPrefabToolkit::SpawnTab_PreviewAccess))
+		.SetDisplayName(LOCTEXT("PreviewAccessTab", "Preview Access"))
+		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Visible"))
+		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Hidden)
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
 }
 
 void FEntityPrefabToolkit::OnClose()
@@ -3125,6 +3303,21 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 		];
 }
 
+TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_PreviewAccess(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == PreviewAccessTabID);
+
+	return SNew(SDockTab)
+		.Label(LOCTEXT("PrefabEditor_PreviewAccessTitle", "Preview Access"))
+		[
+			DataStorage
+				? StaticCastSharedRef<SWidget>(SNew(SVerseAccessPreviewSettings)
+					.Storage(DataStorage)
+					.ScopeRow(PrefabEditorScopeRow))
+				: SNullWidget::NullWidget
+		];
+}
+
 FText FEntityPrefabToolkit::GetPrefabName() const
 {
 	const UObject* EditingObj = GetEditingObject();
@@ -3237,6 +3430,36 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 	bool bAnyComponentSelected = false;
 	bool bSelectionChanged = false;
+
+	// The access preview changes what is listed, marked and shown in details
+	if (DataStorage)
+	{
+		using namespace UE::EntityEditor::AccessSpecifier;
+
+		const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> PublishedAccessPreview =
+			GetAccessPreview(*DataStorage, PrefabEditorScopeRow);
+		const FVerseAccessPreviewColumn AccessPreview = PublishedAccessPreview.HasValue()
+			? PublishedAccessPreview.GetValue()
+			: FVerseAccessPreviewColumn();
+
+		if (AccessPreview != LastAccessPreview)
+		{
+			LastAccessPreview = AccessPreview;
+			bVerseAccessNeedsRefresh = true;
+		}
+	}
+
+	// Before the selection is handled, since it can change the selection
+	if (bVerseAccessNeedsRefresh)
+	{
+		bVerseAccessNeedsRefresh = false;
+		RefreshVerseAccessViews();
+	}
+	// Preview hides what the previewed path can't see, so a new selection of it moves to the root
+	else if (bSelectionDirty && IsSelectionHiddenByAccessPreview())
+	{
+		SelectEntity(GetRootEntity());
+	}
 
 	if (bSelectionDirty)
 	{
@@ -3405,14 +3628,6 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 	if (bNeedsRefresh)
 	{
 		bNeedsRefresh = false;
-	}
-	if (bVerseAccessNeedsRefresh)
-	{
-		bVerseAccessNeedsRefresh = false;
-		if (VerseAccessNode)
-		{
-			VerseAccessNode->RefreshVerseAccessFilter();
-		}
 	}
 
 	if (bRebuildFilters)
@@ -3912,6 +4127,21 @@ void FEntityPrefabToolkit::SetupQueries()
 				.Any<FVerseTypeInfoTag>()
 			.Compile()));
 
+		// Editing a field's access level changes what the preview can see. Matches only prefab editor scope rows.
+		QueryHandles.Add(DataStorage->RegisterQuery(
+			Select(
+				TEXT("Refresh Prefab Editor Verse access on field access change"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage->GetQueryTickGroupName(EQueryTickGroups::Default))
+					.MakeActivatable(UE::EntityEditor::VerseFields::FieldAccessChangedActivationName),
+				[this](IQueryContext& Context, RowHandle Row, const FPrefabEditorWidgetsPurposeScopeInfo&)
+				{
+					if (Row == PrefabEditorScopeRow)
+					{
+						bVerseAccessNeedsRefresh = true;
+					}
+				})
+			.Compile()));
+
 		// Rebuilding this prefab's class replaces the root entity's row. Store the new one so the scope's root row doesn't point at the old one.
 		// TODO: Remove this if reinstancing stops destroying TEDS rows.
 		QueryHandles.Add(DataStorage->RegisterQuery(
@@ -3934,6 +4164,59 @@ void FEntityPrefabToolkit::SetupQueries()
 			.Where()
 				.All<FEntityTag, FTypedElementClassDefaultObjectTag>()
 			.Compile()));
+
+		// Keep the access preview marks on the outliner's cells up to date
+		const UScriptStruct* CellWidgetTag = HierarchyViewer ? HierarchyViewer->GetCellWidgetTag() : nullptr;
+		if (CellWidgetTag && DataStorage->IsRowAvailable(PrefabEditorScopeRow))
+		{
+			// A cell's mark depends on other rows (its scope, ancestors and fields), so it's updated in a command after the query
+			auto QueueAccessPreviewMarkUpdate = [Storage = DataStorage]
+				(IQueryContext& Context, FTedsRowHandle CellWidgetRow, FTedsRowHandle DataRow) -> void
+			{
+				Context.PushCommand([Storage, CellWidgetRow, DataRow]() -> void
+				{
+					using namespace UE::EntityEditor::AccessSpecifier;
+
+					if (Storage->IsRowAvailable(CellWidgetRow))
+					{
+						SetAccessPreviewMark(*Storage, CellWidgetRow, EvaluateCellAccessPreviewMark(*Storage, CellWidgetRow, DataRow));
+					}
+				});
+			};
+
+			// Cells coming into view are marked once they're tagged, so they're drawn unmarked until the command runs
+			QueryHandles.Add(DataStorage->RegisterQuery(
+				Select(
+					TEXT("Mark new Prefab Editor outliner cells"),
+					FObserver(FObserver::EEvent::Add, CellWidgetTag).SetExecutionMode(EExecutionMode::GameThread),
+					[this, QueueAccessPreviewMarkUpdate](IQueryContext& Context, RowHandle CellWidgetRow, const FTypedElementRowReferenceColumn& RowReference)
+					{
+						// Only Compare marks cells
+						if (LastAccessPreview.IsPreviewActive() && LastAccessPreview.Visualization == EVerseAccessPreviewVisualization::Mark)
+						{
+							QueueAccessPreviewMarkUpdate(Context, CellWidgetRow, RowReference.Row);
+						}
+					})
+				.Compile()));
+
+			// The scope row is unique per editor, so it keeps the activation name unique when prefabs share an identifier
+			MarkOutlinerForAccessPreviewActivationName = FName(*FString::Printf(TEXT("EntityPrefabEditor.MarkOutlinerForAccessPreview.%llu"),
+				PrefabEditorScopeRow.AsNumber()));
+
+			QueryHandles.Add(DataStorage->RegisterQuery(
+				Select(
+					TEXT("Update access preview marks on Prefab Editor outliner cells"),
+					FProcessor(EQueryTickPhase::FrameEnd, DataStorage->GetQueryTickGroupName(EQueryTickGroups::SyncWidgets))
+						.SetExecutionMode(EExecutionMode::GameThread)
+						.MakeActivatable(MarkOutlinerForAccessPreviewActivationName),
+					[QueueAccessPreviewMarkUpdate](IQueryContext& Context, RowHandle CellWidgetRow, const FTypedElementRowReferenceColumn& RowReference)
+					{
+						QueueAccessPreviewMarkUpdate(Context, CellWidgetRow, RowReference.Row);
+					})
+				.Where()
+					.All(CellWidgetTag)
+				.Compile()));
+		}
 	}
 	else
 	{

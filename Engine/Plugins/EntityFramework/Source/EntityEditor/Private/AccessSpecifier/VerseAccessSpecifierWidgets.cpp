@@ -4,13 +4,21 @@
 
 #include "AccessSpecifier/FieldAccessUtil.h"
 #include "AccessSpecifier/SVerseFieldAccessCombo.h"
+#include "AccessSpecifier/VerseAccessPreview.h"
 #include "AccessSpecifier/VerseAccessUtil.h"
 #include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Engine/World.h"
+#include "IDetailPropertyRow.h"
+#include "PropertyHandle.h"
+#include "SubobjectData.h"
+#include "SubobjectDataAdapterBase.h"
 #include "UObject/Object.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "Widgets/Text/STextBlock.h"
@@ -161,6 +169,82 @@ namespace UE::EntityEditor::AccessSpecifier
 			AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Write,
 				LOCTEXT("WriteAccessLabel", "write access"), FText::GetEmpty(), bEditable);
 		}
+	}
+
+	FText GetAccessPreviewMarkLabel()
+	{
+		return LOCTEXT("AccessPreviewMarkLabel", "(Hidden)");
+	}
+
+	TOptional<UE::Editor::DataStorage::FVerseAccessDecision> GetAccessPreviewMark(const FSubobjectData& SubobjectData)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const FSubobjectDataSubsystemContextData_TedsRow* TedsRow =
+			SubobjectData.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+		const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+
+		if (TedsRow == nullptr || Storage == nullptr)
+		{
+			return {};
+		}
+		return GetAccessPreviewMark(*Storage, TedsRow->GetRow());
+	}
+
+	UE::Editor::DataStorage::FVerseAccessDecision FDetailsAccessPreview::GetPropertyDecision(const FProperty& Property) const
+	{
+		if (!ObjectsDecision.bAllowed || Storage == nullptr || !AccessPreview.IsPreviewActive())
+		{
+			return ObjectsDecision;
+		}
+		return CanReadPropertyFromScope(*Storage, AccessPreview.PreviewVerseRow, Property);
+	}
+
+	FDetailsAccessPreview GetDetailsAccessPreview(TConstArrayView<TWeakObjectPtr<UObject>> Objects)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		// Reads the preview once, then checks the previewed path can reach every object the details panel shows
+		FDetailsAccessPreview Result;
+		Result.Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (Result.Storage == nullptr)
+		{
+			return Result;
+		}
+
+		const FTedsRowHandle ScopeRow = Scope::GetCurrentScope();
+		const TValueOrError<FVerseAccessPreviewColumn, UE::UnifiedError::FError> AccessPreview = GetAccessPreview(*Result.Storage, ScopeRow);
+		if (!AccessPreview.HasValue() || !AccessPreview.GetValue().IsPreviewActive())
+		{
+			return Result;
+		}
+		Result.AccessPreview = AccessPreview.GetValue();
+
+		// Rows edit every object, so one the previewed path can't reach denies them all
+		for (const TWeakObjectPtr<UObject>& Object : Objects)
+		{
+			if (Object.IsValid())
+			{
+				const FTedsRowHandle Row = Result.Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Object.Get()));
+				Result.ObjectsDecision = GetAccessPreviewDecision(*Result.Storage, ScopeRow, Row, Result.AccessPreview);
+				if (!Result.ObjectsDecision.bAllowed)
+				{
+					break;
+				}
+			}
+		}
+		return Result;
+	}
+
+	void MarkPropertyRowForAccessPreview(
+		IDetailPropertyRow& PropertyRow,
+		const IPropertyHandle& PropertyHandle,
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UE::Editor::DataStorage::FVerseAccessDecision& Decision)
+	{
+		PropertyRow.DisplayName(
+			FText::Format(LOCTEXT("MarkedPropertyName", "{0} {1}"), PropertyHandle.GetPropertyDisplayName(), GetAccessPreviewMarkLabel()));
+		PropertyRow.ToolTip(DescribeAccessDenial(Storage, Decision));
 	}
 }
 

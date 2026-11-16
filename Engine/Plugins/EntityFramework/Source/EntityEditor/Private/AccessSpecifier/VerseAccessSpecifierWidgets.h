@@ -2,11 +2,18 @@
 
 #pragma once
 
+#include "Columns/VerseAccessSpecifierColumns.h"
 #include "Containers/ArrayView.h"
+#include "IVerseAccessSpecifierProvider.h"
+#include "Misc/Optional.h"
 #include "UObject/WeakObjectPtr.h"
 
+class FProperty;
 class IDetailLayoutBuilder;
+class IDetailPropertyRow;
+class IPropertyHandle;
 class UObject;
+struct FSubobjectData;
 
 namespace UE::EntityEditor::AccessSpecifier
 {
@@ -43,4 +50,34 @@ namespace UE::EntityEditor::AccessSpecifier
 	 */
 	void TryAddAccessCategory(IDetailLayoutBuilder& Layout,
 							TConstArrayView<TWeakObjectPtr<UObject>> Objects);
+
+	/** How content the previewed path can't see is labelled. */
+	FText GetAccessPreviewMarkLabel();
+
+	/** The decision a subobject editor row is marked with because the previewed path can't see it. Unset when it isn't marked. */
+	TOptional<UE::Editor::DataStorage::FVerseAccessDecision> GetAccessPreviewMark(const FSubobjectData& SubobjectData);
+
+	/** The access preview for the objects a details customization shows, read once per layout. */
+	struct FDetailsAccessPreview
+	{
+		/** Null when data storage isn't available. */
+		UE::Editor::DataStorage::ICoreProvider* Storage = nullptr;
+		/** The preview in effect. Inactive when there is none. */
+		FVerseAccessPreviewColumn AccessPreview;
+		/** Denied when the previewed path can't reach one of the objects, which denies all of their properties. */
+		UE::Editor::DataStorage::FVerseAccessDecision ObjectsDecision{ .bAllowed = true };
+
+		/** Whether the previewed path can read Property on the objects. Always allowed without a preview. */
+		UE::Editor::DataStorage::FVerseAccessDecision GetPropertyDecision(const FProperty& Property) const;
+	};
+
+	/** Reads the access preview of the current scope and checks every one of Objects can be reached from it. */
+	FDetailsAccessPreview GetDetailsAccessPreview(TConstArrayView<TWeakObjectPtr<UObject>> Objects);
+
+	/** Labels a details panel property row the previewed path can't see and says why in its tooltip. */
+	void MarkPropertyRowForAccessPreview(
+		IDetailPropertyRow& PropertyRow,
+		const IPropertyHandle& PropertyHandle,
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UE::Editor::DataStorage::FVerseAccessDecision& Decision);
 }

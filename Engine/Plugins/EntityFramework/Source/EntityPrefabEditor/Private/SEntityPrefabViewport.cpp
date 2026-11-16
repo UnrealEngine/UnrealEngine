@@ -19,6 +19,7 @@
 #include "AdvancedPreviewSceneMenus.h"
 #include "PreviewProfileController.h"
 #include "ToolMenus.h"
+#include "Widgets/SOverlay.h"
 #include "PrefabEditorViewportContextColumns.h"
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -281,6 +282,21 @@ TSharedPtr<SWidget> SEntityPrefabViewport::BuildViewportToolbar()
 	}
 
 	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
+}
+
+void SEntityPrefabViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SAssetEditorViewport::PopulateViewportOverlays(Overlay);
+
+	if (const TSharedPtr<FEntityPrefabToolkit> Toolkit = AssetEditorToolkitPtr.Pin())
+	{
+		Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Fill)
+		[
+			Toolkit->MakeAccessPreviewBanner()
+		];
+	}
 }
 
 void SEntityPrefabViewport::OnFocusViewportToSelection()

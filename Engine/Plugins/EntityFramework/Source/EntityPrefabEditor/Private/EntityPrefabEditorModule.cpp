@@ -11,10 +11,12 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityClassTypeActions.h"
 #include "EntityPrefabThumbnailRenderer.h"
+#include "EntityPrefabToolkit.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "IAssetTools.h"
 #include "ISettingsModule.h"
+#include "ToolMenus.h"
 #include "EntityPrefabEditorSettings.h"
 #include "EntityPrefabVersePathRow.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -48,6 +50,7 @@ protected:
 private:
 	void OnPostEngineInit();
 	void OnEnginePreExit();
+	void RegisterMenus();
 
 	void OnInMemoryAssetCreated(UObject* Object);
 	void OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
@@ -174,10 +177,15 @@ void FEntityPrefabEditorModule::StartupModule()
 		FIsObjectPathAllowed::CreateStatic(&UE::EntityPrefabEditorModule::Local::IsPrefabPackageAvailable));
 	IAssetTools::Get().RegisterOnAssetPreRenameDelegate(UE::EntityPrefabEditorModule::Local::PrefabPackageGuardOwner,
 		FAssetPreRenameEvent::CreateStatic(&UE::EntityPrefabEditorModule::Local::OnAssetPreRename));
+
+	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FEntityPrefabEditorModule::RegisterMenus));
 }
 
 void FEntityPrefabEditorModule::ShutdownModule()
 {
+	UToolMenus::UnRegisterStartupCallback(this);
+	UToolMenus::UnregisterOwner(this);
+
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "EntityPrefabEditor");
@@ -205,6 +213,12 @@ void FEntityPrefabEditorModule::ShutdownModule()
 		AssetRegistry->OnInMemoryAssetDeleted().Remove(OnInMemoryAssetDeletedHandle);
 	}
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
+}
+
+void FEntityPrefabEditorModule::RegisterMenus()
+{
+	FToolMenuOwnerScoped OwnerScoped(this);
+	FEntityPrefabToolkit::RegisterToolsMenu();
 }
 
 void FEntityPrefabEditorModule::OnPostEngineInit()
