@@ -2551,6 +2551,30 @@ void FExecutionResultTestFixture::Define()
 		});
 
 		Describe("A `native` Verse `struct` (UHT)", [this] {
+			// The loader serializes a cooked export onto an object that is already in memory only when that object
+			// does not have RF_LoadCompleted.
+			It("is left for the loader to serialize from its cooked export", [this] {
+				const UScriptStruct* Struct = StaticStruct<FVNativeStructWithExtraProperties>();
+				SOL_TEST_TRUE(!Struct->HasAnyFlags(RF_WasLoaded | RF_LoadCompleted));
+			});
+			It("gets its `PredictsVars` back when its saved form is loaded onto it", [this] {
+				UVerseStruct* Struct = CastChecked<UVerseStruct>(StaticStruct<FVNativeStructWithExtraProperties>());
+				const TMap<FAnsiString, FName> OriginalPredictsVars = Struct->PredictsVars;
+				const FAnsiString VarKey("Property1");
+				const FName PropertyName = GET_MEMBER_NAME_CHECKED(FVNativeStructWithExtraProperties, Property1);
+
+				Struct->PredictsVars.Add(VarKey, PropertyName);
+				FNativeLoadTester LoadTester;
+				LoadTester.Store(Struct);
+
+				Struct->PredictsVars.Empty();
+				LoadTester.Load();
+
+				const FName* LoadedPropertyName = Struct->PredictsVars.Find(VarKey);
+				SOL_TEST_TRUE(LoadedPropertyName != nullptr && *LoadedPropertyName == PropertyName);
+
+				Struct->PredictsVars = OriginalPredictsVars;
+			});
 			It("can have extra C++ properties interleaved with Verse-declared properties", [this] {
 				SOL_TEST_EQUAL(verse::NativeStructWithExtraProperties::Test(EXEC_CONTEXT, 1, 2, 3, 4), 1 + 2 * 2 + 3 * 3 + 4 * 4);
 			});

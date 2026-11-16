@@ -44,8 +44,6 @@ UVerseStruct::UVerseStruct(
 		ExplicitSize,
 		ExplicitAlignment)
 {
-	// Mark this instance in such a way to prevent the loader from loading this UHT generated VNI object
-	SetFlags(RF_WasLoaded | RF_LoadCompleted);
 }
 
 UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
