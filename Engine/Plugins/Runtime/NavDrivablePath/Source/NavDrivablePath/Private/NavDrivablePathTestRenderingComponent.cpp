@@ -534,7 +534,7 @@ namespace UE::NavDrivablePath::Private
 
 		const float ContentWidth = FMath::Max(ResultWidth + CardColumnGapPixels + CorridorWidth, LabelWidth + CardColumnGapPixels + ValueWidth);
 		const float CardWidth = ContentWidth + 2.f * CardPaddingPixels;
-		const float CardHeight = LineHeight * (1 + Card->Rows.Num()) + 2.f * CardPaddingPixels;
+		const float CardHeight = LineHeight * static_cast<float>(1 + Card->Rows.Num()) + 2.f * CardPaddingPixels;
 		// This projection matches the engine's labels and accounts for the DPI scale and a constrained view rectangle.
 		const FVector3f Projected = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, Card->AnchorLocation);
 		// Kept on the canvas: an anchor near the top or the right edge would otherwise put the card past it.

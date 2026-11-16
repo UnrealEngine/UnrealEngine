@@ -45,7 +45,7 @@ namespace UE::NavDrivablePath::Test
 			return false;
 		}
 
-		int32 NumPairs = 0;
+		int32 NumSearchedPairs = 0;
 		// Every loaded level, not only the active ones the iterator visits by default: a pair in a loaded sublevel is part of the map.
 		constexpr EActorIteratorFlags EveryLevel = EActorIteratorFlags::SkipPendingKill;
 		for (TActorIterator<ANavDrivablePathTestingActor> It(Loaded.World, ANavDrivablePathTestingActor::StaticClass(), EveryLevel); It; ++It)
@@ -81,7 +81,7 @@ namespace UE::NavDrivablePath::Test
 				continue;
 			}
 
-			++NumPairs;
+			++NumSearchedPairs;
 			// UpdatePathfinding runs on the first editor tick after a load; the test runs before that tick.
 			Start->UpdatePathfinding();
 			const FString Label = Start->GetActorNameOrLabel();
@@ -143,7 +143,7 @@ namespace UE::NavDrivablePath::Test
 			AreArcPathInvariantsMet(*this, Label, PathNavMesh, *Path);
 		}
 
-		if (NumPairs == 0)
+		if (NumSearchedPairs == 0)
 		{
 			AddError(FString::Printf(TEXT("Map '%s' has no testing-actor pair with a search start and a goal"), *Parameters));
 		}
