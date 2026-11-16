@@ -111,6 +111,12 @@ namespace HordeServer.Tests.Stubs.Services
 		/// </summary>
 		public ConcurrentDictionary<StreamId, int> CommitQueryCount { get; } = new ConcurrentDictionary<StreamId, int>();
 
+		/// <summary>
+		/// Streams whose commit collection resolves change 0 to the latest change instead of order 0, standing
+		/// in for a version control service which reads it that way, as Lore reads revision 0 as the branch tip.
+		/// </summary>
+		public HashSet<StreamId> StreamsResolvingZeroToLatest { get; } = new HashSet<StreamId>();
+
 		readonly IUserCollection _userCollection;
 
 		public PerforceServiceStub(IUserCollection userCollection)
@@ -363,8 +369,15 @@ namespace HordeServer.Tests.Stubs.Services
 				return commits[0];
 			}
 
-			public ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commit, CancellationToken cancellationToken = default)
-				=> ValueTask.FromResult(CommitIdWithOrder.FromPerforceChange(commit.GetPerforceChange()));
+			public async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commit, CancellationToken cancellationToken = default)
+			{
+				int change = commit.GetPerforceChange();
+				if (change == 0 && _owner.StreamsResolvingZeroToLatest.Contains(_streamConfig.Id))
+				{
+					return await LatestNumberAsync(cancellationToken);
+				}
+				return CommitIdWithOrder.FromPerforceChange(change);
+			}
 
 			public async Task<CommitIdWithOrder> LatestNumberAsync(CancellationToken cancellationToken = default)
 			{

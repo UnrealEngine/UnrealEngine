@@ -567,8 +567,8 @@ namespace HordeServer.Jobs.TestData
 				filter &= Builders<TestDataDocument>.Filter.Eq(x => x.StreamId, streamId.Value);
 				if (minCommitId != null)
 				{
-					CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId.Value, minCommitId, cancellationToken);
-					filter &= Builders<TestDataDocument>.Filter.Gte(x => x.CommitOrder, minCommitIdWithOrder.Order);
+					int minCommitOrder = await _commitService.GetMinOrderAsync(streamId.Value, minCommitId, cancellationToken);
+					filter &= Builders<TestDataDocument>.Filter.Gte(x => x.CommitOrder, minCommitOrder);
 				}
 				if (maxCommitId != null)
 				{

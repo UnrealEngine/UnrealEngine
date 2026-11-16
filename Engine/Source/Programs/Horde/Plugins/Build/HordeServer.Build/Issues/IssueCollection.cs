@@ -1271,8 +1271,8 @@ namespace HordeServer.Issues
 
 				if (minCommitId != null)
 				{
-					CommitIdWithOrder minCommitWithOrder = await _commitService.GetOrderedAsync(streamId.Value, minCommitId, cancellationToken);
-					filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitWithOrder.Order));
+					int minCommitOrder = await _commitService.GetMinOrderAsync(streamId.Value, minCommitId, cancellationToken);
+					filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitOrder));
 				}
 				if (maxCommitId != null)
 				{
@@ -1996,8 +1996,8 @@ namespace HordeServer.Issues
 				filter &= Builders<IssueSpanDocument>.Filter.Eq(x => x.StreamId, streamId);
 				if (minCommitId != null)
 				{
-					CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId.Value, minCommitId, cancellationToken);
-					filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitIdWithOrder.Order));
+					int minCommitOrder = await _commitService.GetMinOrderAsync(streamId.Value, minCommitId, cancellationToken);
+					filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitOrder));
 				}
 				if (maxCommitId != null)
 				{
@@ -2050,8 +2050,8 @@ namespace HordeServer.Issues
 
 			if (minCommitId != null)
 			{
-				CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, minCommitId, cancellationToken);
-				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitIdWithOrder.Order));
+				int minCommitOrder = await _commitService.GetMinOrderAsync(streamId, minCommitId, cancellationToken);
+				filter &= Builders<IssueSpanDocument>.Filter.Not(Builders<IssueSpanDocument>.Filter.Lt(x => x.MaxCommitOrder, minCommitOrder));
 			}
 			if (maxCommitId != null)
 			{

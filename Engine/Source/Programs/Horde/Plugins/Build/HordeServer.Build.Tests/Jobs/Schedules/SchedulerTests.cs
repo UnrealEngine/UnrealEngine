@@ -652,6 +652,235 @@ namespace HordeServer.Tests.Jobs.Schedules
 			Assert.AreEqual(1233, jobs3[1].CommitId.GetPerforceChange());
 		}
 
+		TemplateId GateTemplateId { get; } = new TemplateId("new-template-1");
+		TemplateId GatedTemplateId { get; } = new TemplateId("new-template-2");
+
+		/// <summary>
+		/// Sets up changes 1230 to 1233 and a stream with two templates, the second scheduled and gated on the
+		/// "TriggerNext" target of the first. Returns the stream, and the first template with its graph.
+		/// </summary>
+		async Task<(StreamConfig Config, ITemplate GateTemplate, IGraph GateGraph)> SetupGatedScheduleAsync()
+		{
+			IUser bob = await UserCollection.FindOrAddUserByLoginAsync("Bob");
+
+			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Local); // Friday Jan 1, 2021
+			Clock.UtcNow = startTime;
+
+			PerforceService.Changes.Clear();
+			for (int change = 1230; change <= 1233; change++)
+			{
+				PerforceService.AddChange(StreamId, change, bob, "", new[] { "code.cpp" });
+			}
+
+			TemplateRefConfig gateTemplateRef = new TemplateRefConfig();
+			gateTemplateRef.Id = GateTemplateId;
+
+			TemplateRefConfig gatedTemplateRef = new TemplateRefConfig();
+			gatedTemplateRef.Id = GatedTemplateId;
+			gatedTemplateRef.Name = "Test template 2";
+			gatedTemplateRef.Schedule = new ScheduleConfig();
+			gatedTemplateRef.Schedule.Gate = new ScheduleGateConfig { TemplateId = GateTemplateId, Target = "TriggerNext" };
+			gatedTemplateRef.Schedule.Patterns.Add(new SchedulePatternConfig { Interval = ScheduleInterval.Parse("10m") });
+
+			StreamConfig config = new StreamConfig();
+			config.Id = StreamId;
+			config.Name = "//UE5/Main";
+			config.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { GateTemplateId, GatedTemplateId } });
+			config.Templates.Add(gateTemplateRef);
+			config.Templates.Add(gatedTemplateRef);
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { config });
+
+			ITemplate gateTemplate = await TemplateCollection.GetOrAddAsync(gateTemplateRef);
+
+			IGraph gateGraph = await GraphCollection.AddAsync(gateTemplate);
+			NewGroup group = new NewGroup("win", new List<NewNode> { new NewNode("TriggerNext") });
+			gateGraph = await GraphCollection.AppendAsync(gateGraph, new List<NewGroup> { group });
+
+			return (config, gateTemplate, gateGraph);
+		}
+
+		/// <summary>
+		/// Runs the gate template to completion at a change, with the given outcome for its "TriggerNext" target
+		/// </summary>
+		async Task AddGateJobAsync(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph, int change, JobStepOutcome gateOutcome)
+		{
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=TriggerNext");
+
+			IJob job = await JobService.CreateJobAsync(null, config, GateTemplateId, gateTemplate.Hash, gateGraph, "Hello", CommitIdWithOrder.FromPerforceChange(change), CommitIdWithOrder.FromPerforceChange(change), options);
+			for (int batchIdx = 0; batchIdx < job.Batches.Count; batchIdx++)
+			{
+				JobStepBatchId batchId = job.Batches[batchIdx].Id;
+				job = Deref(await JobService.UpdateBatchAsync(job, batchId, config, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				for (int stepIdx = 0; stepIdx < job.Batches[batchIdx].Steps.Count; stepIdx++)
+				{
+					IJobStep step = job.Batches[batchIdx].Steps[stepIdx];
+					string nodeName = gateGraph.Groups[job.Batches[batchIdx].GroupIdx].Nodes[step.NodeIdx].Name;
+					JobStepOutcome outcome = (nodeName == "TriggerNext") ? gateOutcome : JobStepOutcome.Success;
+					job = Deref(await JobService.UpdateStepAsync(job, batchId, step.Id, config, JobStepState.Completed, outcome, newLogId: LogIdUtils.GenerateNewId()));
+				}
+				job = Deref(await JobService.UpdateBatchAsync(job, batchId, config, LogIdUtils.GenerateNewId(), JobStepBatchState.Complete));
+			}
+		}
+
+		/// <summary>
+		/// Triggers the gated schedule and checks that it starts exactly one job, at the given change, or no job if
+		/// the change is null
+		/// </summary>
+		async Task TriggerGatedScheduleAsync(int? expectedChange)
+		{
+			// Leave the gate jobs out of what is counted below
+			await GetNewJobsAsync();
+
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(30.0));
+			await ScheduleService.TriggerAsync(StreamId, GatedTemplateId, Clock.UtcNow, default);
+
+			List<IJob> jobs = await GetNewJobsAsync();
+			if (expectedChange == null)
+			{
+				Assert.AreEqual(0, jobs.Count);
+				return;
+			}
+
+			Assert.AreEqual(1, jobs.Count);
+			Assert.AreEqual(GatedTemplateId, jobs[0].TemplateId);
+			Assert.AreEqual(expectedChange, jobs[0].CommitId.GetPerforceChange());
+			Assert.AreEqual(expectedChange, jobs[0].CodeCommitId!.GetPerforceChange());
+		}
+
+		/// <summary>
+		/// A gated schedule which has never triggered searches the gate template's jobs from change 0. On a
+		/// stream whose version control resolves change 0 to the latest change, that search still has to
+		/// reach the jobs behind the latest one.
+		/// </summary>
+		[TestMethod]
+		public async Task GateNeverTriggeredTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+			PerforceService.StreamsResolvingZeroToLatest.Add(StreamId);
+
+			// The stand-in is in effect: resolved as a commit, change 0 is the latest change. Without this
+			// the scenario below is the plain Perforce one and passes whether or not the lower bound is read correctly.
+			CommitIdWithOrder resolvedZero = await CommitService.GetOrderedAsync(StreamId, CommitIdWithOrder.FromPerforceChange(0));
+			Assert.AreEqual(1233, resolvedZero.Order);
+
+			// The gate target fails at the latest change and passes at the rest
+			for (int change = 1230; change <= 1232; change++)
+			{
+				await AddGateJobAsync(config, gateTemplate, gateGraph, change, JobStepOutcome.Success);
+			}
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+
+			// The schedule starts at the newest change where the gate target passed
+			await TriggerGatedScheduleAsync(1232);
+		}
+
+		/// <summary>
+		/// A change can have more than one job of the gate template. When the gate target has not passed
+		/// there, the search still has to reach the jobs at older changes.
+		/// </summary>
+		[TestMethod]
+		public async Task GateJobsAtOneChangeTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+
+			// The gate target passes at every change but the latest, where it fails in two jobs
+			for (int change = 1230; change <= 1232; change++)
+			{
+				await AddGateJobAsync(config, gateTemplate, gateGraph, change, JobStepOutcome.Success);
+			}
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+
+			// The schedule starts at the newest change where the gate target passed
+			await TriggerGatedScheduleAsync(1232);
+		}
+
+		/// <summary>
+		/// A schedule which has triggered before, behind a change with two failed jobs of the gate template. It
+		/// starts at a change where the gate target passed since its last trigger, and starts nothing when
+		/// there is none: it does not go back to the change it last triggered at.
+		/// </summary>
+		[TestMethod]
+		public async Task GateJobsAtOneChangeAfterTriggerTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+
+			// The schedule triggers at 1230
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1230, JobStepOutcome.Success);
+			await TriggerGatedScheduleAsync(1230);
+
+			// The gate target passes at 1231, then fails in two jobs at 1233. The schedule starts at 1231.
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1231, JobStepOutcome.Success);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+			await TriggerGatedScheduleAsync(1231);
+
+			// Nothing has passed since 1231, so the next trigger starts nothing
+			await TriggerGatedScheduleAsync(null);
+		}
+
+		/// <summary>
+		/// The latest job of the gate template at a change stands for that change: an earlier job there
+		/// which passed the gate target does not open the gate once a later one has failed it
+		/// </summary>
+		[TestMethod]
+		public async Task GateLatestJobAtChangeDecidesTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+
+			// The gate target passes up to 1232, fails in a second job at 1232, and fails at 1233
+			for (int change = 1230; change <= 1232; change++)
+			{
+				await AddGateJobAsync(config, gateTemplate, gateGraph, change, JobStepOutcome.Success);
+			}
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1232, JobStepOutcome.Failure);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+
+			// The schedule starts at 1231, the newest change whose latest gate job passed
+			await TriggerGatedScheduleAsync(1231);
+		}
+
+		/// <summary>
+		/// The other direction of the latest job at a change standing for it: a later job there which passed
+		/// the gate target opens the gate, although an earlier one failed it
+		/// </summary>
+		[TestMethod]
+		public async Task GateRerunAtChangeOpensGateTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+
+			// The gate target fails at 1232, passes in a second job there, and fails at 1233
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1232, JobStepOutcome.Failure);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1232, JobStepOutcome.Success);
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 1233, JobStepOutcome.Failure);
+
+			await TriggerGatedScheduleAsync(1232);
+		}
+
+		/// <summary>
+		/// The gate search ends when a job it is given is not below the last one it evaluated, rather than
+		/// evaluating the same job again. The job here is at change 0, on a stream whose version control resolves
+		/// change 0 to the latest change, so the upper bound the search passes for it does not exclude it.
+		/// </summary>
+		[TestMethod]
+		public async Task GateSearchEndsWhenBoundDoesNotDescendTestAsync()
+		{
+			(StreamConfig config, ITemplate gateTemplate, IGraph gateGraph) = await SetupGatedScheduleAsync();
+
+			await AddGateJobAsync(config, gateTemplate, gateGraph, 0, JobStepOutcome.Failure);
+			PerforceService.StreamsResolvingZeroToLatest.Add(StreamId);
+			await GetNewJobsAsync();
+
+			// Cancelled rather than left to run if the search does not end
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(30.0));
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(30.0));
+			await ScheduleService.TriggerAsync(StreamId, GatedTemplateId, Clock.UtcNow, cancellationSource.Token);
+
+			List<IJob> jobs = await GetNewJobsAsync();
+			Assert.AreEqual(0, jobs.Count);
+		}
+
 		[TestMethod]
 		public async Task ClaimsAsync()
 		{

@@ -265,6 +265,7 @@ namespace HordeServer.Jobs
 	/// <param name="ExcludeCancelled">Whether to exclude cancelled jobs</param>
 	/// <param name="StartedViaUser">Id of a service account, to find the jobs that it started on behalf of users</param>
 	/// <param name="MaxScanCount">Maximum number of jobs to examine when filtering by target, state, outcome or cancellation. Exceeding it throws <see cref="JobScanLimitExceededException"/>. Unlimited if null.</param>
+	/// <param name="IncludeMaxCommit">Whether jobs at the maximum commit are returned. False makes it an exclusive bound, for stepping back through jobs one commit at a time.</param>
 	public record class FindJobOptions
 	(
 		JobId[]? JobIds = null,
@@ -289,7 +290,8 @@ namespace HordeServer.Jobs
 		bool? ExcludeUserJobs = null,
 		bool? ExcludeCancelled = null,
 		int? MaxScanCount = null,
-		UserId? StartedViaUser = null
+		UserId? StartedViaUser = null,
+		bool IncludeMaxCommit = true
 	);
 
 	/// <summary>

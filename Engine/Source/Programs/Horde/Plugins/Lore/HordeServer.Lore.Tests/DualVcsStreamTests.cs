@@ -3,9 +3,14 @@
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Jobs;
+using HordeServer.Jobs.Templates;
 using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
@@ -208,7 +213,8 @@ namespace HordeServer.Tests
 				LoreCommit? commit = streamRevisions.Values.FirstOrDefault(c => c.Hash.Equals(commitId.Name, StringComparison.OrdinalIgnoreCase));
 				if (commit == null && Int32.TryParse(commitId.Name, out int revNum))
 				{
-					streamRevisions.TryGetValue(revNum, out commit);
+					// Revision number 0 names no revision. Lore answers a request for it with the branch tip.
+					commit = (revNum == 0) ? streamRevisions.Values.FirstOrDefault() : streamRevisions.GetValueOrDefault(revNum);
 				}
 
 				if (commit == null)
@@ -229,7 +235,8 @@ namespace HordeServer.Tests
 				LoreCommit? commit = streamRevisions.Values.FirstOrDefault(c => c.Hash.Equals(commitId.Name, StringComparison.OrdinalIgnoreCase));
 				if (commit == null && Int32.TryParse(commitId.Name, out int revNum))
 				{
-					streamRevisions.TryGetValue(revNum, out commit);
+					// Revision number 0 names no revision. Lore answers a request for it with the branch tip.
+					commit = (revNum == 0) ? streamRevisions.Values.FirstOrDefault() : streamRevisions.GetValueOrDefault(revNum);
 				}
 
 				if (commit == null)
@@ -654,5 +661,54 @@ namespace HordeServer.Tests
 		}
 
 		#endregion
+
+		/// <summary>
+		/// A job search from change 0 on a Lore stream reaches every job, although Lore resolves revision 0
+		/// to the branch tip, and combines with an upper bound that is a revision signature carrying its order
+		/// </summary>
+		[TestMethod]
+		public async Task JobSearchFromChangeZero_OnLoreStream_ReachesJobsBelowTheTipAsync()
+		{
+			(_, StreamConfig loreStream) = await SetupDualVcsProjectAsync();
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("testuser");
+			string[] hashes =
+			[
+				"cccc000000000000000000000000000000000000000000000000000000000001",
+				"cccc000000000000000000000000000000000000000000000000000000000002",
+				"cccc000000000000000000000000000000000000000000000000000000000003",
+				"cccc000000000000000000000000000000000000000000000000000000000004",
+			];
+			for (int number = 1; number <= hashes.Length; number++)
+			{
+				_loreService.AddRevision(loreStream.Id, number, hashes[number - 1], user, $"Lore rev {number}", new[] { "Engine/Source/file.cpp" });
+			}
+
+			// Resolved as a commit, revision 0 is the tip
+			CommitId zero = CommitIdWithOrder.FromPerforceChange(0);
+			CommitIdWithOrder tip = await CommitService.GetOrderedAsync(loreStream.Id, zero);
+			Assert.AreEqual(hashes[3], tip.Name);
+			Assert.AreEqual(4, tip.Order);
+
+			// Jobs at every revision but the tip
+			ITemplate template = await TemplateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" });
+			IGraph graph = await GraphCollection.AddAsync(template);
+			TemplateId templateId = loreStream.Templates[0].Id;
+
+			List<IJob> jobs = new List<IJob>();
+			for (int number = 1; number <= 3; number++)
+			{
+				CommitIdWithOrder commitId = new CommitIdWithOrder(hashes[number - 1], number);
+				jobs.Add(await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), loreStream.Id, templateId, template.Hash, graph, "Test job", commitId, commitId, new CreateJobOptions()));
+			}
+
+			// As a lower bound, it is before the first revision
+			IReadOnlyList<IJob> fromZero = await JobCollection.FindAsync(new FindJobOptions(StreamId: loreStream.Id, MinCommitId: zero));
+			CollectionAssert.AreEquivalent(new[] { hashes[0], hashes[1], hashes[2] }, fromZero.Select(x => x.CommitId.Name).ToList());
+
+			// The same lower bound with the upper bound a gate search passes once it has stepped back a job
+			IReadOnlyList<IJob> upToSecond = await JobCollection.FindAsync(new FindJobOptions(StreamId: loreStream.Id, MinCommitId: zero, MaxCommitId: jobs[1].CommitId));
+			CollectionAssert.AreEquivalent(new[] { hashes[0], hashes[1] }, upToSecond.Select(x => x.CommitId.Name).ToList());
+		}
 	}
 }

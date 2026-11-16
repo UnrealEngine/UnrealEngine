@@ -738,9 +738,15 @@ namespace HordeServer.Jobs.Schedules
 				span.SetAttribute("horde.iteration", c);
 				span.AddEvent("Fetching job", new SpanAttributes(new KeyValuePair<string, object?>[] { new("horde.max_commit_id", maxCommitId) }));
 
-				FindJobOptions options = new (StreamId: streamId, Templates: [gate.TemplateId], MinCommitId: minCommitId, MaxCommitId: maxCommitId);
-				IReadOnlyList<IJob> jobs = await _jobCollection.FindAsync(options, count: 2, cancellationToken: cancellationToken);
+				// The most recently created job below the commit of the last one evaluated. The bound is exclusive: an
+				// inclusive one returns the jobs at that commit again, and when there is more than one of them they
+				// fill the result and end the search before it reaches older commits. The latest run at a commit
+				// stands for that commit; earlier runs there are not consulted.
+				FindJobOptions options = new (StreamId: streamId, Templates: [gate.TemplateId], MinCommitId: minCommitId, MaxCommitId: maxCommitId, IncludeMaxCommit: false);
+				IReadOnlyList<IJob> jobs = await _jobCollection.FindAsync(options, count: 1, cancellationToken: cancellationToken);
 
+				// The search only ends because each job is below the last. Check that here as well as asking for it,
+				// so that a bound which the query reads differently ends the search instead of repeating it.
 				IJob? job = jobs.FirstOrDefault(x => maxCommitId == null || x.CommitId < maxCommitId);
 				if (job == null)
 				{

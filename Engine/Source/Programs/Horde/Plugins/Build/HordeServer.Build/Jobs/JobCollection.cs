@@ -1063,6 +1063,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Templates", options.Templates);
 			span.SetAttribute("MinCommitId", options.MinCommitId?.ToString());
 			span.SetAttribute("MaxCommitId", options.MaxCommitId?.ToString());
+			span.SetAttribute("IncludeMaxCommit", options.IncludeMaxCommit);
 			span.SetAttribute("PreflightCommitId", options.PreflightCommitId?.ToString());
 			span.SetAttribute("PreflightStartedByUser", options.PreflightStartedByUser?.ToString());
 			span.SetAttribute("StartedByUser", options.StartedByUser?.ToString());
@@ -1245,13 +1246,20 @@ namespace HordeServer.Jobs
 				filter &= filterBuilder.Eq(x => x.StreamId, options.StreamId.Value);
 				if (options.MinCommitId != null)
 				{
-					CommitIdWithOrder minCommitIdWithOrder = await _commitService.GetOrderedAsync(options.StreamId.Value, options.MinCommitId, cancellationToken);
-					filter &= filterBuilder.Gte(x => x.CommitOrder, minCommitIdWithOrder.Order);
+					int minCommitOrder = await _commitService.GetMinOrderAsync(options.StreamId.Value, options.MinCommitId, cancellationToken);
+					filter &= filterBuilder.Gte(x => x.CommitOrder, minCommitOrder);
 				}
 				if (options.MaxCommitId != null)
 				{
 					CommitIdWithOrder maxCommitIdWithOrder = await _commitService.GetOrderedAsync(options.StreamId.Value, options.MaxCommitId, cancellationToken);
-					filter &= filterBuilder.Lte(x => x.CommitOrder, maxCommitIdWithOrder.Order);
+					if (options.IncludeMaxCommit)
+					{
+						filter &= filterBuilder.Lte(x => x.CommitOrder, maxCommitIdWithOrder.Order);
+					}
+					else
+					{
+						filter &= filterBuilder.Lt(x => x.CommitOrder, maxCommitIdWithOrder.Order);
+					}
 				}
 			}
 			if (options.Name != null)

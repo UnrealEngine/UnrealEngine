@@ -59,6 +59,38 @@ namespace HordeServer.Commits
 				return null;
 			}
 		}
+
+		/// <summary>
+		/// Gets the order to compare against as the inclusive lower bound of a commit range
+		/// </summary>
+		/// <remarks>
+		/// Change 0 names no commit. As a lower bound it means "from the first commit", and it is where a
+		/// schedule that has never triggered searches from. It is answered here as order 0 rather than
+		/// resolved through <see cref="ICommitService.GetOrderedAsync"/>, because version control
+		/// services do not agree on what it resolves to: Perforce returns order 0, and Lore reads
+		/// revision 0 as the branch tip, which as a lower bound leaves a range holding only the newest
+		/// commit. Use this for every lower bound; any other commit id resolves as usual.
+		///
+		/// Nothing is looked up for change 0, so that bound reports neither a stream missing from the
+		/// config nor a version control failure. Only the lower bound is read this way: an upper bound
+		/// of change 0 still goes to the version control service, so where that service reads it as
+		/// the newest commit, a range from 0 to 0 spans every commit rather than one.
+		/// </remarks>
+		/// <param name="commitService">The commit service</param>
+		/// <param name="streamId">Stream to order the commit in</param>
+		/// <param name="minCommitId">Lower bound of the range</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Order to compare against as an inclusive lower bound</returns>
+		public static async ValueTask<int> GetMinOrderAsync(this ICommitService commitService, StreamId streamId, CommitId minCommitId, CancellationToken cancellationToken = default)
+		{
+			if (minCommitId.TryGetOrder() == 0)
+			{
+				return 0;
+			}
+
+			CommitIdWithOrder minCommitIdWithOrder = await commitService.GetOrderedAsync(streamId, minCommitId, cancellationToken);
+			return minCommitIdWithOrder.Order;
+		}
 	}
 
 	/// <summary>
