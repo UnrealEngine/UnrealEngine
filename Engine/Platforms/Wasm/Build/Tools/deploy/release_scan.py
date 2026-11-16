@@ -138,10 +138,26 @@ def default_roots():
     return sorted(r for r in roots if len(r) > 3)
 
 
+# What may stand right before a root's leading separator: anything but a folder-name character or a separator (those make it the
+# tail of a longer path, /home/ci/workspace or Plugins/Workspace), and "file://" or "file://localhost" (a file URL, also
+# JSON-escaped)
+_LOCALHOST = rb'[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]'
+_ROOT_BEFORE = (rb'(?:(?<![\w.\-~$+@%#!&\\/])|(?<=[Ff][Ii][Ll][Ee]://)|(?<=[Ff][Ii][Ll][Ee]:\\/\\/)'
+                rb'|(?<=[Ff][Ii][Ll][Ee]://' + _LOCALHOST + rb')|(?<=[Ff][Ii][Ll][Ee]:\\/\\/' + _LOCALHOST + rb'))')
+
+
 def _root_regex(root):
-    """A root in either slash style and any case, and the needle for it (its last folder)"""
-    names = [p for p in re.split(r'[\\/]+', root.strip('\\/')) if p]
-    regex = (rb'(?<![A-Za-z0-9])' + rb'[\\/]{1,2}'.join(_ci(p) for p in names)
+    """A root in either slash style and any case, and the needle for it (its last folder). The root matches as a path only:
+    its drive letter and colon, its UNC prefix or its leading separator is part of the match (single or JSON-escaped), so a
+    one-folder root such as /workspace is not the bare word, and a root that only continues a longer path does not match."""
+    names = [p for p in re.split(r'[\\/]+', root) if p]
+    if re.match(r'[A-Za-z]:$', names[0]):
+        lead = rb'(?<![A-Za-z0-9])'                       # E:\Work: the drive letter and colon lead
+    elif re.match(r'[\\/]{2}[^\\/]', root):
+        lead = _ROOT_BEFORE + rb'[\\/]{2,4}'               # \\server\share: the UNC prefix (doubled when JSON-escaped)
+    else:
+        lead = _ROOT_BEFORE + rb'[\\/]{1,2}'               # /workspace: the leading separator
+    regex = (lead + rb'[\\/]{1,2}'.join(_ci(p) for p in names)
              + rb'(?![A-Za-z0-9_.\-])(?:[\\/][^\x00-\x1f"\'<>|]{0,120})?')
     return regex, _ci(names[-1])
 
@@ -431,6 +447,42 @@ def self_test():
             expect('Dawn/Tint source path' in kinds(r), 'a Dawn/Tint path is found: ' + text.split(' ')[0])
         r = one(os.path.join(d, 'tint-u16'), wasm, u16('C:/src/dawn/src/tint/utils/ice/ice.cc'))
         expect('Dawn/Tint source path (UTF-16LE)' in kinds(r), 'a UTF-16LE Dawn/Tint path is found')
+
+        # 4. deny roots match as paths only: a one-folder root (/workspace) is not the bare word, and no root matches where it
+        # only continues a longer path; a real leak is found under any root
+        words = (b'\x00Failed to to resolve or create workspace share path \'%ls\'\x00Failed to get list of workspaces from %ls\x00'
+                 b'-ZenWorkspaceSharePath=\x00LumenFarFieldTraces workspaces\x00/Script/Workspace.WorkspaceSettings\x00'
+                 b'../../../Engine/Plugins/Experimental/Workspace/Source/Workspace/Private/Workspace.cpp\x00'
+                 b'https://example.com/workspace/a.js\x00/workspaces/x\x00/workspace-old/x\x00/data/mnt/agent/ws/x\x00'
+                 b'Saved/mnt/agent/ws/x\x00C:/mirror/buildfs/share/ws/x\x00D:/Other/Work/Tree/x\x00')
+        roots = ['/workspace', '/mnt/agent/ws', 'E:\\Work\\Tree', '\\\\buildfs\\share\\ws']
+        r = one(os.path.join(d, 'root-clean'), wasm, b'\x00asm' + words + u16(words.decode()), deny_roots=roots)
+        expect(not r['findings'], 'deny roots /workspace, /mnt/agent/ws, E:\\Work\\Tree and \\\\buildfs\\share\\ws do not match '
+               'words or longer paths' + ('' if not r['findings'] else ': ' + report_text(r)))
+        cases = [
+            ('/workspace', '/workspace/Samples/Games/Lyra/Config/DefaultGame.ini'),
+            ('/workspace', '/UEVFS/Root;/workspace;'),
+            ('/workspace', 'HOME=/workspace/.ue-home'),
+            ('/workspace', 'PATH=/usr/bin:/workspace/bin'),
+            ('/workspace', 'file:///workspace/Engine/Config/Base.ini'),
+            ('/workspace', 'file://localhost/workspace/Config/DefaultGame.ini'),
+            ('/workspace', '{"u":"file:\\/\\/LOCALHOST\\/workspace\\/Engine"}'),
+            ('/workspace', '{"dir":"\\/workspace\\/Engine"}'),
+            ('/workspace', '"/WORKSPACE/Engine"'),
+            ('/workspace/', 'see /workspace/x'),
+            ('/mnt/agent/ws', 'at /mnt/agent/ws/Game/Config/DefaultGame.ini'),
+            ('E:\\Trees\\Lyra', 'file:///e:/trees/lyra/Game/x.ini'),
+            ('E:\\Trees\\Lyra', '{"p":"E:\\\\Trees\\\\Lyra\\\\Game"}'),
+            ('\\\\buildfs\\share\\ws', '\\\\buildfs\\share\\ws\\Game\\x.ini'),
+            ('\\\\buildfs\\share\\ws', 'file://buildfs/share/ws/Game/x.ini'),
+            ('\\\\buildfs\\share\\ws', '{"p":"\\\\\\\\buildfs\\\\share\\\\ws"}'),
+        ]
+        for i, (root, text) in enumerate(cases):
+            want = 'workspace root ' + root
+            r = one(os.path.join(d, 'root-%d' % i), wasm, b'\x00asm\x00' + text.encode() + b'\x00' + words, deny_roots=[root])
+            expect(kinds(r) == [want], 'deny root %s: %s is found%s' % (root, text, '' if kinds(r) == [want] else ' (got %s)' % kinds(r)))
+        r = one(os.path.join(d, 'root-u16'), wasm, b'\x00asm' + u16('/workspace/Engine/Config/Base.ini'), deny_roots=['/workspace'])
+        expect(kinds(r) == ['workspace root /workspace (UTF-16LE)'], 'deny root /workspace: a UTF-16LE path is found')
 
         # stock engine content (DroidSansFallback's import path) is a warning
         r = one(os.path.join(d, 'stock'), 'Game/Content/Paks/Game-Wasm.ucas',
