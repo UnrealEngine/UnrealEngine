@@ -740,9 +740,15 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 	{
 		/**
 			If we're set to OnlyTickMontagesWhenNotRendered and we haven't been recently rendered,
-			then only update montages and skip everything else. 
+			then only update montages and skip everything else.
+
+			OnlyTickMontagesAndRefreshBonesWhenPlayingMontages does not skip the graph: ShouldOnlyTickMontagesAndRefreshBones is
+			only true while the main instance plays a montage, and the main instance then updates its graph so the montage pose
+			reaches the refreshed bones. Linked instances must follow the main instance and not their own montages, because the
+			main graph calls into them through linked anim graph nodes. A linked instance that skipped PreUpdate here would
+			have a proxy without a skeletal mesh component when the main graph updates it.
 		*/
-		if (SkelMeshComp->ShouldOnlyTickMontages(DeltaSeconds) || (SkelMeshComp->ShouldOnlyTickMontagesAndRefreshBones(DeltaSeconds) && !IsAnyMontagePlaying()))
+		if (SkelMeshComp->ShouldOnlyTickMontages(DeltaSeconds))
 		{
 			/**
 				Clear NotifyQueue prior to ticking montages.
