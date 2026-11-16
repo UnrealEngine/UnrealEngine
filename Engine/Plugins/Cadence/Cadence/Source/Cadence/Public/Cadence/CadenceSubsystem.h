@@ -220,8 +220,11 @@ public:
 	/** Cadence sim frame for World (or 0 if no subsystem); uses raw subsystem not GetActiveFor so frame is available even when Cadence not running. */
 	static CADENCE_API uint64 GetCadenceFrameNumber(const UWorld* World);
 
-	/** Tests: Reader stands in for the predicts circuit breaker the resim budget reads (cadence.Perf.UsePredictsBudget); an empty Reader restores the real one. */
+	/** Tests: Reader stands in for the predicts circuit breaker; an empty Reader restores the real one. */
 	static CADENCE_API void SetPredictsBudgetReaderForTests(TFunction<bool(const UWorld*, UE::Cadence::FCadencePredictsBudgetState&)> Reader);
+
+	/** The pressure of the predicts circuit breaker of World's client as it stands now, its abort bucket's level over its capacity in 0..1, read whatever cadence.Perf.UsePredictsBudget says; 0 without a breaker (a server, predicts off). */
+	static CADENCE_API double ReadPredictsBudgetPressure(const UWorld* World);
 
 	/** The frame a local input executed now is recorded under, which a resimulation of that frame replays: the Cadence frame while Cadence runs, else the world tick driver's simulation frame. */
 	static CADENCE_API uint64 GetLocalInputFrameKey(const UWorld* World);

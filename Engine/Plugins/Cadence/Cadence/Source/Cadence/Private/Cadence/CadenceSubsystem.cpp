@@ -2598,6 +2598,10 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	{
 		CSV_CUSTOM_STAT(Cadence, HistoryHeldMs, (float)(HistoryStateCache->GetHistoryHeldSeconds() * 1000.0), ECsvCustomStatOp::Set);
 	}
+	if (const UCadenceInputSubsystem* RemoteInput = (World != nullptr && World->GetNetMode() == NM_Client) ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr)
+	{
+		CSV_CUSTOM_STAT(Cadence, MispredictsLeftToStateCorrections, (int32)RemoteInput->GetNumMispredictsLeftToStateCorrections(), ECsvCustomStatOp::Set);
+	}
 
 	const bool bClientWorld = World != nullptr && World->GetNetMode() == NM_Client;
 	const bool bBudgetLog = bClientWorld && GCadenceDebugBudgetLog != 0;
@@ -3494,10 +3498,10 @@ void UCadenceSubsystem::SetPredictsBudgetReaderForTests(TFunction<bool(const UWo
 	GCadencePredictsBudgetReaderForTests = MoveTemp(Reader);
 }
 
-/** The predicts circuit breaker of World's client (cadence.Perf.UsePredictsBudget), the tests' stand-in first; false without one. */
-static bool ReadPredictsBudget(const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
+/** The predicts circuit breaker of World's client, the tests' stand-in first; false without one. */
+static bool ReadPredictsBreaker(const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
 {
-	if (GCadencePerfUsePredictsBudget == 0 || World == nullptr)
+	if (World == nullptr)
 	{
 		return false;
 	}
@@ -3517,6 +3521,18 @@ static bool ReadPredictsBudget(const UWorld* World, UE::Cadence::FCadencePredict
 	Out.bAbortedThisFrame = State.bAbortedThisFrame;
 	Out.bTripped = State.bTripped;
 	return true;
+}
+
+/** The breaker as a resim's budget reads it (cadence.Perf.UsePredictsBudget); false with the predicts budget off. */
+static bool ReadPredictsBudget(const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
+{
+	return GCadencePerfUsePredictsBudget != 0 && ReadPredictsBreaker(World, Out);
+}
+
+double UCadenceSubsystem::ReadPredictsBudgetPressure(const UWorld* World)
+{
+	UE::Cadence::FCadencePredictsBudgetState Breaker;
+	return ReadPredictsBreaker(World, Breaker) ? UE::Cadence::ResimBudget::Pressure(Breaker.Level, Breaker.Capacity) : 0.0;
 }
 
 UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHead(const FCadenceGameThreadReplayContext& ReplayContext, uint64 FirstFrame, const FCadenceResimAllowance& Allowance)

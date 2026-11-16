@@ -5,12 +5,14 @@
 #include "CadenceTestWorlds.h"
 
 #include "Cadence/CadenceInputSubsystem.h"
+#include "Cadence/CadenceResimBudget.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/IConsoleManager.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Misc/AutomationTest.h"
@@ -118,9 +120,22 @@ BEGIN_DEFINE_SPEC(FCadenceProxyDesyncSpec, "Cadence.Tests.VariableFrame.ProxyDes
 	bool bStickWasActive = false;
 	int32 OwnerPlayerId = INDEX_NONE;
 	FDelegateHandle ListenerEdgeHandle;
+	/** The abort bucket's level, of a capacity of 10, that the stand-in for the predicts circuit breaker reports on the observer. */
+	double ObserverBreakerLevel = 0.0;
+	/** The observer's input subsystem, which counts the mispredicted frames it left to the state corrections. */
+	UCadenceInputSubsystem* ObserverRemoteInput = nullptr;
 
 	/** Cvars, worlds, Cadence engaged on all three and the first client's pawn enrolled on the server, its owner and the observer; false (with an error) if any fails. */
 	bool SetUpScenario(const TCHAR* Scenario, const UE::Cadence::Tests::Proxy::FCVarSet& Variant, UE::Cadence::Tests::FFrameTimes::EMode InMode, const FCadenceTestPawnParams& Params);
+
+	/** The worlds for cadence.Input.ResimOnRemoteMispredict 2, its limit at 0.5: only the owner's input can make the observer resimulate, and a stand-in breaker reports BreakerLevel of 10 there; false (with an error) if any part fails. */
+	bool SetUpAdaptive(UE::Cadence::Tests::FFrameTimes::EMode InMode, double BreakerLevel, double ResumePressure, int32 UsePredictsBudget);
+
+	/** The owner presses, and the observer runs until every frame its forward pass ran ahead on has arrived and been left to the state corrections; false (with an error) if none was left or a resim ran. */
+	bool PressUntilLeft();
+
+	/** The frames the observer replayed since the probe was last reset. */
+	int32 NumFramesObserverReplayed() const;
 
 	/** Binds the edge counters to the observer's listener path and the proxy pawn's sink. */
 	void StartEdgeCounting();
@@ -228,6 +243,94 @@ bool FCadenceProxyDesyncSpec::SetUpScenario(const TCHAR* Scenario, const UE::Cad
 	/** The proxy's lead over the server settles before the first phase is measured. */
 	Fixture.Tick(30);
 	return true;
+}
+
+bool FCadenceProxyDesyncSpec::SetUpAdaptive(UE::Cadence::Tests::FFrameTimes::EMode InMode, double BreakerLevel, double ResumePressure, int32 UsePredictsBudget)
+{
+	using namespace UE::Cadence::Tests;
+	using namespace UE::Cadence::Tests::Proxy;
+	/** The replication window is wide enough that a frame is still re-sent once every frame the forward pass ran ahead on has arrived. */
+	const FCVarSet Variant{ TEXT("Adaptive"), {
+		{ TEXT("cadence.Input.ResimOnRemoteMispredict"), TEXT("2") }, { TEXT("cadence.Input.RemoteMispredictPressureLimit"), TEXT("0.5") },
+		{ TEXT("cadence.Input.RemoteMispredictResumePressure"), FString::SanitizeFloat(ResumePressure) },
+		{ TEXT("cadence.Input.ReplicationWindow"), TEXT("24") }, { TEXT("cadence.StateCache.MispredictTimeout.Enable"), TEXT("0") },
+		{ TEXT("cadence.Perf.UsePredictsBudget"), FString::FromInt(UsePredictsBudget) } } };
+	/** The server pawn pushes no state while still and, once spawned, ignores the owner's stick: nothing lands on the observer for the proxy, so only the owner's input can make it resimulate. */
+	FCadenceTestPawnParams Params;
+	Params.Model = ECadenceTestPawnModel::Linear;
+	Params.bPushOnlyWhileMoving = true;
+	if (!SetUpScenario(TEXT("ProxyAdaptive"), Variant, InMode, Params))
+	{
+		return false;
+	}
+	ServerPawn->Params.bServerIgnoresInput = true;
+	/** Set once the worlds exist: the fixture's own Cadence cvars put it at 1 on the way. */
+	Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 0);
+
+	ObserverRemoteInput = Fixture.ObserverContext.World ? Fixture.ObserverContext.World->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
+	if (ObserverRemoteInput == nullptr)
+	{
+		AddError(TEXT("The observer has no Cadence input subsystem"));
+		return false;
+	}
+
+	ObserverBreakerLevel = BreakerLevel;
+	UCadenceSubsystem::SetPredictsBudgetReaderForTests([this](const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
+	{
+		if (World != Fixture.ObserverContext.World)
+		{
+			return false;
+		}
+		/** A budget no resim of these worlds can spend: the bucket's level is all the stand-in says. */
+		Out.BudgetSeconds = 1.0;
+		Out.RemainingSeconds = 1.0;
+		Out.Level = ObserverBreakerLevel;
+		Out.Capacity = 10.0;
+		return true;
+	});
+
+	/** The cvars the premise rests on, as the worlds read them. */
+	bool bReadBack = true;
+	const TPair<const TCHAR*, float> Expected[] = {
+		{ TEXT("cadence.Input.ResimOnRemoteMispredict"), 2.0f }, { TEXT("cadence.Input.RemoteMispredictPressureLimit"), 0.5f },
+		{ TEXT("cadence.Input.RemoteMispredictResumePressure"), static_cast<float>(ResumePressure) }, { TEXT("cadence.Input.ReplicationWindow"), 24.0f },
+		{ TEXT("cadence.StateCache.MispredictTimeout.Enable"), 0.0f }, { TEXT("cadence.Perf.UsePredictsBudget"), static_cast<float>(UsePredictsBudget) }, { TEXT("cadence.VariableFrame.ResimAlways"), 0.0f } };
+	for (const TPair<const TCHAR*, float>& CVarValue : Expected)
+	{
+		const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarValue.Key);
+		const FString Read = (CVar != nullptr) ? CVar->GetString() : FString(TEXT("no such cvar"));
+		bReadBack &= TestTrue(FString::Printf(TEXT("%s reads back %g (%s)"), CVarValue.Key, CVarValue.Value, *Read), CVar != nullptr && FMath::IsNearlyEqual(CVar->GetFloat(), CVarValue.Value));
+	}
+	return bReadBack;
+}
+
+int32 FCadenceProxyDesyncSpec::NumFramesObserverReplayed() const
+{
+	int32 NumFrames = 0;
+	for (const FCadenceResimReport& Resim : Probe.Resims)
+	{
+		NumFrames += Resim.bSkipped ? 0 : Resim.ReplayedFrames;
+	}
+	return NumFrames;
+}
+
+bool FCadenceProxyDesyncSpec::PressUntilLeft()
+{
+	Probe.Reset();
+	Stick = FVector2D(1.0, 0.0);
+	/** Every frame the forward pass ran ahead on has arrived once the count stands still for six frames, more than a physics step spans at any frame time. */
+	uint64 Left = 0;
+	int32 StillFrames = 0;
+	for (int32 Frame = 0; Frame < 90 && (Left == 0 || StillFrames < 6); ++Frame)
+	{
+		Run(1);
+		const uint64 LeftNow = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+		StillFrames = (LeftNow == Left) ? StillFrames + 1 : 0;
+		Left = LeftNow;
+	}
+	const bool bNoResim = TestEqual(FString::Printf(TEXT("the observer ran no resim while the pressure was over the limit (%d frame(s) replayed)"), NumFramesObserverReplayed()), Probe.Resims.Num(), 0);
+	const bool bLeft = TestTrue(FString::Printf(TEXT("the mispredicted frames of the press were left to the state corrections and no more arrive (%llu counted, still for %d frame(s))"), static_cast<unsigned long long>(Left), StillFrames), Left > 0 && StillFrames >= 6);
+	return bNoResim && bLeft;
 }
 
 void FCadenceProxyDesyncSpec::StartEdgeCounting()
@@ -478,6 +581,8 @@ void FCadenceProxyDesyncSpec::Define()
 	{
 		StopEdgeCounting();
 		Probe.Stop();
+		UCadenceSubsystem::SetPredictsBudgetReaderForTests(nullptr);
+		ObserverRemoteInput = nullptr;
 		OwnerInput = nullptr;
 		ServerPawn.Reset();
 		OwnerPawn.Reset();
@@ -651,6 +756,115 @@ void FCadenceProxyDesyncSpec::Define()
 				JudgeEdges();
 			});
 		}
+	}
+
+	/** cadence.Input.ResimOnRemoteMispredict 2: the resim another player's mispredicted input queues is given up while the predicts circuit breaker's pressure is at or over the limit. */
+	for (const FFrameTimes::EMode Mode : GetModes())
+	{
+		const FString Suffix = FString::Printf(TEXT(" (%s)"), ModeName(Mode));
+
+		It(*(TEXT("adaptive mode queues no resim under pressure") + Suffix), [this, Mode]()
+		{
+			/** The bucket at 6 of 10, over the limit of 0.5, with the predicts budget off: the adaptive mode reads the breaker all the same. */
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 6.0, /*ResumePressure*/ 0.3, /*UsePredictsBudget*/ 0))
+			{
+				return;
+			}
+			const double ServerXBefore = ServerPawn->GetActorLocation().X;
+			const double ProxyXBefore = ProxyPawn->GetActorLocation().X;
+			Probe.Reset();
+			Stick = FVector2D(1.0, 0.0);
+			Run(30);
+			TestTrue(FString::Printf(TEXT("the server pawn ignored the owner's stick (%.1f -> %.1f)"), ServerXBefore, ServerPawn->GetActorLocation().X), FMath::IsNearlyEqual(ServerPawn->GetActorLocation().X, ServerXBefore, 0.5));
+			TestTrue(FString::Printf(TEXT("the owner's press reached the observer, whose proxy moved on it (%.1f -> %.1f)"), ProxyXBefore, ProxyPawn->GetActorLocation().X), ProxyPawn->GetActorLocation().X - ProxyXBefore > 30.0);
+			TestEqual(FString::Printf(TEXT("the observer ran no resim for the mispredicted press (%d frame(s) replayed)"), NumFramesObserverReplayed()), Probe.Resims.Num(), 0);
+			const uint64 Left = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			TestTrue(FString::Printf(TEXT("the mispredicted frames of the press were left to the state corrections (%llu counted)"), static_cast<unsigned long long>(Left)), Left > 0);
+		});
+
+		It(*(TEXT("adaptive mode resims under the limit") + Suffix), [this, Mode]()
+		{
+			/** The bucket at 4 of 10: under the limit of 0.5, which it never reached, so the resume pressure of 0.3 below it does not count. */
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 4.0, /*ResumePressure*/ 0.3, /*UsePredictsBudget*/ 1))
+			{
+				return;
+			}
+			Probe.Reset();
+			Stick = FVector2D(1.0, 0.0);
+			Run(30);
+			TestTrue(FString::Printf(TEXT("the observer replayed the mispredicted press (%d resim(s), %d frame(s))"), Probe.Resims.Num(), NumFramesObserverReplayed()), NumFramesObserverReplayed() > 0);
+			const uint64 Left = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			TestTrue(FString::Printf(TEXT("no mispredicted frame was left to the state corrections (%llu counted)"), static_cast<unsigned long long>(Left)), Left == 0);
+		});
+
+		It(*(TEXT("a new input resims when pressure falls") + Suffix), [this, Mode]()
+		{
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 6.0, /*ResumePressure*/ 0.3, /*UsePredictsBudget*/ 1) || !PressUntilLeft())
+			{
+				return;
+			}
+			/** The bucket drains to 2 of 10, under the resume pressure of 0.3, while the replication window still re-sends the frames of the press that were left. */
+			ObserverBreakerLevel = 2.0;
+			Run(8);
+			TestEqual(FString::Printf(TEXT("the re-sent copies of the press that was left queued no resim once the pressure fell (%d frame(s) replayed)"), NumFramesObserverReplayed()), Probe.Resims.Num(), 0);
+			/** The owner lets go: a misprediction the observer has not judged yet. */
+			Stick = FVector2D::ZeroVector;
+			Run(30);
+			TestTrue(FString::Printf(TEXT("the mispredicted release queued its resim under the resume pressure (%d resim(s), %d frame(s))"), Probe.Resims.Num(), NumFramesObserverReplayed()), NumFramesObserverReplayed() > 0);
+		});
+
+		It(*(TEXT("adaptive mode stays off between limits") + Suffix), [this, Mode]()
+		{
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 6.0, /*ResumePressure*/ 0.3, /*UsePredictsBudget*/ 1) || !PressUntilLeft())
+			{
+				return;
+			}
+			/** The bucket drains to 4 of 10: under the limit of 0.5 it reached, not yet under the resume pressure of 0.3. */
+			ObserverBreakerLevel = 4.0;
+			const uint64 LeftBefore = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			/** The owner lets go: a new misprediction, judged between the two values. */
+			Stick = FVector2D::ZeroVector;
+			Run(30);
+			TestEqual(FString::Printf(TEXT("the observer ran no resim for the release while the pressure was between the resume pressure and the limit (%d frame(s) replayed)"), NumFramesObserverReplayed()), Probe.Resims.Num(), 0);
+			const uint64 LeftAfter = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			TestTrue(FString::Printf(TEXT("the mispredicted frames of the release were left to the state corrections (%llu counted before it, %llu after)"), static_cast<unsigned long long>(LeftBefore), static_cast<unsigned long long>(LeftAfter)), LeftAfter > LeftBefore);
+		});
+
+		It(*(TEXT("resume above the limit changes nothing") + Suffix), [this, Mode]()
+		{
+			/** A resume pressure of 0.8, over the limit of 0.5: the limit alone decides, so the bucket at 6 of 10 still leaves the press. */
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 6.0, /*ResumePressure*/ 0.8, /*UsePredictsBudget*/ 1) || !PressUntilLeft())
+			{
+				return;
+			}
+			/** The bucket drains to 4 of 10, under the limit, and the owner lets go: a new misprediction. */
+			ObserverBreakerLevel = 4.0;
+			Stick = FVector2D::ZeroVector;
+			Run(30);
+			TestTrue(FString::Printf(TEXT("the mispredicted release queued its resim under the limit (%d resim(s), %d frame(s))"), Probe.Resims.Num(), NumFramesObserverReplayed()), NumFramesObserverReplayed() > 0);
+		});
+
+		It(*(TEXT("resume at zero waits for empty") + Suffix), [this, Mode]()
+		{
+			/** A resume pressure of 0: once the limit was reached, the resims come back on an empty bucket only. */
+			if (!SetUpAdaptive(Mode, /*BreakerLevel*/ 6.0, /*ResumePressure*/ 0.0, /*UsePredictsBudget*/ 1) || !PressUntilLeft())
+			{
+				return;
+			}
+			/** The bucket drains to 1 of 10, not yet empty, and the owner lets go: a new misprediction. */
+			ObserverBreakerLevel = 1.0;
+			const uint64 LeftBefore = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			Stick = FVector2D::ZeroVector;
+			Run(30);
+			TestEqual(FString::Printf(TEXT("the observer ran no resim for the release while the bucket was not empty (%d frame(s) replayed)"), NumFramesObserverReplayed()), Probe.Resims.Num(), 0);
+			const uint64 LeftAfter = ObserverRemoteInput->GetNumMispredictsLeftToStateCorrections();
+			TestTrue(FString::Printf(TEXT("the mispredicted frames of the release were left to the state corrections (%llu counted before it, %llu after)"), static_cast<unsigned long long>(LeftBefore), static_cast<unsigned long long>(LeftAfter)), LeftAfter > LeftBefore);
+			/** The bucket is empty and the owner presses again: another new misprediction. */
+			ObserverBreakerLevel = 0.0;
+			Stick = FVector2D(1.0, 0.0);
+			Run(30);
+			TestTrue(FString::Printf(TEXT("the mispredicted press queued its resim on an empty bucket (%d resim(s), %d frame(s))"), Probe.Resims.Num(), NumFramesObserverReplayed()), NumFramesObserverReplayed() > 0);
+		});
 	}
 }
 
