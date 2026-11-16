@@ -680,7 +680,7 @@ void GenerateTableParameterUIData(const UDataTable* DataTable, const UCustomizab
 	// Generating Parameter UI MetaData if not exists
 	if (!GenerationContext.ParameterUIDataMap.Contains(TableNode->ParameterName))
 	{
-		FMutableParameterData ParameterUIData(TableNode->ParamUIMetadata, EMutableParameterType::Enum);
+		FMutableParameterData ParameterUIData(TableNode->ParamUIMetadata);
 		ParameterUIData.IntegerParameterGroupType = TableNode->bAddNoneOption ? ECustomizableObjectGroupType::COGT_ONE_OR_NONE : ECustomizableObjectGroupType::COGT_ONE;
 		
 		FMutableParameterData& ParameterUIDataRef = GenerationContext.ParameterUIDataMap.Add(TableNode->ParameterName, ParameterUIData);

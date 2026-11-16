@@ -282,14 +282,10 @@ struct FMutableParameterData
 
 	FMutableParameterData() = default;
 	
-	CUSTOMIZABLEOBJECT_API FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata, EMutableParameterType InType);
+	CUSTOMIZABLEOBJECT_API explicit FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata);
 
 	UPROPERTY()
 	FMutableParamUIMetadata ParamUIMetadata;
-
-	/** Parameter type */
-	UPROPERTY()
-	EMutableParameterType Type = EMutableParameterType::None;
 
 	/** In the case of an integer parameter, store here all options */
 	UPROPERTY()
@@ -1204,6 +1200,8 @@ enum class ECustomizableObjectVersions : int32
 
 	// Post Process Anim Blueprint moved from SKO_CONVERT to the skeletal mesh ops.
 	SkeletalMeshPostProcessAnimClass,
+
+	RemovedMutableParameterDataType,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

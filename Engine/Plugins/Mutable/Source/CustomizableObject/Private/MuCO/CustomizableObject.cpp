@@ -1822,7 +1822,6 @@ FArchive& operator<<(FArchive& Ar, FIntegerParameterUIData& Struct)
 FArchive& operator<<(FArchive& Ar, FMutableParameterData& Struct)
 {
 	Ar << Struct.ParamUIMetadata;
-	Ar << Struct.Type;
 	Ar << Struct.ArrayIntegerParameterOption;
 	Ar << Struct.IntegerParameterGroupType;
 	
@@ -3193,10 +3192,9 @@ FIntegerParameterUIData::FIntegerParameterUIData(const FMutableParamUIMetadata& 
 }
 
 
-FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata, EMutableParameterType InType)
+FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata)
 {
 	ParamUIMetadata = InParamUIMetadata;
-	Type = InType;
 }
 
 

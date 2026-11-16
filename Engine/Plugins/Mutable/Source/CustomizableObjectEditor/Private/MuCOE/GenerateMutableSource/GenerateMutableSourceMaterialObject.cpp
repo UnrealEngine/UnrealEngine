@@ -36,8 +36,7 @@ namespace UE::Mutable::Private
 
 		GenerationContext.MaterialParameterDefaultValues.Add(ParameterName, LoadObject(Node.DefaultValue));
 		GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(
-			Node.ParamUIMetadata,
-			EMutableParameterType::Material));
+			Node.ParamUIMetadata));
 
 		GenerationContext.GeneratedMaterialParameters.Add(Key, Result);
 

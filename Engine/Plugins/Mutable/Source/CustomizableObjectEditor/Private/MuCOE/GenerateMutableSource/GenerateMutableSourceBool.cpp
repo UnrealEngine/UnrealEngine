@@ -51,8 +51,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	Parameter->UID = GenerationContext.GetNodeIdUnique(&Node).ToString();
 	
 	GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(
-		Node.ParamUIMetadata,
-		EMutableParameterType::Bool));
+		Node.ParamUIMetadata));
 	
 	GenerationContext.GeneratedBoolParameters.Add(Key, Parameter);
 	

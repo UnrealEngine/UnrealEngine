@@ -138,8 +138,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjector> GenerateMutableSo
 		}
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			TypedNodeParam->ParamUIMetadata,
-			EMutableParameterType::Projector));
+			TypedNodeParam->ParamUIMetadata));
 	}
 
 	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Projector))

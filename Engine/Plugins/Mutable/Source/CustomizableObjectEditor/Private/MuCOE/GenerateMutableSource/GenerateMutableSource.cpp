@@ -983,8 +983,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 
 		// UI data
 		FMutableParameterData ParameterUIData(
-			TypedNodeGroup->ParamUIMetadata,
-			EMutableParameterType::Enum);
+			TypedNodeGroup->ParamUIMetadata);
 
 		ParameterUIData.IntegerParameterGroupType = TypedNodeGroup->GroupType;
 
@@ -1026,8 +1025,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 					{
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Enum));
+							CustomizableObjectNodeObject->ParamUIMetadata));
 					}
 				}
 			}
@@ -1157,8 +1155,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 					{
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Enum));
+							CustomizableObjectNodeObject->ParamUIMetadata));
 					}
 				}
 			}
@@ -1191,8 +1188,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			for (const TTuple<FString, FIntegerParameterUIData>& BooleanParam : ParameterUIData.ArrayIntegerParameterOption)
 			{
 				FMutableParameterData ParameterUIDataBoolean(
-					BooleanParam.Value.ParamUIMetadata,
-					EMutableParameterType::Bool);
+					BooleanParam.Value.ParamUIMetadata);
 
 				ParameterUIDataBoolean.ParamUIMetadata.ExtraInformation = ParameterUIData.ParamUIMetadata.ExtraInformation;
 

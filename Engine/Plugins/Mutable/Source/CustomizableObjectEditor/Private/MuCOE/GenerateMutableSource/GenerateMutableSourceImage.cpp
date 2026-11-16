@@ -1478,8 +1478,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObjectParameter> Genera
 		GenerationContext.TextureParameterDefaultValues.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), TypedNodeParam->DefaultValue);
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			TypedNodeParam->ParamUIMetadata,
-			EMutableParameterType::Texture));
+			TypedNodeParam->ParamUIMetadata));
 
 		Result = TextureNode;
 	}

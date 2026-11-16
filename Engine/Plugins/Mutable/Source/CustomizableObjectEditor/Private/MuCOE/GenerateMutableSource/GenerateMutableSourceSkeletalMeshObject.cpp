@@ -186,8 +186,7 @@ namespace UE::Mutable::Private
 			GenerationContext.SkeletalMeshParameterDefaultValues.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), LoadObject(TypedNodeParam->DefaultValue));
 
 			GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-				TypedNodeParam->ParamUIMetadata,
-				EMutableParameterType::SkeletalMesh));
+				TypedNodeParam->ParamUIMetadata));
 
 			Result = SkeletalMeshNode;
 		}

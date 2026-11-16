@@ -194,7 +194,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodePrimitive> GenerateMutableSo
 		// The instance descriptor stores the authored struct, which the runtime primitive cannot be converted back into.
 		GenerationContext.PrimitiveParameterDefaultValues.Add(ParameterName, TypedNodeParameter->DefaultValue);
 
-		GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(TypedNodeParameter->ParamUIMetadata, EMutableParameterType::Primitive));
+		GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(TypedNodeParameter->ParamUIMetadata));
 	}
 	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Primitive))
 	{

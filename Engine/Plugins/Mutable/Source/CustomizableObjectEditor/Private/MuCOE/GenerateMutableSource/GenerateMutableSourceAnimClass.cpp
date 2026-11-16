@@ -223,8 +223,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter> Generate
 	GenerationContext.AnimClassParameterDefaultValues.Add(ParameterName, Node.DefaultValue);
 
 	GenerationContext.ParameterUIDataMap.Add(ParameterName, FMutableParameterData(
-		Node.ParamUIMetadata,
-		EMutableParameterType::AnimClass));
+		Node.ParamUIMetadata));
 
 	GenerationContext.GeneratedAnimClassParameters.Add(Key, Result);
 

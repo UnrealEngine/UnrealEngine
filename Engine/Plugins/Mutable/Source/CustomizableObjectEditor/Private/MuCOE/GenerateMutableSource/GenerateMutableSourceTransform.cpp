@@ -58,8 +58,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMatrix> GenerateMutableSourc
 		MatrixNode->DefaultValue = FMatrix44f(TypedNodeTransformParameter->DefaultValue.ToMatrixWithScale());
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeTransformParameter->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			TypedNodeTransformParameter->ParamUIMetadata,
-			EMutableParameterType::Transform));
+			TypedNodeTransformParameter->ParamUIMetadata));
 	}
 	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Transform))
 	{

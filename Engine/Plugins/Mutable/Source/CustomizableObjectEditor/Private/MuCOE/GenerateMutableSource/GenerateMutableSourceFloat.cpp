@@ -91,8 +91,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		ScalarNode->DefaultValue = FloatParameterNode->DefaultValue;
 
 		GenerationContext.ParameterUIDataMap.Add(FloatParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			FloatParameterNode->ParamUIMetadata,
-			EMutableParameterType::Float));
+			FloatParameterNode->ParamUIMetadata));
 	}
 
 	else if (const UCustomizableObjectNodeEnumParameter* EnumParamNode = Cast<UCustomizableObjectNodeEnumParameter>(Node))
@@ -108,7 +107,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		EnumParameterNode->Options.SetNum(NumSelectors);
 		EnumParameterNode->DefaultValue = DefaultValue;
 
-		FMutableParameterData ParameterUIData(EnumParamNode->ParamUIMetadata, EMutableParameterType::Enum);
+		FMutableParameterData ParameterUIData(EnumParamNode->ParamUIMetadata);
 		ParameterUIData.IntegerParameterGroupType = ECustomizableObjectGroupType::COGT_ONE;
 
 		for (int SelectorIndex = 0; SelectorIndex < NumSelectors; ++SelectorIndex)

@@ -92,8 +92,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> GenerateMutableSource
 		ColorNode->DefaultValue = TypedNodeColorParam->DefaultValue;
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeColorParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			TypedNodeColorParam->ParamUIMetadata,
-			EMutableParameterType::Color));
+			TypedNodeColorParam->ParamUIMetadata));
 	}
 
 	else if (const UCONodeSwitch* TypedNodeColorSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Color))
