@@ -186,11 +186,17 @@ static TAutoConsoleVariable<float> CVarRayTracingStaticMeshesWPOCullingRadius(
 
 namespace
 {
-	/** True when LODMaterials are substituted below r.MaterialLOD.ScreenSize, rather than off or forced by a debug mode. */
+	/** True when LODMaterials are substituted below a screen size threshold, rather than off or forced by a debug mode. */
 	bool IsMaterialLODBelowScreenSize()
 	{
 		return UE::MaterialLOD::IsEnabled() && UE::MaterialLOD::GetDebugMode() == EMaterialLODDebugMode::None;
 	}
+
+	/**
+	 * GPU instance culling packs batch screen sizes into 3.10 fixed point (FMeshDrawCommandCullingPayload). A threshold
+	 * below this packs to 0, which reads as unbounded, and both sides of the split would draw.
+	 */
+	constexpr float MinMaterialLODScreenSize = 1.0f / 1024.0f;
 
 	/** Applies r.MaterialLOD.DebugMode, which substitutes by LOD index rather than by screen size. */
 	IMaterial* ResolveMaterialForMeshLOD(
@@ -1447,27 +1453,44 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 		} 
 		else //no LOD is being forced, submit them all with appropriate cull distances
 		{
+			const auto HasLODMaterial = [](const FLODInfo& LODInfo)
+			{
+				return LODInfo.Sections.ContainsByPredicate([](const FLODInfo::FSectionInfo& SectionInfo) { return SectionInfo.LODMaterial != nullptr; });
+			};
+
+			// Scaled like the LOD screen sizes it is compared with and emitted next to, because instanced static meshes
+			// override that factor.
+			float MaterialLODScreenSize = 0.0f;
+			MaterialLODRadius = 0.0f;
+			if (IsMaterialLODBelowScreenSize() && LODs.ContainsByPredicate(HasLODMaterial))
+			{
+				MaterialLODRadius = CalculateMaterialLODRadius();
+				MaterialLODScreenSize = FMath::Max(UE::MaterialLOD::GetScreenSizeForRadius(MaterialLODRadius) * GetLodScreenSizeScale(), MinMaterialLODScreenSize);
+			}
+
 			for (int32 LODIndex = ClampedMinLOD; LODIndex < NumLODs; ++LODIndex)
 			{
 				const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 				float ScreenSize = GetScreenSize(LODIndex);
 
-				// A LOD that straddles the screen size threshold is submitted twice: the regular batches above the
-				// threshold, and material LOD batches as a virtual LOD (index NumLODs + LODIndex) below it, so LOD
-				// selection swaps the material at the threshold.
-				float MaterialLODScreenSize = 0.0f;
-				if (IsMaterialLODBelowScreenSize())
+				// A LOD entirely below the material LOD screen size renders with the LOD material. A LOD that straddles
+				// it is submitted twice: the regular batches above the threshold, and LOD material batches as a virtual
+				// LOD (index NumLODs + LODIndex) below it, so LOD selection swaps the material at the threshold. The
+				// first renderable LOD also covers all screen sizes above its own (e.g. cooked MinLOD stripping).
+				bool bLODMaterialOnly = false;
+				float MaterialLODSplitScreenSize = 0.0f;
+				if (MaterialLODScreenSize > 0.0f && HasLODMaterial(LODs[LODIndex]))
 				{
-					for (const FLODInfo::FSectionInfo& SectionInfo : LODs[LODIndex].Sections)
+					const float NextLODScreenSize = (LODIndex + 1 < NumLODs) ? GetScreenSize(LODIndex + 1) : 0.0f;
+					if (MaterialLODScreenSize > NextLODScreenSize)
 					{
-						if (SectionInfo.LODMaterial)
+						if (LODIndex != ClampedMinLOD && MaterialLODScreenSize >= ScreenSize)
 						{
-							// Scaled, because it is emitted as a batch Min/MaxScreenSize next to values that have
-							// been through GetScreenSize(), which applies this same factor. The factor is virtual
-							// and instanced static meshes override it, so leaving it raw puts the split at the
-							// wrong distance on exactly the geometry that batches buildings together.
-							MaterialLODScreenSize = UE::MaterialLOD::GetScreenSize() * GetLodScreenSizeScale();
-							break;
+							bLODMaterialOnly = true;
+						}
+						else
+						{
+							MaterialLODSplitScreenSize = MaterialLODScreenSize;
 						}
 					}
 				}
@@ -1489,7 +1512,9 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 
 					for (int32 SectionIndex = 0; bSafeToUseUnifiedMesh && SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 					{
-						const FMaterial& Material = ProxyLODInfo.Sections[SectionIndex].Material->GetRenderProxy()->GetIncompleteMaterialWithFallback(FeatureLevel);
+						const FLODInfo::FSectionInfo& SectionInfo = ProxyLODInfo.Sections[SectionIndex];
+						IMaterial* SectionMaterial = (bLODMaterialOnly && SectionInfo.LODMaterial) ? SectionInfo.LODMaterial : SectionInfo.Material;
+						const FMaterial& Material = SectionMaterial->GetRenderProxy()->GetIncompleteMaterialWithFallback(FeatureLevel);
 						// no support for stateless dithered LOD transitions for movable meshes
 						bAnySectionUsesDitheredLODTransition = bAnySectionUsesDitheredLODTransition || (!bIsMovable && Material.IsDitheredLODTransition());
 						bAllSectionsUseDitheredLODTransition = bAllSectionsUseDitheredLODTransition && (!bIsMovable && Material.IsDitheredLODTransition());
@@ -1588,15 +1613,19 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 								MeshBatch.CastShadow &= !bUseUnifiedMeshForShadow;
 								MeshBatch.bUseAsOccluder &= !bUseUnifiedMeshForDepth;
 								MeshBatch.bUseForDepthPass &= !bUseUnifiedMeshForDepth;
-								if (MaterialLODScreenSize > 0.0f)
+								if (bLODMaterialOnly && Section.LODMaterial)
+								{
+									MeshBatch.MaterialRenderProxy = Section.LODMaterial->GetRenderProxy();
+								}
+								else if (MaterialLODSplitScreenSize > 0.0f)
 								{
 									// The material LOD batch below takes over under the threshold (GPU per-instance LOD selection).
-									MeshBatch.Elements[0].MinScreenSize = MaterialLODScreenSize;
+									MeshBatch.Elements[0].MinScreenSize = MaterialLODSplitScreenSize;
 								}
 								PDI->DrawMesh(MeshBatch, ScreenSize);
 							}
 
-							if (MaterialLODScreenSize > 0.0f)
+							if (MaterialLODSplitScreenSize > 0.0f)
 							{
 								// Same geometry, cheaper material, submitted as a virtual LOD.
 								FMeshBatch MaterialLODMeshBatch(BaseMeshBatch);
@@ -1605,13 +1634,13 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 									MaterialLODMeshBatch.MaterialRenderProxy = Section.LODMaterial->GetRenderProxy();
 								}
 								MaterialLODMeshBatch.LODIndex = (int8)(NumLODs + LODIndex);
-								MaterialLODMeshBatch.Elements[0].MaxScreenSize = MaterialLODScreenSize;
+								MaterialLODMeshBatch.Elements[0].MaxScreenSize = MaterialLODSplitScreenSize;
 								MaterialLODMeshBatch.CastShadow &= !bUseUnifiedMeshForShadow;
 								MaterialLODMeshBatch.bUseAsOccluder &= !bUseUnifiedMeshForDepth;
 								MaterialLODMeshBatch.bUseForDepthPass &= !bUseUnifiedMeshForDepth;
 								MaterialLODMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num() * 2;
 
-								PDI->DrawMesh(MaterialLODMeshBatch, MaterialLODScreenSize);
+								PDI->DrawMesh(MaterialLODMeshBatch, MaterialLODSplitScreenSize);
 							}
 
 							// negative cull distance disables overlay rendering
@@ -1674,6 +1703,26 @@ void FStaticMeshSceneProxy::OnEvaluateWorldPositionOffsetChanged_RenderThread()
 		// Re-cache draw commands
 		GetRendererModule().RequestStaticMeshUpdate(GetPrimitiveSceneInfo());
 	}
+}
+
+void FStaticMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList)
+{
+	FPrimitiveSceneProxy::OnTransformChanged(RHICmdList);
+
+	// A distance threshold scales with the radius, and transform updates do not rebuild static batches. A 1% tolerance
+	// moves the swap by at most 1% and keeps a slowly scaling mesh from rebuilding every frame.
+	if (MaterialLODRadius > 0.0f
+		&& UE::MaterialLOD::GetDistance() > 0.0f
+		&& !FMath::IsNearlyEqual(CalculateMaterialLODRadius(), MaterialLODRadius, MaterialLODRadius * 0.01f))
+	{
+		GetRendererModule().RequestStaticMeshUpdate(GetPrimitiveSceneInfo());
+	}
+}
+
+float FStaticMeshSceneProxy::CalculateMaterialLODRadius() const
+{
+	const float GpuLodInstanceRadius = GetGpuLodInstanceRadius();
+	return GpuLodInstanceRadius > 0.0f ? GpuLodInstanceRadius : static_cast<float>(GetBounds().SphereRadius);
 }
 
 void FStaticMeshSceneProxy::GetMeshDescription(int32 LODIndex, TArray<FMeshBatch>& OutMeshElements) const
@@ -2761,9 +2810,8 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 			}
 		}
 
-		// Classify this LOD against the screen size threshold: a LOD only ever used below it renders entirely with
-		// the LOD material, leaving geometry LOD selection untouched; the LOD that straddles the threshold is split
-		// in DrawStaticElements.
+		// DrawStaticElements decides per LOD, from the current bounds, whether the stand-in replaces the material
+		// entirely or only below the threshold, so that a transform change only needs the static batches rebuilt.
 		if (IsMaterialLODBelowScreenSize())
 		{
 			UMaterialInterface* LODMaterial = UE::MaterialLOD::GetLODMaterial(SectionInfo.Material->GetSourceAsset());
@@ -2778,29 +2826,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 				LODMaterial = nullptr;
 			}
 
-			if (LODMaterial)
-			{
-				const int32 LODCount = MeshRenderData->LODResources.Num();
-				const float MaterialLODScreenSize = UE::MaterialLOD::GetScreenSize();
-				const float ThisLODScreenSize = MeshRenderData->ScreenSize[LODIndex].GetValue();
-				const float NextLODScreenSize = (LODIndex + 1 < LODCount) ? MeshRenderData->ScreenSize[LODIndex + 1].GetValue() : 0.0f;
-				// The first renderable LOD also covers all screen sizes above its own (e.g. cooked MinLOD stripping).
-				const bool bFirstRenderableLOD = (LODIndex == InClampedMinLOD);
-
-				if (MaterialLODScreenSize <= NextLODScreenSize)
-				{
-					// Threshold below this LOD's whole range: always the regular material.
-				}
-				else if (!bFirstRenderableLOD && MaterialLODScreenSize >= ThisLODScreenSize)
-				{
-					SectionInfo.Material = LODMaterial;
-					SectionAsset = LODMaterial;
-				}
-				else
-				{
-					SectionInfo.LODMaterial = LODMaterial;
-				}
-			}
+			SectionInfo.LODMaterial = LODMaterial;
 		}
 
 		// Per-section selection for the editor.

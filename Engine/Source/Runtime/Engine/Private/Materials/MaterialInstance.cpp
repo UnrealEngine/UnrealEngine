@@ -61,6 +61,8 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/LazySingleton.h"
 #include "RenderUtils.h"
+#include "Math/PerspectiveMatrix.h"
+#include "SceneManagement.h"
 #include "ShaderCodeLibrary.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
@@ -361,6 +363,17 @@ namespace UE::MaterialLOD
 		}),
 		ECVF_RenderThreadSafe);
 
+	static float GMaterialLODDistance = 0.0f;
+	static FAutoConsoleVariableRef CVarMaterialLODDistance(
+		TEXT("r.MaterialLOD.Distance"),
+		GMaterialLODDistance,
+		TEXT("When above 0, replaces r.MaterialLOD.ScreenSize: meshes swap to their LODMaterial once their bounds are this far away."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
+		}),
+		ECVF_RenderThreadSafe);
+
 	bool IsEnabled()
 	{
 		return GMaterialLODEnabled;
@@ -388,6 +401,24 @@ namespace UE::MaterialLOD
 	float GetScreenSize()
 	{
 		return GMaterialLODScreenSize;
+	}
+
+	float GetDistance()
+	{
+		return FMath::Max(GMaterialLODDistance, 0.0f);
+	}
+
+	float GetScreenSizeForRadius(float SphereRadius)
+	{
+		if (GetDistance() <= 0.0f)
+		{
+			return GMaterialLODScreenSize;
+		}
+
+		// The reference view ALODActor and the HLOD utilities convert between screen size and distance with. Measured to
+		// the nearest point of the bounding sphere, so no part of a large mesh swaps closer than the distance.
+		static const FMatrix ReferenceProjection = FPerspectiveMatrix(90.0f * UE_PI / 360.0f, 1920.0f, 1080.0f, 0.01f);
+		return ComputeBoundsScreenSize(FVector4::Zero(), SphereRadius, FVector4(GMaterialLODDistance + SphereRadius, 0.0f, 0.0f, 0.0f), ReferenceProjection);
 	}
 
 	UMaterialInterface* GetLODMaterial(UMaterialInterface* Material)

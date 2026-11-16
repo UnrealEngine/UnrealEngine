@@ -156,6 +156,8 @@ protected:
 
 	ENGINE_API virtual void OnEvaluateWorldPositionOffsetChanged_RenderThread() override;
 
+	ENGINE_API virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
+
 public:
 	// FPrimitiveSceneProxy interface.
 #if WITH_EDITOR
@@ -242,10 +244,9 @@ protected:
 			IMaterial* OverlayMaterial = nullptr;
 
 			/**
-			 * The cheaper material for the extra batch submitted below r.MaterialLOD.ScreenSize, set only on the LOD
-			 * whose screen-size range crosses the threshold. That LOD is submitted twice and the GPU culls by screen
-			 * size per view and per instance, so both materials have to be resident. A LOD sitting entirely below the
-			 * threshold has a static answer and is folded into Material instead, leaving this null.
+			 * The cheaper material this section switches to below the material LOD screen size threshold. Static
+			 * batches use it for a LOD entirely below the threshold, and for the extra batch of the LOD that straddles
+			 * it, which is submitted twice because the GPU culls by screen size per view and per instance.
 			 */
 			IMaterial* LODMaterial = nullptr;
 		};
@@ -379,6 +380,16 @@ private:
 
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
+
+	/** The radius the static batches split material LODs at, or 0 when this proxy has none. */
+	float MaterialLODRadius = 0.0f;
+
+	/**
+	 * The radius LOD selection computes this proxy's screen size from: for GPU per-instance LOD selection the unscaled
+	 * instance radius the CPU LOD range uses too, so instance scale moves the swap like it moves geometry LODs; otherwise
+	 * the world bounds, which include BoundsScale and the WPO and displacement padding.
+	 */
+	float CalculateMaterialLODRadius() const;
 
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	UObject* Owner;

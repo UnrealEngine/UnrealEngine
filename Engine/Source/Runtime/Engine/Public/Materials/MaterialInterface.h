@@ -110,6 +110,12 @@ namespace UE::MaterialLOD
 	/** r.MaterialLOD.ScreenSize, in the same units as mesh LOD screen sizes. */
 	ENGINE_API float GetScreenSize();
 
+	/** r.MaterialLOD.Distance, in world units, or 0 while meshes swap at r.MaterialLOD.ScreenSize. */
+	ENGINE_API float GetDistance();
+
+	/** The screen size below which a mesh with bounds of SphereRadius switches to its LODMaterial. */
+	ENGINE_API float GetScreenSizeForRadius(float SphereRadius);
+
 	/** The cheaper material to render Material with when it is small on screen, or null if it has none. */
 	ENGINE_API UMaterialInterface* GetLODMaterial(UMaterialInterface* Material);
 }
