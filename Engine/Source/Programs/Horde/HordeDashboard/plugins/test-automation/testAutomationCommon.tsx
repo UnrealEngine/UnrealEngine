@@ -191,6 +191,36 @@ export const testHealthDetailsIcons = new Map<TestHealthDetailsType, string>([
     [TestHealthDetailsType.Issues, "Bug"]
 ]);
 
+export enum TestNotificationState {
+    /// No notification workflow for the stream
+    NotSet,
+    /// Notifications muted for the stream, whatever the workflow
+    Muted,
+    /// A notification workflow is set for the stream
+    Set
+}
+
+export const testNotificationIcons = new Map<TestNotificationState, string>([
+    [TestNotificationState.NotSet, "Chat"],
+    [TestNotificationState.Muted, "MuteChat"],
+    [TestNotificationState.Set, "MessageFill"]
+]);
+
+export const testNotificationOrders = new Map<TestNotificationState, number>([
+    [TestNotificationState.NotSet, 0],
+    [TestNotificationState.Muted, 1],
+    [TestNotificationState.Set, 2]
+]);
+
+export const testNotificationLabels = new Map<TestNotificationState, string>([
+    [TestNotificationState.NotSet, "Not set"],
+    [TestNotificationState.Muted, "Muted in this stream"],
+    [TestNotificationState.Set, "Enabled"]
+]);
+
+export const getTestNotificationState = (test: { notification?: string, isNotificationMuted: boolean }): TestNotificationState =>
+    test.isNotificationMuted ? TestNotificationState.Muted : !!test.notification ? TestNotificationState.Set : TestNotificationState.NotSet;
+
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean, liveUpdate?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled, liveUpdate }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
     const optionsWithSelectAll = [...options];
@@ -511,7 +541,9 @@ export const PhaseViewLink: React.FC<{ href: string, onNavigate?: () => void, ti
         onClick={(ev) => handleLinkClick(ev, () => onNavigate ? onNavigate() : navigate(href))}>{children}</a>;
 };
 
-export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string, emptyText?: string): IContextualMenuProps => {
+const EDITED_STREAM_TEXT = "edited";
+
+export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string, emptyText?: string, edited?: string[]): IContextualMenuProps => {
     const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
     let selectable = 0;
 
@@ -536,6 +568,7 @@ export const getStreamOptions = (streams: string[], onClick: (stream: string) =>
                 categoryItems.get(category.name)?.push({
                     key: `streams_${projectStore.streamById(a)?.fullname}`,
                     text: projectStore.streamById(a)?.name ?? a,
+                    secondaryText: edited?.includes(a) ? EDITED_STREAM_TEXT : undefined,
                     onClick: () => onClick(a),
                     disabled: a === selected
                 });
@@ -1189,8 +1222,8 @@ export class SameNameMetaMask {
     }
 }
 
-export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string }> = memo(({ streams, onClick, selected }) => {
-    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected, NO_OTHER_STREAM_TEXT);
+export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, edited?: string[] }> = memo(({ streams, onClick, selected, edited }) => {
+    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected, NO_OTHER_STREAM_TEXT, edited);
     return <DefaultButton
                 style={{ height: 24, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0, borderRadius: 6, backgroundColor: styles.streamBadge.backgroundColor }}
                 menuProps={menuProps}

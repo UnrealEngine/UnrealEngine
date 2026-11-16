@@ -5,7 +5,7 @@ import { MetadataRef, TestDataHandler, TestMetaStatus, TestNameRef, TestSessionR
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
-import { EditableTextField, SameNameMetaMask, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
+import { EditableTextField, SameNameMetaMask, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons, TestNotificationState, testNotificationIcons, testNotificationLabels, testNotificationOrders, getTestNotificationState } from "./testAutomationCommon";
 import { TestHistoryGraphWidget, getRestoredCompareStream } from "./testAutomationSummary";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
@@ -190,6 +190,18 @@ const renderHealthBadge = (item: TestHealthItem, width?: number): JSX.Element =>
             </HoverCard>
 }
 
+export const NotificationCell: React.FC<{ item: TestHealthItem }> = ({ item }) => {
+    const state = getTestNotificationState(item);
+    return <Stack style={{backgroundColor: booleanColors.get(state !== TestNotificationState.Set), padding: 3, borderRadius: 4, cursor: 'default'}} horizontalAlign="center" title={testNotificationLabels.get(state)}>
+                <FontIcon iconName={testNotificationIcons.get(state)} style={{fontSize: 16, padding: 1}} />
+            </Stack>
+}
+
+export const compareNotification = (a: TestHealthItem, b: TestHealthItem): number => {
+    const order = (i: TestHealthItem) => testNotificationOrders.get(getTestNotificationState(i))!;
+    return order(a) - order(b) || (a.notification ?? "").localeCompare(b.notification ?? "");
+}
+
 type TestHealthColumn = IColumn & {
     compare?: (a: TestHealthItem, b: TestHealthItem) => number;
 }
@@ -332,13 +344,9 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isCollapsible: true,
             isSorted: false,
             isSortedDescending: true,
-            onRender: (item: TestHealthItem) => {
-                return <Stack style={{backgroundColor: booleanColors.get(!item.notification), padding: 3, borderRadius: 4, cursor: 'default'}} horizontalAlign="center" title={!!item.notification? "Enabled" : "Not set"}>
-                            <FontIcon iconName={!!item.notification ? "MessageFill": "MuteChat"} style={{fontSize: 16, padding: 1}} />
-                        </Stack>
-            },
+            onRender: (item: TestHealthItem) => <NotificationCell item={item} />,
             onColumnClick: (_, column) => onClickColumn(column),
-            compare: (a: TestHealthItem, b: TestHealthItem) => a.notification?.localeCompare(b.notification ?? "") ?? -1
+            compare: compareNotification
         },
         {
             key: 'tags',
@@ -615,6 +623,7 @@ type DeepLinkState = {
         url?: string;
     };
     notification: {
+        channel?: string;
         isFetching?: boolean;
         url?: string;
     };
@@ -669,6 +678,20 @@ const OwnersCell: React.FC<{ item: TestHealthItem }> = observer(({ item }) => {
             </Stack>;
 });
 
+export const MUTED_NOTIFICATION_NOTE = "The workflow is kept and resumes when the stream is unmuted.";
+
+export const MuteNotificationControl: React.FC<{ test: TestHealthItem, stream: string, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, stream, onUpdateItem }) => {
+    test.subscribeUpdate();
+    const muted = test.isNotificationMutedIn(stream);
+    const disabled = !test.getNotification(stream) && !muted;
+    // the dark theme forces the thumb colour, disabled or not
+    const thumbStyle = disabled ? {'.ms-Toggle-thumb': {background: `${textEmphasisColor()} !important`}} : undefined;
+    return <Stack horizontal verticalAlign="center" tokens={{childrenGap: 4}} style={{cursor: 'default', padding: '4px 12px', backgroundColor: booleanColors.get(muted)}} title={muted ? MUTED_NOTIFICATION_NOTE : undefined}>
+                <Toggle label="Mute notifications" inlineLabel styles={{root: {marginBottom: 0, selectors: thumbStyle}}} checked={muted} disabled={disabled} onChange={(_, checked) => { test.setNotificationMuted(stream, !!checked); onUpdateItem(test); }} />
+                {muted && <FontIcon iconName="Warning" aria-label={MUTED_NOTIFICATION_NOTE} style={{fontSize: 14, color: getStatusColors().get(StatusColor.Warnings)}} />}
+            </Stack>
+});
+
 export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onUpdateItem }) => {
     testTeamHandler.subscribeToIndexUpdate();
     const [streams, setStreams] = useState<{current: string, toCompare?: string}>(
@@ -683,10 +706,14 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
     const view = (handler.getSearchParam("subview") as string | undefined) ?? TestHealthDetailsType.Trends;
 
+    const [notificationStream, setNotificationStream] = useState<string>(test.stream);
+    useEffect(() => setNotificationStream(test.stream), [test.nameRef.id, test.stream]);
+    const notification = test.getNotification(notificationStream);
+
     // reset deep link notification state when notification changes
     useEffect(() => {
         setDeepLinkState(prev => ({...prev, notification: {}}));
-    }, [test.notification]);
+    }, [notification]);
 
     // fetch users info when test changes
     useEffect(() => {
@@ -741,7 +768,8 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
     }
 
     const commonMetaKeys = metadataSet.size === 1? handler.filterState.metadata?.keys().toArray() : MetadataRef.identifyCommonKeys(Array.from(metadataSet));
-    const availableStreams = handler.getStreamsWithTest(test.nameRef).filter((s) => s !== streams.current);
+    const streamsWithTest = handler.getStreamsWithTest(test.nameRef);
+    const availableStreams = streamsWithTest.filter((s) => s !== streams.current);
 
     const onClickStream = useCallback((targetStream: string) => {
         setStreams(prev => ({...prev, toCompare: undefined}));
@@ -766,14 +794,18 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
     const profileOptions: IComboBoxOption[] = profileColors.getDomain().map(p => ({key: p.toLowerCase(), text: p, styles: {optionText: {backgroundColor: profileColors.get(p), padding: 3, borderRadius: 4, minWidth: 72}}}));
     const harnessOptions: IComboBoxOption[] = harnessColors.getDomain().map(p => ({key: p.toLowerCase(), text: p}));
-    const notificationOptions: IComboBoxOption[] | undefined = projectStore.streamById(test.stream)?.workflows?.filter(w => !!w.reportChannel).map(w => ({key: w.id, text: w.id, data: w.id}));
+    const notificationOptions: IComboBoxOption[] | undefined = projectStore.streamById(notificationStream)?.workflows?.filter(w => !!w.reportChannel).map(w => ({key: w.id, text: w.id, data: w.id}));
     if (!!notificationOptions) {
-        notificationOptions.unshift({key: 'disable', text: '- disable notification -', data: undefined});
+        notificationOptions.unshift({key: 'disable', text: 'none', data: undefined});
     }
-    const notificationReportChannel = projectStore.streamById(test.stream)?.workflows?.find(w => w.id === test.notification)?.reportChannel;
+    const notificationReportChannel = projectStore.streamById(notificationStream)?.workflows?.find(w => w.id === notification)?.reportChannel;
+    // a workflow without a report channel delivers nothing
+    const notificationIcon = testNotificationIcons.get(getTestNotificationState({ notification: notificationReportChannel && notification, isNotificationMuted: test.isNotificationMutedIn(notificationStream) }));
+    const notificationStreams = Array.from(new Set([test.stream, ...streamsWithTest, ...test.notificationStreams]));
     const getNotificationReportLinkAsync = useCallback(async () => {
         if (!!notificationReportChannel) {
-            if (!!deepLinkState.notification.url) {
+            // a fetch still running when the stream changes resolves for the previous channel
+            if (!!deepLinkState.notification.url && deepLinkState.notification.channel === notificationReportChannel) {
                 return deepLinkState.notification.url;
             }
             setDeepLinkState(prev => ({...prev, notification: {isFetching: true}}));
@@ -781,7 +813,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
             try {
                 response = await backend.getDeepLinkChannelLink(notificationReportChannel);
             } catch (error) { /* ignore */ } finally {
-                setDeepLinkState(prev => ({...prev, notification: {isFetching: false, url: response?.url}}));
+                setDeepLinkState(prev => ({...prev, notification: {isFetching: false, url: response?.url, channel: notificationReportChannel}}));
                 if (!!response?.url) {
                     return response.url;
                 } else {
@@ -792,7 +824,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                 }
             }
         }
-    }, [notificationReportChannel, deepLinkState.notification.url]);
+    }, [notificationReportChannel, deepLinkState.notification.url, deepLinkState.notification.channel]);
     const getDirectMessageLinkAsync = useCallback(async () => {
         if (!!test.displayOwners || !!test.customers) {
             if (!!deepLinkState.directMessage.url) {
@@ -929,35 +961,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                             </Stack>
                             <Stack tokens={{childrenGap: 8}} grow>
 
-                                <Stack horizontal verticalAlign="start" tokens={{childrenGap: 6}} style={{cursor: 'default'}}>
-                                    <Label style={{whiteSpace: 'nowrap'}}>Degradation Notification: </Label>
-                                    {!notificationOptions && <Text style={{color:textEmphasisColor(), cursor: 'default'}}>no workflow available in this stream</Text>}
-                                    {!!notificationOptions &&
-                                        <Stack horizontalAlign="end" horizontal>
-                                            <ComboBox
-                                                key={`notification-${test.updated}`}
-                                                styles={{root: {width: 150, height: 24}}}
-                                                placeholder="none"
-                                                autoComplete="on"
-                                                options={notificationOptions}
-                                                text={test.notification}
-                                                onChange={(_1, option) => { test.notification = option?.data as string | undefined; onUpdateItem(test); }}
-                                                title={test.notification}
-                                            />
-                                            {!!notificationReportChannel &&
-                                                <Link style={{padding: '0px 5px'}} title="open target channel" onClick={() => { getNotificationReportLinkAsync().then(link => link && window.open(link, '_blank')); }} disabled={deepLinkState.notification.isFetching}>
-                                                    {!deepLinkState.notification.isFetching && <FontIcon iconName="MessageFill" style={{fontSize: 17, paddingRight: 4}} />}
-                                                    {!!deepLinkState.notification.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
-                                                </Link>
-                                            }
-                                            {!notificationReportChannel &&
-                                                <Stack style={{padding: '0px 5px'}}><FontIcon iconName="MuteChat" style={{fontSize: 17, paddingRight: 4}} /></Stack>
-                                            }
-                                        </Stack>
-                                    }
-                                </Stack>
-
-                                <Stack horizontal verticalAlign="start" tokens={{childrenGap: 12}} grow>
+                                <Stack horizontal verticalAlign="start" tokens={{childrenGap: 12}}>
                                     <Stack tokens={{childrenGap: 6}} style={{borderRadius: 4}} verticalAlign="start">
                                         <Label>Owners: </Label>
                                         <Stack horizontal tokens={{childrenGap: 6}} wrap>
@@ -1005,6 +1009,43 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                             {!!deepLinkState.directMessage.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
                                         </Link>
                                     }
+                                </Stack>
+
+                                <Stack tokens={{childrenGap: 6}}>
+                                    <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}}>
+                                        <Label>Notifications in</Label>
+                                        <StreamSelector streams={notificationStreams} selected={notificationStream} onClick={setNotificationStream} edited={test.editedNotificationStreams} />
+                                    </Stack>
+                                    <Stack tokens={{childrenGap: 6}} style={{paddingLeft: 12}}>
+                                        <Stack horizontal verticalAlign="start" tokens={{childrenGap: 6}} style={{cursor: 'default'}}>
+                                            <Label style={{whiteSpace: 'nowrap'}}>Degradation: </Label>
+                                            {!notificationOptions && <Text style={{color:textEmphasisColor(), cursor: 'default'}}>no workflow available in this stream</Text>}
+                                            {!!notificationOptions &&
+                                                <Stack horizontalAlign="end" horizontal>
+                                                    <ComboBox
+                                                        key={`notification-${notificationStream}-${test.updated}`}
+                                                        styles={{root: {width: 150, height: 24}}}
+                                                        placeholder="none"
+                                                        autoComplete="on"
+                                                        options={notificationOptions}
+                                                        text={notification}
+                                                        onChange={(_1, option) => { test.setNotification(notificationStream, option?.data as string | undefined); onUpdateItem(test); }}
+                                                        title={notification}
+                                                    />
+                                                    {!!notificationReportChannel &&
+                                                        <Link style={{padding: '0px 5px'}} title="open target channel" onClick={() => { getNotificationReportLinkAsync().then(link => link && window.open(link, '_blank')); }} disabled={deepLinkState.notification.isFetching}>
+                                                            {!deepLinkState.notification.isFetching && <FontIcon iconName={notificationIcon} style={{fontSize: 17, paddingRight: 4}} />}
+                                                            {!!deepLinkState.notification.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
+                                                        </Link>
+                                                    }
+                                                    {!notificationReportChannel &&
+                                                        <Stack style={{padding: '0px 5px'}}><FontIcon iconName={notificationIcon} style={{fontSize: 17, paddingRight: 4}} /></Stack>
+                                                    }
+                                                </Stack>
+                                            }
+                                        </Stack>
+                                        <MuteNotificationControl test={test} stream={notificationStream} onUpdateItem={onUpdateItem} />
+                                    </Stack>
                                 </Stack>
 
                             </Stack>

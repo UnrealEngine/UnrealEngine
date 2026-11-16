@@ -69,7 +69,8 @@ class TestAuditRecordsV2 extends TestAuditRecords {
             owner: entry.owners?.[0],
             altOwners: entry.owners && entry.owners.length > 1 ? entry.owners.slice(1) : undefined,
             customers: entry.customers,
-            notifications: entry.notifications?.entries().reduce((obj, [stream, workflow]) => { obj[stream] = workflow; return obj }, {})
+            notifications: entry.notifications?.entries().reduce((obj, [stream, workflow]) => { obj[stream] = workflow; return obj }, {}),
+            mutedNotificationStreams: entry.mutedNotificationStreams?.size ? Array.from(entry.mutedNotificationStreams) : undefined
         };
 
         try {
@@ -732,6 +733,7 @@ export class TestDataV2 implements TestVersionFetcher {
         audit.owners = owners.length > 0 ? owners : undefined;
         audit.customers = item.customers;
         audit.notifications = item.notifications ? new Map(Object.keys(item.notifications).map(stream => [stream, item.notifications![stream]])): undefined;
+        audit.mutedNotificationStreams = item.mutedNotificationStreams?.length ? new Set(item.mutedNotificationStreams) : undefined;
         audit.team = item.team;
         audit.harness = item.harness;
         audit.profile = item.profile;

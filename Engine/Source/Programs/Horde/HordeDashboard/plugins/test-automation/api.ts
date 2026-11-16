@@ -542,6 +542,9 @@ export type TestAuditPost = {
     /// The notification settings as stream/workflow pair
     notifications?: Record<string, string>,
 
+    /// The stream ids for which notifications are muted
+    mutedNotificationStreams?: string[],
+
     // The team associated with this test
     team?: string,
 

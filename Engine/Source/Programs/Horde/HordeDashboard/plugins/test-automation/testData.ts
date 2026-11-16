@@ -810,7 +810,8 @@ export class TestAudit {
             ...this,
             owners: this.owners?.slice(),
             customers: this.customers?.slice(),
-            notifications: this.notifications? new Map(this.notifications.entries()) : undefined
+            notifications: this.notifications? new Map(this.notifications.entries()) : undefined,
+            mutedNotificationStreams: this.mutedNotificationStreams ? new Set(this.mutedNotificationStreams) : undefined
         };
     }
 
@@ -823,6 +824,7 @@ export class TestAudit {
     owners?: string[];
     customers?: string[];
     notifications?: Map<StreamId, WorkflowId>;
+    mutedNotificationStreams?: Set<StreamId>;
     team?: string;
     harness?: string;
     intent?: string;

@@ -437,25 +437,77 @@ export class TestHealthItem {
     }
 
     get notification() {
-        return this.audit?.notifications?.get(this.stream);
+        return this.getNotification(this.stream);
     }
 
-    set notification(value: string | undefined) {
+    getNotification(stream: string) {
+        return this.audit?.notifications?.get(stream);
+    }
+
+    setNotification(stream: string, value: string | undefined) {
         const audit = this.getOrStartTransaction();
         if (!value) {
             if (audit.notifications) {
-                audit.notifications.delete(this.stream);
+                audit.notifications.delete(stream);
                 if (audit.notifications.size === 0) {
                     audit.notifications = undefined;
                 }
             }
+            // a mute without a workflow could not be removed from the UI
+            this.setNotificationMuted(stream, false);
         } else {
             if (!audit.notifications) {
                 audit.notifications = new Map();
-            }            
-            audit.notifications.set(this.stream, value);
+            }
+            audit.notifications.set(stream, value);
         }
         this.setUpdated()
+    }
+
+    get isNotificationMuted(): boolean {
+        return this.isNotificationMutedIn(this.stream);
+    }
+
+    isNotificationMutedIn(stream: string): boolean {
+        return !!this.audit?.mutedNotificationStreams?.has(stream);
+    }
+
+    setNotificationMuted(stream: string, value: boolean) {
+        const audit = this.getOrStartTransaction();
+        if (!value) {
+            if (audit.mutedNotificationStreams) {
+                audit.mutedNotificationStreams.delete(stream);
+                if (audit.mutedNotificationStreams.size === 0) {
+                    audit.mutedNotificationStreams = undefined;
+                }
+            }
+        } else {
+            if (!audit.mutedNotificationStreams) {
+                audit.mutedNotificationStreams = new Set();
+            }
+            audit.mutedNotificationStreams.add(stream);
+        }
+        this.setUpdated();
+    }
+
+    // Streams with a workflow or a mute, staged edits included
+    get notificationStreams(): string[] {
+        return Array.from(TestHealthItem.notificationStreamsOf(this.audit));
+    }
+
+    // Streams whose workflow or mute differs from the last posted audit
+    get editedNotificationStreams(): string[] {
+        const staged = this.transientCopy;
+        if (!staged) return [];
+        const posted = this.handler.testAudits.get(this.nameRef)?.getLatest();
+        const streams = new Set([...TestHealthItem.notificationStreamsOf(staged), ...TestHealthItem.notificationStreamsOf(posted)]);
+        return Array.from(streams).filter(stream =>
+            staged.notifications?.get(stream) !== posted?.notifications?.get(stream)
+            || !!staged.mutedNotificationStreams?.has(stream) !== !!posted?.mutedNotificationStreams?.has(stream));
+    }
+
+    private static notificationStreamsOf(audit?: TestAudit): Set<string> {
+        return new Set([...(audit?.notifications?.keys() ?? []), ...(audit?.mutedNotificationStreams ?? [])]);
     }
 
     linkRecipeIds(ids: Iterable<string>) {
