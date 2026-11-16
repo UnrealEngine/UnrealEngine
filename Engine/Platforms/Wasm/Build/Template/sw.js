@@ -18,7 +18,22 @@ let manifestPromise = null;
 // the fetch handler opened this scope's cache for every request (325 CacheStorage::Open
 // round trips to the browser on a warm Lyra visit, one per engine read); the handle is kept for the worker's life
 let cacheHandle = null;
-const openCache = () => cacheHandle || (cacheHandle = caches.open(CACHE).catch((e) => { cacheHandle = null; throw e; }));
+// Every open of this scope's cache goes through openStore: once the data cache is off (killed: the kill switch, or the page's
+// 'off' message) an open would make the cache again after its delete (caches.open creates the name), so it fails instead, as
+// an open that Cache Storage refuses does. A job this worker queued before (a store, the prune, the HTTP cache copy check 5 s
+// after a visit's ready, the index read of a message) then ends without the cache (UE-412033)
+// The off state lives in this worker's memory only, and a worker the browser stops and starts again (while a page it still
+// controls posts or reads after its unregister) begins with killed false: every open first waits for this life's first read
+// of wasm-cache.json (listChecked, manifest()), which turns the worker off again when the host still says {"sw": "off"}
+let listChecked = null;
+const LIST_CHECK_MS = 2000;
+async function openStore() {
+  if (!killed && !listChecked) manifest();
+  if (!killed) await listChecked;
+  if (killed) throw new Error('the data cache is off (wasm-cache.json {"sw": "off"})');
+  return caches.open(CACHE);
+}
+const openCache = () => cacheHandle || (cacheHandle = openStore().catch((e) => { cacheHandle = null; throw e; }));
 const pending = new Map();  // url -> promise of the cached Response
 const writes = new Map();   // url?v=sha1 -> its whole-file load's cache writes, settled (fill), until they end
 const errors = [];
@@ -122,6 +137,15 @@ const releasedPage = (map) => released.has(map) && [...bound.values()].some((b) 
 // page's); with no tier, the untagged ones
 const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(entry) && (!entry.tier || entry.tier === tier));
 self.addEventListener('message', (event) => {
+  // the page's kill switch ({"sw": "off"}): handled before anything here opens the cache
+  // only from a page of this worker's own folder: a parent folder's worker that controls a page further down keeps its own cache
+  if (event.data && event.data.type === 'off') {
+    const source = event.source && event.source.url;
+    if (!source || new URL('.', source).href === self.registration.scope) event.waitUntil(turnOff());
+    return;
+  }
+  // (after that, a stop still ends the loads a page started before; nothing else loads or stores)
+  if (killed) { if (event.data && event.data.type === 'stop') stopLoads(event.source && event.source.id, String(event.data.why || '')); return; }
   indexStore();   // before the first fill queues a write
   const from = event.source && event.source.id;
   if (from && event.source.type === 'window') windowIds.add(from);   // (pageOf)
@@ -247,7 +271,7 @@ async function loadTierStart(clientId, map, tier) {
 async function fillIfRoom(page, url, entry) {
   const key = url + '?v=' + entry.sha1;
   const loading = () => pending.has(key) || blobs.has(key);   // asked again after each wait: a read may start the load meanwhile
-  const cache = loading() ? null : await caches.open(CACHE);
+  const cache = loading() ? null : await openStore();
   const lookup = !!cache && !loading() && await mayBeStored(key);
   const stored = lookup && !loading() && !!(await cachedResponse(cache, key));
   if (!loading() && !stored) {
@@ -276,7 +300,7 @@ function readBindings() {
   if (!bindingsRead) {
     bindingsRead = (async () => {
       try {
-        const cache = await caches.open(CACHE);
+        const cache = await openStore();
         for (const request of await cache.keys()) {
           if (!request.url.startsWith(INTERNAL + 'bind/')) continue;
           const id = decodeURIComponent(request.url.slice((INTERNAL + 'bind/').length));
@@ -290,17 +314,22 @@ function readBindings() {
 }
 async function bind(id, files) {
   if (!Array.isArray(files) || !files.length) return;
-  await readBindings();
+  // bound at once, before the stored bindings are read (they never replace a page's own, readBindings): the page's reads that
+  // follow its 'bind' are its own (pageOf, stopLoads) even while the first open of the cache still waits (openStore)
   const at = Date.now();
   bound.set(id, { map: indexManifest(files), at });
-  try { await (await caches.open(CACHE)).put(INTERNAL + 'bind/' + encodeURIComponent(id), new Response(JSON.stringify({ files, at }))); } catch (e) { /* quota */ }
+  await readBindings();
+  try { await (await openStore()).put(INTERNAL + 'bind/' + encodeURIComponent(id), new Response(JSON.stringify({ files, at }))); } catch (e) { /* quota */ }
 }
 async function livePages() {
   try { return new Set((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((c) => c.id).filter(Boolean)); } catch (e) { return new Set(); }
 }
 // The list for a request from this client (a page or one of its Workers); the newest list when it is not bound
 async function manifestFor(clientId) {
+  // (the data cache off: nothing is listed, so every read goes to the network, also a still-open page's bound list's)
+  if (killed) return new Map();
   await readBindings();
+  if (killed) return new Map();
   if (clientId && bound.has(clientId)) return bound.get(clientId).map;
   if (clientId && workerPage.has(clientId) && bound.has(workerPage.get(clientId))) return bound.get(workerPage.get(clientId)).map;
   if (clientId && bound.size) {
@@ -502,7 +531,7 @@ async function releaseLateIfWarm(clientId, map, tier) {
   if (!warmAtPick.has(map)) return;
   warmAtPick.delete(map);
   if (released.has(map)) return;
-  const store = await caches.open(CACHE);
+  const store = await openStore();
   const stored = async ([url, entry]) => { const key = url + '?v=' + entry.sha1; return !!(await store.match(key + '&parts')) || !!(await store.match(key)); };
   for (const file of tierStartFiles(map, tier)) {
     if (!(await stored(file))) {
@@ -535,7 +564,7 @@ async function prefetch(clientId) {
   // with the start-up data)
   const data = wanted.filter(([url, entry]) => !isBinary(url) && !isLate(entry) && !isTierContainer(url, entry));
   // A visit that finds every boot file cached has no boot download to protect: the late containers load now
-  const store = await caches.open(CACHE);
+  const store = await openStore();
   let storedNow = false;
   for (const [url, entry] of code) if (isWasm(url) && await store.match(url + '?v=' + entry.sha1 + '&parts')) storedNow = true;
   storedAtStart.delete(clientId);
@@ -576,7 +605,7 @@ async function prefetch(clientId) {
   await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fillFor(clientId, url, entry)));
   // Ahead of the containers themselves, and only for one not in the cache yet (measured: every repeat visit fetched the
   // tails again, about 0.94 MB, though the whole container was already stored); a container's staged head too
-  const cache = await caches.open(CACHE);
+  const cache = await openStore();
   for (const [url, entry] of data) {
     const key = url + '?v=' + entry.sha1;
     // (only for a container this worker loads whole, with a usable layout, and has not loaded or given up on yet: its pieces
@@ -750,13 +779,19 @@ function indexManifest(entries) {
 const MANIFEST_RETRY_MS = 10000;
 function manifest() {
   if (!manifestPromise) {
-    manifestPromise = fetch(new URL('wasm-cache.json', self.registration.scope), { cache: 'no-cache' })
+    // (the off setting is acted on before anything opens the cache: openStore waits for this read, settled either way)
+    const listed = fetch(new URL('wasm-cache.json', self.registration.scope), { cache: 'no-cache' })
       .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then((list) => (Array.isArray(list) ? keepList(list) : killSwitch(list))).then(indexManifest).then((map) => { prune(map); return map; })
+      .then(async (list) => { if (!Array.isArray(list)) await killSwitch(list); return list; });
+    // (at most LIST_CHECK_MS: a list fetch that never settles, such as during an outage, must not hold a running game's reads
+    // from the cache; the off setting is still acted on when the list arrives)
+    if (!listChecked) listChecked = Promise.race([listed.then(() => {}, () => {}), new Promise((resolve) => setTimeout(resolve, LIST_CHECK_MS))]);
+    manifestPromise = listed
+      .then((list) => (Array.isArray(list) ? keepList(list) : [])).then(indexManifest).then((map) => { prune(map); return map; })
       .catch(async (e) => {
         setTimeout(() => { manifestPromise = null; }, MANIFEST_RETRY_MS);
         let list = [];
-        try { const last = await (await caches.open(CACHE)).match(INTERNAL + 'list'); list = last ? await last.json() : []; } catch (x) { list = []; }
+        try { const last = await (await openStore()).match(INTERNAL + 'list'); list = last ? await last.json() : []; } catch (x) { list = []; }
         post({ type: 'log', text: 'SW LIST_FAILED ' + e + (list.length ? ': using the last good list (' + list.length + ' files)' : ': no list kept') });
         return indexManifest(Array.isArray(list) ? list : []);
       });
@@ -764,20 +799,28 @@ function manifest() {
   return manifestPromise;
 }
 async function keepList(list) {
-  try { await (await caches.open(CACHE)).put(INTERNAL + 'list', new Response(JSON.stringify(list))); } catch (e) { /* quota */ }
+  try { await (await openStore()).put(INTERNAL + 'list', new Response(JSON.stringify(list))); } catch (e) { /* quota */ }
   return list;
 }
 
 async function killSwitch(list) {
   if (list && list.sw === 'off' && !killed) {
-    killed = true;
     post({ type: 'log', text: 'SW OFF: the host turned the data cache off (wasm-cache.json {"sw":"off"})' });
     post({ type: 'sw-off' });
-    cacheHandle = null;
-    await caches.delete(CACHE);
-    await self.registration.unregister();
+    await turnOff();
   }
   return [];
+}
+// The data cache off for this worker's life: no open makes the cache again (openStore), nothing listed is read through it
+// (an empty list), the cache is deleted and the worker unregistered. The kill switch above, or the page's 'off' message: the
+// page read {"sw": "off"} itself (wasm-loader.js turnOffDataCache), on a visit this worker may not have seen (a hard reload)
+async function turnOff() {
+  if (killed) return;
+  killed = true;
+  cacheHandle = null;
+  manifestPromise = Promise.resolve(new Map());
+  try { await caches.delete(CACHE); } catch (e) { /* the page deletes it too */ }
+  try { await self.registration.unregister(); } catch (e) { /* the page unregisters it too */ }
 }
 
 // does a file of this size fit what the origin may still store? (no estimate: assume it does)
@@ -823,7 +866,7 @@ async function prune(map) {
   if (!map || !map.size) return;
   await readBindings();
   const live = await livePages();
-  const cache = await caches.open(CACHE);
+  const cache = await openStore();
   const maps = [map];
   for (const [id, b] of [...bound.entries()]) {
     if (live.has(id)) { maps.push(b.map); continue; }
@@ -1383,7 +1426,7 @@ function rangesOf(cache, key) {
 let storeIndex = null;
 function indexStore() {
   if (!storeIndex) {
-    storeIndex = caches.open(CACHE).then((cache) => cache.keys()).then((requests) => {
+    storeIndex = openStore().then((cache) => cache.keys()).then((requests) => {
       const stored = new Set();    // keys with a whole entry or a piece index (&parts)
       const pieces = new Set();    // keys with at least one stored piece (a fill an earlier visit cut off)
       const ranges = new Map();    // key -> [[a, b], ...] of stored late-chunk ranges
@@ -1719,7 +1762,7 @@ function fill(url, entry, page) {
   let started = null;
   starting.set(key, new Promise((resolve) => { started = resolve; }));
   const job = (async () => {
-    const cache = await caches.open(CACHE);
+    const cache = await openStore();
     const lookup = await mayBeStored(key);
     const hit = lookup ? await cachedResponse(cache, key) : null;
     if (hit) {
@@ -2126,7 +2169,7 @@ async function readable(key, blob, url, range) {
     failed.add(key);
     errors.push(key + ': read ' + e);
     post({ type: 'log', text: 'SW READ_FAILED ' + key + ' ' + (range || 'whole') + ': ' + e + ' (from the network from now on)' });
-    caches.open(CACHE).then((c) => deleteCached(c, key)).catch(() => {});
+    openStore().then((c) => deleteCached(c, key)).catch(() => {});
     return null;
   }
 }
@@ -2220,7 +2263,7 @@ self.addEventListener('fetch', (event) => {
   let listed = null;
   event.respondWith((async () => {
     const map = await manifestFor(event.clientId);
-    const entry = listed = map.get(url);
+    const entry = listed = killed ? null : map.get(url);
     if (!entry) return fetch(request).then((r) => isolated(r, request));
     // The fetch backend's size probe (HEAD, Range: bytes=0-) is answered from the list, so a host's precompressed
     // .br can never report a compressed length
@@ -2228,7 +2271,10 @@ self.addEventListener('fetch', (event) => {
       return new Response(null, { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(entry.size) }) });
     }
     const range = request.headers.get('Range');
-    const cache = await openCache();
+    // (an open that fails because the data cache went off meanwhile (openStore) reads from the network, as an unlisted file
+    // does; any other failed open fails the read, as before: a listed code file is never handed over unchecked)
+    const cache = await openCache().catch((e) => { if (killed) return null; throw e; });
+    if (!cache) { listed = null; return fetch(request).then((r) => isolated(r, request)); }
     const key = url + '?v=' + entry.sha1;
     // a read of a page that stopped starts no load and stores nothing (stopLoads): it joins a load under way, else it is read as
     // a file this worker does not store
