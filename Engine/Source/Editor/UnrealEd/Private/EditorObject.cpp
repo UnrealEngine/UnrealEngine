@@ -230,6 +230,102 @@ static bool IsEndOfProperties(const TCHAR* Str, int32 Depth)
 	return GetEND(&Str, TEXT("Actor")) || GetEND(&Str, TEXT("DefaultProperties")) || GetEND(&Str, TEXT("structdefaultproperties")) || (GetEND(&Str, TEXT("Object")) && Depth);
 }
 
+/** Advances SourceText past the END FOLIAGE line of a block whose BEGIN FOLIAGE line was already consumed. */
+static void SkipFoliageBlock(const TCHAR*& SourceText)
+{
+	FString TextLine;
+	while (FParse::Line(&SourceText, TextLine))
+	{
+		const TCHAR* StrPtr = *TextLine;
+		if (GetEND(&StrPtr, TEXT("Foliage")))
+		{
+			break;
+		}
+	}
+}
+
+/**
+ * Imports the instances of a BEGIN FOLIAGE block onto the matching component of SubobjectRoot.
+ * Always consumes the block up to and including its END FOLIAGE line.
+ */
+static void ImportFoliageBlock(const TCHAR* HeaderParams, const TCHAR*& SourceText, UObject* SubobjectRoot)
+{
+	UFoliageType* SourceFoliageType = nullptr;
+	FName ComponentName;
+	if (SubobjectRoot &&
+		ParseObject<UFoliageType>(HeaderParams, TEXT("FoliageType="), SourceFoliageType, nullptr) &&
+		FParse::Value(HeaderParams, TEXT("Component="), ComponentName))
+	{
+		UPrimitiveComponent* ActorComponent = FindObjectFast<UPrimitiveComponent>(SubobjectRoot, ComponentName);
+
+		if (ActorComponent && ActorComponent->GetComponentLevel())
+		{
+			UWorld* World = ActorComponent->GetWorld();
+			TMap<AInstancedFoliageActor*, TArray<FFoliageInstance>> FoliageInstances;
+
+			const TCHAR* StrPtr;
+			FString TextLine;
+			while (FParse::Line(&SourceText, TextLine))
+			{
+				StrPtr = *TextLine;
+				if (GetEND(&StrPtr, TEXT("Foliage")))
+				{
+					break;
+				}
+
+				// Parse the instance properties
+				FFoliageInstance Instance;
+				FString Temp;
+				if (FParse::Value(StrPtr, TEXT("Location="), Temp, false))
+				{
+					FVector Location;
+					GetFVECTOR(*Temp, Location);
+					Instance.Location = Location;
+				}
+				if (FParse::Value(StrPtr, TEXT("Rotation="), Temp, false))
+				{
+					GetFROTATOR(*Temp, Instance.Rotation, 1);
+				}
+				if (FParse::Value(StrPtr, TEXT("PreAlignRotation="), Temp, false))
+				{
+					GetFROTATOR(*Temp, Instance.PreAlignRotation, 1);
+				}
+				if (FParse::Value(StrPtr, TEXT("DrawScale3D="), Temp, false))
+				{
+					FVector DrawScale3D;
+					GetFVECTOR(*Temp, DrawScale3D);
+					Instance.DrawScale3D = (FVector3f)DrawScale3D;
+				}
+				FParse::Value(StrPtr, TEXT("Flags="), Instance.Flags);
+
+				Instance.BaseComponent = ActorComponent;
+
+				if (AInstancedFoliageActor* IFA = AInstancedFoliageActor::Get(World, true, ActorComponent->GetComponentLevel(), Instance.Location))
+				{
+					FoliageInstances.FindOrAdd(IFA).Add(MoveTemp(Instance));
+				}
+			}
+
+			for (const TPair<AInstancedFoliageActor*, TArray<FFoliageInstance>>& Pair : FoliageInstances)
+			{
+				AInstancedFoliageActor* IFA = Pair.Key;
+				FFoliageInfo* MeshInfo = nullptr;
+				UFoliageType* FoliageType = IFA->AddFoliageType(SourceFoliageType, &MeshInfo);
+				TArray<const FFoliageInstance*> InstancePtrs;
+				InstancePtrs.Reserve(Pair.Value.Num());
+				Algo::Transform(Pair.Value, InstancePtrs, [](const FFoliageInstance& FoliageInstance) { return &FoliageInstance; });
+				if (MeshInfo)
+				{
+					MeshInfo->AddInstances(FoliageType, InstancePtrs);
+				}
+			}
+			
+			return;
+		}
+	}
+	SkipFoliageBlock(SourceText);
+}
+
 /**
  * Parse and import text as property values for the object specified.  This function should never be called directly - use ImportObjectProperties instead.
  * 
@@ -381,77 +477,7 @@ static const TCHAR* ImportProperties(
 		}
 		else if (GetBEGIN(&Str, TEXT("Foliage")))
 		{
-			UFoliageType* SourceFoliageType;
-			FName ComponentName;
-			if (SubobjectRoot &&
-				ParseObject<UFoliageType>(Str, TEXT("FoliageType="), SourceFoliageType, nullptr) &&
-				FParse::Value(Str, TEXT("Component="), ComponentName) )
-			{
-				UPrimitiveComponent* ActorComponent = FindObjectFast<UPrimitiveComponent>(SubobjectRoot, ComponentName);
-
-				if (ActorComponent && ActorComponent->GetComponentLevel())
-				{
-					UWorld* World = ActorComponent->GetWorld();
-					TMap<AInstancedFoliageActor*, TArray<FFoliageInstance>> FoliageInstances;
-					
-					const TCHAR* StrPtr;
-					FString TextLine;
-					while (FParse::Line(&SourceText, TextLine))
-					{
-						StrPtr = *TextLine;
-						if (GetEND(&StrPtr, TEXT("Foliage")))
-						{
-							break;
-						}
-
-						// Parse the instance properties
-						FFoliageInstance Instance;
-						FString Temp;
-						if (FParse::Value(StrPtr, TEXT("Location="), Temp, false))
-						{
-							FVector Location;
-							GetFVECTOR(*Temp, Location);
-							Instance.Location = Location;
-						}
-						if (FParse::Value(StrPtr, TEXT("Rotation="), Temp, false))
-						{
-							GetFROTATOR(*Temp, Instance.Rotation, 1);
-						}
-						if (FParse::Value(StrPtr, TEXT("PreAlignRotation="), Temp, false))
-						{
-							GetFROTATOR(*Temp, Instance.PreAlignRotation, 1);
-						}
-						if (FParse::Value(StrPtr, TEXT("DrawScale3D="), Temp, false))
-						{
-							FVector DrawScale3D;
-							GetFVECTOR(*Temp, DrawScale3D);
-							Instance.DrawScale3D = (FVector3f)DrawScale3D;
-						}
-						FParse::Value(StrPtr, TEXT("Flags="), Instance.Flags);
-
-						Instance.BaseComponent = ActorComponent;
-
-						if (AInstancedFoliageActor* IFA = AInstancedFoliageActor::Get(World, true, ActorComponent->GetComponentLevel(), Instance.Location))
-						{
-							FoliageInstances.FindOrAdd(IFA).Add(MoveTemp(Instance));
-						}
-					}
-
-					for (const auto& Pair : FoliageInstances)
-					{
-						AInstancedFoliageActor* IFA = Pair.Key;
-						FFoliageInfo* MeshInfo = nullptr;
-						UFoliageType* FoliageType = IFA->AddFoliageType(SourceFoliageType, &MeshInfo);
-						TArray<const FFoliageInstance*> InstancePtrs;
-						InstancePtrs.Reserve(Pair.Value.Num());
-						Algo::Transform(Pair.Value, InstancePtrs, [](const FFoliageInstance& FoliageInstance) { return &FoliageInstance; });
-						if (MeshInfo)
-						{
-							MeshInfo->AddInstances(FoliageType, InstancePtrs);
-						}
-					}
-				}
-			}
+			ImportFoliageBlock(Str, SourceText, SubobjectRoot);
 		}
 		else if( GetBEGIN(&Str,TEXT("Object")))
 		{
@@ -1231,8 +1257,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 		}
 		else if (GetBEGIN(&Str, TEXT("Foliage")))
 		{
-			Warn->Logf(ELogVerbosity::Error, TEXT("BEGIN Foliage: Foliage is not supported in the MultiStepsImport use ImportObjectProperties to import these"));
-			return nullptr;
+			SkipFoliageBlock(CurrentSourceText);
 		}
 		else if(GetBEGIN(&Str,TEXT("Object")))
 		{
@@ -1719,6 +1744,10 @@ static const TCHAR* ImportPropertiesStep(
 			if (HandleLineNumber(Str))
 			{
 				continue;
+			}
+			else if (GetBEGIN(&Str, TEXT("Foliage")))
+			{
+				ImportFoliageBlock(Str, CurrentSourceText, SubobjectRoot);
 			}
 			else if( GetBEGIN(&Str,TEXT("Object")))
 			{
