@@ -1045,11 +1045,28 @@ namespace UE::ChaosMover
 				}
 			}
 
+			// Handles aren't serialized, so the restored modifier only has one if a matching local copy had it. Give it one when there is
+			// no local copy (correction after the local copy ended, sim proxy, join in progress) or the local copy came from the network
+			// itself; without it the modifier can never be cancelled by handle.
+			if (!ModifierFromRollbackIt->Get()->GetHandle().IsValid())
+			{
+				ModifierFromRollbackIt->Get()->GenerateHandle();
+			}
+
 			// If modifier is not already present start the new one
 			if (!bContainsModifier)
 			{
 				UE_LOGF(LogChaosMover, Verbose, "Modifier(%ls) was started after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString());
 				ModifierFromRollbackIt->Get()->OnStart_Async(ModifierParams);
+			}
+		}
+
+		// Queued modifiers are serialized too and activate on the next substep keeping whatever handle they have, so give them one now
+		for (auto QueuedModifierFromRollbackIt = NewSyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromRollbackIt; ++QueuedModifierFromRollbackIt)
+		{
+			if (QueuedModifierFromRollbackIt->IsValid() && !QueuedModifierFromRollbackIt->Get()->GetHandle().IsValid())
+			{
+				QueuedModifierFromRollbackIt->Get()->GenerateHandle();
 			}
 		}
 
