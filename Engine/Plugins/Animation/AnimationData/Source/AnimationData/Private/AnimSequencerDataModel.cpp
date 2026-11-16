@@ -67,21 +67,41 @@ static bool ShouldInitializeHierarchyDuringCook()
 
 static bool ShouldInitializeHierarchyDuringPostLoad()
 {
-	return (ShouldInitializeHierarchyDuringCook() && IsRunningCookCommandlet()) || UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode == 0;
+	if (IsRunningCookCommandlet())
+	{
+		return ShouldInitializeHierarchyDuringCook();
+	}
+
+	return UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode == 0 || UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode == 1;
 }
 
-void UAnimationSequencerDataModel::RemoveOutOfDateControls() const
+USkeleton* UAnimationSequencerDataModel::GetSkeleton() const
 {
-	if (UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
+	const UAnimationAsset* AnimationAsset = CastChecked<UAnimationAsset>(GetOuter());	
+	checkf(AnimationAsset, TEXT("Unable to retrieve owning AnimationAsset"));
+
+	USkeleton* Skeleton = AnimationAsset->GetSkeleton();
+	if (Skeleton == nullptr)
 	{
-		if (UFKControlRig* ControlRig = Cast<UFKControlRig>(Section->GetControlRig()))
+		IAnimationDataController::ReportObjectErrorf(this, LOCTEXT("UnableToFindSkeleton", "Unable to retrieve target USkeleton for Animation Asset ({0})"), FText::FromString(*AnimationAsset->GetPathName()));
+	} 
+
+	return Skeleton;
+}
+
+void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton, bool bInElementsOnly) const
+{
+	auto RemoveOutOfDateControls = [this, FKControlRig]()
+	{
+		if (UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
 		{
-			if (URigHierarchy* Hierarchy = GetControlRigHierarchy())
+			// Use GetHierarchy rather than GetControlRigHierarchy here to prevent recursive reinitialization
+			if (URigHierarchy* Hierarchy = FKControlRig->GetHierarchy())
 			{
 				if (URigHierarchyController* Controller = Hierarchy->GetController())
 				{
 					TArray<FRigElementKey> ElementKeysToRemove;
-					Hierarchy->ForEach<FRigControlElement>([this, Section, &ElementKeysToRemove](const FRigControlElement* ControlElement) -> bool
+					Hierarchy->ForEach<FRigControlElement>([Section, &ElementKeysToRemove](const FRigControlElement* ControlElement) -> bool
 					{
 						const bool bContainsBone = Section->HasTransformParameter(ControlElement->GetFName());
 						const bool bContainsCurve = Section->HasScalarParameter(ControlElement->GetFName());
@@ -109,29 +129,12 @@ void UAnimationSequencerDataModel::RemoveOutOfDateControls() const
 						Controller->RemoveElement(KeyToRemove, false, false, false);
 					}
 
-					ControlRig->RefreshActiveControls();
+					FKControlRig->RefreshActiveControls();
 				}
 			}
 		}
-	}
-}
+	};
 
-USkeleton* UAnimationSequencerDataModel::GetSkeleton() const
-{
-	const UAnimationAsset* AnimationAsset = CastChecked<UAnimationAsset>(GetOuter());	
-	checkf(AnimationAsset, TEXT("Unable to retrieve owning AnimationAsset"));
-
-	USkeleton* Skeleton = AnimationAsset->GetSkeleton();
-	if (Skeleton == nullptr)
-	{
-		IAnimationDataController::ReportObjectErrorf(this, LOCTEXT("UnableToFindSkeleton", "Unable to retrieve target USkeleton for Animation Asset ({0})"), FText::FromString(*AnimationAsset->GetPathName()));
-	} 
-
-	return Skeleton;
-}
-
-void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton, bool bInElementsOnly) const
-{
 	if (FKControlRig && Skeleton)
 	{
 		FScopeLock Lock(&EvaluationLock);
@@ -154,12 +157,13 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 		InitOptions.bGenerateCurveControls = !bInElementsOnly;
 
 		FKControlRig->SetInitializationOptions(InitOptions);
-
 		FKControlRig->Initialize();
-
 		FKControlRig->SetApplyMode(UseDirectFKControlRigMode == 1 ? EControlRigFKRigExecuteMode::Direct : EControlRigFKRigExecuteMode::Replace);
 		FKControlRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
 		FKControlRig->Evaluate_AnyThread();
+
+		RemoveOutOfDateControls();
+
 		bRigHierarchyInitialized = true;
 	}
 	else if (!FKControlRig)
@@ -169,7 +173,20 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 	else if (!Skeleton)
 	{
 		IAnimationDataController::ReportObjectErrorf(this, LOCTEXT("FailedToInitHierarchySkeleton", "Unable to initialize RigHierarchy due to missing USkeleton for ({0})"), FText::FromString(GetPathName()));
-	}	
+	}
+}
+
+void UAnimationSequencerDataModel::ConditionallyInitializeRigHierarchy() const
+{
+	FScopeLock Lock(&EvaluationLock);
+
+	if (!bRigHierarchyInitialized)
+	{
+		if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(GetControlRig()))
+		{
+			InitializeRigHierarchy(FKControlRig, GetSkeleton());
+		}
+	}
 }
 
 void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization /*=false*/, bool bInElementsOnly /*=false*/) const
@@ -231,8 +248,6 @@ void UAnimationSequencerDataModel::PostLoad()
 		}
 
 		CachedRawDataGUID.Invalidate();
-
-		RemoveOutOfDateControls();
 
 		ValidateData();
 	}
@@ -787,14 +802,8 @@ void UAnimationSequencerDataModel::Evaluate(FAnimationPoseData& InOutPoseData, c
 	{
 		FScopeLock Lock(&EvaluationLock);
 
-		if(!bRigHierarchyInitialized)
-		{
-			if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(GetControlRig()))
-			{
-				InitializeRigHierarchy(FKControlRig, GetSkeleton());
-			}
-		}
-		
+		ConditionallyInitializeRigHierarchy();
+
 		// Evaluates and applies control curves from track to ControlRig
 		EvaluateTrack(Track, EvaluationContext);
 
@@ -844,10 +853,7 @@ void UAnimationSequencerDataModel::OnNotify(const EAnimDataModelNotifyType& Noti
 			    
 					if (UFKControlRig* FKRig = Cast<UFKControlRig>(Section->GetControlRig()))
 					{
-						if (!bRigHierarchyInitialized)
-						{
-							InitializeRigHierarchy(FKRig, GetSkeleton());
-						}
+						ConditionallyInitializeRigHierarchy();
 
 						FKRig->RefreshActiveControls();
 					}
@@ -960,10 +966,7 @@ URigHierarchy* UAnimationSequencerDataModel::GetControlRigHierarchy() const
 		{
 			if (UFKControlRig* FKRig = Cast<UFKControlRig>(ControlRig))
 			{
-				if (!bRigHierarchyInitialized)
-				{
-					InitializeRigHierarchy(FKRig, GetSkeleton());
-				}
+				ConditionallyInitializeRigHierarchy();
 
 				return FKRig->GetHierarchy();
 			}

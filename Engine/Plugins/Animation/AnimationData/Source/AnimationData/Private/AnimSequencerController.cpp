@@ -652,6 +652,9 @@ bool UAnimSequencerController::RemoveCurve(const FAnimationCurveIdentifier& Curv
 				IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
 				FTransaction Transaction = ConditionalTransaction(LOCTEXT("RemoveCurve", "Removing Animation Curve"), bShouldTransact);
 
+				// Initialize the hierarchy before the legacy curve data is modified so we keep the hierarchy in sync
+				Model->ConditionallyInitializeRigHierarchy();
+
 				switch (SupportedCurveType)
 				{
 				case ERawCurveTrackTypes::RCT_Transform:
@@ -1024,6 +1027,9 @@ bool UAnimSequencerController::RenameCurve(const FAnimationCurveIdentifier& Curv
 				{
 					IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
 					FTransaction Transaction = ConditionalTransaction(LOCTEXT("RenameCurve", "Renaming Curve"), bShouldTransact);
+
+					// Initialize the hierarchy before the legacy curve data is modified so we keep the hierarchy in sync
+					Model->ConditionallyInitializeRigHierarchy();
 
 					FCurveRenamedPayload Payload;
 					Payload.Identifier = FAnimationCurveIdentifier(Curve->GetName(), CurveToRenameId.CurveType);
