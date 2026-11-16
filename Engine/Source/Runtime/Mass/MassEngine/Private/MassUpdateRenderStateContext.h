@@ -4,7 +4,6 @@
 
 #include "Containers/Array.h"
 #include "Decal/MassDecalUpdateContext.h"
-#include "LightSceneDesc.h"
 #include "MassDestroyRenderStateContext.h"
 #include "Misc/Optional.h"
 #include "Templates/UnrealTemplate.h"
@@ -45,18 +44,6 @@ public:
 	}
 
 	/**
-	 * Queues a light transform the live proxy takes in place.
-	 * One FSceneInterface::BatchUpdateLightTransforms call per batch.
-	 */
-	void AddLightTransformUpdate(FLightSceneDesc&& InUpdate);
-
-	/**
-	 * Queues a light colour update the live proxy takes in place.
-	 * One FSceneInterface::BatchUpdateLightColors call per batch.
-	 */
-	void AddLightColorUpdate(FLightSceneColorDesc&& InUpdate);
-
-	/**
 	 * The batch for decal updates the live proxy takes in place, or null in a world without a scene, where no proxy exists to update.
 	 * One FSceneInterface::BatchUpdateDecals call per batch.
 	 */
@@ -71,7 +58,5 @@ public:
 private:
 	FSceneInterface* Scene = nullptr;
 	TOptional<FMassDestroyRenderStateContext> DestroyContext;
-	TArray<FLightSceneDesc> LightTransformUpdates;
-	TArray<FLightSceneColorDesc> LightColorUpdates;
 	TOptional<FMassDecalUpdateContext> DecalContext;
 };

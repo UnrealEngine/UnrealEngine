@@ -39,7 +39,11 @@
 #include "UObject/Package.h"
 #include "WorldPartition/ActorInstanceGuids.h"
 #include "GameFramework/WorldSettings.h"
+#include "Materials/MaterialRenderProxyDependencies.h"
 #include "RenderUtils.h"
+#include "StateStream/LightStateStream.h"
+#include "Misc/ScopeExit.h"
+#include "StateStream/StateStreamLightUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LightComponent)
 
@@ -968,6 +972,17 @@ void ULightComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 {
 	Super::CreateRenderState_Concurrent(Context);
 
+	// A light invalidated while in the scene and recreated without a depth map upload releases the map itself, since no upload will.
+	const bool bReleaseStaleDepthMap = bDepthMapStale;
+	bDepthMapStale = false;
+	ON_SCOPE_EXIT
+	{
+		if (bReleaseStaleDepthMap && !(SceneProxy && HasStaticShadowing() && !HasStaticLighting()))
+		{
+			BeginReleaseResource(&StaticShadowDepthMap);
+		}
+	};
+
 	if (bAffectsWorld)
 	{
 		UWorld* World = GetWorld();
@@ -984,33 +999,56 @@ void ULightComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 			}
 #endif
 
-			InitializeStaticShadowDepthMap();
-
-			// Add the light to the scene.
-			World->Scene->AddLight(this);
+			// The renderer adds the light when it consumes the entity, see FLightSceneExtension.
+			UE::StateStream::Light::CreateSceneProxy(World, StateStreamHandle, SceneProxy, GetLightComponentId(), [this]()
+			{
+				return CreateSceneProxy();
+			});
 			bAddedToSceneVisible = true;
+
+			// No proxy constructor takes the transform; the renderer stamps it before adding the light.
+			PushTransformToStateStream();
+			InitializeStaticShadowDepthMap();
 		}
+#if WITH_EDITOR
 		// Add invisible stationary lights to the scene in the editor
 		// Even invisible stationary lights consume a shadowmap channel so they must be included in the stationary light overlap preview
-		else if (GIsEditor 
+		else if (GIsEditor
 			&& !World->IsGameWorld()
-			&& CastShadows 
-			&& CastStaticShadows 
+			&& CastShadows
+			&& CastStaticShadows
 			&& HasStaticShadowing()
 			&& !HasStaticLighting())
 		{
-			InitializeStaticShadowDepthMap();
+			UE::StateStream::Light::CreateSceneProxy(World, InvisibleLightStateStreamHandle, SceneProxy, GetLightComponentId(), [this]()
+			{
+				return CreateSceneProxy();
+			});
 
-			World->Scene->AddInvisibleLight(this);
+			// The transform the light is added with: an invisible light takes no later updates.
+			UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, [this](UE::StateStream::Light::FTransformComponent& ComponentData)
+			{
+				ComponentData.LightToWorld = GetComponentTransform().ToMatrixNoScale();
+				ComponentData.Position = GetLightPosition();
+			});
+			InitializeStaticShadowDepthMap();
 		}
+#endif // WITH_EDITOR
 	}
 }
 
 void ULightComponent::SendRenderTransform_Concurrent()
 {
-	// Update the scene info's transform for this light.
-	GetWorld()->Scene->UpdateLightTransform(this);
+	PushTransformToStateStream();
 	Super::SendRenderTransform_Concurrent();
+}
+
+void ULightComponent::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift)
+{
+	Super::ApplyWorldOffset(InOffset, bWorldShift);
+
+	// Overwrites a transform written before the shift and not consumed yet, which would move the shifted proxy back.
+	PushTransformToStateStream();
 }
 
 void ULightComponent::DestroyRenderState_Concurrent()
@@ -1018,10 +1056,18 @@ void ULightComponent::DestroyRenderState_Concurrent()
 	Super::DestroyRenderState_Concurrent();
 	UWorld* MyWorld = GetWorld();
 	check(MyWorld != nullptr);
-	if (ensure(MyWorld->Scene != nullptr))
+	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion.
+	if (bAddedToSceneVisible)
 	{
-		MyWorld->Scene->RemoveLight(this);
+		UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy, []() {});
 	}
+#if WITH_EDITOR
+	// Not the handle: from closed (AutoRTFM) code it is created at commit. The proxy is only kept when there is an entity to own it.
+	else if (SceneProxy)
+	{
+		UE::StateStream::Light::ReleaseSceneProxy(InvisibleLightStateStreamHandle, SceneProxy, []() {});
+	}
+#endif // WITH_EDITOR
 	bAddedToSceneVisible = false;
 }
 
@@ -1059,18 +1105,6 @@ void ULightComponent::PrecachePSOs()
 		PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, Callback);
 	}
 #endif
-}
-
-void ULightComponent::UpdateProxy(FUpdateLightProxyCallback&& Func)
-{
-	if (SceneProxy)
-	{
-		UWorld* World = GetWorld();
-		if (World && World->Scene)
-		{
-			World->Scene->UpdateLightProxy(this, MoveTemp(Func));
-		}
-	}
 }
 
 #if WITH_EDITOR
@@ -1113,12 +1147,7 @@ void ULightComponent::SetIndirectLightingIntensity(float NewIntensity)
 		IndirectLightingIntensity = NewIntensity;
 
 		// Use lightweight color and brightness update 
-		UWorld* World = GetWorld();
-		if( World && World->Scene )
-		{
-			//@todo - remove from scene if brightness or color becomes 0
-			World->Scene->UpdateLightColorAndBrightness( this );
-		}
+		PushColorAndBrightnessToStateStream();
 
 		UpdateColorAndBrightnessEvent.Broadcast(*this);
 	}
@@ -1133,12 +1162,7 @@ void ULightComponent::SetVolumetricScatteringIntensity(float NewIntensity)
 		VolumetricScatteringIntensity = NewIntensity;
 
 		// Use lightweight color and brightness update 
-		UWorld* World = GetWorld();
-		if( World && World->Scene )
-		{
-			//@todo - remove from scene if brightness or color becomes 0
-			World->Scene->UpdateLightColorAndBrightness( this );
-		}
+		PushColorAndBrightnessToStateStream();
 
 		UpdateColorAndBrightnessEvent.Broadcast(*this);
 	}
@@ -1160,12 +1184,7 @@ void ULightComponent::SetLightFColor(FColor NewLightColor)
 		LightColor	= NewLightColor;
 
 		// Use lightweight color and brightness update 
-		UWorld* World = GetWorld();
-		if( World && World->Scene )
-		{
-			//@todo - remove from scene if brightness or color becomes 0
-			World->Scene->UpdateLightColorAndBrightness( this );
-		}
+		PushColorAndBrightnessToStateStream();
 
 		UpdateColorAndBrightnessEvent.Broadcast(*this);
 	}
@@ -1181,12 +1200,7 @@ void ULightComponent::SetTemperature(float NewTemperature)
 		Temperature = NewTemperature;
 
 		// Use lightweight color and brightness update 
-		UWorld* World = GetWorld();
-		if( World && World->Scene )
-		{
-			//@todo - remove from scene if brightness or color becomes 0
-			World->Scene->UpdateLightColorAndBrightness( this );
-		}
+		PushColorAndBrightnessToStateStream();
 
 		UpdateColorAndBrightnessEvent.Broadcast(*this);
 	}
@@ -1215,10 +1229,17 @@ void ULightComponent::SetLightFunctionMaterial(UMaterialInterface* NewLightFunct
 
 		PrecachePSOs();
 
-		if (SceneProxy)
+		FMaterialRenderProxy* MaterialProxy = nullptr;
+		if (LightFunctionMaterial && LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
 		{
-			SceneProxy->SetLightFunctionMaterial_GameThread(this);
+			// Cached for the proxy's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
+			UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
+			MaterialProxy = LightFunctionMaterial->GetRenderProxy();
 		}
+		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [MaterialProxy](UE::StateStream::Light::FFunctionComponent& ComponentData)
+		{
+			ComponentData.MaterialProxy = MaterialProxy;
+		});
 	}
 }
 
@@ -1276,10 +1297,11 @@ void ULightComponent::SetTransmission(bool bNewValue)
 		&& bTransmission != bNewValue)
 	{
 		bTransmission = bNewValue;
-		if (SceneProxy)
+		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this](UE::StateStream::Light::FTransmissionComponent& ComponentData)
 		{
-			SceneProxy->SetTransmission_GameThread(this);
-		}
+			ComponentData.bTransmission = bTransmission;
+			ComponentData.bCastShadows = CastShadows && CastDynamicShadows;
+		});
 	}
 }
 
@@ -1486,8 +1508,8 @@ void ULightComponent::UpdateColorAndBrightness()
 		}
 		else if (bAddedToSceneVisible && bValidIntensity)
 		{
-			// We are already in the scene. Just update with this fast path command
-			World->Scene->UpdateLightColorAndBrightness(this);
+			// We are already in the scene. Just update with this fast path
+			PushColorAndBrightnessToStateStream();
 		}
 	}
 
@@ -1509,7 +1531,7 @@ void ULightComponent::InvalidateLightingCacheDetailed(bool bInvalidateBuildEnque
 		// Save the light state for transactions.
 		Modify();
 
-		BeginReleaseResource(&StaticShadowDepthMap);
+		InvalidateStaticShadowDepthMap();
 
 		// Create new guids for light.
 		UpdateLightGUIDs();
@@ -1572,8 +1594,25 @@ void ULightComponent::ApplyComponentInstanceData(FPrecomputedLightInstanceData* 
 
 void ULightComponent::PropagateLightingScenarioChange()
 {
+	// Before the recreation, which then publishes the map with its new generation or releases it.
+	InvalidateStaticShadowDepthMap();
 	FComponentRecreateRenderStateContext Context(this);
-	BeginReleaseResource(&StaticShadowDepthMap);
+}
+
+void ULightComponent::InvalidateStaticShadowDepthMap()
+{
+	++DepthMapGeneration;
+	if (IsRenderStateCreated())
+	{
+		// Not released from here: the release render command could run after the upload of the recreated light, from a scene
+		// update that consumes its entity first. The renderer releases it instead (see FStaticShadowDepthMapComponent::Generation).
+		bDepthMapStale = true;
+	}
+	else
+	{
+		// Nothing in flight can upload into the map: a deleted entity's creation is consumed with its deletion, or before this.
+		BeginReleaseResource(&StaticShadowDepthMap);
+	}
 }
 
 bool ULightComponent::IsPrecomputedLightingValid() const
@@ -1619,23 +1658,20 @@ void ULightComponent::InitializeStaticShadowDepthMap()
 {
 	if (HasStaticShadowing() && !HasStaticLighting())
 	{
-		const FStaticShadowDepthMapData* DepthMapData = NULL;
 		const FLightComponentMapBuildData* MapBuildData = GetLightComponentMapBuildData();
-	
-		if (MapBuildData)
+		auto WriteDepthMap = [this, MapBuildData, Generation = DepthMapGeneration](UE::StateStream::Light::FStaticShadowDepthMapComponent& ComponentData)
 		{
-			DepthMapData = &MapBuildData->DepthMap;
-		}
+			ComponentData.DepthMap = &StaticShadowDepthMap;
+			ComponentData.Data = MapBuildData ? &MapBuildData->DepthMap : nullptr;
+			ComponentData.Generation = Generation;
+		};
 
-		FStaticShadowDepthMap* DepthMap = &StaticShadowDepthMap;
-		ENQUEUE_RENDER_COMMAND(SetDepthMapData)(
-			[DepthMap, DepthMapData](FRHICommandList& RHICmdList)
-			{
-				DepthMap->Data = DepthMapData;
-			});
-
-		BeginInitResource(&StaticShadowDepthMap);
-			}
+		// The light is in the scene with at most one of the two.
+		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, WriteDepthMap);
+#if WITH_EDITOR
+		UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, WriteDepthMap);
+#endif
+	}
 }
 
 FLinearColor ULightComponent::GetColoredLightBrightness() const
@@ -1674,18 +1710,31 @@ void ULightComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* InMate
 
 void ULightComponent::PushSelectionToProxy()
 {
-	if (SceneProxy)
+	// NOTE: The selection flag is currently used on the C++ side for debug features, so simply updating this flag is enough.
+	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [bIsSelected = IsSelected() || IsOwnerSelected()](UE::StateStream::Light::FSelectionComponent& ComponentData)
 	{
-		const bool bIsSelected = IsSelected() || IsOwnerSelected();
-		FLightSceneProxy* LocalSceneProxy = SceneProxy;
-		ENQUEUE_RENDER_COMMAND(SetLightSelection)(
-			[LocalSceneProxy, bIsSelected](FRHICommandListImmediate& RHICmdList)
-			{
-				// NOTE: The selection flag is currently used on the C++ side for debug features, so simply updating this flag is enough.
-				LocalSceneProxy->SetSelected(bIsSelected);
-			});
-	}
+		ComponentData.bIsSelected = bIsSelected;
+	});
+}
 
+void ULightComponent::PushTransformToStateStream() const
+{
+	// NoScale: the light math treats LightToWorld as rigid (ToQuat requires unit axes), and the radius carries the size.
+	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this](UE::StateStream::Light::FTransformComponent& ComponentData)
+	{
+		ComponentData.LightToWorld = GetComponentTransform().ToMatrixNoScale();
+		ComponentData.Position = GetLightPosition();
+	});
+}
+
+void ULightComponent::PushColorAndBrightnessToStateStream() const
+{
+	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this](UE::StateStream::Light::FColorComponent& ComponentData)
+	{
+		ComponentData.Color = GetColoredLightBrightness();
+		ComponentData.IndirectLightingScale = IndirectLightingIntensity;
+		ComponentData.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
+	});
 }
 
 void ULightComponent::BuildSceneProxyDesc(const ULightComponent& InLightComponent, FLightSceneProxyDesc& OutProxyDesc)

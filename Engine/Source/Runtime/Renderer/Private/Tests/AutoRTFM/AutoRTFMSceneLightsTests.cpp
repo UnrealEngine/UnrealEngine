@@ -8,21 +8,42 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "Misc/ScopedCVar.h"
+#include "RenderGraphBuilder.h"
+#include "RenderingThread.h"
 #include "RHI.h"
 #include "ScenePrivate.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "UObject/Package.h"
+
+// A light reaches the renderer through its light state stream entity: registering the component creates the entity
+// and builds the proxy, unregistering releases it, and the renderer adds and removes the light when a scene update
+// consumes the stream (FLightSceneExtension). Under NullRHI the world has no state stream, so registration builds
+// and deletes the proxy without an entity. Inside a transaction the stream is written at commit.
+
+AUTORTFM_DISABLE static void UpdateScene(FScene* const Scene)
+{
+	// See Cleanup: the synchronous light upload path checks for zero scatters before any shader lookup.
+	FScopedCVar<int32> AsyncLightSetupDisabled(TEXT("r.GPUScene.Lights.AsyncSetup"), 0, TEXT("AutoRTFMSceneLightsTests"));
+
+	ENQUEUE_SCENE_UPDATE(AutoRTFMSceneLightsUpdate, Scene)([Scene](FRHICommandListImmediate& RHICmdList)
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+		SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+		Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+		GraphBuilder.Execute();
+	});
+	FlushRenderingCommands();
+}
 
 AUTORTFM_DISABLE static void Cleanup(UWorld* const World, FScene* const Scene)
 {
-	// This test's add/remove pair leaves no AddedUpdated light commands, so its uploads are
-	// no-ops. The asynchronous path still looks up its scatter global shader before learning
-	// that; this NullRHI test runner has no global shader map. Keep the synchronous path for
-	// both render-thread flushes, so it checks for zero scatters before any shader lookup.
+	// A light added and removed again leaves nothing to upload, but the asynchronous light path still looks up its
+	// scatter global shader before learning that, and the NullRHI test runner has no global shader map. Keep the
+	// synchronous path for both render-thread flushes, so it checks for zero scatters before any shader lookup.
 	FScopedCVar<int32> AsyncLightSetupDisabled(TEXT("r.GPUScene.Lights.AsyncSetup"), 0, TEXT("AutoRTFMSceneLightsTests"));
 
-	// AddLight and RemoveLight enqueue render commands. Drain them before releasing the scene,
-	// then drain the release command that deletes it. The CVar scope remains active until the
-	// render thread has completed both commands, and then restores its prior temporary value.
+	// Drain the scene's pending work before releasing it, then drain the release command that deletes it. The
+	// release runs a last scene update, which consumes whatever the light state stream still holds.
 	FlushRenderingCommands();
 
 	World->CleanupWorld();
@@ -38,6 +59,7 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 
 	UWorld* World = nullptr;
 	FScene* Scene = nullptr;
+	bool bHasStateStream = false;
 
 	// `FScene` is explicitly disabled from being created within a transaction, and since it modifies the `UWorld`
 	UE_AUTORTFM_OPEN
@@ -49,47 +71,64 @@ TEST_CASE_NAMED(FAutoRTFMSceneLightsTests, "AutoRTFM.Scene.Lights", "[EngineFilt
 			.CreateAISystem(false)
 			.ShouldSimulatePhysics(false));
 
-		// Do not use FRendererModule::AllocateScene(): under NullRHI it creates FNullScene, whose
-		// light methods are no-ops. Constructing FScene directly exercises the renderer implementation.
+		// Do not use FRendererModule::AllocateScene(): under NullRHI it creates FNullScene.
+		// Constructing FScene directly exercises the renderer implementation.
 		Scene = new FScene(World, /* bInRequiresHitProxies */ false, /* bInIsEditorScene */ false, /* bCreateFXSystem */ false);
+		bHasStateStream = UE::StateStream::GetGameProducer(World) != nullptr;
 	};
 
-	UE_AUTORTFM_ONABORT(World, Scene)
+	UE_AUTORTFM_ONABORT(World, Scene, bHasStateStream)
 	{
+		// The registrations never reached the stream: a scene update finds no light to add.
+		if (bHasStateStream)
+		{
+			UpdateScene(Scene);
+		}
 		CHECK(!World->Scene->HasAnyLights());
 		Cleanup(World, Scene);
 	};
 
 	CHECK(World->Scene == Scene);
 
+	// Added: registering creates the light's entity and builds its proxy into it.
 	UPointLightComponent* const Light = NewObject<UPointLightComponent>(GetTransientPackage());
-	// Prevent registration from adding the light; AddLight below explicitly covers that path.
-	Light->bAffectsWorld = false;
 	Light->RegisterComponentWithWorld(World);
 
 	CHECK(Light->GetWorld() == World);
-	CHECK(Light->SceneProxy == nullptr);
-	CHECK(!Scene->HasAnyLights());
+	// A world without a type only renders in the editor (USceneComponent::ShouldRender).
+	const bool bLightRenders = bHasStateStream && Light->ShouldRender();
+	// The proxy is built now, and the rollback frees it on abort; the entity is created at commit.
+	CHECK(Light->GetStateStreamHandle().IsHandleValid() == (bLightRenders && !AutoRTFM::IsClosed()));
+	CHECK((Light->SceneProxy != nullptr) == bLightRenders);
+	// The scene counts the light as it registers, at commit from within a transaction.
+	CHECK(Scene->HasAnyLights() == (bLightRenders && !AutoRTFM::IsClosed()));
 
-	Scene->AddLight(Light);
+	// Added and removed within the transaction: unregistering releases the entity, and the renderer never adds the light.
+	UPointLightComponent* const RemovedLight = NewObject<UPointLightComponent>(GetTransientPackage());
+	RemovedLight->RegisterComponentWithWorld(World);
+	CHECK(RemovedLight->GetStateStreamHandle().IsHandleValid() == (bLightRenders && !AutoRTFM::IsClosed()));
+	RemovedLight->UnregisterComponent();
+	CHECK(!RemovedLight->GetStateStreamHandle().IsHandleValid());
+	CHECK(RemovedLight->SceneProxy == nullptr);
 
-	CHECK(Scene->HasAnyLights());
-
-	Scene->RemoveLight(Light);
-
-	if (AutoRTFM::IsTransactional())
+	UE_AUTORTFM_ONCOMMIT(World, Scene, Light, bHasStateStream, bLightRenders)
 	{
-		CHECK(Scene->HasAnyLights());
-	}
-	else
-	{
-		CHECK(!Scene->HasAnyLights());
-	}
+		// The commit created the light's entity; the one removed within the transaction created and released its own.
+		CHECK(Light->GetStateStreamHandle().IsHandleValid() == bLightRenders);
 
-	UE_AUTORTFM_ONCOMMIT(World, Scene, Light)
-	{
-		CHECK(!World->Scene->HasAnyLights());
+		// The committed light is added, the one removed within the transaction is not.
+		if (bHasStateStream)
+		{
+			UpdateScene(Scene);
+			CHECK(World->Scene->HasAnyLights() == bLightRenders);
+		}
+
 		Light->UnregisterComponent();
+		if (bHasStateStream)
+		{
+			UpdateScene(Scene);
+		}
+		CHECK(!World->Scene->HasAnyLights());
 		Cleanup(World, Scene);
 	};
 }

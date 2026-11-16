@@ -87,9 +87,9 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 	// don't spawn async work for no good reason.
 	constexpr int32 kMinWorkSizeForAsync = 64;
 
-	int32 WorkSize = LightSceneChangeSet.SceneLightInfoUpdates.NumCommands();
-
 	auto& LightSceneData =  ShadowScene.Scene.LightSceneData;
+
+	int32 WorkSize = LightSceneChangeSet.AddedLightIds.Num() + LightSceneData.GetIdView(LightSceneData.MakeFilter().Dirty(LightSceneData.TransformDirty)).GetUpperBoundCount();
 
 	// Don't sync, or kick off a new job if there is no work to do.
 	if (WorkSize > 0)
@@ -98,7 +98,8 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 		ShadowScene.SceneChangeUpdateTask.Wait();
 
 		auto Parameters = LightSceneData.MakeParameters()
-			.Read(LightSceneData.LightSceneInfoCompact);
+			.Read(LightSceneData.LightSceneInfoCompact)
+			.Read(LightSceneData.TransformDirty);
 
 		ShadowScene.SceneChangeUpdateTask = SceneData::AddProcessingTask(Parameters, { .bCondition = WorkSize > kMinWorkSizeForAsync },
 		[this, &LightSceneData, LightSceneChangeSet]
@@ -138,9 +139,9 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 				UpdateLight(SceneLightId);
 			}
 
-			for (const auto& Item : LightSceneChangeSet.SceneLightInfoUpdates.GetRangeView<FUpdateLightTransformParameters>())
-			{ 
-				UpdateLight(Item.SceneInfo->Id);
+			for (SceneData::FLightId SceneLightId : LightSceneData.GetIdView(LightSceneData.MakeFilter().Dirty(LightSceneData.TransformDirty)))
+			{
+				UpdateLight(SceneLightId);
 			}
 		});
 	}

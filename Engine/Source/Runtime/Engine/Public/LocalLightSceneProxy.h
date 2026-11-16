@@ -45,13 +45,6 @@ public:
 	ENGINE_API void GetClipParameters(FVector3f& OutClipAmountMax, FVector3f& OutClipAmountMin, FVector3f& OutRotationQuatXYZ) const;
 	//~End FLightSceneProxy Interface
 
-	/**
-	 * Called on the light scene info after it has been passed to the rendering thread to update the rendering thread's cached info when
-	 * the light's radius changes.
-	 */
-	UE_DEPRECATED(5.9, "Use ULightComponent::UpdateProxy(...) so the change is registered with FSceneLightInfoUpdates and FGPUScene's cached LightDataArray stays in sync.")
-	void UpdateRadius_GameThread(float Radius);
-
 	/** Updates the light scene info's radius from the component. */
 	ENGINE_API void UpdateRadius(float ComponentRadius);
 

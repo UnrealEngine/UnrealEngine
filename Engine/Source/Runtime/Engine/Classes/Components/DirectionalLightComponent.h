@@ -355,6 +355,13 @@ class UDirectionalLightComponent : public ULightComponent
 	//~ Begin UObject Interface
 
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
+
+private:
+	/**
+	 * Publishes the five fields a live directional light takes after construction, together:
+	 * the proxy publishes nothing when it is built, so a write of one field alone would reset the others.
+	 */
+	void PushDirectionalToStateStream() const;
 };
 
 

@@ -25,7 +25,6 @@ class UPrimitiveComponent;
 class UTextureLightProfile;
 enum class ELightUnits : uint8;
 
-using FUpdateLightProxyCallback = TFunction<void(FLightSceneProxy*)>;
 
 /** 
  * A texture containing depth values of static objects that was computed during the lighting build.
@@ -40,6 +39,9 @@ public:
 	{}
 
 	const FStaticShadowDepthMapData* Data;
+
+	/** The ULightComponent::DepthMapGeneration the map was last uploaded with. Render thread. */
+	uint32 UploadedGeneration = 0;
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
@@ -388,6 +390,15 @@ public:
 
 	FStaticShadowDepthMap StaticShadowDepthMap;
 
+	/** Advanced when the build data the depth map was uploaded from becomes invalid: the renderer releases the map before the next upload. */
+	uint32 DepthMapGeneration = 0;
+
+	/** Set with a new DepthMapGeneration while the light has render state: if its recreation publishes no depth map, the light releases it. */
+	bool bDepthMapStale = false;
+
+	/** Starts a new DepthMapGeneration, and releases the depth map at once when no render state recreation will deal with it. */
+	void InvalidateStaticShadowDepthMap();
+
 	/** Fence used to track progress of render resource destruction. */
 	FRenderCommandFence DestroyFence;
 
@@ -532,13 +543,15 @@ protected:
 	ENGINE_API virtual void PrecachePSOs() override;
 	//~ Begin UActorComponent Interface
 
+	/** Publishes the shifted transform: the renderer shifts the proxy, but a transform still pending on the stream would undo it. */
+	ENGINE_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
+
 	//~ Begin USceneComponent Interface
 #if WITH_EDITOR
 	ENGINE_API virtual bool GetMaterialPropertyPath(int32 ElementIndex, UObject*& OutOwner, FString& OutPropertyPath, FProperty*& OutProperty) override;
 #endif // WITH_EDITOR
 	//~ End USceneComponent Interface
 
-	void UpdateProxy(FUpdateLightProxyCallback&& Func);
 		
 	/** All PSO related data for the component */
 	FPSOPrecacheComponentData PSOPrecacheComponentData;
@@ -547,6 +560,31 @@ protected:
 	{
 		return PSOPrecacheComponentData.IsPSOPrecaching();
 	}
+
+#if WITH_EDITOR
+public:
+	/** The light's entity while it is in the scene as an editor invisible stationary light (see Light::FInvisibleEntity). */
+	UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity>& GetInvisibleLightStateStreamHandle()
+	{
+		return InvisibleLightStateStreamHandle;
+	}
+
+	/** See the non-const overload. */
+	const UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity>& GetInvisibleLightStateStreamHandle() const
+	{
+		return InvisibleLightStateStreamHandle;
+	}
+
+	/** Whether the light is in the scene as an editor invisible stationary light. */
+	bool HasInvisibleLightStateStreamHandle() const
+	{
+		return InvisibleLightStateStreamHandle.IsHandleValid();
+	}
+
+protected:
+	/** The light's entity while it is in the scene as an editor invisible stationary light (see Light::FInvisibleEntity). */
+	UE::StateStream::TStateStreamHandle<UE::StateStream::Light::FInvisibleEntity> InvisibleLightStateStreamHandle;
+#endif
 
 private:
 
@@ -563,9 +601,16 @@ public:
 
 	ENGINE_API const FLightComponentMapBuildData* GetLightComponentMapBuildData() const;
 
+	/** Publishes the depth map upload of a stationary light on the entity the light is in the scene with; the renderer uploads it before it adds the light. */
 	ENGINE_API void InitializeStaticShadowDepthMap();
 
 	ENGINE_API FLinearColor GetColoredLightBrightness() const;
+
+	/** Publishes the light's transform to its light state stream entity, while the light is in the scene. */
+	ENGINE_API void PushTransformToStateStream() const;
+
+	/** Publishes the light's colour, brightness and scattering scales to its light state stream entity, while the light is in the scene. */
+	ENGINE_API void PushColorAndBrightnessToStateStream() const;
 
 	/** Get the color temperature in the working color space. */
 	ENGINE_API FLinearColor GetColorTemperature() const;

@@ -26,8 +26,10 @@ FStateStreamSceneExtension::FStateStreamSceneExtension(FScene& InScene) : IScene
 
 bool FStateStreamSceneExtension::ShouldCreateExtension(FScene& Scene)
 {
-	// Same switch as UStateStreamSubsystem, so a scene only gets a consumer when its world gets a producer.
-	return UE::StateStream::IsStateStreamEnabled();
+	// A scene consumes the stream exactly when its world produces it: r.StateStream.EnableStateStream is read when the
+	// world creates its subsystem, so a scene recreated after the CVar changed still pairs with the world's producer.
+	UWorld* World = Scene.GetWorld();
+	return World && World->GetSubsystem<UStateStreamSubsystem>();
 }
 
 ISceneExtensionRenderer* FStateStreamSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)

@@ -25,6 +25,7 @@ struct TFastGeoRenderStateBatch
 	void Reset()
 	{
 		ComponentsToProcess.Reset();
+		StateStreamComponentIndices.Reset();
 		NumToProcess = 0;
 		NumProcessed = 0;
 		TotalNumProcessed = 0;
@@ -37,6 +38,11 @@ struct TFastGeoRenderStateBatch
 	}
 
 	TArray<T> ComponentsToProcess;
+
+	// Indices in ComponentsToProcess, in increasing order, of the components whose render state lives in a state stream
+	// (FFastGeoComponent::UsesStateStream). Filled with ComponentsToProcess by the create and deferred create batches, whose
+	// End_GameThread callback completes the render state of the state stream components the pass processed.
+	TArray<int32> StateStreamComponentIndices;
 
 	int32 NumToProcess;
 	int32 NumProcessed;

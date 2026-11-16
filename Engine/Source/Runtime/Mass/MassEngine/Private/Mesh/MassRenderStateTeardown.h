@@ -24,10 +24,10 @@ namespace UE::MassEngine::Mesh
 
 	/**
 	 * Calls FMassRenderStateHelper::InvalidateRenderState on every entity still holding render state of any kind.
-	 * This destroys each proxy synchronously (not merely signaling)
-	 * before UMassCreateRenderStateProcessor rebuilds it on its next tick.
+	 * This destroys each primitive and decal proxy into one removal batch, and releases each light's state stream entity, rather than merely signaling,
+	 * before UMassCreateRenderStateProcessor rebuilds them on its next tick: the renderer consumes the light deletions in the scene update that precedes the next render.
 	 * The rebuild takes the same tag/archetype-consistent path a live visual-property change already uses.
-	 * The synchronous destroy matters here: this sweep also runs off a material shader-map recompile completing.
+	 * Not deferring the destroy matters here: this sweep also runs off a material shader-map recompile completing.
 	 * A stale proxy must not survive to dispatch against the uniform state the recompile just replaced.
 	 * Call only once whatever global state the refresh needs to observe has already changed.
 	 * The removals go to the world's current scene, so run it before UWorld::RecreateScene releases the old one as well as after.

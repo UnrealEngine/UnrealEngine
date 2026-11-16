@@ -9,13 +9,13 @@
 
 class FSceneInterface;
 class FDeferredDecalProxy;
-class FLightSceneProxy;
 class FPrimitiveSceneProxy;
 
 /*
  * Context to batch the destroy render states of one scene.
  * One batch per proxy kind; the kinds differ only in the scene call that removes a batch (see RemoveBatch).
- * Bound to its scene at construction like FMassAddLightContext, so a pass without a scene simply builds no context (see the TOptional call sites).
+ * Bound to its scene at construction, so a pass without a scene simply builds no context (see the TOptional call sites).
+ * Lights are not here: they reach the renderer through the light state stream, which removes them.
  */
 struct FMassDestroyRenderStateContext final
 {
@@ -41,11 +41,6 @@ public:
 	/** Queues the proxy for the batched removal, or removes it from InScene right away when InContext is null. */
 	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene);
 	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FDeferredDecalProxy* InDeferredDecalProxy, FSceneInterface* InScene);
-	/**
-	 * Takes the proxy alone: FSceneInterface::BatchRemoveLights reads nothing else from the FLightSceneDesc entries it is handed.
-	 * The descs are built at removal time.
-	 */
-	static void DestroyProxy(FMassDestroyRenderStateContext* InContext, FLightSceneProxy* InLightSceneProxy, FSceneInterface* InScene);
 
 private:
 	/** The batch holding proxies of TProxy, specialized per kind. */
@@ -55,7 +50,6 @@ private:
 	/** The scene call removing one batch of TProxy, the only part of the removal that differs per kind. */
 	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies);
 	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FDeferredDecalProxy*>&& InProxies);
-	static void RemoveBatch(TNotNull<FSceneInterface*> InScene, TArray<FLightSceneProxy*>&& InProxies);
 
 	template <typename TProxy>
 	static void DestroyProxyInternal(FMassDestroyRenderStateContext* InContext, TProxy* InProxy, FSceneInterface* InScene);
@@ -66,5 +60,4 @@ private:
 	TNotNull<FSceneInterface*> Scene;
 	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
 	TArray<FDeferredDecalProxy*> DeferredDecalProxies;
-	TArray<FLightSceneProxy*> LightSceneProxies;
 };

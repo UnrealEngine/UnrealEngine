@@ -3449,6 +3449,9 @@ public:
 	 */
 	UE_API void FinishAsyncSendAllEndOfFrameUpdates();
 
+	/** Waits for the async end-of-frame update tasks in flight, without ending the async region. Game thread. */
+	UE_API void WaitForEndOfFrameUpdateTasks();
+
 	/**
 	 * Flush any pending parameter collection updates to the render thread.
 	 */

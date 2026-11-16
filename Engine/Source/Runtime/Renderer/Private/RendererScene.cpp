@@ -141,6 +141,8 @@
 #include "Shadows/ShadowScene.h"
 #include "VariableRateShadingImageManager.h"
 #include "StateStream/StateStreamRenderInterface.h"
+#include "StateStream/StateStreamSubsystem.h"
+#include "LightSceneExtension.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
@@ -824,8 +826,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	DefaultBasePassDepthStencilAccess = ComputeDefaultBasePassDepthStencilAccess(GetFeatureLevel());
 	ComputeEarlyZPassMode(GetFeatureLevel(), EarlyZPassMode, bEarlyZPassMovable);
 
-	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
-
 	// Make sure we initialize the SceneRenderExtensions last, when the rest of the scene is initialized
 	SceneExtensions.Init(*this);
 
@@ -869,7 +869,6 @@ FScene::~FScene()
 	delete ParameterCollections;
 	ParameterCollections = nullptr;
 
-	delete SceneLightInfoUpdates;
 }
 
 // Helpers for internal templates
@@ -1908,123 +1907,6 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	LightSceneInfo->AddToScene();
 }
 
-void FScene::AddLight(ULightComponent* Light)
-{
-	LLM_SCOPE(ELLMTag::SceneRender);
-
-	if (!Light->SceneProxy)
-	{
-		// Create the light's scene proxy.
-		Light->SceneProxy = Light->CreateSceneProxy();
-	}
-
-	FLightSceneDesc LightSceneDesc{ .Transform = Light->GetComponentTransform(), .SceneProxy = Light->SceneProxy };
-	BatchAddLights(MakeArrayView(&LightSceneDesc, 1));
-}
-
-void FScene::BatchAddLights(TArrayView<FLightSceneDesc> InLights)
-{
-	LLM_SCOPE(ELLMTag::SceneRender);
-
-	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToAdd;
-	LightsToAdd.Reserve(InLights.Num());
-
-	for (const FLightSceneDesc& LightDesc : InLights)
-	{
-		if (FLightSceneProxy* Proxy = LightDesc.GetSceneProxy())
-		{
-			// Update the light's transform and position.
-			Proxy->SetTransform(LightDesc.GetTransform().ToMatrixNoScale(), LightDesc.GetPosition());
-
-			// Create the light scene info.
-			Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, true);
-
-			INC_DWORD_STAT(STAT_SceneLights);
-
-			// Adding a new light.
-			UE_AUTORTFM_OPEN
-			{
-				++NumVisibleLights_AnyThread;
-			};
-
-			// Undo if we abort.
-			UE_AUTORTFM_ONABORT(this)
-			{
-				--NumVisibleLights_AnyThread;
-			};
-			
-
-			LightsToAdd.Emplace(Proxy->LightSceneInfo);
-		}
-	}
-
-	if (!LightsToAdd.IsEmpty())
-	{
-		// Send a command to the rendering thread to add the lights to the scene.
-		ENQUEUE_RENDER_COMMAND(BatchAddLightsCommand)(
-			[this, LightsToAdd = MoveTemp(LightsToAdd)](FRHICommandListBase& RHICmdList)
-			{
-				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Scene_AddLight);
-				for (FLightSceneInfo* LightSceneInfo : LightsToAdd)
-				{
-					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-					// It should not have been added to the scene already
-					check(!LightSceneInfo->Id.IsValid());
-					SceneLightInfoUpdates->EnqueueAdd(LightSceneInfo);
-				}
-			});
-	}
-}
-
-void FScene::AddInvisibleLight(ULightComponent* Light)
-{
-	if (!Light->SceneProxy)
-	{
-		// Create the light's scene proxy.
-		Light->SceneProxy = Light->CreateSceneProxy();
-	}
-
-	FLightSceneDesc LightSceneDesc{ .Transform = Light->GetComponentTransform(), .SceneProxy = Light->SceneProxy };
-	BatchAddInvisibleLights(MakeArrayView(&LightSceneDesc, 1));
-}
-
-void FScene::BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights)
-{
-	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToAdd;
-	LightsToAdd.Reserve(InLights.Num());
-
-	for (const FLightSceneDesc& LightDesc : InLights)
-	{
-		if (FLightSceneProxy* Proxy = LightDesc.GetSceneProxy())
-		{
-			// Update the light's transform and position.
-			Proxy->SetTransform(LightDesc.GetTransform().ToMatrixNoScale(), LightDesc.GetPosition());
-
-			// Create the light scene info.
-			Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, false);
-
-			INC_DWORD_STAT(STAT_SceneLights);
-
-			// Send a command to the rendering thread to add the light to the scene.
-			LightsToAdd.Emplace(Proxy->LightSceneInfo);
-		}
-	}
-
-	if (!LightsToAdd.IsEmpty())
-	{
-		// Send a command to the rendering thread to add the lights to the scene.
-		ENQUEUE_RENDER_COMMAND(BatchAddInvisibleLightsCommand)(
-			[this, LightsToAdd = MoveTemp(LightsToAdd)](FRHICommandListBase& RHICmdList)
-			{
-				for (FLightSceneInfo* LightSceneInfo : LightsToAdd)
-				{
-					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-					LightSceneInfo->Id = InvisibleLights.Add(FLightSceneInfoCompact(LightSceneInfo));
-				}
-			});
-	}
-}
-
 void FScene::SetSkyLight(FSkyLightSceneProxy* LightProxy)
 {
 	check(LightProxy);
@@ -2805,7 +2687,7 @@ bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatfo
 	return !IsMobilePlatform(ShaderPlatform) || !MobileLocalLightsUseSinglePermutation(ShaderPlatform) || IsMobileMovableSpotlightShadowsEnabled(ShaderPlatform);
 }
 
-void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const FUpdateLightTransformParameters& Parameters)
+void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const FMatrix& LightToWorld, const FVector4& Position)
 {
 	SCOPED_NAMED_EVENT(FScene_UpdateLightTransform_RenderThread, FColor::Yellow);
 
@@ -2816,13 +2698,13 @@ void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId,
 
 	// Invalidate the path tracer if the transform actually changed
 	// NOTE: Position is derived from the Matrix, so there is no need to check it separately
-	if (!Parameters.LightToWorld.Equals(LightSceneInfo->Proxy->LightToWorld, SMALL_NUMBER))
+	if (!LightToWorld.Equals(LightSceneInfo->Proxy->LightToWorld, SMALL_NUMBER))
 	{
 		InvalidatePathTracedOutput();
 	}
 
 	// Update the light's transform and position.
-	LightSceneInfo->Proxy->SetTransform(Parameters.LightToWorld, Parameters.Position);
+	LightSceneInfo->Proxy->SetTransform(LightToWorld, Position);
 
 	// Also update the LightSceneInfoCompact (if one exists)
 	if (bHasId)
@@ -2831,6 +2713,7 @@ void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId,
 
 		// TODO: This updates the BoundingSphere in the light scene info compact, but also a bunch of other properties.
 		LightSceneData.LightSceneInfoCompact.GetWriteReference(SceneLightId).Init(LightSceneInfo);
+		LightSceneData.TransformDirty.MarkDirty(SceneLightId);
 
 		if (bUpdatePrimitiveInteractions && DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 		{
@@ -2886,155 +2769,6 @@ void FScene::UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId,
 			}
 		}
 	}
-}
-
-template <typename UpdatePayloadType>
-void FScene::UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload)
-{
-	// Null until BatchAddLights assigns it, so a proxy that was never added is ignored rather than dereferenced.
-	FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
-	if (LightSceneInfo && LightSceneInfo->bVisible)
-	{
-		FScopeCycleCounter Context(LightSceneProxy->GetStatId());
-		SceneLightInfoUpdates->Enqueue(LightSceneInfo, MoveTemp(InUpdatePayload));
-	}
-}
-
-template <typename UpdatePayloadType>
-void FScene::UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload)
-{
-	if (LightSceneProxy)
-	{
-		FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
-		if (LightSceneInfo && LightSceneInfo->bVisible)
-		{
-			ENQUEUE_RENDER_COMMAND(UpdateLightInternal)(
-				[this, LightSceneInfo, LightSceneProxy, UpdatePayload = MoveTemp(InUpdatePayload)] (FRHICommandListBase&) mutable
-				{
-					FScopeCycleCounter Context(LightSceneProxy->GetStatId());
-					SceneLightInfoUpdates->Enqueue(LightSceneInfo, MoveTemp(UpdatePayload));
-				});
-		}
-	}
-}
-
-void FScene::UpdateLightTransform(ULightComponent* Light)
-{
-	UpdateLightInternal(Light->SceneProxy, FUpdateLightTransformParameters{.LightToWorld = Light->GetComponentTransform().ToMatrixNoScale(), .Position = Light->GetLightPosition()});
-}
-
-void FScene::UpdateLightColorAndBrightness(ULightComponent* Light)
-{
-	UpdateLightInternal(Light->SceneProxy, FUpdateLightColorParameters{
-		.NewColor = Light->GetColoredLightBrightness(),
-		.NewIndirectLightingScale = Light->IndirectLightingIntensity,
-		.NewVolumetricScatteringIntensity = Light->VolumetricScatteringIntensity});
-}
-
-void FScene::BatchUpdateLightTransforms(TConstArrayView<FLightSceneDesc> InLights)
-{
-	TArray<TPair<FLightSceneProxy*, FUpdateLightTransformParameters>> Updates;
-	Updates.Reserve(InLights.Num());
-	for (const FLightSceneDesc& LightDesc : InLights)
-	{
-		if (LightDesc.SceneProxy)
-		{
-			Updates.Emplace(LightDesc.SceneProxy, FUpdateLightTransformParameters{
-				.LightToWorld = LightDesc.GetTransform().ToMatrixNoScale(),
-				.Position = LightDesc.GetPosition()});
-		}
-	}
-
-	if (!Updates.IsEmpty())
-	{
-		// One render command for the batch: the per-light form costs a command and a lambda allocation per moving light.
-		ENQUEUE_RENDER_COMMAND(BatchUpdateLightTransforms)(
-			[this, Updates = MoveTemp(Updates)](FRHICommandListBase&) mutable
-			{
-				for (TPair<FLightSceneProxy*, FUpdateLightTransformParameters>& Update : Updates)
-				{
-					UpdateLightInternal_RenderThread(Update.Key, MoveTemp(Update.Value));
-				}
-			});
-	}
-}
-
-void FScene::BatchUpdateLightColors(TConstArrayView<FLightSceneColorDesc> InLights)
-{
-	TArray<TPair<FLightSceneProxy*, FUpdateLightColorParameters>> Updates;
-	Updates.Reserve(InLights.Num());
-	for (const FLightSceneColorDesc& LightDesc : InLights)
-	{
-		if (LightDesc.SceneProxy)
-		{
-			Updates.Emplace(LightDesc.SceneProxy, FUpdateLightColorParameters{
-				.NewColor = LightDesc.ColoredBrightness,
-				.NewIndirectLightingScale = LightDesc.IndirectLightingScale,
-				.NewVolumetricScatteringIntensity = LightDesc.VolumetricScatteringIntensity});
-		}
-	}
-
-	if (!Updates.IsEmpty())
-	{
-		ENQUEUE_RENDER_COMMAND(BatchUpdateLightColors)(
-			[this, Updates = MoveTemp(Updates)](FRHICommandListBase&) mutable
-			{
-				for (TPair<FLightSceneProxy*, FUpdateLightColorParameters>& Update : Updates)
-				{
-					UpdateLightInternal_RenderThread(Update.Key, MoveTemp(Update.Value));
-				}
-			});
-	}
-}
-
-void FScene::UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func)
-{
-	FLightSceneProxy* LightSceneProxy = Light->SceneProxy;
-	if (LightSceneProxy)
-	{
-		ENQUEUE_RENDER_COMMAND(UpdateLightProxy)(
-			[this, LightSceneProxy, Func](FRHICommandListBase&)
-			{
-				Func(LightSceneProxy);
-				UpdateLightInternal_RenderThread(LightSceneProxy, FUpdateLightInvalidateGPUState{});
-			});
-	}
-}
-
-void FScene::SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View)
-{
-	FLightSceneProxy* LightSceneProxy = Light ? Light->SceneProxy : nullptr;
-	if (!LightSceneProxy)
-	{
-		return;
-	}
-
-	ENQUEUE_RENDER_COMMAND(SetShadowDepthCaptureView)(
-		[this, LightSceneProxy, View](FRHICommandListBase&)
-		{
-			if (const FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo())
-			{
-				GetExtension<FCSMSceneExtension>().SetCapturedView(LightSceneInfo->Id, View);
-			}
-		});
-}
-
-void FScene::ClearShadowDepthCaptureView(ULightComponent* Light)
-{
-	FLightSceneProxy* LightSceneProxy = Light ? Light->SceneProxy : nullptr;
-	if (!LightSceneProxy)
-	{
-		return;
-	}
-
-	ENQUEUE_RENDER_COMMAND(ClearShadowDepthCaptureView)(
-		[this, LightSceneProxy](FRHICommandListBase&)
-		{
-			if (const FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo())
-			{
-				GetExtension<FCSMSceneExtension>().ClearCapturedView(LightSceneInfo->Id);
-			}
-		});
 }
 
 void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
@@ -3136,76 +2870,6 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	// Free the light scene info and proxy.
 	delete LightSceneInfo->Proxy;
 	delete LightSceneInfo;
-}
-
-void FScene::RemoveLight(ULightComponent* Light)
-{
-	FLightSceneDesc LightSceneDesc{ .SceneProxy = Light->SceneProxy };
-	BatchRemoveLights(MakeArrayView(&LightSceneDesc, 1));
-
-	// Disassociate the primitive's render info.
-	Light->SceneProxy = nullptr;
-}
-
-void FScene::BatchRemoveLights(TArrayView<FLightSceneDesc> InLights)
-{
-	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToRemove;
-	LightsToRemove.Reserve(InLights.Num());
-
-	for (const FLightSceneDesc& LightDesc : InLights)
-	{
-		if (LightDesc.SceneProxy)
-		{
-			FLightSceneInfo* LightSceneInfo = LightDesc.SceneProxy->GetLightSceneInfo();
-			if (!ensureMsgf(LightSceneInfo, TEXT("BatchRemoveLights: the proxy was never added through BatchAddLights")))
-			{
-				continue;
-			}
-
-			DEC_DWORD_STAT(STAT_SceneLights);
-
-			if (LightSceneInfo->bVisible)
-			{
-				// Removing one visible light.
-				UE_AUTORTFM_ONCOMMIT(this)
-				{
-					--NumVisibleLights_AnyThread;
-				};
-			}
-
-			LightsToRemove.Emplace(LightSceneInfo);
-		}
-	}
-
-	if (!LightsToRemove.IsEmpty())
-	{
-		// Send a command to the rendering thread to queue the light for removal from the scene.
-		ENQUEUE_RENDER_COMMAND(BatchRemoveLightsCommand)(
-			[this, LightsToRemove = MoveTemp(LightsToRemove)](FRHICommandListBase& RHICmdList)
-			{
-				for (FLightSceneInfo* LightSceneInfo : LightsToRemove)
-				{
-					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-
-					if (LightSceneInfo->bVisible)
-					{
-						// Note: all the deletes are deferred now (except the invisible ones) as this simpifies the update buffer.
-						SceneLightInfoUpdates->EnqueueDelete(LightSceneInfo);
-					}
-					else
-					{
-						// There should never be updates queued for lights that are not visible
-						check(!SceneLightInfoUpdates->HasCommand(LightSceneInfo));
-						// The "invisible lights" are removed at once.
-						InvisibleLights.RemoveAt(LightSceneInfo->Id);
-
-						// Free the light scene info and proxy.
-						delete LightSceneInfo->Proxy;
-						delete LightSceneInfo;
-					}
-				}
-			});
-	}
 }
 
 ILegacySceneProxyFactory* FScene::GetLegacySceneProxyFactory()
@@ -3882,6 +3546,13 @@ void FScene::Release()
 		SkeletalMeshUpdater->Shutdown();
 	}
 
+	// The release's scene update is the last this scene consumes: it has to see the deletions of the lights released this frame
+	// (scene recreate), still in the open tick, or nothing would free their scene infos and proxies.
+	if (UStateStreamSubsystem* StateStreamSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UStateStreamSubsystem>() : nullptr)
+	{
+		StateStreamSubsystem->SubmitProducerTicks();
+	}
+
 	// Send a command to the rendering thread to release the scene.
 	ENQUEUE_SCENE_UPDATE(FReleaseCommand, Scene)(
 		[Scene
@@ -4067,17 +3738,23 @@ void FScene::Export( FArchive& Ar ) const
 
 void FScene::ApplyWorldOffset(const FVector& InOffset)
 {
-	UE::RenderCommandPipe::FSyncScope SyncScope;
+	{
+		UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	// Send a command to the rendering thread to shift scene data
-	FScene* Scene = this;
-	FVector Offset = InOffset;
-	ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, Scene)(
-		[Scene, Offset](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
-			Scene->ApplyWorldOffset_RenderThread(RHICmdList, Offset);
-		});
+		// Send a command to the rendering thread to shift scene data
+		FScene* Scene = this;
+		FVector Offset = InOffset;
+		ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, Scene)(
+			[Scene, Offset](FRHICommandListImmediate& RHICmdList)
+			{
+				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+				Scene->ApplyWorldOffset_RenderThread(RHICmdList, Offset);
+			});
+	}
+
+	// The update consumes the newest state stream tick when it runs, then shifts. Run it before the game thread closes another
+	// tick: the components shifted right after this call publish shifted transforms, which would otherwise be shifted twice.
+	FlushRenderingCommands();
 }
 
 void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, const FVector& InOffset)
@@ -4270,157 +3947,6 @@ void FScene::ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSc
 void FScene::UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved)
 {
 	GetExtension<FVelocitySceneExtension>().UpdatePrimitiveVelocityState(PrimitiveSceneInfo, bIsBeingMoved);
-}
-
-void FScene::UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters, const FUpdateParameters& Parameters)
-{
-	SCOPED_NAMED_EVENT(FScene_UpdateAllLightSceneInfos, FColor::Orange);
-	struct FFLightSceneChangeSetAllocation
-	{
-		TArray<SceneData::FLightId, SceneRenderingAllocator> RemovedLightIds;
-		TArray<SceneData::FLightId, SceneRenderingAllocator> AddedLightIds;
-		FFLightSceneChangeSetAllocation(FSceneLightInfoUpdates&& InSceneLightInfoUpdates, int32 InPreUpdateMaxIndex) 
-			: SceneLightInfoUpdates(MoveTemp(InSceneLightInfoUpdates)) 
-			, RemovedLightsMask(false, InPreUpdateMaxIndex)
-			, PreUpdateChangeSet{TConstArrayView<SceneData::FLightId>(RemovedLightIds), TConstArrayView<SceneData::FLightId>(), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
-			, PostUpdateChangeSet{TConstArrayView<SceneData::FLightId>(RemovedLightIds), TConstArrayView<SceneData::FLightId>(AddedLightIds), SceneLightInfoUpdates, RemovedLightsMask, InPreUpdateMaxIndex, -1 }
-		{}
-		FSceneLightInfoUpdates SceneLightInfoUpdates;
-		FSceneRendererLightBitArray RemovedLightsMask;
-
-		// These are the accessors to the data that are read only and can be passed around by pointer or reference as they are kept alive in the alloc.
-		FLightSceneChangeSet PreUpdateChangeSet;
-		FLightSceneChangeSet PostUpdateChangeSet;
-	};
-	// Allocate change set storage with graph builder lifetime such that we can safely pass it to async tasks.
-	FFLightSceneChangeSetAllocation& ChangeSetAlloc = *GraphBuilder.AllocObject<FFLightSceneChangeSetAllocation>(MoveTemp(*SceneLightInfoUpdates), LightSceneData.GetMaxId());
-#if DO_CHECK
-	FSceneLightInfoUpdates::FReadAccessScope ReadAccessScope(ChangeSetAlloc.SceneLightInfoUpdates);
-#endif
-
-	LightSceneData.BeginPreUpdate();
-
-	// Filter out removes & never-adds
-	ChangeSetAlloc.SceneLightInfoUpdates.ForEachCommand([&](const FUpdateLightCommand& UpdateLightCommand)
-	{
-		SceneData::FLightId SceneLightId = UpdateLightCommand.GetSceneInfo()->Id;
-		if (UpdateLightCommand.IsDelete())
-		{
-			if (SceneLightId.IsValid())
-			{
-				ChangeSetAlloc.RemovedLightIds.Add(SceneLightId);
-				ChangeSetAlloc.RemovedLightsMask[SceneLightId] = true;
-				// Flag that this will be deleted.
-				LightSceneData.DirtyState.MarkDeleted(SceneLightId);
-			}
-			else
-			{
-				delete UpdateLightCommand.GetSceneInfo()->Proxy;
-				delete UpdateLightCommand.GetSceneInfo();
-			}
-		}
-	});
-	ChangeSetAlloc.PreUpdateChangeSet.RemovedLightIds = ChangeSetAlloc.RemovedLightIds;
-	ChangeSetAlloc.PostUpdateChangeSet.RemovedLightIds = ChangeSetAlloc.RemovedLightIds;
-
-	SceneExtensionsUpdaters.PreLightsUpdate(GraphBuilder, ChangeSetAlloc.PreUpdateChangeSet);
-	// This can't access the scene light data if done async since it happens before the actual removals.
-	OnPreLightSceneInfoUpdate.Broadcast(GraphBuilder, ChangeSetAlloc.PreUpdateChangeSet);
-
-	LightSceneData.EndPreUpdate();
-
-	LightSceneData.UnlockAllocations();
-	// Batch process all light removes
-	for (auto SceneLightId : ChangeSetAlloc.RemovedLightIds)
-	{
-		FLightSceneInfo* LightSceneInfo = LightSceneData.LightSceneInfoCompact[SceneLightId].LightSceneInfo;
-		FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-		RemoveLightSceneInfo_RenderThread(LightSceneInfo);
-		LightSceneData.Free(SceneLightId);
-	}
-
-	// Process all allocations
-	ChangeSetAlloc.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::Added, [&](const FUpdateLightCommand& UpdateLightCommand)
-	{
-		FLightSceneInfo* LightSceneInfo = UpdateLightCommand.GetSceneInfo();
-		check(!LightSceneInfo->Id.IsValid());
-		LightSceneInfo->Id = LightSceneData.Allocate(0 /* type ID TODO */);
-	});
-
-	LightSceneData.LockAllocations();
-
-	{
-	// Process all light adds & updates
-	auto SceneLightSceneInfoCompact = LightSceneData.LightSceneInfoCompact.GetWriteView();
-	ChangeSetAlloc.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
-	{
-		FLightSceneInfo* LightSceneInfo = UpdateLightCommand.GetSceneInfo();
-		FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-
-		const SceneData::FLightId SceneLightId = LightSceneInfo->Id;
-		check(SceneLightId.IsValid());
-		// Added lights have an allocated ID, but their LightSceneInfoCompact is not set up until AddLightSceneInfo_RenderThread.
-		const bool bHasId = !UpdateLightCommand.IsAdd();
-		// Directly process updates.
-		if (FUpdateLightTransformParameters* TransformParameters = ChangeSetAlloc.SceneLightInfoUpdates.GetPayloadPtr<FUpdateLightTransformParameters>(UpdateLightCommand))
-		{
-			SCOPE_CYCLE_COUNTER(STAT_UpdateSceneLightTime);
-
-			UpdateLightTransform_RenderThread(bHasId ? SceneLightId : SceneData::FLightId(), LightSceneInfo, *TransformParameters);
-		}
-
-		if (FUpdateLightColorParameters* ColorParameters = ChangeSetAlloc.SceneLightInfoUpdates.GetPayloadPtr<FUpdateLightColorParameters>(UpdateLightCommand))
-		{
-			const FUpdateLightColorParameters& NewParameters = *ColorParameters;
-			SCOPE_CYCLE_COUNTER(STAT_UpdateSceneLightTime);
-
-			// Mobile renderer:
-			// a light with no color/intensity can cause the light to be ignored when rendering.
-			// thus, lights that change state in this way must update the draw lists.
-			if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Mobile 
-				&& LightSceneInfo->Proxy->GetLightType() == LightType_Directional 
-				&& NewParameters.NewColor.IsAlmostBlack() != LightSceneInfo->Proxy->GetColor().IsAlmostBlack())
-			{
-				bScenesPrimitivesNeedStaticMeshElementUpdate = true;
-				UE_CLOGF(!GIsEditor, LogRenderer, Log, "Forcing update for all mesh draw commands: Toggle directional light");
-			}
-
-			// Path Tracing: something about the light has changed, restart path traced accumulation
-			InvalidatePathTracedOutput();
-
-			LightSceneInfo->Proxy->SetColor(NewParameters.NewColor);
-			LightSceneInfo->Proxy->IndirectLightingScale = NewParameters.NewIndirectLightingScale;
-			LightSceneInfo->Proxy->VolumetricScatteringIntensity = NewParameters.NewVolumetricScatteringIntensity;
-
-			// Also update the LightSceneInfoCompact (if it does not have an ID, it is being added)
-			if (bHasId)
-			{
-				LightSceneData.LightSceneInfoCompact.GetWriteReference(SceneLightId).Color = NewParameters.NewColor;
-			}
-		}
-
-		// Perform Add after update, since that reduces redundant processing (e.g., Add + Move)
-		if (UpdateLightCommand.IsAdd())
-		{
-			SceneLightSceneInfoCompact[SceneLightId] = FLightSceneInfoCompact(LightSceneInfo);
-			AddLightSceneInfo_RenderThread(LightSceneInfo);
-			ChangeSetAlloc.AddedLightIds.Add(SceneLightId);
-		}
-	});
-
-	}
-	ChangeSetAlloc.PostUpdateChangeSet.PostUpdateMaxIndex = LightSceneData.GetMaxId();
-	ChangeSetAlloc.PostUpdateChangeSet.AddedLightIds = ChangeSetAlloc.AddedLightIds;
-
-	// Give the renderer a chance to perform its last light proxy state updates that have to happen before the calls below, which launch async tasks reading light scene proxy data, GPU-Scene light data setup in particular.
-	if (Parameters.Callbacks.SkyAtmosphereOnRenderBegin)
-	{
-		Parameters.Callbacks.SkyAtmosphereOnRenderBegin();
-	}
-
-	SceneExtensionsUpdaters.PostLightsUpdate(GraphBuilder, ChangeSetAlloc.PostUpdateChangeSet);
-	OnPostLightSceneInfoUpdate.Broadcast(GraphBuilder, ChangeSetAlloc.PostUpdateChangeSet);
-	GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, ChangeSetAlloc.PostUpdateChangeSet);
 }
 
 /**
@@ -4687,7 +4213,19 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	FSceneExtensionsUpdaters& SceneExtensionsUpdaters = *GraphBuilder.AllocObject<FSceneExtensionsUpdaters>(*this);
 
-	UpdateLights(GraphBuilder, SceneExtensionsUpdaters, Parameters);
+	{
+		const FLightSceneChangeSet& LightChangeSet = GetExtension<FLightSceneExtension>().UpdateSceneLights(GraphBuilder, SceneExtensionsUpdaters);
+
+		// Give the renderer a chance to perform its last light proxy state updates that have to happen before the calls below, which launch async tasks reading light scene proxy data, GPU-Scene light data setup in particular.
+		if (Parameters.Callbacks.SkyAtmosphereOnRenderBegin)
+		{
+			Parameters.Callbacks.SkyAtmosphereOnRenderBegin();
+		}
+
+		SceneExtensionsUpdaters.PostLightsUpdate(GraphBuilder, LightChangeSet);
+		OnPostLightSceneInfoUpdate.Broadcast(GraphBuilder, LightChangeSet);
+		GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, LightChangeSet);
+	}
 
 	FLevelCommandSceneExtension& LevelCommandExtension = GetExtension<FLevelCommandSceneExtension>();
 	LevelCommandExtension.OnPreSceneUpdate();

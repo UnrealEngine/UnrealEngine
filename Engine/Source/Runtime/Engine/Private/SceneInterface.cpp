@@ -95,12 +95,6 @@ public:
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override {}
 	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override {}
 
-	virtual void AddLight(ULightComponent* Light) override {}
-	virtual void RemoveLight(ULightComponent* Light) override {}
-	virtual void AddInvisibleLight(ULightComponent* Light) override {}
-	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override {}
-	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override {}
-	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override {}
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override {}
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override {}
 	virtual bool HasSkyLightRequiringLightingBuild() const override { return false; }
@@ -114,12 +108,6 @@ public:
 	virtual void BatchUpdateDecals(TArray<FDeferredDecalUpdateParams>&& UpdateParams) override {}
 	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& OutputVelocity) const override;
 	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const override;
-
-	/** Updates the transform of a light which has already been added to the scene. */
-	virtual void UpdateLightTransform(ULightComponent* Light) override {}
-	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override {}
-
-	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override {}
 
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override {}
 	virtual void RemoveExponentialHeightFog(uint64 Id) override {}

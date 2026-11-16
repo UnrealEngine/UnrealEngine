@@ -1336,6 +1336,17 @@ void UWorld::StartAsyncSendAllEndOfFrameUpdates()
 	SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation::Async);
 }
 
+void UWorld::WaitForEndOfFrameUpdateTasks()
+{
+	check(IsInGameThread());
+	UE::Tasks::Wait(EndOfFrameUpdateTasks);
+	// SendAllEndOfFrameUpdates moves the tasks it finds behind this one (the skeletal mesh push), then empties the array.
+	if (EndOfFrameUpdatePrerequisiteTask.IsValid())
+	{
+		EndOfFrameUpdatePrerequisiteTask.Wait();
+	}
+}
+
 void UWorld::FinishAsyncSendAllEndOfFrameUpdates()
 {
 	if (!EndOfFrameUpdateContexts.IsEmpty())

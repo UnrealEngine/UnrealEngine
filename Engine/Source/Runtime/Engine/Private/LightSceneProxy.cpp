@@ -231,38 +231,3 @@ FTexture* FLightSceneProxy::GetIESTextureResource() const
 {
 	return IESTexture ? IESTexture->GetResource() : nullptr;
 }
-
-void FLightSceneProxy::SetTransmission_GameThread(const ULightComponent* Component)
-{
-	ENQUEUE_RENDER_COMMAND(FSetTransmissionCommand)(
-		[Proxy = this, ComponentTransmission = Component->bTransmission, ComponentCastsShadow = Component->CastShadows && Component->CastDynamicShadows](FRHICommandList& RHICmdList)
-	{
-		if (ComponentCastsShadow && IsMobilePlatform(Proxy->SceneInterface->GetShaderPlatform()))
-		{
-			Proxy->bTransmission = false;
-		}
-		else
-		{
-			Proxy->bTransmission = ComponentTransmission && Proxy->bCastDynamicShadow && !Proxy->bStaticShadowing;
-		}
-	});
-}
-
-void FLightSceneProxy::SetLightFunctionMaterial_GameThread(const ULightComponent* Component)
-{
-	const FMaterialRenderProxy* NewLightFunctionMaterial = nullptr;
-
-	if (Component->LightFunctionMaterial &&
-		Component->LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
-	{
-		// Cached for the proxy's lifetime with no dependent to refresh: a proxy-less material instance materializes instead of handing out its parent's proxy.
-		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(UE::MaterialInstance::ForceMaterializeRenderProxies);
-		NewLightFunctionMaterial = Component->LightFunctionMaterial->GetRenderProxy();
-	}
-
-	ENQUEUE_RENDER_COMMAND(FUpdateTransmissionCommand)(
-		[Proxy = this, NewLightFunctionMaterial](FRHICommandList& RHICmdList)
-	{
-		Proxy->LightFunctionMaterial = NewLightFunctionMaterial;
-	});
-}

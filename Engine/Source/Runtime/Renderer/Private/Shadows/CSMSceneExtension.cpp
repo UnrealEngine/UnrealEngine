@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CSMSceneExtension.h"
+#include "LightSceneExtension.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveUpdates.h"
+#include "StateStream/StateStreamRenderInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderingThread.h"
 
@@ -544,4 +546,32 @@ void FCSMSceneExtension::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, co
 		CSMScene.CSMDepthReuseData.Remove(SceneLightId);
 		CSMScene.CapturedViewStatePerLight.Remove(SceneLightId);
 	}
+}
+
+void FCSMSceneExtension::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+{
+	// The captured views ride the light state stream entities, written with the light's id once FLightSceneExtension has bound it.
+	UE::StateStream::FRenderStateStreamConsumer* Consumer = UE::StateStream::GetRenderConsumer(&CSMScene.Scene);
+	if (!Consumer)
+	{
+		return;
+	}
+
+	Consumer->ForeachDirtyComponents([&](const FShadowDepthCaptureView& View, const UE::StateStream::TEntityConsumerContext<UE::StateStream::Light::FEntity>& Context)
+	{
+		const SceneData::FLightId SceneLightId = Consumer->GetSceneDataId(Context);
+		if (View.IsValid())
+		{
+			// A request seen again (the component reported dirty without a new write) must not unfreeze its capture.
+			const FShadowDepthCaptureView* CapturedView = CSMScene.GetCapturedView(SceneLightId);
+			if (!CapturedView || CapturedView->RequestId != View.RequestId)
+			{
+				CSMScene.SetCapturedView(SceneLightId, View);
+			}
+		}
+		else
+		{
+			CSMScene.ClearCapturedView(SceneLightId);
+		}
+	});
 }

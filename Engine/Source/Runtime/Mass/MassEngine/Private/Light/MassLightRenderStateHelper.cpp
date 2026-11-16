@@ -3,7 +3,6 @@
 #include "Light/MassLightRenderStateHelper.h"
 
 #include "Engine/Scene.h"
-#include "Light/MassAddLightContext.h"
 #include "Light/MassEngineLightFragments.h"
 #include "Light/MassEngineLightUtils.h"
 #include "Light/MassLocalLightProxyBuilder.h"
@@ -15,6 +14,8 @@
 #include "MassEngineTypes.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Misc/App.h"
+#include "StateStream/StateStreamLightUtils.h"
+#include "StateStreamTypeId.h"
 
 //----------------------------------------------------------------------//
 // FMassLightRenderStateHelper
@@ -67,6 +68,15 @@ FTransform FMassLightRenderStateHelper::GetTransform() const
 	return GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle).GetTransform();
 }
 
+void FMassLightRenderStateHelper::WriteTransform() const
+{
+	StateStreamHandle.OverwriteComponentData([Transform = GetTransform()](UE::StateStream::Light::FTransformComponent& ComponentData)
+	{
+		ComponentData.LightToWorld = Transform.ToMatrixNoScale();
+		ComponentData.Position = FVector4(Transform.GetLocation(), 1.0);
+	});
+}
+
 bool FMassLightRenderStateHelper::HasBuilderForLightType(const EMassLightType LightType) const
 {
 	if (!Builder)
@@ -100,22 +110,25 @@ EMassRenderStateCreateResult FMassLightRenderStateHelper::TryCreateRenderState(F
 	}
 
 	// Without a scene the pass still runs, so the light leaves the query tagged and is not re-examined every frame.
-	FMassAddLightContext* LightContext = Context.GetLightContext();
-	if (!LightContext)
+	FSceneInterface* Scene = Context.GetScene();
+	if (!Scene)
 	{
 		return EMassRenderStateCreateResult::Done;
 	}
 
 	// FLightSceneProxy's constructor asserts on both of these, and neither can come from the fragments.
 	FLocalLightSceneProxyDesc& Desc = Builder->GetLocalLightSceneProxyDesc();
-	Desc.SceneInterface = LightContext->GetScene();
+	Desc.SceneInterface = Scene;
 	Desc.LightComponentId = LightComponentId;
 
-	SceneProxy = Builder->CreateSceneProxy();
+	// Creates the entity and gives it the proxy, or deletes the proxy when no renderer would consume the entity (a null scene, no state stream).
+	UE::StateStream::Light::CreateSceneProxy(GetWorld(), StateStreamHandle, SceneProxy, LightComponentId, [this]() { return Builder->CreateSceneProxy(); },
+		UE::StateStream::GetSourceTypeId<FMassLightRenderStateHelper>());
+
+	// The renderer adds the light once its entity carries a proxy, with the transform stamped first: no proxy constructor takes one.
 	if (SceneProxy)
 	{
-		// The scene stamps this transform onto the proxy inside BatchAddLights, and removal later keys on the proxy alone.
-		LightContext->Add(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+		WriteTransform();
 	}
 	return EMassRenderStateCreateResult::Done;
 }
@@ -162,7 +175,12 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMas
 		FLightSceneColorDesc ColorUpdate;
 		if (Builder->TryBuildRadianceUpdate(SceneProxy, bShouldCreateRenderState, Authored.Light, Authored.Radiance, Authored.Influence, Authored.Assets, ColorUpdate))
 		{
-			Context.AddLightColorUpdate(MoveTemp(ColorUpdate));
+			StateStreamHandle.OverwriteComponentData([ColorUpdate](UE::StateStream::Light::FColorComponent& ComponentData)
+			{
+				ComponentData.Color = ColorUpdate.ColoredBrightness;
+				ComponentData.IndirectLightingScale = ColorUpdate.IndirectLightingScale;
+				ComponentData.VolumetricScatteringIntensity = ColorUpdate.VolumetricScatteringIntensity;
+			});
 		}
 		else
 		{
@@ -178,7 +196,7 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMas
 	// The desc holds no transform, so a move touches nothing but the live proxy.
 	if (SceneProxy && EnumHasAnyFlags(Changes, EMassRenderStateChange::Transform))
 	{
-		Context.AddLightTransformUpdate(FLightSceneDesc{ .Transform = GetTransform(), .SceneProxy = SceneProxy });
+		WriteTransform();
 	}
 
 	return EMassRenderStateApplyResult::Applied;
@@ -191,10 +209,8 @@ void FMassLightRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateCont
 		return;
 	}
 
-	FSceneInterface* Scene = Context ? NotNullGet(Context->GetScene()) : GetScene();
-	checkf(Scene, TEXT("A light cannot hold a proxy in a world without a scene"));
-	FMassDestroyRenderStateContext::DestroyProxy(Context, SceneProxy, Scene);
-	SceneProxy = nullptr;
+	// No scene call: the renderer removes the light and deletes the proxy when it consumes the deletion.
+	UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy, []() {});
 }
 
 TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreatedTagType() const

@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EntityStateStream.h"
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
 #include "LightComponentId.h"
 #include "Components/SceneComponent.h"
+#include "StateStream/LightStateStream.h"
 #include "LightComponentBase.generated.h"
 
 class UTexture2D;
@@ -255,6 +257,9 @@ class ULightComponentBase : public USceneComponent
 private:
 	/** Runtime unique id used to identify a light component. */
 	FLightComponentId LightComponentId;
+
+	/** The light's entity on the light state stream, through which it reaches the renderer while it is in the scene. */
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::Light::FEntity)
 };
 
 

@@ -433,8 +433,8 @@ void UMassRenderStateDirtyUpdateProcessor::ConfigureQueries(const TSharedRef<FMa
 
 void UMassRenderStateDirtyUpdateProcessor::SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, FMassSignalNameLookup& EntitySignals)
 {
-	// One context for the whole pass:
-	// the in-place light updates and the removals of proxies being rebuilt each reach the scene in one call.
+	// One context for the whole pass: the removals of proxies being rebuilt reach the scene in one call per proxy kind.
+	// In-place light updates go through the light state stream and are not batched here.
 	// UMassSignalProcessorBase calls SignalEntities once per signalled archetype,
 	// so the batches span the entities of one archetype, not the frame.
 	FMassUpdateRenderStateContext UpdateContext(EntityManager);

@@ -150,6 +150,9 @@ private:
 
 	/** Pushes the value of radius to the rendering thread. */
 	ENGINE_API void PushRadiusToRenderThread();
+
+	/** Writes the attenuation radius on the light's state stream entity, visible or editor invisible. */
+	void PushRadiusToStateStream() const;
 };
 
 

@@ -15,8 +15,8 @@ bool UE::StateStream::FSceneUpdateScope::bActive = false;
 bool UStateStreamSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	// A process that never renders gets null scenes, so no consumer would ever reclaim what the producer writes.
-	// r.StateStream.EnableStateStream is read when the world is created: toggling it only affects later worlds.
-	return UE::StateStream::IsStateStreamEnabled() && FApp::CanEverRender() && Super::ShouldCreateSubsystem(Outer);
+	// Not gated on r.StateStream.EnableStateStream: a rendering world's lights only reach the renderer through the stream.
+	return FApp::CanEverRender() && Super::ShouldCreateSubsystem(Outer);
 }
 
 void UStateStreamSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -58,7 +58,10 @@ void UStateStreamSubsystem::Deinitialize()
 
 bool UStateStreamSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
 {
-	return Super::DoesSupportWorldType(WorldType) || WorldType == EWorldType::EditorPreview || WorldType == EWorldType::GamePreview || WorldType == EWorldType::GameRPC;
+	// EWorldType::None and Inactive too: such a world can still have a renderer scene, and its lights only reach it through the
+	// stream. An inactive editor world keeps its subsystems when the editor opens it, so it needs the stream from the start.
+	return Super::DoesSupportWorldType(WorldType) || WorldType == EWorldType::None || WorldType == EWorldType::Inactive
+		|| WorldType == EWorldType::EditorPreview || WorldType == EWorldType::GamePreview || WorldType == EWorldType::GameRPC;
 }
 
 void UStateStreamSubsystem::SubmitProducerTicks()
@@ -69,6 +72,10 @@ void UStateStreamSubsystem::SubmitProducerTicks()
 	if (GameProducer && World)
 	{
 		CSV_CUSTOM_STAT(StateStream, SealsPerFrame, 1, ECsvCustomStatOp::Accumulate);
+
+		// Async end-of-frame updates write the tick from task threads (light transforms, render state recreation) while the
+		// game thread goes on to render: the tick closes once they are done, so it holds their writes and none races the close.
+		World->WaitForEndOfFrameUpdateTasks();
 
 		// Closing the tick hands the snapshot to whatever consumer reads the producer's lane, and moves its
 		// interpolation target to this tick's time.

@@ -75,11 +75,8 @@ class FGPUSceneWriteDelegate;
 struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
-struct FLightSceneDesc;
-struct FLightSceneColorDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
 class FScenePrimitiveDataEngine;
-struct FShadowDepthCaptureView;
 
 enum EBasePassDrawListType
 {
@@ -200,47 +197,6 @@ public:
 
 	/** Get the primitive previous local to world (used for motion blur). Returns true if the matrix was set. */
 	virtual bool GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const { return false; }
-	/** 
-	 * Adds a new light component to the scene
-	 * 
-	 * @param Light - light component to add
-	 */
-	virtual void AddLight(ULightComponent* Light) = 0;
-
-	/** 
-	 * Removes a light component from the scene
-	 * 
-	 * @param Light - light component to remove
-	 */
-	virtual void RemoveLight(ULightComponent* Light) = 0;
-
-	/** 
-	 * Adds a new light component to the scene which is currently invisible, but needed for editor previewing
-	 * 
-	 * @param Light - light component to add
-	 */
-	virtual void AddInvisibleLight(ULightComponent* Light) = 0;
-
-	/**
-	 * Adds new lights to the scene
-	 *
-	 * @param InLights - lights to add
-	 */
-	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) = 0;
-
-	/**
-	 * Removes lights from the scene
-	 *
-	 * @param InLights - lights to remove
-	 */
-	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) = 0;
-
-	/**
-	 * Adds new invisible lights to the scene
-	 *
-	 * @param InLights - lights to add
-	 */
-	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) = 0;
 
 	/**
 	 * Transitional factory for the built-in scene proxies, for owners that still hold a proxy pointer.
@@ -386,39 +342,6 @@ public:
 	 */
 	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const = 0;
 	 
-	/** 
-	 * Updates the transform of a light which has already been added to the scene. 
-	 *
-	 * @param Light - light component to update
-	 */
-	virtual void UpdateLightTransform(ULightComponent* Light) = 0;
-	/** 
-	 * Updates the color and brightness of a light which has already been added to the scene. 
-	 *
-	 * @param Light - light component to update
-	 */
-	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) = 0;
-
-	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) = 0;
-
-	/**
-	 * Moves lights added through BatchAddLights, in one render command for the whole batch.
-	 * The desc form of UpdateLightTransform(ULightComponent*), for lights driven without a component.
-	 * Default no-op for non-FScene implementations.
-	 */
-	virtual void BatchUpdateLightTransforms(TConstArrayView<FLightSceneDesc> InLights) {}
-
-	/**
-	 * Recolours lights added through BatchAddLights, in one render command for the whole batch.
-	 * The desc form of UpdateLightColorAndBrightness(ULightComponent*), for lights driven without a component.
-	 * Default no-op for non-FScene implementations.
-	 */
-	virtual void BatchUpdateLightColors(TConstArrayView<FLightSceneColorDesc> InLights) {}
-
-	/** Game-thread entry that enqueues a render command writing the CSM shadow-depth freeze override. Default no-op for non-FScene implementations. */
-	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) {}
-	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) {}
-
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const class FPrecomputedVisibilityHandler* PrecomputedVisibilityHandler) {}
 
@@ -803,6 +726,10 @@ public:
 	 * @return True if there are any lights in the scene
 	 */
 	virtual bool HasAnyLights() const = 0;
+
+	/** Counts the visible lights for HasAnyLights on the game thread, as they register (positive) and unregister (negative):
+	 *  the renderer only adds and removes them at a later scene update. */
+	virtual void AdjustVisibleLights(int32 LightDelta) {}
 
 	virtual bool IsEditorScene() const { return false; }
 

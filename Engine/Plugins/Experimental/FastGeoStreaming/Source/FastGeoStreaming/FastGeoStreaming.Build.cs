@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 					"PhysicsCore",
 					"RenderCore",
 					"RHI",
+					"StateStream",
 					"TraceLog"
 				}
 			);

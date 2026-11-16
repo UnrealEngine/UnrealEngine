@@ -6,7 +6,7 @@
 
 /**
  *	Captured view for the CSM shadow-depth freeze flow. Gameplay-side code constructs one of these
- *	on the game thread and pushes it via FSceneInterface::SetShadowDepthCaptureView; the renderer
+ *	on the game thread and publishes it as a component of the light's state stream entity; the renderer
  *	stores it on FCSMSceneExtension keyed by SceneData::FLightId, and the directional-cascade math threads
  *	it through as an optional override when fitting cascades / setting up scissor / gating the freeze.
  *
@@ -19,4 +19,10 @@ struct FShadowDepthCaptureView
 	FMatrix ViewToClip;
 	FVector ViewOrigin;
 	float   NearClippingDistance = 0.f;
+
+	/** New for each capture request: the renderer applies a request once, so a frozen capture stays frozen until the next one. */
+	uint32  RequestId = 0;
+
+	/** A cleared view, published as one without a near plane. */
+	bool IsValid() const { return NearClippingDistance > 0.f; }
 };

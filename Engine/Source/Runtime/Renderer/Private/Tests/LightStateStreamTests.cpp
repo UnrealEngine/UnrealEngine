@@ -1,0 +1,352 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreTypes.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "ComponentRecreateRenderStateContext.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/DirectionalLightSceneProxy.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "LocalLightSceneProxy.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "RenderGraphBuilder.h"
+#include "Rendering/RenderCommandPipes.h"
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "ScenePrivate.h"
+#include "Shadows/CSMSceneExtension.h"
+#include "ShadowDepthCaptureView.h"
+#include "StateStream/StateStreamGameInterface.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+#define UE_LIGHT_STATE_STREAM_TEST_ROOT "System.Renderer.Lights.StateStream"
+
+// End-to-end coverage of component lights on the light state stream: the component publishes on the game thread,
+// a scene update consumes the stream on the render thread (FLightSceneExtension), and the tests read the renderer's state back.
+// The world is never rendered, so each step closes the producer tick and runs the scene update itself.
+namespace LightStateStreamTests
+{
+
+constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI;
+
+/** An editor preview world with a renderer scene: not a game world, so editor-only light paths (invisible stationary lights) apply. */
+struct FLightWorld
+{
+	/** False, after reporting or skipping, when the world cannot carry stream lights. */
+	bool Initialize(FAutomationTestBase& Test)
+	{
+		if (!GIsRHIInitialized || !GDynamicRHI || GUsingNullRHI || !FApp::CanEverRender())
+		{
+			Test.AddInfo(TEXT("Skipped: the light state stream needs rendering and a non-null RHI."));
+			return false;
+		}
+
+		World.Reset(NewObject<UWorld>(GetTransientPackage(), NAME_None, RF_Transient));
+		World->WorldType = EWorldType::EditorPreview;
+		World->InitializeNewWorld(UWorld::InitializationValues()
+			.AllowAudioPlayback(false)
+			.CreatePhysicsScene(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.ShouldSimulatePhysics(false)
+			.CreateFXSystem(false)
+			.SetTransactional(false));
+
+		Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
+		if (!Scene)
+		{
+			Test.AddError(TEXT("The test world has no renderer scene"));
+			return false;
+		}
+		if (!UE::StateStream::GetGameProducer(World.Get()))
+		{
+			Test.AddInfo(TEXT("Skipped: the test world has no state stream (r.StateStream.EnableStateStream is off)."));
+			return false;
+		}
+		return true;
+	}
+
+	~FLightWorld()
+	{
+		// A test that stopped early leaves its lights registered, which the scene's release flags.
+		for (const TWeakObjectPtr<ULightComponent>& Light : Lights)
+		{
+			if (Light.IsValid() && Light->IsRegistered())
+			{
+				Light->UnregisterComponent();
+			}
+		}
+		if (World)
+		{
+			World->CleanupWorld();
+			if (World->Scene)
+			{
+				World->Scene->Release();
+				World->Scene = nullptr;
+			}
+			FlushRenderingCommands();
+		}
+	}
+
+	/** The end of a game frame and its scene update: deferred render updates are sent, the producer tick closes, the renderer consumes it. */
+	void UpdateScene()
+	{
+		World->SendAllEndOfFrameUpdates();
+
+		UE::RenderCommandPipe::FSyncScope SyncScope;
+		FScene* SceneToUpdate = Scene;
+		ENQUEUE_SCENE_UPDATE(LightStateStreamTestUpdate, World->Scene)([SceneToUpdate](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+			SceneToUpdate->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+			GraphBuilder.Execute();
+		});
+		FlushRenderingCommands();
+	}
+
+	/** Outer is the light's owner: a light without one never has static shadowing (ULightComponentBase::HasStaticShadowing). */
+	template<typename TLightComponent>
+	TLightComponent* NewLight(const EComponentMobility::Type Mobility, UObject* Outer = nullptr)
+	{
+		TLightComponent* Light = NewObject<TLightComponent>(Outer ? Outer : World.Get(), NAME_None, RF_Transient);
+		Lights.Add(Light);
+		Light->SetMobility(Mobility);
+		// Shadow casting lights rebuild on a radius change instead of updating in place.
+		Light->SetCastShadows(false);
+		return Light;
+	}
+
+	/** True when the renderer has added the light: it has a scene info with a light id whose compact data points back at it. */
+	bool IsLightAdded(const ULightComponent& Light) const
+	{
+		const FLightSceneInfo* LightSceneInfo = Light.SceneProxy ? Light.SceneProxy->GetLightSceneInfo() : nullptr;
+		return LightSceneInfo && LightSceneInfo->Id.IsValid() && LightSceneInfo->bVisible
+			&& Scene->LightSceneData.LightSceneInfoCompact[LightSceneInfo->Id].LightSceneInfo == LightSceneInfo;
+	}
+
+	TStrongObjectPtr<UWorld> World;
+	FScene* Scene = nullptr;
+	TArray<TWeakObjectPtr<ULightComponent>> Lights;
+};
+
+} // namespace LightStateStreamTests
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightStateStreamComponentLifecycleTest, UE_LIGHT_STATE_STREAM_TEST_ROOT ".ComponentLifecycle", LightStateStreamTests::TestFlags)
+bool FLightStateStreamComponentLifecycleTest::RunTest(const FString& Parameters)
+{
+	using namespace LightStateStreamTests;
+
+	FLightWorld LightWorld;
+	if (!LightWorld.Initialize(*this))
+	{
+		return !HasAnyErrors();
+	}
+
+	UPointLightComponent* Light = LightWorld.NewLight<UPointLightComponent>(EComponentMobility::Movable);
+	Light->SetWorldLocation(FVector(10.0, 20.0, 30.0));
+	Light->RegisterComponentWithWorld(LightWorld.World.Get());
+
+	UTEST_TRUE(TEXT("Registering creates the light's entity"), Light->GetStateStreamHandle().IsHandleValid());
+	UTEST_NOT_NULL(TEXT("Registering builds the proxy"), Light->SceneProxy);
+	TestFalse(TEXT("Nothing is added before the renderer consumes the entity"), LightWorld.IsLightAdded(*Light));
+	TestTrue(TEXT("The scene counts the light as it registers"), LightWorld.Scene->HasAnyLights());
+
+	LightWorld.UpdateScene();
+	UTEST_TRUE(TEXT("The scene update adds the light"), LightWorld.IsLightAdded(*Light));
+	TestTrue(TEXT("The scene counts it"), LightWorld.Scene->HasAnyLights());
+	FLightSceneProxy* Proxy = Light->SceneProxy;
+	TestTrue(TEXT("The light is added at its transform"), FVector(Proxy->GetPosition()).Equals(FVector(10.0, 20.0, 30.0)));
+	TestTrue(TEXT("The light is added with its colour"), Proxy->GetColor().Equals(Light->GetColoredLightBrightness()));
+
+	Light->SetWorldLocation(FVector(100.0, 200.0, 300.0));
+	Light->SetIntensity(1234.0f);
+	Light->SetAttenuationRadius(777.0f);
+	LightWorld.UpdateScene();
+	TestEqual(TEXT("The light keeps its proxy through in-place updates"), Light->SceneProxy, Proxy);
+	TestTrue(TEXT("A move reaches the proxy"), FVector(Proxy->GetPosition()).Equals(FVector(100.0, 200.0, 300.0)));
+	TestTrue(TEXT("An intensity change reaches the proxy"), Proxy->GetColor().Equals(Light->GetColoredLightBrightness()));
+	TestEqual(TEXT("A radius change reaches the proxy"), Proxy->GetRadius(), 777.0f);
+
+	// What the callers outside the component's setters (Cascade, Remote Control) do after writing its properties.
+	Light->LightColor = FColor::Red;
+	Light->PushColorAndBrightnessToStateStream();
+	LightWorld.UpdateScene();
+	TestTrue(TEXT("PushColorAndBrightnessToStateStream reaches the proxy"), Proxy->GetColor().Equals(Light->GetColoredLightBrightness()));
+
+	UMaterial* LightFunction = UMaterial::GetDefaultMaterial(MD_LightFunction);
+	Light->SetLightFunctionMaterial(LightFunction);
+	LightWorld.UpdateScene();
+	TestEqual(TEXT("A light function reaches the proxy"), Proxy->GetLightFunctionMaterial(), static_cast<const FMaterialRenderProxy*>(LightFunction->GetRenderProxy()));
+
+	Light->SetClipRanges(FFloatInterval(-0.5f, 0.5f), FFloatInterval(-0.25f, 0.25f), FFloatInterval(-1.0f, 1.0f));
+	LightWorld.UpdateScene();
+	FVector3f ClipAmountMax;
+	FVector3f ClipAmountMin;
+	FVector3f RotationQuatXYZ;
+	static_cast<FLocalLightSceneProxy*>(Proxy)->GetClipParameters(ClipAmountMax, ClipAmountMin, RotationQuatXYZ);
+	TestFalse(TEXT("Clip ranges reach the proxy"), ClipAmountMax.Equals(FVector3f::ZeroVector) && ClipAmountMin.Equals(FVector3f::ZeroVector));
+
+	Light->UnregisterComponent();
+	TestFalse(TEXT("Unregistering releases the entity"), Light->GetStateStreamHandle().IsHandleValid());
+	TestNull(TEXT("Unregistering hands the proxy to the renderer"), Light->SceneProxy);
+	LightWorld.UpdateScene();
+	TestFalse(TEXT("The scene update removes the light"), LightWorld.Scene->HasAnyLights());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightStateStreamCreatedAndReleasedTest, UE_LIGHT_STATE_STREAM_TEST_ROOT ".CreatedAndReleasedBeforeConsumed", LightStateStreamTests::TestFlags)
+bool FLightStateStreamCreatedAndReleasedTest::RunTest(const FString& Parameters)
+{
+	using namespace LightStateStreamTests;
+
+	FLightWorld LightWorld;
+	if (!LightWorld.Initialize(*this))
+	{
+		return !HasAnyErrors();
+	}
+
+	// A render state recreated within one frame: two entities, both released before any scene update.
+	UPointLightComponent* Light = LightWorld.NewLight<UPointLightComponent>(EComponentMobility::Movable);
+	Light->RegisterComponentWithWorld(LightWorld.World.Get());
+	Light->MarkRenderStateDirty();
+	LightWorld.World->SendAllEndOfFrameUpdates();
+	UTEST_TRUE(TEXT("The recreated light has an entity"), Light->GetStateStreamHandle().IsHandleValid());
+	Light->UnregisterComponent();
+
+	LightWorld.UpdateScene();
+	TestFalse(TEXT("A light created and released within one window is never added"), LightWorld.Scene->HasAnyLights());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightStateStreamDirectionalTest, UE_LIGHT_STATE_STREAM_TEST_ROOT ".DirectionalAndCaptureView", LightStateStreamTests::TestFlags)
+bool FLightStateStreamDirectionalTest::RunTest(const FString& Parameters)
+{
+	using namespace LightStateStreamTests;
+
+	FLightWorld LightWorld;
+	if (!LightWorld.Initialize(*this))
+	{
+		return !HasAnyErrors();
+	}
+
+	UDirectionalLightComponent* Light = LightWorld.NewLight<UDirectionalLightComponent>(EComponentMobility::Movable);
+	Light->SetLightSourceSoftAngle(1.5f);
+	Light->RegisterComponentWithWorld(LightWorld.World.Get());
+	LightWorld.UpdateScene();
+	UTEST_TRUE(TEXT("The scene update adds the light"), LightWorld.IsLightAdded(*Light));
+	const FDirectionalLightSceneProxy* Proxy = static_cast<const FDirectionalLightSceneProxy*>(Light->SceneProxy);
+
+	// Each setter publishes the five fields together, so one setter leaves the other four as constructed.
+	Light->SetLightSourceAngle(2.5f);
+	Light->SetLightShaftOverrideDirection(FVector(0.0, 0.0, 2.0));
+	LightWorld.UpdateScene();
+	TestEqual(TEXT("The source angle reaches the proxy"), Proxy->LightSourceAngle, 2.5f);
+	TestEqual(TEXT("The soft source angle is left as constructed"), Proxy->LightSourceSoftAngle, 1.5f);
+	TestTrue(TEXT("The light shaft direction reaches the proxy normalized"), Proxy->LightShaftOverrideDirection.Equals(FVector(0.0, 0.0, 1.0)));
+
+	// Coronado's CSM capture view rides the light's entity.
+	const SceneData::FLightId LightId = Light->SceneProxy->GetLightSceneInfo()->Id;
+	const FCSMSceneExtension& CSMSceneExtension = LightWorld.Scene->GetExtension<FCSMSceneExtension>();
+	FShadowDepthCaptureView View;
+	View.WorldToView = FMatrix::Identity;
+	View.ViewToClip = FMatrix::Identity;
+	View.ViewOrigin = FVector(1.0, 2.0, 3.0);
+	View.NearClippingDistance = 10.0f;
+	Light->GetStateStreamHandle().ModifyComponentData([View](FShadowDepthCaptureView& ComponentData)
+	{
+		ComponentData = View;
+	});
+	LightWorld.UpdateScene();
+	const FShadowDepthCaptureView* CapturedView = CSMSceneExtension.GetCapturedView(LightId);
+	UTEST_NOT_NULL(TEXT("The capture view reaches the CSM extension"), CapturedView);
+	TestTrue(TEXT("The capture view keeps its origin"), CapturedView->ViewOrigin.Equals(View.ViewOrigin));
+
+	Light->GetStateStreamHandle().ModifyComponentData([](FShadowDepthCaptureView& ComponentData)
+	{
+		ComponentData.NearClippingDistance = 0.f;
+	});
+	LightWorld.UpdateScene();
+	TestNull(TEXT("Clearing removes the capture view"), CSMSceneExtension.GetCapturedView(LightId));
+
+	Light->UnregisterComponent();
+	LightWorld.UpdateScene();
+	TestFalse(TEXT("The scene update removes the light"), LightWorld.Scene->HasAnyLights());
+	return true;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLightStateStreamInvisibleLightTest, UE_LIGHT_STATE_STREAM_TEST_ROOT ".InvisibleStationaryLightAndDepthMap", LightStateStreamTests::TestFlags)
+bool FLightStateStreamInvisibleLightTest::RunTest(const FString& Parameters)
+{
+	using namespace LightStateStreamTests;
+
+	FLightWorld LightWorld;
+	if (!LightWorld.Initialize(*this))
+	{
+		return !HasAnyErrors();
+	}
+
+	const int32 NumInvisibleLightsBefore = LightWorld.Scene->InvisibleLights.Num();
+
+	// A hidden stationary shadow caster still takes a shadowmap channel in the editor, so it joins the invisible lights.
+	AActor* Owner = LightWorld.World->SpawnActor<AActor>();
+	UTEST_NOT_NULL(TEXT("The light's owner spawns"), Owner);
+	UPointLightComponent* Light = LightWorld.NewLight<UPointLightComponent>(EComponentMobility::Stationary, Owner);
+	Light->SetCastShadows(true);
+	Light->CastStaticShadows = true;
+	Light->SetVisibility(false);
+	Light->RegisterComponentWithWorld(LightWorld.World.Get());
+
+	UTEST_TRUE(TEXT("The hidden light takes the invisible light entity"), Light->HasInvisibleLightStateStreamHandle());
+	TestFalse(TEXT("The hidden light takes no scene light entity"), Light->GetStateStreamHandle().IsHandleValid());
+	UTEST_NOT_NULL(TEXT("The hidden light has a proxy"), Light->SceneProxy);
+
+	LightWorld.UpdateScene();
+	TestEqual(TEXT("The scene update adds the invisible light"), LightWorld.Scene->InvisibleLights.Num(), NumInvisibleLightsBefore + 1);
+	const FLightSceneInfo* LightSceneInfo = Light->SceneProxy->GetLightSceneInfo();
+	UTEST_NOT_NULL(TEXT("The invisible light has a scene info"), LightSceneInfo);
+	TestFalse(TEXT("The invisible light is not a visible scene light"), LightSceneInfo->bVisible);
+	TestFalse(TEXT("The invisible light is not counted as visible"), LightWorld.Scene->HasAnyLights());
+	TestTrue(TEXT("The depth map is initialized before the light is added"), Light->StaticShadowDepthMap.IsInitialized());
+
+	// Invalidating the lighting releases the depth map at once, and the render state recreation uploads it again.
+	Light->InvalidateLightingCache();
+	// Recreated again before the renderer sees the first recreation: that entity is created and deleted in one window, its upload lost.
+	{
+		FComponentRecreateRenderStateContext RecreateContext(Light);
+	}
+	LightWorld.UpdateScene();
+	TestTrue(TEXT("The surviving upload initializes the depth map again"), Light->StaticShadowDepthMap.IsInitialized());
+	TestEqual(TEXT("The recreated invisible light replaces the old one"), LightWorld.Scene->InvisibleLights.Num(), NumInvisibleLightsBefore + 1);
+
+	// Shown: the light moves from the invisible lights to the scene lights.
+	Light->SetVisibility(true);
+	LightWorld.UpdateScene();
+	TestTrue(TEXT("The shown light is a scene light"), LightWorld.IsLightAdded(*Light));
+	TestFalse(TEXT("The shown light gave up its invisible light entity"), Light->HasInvisibleLightStateStreamHandle());
+	TestEqual(TEXT("The shown light left the invisible lights"), LightWorld.Scene->InvisibleLights.Num(), NumInvisibleLightsBefore);
+	TestTrue(TEXT("The depth map stays initialized"), Light->StaticShadowDepthMap.IsInitialized());
+
+	Light->UnregisterComponent();
+	LightWorld.UpdateScene();
+	TestFalse(TEXT("The scene update removes the light"), LightWorld.Scene->HasAnyLights());
+	TestEqual(TEXT("No invisible light is left"), LightWorld.Scene->InvisibleLights.Num(), NumInvisibleLightsBefore);
+	return true;
+}
+#endif // WITH_EDITOR
+
+#undef UE_LIGHT_STATE_STREAM_TEST_ROOT
+
+#endif // WITH_DEV_AUTOMATION_TESTS

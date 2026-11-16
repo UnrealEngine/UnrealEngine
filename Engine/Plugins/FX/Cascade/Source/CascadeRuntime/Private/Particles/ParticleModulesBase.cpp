@@ -2001,8 +2001,8 @@ void UParticleModuleLight::UpdateHQLight(UPointLightComponent* PointLightCompone
 
 	if (OwnerScene && bDoRTUpdate)
 	{
-		OwnerScene->UpdateLightTransform(PointLightComponent);
-		OwnerScene->UpdateLightColorAndBrightness(PointLightComponent);
+		PointLightComponent->PushTransformToStateStream();
+		PointLightComponent->PushColorAndBrightnessToStateStream();
 	}
 }
 

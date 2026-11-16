@@ -29,18 +29,6 @@ FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& Li
 	UpdateClipRanges(LightDesc.ClipMin, LightDesc.ClipMax);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
-{
-	FLocalLightSceneProxy* InLightSceneInfo = this;
-	ENQUEUE_RENDER_COMMAND(UpdateRadius)(
-		[InLightSceneInfo, InRadius](FRHICommandList& RHICmdList)
-		{
-			InLightSceneInfo->UpdateRadius(InRadius);
-		});
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 float FLocalLightSceneProxy::GetMaxDrawDistance() const
 {
 	return MaxDrawDistance;

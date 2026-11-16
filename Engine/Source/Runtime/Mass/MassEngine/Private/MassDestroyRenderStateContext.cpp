@@ -2,7 +2,6 @@
 
 #include "MassDestroyRenderStateContext.h"
 
-#include "LightSceneDesc.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
@@ -29,12 +28,6 @@ TArray<FDeferredDecalProxy*>& FMassDestroyRenderStateContext::GetBatch<FDeferred
 	return DeferredDecalProxies;
 }
 
-template <>
-TArray<FLightSceneProxy*>& FMassDestroyRenderStateContext::GetBatch<FLightSceneProxy>()
-{
-	return LightSceneProxies;
-}
-
 void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FPrimitiveSceneProxy*>&& InProxies)
 {
 	InScene->BatchRemovePrimitives(MoveTemp(InProxies));
@@ -53,17 +46,6 @@ void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*
 			});
 	}
 	InScene->BatchUpdateDecals(MoveTemp(BatchParams));
-}
-
-void FMassDestroyRenderStateContext::RemoveBatch(const TNotNull<FSceneInterface*> InScene, TArray<FLightSceneProxy*>&& InProxies)
-{
-	TArray<FLightSceneDesc> Lights;
-	Lights.Reserve(InProxies.Num());
-	for (FLightSceneProxy* Proxy : InProxies)
-	{
-		Lights.Add({ .SceneProxy = Proxy });
-	}
-	InScene->BatchRemoveLights(Lights);
 }
 
 template <typename TProxy>
@@ -98,7 +80,6 @@ void FMassDestroyRenderStateContext::Process()
 {
 	ProcessBatch<FPrimitiveSceneProxy>();
 	ProcessBatch<FDeferredDecalProxy>();
-	ProcessBatch<FLightSceneProxy>();
 }
 
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy, FSceneInterface* InScene)
@@ -109,9 +90,4 @@ void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext
 void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FDeferredDecalProxy* InDeferredDecalProxy, FSceneInterface* InScene)
 {
 	DestroyProxyInternal(InContext, InDeferredDecalProxy, InScene);
-}
-
-void FMassDestroyRenderStateContext::DestroyProxy(FMassDestroyRenderStateContext* InContext, FLightSceneProxy* InLightSceneProxy, FSceneInterface* InScene)
-{
-	DestroyProxyInternal(InContext, InLightSceneProxy, InScene);
 }

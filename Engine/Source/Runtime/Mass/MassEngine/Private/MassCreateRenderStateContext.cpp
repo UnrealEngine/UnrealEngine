@@ -28,19 +28,6 @@ FRegisterComponentContext& FMassCreateRenderStateContext::GetPrimitiveContext()
 	return PrimitiveContext;
 }
 
-FMassAddLightContext* FMassCreateRenderStateContext::GetLightContext()
-{
-	if (!Scene)
-	{
-		return nullptr;
-	}
-	if (!LightContext.IsSet())
-	{
-		LightContext.Emplace(Scene);
-	}
-	return LightContext.GetPtrOrNull();
-}
-
 FMassDecalUpdateContext* FMassCreateRenderStateContext::GetDecalContext()
 {
 	if (!Scene)
@@ -59,10 +46,6 @@ void FMassCreateRenderStateContext::Process()
 	if (PrimitiveContext.IsInitialized())
 	{
 		PrimitiveContext.Process();
-	}
-	if (LightContext.IsSet())
-	{
-		LightContext->Process();
 	}
 	if (DecalContext.IsSet())
 	{

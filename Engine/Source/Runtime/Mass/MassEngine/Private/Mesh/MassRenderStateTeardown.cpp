@@ -87,10 +87,10 @@ namespace UE::MassEngine::Mesh
 		return Entities;
 	}
 
-	// Destroys every proxy of the kind synchronously into one removal batch and clears the created tags,
-	// so the next create pass rebuilds them.
-	// Synchronous because this sweep also runs off a material shader-map recompile:
-	// a stale proxy must not survive to dispatch against the released uniform buffer.
+	// Destroys every primitive and decal proxy of the kind into one removal batch, or releases every light's state stream entity,
+	// and clears the created tags, so the next create pass rebuilds them.
+	// No stale proxy may survive to the next render: this sweep also runs off a material shader-map recompile,
+	// and one must not dispatch against the released uniform buffer. The renderer consumes the light deletions in the scene update that precedes it.
 	// The fragment is read through the base type every kind's render-state fragment derives from
 	// without adding members (see the static_asserts beside them).
 	void InvalidateAllRenderState(FMassEntityManager& EntityManager, const FMassRenderStateBinding& Binding, FMassDestroyRenderStateContext* BatchingContext)
@@ -108,7 +108,7 @@ namespace UE::MassEngine::Mesh
 
 		// A world without a scene never created a proxy, so only the tags need clearing.
 		// The helpers handle a null batch.
-		// Flushed as the scope ends, which keeps the synchronous-destroy guarantee.
+		// Flushed as the scope ends, so the primitive and decal removals reach the scene before the next render, as the light deletions do.
 		TOptional<FMassDestroyRenderStateContext> BatchingContext;
 		if (FSceneInterface* Scene = UE::MassEngine::GetScene(EntityManager))
 		{

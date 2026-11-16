@@ -312,42 +312,6 @@ enum class ERayTracingType : uint8;
 #endif
 
 /**
- * Definitions for light scene updates.
- */
-
-enum class ELightDirtyFlags : uint32 
-{
-	None			=	0u
-};
-ENUM_CLASS_FLAGS(ELightDirtyFlags);
-
-enum class ELightUpdateId : uint32 
-{
-	Invalidate,
-	Transform,
-	Color,
-	MAX
-};
-
-using FSceneLightInfoUpdates = TSceneUpdateCommandQueue<FLightSceneInfo, ELightDirtyFlags, ELightUpdateId>;
-using FUpdateLightCommand = FSceneLightInfoUpdates::FUpdateCommand;
-
-using FUpdateLightInvalidateGPUState = FSceneLightInfoUpdates::TPayloadBase<ELightUpdateId::Invalidate, ELightDirtyFlags::None>;
-
-struct FUpdateLightTransformParameters : public FSceneLightInfoUpdates::TPayloadBase<ELightUpdateId::Transform, ELightDirtyFlags::None>
-{
-	FMatrix LightToWorld;
-	FVector4 Position;
-};
-
-struct FUpdateLightColorParameters: public FSceneLightInfoUpdates::TPayloadBase<ELightUpdateId::Color, ELightDirtyFlags::None>
-{
-	FLinearColor NewColor;
-	float NewIndirectLightingScale;
-	float NewVolumetricScatteringIntensity;
-};
-
-/**
  * Describes all light modifications to the scene by recording the light scene IDs.
  */
 struct FLightSceneChangeSet
@@ -356,7 +320,6 @@ struct FLightSceneChangeSet
 	TConstArrayView<SceneData::FLightId> RemovedLightIds;
 	// IDs of all lights added to the scene, only available after all lights are added to the scene, may contain the same ID's as removed, as they may be reused.
 	TConstArrayView<SceneData::FLightId> AddedLightIds;
-	FSceneLightInfoUpdates& SceneLightInfoUpdates;
 	// Bit-array of at least size PreUpdateMaxIndex, with a bit set for each removed light
 	const FSceneRendererLightBitArray& RemovedLightsMask;
 	int32 PreUpdateMaxIndex = 0;
@@ -498,10 +461,16 @@ public:
 	public:
 		// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
 		TDataArrayDirect<FLightSceneInfoCompact> LightSceneInfoCompact;
+		// Lights whose GPU-Scene data must be re-uploaded. Added lights are not marked, filter them with IncludeAdded.
+		FDataArrayDirty GPUSceneDirty;
+		// Lights whose transform changed, marked by UpdateLightTransform_RenderThread. Added lights are not marked.
+		FDataArrayDirty TransformDirty;
 
 		explicit FLightSceneData(SceneData::FLifetimeDomain& InLifetimeDomain)
 			: FLightSceneDataEngine(InLifetimeDomain)
 			, LightSceneInfoCompact(*this)
+			, GPUSceneDirty(*this, TEXT("GPUSceneDirty"))
+			, TransformDirty(*this, TEXT("TransformDirty"))
 		{ }
 	};
 
@@ -854,12 +823,6 @@ public:
 		return *PrimitiveSceneInfo;
 	}
 	virtual bool GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const override;
-	virtual void AddLight(ULightComponent* Light) override;
-	virtual void RemoveLight(ULightComponent* Light) override;
-	virtual void AddInvisibleLight(ULightComponent* Light) override;
-	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override;
-	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override;
-	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory() override;
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
@@ -906,13 +869,6 @@ public:
 	virtual void InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component) override;
 	virtual void GetPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool& bHasPrecomputedVolumetricLightmap, FMatrix& PreviousLocalToWorld, int32& SingleCaptureIndex, bool& bOutputVelocity) const override;
 	virtual void BuildPrimitiveUniformShaderParameters_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FPrimitiveUniformShaderParametersBuilder& Builder) const override;
-	virtual void UpdateLightTransform(ULightComponent* Light) override;
-	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override;
-	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) override;
-	virtual void BatchUpdateLightTransforms(TConstArrayView<FLightSceneDesc> InLights) override;
-	virtual void BatchUpdateLightColors(TConstArrayView<FLightSceneColorDesc> InLights) override;
-	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) override;
-	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) override;
 	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override;
 	virtual void RemoveExponentialHeightFog(uint64 Id) override;
 	virtual bool HasAnyExponentialHeightFog() const override;
@@ -1143,6 +1099,11 @@ public:
 	virtual void OnLevelAddedToWorld(const FName& InLevelName, UWorld* InWorld, bool bIsLightingScenario) override;
 	virtual void OnLevelRemovedFromWorld(const FName& LevelRemovedName, UWorld* InWorld, bool bIsLightingScenario) override;
 
+	virtual void AdjustVisibleLights(int32 LightDelta) override
+	{
+		NumVisibleLights_AnyThread += LightDelta;
+	}
+
 	virtual bool HasAnyLights() const override 
 	{ 
 		check(IsInGameThread());
@@ -1366,7 +1327,7 @@ private:
 	void AssignAvailableShadowMapChannelForLight(FLightSceneInfo* LightSceneInfo);
 
 	/**
-	 * Adds a light to the scene.  Called in the rendering thread by AddLight.
+	 * Adds a light to the scene.  Called in the rendering thread by FLightSceneExtension.
 	 * @param LightSceneInfo - The light being added.
 	 */
 	void AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
@@ -1379,12 +1340,12 @@ private:
 	void AddOrRemoveDecal_RenderThread(FDeferredDecalProxy* Component, bool bAdd);
 
 	/**
-	 * Removes a light from the scene.  Called in the rendering thread by RemoveLight.
+	 * Removes a light from the scene.  Called in the rendering thread by FLightSceneExtension.
 	 * @param LightSceneInfo - The light being removed.
 	 */
 	void RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo);
 
-	void UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const struct FUpdateLightTransformParameters& Parameters);
+	void UpdateLightTransform_RenderThread(SceneData::FLightId SceneLightId, FLightSceneInfo* LightSceneInfo, const FMatrix& LightToWorld, const FVector4& Position);
 
 	/**
 	 * Shifts scene data by provided delta
@@ -1397,20 +1358,9 @@ private:
 	void ProcessAtmosphereLightRemoval_RenderThread(FLightSceneInfo* LightSceneInfo);
 	void ProcessAtmosphereLightAddition_RenderThread(FLightSceneInfo* LightSceneInfo);
 
-	/**
-	 * Process all scene updates for lights.
-	 */
-	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters, const FUpdateParameters& Parameters);
-
 private:
 	template <typename UpdatePayloadType>
 	void UpdatePrimitiveInternal(FPrimitiveSceneProxy* SceneProxy, UpdatePayloadType &&InUpdatePayload);
-
-	template <typename UpdatePayloadType>
-	void UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloadType &&InUpdatePayload);
-
-	template <typename UpdatePayloadType>
-	void UpdateLightInternal_RenderThread(FLightSceneProxy* LightSceneProxy, UpdatePayloadType&& InUpdatePayload);
 
 	FString FullWorldName;
 
@@ -1428,8 +1378,6 @@ private:
 #endif
 	// Deletes the proxies removed by the last Update; their destructors can release render resources (e.g. ray tracing geometry).
 	UE::Tasks::FTask DeletePrimitiveSceneInfoTask;
-
-	FSceneLightInfoUpdates *SceneLightInfoUpdates;
 
 	TPimplPtr<FLegacySceneProxyFactory> LegacySceneProxyFactory;
 
@@ -1457,6 +1405,8 @@ private:
 	bool bForceNoPrecomputedLighting;
 
 	friend class FSceneViewState;
+	// Runs the light updates from the light state stream, through the light functions above.
+	friend class FLightSceneExtension;
 };
 
 inline bool ShouldIncludeDomainInMeshPass(EMaterialDomain Domain)

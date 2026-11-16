@@ -4,7 +4,6 @@
 
 #include "Components/ActorComponent.h"
 #include "Decal/MassDecalUpdateContext.h"
-#include "Light/MassAddLightContext.h"
 #include "Misc/Optional.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -44,9 +43,6 @@ public:
 	/** The primitive registration batch, initialized with the world on first use. */
 	FRegisterComponentContext& GetPrimitiveContext();
 
-	/** The light addition batch, or null in a world without a scene, where no light gets a proxy. */
-	FMassAddLightContext* GetLightContext();
-
 	/** The decal addition batch, or null in a world without a scene, where no decal gets a proxy. */
 	FMassDecalUpdateContext* GetDecalContext();
 
@@ -66,6 +62,5 @@ private:
 	UWorld* World = nullptr;
 	FSceneInterface* Scene = nullptr;
 	FRegisterComponentContext PrimitiveContext;
-	TOptional<FMassAddLightContext> LightContext;
 	TOptional<FMassDecalUpdateContext> DecalContext;
 };

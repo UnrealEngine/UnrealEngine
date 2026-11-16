@@ -573,6 +573,8 @@ private:
 	TArray<IPrimitiveComponent*> PrimitiveComponents;
 	TArray<IStaticMeshComponent*> StaticMeshComponents;
 	TArray<FFastGeoComponent*> CollisionComponents;
+	// Components whose render state lives in a state stream (FFastGeoComponent::UsesStateStream): the destroy pass, which processes all the components, completes their render state on the game thread when it ends.
+	TArray<FFastGeoComponent*> StateStreamComponents;
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
 	bool bIsBeingAsyncDestroyed = false;

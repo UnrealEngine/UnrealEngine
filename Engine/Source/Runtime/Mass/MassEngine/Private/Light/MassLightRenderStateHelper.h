@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "EntityStateStream.h"
 #include "LightComponentId.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Misc/Optional.h"
+#include "StateStream/LightStateStream.h"
 #include "Templates/UniquePtr.h"
 
 class FLightSceneProxy;
@@ -22,13 +24,13 @@ struct FMassLocalLightProxyBuilder;
  * A light type change swaps the builder for one seeded for the new type, so the entity keeps its render state through it.
  * A type nothing can present leaves the helper without a builder: it creates nothing until the light fragment names a supported type again.
  *
- * A light proxy is not a primitive: it is added through FSceneInterface::BatchAddLights and takes its transform and radiance in place,
+ * A light proxy is not a primitive: it reaches the renderer through the light state stream and takes its transform and radiance in place,
  * which is why this kind does not sit under FMassPrimitiveRenderStateHelper.
  *
- * Every FSceneInterface light call stays inside the Mass render-state contexts (FMassAddLightContext, FMassUpdateRenderStateContext, FMassDestroyRenderStateContext).
- * Once StateStream lights reach this stream, this helper owns a UE::StateStream::TEntityHandle<FLightSceneEntity>.
- * It then sets FLightSceneProxyDesc::StateStreamHandle before CreateSceneProxy and writes FLightTransformComponent and FLightColorComponent instead of the batch virtuals.
- * The passes do not change.
+ * This helper owns the light's UE::StateStream::TStateStreamHandle<Light::FEntity> and writes it directly, like a ULightComponent:
+ * creating the render state creates the entity with the proxy and its transform, a move writes Light::FTransformComponent, an in-place radiance change Light::FColorComponent,
+ * and destroying releases the entity. FLightSceneExtension adds, updates, removes and deletes the light; no FSceneInterface light call is made here.
+ * A state stream write enqueues no render command, so there is nothing for the passes to batch.
  */
 struct FMassLightRenderStateHelper final : public FMassRenderStateHelper
 {
@@ -66,7 +68,7 @@ public:
 
 	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * Adds the proxy through the context's light batch when the gate is open and a scene exists.
+	 * Creates the light's entity with a new proxy and its transform when the gate is open and a scene renders.
 	 * Done either way, so the light leaves the create query.
 	 */
 	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
@@ -79,8 +81,8 @@ public:
 	 */
 	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
 	/**
-	 * Queues the proxy for removal through Context, or removes it from the scene right away without one.
-	 * The scene owns the proxy from the moment it was added, so nothing is deleted here.
+	 * Releases the light's entity: FLightSceneExtension removes the light and deletes the proxy when it consumes the deletion.
+	 * The scene owns the proxy from the moment the entity carries it, so nothing is deleted here.
 	 */
 	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
 	virtual bool IsRenderStateCreated() const override
@@ -110,6 +112,9 @@ private:
 	bool RefreshDesc(const FAuthoredFragments& Authored);
 	FTransform GetTransform() const;
 
+	/** Writes the entity transform without scale: the light math treats LightToWorld as rigid and the radius carries the size. */
+	void WriteTransform() const;
+
 	/**
 	 * Whether the last reset settled on LightType: a builder seeded for it, or its rejection as a type nothing presents.
 	 * Either way the caller has nothing to reset, so an unsupported type is logged once rather than on every signal.
@@ -129,8 +134,8 @@ private:
 	TOptional<EMassLightType> RejectedLightType;
 
 	/**
-	 * The live proxy, null until the create pass adds it and again after a destroy.
-	 * Owned by the scene once added: FLightSceneInfo deletes it after the render thread drains the removal.
+	 * The live proxy, null until the create pass builds it and again after a destroy.
+	 * Owned by the scene once the entity carries it: the renderer deletes it when it consumes the entity's deletion.
 	 */
 	FLightSceneProxy* SceneProxy = nullptr;
 
@@ -141,4 +146,7 @@ private:
 	 * FLightSceneProxy's constructor asserts it is valid.
 	 */
 	const FLightComponentId LightComponentId;
+
+	/** The light's entity on the light state stream, valid while SceneProxy is set. */
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::Light::FEntity)
 };

@@ -1584,10 +1584,10 @@ void FRemoteControlModule::SnapshotOrEndTransaction(FRCObjectReference& ObjectRe
 					UClass* OwnerClass = ObjectReference.Property->GetOwnerClass();
 					if (OwnerClass && OwnerClass->IsChildOf(ULightComponentBase::StaticClass()))
 					{
-						UWorld* World = ObjectReference.Object->GetWorld();
-						if (World && World->Scene)
+						// A sky light is a ULightComponentBase but not a ULightComponent: it has no light state stream entity.
+						if (const ULightComponent* LightComponent = Cast<ULightComponent>(ObjectReference.Object.Get()))
 						{
-							World->Scene->UpdateLightColorAndBrightness(Cast<ULightComponent>(ObjectReference.Object.Get()));
+							LightComponent->PushColorAndBrightnessToStateStream();
 						}
 					}
 				}

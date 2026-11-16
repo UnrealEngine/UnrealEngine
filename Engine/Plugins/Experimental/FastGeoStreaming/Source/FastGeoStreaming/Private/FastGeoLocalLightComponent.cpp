@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoLocalLightComponent.h"
+#include "FastGeoContainer.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoPSOWeakPtrTraits.h"
 #include "Components/LocalLightComponent.h"
 #include "PointLightSceneProxy.h"
 #include "PointLightSceneProxyDesc.h"
 #include "LightComponentId.h"
-#include "LightSceneDesc.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
+#include "StateStream/StateStreamLightUtils.h"
+#include "StateStream/StateStreamTypes.h"
+#include "StateStreamTypeId.h"
 
 const FFastGeoElementType FFastGeoLocalLightComponent::Type(&FFastGeoComponent::Type);
 
@@ -29,6 +32,12 @@ FFastGeoLocalLightComponent::FFastGeoLocalLightComponent(const FFastGeoLocalLigh
 	, bIsVisible(true)
 	, SceneProxy(nullptr)
 {
+}
+
+FFastGeoLocalLightComponent::~FFastGeoLocalLightComponent()
+{
+	// Built by an async render state job and never published (its container went away before the job completed): nothing else owns it.
+	delete PendingSceneProxy;
 }
 
 #if WITH_EDITOR
@@ -78,39 +87,88 @@ bool FFastGeoLocalLightComponent::ShouldComponentAddToRenderScene() const
 void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
 	InitializeSceneProxyDescDynamicProperties();
-	if (!ShouldComponentAddToRenderScene())
+
+	FWriteScopeLock WriteLock(*Lock.Get());
+	if (SceneProxy)
 	{
-		ProxyState = EProxyCreationState::None;
+		// Already created: the game thread recreated the light before the async render state job reached it.
+		check(ProxyState == EProxyCreationState::Created);
 		return;
 	}
 
-	FWriteScopeLock WriteLock(*Lock.Get());
-	check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
-	ProxyState = EProxyCreationState::Creating;
-	bRenderStateDirty = false;
+	if (!ShouldComponentAddToRenderScene())
+	{
+		// Also drops a proxy an async render state job built before the light stopped being visible.
+		delete PendingSceneProxy;
+		PendingSceneProxy = nullptr;
+		ProxyState = EProxyCreationState::None;
+		bRenderStateDirty = false;
+		return;
+	}
 
-	check(!SceneProxy);
-	ESceneProxyCreationError Error;
-	SceneProxy = CreateSceneProxy(Error);
+	// Build the proxy, unless an async render state job already did and has not completed yet: then only its publication is left.
+	if (!PendingSceneProxy)
+	{
+		check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
+		bRenderStateDirty = false;
+
+		ESceneProxyCreationError Error = ESceneProxyCreationError::None;
+		PendingSceneProxy = CreateSceneProxy(Error);
+		if (!PendingSceneProxy)
+		{
+			ProxyState = Error == ESceneProxyCreationError::WaitingPSOs ? EProxyCreationState::Delayed : EProxyCreationState::None;
+			return;
+		}
+		ProxyState = EProxyCreationState::Creating;
+	}
+
+	// An async render state job stops here: it cannot write the light state stream, so the light stays in Creating until
+	// FinishCreateRenderState_GameThread publishes the proxy when the job completes.
+	if (UE::StateStream::FGameProducerType::IsProducerThread())
+	{
+		PublishSceneProxy();
+	}
+}
+
+void FFastGeoLocalLightComponent::FinishCreateRenderState_GameThread()
+{
+	FWriteScopeLock WriteLock(*Lock.Get());
+
+	// Nothing to do when the job did not build a proxy, or when the game thread destroyed or published it since.
+	if (PendingSceneProxy)
+	{
+		PublishSceneProxy();
+	}
+}
+
+void FFastGeoLocalLightComponent::PublishSceneProxy()
+{
+	check(UE::StateStream::FGameProducerType::IsProducerThread());
+	check(PendingSceneProxy && !SceneProxy && ProxyState == EProxyCreationState::Creating);
+
+	FLightSceneProxy* BuiltSceneProxy = PendingSceneProxy;
+	PendingSceneProxy = nullptr;
+	ProxyState = EProxyCreationState::None;
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		// UE::StateStream::Light::CreateSceneProxy returns before taking the proxy when there is no world.
+		delete BuiltSceneProxy;
+		return;
+	}
+
+	// Creates the light's entity and gives it the proxy; FLightSceneExtension adds the light when it consumes the entity.
+	// Without an entity (no state stream, or a scene with no renderer) the utility deletes the proxy and leaves SceneProxy null.
+	UE::StateStream::Light::CreateSceneProxy(World, StateStreamHandle, SceneProxy, GetLocalLightSceneProxyDesc().LightComponentId, [BuiltSceneProxy]()
+	{
+		return BuiltSceneProxy;
+	}, UE::StateStream::GetSourceTypeId<FFastGeoLocalLightComponent>());
 	if (SceneProxy)
 	{
-		check(bIsVisible);
-		FLightSceneDesc LightSceneDesc{ .Transform = WorldTransform, .SceneProxy = SceneProxy};
-		FSceneInterface* Scene = GetScene();
-		check(Scene);
-
-		Scene->BatchAddLights(MakeArrayView(&LightSceneDesc, 1));
-
-		check(LightSceneDesc.SceneProxy);
+		// The transform is the one thing no proxy constructor takes; the renderer stamps it before adding the light.
+		PublishLightTransform();
 		ProxyState = EProxyCreationState::Created;
-	}
-	else if (Error == ESceneProxyCreationError::WaitingPSOs)
-	{
-		ProxyState = EProxyCreationState::Delayed;
-	}
-	else
-	{
-		ProxyState = EProxyCreationState::None;
 	}
 }
 
@@ -139,14 +197,27 @@ FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy(ESceneProxyCreat
 void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
-	if (SceneProxy)
+	if (PendingSceneProxy)
+	{
+		// Built by an async render state job and never published: no scene knows the light, so any thread can drop it.
+		check(ProxyState == EProxyCreationState::Creating);
+		delete PendingSceneProxy;
+		PendingSceneProxy = nullptr;
+		ProxyState = EProxyCreationState::None;
+		bRenderStateDirty = false;
+	}
+	else if (SceneProxy)
 	{
 		check(ProxyState == EProxyCreationState::Created);
-		FLightSceneDesc LightSceneDesc{ .Transform = WorldTransform, .SceneProxy = SceneProxy };
-		FSceneInterface* Scene = GetScene();
-		check(Scene);
-		Scene->BatchRemoveLights(MakeArrayView(&LightSceneDesc, 1));
-		SceneProxy = nullptr;
+		if (!UE::StateStream::FGameProducerType::IsProducerThread())
+		{
+			// An async render state job cannot write the light state stream: the light stays created until
+			// FinishDestroyRenderState_GameThread releases it when the job completes.
+			return;
+		}
+
+		// FLightSceneExtension removes the light and deletes the proxy when it consumes the deletion.
+		UE::StateStream::Light::ReleaseSceneProxy(StateStreamHandle, SceneProxy, []() {});
 		ProxyState = EProxyCreationState::None;
 		bRenderStateDirty = false;
 	}
@@ -154,7 +225,25 @@ void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateC
 	{
 		check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
 		ProxyState = EProxyCreationState::None;
+		bRenderStateDirty = false;
 	}
+}
+
+void FFastGeoLocalLightComponent::FinishDestroyRenderState_GameThread()
+{
+	// Releases the light a destroy job left created; nothing to do when the job, or the game thread since, already destroyed it.
+	DestroyRenderState(nullptr);
+}
+
+void FFastGeoLocalLightComponent::PublishLightTransform() const
+{
+	// At commit from closed (AutoRTFM) code, after the entity creation it follows.
+	UE::StateStream::Light::ModifyComponentData(GetStateStreamHandle(), [this](UE::StateStream::Light::FTransformComponent& ComponentData)
+	{
+		// No scale: the light math treats LightToWorld as rigid (see UE::StateStream::Light::FTransformComponent) and the radius carries the size.
+		ComponentData.LightToWorld = WorldTransform.ToMatrixNoScale();
+		ComponentData.Position = FVector4(WorldTransform.GetLocation(), 1.0);
+	});
 }
 
 void FFastGeoLocalLightComponent::InitializeSceneProxyDescDynamicProperties()

@@ -3,6 +3,8 @@
 #include "Components/LocalLightComponent.h"
 #include "Engine/Scene.h"
 #include "LocalLightSceneProxy.h"
+#include "StateStream/LightStateStream.h"
+#include "StateStream/StateStreamLightUtils.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocalLightComponent)
@@ -60,12 +62,18 @@ void ULocalLightComponent::SetClipRanges(FFloatInterval NewRangeX, FFloatInterva
 		ClipRangeY = ClampedY;
 		ClipRangeZ = ClampedZ;
 
-		UpdateProxy(
-			[ClipMin = FVector3f(ClampedX.Min, ClampedY.Min, ClampedZ.Min),
-			 ClipMax = FVector3f(ClampedX.Max, ClampedY.Max, ClampedZ.Max)](FLightSceneProxy* Proxy)
-			{
-				static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateClipRanges(ClipMin, ClipMax);
-			});
+		// By value: from closed (AutoRTFM) code the write runs at commit.
+		auto WriteClipRanges = [ClipMin = FVector3f(ClampedX.Min, ClampedY.Min, ClampedZ.Min), ClipMax = FVector3f(ClampedX.Max, ClampedY.Max, ClampedZ.Max)]
+			(UE::StateStream::Light::FLocalComponent& ComponentData)
+		{
+			ComponentData.ClipMin = ClipMin;
+			ComponentData.ClipMax = ClipMax;
+		};
+		// The light is in the scene with at most one of the two; a hidden one keeps its volume current for the overlap view mode.
+		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, WriteClipRanges);
+#if WITH_EDITOR
+		UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, WriteClipRanges);
+#endif
 	}
 }
 
@@ -116,11 +124,7 @@ bool ULocalLightComponent::AffectsBounds(const FBoxSphereBounds& InBounds) const
 void ULocalLightComponent::SendRenderTransform_Concurrent()
 {
 	// Update the scene info's cached radius-dependent data.
-	UpdateProxy(
-		[NewRadius = AttenuationRadius](FLightSceneProxy* Proxy)
-		{
-			static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateRadius(NewRadius);
-		});
+	PushRadiusToStateStream();
 
 	Super::SendRenderTransform_Concurrent();
 }
@@ -199,12 +203,26 @@ void ULocalLightComponent::PushRadiusToRenderThread()
 	}
 	else
 	{
-		UpdateProxy(
-			[NewRadius = AttenuationRadius](FLightSceneProxy* Proxy)
-			{
-				static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateRadius(NewRadius);
-			});
+		// SendRenderTransform_Concurrent writes the same component from the light's async end-of-frame update.
+		if (IsRenderStateUpdating())
+		{
+			GetWorld()->WaitForEndOfFrameUpdateTasks();
+		}
+		PushRadiusToStateStream();
 	}
+}
+
+void ULocalLightComponent::PushRadiusToStateStream() const
+{
+	auto WriteRadius = [this](UE::StateStream::Light::FRadiusComponent& ComponentData)
+	{
+		ComponentData.Radius = AttenuationRadius;
+	};
+	// The light is in the scene with at most one of the two; a hidden one keeps its volume current for the overlap view mode.
+	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, WriteRadius);
+#if WITH_EDITOR
+	UE::StateStream::Light::ModifyComponentData(InvisibleLightStateStreamHandle, WriteRadius);
+#endif
 }
 
 float ULocalLightComponent::GetUnitsConversionFactor(ELightUnits SrcUnits, ELightUnits TargetUnits, float CosHalfConeAngle)

@@ -19,6 +19,8 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "StateStream/LightStateStream.h"
+#include "StateStream/StateStreamLightUtils.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DirectionalLightComponent)
@@ -596,11 +598,7 @@ void UDirectionalLightComponent::SetEnableLightShaftOcclusion(bool bNewValue)
 		&& bEnableLightShaftOcclusion != bNewValue)
 	{
 		bEnableLightShaftOcclusion = bNewValue;
-		UpdateProxy([bEnableLightShaftOcclusion = (bool)bEnableLightShaftOcclusion](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->bEnableLightShaftOcclusion = bEnableLightShaftOcclusion;
-			});
+		PushDirectionalToStateStream();
 	}
 }
 
@@ -629,11 +627,7 @@ void UDirectionalLightComponent::SetLightShaftOverrideDirection(FVector NewValue
 		&& LightShaftOverrideDirection != NewValue)
 	{
 		LightShaftOverrideDirection = NewValue;
-		UpdateProxy([LightShaftOverrideDirection = LightShaftOverrideDirection](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->LightShaftOverrideDirection = LightShaftOverrideDirection;
-			});
+		PushDirectionalToStateStream();
 	}
 }
 
@@ -643,11 +637,7 @@ void UDirectionalLightComponent::SetLightSourceAngle(float NewValue)
 		&& LightSourceAngle != NewValue)
 	{
 		LightSourceAngle = NewValue;
-		UpdateProxy([LightSourceAngle = LightSourceAngle](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->LightSourceAngle = LightSourceAngle;
-			});
+		PushDirectionalToStateStream();
 	}
 }
 
@@ -657,11 +647,7 @@ void UDirectionalLightComponent::SetLightSourceSoftAngle(float NewValue)
 		&& LightSourceSoftAngle != NewValue)
 	{
 		LightSourceSoftAngle = NewValue;
-		UpdateProxy([LightSourceSoftAngle = LightSourceSoftAngle](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->LightSourceSoftAngle = LightSourceSoftAngle;
-			});
+		PushDirectionalToStateStream();
 	}
 }
 
@@ -671,11 +657,7 @@ void UDirectionalLightComponent::SetShadowSourceAngleFactor(float NewValue)
 		&& ShadowSourceAngleFactor != NewValue)
 	{
 		ShadowSourceAngleFactor = NewValue;
-		UpdateProxy([ShadowSourceAngleFactor = ShadowSourceAngleFactor](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->ShadowSourceAngleFactor = ShadowSourceAngleFactor;
-			});
+		PushDirectionalToStateStream();
 	}
 }
 
@@ -715,12 +697,27 @@ void UDirectionalLightComponent::SetAtmosphereSunDiskColorScale(FLinearColor New
 		&& AtmosphereSunDiskColorScale != NewValue)
 	{
 		AtmosphereSunDiskColorScale = NewValue;
-		UpdateProxy([AtmosphereSunDiskColorScale = AtmosphereSunDiskColorScale](FLightSceneProxy* Proxy)
-			{
-				FDirectionalLightSceneProxy* DirectionalLightSceneProxy = (FDirectionalLightSceneProxy*)Proxy;
-				DirectionalLightSceneProxy->SetAtmosphereSunDiskColorScale(AtmosphereSunDiskColorScale);
-			});
+		UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this](UE::StateStream::Light::FAtmosphereComponent& ComponentData)
+		{
+			ComponentData.AtmosphereSunDiskColorScale = AtmosphereSunDiskColorScale;
+		});
 	}
+}
+
+void UDirectionalLightComponent::PushDirectionalToStateStream() const
+{
+	// Normalized as the proxy constructor stores it, so a write of another field leaves it as constructed:
+	// Normalize keeps a vector too short to normalize as it is, where GetSafeNormal would zero it.
+	FVector NormalizedLightShaftOverrideDirection = LightShaftOverrideDirection;
+	NormalizedLightShaftOverrideDirection.Normalize();
+	UE::StateStream::Light::ModifyComponentData(StateStreamHandle, [this, NormalizedLightShaftOverrideDirection](UE::StateStream::Light::FDirectionalComponent& ComponentData)
+	{
+		ComponentData.bEnableLightShaftOcclusion = bEnableLightShaftOcclusion;
+		ComponentData.LightShaftOverrideDirection = NormalizedLightShaftOverrideDirection;
+		ComponentData.LightSourceAngle = LightSourceAngle;
+		ComponentData.LightSourceSoftAngle = LightSourceSoftAngle;
+		ComponentData.ShadowSourceAngleFactor = ShadowSourceAngleFactor;
+	});
 }
 
 void UDirectionalLightComponent::SetForwardShadingPriority(int32 NewValue)

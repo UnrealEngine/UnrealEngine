@@ -61,8 +61,6 @@ public:
 		return true;
 	}
 
-	ENGINE_API void SetLightFunctionMaterial_GameThread(const ULightComponent* Component);
-	ENGINE_API void SetTransmission_GameThread(const ULightComponent* Component);
 
 	ENGINE_API virtual FSphere GetBoundingSphere() const;
 
@@ -340,6 +338,8 @@ protected:
 	friend class FScene;
 	friend class FSceneRenderer;
 	friend class FLightSceneInfo;
+	// Adds, removes and updates the scene's lights, writing the proxy's protected state from the light state stream.
+	friend class FLightSceneExtension;
 
 	/** The runtime unique id used to identify a light component. */
 	const FLightComponentId LightComponentId;
