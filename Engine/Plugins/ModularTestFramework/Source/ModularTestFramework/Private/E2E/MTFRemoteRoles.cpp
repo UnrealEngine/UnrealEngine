@@ -2,12 +2,19 @@
 
 #include "E2E/MTFRemoteRoles.h"
 
+#include "E2E/MTFBuiltInOps.h"
 #include "E2E/MTFOpTransport.h"
+#include "E2E/MTFStateChannels.h"
+#include "E2E/MTFWireMessages.h"
 #include "E2E/MTFWireSession.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
+	int32 GRepairedStatePushMessageCountForTest = 0;
+#endif
+
 	TFuture<FMTFOpReplyResult> DispatchOverWire(FMTFWireSession* WireSession, const FMessageAddress& WorkerAddress, uint64 OpHash, bool bServerSide, TArray<uint8> ArgBytes)
 	{
 		if (WireSession == nullptr)
@@ -19,6 +26,33 @@ namespace
 		}
 
 		return WireSession->DispatchOpByHash(WorkerAddress, OpHash, bServerSide, MoveTemp(ArgBytes));
+	}
+
+	int32 DrainStatePushesWithRepair(FMTFWireSession* WireSession, const FMessageAddress& WorkerAddress, FName Channel, TArray<FMTFStatePushPayload>& OutStates, TFunctionRef<TArray<FMTFWorkerStatePush>(int64)> FetchMessagesSince)
+	{
+		if (WireSession == nullptr)
+		{
+			return 0;
+		}
+
+		bool bStaleGap = false;
+		int32 DrainedCount = WireSession->DrainStatePushes(WorkerAddress, Channel, OutStates, /*bSkipStaleGap=*/false, bStaleGap);
+		if (bStaleGap)
+		{
+			const int64 AfterMessageSequence = WireSession->GetLastContiguousStatePushMessageSequence(WorkerAddress);
+			TArray<FMTFWorkerStatePush> Repaired = FetchMessagesSince(AfterMessageSequence);
+#if !UE_BUILD_SHIPPING
+			GRepairedStatePushMessageCountForTest += Repaired.Num();
+#endif
+			for (FMTFWorkerStatePush& Message : Repaired)
+			{
+				WireSession->AddStatePushMessage(WorkerAddress, MoveTemp(Message), /*bRepaired=*/true);
+			}
+
+			bool bIgnoredStaleGap = false;
+			DrainedCount += WireSession->DrainStatePushes(WorkerAddress, Channel, OutStates, /*bSkipStaleGap=*/true, bIgnoredStaleGap);
+		}
+		return DrainedCount;
 	}
 }
 
@@ -137,3 +171,68 @@ bool UMTFClientRole_Remote::IsWorkerLive(double SilentCap) const
 
 	return SecondsSinceSignal <= SilentCap;
 }
+
+bool UMTFServerRole_Remote::SupportsStatePush() const
+{
+	return (WireSession != nullptr) && UE::MTF::IsStatePushEnabled();
+}
+
+int32 UMTFServerRole_Remote::DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates)
+{
+	return DrainStatePushesWithRepair(WireSession, WorkerAddress, Channel, OutStates, [this](int64 AfterMessageSequence)
+	{
+		UMTFBuiltInServerOps* Ops = GetOps<UMTFBuiltInServerOps>();
+		return (Ops != nullptr) ? Ops->GetStatePushMessagesSince(AfterMessageSequence) : TArray<FMTFWorkerStatePush>();
+	});
+}
+
+int64 UMTFServerRole_Remote::GetStatePushSequence(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->GetLatestStatePushSequence(WorkerAddress, Channel) : 0;
+}
+
+double UMTFServerRole_Remote::GetSecondsSinceStatePush(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->SecondsSinceStatePush(WorkerAddress, Channel) : TNumericLimits<double>::Max();
+}
+
+bool UMTFClientRole_Remote::SupportsStatePush() const
+{
+	return (WireSession != nullptr) && UE::MTF::IsStatePushEnabled();
+}
+
+int32 UMTFClientRole_Remote::DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates)
+{
+	return DrainStatePushesWithRepair(WireSession, WorkerAddress, Channel, OutStates, [this](int64 AfterMessageSequence)
+	{
+		UMTFBuiltInClientOps* Ops = GetOps<UMTFBuiltInClientOps>();
+		return (Ops != nullptr) ? Ops->GetStatePushMessagesSince(AfterMessageSequence) : TArray<FMTFWorkerStatePush>();
+	});
+}
+
+int64 UMTFClientRole_Remote::GetStatePushSequence(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->GetLatestStatePushSequence(WorkerAddress, Channel) : 0;
+}
+
+double UMTFClientRole_Remote::GetSecondsSinceStatePush(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->SecondsSinceStatePush(WorkerAddress, Channel) : TNumericLimits<double>::Max();
+}
+
+int64 UMTFServerRole_Remote::GetStatePushWorkerFrame(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->GetLatestStatePushWorkerFrame(WorkerAddress, Channel) : 0;
+}
+
+int64 UMTFClientRole_Remote::GetStatePushWorkerFrame(FName Channel) const
+{
+	return (WireSession != nullptr) ? WireSession->GetLatestStatePushWorkerFrame(WorkerAddress, Channel) : 0;
+}
+
+#if !UE_BUILD_SHIPPING
+int32 UE::MTF::GetRepairedStatePushMessageCountForTest()
+{
+	return GRepairedStatePushMessageCountForTest;
+}
+#endif

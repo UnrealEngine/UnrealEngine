@@ -3,6 +3,7 @@
 #include "E2E/MTFE2EWarmPool.h"
 
 #include "E2E/MTFE2ELog.h"
+#include "E2E/MTFEnv.h"
 #include "E2E/MTFWireMessages.h"
 #include "E2E/MTFWireSession.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
@@ -288,10 +289,9 @@ namespace UE::MTF::E2E
 	{
 		const double Now = FPlatformTime::Seconds();
 
-		// With -MTF.E2E.VisibleClient every slot, the server too, carries the identity that suites claim with
+		// Every slot, the server too, carries the identity that suites claim with, including -MTF.E2E.VisibleClient and -MTF.E2E.PrewarmRenderingClients
 		const bool bVisibleClient = UE::MTF::E2E::IsVisibleClientRequested();
-		const FGuid DefaultGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid());
-		const FGuid PrewarmGuid = bVisibleClient ? UE::MTF::E2E::FoldVisibleClientIntoConfigGuid(DefaultGuid) : DefaultGuid;
+		const FGuid PrewarmGuid = UE::MTF::E2E::ComputePrewarmClaimIdentity(UE::MTF::E2E::GetPrewarmRenderingClients());
 
 		auto LaunchSlot = [this, Now, &PrewarmGuid](FName RoleTag, const FString& Cmdline, bool bHidden)
 		{
@@ -398,7 +398,8 @@ namespace UE::MTF::E2E
 			UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls died (state=%d claimed=%d): %ls", *Slot.RoleTag.ToString(), static_cast<int32>(Slot.State), Slot.bClaimed ? 1 : 0, *DeathReason);
 			if (WireSession.IsValid())
 			{
-				WireSession->ClearAdvertisedWorker(Slot.RoleTag);
+				// The address goes as killed: a dead worker's push tracker is removed and its late messages are dropped (an invalid address clears the role only).
+				WireSession->ClearAdvertisedWorker(Slot.RoleTag, Slot.WorkerAddr);
 
 				if (Slot.bClaimed && Slot.WorkerAddr.IsValid())
 				{
@@ -658,6 +659,11 @@ namespace UE::MTF::E2E
 
 		int32 ClaimedClientCount = 0;
 
+#if !UE_BUILD_SHIPPING
+		// A refused claim took no client
+		LastClaimedClientCountForTest = 0;
+#endif
+
 		// Drive Spawning -> Idle, Resetting -> Idle, and WorkerSilent timeouts before the topology check. Pool no longer self-ticks; the next TryClaim is the natural pump point between tests.
 		ProgressAllSlots();
 
@@ -774,6 +780,10 @@ namespace UE::MTF::E2E
 		{
 			UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: TryClaim: %d slot(s) claimed fresh (%d still spawning), %dS+%dC to fresh-spawn, guid=%ls", ClaimedTotal, SpawningCount, GapServers, GapClients, *RequiredConfigurationGuid.ToString(EGuidFormats::DigitsWithHyphens));
 		}
+
+#if !UE_BUILD_SHIPPING
+		LastClaimedClientCountForTest = ClaimedClientCount;
+#endif
 
 		return true;
 	}
@@ -1022,7 +1032,8 @@ namespace UE::MTF::E2E
 
 		if (WireSession.IsValid())
 		{
-			WireSession->ClearAdvertisedWorker(SlotRoleTag);
+			// The process is cancelled below, so its address goes as killed (push tracker removed, late messages dropped).
+			WireSession->ClearAdvertisedWorker(SlotRoleTag, Slot.WorkerAddr);
 		}
 
 		if (Slot.Process.IsValid())

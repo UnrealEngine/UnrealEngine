@@ -3,9 +3,13 @@
 #include "E2E/MTFEnv.h"
 
 #include "E2E/MTFBuiltInOps.h"
+#include "E2E/MTFDeferredReply.h"
 #include "E2E/MTFOpMacros.h"
+#include "E2E/MTFOpStats.h"
 #include "E2E/MTFProjectSettings.h"
 #include "E2E/MTFRoles.h"
+#include "E2E/MTFStatePushMessages.h"
+#include "E2E/MTFWorkerEmulationArgs.h"
 #include "E2E/MTFWorkerEndpoint.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
 #include "MTFTimeoutSettings.h"
@@ -518,13 +522,8 @@ bool UMTFEnv::TickUntil(FStringView WaitLabel, TFunctionRef<bool()> Predicate, F
 		return BackendState->TickUntilLambda(WaitLabel, Predicate, EffectivelyUnlimitedSeconds);
 	}
 
-	const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
-	const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-	const double BackendCost = GetBackendCostMultiplier();
-	const double DefaultCap = Settings->TickUntilDefaultSeconds * Scale * BackendCost;
-	const double RequestedCap = Opts.MaxSeconds.IsSet() ? (Opts.MaxSeconds.GetValue() * Scale * BackendCost) : DefaultCap;
-	const double Remaining = TestDeadline.Remaining();
-	const double EffectiveCap = FMath::Min(RequestedCap, Remaining);
+	bool bDeadlineWasLimiter = false;
+	const double EffectiveCap = GetTickUntilCapSeconds(Opts, &bDeadlineWasLimiter);
 
 	// Tighten the per-test deadline for the duration of this wait so nested TickUntil / op-dispatch waits clamp to this outer cap.
 	FMTFDeadlineScope DeadlineGuard(this, EffectiveCap);
@@ -532,7 +531,6 @@ bool UMTFEnv::TickUntil(FStringView WaitLabel, TFunctionRef<bool()> Predicate, F
 	if (!bResult)
 	{
 		const double Elapsed = FPlatformTime::Seconds() - Start;
-		const bool bDeadlineWasLimiter = RequestedCap > Remaining;
 		const FName StageThatExhausted = bDeadlineWasLimiter ? FName(TEXT("TestTotal")) : FName(TEXT("TickUntil"));
 
 		if (!Opts.bExpectTimeout || bDeadlineWasLimiter)
@@ -781,10 +779,7 @@ bool UMTFEnv::RunUntilDone(FStringView WaitLabel, TFunctionRef<void(const FMTFDo
 
 void UMTFEnv::StartTest(double TotalSeconds)
 {
-	if (BackendState.IsValid())
-	{
-		BackendState->NotifyTestStarting();
-	}
+	UE::MTF::Private::GetControllerOpStats().Reset();
 
 	// Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline; wait sites still gate on AreTimeoutsSuppressed for "no timeouts").
 	if (!FMath::IsFinite(TotalSeconds) || TotalSeconds <= 0.0)
@@ -796,10 +791,19 @@ void UMTFEnv::StartTest(double TotalSeconds)
 		TestDeadline.DeadlineWallClock = FPlatformTime::Seconds() + TotalSeconds;
 	}
 	LastTimeout = FMTFTimeoutFailure{};
+	UE::MTF::Private::SetDeferDeadlineEnv(this);
+
+	// After the new deadline: the hook may send ops (a worker reset the previous test had no time for).
+	if (BackendState.IsValid())
+	{
+		BackendState->NotifyTestStarting();
+	}
 }
 
-void UMTFEnv::EndTest()
+void UMTFEnv::EndTest(const FString& TestLabel)
 {
+	UE::MTF::Private::LogAndResetControllerOpStats(TestLabel);
+
 	if (BackendState.IsValid())
 	{
 		BackendState->ResetPerTestState();
@@ -1283,6 +1287,146 @@ namespace UE::MTF::E2E
 		{
 			Identity = FoldVisibleClientIntoConfigGuid(Identity);
 		}
+
+		// A retained worker froze its frame cap and net emulation args at spawn
+		Identity = FoldWorkerEmulationIntoConfigGuid(Identity);
 		return Identity;
 	}
+
+	FGuid ComputePrewarmClaimIdentity(TConstArrayView<int32> RenderingClientIndices)
+	{
+		const FMTFResolvedRoleConfig DefaultRole;
+		FMTFResolvedRoleConfig RenderingRole;
+		RenderingRole.bRendering = true;
+
+		int32 ClientCount = 0;
+		for (const int32 ClientIndex : RenderingClientIndices)
+		{
+			ClientCount = FMath::Max(ClientCount, ClientIndex + 1);
+		}
+
+		TArray<const FMTFResolvedRoleConfig*> ResolvedClients;
+		ResolvedClients.Init(&DefaultRole, ClientCount);
+
+		for (const int32 ClientIndex : RenderingClientIndices)
+		{
+			if (ResolvedClients.IsValidIndex(ClientIndex))
+			{
+				ResolvedClients[ClientIndex] = &RenderingRole;
+			}
+		}
+
+		// The suite path itself, so the pre-spawn stamp cannot drift from what a matching suite claims with
+		return ComputeSuiteClaimIdentity(nullptr, DefaultRole, ResolvedClients);
+	}
 }
+
+double UMTFEnv::GetTickUntilCapSeconds(const FMTFWaitOptions& Opts, bool* bOutDeadlineLimited) const
+{
+	if (bOutDeadlineLimited != nullptr)
+	{
+		*bOutDeadlineLimited = false;
+	}
+
+	if (UE::MTF::AreTimeoutsSuppressed())
+	{
+		return 0.0;
+	}
+
+	const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+	const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+	const double BackendCost = GetBackendCostMultiplier();
+	const double BaseSeconds = Opts.MaxSeconds.IsSet() ? Opts.MaxSeconds.GetValue() : Settings->TickUntilDefaultSeconds;
+	const double RequestedCap = BaseSeconds * Scale * BackendCost;
+	const double Remaining = TestDeadline.Remaining();
+	if (bOutDeadlineLimited != nullptr)
+	{
+		*bOutDeadlineLimited = RequestedCap > Remaining;
+	}
+	return FMath::Min(RequestedCap, Remaining);
+}
+
+double UMTFEnv::GetWorkerRepeatTimeoutSeconds(double CapSeconds, bool bTimeoutsSuppressed)
+{
+	constexpr double SpentDeadlineCapSeconds = 1.0;
+	if (bTimeoutsSuppressed)
+	{
+		return 0.0;
+	}
+	return (CapSeconds > 0.0) ? FMath::Max(CapSeconds - 1.0, CapSeconds * 0.5) : SpentDeadlineCapSeconds;
+}
+
+#if !UE_BUILD_SHIPPING
+void UMTFEnv::ResetWorkerMetricValuesForTest()
+{
+	if (BackendState.IsValid())
+	{
+		BackendState->ResetWorkerMetricValuesForTest();
+	}
+}
+#endif
+
+namespace
+{
+	template <typename TRole>
+	bool WaitForStatePushOnRole(UMTFEnv& Env, TRole* Role, FName Channel, TFunctionRef<bool(const FMTFStatePushPayload&)> Predicate, const FMTFWaitOptions& Opts, TArray<FMTFStatePushPayload>* OutDrainedStates)
+	{
+		if (Role == nullptr)
+		{
+			return false;
+		}
+
+		if (!Role->SupportsStatePush())
+		{
+			UE_LOGF(LogModularTest, Error, "WaitForStatePush %ls: state push is not available for this role (MTF.E2E.StatePush is 0, or the role does not push)", *Channel.ToString());
+			return false;
+		}
+
+		const FString WaitLabel = FString::Printf(TEXT("state push %ls"), *Channel.ToString());
+		TArray<FMTFStatePushPayload> Drained;
+		return Env.TickUntil(WaitLabel, [Role, Channel, &Predicate, OutDrainedStates, &Drained]() -> bool
+		{
+			Drained.Reset();
+			if (Role->DrainStatePushes(Channel, Drained) == 0)
+			{
+				return false;
+			}
+
+			bool bAccepted = false;
+			for (const FMTFStatePushPayload& State : Drained)
+			{
+				if (Predicate(State))
+				{
+					bAccepted = true;
+					break;
+				}
+			}
+
+			if (OutDrainedStates != nullptr)
+			{
+				OutDrainedStates->Append(MoveTemp(Drained));
+			}
+			return bAccepted;
+		}, Opts);
+	}
+}
+
+bool UMTFEnv::WaitForStatePush(UMTFServerRole* InServer, FName Channel, TFunctionRef<bool(const FMTFStatePushPayload& State)> Predicate, FMTFWaitOptions Opts, TArray<FMTFStatePushPayload>* OutDrainedStates)
+{
+	return WaitForStatePushOnRole(*this, InServer, Channel, Predicate, Opts, OutDrainedStates);
+}
+
+bool UMTFEnv::WaitForStatePush(UMTFClientRole* InClient, FName Channel, TFunctionRef<bool(const FMTFStatePushPayload& State)> Predicate, FMTFWaitOptions Opts, TArray<FMTFStatePushPayload>* OutDrainedStates)
+{
+	return WaitForStatePushOnRole(*this, InClient, Channel, Predicate, Opts, OutDrainedStates);
+}
+
+#if !UE_BUILD_SHIPPING
+void UMTFEnv::NotifyTestStartingForTest()
+{
+	if (BackendState.IsValid())
+	{
+		BackendState->NotifyTestStarting();
+	}
+}
+#endif

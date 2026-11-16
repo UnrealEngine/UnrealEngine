@@ -4,9 +4,11 @@
 
 #include "E2E/MTFActorHandle.h"
 #include "E2E/MTFEnv.h"
+#include "E2E/MTFMetricsInternal.h"
 #include "E2E/MTFObjectHandle.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpMacros.h"
+#include "E2E/MTFWorkerStateChannels.h"
 
 #include "Engine/Engine.h"
 #include "Engine/NetConnection.h"
@@ -78,6 +80,8 @@ MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetCVarFloat, const FStr
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, int32, GetCVarInt, const FString&, Name)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, float, GetCVarFloat, const FString&, Name)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FMTFObjectHandle, RefreshHandle, const FMTFObjectHandle&, Handle)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, TArray<FMTFWorkerStatePush>, GetStatePushMessagesSince, int64, AfterMessageSequence)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, ResetMetrics)
 
 bool UMTFBuiltInServerOps::LoadMap_Impl(const FString& PackagePath)
 {
@@ -510,6 +514,8 @@ MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, HasReplicatedObject, con
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, HasReplicatedObjectByNetIdentity, const FMTFObjectHandle&, ServerObject)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, FMTFObjectHandle, ResolveObject, const FMTFObjectHandle&, ServerObject)
 MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, ObjectExists, const FMTFObjectHandle&, Handle)
+MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, TArray<FMTFWorkerStatePush>, GetStatePushMessagesSince, int64, AfterMessageSequence)
+MTF_DEFINE_CLIENT_OPERATION(UMTFBuiltInClientOps, bool, ResetMetrics)
 
 bool UMTFBuiltInClientOps::HasReplicated_Impl(const FActorHandle& ServerHandle)
 {
@@ -625,4 +631,28 @@ namespace UE::MTF::Builtin
 		CVar->Set(*Value, ECVF_SetByCode);
 		return true;
 	}>(TEXT("Builtin.SetCVar"));
+}
+
+TArray<FMTFWorkerStatePush> UMTFBuiltInServerOps::GetStatePushMessagesSince_Impl(int64 AfterMessageSequence)
+{
+	return UE::MTF::Private::GetStatePushMessagesSince(AfterMessageSequence);
+}
+
+TArray<FMTFWorkerStatePush> UMTFBuiltInClientOps::GetStatePushMessagesSince_Impl(int64 AfterMessageSequence)
+{
+	return UE::MTF::Private::GetStatePushMessagesSince(AfterMessageSequence);
+}
+
+bool UMTFBuiltInServerOps::ResetMetrics_Impl()
+{
+	UE::MTF::Private::ResetWorkerMetricValues();
+	UE::MTF::Private::ClearWorkerStateChannelsKeepMetrics();
+	return true;
+}
+
+bool UMTFBuiltInClientOps::ResetMetrics_Impl()
+{
+	UE::MTF::Private::ResetWorkerMetricValues();
+	UE::MTF::Private::ClearWorkerStateChannelsKeepMetrics();
+	return true;
 }

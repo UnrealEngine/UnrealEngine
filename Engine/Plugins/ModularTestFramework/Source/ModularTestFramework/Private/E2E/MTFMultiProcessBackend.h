@@ -39,6 +39,10 @@ public:
 	virtual bool TryFinalizeAdditionalClient(int32 Index, TObjectPtr<UMTFClientRole>& OutClient) override;
 	virtual void AbandonAdditionalClient(int32 ReservedIdx) override;
 	virtual void ResetPerTestState() override;
+#if !UE_BUILD_SHIPPING
+	virtual void ResetWorkerMetricValuesForTest() override;
+#endif
+	virtual void NotifyTestStarting() override;
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
@@ -78,6 +82,12 @@ private:
 	void ShutdownWorkers();
 	void BuildExpectedHandshake(TArray<FMTFHandshakeEntry>& OutExpected) const;
 	void AbandonPendingJoinInProgress();
+
+	// Test end: tells each live worker to drop the metric values and state channels the test left, so the next test of the suite starts from zero; always clears the received states.
+	void ResetWorkerMetricValues();
+
+	// The ResetMetrics op to each live worker, when the metric store says a worker holds a value or a state channel.
+	void SendWorkerResetOps();
 
 	// This backend's own gap-spawned process for RoleTag, or null if the role is pool-claimed instead.
 	FMonitoredProcess* ResolveBackendOwnedProc(FName RoleTag) const;
@@ -144,6 +154,9 @@ private:
 
 	// Computed once at BeginInit from the flag + owning suite's consent; arms the pool's Configure elision and is recorded at DetachBackend as the departing suite's consent.
 	bool bSuiteAllowsSharedEnvBoundary = false;
+
+	// A test ended with no time left for the worker reset ops; NotifyTestStarting sends them before the next test's first op.
+	bool bWorkerResetAtTestStart = false;
 
 	// Stored at BeginInit so AdvanceInit can ask Pool->GetClaimedWorkerAddress for the correct slot's addr (RoleTag-keyed WireSession map collides when multiple guid families share the same RoleTag).
 	FGuid SuiteConfigGuid;

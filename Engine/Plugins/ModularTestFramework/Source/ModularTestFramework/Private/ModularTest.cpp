@@ -6,6 +6,7 @@
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFWorkerEndpoint.h"
+#include "E2E/MTFWorkerEmulationArgs.h"
 #include "Engine/World.h"
 #include "HAL/CriticalSection.h"
 #include "IModularTestResolver.h"
@@ -67,6 +68,9 @@ void FModularTestFrameworkModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 	{
 		FMTFWorkerEndpoint::StartBootstrapListener();
+
+		// Engine init has applied the user's frame rate limit over a launch-line t.MaxFPS; no-op unless this is a client worker with a cap.
+		UE::MTF::E2E::ApplyClientWorkerFrameCap();
 	});
 
 	// A worker process arms the doorbell but never creates the pool, so tear it down on its own pre-exit, not the pool's.
@@ -817,4 +821,36 @@ namespace UE::MTF
 
 		return FParse::Value(FCommandLine::Get(), Key, OutValue, /*bShouldStopOnSeparator=*/ false);
 	}
+}
+
+void UModularTest::SetResultProperty(const FString& Key, const FString& Value)
+{
+	check(IsInGameThread());
+
+	ResultProperties.Set(Key, Value);
+}
+
+const UE::MTF::FMTFResultProperties& UModularTest::GetResultProperties() const
+{
+	return ResultProperties;
+}
+
+namespace UE::MTF
+{
+	bool SetRunningTestProperty(const FString& Key, const FString& Value)
+	{
+		UModularTest* const RunningTest = Private::GetActiveMTFTest();
+		if (RunningTest == nullptr)
+		{
+			return false;
+		}
+
+		RunningTest->SetResultProperty(Key, Value);
+		return true;
+	}
+}
+
+void UModularTest::ClearResultProperties()
+{
+	ResultProperties.Reset();
 }

@@ -12,6 +12,7 @@
 #include "E2E/MTFObjectHandle.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpRegistry.h"
+#include "E2E/MTFWireMessages.h"
 
 #include "MTFBuiltInOps.generated.h"
 
@@ -148,6 +149,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API float GetCVarFloat(const FString& Name);
 
+	/** Gap repair for state channels: the push messages (all channels of each worker frame) this worker kept for the calling controller after AfterMessageSequence, oldest first. */
+	UFUNCTION()
+	MODULARTESTFRAMEWORK_API TArray<FMTFWorkerStatePush> GetStatePushMessagesSince(int64 AfterMessageSequence);
+
+	/** Drops the metric values this worker recorded (see MTFMetrics.h) and its state channels (except the metrics channel); the controller calls it at the end of each test. */
+	UFUNCTION()
+	MODULARTESTFRAMEWORK_API bool ResetMetrics();
+
 private:
 	MODULARTESTFRAMEWORK_API bool LoadMap_Impl(const FString& PackagePath);
 	MODULARTESTFRAMEWORK_API bool UnloadMap_Impl();
@@ -183,6 +192,8 @@ private:
 	MODULARTESTFRAMEWORK_API int32 GetCVarInt_Impl(const FString& Name);
 	MODULARTESTFRAMEWORK_API float GetCVarFloat_Impl(const FString& Name);
 	MODULARTESTFRAMEWORK_API bool DestroySpawnedActors_Impl();
+	MODULARTESTFRAMEWORK_API TArray<FMTFWorkerStatePush> GetStatePushMessagesSince_Impl(int64 AfterMessageSequence);
+	MODULARTESTFRAMEWORK_API bool ResetMetrics_Impl();
 
 	/** Lives on the process that runs the server world, so each entry is the spawned actor or nothing. */
 	TArray<TWeakObjectPtr<AActor>> SpawnedActors;
@@ -224,6 +235,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInClient")
 	MODULARTESTFRAMEWORK_API bool ObjectExists(const FMTFObjectHandle& Handle);
 
+	/** Gap repair for state channels: the push messages (all channels of each worker frame) this worker kept for the calling controller after AfterMessageSequence, oldest first. */
+	UFUNCTION()
+	MODULARTESTFRAMEWORK_API TArray<FMTFWorkerStatePush> GetStatePushMessagesSince(int64 AfterMessageSequence);
+
+	/** Drops the metric values this worker recorded (see MTFMetrics.h) and its state channels (except the metrics channel); the controller calls it at the end of each test. */
+	UFUNCTION()
+	MODULARTESTFRAMEWORK_API bool ResetMetrics();
+
 private:
 	MODULARTESTFRAMEWORK_API bool HasReplicated_Impl(const FActorHandle& ServerHandle);
 	MODULARTESTFRAMEWORK_API FActorHandle ResolveActor_Impl(const FActorHandle& ServerHandle);
@@ -234,6 +253,8 @@ private:
 	MODULARTESTFRAMEWORK_API bool HasReplicatedObjectByNetIdentity_Impl(const FMTFObjectHandle& ServerObject);
 	MODULARTESTFRAMEWORK_API FMTFObjectHandle ResolveObject_Impl(const FMTFObjectHandle& ServerObject);
 	MODULARTESTFRAMEWORK_API bool ObjectExists_Impl(const FMTFObjectHandle& Handle);
+	MODULARTESTFRAMEWORK_API TArray<FMTFWorkerStatePush> GetStatePushMessagesSince_Impl(int64 AfterMessageSequence);
+	MODULARTESTFRAMEWORK_API bool ResetMetrics_Impl();
 };
 
 // InProcess-only. Suites using these ops MUST call Builder.RequireBackend(EMTFBackend::InProcess). Do not cache UWorld* across LoadMap calls.

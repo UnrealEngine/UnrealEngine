@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Async/Future.h"
 #include "Containers/Map.h"
+#include "E2E/MTFStateChannels.h"
+#include "E2E/MTFWireMessages.h"
 #include "E2E/MTFWireReply.h"
 #include "HAL/CriticalSection.h"
 #include "IMessageContext.h"
@@ -15,12 +17,24 @@ struct FMTFHandshakeEntry;
 struct FMTFHandshakeResponse;
 struct FMTFOpDispatchByHash;
 struct FMTFOpInvocation;
+struct FMTFOpDeferred;
 struct FMTFOpReply;
 struct FMTFWorkerAdvertisement;
 struct FMTFWorkerLivenessPing;
+struct FMTFWorkerStatePush;
 struct FAutomationWorkerFindWorkersResponse;
 struct FMTFWorkerCensusPong;
 struct FMTFDiscoveredWorker;
+
+// Schedule and repeat stamps of the active scopes on the dispatching thread. A pending op keeps them: a resend carries them too, or a lost first dispatch would lose them.
+struct FDispatchStamps
+{
+	int64 RunAtFrame = 0;
+	int32 RunAfterFrames = 0;
+	bool bRepeatUntilTrue = false;
+	double RepeatTimeoutSeconds = 0.0;
+	double DeferDeadlineSeconds = 0.0;
+};
 
 class FMTFWireSession
 {
@@ -99,6 +113,46 @@ public:
 	// Pool calls this when a claimed worker's process exits mid-op: abandons its pending ops with Reason and refuses any further dispatch to this exact address until a new claim advertises a new one.
 	void AbandonPendingOpsForDeadWorker(const FMessageAddress& Worker, const FString& Reason);
 
+	// State channels (MTFStateChannels.h). Any thread. Keeps states per worker and channel in sequence order and drops sequences already drained.
+	void AddStatePushes(const FMessageAddress& Worker, TArray<FMTFStatePushPayload>&& States);
+
+	// Any thread. A push message of Worker (states or keep-alive, also one fetched from the worker's history): records its MessageSequence, adds its states unless it is a replay
+	// and refreshes the age of all the worker's channels (not for bRepaired, a fetched message: its data is old). A MessageSequence that jumps, or a keep-alive ahead of the last message, is a gap.
+	void AddStatePushMessage(const FMessageAddress& Worker, FMTFWorkerStatePush&& Message, bool bRepaired = false);
+
+	// Any thread. Reply snapshots of Worker taken after its push message AfterMessageSequence: added at once if that message arrived, else held until it arrives (or is repaired or skipped),
+	// so an older pushed snapshot is never dropped behind these. Dropped with ClearStatePushBuffers. Refreshes the age of all the worker's channels: the reply snapshot delayed the worker's keep-alive.
+	void AddReplyStatePushes(const FMessageAddress& Worker, int64 AfterMessageSequence, TArray<FMTFStatePushPayload>&& States);
+
+	// Any thread. A reply without states names the worker's last push message like a keep-alive: one that did not arrive is a gap.
+	void NoteStatePushKeepAlive(const FMessageAddress& Worker, int64 MessageSequence);
+
+	// Any thread. Every push message of Worker proves its push stream is alive: refreshes the age of all its channels.
+	void NoteStatePushStreamAlive(const FMessageAddress& Worker);
+
+	// Moves the states received for Channel into OutStates and returns how many. While a message of Worker is missing, drains nothing for any channel (they stay frame-consistent); once it is missing
+	// for longer than FMTFStatePushStreamTracker::GapRepairSeconds, sets bOutStaleGap, or with bSkipStaleGap counts the missing messages and skips past them.
+	int32 DrainStatePushes(const FMessageAddress& Worker, FName Channel, TArray<FMTFStatePushPayload>& OutStates, bool bSkipStaleGap, bool& bOutStaleGap);
+
+	// The newest push message of Worker such that it and every one before it arrived; 0 before the first. The worker's history is fetched after it.
+	int64 GetLastContiguousStatePushMessageSequence(const FMessageAddress& Worker) const;
+
+	// Test end: drops every received state of every worker and settles the messages known so far, so the next test never sees the previous test's states. Workers keep counting.
+	// Each channel keeps its highest sequence as a floor, so a push of the old test that arrives later is dropped too.
+	void ClearStatePushBuffers();
+
+	// Test end: fails every pending op the worker deferred (it may hold the reply past the test), so its extra wait does not stretch the next test's op waits.
+	void AbandonDeferredPendingOps(const FString& Reason);
+
+	// 0 before the first received state.
+	int64 GetLatestStatePushSequence(const FMessageAddress& Worker, FName Channel) const;
+
+	// WorkerFrame of the newest received state of Channel (drained or not); 0 before the first received state.
+	int64 GetLatestStatePushWorkerFrame(const FMessageAddress& Worker, FName Channel) const;
+
+	// Seconds since a state or any push message of the worker arrived. TNumericLimits<double>::Max() before the first received state.
+	double SecondsSinceStatePush(const FMessageAddress& Worker, FName Channel) const;
+
 	void SendConnectToServer(const FMessageAddress& Worker, const FString& ServerURL);
 
 	void SendConfigure(const FMessageAddress& Worker, const FString& MapURL, const TArray<FString>& CompanionPlugins, const TMap<FString, FString>& CVarOverrides);
@@ -121,13 +175,24 @@ public:
 
 	// Test seam: stamps the role's advertisement clock so a pure-pool test can satisfy the pool's post-Reset and post-Disconnect freshness fences without a live worker.
 	void MarkRoleAdvertisedForTest(FName RoleTag);
+
+	// Test seam: a reply of a pending op, with one state and bWorkerHasStateChannels, from a sender in RejectedSenders. Returns whether it noted a worker state channel push.
+	bool InjectRejectedSenderOpReplyForTest();
 #endif
 
 private:
 	void HandleHandshakeResponse(const FMTFHandshakeResponse& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleOpReply(const FMTFOpReply& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void ProcessOpReply(const FMTFOpReply& Msg, const FMessageAddress& Sender);
+
+	// Bus thread: the worker holds the op's reply (deferred reply or frame schedule); stops resends for it and extends the controller wait.
+	void HandleOpDeferred(const FMTFOpDeferred& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+
+	// Publishes the longest extra wait of the deferred pending ops for the reply wait. Call under PendingLock after PendingOps changed.
+	void UpdateDeferExtraLocked();
 	void HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleWorkerLivenessPing(const FMTFWorkerLivenessPing& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
+	void HandleWorkerStatePush(const FMTFWorkerStatePush& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleFindWorkersResponse(const FAutomationWorkerFindWorkersResponse& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 	void HandleCensusPong(const FMTFWorkerCensusPong& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context);
 
@@ -153,8 +218,15 @@ private:
 		int64 OpHash = 0;
 		bool bServerSide = false;
 		TArray<uint8> MarshalledArgs;
+		double FirstSendSeconds = 0.0;
 		double LastSendSeconds = 0.0;
 		int32 ResendCount = 0;
+
+		FDispatchStamps Stamps;
+
+		// The worker acked the op as deferred: resends stop, and the controller waits DeferExtraSeconds longer.
+		bool bDeferred = false;
+		double DeferExtraSeconds = 0.0;
 	};
 
 	FGuid SessionGuid;
@@ -204,4 +276,9 @@ private:
 
 	// Confirmed-dead worker addresses and their classification text; DispatchOp/DispatchOpByHash refuse to send here instead of resending into the void. Never cleared, same as RejectedSenders - a respawned worker advertises a new address.
 	TMap<FMessageAddress, FString> DeadWorkerAddresses;
+
+	// Never taken before AdvertisedLock; ClearAdvertisedWorker takes it inside AdvertisedLock.
+	mutable FCriticalSection StateLock;
+	TMap<FMessageAddress, TMap<FName, FMTFStatePushBuffer>> StatePushBuffers;
+	TMap<FMessageAddress, FMTFStatePushStreamTracker> StatePushStreams;
 };

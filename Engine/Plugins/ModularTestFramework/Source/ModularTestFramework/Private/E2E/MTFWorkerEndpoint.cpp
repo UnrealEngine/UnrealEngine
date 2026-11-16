@@ -8,10 +8,12 @@
 #include "HAL/Event.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "E2E/MTFDeferredReply.h"
 #include "E2E/MTFHandleResolveCache.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpMacros.h"
 #include "E2E/MTFOpRegistry.h"
+#include "E2E/MTFOpStats.h"
 #include "E2E/MTFServerReadiness.h"
 #include "E2E/MTFWireMessages.h"
 #include "IModularTestResolver.h"
@@ -21,7 +23,10 @@
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "E2E/MTFWireSafety.h"
+#include "E2E/MTFWorkerDeferredOpsInternal.h"
+#include "E2E/MTFWorkerEndpointTestHook.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
+#include "E2E/MTFWorkerStateChannels.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Features/IModularFeatures.h"
@@ -35,6 +40,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/LogMacros.h"
 #include "MessageEndpointBuilder.h"
@@ -45,6 +51,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/Class.h"
 #include "UObject/CoreNet.h"
 #include "UObject/Package.h"
@@ -85,6 +92,8 @@ public:
 		{
 			if (TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> Pinned = WeakEndpoint.Pin())
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(MTF_LivenessPing);
+
 				FMTFWorkerLivenessPing* Msg = FMessageEndpoint::MakeMessage<FMTFWorkerLivenessPing>();
 				Msg->SessionGuid = SessionGuid;
 				Msg->RoleTag = RoleTag;
@@ -501,6 +510,13 @@ void FMTFWorkerEndpoint::Start(const FGuid& InSessionGuid, FName InRoleTag, cons
 
 void FMTFWorkerEndpoint::Shutdown()
 {
+	UE::MTF::Private::LogAndResetWorkerOpStats(TEXT("shutdown"));
+	UE::MTF::Private::ResetWorkerStateChannels();
+	if (Instance.IsValid())
+	{
+		// Parked replies hold predicates over worker objects; drop them before the endpoint goes.
+		Instance->DropDeferredOps();
+	}
 	Instance.Reset();
 	bIsStartingInstance = false;
 }
@@ -551,6 +567,19 @@ void FMTFWorkerEndpoint::Activate()
 			return false;
 		}),
 		/*InDelay=*/0.5f);
+
+	// Not stored: the lambda ends itself once the endpoint is gone.
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([WeakSelf](float /*DeltaTime*/) -> bool
+		{
+			if (!WeakSelf.IsValid())
+			{
+				return false;
+			}
+			UE::MTF::Private::LogAndResetWorkerOpStats(TEXT("last 30 s"));
+			return true;
+		}),
+		/*InDelay=*/30.0f);
 
 	if (ParentPid != 0)
 	{
@@ -816,6 +845,7 @@ bool FMTFWorkerEndpoint::CompanionRetryTick(float DeltaTime)
 FMTFWorkerEndpoint::~FMTFWorkerEndpoint()
 {
 	UE_LOGF(LogMTFE2EProc, Log, "Worker: endpoint destroyed, %d companion retries still pending", CompanionsPendingRetry.Num());
+	UE::MTF::Private::LogAndResetWorkerOpStats(TEXT("shutdown"));
 
 	if (AdvertisementHandle.IsValid())
 	{
@@ -970,16 +1000,27 @@ namespace UE::MTF::Private
 {
 	/** Runs an op on the game thread, after any PostLoad in progress */
 	void RunOpOnGameThread(TFunction<void()> RunOp);
+
+#if !UE_BUILD_SHIPPING
+	extern std::atomic<bool> GSendNextOpReplyTwiceForTest;
+#endif
 }
 
 void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_WorkerReceiveOp);
+
+	const double ReceiveSeconds = FPlatformTime::Seconds();
+
 	UE_LOGF(LogMTFE2EProc, Log, "Worker[%ls]: op dispatch bus receipt: correlation=%d handler=%ls fn=%ls msg-guid=%ls self-guid=%ls", *RoleTag.ToString(), Msg.CorrelationId, *Msg.HandlerClass.ToString(), *Msg.FunctionName.ToString(), *Msg.SessionGuid.ToString(EGuidFormats::Digits), *SessionGuid.ToString(EGuidFormats::Digits));
 
 	if (Msg.SessionGuid != SessionGuid)
 	{
 		return;
 	}
+
+	TRACE_COUNTER_INCREMENT(MTFOpsReceived);
+	TRACE_COUNTER_ADD(MTFOpBytesReceived, Msg.MarshalledArgs.Num());
 
 	if (ConsumeDuplicateOpDispatch(Msg.CorrelationId, Context->GetSender()))
 	{
@@ -994,8 +1035,9 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 	const int32 CorrelationId = Msg.CorrelationId;
 	TArray<uint8> ArgBytes = Msg.MarshalledArgs;
 	const FMessageAddress Sender = Context->GetSender();
+	const double DeferDeadlineSeconds = Msg.DeferDeadlineSeconds;
 
-	UE::MTF::Private::RunOpOnGameThread([WeakSelf, CapturedSessionGuid, HandlerClass, FunctionName, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
+	TFunction<void()> RunOp = [WeakSelf, CapturedSessionGuid, HandlerClass, FunctionName, CorrelationId, ReceiveSeconds, DeferDeadlineSeconds, Args = MoveTemp(ArgBytes), Sender]() mutable
 	{
 		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
 		if (!Self.IsValid())
@@ -1012,6 +1054,9 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 			Self->InFlightOpCorrelations.Remove(CorrelationId);
 			return;
 		}
+
+		const double RunStartSeconds = FPlatformTime::Seconds();
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(FunctionName);
 
 		UE_LOGF(LogMTFE2EProc, Log, "Worker: op execute begin correlation=%d handler=%ls fn=%ls", CorrelationId, *HandlerClass.ToString(), *FunctionName.ToString());
 
@@ -1035,7 +1080,7 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 			if (Cls == nullptr)
 			{
 				ReplyValue.ErrorText = FString::Printf(TEXT("Handler class '%ls' not found"), *HandlerClass.ToString());
-				Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue));
+				Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue), UE::MTF::Private::bRunningAckedOp);
 				return;
 			}
 			// NewObject runs UObject ctors and GC hooks; keep it outside CacheLock. Re-check after construction in case a concurrent dispatch added the same class.
@@ -1058,6 +1103,10 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 		TArray<uint8> ReplyBytes;
 
 		UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
+		UE::MTF::Private::FMTFStatePushOpScope StatePushScope(LocalEndpoint, Sender, CapturedSessionGuid, Self->RoleTag);
+		UE::MTF::Private::FMTFOpDeferScope DeferScope;
+		DeferScope.SetDeadlineSeconds(DeferDeadlineSeconds);
+		const int64 RanAtFrame = static_cast<int64>(GFrameCounter);
 
 		if (UE::MTF::ExecuteOpOnWorker(Handler, FunctionName, Args, ReplyBytes, ErrorText))
 		{
@@ -1070,19 +1119,29 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 		}
 
 		ReplyValue.Failures = CaptureScope.ConsumeFailures();
+		ReplyValue.RanAtFrame = RanAtFrame;
+		ReplyValue.RepliedAtFrame = static_cast<int64>(GFrameCounter);
+		Self->FinishOpReply(LocalEndpoint, Sender, DeferScope, ReplyValue, FunctionName, Args.Num(), ReceiveSeconds, RunStartSeconds);
+	};
 
-		Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue));
-	});
+	RunOpOnGameThreadMaybeScheduled(MoveTemp(RunOp), Msg.RunAtFrame, Msg.RunAfterFrames, CorrelationId, Sender);
 }
 
 void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_WorkerReceiveOpByHash);
+
+	const double ReceiveSeconds = FPlatformTime::Seconds();
+
 	UE_LOGF(LogMTFE2EProc, Log, "Worker[%ls]: op dispatch bus receipt: correlation=%d hash=%llu serverSide=%d msg-guid=%ls self-guid=%ls", *RoleTag.ToString(), Msg.CorrelationId, static_cast<uint64>(Msg.OpHash), Msg.bServerSide ? 1 : 0, *Msg.SessionGuid.ToString(EGuidFormats::Digits), *SessionGuid.ToString(EGuidFormats::Digits));
 
 	if (Msg.SessionGuid != SessionGuid)
 	{
 		return;
 	}
+
+	TRACE_COUNTER_INCREMENT(MTFOpsReceived);
+	TRACE_COUNTER_ADD(MTFOpBytesReceived, Msg.MarshalledArgs.Num());
 
 	if (ConsumeDuplicateOpDispatch(Msg.CorrelationId, Context->GetSender()))
 	{
@@ -1096,8 +1155,11 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 	const int32 CorrelationId = Msg.CorrelationId;
 	TArray<uint8> ArgBytes = Msg.MarshalledArgs;
 	const FMessageAddress Sender = Context->GetSender();
+	const bool bRepeatUntilTrue = Msg.bRepeatUntilTrue;
+	const double RepeatTimeoutSeconds = Msg.RepeatTimeoutSeconds;
+	const double DeferDeadlineSeconds = Msg.DeferDeadlineSeconds;
 
-	UE::MTF::Private::RunOpOnGameThread([WeakSelf, CapturedSessionGuid, OpHash, bServerSide, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
+	TFunction<void()> RunOp = [WeakSelf, CapturedSessionGuid, OpHash, bServerSide, CorrelationId, ReceiveSeconds, bRepeatUntilTrue, RepeatTimeoutSeconds, DeferDeadlineSeconds, Args = MoveTemp(ArgBytes), Sender]() mutable
 	{
 		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
 		if (!Self.IsValid())
@@ -1114,6 +1176,10 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 			return;
 		}
 
+		const double RunStartSeconds = FPlatformTime::Seconds();
+		const FName OpName = UE::MTF::Private::GetWorkerOpStats().GetHashedOpName(OpHash);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(OpName);
+
 		UE_LOGF(LogMTFE2EProc, Log, "Worker: op execute begin correlation=%d hash=%llu serverSide=%d", CorrelationId, OpHash, bServerSide ? 1 : 0);
 
 		FMTFOpReply ReplyValue;
@@ -1128,9 +1194,12 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 		if (Handler == nullptr || Handler->TrampolineFn == nullptr)
 		{
 			ReplyValue.ErrorText = FString::Printf(TEXT("Worker has no %ls registration for op hash %llu"), bServerSide ? TEXT("server") : TEXT("client"), OpHash);
-			Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue));
+			Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue), UE::MTF::Private::bRunningAckedOp);
 			return;
 		}
+
+		// The op body can register ops and rehash the registry, so Handler is not read again after it runs.
+		const UE::MTF::FOpTrampolineFn TrampolineFn = Handler->TrampolineFn;
 
 		UWorld* World = nullptr;
 		{
@@ -1142,8 +1211,12 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 		TArray<uint8> ReplyBytes;
 
 		UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
+		UE::MTF::Private::FMTFStatePushOpScope StatePushScope(LocalEndpoint, Sender, CapturedSessionGuid, Self->RoleTag);
+		UE::MTF::Private::FMTFOpDeferScope DeferScope;
+		DeferScope.SetDeadlineSeconds(DeferDeadlineSeconds);
+		const int64 RanAtFrame = static_cast<int64>(GFrameCounter);
 
-		Handler->TrampolineFn(World, Args, ReplyBytes, ErrorText);
+		TrampolineFn(World, Args, ReplyBytes, ErrorText);
 
 		if (ErrorText.IsEmpty())
 		{
@@ -1156,9 +1229,28 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 		}
 
 		ReplyValue.Failures = CaptureScope.ConsumeFailures();
+		ReplyValue.RanAtFrame = RanAtFrame;
+		ReplyValue.RepliedAtFrame = static_cast<int64>(GFrameCounter);
+		if (bRepeatUntilTrue)
+		{
+			// Resolved at each run: the world can change across travel.
+			TFunction<UWorld*()> GetWorld = [WeakSelf]() -> UWorld*
+			{
+				const TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> PinnedSelf = WeakSelf.Pin();
+				if (!PinnedSelf.IsValid())
+				{
+					return nullptr;
+				}
 
-		Self->CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue));
-	});
+				FScopeLock Lock(&PinnedSelf->WorldLock);
+				return PinnedSelf->WorkerWorld.Get();
+			};
+			UE::MTF::Private::TryRegisterRepeatUntilTrue(DeferScope, TrampolineFn, MoveTemp(GetWorld), Args, ReplyValue, RepeatTimeoutSeconds);
+		}
+		Self->FinishOpReply(LocalEndpoint, Sender, DeferScope, ReplyValue, OpName, Args.Num(), ReceiveSeconds, RunStartSeconds);
+	};
+
+	RunOpOnGameThreadMaybeScheduled(MoveTemp(RunOp), Msg.RunAtFrame, Msg.RunAfterFrames, CorrelationId, Sender);
 }
 
 bool FMTFWorkerEndpoint::ConsumeDuplicateOpDispatch(int32 CorrelationId, const FMessageAddress& Sender)
@@ -1174,6 +1266,8 @@ bool FMTFWorkerEndpoint::ConsumeDuplicateOpDispatch(int32 CorrelationId, const F
 		else if (InFlightOpCorrelations.Contains(CorrelationId))
 		{
 			UE_LOGF(LogMTFE2EProc, Log, "Worker: op correlation=%d still in flight; dropping duplicate dispatch", CorrelationId);
+			TRACE_COUNTER_INCREMENT(MTFOpResends);
+			UE::MTF::Private::GetWorkerOpStats().AddResend();
 			return true;
 		}
 		else if (CorrelationId <= MaxCompletedOpCorrelation)
@@ -1200,15 +1294,20 @@ bool FMTFWorkerEndpoint::ConsumeDuplicateOpDispatch(int32 CorrelationId, const F
 	LocalEndpoint->Send(Reply, Sender);
 
 	UE_LOGF(LogMTFE2EProc, Log, "Worker: op correlation=%d duplicate dispatch; replayed cached reply", CorrelationId);
+	TRACE_COUNTER_INCREMENT(MTFOpResends);
+	UE::MTF::Private::GetWorkerOpStats().AddResend();
 	return true;
 }
 
-void FMTFWorkerEndpoint::CacheAndSendOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, FMTFOpReply&& ReplyValue)
+void FMTFWorkerEndpoint::CacheAndSendOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, FMTFOpReply&& ReplyValue, bool bReliable)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_CacheAndSendOpReply);
+
 	constexpr int32 MaxCachedOpReplies = 16;
 
 	const int32 CorrelationId = ReplyValue.CorrelationId;
 	const bool bSucceeded = ReplyValue.bSucceeded;
+	ReplyValue.bWorkerHasStateChannels = UE::MTF::Private::HasWorkerStateChannelsOtherThanMetrics();
 
 	{
 		FScopeLock Lock(&OpDedupLock);
@@ -1227,7 +1326,34 @@ void FMTFWorkerEndpoint::CacheAndSendOpReply(const TSharedPtr<FMessageEndpoint, 
 
 	FMTFOpReply* Reply = FMessageEndpoint::MakeMessage<FMTFOpReply>();
 	*Reply = MoveTemp(ReplyValue);
-	LocalEndpoint->Send(Reply, Sender);
+	TRACE_COUNTER_INCREMENT(MTFOpsSent);
+	TRACE_COUNTER_ADD(MTFOpBytesSent, Reply->MarshalledReturn.Num());
+
+#if !UE_BUILD_SHIPPING
+	FMTFOpReply* DuplicateReply = nullptr;
+	if (UE::MTF::Private::GSendNextOpReplyTwiceForTest.exchange(false, std::memory_order_relaxed))
+	{
+		DuplicateReply = FMessageEndpoint::MakeMessage<FMTFOpReply>();
+		*DuplicateReply = *Reply;
+	}
+#endif
+
+	if (bReliable)
+	{
+		// A deferred reply is the controller's only signal once the ack stopped its resends.
+		LocalEndpoint->Send(Reply, EMessageFlags::Reliable, nullptr, TArray<FMessageAddress>{Sender}, FTimespan::Zero(), FDateTime::MaxValue());
+	}
+	else
+	{
+		LocalEndpoint->Send(Reply, Sender);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (DuplicateReply != nullptr)
+	{
+		LocalEndpoint->Send(DuplicateReply, EMessageFlags::Reliable, nullptr, TArray<FMessageAddress>{Sender}, FTimespan::Zero(), FDateTime::MaxValue());
+	}
+#endif
 
 	UE_LOGF(LogMTFE2EProc, Log, "Worker: op reply sent correlation=%d ok=%d", CorrelationId, bSucceeded ? 1 : 0);
 }
@@ -1240,6 +1366,7 @@ void FMTFWorkerEndpoint::HandleShutdown(const FMTFShutdownRequest& Msg, const TS
 	}
 
 	UE_LOGF(LogMTFE2EProc, Log, "Worker: shutdown requested by controller; exiting");
+	UE::MTF::Private::LogAndResetWorkerOpStats(TEXT("shutdown"));
 
 	bConfigured.store(false, std::memory_order_release);
 
@@ -1293,6 +1420,8 @@ bool FMTFWorkerEndpoint::IsSettled() const
 
 void FMTFWorkerEndpoint::PublishAdvertisement()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_PublishAdvertisement);
+
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint = Endpoint;
 	if (!LocalEndpoint.IsValid())
 	{
@@ -1917,12 +2046,16 @@ void FMTFWorkerEndpoint::HandleReset(const FMTFWorkerReset& Msg, const TSharedRe
 			Self->OpHandlerCache.Reset();
 		}
 
+		Self->DropDeferredOps();
+
 		{
 			FScopeLock Lock(&Self->OpDedupLock);
 			Self->InFlightOpCorrelations.Reset();
 			Self->CachedOpReplies.Reset();
 			Self->CachedOpReplyOrder.Reset();
 		}
+
+		UE::MTF::Private::ResetWorkerStateChannels();
 
 		for (const FString& Name : Self->AppliedCVarOverrideNames)
 		{
@@ -2061,32 +2194,69 @@ namespace UE::MTF::Private
 	// Game thread only
 	static TArray<TFunction<void()>> DeferredOps;
 
+	bool bRunningAckedOp = false;
+
+#if !UE_BUILD_SHIPPING
+	std::atomic<bool> GSendNextOpReplyTwiceForTest{false};
+#endif
+
 	void RunOpOnGameThread(TFunction<void()> RunOp)
 	{
 		AsyncTask(ENamedThreads::GameThread, [RunOp = MoveTemp(RunOp)]() mutable
 		{
-			// A sync load can run game thread tasks while it routes PostLoad, where an op's ProcessEvent asserts: wait for the next tick.
-			// Later ops queue behind a deferred one, so ops still run in dispatch order.
-			if (DeferredOps.IsEmpty() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
-			{
-				RunOp();
-				return;
-			}
-
-			if (DeferredOps.IsEmpty())
-			{
-				FTSTicker::GetCoreTicker().AddTicker(TEXT("MTFDeferredOps"), 0.0f, [](float)
-				{
-					for (int32 Index = 0; Index < DeferredOps.Num(); ++Index)
-					{
-						TFunction<void()> Op = MoveTemp(DeferredOps[Index]);
-						Op();
-					}
-					DeferredOps.Reset();
-					return false;
-				});
-			}
-			DeferredOps.Add(MoveTemp(RunOp));
+			RunOrDeferOp(MoveTemp(RunOp));
 		});
 	}
+
+	void RunOrDeferOp(TFunction<void()> RunOp)
+	{
+		// A sync load can run game thread tasks while it routes PostLoad, where an op's ProcessEvent asserts: wait for the next tick.
+		// Later ops queue behind a deferred one, so ops still run in dispatch order.
+		if (DeferredOps.IsEmpty() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
+		{
+			RunOp();
+			return;
+		}
+
+		if (DeferredOps.IsEmpty())
+		{
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("MTFDeferredOps"), 0.0f, [](float)
+			{
+				DrainDeferredOps();
+				return false;
+			});
+		}
+		DeferredOps.Add(MoveTemp(RunOp));
+	}
+
+	void DrainDeferredOps()
+	{
+		for (int32 Index = 0; Index < DeferredOps.Num(); ++Index)
+		{
+			TFunction<void()> Op = MoveTemp(DeferredOps[Index]);
+			Op();
+		}
+		DeferredOps.Reset();
+	}
 }
+
+void FMTFWorkerEndpoint::FinishOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, UE::MTF::Private::FMTFOpDeferScope& DeferScope, FMTFOpReply& ReplyValue, FName OpName, int32 ArgBytes, double ReceiveSeconds, double RunStartSeconds)
+{
+	if (TryParkDeferredReply(LocalEndpoint, Sender, DeferScope, ReplyValue, OpName, ArgBytes, ReceiveSeconds, RunStartSeconds))
+	{
+		return;
+	}
+
+	UE::MTF::Private::FillStateChannelsForReply(Sender, ReplyValue.States, ReplyValue.AfterMessageSequence);
+
+	const int32 ReplyByteCount = ReplyValue.MarshalledReturn.Num();
+	CacheAndSendOpReply(LocalEndpoint, Sender, MoveTemp(ReplyValue), UE::MTF::Private::bRunningAckedOp);
+	UE::MTF::Private::GetWorkerOpStats().Record(OpName, ArgBytes, ReplyByteCount, FPlatformTime::Seconds() - RunStartSeconds, RunStartSeconds - ReceiveSeconds);
+}
+
+#if !UE_BUILD_SHIPPING
+void UE::MTF::SendNextOpReplyTwiceForTest()
+{
+	Private::GSendNextOpReplyTwiceForTest.store(true, std::memory_order_relaxed);
+}
+#endif

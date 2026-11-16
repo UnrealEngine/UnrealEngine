@@ -17,6 +17,11 @@
 
 #include <atomic>
 
+namespace UE::MTF::Private
+{
+	class FMTFOpDeferScope;
+}
+
 class FMTFWorkerLivenessRunnable;
 class FRunnableThread;
 class IModularTestResolvedPluginHandle;
@@ -75,7 +80,25 @@ private:
 	bool ConsumeDuplicateOpDispatch(int32 CorrelationId, const FMessageAddress& Sender);
 
 	// Game thread: records the reply for duplicate replay, then sends it.
-	void CacheAndSendOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, FMTFOpReply&& ReplyValue);
+	void CacheAndSendOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, FMTFOpReply&& ReplyValue, bool bReliable = false);
+
+	// Game thread: when the op called DeferReplyUntil, holds ReplyValue until its predicate holds or times out, acks the controller, and returns true. False when the op did not defer (or failed), so the caller replies now.
+	bool TryParkDeferredReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, UE::MTF::Private::FMTFOpDeferScope& DeferScope, FMTFOpReply& ReplyValue, FName OpName, int32 ArgBytes, double ReceiveSeconds, double RunStartSeconds);
+
+	// Game thread: parks the reply when the op deferred it; otherwise attaches state channels, sends it and records the op stats.
+	void FinishOpReply(const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe>& LocalEndpoint, const FMessageAddress& Sender, UE::MTF::Private::FMTFOpDeferScope& DeferScope, FMTFOpReply& ReplyValue, FName OpName, int32 ArgBytes, double ReceiveSeconds, double RunStartSeconds);
+
+	// Bus thread: runs RunOp on the game thread, or parks it for the frame the dispatch asks for.
+	void RunOpOnGameThreadMaybeScheduled(TFunction<void()> RunOp, int64 RunAtFrame, int32 RunAfterFrames, int32 CorrelationId, const FMessageAddress& Sender);
+
+	// Game thread: frame hooks that run parked ops at their frame and evaluate held replies; bound only while either exists.
+	void EnsureDeferredFrameHooks();
+	static void HandleBeginFrameForSchedule();
+	static void HandleEndFrameForDeferredReplies();
+	static void HandleEndFrameSendDeferredReplies();
+
+	// Game thread: drops parked ops and held replies without replying, clearing their in-flight marks.
+	void DropDeferredOps();
 
 	bool IsSettled() const;
 

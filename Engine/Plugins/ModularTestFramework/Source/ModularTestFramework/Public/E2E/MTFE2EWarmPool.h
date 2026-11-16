@@ -263,6 +263,9 @@ namespace UE::MTF::E2E
 
 		// Test seam: stamps the role's advertisement clock so a pure-pool test can satisfy ProgressSlotImpl's post-Reset and post-Disconnect freshness fences without a live worker.
 		MODULARTESTFRAMEWORK_API void MarkRoleAdvertisedForTest(FName RoleTag);
+
+		// Test seam: how many client slots the latest TryClaim took, warm before it or re-attached from a prior test.
+		int32 GetLastClaimedClientCountForTest() const { return LastClaimedClientCountForTest; }
 #endif
 
 	private:
@@ -341,6 +344,7 @@ namespace UE::MTF::E2E
 
 #if !UE_BUILD_SHIPPING
 		TArray<FMTFWireSendRecord> WireSendLog;
+		int32 LastClaimedClientCountForTest = 0;
 #endif
 	};
 }

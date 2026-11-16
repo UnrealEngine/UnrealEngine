@@ -5,6 +5,8 @@
 #include "E2E/MTFE2ELog.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFProjectSettings.h"
+#include "E2E/MTFWorkerEmulationArgs.h"
+#include "E2E/MTFWorkerLaunchTestHook.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameMapsSettings.h"
 #include "HAL/PlatformProcess.h"
@@ -52,22 +54,7 @@ namespace UE::MTF::E2E
 			return 1;
 		}
 
-		// A whole number only: IsNumeric and Atoi would take 2.5 or +3
-		const int32 Count = FCString::Atoi(*Value);
-		if (FString::FromInt(Count) != Value || Count < 0)
-		{
-			UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmClients=%ls isn't a whole number from 0; prewarming 1 client", *Value);
-			return 1;
-		}
-
-		// Client0 plus the warm additional clients' cap: more editor boots at once can starve their liveness threads past the silent limit
-		const int32 MaxPrewarmClients = 1 + FMath::Max(0, UMTFTimeoutSettings::Get()->MaxConcurrentWarmAdditionalClients);
-		if (Count > MaxPrewarmClients)
-		{
-			UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmClients=%d is over the cap of %d (1 + MaxConcurrentWarmAdditionalClients); prewarming %d clients", Count, MaxPrewarmClients, MaxPrewarmClients);
-			return MaxPrewarmClients;
-		}
-		return Count;
+		return ParsePrewarmClientCount(Value, UMTFTimeoutSettings::Get()->MaxConcurrentWarmAdditionalClients);
 	}
 
 	static FString GetCookedWorkerExeOverride(bool bServer)
@@ -352,7 +339,10 @@ namespace UE::MTF::E2E
 		// A visible client keeps the default RHI; BuildClientCmdline puts its -MTF.E2E.VisibleClientArgs ahead of the suite's args
 		const FString RHIArgs = bVisibleClient ? FString() : FString(WorkerRHIArg(bRendering));
 
-		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
+		const bool bServerRole = RoleName == NAME_Server.ToString();
+		const FString EmulationArgs = BuildWorkerEmulationArgs(bServerRole, FCommandLine::Get());
+
+		return FString::Printf(TEXT("%ls-NoTimeouts -messaging%ls%ls -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *BuildForwardedMessagingArgs(FCommandLine::Get()), *EmulationArgs, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
 	}
 
 	static FString WorkerProjectArgs(const FString& AdditionalArgs, const FString& ProjectArgs);
@@ -442,7 +432,7 @@ namespace UE::MTF::E2E
 	}
 
 	// AllowChecksumDrift required: pre-warm spawn precedes companion mount, so FRepLayout checksums drift vs the controller's at-boot state.
-	static FString BuildPreSpawnCmdline(const FString& URL, bool bServer, int32 ClientIndex, const FGuid& SessionGuid, bool bVisibleClient = false)
+	static FString BuildPreSpawnCmdline(const FString& URL, bool bServer, int32 ClientIndex, const FGuid& SessionGuid, bool bVisibleClient = false, bool bRenderingClient = false)
 	{
 		const FString GuidStr = SessionGuid.ToString(EGuidFormats::Digits);
 		const uint32 ParentPid = FPlatformProcess::GetCurrentProcessId();
@@ -454,10 +444,12 @@ namespace UE::MTF::E2E
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
 		// A visible client's args go ahead of the project args instead, so they win for values as on the direct launch (FParse takes the first occurrence)
-		const FString RHIArgs = bVisibleClient ? FString() : FString(TEXT("-NullRHI"));
+		const FString RHIArgs = bVisibleClient ? FString() : FString(WorkerRHIArg(bRenderingClient));
 		const FString VisibleClientArgs = bVisibleClient ? FString::Printf(TEXT(" %ls"), *GetVisibleClientArgs()) : FString();
 
-		const FString CommonArgs = FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.WaitForConfig -MTF.E2E.AllowChecksumDrift -MTF.E2EWorker.ParentPid=%u%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
+		const FString EmulationArgs = BuildWorkerEmulationArgs(bServer, FCommandLine::Get());
+
+		const FString CommonArgs = FString::Printf(TEXT("-nomcp -NoTimeouts -messaging%ls%ls -MTF.E2EWorker=%ls -MTF.E2EWorker.WaitForConfig -MTF.E2E.AllowChecksumDrift -MTF.E2EWorker.ParentPid=%u%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), *BuildForwardedMessagingArgs(FCommandLine::Get()), *EmulationArgs, *GuidStr, ParentPid, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
 
 		// Cooked binary is already a dedicated server/client, so drop the project arg + -server/-game.
 		if (!GetCookedWorkerExeOverride(bServer).IsEmpty())
@@ -530,10 +522,12 @@ namespace UE::MTF::E2E
 
 	FString BuildPreSpawnClientCmdline(int32 ClientIndex, const FGuid& SessionGuid)
 	{
+		const bool bRenderingClient = GetPrewarmRenderingClients().Contains(ClientIndex);
+
 		if (UMTFEnv::GetCmdlineDefaults().bUseFrameworkDefaults)
 		{
 			const FString URL = FString::Printf(TEXT("%ls?Game=%ls"), GetFrameworkDefaultMap(), *GetFrameworkDefaultGameMode()->GetPathName());
-			return BuildPreSpawnCmdline(URL, /*bServer=*/false, ClientIndex, SessionGuid, IsVisibleClientRequested());
+			return BuildPreSpawnCmdline(URL, /*bServer=*/false, ClientIndex, SessionGuid, IsVisibleClientRequested(), bRenderingClient);
 		}
 
 		// MTF-project-default map keeps the client on the server's map (elides the post-handshake load); GameDefaultMap is the player-startup frontend and hangs teardown under mid-frontend companion mounts.
@@ -562,7 +556,7 @@ namespace UE::MTF::E2E
 		}
 
 		const FString URL = FString::Printf(TEXT("%ls?Game=%ls"), *MapPath, *GameModePath);
-		return BuildPreSpawnCmdline(URL, /*bServer=*/false, ClientIndex, SessionGuid, IsVisibleClientRequested());
+		return BuildPreSpawnCmdline(URL, /*bServer=*/false, ClientIndex, SessionGuid, IsVisibleClientRequested(), bRenderingClient);
 	}
 
 	FString BuildOnDemandClientCmdline(int32 ClientIndex, const FGuid& SessionGuid)
@@ -596,4 +590,146 @@ namespace UE::MTF::E2E
 
 		return ExtraArgs.IsEmpty() ? FString() : FString::Printf(TEXT(" %ls"), *ExtraArgs);
 	}
+
+	const TArray<int32>& GetPrewarmRenderingClients()
+	{
+		static const TArray<int32> RenderingClients = []()
+		{
+			TArray<int32> Parsed;
+
+			FString Value;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("MTF.E2E.PrewarmRenderingClients="), Value, /*bShouldStopOnSeparator=*/ false))
+			{
+				return Parsed;
+			}
+
+			if (!HostAllowsWorkerRendering())
+			{
+				UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmRenderingClients=%ls ignored: this host has no renderer (see -MTF.E2E.WorkerRendering=)", *Value);
+				return Parsed;
+			}
+
+			TArray<FString> Entries;
+			Value.ParseIntoArray(Entries, TEXT(","));
+
+			// A typo such as 1000000000 would size a dense per-client array.
+			constexpr int32 MaxRenderingClientIndex = 63;
+			for (const FString& Entry : Entries)
+			{
+				const int32 ClientIndex = FCString::Atoi(*Entry);
+				if (FString::FromInt(ClientIndex) != Entry || ClientIndex < 0 || ClientIndex > MaxRenderingClientIndex)
+				{
+					UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmRenderingClients: '%ls' isn't a client index from 0 to %d; skipped", *Entry, MaxRenderingClientIndex);
+					continue;
+				}
+
+				Parsed.AddUnique(ClientIndex);
+			}
+
+			Parsed.Sort();
+			return Parsed;
+		}();
+
+		return RenderingClients;
+	}
+
+	int32 ParsePrewarmClientCount(const FString& Value, int32 MaxAdditionalClients)
+	{
+		// A whole number only: IsNumeric and Atoi would take 2.5 or +3
+		const int32 Count = FCString::Atoi(*Value);
+		if (FString::FromInt(Count) != Value || Count < 0)
+		{
+			UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmClients=%ls isn't a whole number from 0; prewarming 1 client", *Value);
+			return 1;
+		}
+
+		// Client0 plus the warm additional clients' cap: more editor boots at once can starve their liveness threads past the silent limit
+		const int32 MaxPrewarmClients = 1 + FMath::Max(0, MaxAdditionalClients);
+		if (Count > MaxPrewarmClients)
+		{
+			UE_LOGF(LogMTFE2EProc, Warning, "-MTF.E2E.PrewarmClients=%d is over the cap of %d (1 + MaxConcurrentWarmAdditionalClients); prewarming %d clients", Count, MaxPrewarmClients, MaxPrewarmClients);
+			return MaxPrewarmClients;
+		}
+		return Count;
+	}
+
+	FString BuildForwardedMessagingArgs(const TCHAR* CommandLine)
+	{
+		bool bForward = true;
+		FParse::Bool(CommandLine, TEXT("MTF.E2E.ForwardMessagingArgs="), bForward);
+		if (!bForward)
+		{
+			return FString();
+		}
+
+		// FParse::Value skips blanks after '=', so an empty value reads the next arg.
+		FString MulticastEndpoint;
+		const bool bHasEndpoint = FParse::Value(CommandLine, TEXT("-UDPMESSAGING_TRANSPORT_MULTICAST="), MulticastEndpoint) && !MulticastEndpoint.IsEmpty() && !MulticastEndpoint.StartsWith(TEXT("-"));
+		if (!bHasEndpoint)
+		{
+			return FString();
+		}
+
+		return FString::Printf(TEXT(" -UDPMESSAGING_TRANSPORT_MULTICAST=\"%ls\""), *MulticastEndpoint);
+	}
+
+#if !UE_BUILD_SHIPPING
+	bool IsVisibleClientRequestedForTest()
+	{
+		return IsVisibleClientRequested();
+	}
+
+	FString BuildCommonWorkerArgsForTest(const FGuid& SessionGuid, const FString& RoleName)
+	{
+		return CommonWorkerArgs(SessionGuid, RoleName, /*bOnlineServices=*/false, /*bRendering=*/false);
+	}
+
+	FString BuildPreSpawnServerCmdlineForTest(const FGuid& SessionGuid)
+	{
+		return BuildPreSpawnServerCmdline(SessionGuid);
+	}
+
+	FString BuildPreSpawnClientCmdlineForTest(int32 ClientIndex, const FGuid& SessionGuid)
+	{
+		return BuildPreSpawnClientCmdline(ClientIndex, SessionGuid);
+	}
+
+	int32 ParsePrewarmClientCountForTest(const FString& Value, int32 MaxAdditionalClients)
+	{
+		return ParsePrewarmClientCount(Value, MaxAdditionalClients);
+	}
+
+	FString BuildForwardedMessagingArgsForTest(const FString& CommandLine)
+	{
+		return BuildForwardedMessagingArgs(*CommandLine);
+	}
+
+	static FMTFResolvedRoleConfig MakeResolvedRoleConfigForTest(const FWorkerLaunchSpecForTest& Spec)
+	{
+		FMTFResolvedRoleConfig Resolved;
+		Resolved.Map = Spec.Map;
+		Resolved.GameMode = GetFrameworkDefaultGameMode();
+		Resolved.SessionAuthority = Spec.bExternalSession ? EMTFSessionAuthority::External : EMTFSessionAuthority::Framework;
+		Resolved.bOnlineServices = Spec.bOnlineServices;
+		Resolved.bRendering = Spec.bRendering;
+		Resolved.WorkerExecutable = Spec.WorkerExecutable;
+		Resolved.WorkerBaseDir = Spec.WorkerBaseDir;
+		return Resolved;
+	}
+
+	FString BuildServerCmdlineForTest(const FGuid& SessionGuid, const FWorkerLaunchSpecForTest& Spec, const FString& ExtraServerArgs)
+	{
+		return BuildServerCmdline(SessionGuid, MakeResolvedRoleConfigForTest(Spec), ExtraServerArgs);
+	}
+
+	FString BuildClientCmdlineForTest(int32 ClientIndex, const FGuid& SessionGuid, const FWorkerLaunchSpecForTest& Spec, const FString& ExtraClientArgs)
+	{
+		return BuildClientCmdline(ClientIndex, SessionGuid, MakeResolvedRoleConfigForTest(Spec), ExtraClientArgs);
+	}
+
+	FString BuildOnDemandClientCmdlineForTest(int32 ClientIndex, const FGuid& SessionGuid)
+	{
+		return BuildOnDemandClientCmdline(ClientIndex, SessionGuid);
+	}
+#endif
 }

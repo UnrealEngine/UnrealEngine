@@ -27,9 +27,20 @@ namespace UE::MTF::E2E
 	// Folds -MTF.E2E.VisibleClient and its args into a claim identity, so a visible client never claims a hidden worker or one with other window args
 	FGuid FoldVisibleClientIntoConfigGuid(const FGuid& ConfigGuid);
 
+	// -MTF.E2E.PrewarmRenderingClients=<i>[,<j>...]: the warm pool launches these clients with -RenderOffScreen and stamps the pool with the
+	// identity of a suite whose listed clients render, so such a suite claims the warm workers. Sorted, unique; empty with a warning when the host has no renderer.
+	const TArray<int32>& GetPrewarmRenderingClients();
+
 	// -MTF.E2E.PrewarmClients=N: client workers the warm pool launches at startup, Client0 to ClientN-1. Default 1. At most
 	// 1 + MaxConcurrentWarmAdditionalClients (UMTFTimeoutSettings), and 1 with a warning for a value that isn't a whole number.
 	int32 GetPrewarmClientCount();
+
+	// The parse behind GetPrewarmClientCount, for the value of -MTF.E2E.PrewarmClients= and the MaxConcurrentWarmAdditionalClients setting
+	int32 ParsePrewarmClientCount(const FString& Value, int32 MaxAdditionalClients);
+
+	// Workers do not inherit the controller's command line, so a per-run bus (-UDPMESSAGING_TRANSPORT_MULTICAST=<group>:<port>, a port no other run uses)
+	// is forwarded to every worker line. Returns the arg quoted with a leading blank, or empty. -MTF.E2E.ForwardMessagingArgs=0 turns it off.
+	FString BuildForwardedMessagingArgs(const TCHAR* CommandLine);
 
 	FString GetWorkerExecutable(FName RoleTag);
 

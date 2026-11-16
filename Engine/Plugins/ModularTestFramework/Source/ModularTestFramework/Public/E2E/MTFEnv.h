@@ -15,6 +15,7 @@
 #include "E2E/MTFObjectHandle.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpMarshal.h"
+#include "E2E/MTFRepeatUntilTrue.h"
 #include "E2E/MTFRoles.h"
 #include "ModularTestLog.h"
 #include "MTFTimeoutTypes.h"
@@ -140,6 +141,9 @@ namespace UE::MTF::E2E
 	// The claim identity a suite's MultiProcess backend uses: worker-config guid folded with timeout state, role launch state, and extra worker args. Every prewarm stamp must come from this same computation or the prewarmed worker dies at first claim.
 	MODULARTESTFRAMEWORK_API FGuid ComputeSuiteClaimIdentity(const UModularTestSuite* Suite, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
 
+	// The identity the warm pool stamps its pre-spawn slots with: ComputeSuiteClaimIdentity of a null suite whose listed clients render and whose other roles are default.
+	MODULARTESTFRAMEWORK_API FGuid ComputePrewarmClaimIdentity(TConstArrayView<int32> RenderingClientIndices);
+
 	// Spec-declared role launch state freezes at spawn; folding it into the claim identity makes a suite with different launch modes respawn instead of re-attaching a mismatched warm worker. Identity is unchanged when every role is in the default state.
 	MODULARTESTFRAMEWORK_API FGuid FoldRoleLaunchStateIntoConfigGuid(const FGuid& ConfigGuid, const FMTFResolvedRoleConfig& ResolvedServer, const TArray<const FMTFResolvedRoleConfig*>& ResolvedClients);
 
@@ -250,7 +254,12 @@ public:
 	// Per-It state hook. Backends override to clear transient state from the previous It (e.g. a pending late-join request whose poll loop didn't run to completion).
 	virtual void ResetPerTestState() {}
 
-	// Test-start hook. Backends override to retire setup-scoped state so it cannot fire inside a test body (e.g. a connect-failure watch armed during suite setup).
+#if !UE_BUILD_SHIPPING
+	// Test seam: runs only the worker metric and state channel reset that ResetPerTestState does at test end. Default no-op (MultiProcess and InProcess override it).
+	virtual void ResetWorkerMetricValuesForTest() {}
+#endif
+
+	// Test-start hook, after the test's deadline is set (ops may run here). Backends override to retire setup-scoped state so it cannot fire inside a test body (e.g. a connect-failure watch armed during suite setup).
 	virtual void NotifyTestStarting() {}
 
 	// Returns true once the backend's async shutdown work has finished. Default = instant complete for backends with no async shutdown.
@@ -471,6 +480,12 @@ public:
 
 	MODULARTESTFRAMEWORK_API bool WaitForUnreplication(UMTFClientRole* Client, FMTFObjectHandle Handle, FMTFWaitOptions Opts = {});
 
+	// Waits until a state pushed on Channel satisfies Predicate: drains the role's push buffer each controller tick and tests each drained state in sequence order. No op round trip (a lost push message is repaired as in DrainStatePushes).
+	// Fails like TickUntil on timeout, also when the channel was never begun; fails at once with an error when the role has no state push (MTF.E2E.StatePush is 0, or MTF.InProcess.StatePush is 0 on an InProcess role).
+	// OutDrainedStates, when set, receives every state drained, in order: the first one the predicate accepted, then any later ones of the same drain. Without it the drained states are dropped.
+	MODULARTESTFRAMEWORK_API bool WaitForStatePush(UMTFServerRole* InServer, FName Channel, TFunctionRef<bool(const FMTFStatePushPayload& State)> Predicate, FMTFWaitOptions Opts = {}, TArray<FMTFStatePushPayload>* OutDrainedStates = nullptr);
+	MODULARTESTFRAMEWORK_API bool WaitForStatePush(UMTFClientRole* InClient, FName Channel, TFunctionRef<bool(const FMTFStatePushPayload& State)> Predicate, FMTFWaitOptions Opts = {}, TArray<FMTFStatePushPayload>* OutDrainedStates = nullptr);
+
 	// Side-effect: Handle is overwritten each tick with a fresh server-side refresh; on any negative result (timeout, shutdown bail, backend-init failure) the caller's handle is restored to the value passed in.
 	MODULARTESTFRAMEWORK_API bool WaitForReplicationBindAware(UMTFServerRole* InServer, UMTFClientRole* Client, FMTFObjectHandle& Handle, FMTFWaitOptions Opts = {});
 
@@ -505,8 +520,13 @@ public:
 		TTuple<std::decay_t<TCallArgs>...> ArgsTuple{Forward<TCallArgs>(Args)...};
 		TLambdaDecay LambdaCopy{Forward<TLambda>(Lambda)};
 
-		auto Dispatch = [Role, &ArgsTuple, &LambdaCopy]() -> TFuture<FMTFOpReplyResult>
+		// On (default): one dispatch and the worker repeats the lambda each frame; it gives up a little before this wait does, so its timed out reply carries the last failures, and with no cap when timeouts are suppressed. Only the wire dispatch reads the flag, InProcess runs the lambda inline and is unchanged.
+		const bool bWorkerSideRepeat = UE::MTF::Private::IsWorkerSideTickUntilEnabled();
+		const double WorkerRepeatTimeoutSeconds = bWorkerSideRepeat ? GetWorkerRepeatTimeoutSeconds(GetTickUntilCapSeconds(Opts), UE::MTF::AreTimeoutsSuppressed()) : 0.0;
+
+		auto Dispatch = [Role, &ArgsTuple, &LambdaCopy, bWorkerSideRepeat, WorkerRepeatTimeoutSeconds]() -> TFuture<FMTFOpReplyResult>
 		{
+			UE::MTF::Private::FMTFScopedRepeatUntilTrue RepeatScope(bWorkerSideRepeat, WorkerRepeatTimeoutSeconds);
 			return ArgsTuple.ApplyAfter([Role, &LambdaCopy](const auto&... Inner) -> TFuture<FMTFOpReplyResult>
 			{
 				return Role->template RunInlineAsync<OpHash, DebugSource>(TMTFOpSite<OpHash, DebugSource>{}, LambdaCopy, Inner...);
@@ -516,11 +536,13 @@ public:
 		TFuture<FMTFOpReplyResult> Inflight = Dispatch();
 		FString UnmarshalFailure;
 		FString WorkerDeathReason;
+		FString RepeatRunFailure;
+		bool bWorkerGaveUp = false;
 		TArray<FMTFRemoteFailure> LastTickFailures;
 
-		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &WorkerDeathReason, &LastTickFailures]() -> bool
+		const bool bSatisfied = TickUntil(OpCallSite, [&Inflight, &Dispatch, &UnmarshalFailure, &WorkerDeathReason, &RepeatRunFailure, &bWorkerGaveUp, &LastTickFailures]() -> bool
 		{
-			if (!Inflight.IsReady())
+			if (bWorkerGaveUp || !Inflight.IsReady())
 			{
 				return false;
 			}
@@ -537,6 +559,26 @@ public:
 					WorkerDeathReason = Reply.ErrorText;
 					UE_LOGF(LogModularTest, Error, "TickUntilInline: worker confirmed dead (fail-fast, no retry): %ls", *Reply.ErrorText);
 					return true;
+				}
+
+				if (Reply.bRepeatRunFailed)
+				{
+					// Every repeat runs the same op shape; a re-dispatch would fail the same way until the deadline.
+					RepeatRunFailure = Reply.ErrorText;
+					UE_LOGF(LogModularTest, Error, "TickUntilInline: worker repeat run failed (fail-fast, no retry): %ls", *Reply.ErrorText);
+					return true;
+				}
+
+				if (Reply.bDeferTimedOut)
+				{
+					// The worker repeated until its cap, just under this wait's: no re-dispatch; this wait runs out and reports as a normal timeout (bExpectTimeout honored), with the worker's last failures.
+					// With timeouts suppressed the outer wait has no end, so a gave-up flag would hang it: re-dispatch below instead.
+					if (!UE::MTF::AreTimeoutsSuppressed())
+					{
+						bWorkerGaveUp = true;
+						UE_LOGF(LogModularTest, Verbose, "TickUntilInline: worker repeat timed out: %ls", *Reply.ErrorText);
+						return false;
+					}
 				}
 
 				UE_LOGF(LogModularTest, Warning, "TickUntilInline: dispatch reported failure: %ls", *Reply.ErrorText);
@@ -566,7 +608,7 @@ public:
 
 		ReportRemoteFailures(LastTickFailures, OpCallSite);
 
-		return bSatisfied && UnmarshalFailure.IsEmpty() && WorkerDeathReason.IsEmpty();
+		return bSatisfied && UnmarshalFailure.IsEmpty() && WorkerDeathReason.IsEmpty() && RepeatRunFailure.IsEmpty();
 	}
 
 	// BP/Verse/Python companion to TickUntilInline: polls a named server/client op (returning FMTFBoolResult) until bValue=true or TickUntil times out. Role is UObject* because UMTFServerRole / UMTFClientRole share no UClass base; the cpp casts to the right side.
@@ -616,9 +658,9 @@ public:
 
 	MODULARTESTFRAMEWORK_API bool AreWorkerCompanionsPending() const;
 
-	// Called by ModularTestRunner before/after each test body. Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline).
+	// Called by ModularTestRunner before/after each test body. Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline). TestLabel names the test in the end-of-test op stats log line.
 	MODULARTESTFRAMEWORK_API void StartTest(double TotalSeconds);
-	MODULARTESTFRAMEWORK_API void EndTest();
+	MODULARTESTFRAMEWORK_API void EndTest(const FString& TestLabel = FString());
 
 	MODULARTESTFRAMEWORK_API const FMTFDeadline& Deadline() const;
 	MODULARTESTFRAMEWORK_API const FMTFTimeoutFailure& LastTimeoutFailure() const;
@@ -626,8 +668,22 @@ public:
 	// Forwards to the active backend; 1.0 when no backend is bound (op dispatch shouldn't run that early, but the guard is cheap).
 	MODULARTESTFRAMEWORK_API double GetBackendCostMultiplier() const;
 
+	// Seconds a TickUntil with Opts may wait (per-call cap scaled, clamped to the test deadline); 0 when timeouts are suppressed. bOutDeadlineLimited: the test deadline, not the call cap, set the result.
+	MODULARTESTFRAMEWORK_API double GetTickUntilCapSeconds(const FMTFWaitOptions& Opts, bool* bOutDeadlineLimited = nullptr) const;
+
+	// The repeat timeout TickUntilInline sends the worker for a controller wait of CapSeconds: a little below it so the worker's timed out reply (with its last failures) arrives first. 0 (no cap) only when timeouts are suppressed; a spent test deadline (CapSeconds <= 0) gets a short cap.
+	MODULARTESTFRAMEWORK_API static double GetWorkerRepeatTimeoutSeconds(double CapSeconds, bool bTimeoutsSuppressed);
+
 	// Forwards to the active backend; 0 when no backend is bound or the backend has no boundary elision.
 	MODULARTESTFRAMEWORK_API int32 GetSharedEnvBoundaryElisionCount() const;
+
+#if !UE_BUILD_SHIPPING
+	// Test seam: forwards to the backend's worker metric and state channel reset, the part of EndTest that clears the workers' state channels and the controller's received states.
+	MODULARTESTFRAMEWORK_API void ResetWorkerMetricValuesForTest();
+
+	// Test seam: forwards to the backend's test-start hook, the part of StartTest that sends a worker reset the previous test had no time for.
+	MODULARTESTFRAMEWORK_API void NotifyTestStartingForTest();
+#endif
 
 	// Records a failure on this env, copies the FStringView to FString, auto-emits UE_LOGF Error.
 	MODULARTESTFRAMEWORK_API void PopulateAndLogTimeout(FName Stage, FStringView WaitLabel, double ElapsedSeconds, double EffectiveBudget, FStringView InFlightContext, FName StageThatExhaustedBudget);

@@ -64,13 +64,22 @@ namespace
 
 	constexpr int32 ToastActivityMaxChars = 96;
 
-	void LogModularTestResult(const FString& TestName, const TCHAR* Outcome, double DurationSeconds)
+	void LogModularTestResult(const FString& TestName, const TCHAR* Outcome, double DurationSeconds, const UModularTest* Test = nullptr)
 	{
 		UE_LOGFMT(LogModularTest, Display, "MTF test result: {Test} {Outcome} in {DurationSeconds}s",
 			("SchemaVersion", MTFResultsSchemaVersion),
 			("Test", TestName),
 			("Outcome", Outcome),
 			("DurationSeconds", DurationSeconds));
+
+		// A line of its own, so a scraper of the result line above keeps parsing it unchanged
+		if (Test != nullptr && !Test->GetResultProperties().IsEmpty())
+		{
+			UE_LOGFMT(LogModularTest, Display, "MTF test properties: {Test} {Properties}",
+				("SchemaVersion", MTFResultsSchemaVersion),
+				("Test", TestName),
+				("Properties", Test->GetResultProperties().ToText()));
+		}
 	}
 
 	// Distinct event from a test result: a scraper counting test results must not see suite phases as tests.
@@ -1228,6 +1237,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	CurrentTest.Reset(Test);
 	CurrentTestScope = MakeUnique<UE::MTF::Private::FMTFCurrentTestScope>(Test);
 	Test->ClearDiagnostics();
+	Test->ClearResultProperties();
 	const EAutomationTestFlags ShimFlags = Test->GetRowFlags(FullTestPath);
 	Test->Shim = MakeUnique<FMTFAutomationShim>(FullTestPath, ShimFlags);
 
@@ -1509,12 +1519,12 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 	// Framework-owned per-test reset; skipping it after a fatal failure leaks the failed test's state (pending join-in-progress, extra clients) into the next test.
 	QueuePhase(TEXT("EndTest"),
-		[](UModularTest* Test, UModularTestSuite* Suite)
+		[this](UModularTest* Test, UModularTestSuite* Suite)
 		{
 			UMTFEnv* Env = UE2EModularTestSuite::GetEnv(Suite);
 			if (Env != nullptr)
 			{
-				Env->EndTest();
+				Env->EndTest(PendingTestPath);
 			}
 		},
 		[](UModularTest* Test) { return true; },
@@ -2124,7 +2134,7 @@ void FModularTestExecutor::FinishAndReport()
 			{
 				RecordPrereqSuiteFailure((*HotBucket)->TestCompanion, (*HotBucket)->PluginName, bTestDependenciesEnabled, FailedCompanions, FailedPlugins);
 			}
-			LogModularTestResult(SkipTestName, TEXT("fail"), Info.Duration);
+			LogModularTestResult(SkipTestName, TEXT("fail"), Info.Duration, SkipTest);
 			EmitEndAndReport(MoveTemp(Info));
 			return;
 		}
@@ -2149,7 +2159,7 @@ void FModularTestExecutor::FinishAndReport()
 		Info.bSuccessful = true;
 		const FString SkipMessage = CurrentSkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *CurrentSkipReason);
 		Info.AddEvent(FAutomationEvent(bCurrentSkipFromFailure ? EAutomationEventType::Warning : EAutomationEventType::Info, SkipMessage), 0, false);
-		LogModularTestResult(SkipTestName, TEXT("skip"), Info.Duration);
+		LogModularTestResult(SkipTestName, TEXT("skip"), Info.Duration, SkipTest);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
 	}
@@ -2179,6 +2189,11 @@ void FModularTestExecutor::AppendReportEntries(UModularTest& Test, bool bDowngra
 			OutInfo.AddEntry(Entry);
 		}
 	}
+
+	if (!Test.GetResultProperties().IsEmpty())
+	{
+		OutInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Properties: %ls"), *Test.GetResultProperties().ToText())), 0, false);
+	}
 }
 
 void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTestExecutionInfo&& Info)
@@ -2202,7 +2217,7 @@ void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTest
 		Info.bSuccessful = true;
 		const FString SkipMessage = Test->GetSkipReason().IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *Test->GetSkipReason());
 		Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, SkipMessage), 0, false);
-		LogModularTestResult(TestName, TEXT("skip"), Info.Duration);
+		LogModularTestResult(TestName, TEXT("skip"), Info.Duration, Test);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
 	}
@@ -2263,7 +2278,7 @@ void FModularTestExecutor::ReportTestOutcome(UModularTest* Test, FAutomationTest
 		FailedCompanions.Add(HotBucketCompanion);
 	}
 
-	LogModularTestResult(TestName, Outcome, Info.Duration);
+	LogModularTestResult(TestName, Outcome, Info.Duration, Test);
 	EmitEndAndReport(MoveTemp(Info));
 }
 

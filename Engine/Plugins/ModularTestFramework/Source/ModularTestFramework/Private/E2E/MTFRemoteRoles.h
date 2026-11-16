@@ -29,6 +29,13 @@ protected:
 	virtual bool IsProxyMode() const override;
 	virtual bool IsWorkerLive(double SilentCap) const override;
 
+public:
+	virtual bool SupportsStatePush() const override;
+	virtual int32 DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates) override;
+	virtual int64 GetStatePushSequence(FName Channel) const override;
+	virtual double GetSecondsSinceStatePush(FName Channel) const override;
+	virtual int64 GetStatePushWorkerFrame(FName Channel) const override;
+
 private:
 	// Non-UPROPERTY: FMTFWireSession is module-private, FMessageAddress isn't a USTRUCT. Backend owns wire session and outlives this role.
 	FMTFWireSession* WireSession = nullptr;
@@ -51,6 +58,13 @@ protected:
 	virtual TFuture<FMTFOpReplyResult> DispatchOpHashedOverWireAsync(uint64 OpHash, bool bServerSide, TArray<uint8> ArgBytes) override;
 	virtual bool IsProxyMode() const override;
 	virtual bool IsWorkerLive(double SilentCap) const override;
+
+public:
+	virtual bool SupportsStatePush() const override;
+	virtual int32 DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates) override;
+	virtual int64 GetStatePushSequence(FName Channel) const override;
+	virtual double GetSecondsSinceStatePush(FName Channel) const override;
+	virtual int64 GetStatePushWorkerFrame(FName Channel) const override;
 
 private:
 	FMTFWireSession* WireSession = nullptr;

@@ -4,10 +4,14 @@
 
 #include "E2E/MTFInProcessRoles.h"
 
+#include "E2E/MTFDeferredReply.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFHandleResolveCache.h"
+#include "E2E/MTFInProcessTestHook.h"
+#include "E2E/MTFLocalOpScope.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFWaitHeartbeat.h"
+#include "E2E/MTFWorkerStateChannels.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -32,6 +36,7 @@
 #include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "Misc/Timespan.h"
 #include "Modules/ModuleManager.h"
 #include "MTFScopedSuspendErrorCapture.h"
 #include "MTFTimeoutSettings.h"
@@ -39,6 +44,7 @@
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Tickable.h"
 #include "UnrealEngine.h"
+#include "UObject/ObjectKey.h"
 #include "HAL/ThreadSafeBool.h"
 #include "LevelEditor.h"
 #include "UnrealEdGlobals.h"
@@ -53,6 +59,24 @@ static TAutoConsoleVariable<int32> CVarMTFInProcessAttachToPIE(
 	TEXT("1: adopt it if one is running, else start our own. 2: adopt it, skip the suite if none is running. Adopts Play As Client sessions only; an adopted session is left running. ")
 	TEXT("Clients beyond the suite's stay connected, so server-side client counts include them. ")
 	TEXT("Start runs with ModularTest.Run or Session Frontend; a plain Automation RunTests ends the PIE before the run starts."));
+
+static TAutoConsoleVariable<float> CVarMTFInProcessTickDeltaSeconds(
+	TEXT("MTF.InProcess.TickDeltaSeconds"),
+	1.0f / 60.0f,
+	TEXT("InProcess backend: the world delta time of each tick while a test waits, in seconds. The default 1/60 gives fixed 60 Hz steps whatever the real speed of the loop. ")
+	TEXT("0: the real elapsed time since the previous tick (kept between 0.0001 and 1 s), so timers and movement run at the speed the host manages."));
+
+namespace UE::MTF::Internal
+{
+	using FLocalTickUntil = TFunctionRef<bool(FStringView Label, TFunctionRef<bool()> Predicate, double CapSeconds)>;
+
+	static float ResolveInProcessTickDelta(float ConfiguredSeconds, double RealElapsedSeconds);
+	static float AdvanceInProcessTickClock(double& LastTickSeconds, float ConfiguredSeconds, double NowSeconds);
+	static bool ShouldKeepWaiting(bool bFirstPass, bool bSuppressed, double NowSeconds, double DeadlineSeconds);
+	static bool WaitLocalDefer(FLocalTickUntil TickUntil, double CapSeconds, TFunctionRef<bool()> Predicate, const FMTFDeferOptions& Options, FString& OutTimeoutText);
+	static bool WaitLocalFrame(FLocalTickUntil TickUntil, double CapSeconds, int64 TargetFrame, FString& OutFailureText);
+	static EAdoptedSessionStagingVerdict EvaluateAdoptedSessionStaging(const FAdoptedSessionStagingInputs& Inputs);
+}
 
 static TAutoConsoleVariable<bool> CVarMTFInProcessPlayInViewport(
 	TEXT("MTF.InProcess.PlayInViewport"),
@@ -125,6 +149,11 @@ public:
 	FString SkipReason;
 	double StartTimeSeconds = 0.0;
 
+	// Kept across TickUntilLambda calls so the first tick of a wait, and the loop after a nested wait, see the real time since the last tick.
+	double LastTickSeconds = FPlatformTime::Seconds();
+
+	static constexpr double LocalFrameWaitSeconds = 30.0;
+
 	FDelegateHandle PostStartedHandle;
 	FDelegateHandle CancelledHandle;
 	FDelegateHandle NetworkFailureHandle;
@@ -169,6 +198,8 @@ public:
 
 	// PIE has no single-instance teardown, so abandoned late-join instances idle on ParkMapURL until suite EndPlayMap.
 	TArray<TObjectPtr<UMTFClientRole_InProcess>> ParkedClients;
+	// Parked worlds seen settled, or given up on after one settle cap; the reset waits on each world at most once.
+	TSet<TObjectKey<UWorld>> SettledParkedWorlds;
 	FString ParkMapURL;
 	FString ServerConnectURL;
 	TWeakObjectPtr<UNetConnection> PendingReclaimOldConnection;
@@ -204,6 +235,14 @@ public:
 		}
 	}
 
+	// The role a client cleanup op runs as on abandon, so SetStateChannel inside it uses that role's channels as on a worker. Null before the joining client is staged.
+	// No scope for server ops (the public API makes client setup ops only) and none for init ops (they run before the client exists).
+	UObject* GetPendingClientRole() const
+	{
+		const bool bJoiningClientStaged = PendingAdditionalClientIdx.IsSet() && StagedClients.IsValidIndex(PendingAdditionalClientIdx.GetValue());
+		return bJoiningClientStaged ? StagedClients[PendingAdditionalClientIdx.GetValue()].Get() : nullptr;
+	}
+
 	void DispatchStoredCleanupOpIfPresent()
 	{
 		if (!bHasStoredCleanupOp || !StoredCleanupOp.IsSet())
@@ -225,7 +264,10 @@ public:
 			UWorld* CleanupWorld = GEditor != nullptr ? GEditor->GetEditorWorldContext().World() : nullptr;
 			FString CleanupErrorText;
 			TArray<uint8> CleanupReplyBytes;
-			CleanupHandler->TrampolineFn(CleanupWorld, StoredCleanupOp.MarshalledArgs, CleanupReplyBytes, CleanupErrorText);
+			{
+				const UE::MTF::Private::FMTFLocalOpScope LocalOpScope(StoredCleanupOp.bServerSide ? nullptr : GetPendingClientRole());
+				CleanupHandler->TrampolineFn(CleanupWorld, StoredCleanupOp.MarshalledArgs, CleanupReplyBytes, CleanupErrorText);
+			}
 
 			if (!CleanupErrorText.IsEmpty())
 			{
@@ -262,6 +304,8 @@ public:
 		}
 
 		UMTFClientRole_InProcess* ParkingClient = StagedClients[Index];
+		// The parked role leaves StagedClients, so ResetPerTestState no longer reaches it.
+		ParkingClient->ClearLocalStateChannels();
 		UWorld* ParkingWorld = ParkingClient->GetHandlerWorld();
 
 		if (ParkingWorld == nullptr)
@@ -356,27 +400,39 @@ public:
 		}
 	}
 
-	bool AreParkedClientsSettled() const
+	bool IsParkedWorldSettled(UWorld* ParkedWorld) const
+	{
+		UNetDriver* ParkedNetDriver = ParkedWorld->GetNetDriver();
+		if (ParkedNetDriver != nullptr && ParkedNetDriver->ServerConnection != nullptr)
+		{
+			return false;
+		}
+
+		FWorldContext* ParkedCtx = GEngine != nullptr ? GEngine->GetWorldContextFromWorld(ParkedWorld) : nullptr;
+		if (ParkedCtx != nullptr && (ParkedCtx->PendingNetGame != nullptr || !ParkedCtx->TravelURL.IsEmpty()))
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	// A world seen settled once stays settled: later resets do not wait on it again.
+	bool AreParkedClientsSettled()
 	{
 		for (const UMTFClientRole_InProcess* Parked : ParkedClients)
 		{
 			UWorld* ParkedWorld = Parked != nullptr ? Parked->GetHandlerWorld() : nullptr;
-			if (ParkedWorld == nullptr)
+			if (ParkedWorld == nullptr || SettledParkedWorlds.Contains(ParkedWorld))
 			{
 				continue;
 			}
 
-			UNetDriver* ParkedNetDriver = ParkedWorld->GetNetDriver();
-			if (ParkedNetDriver != nullptr && ParkedNetDriver->ServerConnection != nullptr)
+			if (!IsParkedWorldSettled(ParkedWorld))
 			{
 				return false;
 			}
-
-			FWorldContext* ParkedCtx = GEngine != nullptr ? GEngine->GetWorldContextFromWorld(ParkedWorld) : nullptr;
-			if (ParkedCtx != nullptr && ParkedCtx->PendingNetGame != nullptr)
-			{
-				return false;
-			}
+			SettledParkedWorlds.Add(ParkedWorld);
 		}
 
 		// The server runs its close handling (logout, player controller teardown) a tick after the departing client releases its connection; settling on the client side alone leaks that handling's log spew into the next test's capture window.
@@ -407,6 +463,29 @@ public:
 		return true;
 	}
 
+	// After a failed settle: one error per parked world still unsettled, and no later reset waits on it again (a client that never finishes its travel costs the cap once). Returns the count.
+	// No test: needs a parked client whose travel never finishes.
+	int32 GiveUpOnUnsettledParkedWorlds(double SettleCap)
+	{
+		int32 GivenUp = 0;
+		for (const UMTFClientRole_InProcess* Parked : ParkedClients)
+		{
+			UWorld* ParkedWorld = Parked != nullptr ? Parked->GetHandlerWorld() : nullptr;
+			if (ParkedWorld == nullptr || SettledParkedWorlds.Contains(ParkedWorld))
+			{
+				continue;
+			}
+
+			if (!IsParkedWorldSettled(ParkedWorld))
+			{
+				UE_LOGF(LogMTFE2EInProc, Error, "ResetPerTestState: parked client world '%ls' did not settle within %.0fs (still connected or still travelling); later tests do not wait on it", *ParkedWorld->GetName(), SettleCap);
+				++GivenUp;
+			}
+			SettledParkedWorlds.Add(ParkedWorld);
+		}
+		return GivenUp;
+	}
+
 	virtual void AbandonAdditionalClient(int32 ReservedIdx) override
 	{
 		if (PendingAdditionalClientIdx.IsSet() && PendingAdditionalClientIdx.GetValue() == ReservedIdx)
@@ -422,6 +501,9 @@ public:
 
 	virtual void ResetPerTestState() override
 	{
+		// First, as the MP reset does: the finished test's Fills must not run on the settle ticks below.
+		ClearStagedStateChannels();
+
 		AbandonPendingAdditionalClient();
 
 		for (int32 Index = RequestedClientCount; Index < StagedClients.Num(); ++Index)
@@ -453,7 +535,7 @@ public:
 				bSettled = TickUntilLambda(TEXT("parked clients settle"), [this]() -> bool { return AreParkedClientsSettled(); }, SettleCap);
 			}
 
-			if (!bSettled)
+			if (!bSettled && (GiveUpOnUnsettledParkedWorlds(SettleCap) == 0))
 			{
 				UE_LOGF(LogMTFE2EInProc, Error, "ResetPerTestState: parked clients did not settle within %.0fs; leaked state may bleed into the next test", SettleCap);
 			}
@@ -463,6 +545,29 @@ public:
 		ClientConnectFailureReason.Reset();
 		bConnectWindowClosed = true;
 		UE::MTF::Private::FMTFHandleResolveCache::Get().Clear();
+	}
+
+#if !UE_BUILD_SHIPPING
+	virtual void ResetWorkerMetricValuesForTest() override
+	{
+		ClearStagedStateChannels();
+	}
+#endif
+
+	// A test never inherits the previous test's channels or undrained states (the worker does the same through the ResetMetrics op).
+	void ClearStagedStateChannels()
+	{
+		if (StagedServer != nullptr)
+		{
+			StagedServer->ClearLocalStateChannels();
+		}
+		for (UMTFClientRole_InProcess* StagedClient : StagedClients)
+		{
+			if (StagedClient != nullptr)
+			{
+				StagedClient->ClearLocalStateChannels();
+			}
+		}
 	}
 
 	// Suites that connect clients themselves never trip the all-connected close, so the test-start edge bounds the watch to suite setup.
@@ -589,6 +694,7 @@ public:
 				PendingReclaimOldConnection = CandidateNetDriver->ServerConnection;
 			}
 
+			CandidateWorld->SetShouldTick(true);
 			GEngine->SetClientTravel(CandidateWorld, *ServerConnectURL, TRAVEL_Absolute);
 
 			Candidate->SetIndex(ReservedIdx);
@@ -809,8 +915,43 @@ public:
 		UnregisterPIEDelegates();
 	}
 
+	FMTFInProcessBackend()
+	{
+		UE::MTF::Private::FLocalWaiters Waiters;
+		Waiters.Owner = this;
+		Waiters.Defer = [this](TFunctionRef<bool()> Predicate, const UE::MTF::FMTFDeferOptions& Options) -> bool
+		{
+			FString TimeoutText;
+			// No snapshot here: the wait runs inside the op, so the local op scope takes the after-op snapshot once this returns, at the completion frame, like a deferred MP reply.
+			const UE::MTF::Private::FMTFLocalWaitScope WaitScope;
+			const bool bHeld = UE::MTF::Internal::WaitLocalDefer(
+				[this](FStringView Label, TFunctionRef<bool()> WaitPredicate, double CapSeconds) -> bool { return TickUntilLambda(Label, WaitPredicate, CapSeconds); },
+				GetLocalWaitCapSeconds(Options.TimeoutSeconds), [&WaitScope, &Predicate]() -> bool { return WaitScope.RunAsWaitingOp(Predicate); }, Options, TimeoutText);
+			if (!bHeld)
+			{
+				UE_LOGF(LogMTFE2EInProc, Error, "%ls", *TimeoutText);
+			}
+			return bHeld;
+		};
+		Waiters.Frame = [this](int64 TargetFrame)
+		{
+			FString FailureText;
+			const UE::MTF::Private::FMTFLocalWaitScope WaitScope;
+			const bool bReached = UE::MTF::Internal::WaitLocalFrame(
+				[this](FStringView Label, TFunctionRef<bool()> WaitPredicate, double CapSeconds) -> bool { return TickUntilLambda(Label, WaitPredicate, CapSeconds); },
+				GetLocalWaitCapSeconds(LocalFrameWaitSeconds), TargetFrame, FailureText);
+			if (!bReached)
+			{
+				UE_LOGF(LogMTFE2EInProc, Error, "%ls", *FailureText);
+			}
+		};
+		UE::MTF::Private::ExchangeLocalWaiters(MoveTemp(Waiters));
+	}
+
 	virtual ~FMTFInProcessBackend() override
 	{
+		UE::MTF::Private::ClearLocalWaiters(this);
+
 		// Sentinel flip must precede UnregisterPIEDelegates so late lambdas see `dead` first.
 		*Alive = false;
 
@@ -946,8 +1087,19 @@ public:
 				GEngine->TickWorldTravel(*ParkedCtx, DeltaSeconds);
 				if (UWorld* CurrentParkedWorld = ParkedCtx->World())
 				{
-					UE::WorldTickDriver::TickWorldForContext(*ParkedCtx, LEVELTICK_All, DeltaSeconds);
-					CurrentParkedWorld->UpdateLevelStreaming();
+					// A settled parked world idles until re-claim: ticking it would run the project's game code (match start) in a world without a server.
+					// SetShouldTick also keeps the editor's own PIE tick off it; a re-claim travels into a new world, which ticks.
+					// Not SettledParkedWorlds: a world given up as unsettled keeps ticking so its disconnect can finish.
+					const bool bParkedSettled = IsParkedWorldSettled(CurrentParkedWorld);
+					if (bParkedSettled)
+					{
+						CurrentParkedWorld->SetShouldTick(false);
+					}
+					else
+					{
+						UE::WorldTickDriver::TickWorldForContext(*ParkedCtx, LEVELTICK_All, DeltaSeconds);
+						CurrentParkedWorld->UpdateLevelStreaming();
+					}
 					PumpedWorlds.Add(CurrentParkedWorld);
 				}
 			}
@@ -979,9 +1131,37 @@ public:
 			FTickableGameObject::TickObjects(nullptr, LEVELTICK_All, /*bIsPaused=*/false, DeltaSeconds);
 		}
 
+		// The wait ticks never reach OnEndFrame: take the role pushes here, as a frame end, stamped with the frame this tick was.
+		UE::MTF::Private::RunLocalStatePushFrameEnd();
+
 		// FTimerManager bucket selection, AsyncTrace eviction, and ~200 (GFrameCounter & N) heuristics
 		// rely on this advancing; without it timers / async traces stall in our world-tick loop.
 		++GFrameCounter;
+	}
+
+	// The TickUntilLambda cap of a DeferReplyUntil or op schedule wait: the timeout scale, backend cost and test deadline apply as for UMTFEnv::TickUntil.
+	// 0 or less requests no cap of its own; the test deadline (or an enclosing FMTFDeadlineScope) still ends the wait.
+	double GetLocalWaitCapSeconds(double RequestedSeconds) const
+	{
+		if (UE::MTF::AreTimeoutsSuppressed())
+		{
+			return FTimespan::MaxValue().GetTotalSeconds();
+		}
+
+		const UMTFEnv* Env = OwningEnv.Get();
+		if (RequestedSeconds <= 0.0)
+		{
+			return (Env != nullptr) ? Env->Deadline().Remaining() : FTimespan::MaxValue().GetTotalSeconds();
+		}
+
+		if (Env == nullptr)
+		{
+			return RequestedSeconds * UE::MTF::GetEffectiveTimeoutScale();
+		}
+
+		FMTFWaitOptions WaitOptions;
+		WaitOptions.MaxSeconds = RequestedSeconds;
+		return Env->GetTickUntilCapSeconds(WaitOptions);
 	}
 
 	// FTSTicker / FAsyncLoading not pumped (reentrancy risk: EndPIE, Slate, async-load callbacks mid-test); for waits depending on those, override UModularTest::IsTestComplete on a UModularTest subclass instead.
@@ -995,22 +1175,30 @@ public:
 
 		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
 		double LastHeartbeat = FPlatformTime::Seconds();
+		bool bFirstPass = true;
 
 		// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
 		FMTFWaitHeartbeat WaitHeartbeat(WaitLabel, UE::MTF::AreTimeoutsSuppressed() ? 0.0 : TimeoutSeconds, FPlatformTime::Seconds());
 
-		while (UE::MTF::AreTimeoutsSuppressed() || FPlatformTime::Seconds() < Deadline)
+		while (UE::MTF::Internal::ShouldKeepWaiting(bFirstPass, UE::MTF::AreTimeoutsSuppressed(), FPlatformTime::Seconds(), Deadline))
 		{
+			bFirstPass = false;
 			if (GEngine != nullptr)
 			{
 				GEngine->DelayGarbageCollection();
 			}
 
-			if (Predicate())
+			bool bPredicateHeld = false;
+			{
+				const UE::MTF::Private::FScopedLocalWaitPredicate InsidePredicate;
+				bPredicateHeld = Predicate();
+			}
+			if (bPredicateHeld)
 			{
 				return true;
 			}
-			TickAllStagedWorlds(1.0f / 60.0f);
+			const float TickDeltaSeconds = UE::MTF::Internal::AdvanceInProcessTickClock(LastTickSeconds, CVarMTFInProcessTickDeltaSeconds.GetValueOnGameThread(), FPlatformTime::Seconds());
+			TickAllStagedWorlds(TickDeltaSeconds);
 			if (UMTFEnv* Env = OwningEnv.Get())
 			{
 				Env->OnPostWorldsTicked.Broadcast();
@@ -1568,74 +1756,82 @@ bool FMTFInProcessBackend::CanStageAdoptedSession(UGameInstance* ServerGameInsta
 		MarkFailed(Reason);
 	};
 
-	// A shortfall is final once every instance exists; before that, keep waiting.
-	const bool bFullyStarted = IsAdoptedSessionFullyStarted();
 	auto NeededSetup = [this]() { return FString::Printf(TEXT("Restart PIE with Net Mode Play As Client, Run Under One Process and Number of Players >= %d."), FMath::Max(RequestedClientCount, 1)); };
 
 	UWorld* ServerWorld = ServerGameInstance != nullptr ? ServerGameInstance->GetWorld() : nullptr;
-	if (ServerWorld == nullptr)
+	const AGameModeBase* RunningGameMode = nullptr;
+	FString RunningMap;
+	FString NeededMap;
+
+	UE::MTF::FAdoptedSessionStagingInputs Inputs;
+	Inputs.bHasServerWorld = ServerWorld != nullptr;
+	Inputs.bSessionEnded = GEditor != nullptr && !GEditor->IsPlaySessionInProgress();
+	Inputs.bFullyStarted = IsAdoptedSessionFullyStarted();
+	Inputs.ClientCount = ClientGameInstances.Num();
+	Inputs.RequestedClientCount = RequestedClientCount;
+
+	if (ServerWorld != nullptr)
+	{
+		Inputs.bServerIsDedicated = ServerWorld->GetNetMode() == NM_DedicatedServer;
+
+		Inputs.bMapRequired = !DeclaredServerMap.IsEmpty();
+		if (Inputs.bMapRequired)
+		{
+			RunningMap = UWorld::RemovePIEPrefix(FPackageName::ObjectPathToPackageName(ServerWorld->GetPathName()));
+			NeededMap = FPackageName::ObjectPathToPackageName(DeclaredServerMap);
+			Inputs.bMapMatches = FPackageName::IsShortPackageName(NeededMap) ? FPackageName::GetShortName(RunningMap) == NeededMap : RunningMap == NeededMap;
+		}
+
+		Inputs.bGameModeRequired = DeclaredServerGameMode != nullptr;
+		if (Inputs.bGameModeRequired)
+		{
+			RunningGameMode = ServerWorld->GetAuthGameMode();
+			Inputs.bHasGameMode = RunningGameMode != nullptr;
+			Inputs.bGameModeMatches = RunningGameMode != nullptr && RunningGameMode->IsA(DeclaredServerGameMode.Get());
+		}
+	}
+	else
 	{
 		LastStagingShortfall = FString::Printf(TEXT("no server GameInstance, %d client(s) present"), ClientGameInstances.Num());
-		if (GEditor != nullptr && !GEditor->IsPlaySessionInProgress())
-		{
-			FailAdoption(TEXT("The adopted PIE session ended before the suite started"));
-			return false;
-		}
-		if (bFullyStarted)
-		{
-			FailAdoption(FString::Printf(TEXT("Running PIE has no server world in this process. %ls"), *NeededSetup()));
-		}
-		return false;
 	}
 
-	if (ServerWorld->GetNetMode() != NM_DedicatedServer)
+	// A shortfall is final once every instance exists; before that, keep waiting.
+	const UE::MTF::EAdoptedSessionStagingVerdict Verdict = UE::MTF::Internal::EvaluateAdoptedSessionStaging(Inputs);
+	switch (Verdict)
 	{
+	case UE::MTF::EAdoptedSessionStagingVerdict::WaitNoServerWorld:
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailSessionEnded:
+		FailAdoption(TEXT("The adopted PIE session ended before the suite started"));
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailNoServerWorld:
+		FailAdoption(FString::Printf(TEXT("Running PIE has no server world in this process. %ls"), *NeededSetup()));
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailNotDedicated:
 		FailAdoption(FString::Printf(TEXT("Running PIE is standalone or a listen server; MTF.InProcess.AttachToPIE needs Play As Client. %ls"), *NeededSetup()));
 		return false;
-	}
-
-	if (!DeclaredServerMap.IsEmpty())
-	{
-		const FString RunningMap = UWorld::RemovePIEPrefix(FPackageName::ObjectPathToPackageName(ServerWorld->GetPathName()));
-		const FString NeededMap = FPackageName::ObjectPathToPackageName(DeclaredServerMap);
-		const bool bMapMatches = FPackageName::IsShortPackageName(NeededMap) ? FPackageName::GetShortName(RunningMap) == NeededMap : RunningMap == NeededMap;
-		if (!bMapMatches)
-		{
-			FailAdoption(FString::Printf(TEXT("Running PIE plays %ls; the suite needs %ls"), *RunningMap, *NeededMap));
-			return false;
-		}
-	}
-
-	if (DeclaredServerGameMode != nullptr)
-	{
-		const AGameModeBase* RunningGameMode = ServerWorld->GetAuthGameMode();
-		if (RunningGameMode == nullptr && !bFullyStarted)
-		{
-			LastStagingShortfall = TEXT("server world has no game mode yet");
-			return false;
-		}
-		if (RunningGameMode == nullptr || !RunningGameMode->IsA(DeclaredServerGameMode.Get()))
-		{
-			FailAdoption(FString::Printf(TEXT("Running PIE's game mode is %ls; the suite needs %ls or a child"), *GetPathNameSafe(RunningGameMode != nullptr ? RunningGameMode->GetClass() : nullptr), *DeclaredServerGameMode->GetPathName()));
-			return false;
-		}
-	}
-
-	if (ClientGameInstances.Num() < RequestedClientCount)
-	{
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailMapMismatch:
+		FailAdoption(FString::Printf(TEXT("Running PIE plays %ls; the suite needs %ls"), *RunningMap, *NeededMap));
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::WaitNoGameMode:
+		LastStagingShortfall = TEXT("server world has no game mode yet");
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailGameModeMismatch:
+		FailAdoption(FString::Printf(TEXT("Running PIE's game mode is %ls; the suite needs %ls or a child"), *GetPathNameSafe(RunningGameMode != nullptr ? RunningGameMode->GetClass() : nullptr), *DeclaredServerGameMode->GetPathName()));
+		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::WaitClients:
+	case UE::MTF::EAdoptedSessionStagingVerdict::FailTooFewClients:
 		LastStagingShortfall = FString::Printf(TEXT("%d/%d client GameInstance(s) present"), ClientGameInstances.Num(), RequestedClientCount);
-		if (bFullyStarted)
+		if (Verdict == UE::MTF::EAdoptedSessionStagingVerdict::FailTooFewClients)
 		{
 			FailAdoption(FString::Printf(TEXT("Running PIE has %d client(s); the suite needs %d. %ls"), ClientGameInstances.Num(), RequestedClientCount, *NeededSetup()));
 		}
 		return false;
-	}
-
-	// A client whose login is still outstanding would miss the unadopted list and stop ticking during MTF waits.
-	if (!bFullyStarted)
-	{
+	case UE::MTF::EAdoptedSessionStagingVerdict::WaitLogins:
 		LastStagingShortfall = TEXT("PIE logins outstanding");
 		return false;
+	case UE::MTF::EAdoptedSessionStagingVerdict::Ready:
+		break;
 	}
 
 	// Client i is the i-th client world context, the order PIE created them in.
@@ -1671,5 +1867,147 @@ namespace UE::MTF::Internal
 		return false;
 	}
 }
+
+namespace UE::MTF::Internal
+{
+	// Bounds for the real elapsed delta: a loop pass can be faster than the clock resolution, or follow a long stall.
+	static constexpr double MinRealTickDeltaSeconds = 0.0001;
+	static constexpr double MaxRealTickDeltaSeconds = 1.0;
+
+	static float ResolveInProcessTickDelta(float ConfiguredSeconds, double RealElapsedSeconds)
+	{
+		if (ConfiguredSeconds > 0.0f)
+		{
+			return ConfiguredSeconds;
+		}
+
+		return static_cast<float>(FMath::Clamp(RealElapsedSeconds, MinRealTickDeltaSeconds, MaxRealTickDeltaSeconds));
+	}
+
+	// The first failed check decides, in the order the adoption checks have always run.
+	static EAdoptedSessionStagingVerdict EvaluateAdoptedSessionStaging(const FAdoptedSessionStagingInputs& Inputs)
+	{
+		if (!Inputs.bHasServerWorld)
+		{
+			if (Inputs.bSessionEnded)
+			{
+				return EAdoptedSessionStagingVerdict::FailSessionEnded;
+			}
+
+			return Inputs.bFullyStarted ? EAdoptedSessionStagingVerdict::FailNoServerWorld : EAdoptedSessionStagingVerdict::WaitNoServerWorld;
+		}
+
+		if (!Inputs.bServerIsDedicated)
+		{
+			return EAdoptedSessionStagingVerdict::FailNotDedicated;
+		}
+
+		if (Inputs.bMapRequired && !Inputs.bMapMatches)
+		{
+			return EAdoptedSessionStagingVerdict::FailMapMismatch;
+		}
+
+		if (Inputs.bGameModeRequired)
+		{
+			if (!Inputs.bHasGameMode && !Inputs.bFullyStarted)
+			{
+				return EAdoptedSessionStagingVerdict::WaitNoGameMode;
+			}
+
+			if (!Inputs.bHasGameMode || !Inputs.bGameModeMatches)
+			{
+				return EAdoptedSessionStagingVerdict::FailGameModeMismatch;
+			}
+		}
+
+		if (Inputs.ClientCount < Inputs.RequestedClientCount)
+		{
+			return Inputs.bFullyStarted ? EAdoptedSessionStagingVerdict::FailTooFewClients : EAdoptedSessionStagingVerdict::WaitClients;
+		}
+
+		// A client whose login is still outstanding would miss the unadopted list and stop ticking during MTF waits.
+		return Inputs.bFullyStarted ? EAdoptedSessionStagingVerdict::Ready : EAdoptedSessionStagingVerdict::WaitLogins;
+	}
+
+	// Moves the tick clock to NowSeconds and returns the delta to tick the worlds with.
+	static float AdvanceInProcessTickClock(double& LastTickSeconds, float ConfiguredSeconds, double NowSeconds)
+	{
+		const float DeltaSeconds = ResolveInProcessTickDelta(ConfiguredSeconds, NowSeconds - LastTickSeconds);
+		LastTickSeconds = NowSeconds;
+		return DeltaSeconds;
+	}
+
+	// The first pass always runs, so a wait whose cap is already spent still evaluates its predicate once.
+	static bool ShouldKeepWaiting(bool bFirstPass, bool bSuppressed, double NowSeconds, double DeadlineSeconds)
+	{
+		return bFirstPass || bSuppressed || (NowSeconds < DeadlineSeconds);
+	}
+
+	static bool WaitLocalDefer(FLocalTickUntil TickUntil, double CapSeconds, TFunctionRef<bool()> Predicate, const FMTFDeferOptions& Options, FString& OutTimeoutText)
+	{
+		const FString Label = Options.Label.IsEmpty() ? FString(TEXT("DeferReplyUntil")) : Options.Label;
+		const int64 StartFrame = static_cast<int64>(GFrameCounter);
+		const double StartSeconds = FPlatformTime::Seconds();
+		bool bHeld = false;
+		TickUntil(Label, [&bHeld, &Predicate, &Options, StartFrame]() -> bool
+		{
+			bHeld = Predicate();
+			return bHeld || ((Options.TimeoutFrames > 0) && ((static_cast<int64>(GFrameCounter) - StartFrame) >= Options.TimeoutFrames));
+		}, CapSeconds);
+
+		if (!bHeld)
+		{
+			// Same wording as a worker's timed out deferred reply
+			OutTimeoutText = FString::Printf(TEXT("deferred reply timed out after %lld frames / %.1f s: %ls"), static_cast<int64>(GFrameCounter) - StartFrame, FPlatformTime::Seconds() - StartSeconds, *Label);
+		}
+		return bHeld;
+	}
+
+	static bool WaitLocalFrame(FLocalTickUntil TickUntil, double CapSeconds, int64 TargetFrame, FString& OutFailureText)
+	{
+		const double StartSeconds = FPlatformTime::Seconds();
+		const bool bReached = TickUntil(TEXT("op schedule frame"), [TargetFrame]() -> bool { return static_cast<int64>(GFrameCounter) >= TargetFrame; }, CapSeconds);
+		if (!bReached)
+		{
+			OutFailureText = FString::Printf(TEXT("op schedule frame %lld not reached after %.1f s (at frame %lld); the scheduled op runs early"), TargetFrame, FPlatformTime::Seconds() - StartSeconds, static_cast<int64>(GFrameCounter));
+		}
+		return bReached;
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+namespace UE::MTF
+{
+	float ResolveInProcessTickDeltaForTest(float ConfiguredSeconds, double RealElapsedSeconds)
+	{
+		return Internal::ResolveInProcessTickDelta(ConfiguredSeconds, RealElapsedSeconds);
+	}
+
+	float AdvanceInProcessTickClockForTest(double& LastTickSeconds, float ConfiguredSeconds, double NowSeconds)
+	{
+		return Internal::AdvanceInProcessTickClock(LastTickSeconds, ConfiguredSeconds, NowSeconds);
+	}
+
+	bool ShouldKeepWaitingForTest(bool bFirstPass, bool bSuppressed, double NowSeconds, double DeadlineSeconds)
+	{
+		return Internal::ShouldKeepWaiting(bFirstPass, bSuppressed, NowSeconds, DeadlineSeconds);
+	}
+
+	bool WaitLocalDeferForTest(const FInProcessWaitTickUntilForTest& TickUntil, double CapSeconds, TFunctionRef<bool()> Predicate, const FMTFDeferOptions& Options, FString& OutTimeoutText)
+	{
+		return Internal::WaitLocalDefer(TickUntil, CapSeconds, Predicate, Options, OutTimeoutText);
+	}
+
+	bool WaitLocalFrameForTest(const FInProcessWaitTickUntilForTest& TickUntil, double CapSeconds, int64 TargetFrame, FString& OutFailureText)
+	{
+		return Internal::WaitLocalFrame(TickUntil, CapSeconds, TargetFrame, OutFailureText);
+	}
+
+	EAdoptedSessionStagingVerdict EvaluateAdoptedSessionStagingForTest(const FAdoptedSessionStagingInputs& Inputs)
+	{
+		return Internal::EvaluateAdoptedSessionStaging(Inputs);
+	}
+}
+#endif
 
 #endif // WITH_EDITOR

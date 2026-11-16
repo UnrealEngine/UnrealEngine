@@ -13,6 +13,7 @@
 #include "ModularTestConfig.h"
 #include "ModularTestSuite.h"
 #include "MTFReport.h"
+#include "MTFResultProperties.h"
 #include "MTFTestContext.h"
 #include "ModularTest.generated.h"
 
@@ -362,6 +363,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Telemetry")
 	MODULARTESTFRAMEWORK_API void AddAnalyticsItem(const FString& Item);
 
+	/** Attaches a key/value property to this test's result, such as a setting it ran under. The runner logs them on an "MTF test properties:" line
+	 *  after the result line and adds them to the report. Setting a key again replaces its value. Cleared when the next test starts. Game thread only. */
+	UFUNCTION(BlueprintCallable, Category = "Modular Test|Telemetry")
+	MODULARTESTFRAMEWORK_API void SetResultProperty(const FString& Key, const FString& Value);
+
+	MODULARTESTFRAMEWORK_API const UE::MTF::FMTFResultProperties& GetResultProperties() const;
+
+	/** Drops the result properties. The runner calls it when a test starts; ClearDiagnostics leaves them. */
+	MODULARTESTFRAMEWORK_API void ClearResultProperties();
+
 	MODULARTESTFRAMEWORK_API const FAutomationTestExecutionInfo& GetExecutionInfo() const;
 
 	MODULARTESTFRAMEWORK_API void ClearDiagnostics();
@@ -391,6 +402,7 @@ private:
 	FString ExpectedFailureReason;
 	bool bSkipRequested = false;
 	FString SkipReason;
+	UE::MTF::FMTFResultProperties ResultProperties;
 };
 
 // Embeds __FILE__:__LINE__ into the What string for assertion diagnostics.
@@ -489,6 +501,9 @@ namespace UE::MTF
 
 	// FParse::Value over the run's -flags, then the command line; quoted values keep their spaces. Game thread, controller only.
 	MODULARTESTFRAMEWORK_API bool GetRunArg(const TCHAR* Key, FString& OutValue);
+
+	// UModularTest::SetResultProperty on the test that is running now, for code that has no test pointer. False when no test is running. Game thread only.
+	MODULARTESTFRAMEWORK_API bool SetRunningTestProperty(const FString& Key, const FString& Value);
 }
 
 namespace UE::MTF::Private

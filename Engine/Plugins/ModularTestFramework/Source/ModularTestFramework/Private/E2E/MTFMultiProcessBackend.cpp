@@ -3,9 +3,11 @@
 #include "E2E/MTFMultiProcessBackend.h"
 
 #include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFBuiltInOps.h"
 #include "E2E/MTFE2ELog.h"
 #include "E2E/MTFE2EWarmPool.h"
 #include "E2E/MTFInitReadiness.h"
+#include "E2E/MTFMetricsInternal.h"
 #include "E2E/MTFOpRegistry.h"
 #include "E2E/MTFRemoteRoles.h"
 #include "E2E/MTFRoles.h"
@@ -1641,6 +1643,8 @@ void FMTFMultiProcessBackend::AbandonAdditionalClient(int32 ReservedIdx)
 
 void FMTFMultiProcessBackend::ResetPerTestState()
 {
+	ResetWorkerMetricValues();
+
 	if (PendingJoinInProgress.IsSet())
 	{
 		UE_LOGF(LogMTFE2EProc, Warning, "ResetPerTestState: abandoning unfinalized Join In Progress slot %d", PendingJoinInProgress->SlotIndex);
@@ -1978,5 +1982,73 @@ namespace UE::MTF::MultiProcess
 	TUniquePtr<IMTFBackendState> CreateBackendState(UMTFEnv& Env, FMTFEnvBuilder& Builder, TObjectPtr<UMTFServerRole>& OutServer, TArray<TObjectPtr<UMTFClientRole>>& OutClients)
 	{
 		return MakeUnique<FMTFMultiProcessBackend>(&Env, Builder);
+	}
+}
+
+void FMTFMultiProcessBackend::ResetWorkerMetricValues()
+{
+	// A test that ran out of time has no budget left for an op: the next test sends it at its start, before its first op (NotifyTestStarting).
+	UMTFEnv* const Env = OwningEnv.Get();
+	const bool bHasTimeForOps = (Env != nullptr) && (Env->Deadline().Remaining() > 0.0);
+	if (bHasTimeForOps)
+	{
+		SendWorkerResetOps();
+	}
+	else
+	{
+		bWorkerResetAtTestStart = true;
+	}
+
+	// Local, so always: the next test never sees this test's received states. The buffers' sequence floor drops this test's pushes that arrive later.
+	if (FMTFWireSession* const WireSession = GetActiveWireSession())
+	{
+		WireSession->ClearStatePushBuffers();
+		WireSession->AbandonDeferredPendingOps(TEXT("Pending deferred op abandoned: test ended"));
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+void FMTFMultiProcessBackend::ResetWorkerMetricValuesForTest()
+{
+	ResetWorkerMetricValues();
+}
+#endif
+
+void FMTFMultiProcessBackend::SendWorkerResetOps()
+{
+	// The controller's own reset already ran. Nothing to send when no worker held a value or a state channel; each reply carries the worker's empty snapshot, which supersedes the old values.
+	// The same op clears the workers' state channels, so each test starts without the previous test's channels.
+	if (!UE::MTF::Private::GetControllerMetricStore().ConsumeWorkerValuesToReset())
+	{
+		return;
+	}
+
+	if (StagedServer != nullptr && StagedServer->IsReady())
+	{
+		StagedServer->GetOps<UMTFBuiltInServerOps>()->ResetMetrics();
+	}
+
+	for (UMTFClientRole* const Client : StagedClients)
+	{
+		if (Client != nullptr && Client->IsConnected())
+		{
+			Client->GetOps<UMTFBuiltInClientOps>()->ResetMetrics();
+		}
+	}
+}
+
+void FMTFMultiProcessBackend::NotifyTestStarting()
+{
+	if (!bWorkerResetAtTestStart)
+	{
+		return;
+	}
+
+	// The previous test ran out of time before its reset ops. Its workers may still push the old channels, so the received states are cleared again after the ops.
+	bWorkerResetAtTestStart = false;
+	SendWorkerResetOps();
+	if (FMTFWireSession* const WireSession = GetActiveWireSession())
+	{
+		WireSession->ClearStatePushBuffers();
 	}
 }

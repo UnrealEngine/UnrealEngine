@@ -8,6 +8,7 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 
+#include "E2E/MTFLocalOpScope.h"
 #include "E2E/MTFOpDispatcher.h"
 #include "E2E/MTFOpRegistry.h"
 #include "E2E/MTFWireReply.h"
@@ -19,6 +20,7 @@ class FMTFInProcessBackend;
 class FMTFMultiProcessBackend;
 class UE2EModularTestSuite;
 class UMTFEnv;
+struct FMTFStatePushPayload;
 
 // Lifecycle-only role surface. Content ops live on handlers reached via GetOps<THandler>().
 // All methods here and on op handlers are game-thread only; async work resumes on the
@@ -79,6 +81,7 @@ namespace UE::MTF::Private
 
 			if (!Self->IsProxyMode())
 			{
+				const UE::MTF::Private::FMTFLocalOpScope LocalOpScope(Self);
 				UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
 
 				if constexpr (std::is_void_v<TResult>)
@@ -190,6 +193,7 @@ namespace UE::MTF::Private
 
 			if (!Self->IsProxyMode())
 			{
+				const UE::MTF::Private::FMTFLocalOpScope LocalOpScope(Self);
 				UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
 
 				TResult Value = Lambda(Self->GetHandlerWorld(), Forward<TCallArgs>(Args)...);
@@ -240,6 +244,7 @@ namespace UE::MTF::Private
 				using FFnPtr = typename TToken::FFnPtr;
 				FFnPtr Fn = reinterpret_cast<FFnPtr>(Handler->DispatchFn);
 
+				const UE::MTF::Private::FMTFLocalOpScope LocalOpScope(Self);
 				UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
 
 				if constexpr (std::is_void_v<TResult>)
@@ -341,6 +346,24 @@ public:
 
 	MODULARTESTFRAMEWORK_API virtual bool IsWorkerLive(double SilentCap) const;
 
+	// Pushed state channels (E2E/MTFStateChannels.h). False when MTF.E2E.StatePush is 0, and on InProcess roles when MTF.InProcess.StatePush is 0.
+	MODULARTESTFRAMEWORK_API virtual bool SupportsStatePush() const;
+
+	// Moves the states received for Channel since the last call into OutStates, in sequence order, and returns how many.
+	// A lost push message holds back every channel of the worker; after 0.1 s the messages since the last complete one are fetched from the worker's history with a blocking op (all channels of each frame together), then what is still missing is skipped and counted. Game thread.
+	MODULARTESTFRAMEWORK_API virtual int32 DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates);
+
+	// Newest received sequence for Channel; 0 before the first state.
+	MODULARTESTFRAMEWORK_API virtual int64 GetStatePushSequence(FName Channel) const;
+
+	// Time since Channel was last known current: a new state (frame push or op reply) or any push message of the worker (keep-alive).
+	// TNumericLimits<double>::Max() before the first state. Keep-alives flow only while the worker role has at least one channel: after the last channel is cleared the age grows again.
+	MODULARTESTFRAMEWORK_API virtual double GetSecondsSinceStatePush(FName Channel) const;
+
+	// GFrameCounter of the worker when the newest received state of Channel was snapshotted (frame push or op reply); 0 before the first state. Unlike GetSecondsSinceStatePush it does not move
+	// while a dirty-only channel is clean, so a game gate can compare it with the frame it needs (e.g. the RepliedAtFrame of an op) to tell a state that is current from one that may be stale.
+	MODULARTESTFRAMEWORK_API virtual int64 GetStatePushWorkerFrame(FName Channel) const;
+
 	template <typename THandler>
 	THandler* GetOps()
 	{
@@ -428,6 +451,24 @@ public:
 	MODULARTESTFRAMEWORK_API virtual bool IsConnected() const;
 
 	MODULARTESTFRAMEWORK_API virtual bool IsWorkerLive(double SilentCap) const;
+
+	// Pushed state channels (E2E/MTFStateChannels.h). False when MTF.E2E.StatePush is 0, and on InProcess roles when MTF.InProcess.StatePush is 0.
+	MODULARTESTFRAMEWORK_API virtual bool SupportsStatePush() const;
+
+	// Moves the states received for Channel since the last call into OutStates, in sequence order, and returns how many.
+	// A lost push message holds back every channel of the worker; after 0.1 s the messages since the last complete one are fetched from the worker's history with a blocking op (all channels of each frame together), then what is still missing is skipped and counted. Game thread.
+	MODULARTESTFRAMEWORK_API virtual int32 DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates);
+
+	// Newest received sequence for Channel; 0 before the first state.
+	MODULARTESTFRAMEWORK_API virtual int64 GetStatePushSequence(FName Channel) const;
+
+	// Time since Channel was last known current: a new state (frame push or op reply) or any push message of the worker (keep-alive).
+	// TNumericLimits<double>::Max() before the first state. Keep-alives flow only while the worker role has at least one channel: after the last channel is cleared the age grows again.
+	MODULARTESTFRAMEWORK_API virtual double GetSecondsSinceStatePush(FName Channel) const;
+
+	// GFrameCounter of the worker when the newest received state of Channel was snapshotted (frame push or op reply); 0 before the first state. Unlike GetSecondsSinceStatePush it does not move
+	// while a dirty-only channel is clean, so a game gate can compare it with the frame it needs (e.g. the RepliedAtFrame of an op) to tell a state that is current from one that may be stale.
+	MODULARTESTFRAMEWORK_API virtual int64 GetStatePushWorkerFrame(FName Channel) const;
 
 	template <typename THandler>
 	THandler* GetOps()

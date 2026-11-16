@@ -41,6 +41,12 @@ struct FMTFOpReplyResult
 	// True when ErrorText comes from a worker confirmed dead (exit code classified), not a transient wire race; callers should fail fast rather than retry.
 	bool bWorkerConfirmedDead = false;
 
+	// True when the worker gave up a deferred reply (frame or repeat timeout); Failures hold what its last evaluation reported.
+	bool bDeferTimedOut = false;
+
+	// True when a worker repeat run (TickUntilInline) failed to execute; the op shape is the same on every run, so callers should fail fast rather than re-dispatch.
+	bool bRepeatRunFailed = false;
+
 	FString ErrorText;
 	TArray<uint8> MarshalledReturn;
 	TArray<FMTFRemoteFailure> Failures;

@@ -3,6 +3,8 @@
 #include "E2E/MTFInProcessRoles.h"
 
 #include "E2E/MTFE2ELog.h"
+#include "E2E/MTFStatePushMessages.h"
+#include "E2E/MTFWorkerStateChannels.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/NetConnection.h"
@@ -94,4 +96,110 @@ bool UMTFClientRole_InProcess::IsConnected() const
 	// Replicated GameState arrives after server StartPlay. Remote (MultiProcess) roles do not gate on HasMatchStarted.
 	AGameStateBase* GameState = World->GetGameState();
 	return GameState != nullptr && GameState->HasMatchStarted();
+}
+
+bool UMTFServerRole_InProcess::SupportsStatePush() const
+{
+	return UE::MTF::Private::IsInProcessStatePushEnabled();
+}
+
+int32 UMTFServerRole_InProcess::DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates)
+{
+	return UE::MTF::Private::DrainLocalStatePushes(LocalStateChannels.Get(), Channel, OutStates);
+}
+
+int64 UMTFServerRole_InProcess::GetStatePushSequence(FName Channel) const
+{
+	return UE::MTF::Private::GetLocalStatePushSequence(LocalStateChannels.Get(), Channel);
+}
+
+double UMTFServerRole_InProcess::GetSecondsSinceStatePush(FName Channel) const
+{
+	return UE::MTF::Private::GetSecondsSinceLocalStatePush(LocalStateChannels.Get(), Channel);
+}
+
+int64 UMTFServerRole_InProcess::GetStatePushWorkerFrame(FName Channel) const
+{
+	return UE::MTF::Private::GetLocalStatePushWorkerFrame(LocalStateChannels.Get(), Channel);
+}
+
+void UMTFServerRole_InProcess::BeginDestroy()
+{
+	LocalStateChannels.Reset();
+	Super::BeginDestroy();
+}
+
+UE::MTF::Private::FMTFLocalStateChannels& UMTFServerRole_InProcess::GetLocalStateChannels()
+{
+	if (!LocalStateChannels.IsValid())
+	{
+		LocalStateChannels = UE::MTF::Private::MakeLocalStateChannels();
+	}
+	return *LocalStateChannels;
+}
+
+void UMTFServerRole_InProcess::ClearLocalStateChannels()
+{
+	if (LocalStateChannels.IsValid())
+	{
+		UE::MTF::Private::ClearLocalStateChannels(*LocalStateChannels);
+	}
+}
+
+void UMTFServerRole_InProcess::OnBackendShutdown()
+{
+	LocalStateChannels.Reset();
+}
+
+bool UMTFClientRole_InProcess::SupportsStatePush() const
+{
+	return UE::MTF::Private::IsInProcessStatePushEnabled();
+}
+
+int32 UMTFClientRole_InProcess::DrainStatePushes(FName Channel, TArray<FMTFStatePushPayload>& OutStates)
+{
+	return UE::MTF::Private::DrainLocalStatePushes(LocalStateChannels.Get(), Channel, OutStates);
+}
+
+int64 UMTFClientRole_InProcess::GetStatePushSequence(FName Channel) const
+{
+	return UE::MTF::Private::GetLocalStatePushSequence(LocalStateChannels.Get(), Channel);
+}
+
+double UMTFClientRole_InProcess::GetSecondsSinceStatePush(FName Channel) const
+{
+	return UE::MTF::Private::GetSecondsSinceLocalStatePush(LocalStateChannels.Get(), Channel);
+}
+
+int64 UMTFClientRole_InProcess::GetStatePushWorkerFrame(FName Channel) const
+{
+	return UE::MTF::Private::GetLocalStatePushWorkerFrame(LocalStateChannels.Get(), Channel);
+}
+
+void UMTFClientRole_InProcess::BeginDestroy()
+{
+	LocalStateChannels.Reset();
+	Super::BeginDestroy();
+}
+
+UE::MTF::Private::FMTFLocalStateChannels& UMTFClientRole_InProcess::GetLocalStateChannels()
+{
+	if (!LocalStateChannels.IsValid())
+	{
+		LocalStateChannels = UE::MTF::Private::MakeLocalStateChannels();
+	}
+	return *LocalStateChannels;
+}
+
+void UMTFClientRole_InProcess::ClearLocalStateChannels()
+{
+	if (LocalStateChannels.IsValid())
+	{
+		UE::MTF::Private::ClearLocalStateChannels(*LocalStateChannels);
+	}
+}
+
+void UMTFClientRole_InProcess::OnBackendShutdown()
+{
+	LocalStateChannels.Reset();
 }

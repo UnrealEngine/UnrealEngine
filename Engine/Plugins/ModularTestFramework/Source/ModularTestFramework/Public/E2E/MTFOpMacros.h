@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
+#include "E2E/MTFLocalOpScope.h"
 #include "E2E/MTFWireSafety.h"
 
 #include <type_traits>
@@ -138,6 +139,12 @@ namespace UE::MTF
 		const TArray<uint8>& ArgBytes,
 		TArray<uint8>& OutReplyBytes,
 		FString& OutError);
+
+	// The wire marshal of op inputs and return values, for in-process loopback tests.
+	MODULARTESTFRAMEWORK_API void MarshalOpArgs(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes);
+	MODULARTESTFRAMEWORK_API bool UnmarshalOpArgs(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms);
+	MODULARTESTFRAMEWORK_API void MarshalOpReturn(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes);
+	MODULARTESTFRAMEWORK_API bool UnmarshalOpReturn(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms);
 }
 
 // TDecay strips cv/ref so authors can pass `const FString&` through the macro.
@@ -153,6 +160,9 @@ namespace UE::MTF
 	static_assert(std::is_base_of_v<UMTFClientOpHandler, ClassName>, \
 		"MTF_DEFINE_CLIENT_OPERATION for '" #OpName "': class '" #ClassName "' is not derived from " \
 		"UMTFClientOpHandler. Use MTF_DEFINE_SERVER_OPERATION for server-side handlers.");
+
+// Routes state channel registrations of an op that runs in this process (not proxied) to the role that ran it.
+#define MTF_OP_LOCAL_SCOPE() const UE::MTF::Private::FMTFLocalOpScope MTF_LocalOpScope__(this)
 
 // Return by value; a reference return would dangle when bound to the stub's local.
 #define MTF_OP_ASSERT_RETURN_BY_VALUE(Ret, OpName) \
@@ -191,7 +201,7 @@ namespace UE::MTF
 	{ \
 		MTF_OP_ASSERT_SERVER_BASE(ClassName, Name) \
 		MTF_OP_RET_ASSERTS(Ret, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), nullptr, 0, &MTF_Ret__); \
 		return MTF_Ret__; \
@@ -203,7 +213,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_SERVER_BASE(ClassName, Name) \
 		MTF_OP_RET_ASSERTS(Ret, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -217,7 +227,7 @@ namespace UE::MTF
 		MTF_OP_RET_ASSERTS(Ret, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1, N2); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1, N2); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -232,7 +242,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T3, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1, N2, N3); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1, N2, N3); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 }, { FName(TEXT(#N3)), &N3 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -243,7 +253,7 @@ namespace UE::MTF
 	void ClassName::Name() \
 	{ \
 		MTF_OP_ASSERT_SERVER_BASE(ClassName, Name) \
-		if (!IsProxyMode()) { Name##_Impl(); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(); return; } \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), nullptr, 0, nullptr); \
 	}
 
@@ -252,7 +262,7 @@ namespace UE::MTF
 	{ \
 		MTF_OP_ASSERT_SERVER_BASE(ClassName, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}
@@ -263,7 +273,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_SERVER_BASE(ClassName, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1, N2); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1, N2); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}
@@ -275,7 +285,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T3, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1, N2, N3); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1, N2, N3); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 }, { FName(TEXT(#N3)), &N3 } }; \
 		UE::MTF::DispatchServerOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}
@@ -285,7 +295,7 @@ namespace UE::MTF
 	{ \
 		MTF_OP_ASSERT_CLIENT_BASE(ClassName, Name) \
 		MTF_OP_RET_ASSERTS(Ret, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), nullptr, 0, &MTF_Ret__); \
 		return MTF_Ret__; \
@@ -297,7 +307,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_CLIENT_BASE(ClassName, Name) \
 		MTF_OP_RET_ASSERTS(Ret, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -311,7 +321,7 @@ namespace UE::MTF
 		MTF_OP_RET_ASSERTS(Ret, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1, N2); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1, N2); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -326,7 +336,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T3, Name) \
-		if (!IsProxyMode()) { return Name##_Impl(N1, N2, N3); } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); return Name##_Impl(N1, N2, N3); } \
 		MTF_OP_PARMS_FIELD_TYPE(Ret) MTF_Ret__{}; \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 }, { FName(TEXT(#N3)), &N3 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), &MTF_Ret__); \
@@ -337,7 +347,7 @@ namespace UE::MTF
 	void ClassName::Name() \
 	{ \
 		MTF_OP_ASSERT_CLIENT_BASE(ClassName, Name) \
-		if (!IsProxyMode()) { Name##_Impl(); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(); return; } \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), nullptr, 0, nullptr); \
 	}
 
@@ -346,7 +356,7 @@ namespace UE::MTF
 	{ \
 		MTF_OP_ASSERT_CLIENT_BASE(ClassName, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}
@@ -357,7 +367,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_CLIENT_BASE(ClassName, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1, N2); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1, N2); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}
@@ -369,7 +379,7 @@ namespace UE::MTF
 		MTF_OP_ASSERT_WIRE_SAFE(T1, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T2, Name) \
 		MTF_OP_ASSERT_WIRE_SAFE(T3, Name) \
-		if (!IsProxyMode()) { Name##_Impl(N1, N2, N3); return; } \
+		if (!IsProxyMode()) { MTF_OP_LOCAL_SCOPE(); Name##_Impl(N1, N2, N3); return; } \
 		const UE::MTF::FMTFOpArg MTF_Args__[] = { { FName(TEXT(#N1)), &N1 }, { FName(TEXT(#N2)), &N2 }, { FName(TEXT(#N3)), &N3 } }; \
 		UE::MTF::DispatchClientOpRemote(this, FName(TEXT(#Name)), MTF_Args__, UE_ARRAY_COUNT(MTF_Args__), nullptr); \
 	}

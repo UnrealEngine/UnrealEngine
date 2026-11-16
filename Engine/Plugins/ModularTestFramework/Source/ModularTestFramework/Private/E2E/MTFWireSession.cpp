@@ -3,13 +3,31 @@
 #include "E2E/MTFWireSession.h"
 
 #include "AutomationWorkerMessages.h"
+#include "E2E/MTFDeferredReply.h"
 #include "E2E/MTFE2ELog.h"
+#include "E2E/MTFE2EWarmPool.h"
+#include "E2E/MTFMetricsInternal.h"
+#include "E2E/MTFOpStats.h"
 #include "E2E/MTFWireMessages.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "MessageEndpointBuilder.h"
+#include "ModularTest.h"
 #include "MTFResolutionPreference.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include <atomic>
+
+namespace
+{
+	FDispatchStamps ReadDispatchStamps(bool bByHash);
+	void CountSend(int32 ArgByteCount);
+
+#if !UE_BUILD_SHIPPING
+	std::atomic<int32> GIgnoredReplyStateCountForTest{0};
+#endif
+}
 
 FMTFWireSession::FMTFWireSession()
 {
@@ -29,8 +47,10 @@ void FMTFWireSession::Start(const FGuid& InSessionGuid)
 		.ReceivingOnAnyThread()
 		.Handling<FMTFHandshakeResponse>(this, &FMTFWireSession::HandleHandshakeResponse)
 		.Handling<FMTFOpReply>(this, &FMTFWireSession::HandleOpReply)
+		.Handling<FMTFOpDeferred>(this, &FMTFWireSession::HandleOpDeferred)
 		.Handling<FMTFWorkerAdvertisement>(this, &FMTFWireSession::HandleWorkerAdvertisement)
 		.Handling<FMTFWorkerLivenessPing>(this, &FMTFWireSession::HandleWorkerLivenessPing)
+		.Handling<FMTFWorkerStatePush>(this, &FMTFWireSession::HandleWorkerStatePush)
 		.Handling<FAutomationWorkerFindWorkersResponse>(this, &FMTFWireSession::HandleFindWorkersResponse)
 		.Handling<FMTFWorkerCensusPong>(this, &FMTFWireSession::HandleCensusPong);
 
@@ -73,6 +93,7 @@ void FMTFWireSession::Stop()
 			Pair.Value.Promise.SetValue(MoveTemp(Aborted));
 		}
 		PendingOps.Reset();
+		UpdateDeferExtraLocked();
 
 		if (HandshakePromise.IsValid())
 		{
@@ -287,8 +308,12 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 
 TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Worker, FName HandlerClass, FName FunctionName, TArray<uint8> MarshalledArgs)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_DispatchOp);
+
 	TPromise<FMTFOpReplyResult> Promise;
 	TFuture<FMTFOpReplyResult> Future = Promise.GetFuture();
+
+	const FDispatchStamps Stamps = ReadDispatchStamps(false);
 
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint;
 	int32 CorrelationId = 0;
@@ -323,6 +348,8 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Wo
 		Record.FunctionName = FunctionName;
 		Record.MarshalledArgs = MarshalledArgs;
 		Record.LastSendSeconds = FPlatformTime::Seconds();
+		Record.FirstSendSeconds = Record.LastSendSeconds;
+		Record.Stamps = Stamps;
 		PendingOps.Emplace(CorrelationId, MoveTemp(Record));
 	}
 
@@ -332,15 +359,23 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Wo
 	Msg->HandlerClass = HandlerClass;
 	Msg->FunctionName = FunctionName;
 	Msg->MarshalledArgs = MoveTemp(MarshalledArgs);
+	Msg->RunAtFrame = Stamps.RunAtFrame;
+	Msg->RunAfterFrames = Stamps.RunAfterFrames;
+	Msg->DeferDeadlineSeconds = Stamps.DeferDeadlineSeconds;
 
+	CountSend(Msg->MarshalledArgs.Num());
 	LocalEndpoint->Send(Msg, Worker);
 	return Future;
 }
 
 TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOpByHash(const FMessageAddress& Worker, uint64 OpHash, bool bServerSide, TArray<uint8> MarshalledArgs)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_DispatchOpByHash);
+
 	TPromise<FMTFOpReplyResult> Promise;
 	TFuture<FMTFOpReplyResult> Future = Promise.GetFuture();
+
+	const FDispatchStamps Stamps = ReadDispatchStamps(true);
 
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint;
 	int32 CorrelationId = 0;
@@ -376,6 +411,8 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOpByHash(const FMessageAddre
 		Record.bServerSide = bServerSide;
 		Record.MarshalledArgs = MarshalledArgs;
 		Record.LastSendSeconds = FPlatformTime::Seconds();
+		Record.FirstSendSeconds = Record.LastSendSeconds;
+		Record.Stamps = Stamps;
 		PendingOps.Emplace(CorrelationId, MoveTemp(Record));
 	}
 
@@ -385,13 +422,21 @@ TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOpByHash(const FMessageAddre
 	Msg->OpHash = static_cast<int64>(OpHash);
 	Msg->bServerSide = bServerSide;
 	Msg->MarshalledArgs = MoveTemp(MarshalledArgs);
+	Msg->RunAtFrame = Stamps.RunAtFrame;
+	Msg->RunAfterFrames = Stamps.RunAfterFrames;
+	Msg->bRepeatUntilTrue = Stamps.bRepeatUntilTrue;
+	Msg->RepeatTimeoutSeconds = Stamps.RepeatTimeoutSeconds;
+	Msg->DeferDeadlineSeconds = Stamps.DeferDeadlineSeconds;
 
+	CountSend(Msg->MarshalledArgs.Num());
 	LocalEndpoint->Send(Msg, Worker);
 	return Future;
 }
 
 void FMTFWireSession::ResendStalePendingOps()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_ResendStalePendingOps);
+
 	constexpr double OpResendIntervalSeconds = 5.0;
 
 	struct FResendEntry
@@ -405,6 +450,7 @@ void FMTFWireSession::ResendStalePendingOps()
 		bool bServerSide = false;
 		TArray<uint8> MarshalledArgs;
 		int32 ResendCount = 0;
+		FDispatchStamps Stamps;
 	};
 
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint;
@@ -421,7 +467,7 @@ void FMTFWireSession::ResendStalePendingOps()
 		const double Now = FPlatformTime::Seconds();
 		for (TPair<int32, FPendingOpRecord>& Pair : PendingOps)
 		{
-			if (Now - Pair.Value.LastSendSeconds < OpResendIntervalSeconds)
+			if (!UE::MTF::Private::ShouldResendPendingOp(Pair.Value.bDeferred, Now, Pair.Value.LastSendSeconds, OpResendIntervalSeconds))
 			{
 				continue;
 			}
@@ -439,6 +485,7 @@ void FMTFWireSession::ResendStalePendingOps()
 			Entry.bServerSide = Pair.Value.bServerSide;
 			Entry.MarshalledArgs = Pair.Value.MarshalledArgs;
 			Entry.ResendCount = Pair.Value.ResendCount;
+			Entry.Stamps = Pair.Value.Stamps;
 			ToResend.Add(MoveTemp(Entry));
 		}
 	}
@@ -453,6 +500,11 @@ void FMTFWireSession::ResendStalePendingOps()
 			Msg->OpHash = Entry.OpHash;
 			Msg->bServerSide = Entry.bServerSide;
 			Msg->MarshalledArgs = MoveTemp(Entry.MarshalledArgs);
+			Msg->RunAtFrame = Entry.Stamps.RunAtFrame;
+			Msg->RunAfterFrames = Entry.Stamps.RunAfterFrames;
+			Msg->bRepeatUntilTrue = Entry.Stamps.bRepeatUntilTrue;
+			Msg->RepeatTimeoutSeconds = Entry.Stamps.RepeatTimeoutSeconds;
+			Msg->DeferDeadlineSeconds = Entry.Stamps.DeferDeadlineSeconds;
 			LocalEndpoint->Send(Msg, Entry.Worker);
 		}
 		else
@@ -463,10 +515,15 @@ void FMTFWireSession::ResendStalePendingOps()
 			Msg->HandlerClass = Entry.HandlerClass;
 			Msg->FunctionName = Entry.FunctionName;
 			Msg->MarshalledArgs = MoveTemp(Entry.MarshalledArgs);
+			Msg->RunAtFrame = Entry.Stamps.RunAtFrame;
+			Msg->RunAfterFrames = Entry.Stamps.RunAfterFrames;
+			Msg->DeferDeadlineSeconds = Entry.Stamps.DeferDeadlineSeconds;
 			LocalEndpoint->Send(Msg, Entry.Worker);
 		}
 
 		UE_LOGF(LogMTFE2EProc, Log, "WireSession: resending unacked op correlation=%d (resend #%d)", Entry.CorrelationId, Entry.ResendCount);
+		TRACE_COUNTER_INCREMENT(MTFOpResends);
+		UE::MTF::Private::GetControllerOpStats().AddResend();
 	}
 }
 
@@ -637,6 +694,7 @@ void FMTFWireSession::AbandonPendingOpsForWorkerInternal(const FMessageAddress& 
 				It.RemoveCurrent();
 			}
 		}
+		UpdateDeferExtraLocked();
 	}
 
 	for (TPromise<FMTFOpReplyResult>& Promise : AbandonedPromises)
@@ -733,6 +791,25 @@ bool FMTFWireSession::AreRoleCompanionsPending(FName RoleTag) const
 void FMTFWireSession::ClearAdvertisedWorker(FName RoleTag, const FMessageAddress& KilledAddr)
 {
 	FScopeLock Lock(&AdvertisedLock);
+
+	{
+		FScopeLock StateScopeLock(&StateLock);
+		if (const FMessageAddress* Advertised = AdvertisedWorkers.Find(RoleTag))
+		{
+			StatePushBuffers.Remove(*Advertised);
+
+			// The tracker stays: the worker may be alive and adopted again, and its numbering never restarts (not even on a worker reset), so a new tracker would see a gap.
+			if (FMTFStatePushStreamTracker* Tracker = StatePushStreams.Find(*Advertised))
+			{
+				Tracker->ForgetKnownMessages();
+			}
+		}
+		if (KilledAddr.IsValid())
+		{
+			StatePushBuffers.Remove(KilledAddr);
+			StatePushStreams.Remove(KilledAddr);
+		}
+	}
 
 	AdvertisedWorkers.Remove(RoleTag);
 	LastAdvertisementTime.Remove(RoleTag);
@@ -944,37 +1021,103 @@ void FMTFWireSession::HandleHandshakeResponse(const FMTFHandshakeResponse& Msg, 
 	LocalPromise->SetValue(Msg.bAccepted);
 }
 
-void FMTFWireSession::HandleOpReply(const FMTFOpReply& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+void FMTFWireSession::ProcessOpReply(const FMTFOpReply& Msg, const FMessageAddress& Sender)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(MTF_HandleOpReply);
+
 	if (Msg.SessionGuid != SessionGuid)
 	{
 		return;
 	}
 
-	TPromise<FMTFOpReplyResult> Promise;
+	const int32 ReplyByteCount = Msg.MarshalledReturn.Num();
+	TRACE_COUNTER_INCREMENT(MTFOpsReceived);
+	TRACE_COUNTER_ADD(MTFOpBytesReceived, ReplyByteCount);
+
+	// A killed worker's late reply must not bring back its tracker or buffers (removed with it).
+	bool bRejectedSender = false;
+	if (Msg.bWorkerHasStateChannels || !Msg.States.IsEmpty() || (Msg.AfterMessageSequence != 0))
+	{
+		FScopeLock Lock(&AdvertisedLock);
+		bRejectedSender = RejectedSenders.Contains(Sender);
+	}
+
+	// Also from a reply of an op no longer pending: the channel exists on the worker either way. Reply states count too: held or dropped ones (metrics included) never reach the store.
+	const bool bWorkerHasStates = Msg.bWorkerHasStateChannels || !Msg.States.IsEmpty();
+	if (bWorkerHasStates && !bRejectedSender)
+	{
+		UE::MTF::Private::GetControllerMetricStore().NoteWorkerStateChannelPush();
+	}
+
+	// Set only when the op is pending: a default TPromise owns a state and asserts if destroyed unset (late or duplicate reply).
+	TOptional<TPromise<FMTFOpReplyResult>> Promise;
 	bool bFound = false;
+	bool bByHash = false;
+	bool bDeferredRecord = false;
+	FName OpName;
+	uint64 OpHash = 0;
+	int32 ArgByteCount = 0;
+	double FirstSendSeconds = 0.0;
 	{
 		FScopeLock Lock(&PendingLock);
 		if (FPendingOpRecord* Found = PendingOps.Find(Msg.CorrelationId))
 		{
-			Promise = MoveTemp(Found->Promise);
+			Promise.Emplace(MoveTemp(Found->Promise));
+			bByHash = Found->bByHash;
+			OpName = Found->FunctionName;
+			OpHash = static_cast<uint64>(Found->OpHash);
+			ArgByteCount = Found->MarshalledArgs.Num();
+			FirstSendSeconds = Found->FirstSendSeconds;
+			bDeferredRecord = Found->bDeferred;
 			PendingOps.Remove(Msg.CorrelationId);
+			UpdateDeferExtraLocked();
 			bFound = true;
 		}
 	}
 
+	// Only for a pending op: a late or duplicate reply (op abandoned, test ended, buffers cleared) would bring an old test's states into fresh buffers.
+	const bool bAddReplyStates = bFound && !bRejectedSender;
+#if !UE_BUILD_SHIPPING
+	if (!bAddReplyStates)
+	{
+		GIgnoredReplyStateCountForTest.fetch_add(Msg.States.Num(), std::memory_order_relaxed);
+	}
+#endif
+	if (bAddReplyStates && !Msg.States.IsEmpty())
+	{
+		// Before the promise is set, so a blocking op returns with its post-op state already cached (unless it waits for a push message). Sole FMTFOpReply handler (see the move below).
+		AddReplyStatePushes(Sender, Msg.AfterMessageSequence, MoveTemp(const_cast<FMTFOpReply&>(Msg).States));
+	}
+	else if (bAddReplyStates && (Msg.AfterMessageSequence != 0))
+	{
+		NoteStatePushKeepAlive(Sender, Msg.AfterMessageSequence);
+	}
+
 	if (bFound)
 	{
+		// Recorded before the promise is set so the waiting test thread sees this op in its end-of-test stats. Off: skip the op naming too.
+		if (UE::MTF::Private::FMTFOpStats::IsEnabled())
+		{
+			UE::MTF::Private::FMTFOpStats& OpStats = UE::MTF::Private::GetControllerOpStats();
+			const FName BaseOpName = bByHash ? OpStats.GetHashedOpName(OpHash) : OpName;
+			const FName StatsOpName = bDeferredRecord ? FName(*FString::Printf(TEXT("%ls(deferred)"), *BaseOpName.ToString())) : BaseOpName;
+			OpStats.Record(StatsOpName, ArgByteCount, ReplyByteCount, FPlatformTime::Seconds() - FirstSendSeconds, 0.0, bDeferredRecord);
+		}
+		// One value for all workers and ops: right only for the last blocking op the test thread waits on, not for overlapping async ops.
+		UE::MTF::Private::SetLastOpFrames(Msg.RanAtFrame, Msg.RepliedAtFrame, Msg.AfterMessageSequence);
+
 		// Sole Handling<FMTFOpReply> registration on this endpoint, no interceptors or subscribers; no other consumer reads the message after this handler. Adding a second handler or interceptor to FMTFOpReply requires removing this move.
 		FMTFOpReply& Stolen = const_cast<FMTFOpReply&>(Msg);
 
 		FMTFOpReplyResult Result;
 		Result.bSucceeded = Msg.bSucceeded;
+		Result.bDeferTimedOut = Msg.bDeferTimedOut;
+		Result.bRepeatRunFailed = Msg.bRepeatRunFailed;
 		Result.ErrorText = MoveTemp(Stolen.ErrorText);
 		Result.MarshalledReturn = MoveTemp(Stolen.MarshalledReturn);
 		Result.Failures = MoveTemp(Stolen.Failures);
 
-		Promise.SetValue(MoveTemp(Result));
+		Promise->SetValue(MoveTemp(Result));
 	}
 	else
 	{
@@ -1100,3 +1243,92 @@ void FMTFWireSession::HandleWorkerLivenessPing(const FMTFWorkerLivenessPing& Msg
 
 	ResendStalePendingOps();
 }
+
+namespace
+{
+	FDispatchStamps ReadDispatchStamps(bool bByHash)
+	{
+		FDispatchStamps Stamps;
+		UE::MTF::FMTFOpSchedule ActiveSchedule;
+		if (UE::MTF::Private::TryGetActiveOpSchedule(ActiveSchedule))
+		{
+			Stamps.RunAtFrame = ActiveSchedule.AtFrame;
+			Stamps.RunAfterFrames = ActiveSchedule.AfterFrames;
+		}
+		// Only the by-hash dispatch carries the repeat flag (see FMTFOpDispatchByHash).
+		if (bByHash && UE::MTF::Private::TryGetActiveRepeatUntilTrue(Stamps.RepeatTimeoutSeconds))
+		{
+			Stamps.bRepeatUntilTrue = true;
+		}
+		Stamps.DeferDeadlineSeconds = UE::MTF::Private::GetDispatchDeferDeadlineSeconds();
+		return Stamps;
+	}
+
+	void CountSend(int32 ArgByteCount)
+	{
+		UE::MTF::Private::AddControllerOpDispatch();
+		TRACE_COUNTER_INCREMENT(MTFOpsSent);
+		TRACE_COUNTER_ADD(MTFOpBytesSent, ArgByteCount);
+	}
+}
+
+void FMTFWireSession::HandleOpReply(const FMTFOpReply& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
+{
+	ProcessOpReply(Msg, Context->GetSender());
+}
+
+#if !UE_BUILD_SHIPPING
+int32 UE::MTF::GetIgnoredReplyStateCountForTest()
+{
+	return GIgnoredReplyStateCountForTest.load(std::memory_order_relaxed);
+}
+
+bool FMTFWireSession::InjectRejectedSenderOpReplyForTest()
+{
+	constexpr int32 CorrelationId = TNumericLimits<int32>::Min() + 1;
+	TFuture<FMTFOpReplyResult> Future;
+	{
+		FScopeLock Lock(&PendingLock);
+		FPendingOpRecord& Record = PendingOps.Add(CorrelationId);
+		Record.FirstSendSeconds = FPlatformTime::Seconds();
+		Future = Record.Promise.GetFuture();
+	}
+
+	const FMessageAddress RejectedSender = FMessageAddress::NewAddress();
+	{
+		FScopeLock Lock(&AdvertisedLock);
+		RejectedSenders.Add(RejectedSender);
+	}
+
+	FMTFOpReply Reply;
+	Reply.SessionGuid = SessionGuid;
+	Reply.CorrelationId = CorrelationId;
+	Reply.bSucceeded = true;
+	Reply.bWorkerHasStateChannels = true;
+	Reply.States.AddDefaulted();
+
+	// The reset flag is read before and after so the caller sees only this reply's effect; a pending flag is put back.
+	UE::MTF::Private::FMTFControllerMetricStore& MetricStore = UE::MTF::Private::GetControllerMetricStore();
+	const bool bResetPending = MetricStore.ConsumeWorkerValuesToReset();
+	ProcessOpReply(Reply, RejectedSender);
+	const bool bChannelPushNoted = MetricStore.ConsumeWorkerValuesToReset();
+	if (bResetPending)
+	{
+		MetricStore.NoteWorkerStateChannelPush();
+	}
+	return bChannelPushNoted;
+}
+
+bool UE::MTF::InjectRejectedSenderOpReplyForTest(bool& bOutChannelPushNoted)
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* const Pool = FModularTestFrameworkModule::GetPool();
+	FMTFWireSession* const WireSession = (Pool != nullptr) ? Pool->GetWireSession() : nullptr;
+	if (WireSession == nullptr)
+	{
+		return false;
+	}
+
+	bOutChannelPushNoted = WireSession->InjectRejectedSenderOpReplyForTest();
+	return true;
+}
+#endif

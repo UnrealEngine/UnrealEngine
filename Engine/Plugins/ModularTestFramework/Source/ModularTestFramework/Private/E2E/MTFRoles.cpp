@@ -2,12 +2,14 @@
 
 #include "E2E/MTFRoles.h"
 
+#include "E2E/MTFDeferredReply.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFWaitHeartbeat.h"
 #include "HAL/PlatformTime.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "ModularTestLog.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -21,6 +23,8 @@ namespace UE::MTF::Private
 		double SilentCapSeconds,
 		double OuterDeadlineSeconds)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MTF_WaitForOpReply);
+
 		constexpr double DefaultPollIntervalSeconds = 0.5;
 		constexpr double MinPollIntervalSeconds = 0.01;
 
@@ -35,15 +39,16 @@ namespace UE::MTF::Private
 
 		while (!Future.WaitFor(FTimespan::FromSeconds(PollIntervalSeconds)))
 		{
+			// The reply handler lowers the defer extension before it sets the future, so a reply can land between the wait and these checks.
 			if (!IsWorkerLiveFn(SilentCapSeconds))
 			{
-				return EWireWaitOutcome::WorkerSilent;
+				return Future.IsReady() ? EWireWaitOutcome::Completed : EWireWaitOutcome::WorkerSilent;
 			}
 
 			if (OuterDeadlineSeconds < TNumericLimits<double>::Max()
-				&& FPlatformTime::Seconds() - WaitStartSeconds > OuterDeadlineSeconds * WireOuterCapLiveMultiplier)
+				&& (FPlatformTime::Seconds() - WaitStartSeconds) > ((OuterDeadlineSeconds * WireOuterCapLiveMultiplier) + GetControllerDeferExtraSeconds()))
 			{
-				return EWireWaitOutcome::OuterDeadlineExpired;
+				return Future.IsReady() ? EWireWaitOutcome::Completed : EWireWaitOutcome::OuterDeadlineExpired;
 			}
 
 			WaitHeartbeat.Tick(FPlatformTime::Seconds());
@@ -185,6 +190,7 @@ namespace UE::MTF::Private
 		}
 		else
 		{
+			const UE::MTF::Private::FMTFLocalOpScope LocalOpScope(Self);
 			UE::MTF::Private::FMTFOpCaptureScope CaptureScope;
 
 			TrampolineFn(Self->GetHandlerWorld(), ArgBytes, ReplyBytes, Error);
@@ -346,7 +352,8 @@ bool UMTFServerRole::DispatchOpHashedOverWire(uint64 OpHash, bool bServerSide, T
 			*OutParentDeadlineExhausted = (UE::MTF::Private::ClassifyWireWaitExhaustion(WaitOutcome, DefaultCap, Remaining) == FName(TEXT("TestTotal")));
 		}
 
-		OutError = FString::Printf(TEXT("Op (hash %llu) timed out after %.1fs (budget %.1fs, live-extended x%.0f)"), OpHash, OuterCap * UE::MTF::Private::WireOuterCapLiveMultiplier, OuterCap, UE::MTF::Private::WireOuterCapLiveMultiplier);
+		const double DeferExtraSeconds = UE::MTF::Private::GetControllerDeferExtraSeconds();
+		OutError = FString::Printf(TEXT("Op (hash %llu) timed out after %.1fs (budget %.1fs, live-extended x%.0f, plus %.1fs for deferred replies)"), OpHash, (OuterCap * UE::MTF::Private::WireOuterCapLiveMultiplier) + DeferExtraSeconds, OuterCap, UE::MTF::Private::WireOuterCapLiveMultiplier, DeferExtraSeconds);
 		return false;
 	}
 
@@ -494,7 +501,8 @@ bool UMTFClientRole::DispatchOpHashedOverWire(uint64 OpHash, bool bServerSide, T
 			*OutParentDeadlineExhausted = (UE::MTF::Private::ClassifyWireWaitExhaustion(WaitOutcome, DefaultCap, Remaining) == FName(TEXT("TestTotal")));
 		}
 
-		OutError = FString::Printf(TEXT("Op (hash %llu) timed out after %.1fs (budget %.1fs, live-extended x%.0f)"), OpHash, OuterCap * UE::MTF::Private::WireOuterCapLiveMultiplier, OuterCap, UE::MTF::Private::WireOuterCapLiveMultiplier);
+		const double DeferExtraSeconds = UE::MTF::Private::GetControllerDeferExtraSeconds();
+		OutError = FString::Printf(TEXT("Op (hash %llu) timed out after %.1fs (budget %.1fs, live-extended x%.0f, plus %.1fs for deferred replies)"), OpHash, (OuterCap * UE::MTF::Private::WireOuterCapLiveMultiplier) + DeferExtraSeconds, OuterCap, UE::MTF::Private::WireOuterCapLiveMultiplier, DeferExtraSeconds);
 		return false;
 	}
 
@@ -518,4 +526,54 @@ TFuture<FMTFOpReplyResult> UMTFClientRole::DispatchOpHashedOverWireAsync(uint64 
 	Result.bSucceeded = false;
 	Result.ErrorText = TEXT("UMTFClientRole base impl: not in proxy mode");
 	return MakeFulfilledPromise<FMTFOpReplyResult>(MoveTemp(Result)).GetFuture();
+}
+
+bool UMTFServerRole::SupportsStatePush() const
+{
+	return false;
+}
+
+int32 UMTFServerRole::DrainStatePushes(FName /*Channel*/, TArray<FMTFStatePushPayload>& /*OutStates*/)
+{
+	return 0;
+}
+
+int64 UMTFServerRole::GetStatePushSequence(FName /*Channel*/) const
+{
+	return 0;
+}
+
+double UMTFServerRole::GetSecondsSinceStatePush(FName /*Channel*/) const
+{
+	return TNumericLimits<double>::Max();
+}
+
+bool UMTFClientRole::SupportsStatePush() const
+{
+	return false;
+}
+
+int32 UMTFClientRole::DrainStatePushes(FName /*Channel*/, TArray<FMTFStatePushPayload>& /*OutStates*/)
+{
+	return 0;
+}
+
+int64 UMTFClientRole::GetStatePushSequence(FName /*Channel*/) const
+{
+	return 0;
+}
+
+double UMTFClientRole::GetSecondsSinceStatePush(FName /*Channel*/) const
+{
+	return TNumericLimits<double>::Max();
+}
+
+int64 UMTFServerRole::GetStatePushWorkerFrame(FName /*Channel*/) const
+{
+	return 0;
+}
+
+int64 UMTFClientRole::GetStatePushWorkerFrame(FName /*Channel*/) const
+{
+	return 0;
 }

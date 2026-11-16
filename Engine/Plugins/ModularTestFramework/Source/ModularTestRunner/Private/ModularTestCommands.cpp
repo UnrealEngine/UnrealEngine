@@ -56,6 +56,7 @@
 #include "ModularTestDiscovery.h"
 #include "ModularTestLog.h"
 #include "ModularTestRegistry.h"
+#include "ModularTestRunArgsTestHook.h"
 #include "MTFNativeTestIndex.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
@@ -499,6 +500,26 @@ private:
 };
 
 IMPLEMENT_MODULE(FModularTestRunnerModule, ModularTestRunner)
+
+#if !UE_BUILD_SHIPPING
+namespace UE::MTF
+{
+	FParsedRunArgsForTest ParseRunArgsForTest(const TArray<FString>& Args)
+	{
+		FModularTestRunParams Params;
+		const FParsedRunOptions Options = ParseRunParams(Params, Args);
+
+		FParsedRunArgsForTest Result;
+		Result.TestNameFilter = Options.TestNameFilter;
+		Algo::Transform(Params.PluginNames, Result.PluginNames, [](const FModularTestUnresolvedPluginRef& Ref) { return Ref.ToString(); });
+		Result.bTestDependencies = Params.bTestDependencies;
+		Result.bListTestOrder = Params.bListTestOrder;
+		Result.RunCount = Params.RunCount;
+		Result.KeptArgs = Params.Overrides.Args;
+		return Result;
+	}
+}
+#endif
 
 #else // !WITH_MODULAR_TEST_RUNNER
 

@@ -18,6 +18,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Timespan.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -46,6 +47,8 @@ namespace UE::MTF
 		// FMemoryWriter check(0)s on UObject*&, since it has no notion of object identity.
 		void MarshalInputParmsToBytes(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MTF_MarshalArgs);
+
 			FMemoryWriter Writer(OutBytes);
 			FObjectAndNameAsStringProxyArchive Proxy(Writer, /*bInLoadIfFindFails=*/false);
 			FStructuredArchiveFromArchive Adapter(Proxy);
@@ -70,6 +73,8 @@ namespace UE::MTF
 
 		bool UnmarshalInputParmsFromBytes(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MTF_UnmarshalArgs);
+
 			FMemoryReader Reader(Bytes);
 			FObjectAndNameAsStringProxyArchive Proxy(Reader, /*bInLoadIfFindFails=*/true);
 			FStructuredArchiveFromArchive Adapter(Proxy);
@@ -95,6 +100,8 @@ namespace UE::MTF
 
 		void MarshalReturnValueToBytes(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MTF_MarshalReturn);
+
 			FProperty* RetProp = Fn->GetReturnProperty();
 			if (RetProp == nullptr)
 			{
@@ -110,6 +117,8 @@ namespace UE::MTF
 
 		bool UnmarshalReturnValueFromBytes(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MTF_UnmarshalReturn);
+
 			FProperty* RetProp = Fn->GetReturnProperty();
 			if (RetProp == nullptr)
 			{
@@ -160,6 +169,8 @@ namespace UE::MTF
 		bool DispatchOpRemoteT(THandler* Handler, FName FunctionName,
 			const FMTFOpArg* Args, int32 ArgCount, void* ReturnValueOut, const TCHAR* WhichLabel)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(MTF_DispatchOpRemote);
+
 			if (Handler == nullptr)
 			{
 				return false;
@@ -335,6 +346,8 @@ namespace UE::MTF
 	bool ExecuteOpOnWorker(UObject* Handler, FName FunctionName, const TArray<uint8>& ArgBytes,
 		TArray<uint8>& OutReplyBytes, FString& OutError)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MTF_ExecuteOpOnWorker);
+
 		if (Handler == nullptr)
 		{
 			OutError = TEXT("Handler is null");
@@ -376,6 +389,8 @@ namespace UE::MTF
 
 	void ProcessEventViaWire(UObject* Handler, FMTFOpTransport* Transport, UFunction* Function, void* Parms)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MTF_ProcessEventViaWire);
+
 		if (Transport == nullptr || Transport->WireSession == nullptr)
 		{
 			UE_LOGF(LogMTFOpDispatch, Error, "ProcessEvent intercept: proxy transport missing on '%ls::%ls'", *Handler->GetClass()->GetPathName(), *Function->GetName());
@@ -501,4 +516,27 @@ void UMTFClientOpHandler::ProcessEvent(UFunction* Function, void* Parms)
 	}
 
 	UE::MTF::ProcessEventViaWire(this, UE::MTF::FMTFOpHandlerTransportAccess::Get(this), Function, Parms);
+}
+
+namespace UE::MTF
+{
+	void MarshalOpArgs(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes)
+	{
+		MarshalInputParmsToBytes(Fn, Parms, OutBytes);
+	}
+
+	bool UnmarshalOpArgs(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms)
+	{
+		return UnmarshalInputParmsFromBytes(Fn, Bytes, Parms);
+	}
+
+	void MarshalOpReturn(UFunction* Fn, const void* Parms, TArray<uint8>& OutBytes)
+	{
+		MarshalReturnValueToBytes(Fn, Parms, OutBytes);
+	}
+
+	bool UnmarshalOpReturn(UFunction* Fn, const TArray<uint8>& Bytes, void* Parms)
+	{
+		return UnmarshalReturnValueFromBytes(Fn, Bytes, Parms);
+	}
 }

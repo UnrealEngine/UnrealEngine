@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+
+class UObject;
+
+namespace UE::MTF::Private
+{
+	struct FMTFLocalStateChannels;
+
+	// Around a direct (non-proxy) op call, in the op macro stubs and the role dispatchers. On an InProcess role, SetStateChannel and ClearStateChannel inside the op use that role's
+	// channel set, and when the outermost op of the role returns, its reply channels are snapshotted into the role's buffers (the InProcess op reply).
+	// Does nothing on workers (a remote op scope is active, or the object has no InProcess role).
+	class FMTFLocalOpScope
+	{
+	public:
+		// RoleOrHandler: the role, or an op handler owned by the role.
+		MODULARTESTFRAMEWORK_API explicit FMTFLocalOpScope(UObject* RoleOrHandler);
+		MODULARTESTFRAMEWORK_API ~FMTFLocalOpScope();
+
+		FMTFLocalOpScope(const FMTFLocalOpScope&) = delete;
+		FMTFLocalOpScope& operator=(const FMTFLocalOpScope&) = delete;
+
+	private:
+		FMTFLocalStateChannels* Owner = nullptr;
+		FMTFLocalStateChannels* PreviousOwner = nullptr;
+	};
+}

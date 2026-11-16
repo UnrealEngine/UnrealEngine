@@ -88,8 +88,8 @@ class UMTFEnv;
 // TGuardValue-shaped (saves on construct, restores on destroy) but only tightens TestDeadline; never relaxes an outer scope's tighter deadline.
 struct FMTFDeadlineScope
 {
-	[[nodiscard]] FMTFDeadlineScope(UMTFEnv* InEnv, double TightenedCapSeconds);
-	~FMTFDeadlineScope();
+	[[nodiscard]] MODULARTESTFRAMEWORK_API FMTFDeadlineScope(UMTFEnv* InEnv, double TightenedCapSeconds);
+	MODULARTESTFRAMEWORK_API ~FMTFDeadlineScope();
 
 	FMTFDeadlineScope(const FMTFDeadlineScope&) = delete;
 	FMTFDeadlineScope& operator=(const FMTFDeadlineScope&) = delete;

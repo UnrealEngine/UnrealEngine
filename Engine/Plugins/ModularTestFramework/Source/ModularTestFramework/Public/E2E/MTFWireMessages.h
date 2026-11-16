@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/NameTypes.h"
 
+#include "E2E/MTFDeferredMessages.h"
+#include "E2E/MTFStatePushMessages.h"
 #include "E2E/MTFWireReply.h"
 
 #include "MTFWireMessages.generated.h"
@@ -71,6 +73,18 @@ struct FMTFOpDispatch
 
 	UPROPERTY()
 	TArray<uint8> MarshalledArgs;
+
+	// Worker frame (GFrameCounter) to run the op at, or 0. int64 because uint64 zeroes through MessageBus.
+	UPROPERTY()
+	int64 RunAtFrame = 0;
+
+	// Run this many worker frames after the frame the op arrives on, or 0. Ignored when RunAtFrame is set.
+	UPROPERTY()
+	int32 RunAfterFrames = 0;
+
+	// Seconds left of the controller's test deadline when it sent the op. A DeferReplyUntil with no cap of its own (0 seconds, 0 frames) ends then. 0 = no deadline (none stamped, or timeouts suppressed).
+	UPROPERTY()
+	double DeferDeadlineSeconds = 0.0;
 };
 
 // Hash-keyed dispatch for inline-lambda ops; reply uses the shared FMTFOpReply.
@@ -95,6 +109,25 @@ struct FMTFOpDispatchByHash
 
 	UPROPERTY()
 	TArray<uint8> MarshalledArgs;
+
+	// As in FMTFOpDispatch.
+	UPROPERTY()
+	int64 RunAtFrame = 0;
+
+	UPROPERTY()
+	int32 RunAfterFrames = 0;
+
+	// True = if the op returns false, the worker re-runs it every frame until it returns true (or RepeatTimeoutSeconds passes) and replies once. Only for ops that return bool.
+	UPROPERTY()
+	bool bRepeatUntilTrue = false;
+
+	// Wall-clock cap of the repeat on the worker; 0 = no seconds cap.
+	UPROPERTY()
+	double RepeatTimeoutSeconds = 0.0;
+
+	// As in FMTFOpDispatch.
+	UPROPERTY()
+	double DeferDeadlineSeconds = 0.0;
 };
 
 USTRUCT()
@@ -119,6 +152,34 @@ struct FMTFOpReply
 
 	UPROPERTY()
 	TArray<FMTFRemoteFailure> Failures;
+
+	// State channel snapshots taken right after the op ran; the controller caches them before it completes the op.
+	UPROPERTY()
+	TArray<FMTFStatePushPayload> States;
+
+	// The worker's last push message number (FMTFWorkerStatePush::MessageSequence) when the reply was built, 0 if none. The controller adds States only once it has that message, so an older pushed snapshot is never dropped behind these. A reply without States names it too, like a keep-alive.
+	UPROPERTY()
+	int64 AfterMessageSequence = 0;
+
+	// Worker GFrameCounter when the op body started and when this reply was sent; 0 from a worker without deferred replies. The same counter as FMTFStatePushPayload::WorkerFrame, so a reply and its snapshots can be compared.
+	UPROPERTY()
+	int64 RanAtFrame = 0;
+
+	UPROPERTY()
+	int64 RepliedAtFrame = 0;
+
+	// True when a deferred reply hit its timeout before its predicate held; bSucceeded is false then.
+	UPROPERTY()
+	bool bDeferTimedOut = false;
+
+	// The worker holds a state channel other than the metrics channel when it sends this reply, so the controller sends the test-end reset that clears it,
+	// also when no state of the channel has arrived yet (bAttachToReplies false, first push still in flight).
+	UPROPERTY()
+	bool bWorkerHasStateChannels = false;
+
+	// A worker repeat run (bRepeatUntilTrue) failed to execute; bSucceeded is false. TickUntilInline then fails at once instead of dispatching again.
+	UPROPERTY()
+	bool bRepeatRunFailed = false;
 };
 
 USTRUCT()
