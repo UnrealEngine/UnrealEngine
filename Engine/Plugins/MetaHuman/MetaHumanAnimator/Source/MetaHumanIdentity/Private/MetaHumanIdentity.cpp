@@ -584,13 +584,12 @@ void UMetaHumanIdentity::CreateDNAForIdentity(
 
 		Request->AutorigRequestCompleteDelegate.BindLambda([this, bInLogOnly](const UE::MetaHuman::FAutorigResponse& InResponse)
 		{
-			bool bResponseValid = false;
 			bool bServiceSuccess = false;
 
 			ON_SCOPE_EXIT
 			{
 				bIsAutorigging = false;
-				AutoRigProgressEnd(bResponseValid);
+				AutoRigProgressEnd(bServiceSuccess);
 				BroadcastAutoRigServiceFinished(bServiceSuccess);
 			};
 
@@ -612,7 +611,6 @@ void UMetaHumanIdentity::CreateDNAForIdentity(
 			}
 
 			AutoRigSolveFinished(bServiceSuccess, bInLogOnly);
-			bResponseValid = true;
 		});
 
 		Request->RequestSolveAsync();

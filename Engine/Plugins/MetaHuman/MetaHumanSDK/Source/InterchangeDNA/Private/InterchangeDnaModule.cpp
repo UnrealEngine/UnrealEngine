@@ -458,10 +458,16 @@ void FInterchangeDnaModule::CreateAndAttachDNAToSkeletalMesh(TNotNull<class USke
 
 	InSkelMesh->AddAssetUserData(DNAUserData);
 
-	if (DNAPackage && !DNAPackage->HasAnyFlags(RF_Transient))
+	// The DNA lives in its own package, so it must be dirtied whenever its content is replaced, not only when it is
+	// first created. Otherwise an updated DNA is never saved and the stale one is loaded on the next editor session.
+	if (!DNAAsset->GetPackage()->HasAnyFlags(RF_Transient))
 	{
-		DNAPackage->MarkPackageDirty();
-		FAssetRegistryModule::AssetCreated(DNAAsset);
+		DNAAsset->MarkPackageDirty();
+
+		if (DNAPackage)
+		{
+			FAssetRegistryModule::AssetCreated(DNAAsset);
+		}
 	}
 
 	InSkelMesh->GetPackage()->MarkPackageDirty();

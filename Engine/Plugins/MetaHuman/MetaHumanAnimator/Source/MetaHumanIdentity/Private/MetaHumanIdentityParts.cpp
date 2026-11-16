@@ -115,6 +115,27 @@ namespace
 
 	static constexpr TCHAR DepthSuffix[] = TEXT("Depth");
 
+	// The rig skeletal mesh can be replaced by the user (e.g. via the details panel). UpdateJoints indexes bones by DNA
+	// joint, so applying DNA to a skeleton that does not contain every DNA joint would index bones with INDEX_NONE.
+	static bool DoesSkeletalMeshContainAllDNAJoints(const USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader)
+	{
+		const FReferenceSkeleton& RefSkeleton = InSkelMesh->GetRefSkeleton();
+		const uint16 JointCount = InDNAReader->GetJointCount();
+
+		for (uint16 JointIndex = 0; JointIndex < JointCount; ++JointIndex)
+		{
+			const FName JointName{ *InDNAReader->GetJointName(JointIndex) };
+			if (RefSkeleton.FindBoneIndex(JointName) == INDEX_NONE)
+			{
+				UE_LOGF(LogMetaHumanIdentity, Error, "Rig skeletal mesh '%ls' is missing DNA joint '%ls'. The rig mesh is not a MetaHuman face skeletal mesh.",
+					*InSkelMesh->GetPathName(), *JointName.ToString());
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	// Code copied from the Engine\Plugins\MetaHuman\MetaHumanCharacter\Source\MetaHumanCharacterEditor\Private\MetaHumanCharacterSkelMeshUtils.cpp
 	// FSkelMeshDNAUtils::UpdateJoints gives slightly wrong result
 	static void UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap)
@@ -797,6 +818,13 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyCombinedDNAToRig(TSharedPtr<clas
 		return EIdentityErrorCode::InvalidDNA;
 	}
 
+	// Reject before storing anything so a previously applied result is kept intact
+	if (RigComponent != nullptr && RigComponent->GetSkeletalMeshAsset() != nullptr
+		&& !DoesSkeletalMeshContainAllDNAJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get()))
+	{
+		return EIdentityErrorCode::InvalidDNA;
+	}
+
 	TArray<uint8> RawDNABuffer;
 	SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, RawDNABuffer);
 
@@ -882,6 +910,17 @@ bool UMetaHumanIdentityFace::HasValidPromotedFramesForPose( EIdentityPoseType In
 
 EIdentityErrorCode UMetaHumanIdentityFace::FitTeeth()
 {
+	// FitTeeth can be run on its own (e.g. from the toolbar) using the stored combined DNA, after the rig mesh has been replaced
+	if (RigComponent != nullptr && RigComponent->GetSkeletalMeshAsset() != nullptr && HasCombinedDNABuffer())
+	{
+		TArray<uint8> CombinedDNABuffer = GetCombinedDNABuffer();
+		TSharedPtr<IDNAReader> CombinedDNAReader = ReadDNAFromBuffer(&CombinedDNABuffer);
+		if (CombinedDNAReader.IsValid() && !DoesSkeletalMeshContainAllDNAJoints(RigComponent->GetSkeletalMeshAsset(), CombinedDNAReader.Get()))
+		{
+			return EIdentityErrorCode::InvalidDNA;
+		}
+	}
+
 	bool bCanFitTeeth = false;
 	if (UMetaHumanIdentityPose* TeethPose = FindPoseByType(EIdentityPoseType::Teeth))
 	{
@@ -1693,6 +1732,12 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyDNAToRig(TSharedPtr<class IDNARe
 		return EIdentityErrorCode::InvalidDNA;
 	}
 
+	if (RigComponent != nullptr && RigComponent->GetSkeletalMeshAsset() != nullptr
+		&& !DoesSkeletalMeshContainAllDNAJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get()))
+	{
+		return EIdentityErrorCode::InvalidDNA;
+	}
+
 	// Save the DNA and Delta DNA obtained the from service
 	ClearDNABuffer();
 	ClearRawDeltaDNABuffer();
@@ -1721,11 +1766,19 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 	FString ConfigurationJson = DefaultSolver->FaceAnimationSolver->GetSolverConfigData(CaptureData);
 	FString TemplateDescriptionJson = DefaultSolver->FaceAnimationSolver->GetSolverTemplateData(CaptureData);
 
-	TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(RigComponent->GetSkeletalMeshAsset());
+	// Train against the Identity's own DNA buffer, which is what the solver uses at processing time. The DNA attached
+	// to the rig skeletal mesh is a separate asset that can be out of sync with the Identity, so it must not be used
+	// here: the predictive solvers would silently be trained on a different rig than the one used for solving.
+	TSharedPtr<IDNAReader> DNAReader;
+	TArray<uint8> DNABuffer = GetDNABuffer();
+	if (!DNABuffer.IsEmpty())
+	{
+		DNAReader = ReadDNAFromBuffer(&DNABuffer);
+	}
 
 	if (!DNAReader.IsValid())
 	{
-		UE_LOGF(LogMetaHumanIdentity, Error, "Face Skeletal Mesh doesn't have DNA asset attached.");
+		UE_LOGF(LogMetaHumanIdentity, Error, "Identity '%ls' has no valid DNA. Run Mesh to MetaHuman (or import a DNA) again before preparing for performance.", *GetOuter()->GetName());
 		return false;
 	}
 
