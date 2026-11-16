@@ -3,8 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ClassViewerModule.h"
+#include "IDisplayClusterModularFeatureMediaInitializer.h"
 
-class IDisplayClusterModularFeatureMediaInitializer;
+class SWidget;
 
 /**
  * Media customization utilities
@@ -26,6 +28,27 @@ public:
 	{
 		return MediaInitializers;
 	}
+
+	/** Returns true if a media initializer can set up the media object. */
+	bool IsMediaObjectSupported(const UObject* InMediaObject) const;
+
+	/** Returns true if a media initializer can set up the media source and output to work with each other. */
+	bool AreMediaObjectsCompatible(const UObject* InMediaSource, const UObject* InMediaOutput) const;
+
+	/** Gets the ways a media source and output can carry a stream between nodes. Returns false if no media initializer knows them. */
+	bool GetMediaPropagationTypes(const UObject* InMediaSource, const UObject* InMediaOutput, EMediaStreamPropagationType& OutPropagationTypes) const;
+
+	/** Sets up a full-frame media object for its owner with the media initializer that supports it. Returns false if none does. */
+	bool InitializeMediaObjectForFullFrame(UObject* InMediaObject, const FMediaObjectOwnerInfo& InOwnerInfo) const;
+
+	/** Returns the owner info of the seamless bloom map's media (Stage Settings > Bloom Settings). */
+	static FMediaObjectOwnerInfo GetBloomMapOwnerInfo();
+
+	/** Builds a picker of the classes derived from InBaseClass that can be instanced, with a None option. */
+	static TSharedRef<SWidget> MakeMediaClassPicker(UClass* InBaseClass, const FOnClassPicked& InOnClassPicked);
+
+	/** Builds one toggle button per cluster node of InNodes, editing InOutSelection, which must outlive the widget. */
+	static TSharedRef<SWidget> MakeClusterNodePicker(const TSet<FString>& InNodes, TSet<FString>& InOutSelection);
 
 	/** Tiled media auto-configuration event */
 	DECLARE_EVENT_OneParam(FDisplayClusterConfiguratorMediaUtils, FResetToDefaultsEvent, UObject*);

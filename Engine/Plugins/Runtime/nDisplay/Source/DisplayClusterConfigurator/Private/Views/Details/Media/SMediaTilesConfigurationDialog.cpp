@@ -8,10 +8,8 @@
 
 #include "IDisplayClusterModularFeatureMediaInitializer.h"
 
-#include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "PropertyCustomizationHelpers.h"
-#include "SClassViewer.h"
 
 #include "MediaOutput.h"
 #include "MediaSource.h"
@@ -585,44 +583,6 @@ void SMediaTilesConfigurationDialog::GenerateIssuesFoundMessage(const TArray<FSt
 	OutMessage = FText::FromString(Temp);
 }
 
-bool SMediaTilesConfigurationDialog::IsMediaObjectSupported(const UObject* MediaObject) const
-{
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	const bool bSupported = MediaInitializers.ContainsByPredicate([MediaObject](IDisplayClusterModularFeatureMediaInitializer* Initializer)
-		{
-			return Initializer ? Initializer->IsMediaObjectSupported(MediaObject) : false;
-		});
-
-	return bSupported;
-}
-
-bool SMediaTilesConfigurationDialog::AreMediaObjectsCompatible(const UObject* InMediaSource, const UObject* InMediaOutput) const
-{
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*> MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	const bool bCompatible = MediaInitializers.ContainsByPredicate([InMediaSource, InMediaOutput](IDisplayClusterModularFeatureMediaInitializer* Initializer)
-		{
-			return Initializer ? Initializer->AreMediaObjectsCompatible(InMediaSource, InMediaOutput) : false;
-		});
-
-	return bCompatible;
-}
-
-bool SMediaTilesConfigurationDialog::GetMediaPropagationTypes(const UObject* InMediaSource, const UObject* InMediaOutput, EMediaStreamPropagationType& OutPropagationFlags) const
-{
-	// Find appropriate media initializer and get media type
-	const TArray<IDisplayClusterModularFeatureMediaInitializer*>& MediaInitializers = FDisplayClusterConfiguratorMediaUtils::Get().GetMediaInitializers();
-	for (IDisplayClusterModularFeatureMediaInitializer* MediaInitializer : MediaInitializers)
-	{
-		// Find corresponding media initializer, and get its media propagation compatibilities
-		if (MediaInitializer && MediaInitializer->GetSupportedMediaPropagationTypes(InMediaSource, InMediaOutput, OutPropagationFlags))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 
 /**
  * Layout page
@@ -861,54 +821,10 @@ TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageMedia_Build()
 
 TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageMedia_BuildClassPicker(UClass* FilterClass)
 {
-	// Auxiliary class filter implementation
-	class FDisplayClusterConfiguratorMediaTypeFilter final : public IClassViewerFilter
-	{
-	public:
-		explicit FDisplayClusterConfiguratorMediaTypeFilter(UClass* InRequiredBaseClass = nullptr)
-			: RequiredBaseClass(InRequiredBaseClass)
-		{ }
-
-		virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			static const EClassFlags FilterFlags = EClassFlags::CLASS_Abstract | EClassFlags::CLASS_Deprecated | EClassFlags::CLASS_Hidden | EClassFlags::CLASS_HideDropDown;
-			return InClass && !InClass->HasAnyClassFlags(FilterFlags) && (RequiredBaseClass ? InClass->IsChildOf(RequiredBaseClass) : true);
-		}
-
-		virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef<const IUnloadedBlueprintData> InUnloadedClassData, TSharedRef<FClassViewerFilterFuncs> InFilterFuncs) override
-		{
-			return false;
-		}
-
-	private:
-		/** Classes must have this base class to pass the filter. */
-		UClass* RequiredBaseClass = nullptr;
-	};
-
-	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
-
-	FClassViewerInitializationOptions Options;
-	Options.Mode = EClassViewerMode::ClassPicker;
-	Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
-	Options.bShowNoneOption = true;
-	Options.bIsActorsOnly = false;
-	Options.bShowUnloadedBlueprints = false;
-	Options.ClassFilters.Add(MakeShared<FDisplayClusterConfiguratorMediaTypeFilter>(FilterClass));
-
-	const bool bIsMediaSource = (FilterClass == UMediaSource::StaticClass());
-
-	// Instantiate class viewer widget
-	const TSharedRef<SWidget> ClassViewer = ClassViewerModule.CreateClassViewer(
-		Options,
+	return FDisplayClusterConfiguratorMediaUtils::MakeMediaClassPicker(FilterClass,
 		FOnClassPicked::CreateSP(this, FilterClass == UMediaSource::StaticClass() ?
 			&SMediaTilesConfigurationDialog::PageMedia_OnMediaSourceChanged :
-			&SMediaTilesConfigurationDialog::PageMedia_OnMediaOutputChanged)
-		);
-
-	return SNew(SBox)
-		[
-			ClassViewer
-		];
+			&SMediaTilesConfigurationDialog::PageMedia_OnMediaOutputChanged));
 }
 
 bool SMediaTilesConfigurationDialog::PageMedia_OnCanShow() const
@@ -924,7 +840,7 @@ void SMediaTilesConfigurationDialog::PageMedia_OnEnter()
 bool SMediaTilesConfigurationDialog::PageMedia_IsConfigurationValid() const
 {
 	// Media source and output must be valid and compatible
-	const bool bMediaObjectsCompatible = AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
+	const bool bMediaObjectsCompatible = FDisplayClusterConfiguratorMediaUtils::Get().AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
 	return bMediaObjectsCompatible;
 }
 
@@ -996,7 +912,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 		const TSharedPtr<SImage>&     StatusImage = (MediaSource.IsValid() ? MediaSourceStatusImage : MediaOutputStatusImage);
 		const TSharedPtr<STextBlock>& StatusText  = (MediaSource.IsValid() ? MediaSourceStatusText : MediaOutputStatusText);
 
-		const bool bIsObjectSupported = IsMediaObjectSupported(CurrentObject);
+		const bool bIsObjectSupported = FDisplayClusterConfiguratorMediaUtils::Get().IsMediaObjectSupported(CurrentObject);
 
 		StatusImage->SetImage(bIsObjectSupported ? StatusImageOk : StatusImageWarn);
 
@@ -1010,7 +926,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 	// Both objects are chosen
 	else if(MediaSource && MediaOutput)
 	{
-		const bool bAreObjectsCompatible = AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
+		const bool bAreObjectsCompatible = FDisplayClusterConfiguratorMediaUtils::Get().AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get());
 
 		TSharedPtr<SImage>*     StatusImage[] = { &MediaSourceStatusImage, &MediaOutputStatusImage };
 		TSharedPtr<STextBlock>* StatusText[]  = { &MediaSourceStatusText , &MediaOutputStatusText };
@@ -1029,7 +945,7 @@ void SMediaTilesConfigurationDialog::PageMedia_UpdateMessage()
 		// Update media propagation types
 		if (bAreObjectsCompatible)
 		{
-			GetMediaPropagationTypes(MediaSource.Get(), MediaOutput.Get(), MediaPropagationTypes);
+			FDisplayClusterConfiguratorMediaUtils::Get().GetMediaPropagationTypes(MediaSource.Get(), MediaOutput.Get(), MediaPropagationTypes);
 		}
 	}
 }
@@ -1110,53 +1026,11 @@ TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageNodes_BuildSelSection(co
 
 			+SScrollBox::Slot()
 			[
-				PageNodes_BuildNodePicker(AllowedItems, CurrentSelection)
+				FDisplayClusterConfiguratorMediaUtils::MakeClusterNodePicker(AllowedItems, CurrentSelection)
 			]
 	];
 
 	return Section;
-}
-
-TSharedRef<SWidget> SMediaTilesConfigurationDialog::PageNodes_BuildNodePicker(const TSet<FString>& AllowedItems, TSet<FString>& CurrentSelection)
-{
-	TSharedRef<SVerticalBox> NodePicker = SNew(SVerticalBox);
-
-	// Generate output nodes list
-	for (const FString& NodeId : AllowedItems)
-	{
-		NodePicker->AddSlot()
-			.AutoHeight()
-			.Padding(3)
-			[
-				SNew(SCheckBox)
-				.Padding(5)
-				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-				.CheckBoxContentUsesAutoWidth(true)
-				.IsChecked_Lambda([NodeId, &CurrentSelection]()
-					{
-						return CurrentSelection.Contains(NodeId) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([NodeId, &CurrentSelection](ECheckBoxState NewState)
-					{
-						if (NewState == ECheckBoxState::Checked)
-						{
-							CurrentSelection.Add(NodeId);
-						}
-						else
-						{
-							CurrentSelection.Remove(NodeId);
-						}
-					})
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(NodeId))
-					.AutoWrapText(true)
-				]
-			];
-	}
-
-	return NodePicker;
 }
 
 FReply SMediaTilesConfigurationDialog::PageNodes_OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& PointerEvent, bool bOutputSelection)
