@@ -634,15 +634,15 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 		NewSkyLightRenderState.ProcessedTextureSampler = ProcessedSkyTexture->SamplerStateRHI;
 
 		// Bound as the View.SkyIrradianceEnvironmentMap uniform block, which declares 8 float4 elements.
-		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Initialize(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 8, BUF_UniformBuffer);
+		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.InitializeWithData(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 8,
+			[&NewSkyLightRenderState](FRHIBufferInitializer& Initializer)
+			{
+				Initializer.FillWithValue(0);
+				SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(Initializer.GetWriteView<FVector4f>().GetData(), NewSkyLightRenderState.IrradianceEnvironmentMap);
+			},
+			BUF_UniformBuffer);
 
 		NewSkyLightRenderState.PrepareSkyTexture(RHICmdList, ShaderPlatform);
-
-		// Set the captured environment map data
-		void* DataPtr = RHICmdList.LockBuffer(NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Buffer, 0, NewSkyLightRenderState.SkyIrradianceEnvironmentMap.NumBytes, RLM_WriteOnly);
-		FMemory::Memzero(DataPtr, NewSkyLightRenderState.SkyIrradianceEnvironmentMap.NumBytes);
-		SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance((FVector4f*)DataPtr, NewSkyLightRenderState.IrradianceEnvironmentMap);
-		RHICmdList.UnlockBuffer(NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Buffer);
 
 		RenderState.LightSceneRenderState.SkyLight = MoveTemp(NewSkyLightRenderState);
 

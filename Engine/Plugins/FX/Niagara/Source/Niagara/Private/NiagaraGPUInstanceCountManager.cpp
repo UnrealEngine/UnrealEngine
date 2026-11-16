@@ -416,12 +416,18 @@ void FNiagaraGPUInstanceCountManager::UpdateDrawIndirectBuffers(FNiagaraGpuCompu
 			const uint32 ArgGenSize = ArgTasks.Num() * sizeof(FNiagaraDrawIndirectArgGenTaskInfo);
 			const uint32 InstanceCountClearSize = bClearCounts ? InstanceCountClearTasks.Num() * sizeof(uint32) : 0;
 			const uint32 TaskBufferSize = ArgGenSize + InstanceCountClearSize;
-			TaskInfosBuffer.Initialize(RHICmdList, TEXT("NiagaraTaskInfosBuffer"), sizeof(uint32), TaskBufferSize / sizeof(uint32), EPixelFormat::PF_R32_UINT, BUF_Volatile);
-
-			uint8* TaskBufferData = (uint8*)RHICmdList.LockBuffer(TaskInfosBuffer.Buffer, 0, TaskBufferSize, RLM_WriteOnly);
-			FMemory::Memcpy(TaskBufferData, ArgTasks.GetData(), ArgGenSize);
-			FMemory::Memcpy(TaskBufferData + ArgGenSize, InstanceCountClearTasks.GetData(), InstanceCountClearSize);
-			RHICmdList.UnlockBuffer(TaskInfosBuffer.Buffer);
+			TaskInfosBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraTaskInfosBuffer"), sizeof(uint32), TaskBufferSize / sizeof(uint32), EPixelFormat::PF_R32_UINT, BUF_Volatile,
+				[&](FRHIBufferInitializer& Initializer)
+				{
+					if (ArgGenSize > 0)
+					{
+						Initializer.WriteData(ArgTasks.GetData(), ArgGenSize);
+					}
+					if (InstanceCountClearSize > 0)
+					{
+						Initializer.WriteDataOffset(ArgGenSize, InstanceCountClearTasks.GetData(), InstanceCountClearSize);
+					}
+				});
 		}
 
 		FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(ComputeDispatchInterface->GetEmptyUAVPool());
@@ -705,11 +711,11 @@ void FNiagaraGPUInstanceCountManager::ProcessInitInstanceCountTasks(FNiagaraGpuC
 	FReadBuffer TaskInfosBuffer;
 	{
 		const uint32 TaskBufferSize = InstanceCountInitTasks.Num() * sizeof(uint32);
-		TaskInfosBuffer.Initialize(RHICmdList, TEXT("NiagaraInitCountsTaskInfosBuffer"), sizeof(uint32), InstanceCountInitTasks.Num(), EPixelFormat::PF_R32_UINT, BUF_Volatile);
-
-		uint8* TaskBufferData = (uint8*)RHICmdList.LockBuffer(TaskInfosBuffer.Buffer, 0, TaskBufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(TaskBufferData, InstanceCountInitTasks.GetData(), TaskBufferSize);
-		RHICmdList.UnlockBuffer(TaskInfosBuffer.Buffer);
+		TaskInfosBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraInitCountsTaskInfosBuffer"), sizeof(uint32), InstanceCountInitTasks.Num(), EPixelFormat::PF_R32_UINT, BUF_Volatile,
+			[&](FRHIBufferInitializer& Initializer)
+			{
+				Initializer.WriteData(InstanceCountInitTasks.GetData(), TaskBufferSize);
+			});
 	}
 
 	FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(ComputeDispatchInterface->GetEmptyUAVPool());

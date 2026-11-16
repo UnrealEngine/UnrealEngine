@@ -154,13 +154,18 @@ void UpdateInternalBuffer(FRHICommandListBase& RHICmdList, const TCHAR* DebugNam
 		if (bInitField)
 		{
 			LLM_SCOPE(ELLMTag::Physics);
-			OutputBuffer.Initialize(RHICmdList, DebugName, sizeof(BufferType), BufferCount, PixelFormat, InitAccess, BUF_Static);
+			OutputBuffer.InitializeWithData(RHICmdList, DebugName, sizeof(BufferType), BufferCount, PixelFormat, InitAccess, BUF_Static,
+				[InputData, BufferBytes](FRHIBufferInitializer& Initializer)
+				{
+					Initializer.WriteData(InputData, BufferBytes);
+				});
 		}
-
-		void* OutputData = RHICmdList.LockBuffer(OutputBuffer.Buffer, 0, BufferBytes, RLM_WriteOnly);
-
-		FMemory::Memcpy(OutputData, InputData, BufferBytes);
-		RHICmdList.UnlockBuffer(OutputBuffer.Buffer);
+		else
+		{
+			void* OutputData = RHICmdList.LockBuffer(OutputBuffer.Buffer, 0, BufferBytes, RLM_WriteOnly);
+			FMemory::Memcpy(OutputData, InputData, BufferBytes);
+			RHICmdList.UnlockBuffer(OutputBuffer.Buffer);
+		}
 	}
 }
 

@@ -517,6 +517,25 @@ struct FByteAddressBuffer
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
 	}
 
+	template<typename LAMBDA>
+	void InitializeWithData(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 InNumBytes, EBufferUsageFlags AdditionalUsage, LAMBDA&& InitializerFunction)
+	{
+		NumBytes = InNumBytes;
+		check( NumBytes % 4 == 0 );
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(InDebugName, NumBytes, 4)
+			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::ByteAddressBuffer | AdditionalUsage)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
+
+		FRHIBufferInitializer Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+		InitializerFunction(Initializer);
+		Buffer = Initializer.Finalize();
+
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
+	}
+
 	void Release()
 	{
 		NumBytes = 0;
@@ -533,6 +552,13 @@ struct FRWByteAddressBuffer : public FByteAddressBuffer
 	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, uint32 InNumBytes, EBufferUsageFlags AdditionalUsage = BUF_None)
 	{
 		FByteAddressBuffer::Initialize(RHICmdList, DebugName, InNumBytes, BUF_UnorderedAccess | AdditionalUsage);
+		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
+	}
+
+	template<typename LAMBDA>
+	void InitializeWithData(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 InNumBytes, EBufferUsageFlags AdditionalUsage, LAMBDA&& InitializerFunction)
+	{
+		FByteAddressBuffer::InitializeWithData(RHICmdList, InDebugName, InNumBytes, EBufferUsageFlags::UnorderedAccess | AdditionalUsage, Forward<LAMBDA>(InitializerFunction));
 		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
 	}
 

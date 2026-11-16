@@ -44,8 +44,8 @@ public:
 	/* Marks this buffer as dynamic, so it gets initialized as so. */
 	void SetDynamicUsage(bool bInDynamicUsage);
 
-	/* Initializes the buffers with the given number of vertices to accommodate. */
-	void CreateBuffers(FRHICommandListBase& RHICmdList, int32 NumVertices);
+	/* Creates the buffers sized for and filled with the current vertex data. */
+	void CreateBuffers(FRHICommandListBase& RHICmdList);
 
 	/* Clear all the buffers currently being used. */
 	void ReleaseBuffers();
@@ -70,6 +70,9 @@ public:
 	FORCEINLINE const FIndexBuffer* GetIndexPtr() const { return &IndexBuffer; }
 
 private:
+	/* Writes the current vertex data into the existing buffers, which must already match its size. */
+	void UpdateBuffers(FRHICommandListBase& RHICmdList);
+
 	/* Indicates if this buffer will be configured for dynamic usage. */
 	bool bDynamicUsage;
 

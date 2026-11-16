@@ -344,19 +344,21 @@ void UNiagaraDataInterfaceMeshRendererInfo::PushToRenderThreadImpl()
 			TypedProxy->GPUMeshData.Release();
 			if ( TypedProxy->NumMeshes > 0 )
 			{
-				TypedProxy->GPUMeshData.Initialize(RHICmdList, TEXT("UNiagaraDataInterfaceMeshRendererInfo"), sizeof(float), CachedMeshData_RT.Num() * 6, PF_R32_FLOAT, BUF_Static);
-				float* GpuMeshData = reinterpret_cast<float*>(RHICmdList.LockBuffer(TypedProxy->GPUMeshData.Buffer, 0, TypedProxy->GPUMeshData.NumBytes, RLM_WriteOnly));
-				for ( const UNiagaraDataInterfaceMeshRendererInfo::FMeshData& MeshData : CachedMeshData_RT )
-				{
-					*GpuMeshData++ = MeshData.MinLocalBounds.X;
-					*GpuMeshData++ = MeshData.MinLocalBounds.Y;
-					*GpuMeshData++ = MeshData.MinLocalBounds.Z;
+				TypedProxy->GPUMeshData.InitializeWithData(RHICmdList, TEXT("UNiagaraDataInterfaceMeshRendererInfo"), sizeof(float), CachedMeshData_RT.Num() * 6, PF_R32_FLOAT, BUF_Static,
+					[&CachedMeshData_RT](FRHIBufferInitializer& Initializer)
+					{
+						float* GpuMeshData = Initializer.GetWriteView<float>().GetData();
+						for ( const UNiagaraDataInterfaceMeshRendererInfo::FMeshData& MeshData : CachedMeshData_RT )
+						{
+							*GpuMeshData++ = MeshData.MinLocalBounds.X;
+							*GpuMeshData++ = MeshData.MinLocalBounds.Y;
+							*GpuMeshData++ = MeshData.MinLocalBounds.Z;
 
-					*GpuMeshData++ = MeshData.MaxLocalBounds.X;
-					*GpuMeshData++ = MeshData.MaxLocalBounds.Y;
-					*GpuMeshData++ = MeshData.MaxLocalBounds.Z;
-				}
-				RHICmdList.UnlockBuffer(TypedProxy->GPUMeshData.Buffer);
+							*GpuMeshData++ = MeshData.MaxLocalBounds.X;
+							*GpuMeshData++ = MeshData.MaxLocalBounds.Y;
+							*GpuMeshData++ = MeshData.MaxLocalBounds.Z;
+						}
+					});
 			}
 		}
 	);

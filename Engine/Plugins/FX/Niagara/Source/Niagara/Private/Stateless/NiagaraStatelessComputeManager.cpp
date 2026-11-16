@@ -149,17 +149,18 @@ namespace NiagaraStatelessComputeManagerPrivate
 					const uint32 TotalBytes		= FMath::Max(ParamBytes + SpawnInfoBytes, 4u);
 
 					EmitterInstance->DynamicBuffer.Release();
-					EmitterInstance->DynamicBuffer.Initialize(RHICmdList, TEXT("FNiagaraStatelessEmitterInstance::DynamicBuffer"), TotalBytes, EBufferUsageFlags::Dynamic);
-					uint8* LockedBuffer = static_cast<uint8*>(RHICmdList.LockBuffer(EmitterInstance->DynamicBuffer.Buffer, 0, TotalBytes, RLM_WriteOnly));
-					if (ParamBytes > 0)
-					{
-						FMemory::Memcpy(LockedBuffer, EmitterInstance->DynamicBufferData.GetData(), ParamBytes);
-					}
-					if (SpawnInfoBytes > 0)
-					{
-						FMemory::Memcpy(LockedBuffer + ParamBytes, GenerationRequest.SpawnInfoGpuData.GetData(), SpawnInfoBytes);
-					}
-					RHICmdList.UnlockBuffer(EmitterInstance->DynamicBuffer.Buffer);
+					EmitterInstance->DynamicBuffer.InitializeWithData(RHICmdList, TEXT("FNiagaraStatelessEmitterInstance::DynamicBuffer"), TotalBytes, EBufferUsageFlags::Dynamic,
+						[&](FRHIBufferInitializer& Initializer)
+						{
+							if (ParamBytes > 0)
+							{
+								Initializer.WriteData(EmitterInstance->DynamicBufferData.GetData(), ParamBytes);
+							}
+							if (SpawnInfoBytes > 0)
+							{
+								Initializer.WriteDataOffset(ParamBytes, GenerationRequest.SpawnInfoGpuData.GetData(), SpawnInfoBytes);
+							}
+						});
 				}
 			}
 		}

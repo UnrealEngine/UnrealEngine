@@ -221,25 +221,26 @@ void FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(FRHICommandList& 
 	//We can probably be smarter here but for now just push the whole map over to the GPU each time it's dirty.
 	//Ideally this should be a small amount of data and updated infrequently.
 	FReadBuffer NewPrimIdCollisionGroupPairs;
-	NewPrimIdCollisionGroupPairs.Initialize(RHICmdList, TEXT("NewPrimIdCollisionGroupPairs"), sizeof(uint32) * 2, AllocInstances, EPixelFormat::PF_R32G32_UINT, BUF_Volatile);
+	NewPrimIdCollisionGroupPairs.InitializeWithData(RHICmdList, TEXT("NewPrimIdCollisionGroupPairs"), sizeof(uint32) * 2, AllocInstances, EPixelFormat::PF_R32G32_UINT, BUF_Volatile,
+		[Scene, &CollisionGroupMap](FRHIBufferInitializer& Initializer)
+		{
+			Initializer.FillWithValue(0);
 
-	uint32* PrimIdCollisionGroupPairPtr = (uint32*)RHICmdList.LockBuffer(NewPrimIdCollisionGroupPairs.Buffer, 0, AllocInstances * sizeof(uint32) * 2, RLM_WriteOnly);
-	FMemory::Memset(PrimIdCollisionGroupPairPtr, 0, AllocInstances * sizeof(uint32) * 2);
+			uint32* PrimIdCollisionGroupPairPtr = Initializer.GetWriteView<uint32>().GetData();
+			for (auto Entry : CollisionGroupMap)
+			{
+				FPrimitiveComponentId PrimId = Entry.Key;
+				uint32 CollisionGroup = Entry.Value;
 
-	for (auto Entry : CollisionGroupMap)
-	{
-		FPrimitiveComponentId PrimId = Entry.Key;
-		uint32 CollisionGroup = Entry.Value;
+				// Key by the persistent primitive index rather than the instance data offset, so hits on any instance of an instanced primitive resolve to the primitive's collision group.
+				const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimId);
+				const uint32 ScenePrimitiveId = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetSceneDataId().Index) : INDEX_NONE;
 
-		// Key by the persistent primitive index rather than the instance data offset, so hits on any instance of an instanced primitive resolve to the primitive's collision group.
-		const FPrimitiveSceneInfo* const PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimId);
-		const uint32 ScenePrimitiveId = PrimitiveSceneInfo ? uint32(PrimitiveSceneInfo->GetSceneDataId().Index) : INDEX_NONE;
-
-		PrimIdCollisionGroupPairPtr[0] = ScenePrimitiveId;
-		PrimIdCollisionGroupPairPtr[1] = CollisionGroup;
-		PrimIdCollisionGroupPairPtr += 2;
-	}
-	RHICmdList.UnlockBuffer(NewPrimIdCollisionGroupPairs.Buffer);
+				PrimIdCollisionGroupPairPtr[0] = ScenePrimitiveId;
+				PrimIdCollisionGroupPairPtr[1] = CollisionGroup;
+				PrimIdCollisionGroupPairPtr += 2;
+			}
+		});
 
 	//Init the hash table if needed
 	if (Result.HashTableSize < AllocInstances)

@@ -25,10 +25,11 @@ void FNiagaraStatelessEmitterData::InitRenderResources()
 	(
 		[this](FRHICommandListImmediate& RHICmdList)
 		{
-			StaticDataBufferGpu.Initialize(RHICmdList, TEXT("NiagaraStatelessEmitterData_StaticDataBuffer"), StaticDataBufferCpu.Num(), EBufferUsageFlags::Static);
-			void* BufferData = RHICmdList.LockBuffer(StaticDataBufferGpu.Buffer, 0, StaticDataBufferGpu.NumBytes, RLM_WriteOnly);
-			FMemory::Memcpy(BufferData, StaticDataBufferCpu.GetData(), StaticDataBufferGpu.NumBytes);
-			RHICmdList.UnlockBuffer(StaticDataBufferGpu.Buffer);
+			StaticDataBufferGpu.InitializeWithData(RHICmdList, TEXT("NiagaraStatelessEmitterData_StaticDataBuffer"), StaticDataBufferCpu.Num(), EBufferUsageFlags::Static,
+				[this](FRHIBufferInitializer& Initializer)
+				{
+					Initializer.WriteData(StaticDataBufferCpu.GetData(), StaticDataBufferCpu.Num());
+				});
 		}
 	);
 }

@@ -156,13 +156,11 @@ void NiagaraClearCounts::ClearCountsInt(FRHICommandList& RHICmdList, FRHIUnorder
 	check(IndexAndValueArray.Num() > 0);
 
 	FReadBuffer IndexAndValueBuffer;
-	IndexAndValueBuffer.Initialize(RHICmdList, TEXT("NiagaraClearCounts"), sizeof(int32), IndexAndValueArray.Num() * 2, PF_R32_SINT);
-	{
-		const uint32 BufferSize = IndexAndValueArray.Num() * sizeof(int32) * 2;
-		void* GPUMemory = RHICmdList.LockBuffer(IndexAndValueBuffer.Buffer, 0, BufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(GPUMemory, IndexAndValueArray.GetData(), BufferSize);
-		RHICmdList.UnlockBuffer(IndexAndValueBuffer.Buffer);
-	}
+	IndexAndValueBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraClearCounts"), sizeof(int32), IndexAndValueArray.Num() * 2, PF_R32_SINT, BUF_None,
+		[IndexAndValueArray](FRHIBufferInitializer& Initializer)
+		{
+			Initializer.WriteData(IndexAndValueArray.GetData(), IndexAndValueArray.NumBytes());
+		});
 
 	FNiagaraClearCountsIntCS_Legacy::FParameters ShaderParameters;
 	ShaderParameters.CountBuffer			= UAV;
@@ -187,13 +185,11 @@ void NiagaraClearCounts::ClearCountsUInt(FRHICommandList& RHICmdList, FRHIUnorde
 	check(IndexAndValueArray.Num() > 0);
 
 	FReadBuffer IndexAndValueBuffer;
-	IndexAndValueBuffer.Initialize(RHICmdList, TEXT("NiagaraClearCounts"), sizeof(int32), IndexAndValueArray.Num() * 2, PF_R32_UINT);
-	{
-		const uint32 BufferSize = IndexAndValueArray.Num() * sizeof(int32) * 2;
-		void* GPUMemory = RHICmdList.LockBuffer(IndexAndValueBuffer.Buffer, 0, BufferSize, RLM_WriteOnly);
-		FMemory::Memcpy(GPUMemory, IndexAndValueArray.GetData(), BufferSize);
-		RHICmdList.UnlockBuffer(IndexAndValueBuffer.Buffer);
-	}
+	IndexAndValueBuffer.InitializeWithData(RHICmdList, TEXT("NiagaraClearCounts"), sizeof(int32), IndexAndValueArray.Num() * 2, PF_R32_UINT, BUF_None,
+		[IndexAndValueArray](FRHIBufferInitializer& Initializer)
+		{
+			Initializer.WriteData(IndexAndValueArray.GetData(), IndexAndValueArray.NumBytes());
+		});
 
 	FNiagaraClearCountsUIntCS_Legacy::FParameters ShaderParameters;
 	ShaderParameters.CountBuffer = UAV;

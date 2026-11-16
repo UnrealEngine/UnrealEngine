@@ -556,11 +556,11 @@ void UNiagaraDataInterfaceCurveBase::PushToRenderThreadImpl()
 
 			if (RT_ShaderLUT.Num() > 0)
 			{
-				RT_Proxy->CurveLUT.Initialize(RHICmdList, TEXT("CurveLUT"), sizeof(float), RT_ShaderLUT.Num(), EPixelFormat::PF_R32_FLOAT, BUF_Static);
-				const uint32 BufferSize = RT_ShaderLUT.Num() * sizeof(float);
-				void* BufferData = RHICmdList.LockBuffer(RT_Proxy->CurveLUT.Buffer, 0, BufferSize, EResourceLockMode::RLM_WriteOnly);
-				FPlatformMemory::Memcpy(BufferData, RT_ShaderLUT.GetData(), BufferSize);
-				RHICmdList.UnlockBuffer(RT_Proxy->CurveLUT.Buffer);
+				RT_Proxy->CurveLUT.InitializeWithData(RHICmdList, TEXT("CurveLUT"), sizeof(float), RT_ShaderLUT.Num(), EPixelFormat::PF_R32_FLOAT, BUF_Static,
+					[&RT_ShaderLUT](FRHIBufferInitializer& Initializer)
+					{
+						Initializer.WriteData(RT_ShaderLUT.GetData(), RT_ShaderLUT.NumBytes());
+					});
 				INC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, RT_Proxy->CurveLUT.NumBytes);
 			}
 		}
