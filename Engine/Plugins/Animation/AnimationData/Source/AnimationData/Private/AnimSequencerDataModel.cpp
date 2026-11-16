@@ -124,7 +124,7 @@ void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKContr
 						return true;
 					});
 
-					for (const FRigElementKey& KeyToRemove : ElementKeysToRemove)
+					for (const FRigElementKey& KeyToRemove : ElementKeysToRemove) //-V1078
 					{
 						Controller->RemoveElement(KeyToRemove, false, false, false);
 					}
