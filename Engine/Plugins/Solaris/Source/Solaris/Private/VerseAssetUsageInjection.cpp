@@ -772,6 +772,7 @@ bool FAssetUsageVisitor::IdentifySoftObjectPaths(const CAstNode& AstNode)
 			if (QualifiedName == "(/Verse.org/Assets:)MakeAsset"
 #if WITH_VERSE_TEST
 				|| QualifiedName == "(/Verse.org/Tests/VerseTestScriptCmd:)MakeAsset"
+				|| QualifiedName == "(/Verse.org/Tests/VerseCompileBench:)MakeAsset"
 #endif
 				)
 			{
