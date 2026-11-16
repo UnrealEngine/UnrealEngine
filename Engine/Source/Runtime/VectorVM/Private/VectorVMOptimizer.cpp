@@ -1115,19 +1115,6 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					for (uint32 InputInsIdx = OutputInsIdx + 1; InputInsIdx < OptContext->Intermediate.NumInstructions; ++InputInsIdx)
 					{
 						FVectorVMOptimizeInstruction *InputIns = OptContext->Intermediate.Instructions + InputInsIdx;
-						//check to see if the register we're currently looking at (OutReg) is overwritten by another instruction.  If it is,
-						//we increment the SSA count, and move on to the next 
-						for (int ii = 0; ii < InputIns->NumOutputRegisters; ++ii)
-						{
-							if (OptContext->Intermediate.RegisterUsageBuffer[InputIns->RegPtrOffset + InputIns->NumInputRegisters + ii] == OutReg)
-							{
-								//this register is overwritten, we need to generate a new register
-								++SSARegCount;
-								check(SSARegCount <= OptContext->Intermediate.NumRegistersUsed);
-								goto DoneThisOutput;
-							}
-						}
-
 						//if the Input instruction's input uses the Output instruction's output then assign them to the same SSA value
 						for (int ii = 0; ii < InputIns->NumInputRegisters; ++ii)
 						{
@@ -1160,6 +1147,19 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 									LastUsedAsInputInsIdx = InputInsIdx;
 									OptContext->Intermediate.SSARegisterUsageBuffer[InputIns->RegPtrOffset + ii] = SSARegCount;
 								}
+							}
+						}
+
+						//check to see if the register we're currently looking at (OutReg) is overwritten by another instruction.  If it is,
+						//we increment the SSA count, and move on to the next 
+						for (int ii = 0; ii < InputIns->NumOutputRegisters; ++ii)
+						{
+							if (OptContext->Intermediate.RegisterUsageBuffer[InputIns->RegPtrOffset + InputIns->NumInputRegisters + ii] == OutReg)
+							{
+								//this register is overwritten, we need to generate a new register
+								++SSARegCount;
+								check(SSARegCount <= OptContext->Intermediate.NumRegistersUsed);
+								goto DoneThisOutput;
 							}
 						}
 					}

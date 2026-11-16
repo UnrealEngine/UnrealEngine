@@ -447,7 +447,7 @@ static void SetupRandStateForBatch(FVectorVMBatchState *BatchState)
 	uint64 pcg_state = FPlatformTime::Cycles64();
 	uint64 pcg_inc   = (((uint64)BatchState << 32) ^ 0XCAFEF00DD15EA5E5U) | 1;
 	pcg_state ^= (FPlatformTime::Cycles64() << 32ULL);
-	//use psuedo-pcg to setup a state for xorwow
+	//use pseudo-pcg to setup a state for xorwow
 	for (int i = 0; i < 5; ++i) //loop for xorwow internal state
 	{
 		MS_ALIGN(16) uint32 Values[4] GCC_ALIGN(16);
@@ -573,6 +573,60 @@ static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 static const uint8 *VVM_Output32_from_16(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, FVectorVMExecContext *ExecCtx)
 {
 	VVM_OUTPUT_FUNCTION_HEADER(EVectorVMOp::outputdata_float); //-V501
+	if (CT_MultipleLoops)
+	{
+		if (NumOutputInstances == BatchState->ChunkLocalData.NumInstancesThisChunk) //all outputs written
+		{
+			for (int j = 0; j < NumOutputLoops; ++j)
+			{
+				uint16 * RESTRICT SrcReg = (uint16 *)RegPtrTable[SrcIndices[j]];
+				float  * RESTRICT DstReg = (float *) RegPtrTable[DstIndices[j]];
+				uint32 NumFull4 = NumOutputInstances & ~3U;
+				for (uint32 i = 0; i < NumFull4; i += 4)
+				{
+					FPlatformMath::VectorLoadHalf(DstReg + i, SrcReg + i);
+				}
+				for (uint32 i = NumFull4; i < NumOutputInstances; ++i)
+				{
+					DstReg[i] = FPlatformMath::LoadHalf(SrcReg + i);
+				}
+			}
+		}
+		else if (NumOutputInstances > 0) //not all outputs are being written
+		{
+			for (int j = 0; j < NumOutputLoops; ++j)
+			{
+				int NumLoops = (int)((BatchState->ChunkLocalData.NumInstancesThisChunk + 3) & ~3) >> 2; //assumes 4-wide ops
+				uint16 * RESTRICT SrcPtr      = (uint16 *)RegPtrTable[SrcIndices[j]];
+				char * RESTRICT DstPtr        = (char *)RegPtrTable[DstIndices[j]];
+				uint8 * RESTRICT TblIdxPtr    = OutputMaskIdx[DataSetIdx];
+				uint8 * RESTRICT TblIdxEndPtr = TblIdxPtr + NumLoops;
+				while (TblIdxPtr < TblIdxEndPtr)
+				{
+					uint8 TblIdx = *TblIdxPtr++;
+					VectorRegister4i Mask = ((VectorRegister4i *)VVM_PSHUFB_OUTPUT_TABLE)[TblIdx];
+					VectorRegister4i Src;
+					FPlatformMath::VectorLoadHalf((float *)&Src, SrcPtr);
+					VectorIntStore(VVM_pshufb(Src, Mask), DstPtr);
+					SrcPtr += 4;
+					DstPtr += VVM_OUTPUT_ADVANCE_TABLE[TblIdx];
+				}
+			}
+		}
+	}
+	else
+	{
+		uint8 OutputMask = OutputMaskIdx[DataSetIdx][0];
+		for (int j = 0; j < NumOutputLoops; ++j)
+		{
+			uint16 *SrcReg = (uint16 *)RegPtrTable[SrcIndices[j]];
+			uint32 *DstReg = (uint32 *)RegPtrTable[DstIndices[j]];
+			VectorRegister4i Mask = ((VectorRegister4i *)VVM_PSHUFB_OUTPUT_TABLE)[OutputMask];
+			VectorRegister4i Src;
+			FPlatformMath::VectorLoadHalf((float *)&Src, SrcReg);
+			VectorIntStore(VVM_pshufb(Src, Mask), DstReg);
+		}
+	}
 	VVM_OUTPUT_FUNCTION_FOOTER;
 }
 
@@ -1029,7 +1083,7 @@ static VM_FORCEINLINE const uint8 *VVM_randomi(const bool CT_MultipleLoops, cons
 			VectorRegister4f R0 = VectorLoad((float *)P0);
 			P0 += Inc0;
 			VectorRegister4f Res = VVM_nextRandom(BatchState, R0);
-			VectorIntStore(VectorFloatToInt(Res), P0);
+			VectorIntStore(VectorFloatToInt(Res), P1);
 			P1 += sizeof(FVecReg);
 		} while (P1 < End);
 	}
@@ -1037,7 +1091,7 @@ static VM_FORCEINLINE const uint8 *VVM_randomi(const bool CT_MultipleLoops, cons
 	{
 		VectorRegister4f R0 = VectorLoad((float *)P0);
 		VectorRegister4f Res = VVM_nextRandom(BatchState, R0);
-		VectorIntStore(VectorFloatToInt(Res), P0);
+		VectorIntStore(VectorFloatToInt(Res), P1);
 	}
 	return InsPtr + 5;
 }
@@ -1151,39 +1205,22 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 	check(DataSetIdx < (uint32)ExecCtx->DataSets.Num());
 	check(DataSet->IDTable);
 	check(DataSet->IDTable->Num() >= DataSet->InstanceOffset + BatchState->ChunkLocalData.StartInstanceThisChunk + BatchState->ChunkLocalData.NumInstancesThisChunk);
-	int NumOutputInstances = BatchState->ChunkLocalData.NumOutputPerDataSet[DataSetIdx];
 	int NumFreed           = BatchState->ChunkLocalData.NumInstancesThisChunk - BatchState->ChunkLocalData.NumOutputPerDataSet[DataSetIdx];
 				
-	//compute this chunk's MaxID
+	//compute this chunk's MaxID over the kept lanes only
 	int MaxID = -1;
-	if (NumOutputInstances > 4)
 	{
-		int NumOutput4 = (int)(((((uint32)NumOutputInstances + 3U) & ~3U) - 1) >> 2);
-		VectorRegister4i Max4 = VectorIntSet1(-1);
-		for (int i = 0; i < NumOutput4; ++i)
+		const uint8 *KeptMaskIdx = BatchState->ChunkLocalData.OutputMaskIdx[DataSetIdx];
+		int NumMaskLoops = (BatchState->ChunkLocalData.NumInstancesThisChunk + 3) >> 2;
+		for (int i = 0; i < NumMaskLoops; ++i)
 		{
-			VectorRegister4i R4 = VectorIntLoad(R1 + (uint64)((uint64)i << 2ULL));
-			Max4 = VectorIntMax(Max4, R4);
-		}
-		VectorRegister4i Last4 = VectorIntLoad(R1 + NumOutputInstances - 4);
-		Max4 = VectorIntMax(Last4, Max4);
-		int M4[4];
-		VectorIntStore(Max4, M4);
-		int m0 = M4[0] > M4[1] ? M4[0] : M4[1];
-		int m1 = M4[2] > M4[3] ? M4[2] : M4[3];
-		int m = m0 > m1 ? m0 : m1;
-		if (m > MaxID)
-		{
-			MaxID = m;
-		}
-	}
-	else
-	{
-		for (int i = 0; i < NumOutputInstances; ++i)
-		{
-			if (R1[i] > MaxID)
+			uint8 Idx = KeptMaskIdx[i];
+			for (int j = 0; j < 4; ++j)
 			{
-				MaxID = R1[i];
+				if ((Idx & (1 << j)) && R1[(i << 2) + j] > MaxID)
+				{
+					MaxID = R1[(i << 2) + j];
+				}
 			}
 		}
 	}
@@ -2149,7 +2186,7 @@ static void SetBatchPointersForCorrectChunkOffsets(FVectorVMExecContext *ExecCtx
 		for (int i = 0; i < (int)ExecCtx->VVMState->NumOutputBuffers; ++i)
 		{
 			const uint32 DataTypeStride = ExecCtx->VVMState->OutputRemapDataType[i] == 2 ? 2 : 4;
-			const uint32 OffsetBytes = BatchState->ChunkLocalData.NumOutputPerDataSet[0] * DataTypeStride;
+			const uint32 OffsetBytes = BatchState->ChunkLocalData.NumOutputPerDataSet[ExecCtx->VVMState->OutputRemapDataSetIdx[i]] * DataTypeStride;
 			BatchState->RegPtrTable[Offset + i] = BatchState->RegPtrTable[Offset + i] + OffsetBytes;
 		}
 	}
@@ -2382,7 +2419,7 @@ FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData)
 
 		check((size_t)((uint8*)VVMState->InputMapCacheSrc - StatePtr) + sizeof(uint16) * RuntimeContext.NumInputsRemapped <= VVMStateTotalNumBytes);
 
-		VVMState->NumInstancesExecCached = 0;
+		VVMState->NumInstancesExecCached = -1;
 		for (uint32 i = 0; i < RuntimeContext.NumExtFns; ++i)
 		{
 			VVMState->ExtFunctionTable[i].Function = nullptr;
