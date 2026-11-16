@@ -140,10 +140,14 @@ void FEntityStreamingStateMachine::UpdateStreamingState_GameThread(uint32 InUpda
 						InitializeCell->LoadedEntities.Add(LoadedEntity);
 					}
 
+					// Match resolved objects: stored paths are editor-world paths and never equal a PIE object's path.
+					TSet<verse::entity*> CellInnerEntities;
+					CellInnerEntities.Reserve(UncookedCell.InnerEntities.Num());
 					for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& Entity : UncookedCell.InnerEntities)
 					{
 						verse::entity* LoadedEntity = CastChecked<verse::entity>(Entity.Path.ResolveObject());
 						LoadedEntity->SetExternalPackage(nullptr);
+						CellInnerEntities.Add(LoadedEntity);
 					}
 
 					// Here we need to do two things:
@@ -167,26 +171,14 @@ void FEntityStreamingStateMachine::UpdateStreamingState_GameThread(uint32 InUpda
 							bool bBreakLinks = true;
 
 							ForEachObjectWithOuter(LoadedEntity,
-								[&UncookedCell, LoadedEntity, &LoadedEntitiesStack, &bBreakLinks](UObject* LoadedObject)
+								[&CellInnerEntities, LoadedEntity, &LoadedEntitiesStack, &bBreakLinks](UObject* LoadedObject)
 								{
 									if (verse::entity* SubEntity = Cast<verse::entity>(LoadedObject))
 									{
-										const FSoftObjectPath SubEntityPath = FSoftObjectPath(SubEntity);
-
-										bool bFound = false;
-										for (const UEntityStreamingAssetUserData::FUncookedContext::FEntity& InnerEntity : UncookedCell.InnerEntities)
+										if (CellInnerEntities.Contains(SubEntity))
 										{
-											if (InnerEntity.Path == SubEntityPath)
-											{
-												bFound = true;
-												bBreakLinks = false;
-												FEntityOwnedEntitiesAccess::Get(CastChecked<verse::entity>(SubEntity->GetOuter())).AddUnique(SubEntity);
-												break;
-											}
-										}
-
-										if (bFound)
-										{
+											bBreakLinks = false;
+											FEntityOwnedEntitiesAccess::Get(CastChecked<verse::entity>(SubEntity->GetOuter())).AddUnique(SubEntity);
 											LoadedEntitiesStack.Push(SubEntity);
 										}
 									}
