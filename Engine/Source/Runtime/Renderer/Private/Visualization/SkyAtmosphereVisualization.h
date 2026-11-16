@@ -36,6 +36,17 @@ struct FSkyAtmosphereVisualizationResponseData
 	float PreExposure = 1.0f;
 };
 
+/** FRequest::Parameters of the SkyAtmosphere.SunElevation endpoint. */
+USTRUCT()
+struct FSkyAtmosphereSunElevationParameters
+{
+	GENERATED_BODY()
+
+	/** The number of previews, from 1 to UE::Renderer::SkyAtmosphere::MaxSunElevationPreviewCount. */
+	UPROPERTY()
+	int32 PreviewCount = 8;
+};
+
 namespace UE::Renderer::SkyAtmosphere
 {
 	inline const FLazyName HemisphereEndpoint(TEXT("SkyAtmosphere.Hemisphere"));
@@ -45,11 +56,18 @@ namespace UE::Renderer::SkyAtmosphere
 	/** The output of the SkyAtmosphere.* visualization endpoints. */
 	inline const FLazyName VisualizationEndpointOutput(TEXT("Color"));
 
-	/** The sizes of the charts at scale 1. */
+	/** The sizes of the charts at scale 1. The sun elevation chart is a row of previews of this size. */
 	inline constexpr FIntPoint HemisphereChartSize(512, 512);
-	inline constexpr int32 SunElevationChartCount = 8;
-	inline constexpr FIntPoint SunElevationChartSize(128 * SunElevationChartCount, 64);
+	inline constexpr FIntPoint SunElevationPreviewSize(128, 64);
 	inline constexpr FIntPoint ExtinctionChartSize(256, 768);
+
+	/** Keeps the sun elevation chart within the maximum texture size at scale 1. */
+	inline constexpr int32 MaxSunElevationPreviewCount = 16;
+
+	inline constexpr FIntPoint GetSunElevationChartSize(int32 PreviewCount)
+	{
+		return FIntPoint(SunElevationPreviewSize.X * PreviewCount, SunElevationPreviewSize.Y);
+	}
 
 	/** The height of the ground band at the bottom of the extinction chart at scale 1, included in ExtinctionChartSize. */
 	inline constexpr int32 ExtinctionChartGroundHeight = 16;

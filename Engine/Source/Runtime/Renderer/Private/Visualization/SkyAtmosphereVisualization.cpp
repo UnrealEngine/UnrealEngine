@@ -28,12 +28,20 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 			FIntRect Extinction;
 			FIntRect ExtinctionGround;
 
-			FChartLayout(FIntPoint ViewSize, FIntPoint SunElevationSize)
+			/** As many sun previews as fit along the bottom of the view, at least one. */
+			static int32 GetSunElevationPreviewCount(int32 ViewWidth)
+			{
+				const int32 PreviewCount = FMath::FloorToInt((float(ViewWidth) - SunElevationLeft - Margin) / float(SunElevationPreviewSize.X));
+				return FMath::Clamp(PreviewCount, 1, MaxSunElevationPreviewCount);
+			}
+
+			FChartLayout(FIntPoint ViewSize, int32 SunElevationPreviewCount)
 			{
 				const float Width = float(ViewSize.X);
 				const float Height = float(ViewSize.Y);
 
-				// The sun previews keep their size along the bottom, shrunk to fit narrow views.
+				// The sun previews keep their size along the bottom, shrunk to fit views too narrow for a single one.
+				const FIntPoint SunElevationSize = GetSunElevationChartSize(SunElevationPreviewCount);
 				const float SunElevationScale = FMath::Min(1.0f, (Width - SunElevationLeft - Margin) / FMath::Max(float(SunElevationSize.X), 1.0f));
 				const FVector2f SunElevationExtent = FVector2f(SunElevationSize) * FMath::Max(SunElevationScale, 0.0f);
 				SunElevation = ToRect(FVector2f(SunElevationLeft, Height - Margin - SunElevationExtent.Y), SunElevationExtent);
@@ -113,13 +121,20 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 				{
 					// The sky charts are rendered at the requested size, so they're requested at the size they're shown. The view rects aren't
 					// prepared yet, see GetOutputRect: the unscaled view rect is the output's size, or larger for RawOutput views.
-					const FChartLayout Layout(Renderer.Views[ViewIndex].UnscaledViewRect.Size(), SunElevationChartSize);
-					const float HemisphereScale = float(FMath::Max(Layout.Hemisphere.Width(), 1)) / float(HemisphereChartSize.X);
-					const float SunElevationScale = float(FMath::Max(Layout.SunElevation.Width(), 1)) / float(SunElevationChartSize.X);
+					const FIntPoint ViewSize = Renderer.Views[ViewIndex].UnscaledViewRect.Size();
+					FChartRequests& ChartRequests = ViewRequests[ViewIndex];
+					ChartRequests.SunElevationPreviewCount = FChartLayout::GetSunElevationPreviewCount(ViewSize.X);
 
-					ViewRequests[ViewIndex].Hemisphere = AddViewRequest(Renderer, ViewIndex, HemisphereEndpoint, HemisphereScale);
-					ViewRequests[ViewIndex].SunElevation = AddViewRequest(Renderer, ViewIndex, SunElevationEndpoint, SunElevationScale);
-					ViewRequests[ViewIndex].Extinction = AddViewRequest(Renderer, ViewIndex, ExtinctionEndpoint);
+					const FChartLayout Layout(ViewSize, ChartRequests.SunElevationPreviewCount);
+					const float HemisphereScale = float(FMath::Max(Layout.Hemisphere.Width(), 1)) / float(HemisphereChartSize.X);
+					const float SunElevationScale = float(FMath::Max(Layout.SunElevation.Width(), 1)) / float(GetSunElevationChartSize(ChartRequests.SunElevationPreviewCount).X);
+
+					FSkyAtmosphereSunElevationParameters SunElevationParameters;
+					SunElevationParameters.PreviewCount = ChartRequests.SunElevationPreviewCount;
+
+					ChartRequests.Hemisphere = AddViewRequest(Renderer, ViewIndex, HemisphereEndpoint, HemisphereScale);
+					ChartRequests.SunElevation = AddViewRequest(Renderer, ViewIndex, SunElevationEndpoint, SunElevationScale, FInstancedStruct::Make(SunElevationParameters));
+					ChartRequests.Extinction = AddViewRequest(Renderer, ViewIndex, ExtinctionEndpoint);
 				}
 				return true;
 			}
@@ -155,7 +170,7 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 				RDG_EVENT_SCOPE(GraphBuilder, "SkyAtmosphereVisualization");
 
 				const FViewInfo& View = Renderer.Views[ViewIndex];
-				const FChartLayout Layout(Output.ViewRect.Size(), SunElevationChartSize);
+				const FChartLayout Layout(Output.ViewRect.Size(), ChartRequests.SunElevationPreviewCount);
 
 				// The charts are linear, the sky charts pre-exposed like scene color: the display transform maps 1 to SDR reference white.
 				auto DrawChart = [&](const FScreenPassTexture& Chart, const FIntRect& Rect)
@@ -191,6 +206,7 @@ namespace UE::Renderer::SkyAtmosphere::ViewModes
 				TSharedPtr<const Requests::FRequest> Hemisphere;
 				TSharedPtr<const Requests::FRequest> SunElevation;
 				TSharedPtr<const Requests::FRequest> Extinction;
+				int32 SunElevationPreviewCount = 1;
 			};
 
 			/** Per view. */

@@ -2536,12 +2536,13 @@ void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBu
 			"Rec.709 primaries, clamped to 0 - 65504; alpha is 1. All directions are projected into the inscribed disk, without ground\n"
 			"reflection: the zenith at the center, the horizon at 1/sqrt(2) of the radius, and the nadir at the edge; black outside the disk.\n"
 			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
-		{ SunElevationEndpoint, EVisualizationChart::SunElevation, SunElevationChartSize, INVTEXT(
+		{ SunElevationEndpoint, EVisualizationChart::SunElevation, FIntPoint::ZeroValue, INVTEXT(
 			"Previews of the sky seen from the view's altitude as the sun rises, independent of the scene's geometry.\n"
-			"Color: PF_FloatRGBA, 1024x64 at scale 1, rendered at the requested output's resolution; linear luminance times PreExposure,\n"
-			"Rec.709 primaries, clamped to 0 - 65504; alpha is 1. 8 tiles of equal width, left to right; tile i has the sun at an elevation\n"
-			"of -0.05 + (i / 8)^2 * pi / 2 radians. In a tile, x is the azimuth from facing the sun (left) to facing away from it (right),\n"
-			"and y the elevation from the zenith (top) to the horizon (bottom).\n"
+			"Parameters: FSkyAtmosphereSunElevationParameters, optional: PreviewCount, the number of previews N, 1 to 16, 8 by default.\n"
+			"Color: PF_FloatRGBA, (N * 128)x64 at scale 1, rendered at the requested output's resolution; linear luminance times\n"
+			"PreExposure, Rec.709 primaries, clamped to 0 - 65504; alpha is 1. N tiles of equal width, left to right; tile i has the sun at\n"
+			"an elevation of -0.05 + (i / N)^2 * pi / 2 radians. In a tile, x is the azimuth from facing the sun (left) to facing away from\n"
+			"it (right), and y the elevation from the zenith (top) to the horizon (bottom).\n"
 			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
 		{ ExtinctionEndpoint, EVisualizationChart::Extinction, ExtinctionChartSize, INVTEXT(
 			"Extinction of the atmosphere's media against the altitude.\n"
@@ -2551,8 +2552,9 @@ void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBu
 			"The bottom 16 rows are a brown ground band.\n"
 			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
 	};
-	static_assert(SunElevationChartCount == 8 && ExtinctionChartGroundHeight == 16 && HemisphereChartSize.X == 512 && HemisphereChartSize.Y == 512
-		&& SunElevationChartSize.X == 1024 && SunElevationChartSize.Y == 64 && ExtinctionChartSize.X == 256 && ExtinctionChartSize.Y == 768, "Update the SkyAtmosphere.* descriptions.");
+	static_assert(ExtinctionChartGroundHeight == 16 && HemisphereChartSize.X == 512 && HemisphereChartSize.Y == 512 && SunElevationPreviewSize.X == 128
+		&& SunElevationPreviewSize.Y == 64 && MaxSunElevationPreviewCount == 16 && ExtinctionChartSize.X == 256 && ExtinctionChartSize.Y == 768,
+		"Update the SkyAtmosphere.* descriptions.");
 
 	// The charts sample the LUTs that the renderer generates this frame, which it doesn't for depth prepass only renders.
 	FScene* Scene = SceneRenderer.Scene;
@@ -2566,8 +2568,10 @@ void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBu
 		FBroker& Broker = FBroker::Get(View);
 		for (const FChartEndpoint& Endpoint : ChartEndpoints)
 		{
+			const bool bSunElevation = Endpoint.Chart == EVisualizationChart::SunElevation;
 			const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
 				.EndpointName = Endpoint.Name,
+				.ParametersType = bSunElevation ? FSkyAtmosphereSunElevationParameters::StaticStruct() : nullptr,
 				.PrimaryOutput = VisualizationEndpointOutput,
 				.Description = Endpoint.Description });
 			if (Requests.IsEmpty())
@@ -2595,11 +2599,25 @@ void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBu
 			Data.ViewAltitudeKm = (View.ViewLocation * FAtmosphereSetup::CmToSkyUnit - (FVector)Atmosphere.PlanetCenterKm).Size() - Atmosphere.BottomRadiusKm;
 			Data.PreExposure = View.PreExposure;
 
-			// The sky charts ray march every pixel: each request's output is drawn at its own resolution rather than resampled from the full size chart.
-			const FScreenPassTextureViewport ChartViewport(FIntRect(FIntPoint::ZeroValue, Endpoint.Size));
-			const FRDGTextureDesc ChartDesc = FRDGTextureDesc::Create2D(Endpoint.Size, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 			for (const FRequest* Request : Requests)
 			{
+				FIntPoint ChartSize = Endpoint.Size;
+				int32 SunElevationCount = 0;
+				if (bSunElevation)
+				{
+					const FSkyAtmosphereSunElevationParameters* RequestParameters = Request->Parameters.GetPtr<FSkyAtmosphereSunElevationParameters>();
+					SunElevationCount = RequestParameters ? RequestParameters->PreviewCount : FSkyAtmosphereSunElevationParameters().PreviewCount;
+					if (SunElevationCount < 1 || SunElevationCount > MaxSunElevationPreviewCount)
+					{
+						Broker.Fail(*Request, EResultCode::BadRequest, FText::Format(NSLOCTEXT("SkyAtmosphere", "InvalidPreviewCount", "PreviewCount must be 1 to {0}."), MaxSunElevationPreviewCount));
+						continue;
+					}
+					ChartSize = GetSunElevationChartSize(SunElevationCount);
+				}
+
+				// The sky charts ray march every pixel: each request's output is drawn at its own resolution rather than resampled from the full size chart.
+				const FScreenPassTextureViewport ChartViewport(FIntRect(FIntPoint::ZeroValue, ChartSize));
+				const FRDGTextureDesc ChartDesc = FRDGTextureDesc::Create2D(ChartSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 				FOutputTextureMapping Mapping;
 				if (!Broker.MapOutputTexture(GraphBuilder, *Request, VisualizationEndpointOutput, ChartViewport, ChartDesc, Mapping))
 				{
@@ -2616,8 +2634,8 @@ void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBu
 				PassParameters->TransmittanceLutTexture = GraphBuilder.RegisterExternalTexture(SkyInfo.GetTransmittanceLutTexture());
 				PassParameters->MultiScatteredLuminanceLutTexture = GraphBuilder.RegisterExternalTexture(SkyInfo.GetMultiScatteredLuminanceLutTexture());
 				PassParameters->Chart = uint32(Endpoint.Chart);
-				PassParameters->ChartSize = FVector2f(Endpoint.Size);
-				PassParameters->SunElevationCount = float(SunElevationChartCount);
+				PassParameters->ChartSize = FVector2f(ChartSize);
+				PassParameters->SunElevationCount = float(SunElevationCount);
 				PassParameters->SvPositionToChart = Mapping.OutputToInput;
 				PassParameters->WorkingColorSpaceToRec709 = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
 
