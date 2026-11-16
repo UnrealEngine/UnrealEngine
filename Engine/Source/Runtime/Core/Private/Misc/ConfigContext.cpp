@@ -1334,13 +1334,17 @@ bool FConfigContext::GenerateDestIniFile()
 {
 	if (!bIsFixingUpAfterBinaryConfig)
 	{
+		// Reloading a branch (e.g. a force reload after a default ini was written) should keep its dynamic layers:
+		// plugin modifications, hotfixes, etc. Read the disk-based layers again and leave the string-based layers
+		// loaded. Skip the PluginOverride layer; LoadIniFileHierarchy adds that itself.
+		Branch->ReloadFileDynamicLayers(false /* bReloadProjectPluginOverride */);
+
 		// reset the file to empty
 		Branch->InMemoryFile.Cleanup();
 		Branch->CombinedStaticLayers.Cleanup();
 		Branch->SavedLayer.Empty();
 		Branch->CommandLineOverrides.Empty();
 		Branch->StaticLayers.Empty();
-		Branch->DynamicLayers.Empty();
 		Branch->FinalCombinedLayers.Empty();
 
 		// read the static files into the branch
@@ -1460,6 +1464,12 @@ bool FConfigContext::GenerateDestIniFile()
 #endif
 
 		//	Branch->CombinedStaticLayers.Cleanup();
+	}
+
+	// rebuild with the kept layers on top of the static, saved and commandline layers set up above
+	if (!bIsFixingUpAfterBinaryConfig && !Branch->DynamicLayers.IsEmpty())
+	{
+		Branch->AddDynamicLayersToHierarchy({}, nullptr, nullptr, nullptr, true /* bForceFullDynamicLayerUpdate */);
 	}
 
 	// return true if we actually read anything in

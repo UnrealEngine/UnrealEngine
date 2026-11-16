@@ -1419,6 +1419,15 @@ private:
 	void RemoveAndDeleteDynamicLayer(DynamicLayerList::TDoubleLinkedListNode* Node);
 	void DeleteAllDynamicLayers();
 
+	/**
+	 * Before the branch is rebuilt, reads the dynamic layers that came from files again from disk, keeping their order
+	 * in the list. The caller has to rebuild the combined layers afterwards.
+	 *
+	 * @param bReloadProjectPluginOverride	Whether to read the project's PluginOverride layer again; pass false to remove
+	 *										it instead, when the rebuild's LoadIniFileHierarchy will add it back itself.
+	 */
+	void ReloadFileDynamicLayers(bool bReloadProjectPluginOverride);
+
 	friend class FConfigCacheIni;
 	friend class FConfigContext;
 

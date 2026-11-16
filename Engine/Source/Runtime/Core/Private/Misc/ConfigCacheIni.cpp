@@ -3744,6 +3744,29 @@ void FConfigBranch::DeleteAllDynamicLayers()
 	DynamicLayers.Empty();
 }
 
+void FConfigBranch::ReloadFileDynamicLayers(bool bReloadProjectPluginOverride)
+{
+	DynamicLayerList::TDoubleLinkedListNode* CurrentNode = DynamicLayers.GetHead();
+	while (CurrentNode != nullptr)
+	{
+		DynamicLayerList::TDoubleLinkedListNode* NextNode = CurrentNode->GetNextNode();
+		FConfigCommandStream& Layer = *CurrentNode->GetValue();
+		// string-based layers can't be read again, so they are kept as they are
+		if (!Layer.bNeverSafeUnload)
+		{
+			// read into the existing node, to keep the layer's order among the layers with the same priority
+			Layer.Empty();
+			Layer.PerObjectConfigArrayOfStructKeys.Empty();
+			const bool bReload = bReloadProjectPluginOverride || Layer.Priority != (uint16)DynamicLayerPriority::ProjectPluginOverrides;
+			if (!bReload || !Layer.FillFileFromDisk(Layer.Filename, true /* bHandleSymbolCommands */))
+			{
+				RemoveAndDeleteDynamicLayer(CurrentNode);
+			}
+		}
+		CurrentNode = NextNode;
+	}
+}
+
 void FConfigBranch::InitFiles()
 {
 	SavedLayer.Branch = this;
@@ -4209,9 +4232,6 @@ void FConfigBranch::SafeReload()
 	LLM_SCOPE(ELLMTag::ConfigSystem);
 
 	double StartTime = FPlatformTime::Seconds();
-
-	// read dynamic layers back in from disk
-	TArray<FDynamicLayerInfo> ReloadInfos;
 	
 #if UE_THREAD_SAFETY_PROTECT_GETSTRING
 	UE::TUniqueLock FileWriteLock(InMemoryFile.SharedMutex);
@@ -4223,6 +4243,10 @@ void FConfigBranch::SafeReload()
 		return;
 	}
 	
+	// read the disk-based dynamic layers back in; they are applied after the static layers below
+	const bool bHadDynamicLayers = !DynamicLayers.IsEmpty();
+	ReloadFileDynamicLayers(true /* bReloadProjectPluginOverride */);
+
 	// read static layers back in from disk
 	// @todo make sure we only Unload from GConfig
 	FConfigContext Context = FConfigContext::ReadIntoConfigSystem(GConfig, Platform.ToString());
@@ -4230,29 +4254,11 @@ void FConfigBranch::SafeReload()
 	Context.DestIniFilename = IniPath;
 	Context.bIsSafeReloading = true;
 	Context.Load(*IniName.ToString());
-			
-	FConfigBranch::DynamicLayerList::TDoubleLinkedListNode* CurrentNode = DynamicLayers.GetHead(), * NextNode;
-	while (CurrentNode != nullptr)
-	{
-		NextNode = CurrentNode->GetNextNode();
-		
-		// any never unload layers we just leave in the stream
-		FConfigCommandStream& S = *CurrentNode->GetValue();
-		if (!S.bNeverSafeUnload)
-		{
-			ReloadInfos.Add({ S.Filename, S.Tag, S.Priority });
-			RemoveAndDeleteDynamicLayer(CurrentNode);
-		}
-		CurrentNode = NextNode;
-	}
 
-	// even if we have no ReloadInfos, we may have leftover some string-based (bNeverSafeUnload) layers in the list, and we
-	// will need to perform a full dynamic layer fixup of the final InMemoryFile in the branch - and we force a full fat 
-	// update in either case to be 100% safe
-	if (ReloadInfos.Num() > 0 || !DynamicLayers.IsEmpty())
+	// a full rebuild also removes the values of any layer whose file no longer exists
+	if (bHadDynamicLayers)
 	{
-		const bool bForceFullDynamicLayerUpdate = true;
-		AddDynamicLayersToHierarchy(ReloadInfos, nullptr, nullptr, nullptr, bForceFullDynamicLayerUpdate);
+		AddDynamicLayersToHierarchy({}, nullptr, nullptr, nullptr, true /* bForceFullDynamicLayerUpdate */);
 	}
 
 	const FString IniNameStr = IniName.ToString();
