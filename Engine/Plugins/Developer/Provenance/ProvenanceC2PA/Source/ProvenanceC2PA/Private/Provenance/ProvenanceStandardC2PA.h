@@ -37,13 +37,14 @@ public:
 		TFunctionRef<void(AssetProvenance::IActionBuilder&)> InBuild,
 		TOptional<AssetProvenance::FAIUsageDisclosure> InDisclosure,
 		TOptional<AssetProvenance::FPromptArgs> InPrompt) override;
+	virtual TUniquePtr<AssetProvenance::IDataProvenance> StartLineage(IFileHandle& InContent, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions) override;
 	virtual TArray<AssetProvenance::FFileFormat> GetFormatsSupportedForReading() const override;
 	virtual TUniquePtr<AssetProvenance::IContentFileProvenance> ReadEmbedded(IFileHandle& InContentFile, FStringView InFormat) override;
-	virtual TUniquePtr<AssetProvenance::IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat) override;
+	virtual TUniquePtr<AssetProvenance::IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions) override;
 	virtual TArray<AssetProvenance::FFileFormat> GetFormatsSupportedForEmbedding() const override;
 	virtual AssetProvenance::FSidecarFileInfo GetSidecarInfo() const override;
 	virtual TUniquePtr<AssetProvenance::IContentFileProvenance> ReadSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat) override;
-	virtual TUniquePtr<AssetProvenance::IDataProvenance> ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat) override;
+	virtual TUniquePtr<AssetProvenance::IDataProvenance> ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions) override;
 	virtual TUniquePtr<AssetProvenance::IDataProvenance> LoadProvenanceData(FArchive& InProvenanceArchive) override;
 	//~ End IProvenanceStandard Interface
 

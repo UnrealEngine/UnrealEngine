@@ -40,6 +40,8 @@ public:
 	virtual bool AddPlacedAction(TFunctionRef<void(IActionBuilder&)> InBuild, EPlacedSourceType InSourceType) override;
 	virtual bool AddEditByHuman(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild, EHumanEditType InEditType) override;
 	virtual bool AddEditByAI(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild, EGenerativeEditType InEditType, TOptional<FAIUsageDisclosure> InDisclosure = {}, TOptional<FPromptArgs> InPrompt = {}) override;
+	virtual bool AddConvertedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild) override;
+	virtual bool AddTranscodedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild) override;
 	virtual EUpdateAssetInfoResult UpdateUnrealAssetInfo(const FUnrealAssetInfo& InAssetInfo, EUpdateAssetInfoFlags InFlags = EUpdateAssetInfoFlags::Default) override;
 	virtual bool SetThumbnail(FMemoryView InImage, FStringView InMimeType) override;
 	//~ End IManifestBuilder Interface

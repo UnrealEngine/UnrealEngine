@@ -53,6 +53,9 @@ enum class EProvenanceC2PA_RecordedActionType : uint8
 	 */
 	EngineVersionChanged,
 
+	/** The content was decoded and encoded again, without anyone changing what it shows. */
+	Transcoded,
+
 	Count UMETA(Hidden)
 };
 

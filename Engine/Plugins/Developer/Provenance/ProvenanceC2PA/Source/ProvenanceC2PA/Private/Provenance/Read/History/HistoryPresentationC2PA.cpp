@@ -11,7 +11,7 @@ namespace UE::ProvenanceC2PA::HistoryPresentationDetail
 /** @return What a reader calls the kind of action InType records. */
 static AssetProvenance::EProvenanceActionType ToActionType(ERecordedActionType InType)
 {
-	static_assert(static_cast<int32>(ERecordedActionType::Count) == 8,
+	static_assert(static_cast<int32>(ERecordedActionType::Count) == 9,
 		"ERecordedActionType gained a value; say what a reader calls it below.");
 
 	switch (InType)
@@ -37,6 +37,9 @@ static AssetProvenance::EProvenanceActionType ToActionType(ERecordedActionType I
 
 	case ERecordedActionType::EngineVersionChanged:
 		return AssetProvenance::EProvenanceActionType::EngineVersionChanged;
+
+	case ERecordedActionType::Transcoded:
+		return AssetProvenance::EProvenanceActionType::Transcoded;
 
 	default:
 		checkNoEntry();

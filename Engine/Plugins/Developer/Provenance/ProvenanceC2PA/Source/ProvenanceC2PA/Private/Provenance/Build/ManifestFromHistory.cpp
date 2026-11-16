@@ -77,7 +77,7 @@ static bool IsCreation(ERecordedActionType InType)
  */
 static TMap<FString, EIngredientRelationshipC2PA> CollectNamedIngredients(const FManifestHistory& InHistory)
 {
-	static_assert(static_cast<int32>(ERecordedActionType::Count) == 8,
+	static_assert(static_cast<int32>(ERecordedActionType::Count) == 9,
 		"ERecordedActionType gained a value; say whether it names ingredients below.");
 
 	TMap<FString, EIngredientRelationshipC2PA> Named;
@@ -646,8 +646,10 @@ static bool AddRecordedAction(
 	const FEngineIdentitySettings& InEngineIdentity
 	)
 {
-	static_assert(static_cast<int32>(ERecordedActionType::Count) == 8,
+	static_assert(static_cast<int32>(ERecordedActionType::Count) == 9,
 		"ERecordedActionType gained a value; give it a way to reach a manifest below.");
+
+	const BuiltInActions::FBuiltInActionArgs SensitiveOnly{ .SensitiveDataLabels = InPublished.SensitiveDataLabels };
 
 	switch (InType)
 	{
@@ -656,9 +658,10 @@ static bool AddRecordedAction(
 	case ERecordedActionType::Placed: return AddPlacement(InBuilder, InDetails, InPublished);
 	case ERecordedActionType::EditedByHuman: return AddEditByHuman(InBuilder, InDetails, InPublished);
 	case ERecordedActionType::EditedByAI: return AddEditByAI(InBuilder, InActionIndex, InDetails, InPublished);
-	case ERecordedActionType::Converted: return BuiltInActions::AddConvertedAction(InBuilder);
+	case ERecordedActionType::Converted: return BuiltInActions::AddConvertedAction(InBuilder, InPublished.Common, SensitiveOnly);
 	case ERecordedActionType::AssetPathChanged: return AddAssetPathChange(InBuilder, InDetails);
 	case ERecordedActionType::EngineVersionChanged: return AddEngineVersionChange(InBuilder, InDetails, InEngineIdentity);
+	case ERecordedActionType::Transcoded: return BuiltInActions::AddTranscodedAction(InBuilder, InPublished.Common, SensitiveOnly);
 	default: checkNoEntry(); return false;
 	}
 }

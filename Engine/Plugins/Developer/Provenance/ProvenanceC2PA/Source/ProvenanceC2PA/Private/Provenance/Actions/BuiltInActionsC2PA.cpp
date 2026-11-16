@@ -15,6 +15,9 @@
 
 namespace UE::ProvenanceC2PA::BuiltInActionsDetail
 {
+/** Signed, so plain text rather than localized: the manifest reads the same in every editor language. */
+constexpr TCHAR ExportConversionDescription[] = TEXT("Converted from Unreal Engine's internal representation to the exported file format.");
+
 static FString SerializeAction(const TSharedRef<FJsonObject>& InAction)
 {
 	FString ActionJson;
@@ -103,14 +106,37 @@ bool AddEditedAction(
 	return BuiltInActionsDetail::AddAction(InBuilder, Content, InActionData, TEXT("that the asset was edited"));
 }
 
-bool AddConvertedAction(C2paFFI::FC2paBuilder& InBuilder)
+bool AddConvertedAction(C2paFFI::FC2paBuilder& InBuilder, const FRecordedActionData& InActionData, const FBuiltInActionArgs& InArgs)
 {
-	// Nothing accompanies the action: the manifest's own format field already names what the asset became, and a format
-	// change is neither generative nor authorship, so there is nothing to state about how it was performed.
-	const ActionMetaData::FActionContent Content{ .ActionName = Keys::Standard::Actions::ConvertedActionName };
-	const FRecordedActionData ActionData;
+	// No source type: the manifest's own format field already names what the asset became, and a format change is neither
+	// generative nor authorship, so there is nothing to state about how it was performed.
+	const ActionMetaData::FActionContent Content
+	{
+		.ActionName = Keys::Standard::Actions::ConvertedActionName,
+		.SensitiveDataLabels = InArgs.SensitiveDataLabels
+	};
 
-	return BuiltInActionsDetail::AddAction(InBuilder, Content, ActionData, TEXT("that the asset was converted to another format"));
+	return BuiltInActionsDetail::AddAction(InBuilder, Content, InActionData, TEXT("that the asset was converted to another format"));
+}
+
+bool AddExportConversionAction(C2paFFI::FC2paBuilder& InBuilder)
+{
+	FRecordedActionData ActionData;
+	ActionData.Description = BuiltInActionsDetail::ExportConversionDescription;
+	ActionData.TimeUtc = FDateTime::UtcNow();
+	return AddConvertedAction(InBuilder, ActionData);
+}
+
+bool AddTranscodedAction(C2paFFI::FC2paBuilder& InBuilder, const FRecordedActionData& InActionData, const FBuiltInActionArgs& InArgs)
+{
+	// No source type, for the same reason as a conversion: re-encoding says nothing about how any work was performed.
+	const ActionMetaData::FActionContent Content
+	{
+		.ActionName = Keys::Standard::Actions::TranscodedActionName,
+		.SensitiveDataLabels = InArgs.SensitiveDataLabels
+	};
+
+	return BuiltInActionsDetail::AddAction(InBuilder, Content, InActionData, TEXT("that the asset was encoded again"));
 }
 
 bool AddPlacedAction(

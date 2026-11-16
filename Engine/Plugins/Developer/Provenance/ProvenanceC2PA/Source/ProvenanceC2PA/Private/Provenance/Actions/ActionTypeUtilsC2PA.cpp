@@ -12,7 +12,7 @@ namespace UE::ProvenanceC2PA::ActionTypeUtils
 {
 AssetProvenance::EProvenanceActionType FromActionName(FStringView InActionName)
 {
-	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 8,
+	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 9,
 		"EProvenanceActionType gained a value; give it a name to match against below, or leave it deliberately unmatched.");
 
 	// Compared case sensitively and explicitly so, because FStringView's operator== is not: it compares ignoring case,
@@ -41,6 +41,10 @@ AssetProvenance::EProvenanceActionType FromActionName(FStringView InActionName)
 	if (NamesAction(Keys::Standard::Actions::ConvertedActionName))
 	{
 		return AssetProvenance::EProvenanceActionType::Converted;
+	}
+	if (NamesAction(Keys::Standard::Actions::TranscodedActionName))
+	{
+		return AssetProvenance::EProvenanceActionType::Transcoded;
 	}
 	if (NamesAction(Keys::Unreal::Actions::AssetPathChangedActionName))
 	{

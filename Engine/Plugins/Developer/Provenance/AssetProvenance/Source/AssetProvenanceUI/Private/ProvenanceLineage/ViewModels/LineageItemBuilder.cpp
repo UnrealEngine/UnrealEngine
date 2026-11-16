@@ -60,7 +60,7 @@ static FText MakeActionTooltip(AssetProvenance::EProvenanceActionType InActionTy
 {
 	using namespace AssetProvenance;
 
-	static_assert(static_cast<int32>(EProvenanceActionType::Count) == 8, "Explain the new action type.");
+	static_assert(static_cast<int32>(EProvenanceActionType::Count) == 9, "Explain the new action type.");
 	switch (InActionType)
 	{
 	case EProvenanceActionType::Created:
@@ -73,6 +73,8 @@ static FText MakeActionTooltip(AssetProvenance::EProvenanceActionType InActionTy
 		return LOCTEXT("EditedTooltip", "The content was edited.");
 	case EProvenanceActionType::Converted:
 		return LOCTEXT("ConvertedTooltip", "The content was carried into a different file format.");
+	case EProvenanceActionType::Transcoded:
+		return LOCTEXT("TranscodedTooltip", "The content was encoded again without changing what it shows.");
 	case EProvenanceActionType::AssetPathChanged:
 	case EProvenanceActionType::EngineVersionChanged:
 		return FText::GetEmpty();
@@ -308,7 +310,7 @@ static TOptional<FLineageActionItem> TryMakeActionItemOfType(
 {
 	using namespace AssetProvenance;
 
-	static_assert(static_cast<int32>(EProvenanceActionType::Count) == 8, "Decide how the lineage displays the new action type.");
+	static_assert(static_cast<int32>(EProvenanceActionType::Count) == 9, "Decide how the lineage displays the new action type.");
 	switch (InActionType)
 	{
 	case EProvenanceActionType::Created:
@@ -321,6 +323,8 @@ static TOptional<FLineageActionItem> TryMakeActionItemOfType(
 		return MakeEditedItem(InUnreal, InGeneric, InActionIndex, InDescription);
 	case EProvenanceActionType::Converted:
 		return MakeDescribedItem(LOCTEXT("Converted", "Converted"), InDescription);
+	case EProvenanceActionType::Transcoded:
+		return MakeDescribedItem(LOCTEXT("Transcoded", "Transcoded"), InDescription);
 	case EProvenanceActionType::AssetPathChanged:
 	case EProvenanceActionType::EngineVersionChanged:
 		return {};

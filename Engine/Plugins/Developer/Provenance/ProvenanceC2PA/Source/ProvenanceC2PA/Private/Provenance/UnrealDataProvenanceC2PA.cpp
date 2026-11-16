@@ -504,7 +504,7 @@ static FSignAttemptResult TrySignAndStoreWithRetry(
 
 		// Before the placeholder, which fixes the manifest's size.
 		const bool bAddConvertedAction = EnumHasAnyFlags(InOptions.Flags, AssetProvenance::ESignAndEmbedCustomFlags::AddConvertedAction);
-		if (bAddConvertedAction && !BuiltInActions::AddConvertedAction(*Builder))
+		if (bAddConvertedAction && !BuiltInActions::AddExportConversionAction(*Builder))
 		{
 			return FSignAttemptResult{ .Result = ETrySignResult::Failed };
 		}
@@ -667,7 +667,7 @@ bool FUnrealDataProvenanceC2PA::HasUnsignedChanges() const
 	// An engine upgrade is left out for the same reason. It is recorded, and the next manifest states it, but nothing
 	// about the asset changed - counting it would have a whole project demand a signature after a sync, and refuse to
 	// hand any of its assets over as an ingredient until it got one.
-	static_assert(static_cast<int32>(ERecordedActionType::Count) == 8,
+	static_assert(static_cast<int32>(ERecordedActionType::Count) == 9,
 		"ERecordedActionType gained a value; say whether recording it means the asset has changed.");
 
 	return AssetData.History.Actions.ContainsByPredicate([](const FRecordedAction& InAction)
@@ -740,7 +740,7 @@ TValueOrError<void, AssetProvenance::FSignAndEmbedError> FUnrealDataProvenanceC2
 	// describes the asset as Unreal holds it, and only now is it being written out as something else. A manifest that
 	// left this out would read as saying the exported bytes are the imported ones, so a failure fails the export.
 	const bool bAddConvertedAction = EnumHasAnyFlags(InOptions.Flags, AssetProvenance::ESignManifestFlags::AddConvertedAction);
-	if (bAddConvertedAction && !BuiltInActions::AddConvertedAction(*Builder))
+	if (bAddConvertedAction && !BuiltInActions::AddExportConversionAction(*Builder))
 	{
 		return SignAndEmbedDetail::MakeFailure<void>(AssetProvenance::ESignAndEmbedErrorCode::GenericError);
 	}
@@ -833,7 +833,7 @@ TValueOrError<void, AssetProvenance::FSignToSidecarError> FUnrealDataProvenanceC
 	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Builder); };
 
 	const bool bAddConvertedAction = EnumHasAnyFlags(InOptions.Flags, ESignManifestFlags::AddConvertedAction);
-	if (bAddConvertedAction && !BuiltInActions::AddConvertedAction(*Builder))
+	if (bAddConvertedAction && !BuiltInActions::AddExportConversionAction(*Builder))
 	{
 		return SignToSidecarDetail::MakeFailure(ESignToSidecarErrorCode::GenericError);
 	}

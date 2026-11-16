@@ -30,6 +30,9 @@ enum class EProvenanceActionType : uint8
 	/** The content was carried into a different file format. */
 	Converted,
 
+	/** The content was decoded and encoded again, without anyone changing what it shows. */
+	Transcoded,
+
 	/**
 	 * The asset's object path is no longer the one the manifest recorded.
 	 *

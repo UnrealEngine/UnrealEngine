@@ -97,9 +97,34 @@ bool AddEditedAction(
  * carrying nothing but conversions would otherwise be read as saying. States nothing about how the work was performed
  * either: a format change is neither generative nor authorship.
  *
+ * @param InActionData What the caller recorded about the conversion. Empty for the conversions signing adds on its own.
+ * @param InArgs Only its SensitiveDataLabels apply: a conversion names no ingredients and discloses no model.
  * @return Whether the action was recorded. The reason for a failure is already logged.
  */
-bool AddConvertedAction(C2paFFI::FC2paBuilder& InBuilder);
+bool AddConvertedAction(C2paFFI::FC2paBuilder& InBuilder, const FRecordedActionData& InActionData = {}, const FBuiltInActionArgs& InArgs = {});
+
+/**
+ * Records the conversion signing adds on request: the asset written out of Unreal's own representation into the signed
+ * file's format, described as such.
+ *
+ * @return Whether the action was recorded. The reason for a failure is already logged.
+ */
+bool AddExportConversionAction(C2paFFI::FC2paBuilder& InBuilder);
+
+/**
+ * Records that the content the asset InBuilder is building holds was decoded and encoded again, with no editorial change.
+ *
+ * c2pa.transcoded is the more specific sibling of c2pa.converted: it states that the content was re-encoded rather than
+ * only that its format differs. Together with a single parentOf ingredient, a manifest whose actions are only this one
+ * reads as a rendition derived directly from that parent (section 18.15.9).
+ *
+ * States nothing about how the work was performed: re-encoding is neither generative nor authorship.
+ *
+ * @param InActionData What the caller recorded about the re-encoding.
+ * @param InArgs Only its SensitiveDataLabels apply: re-encoding names no ingredients and discloses no model.
+ * @return Whether the action was recorded. The reason for a failure is already logged.
+ */
+bool AddTranscodedAction(C2paFFI::FC2paBuilder& InBuilder, const FRecordedActionData& InActionData, const FBuiltInActionArgs& InArgs = {});
 
 /**
  * Records that the ingredients InArgs.IngredientIds names were placed into the asset InBuilder is building.

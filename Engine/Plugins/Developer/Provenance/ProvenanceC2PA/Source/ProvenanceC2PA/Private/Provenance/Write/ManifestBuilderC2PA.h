@@ -41,6 +41,8 @@ public:
 	virtual bool AddPlacedAction(TFunctionRef<void(AssetProvenance::IActionBuilder&)> InBuild, AssetProvenance::EPlacedSourceType InSourceType) override;
 	virtual bool AddEditByHuman(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild, AssetProvenance::EHumanEditType InEditType) override;
 	virtual bool AddEditByAI(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild, AssetProvenance::EGenerativeEditType InEditType, TOptional<AssetProvenance::FAIUsageDisclosure> InDisclosure, TOptional<AssetProvenance::FPromptArgs> InPrompt) override;
+	virtual bool AddConvertedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild) override;
+	virtual bool AddTranscodedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild) override;
 	virtual AssetProvenance::EUpdateAssetInfoResult UpdateUnrealAssetInfo(const AssetProvenance::FUnrealAssetInfo& InAssetInfo, AssetProvenance::EUpdateAssetInfoFlags InFlags) override;
 	virtual bool SetThumbnail(FMemoryView InImage, FStringView InMimeType) override;
 	//~ End IManifestBuilder Interface

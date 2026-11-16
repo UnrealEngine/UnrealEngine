@@ -10,6 +10,7 @@
 #include "Provenance/Data/Generic/AI/Prompt.h"
 #include "Provenance/Data/Generic/AI/PromptArgs.h"
 #include "Provenance/Data/Generic/SourceTypes/ECreationSourceType.h"
+#include "Provenance/Data/Options/ImportOptions.h"
 #include "Provenance/Interface/IContentFileProvenance.h"
 #include "Provenance/Interface/IDataProvenance.h"
 #include "Templates/Function.h"
@@ -93,6 +94,21 @@ public:
 		return CreateNewByAI(InBuild, MoveTemp(InDisclosure), Args);
 	}
 
+	/**
+	 * Starts provenance data for content that carries none, such as a file without embedded provenance data or an image
+	 * pasted from the clipboard.
+	 *
+	 * The content becomes the version the asset continues, so the history begins by recording that it was opened. Unless
+	 * InOptions skips it, the history also records that the content changed format.
+	 *
+	 * @param InContent The content. Read in full and from the start.
+	 * @param InFormat MIME type or file extension of InContent, e.g. "image/png" or "png". Must not be empty. Formats the
+	 * standard cannot read provenance data from are accepted.
+	 * @return Object used to interact with the provenance data, or null if InContent carries provenance data
+	 * (@see ImportEmbedded) or could not be recorded, with the reason already logged.
+	 */
+	virtual TUniquePtr<IDataProvenance> StartLineage(IFileHandle& InContent, FStringView InFormat, const FImportOptions& InOptions = {}) = 0;
+
 	/** @return The formats ReadEmbedded and ImportEmbedded can find embedded provenance data in. */
 	virtual TArray<FFileFormat> GetFormatsSupportedForReading() const = 0;
 
@@ -122,15 +138,16 @@ public:
 	 * The intention is that this function is used when importing data into Unreal and to save the archive alongside the .uasset.
 	 * When the user makes edits, those edits can be appended to the intermediate data and can later be exported again.
 	 *
-	 * Importing is a change of its own, so what comes back begins a version with the file as its parent and records that
-	 * the content changed format. @see ReadEmbedded, which is the one to call to find out what a file says.
+	 * Importing is a change of its own, so what comes back begins a version with the file as its parent and, unless
+	 * InOptions skips it, records that the content changed format. @see ReadEmbedded, which is the one to call to find out
+	 * what a file says.
 	 *
 	 * @param InContentFile A file that may have embedded provenance data. Implementations read it from its current position.
 	 * @param InFormat MIME type or file extension of InContentFile, e.g. "image/png" or "png". May be empty to ask the standard to
 	 * detect it from the content, which not every part of a standard's import is guaranteed to manage.
 	 * @return Object used to interact with the provenance data, or null if the file carries none this standard understands.
 	 */
-	virtual TUniquePtr<IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat) = 0;
+	virtual TUniquePtr<IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat, const FImportOptions& InOptions = {}) = 0;
 
 	/** @return The formats IDataProvenance::SignAndEmbedTo can embed provenance data into. */
 	virtual TArray<FFileFormat> GetFormatsSupportedForEmbedding() const = 0;
@@ -163,7 +180,9 @@ public:
 	 * @return Object used to interact with the provenance data, or null if the sidecar could not be read or does not
 	 * bind to InContentFile.
 	 */
-	virtual TUniquePtr<IDataProvenance> ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat) = 0;
+	virtual TUniquePtr<IDataProvenance> ImportSidecar(
+		IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat, const FImportOptions& InOptions = {}
+		) = 0;
 
 	/**
 	 * Loads data that was saved out through IDataProvenance::Save in the past. 

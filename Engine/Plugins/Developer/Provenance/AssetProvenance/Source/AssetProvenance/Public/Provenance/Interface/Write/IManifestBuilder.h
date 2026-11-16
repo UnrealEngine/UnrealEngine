@@ -93,6 +93,38 @@ public:
 	}
 
 	/**
+	 * Records that the content now exists in another format, without saying how it was rewritten.
+	 *
+	 * The general way to record a format change, and what importing records unless told otherwise. Every transcode is
+	 * also a conversion, so this is always correct where AddTranscodedAction would be: use it when unsure. Use
+	 * AddTranscodedAction to be more precise when the content is known to have been decoded and encoded again.
+	 *
+	 * Not an edit: it claims nothing about what the content shows. Names no ingredients.
+	 *
+	 * Example: an FBX file is imported as a static mesh asset.
+	 *
+	 * @param InBuild Describes the change. Saying nothing records that the format changed and nothing further.
+	 * @return Whether the action was recorded. The reason for a failure is already logged.
+	 */
+	virtual bool AddConvertedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild) = 0;
+
+	/**
+	 * Records that the content was decoded and encoded again, possibly in another encoding or at another resolution,
+	 * without anyone changing what it shows.
+	 *
+	 * A more precise AddConvertedAction: every transcode is a conversion, but not every conversion is a transcode. When
+	 * unsure whether the content was re-encoded, use AddConvertedAction instead.
+	 *
+	 * Not an edit: it claims nothing about what the content shows. Names no ingredients.
+	 *
+	 * Example: a PNG file is decoded to pixels and saved again as a JPEG.
+	 *
+	 * @param InBuild Describes the change. Saying nothing records that the content was encoded again and nothing further.
+	 * @return Whether the action was recorded. The reason for a failure is already logged.
+	 */
+	virtual bool AddTranscodedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild) = 0;
+
+	/**
 	 * Brings what the manifest says the asset is in line with what it actually is, e.g. after a rename, so a reader
 	 * holding the manifest can say what produced it. Reconciles rather than sets: it works out for itself whether the
 	 * value is news. When it is, and TrackPathChangeAsAction is set, an action is recorded too - since a changed path

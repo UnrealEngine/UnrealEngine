@@ -25,13 +25,14 @@ public:
 	//~ Begin IProvenanceStandard Interface
 	virtual TUniquePtr<IDataProvenance> CreateNew(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild, ECreationSourceType InSourceType) override;
 	virtual TUniquePtr<IDataProvenance> CreateNewByAI(TFunctionRef<void(IActionBuilder&)> InBuild, TOptional<FAIUsageDisclosure> InDisclosure, TOptional<FPromptArgs> InPrompt) override;
+	virtual TUniquePtr<IDataProvenance> StartLineage(IFileHandle& InContent, FStringView InFormat, const FImportOptions& InOptions) override;
 	virtual TArray<FFileFormat> GetFormatsSupportedForReading() const override;
 	virtual TUniquePtr<IContentFileProvenance> ReadEmbedded(IFileHandle& InContentFile, FStringView InFormat) override;
-	virtual TUniquePtr<IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat) override;
+	virtual TUniquePtr<IDataProvenance> ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat, const FImportOptions& InOptions) override;
 	virtual TArray<FFileFormat> GetFormatsSupportedForEmbedding() const override;
 	virtual FSidecarFileInfo GetSidecarInfo() const override;
 	virtual TUniquePtr<IContentFileProvenance> ReadSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat) override;
-	virtual TUniquePtr<IDataProvenance> ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat) override;
+	virtual TUniquePtr<IDataProvenance> ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat, const FImportOptions& InOptions) override;
 	virtual TUniquePtr<IDataProvenance> LoadProvenanceData(FArchive& InProvenanceArchive) override;
 	//~ End IProvenanceStandard Interface
 

@@ -42,6 +42,34 @@ static void InvalidateCapturesTakenBeforeThisAction(TSharedPtr<bool>& InOutCaptu
 		InOutCaptureFreshnessFlag.Reset();
 	}
 }
+
+/**
+ * Records a change of format of the kind InType names. Shared by conversions and re-encodings, which differ only in what
+ * they claim.
+ *
+ * @return Whether the action was recorded. The reason for a failure is already logged.
+ */
+static bool RecordFormatChange(
+	FAssetDataC2PA& InOutAssetData,
+	TSharedPtr<bool>& InOutCaptureFreshnessFlag,
+	ERecordedActionType InType,
+	TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild
+	)
+{
+	AssetProvenance::FActionMetaDataBuilder Builder;
+	InBuild(Builder);
+
+	// Before anything is recorded, so that a callback naming something a manifest cannot carry leaves the history exactly
+	// as it was rather than holding an action nobody can build.
+	if (!HistoryRecordUtils::CanRecordActionData(Builder.Data))
+	{
+		return false;
+	}
+
+	HistoryRecordUtils::AppendAction(InOutAssetData.History, InType, Builder.Data, Builder.SensitiveCustomDataIds, FInstancedStruct());
+	InvalidateCapturesTakenBeforeThisAction(InOutCaptureFreshnessFlag);
+	return true;
+}
 }
 
 namespace UE::ProvenanceC2PA
@@ -166,6 +194,16 @@ bool FManifestBuilderC2PA::AddEditByAI(
 	ManifestBuilderDetail::InvalidateCapturesTakenBeforeThisAction(CaptureFreshnessFlag);
 
 	return true;
+}
+
+bool FManifestBuilderC2PA::AddConvertedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
+{
+	return ManifestBuilderDetail::RecordFormatChange(AssetData, CaptureFreshnessFlag, ERecordedActionType::Converted, InBuild);
+}
+
+bool FManifestBuilderC2PA::AddTranscodedAction(TFunctionRef<void(AssetProvenance::IActionMetaDataBuilder&)> InBuild)
+{
+	return ManifestBuilderDetail::RecordFormatChange(AssetData, CaptureFreshnessFlag, ERecordedActionType::Transcoded, InBuild);
 }
 
 AssetProvenance::EUpdateAssetInfoResult FManifestBuilderC2PA::UpdateUnrealAssetInfo(const AssetProvenance::FUnrealAssetInfo& InAssetInfo, AssetProvenance::EUpdateAssetInfoFlags InFlags)

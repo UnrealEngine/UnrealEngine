@@ -45,6 +45,12 @@ TUniquePtr<IDataProvenance> FProxyProvenanceStandard::CreateNewByAI(
 	return ProxyProvenanceStandardDetail::Wrap(MoveTemp(Created), StandardIdentifier, Workflow);
 }
 
+TUniquePtr<IDataProvenance> FProxyProvenanceStandard::StartLineage(IFileHandle& InContent, FStringView InFormat, const FImportOptions& InOptions)
+{
+	TUniquePtr<IDataProvenance> Started = Inner->StartLineage(InContent, InFormat, InOptions);
+	return ProxyProvenanceStandardDetail::Wrap(MoveTemp(Started), StandardIdentifier, Workflow);
+}
+
 TArray<FFileFormat> FProxyProvenanceStandard::GetFormatsSupportedForReading() const
 {
 	return Inner->GetFormatsSupportedForReading();
@@ -55,9 +61,11 @@ TUniquePtr<IContentFileProvenance> FProxyProvenanceStandard::ReadEmbedded(IFileH
 	return Inner->ReadEmbedded(InContentFile, InFormat);
 }
 
-TUniquePtr<IDataProvenance> FProxyProvenanceStandard::ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat)
+TUniquePtr<IDataProvenance> FProxyProvenanceStandard::ImportEmbedded(
+	IFileHandle& InContentFile, FStringView InFormat, const FImportOptions& InOptions
+	)
 {
-	TUniquePtr<IDataProvenance> Imported = Inner->ImportEmbedded(InContentFile, InFormat);
+	TUniquePtr<IDataProvenance> Imported = Inner->ImportEmbedded(InContentFile, InFormat, InOptions);
 	return ProxyProvenanceStandardDetail::Wrap(MoveTemp(Imported), StandardIdentifier, Workflow);
 }
 
@@ -76,9 +84,11 @@ TUniquePtr<IContentFileProvenance> FProxyProvenanceStandard::ReadSidecar(IFileHa
 	return Inner->ReadSidecar(InContentFile, InSidecarFile, InFormat);
 }
 
-TUniquePtr<IDataProvenance> FProxyProvenanceStandard::ImportSidecar(IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat)
+TUniquePtr<IDataProvenance> FProxyProvenanceStandard::ImportSidecar(
+	IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat, const FImportOptions& InOptions
+	)
 {
-	TUniquePtr<IDataProvenance> Imported = Inner->ImportSidecar(InContentFile, InSidecarFile, InFormat);
+	TUniquePtr<IDataProvenance> Imported = Inner->ImportSidecar(InContentFile, InSidecarFile, InFormat, InOptions);
 	return ProxyProvenanceStandardDetail::Wrap(MoveTemp(Imported), StandardIdentifier, Workflow);
 }
 

@@ -1293,7 +1293,7 @@ static void LogRecordedAssetInfo(const UObject& InAsset, const AssetProvenance::
 
 static const TCHAR* GetActionTypeName(AssetProvenance::EProvenanceActionType InActionType)
 {
-	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 8, "EProvenanceActionType gained a value; name it below.");
+	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 9, "EProvenanceActionType gained a value; name it below.");
 	switch (InActionType)
 	{
 	case AssetProvenance::EProvenanceActionType::Created: return TEXT("Created");
@@ -1301,6 +1301,7 @@ static const TCHAR* GetActionTypeName(AssetProvenance::EProvenanceActionType InA
 	case AssetProvenance::EProvenanceActionType::Placed: return TEXT("Placed");
 	case AssetProvenance::EProvenanceActionType::Edited: return TEXT("Edited");
 	case AssetProvenance::EProvenanceActionType::Converted: return TEXT("Converted");
+	case AssetProvenance::EProvenanceActionType::Transcoded: return TEXT("Transcoded");
 	case AssetProvenance::EProvenanceActionType::AssetPathChanged: return TEXT("AssetPathChanged");
 	case AssetProvenance::EProvenanceActionType::EngineVersionChanged: return TEXT("EngineVersionChanged");
 	case AssetProvenance::EProvenanceActionType::Unknown: return TEXT("Unknown");
@@ -1689,7 +1690,7 @@ static FActionLogLines DescribePlacement(const AssetProvenance::FPlacementAction
  */
 static FActionLogLines DescribeUnrealAction(const AssetProvenance::IUnrealManifestReader& InReader, int32 InIndex, ELogDetail InDetail)
 {
-	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 8,
+	static_assert(static_cast<int32>(AssetProvenance::EProvenanceActionType::Count) == 9,
 		"EProvenanceActionType gained a value; decide whether it has an accessor of its own below.");
 
 	switch (InReader.GetActionType(InIndex))
@@ -1733,6 +1734,7 @@ static FActionLogLines DescribeUnrealAction(const AssetProvenance::IUnrealManife
 	}
 	case AssetProvenance::EProvenanceActionType::Opened: [[fallthrough]];
 	case AssetProvenance::EProvenanceActionType::Converted: [[fallthrough]];
+	case AssetProvenance::EProvenanceActionType::Transcoded: [[fallthrough]];
 	case AssetProvenance::EProvenanceActionType::AssetPathChanged: [[fallthrough]];
 	case AssetProvenance::EProvenanceActionType::EngineVersionChanged: [[fallthrough]];
 	case AssetProvenance::EProvenanceActionType::Unknown:

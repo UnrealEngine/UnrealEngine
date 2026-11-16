@@ -66,6 +66,32 @@ bool FChangeTrackingManifestBuilder::AddEditByAI(
 	return bRecorded;
 }
 
+bool FChangeTrackingManifestBuilder::AddConvertedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild)
+{
+	IManifestBuilder* const InnerBuilder = ChangeTrackingManifestBuilderDetail::GetOrLogGone(Inner);
+	if (!InnerBuilder)
+	{
+		return false;
+	}
+
+	const bool bRecorded = InnerBuilder->AddConvertedAction(InBuild);
+	bHasChanges |= bRecorded;
+	return bRecorded;
+}
+
+bool FChangeTrackingManifestBuilder::AddTranscodedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild)
+{
+	IManifestBuilder* const InnerBuilder = ChangeTrackingManifestBuilderDetail::GetOrLogGone(Inner);
+	if (!InnerBuilder)
+	{
+		return false;
+	}
+
+	const bool bRecorded = InnerBuilder->AddTranscodedAction(InBuild);
+	bHasChanges |= bRecorded;
+	return bRecorded;
+}
+
 EUpdateAssetInfoResult FChangeTrackingManifestBuilder::UpdateUnrealAssetInfo(
 	const FUnrealAssetInfo& InAssetInfo,
 	EUpdateAssetInfoFlags InFlags)

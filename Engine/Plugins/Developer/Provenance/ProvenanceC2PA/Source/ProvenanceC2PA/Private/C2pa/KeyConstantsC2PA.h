@@ -25,6 +25,7 @@ namespace Standard
 		constexpr const TCHAR* PlacedActionName = TEXT("c2pa.placed");
 		constexpr const TCHAR* EditedActionName = TEXT("c2pa.edited");
 		constexpr const TCHAR* ConvertedActionName = TEXT("c2pa.converted");
+		constexpr const TCHAR* TranscodedActionName = TEXT("c2pa.transcoded");
 	}
 
 	/** Assertion labels and vocabulary terms the specification defines. */

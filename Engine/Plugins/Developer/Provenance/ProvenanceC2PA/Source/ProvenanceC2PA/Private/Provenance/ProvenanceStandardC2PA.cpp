@@ -152,9 +152,17 @@ static TOptional<FString> ReadDetailedJson(C2paFFI::C2paContext& InContext, IFil
 	return FString(UTF8_TO_TCHAR(ManifestJson));
 }
 
-/** Records that importing changed the content's format. Shared by importing from an embedded manifest and from a sidecar. */
-static void RecordImportConversion(FAssetDataC2PA& InOutAssetData)
+/**
+ * Records that importing changed the content's format, unless InOptions leaves that to the caller. Shared by every way of
+ * starting a history from a content file.
+ */
+static void RecordImportConversion(FAssetDataC2PA& InOutAssetData, const AssetProvenance::FImportOptions& InOptions)
 {
+	if (EnumHasAnyFlags(InOptions.Flags, AssetProvenance::EImportFlags::SkipConvertedAction))
+	{
+		return;
+	}
+
 	// The conversion is the import itself: from here on the asset holds Unreal's own representation and not the bytes that
 	// arrived, so every manifest signed against it has to say so. Recorded now rather than at export, which would miss the
 	// signature written into the .uasset entirely.
@@ -163,7 +171,8 @@ static void RecordImportConversion(FAssetDataC2PA& InOutAssetData)
 }
 
 /**
- * Captures the imported file as the version this asset continues, and records that importing changed its format.
+ * Captures the imported file as the version this asset continues, and records that importing changed its format unless
+ * InOptions skips it.
  *
  * @return Whether the asset has provenance worth attaching. A parent that could not be captured cannot be captured
  * later either - Unreal converts the bytes straight afterwards - so there is nothing to go ahead with.
@@ -172,6 +181,7 @@ static bool CaptureImportedFile(
 	C2paFFI::C2paContext& InContext,
 	IFileHandle& InContentFile,
 	FStringView InFormat,
+	const AssetProvenance::FImportOptions& InOptions,
 	FAssetDataC2PA& InOutAssetData)
 {
 	// Reading the manifest consumed the file to its end, and capturing the parent needs it from the top.
@@ -188,7 +198,7 @@ static bool CaptureImportedFile(
 		return false;
 	}
 
-	RecordImportConversion(InOutAssetData);
+	RecordImportConversion(InOutAssetData, InOptions);
 	return true;
 }
 }
@@ -325,6 +335,53 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::CreateNewB
 #endif
 }
 
+TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::StartLineage(
+	IFileHandle& InContent, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions
+	)
+{
+#if WITH_C2PA
+	// The library detects a format only while reading a manifest, and content starting a lineage has none to detect it from.
+	if (InFormat.IsEmpty())
+	{
+		UE_LOGF(LogProvenanceC2PA, Warning, "Starting provenance data from content needs the content's format, and none was given.");
+		return nullptr;
+	}
+
+	TArray<uint8> Content;
+	if (!ReadEmbeddedDetail::ReadWholeFile(InContent, Content))
+	{
+		return nullptr;
+	}
+
+	// Starting afresh would drop the history the content already carries.
+	if (ReadEmbeddedDetail::ReadStoreFromFile(Content, InFormat))
+	{
+		UE_LOGF(LogProvenanceC2PA, Warning, "The content carries provenance data, so it has to be imported rather than started afresh.");
+		return nullptr;
+	}
+
+	C2paFFI::C2paContext* const Context = C2paContextUtils::CreateContext();
+	if (!Context)
+	{
+		return nullptr;
+	}
+	ON_SCOPE_EXIT { C2paFFI::c2pa_free(Context); };
+
+	FAssetDataC2PA AssetData;
+	if (!ImportEmbeddedDetail::CaptureImportedFile(*Context, InContent, InFormat, InOptions, AssetData))
+	{
+		return nullptr;
+	}
+
+	return MakeUnique<FUnrealDataProvenanceC2PA>(
+		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
+		);
+#else
+	UE_LOGF(LogProvenanceC2PA, Warning, "This build has no C2PA library, so the content cannot be captured and no provenance data can be started.");
+	return nullptr;
+#endif
+}
+
 TArray<AssetProvenance::FFileFormat> FProvenanceStandardC2PA::GetFormatsSupportedForReading() const
 {
 #if WITH_C2PA
@@ -357,7 +414,9 @@ TUniquePtr<AssetProvenance::IContentFileProvenance> FProvenanceStandardC2PA::Rea
 #endif
 }
 
-TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportEmbedded(IFileHandle& InContentFile, FStringView InFormat)
+TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportEmbedded(
+	IFileHandle& InContentFile, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions
+	)
 {
 #if WITH_C2PA
 	// No need to check that the library loaded: FProvenanceC2PAModule only constructs and registers this standard
@@ -381,7 +440,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportEmbe
 	// the asset carries is the parent captured below, and a manifest read at import time would freeze the answer there and
 	// never show anything signed since.
 	FAssetDataC2PA AssetData;
-	if (!ImportEmbeddedDetail::CaptureImportedFile(*Context, InContentFile, InFormat, AssetData))
+	if (!ImportEmbeddedDetail::CaptureImportedFile(*Context, InContentFile, InFormat, InOptions, AssetData))
 	{
 		return nullptr;
 	}
@@ -443,7 +502,7 @@ TUniquePtr<AssetProvenance::IContentFileProvenance> FProvenanceStandardC2PA::Rea
 }
 
 TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportSidecar(
-	IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat
+	IFileHandle& InContentFile, IFileHandle& InSidecarFile, FStringView InFormat, const AssetProvenance::FImportOptions& InOptions
 	)
 {
 #if WITH_C2PA
@@ -469,7 +528,7 @@ TUniquePtr<AssetProvenance::IDataProvenance> FProvenanceStandardC2PA::ImportSide
 		return nullptr;
 	}
 
-	ImportEmbeddedDetail::RecordImportConversion(AssetData);
+	ImportEmbeddedDetail::RecordImportConversion(AssetData, InOptions);
 	return MakeUnique<FUnrealDataProvenanceC2PA>(
 		MoveTemp(AssetData), SigningSettings, EngineIdentitySettings, ThumbnailSettings, SensitiveDataSettings
 		);
