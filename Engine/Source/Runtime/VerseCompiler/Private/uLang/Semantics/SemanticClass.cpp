@@ -831,6 +831,11 @@ static CClass* InstantiatePositiveClass(const CClass& Class, const TArray<STypeV
     }
 
     CClass* const Generalized = Class._Generalized;
+    if (InstTypeVariables == Generalized->_TypeVariableSubstitutions)
+    {
+        return Generalized;
+    }
+
     if (CClass* const InstClass = Generalized->_Instantiations.Find(CClass::Key{ InstTypeVariables }))
     {
         return InstClass;

@@ -2443,8 +2443,14 @@ public:
                 LinkClassOverrides(State, SuperInterface->_Generalized);
             }
             // Definitions without a syntax tree come from a host IDefinitionProvider and override nothing.
+            // An instantiation created after some of its generalized class's members were linked already
+            // has those links (copied by `SetInstantiatedOverriddenDefinition`)
             for (CFunction* Function : Class->GetDefinitionsOfKind<CFunction>())
             {
+                if (Class->_Generalized != Class && Function->GetOverriddenDefinition())
+                {
+                    continue;
+                }
                 if (Function->GetAstNode())
                 {
                     LinkFunctionOverride(Function);
@@ -2452,14 +2458,21 @@ public:
             }
             for (CDataDefinition* DataDefinition : Class->GetDefinitionsOfKind<CDataDefinition>())
             {
+                if (Class->_Generalized != Class && DataDefinition->GetOverriddenDefinition())
+                {
+                    continue;
+                }
                 if (DataDefinition->GetAstNode())
                 {
                     LinkDataDefinitionOverride(Class, DataDefinition);
                 }
             }
-            for (const CClass* Instantiation : Class->_Instantiations)
+            // Linking can add to `_Instantiations`. But, Instantiations added from here on copy their links from
+            // this fully linked class so only the existing ones need linking.
+            const int32_t NumInstantiations = Class->_Instantiations.Num();
+            for (int32_t Index = 0; Index < NumInstantiations; ++Index)
             {
-                LinkClassOverrides(State, Instantiation);
+                LinkClassOverrides(State, Class->_Instantiations[Index]);
             }
         }
     }
