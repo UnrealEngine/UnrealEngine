@@ -652,7 +652,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer< uint32 >, ViewIds)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FContextBatchInfo >, BatchInfos)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, BatchInds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer< uint32 >, BatchInds)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, InstanceIdOffsetBuffer)
 
@@ -1399,8 +1399,9 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	{
 		*PassParameters[BinIndex] = PassParametersTmp;
 
-		FRDGBufferRef BatchIndsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS_BIN_INDEX(BatchInds));
-		PassParameters[BinIndex]->BatchInds = GraphBuilder.CreateSRV(BatchIndsRDG);
+		FRDGBufferRef BatchIndsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("InstanceCulling.BatchInds"), INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->BatchInds[BinIndex].Num()));
+		GraphBuilder.QueueBufferUpload(BatchIndsRDG, INST_CULL_CALLBACK_BIN_INDEX(DeferredContext->BatchInds[BinIndex].GetData()), INST_CULL_CALLBACK_BIN_INDEX(GetArrayDataSize(DeferredContext->BatchInds[BinIndex])));
+		PassParameters[BinIndex]->BatchInds = GraphBuilder.CreateSRV(BatchIndsRDG, PF_R32_UINT);
 
 		// The first bin (0) is used for the EBatchProcessingMode::UnCulled batches
 		EBatchProcessingMode CurrentBatchProcessingMode = (BinIndex == 0) ? EBatchProcessingMode::UnCulled : EBatchProcessingMode::Generic;

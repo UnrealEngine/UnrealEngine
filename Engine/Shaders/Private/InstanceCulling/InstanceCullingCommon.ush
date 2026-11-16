@@ -89,7 +89,7 @@ uint GetItemDataOffset(FContextBatchInfo BatchInfo, uint BatchProcessingMode)
 
 #if ENABLE_BATCH_MODE
 StructuredBuffer<FContextBatchInfoPacked> BatchInfos;
-StructuredBuffer<uint> BatchInds;
+Buffer<uint> BatchInds;
 FContextBatchInfo LoadBatchInfo(uint GroupIndex)
 {
 	FContextBatchInfoPacked ContextBatchInfoPacked = BatchInfos[BatchInds[GroupIndex]];
