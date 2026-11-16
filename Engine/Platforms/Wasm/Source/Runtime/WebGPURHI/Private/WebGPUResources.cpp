@@ -8,6 +8,7 @@
 #include "WebGPUBindGroups.h"
 #include "WebGPUStats.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
 #include "WebGPUDebugDump.h"
 #include "RHITextureUtils.h"
 #include "RHIBufferInitializer.h"
@@ -1567,6 +1568,39 @@ FWebGPUShaderData* WebGPUGetShaderData(FRHIShader* Shader)
 	}
 }
 
+/**
+ * Names a shader whose device-scope barriers the WGSL translation wrote at workgroup scope (ShaderFormatWGSL's
+ * WebGPUNarrowedBarriersOptionalDataKey), once per shader and run. The cook's note on it is a compile message, which a
+ * cook from the shader cache or the DDC does not print; this report comes with the code.
+ */
+static void LogNarrowedBarriersOnce(const FShaderCodeReader& Reader)
+{
+	int32 Size = -1;
+	const uint8* Value = Reader.FindOptionalDataAndSize(EShaderOptionalDataKey(WebGPUNarrowedBarriersOptionalDataKey), Size);
+	FString Shader;
+	int32 Count = 0;
+	if (!Value || Size < 2 || !WebGPUParseNarrowedBarriers(FAnsiStringView(reinterpret_cast<const ANSICHAR*>(Value), Size - 1), Shader, Count))
+	{
+		return;
+	}
+	static FCriticalSection Lock;
+	static TSet<FString> Named;
+	int32 NumNamed = 0;
+	{
+		FScopeLock ScopeLock(&Lock);
+		bool bAlreadyNamed = false;
+		Named.Add(Shader, &bAlreadyNamed);
+		if (bAlreadyNamed)
+		{
+			return;
+		}
+		NumNamed = Named.Num();
+	}
+	// Shaders whose compiled code is identical share one compiled output (the shader cache, and shader maps by output hash),
+	// so the name is the first of them to compile; the barriers are in the code, so the count holds for each
+	UE_LOGF(LogWebGPU, Display, "WebGPU: shader %ls (or another shader with the same code) has %d device-scope barrier(s) written at workgroup scope (WGSL has no barrier across workgroups); %d such shader(s) created so far", *Shader, Count, NumNamed);
+}
+
 template <typename TShader>
 static TShader* CreateWebGPUShader(const FRHICreateShaderDesc& Desc, const TCHAR* StageName)
 {
@@ -1575,6 +1609,10 @@ static TShader* CreateWebGPUShader(const FRHICreateShaderDesc& Desc, const TCHAR
 	TConstArrayView<uint8> Code = Desc.Code;
 	FShaderCodeReader Reader(Code);
 	const int32 ActualSize = Reader.GetActualShaderCodeSize();
+	if (ActualSize > 0 && ActualSize < Code.Num())
+	{
+		LogNarrowedBarriersOnce(Reader);
+	}
 	Shader->RHIShader = Shader;
 	if (Shader->Init(TConstArrayView<uint8>(Code.GetData(), ActualSize > 0 ? ActualSize : Code.Num()), StageName) && Shader->View.ResourceTable.Num() > 0)
 	{
