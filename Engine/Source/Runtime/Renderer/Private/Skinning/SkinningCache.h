@@ -442,6 +442,7 @@ public:
 	/**
 	 * [Task, after registration] Sizes and groups the instances of primitives marked dirty, bounds each primitive's instance LODs by streaming,
 	 * selects every instance's LOD and visibility for Views (kept when empty) and passes the LOD ranges relevance reads to SetUsedLODs.
+	 * Single meshes that IsCulledForRayTracing culls are not ray traced.
 	 * Writes the packet's pose updates, selectable LODs, and capacities: the bounds of the instance state layout
 	 * (the plan only frees states) and of the storage the plan allocates.
 	 */
@@ -450,6 +451,7 @@ public:
 		int32 LODBias,
 		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
 		TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
+		TFunctionRef<bool(int32 PrimitiveIndex)> IsCulledForRayTracing,
 		TFunctionRef<void(int32 PrimitiveIndex, UE::SkinningCache::FLODRange UsedLODs)> SetUsedLODs,
 		FUpdatePacket& Packet);
 

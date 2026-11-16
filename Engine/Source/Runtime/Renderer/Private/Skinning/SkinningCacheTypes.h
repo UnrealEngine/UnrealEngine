@@ -32,6 +32,16 @@ namespace UE::SkinningCache
 		Cache,
 	};
 
+	/** The primitive facts ray tracing culling reads besides its bounds. */
+	enum class ERayTracingCullingFlags : uint8
+	{
+		None = 0,
+		FarField = 1 << 0,
+		/** In a ray tracing group: views that cull by group test the group's bounds. */
+		Grouped = 1 << 1,
+	};
+	ENUM_CLASS_FLAGS(ERayTracingCullingFlags);
+
 	struct FPrimitiveDesc
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;

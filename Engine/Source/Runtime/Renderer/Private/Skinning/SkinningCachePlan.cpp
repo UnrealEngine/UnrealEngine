@@ -64,6 +64,7 @@ void FSkinningCache::SelectInstanceLODs(
 	int32 LODBias,
 	TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
 	TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
+	TFunctionRef<bool(int32 PrimitiveIndex)> IsCulledForRayTracing,
 	TFunctionRef<void(int32 PrimitiveIndex, UE::SkinningCache::FLODRange UsedLODs)> SetUsedLODs,
 	FUpdatePacket& Packet)
 {
@@ -206,7 +207,8 @@ void FSkinningCache::SelectInstanceLODs(
 				FinestLOD = FMath::Min(FinestLOD, int8(Instance.LODIndex));
 			}
 
-			const bool bIsNearRayTracedView = !PrimitiveInstances.IsEmpty() && (bIsSingleMesh || !Instances.HasViews() || bHasRayTracingPriority);
+			const bool bIsCulledSingleMesh = bIsSingleMesh && IsCulledForRayTracing(Primitive.PrimitiveIndex);
+			const bool bIsNearRayTracedView = !PrimitiveInstances.IsEmpty() && !bIsCulledSingleMesh && (bIsSingleMesh || !Instances.HasViews() || bHasRayTracingPriority);
 			UE::SkinningCache::RayTracing::UpdateRelevance(Primitive, bIsNearRayTracedView);
 
 			if (RequiredStorageSize.IsSet())

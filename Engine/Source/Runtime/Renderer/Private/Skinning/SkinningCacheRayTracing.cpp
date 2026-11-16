@@ -119,7 +119,8 @@ namespace UE::SkinningCache::RayTracing
 	static bool NeedsReferencePose(const FPrimitive& Primitive)
 	{
 		const FRayTracingState& RayTracing = Primitive.RayTracing;
-		if (!Primitive.IsSkinnedForRayTracing() || Primitive.MeshKind != EMeshKind::Single || RayTracing.StaticPoseInstanceIndices.IsEmpty())
+
+		if (!IsRelevant(Primitive) || !Primitive.IsSkinnedForRayTracing() || Primitive.MeshKind != EMeshKind::Single || RayTracing.StaticPoseInstanceIndices.IsEmpty())
 		{
 			return false;
 		}
@@ -488,7 +489,7 @@ namespace UE::SkinningCache::RayTracing
 		NumPlansSinceRelevant = bIsNearRayTracedView ? 0 : FMath::Min(NumPlansSinceRelevant + 1, NumRelevancePlans + 1);
 	}
 
-	static bool IsRelevant(const FPrimitive& Primitive)
+	bool IsRelevant(const FPrimitive& Primitive)
 	{
 		return Primitive.RayTracing.NumPlansSinceRelevant <= NumRelevancePlans;
 	}

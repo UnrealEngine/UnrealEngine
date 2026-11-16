@@ -13,6 +13,7 @@
 class FRDGBuilder;
 class FScene;
 class FSkinningDeformationInputs;
+struct FRayTracingCullingParameters;
 
 /**
  * Runs the skinning cache in the frame. Every scene update removes primitives and invalidates descriptors; the scene update of each render
@@ -42,7 +43,7 @@ public:
 	}
 
 	/** Returns the primitive's dynamic mesh bounds index. */
-	int32 AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable);
+	int32 AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, UE::SkinningCache::ERayTracingCullingFlags RayTracingCullingFlags, bool bStartsDemotable);
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
@@ -59,10 +60,12 @@ public:
 	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed, then the
 	 * plan once the selection and the deformation input gather completed.
 	 * The poses of single meshes (read once HeadersReady completed) set their LODs; the plan reads the active slots.
+	 * Single meshes that every ray traced view's culling (RayTracingCullingViews) culls are not ray traced; without such views all are.
 	 */
 	void LaunchPlan(
 		FRDGBuilder& GraphBuilder,
 		UE::SkinningCache::Views::FViewSnapshots Views,
+		TConstArrayView<FRayTracingCullingParameters> RayTracingCullingViews,
 		const UE::Tasks::FTask& HeadersReady,
 		const FSkinningDeformationInputs* DeformationInputs,
 		bool bRunAsync);
@@ -107,6 +110,7 @@ private:
 	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
 	TBitArray<> InvalidatedPrimitives;
 	TBitArray<> Primitives;
+	TArray<UE::SkinningCache::ERayTracingCullingFlags> PrimitiveRayTracingCullingFlags;
 	FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange> InstanceLODRanges;
 	TArray<int32> InstanceLODRangePrimitives;
 	UE::Tasks::FTask RasterModeTask;

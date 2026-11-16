@@ -106,6 +106,7 @@ public:
 			, ViewFamily(*InSceneRenderer.GetViewFamily())
 		{}
 
+		virtual void PreVisibilityTasks(FRDGBuilder& GraphBuilder) override;
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
 		virtual void PreRender(FRDGBuilder& GraphBuilder) override;
 		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
@@ -256,6 +257,65 @@ private:
 		}
 	};
 
+	/** Header data stored densely and looked up by scene primitive id; removal moves the last header into the freed element. */
+	class FHeaderDataTable
+	{
+	public:
+		bool IsValidIndex(int32 PrimitiveId) const
+		{
+			return DenseIndices.IsValidIndex(PrimitiveId) && DenseIndices[PrimitiveId] != INDEX_NONE;
+		}
+
+		FHeaderData& operator[](int32 PrimitiveId)
+		{
+			return Headers[DenseIndices[PrimitiveId]];
+		}
+
+		const FHeaderData& operator[](int32 PrimitiveId) const
+		{
+			return Headers[DenseIndices[PrimitiveId]];
+		}
+
+		void EmplaceAt(int32 PrimitiveId, const FHeaderData& Header);
+		void RemoveAt(int32 PrimitiveId);
+
+		int32 Num() const
+		{
+			return Headers.Num();
+		}
+
+		/** One past the highest primitive id ever stored; never shrinks. */
+		int32 GetMaxIndex() const
+		{
+			return DenseIndices.Num();
+		}
+
+		FHeaderData* begin()
+		{
+			return Headers.GetData();
+		}
+
+		FHeaderData* end()
+		{
+			return Headers.GetData() + Headers.Num();
+		}
+
+		const FHeaderData* begin() const
+		{
+			return Headers.GetData();
+		}
+
+		const FHeaderData* end() const
+		{
+			return Headers.GetData() + Headers.Num();
+		}
+
+	private:
+		TArray<FHeaderData> Headers;
+		TArray<int32> PrimitiveIds;
+		TArray<int32> DenseIndices;
+	};
+
 	class FBuffers
 	{
 	public:
@@ -332,7 +392,7 @@ private:
 	FSkinningSpanAllocator ObjectSpaceAllocator;
 	FSkinningSpanAllocator TransformAllocator;
 	FSkinningSpanAllocator BatchIndexAllocator;
-	TSparseArray<FHeaderData> HeaderDatas;
+	FHeaderDataTable HeaderDatas;
 	int32 NumNaniteHeaders = 0;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> UnbatchedInstancedHeaderDataIndices;
@@ -406,6 +466,9 @@ public:
 
 	void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
 
+	/** Launches the skinning cache's plan for the render's views, once per scene update with render views. */
+	void LaunchPlan(FRDGBuilder& GraphBuilder);
+
 private:
 	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
@@ -416,6 +479,10 @@ private:
 
 	FSkinningSceneExtension* SceneData = nullptr;
 	TOptional<UE::SkinningCache::Views::FViewSnapshots> RenderViews;
+#if RHI_RAYTRACING
+	/** The plan reads their ray tracing culling at launch, after view extensions' late camera updates, like visibility does. */
+	TArray<const FViewInfo*, TInlineAllocator<4>> RayTracedViews;
+#endif
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
 

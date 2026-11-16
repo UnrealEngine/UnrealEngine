@@ -1093,7 +1093,7 @@ struct FRayTracingCullingParameters
 	bool bUseInstanceCulling;
 	bool bUseDistanceToBox;
 
-	void Init(FViewInfo& View);
+	void Init(const FViewInfo& View);
 };
 
 #endif

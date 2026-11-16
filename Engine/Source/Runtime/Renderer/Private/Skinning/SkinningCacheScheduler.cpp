@@ -12,6 +12,8 @@
 #include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "SkinnedGeometryVertexFactory.h"
+#include "RayTracing/RayTracingInstanceCulling.h"
+#include "SceneRendering.h"
 
 /** A plan's data, from LaunchPlan to Dispatch (same graph). */
 struct FSkinningCacheUpdate
@@ -74,12 +76,15 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
-int32 FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, bool bStartsDemotable)
+int32 FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind, UE::SkinningCache::ERayTracingCullingFlags RayTracingCullingFlags, bool bStartsDemotable)
 {
 	Primitives.PadToNum(ScenePrimitiveId + 1, false);
 	check(!Primitives[ScenePrimitiveId]);
 
 	Primitives[ScenePrimitiveId] = true;
+
+	PrimitiveRayTracingCullingFlags.PadToNum(ScenePrimitiveId + 1, UE::SkinningCache::ERayTracingCullingFlags::None);
+	PrimitiveRayTracingCullingFlags[ScenePrimitiveId] = RayTracingCullingFlags;
 	return Cache->AddPrimitive(ScenePrimitiveId, MeshObject, MeshKind, bStartsDemotable);
 }
 
@@ -128,6 +133,7 @@ void FSkinningCacheScheduler::InvalidateInstances(int32 ScenePrimitiveId)
 void FSkinningCacheScheduler::LaunchPlan(
 	FRDGBuilder& GraphBuilder,
 	UE::SkinningCache::Views::FViewSnapshots Views,
+	TConstArrayView<FRayTracingCullingParameters> RayTracingCullingViews,
 	const UE::Tasks::FTask& HeadersReady,
 	const FSkinningDeformationInputs* DeformationInputs,
 	bool bRunAsync)
@@ -174,7 +180,14 @@ void FSkinningCacheScheduler::LaunchPlan(
 
 	SceneData::FParameters SelectParams = PrimitiveData.MakeParameters()
 		.Read(PrimitiveData.InstanceData)
+		.Read(PrimitiveData.PrimitiveBounds)
 		.Write(InstanceLODRanges);
+
+#if RHI_RAYTRACING
+	TArray<FRayTracingCullingParameters, TInlineAllocator<4>> RayTracingCullings(RayTracingCullingViews);
+#else
+	TArray<int32> RayTracingCullings;
+#endif
 
 	Packet.SelectTask = ::SceneData::AddSetupTask(GraphBuilder, SelectParams,
 		{
@@ -182,7 +195,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bRunAsync
 		},
-		[this, &Packet, Views = MoveTemp(Views), LODBias = UE::SkinningCacheScheduler::Private::GetSkeletalMeshLODBias()]
+		[this, &Packet, Views = MoveTemp(Views), RayTracingCullings = MoveTemp(RayTracingCullings), LODBias = UE::SkinningCacheScheduler::Private::GetSkeletalMeshLODBias()]
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::RegisterPrimitives);
@@ -255,7 +268,42 @@ void FSkinningCacheScheduler::LaunchPlan(
 				InstanceLODRangePrimitives.Add(PrimitiveIndex);
 			};
 
-			Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, SetUsedLODs, Packet);
+#if RHI_RAYTRACING
+			const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+
+			// Keeps a superset of the primitives ray tracing visibility keeps: skips its culling by primitive flags and keeps grouped
+			// primitives whenever a view culls by group.
+			const auto IsCulledForRayTracing = [this, &RayTracingCullings, &PrimitiveBounds](int32 ScenePrimitiveId)
+			{
+				if (RayTracingCullings.IsEmpty())
+				{
+					return false;
+				}
+
+				const FPrimitiveBounds& Bounds = PrimitiveBounds[SceneData::FPrimitiveId{ ScenePrimitiveId }];
+				const UE::SkinningCache::ERayTracingCullingFlags CullingFlags = PrimitiveRayTracingCullingFlags[ScenePrimitiveId];
+				const bool bIsFarFieldPrimitive = EnumHasAnyFlags(CullingFlags, UE::SkinningCache::ERayTracingCullingFlags::FarField);
+				const bool bIsGrouped = EnumHasAnyFlags(CullingFlags, UE::SkinningCache::ERayTracingCullingFlags::Grouped);
+
+				for (const FRayTracingCullingParameters& CullingParameters : RayTracingCullings)
+				{
+					const bool bIsKeptForGroup = bIsGrouped && CullingParameters.bCullUsingGroupIds;
+					if (bIsKeptForGroup || !RayTracing::ShouldCullBounds(CullingParameters, Bounds.BoxSphereBounds, Bounds.MinDrawDistance, bIsFarFieldPrimitive))
+					{
+						return false;
+					}
+				}
+
+				return true;
+			};
+#else
+			const auto IsCulledForRayTracing = [](int32 ScenePrimitiveId)
+			{
+				return false;
+			};
+#endif
+
+			Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, IsCulledForRayTracing, SetUsedLODs, Packet);
 		});
 
 	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet](FRHICommandList& RHICmdList)

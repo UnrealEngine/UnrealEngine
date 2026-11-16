@@ -244,6 +244,9 @@ namespace UE::SkinningCache::RayTracing
 
 	void UpdateRelevance(FPrimitive& Primitive, bool bIsNearRayTracedView);
 
+	/** The primitive was near a ray traced view within the last plans. */
+	bool IsRelevant(const FPrimitive& Primitive);
+
 	/** The ray tracing budget, unlimited when it is 0. */
 	uint64 GetMaxRequiredEntryBytes();
 

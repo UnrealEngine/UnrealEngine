@@ -175,6 +175,13 @@ struct FSkinningBufferUploadResult
 };
 RDG_REGISTER_BLACKBOARD_STRUCT(FSkinningBufferUploadResult)
 
+// The scene update whose skinning cache plan its render launches at PreVisibilityTasks, between the scene update's mesh update and skinning.
+struct FSkinningPendingPlan
+{
+	FSkinningSceneExtension::FUpdater* Updater = nullptr;
+};
+RDG_REGISTER_BLACKBOARD_STRUCT(FSkinningPendingPlan)
+
 // Reference pose transform provider
 struct FTransformBlockHeader
 {
@@ -1102,6 +1109,30 @@ void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
 	UE::Tasks::Wait(MakeArrayView( { TaskHandles[FreeBufferSpaceTask], TaskHandles[InitHeaderDataTask] } ));
 }
 
+void FSkinningSceneExtension::FHeaderDataTable::EmplaceAt(int32 PrimitiveId, const FHeaderData& Header)
+{
+	check(PrimitiveId >= 0 && !IsValidIndex(PrimitiveId));
+
+	DenseIndices.PadToNum(PrimitiveId + 1, INDEX_NONE);
+	DenseIndices[PrimitiveId] = Headers.Add(Header);
+	PrimitiveIds.Add(PrimitiveId);
+}
+
+void FSkinningSceneExtension::FHeaderDataTable::RemoveAt(int32 PrimitiveId)
+{
+	check(IsValidIndex(PrimitiveId));
+
+	const int32 DenseIndex = DenseIndices[PrimitiveId];
+	DenseIndices[PrimitiveId] = INDEX_NONE;
+	Headers.RemoveAtSwap(DenseIndex);
+	PrimitiveIds.RemoveAtSwap(DenseIndex);
+
+	if (DenseIndex < Headers.Num())
+	{
+		DenseIndices[PrimitiveIds[DenseIndex]] = DenseIndex;
+	}
+}
+
 FSkinningSceneExtension::FBuffers::FBuffers()
 : HeaderDataBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.HeaderData"))
 , PrimitiveToBatchBuffer(GSkinningBuffersHeaderDataMinSizeBytes >> 2u, TEXT("Skinning.PrimitiveToBatch"))
@@ -1139,6 +1170,15 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 		for (const FViewInfo* View : ChangeSet.ViewUpdateChangeSet->Views)
 		{
 			const FSceneViewFamily& Family = *View->Family;
+			const bool bIsRayTraced = IsRayTracingEnabled() && View->IsRayTracingAllowedForView();
+
+#if RHI_RAYTRACING
+			if (bIsRayTraced)
+			{
+				RayTracedViews.Add(View);
+			}
+#endif
+
 			if (Family.bThumbnailRendering)
 			{
 				continue;
@@ -1154,7 +1194,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 			Snapshot.ViewOrigin = View->ViewMatrices.GetViewOrigin();
 			Snapshot.ViewToClip = View->ViewMatrices.GetViewToClip();
 			Snapshot.Frustum = View->ViewFrustum;
-			Snapshot.bIsRayTraced = IsRayTracingEnabled() && View->IsRayTracingAllowedForView();
+			Snapshot.bIsRayTraced = bIsRayTraced;
 			Snapshot.bIsLODSelectionView = Family.EngineShowFlags.LOD;
 		}
 	}
@@ -1262,6 +1302,7 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 			bDefragging = SceneData->ProcessBufferDefragmentation();
 			bForceFullUpload |= bDefragging;
 		},
+		MakeArrayView({ UE::SkinningCache::GetPlanTask(GraphBuilder) }),
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
 	));
@@ -1299,7 +1340,19 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			&& MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed
 			&& !MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheRequired;
 
-		const int32 DynamicMeshBoundsIndex = SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, MeshObject, MeshKind, bStartsDemotable);
+		const FPrimitiveSceneProxy& SceneProxy = *PrimitiveSceneInfo->Proxy;
+		UE::SkinningCache::ERayTracingCullingFlags RayTracingCullingFlags = UE::SkinningCache::ERayTracingCullingFlags::None;
+		if (SceneProxy.IsRayTracingFarField())
+		{
+			RayTracingCullingFlags |= UE::SkinningCache::ERayTracingCullingFlags::FarField;
+		}
+
+		if (SceneProxy.GetRayTracingGroupId() != FPrimitiveSceneProxy::InvalidRayTracingGroupId)
+		{
+			RayTracingCullingFlags |= UE::SkinningCache::ERayTracingCullingFlags::Grouped;
+		}
+
+		const int32 DynamicMeshBoundsIndex = SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, MeshObject, MeshKind, RayTracingCullingFlags, bStartsDemotable);
 
 		if (MeshObject)
 		{
@@ -2245,11 +2298,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->LastUpdateFrameNumber = GFrameNumberRenderThread;
 	});
 
-	// The skinning cache's plan for the render's views, once the headers are allocated (before any render's visibility).
 	if (HasRenderViews())
 	{
-		SceneData->SkinningCacheScheduler->LaunchPlan(GraphBuilder, MoveTemp(*RenderViews), TaskHandles[AllocBufferSpaceTask], SceneData->DeformationInputs.Get(), bEnableAsync);
-		RenderViews.Reset();
+		GraphBuilder.Blackboard.GetOrCreate<FSkinningPendingPlan>().Updater = this;
 	}
 }
 
@@ -2428,6 +2479,16 @@ FInstanceLODOverrideParameters UE::InstanceLODOverrides::GetParameters(FRDGBuild
 void FSkinningSceneExtension::DeclareRasterModeReadAccess(UE::Tasks::FTaskEvent& Prerequisites) const
 {
 	Prerequisites.AddPrerequisites(SkinningCacheScheduler->GetRasterModeTask());
+}
+
+void FSkinningSceneExtension::FRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+{
+	// Launched after view extensions' late camera updates, where visibility takes its culling; it still overlaps the GPU scene update.
+	const FSkinningPendingPlan* PendingPlan = GraphBuilder.Blackboard.Get<FSkinningPendingPlan>();
+	if (PendingPlan && PendingPlan->Updater)
+	{
+		PendingPlan->Updater->LaunchPlan(GraphBuilder);
+	}
 }
 
 void FSkinningSceneExtension::FRenderer::PreRender(FRDGBuilder& GraphBuilder)
@@ -2726,9 +2787,42 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 	}
 }
 
+void FSkinningSceneExtension::FUpdater::LaunchPlan(FRDGBuilder& GraphBuilder)
+{
+	FSkinningPendingPlan* PendingPlan = GraphBuilder.Blackboard.GetMutable<FSkinningPendingPlan>();
+	if (PendingPlan && PendingPlan->Updater == this)
+	{
+		*PendingPlan = {};
+	}
+
+	if (!HasRenderViews())
+	{
+		return;
+	}
+
+	// View extensions may move the camera after the mesh update (PreRenderView_RenderThread), so the plan's ray tracing culling is taken at
+	// launch, like visibility takes it.
+#if RHI_RAYTRACING
+	TArray<FRayTracingCullingParameters, TInlineAllocator<4>> RayTracingCullings;
+	for (const FViewInfo* View : RayTracedViews)
+	{
+		RayTracingCullings.AddDefaulted_GetRef().Init(*View);
+	}
+	const TConstArrayView<FRayTracingCullingParameters> RayTracingCullingViews = RayTracingCullings;
+#else
+	const TConstArrayView<FRayTracingCullingParameters> RayTracingCullingViews;
+#endif
+
+	SceneData->SkinningCacheScheduler->LaunchPlan(GraphBuilder, MoveTemp(*RenderViews), RayTracingCullingViews, TaskHandles[AllocBufferSpaceTask], SceneData->DeformationInputs.Get(), bEnableAsync);
+	RenderViews.Reset();
+}
+
 void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate);
+
+	// Renders launch the plan at PreVisibilityTasks; scene updates without one launch it here.
+	LaunchPlan(GraphBuilder);
 
 	const bool bDeformationInputViewsChanged = SceneData->DeformationInputs && SceneData->DeformationInputs->AddPasses(GraphBuilder);
 	if (bDeformationInputViewsChanged)
@@ -2970,9 +3064,8 @@ void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>&
 
 	OutPrimitives.Reserve(HeaderDatas.Num());
 
-	for (typename TSparseArray<FHeaderData>::TConstIterator It(HeaderDatas); It; ++It)
+	for (const FHeaderData& Header : HeaderDatas)
 	{
-		const FHeaderData& Header = *It;
 		OutPrimitives.Add(Header.PrimitiveSceneInfo);
 	}
 }

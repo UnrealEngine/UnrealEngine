@@ -86,7 +86,7 @@ float GetRayTracingCullingRadius()
 	return CVarRayTracingCullingRadius.GetValueOnRenderThread();
 }
 
-void FRayTracingCullingParameters::Init(FViewInfo& View)
+void FRayTracingCullingParameters::Init(const FViewInfo& View)
 {
 	CullingMode = RayTracing::GetCullingMode(View.Family->EngineShowFlags);
 	CullingRadius = CVarRayTracingCullingRadius.GetValueOnRenderThread();
