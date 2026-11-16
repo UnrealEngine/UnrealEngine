@@ -368,7 +368,6 @@ class FLumenWorldCacheUpdateCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
 		SHADER_PARAMETER(uint32, NumFramesToKeepUnusedEntries)
 		SHADER_PARAMETER(float, MaxFramesAccumulated)
-		SHADER_PARAMETER(FVector3f, SnappedCameraRelativeHistoryCacheOrigin)
 		SHADER_PARAMETER(uint32, MaxEntryCellOffset)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDebugStats)
 	END_SHADER_PARAMETER_STRUCT()
@@ -925,7 +924,6 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			LumenWorldCache::SetCommonParameters(&ViewContext, PassParameters->CommonParameters);
 			PassParameters->NumFramesToKeepUnusedEntries = FMath::Clamp(CVarLumenWorldCacheNumFramesToKeepUnusedEntries.GetValueOnRenderThread(), 1, 255);
 			PassParameters->MaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
-			PassParameters->SnappedCameraRelativeHistoryCacheOrigin = FVector3f(ViewContext.HistoryCacheOrigin - ViewContext.SnappedCameraPosition);
 			PassParameters->MaxEntryCellOffset = LumenWorldCache::GetMaxEntryCellOffset(ViewContext.ClipmapResolution);
 			PassParameters->RWDebugStats = DebugStats ? GraphBuilder.CreateUAV(DebugStats) : nullptr;
 

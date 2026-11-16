@@ -11,27 +11,7 @@
 
 uint NumFramesToKeepUnusedEntries;
 float MaxFramesAccumulated;
-float3 SnappedCameraRelativeHistoryCacheOrigin;
 uint MaxEntryCellOffset;
-
-// Clipmap index is relative to camera position and after camera movement history lookup may need to check a different clipmap level
-uint FindHistoryClipmapEntry(uint HashKey, uint3 CellCoord)
-{
-	const FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
-	const float3 CellCenterSnappedCameraRelativePosition = GetWorldCacheCellSnappedCameraRelativePosition(CellCoord, Key.ClipmapIndex) + 0.5f * GetWorldCacheCellSize(Key.ClipmapIndex);
-
-	const uint HistoryClipmapHashKey = GetWorldCacheHashKeyFromRelativePosition(CellCenterSnappedCameraRelativePosition - SnappedCameraRelativeHistoryCacheOrigin, CellCenterSnappedCameraRelativePosition, Key.FaceIndex);
-
-	uint HistoryClipmapEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
-
-	if (HistoryClipmapHashKey != HashKey)
-	{
-		bool bCollision;
-		HistoryClipmapEntryIndex = FindWorldCacheEntry(HistoryClipmapHashKey, bCollision);
-	}
-
-	return HistoryClipmapEntryIndex;
-}
 
 #if DEBUG_MODE
 RWStructuredBuffer<uint> RWDebugStats;
@@ -82,16 +62,19 @@ void LumenWorldCacheUpdateCS(
 			uint HistoryEntryIndex = EntryIndex;
 			uint HistoryNumFramesAccumulated = EntryState.NumFramesAccumulated;
 
-			const uint HistoryClipmapEntryIndex = FindHistoryClipmapEntry(HashKey, CacheOriginCellCoord + uint3(CellOffset));
-
-			if (HistoryClipmapEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+			if (bNewEntry)
 			{
-				const FWorldCacheEntryState HistoryClipmapEntryState = LoadWorldCacheEntryState(HistoryClipmapEntryIndex);
+				const uint ParentEntryIndex = FindWorldCacheParentEntry(HashKey);
 
-				if (HistoryClipmapEntryState.NumFramesAccumulated > 0)
+				if (ParentEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 				{
-					HistoryEntryIndex = HistoryClipmapEntryIndex;
-					HistoryNumFramesAccumulated = HistoryClipmapEntryState.NumFramesAccumulated;
+					const FWorldCacheEntryState ParentEntryState = LoadWorldCacheEntryState(ParentEntryIndex);
+
+					if (ParentEntryState.NumFramesAccumulated > 0)
+					{
+						HistoryEntryIndex = ParentEntryIndex;
+						HistoryNumFramesAccumulated = ParentEntryState.NumFramesAccumulated;
+					}
 				}
 			}
 
