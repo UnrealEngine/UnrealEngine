@@ -169,6 +169,7 @@ namespace UE::SkinningCache
 		FReleaseList RelocatedBlocks;
 		TArray<FSlotRef, SceneRenderingAllocator> UnbuiltRayTracingSlots;
 
+		uint32 FrameNumber = 0;
 		bool bIsFirstPlanOfFrame = false;
 		bool bIsCommitted = false;
 		bool bIsSkinPassAdded = false;
@@ -458,7 +459,7 @@ public:
 	 * (initial builds, ray tracing views, dispatches, stats).
 	 */
 	RENDERER_API void Plan(
-		FRHICommandListBase& RHICmdList,
+		FRHICommandList& RHICmdList,
 		FUpdatePacket& Packet,
 		FSkinningCacheInstances::FGetSceneInstances GetSceneInstances,
 		UE::SkinningCache::FQueryActiveSlots QueryActiveSlots);
@@ -469,8 +470,11 @@ public:
 	/** The frame's first scene update commits the plan: the instance state upload takes the plan's results when the graph compiles. */
 	void CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
 
-	/** After the committed plan's passes: the packet's plan task also creates the plan's ray tracing geometries over the committed storage buffer. */
-	void CreateRayTracingGeometries(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
+	/**
+	 * After the committed plan's passes: binds the plan's vertex streams and creates its ray tracing geometries over the committed storage buffer.
+	 * A reserved buffer is final when the plan launches, so the plan binds it and this does nothing.
+	 */
+	void BindStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet);
 
 	/** The plan can still run while CommitPlan and Dispatch add their passes: no validation of plan results. */
 	bool IsAsyncPlanSupported() const;
@@ -516,6 +520,9 @@ public:
 	{
 		return Storage->Register(GraphBuilder);
 	}
+
+	/** Makes the entries readable through vertex streams, which the graph doesn't track. Graphics waits here for the frame's skin pass. */
+	void UseExternalAccessMode(FRDGBuilder& GraphBuilder) const;
 
 	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first scene update). */
 	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, TConstArrayView<FRDGBufferRef> BuiltAdjacencies, FUpdatePacket& Packet);
@@ -596,6 +603,7 @@ private:
 	int32 AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& Primitive, int32 LODIndex);
 	bool HasVertexStreams(const FPrimitive& Primitive) const;
 	void AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData);
+	void UpdateStorageBindings(FRHICommandList& RHICmdList, FUpdatePacket& Packet, FRHIBuffer* StorageBuffer);
 
 	UE::SkinningCache::FPrimitiveLODs EnumerateLODs(const FPrimitive& Primitive);
 	void AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& RequiredStorageSize, FStorage::FRequiredSize& OptionalEntriesSize, const FPrimitive& Primitive, const UE::SkinningCache::FLODRange& LODRange) const;

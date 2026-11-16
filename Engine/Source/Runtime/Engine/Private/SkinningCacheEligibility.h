@@ -18,11 +18,11 @@ struct FSkinnedMeshSceneProxyDesc;
 
 namespace UE::SkinningCache
 {
-	/** Whether the render data fits the skinning cache's LOD, pose, and dispatch limits. */
-	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData);
+	/** Whether the render data fits the skinning cache's LOD and pose limits, and dispatches of at most MaxDispatchThreadGroups groups. */
+	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData, uint32 MaxDispatchThreadGroups);
 
 	/** Whether the instanced skinning cache can serve this render data and transform layout. */
-	bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode);
+	bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode, uint32 MaxDispatchThreadGroups);
 
 	/** r.Skinning.Cache.RayTracing. */
 	bool IsRayTracingCacheEnabled();

@@ -23,6 +23,19 @@ void FComputeTaskSceneExtension::GetComputeTaskWorkers(TArray<IComputeTaskWorker
 	OutWorkers = ComputeTaskWorkers;
 }
 
+bool FComputeTaskSceneExtension::HasComputeWork(FName ExecutionGroupName) const
+{
+	for (const IComputeTaskWorker* ComputeTaskWorker : ComputeTaskWorkers)
+	{
+		if (ComputeTaskWorker->HasWork(ExecutionGroupName))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FComputeTaskSceneExtension::SubmitComputeWork(FRDGBuilder& GraphBuilder, FName ExecutionGroupName) const
 {
 	for (IComputeTaskWorker* ComputeTaskWorker : ComputeTaskWorkers)

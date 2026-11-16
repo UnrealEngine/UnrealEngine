@@ -19,6 +19,9 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
+	// Fits every case below, independent of the running RHI.
+	constexpr uint32 MaxDispatchThreadGroups = 65535;
+
 	struct FTestCase
 	{
 		const TCHAR* Description;
@@ -138,7 +141,7 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 
 		RenderData.InitUnifiedBoneMapFromLODs();
 
-		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, TestCase.StorageMode);
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, TestCase.StorageMode, MaxDispatchThreadGroups);
 		TestEqual(TestCase.Description, bCanServeRenderData, TestCase.bExpected);
 	}
 
@@ -147,7 +150,7 @@ bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
 		RenderData.LODRenderData.Add(new FSkeletalMeshLODRenderData());
 		RenderData.InitUnifiedBoneMapFromLODs();
 
-		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, EBoneTransformStorageMode::BoneMap);
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, EBoneTransformStorageMode::BoneMap, MaxDispatchThreadGroups);
 		TestFalse(TEXT("One LOD without vertices with bone-map storage"), bCanServeRenderData);
 	}
 
@@ -242,12 +245,12 @@ bool FSkinningCacheRenderDataWithoutVerticesTest::RunTest(const FString& Paramet
 	using namespace UE::SkinningCache;
 
 	FSkeletalMeshRenderData NoLODs;
-	TestFalse(TEXT("Render data without LODs"), CanServeRenderData(NoLODs));
+	TestFalse(TEXT("Render data without LODs"), CanServeRenderData(NoLODs, 65535));
 
 	FSkeletalMeshRenderData EmptyLODs;
 	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
 	EmptyLODs.LODRenderData.Add(new FSkeletalMeshLODRenderData());
-	TestFalse(TEXT("Render data whose LODs have no vertices"), CanServeRenderData(EmptyLODs));
+	TestFalse(TEXT("Render data whose LODs have no vertices"), CanServeRenderData(EmptyLODs, 65535));
 
 	return true;
 }

@@ -24,6 +24,8 @@
 #include "Animation/Skeleton.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "ComputeTaskSceneExtension.h"
+#include "ComputeWorkerInterface.h"
 #include "InstanceDataSceneProxy.h"
 #include "GPUSceneWriter.h"
 #include "GPUScene.h"
@@ -360,9 +362,6 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	// If we've already uploaded this builder, just return the cached parameters.
 	if (const FSkinningBufferUploadResult* Cached = GraphBuilder.Blackboard.Get<FSkinningBufferUploadResult>())
 	{
-		// A scene update earlier in the graph may have left the transforms readable outside the graph; the caller's passes may write them.
-		GraphBuilder.UseInternalAccessMode(Cached->Parameters.BoneTransforms->Desc.Buffer);
-
 		if (OutParams)
 		{
 			*OutParams = Cached->Parameters;
@@ -577,6 +576,10 @@ void FSkinningSceneExtension::PerformSkinning(
 		return;
 	}
 
+	// A scene update earlier in the graph may have left the transforms readable outside the graph; the providers write them.
+	FRDGBufferRef TransformBuffer = Parameters.BoneTransforms->GetParent();
+	GraphBuilder.UseInternalAccessMode(TransformBuffer);
+
 	const TArray<FGuid> SkeletonProviderIds = TransformProvider.GetSkeletonProviderIds(Phase);
 	const TArray<FGuid> PrimitiveProviderIds = TransformProvider.GetPrimitiveProviderIds(Phase);
 
@@ -709,7 +712,7 @@ void FSkinningSceneExtension::PerformSkinning(
 			CurrentTime,
 			GraphBuilder,
 			ScatterUploadBuilder,
-			Parameters.BoneTransforms->GetParent(),
+			TransformBuffer,
 			Parameters.BoneMap,
 			InBatchAnimSlotUsageSRV
 		);
@@ -827,7 +830,7 @@ void FSkinningSceneExtension::PerformSkinning(
 			CurrentTime,
 			GraphBuilder,
 			ScatterUploadBuilder,
-			Parameters.BoneTransforms->GetParent(),
+			TransformBuffer,
 			Parameters.BoneMap
 		);
 
@@ -2427,6 +2430,12 @@ void FSkinningSceneExtension::DeclareRasterModeReadAccess(UE::Tasks::FTaskEvent&
 	Prerequisites.AddPrerequisites(SkinningCacheScheduler->GetRasterModeTask());
 }
 
+void FSkinningSceneExtension::FRenderer::PreRender(FRDGBuilder& GraphBuilder)
+{
+	// Graphics work before the first draw doesn't wait for the skin pass.
+	SceneData->SkinningCacheScheduler->GetCache().UseExternalAccessMode(GraphBuilder);
+}
+
 void FSkinningSceneExtension::FRenderer::PostRender(FRDGBuilder& GraphBuilder)
 {
 	SceneData->SkinningCacheScheduler->CaptureVisibilityFeedback(GraphBuilder);
@@ -2675,6 +2684,7 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 		);
 
 		FRDGBufferRef TransformBuffer = Parameters.BoneTransforms->GetParent();
+		GraphBuilder.UseInternalAccessMode(TransformBuffer);
 
 		// When there's no defrag happening, the destination and source buffers are the same. This
 		// is safe because the copy algorithm guarantees that no writes and reads overlap.
@@ -2759,13 +2769,13 @@ void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& 
 
 	Scheduler.CompleteRasterModeTask(GraphBuilder, InlineSwitchTask);
 
-	// Mesh deformers and other compute work of this update read the transforms through views the graph doesn't track.
-	// After the skinning cache's reads, so they don't wait on graphics for the access mode change.
-	GraphBuilder.UseExternalAccessMode(Parameters.BoneTransforms->Desc.Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
-
-	if (SceneData->DeformationInputs)
+	// Compute work of this update reads the transforms and deformation inputs through views the graph doesn't track. Without it, the renderers
+	// switch them when they bind the scene uniform buffer, and earlier bone buffer reads switch them (FSkeletalMeshDeformerHelpers::GetBoneBufferForReading).
+	const FComputeTaskSceneExtension& ComputeTasks = SceneData->Scene.GetExtension<FComputeTaskSceneExtension>();
+	const bool bHasComputeReaders = ComputeTasks.HasComputeWork(ComputeTaskExecutionGroup::EndOfFrameUpdate) || ComputeTasks.HasComputeWork(ComputeTaskExecutionGroup::BeginInitViews);
+	if (!bHasRenderViews || bHasComputeReaders)
 	{
-		SceneData->DeformationInputs->UseExternalAccessMode(GraphBuilder);
+		SceneData->UseExternalAccessMode(GraphBuilder, Parameters);
 	}
 }
 
@@ -2838,7 +2848,24 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	}
 #endif
 
-	// Later passes read the transforms through views the graph doesn't track.
+	// Later passes read the transforms and deformation inputs through views the graph doesn't track.
+	SceneData->UseExternalAccessMode(GraphBuilder, Parameters);
+}
+
+void FSkinningSceneExtension::UseExternalAccessMode(FRDGBuilder& GraphBuilder, const FSkinningSceneParameters& Parameters) const
+{
+	GraphBuilder.UseExternalAccessMode(Parameters.BoneTransforms->Desc.Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
+
+	if (DeformationInputs)
+	{
+		DeformationInputs->UseExternalAccessMode(GraphBuilder);
+	}
+}
+
+void FSkinningSceneExtension::UseExternalBoneTransforms(FRDGBuilder& GraphBuilder)
+{
+	FSkinningSceneParameters Parameters;
+	FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
 	GraphBuilder.UseExternalAccessMode(Parameters.BoneTransforms->Desc.Buffer, ERHIAccess::SRVMask, ERHIPipeline::All);
 }
 

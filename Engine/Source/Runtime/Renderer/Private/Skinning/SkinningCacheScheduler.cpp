@@ -162,6 +162,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 
 	Cache->PrepareStorage(GraphBuilder, Packet);
 
+	Packet.FrameNumber = GFrameCounterRenderThread;
 	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
 
 	// Readers wait for the switch only when the plan can turn primitives away; otherwise their raster modes are already final.
@@ -344,7 +345,7 @@ void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, const UE::Skin
 		const TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies = Adjacencies.AddBuildPasses(GraphBuilder);
 
 		Cache->Dispatch(GraphBuilder, SceneInputs, BuiltAdjacencies, *Packet);
-		Cache->CreateRayTracingGeometries(GraphBuilder, *Packet);
+		Cache->BindStorage(GraphBuilder, *Packet);
 	}
 }
 

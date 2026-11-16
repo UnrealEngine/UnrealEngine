@@ -494,24 +494,44 @@ void FSkinningCache::PrepareStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Pa
 	Packet.StorageBuffer = Storage->GetBuffer();
 }
 
-void FSkinningCache::CreateRayTracingGeometries(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
+void FSkinningCache::BindStorage(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
 {
-#if RHI_RAYTRACING
-	FRHIBuffer* StorageBuffer = Storage->GetBuffer();
-	if (!StorageBuffer)
+#if !RHI_RAYTRACING
+	if (!VertexStreams)
+	{
+		return;
+	}
+#endif
+
+	if (Storage->IsReserved())
 	{
 		return;
 	}
 
-	const bool bIsStorageReplaced = (StorageBuffer != Packet.StorageBuffer);
+	FRHIBuffer* StorageBuffer = Storage->GetBuffer();
 
-	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet, StorageBuffer, bIsStorageReplaced](FRHICommandList& RHICmdList)
+	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet, StorageBuffer](FRHICommandList& RHICmdList)
 	{
+		UpdateStorageBindings(RHICmdList, Packet, StorageBuffer);
+	}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
+}
+
+void FSkinningCache::UpdateStorageBindings(FRHICommandList& RHICmdList, FUpdatePacket& Packet, FRHIBuffer* StorageBuffer)
+{
+	if (VertexStreams)
+	{
+		VertexStreams->UpdateVertexStreams(RHICmdList, StorageBuffer, Packet.VertexStreamRemovedLODs, Packet.VertexStreamUpdates, Packet.FrameNumber);
+	}
+
+#if RHI_RAYTRACING
+	if (StorageBuffer)
+	{
+		const bool bIsStorageReplaced = (StorageBuffer != Packet.StorageBuffer);
 		if (!RayTracingUpdates.CreateGeometries(RHICmdList, Packet.UnbuiltRayTracingSlots, LODs, StorageBuffer, bIsStorageReplaced))
 		{
 			ReportAllocationFailure();
 		}
-	}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
+	}
 #endif
 }
 

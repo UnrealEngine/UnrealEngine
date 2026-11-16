@@ -33,6 +33,18 @@ public:
 		int32 InSectionIndex,
 		bool bInPreviousFrame);
 
+	/**
+	 * [RenderThread] Bone matrix buffer SRV and offset for a read in a pass of GraphBuilder. The graph doesn't track the SRV, so Scene's bone
+	 * transforms become readable outside the graph from here on.
+	 */
+	ENGINE_API static FSkeletalMeshObject::FBoneBufferSRV GetBoneBufferForReading(
+		FRDGBuilder& GraphBuilder,
+		FSceneInterface* Scene,
+		FSkeletalMeshObject const* InMeshObject,
+		int32 InLodIndex,
+		int32 InSectionIndex,
+		bool bInPreviousFrame);
+
 	/** Deprecated: use the overload returning FBoneBufferSRV, which carries the offset alongside the SRV. */
 	UE_DEPRECATED(5.9, "Use GetBoneBufferForReading returning FBoneBufferSRV; the bone buffer now has a section offset.")
 	ENGINE_API static FRHIShaderResourceView* GetBoneBufferForReading(

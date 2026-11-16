@@ -107,6 +107,7 @@ public:
 		{}
 
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
+		virtual void PreRender(FRDGBuilder& GraphBuilder) override;
 		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
 
 		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Buffer) override;
@@ -138,6 +139,7 @@ public:
 	virtual uint32 GetUniqueAnimationCount(const FSkinningAssetBatchKey& Key) const override;
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
 	virtual FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, const FSkeletalMeshObject& MeshObject) override;
+	virtual void UseExternalBoneTransforms(FRDGBuilder& GraphBuilder) override;
 	virtual bool GetSceneDeformationInputs(const FSkeletalMeshObject& MeshObject, FGPUSkinSceneDeformationInputs& OutInputs, TArray<FGPUSkinSceneClothPose>& OutClothPoses) override;
 #if !UE_BUILD_SHIPPING
 	virtual void RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(UE::SkinningCache::FPoseReadback&&)>&& OnReadback) override;
@@ -297,6 +299,9 @@ private:
 	);
 
 	bool HasProvidersForPhase(ESkinningProviderPhase Phase);
+
+	/** Makes the transforms and deformation inputs readable by views the graph doesn't track. */
+	void UseExternalAccessMode(FRDGBuilder& GraphBuilder, const FSkinningSceneParameters& Parameters) const;
 
 	void ResolveAttachments(FRDGBuilder& GraphBuilder);
 

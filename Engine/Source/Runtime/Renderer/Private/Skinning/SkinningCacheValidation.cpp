@@ -429,6 +429,7 @@ void FSkinningCache::ReadBackPoses(
 			Pending.BoneReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.BoneReadback"));
 
 			FRDGBufferRef BoneCopy = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumBoneBytes), TEXT("SkinningCache.BoneReadbackCopy"));
+			GraphBuilder.UseInternalAccessMode(BoneBuffer);
 			AddCopyBufferPass(GraphBuilder, BoneCopy, 0, BoneBuffer, FirstBone * sizeof(FMatrix3x4), NumBoneBytes);
 			AddEnqueueCopyPass(GraphBuilder, Pending.BoneReadback.Get(), BoneCopy, NumBoneBytes);
 		}

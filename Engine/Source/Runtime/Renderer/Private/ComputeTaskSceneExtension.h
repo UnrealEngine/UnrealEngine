@@ -21,6 +21,8 @@ public:
 
 	void GetComputeTaskWorkers(TArray<IComputeTaskWorker*>& OutWorkers) const;
 
+	bool HasComputeWork(FName ExecutionGroupName) const;
+
 	void SubmitComputeWork(FRDGBuilder& GraphBuilder, FName ExecutionGroupName) const;
 
 private:

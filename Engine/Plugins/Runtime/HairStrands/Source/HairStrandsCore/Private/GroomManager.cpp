@@ -311,6 +311,7 @@ struct FHairGeometryCache
 
 	void GetOrAdd(
 		FRDGBuilder& GraphBuilder, 
+		FSceneInterface* Scene,
 		const FSkeletalMeshObject* InMeshObject, 
 		FSkeletalMeshLODRenderData* InLODData,
 		uint32 InLODIndex, 
@@ -394,8 +395,8 @@ struct FHairGeometryCache
 				UpdateSection.NumVertexToProcess 	= Section.NumVertices;
 				UpdateSection.SectionVertexBaseIndex= Section.BaseVertexIndex;
 
-				const FSkeletalMeshObject::FBoneBufferSRV CurrentBones = InMeshObject->GetSectionBoneBuffer(InLODIndex, SectionIndex, false);
-				const FSkeletalMeshObject::FBoneBufferSRV PrevBones    = InMeshObject->GetSectionBoneBuffer(InLODIndex, SectionIndex, true);
+				const FSkeletalMeshObject::FBoneBufferSRV CurrentBones = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(GraphBuilder, Scene, InMeshObject, InLODIndex, SectionIndex, false);
+				const FSkeletalMeshObject::FBoneBufferSRV PrevBones    = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(GraphBuilder, Scene, InMeshObject, InLODIndex, SectionIndex, true);
 				UpdateSection.BoneBuffer 			  = CurrentBones.SRV;
 				UpdateSection.BonePrevBuffer 		  = PrevBones.SRV;
 				UpdateSection.BoneTransformOffset	  = CurrentBones.Offset;
@@ -603,6 +604,7 @@ static void AddHairSkinCacheDebugPass(
 static void GetOrAllocateCachedGeometry(
 	FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* ShaderMap, 
+	FSceneInterface* Scene,
 	const FSkeletalMeshSceneProxy* Proxy,
 	const FHairStrandsRestRootResource* RootResource,
 	const bool bOutputTriangleData,
@@ -642,7 +644,7 @@ static void GetOrAllocateCachedGeometry(
 	FRDGBufferSRVRef DeformedPositionSRV = nullptr;
 	FRDGBufferSRVRef DeformedPreviousPositionSRV = nullptr;
 	FRDGBufferSRVRef DeformedTangentSRV = nullptr;
-	OutHairGeometryCache.GetOrAdd(GraphBuilder, SkeletalMeshObject, &LODData, LODIndex, UniqueSections, DeformedPositionSRV, DeformedPreviousPositionSRV, DeformedTangentSRV);
+	OutHairGeometryCache.GetOrAdd(GraphBuilder, Scene, SkeletalMeshObject, &LODData, LODIndex, UniqueSections, DeformedPositionSRV, DeformedPreviousPositionSRV, DeformedTangentSRV);
 
 	// Fill in result
 	for (uint32 SectionIndex : UniqueSections)
@@ -781,7 +783,7 @@ static FHairMeshLODData GetCacheGeometryForHair(
 					FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::Inline);
 
 					uint32 OutTotalSectionCount = 0;
-					GetOrAllocateCachedGeometry(GraphBuilder, ShaderMap, SceneProxy, RootResource, bOutputTriangleData, Out, OutHairGeometryCache, OutTotalSectionCount);
+					GetOrAllocateCachedGeometry(GraphBuilder, ShaderMap, Scene, SceneProxy, RootResource, bOutputTriangleData, Out, OutHairGeometryCache, OutTotalSectionCount);
 					OutHairGeometryCache.AddDebug(Instance, SceneProxy, Out, PositionUpdateType, FHairGeometryCache::ECacheType::HairCache, OutTotalSectionCount);
 				}
 			}
@@ -1172,7 +1174,7 @@ static void RunHairStrandsDeformation_Guide(
 				
 					if (LodRenderData && LodRenderData->RenderSections.IsValidIndex(InstanceData.Instance->DeformedSection)) 
 					{
-						FSkeletalMeshObject::FBoneBufferSRV BoneBuffer = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
+						FSkeletalMeshObject::FBoneBufferSRV BoneBuffer = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(GraphBuilder, Scene, SkeletalMeshObject, LodIndex, InstanceData.Instance->DeformedSection, false);
 
 						// Guides deformation based on the skeletal mesh bones
 						FRDGImportedBuffer GuideDeformResource = Register(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetBuffer(FHairStrandsDeformedResource::Current), ERDGImportedBufferFlags::CreateUAV);

@@ -39,20 +39,17 @@ bool FSkinningCache::IsAsyncPlanSupported() const
 
 void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet)
 {
-	Storage->Update(GraphBuilder, Packet.Capacities.RequiredStorageSize);
+	// A reserved buffer commits its size when the graph runs, after this plan's allocations. Immediate mode runs that commit in
+	// PrepareStorage, before the plan allocates, so commit again for the allocations this plan added.
+	if (!Storage->IsReserved() || FRDGBuilder::IsImmediateMode())
+	{
+		Storage->Update(GraphBuilder, Packet.Capacities.RequiredStorageSize);
+	}
 
 	if (!Packet.StorageMoves.IsEmpty())
 	{
 		UE::SkinningCache::AddBlockMovePass(GraphBuilder, Storage->Register(GraphBuilder), Packet.StorageMoves);
 		Packet.StorageMoves.Reset();
-	}
-
-	if (VertexStreams)
-	{
-		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedLODs = Packet.VertexStreamRemovedLODs, &Updates = Packet.VertexStreamUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
-		{
-			Binder->UpdateVertexStreams(RHICmdList, StorageBuffer, RemovedLODs, Updates, FrameNumber);
-		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
 	}
 
 	UE::Tasks::FTask StateUploadTask = Instances.Upload(GraphBuilder, Packet.Capacities.States, Packet.PlanTask);
@@ -129,8 +126,16 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 #if !UE_BUILD_SHIPPING
 	ValidateHistory(GraphBuilder, Packet, StorageBuffer);
 #endif
+}
 
-	if (VertexStreams)
+void FSkinningCache::UseExternalAccessMode(FRDGBuilder& GraphBuilder) const
+{
+	if (!VertexStreams)
+	{
+		return;
+	}
+
+	if (FRDGBufferRef StorageBuffer = Storage->Register(GraphBuilder))
 	{
 		GraphBuilder.UseExternalAccessMode(StorageBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask, ERHIPipeline::All);
 	}

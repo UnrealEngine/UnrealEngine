@@ -278,7 +278,10 @@ namespace UE::SkinningCache
 			}
 		}
 
-		/** Raster kinds advance the entries with a previous pose, the ray tracing kind the others. RasterStatsSlots: the slots counted in raster stats. */
+		/**
+		 * Raster kinds advance the entries with a previous pose, the ray tracing kind the others. RasterStatsSlots: the slots counted in raster stats.
+		 * GatherBoneTransforms returns the gathered bone transform offset; it is called only for skinning writes that don't read the scene bone transforms.
+		 */
 		void AppendSlotWrites(
 			FSlotEntries& Entries,
 			int32 SourceHandle,
@@ -286,7 +289,8 @@ namespace UE::SkinningCache
 			Dispatch::EEntryKind EntryKind,
 			const FLODDemand& LODDemand,
 			EPoseUpdate PoseUpdate,
-			const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots);
+			const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots,
+			TFunctionRef<uint32()> GatherBoneTransforms);
 
 		void SetAdjacency(int32 SourceHandle, const RecomputeTangents::FAdjacency* Adjacency)
 		{
@@ -310,7 +314,8 @@ namespace UE::SkinningCache
 		Dispatch::EEntryKind EntryKind,
 		const FLODDemand& LODDemand,
 		EPoseUpdate PoseUpdate,
-		const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots)
+		const TBitArray<SceneRenderingBitArrayAllocator>* RasterStatsSlots,
+		TFunctionRef<uint32()> GatherBoneTransforms)
 	{
 		const uint32 FirstSlotWrite = Layout::GetNumSlotWrites(Packet.SlotWrites);
 		const bool bHasPreviousPositions = (EntryKind != Dispatch::EEntryKind::RayTracing);
@@ -355,6 +360,11 @@ namespace UE::SkinningCache
 				SlotWrite.Slot = Slot;
 				SlotWrite.Flags = Decision.SlotWriteFlags;
 				SlotWrite.EntryOffset = Entry.Block.Offset;
+
+				if (bSkins && !bReadsSceneBoneTransforms)
+				{
+					SlotWrite.BoneTransformOffset = GatherBoneTransforms();
+				}
 
 				if (bHasDynamicMeshBounds && bSkins)
 				{
@@ -455,7 +465,7 @@ namespace UE::SkinningCache
 }
 
 void FSkinningCache::Plan(
-	FRHICommandListBase& RHICmdList,
+	FRHICommandList& RHICmdList,
 	FUpdatePacket& Packet,
 	FSkinningCacheInstances::FGetSceneInstances GetSceneInstances,
 	UE::SkinningCache::FQueryActiveSlots QueryActiveSlots)
@@ -761,10 +771,22 @@ void FSkinningCache::Plan(
 					LODDemand.PoseChangedSlots.CombineWithBitwiseOR(LODDemand.RayTraceSlots, EBitwiseOperatorFlags::MaintainSize);
 				}
 
+				const bool bGathersBoneTransforms = Primitive.IsBoneMapGatherRequired(LOD.LODIndex);
 				Layout::FSlotWrite TableSlotWrite =
 				{
 					  .PrimitiveIndex = uint32(Primitive.PrimitiveIndex)
-					, .BoneTransformOffset = GatherLODBoneTransforms(Packet, Primitive, LOD)
+					, .BoneTransformOffset = bGathersBoneTransforms ? 0u : uint32(SKINNING_CACHE_SCENE_BONE_TRANSFORMS)
+				};
+
+				TOptional<uint32> GatheredBoneTransformOffset;
+				const auto GatherBoneTransforms = [&]() -> uint32
+				{
+					if (!GatheredBoneTransformOffset.IsSet())
+					{
+						GatheredBoneTransformOffset = GatherLODBoneTransforms(Packet, Primitive, LOD);
+					}
+
+					return GatheredBoneTransformOffset.GetValue();
 				};
 
 				if (Packet.DeformationInputs)
@@ -800,7 +822,7 @@ void FSkinningCache::Plan(
 					Layout::FSlotWrite RasterSlotWrite = TableSlotWrite;
 					RasterSlotWrite.DynamicMeshBoundsSlot = GetDynamicMeshBounds(Primitive.PrimitiveIndex).GetSlot(LOD.LODIndex);
 
-					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, RasterSlotWrite, RasterEntryKind, LODDemand, PoseUpdate, &LODDemand.RasterSlots);
+					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, RasterSlotWrite, RasterEntryKind, LODDemand, PoseUpdate, &LODDemand.RasterSlots, GatherBoneTransforms);
 
 					if (VertexStreams && LOD.Entries.GetNumSlots() == 1)
 					{
@@ -812,7 +834,7 @@ void FSkinningCache::Plan(
 				const uint32 NumCurrentPoseEntries = LOD.Entries.GetNumAllocated() - LOD.Entries.GetNumAllocatedWithPreviousPose();
 				if (NumCurrentPoseEntries != 0)
 				{
-					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, TableSlotWrite, Dispatch::EEntryKind::RayTracing, LODDemand, PoseUpdate, nullptr);
+					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, TableSlotWrite, Dispatch::EEntryKind::RayTracing, LODDemand, PoseUpdate, nullptr, GatherBoneTransforms);
 
 #if RHI_RAYTRACING
 					RayTracingStats.EntryBytes += uint64(NumCurrentPoseEntries) * Layout::GetNumEntryBytes(LOD.NumPoseBytes, Layout::NumRayTracingPoseHalves);
@@ -917,6 +939,11 @@ void FSkinningCache::Plan(
 		Audit();
 	}
 #endif
+
+	if (Storage->IsReserved())
+	{
+		UpdateStorageBindings(RHICmdList, Packet, Packet.StorageBuffer);
+	}
 }
 
 void FSkinningCache::ReportAllocationFailure()
@@ -969,11 +996,6 @@ void FSkinningCache::AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOr
 
 uint32 FSkinningCache::GatherLODBoneTransforms(FUpdatePacket& Packet, const FPrimitive& Primitive, const FPrimitiveLOD& LOD) const
 {
-	if (!Primitive.IsBoneMapGatherRequired(LOD.LODIndex))
-	{
-		return uint32(SKINNING_CACHE_SCENE_BONE_TRANSFORMS);
-	}
-
 	const TConstArrayView<FBoneIndexType> BoneMap = LODSources.GetBoneLayout(LOD.SourceHandle).BoneMap;
 	return UE::SkinningCache::GatherBoneTransforms(Packet.BoneTransforms, BoneMap, UE::SkinningCache::GetSkeletonBoneTransforms(*Primitive.MeshObject));
 }

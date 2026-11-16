@@ -237,8 +237,14 @@ namespace UE::SkinningCache
 			return GetNumNeededWords(GetAllocatedBytesEnd());
 		};
 
-		if (Buffer.IsReserved() && PooledBuffer)
+		if (Buffer.IsReserved())
 		{
+			if (!PooledBuffer)
+			{
+				Buffer.ResizeBufferIfNeeded(GraphBuilder, GetNeededWords());
+				PooledBuffer = Buffer.GetPooledBuffer();
+			}
+
 			Buffer.ResizeReservedBufferIfNeeded(GraphBuilder, GetNeededWords);
 			return;
 		}

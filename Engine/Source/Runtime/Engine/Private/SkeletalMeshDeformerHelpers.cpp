@@ -10,6 +10,7 @@
 #include "SceneInterface.h"
 #include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderGPUSkin.h"
+#include "SkinningSceneExtensionInterface.h"
 
 FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
 	FSkeletalMeshObject const* InMeshObject,
@@ -23,6 +24,25 @@ FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshDeformerHelpers::GetBoneBufferF
 	}
 
 	return InMeshObject->GetSectionBoneBuffer(InLodIndex, InSectionIndex, bInPreviousFrame);
+}
+
+FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
+	FRDGBuilder& GraphBuilder,
+	FSceneInterface* Scene,
+	FSkeletalMeshObject const* InMeshObject,
+	int32 InLodIndex,
+	int32 InSectionIndex,
+	bool bInPreviousFrame)
+{
+	const FSkeletalMeshObject::FBoneBufferSRV BoneBuffer = GetBoneBufferForReading(InMeshObject, InLodIndex, InSectionIndex, bInPreviousFrame);
+
+	ISkinningSceneExtension* SkinningSceneExtension = Scene ? Scene->GetSkinningSceneExtension() : nullptr;
+	if (SkinningSceneExtension && BoneBuffer.SRV)
+	{
+		SkinningSceneExtension->UseExternalBoneTransforms(GraphBuilder);
+	}
+
+	return BoneBuffer;
 }
 
 FRHIShaderResourceView* FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(

@@ -213,8 +213,14 @@ namespace UE::SkinningCache::RayTracing
 		TArray<TUniquePtr<FSkinnedRayTracingGeometry>> ReleasedGeometries;
 		/** Selected by the plan; requested by the next render that ray traces. */
 		TArray<FSlotRef> InitialBuilds;
-		/** Requested by every render while built and marked for update. */
-		TArray<FSlotRef> RefitSlots;
+		struct FRefitSlot
+		{
+			FSlotRef Ref;
+			int32 PrimitiveIndex = INDEX_NONE;
+		};
+
+		/** Requested by every render while built and marked for update. Renders skip slots of primitives they didn't gather before reading them. */
+		TArray<FRefitSlot> RefitSlots;
 		/** Built and not marked for update: requested only by the render that moves geometries to a replaced storage buffer. */
 		TArray<FSlotRef> HeldSlots;
 		/** By scene primitive index. */

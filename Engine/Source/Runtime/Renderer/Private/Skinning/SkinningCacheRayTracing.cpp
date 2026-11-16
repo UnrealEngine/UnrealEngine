@@ -774,8 +774,17 @@ namespace UE::SkinningCache::RayTracing
 					Slot.Geometry->SetRequiresUpdate(bRequiresUpdate);
 				}
 
-				TArray<FSlotRef>& Slots = Slot.Geometry->GetRequiresUpdate() ? RefitSlots : HeldSlots;
-				Slots.Add({ .Primitive = &Primitive, .Slot = SlotIndex });
+				const FSlotRef BuiltRef = { .Primitive = &Primitive, .Slot = SlotIndex };
+
+				if (Slot.Geometry->GetRequiresUpdate())
+				{
+					RefitSlots.Add({ .Ref = BuiltRef, .PrimitiveIndex = Primitive.PrimitiveIndex });
+				}
+				else
+				{
+					HeldSlots.Add(BuiltRef);
+				}
+
 				continue;
 			}
 
@@ -1177,18 +1186,18 @@ namespace UE::SkinningCache::RayTracing
 		// (an update clears the mark, so later renders of the frame skip them). Primitives handed off since the plan have no handle.
 		int32 NumRefitRequests = 0;
 
-		for (const FSlotRef& Ref : RefitSlots)
+		for (const FRefitSlot& RefitSlot : RefitSlots)
 		{
-			const FPrimitive& Primitive = *Ref.Primitive;
-			const FRayTracingSlot* Slot = (Primitive.Handle != INDEX_NONE) ? FindSlot(Ref) : nullptr;
-
-			if (!Slot || !Slot->Geometry || Slot->State != EBLASState::Built || !Slot->Geometry->GetRequiresUpdate())
+			const bool bIsGathered = GatheredPrimitives.IsValidIndex(RefitSlot.PrimitiveIndex) && GatheredPrimitives[RefitSlot.PrimitiveIndex];
+			if (!bIsGathered && !bIsStorageReplaced)
 			{
 				continue;
 			}
 
-			const bool bIsGathered = GatheredPrimitives.IsValidIndex(Primitive.PrimitiveIndex) && GatheredPrimitives[Primitive.PrimitiveIndex];
-			if (!bIsGathered && !bIsStorageReplaced)
+			const FSlotRef& Ref = RefitSlot.Ref;
+			const FRayTracingSlot* Slot = (Ref.Primitive->Handle != INDEX_NONE) ? FindSlot(Ref) : nullptr;
+
+			if (!Slot || !Slot->Geometry || Slot->State != EBLASState::Built || !Slot->Geometry->GetRequiresUpdate())
 			{
 				continue;
 			}

@@ -80,7 +80,7 @@ bool UE::SkinningCache::IsRequiredForInstancedSkinnedMeshes(EShaderPlatform Plat
 
 namespace UE::SkinningCache
 {
-	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData)
+	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData, uint32 MaxDispatchThreadGroups)
 	{
 		if (uint32(RenderData.LODRenderData.Num()) > INSTANCE_LOD_OVERRIDE_MAX_LODS)
 		{
@@ -93,7 +93,7 @@ namespace UE::SkinningCache
 			return false;
 		}
 
-		const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * SKINNING_CACHE_THREAD_GROUP_SIZE;
+		const uint64 MaxDispatchVertices = uint64(MaxDispatchThreadGroups) * SKINNING_CACHE_THREAD_GROUP_SIZE;
 		const uint64 MaxTypedViewElements = GetMaxTypedViewElements();
 
 		for (const FSkeletalMeshLODRenderData& LODData : RenderData.LODRenderData)
@@ -125,13 +125,13 @@ namespace UE::SkinningCache
 		return true;
 	}
 
-	bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode)
+	bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode, uint32 MaxDispatchThreadGroups)
 	{
 		const int32 NumLODs = RenderData.LODRenderData.Num();
 		const bool bHasBoneMapStorage = StorageMode == EBoneTransformStorageMode::BoneMap;
 		const bool bHasCompatibleLODLayout = RenderData.HasUnifiedBoneMap() || (NumLODs == 1);
 		const bool bHasCompatibleLayout = (NumLODs > 0) && bHasBoneMapStorage && bHasCompatibleLODLayout;
-		return bHasCompatibleLayout && CanServeRenderData(RenderData);
+		return bHasCompatibleLayout && CanServeRenderData(RenderData, MaxDispatchThreadGroups);
 	}
 
 	static bool IsLegacyFallbackActive()
@@ -216,7 +216,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, StorageMode);
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, StorageMode, GRHIMaxDispatchThreadGroupsPerDimension.X);
 		const bool bUsesSkeletonBatching = MeshDesc.TransformProvider && MeshDesc.TransformProvider->UsesSkeletonBatching();
 		const bool bCacheCanServe = bCanServeRenderData && !bUsesSkeletonBatching && RHISupportsManualVertexFetch(ShaderPlatform);
 
@@ -273,7 +273,7 @@ namespace UE::SkinningCache
 			return ESkinningCacheEligibility::None;
 		}
 
-		if (!CanServeInstancedRenderData(RenderData, StorageMode))
+		if (!CanServeInstancedRenderData(RenderData, StorageMode, GRHIMaxDispatchThreadGroupsPerDimension.X))
 		{
 			return ESkinningCacheEligibility::None;
 		}
@@ -292,7 +292,7 @@ namespace UE::SkinningCache
 			&& !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
 			&& IsEnabled(ShaderPlatform)
-			&& CanServeRenderData(RenderData);
+			&& CanServeRenderData(RenderData, GRHIMaxDispatchThreadGroupsPerDimension.X);
 
 		if (!bServesRenderData)
 		{
