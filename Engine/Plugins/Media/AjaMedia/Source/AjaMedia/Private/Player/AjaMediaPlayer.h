@@ -14,10 +14,10 @@
 
 class FAjaMediaAudioSample;
 class FAjaMediaAudioSamplePool;
+class FAjaMediaBinarySample;
 class FAjaMediaBinarySamplePool;
 class FAjaMediaTextureSample;
 class FAjaMediaTextureSamplePool;
-class FMediaIOCoreBinarySampleBase;
 struct FSlateBrush;
 class IMediaEventSink;
 
@@ -149,8 +149,8 @@ private:
 	TUniquePtr<FAjaMediaBinarySamplePool> MetadataSamplePool;
 	TUniquePtr<FAjaMediaTextureSamplePool> TextureSamplePool;
 
-	TSharedPtr<FMediaIOCoreBinarySampleBase, ESPMode::ThreadSafe> AjaThreadCurrentAncSample;
-	TSharedPtr<FMediaIOCoreBinarySampleBase, ESPMode::ThreadSafe> AjaThreadCurrentAncF2Sample;
+	TSharedPtr<FAjaMediaBinarySample, ESPMode::ThreadSafe> AjaThreadCurrentAncSample;
+	TSharedPtr<FAjaMediaBinarySample, ESPMode::ThreadSafe> AjaThreadCurrentAncF2Sample;
 	TSharedPtr<FAjaMediaAudioSample, ESPMode::ThreadSafe> AjaThreadCurrentAudioSample;
 	TSharedPtr<FAjaMediaTextureSample, ESPMode::ThreadSafe> AjaThreadCurrentTextureSample;
 

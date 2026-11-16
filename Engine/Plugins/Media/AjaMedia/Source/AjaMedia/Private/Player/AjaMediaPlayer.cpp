@@ -518,10 +518,14 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 	{
 		if (AjaThreadCurrentAncSample.IsValid())
 		{
+			AjaThreadCurrentAncSample->SetFilledSize(InAncillaryFrame.AncBufferSize);
 			if (AjaThreadCurrentAncSample->SetProperties(DecodedTime, VideoFrameRate, DecodedTimecode))
 			{
 				AddMetadataSample(AjaThreadCurrentAncSample.ToSharedRef());
 			}
+			// The queue owns the sample now. Without video nothing else resets it, and a paused input still delivers
+			// frames, into the library's own buffer, that would resize it.
+			AjaThreadCurrentAncSample.Reset();
 		}
 		else
 		{
@@ -538,10 +542,12 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 	{
 		if (AjaThreadCurrentAncF2Sample.IsValid())
 		{
+			AjaThreadCurrentAncF2Sample->SetFilledSize(InAncillaryFrame.AncF2BufferSize);
 			if (AjaThreadCurrentAncF2Sample->SetProperties(DecodedTimeF2, VideoFrameRate, DecodedTimecodeF2))
 			{
 				AddMetadataSample(AjaThreadCurrentAncF2Sample.ToSharedRef());
 			}
+			AjaThreadCurrentAncF2Sample.Reset();
 		}
 		else
 		{
