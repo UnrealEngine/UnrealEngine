@@ -56,7 +56,8 @@ namespace UE::WasmFetchBackend
 				if (Size.load() < 0)
 				{
 					const int64 Fetched = UE::WasmIoWorker::FileSize(Url.c_str(), ChunkSize);
-					if (Fetched > 0)
+					// (a failed size is a negative errno, which stat passes on, and is asked again; 0 is an empty file)
+					if (Fetched >= 0)
 					{
 						Size.store(Fetched);
 					}

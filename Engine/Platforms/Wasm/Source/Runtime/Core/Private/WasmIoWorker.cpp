@@ -237,7 +237,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 			var SizeOnly = Url.split(/[?#]/)[0].toLowerCase().endsWith(".ucas");
 			var Asked = "bytes=0-" + (SizeOnly ? 0 : ChunkSize * 2 - 1);
 			var First = await Fetch(Url, { headers: { "Range": Asked } });
-			var Size = NaN, Data, Total, bNoRanges = false;
+			var Size = NaN, Data, Total, bNoRanges = false, Passing = 0;
 			if (First.status === 416) {
 				// A range past the end gets the bytes up to it (RFC 9110); a host that refuses it instead still says the size
 				// ("bytes */<size>"): the file is empty only when that is 0, else its bytes are fetched again with a range inside
@@ -257,7 +257,9 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 					// the host ignored the range inside the file: that is the whole file
 					Again = "";
 				} else if (Again && First.status !== 206) {
-					// the host refuses even a range inside the file: fetch the whole file
+					// the host refuses even a range inside the file: fetch the whole file. A passing error on the range (5xx, 429,
+					// 408) is kept, so if the whole file fails too a size request still sees it and tries again (FileSize)
+					if (First.status >= 500 || First.status === 429 || First.status === 408) Passing = First.status;
 					if (First.body) First.body.cancel();
 					console.warn("WasmFS fetch: " + Url + " refused bytes=0-" + (Size - 1) + " (status " + First.status + "); reading the whole file");
 					Again = "";
@@ -267,7 +269,8 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 				if (Again ? First.status !== 206 : First.status !== 200) {
 					if (First.body) First.body.cancel();
 					console.error("WasmFS fetch: " + Url + " asked " + Asked + ", got status 416 (Content-Range " + Refused + "), then status " + First.status + " for " + (Again || "the whole file"));
-					throw Fail(First.status === 404 ? 404 : 0);
+					// (the HTTP status, so a size request tries a passing error again: FileSize; a read answers it as before)
+					throw Fail(Passing || (First.status >= 400 ? First.status : 0));
 				}
 				// The whole-file answer is read as a stream: its first two chunks kept (none for an IoStore container, which only
 				// needs its size), the rest counted, so its size is the decoded body's whatever its encoding
@@ -480,6 +483,11 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 				Answer(Request.Reply, Failure && Failure.Status === 404 ? -1 : -2);
 			}
 		};
+		// UE-414756: a size request the host answers with a passing error (5xx, 429, 408) is tried again after the same waits as a
+		// read the network broke (NetworkRetryMs). Once one answered -2 and the engine mounted the .ucas as 0 bytes: its reads asked
+		// for negative sizes and the game aborted (GDefaultMaterials). A size that still fails is answered -1 (404) or -2, which
+		// the engine takes as a file it cannot open (never as 0 bytes), and the page is told the file's status (its file card)
+		var TransientStatus = function(Status) { return Status >= 500 || Status === 429 || Status === 408; };
 		var FileSize = async function(Request, Attempt) {
 			try {
 				Answer(Request.Reply, (await FileInfo(Request.Url, Request.ChunkSize)).Size);
@@ -487,7 +495,19 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 				// (a size the network failed is no empty file: answered 0, the engine read a mounted .pak as invalid)
 				if (NetworkLost(Failure)) return OnNetworkLost(Request, Failure, Attempt || 0, FileSize);
 				if (Request.NetworkFailure) return OnNetworkLost(Request, Request.NetworkFailure, Attempt || 0, FileSize, true);
-				Answer(Request.Reply, -2);
+				var Status = (Failure && Failure.Status) || 0;
+				Request.HttpTries = Request.HttpTries || 0;
+				if (TransientStatus(Status) && Request.HttpTries < NetworkRetryMs.length) {
+					console.warn("WasmFS fetch: " + Request.Url.split(/[?#]/)[0] + " (size) got HTTP " + Status + "; trying again in " + NetworkRetryMs[Request.HttpTries] + " ms");
+					await new Promise(function(Resolve) { setTimeout(Resolve, NetworkRetryMs[Request.HttpTries++]); });
+					return FileSize(Request, Attempt);
+				}
+				if (Status >= 400) {
+					console.error("WasmFS fetch: " + Request.Url.split(/[?#]/)[0] + " (size) got HTTP " + Status + (Request.HttpTries ? " after " + (Request.HttpTries + 1) + " tries" : "") + ": the file cannot be opened");
+					// to the thread that made this worker (the browser main thread: WasmIoWorker_Create), before the engine hears of it
+					if (typeof postMessage === "function") postMessage({ Kind: "file-problem", Url: Request.Url, Status: Status });
+				}
+				Answer(Request.Reply, Status === 404 ? -1 : -2);
 			}
 		};
 
@@ -534,6 +554,17 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 				try { Sizes[new URL(Entry.url, location.href).href] = Entry.size; } catch (Failure) {}
 			}
 		}
+		// A game file the host refused (the worker's 'file-problem': a size request's HTTP error) leads the page's stop card
+		// (wasm-play.js window.ueFileProblem), as the data cache worker's report does; with no data cache worker (?sw=0) only this says it
+		IoWorker.onmessage = function(Event) {
+			var Problem = Event.data;
+			if (!Problem || Problem.Kind !== "file-problem" || typeof window === "undefined" || typeof window.ueFileProblem !== "function") return;
+			try {
+				var Base = new URL(".", location.href).href;
+				var Url = new URL(String(Problem.Url), location.href).href.split(/[?#]/)[0];
+				window.ueFileProblem({ path: Url.indexOf(Base) === 0 ? Url.slice(Base.length) : Url, status: Problem.Status });
+			} catch (Failure) {}
+		};
 		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes, Lost: Lost });
 		Module["ueIoWorker"] = IoWorker;
 		return ChannelNumber;
@@ -693,9 +724,11 @@ namespace UE::WasmIoWorker
 	{
 		if (!Start())
 		{
-			return 0;
+			return -EIO;
 		}
+		// A failed size is a file that cannot be opened (WasmFS's getSize answers a negative errno, so stat fails and the
+		// container is not mounted), never 0 bytes: a .ucas mounted as 0 bytes read negative sizes and the game aborted (UE-414756)
 		const double Result = RequestFile(false, Url, ChunkSize, 0, 0, nullptr);
-		return Result > 0.0 ? int64(Result) : 0;
+		return Result == -1.0 ? -ENOENT : Result < 0.0 ? -EIO : int64(Result);
 	}
 }
