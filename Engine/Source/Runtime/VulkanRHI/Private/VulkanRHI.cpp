@@ -1053,6 +1053,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHIGlobals.MaxViewDimensionForTypedBuffer = Props.limits.maxTexelBufferElements;
 		GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = FMath::Min<uint64>(Props.limits.maxStorageBufferRange, GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer);  // Might be set by maintenance4
 		GMaxComputeSharedMemory = Props.limits.maxComputeSharedMemorySize;
+		GRHIGlobals.MaxComputeStorageBuffers = int32(FMath::Min<uint32>(Props.limits.maxPerStageDescriptorStorageBuffers, MAX_int32));
 		GMaxTextureMipCount = FPlatformMath::CeilLogTwo( GMaxTextureDimensions ) + 1;
 		GMaxTextureMipCount = FPlatformMath::Min<int32>( MAX_TEXTURE_MIP_COUNT, GMaxTextureMipCount );
 		GMaxCubeTextureDimensions = Props.limits.maxImageDimensionCube;

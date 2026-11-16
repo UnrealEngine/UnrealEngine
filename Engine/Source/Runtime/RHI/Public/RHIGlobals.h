@@ -338,6 +338,9 @@ struct FRHIGlobals
 	/** The maximum size allowed for Shared Compute Memory. */
 	TRHIGlobal<int64> MaxComputeSharedMemory = (1 << 15);
 
+	/** The maximum number of storage buffers (raw and structured buffers) a compute shader can bind; ES3.1 guarantees 4. */
+	TRHIGlobal<int32> MaxComputeStorageBuffers = MAX_int32;
+
 	/** The maximum size allowed for 3D textures in all three dimensions. */
 	TRHIGlobal<int32> MaxVolumeTextureDimensions = 2048;
 

@@ -835,6 +835,10 @@ static void InitRHICapabilitiesForGL()
 
 	LOG_AND_GET_GL_INT_TEMP(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, 0);
 	LOG_AND_GET_GL_INT_TEMP(GL_MAX_COMPUTE_SHARED_MEMORY_SIZE, 0);
+#if defined(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
+	LOG_AND_GET_GL_INT_TEMP(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, 0);
+	LOG_AND_GET_GL_INT_TEMP(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 0);
+#endif
 	
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo")))
@@ -946,6 +950,13 @@ static void InitRHICapabilitiesForGL()
 
 #if defined(GL_MAX_COMPUTE_SHARED_MEMORY_SIZE)
 	GMaxComputeSharedMemory = Value_GL_MAX_COMPUTE_SHARED_MEMORY_SIZE;
+#endif
+
+#if defined(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
+	GRHIGlobals.MaxComputeStorageBuffers = FMath::Min(Value_GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, Value_GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+#else
+	// Without the query, the least OpenGL ES 3.1 guarantees.
+	GRHIGlobals.MaxComputeStorageBuffers = 4;
 #endif
 
 	GMaxWorkGroupInvocations = Value_GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS;
