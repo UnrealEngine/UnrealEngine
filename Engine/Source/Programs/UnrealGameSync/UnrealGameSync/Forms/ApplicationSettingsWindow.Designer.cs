@@ -58,6 +58,7 @@ namespace UnrealGameSync
 			AutomationPortTextBox = new System.Windows.Forms.TextBox();
 			groupBox5 = new System.Windows.Forms.GroupBox();
 			CustomToolsListBox = new System.Windows.Forms.CheckedListBox();
+			CustomToolsSearchTextBox = new TextBoxWithCueBanner();
 			groupBox7 = new System.Windows.Forms.GroupBox();
 			FilterProjectsByWorkspaceCheckBox = new System.Windows.Forms.CheckBox();
 			groupBoxLore = new System.Windows.Forms.GroupBox();
@@ -226,7 +227,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 777);
+			OkBtn.Location = new System.Drawing.Point(655, 826);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -238,7 +239,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 777);
+			CancelBtn.Location = new System.Drawing.Point(750, 826);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -395,7 +396,7 @@ namespace UnrealGameSync
 			// groupBoxLore
 			//
 			groupBoxLore.Controls.Add(EnableLoreModeCheckBox);
-			groupBoxLore.Location = new System.Drawing.Point(17, 719);
+			groupBoxLore.Location = new System.Drawing.Point(17, 611);
 			groupBoxLore.Name = "groupBoxLore";
 			groupBoxLore.Size = new System.Drawing.Size(822, 52);
 			groupBoxLore.TabIndex = 11;
@@ -415,13 +416,25 @@ namespace UnrealGameSync
 			//
 			// groupBox5
 			//
+			groupBox5.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+			groupBox5.Controls.Add(CustomToolsSearchTextBox);
 			groupBox5.Controls.Add(CustomToolsListBox);
-			groupBox5.Location = new System.Drawing.Point(17, 611);
+			groupBox5.Location = new System.Drawing.Point(17, 669);
 			groupBox5.Name = "groupBox5";
-			groupBox5.Size = new System.Drawing.Size(822, 102);
+			groupBox5.Size = new System.Drawing.Size(822, 151);
 			groupBox5.TabIndex = 7;
 			groupBox5.TabStop = false;
 			groupBox5.Text = "Custom Tools";
+			//
+			// CustomToolsSearchTextBox
+			//
+			CustomToolsSearchTextBox.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+			CustomToolsSearchTextBox.CueBanner = "Search tools";
+			CustomToolsSearchTextBox.Location = new System.Drawing.Point(18, 23);
+			CustomToolsSearchTextBox.Name = "CustomToolsSearchTextBox";
+			CustomToolsSearchTextBox.Size = new System.Drawing.Size(787, 23);
+			CustomToolsSearchTextBox.TabIndex = 0;
+			CustomToolsSearchTextBox.TextChanged += CustomToolsSearchTextBox_TextChanged;
 			// 
 			// CustomToolsListBox
 			// 
@@ -429,10 +442,10 @@ namespace UnrealGameSync
 			CustomToolsListBox.CheckOnClick = true;
 			CustomToolsListBox.FormattingEnabled = true;
 			CustomToolsListBox.IntegralHeight = false;
-			CustomToolsListBox.Location = new System.Drawing.Point(18, 23);
+			CustomToolsListBox.Location = new System.Drawing.Point(18, 52);
 			CustomToolsListBox.Name = "CustomToolsListBox";
-			CustomToolsListBox.Size = new System.Drawing.Size(787, 60);
-			CustomToolsListBox.TabIndex = 0;
+			CustomToolsListBox.Size = new System.Drawing.Size(787, 80);
+			CustomToolsListBox.TabIndex = 1;
 			CustomToolsListBox.ItemCheck += CustomToolsListBox_ItemCheck;
 			//
 			// groupBox3
@@ -481,7 +494,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 777);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 826);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -544,7 +557,7 @@ namespace UnrealGameSync
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 816);
+			ClientSize = new System.Drawing.Size(857, 865);
 			Controls.Add(groupBoxLore);
 			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
@@ -556,7 +569,7 @@ namespace UnrealGameSync
 			Controls.Add(CancelBtn);
 			Controls.Add(OkBtn);
 			Controls.Add(groupBox1);
-			FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
+			FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
 			Icon = Properties.Resources.Icon;
 			MaximizeBox = false;
 			MinimizeBox = false;
@@ -578,6 +591,7 @@ namespace UnrealGameSync
 			flowLayoutPanel1.ResumeLayout(false);
 			flowLayoutPanel1.PerformLayout();
 			groupBox5.ResumeLayout(false);
+			groupBox5.PerformLayout();
 			groupBox7.ResumeLayout(false);
 			groupBox7.PerformLayout();
 			groupBoxLore.ResumeLayout(false);
@@ -618,6 +632,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 		private System.Windows.Forms.GroupBox groupBox5;
 		private System.Windows.Forms.CheckedListBox CustomToolsListBox;
+		private TextBoxWithCueBanner CustomToolsSearchTextBox;
 		private System.Windows.Forms.GroupBox groupBox7;
 		private System.Windows.Forms.CheckBox FilterProjectsByWorkspaceCheckBox;
 		private System.Windows.Forms.GroupBox groupBoxLore;

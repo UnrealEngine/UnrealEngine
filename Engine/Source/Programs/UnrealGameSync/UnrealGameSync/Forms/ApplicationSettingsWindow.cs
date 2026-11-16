@@ -51,11 +51,13 @@ namespace UnrealGameSync
 
 		Result _result = Result.Ok;
 
+		// All tools, including those hidden by the search filter
+		readonly List<ToolItem> _toolItems = new List<ToolItem>();
+
 		class ToolItem
 		{
 			public Guid Id => Definition.Id;
 
-			public int Index { get; }
 			public ToolInfo Definition { get; }
 			public List<ToolItem> RequiresTools { get; } = new List<ToolItem>();
 
@@ -65,9 +67,8 @@ namespace UnrealGameSync
 			// Set when selecting the tool would need a new install of a tool that is now installed from Unreal Toolbox
 			public ToolInfo? ToolboxBlocker { get; }
 
-			public ToolItem(int index, ToolInfo definition, bool enabled, ToolInfo? toolboxBlocker)
+			public ToolItem(ToolInfo definition, bool enabled, ToolInfo? toolboxBlocker)
 			{
-				Index = index;
 				Definition = definition;
 				Enabled = enabled;
 				ToolboxBlocker = toolboxBlocker;
@@ -93,6 +94,11 @@ namespace UnrealGameSync
 			public override string ToString()
 			{
 				return Definition.Description;
+			}
+
+			public bool MatchesFilter(string filter)
+			{
+				return Definition.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || Definition.Description.Contains(filter, StringComparison.OrdinalIgnoreCase);
 			}
 		}
 
@@ -171,7 +177,6 @@ namespace UnrealGameSync
 
 			if (_toolUpdateStatus.Item1)
 			{
-				List<ToolItem> toolItems = new List<ToolItem>();
 				Dictionary<Guid, ToolItem> idToToolItem = new Dictionary<Guid, ToolItem>();
 				IReadOnlyList<ToolInfo> tools = toolUpdateMonitor.GetTools();
 				Dictionary<Guid, ToolInfo> toolboxBlockedTools = ToolUpdateMonitor.FindToolboxBlockedTools(tools, toolUpdateMonitor.GetEnabledTools().Select(x => x.Id).ToHashSet());
@@ -179,13 +184,13 @@ namespace UnrealGameSync
 				{
 					// A blocked tool is never shown as selected, so saving drops a selection UGS cannot act on
 					toolboxBlockedTools.TryGetValue(tool.Id, out ToolInfo? toolboxBlocker);
-					ToolItem toolItem = new ToolItem(toolItems.Count, tool, toolboxBlocker == null && settings.EnabledTools.Contains(tool.Id), toolboxBlocker);
+					ToolItem toolItem = new ToolItem(tool, toolboxBlocker == null && settings.EnabledTools.Contains(tool.Id), toolboxBlocker);
 					idToToolItem[tool.Id] = toolItem;
-					toolItems.Add(toolItem);
+					_toolItems.Add(toolItem);
 				}
 
 				HashSet<ToolItem> dependsOnToolItems = new HashSet<ToolItem>();
-				foreach (ToolItem toolItem in toolItems)
+				foreach (ToolItem toolItem in _toolItems)
 				{
 					dependsOnToolItems.Clear();
 					FindDependencies(toolItem, dependsOnToolItems, idToToolItem);
@@ -200,10 +205,7 @@ namespace UnrealGameSync
 					}
 				}
 
-				foreach (ToolItem toolItem in toolItems)
-				{
-					CustomToolsListBox.Items.Add(toolItem, toolItem.GetCheckState());
-				}
+				PopulateCustomToolsListBox();
 
 				CustomToolsListBox.Enabled = true;
 			}
@@ -212,6 +214,77 @@ namespace UnrealGameSync
 				string message = Regex.Replace(_toolUpdateStatus.Item2, "\n.*$", "...");
 				CustomToolsListBox.Items.Add(message);
 				CustomToolsListBox.Enabled = _toolUpdateStatus.Item1;
+				CustomToolsSearchTextBox.Enabled = false;
+			}
+		}
+
+		protected override void OnLoad(EventArgs e)
+		{
+			base.OnLoad(e);
+
+			// Allow vertical resizing only: the custom tools list can be made taller, or shrunk to about one row so the dialog fits a short screen.
+			// Set here rather than in the designer so the limits use the DPI-scaled size.
+			MinimumSize = new System.Drawing.Size(Size.Width, Size.Height - CustomToolsListBox.Height + CustomToolsListBox.ItemHeight);
+			MaximumSize = new System.Drawing.Size(Size.Width, Int16.MaxValue);
+
+			// Shrink the dialog if it is taller than the screen, so the buttons at the bottom stay reachable
+			System.Drawing.Rectangle workingArea = Screen.FromControl(this).WorkingArea;
+			if (Height > workingArea.Height)
+			{
+				SetBounds(Left, workingArea.Top, Width, workingArea.Height);
+			}
+		}
+
+		protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+		{
+			if (CustomToolsSearchTextBox.Focused)
+			{
+				// Enter would press Ok and close the dialog mid-search
+				if (keyData == Keys.Enter)
+				{
+					return true;
+				}
+
+				// Escape clears the search text instead of closing the dialog
+				if (keyData == Keys.Escape && CustomToolsSearchTextBox.TextLength > 0)
+				{
+					CustomToolsSearchTextBox.Clear();
+					return true;
+				}
+			}
+			return base.ProcessCmdKey(ref msg, keyData);
+		}
+
+		void PopulateCustomToolsListBox()
+		{
+			string filter = CustomToolsSearchTextBox.Text.Trim();
+
+			// Adding a checked item raises ItemCheck; suppress the handler so it does not toggle the tool
+			_recursiveItemCheck = true;
+			CustomToolsListBox.BeginUpdate();
+			try
+			{
+				CustomToolsListBox.Items.Clear();
+				foreach (ToolItem toolItem in _toolItems)
+				{
+					if (filter.Length == 0 || toolItem.MatchesFilter(filter))
+					{
+						CustomToolsListBox.Items.Add(toolItem, toolItem.GetCheckState());
+					}
+				}
+			}
+			finally
+			{
+				CustomToolsListBox.EndUpdate();
+				_recursiveItemCheck = false;
+			}
+		}
+
+		private void CustomToolsSearchTextBox_TextChanged(object sender, EventArgs e)
+		{
+			if (_toolUpdateStatus.Item1)
+			{
+				PopulateCustomToolsListBox();
 			}
 		}
 
@@ -361,9 +434,9 @@ namespace UnrealGameSync
 			if (_toolUpdateStatus.Item1)
 			{
 				List<Guid> newEnabledTools = new List<Guid>();
-				foreach (ToolItem? item in CustomToolsListBox.Items)
+				foreach (ToolItem item in _toolItems)
 				{
-					if (item != null && item.Enabled)
+					if (item.Enabled)
 					{
 						newEnabledTools.Add(item.Definition.Id);
 					}
@@ -442,10 +515,15 @@ namespace UnrealGameSync
 							requiredTool.DependencyRefCount--;
 						}
 
-						CheckState newCheckState = requiredTool.GetCheckState();
-						if (newCheckState != CustomToolsListBox.GetItemCheckState(requiredTool.Index))
+						// The required tool may be hidden by the search filter
+						int requiredToolIndex = CustomToolsListBox.Items.IndexOf(requiredTool);
+						if (requiredToolIndex >= 0)
 						{
-							CustomToolsListBox.SetItemCheckState(requiredTool.Index, newCheckState);
+							CheckState newCheckState = requiredTool.GetCheckState();
+							if (newCheckState != CustomToolsListBox.GetItemCheckState(requiredToolIndex))
+							{
+								CustomToolsListBox.SetItemCheckState(requiredToolIndex, newCheckState);
+							}
 						}
 					}
 				}
