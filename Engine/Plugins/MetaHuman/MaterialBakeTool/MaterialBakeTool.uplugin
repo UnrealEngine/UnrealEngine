@@ -1,0 +1,32 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Material Bake Tool",
+	"Description": "Bakes material outputs to textures, driven by a bake definition asset.",
+	"Category": "Editor",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "http://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Plugins": [
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": false,
+			"Optional": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "MaterialBakeTool",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}
