@@ -2721,7 +2721,7 @@ private:
 		FocusRevisionInGraph(InBranchId, InRevisionId);
 	}
 
-	/** Leaves the graph where it is, and Revision Details open or closed as they are */
+	/** Leaves the graph where it is; a revision opens Revision Details, a branch leaves them as they are */
 	void OnSelectedInGraph(const FString& InBranchId, const FString& InRevisionId)
 	{
 		// The graph cleared its selection
@@ -2729,6 +2729,12 @@ private:
 		{
 			bIsRevisionDetailsExpanded = false;
 			return;
+		}
+
+		if (!InRevisionId.IsEmpty() && !bIsRevisionDetailsExpanded)
+		{
+			bIsRevisionDetailsExpanded = true;
+			RevisionDetails->RefreshDetails();
 		}
 
 		if (const TSharedPtr<FLoreBranchExplorerBranchData> Branch = Controller->GetBranchData(InBranchId))
