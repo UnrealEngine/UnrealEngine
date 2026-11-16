@@ -604,6 +604,34 @@ private:
 								NewDeviceInfo.VulkanVersion = FString::Printf(TEXT("%d.%d.%d"), MajorVK(PackedVersion), MinorVK(PackedVersion), PatchVK(PackedVersion));
 							}
 						}
+
+						// Newer Android releases (e.g. Android 17 on Pixel) run SurfaceFlinger's RenderEngine on Vulkan, so the SurfaceFlinger
+						// dump no longer contains a "GLES:" line or the GL extension list that the texture-format variants check against.
+						// In that case derive the equivalent GL texture compression tokens from the Vulkan device features instead.
+						if (bGetExtensionsViaSurfaceFlinger && !NewDeviceInfo.GLESExtensions.Contains(TEXT("GLES:")))
+						{
+							auto HasVulkanFeature = [&VKJsonString](const TCHAR* FeatureName)
+							{
+								const FRegexPattern FeaturePattern(FString::Printf(TEXT("\"%s\"\\s*:\\s*(1|true)"), FeatureName));
+								FRegexMatcher FeatureMatcher(FeaturePattern, VKJsonString);
+								return FeatureMatcher.FindNext();
+							};
+
+							FString VulkanDerivedExtensions;
+							if (HasVulkanFeature(TEXT("textureCompressionASTC_LDR")))
+							{
+								VulkanDerivedExtensions += TEXT(" GL_KHR_texture_compression_astc_ldr");
+							}
+							if (HasVulkanFeature(TEXT("textureCompressionBC")))
+							{
+								VulkanDerivedExtensions += TEXT(" GL_EXT_texture_compression_s3tc");
+							}
+
+							if (!VulkanDerivedExtensions.IsEmpty())
+							{
+								NewDeviceInfo.GLESExtensions += TEXT("\nVulkan-derived extensions:") + VulkanDerivedExtensions + TEXT("\n");
+							}
+						}
 					}
 					
 					if (NewDeviceInfo.VulkanVersion.IsEmpty())
