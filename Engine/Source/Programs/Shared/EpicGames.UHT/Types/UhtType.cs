@@ -919,18 +919,6 @@ namespace EpicGames.UHT.Types
 
 		#region Type resolution
 		/// <inheritdoc/>
-		public override void BindSuperAndBases()
-		{
-			if (_children != null)
-			{
-				foreach (UhtType child in _children)
-				{
-					child.BindSuperAndBases();
-				}
-			}
-		}
-
-		/// <inheritdoc/>
 		protected override void ResolveChildren(UhtResolvePhase phase)
 		{
 			if (_children != null)

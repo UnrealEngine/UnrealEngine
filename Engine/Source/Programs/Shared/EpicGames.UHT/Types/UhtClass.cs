@@ -844,18 +844,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void BindSuperAndBases()
-		{
-			if (this != Session.UObject) // Don't try to find UObjectBaseUtility
-			{
-				BindSuper(SuperIdentifier, UhtFindOptions.Class);
-			}
-			BindBases(BaseIdentifiers, UhtFindOptions.Class);
-			BindVerseInterfaces();
-			base.BindSuperAndBases();
-		}
-
-		/// <inheritdoc/>
 		protected override void ResolveSuper(UhtResolvePhase resolvePhase)
 		{
 			base.ResolveSuper(resolvePhase);
@@ -1201,6 +1189,15 @@ namespace EpicGames.UHT.Types
 
 			switch (phase)
 			{
+				case UhtResolvePhase.Bind:
+					if (this != Session.UObject) // Don't try to find UObjectBaseUtility
+					{
+						BindSuper(SuperIdentifier, UhtFindOptions.Class);
+					}
+					BindBases(BaseIdentifiers, UhtFindOptions.Class);
+					BindVerseInterfaces();
+					break;
+
 				case UhtResolvePhase.Bases:
 
 					// Check to see if this class matches an entry in the ClassCastFlags.  If it does, that
