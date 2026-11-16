@@ -9,7 +9,8 @@ Waits for `UE_RUN DONE <code>` (or the legacy `HARNESS EXIT <code>`), `HARNESS A
 `HARNESS SHOT <name>`, --input shot= steps and at the end. Headed Chrome opens off-screen (--window-position=-32000,-32000;
 --on-screen to see it). Writes console.log, browser.json (Chrome's version and the WebGPU adapter) and result.json v1
 (result_v1.py, which keeps the raw keys at the top level and reads <out>/context.json when webrun.py wrote one).
-Exit code: the result's exit_code (0 ok, 1 error, 3 crash or abort, 124 timeout).
+Exit code: the result's exit_code (0 ok, 1 error, 3 crash or abort, 124 timeout: the deadline came before the run's
+earliest end, 126 hang: the run ended, then the harness hung until its watchdog, 130 interrupted by Ctrl+C).
 """
 
 from __future__ import annotations
@@ -506,28 +507,108 @@ def main(argv=None) -> int:
     browser_info = {}
     pulled: dict[str, str | None] = {}
 
-    # A hard limit the page cannot block: a frozen page can hang a Playwright call forever, and the run then holds its heavy
-    # lock slot. At timeout + 60 s, kill this run's Chrome and exit 124 (timeout).
-    def write_raw(timed_out_now: bool, why: str) -> None:
-        """A raw result.json the caller can build v1 from even if this process dies next (the watchdog's exit
-        lost the result, and webrun reported 1 instead of 124)."""
+    deadline = started + args.timeout
+    # When the run ended: each end is stamped at the moment it happened (ends: how -> time.monotonic() instant; a DONE or
+    # an abort line at the page's own time of the console message, a renderer crash or a harness abort when seen, a stop=1
+    # step at its due time) and a --stop-after-ready / --stop-on instant (state["stop_at"]) once reached. The earliest end
+    # reached decides: the run timed out only when the deadline came before it, and no input step starts after it.
+    ends: dict[str, float] = {}
+    END_NAMES = {"done": "DONE", "abort": "an abort", "crash": "a renderer crash", "stop": "a stop"}
+
+    def stamp_end(how: str, at: float | None = None) -> None:
+        now = time.monotonic()
+        at = now if at is None else min(at, now)
+        if how not in ends or at < ends[how]:
+            ends[how] = at
+
+    def run_end(now: float | None = None) -> tuple[str, float] | None:
+        """(how, instant) of the run's earliest end reached by now, or None while the run goes on."""
+        now = time.monotonic() if now is None else now
+        found = [(at, how) for how, at in list(ends.items()) if at <= now]
+        if state.get("stop_at") is not None and state["stop_at"] <= now:
+            found.append((state["stop_at"], "stop"))
+        return (min(found)[1], min(found)[0]) if found else None
+
+    def timed_out_by(now: float | None = None) -> bool:
+        """The deadline came before the run's earliest end (or passed with no end)."""
+        now = time.monotonic() if now is None else now
+        end = run_end(now)
+        return now > deadline if end is None else end[1] > deadline
+
+    def set_abort(reason: str, at: float | None = None) -> None:
+        if state["abort"] is None:
+            state["abort"] = reason
+            stamp_end("abort", at)
+
+    # One writer for the run's last files (console.log, result.json): the main thread at its end, the watchdog or the
+    # Ctrl+C handler, whichever claims the slot first. The winner signals once result.json is written; a loser writes
+    # nothing (the watchdog waits for the signal up to 5 s, then exits with the winner's code).
+    final = {"owner": None, "code": None}
+    final_lock = threading.Lock()
+    final_written = threading.Event()
+
+    def claim(owner: str) -> bool:
+        with final_lock:
+            if final["owner"] is None:
+                final["owner"] = owner
+                return True
+            return final["owner"] == owner
+
+    def raw_result(**keys) -> dict:
+        return {"url": url, "page_args": page_args, "exit": state["exit"], "abort": state["abort"], "timed_out": False,
+                "stopped": bool(state.get("stopped")), "webgpu_errors": state["webgpu_errors"], "markers": list(markers),
+                "timings": {"wall_s": round(time.monotonic() - started, 3)}, **keys}
+
+    def write_last(raw: dict, console_tail: str, fallback_code: int) -> int:
+        """The claimed slot's files: console.log, then result.json (v1 built when it can be); returns the exit code."""
+        code = fallback_code
         try:
-            raw = {"url": url, "page_args": page_args, "exit": state["exit"], "abort": state["abort"], "timed_out": timed_out_now,
-                   "stopped": bool(state.get("stopped")), "webgpu_errors": state["webgpu_errors"], "markers": markers,
-                   "timings": {"wall_s": round(time.monotonic() - started, 3)}, "note": why}
+            (out / "console.log").write_text("\n".join(list(console_lines)) + "\n" + console_tail, encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            # the raw keys first: a caller can build v1 from them even if this process dies next
+            (out / "result.json").write_text(json.dumps(raw, indent=1), encoding="utf-8")
+            import result_v1
+            raw = result_v1.build(out, raw=raw)
+            code = int(raw.get("exit_code", code))
             (out / "result.json").write_text(json.dumps(raw, indent=1), encoding="utf-8")
         except Exception:
             pass
+        final["code"] = code
+        final_written.set()
+        return code
 
+    def write_provisional(raw: dict) -> None:
+        """A raw result.json while the run goes on, only while no writer has claimed the slot (the lock keeps a claim
+        from landing in the middle of it)."""
+        with final_lock:
+            if final["owner"] is None:
+                try:
+                    (out / "result.json").write_text(json.dumps(raw, indent=1), encoding="utf-8")
+                except Exception:
+                    pass
+
+    # A hard limit the page cannot block: a frozen page can hang a Playwright call forever, and the run then holds its heavy
+    # lock slot. At timeout + 60 s, kill this run's Chrome and exit: 124 (timeout) when the deadline came before the run
+    # ended, else 126 (hang: the run ended before its deadline, then the harness hung).
     def watchdog():
-        print(f"run_page: watchdog: no result {grace:.0f} s after start; killing this run's Chrome", flush=True)
-        try:
-            (out / "console.log").write_text("\n".join(console_lines) + "\n[harness] killed by the watchdog\n", encoding="utf-8")
-        except Exception:
-            pass
-        write_raw(True, "killed by the run_page watchdog")
+        end = run_end()
+        hung = end is not None and end[1] <= deadline
+        if not claim("watchdog"):  # the main thread or the Ctrl+C handler writes the files: exit with their code
+            final_written.wait(5)
+            kill_profile_processes(profile)
+            os._exit(final["code"] if final["code"] is not None else M.EXIT_HANG if hung else M.EXIT_TIMEOUT)
+        if hung:
+            stalled = f"the harness hung after the run ended (run ended by {END_NAMES[end[0]]})"
+            print(f"run_page: watchdog: {stalled}, {grace:.0f} s after start; killing this run's Chrome", flush=True)
+            raw = raw_result(stalled=stalled, stopped=end[0] == "stop", note="killed by the run_page watchdog")
+        else:
+            print(f"run_page: watchdog: no result {grace:.0f} s after start; killing this run's Chrome", flush=True)
+            raw = raw_result(timed_out=True, stopped=False, note="killed by the run_page watchdog")
+        code = write_last(raw, "[harness] killed by the watchdog\n", M.EXIT_HANG if hung else M.EXIT_TIMEOUT)
         kill_profile_processes(profile)
-        os._exit(M.EXIT_TIMEOUT)
+        os._exit(code)
 
     grace = args.timeout + 60 + (240 if args.trace_file else 0)  # ending and copying a trace takes up to ~3 min
     guard = threading.Timer(grace, watchdog)
@@ -621,6 +702,13 @@ def main(argv=None) -> int:
         def on_console(message):
             text = message.text
             stamp = time.monotonic() - started
+            # the page's own time of the message (epoch ms), so a DONE or an abort is stamped when the page printed it, not
+            # when a blocked harness call let the event through
+            try:  # (never before the run started: a missing or zero stamp is read as when it is seen)
+                sent = float(message.timestamp) / 1000
+                said = max(started, time.monotonic() - max(0.0, time.time() - sent)) if sent > 0 else None
+            except Exception:  # no timestamp (an older Playwright): when it is seen
+                said = None
             if args.stop_on and state.get("stop_at") is None and re.search(args.stop_on, text):
                 state["stop_at"] = time.monotonic() + args.stop_delay
             if args.input_anchor and args.input_anchor != "READY" and anchor["t"] is None and args.input_anchor in text:
@@ -633,8 +721,8 @@ def main(argv=None) -> int:
                 if hit and (M.is_engine_config(hit[0]) or (hit[0]["kind"] == "BOOT" and hit[0]["fields"][:1] == ["page"])):
                     # the engine's CONFIG (or a new page load) after the held error decides, as result.json decides it
                     excused = M.excused_errors(M.parse(state["ini_held"][2] + "\n" + text, None), page_args)
-                    if not (excused and excused[0]) and state["abort"] is None:
-                        state["abort"] = state["ini_held"][0]
+                    if not (excused and excused[0]):
+                        set_abort(state["ini_held"][0])
                     state["ini_held"] = None
             for line in text.splitlines():
                 match = MARKER.search(line)
@@ -653,8 +741,12 @@ def main(argv=None) -> int:
                         state["exit"] = int(rest.split()[0])
                     except (ValueError, IndexError):
                         state["exit"] = 1
+                    stamp_end("done", said)
                 elif kind == "HARNESS ABORT":
-                    state["abort"] = rest
+                    if state["abort"] is None:
+                        set_abort(rest, said)
+                    else:
+                        state["abort"] = rest  # the page's own abort line names the run's abort, as before
                 elif kind == "UE_RUN ERROR" and M.ignored_ini(M.split_t(rest)[0]) and state["ini_held"] is None:
                     # the build prints its command line (UE_RUN CONFIG) right after: if only the page's frame cap explains
                     # it, this is a note (markers.excused_errors, as result.json decides), else the run aborts then
@@ -662,7 +754,7 @@ def main(argv=None) -> int:
                 elif kind == "UE_RUN ERROR" and state["abort"] is None:
                     # markers.py: a run-ending or run-failing error (e.g. the page could not load the game), so the
                     # run ends now as an abort instead of waiting for the timeout
-                    state["abort"] = rest
+                    set_abort(rest, said)
                 elif kind == "WEBGPU ERROR":
                     state["webgpu_errors"] += 1
                 elif kind == "HARNESS SHOT":
@@ -700,7 +792,7 @@ def main(argv=None) -> int:
             # Playwright's str(error) is only the message ("null function"); the RuntimeError name is in the stack
             text = f"{getattr(error, 'name', '')} {error} {getattr(error, 'stack', '') or ''}"
             if state["abort"] is None and ("RuntimeError" in text or ".wasm:wasm-function[" in text):
-                state["abort"] = f"wasm trap: {str(error).splitlines()[0][:200]}"
+                set_abort(f"wasm trap: {str(error).splitlines()[0][:200]}")
 
         page.on("pageerror", on_page_error)
 
@@ -708,9 +800,9 @@ def main(argv=None) -> int:
             # the renderer died (Chrome's "Aw, Snap"): the run ends now as an abort, with its result, instead of an exception
             # from the next page call
             state["crashed"] = True
+            stamp_end("crash")
             console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT the page's renderer crashed")
-            if state["abort"] is None:
-                state["abort"] = "the page's renderer crashed"
+            set_abort("the page's renderer crashed")
 
         page.on("crash", on_crash)
         if args.disable_cache:
@@ -727,7 +819,6 @@ def main(argv=None) -> int:
             except Exception:
                 if not state.get("crashed"):  # a renderer that crashed before the load event: the run's result says so
                     raise
-            deadline = started + args.timeout
             loaded = time.monotonic()
             steps = []
             for item in filter(None, (part.strip() for part in args.input.split(";"))):
@@ -748,15 +839,42 @@ def main(argv=None) -> int:
                     f.write(json.dumps(sample) + "\n")
 
             ready_sampled = False
-            while state["exit"] is None and state["abort"] is None:
+
+            def is_waiting_probe(action: str) -> bool:
+                return action.startswith("probe=") and action.endswith("!") and not state.get("ready_at")
+
+            def reach_due_stops(origin: float) -> None:
+                """A stop=1 step is an end at its due time, not a page action: the first one due by now is stamped even when
+                the steps before it no longer start (after an end or past the deadline), as a --stop-after-ready instant
+                is. Not behind a checked probe still waiting for READY."""
+                now = time.monotonic()
+                for when, action in steps:
+                    if origin + when > now or is_waiting_probe(action):
+                        return
+                    if action.partition("=")[0] == "stop":
+                        stamp_end("stop", origin + when)
+                        return
+
+            while True:
                 if state["ini_held"] is not None and time.monotonic() - state["ini_held"][1] > 10:
-                    state["abort"] = state["ini_held"][0]  # no command line came to excuse the ignored -ini:
+                    set_abort(state["ini_held"][0])  # no command line came to excuse the ignored -ini:
+                now = time.monotonic()
+                if timed_out_by(now):  # the deadline came before the run's earliest end
+                    timed_out = True
+                    break
+                end = run_end(now)
+                if end is not None and (end[0] != "stop" or not pending_shots):
+                    break  # a stop ends the run after the shots asked before it
                 origin = anchor["t"] if args.input_anchor else loaded
                 try:
                     while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
-                        if steps[0][1].startswith("probe=") and steps[0][1].endswith("!") and not state.get("ready_at"):
+                        if run_end() is not None or time.monotonic() > deadline:
+                            reach_due_stops(origin)
+                            break  # no step starts after the run's end or its deadline
+                        if is_waiting_probe(steps[0][1]):
                             break  # a checked probe waits for READY (the steps after it too); the run's deadline bounds the wait
-                        kind, _, value = steps.pop(0)[1].partition("=")
+                        when, action = steps.pop(0)
+                        kind, _, value = action.partition("=")
                         if kind == "key":
                             page.keyboard.press(value)
                         elif kind == "down":
@@ -832,22 +950,23 @@ def main(argv=None) -> int:
                                     why = probe_mismatch(probe)
                                 value = f"{label} {json.dumps(probe)}" + (f" MISMATCH {why}" if why else "")
                                 if why and state["abort"] is None:
-                                    state["abort"] = f"probe {label}: {why}"
+                                    set_abort(f"probe {label}: {why}")
                                     console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {state['abort']}")
                             except Exception as error:  # a busy or gone page: a checked probe that cannot read fails the run
                                 value = f"{label} (not read: {str(error).splitlines()[0][:160]})"
                                 if check and state["abort"] is None:
-                                    state["abort"] = f"probe {label}: not read"
+                                    set_abort(f"probe {label}: not read")
                                     console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {state['abort']}")
                         elif kind == "shot":
                             pending_shots.append(value)
                         elif kind == "stop":
-                            state["stopped"] = True
+                            stamp_end("stop", origin + when)  # the run ends at the step's due time
                         elif kind == "reload":
                             # reload=hard: a shift-reload (CDP Page.reload ignoreCache), so the new load is not controlled by the
                             # active service worker; reload=soft: a plain reload. The run's READY and DONE start
                             # again: a fixture then waits for the reloaded page's READY (result.json markers_s.after_reload)
                             state.update(exit=None, ready_at=None, stop_at=None, reloads=state.get("reloads", 0) + 1)
+                            ends.pop("done", None)
                             console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS RELOAD {value or 'hard'}")
                             if (value or "hard") == "hard":
                                 reload_cdp = context.new_cdp_session(page)
@@ -869,20 +988,13 @@ def main(argv=None) -> int:
                         shots.append(name)
                     except Exception as error:  # a page whose main thread is blocked cannot be captured
                         console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] shot {name} failed: {error}".splitlines()[0])
-                if mem_next is not None and time.monotonic() >= mem_next:
+                if mem_next is not None and time.monotonic() >= mem_next and run_end() is None:
                     mem_next = time.monotonic() + args.mem_every
                     mem_sample("every", max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
                 elif not ready_sampled and state.get("ready_at"):
                     # every run records the memory at READY and at its end (result.json's memory peaks), not only --mem-every runs
                     ready_sampled = True
                     mem_sample("ready", max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
-                if state.get("stop_at") and time.monotonic() >= state["stop_at"]:
-                    state["stopped"] = True
-                if state.get("stopped") and not pending_shots:
-                    break
-                if time.monotonic() > deadline:
-                    timed_out = True
-                    break
                 if trace["cdp"] is not None and time.monotonic() > trace["until"]:
                     trace["cdp"].send("Tracing.end")
                     for _ in range(300):
@@ -898,6 +1010,8 @@ def main(argv=None) -> int:
                     if not state.get("crashed"):
                         raise
                     break  # a crashed page: Playwright raises once its crash event has been handled
+            end = run_end()
+            state["stopped"] = not timed_out and end is not None and end[0] == "stop"  # the harness ended the run on time
             if touch["on"]:  # lift every finger the page still holds, then record what the page saw (one bounded call each)
                 try:
                     lifted = bounded_evaluate(page, TOUCH_RELEASE_ALL_JS, None, EXEC_TIMEOUT_S)
@@ -984,7 +1098,7 @@ def main(argv=None) -> int:
             if not timed_out:
                 finish_trace()  # before any kill or close below
             else:
-                write_raw(True, "timed out; reading OPFS from a fresh browser")
+                write_provisional(raw_result(timed_out=True, note="timed out; reading OPFS from a fresh browser"))
             # A stopped or timed-out page is usually still busy: page.evaluate has no timeout and would hang on it, so
             # both read OPFS and the adapter from a fresh browser on the same profile
             if state.get("stopped") or timed_out or state.get("crashed"):
@@ -1069,15 +1183,23 @@ def main(argv=None) -> int:
             except Exception:
                 pass
         except KeyboardInterrupt:
-            # Ctrl+C: keep what the run collected, then exit 130 as an interrupted process does
-            console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] interrupted")
-            try:
-                (out / "console.log").write_text("\n".join(console_lines) + "\n", encoding="utf-8")
-            except Exception:
-                pass
-            write_raw(timed_out, "interrupted (Ctrl+C)")
+            # Ctrl+C: end this run's Chrome, keep what the run collected, then exit 130 as an interrupted process does. A run
+            # whose deadline had already passed before its end keeps its own verdict, the timeout (124); a run still going
+            # (or ended, its harness still at work) fails as interrupted (killed, and an abort when it had none)
+            if not claim("interrupt"):  # the watchdog writes the files and ends the process
+                final_written.wait(5)
+                raise SystemExit(final["code"] if final["code"] is not None else M.EXIT_KILLED)
             guard.cancel()
-            raise SystemExit(130)
+            kill_profile_processes(profile)
+            timed_out = timed_out or timed_out_by()
+            end = run_end()
+            if not timed_out and state["abort"] is None:
+                state["abort"] = "interrupted (Ctrl+C)"
+            raw = raw_result(timed_out=timed_out, stopped=not timed_out and end is not None and end[0] == "stop",
+                             killed="interrupted (Ctrl+C)", note="interrupted (Ctrl+C)")
+            code = write_last(raw, f"[{time.monotonic() - started:9.3f}] [harness] interrupted\n",
+                              M.EXIT_TIMEOUT if timed_out else M.EXIT_KILLED)
+            raise SystemExit(code)
         except Exception as error:
             # Anything that ends the run outside a step's own guard, most often the browser or its page going away (Chrome
             # closed, crashed or was killed: Playwright's TargetClosedError from the next page call): the run ends as an
@@ -1087,8 +1209,7 @@ def main(argv=None) -> int:
             reason = (f"browser closed: {type(error).__name__}: " if closed else f"harness error: {type(error).__name__}: ") \
                 + (str(error).splitlines() or [""])[0][:200]
             console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS ABORT {reason}")
-            if state["abort"] is None:
-                state["abort"] = reason
+            set_abort(reason)
         finally:
             if not timed_out:
                 finish_trace()  # a run that ended early through an exception (the stop path ended it already)
@@ -1100,6 +1221,12 @@ def main(argv=None) -> int:
                 kill_profile_processes(profile)
 
     guard.cancel()  # webrun.py may call main() in its own process: a late watchdog would end it
+    if not claim("main"):
+        # the watchdog claimed the run's last files (it fired while this thread was still at the run): write nothing,
+        # wait for its exit
+        final_written.wait(10)
+        time.sleep(10)
+        return final["code"] if final["code"] is not None else M.EXIT_HANG
     (out / "browser.json").write_text(json.dumps(browser_info, indent=1), encoding="utf-8")
     for path, text in (opfs or {}).items():
         if text is not None:
@@ -1132,6 +1259,9 @@ def main(argv=None) -> int:
     except Exception as error:
         result["v1_error"] = f"{type(error).__name__}: {error}"
     (out / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    final["code"] = int(result.get("exit_code", M.EXIT_TIMEOUT if timed_out else M.EXIT_CRASH if state["abort"] is not None
+                                   else int(state["exit"] or 0)))
+    final_written.set()
     print(json.dumps({k: result.get(k) for k in ("exit", "abort", "timed_out", "webgpu_errors", "pass", "exit_code", "reasons")}))
     if "exit_code" in result:
         return int(result["exit_code"])
