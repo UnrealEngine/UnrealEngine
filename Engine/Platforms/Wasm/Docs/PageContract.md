@@ -52,9 +52,25 @@ inside its `<head>`: without one the tag goes before its first `</head>` and the
 
 **The data cache (sw.js)** keeps one cache per page scope (`ue-data-v2:<path>`), skips storing a file that would not fit the
 origin's quota (the page then shows a one-line notice and the file comes from the network), and reports its state at
-`<scope>/__sw`. **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache,
-unregisters, and the load runs uncached: without the listing the page finds the game script by name (a HEAD for `<Game>.js`, then
+`<scope>/__sw`. **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and the page unregisters the workers, then deletes
+its own folder's cache (`PAGE SW_OFF`; a worker that sees the navigation may delete it first), and the load runs uncached:
+without the listing the page finds the game script by name (a HEAD for `<Game>.js`, then
 `<Game>-Wasm-Shipping.js`, `-Test.js`, `-DebugGame.js`; `PAGE SCRIPT unlisted: <url>`), so a Shipping stage starts too (UE-412638).
+The page does this as soon as it reads the switch: with the isolation fallback (below) in the fallback's step, before the
+compat check (without the worker that page is not isolated, so the check stops every such visit), otherwise right after it
+reads `wasm-cache.json`, before the texture-set check. The GPU probe starts earlier, so the stop message of a GPU card can
+reach the worker before the page knows the switch. A visit that stops before that read for a reason the switch does
+not cause (an unsupported browser on a host that sends the isolation headers, a missing project or `wasm-manifest.json`)
+deletes nothing; none of those checks reads the cache, and the next visit that gets past them deletes it. Before it
+unregisters, the page posts `{type: 'off'}` to the workers of its folder (and the one that controls it); from the switch on
+(its own read of `{"sw": "off"}` or that message) a worker of this version fails every open of its cache, so a job it queued
+earlier (a store, the prune, the HTTP cache copy check 5 s after a visit's ready) cannot make the cache again after the delete
+(UE-412033: it did, about 5 s after the previous visit's ready). A worker of an older version ignores the message and can make
+the cache again while its tabs stay open; the next visit deletes it. The page waits for the unregisters at most 1 s before it
+deletes, and a controlled page waits for the whole turn-off at most 2 s before its one reload. Apart from `off`, a page that
+turned the data cache off posts nothing more to a worker (an older worker's message handler opens the cache). The page
+unregisters every worker on the origin, as `?sw=0` does, but deletes only its own folder's cache: another folder's game keeps
+its cache and registers its worker again on its next visit (unless its own switch is off).
 
 **Isolation fallback**: a host that cannot send COOP/COEP (a plain static host) sets `<meta name="ue-sw-isolation"
 content="1">` (setting `bInjectIsolationHeaders`). A non-isolated load then registers `sw.js?isolate=1`, which adds COOP and COEP

@@ -60,7 +60,11 @@ frame (in Chrome's DevTools console, pick the frame in the context menu), or `we
   writes a new `wasm-cache.json`; the next page load fetches only the files whose sha1 changed.
 - A tab that is still open on the old build keeps reading its own files: the worker prunes only files no live page lists.
   So **keep the previous deploy's files online** until such tabs are gone (the plan's `--keep`, default one earlier prefix).
-- **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache and steps aside.
+- **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and on every visitor's next load the page and its worker delete
+  the folder's data cache and the worker steps aside (`PAGE SW_OFF` in the console says what the page deleted).
+  On a host that relies on **Inject isolation headers**, the game does not start while the kill switch is on: there the worker
+  is what isolates the page, so visitors get the compatibility message (the page still deletes its folder's data cache) until
+  `wasm-cache.json` lists the files again.
   `serve.py` still serves such a stage (the game's `.js` and `.wasm` by the names `index.html` gives), so it can be tried locally.
 - The worker's scope is the stage folder: two games on one host live in two folders and keep separate caches.
 
