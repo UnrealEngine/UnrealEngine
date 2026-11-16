@@ -16,7 +16,7 @@
 struct FWidgetLayerListItem
 {
 	FWidgetLayerListItem(const ULandscapeEditLayerBase* InEditLayer, const TFunction<void(void)>& InOnLayerListUpdated, TArray<TSharedPtr<FWidgetLayerListItem>>* InWidgetLayerList)
-	: LayerName(InEditLayer->GetName())
+	: LayerName(InEditLayer->GetLayerName())
 	, LayerGuid(InEditLayer->GetGuid())
 	, OnLayerListUpdated(InOnLayerListUpdated)
 	, WidgetLayerList(InWidgetLayerList)

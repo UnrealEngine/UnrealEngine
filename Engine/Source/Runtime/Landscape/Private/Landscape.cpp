@@ -1542,9 +1542,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Fixup missing/mismatching edit layer names :
 		if (const ULandscapeEditLayerBase* LandscapeEditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetEditLayerConst(ItPair.Key) : nullptr)
 		{
-			if (LayerComponentData.DebugName != LandscapeEditLayer->GetName())
+			if (LayerComponentData.DebugName != LandscapeEditLayer->GetLayerName())
 			{
-				LayerComponentData.DebugName = LandscapeEditLayer->GetName();
+				LayerComponentData.DebugName = LandscapeEditLayer->GetLayerName();
 			}
 		}
 	}
@@ -3054,7 +3054,7 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 	if (LayerData == nullptr || !LayerData->IsInitialized())
 	{
 		const ULandscapeEditLayerBase* LandscapeEditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetEditLayerConst(InLayerGuid) : nullptr;
-		FLandscapeLayerComponentData NewData(LandscapeEditLayer ? LandscapeEditLayer->GetName() : FName());
+		FLandscapeLayerComponentData NewData(LandscapeEditLayer ? LandscapeEditLayer->GetLayerName() : FName());
 
 		// Setup Heightmap data
 		UTexture2D** LayerHeightmap = InOutCreatedHeightmapTextures.Find(ComponentHeightmap);
@@ -3499,7 +3499,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Layer.EditLayer->SetFlags(RF_Transactional); // Bug fix, this flag was forgotten in the initial version
 				Layer.EditLayer->SetGuid(Layer.Guid_DEPRECATED, /*bInModify = */false);
-				Layer.EditLayer->SetName(Layer.Name_DEPRECATED, /*bInModify = */false);
+				Layer.EditLayer->SetLayerName(Layer.Name_DEPRECATED, /*bInModify = */false);
 				Layer.EditLayer->SetVisible(Layer.bVisible_DEPRECATED, /*bInModify = */false);
 				Layer.EditLayer->SetLocked(Layer.bLocked_DEPRECATED, /*bInModify = */false);
 				Layer.EditLayer->SetAlphaForTargetType(ELandscapeToolTargetType::Heightmap, Layer.HeightmapAlpha_DEPRECATED, /*bInModify = */false, EPropertyChangeType::ValueSet);
@@ -4430,7 +4430,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			{
 				if (const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(LayerGuid))
 				{
-					LayerData.DebugName = EditLayer->GetName();
+					LayerData.DebugName = EditLayer->GetLayerName();
 				}
 			});
 		}
@@ -7882,7 +7882,7 @@ void ALandscapeProxy::OnTextureSourceReset(UTexture2D* InTexture, bool bInHasReb
 	Arguments.Add(TEXT("TextureType"), bIsHeightmap ? LOCTEXT("ResetLandscapeTexture_Heightmap", "heightmap") : LOCTEXT("ResetLandscapeTexture_Weightmap", "weightmap"));
 	const ALandscape* Landscape = GetLandscapeActor();
 	const ULandscapeEditLayerBase* EditLayer = ((Landscape != nullptr) && bIsEditLayerData) ? Landscape->GetEditLayerConst(EditLayerGuid) : nullptr;
-	const FName EditLayerName = (EditLayer != nullptr) ? EditLayer->GetName() : NAME_None;
+	const FName EditLayerName = (EditLayer != nullptr) ? EditLayer->GetLayerName() : NAME_None;
 	Arguments.Add(TEXT("Layer"), bIsEditLayerData
 		? FText::Format(LOCTEXT("ResetLandscapeTexture_EditLayer", "on edit layer '{0}'"), FText::FromName(EditLayerName))
 		: LOCTEXT("ResetLandscapeTexture_UnknownUsage", "on an unknown layer"));

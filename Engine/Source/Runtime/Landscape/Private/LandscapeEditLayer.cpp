@@ -501,7 +501,7 @@ void ULandscapeEditLayerBase::SetBackPointer(ALandscape* Landscape)
 FName ULandscapeEditLayerBase::GetNameBP() const
 {
 #if WITH_EDITOR
-	return GetName();
+	return GetLayerName();
 #else // WITH_EDITOR
 	return NAME_None;
 #endif // !WITH_EDITOR

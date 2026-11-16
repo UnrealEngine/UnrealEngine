@@ -31,7 +31,7 @@ void FLandscapeEditorDetailCustomization_Blueprint::CustomizeDetails(IDetailLayo
 
 		const FText EnabledToolTip = LOCTEXT("LandscapeBlueprintBrush_EnabledToolTip", "Selects the blueprint brush to apply to the current edit layer. Click on the landscape to apply it.");
 		const FText DisabledToolTip = FText::Format(LOCTEXT("LandscapeBlueprintBrush_DisabledToolTip", "Cannot add blueprint brush : the type of layer {0} ({1}) doesn't support blueprint brushes."),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetLayerName()), EditLayer->GetClass()->GetDisplayNameText());
 
 		TSharedRef<IPropertyHandle> PropertyHandle_Blueprint = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, BlueprintBrush));
 		ToolsCategory.AddProperty(PropertyHandle_Blueprint)

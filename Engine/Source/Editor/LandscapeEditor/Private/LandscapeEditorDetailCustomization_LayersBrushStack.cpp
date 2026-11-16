@@ -108,7 +108,7 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(ID
 
 		// Display a disabled message when the current edit layer does not support BP brushes
 		const FText DisabledToolTip = FText::Format(LOCTEXT("LandscapeEditLayerBlueprintBrushes_Disabled", "The type of layer {0} ({1}) doesn't support blueprint brushes."),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetLayerName()), EditLayer->GetClass()->GetDisplayNameText());
 
 		const TSharedPtr<SWidget> ErrorMessage = SNew(SMultiLineEditableTextBox)
 			.IsReadOnly(true)

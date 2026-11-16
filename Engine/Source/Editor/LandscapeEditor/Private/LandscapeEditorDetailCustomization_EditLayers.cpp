@@ -54,7 +54,7 @@ void FLandscapeEditLayerCustomizationCommon::DeleteLayer(int32 InLayerIndex)
 		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 		if (EditLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_DeleteLayer_Message", "The layer {0} will be deleted.  Continue?"), FText::FromName(EditLayer->GetName())));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_DeleteLayer_Message", "The layer {0} will be deleted.  Continue?"), FText::FromName(EditLayer->GetLayerName())));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Delete", "Delete Layer"));
@@ -105,28 +105,28 @@ bool FLandscapeEditLayerCustomizationCommon::CanCollapseLayer(int32 InLayerIndex
 	if (!TopEditLayer->SupportsCollapsingTo())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerDoesntSupportCollapsing", "Cannot collapse layer '{0}' onto layer '{1}'. The type of layer '{0}' ({2}) doesn't support collapsing to another one"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()), TopEditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()), TopEditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
 	if (!BottomEditLayer->SupportsBeingCollapsedAway())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerDoesntSupportCollapsing", "Cannot collapse layer '{0}' onto layer '{1}'. The type of layer '{1}' ({2}) doesn't support being collapsed away"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()), BottomEditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()), BottomEditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
 	if (TopEditLayer->IsLocked())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerIsLocked", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{0}' will be deleted in the operation but it is currently locked"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()));
 		return false;
 	}
 
 	if (BottomEditLayer->IsLocked())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerIsLocked", "Cannot collapse layer '{0}' onto layer '{1}'. Destination layer '{1}' is currently locked"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()));
 		return false;
 	}
 
@@ -134,19 +134,19 @@ bool FLandscapeEditLayerCustomizationCommon::CanCollapseLayer(int32 InLayerIndex
 	if (TopLayer->Brushes.Num() > 0)
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerHasBrush", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{0}' contains brush(es)"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()));
 		return false;
 	}
 
 	if (BottomLayer->Brushes.Num() > 0)
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerHasBrush", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{1}' contains brush(es)"),
-			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()));
 		return false;
 	}
 
 	OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_Collapse", "Collapse layer '{0}' onto layer '{1}'"),
-		FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
+		FText::FromName(TopEditLayer->GetLayerName()), FText::FromName(BottomEditLayer->GetLayerName()));
 	return true;
 }
 
@@ -163,7 +163,7 @@ void FLandscapeEditLayerCustomizationCommon::CollapseLayer(int32 InLayerIndex)
 
 		if (Landscape && Layer && BaseLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_CollapseLayer_Message", "The layer '{0}' will be collapsed into layer '{1}'.  Continue?"), FText::FromName(Layer->GetName()), FText::FromName(BaseLayer->GetName())));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_CollapseLayer_Message", "The layer '{0}' will be collapsed into layer '{1}'.  Continue?"), FText::FromName(Layer->GetLayerName()), FText::FromName(BaseLayer->GetLayerName())));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Collapse", "Collapse Layer"));
@@ -197,7 +197,7 @@ bool FLandscapeEditLayerCustomizationCommon::CanCollapseAllLayers(FText& OutReas
 	if (!BaseEditLayer->SupportsBeingCollapsedAway())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseAllLayers_Reason_DefaultLayerDoesntSupportCollapsing", "Cannot collapse all layers onto layer '{0}'. The type of layer '{1}' doesn't support being collapsed away"),
-			FText::FromName(BaseEditLayer->GetName()), BaseEditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(BaseEditLayer->GetLayerName()), BaseEditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -208,7 +208,7 @@ bool FLandscapeEditLayerCustomizationCommon::CanCollapseAllLayers(FText& OutReas
 
 		if (EditLayer->IsLocked())
 		{
-			InvalidEditLayerNames.Add(EditLayer->GetName().ToString());
+			InvalidEditLayerNames.Add(EditLayer->GetLayerName().ToString());
 		}
 	}
 
@@ -223,7 +223,7 @@ bool FLandscapeEditLayerCustomizationCommon::CanCollapseAllLayers(FText& OutReas
 	}
 	
 	OutReason = FText::Format(LOCTEXT("Landscape_CollapseAllLayers_Reason_Collapse", "Collapse all layers into '{0}', preserving data while removing all Blueprint Brushes and hidden edit layer data."), 
-		FText::FromName(BaseEditLayer->GetName()));
+		FText::FromName(BaseEditLayer->GetLayerName()));
 	return true;
 }
 
@@ -237,7 +237,7 @@ void FLandscapeEditLayerCustomizationCommon::CollapseAllEditLayers()
 		if (Landscape && BaseLayer)
 		{
 			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_CollapseAllLayer_Message", "All edit layer data will be collapsed into layer '{0}'. Blueprint brushes and hidden edit layer data will be removed. Continue?"),
-				FText::FromName(BaseLayer->GetName())));
+				FText::FromName(BaseLayer->GetLayerName())));
 
 			if (Result == EAppReturnType::Yes)
 			{
@@ -382,7 +382,7 @@ bool FLandscapeEditLayerCustomizationCommon::CanSetLayerAlpha(int32 InLayerIndex
 	if (!EditLayer->SupportsAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType()))
 	{
 		OutReason = FText::Format(LOCTEXT("SetLayerAlpha_LayerDoesntSupportAlpha", "Cannot change alpha : the type of layer {0} ({1}) doesn't support alpha"),
-			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetLayerName()), EditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -618,7 +618,7 @@ void FLandscapeEditLayerContextMenuCustomization_Persistent::ClearEditLayerData(
 		{
 			const FText ClearType = UEnum::GetDisplayValueAsText(InClearMode);
 
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearEditLayer_Dialog", "Edit layer {0}'s {1} data will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName()), ClearType));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearEditLayer_Dialog", "Edit layer {0}'s {1} data will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetLayerName()), ClearType));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(FText::Format(LOCTEXT("Landscape_Edit_Layers_Clear", "Clear Edit Layer {0} Data"), ClearType));

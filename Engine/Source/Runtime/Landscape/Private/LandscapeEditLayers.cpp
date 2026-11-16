@@ -3012,7 +3012,7 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 
 FString ULandscapeEditLayerPersistent::GetEditLayerRendererDebugName() const
 {
-	return GetName().ToString();
+	return GetLayerName().ToString();
 }
 
 namespace UE::Landscape::EditLayers::Private
@@ -7975,7 +7975,7 @@ bool ALandscapeProxy::AddLayer(const FGuid& InLayerGuid)
 		if ((Component != nullptr) && !Component->GetLayerData(InLayerGuid))
 		{
 			const ULandscapeEditLayerBase* EditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetEditLayerConst(InLayerGuid) : nullptr;
-			Component->AddLayerData(InLayerGuid, FLandscapeLayerComponentData(EditLayer ? EditLayer->GetName() : FName()));
+			Component->AddLayerData(InLayerGuid, FLandscapeLayerComponentData(EditLayer ? EditLayer->GetLayerName() : FName()));
 			bModified = true;
 		}
 	}
@@ -8093,7 +8093,7 @@ bool ALandscape::IsUpToDate() const
 #if WITH_EDITOR
 bool ALandscape::IsLayerNameUnique(const FName& InName) const
 {
-	return Algo::CountIf(LandscapeEditLayers, [InName](const FLandscapeLayer& Layer) { return (Layer.EditLayer != nullptr) && (Layer.EditLayer->GetName() == InName); }) == 0;
+	return Algo::CountIf(LandscapeEditLayers, [InName](const FLandscapeLayer& Layer) { return (Layer.EditLayer != nullptr) && (Layer.EditLayer->GetLayerName() == InName); }) == 0;
 }
 
 void ALandscape::OnEditLayerDataChanged(const FOnLandscapeEditLayerDataChangedParams& InParams)
@@ -8152,7 +8152,7 @@ const FLandscapeLayer* ALandscape::GetLayerConst(const FGuid& InLayerGuid) const
 
 const FLandscapeLayer* ALandscape::GetLayerConst(const FName& InLayerName) const
 {
-	return LandscapeEditLayers.FindByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InLayerName; });
+	return LandscapeEditLayers.FindByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetLayerName() == InLayerName; });
 }
 
 const TArray<const ULandscapeEditLayerBase*> ALandscape::GetEditLayersConst() const
@@ -8274,7 +8274,7 @@ TArray<ULandscapeEditLayerBase*> ALandscape::GetEditLayersOfType(const TSubclass
 
 int32 ALandscape::GetLayerIndex(FName InLayerName) const
 {
-	return LandscapeEditLayers.IndexOfByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InLayerName; });
+	return LandscapeEditLayers.IndexOfByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetLayerName() == InLayerName; });
 }
 
 void ALandscape::ForEachLayerConst(TFunctionRef<bool(const FLandscapeLayer&)> Fn)
@@ -8951,7 +8951,7 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 
 	if (IsMaxLayersReached())
 	{
-		UE_LOGF(LogLandscape, Warning, "Cannot duplicate layer : %ls as the max number of layers (%i) has been reached", *InOtherLayer.EditLayer->GetName().ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
+		UE_LOGF(LogLandscape, Warning, "Cannot duplicate layer : %ls as the max number of layers (%i) has been reached", *InOtherLayer.EditLayer->GetLayerName().ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
 		return nullptr;
 	}
 
@@ -9000,7 +9000,7 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	FLandscapeLayer& NewLayer = LandscapeEditLayers[LayerIndex];
 	NewLayer.EditLayer = NewObject<ULandscapeEditLayerBase>(this, EditLayerClass, MakeUniqueObjectName(this, EditLayerClass), RF_Transactional);
 	NewLayer.EditLayer->SetBackPointer(this);
-	NewLayer.EditLayer->SetName(GenerateUniqueLayerName(InName), /*bInModify = */true);
+	NewLayer.EditLayer->SetLayerName(GenerateUniqueLayerName(InName), /*bInModify = */true);
 
 	OnLayerCreatedInternal(NewLayer.EditLayer);
 	return LayerIndex;
@@ -9080,7 +9080,7 @@ bool ALandscape::ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLay
 FName ALandscape::GenerateUniqueLayerName(FName InName) const
 {
 	// If we are receiving a unique name, use it.
-	if (InName != NAME_None && !LandscapeEditLayers.ContainsByPredicate([InName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InName; }))
+	if (InName != NAME_None && !LandscapeEditLayers.ContainsByPredicate([InName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetLayerName() == InName; }))
 	{
 		return InName;
 	}
@@ -9092,7 +9092,7 @@ FName ALandscape::GenerateUniqueLayerName(FName InName) const
 	{
 		++LayerIndex;
 		NewName = FName(*FString::Printf(TEXT("%s%d"), *BaseName, LayerIndex));
-	} while (LandscapeEditLayers.ContainsByPredicate([NewName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == NewName; }));
+	} while (LandscapeEditLayers.ContainsByPredicate([NewName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetLayerName() == NewName; }));
 
 	return NewName;
 }

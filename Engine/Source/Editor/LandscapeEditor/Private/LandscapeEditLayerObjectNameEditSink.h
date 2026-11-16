@@ -18,7 +18,7 @@ class FLandscapeEditLayerObjectNameEditSink : public UE::EditorWidgets::IObjectN
 	virtual FText GetObjectDisplayName(UObject* Object) const override
 	{
 		ULandscapeEditLayerBase* EditLayer = CastChecked<ULandscapeEditLayerBase>(Object);
-		return FText::FromString(EditLayer->GetName().ToString());
+		return FText::FromString(EditLayer->GetLayerName().ToString());
 	}
 
 	virtual bool IsObjectDisplayNameReadOnly(UObject* Object) const override
@@ -30,7 +30,7 @@ class FLandscapeEditLayerObjectNameEditSink : public UE::EditorWidgets::IObjectN
 	{
 		if (ULandscapeEditLayerBase* EditLayer = CastChecked<ULandscapeEditLayerBase>(Object))
 		{
-			EditLayer->SetName(*DisplayName, /*bInModify =*/ true);
+			EditLayer->SetLayerName(*DisplayName, /*bInModify =*/ true);
 			return true;
 		}
 

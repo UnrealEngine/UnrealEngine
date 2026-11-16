@@ -406,7 +406,7 @@ FText FLandscapeEditorCustomNodeBuilder_Layers::GetLayerDisplayName(int32 InLaye
 	{
 		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex))
 		{
-			return FText::FromName(EditLayer->GetName());
+			return FText::FromName(EditLayer->GetLayerName());
 		}
 	}
 
@@ -431,7 +431,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayerTo(const FText& InN
 		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(InLayerIndex))
 		{
 			const FName NewName(InNewText.ToString());
-			if (EditLayer->GetName() == NewName)
+			if (EditLayer->GetLayerName() == NewName)
 			{
 				return true;
 			}
@@ -467,7 +467,7 @@ void FLandscapeEditorCustomNodeBuilder_Layers::SetLayerName(const FText& InText,
 
 	const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Rename", "Rename Edit Layer"));
 
-	EditLayer->SetName(*InText.ToString(), /*bInModify =*/ true);
+	EditLayer->SetLayerName(*InText.ToString(), /*bInModify =*/ true);
 	OnLayerSelectionChanged(InLayerIndex);
 }
 

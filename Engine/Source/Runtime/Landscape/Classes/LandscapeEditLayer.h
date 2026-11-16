@@ -166,21 +166,14 @@ public:
 	 * Sets the layer's Name value
 	 * @param InName : the new Name value
 	 * @param bInModify : true when Modify() needs to be called
-	 *
-	 * Do not use in new code, use SetLayerName. Will become deprecated.
-	 * 
-	 * TODO [mans.isaksson]: Deprecate this function.
 	 */
+	UE_DEPRECATED(6.0, "Use SetLayerName instead.")
 	LANDSCAPE_API virtual void SetName(FName InName, bool bInModify);
 
 	/**
 	 * @return the layer's Name
-	 *
-	 * Do not use in new code, use GetLayerName: this hides UObject::GetName, so the same object returns its layer name or its object name
-	 * depending on the type of the pointer it is called through. Will become deprecated.
-	 * 
-	 * TODO [mans.isaksson]: Deprecate this function.
 	 */
+	UE_DEPRECATED(6.0, "Use GetLayerName instead. GetName hides UObject::GetName, so the result depends on the type of the pointer it is called through.")
 	LANDSCAPE_API virtual FName GetName() const;
 
 	/**

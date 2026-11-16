@@ -621,7 +621,7 @@ template <typename T>
 FString GetUObjectSoftPtrString(const TSoftObjectPtr<T>& InObj)
 {
 	T* ObjPtr = InObj.Get();
-	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *InObj.ToString(), ObjPtr ? *ObjPtr->GetName() : TEXT("nullptr"));
+	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *InObj.ToString(), *GetNameSafe(ObjPtr));
 }
 
 template <typename T>
@@ -629,7 +629,7 @@ FString GetUObjectWeakPtrString(const TWeakObjectPtr<T>& InObj)
 {
 	T* ObjPtr = InObj.Get();
 	TSoftObjectPtr<T> ObjSoftPtr(ObjPtr);
-	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *ObjSoftPtr.ToString(), ObjPtr ? *ObjPtr->GetName().ToString() : TEXT("nullptr"));
+	return FString::Printf(TEXT("ObjPtr = 0x%p, SoftObjectPath = %ls, ObjName = %ls"), ObjPtr, *ObjSoftPtr.ToString(), *GetNameSafe(ObjPtr));
 }
 }
 
@@ -710,7 +710,7 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 	DetailPanelLayerGuid = Guid.ToString();
 	DetailPanelLayerName = 
 		EditLayer.IsValid()
-		? EditLayer->GetName().ToString()
+		? EditLayer->GetLayerName().ToString()
 		: TEXT("-Layer Not Found-");
 
 	// VeryVerbose, for debugging purposes : 
@@ -1025,7 +1025,7 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 		{
 			if (CurrentEditLayer->IsA<ULandscapePatchEditLayer>())
 			{
-				Options.Add(CurrentEditLayer->GetName().ToString());
+				Options.Add(CurrentEditLayer->GetLayerName().ToString());
 			}
 		}
 	}
