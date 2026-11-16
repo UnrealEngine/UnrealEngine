@@ -51,7 +51,8 @@ namespace CascadeConvParameterTestsPrivate
 		if (Overrides.LocationLow != nullptr)
 		{
 			Component->SetVariableVec3(TEXT("Location_Low"), *Overrides.LocationLow);
-		}		if (Overrides.Life != nullptr)
+		}
+		if (Overrides.Life != nullptr)
 		{
 			Component->SetVariableFloat(TEXT("Life"), *Overrides.Life);
 		}
