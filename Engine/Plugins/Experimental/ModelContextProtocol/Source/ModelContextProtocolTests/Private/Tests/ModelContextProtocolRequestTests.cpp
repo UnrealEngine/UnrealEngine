@@ -1414,6 +1414,62 @@ void FModelContextProtocolRequestTests::Define()
 			TestFalse("The modern error omits the unknown request ID", Envelope->HasField(TEXT("id")));
 		});
 
+		struct FSessionlessNotificationCase
+		{
+			const TCHAR* Name;
+			const TCHAR* Method;
+			const TCHAR* Body;
+			const TCHAR* ProtocolVersion;
+			EProtocolVersion MaximumProtocolVersion;
+			/** The JSON-RPC error code of the existing rejection, or 0 when the notification is accepted. */
+			int32 ExpectedErrorCode;
+		};
+		const FSessionlessNotificationCase SessionlessNotificationCases[] =
+		{
+			{TEXT("a request-metadata notification with empty params"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\",\"params\":{}}"), TEXT("2026-07-28"), DefaultMaximumProtocolVersion, 0},
+			{TEXT("a request-metadata notification without params"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\"}"), TEXT("2026-07-28"), DefaultMaximumProtocolVersion, 0},
+			{TEXT("a request-metadata notification with request metadata"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"), TEXT("2026-07-28"), DefaultMaximumProtocolVersion, 0},
+			{TEXT("a request-metadata request with an id and a notification method"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"notifications/roots/list_changed\",\"params\":{}}"), TEXT("2026-07-28"), DefaultMaximumProtocolVersion, -32602},
+			{TEXT("a request-metadata message without an id and with a request method"), TEXT("tools/list"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"tools/list\",\"params\":{}}"), TEXT("2026-07-28"), DefaultMaximumProtocolVersion, -32602},
+			{TEXT("a request-metadata notification when that revision is disabled"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\",\"params\":{}}"), TEXT("2026-07-28"), EProtocolVersion::Version2025_11_25, -32602},
+			{TEXT("a notification for an unsupported revision"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\",\"params\":{}}"), TEXT("2099-01-01"), DefaultMaximumProtocolVersion, -32602},
+			{TEXT("an initialization-revision notification without a session"), TEXT("notifications/roots/list_changed"), TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\",\"params\":{}}"), TEXT("2025-11-25"), DefaultMaximumProtocolVersion, -32602}
+		};
+		for (const FSessionlessNotificationCase& Case : SessionlessNotificationCases)
+		{
+			Tests::RunTestCase(*this, FString::Printf(TEXT("%s %s"), Case.ExpectedErrorCode == 0 ? TEXT("accepts") : TEXT("rejects"), Case.Name), [this, Case]()
+			{
+				TGuardValue<EProtocolVersion> MaximumProtocolVersion(GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion, Case.MaximumProtocolVersion);
+				FModelContextProtocolServer Server;
+				FHttpServerRequest Request = MakeRequest(Case.Body);
+				Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {Case.ProtocolVersion});
+				Request.Headers.Add(TEXT("Mcp-Method"), {Case.Method});
+				Request.Headers.Add(TEXT("Origin"), {TEXT("http://localhost:3000")});
+				const TUniquePtr<FHttpServerResponse> Response = Send(Server, Request);
+				if (!TestTrue("The notification receives a response", Response.IsValid()))
+				{
+					return;
+				}
+				if (Case.ExpectedErrorCode == 0)
+				{
+					TestEqual("The notification is accepted", Response->Code, EHttpServerResponseCodes::Accepted);
+					TestTrue("The accepted notification has no body", Response->Body.IsEmpty());
+					TestTrue("The accepted notification keeps CORS headers", Response->Headers.Contains(TEXT("Access-Control-Allow-Origin")));
+				}
+				else
+				{
+					TestEqual("The message keeps its existing status", Response->Code, EHttpServerResponseCodes::BadRequest);
+					const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
+					const TSharedPtr<FJsonObject>* Error = nullptr;
+					if (TestTrue("The message keeps its existing JSON-RPC error", Envelope.IsValid() && Envelope->TryGetObjectField(TEXT("error"), Error)))
+					{
+						TestEqual("The message keeps its existing error code", (*Error)->GetNumberField(TEXT("code")), static_cast<double>(Case.ExpectedErrorCode));
+					}
+				}
+				TestEqual("The notification creates no session", FServerAccessor::GetSessionCount(Server), 0);
+			});
+		}
+
 		Tests::RunTestCase(*this, "omits an unreadable request ID for malformed request-metadata JSON", [this]()
 		{
 			FModelContextProtocolServer Server;

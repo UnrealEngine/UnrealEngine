@@ -111,6 +111,26 @@ namespace UE::ModelContextProtocol::Private
 			|| Method == Methods::NotificationsCancelled;
 	}
 
+	/**
+	 * Revision 2026-07-28 defines no client notifications over Streamable HTTP and no header or metadata rules for a notification POST.
+	 * Some clients still send one, such as notifications/roots/list_changed without _meta, and drop the server when it answers with an error.
+	 * The server runs no handler for these notifications, so it accepts any whose MCP-Protocol-Version header names that revision while the revision is enabled.
+	 */
+	bool ShouldIgnoreClientNotification(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method)
+	{
+		if (RequestId.IsValid() || !Method.StartsWith(TEXT("notifications/"), ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+		FString HeaderProtocolVersion;
+		if (!GetProtocolVersionFromRequestHeaders(Request, HeaderProtocolVersion))
+		{
+			return false;
+		}
+		const TOptional<EProtocolVersion> Version = ParseProtocolVersion(HeaderProtocolVersion);
+		return Version.IsSet() && Version.GetValue() == EProtocolVersion::Version2026_07_28 && IsProtocolVersionSupported(Version.GetValue(), GetConfiguredMaximumProtocolVersion());
+	}
+
 	void CompleteWithResponseCode(const FHttpResultCallback& OnComplete, EHttpServerResponseCodes ResponseCode);
 
 	bool IsOriginAllowed(const FString& Origin)
@@ -838,6 +858,12 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 			UE::ModelContextProtocol::Private::CompleteWithClientRejection(CorsOnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected string or integer 'progressToken' in request metadata"));
 			return true;
 		}
+	}
+	if (UE::ModelContextProtocol::Private::ShouldIgnoreClientNotification(Request, RequestId, Method))
+	{
+		UE_LOGF(LogModelContextProtocol, Verbose, "Ignored notification %ls without a session", *UE::ModelContextProtocol::EscapeControlCharactersForLog(Method));
+		UE::ModelContextProtocol::Private::CompleteWithResponseCode(CorsOnComplete, EHttpServerResponseCodes::Accepted);
+		return true;
 	}
 	TOptional<UE::ModelContextProtocol::EProtocolVersion> Version;
 	const bool bIsInitialization = Method.Equals(UE::ModelContextProtocol::Private::Methods::Initialize, ESearchCase::CaseSensitive);
