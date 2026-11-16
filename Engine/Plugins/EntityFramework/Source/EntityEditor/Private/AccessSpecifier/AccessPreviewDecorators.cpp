@@ -64,10 +64,13 @@ TSharedPtr<SWidget> FVerseAccessPreviewMarkDecorator::CreateDecoratorWidget(
 				.Text(GetAccessPreviewMarkLabel())
 				.ToolTipText(TAttribute<FText>::CreateLambda([DataStorage, WidgetRow]() -> FText
 				{
+					if (DataStorage == nullptr)
+					{
+						return FText::GetEmpty();
+					}
+
 					// Says why with the decision that marked the cell, which is kept up to date with the mark
-					const TOptional<FVerseAccessDecision> Mark = DataStorage != nullptr
-						? GetAccessPreviewMark(*DataStorage, WidgetRow)
-						: TOptional<FVerseAccessDecision>();
+					const TOptional<FVerseAccessDecision> Mark = GetAccessPreviewMark(*DataStorage, WidgetRow);
 					return Mark.IsSet() ? DescribeAccessDenial(*DataStorage, Mark.GetValue()) : FText::GetEmpty();
 				}))
 			];
