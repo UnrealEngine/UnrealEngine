@@ -248,32 +248,15 @@ public:
 		}
 
 		// Override with a special usage so we won't re-use the shader map used by the material for rendering
-		switch (InPropertyToCompile)
+		if (!TryGetExportUsage(InPropertyToCompile, ResourceId.Usage))
 		{
-		case MP_BaseColor: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportBaseColor; break;
-		case MP_Specular: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportSpecular; break;
-		case MP_Normal: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportNormal; break;
-		case MP_Tangent: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportTangent; break;
-		case MP_Metallic: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportMetallic; break;
-		case MP_Roughness: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportRoughness; break;
-		case MP_Anisotropy: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportAnisotropy; break;
-		case MP_AmbientOcclusion: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportAO; break;
-		case MP_EmissiveColor: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportEmissive; break;
-		case MP_Opacity: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportOpacity; break;
-		case MP_Refraction: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportRefraction; break;
-		case MP_OpacityMask: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportOpacityMask; break;
-		case MP_SubsurfaceColor: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportSubSurfaceColor; break;
-		case MP_ShadingModel: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportShadingModel; break;
-		case MP_CustomData0: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportClearCoat; break;
-		case MP_CustomData1: ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportClearCoatRoughness; break;
-		case MP_CustomOutput:
-			ResourceId.Usage = EMaterialShaderMapUsage::MaterialExportCustomOutput;
-			ResourceId.UsageCustomOutput = InCustomOutputToCompile;
-			break;
-		default:
 			ensureMsgf(false, TEXT("ExportMaterial has no usage for property %i.  Will likely reuse the normal rendering shader and crash later with a parameter mismatch"), (int32)InPropertyToCompile);
-			break;
-		};
+		}
+
+		if (InPropertyToCompile == MP_CustomOutput)
+		{
+			ResourceId.UsageCustomOutput = InCustomOutputToCompile;
+		}
 
 		Usage = ResourceId.Usage;
 		ResourceId.BaseMaterialId = Material->StateId;
@@ -612,6 +595,71 @@ public:
 	virtual bool HasVertexPositionOffsetConnected() const override
 	{ 
 		return GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset);
+	}
+	
+	/**
+	 * Gets the shader map usage that exports a material property.
+	 *
+	 * Returns false if the export has no shader for the property, so the property can't be baked.
+	 */
+	static bool TryGetExportUsage(EMaterialProperty Property, EMaterialShaderMapUsage::Type& OutUsage)
+	{
+		switch (Property)
+		{
+		case MP_BaseColor:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportBaseColor;
+			return true;
+		case MP_Specular:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportSpecular;
+			return true;
+		case MP_Normal:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportNormal;
+			return true;
+		case MP_Tangent:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportTangent;
+			return true;
+		case MP_Metallic:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportMetallic;
+			return true;
+		case MP_Roughness:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportRoughness;
+			return true;
+		case MP_Anisotropy:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportAnisotropy;
+			return true;
+		case MP_AmbientOcclusion:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportAO;
+			return true;
+		case MP_EmissiveColor:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportEmissive;
+			return true;
+		case MP_Opacity:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportOpacity;
+			return true;
+		case MP_Refraction:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportRefraction;
+			return true;
+		case MP_OpacityMask:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportOpacityMask;
+			return true;
+		case MP_SubsurfaceColor:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportSubSurfaceColor;
+			return true;
+		case MP_ShadingModel:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportShadingModel;
+			return true;
+		case MP_CustomData0:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportClearCoat;
+			return true;
+		case MP_CustomData1:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportClearCoatRoughness;
+			return true;
+		case MP_CustomOutput:
+			OutUsage = EMaterialShaderMapUsage::MaterialExportCustomOutput;
+			return true;
+		default:
+			return false;
+		}
 	}
 
 private:

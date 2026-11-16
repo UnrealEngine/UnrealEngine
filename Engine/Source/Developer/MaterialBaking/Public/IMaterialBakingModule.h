@@ -46,6 +46,9 @@ public:
 	/** Returns the largest accepted width or height of a material-property bake, in texels. */
 	static MATERIALBAKING_API int32 GetMaxBakeTextureSize();
 
+	/** Returns whether a material property can be baked. */
+	static MATERIALBAKING_API bool IsPropertySupported(const FMaterialPropertyEx& Property);
+
 	/** Bakes out material properties according to MaterialSettings using MeshSettings and stores the output in Output */
 	virtual void BakeMaterials(const TArray<FMaterialData*>& MaterialSettings, const TArray<FMeshData*>& MeshSettings, TArray<FBakeOutput>& Output) = 0;
 

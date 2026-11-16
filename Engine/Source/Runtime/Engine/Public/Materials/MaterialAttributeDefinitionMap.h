@@ -17,6 +17,7 @@ enum EShaderFrequency : uint8;
 class FMaterialCompiler;
 class FShaderKeyGenerator;
 class UMaterial;
+class UMaterialInterface;
 
 struct FMaterialShadingModelField;
 
@@ -98,10 +99,10 @@ public:
 	static ENGINE_API const FString& GetAttributeName(const FGuid& AttributeID);
 
 	/** Returns the display name of a material attribute, accounting for overrides based on properties of a given material */
-	static ENGINE_API FText GetDisplayNameForMaterial(EMaterialProperty Property, UMaterial* Material);
+	static ENGINE_API FText GetDisplayNameForMaterial(EMaterialProperty Property, const UMaterialInterface* Material);
 
 	/** Returns the display name of a material attribute, accounting for overrides based on properties of a given material */
-	static ENGINE_API FText GetDisplayNameForMaterial(const FGuid& AttributeID, UMaterial* Material);
+	static ENGINE_API FText GetDisplayNameForMaterial(const FGuid& AttributeID, const UMaterialInterface* Material);
 
 	/** Returns the value type of a material attribute */
 	static ENGINE_API EMaterialValueType GetValueType(EMaterialProperty Property);
@@ -234,7 +235,7 @@ private:
 	FMaterialAttributeDefinition* Find(EMaterialProperty Property);
 
 	// Helper functions to determine display name based on shader model, material domain, etc.
-	static FText GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, UMaterial* Material);
+	static FText GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, const UMaterialInterface* Material);
 	static FString GetPinNameFromShadingModelFieldInLock(FMaterialShadingModelField InShadingModels,
 		const TArray<TKeyValuePair<EMaterialShadingModel, FString>>& InCustomShadingModelPinNames, 
 		const FString& InDefaultPinName);

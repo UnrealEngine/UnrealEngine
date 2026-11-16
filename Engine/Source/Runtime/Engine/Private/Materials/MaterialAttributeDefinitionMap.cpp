@@ -182,7 +182,7 @@ const FString& FMaterialAttributeDefinitionMap::GetAttributeName(const FGuid& At
 }
 
 /** Returns the display name of a material attribute, accounting for overrides based on properties of a given material */
-FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(EMaterialProperty Property, UMaterial* Material)
+FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(EMaterialProperty Property, const UMaterialInterface* Material)
 {
 	if (!Material)
 	{
@@ -195,7 +195,7 @@ FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(EMaterialProper
 }
 
 /** Returns the display name of a material attribute, accounting for overrides based on properties of a given material */
-FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(const FGuid& AttributeID, UMaterial* Material)
+FText FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(const FGuid& AttributeID, const UMaterialInterface* Material)
 {
 	if (!Material)
 	{
@@ -499,13 +499,17 @@ FMaterialAttributeDefinition* FMaterialAttributeDefinitionMap::Find(EMaterialPro
 	return Find(MP_MAX);
 }
 
-FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, UMaterial* Material)
+FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, const UMaterialInterface* Material)
 {
 	TArray<TKeyValuePair<EMaterialShadingModel, FString>> CustomPinNames;
 	EMaterialProperty Property = GMaterialPropertyAttributesMap.Find(AttributeID)->Property;
 
+	// Material instances can override the shading model, but not the domain or the graph, so those come from the base material.
+	const UMaterial* BaseMaterial = Material->GetMaterial();
+	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
+
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-	const bool bHasSubstrateFrontMaterialConnected = Material->HasSubstrateFrontMaterialConnected();
+	const bool bHasSubstrateFrontMaterialConnected = BaseMaterial->HasSubstrateFrontMaterialConnected();
 
 	switch (Property)
 	{
@@ -520,7 +524,7 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(con
 	case MP_SpecularColor:
 		return LOCTEXT("SpecularColor", "Specular Color");
 	case MP_BaseColor:
-		return Material->MaterialDomain == MD_Volume ? LOCTEXT("Albedo", "Albedo") : LOCTEXT("BaseColor", "Base Color");
+		return MaterialDomain == MD_Volume ? LOCTEXT("Albedo", "Albedo") : LOCTEXT("BaseColor", "Base Color");
 	case MP_Metallic:
 		CustomPinNames.Add({ MSM_Hair, LOCTEXT("Scatter", "Scatter").ToString()});
 		CustomPinNames.Add({ MSM_Eye, LOCTEXT("Curvature", "Curvature").ToString()});
@@ -547,7 +551,7 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(con
 	case MP_TessellationMultiplier_DEPRECATED:
 		return LOCTEXT("TessellationMultiplier", "Tessellation Multiplier");
 	case MP_SubsurfaceColor:
-		if (Material->MaterialDomain == MD_Volume)
+		if (MaterialDomain == MD_Volume)
 		{
 			return LOCTEXT("Extinction", "Extinction");
 		}

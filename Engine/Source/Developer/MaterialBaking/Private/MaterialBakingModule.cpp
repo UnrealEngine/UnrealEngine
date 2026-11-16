@@ -18,6 +18,7 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Logging/StructuredLog.h"
 #include "RenderingThread.h"
@@ -278,6 +279,18 @@ namespace
 int32 IMaterialBakingModule::GetMaxBakeTextureSize()
 {
 	return 1 << (MAX_TEXTURE_MIP_COUNT - 1);
+}
+
+bool IMaterialBakingModule::IsPropertySupported(const FMaterialPropertyEx& Property)
+{
+	EMaterialShaderMapUsage::Type Usage;
+	if (!FExportMaterialProxy::TryGetExportUsage(Property.Type, Usage))
+	{
+		return false;
+	}
+
+	// An unregistered custom output compiles to a constant rather than failing, so it would silently bake nothing useful.
+	return !Property.IsCustomOutput() || FMaterialAttributeDefinitionMap::GetCustomAttributeCopy(Property.CustomOutput.ToString()).IsSet();
 }
 
 /** Helper for emissive color conversion to Output */
