@@ -7,7 +7,7 @@
 #include "Serialization/ZenPackageHeader.h"
 #include "Templates/SharedPointer.h"
 
-struct FBulkDataMapEntry;
+struct FZenBulkDataLookupTableEntry;
 
 namespace UE::DiffWriter
 {
@@ -83,8 +83,8 @@ public:
 	bool IsDependencyBundleIdentical(FDiffWriterZenHeader& DestContext, int32 Index);
 	FString ConvertDependencyBundleToText(int32 Index);
 
-	bool IsBulkDataMapIdentical(FDiffWriterZenHeader& DestContext);
-	static FString ConvertBulkDataEntryToText(const FBulkDataMapEntry& Entry);
+	bool IsBulkDataLookupTableIdentical(FDiffWriterZenHeader& DestContext);
+	static FString ConvertBulkDataEntryToText(const FZenBulkDataLookupTableEntry& Entry);
 
 	void LogMessage(ELogVerbosity::Type Verbosity, FStringView Message);
 

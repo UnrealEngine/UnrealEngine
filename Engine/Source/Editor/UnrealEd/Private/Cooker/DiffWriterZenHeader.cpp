@@ -482,19 +482,19 @@ FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 	return FString(Result);
 }
 
-bool FDiffWriterZenHeader::IsBulkDataMapIdentical(FDiffWriterZenHeader& DestContext)
+bool FDiffWriterZenHeader::IsBulkDataLookupTableIdentical(FDiffWriterZenHeader& DestContext)
 {
-	int32 Num = GetPackageHeader().BulkDataMap.Num();
-	if (Num != DestContext.GetPackageHeader().BulkDataMap.Num())
+	int32 Num = GetPackageHeader().BulkDataLookupTable.Num();
+	if (Num != DestContext.GetPackageHeader().BulkDataLookupTable.Num())
 	{
 		return false;
 	}
 
 	for (int32 Index = 0; Index < Num; ++Index)
 	{
-		const FBulkDataMapEntry& Source = GetPackageHeader().BulkDataMap[Index];
-		const FBulkDataMapEntry& Dest = DestContext.GetPackageHeader().BulkDataMap[Index];
-		int32 DiffValue = FMemory::Memcmp(&Source, &Dest, sizeof(FBulkDataMapEntry));
+		const FZenBulkDataLookupTableEntry& Source = GetPackageHeader().BulkDataLookupTable[Index];
+		const FZenBulkDataLookupTableEntry& Dest = DestContext.GetPackageHeader().BulkDataLookupTable[Index];
+		int32 DiffValue = FMemory::Memcmp(&Source, &Dest, sizeof(FZenBulkDataLookupTableEntry));
 		if (DiffValue != 0)
 		{
 			return false;
@@ -503,7 +503,7 @@ bool FDiffWriterZenHeader::IsBulkDataMapIdentical(FDiffWriterZenHeader& DestCont
 	return true;
 }
 
-FString FDiffWriterZenHeader::ConvertBulkDataEntryToText(const FBulkDataMapEntry& Entry)
+FString FDiffWriterZenHeader::ConvertBulkDataEntryToText(const FZenBulkDataLookupTableEntry& Entry)
 {
 	return FString::Printf(TEXT("{ SerialOffset: %" INT64_FMT ", ")
 		TEXT("DuplicateSerialOffset: %" INT64_FMT ", ")

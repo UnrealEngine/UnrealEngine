@@ -54,14 +54,14 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	
 	if (LocalVersioningInfo == nullptr || LocalVersioningInfo->PackageVersion >= EUnrealEngineObjectUE5Version::DATA_RESOURCES)
 	{
-		int64 BulkDataMapSize = 0;
+		int64 BulkDataLookupTableSize = 0;
 		uint64 BulkDataPad = 0;
 		PackageHeaderDataReader << BulkDataPad;
 		uint8 PadBytes[sizeof(uint64)] = {};
 		PackageHeaderDataReader.Serialize(PadBytes, BulkDataPad);
-		PackageHeaderDataReader << BulkDataMapSize;
-		const uint8* BulkDataMapData = PackageHeaderDataPtr + sizeof(FZenPackageSummary) + PackageHeaderDataReader.Tell();
-		PackageHeader.BulkDataMap = MakeArrayView(reinterpret_cast<const FBulkDataMapEntry*>(BulkDataMapData), BulkDataMapSize / sizeof(FBulkDataMapEntry));
+		PackageHeaderDataReader << BulkDataLookupTableSize;
+		const uint8* BulkDataLookupTableData = PackageHeaderDataPtr + sizeof(FZenPackageSummary) + PackageHeaderDataReader.Tell();
+		PackageHeader.BulkDataLookupTable = MakeArrayView(reinterpret_cast<const FZenBulkDataLookupTableEntry*>(BulkDataLookupTableData), BulkDataLookupTableSize / sizeof(FZenBulkDataLookupTableEntry));
 	}
 
 	PackageHeader.ImportedPublicExportHashes = TArrayView<const uint64>(
@@ -139,7 +139,7 @@ void FZenPackageHeader::Reset()
 	ExportMap = TArrayView<const FExportMapEntry>();
 	CellImportMap = TArrayView<const FPackageObjectIndex>();
 	CellExportMap = TArrayView<const FCellExportMapEntry>();
-	BulkDataMap = TArrayView<const FBulkDataMapEntry>();
+	BulkDataLookupTable = TArrayView<const FZenBulkDataLookupTableEntry>();
 	ExportBundleEntries = TArrayView<const FExportBundleEntry>();
 	DependencyBundleHeaders = TArrayView<const FDependencyBundleHeader>();
 	DependencyBundleEntries = TArrayView<const FDependencyBundleEntry>();

@@ -298,7 +298,7 @@ FArchive& operator<<(FArchive& Ar, FCellExportMapEntry& CellExportMapEntry)
 	return Ar;
 }
 
-FArchive& operator<<(FArchive& Ar, FBulkDataMapEntry& BulkDataEntry)
+FArchive& operator<<(FArchive& Ar, FZenBulkDataLookupTableEntry& BulkDataEntry)
 {
 	Ar << BulkDataEntry.SerialOffset;
 	Ar << BulkDataEntry.DuplicateSerialOffset;
@@ -3394,16 +3394,16 @@ private:
 		using namespace UE::BulkData::Private;
 		FArchive& Ar = *this;
 
-		if (UNLIKELY(HeaderData->BulkDataMap.IsEmpty()))
+		if (UNLIKELY(HeaderData->BulkDataLookupTable.IsEmpty()))
 		{
 			FBulkMetaData::FromSerialized(Ar, ElementSize, Meta, DuplicateSerialOffset);
 		}
 		else
 		{
-			const int32 Size = sizeof(FBulkDataMapEntry);
+			const int32 Size = sizeof(FZenBulkDataLookupTableEntry);
 			int32 EntryIndex = INDEX_NONE;
 			Ar << EntryIndex;
-			const FBulkDataMapEntry& Entry = HeaderData->BulkDataMap[EntryIndex];
+			const FZenBulkDataLookupTableEntry& Entry = HeaderData->BulkDataLookupTable[EntryIndex];
 			Meta.SetFlags(static_cast<EBulkDataFlags>(Entry.Flags));
 			Meta.SetOffset(Entry.SerialOffset);
 			Meta.SetSize(Entry.SerialSize);

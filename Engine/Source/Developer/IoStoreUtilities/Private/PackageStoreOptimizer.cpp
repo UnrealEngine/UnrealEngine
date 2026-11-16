@@ -874,7 +874,7 @@ void FPackageStoreOptimizer::ProcessDataResources(const FCookedHeaderData& Cooke
 {
 	for (const FObjectDataResource& DataResource : CookedHeaderData.DataResources)
 	{
-		FBulkDataMapEntry& Entry = Package->BulkDataEntries.AddDefaulted_GetRef();
+		FZenBulkDataLookupTableEntry& Entry = Package->BulkDataLookupTable.AddDefaulted_GetRef();
 		checkf(DataResource.SerialSize == DataResource.RawSize, TEXT("Compressed bulk data is not supported in cooked builds"));
 
 		Entry.SerialOffset = DataResource.SerialOffset;
@@ -1178,27 +1178,27 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	uint64 VersioningInfoSize = VersioningInfoArchive.Tell();
 
 	
-	FBufferWriter BulkDataMapAr(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
-	for (FBulkDataMapEntry& Entry : Package->BulkDataEntries)
+	FBufferWriter BulkDataLookupTableAr(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
+	for (FZenBulkDataLookupTableEntry& Entry : Package->BulkDataLookupTable)
 	{
-		BulkDataMapAr << Entry;
+		BulkDataLookupTableAr << Entry;
 	}
-	uint64 BulkDataMapSize = BulkDataMapAr.Tell();
+	uint64 BulkDataLookupTableSize = BulkDataLookupTableAr.Tell();
 
 	uint64 BulkDataPad = 0;
-	uint64 OffsetBeforeBulkDataMap =
+	uint64 OffsetBeforeBulkDataLookupTable =
 		sizeof(FZenPackageSummary)
 		+ VersioningInfoSize
 		+ sizeof(FZenPackageCellOffsets)
 		+ NameMapSize
 		+ sizeof(BulkDataPad);
 
-	uint64 AlignedOffsetBeforeBulkDataMap = Align(OffsetBeforeBulkDataMap, sizeof(uint64));
-	BulkDataPad = AlignedOffsetBeforeBulkDataMap - OffsetBeforeBulkDataMap;
+	uint64 AlignedOffsetBeforeBulkDataLookupTable = Align(OffsetBeforeBulkDataLookupTable, sizeof(uint64));
+	BulkDataPad = AlignedOffsetBeforeBulkDataLookupTable - OffsetBeforeBulkDataLookupTable;
 
 	uint64 OffsetBeforePublicExportHashes =
-		AlignedOffsetBeforeBulkDataMap
-		+ BulkDataMapSize + sizeof(BulkDataMapSize);
+		AlignedOffsetBeforeBulkDataLookupTable
+		+ BulkDataLookupTableSize + sizeof(BulkDataLookupTableSize);
 
 	uint64 AlignedOffsetBeforePublicExportHashes = Align(OffsetBeforePublicExportHashes, sizeof(uint64));
 
@@ -1276,10 +1276,10 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		uint8 PadBytes[sizeof(uint64)] = {};
 		HeaderArchive.Serialize(PadBytes, BulkDataPad);
 	}
-	check(HeaderArchive.Tell() == AlignedOffsetBeforeBulkDataMap);
+	check(HeaderArchive.Tell() == AlignedOffsetBeforeBulkDataLookupTable);
 
-	HeaderArchive << BulkDataMapSize;
-	HeaderArchive.Serialize(BulkDataMapAr.GetWriterData(), BulkDataMapSize);
+	HeaderArchive << BulkDataLookupTableSize;
+	HeaderArchive.Serialize(BulkDataLookupTableAr.GetWriterData(), BulkDataLookupTableSize);
 
 	if (uint64 Pad=AlignedOffsetBeforePublicExportHashes-OffsetBeforePublicExportHashes; Pad > 0)
 	{

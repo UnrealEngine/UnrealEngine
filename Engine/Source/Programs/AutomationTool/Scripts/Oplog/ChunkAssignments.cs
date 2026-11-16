@@ -15,7 +15,7 @@ namespace AutomationScripts.Oplog
 {
 #nullable enable
 	/// <summary>
-	/// One entry from the cook bulk-data map (mirrors <c>FBulkDataMapEntry</c> on the C++ side).
+	/// One entry from the cook bulkdata lookup table (mirrors <c>FZenBulkDataLookupTableEntry</c> on the C++ side).
 	/// Carried per file so the chunk-assignment output can describe bulk slicing without
 	/// re-reading the oplog at consume time.
 	/// </summary>

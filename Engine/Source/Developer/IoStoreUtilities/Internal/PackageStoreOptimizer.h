@@ -107,9 +107,9 @@ public:
 		return (PackageFlags & PKG_FilterEditorOnly) == 0;
 	}
 
-	const TArray<FBulkDataMapEntry>& GetBulkDataEntries() const
+	const TArray<FZenBulkDataLookupTableEntry>& GetBulkDataLookupTable() const
 	{
-		return BulkDataEntries;
+		return BulkDataLookupTable;
 	}
 
 private:
@@ -210,7 +210,7 @@ private:
 
 	TArray<FImportedPackageRef> ImportedPackages;
 	TArray<uint64> ImportedPublicExportHashes;
-	TArray<FBulkDataMapEntry> BulkDataEntries;
+	TArray<FZenBulkDataLookupTableEntry> BulkDataLookupTable;
 	TArray<FName> SoftPackageReferences;
 
 	FIoBuffer HeaderBuffer;

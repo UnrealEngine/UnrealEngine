@@ -406,7 +406,7 @@ struct FCellExportMapEntry
 	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FCellExportMapEntry& CellExportMapEntry);
 };
 
-struct FBulkDataMapEntry
+struct FZenBulkDataLookupTableEntry
 {
 	int64 SerialOffset = 0;
 	int64 DuplicateSerialOffset = 0;
@@ -415,14 +415,14 @@ struct FBulkDataMapEntry
 	FBulkDataCookedIndex CookedIndex;
 	uint8 Pad[3] = { 0, 0, 0 };
 	
-	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FBulkDataMapEntry& BulkDataEntry);
+	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FZenBulkDataLookupTableEntry& BulkDataEntry);
 };
 
-// If we change the size of FBulkDataCookedIndex we will need to update FBulkDataMapEntry
+// If we change the size of FBulkDataCookedIndex we will need to update FZenBulkDataLookupTableEntry
 static_assert(sizeof(FBulkDataCookedIndex) == sizeof(uint8));
 
-// We don't want to grow the size of FBulkDataMapEntry accidently
-static_assert(sizeof(FBulkDataMapEntry) <= 32, "The memory layout of FBulkDataMapEntry now exceeds 32 bytes, was this intended?");
+// We don't want to grow the size of FZenBulkDataLookupTableEntry accidently
+static_assert(sizeof(FZenBulkDataLookupTableEntry) <= 32, "The memory layout of FZenBulkDataLookupTableEntry now exceeds 32 bytes, was this intended?");
 
 COREUOBJECT_API void FindAllRuntimeScriptPackages(TArray<UPackage*>& OutPackages);
 

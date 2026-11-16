@@ -25,7 +25,7 @@ struct FZenPackageHeader
 	TArrayView<const FExportMapEntry> ExportMap;
 	TArrayView<const FPackageObjectIndex> CellImportMap;
 	TArrayView<const FCellExportMapEntry> CellExportMap;
-	TArrayView<const FBulkDataMapEntry> BulkDataMap;
+	TArrayView<const FZenBulkDataLookupTableEntry> BulkDataLookupTable;
 	TArrayView<const FExportBundleEntry> ExportBundleEntries;
 	TArrayView<const FDependencyBundleHeader> DependencyBundleHeaders;
 	TArrayView<const FDependencyBundleEntry> DependencyBundleEntries;

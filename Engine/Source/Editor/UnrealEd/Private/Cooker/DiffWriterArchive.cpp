@@ -2237,27 +2237,27 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 		}
 	}
 
-	if (!SourceHeader.IsBulkDataMapIdentical(DestHeader))
+	if (!SourceHeader.IsBulkDataLookupTableIdentical(DestHeader))
 	{
-		DumpOrderedArrayDifferences(SourceZenHeader.BulkDataMap.Num(), DestZenHeader.BulkDataMap.Num(),
+		DumpOrderedArrayDifferences(SourceZenHeader.BulkDataLookupTable.Num(), DestZenHeader.BulkDataLookupTable.Num(),
 			[&SourceZenHeader, &DestZenHeader](int32 Index)
 			{
-				int32 Diff = FMemory::Memcmp(&SourceZenHeader.BulkDataMap[Index], &DestZenHeader.BulkDataMap[Index], sizeof(FBulkDataMapEntry));
+				int32 Diff = FMemory::Memcmp(&SourceZenHeader.BulkDataLookupTable[Index], &DestZenHeader.BulkDataLookupTable[Index], sizeof(FZenBulkDataLookupTableEntry));
 				return Diff == 0;
 			},
 			[&SourceZenHeader](int32 Index)
 			{
-				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(SourceZenHeader.BulkDataMap[Index]);
+				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(SourceZenHeader.BulkDataLookupTable[Index]);
 			},
 			[&DestZenHeader](int32 Index)
 			{
-				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(DestZenHeader.BulkDataMap[Index]);
+				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(DestZenHeader.BulkDataLookupTable[Index]);
 			},
 			[&SourceHeader](ELogVerbosity::Type Verbosity, FString Message)
 			{
 				SourceHeader.LogMessage(Verbosity, Message);
 			},
-			*AssetFilename, TEXT("BulkDataMap"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
+			*AssetFilename, TEXT("BulkDataLookupTable"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
 	}
 }
 

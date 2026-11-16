@@ -48,7 +48,7 @@ static void SetChunkIdFromField(FCbFieldView Field, FIoChunkId& OutChunkId)
 	OutChunkId.Set(Field.AsObjectId().GetView());
 }
 
-static void ParseBulkDataMap(FCbFieldView Field, TArray<FBulkDataMapEntry>& Out)
+static void ParseBulkDataLookupTable(FCbFieldView Field, TArray<FZenBulkDataLookupTableEntry>& Out)
 {
 	if (!Field.HasValue())
 	{
@@ -58,8 +58,8 @@ static void ParseBulkDataMap(FCbFieldView Field, TArray<FBulkDataMapEntry>& Out)
 	Out.Reserve(Array.Num());
 	for (FCbFieldView EntryField : Array)
 	{
-		FCbObjectView		EntryObj	= EntryField.AsObjectView();
-		FBulkDataMapEntry&	Entry		= Out.AddDefaulted_GetRef();
+		FCbObjectView				EntryObj	= EntryField.AsObjectView();
+		FZenBulkDataLookupTableEntry&	Entry		= Out.AddDefaulted_GetRef();
 		Entry.SerialOffset			= EntryObj["offset"].AsInt64();
 		Entry.DuplicateSerialOffset	= EntryObj["duplicate_offset"].AsInt64();
 		Entry.SerialSize			= EntryObj["size"].AsInt64();
@@ -201,7 +201,7 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 			File.bEncrypt		= FileObj["encrypt"].AsBool(false);
 			File.bRehydrate		= FileObj["rehydrate"].AsBool(false);
 
-			ParseBulkDataMap(FileObj["bulk_data_map"], File.BulkDataMap);
+			ParseBulkDataLookupTable(FileObj["bulk_data_map"], File.BulkDataLookupTable);
 			ParseBulkDataSegments(FileObj["bulk_data_segments"], File.BulkDataSegments);
 		}
 	}

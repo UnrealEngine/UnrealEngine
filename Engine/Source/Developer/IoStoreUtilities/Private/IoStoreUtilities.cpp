@@ -2321,7 +2321,7 @@ static bool InitializeContainerTargetsAndPackages(
 		FCookedPackageStore& PackageStore = *Arguments.PackageStore;
 
 		OutTargetFile.ChunkId				= SourceFile.ChunkId;
-		OutTargetFile.BulkDataMap			= SourceFile.BulkDataMap;
+		OutTargetFile.BulkDataLookupTable	= SourceFile.BulkDataLookupTable;
 		OutTargetFile.BulkDataSegments		= SourceFile.BulkDataSegments;
 		// Read BulkDataCookedIndex from the chunk id itself
 		OutTargetFile.BulkDataCookedIndex	= FBulkDataCookedIndex(static_cast<FBulkDataCookedIndex::ValueType>(GetBulkDataChunkGroup(SourceFile.ChunkId)));
@@ -2381,7 +2381,7 @@ static bool InitializeContainerTargetsAndPackages(
 			OutTargetFile.NormalizedSourcePath = ChunkInfo->RelativeFileName;
 			OutTargetFile.SourceSize = ChunkInfo->ChunkSize;
 
-			if (OutTargetFile.BulkDataMap.IsEmpty())
+			if (OutTargetFile.BulkDataLookupTable.IsEmpty())
 			{
 				OutTargetFile.SourceHash = ChunkInfo->ChunkHash;
 				OutTargetFile.IoChunkHash = ChunkInfo->ChunkHash;
@@ -2394,7 +2394,7 @@ static bool InitializeContainerTargetsAndPackages(
 
 				FIoHashBuilder Builder;
 				Builder.Update(ChunkInfo->ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
-				Builder.Update(OutTargetFile.BulkDataMap.GetData(), OutTargetFile.BulkDataMap.Num() * sizeof(FBulkDataMapEntry));
+				Builder.Update(OutTargetFile.BulkDataLookupTable.GetData(), OutTargetFile.BulkDataLookupTable.Num() * sizeof(FZenBulkDataLookupTableEntry));
 
 				// No IoChunkHash, the payload does not exist until the writer patches the map into it.
 				OutTargetFile.SourceHash = Builder.Finalize();
@@ -3249,11 +3249,11 @@ private:
 							Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
 
 							// Check whether to patch the bulk data lookup table
-							if (TargetFile.BulkDataMap.IsEmpty() == false)
+							if (TargetFile.BulkDataLookupTable.IsEmpty() == false)
 							{
 								FZenPackageHeader	PackageHeader = FZenPackageHeader::MakeView(SourceBuffer.GetView());
-								FBulkDataMapEntry*	DstEntry = const_cast<FBulkDataMapEntry*>(PackageHeader.BulkDataMap.GetData());
-								const int32			Num = PackageHeader.BulkDataMap.Num();
+								FZenBulkDataLookupTableEntry*	DstEntry = const_cast<FZenBulkDataLookupTableEntry*>(PackageHeader.BulkDataLookupTable.GetData());
+								const int32			Num = PackageHeader.BulkDataLookupTable.Num();
 								int32				SrcIdx = 0;
 
 								for (int32 Idx = 0; Idx < Num; Idx++)
@@ -3262,13 +3262,13 @@ private:
 									const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(DstEntry->Flags);
 									if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile))
 									{
-										const FBulkDataMapEntry& SrcEntry = TargetFile.BulkDataMap[SrcIdx++];
+										const FZenBulkDataLookupTableEntry& SrcEntry = TargetFile.BulkDataLookupTable[SrcIdx++];
 										*DstEntry = SrcEntry;
 									}
 									++DstEntry;
 								}
 
-								check(SrcIdx == TargetFile.BulkDataMap.Num());
+								check(SrcIdx == TargetFile.BulkDataLookupTable.Num());
 							}
 						}
 
@@ -7011,7 +7011,7 @@ bool ListContainerBulkData(
 	{
 		FPackageId Id;
 		FString Filename;
-		TArray<FBulkDataMapEntry> BulkDataMap;
+		TArray<FZenBulkDataLookupTableEntry> BulkDataLookupTable;
 	};
 
 	struct FContainerData
@@ -7093,7 +7093,7 @@ bool ListContainerBulkData(
 			FZenPackageHeader PkgHeader = FZenPackageHeader::MakeView(Chunk.GetView());
 			FPackageData& Pkg = Container.Packages.AddDefaulted_GetRef();
 			Pkg.Id = PackageId;
-			Pkg.BulkDataMap = PkgHeader.BulkDataMap;
+			Pkg.BulkDataLookupTable = PkgHeader.BulkDataLookupTable;
 			if (FString* Filename = FilenameByChunkId.Find(ChunkId))
 			{
 				Pkg.Filename = *Filename;
@@ -7119,7 +7119,7 @@ bool ListContainerBulkData(
 			Writer->WriteArrayStart(TEXT("Packages"));
 			for (const FPackageData& Pkg : Container.Packages)
 			{
-				if (Pkg.BulkDataMap.IsEmpty())
+				if (Pkg.BulkDataLookupTable.IsEmpty())
 				{
 					continue;
 				}
@@ -7128,7 +7128,7 @@ bool ListContainerBulkData(
 				Writer->WriteValue(TEXT("PackageId"), FString::Printf(TEXT("0x%llX"), Pkg.Id.Value()));
 				Writer->WriteValue(TEXT("Filename"), Pkg.Filename);
 				Writer->WriteArrayStart(TEXT("BulkData"));
-				for (const FBulkDataMapEntry& Entry : Pkg.BulkDataMap)
+				for (const FZenBulkDataLookupTableEntry& Entry : Pkg.BulkDataLookupTable)
 				{
 					Sb.Reset();
 					LexToString(static_cast<EBulkDataFlags>(Entry.Flags), Sb);
@@ -7165,7 +7165,7 @@ bool ListContainerBulkData(
 		{
 			for (const FPackageData& Pkg : Container.Packages)
 			{
-				for (const FBulkDataMapEntry& Entry : Pkg.BulkDataMap)
+				for (const FZenBulkDataLookupTableEntry& Entry : Pkg.BulkDataLookupTable)
 				{
 					Sb.Reset();
 					LexToString(static_cast<EBulkDataFlags>(Entry.Flags), Sb);
@@ -11017,7 +11017,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				SrcFile.DestinationPath			= File.UfsPath;
 				SrcFile.bNeedsCompression 		= File.bCompress;
 				SrcFile.bNeedsEncryption  		= File.bEncrypt;
-				SrcFile.BulkDataMap				= File.BulkDataMap;
+				SrcFile.BulkDataLookupTable		= File.BulkDataLookupTable;
 				SrcFile.BulkDataSegments		= File.BulkDataSegments;
 			}
 		}

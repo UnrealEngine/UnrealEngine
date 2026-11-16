@@ -1221,14 +1221,14 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 				if (UE::BulkDataExperimental::ShouldWriteInfoToOpLog() && PkgData.OptimizedPackage.IsValid())
 				{
-					const TArray<FBulkDataMapEntry>& BulkDataEntries = PkgData.OptimizedPackage->GetBulkDataEntries();
+					const TArray<FZenBulkDataLookupTableEntry>& BulkDataLookupTable = PkgData.OptimizedPackage->GetBulkDataLookupTable();
 
-					if (BulkDataEntries.IsEmpty() == false)
+					if (BulkDataLookupTable.IsEmpty() == false)
 					{
 						// TODO: What if all payloads are inline?
 						OplogEntryDesc.BeginArray("bulkdatapayloads");
 
-						for (const FBulkDataMapEntry& Entry : BulkDataEntries)
+						for (const FZenBulkDataLookupTableEntry& Entry : BulkDataLookupTable)
 						{
 							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Flags);
 							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)

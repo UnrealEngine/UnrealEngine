@@ -43,7 +43,7 @@ struct FContainerChunkFile
 	bool						bCompress = true;
 	bool						bEncrypt = false;
 	bool						bRehydrate = false;
-	TArray<FBulkDataMapEntry>	BulkDataMap;
+	TArray<FZenBulkDataLookupTableEntry>	BulkDataLookupTable;
 	TArray<FBulkDataSegment>	BulkDataSegments;
 };
 
