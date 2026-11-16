@@ -319,6 +319,20 @@ static int UEX11IOErrorHandler(void *userdata)
 	return 0;
 }
 
+void FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint()
+{
+	// SDL lets these environment variables override a normal-priority hint.
+	if (getenv("SDL_AUDIO_DRIVER") || getenv("SDL_AUDIODRIVER"))
+	{
+		return;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) || !FApp::CanEverRender() || !FApp::CanEverRenderAudio())
+	{
+		SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+	}
+}
+
 bool FLinuxPlatformApplicationMisc::InitSDL()
 {
 	if (!GInitializedSDL)

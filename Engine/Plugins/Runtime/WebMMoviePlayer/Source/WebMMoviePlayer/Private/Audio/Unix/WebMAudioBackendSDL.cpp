@@ -2,6 +2,7 @@
 
 #include "WebMAudioBackend.h"
 #include "WebMMovieCommon.h"
+#include "Linux/LinuxPlatformApplicationMisc.h"
 #include <SDL3/SDL.h>
 
 FWebMAudioBackendSDL::FWebMAudioBackendSDL()
@@ -18,6 +19,7 @@ FWebMAudioBackendSDL::~FWebMAudioBackendSDL()
 
 bool FWebMAudioBackendSDL::InitializePlatform()
 {
+	FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint();
 	int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
 	if (Result < 0)
 	{
