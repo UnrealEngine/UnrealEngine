@@ -362,15 +362,32 @@ namespace EpicGames.Horde.Storage
 		/// the memory manager's mapped page writer, and a process that loads an extracted DLL/EXE soon after creates its image
 		/// section over a file with pending mapped writes. On Windows Server 2022 that hits a known NTFS/Memory Manager
 		/// lock-ordering deadlock which hangs the volume. Nothing is written through the view used here.
+		///
+		/// Order: flush the view, unmap it and close the mapping, then FlushFileBuffers on the still-open writable handle,
+		/// then close the handle. Every writer has already unmapped its own view (see ExtractChunksToFileAsync).
 		/// </summary>
 		void FlushOutputFile(OutputFile outputFile)
 		{
 			try
 			{
 				using FileStream stream = outputFile.OpenStream();
-				using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, outputFile.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
-				using MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, outputFile);
-				memoryMappedView.Flush();
+
+				// leaveOpen: true keeps the file handle open once the mapping is closed. With false, disposing the mapping closes
+				// the handle, so the FileStream.Flush(true) below would throw ObjectDisposedException and FlushFileBuffers would
+				// never run.
+				using (MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, outputFile.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, true))
+				using (MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, outputFile))
+				{
+					memoryMappedView.Flush();
+				}
+
+				// FlushFileBuffers on the writable handle. FileStream.Flush(true) silently skips the flush on a read-only handle
+				// (and ignores ERROR_ACCESS_DENIED), so require a writable handle; any other failure throws.
+				if (!stream.CanWrite)
+				{
+					throw new InvalidOperationException($"File handle for {outputFile.Path} is not writable; cannot call FlushFileBuffers");
+				}
+				stream.Flush(flushToDisk: true);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
