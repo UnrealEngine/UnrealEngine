@@ -94,6 +94,33 @@ TAutoConsoleVariable<int32> CVarHDRSDRReferredAfterTonemapMaterials(
 	TEXT("2: On, no cap"),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarTonemapperGrainIGN(
+	TEXT("r.Tonemapper.GrainIGN"),
+	0,
+	TEXT("Backbuffer quantization dither as interleaved gradient noise (linear part in the VS, no sin), uniform instead of triangular.\n")
+	TEXT("ES3_1 shader platforms only (except Metal MSAA), without local exposure, advanced vignette or VRS luminance output. Other cases use the sin hash.\n")
+	TEXT("The dither pattern changes.\n")
+	TEXT(" 0: off (default)\n")
+	TEXT(" 1: on"),
+	ECVF_RenderThreadSafe);
+
+// LinToLog / LinToExtendedLog (GammaCorrectionCommon.ush) of x + LogToLin(0), then * LUTScale + LUTOffset,
+// folded as log2(x + X) * Y + Z. Read by ColorLookupTable (PostProcessTonemap.usf).
+// The LinearRange / ExposureGrey / LinearGrey constants are a CPU copy, keep them in sync with GammaCorrectionCommon.ush.
+FVector3f GetLUTShaperParams(bool bMethodACES, float LUTSize)
+{
+	const float LinearRange = bMethodACES ? 19.0f : 14.0f;
+	const float ExposureGreyNormalized = (bMethodACES ? 390.0f : 444.0f) / 1023.0f;
+	const float LinearGrey = 0.18f;
+	const float LUTScale = (LUTSize - 1.0f) / LUTSize;
+	const float LUTOffset = 0.5f / LUTSize;
+
+	const float Bias = FMath::Exp2(-ExposureGreyNormalized * LinearRange) * LinearGrey;
+	const float LogScale = 1.0f / LinearRange;
+	const float LogOffset = ExposureGreyNormalized - FMath::Log2(LinearGrey) / LinearRange;
+	return FVector3f(Bias, LogScale * LUTScale, LogOffset * LUTScale + LUTOffset);
+}
+
 const int32 GTonemapComputeTileSizeX = 8;
 const int32 GTonemapComputeTileSizeY = 8;
 
@@ -113,6 +140,7 @@ class FTonemapperAdvancedVignetteDim	: SHADER_PERMUTATION_BOOL("USE_ADVANCED_VIG
 class FTonemapperVignetteTextureDim		: SHADER_PERMUTATION_BOOL("USE_VIGNETTE_TEXTURE");
 class FTonemapperBloomDirtMaskDim		: SHADER_PERMUTATION_BOOL("USE_BLOOM_DIRT_MASK");
 class FTonemapperMsaaDim           		: SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
+class FTonemapperIGNGrainDim			: SHADER_PERMUTATION_BOOL("USE_IGN_GRAIN");
 
 using FCommonDomain = TShaderPermutationDomain<
 	FTonemapperGammaOnlyDim,
@@ -122,7 +150,8 @@ using FCommonDomain = TShaderPermutationDomain<
 	FTonemapperAdvancedVignetteDim,
 	FTonemapperVignetteTextureDim,
 	FTonemapperBloomDirtMaskDim,
-	FTonemapperMsaaDim>;
+	FTonemapperMsaaDim,
+	FTonemapperIGNGrainDim>;
 
 FCommonDomain RemapCommonPermutation(FCommonDomain PermutationVector, EShaderPlatform ShaderPlatform)
 {
@@ -142,12 +171,14 @@ FCommonDomain RemapCommonPermutation(FCommonDomain PermutationVector, EShaderPla
 		PermutationVector.Set<FTonemapperVignetteTextureDim>(false);
 		PermutationVector.Set<FTonemapperBloomDirtMaskDim>(false);
 		PermutationVector.Set<FTonemapperMsaaDim>(false);
+		PermutationVector.Set<FTonemapperIGNGrainDim>(false);
 	}
 	else
 	{
 		const bool bFallbackToSlowest = PermutationVector.Get<FTonemapperFilmGrainDim>() || PermutationVector.Get<FTonemapperVignetteTextureDim>();
 		if (bFallbackToSlowest)
 		{
+			PermutationVector.Set<FTonemapperIGNGrainDim>(false);
 			PermutationVector.Set<FTonemapperSharpenDim>(true);
 			PermutationVector.Set<FTonemapperFilmGrainDim>(true);
 			PermutationVector.Set<FTonemapperAdvancedVignetteDim>(true);
@@ -172,6 +203,16 @@ FCommonDomain RemapCommonPermutation(FCommonDomain PermutationVector, EShaderPla
 			// Mobile doesn't support film grain.
 			PermutationVector.Set<FTonemapperFilmGrainDim>(false);
 			PermutationVector.Set<FTonemapperBloomDirtMaskDim>(false);
+		}
+
+		// IGN grain only for the mobile renderer without local exposure, advanced vignette and Metal MSAA decode.
+		// Other cases fall back to the sin hash grain.
+		if (FeatureLevel >= ERHIFeatureLevel::SM5
+			|| PermutationVector.Get<FTonemapperLocalExposureDim>() != 0
+			|| PermutationVector.Get<FTonemapperAdvancedVignetteDim>()
+			|| PermutationVector.Get<FTonemapperMsaaDim>())
+		{
+			PermutationVector.Set<FTonemapperIGNGrainDim>(false);
 		}
 	}
 
@@ -206,6 +247,7 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	PermutationVector.Set<FTonemapperAdvancedVignetteDim>(View.FinalPostProcessSettings.VignetteType != EVignetteType::CosineFourthLaw);
 	PermutationVector.Set<FTonemapperVignetteTextureDim>(View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
 	PermutationVector.Set<FTonemapperBloomDirtMaskDim>(bUseBloomDirtMask);
+	PermutationVector.Set<FTonemapperIGNGrainDim>(CVarTonemapperGrainIGN.GetValueOnRenderThread() != 0);
 
 	if (bLocalExposure)
 	{
@@ -248,7 +290,15 @@ FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, EShaderPlatfor
 		}
 	}
 
-	PermutationVector.Set<FCommonDomain>(RemapCommonPermutation(CommonPermutationVector, ShaderPlatform));
+	FCommonDomain RemappedCommonPermutationVector = RemapCommonPermutation(CommonPermutationVector, ShaderPlatform);
+
+	// No IGN grain with luminance output (VRS only), falls back to the sin hash grain.
+	if (PermutationVector.Get<FTonemapperOutputLuminance>())
+	{
+		RemappedCommonPermutationVector.Set<FTonemapperIGNGrainDim>(false);
+	}
+
+	PermutationVector.Set<FCommonDomain>(RemappedCommonPermutationVector);
 
 	return PermutationVector;
 }
@@ -460,16 +510,16 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(float, SharpenDiv6)
 	SHADER_PARAMETER(float, LUTMax)
 	SHADER_PARAMETER(uint32, LUTMethodACES)
-	SHADER_PARAMETER(float, LUTSize)
-	SHADER_PARAMETER(float, InvLUTSize)
 	SHADER_PARAMETER(float, LUTScale)
 	SHADER_PARAMETER(float, LUTOffset)
+	SHADER_PARAMETER(FVector3f, LUTShaperParams)
 	SHADER_PARAMETER(float, EditorNITLevel)
 	SHADER_PARAMETER(float, BackbufferQuantizationDithering)
 
 	SHADER_PARAMETER(FVector4f, VignetteParams0)
 	SHADER_PARAMETER(FVector4f, VignetteParams1)
 	SHADER_PARAMETER(float, VignetteParams2)
+	SHADER_PARAMETER(FVector3f, VignetteOneMinusColor)
 	SHADER_PARAMETER(uint32, VignetteType)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VignetteTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, VignetteTextureSampler)
@@ -999,6 +1049,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.X), 
 		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.Y));
 	CommonParameters.VignetteParams2 = PostProcessSettings.VignetteSoftness;
+	CommonParameters.VignetteOneMinusColor = FVector3f(1.0f - PostProcessSettings.VignetteColor.R, 1.0f - PostProcessSettings.VignetteColor.G, 1.0f - PostProcessSettings.VignetteColor.B);
 	CommonParameters.VignetteTexture = GSystemTextures.GetWhiteDummy(GraphBuilder);
 	CommonParameters.VignetteTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	if (PostProcessSettings.VignetteType == EVignetteType::Texture)
@@ -1048,10 +1099,9 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View.FinalPostProcessSettings);
 	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, TonemappingMethod);
 	CommonParameters.LUTMethodACES = TonemappingMethod == ETonemappingMethod::StandardACES ? 1 : 0;
-	CommonParameters.LUTSize = LUTSize;
-	CommonParameters.InvLUTSize = 1.0f / LUTSize;
 	CommonParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
 	CommonParameters.LUTOffset = 0.5f / LUTSize;
+	CommonParameters.LUTShaperParams = GetLUTShaperParams(CommonParameters.LUTMethodACES != 0, LUTSize);
 	CommonParameters.LensPrincipalPointOffsetScale = View.LensPrincipalPointOffsetScale;
 
 	// Bloom parameters
@@ -1266,11 +1316,7 @@ class FMobileCustomResolvePS : public FGlobalShader
 		SHADER_PARAMETER_TEXTURE(Texture3D, ColorGradingLUT)
 		SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
 		SHADER_PARAMETER(float, LUTMax)
-		SHADER_PARAMETER(float, LUTSize)
-		SHADER_PARAMETER(float, InvLUTSize)
-		SHADER_PARAMETER(float, LUTScale)
-		SHADER_PARAMETER(float, LUTOffset)
-		SHADER_PARAMETER(uint32, LUTMethodACES)
+		SHADER_PARAMETER(FVector3f, LUTShaperParams)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTonemapperSubpassMsaaDim : SHADER_PERMUTATION_SPARSE_INT("SUBPASS_MSAA_SAMPLES", 0, 1, 2, 4, 8);
@@ -1315,11 +1361,7 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
 	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View.FinalPostProcessSettings);
 	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, TonemappingMethod);
-	PSShaderParameters.LUTSize = LUTSize;
-	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
-	PSShaderParameters.LUTScale = (LUTSize - 1.0f) / LUTSize;
-	PSShaderParameters.LUTOffset = 0.5f / LUTSize;
-	PSShaderParameters.LUTMethodACES = TonemappingMethod == ETonemappingMethod::StandardACES ? 1 : 0;
+	PSShaderParameters.LUTShaperParams = GetLUTShaperParams(TonemappingMethod == ETonemappingMethod::StandardACES, LUTSize);
 	if (SubpassMSAASamples == 0u)
 	{
 		PSShaderParameters.ColorTexture = SceneTextures.Color.Resolve;

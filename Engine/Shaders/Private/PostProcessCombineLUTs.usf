@@ -439,7 +439,7 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	const bool bMethodACES = false;
 #endif
 
-	// Must match the encodes in PostProcessTonemap.usf.
+	// Must match the encodes in PostProcessTonemap.usf, and the folded shaper in GetLUTShaperParams (PostProcessTonemap.cpp).
 	float3 LinearColor;
 	const uint LUTIndexShaper = GetLUTIndexShaper(bMethodACES, GetOutputDevice());
 	BRANCH
