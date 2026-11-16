@@ -26,6 +26,50 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEditorBlueprintLibrary"
 
+namespace UE::RigVMEditor::Private
+{
+	/** Raises a script error that names InFunctionName and InFilterName as unbound, or fires an ensure without a script frame. */
+	void RaiseUnboundFilterError(const TCHAR* InFunctionName, const TCHAR* InFilterName)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(
+			TEXT("%s: The %s is unbound. Bind a function to it."),
+			InFunctionName,
+			InFilterName));
+	}
+
+	/** Returns a native filter that executes InAssetDataFilter. InAssetDataFilter must be bound. */
+	FRigVMAssetDataFilter MakeAssetDataFilter(const FRigVMAssetDataFilterDynamic& InAssetDataFilter)
+	{
+		return FRigVMAssetDataFilter::CreateLambda(
+			[InAssetDataFilter](const FAssetData& AssetData) -> bool
+			{
+				return InAssetDataFilter.Execute(AssetData);
+			});
+	}
+
+	/** Returns a native filter that executes InBlueprintFilter. InBlueprintFilter must be bound. */
+	FRigVMBlueprintFilter MakeBlueprintFilter(const FRigVMBlueprintFilterDynamic& InBlueprintFilter)
+	{
+		return FRigVMBlueprintFilter::CreateLambda(
+			[InBlueprintFilter](
+				const URigVMBlueprint* Blueprint,
+				const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
+			{
+				return InBlueprintFilter.Execute(Blueprint, LogEntries);
+			});
+	}
+
+	/** Returns a native filter that executes InNodeFilter. InNodeFilter must be bound. */
+	FRigVMNodeFilter MakeNodeFilter(const FRigVMNodeFilterDynamic& InNodeFilter)
+	{
+		return FRigVMNodeFilter::CreateLambda(
+			[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
+			{
+				return InNodeFilter.Execute(Blueprint, Node);
+			});
+	}
+}
+
 void URigVMEditorBlueprintLibrary::RecompileVM(URigVMBlueprint* InBlueprint)
 {
 	if(InBlueprint == nullptr)
@@ -84,35 +128,51 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsByClass(TSubcla
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithBlueprintFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMBlueprintFilterDynamic InBlueprintFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, FRigVMAssetDataFilter(), FRigVMBlueprintFilter::CreateLambda(
-		[InBlueprintFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
-		{
-			return InBlueprintFilter.Execute(Blueprint, LogEntries);
-		})
-	);
+	if (!InBlueprintFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithBlueprintFilter"),
+			TEXT("blueprint filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		FRigVMAssetDataFilter(),
+		UE::RigVMEditor::Private::MakeBlueprintFilter(InBlueprintFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		}),
-		FRigVMBlueprintFilter()
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataFilter"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		FRigVMBlueprintFilter());
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithNodeFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMNodeFilterDynamic InNodeFilter)
 {
-	return LoadAssetsWithNodeFilter(InClass, FRigVMNodeFilter::CreateLambda(
-		[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
-		{
-			return InNodeFilter.Execute(Blueprint, Node);
-		})
-	);
+	if (!InNodeFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithNodeFilter"),
+			TEXT("node filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithNodeFilter(
+		InClass,
+		UE::RigVMEditor::Private::MakeNodeFilter(InNodeFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithNodeFilter(
@@ -127,20 +187,26 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	FRigVMAssetDataFilterDynamic InAssetDataFilter,
 	FRigVMBlueprintFilterDynamic InBlueprintFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass,
-		FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-			{
-				return InAssetDataFilter.Execute(AssetData);
-			}
-		),
-		FRigVMBlueprintFilter::CreateLambda(
-		[InBlueprintFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
-			{
-				return InBlueprintFilter.Execute(Blueprint, LogEntries);
-			}
-		)
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndBlueprintFilters"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	if (!InBlueprintFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndBlueprintFilters"),
+			TEXT("blueprint filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		UE::RigVMEditor::Private::MakeBlueprintFilter(InBlueprintFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAndBlueprintFilters(
@@ -257,23 +323,40 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter,
 	FRigVMNodeFilterDynamic InNodeFilter)
 {
-	return LoadAssetsWithAssetDataAndNodeFilters(InClass,
-		FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		}),
-		FRigVMNodeFilter::CreateLambda(
-		[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
-		{
-			return InNodeFilter.Execute(Blueprint, Node);
-		})
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndNodeFilters"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	if (!InNodeFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndNodeFilters"),
+			TEXT("node filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndNodeFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		UE::RigVMEditor::Private::MakeNodeFilter(InNodeFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAndNodeFilters(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilter InAssetDataFilter, FRigVMNodeFilter InNodeFilter)
 {
+	// When InNodeFilter is unbound, pass an unbound blueprint filter, so every loaded blueprint is kept
+	if (!InNodeFilter.IsBound())
+	{
+		return LoadAssetsWithAssetDataAndBlueprintFilters(
+			InClass,
+			InAssetDataFilter,
+			FRigVMBlueprintFilter());
+	}
+
 	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, InAssetDataFilter, FRigVMBlueprintFilter::CreateLambda(
 		[InNodeFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
 		{
@@ -303,12 +386,17 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter)
 {
-	return GetAssetsWithFilter(InClass, FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		})
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("GetAssetsWithFilter"),
+			TEXT("asset data filter"));
+		return TArray<FAssetData>();
+	}
+
+	return GetAssetsWithFilter(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter));
 }
 
 TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
