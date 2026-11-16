@@ -111,15 +111,23 @@ namespace LyraDeployment
 			Logger.LogInformation("Running BuildPatchTool Patch Generation on {ArtifactId}", ArtifactId);
 			{
 				string Args = "";
-				Args += Arg("mode", "PatchGeneration");
+				Args += Arg("mode", "UploadBinary");
 				Args += Arg("ArtifactId", ArtifactId);
 				Args += Arg("BuildRoot", Path.GetFullPath(BuildRoot));
 				Args += Arg("CloudDir", Path.GetFullPath(CloudDir));
 				Args += Arg("BuildVersion", BuildVersion);
 				Args += Arg("AppLaunch", AppLaunch);
 				Args += Arg("AppArgs", AppArgs);
-				Args += Arg("FileAttributeList", FileAttributeList);
-				Args += Arg("FileIgnoreList", FileIgnoreList);
+
+				// BuildPatchTool rejects an empty -FileAttributeList= as a missing file, so only pass the lists when set.
+				if (!String.IsNullOrEmpty(FileAttributeList))
+				{
+					Args += Arg("FileAttributeList", FileAttributeList);
+				}
+				if (!String.IsNullOrEmpty(FileIgnoreList))
+				{
+					Args += Arg("FileIgnoreList", FileIgnoreList);
+				}
 
 				if (!String.IsNullOrEmpty(CommandLineFile))
 				{
@@ -152,13 +160,11 @@ namespace LyraDeployment
 			}
 			Logger.LogInformation("BuildPatchTool Patch Generation Done!");
 
-			Logger.LogInformation("Running BuildPatchTool LabelBuild on {ArtifactId}", ArtifactId);
+			Logger.LogInformation("Running BuildPatchTool LabelBinary on {ArtifactId}", ArtifactId);
 			{
 				string Args = "";
-				Args += Arg("mode", "LabelBuild");
+				Args += Arg("mode", "LabelBinary");
 				Args += Arg("ArtifactId", ArtifactId);
-				Args += Arg("BuildRoot", Path.GetFullPath(BuildRoot));
-				Args += Arg("CloudDir", Path.GetFullPath(CloudDir));
 				Args += Arg("BuildVersion", BuildVersion);
 				Args += Arg("Platform", Platform);
 				Args += Arg("Label", Label);
@@ -192,7 +198,7 @@ namespace LyraDeployment
 					throw;
 				}
 			}
-			Logger.LogInformation("BuildPatchTool Patch Generation Done!");
+			Logger.LogInformation("BuildPatchTool LabelBinary Done!");
 
 
 			Logger.LogInformation("*************************");
