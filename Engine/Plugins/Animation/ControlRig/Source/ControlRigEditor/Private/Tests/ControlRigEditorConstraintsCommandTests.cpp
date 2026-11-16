@@ -336,6 +336,17 @@ bool FControlRigEditorConstraintsCreateCommandMatchesButtonTest::RunTest(const F
 		ActorPicker.EndActorPickingMode();
 	}
 
+	// Same for another tool's element pick (e.g. Align Grid to Actor), which also takes the picker over without leaving the mode.
+	{
+		TUniquePtr<FPickConstraintTargetWorkflow> ConstraintPick = MakeUnique<FPickConstraintTargetWorkflow>(FOnConstrainableChanged());
+		ConstraintPick->BeginActorPicking();
+		ActorPicker.BeginElementPickingMode(FOnElementSelected::CreateLambda([](const FTypedElementHandle&) {}));
+		TestFalse(TEXT("Foreign element takeover: the workflow is no longer picking"), ConstraintPick->IsPicking());
+		ConstraintPick.Reset();
+		TestTrue(TEXT("Foreign element takeover: destroying the workflow keeps the other tool's pick running"), ActorPicker.IsInActorPickingMode());
+		ActorPicker.EndActorPickingMode();
+	}
+
 	// Destroying a workflow that still owns the pick ends it, since nothing could complete it anymore.
 	{
 		TUniquePtr<FPickConstraintTargetWorkflow> ConstraintPick = MakeUnique<FPickConstraintTargetWorkflow>(FOnConstrainableChanged());

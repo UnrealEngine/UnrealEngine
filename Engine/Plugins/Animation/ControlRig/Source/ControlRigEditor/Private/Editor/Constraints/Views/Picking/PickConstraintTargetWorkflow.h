@@ -55,9 +55,9 @@ private:
 	bool bIsActorPickerActive = false;
 	/**
 	 * Strongly referenced by the callback this workflow hands to the actor picker, so a use count above 1 means the picker
-	 * still holds that callback. Another tool's BeginActorPickingMode swaps the callback (dropping the reference) without
-	 * any mode change broadcast. When the pick ends, the reference is only dropped by the picker mode's Exit, which the
-	 * mode manager defers to its next tick.
+	 * still holds that callback. Another tool's BeginActorPickingMode or BeginElementPickingMode releases the callback
+	 * (dropping the reference) without any mode change broadcast. When the pick ends, the reference is only dropped by the
+	 * picker mode's Exit, which the mode manager defers to its next tick.
 	 */
 	const TSharedRef<FActorPickToken> ActorPickToken;
 	/** Set, for the duration of socket picking, to the actor whose sockets are being chosen. Unset otherwise. */
@@ -67,9 +67,8 @@ private:
 
 	/**
 	 * True while the actor picker still holds this workflow's callback, i.e. a viewport click would come back here. The use
-	 * count catches another tool swapping the callback; bIsActorPickerActive catches the pick having ended before the
-	 * deferred Exit releases the callback. Not detected: BeginElementPickingMode, which leaves our callback in place and
-	 * takes priority over it.
+	 * count catches another tool taking the picker over; bIsActorPickerActive catches the pick having ended before the
+	 * deferred Exit releases the callback.
 	 */
 	bool OwnsActorPick() const { return bIsActorPickerActive && ActorPickToken.GetSharedReferenceCount() > 1; }
 

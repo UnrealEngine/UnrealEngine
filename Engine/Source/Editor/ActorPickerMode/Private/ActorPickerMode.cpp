@@ -54,6 +54,8 @@ void FActorPickerModeModule::BeginActorPickingMode(FOnGetAllowedClasses InOnGetA
 {
 	if (FEdModeActorPicker* Mode = ActivatePickerMode())
 	{
+		// Picking actors and picking elements are mutually exclusive: replace any element pick in progress (its callback would take priority).
+		Mode->OnElementSelected.Unbind();
 		Mode->OnActorSelected = InOnActorSelected;
 		Mode->OnGetAllowedClasses = InOnGetAllowedClasses;
 		Mode->OnShouldFilterActor = InOnShouldFilterActor;
@@ -64,6 +66,10 @@ void FActorPickerModeModule::BeginElementPickingMode(FOnElementSelected InOnElem
 {
 	if (FEdModeActorPicker* Mode = ActivatePickerMode())
 	{
+		// Cancels any actor pick in progress, as IActorPickerMode documents: release its callback and drop its filters, which would otherwise still apply to hovered actors.
+		Mode->OnActorSelected.Unbind();
+		Mode->OnGetAllowedClasses.Unbind();
+		Mode->OnShouldFilterActor.Unbind();
 		Mode->OnElementSelected = InOnElementSelected;
 	}
 }
