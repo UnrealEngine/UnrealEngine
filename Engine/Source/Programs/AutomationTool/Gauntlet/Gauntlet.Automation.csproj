@@ -76,5 +76,7 @@
   <ItemGroup>
     <PackageReference Include="MySql.Data" />
     <PackageReference Include="Newtonsoft.Json" />
+    <!-- Pin is required on macOS and Linux for a consistent version at build-time. Supplied on Windows by the runtime. -->
+    <PackageReference Include="System.Configuration.ConfigurationManager" />
   </ItemGroup>
 </Project>
