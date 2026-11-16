@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "IAssetTools.h"
 #include "Misc/PackageName.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorLog.h"
 #include "UObject/Package.h"
@@ -58,6 +59,12 @@ TArray<FRigMapperDefinitionMatch> FRigMapperCrossRigPairFinder::FindDefinitionsF
 
 	for (const FAssetData& AssetData : DefinitionAssets)
 	{
+		// Before the load below: a definition the user cannot see is neither loaded nor offered as a match.
+		if (!UE::RigMapper::AssetAccess::IsAssetVisible(AssetData))
+		{
+			continue;
+		}
+
 		// Loading is unavoidable: Inputs and Outputs are not exposed as asset registry tags, so coverage
 		// cannot be computed from metadata alone. Non-const because TSoftObjectPtr's constructor from a
 		// raw pointer is templated on a non-const object type.
@@ -130,6 +137,13 @@ URigMapperDefinition* FRigMapperCrossRigPairFinder::CreateDraftDefinition(
 	FString PackageName;
 	FString AssetName;
 	AssetTools.CreateUniqueAssetName(InPackagePath / BuildDraftAssetName(SourceRig, TargetRig), FString(), PackageName, AssetName);
+
+	FString AccessError;
+	if (!UE::RigMapper::AssetAccess::CanCreateAsset(PackageName + TEXT(".") + AssetName, *URigMapperDefinition::StaticClass(), AccessError))
+	{
+		UE_LOGF(LogRigMapperEditor, Warning, "Cannot create a draft definition: %ls", *AccessError);
+		return nullptr;
+	}
 
 	UPackage* Package = CreatePackage(*PackageName);
 	if (!Package)

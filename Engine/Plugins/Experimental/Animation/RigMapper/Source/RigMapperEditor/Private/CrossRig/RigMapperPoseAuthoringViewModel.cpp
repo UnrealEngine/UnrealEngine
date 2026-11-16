@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/WorldSettings.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
@@ -254,7 +255,7 @@ void FRigMapperPoseAuthoringViewModel::ReplaceDraftMesh(bool bSource, const FSof
 	FRigMapperAuthoringRigSettings& Settings = GetDraftMutable(bSource);
 	const FSoftObjectPath PreviousMesh = Settings.Mesh;
 	Settings.Mesh = InMesh;
-	Settings.Mesh.TryLoad();
+	UE::RigMapper::AssetAccess::LoadVisibleAsset(Settings.Mesh);
 	// Deformation overrides belong to the previous mesh. Discover the new mesh's defaults,
 	// including an empty post-process field when it has no attached AnimBlueprint.
 	Settings.PostProcessAnimBlueprint.Reset();
@@ -295,15 +296,31 @@ void FRigMapperPoseAuthoringViewModel::PublishSharedMeshes()
 	}
 }
 
-void FRigMapperPoseAuthoringViewModel::SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh)
+bool FRigMapperPoseAuthoringViewModel::SetDraftMesh(bool bSource, const FSoftObjectPath& InMesh)
 {
-	if (bClosed || GetDraft(bSource).Mesh == InMesh)
+	if (bClosed)
 	{
-		return;
+		return SetError(TEXT("The Pose Pairs session is closed."));
+	}
+	if (GetDraft(bSource).Mesh == InMesh)
+	{
+		return true;
+	}
+	// Refused before the draft changes: a mesh the definition will not hold would otherwise stay in the draft, which
+	// would then differ from the definition and fail every later publish.
+	FString RefusalReason;
+	const URigMapperDefinition* Definition = MeshSelectionDefinition.Get();
+	const bool bAllowed = Definition
+		? UE::RigMapper::EditorGraph::CanSetPreviewMeshes(*Definition, bSource ? InMesh : DraftSource.Mesh, bSource ? DraftTarget.Mesh : InMesh, RefusalReason)
+		: UE::RigMapper::AssetAccess::CanReferenceAsset(nullptr, InMesh, RefusalReason);
+	if (!bAllowed)
+	{
+		return SetError(RefusalReason);
 	}
 	ReplaceDraftMesh(bSource, InMesh);
 	MarkDraftEdited();
 	PublishSharedMeshes();
+	return true;
 }
 
 void FRigMapperPoseAuthoringViewModel::SetDraftProvider(bool bSource, ERigMapperAuthoringProvider InProvider)
@@ -359,13 +376,24 @@ FString FRigMapperPoseAuthoringViewModel::GetDraftSetupError() const
 	if (!bDraftSetupErrorValid)
 	{
 		// Discovery resolves only; the drafts may reference meshes not yet loaded (e.g. a loaded
-		// session). One TryLoad per recompute, not per Slate poll.
-		DraftSource.Mesh.TryLoad();
-		DraftTarget.Mesh.TryLoad();
+		// session). One load per recompute, not per Slate poll.
+		const bool bSourceMeshLoaded = UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(DraftSource.Mesh) != nullptr;
+		const bool bTargetMeshLoaded = UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(DraftTarget.Mesh) != nullptr;
 		FString SourceError;
 		FString TargetError;
 		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftSource, SourceError);
 		UE::RigMapper::PoseAuthoring::PreflightProvider(DraftTarget, TargetError);
+		// A mesh that does not load, or that the user cannot see, is reported here in the words the driver would use at
+		// Start Posing, rather than passing preflight and failing there.
+		static const TCHAR* MeshNotLoadedError = TEXT("Choose a skeletal mesh with a skeleton and at least one bone.");
+		if (SourceError.IsEmpty() && !bSourceMeshLoaded)
+		{
+			SourceError = MeshNotLoadedError;
+		}
+		if (TargetError.IsEmpty() && !bTargetMeshLoaded)
+		{
+			TargetError = MeshNotLoadedError;
+		}
 		TArray<FString> Errors;
 		if (!SourceError.IsEmpty())
 		{

@@ -457,6 +457,51 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecycleContentRootsTest,
+	"RigMapper.AssetLifecycle.ContentRoots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetLifecycleContentRootsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle;
+
+	// RigMapper's own content is mounted at /RigMapper from the engine's plugin folder: engine plugin content.
+	const FRigMapperScriptAssetInfo EnginePlugin = URigMapperAssetService::CreateDefinition(TEXT("/RigMapper/RM_Nope"), false);
+	TestFalse(TEXT("Create refuses an engine plugin's content root"), EnginePlugin.bSucceeded);
+	TestNull(TEXT("The refused engine plugin path created no package"), FindPackage(nullptr, TEXT("/RigMapper/RM_Nope")));
+	const FRigMapperScriptAssetInfo Script = URigMapperAssetService::CreateDefinition(TEXT("/Script/RigMapper/RM_Nope"), false);
+	TestFalse(TEXT("Create refuses a read-only root"), Script.bSucceeded);
+
+	// Stands in for the mount point UEFN gives a project's content, which is neither /Game nor under the engine.
+	const FString Unique = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString MountRoot = TEXT("/RigMapperTestMount") + Unique;
+	const FString MountFolder = FPaths::ProjectSavedDir() / TEXT("Automation") / (TEXT("RigMapperTestMount") + Unique);
+	FPackageName::RegisterMountPoint(MountRoot + TEXT("/"), MountFolder + TEXT("/"));
+	const FString AssetPath = MountRoot + TEXT("/RM_Mounted");
+	ON_SCOPE_EXIT
+	{
+		ReleaseTestPackage(AssetPath);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		FPackageName::UnRegisterMountPoint(MountRoot + TEXT("/"), MountFolder + TEXT("/"));
+		IFileManager::Get().DeleteDirectory(*MountFolder, false, true);
+	};
+
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
+	if (!TestTrue(*FString::Printf(TEXT("Create accepts a project content root other than /Game: %s"), *Created.Status),
+		Created.bSucceeded))
+	{
+		return false;
+	}
+	const FRigMapperScriptAssetInfo Saved = URigMapperAssetService::SaveDefinition(Created.Definition);
+	TestTrue(*FString::Printf(TEXT("Save accepts the project content root: %s"), *Saved.Status), Saved.bSucceeded);
+	const FString Filename = FPackageName::LongPackageNameToFilename(AssetPath, FPackageName::GetAssetPackageExtension());
+	TestTrue(TEXT("The saved package is in the mounted folder"), IFileManager::Get().FileExists(*Filename));
+
+	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	TestTrue(*FString::Printf(TEXT("Delete accepts the project content root: %s"), *Deleted.Status), Deleted.bSucceeded);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecyclePresentationTest,
 	"RigMapper.AssetLifecycle.Presentation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

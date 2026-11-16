@@ -7,6 +7,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "CrossRig/RigMapperPreviewScene.h"
 #include "Engine/SkeletalMesh.h"
+#include "RigMapperAssetAccess.h"
 #include "RigMapperDefinition.h"
 #include "RigMapperEditorGraphUtils.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
@@ -189,15 +190,22 @@ void FRigMapperPreviewViewModel::ApplyPreviewMeshes(const FSoftObjectPath& InSou
 		return;
 	}
 
+	// A mesh already shown is resolved again once the user can no longer see it, so that it is cleared rather than
+	// kept on screen for as long as its path stays the same.
+	const auto IsShownMeshHidden = [](const USkeletalMesh* InShownMesh)
+	{
+		FString UnusedError;
+		return InShownMesh && !UE::RigMapper::AssetAccess::CanReadAsset(*InShownMesh, UnusedError);
+	};
 	const bool bResolveSourceMesh = !bHasAppliedPreviewMeshPaths || AppliedSourceMeshPath != InSourceMeshPath
-		|| (!InSourceMeshPath.IsNull() && !GetSourceMesh());
+		|| (!InSourceMeshPath.IsNull() && !GetSourceMesh()) || IsShownMeshHidden(GetSourceMesh());
 	const bool bResolveTargetMesh = !bHasAppliedPreviewMeshPaths || AppliedTargetMeshPath != InTargetMeshPath
-		|| (!InTargetMeshPath.IsNull() && !GetTargetMesh());
+		|| (!InTargetMeshPath.IsNull() && !GetTargetMesh()) || IsShownMeshHidden(GetTargetMesh());
 	bool bComponentMeshChanged = false;
 
 	if (bResolveSourceMesh)
 	{
-		USkeletalMesh* NewSourceMesh = Cast<USkeletalMesh>(InSourceMeshPath.TryLoad());
+		USkeletalMesh* NewSourceMesh = UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(InSourceMeshPath);
 		if (NewSourceMesh != GetSourceMesh())
 		{
 			ApplySourceMesh(NewSourceMesh);
@@ -207,7 +215,7 @@ void FRigMapperPreviewViewModel::ApplyPreviewMeshes(const FSoftObjectPath& InSou
 
 	if (bResolveTargetMesh)
 	{
-		USkeletalMesh* NewTargetMesh = Cast<USkeletalMesh>(InTargetMeshPath.TryLoad());
+		USkeletalMesh* NewTargetMesh = UE::RigMapper::AssetAccess::LoadVisibleAsset<USkeletalMesh>(InTargetMeshPath);
 		if (NewTargetMesh != GetTargetMesh())
 		{
 			ApplyTargetMesh(NewTargetMesh);
