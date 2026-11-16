@@ -185,6 +185,13 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.GetEnvironment()->GetTableManager().Register(Columns, TableName, Options);
 	}
 
+	TableHandle FTableManagementContextCapability::RegisterTable(IContextEnvironment& Environment,
+		TConstArrayView<const UScriptStruct*> Columns, TConstArrayView<TRelation<ERelationMatch::IsIn>> Relations,
+		const FName& TableName, FTableRegistrationOptions Options)
+	{
+		return Environment.GetEnvironment()->GetTableManager().Register(Columns, Relations, TableName, Options);
+	}
+
 	void FTableManagementContextCapability::RegisterTableForeignKey(IContextEnvironment& Environment,
 		TableHandle Table, const FName& Domain, const Queries::TConstQueryFunction<FForeignKey>& KeyConstructor)
 	{

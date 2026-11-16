@@ -43,6 +43,52 @@ struct FTedsRelationTraits
 Set `Subject.bExclusive` or `Object.bExclusive` to limit a role to a single edge. One parent
 per child is `Object.bExclusive = true`.
 
+## Relations in a table's composition
+
+The first time a row joins a relation type, as Subject or Object, it gets that type's tag,
+which moves it to another table. A table whose rows almost always join a relation can list
+it next to its columns with `TRelation`.
+
+A relation with a compile-time name is a template argument, in any position among the
+columns and tags:
+
+```cpp
+using FChildOf = TRelation<ERelationMatch::IsIn, "ChildOf">;
+
+// Only a relation.
+Storage.RegisterTable<FChildOf>("MyTable");
+// Mixed with columns and tags, in any order.
+Storage.RegisterTable<FMyColumn, FChildOf, FMyTag>("MyTable");
+Storage.RegisterTable<FChildOf, FMyColumn>("MyTable");
+// Several relations.
+Storage.RegisterTable<FMyColumn, FChildOf, TRelation<ERelationMatch::IsIn, "OwnedBy">>("MyTable");
+// With options, which always come last.
+Storage.RegisterTable<FMyColumn, FChildOf>("MyTable", FTableRegistrationOptions{ .SourceTable = BaseTable });
+```
+
+A relation that's only known at runtime, by handle or by name, goes in a list after the
+table name. It combines with template arguments for columns and compile-time relations:
+
+```cpp
+// By handle or by name.
+Storage.RegisterTable<FMyColumn>("MyTable", { TRelation(ChildOfType) });
+Storage.RegisterTable<FMyColumn>("MyTable", { TRelation(FName("ChildOf")) });
+// Mixed with a compile-time relation, with options last.
+Storage.RegisterTable<FMyColumn, FChildOf>("MyTable", { TRelation(OwnedByType) }, Options);
+```
+
+Rows of that table, and of any table derived from it, are created with the tag in place, so
+joining the relation moves nothing. The relation type has to be registered before the table.
+
+The tag doesn't mean the row has a relation. A row that never joined has it too. Always ask
+through the relation API (`HasRelation`, `HasRelationSubjects`, `GetRelationObjects` and the
+rest), never by testing for the tag. A query on the relation's table by name matches every
+row of such a table for the same reason.
+
+Use it for tables whose rows nearly all take part. Removing a row of the table runs the
+relation type's destruction handling even when the row never joined, which costs a lookup
+to find out there's nothing to clean up.
+
 ## Hierarchy modes
 
 With `HierarchyMode` set to anything but `Disabled`, TEDS adds metadata to each relation

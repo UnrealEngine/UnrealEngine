@@ -82,6 +82,10 @@ namespace UE::Editor::DataStorage
 		TableHandle Register(TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName);
 		TableHandle Register(
 			TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName, FTableRegistrationOptions Options);
+		/** Registers a table with the tags of the listed relations added to its composition. */
+		TableHandle Register(TConstArrayView<const UScriptStruct*> ColumnList,
+			TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>> Relations, const FName& TableName,
+			FTableRegistrationOptions Options);
 		/**
 		 * Registers a table using caller provided identity tags instead of generating a pair. The tags are added to the
 		 * composition, so the archetype matches what an external system creating the same rows would produce and those

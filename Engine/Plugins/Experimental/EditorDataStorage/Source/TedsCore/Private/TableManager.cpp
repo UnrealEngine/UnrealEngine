@@ -19,6 +19,7 @@
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityRelations.h"
+#include "Mass/TestableEnsures.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "TypedElementUtils.h"
 
@@ -196,6 +197,26 @@ namespace UE::Editor::DataStorage
 
 		const ETableType Type = IsTableValid(Options.SourceTable) ? ETableType::Derivative : ETableType::Declared;
 		return Register(ColumnList, TableName, Options, Type, TableIdTag, TableDerivativeTag);
+	}
+
+	TableHandle FTableManager::Register(TConstArrayView<const UScriptStruct*> ColumnList,
+		TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>> Relations, const FName& TableName,
+		FTableRegistrationOptions Options)
+	{
+		TArray<const UScriptStruct*, TInlineAllocator<64>> ColumnsWithRelations(ColumnList);
+		for (const Queries::TRelation<Queries::ERelationMatch::IsIn>& Relation : Relations)
+		{
+			const RelationTypeHandle RelationType = Relation.RelationType != InvalidRelationTypeHandle
+				? Relation.RelationType
+				: DataStorage.FindRelationType(Relation.RelationName);
+			const UScriptStruct* RelationTag = DataStorage.GetRelationTag(RelationType);
+			if (testableEnsureMsgf(RelationTag, "Table '%ls' lists a relation type that isn't registered (name '%ls', handle %llu).",
+				*TableName.ToString(), *Relation.RelationName.ToString(), Relation.RelationType))
+			{
+				ColumnsWithRelations.AddUnique(RelationTag);
+			}
+		}
+		return Register(ColumnsWithRelations, TableName, Options);
 	}
 
 	TableHandle FTableManager::Register(TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName,

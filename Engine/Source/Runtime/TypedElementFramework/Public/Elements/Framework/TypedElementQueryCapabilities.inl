@@ -129,6 +129,14 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	Function3(TableManagement, TableHandle, RegisterTable, \
 		(TConstArrayView<const UScriptStruct*>, Columns), (const FName&, TableName), (FTableRegistrationOptions, Options))
 	/**
+	 * Register a table by name with relations as part of its composition. Rows of the table, and of tables derived from it, don't move
+	 * to another table when they join one of the listed relations. The relation types have to be registered before the table. A row
+	 * in such a table doesn't necessarily take part in the relation, so check through the relation functions rather than the columns.
+	 */
+	Function4(TableManagement, TableHandle, RegisterTable, (TConstArrayView<const UScriptStruct*>, Columns), \
+		(TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>>, Relations), (const FName&, TableName), \
+		(FTableRegistrationOptions, Options))
+	/**
 	 * Register a function that's used to generate a foreign key for a particular row. Foreign keys create a unique identifier that
 	 * represents the row for a specific domain.
 	 */
@@ -151,18 +159,44 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	ConstFunction2(TableManagement, FForeignKey, BuildForeignKey, (const FName&, Domain), (RowHandle, Row))
 
 #if defined(WithWrappers)
-	/** Register a table by name. */
-	template<TColumnType... ColumnTypes>
+	/**
+	 * Register a table by name. Columns, tags and relations with a compile-time name can be freely mixed as template arguments, for
+	 * instance RegisterTable<FMyColumn, TRelation<ERelationMatch::IsIn, "ChildOf">>(Name).
+	 */
+	template<Queries::TTableCompositionType... Types>
 	TableHandle RegisterTable(const FName& TableName)
 	{
-		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName);
+		return this->template RegisterTable<Types...>(
+			TableName, TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>>(), FTableRegistrationOptions{});
 	}
 
 	/** Register a table by name with additional configuration options. */
-	template<TColumnType... ColumnTypes>
+	template<Queries::TTableCompositionType... Types>
 	TableHandle RegisterTable(const FName& TableName, const FTableRegistrationOptions& Options)
 	{
-		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName, Options);
+		return this->template RegisterTable<Types...>(TableName, TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>>(),
+			Options);
+	}
+
+	/** Register a table by name with relations only known at runtime, e.g. RegisterTable<FMyColumn>(Name, { TRelation(ChildOf) }). */
+	template<Queries::TTableCompositionType... Types>
+	TableHandle RegisterTable(const FName& TableName, TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>> Relations)
+	{
+		return this->template RegisterTable<Types...>(TableName, Relations, FTableRegistrationOptions{});
+	}
+
+	/** Register a table by name with relations that are only known at runtime and additional configuration options. */
+	template<Queries::TTableCompositionType... Types>
+	TableHandle RegisterTable(const FName& TableName, TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>> Relations,
+		const FTableRegistrationOptions& Options)
+	{
+		TArray<const UScriptStruct*, TInlineAllocator<sizeof...(Types) + 1>> Columns;
+		TArray<Queries::TRelation<Queries::ERelationMatch::IsIn>, TInlineAllocator<sizeof...(Types) + 1>> AllRelations(Relations);
+		(Queries::Private::AddToTableComposition<Types>(Columns, AllRelations), ...);
+		return AllRelations.IsEmpty()
+			? this->RegisterTable(TConstArrayView<const UScriptStruct*>(Columns), TableName, Options)
+			: this->RegisterTable(TConstArrayView<const UScriptStruct*>(Columns),
+				TConstArrayView<Queries::TRelation<Queries::ERelationMatch::IsIn>>(AllRelations), TableName, Options);
 	}
 
 	/**

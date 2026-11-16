@@ -568,6 +568,12 @@ public:
 	virtual const UScriptStruct* GetRelationObjectChangedColumn(RelationTypeHandle Type) const = 0;
 
 	/**
+	 * Returns the unique tag struct that identifies rows participating in this relation type in any role.
+	 * Returns nullptr for an invalid handle.
+	 */
+	virtual const UScriptStruct* GetRelationTag(RelationTypeHandle Type) const = 0;
+
+	/**
 	 * @section Relation Instance Management
 	 */
 

@@ -121,6 +121,94 @@ namespace Queries
 	template<typename T>
 	concept TAnyDataColumnType = TDataColumnType<T> || TDataDynamicColumnType<T>;
 
+	/** How a row has to take part in a relation to match. Only IsIn can be checked per table, the others need a check per row. */
+	enum class ERelationMatch : uint8
+	{
+		/** Participates in any role. */
+		IsIn,
+		/** Is a subject of a specific object row. */
+		SubjectOf,
+		/** Is an object of a specific subject row. */
+		ObjectOf,
+		/** Has at least one object in this relation, so the row is a subject of something. */
+		HasObjects,
+		/** Has at least one subject in this relation, so the row is an object of something. */
+		HasSubjects,
+		/** Is a descendant of a specific reference row. Hierarchies only. */
+		DescendantOf,
+		/** Is an ancestor of a specific reference row. Hierarchies only. */
+		AncestorOf,
+		/** Alias for HasObjects, named for hierarchies. */
+		HasParents = HasObjects,
+		/** Alias for HasSubjects, named for hierarchies. */
+		HasChildren = HasSubjects
+	};
+
+	/** Identifies a relation type either by its registered name or by its handle. */
+	struct FRelationBase
+	{
+		/** Compile-time marker required by TRelationSelectorType. */
+		using RelationMarker = void;
+
+		/** Name the relation type was registered under. Only used when RelationType isn't set. */
+		FName RelationName = NAME_None;
+		RelationTypeHandle RelationType = InvalidRelationTypeHandle;
+
+	protected:
+		FRelationBase() = default;
+		explicit FRelationBase(const FName& InRelationName)
+			: RelationName(InRelationName)
+		{
+		}
+		explicit FRelationBase(RelationTypeHandle InRelationType)
+			: RelationType(InRelationType)
+		{
+		}
+	};
+
+	/**
+	 * Describes a relation the same way TColumn describes a column, for instance to make a relation part of a table's composition.
+	 * Usage:
+	 *   TRelation(FName("ChildOf"))
+	 *   TRelation(ChildOfHandle)
+	 *   TRelation<ERelationMatch::IsIn, "ChildOf">()
+	 */
+	template<ERelationMatch MatchType = ERelationMatch::IsIn, TVariantName Name = TVariantName<0>()>
+	struct TRelation final : public FRelationBase
+	{
+		static constexpr ERelationMatch RelationMatch = MatchType;
+
+		explicit TRelation(const FName& InRelationName) requires (MatchType == ERelationMatch::IsIn)
+			: FRelationBase(InRelationName)
+		{
+		}
+
+		explicit TRelation(RelationTypeHandle InRelationType) requires (MatchType == ERelationMatch::IsIn)
+			: FRelationBase(InRelationType)
+		{
+		}
+	};
+
+	template<ERelationMatch MatchType, TVariantName Name> requires (decltype(Name)::Size > 0)
+	struct TRelation<MatchType, Name> final : public FRelationBase
+	{
+		static constexpr ERelationMatch RelationMatch = MatchType;
+
+		TRelation() requires (MatchType == ERelationMatch::IsIn)
+			: FRelationBase([]()
+				{
+					static FName StaticName = Name.GetName();
+					return StaticName;
+				}())
+		{
+		}
+	};
+	TRelation(const FName&) -> TRelation<ERelationMatch::IsIn>;
+	TRelation(RelationTypeHandle) -> TRelation<ERelationMatch::IsIn>;
+
+	template<typename T>
+	concept TRelationSelectorType = requires { typename UE::remove_cvref_t<T>::RelationMarker; };
+
 	/*
 	 * Compile Context used to resolve dynamic columns when FConditions are compiled
 	 */

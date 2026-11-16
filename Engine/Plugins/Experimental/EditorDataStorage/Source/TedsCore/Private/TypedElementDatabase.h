@@ -216,6 +216,7 @@ public:
 		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
 	UE_API virtual const UScriptStruct* GetRelationObjectChangedColumn(
 		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual const UScriptStruct* GetRelationTag(UE::Editor::DataStorage::RelationTypeHandle Type) const override;
 
 	// Relations Interface - Relation Instance Management
 	UE_API virtual UE::Editor::DataStorage::RowHandle CreateRelation(

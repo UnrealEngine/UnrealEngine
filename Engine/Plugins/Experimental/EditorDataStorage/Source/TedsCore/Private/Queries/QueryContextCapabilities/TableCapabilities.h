@@ -84,6 +84,9 @@ namespace UE::Editor::DataStorage::Queries
 			TConstArrayView<const UScriptStruct*> Columns, const FName& TableName);
 		static TableHandle RegisterTable(IContextEnvironment& Environment,
 			TConstArrayView<const UScriptStruct*> Columns, const FName& TableName, FTableRegistrationOptions Options);
+		static TableHandle RegisterTable(IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns,
+			TConstArrayView<TRelation<ERelationMatch::IsIn>> Relations, const FName& TableName,
+			FTableRegistrationOptions Options);
 		static void RegisterTableForeignKey(IContextEnvironment& Environment,
 			TableHandle Table, const FName& Domain, const Queries::TConstQueryFunction<FForeignKey>& KeyConstructor);
 		static void RegisterTableForeignKey(IContextEnvironment& Environment,

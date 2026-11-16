@@ -535,6 +535,420 @@ namespace UE::Editor::DataStorage::Tests
 			});
 		});
 
+		// ===== Relations in table composition =====
+
+		Describe("Relations in table composition", [this]()
+		{
+			// Tables and relation types can't be unregistered, so each test registers its own under a unique name.
+			auto MakeUniqueName = [this](const TCHAR* BaseName)
+			{
+				return FName(*FString::Printf(TEXT("%s_%d"), BaseName, ++UniqueNameCounter));
+			};
+
+			auto RegisterRelation = [this](const FName& Name, FTedsRelationRoleTraits::EDestructionPolicy Policy)
+			{
+				FRelationRegistrationParams Params;
+				Params.Name = Name;
+				Params.Traits.Subject.DestructionPolicy = Policy;
+				Params.Traits.Object.DestructionPolicy = Policy;
+				const RelationTypeHandle Handle = TedsInterface->RegisterRelationType(Params);
+				RegisteredRelationTypes.Add(Handle);
+				return Handle;
+			};
+
+			auto CreateRowInTable = [this](TableHandle Table)
+			{
+				const RowHandle Row = TedsInterface->AddRow(Table);
+				Rows.Add(Row);
+				return Row;
+			};
+
+			It("Rows don't move when joining a relation listed by handle", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionHandle")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionHandle")), { Queries::TRelation(Type) });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				// A row that gains a column moves to a variant, which has its own table handle.
+				TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+				TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+				TestTrue("Relation exists", TedsInterface->HasRelation(Type, Subject, Object));
+			});
+
+			It("Rows don't move when joining a relation listed by name", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const FName RelationName = MakeUniqueName(TEXT("TestRel_CompositionName"));
+				const RelationTypeHandle Type = RegisterRelation(RelationName, FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionName")), { Queries::TRelation(RelationName) });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+				TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+			});
+
+			It("Rows don't move when joining a relation listed by compile-time name",
+				[this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				// Registering an existing name returns the existing type, so a fixed name is safe across runs.
+				const RelationTypeHandle Type = RegisterRelation(
+					FName("TestRel_CompositionVariant"), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<
+					FTestColumnB, Queries::TRelation<Queries::ERelationMatch::IsIn, "TestRel_CompositionVariant">>(
+					MakeUniqueName(TEXT("TestTable_CompositionVariant")));
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+				TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+			});
+
+			It("Compile-time and runtime relations mix with columns and options",
+				[this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle CompileTimeType = RegisterRelation(
+					FName("TestRel_CompositionMixed"), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const RelationTypeHandle RuntimeType = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionMixedRuntime")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle SourceTable =
+					TedsInterface->RegisterTable<FTestColumnB>(MakeUniqueName(TEXT("TestTable_CompositionMixedSource")));
+				const TableHandle Table = TedsInterface->RegisterTable<
+					Queries::TRelation<Queries::ERelationMatch::IsIn, "TestRel_CompositionMixed">, FTestColumnA>(
+					MakeUniqueName(TEXT("TestTable_CompositionMixed")), { Queries::TRelation(RuntimeType) },
+					FTableRegistrationOptions{ .SourceTable = SourceTable });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TestTrue("Row has the listed column", TedsInterface->HasColumns<FTestColumnA>(Subject));
+				TestTrue("Row has the source table's column", TedsInterface->HasColumns<FTestColumnB>(Subject));
+
+				TedsInterface->CreateRelation(CompileTimeType, Subject, Object);
+				TedsInterface->CreateRelation(RuntimeType, Subject, Object);
+
+				TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+				TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+			});
+
+			It("Row in a table without the relation moves when it joins", [this, MakeUniqueName, RegisterRelation]()
+			{
+				// Control for the tests above, showing FindTable does notice the move that listing the relation avoids.
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionControl")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const RowHandle Subject = CreateTestRow();
+				const RowHandle Object = CreateTestRow();
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TestNotEqual("Subject moved to a variant", TedsInterface->FindTable(Subject), TestTable);
+				TestNotEqual("Object moved to a variant", TedsInterface->FindTable(Object), TestTable);
+			});
+
+			It("Columns, options and relations combine", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionOptions")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle SourceTable =
+					TedsInterface->RegisterTable<FTestColumnB>(MakeUniqueName(TEXT("TestTable_CompositionSource")));
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnA>(MakeUniqueName(TEXT("TestTable_CompositionOptions")),
+					{ Queries::TRelation(Type) }, FTableRegistrationOptions{ .SourceTable = SourceTable });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TestTrue("Row has the listed column", TedsInterface->HasColumns<FTestColumnA>(Subject));
+				TestTrue("Row has the source table's column", TedsInterface->HasColumns<FTestColumnB>(Subject));
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+				TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+			});
+
+			It("Derivative table keeps the relations of its source", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionDerivative")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle SourceTable = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionDerivativeSource")), { Queries::TRelation(Type) });
+				const TableHandle DerivativeTable = TedsInterface->RegisterTable<FTestColumnA>(
+					MakeUniqueName(TEXT("TestTable_CompositionDerivative")), FTableRegistrationOptions{ .SourceTable = SourceTable });
+				const RowHandle Subject = CreateRowInTable(DerivativeTable);
+				const RowHandle Object = CreateRowInTable(DerivativeTable);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TestEqual("Subject stays in the derivative table", TedsInterface->FindTable(Subject), DerivativeTable);
+				TestEqual("Object stays in the derivative table", TedsInterface->FindTable(Object), DerivativeTable);
+			});
+
+			It("Row that never joined reads as having no relation", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionNeverJoined")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionNeverJoined")), { Queries::TRelation(Type) });
+				const RowHandle Row = CreateRowInTable(Table);
+				const RowHandle Other = CreateRowInTable(Table);
+
+				TestFalse("No subjects", TedsInterface->HasRelationSubjects(Type, Row));
+				TestFalse("No object", TedsInterface->HasRelationObject(Type, Row));
+				TestFalse("No relation as subject", TedsInterface->HasRelation(Type, Row, Other));
+				TestFalse("No relation as object", TedsInterface->HasRelation(Type, Other, Row));
+			});
+
+			It("CleanUp: removing a row that never joined is safe", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionCleanUp")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionCleanUp")), { Queries::TRelation(Type) });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+				const RowHandle NeverJoined = CreateRowInTable(Table);
+
+				// The destruction observers for a relation type only exist once it has an instance.
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TedsInterface->RemoveRow(NeverJoined);
+				Rows.Remove(NeverJoined);
+
+				TestFalse("Row is removed", TedsInterface->IsRowAssigned(NeverJoined));
+				TestTrue("Relation between the other rows is untouched", TedsInterface->HasRelation(Type, Subject, Object));
+			});
+
+			It("Cascade: removing a row that never joined is safe", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionCascade")), FTedsRelationRoleTraits::EDestructionPolicy::Cascade);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionCascade")), { Queries::TRelation(Type) });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+				const RowHandle NeverJoined = CreateRowInTable(Table);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+
+				TedsInterface->RemoveRow(NeverJoined);
+				Rows.Remove(NeverJoined);
+
+				TestFalse("Row is removed", TedsInterface->IsRowAssigned(NeverJoined));
+				TestTrue("Subject survives", TedsInterface->IsRowAssigned(Subject));
+				TestTrue("Object survives", TedsInterface->IsRowAssigned(Object));
+				TestTrue("Relation between the other rows is untouched", TedsInterface->HasRelation(Type, Subject, Object));
+			});
+
+			It("CleanUp: removing a related row removes the relation", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				const RelationTypeHandle Type = RegisterRelation(
+					MakeUniqueName(TEXT("TestRel_CompositionCleanUpRelated")), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+					MakeUniqueName(TEXT("TestTable_CompositionCleanUpRelated")), { Queries::TRelation(Type) });
+				const RowHandle Subject = CreateRowInTable(Table);
+				const RowHandle Object = CreateRowInTable(Table);
+
+				TedsInterface->CreateRelation(Type, Subject, Object);
+				TedsInterface->RemoveRow(Subject);
+				Rows.Remove(Subject);
+
+				TestTrue("Object survives", TedsInterface->IsRowAssigned(Object));
+				TestFalse("Relation is removed", TedsInterface->HasRelation(Type, Subject, Object));
+			});
+
+			// These tests are primarily compile-time checks. The RegisterTable overloads that accept relations are templates, so a
+			// supported way of calling them only gets compiled when something calls it. Each test calls one form, so a change that
+			// breaks code that's expected to work fails to build here. The runtime checks only confirm the relations were applied.
+			Describe("Registration forms", [this, MakeUniqueName, RegisterRelation, CreateRowInTable]()
+			{
+				// Compile-time names can't be made unique per run. That's fine, registering an existing name returns the existing type.
+				using FFormsRelationA = Queries::TRelation<Queries::ERelationMatch::IsIn, "TestRel_FormsA">;
+				using FFormsRelationB = Queries::TRelation<Queries::ERelationMatch::IsIn, "TestRel_FormsB">;
+
+				auto RegisterCompileTimeRelations = [RegisterRelation]()
+				{
+					return TArray<RelationTypeHandle>
+					{
+						RegisterRelation(FName("TestRel_FormsA"), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp),
+						RegisterRelation(FName("TestRel_FormsB"), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp)
+					};
+				};
+
+				auto RegisterRuntimeRelation = [MakeUniqueName, RegisterRelation](const TCHAR* BaseName)
+				{
+					return RegisterRelation(MakeUniqueName(BaseName), FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+				};
+
+				auto ExpectRowsStayWhenJoining = [this, CreateRowInTable](TableHandle Table, TConstArrayView<RelationTypeHandle> Types)
+				{
+					const RowHandle Subject = CreateRowInTable(Table);
+					const RowHandle Object = CreateRowInTable(Table);
+					for (const RelationTypeHandle Type : Types)
+					{
+						TedsInterface->CreateRelation(Type, Subject, Object);
+						TestTrue("Relation exists", TedsInterface->HasRelation(Type, Subject, Object));
+					}
+					TestEqual("Subject stays in its table", TedsInterface->FindTable(Subject), Table);
+					TestEqual("Object stays in its table", TedsInterface->FindTable(Object), Table);
+				};
+
+				It("One compile-time relation and nothing else",
+					[this, MakeUniqueName, RegisterCompileTimeRelations, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const TableHandle Table =
+						TedsInterface->RegisterTable<FFormsRelationA>(MakeUniqueName(TEXT("TestTable_FormsOneRelation")));
+
+					ExpectRowsStayWhenJoining(Table, { Types[0] });
+				});
+
+				It("Several compile-time relations and nothing else",
+					[this, MakeUniqueName, RegisterCompileTimeRelations, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const TableHandle Table = TedsInterface->RegisterTable<FFormsRelationA, FFormsRelationB>(
+						MakeUniqueName(TEXT("TestTable_FormsRelations")));
+
+					ExpectRowsStayWhenJoining(Table, Types);
+				});
+
+				It("Several compile-time relations interleaved with columns",
+					[this, MakeUniqueName, RegisterCompileTimeRelations, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const TableHandle Table = TedsInterface->RegisterTable<FFormsRelationA, FTestColumnA, FFormsRelationB, FTestColumnB>(
+						MakeUniqueName(TEXT("TestTable_FormsInterleaved")));
+					const RowHandle Row = TedsInterface->AddRow(Table);
+					Rows.Add(Row);
+
+					TestTrue("Row has both columns", TedsInterface->HasColumns<FTestColumnA, FTestColumnB>(Row));
+					ExpectRowsStayWhenJoining(Table, Types);
+				});
+
+				It("Compile-time relations with options", [this, MakeUniqueName, RegisterCompileTimeRelations, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const TableHandle SourceTable =
+						TedsInterface->RegisterTable<FTestColumnB>(MakeUniqueName(TEXT("TestTable_FormsSource")));
+					const TableHandle Table = TedsInterface->RegisterTable<FTestColumnA, FFormsRelationA>(
+						MakeUniqueName(TEXT("TestTable_FormsOptions")), FTableRegistrationOptions{ .SourceTable = SourceTable });
+					const RowHandle Row = TedsInterface->AddRow(Table);
+					Rows.Add(Row);
+
+					TestTrue("Row has the source table's column", TedsInterface->HasColumns<FTestColumnB>(Row));
+					ExpectRowsStayWhenJoining(Table, { Types[0] });
+				});
+
+				It("Runtime relations and nothing else", [this, MakeUniqueName, RegisterRuntimeRelation, ExpectRowsStayWhenJoining]()
+				{
+					const RelationTypeHandle Type = RegisterRuntimeRelation(TEXT("TestRel_FormsRuntimeOnly"));
+					const TableHandle Table = TedsInterface->RegisterTable(
+						MakeUniqueName(TEXT("TestTable_FormsRuntimeOnly")), { Queries::TRelation(Type) });
+					const TableHandle TableWithEmptyList = TedsInterface->RegisterTable<>(
+						MakeUniqueName(TEXT("TestTable_FormsRuntimeOnlyEmptyList")), { Queries::TRelation(Type) });
+
+					ExpectRowsStayWhenJoining(Table, { Type });
+					ExpectRowsStayWhenJoining(TableWithEmptyList, { Type });
+				});
+
+				It("Several runtime relations by handle and by name", [this, MakeUniqueName, RegisterRelation, RegisterRuntimeRelation,
+					ExpectRowsStayWhenJoining]()
+				{
+					const RelationTypeHandle ByHandle = RegisterRuntimeRelation(TEXT("TestRel_FormsByHandle"));
+					const FName RelationName = MakeUniqueName(TEXT("TestRel_FormsByName"));
+					const RelationTypeHandle ByName = RegisterRelation(RelationName, FTedsRelationRoleTraits::EDestructionPolicy::CleanUp);
+					const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB>(
+						MakeUniqueName(TEXT("TestTable_FormsRuntimeMixed")),
+						{ Queries::TRelation(ByHandle), Queries::TRelation(RelationName) });
+
+					ExpectRowsStayWhenJoining(Table, { ByHandle, ByName });
+				});
+
+				It("Compile-time relations plus runtime relations",
+					[this, MakeUniqueName, RegisterCompileTimeRelations, RegisterRuntimeRelation, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const RelationTypeHandle Runtime = RegisterRuntimeRelation(TEXT("TestRel_FormsCompileAndRuntime"));
+					const TableHandle Table = TedsInterface->RegisterTable<FFormsRelationA>(
+						MakeUniqueName(TEXT("TestTable_FormsCompileAndRuntime")), { Queries::TRelation(Runtime) });
+
+					ExpectRowsStayWhenJoining(Table, { Types[0], Runtime });
+				});
+
+				It("Columns, compile-time relations and runtime relations without options", [this, MakeUniqueName,
+					RegisterCompileTimeRelations, RegisterRuntimeRelation, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const RelationTypeHandle Runtime = RegisterRuntimeRelation(TEXT("TestRel_FormsAllNoOptions"));
+					const TableHandle Table = TedsInterface->RegisterTable<FTestColumnB, FFormsRelationA>(
+						MakeUniqueName(TEXT("TestTable_FormsAllNoOptions")), { Queries::TRelation(Runtime) });
+
+					ExpectRowsStayWhenJoining(Table, { Types[0], Runtime });
+				});
+
+				It("Capability function with a column array", [this, MakeUniqueName, RegisterRuntimeRelation, ExpectRowsStayWhenJoining]()
+				{
+					const RelationTypeHandle Type = RegisterRuntimeRelation(TEXT("TestRel_FormsCapabilityColumns"));
+					const UScriptStruct* Columns[] = { FTestColumnA::StaticStruct(), FTestColumnB::StaticStruct() };
+					const TableHandle Table = TedsInterface->RegisterTable(TConstArrayView<const UScriptStruct*>(Columns),
+						{ Queries::TRelation(Type) }, MakeUniqueName(TEXT("TestTable_FormsCapabilityColumns")),
+						FTableRegistrationOptions{});
+					const RowHandle Row = TedsInterface->AddRow(Table);
+					Rows.Add(Row);
+
+					TestTrue("Row has both columns", TedsInterface->HasColumns<FTestColumnA, FTestColumnB>(Row));
+					ExpectRowsStayWhenJoining(Table, { Type });
+				});
+
+				It("Capability function with relations and no columns",
+					[this, MakeUniqueName, RegisterRuntimeRelation, ExpectRowsStayWhenJoining]()
+				{
+					const RelationTypeHandle Type = RegisterRuntimeRelation(TEXT("TestRel_FormsCapabilityNoColumns"));
+					const TableHandle Table = TedsInterface->RegisterTable(TConstArrayView<const UScriptStruct*>(),
+						{ Queries::TRelation(Type) }, MakeUniqueName(TEXT("TestTable_FormsCapabilityNoColumns")),
+						FTableRegistrationOptions{});
+
+					ExpectRowsStayWhenJoining(Table, { Type });
+				});
+
+				It("The same relation listed more than once",
+					[this, MakeUniqueName, RegisterCompileTimeRelations, ExpectRowsStayWhenJoining]()
+				{
+					const TArray<RelationTypeHandle> Types = RegisterCompileTimeRelations();
+					const TableHandle Table = TedsInterface->RegisterTable<FFormsRelationA, FTestColumnB, FFormsRelationA>(
+						MakeUniqueName(TEXT("TestTable_FormsDuplicates")),
+						{ Queries::TRelation(Types[0]), Queries::TRelation(FName("TestRel_FormsA")) });
+
+					ExpectRowsStayWhenJoining(Table, { Types[0] });
+				});
+
+				It("An unregistered relation type is left out", [this, MakeUniqueName]()
+				{
+					TableHandle Table = InvalidTableHandle;
+					{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+						AddExpectedMessage(TEXT("isn't registered"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+#endif
+						UE::Mass::Test::FInProgressTestScope MassTestScope;
+						Table = TedsInterface->RegisterTable<FTestColumnB>(MakeUniqueName(TEXT("TestTable_FormsUnregistered")),
+							{ Queries::TRelation(MakeUniqueName(TEXT("TestRel_FormsUnregistered"))) });
+					}
+					const RowHandle Row = TedsInterface->AddRow(Table);
+					Rows.Add(Row);
+
+					TestNotEqual("Table is still registered", Table, InvalidTableHandle);
+					TestTrue("Row has the listed column", TedsInterface->HasColumns<FTestColumnB>(Row));
+				});
+			});
+		});
+
 		// ===== Hierarchical Relations =====
 
 		Describe("Hierarchical Relations", [this]()

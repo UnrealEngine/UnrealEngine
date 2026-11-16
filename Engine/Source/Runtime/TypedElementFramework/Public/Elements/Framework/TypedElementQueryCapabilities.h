@@ -21,6 +21,31 @@ class UScriptStruct;
 
 namespace UE::Editor::DataStorage::Queries
 {
+	namespace Private
+	{
+		/** Adds a column, tag or relation passed as a template argument to RegisterTable to the matching list. */
+		template<typename T, typename ColumnArrayType, typename RelationArrayType>
+		void AddToTableComposition(ColumnArrayType& Columns, RelationArrayType& Relations)
+		{
+			if constexpr (TRelationSelectorType<T>)
+			{
+				static_assert(T::RelationMatch == ERelationMatch::IsIn, "Only relations matched with ERelationMatch::IsIn can be part of a "
+					"table. The other matches depend on the relations a row currently has and can only be used in queries.");
+				static_assert(std::is_default_constructible_v<T>, "A relation passed as a template argument needs a compile-time name, "
+					"e.g. TRelation<ERelationMatch::IsIn, \"ChildOf\">. Relations only known at runtime go in the list after the table "
+					"name.");
+				if constexpr (T::RelationMatch == ERelationMatch::IsIn && std::is_default_constructible_v<T>)
+				{
+					Relations.Emplace(T().RelationName);
+				}
+			}
+			else
+			{
+				Columns.Add(T::StaticStruct());
+			}
+		}
+	} // namespace Private
+
 	enum class EContextCapabilityFlags
 	{
 		SupportsSingle = 1 << 0,
@@ -63,6 +88,13 @@ namespace UE::Editor::DataStorage::Queries
 
 	template<typename Return, FunctionType Function>
 	TConstQueryFunction<Return> BuildConstQueryFunction(Function&& Callback); // forward declaration
+
+	/**
+	 * Anything that can be passed as a template argument to describe a table: a column or tag, or a relation. Relations are accepted
+	 * here so that one that can't be part of a table fails with a readable message rather than a missing overload.
+	 */
+	template<typename T>
+	concept TTableCompositionType = TColumnType<T> || TRelationSelectorType<T>;
 
 	// Here only to make sure that the argument shows up in compiler errors.
 

@@ -1239,6 +1239,11 @@ const UScriptStruct* UEditorDataStorage::GetRelationObjectChangedColumn(
 	return Environment ? Environment->GetRelationAdapter().GetObjectChangedColumn(Type) : nullptr;
 }
 
+const UScriptStruct* UEditorDataStorage::GetRelationTag(UE::Editor::DataStorage::RelationTypeHandle Type) const
+{
+	return Environment ? Environment->GetRelationAdapter().GetRelationTag(Type) : nullptr;
+}
+
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::CreateRelation(
 	UE::Editor::DataStorage::RelationTypeHandle Type,
 	UE::Editor::DataStorage::RowHandle Subject,
