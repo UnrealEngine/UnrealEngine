@@ -70,6 +70,9 @@ namespace UE::DisplayClusterMoviePipeline
 			// Override nDisplay OCIO
 			RenderFeatures.bEnableOCIO = bIncludeOCIO;
 
+			// nDisplay's seamless bloom, when the Stage Settings turn it on: ApplyViewportSettingsToSceneView() adds its pass.
+			RenderFeatures.bEnableBloom = bAllowSeamlessBloom;
+
 			return RenderFeatures;
 		}
 
@@ -103,5 +106,11 @@ namespace UE::DisplayClusterMoviePipeline
 
 		/** Apply OpenColorIO to the viewports. */
 		bool bIncludeOCIO = false;
+
+		/**
+		 * Let the outer viewports use nDisplay's seamless bloom when the Stage Settings turn it on. Cleared for a path tracer
+		 * node that leaves out a lighting component: the bloom map has every component.
+		 */
+		bool bAllowSeamlessBloom = true;
 	};
 } // namespace UE::DisplayClusterMoviePipeline

@@ -10,6 +10,7 @@
 #include "RendererInterface.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/ObjectKey.h"
 
 #include "ShaderParameters/DisplayClusterShaderParameters_Bloom.h"
 
@@ -48,7 +49,9 @@ namespace UE::DisplayCluster::Bloom
  *
  * Outer viewports of the bloom's ViewPoint blur their own image for the narrow stages and read the wide stages from a
  * map of the light around the ViewPoint, which they all share. The map comes from a map node over media, or this node
- * renders it when it receives none. Owned by a viewport manager and shared with its proxy.
+ * renders it when it receives none. Owned by a viewport manager and shared with its proxy. Viewport managers of the same
+ * root actor that render their own map for different cluster nodes, such as a movie render's one per cluster node, share
+ * its capture.
  *
  * Until the first map arrives, a view keeps the engine's bloom. A view that gets this bloom loses the engine's lens
  * flares and bloom dirt mask, which the engine draws only with its own Gaussian bloom.
@@ -75,7 +78,8 @@ public:
 	/**
 	 * Game thread. Hands a view's bloom over from the engine once there is a map, and renders this node's own map once a
 	 * frame when it needs one. Logs once when a view keeps the engine's bloom because it uses convolution bloom, or
-	 * because a node set to receive the map has received none for a while.
+	 * because a node set to receive the map has received none for a while. A path-traced view that leaves out a
+	 * lighting component keeps the engine's bloom, as the map has every component.
 	 */
 	void SetupSceneView(const FDisplayClusterViewport& InViewport, const FDisplayClusterViewport_Context& InContext, FSceneView& InOutView);
 
@@ -104,8 +108,8 @@ private:
 	/** Game thread. Logs once when this node, set to receive the map, has received none for a while. */
 	void LogMissingMap();
 
-	/** Game thread. Renders this node's own map, once a frame. */
-	void UpdateLocalMap();
+	/** Game thread. Renders this node's own map, once a frame. Returns whether this frame's map is queued ahead of the views. */
+	bool UpdateLocalMap();
 
 	/** Game thread. Destroys this node's capture and stops reading its map. */
 	void ReleaseLocalMap();
@@ -116,8 +120,17 @@ private:
 	/** This node's own map, when it needs one (game thread) */
 	TSharedPtr<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe> LocalMapRenderer;
 
+	/** Root actor LocalMapRenderer is shared under (game thread) */
+	TObjectKey<ADisplayClusterRootActor> LocalMapRootActor;
+
+	/** Cluster node LocalMapRenderer was acquired for (game thread) */
+	FString LocalMapClusterNodeId;
+
 	/** GFrameCounter of the frame the local map was last rendered on (game thread) */
 	uint64 LastLocalMapFrame = TNumericLimits<uint64>::Max();
+
+	/** Whether the local map of frame LastLocalMapFrame was queued ahead of its views (game thread) */
+	bool bLocalMapQueued = false;
 
 	/** Whether a view's convolution bloom has been logged (game thread) */
 	bool bConvolutionBloomLogged = false;

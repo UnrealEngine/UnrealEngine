@@ -11,11 +11,31 @@
 #include "Graph/MovieGraphNode.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphSequenceDataSource.h"
+#include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
 #include "MovieGraphImageSequenceOutputNode.h"
 #include "MovieRenderPipelineCoreModule.h"
 
 namespace UE::DisplayClusterMovieGraph
 {
+	/** Whether a render pass node keeps every lighting component, as nDisplay's bloom map does. Only path tracer nodes can leave one out. */
+	static bool IncludesAllLightingComponents(const UMovieGraphNode& InRenderPassNode)
+	{
+		const UMovieGraphPathTracerRenderPassNode* PathTracerNode = Cast<UMovieGraphPathTracerRenderPassNode>(&InRenderPassNode);
+		if (!PathTracerNode)
+		{
+			return true;
+		}
+
+		const auto Includes = [](const bool bOverride, const bool bInclude) { return !bOverride || bInclude; };
+		return Includes(PathTracerNode->bOverride_bLightingComponents_IncludeEmissive, PathTracerNode->bLightingComponents_IncludeEmissive)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeDiffuse, PathTracerNode->bLightingComponents_IncludeDiffuse)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeIndirectDiffuse, PathTracerNode->bLightingComponents_IncludeIndirectDiffuse)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeSpecular, PathTracerNode->bLightingComponents_IncludeSpecular)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeIndirectSpecular, PathTracerNode->bLightingComponents_IncludeIndirectSpecular)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeVolume, PathTracerNode->bLightingComponents_IncludeVolume)
+			&& Includes(PathTracerNode->bOverride_bLightingComponents_IncludeIndirectVolume, PathTracerNode->bLightingComponents_IncludeIndirectVolume);
+	}
+
 	/** Returns the IDs of all cluster nodes defined in the root actor's configuration. */
 	static TArray<FString> GetClusterNodeIds(ADisplayClusterRootActor& InRootActor)
 	{
@@ -188,6 +208,9 @@ bool FDisplayClusterMovieGraphRenderCameraSource::Initialize(
 		RenderSettings->bIncludeICVFXCameras = InRenderPassNode.bIncludeICVFXCameras;
 		RenderSettings->bIncludeLightCardsAndChromakey = InRenderPassNode.bIncludeLightCardsAndChromakey;
 		RenderSettings->bIncludeOCIO = InRenderPassNode.bIncludeOCIO;
+
+		// The path tracer node sets its lighting components on the views after nDisplay hands their bloom over.
+		RenderSettings->bAllowSeamlessBloom = UE::DisplayClusterMovieGraph::IncludesAllLightingComponents(InRenderPassNode);
 	}
 
 	// Honor the DCRA's own warp-blend setting. nDisplay requires it for warp-blend and ICVFX compositing

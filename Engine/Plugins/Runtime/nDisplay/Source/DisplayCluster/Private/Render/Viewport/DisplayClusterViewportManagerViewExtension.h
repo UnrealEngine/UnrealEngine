@@ -5,7 +5,6 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportProxy_Context.h"
 
-class FDisplayClusterViewport_Context;
 class FDisplayClusterViewportProxy;
 struct FSceneTextures;
 
@@ -82,9 +81,6 @@ private:
 
 	/** nDisplay's bloom, on the HDR scene color just before the engine's bloom. */
 	FScreenPassTexture PostProcessPassBloom_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs);
-
-	/** Returns the viewport context a view renders, or nullptr if the view is not an nDisplay viewport's (render thread). */
-	const FDisplayClusterViewport_Context* FindViewContext_RenderThread(const FSceneView& View) const;
 
 	/** Register callbacks to external modules (Renderer:ResolvedSceneColor). */
 	void RegisterCallbacks();

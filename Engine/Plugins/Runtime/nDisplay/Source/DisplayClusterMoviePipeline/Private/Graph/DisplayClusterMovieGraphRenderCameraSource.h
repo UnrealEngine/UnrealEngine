@@ -145,7 +145,8 @@ public:
 	 * Applies the capture mode setup (e.g. no ray tracing for ICVFX chromakey and lightcard, unless path traced),
 	 * the viewport's visibility settings (hidden / show-only actor lists), camera motion blur, depth of field and OCIO.
 	 * When 'Include OCIO' is enabled and the viewport has a valid OCIO, adds a view extension to InOutViewFamily
-	 * that applies the viewport OCIO after the tonemapper.
+	 * that applies the viewport OCIO after the tonemapper. Also adds a view extension that applies nDisplay's seamless
+	 * bloom to the views that get it in place of the engine's bloom (Stage Settings > Bloom Settings).
 	 * nDisplay cluster-only features are skipped.
 	 *
 	 * @param InCameraIndex    Index into the camera viewport list.

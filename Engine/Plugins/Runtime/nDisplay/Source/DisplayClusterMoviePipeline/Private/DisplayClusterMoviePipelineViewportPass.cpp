@@ -507,6 +507,9 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 					RenderFeatures.bEnableWarpBlend = bFrameWarpBlend;
 					RenderFeatures.bEnableOCIO = false;
 
+					// Nothing adds nDisplay's bloom pass to these view families, so the views keep the engine's bloom.
+					RenderFeatures.bEnableBloom = false;
+
 					ViewportManager->GetConfiguration().SetRenderFeatures(RenderFeatures);
 				}
 

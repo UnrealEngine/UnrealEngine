@@ -2,6 +2,7 @@
 
 #include "Graph/DisplayClusterMovieGraphRenderCameraSource.h"
 
+#include "DisplayClusterMoviePipelineBloomViewExtension.h"
 #include "DisplayClusterMoviePipelineOpenColorIOViewExtension.h"
 #include "DisplayClusterMoviePipelineViewportManager.h"
 #include "Graph/Nodes/DisplayClusterMovieGraphDeferredPassNode.h"
@@ -139,6 +140,12 @@ void FDisplayClusterMovieGraphRenderCameraSource::ApplyViewportSettingsToSceneVi
 	if (RenderSettings->GetRenderFeatures().bEnableOCIO && DCViewport->HasValidOpenColorIO())
 	{
 		InOutViewFamily.ViewExtensions.Add(MakeShareable(new FDisplayClusterMoviePipelineOpenColorIOViewExtension(DCViewport->GetViewportProxy())));
+	}
+
+	// The seamless bloom pass, for the views that SetupSceneView() above hands over from the engine's bloom.
+	if (RenderSettings->GetRenderFeatures().bEnableBloom)
+	{
+		InOutViewFamily.ViewExtensions.Add(MakeShareable(new FDisplayClusterMoviePipelineBloomViewExtension(DCViewport->GetViewportProxy(), static_cast<uint32>(ContextNum))));
 	}
 }
 

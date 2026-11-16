@@ -5,7 +5,6 @@
 
 #include "Render/Viewport/DisplayClusterViewportManager.h"
 #include "Render/Viewport/DisplayClusterViewportManagerProxy.h"
-#include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
@@ -72,9 +71,11 @@ void FDisplayClusterViewportManagerViewExtension::SubscribeToPostProcessingPass(
 	{
 	case EPostProcessingPass::MotionBlur:
 		// The HDR scene color just before the engine's bloom, which nDisplay's bloom replaces on the views that get it.
-		if (const FDisplayClusterViewport_Context* Context = FindViewContext_RenderThread(View))
+		if (const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
 		{
-			if (FDisplayClusterBloom::ShouldAddPass(*Context, View))
+			uint32 ContextNum = 0;
+			const FDisplayClusterViewportProxy* ViewportProxyPtr = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(View.StereoViewIndex, &ContextNum);
+			if (ViewportProxyPtr && ViewportProxyPtr->ShouldAddBloomPass_RenderThread(View, ContextNum))
 			{
 				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDisplayClusterViewportManagerViewExtension::PostProcessPassBloom_RenderThread));
 			}
@@ -198,32 +199,16 @@ FScreenPassTexture FDisplayClusterViewportManagerViewExtension::PostProcessPassB
 		return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
 
-	const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl();
-	const FDisplayClusterViewport_Context* Context = FindViewContext_RenderThread(View);
-	if (ViewportManagerProxy && Context)
-	{
-		return ViewportManagerProxy->Bloom->AddPass_RenderThread(GraphBuilder, View, Inputs, *Context);
-	}
-
-	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
-}
-
-const FDisplayClusterViewport_Context* FDisplayClusterViewportManagerViewExtension::FindViewContext_RenderThread(const FSceneView& View) const
-{
 	if (const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
 	{
 		uint32 ContextNum = 0;
 		if (const FDisplayClusterViewportProxy* ViewportProxyPtr = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(View.StereoViewIndex, &ContextNum))
 		{
-			const TArray<FDisplayClusterViewport_Context>& Contexts = ViewportProxyPtr->GetContexts_RenderThread();
-			if (Contexts.IsValidIndex(ContextNum))
-			{
-				return &Contexts[ContextNum];
-			}
+			return ViewportProxyPtr->AddBloomPass_RenderThread(GraphBuilder, View, Inputs, ContextNum);
 		}
 	}
 
-	return nullptr;
+	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 }
 
 bool FDisplayClusterViewportManagerViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const

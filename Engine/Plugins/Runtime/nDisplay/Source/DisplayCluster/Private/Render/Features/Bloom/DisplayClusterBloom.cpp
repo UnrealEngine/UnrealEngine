@@ -21,6 +21,7 @@
 #include "ActorLayerUtilities.h"
 #include "Camera/CameraTypes.h"
 #include "Components/SceneCaptureComponentCube.h"
+#include "Engine/Scene.h"
 #include "Engine/SceneCaptureCube.h"
 #include "Engine/TextureRenderTargetCube.h"
 #include "Engine/World.h"
@@ -47,6 +48,83 @@ namespace UE::DisplayCluster::Bloom::Private
 
 	// How far, in cm, a viewport may render from the map's eye and still get this bloom.
 	static constexpr double MaxEyeDistance = 1.0;
+
+	/** A root actor's map renderer and the cluster nodes of the viewport managers rendering their own map with it. */
+	struct FSharedMapRenderer
+	{
+		TWeakPtr<FMapRenderer, ESPMode::ThreadSafe> Renderer;
+		TArray<FString> ClusterNodeIds;
+	};
+
+	/**
+	 * Map renderers by root actor (game thread). The viewport managers of a root actor render its map at the same
+	 * ViewPoint, so the ones rendering at once, such as a movie render's one per cluster node, share one capture a frame.
+	 * Two managers of the same cluster node, such as two render layers of a movie render, can hide different actors from
+	 * the scene, so each gets a renderer of its own.
+	 */
+	static TMap<TObjectKey<ADisplayClusterRootActor>, TArray<FSharedMapRenderer>> SharedMapRenderers;
+
+	static TSharedRef<FMapRenderer, ESPMode::ThreadSafe> AcquireMapRenderer(const ADisplayClusterRootActor& InRootActor, const FString& InClusterNodeId)
+	{
+		check(IsInGameThread());
+
+		TArray<FSharedMapRenderer>& Renderers = SharedMapRenderers.FindOrAdd(TObjectKey<ADisplayClusterRootActor>(&InRootActor));
+		Renderers.RemoveAll([](const FSharedMapRenderer& Shared) { return !Shared.Renderer.IsValid(); });
+
+		for (FSharedMapRenderer& Shared : Renderers)
+		{
+			if (!Shared.ClusterNodeIds.Contains(InClusterNodeId))
+			{
+				if (TSharedPtr<FMapRenderer, ESPMode::ThreadSafe> Renderer = Shared.Renderer.Pin())
+				{
+					Shared.ClusterNodeIds.Add(InClusterNodeId);
+					return Renderer.ToSharedRef();
+				}
+			}
+		}
+
+		TSharedRef<FMapRenderer, ESPMode::ThreadSafe> Renderer = MakeShared<FMapRenderer, ESPMode::ThreadSafe>();
+		FSharedMapRenderer& Shared = Renderers.AddDefaulted_GetRef();
+		Shared.Renderer = Renderer;
+		Shared.ClusterNodeIds.Add(InClusterNodeId);
+		return Renderer;
+	}
+
+	/** Destroys the capture once the last cluster node using it releases it. */
+	static void ReleaseMapRenderer(const TObjectKey<ADisplayClusterRootActor>& InRootActorKey, const FString& InClusterNodeId, FMapRenderer& InRenderer)
+	{
+		check(IsInGameThread());
+
+		if (TArray<FSharedMapRenderer>* Renderers = SharedMapRenderers.Find(InRootActorKey))
+		{
+			const int32 Index = Renderers->IndexOfByPredicate([&InRenderer](const FSharedMapRenderer& Shared) { return Shared.Renderer.Pin().Get() == &InRenderer; });
+			if (Index != INDEX_NONE)
+			{
+				TArray<FString>& ClusterNodeIds = (*Renderers)[Index].ClusterNodeIds;
+				ClusterNodeIds.RemoveSingle(InClusterNodeId);
+				if (!ClusterNodeIds.IsEmpty())
+				{
+					return;
+				}
+
+				Renderers->RemoveAt(Index);
+				if (Renderers->IsEmpty())
+				{
+					SharedMapRenderers.Remove(InRootActorKey);
+				}
+			}
+		}
+
+		InRenderer.Release_GameThread();
+	}
+
+	/** Whether post-process settings keep every lighting component of the path tracer, as the map's capture does. */
+	static bool IncludesAllPathTracingLightingComponents(const FPostProcessSettings& InSettings)
+	{
+		return InSettings.PathTracingIncludeEmissive && InSettings.PathTracingIncludeDiffuse && InSettings.PathTracingIncludeIndirectDiffuse
+			&& InSettings.PathTracingIncludeSpecular && InSettings.PathTracingIncludeIndirectSpecular
+			&& InSettings.PathTracingIncludeVolume && InSettings.PathTracingIncludeIndirectVolume;
+	}
 
 	/** Radical inverse of the index in the base: a low-discrepancy sequence in [0, 1). */
 	static float Halton(uint32 Index, const uint32 Base)
@@ -343,7 +421,7 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 	InOutContext.BloomLensProjectionM00 = 0.f;
 
 	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings();
-	if (!StageSettings || !StageSettings->BloomSettings.bEnabled || Configuration->IsMoviePipelineRendering())
+	if (!StageSettings || !StageSettings->BloomSettings.bEnabled || !Configuration->GetRenderFeatures().bEnableBloom)
 	{
 		return;
 	}
@@ -362,8 +440,8 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 		return;
 	}
 
-	// The map and its blurs are made on the first GPU only.
-	if (InOutContext.GPUIndex > 0)
+	// The map and its blurs are made on the first GPU only. A movie render does not use the viewports' GPUs.
+	if (InOutContext.GPUIndex > 0 && !Configuration->IsMoviePipelineRendering())
 	{
 		if (!bOtherGPULogged)
 		{
@@ -423,14 +501,19 @@ void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewp
 		return;
 	}
 
-	const bool bRendersLocalMap = ShouldRenderLocalMap();
-	if (bRendersLocalMap)
+	// The map's capture keeps every lighting component, so a path-traced view that leaves one out keeps the engine's bloom.
+	if (InOutView.Family && InOutView.Family->EngineShowFlags.PathTracing && !UE::DisplayCluster::Bloom::Private::IncludesAllPathTracingLightingComponents(Settings))
 	{
-		UpdateLocalMap();
+		return;
 	}
 
+	const bool bRendersLocalMap = ShouldRenderLocalMap();
+	const bool bMapQueued = bRendersLocalMap && UpdateLocalMap();
+
 	// Until a map arrives the view keeps the engine's bloom, so a render node whose map node is missing still has bloom.
-	if (!bHasMap.load(std::memory_order_relaxed) && Settings.BloomGaussianIntensity > 0.f)
+	// This node's own map is queued ahead of the views that read it, so they get it from the first frame, which a movie
+	// render writes to disk.
+	if (!bMapQueued && !bHasMap.load(std::memory_order_relaxed) && Settings.BloomGaussianIntensity > 0.f)
 	{
 		if (!bRendersLocalMap)
 		{
@@ -540,33 +623,43 @@ bool FDisplayClusterBloom::ShouldRenderLocalMap() const
 	return !Configuration->IsClusterRendering() || StageSettings->BloomSettings.GetMapMediaSource(Configuration->GetClusterNodeId()) == nullptr;
 }
 
-void FDisplayClusterBloom::UpdateLocalMap()
+bool FDisplayClusterBloom::UpdateLocalMap()
 {
 	using namespace UE::DisplayCluster::Bloom;
 
 	if (LastLocalMapFrame == GFrameCounter)
 	{
-		return;
+		return bLocalMapQueued;
 	}
 	LastLocalMapFrame = GFrameCounter;
+	bLocalMapQueued = false;
 
 	ADisplayClusterRootActor* RootActor = Configuration->GetRootActor(EDisplayClusterRootActorType::Scene);
 	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings();
 	if (!RootActor || !StageSettings)
 	{
-		return;
+		return false;
+	}
+
+	const TObjectKey<ADisplayClusterRootActor> RootActorKey(RootActor);
+	if (LocalMapRenderer.IsValid() && LocalMapRootActor != RootActorKey)
+	{
+		Private::ReleaseMapRenderer(LocalMapRootActor, LocalMapClusterNodeId, *LocalMapRenderer);
+		LocalMapRenderer.Reset();
 	}
 
 	if (!LocalMapRenderer.IsValid())
 	{
-		LocalMapRenderer = MakeShared<FMapRenderer, ESPMode::ThreadSafe>();
+		LocalMapClusterNodeId = Configuration->GetClusterNodeId();
+		LocalMapRenderer = Private::AcquireMapRenderer(*RootActor, LocalMapClusterNodeId);
+		LocalMapRootActor = RootActorKey;
 	}
 
 	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = StageSettings->BloomSettings;
 	FMapCaptureFrame Frame;
 	if (!LocalMapRenderer->RenderCapture_GameThread(*RootActor, BloomSettings.ViewPoint, BloomSettings.GetCaptureSize(), BloomSettings.GetTemporalFrames(), Frame))
 	{
-		return;
+		return false;
 	}
 
 	// The capture renders before this frame's views, so they read this frame's map.
@@ -595,6 +688,9 @@ void FDisplayClusterBloom::UpdateLocalMap()
 				GraphBuilder.Execute();
 			}
 		});
+
+	bLocalMapQueued = true;
+	return true;
 }
 
 void FDisplayClusterBloom::ReleaseLocalMap()
@@ -604,9 +700,11 @@ void FDisplayClusterBloom::ReleaseLocalMap()
 		return;
 	}
 
-	LocalMapRenderer->Release_GameThread();
+	UE::DisplayCluster::Bloom::Private::ReleaseMapRenderer(LocalMapRootActor, LocalMapClusterNodeId, *LocalMapRenderer);
 	LocalMapRenderer.Reset();
+	LocalMapClusterNodeId.Reset();
 	LastLocalMapFrame = TNumericLimits<uint64>::Max();
+	bLocalMapQueued = false;
 
 	ENQUEUE_RENDER_COMMAND(DisplayClusterBloomReleaseLocalMap)([This = AsShared()](FRHICommandListImmediate&)
 		{

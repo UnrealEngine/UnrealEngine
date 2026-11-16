@@ -414,6 +414,12 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 
 	SetupSceneViewImpl(ContextNum, World, InOutViewFamily, InOutView);
 
+	// nDisplay's bloom also renders in a movie render that adds its pass (FDisplayClusterViewport_RenderFeatures::bEnableBloom).
+	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+	{
+		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);
+	}
+
 	// Movie Pipeline should skip nDisplay internal features.
 	if(Configuration->IsMoviePipelineRendering())
 	{
@@ -433,11 +439,10 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		InOutView.bAllowCrossGPUTransfer = false;
 	}
 
-	// Handle AutoExposure and bloom for this viewport
+	// Handle AutoExposure for this viewport
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{
 		ViewportManager->AutoExposure->ConfigureAutoExposureForSceneView(*this, ContextNum, InOutView);
-		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);
 	}
 
 	// Handle DisplayDevice
