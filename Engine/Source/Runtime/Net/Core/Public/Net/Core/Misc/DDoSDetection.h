@@ -213,6 +213,24 @@ public:
 	 */
 	NETCORE_API void PostFrameReceive();
 
+	/**
+	 * Whether an extra packet receive pass in the same frame may run. It must not run while the severity is escalated or the
+	 * frame is at its limits, so that the packets stay in the socket for the next frame.
+	 */
+	NETCORE_API bool CanStartExtraFrameReceive() const;
+
+	/**
+	 * Triggered instead of PreFrameReceive before an extra packet receive pass in the same frame. The frame stays open, so
+	 * the frame limits cover both passes, and the time quotas count the receive time of both passes. A per second quota
+	 * window that ended starts a new window, and the frame stays open. Without an earlier pass, the pass starts a frame instead.
+	 */
+	NETCORE_API void PreExtraFrameReceive();
+
+	/**
+	 * Triggered instead of PostFrameReceive after an extra packet receive pass. Checks the quotas of the whole frame.
+	 */
+	NETCORE_API void PostExtraFrameReceive();
+
 
 	/**
 	 * Rate limited call to CheckNonConnQuotasAndLimits
@@ -290,6 +308,9 @@ protected:
 
 
 protected:
+	/** When the per second quota window ended before CurTime, records its counters and starts a new window at CurTime */
+	void RollOverPerSecQuota(double CurTime);
+
 	/** Whether or not DDoS detection is presently enabled */
 	bool bDDoSDetection;
 
@@ -354,6 +375,12 @@ protected:
 
 	/** Timestamp for the end of the last frames receive loop */
 	double EndFrameRecvTimestamp;
+
+	/** Timestamp for the end of the last receive pass, which is later than EndFrameRecvTimestamp after an extra pass */
+	double LastPassEndTimestamp = 0.0;
+
+	/** Whether the end check of the last receive pass reached the frame's non-connection packet limit */
+	bool bLastPassHitNonConnLimit = false;
 
 	/** Counts the packets from the start of the current frame */
 	int32 StartFramePacketCount;

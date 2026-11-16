@@ -4,12 +4,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsSnapshot)
 
+#include "Engine/Engine.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Iris/Serialization/NetErrorContext.h"
 #include "Engine/World.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -19,6 +23,7 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Misc/App.h"
 #include "Misc/Crc.h"
 #include "Misc/ScopeLock.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -26,9 +31,11 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Net/UnrealNetwork.h"
 #include "Physics/NetworkPhysicsComponent.h"
+#include "Performance/MaxTickRateHandlerModule.h"
 #include "Physics/NetworkPhysicsSnapshotCodec.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "PBDRigidsSolver.h"
+#include "Stats/ThreadIdleStats.h"
 #include "UObject/CoreNet.h"
 #include "UObject/ObjectKey.h"
 
@@ -50,6 +57,12 @@ namespace UE::NetworkPhysics::SnapshotCVars
 	static FAutoConsoleVariableRef CVarInputRelayCompact(TEXT("np2.Snapshot.InputRelayCompact"), bInputRelayCompact,
 		TEXT("Server, with np2.Snapshot.InputRelay: relay the inputs of a type that has a layout hash without their layout, and only their non-zero or changed values. ")
 		TEXT("Off relays the encoding of the snapshot. Clients read both."));
+
+	static bool bMidFrameReceive = false;
+	static FAutoConsoleVariableRef CVarMidFrameReceive(TEXT("np2.Snapshot.MidFrameReceive"), bMidFrameReceive,
+		TEXT("Dedicated server, with np2.Snapshot.InputRelay: run one more receive pass and input relay in the middle of each frame's rate limit wait, ")
+		TEXT("which halves the wait for received client inputs. Gameplay RPCs that arrive in that pass execute outside the world tick, ")
+		TEXT("as they do in the receive pass at the start of the frame."));
 }
 
 namespace UE::NetworkPhysics
@@ -1007,6 +1020,150 @@ struct FNetworkPhysicsInputRelayLayout
 namespace UE::NetworkPhysics::Private
 {
 	static TMap<TObjectKey<UWorld>, TWeakObjectPtr<ANetworkPhysicsSnapshotReplicator>> SnapshotReplicators;
+
+	/** Runs one receive pass, the post-dispatch send and the input relay on each server game world, outside the world tick */
+	static void RunMidFrameReceivePass()
+	{
+		if (!GEngine)
+		{
+			return;
+		}
+		// As UGameEngine::Tick does for each world, because a received RPC can use GWorld
+		UWorld* const OriginalGWorld = GWorld;
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			UNetDriver* NetDriver = World ? World->GetNetDriver() : nullptr;
+			UReplicationSystem* ReplicationSystem = NetDriver ? NetDriver->GetReplicationSystem() : nullptr;
+			// As UGameEngine::Tick does, so a world that the engine does not tick does not receive either
+			if (Context.WorldType != EWorldType::Game || !ReplicationSystem || !NetDriver->IsServer() || !World->ShouldTick())
+			{
+				continue;
+			}
+
+			GWorld = World;
+			NetDriver->TickDispatchOutsideWorldTick();
+
+			// The world's post-dispatch callbacks do not run in this pass
+			if (const TWeakObjectPtr<ANetworkPhysicsSnapshotReplicator>* Replicator = SnapshotReplicators.Find(World); Replicator && Replicator->IsValid())
+			{
+				(*Replicator)->SendInputRelays();
+			}
+		}
+		GWorld = OriginalGWorld;
+	}
+
+	/**
+	 * Replaces the dedicated server's frame rate wait while np2.Snapshot.MidFrameReceive is on: sleeps to the middle of the
+	 * frame period, runs one more receive pass and input relay, then sleeps out the period.
+	 */
+	class FMidFrameReceiveHandler final : public IMaxTickRateHandlerModule
+	{
+	public:
+		virtual void Initialize() override {}
+		virtual void SetEnabled(bool bInEnabled) override {}
+		virtual bool GetEnabled() override { return true; }
+		virtual bool GetAvailable() override { return true; }
+		virtual void SetFlags(uint32 Flags) override {}
+		virtual uint32 GetFlags() override { return 0; }
+
+		virtual bool HandleMaxTickRate(float DesiredMaxTickRate) override
+		{
+			const double Now = FPlatformTime::Seconds();
+			const double Period = (DesiredMaxTickRate > 0.0f) ? 1.0 / DesiredMaxTickRate : 0.0;
+			// The engine waits when this returns false, until one period after the frame start that FApp holds as the last time.
+			// A fixed frame rate makes FApp's times logical, so the handler cannot measure the frame from them.
+			const bool bFixedFrameRate = GEngine && GEngine->bUseFixedFrameRate;
+			if (bLastWaitByEngine && !bFixedFrameRate)
+			{
+				// The engine's wait can end late, and FApp holds the time that it ended as the last time. A time that is more
+				// than two periods old leaves the wait to the engine again below.
+				LastWaitEnd = FApp::GetLastTime();
+				bLastWaitByEngine = false;
+			}
+			if (!SnapshotCVars::bMidFrameReceive || !IsInputRelayEnabled() || bFixedFrameRate || Period <= 0.0 || LastWaitEnd <= 0.0
+				|| Now - LastWaitEnd > 2.0 * Period)
+			{
+				LastWaitEnd = FMath::Max(Now, FApp::GetLastTime() + Period);
+				bLastWaitByEngine = true;
+				return false;
+			}
+
+			// This runs after the previous frame's remaining engine work, so a long tick can already be past the midpoint.
+			// A pass later than the midpoint still shortens the receive wait, as long as it is not at the frame start.
+			constexpr double MinTimeBeforeFrameEnd = 0.002;
+			const double MidPoint = LastWaitEnd + 0.5 * Period;
+			const double FrameEnd = LastWaitEnd + Period;
+			double PassTime = 0.0;
+			if (FrameEnd - FMath::Max(Now, MidPoint) > MinTimeBeforeFrameEnd)
+			{
+				if (Now < MidPoint)
+				{
+					// As the engine's frame rate wait does, so the thread idle stats include the sleep
+					UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
+					FPlatformProcess::SleepNoStats(static_cast<float>(MidPoint - Now));
+				}
+			}
+			// A sleep can end late, and a pass at the frame end only delays the next frame
+			if (FrameEnd - FPlatformTime::Seconds() > MinTimeBeforeFrameEnd)
+			{
+				CSV_SCOPED_TIMING_STAT(NetworkPhysicsSnapshot, MidFrameReceive);
+				const double PassStart = FPlatformTime::Seconds();
+				RunMidFrameReceivePass();
+				PassTime = FPlatformTime::Seconds() - PassStart;
+			}
+			const double AfterPass = FPlatformTime::Seconds();
+			if (AfterPass < FrameEnd)
+			{
+				UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
+				FPlatformProcess::SleepNoStats(static_cast<float>(FrameEnd - AfterPass));
+			}
+			LastWaitEnd = FPlatformTime::Seconds();
+			// The receive pass is work, and the rest of the call is idle time
+			LastHandledWaitTime = FMath::Max(LastWaitEnd - Now - PassTime, 0.0);
+			return true;
+		}
+
+		virtual double GetLastHandledWaitTime() const override
+		{
+			return LastHandledWaitTime;
+		}
+
+	private:
+		double LastWaitEnd = 0.0;
+		double LastHandledWaitTime = 0.0;
+		/** The last call left the wait to the engine */
+		bool bLastWaitByEngine = false;
+	};
+
+	static FMidFrameReceiveHandler MidFrameReceiveHandler;
+	static int32 NumMidFrameReceiveUsers = 0;
+
+	/** The handler is registered while a server replicator exists, so that the CVar takes effect at run time */
+	static void AddMidFrameReceiveUser()
+	{
+		if (NumMidFrameReceiveUsers++ == 0)
+		{
+			IModularFeatures::Get().RegisterModularFeature(IMaxTickRateHandlerModule::GetModularFeatureName(), &MidFrameReceiveHandler);
+		}
+	}
+
+	static void RemoveMidFrameReceiveUser()
+	{
+		if (--NumMidFrameReceiveUsers == 0)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMaxTickRateHandlerModule::GetModularFeatureName(), &MidFrameReceiveHandler);
+		}
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	bool RunMidFrameReceiveHandlerForTest(const float MaxTickRate, double& OutWaitTime)
+	{
+		const bool bHandled = MidFrameReceiveHandler.HandleMaxTickRate(MaxTickRate);
+		OutWaitTime = MidFrameReceiveHandler.GetLastHandledWaitTime();
+		return bHandled;
+	}
+#endif
 }
 
 ANetworkPhysicsSnapshotReplicator::ANetworkPhysicsSnapshotReplicator(const FObjectInitializer& ObjectInitializer)
@@ -1053,6 +1210,16 @@ ANetworkPhysicsSnapshotReplicator* ANetworkPhysicsSnapshotReplicator::FindOrSpaw
 	return Replicator.Get();
 }
 
+void ANetworkPhysicsSnapshotReplicator::BeginPlay()
+{
+	Super::BeginPlay();
+	if (HasAuthority() && IsRunningDedicatedServer())
+	{
+		UE::NetworkPhysics::Private::AddMidFrameReceiveUser();
+		bRegisteredMidFrameReceive = true;
+	}
+}
+
 void ANetworkPhysicsSnapshotReplicator::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	using namespace UE::NetworkPhysics::Private;
@@ -1070,6 +1237,11 @@ void ANetworkPhysicsSnapshotReplicator::EndPlay(const EEndPlayReason::Type EndPl
 	}
 	PendingInputRelays.Reset();
 	InputRelayLayouts.Reset();
+	if (bRegisteredMidFrameReceive)
+	{
+		RemoveMidFrameReceiveUser();
+		bRegisteredMidFrameReceive = false;
+	}
 	Super::EndPlay(EndPlayReason);
 }
 

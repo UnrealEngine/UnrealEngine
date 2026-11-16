@@ -24,4 +24,7 @@ public:
 
 	// Return true if waiting occurred in the plugin, if false engine will use the default sleep setup
 	virtual bool HandleMaxTickRate(float DesiredMaxTickRate) = 0;
+
+	/** The seconds that the last HandleMaxTickRate that returned true slept, which the engine reports as the frame's idle time */
+	virtual double GetLastHandledWaitTime() const { return 0.0; }
 };

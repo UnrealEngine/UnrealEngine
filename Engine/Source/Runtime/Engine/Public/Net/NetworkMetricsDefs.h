@@ -34,6 +34,7 @@ extern ENGINE_API const FName OutRateClientAvg;
 extern ENGINE_API const FName OutRateClientMax;
 extern ENGINE_API const FName OutRateClientMin;
 extern ENGINE_API const FName InPacketsLost;
+extern ENGINE_API const FName InPacketsDroppedDueToProcessingDeadline;
 extern ENGINE_API const FName OutPacketsLost;
 extern ENGINE_API const FName AverageJitterInMS;
 extern ENGINE_API const FName InBunches;

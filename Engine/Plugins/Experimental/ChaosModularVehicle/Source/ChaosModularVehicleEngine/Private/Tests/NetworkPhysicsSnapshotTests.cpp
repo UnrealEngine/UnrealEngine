@@ -5,12 +5,17 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Physics/NetworkPhysicsComponent.h"
 #include "Physics/NetworkPhysicsSnapshot.h"
 #include "SimModule/ModuleFactoryRegister.h"
 #include "SimModule/ModuleInput.h"
 #include "SimModule/SimulationModuleBase.h"
 #include "UObject/CoreNet.h"
+#if WITH_EDITOR
+#include "Tests/NetTestHelpers.h"
+#endif
 
 /**
  * Round trips of the network physics snapshot through its writer and reader, with the modular vehicle data types.
@@ -1189,5 +1194,52 @@ bool FNetworkPhysicsInputRelayCorruptTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNetworkPhysicsMidFrameReceiveHandlerTest, "System.Physics.NetworkPhysicsSnapshot.MidFrameReceive.HandlerReportsIdleTime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNetworkPhysicsMidFrameReceiveHandlerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::NetworkPhysics;
+
+	constexpr float TickRate = 30.0f;
+	constexpr double Period = 1.0 / TickRate;
+	UE::Net::FScopedCVarOverrideInt Enable(TEXT("np2.Snapshot.Enable"), 1);
+	UE::Net::FScopedCVarOverrideInt InputRelay(TEXT("np2.Snapshot.InputRelay"), 1);
+
+	// The handler measures the frame from FApp's last time, which the engine sets to the frame start. Both calls run in one
+	// editor frame, so the test sets the frame start, and restores the editor's times at the end.
+	const double SavedCurrentTime = FApp::GetCurrentTime();
+	const double SavedLastTime = FApp::GetLastTime();
+	FApp::SetCurrentTime(FPlatformTime::Seconds());
+	FApp::UpdateLastTime();
+
+	double WaitTime = 0.0;
+	{
+		// The handler leaves the wait to the engine while the CVar is off, and starts its frame timing
+		UE::Net::FScopedCVarOverrideInt MidFrameOff(TEXT("np2.Snapshot.MidFrameReceive"), 0);
+		TestFalse(TEXT("The engine waits while the mid-frame receive is off"), UE::NetworkPhysics::Private::RunMidFrameReceiveHandlerForTest(TickRate, WaitTime));
+	}
+
+	UE::Net::FScopedCVarOverrideInt MidFrameOn(TEXT("np2.Snapshot.MidFrameReceive"), 1);
+	const double CallStart = FPlatformTime::Seconds();
+	const bool bHandled = UE::NetworkPhysics::Private::RunMidFrameReceiveHandlerForTest(TickRate, WaitTime);
+	const double CallTime = FPlatformTime::Seconds() - CallStart;
+
+	FApp::SetCurrentTime(SavedLastTime);
+	FApp::UpdateLastTime();
+	FApp::SetCurrentTime(SavedCurrentTime);
+
+	TestTrue(TEXT("The handler waits while the mid-frame receive is on"), bHandled);
+	// The handler sleeps to one period after the frame start that the test set. The bound leaves room for a test thread that
+	// is descheduled on a loaded machine.
+	TestTrue(FString::Printf(TEXT("The handler sleeps out to the frame end and returns (%.4f s for a %.4f s period)"), CallTime, Period),
+		CallTime < 1.0);
+	TestTrue(FString::Printf(TEXT("The handler reports its sleep as the engine's idle time (%.4f s of a %.4f s call)"), WaitTime, CallTime),
+		WaitTime > 0.0 && WaitTime <= CallTime);
+	return true;
+}
+#endif // WITH_EDITOR
 
 #endif // WITH_DEV_AUTOMATION_TESTS

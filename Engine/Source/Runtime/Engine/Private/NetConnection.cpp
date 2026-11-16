@@ -2410,7 +2410,15 @@ void UNetConnection::PreTickDispatch()
 
 		if (bIsServer && RPCDoS.IsValid())
 		{
-			RPCDoS->PreTickDispatch(LastTickDispatchRealtime);
+			if (Driver->IsInExtraReceivePass())
+			{
+				// The driver keeps the frame's dispatch time in an extra pass
+				RPCDoS->ResumeTickDispatch(Driver->GetReceivePassRealtime());
+			}
+			else
+			{
+				RPCDoS->PreTickDispatch(LastTickDispatchRealtime);
+			}
 		}
 
 		if (FaultRecovery.IsValid() && FaultRecovery->DoesRequireTick())
@@ -2426,12 +2434,17 @@ void UNetConnection::PostTickDispatch()
 
 	if (!IsInternalAck())
 	{
+		// An extra receive pass continues the frame: the frame delay emulation and the packet analytics count frames, and a
+		// packet that arrives later in the frame can still fill a gap in the packet order cache
+		if (!(Driver && Driver->IsInExtraReceivePass()))
+		{
 #if DO_ENABLE_NET_TEST
-		ReinjectDelayedPackets();
+			ReinjectDelayedPackets();
 #endif
 
-		FlushPacketOrderCache(/*bFlushWholeCache=*/true);
-		PacketAnalytics.Tick();
+			FlushPacketOrderCache(/*bFlushWholeCache=*/true);
+			PacketAnalytics.Tick();
+		}
 
 		// Make sure to clear the AckPacketId for the next frame
 		OutFirstAckPacketId = -1;
@@ -3316,7 +3329,8 @@ void UNetConnection::UpdatePingFromAcks(const double ServerFrameTime)
 
 	// Use the driver's LastTickDispatchRealtime because it is set closer to the beginning of the frame - we don't care about the time so far of the current frame to process the packet
 	// This time needs to be a realtime value based on FPlatformTime::Seconds so that it's compatible with the packet send time.
-	const double CurrentTime = (PacketReceiveTime != 0.0 ? PacketReceiveTime : Driver->LastTickDispatchRealtime);
+	// An extra receive pass keeps the frame's dispatch time, which is earlier than the sends that the pass receives acks for
+	const double CurrentTime = (PacketReceiveTime != 0.0 ? PacketReceiveTime : Driver->GetReceivePassRealtime());
 
 	// Update ping
 

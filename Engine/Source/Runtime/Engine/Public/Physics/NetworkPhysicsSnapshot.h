@@ -141,6 +141,12 @@ namespace UE::NetworkPhysics
 		 */
 		ENGINE_API int32 SerializeInputRelayForTest(FArchive& Ar, TArray<FInputRelayRecord>& Records, TFunctionRef<bool(uint32 SlotIndex, FInputRelaySlot& OutSlot)> GetSlot
 			, bool bCompact = true);
+
+		/**
+		 * Test access: calls the frame rate wait handler of np2.Snapshot.MidFrameReceive once. Returns whether the handler
+		 * waited, and OutWaitTime gets the idle time that it reports to the engine.
+		 */
+		ENGINE_API bool RunMidFrameReceiveHandlerForTest(float MaxTickRate, double& OutWaitTime);
 	}
 #endif
 }
@@ -220,6 +226,7 @@ public:
 	void SendInputRelays();
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void OnReplicationStartedForIris(const FOnReplicationStartedParams& Params) override;
 
 private:
@@ -238,6 +245,7 @@ private:
 
 	TArray<TWeakObjectPtr<UNetworkPhysicsComponent>> PendingInputRelays;
 	FDelegateHandle PostTickDispatchHandle;
+	bool bRegisteredMidFrameReceive = false;
 
 	/** Client: the input relay layout of each slot, see GetInputRelaySlot */
 	TMap<uint32, TSharedPtr<FNetworkPhysicsInputRelayLayout>> InputRelayLayouts;

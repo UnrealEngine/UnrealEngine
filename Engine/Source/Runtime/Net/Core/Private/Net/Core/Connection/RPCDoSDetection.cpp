@@ -760,6 +760,30 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 	}
 }
 
+void FRPCDoSDetection::UpdateHitchSuspension(double TimeSeconds)
+{
+	if (HitchTimeQuotaMS > 0 && ReceivedPacketEndTime != 0.0)
+	{
+		// Timing is approximate to reduce timestamp retrieval, and packets aren't received each frame
+		if (LastPreTickDispatchTime > ReceivedPacketEndTime)
+		{
+			ReceivedPacketEndTime = LastPreTickDispatchTime;
+		}
+
+		double EstHitchTimeMS = (TimeSeconds - ReceivedPacketEndTime) * 1000.0;
+
+		if ((int32)EstHitchTimeMS >= HitchTimeQuotaMS)
+		{
+			bHitchSuspendDetection = true;
+			HitchSuspendDetectionStartTime = TimeSeconds;
+		}
+		else if (bHitchSuspendDetection && (int32)((TimeSeconds - HitchSuspendDetectionStartTime) * 1000.0) > HitchSuspendDetectionTimeMS)
+		{
+			bHitchSuspendDetection = false;
+		}
+	}
+}
+
 void FRPCDoSDetection::PreTickDispatch(double TimeSeconds)
 {
 #if RPC_DOS_DEV_STATS
@@ -772,26 +796,7 @@ void FRPCDoSDetection::PreTickDispatch(double TimeSeconds)
 	{
 		NextTimeQuotaCheck = FMath::Max(TimeSeconds + TimeQuotaCheckInterval, NextTimeQuotaCheck);
 
-		if (HitchTimeQuotaMS > 0 && ReceivedPacketEndTime != 0.0)
-		{
-			// Timing is approximate to reduce timestamp retrieval, and packets aren't received each frame
-			if (LastPreTickDispatchTime > ReceivedPacketEndTime)
-			{
-				ReceivedPacketEndTime = LastPreTickDispatchTime;
-			}
-
-			double EstHitchTimeMS = (TimeSeconds - ReceivedPacketEndTime) * 1000.0;
-
-			if ((int32)EstHitchTimeMS >= HitchTimeQuotaMS)
-			{
-				bHitchSuspendDetection = true;
-				HitchSuspendDetectionStartTime = TimeSeconds;
-			}
-			else if (bHitchSuspendDetection && (int32)((TimeSeconds - HitchSuspendDetectionStartTime) * 1000.0) > HitchSuspendDetectionTimeMS)
-			{
-				bHitchSuspendDetection = false;
-			}
-		}
+		UpdateHitchSuspension(TimeSeconds);
 
 		if (ActiveState > 0)
 		{
@@ -1045,11 +1050,15 @@ void FRPCDoSDetection::TrackBlockedRPC(FName RPCName)
 
 		UE_LOGF(LogNetCore, Log, "Blocked RPC: %ls", ToCStr(RPCName.ToString()));
 	}
+	else
+	{
+		bHasUnloggedBlockedRPCs = true;
+	}
 }
 
 void FRPCDoSDetection::FlushBlockedRPCLogs()
 {
-	if (BlockedRPCLogCounter >= GMaxBlockedRPCLogs && BlockedRPCCounts.Num() > 0)
+	if ((BlockedRPCLogCounter >= GMaxBlockedRPCLogs || bHasUnloggedBlockedRPCs) && BlockedRPCCounts.Num() > 0)
 	{
 		TStringBuilder<2048> AggregateStr;
 
@@ -1079,14 +1088,19 @@ void FRPCDoSDetection::FlushBlockedRPCLogs()
 	}
 
 	BlockedRPCLogCounter = 0;
+	bHasUnloggedBlockedRPCs = false;
 }
 
 void FRPCDoSDetection::ResetBlockedRPCTracking()
 {
+	// An extra receive pass leaves its counts for the next flush, so they are logged before the reset
+	FlushBlockedRPCLogs();
+
 	BlockedRPCCounts.Empty();
 	CachedBlockedRPCName = NAME_None;
 	CachedBlockedRPCCount = nullptr;
 	BlockedRPCLogCounter = 0;
+	bHasUnloggedBlockedRPCs = false;
 }
 
 void FRPCDoSDetection::PostTickDispatch()
@@ -1098,14 +1112,87 @@ void FRPCDoSDetection::PostTickDispatch()
 	FTickScope& TickScope = GetTickScope();
 	FRPCDoSCounters& FrameCounter = TickScope.FrameCounter;
 
-	if (FrameCounter.RPCCounter > 0)
+	// A reopened frame adds only the RPCs that arrived after ResumeTickDispatch
+	const bool bWasResumed = bResumedTickDispatch;
+	FRPCDoSCounters NewCounter = FrameCounter;
+	if (bResumedTickDispatch)
 	{
-		SecondCounter.AccumulateCounter(FrameCounter);
+		NewCounter.RPCCounter -= ResumedFrameBase.RPCCounter;
+		NewCounter.AccumRPCTime -= ResumedFrameBase.AccumRPCTime;
+#if RPC_QUOTA_DEBUG
+		NewCounter.DebugAccumRPCTime -= ResumedFrameBase.DebugAccumRPCTime;
+#endif
+		bResumedTickDispatch = false;
 	}
 
-	FlushBlockedRPCLogs();
+	if (NewCounter.RPCCounter > 0)
+	{
+		SecondCounter.AccumulateCounter(NewCounter);
+	}
+
+	LastFrameCounter = FrameCounter;
+
+	// The first pass of the frame flushed the aggregate log. The next flush logs the blocked RPCs of a reopened frame that
+	// were not logged one by one, and the next frame starts a new count of individual logs.
+	if (bWasResumed)
+	{
+		BlockedRPCLogCounter = 0;
+	}
+	else
+	{
+		LastFrameBlockedRPCLogCount = BlockedRPCLogCounter;
+		FlushBlockedRPCLogs();
+	}
 
 	TickScopePrivate.SetActive(false);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FRPCDoSDetection::EnableForTest(int32 InHitchTimeQuotaMS)
+{
+	bRPCDoSDetection = true;
+	HitchTimeQuotaMS = InHitchTimeQuotaMS;
+	HitchSuspendDetectionTimeMS = 0;
+
+	// One state without quotas, and the history that the per second rollover writes
+	DetectionSeverity.Reset();
+	DetectionSeverity.AddDefaulted();
+	ActiveState = 0;
+	CounterPerSecHistory.SetNum(1);
+}
+
+void FRPCDoSDetection::GetStateForTest(int32& OutFrameRPCs, int32& OutSecondRPCs, bool& bOutHitchSuspended) const
+{
+	// A closed frame resets its counter, so the last frame's count comes from LastFrameCounter
+	OutFrameRPCs = TickScopePrivate.IsActive() ? TickScopePrivate.FrameCounter.RPCCounter : LastFrameCounter.RPCCounter;
+	OutSecondRPCs = SecondCounter.RPCCounter;
+	bOutHitchSuspended = bHitchSuspendDetection;
+}
+#endif
+
+void FRPCDoSDetection::ResumeTickDispatch(double TimeSeconds)
+{
+#if RPC_DOS_DEV_STATS
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RPCDoS_Checks);
+#endif
+
+	TickScopePrivate.SetActive(true);
+
+	GetTickScope().FrameCounter = LastFrameCounter;
+	ResumedFrameBase = LastFrameCounter;
+	bResumedTickDispatch = true;
+
+	// The individual blocked RPC logs are limited per frame
+	BlockedRPCLogCounter = LastFrameBlockedRPCLogCount;
+
+	if (bRPCDoSDetection)
+	{
+		// A stall between the passes can queue packets, as a stall between frames can
+		UpdateHitchSuspension(TimeSeconds);
+	}
+
+	// As PreTickDispatch does, so the next hitch check measures the stall from this pass
+	LastPreTickDispatchTime = TimeSeconds;
 }
 
 void FRPCDoSDetection::NotifyClose()

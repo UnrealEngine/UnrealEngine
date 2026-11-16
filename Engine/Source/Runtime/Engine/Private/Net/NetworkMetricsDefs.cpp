@@ -32,6 +32,7 @@ const FName OutRateClientAvg("OutRateClientAvg");
 const FName OutRateClientMax("OutRateClientMax");
 const FName OutRateClientMin("OutRateClientMin");
 const FName InPacketsLost("InPacketsLost");
+const FName InPacketsDroppedDueToProcessingDeadline("InPacketsDroppedDueToProcessingDeadline");
 const FName OutPacketsLost("OutPacketsLost");
 const FName AverageJitterInMS("AverageJitterInMS");
 const FName InBunches("InBunches");

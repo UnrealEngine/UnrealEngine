@@ -3349,6 +3349,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		}
 
 		bool bMaxTickRateHandled = false;
+		double HandledWaitTime = 0.0;
 		TArray<IMaxTickRateHandlerModule*> MaxTickRateHandlerModules = IModularFeatures::Get().GetModularFeatureImplementations<IMaxTickRateHandlerModule>(IMaxTickRateHandlerModule::GetModularFeatureName());
 
 		for (IMaxTickRateHandlerModule* MaxTickRateHandler : MaxTickRateHandlerModules)
@@ -3356,6 +3357,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			if (MaxTickRateHandler->HandleMaxTickRate(MaxTickRate))
 			{
 				bMaxTickRateHandled = true;
+				HandledWaitTime = FMath::Max(MaxTickRateHandler->GetLastHandledWaitTime(), 0.0);
 				break;
 			}
 		}
@@ -3493,6 +3495,9 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		#endif
 		}
 	#endif
+
+		// A handler that waited reports its wait, because the wait above does not sleep after a handled wait
+		ActualWaitTime += HandledWaitTime;
 
 		SET_FLOAT_STAT(STAT_GameTickWantedWaitTime, WantedWaitTime * 1000.f);
 		double AdditionalWaitTime = ActualWaitTime - static_cast<double>(WantedWaitTime);

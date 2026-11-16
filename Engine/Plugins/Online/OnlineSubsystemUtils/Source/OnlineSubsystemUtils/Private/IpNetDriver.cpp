@@ -17,6 +17,8 @@ Notes:
 #include "IpConnection.h"
 
 #include "Net/Core/Misc/PacketAudit.h"
+#include "Net/NetworkMetricsDatabase.h"
+#include "Net/NetworkMetricsDefs.h"
 #include "Misc/ScopeExit.h"
 
 #include "Sockets.h"
@@ -304,10 +306,18 @@ private:
 		, bCheckReceiveTime(bInCheckReceiveTime)
 		, CheckReceiveTimePacketCount(bInCheckReceiveTime ? InDriver->NbPacketsBetweenReceiveTimeTest : 0)
 		, NumIterationUntilTimeTest(CheckReceiveTimePacketCount)
-		, BailOutTime(InStartReceiveTime + InDriver->MaxSecondsInReceive)
+		// An extra receive pass continues the frame, so its receive loop gets only the rest of the frame's MaxSecondsInReceive
+		, BailOutTime(InStartReceiveTime + InDriver->MaxSecondsInReceive - (InDriver->IsInExtraReceivePass() ? InDriver->FrameReceiveLoopSeconds : 0.0))
 		, bSlowFrameChecks(UIpNetDriver::OnNetworkProcessingCausingSlowFrame.IsBound())
 		, AlarmTime(InStartReceiveTime + GIpNetDriverMaxDesiredTimeSliceBeforeAlarmSecs)
 	{
+		// The first time check comes only after a packet interval, so a pass without receive time left reads nothing
+		if (bCheckReceiveTime && InStartReceiveTime > BailOutTime)
+		{
+			bBreak = true;
+			return;
+		}
+
 		if (!bUseRecvMulti && SocketSubsystem != nullptr)
 		{
 			CurrentPacket.Address = SocketSubsystem->CreateInternetAddr();
@@ -1100,6 +1110,14 @@ bool UIpNetDriver::InitListen( FNetworkNotify* InNotify, FURL& LocalURL, bool bR
 	return true;
 }
 
+bool UIpNetDriver::CanStartExtraReceivePass() const
+{
+	// Without the extra pass, the packets of a peer that used up its processing time wait in the socket for the next frame.
+	// A pass without receive time left reads nothing, but its dispatch would still move the per-frame tracking forward.
+	const bool bReceiveTimeUsedUp = MaxSecondsInReceive > 0.0 && NbPacketsBetweenReceiveTimeTest > 0 && FrameReceiveLoopSeconds >= MaxSecondsInReceive;
+	return Super::CanStartExtraReceivePass() && !bPeerReachedProcessingDeadlineThisFrame && !bReceiveTimeUsedUp;
+}
+
 bool UIpNetDriver::ShouldDeferAtProcessingDeadline() const
 {
 	// Server always drops rather than deferring to avoid one client blocking input from others.
@@ -1152,7 +1170,17 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	FScopedLevelCollectionContextSwitch LCSwitch(FoundCollectionIndex, World);
 
 
-	DDoS.PreFrameReceive(DeltaTime);
+	// An extra receive pass continues the frame, so the frame's packet limits cover both passes
+	const bool bIsExtraReceivePass = IsInExtraReceivePass();
+	if (bIsExtraReceivePass)
+	{
+		DDoS.PreExtraFrameReceive();
+	}
+	else
+	{
+		DDoS.PreFrameReceive(DeltaTime);
+		bPeerReachedProcessingDeadlineThisFrame = false;
+	}
 
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0;
@@ -1163,7 +1191,8 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	const bool bTrackProcessingTime =
 		MaxPerPeerProcessingTime != FTimespan::MaxValue() &&
 		(!IsServer() || CVarNetIpNetDriverEnableProcessingDeadlineOnServer.GetValueOnAnyThread());
-	if (bTrackProcessingTime)
+	// An extra receive pass continues the frame, so each peer's processing time budget covers both passes
+	if (bTrackProcessingTime && !bIsExtraReceivePass)
 	{
 		const int32 MaxExpectedAddresses = FMath::Max<int32>(1, ClientConnections.Num());
 		// Keep the map's allocation across ticks (Reset preserves capacity) to avoid per-tick
@@ -1182,10 +1211,17 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 			PacketProcessingDurations.Reserve(MaxExpectedAddresses);
 		}
 	}
+	else if (!bIsExtraReceivePass)
+	{
+		// The tracking can turn on before an extra pass, which then must not see the durations of an earlier frame
+		PacketProcessingDurations.Reset();
+	}
 	uint32 PacketsDroppedDueToDeadline = 0;
 	uint32 PacketsConsideredForDeadline = 0;
 	bool bDeferredThisTick = false;
 
+	// An extra receive pass keeps the frame's dispatch time, so the frame's overrun state carries on
+	if (!bIsExtraReceivePass)
 	{
 		// Wall time since the last dispatch, not DeltaTime, which carries time dilation and the fixed-timestep clamp. An overrun exceeds both the
 		// hitch threshold and twice this process's typical frame, so a host that simply runs slowly does not report every frame; what the frame
@@ -1212,6 +1248,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	}
 
 	// Process all incoming packets
+	const double ReceiveLoopStart = FPlatformTime::Seconds();
 	for (FPacketIterator It(this); It; ++It)
 	{
 		FReceivedPacketView ReceivedPacket;
@@ -1479,6 +1516,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 						Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
 						const FTimespan ThisPacketProcessingTime = FTimespan::FromSeconds(FPlatformTime::Seconds() - PacketProcessingStartTimeSeconds);
 						*PerPeerProcessingTime += ThisPacketProcessingTime;
+						bPeerReachedProcessingDeadlineThisFrame |= *PerPeerProcessingTime >= MaxPerPeerProcessingTime;
 					}
 				}
 				else /* !bTrackProcessingTime */
@@ -1488,11 +1526,16 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 			}
 		}
 	}
+	FrameReceiveLoopSeconds = (bIsExtraReceivePass ? FrameReceiveLoopSeconds : 0.0) + (FPlatformTime::Seconds() - ReceiveLoopStart);
 
 	if (bTrackProcessingTime)
 	{
 		TotalPacketsDroppedDueToDeadline += PacketsDroppedDueToDeadline;
 		TotalPacketsConsideredForDeadline += PacketsConsideredForDeadline;
+		if (PacketsDroppedDueToDeadline > 0)
+		{
+			GetMetrics()->IncrementInt(UE::Net::Metric::InPacketsDroppedDueToProcessingDeadline, PacketsDroppedDueToDeadline);
+		}
 
 		// Rate-limited so the drops are visible at default verbosity; per-packet detail stays VeryVerbose above.
 		constexpr double DeadlineDropLogIntervalSeconds = 10.0;
@@ -1521,7 +1564,14 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 		TickNewIPTracking(DeltaTime);
 	}
 
-	DDoS.PostFrameReceive();
+	if (bIsExtraReceivePass)
+	{
+		DDoS.PostExtraFrameReceive();
+	}
+	else
+	{
+		DDoS.PostFrameReceive();
+	}
 }
 
 FSocket* UIpNetDriver::GetSocket()

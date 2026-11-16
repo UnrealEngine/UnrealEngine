@@ -13,6 +13,7 @@
 #include "EngineStats.h"
 #include "GameFramework/GameModeBase.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/MemStack.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Net/Core/PropertyConditions/RepChangedPropertyTracker.h"
 #include "UObject/UObjectIterator.h"
@@ -1699,6 +1700,11 @@ void UNetDriver::PostTickFlush()
 	}
 
 	// All ticks are finished, look if a destruction request was queued
+	DestroyIfPendingDestruction();
+}
+
+void UNetDriver::DestroyIfPendingDestruction()
+{
 	if (bPendingDestruction)
 	{
 		check(IsInTick() == false);
@@ -1882,6 +1888,9 @@ void UNetDriver::SetupNetworkMetrics()
 
 	// The total number of connections that were closed because of a reliable buffer overflow since the driver was started.
 	GetMetrics()->CreateInt(UE::Net::Metric::ClosedConnectionsDueToReliableBufferOverflow, 0);
+
+	// The total number of incoming packets dropped because their sender used up its processing time in the frame, since the driver was started.
+	GetMetrics()->CreateInt(UE::Net::Metric::InPacketsDroppedDueToProcessingDeadline, 0);
 
 	// The number of incoming packets per second across all connections.
 	GetMetrics()->CreateInt(UE::Net::Metric::InPackets, 0);
@@ -2418,6 +2427,57 @@ void UNetDriver::InternalTickDispatch(float DeltaSeconds)
 	}
 }
 
+void UNetDriver::TickDispatchOutsideWorldTick()
+{
+	UWorld* const PassWorld = World;
+	// The pass continues the frame of the world's dispatch, so it depends on the order of a complete world tick
+	if (!ensureMsgf(!(PassWorld && PassWorld->bInTick), TEXT("TickDispatchOutsideWorldTick was called inside a tick of world %s"), *PassWorld->GetName()))
+	{
+		return;
+	}
+	// Only a server relays the received input in the extra pass
+	if (!ensureMsgf(IsServer(), TEXT("TickDispatchOutsideWorldTick was called on client net driver %s"), *GetName()))
+	{
+		return;
+	}
+
+	{
+		TGuardValue<bool> GuardExtraReceivePass(bInExtraReceivePass, true);
+		if (!CanStartExtraReceivePass())
+		{
+			return;
+		}
+		// NetworkIncoming in UWorld::Tick does not include this pass
+		CSV_SCOPED_TIMING_STAT(Networking, ExtraReceivePass);
+		ExtraReceivePassRealtime = FPlatformTime::Seconds();
+		// As UWorld::Tick does around its receive pass, because a received RPC can allocate from the stack, which needs a mark
+		FMemMark Mark(FMemStack::Get());
+		// As UWorld::Tick does before its receive pass, so that a received RPC does not inherit the runaway count of the frame
+		GInitRunaway();
+		// As UWorld::Tick does around its receive pass, so that a level unload that a received RPC requests waits for the
+		// end of a world tick
+		if (PassWorld)
+		{
+			PassWorld->bInTick = true;
+		}
+		// A zero delta time keeps the time based accounting of TickDispatch at once per frame
+		InternalTickDispatch(0.0f);
+		PostTickDispatch();
+		if (PassWorld)
+		{
+			PassWorld->bInTick = false;
+		}
+	}
+
+	// The world's PostTickFlush of this frame already ran, so a destruction that a received RPC queued happens here
+	DestroyIfPendingDestruction();
+}
+
+bool UNetDriver::CanStartExtraReceivePass() const
+{
+	return DDoS.CanStartExtraFrameReceive();
+}
+
 void UNetDriver::InternalTickFlush(float DeltaSeconds)
 {
 	TGuardValue<bool> GuardInNetTick(bInTick, true);
@@ -2732,6 +2792,8 @@ void UNetDriver::TickDispatch( float DeltaTime )
 	SendCycles=0;
 
 	// Manage realtime values
+	// An extra receive pass keeps the frame's values, so a hitch before it stays detected
+	if (!bInExtraReceivePass)
 	{
 		const double CurrentRealtime = FPlatformTime::Seconds();
 		const float DeltaRealtime = CurrentRealtime - LastTickDispatchRealtime;
@@ -2748,12 +2810,21 @@ void UNetDriver::TickDispatch( float DeltaTime )
 	// Get new time.
 	ElapsedTime += DeltaTime;
 
-	IncomingBunchProcessingElapsedFrameTimeMS = 0.0f;
+	// An extra receive pass continues the frame, so the per-frame budget and metrics cover both passes
+	if (!bInExtraReceivePass)
+	{
+		IncomingBunchProcessingElapsedFrameTimeMS = 0.0f;
+	}
 
 	// Checks for standby cheats if enabled	
 	UpdateStandbyCheatStatus();
 
-	ResetNetworkMetrics();
+	// The metrics that this resets are reported only in TickFlush, which the extra pass does not run. A value that the extra pass
+	// records is reset here before the next TickFlush, so these metrics do not include the extra pass.
+	if (!bInExtraReceivePass)
+	{
+		ResetNetworkMetrics();
+	}
 
 	if (ServerConnection == nullptr)
 	{

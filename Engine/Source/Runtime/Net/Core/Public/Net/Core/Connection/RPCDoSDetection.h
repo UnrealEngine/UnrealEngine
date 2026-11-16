@@ -472,6 +472,14 @@ public:
 	NETCORE_API void PreTickDispatch(double TimeSeconds);
 
 	/**
+	 * Called instead of PreTickDispatch before an extra packet-loop TickDispatch in the same frame. Reopens the frame that
+	 * the last PostTickDispatch closed, so the per-frame quotas count the RPCs of both passes.
+	 *
+	 * @param TimeSeconds	The current time, for the hitch check
+	 */
+	NETCORE_API void ResumeTickDispatch(double TimeSeconds);
+
+	/**
 	 * Called prior to the current NetConnection receiving a packet.
 	 *
 	 * @param TimeSeconds	Cached/approximate timestamp, to save grabbing a new timestamp
@@ -701,6 +709,14 @@ public:
 	{
 		return bRPCDoSDetection;
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Test access: turns the detection on without config, with no quotas and the given hitch time */
+	NETCORE_API void EnableForTest(int32 InHitchTimeQuotaMS);
+
+	/** Test access: the RPC count of the current or last frame, the RPC count of the current second, and the hitch suspension */
+	NETCORE_API void GetStateForTest(int32& OutFrameRPCs, int32& OutSecondRPCs, bool& bOutHitchSuspended) const;
+#endif
 
 	/**
 	 * Overrides the current AddressFunc
@@ -1185,6 +1201,15 @@ private:
 	/** Per-second RPC counting (approximate - may cover more than one second, in the case of expensive/long-running RPCs) */
 	FRPCDoSCounters SecondCounter;
 
+	/** The frame counter that the last PostTickDispatch closed, which ResumeTickDispatch reopens */
+	FRPCDoSCounters LastFrameCounter;
+
+	/** The part of the reopened frame counter that SecondCounter already holds, valid while bResumedTickDispatch */
+	FRPCDoSCounters ResumedFrameBase;
+
+	/** Whether ResumeTickDispatch reopened the current frame */
+	bool bResumedTickDispatch = false;
+
 	/** Timestamp for the last time per-second quota counting began */
 	double LastPerSecQuotaBegin										= 0.0;
 
@@ -1272,5 +1297,14 @@ private:
 
 	/** Number of individual blocked RPC log messages emitted this tick */
 	int32 BlockedRPCLogCounter										= 0;
+
+	/** BlockedRPCLogCounter at the last PostTickDispatch, which ResumeTickDispatch restores */
+	int32 LastFrameBlockedRPCLogCount								= 0;
+
+	/** A blocked RPC was not logged one by one since the last flush, so the next flush logs the aggregate */
+	bool bHasUnloggedBlockedRPCs									= false;
+
+	/** Suspends the detection when the time since the last received packet suggests a hitch, which queues packets */
+	void UpdateHitchSuspension(double TimeSeconds);
 };
 

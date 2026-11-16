@@ -1181,6 +1181,15 @@ public:
 	/** True only inside one of the NetDriver's tick function. */
 	bool IsInTick() const { return bInTick; }
 
+	/**
+	 * True only inside TickDispatchOutsideWorldTick. The pass continues the frame of the world's dispatch, so per-frame
+	 * limits and per-frame resets apply once to both passes.
+	 */
+	bool IsInExtraReceivePass() const { return bInExtraReceivePass; }
+
+	/** The time that the current receive pass started: the start of an extra receive pass, else LastTickDispatchRealtime */
+	double GetReceivePassRealtime() const { return bInExtraReceivePass ? ExtraReceivePassRealtime : LastTickDispatchRealtime; }
+
 	/** Is a destruction request queued to be executed later. */
 	bool GetPendingDestruction() const { return bPendingDestruction; }
 
@@ -1253,6 +1262,15 @@ private:
 	/** Whether or not the NetDriver is ticking */
 	bool bInTick;
 
+	/** See IsInExtraReceivePass */
+	bool bInExtraReceivePass = false;
+
+	/** See GetReceivePassRealtime */
+	double ExtraReceivePassRealtime = 0.0;
+
+	/** Destroys the driver when a destruction request was queued while it ticked */
+	void DestroyIfPendingDestruction();
+
 	uint8 bPendingDestruction : 1;
 
 #if DO_ENABLE_NET_TEST
@@ -1266,6 +1284,12 @@ private:
 	uint8 bHasReplayConnection : 1;
 
 protected:
+	/**
+	 * Whether TickDispatchOutsideWorldTick can run its receive pass. False when a per-frame receive limit of the world's dispatch,
+	 * such as a DDoS detection limit, was reached. Packets that the pass would read then stay queued for the next frame.
+	 */
+	ENGINE_API virtual bool CanStartExtraReceivePass() const;
+
 	uint8 bMaySendProperties : 1;
 
 	uint8 bSkipServerReplicateActors : 1;
@@ -1789,6 +1813,16 @@ public:
 
 	/** PostTickDispatch actions */
 	ENGINE_API virtual void PostTickDispatch();
+
+	/**
+	 * Reads and processes the received packets outside the world's dispatch, as an extra receive pass in the frame.
+	 * Like the world's dispatch, it sets the in-tick state, so a net driver destruction or a travel that a received RPC starts is deferred.
+	 * The pass continues the frame of the world's dispatch, see IsInExtraReceivePass. The world's post-dispatch callbacks do not run.
+	 * The pass does not run when a per-frame receive limit was reached, see CanStartExtraReceivePass. A destruction that a
+	 * received RPC requests happens at the end of the pass, because the world's PostTickFlush of the frame already ran.
+	 * Call this only on a server, and not inside a tick of the net driver's world. Otherwise the call ensures and does nothing.
+	 */
+	ENGINE_API void TickDispatchOutsideWorldTick();
 
 	/** Iris: writes the queued out-of-band attachments, such as RPCs with the SendImmediate policy, and flushes the connections */
 	ENGINE_API void PostDispatchSendUpdate();

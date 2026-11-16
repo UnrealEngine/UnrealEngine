@@ -212,6 +212,12 @@ protected:
 	UE_API virtual FUniqueSocket CreateAndBindSocket(TSharedRef<FInternetAddr> BindAddr, int32 Port, bool bReuseAddressAndPort, int32 DesiredRecvSize, int32 DesiredSendSize, FString& Error);
 	//~ End UIpNetDriver Interface.
 
+	/**
+	 * False also when a peer used up its processing time in the frame, or when the frame's receive loops used up MaxSecondsInReceive.
+	 * Packets that the pass would read stay in the socket until the next frame.
+	 */
+	UE_API virtual bool CanStartExtraReceivePass() const override;
+
 	/** Called by NetDriver subclasses, to specify whether or not they support recreating the active socket */
 	void SetSupportsRecreateSocket(bool bInSupportsRecreateSocket)
 	{
@@ -502,6 +508,12 @@ private:
 	 * Class-level member to avoid one memory allocation per tick. Must be emptied explicitly before each (re)use.
 	 */
 	TMap<TSharedRef<const FInternetAddr>, FTimespan, FDefaultSetAllocator, FInternetAddrConstKeyMapFuncs<FTimespan>> PacketProcessingDurations;
+
+	/** The time that the receive loops of the frame used, which an extra receive pass subtracts from MaxSecondsInReceive */
+	double FrameReceiveLoopSeconds = 0.0;
+
+	/** True when a peer used up its processing time in the frame, so that an extra receive pass would drop its packets */
+	bool bPeerReachedProcessingDeadlineThisFrame = false;
 };
 
 #undef UE_API

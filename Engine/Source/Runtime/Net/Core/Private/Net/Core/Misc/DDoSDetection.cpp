@@ -293,32 +293,7 @@ void FDDoSDetection::PreFrameReceive(float DeltaTime)
 
 		DetectionSeverity[ActiveState].ApplyAdjustedState(*this, FMath::Max(0.25f, FrameAdjustment));
 
-		if (((StartFrameRecvTimestamp - LastPerSecQuotaBegin) - 1.0) > 0.0)
-		{
-			UE_CLOGF(DroppedPacketCounter > 0, LogNetCore, Warning,
-				"DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, "
-				"DetectionSeverity: %ls).",
-				DroppedPacketCounter, (int32)bHitFrameNonConnLimit, (int32)bHitFrameNetConnLimit,
-				*DetectionSeverity[ActiveState].SeverityCategory);
-
-
-			// Record the last quota
-			check(CounterPerSecHistory.Num() > 0);
-
-			LastCounterPerSecHistoryIdx++;
-			LastCounterPerSecHistoryIdx = (LastCounterPerSecHistoryIdx >= CounterPerSecHistory.Num()) ? 0 : LastCounterPerSecHistoryIdx;
-
-			CounterPerSecHistory[LastCounterPerSecHistoryIdx] = *this;
-
-
-			LastPerSecQuotaBegin = StartFrameRecvTimestamp;
-			NonConnPacketCounter = 0;
-			NetConnPacketCounter = 0;
-			BadPacketCounter = 0;
-			ErrorPacketCounter = 0;
-			DroppedPacketCounter = 0;
-			WorstFrameReceiveTimeMS = 0;
-		}
+		RollOverPerSecQuota(StartFrameRecvTimestamp);
 
 		StartFramePacketCount = NonConnPacketCounter;
 
@@ -339,12 +314,112 @@ void FDDoSDetection::PostFrameReceive()
 	if (bDDoSDetection)
 	{
 		// Some packet counters require an end-frame check for DDoS detection
-		CheckNonConnQuotasAndLimits();
+		bLastPassHitNonConnLimit = CheckNonConnQuotasAndLimits();
 
 
 		EndFrameRecvTimestamp = FPlatformTime::Seconds();
+		LastPassEndTimestamp = EndFrameRecvTimestamp;
 
 		int32 FrameReceiveTimeMS = (int32)((EndFrameRecvTimestamp - StartFrameRecvTimestamp) * 1000.0);
+
+		WorstFrameReceiveTimeMS = FMath::Max(FrameReceiveTimeMS, WorstFrameReceiveTimeMS);
+	}
+}
+
+void FDDoSDetection::RollOverPerSecQuota(double CurTime)
+{
+	if (((CurTime - LastPerSecQuotaBegin) - 1.0) > 0.0)
+	{
+		UE_CLOGF(DroppedPacketCounter > 0, LogNetCore, Warning,
+			"DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, "
+			"DetectionSeverity: %ls).",
+			DroppedPacketCounter, (int32)bHitFrameNonConnLimit, (int32)bHitFrameNetConnLimit,
+			*DetectionSeverity[ActiveState].SeverityCategory);
+
+
+		// Record the last quota
+		check(CounterPerSecHistory.Num() > 0);
+
+		LastCounterPerSecHistoryIdx++;
+		LastCounterPerSecHistoryIdx = (LastCounterPerSecHistoryIdx >= CounterPerSecHistory.Num()) ? 0 : LastCounterPerSecHistoryIdx;
+
+		CounterPerSecHistory[LastCounterPerSecHistoryIdx] = *this;
+
+
+		LastPerSecQuotaBegin = CurTime;
+		NonConnPacketCounter = 0;
+		NetConnPacketCounter = 0;
+		BadPacketCounter = 0;
+		ErrorPacketCounter = 0;
+		DroppedPacketCounter = 0;
+		WorstFrameReceiveTimeMS = 0;
+	}
+}
+
+bool FDDoSDetection::CanStartExtraFrameReceive() const
+{
+	if (!bDDoSDetection || LastPassEndTimestamp == 0.0)
+	{
+		return true;
+	}
+
+	// The pass has a fixed cost and adds no packet budget, so an escalated severity leaves the packets for the next frame
+	if (ActiveState > 0)
+	{
+		return false;
+	}
+
+	// A pass at the frame's limits reads the packets and drops them. In the socket, they get the next frame's budget.
+	// The pass only shortens the wait for packets, so any limit skips it, for connected packets too. The previous pass can
+	// reach the limits after its last periodic check.
+	const int32 FrameReceiveTimeMS = (int32)((LastPassEndTimestamp - StartFrameRecvTimestamp) * 1000.0);
+	const bool bAtNetConnTimeLimit = NetConnPacketTimeLimitMSPerFrame > 0 && FrameReceiveTimeMS > NetConnPacketTimeLimitMSPerFrame;
+	const bool bAtNonConnTimeLimit = PacketTimeLimitMSPerFrame > 0 && FrameReceiveTimeMS > PacketTimeLimitMSPerFrame;
+	return !(bHitFrameNonConnLimit || bLastPassHitNonConnLimit || bHitFrameNetConnLimit || bAtNetConnTimeLimit || bAtNonConnTimeLimit);
+}
+
+void FDDoSDetection::PreExtraFrameReceive()
+{
+	if (bDDoSDetection)
+	{
+		const double CurTime = FPlatformTime::Seconds();
+
+		// Without an earlier pass there is no frame to continue, so the pass starts a frame as the world's receive does
+		if (LastPassEndTimestamp == 0.0)
+		{
+			PreFrameReceive(static_cast<float>(ExpectedFrameTime));
+			return;
+		}
+
+		// The time quotas measure receive time from StartFrameRecvTimestamp, so the time between the passes is left out
+		StartFrameRecvTimestamp += CurTime - LastPassEndTimestamp;
+
+		// The per second counters can start a new window between the passes, but the frame's packet count continues
+		const int32 FramePacketCount = NonConnPacketCounter - StartFramePacketCount;
+		RollOverPerSecQuota(CurTime);
+		StartFramePacketCount = NonConnPacketCounter - FramePacketCount;
+
+		// The previous pass can reach the frame's limits after its last periodic check, which then block this pass too
+		bHitFrameNonConnLimit = bHitFrameNonConnLimit || bLastPassHitNonConnLimit;
+		bHitFrameNetConnLimit = bHitFrameNetConnLimit || CheckNetConnLimits();
+	}
+}
+
+void FDDoSDetection::PostExtraFrameReceive()
+{
+	if (bDDoSDetection)
+	{
+		bLastPassHitNonConnLimit = CheckNonConnQuotasAndLimits();
+
+		// EndFrameRecvTimestamp stays at the end of the frame's first pass, because a game thread stall between the passes
+		// is a hitch outside the receive. Without an earlier pass, the hitch detection measures from this pass.
+		LastPassEndTimestamp = FPlatformTime::Seconds();
+		if (EndFrameRecvTimestamp == 0.0)
+		{
+			EndFrameRecvTimestamp = LastPassEndTimestamp;
+		}
+
+		const int32 FrameReceiveTimeMS = (int32)((LastPassEndTimestamp - StartFrameRecvTimestamp) * 1000.0);
 
 		WorstFrameReceiveTimeMS = FMath::Max(FrameReceiveTimeMS, WorstFrameReceiveTimeMS);
 	}
