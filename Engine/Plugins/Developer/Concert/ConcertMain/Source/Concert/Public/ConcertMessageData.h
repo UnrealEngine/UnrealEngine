@@ -260,7 +260,7 @@ struct FConcertSessionChallengeData
 	UPROPERTY(Meta = (IgnoreForMemberInitializationTest))
 	FGuid ChallengeKey;
 
-	UPROPERTY()
+	UPROPERTY(Meta = (IgnoreForMemberInitializationTest))
 	int64 CreationTimeInTicks;
 };
 
