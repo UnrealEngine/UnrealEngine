@@ -455,6 +455,10 @@ bool FDefaultGameMoviePlayer::PlayMovie()
 				{
 					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but the active movie streamer does not support it; playing normally instead. A streamer that hand-pumps engine systems in place of a blocked game thread cannot run while the game thread is ticking.");
 				}
+				else if (ActiveMovieStreamer.IsValid() && !ActiveMovieStreamer->BeginDetachedHold())
+				{
+					UE_LOGF(LogMoviePlayer, Warning, "Detached hold requested but the active movie streamer refused it, so the movie plays normally instead.");
+				}
 				else
 				{
 					bDetachedHoldActive = true;

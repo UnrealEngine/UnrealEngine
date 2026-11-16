@@ -248,6 +248,20 @@ public:
 		return RenderMode;
 	}
 
+	/**
+	 * Stops or resumes the media clock ticking this texture every frame. While stopped, the caller ticks it with
+	 * TickResource instead, for example from a movie that keeps presenting while the game thread is busy. Game thread only.
+	 */
+	MEDIAASSETS_API void SetTickedByMediaClock(bool bTicked);
+
+	/**
+	 * Tick the texture resource. The media clock does this every frame unless SetTickedByMediaClock(false) stopped it.
+	 * Only call it while stopped, and from one thread at a time.
+	 *
+	 * @param Timecode The current timecode.
+	 */
+	MEDIAASSETS_API void TickResource(FTimespan Timecode);
+
 public:
 
 	//~ UTexture interface.
@@ -280,13 +294,6 @@ public:
 #endif
 
 protected:
-
-	/**
-	 * Tick the texture resource.
-	 *
-	 * @param Timecode The current timecode.
-	 */
-	MEDIAASSETS_API void TickResource(FTimespan Timecode);
 
 	/**
 	 * Update the video sample queue, if necessary.

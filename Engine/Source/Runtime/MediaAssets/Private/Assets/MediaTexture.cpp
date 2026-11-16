@@ -360,6 +360,38 @@ void UMediaTexture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 /* UMediaTexture implementation
  *****************************************************************************/
 
+void UMediaTexture::SetTickedByMediaClock(bool bTicked)
+{
+	check(IsInGameThread());
+
+	IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media");
+
+	if (MediaModule == nullptr)
+	{
+		return;
+	}
+
+	if (!ClockSink.IsValid())
+	{
+		if (bTicked)
+		{
+			return; // CreateResource adds the sink
+		}
+
+		// Created without being added, so a resource created while stopped does not start the clock ticking it either.
+		ClockSink = MakeShared<FMediaTextureClockSink, ESPMode::ThreadSafe>(*this);
+	}
+
+	if (bTicked)
+	{
+		MediaModule->GetClock().AddSink(ClockSink.ToSharedRef());
+	}
+	else
+	{
+		MediaModule->GetClock().RemoveSink(ClockSink.ToSharedRef());
+	}
+}
+
 void UMediaTexture::TickResource(FTimespan Timecode)
 {
 	using namespace UE::MediaTexture::Private;
@@ -376,7 +408,8 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	
 #if WITH_EDITOR
 	// Detect texture dimension changes
-	if (LastDimensions != Dimensions)
+	// Materials are only recached on the game thread, so a tick from another thread leaves it for the next one there.
+	if (LastDimensions != Dimensions && IsInGameThread())
 	{
 		FObjectCacheContextScope ObjectCache;
 		for (UMaterialInterface* MaterialInterface : ObjectCache.GetContext().GetMaterialsAffectedByTexture(this))

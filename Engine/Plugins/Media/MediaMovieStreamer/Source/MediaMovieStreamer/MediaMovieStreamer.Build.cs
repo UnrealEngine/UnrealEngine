@@ -22,6 +22,7 @@ public class MediaMovieStreamer : ModuleRules
 				"Engine",
 				"Media",
 				"MediaAssets",
+				"MediaUtils",
 				"MoviePlayer",
 				"RenderCore",
 				"RHI",

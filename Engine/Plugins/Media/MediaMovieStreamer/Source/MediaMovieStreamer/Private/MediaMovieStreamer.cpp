@@ -2,11 +2,14 @@
 
 #include "MediaMovieStreamer.h"
 
+#include "HAL/PlatformTime.h"
 #include "IMediaModule.h"
 #include "MediaMovieAssets.h"
 #include "MediaMovieStreamerModule.h"
 #include "MediaMovieTimeSource.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerFacade.h"
+#include "MediaPlaylist.h"
 #include "MediaSoundComponent.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -118,6 +121,68 @@ bool FMediaMovieStreamer::Init(const TArray<FString>& InMoviePaths, TEnumAsByte<
 	return true;
 }
 
+bool FMediaMovieStreamer::BeginDetachedHold()
+{
+	check(IsInGameThread());
+
+	// A playlist that opens its next item when one ends, or a sound component that ticks itself, would still update this media from the game thread.
+	UMediaPlaylist* Playlist = MediaPlayer.IsValid() ? MediaPlayer->GetPlaylist() : nullptr;
+	const UMediaSoundComponent* SoundComponent = MediaSoundComponent.Get();
+
+	const TCHAR* RefusalReason = nullptr;
+	if (!bIsMediaControlledExternally)
+	{
+		RefusalReason = TEXT("the media is not controlled externally");
+	}
+	else if (!MediaPlayer.IsValid())
+	{
+		RefusalReason = TEXT("there is no media player");
+	}
+	else if (!MediaTexture.IsValid())
+	{
+		RefusalReason = TEXT("there is no media texture");
+	}
+	else if (Playlist != nullptr && Playlist->Num() > 1)
+	{
+		RefusalReason = TEXT("the media player has a playlist of more than one item");
+	}
+	else if (SoundComponent != nullptr && SoundComponent->IsRegistered() && SoundComponent->IsComponentTickEnabled())
+	{
+		RefusalReason = TEXT("the media sound component ticks itself");
+	}
+
+	if (RefusalReason != nullptr)
+	{
+		UE_LOGF(LogMediaMovieStreamer, Warning, "Refusing a detached hold because %ls.", RefusalReason);
+		return false;
+	}
+
+	// The engine loop keeps running during the hold, so the time source Init swapped in for a blocked one goes back.
+	IMediaModule* MediaModule = GetMediaModule();
+	if ((MediaModule != nullptr) && (PreviousTimeSource != nullptr))
+	{
+		MediaModule->SetTimeSource(PreviousTimeSource);
+		PreviousTimeSource.Reset();
+	}
+
+	// From here to Cleanup only the movie's thread updates this media, so the game thread can keep running the engine loop.
+	bIsHoldingMedia = true;
+	HeldPlayer.Reset(MediaPlayer.Get());
+	HeldTexture.Reset(MediaTexture.Get());
+	HeldSoundComponent.Reset(MediaSoundComponent.Get());
+	HeldPlayerFacade = HeldPlayer->GetPlayerFacade();
+	HeldTimecode = FTimespan::MinValue();
+	HeldPlayer->UnregisterWithMediaModule();
+	HeldTexture->SetTickedByMediaClock(false);
+
+	if (HeldSoundComponent)
+	{
+		HeldSoundComponent->RemoveClockSink();
+	}
+
+	return true;
+}
+
 void FMediaMovieStreamer::PreviousViewportInterface(const TSharedPtr<ISlateViewport>& PreviousViewportInterface)
 {
 	// Use the size of the previous viewport as our default,
@@ -200,6 +265,33 @@ bool FMediaMovieStreamer::IsLastMovieInPlaylist()
 
 void FMediaMovieStreamer::Cleanup()
 {
+	if (bIsHoldingMedia)
+	{
+		// The movie's thread is done with the media, so the engine loop updates it again.
+		bIsHoldingMedia = false;
+		HeldPlayerFacade.Reset();
+
+		if (HeldPlayer)
+		{
+			HeldPlayer->RegisterWithMediaModule();
+		}
+
+		if (HeldTexture)
+		{
+			HeldTexture->SetTickedByMediaClock(true);
+		}
+
+		// BeginDetachedHold only held a sound component that doesn't tick itself, so its clock sink is what updated it before.
+		if (HeldSoundComponent)
+		{
+			HeldSoundComponent->AddClockSink();
+		}
+
+		HeldPlayer.Reset();
+		HeldTexture.Reset();
+		HeldSoundComponent.Reset();
+	}
+
 	// Do we control the media?
 	if (bIsMediaControlledExternally == false && !IsEngineExitRequested())
 	{
@@ -253,12 +345,26 @@ FMediaMovieStreamer::FOnCurrentMovieClipFinished& FMediaMovieStreamer::OnCurrent
 
 void FMediaMovieStreamer::TickPreEngine()
 {
-	IMediaModule* MediaModule = GetMediaModule();
-	if (MediaModule != nullptr)
+	// During a detached hold this updates only the held media, in the order IMediaModule ticks its clock. The engine loop
+	// updates the rest of the media framework and the external tick listeners itself, so they are skipped here. While the
+	// game thread is blocked during the hold, such as inside a map load, nothing updates them until it returns.
+	if (bIsHoldingMedia)
+	{
+		const FTimespan Timecode = FTimespan::FromSeconds(FPlatformTime::Seconds());
+		HeldDeltaTime = (HeldTimecode == FTimespan::MinValue()) ? FTimespan::Zero() : Timecode - HeldTimecode;
+		HeldTimecode = Timecode;
+		HeldPlayerFacade->TickInput(HeldDeltaTime, HeldTimecode);
+
+		if (HeldSoundComponent)
+		{
+			HeldSoundComponent->UpdatePlayer();
+		}
+	}
+	else if (IMediaModule* MediaModule = GetMediaModule())
 	{
 		MediaModule->TickPreEngine();
 	}
-	if (MovieStreamerPreEngineTick.IsBound())
+	if (!bIsHoldingMedia && MovieStreamerPreEngineTick.IsBound())
 	{
 		MovieStreamerPreEngineTick.Broadcast();
 	}
@@ -266,12 +372,20 @@ void FMediaMovieStreamer::TickPreEngine()
 
 void FMediaMovieStreamer::TickPostEngine()
 {
-	IMediaModule* MediaModule = GetMediaModule();
-	if (MediaModule != nullptr)
+	if (bIsHoldingMedia)
+	{
+		HeldPlayerFacade->TickFetch(HeldDeltaTime, HeldTimecode);
+
+		if (HeldTexture)
+		{
+			HeldTexture->TickResource(HeldTimecode);
+		}
+	}
+	else if (IMediaModule* MediaModule = GetMediaModule())
 	{
 		MediaModule->TickPostEngine();
 	}
-	if (MovieStreamerPostEngineTick.IsBound())
+	if (!bIsHoldingMedia && MovieStreamerPostEngineTick.IsBound())
 	{
 		MovieStreamerPostEngineTick.Broadcast();
 	}
@@ -279,12 +393,15 @@ void FMediaMovieStreamer::TickPostEngine()
 
 void FMediaMovieStreamer::TickPostRender()
 {
-	IMediaModule* MediaModule = GetMediaModule();
-	if (MediaModule != nullptr)
+	if (bIsHoldingMedia)
+	{
+		HeldPlayerFacade->TickOutput(HeldDeltaTime, HeldTimecode);
+	}
+	else if (IMediaModule* MediaModule = GetMediaModule())
 	{
 		MediaModule->TickPostRender();
 	}
-	if (MovieStreamerPostRenderTick.IsBound())
+	if (!bIsHoldingMedia && MovieStreamerPostRenderTick.IsBound())
 	{
 		MovieStreamerPostRenderTick.Broadcast();
 	}

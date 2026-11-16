@@ -146,6 +146,13 @@ public:
 	 */
 	virtual bool SupportsDetachedHold() const { return true; }
 
+	/**
+	 * Called by PlayMovie on the game thread, after Init, once a requested detached hold has passed every other check.
+	 * The streamer can switch here to how it presents during the hold, and Cleanup switches it back. Return false to
+	 * refuse the hold, and the movie then plays as a normal blocking movie.
+	 */
+	virtual bool BeginDetachedHold() { return true; }
+
 	/** Publish the outro path before the boundary thread's request flag; playback switches only at a clip boundary. */
 	virtual void RequestPlaylistOutro(const FString& OutroMoviePath)
 	{

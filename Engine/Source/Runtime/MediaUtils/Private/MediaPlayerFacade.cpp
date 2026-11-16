@@ -3086,14 +3086,17 @@ bool FMediaPlayerFacade::GetCurrentPlaybackTimeRange(TRange<FMediaTimeStamp>& Ti
 
 			check(IsInGameThread() || IsInSlateThread());
 
-			double AgeOfFrameStart = Now - MediaModule->GetFrameStartTime();
+			// The media module's frame start is the game thread's. A movie ticking this player on the loading thread while
+			// the game thread runs (a detached hold) is drawing its own frame, which starts now.
+			const double FrameStartTime = IsInGameThread() ? MediaModule->GetFrameStartTime() : Now;
+			double AgeOfFrameStart = Now - FrameStartTime;
 			double AgeOfAudioTime = Now - AudioTime.SampledAtTime;
 
 			if (AgeOfFrameStart >= 0.0 && AgeOfFrameStart <= kMaxTimeSinceFrameStart &&
 				AgeOfAudioTime >= 0.0 && AgeOfAudioTime <= kMaxTimeSinceAudioTimeSampling)
 			{
 				// All realtime timestamps seem in sane ranges - we most likely did not have a lengthy interruption (suspended / debugging step)
-				EstAudioTimeAtFrameStart = AudioTime.TimeStamp + FTimespan::FromSeconds((MediaModule->GetFrameStartTime() - AudioTime.SampledAtTime) * Rate);
+				EstAudioTimeAtFrameStart = AudioTime.TimeStamp + FTimespan::FromSeconds((FrameStartTime - AudioTime.SampledAtTime) * Rate);
 			}
 			else
 			{
