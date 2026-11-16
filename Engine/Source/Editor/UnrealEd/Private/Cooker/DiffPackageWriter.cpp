@@ -398,14 +398,17 @@ TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOw
 	FDiffPackageWriter* Owner)
 {
 	check(Owner->TargetPlatform);
-	if (!Registered)
+	TRefCountPtr<FDiffPackageWriterMPCollector> Collector(Registered);
+	if (!Collector)
 	{
-		Registered = new FDiffPackageWriterMPCollector(COTFS);
+		// RegisterCollector releases a collector nobody holds: a single-process cook has no director or worker to register it with.
+		Collector = new FDiffPackageWriterMPCollector(COTFS);
+		Registered = Collector.GetReference();
 		COTFS.RegisterCollector(Registered);
 	}
-	check(&Registered->COTFS == &COTFS);
-	Registered->Owners.Add(Owner->TargetPlatform, Owner);
-	return TRefCountPtr<FDiffPackageWriterMPCollector>(Registered);
+	check(&Collector->COTFS == &COTFS);
+	Collector->Owners.Add(Owner->TargetPlatform, Owner);
+	return Collector;
 }
 
 void FDiffPackageWriterMPCollector::RemoveOwner(FDiffPackageWriter* Owner)
