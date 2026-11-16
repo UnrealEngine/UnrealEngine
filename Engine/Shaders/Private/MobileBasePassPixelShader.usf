@@ -211,6 +211,19 @@ half3 FrameBufferBlendOp(half4 Source)
 	#endif
 #endif // MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_PROGRAMMABLE_BLENDING
 
+// AOMultiBounce(x, 1) = max(1, 0.9996 + 0.0005 * x), which is 1 once written to the UNORM GBuffer.
+// Skip it when the material has no AO so ComputeF0/Luminance/polynomial fold away (literal AO of 1).
+// Forward (and SLW, which also runs the forward branch) keeps the exact value since GBufferAO is not saturated there.
+// Static lighting keeps it too: AO is not stored in the GBuffer, it is folded into the encoded IndirectIrradiance.
+half MobileGBufferAOMultiBounce(half3 SpecularColor, half SpecOcclusion)
+{
+#if MOBILE_USE_GBUFFER && !MATERIAL_SHADINGMODEL_SINGLELAYERWATER && !ALLOW_STATIC_LIGHTING
+	return SpecOcclusion >= 1.0 ? 1.0 : AOMultiBounce(Luminance(SpecularColor), SpecOcclusion).g;
+#else
+	return AOMultiBounce(Luminance(SpecularColor), SpecOcclusion).g;
+#endif
+}
+
 void ApplyPixelDepthOffsetForMobileBasePass(inout FMaterialPixelParameters MaterialParameters, FPixelMaterialInputs PixelMaterialInputs, out float OutDepth)
 {
     float PixelDepthOffset = ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, OutDepth);
@@ -672,7 +685,7 @@ void Main(
 	#endif
 
 	const FShadingOcclusion ShadingOcclusion = ApplyBentNormal(MaterialParameters.CameraVector, InputBentNormal, GetWorldBentNormalZero(MaterialParameters), GBuffer.Roughness, GBuffer.GBufferAO);
-	GBuffer.GBufferAO = AOMultiBounce(Luminance(GBuffer.SpecularColor), ShadingOcclusion.SpecOcclusion).g;
+	GBuffer.GBufferAO = MobileGBufferAOMultiBounce(GBuffer.SpecularColor, ShadingOcclusion.SpecOcclusion);
 
 #endif // !TEMPLATE_USES_SUBSTRATE || SUBSTRATE_INLINE_SINGLELAYERWATER
 
@@ -896,7 +909,7 @@ void Main(
 		#endif
 		const float3 WorldBentNormal0 = GetWorldBentNormalZero(MaterialParameters);
 		const FShadingOcclusion ShadingOcclusion = ApplyBentNormal(MaterialParameters.CameraVector, InputBentNormal, WorldBentNormal0, GBuffer.Roughness, GBuffer.GBufferAO);
-		GBuffer.GBufferAO = AOMultiBounce(Luminance(GBuffer.SpecularColor), ShadingOcclusion.SpecOcclusion).g;
+		GBuffer.GBufferAO = MobileGBufferAOMultiBounce(GBuffer.SpecularColor, ShadingOcclusion.SpecOcclusion);
 
 		half3 SubsurfaceColor = 0;// SUBSTRATE_TODO
 		half3 WaterDiffuseIndirectLuminance = 0;
