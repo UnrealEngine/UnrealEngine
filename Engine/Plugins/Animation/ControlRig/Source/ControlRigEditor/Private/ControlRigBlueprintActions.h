@@ -37,7 +37,7 @@ public:
 
 	static USkeletalMesh* GetSkeletalMeshFromControlRigBlueprint(const FAssetData& InAsset);
 	static void PostSpawningSkeletalMeshActor(AActor* InSpawnedActor, UObject* InAsset);
-	static void OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset);
+	static void OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset, TWeakObjectPtr<AActor> InSpawnedActor);
 
 	static FDelegateHandle OnSpawnedSkeletalMeshActorChangedHandle;
 };
