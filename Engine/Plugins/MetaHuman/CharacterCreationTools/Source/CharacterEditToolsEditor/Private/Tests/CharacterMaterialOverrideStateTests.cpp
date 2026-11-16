@@ -6,12 +6,17 @@
 
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Framework/Application/SlateApplication.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
+#include "Tools/CharacterEditAssetLock.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -23,6 +28,12 @@ public:
 		if (GEditor == nullptr || GEditor->Trans.Get() == nullptr || GEditor->Trans->IsActive() || GIsTransacting)
 		{
 			return;
+		}
+
+		// Undoing flushes a focused text edit into the transaction buffer first, which could consume the undo meant for the test.
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
 		}
 
 		OriginalBuffer.Reset(GEditor->Trans.Get());
@@ -59,11 +70,11 @@ private:
 };
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterPreviewMaterialOverrideHostStateTest,
-	"CharacterCreationTools.PreviewMaterial.OverrideHostState",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditOverrideHostStateTest,
+	"CharacterCreationTools.MaterialEdit.OverrideHostState",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Parameters)
+bool FCharacterMaterialEditOverrideHostStateTest::RunTest(const FString& Parameters)
 {
 	if (!TestNotNull(TEXT("Editor transaction host available"), GEditor))
 	{
@@ -75,38 +86,36 @@ bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Para
 		return false;
 	}
 
-	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> AppearanceCatalog(NewObject<UCharacterPreviewMaterialsConfig>());
-	AppearanceCatalog->DefaultAppearance = TEXT("Normal");
-	UCharacterPreviewMaterialConfig* Normal = NewObject<UCharacterPreviewMaterialConfig>(AppearanceCatalog.Get());
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet(NewObject<UCharacterMaterialEditConfigSet>());
+	ConfigSet->DefaultAppearance = TEXT("Normal");
+	UCharacterMaterialAppearance* Normal = NewObject<UCharacterMaterialAppearance>(ConfigSet.Get());
 	Normal->DisplayName = FText::FromString(TEXT("Normal"));
-	AppearanceCatalog->Configs.Add(TEXT("Normal"), Normal);
-	UCharacterPreviewMaterialConfig* Alternate = NewObject<UCharacterPreviewMaterialConfig>(AppearanceCatalog.Get());
+	ConfigSet->Appearances.Add(TEXT("Normal"), Normal);
+	UCharacterMaterialAppearance* Alternate = NewObject<UCharacterMaterialAppearance>(ConfigSet.Get());
 	Alternate->DisplayName = FText::FromString(TEXT("Alternate"));
-	AppearanceCatalog->Configs.Add(TEXT("Alternate"), Alternate);
+	ConfigSet->Appearances.Add(TEXT("Alternate"), Alternate);
 
-	TStrongObjectPtr<UCharacterPreviewMaterialTool> Tool(NewObject<UCharacterPreviewMaterialTool>());
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
 	Tool->SetFlags(RF_Transactional);
-	UCharacterPreviewMaterialTool::FInitParams Init{ .ConfigSet = AppearanceCatalog.Get() };
-	Tool->Initialize(Init);
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	Tool->Initialize(InitParams);
+	const TSharedRef<FCharacterEditAssetLock> AssetLock = MakeShared<FCharacterEditAssetLock>(ConfigSet.Get());
+	Tool->SetAssetLock(AssetLock);
 
 	TestTrue(TEXT("Override state defaults empty"), Tool->GetMaterialOverrideState().Overrides.IsEmpty());
 	Tool->SetActiveAppearance(TEXT("Alternate"));
 
 	int32 ChangedCount = 0;
-	int32 AppearanceCommitCount = 0;
-	int32 OverrideCommitCount = 0;
+	int32 CommitCount = 0;
 	Tool->OnChanged.AddLambda([&ChangedCount]()
 	{
 		++ChangedCount;
 	});
-	Tool->OnCommitted.AddLambda([&AppearanceCommitCount]()
-	{
-		++AppearanceCommitCount;
-	});
 	FCharacterMaterialOverrideState PersistedOverrides;
-	Tool->OnMaterialOverridesCommitted.AddLambda([&OverrideCommitCount, &PersistedOverrides, &Tool]()
+	Tool->OnCommitted.AddLambda([&CommitCount, &PersistedOverrides, &Tool]()
 	{
-		++OverrideCommitCount;
+		++CommitCount;
 		PersistedOverrides = Tool->GetMaterialOverrideState();
 	});
 
@@ -119,15 +128,13 @@ bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Para
 	EditedOverride.bInheritParameters = true;
 	Tool->PreviewMaterialOverrides(EditedState);
 	TestEqual(TEXT("Preview updates the working state"), Tool->GetMaterialOverrideState().Overrides.Num(), 1);
-	TestEqual(TEXT("Preview does not commit"), OverrideCommitCount, 0);
-	TestEqual(TEXT("Preview does not signal appearance persistence"), AppearanceCommitCount, 0);
+	TestEqual(TEXT("Preview does not commit"), CommitCount, 0);
 
 	Tool->CommitMaterialOverrides();
-	TestEqual(TEXT("Commit publishes the override state"), OverrideCommitCount, 1);
-	TestEqual(TEXT("Override commit does not signal appearance persistence"), AppearanceCommitCount, 0);
+	TestEqual(TEXT("Commit publishes the override state"), CommitCount, 1);
 	const int32 ChangesAfterCommit = ChangedCount;
 	Tool->CommitMaterialOverrides();
-	TestEqual(TEXT("Unchanged commit is a no-op"), OverrideCommitCount, 1);
+	TestEqual(TEXT("Unchanged commit is a no-op"), CommitCount, 1);
 	TestEqual(TEXT("Unchanged commit does not repaint"), ChangedCount, ChangesAfterCommit);
 
 	FCharacterMaterialOverrideState EmptyPreview;
@@ -136,8 +143,7 @@ bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Para
 	TestTrue(TEXT("Undo committed overrides"), GEditor->UndoTransaction());
 	TestTrue(TEXT("Undo updates persistence even when the preview already matches"), PersistedOverrides.Overrides.IsEmpty());
 	TestTrue(TEXT("Undo restores empty working state"), Tool->GetMaterialOverrideState().Overrides.IsEmpty());
-	TestEqual(TEXT("Undo notifies override persistence"), OverrideCommitCount, 2);
-	TestEqual(TEXT("Undo uses base undo mirroring"), AppearanceCommitCount, 1);
+	TestEqual(TEXT("Undo notifies persistence once"), CommitCount, 2);
 	TestEqual(TEXT("Undo preserves the independent appearance selection"), Tool->GetActiveAppearance(), FName(TEXT("Alternate")));
 	Tool->PreviewMaterialOverrides(EditedState);
 	TestTrue(TEXT("Redo committed overrides"), GEditor->RedoTransaction());
@@ -148,32 +154,30 @@ bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Para
 		TestTrue(TEXT("Redo restores the assigned material"), Tool->GetMaterialOverrideState().Overrides[0].Material.Get() == UMaterial::GetDefaultMaterial(MD_Surface));
 		TestTrue(TEXT("Redo restores parameter inheritance"), Tool->GetMaterialOverrideState().Overrides[0].bInheritParameters);
 	}
-	TestEqual(TEXT("Redo notifies override persistence"), OverrideCommitCount, 3);
-	TestEqual(TEXT("Redo uses base undo mirroring"), AppearanceCommitCount, 2);
+	TestEqual(TEXT("Redo notifies persistence once"), CommitCount, 3);
 
 	FCharacterPreviewMaterialState RestoredAppearance;
 	RestoredAppearance.ActiveAppearanceName = TEXT("Normal");
-	Tool->SetState(RestoredAppearance);
+	Tool->SetAppearanceState(RestoredAppearance);
 	TestEqual(TEXT("Appearance restore leaves override state independent"), Tool->GetMaterialOverrideState().Overrides.Num(), 1);
 	FCharacterMaterialOverrideState EmptyState;
 	Tool->SetMaterialOverrideState(EmptyState);
 	TestTrue(TEXT("Restore replaces committed and working override state"), Tool->GetMaterialOverrideState().Overrides.IsEmpty());
-	TestEqual(TEXT("Restore does not request persistence"), OverrideCommitCount, 3);
-	TestEqual(TEXT("Restore does not signal appearance persistence"), AppearanceCommitCount, 2);
+	TestEqual(TEXT("Restore does not request persistence"), CommitCount, 3);
 
 	Tool->PreviewMaterialOverrides(EditedState);
 	Tool->CommitMaterialOverrides();
-	const int32 CommitsBeforeDisable = OverrideCommitCount;
+	const int32 CommitsBeforeDisable = CommitCount;
 	EditedOverride.bEnabled = false;
 	Tool->PreviewMaterialOverrides(EditedState);
 	TestTrue(TEXT("Preview does not persist the enabled flag"), PersistedOverrides.Overrides[0].bEnabled);
 	Tool->CommitMaterialOverrides();
-	TestEqual(TEXT("Changing only Enabled commits"), OverrideCommitCount, CommitsBeforeDisable + 1);
+	TestEqual(TEXT("Changing only Enabled commits"), CommitCount, CommitsBeforeDisable + 1);
 	TestFalse(TEXT("Disabled overrides remain persisted"), PersistedOverrides.Overrides[0].bEnabled);
 	TestTrue(TEXT("Disabling preserves the selected material"), PersistedOverrides.Overrides[0].Material == EditedOverride.Material);
 	TestTrue(TEXT("Disabling preserves inheritance"), PersistedOverrides.Overrides[0].bInheritParameters);
 	Tool->CommitMaterialOverrides();
-	TestEqual(TEXT("Committing the same disabled state is a no-op"), OverrideCommitCount, CommitsBeforeDisable + 1);
+	TestEqual(TEXT("Committing the same disabled state is a no-op"), CommitCount, CommitsBeforeDisable + 1);
 	TestTrue(TEXT("Undo disabling the override"), GEditor->UndoTransaction());
 	TestTrue(TEXT("Undo restores Enabled in persistence"), PersistedOverrides.Overrides[0].bEnabled);
 	TestTrue(TEXT("Redo disabling the override"), GEditor->RedoTransaction());
@@ -183,7 +187,94 @@ bool FCharacterPreviewMaterialOverrideHostStateTest::RunTest(const FString& Para
 
 	Tool->OnChanged.Clear();
 	Tool->OnCommitted.Clear();
-	Tool->OnMaterialOverridesCommitted.Clear();
+	Tool->Shutdown();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditParameterUndoTest,
+	"CharacterCreationTools.MaterialEdit.ParameterUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterMaterialEditParameterUndoTest::RunTest(const FString& Parameters)
+{
+	if (!TestNotNull(TEXT("Editor transaction host available"), GEditor))
+	{
+		return false;
+	}
+	FScopedPreviewMaterialTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("Isolated transaction buffer available"), TransactionBuffer.IsValid()))
+	{
+		return false;
+	}
+
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet(NewObject<UCharacterMaterialEditConfigSet>());
+	UCharacterMaterialEditConfig* SkinConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
+	SkinConfig->CustomPropertiesStruct.AddProperty(TEXT("Gloss"), EPropertyBagPropertyType::Float);
+	ConfigSet->Configs.Add(TEXT("Skin"), SkinConfig);
+
+	FInstancedStruct InitialState;
+	InitialState.InitializeAs(SkinConfig->CustomPropertiesStruct.GetPropertyBagStruct(), SkinConfig->CustomPropertiesStruct.GetValue().GetMemory());
+
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool(NewObject<UCharacterMaterialEditTool>());
+	Tool->SetFlags(RF_Transactional);
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	InitParams.InitialParameterStates.Add(TEXT("Skin"), InitialState);
+	Tool->Initialize(InitParams);
+
+	auto IsGlossNearly = [&Tool](float InExpected)
+	{
+		const FInstancedStruct State = Tool->GetState(TEXT("Skin"));
+		const FFloatProperty* GlossProperty = CastField<FFloatProperty>(State.GetScriptStruct()->FindPropertyByName(TEXT("Gloss")));
+		return GlossProperty && FMath::IsNearlyEqual(GlossProperty->GetPropertyValue_InContainer(State.GetMemory()), InExpected);
+	};
+
+	auto PreviewGloss = [&Tool](float InValue)
+	{
+		FInstancedStruct State = Tool->GetState(TEXT("Skin"));
+		const FFloatProperty* GlossProperty = CastFieldChecked<FFloatProperty>(State.GetScriptStruct()->FindPropertyByName(TEXT("Gloss")));
+		GlossProperty->SetPropertyValue_InContainer(State.GetMutableMemory(), InValue);
+		Tool->PreviewState(TEXT("Skin"), State);
+	};
+
+	int32 CommitCount = 0;
+	bool bPersistedGlossCommitted = false;
+	Tool->OnCommitted.AddLambda([&CommitCount, &bPersistedGlossCommitted, &IsGlossNearly]()
+	{
+		++CommitCount;
+		bPersistedGlossCommitted = IsGlossNearly(0.25f);
+	});
+
+	PreviewGloss(0.25f);
+	TestTrue(TEXT("Parameter preview applies"), IsGlossNearly(0.25f));
+	Tool->Commit(TEXT("Skin"));
+	TestEqual(TEXT("Parameter commit notifies persistence once"), CommitCount, 1);
+	TestTrue(TEXT("Persistence sees the committed parameter"), bPersistedGlossCommitted);
+
+	TestTrue(TEXT("Undo committed parameter"), GEditor->UndoTransaction());
+	TestEqual(TEXT("Parameter undo notifies persistence once"), CommitCount, 2);
+	TestFalse(TEXT("Persistence sees the restored parameter on undo"), bPersistedGlossCommitted);
+	TestTrue(TEXT("Undo restores the previous parameter value"), IsGlossNearly(0.0f));
+
+	TestTrue(TEXT("Redo committed parameter"), GEditor->RedoTransaction());
+	TestEqual(TEXT("Parameter redo notifies persistence once"), CommitCount, 3);
+	TestTrue(TEXT("Redo restores the committed parameter value"), IsGlossNearly(0.25f));
+
+	// An override transaction does not restore the parameter state, so the uncommitted parameter preview survives its undo.
+	FCharacterMaterialOverrideState EditedState;
+	FCharacterMaterialOverride& EditedOverride = EditedState.Overrides.AddDefaulted_GetRef();
+	EditedOverride.Slot.MeshName = TEXT("Face");
+	EditedOverride.Slot.MaterialSlotName = TEXT("Skin");
+	EditedOverride.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+	Tool->PreviewMaterialOverrides(EditedState);
+	Tool->CommitMaterialOverrides();
+	PreviewGloss(0.75f);
+	TestTrue(TEXT("Parameter preview applies after an override commit"), IsGlossNearly(0.75f));
+	TestTrue(TEXT("Undo committed overrides"), GEditor->UndoTransaction());
+	TestTrue(TEXT("Override undo restores the override state"), Tool->GetMaterialOverrideState().Overrides.IsEmpty());
+	TestTrue(TEXT("Override undo keeps the parameter preview"), IsGlossNearly(0.75f));
+
+	Tool->OnCommitted.Clear();
 	Tool->Shutdown();
 	return true;
 }

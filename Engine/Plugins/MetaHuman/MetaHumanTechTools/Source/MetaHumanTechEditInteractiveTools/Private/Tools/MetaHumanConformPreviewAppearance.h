@@ -7,7 +7,7 @@
 #include "UObject/Object.h"
 #include "MetaHumanConformPreviewAppearance.generated.h"
 
-class UCharacterPreviewMaterialTool;
+class UCharacterMaterialEditTool;
 class UMetaHumanConformPreviewProperties;
 class UMetaHumanConformTargetScene;
 
@@ -18,7 +18,7 @@ class UMetaHumanConformPreviewAppearance : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(UMetaHumanConformPreviewProperties* InProperties, UCharacterPreviewMaterialTool* InMaterialTool, FName InGrayAppearanceName,
+	void Initialize(UMetaHumanConformPreviewProperties* InProperties, UCharacterMaterialEditTool* InMaterialTool, FName InGrayAppearanceName,
 		FSimpleDelegate InOnPropertiesChanged);
 	void Shutdown();
 	void SetTargetScene(UMetaHumanConformTargetScene* InScene);
@@ -33,7 +33,7 @@ private:
 	TWeakObjectPtr<UMetaHumanConformPreviewProperties> Properties;
 
 	UPROPERTY()
-	TWeakObjectPtr<UCharacterPreviewMaterialTool> MaterialTool;
+	TWeakObjectPtr<UCharacterMaterialEditTool> MaterialTool;
 
 	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanConformTargetScene> TargetScene;

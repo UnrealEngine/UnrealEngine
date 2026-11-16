@@ -8,7 +8,7 @@
 
 class UContextObjectStore;
 class UWorld;
-class UCharacterPreviewMaterialTool;
+class UCharacterMaterialEditTool;
 class UMetaHumanConformPreviewProperties;
 class UMetaHumanConformPreviewAppearance;
 class UMetaHumanConformTargetScene;
@@ -21,7 +21,7 @@ class UMetaHumanConformPreview : public UObject
 
 public:
 	void Initialize(UWorld* World, UContextObjectStore* ContextStore, UMetaHumanConformPreviewProperties* Properties,
-		UCharacterPreviewMaterialTool* MaterialTool, FName GrayAppearanceName, FSimpleDelegate OnPropertiesChanged);
+		UCharacterMaterialEditTool* MaterialTool, FName GrayAppearanceName, FSimpleDelegate OnPropertiesChanged);
 	void Tick();
 	void SetSelections(TArray<FMetaHumanTargetPreviewSelection> Selections);
 	void Cancel();

@@ -2,23 +2,16 @@
 
 #include "PreviewMaterial/CharacterPreviewMaterialToolMenu.h"
 
-// CoreUObject
+#include "Framework/Commands/UIAction.h"
+#include "Styling/SlateTypes.h"
+#include "ToolMenus.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
 
-// SlateCore
-#include "Styling/SlateTypes.h"
-
-// ToolMenus
-#include "ToolMenus.h"
-#include "Framework/Commands/UIAction.h"
-
-// CharacterEditTools
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
-
 #define LOCTEXT_NAMESPACE "CharacterPreviewMaterialToolMenu"
 
-void FCharacterPreviewMaterialToolMenu::PopulateMenu(UToolMenu* InMenu, UCharacterPreviewMaterialTool* InTool)
+void FCharacterPreviewMaterialToolMenu::PopulateMenu(UToolMenu* InMenu, UCharacterMaterialEditTool* InTool)
 {
 	if (!InMenu || !InTool)
 	{
@@ -27,8 +20,8 @@ void FCharacterPreviewMaterialToolMenu::PopulateMenu(UToolMenu* InMenu, UCharact
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("PreviewMaterial", LOCTEXT("PreviewMaterialSectionLabel", "Preview Material"));
 
-	const TWeakObjectPtr<UCharacterPreviewMaterialTool> WeakTool(InTool);
-	for (const UCharacterPreviewMaterialTool::FAppearanceEntry& Appearance : InTool->GetAppearances())
+	const TWeakObjectPtr<UCharacterMaterialEditTool> WeakTool(InTool);
+	for (const FCharacterMaterialAppearanceEntry& Appearance : InTool->GetAppearances())
 	{
 		const FName AppearanceKey = Appearance.Key;
 		const FText AppearanceLabel = Appearance.DisplayName.IsEmpty() ? FText::FromName(AppearanceKey) : Appearance.DisplayName;
@@ -37,7 +30,10 @@ void FCharacterPreviewMaterialToolMenu::PopulateMenu(UToolMenu* InMenu, UCharact
 		Action.ExecuteAction = FExecuteAction::CreateLambda(
 			[WeakTool, AppearanceKey]() -> void
 			{
-				if (UCharacterPreviewMaterialTool* PinnedTool = WeakTool.Get())
+				// Picking the checked entry has nothing to change, so it doesn't record an undo step.
+				UCharacterMaterialEditTool* PinnedTool = WeakTool.Get();
+				const bool bIsAlreadyActive = PinnedTool && PinnedTool->GetActiveAppearance() == AppearanceKey && PinnedTool->GetPreviewAppearance().IsNone();
+				if (PinnedTool && !bIsAlreadyActive)
 				{
 					PinnedTool->SetActiveAppearance(AppearanceKey);
 				}
@@ -45,7 +41,7 @@ void FCharacterPreviewMaterialToolMenu::PopulateMenu(UToolMenu* InMenu, UCharact
 		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
 			[WeakTool, AppearanceKey]() -> ECheckBoxState
 			{
-				UCharacterPreviewMaterialTool* PinnedTool = WeakTool.Get();
+				UCharacterMaterialEditTool* PinnedTool = WeakTool.Get();
 				const bool bActive = PinnedTool && PinnedTool->GetActiveAppearance() == AppearanceKey;
 				return bActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			});

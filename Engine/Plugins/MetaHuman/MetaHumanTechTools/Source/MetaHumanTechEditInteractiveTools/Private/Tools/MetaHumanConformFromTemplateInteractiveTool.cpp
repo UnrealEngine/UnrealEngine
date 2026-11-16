@@ -1,40 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/MetaHumanConformFromTemplateInteractiveTool.h"
-#include "Tools/MetaHumanConformPreview.h"
-#include "Tools/MetaHumanConformTargetPreviewMaterialConfig.h"
 
-// AssetRegistry
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-
-// Core
-#include "Misc/NotNull.h"
-#include "Misc/ScopedSlowTask.h"
-#include "Modules/ModuleManager.h"
-
-// Engine
+#include "ContextObjectStore.h"
+#include "DNA.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInterface.h"
-
-// RigLogicModule
-#include "DNA.h"
-
-// InteractiveToolsFramework
-#include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
-#include "ToolContextInterfaces.h"
-
-// CharacterEditTools
-#include "MetaHumanTechEditInteractiveToolsLog.h"
-
-#include "Tools/CharacterEditToolRegistry.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
-
-// MetaHumanTechEditTools
+#include "Materials/MaterialInterface.h"
 #include "MetaHumanSkeletalMeshEditTool.h"
+#include "MetaHumanTechEditInteractiveToolsLog.h"
+#include "Misc/NotNull.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Modules/ModuleManager.h"
+#include "ToolContextInterfaces.h"
+#include "Tools/CharacterEditToolRegistry.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
+#include "Tools/MetaHumanConformPreview.h"
+#include "Tools/MetaHumanConformTargetPreviewMaterialConfig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConformFromTemplateInteractiveTool)
 
@@ -236,12 +222,12 @@ void UMetaHumanConformFromTemplateInteractiveTool::Setup()
 
 	SetToolDisplayName(DisplayName);
 
-	UCharacterPreviewMaterialTool* PreviewMaterialTool = nullptr;
+	UCharacterMaterialEditTool* PreviewMaterialTool = nullptr;
 	if (const UCharacterEditToolRegistry* Registry =
 			GetToolManager()->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
 	{
 		EditTool = Registry->Find<UMetaHumanSkeletalMeshEditTool>(ToolName);
-		PreviewMaterialTool = Registry->Find<UCharacterPreviewMaterialTool>(PreviewMaterialToolName);
+		PreviewMaterialTool = Registry->Find<UCharacterMaterialEditTool>(PreviewMaterialToolName);
 	}
 
 	Properties = NewObject<UMetaHumanConformFromTemplateInteractiveToolProperties>(this);

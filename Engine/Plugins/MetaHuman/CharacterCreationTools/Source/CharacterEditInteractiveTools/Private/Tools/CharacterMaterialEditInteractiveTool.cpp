@@ -2,41 +2,32 @@
 
 #include "Tools/CharacterMaterialEditInteractiveTool.h"
 
-// Core
-#include "Templates/UnrealTemplate.h"
-
-// CoreUObject
-#include "StructUtils/PropertyBag.h"
-#include "StructUtils/StructView.h"
-#include "UObject/UnrealType.h"
-
-// InteractiveToolsFramework
+#include "CharacterEditToolsLog.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
-
-// CharacterEditTools
-#include "CharacterEditToolsLog.h"
-#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
-#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tools/CharacterEditToolRegistry.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditInteractiveTool)
 
 bool UCharacterMaterialEditInteractiveToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	// Buildable only once the host has published the named data-driven tool to the registry.
-	if (const UCharacterEditToolRegistry* Registry =
-			SceneState.ToolManager->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
-	{
-		return Registry->Contains(ToolName);
-	}
-	return false;
+	// Buildable only once the host has published the named tool to the registry with parameters for ConfigName.
+	const UCharacterEditToolRegistry* Registry = SceneState.ToolManager->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>();
+	const UCharacterMaterialEditTool* HostTool = Registry ? Registry->Find<UCharacterMaterialEditTool>(ToolName) : nullptr;
+	return HostTool && HostTool->HasParameterState(ConfigName);
 }
 
 UInteractiveTool* UCharacterMaterialEditInteractiveToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
 {
 	UCharacterMaterialEditInteractiveTool* Tool = NewObject<UCharacterMaterialEditInteractiveTool>(SceneState.ToolManager);
 	Tool->ToolName = ToolName;
+	Tool->ConfigName = ConfigName;
 	Tool->DisplayName = DisplayName;
 	return Tool;
 }
@@ -63,17 +54,17 @@ void UCharacterMaterialEditInteractiveTool::Setup()
 		HostTool = Registry->Find<UCharacterMaterialEditTool>(ToolName);
 	}
 
-	if (IsValid(HostTool))
+	if (IsValid(HostTool) && HostTool->HasParameterState(ConfigName))
 	{
 		// Expose the host's working state as a tool property set. AddToolPropertySource publishes it to the
 		// toolkit's details view and routes the set's OnModified (interactive edits included) to
 		// OnPropertyModified, where it is previewed and (on finished edits) committed.
 		ToolProperties = NewObject<UCharacterMaterialEditInteractiveToolProperties>(this);
-		ToolProperties->State = HostTool->GetState();
+		ToolProperties->State = HostTool->GetState(ConfigName);
 
 		// Hand the host's config to the property set so the details customization can drive material-specific
 		// widgets (e.g. UV color pickers) from it.
-		ToolProperties->MaterialEditConfig = HostTool->GetConfig();
+		ToolProperties->MaterialEditConfig = HostTool->GetConfig(ConfigName);
 
 		AddToolPropertySource(ToolProperties);
 
@@ -103,7 +94,9 @@ void UCharacterMaterialEditInteractiveTool::Setup()
 	}
 	else
 	{
-		UE_LOGF(LogCharacterEditTools, Warning, "Data-driven tool '%ls' could not resolve its host tool from the registry; it will have no editable properties.", *ToolName.ToString());
+		UE_LOGF(LogCharacterEditTools, Warning, "Material edit tool '%ls' could not resolve config '%ls' on its host tool; it will have no editable properties.",
+			*ToolName.ToString(), *ConfigName.ToString());
+		HostTool = nullptr;
 	}
 }
 
@@ -111,7 +104,7 @@ void UCharacterMaterialEditInteractiveTool::Shutdown(EToolShutdownType ShutdownT
 {
 	if (IsValid(HostTool))
 	{
-		HostTool->Commit();
+		HostTool->Commit(ConfigName);
 
 		HostTool->OnChanged.Remove(HostOnChangedHandle);
 	}
@@ -133,14 +126,14 @@ void UCharacterMaterialEditInteractiveTool::OnPropertyModified(UObject* Property
 
 	// Live preview for every edit (interactive drags included): updates the host's working value and repaints,
 	// without touching the committed state or the undo buffer.
-	HostTool->PreviewState(ToolProperties->State);
+	HostTool->PreviewState(ConfigName, ToolProperties->State);
 
 	// A finished (non-interactive) edit persists immediately, mirroring the lighting environment tool's
 	// Preview-vs-Commit split. Commit opens a transaction, snapshots the old state for undo, publishes the
 	// working value, and broadcasts OnChanged + OnCommitted.
 	if (!ToolProperties->bLastEditWasInteractive)
 	{
-		HostTool->Commit();
+		HostTool->Commit(ConfigName);
 	}
 }
 
@@ -154,9 +147,17 @@ void UCharacterMaterialEditInteractiveTool::HandleHostStateChanged()
 		return;
 	}
 
+	// The host broadcasts OnChanged for appearance and override changes too; leave the panel alone when this
+	// config's state is unchanged, so an open picker survives.
+	FInstancedStruct HostState = HostTool->GetState(ConfigName);
+	if (HostState == ToolProperties->State)
+	{
+		return;
+	}
+
 	// Mirror the host's (restored) working state onto the displayed property set and ask the details panel to
 	// refresh — the panel's copy is not part of the host's transaction, so without this it keeps showing the
 	// pre-undo value.
-	ToolProperties->State = HostTool->GetState();
+	ToolProperties->State = MoveTemp(HostState);
 	OnPropertyModifiedDirectlyByTool.Broadcast(ToolProperties);
 }

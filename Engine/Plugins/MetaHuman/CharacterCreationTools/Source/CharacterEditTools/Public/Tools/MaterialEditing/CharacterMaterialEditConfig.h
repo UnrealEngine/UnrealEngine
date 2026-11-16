@@ -2,21 +2,17 @@
 
 #pragma once
 
-// Core
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Engine/DataAsset.h"
 #include "Internationalization/Text.h"
-
-// CoreUObject
+#include "Materials/MaterialParameters.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
-
-// Engine
-#include "Engine/DataAsset.h"
-#include "Materials/MaterialParameters.h"
 
 #include "CharacterMaterialEditConfig.generated.h"
 
@@ -28,6 +24,7 @@ class UScriptStruct;
 class USkinnedAsset;
 class UTexture2D;
 struct FPropertyChangedEvent;
+struct FSkeletalMaterial;
 
 /** The kind of material parameter a mapping entry writes. */
 UENUM()
@@ -53,18 +50,20 @@ enum class ECharacterMaterialSlotReferenceMode : uint8
 };
 
 /** One application target: a material slot on a named mesh (a ReferenceMeshes key). Mappings carry an array. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FCharacterMaterialMeshSlot
 {
 	GENERATED_BODY()
 
 	/** The mesh this target lives on (a ReferenceMeshes key, e.g. "Face" / "Body"). */
-	UPROPERTY(EditAnywhere, Category = "Mapping", meta = (GetOptions = "GetMeshNameOptions"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mapping", meta = (GetOptions = "GetMeshNameOptions"))
 	FName MeshName;
 
 	/** Material slot written to. A type customization filters the combobox to MeshName's slots. */
-	UPROPERTY(EditAnywhere, Category = "Mapping")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mapping")
 	FName MaterialSlotName;
+
+	bool operator==(const FCharacterMaterialMeshSlot& InOther) const = default;
 };
 
 USTRUCT()
@@ -166,10 +165,130 @@ struct FCharacterMaterialReferenceMesh
 	/** Re-seeds SlotMaterials' keys from Mesh's slots, keeping existing assignments. No-op when Mesh is unset. */
 	void SyncSlotMaterialsFromMesh();
 #endif
+
+	/**
+	 * Maps each logical slot to the actual slot name in InMaterials (an asset's material slots). Fails, logging an
+	 * error that names InSourceName and InReferenceMeshName, when the logical slots cannot be addressed by unique
+	 * actual slot names, which name-keyed consumers such as mesh slots and assembly outputs require.
+	 */
+	UE_API bool ResolveMaterialSlots(TConstArrayView<FSkeletalMaterial> InMaterials, const FString& InSourceName,
+		FName InReferenceMeshName, TMap<FName, FName>& OutResolvedSlots) const;
 };
 
-/** Named collection of per-tool UCharacterMaterialEditConfig assets, resolved by tool name. References, not copies. */
-UCLASS(BlueprintType)
+/** Materials an appearance applies to one reference mesh, keyed by logical slot name. */
+UCLASS(EditInlineNew, MinimalAPI)
+class UCharacterMaterialAppearanceSet : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Reference mesh this set targets, chosen from the config set's ReferenceMeshes. */
+	UPROPERTY(EditAnywhere, Category = "Appearance", meta = (GetOptions = "GetReferenceMeshNames"))
+	FName MeshName;
+
+	/** Material per logical slot of the referenced mesh; resolved to actual slots like the mappings' slots. */
+	UPROPERTY(EditAnywhere, Category = "Appearance", meta = (GetKeyOptions = "GetMeshMaterialSlots"))
+	TMap<FName, TSoftObjectPtr<UMaterialInterface>> SlotMaterials;
+
+private:
+	/** Backs MeshName's combobox: the config set's reference mesh names. */
+	UFUNCTION()
+	TArray<FName> GetReferenceMeshNames() const;
+
+	/** Backs SlotMaterials' key combobox: the selected reference mesh's logical slot names. */
+	UFUNCTION()
+	TArray<FName> GetMeshMaterialSlots() const;
+};
+
+/** A selectable appearance: the material sets applied across the reference meshes. */
+UCLASS(EditInlineNew, MinimalAPI)
+class UCharacterMaterialAppearance : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Name shown for this appearance in the picker. */
+	UPROPERTY(EditAnywhere, Category = "Appearance")
+	FText DisplayName;
+
+	/** Hidden appearances remain available to tools through their key. */
+	UPROPERTY(EditAnywhere, Category = "Appearance")
+	bool bUserSelectable = true;
+
+	/** One material set per reference mesh. */
+	UPROPERTY(EditAnywhere, Category = "Appearance", Instanced, meta = (TitleProperty = "MeshName"))
+	TArray<TObjectPtr<UCharacterMaterialAppearanceSet>> MaterialSets;
+
+#if WITH_EDITOR
+	//~Begin UObject interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject interface
+#endif
+};
+
+/** A logical material slot of a reference mesh that users can replace in the Material Overrides tool. */
+USTRUCT()
+struct FCharacterMaterialEditOverride
+{
+	GENERATED_BODY()
+
+	/** Logical slot on the owning reference mesh. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides", meta = (GetOptions = "GetMaterialSlotOptions"))
+	FName MaterialSlot;
+
+	/** Name shown for this slot in the tool as "Label (Slot)"; just the slot name when empty. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	FText Label;
+
+	/** Clear to list the slot without allowing an override. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	bool bAllowOverride = true;
+
+	/** Appearances (keys of the config set's Appearances) this override may apply in. Empty allows every appearance. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides", meta = (GetOptions = "GetAppearanceOptions"))
+	TArray<FName> AllowedAppearances;
+
+#if WITH_EDITORONLY_DATA
+	/** Authoring aid only: its parameter names populate SkipInheritanceParameters' options. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	TSoftObjectPtr<UMaterialInterface> ReferenceMaterial;
+#endif
+
+	/** Parameters the material-edit configs must not write to this slot's override when it inherits parameters. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides", meta = (GetOptions = "GetMaterialParameterOptions"))
+	TArray<FName> SkipInheritanceParameters;
+};
+
+/** The overridable slots of one reference mesh; the owning map's key names the mesh. */
+UCLASS(EditInlineNew, MinimalAPI)
+class UCharacterMaterialEditOverrideConfig : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Slots of this mesh, in the order the tool shows them. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides", meta = (TitleProperty = "MaterialSlot"))
+	TArray<FCharacterMaterialEditOverride> Overrides;
+
+private:
+	/** Backs MaterialSlot's combobox: the logical slots of the reference mesh this config is keyed under. */
+	UFUNCTION()
+	TArray<FName> GetMaterialSlotOptions() const;
+
+	/** Backs AllowedAppearances' combobox: every appearance key, including hidden ones. */
+	UFUNCTION()
+	TArray<FName> GetAppearanceOptions() const;
+
+	/** Backs SkipInheritanceParameters' combobox: parameters of all entries' reference materials (it can't tell which entry it edits). */
+	UFUNCTION()
+	TArray<FName> GetMaterialParameterOptions() const;
+};
+
+/**
+ * A character's or item's material setup: the reference meshes, the selectable appearances (per-slot materials),
+ * the overridable slots, and the per-tool material-edit configs (resolved by tool name). References, not copies.
+ */
+UCLASS(MinimalAPI, BlueprintType)
 class UCharacterMaterialEditConfigSet : public UDataAsset
 {
 	GENERATED_BODY()
@@ -177,21 +296,54 @@ class UCharacterMaterialEditConfigSet : public UDataAsset
 public:
 #if WITH_EDITOR
 	//~Begin UObject interface
-	/** Re-seeds each reference mesh's SlotMaterials keys when a Mesh reference changes. */
+	/** Re-seeds reference mesh slot keys when a Mesh reference changes, and creates new override entries. */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject interface
 #endif
 
 	/** Named slot/material sets supplying mapping dropdowns and logical slot addressing. */
-	UPROPERTY(EditAnywhere, Category = "Config", DisplayName = "Reference Assets")
+	UPROPERTY(EditAnywhere, Category = "Reference", DisplayName = "Reference Assets")
 	TMap<FName, FCharacterMaterialReferenceMesh> ReferenceMeshes;
+
+	/** Appearance name -> the material sets it applies across the reference meshes. */
+	UPROPERTY(EditAnywhere, Category = "Appearance", Instanced)
+	TMap<FName, TObjectPtr<UCharacterMaterialAppearance>> Appearances;
+
+	/** Appearance used when none is persisted (a key into Appearances). */
+	UPROPERTY(EditAnywhere, Category = "Appearance", meta = (GetOptions = "GetAppearanceNames"))
+	FName DefaultAppearance;
 
 	/** Maps a tool name (e.g. "Eyes", "Makeup") to the material-edit config that drives that tool. */
 	UPROPERTY(EditAnywhere, Category = "Config", Instanced)
-	TMap<FName, TObjectPtr<UCharacterMaterialEditConfig>> Configs;
+	TMap<FName, TObjectPtr<UCharacterMaterialEditConfig>> Configs;	
+
+	/** Slots users may override, keyed by reference mesh name. Independent of appearances. */
+	UPROPERTY(EditAnywhere, Category = "Material Overrides", Instanced, meta = (GetKeyOptions = "GetReferenceMeshNames"))
+	TMap<FName, TObjectPtr<UCharacterMaterialEditOverrideConfig>> MaterialOverrides;
 
 	/** Returns the config registered under InToolName, or null if none is registered under that name. */
 	UE_API UCharacterMaterialEditConfig* FindConfig(FName InToolName) const;
+
+	/** Returns the appearance registered under InName, or null. */
+	UE_API const UCharacterMaterialAppearance* FindAppearance(FName InName) const;
+
+	/** Logical slot names of a reference mesh (its SlotMaterials keys); empty for an unknown mesh. */
+	UE_API TArray<FName> GetReferenceMeshSlotNames(FName InMeshName) const;
+
+	/**
+	 * Warns once per parameter when two configs write the same slot parameter. Their application order is the map's
+	 * iteration order, so the later config silently overwrites the earlier one.
+	 */
+	UE_API void LogOverlappingConfigs() const;
+
+private:
+	/** Backs MaterialOverrides' key combobox: the keys in ReferenceMeshes. */
+	UFUNCTION()
+	TArray<FName> GetReferenceMeshNames() const;
+
+	/** Backs DefaultAppearance's combobox: the keys in Appearances. */
+	UFUNCTION()
+	TArray<FName> GetAppearanceNames() const;
 };
 
 #undef UE_API

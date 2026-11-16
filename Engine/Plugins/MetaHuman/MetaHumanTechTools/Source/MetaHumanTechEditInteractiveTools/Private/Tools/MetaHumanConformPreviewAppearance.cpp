@@ -5,11 +5,11 @@
 #include "MetaHumanTechEditInteractiveToolsLog.h"
 #include "Tools/MetaHumanConformPreviewProperties.h"
 #include "Tools/MetaHumanConformTargetScene.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConformPreviewAppearance)
 
-void UMetaHumanConformPreviewAppearance::Initialize(UMetaHumanConformPreviewProperties* InProperties, UCharacterPreviewMaterialTool* InMaterialTool,
+void UMetaHumanConformPreviewAppearance::Initialize(UMetaHumanConformPreviewProperties* InProperties, UCharacterMaterialEditTool* InMaterialTool,
 	FName InGrayAppearanceName, FSimpleDelegate InOnPropertiesChanged)
 {
 	Properties = InProperties;

@@ -19,7 +19,7 @@
 #include "Tools/MetaHumanConformTargetPreviewMaterialConfig.h"
 #include "Tools/MetaHumanConformTargetScene.h"
 #include "Tools/MetaHumanCustomMeshContourMechanic.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 #include "Widgets/SWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConformFromCustomMeshInteractiveTool)
@@ -71,12 +71,12 @@ void UMetaHumanConformFromCustomMeshInteractiveTool::Setup()
 	bHostUnavailable = false;
 	StartupError = FText::GetEmpty();
 	SetToolDisplayName(DisplayName);
-	UCharacterPreviewMaterialTool* PreviewMaterialTool = nullptr;
+	UCharacterMaterialEditTool* PreviewMaterialTool = nullptr;
 	if (const UCharacterEditToolRegistry* Registry = GetToolManager()->GetContextObjectStore()->FindContext<UCharacterEditToolRegistry>())
 	{
 		EditTool = Registry->Find<UMetaHumanSkeletalMeshEditTool>(ToolName);
 		LandmarkTrackingTool = Registry->Find<UMetaHumanLandmarkTrackingEditTool>(LandmarkTrackingToolName);
-		PreviewMaterialTool = Registry->Find<UCharacterPreviewMaterialTool>(PreviewMaterialToolName);
+		PreviewMaterialTool = Registry->Find<UCharacterMaterialEditTool>(PreviewMaterialToolName);
 	}
 	Properties = NewObject<UMetaHumanConformFromCustomMeshInteractiveToolProperties>(this);
 	Properties->RestoreProperties(this);

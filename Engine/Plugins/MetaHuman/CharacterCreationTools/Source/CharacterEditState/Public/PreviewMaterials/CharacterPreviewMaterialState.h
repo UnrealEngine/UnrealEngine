@@ -2,24 +2,21 @@
 
 #pragma once
 
-// Core
 #include "Containers/UnrealString.h"
-
-// CoreUObject
 #include "UObject/NameTypes.h"
 
 #include "CharacterPreviewMaterialState.generated.h"
 
 #define UE_API CHARACTEREDITSTATE_API
 
-/** Persistent appearance selection (a config in the preview-material config set); stored on the asset. */
-USTRUCT()
+/** Persistent appearance selection (an appearance in the material-edit config set); stored on the asset. */
+USTRUCT(BlueprintType)
 struct FCharacterPreviewMaterialState
 {
 	GENERATED_BODY()
 
-	/** Active appearance: a key into the preview-material config set; NAME_None when none. */
-	UPROPERTY(VisibleAnywhere, Category = "Preview Material")
+	/** Active appearance: a key into the material-edit config set's Appearances; NAME_None when none. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Preview Material")
 	FName ActiveAppearanceName;
 
 	/** True if an appearance is selected. */

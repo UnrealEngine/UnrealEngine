@@ -2,45 +2,81 @@
 
 #include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 
-// Core
+#include "Algo/Find.h"
+#include "CharacterEditToolsLog.h"
 #include "Containers/UnrealString.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Engine/Texture.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Char.h"
 #include "Misc/CString.h"
-#include "Misc/NotNull.h"
 #include "Misc/OutputDeviceNull.h"
-#include "Templates/Function.h"
-
-// CoreUObject
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
+#include "Templates/Function.h"
+#include "Templates/UnrealTemplate.h"
+#include "Tools/CharacterEditAssetLock.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
-
-// Engine
-#include "Engine/SkeletalMesh.h"
-#include "Engine/Texture.h"
-#include "Kismet/KismetSystemLibrary.h"
-#include "Materials/MaterialInstanceDynamic.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #endif
 
-// CharacterEditTools
-#include "Tools/CharacterEditAssetLock.h"
-#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
-#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMaterialEditTool)
 
 #define LOCTEXT_NAMESPACE "CharacterMaterialEditTool"
 
-namespace UE::CharacterEditTools::MaterialEditTool::Private
+namespace
 {
+	/** Copies the values InSource's instance chain overrides onto the parameters InTarget's parent also defines. */
+	void InheritMaterialParameters(const UMaterialInterface& InSource, UMaterialInstanceDynamic& InTarget, const TArray<FName>& InSkippedParameters)
+	{
+		const bool bOverriddenOnly = true;
+
+		TMap<FMaterialParameterInfo, FMaterialParameterMetadata> Parameters;
+		InTarget.GetAllParametersOfType(EMaterialParameterType::Scalar, Parameters);
+		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+		{
+			float Value = 0.0f;
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetScalarParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			{
+				InTarget.SetScalarParameterValueByInfo(Pair.Key, Value);
+			}
+		}
+
+		Parameters.Reset();
+		InTarget.GetAllParametersOfType(EMaterialParameterType::Vector, Parameters);
+		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+		{
+			FLinearColor Value;
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetVectorParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			{
+				InTarget.SetVectorParameterValueByInfo(Pair.Key, Value);
+			}
+		}
+
+		Parameters.Reset();
+		InTarget.GetAllParametersOfType(EMaterialParameterType::Texture, Parameters);
+		for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Pair : Parameters)
+		{
+			UTexture* Value = nullptr;
+			if (!InSkippedParameters.Contains(Pair.Key.Name) && InSource.GetTextureParameterValue(FHashedMaterialParameterInfo(Pair.Key), Value, bOverriddenOnly))
+			{
+				InTarget.SetTextureParameterValueByInfo(Pair.Key, Value);
+			}
+		}
+	}
+
 	/** Copies a property-bag-backed state into a bag, whose fields can be read and set by name. */
 	bool CopyToBag(const FInstancedStruct& InState, FInstancedPropertyBag& OutBag)
 	{
@@ -456,76 +492,7 @@ namespace UE::CharacterEditTools::MaterialEditTool::Private
 		const bool bIsLostToZero = Stored.HasValue() && Stored.GetValue() == 0.0 && Requested != 0.0;
 		return Stored.HasValue() && !bIsLostToZero && FMath::IsNearlyEqual(Stored.GetValue(), Requested, Tolerance);
 	}
-}
 
-void UCharacterMaterialEditTool::Initialize(const FInitParams& InParams)
-{
-	// Seed committed + working copies and metadata. No broadcast.
-	State = InParams.InitialState;
-	WorkingState = InParams.InitialState;
-	TransactionSessionName = InParams.TransactionSessionName;
-	ToolName = InParams.ToolName;
-	Config = InParams.Config;
-}
-
-void UCharacterMaterialEditTool::PreviewState(const FInstancedStruct& InState)
-{
-	// Live edit: update WorkingState and repaint; Commit() publishes.
-	WorkingState = InState;
-
-	NotifyChanged();
-}
-
-void UCharacterMaterialEditTool::SetState(const FInstancedStruct& InState)
-{
-	// Restore a host-held value: align committed + working state, repaint, no persist.
-	State = InState;
-	WorkingState = InState;
-
-	NotifyChanged();
-}
-
-const FInstancedStruct& UCharacterMaterialEditTool::GetState() const
-{
-	return WorkingState;
-}
-
-const FInstancedStruct& UCharacterMaterialEditTool::GetCommittedState() const
-{
-	return State;
-}
-
-void UCharacterMaterialEditTool::NotifyEdited()
-{
-	// Live edit: repaint only. Persistence happens on Commit().
-	NotifyChanged();
-}
-
-void UCharacterMaterialEditTool::Commit()
-{
-	// No-op if unchanged -- avoids an empty undo transaction.
-	if (WorkingState == State)
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	// Modify() snapshots the old State so undo restores the pre-edit value.
-	const FText TransactionLabel = TransactionSessionName.IsEmptyOrWhitespace()
-		? LOCTEXT("CommitState", "Edit Character Tool State")
-		: TransactionSessionName;
-
-	FScopedTransaction Transaction(TransactionLabel);
-	Modify();
-#endif
-
-	State = WorkingState;
-
-	NotifyCommitted();
-}
-
-namespace UE::CharacterEditTools::MaterialEditTool::Private
-{
 	/** A field as scripts read it: its type, value as text, default and the metadata the config authored for it. */
 	FCharacterMaterialEditField MakeField(const FInstancedPropertyBag& InState, const FPropertyBagPropertyDesc& InDesc, const UCharacterMaterialEditConfig* InConfig)
 	{
@@ -560,12 +527,831 @@ namespace UE::CharacterEditTools::MaterialEditTool::Private
 		Field.Category = GetMetaDataText(InDesc, CategoryKey);
 		return Field;
 	}
+
+	/**
+	 * Whether InState has the layout of InConfigName's state: the config's current one, or the one the tool already holds
+	 * (a host may still be seeding an older schema). Any other layout would be read as the config's by field name.
+	 */
+	bool IsStateLayoutValid(const UCharacterMaterialEditConfig* InConfig, const FInstancedStruct* InCurrentState, const FInstancedStruct& InState)
+	{
+		const UScriptStruct* StateStruct = InState.GetScriptStruct();
+		return StateStruct
+			&& ((InConfig && StateStruct == InConfig->GetPropertiesStruct())
+				|| (InCurrentState && StateStruct == InCurrentState->GetScriptStruct()));
+	}
+
+	/** Copies InConfigName's state from InStates into a bag, raising a script error when the tool edits no such bag-backed config. */
+	bool CopyConfigStateToBag(const TCHAR* InOperationName, const TMap<FName, FInstancedStruct>& InStates, FName InConfigName, FInstancedPropertyBag& OutBag)
+	{
+		const FInstancedStruct* State = InStates.Find(InConfigName);
+		if (State && CopyToBag(*State, OutBag))
+		{
+			return true;
+		}
+
+		TArray<FName> ConfigNames;
+		InStates.GenerateKeyArray(ConfigNames);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: no material config named '%s' with property-bag fields; valid configs: %s."),
+			InOperationName, *InConfigName.ToString(), *FString::JoinBy(ConfigNames, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return false;
+	}
 }
 
-TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::GetFields() const
+void UCharacterMaterialEditTool::ApplyMaterialEditMappings(
+	TNotNull<const UCharacterMaterialEditConfig*> InConfig,
+	FConstStructView InState,
+	TConstArrayView<FCharacterMaterialEditTarget> InTargets)
 {
-	using namespace UE::CharacterEditTools::MaterialEditTool::Private;
+	if (!InState.GetScriptStruct() || InTargets.IsEmpty())
+	{
+		return;
+	}
 
+	// Each mapping reads its source value(s) and writes its target slots' MIDs.
+	const FCharacterMaterialEditApplyContext ApplyContext{ InState, InTargets };
+	for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : InConfig->Mappings)
+	{
+		if (IsValid(Mapping))
+		{
+			Mapping->Apply(ApplyContext);
+		}
+	}
+}
+
+void UCharacterMaterialEditTool::Initialize(const FInitParams& InParams)
+{
+	// Seed config set and state; application is deferred until targets are attached. No broadcast.
+	ConfigSet = InParams.ConfigSet;
+	AppearanceState = InParams.InitialAppearanceState;
+	MaterialOverrideState = InParams.InitialMaterialOverrideState;
+	WorkingMaterialOverrideState = InParams.InitialMaterialOverrideState;
+	ParameterStates = InParams.InitialParameterStates;
+	WorkingParameterStates = InParams.InitialParameterStates;
+	TransactionSessionName = InParams.TransactionSessionName;
+	ToolName = InParams.ToolName;
+
+	// Seed the default appearance so the tool reports a concrete state the host can persist right away.
+	if (!AppearanceState.IsValid() && IsValid(ConfigSet))
+	{
+		AppearanceState.ActiveAppearanceName = ConfigSet->DefaultAppearance;
+	}
+
+	if (IsValid(ConfigSet))
+	{
+		ConfigSet->LogOverlappingConfigs();
+	}
+}
+
+UCharacterMaterialEditConfigSet* UCharacterMaterialEditTool::GetConfigSet() const
+{
+	return ConfigSet;
+}
+
+void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, USkeletalMesh*>& InMeshesByName)
+{
+	// Release the old targets' replacements first; they are keyed to the meshes being detached.
+	RestoreMaterials();
+
+	TargetMeshesByName.Reset();
+	ResolvedSlotsByMesh.Reset();
+	bAllTargetMeshesAttached = true;
+	for (const TPair<FName, USkeletalMesh*>& MeshPair : InMeshesByName)
+	{
+		if (!IsValid(MeshPair.Value))
+		{
+			bAllTargetMeshesAttached = false;
+			continue;
+		}
+
+		const FCharacterMaterialReferenceMesh* ReferenceMesh = IsValid(ConfigSet) ? ConfigSet->ReferenceMeshes.Find(MeshPair.Key) : nullptr;
+		if (!ReferenceMesh)
+		{
+			// No logical slot can resolve onto a mesh the config set doesn't know (likely a host wiring bug).
+			UE_LOGF(LogCharacterEditTools, Warning,
+				"Material edit tool: target mesh name '%ls' is not a reference mesh in the config set; ignoring it",
+				*MeshPair.Key.ToString());
+			bAllTargetMeshesAttached = false;
+			continue;
+		}
+
+		TMap<FName, FName> ResolvedSlots;
+		if (!ReferenceMesh->ResolveMaterialSlots(MeshPair.Value->GetMaterials(), MeshPair.Value->GetPathName(), MeshPair.Key, ResolvedSlots))
+		{
+			bAllTargetMeshesAttached = false;
+			continue;
+		}
+
+		TargetMeshesByName.Add(MeshPair.Key, MeshPair.Value);
+		ResolvedSlotsByMesh.Add(MeshPair.Key, MoveTemp(ResolvedSlots));
+	}
+
+	// Attaching/detaching re-syncs the targets to the current state without committing.
+	TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
+	ApplyToTargets();
+}
+
+bool UCharacterMaterialEditTool::AreAllTargetMeshesAttached() const
+{
+	return bAllTargetMeshesAttached;
+}
+
+void UCharacterMaterialEditTool::Shutdown()
+{
+	// Restore slots without notifying hosts during registry teardown.
+	RestoreMaterials();
+	PreviewAppearance = NAME_None;
+	ParameterAppearance = NAME_None;
+	TargetMeshesByName.Reset();
+	ResolvedSlotsByMesh.Reset();
+	Super::Shutdown();
+}
+
+void UCharacterMaterialEditTool::ApplyToTargets()
+{
+	RestoreMaterials();
+	ApplyAppearance();
+	ApplyMaterialOverrides();
+	ApplyParameters();
+
+	OnMaterialsApplied.Broadcast();
+	NotifyChanged();
+}
+
+FSkeletalMaterial* UCharacterMaterialEditTool::FindTargetSlot(const FCharacterMaterialMeshSlot& InSlot, USkeletalMesh*& OutMesh) const
+{
+	OutMesh = nullptr;
+
+	const TWeakObjectPtr<USkeletalMesh>* FoundMesh = TargetMeshesByName.Find(InSlot.MeshName);
+	USkeletalMesh* Mesh = FoundMesh ? FoundMesh->Get() : nullptr;
+	const TMap<FName, FName>* ResolvedSlots = ResolvedSlotsByMesh.Find(InSlot.MeshName);
+	const FName* ActualSlotName = ResolvedSlots ? ResolvedSlots->Find(InSlot.MaterialSlotName) : nullptr;
+	if (!IsValid(Mesh) || !ActualSlotName)
+	{
+		return nullptr;
+	}
+
+	OutMesh = Mesh;
+	return Algo::FindBy(Mesh->GetMaterials(), *ActualSlotName, &FSkeletalMaterial::MaterialSlotName);
+}
+
+void UCharacterMaterialEditTool::ReplaceSlotMaterial(TNotNull<USkeletalMesh*> InMesh, FSkeletalMaterial& InOutSlot, UMaterialInterface* InMaterial)
+{
+	FCharacterMaterialSlotBackup& Backup = MaterialBackups.AddDefaulted_GetRef();
+	Backup.Mesh = InMesh;
+	Backup.SlotName = InOutSlot.MaterialSlotName;
+	Backup.Material = InOutSlot.MaterialInterface;
+
+	InOutSlot.MaterialInterface = InMaterial;
+}
+
+bool UCharacterMaterialEditTool::RestoreMaterials()
+{
+	// Reverse order, so a slot replaced twice ends on its original material.
+	bool bRestored = false;
+	for (int32 Index = MaterialBackups.Num() - 1; Index >= 0; --Index)
+	{
+		const FCharacterMaterialSlotBackup& Backup = MaterialBackups[Index];
+		if (USkeletalMesh* Mesh = Backup.Mesh.Get())
+		{
+			if (FSkeletalMaterial* Slot = Algo::FindBy(Mesh->GetMaterials(), Backup.SlotName, &FSkeletalMaterial::MaterialSlotName))
+			{
+				Slot->MaterialInterface = Backup.Material;
+				bRestored = true;
+			}
+		}
+	}
+
+	MaterialBackups.Reset();
+	PreviewMaterialInstances.Reset();
+	OverrideRestrictions.Reset();
+	return bRestored;
+}
+
+void UCharacterMaterialEditTool::ApplyAppearance()
+{
+	const UCharacterMaterialAppearance* Appearance = GetEffectiveAppearanceConfig();
+	if (!IsValid(Appearance))
+	{
+		return;
+	}
+
+	// Every replacement is backed up, so a slot the next appearance doesn't author falls back to its original material.
+	const bool bTemporary = !PreviewAppearance.IsNone();
+	for (const UCharacterMaterialAppearanceSet* MaterialSet : Appearance->MaterialSets)
+	{
+		if (!IsValid(MaterialSet))
+		{
+			continue;
+		}
+
+		for (const TPair<FName, TSoftObjectPtr<UMaterialInterface>>& SlotPair : MaterialSet->SlotMaterials)
+		{
+			FCharacterMaterialMeshSlot Slot;
+			Slot.MeshName = MaterialSet->MeshName;
+			Slot.MaterialSlotName = SlotPair.Key;
+
+			USkeletalMesh* Mesh = nullptr;
+			FSkeletalMaterial* MaterialSlot = FindTargetSlot(Slot, Mesh);
+			if (!MaterialSlot)
+			{
+				continue;
+			}
+
+			UMaterialInterface* ParentMaterial = SlotPair.Value.LoadSynchronous();
+			if (!ParentMaterial)
+			{
+				continue;
+			}
+
+			// A MID of the authored parent (never of the slot's current MID, so re-applying never nests) lets the
+			// parameter mappings drive it. The mesh slot keeps it alive.
+			UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
+			if (!DynamicMaterial)
+			{
+				UE_LOGF(LogCharacterEditTools, Warning,
+					"Material edit tool: failed to create a dynamic material instance for slot '%ls' (parent '%ls')",
+					*SlotPair.Key.ToString(), *ParentMaterial->GetName());
+				continue;
+			}
+
+			if (bTemporary)
+			{
+				PreviewMaterialInstances.Add(DynamicMaterial);
+				ApplyPreviewParameters(DynamicMaterial);
+			}
+			ReplaceSlotMaterial(Mesh, *MaterialSlot, DynamicMaterial);
+		}
+	}
+}
+
+void UCharacterMaterialEditTool::ApplyMaterialOverrides()
+{
+	bMaterialOverridesAppliedSuccessfully = true;
+	const FName Appearance = GetEffectiveAppearance();
+	for (const FCharacterMaterialOverride& Override : WorkingMaterialOverrideState.Overrides)
+	{
+		if (!Override.bEnabled || Override.Material.IsNull())
+		{
+			continue;
+		}
+
+		const FCharacterMaterialEditOverride* OverrideConfig = FindMaterialOverrideConfig(Override.Slot);
+		if (!OverrideConfig || !OverrideConfig->bAllowOverride)
+		{
+			continue;
+		}
+
+		if (!OverrideConfig->AllowedAppearances.IsEmpty() && !OverrideConfig->AllowedAppearances.Contains(Appearance))
+		{
+			continue;
+		}
+
+		USkeletalMesh* Mesh = nullptr;
+		FSkeletalMaterial* MaterialSlot = FindTargetSlot(Override.Slot, Mesh);
+		if (!MaterialSlot)
+		{
+			continue;
+		}
+
+		UMaterialInterface* ParentMaterial = Override.Material.LoadSynchronous();
+		if (!ParentMaterial)
+		{
+			UE_LOGF(LogCharacterEditTools, Warning,
+				"Material edit tool: skipping override for slot '%ls' of '%ls': material '%ls' could not be loaded",
+				*Override.Slot.MaterialSlotName.ToString(), *Override.Slot.MeshName.ToString(), *Override.Material.ToString());
+			bMaterialOverridesAppliedSuccessfully = false;
+			continue;
+		}
+
+		UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
+		if (!DynamicMaterial)
+		{
+			bMaterialOverridesAppliedSuccessfully = false;
+			continue;
+		}
+
+		if (Override.bInheritParameters && MaterialSlot->MaterialInterface)
+		{
+			InheritMaterialParameters(*MaterialSlot->MaterialInterface, *DynamicMaterial, OverrideConfig->SkipInheritanceParameters);
+		}
+
+		ReplaceSlotMaterial(Mesh, *MaterialSlot, DynamicMaterial);
+
+		// Parameters write the override like any slot MID, unless it opts out of inheriting them. A later entry for the
+		// same slot replaced its material, so it also replaces the restriction.
+		FCharacterMaterialSlotRestriction* Restriction = Algo::FindBy(OverrideRestrictions, Override.Slot, &FCharacterMaterialSlotRestriction::Slot);
+		if (!Restriction)
+		{
+			Restriction = &OverrideRestrictions.AddDefaulted_GetRef();
+			Restriction->Slot = Override.Slot;
+		}
+		Restriction->bAcceptsEdits = Override.bInheritParameters;
+		Restriction->SkippedParameters = OverrideConfig->SkipInheritanceParameters;
+	}
+}
+
+void UCharacterMaterialEditTool::ApplyParameters(FName InConfigName)
+{
+	// Parameter mappings must not overwrite a temporary appearance's own parameters (e.g. a matcap's color).
+	if (!IsValid(ConfigSet) || !PreviewAppearance.IsNone() || WorkingParameterStates.IsEmpty())
+	{
+		return;
+	}
+
+	// Targets are the current slot MIDs, addressed by logical slot so mappings stay independent of mesh layouts.
+	TArray<FCharacterMaterialEditTarget> Targets;
+	for (const TPair<FName, TMap<FName, FName>>& MeshSlots : ResolvedSlotsByMesh)
+	{
+		const TWeakObjectPtr<USkeletalMesh>* FoundMesh = TargetMeshesByName.Find(MeshSlots.Key);
+		USkeletalMesh* Mesh = FoundMesh ? FoundMesh->Get() : nullptr;
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+
+		for (const TPair<FName, FName>& Slot : MeshSlots.Value)
+		{
+			const FSkeletalMaterial* MaterialSlot = Algo::FindBy(Mesh->GetMaterials(), Slot.Value, &FSkeletalMaterial::MaterialSlotName);
+			if (!MaterialSlot)
+			{
+				continue;
+			}
+
+			FCharacterMaterialEditTarget& Target = Targets.AddDefaulted_GetRef();
+			Target.Slot.MeshName = MeshSlots.Key;
+			Target.Slot.MaterialSlotName = Slot.Key;
+			Target.Material = Cast<UMaterialInstanceDynamic>(MaterialSlot->MaterialInterface);
+
+			const FCharacterMaterialSlotRestriction* Restriction = Algo::FindBy(OverrideRestrictions, Target.Slot, &FCharacterMaterialSlotRestriction::Slot);
+			if (Restriction)
+			{
+				Target.bAcceptsEdits = Restriction->bAcceptsEdits;
+				Target.SkippedParameters = Restriction->SkippedParameters;
+			}
+		}
+	}
+
+	// Reapplying the other configs on a single-config edit would let an unchanged config that maps the same
+	// parameter overwrite the edit, and would rerun their texture loads on every drag.
+	for (const TPair<FName, FInstancedStruct>& StatePair : WorkingParameterStates)
+	{
+		if (!InConfigName.IsNone() && StatePair.Key != InConfigName)
+		{
+			continue;
+		}
+
+		if (const UCharacterMaterialEditConfig* Config = ConfigSet->FindConfig(StatePair.Key))
+		{
+			ApplyMaterialEditMappings(Config, FConstStructView(StatePair.Value), Targets);
+		}
+	}
+}
+
+void UCharacterMaterialEditTool::SetActiveAppearance(FName InAppearanceName)
+{
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SetActiveAppearance"));
+	if (!Operation.IsAcquired())
+	{
+		return;
+	}
+
+	// An unknown key would be saved as the character's appearance and leave it with no materials. Appearances hidden
+	// from the picker stay selectable by key.
+	if (InAppearanceName.IsNone() || !HasAppearance(InAppearanceName))
+	{
+		const TArray<FName> Names = GetAppearanceNames();
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetActiveAppearance: no appearance named '%s'; valid appearances: %s."),
+			*InAppearanceName.ToString(), *FString::JoinBy(Names, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return;
+	}
+
+	// Committed even when the tool already shows it: the asset is the source of truth and may hold another appearance
+	// that the tool hasn't been re-seeded with yet, and the commit writes the choice to the asset. It also drops any
+	// temporary appearance and its preview parameters.
+	CommitAppearance(InAppearanceName);
+}
+
+void UCharacterMaterialEditTool::CommitAppearance(FName InAppearanceName)
+{
+	ParameterAppearance = NAME_None;
+	PreviewAppearance = NAME_None;
+
+	// Transact the appearance only; reconcile paths (bSuppressCommit) open no transaction.
+	{
+#if WITH_EDITOR
+		FScopedTransaction Transaction(LOCTEXT("SetActiveAppearance", "Set Preview Material"), !bSuppressCommit);
+		Modify();
+#endif
+		AppearanceState.ActiveAppearanceName = InAppearanceName;
+	}
+
+	ApplyToTargets();
+
+	if (!bSuppressCommit)
+	{
+		UE_LOGF(LogCharacterEditTools, Display, "Material edit tool: set active appearance '%ls'", *InAppearanceName.ToString());
+		OnCommitted.Broadcast();
+	}
+}
+
+bool UCharacterMaterialEditTool::SetPreviewAppearance(FName InAppearanceName)
+{
+	if (InAppearanceName.IsNone() || !HasAppearance(InAppearanceName))
+	{
+		return false;
+	}
+
+	if (ParameterAppearance != InAppearanceName)
+	{
+		ParameterAppearance = NAME_None;
+	}
+	PreviewAppearance = InAppearanceName;
+	ApplyToTargets();
+	return true;
+}
+
+void UCharacterMaterialEditTool::ClearPreviewAppearance()
+{
+	if (!PreviewAppearance.IsNone())
+	{
+		ParameterAppearance = NAME_None;
+		PreviewAppearance = NAME_None;
+		ApplyToTargets();
+	}
+}
+
+FName UCharacterMaterialEditTool::GetPreviewAppearance() const
+{
+	return PreviewAppearance;
+}
+
+FName UCharacterMaterialEditTool::GetEffectiveAppearance() const
+{
+	return PreviewAppearance.IsNone() ? GetActiveAppearance() : PreviewAppearance;
+}
+
+bool UCharacterMaterialEditTool::HasAppearance(FName InAppearanceName) const
+{
+	return IsValid(ConfigSet) && IsValid(ConfigSet->FindAppearance(InAppearanceName));
+}
+
+void UCharacterMaterialEditTool::SetPreviewMaterialParameters(FName InAppearanceName, FLinearColor InColor, float InOpacity)
+{
+	ParameterAppearance = InAppearanceName;
+	PreviewColor = InColor;
+	PreviewOpacity = FMath::Clamp(InOpacity, 0.0f, 1.0f);
+	if (PreviewAppearance == ParameterAppearance && !PreviewAppearance.IsNone())
+	{
+		for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : PreviewMaterialInstances)
+		{
+			if (UMaterialInstanceDynamic* MID = Material.Get())
+			{
+				ApplyPreviewParameters(MID);
+			}
+		}
+	}
+}
+
+void UCharacterMaterialEditTool::ApplyPreviewParameters(UMaterialInstanceDynamic* InMaterial)
+{
+	if (!ParameterAppearance.IsNone() && PreviewAppearance == ParameterAppearance)
+	{
+		InMaterial->SetVectorParameterValue(TEXT("BaseColor"), PreviewColor);
+		InMaterial->SetScalarParameterValue(TEXT("Opacity"), PreviewOpacity);
+		InMaterial->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+	}
+}
+
+FName UCharacterMaterialEditTool::GetActiveAppearance() const
+{
+	// The persisted selection wins; the config-set default covers a state without one. Not written back.
+	if (!AppearanceState.ActiveAppearanceName.IsNone())
+	{
+		return AppearanceState.ActiveAppearanceName;
+	}
+
+	return IsValid(ConfigSet) ? ConfigSet->DefaultAppearance : NAME_None;
+}
+
+FName UCharacterMaterialEditTool::ScriptGetActiveAppearance() const
+{
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetActiveAppearance"));
+	return bIsAttached ? GetActiveAppearance() : NAME_None;
+}
+
+TArray<FName> UCharacterMaterialEditTool::GetAppearanceNames() const
+{
+	TArray<FName> Names;
+	const bool bIsAttached = CheckScriptAttached(TEXT("GetAppearanceNames"));
+	if (bIsAttached)
+	{
+		for (const FCharacterMaterialAppearanceEntry& Entry : GetAppearances())
+		{
+			// None is the unset selection, so an unnamed appearance cannot be selected.
+			if (!Entry.Key.IsNone())
+			{
+				Names.Add(Entry.Key);
+			}
+		}
+	}
+
+	return Names;
+}
+
+FText UCharacterMaterialEditTool::GetActiveDisplayName() const
+{
+	if (const UCharacterMaterialAppearance* Appearance = IsValid(ConfigSet) ? ConfigSet->FindAppearance(GetActiveAppearance()) : nullptr)
+	{
+		return Appearance->DisplayName;
+	}
+
+	return FText::GetEmpty();
+}
+
+TArray<FCharacterMaterialAppearanceEntry> UCharacterMaterialEditTool::GetAppearances(bool bInIncludeHidden) const
+{
+	TArray<FCharacterMaterialAppearanceEntry> Appearances;
+	if (!IsValid(ConfigSet))
+	{
+		return Appearances;
+	}
+
+	Appearances.Reserve(ConfigSet->Appearances.Num());
+	for (const TPair<FName, TObjectPtr<UCharacterMaterialAppearance>>& AppearancePair : ConfigSet->Appearances)
+	{
+		if (IsValid(AppearancePair.Value) && (bInIncludeHidden || AppearancePair.Value->bUserSelectable))
+		{
+			FCharacterMaterialAppearanceEntry& Entry = Appearances.AddDefaulted_GetRef();
+			Entry.Key = AppearancePair.Key;
+			Entry.DisplayName = AppearancePair.Value->DisplayName;
+		}
+	}
+
+	return Appearances;
+}
+
+FCharacterPreviewMaterialState UCharacterMaterialEditTool::GetAppearanceState() const
+{
+	return AppearanceState;
+}
+
+void UCharacterMaterialEditTool::SetAppearanceState(const FCharacterPreviewMaterialState& InState)
+{
+	// Restore a host-held value; undo/redo go through ReconcileAfterUndo() instead.
+	AppearanceState = InState;
+
+	TGuardValue<bool> SuppressCommitGuard(bSuppressCommit, true);
+	ApplyToTargets();
+}
+
+const UCharacterMaterialAppearance* UCharacterMaterialEditTool::GetEffectiveAppearanceConfig() const
+{
+	return IsValid(ConfigSet) ? ConfigSet->FindAppearance(GetEffectiveAppearance()) : nullptr;
+}
+
+TArray<FCharacterMaterialOverrideSlotInfo> UCharacterMaterialEditTool::GetMaterialOverrideSlots() const
+{
+	TArray<FCharacterMaterialOverrideSlotInfo> Slots;
+	if (!IsValid(ConfigSet))
+	{
+		return Slots;
+	}
+
+	for (const TPair<FName, TObjectPtr<UCharacterMaterialEditOverrideConfig>>& OverridePair : ConfigSet->MaterialOverrides)
+	{
+		const UCharacterMaterialEditOverrideConfig* OverrideConfig = OverridePair.Value;
+		if (!IsValid(OverrideConfig) || !ConfigSet->ReferenceMeshes.Contains(OverridePair.Key))
+		{
+			continue;
+		}
+
+		for (const FCharacterMaterialEditOverride& Override : OverrideConfig->Overrides)
+		{
+			if (!Override.bAllowOverride || Override.MaterialSlot.IsNone())
+			{
+				continue;
+			}
+
+			FCharacterMaterialMeshSlot Slot;
+			Slot.MeshName = OverridePair.Key;
+			Slot.MaterialSlotName = Override.MaterialSlot;
+			if (Algo::FindBy(Slots, Slot, &FCharacterMaterialOverrideSlotInfo::Slot))
+			{
+				continue;
+			}
+
+			FCharacterMaterialOverrideSlotInfo& Info = Slots.AddDefaulted_GetRef();
+			Info.Slot = Slot;
+			Info.Label = Override.Label.IsEmpty()
+				? FText::FromName(Override.MaterialSlot)
+				: FText::Format(LOCTEXT("OverrideSlotLabel", "{0} ({1})"), Override.Label, FText::FromName(Override.MaterialSlot));
+		}
+	}
+
+	return Slots;
+}
+
+FCharacterMaterialOverrideState UCharacterMaterialEditTool::GetMaterialOverrideState() const
+{
+	return WorkingMaterialOverrideState;
+}
+
+FCharacterMaterialOverrideState UCharacterMaterialEditTool::GetCommittedMaterialOverrideState() const
+{
+	return MaterialOverrideState;
+}
+
+TArray<FCharacterMaterialSlotRestriction> UCharacterMaterialEditTool::GetOverrideRestrictions() const
+{
+	return OverrideRestrictions;
+}
+
+bool UCharacterMaterialEditTool::DidMaterialOverridesApplySuccessfully() const
+{
+	return bMaterialOverridesAppliedSuccessfully;
+}
+
+void UCharacterMaterialEditTool::PreviewMaterialOverrides(const FCharacterMaterialOverrideState& InState)
+{
+	WorkingMaterialOverrideState = InState;
+	ApplyToTargets();
+}
+
+void UCharacterMaterialEditTool::CommitMaterialOverrides()
+{
+	if (bSuppressCommit || WorkingMaterialOverrideState == MaterialOverrideState)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(LOCTEXT("CommitMaterialOverrides", "Edit Material Overrides"));
+	Modify();
+#endif
+
+	MaterialOverrideState = WorkingMaterialOverrideState;
+	NotifyCommitted();
+}
+
+void UCharacterMaterialEditTool::SetMaterialOverrideState(const FCharacterMaterialOverrideState& InState)
+{
+	MaterialOverrideState = InState;
+	WorkingMaterialOverrideState = InState;
+	ApplyToTargets();
+}
+
+bool UCharacterMaterialEditTool::SetMaterialOverride(const FCharacterMaterialMeshSlot& InSlot, TSoftObjectPtr<UMaterialInterface> InMaterial,
+	bool bInInheritParameters, bool bInEnabled)
+{
+	const FCharacterMaterialEditOverride* OverrideConfig = FindMaterialOverrideConfig(InSlot);
+	if (!OverrideConfig || !OverrideConfig->bAllowOverride)
+	{
+		return false;
+	}
+
+	FCharacterMaterialOverrideState EditedState = WorkingMaterialOverrideState;
+	FCharacterMaterialOverride* Override = Algo::FindBy(EditedState.Overrides, InSlot, &FCharacterMaterialOverride::Slot);
+	if (!Override)
+	{
+		Override = &EditedState.Overrides.AddDefaulted_GetRef();
+		Override->Slot = InSlot;
+	}
+
+	Override->Material = InMaterial;
+	Override->bInheritParameters = bInInheritParameters;
+	Override->bEnabled = bInEnabled;
+	PreviewMaterialOverrides(EditedState);
+	return true;
+}
+
+bool UCharacterMaterialEditTool::RemoveMaterialOverride(const FCharacterMaterialMeshSlot& InSlot)
+{
+	FCharacterMaterialOverrideState EditedState = WorkingMaterialOverrideState;
+	const int32 NumRemoved = EditedState.Overrides.RemoveAll([&InSlot](const FCharacterMaterialOverride& InEntry)
+		{
+			return InEntry.Slot == InSlot;
+		});
+	if (NumRemoved == 0)
+	{
+		return false;
+	}
+
+	PreviewMaterialOverrides(EditedState);
+	return true;
+}
+
+const FCharacterMaterialEditOverride* UCharacterMaterialEditTool::FindMaterialOverrideConfig(const FCharacterMaterialMeshSlot& InSlot) const
+{
+	if (!IsValid(ConfigSet))
+	{
+		return nullptr;
+	}
+
+	const TObjectPtr<UCharacterMaterialEditOverrideConfig>* OverrideConfig = ConfigSet->MaterialOverrides.Find(InSlot.MeshName);
+	if (!OverrideConfig || !IsValid(*OverrideConfig))
+	{
+		return nullptr;
+	}
+
+	return Algo::FindBy((*OverrideConfig)->Overrides, InSlot.MaterialSlotName, &FCharacterMaterialEditOverride::MaterialSlot);
+}
+
+TArray<FName> UCharacterMaterialEditTool::GetParameterConfigNames() const
+{
+	TArray<FName> ConfigNames;
+	WorkingParameterStates.GenerateKeyArray(ConfigNames);
+	return ConfigNames;
+}
+
+bool UCharacterMaterialEditTool::HasParameterState(FName InConfigName) const
+{
+	return WorkingParameterStates.Contains(InConfigName);
+}
+
+UCharacterMaterialEditConfig* UCharacterMaterialEditTool::GetConfig(FName InConfigName) const
+{
+	return IsValid(ConfigSet) ? ConfigSet->FindConfig(InConfigName) : nullptr;
+}
+
+void UCharacterMaterialEditTool::PreviewState(FName InConfigName, const FInstancedStruct& InState)
+{
+	FInstancedStruct* WorkingState = WorkingParameterStates.Find(InConfigName);
+	if (!WorkingState)
+	{
+		return;
+	}
+
+	if (!IsStateLayoutValid(GetConfig(InConfigName), WorkingState, InState))
+	{
+		UE_LOGF(LogCharacterEditTools, Warning, "Material edit tool: ignoring a preview of config '%ls' whose state layout does not match the config",
+			*InConfigName.ToString());
+		return;
+	}
+
+	// Live edit: parameters write onto the existing MIDs, so slot materials are not rebuilt.
+	*WorkingState = InState;
+	ApplyParameters(InConfigName);
+	NotifyChanged();
+}
+
+void UCharacterMaterialEditTool::SetState(FName InConfigName, const FInstancedStruct& InState)
+{
+	const FInstancedStruct* WorkingState = WorkingParameterStates.Find(InConfigName);
+	if (!WorkingState)
+	{
+		return;
+	}
+
+	if (!IsStateLayoutValid(GetConfig(InConfigName), WorkingState, InState))
+	{
+		UE_LOGF(LogCharacterEditTools, Warning, "Material edit tool: ignoring a new state for config '%ls' whose layout does not match the config",
+			*InConfigName.ToString());
+		return;
+	}
+
+	ParameterStates.Add(InConfigName, InState);
+	WorkingParameterStates.Add(InConfigName, InState);
+	ApplyParameters(InConfigName);
+	NotifyChanged();
+}
+
+FInstancedStruct UCharacterMaterialEditTool::GetState(FName InConfigName) const
+{
+	const FInstancedStruct* WorkingState = WorkingParameterStates.Find(InConfigName);
+	return WorkingState ? *WorkingState : FInstancedStruct();
+}
+
+FInstancedStruct UCharacterMaterialEditTool::GetCommittedState(FName InConfigName) const
+{
+	const FInstancedStruct* CommittedState = ParameterStates.Find(InConfigName);
+	return CommittedState ? *CommittedState : FInstancedStruct();
+}
+
+void UCharacterMaterialEditTool::Commit(FName InConfigName)
+{
+	const FInstancedStruct* WorkingState = WorkingParameterStates.Find(InConfigName);
+	const FInstancedStruct* CommittedState = ParameterStates.Find(InConfigName);
+	if (!WorkingState || (CommittedState && *WorkingState == *CommittedState))
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	// Modify() snapshots the committed states so undo restores the pre-edit value.
+	const FText TransactionLabel = TransactionSessionName.IsEmptyOrWhitespace()
+		? LOCTEXT("CommitState", "Edit Character Tool State")
+		: TransactionSessionName;
+
+	FScopedTransaction Transaction(TransactionLabel);
+	Modify();
+#endif
+
+	ParameterStates.Add(InConfigName, *WorkingState);
+	NotifyCommitted();
+}
+
+TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::GetFields(FName InConfigName) const
+{
 	TArray<FCharacterMaterialEditField> Fields;
 	const bool bIsAttached = CheckScriptAttached(TEXT("GetFields"));
 	if (!bIsAttached)
@@ -574,66 +1360,71 @@ TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::GetFields() cons
 	}
 
 	FInstancedPropertyBag Bag;
-	const bool bIsCopied = CopyToBag(State, Bag);
+	const bool bIsCopied = CopyConfigStateToBag(TEXT("GetFields"), ParameterStates, InConfigName, Bag);
 	if (!bIsCopied)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetFields: tool '%s' has no property-bag fields to read."), *ToolName.ToString()));
 		return Fields;
 	}
 
+	const UCharacterMaterialEditConfig* Config = GetConfig(InConfigName);
 	for (const FPropertyBagPropertyDesc& Desc : Bag.GetPropertyBagStruct()->GetPropertyDescs())
 	{
 		Fields.Add(MakeField(Bag, Desc, Config));
 	}
+
 	return Fields;
 }
 
-FInstancedPropertyBag UCharacterMaterialEditTool::GetValues() const
+FInstancedPropertyBag UCharacterMaterialEditTool::GetValues(FName InConfigName) const
 {
-	using namespace UE::CharacterEditTools::MaterialEditTool::Private;
-
 	FInstancedPropertyBag Bag;
 	const bool bIsAttached = CheckScriptAttached(TEXT("GetValues"));
-	if (!bIsAttached)
+	if (bIsAttached)
 	{
-		return Bag;
+		CopyConfigStateToBag(TEXT("GetValues"), ParameterStates, InConfigName, Bag);
 	}
-	const bool bIsCopied = CopyToBag(State, Bag);
-	if (!bIsCopied)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetValues: tool '%s' has no property-bag fields to read."), *ToolName.ToString()));
-	}
+
 	return Bag;
 }
 
-FInstancedPropertyBag UCharacterMaterialEditTool::GetDefaultValues() const
+FInstancedPropertyBag UCharacterMaterialEditTool::GetDefaultValues(FName InConfigName) const
 {
 	const bool bIsAttached = CheckScriptAttached(TEXT("GetDefaultValues"));
-	return bIsAttached && Config ? Config->CustomPropertiesStruct : FInstancedPropertyBag();
+	if (!bIsAttached)
+	{
+		return FInstancedPropertyBag();
+	}
+
+	const UCharacterMaterialEditConfig* Config = HasParameterState(InConfigName) ? GetConfig(InConfigName) : nullptr;
+	if (!Config)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetDefaultValues: no material config named '%s'; valid configs: %s."),
+			*InConfigName.ToString(), *FString::JoinBy(GetParameterConfigNames(), TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return FInstancedPropertyBag();
+	}
+
+	return Config->CustomPropertiesStruct;
 }
 
-FInstancedPropertyBag UCharacterMaterialEditTool::SetValues(const FInstancedPropertyBag& Values)
+FInstancedPropertyBag UCharacterMaterialEditTool::SetValues(FName InConfigName, const FInstancedPropertyBag& InValues)
 {
-	using namespace UE::CharacterEditTools::MaterialEditTool::Private;
-
-	FInstancedPropertyBag Committed;
 	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SetValues"));
 	if (!Operation.IsAcquired())
 	{
-		return Committed;
+		return FInstancedPropertyBag();
 	}
 
 	// Built on the working state, as every edit is, so an edit the user is still previewing is kept.
 	FInstancedPropertyBag Bag;
-	const bool bIsWorkingCopied = CopyToBag(WorkingState, Bag);
-	const bool bIsCommittedCopied = CopyToBag(State, Committed);
-	const bool bIsCopied = bIsWorkingCopied && bIsCommittedCopied;
+	FInstancedPropertyBag Committed;
+	const bool bIsCopied = CopyConfigStateToBag(TEXT("SetValues"), WorkingParameterStates, InConfigName, Bag)
+		&& CopyConfigStateToBag(TEXT("SetValues"), ParameterStates, InConfigName, Committed);
 	if (!bIsCopied)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: tool '%s' has no property-bag fields to set."), *ToolName.ToString()));
 		return FInstancedPropertyBag();
 	}
-	const UPropertyBag* SourceStruct = Values.GetPropertyBagStruct();
+
+	const UPropertyBag* SourceStruct = InValues.GetPropertyBagStruct();
 	if (!SourceStruct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetValues: pass a property bag, such as the one get_values gives."));
@@ -646,16 +1437,18 @@ FInstancedPropertyBag UCharacterMaterialEditTool::SetValues(const FInstancedProp
 		const FPropertyBagPropertyDesc* CommittedDesc = Committed.FindPropertyDescByName(SourceDesc.Name);
 		if (!TargetDesc || !CommittedDesc)
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: tool '%s' has no field named '%s'; get_fields lists them."),
-				*ToolName.ToString(), *SourceDesc.Name.ToString()));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: config '%s' has no field named '%s'; get_fields lists them."),
+				*InConfigName.ToString(), *SourceDesc.Name.ToString()));
 			return FInstancedPropertyBag();
 		}
+
 		if (!TargetDesc->CompatibleType(SourceDesc))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: '%s' must be a %s value."),
 				*SourceDesc.Name.ToString(), *StaticEnum<EPropertyBagPropertyType>()->GetNameStringByValue(static_cast<int64>(TargetDesc->ValueType))));
 			return FInstancedPropertyBag();
 		}
+
 		// CompatibleType checks the class of an Object reference only; a soft or class reference must match too.
 		const bool bIsClassedReference = TargetDesc->ValueType == EPropertyBagPropertyType::SoftObject
 			|| TargetDesc->ValueType == EPropertyBagPropertyType::Class
@@ -669,43 +1462,45 @@ FInstancedPropertyBag UCharacterMaterialEditTool::SetValues(const FInstancedProp
 			return FInstancedPropertyBag();
 		}
 
-		const void* SourceValue = SourceDesc.CachedProperty->ContainerPtrToValuePtr<void>(Values.GetValue().GetMemory());
+		const void* SourceValue = SourceDesc.CachedProperty->ContainerPtrToValuePtr<void>(InValues.GetValue().GetMemory());
 		const void* CommittedValue = CommittedDesc->CachedProperty->ContainerPtrToValuePtr<void>(Committed.GetValue().GetMemory());
+
 		// A whole bag from get_values repeats the committed values, which would otherwise overwrite a preview with them.
 		if (TargetDesc->CachedProperty->Identical(CommittedValue, SourceValue))
 		{
 			continue;
 		}
+
 		const TOptional<double> Number = GetNumericValue(SourceDesc, SourceValue);
 		if (Number.IsSet() && !FMath::IsFinite(Number.GetValue()))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: '%s' must be a finite number."), *SourceDesc.Name.ToString()));
 			return FInstancedPropertyBag();
 		}
+
 		if (Number.IsSet() && !IsWithinClamp(*TargetDesc, Number.GetValue()))
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetValues: %g is outside the range of '%s'; get_fields gives its clamp_min and clamp_max."),
 				Number.GetValue(), *SourceDesc.Name.ToString()));
 			return FInstancedPropertyBag();
 		}
+
 		void* TargetValue = TargetDesc->CachedProperty->ContainerPtrToValuePtr<void>(Bag.GetMutableValue().GetMemory());
 		TargetDesc->CachedProperty->CopyCompleteValue(TargetValue, SourceValue);
 	}
 
 	FInstancedStruct NewState;
 	NewState.InitializeAs(Bag.GetPropertyBagStruct(), Bag.GetValue().GetMemory());
-	PreviewState(NewState);
-	Commit();
+	PreviewState(InConfigName, NewState);
+	Commit(InConfigName);
 
 	FInstancedPropertyBag Stored;
-	CopyToBag(State, Stored);
+	CopyToBag(ParameterStates.FindChecked(InConfigName), Stored);
 	return Stored;
 }
 
-TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::SetFieldValues(const TMap<FName, FString>& Values)
+TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::SetFieldValues(FName InConfigName, const TMap<FName, FString>& InValues)
 {
-	using namespace UE::CharacterEditTools::MaterialEditTool::Private;
-
 	TArray<FCharacterMaterialEditField> SetFields;
 	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("SetFieldValues"));
 	if (!Operation.IsAcquired())
@@ -716,22 +1511,22 @@ TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::SetFieldValues(c
 	// Built on the working state, as every edit is, so an edit the user is still previewing, such as an open color
 	// picker's, is kept rather than discarded by this commit.
 	FInstancedPropertyBag Bag;
-	const bool bIsCopied = CopyToBag(WorkingState, Bag);
+	const bool bIsCopied = CopyConfigStateToBag(TEXT("SetFieldValues"), WorkingParameterStates, InConfigName, Bag);
 	if (!bIsCopied)
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetFieldValues: tool '%s' has no property-bag fields to set."), *ToolName.ToString()));
 		return SetFields;
 	}
 
-	for (const TPair<FName, FString>& Value : Values)
+	for (const TPair<FName, FString>& Value : InValues)
 	{
 		const FPropertyBagPropertyDesc* Desc = Bag.FindPropertyDescByName(Value.Key);
 		if (!Desc)
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetFieldValues: tool '%s' has no field named '%s'; get_fields lists them."),
-				*ToolName.ToString(), *Value.Key.ToString()));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetFieldValues: config '%s' has no field named '%s'; get_fields lists them."),
+				*InConfigName.ToString(), *Value.Key.ToString()));
 			return SetFields;
 		}
+
 		const bool bIsSet = SetFieldValue(Bag, *Desc, Value.Value);
 		if (!bIsSet)
 		{
@@ -743,14 +1538,15 @@ TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::SetFieldValues(c
 
 	FInstancedStruct NewState;
 	NewState.InitializeAs(Bag.GetPropertyBagStruct(), Bag.GetValue().GetMemory());
-	PreviewState(NewState);
-	Commit();
+	PreviewState(InConfigName, NewState);
+	Commit(InConfigName);
 
 	FInstancedPropertyBag Stored;
-	const bool bIsStoredCopied = CopyToBag(State, Stored);
+	const bool bIsStoredCopied = CopyToBag(ParameterStates.FindChecked(InConfigName), Stored);
 	if (bIsStoredCopied)
 	{
-		for (const TPair<FName, FString>& Value : Values)
+		const UCharacterMaterialEditConfig* Config = GetConfig(InConfigName);
+		for (const TPair<FName, FString>& Value : InValues)
 		{
 			if (const FPropertyBagPropertyDesc* Desc = Stored.FindPropertyDescByName(Value.Key))
 			{
@@ -758,104 +1554,42 @@ TArray<FCharacterMaterialEditField> UCharacterMaterialEditTool::SetFieldValues(c
 			}
 		}
 	}
+
 	return SetFields;
 }
 
-const UCharacterMaterialEditConfig* UCharacterMaterialEditTool::GetConfig() const
+#if WITH_EDITOR
+void UCharacterMaterialEditTool::PreEditUndo()
 {
-	return Config;
+	Super::PreEditUndo();
+
+	PreUndoMaterialOverrideState = MaterialOverrideState;
+	PreUndoParameterStates = ParameterStates;
 }
-
-void UCharacterMaterialEditTool::SetTargetMeshes(const TMap<FName, TObjectPtr<USkeletalMesh>>& InMeshesByName,
-	const TArray<FCharacterMaterialSlotRestriction>& InRestrictions)
-{
-	TArray<FCharacterMaterialEditTarget> Targets;
-	for (const TPair<FName, TObjectPtr<USkeletalMesh>>& MeshPair : InMeshesByName)
-	{
-		if (!IsValid(MeshPair.Value))
-		{
-			continue;
-		}
-
-		for (const FSkeletalMaterial& Slot : MeshPair.Value->GetMaterials())
-		{
-			FCharacterMaterialEditTarget& Target = Targets.AddDefaulted_GetRef();
-			Target.Slot.MeshName = MeshPair.Key;
-			Target.Slot.MaterialSlotName = Slot.MaterialSlotName;
-			Target.Material = Cast<UMaterialInstanceDynamic>(Slot.MaterialInterface);
-
-			const FCharacterMaterialSlotRestriction* Restriction = InRestrictions.FindByPredicate(
-				[&Target](const FCharacterMaterialSlotRestriction& Entry)
-				{
-					return Entry.Slot.MeshName == Target.Slot.MeshName && Entry.Slot.MaterialSlotName == Target.Slot.MaterialSlotName;
-				});
-			if (Restriction)
-			{
-				Target.bAcceptsEdits = Restriction->bAcceptsEdits;
-				Target.SkippedParameters = Restriction->SkippedParameters;
-			}
-		}
-	}
-
-	SetTargetMaterials(Targets);
-}
-
-void UCharacterMaterialEditTool::SetTargetMaterials(TConstArrayView<FCharacterMaterialEditTarget> InTargets)
-{
-	TargetMaterials = TArray<FCharacterMaterialEditTarget>(InTargets);
-	ApplyToTargets();
-}
-
-void UCharacterMaterialEditTool::Shutdown()
-{
-	TargetMaterials.Reset();
-	Super::Shutdown();
-}
-
-void UCharacterMaterialEditTool::ApplyToTargets()
-{
-	if (!Config || TargetMaterials.IsEmpty())
-	{
-		return;
-	}
-
-	const FConstStructView StateView(GetState());
-	if (!StateView.GetScriptStruct())
-	{
-		return;
-	}
-
-	// Each mapping reads its source value(s) and writes its target slots' MIDs.
-	const FCharacterMaterialEditApplyContext ApplyContext{ StateView, TargetMaterials };
-	for (const TObjectPtr<UCharacterMaterialEditMapping>& Mapping : Config->Mappings)
-	{
-		if (IsValid(Mapping))
-		{
-			Mapping->Apply(ApplyContext);
-		}
-	}
-}
-
-void UCharacterMaterialEditTool::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	// Only bind the self-apply on real instances, not the CDO.
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		return;
-	}
-
-	// Self-apply: OnChanged pushes state onto the materials, so the host needs no wiring.
-	OnChanged.AddUObject(this, &UCharacterMaterialEditTool::ApplyToTargets);
-}
+#endif
 
 void UCharacterMaterialEditTool::ReconcileAfterUndo()
 {
-	// Re-sync the NonTransactional working copy to the undo-restored State and repaint.
-	WorkingState = State;
+	// The tool shares one transaction object across channels, so only the channels whose committed state changed
+	// were restored; the others keep their uncommitted previews.
+	if (MaterialOverrideState != PreUndoMaterialOverrideState)
+	{
+		WorkingMaterialOverrideState = MaterialOverrideState;
+	}
 
-	NotifyChanged();
+	for (const TPair<FName, FInstancedStruct>& StatePair : ParameterStates)
+	{
+		const FInstancedStruct* PreUndoState = PreUndoParameterStates.Find(StatePair.Key);
+		if (!PreUndoState || *PreUndoState != StatePair.Value)
+		{
+			WorkingParameterStates.Add(StatePair.Key, StatePair.Value);
+		}
+	}
+
+	PreUndoMaterialOverrideState = FCharacterMaterialOverrideState();
+	PreUndoParameterStates.Reset();
+
+	ApplyToTargets();
 }
 
 #undef LOCTEXT_NAMESPACE

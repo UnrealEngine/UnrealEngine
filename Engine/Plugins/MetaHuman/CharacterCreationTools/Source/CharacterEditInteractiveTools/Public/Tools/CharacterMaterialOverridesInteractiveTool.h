@@ -8,7 +8,7 @@
 
 #include "CharacterMaterialOverridesInteractiveTool.generated.h"
 
-class UCharacterPreviewMaterialTool;
+class UCharacterMaterialEditTool;
 
 UCLASS(MinimalAPI)
 class UCharacterMaterialOverridesInteractiveToolBuilder : public UInteractiveToolBuilder
@@ -16,7 +16,7 @@ class UCharacterMaterialOverridesInteractiveToolBuilder : public UInteractiveToo
 	GENERATED_BODY()
 
 public:
-	/** Registry key of the existing preview-material tool. */
+	/** Registry key of the existing material-edit tool. */
 	UPROPERTY()
 	FName ToolName;
 
@@ -36,7 +36,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material Overrides")
 	FCharacterMaterialOverrideState State;
 
-	/** Slots the preview-material config allows overriding, with their labels. */
+	/** Slots the material-edit config set allows overriding, with their labels. */
 	UPROPERTY(Transient, NonTransactional)
 	TArray<FCharacterMaterialOverrideSlotInfo> AvailableSlots;
 
@@ -48,7 +48,7 @@ public:
 	//~End UObject interface
 };
 
-/** Edits the preview-material tool's overrides without a separate Accept/Cancel workflow. */
+/** Edits the material-edit tool's overrides without a separate Accept/Cancel workflow. */
 UCLASS(MinimalAPI)
 class UCharacterMaterialOverridesInteractiveTool : public UCharacterEditInteractiveTool
 {
@@ -66,7 +66,7 @@ private:
 	void SynchronizeHostState();
 
 	UPROPERTY()
-	TObjectPtr<UCharacterPreviewMaterialTool> HostTool;
+	TObjectPtr<UCharacterMaterialEditTool> HostTool;
 
 	UPROPERTY()
 	TObjectPtr<UCharacterMaterialOverridesInteractiveToolProperties> ToolProperties;

@@ -20,7 +20,7 @@
 #include "MetaHumanSkeletalMeshEditTool.h"
 #include "MetaHumanSkeletalMeshUtils.h"
 #include "MetaHumanSkeletalMeshEditToolConfig.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 #include "DNAUtils.h"
 #include "InterchangeDnaModule.h"
 #include "UObject/StrongObjectPtr.h"
@@ -230,9 +230,9 @@ void UMetaHumanGeometryExportTool::SetMaterialOverrideState(const FCharacterMate
 TArray<FString> UMetaHumanGeometryExportTool::GetAppearanceNames() const
 {
 	TArray<FString> Names;
-	if (const UCharacterPreviewMaterialsConfig* Config = CachedInput.PreviewMaterialsConfig)
+	if (const UCharacterMaterialEditConfigSet* ConfigSet = CachedInput.MaterialEditConfigSet)
 	{
-		for (const auto& Pair : Config->Configs)
+		for (const TPair<FName, TObjectPtr<UCharacterMaterialAppearance>>& Pair : ConfigSet->Appearances)
 		{
 			if (IsValid(Pair.Value))
 			{
@@ -245,8 +245,8 @@ TArray<FString> UMetaHumanGeometryExportTool::GetAppearanceNames() const
 
 FName UMetaHumanGeometryExportTool::GetDefaultAppearance() const
 {
-	const UCharacterPreviewMaterialsConfig* Config = CachedInput.PreviewMaterialsConfig;
-	return IsValid(Config) ? Config->DefaultAppearance : NAME_None;
+	const UCharacterMaterialEditConfigSet* ConfigSet = CachedInput.MaterialEditConfigSet;
+	return IsValid(ConfigSet) ? ConfigSet->DefaultAppearance : NAME_None;
 }
 
 FString UMetaHumanGeometryExportTool::GetExportBaseName() const

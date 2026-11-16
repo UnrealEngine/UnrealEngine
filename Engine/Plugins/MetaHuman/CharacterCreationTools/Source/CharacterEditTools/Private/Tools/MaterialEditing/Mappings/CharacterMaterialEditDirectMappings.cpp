@@ -21,6 +21,17 @@ TArray<FName> UCharacterMaterialEditDirectMappings::GetMappedProperties() const
 	return Properties.Array();
 }
 
+void UCharacterMaterialEditDirectMappings::GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
+{
+	for (const FCharacterMaterialEditDirectMapping& Mapping : DirectMappings)
+	{
+		for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
+		{
+			OutTargets.AddUnique({ Slot, Mapping.MaterialParameter });
+		}
+	}
+}
+
 void UCharacterMaterialEditDirectMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {
 	// Each entry reads its source value once, then fans it out across every targeted slot's MID.

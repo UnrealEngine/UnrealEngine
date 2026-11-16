@@ -2,19 +2,12 @@
 
 #pragma once
 
-// Core
-#include "Internationalization/Text.h"
-
-// CoreUObject
-#include "StructUtils/InstancedStruct.h"
-#include "UObject/NameTypes.h"
-
-// InteractiveToolsFramework
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
-
-// CharacterEditInteractiveTools
+#include "Internationalization/Text.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Tools/CharacterEditInteractiveTool.h"
+#include "UObject/NameTypes.h"
 
 #include "CharacterMaterialEditInteractiveTool.generated.h"
 
@@ -24,10 +17,10 @@ class UCharacterMaterialEditTool;
 class UCharacterMaterialEditConfig;
 
 /**
- * Builds a UCharacterMaterialEditInteractiveTool for one data-driven tool. The mode registers a separate instance per
- * palette command, each configured with the registry ToolName the built tool resolves and the DisplayName it
- * shows. The tool is buildable only once the host has published that tool to the context object store's
- * registry.
+ * Builds a UCharacterMaterialEditInteractiveTool for one config of a host UCharacterMaterialEditTool. The mode
+ * registers a separate instance per palette command, each configured with the registry ToolName of the host tool,
+ * the ConfigName it edits and the DisplayName it shows. Buildable only once the host has published that tool to
+ * the context object store's registry with parameters for ConfigName.
  */
 UCLASS(MinimalAPI)
 class UCharacterMaterialEditInteractiveToolBuilder : public UInteractiveToolBuilder
@@ -35,8 +28,11 @@ class UCharacterMaterialEditInteractiveToolBuilder : public UInteractiveToolBuil
 	GENERATED_BODY()
 
 public:
-	/** Registry key of the data-driven tool the built tool resolves. Set by the mode before registration. */
+	/** Registry key of the host material-edit tool the built tool resolves. Set by the mode before registration. */
 	FName ToolName;
+
+	/** Config (e.g. "Eyes") whose parameters the built tool edits. Set by the mode before registration. */
+	FName ConfigName;
 
 	/** Display name stamped onto the built tool. Set by the mode before registration. */
 	FText DisplayName;
@@ -86,14 +82,13 @@ public:
 };
 
 /**
- * A MetaHuman Character editor interactive tool: a thin shell over a host-owned UCharacterMaterialEditTool
- * (the generic FInstancedStruct editor). The shell resolves its host tool from the context object store's
- * tool registry by ToolName, snapshots its state, exposes its working struct as a tool property set
- * (rendered by the toolkit), and forwards interactive edits (preview) and finished edits (commit) to it.
+ * A MetaHuman Character editor interactive tool: a thin shell over one config's parameters of a host-owned
+ * UCharacterMaterialEditTool. The shell resolves its host tool from the context object store's tool registry by
+ * ToolName, snapshots ConfigName's state, exposes it as a tool property set (rendered by the toolkit), and forwards
+ * interactive edits (preview) and finished edits (commit) to it.
  *
- * A single concrete class drives every data-driven tool (eyes, makeup, skin, ...): the only per-tool data is
- * the registry ToolName it resolves and the DisplayName it shows, both stamped by
- * UCharacterMaterialEditInteractiveToolBuilder before Setup.
+ * A single concrete class drives every config (eyes, makeup, skin, ...): the only per-tool data is the registry
+ * ToolName, the ConfigName and the DisplayName, all stamped by UCharacterMaterialEditInteractiveToolBuilder before Setup.
  */
 UCLASS(MinimalAPI)
 class UCharacterMaterialEditInteractiveTool : public UCharacterEditInteractiveTool
@@ -110,6 +105,9 @@ public:
 
 	/** Display name shown for this tool in the mode panel. Set by the builder before Setup. */
 	FText DisplayName;
+
+	/** Config of the host tool whose parameters this tool edits. Set by the builder before Setup. */
+	FName ConfigName;
 
 protected:
 	/** The host-owned data-driven tool resolved at Setup. */

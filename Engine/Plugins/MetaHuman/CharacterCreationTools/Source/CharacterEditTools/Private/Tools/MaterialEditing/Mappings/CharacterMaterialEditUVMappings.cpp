@@ -17,6 +17,18 @@ TArray<FName> UCharacterMaterialEditUVMappings::GetMappedProperties() const
 	return Properties.Array();
 }
 
+void UCharacterMaterialEditUVMappings::GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
+{
+	for (const FCharacterMaterialEditUVMapping& Mapping : Mappings)
+	{
+		for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
+		{
+			OutTargets.AddUnique({ Slot, Mapping.ParameterU });
+			OutTargets.AddUnique({ Slot, Mapping.ParameterV });
+		}
+	}
+}
+
 void UCharacterMaterialEditUVMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {
 	// Each entry reads its U/V properties once and writes them onto every targeted slot's MID.

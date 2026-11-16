@@ -79,6 +79,15 @@ struct FCharacterMaterialEditApplyContext
 
 };
 
+/** One material parameter on one slot, as a mapping writes it. */
+struct FCharacterMaterialEditParameterTarget
+{
+	FCharacterMaterialMeshSlot Slot;
+	FName Parameter;
+
+	bool operator==(const FCharacterMaterialEditParameterTarget& InOther) const = default;
+};
+
 /**
  * Base for one kind of property-to-material mapping group. Each subclass holds like-kind entries and its own
  * Apply(); a new kind is a new subclass, so the set is open. Authored inline under config -> configset, the
@@ -96,6 +105,12 @@ public:
 	 * Overrides that read additional sources in Apply must also extend this list.
 	 */
 	UE_API virtual TArray<FName> GetMappedProperties() const;
+
+	/**
+	 * Adds every slot parameter Apply can write, so a config set can find configs that write the same one. Kinds that
+	 * write parameters must override this; the base writes none.
+	 */
+	UE_API virtual void GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const;
 
 	/** Applies this group's entries onto their slots' MIDs. No-op base, for UI-only kinds that apply elsewhere. */
 	UE_API virtual void Apply(const FCharacterMaterialEditApplyContext& InContext) const;

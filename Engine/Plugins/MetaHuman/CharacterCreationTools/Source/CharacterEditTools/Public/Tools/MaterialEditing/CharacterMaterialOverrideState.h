@@ -12,33 +12,33 @@
 class UMaterialInterface;
 
 /** A slot the Material Overrides tool offers, with the label shown for it. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FCharacterMaterialOverrideSlotInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Material Overrides")
 	FCharacterMaterialMeshSlot Slot;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Material Overrides")
 	FText Label;
 };
 
 /** What the Material Edit tools may write to a slot whose override is applied. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FCharacterMaterialSlotRestriction
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Material Overrides")
 	FCharacterMaterialMeshSlot Slot;
 
 	/** False when the override does not inherit parameters, so edits must leave the slot alone. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Material Overrides")
 	bool bAcceptsEdits = true;
 
 	/** Parameters edits must not write while the override inherits parameters. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Material Overrides")
 	TArray<FName> SkippedParameters;
 };
 
@@ -48,21 +48,23 @@ struct FCharacterMaterialOverride
 {
 	GENERATED_BODY()
 
-	/** Stable mesh and slot names from the preview-material config's MaterialOverrides. */
-	UPROPERTY(VisibleAnywhere, Category = "Material Overrides")
+	/** Stable mesh and logical slot names from the material-edit config set's MaterialOverrides. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Material Overrides")
 	FCharacterMaterialMeshSlot Slot;
 
 	/** Disabling an override preserves its material and parameter-inheritance settings. */
-	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides")
 	bool bEnabled = true;
 
 	/** Unset means use the normal appearance material. Never stores a transient preview MID. */
-	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides")
 	TSoftObjectPtr<UMaterialInterface> Material;
 
 	/** Replay Material Edit parameter states onto the override; otherwise use it as authored. */
-	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides")
 	bool bInheritParameters = false;
+
+	bool operator==(const FCharacterMaterialOverride& InOther) const = default;
 };
 
 /** Persistent overrides, independent of appearance selection and Material Edit parameter states. */
@@ -72,6 +74,8 @@ struct FCharacterMaterialOverrideState
 	GENERATED_BODY()
 
 	/** Empty preserves normal materials. Entries for unavailable slots remain saved but inactive. */
-	UPROPERTY(EditAnywhere, Category = "Material Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides")
 	TArray<FCharacterMaterialOverride> Overrides;
+
+	bool operator==(const FCharacterMaterialOverrideState& InOther) const = default;
 };

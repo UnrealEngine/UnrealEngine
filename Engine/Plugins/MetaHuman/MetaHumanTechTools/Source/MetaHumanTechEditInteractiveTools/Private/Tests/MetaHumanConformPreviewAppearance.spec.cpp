@@ -17,8 +17,8 @@
 #include "Tools/MetaHumanConformFromTemplateInteractiveTool.h"
 #include "Tools/MetaHumanConformPreviewAppearance.h"
 #include "Tools/MetaHumanConformTargetScene.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
+#include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -26,13 +26,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FMetaHumanConformPreviewAppearanceTest::RunTest(const FString&)
 {
-	TStrongObjectPtr<UCharacterPreviewMaterialsConfig> Catalog(NewObject<UCharacterPreviewMaterialsConfig>());
-	Catalog->Configs.Add(TEXT("Normal"), NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get()));
-	Catalog->Configs.Add(TEXT("Gray"), NewObject<UCharacterPreviewMaterialConfig>(Catalog.Get()));
-	Catalog->DefaultAppearance = TEXT("Normal");
-	TStrongObjectPtr<UCharacterPreviewMaterialTool> MaterialTool(NewObject<UCharacterPreviewMaterialTool>());
-	UCharacterPreviewMaterialTool::FInitParams Init{ Catalog.Get(), {}, TEXT("ConformPreviewTest") };
-	MaterialTool->Initialize(Init);
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet(NewObject<UCharacterMaterialEditConfigSet>());
+	ConfigSet->Appearances.Add(TEXT("Normal"), NewObject<UCharacterMaterialAppearance>(ConfigSet.Get()));
+	ConfigSet->Appearances.Add(TEXT("Gray"), NewObject<UCharacterMaterialAppearance>(ConfigSet.Get()));
+	ConfigSet->DefaultAppearance = TEXT("Normal");
+	TStrongObjectPtr<UCharacterMaterialEditTool> MaterialTool(NewObject<UCharacterMaterialEditTool>());
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet.Get();
+	InitParams.ToolName = TEXT("ConformPreviewTest");
+	MaterialTool->Initialize(InitParams);
 
 	TStrongObjectPtr<UWorld> World(UWorld::CreateWorld(EWorldType::EditorPreview, false));
 	TStrongObjectPtr<UMaterial> PreviewMaterial(NewObject<UMaterial>());

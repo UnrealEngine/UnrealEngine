@@ -42,6 +42,38 @@ TArray<FName> UCharacterMaterialEditTextureSelectionMappings::GetMappedPropertie
 	return Properties.Array();
 }
 
+void UCharacterMaterialEditTextureSelectionMappings::GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
+{
+	for (const FCharacterMaterialEditTextureSelectionMapping& Mapping : Mappings)
+	{
+		for (const FCharacterMaterialMeshSlot& Slot : Mapping.TargetMaterialSlots)
+		{
+			for (const FName ParameterName : Mapping.MaterialParameterNames)
+			{
+				OutTargets.AddUnique({ Slot, ParameterName });
+			}
+		}
+
+		// A binding's slot index addresses TargetMaterialSlots; INDEX_NONE addresses all of them.
+		for (const FCharacterMaterialCustomTextureBinding& Binding : Mapping.CustomTextureBindings)
+		{
+			for (int32 SlotIndex = 0; SlotIndex < Mapping.TargetMaterialSlots.Num(); ++SlotIndex)
+			{
+				if (Binding.TargetMaterialSlotIndex != INDEX_NONE && Binding.TargetMaterialSlotIndex != SlotIndex)
+				{
+					continue;
+				}
+
+				OutTargets.AddUnique({ Mapping.TargetMaterialSlots[SlotIndex], Binding.MaterialParameter });
+				if (!Binding.CustomTextureSwitchParameter.IsNone())
+				{
+					OutTargets.AddUnique({ Mapping.TargetMaterialSlots[SlotIndex], Binding.CustomTextureSwitchParameter });
+				}
+			}
+		}
+	}
+}
+
 void UCharacterMaterialEditTextureSelectionMappings::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {
 	for (const FCharacterMaterialEditTextureSelectionMapping& Mapping : Mappings)

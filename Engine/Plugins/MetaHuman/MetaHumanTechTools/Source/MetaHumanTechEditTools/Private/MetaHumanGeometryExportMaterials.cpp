@@ -14,8 +14,6 @@
 #include "MetaHumanTechEditToolsLog.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditConfig.h"
 #include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialConfig.h"
-#include "Tools/PreviewMaterial/CharacterPreviewMaterialTool.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace
@@ -26,17 +24,15 @@ namespace
 	static const FName ExportFaceMaterialMeshKey(TEXT("Face"));
 	static const FName ExportBodyMaterialMeshKey(TEXT("Body"));
 
-	/** Material-edit tools write directly to slot MIDs, so detach any remaining shared preview instances. */
-	static bool IsolateDynamicMaterials(
-		TNotNull<USkeletalMesh*> InMesh,
-		TNotNull<const UCharacterPreviewMaterialTool*> InPreviewMaterialTool)
+	/** Parameter mappings write directly to slot MIDs, so detach shared preview instances before applying. */
+	static bool IsolateDynamicMaterials(TNotNull<USkeletalMesh*> InMesh)
 	{
 		TMap<UMaterialInstanceDynamic*, UMaterialInstanceDynamic*> Copies;
 		bool bSucceeded = true;
 		for (FSkeletalMaterial& MaterialSlot : InMesh->GetMaterials())
 		{
 			UMaterialInstanceDynamic* DynamicMaterial = Cast<UMaterialInstanceDynamic>(MaterialSlot.MaterialInterface);
-			if (!DynamicMaterial || DynamicMaterial->IsIn(InMesh) || DynamicMaterial->IsIn(InPreviewMaterialTool))
+			if (!DynamicMaterial || DynamicMaterial->IsIn(InMesh))
 			{
 				continue;
 			}
@@ -133,7 +129,7 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 	const FMetaHumanSkelMeshToolMeshTargets& InMeshTargets,
 	FName InAppearanceKey) const
 {
-	TMap<FName, TObjectPtr<USkeletalMesh>> MeshesByName;
+	TMap<FName, USkeletalMesh*> MeshesByName;
 	if (IsValid(InMeshTargets.FaceMesh))
 	{
 		MeshesByName.Add(ExportFaceMaterialMeshKey, InMeshTargets.FaceMesh);
@@ -149,32 +145,32 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 	const auto ConvertRemainingDynamicMaterials = [&MeshesByName]()
 	{
 		bool bConverted = true;
-		for (const TPair<FName, TObjectPtr<USkeletalMesh>>& MeshPair : MeshesByName)
+		for (const TPair<FName, USkeletalMesh*>& MeshPair : MeshesByName)
 		{
 			bConverted &= ConvertDynamicMaterialsToConstants(MeshPair.Value);
 		}
 		return bConverted;
 	};
 
-	const UCharacterPreviewMaterialsConfig* PreviewMaterialsConfig = InInput.PreviewMaterialsConfig.Get();
-	if (!IsValid(PreviewMaterialsConfig))
+	UCharacterMaterialEditConfigSet* ConfigSet = InInput.MaterialEditConfigSet.Get();
+	if (!IsValid(ConfigSet))
 	{
 		UE_LOGF(LogMetaHumanTechEditTools, Error,
-			"Preparing materials for '%ls': no preview-materials config was supplied",
+			"Preparing materials for '%ls': no material-edit config set was supplied",
 			*InInput.CharacterName);
 		ConvertRemainingDynamicMaterials();
 		return false;
 	}
 	FName EffectiveAppearance = InAppearanceKey.IsNone()
-		? PreviewMaterialsConfig->DefaultAppearance : InAppearanceKey;
-	if (!IsValid(PreviewMaterialsConfig->FindConfig(EffectiveAppearance)))
+		? ConfigSet->DefaultAppearance : InAppearanceKey;
+	if (!IsValid(ConfigSet->FindAppearance(EffectiveAppearance)))
 	{
-		if (!InAppearanceKey.IsNone() && IsValid(PreviewMaterialsConfig->FindConfig(PreviewMaterialsConfig->DefaultAppearance)))
+		if (!InAppearanceKey.IsNone() && IsValid(ConfigSet->FindAppearance(ConfigSet->DefaultAppearance)))
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Warning,
 				"Preparing materials for '%ls': appearance '%ls' is unavailable; using default appearance '%ls'",
-				*InInput.CharacterName, *InAppearanceKey.ToString(), *PreviewMaterialsConfig->DefaultAppearance.ToString());
-			EffectiveAppearance = PreviewMaterialsConfig->DefaultAppearance;
+				*InInput.CharacterName, *InAppearanceKey.ToString(), *ConfigSet->DefaultAppearance.ToString());
+			EffectiveAppearance = ConfigSet->DefaultAppearance;
 		}
 		else
 		{
@@ -186,44 +182,28 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 		}
 	}
 
-	// Throwaway tools, as with the mesh solver: the logic that turns an appearance into per-slot materials
-	// lives in the tool. These instances apply the input snapshot without registration or transactions.
-	const TStrongObjectPtr<UCharacterPreviewMaterialTool> PreviewMaterialTool(
-		NewObject<UCharacterPreviewMaterialTool>(GetTransientPackage()));
-
-	// Seed the resolved appearance. The preview tool only falls back for an unset key, not a stale one.
-	const UCharacterPreviewMaterialTool::FInitParams PreviewMaterialInitParams
-	{
-		.ConfigSet = PreviewMaterialsConfig,
-		.InitialState = FCharacterPreviewMaterialState
-		{
-			.ActiveAppearanceName = EffectiveAppearance
-		},
-		.InitialMaterialOverrideState = InInput.MaterialOverrideState,
-	};
-
-	PreviewMaterialTool->Initialize(PreviewMaterialInitParams);
-
-	// Attaching the meshes is what applies: every slot the appearance names gets a dynamic instance of its
-	// authored material, and slots with an applicable override get an instance of the override material.
-	PreviewMaterialTool->SetTargetMeshes(MeshesByName);
-	const TArray<FCharacterMaterialSlotRestriction>& OverrideRestrictions = PreviewMaterialTool->GetOverrideRestrictions();
-
-	// Slots the appearance did not replace may still hold shared MIDs. Keep
-	// their copies transient; the exporter also excludes preexisting mesh-owned MIDs from saving.
+	// The solved meshes may share the editor's preview MIDs. Copy them before applying, so the parameter
+	// mappings never write into live instances. Copies stay transient; the exporter also excludes
+	// preexisting mesh-owned MIDs from saving.
 	bool bMaterialsIsolated = true;
-	for (const TPair<FName, TObjectPtr<USkeletalMesh>>& MeshPair : MeshesByName)
+	for (const TPair<FName, USkeletalMesh*>& MeshPair : MeshesByName)
 	{
-		bMaterialsIsolated &= IsolateDynamicMaterials(MeshPair.Value.Get(), PreviewMaterialTool.Get());
+		bMaterialsIsolated &= IsolateDynamicMaterials(MeshPair.Value);
 	}
 
-	// Apply appearance first: material-edit tools need existing dynamic instances and do not create them.
+	// Seed the resolved appearance (the tool only falls back for an unset key, not a stale one), the overrides
+	// and every config's committed parameters.
+	UCharacterMaterialEditTool::FInitParams InitParams;
+	InitParams.ConfigSet = ConfigSet;
+	InitParams.InitialAppearanceState.ActiveAppearanceName = EffectiveAppearance;
+	InitParams.InitialMaterialOverrideState = InInput.MaterialOverrideState;
+
 	bool bSavedMaterialEditsApplied = true;
 	for (const FMetaHumanGeometryExportMaterialState& MaterialState : InInput.MaterialStates)
 	{
 		const FName MaterialToolName = MaterialState.ToolName;
 		const FInstancedPropertyBag& PersistedBag = MaterialState.State;
-		const UCharacterMaterialEditConfig* MaterialConfig = MaterialState.Config;
+		const UCharacterMaterialEditConfig* MaterialConfig = ConfigSet->FindConfig(MaterialToolName);
 		if (!IsValid(MaterialConfig))
 		{
 			if (PersistedBag.GetPropertyBagStruct())
@@ -246,30 +226,24 @@ bool UMetaHumanGeometryExportTool::ApplySolvedMeshMaterials(
 		const FInstancedPropertyBag& SeedBag =
 			PersistedBag.GetPropertyBagStruct() ? PersistedBag : MaterialConfig->CustomPropertiesStruct;
 
-		FInstancedStruct InitialState;
+		FInstancedStruct& InitialState = InitParams.InitialParameterStates.Add(MaterialToolName);
 		InitialState.InitializeAs(SeedBag.GetPropertyBagStruct(), SeedBag.GetValue().GetMemory());
-
-		const UCharacterMaterialEditTool::FInitParams MaterialEditInitParams
-		{
-			.InitialState = MoveTemp(InitialState),
-			.ToolName = MaterialToolName,
-			.Config = MaterialConfig,
-		};
-
-		const TStrongObjectPtr<UCharacterMaterialEditTool> MaterialEditTool(
-			NewObject<UCharacterMaterialEditTool>(GetTransientPackage()));
-		MaterialEditTool->Initialize(MaterialEditInitParams);
-
-		// Attaching applies, as above.
-		MaterialEditTool->SetTargetMeshes(MeshesByName, OverrideRestrictions);
 	}
+
+	// A throwaway tool, as with the mesh solver: it applies the input snapshot without registration or
+	// transactions. Attaching the meshes is what applies the appearance, overrides and parameters.
+	const TStrongObjectPtr<UCharacterMaterialEditTool> MaterialEditTool(NewObject<UCharacterMaterialEditTool>(GetTransientPackage()));
+	MaterialEditTool->Initialize(InitParams);
+	MaterialEditTool->SetTargetMeshes(MeshesByName);
 
 	// Slots can now hold tool-owned or transient copied dynamic instances. Freeze each one into a
 	// constant the mesh owns, while the meshes still carry them.
 	const bool bMaterialsConverted = ConvertRemainingDynamicMaterials();
 
+	// A mesh the tool could not attach received no appearance, overrides or parameters.
 	const bool bSucceeded = (InAppearanceKey.IsNone() || EffectiveAppearance == InAppearanceKey)
-		&& PreviewMaterialTool->DidMaterialOverridesApplySuccessfully()
+		&& MaterialEditTool->AreAllTargetMeshesAttached()
+		&& MaterialEditTool->DidMaterialOverridesApplySuccessfully()
 		&& bMaterialsIsolated && bSavedMaterialEditsApplied && bMaterialsConverted;
 	if (bSucceeded)
 	{

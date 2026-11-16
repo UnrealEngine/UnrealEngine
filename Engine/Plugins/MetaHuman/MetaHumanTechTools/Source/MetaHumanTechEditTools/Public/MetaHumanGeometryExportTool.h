@@ -10,8 +10,7 @@
 
 #define UE_API METAHUMANTECHEDITTOOLS_API
 
-class UCharacterMaterialEditConfig;
-class UCharacterPreviewMaterialsConfig;
+class UCharacterMaterialEditConfigSet;
 class UMetaHumanSkeletalMeshEditToolConfig;
 class USkeletalMesh;
 struct FMetaHumanSkelMeshToolMeshTargets;
@@ -21,11 +20,9 @@ struct FMetaHumanGeometryExportMaterialState
 {
 	GENERATED_BODY()
 
+	/** Config name in the input's MaterialEditConfigSet. */
 	UPROPERTY()
 	FName ToolName;
-
-	UPROPERTY()
-	TObjectPtr<const UCharacterMaterialEditConfig> Config = nullptr;
 
 	UPROPERTY()
 	FInstancedPropertyBag State;
@@ -43,8 +40,9 @@ struct FMetaHumanGeometryExportInput
 	UPROPERTY()
 	FMetaHumanSkelMeshToolEditState IdentityState;
 
+	/** Appearances, overridable slots and the parameter configs the MaterialStates name. */
 	UPROPERTY()
-	TObjectPtr<const UCharacterPreviewMaterialsConfig> PreviewMaterialsConfig = nullptr;
+	TObjectPtr<UCharacterMaterialEditConfigSet> MaterialEditConfigSet = nullptr;
 
 	UPROPERTY()
 	TArray<FMetaHumanGeometryExportMaterialState> MaterialStates;
@@ -123,6 +121,8 @@ protected:
 	virtual void ReconcileAfterUndo() override {}
 
 private:
+	friend struct FMetaHumanGeometryExportToolTestAccess;
+
 	bool GenerateGeometry(const FMetaHumanGeometryExportInput& InInput, bool bRequireFaceDNA,
 		FMetaHumanSkelMeshToolMeshTargets& OutTargets);
 	/** Applies appearance and committed material edits, then converts dynamic instances to saveable constants. */

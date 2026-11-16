@@ -11,7 +11,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanConformPreview)
 
 void UMetaHumanConformPreview::Initialize(UWorld* World, UContextObjectStore* ContextStore, UMetaHumanConformPreviewProperties* InProperties,
-	UCharacterPreviewMaterialTool* MaterialTool, FName GrayAppearanceName, FSimpleDelegate OnPropertiesChanged)
+	UCharacterMaterialEditTool* MaterialTool, FName GrayAppearanceName, FSimpleDelegate OnPropertiesChanged)
 {
 	check(!Appearance && !Scene && !Loader);
 	Properties = InProperties;

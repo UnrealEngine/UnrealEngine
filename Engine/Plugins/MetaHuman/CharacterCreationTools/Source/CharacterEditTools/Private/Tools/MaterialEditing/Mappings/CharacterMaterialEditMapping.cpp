@@ -63,6 +63,10 @@ TArray<FName> UCharacterMaterialEditMapping::GetMappedProperties() const
 	return {};
 }
 
+void UCharacterMaterialEditMapping::GetWrittenParameters(TArray<FCharacterMaterialEditParameterTarget>& OutTargets) const
+{
+}
+
 void UCharacterMaterialEditMapping::Apply(const FCharacterMaterialEditApplyContext& InContext) const
 {
 }
