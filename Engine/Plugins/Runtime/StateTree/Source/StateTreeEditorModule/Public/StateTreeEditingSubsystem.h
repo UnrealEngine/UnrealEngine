@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Debugger/StateTreeDebuggerTypes.h"
 #include "StateTree.h"
+#include "StateTreeEditorData.h"
 #include "StateTreeEditorTypes.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeReference.h"
@@ -224,6 +226,57 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API void SetConditionEvaluationMode(UStateTree* StateTree, FGuid ConditionID, EStateTreeConditionEvaluationMode EvaluationMode);
+
+	/**
+	 * Starts recording State Tree debugger traces, as the statetree.startdebuggertraces console command does. An open debugger
+	 * that is not analysing another trace shows the recording. Does nothing if they are already being recorded.
+	 * A trace connection closes a frame or two after a stop; a start in that window reports recording but records nothing,
+	 * so let a frame pass between a stop and the next start.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StartDebuggerTraces();
+
+	/**
+	 * Stops recording State Tree debugger traces, as the debugger's stop button does. If recording started while another trace
+	 * was running, that trace keeps running with its earlier channels; otherwise the whole trace session ends, including one
+	 * the Rewind Debugger or a -trace command line started. Let a frame pass after a start before stopping, or the connection
+	 * stays open. Does nothing if they are not being recorded.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StopDebuggerTraces();
+
+	/**
+	 * @return whether State Tree debugger traces are being recorded: a trace is running with the State Tree channel enabled,
+	 * whether the debugger, the Rewind Debugger, a console command or a script started it.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool AreDebuggerTracesEnabled() const;
+
+	/**
+	 * Adds a breakpoint, as Break on Enter and Break on Exit on a state or task and the breakpoint toggle on a transition do.
+	 * A state or a task takes OnEnter and OnExit, a transition takes OnTransition. Breakpoints stop the tree while the State Tree
+	 * debugger is open; one on an element added since the last compile takes effect when the tree is next compiled. They are
+	 * lost when the asset is reloaded or the debugger window is closed. Does nothing if the breakpoint already exists.
+	 * @param ElementID The ID of a state, a task (including a global task) or a transition in StateTree.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void AddBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType);
+
+	/** Removes a breakpoint, including one left behind on a deleted element. Does nothing if there is no such breakpoint. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void RemoveBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType);
+
+	/** Removes all of the State Tree's breakpoints, as the debugger's Remove All Breakpoints button does. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void RemoveAllBreakpoints(UStateTree* StateTree);
+
+	/** @return whether the element has the breakpoint. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool HasBreakpoint(UStateTree* StateTree, FGuid ElementID, EStateTreeBreakpointType BreakpointType) const;
+
+	/** @return the State Tree's breakpoints, including any left behind on elements deleted since. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FStateTreeEditorBreakpoint> GetBreakpoints(UStateTree* StateTree) const;
 
 	/**
 	 * @return the active states of a running State Tree, outermost first, with each state's completion status and its tasks' status.
