@@ -53,7 +53,7 @@ namespace UE::StateTree
 		extern const STATETREEMODULE_API FColor DarkBronze;
 	} // Colors
 
-	UENUM()
+	UENUM(meta = (PythonType))
 	enum class EComparisonOperator : uint8
 	{
 		Less,
