@@ -11,9 +11,11 @@
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 
 #include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/UAFReadPoseFromSnapshotNode.h"
 #include "UAF/AnimNodes/Montage/UAFAnimNodeMontageTypes.h"
 #include "UAF/AnimNodes/Montage/UAFMontageAdditiveTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
+#include "UAF/AnimNodes/Montage/UAFMontageInertialTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontagePlayerNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMontageSlotNode)
@@ -31,8 +33,20 @@ namespace UE::UAF
 		, Data(InData)
 	{
 		InitializeAs<FUAFMontageSlotNode>(Context);
-		
-		SetPostAnimOp(&SlotNotifyDispatchOp);
+
+		SlotOutputOpsArray[0] = &SlotNotifyDispatchOp;
+		int32 NumSlotOutputOps = 1;
+
+		// The recorder copies the slot's output every update, so a slot that will never inertialize does not get one at all.
+		if (Data.bSupportInertialization)
+		{
+			RecordSlotOutputOp.SetPoseBuffer(&SlotPoseBuffer);
+			SlotOutputOpsArray[NumSlotOutputOps++] = &RecordSlotOutputOp;
+		}
+
+		SlotOutputOps = FUAFAnimOpArrayView::Make(SlotOutputOpsArray, NumSlotOutputOps);
+		SlotOutputOps.SetDebugOwner(this);
+		SetPostAnimOp(&SlotOutputOps);
 
 		AddChild(nullptr);
 		SetChildAt(SourceChildIndex, CreateInputNode(Context));
@@ -62,6 +76,12 @@ namespace UE::UAF
 		if (Data.SlotName.IsNone())
 		{
 			return;
+		}
+
+		if (Data.bSupportInertialization)
+		{
+			// Unsigned to match the inertial transition, which measures velocity over the elapsed time regardless of play direction
+			RecordSlotOutputOp.SetDeltaTime(FMath::Abs(Context.GetDeltaTime()));
 		}
 
 		// Prune the top-level transition if it completed last update, nested transitions self-prune.
@@ -115,6 +135,7 @@ namespace UE::UAF
 		{
 			TrackedMontageData.Reset();
 			SlotNotifyDispatchOp.ClearNotifies();
+			bMontagesChangedThisUpdate = false;
 			return;
 		}
 	
@@ -126,7 +147,8 @@ namespace UE::UAF
 		float TotalMontageWeight = 0.0f;
 		TotalNonAdditiveMontageWeight = 0.0f;
 		bHadActiveEntriesLastFrame = TrackedMontageData.Num() > 0;
-		
+		bool bMontagesChanged = false;
+
 		const FUAFMontageComponent& MontageComponent = ModuleInstance->GetOrAddComponent<FUAFMontageComponent>();
 
 		// If any montage in this slot carries a per-bone blend profile the whole slot blends per-bone.
@@ -163,7 +185,9 @@ namespace UE::UAF
 			{
 				continue;
 			}
-			
+
+			SlotGroupName = Montage->GetGroupName();
+
 			if (const FAnimTrack* AnimTrack = Montage->GetAnimationData(Data.SlotName))
 			{
 				const float ClampedTime = FMath::Clamp(EvalData.GetMontagePosition(), 0.0f, AnimTrack->GetLength());
@@ -199,7 +223,9 @@ namespace UE::UAF
 						MontageEntry->EvalData.DeltaTimeRecord = AnimSegmentDeltaTimeRecord;
 						MontageEntry->EvalData.bIsLooping = bIsLooping;
 						MontageEntry->BlendData.NormalizedMontageWeight = MontageWeight;
-						MontageEntry->BlendData.bIsBlendingOut = (EvalData.GetBlendInfo().GetDesiredValue() == 0.0f);
+						const bool bIsBlendingOut = (EvalData.GetBlendInfo().GetDesiredValue() == 0.0f);
+						bMontagesChanged |= MontageEntry->bNewlyCreated || (bIsBlendingOut && !MontageEntry->BlendData.bIsBlendingOut);
+						MontageEntry->BlendData.bIsBlendingOut = bIsBlendingOut;
 						MontageEntry->BlendData.bIsAdditive = AnimTrack->IsAdditive();
 						if (!AnimTrack->IsAdditive())
 						{
@@ -253,6 +279,14 @@ namespace UE::UAF
 			}
 		}
 		
+		// Whether a montage inertializes is decided per play/stop call, and an interrupting montage passes its own settings to the montages it stops,
+		// so the montage assets cannot tell us. The engine sends a request for the group instead, which is only acted on if this slot's montages changed.
+		// Montages that left this update count as a change, so this has to be checked before they are removed.
+		bMontagesChangedThisUpdate = bMontagesChanged || TrackedMontageData.ContainsByPredicate([](const FActiveMontageEntry& Entry)
+		{
+			return !Entry.bSeenThisUpdate;
+		});
+
 		TrackedMontageData.RemoveAll([](const FActiveMontageEntry& Entry)
 		{
 			return !Entry.bSeenThisUpdate;
@@ -355,6 +389,21 @@ namespace UE::UAF
 	{
 		TArray<FActiveMontageEntry>& TrackedMontageData = MontageSlotData.GetMontageEntries();
 
+		const float InertialSwitchDuration = FindInertializationDuration(Context);
+		const bool bPerformInertialSwitch = InertialSwitchDuration > 0.0f && SlotPoseBuffer.Num() > 0;
+		if (bPerformInertialSwitch)
+		{
+			// The old tree is abandoned and rebuilt from the up to date montage data, the inertial transition hides the switch.
+			// On blending in a montage with inertialization this is most likely only that montage, unless it was played with bStopAllMontages == false.
+			// The input is kept rather than recreated, it may still be visible under the montages and has state of its own (e.g. a state machine).
+			FUAFAnimNodePtr InputNode = DetachInputNode(Context);
+			SetChildAt(SourceChildIndex, InputNode ? InputNode : CreateInputNode(Context));
+			for (FActiveMontageEntry& TrackedEntry : TrackedMontageData)
+			{
+				TrackedEntry.bNewlyCreated = true;
+			}
+		}
+
 		for (FActiveMontageEntry& TrackedEntry : TrackedMontageData)
 		{
 			if (TrackedEntry.bNewlyCreated)
@@ -367,18 +416,18 @@ namespace UE::UAF
 				if (TrackedEntry.BlendData.bIsAdditive)
 				{
 					// Additive montages always sit on top of the whole stack so they layer over any non-additive montages. 
-					const FUAFAnimNodePtr CurrentChildNode = GetFirstChild();
-					SetChildAt(SourceChildIndex, nullptr);
-					
+					const FUAFAnimNodePtr CurrentChildNode = GetMontageTreeRoot();
+					SetMontageTreeRoot(nullptr);
+
 					FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageAdditiveTransitionNode>(Context, CurrentChildNode, NewMontageNode, TrackedEntry.InstanceID);
-					SetChildAt(SourceChildIndex, NewTransition);
+					SetMontageTreeRoot(NewTransition);
 				}
 				else
 				{
 					// Non-additive montages must be inserted below any additive montages so the latter can be applied on the blended result of all non-additive montages
 					// To achieve this we walk our transition until we find a non-additive one, if there are none we can set the new transition as the direct child of this node
 					IUAFMontageTransitionNode* LowestAdditiveTransitionNode = nullptr;
-					FUAFAnimNodePtr NextChildNode = GetFirstChild();
+					FUAFAnimNodePtr NextChildNode = GetMontageTreeRoot();
 					while (NextChildNode)
 					{
 						IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(NextChildNode);
@@ -402,10 +451,10 @@ namespace UE::UAF
 					}
 					else
 					{
-						// If there aren't any additives active we can just wrap the child of this node in a non-additive transition node
-						SetChildAt(SourceChildIndex, nullptr);
-						FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, NextChildNode, NewMontageNode, TrackedEntry.InstanceID); 
-						SetChildAt(SourceChildIndex, NewTransition);
+						// If there aren't any additives active we can just wrap the montage tree in a non-additive transition node
+						SetMontageTreeRoot(nullptr);
+						FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, NextChildNode, NewMontageNode, TrackedEntry.InstanceID);
+						SetMontageTreeRoot(NewTransition);
 					}
 				}
 			}
@@ -416,7 +465,7 @@ namespace UE::UAF
 		{
 			// Find the lowest transition
 			IUAFMontageTransitionNode* LowestTransitionNode = nullptr;
-			FUAFAnimNodePtr LowestChildNode = GetFirstChild();
+			FUAFAnimNodePtr LowestChildNode = GetMontageTreeRoot();
 			while (LowestChildNode)
 			{
 				IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(LowestChildNode);
@@ -445,12 +494,103 @@ namespace UE::UAF
 				}
 				else
 				{
-					SetChildAt(SourceChildIndex, nullptr);
+					SetMontageTreeRoot(nullptr);
 					const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, CreateInputNode(Context), LowestChildNode, MontageInstanceID);
-					SetChildAt(SourceChildIndex, NewTransition);
+					SetMontageTreeRoot(NewTransition);
 				}
 			}
 		}
+
+		// Wrapped last so the transition's target is the finished rebuilt tree
+		if (bPerformInertialSwitch)
+		{
+			CreateInertialTransition(Context, InertialSwitchDuration);
+		}
+	}
+
+	float FUAFMontageSlotNode::FindInertializationDuration(const FUAFAnimGraphUpdateContext& Context) const
+	{
+		if (!Data.bSupportInertialization || !bMontagesChangedThisUpdate || SlotGroupName.IsNone())
+		{
+			return 0.0f;
+		}
+
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+		FAnimNextModuleInstance* ModuleInstance = VariablesOwner ? VariablesOwner->GetRootInstance() : nullptr;
+		const FUAFMontageComponent* MontageComponent = ModuleInstance ? ModuleInstance->TryGetComponent<FUAFMontageComponent>() : nullptr;
+		if (MontageComponent == nullptr)
+		{
+			return 0.0f;
+		}
+
+		const FInertializationRequest* SlotRequest = MontageComponent->FindInertializationRequestForGroup(SlotGroupName);
+		return SlotRequest ? SlotRequest->Duration : 0.0f;
+	}
+
+	void FUAFMontageSlotNode::CreateInertialTransition(FUAFAnimGraphUpdateContext& Context, const float Duration)
+	{
+		const FUAFAnimNodePtr RebuiltTree = GetFirstChild();
+		SetChildAt(SourceChildIndex, nullptr);
+
+		const FUAFRecordedPose* NewestOutput = SlotPoseBuffer.GetRecordedPose(0);
+		check(NewestOutput);
+
+		// Measure the source velocity from the previous recording when there is one, otherwise the source starts at rest
+		const FUAFRecordedPose* PreviousOutput = SlotPoseBuffer.GetRecordedPose(1);
+		const FPoseValueBundleSnapshot& VelocityReferencePose = PreviousOutput ? PreviousOutput->Pose : NewestOutput->Pose;
+
+		const FUAFAnimNodePtr RecordedSource = MakeAnimNode<FUAFReadPoseFromSnapshotNode>(Context, NewestOutput->Pose);
+		const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageInertialTransitionNode>(Context, RecordedSource, RebuiltTree, VelocityReferencePose, Duration, NewestOutput->DeltaTime);
+		SetChildAt(SourceChildIndex, NewTransition);
+	}
+
+	FUAFAnimNodePtr FUAFMontageSlotNode::GetMontageTreeRoot() const
+	{
+		// An inertial transition only ever sits directly below the slot, its source is the recorded slot output
+		const FUAFAnimNodePtr& Child = GetFirstChild();
+		if (const FUAFMontageInertialTransitionNode* InertialTransition = Cast<FUAFMontageInertialTransitionNode>(Child))
+		{
+			return InertialTransition->GetTarget();
+		}
+
+		return Child;
+	}
+
+	void FUAFMontageSlotNode::SetMontageTreeRoot(const FUAFAnimNodePtr& NewRoot)
+	{
+		if (FUAFMontageInertialTransitionNode* InertialTransition = Cast<FUAFMontageInertialTransitionNode>(GetFirstChild()))
+		{
+			InertialTransition->SetMontageTree(NewRoot);
+			return;
+		}
+
+		SetChildAt(SourceChildIndex, NewRoot);
+	}
+
+	FUAFAnimNodePtr FUAFMontageSlotNode::DetachInputNode(FUAFAnimGraphUpdateContext& Context)
+	{
+		// The input is the source at the bottom of the chain of montage transitions
+		IUAFMontageTransitionNode* LowestTransitionNode = nullptr;
+		FUAFAnimNodePtr LowestNode = GetMontageTreeRoot();
+		while (IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(LowestNode))
+		{
+			LowestTransitionNode = MontageTransition;
+			LowestNode = MontageTransition->AsTransition()->GetSource();
+		}
+
+		// A montage at the bottom means a montage fully covered the input and it was pruned
+		if (!LowestNode || Cast<IUAFMontageDataNode>(LowestNode) != nullptr)
+		{
+			return nullptr;
+		}
+
+		if (LowestTransitionNode)
+		{
+			return LowestTransitionNode->SetSourceNode(Context, nullptr);
+		}
+
+		SetMontageTreeRoot(nullptr);
+		return LowestNode;
 	}
 
 	void* FUAFMontageSlotNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
