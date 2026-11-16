@@ -287,6 +287,14 @@ namespace UE::AIAssistant
 		// Handle a sign-in request from the frontend.
 		void OnHostSignInRequest();
 
+		// Register OnRequest for an optional page callback through Register, an FWebApi member, and keep its handle in
+		// Handle. An answer that arrives after the page was replaced is ignored, so it cannot take the handle the new
+		// page's registration needs. A page without the callback only logs UnavailableWarning.
+		template<typename RegisterType, typename RequestType>
+		void RegisterOptionalPageCallback(
+			FWebApi& WebApi, RegisterType Register, void (FWebApplication::*OnRequest)(const RequestType&),
+			TOptional<TTuple<FString, FString>> FWebApplication::*Handle, const TCHAR* UnavailableWarning);
+
 		// The agent the host runs, or unset while the page runs the assistant service.
 		TOptional<FExternalAgentLaunch> GetRunningAgent() const;
 

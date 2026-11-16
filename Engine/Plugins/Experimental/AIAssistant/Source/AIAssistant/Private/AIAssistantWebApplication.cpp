@@ -1681,6 +1681,49 @@ namespace UE::AIAssistant
 		}
 	}
 
+	template<typename RegisterType, typename RequestType>
+	void FWebApplication::RegisterOptionalPageCallback(
+		FWebApi& WebApi, RegisterType Register, void (FWebApplication::*OnRequest)(const RequestType&),
+		TOptional<TTuple<FString, FString>> FWebApplication::*Handle, const TCHAR* UnavailableWarning)
+	{
+		uint32 RegisteredPageStateGeneration = 0;
+		{
+			UE::TUniqueLock StateLock(StateMutex);
+			RegisteredPageStateGeneration = PageStateGeneration;
+		}
+		const TWeakPtr<FWebApplication, ESPMode::ThreadSafe> WeakThis = SharedThis(this).ToWeakPtr();
+		(WebApi.*Register)(
+			[WeakThis, OnRequest](RequestType Request)
+			{
+				if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+				{
+					((*This).*OnRequest)(Request);
+				}
+			}).Next([WeakThis, Handle, RegisteredPageStateGeneration, Warning = FString(UnavailableWarning)](
+				TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+			{
+				const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This)
+				{
+					return;
+				}
+				{
+					UE::TUniqueLock StateLock(This->StateMutex);
+					if (This->PageStateGeneration != RegisteredPageStateGeneration)
+					{
+						return;
+					}
+				}
+				// A frontend without this callback must keep the assistant usable.
+				if (HandleOrError.HasError())
+				{
+					UE_LOGF(LogAIAssistant, Warning, "%ls: %ls", *Warning, *HandleOrError.GetError());
+					return;
+				}
+				((*This).*Handle).Emplace(HandleOrError.GetValue());
+			});
+	}
+
 	void FWebApplication::RegisterForConversationUpdates()
 	{
 		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
@@ -1988,92 +2031,18 @@ namespace UE::AIAssistant
 
 				if (This->HostServices.OpenSettings && !This->OnOpenSettingsHandle.IsSet())
 				{
-					// A reset while the registration is pending replaces the page, so the old
-					// page's answer must not take the handle the new page's registration needs.
-					uint32 RegisteredPageStateGeneration = 0;
-					{
-						UE::TUniqueLock StateLock(This->StateMutex);
-						RegisteredPageStateGeneration = This->PageStateGeneration;
-					}
-					WebApi.RegisterOnOpenSettings(
-						[WeakThis](FOpenSettingsRequest Request)
-						{
-							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
-							{
-								This->OnOpenSettings(Request);
-							}
-						}).Next([WeakThis, RegisteredPageStateGeneration](
-							TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
-						{
-							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
-							if (!This)
-							{
-								return;
-							}
-							{
-								UE::TUniqueLock StateLock(This->StateMutex);
-								if (This->PageStateGeneration != RegisteredPageStateGeneration)
-								{
-									return;
-								}
-							}
-							// A frontend without this callback must keep the assistant usable.
-							if (HandleOrError.HasError())
-							{
-								UE_LOGF(
-									LogAIAssistant, Warning,
-									"registerOnOpenSettings unavailable; "
-									"the page cannot open settings: %ls",
-									*HandleOrError.GetError());
-								return;
-							}
-							This->OnOpenSettingsHandle.Emplace(HandleOrError.GetValue());
-						});
+					This->RegisterOptionalPageCallback(
+						WebApi, &FWebApi::RegisterOnOpenSettings, &FWebApplication::OnOpenSettings,
+						&FWebApplication::OnOpenSettingsHandle,
+						TEXT("registerOnOpenSettings unavailable; the page cannot open settings"));
 				}
 
 				if (This->HostServices.OpenInCodeEditor && !This->OnOpenInCodeEditorHandle.IsSet())
 				{
-					// A reset while the registration is pending replaces the page, so the old
-					// page's answer must not take the handle the new page's registration needs.
-					uint32 RegisteredPageStateGeneration = 0;
-					{
-						UE::TUniqueLock StateLock(This->StateMutex);
-						RegisteredPageStateGeneration = This->PageStateGeneration;
-					}
-					WebApi.RegisterOnOpenInCodeEditor(
-						[WeakThis](FOpenInCodeEditorRequest Request)
-						{
-							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
-							{
-								This->OnOpenInCodeEditor(Request);
-							}
-						}).Next([WeakThis, RegisteredPageStateGeneration](
-							TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
-						{
-							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
-							if (!This)
-							{
-								return;
-							}
-							{
-								UE::TUniqueLock StateLock(This->StateMutex);
-								if (This->PageStateGeneration != RegisteredPageStateGeneration)
-								{
-									return;
-								}
-							}
-							// A frontend without this callback must keep the assistant usable.
-							if (HandleOrError.HasError())
-							{
-								UE_LOGF(
-									LogAIAssistant, Warning,
-									"registerOnOpenInCodeEditor unavailable; "
-									"the page cannot open files in the code editor: %ls",
-									*HandleOrError.GetError());
-								return;
-							}
-							This->OnOpenInCodeEditorHandle.Emplace(HandleOrError.GetValue());
-						});
+					This->RegisterOptionalPageCallback(
+						WebApi, &FWebApi::RegisterOnOpenInCodeEditor, &FWebApplication::OnOpenInCodeEditor,
+						&FWebApplication::OnOpenInCodeEditorHandle,
+						TEXT("registerOnOpenInCodeEditor unavailable; the page cannot open files in the code editor"));
 				}
 			});
 	}
