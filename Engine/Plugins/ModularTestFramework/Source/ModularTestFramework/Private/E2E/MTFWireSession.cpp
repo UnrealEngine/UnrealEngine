@@ -1249,11 +1249,11 @@ namespace
 	FDispatchStamps ReadDispatchStamps(bool bByHash)
 	{
 		FDispatchStamps Stamps;
-		UE::MTF::FMTFOpSchedule ActiveSchedule;
-		if (UE::MTF::Private::TryGetActiveOpSchedule(ActiveSchedule))
+		UE::MTF::FMTFOpSchedule Schedule;
+		if (UE::MTF::Private::TryGetActiveOpSchedule(Schedule))
 		{
-			Stamps.RunAtFrame = ActiveSchedule.AtFrame;
-			Stamps.RunAfterFrames = ActiveSchedule.AfterFrames;
+			Stamps.RunAtFrame = Schedule.AtFrame;
+			Stamps.RunAfterFrames = Schedule.AfterFrames;
 		}
 		// Only the by-hash dispatch carries the repeat flag (see FMTFOpDispatchByHash).
 		if (bByHash && UE::MTF::Private::TryGetActiveRepeatUntilTrue(Stamps.RepeatTimeoutSeconds))
