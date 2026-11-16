@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Does a host serve a Wasm stage the way the page and the engine need? Checks a served stage by URL:
-  - index.html (the stage's page, <base>index.html after redirects): 200, text/html, not cached as immutable, and
+"""Does a host serve a Wasm stage the way the page and the engine need? Checks a served stage by the URL players open:
+  - the page: that URL as given (its query included: page arguments such as ?sw=0 change what the page does), after
+    redirects as browsers follow them (301, 302, 303, 307, 308). Every later URL is taken in one folder, the anchor: the
+    folder the page's final URL resolves its relative URLs against (a folder URL without its slash resolves against its
+    parent), or the given URL as a folder when the page is not a 200 HTML page (a last segment with a dot, such as
+    index.html, as the folder it is in). <anchor>index.html must serve the same page: 200 HTML with the same first ue-*
+    metas (a page built per request differs byte for byte). The page: 200, text/html, not cached as immutable, and
     cross-origin isolated: a secure context (https, or http from a loopback host) with Cross-Origin-Opener-Policy
     same-origin and Cross-Origin-Embedder-Policy require-corp (or credentialless), sent by the host or, for a page with
     <meta name="ue-sw-isolation" content="1"> (the setting bInjectIsolationHeaders, for hosts that cannot send headers),
-    added by its service worker: sw.js?isolate=1 served as JavaScript without a redirect, and wasm-cache.json not
-    {"sw": "off"}. Both routes isolate a top-level page; a page shown in another site's iframe is isolated only when that
+    added by its service worker: sw.js?isolate=1 served as JavaScript without a redirect, wasm-cache.json not
+    {"sw": "off"}, a page URL without ?sw=0 (that page registers no worker) and a page at <anchor> or <anchor>index.html
+    (the only two paths the worker isolates, sw.js isGamePage()). Both routes isolate a top-level page; a page shown in another site's iframe is isolated only when that
     site is
   - sw.js (sw.js?isolate=1 for such a page): a JavaScript type, without a redirect (the browser fetches a service worker
     script with redirect mode "error")
@@ -46,11 +52,7 @@
     range each (without Content-Encoding, as every range answer), sized by their
     Content-Range (or a 200's Content-Length), and their contents are not hashed unless --hash-containers reads them
     whole as the .wasm's are (a stale part of the right size is what a partial redeploy leaves)
-  - index.html is fetched in the given folder, following redirects as browsers do (308 included). When it ends on that
-    folder's origin at <folder>/ or <folder>/index.html (the two paths sw.js isolates), it is judged with its final
-    response, and every other URL is taken in the given folder. Any other final URL fails one check that names it, and
-    the report ends there: another folder or origin is checked by running webdoctor on that folder, and another name in
-    the folder cannot be judged (the game page must answer at <folder>/ or <folder>/index.html); COOP, COEP and Access-Control-Allow-Origin are judged
+  - COOP, COEP and Access-Control-Allow-Origin are judged
     as the browser reads them (every line of one name joined with ", "), and wasm-cache.json is decoded as the page's
     Response.json() decodes it (one leading UTF-8 BOM dropped)
   - a container (the first listed one of at least 4 MiB, else the largest), read as the engine reads it, with
@@ -67,7 +69,7 @@
     with the reason
   - a <dir>//<name> URL (the engine's fetch backend asks for it) answers like the normal one
 
-    python webdoctor.py <base URL of the stage, e.g. https://game.example.com/v2/> [--json report.json] [--hash-containers]
+    python webdoctor.py <the URL players open, e.g. https://game.example.com/v2/> [--json report.json] [--hash-containers]
     python webdoctor.py --self-test      (also runs the engine's ../web/serve.py as one of its correct hosts, and checks
                                           that the page rules it copies are still those of ../../Template)
 
@@ -451,16 +453,45 @@ def page_metas(page):
     return p.found, ''
 
 
+def page_base_href(page):
+    """The href of the page's first <base> with one ('' without), which the page's relative fetches resolve against
+    (document.baseURI): fetch('wasm-cache.json') and the service worker's script URL."""
+    class Base(html.parser.HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.href = None
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == 'base' and self.href is None and a.get('href'):
+                self.href = a['href']
+    p = Base()
+    try:
+        p.feed(page.decode('utf-8', 'replace'))
+        p.close()
+    except Exception:   # html.parser raises on some malformed markup; a base read before it still counts
+        pass
+    return p.href or ''
+
+
 def folder_of(url):
     """The URL as a folder: its path ending in '/', without query or fragment."""
     p = urllib.parse.urlsplit(url)
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip('/') + '/', '', ''))
 
 
-def doctor(base, hash_containers=False):
-    """The report for the stage at base. hash_containers: read a split container's parts whole and hash them against its
-    sha1, as the .wasm's parts are (downloads the whole container); else 2-byte ranges, its part contents not hashed."""
-    base = folder_of(base)   # the stage's folder; a query or fragment in the given URL drops out
+def anchor_of(url):
+    """The folder a URL whose page failed is taken as: the URL itself as a folder (folder_of()), except a last path segment
+    with a dot in it (index.html, game.html, a file URL given directly), whose folder is the one it is in."""
+    p = urllib.parse.urlsplit(url)
+    last = p.path.rsplit('/', 1)[-1]
+    return urllib.parse.urljoin(urllib.parse.urlunsplit((p.scheme, p.netloc, p.path or '/', '', '')), '.') if '.' in last else folder_of(url)
+
+
+def doctor(url, hash_containers=False):
+    """The report for the stage players open at url. hash_containers: read a split container's parts whole and hash them
+    against its sha1, as the .wasm's parts are (downloads the whole container); else 2-byte ranges, its part contents not
+    hashed."""
     out = []
 
     def add(ok, what, detail, response):
@@ -475,28 +506,54 @@ def doctor(base, hash_containers=False):
                 ok, detail = False, f'{detail}; answered {s}, not {" or ".join(map(str, expect))}'
         out.append({'pass': bool(ok), 'check': what, 'detail': detail})
 
-    s, h, page, page_url = request(base + 'index.html', final_url=True)
+    def is_page(s, h):
+        return s == 200 and ERROR not in h and h.get('content-type', '').split(';')[0].strip().lower() == 'text/html'
+
+    # The page is the URL players open, as given (its query included: page arguments such as ?sw=0 change what the page
+    # does), after redirects as browsers follow them. Every later URL is taken in one anchor: the folder the page's final
+    # URL resolves its relative URLs against (new URL('wasm-cache.json', location.href)), or the given URL as a folder when
+    # the page check fails. The isolation verdict, the Cache-Control check and the .wasm's origin check judge this page
+    given = urllib.parse.urldefrag(url)[0]
+    s, h, page, page_url = request(given, final_url=True)
     r = (s, h, (200,))
-    # The page is judged in the given folder when index.html ends on its origin at <folder>/ or <folder>/index.html, the
-    # two paths sw.js isGamePage() isolates (a host that strips index.html ends on <folder>/). Any other final URL is one
-    # failing check, and the report ends there: the checks below would judge a page players do not get
-    asked = base + 'index.html'
-    folder = urllib.parse.urlsplit(base).path or '/'
-    final = urllib.parse.urlsplit(page_url).path or '/'
-    if origin(page_url) != origin(base) or final not in (folder, folder + 'index.html'):
-        elsewhere = urllib.parse.urljoin(page_url, '.')
-        if origin(page_url) == origin(base) and (elsewhere == base or final.rstrip('/') + '/' == folder):
-            hint = (f'webdoctor cannot judge a page served under another name: serve the game page at {base} or {asked}, '
-                    'the only two paths the service worker route isolates')
-        else:
-            hint = f'run webdoctor on {elsewhere}'
-        add(False, 'index.html answers at <folder>/ or <folder>/index.html', f'{asked} redirects to {page_url}: {hint}', r)
-        return {'base': base, 'checks': out, 'pass': False}
-    page_url = asked
-    page_coep = h.get('cross-origin-embedder-policy', '').strip() if isolated(h) else 'require-corp'
-    add(h.get('content-type', '').startswith('text/html'), 'index.html is served as text/html', f'{s} {h.get("content-type")}', r)
-    # A page with this meta registers sw.js?isolate=1 (wasm-loader.js swUrl())
+    page_ok = is_page(s, h)
+    base_href = page_base_href(page) if page_ok and s == 200 else ''
+    base = urllib.parse.urljoin(urllib.parse.urljoin(page_url, base_href), '.') if page_ok else anchor_of(given)
+    scope_path = urllib.parse.urlsplit(base).path or '/'
+    page_split = urllib.parse.urlsplit(page_url)
+    page_path = page_split.path or '/'
+    page_query = dict(reversed(urllib.parse.parse_qsl(page_split.query, keep_blank_values=True)))   # the first of a name, as URLSearchParams.get()
+    moved = f' (redirected to {page_url})' if page_url != given else ''
+    add(h.get('content-type', '').lower().startswith('text/html'), 'the page players open is served as text/html',
+        f'{given}{moved}: {s} {h.get("content-type")}', r)
     metas, error = page_metas(page) if s == 200 else ({}, '')
+    # <anchor>index.html is the same page: 200 HTML with the same first ue-* metas (a page built per request differs byte
+    # for byte, so its bytes are not compared). sw.js isolates the anchor and <anchor>index.html alike (isGamePage()), and
+    # players reach the stage at either
+    index_url = base + 'index.html'
+    if page_ok and page_url == index_url:
+        idx_s, idx_h, idx_metas, idx_final = s, h, metas, page_url
+    else:
+        idx_s, idx_h, idx_body, idx_final = request(index_url, final_url=True)
+        idx_metas = page_metas(idx_body)[0] if is_page(idx_s, idx_h) else {}
+    same = page_ok and is_page(idx_s, idx_h) and idx_metas == metas
+    idx_detail = (f'{index_url}' + (f' (redirected to {idx_final})' if idx_final != index_url else '') +
+                  f': {idx_s or idx_h.get(ERROR)} {idx_h.get("content-type")}')
+    if not page_ok:
+        idx_detail += f'; the page players open ({given}) is not a 200 HTML page, so the stage is taken at {base}'
+    elif not same and is_page(idx_s, idx_h):
+        differ = sorted(k for k in set(metas) | set(idx_metas) if metas.get(k) != idx_metas.get(k))
+        idx_detail += '; ue-* metas differ: ' + ', '.join(f'{k}={metas.get(k)!r} vs {idx_metas.get(k)!r}' for k in differ[:5])
+    if same and urllib.parse.urljoin(idx_final, '.') != base:
+        idx_detail += f'; note: it resolves its relative URLs against {urllib.parse.urljoin(idx_final, ".")}, not {base}'
+    last = page_path.rsplit('/', 1)[-1]
+    if page_ok and last and '.' not in last:
+        # a folder URL that lost its slash, served without a redirect, cannot be told from an extensionless page name
+        idx_detail += (f'; {page_url} has no trailing slash, so the page resolves its files against {base}: if {last} is the '
+                       f'stage folder, give players {folder_of(page_url)} (or have the host redirect to it)')
+    add(same, '<folder>index.html serves the same page as the URL players open (200 HTML, the same ue-* metas)', idx_detail, None)
+    page_coep = h.get('cross-origin-embedder-policy', '').strip() if isolated(h) else 'require-corp'
+    # A page with this meta registers sw.js?isolate=1 (wasm-loader.js swUrl())
     meta = metas.get('ue-sw-isolation') == '1'
     unreadable = f'; its HTML cannot be read past a point ({error})' if error and 'ue-sw-isolation' not in metas else ''
     sw_url = base + ('sw.js?isolate=1' if meta else 'sw.js')
@@ -512,11 +569,15 @@ def doctor(base, hash_containers=False):
     # Cross-origin isolation needs a secure context and COOP/COEP on the page, from the host or from the service worker
     # route: with ue-sw-isolation 1 the page registers sw.js?isolate=1, which adds COOP and COEP to the game page's
     # navigation (<base> and <base>index.html, sw.js isGamePage()) and its Worker scripts (sw.js isolated()), and reloads
-    # once. The worker cannot register a script that redirects or is not JavaScript, and wasm-cache.json {"sw": "off"}
-    # stops the page from registering it (swKilled())
+    # once. The worker cannot register a script that redirects or is not JavaScript, wasm-cache.json {"sw": "off"}
+    # stops the page from registering it (swKilled()), a page opened with ?sw=0 registers none (wasm-loader.js), and the
+    # worker, whose scope is the anchor, isolates no page at another path (isGamePage())
     why_not = ''
     if meta and not isolated(h):
-        why_not = (f'sw.js?isolate=1 redirects to {sw_final} (a service worker script cannot)' if sw_moved else
+        why_not = ('the page is opened with ?sw=0, so it registers no service worker' if page_query.get('sw') == '0' else
+                   f'the service worker isolates only {base} and {base}index.html (sw.js isGamePage()), not {page_url}'
+                   if page_path not in (scope_path, scope_path + 'index.html') else
+                   f'sw.js?isolate=1 redirects to {sw_final} (a service worker script cannot)' if sw_moved else
                    'sw.js?isolate=1 is not served as JavaScript' if not sw_js else
                    'wasm-cache.json is {"sw": "off"}, which keeps the service worker off' if isinstance(files, dict) and files.get('sw') == 'off' else '')
     secure = secure_context(page_url)
@@ -528,8 +589,8 @@ def doctor(base, hash_containers=False):
         detail += ('; ue-sw-isolation 1: the service worker adds them (a top-level page, after one reload)' if meta and not why_not else
                    f'; ue-sw-isolation 1, but {why_not}' if meta else
                    '; a host that cannot send them: bInjectIsolationHeaders (ue-sw-isolation 1)' if s == 200 and not sent and not unreadable else '')
-    add(secure and (isolated(h) or (meta and not why_not)), 'index.html is cross-origin isolated (COOP same-origin, COEP require-corp)', detail, r)
-    add('immutable' not in h.get('cache-control', ''), 'index.html is not cached as immutable (a new deploy must be seen)', h.get('cache-control', ''), r)
+    add(secure and (isolated(h) or (meta and not why_not)), 'the page is cross-origin isolated (COOP same-origin, COEP require-corp)', detail, r)
+    add('immutable' not in h.get('cache-control', ''), 'the page is not cached as immutable (a new deploy must be seen)', h.get('cache-control', ''), r)
     add(sw_js, 'sw.js is served as JavaScript, without a redirect', f'{sw_url}: {sw_s} {sw_h.get("content-type")}' +
         (f'; redirects to {sw_final} (a service worker script cannot)' if sw_moved else ''), (sw_s, sw_h, (200,)))
     off = isinstance(files, dict) and files.get('sw') == 'off'
@@ -713,7 +774,9 @@ def doctor(base, hash_containers=False):
         whole = entry['url'].endswith('.wasm') or hash_containers
         name = 'the .wasm' if entry is wasm else entry['url']
         parts = entry['parts']
-        why = ('its url or sha1 is not set, so the data cache does not serve it (sw.js indexManifest()) and the page asks the host '
+        why = ('the page is opened with ?sw=0, which runs it without the data cache that joins parts: the page stops '
+               '(wasm-loader.js, a split file without the data cache)' if page_query.get('sw') == '0' else
+               'its url or sha1 is not set, so the data cache does not serve it (sw.js indexManifest()) and the page asks the host '
                'for its own URL, which a host of its parts does not serve' if not indexed(entry) else
                f'its parts are {json.dumps(parts)[:40]}, not a non-empty list of parts' if not isinstance(parts, list) or not parts else
                f'it is listed over {DATA_CACHE_MAX_BYTES >> 30} GiB: the data cache never joins such a file (sw.js cacheable()) and '
@@ -931,7 +994,7 @@ def doctor(base, hash_containers=False):
         add(good, 'the fetch backend\'s first read (two chunks from byte 0, past the end of a shorter file) answers the file\'s start',
             f'{first["url"]}: bytes=0-{2 * chunk - 1}: {s} Content-Range={cr} {len(body)} bytes Content-Encoding={enc}' +
             ('; a 416 for a non-empty file: the engine would read it as empty' if s == 416 else ''), (s, h, (200, 206)))
-    return {'base': base, 'checks': out, 'pass': all(c['pass'] for c in out)}
+    return {'base': base, 'page': page_url, 'checks': out, 'pass': all(c['pass'] for c in out)}
 
 
 # ---- self-test: a correct and a broken local server -----------------------------------------------------------------------
@@ -1182,17 +1245,18 @@ def range_probe_test():
         return X
 
     def page_missing(root):
-        # a host that answers index.html with 404 (and its usual headers)
+        # a host that answers the page (the folder URL and index.html) with 404 (and its usual headers)
         class M(make_handler(root, True)):
             def do_GET(self):
-                if self.path.endswith('index.html'):
+                if self.path in ('/', '/index.html'):
                     self.send_error(404)
                     return
                 return super().do_GET()
         return M
     K4, K206, KCR, KENC = '4 MiB Range read', 'Range read answers 206', 'Content-Range and length', 'the range is not compressed'
     KSZ, KDBL, KNONE = 'the size read', '<dir>//<name>', 'a listed container can be read'
-    KHTML, KISO, KIMM = 'index.html is served', 'cross-origin isolated', 'not cached as immutable'
+    KHTML, KISO, KIMM = 'the page players open is served', 'cross-origin isolated', 'not cached as immutable'
+    KSAME = '<folder>index.html serves the same page'
     KUN, KFF = 'an unaligned Range read', 'the fetch backend\'s first read'
     KJS = 'the game script the page names'
     ranges = (K4, K206, KCR, KENC, KSZ, KUN)
@@ -1245,8 +1309,10 @@ def range_probe_test():
              (shipping, size_read_long, {KSZ: '2 bytes'}, '', 'a size read that sends 2 bytes fails'),
              (shipping, status_for_ranges(416), dict.fromkeys(ranges + (KDBL,), 'answered 416'), '',
               'a host that answers ranges with 416 fails every range check, header checks included'),
-             (shipping, page_missing, {KHTML: 'answered 404', KISO: 'answered 404', KIMM: 'answered 404', KJS: 'answered 404'},
-              'pakchunk0.ucas', 'a 404 for index.html fails its header checks too (its COOP/COEP do not count), and the game script check'),
+             (shipping, page_missing, {KHTML: 'answered 404', KISO: 'answered 404', KIMM: 'answered 404', KJS: 'answered 404',
+                                       KSAME: 'not a 200 HTML page'},
+              'pakchunk0.ucas', 'a 404 for the page fails its header checks too (its COOP/COEP do not count), the same-page check '
+              'and the game script check; the stage is still taken in the given folder'),
              (wrong_total, correct, {K4: f'/{big} ', KCR: f'/{big} ', KSZ: f'/{big} ', KUN: f'/{big} '}, '',
               'a size after the slash that is not the listed size fails every probe'),
              (small, correct, {}, 'global.ucas: bytes 0-15/16 16 bytes', 'a stage with only a 16-byte container passes on bytes 0-15/16'),
@@ -1332,8 +1398,8 @@ def isolation_test():
     """The isolation verdict on both routes (host headers, the page's service worker), the .wasm's origin verdict and the
     page's URL after a redirect, on local hosts; each case names every check that must fail."""
     ok = True
-    iso = 'index.html is cross-origin isolated'
-    redirect_check = 'index.html answers at <folder>/'
+    iso = 'the page is cross-origin isolated'
+    same_check = '<folder>index.html serves the same page'
     wasm_check = 'the .wasm is on the page\'s origin'
 
     def headers_host(root):
@@ -1403,7 +1469,7 @@ def isolation_test():
                                         lambda path: f'http://127.0.0.1:{other.server_address[1]}{path}')(root, headers_host)
     sw_redirect = redirecting(lambda path: path.startswith('/sw.js?'), lambda path: '/sw.js')
     plain_sw_redirect = lambda root: redirecting(lambda path: path == '/sw.js', lambda path: '/sw.js?moved=1')(root, headers_host)
-    moved_308 = redirecting(lambda path: path == '/index.html', lambda path: '/v2' + path, 308)   # as moved, with a 308
+    moved_308 = redirecting(lambda path: path in ('/', '/index.html'), lambda path: '/v2' + path, 308)   # as moved, with a 308
     parser_raises = bool(page_metas(b'<html><![foo bar]></html>')[1])   # html.parser raises here in some versions (3.11)
     asked = []   # the paths the recording host was asked for
 
@@ -1414,10 +1480,11 @@ def isolation_test():
                 return super().do_GET()
         return Q
     def bad_first(root):
-        # a host without headers whose index.html has markup the parser may not read before its ue-sw-isolation 1 meta
+        # a host without headers whose page (the folder URL players open and its index.html) has markup the parser may not
+        # read before its ue-sw-isolation 1 meta
         class F(bare_host(root)):
             def do_GET(self):
-                if self.path != '/index.html':
+                if self.path not in ('/', '/index.html'):
                     return super().do_GET()
                 body = b'<html><meta name="ue-project" content="G"><![foo bar]><meta name="ue-sw-isolation" content="1"></html>'
                 self.send_response(200)
@@ -1458,7 +1525,7 @@ def isolation_test():
                     super().end_headers()
             return T
         return make
-    moved = redirecting(lambda path: path == '/index.html', lambda path: '/v2' + path)   # nothing else outside /v2/
+    moved = redirecting(lambda path: path in ('/', '/index.html'), lambda path: '/v2' + path)   # nothing else outside /v2/
 
     def write_stage(root, meta, listing):
         os.makedirs(os.path.join(root, 'G', 'Binaries', 'Wasm'), exist_ok=True)
@@ -1507,21 +1574,21 @@ def isolation_test():
                      (plain_sw_redirect, '0', listing, {'sw.js is served as JavaScript': 'redirects'}, 'COOP=same-origin', False,
                       'a sw.js that redirects fails the sw.js check without the meta too (redirect mode "error")'),
                      (recording, '1', listing, {}, 'the service worker adds them', ('', '/?audiothread=0'),
-                      'a stage URL with a query: the query drops out of every URL webdoctor derives'),
-                     (clean_urls, '0', listing, {redirect_check: 'cannot judge a page served under another name'}, '', ('v2', '/v2/'),
-                      'an index.html redirected to its folder without the slash: one failing check, the same-folder hint, the report ends'),
+                      'a page URL with a query: the query drops out of every URL webdoctor derives from it'),
+                     (clean_urls, '0', listing, {}, 'COOP=same-origin', ('v2', '/v2/'),
+                      'a folder URL that serves the page while its index.html redirects to the folder without the slash passes (the browser loads the folder URL)'),
                      (to_folder, '0', listing, {}, 'COOP=same-origin', ('v2', '/v2/'),
                       'an index.html redirected to its folder (/v2/index.html to /v2/) is judged'),
-                     (to_name, '0', listing, {redirect_check: 'cannot judge a page served under another name'}, '', ('v2', '/v2/'),
-                      'an index.html redirected to another name in its folder (/v2/index): one failing check, the same-folder hint'),
-                     (to_v3, '0', listing, {redirect_check: '/v3/'}, '', ('v2', '/v2/'),
-                      'an index.html redirected to another folder (/v3/): one failing check naming that folder, the report ends'),
-                     (to_other_origin, '0', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', False,
-                      'an index.html redirected to another origin (as http to https): one failing check naming its folder'),
+                     (to_name, '0', listing, {same_check: '/v2/index): 404'}, 'COOP=same-origin', ('v2', '/v2/'),
+                      'an index.html redirected to a missing name (/v2/index): the folder URL is judged, the same-page check fails naming it'),
+                     (to_v3, '0', listing, {same_check: '/v3/index.html): 404'}, 'COOP=same-origin', ('v2', '/v2/'),
+                      'an index.html redirected to a missing folder (/v3/): the folder URL is judged, the same-page check fails naming it'),
+                     (to_other_origin, '0', listing, {}, 'COOP=same-origin', False,
+                      'an index.html redirected to another origin that serves the same page: the folder URL players open is judged'),
                      (strip_index, '1', listing, {}, 'the service worker adds them', False,
                       'an index.html redirected to its own folder (a host that strips index.html) passes'),
-                     (moved_308, '1', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', ('both', '/'),
-                      'an index.html that redirects into /v2/ with a 308 is followed, as browsers do'),
+                     (moved_308, '1', listing, {}, 'the service worker adds them', ('v2', '/'),
+                      'a folder URL that redirects into /v2/ with a 308 is followed, as browsers do, and the stage is judged in /v2/'),
                      (bare_host, unreadable_meta, listing, {}, 'the service worker adds them', False,
                       'an index.html the parser cannot read past its ue-sw-isolation 1 meta passes: the meta was read'),
                      (bad_first, '1', listing, {iso: 'cannot be read'} if parser_raises else {},
@@ -1551,8 +1618,8 @@ def isolation_test():
                       'a .wasm on another origin with Access-Control-Allow-Origin sent twice fails (multiple values)'),
                      (wasm_on(other_cdn), '0', listing, {wasm_check: 'https://other.example'}, '', False,
                       'a .wasm redirected to another origin that allows a different origin fails'),
-                     (moved, '1', listing, {redirect_check: 'run webdoctor on http://127.0.0.1:'}, '', ('both', '/'),
-                      'an index.html that redirects into /v2/ is one failing check naming the target; the rest is judged in the given folder'))
+                     (moved, '1', listing, {}, 'the service worker adds them', ('v2', '/'),
+                      'a folder URL that redirects into /v2/ (302) is judged in /v2/, where the page resolves its files'))
             for host, meta, files, want, note, nested, what in cases:
                 # (stage folder: '', 'v2' or 'both', URL path)
                 stage, path = nested if isinstance(nested, tuple) else ('v2' if nested else '', '/')
@@ -1571,16 +1638,15 @@ def isolation_test():
                 failed = [c for c in r['checks'] if not c['pass']]
                 detail = next((c['detail'] for c in r['checks'] if c['check'].startswith(iso)), '')
                 hit = len(failed) == len(want) and all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items()) \
-                    and note in detail and (any(c['check'].startswith(wasm_check) for c in r['checks']) or not isinstance(files, list) or
-                                            (len(r['checks']) == 1 and r['checks'][0]['check'].startswith(redirect_check)))
+                    and note in detail and (any(c['check'].startswith(wasm_check) for c in r['checks']) or not isinstance(files, list))
                 ok &= hit
                 print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; {detail})'))
         finally:
             for s in cdns:
                 s.stop()
-        hit = bool(asked) and asked[0] == '/index.html' and not any('audiothread' in a for a in asked)
+        hit = bool(asked) and asked[0] == '/?audiothread=0' and not any('audiothread' in a for a in asked[1:])
         ok &= hit
-        print(('pass ' if hit else 'FAIL ') + 'no request carries the query of the stage URL' + ('' if hit else f' ({asked})'))
+        print(('pass ' if hit else 'FAIL ') + 'the page is asked for with its query, as given; no other request carries it' + ('' if hit else f' ({asked})'))
         # a 308 is followed on every Python: urllib as it was before Python 3.11 (no http_error_308, redirect_request
         # refusing 308), with the handler on top
         base_handler = urllib.request.HTTPRedirectHandler
@@ -1733,8 +1799,11 @@ def wasm_parts_test():
              ((cut, len(body) - cut), float(len(body) + 1), None, False, [ksum],
               'a .wasm size listed as a float with no fractional part is a size: parts that do not add up to it fail'),
              ((float(cut), len(body) - cut), float(len(body)), None, False, [], 'sizes listed as whole floats that match pass'),
-             ((cut, len(body) - cut), len(body), None, True, [korigin], 'a part redirected to another origin without CORS fails'))
-    for sizes, listed, drop, foreign, want, what in cases:
+             ((cut, len(body) - cut), len(body), None, True, [korigin], 'a part redirected to another origin without CORS fails'),
+             ((cut, len(body) - cut), len(body), None, False, ['the .wasm is listed with parts the data cache can read'],
+              'a .wasm listed with parts on a page opened with ?sw=0 fails: no data cache joins them', '?sw=0'))
+    for sizes, listed, drop, foreign, want, what, *query in cases:
+        query = query[0] if query else ''
         asked.clear()
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, 'G', 'Binaries', 'Wasm'))
@@ -1756,7 +1825,7 @@ def wasm_parts_test():
             try:
                 other = serve(make_handler(d, False)) if foreign else None
                 srv = serve(host(d, drop, other))
-                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/')
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/{query}')
             except Exception as e:
                 r = {'checks': [{'pass': False, 'check': 'the case raised', 'detail': repr(e)}]}
             finally:
@@ -1766,7 +1835,7 @@ def wasm_parts_test():
         failed = [c['check'] for c in r['checks'] if not c['pass']]
         hit = len(failed) == len(want) and all(any(w in f for f in failed) for w in want) and \
             not any(a.split('?')[0].endswith('/G.wasm') for a in asked) and \
-            any(a == f'/G/Binaries/Wasm/G.wasm.0?v={"0" * 40}' for a in asked)
+            (bool(query) or any(a == f'/G/Binaries/Wasm/G.wasm.0?v={"0" * 40}' for a in asked))
         ok &= hit
         print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in r["checks"] if not c["pass"]]})'))
     return ok
@@ -2324,6 +2393,9 @@ def page_rules_test():
              ('sw.js', '(Array.isArray(list) ? keepList(list) : killSwitch(list))', 'doctor(): the kill switch'),
              ('wasm-loader.js', "if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }", 'doctor(): the kill switch'),
              ('wasm-loader.js', 'const splitLate = splitFiles.find((f) => f.late);', 'through_parts(): a late file in parts'),
+             ('wasm-loader.js', "if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {",
+              'doctor(): a page opened with ?sw=0 registers no isolating worker (UE-412184)'),
+             ('sw.js', "return path === scope || path === scope + 'index.html';", 'doctor(): the two page paths the worker isolates (isGamePage(), UE-412184)'),
              ('sw.js', 'const MAX_CACHED_FILE_BYTES = 1024 * 1024 * 1024;', 'DATA_CACHE_MAX_BYTES'),
              ('sw.js', "if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);", 'through_parts(): over the limit'),
              ('wasm-loader.js', "files = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json();", 'doctor(): wasm-cache.json (CORS)'),
@@ -2364,8 +2436,132 @@ def page_rules_test():
     return not missing
 
 
+def page_url_test():
+    """The page is the URL players open (UE-412184): a host that answers the folder URL differently from <base>index.html
+    is judged by what it serves for the folder URL, as given (its query included) and after redirects, with every later
+    URL in the folder that page resolves against. Each case names checks that must fail (words their detail holds) and
+    whether no other check may fail; the browser outcome each case models is in its description."""
+    ok = True
+    iso, same = 'the page is cross-origin isolated', '<folder>index.html serves the same page'
+    sw_check, script_check = 'sw.js is served as JavaScript', 'the game script the page names'
+    lists = ('wasm-cache.json lists', 'wasm-manifest.json lists')
+
+    def stage(root, meta='0'):
+        os.makedirs(os.path.join(root, 'G', 'Binaries', 'Wasm'), exist_ok=True)
+        os.makedirs(os.path.join(root, 'G', 'Content', 'Paks'), exist_ok=True)
+        for name in ('index.html', 'game.html'):
+            with open(os.path.join(root, name), 'w') as f:
+                f.write(f'<html><head><meta name="ue-project" content="G"><meta name="ue-sw-isolation" content="{meta}"></head></html>')
+        with open(os.path.join(root, 'sw.js'), 'w') as f:
+            f.write('//')
+        with open(os.path.join(root, 'G', 'Binaries', 'Wasm', 'G.js'), 'w') as f:
+            f.write('//')
+        with open(os.path.join(root, 'G', 'Binaries', 'Wasm', 'G.wasm'), 'wb') as f:
+            f.write(b'\0asm' + b'\1' * 5000)
+        with open(os.path.join(root, 'G', 'Content', 'Paks', 'p.ucas'), 'wb') as f:
+            f.write(bytes(range(256)) * 20)
+        write_lists(root, [{'url': 'G/Binaries/Wasm/G.wasm', 'size': 5004}, {'url': 'G/Content/Paks/p.ucas', 'size': 5120}])
+
+    def host(headers_on=lambda path: True, special=None):
+        # a host that sends COOP/COEP on the paths headers_on() picks (CORP and no-cache on all), and lets special(self,
+        # path) answer a request itself (True when it did)
+        def make(root):
+            class S(make_handler(root, True)):
+                def end_headers(self):
+                    if headers_on(self.path.split('?')[0]):
+                        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+                        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+                    self.send_header('Cross-Origin-Resource-Policy', 'cross-origin')
+                    self.send_header('Cache-Control', 'no-cache')
+                    http.server.SimpleHTTPRequestHandler.end_headers(self)
+
+                def answer(self, code, body=b'', location=None):
+                    self.send_response(code)
+                    if location:
+                        self.send_header('Location', location)
+                    self.send_header('Content-Type', 'text/html')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return True
+
+                def do_GET(self):
+                    if special and special(self, self.path.split('?')[0]):
+                        return
+                    return super().do_GET()
+            return S
+        return make
+
+    game = b'<html><head><meta name="ue-project" content="G"><meta name="ue-sw-isolation" content="0"></head></html>'
+    fallback = host(special=lambda h, path: path == '/' and h.answer(200, b'<html><head><title>Our site</title></head></html>'))
+    no_slash = host(special=lambda h, path: path == '/v2' and h.answer(200, game))
+    nonce = host(special=lambda h, path: path in ('/', '/index.html') and h.answer(
+        200, game.replace(b'</head>', f'<meta name="csp-nonce" content="{os.urandom(8).hex()}"></head>'.encode())))
+    query_index = host(special=lambda h, path: h.path == '/index.html' and h.answer(200, game.replace(b'content="G"', b'content="H"', 1)))
+    based = host(special=lambda h, path: path in ('/game/', '/game/index.html') and h.answer(
+        200, game.replace(b'<head>', b'<head><base href="/assets/">')))
+    other_project = host(special=lambda h, path: path == '/' and h.answer(200, game.replace(b'content="G"', b'content="H"', 1)))
+    # (description, host, stage folder, ue-sw-isolation, URL path, {check: words its detail holds} that must fail, exact)
+    cases = (
+        ('a folder URL that serves a site-wide fallback page fails (players get no game), though index.html is the game page',
+         fallback, '', '0', '/', {same: 'ue-* metas differ', script_check: 'names no project'}, True),
+        ('a folder URL sent without COOP/COEP fails isolation, though index.html has them (players are not isolated)',
+         host(headers_on=lambda path: path != '/'), '', '0', '/', {iso: 'COOP=None'}, True),
+        ('a folder URL with COOP/COEP passes, though index.html lacks them (players open the folder URL)',
+         host(headers_on=lambda path: path != '/index.html'), '', '0', '/', {}, True),
+        ('a folder without its slash served without a redirect fails: the page resolves its files against the parent folder',
+         no_slash, 'v2', '0', '/v2', {same: 'no trailing slash', sw_check: '404', lists[0]: '404', lists[1]: '404', script_check: '404'}, True),
+        ('a folder without its slash that the host redirects to the folder passes', host(), 'v2', '0', '/v2', {}, True),
+        ('?sw=0 on a page with ue-sw-isolation 1 and no COOP/COEP fails isolation: the page registers no service worker',
+         host(headers_on=lambda path: False), '', '1', '/?sw=0', {iso: '?sw=0'}, True),
+        ('?sw=0 on a host that sends COOP/COEP passes (the host isolates the page)', host(), '', '1', '/?sw=0', {}, True),
+        ('the same page without ?sw=0 passes on the service worker route', host(headers_on=lambda path: False), '', '1', '/', {}, True),
+        ('a page built per request (a nonce: other bytes on every request) is the same page by its ue-* metas',
+         nonce, '', '0', '/', {}, True),
+        ('a folder URL whose page names another project than index.html fails the same-page check, and its game script is that project\'s',
+         other_project, '', '0', '/', {same: "ue-project='H' vs 'G'", script_check: 'H/Binaries/Wasm/H.js'}, True),
+        ('index.html given directly is the page, and its folder the stage', host(), 'v2', '0', '/v2/index.html', {}, True),
+        ('index.html given with a query is compared with index.html without it (a host may answer the two differently)',
+         query_index, '', '0', '/index.html?variant=A', {same: "ue-project='G' vs 'H'"}, False),
+        ('a page with <base href> takes its files from that folder (fetch() resolves against it): missing there, they fail',
+         based, 'game', '0', '/game/', {lists[0]: '404', lists[1]: '404', sw_check: '/assets/sw.js'}, False),
+        ('another page name with ue-sw-isolation 1 and no COOP/COEP fails isolation: the worker isolates only <scope> and <scope>index.html',
+         host(headers_on=lambda path: False), 'v2', '1', '/v2/game.html', {iso: 'isolates only'}, True),
+        ('a page URL that answers 404 fails, the stage taken in the given folder (index.html there is named)',
+         host(), 'v2', '0', '/v2/missing.html', {'the page players open is served': '404', same: 'not a 200 HTML page', iso: '404',
+                                               'not cached as immutable': '404', script_check: 'names no project'}, True),
+    )
+    for what, make, folder, meta, path, want, exact in cases:
+        with tempfile.TemporaryDirectory() as root:
+            stage(os.path.join(root, folder) if folder else root, meta)
+            srv = None
+            try:
+                srv = serve(make(root))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}{path}')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'doctor() raised', 'detail': repr(e)}]}
+            finally:
+                if srv:
+                    srv.stop()
+        failed = [c for c in r['checks'] if not c['pass']]
+        hit = all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items()) and \
+            (not exact or len(failed) == len(want))
+        if hit and folder and path.startswith('/v2/'):
+            hit = r.get('base', '').endswith('/v2/')
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; base {r.get("base")})'))
+    # anchor_of(): the folder a failed page URL is taken as
+    table = {'https://h/v2': 'https://h/v2/', 'https://h/v2/': 'https://h/v2/', 'https://h/v2/index.html': 'https://h/v2/',
+             'https://h/v2/index.html?sw=0': 'https://h/v2/', 'https://h': 'https://h/', 'https://h/v2?x=1': 'https://h/v2/'}
+    wrong = {u: anchor_of(u) for u, want in table.items() if anchor_of(u) != want}
+    ok &= not wrong
+    print(('pass' if not wrong else 'FAIL') + ' a failed page URL is taken as its folder (a name with a dot: the folder it is in)' + (f' ({wrong})' if wrong else ''))
+    return ok
+
+
 def self_test():
     ok = page_rules_test()
+    ok &= page_url_test()
     ok &= range_probe_test()
     ok &= wasm_parts_test()
     ok &= listing_test()
@@ -2398,7 +2594,7 @@ def self_test():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('base', nargs='?')
+    ap.add_argument('base', nargs='?', help='the URL players open (the stage folder URL, page arguments included)')
     ap.add_argument('--json')
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('--hash-containers', action='store_true',
