@@ -2087,6 +2087,7 @@ FAutomationEvent FAutomationScreenshotCompareResults::ToAutomationEvent() const
 
 void FAutomationTestBase::ClearExecutionInfo()
 {
+	const FActionWriteScopeLock Lock(ActionCS);
 	ExecutionInfo.Clear();
 }
 
@@ -2173,6 +2174,7 @@ void FAutomationTestBase::AddEvent(const FAutomationEvent& InEvent, int32 StackO
 
 bool FAutomationTestBase::HasAnyErrors() const
 {
+	const FActionReadScopeLock Lock(ActionCS);
 	return ExecutionInfo.GetErrorTotal() > 0;
 }
 
@@ -2288,6 +2290,7 @@ bool FAutomationTestBase::GetLastExecutionSuccessState()
 
 void FAutomationTestBase::GetExecutionInfo( FAutomationTestExecutionInfo& OutInfo ) const
 {
+	const FActionReadScopeLock Lock(ActionCS);
 	OutInfo = ExecutionInfo;
 }
 
@@ -2341,12 +2344,15 @@ void FAutomationTestBase::GetExpectedMessages(
 	bool IncludeSuppressed,
 	ELogVerbosity::Type Verbosity) const
 {
-	OutInfo.Reserve(ExpectedMessages.Num());
-	Algo::CopyIf(ExpectedMessages, OutInfo, [IncludeSuppressed, Verbosity](const FAutomationExpectedMessage& Message)
-		{
-			const bool bIsIncluded = (Message.ExpectedNumberOfOccurrences < 0) ? IncludeSuppressed : true;
-			return bIsIncluded && FAutomationTestBase::LogCategoryMatchesSeverityInclusive(Message.Verbosity, Verbosity);
-		});
+	{
+		const FActionReadScopeLock Lock(ActionCS);
+		OutInfo.Reserve(ExpectedMessages.Num());
+		Algo::CopyIf(ExpectedMessages, OutInfo, [IncludeSuppressed, Verbosity](const FAutomationExpectedMessage& Message)
+			{
+				const bool bIsIncluded = (Message.ExpectedNumberOfOccurrences < 0) ? IncludeSuppressed : true;
+				return bIsIncluded && FAutomationTestBase::LogCategoryMatchesSeverityInclusive(Message.Verbosity, Verbosity);
+			});
+	}
 	OutInfo.Sort();
 }
 
@@ -3075,7 +3081,8 @@ bool FAutomationTestBase::IsExpectedMessage(
 	const FString& Message,
 	const ELogVerbosity::Type& Verbosity)
 {
-	UE::TReadScopeLock Lock(ActionCS);
+	// Exclusive: Matches updates the occurrence counters, and this runs on whichever thread logs.
+	UE::TWriteScopeLock Lock(ActionCS);
 	for (FAutomationExpectedMessage& ExpectedMessage : ExpectedMessages)
 	{
 		// Maintains previous behavior: Adjust so that error and fatal messages are tested against when the input verbosity is "Warning"

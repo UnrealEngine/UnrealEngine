@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/Future.h"
+#include "AutoRTFM.h"
 #include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -42,6 +43,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/OutputDevice.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/SourceLocation.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/Timespan.h"
@@ -2154,11 +2156,13 @@ public:
 
 	void PushContext(const FString& Context)
 	{
+		const FActionWriteScopeLock Lock(ActionCS);
 		ExecutionInfo.PushContext(Context);
 	}
 
 	void PopContext()
 	{
+		const FActionWriteScopeLock Lock(ActionCS);
 		ExecutionInfo.PopContext();
 	}
 
@@ -2986,8 +2990,31 @@ private:
 	/* Log messages to be expected while processing this test.*/
 	TSet<FAutomationExpectedMessage> ExpectedMessages;
 
-	/** Critical section lock */
-	FTransactionallySafeRWLock ActionCS;
+	/** Guards ExpectedMessages and ExecutionInfo, which logging threads update. Mutable so that const getters can lock it. */
+	mutable FTransactionallySafeRWLock ActionCS;
+
+	/**
+	 * Holds ScopeLockType on ActionCS for its scope, except in closed AutoRTFM code (RunTest of a SupportsAutoRTFM test):
+	 * there the lock would stay held until the transaction ends, blocking every logging thread, so the access stays unlocked.
+	 */
+	template <typename ScopeLockType>
+	class TActionScopeLock
+	{
+	public:
+		explicit TActionScopeLock(FTransactionallySafeRWLock& InActionCS)
+		{
+			if (!AutoRTFM::IsClosed())
+			{
+				Lock.Emplace(InActionCS);
+			}
+		}
+
+	private:
+		TOptional<ScopeLockType> Lock;
+	};
+
+	using FActionReadScopeLock = TActionScopeLock<UE::TReadScopeLock<FTransactionallySafeRWLock>>;
+	using FActionWriteScopeLock = TActionScopeLock<UE::TWriteScopeLock<FTransactionallySafeRWLock>>;
 };
 
 class FBDDAutomationTestBase : public FAutomationTestBase
