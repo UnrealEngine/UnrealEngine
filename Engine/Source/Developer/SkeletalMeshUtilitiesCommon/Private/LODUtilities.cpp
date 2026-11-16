@@ -14,6 +14,7 @@
 #include "ComponentReregisterContext.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Containers/HashTable.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshLODSettings.h"
@@ -2919,12 +2920,97 @@ static void ConvertImportDataToMeshData(const FSkeletalMeshImportData& ImportDat
 	MeshDataBundle.Vertices = ImportData.Points;
 }
 
+namespace UE::LODUtilities::Private
+{
+	// Hashes -0 and +0 the same, as operator== considers them equal.
+	// @todo similar to Nanite::HashPosition, MeshSimplifier's HashPosition and TAdaptiveTessellator::HashPosition, should be factorized at some point...
+	FORCEINLINE uint32 HashPosition(const FVector3f& Position)
+	{
+		return Murmur32({
+			Position.X == 0.0f ? 0u : FMath::AsUInt(Position.X),
+			Position.Y == 0.0f ? 0u : FMath::AsUInt(Position.Y),
+			Position.Z == 0.0f ? 0u : FMath::AsUInt(Position.Z)
+		});
+	}
+
+	struct FExactPositionKeyFuncs : TDefaultMapKeyFuncs<FVector3f, int32, false>
+	{
+		static FORCEINLINE uint32 GetKeyHash(const FVector3f& Key)
+		{
+			return HashPosition(Key);
+		}
+	};
+
+	// Base mesh data shared by the morph tasks, to recompute normals only around the moved points
+	struct FMorphNormalsRegionData
+	{
+		// False if a base position is not finite, PointsEqual considers NaN equal to anything
+		bool bIsValid = false;
+
+		// Corners of each point, from PointCornerOffsets[Point] to PointCornerOffsets[Point + 1]
+		TArray<int32> PointCornerOffsets;
+		TArray<int32> PointCorners;
+
+		// One corner per distinct base position
+		TMap<FVector3f, int32, FDefaultSetAllocator, FExactPositionKeyFuncs> PositionToCorner;
+
+		// Corners with a zero base normal, to update for every morph
+		TArray<int32> ZeroNormalCorners;
+
+		void Build(const FMeshDataBundle& MeshDataBundle, const TArray<FVector3f>& BaseTangentZ)
+		{
+			const bool bAnyInvalidVertex = MeshDataBundle.Vertices.ContainsByPredicate([](const FVector3f& Position)
+			{
+				return Position.ContainsNaN();
+			});
+
+			if (bAnyInvalidVertex)
+			{
+				return;
+			}
+
+			const int32 NumPoints = MeshDataBundle.Vertices.Num();
+			const int32 NumCorners = MeshDataBundle.Indices.Num();
+
+			PointCornerOffsets.SetNumZeroed(NumPoints + 1);
+			for (const uint32 PointIndex : MeshDataBundle.Indices)
+			{
+				PointCornerOffsets[PointIndex+1]++;
+			}
+
+			for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+			{
+				PointCornerOffsets[PointIndex+1] += PointCornerOffsets[PointIndex];
+			}
+
+			TArray<int32> PointNextCorner(PointCornerOffsets.GetData(), NumPoints);
+			PointCorners.SetNumUninitialized(NumCorners);
+			PositionToCorner.Reserve(NumPoints);
+			for (int32 Corner = 0; Corner < NumCorners; ++Corner)
+			{
+				const uint32 PointIndex = MeshDataBundle.Indices[Corner];
+				PointCorners[PointNextCorner[PointIndex]++] = Corner;
+				PositionToCorner.FindOrAdd(MeshDataBundle.Vertices[PointIndex], Corner);
+
+				if (BaseTangentZ[Corner].IsZero())
+				{
+					ZeroNormalCorners.Add(Corner);
+				}
+			}
+
+			bIsValid = true;
+		}
+	};
+}
+
 /**
 * A class encapsulating morph target processing that occurs during import on a separate thread
 */
 class FAsyncImportMorphTargetWork : public FNonAbandonableTask
 {
 public:
+	using FRegionData = UE::LODUtilities::Private::FMorphNormalsRegionData;
+
 	FAsyncImportMorphTargetWork(
 		const FName InMorphName,
 		FSkeletalMeshLODModel* InLODModel, 
@@ -2941,6 +3027,7 @@ public:
 		const TMultiMap< int32, int32 >& InWedgeToFaces,
 		const FMeshDataBundle& InMeshDataBundle,
 		const TArray<FVector3f>& InTangentZ,
+		const FRegionData& InRegionData,
 		bool InShouldImportNormals,
 		bool InShouldImportTangents, 
 		bool InbUseMikkTSpace, 
@@ -2960,7 +3047,7 @@ public:
 		, WedgeToFaces(InWedgeToFaces)
 		, MeshDataBundle(InMeshDataBundle)
 		, BaseTangentZ(InTangentZ)
-		, TangentZ(InTangentZ)
+		, RegionData(InRegionData)
 		, ShouldImportNormals(InShouldImportNormals)
 		, ShouldImportTangents(InShouldImportTangents)
 		, bUseMikkTSpace(InbUseMikkTSpace)
@@ -3004,14 +3091,42 @@ public:
 		TArray< int32 > OverlappingWedgesDummy;
 		TArray< int32 > OtherOverlappingWedgesDummy;
 
+		ClearedCorners.Init(false, MeshDataBundle.Indices.Num());
+
+		TArray<int32> ModifiedWedges;
+		if (RegionData.bIsValid)
+		{
+			for (const uint32 PointIdx : ModifiedPoints)
+			{
+				if (RegionData.PointCornerOffsets.IsValidIndex(PointIdx + 1))
+				{
+					for (int32 Offset = RegionData.PointCornerOffsets[PointIdx]; Offset < RegionData.PointCornerOffsets[PointIdx + 1]; ++Offset)
+					{
+						ModifiedWedges.Add(RegionData.PointCorners[Offset]);
+					}
+				}
+			}
+		}
+		else
+		{
+			for (int32 WedgeIdx = 0; WedgeIdx < MeshDataBundle.Indices.Num(); ++WedgeIdx)
+			{
+				if (ModifiedPoints.Contains(MeshDataBundle.Indices[WedgeIdx]))
+				{
+					ModifiedWedges.Add(WedgeIdx);
+				}
+			}
+		}
+
 		// For each ModifiedPoints, reset the tangents for the affected wedges
-		for (int32 WedgeIdx = 0; WedgeIdx < MeshDataBundle.Indices.Num(); ++WedgeIdx)
+		for (const int32 WedgeIdx : ModifiedWedges)
 		{
 			int32 PointIdx = MeshDataBundle.Indices[WedgeIdx];
 
 			if (ModifiedPoints.Find(PointIdx) != nullptr)
 			{
 				TangentZ[WedgeIdx] = FVector3f::ZeroVector;
+				ClearedCorners[WedgeIdx] = true;
 
 				const TArray<int32>& OverlappingWedges = FindIncludingNoOverlapping(OverlappingCorners, WedgeIdx, OverlappingWedgesDummy);
 
@@ -3034,6 +3149,7 @@ public:
 							int32 WedgeIndex = MeshDataBundle.Faces[FaceIndex].WedgeIndex[CornerIndex];
 
 							TangentZ[WedgeIndex] = FVector3f::ZeroVector;
+							ClearedCorners[WedgeIndex] = true;
 
 							const TArray<int32>& OtherOverlappingWedges = FindIncludingNoOverlapping(OverlappingCorners, WedgeIndex, OtherOverlappingWedgesDummy);
 
@@ -3049,6 +3165,7 @@ public:
 										int32 OtherWedgeIndex = MeshDataBundle.Faces[OtherFaceIndex].WedgeIndex[OtherCornerIndex];
 
 										TangentZ[OtherWedgeIndex] = FVector3f::ZeroVector;
+										ClearedCorners[OtherWedgeIndex] = true;
 									}
 								}
 							}
@@ -3075,7 +3192,146 @@ public:
 			TangentOptions = (ETangentOptions::Type)(TangentOptions | ETangentOptions::UseMikkTSpace);
 		}
 
+		const bool bComputedInMorphRegion = TryComputeNormalsInMorphRegion(TangentOptions);
+		if (bComputedInMorphRegion)
+		{
+			return;
+		}
+
+		// use the full mesh otherwise
 		MeshUtilities->CalculateNormals(MorphLODPoints, MeshDataBundle.Indices, MeshDataBundle.UVs, MeshDataBundle.SmoothingGroups, TangentOptions, TangentZ);
+	}
+
+	// Faces with a zero normal corner, the ones CalculateNormals recomputes and skips otherwise
+	TBitArray<> FindFacesToUpdate() const
+	{
+		TBitArray<> FacesToUpdate(false, MeshDataBundle.Indices.Num() / 3);
+		for (TConstSetBitIterator<> It(ClearedCorners); It; ++It)
+		{
+			const int32 ClearedCorner = It.GetIndex();
+			FacesToUpdate[ClearedCorner / 3] = true;
+		}
+		for (const int32 Corner : RegionData.ZeroNormalCorners)
+		{
+			FacesToUpdate[Corner / 3] = true;
+		}
+		return FacesToUpdate;
+	}
+
+	 // Adds the faces CalculateNormals reads to update FacesToUpdate, the faces of the corners overlapping theirs at the morphed positions.
+	 // OverlappingCorners uses the base positions, so the moved corners and the unmoved corners at a moved point new position are added too.
+	bool AddOverlappingFaces(const TBitArray<>& FacesToUpdate, TBitArray<>& OutRegionFaces) const
+	{
+		auto AddFacesOverlappingCorner = [this, &OutRegionFaces](const int32 Corner)
+		{
+			const TArray<int32>& Overlaps = OverlappingCorners.FindIfOverlapping(Corner);
+			if (!Overlaps.IsEmpty())
+			{
+				for (const int32 Overlap : Overlaps)
+				{
+					OutRegionFaces[Overlap / 3] = true;
+				}
+				return;
+			}
+
+			OutRegionFaces[Corner / 3] = true;
+		};
+
+		for (const uint32 PointIdx : ModifiedPoints)
+		{
+			if (RegionData.PointCornerOffsets.IsValidIndex(PointIdx + 1))
+			{
+				const FVector3f& Position = MorphLODPoints[PointIdx];
+				if (Position.ContainsNaN())
+				{
+					return false;
+				}
+
+				for (int32 Offset = RegionData.PointCornerOffsets[PointIdx]; Offset < RegionData.PointCornerOffsets[PointIdx + 1]; ++Offset)
+				{
+					OutRegionFaces[RegionData.PointCorners[Offset] / 3] = true;
+				}
+
+				if (const int32* CornerAtPosition = RegionData.PositionToCorner.Find(Position))
+				{
+					AddFacesOverlappingCorner(*CornerAtPosition);
+				}
+			}
+		}
+
+		for (TConstSetBitIterator<> It(FacesToUpdate); It; ++It)
+		{
+			const int32 FaceIndex = It.GetIndex();
+			AddFacesOverlappingCorner(FaceIndex * 3);
+			AddFacesOverlappingCorner(FaceIndex * 3 + 1);
+			AddFacesOverlappingCorner(FaceIndex * 3 + 2);
+		}
+
+		return true;
+	}
+
+	/** Same normals as CalculateNormals on the whole mesh, computed on the faces to update and their overlaps kept in order.
+	 * False to use the whole mesh.
+	 */
+	bool TryComputeNormalsInMorphRegion(const uint32 TangentOptions)
+	{
+		// Exact overlaps need the threshold of 0 used without IgnoreDegenerateTriangles
+		if (!RegionData.bIsValid || (TangentOptions & ETangentOptions::IgnoreDegenerateTriangles) != 0)
+		{
+			return false;
+		}
+
+		const TBitArray<> FacesToUpdate = FindFacesToUpdate();
+		TBitArray<> RegionFaces = FacesToUpdate;
+		if (!AddOverlappingFaces(FacesToUpdate, RegionFaces))
+		{
+			return false;
+		}
+
+		const int32 NumFaces = MeshDataBundle.Indices.Num() / 3;
+		const int32 NumRegionFaces = RegionFaces.CountSetBits();
+		// The sub-mesh copies would only add cost
+		if (NumRegionFaces == NumFaces)
+		{
+			return false;
+		}
+
+		TArray<uint32> SubMeshIndices;
+		TArray<FVector2f> SubMeshUVs;
+		TArray<FVector3f> SubMeshTangentZ;
+		SubMeshIndices.Reserve(NumRegionFaces * 3);
+		SubMeshUVs.Reserve(NumRegionFaces * 3);
+		SubMeshTangentZ.Reserve(NumRegionFaces * 3);
+		
+		TArray<uint32> SubMeshSmoothingGroups;
+		SubMeshSmoothingGroups.Reserve(NumRegionFaces);
+
+		for (TConstSetBitIterator<> It(RegionFaces); It; ++It)
+		{
+			const int32 FaceIndex = It.GetIndex();
+			for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+			{
+				const int32 Corner = FaceIndex * 3 + CornerIndex;
+				SubMeshIndices.Add(MeshDataBundle.Indices[Corner]);
+				SubMeshUVs.Add(MeshDataBundle.UVs[Corner]);
+				SubMeshTangentZ.Add(TangentZ[Corner]);
+			}
+			SubMeshSmoothingGroups.Add(MeshDataBundle.SmoothingGroups[FaceIndex]);
+		}
+
+		// Indices still refer to the whole mesh points
+		MeshUtilities->CalculateNormals(MorphLODPoints, SubMeshIndices, SubMeshUVs, SubMeshSmoothingGroups, TangentOptions, SubMeshTangentZ);
+
+		int32 SubMeshCorner = 0;
+		for (TConstSetBitIterator<> It(RegionFaces); It; ++It)
+		{
+			const int32 FaceIndex = It.GetIndex();
+			TangentZ[FaceIndex * 3] = SubMeshTangentZ[SubMeshCorner++];
+			TangentZ[FaceIndex * 3 + 1] = SubMeshTangentZ[SubMeshCorner++];
+			TangentZ[FaceIndex * 3 + 2] = SubMeshTangentZ[SubMeshCorner++];
+		}
+
+		return true;
 	}
 
 	void ComputeMorphDeltas()
@@ -3164,6 +3420,7 @@ public:
 		DecompressData();
 		if (!MorphNormalDeltaAttribute.IsValid())
 		{
+			TangentZ = BaseTangentZ;
 			PrepareTangents();
 			ComputeTangents();
 		}
@@ -3216,6 +3473,8 @@ private:
 
 	const TArray<FVector3f>& BaseTangentZ;
 	TArray<FVector3f> TangentZ;
+	const FRegionData& RegionData;
+	TBitArray<> ClearedCorners;
 	bool ShouldImportNormals;
 	bool ShouldImportTangents;
 	bool bUseMikkTSpace;
@@ -3260,6 +3519,9 @@ static void BuildMorphTargetsInternal(
 
 	TArray<FVector3f> TangentZ;
 	MeshUtilities.CalculateNormals(MeshDataBundle.Vertices, MeshDataBundle.Indices, MeshDataBundle.UVs, MeshDataBundle.SmoothingGroups, TangentOptions, TangentZ);
+
+	UE::LODUtilities::Private::FMorphNormalsRegionData MorphNormalsRegionData;
+	MorphNormalsRegionData.Build(MeshDataBundle, TangentZ);
 
 	TArray<uint32> BaseIndexData = BaseLODModel.IndexBuffer;
 
@@ -3383,9 +3645,27 @@ static void BuildMorphTargetsInternal(
 
 			TArray< FMorphTargetDelta >* Deltas = Results[NewMorphDeltasIdx];
 
-			FAsyncTask<FAsyncImportMorphTargetWork>* NewWork = new FAsyncTask<FAsyncImportMorphTargetWork>(MorphTarget->GetFName(), &BaseLODModel, BaseSkelMesh->GetRefSkeleton(), BaseImportData, SkeletalMeshModel,
-				MoveTemp(ShapeImportData.Points), *Deltas, BaseIndexData, BaseLODModel.GetRawPointIndices(), WedgePointToVertexIndexMap, OverlappingVertices, ModifiedPoints, WedgeToFaces, MeshDataBundle, TangentZ,
-				ShouldImportNormals, ShouldImportTangents, bUseMikkTSpace, Thresholds);
+			FAsyncTask<FAsyncImportMorphTargetWork>* NewWork = new FAsyncTask<FAsyncImportMorphTargetWork>(
+				MorphTarget->GetFName(),
+				&BaseLODModel,
+				BaseSkelMesh->GetRefSkeleton(),
+				BaseImportData,
+				SkeletalMeshModel,
+				MoveTemp(ShapeImportData.Points),
+				*Deltas,
+				BaseIndexData,
+				BaseLODModel.GetRawPointIndices(),
+				WedgePointToVertexIndexMap,
+				OverlappingVertices,
+				ModifiedPoints,
+				WedgeToFaces,
+				MeshDataBundle,
+				TangentZ,
+				MorphNormalsRegionData,
+				ShouldImportNormals,
+				ShouldImportTangents,
+				bUseMikkTSpace,
+				Thresholds);
 			PendingWork.Add(NewWork);
 
 			NewWork->StartBackgroundTask(GLargeThreadPool);
