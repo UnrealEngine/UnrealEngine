@@ -75,6 +75,18 @@ namespace UE::UAF
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
+
+	protected:
+		// Sets the pose history recorded before this transition was created, so it inertializes from its first update.
+		// InPrevSource is the source pose recorded the update before the source node's pose.
+		// InPrevTarget is the target pose recorded the update before the target node's pose on our first update.
+		// Pass nullptr when the target has no history, it then starts at rest.
+		// InPoseDeltaTime is the interval between the previous and current poses, the source and the target share it.
+		// Only valid before the first update, on a transition with a source, a target and a positive duration.
+		UE_API void SetHistory(const FPoseValueBundleSnapshot& InPrevSource, const FPoseValueBundleSnapshot* InPrevTarget, float InPoseDeltaTime);
+
+	public:
+		// Use SetHistory to seed the history, the stage and op tuple layout below is internal to this class
 		int32 UpdateStage = 0;
 
 		FPoseValueBundleSnapshot PrevSource;
@@ -84,6 +96,9 @@ namespace UE::UAF
 		FPoseValueBundleSnapshot CurrSource;
 		FPoseValueBundleSnapshot CurrTarget;
 		float CurrDeltaTime = 0.0f;
+
+		// Set when the history was supplied, CurrDeltaTime then holds its interval instead of our second update's delta time
+		bool bHasHistory = false;
 
 		TUAFAnimOpTuple<
 			FUAFStorePoseAnimOp,

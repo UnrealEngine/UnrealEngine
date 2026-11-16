@@ -62,6 +62,12 @@ namespace UE::UAF
 
 		FUAFTimedTransitionNode::PreUpdate(Context);
 
+		// The timed transition cleared our source and ops when it completed, the stage ops would pop a pose that is not ours
+		if (IsComplete())
+		{
+			return;
+		}
+
 		if (UpdateStage == 0)
 		{
 			PrevDeltaTime = GetTransitionDeltaTime(Context);
@@ -70,11 +76,14 @@ namespace UE::UAF
 		}
 		else if (UpdateStage == 1)
 		{
-			CurrDeltaTime = GetTransitionDeltaTime(Context);
+			if (!bHasHistory)
+			{
+				CurrDeltaTime = GetTransitionDeltaTime(Context);
+			}
 
 			// Set the Duration and time elapsed accouting for the missed frame
 			const float InertializationDuration = FMath::Max(Duration - PrevDeltaTime, 0.0f);
-			const float InertializationTimeElapsed = !IsComplete() ? FMath::Max(InertializationDuration - TimeRemaining, 0.0) : InertializationDuration;
+			const float InertializationTimeElapsed = FMath::Max(InertializationDuration - TimeRemaining, 0.0f);
 			PoseRecordAndInertializeOps.Get<7>().SetDuration(InertializationDuration);
 			PoseRecordAndInertializeOps.Get<7>().SetTimeElapsed(InertializationTimeElapsed);
 			PoseRecordAndInertializeOps.Get<7>().SetPoseDeltaTime(CurrDeltaTime);
@@ -91,7 +100,7 @@ namespace UE::UAF
 
 			// Set the Duration and time elapsed accouting for the missed frame
 			const float InertializationDuration = FMath::Max(Duration - PrevDeltaTime, 0.0f);
-			const float InertializationTimeElapsed = !IsComplete() ? FMath::Max(InertializationDuration - TimeRemaining, 0.0f) : InertializationDuration;
+			const float InertializationTimeElapsed = FMath::Max(InertializationDuration - TimeRemaining, 0.0f);
 			PoseInertializeOps.Get<4>().SetDuration(InertializationDuration);
 			PoseInertializeOps.Get<4>().SetTimeElapsed(InertializationTimeElapsed);
 			PoseInertializeOps.Get<4>().SetPoseDeltaTime(CurrDeltaTime);
@@ -103,6 +112,30 @@ namespace UE::UAF
 		{
 			checkNoEntry();
 		}
+	}
+
+	void FUAFInertialBlendTransitionNode::SetHistory(const FPoseValueBundleSnapshot& InPrevSource, const FPoseValueBundleSnapshot* InPrevTarget, float InPoseDeltaTime)
+	{
+		check(UpdateStage == 0 && GetSource() && GetTarget() && Duration > 0.0f);
+
+		PrevSource = InPrevSource;
+		CurrDeltaTime = InPoseDeltaTime;
+		bHasHistory = true;
+
+		if (InPrevTarget)
+		{
+			PrevTarget = *InPrevTarget;
+		}
+		else
+		{
+			// There is only one frame of the target, so the current target stands in for the previous one
+			PoseRecordAndInertializeOps.Get<5>().SetPoseSnapshot(&CurrTarget);
+			PoseInertializeOps.Get<2>().SetPoseSnapshot(&CurrTarget);
+		}
+
+		// Recording the source for an update first would freeze the output on it for that update
+		UpdateStage = 1;
+		SetPostAnimOp(&PoseRecordAndInertializeOps);
 	}
 
 #if UAF_TRACE_ENABLED
