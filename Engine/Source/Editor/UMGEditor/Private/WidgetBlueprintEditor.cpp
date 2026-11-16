@@ -36,6 +36,7 @@
 
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
 #include "Blueprint/WidgetTree.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "BlueprintModes/WidgetDesignerApplicationMode.h"
@@ -443,27 +444,10 @@ void FWidgetBlueprintEditor::TakeSnapshot()
 		);
 		if (SaveFilenames.Num() > 0)
 		{
-			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*SaveFilenames[0]));
-			if (Ar)
+			FText ErrorMessage;
+			if (!UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(GetWidgetBlueprintObj(), SaveFilenames[0], ErrorMessage))
 			{
-				TSharedPtr<SWidget> WindowContent;
-				UUserWidget* PreviewWidget = GetPreview();
-
-				UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
-				TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties> ScaleAndOffset = FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTarget(PreviewWidget, RenderTarget2D);
-
-				if (!ScaleAndOffset.IsSet())
-				{
-					FMessageLog("Blueprint").Warning(LOCTEXT("ExportWidgetBlueprint_ImageSourceFailedToCreate", "ExportWidgetBlueprint: Failed to create image source."));
-					return;
-				}
-
-				FBufferArchive Buffer;
-				bool bSuccess = FImageUtils::ExportRenderTarget2DAsPNG(RenderTarget2D, Buffer);
-				if (bSuccess)
-				{
-					Ar->Serialize(const_cast<uint8*>(Buffer.GetData()), Buffer.Num());
-				}
+				FMessageLog("Blueprint").Warning(FText::Format(LOCTEXT("ExportWidgetBlueprint_Failed", "ExportWidgetBlueprint: {0}"), ErrorMessage));
 			}
 		}
 	}
