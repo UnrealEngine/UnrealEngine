@@ -30,6 +30,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration_Viewport.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "IDisplayClusterWarpBlend.h"
@@ -244,6 +245,7 @@ FDisplayClusterViewportManager::FDisplayClusterViewportManager()
 	, LightCardManager(MakeShared<FDisplayClusterViewportLightCardManager, ESPMode::ThreadSafe>(Configuration))
 	, RenderFrameManager(MakeShared<FDisplayClusterRenderFrameManager>(Configuration))
 	, AutoExposure(MakeShared<FDisplayClusterAutoExposure>(Configuration))
+	, Bloom(MakeShared<FDisplayClusterBloom>(Configuration))
 {
 	// Always reset RTT when root actor re-created
 	ResetSceneRenderTargetSize();
@@ -346,6 +348,8 @@ void FDisplayClusterViewportManager::ReleaseAllResources()
 
 	// Release AutoExposure inner data
 	AutoExposure->Release();
+
+	Bloom->Release();
 }
 
 IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview()
@@ -789,6 +793,8 @@ void FDisplayClusterViewportManager::FinalizeNewFrame()
 
 	// [2] The viewport math has been updated, we need to send it to the proxy again.
 	ViewportManagerProxy->ImplUpdateViewportProxies_GameThread(ImplGetCurrentRenderFrameViewports());
+
+	Bloom->FinalizeNewFrame();
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{

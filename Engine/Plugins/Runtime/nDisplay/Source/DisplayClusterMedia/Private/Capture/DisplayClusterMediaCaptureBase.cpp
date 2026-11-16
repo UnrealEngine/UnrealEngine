@@ -167,12 +167,8 @@ void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& 
 
 	bool bCaptureSucceeded = false;
 
-	// Is PQ-encoding required?
-	constexpr bool bConsideringLateOCIOEnabled = true;
-	const bool bLateOCIOWithPQTransfer = IsTransferPQ(bConsideringLateOCIOEnabled);
-
 	// When PQ encoding is required, we have to add a separate PQ-encoding pass
-	if (bLateOCIOWithPQTransfer)
+	if (ShouldEncodePQ_RenderThread())
 	{
 		// Allocate intermediate PQ texture of PF_A2B10G10R10 pixel format
 		FRDGTextureDesc TexturePQDesc = FRDGTextureDesc::Create2D(TextureInfo.Region.Size(), PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);

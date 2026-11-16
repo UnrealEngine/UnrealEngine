@@ -124,6 +124,10 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(co
 	{
 		return GetOwnerData(NodeCfg, OutOwnerInfo);
 	}
+	else if (const ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(Owner))
+	{
+		return GetOwnerData(RootActor, OutOwnerInfo);
+	}
 	else
 	{
 		checkNoEntry();
@@ -250,6 +254,16 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(co
 	}
 
 	return false;
+}
+
+bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(const ADisplayClusterRootActor* RootActor, FMediaObjectOwnerInfo& OutOwnerInfo) const
+{
+	// Map nodes and render nodes share one name, so their media objects pair up. Shared Memory Media stays on its host,
+	// which pairs each host's map node with that host's render nodes; a network stream goes from one map node to all.
+	OutOwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap;
+	OutOwnerInfo.OwnerName = TEXT("BloomMap");
+	OutOwnerInfo.OwnerUniqueIdx = 0;
+	return RootActor != nullptr;
 }
 
 AActor* FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwningActor() const

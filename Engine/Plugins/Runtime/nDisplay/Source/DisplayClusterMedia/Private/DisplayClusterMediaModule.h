@@ -7,6 +7,7 @@
 
 #include "Synchronization/LatencyQueue/DisplayClusterFrameQueue.h"
 
+class ADisplayClusterRootActor;
 class FDisplayClusterMediaCaptureBase;
 class FDisplayClusterMediaInputBase;
 class FSceneViewFamilyContext;
@@ -78,6 +79,9 @@ private:
 
 	/** ICVFX camera output initializer (uniform tiles) */
 	void InitializeICVFXCameraUniformTilesOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
+
+	/** Bloom map output (map nodes) and input (render nodes) initializer */
+	void InitializeBloomMap(const ADisplayClusterRootActor* RootActor, const FString& RootActorName, const FString& ClusterNodeId);
 
 private:
 

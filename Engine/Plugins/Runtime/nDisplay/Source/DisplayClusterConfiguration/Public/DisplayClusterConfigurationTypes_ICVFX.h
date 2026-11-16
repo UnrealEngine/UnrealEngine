@@ -13,6 +13,7 @@
 #include "CineCameraActor.h"
 
 #include "DisplayClusterConfigurationTypes_AutoExposure.h"
+#include "DisplayClusterConfigurationTypes_Bloom.h"
 #include "DisplayClusterConfigurationTypes_Upscaler.h"
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfigurationTypes_PostRender.h"
@@ -981,4 +982,8 @@ public:
 	/** Global chromakey settings that all ICVFX camera components can opt to use */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chromakey")
 	FDisplayClusterConfigurationICVFX_GlobalChromakeySettings GlobalChromakey;
+
+	/** Bloom on the outer viewports that crosses viewport and cluster node edges without a seam. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bloom", meta = (DisplayName = "Bloom Settings"))
+	FDisplayClusterConfiguration_BloomSettings BloomSettings;
 };

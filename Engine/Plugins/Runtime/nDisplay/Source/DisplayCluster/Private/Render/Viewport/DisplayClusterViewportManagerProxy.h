@@ -21,6 +21,7 @@ class FDisplayClusterViewportManagerViewExtension;
 class FDisplayClusterViewportResource;
 class FDisplayClusterViewportLightCardManagerProxy;
 class FDisplayClusterAutoExposure;
+class FDisplayClusterBloom;
 class IDisplayClusterProjectionPolicy;
 class FViewport;
 
@@ -166,6 +167,9 @@ public:
 
 	// nDisplay multi-viewport AutoExposure feature.
 	const TSharedRef<FDisplayClusterAutoExposure> AutoExposure;
+
+	// nDisplay bloom for the outer viewports.
+	const TSharedRef<FDisplayClusterBloom> Bloom;
 
 private:
 	// Viewport proxies of the entire cluster.

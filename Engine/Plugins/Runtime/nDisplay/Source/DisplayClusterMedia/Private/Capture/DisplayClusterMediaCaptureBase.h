@@ -84,6 +84,12 @@ protected:
 	/** Returns capture size (main thread) */
 	virtual FIntPoint GetCaptureSize() const = 0;
 
+	/** Whether the exported texture is PQ-encoded first (render thread). Late OCIO decides by default. */
+	virtual bool ShouldEncodePQ_RenderThread() const
+	{
+		return IsTransferPQ(true);
+	}
+
 private:
 
 	/** Validate if capture request data is valid */

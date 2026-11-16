@@ -31,6 +31,7 @@
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
@@ -432,10 +433,11 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		InOutView.bAllowCrossGPUTransfer = false;
 	}
 
-	// Handle AutoExposure for this viewport
+	// Handle AutoExposure and bloom for this viewport
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{
 		ViewportManager->AutoExposure->ConfigureAutoExposureForSceneView(*this, ContextNum, InOutView);
+		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);
 	}
 
 	// Handle DisplayDevice

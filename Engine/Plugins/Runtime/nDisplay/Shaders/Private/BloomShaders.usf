@@ -1,0 +1,677 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	BloomShaders.usf: nDisplay bloom, the same in every view of a ViewPoint.
+
+	Bloom stages narrower than two map texels blur each view's own image with a kernel shaped by the view's
+	projection. The wider stages read one cube map of the light around the ViewPoint, blurred once per frame, so a
+	direction gets the same glow in every view that shows it. Kernel sizes are angles, not fractions of each view's
+	width.
+
+	Every blur weights its taps by their exact angle from the output direction, with the taps on the output's own grid,
+	and every coarse result is read back with a cubic B-spline. Resampling taps spaced about a footprint apart leaves a
+	ripple at the tap spacing around small lights, which shows as a grid.
+
+	The engine's bloom threshold applies to the view's image and to the map before they are blurred. The map's is
+	applied per map texel, so a light much smaller than a texel is thresholded with the texels' average around it.
+=============================================================================*/
+
+#include "/Engine/Private/Common.ush"
+
+#ifndef THREADGROUP_SIZE
+#define THREADGROUP_SIZE 8
+#endif
+
+#define BLOOM_PI 3.14159265
+
+// Angle from a cube face's axis to its corners, the farthest point of the face: acos(1 / sqrt(3)).
+#define BLOOM_CUBE_FACE_HALF_ANGLE 0.95531662
+
+// Kernels end where the Gaussian is exp(-6) of its peak, and the weight there is subtracted so they end at zero.
+#define BLOOM_CUTOFF_SQ 12.0
+#define BLOOM_CUTOFF_WEIGHT 0.00247875
+
+//------------------------------------------------------- PARAMETERS
+
+// CopyRectCS
+Texture2D InputTexture;
+int2 InputRectMin;
+int2 OutputSize;
+RWTexture2D<float4> OutputMip;
+
+// DownsampleCS
+Texture2D<float4> SourceMip;
+int2 SourceSize;
+int2 DestSize;
+RWTexture2D<float4> DestMip;
+
+// CopyRectCS, MapResampleCS
+float BloomThreshold; // Off at -1 or below, as in the engine.
+StructuredBuffer<float4> EyeAdaptationBuffer;
+
+// NarrowPassCS, ApplyCS
+float4 ProjParams; // Projection M00, M11, M20, M21.
+
+// MapResampleCS, MapHistoryCS, MapAverageCS, MapPackCS, MapUnpackCS
+uint MapSize;
+RWTexture2DArray<float4> MapOutput;
+
+// MapResampleCS, MapHistoryCS
+TextureCube<float4> CaptureTexture;
+SamplerState CaptureSampler;
+uint CaptureSize;
+
+// MapHistoryCS: the capture may be turned by a jitter; this takes world directions into the capture.
+float4x4 WorldToCapture;
+RWTexture2DArray<float4> HistoryOutput; // Six slices per frame slot.
+uint HistorySlot;
+
+// MapAverageCS, MapPackCS
+Texture2DArray<float4> HistoryTexture;
+uint NumHistorySlots;
+
+// MapPackCS, MapUnpackCS: the six faces side by side in a 3 x 2 image, values scaled for transport.
+float PackScale;
+RWTexture2D<float4> PackedOutput;
+Texture2D<float4> PackedTexture;
+
+// DownsampleCS, CubeDownsampleCS
+SamplerState SourceSampler;
+
+// CubeDownsampleCS
+TextureCube<float4> SourceCube;
+uint DestCubeSize;
+RWTexture2DArray<float4> DestCube;
+
+// MapBlurCS
+TextureCube<float4> MapTexture;
+SamplerState MapSampler;
+uint MapLevel;
+uint BlurSize;
+float KernelAngle;
+float PrefilterTexelsSq;
+RWTexture2DArray<float4> BlurOutput;
+
+// NarrowPassCS
+Texture2D<float4> NarrowSource;
+float NarrowSourceMip;
+float2 NarrowSourceSize;
+uint NarrowPassDirection;
+uint OutputLevel;
+uint2 NarrowOutputSize;
+uint MaxHalfTaps;
+RWTexture2D<float4> NarrowOutput;
+
+// ApplyCS
+uint2 RectSize;
+RWTexture2D<float4> OutputTexture;
+int2 OutputRectMin;
+float4x4 ViewDirToWorld;
+float4 KernelTints[6];
+Texture2D<float4> NarrowTexture0;
+Texture2D<float4> NarrowTexture1;
+Texture2D<float4> NarrowTexture2;
+Texture2D<float4> NarrowTexture3;
+Texture2D<float4> NarrowTexture4;
+Texture2D<float4> NarrowTexture5;
+SamplerState NarrowSampler;
+uint NarrowLevels; // Four bits per stage: the pyramid level its narrow result is at.
+TextureCube<float4> BlurTexture0;
+TextureCube<float4> BlurTexture1;
+TextureCube<float4> BlurTexture2;
+TextureCube<float4> BlurTexture3;
+TextureCube<float4> BlurTexture4;
+TextureCube<float4> BlurTexture5;
+SamplerState BlurSampler;
+uint NarrowMask; // Stages blurred from the view's own image.
+uint WideMask; // Stages read from the blurred map.
+
+//------------------------------------------------------- FUNCTIONS
+
+/** Direction through a point of a cube face, ScaledUV in [-1, 1]. Same face layout as cube sampling. */
+float3 CubeFaceDirection(float2 ScaledUV, uint Face)
+{
+	if (Face == 0)
+	{
+		return float3(1, -ScaledUV.y, -ScaledUV.x);
+	}
+	else if (Face == 1)
+	{
+		return float3(-1, -ScaledUV.y, ScaledUV.x);
+	}
+	else if (Face == 2)
+	{
+		return float3(ScaledUV.x, 1, ScaledUV.y);
+	}
+	else if (Face == 3)
+	{
+		return float3(ScaledUV.x, -1, -ScaledUV.y);
+	}
+	else if (Face == 4)
+	{
+		return float3(ScaledUV.x, -ScaledUV.y, 1);
+	}
+	return float3(-ScaledUV.x, -ScaledUV.y, -1);
+}
+
+/** Component of a direction along a cube face's axis. */
+float CubeFaceAxis(float3 Direction, uint Face)
+{
+	const float Component = Face < 2 ? Direction.x : (Face < 4 ? Direction.y : Direction.z);
+	return (Face & 1u) != 0 ? -Component : Component;
+}
+
+/** Inverse of CubeFaceDirection: where a direction crosses a face's plane. The direction must point at that plane. */
+float2 CubeFaceUV(float3 Direction, uint Face)
+{
+	const float3 D = Direction / CubeFaceAxis(Direction, Face);
+	if (Face == 0)
+	{
+		return float2(-D.z, -D.y);
+	}
+	else if (Face == 1)
+	{
+		return float2(D.z, -D.y);
+	}
+	else if (Face == 2)
+	{
+		return float2(D.x, D.z);
+	}
+	else if (Face == 3)
+	{
+		return float2(D.x, -D.z);
+	}
+	else if (Face == 4)
+	{
+		return float2(D.x, -D.y);
+	}
+	return float2(-D.x, -D.y);
+}
+
+/** Face a direction lands on. */
+uint CubeMajorFace(float3 Direction)
+{
+	const float3 A = abs(Direction);
+	if (A.x >= A.y && A.x >= A.z)
+	{
+		return Direction.x >= 0.0 ? 0u : 1u;
+	}
+	else if (A.y >= A.z)
+	{
+		return Direction.y >= 0.0 ? 2u : 3u;
+	}
+	return Direction.z >= 0.0 ? 4u : 5u;
+}
+
+float2 CubeTexelScaledUV(uint2 Texel, float FaceSize)
+{
+	return ((float2(Texel) + 0.5) / FaceSize) * 2.0 - 1.0;
+}
+
+/** Cubic B-spline weights of the four texels around a fraction, folded into two bilinear taps per axis. */
+void BSplineTaps(float2 Position, out float2 Tap0, out float2 Tap1, out float2 Weight0, out float2 Weight1)
+{
+	const float2 Base = floor(Position);
+	const float2 F = Position - Base;
+	const float2 F2 = F * F;
+	const float2 F3 = F2 * F;
+	const float2 W0 = (1.0 - 3.0 * F + 3.0 * F2 - F3) / 6.0;
+	const float2 W1 = (4.0 - 6.0 * F2 + 3.0 * F3) / 6.0;
+	const float2 W2 = (1.0 + 3.0 * F + 3.0 * F2 - 3.0 * F3) / 6.0;
+	const float2 W3 = F3 / 6.0;
+	Weight0 = W0 + W1;
+	Weight1 = W2 + W3;
+	Tap0 = Base - 1.0 + W1 / Weight0;
+	Tap1 = Base + 1.0 + W3 / Weight1;
+}
+
+/** Cubic B-spline read of a 2D texture. Position is in texels, with texel K's center at K. */
+float3 SampleBSpline(Texture2D<float4> Texture, SamplerState Sampler, float2 Position, float2 Size)
+{
+	float2 Tap0, Tap1, Weight0, Weight1;
+	BSplineTaps(Position, Tap0, Tap1, Weight0, Weight1);
+	const float2 UV0 = (Tap0 + 0.5) / Size;
+	const float2 UV1 = (Tap1 + 0.5) / Size;
+	return
+		Weight0.y * (Weight0.x * Texture.SampleLevel(Sampler, UV0, 0).rgb + Weight1.x * Texture.SampleLevel(Sampler, float2(UV1.x, UV0.y), 0).rgb) +
+		Weight1.y * (Weight0.x * Texture.SampleLevel(Sampler, float2(UV0.x, UV1.y), 0).rgb + Weight1.x * Texture.SampleLevel(Sampler, UV1, 0).rgb);
+}
+
+/** Cubic B-spline read of a cube map on the face a direction lands on. Within two texels of a face edge the taps reach into the next face's grid. */
+float3 SampleCubeBSpline(TextureCube<float4> Texture, SamplerState Sampler, float3 Direction)
+{
+	uint FaceSize, Height, Levels;
+	Texture.GetDimensions(0, FaceSize, Height, Levels);
+	const uint Face = CubeMajorFace(Direction);
+	const float2 Position = (CubeFaceUV(Direction, Face) * 0.5 + 0.5) * float(FaceSize) - 0.5;
+
+	float2 Tap0, Tap1, Weight0, Weight1;
+	BSplineTaps(Position, Tap0, Tap1, Weight0, Weight1);
+	const float2 UV0 = ((Tap0 + 0.5) / float(FaceSize)) * 2.0 - 1.0;
+	const float2 UV1 = ((Tap1 + 0.5) / float(FaceSize)) * 2.0 - 1.0;
+	return
+		Weight0.y * (Weight0.x * Texture.SampleLevel(Sampler, CubeFaceDirection(UV0, Face), 0).rgb + Weight1.x * Texture.SampleLevel(Sampler, CubeFaceDirection(float2(UV1.x, UV0.y), Face), 0).rgb) +
+		Weight1.y * (Weight0.x * Texture.SampleLevel(Sampler, CubeFaceDirection(float2(UV0.x, UV1.y), Face), 0).rgb + Weight1.x * Texture.SampleLevel(Sampler, CubeFaceDirection(UV1, Face), 0).rgb);
+}
+
+/** The engine's bloom threshold weight (PostProcessBloom.usf) of a color that is not pre-exposed, at the view's exposure. */
+float BloomThresholdWeight(float3 LinearColor)
+{
+	if (BloomThreshold <= -1.0)
+	{
+		return 1.0;
+	}
+	const float ExposedLuminance = Luminance(LinearColor) * EyeAdaptationBuffer[0].x;
+	return saturate((ExposedLuminance - BloomThreshold) * 0.5);
+}
+
+/** View-space tangent (x right, y up) of a viewport UV. */
+float2 ViewportUVToTangent(float2 ViewportUV)
+{
+	const float2 NDC = (ViewportUV - 0.5) * float2(2.0, -2.0);
+	return (NDC - ProjParams.zw) / ProjParams.xy;
+}
+
+//------------------------------------------------------- VIEW PYRAMID
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CopyRectCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (all(DispatchThreadId < uint2(OutputSize)))
+	{
+		const float3 Color = InputTexture.Load(int3(InputRectMin + int2(DispatchThreadId), 0)).rgb;
+		OutputMip[DispatchThreadId] = float4(Color * BloomThresholdWeight(Color * View.OneOverPreExposure), 1.0);
+	}
+}
+
+/**
+ * [1 3 3 1] / 8 per axis, from four bilinear taps 0.75 source pixels either side of the destination texel's center.
+ * It keeps a small light's centroid where it is; a 2x2 box moves it to the center of the texel it falls in.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DownsampleCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (all(DispatchThreadId < uint2(DestSize)))
+	{
+		const float2 Center = float2(DispatchThreadId) * 2.0 + 1.0;
+		const float2 InvSourceSize = 1.0 / float2(SourceSize);
+		const float3 Sum =
+			SourceMip.SampleLevel(SourceSampler, (Center + float2(-0.75, -0.75)) * InvSourceSize, 0).rgb +
+			SourceMip.SampleLevel(SourceSampler, (Center + float2(0.75, -0.75)) * InvSourceSize, 0).rgb +
+			SourceMip.SampleLevel(SourceSampler, (Center + float2(-0.75, 0.75)) * InvSourceSize, 0).rgb +
+			SourceMip.SampleLevel(SourceSampler, (Center + float2(0.75, 0.75)) * InvSourceSize, 0).rgb;
+		DestMip[DispatchThreadId] = float4(Sum * 0.25, 1.0);
+	}
+}
+
+//------------------------------------------------------- MAP
+
+/**
+ * Average of the cube capture over a map texel, sampled on a grid of the capture's resolution. The capture has no view
+ * state, so its pre-exposure is 1. WorldToCaptureDir takes a world direction into the capture's own axes.
+ */
+float3 AverageCaptureOverMapTexel(uint3 MapTexel, float4x4 WorldToCaptureDir)
+{
+	const uint Ratio = max(CaptureSize / MapSize, 1u);
+	float3 Sum = 0.0;
+	for (uint j = 0; j < Ratio; j++)
+	{
+		for (uint i = 0; i < Ratio; i++)
+		{
+			const float2 ScaledUV = CubeTexelScaledUV(MapTexel.xy * Ratio + uint2(i, j), MapSize * Ratio);
+			const float3 Direction = mul(float4(CubeFaceDirection(ScaledUV, MapTexel.z), 0.0), WorldToCaptureDir).xyz;
+			Sum += CaptureTexture.SampleLevel(CaptureSampler, Direction, 0).rgb;
+		}
+	}
+	return Sum / float(Ratio * Ratio);
+}
+
+static const float4x4 IdentityRotation = float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+
+/** Top-left texel of a face in the packed image: faces 0-2 on the top row, 3-5 below. */
+uint2 PackedFaceOrigin(uint Face)
+{
+	return uint2(Face % 3u, Face / 3u) * MapSize;
+}
+
+/** Averages a cube down to the map size, or copies one of the map's size, and applies the bloom threshold. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapResampleCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	const float3 Color = AverageCaptureOverMapTexel(DispatchThreadId, IdentityRotation);
+	MapOutput[DispatchThreadId] = float4(Color * BloomThresholdWeight(Color), 1.0);
+}
+
+/**
+ * Averages this frame's capture, turned back to world axes, down to the map size, into one frame slot of the history.
+ * A capture larger than the map supersamples it; captures jittered by a fraction of a texel over several frames and
+ * averaged by MapAverageCS or MapPackCS anti-alias it in time.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapHistoryCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	HistoryOutput[uint3(DispatchThreadId.xy, HistorySlot * 6u + DispatchThreadId.z)] = float4(AverageCaptureOverMapTexel(DispatchThreadId, WorldToCapture), 1.0);
+}
+
+/** A node's own map: averages the history's frame slots into the map cube its views read. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapAverageCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	float3 Sum = 0.0;
+	for (uint Slot = 0; Slot < NumHistorySlots; Slot++)
+	{
+		Sum += HistoryTexture.Load(int4(DispatchThreadId.xy, Slot * 6u + DispatchThreadId.z, 0)).rgb;
+	}
+	MapOutput[DispatchThreadId] = float4(Sum / float(max(NumHistorySlots, 1u)), 1.0);
+}
+
+/** Averages the history's frame slots into the packed image sent over media, scaled for transport. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapPackCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	uint2 PackedSize;
+	PackedOutput.GetDimensions(PackedSize.x, PackedSize.y);
+	const uint2 PackedTexel = PackedFaceOrigin(DispatchThreadId.z) + DispatchThreadId.xy;
+	if (any(PackedTexel >= PackedSize))
+	{
+		return;
+	}
+
+	float3 Sum = 0.0;
+	for (uint Slot = 0; Slot < NumHistorySlots; Slot++)
+	{
+		Sum += HistoryTexture.Load(int4(DispatchThreadId.xy, Slot * 6u + DispatchThreadId.z, 0)).rgb;
+	}
+	PackedOutput[PackedTexel] = float4(Sum / float(max(NumHistorySlots, 1u)) * PackScale, 1.0);
+}
+
+/** The received packed image back into a map cube, without the transport scale. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapUnpackCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= MapSize))
+	{
+		return;
+	}
+
+	const float3 Color = PackedTexture.Load(int3(PackedFaceOrigin(DispatchThreadId.z) + DispatchThreadId.xy, 0)).rgb;
+	MapOutput[DispatchThreadId] = float4(max(Color, 0.0) * PackScale, 1.0);
+}
+
+/** The same [1 3 3 1] / 8 filter as the view pyramid, on each face of the map. */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CubeDownsampleCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= DestCubeSize))
+	{
+		return;
+	}
+
+	const float2 Center = CubeTexelScaledUV(DispatchThreadId.xy, DestCubeSize);
+	const float Offset = 0.75 * 2.0 / float(DestCubeSize * 2);
+	float4 Sum = 0.0;
+	for (uint j = 0; j < 2; j++)
+	{
+		for (uint i = 0; i < 2; i++)
+		{
+			const float2 ScaledUV = Center + Offset * (float2(i, j) * 2.0 - 1.0);
+			Sum += SourceCube.SampleLevel(SourceSampler, CubeFaceDirection(ScaledUV, DispatchThreadId.z), 0);
+		}
+	}
+	DestCube[DispatchThreadId] = Sum * 0.25;
+}
+
+/**
+ * Gaussian of KernelAngle radians on the sphere, at one level of the map and on that level's grid. Every texel of
+ * every face within the kernel is weighted by its exact angle from the output texel and by its solid angle. Weights
+ * are normalized over the whole kernel.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void MapBlurCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId.xy >= BlurSize))
+	{
+		return;
+	}
+
+	const float FaceSize = float(BlurSize);
+	const float2 ScaledUV = CubeTexelScaledUV(DispatchThreadId.xy, FaceSize);
+	const float3 Normal = normalize(CubeFaceDirection(ScaledUV, DispatchThreadId.z));
+	const float3 Up = abs(Normal.z) < 0.999 ? float3(0, 0, 1) : float3(1, 0, 0);
+	const float3 TangentX = normalize(cross(Up, Normal));
+	const float3 TangentY = cross(Normal, TangentX);
+
+	// The map's own filtering and the B-spline read in the apply pass blur by about PrefilterTexelsSq texels squared;
+	// a texel here spans this angle.
+	const float TexelAngle = (2.0 / FaceSize) / pow(1.0 + dot(ScaledUV, ScaledUV), 0.75);
+	const float KernelSq = KernelAngle * KernelAngle;
+	const float SigmaSq = max(KernelSq - PrefilterTexelsSq * TexelAngle * TexelAngle, 0.25 * KernelSq);
+	const float CutoffAngleSq = BLOOM_CUTOFF_SQ * SigmaSq;
+	const float Radius = sqrt(CutoffAngleSq);
+
+	// The kernel's center and sixteen points on its edge, to bound it on each face.
+	float3 EdgeDirections[17];
+	EdgeDirections[16] = Normal;
+	{
+		const float CosRadius = cos(Radius);
+		const float SinRadius = sin(Radius);
+		UNROLL
+		for (uint PointIndex = 0; PointIndex < 16; PointIndex++)
+		{
+			float SinPhi, CosPhi;
+			sincos(float(PointIndex) * (2.0 * BLOOM_PI / 16.0), SinPhi, CosPhi);
+			EdgeDirections[PointIndex] = CosRadius * Normal + SinRadius * (CosPhi * TangentX + SinPhi * TangentY);
+		}
+	}
+
+	// A face lies within BLOOM_CUBE_FACE_HALF_ANGLE of its axis, so the kernel can only reach faces whose axis is closer
+	// than that plus its radius. The test does not depend on the sampled edge points, which can miss a face's corner.
+	const float NearFaceAxis = cos(min(Radius + BLOOM_CUBE_FACE_HALF_ANGLE, BLOOM_PI));
+
+	float3 Sum = 0.0;
+	float WeightSum = 0.0;
+	for (uint Face = 0; Face < 6; Face++)
+	{
+		if (CubeFaceAxis(Normal, Face) <= NearFaceAxis)
+		{
+			continue;
+		}
+
+		float2 MinUV = 2.0;
+		float2 MaxUV = -2.0;
+		bool bReachesHorizon = false;
+		UNROLL
+		for (uint PointIndex = 0; PointIndex < 17; PointIndex++)
+		{
+			const float3 Direction = EdgeDirections[PointIndex];
+			if (CubeFaceAxis(Direction, Face) > 0.05)
+			{
+				const float2 UV = clamp(CubeFaceUV(Direction, Face), -1.5, 1.5);
+				MinUV = min(MinUV, UV);
+				MaxUV = max(MaxUV, UV);
+			}
+			else
+			{
+				bReachesHorizon = true;
+			}
+		}
+
+		// Past the face's horizon the projected points no longer bound the kernel: take the whole face. Only kernels
+		// reaching beyond about 30 degrees get here, at blur sizes of 32 texels or less.
+		if (bReachesHorizon)
+		{
+			MinUV = -1.0;
+			MaxUV = 1.0;
+		}
+
+		const int2 TexelMin = clamp(int2(floor((MinUV * 0.5 + 0.5) * FaceSize - 0.5)) - 1, 0, int(BlurSize) - 1);
+		const int2 TexelMax = clamp(int2(ceil((MaxUV * 0.5 + 0.5) * FaceSize - 0.5)) + 1, 0, int(BlurSize) - 1);
+		for (int y = TexelMin.y; y <= TexelMax.y; y++)
+		{
+			for (int x = TexelMin.x; x <= TexelMax.x; x++)
+			{
+				const float3 Direction = CubeFaceDirection(CubeTexelScaledUV(uint2(x, y), FaceSize), Face);
+				const float InvLength = rsqrt(dot(Direction, Direction));
+				const float3 Delta = Direction * InvLength - Normal;
+				const float Angle = 2.0 * asin(min(0.5 * length(Delta), 1.0));
+				const float AngleSq = Angle * Angle;
+				if (AngleSq < CutoffAngleSq)
+				{
+					const float Weight = (exp(-0.5 * AngleSq / SigmaSq) - BLOOM_CUTOFF_WEIGHT) * InvLength * InvLength * InvLength;
+					Sum += Weight * MapTexture.SampleLevel(MapSampler, Direction, MapLevel).rgb;
+					WeightSum += Weight;
+				}
+			}
+		}
+	}
+	BlurOutput[DispatchThreadId] = float4(Sum / max(WeightSum, 1e-12), 1.0);
+}
+
+//------------------------------------------------------- NARROW STAGES
+
+/** Angle a step of TangentStep spans at Tangent: the projection's derivative along the step. */
+float TangentStepAngle(float2 Tangent, float2 TangentStep)
+{
+	const float LengthSq = 1.0 + dot(Tangent, Tangent);
+	const float Along = dot(Tangent, TangentStep);
+	return sqrt(max(dot(TangentStep, TangentStep) - Along * Along / LengthSq, 0.0) / LengthSq);
+}
+
+/**
+ * Half of a narrow stage at OutputLevel of the view's pyramid: a one dimensional Gaussian of KernelAngle radians
+ * across (NarrowPassDirection 0) or along (1) the line from the view's principal point, the two axes the projection
+ * stretches angles along. Run across then along, the two make the angular Gaussian. Taps sit one output texel apart
+ * on the output's own grid, each weighted by its exact angle from the output texel and by the angle its step spans,
+ * so the stretch of an oblique view is followed exactly and the result has no tap pattern.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void NarrowPassCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= NarrowOutputSize))
+	{
+		return;
+	}
+
+	const float Scale = exp2(float(OutputLevel));
+	const float2 Pixel = (float2(DispatchThreadId) + 0.5) * Scale;
+	const float2 Tangent = ViewportUVToTangent(Pixel / float2(RectSize));
+	const float3 Center = normalize(float3(Tangent, 1.0));
+
+	const float2 PixelsPerTangent = 0.5 * ProjParams.xy * float2(RectSize) * float2(1.0, -1.0);
+	float2 TangentAxis = dot(Tangent, Tangent) > 1e-12 ? normalize(Tangent) : float2(1.0, 0.0);
+	if (NarrowPassDirection == 0)
+	{
+		TangentAxis = float2(-TangentAxis.y, TangentAxis.x);
+	}
+	const float2 Step = normalize(TangentAxis * PixelsPerTangent) * Scale;
+	const float2 TangentStep = Step / PixelsPerTangent;
+
+	// The pyramid, the bilinear taps and the B-spline upsample blur by about PrefilterTexelsSq output texels squared.
+	const float StepAngle = TangentStepAngle(Tangent, TangentStep);
+	const float KernelSq = KernelAngle * KernelAngle;
+	const float SigmaSq = max(KernelSq - PrefilterTexelsSq * StepAngle * StepAngle, 0.25 * KernelSq);
+	const float CutoffSq = BLOOM_CUTOFF_SQ * SigmaSq;
+
+	const float2 SourceScale = 1.0 / (Scale * NarrowSourceSize);
+	const float CenterWeight = (1.0 - BLOOM_CUTOFF_WEIGHT) * StepAngle;
+	float3 Sum = CenterWeight * NarrowSource.SampleLevel(NarrowSampler, Pixel * SourceScale, NarrowSourceMip).rgb;
+	float WeightSum = CenterWeight;
+
+	const int HalfTaps = int(MaxHalfTaps);
+	for (int Side = -1; Side <= 1; Side += 2)
+	{
+		for (int TapIndex = 1; TapIndex <= HalfTaps; TapIndex++)
+		{
+			const float2 TapPixel = Pixel + float(Side * TapIndex) * Step;
+			if (any(TapPixel < 0.0) || any(TapPixel > float2(RectSize)))
+			{
+				break;
+			}
+
+			const float2 TapTangent = ViewportUVToTangent(TapPixel / float2(RectSize));
+			const float3 Delta = normalize(float3(TapTangent, 1.0)) - Center;
+			const float AngleSq = dot(Delta, Delta);
+			if (AngleSq >= CutoffSq)
+			{
+				break;
+			}
+
+			const float Weight = (exp(-0.5 * AngleSq / SigmaSq) - BLOOM_CUTOFF_WEIGHT) * TangentStepAngle(TapTangent, TangentStep);
+			Sum += Weight * NarrowSource.SampleLevel(NarrowSampler, TapPixel * SourceScale, NarrowSourceMip).rgb;
+			WeightSum += Weight;
+		}
+	}
+	NarrowOutput[DispatchThreadId] = float4(Sum / WeightSum, 1.0);
+}
+
+//------------------------------------------------------- APPLY
+
+float3 ReadNarrow(Texture2D<float4> Texture, uint StageIndex, uint2 PixelIndex)
+{
+	const uint Level = (NarrowLevels >> (4u * StageIndex)) & 15u;
+	if (Level == 0)
+	{
+		return Texture.Load(int3(PixelIndex, 0)).rgb;
+	}
+	const float2 Size = float2(max(RectSize >> Level, 1u));
+	return SampleBSpline(Texture, NarrowSampler, (float2(PixelIndex) + 0.5) / exp2(float(Level)) - 0.5, Size);
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void ApplyCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= RectSize))
+	{
+		return;
+	}
+
+	const float4 SceneColor = InputTexture.Load(int3(InputRectMin + int2(DispatchThreadId), 0));
+	const float2 ViewportUV = (float2(DispatchThreadId) + 0.5) / float2(RectSize);
+	const float2 Tangent = ViewportUVToTangent(ViewportUV);
+	const float3 WorldDirection = normalize(mul(float3(Tangent, 1.0), (float3x3)ViewDirToWorld));
+
+	float3 Bloom = 0.0;
+	if (NarrowMask != 0)
+	{
+		Bloom += (NarrowMask & 1u) != 0 ? KernelTints[0].rgb * ReadNarrow(NarrowTexture0, 0, DispatchThreadId) : 0.0;
+		Bloom += (NarrowMask & 2u) != 0 ? KernelTints[1].rgb * ReadNarrow(NarrowTexture1, 1, DispatchThreadId) : 0.0;
+		Bloom += (NarrowMask & 4u) != 0 ? KernelTints[2].rgb * ReadNarrow(NarrowTexture2, 2, DispatchThreadId) : 0.0;
+		Bloom += (NarrowMask & 8u) != 0 ? KernelTints[3].rgb * ReadNarrow(NarrowTexture3, 3, DispatchThreadId) : 0.0;
+		Bloom += (NarrowMask & 16u) != 0 ? KernelTints[4].rgb * ReadNarrow(NarrowTexture4, 4, DispatchThreadId) : 0.0;
+		Bloom += (NarrowMask & 32u) != 0 ? KernelTints[5].rgb * ReadNarrow(NarrowTexture5, 5, DispatchThreadId) : 0.0;
+	}
+
+	if (WideMask != 0)
+	{
+		float3 Wide = 0.0;
+		Wide += (WideMask & 1u) != 0 ? KernelTints[0].rgb * SampleCubeBSpline(BlurTexture0, BlurSampler, WorldDirection) : 0.0;
+		Wide += (WideMask & 2u) != 0 ? KernelTints[1].rgb * SampleCubeBSpline(BlurTexture1, BlurSampler, WorldDirection) : 0.0;
+		Wide += (WideMask & 4u) != 0 ? KernelTints[2].rgb * SampleCubeBSpline(BlurTexture2, BlurSampler, WorldDirection) : 0.0;
+		Wide += (WideMask & 8u) != 0 ? KernelTints[3].rgb * SampleCubeBSpline(BlurTexture3, BlurSampler, WorldDirection) : 0.0;
+		Wide += (WideMask & 16u) != 0 ? KernelTints[4].rgb * SampleCubeBSpline(BlurTexture4, BlurSampler, WorldDirection) : 0.0;
+		Wide += (WideMask & 32u) != 0 ? KernelTints[5].rgb * SampleCubeBSpline(BlurTexture5, BlurSampler, WorldDirection) : 0.0;
+		Bloom += Wide * View.PreExposure;
+	}
+
+	OutputTexture[OutputRectMin + int2(DispatchThreadId)] = float4(SceneColor.rgb + Bloom, SceneColor.a);
+}

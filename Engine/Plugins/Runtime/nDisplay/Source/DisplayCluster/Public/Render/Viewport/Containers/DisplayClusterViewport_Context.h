@@ -183,6 +183,10 @@ public:
 
 	} DepthOfField;
 
+	// Horizontal scale (projection M00) of the ViewPoint's frame when nDisplay's bloom replaces the engine's on this
+	// context, which sizes it the same in every viewport; 0 when the engine's bloom is kept. See FDisplayClusterBloom.
+	float BloomLensProjectionM00 = 0.f;
+
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;
 

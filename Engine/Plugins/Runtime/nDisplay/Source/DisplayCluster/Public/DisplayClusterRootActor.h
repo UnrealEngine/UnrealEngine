@@ -358,6 +358,37 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Category = "Exposure", meta = (PropertyPath = "CurrentConfigData.StageSettings.AutoExposureSettings.ExcludeSettings"))
 	FDisplayClusterEditorPropertyReference AutoExposureExcludeSettingsRef;
 
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomEnabledRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.ViewPoint", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled", ComponentPicker = "/Script/DisplayCluster.DisplayClusterCameraComponent", ComponentPickerDefaultOption = "Default ViewPoint"))
+	FDisplayClusterEditorPropertyReference BloomViewPointRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MapSize", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapSizeRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.CaptureSize", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomCaptureSizeRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bTemporalAntiAliasing", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomTemporalAntiAliasingRef;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.TemporalFrames", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled&&CurrentConfigData.StageSettings.BloomSettings.bTemporalAntiAliasing"))
+	FDisplayClusterEditorPropertyReference BloomTemporalFramesRef;
+
+	// The map's transport is set with the nDisplay configuration, like the other media.
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.Encoding", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapEncodingRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.TransportExposure", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapTransportExposureRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MediaOutputGroups", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapMediaOutputsRef;
+
+	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.MediaInputGroups", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomMapMediaInputsRef;
+
 	UPROPERTY(EditAnywhere, Transient, Category = Chromakey, meta = (PropertyPath = "CurrentConfigData.StageSettings.GlobalChromakey.ChromakeyColor"))
 	FDisplayClusterEditorPropertyReference GlobalChromakeyColorRef;
 

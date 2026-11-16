@@ -7,6 +7,7 @@
 
 #include "IDisplayClusterModularFeatureMediaInitializer.h"
 
+class ADisplayClusterRootActor;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationViewport;
 class UDisplayClusterICVFXCameraComponent;
@@ -52,6 +53,9 @@ private:
 
 	/** Helper data provider for cluster nodes. */
 	bool GetOwnerData(const UDisplayClusterConfigurationClusterNode* NodeCfg, FMediaObjectOwnerInfo& OutOwnerInfo) const;
+
+	/** Helper data provider for the bloom map, the only media in the root actor's own details. */
+	bool GetOwnerData(const ADisplayClusterRootActor* RootActor, FMediaObjectOwnerInfo& OutOwnerInfo) const;
 
 private:
 

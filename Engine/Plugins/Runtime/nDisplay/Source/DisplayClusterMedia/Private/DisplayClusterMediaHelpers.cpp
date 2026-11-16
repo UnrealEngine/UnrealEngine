@@ -32,6 +32,9 @@ namespace DisplayClusterMediaHelpers
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_input"), *NodeId, *DCRAName, *OwnerName);
 
+				case EMediaOwnerType::BloomMap:
+					return FString::Printf(TEXT("%s_%s_bloommap_input"), *NodeId, *DCRAName);
+
 				default:
 					checkNoEntry();
 				}
@@ -54,6 +57,9 @@ namespace DisplayClusterMediaHelpers
 					return InTilePos
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);;
+
+				case EMediaOwnerType::BloomMap:
+					return FString::Printf(TEXT("%s_%s_bloommap_capture_%u"), *NodeId, *DCRAName, Index);
 
 				default:
 					checkNoEntry();

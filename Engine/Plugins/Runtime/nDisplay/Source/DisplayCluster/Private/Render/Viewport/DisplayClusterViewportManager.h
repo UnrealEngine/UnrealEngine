@@ -291,6 +291,9 @@ public:
 	// nDisplay multi-viewport AutoExposure feature.
 	const TSharedRef<class FDisplayClusterAutoExposure> AutoExposure;
 
+	// nDisplay bloom for the outer viewports.
+	const TSharedRef<class FDisplayClusterBloom> Bloom;
+
 private:
 	// Render thread proxy manager. Deleted on render thread
 	TSharedPtr<FDisplayClusterViewportManagerProxy, ESPMode::ThreadSafe> ViewportManagerProxy;
