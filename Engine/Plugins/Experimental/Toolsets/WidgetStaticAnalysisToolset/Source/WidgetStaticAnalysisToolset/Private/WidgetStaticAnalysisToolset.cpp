@@ -3,6 +3,7 @@
 #include "WidgetStaticAnalysisToolset.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Engine/Blueprint.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MVVMViewModelBase.h"
 #include "WidgetBlueprint.h"
@@ -14,6 +15,29 @@
 #include "WidgetPropertyTracer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWidgetStaticAnalysisToolset, Log, All);
+
+namespace
+{
+	// A child of a Widget Blueprint shows the tree-owning ancestor's layout, with named-slot content
+	// from itself and any ancestor in between, so its widgets can be in any of those trees.
+	bool IsInWidgetBlueprintLayout(const UWidgetBlueprint* WidgetBlueprint, const UWidget* Widget)
+	{
+		const UWidgetBlueprint* TreeOwner = UWidgetBlueprintEditorSubsystem::FindWidgetTreeOwningBlueprint(WidgetBlueprint);
+		for (const UWidgetBlueprint* Current = WidgetBlueprint; Current;
+			Current = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Current->ParentClass)))
+		{
+			if (Widget->IsIn(Current->WidgetTree.Get()))
+			{
+				return true;
+			}
+			if (Current == TreeOwner)
+			{
+				break;
+			}
+		}
+		return false;
+	}
+}
 
 FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWidgetBlueprint* WidgetBlueprint,
 	const UWidget* StartWidget, int32 MaxDepth, const FString& PropertyNameFilter, bool bSkipDefaultValues,
@@ -31,7 +55,7 @@ FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWid
 		return {};
 	}
 
-	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree.Get()))
+	if (StartWidget && !IsInWidgetBlueprintLayout(WidgetBlueprint, StartWidget))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("DescribeWidget: StartWidget does not belong to the given WidgetBlueprint."));
 		return {};
@@ -72,14 +96,14 @@ int32 UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(const UWidgetBlueprint* W
 		return -1;
 	}
 
-	if (StartWidget && !StartWidget->IsIn(WidgetBlueprint->WidgetTree.Get()))
+	if (StartWidget && !IsInWidgetBlueprintLayout(WidgetBlueprint, StartWidget))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetTreeDepth: StartWidget does not belong to the given WidgetBlueprint."));
 		return -1;
 	}
 
 	// ComputeWidgetTreeDepth returns 0 for an empty tree, which reads the same as a lone root.
-	if (!StartWidget && !WidgetBlueprint->WidgetTree->RootWidget)
+	if (!StartWidget && !UWidgetBlueprintEditorSubsystem::FindWidgetTreeOwningBlueprint(WidgetBlueprint)->WidgetTree->RootWidget)
 	{
 		return -1;
 	}
