@@ -53,7 +53,7 @@ struct TOrientedBox3
 	 * Create oriented box from axis-aligned box
 	 */
 	TOrientedBox3(const TAxisAlignedBox3<RealType>& AxisBox)
-		: Frame(AxisBox.Center()), Extents((RealType)0.5 * AxisBox.Diagonal())
+		: Frame(AxisBox.Center()), Extents(AxisBox.Extents())
 	{
 	}
 

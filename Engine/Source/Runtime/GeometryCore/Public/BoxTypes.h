@@ -53,7 +53,8 @@ struct TInterval1
 
 	RealType Extent() const
 	{
-		return (Max - Min)*(RealType).5;
+		// Halve before subtracting to stay finite for Empty()
+		return Max * (RealType).5 - Min * (RealType).5;
 	}
 	RealType Length() const
 	{
@@ -422,7 +423,8 @@ struct TAxisAlignedBox3
 
 	TVector<RealType> Extents() const
 	{
-		return (Max - Min) * (RealType).5;
+		// Halve before subtracting to stay finite for Empty()
+		return Max * (RealType).5 - Min * (RealType).5;
 	}
 
 	void Contain(const TVector<RealType>& V)
@@ -692,7 +694,8 @@ struct TAxisAlignedBox2
 
 	TVector2<RealType> Extents() const
 	{
-		return (Max - Min) * (RealType).5;
+		// Halve before subtracting to stay finite for Empty()
+		return Max * (RealType).5 - Min * (RealType).5;
 	}
 
 	/**
