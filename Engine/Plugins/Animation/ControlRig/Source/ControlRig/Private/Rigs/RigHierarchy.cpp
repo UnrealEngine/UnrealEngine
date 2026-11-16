@@ -24,6 +24,7 @@
 #include "Misc/Compression.h"
 #include "Promises/RigPromiseStore.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/Stack.h"
 #include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchy)
@@ -5817,6 +5818,30 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 		return;
 	}
 
+	// When the rotation is not normalized, store it normalized, and warn while a script frame is active
+	const bool bIsRotationNormalized = InTransform.GetRotation().IsNormalized();
+	if (!bIsRotationNormalized)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			static constexpr TCHAR Message[] = TEXT("The rotation of the transform is not normalized. Normalizing it.");
+			FFrame::KismetExecutionMessage(Message, ELogVerbosity::Warning);
+		}
+
+		FTransform NormalizedTransform = InTransform;
+		NormalizedTransform.NormalizeRotation();
+		SetTransform(
+			InTransformElement,
+			NormalizedTransform,
+			InTransformType,
+			bAffectChildren,
+			bSetupUndo,
+			bForce,
+			bPrintPythonCommands);
+
+		return;
+	}
+
 	if(IsGlobal(InTransformType))
 	{
 		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(InTransformElement))
@@ -6662,6 +6687,10 @@ void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InContr
 	case ERigControlType::Transform:
 		{
 			FTransform Transform = GetTransformFromControlValue(InValue);
+			if (!Transform.GetRotation().IsNormalized())
+			{
+				Transform.NormalizeRotation();
+			}
 			FQuat Quat = Transform.GetRotation();
 			const FVector Angle = GetControlAnglesFromQuat(InControlElement, Quat, bFixEulerFlips);
 			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);
@@ -6670,6 +6699,10 @@ void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InContr
 	case ERigControlType::TransformNoScale:
 		{
 			FTransform Transform = GetTransformNoScaleFromControlValue(InValue);
+			if (!Transform.GetRotation().IsNormalized())
+			{
+				Transform.NormalizeRotation();
+			}
 			FQuat Quat = Transform.GetRotation();
 			const FVector Angle = GetControlAnglesFromQuat(InControlElement, Quat, bFixEulerFlips);
 			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);

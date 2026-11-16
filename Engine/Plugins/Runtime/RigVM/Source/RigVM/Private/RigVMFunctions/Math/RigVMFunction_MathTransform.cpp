@@ -2,10 +2,30 @@
 
 #include "RigVMFunctions/Math/RigVMFunction_MathTransform.h"
 #include "RigVMFunctions/Math/RigVMFunction_MathVector.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "AnimationCoreLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_MathTransform)
+
+namespace UE::RigVM::MathTransform::Private
+{
+	/** Returns InTransform with a normalized rotation. In builds with editor-only data, reports a warning through InExecuteContext when the rotation of InTransform is not normalized. */
+	FTransform GetTransformWithNormalizedRotation(const FRigVMExecuteContext& InExecuteContext, const FTransform& InTransform)
+	{
+#if WITH_EDITORONLY_DATA
+		return FRigVMMathLibrary::GetTransformWithNormalizedRotation(InExecuteContext, InTransform);
+#else
+		FTransform Result = InTransform;
+		if (!Result.IsRotationNormalized())
+		{
+			Result.NormalizeRotation();
+		}
+
+		return Result;
+#endif
+	}
+}
 
 FRigVMFunction_MathTransformMake_Execute()
 {
@@ -60,18 +80,21 @@ FRigVMFunction_MathTransformToVectors_Execute()
 
 FRigVMFunction_MathTransformMul_Execute()
 {
-	Result = A * B;
+	using UE::RigVM::MathTransform::Private::GetTransformWithNormalizedRotation;
+	Result = GetTransformWithNormalizedRotation(ExecuteContext, A) * GetTransformWithNormalizedRotation(ExecuteContext, B);
 }
 
 FRigVMFunction_MathTransformMakeRelative_Execute()
 {
-	Local = Global.GetRelativeTransform(Parent);
+	using UE::RigVM::MathTransform::Private::GetTransformWithNormalizedRotation;
+	Local = GetTransformWithNormalizedRotation(ExecuteContext, Global).GetRelativeTransform(GetTransformWithNormalizedRotation(ExecuteContext, Parent));
 	Local.NormalizeRotation();
 }
 
 FRigVMFunction_MathTransformMakeAbsolute_Execute()
 {
-	Global = Local * Parent;
+	using UE::RigVM::MathTransform::Private::GetTransformWithNormalizedRotation;
+	Global = GetTransformWithNormalizedRotation(ExecuteContext, Local) * GetTransformWithNormalizedRotation(ExecuteContext, Parent);
 	Global.NormalizeRotation();
 }
 

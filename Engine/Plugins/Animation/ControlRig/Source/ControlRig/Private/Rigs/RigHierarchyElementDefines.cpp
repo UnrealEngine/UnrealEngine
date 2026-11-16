@@ -381,27 +381,44 @@ void FRigComputedTransform::Load(FArchive& Ar, FRigHierarchyStorage& InStorage, 
 		}
 	}
 
-	Set(InStorage, Transform);
+#if WITH_EDITOR
+	// While a script frame is active, store the loaded rotation normalized, with a warning
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		Set(InStorage, Transform);
+		(void)InDirtyState.Set(InStorage, bDirty);
+		return;
+	}
+#endif
+
+	// Otherwise store the loaded value as it is. When Set normalizes a loaded rotation here, the rotation no longer matches the values saved with it.
+	FRigHierarchyStorage::FTransformsStorage& Storage = InStorage.GetTransformsStorage();
+	if (ensure(Storage.IsValidIndex(StorageIndex)))
+	{
+		Storage[StorageIndex] = Transform;
+	}
+
 	(void)InDirtyState.Set(InStorage, bDirty);
 }
 
 void FRigComputedTransform::Set(FRigHierarchyStorage& InStorage, const FTransform& InTransform)
 {
-#if WITH_EDITOR
 	const bool bIsRotationNormalized = InTransform.GetRotation().IsNormalized();
 
-	// When a script frame is active, warn about a rotation that is not normalized and store it normalized, so a script cannot trigger the ensure.
-	if (!bIsRotationNormalized && FFrame::GetThreadLocalTopStackFrame())
+	// When the rotation is not normalized, store it normalized, and warn while a script frame is active
+	if (!bIsRotationNormalized)
 	{
-		FFrame::KismetExecutionMessage(TEXT("The rotation of the transform is not normalized. Normalizing it."), ELogVerbosity::Warning);
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			FFrame::KismetExecutionMessage(TEXT("The rotation of the transform is not normalized. Normalizing it."), ELogVerbosity::Warning);
+		}
+
 		FTransform NormalizedTransform = InTransform;
 		NormalizedTransform.NormalizeRotation();
 		Set(InStorage, NormalizedTransform);
 		return;
 	}
 
-	ensure(bIsRotationNormalized);
-#endif
 	// ensure(!FMath::IsNearlyZero(InTransform.GetScale3D().X));
 	// ensure(!FMath::IsNearlyZero(InTransform.GetScale3D().Y));
 	// ensure(!FMath::IsNearlyZero(InTransform.GetScale3D().Z));
