@@ -525,6 +525,18 @@ public:
 				(bPermutationVertexProgrammable || bPermutationPixelProgrammable);
 	}
 
+	// Depth-only without a virtual shadow map target is used only by classic shadow maps and PrimeHZB.
+	// Where r.Nanite.StripProgrammableClassicShadowsShaders is 1, only the default material keeps that mode, so those passes
+	// fall back to it for other materials. Editor shader maps keep everything.
+	static bool ShouldCompileClassicDepthPermutation(const FMaterialShaderPermutationParameters& Parameters, bool bPermutationDepthOnly, bool bPermutationVirtualTextureTarget)
+	{
+		return !bPermutationDepthOnly ||
+			bPermutationVirtualTextureTarget ||
+			Parameters.MaterialParameters.bIsDefaultMaterial ||
+			EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData) ||
+			!ShouldStripNaniteProgrammableClassicShadowsShaders(Parameters.Platform);
+	}
+
 
 	static bool ShouldCompilePixelPermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{

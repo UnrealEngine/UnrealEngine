@@ -1522,6 +1522,11 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
+		if (!ShouldCompileClassicDepthPermutation(Parameters, PermutationVector.Get<FDepthOnlyDim>(), PermutationVector.Get<FVirtualTextureTargetDim>()))
+		{
+			return false;
+		}
+
 		if (!PermutationVector.Get<FExtinctionSplatDim>() &&
 			!ShouldCompileProgrammablePermutation(
 				Parameters.MaterialParameters,
@@ -1784,6 +1789,11 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 			return false;
 		}
 
+		if (!ShouldCompileClassicDepthPermutation(Parameters, PermutationVector.Get<FDepthOnlyDim>(), PermutationVector.Get<FVirtualTextureTargetDim>()))
+		{
+			return false;
+		}
+
 		if (PermutationVector.Get<FSplineDeformDim>())
 		{
 			if (!NaniteSplineMeshesSupported() || (!Parameters.MaterialParameters.bIsDefaultMaterial && !Parameters.MaterialParameters.bIsUsedWithSplineMeshes))
@@ -1930,6 +1940,11 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 
 		// VSM rendering is depth-only and multiview
 		if (PermutationVector.Get<FVirtualTextureTargetDim>() && !PermutationVector.Get<FDepthOnlyDim>())
+		{
+			return false;
+		}
+
+		if (!ShouldCompileClassicDepthPermutation(Parameters, PermutationVector.Get<FDepthOnlyDim>(), PermutationVector.Get<FVirtualTextureTargetDim>()))
 		{
 			return false;
 		}
@@ -2111,6 +2126,11 @@ public:
 
 		// VSM rendering is depth-only and multiview
 		if (PermutationVector.Get<FVirtualTextureTargetDim>() && !PermutationVector.Get<FDepthOnlyDim>())
+		{
+			return false;
+		}
+
+		if (!ShouldCompileClassicDepthPermutation(Parameters, PermutationVector.Get<FDepthOnlyDim>(), PermutationVector.Get<FVirtualTextureTargetDim>()))
 		{
 			return false;
 		}
@@ -5031,6 +5051,17 @@ void FRenderer::PrepareRasterizerPasses(
 	const bool bExtinctionSplat		= IsExtinctionSplat();
 	const bool bRasterTranslucency	= Configuration.bRasterTranslucency;
 	const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
+
+	if (!GIsEditor && Configuration.bIsShadowPass && !bHasVirtualShadowMap && RasterContext.RasterMode == EOutputBufferMode::DepthOnly)
+	{
+		static bool bWarnedProgrammableClassicShadows = false;
+		if (!bWarnedProgrammableClassicShadows && ShouldStripNaniteProgrammableClassicShadowsShaders(ShaderPlatform))
+		{
+			bWarnedProgrammableClassicShadows = true;
+			UE_LOGF(LogRenderer, Warning, "Nanite is rendering a classic (non-virtual) shadow map, but r.Nanite.StripProgrammableClassicShadowsShaders is 1."
+				" Masked, WPO and pixel depth offset materials, and hidden sections, draw as the default material in it.");
+		}
+	}
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Context.HiddenMaterialProxy	= GEngine->NaniteHiddenSectionMaterial->GetRenderProxy();

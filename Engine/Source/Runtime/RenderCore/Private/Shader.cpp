@@ -3115,6 +3115,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(NaniteCurvesSupported() ? 1 : 0);
 		KeyGen.AppendDebugText(TEXT("Translucency"));
 		KeyGen.Append(NaniteTranslucencySupported() ? 1 : 0);
+
+		if (ShouldStripNaniteProgrammableClassicShadowsShaders(Platform))
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("NoProgClassicShadows"));
+		}
 	}
 }
 

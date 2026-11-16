@@ -1582,6 +1582,13 @@ bool NaniteMeshShadersSupported(EShaderPlatform Platform)
 	return PerPlatformCVar.Get(Platform) != 0;
 }
 
+bool ShouldStripNaniteProgrammableClassicShadowsShaders(EShaderPlatform Platform)
+{
+	// Without virtual shadow maps, classic shadow maps are the only Nanite shadow path, so never strip there.
+	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.Nanite.StripProgrammableClassicShadowsShaders"));
+	return PerPlatformCVar.Get(Platform) && DoesPlatformSupportVirtualShadowMaps(Platform);
+}
+
 bool NaniteSplineMeshesSupported()
 {
 	static const auto AllowSplineMeshes = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowSplineMeshes"));

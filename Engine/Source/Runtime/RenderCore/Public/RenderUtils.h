@@ -467,6 +467,8 @@ RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlat
 
 RENDERCORE_API bool NaniteAtomicsSupported();
 RENDERCORE_API bool NaniteMeshShadersSupported(EShaderPlatform Platform);
+/** True when r.Nanite.StripProgrammableClassicShadowsShaders is 1 for the platform and the platform supports virtual shadow maps. */
+RENDERCORE_API bool ShouldStripNaniteProgrammableClassicShadowsShaders(EShaderPlatform Platform);
 RENDERCORE_API bool NaniteSplineMeshesSupported();
 RENDERCORE_API bool NaniteSkinnedMeshesSupported();
 RENDERCORE_API bool NaniteTranslucencySupported();

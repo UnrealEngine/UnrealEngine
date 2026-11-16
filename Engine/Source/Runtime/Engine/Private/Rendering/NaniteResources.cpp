@@ -96,6 +96,14 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowMeshShaders(
 	TEXT("Whether to enable support for Nanite mesh shaders (if supported)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteStripProgrammableClassicShadowsShaders(
+	TEXT("r.Nanite.StripProgrammableClassicShadowsShaders"),
+	0,
+	TEXT("If 1, cooks don't compile the programmable Nanite raster shaders (masked, WPO, pixel depth offset, displacement) for depth-only passes without virtual shadow maps: classic shadow maps and r.Nanite.PrimeHZB.\n")
+	TEXT("Use it on platforms that always use virtual shadow maps when Nanite is on. Ignored where virtual shadow maps are not supported. Editor shader maps keep these shaders.\n")
+	TEXT("If Nanite is still used with non-VSM shadows or PrimeHZB, the default material is used, so masked and deforming materials cast solid, undeformed classic shadows."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarNaniteAllowSplineMeshes(
 	TEXT("r.Nanite.AllowSplineMeshes"),
 	1,
