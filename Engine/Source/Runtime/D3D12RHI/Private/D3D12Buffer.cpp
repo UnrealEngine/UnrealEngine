@@ -527,6 +527,10 @@ static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBa
 	{
 		// Copy directly in mapped data
 		const FD3D12ResourceLocation& UploadLocation = Buffer->ResourceLocation;
+
+		// The GPU may read this data before the first lock, so that lock must rename instead of writing in place.
+		Buffer->LockedData.bHasNeverBeenLocked = false;
+
 		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer, UploadLocation.GetMappedBaseAddress(), UploadLocation.GetSize());
 	}
 
@@ -541,16 +545,15 @@ static FRHIBufferInitializer CreateBufferInitializerForWriting(FRHICommandListBa
 			RHICmdList.EnqueueLambda(
 				[Buffer = Buffer.GetReference(), DesiredD3D12Access, UploadLocation = MoveTemp(UploadLocation)](FRHICommandListBase& ExecutingCmdList)
 				{
-					const FRHIGPUMask EffectiveMask = ExecutingCmdList.GetGPUMask();
-					for (uint32 GPUIndex : EffectiveMask)
+					// Mirrors UnlockBuffer: fill every linked GPU's copy, not just the GPUs in the executing command list's mask.
+					for (FD3D12Buffer& DeviceBuffer : *Buffer)
 					{
-						FD3D12CommandContext& CommandContext = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
-						FD3D12Buffer* DeviceBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Buffer, GPUIndex);
+						FD3D12CommandContext& CommandContext = FD3D12CommandContext::Get(ExecutingCmdList, DeviceBuffer.GetParentDevice()->GetGPUIndex());
 
 						Buffer->UploadResourceData(
 							CommandContext,
 							DesiredD3D12Access,
-							DeviceBuffer->ResourceLocation,
+							DeviceBuffer.ResourceLocation,
 							UploadLocation,
 							Buffer->GetSize());
 					}
@@ -587,6 +590,12 @@ FRHIBufferInitializer FD3D12DynamicRHI::RHICreateBufferInitializer(FRHICommandLi
 
 	void* const WritableData = reinterpret_cast<void*>(UploadLocation.GetGPUVirtualAddress());
 	const uint64 WritableSize = UploadLocation.GetSize();
+
+	// The GPU may read initial data before the first lock, so that lock must rename instead of writing in place.
+	if (CreateDesc.InitAction != ERHIBufferInitAction::Default && EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic))
+	{
+		CreateResult.Buffer->LockedData.bHasNeverBeenLocked = false;
+	}
 
 	return UE::RHICore::CreateUnifiedMemoryBufferInitializer(RHICmdList, CreateDesc, CreateResult.Buffer, WritableData);
 #else
