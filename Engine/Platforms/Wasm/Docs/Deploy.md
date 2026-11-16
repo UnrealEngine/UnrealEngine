@@ -99,7 +99,8 @@ python Engine\Platforms\Wasm\Build\Tools\deploy\deploy.py --stage <out>\Wasm --h
 ```bat
 :: before: the stage itself (manifests, sha1s, .br siblings, no debug files, the release scan)
 python Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <out>\Wasm
-:: after: the live host, read-only GET (headers, types, 206 ranges without Content-Encoding, .br, isolation)
+:: after: the live host, read-only GET (headers, types, 206 ranges without Content-Encoding, .br, isolation);
+:: give it the URL players open, page arguments included (it judges what the host serves there, not <prefix>/index.html)
 python Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<prefix>/
 :: and a real boot in Chrome against the URL
 python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.example.com/<prefix>/index.html --fixture boot --out <dir>
