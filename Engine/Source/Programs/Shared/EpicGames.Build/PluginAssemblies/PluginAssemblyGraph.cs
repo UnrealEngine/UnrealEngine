@@ -102,7 +102,8 @@ public sealed class PluginAssemblyGraph
 	public IReadOnlyList<string> AllowedConflicts { get; }
 
 	/// <summary>
-	/// Allowed host conflicts given to <see cref="Create"/> that match nothing, and so are out of date.
+	/// Allowed host conflicts given to <see cref="Create"/> that match nothing although the host or the platform
+	/// supplies their name, and so are out of date. An entry for a name neither supplies is not listed.
 	/// </summary>
 	public IReadOnlyList<AllowedHostConflict> UnmatchedAllowedHostConflicts { get; }
 
@@ -288,9 +289,16 @@ public sealed class PluginAssemblyGraph
 			}
 		}
 
+		// An allowed host conflict can only match a name the host or the platform supplies, whether or not a plugin
+		// assembly uses it any more. Platforms differ: a name only the Windows Desktop framework supplies has no
+		// host copy on macOS, so there an entry for it says nothing about whether it is still needed.
+		FileReference[] platformAssemblyArray = [.. platformAssemblies];
+		HashSet<string> suppliedNames = new(hostAssemblies.Keys, StringComparer.OrdinalIgnoreCase);
+		suppliedNames.UnionWith(platformAssemblyArray.Select(x => x.GetFileNameWithoutExtension()));
+
 		// The default load context binds the platform's assemblies before any resolver is asked, exactly as it
 		// does the host's, so a name the platform supplies is treated as host-supplied.
-		AddPlatformAssemblies(hostAssemblies, platformAssemblies, assembliesByName.Keys, unanalysableAssemblies);
+		AddPlatformAssemblies(hostAssemblies, platformAssemblyArray, assembliesByName.Keys, unanalysableAssemblies);
 		HashSet<string> hostAssemblyNames = new(hostAssemblies.Keys, StringComparer.OrdinalIgnoreCase);
 
 		List<UnresolvedDependency> unresolvedDependencies = FindUnresolvedDependencies(pluginAssemblyDeps, hostAssemblyNames, resolvers, resolveAssemblyPath);
@@ -410,7 +418,7 @@ public sealed class PluginAssemblyGraph
 			[.. conflicts.OrderBy(x => x.SimpleName, StringComparer.OrdinalIgnoreCase).Select(x => AddChains(x, chainFinder))],
 			[.. unfixableConflicts.Order(StringComparer.OrdinalIgnoreCase)],
 			[.. allowedConflicts.Order(StringComparer.OrdinalIgnoreCase)],
-			[.. allowedHostConflictArray.Where(x => !matchedAllowedHostConflicts.Contains(x))],
+			[.. allowedHostConflictArray.Where(x => !matchedAllowedHostConflicts.Contains(x) && suppliedNames.Contains(x.SimpleName))],
 			[.. duplicatedPluginAssemblies.Order(StringComparer.OrdinalIgnoreCase)],
 			// Only report names that are still shared, so that every entry here is in SharedAssemblies.
 			[.. duplicatedFiles.Where(sharedAssemblies.ContainsKey).Order(StringComparer.OrdinalIgnoreCase)],

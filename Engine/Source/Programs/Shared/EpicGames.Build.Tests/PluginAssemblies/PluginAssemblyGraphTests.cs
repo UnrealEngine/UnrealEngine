@@ -639,11 +639,43 @@ public sealed class PluginAssemblyGraphTests
 	public void UnmatchedAllowedHostConflictIsReportedButNotAFinding()
 	{
 		AllowedHostConflict allowed = new("Divergent", new Version(3, 3, 0, 0), "3.3.0");
+		FileReference host = WritePluginAssembly("Host", [Package("Divergent", "4.0.1", "4.0.0.0")]);
 		FileReference plugin = WritePluginAssembly("Plugin", []);
 
-		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [], [allowed], (_, _) => null);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [], [allowed], (_, _) => null);
 
 		CollectionAssert.AreEqual(new[] { allowed }, graph.UnmatchedAllowedHostConflicts.ToArray());
+		Assert.IsFalse(graph.HasFindings);
+	}
+
+	[TestMethod]
+	public void AllowedHostConflictForAPlatformNameNothingUsesIsUnmatched()
+	{
+		// The platform's names count whether or not a plugin assembly uses them, so an entry outlasting every use
+		// of its name is still reported.
+		AllowedHostConflict allowed = new("InBox", new Version(3, 3, 0, 0), "3.3.0");
+		FileReference platform = PlacePlatformCopy("InBox");
+		FileReference plugin = WritePluginAssembly("Plugin", []);
+
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], null, [platform], [allowed], (_, _) => null);
+
+		CollectionAssert.AreEqual(new[] { allowed }, graph.UnmatchedAllowedHostConflicts.ToArray());
+	}
+
+	[TestMethod]
+	public void AllowedHostConflictForANameNothingSuppliesIsNotUnmatched()
+	{
+		// As on macOS for a name only the Windows Desktop framework supplies: the plugin assemblies' version conflicts
+		// with nothing here, which says nothing about whether the entry is still needed elsewhere.
+		AllowedHostConflict allowed = new("Divergent", new Version(3, 3, 0, 0), "3.3.0");
+		FileReference host = WritePluginAssembly("Host", []);
+		FileReference plugin = WritePluginAssembly("Plugin", [Package("Divergent", "3.3.0", "3.3.0.0")]);
+
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [], [allowed],
+			(resolving, simpleName) => FileReference.Combine(resolving.Directory, $"{simpleName}.dll"));
+
+		Assert.IsEmpty(graph.UnmatchedAllowedHostConflicts);
+		Assert.IsEmpty(graph.Conflicts);
 		Assert.IsFalse(graph.HasFindings);
 	}
 
