@@ -533,8 +533,8 @@ void ReflectionEnvironmentSkyLighting(
 		#else
 			FSubstrateGBufferBSDF GBufferBSDF = SubstrateReadGBufferBSDF(ScreenSpaceData);
 			FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(GBufferBSDF.BSDFTangentBasis, GBufferBSDF.BSDF, V, V/*L*/, false/*bHasValidL*/);
-			float CombinedScreenAndMaterialAO = 1.0; // AmbientOcclusion;
 			FSubstrateIrradianceAndOcclusion SubstrateIrradianceAndOcclusion = SubstrateGetIrradianceAndAO(ScreenSpaceData.GBuffer);
+			float CombinedScreenAndMaterialAO = SubstrateIrradianceAndOcclusion.MaterialAO * AmbientOcclusion;
 		#endif
 			const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, SubstrateBSDFContext.BSDF); // Use the reflected direction
 	
