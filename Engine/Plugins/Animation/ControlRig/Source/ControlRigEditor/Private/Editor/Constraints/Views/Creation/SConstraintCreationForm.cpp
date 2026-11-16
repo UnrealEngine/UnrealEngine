@@ -15,7 +15,6 @@
 #include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ActorPickingViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ConstraintCreationViewModel.h"
-#include "Editor/Constraints/Views/Picking/PickConstraintTargetWorkflow.h"
 #include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -45,9 +44,6 @@ void SConstraintCreationForm::Construct(
 	ActorPickingViewModel = InActorPickingViewModel;
 	DetailsViewModel = InDetailsViewModel;
 	DetailsViewModel->OnDetailsViewObjectsChanged().AddSP(this, &SConstraintCreationForm::RefreshConstraintOptions);
-
-	// Used when the button is clicked without a child set: pick a child in the viewport, then create the constraint.
-	ChildPickerWorkflow = MakeShared<FPickConstraintTargetWorkflow>(FOnConstrainableChanged::CreateSP(this, &SConstraintCreationForm::OnChildPicked));
 
 	SetUpDetailsViews();
 	
@@ -196,23 +192,13 @@ void SConstraintCreationForm::RefreshConstraintOptions() const
 
 FReply SConstraintCreationForm::OnCreateConstraintClicked() const
 {
-	if (ViewModel->AreChildrenSet())
-	{
-		// Children already set: create a constraint per child straight from the configured options.
-		ViewModel->CreateConstraintFromChildren();
-	}
-	else
-	{
-		// No child yet: let the user pick one in the viewport. OnChildPicked creates the constraint once a child is picked.
-		ChildPickerWorkflow->BeginActorPicking();
-	}
-
+	ViewModel->AddConstraint();
 	return FReply::Handled();
 }
 
 bool SConstraintCreationForm::CanCreateConstraint() const
 {
-	return ViewModel->IsParentSet();
+	return ViewModel->CanAddConstraint();
 }
 
 FText SConstraintCreationForm::GetCreateConstraintTooltip() const
@@ -233,14 +219,6 @@ FText SConstraintCreationForm::GetCreateConstraintTooltip() const
 	return FText::Format(
 		LOCTEXT("AddConstraint_PickChild_Tooltip", "Pick a child in the viewport to constrain to '{0}'."),
 		ViewModel->GetParentLabel());
-}
-
-void SConstraintCreationForm::OnChildPicked(const FConstrainable& InChild) const
-{
-	if (ViewModel->CanConstraint(InChild))
-	{
-		ViewModel->CreateConstraint(InChild);
-	}
 }
 }
 

@@ -8,7 +8,6 @@
 class IDetailsView;
 class SHorizontalBox;
 class SWidgetSwitcher;
-struct FConstrainable;
 
 namespace UE::ControlRigEditor
 {
@@ -16,7 +15,6 @@ class FActorPickingViewModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
 class FConstraintsDetailsViewModel;
-class FPickConstraintTargetWorkflow;
 
 /**
  * Effectively displays a vertical layout of:
@@ -55,9 +53,6 @@ private:
 	/** Fills the child / parent targets from the selection; passed to the target picker customizations. */
 	TSharedPtr<FActorPickingViewModel> ActorPickingViewModel;
 
-	/** Drives picking a child target in the viewport when the Add Constraint button is used without a child set. */
-	TSharedPtr<FPickConstraintTargetWorkflow> ChildPickerWorkflow;
-
 	/** Displays the Create Constraint and Constraint Options sections. */
 	TSharedPtr<IDetailsView> MainDetailsView;
 	/** Displays the constraint options. */
@@ -75,15 +70,12 @@ private:
 	/** Builds the bottom button row containing the Add Constraint button. */
 	TSharedRef<SHorizontalBox> MakeButtonsRow();
 
-	/** Handles clicking the Add Constraint button: creates the constraint when a child is set, otherwise starts the child picker. */
+	/** Handles clicking the Add Constraint button; shares FConstraintCreationViewModel::AddConstraint with the CreateConstraint command. */
 	FReply OnCreateConstraintClicked() const;
-	/** @return Whether a constraint can currently be added (a parent has been set). Drives the button's enabled state. */
+	/** @return Whether a constraint can currently be added (see FConstraintCreationViewModel::CanAddConstraint). Drives the button's enabled state. */
 	bool CanCreateConstraint() const;
 	/** @return The tooltip describing what the Add Constraint button will do in the current state. */
 	FText GetCreateConstraintTooltip() const;
-
-	/** Creates the constraint from a child picked in the viewport (does not store the child in the options object). */
-	void OnChildPicked(const FConstrainable& InChild) const;
 };
 }
 

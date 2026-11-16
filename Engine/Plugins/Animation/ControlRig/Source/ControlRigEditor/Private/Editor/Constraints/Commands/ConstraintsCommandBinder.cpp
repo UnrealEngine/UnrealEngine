@@ -26,8 +26,8 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 		FCanExecuteAction::CreateSP(CreationViewModel, &FConstraintCreationViewModel::CanSwapChildrenAndParent)
 		);
 	CommandList->MapAction(Commands.CreateConstraint,
-		FExecuteAction::CreateSP(CreationViewModel, &FConstraintCreationViewModel::CreateConstraintFromChildren),
-		FCanExecuteAction::CreateSP(CreationViewModel, &FConstraintCreationViewModel::CanCreateConstraintFromChildren)
+		FExecuteAction::CreateSP(CreationViewModel, &FConstraintCreationViewModel::AddConstraint),
+		FCanExecuteAction::CreateSP(CreationViewModel, &FConstraintCreationViewModel::CanAddConstraint)
 		);
 	CommandList->MapAction(Commands.PickChildrenFromSelection,
 		FExecuteAction::CreateSP(ActorPickingViewModel, &FActorPickingViewModel::PickChildrenFromSelection)
