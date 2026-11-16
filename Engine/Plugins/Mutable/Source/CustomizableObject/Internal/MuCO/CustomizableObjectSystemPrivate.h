@@ -386,6 +386,9 @@ public:
 	 */
 	bool bClearCacheLayer1 = false;
 
+	/** Cached in Task_Game_StartUpdate since GetBuildParameterRelevancy() is game thread only. Not a bitfield since it is read from the Mutable thread. */
+	bool bBuildParameterRelevancy = false;
+
 	/** Can be set concurrently from multiple Mutable worker tasks. */
 	std::atomic<bool> bIsUpdateAborted = false;
 };

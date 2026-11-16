@@ -1608,6 +1608,13 @@ namespace impl
 			return;	
 		}
 		
+		if (!OperationData->bBuildParameterRelevancy)
+		{
+			OperationData->RelevantParameters.Reset();
+			OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
+			return;
+		}
+		
 		check(OperationData->Parameters);
 		
 		// This must run in the mutable thread.
@@ -2785,7 +2792,9 @@ namespace impl
 		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled() && CVarEnableCaches.GetValueOnGameThread();
 		Operation->bUseSkeletalMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnGameThread();
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStreamMips && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
-		
+
+		Operation->bBuildParameterRelevancy = Operation->GetCapturedDescriptor().GetBuildParameterRelevancy();
+
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
 
 		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
