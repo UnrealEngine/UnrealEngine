@@ -106,11 +106,12 @@ namespace UE::UAF
  * Goes in the node's .cpp, once per concrete node type, and needs an EForceInit constructor. Without it
  * a snapshot containing the node still captures, but cloning refuses it.
  *
- * The type name may be namespace qualified and so cannot form an identifier; the registrar is named
- * after the line instead, which also lets one file register several node types.
+ * The type name may be namespace qualified and so cannot form an identifier; the registrar gets a unique
+ * name instead, which also lets one file register several node types. The name is unique per translation
+ * unit rather than per line, so two files a unity build merges cannot collide.
  */
 #define UAF_IMPLEMENT_ANIMNODE_CLONE(AnimNodeName) \
-	static const UE::UAF::FUAFAnimNodeCloneRegistrar UE_JOIN(UAFAnimNodeCloneRegistrar_, __LINE__)( \
+	static const UE::UAF::FUAFAnimNodeCloneRegistrar ANONYMOUS_VARIABLE(UAFAnimNodeCloneRegistrar_)( \
 		AnimNodeName::AnimNodeTypeId, \
 		[]() -> UE::UAF::FUAFAnimNode* { return new AnimNodeName(ForceInit); })
 
