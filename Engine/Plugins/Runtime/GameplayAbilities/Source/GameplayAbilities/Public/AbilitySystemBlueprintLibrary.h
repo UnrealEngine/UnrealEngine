@@ -481,6 +481,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ability|GameplayEffect", meta = (DeprecatedFunction, DeprecatedMessage = "Linked GameplayEffects aren't replicated.  Configure the GameplayEffect asset with a suitable GameplayEffectComponent."))
 	static UE_API TArray<FGameplayEffectSpecHandle> GetAllLinkedGameplayEffectSpecHandles(FGameplayEffectSpecHandle SpecHandle);
 
+	/**
+	* Returns the hierarchical count for a specified tag on a given actor.
+	* e.g. if A.B & A.C were added, GetGameplayTagCount("A") would return 2.
+	*/
+	UFUNCTION(BlueprintPure, Category="Gameplay Tags", meta = (AutoCreateRefTerm = "GameplayTag"))
+	static UE_API int32 GetGameplayTagCount(AActor* Actor, const FGameplayTag& GameplayTag);
+
+	/**
+	* Returns the count for the exact specified tag on a given actor (ignores the tag hierarchy)
+	* e.g. if A.B & A.C were added, GetExactGameplayTagCount("A") would return 0, and GetExactGameplayTagCount("A.B") would return 1.
+	*/
+	UFUNCTION(BlueprintPure, Category="Gameplay Tags", meta = (AutoCreateRefTerm = "GameplayTag"))
+	static UE_API int32 GetExactGameplayTagCount(AActor* Actor, const FGameplayTag& GameplayTag);
+
 	/** Manually adds a set of tags to a given actor, and optionally replicates them. */
 	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
 	static UE_API bool AddLooseGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, bool bShouldReplicate=false);

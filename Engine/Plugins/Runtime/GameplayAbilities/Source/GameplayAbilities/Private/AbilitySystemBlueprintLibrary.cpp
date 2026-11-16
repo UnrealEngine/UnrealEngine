@@ -1346,6 +1346,27 @@ FString UAbilitySystemBlueprintLibrary::GetActiveGameplayEffectDebugString(FActi
 	return Str;
 }
 
+int32 UAbilitySystemBlueprintLibrary::GetGameplayTagCount(AActor* Actor, const FGameplayTag& GameplayTag)
+{
+	if (const UAbilitySystemComponent* AbilitySysComp = GetAbilitySystemComponent(Actor))
+	{
+		return AbilitySysComp->GetTagCount(GameplayTag);
+	}
+
+	return 0;
+}
+
+
+int32 UAbilitySystemBlueprintLibrary::GetExactGameplayTagCount(AActor* Actor, const FGameplayTag& GameplayTag)
+{
+	if (const UAbilitySystemComponent* AbilitySysComp = GetAbilitySystemComponent(Actor))
+	{
+		return AbilitySysComp->GetExplicitTagCount(GameplayTag);
+	}
+
+	return 0;
+}
+
 bool UAbilitySystemBlueprintLibrary::AddLooseGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, bool bShouldReplicate)
 {
 	if (UAbilitySystemComponent* AbilitySysComp = GetAbilitySystemComponent(Actor))

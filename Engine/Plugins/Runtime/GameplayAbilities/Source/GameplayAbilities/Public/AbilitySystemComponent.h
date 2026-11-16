@@ -611,9 +611,18 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	}
 
 	/** Returns the number of instances of a given tag */
-	inline int32 GetTagCount(FGameplayTag TagToCheck) const
+	inline int32 GetTagCount(const FGameplayTag& TagToCheck) const
 	{
 		return GameplayTagCountContainer.GetTagCount(TagToCheck);
+	}
+
+	/** 
+	* Return how many times the exact specified tag has been added to the container (ignores the tag hierarchy)
+	* e.g. if A.B & A.C were added, GetExplicitTagCount("A") would return 0, and GetExplicitTagCount("A.B") would return 1.
+	*/
+	inline int32 GetExplicitTagCount(const FGameplayTag& TagToCheck) const
+	{
+		return GameplayTagCountContainer.GetExplicitTagCount(TagToCheck);
 	}
 
 	/** Forcibly sets the number of instances of a given tag */
