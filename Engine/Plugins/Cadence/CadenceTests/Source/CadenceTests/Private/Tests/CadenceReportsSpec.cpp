@@ -104,6 +104,60 @@ namespace UE::Cadence::Tests::Private::ReportsSpec
 		TWeakObjectPtr<AActor> Actor;
 	};
 
+	/** A tracked source that draws at its actor's pose and counts the render offsets it is handed, as an entity's mesh does. */
+	class FDrawnSource : public ICadenceStateSource
+	{
+	public:
+		explicit FDrawnSource(AActor* InActor)
+			: Actor(InActor)
+		{
+		}
+
+		/** The offsets handed over, the clears left out. */
+		int32 NumOffsets = 0;
+		/** The longest of them, in cm. */
+		double LongestOffsetCm = 0.0;
+
+		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
+		{
+			if (!Actor.IsValid())
+			{
+				return false;
+			}
+			OutState.X = Actor->GetActorLocation();
+			OutState.R = Actor->GetActorQuat();
+			return true;
+		}
+		virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
+		{
+			return Actor.IsValid() && Actor->SetActorLocationAndRotation(State.X, State.R);
+		}
+		virtual bool IsValid_GameThread() const override
+		{
+			return Actor.IsValid();
+		}
+		virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const override
+		{
+			if (!Actor.IsValid())
+			{
+				return false;
+			}
+			OutWorld = Actor->GetActorTransform();
+			return true;
+		}
+		virtual void SetVisualOffset_GameThread(const FVector* Translation, const FQuat* Rotation) override
+		{
+			if (Translation != nullptr && Rotation != nullptr)
+			{
+				++NumOffsets;
+				LongestOffsetCm = FMath::Max(LongestOffsetCm, Translation->Size());
+			}
+		}
+
+	private:
+		TWeakObjectPtr<AActor> Actor;
+	};
+
 	static AActor* SpawnTrackableActor(UWorld& World, const FVector& Location)
 	{
 		AActor* Actor = World.SpawnActor<AActor>();
@@ -730,6 +784,33 @@ void FCadenceReportsSpec::Define()
 			Fixture.Tick(3);
 			TestEqual(TEXT("No correction reports"), Corrections.Num(), 0);
 			TestEqual(TEXT("No resim reports"), Resims.Num(), 0);
+		});
+
+		It("teleport-sized correction snaps", [this]()
+		{
+			const FVector Location(500.0, 0.0, 50.0);
+			AActor* Actor = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			const TSharedRef<FDrawnSource> Source = MakeShared<FDrawnSource>(Actor);
+			if (Actor == nullptr || StateCache->RegisterSource(Source, Actor) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track a drawn source on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			uint64 LocalFrame = 0;
+			int32 ServerFrame = 0;
+			if (!FindStampedFrame(2, LocalFrame, ServerFrame))
+			{
+				AddError(TEXT("No recent client frame with a server stamp"));
+				return;
+			}
+			// The correction is the length of a teleport across a map, and the shipped cadence.RenderSmoothing.MaxErrorCm judges it: the spec sets no cvar.
+			const uint64 SnapsBefore = StateCache->GetCounters().NumVisualSnaps;
+			StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame, Location + FVector(5800.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr);
+			Fixture.Tick(3);
+
+			TestEqual(FString::Printf(TEXT("No render offset handed over for a correction of 5,800 cm (the longest was %.1f cm)"), Source->LongestOffsetCm), Source->NumOffsets, 0);
+			TestEqual(TEXT("One visual snap counted"), static_cast<int64>(StateCache->GetCounters().NumVisualSnaps - SnapsBefore), static_cast<int64>(1));
 		});
 	});
 
