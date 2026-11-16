@@ -23,9 +23,13 @@
 
 #include "MotionMatchingNode.generated.h"
 
+class UBlendSpace;
+class UMirrorDataTable;
+
 namespace UE::UAF
 {
 	struct FMotionMatchingNodeDesc;
+	struct IUAFAnimNodeBlendSpacePlayer;
 
 	USTRUCT()
 	struct FUAFMotionMatchingWarpAnimOp : public FUAFAnimOp
@@ -110,6 +114,17 @@ namespace UE::UAF
 		// Pushes the currently selected animation onto the blend stack (IBlendStack::PushGraph equivalent)
 		void JumpToSelectedAnim(FUAFAnimGraphUpdateContext& Context, float DesiredPlayRate);
 
+		// Keeps the playing blend space player when the search re-selects its blend space close to the time it is at,
+		// handing it the newly selected blend parameters (FMotionMatchingTrait bTrySkipBlendsForBlendSpaces).
+		// Returns false when there is nothing to keep, so the caller blends as usual.
+		bool TryKeepPlayingBlendSpace(FUAFAnimGraphUpdateContext& Context, const UBlendSpace* BlendSpace);
+
+		// The table the selected result mirrors with, null when it is not mirrored or its database has none for its role
+		UMirrorDataTable* GetSelectedMirrorDataTable() const;
+
+		// The blend space player under us, through the transition and modifiers above it. Null when none is playing.
+		IUAFAnimNodeBlendSpacePlayer* FindBlendSpacePlayer() const;
+
 		// Writes the search result to the optional output variable(s) (FMotionMatchingTrait::PublishResults)
 		void PublishResults(FUAFAnimGraphUpdateContext& Context) const;
 
@@ -119,6 +134,10 @@ namespace UE::UAF
 
 		// Persistent motion matching state (FMotionMatchingTrait::FInstanceData::MotionMatchingState)
 		FMotionMatchingState MotionMatchingState;
+
+		// The table the mirror node above the current child was made with, null when it has none. A blend space is
+		// only kept playing (TryKeepPlayingBlendSpace) for a result that mirrors the same way.
+		TObjectPtr<const UMirrorDataTable> ChildMirrorDataTable;
 
 		// Warp alignment AnimOp (FMotionMatchingTrait::PostEvaluate task)
 		FUAFMotionMatchingWarpAnimOp WarpAnimOp;
@@ -178,15 +197,14 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Settings)
 		FBindableStruct EventToSearch = FBindableStruct(FPoseSearchEvent());
 
-		// If set to true, blend space inputs are continuously set based on input values.
-		//UPROPERTY(EditAnywhere, Category = Settings)
-		//bool bUpdateBlendSpaceInputs = false;
+		// If set to true and the search selects the blend space that is already playing, close to the time it is at,
+		// the node keeps playing it at the newly selected blend parameters instead of blending to a new instance of it.
+		UPROPERTY(EditAnywhere, Category = "Blend Space")
+		FBindableBool bTrySkipBlendsForBlendSpaces = true;
 
-		//UPROPERTY(EditAnywhere, Category = Settings)
-		//bool bTrySkipBlendsForBlendSpaces = true;
-
-		//UPROPERTY(EditAnywhere, Category = Settings)
-		//float MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = 0.1f;
+		// How far (in normalized blend space time) the selected time may be from the playing time to skip the blend
+		UPROPERTY(EditAnywhere, Category = "Blend Space", meta = (ClampMin = "0"))
+		FBindableFloat MaxDeltaAssetTimeToTrySkipBlendsForBlendSpaces = 0.1f;
 
 		// Applied on the next update to control the continuing pose search evaluation.
 		UPROPERTY(EditAnywhere, Category = Settings)
