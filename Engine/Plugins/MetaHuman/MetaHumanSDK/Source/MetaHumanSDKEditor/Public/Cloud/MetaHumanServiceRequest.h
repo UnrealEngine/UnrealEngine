@@ -82,7 +82,10 @@ namespace UE::MetaHuman
 		// log in to the active service auth environment - this function is intended for test purposes
 		void METAHUMANSDKEDITOR_API LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		// log out of the active service auth environment - this function is intended for test purposes
+		// the delegate is always called, also when the logout failed or another auth operation was in progress; use IsAccountLoggedIn to check the outcome
 		void METAHUMANSDKEDITOR_API LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
+		// true if the given account is logged in to the active service auth environment
+		bool METAHUMANSDKEDITOR_API IsAccountLoggedIn(const FString& InAccountId);
 		// tick the authentication client to ensure the login callbacks are triggered. This is only needed for blocking calls that require waiting on cloud requests
 		void METAHUMANSDKEDITOR_API TickAuthClient();
 	}

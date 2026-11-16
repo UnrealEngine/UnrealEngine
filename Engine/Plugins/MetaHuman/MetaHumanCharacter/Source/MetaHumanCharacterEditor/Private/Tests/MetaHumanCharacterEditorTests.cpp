@@ -562,12 +562,13 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 
 	UTEST_TRUE_EXPR(Subsystem->TryAddObjectToEdit(Char1));
 
+	// Do TDS authentication, if requested. Held for the whole test since the texture requests below
+	// use the same session and releasing the account logs it out.
+	TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
+	UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+
 	// Autorigging needs to run at least once in an editor session before attempting any texture service requests
 	{
-		// Do TDS authentication, if requested
-		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
-		UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
-
 		// AR may throw errors but we are not tracking them as part of this test, only need to kick off the request
 		bSuppressLogErrors = true;
 		Subsystem->RequestAutoRigging(Char1, FMetaHumanCharacterAutoRiggingRequestParams

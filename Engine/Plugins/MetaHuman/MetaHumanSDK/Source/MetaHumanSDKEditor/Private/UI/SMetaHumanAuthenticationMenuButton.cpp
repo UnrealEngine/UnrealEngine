@@ -208,8 +208,12 @@ FReply SMetaHumanAuthenticationMenuButton::OnSignOutButtonClicked() const
 					LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate::CreateLambda(
 						[InAccountIdString] 
 						{
-							UEditorDialogLibrary::ShowMessage(WindowTitle,
-								FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.SignedOut", "Account ID {0} signed out"), FText::FromString(InAccountIdString)), EAppMsgType::Ok);
+							// Logout completes on failure too, so check the account is actually gone
+							const bool bSignedOut = !UE::MetaHuman::ServiceAuthentication::IsAccountLoggedIn(InAccountIdString);
+							const FText Message = bSignedOut
+								? FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.SignedOut", "Account ID {0} signed out"), FText::FromString(InAccountIdString))
+								: FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.SignOutFailed", "Failed to sign out account ID {0}"), FText::FromString(InAccountIdString));
+							UEditorDialogLibrary::ShowMessage(WindowTitle, Message, EAppMsgType::Ok);
 						}));
 				}
 			}

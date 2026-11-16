@@ -43,6 +43,8 @@ namespace UE::MetaHuman::Authentication
 		UE_API FString GetLoggedInAccountUserName() const;
 		// Tick client state to allow any background tasks to be completed. Useful for blocking calls that need to wait on the authentication flow
 		UE_API void Tick();		
+		// Stop background notifications before the client is released, the platform can outlive this client
+		UE_API void Shutdown();
 	private:
 		TPimplPtr<FClientState> ClientState;
 	};

@@ -119,6 +119,10 @@ namespace UE::MetaHuman
 				{
 					UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Shutting down auth environment while authentication operation is in progress");
 				}
+				if (AuthClient.IsValid())
+				{
+					AuthClient->Shutdown();
+				}
 				AuthClient.Reset();
 				bInitialised = false;
 				bShuttingDown = false;
@@ -165,12 +169,32 @@ namespace UE::MetaHuman
 			bool bNotBusy = false;
 			if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 			{				
-				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient>)
+				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
 					{
-						CompleteLogin(false);
+						// Logout also completes when it failed, in which case the user keeps their previous state;
+						// an Auth session alone (Connect login never completed) doesn't count as logged in
+						CompleteLogin(bLoggedIn && !EosAuthClient->GetLoggedInAccountId().IsEmpty());
 						LogoutCompleteDelegate.ExecuteIfBound();
 					}));
 			}
+			else
+			{
+				// Another auth operation is in progress so nothing is logged out, but still complete so callers
+				// don't wait forever; the user keeps their previous state
+				OnLogoutCompleteDelegate.ExecuteIfBound();
+			}
+		}
+
+		bool IsAccountLoggedIn(const FString& InAccountId)
+		{
+			// Not gated on bLoggedIn: that only becomes true once the Connect login completes too,
+			// while the EOS Auth session (which needs logging out) exists as soon as Auth login succeeds
+			if (InAccountId.IsEmpty() || !bInitialised || !AuthClient.IsValid())
+			{
+				return false;
+			}
+
+			return AuthClient->GetLoggedInAccountId().Equals(InAccountId, ESearchCase::IgnoreCase);
 		}
 
 		void LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)

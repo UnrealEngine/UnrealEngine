@@ -710,8 +710,12 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 												if (Result == EAppReturnType::Ok)
 												{
 													UE::MetaHuman::ServiceAuthentication::LogoutFromAuthEnvironment(UE::MetaHuman::ServiceAuthentication::FOnLogoutCompleteDelegate::CreateLambda([InAccountIdString] {
-														UEditorDialogLibrary::ShowMessage(WindowTitle,
-															FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedOut", "Account ID {0} signed out"), FText::FromString(InAccountIdString)), EAppMsgType::Ok);
+														// Logout completes on failure too, so check the account is actually gone
+														const bool bSignedOut = !UE::MetaHuman::ServiceAuthentication::IsAccountLoggedIn(InAccountIdString);
+														const FText Message = bSignedOut
+															? FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LoggedOut", "Account ID {0} signed out"), FText::FromString(InAccountIdString))
+															: FText::Format(LOCTEXT("MetaHuman.Cloud.Authentication.LogoutFailed", "Failed to sign out account ID {0}"), FText::FromString(InAccountIdString));
+														UEditorDialogLibrary::ShowMessage(WindowTitle, Message, EAppMsgType::Ok);
 														}));
 												}
 											}

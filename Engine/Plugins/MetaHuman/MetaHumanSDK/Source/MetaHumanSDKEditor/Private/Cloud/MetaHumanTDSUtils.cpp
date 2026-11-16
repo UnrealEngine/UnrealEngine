@@ -11,8 +11,10 @@
 #include "Dom/JsonObject.h"
 #include "Logging/StructuredLog.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 
 #include "Cloud/MetaHumanCloudServicesSettings.h"
+#include "Cloud/MetaHumanServiceRequest.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanTDSUtils);
 
@@ -126,6 +128,66 @@ namespace Private
 		});
 
 		return bReleaseOk;
+	}
+
+	/**
+	 * Logs the TDS account out of the MetaHuman service auth environment, if it is the one logged in.
+	 * Releasing the account back to the pool invalidates its access token, so a session left logged in with it
+	 * keeps using a dead token and EOS reports EOS_Auth_InvalidToken when it verifies the token on shutdown.
+	 * Any other logged in account (e.g. a developer's own) is left untouched.
+	 */
+	void LogoutAccount_Sync(const FString& InAccountId)
+	{
+		using namespace UE::MetaHuman::ServiceAuthentication;
+
+		if (!IsAccountLoggedIn(InAccountId))
+		{
+			return;
+		}
+
+		UE_LOGFMT(LogMetaHumanTDSUtils, Display, "Logging out TDS account {AccountId}", InAccountId);
+
+		constexpr double LogoutTimeoutSeconds = 10.0;
+		const double StartTime = FPlatformTime::Seconds();
+		bool bTimedOut = false;
+
+		// Logout completes without logging out when another auth operation (e.g. a pending Connect login) is in
+		// progress or EOS fails it, so retry while this account is still logged in. Logout acts on whoever is
+		// logged in, so stop as soon as it isn't this account.
+		while (IsAccountLoggedIn(InAccountId))
+		{
+			if (FPlatformTime::Seconds() - StartTime >= LogoutTimeoutSeconds)
+			{
+				bTimedOut = true;
+				break;
+			}
+
+			// Shared so a late callback after the timeout doesn't write to a dead stack variable
+			TSharedRef<std::atomic<bool>> bLogoutComplete = MakeShared<std::atomic<bool>>(false);
+			LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate::CreateLambda([bLogoutComplete]()
+			{
+				*bLogoutComplete = true;
+			}));
+
+			// Tick at least once so a pending auth operation that refused the logout can progress before the retry
+			do
+			{
+				TickAuthClient();
+				FPlatformProcess::Sleep(0.05f);
+			}
+			while (!*bLogoutComplete && FPlatformTime::Seconds() - StartTime < LogoutTimeoutSeconds);
+		}
+
+		// The account is released either way so it returns to the pool; the failure is reported because
+		// EOS will then still verify the released account's token on shutdown
+		if (bTimedOut)
+		{
+			UE_LOGFMT(LogMetaHumanTDSUtils, Warning, "Timed out logging out TDS account {AccountId}", InAccountId);
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanTDSUtils, Display, "TDS account {AccountId} logged out", InAccountId);
+		}
 	}
 
 	void UpdateExchangeCodeCvar(const FString& InExchangeCode)
@@ -376,7 +438,14 @@ public:
 			return;
 		}
 
-		Private::ReleaseAccount_Sync(TemplateHost, EpicAccountId);
+		Private::LogoutAccount_Sync(EpicAccountId);
+		// Forget the account once released so a repeated Release (e.g. explicit Release then the scoped destructor)
+		// can't log out or release it again after the pool has handed it to someone else. On failure the account
+		// is still ours, so keep it for a retry.
+		if (Private::ReleaseAccount_Sync(TemplateHost, EpicAccountId))
+		{
+			EpicAccountId.Empty();
+		}
 	}
 
 private:
@@ -460,6 +529,15 @@ bool UMetaHumanTDSUtils::ReleaseTdsAccount(const FString& InTemplateHost, const 
 	using namespace UE::MetaHuman::TDSUtils::Private;
 
 	UpdateExchangeCodeCvar(TEXT(""));
-	
+
+	// Release would reject an empty host, so don't log out an account that stays checked out
+	if (InTemplateHost.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanTDSUtils, Error, "Cannot release TDS account {AccountId}: no template host", InAccountId);
+		return false;
+	}
+
+	LogoutAccount_Sync(InAccountId);
+
 	return ReleaseAccount_Sync(InTemplateHost, InAccountId);
 }

@@ -24,27 +24,47 @@ namespace UE::MetaHuman::Authentication
 	struct FCallbackContext;
 	struct FClientState
 	{
-		FCriticalSection StateLock;
+		mutable FCriticalSection StateLock;
 		EOS_HAuth AuthHandle = nullptr;
 		EOS_HUserInfo UserInfoHandle = nullptr;
 		EOS_EpicAccountId EpicAccountId = nullptr;
+		EOS_ProductUserId ProductUserId = nullptr;
 		IEOSPlatformHandlePtr PlatformHandle = nullptr;
 		EEosEnvironmentType EnvironmentType = EEosEnvironmentType::Prod;
 		TSharedPtr<FClient> OuterClient;
 		uint64_t LoginFlags = 0;
-		
+		EOS_NotificationId ConnectAuthExpirationNotificationId = EOS_INVALID_NOTIFICATIONID;
+		bool bIsShutDown = false;
+		// Only persistent auth and account portal logins use the refresh token stored in the user's keychain;
+		// exchange code (TDS) and password logins must not delete it on logout, or the user's saved login is lost.
+		// Taken from the login that established the current Auth session, see FCallbackContext.
+		bool bDeletePersistentAuthOnLogout = true;
+
 		void Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReserved);
 		void LoginUsingPersist(FCallbackContext* CallbackContext);
 		void LoginUsingAccountPortal(FCallbackContext* CallbackContext);
+		// Takes ownership of CallbackContext only when it returns true
+		bool TryConnectLogin(FCallbackContext* CallbackContext);
+		void RegisterConnectAuthExpiration(EOS_HConnect ConnectHandle);
+		void UnregisterConnectAuthExpiration();
+		void SetProductUserId(EOS_ProductUserId InProductUserId);
+		void Shutdown();
 		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
 		bool TrySetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
 		void CheckIfLoggedInAsync(FOnCheckLoggedInCompletedDelegate&& OnCheckLoggedInCompletedDelegate);
 		FString GetLoggedInAccountId() const
 		{
+			// Login and logout callbacks update the ID under the lock
+			EOS_EpicAccountId AccountId = nullptr;
+			{
+				FScopeLock Lock(&StateLock);
+				AccountId = EpicAccountId;
+			}
+
 			char AccountIdBuffer[EOS_EPICACCOUNTID_MAX_LENGTH + 1] = {};
 			int32 AccountIdBufferLength = sizeof(AccountIdBuffer);
-			EOS_EpicAccountId_ToString(EpicAccountId, AccountIdBuffer, &AccountIdBufferLength);
+			EOS_EpicAccountId_ToString(AccountId, AccountIdBuffer, &AccountIdBufferLength);
 			AccountIdBuffer[AccountIdBufferLength - 1] = 0;
 			return ANSI_TO_TCHAR(AccountIdBuffer);
 		}
@@ -92,6 +112,9 @@ namespace UE::MetaHuman::Authentication
 		FOnLoginCompleteDelegate OnLoginCompleteDelegate;
 		FOnLoginFailedDelegate OnLoginFailedDelegate;
 		FOnLogoutCompleteDelegate OnLogoutCompleteDelegate;
+		// Applied to the client state only once the login succeeds, so a failed attempt can't change the
+		// policy for a session established by different credentials
+		bool bDeletePersistentAuthOnLogout = true;
 
 		static FCallbackContext* Create()
 		{
@@ -135,6 +158,7 @@ namespace UE::MetaHuman::Authentication
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
+				ClientState->SetProductUserId(Info->LocalUserId);
 				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
 			}
 			else
@@ -153,6 +177,7 @@ namespace UE::MetaHuman::Authentication
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
+				ClientState->SetProductUserId(Info->LocalUserId);
 				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
 			}
 			else if (Info->ResultCode == EOS_EResult::EOS_InvalidUser)
@@ -166,6 +191,8 @@ namespace UE::MetaHuman::Authentication
 			}
 			else
 			{
+				const FString Code = EOS_EResult_ToString(Info->ResultCode);
+				UE_LOGFMT(LogMetaHumanAuth, Display, "Connect login failed - error code: {ResultCode}", *Code);
 				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
@@ -192,31 +219,16 @@ namespace UE::MetaHuman::Authentication
 						EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Info->LocalUserId);
 						ClientState->EpicAccountId = AccountId;
 					}
+					ClientState->bDeletePersistentAuthOnLogout = ScopedCallbackContext->bDeletePersistentAuthOnLogout;
 				}
 
 				UE_LOGFMT(LogMetaHumanAuth, Display, "User name is {BestUserName}", ClientState->GetLoggedInUserName());
 
 				// Perform a "Connect" login to ensure a ProductUserID exists on the EOS back end for this user
-				EOS_Auth_Token* UserAuthTokenPtr = nullptr;
-				EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
-				CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
-				if (EOS_Auth_CopyUserAuthToken(ClientState->AuthHandle, &CopyTokenOptions, ClientState->EpicAccountId, &UserAuthTokenPtr) == EOS_EResult::EOS_Success)
+				FCallbackContext* CallbackContext = ScopedCallbackContext.Release();
+				if (!ClientState->TryConnectLogin(CallbackContext))
 				{
-					FString UserAuthToken = UserAuthTokenPtr->AccessToken;
-					const auto Utf8UserAuthToken = StringCast<UTF8CHAR>(*UserAuthToken);
-					EOS_Auth_Token_Release(UserAuthTokenPtr);
-
-					EOS_Connect_Credentials Credentials = {};
-					Credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
-					Credentials.Token = reinterpret_cast<const char*>(Utf8UserAuthToken.Get());
-					Credentials.Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
-					EOS_Connect_LoginOptions LoginOptions = {};
-					LoginOptions.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
-					LoginOptions.Credentials = &Credentials;
-					LoginOptions.UserLoginInfo = nullptr;
-					
-					EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
-					EOS_Connect_Login(ConnectHandle, &LoginOptions, ScopedCallbackContext.Release(), ConnectLoginCallbackFn);
+					delete CallbackContext;
 				}
 			}
 			break;
@@ -283,19 +295,117 @@ namespace UE::MetaHuman::Authentication
 		{
 			if (Data->ResultCode == EOS_EResult::EOS_Success)
 			{
-				{
-					FScopeLock Lock(&ClientState->StateLock);
-					// use this to signal that we're no longer logged in
-					ClientState->EpicAccountId = nullptr;
-				}
-				CallbackContext->OnLogoutCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+				FScopeLock Lock(&ClientState->StateLock);
+				// use this to signal that we're no longer logged in
+				ClientState->EpicAccountId = nullptr;
 			}
+			else
+			{
+				const FString Code = EOS_EResult_ToString(Data->ResultCode);
+				UE_LOGFMT(LogMetaHumanAuth, Warning, "Logout failed - error code: {ResultCode}", *Code);
+			}
+
+			// Complete on failure too, callers track an in-progress auth operation until this fires.
+			// Whether the user is still logged in can be checked with GetLoggedInAccountId.
+			CallbackContext->OnLogoutCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+		}
+	}
+
+	void EOS_CALL ConnectLogoutCompletedCallbackFn(const EOS_Connect_LogoutCallbackInfo* Data)
+	{
+		if (Data->ResultCode != EOS_EResult::EOS_Success)
+		{
+			const FString Code = EOS_EResult_ToString(Data->ResultCode);
+			UE_LOGFMT(LogMetaHumanAuth, Display, "Connect logout failed - error code: {ResultCode}", *Code);
 		}
 	}
 
 	void EOS_CALL DeletePersistentAuthCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo*)
 	{
 		/* NOP but we need the callback for the EOS function to succeed */
+	}
+
+	void EOS_CALL ConnectAuthExpirationCallbackFn(const EOS_Connect_AuthExpirationCallbackInfo*)
+	{
+		// Intentionally not refreshed: the Connect login only ensures a ProductUserID exists on the EOS back end,
+		// MetaHuman service requests authenticate with the Epic account (Auth) token, which EOS refreshes itself
+		UE_LOGFMT(LogMetaHumanAuth, Display, "Connect authentication is about to expire, it is not used by MetaHuman services so it is not refreshed");
+	}
+
+	void FClientState::RegisterConnectAuthExpiration(EOS_HConnect ConnectHandle)
+	{
+		if (ConnectAuthExpirationNotificationId == EOS_INVALID_NOTIFICATIONID && !bIsShutDown)
+		{
+			EOS_Connect_AddNotifyAuthExpirationOptions Options = {};
+			Options.ApiVersion = EOS_CONNECT_ADDNOTIFYAUTHEXPIRATION_API_LATEST;
+			ConnectAuthExpirationNotificationId = EOS_Connect_AddNotifyAuthExpiration(ConnectHandle, &Options, this, ConnectAuthExpirationCallbackFn);
+		}
+	}
+
+	void FClientState::UnregisterConnectAuthExpiration()
+	{
+		if (ConnectAuthExpirationNotificationId != EOS_INVALID_NOTIFICATIONID && PlatformHandle.IsValid())
+		{
+			EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*PlatformHandle);
+			EOS_Connect_RemoveNotifyAuthExpiration(ConnectHandle, ConnectAuthExpirationNotificationId);
+		}
+		ConnectAuthExpirationNotificationId = EOS_INVALID_NOTIFICATIONID;
+	}
+
+	void FClientState::SetProductUserId(EOS_ProductUserId InProductUserId)
+	{
+		FScopeLock Lock(&StateLock);
+		ProductUserId = InProductUserId;
+	}
+
+	void FClientState::Shutdown()
+	{
+		{
+			FScopeLock Lock(&StateLock);
+			// A login still in flight must not start a Connect session or register notifications on a client that is being released
+			bIsShutDown = true;
+		}
+		UnregisterConnectAuthExpiration();
+	}
+
+	bool FClientState::TryConnectLogin(FCallbackContext* CallbackContext)
+	{
+		FString UserAuthToken;
+		{
+			FScopeLock Lock(&StateLock);
+			if (EpicAccountId == nullptr || bIsShutDown)
+			{
+				return false;
+			}
+
+			EOS_Auth_Token* UserAuthTokenPtr = nullptr;
+			EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
+			CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
+			if (EOS_Auth_CopyUserAuthToken(AuthHandle, &CopyTokenOptions, EpicAccountId, &UserAuthTokenPtr) != EOS_EResult::EOS_Success)
+			{
+				return false;
+			}
+
+			UserAuthToken = UserAuthTokenPtr->AccessToken;
+			EOS_Auth_Token_Release(UserAuthTokenPtr);
+		}
+
+		const auto Utf8UserAuthToken = StringCast<UTF8CHAR>(*UserAuthToken);
+
+		EOS_Connect_Credentials Credentials = {};
+		Credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
+		Credentials.Token = reinterpret_cast<const char*>(Utf8UserAuthToken.Get());
+		Credentials.Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
+		EOS_Connect_LoginOptions LoginOptions = {};
+		LoginOptions.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
+		LoginOptions.Credentials = &Credentials;
+		LoginOptions.UserLoginInfo = nullptr;
+
+		EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*PlatformHandle);
+		// Must be registered before the login completes, EOS warns on a successful Connect login without it
+		RegisterConnectAuthExpiration(ConnectHandle);
+		EOS_Connect_Login(ConnectHandle, &LoginOptions, CallbackContext, ConnectLoginCallbackFn);
+		return true;
 	}
 
 	static TAutoConsoleVariable<FString> CVarMhCloudUserEmail(
@@ -344,6 +454,7 @@ namespace UE::MetaHuman::Authentication
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_Password;
 			Credentials.Id = reinterpret_cast<const char*>(Utf8UserEmail.Get());
 			Credentials.Token = reinterpret_cast<const char*>(Utf8Password.Get());
+			CallbackContext->bDeletePersistentAuthOnLogout = false;
 		}
 		else if (!ExchangeCode.IsEmpty())
 		{
@@ -351,10 +462,12 @@ namespace UE::MetaHuman::Authentication
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_ExchangeCode;
 			Credentials.Id = nullptr;
 			Credentials.Token = reinterpret_cast<const char*>(Utf8ExchangeCode.Get());
+			CallbackContext->bDeletePersistentAuthOnLogout = false;
 		}
 		else
 		{
 			Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_PersistentAuth;
+			CallbackContext->bDeletePersistentAuthOnLogout = true;
 		}
 
 		EOS_Auth_LoginOptions LoginOptions = { 0 };
@@ -378,6 +491,7 @@ namespace UE::MetaHuman::Authentication
 		Credentials.ApiVersion = EOS_AUTH_CREDENTIALS_API_LATEST;
 
 		Credentials.Type = EOS_ELoginCredentialType::EOS_LCT_AccountPortal;
+		CallbackContext->bDeletePersistentAuthOnLogout = true;
 
 		EOS_Auth_LoginOptions LoginOptions = { 0 };
 		LoginOptions.ApiVersion = EOS_AUTH_LOGIN_API_LATEST;
@@ -477,6 +591,25 @@ namespace UE::MetaHuman::Authentication
 	{
 		if (PlatformHandle.IsValid() && EpicAccountId != nullptr)
 		{
+			UnregisterConnectAuthExpiration();
+
+			EOS_ProductUserId ProductUserIdToLogout = nullptr;
+			{
+				FScopeLock Lock(&StateLock);
+				ProductUserIdToLogout = ProductUserId;
+				ProductUserId = nullptr;
+			}
+
+			if (ProductUserIdToLogout != nullptr)
+			{
+				EOS_Connect_LogoutOptions ConnectLogoutOptions = {};
+				ConnectLogoutOptions.ApiVersion = EOS_CONNECT_LOGOUT_API_LATEST;
+				ConnectLogoutOptions.LocalUserId = ProductUserIdToLogout;
+
+				EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*PlatformHandle);
+				EOS_Connect_Logout(ConnectHandle, &ConnectLogoutOptions, this, ConnectLogoutCompletedCallbackFn);
+			}
+
 			// If we've just logged in with Persistent Auth
 			EOS_Auth_LogoutOptions LogoutOptions = {};
 			LogoutOptions.ApiVersion = EOS_AUTH_LOGOUT_API_LATEST;
@@ -488,9 +621,17 @@ namespace UE::MetaHuman::Authentication
 			EOS_Auth_Logout(AuthHandle, &LogoutOptions, CallbackContext, LogoutCompletedCallbackFn);
 
 			// And if we've also logged in with account portal (we need both to properly clean things up)
-			EOS_Auth_DeletePersistentAuthOptions LogoutPersistentOptions = {};
-			LogoutPersistentOptions.ApiVersion = EOS_AUTH_DELETEPERSISTENTAUTH_API_LATEST;
-			EOS_Auth_DeletePersistentAuth(AuthHandle, &LogoutPersistentOptions, this, DeletePersistentAuthCompletedCallbackFn);
+			if (bDeletePersistentAuthOnLogout)
+			{
+				EOS_Auth_DeletePersistentAuthOptions LogoutPersistentOptions = {};
+				LogoutPersistentOptions.ApiVersion = EOS_AUTH_DELETEPERSISTENTAUTH_API_LATEST;
+				EOS_Auth_DeletePersistentAuth(AuthHandle, &LogoutPersistentOptions, this, DeletePersistentAuthCompletedCallbackFn);
+			}
+		}
+		else if (OuterClient.IsValid())
+		{
+			// Nothing to log out, complete right away so callers don't wait on a callback that never comes
+			InOnLogoutCompleteDelegate.ExecuteIfBound(OuterClient.ToSharedRef());
 		}
 	}
 
@@ -605,5 +746,10 @@ namespace UE::MetaHuman::Authentication
 	{
 		check(ClientState->PlatformHandle);
 		ClientState->PlatformHandle->Tick();
+	}
+
+	void FClient::Shutdown()
+	{
+		ClientState->Shutdown();
 	}
 }
