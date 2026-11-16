@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WidgetMVVMBindingUtils.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintView.h"
+#include "MVVMBlueprintViewBinding.h"
+#include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMPropertyPath.h"
 #include "MVVMEditorSubsystem.h"
 #include "WidgetBlueprint.h"
@@ -55,4 +58,32 @@ TMap<FGuid, FViewModelIdentity> FWidgetMVVMBindingUtils::BuildViewModelIdentitie
 	}
 
 	return IdentitiesById;
+}
+
+TArray<FMVVMBlueprintPropertyPath> FWidgetMVVMBindingUtils::CollectSourcePaths(const FMVVMBlueprintViewBinding& Binding, const UWidgetBlueprint* WidgetBlueprint)
+{
+	TArray<FMVVMBlueprintPropertyPath> SourcePaths;
+
+	const UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/true);
+	if (!ConversionFunction)
+	{
+		SourcePaths.Add(Binding.SourcePath);
+		return SourcePaths;
+	}
+
+	for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
+	{
+		// A split struct pin carries no value of its own; its inputs are the sub-pins that follow it.
+		// An orphaned pin keeps its saved path but is no longer an argument the conversion reads.
+		if (Pin.IsSplit() || !Pin.UsedPathAsValue() || Pin.GetStatus() == EMVVMBlueprintPinStatus::Orphaned)
+		{
+			continue;
+		}
+
+		if (Pin.GetPath().GetSource(WidgetBlueprint) == EMVVMBlueprintFieldPathSource::ViewModel)
+		{
+			SourcePaths.Add(Pin.GetPath());
+		}
+	}
+	return SourcePaths;
 }
