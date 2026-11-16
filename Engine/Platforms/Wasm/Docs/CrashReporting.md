@@ -91,7 +91,8 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
   expression, which the file and line name in the build's source, and without the message a fatal log or a `checkf` formats,
   which can hold anything the game printed), or a WebAssembly trap's kind, one of the browser engines' own trap texts
   (`trapKinds`: `RuntimeError: memory access out of bounds`). Any other message (an abort's or a script's text, a script's
-  own `RuntimeError`, the browser's other text) is sent empty.
+  own `RuntimeError`, the browser's other text) is sent empty. The reduced line then passes the page's line mask
+  ([PageContract.md](PageContract.md), Log masking): a source path in `[File:]` is kept, a token-like run in it is masked.
 - `CallStack` keeps only its frames: `at <function> (<file>:<line>:<column>)`, `at <file>:wasm-function[<n>]:0x<offset>` (V8)
   or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL reduced to its file name (no host, folders or
   query); a function name that is not an identifier path reads `<function>`. An exception's message lines are left out.
