@@ -1183,6 +1183,9 @@ namespace Vst
         // Whether non-imported native types need VNI or UHT generated code.
         bool _bEnableVNI = true;
 
+        // When non empty, specifies the VersePaths the root module is scoped to.
+        LArray<CUTF8String> _RootModuleScopes;
+
         VERSECOMPILER_API TNodeRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 

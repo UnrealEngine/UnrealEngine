@@ -56,6 +56,9 @@ struct FVersePackageContainerSettings
 
 	UPROPERTY()
 	bool bEnableVNI = true; // If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be used
+
+	UPROPERTY()
+	TArray<FString> VerseRootModuleScopes; // If non-empty, specifies the Verse paths that the root module is scoped to.
 };
 
 USTRUCT()

@@ -128,6 +128,7 @@ public:
         TArray<CUTF8String>    _AdditionalScopedAccessPaths; // Extra Verse paths granted access by the default scoped{} of asset-reflected modules
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
         bool                   _bEnableVNI = true;    // If true, then non-imported native types will need VNI code generation.  Otherwise, those types will use UHT code genration
+        TArray<CUTF8String>    _RootModuleScopes;     // If non-empty, Verse paths (each naming a module) that the root module is scoped to instead of being public
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
         {
@@ -192,6 +193,14 @@ public:
             }
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
             Generator->Update(&_bEnableVNI, sizeof(_bEnableVNI), "SSettings::_bEnableVNI");
+
+            const int32_t NumRootModuleScopes = _RootModuleScopes.Num();
+            Generator->Update(&NumRootModuleScopes, sizeof(NumRootModuleScopes), "SSettings::_RootModuleScopes.Num()");
+            for (const uLang::CUTF8String& RootModuleScope : _RootModuleScopes)
+            {
+				// Hashing the null-terminator to make sure we can differenciate ["/foo", "/bar"] from ["/foo/bar"]
+                Generator->Update(RootModuleScope.AsCString(), RootModuleScope.ByteLen() + 1, "SSettings::_RootModuleScopes[]");
+            }
         }
     };
 
