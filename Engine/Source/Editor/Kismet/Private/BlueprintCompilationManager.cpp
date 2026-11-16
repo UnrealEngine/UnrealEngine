@@ -3794,14 +3794,20 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		}
 	}
 
+	TArray<UObject*> ValidReferencers;
+	ValidReferencers.Reserve(ArchetypeReferencers.Num());
 	for(UObject* ArchetypeReferencer : ArchetypeReferencers)
 	{
 		// Do not bother trying to replace references in referencers that are not valid
 		if (IsValid(ArchetypeReferencer))
 		{
-			FArchiveReplaceObjectRef<UObject> ReplaceInCDOAr(ArchetypeReferencer, OldArchetypeToNewArchetype);
+			ValidReferencers.Add(ArchetypeReferencer);
 		}
 	}
+
+	// One archive for all referencers, so a nested referencer is not serialized again for each of its outers
+	FArchiveReplaceObjectRef<UObject> ReplaceInReferencersAr(nullptr, OldArchetypeToNewArchetype, EArchiveReplaceObjectFlags::DelayStart);
+	ReplaceInReferencersAr.SerializeSearchObjects(ValidReferencers);
 }
 
 /*

@@ -295,18 +295,24 @@ struct FReplaceReferenceHelper
 			FScopedSlowTask SlowTask(static_cast<float>(Targets.Num()), NSLOCTEXT("Kismet", "PerformingReplaceReferences", "Performing replace references..."));
 			SlowTask.MakeDialogDelayed(1.0f);
 
+			TArray<UObject*> TargetsToUpdate;
+			TargetsToUpdate.Reserve(Targets.Num());
 			for (UObject* Obj : Targets)
 			{
-				SlowTask.EnterProgressFrame(1);
-
 				// Make sure we don't update properties in old objects, as they
 				// may take ownership of objects referenced in new objects (e.g.
 				// delete components owned by new actors)
 				if (!ObjectsToReplace.Contains(Obj))
 				{
-					FReferenceReplace ReplaceAr(Obj, OldToNewInstanceMap, ReinstancedObjectsWeakReferenceMap);
+					TargetsToUpdate.Add(Obj);
 				}
 			}
+
+			SlowTask.EnterProgressFrame(static_cast<float>(Targets.Num()));
+
+			// One archive for all targets, so a nested target is not serialized again for each of its outers
+			FReferenceReplace ReplaceAr(nullptr, OldToNewInstanceMap, ReinstancedObjectsWeakReferenceMap, EArchiveReplaceObjectFlags::DelayStart);
+			ReplaceAr.SerializeSearchObjects(TargetsToUpdate);
 		}
 	
 		// Restore the old UActorChannel::Actor values (undoing what the replace references archiver did above to them)

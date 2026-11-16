@@ -65,6 +65,11 @@ public:
 						this->ReplacedReferences.FindOrAdd(OldOwnerStruct).AddUnique(this->GetSerializedProperty());
 					}
 					this->Count++;
+
+					// A later search object skips this referencer, so the owner of the new property is followed now.
+					// The new property can be inherited, so its owner is not always NewOwnerStruct
+					UStruct* ReplaceWithFieldOwner = ReplaceWithField ? ReplaceWithField->GetOwner<UStruct>() : nullptr;
+					this->QueueReplacement(ReplaceWithFieldOwner);
 				}
 				// A->IsIn(A) returns false, but we don't want to NULL that reference out, so extra check here.
 				else if (OldOwnerStruct == this->SearchObject || OldOwnerStruct->IsIn(this->SearchObject))

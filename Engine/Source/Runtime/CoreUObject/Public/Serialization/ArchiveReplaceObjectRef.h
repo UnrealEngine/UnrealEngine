@@ -3,8 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Algo/Sort.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 
@@ -97,6 +99,22 @@ protected:
 	*/
 	COREUOBJECT_API virtual void SerializeObject(UObject* ObjectToSerialize);
 
+	/**
+	* Queues an object that replaced a reference for serialization when replacements are serialized and it is inside the search object
+	*/
+	void QueueReplacement(UObject* Replacement)
+	{
+		if (bSerializeReplacements && Replacement != nullptr && (Replacement == SearchObject || Replacement->IsIn(SearchObject)))
+		{
+			bool bAlreadyAdded = false;
+			SerializedObjects.Add(Replacement, &bAlreadyAdded);
+			if (!bAlreadyAdded)
+			{
+				PendingSerializationObjects.Add(Replacement);
+			}
+		}
+	}
+
 	/** Initial object to start the reference search from */
 	UObject* SearchObject = nullptr;
 
@@ -131,6 +149,9 @@ protected:
 	* should be set to null
 	*/
 	bool bNullPrivateReferences = false;
+
+	/** Whether an object that replaced a reference is serialized too when it is inside the search object */
+	bool bSerializeReplacements = false;
 
 	/**
 	* Whether unresolved references to objects in other packages can be ignored when searching
@@ -229,6 +250,76 @@ public:
 	}
 
 	/**
+	 * Replaces references in several search objects with one traversal, starting from a clean traversal state.
+	 * An object inside more than one search object is serialized once, except that a package search object shares nothing with the others.
+	 * Unlike SerializeSearchObject, an object that replaced a reference is serialized too when it is inside the search object.
+	 * Not supported with NullPrivateRefs, where the result depends on the search object, with TrackReplacedReferences,
+	 * or with a replacement that is itself replaced, which is then left in place.
+	 * The result is that of a new archive for each search object, repeated until no more references are replaced.
+	 */
+	void SerializeSearchObjects(TConstArrayView<UObject*> InSearchObjects)
+	{
+		checkf(!bNullPrivateReferences && !bTrackReplacedReferences, TEXT("SerializeSearchObjects does not support NullPrivateRefs or TrackReplacedReferences"));
+
+		if (ReplacementMap.Num() == 0)
+		{
+			return;
+		}
+
+#if DO_ENSURE
+		bool bReplacesReplacement = false;
+		for (const TPair<T*, T*>& Replacement : ReplacementMap)
+		{
+			bReplacesReplacement |= Replacement.Value != Replacement.Key && ReplacementMap.Contains(Replacement.Value);
+		}
+		ensureMsgf(!bReplacesReplacement, TEXT("SerializeSearchObjects does not support a replacement that is itself replaced"));
+#endif
+
+		// Outers first: an object skipped as already serialized was then serialized under an outer of the current search object
+		const int32 PackageDepth = MAX_int32;
+		TArray<TPair<int32, UObject*>> SortedSearchObjects;
+		SortedSearchObjects.Reserve(InSearchObjects.Num());
+		for (UObject* Object : InSearchObjects)
+		{
+			if (Object != nullptr)
+			{
+				int32 OuterDepth = PackageDepth;
+				if (!Object->IsA<UPackage>())
+				{
+					OuterDepth = 0;
+					for (UObject* Outer = Object->GetOuter(); Outer != nullptr; Outer = Outer->GetOuter())
+					{
+						++OuterDepth;
+					}
+				}
+				SortedSearchObjects.Emplace(OuterDepth, Object);
+			}
+		}
+		Algo::SortBy(SortedSearchObjects, [](const TPair<int32, UObject*>& Entry) { return Entry.Key; });
+
+		UObject* const OriginalSearchObject = SearchObject;
+		TGuardValue<bool> SerializeReplacementsGuard(bSerializeReplacements, true);
+		SerializedObjects.Reset();
+
+		for (const TPair<int32, UObject*>& Entry : SortedSearchObjects)
+		{
+			if (Entry.Key == PackageDepth)
+			{
+				// A package contains objects by package instead of by outer, so it goes last and shares no serialized objects
+				SerializedObjects.Reset();
+			}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			// Cells have no outer, so every search object serializes the cells it reaches
+			SerializedCells.Reset();
+#endif
+			SearchObject = Entry.Value;
+			SerializeSearchObject();
+		}
+
+		SearchObject = OriginalSearchObject;
+	}
+
+	/**
 	 * Serializes the reference to the object
 	 */
 	virtual FArchive& operator<<( UObject*& Obj ) override
@@ -244,6 +335,9 @@ public:
 					ReplacedReferences.FindOrAdd(SerializingObject).AddUnique(GetSerializedProperty());
 				}
 				Count++;
+
+				// A later search object skips this referencer, so the replacement is followed now
+				QueueReplacement(Obj);
 			}
 			// A->IsIn(A) returns false, but we don't want to NULL that reference out, so extra check here.
 			else if ( Obj == SearchObject || Obj->IsIn(SearchObject) )
