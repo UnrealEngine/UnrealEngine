@@ -268,6 +268,12 @@ service:
   ##
   # loadBalancerIP:
 
+## Cluster-only access to the API internal listener, including native DataStore operations.
+## Disable when workers use an explicit endpoint provided by another installation.
+internalService:
+  enabled: true
+  port: 8080
+
 extraService:
   enabled: false
 
@@ -545,6 +551,12 @@ worker:
 
   config:
     DataStore:
+      ## Remote execution is used only when DataStore.Enabled is true.
+      ## Set RemoteTables: [] to keep all tables local, or select a subset.
+      ## Remote Ref requires RefMergeWritesEnabled on both worker and owning API.
+      RemoteTables: [Ref, Blob, Cid]
+      ## Rendered using the release's internal Service; override with a base HTTP(S) URL.
+      RemoteEndpoint: 'http://{{ include "jupiter.internalServiceName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.internalService.port }}/'
       BlockPartitions:
         PayloadPaging:
           RootDir: /data/block-page-cache

@@ -115,7 +115,7 @@ public class DataStoreBlockMaintenanceTests
 		await using Fixture fixture = new();
 		async Task SeedAsync<T>(TableType type, T record) where T : struct, IDataStoreTableObject<T>
 		{
-			DataStoreTable<T> table = fixture.Tables.GetTableByType<T>();
+			DataStoreTable<T> table = fixture.Tables.GetLocalTableByType<T>();
 			DataStoreTablePartition<T> partition = await fixture.PartitionAsync(table, type.ToString());
 			ReplayLog log = fixture.Log(type.ToString());
 			await log.DropPartitionAsync(default);
@@ -427,7 +427,7 @@ public class DataStoreBlockMaintenanceTests
 		};
 		public BlockMaintenanceBudget Budget { get; } = new();
 		public DataStoreTableService Tables { get; }
-		public DataStoreTable<DataStoreBlobRecord> Table => Tables.GetTableByType<DataStoreBlobRecord>();
+		public DataStoreTable<DataStoreBlobRecord> Table => Tables.GetLocalTableByType<DataStoreBlobRecord>();
 		public DataStoreRebuildService Scheduler { get; }
 		public Fixture()
 		{

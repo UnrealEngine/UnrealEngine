@@ -18,7 +18,7 @@ namespace Jupiter.Implementation.Blob
 		private readonly INamespacePolicyResolver _policyResolver;
 		private readonly Tracer _tracer;
 		private readonly IOptionsMonitor<JupiterSettings> _jupiterSettings;
-		private readonly DataStoreTable<DataStoreBlobRecord> _blobTable;
+		private readonly IDataStoreTable<DataStoreBlobRecord> _blobTable;
 
 		public DataStoreBlobIndex(IDataStoreTableService tableService, INamespacePolicyResolver policyResolver, Tracer tracer, IOptionsMonitor<JupiterSettings> jupiterSettings)
 		{
@@ -33,9 +33,11 @@ namespace Jupiter.Implementation.Blob
 			await _blobTable.InsertAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), new DataStoreBlobRecord(ContentId.FromBlobIdentifier(id), rawSize, rawSize), true, cancellationToken);
 		}
 
-		private KeyspaceId GetKeyspace(NamespaceId ns)
+		private KeyspaceId GetKeyspace(NamespaceId ns) => GetKeyspace(ns, _policyResolver);
+
+		internal static KeyspaceId GetKeyspace(NamespaceId ns, INamespacePolicyResolver policyResolver)
 		{
-			string storagePool = _policyResolver.GetPoliciesForNs(ns).StoragePool;
+			string storagePool = policyResolver.GetPoliciesForNs(ns).StoragePool;
 			if (string.IsNullOrEmpty(storagePool))
 			{
 				storagePool = NamespacePolicy.DefaultStoragePoolName;
@@ -62,8 +64,8 @@ namespace Jupiter.Implementation.Blob
 		public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
 		{
 			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.blob_exists");
-			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), consistentRead: true, cancellationToken: cancellationToken);
-			return value != null;
+			DataStoreRecordView value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), consistentRead: true, cancellationToken: cancellationToken);
+			return value.Found;
 		}
 
 		public IAsyncEnumerable<(NamespaceId, BlobId)> GetAllBlobsAsync(CancellationToken cancellationToken = default)

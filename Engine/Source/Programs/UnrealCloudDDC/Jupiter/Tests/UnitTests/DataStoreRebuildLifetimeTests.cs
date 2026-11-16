@@ -31,7 +31,7 @@ namespace Jupiter.Tests.Unit
 		public async Task StoppingOneServiceRemovesItsGaugesAndLeavesTheOtherReportingAsync()
 		{
 			Mock<IDataStoreTableService> table = new Mock<IDataStoreTableService>();
-			table.Setup(t => t.GetTableTypes()).Returns(new[] { TableType.Ref });
+			table.Setup(t => t.GetLocalTableTypes()).Returns(new[] { TableType.Ref });
 			table.Setup(t => t.GetPendingRebuilds()).Returns(new[] { new PendingRebuild(TableType.Ref, new KeyspaceId("test"), "bucket", 7, DateTime.UtcNow.AddMinutes(-2)) });
 			using ServiceProvider provider = new ServiceCollection().AddSingleton(table.Object).BuildServiceProvider();
 			using MeterListener listener = new MeterListener();

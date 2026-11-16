@@ -428,7 +428,7 @@ public class DataStoreAdmissionTests : FunctionalTestBase
 		return host;
 	}
 
-	private static DataStoreTable<DataStoreRefRecord> Table(IHost host) => host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>();
+	private static DataStoreTable<DataStoreRefRecord> Table(IHost host) => host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>();
 
 	private static async Task WarmPartitionAsync(IHost host) =>
 		Assert.IsNull(await Table(host).FindAsync(Keyspace, s_bucket.ToString(), DataStoreRefRecord.GetPartitionKey(s_first)));

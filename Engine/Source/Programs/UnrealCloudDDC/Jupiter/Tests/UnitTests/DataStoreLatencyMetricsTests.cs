@@ -92,7 +92,7 @@ namespace Jupiter.Tests.Unit
 			using Fixture fixture = new();
 			fixture.Log.Append = _ => Task.FromException(new InvalidOperationException("append failed"));
 			bool callbackRan = false;
-			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition((_, _, _) =>
+			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition((_, _, _, _) =>
 			{
 				callbackRan = true;
 				return Task.CompletedTask;
@@ -303,10 +303,11 @@ namespace Jupiter.Tests.Unit
 				services.AddSingleton(settings.Object);
 				services.AddSingleton(logs.Object);
 				services.AddSingleton(Resolver.Object);
+				services.AddSingleton(Mock.Of<INamespacePolicyResolver>(r => r.GetPoliciesForNs(It.IsAny<NamespaceId>()) == new NamespacePolicy()));
 				services.AddSingleton(TracerProvider.Default.GetTracer("latency-tests"));
 				Provider = services.BuildServiceProvider();
 			}
-			public DataStoreTablePartition<DataStoreBlobRecord> CreatePartition(Func<KeyspaceId, string, DataStoreBlobRecord, Task>? callback = null) => new(Provider, new KeyspaceId("latency-tests"), TableType.Blob, "00", compactPartitions: false, callback);
+			public DataStoreTablePartition<DataStoreBlobRecord> CreatePartition(Func<KeyspaceId, string, DataStoreBlobRecord, CancellationToken, Task>? callback = null) => new(Provider, new KeyspaceId("latency-tests"), TableType.Blob, "00", compactPartitions: false, callback);
 			public void Dispose() => Provider.Dispose();
 		}
 

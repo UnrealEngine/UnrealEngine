@@ -6,6 +6,7 @@ using System.Diagnostics.Metrics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
@@ -57,7 +58,7 @@ namespace Jupiter
 
 		protected override void OnAddService(IServiceCollection services)
 		{
-			services.AddHttpClient(Options.DefaultName, (provider, client) =>
+			static void ConfigureHttpClient(IServiceProvider provider, HttpClient client)
 			{
 				static string GetPlatformName()
 				{
@@ -83,7 +84,9 @@ namespace Jupiter
 				string? version = versionFile?.VersionString ?? "unknown";
 				string platformName = GetPlatformName();
 				client.DefaultRequestHeaders.TryAddWithoutValidation("UserAgent", $"UnrealEngine/{engineVersion} ({platformName}) Jupiter/{version}");
-			});
+			}
+
+			services.AddHttpClient(Options.DefaultName, ConfigureHttpClient);
 
 			services.AddOptions<UnrealCloudDDCSettings>().Bind(Configuration.GetSection("UnrealCloudDDC")).ValidateDataAnnotations();
 			services.AddOptions<MongoSettings>().Bind(Configuration.GetSection("Mongo")).ValidateDataAnnotations();
@@ -124,14 +127,33 @@ namespace Jupiter
 			services.AddSingleton<GalileoRepairTelemetry>();
 			services.AddOptions<GalileoSettings>().Bind(Configuration.GetSection("Galileo")).ValidateDataAnnotations();
 
+			static bool UsesRemoteRefScans(DataStoreSettings dataStore, IOptionsMonitor<UnrealCloudDDCSettings> settings)
+				=> dataStore.Enabled && dataStore.RemoteTables.Contains(TableType.Ref) && settings.CurrentValue.ReferencesDbImplementation == UnrealCloudDDCSettings.ReferencesDbImplementations.DataStore;
+
 			services.AddOptions<DataStoreSettings>()
 				.Configure(o => Configuration.GetSection("DataStore").Bind(o))
 				.ValidateDataAnnotations()
+				.Validate<IOptionsMonitor<UnrealCloudDDCSettings>, IOptionsMonitor<GCSettings>>((o, settings, gc) =>
+					!UsesRemoteRefScans(o, settings) || !gc.CurrentValue.CleanOldRefRecords,
+					"GC.CleanOldRefRecords requires Ref scans unavailable with a remote DataStore-only Ref backend.")
+				.Validate<IOptionsMonitor<UnrealCloudDDCSettings>, IOptionsMonitor<GCSettings>>((o, settings, gc) =>
+					!UsesRemoteRefScans(o, settings) || !gc.CurrentValue.BlobCleanupServiceEnabled || !gc.CurrentValue.CleanOldBlobs,
+					"GC.BlobCleanupServiceEnabled with GC.CleanOldBlobs requires Ref namespace scans unavailable with a remote DataStore-only Ref backend.")
+				.Validate<IOptionsMonitor<UnrealCloudDDCSettings>, IOptionsMonitor<ConsistencyCheckSettings>>((o, settings, checks) =>
+					!UsesRemoteRefScans(o, settings) || !checks.CurrentValue.EnableRefStoreChecks,
+					"ConsistencyCheck.EnableRefStoreChecks requires Ref scans unavailable with a remote DataStore-only Ref backend.")
+				.Validate<IOptionsMonitor<UnrealCloudDDCSettings>, IOptionsMonitor<ConsistencyCheckSettings>>((o, settings, checks) =>
+					!UsesRemoteRefScans(o, settings) || !checks.CurrentValue.EnableBlobStoreChecks,
+					"ConsistencyCheck.EnableBlobStoreChecks requires Ref namespace scans unavailable with a remote DataStore-only Ref backend.")
+				.Validate<IOptionsMonitor<UnrealCloudDDCSettings>, IOptionsMonitor<MetricsServiceSettings>>((o, settings, metrics) =>
+					!UsesRemoteRefScans(o, settings) || !metrics.CurrentValue.Enabled,
+					"Metrics.Enabled requires Ref namespace and bucket scans unavailable with a remote DataStore-only Ref backend.")
 				.Validate(o => !o.DiskBackedRebuild.Enabled || o.DiskBackedRebuild.HasValidLimits(),
 					"Disk-backed rebuilds require positive spool limits with MaxConcurrentSpoolBytes at least MaxSpoolBytes.")
 				.Validate(o => !o.BlockPartitions.Enabled || o.BlockPartitions.HasValidLimits(), "Block partitions require finite positive pending limits, maintenance concurrency, and at least 16 MiB maintenance headroom.")
 				.Validate(o => !o.BlockPartitions.PayloadPaging.Enabled || (o.BlockPartitions.Enabled && o.CompactPartitionsEnabled && o.DiskBackedRebuild.HasValidLimits()), "Ref payload paging requires Block, Compact selection and valid disk replay limits.")
-				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.");
+				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.")
+				.ValidateOnStart();
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
 			services.AddSingleton<AWSCredentials>(provider =>
@@ -152,6 +174,7 @@ namespace Jupiter
 
 			services.AddSingleton<DataStoreSpeculativeHydrationService>();
 			services.AddSingleton<IDataStoreTableService, DataStoreTableService>();
+			services.AddHttpClient("DataStore", ConfigureHttpClient).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 			services.AddSingleton<DataStoreMergeImporter>();
 			services.AddSingleton<ReplicatorStateStore>();
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();

@@ -61,6 +61,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 {
 	private readonly DataStoreSweep _flushSweep = new("datastore.flush.sweep");
 	private readonly IServiceProvider _provider;
+	// Table construction resolves this log service; defer the reverse lookup until an operation runs.
+	private IDataStoreTableService Tables => _provider.GetRequiredService<IDataStoreTableService>();
 	private readonly IDataStoreObjectStore _objectStore;
 	private readonly ICloudEventSource _cloudEventSource;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
@@ -115,6 +117,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	{
 		try
 		{
+			if (!Tables.IsLocal(message.Type))
+			{
+				return;
+			}
 			IDataStoreTableLog log = GetLogFor(message.KeyspaceId, message.Type, message.Prefix);
 			await log.DownloadLogSegmentAsync(message.SegmentId, CancellationToken.None);
 			try
@@ -135,6 +141,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix)
 	{
+		Tables.RequireLocal(type);
 		if (string.IsNullOrEmpty(keyspaceId.ToString()))
 		{
 			throw new ArgumentException("Keyspace was null or empty, default keyspace should needs to have been changed to \"default\" before calling this.", nameof(keyspaceId));
@@ -190,9 +197,8 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	{
 		// Loop across all types
 		// Download any segment that might be missing
-		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
-		//await Parallel.ForEachAsync(tableService.GetTableTypes(), cancellationToken, async (type, token) =>
-		foreach (TableType type in tableService.GetTableTypes())
+		IDataStoreTableService tableService = Tables;
+		foreach (TableType type in tableService.GetLocalTableTypes())
 		{
 			CancellationToken token = cancellationToken;
 			_logger.LogInformation("Reconciling table type \"{TableType}\"", type);
@@ -345,7 +351,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	/// </summary>
 	private void WarnOnUnsafeDehydrationThresholds()
 	{
-		if (!_settings.CurrentValue.DehydrationEnabled)
+		if (!_settings.CurrentValue.DehydrationEnabled || !Tables.IsLocal(TableType.Ref))
 		{
 			return;
 		}
@@ -410,7 +416,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	private async Task IncrementallyHydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken)
 	{
-		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
+		IDataStoreTableService tableService = Tables;
 		await tableService.IncrementallyHydratePrefixAsync(type, keyspace, prefix, segmentId, cancellationToken);
 	}
 

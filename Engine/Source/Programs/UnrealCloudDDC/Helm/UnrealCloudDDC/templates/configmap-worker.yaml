@@ -170,7 +170,7 @@ Galileo:
 
 {{- if $config.DataStore }}
 DataStore:
-{{ $config.DataStore | toYaml | nindent 2 }}
+{{- include "common.tplvalues.render" (dict "value" $config.DataStore "context" $) | nindent 2 }}
 {{- end }}
 
 {{- if $config.Redis }}

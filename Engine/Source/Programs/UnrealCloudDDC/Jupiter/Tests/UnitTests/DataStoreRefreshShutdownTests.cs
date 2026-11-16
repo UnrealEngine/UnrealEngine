@@ -63,6 +63,7 @@ namespace Jupiter.Tests.Unit
 				services.AddSingleton(TracerProvider.Default.GetTracer("refresh-shutdown-tests"));
 				services.AddSingleton<DataStoreRefreshService>();
 				services.AddSingleton<DataStoreTableLogService>();
+				services.AddSingleton(Mock.Of<IDataStoreTableService>());
 				await using ServiceProvider provider = services.BuildServiceProvider();
 				DataStoreRefreshService refreshes = provider.GetRequiredService<DataStoreRefreshService>();
 				DataStoreTableLogService logs = provider.GetRequiredService<DataStoreTableLogService>();

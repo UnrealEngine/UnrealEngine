@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -13,6 +13,7 @@ using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
@@ -50,10 +51,17 @@ public enum PartitionMaintenanceOutcome
 
 public interface IDataStoreTableService
 {
-	/// <summary>
-	/// Returns a table instance given its type that derived from IDataStoreTableObject 
-	/// </summary>
-	DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>;
+	/// <summary>Returns the record operations for the registered type.</summary>
+	IDataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>;
+
+	/// <summary>Returns a local engine for receipt reads, scans, bulk deletion and lifecycle work.</summary>
+	DataStoreTable<T> GetLocalTableByType<T>() where T : struct, IDataStoreTableObject<T>;
+
+	/// <summary>Whether this process owns the registered table engine and lifecycle.</summary>
+	bool IsLocal(TableType type);
+
+	/// <summary>Rejects local engine or log access for unknown or remotely owned tables.</summary>
+	void RequireLocal(TableType type);
 
 	/// <summary>Whether the registered record type supports merge imports.</summary>
 	bool SupportsMerging(TableType type);
@@ -64,7 +72,10 @@ public interface IDataStoreTableService
 	/// <summary>
 	/// Returns all known table types
 	/// </summary>
-	IEnumerable<TableType> GetTableTypes();
+	IEnumerable<TableType> GetKnownTableTypes();
+
+	/// <summary>Table types whose engines and lifecycle are owned by this process.</summary>
+	IEnumerable<TableType> GetLocalTableTypes();
 
 	/// <summary>
 	/// Runs garbage collection on table logs, this deletes old log segments that are no longer valid and records that the
@@ -117,12 +128,14 @@ public class DataStoreTableService : IDataStoreTableService
 	private readonly IServiceProvider _provider;
 	private readonly Tracer _tracer;
 	private readonly ILogger<DataStoreTableService> _logger;
-	private readonly ConcurrentDictionary<TableType, IDataStoreMergeTable> _tables = new ConcurrentDictionary<TableType, IDataStoreMergeTable>();
-	private readonly ConcurrentDictionary<string, TableType> _typeToName = new ConcurrentDictionary<string, TableType>();
+	private readonly Dictionary<TableType, TableRegistration> _tables = new Dictionary<TableType, TableRegistration>();
+	private readonly Dictionary<Type, TableType> _typeToName = new Dictionary<Type, TableType>();
 
-	private readonly DataStoreTable<DataStoreBlobRecord> _blobTable;
 	private IReferenceResolver? _referenceResolver = null;
 	private IBlobService? _blobService = null;
+
+	private sealed record TableRegistration(object Table, bool IsLocal, DataStoreMergeCapabilities MergeCapabilities,
+		Func<KeyspaceId, string, DataStorePartitionKey, byte[], CancellationToken, Task<bool>> Merge);
 
 	public DataStoreTableService(IServiceProvider provider)
 	{
@@ -130,14 +143,50 @@ public class DataStoreTableService : IDataStoreTableService
 		_tracer = provider.GetRequiredService<Tracer>();
 		_logger = provider.GetRequiredService<ILogger<DataStoreTableService>>();
 
-		// define the schema
-		_blobTable = AddTableOfType<DataStoreBlobRecord>(TableType.Blob);
+		DataStoreSettings settings = provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue;
+		HashSet<TableType> remoteTables = settings.Enabled ? new HashSet<TableType>(settings.RemoteTables) : new HashSet<TableType>();
+
+		AddTableOfType<DataStoreBlobRecord>(TableType.Blob);
 		AddTableOfType<DataStoreCidRecord>(TableType.Cid);
-		AddTableOfType<DataStoreImportReceipt>(TableType.ImportReceipt);
-		AddTableOfType<DataStoreRefRecord>(TableType.Ref, OnRefWrittenAsync);
+		AddTableOfType<DataStoreImportReceipt>(TableType.ImportReceipt, mustBeLocal: true);
+		AddTableOfType<DataStoreRefRecord>(TableType.Ref, onRecordUpdated: OnRefWrittenAsync);
+		foreach (TableType type in remoteTables)
+		{
+			GetRegistration(type);
+		}
+
+		_logger.LogInformation("DataStore table execution: local [{LocalTables}], remote [{RemoteTables}], endpoint {RemoteEndpoint}. Ownership and endpoint changes require restart.",
+			string.Join(", ", GetLocalTableTypes()), string.Join(", ", remoteTables.Order()), remoteTables.Count == 0 ? null : settings.RemoteEndpoint!.AbsoluteUri);
+
+		void AddTableOfType<T>(TableType type, bool mustBeLocal = false, Func<KeyspaceId, string, T, CancellationToken, Task>? onRecordUpdated = null) where T : struct, IDataStoreTableObject<T>
+		{
+			bool isLocal = !remoteTables.Contains(type);
+			if (mustBeLocal && !isLocal)
+			{
+				throw new InvalidOperationException($"DataStore table {type} must execute locally.");
+			}
+
+			IDataStoreTable<T> table;
+			if (isLocal)
+			{
+				table = new DataStoreTable<T>(_provider, type, onRecordUpdated);
+			}
+			else
+			{
+				table = ActivatorUtilities.CreateInstance<RemoteDataStoreTable<T>>(_provider, type);
+			}
+
+			_tables.Add(type, new TableRegistration(table, isLocal, T.MergeCapabilities, (keyspace, prefix, key, payload, cancellationToken) =>
+			{
+				T.Deserialize(payload, out T record);
+				T.ValidateImport(record);
+				return table.MergeAsync(keyspace, prefix, key, T.WithStorageState(record, true), cancellationToken);
+			}));
+			_typeToName.Add(typeof(T), type);
+		}
 	}
 
-	private async Task OnRefWrittenAsync(KeyspaceId keyspace, string prefix, DataStoreRefRecord record)
+	private async Task OnRefWrittenAsync(KeyspaceId keyspace, string prefix, DataStoreRefRecord record, CancellationToken cancellationToken)
 	{
 		DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.process_dependencies")
 			.SetAttribute("type", TableType.Ref.ToString())
@@ -156,9 +205,9 @@ public class DataStoreTableService : IDataStoreTableService
 			if (record.Blob.Length == 0)
 			{
 				_blobService ??= _provider.GetRequiredService<IBlobService>();
-				await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash));
+				await using BlobContents blobContents = await _blobService.GetObjectAsync(ns, BlobId.FromIoHash(record.BlobHash), cancellationToken: cancellationToken);
 
-				byte[] b = await blobContents.Stream.ReadAllBytesAsync();
+				byte[] b = await blobContents.Stream.ReadAllBytesAsync(cancellationToken);
 				payloadBytes = b.Length;
 				cb = new CbObject(b);
 			}
@@ -170,13 +219,13 @@ public class DataStoreTableService : IDataStoreTableService
 			_referenceResolver ??= _provider.GetRequiredService<IReferenceResolver>();
 
 			ReferenceResolutionCollector collector = new();
-			await foreach (ReferenceResolutionItem item in _referenceResolver.ResolveReferencesAsync(ns, cb))
+			await foreach (ReferenceResolutionItem item in _referenceResolver.ResolveReferencesAsync(ns, cb, cancellationToken))
 			{
 				if (item.Kind == ReferenceResolutionKind.FoundBlob)
 				{
 					BlobId blobId = item.Blob;
 					referencedBlobCount++;
-					await _blobTable.EnsureRefreshAsync(keyspace, DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), CancellationToken.None, onRequestPath);
+					await GetTableByType<DataStoreBlobRecord>().EnsureRefreshAsync(DataStoreBlobIndex.GetKeyspace(ns, _provider.GetRequiredService<INamespacePolicyResolver>()), DataStoreBlobIndex.CalculatePrefix(blobId), DataStoreBlobRecord.GetPartitionKey(blobId), onRequestPath, cancellationToken);
 				}
 				else
 				{
@@ -185,6 +234,10 @@ public class DataStoreTableService : IDataStoreTableService
 			}
 			// Preserve the existing best-effort policy: only incomplete traversal is reported as partial.
 			outcome = collector.ToSummary().HasTraversalFailures ? "partial" : "success";
+		}
+		catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+		{
+			throw new RemoteServiceException("DataStore Ref dependency processing timed out.", exception);
 		}
 		finally
 		{
@@ -244,59 +297,46 @@ public class DataStoreTableService : IDataStoreTableService
 		}
 	}
 
-	private DataStoreTable<T> AddTableOfType<T>(TableType key, Func<KeyspaceId, string, T, Task>? onRecordUpdated = null) where T : struct, IDataStoreTableObject<T>
-	{
-		DataStoreTable<T> table = new DataStoreTable<T>(_provider, key, onRecordUpdated);
-		string typeName = typeof(T).Name;
-		if (!_tables.TryAdd(key, table))
-		{
-			throw new Exception($"Table with key {key} already added");
-		}
-
-		if (!_typeToName.TryAdd(typeName, key))
-		{
-			throw new Exception($"Table with type {typeName} already added");
-		}
-
-		return table;
-	}
-
 	private Task HydrateTableByTypeAsync<T>(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
 	{
-		DataStoreTable<T> table = GetTableByType<T>();
+		DataStoreTable<T> table = GetLocalTableByType<T>();
 		return table.HydratePrefixAsync(keyspace, prefix, cancellationToken);
 	}
 
 	private Task IncrementallyHydrateTableByTypeAsync<T>(KeyspaceId keyspace, string prefix, DataStoreSegmentId segmentId, CancellationToken cancellationToken) where T : struct, IDataStoreTableObject<T>
 	{
-		DataStoreTable<T> table = GetTableByType<T>();
+		DataStoreTable<T> table = GetLocalTableByType<T>();
 		return table.IncrementallyHydrateTableByTypeAsync(keyspace, prefix, segmentId, cancellationToken);
 	}
 
-	public DataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>
-	{
-		string typeName = typeof(T).Name;
-		if (_typeToName.TryGetValue(typeName, out TableType tableName))
-		{
-			if (_tables.TryGetValue(tableName, out IDataStoreMergeTable? o))
-			{
-				if (o is DataStoreTable<T> table)
-				{
-					return table;
-				}
-			
-				throw new InvalidCastException($"Table {tableName} not convertible to type {typeName}");
-			}
-		}
+	public IDataStoreTable<T> GetTableByType<T>() where T : struct, IDataStoreTableObject<T>
+		=> (IDataStoreTable<T>)_tables[_typeToName[typeof(T)]].Table;
 
-		throw new Exception($"Failed to find table of type {typeName}");
+	public DataStoreTable<T> GetLocalTableByType<T>() where T : struct, IDataStoreTableObject<T>
+	{
+		TableType type = _typeToName[typeof(T)];
+		RequireLocal(type);
+		return (DataStoreTable<T>)_tables[type].Table;
+	}
+
+	private TableRegistration GetRegistration(TableType type)
+		=> _tables.TryGetValue(type, out TableRegistration? table) ? table : throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown DataStore table.");
+
+	public bool IsLocal(TableType type) => _tables.TryGetValue(type, out TableRegistration? table) && table.IsLocal;
+
+	public void RequireLocal(TableType type)
+	{
+		if (!GetRegistration(type).IsLocal)
+		{
+			throw new NotSupportedException($"DataStore table {type} executes remotely; local table and log access is unavailable.");
+		}
 	}
 
 	public async Task RunGarbageCollectionAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
 		Task GcTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
 		{
-			DataStoreTable<T> table = GetTableByType<T>();
+			DataStoreTable<T> table = GetLocalTableByType<T>();
 			return table.RunGarbageCollectionAsync(k, p, ct);
 		}
 
@@ -323,7 +363,7 @@ public class DataStoreTableService : IDataStoreTableService
 	{
 		Task<bool> RebuildTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
 		{
-			DataStoreTable<T> table = GetTableByType<T>();
+			DataStoreTable<T> table = GetLocalTableByType<T>();
 			return table.RebuildPrefixIfPendingAsync(k, p, ct);
 		}
 
@@ -344,43 +384,67 @@ public class DataStoreTableService : IDataStoreTableService
 
 	public IEnumerable<PendingRebuild> GetPendingRebuilds()
 	{
-		foreach (PendingRebuild pending in GetTableByType<DataStoreRefRecord>().GetPendingRebuilds())
+		if (IsLocal(TableType.Ref))
 		{
-			yield return pending;
+			foreach (PendingRebuild pending in GetLocalTableByType<DataStoreRefRecord>().GetPendingRebuilds())
+			{
+				yield return pending;
+			}
 		}
 
-		foreach (PendingRebuild pending in GetTableByType<DataStoreBlobRecord>().GetPendingRebuilds())
+		if (IsLocal(TableType.Blob))
 		{
-			yield return pending;
+			foreach (PendingRebuild pending in GetLocalTableByType<DataStoreBlobRecord>().GetPendingRebuilds())
+			{
+				yield return pending;
+			}
 		}
 
-		foreach (PendingRebuild pending in GetTableByType<DataStoreCidRecord>().GetPendingRebuilds())
+		if (IsLocal(TableType.Cid))
 		{
-			yield return pending;
+			foreach (PendingRebuild pending in GetLocalTableByType<DataStoreCidRecord>().GetPendingRebuilds())
+			{
+				yield return pending;
+			}
 		}
-		foreach (PendingRebuild pending in GetTableByType<DataStoreImportReceipt>().GetPendingRebuilds())
+		if (IsLocal(TableType.ImportReceipt))
 		{
-			yield return pending;
+			foreach (PendingRebuild pending in GetLocalTableByType<DataStoreImportReceipt>().GetPendingRebuilds())
+			{
+				yield return pending;
+			}
 		}
 	}
 
 	public IEnumerable<PendingPartitionMaintenance> GetPendingMaintenance()
 	{
-		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreRefRecord>().GetPendingMaintenance())
+		if (IsLocal(TableType.Ref))
 		{
-			yield return pending;
+			foreach (PendingPartitionMaintenance pending in GetLocalTableByType<DataStoreRefRecord>().GetPendingMaintenance())
+			{
+				yield return pending;
+			}
 		}
-		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreBlobRecord>().GetPendingMaintenance())
+		if (IsLocal(TableType.Blob))
 		{
-			yield return pending;
+			foreach (PendingPartitionMaintenance pending in GetLocalTableByType<DataStoreBlobRecord>().GetPendingMaintenance())
+			{
+				yield return pending;
+			}
 		}
-		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreCidRecord>().GetPendingMaintenance())
+		if (IsLocal(TableType.Cid))
 		{
-			yield return pending;
+			foreach (PendingPartitionMaintenance pending in GetLocalTableByType<DataStoreCidRecord>().GetPendingMaintenance())
+			{
+				yield return pending;
+			}
 		}
-		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreImportReceipt>().GetPendingMaintenance())
+		if (IsLocal(TableType.ImportReceipt))
 		{
-			yield return pending;
+			foreach (PendingPartitionMaintenance pending in GetLocalTableByType<DataStoreImportReceipt>().GetPendingMaintenance())
+			{
+				yield return pending;
+			}
 		}
 	}
 
@@ -389,13 +453,13 @@ public class DataStoreTableService : IDataStoreTableService
 		switch (type)
 		{
 			case TableType.Ref:
-				return GetTableByType<DataStoreRefRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+				return GetLocalTableByType<DataStoreRefRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			case TableType.Blob:
-				return GetTableByType<DataStoreBlobRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+				return GetLocalTableByType<DataStoreBlobRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			case TableType.Cid:
-				return GetTableByType<DataStoreCidRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+				return GetLocalTableByType<DataStoreCidRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			case TableType.ImportReceipt:
-				return GetTableByType<DataStoreImportReceipt>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+				return GetLocalTableByType<DataStoreImportReceipt>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
@@ -405,7 +469,7 @@ public class DataStoreTableService : IDataStoreTableService
 	{
 		Task<bool> DehydrateTableByTypeAsync<T>(KeyspaceId k, string p, CancellationToken ct) where T : struct, IDataStoreTableObject<T>
 		{
-			DataStoreTable<T> table = GetTableByType<T>();
+			DataStoreTable<T> table = GetLocalTableByType<T>();
 			return table.DehydratePrefixIfIdleAsync(k, p, idleThreshold, ct);
 		}
 
@@ -429,19 +493,20 @@ public class DataStoreTableService : IDataStoreTableService
 		switch (type)
 		{
 			case TableType.Ref:
-				return GetTableByType<DataStoreRefRecord>().IsPrefixHydrated(keyspace, prefix);
+				return GetLocalTableByType<DataStoreRefRecord>().IsPrefixHydrated(keyspace, prefix);
 			case TableType.Blob:
-				return GetTableByType<DataStoreBlobRecord>().IsPrefixHydrated(keyspace, prefix);
+				return GetLocalTableByType<DataStoreBlobRecord>().IsPrefixHydrated(keyspace, prefix);
 			case TableType.Cid:
-				return GetTableByType<DataStoreCidRecord>().IsPrefixHydrated(keyspace, prefix);
+				return GetLocalTableByType<DataStoreCidRecord>().IsPrefixHydrated(keyspace, prefix);
 			case TableType.ImportReceipt:
-				return GetTableByType<DataStoreImportReceipt>().IsPrefixHydrated(keyspace, prefix);
+				return GetLocalTableByType<DataStoreImportReceipt>().IsPrefixHydrated(keyspace, prefix);
 			default:
 				throw new NotImplementedException($"Unknown table type {type}");
 		}
 	}
 
-	public bool SupportsMerging(TableType type) => _tables.TryGetValue(type, out IDataStoreMergeTable? table) && table.SupportsMerging;
+	public bool SupportsMerging(TableType type)
+		=> _tables.TryGetValue(type, out TableRegistration? table) && table.MergeCapabilities != DataStoreMergeCapabilities.None;
 
 	public Task<bool> MergeAsync(TableType type, KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
 	{
@@ -449,11 +514,10 @@ public class DataStoreTableService : IDataStoreTableService
 		{
 			throw new NotSupportedException($"Table {type} does not support merge imports.");
 		}
-		return _tables[type].MergeAsync(keyspace, prefix, key, payload, token);
+		return GetRegistration(type).Merge(keyspace, prefix, key, payload, token);
 	}
 
-	public IEnumerable<TableType> GetTableTypes()
-	{
-		return _tables.Keys;
-	}
+	public IEnumerable<TableType> GetKnownTableTypes() => _tables.Keys;
+
+	public IEnumerable<TableType> GetLocalTableTypes() => _tables.Keys.Where(IsLocal);
 }

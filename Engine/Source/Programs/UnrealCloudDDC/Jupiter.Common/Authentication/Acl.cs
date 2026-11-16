@@ -68,7 +68,17 @@ public enum JupiterAclAction
 	/// <summary>
 	/// Access to update the TTL of builds
 	/// </summary>
-	UpdateBuildTtl
+	UpdateBuildTtl,
+
+	/// <summary>
+	/// Access to read native DataStore records
+	/// </summary>
+	ReadDataStore,
+
+	/// <summary>
+	/// Access to write, delete, refresh and merge native DataStore records
+	/// </summary>
+	WriteDataStore
 }
 
 public class AclEntry

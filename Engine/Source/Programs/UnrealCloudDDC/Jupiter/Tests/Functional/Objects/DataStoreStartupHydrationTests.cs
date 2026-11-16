@@ -233,9 +233,9 @@ namespace Jupiter.FunctionalTests.References
 				foreach (bool block in new[] { true, false, true })
 				{
 					DataStoreTableService tables = (DataStoreTableService)await StartHostAsync(remote, root, block: block);
-					await VerifyAsync(tables.GetTableByType<DataStoreRefRecord>(), keyspace, key, records[TableType.Ref], block);
-					await VerifyAsync(tables.GetTableByType<DataStoreBlobRecord>(), keyspace, key, records[TableType.Blob], block);
-					await VerifyAsync(tables.GetTableByType<DataStoreCidRecord>(), keyspace, key, records[TableType.Cid], block);
+					await VerifyAsync(tables.GetLocalTableByType<DataStoreRefRecord>(), keyspace, key, records[TableType.Ref], block);
+					await VerifyAsync(tables.GetLocalTableByType<DataStoreBlobRecord>(), keyspace, key, records[TableType.Blob], block);
+					await VerifyAsync(tables.GetLocalTableByType<DataStoreCidRecord>(), keyspace, key, records[TableType.Cid], block);
 					await CleanupHostsAsync();
 					CollectionAssert.AreEquivalent(before.ToArray(), HashLogs(root).ToArray(), "Engine changes must not rewrite durable segments.");
 				}

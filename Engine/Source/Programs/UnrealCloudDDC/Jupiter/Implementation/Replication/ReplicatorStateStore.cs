@@ -35,7 +35,7 @@ public sealed class ReplicatorStateStore : IDisposable
 	private bool UsesDataStore(ReplicationStateKey key) => key.Version == ReplicatorVersion.DataStore ||
 		(key.Version == ReplicatorVersion.Blobs && _settings.CurrentValue.Enabled && _settings.CurrentValue.BlobReplicationCheckpointsEnabled);
 	private IReplicationLog Legacy => _provider.GetRequiredService<IReplicationLog>();
-	private DataStoreTable<DataStoreImportReceipt> Receipts => _provider.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreImportReceipt>();
+	private DataStoreTable<DataStoreImportReceipt> Receipts => _provider.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>();
 
 	internal async Task<ReplicatorState?> ReadAsync(ReplicationStateKey key, CancellationToken token = default)
 	{

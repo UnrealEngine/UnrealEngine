@@ -464,7 +464,7 @@ public class BlockPayloadPartitionTests
 	}
 
 	[TestMethod]
-	public async Task FailedRefreshCallbackRetriesAfterFreshPagedReplayAsync()
+	public async Task FailedRefreshCallbackKeepsOldPagedReplayDueForRetryAsync()
 	{
 		await using Fixture fixture = new();
 		DataStoreRefRecord record = Record(1) with { Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow.AddDays(-8), isFinalized: true) };
@@ -472,13 +472,21 @@ public class BlockPayloadPartitionTests
 		int notifications = 0;
 		fixture.OnWritten = _ => ++notifications == 1 ? Task.FromException(new InvalidOperationException("callback failed")) : Task.CompletedTask;
 		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Partition.EnsureRefreshAsync(Key, default));
-		await fixture.ReplayAppendAsync();
+		Assert.AreEqual(0, fixture.Appends.Count);
+		DataStoreSegmentId segment = new DataStoreSegmentId(0, 1, 1, 1);
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(record)));
+		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		Assert.IsTrue(await fixture.Store.DrainAsync());
+		using (BlockPartitionStore.ReadLease replayed = fixture.Store.CaptureRead(Key)!)
+		{
+			Assert.IsTrue(replayed.LastLogWriteTimeUtc < DateTime.UtcNow.AddDays(-7), "Failed foreground callbacks leave the old durable retention evidence unchanged.");
+		}
 		int reads = 0;
 		fixture.Storage.BeforeRead = () => reads++;
 		await fixture.Partition.EnsureRefreshAsync(Key, default);
-		Assert.IsTrue(reads > 0, "A fresh replay timestamp must not hide an unfinished callback.");
+		Assert.IsTrue(reads > 0, "Replayed retention evidence must still require the dependency callback.");
 		Assert.AreEqual(2, notifications);
-		Assert.AreEqual(2, fixture.Appends.Count);
+		Assert.AreEqual(1, fixture.Appends.Count);
 		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
 		await fixture.Partition.EnsureRefreshAsync(Key, default);
 		Assert.AreEqual(2, notifications, "A successfully retried callback clears the outstanding failure.");
@@ -844,7 +852,7 @@ public class BlockPayloadPartitionTests
 			services.AddSingleton(TracerProvider.Default.GetTracer("paging-tests"));
 			services.AddSingleton(Mock.Of<IDataStoreTableLogService>(l => l.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>()) == log.Object));
 			Provider = services.BuildServiceProvider();
-			Partition = new(Provider, new(keyspace), TableType.Ref, "bucket", compactPartitions: true, onObjectWritten: (_, _, record) => OnWritten?.Invoke(record) ?? Task.CompletedTask);
+			Partition = new(Provider, new(keyspace), TableType.Ref, "bucket", compactPartitions: true, onObjectWritten: (_, _, record, _) => OnWritten?.Invoke(record) ?? Task.CompletedTask);
 		}
 
 		internal async Task LoadAsync(bool expired, DataStoreRefRecord? record = null)

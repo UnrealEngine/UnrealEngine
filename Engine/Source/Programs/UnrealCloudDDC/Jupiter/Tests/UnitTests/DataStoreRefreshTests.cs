@@ -166,40 +166,43 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task FailedAppendWaitsForCallbackAndRetriesWithoutAnotherReadAsync()
+		public async Task RefreshCompletesCallbackBeforeAppendAndRetriesAppendFailureAsync()
 		{
-			TaskCompletionSource callbackEntered = Signal(), callbackRelease = Signal();
+			TaskCompletionSource callbackRelease = Signal();
 			int notifications = 0, appends = 0;
 			await using Fixture fixture = new(callback: async (_, _) =>
 			{
 				Interlocked.Increment(ref notifications);
-				callbackEntered.TrySetResult();
 				await callbackRelease.Task;
 			});
 			fixture.Log.BeforeAppend = _ => Interlocked.Increment(ref appends) == 1
 				? Task.FromException(new InvalidOperationException("transient append failure")) : Task.CompletedTask;
-			fixture.Refreshes.RetryDelay = _ => TimeSpan.Zero;
-			await fixture.Refreshes.StartAsync(default);
-			Assert.IsNotNull(await fixture.ReadAsync());
-			await callbackEntered.Task.WaitAsync(Timeout);
-			Task drain = fixture.Refreshes.DrainAsync(default);
+			await fixture.Partition.EnsureHydrationAsync(default);
+			// With a hydrated Dictionary partition, foreground refresh runs inline until the callback waits.
+			Task refresh = fixture.Partition.EnsureRefreshAsync(Key(), default);
 			try
 			{
-				Assert.IsFalse(drain.IsCompleted, "the failed append must not detach the still-running callback");
+				Assert.AreEqual(1, notifications);
+				Assert.IsFalse(refresh.IsCompleted, "Refresh must wait for the dependency callback.");
+				Assert.AreEqual(0, Volatile.Read(ref appends), "Append must not start while the dependency callback is running.");
 			}
 			finally
 			{
 				callbackRelease.TrySetResult();
 			}
-			await drain.WaitAsync(Timeout);
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => refresh.WaitAsync(Timeout));
+			await fixture.Refreshes.StartAsync(default);
+			Assert.IsNotNull(await fixture.ReadAsync());
+			await fixture.Refreshes.DrainAsync(default).WaitAsync(Timeout);
 			Assert.AreEqual(2, notifications);
 			Assert.AreEqual(2, appends);
+			Assert.AreEqual(1, fixture.Log.Appends.Count);
 		}
 
 		[TestMethod]
 		[DataRow(false)]
 		[DataRow(true)]
-		public async Task ReplayOfSuccessfulAppendDoesNotSuppressRetryOfFailedCallbackAsync(bool compact)
+		public async Task FailedCallbackLeavesOldRetentionEvidenceForReplayAndRetryAsync(bool compact)
 		{
 			int notifications = 0;
 			await using Fixture fixture = new(compact: compact, callback: (_, _) => Interlocked.Increment(ref notifications) == 1
@@ -213,11 +216,19 @@ namespace Jupiter.Tests.Unit
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await retryWaiting.Task.WaitAsync(Timeout);
-			await fixture.Partition.IncrementallyHydrateAsync(fixture.Log.Appends[0].Segment, default);
-			Assert.IsTrue((await fixture.ReadAsync())!.Value.LastLogWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1));
-			retryRelease.SetResult();
+			try
+			{
+				Assert.AreEqual(0, fixture.Log.Appends.Count);
+				await fixture.Partition.IncrementallyHydrateAsync(fixture.Log.Entries[0].Segment, default);
+				Assert.IsTrue((await fixture.ReadAsync())!.Value.LastLogWriteTimeUtc < DateTime.UtcNow.AddDays(-7));
+			}
+			finally
+			{
+				retryRelease.TrySetResult();
+			}
 			await fixture.Refreshes.DrainAsync(default).WaitAsync(Timeout);
-			Assert.AreEqual(2, notifications, "a fresh replay timestamp does not mean the callback finished");
+			Assert.AreEqual(2, notifications);
+			Assert.AreEqual(1, fixture.Log.Appends.Count);
 		}
 
 		[TestMethod]
@@ -509,15 +520,24 @@ namespace Jupiter.Tests.Unit
 			await fixture.Refreshes.StartAsync(default);
 			await fixture.ReadAsync();
 			await retryWaiting.Task.WaitAsync(Timeout);
-			await fixture.Partition.IncrementallyHydrateAsync(fixture.Log.Appends[0].Segment, default);
-			retryRelease.SetResult();
+			try
+			{
+				Assert.AreEqual(0, fixture.Log.Appends.Count);
+				await fixture.Partition.IncrementallyHydrateAsync(fixture.Log.Entries[0].Segment, default);
+			}
+			finally
+			{
+				retryRelease.TrySetResult();
+			}
 			await fixture.Refreshes.IdleTask.WaitAsync(Timeout);
 			Assert.AreEqual(2, notifications);
+			Assert.AreEqual(0, fixture.Log.Appends.Count);
 			Assert.IsTrue(await fixture.Partition.TryDehydrateIfIdleAsync(TimeSpan.Zero, default));
 			poison = false;
-			await fixture.ReadAsync(); // replay has a fresh timestamp, but the failed callback is still owed
+			await fixture.ReadAsync();
 			await fixture.Refreshes.IdleTask.WaitAsync(Timeout);
 			Assert.AreEqual(3, notifications);
+			Assert.AreEqual(1, fixture.Log.Appends.Count);
 		}
 
 		[TestMethod]
@@ -794,7 +814,7 @@ namespace Jupiter.Tests.Unit
 				services.AddSingleton(TracerProvider.Default.GetTracer("refresh-tests"));
 				_provider = services.BuildServiceProvider();
 				Log.Entries.Add((new DataStoreSegmentId(0, 1, 1, 1), Key(), DataStoreBlobRecord.Serialize(Record())));
-				Partition = new(_provider, new KeyspaceId("refresh-tests"), TableType.Blob, "00", compactPartitions: compact, callback == null ? null : (keyspace, _, record) => callback(keyspace, record));
+				Partition = new(_provider, new KeyspaceId("refresh-tests"), TableType.Blob, "00", compactPartitions: compact, callback == null ? null : (keyspace, _, record, _) => callback(keyspace, record));
 			}
 
 			public DataStoreTable<DataStoreBlobRecord> CreateTable() => new(_provider, TableType.Blob);

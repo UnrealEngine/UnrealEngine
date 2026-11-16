@@ -86,6 +86,20 @@ These endpoints require `ReadTransactionLog` (and `WriteTransactionLog` for the 
 
 These internal-only endpoints enumerate and download metadata segments across keyspaces. They use `Auth.Acls` through the global authorization handler, independently of `UseLegacyConfiguration`; namespace-scoped `Auth.Policies` grants do not substitute for that grant. See [DataStore replication](datastore.md#cross-region-replication) for configuration and transfer scope.
 
+## Native DataStore Table API
+
+`/api/v2/datastore/{table}` serves native Ref, Blob and Cid record operations on locally owned API
+tables. It is restricted to the internal listener and global `Auth.Acls` grants. GET uses `ReadDataStore`;
+PUT, DELETE, refresh and merge use `WriteDataStore`. Compact Binary is used by remote tables; JSON is
+available for debugging. Ref DELETE writes a versioned tombstone; CID DELETE returns `400 unsupported_operation`
+until CID tombstones are supported. Import receipts, table scans and bulk deletion are not remote table operations.
+
+The Helm chart exposes the API's existing internal listener through an optional `<fullname>-internal`
+ClusterIP Service (`internalService.enabled`, default `true`). It selects ready API pods and targets
+`internal-http`; `internalService.port` defaults to 8080. The worker can use this generated endpoint or
+an explicit base URL for another internal Service. See [remote table execution](datastore.md#remote-table-execution)
+for configuration and [native grants](authentication.md#global-datastore-replication-grants) for access.
+
 ## The internal port
 
 UnrealCloudDDC listens on three logical ports with different trust levels — public, corp, and internal. The internal port is for service-to-service communication and hosts the replication and transaction-log endpoints described above.

@@ -20,7 +20,7 @@ public sealed class DataStoreMergeImporter : IDisposable
 	public DataStoreMergeImporter(IDataStoreTableService tables, ILeaderElection? election = null)
 	{
 		_tables = tables;
-		_receipts = tables.GetTableByType<DataStoreImportReceipt>();
+		_receipts = tables.GetLocalTableByType<DataStoreImportReceipt>();
 		_election = election;
 	}
 

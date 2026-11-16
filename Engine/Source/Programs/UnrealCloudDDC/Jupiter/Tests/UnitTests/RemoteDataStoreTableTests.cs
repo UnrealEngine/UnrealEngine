@@ -1,0 +1,370 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Serialization;
+using Jupiter.Common;
+using Jupiter.DataStore;
+using Jupiter.Implementation;
+using Microsoft.Extensions.Options;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using OpenTelemetry.Trace;
+
+namespace Jupiter.Tests.Unit;
+
+[TestClass]
+public class RemoteDataStoreTableTests
+{
+	private static readonly KeyspaceId s_keyspace = new KeyspaceId("pool");
+	private static readonly DataStorePartitionKey s_key = new DataStorePartitionKey(new byte[20]);
+	private static readonly DataStoreCidRecord s_record = new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 1, 2, 3 })) { Weight = 5 };
+
+	[TestMethod]
+	public async Task RequestsPreserveNativeBytesAndRefreshCredentialsAsync()
+	{
+		int calls = 0;
+		TrackingContent? responseContent = null;
+		using Handler handler = new Handler(async (request, token) =>
+		{
+			calls++;
+			Assert.AreEqual("Bearer", request.Headers.Authorization!.Scheme);
+			Assert.AreEqual("application/x-ue-cb, application/problem+json", request.Headers.Accept.ToString());
+			Assert.AreEqual("token-" + calls, request.Headers.Authorization.Parameter);
+			Assert.AreEqual("application/x-ue-cb", request.Content!.Headers.ContentType!.MediaType);
+			byte[] bytes = await request.Content.ReadAsByteArrayAsync(token);
+			DataStorePutRequest model = CbSerializer.Deserialize<DataStorePutRequest>(bytes);
+			CollectionAssert.AreEqual(DataStoreCidRecord.Serialize(s_record), model.Payload.ToArray());
+			Assert.IsFalse(model.IsFinalized);
+			Assert.AreEqual("/base/api/v2/datastore/cid/pool/ab/" + new string('0', 40), request.RequestUri!.AbsolutePath);
+			responseContent = new TrackingContent(Array.Empty<byte>());
+			return new HttpResponseMessage(HttpStatusCode.NoContent) { Content = responseContent };
+		});
+		int tokens = 0;
+		Mock<IServiceCredentials> credentials = new Mock<IServiceCredentials>();
+		credentials.Setup(c => c.GetTokenAsync(It.IsAny<CancellationToken>())).Returns(() => Task.FromResult<string?>("token-" + ++tokens));
+		credentials.Setup(c => c.GetAuthenticationScheme()).Returns("Bearer");
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler, credentials.Object);
+		await table.InsertAsync(s_keyspace, "ab", s_key, s_record, false, default);
+		Assert.IsTrue(responseContent!.Disposed);
+		await table.InsertAsync(s_keyspace, "ab", s_key, s_record, false, default);
+		Assert.IsTrue(responseContent!.Disposed);
+		Assert.AreEqual(2, tokens);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task ReadsPreserveProjectionAndPhysicalFinalizationAsync(bool payload)
+	{
+		byte[] native = DataStoreCidRecord.Serialize(s_record);
+		DataStoreRecordResponse model = payload
+			? new DataStoreRecordResponse { Payload = native, IsFinalized = false, SerializedLength = native.Length }
+			: new DataStoreRecordResponse { Header = native, IsFinalized = false, SerializedLength = native.Length };
+		using Handler handler = new Handler((request, _) =>
+		{
+			StringAssert.Contains(request.RequestUri!.Query, "consistentRead=True", StringComparison.Ordinal);
+			StringAssert.Contains(request.RequestUri.Query, "throwOnIncompleteState=True", StringComparison.Ordinal);
+			StringAssert.Contains(request.RequestUri.Query, $"includePayload={payload}", StringComparison.Ordinal);
+			return Task.FromResult(ModelResponse(model));
+		});
+		DataStoreRecordView view = await Table(handler).FindAsync(s_keyspace, "ab", s_key, true, true, payload);
+		Assert.IsTrue(view.Found);
+		Assert.IsFalse(view.IsFinalized);
+		Assert.AreEqual(native.Length, view.SerializedLength);
+		Assert.AreEqual(payload, view.Payload != null);
+		CollectionAssert.AreEqual(native, payload ? view.Payload : view.Header.ToArray());
+	}
+
+	[TestMethod]
+	[DataRow("record_not_found", true)]
+	[DataRow("unknown_table", false)]
+	[DataRow("", false)]
+	public async Task OnlyExplicitRecordMissesReturnMissingAsync(string type, bool missing)
+	{
+		using Handler handler = new Handler((_, _) => Task.FromResult(Problem(HttpStatusCode.NotFound, type)));
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler);
+		if (missing)
+		{
+			Assert.IsFalse((await table.FindAsync(s_keyspace, "ab", s_key)).Found);
+		}
+		else
+		{
+			await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => table.FindAsync(s_keyspace, "ab", s_key));
+		}
+	}
+
+	[TestMethod]
+	public async Task NativeReadFailuresKeepTheirMeaningAsync()
+	{
+		string type = "incomplete_state";
+		using Handler handler = new Handler((_, _) => Task.FromResult(Problem(HttpStatusCode.ServiceUnavailable, type)));
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler);
+		PartitionStateIncompleteException incomplete = await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => table.FindAsync(s_keyspace, "ab", s_key));
+		Assert.AreEqual(s_keyspace, incomplete.Keyspace);
+		Assert.AreEqual(TableType.Cid, incomplete.TableType);
+		type = "admission_overload";
+		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => table.FindAsync(s_keyspace, "ab", s_key));
+	}
+
+	[TestMethod]
+	[DataRow("insert")]
+	[DataRow("delete")]
+	[DataRow("refresh")]
+	[DataRow("merge")]
+	public async Task MutationFailuresAreNotAutomaticallyRetriedAsync(string operation)
+	{
+		int calls = 0;
+		TrackingContent? content = null;
+		using Handler handler = new Handler((_, _) =>
+		{
+			calls++;
+			content = new TrackingContent(Encoding.UTF8.GetBytes("upstream unavailable"));
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = content });
+		});
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler);
+		Task mutation = operation switch
+		{
+			"insert" => table.InsertAsync(s_keyspace, "ab", s_key, s_record, true, default),
+			"delete" => table.DeleteAsync(s_keyspace, "ab", s_key, default),
+			"refresh" => table.EnsureRefreshAsync(s_keyspace, "ab", s_key, true, default),
+			_ => table.MergeAsync(s_keyspace, "ab", s_key, s_record, default),
+		};
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => mutation);
+		Assert.AreEqual(1, calls);
+		Assert.IsTrue(content!.Disposed);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task MalformedSuccessfulResponsesFailAsync(int shape)
+	{
+		DataStoreRecordResponse model = shape switch
+		{
+			0 => new DataStoreRecordResponse { IsFinalized = true, SerializedLength = 0 },
+			1 => new DataStoreRecordResponse { IsFinalized = true, SerializedLength = 24, Payload = new byte[] { 1 } },
+			_ => new DataStoreRecordResponse { IsFinalized = true, SerializedLength = 1, Payload = new byte[] { 1 }, Header = new byte[] { 1 } },
+		};
+		using Handler handler = new Handler((_, _) => Task.FromResult(ModelResponse(model)));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).FindAsync(s_keyspace, "ab", s_key));
+	}
+
+	[TestMethod]
+	public async Task JsonSuccessResponseIsRejectedAsync()
+	{
+		DataStoreRecordResponse model = new DataStoreRecordResponse { Payload = DataStoreCidRecord.Serialize(s_record), IsFinalized = true, SerializedLength = DataStoreCidRecord.SerializedLength };
+		using Handler handler = new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+		{
+			Content = new StringContent(JsonSerializer.Serialize(model), Encoding.UTF8, "application/json"),
+		}));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).FindAsync(s_keyspace, "ab", s_key));
+	}
+
+	[TestMethod]
+	public async Task CompactBinaryRequiresStorageMetadataAsync()
+	{
+		CbWriter writer = new CbWriter();
+		writer.BeginObject();
+		writer.WriteBinary("payload", DataStoreCidRecord.Serialize(s_record));
+		writer.WriteInteger("serializedLength", DataStoreCidRecord.SerializedLength);
+		writer.EndObject();
+		using Handler handler = new Handler((_, _) =>
+		{
+			ByteArrayContent content = new ByteArrayContent(writer.ToByteArray());
+			content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ue-cb");
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+		});
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).FindAsync(s_keyspace, "ab", s_key));
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task DeadlineAndCancellationCoverResponseBodyAsync(bool cancelCaller)
+	{
+		BlockingContent content = new BlockingContent();
+		using Handler handler = new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler, timeout: cancelCaller ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(1));
+		using CancellationTokenSource cancellation = new CancellationTokenSource();
+		Task<DataStoreRecordView> pending = table.FindAsync(s_keyspace, "ab", s_key, cancellationToken: cancellation.Token);
+		try
+		{
+			await content.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			if (cancelCaller)
+			{
+				await cancellation.CancelAsync();
+				await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			else
+			{
+				RemoteServiceException exception = await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.IsInstanceOfType<OperationCanceledException>(exception.InnerException);
+			}
+		}
+		finally
+		{
+			content.Release.TrySetCanceled();
+		}
+
+		Assert.IsTrue(content.Disposed);
+	}
+
+	[TestMethod]
+	public async Task MergeRequiresExactlyOneResultAsync()
+	{
+		using Handler handler = new Handler((_, _) => Task.FromResult(ModelResponse(new DataStoreMergeResponse { Changed = Array.Empty<bool>() })));
+		await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler).MergeAsync(s_keyspace, "ab", s_key, s_record, default));
+	}
+
+	[TestMethod]
+	public async Task DeadlineIncludesCredentialAcquisitionAsync()
+	{
+		TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Mock<IServiceCredentials> credentials = new Mock<IServiceCredentials>();
+		credentials.Setup(c => c.GetTokenAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) =>
+		{
+			await release.Task.WaitAsync(token);
+			return (string?)null;
+		});
+		using Handler handler = new Handler((_, _) => throw new AssertFailedException("Expired credentials reached the remote API."));
+		RemoteDataStoreTable<DataStoreCidRecord> table = Table(handler, credentials: credentials.Object, timeout: TimeSpan.FromSeconds(1));
+		try
+		{
+			RemoteServiceException exception = await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => table.FindAsync(s_keyspace, "ab", s_key).WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.IsInstanceOfType<OperationCanceledException>(exception.InnerException);
+			credentials.Verify(c => c.GetTokenAsync(It.IsAny<CancellationToken>()), Times.Once);
+		}
+		finally
+		{
+			release.TrySetCanceled();
+		}
+	}
+
+	[TestMethod]
+	[DataRow("rejected")]
+	[DataRow("missing_token")]
+	[DataRow("null_response")]
+	public async Task CredentialFailuresAreRemoteDependencyFailuresAsync(string failureKind)
+	{
+		Exception failure = failureKind switch
+		{
+			"rejected" => new AuthenticationFailedException("OAuth rejected the request."),
+			"missing_token" => new InvalidOperationException("OAuth returned no access token."),
+			_ => new Exception("Unable to deserialize client credential response."),
+		};
+		Mock<IServiceCredentials> credentials = new Mock<IServiceCredentials>();
+		credentials.Setup(c => c.GetTokenAsync(It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+		using Handler handler = new Handler((_, _) => throw new AssertFailedException("Failed credentials reached the API."));
+		RemoteServiceException exception = await Assert.ThrowsExactlyAsync<RemoteServiceException>(() => Table(handler, credentials.Object).FindAsync(s_keyspace, "ab", s_key));
+		Assert.AreSame(failure, exception.InnerException);
+	}
+
+	[TestMethod]
+	[DataRow("APPLICATION/X-UE-CB")]
+	[DataRow("Application/Problem+Json")]
+	[DataRow("APPLICATION/JSON")]
+	public async Task ResponseMediaTypesAreCaseInsensitiveAsync(string mediaType)
+	{
+		bool found = mediaType.EndsWith("CB", StringComparison.Ordinal);
+		using Handler handler = new Handler((_, _) =>
+		{
+			HttpResponseMessage response = found
+				? ModelResponse(new DataStoreRecordResponse { Payload = DataStoreCidRecord.Serialize(s_record), IsFinalized = true, SerializedLength = DataStoreCidRecord.SerializedLength })
+				: Problem(HttpStatusCode.NotFound, "record_not_found");
+			response.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+			return Task.FromResult(response);
+		});
+		Assert.AreEqual(found, (await Table(handler).FindAsync(s_keyspace, "ab", s_key)).Found);
+	}
+
+	[TestMethod]
+	public void RemoteRefRequiresMergeAwareWrites()
+	{
+		DataStoreSettings settings = new DataStoreSettings { RemoteEndpoint = new Uri("https://datastore/") };
+		IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == settings);
+		Assert.ThrowsExactly<InvalidOperationException>(() => new RemoteDataStoreTable<DataStoreRefRecord>(TableType.Ref,
+			Mock.Of<IHttpClientFactory>(), Mock.Of<IServiceCredentials>(), options, TracerProvider.Default.GetTracer("remote-tests")));
+	}
+
+	[TestMethod]
+	[DataRow(null)]
+	[DataRow("relative")]
+	[DataRow("ftp://host/")]
+	[DataRow("https://host/?query")]
+	[DataRow("https://user:password@host/")]
+	public void InvalidEndpointsFailBeforeRequests(string? endpoint)
+	{
+		using Handler handler = new Handler((_, _) => throw new AssertFailedException("Invalid settings sent a request."));
+		DataStoreSettings settings = new DataStoreSettings { RemoteEndpoint = endpoint == null ? null : new Uri(endpoint, UriKind.RelativeOrAbsolute) };
+		Assert.ThrowsExactly<InvalidOperationException>(() => Table(handler, configuration: settings));
+	}
+
+	private static RemoteDataStoreTable<DataStoreCidRecord> Table(Handler handler, IServiceCredentials? credentials = null, TimeSpan? timeout = null, DataStoreSettings? configuration = null)
+	{
+		DataStoreSettings settings = configuration ?? new DataStoreSettings { RemoteEndpoint = new Uri("https://datastore/base") };
+		IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == settings);
+		return new RemoteDataStoreTable<DataStoreCidRecord>(TableType.Cid, new Factory(handler, timeout), credentials ?? Mock.Of<IServiceCredentials>(), options, TracerProvider.Default.GetTracer("remote-tests"));
+	}
+
+	private static HttpResponseMessage ModelResponse<T>(T model)
+	{
+		ByteArrayContent content = new ByteArrayContent(CbSerializer.Serialize(model).GetView().ToArray());
+		content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ue-cb");
+		return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+	}
+
+	private static HttpResponseMessage Problem(HttpStatusCode status, string type)
+		=> new HttpResponseMessage(status) { Content = new StringContent(JsonSerializer.Serialize(new { type }), Encoding.UTF8, "application/problem+json") };
+
+	private sealed class Factory(Handler handler, TimeSpan? timeout) : IHttpClientFactory
+	{
+		public HttpClient CreateClient(string name) => new HttpClient(handler, disposeHandler: false) { Timeout = timeout ?? TimeSpan.FromSeconds(10) };
+	}
+
+	private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+	{
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+	}
+
+	private sealed class TrackingContent(byte[] bytes) : ByteArrayContent(bytes)
+	{
+		public bool Disposed { get; private set; }
+		protected override void Dispose(bool disposing)
+		{
+			Disposed = true;
+			base.Dispose(disposing);
+		}
+	}
+
+	private sealed class BlockingContent : HttpContent
+	{
+		public TaskCompletionSource Entered { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Release { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		public bool Disposed { get; private set; }
+		protected override bool TryComputeLength(out long length)
+		{
+			length = 0;
+			return false;
+		}
+		protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
+		protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+		{
+			Entered.TrySetResult();
+			return Release.Task.WaitAsync(cancellationToken);
+		}
+		protected override void Dispose(bool disposing)
+		{
+			Disposed = true;
+			base.Dispose(disposing);
+		}
+	}
+}

@@ -26,6 +26,7 @@ public readonly record struct SpeculativeHydrationCandidate(TableType Type, Keys
 public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyncDisposable
 {
 	private readonly IServiceProvider _provider;
+	private IDataStoreTableService Tables => _provider.GetRequiredService<IDataStoreTableService>();
 	private readonly ILogger<DataStoreSpeculativeHydrationService> _logger;
 	private readonly Tracer _tracer;
 	private readonly SpeculativeHydrationSettings _settings;
@@ -67,6 +68,10 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 
 	public SpeculativeHydrationSelection SelectPhases(TableType type, KeyspaceId keyspace, string bucket)
 	{
+		if (!Tables.IsLocal(type))
+		{
+			return default;
+		}
 		SpeculativeHydrationSelection selection = SelectPhases(type, keyspace, bucket, _settings);
 		if (type == TableType.Ref && _settings.Enabled)
 		{
@@ -118,7 +123,7 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 
 	public void WarnAboutUnmatchedAllowListEntries()
 	{
-		if (!_settings.Enabled)
+		if (!_settings.Enabled || !Tables.IsLocal(TableType.Ref))
 		{
 			return;
 		}
@@ -144,6 +149,10 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 
 	public async Task<bool> HydratePreReadyAsync(TableType type, KeyspaceId keyspace, string bucket, CancellationToken cancellationToken)
 	{
+		if (!Tables.IsLocal(type))
+		{
+			return false;
+		}
 		SpeculativeHydrationCandidate candidate = new(type, keyspace, bucket, SpeculativeHydrationPhase.PreReady);
 		RecordSelected(candidate);
 		TryRecordMetric("pending", () => _pending.Add(1, Tags(candidate)));
@@ -185,6 +194,10 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 
 	public void QueuePostReady(TableType type, KeyspaceId keyspace, string bucket)
 	{
+		if (!Tables.IsLocal(type))
+		{
+			return;
+		}
 		SpeculativeHydrationCandidate candidate = new(type, keyspace, bucket, SpeculativeHydrationPhase.PostReady);
 		_postReady.Enqueue(candidate);
 		RecordSelected(candidate);
@@ -268,7 +281,7 @@ public sealed class DataStoreSpeculativeHydrationService : IHostedService, IAsyn
 				.SetAttribute("keyspace", candidate.Keyspace.ToString())
 				.SetAttribute("bucket", candidate.Bucket);
 
-			IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
+			IDataStoreTableService tableService = Tables;
 			if (tableService.IsPrefixHydrated(candidate.Type, candidate.Keyspace, candidate.Bucket))
 			{
 				outcome = "skipped";

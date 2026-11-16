@@ -255,6 +255,12 @@ worker:
       BucketName: my-ddc-bucket
 ```
 
+For DataStore-enabled workers, the chart defaults Ref/Blob/Cid to remote execution through the
+API's `<fullname>-internal` ClusterIP Service. Keep `worker.config.DataStore.RemoteTables: []` during
+an API-first upgrade or to retain local execution. Galileo continues using Scylla for its existing
+responsibilities. See [remote DataStore Helm configuration](datastore.md#helm-routing-and-worker-defaults)
+for prerequisites, table subsets, a separate API installation and rollback.
+
 ### Secrets
 
 Sensitive configuration fields should not be written in clear text into your values files or Kubernetes objects. The following fields support resolving their value from a cloud secret store:

@@ -214,6 +214,8 @@ The set of actions is the `JupiterAclAction` enum:
 | `UpdateBuildTtl` | Change the TTL of a build and its parts |
 | `AdminAction` | Perform administrative tasks |
 | `EnumerateBucket` | Enumerate all objects in a bucket |
+| `ReadDataStore` | Read native DataStore records |
+| `WriteDataStore` | Write, delete, refresh and merge native DataStore records |
 
 ### Legacy per-namespace ACLs
 
@@ -239,6 +241,8 @@ This legacy form is **superseded by `Auth.Policies`**. For endpoints that suppor
 ### Global DataStore Replication Grants
 
 The DataStore segment endpoints use the global authorization handler, which reads `Auth.Acls` directly even when `Auth.UseLegacyConfiguration` is false. A matching `Auth.Policies` entry alone does not grant access to these endpoints. Configure the dedicated replication identity with global `ReadTransactionLog`; see the [example and scope](datastore.md#cross-region-replication).
+
+Native table endpoints under `/api/v2/datastore/{table}` also use global `Auth.Acls` grants: GET requires `ReadDataStore`; PUT, DELETE, refresh and merge require `WriteDataStore`. These grants apply across keyspaces. General object permissions do not grant native table access.
 
 ## Port Access Model
 

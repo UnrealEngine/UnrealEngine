@@ -124,7 +124,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 
 	private static async Task<DataStoreRefRecord> ReadAsync(IHost host)
 	{
-		DataStorePartitionValue value = (await host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>()
+		DataStorePartitionValue value = (await host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>()
 			.ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default))!.Value;
 		value.AsObject(out DataStoreRefRecord record);
 		return record;
@@ -339,7 +339,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 			await FlushRefsAsync(hub);
 			Assert.AreEqual(1, RefSegments(hubObjects), "Receipt-only work creates no Ref segment.");
 		}
-		DataStoreTable<DataStoreImportReceipt> receipts = hub.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreImportReceipt>();
+		DataStoreTable<DataStoreImportReceipt> receipts = hub.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>();
 		foreach (string prefix in receipts.GetPrefixesForNamespaceAsync(Keyspace, default))
 		{
 			await hub.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(Keyspace, TableType.ImportReceipt, prefix).FlushAsync();
@@ -394,7 +394,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		using (DataStoreReplicator onward = Replicator(spoke, new ClientFactory(() => hub.GetTestServer().CreateClient()), "hub", type: TableType.Cid))
 		{
 			Assert.IsTrue(await onward.TriggerNewReplicationsAsync());
-			DataStorePartitionValue value = (await spoke.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>()
+			DataStorePartitionValue value = (await spoke.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreCidRecord>()
 				.ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord actual);
 			Assert.AreEqual(record, actual);
@@ -532,7 +532,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 			await listingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			await source.FirstDownload.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
-			while (await host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, deadline.Token) == null)
+			while (await host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, deadline.Token) == null)
 			{
 				await Task.Delay(10, deadline.Token);
 			}
@@ -689,7 +689,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		}
 		else
 		{
-			DataStorePartitionValue value = (await host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default))!.Value;
+			DataStorePartitionValue value = (await host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord record);
 			Assert.AreEqual(first.AsIoHash(), record.Blob);
 		}
@@ -716,7 +716,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 			Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
 		}
 		CollectionAssert.AreEquivalent(new[] { selectedRef, sharedCid }, sourceObjects.FetchedPaths.ToArray());
-		DataStoreTable<DataStoreRefRecord> refs = destination.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>();
+		DataStoreTable<DataStoreRefRecord> refs = destination.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreRefRecord>();
 		Assert.HasCount(0, refs.GetPrefixesForNamespaceAsync(new KeyspaceId("shared-other"), default).ToArray());
 		using DataStoreReplicator sharedPoolImporter = Replicator(destination, clients, type: TableType.Cid, ns: "shared-other");
 		Assert.IsFalse(await sharedPoolImporter.TriggerNewReplicationsAsync(), "Another namespace sharing the source pool reuses the full-segment receipt.");

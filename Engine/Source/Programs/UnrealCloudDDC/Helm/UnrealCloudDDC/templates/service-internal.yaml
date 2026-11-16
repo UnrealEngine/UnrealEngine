@@ -1,0 +1,15 @@
+{{- if and .Values.enabled .Values.internalService.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "jupiter.internalServiceName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels: {{- include "common.labels.standard" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: internal-http
+      port: {{ .Values.internalService.port }}
+      targetPort: internal-http
+  selector: {{- include "common.labels.matchLabels" . | nindent 4 }}
+{{- end }}

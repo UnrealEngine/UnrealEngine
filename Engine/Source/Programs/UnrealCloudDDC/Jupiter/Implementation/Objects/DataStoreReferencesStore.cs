@@ -21,7 +21,8 @@ public class DataStoreReferencesStore : IReferencesStore
 	private readonly Tracer _tracer;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly INamespacePolicyResolver _namespacePolicyResolver;
-	private readonly DataStoreTable<DataStoreRefRecord> _refTable;
+	private readonly IDataStoreTable<DataStoreRefRecord> _refTable;
+	private readonly IDataStoreTableService _tableService;
 
 	public DataStoreReferencesStore(IDataStoreTableService tableService, Tracer tracer, INamespacePolicyResolver namespacePolicyResolver, IOptionsMonitor<DataStoreSettings> settings)
 	{
@@ -29,6 +30,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		_tracer = tracer;
 		_namespacePolicyResolver = namespacePolicyResolver;
 		_refTable = tableService.GetTableByType<DataStoreRefRecord>();
+		_tableService = tableService;
 	}
 
 	public async Task<RefRecord?> TryGetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
@@ -41,21 +43,19 @@ public class DataStoreReferencesStore : IReferencesStore
 		// the caller can not afford a false miss, so let the partition raise instead of us turning that into
 		// an ordinary miss below
 		bool throwOnIncompleteState = opFlags.HasFlag(IReferencesStore.OperationFlags.ThrowOnIncompleteState);
-		PartitionReadResult result = await _refTable.FindRecordAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key),
+		DataStoreRecordView result = await _refTable.FindAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key),
 			consistentRead, throwOnIncompleteState, fieldFlags.HasFlag(IReferencesStore.FieldFlags.IncludePayload), cancellationToken);
-		if (result.Metadata is { } metadata)
-		{
-			DataStoreRefRecord metadataRecord = DataStoreRefRecord.DeserializeMetadata(metadata.Header.Span, metadata.PayloadLength);
-			return metadataRecord.ToRefRecord(ns, bucket, key, metadata.IsFinalized, fieldFlags);
-		}
-		DataStorePartitionValue? value = result.Value;
-
-		if (value == null)
+		if (!result.Found)
 		{
 			return null;
 		}
-		value.Value.AsObject(out DataStoreRefRecord record);
-		return record.ToRefRecord(ns, bucket, key, value.Value.IsFinalized, fieldFlags);
+		if (result.Payload == null)
+		{
+			DataStoreRefRecord metadataRecord = DataStoreRefRecord.DeserializeMetadata(result.Header.Span, result.SerializedLength);
+			return metadataRecord.ToRefRecord(ns, bucket, key, result.IsFinalized, fieldFlags);
+		}
+		result.AsObject(out DataStoreRefRecord record);
+		return record.ToRefRecord(ns, bucket, key, result.IsFinalized, fieldFlags);
 	}
 
 	public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
@@ -65,16 +65,16 @@ public class DataStoreReferencesStore : IReferencesStore
 		bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
 
 		KeyspaceId keyspace = GetKeyspace(ns);
-		DataStorePartitionValue? partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
+		DataStoreRecordView partitionValue = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (!allowOverwrites)
 		{
-			if (partitionValue != null)
+			if (partitionValue.Found)
 			{
-				partitionValue.Value.AsObject(out DataStoreRefRecord oldRecord);
+				partitionValue.AsObject(out DataStoreRefRecord oldRecord);
 				if (!oldRecord.BlobHash.Equals(blobHash.AsIoHash()))
 				{
 					// blob was not the same, e.g. we attempted to change the value, this is not allowed
-					throw new RefAlreadyExistsException(ns, bucket, key, oldRecord.ToRefRecord(ns, bucket, key, isFinalized: partitionValue.Value.IsFinalized));
+					throw new RefAlreadyExistsException(ns, bucket, key, oldRecord.ToRefRecord(ns, bucket, key, isFinalized: partitionValue.IsFinalized));
 				}
 			}
 		}
@@ -83,7 +83,7 @@ public class DataStoreReferencesStore : IReferencesStore
 		if (_settings.CurrentValue.RefMergeWritesEnabled)
 		{
 			record.Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: isFinalized);
-			record = DataStoreRefRecord.WithFinalization(record, partitionValue?.IsFinalized == true);
+			record = DataStoreRefRecord.WithFinalization(record, partitionValue.IsFinalized);
 		}
 		await _refTable.InsertAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), record, isFinalized, cancellationToken);
 	}
@@ -92,13 +92,13 @@ public class DataStoreReferencesStore : IReferencesStore
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_finalize");
 		KeyspaceId keyspace = GetKeyspace(ns);
-		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
-		if (value == null)
+		DataStoreRecordView value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
+		if (!value.Found)
 		{
 			throw new Exception("value not available when finalizing");
 		}
 
-		value.Value.AsObject(out DataStoreRefRecord record);
+		value.AsObject(out DataStoreRefRecord record);
 		if (record.BlobHash != blobIdentifier.AsIoHash())
 		{
 			throw new ObjectHashMismatchException(ns, bucket, key, blobIdentifier, BlobId.FromIoHash(record.BlobHash));
@@ -125,13 +125,13 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async IAsyncEnumerable<(NamespaceId, BucketId, RefId, DateTime)> GetRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		foreach (KeyspaceId keyspace in _refTable.GetKeyspacesAsync(cancellationToken))
+		foreach (KeyspaceId keyspace in LocalTable.GetKeyspacesAsync(cancellationToken))
 		{
 			NamespaceId ns = keyspace.ToNamespaceId();
-			foreach (string prefix in _refTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
+			foreach (string prefix in LocalTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
 			{
 				BucketId bucket = new BucketId(prefix);
-				await foreach (DataStorePartitionKey key in _refTable.EnumerateKeysAsync(GetKeyspace(ns), prefix, cancellationToken))
+				await foreach (DataStorePartitionKey key in LocalTable.EnumerateKeysAsync(GetKeyspace(ns), prefix, cancellationToken))
 				{
 					yield return (ns, bucket, new RefId(key.ToByteArray()), DateTime.MinValue);
 				}
@@ -141,13 +141,13 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async IAsyncEnumerable<(NamespaceId, BucketId, RefId)> GetRecordsWithoutAccessTimeAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		foreach (KeyspaceId keyspace in _refTable.GetKeyspacesAsync(cancellationToken))
+		foreach (KeyspaceId keyspace in LocalTable.GetKeyspacesAsync(cancellationToken))
 		{
 			NamespaceId ns = keyspace.ToNamespaceId();
-			foreach (string prefix in _refTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
+			foreach (string prefix in LocalTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken))
 			{
 				BucketId bucket = new BucketId(prefix);
-				await foreach (DataStorePartitionKey key in _refTable.EnumerateKeysAsync(keyspace, prefix, cancellationToken))
+				await foreach (DataStorePartitionKey key in LocalTable.EnumerateKeysAsync(keyspace, prefix, cancellationToken))
 				{
 					yield return (ns, bucket, new RefId(key.ToByteArray()));
 				}
@@ -157,12 +157,12 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public IAsyncEnumerable<NamespaceId> GetNamespacesAsync(CancellationToken cancellationToken = default)
 	{
-		return _refTable.GetKeyspacesAsync(cancellationToken).Select(k => k.ToNamespaceId()).ToAsyncEnumerable();
+		return LocalTable.GetKeyspacesAsync(cancellationToken).Select(k => k.ToNamespaceId()).ToAsyncEnumerable();
 	}
 
 	public IAsyncEnumerable<BucketId> GetBucketsAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 	{
-		return _refTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken).Select(p => new BucketId(p)).ToAsyncEnumerable();
+		return LocalTable.GetPrefixesForNamespaceAsync(GetKeyspace(ns), cancellationToken).Select(p => new BucketId(p)).ToAsyncEnumerable();
 	}
 
 	public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
@@ -188,13 +188,13 @@ public class DataStoreReferencesStore : IReferencesStore
 	public async Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_drop_namespace");
-		return await _refTable.DropKeyspaceAsync(GetKeyspace(ns), cancellationToken);
+		return await LocalTable.DropKeyspaceAsync(GetKeyspace(ns), cancellationToken);
 	}
 
 	public async Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
 	{
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_drop_bucket");
-		return await _refTable.DropPrefixAsync(GetKeyspace(ns), bucket.ToString(), cancellationToken);
+		return await LocalTable.DropPrefixAsync(GetKeyspace(ns), bucket.ToString(), cancellationToken);
 	}
 
 	public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
@@ -206,6 +206,8 @@ public class DataStoreReferencesStore : IReferencesStore
 	{
 		return Task.CompletedTask;
 	}
+
+	private DataStoreTable<DataStoreRefRecord> LocalTable => _tableService.GetLocalTableByType<DataStoreRefRecord>();
 
 	private static KeyspaceId GetKeyspace(NamespaceId ns)
 	{

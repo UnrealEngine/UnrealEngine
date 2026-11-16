@@ -51,7 +51,7 @@ namespace Jupiter.Tests.Unit
 		{
 			Mock<IDataStoreTableService> tableService = new Mock<IDataStoreTableService>();
 			tableService.Setup(s => s.GetPendingMaintenance()).Returns(pending);
-			tableService.Setup(s => s.GetTableTypes()).Returns(new[] { TableType.Blob, TableType.Cid, TableType.Ref });
+			tableService.Setup(s => s.GetLocalTableTypes()).Returns(new[] { TableType.Blob, TableType.Cid, TableType.Ref });
 			tableService
 				.Setup(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(PartitionMaintenanceOutcome.Rebuilt);
@@ -59,7 +59,7 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task ThePassRebuildsEveryPendingPartition()
+		public async Task ThePassRebuildsEveryPendingPartitionAsync()
 		{
 			Mock<IDataStoreTableService> tableService = CreateTableService(Pending("00"), Pending("01"), Pending("02"));
 			await using TestableRebuildService service = CreateService(tableService);
@@ -75,7 +75,7 @@ namespace Jupiter.Tests.Unit
 		/// the cost straight back.
 		/// </summary>
 		[TestMethod]
-		public async Task ThePassOnlyTouchesPartitionsThatOweARebuild()
+		public async Task ThePassOnlyTouchesPartitionsThatOweARebuildAsync()
 		{
 			Mock<IDataStoreTableService> tableService = CreateTableService();
 			await using TestableRebuildService service = CreateService(tableService);
@@ -90,7 +90,7 @@ namespace Jupiter.Tests.Unit
 		/// throw that escaped would leave most of the fleet unrebuilt for a full day rather than just the bad one.
 		/// </summary>
 		[TestMethod]
-		public async Task AFailingPartitionDoesNotAbandonTheRestOfThePass()
+		public async Task AFailingPartitionDoesNotAbandonTheRestOfThePassAsync()
 		{
 			Mock<IDataStoreTableService> tableService = CreateTableService(Pending("00"), Pending("01"), Pending("02"));
 			tableService
@@ -110,7 +110,7 @@ namespace Jupiter.Tests.Unit
 		/// not have to be shortened to fit the budget.
 		/// </summary>
 		[TestMethod]
-		public async Task CancellationStopsThePassBetweenPartitions()
+		public async Task CancellationStopsThePassBetweenPartitionsAsync()
 		{
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			Mock<IDataStoreTableService> tableService = CreateTableService(Pending("00"), Pending("01"), Pending("02"));
@@ -133,7 +133,7 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
-		public async Task ADisabledDataStoreRunsNoPass()
+		public async Task ADisabledDataStoreRunsNoPassAsync()
 		{
 			Mock<IDataStoreTableService> tableService = CreateTableService(Pending("00"));
 			await using TestableRebuildService service = CreateService(tableService, new DataStoreSettings { Enabled = false });
@@ -191,7 +191,7 @@ namespace Jupiter.Tests.Unit
 		/// lets a deployment change it without a restart.
 		/// </summary>
 		[TestMethod]
-		public async Task TheScheduleFollowsTheSettings()
+		public async Task TheScheduleFollowsTheSettingsAsync()
 		{
 			DataStoreSettings settings = new DataStoreSettings { Enabled = true };
 			await using TestableRebuildService service = CreateService(CreateTableService(), settings);

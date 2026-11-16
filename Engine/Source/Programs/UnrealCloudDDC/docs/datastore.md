@@ -189,7 +189,9 @@ worker:
     ReplicationLogWriterImplementation: Scylla
     DataStoreImplementation: Redis
     EventImplementation: Redis
-    DataStore: *datastore
+    DataStore:
+      <<: *datastore
+      RemoteTables: [] # this example keeps Galileo DataStore execution local
     Redis: *redis
     Galileo: *galileo
     S3:
@@ -275,7 +277,7 @@ The Galileo comparison still awaits the DataStore read. Only its keep-alive log 
 
 ### Refresh Scheduling and Consistency
 
-Accepted refreshes survive request cancellation. Repeated reads coalesce into one job per partition/key. Failed jobs retry with exponential backoff and jitter (one second initially, capped at one minute). Attempt exhaustion logs an error, increments `datastore.refresh.abandoned`, and releases the partition reservation so a poison key cannot pin an idle partition indefinitely. A small in-memory key/generation marker lets a later read retry a failed callback even if its successful append was replayed with a fresh timestamp. The marker retains no payload and survives dehydration, but not a process restart.
+Accepted refreshes survive request cancellation. Repeated reads coalesce into one job per partition/key. Failed jobs retry with exponential backoff and jitter (one second initially, capped at one minute). Attempt exhaustion logs an error, increments `datastore.refresh.abandoned`, and releases the partition reservation so a poison key cannot pin an idle partition indefinitely. Dependency callbacks finish before a refresh is appended, so callback failure or cancellation leaves the old retention evidence due for retry after restart. A small in-memory key/generation marker also lets later reads retry abandoned work. The marker retains no payload and survives dehydration, but not a process restart.
 
 Workers resolve current state under local mutation coordination. A stale read reserves its refresh under the publication lock when selecting the resident response value, before awaiting its consistent Redis read. The worker shares that read result and releases the reservation without appending when Redis reports a different value or tombstone. Pending reads preserve resident records missing from a rebuild's replay, but never replace a replayed update or resurrect a replayed tombstone. Coalesced reads use a concurrent lookup without the publication lock. Read admission uses an atomic reservation; dehydration clears its detached store after publishing the empty replacement and reopening admission.
 
@@ -323,6 +325,138 @@ Keep the storage, Redis, and namespace configuration from the deployment above. 
 | Content IDs | One stored blob per mapping is supported; mappings to multiple chunk blobs are rejected. Validate existing content before switching this selector. |
 
 Keep consistency-check features that depend on unsupported enumeration or relationship APIs disabled. For a bounded evaluation, turn off automatic deletion until the selected combination's retention behavior has been validated. Disabling conventional GC does not disable DataStore segment collection.
+
+## Remote Table Execution
+
+`DataStore.RemoteTables` selects application tables whose record operations execute on an API service.
+An empty list keeps all tables local. `ImportReceipt` always remains local. Configure the owning API
+with local tables and enable `DataStore.RefMergeWritesEnabled` on both sides when routing Ref remotely.
+Changing table ownership or the endpoint requires a restart.
+
+```yaml
+DataStore:
+  Enabled: true
+  RefMergeWritesEnabled: true
+  RemoteTables: [Ref, Blob, Cid]
+  RemoteEndpoint: http://jupiter-api:8080/
+```
+
+The client uses existing `ServiceCredentials` and global `Auth.Acls` grants on the API:
+`ReadDataStore` for reads and `WriteDataStore` for writes, deletions, refreshes and merges.
+The endpoint must reach an internal API listener. The remote client always uses Compact Binary,
+preserving native record bytes and storage metadata. The API also supports JSON for human debugging.
+Requests use the named `DataStore` HttpClient and its timeout across credentials, sending and body
+consumption. Connections are pooled; credentials are obtained for every operation.
+
+Selected tables create no local engine or log on the worker. Other tables continue executing locally,
+including dependency calls from a local Ref table to remotely owned Blob/Cid tables. Remote failures
+propagate rather than triggering local hydration. Only an explicit record-not-found response is a miss.
+Requests are not automatically retried: ordinary writes can have committed when a connection fails,
+and Ref put/finalize remain read-then-write operations rather than transactions across HTTP requests.
+
+Replication imports stream one record per merge request and retain completion receipts on the worker.
+Batching can be added later if replication lag or request volume warrants it. Production rollout still
+requires deployment configuration and validation against the intended backend topology and load.
+
+### Helm routing and worker defaults
+
+The chart creates an optional `<fullname>-internal` ClusterIP Service for the API's existing
+`internal-http` listener (container port 8080). It selects API pods, excludes workers and uses normal
+Kubernetes readiness. The Service exposes the internal listener, including the existing replication
+APIs. It has no ingress or external load balancer.
+
+| Helm value | Behavior |
+| --- | --- |
+| `internalService.enabled` | Defaults to `true`; the Service is created only when the API workload is enabled. |
+| `internalService.port` | Defaults to `8080`; changes the Service port while targeting `internal-http`. |
+| `worker.config.DataStore.RemoteTables` | Defaults to `[Ref, Blob, Cid]`; ignored when worker DataStore is disabled. An explicit subset or `[]` overrides the default. |
+| `worker.config.DataStore.RemoteEndpoint` | Defaults to `http://<fullname>-internal.<namespace>.svc:<port>/`, rendered from the release settings. An explicit absolute HTTP(S) base URL overrides it. |
+
+API table execution remains local by default. Scylla-only workers do not acquire DataStore residency
+or a remote dependency merely because the chart supports it. Execution selection leaves the existing
+Galileo/Scylla backend selectors, replication mode, replicated-table selection and checkpoint backend
+unchanged. Helm values under `config` and `worker.config` remain independent.
+
+Enable remote worker tables in an existing Galileo/DataStore deployment with regional Redis/S3
+storage, namespace/pool mappings, writable DataStore roots and credentials configured as described
+above. Keep the selected tables local on the API. Remote Ref requires `RefMergeWritesEnabled` on both
+the worker and API; enable those writes after the relevant readers are compatible.
+
+For a subset, set `worker.config.DataStore.RemoteTables: [Blob, Cid]`. To retain or restore local
+execution, set it to `[]`; deleting the key restores the chart default for DataStore-enabled workers.
+Changing ownership requires a worker restart with appropriate local memory and disk capacity.
+
+For a separately installed API or an existing internal Service, set
+`worker.config.DataStore.RemoteEndpoint` to its base URL, such as
+`http://existing-internal.api-namespace.svc:8080/`. Set `internalService.enabled: false` to omit this
+release's internal Service. A worker-only installation (`enabled: false`, `worker.enabled: true`)
+requires an explicit endpoint when remote tables are selected. The URL excludes `/api/v2/datastore`;
+the client appends the route. Credentials, query strings and fragments are not accepted in the URL.
+
+The defaults are defined in `values.yaml`; the chart renders template expressions in worker
+DataStore values and forwards the resulting configuration. The application validates enabled
+remote execution at startup. Ensure the endpoint reaches an API with DataStore enabled, the selected
+tables local, and merge-aware Ref writes enabled when using remote Ref.
+
+Use the existing `global.ServiceCredentials` for outbound requests. Add `ReadDataStore` and
+`WriteDataStore` to the matching worker identity's existing **global `global.auth.Acls` entry**;
+these native grants apply across keyspaces. `Auth.Policies` object grants do not substitute for them.
+Preserve its other actions, including `ReadTransactionLog` when it reads source segments, and all
+other identities when editing Helm lists. See [authentication](authentication.md#global-datastore-replication-grants).
+If network policies restrict pod traffic, allow workers to reach API pods on the internal listener.
+
+Deploy compatible API pods, the internal Service and grants first while workers explicitly use
+`RemoteTables: []`. Verify every selected API pod, shared-backend visibility, DNS and access before
+enabling remote worker tables. Then drain/restart workers without changing their Seed/Merge mode
+or deleting receipt state. Observe worker memory, replication backlog and API load before expanding.
+To roll back table execution, restore `RemoteTables: []` and drain/restart with adequate local resources;
+keep the API support available for workers still using it. Environment-specific values and live rollout
+remain separate from the reusable chart change.
+
+### Worker configuration and failures
+
+Remote table selections and their endpoint are ignored when `DataStore.Enabled=false`. Enabling
+DataStore activates the configured table ownership and local receipt/checkpoint lifecycle. Startup
+logs the effective local and remote table sets and remote endpoint. Table ownership and endpoint changes require a process restart. Remote execution is
+independent of the Filesystem/Redis log backend, the Seed/Merge replication mode, and the selection of
+tables to replicate. An empty `RemoteTables` list retains local execution.
+
+When DataStore is enabled, `UnrealCloudDDC.ReferencesDbImplementation=DataStore` and Ref executes
+remotely, startup rejects these enabled jobs because they require scans that the native HTTP API
+does not provide:
+
+| Setting | Required scan |
+| --- | --- |
+| `GC.CleanOldRefRecords` | Ref records and access times |
+| `GC.BlobCleanupServiceEnabled` together with `GC.CleanOldBlobs` | Ref namespaces |
+| `ConsistencyCheck.EnableRefStoreChecks` | Ref records |
+| `ConsistencyCheck.EnableBlobStoreChecks` | Ref namespaces |
+| `Metrics.Enabled` | Ref namespaces and buckets |
+
+These checks allow Galileo and Scylla Ref backends: their scans use Scylla even when Ref point
+operations also use remote DataStore. They also allow local Ref with remote Blob/Cid. Existing backend
+capabilities still apply; selecting remote execution does not add blob-reference tracking, bucket
+statistics or bulk Ref deletion to DataStore. Run required DataStore scans and bulk deletion on an
+owning API node, using existing controller access controls. Local DataStore reconciliation, retention,
+rebuilds and speculative hydration continue to operate only on locally owned tables, including receipts.
+
+An unavailable remote API does not prevent worker startup or fail its liveness/readiness probes.
+Monitor replication errors and backlog/progress as well as process health. Remote calls have the named
+HttpClient's end-to-end timeout; failures propagate instead of becoming record misses or creating local
+application-table state. Independent jobs can continue while remote-dependent replication is stalled.
+
+Replication retains its existing concurrency and polling settings. Failed imports remain unreceipted
+and are retried on a later discovery sweep; individual remote mutations are not retried by the client.
+The DataStore high-water mark is observational and does not suppress unfinished imports. An ordinary
+write may have committed before its response was lost, so a caller must resolve an uncertain outcome
+according to that operation's semantics. During normal shutdown, replication is cancelled and joined
+before the local table-log service performs its final flush. Keep existing receipt storage and allow
+the shutdown grace period to complete; an abrupt process loss is not equivalent to a normal drain.
+
+Workers and API owners must agree on namespace policies, storage-pool mappings and regional storage.
+Visibility across API pods requires their intended shared log/storage backend; separate pod-local
+Filesystem logs do not establish it. Validate that topology and the API-first rollout before enabling
+production workers.
 
 ## Cross-Region Replication
 

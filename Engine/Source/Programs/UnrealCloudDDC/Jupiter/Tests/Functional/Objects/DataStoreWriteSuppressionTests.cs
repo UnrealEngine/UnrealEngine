@@ -185,7 +185,7 @@ namespace Jupiter.FunctionalTests.References
 		private async Task<DataStorePartitionValue> GetResidentValueAsync(RefId key)
 		{
 			IDataStoreTableService tableService = _server!.Services.GetRequiredService<IDataStoreTableService>();
-			DataStoreTable<DataStoreRefRecord> table = tableService.GetTableByType<DataStoreRefRecord>();
+			DataStoreTable<DataStoreRefRecord> table = tableService.GetLocalTableByType<DataStoreRefRecord>();
 
 			// consistentRead stays off deliberately: this asserts on what is resident, not on the recent-value cache
 			DataStorePartitionValue? value = await table.FindAsync(Keyspace, TestBucket, DataStoreRefRecord.GetPartitionKey(key), cancellationToken: CancellationToken.None);

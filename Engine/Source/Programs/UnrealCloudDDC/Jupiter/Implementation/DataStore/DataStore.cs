@@ -129,6 +129,12 @@ public class BlockPartitionSettings
 
 public class DataStoreSettings
 {
+	/// <summary>Tables executed remotely. Empty by default; changing ownership requires restart. ImportReceipt must remain local.</summary>
+	public List<TableType> RemoteTables { get; } = new List<TableType>();
+
+	/// <summary>Base HTTP endpoint of the service owning remote tables. Changing it requires restart.</summary>
+	public Uri? RemoteEndpoint { get; set; }
+
 	/// <summary>Write versioned Ref mutations. Enable only after all regional readers support the format, and everywhere before enabling DataStore replication.</summary>
 	public bool RefMergeWritesEnabled { get; set; } = false;
 

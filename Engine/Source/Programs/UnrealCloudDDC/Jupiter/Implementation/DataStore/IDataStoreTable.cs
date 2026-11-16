@@ -1,0 +1,23 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Jupiter.DataStore;
+
+/// <summary>Record operations, independent of table residency and partition management.</summary>
+public interface IDataStoreTable<T> where T : struct, IDataStoreTableObject<T>
+{
+	/// <summary>Reads a visible record, optionally projecting metadata without loading its payload.</summary>
+	Task<DataStoreRecordView> FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
+		bool consistentRead = false, bool throwOnIncompleteState = false, bool includePayload = true, CancellationToken cancellationToken = default);
+
+	Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, bool isFinalized, CancellationToken cancellationToken);
+	Task DeleteAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken cancellationToken);
+
+	/// <summary>Refreshes native record lifetime with the existing foreground/background admission behavior.</summary>
+	Task EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken);
+
+	/// <summary>Merges a typed import without performing an ordinary-use dependency refresh.</summary>
+	Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, T record, CancellationToken cancellationToken);
+}

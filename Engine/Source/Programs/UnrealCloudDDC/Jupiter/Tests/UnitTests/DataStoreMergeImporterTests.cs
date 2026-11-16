@@ -651,8 +651,8 @@ public class DataStoreMergeImporterTests
 		public ReplicatorStateStore States { get; }
 		public Mock<IReplicationLog> Legacy { get; } = new();
 		public int LegacyResolutions { get; private set; }
-		public DataStoreTable<DataStoreRefRecord> Refs => Tables.GetTableByType<DataStoreRefRecord>();
-		public DataStoreTable<DataStoreCidRecord> Cids => Tables.GetTableByType<DataStoreCidRecord>();
+		public DataStoreTable<DataStoreRefRecord> Refs => Tables.GetLocalTableByType<DataStoreRefRecord>();
+		public DataStoreTable<DataStoreCidRecord> Cids => Tables.GetLocalTableByType<DataStoreCidRecord>();
 		public Log CidLog => GetLog(Keyspace, TableType.Cid, "bucket");
 		public Log RefLog => GetLog(Keyspace, TableType.Ref, "bucket");
 		public int ReceiptAppends => Logs.Values.Where(log => log.Type == TableType.ImportReceipt).Sum(log => log.Appends);
@@ -707,7 +707,7 @@ public class DataStoreMergeImporterTests
 		private void DisposeTable<T>() where T : struct, IDataStoreTableObject<T>
 		{
 			ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<T>>> partitions =
-				(ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<T>>>)typeof(DataStoreTable<T>).GetField("_partitions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Tables.GetTableByType<T>())!;
+				(ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<T>>>)typeof(DataStoreTable<T>).GetField("_partitions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Tables.GetLocalTableByType<T>())!;
 			foreach (DataStoreTablePartition<T> partition in partitions.Values.SelectMany(prefixes => prefixes.Values))
 			{
 				partition.Dispose();

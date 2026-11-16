@@ -183,7 +183,7 @@ namespace Jupiter.FunctionalTests.Replication
 				}
 				else
 				{
-					await secondTables.GetTableByType<DataStoreCidRecord>().InsertAsync(_keyspace, "ab", Key(0), new(BlobId.FromBlob(new byte[] { 255 })), true, default);
+					await secondTables.GetLocalTableByType<DataStoreCidRecord>().InsertAsync(_keyspace, "ab", Key(0), new(BlobId.FromBlob(new byte[] { 255 })), true, default);
 				}
 				redis.RegisterProfiler(() => profiling);
 			}
@@ -231,8 +231,8 @@ namespace Jupiter.FunctionalTests.Replication
 			await restarted.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(_keyspace, type, "ab").ReconcileLogEntriesAsync(allowUploads: false);
 			IDataStoreTableService restartedTables = restarted.Services.GetRequiredService<IDataStoreTableService>();
 			DataStorePartitionValue? replayed = type == TableType.Ref
-				? await restartedTables.GetTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(_keyspace, "ab", Key(0), default)
-				: await restartedTables.GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(_keyspace, "ab", Key(0), default);
+				? await restartedTables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(_keyspace, "ab", Key(0), default)
+				: await restartedTables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(_keyspace, "ab", Key(0), default);
 			Assert.IsNotNull(replayed);
 			CollectionAssert.AreEqual(winner, replayed.Value.GetFirstRow());
 		}
@@ -364,7 +364,7 @@ namespace Jupiter.FunctionalTests.Replication
 		[TestMethod]
 		public async Task SourceApiDiscoversListsAndDownloadsRealPoolPartitionAsync()
 		{
-			DataStoreTable<DataStoreCidRecord> table = Server!.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>();
+			DataStoreTable<DataStoreCidRecord> table = Server!.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreCidRecord>();
 			await table.InsertAsync(_keyspace, "discovery", Key(0), new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 4 })), true, default);
 			await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(_keyspace, TableType.Cid, "discovery").FlushAsync();
 			using HttpClient client = Server.CreateClient();
@@ -439,7 +439,7 @@ namespace Jupiter.FunctionalTests.Replication
 				Assert.IsFalse(await replicator.TriggerNewReplicationsAsync(), "Seed should skip the existing object before any reader hydration.");
 				await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix).ReconcileLogEntriesAsync(allowUploads: false);
 			}
-			DataStorePartitionValue value = (await tableService.GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
+			DataStorePartitionValue value = (await tableService.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord actual);
 			Assert.AreEqual(record, actual);
 			await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix).FlushAsync();

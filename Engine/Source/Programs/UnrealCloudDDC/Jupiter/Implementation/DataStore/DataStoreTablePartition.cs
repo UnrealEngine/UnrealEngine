@@ -10,6 +10,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -388,7 +389,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 	private readonly KeyspaceId _keyspaceId;
 	private readonly TableType _type;
 	private readonly string _prefix;
-	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
+	private readonly Func<KeyspaceId, string, TObjectType, CancellationToken, Task>? _onObjectWritten;
 	private readonly PartitionStoreSelection _storeSelection;
 	private volatile IPartitionRecordStore _store;
 	private readonly IDataStoreTableLog _tableLog;
@@ -466,12 +467,12 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 	private readonly KeyValuePair<string, object?>[] _metricTags;
 	private long _trackedBytes;
 
-	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, bool compactPartitions, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
+	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, bool compactPartitions, Func<KeyspaceId, string, TObjectType, CancellationToken, Task>? onObjectWritten = null)
 		: this(provider, keyspaceId, type, prefix, PartitionStoreSelection.Resolve(provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue, TObjectType.HasSortKey(), compactPartitions), onObjectWritten)
 	{
 	}
 
-	internal DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, PartitionStoreSelection selection, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
+	internal DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, PartitionStoreSelection selection, Func<KeyspaceId, string, TObjectType, CancellationToken, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
 		_tracer = provider.GetRequiredService<Tracer>();
@@ -1693,32 +1694,23 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 
 			if (writeToLog)
 			{
+				if (admission != null && _onObjectWritten != null && !deleted)
+				{
+					// Block writes must finish dependency keepalive before creating durable retention evidence.
+					await _onObjectWritten.Invoke(_keyspaceId, _prefix, record, cancellationToken);
+					cancellationToken.ThrowIfCancellationRequested();
+				}
 				await InsertIntoLogAsync(key, payload, cancellationToken);
 
 				if (_onObjectWritten != null && !deleted)
 				{
-					try
+					if (admission == null)
 					{
-						await _onObjectWritten.Invoke(_keyspaceId, _prefix, record);
-						if (admission != null)
-						{
-							_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
-						}
+						await _onObjectWritten.Invoke(_keyspaceId, _prefix, record, cancellationToken);
 					}
-					catch when (admission != null)
+					else
 					{
-						// The append is already durable. Keep its admitted slot, but leave the value due for
-						// refresh so a retry cannot suppress the unfinished object-written callback.
-						try
-						{
-							_refreshFailures[key] = Volatile.Read(ref _refreshGeneration);
-							UpsertRecord(key, new DataStorePartitionValue(payload, isFinalized, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc)), admission: admission);
-						}
-						catch (Exception publicationError)
-						{
-							_logger.LogError(publicationError, "Failed to publish the durable record after an object-written callback failed for {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
-						}
-						throw;
+						_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
 					}
 				}
 			}
@@ -1732,7 +1724,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		}
 	}
 
-	private async Task RefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, RefreshWork? pending = null, bool onRequestPath = true, byte[]? knownRecentValue = null)
+	private async Task RefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken, RefreshWork? pending = null, bool onRequestPath = true, byte[]? knownRecentValue = null, bool throwOnIncompleteState = false)
 	{
 		// A queued refresh holds an operation reservation; explicit callers hold their own. Resolve the value
 		// only after taking the mutation gate, never republish the payload captured by the original read.
@@ -1747,8 +1739,15 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		if (_store is BlockPartitionStore)
 		{
 			using BlockPartitionStore.ReadLease? read = CapturePagedRead(key);
+			if (read == null)
+			{
+				ThrowIfStateIncomplete(throwOnIncompleteState);
+				return;
+			}
 			// Fresh dependencies need no payload read, but replayed appends may still owe a callback.
-			if (read == null || (!ShouldRefresh(read.LastLogWriteTimeUtc) && pending?.AttemptedPayload == null && !HasFailedRefresh(key)))
+			// Explicit refresh must also check possible tombstones before accepting an incomplete partition.
+			bool needsVisibilityCheck = throwOnIncompleteState && IsDegraded && !read.IsFinalized && TObjectType.MayContainTombstone(read.Length);
+			if (!needsVisibilityCheck && !ShouldRefresh(read.LastLogWriteTimeUtc) && pending?.AttemptedPayload == null && !HasFailedRefresh(key))
 			{
 				return;
 			}
@@ -1758,7 +1757,12 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		{
 			selected = await ReadRecordAsync(key, cancellationToken);
 		}
-		if (!selected.HasValue || !IsVisible(selected.Value) || !selected.Value.IsFinalized)
+		if (!selected.HasValue || !IsVisible(selected.Value))
+		{
+			ThrowIfStateIncomplete(throwOnIncompleteState);
+			return;
+		}
+		if (!selected.Value.IsFinalized)
 		{
 			return;
 		}
@@ -1771,8 +1775,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		{
 			return;
 		}
-		// Replay can observe a successful append while its callback is still failing. A retry must finish
-		// that callback even when replay has made the resident log timestamp look fresh.
+		// An append can commit before reporting failure. Retain the attempted refresh across replay.
 		bool unfinishedAttempt = pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(payload, pending.AttemptedPayload);
 		if (!ShouldRefresh(value.LastLogWriteTimeUtc) && !unfinishedAttempt && !HasFailedRefresh(key))
 		{
@@ -1782,7 +1785,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		{
 			// Avoid a known newer remote value (including a tombstone). This is not a distributed CAS: the
 			// existing cross-pod ordering model still applies to changes arriving after this check.
-			byte[]? recent = await _tableLog.ReadRecentValueAsync(key);
+			byte[]? recent = await ReadRecentValueAsync(key, cancellationToken);
 			if (recent != null && !ByteArrayComparer.Default.Equals(payload, recent)
 				&& !(pending?.AttemptedPayload != null && ByteArrayComparer.Default.Equals(recent, pending.AttemptedPayload)
 					&& ByteArrayComparer.Default.Equals(payload, pending.SourcePayload)))
@@ -1810,40 +1813,38 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			}
 		}
 		using BlockPartitionStore.WriteReservation? admission = _store is BlockPartitionStore writeBlock ? await writeBlock.ReserveWriteAsync(key, payload, cancellationToken) : null;
-		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
-		async Task NotifyAsync()
+		// Commit fresh retention evidence only after the dependencies have been refreshed successfully.
+		if (_onObjectWritten != null)
 		{
-			if (_onObjectWritten != null)
+			TObjectType.Deserialize(payload, out TObjectType record);
+			await _onObjectWritten(_keyspaceId, _prefix, record, cancellationToken);
+		}
+		if ((_backgroundRefreshEnabled || TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None) && _tableLog.ReadRecentValueSupported)
+		{
+			// Dependencies may have waited on remote services while another pod updated or deleted the record.
+			byte[]? recent = await ReadRecentValueAsync(key, cancellationToken);
+			if (recent != null && !ByteArrayComparer.Default.Equals(value.GetFirstRow(), recent)
+				&& !ByteArrayComparer.Default.Equals(payload, recent))
 			{
-				TObjectType.Deserialize(payload, out TObjectType record);
-				await _onObjectWritten(_keyspaceId, _prefix, record);
+				return;
 			}
 		}
-		// Observe BOTH branches even if one throws synchronously or faults before the other completes.
-		Task notify = NotifyAsync();
-		Task append = AppendAsync();
-		try
-		{
-			await Task.WhenAll(notify, append);
-		}
-		catch when (append.IsCompletedSuccessfully && (TObjectType.MergeCapabilities & DataStoreMergeCapabilities.Freshness) != 0)
-		{
-			// Retain our acknowledged freshness so its Redis value cannot suppress a foreground retry.
-			// Keep the callback due even if replay subsequently updates the physical write timestamp.
-			try
-			{
-				_refreshFailures[key] = Volatile.Read(ref _refreshGeneration);
-				UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc)), admission: admission);
-			}
-			catch (Exception publicationError)
-			{
-				_logger.LogError(publicationError, "Failed to publish the durable refresh after an object-written callback failed for {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
-			}
-			throw;
-		}
-		// Failed/partial attempts must remain due, otherwise the retry could skip unfinished blob refreshes.
+		cancellationToken.ThrowIfCancellationRequested();
+		await InsertIntoLogAsync(key, payload, cancellationToken);
 		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized), admission: admission);
 		_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
+	}
+
+	private async Task<byte[]?> ReadRecentValueAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
+	{
+		try
+		{
+			return await _tableLog.ReadRecentValueAsync(key).WaitAsync(cancellationToken);
+		}
+		catch (Exception exception) when (exception is not (OperationCanceledException or RemoteServiceException))
+		{
+			throw new RemoteServiceException("Unable to read recent DataStore state for refresh.", exception);
+		}
 	}
 
 	/// <summary>Times the log append independently of the required object-written callback.</summary>
@@ -1904,7 +1905,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 
 		cancellationToken.ThrowIfCancellationRequested();
 
-		await RefreshAsync(key, cancellationToken, onRequestPath: onRequestPath);
+		await RefreshAsync(key, cancellationToken, onRequestPath: onRequestPath, throwOnIncompleteState: true);
 	}
 
 	/// <summary>
@@ -1938,7 +1939,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 					await RefreshAsync(key, cancellationToken, knownRecentValue: recentValue);
 				}
 			}
-			catch (Exception exception) when (exception is not (PartitionCapacityException or PartitionAdmissionException))
+			catch (Exception exception) when (exception is not (PartitionCapacityException or PartitionAdmissionException or RemoteServiceException or PartitionStateIncompleteException or OperationCanceledException))
 			{
 				// invalid object, ignore it
 				return null;

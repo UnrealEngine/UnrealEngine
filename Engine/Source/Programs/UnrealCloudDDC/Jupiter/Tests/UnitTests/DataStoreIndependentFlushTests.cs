@@ -357,7 +357,7 @@ public class DataStoreIndependentFlushTests
 	public async Task ReconciliationFailureDoesNotStartRetentionAsync()
 	{
 		await using Fixture fixture = new();
-		fixture.Tables.Setup(x => x.GetTableTypes()).Throws(new IOException("injected startup failure"));
+		fixture.Tables.Setup(x => x.GetLocalTableTypes()).Throws(new IOException("injected startup failure"));
 		await Assert.ThrowsAsync<IOException>(() => fixture.Host.StartAsync());
 		fixture.Tables.Verify(x => x.RunGarbageCollectionAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 	}
@@ -479,7 +479,8 @@ public class DataStoreIndependentFlushTests
 			}).Build();
 			Logs = (DataStoreTableLogService)Host.Services.GetRequiredService<IDataStoreTableLogService>();
 			Retention = Host.Services.GetRequiredService<DataStoreRetentionService>();
-			Tables.Setup(x => x.GetTableTypes()).Returns(Array.Empty<TableType>());
+			Tables.Setup(x => x.IsLocal(It.IsAny<TableType>())).Returns(true);
+			Tables.Setup(x => x.GetLocalTableTypes()).Returns(Array.Empty<TableType>());
 			Tables.Setup(x => x.RunGarbageCollectionAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.Returns(async (TableType type, KeyspaceId keyspace, string prefix, CancellationToken token) =>
 				{

@@ -1,0 +1,656 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.AspNet;
+using EpicGames.Serialization;
+using Jupiter.Common;
+using Jupiter.Controllers;
+using Jupiter.DataStore;
+using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using Serilog;
+
+namespace Jupiter.FunctionalTests.Replication;
+
+[TestClass]
+[DoNotParallelize]
+public class RemoteDataStoreReplicationTests : FunctionalTestBase
+{
+	private const string Source = "http://source/";
+	private const string Name = "remote-replication";
+	private const string Prefix = "ab";
+	private static readonly NamespaceId s_namespace = new NamespaceId("remote-replication");
+	private static readonly KeyspaceId s_pool = new KeyspaceId("shared-pool");
+	private static readonly DataStorePartitionKey s_first = DataStoreRefRecord.GetPartitionKey(RefId.FromName("first"));
+	private static readonly DataStorePartitionKey s_second = DataStoreRefRecord.GetPartitionKey(RefId.FromName("second"));
+	private readonly InMemoryDataStoreObjectStore _objects = new InMemoryDataStoreObjectStore();
+	private readonly List<string> _roots = new List<string>();
+	private readonly ConcurrentQueue<DataStoreMergeEntry> _merges = new ConcurrentQueue<DataStoreMergeEntry>();
+	private readonly ConcurrentQueue<bool> _changed = new ConcurrentQueue<bool>();
+	private readonly ConcurrentQueue<string> _requests = new ConcurrentQueue<string>();
+	private readonly ConcurrentQueue<string> _temporaryFiles = new ConcurrentQueue<string>();
+	private readonly Mock<ILeaderElection> _leadership = new Mock<ILeaderElection>();
+	private readonly Mock<IReferenceResolver> _resolver = new Mock<IReferenceResolver>(MockBehavior.Strict);
+	private readonly Mock<IReplicationLog> _legacy = new Mock<IReplicationLog>();
+	private IHost? _api;
+	private IHost? _worker;
+	private Func<int, CancellationToken, Task<HttpResponseMessage?>>? _beforeMerge;
+	private Func<int, HttpResponseMessage, CancellationToken, Task>? _afterMerge;
+	private bool _isLeader = true;
+	private bool _blobCheckpoints;
+	private int _mergeCount;
+
+	[TestCleanup]
+	public async Task CleanupAsync()
+	{
+		try
+		{
+			await StopWorkerAsync();
+		}
+		finally
+		{
+			try
+			{
+				await CleanupHostsAsync();
+			}
+			finally
+			{
+				foreach (string root in _roots)
+				{
+					if (Directory.Exists(root))
+					{
+						Directory.Delete(root, true);
+					}
+				}
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref, 0)]
+	[DataRow(TableType.Ref, 1)]
+	[DataRow(TableType.Ref, 2)]
+	[DataRow(TableType.Cid, 0)]
+	[DataRow(TableType.Cid, 1)]
+	[DataRow(TableType.Cid, 2)]
+	public async Task FailedImportsReplayAfterRestartWithoutPrematureReceiptsAsync(TableType type, int failure)
+	{
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(type);
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(type, bytes);
+		using SourceHandler source = new SourceHandler(segment, bytes);
+		TaskCompletionSource reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		bool loseFinalResponse = failure == 2;
+		int failBefore = failure == 0 ? 1 : 2;
+		if (loseFinalResponse)
+		{
+			_afterMerge = async (number, _, token) =>
+			{
+				if (number == entries.Length)
+				{
+					reached.TrySetResult();
+					await release.Task.WaitAsync(token);
+					throw new HttpRequestException("Lost acknowledgement after the API applied the final record.");
+				}
+			};
+		}
+		else
+		{
+			_beforeMerge = async (number, token) =>
+			{
+				if (number != failBefore)
+				{
+					return null;
+				}
+				reached.TrySetResult();
+				await release.Task.WaitAsync(token);
+				return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+			};
+		}
+		using (DataStoreReplicator replicator = Replicator(source, type))
+		{
+			Task<bool> pending = replicator.TriggerNewReplicationsAsync();
+			try
+			{
+				await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.IsFalse(await HasReceiptAsync(segment));
+				Assert.IsFalse(pending.IsCompleted);
+			}
+			finally
+			{
+				release.TrySetResult();
+			}
+			Assert.IsFalse(await pending.WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.IsNotNull(replicator.State.LastBucket, "The observational checkpoint may advance past an unreceipted segment.");
+		}
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.AreEqual(loseFinalResponse ? 3 : failBefore, _merges.Count, "A failed request must not be retried inside the remote table.");
+		await RestartWorkerAsync();
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		_beforeMerge = null;
+		_afterMerge = null;
+		int requestsBeforeRetry = _merges.Count;
+		int resultsBeforeRetry = _changed.Count;
+		using (DataStoreReplicator retry = Replicator(source, type))
+		{
+			Assert.IsTrue(await retry.TriggerNewReplicationsAsync());
+		}
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		AssertNativeRequests(entries, _merges.Skip(requestsBeforeRetry).ToArray());
+		CollectionAssert.AreEqual(loseFinalResponse ? new[] { false, false, false } : new[] { failure == 0, true, type == TableType.Ref }, _changed.Skip(resultsBeforeRetry).ToArray());
+		await AssertFinalStateAsync(type, entries);
+		await RestartWorkerAsync();
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		int completedRequests = _merges.Count;
+		using (DataStoreReplicator completed = Replicator(source, type))
+		{
+			Assert.IsFalse(await completed.TriggerNewReplicationsAsync());
+		}
+		Assert.AreEqual(completedRequests, _merges.Count);
+		Assert.AreEqual(2, source.Downloads, "A durable receipt must skip re-downloading a completed segment.");
+		AssertReceiptOnlyWorker();
+		_resolver.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(false, 1)]
+	[DataRow(false, 3)]
+	[DataRow(true, 1)]
+	[DataRow(true, 3)]
+	public async Task CancellationOrLeadershipLossLeavesRemoteImportsRetryableAsync(bool loseLeadership, int stopAfter)
+	{
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(TableType.Ref);
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(TableType.Ref, bytes);
+		TaskCompletionSource applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_afterMerge = async (number, _, token) =>
+		{
+			if (number == stopAfter)
+			{
+				applied.TrySetResult();
+				await release.Task.WaitAsync(token);
+			}
+		};
+		using CancellationTokenSource cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+		Task<bool> pending = ImportAsync(segment, bytes, cancellation.Token);
+		try
+		{
+			await applied.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.IsFalse(await HasReceiptAsync(segment));
+			if (loseLeadership)
+			{
+				_isLeader = false;
+			}
+			else
+			{
+				await cancellation.CancelAsync();
+			}
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.AreEqual(stopAfter, _merges.Count);
+		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
+		await RestartWorkerAsync();
+		_isLeader = true;
+		_afterMerge = null;
+		Assert.IsTrue(await ImportAsync(segment, bytes));
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		await AssertFinalStateAsync(TableType.Ref, entries);
+		Assert.IsTrue(_temporaryFiles.All(path => !File.Exists(path)));
+		AssertReceiptOnlyWorker();
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task SeedCheckpointDoesNotSuppressRemoteMergeAsync(TableType type)
+	{
+		await StartPairAsync();
+		(DataStorePartitionKey Key, byte[] Payload)[] entries = Entries(type);
+		if (type == TableType.Cid)
+		{
+			entries = entries[..2];
+		}
+		byte[] bytes = SegmentBytes(entries);
+		DataStoreSegmentReplicationLogEvent segment = Segment(type, bytes);
+		using SourceHandler source = new SourceHandler(segment, bytes);
+		string? checkpoint;
+		using (DataStoreReplicator seed = Replicator(source, type, DataStoreReplicationMode.Seed))
+		{
+			Assert.IsTrue(await seed.TriggerNewReplicationsAsync());
+			checkpoint = seed.State.LastBucket;
+			Assert.IsNotNull(checkpoint);
+		}
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.AreEqual(0, _requests.Count);
+		string path = $"Objects/{type}/{segment.Keyspace}/{Prefix}/{segment.SegmentId}.bulk";
+		Assert.IsTrue(_objects.Contains(path));
+		string downloaded = Path.Combine(_roots[0], "seed-check.bulk");
+		Assert.IsTrue(await _objects.GetFileAsync(segment.Keyspace, path, new FileInfo(downloaded), default));
+		CollectionAssert.AreEqual(bytes, await File.ReadAllBytesAsync(downloaded));
+		await RestartWorkerAsync();
+		using (DataStoreReplicator seed = Replicator(source, type, DataStoreReplicationMode.Seed))
+		{
+			Assert.IsFalse(await seed.TriggerNewReplicationsAsync());
+			Assert.AreEqual(checkpoint, seed.State.LastBucket);
+		}
+		Assert.AreEqual(1, source.Downloads);
+		Assert.AreEqual(0, _requests.Count);
+		using (DataStoreReplicator merge = Replicator(source, type))
+		{
+			Assert.IsTrue(await merge.TriggerNewReplicationsAsync());
+			Assert.AreEqual(checkpoint, merge.State.LastBucket);
+		}
+		Assert.AreEqual(2, source.Downloads);
+		AssertNativeRequests(entries, _merges.ToArray());
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		await AssertFinalStateAsync(type, entries);
+		await RestartWorkerAsync();
+		Assert.IsTrue(await HasReceiptAsync(segment));
+		using DataStoreReplicator completed = Replicator(source, type);
+		Assert.IsFalse(await completed.TriggerNewReplicationsAsync());
+		Assert.AreEqual(2, source.Downloads);
+		AssertReceiptOnlyWorker();
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task SeedCanCopyUnsupportedRecordsWithoutCompletingMergeAsync(TableType type)
+	{
+		await StartPairAsync();
+		byte[] bytes = DataStoreSegmentTestData.CreateRecordSegmentBytes(s_first, new byte[] { 255, 255, 255, 255 });
+		DataStoreSegmentReplicationLogEvent segment = Segment(type, bytes);
+		using SourceHandler source = new SourceHandler(segment, bytes);
+		using (DataStoreReplicator seed = Replicator(source, type, DataStoreReplicationMode.Seed))
+		{
+			Assert.IsTrue(await seed.TriggerNewReplicationsAsync());
+		}
+		Assert.IsTrue(_objects.Contains($"Objects/{type}/{segment.Keyspace}/{Prefix}/{segment.SegmentId}.bulk"));
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		await RestartWorkerAsync();
+		using DataStoreReplicator merge = Replicator(source, type);
+		Assert.IsFalse(await merge.TriggerNewReplicationsAsync());
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.IsFalse(await merge.TriggerNewReplicationsAsync());
+		Assert.IsFalse(await HasReceiptAsync(segment));
+		Assert.AreEqual(3, source.Downloads);
+		Assert.AreEqual(0, _merges.Count, "The existing native import validator rejects unknown records before forwarding.");
+		AssertReceiptOnlyWorker();
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task BlobReplicationUsesRemoteIndexAndSelectedCheckpointBackendAsync(bool blobCheckpoints)
+	{
+		_blobCheckpoints = blobCheckpoints;
+		ReplicatorState? legacyState = null;
+		_legacy.Setup(log => log.GetReplicatorStateAsync(s_namespace, Name)).ReturnsAsync(() => legacyState);
+		_legacy.Setup(log => log.UpdateReplicatorStateAsync(s_namespace, Name, It.IsAny<ReplicatorState>()))
+			.Callback<NamespaceId, string, ReplicatorState>((_, _, state) => legacyState = state).Returns(Task.CompletedTask);
+		await StartPairAsync();
+		byte[] bytes = new byte[] { 9, 8, 7, 6 };
+		BlobId blob = BlobId.FromBlob(bytes);
+		DateTime bucketTime = DateTime.UtcNow.AddMinutes(-15).ToReplicationBucket();
+		string bucket = bucketTime.ToReplicationBucketIdentifier();
+		ReplicationStateKey key = new ReplicationStateKey(s_namespace, Name, ReplicatorVersion.Blobs, Source);
+		ReplicatorStateStore stateStore = _worker!.Services.GetRequiredService<ReplicatorStateStore>();
+		await stateStore.WriteAsync(key, bucketTime.AddMinutes(-5).ToReplicationBucketIdentifier());
+		int downloads = 0;
+		using CallbackHandler handler = new CallbackHandler(request =>
+		{
+			if (request.RequestUri!.AbsolutePath == $"/api/v1/blobs/{s_namespace}/{blob}")
+			{
+				downloads++;
+				return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+			}
+			List<BlobReplicationLogEvent> events = request.RequestUri.AbsolutePath.EndsWith("/" + bucket, StringComparison.Ordinal)
+				? new List<BlobReplicationLogEvent> { new BlobReplicationLogEvent(s_namespace, blob, Guid.NewGuid(), bucket, bucketTime, BlobReplicationLogEvent.OpType.Added, null) }
+				: new List<BlobReplicationLogEvent>();
+			return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new BlobReplicationLogEvents(events)) };
+		});
+		using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(_worker.Services,
+			new ReplicatorSettings { ConnectionString = Source, NamespaceToReplicate = s_namespace.ToString(), ReplicatorName = Name, Version = ReplicatorVersion.Blobs, MaxParallelReplications = 1 },
+			new ClusterSettings(), new ClientFactory(handler));
+		Assert.IsTrue(await replicator.TriggerNewReplicationsAsync());
+		Assert.AreEqual(1, downloads);
+		Assert.IsTrue(_requests.Any(request => request.StartsWith("GET /api/v2/datastore/blob/shared-pool/", StringComparison.Ordinal)));
+		Assert.IsTrue(_requests.Any(request => request.StartsWith("PUT /api/v2/datastore/blob/shared-pool/", StringComparison.Ordinal)));
+		await using BlobContents stored = await _worker.Services.GetRequiredService<IBlobService>().GetObjectAsync(s_namespace, blob);
+		using MemoryStream copy = new MemoryStream();
+		await stored.Stream.CopyToAsync(copy);
+		CollectionAssert.AreEqual(bytes, copy.ToArray());
+		string? completedBucket = (await stateStore.ReadAsync(key))!.LastBucket;
+		Assert.IsNotNull(completedBucket);
+		Assert.IsTrue(completedBucket.FromReplicationBucketIdentifier() >= bucketTime, "The checkpoint must advance past the seeded bucket and cover the downloaded blob.");
+		Assert.AreEqual(blobCheckpoints, _worker.Services.GetRequiredService<IDataStoreTableLogService>().GetAllLogs().Any(log => DataStoreImportReceipt.IsCheckpointPartition(log.Type, log.Prefix)));
+		_legacy.Verify(log => log.UpdateReplicatorStateAsync(s_namespace, Name, It.IsAny<ReplicatorState>()), blobCheckpoints ? Times.Never() : Times.AtLeastOnce());
+		AssertReceiptOnlyWorker();
+	}
+
+	private async Task StartPairAsync()
+	{
+		_leadership.Setup(election => election.IsThisInstanceLeader()).Returns(() => _isLeader);
+		_api = await StartHostAsync(false);
+		_worker = await StartHostAsync(true);
+	}
+
+	private async Task<IHost> StartHostAsync(bool worker)
+	{
+		string root = Path.Combine(Path.GetTempPath(), "remote-replication-" + Guid.NewGuid().ToString("N"));
+		_roots.Add(root);
+		Dictionary<string, string?> settings = new Dictionary<string, string?>
+		{
+			["UnrealCloudDDC:ReferencesDbImplementation"] = "DataStore",
+			["UnrealCloudDDC:ContentIdStoreImplementation"] = "DataStore",
+			["UnrealCloudDDC:BlobIndexImplementation"] = "DataStore",
+			["UnrealCloudDDC:ReplicationLogWriterImplementation"] = "Memory",
+			["UnrealCloudDDC:StorageImplementations:0"] = "Memory",
+			["UnrealCloudDDC:EventImplementation"] = "Local",
+			["UnrealCloudDDC:DataStoreImplementation"] = "Filesystem",
+			["DataStore:Enabled"] = "true", ["DataStore:RootDir"] = root,
+			["DataStore:RefMergeWritesEnabled"] = "true", ["DataStore:DehydrationEnabled"] = "true",
+			["DataStore:BlockPartitions:Enabled"] = "true",
+			["DataStore:BlockPartitions:PayloadPaging:Enabled"] = "true",
+			["DataStore:BlockPartitions:PayloadPaging:RootDir"] = Path.Combine(root, "payloads"),
+			["DataStore:BlobReplicationCheckpointsEnabled"] = _blobCheckpoints.ToString(),
+			["DataStore:RemoteEndpoint"] = "http://destination/",
+			["DataStore:RebuildCron"] = "0 0 30 2 *",
+			["PayloadBuffering:FilesystemTempPayloadRoot"] = Path.Combine(root, "temp"),
+			["Redis:Enabled"] = "false", ["CacheRef:Enabled"] = "false",
+			["S3:BucketName"] = "remote-replication", ["S3:SiteBucketsPerStoragePool:shared-pool:test"] = "remote-replication",
+		};
+		if (worker)
+		{
+			settings["DataStore:RemoteTables:0"] = "Ref";
+			settings["DataStore:RemoteTables:1"] = "Blob";
+			settings["DataStore:RemoteTables:2"] = "Cid";
+		}
+		IConfiguration configuration = new ConfigurationBuilder().AddJsonFile("appsettings.Testing.json").AddInMemoryCollection(settings).Build();
+		IHost host = new HostBuilder().ConfigureWebHost(web => web.UseTestServer().UseConfiguration(configuration).UseEnvironment("Testing")
+			.UseStartup<JupiterStartup>().ConfigureTestServices(services =>
+			{
+				services.AddSerilog((_, logger) => logger.ReadFrom.Configuration(configuration));
+				services.AddSingleton<IDataStoreObjectStore>(_objects);
+				services.AddSingleton(_leadership.Object);
+				services.AddSingleton(_resolver.Object);
+				services.AddSingleton(_legacy.Object);
+				services.AddSingleton(Mock.Of<IServiceCredentials>());
+				services.AddSingleton(Mock.Of<INamespacePolicyResolver>(resolver => resolver.GetPoliciesForNs(It.IsAny<NamespaceId>()) == new NamespacePolicy { StoragePool = "shared-pool", UseBlobIndexForExists = true }));
+				if (worker)
+				{
+					services.AddHttpClient("DataStore").ConfigurePrimaryHttpMessageHandler(() => _api!.GetTestServer().CreateHandler())
+						.AddHttpMessageHandler(() => new MergeHandler(this));
+				}
+			})).Build();
+		if (worker)
+		{
+			_worker = host;
+		}
+		else
+		{
+			TrackHost(host);
+		}
+		await host.StartAsync();
+		return host;
+	}
+
+	private async Task StopWorkerAsync()
+	{
+		IHost? host = _worker;
+		_worker = null;
+		if (host != null)
+		{
+			try
+			{
+				await host.StopAsync();
+			}
+			finally
+			{
+				if (host is IAsyncDisposable asyncHost)
+				{
+					await asyncHost.DisposeAsync();
+				}
+				else
+				{
+					host.Dispose();
+				}
+			}
+		}
+	}
+
+	private async Task RestartWorkerAsync()
+	{
+		foreach (IDataStoreTableLog log in _worker!.Services.GetRequiredService<IDataStoreTableLogService>().GetAllLogs())
+		{
+			await log.FlushAsync();
+		}
+		await StopWorkerAsync();
+		_worker = await StartHostAsync(true);
+		AssertReceiptOnlyWorker();
+	}
+
+	private void AssertReceiptOnlyWorker()
+	{
+		IDataStoreTableService tables = _worker!.Services.GetRequiredService<IDataStoreTableService>();
+		CollectionAssert.AreEquivalent(new[] { TableType.ImportReceipt }, tables.GetLocalTableTypes().ToArray());
+		Assert.IsTrue(_worker.Services.GetRequiredService<IDataStoreTableLogService>().GetAllLogs().All(log => log.Type == TableType.ImportReceipt));
+		string root = _worker.Services.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.RootDir;
+		foreach (TableType type in new[] { TableType.Ref, TableType.Cid, TableType.Blob })
+		{
+			Assert.ThrowsExactly<NotSupportedException>(() => tables.RequireLocal(type));
+			Assert.IsFalse(Directory.Exists(Path.Combine(root, type.ToString())));
+		}
+	}
+
+	private async Task<bool> HasReceiptAsync(DataStoreSegmentReplicationLogEvent segment)
+	{
+		DataStorePartitionKey key = DataStoreImportReceipt.CreateKey(Source, segment.Type.ToString(), segment.Keyspace.ToString(), segment.Prefix, segment.SegmentId.ToString());
+		DataStorePartitionValue? value = await _worker!.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>()
+			.ReadWithoutRefreshAsync(segment.Keyspace, key.ToString()[..2], key, default);
+		if (value.HasValue)
+		{
+			value.Value.AsObject(out DataStoreImportReceipt receipt);
+			Assert.IsFalse(receipt.IsCheckpoint);
+		}
+		return value.HasValue;
+	}
+
+	private Task<bool> ImportAsync(DataStoreSegmentReplicationLogEvent segment, byte[] bytes, CancellationToken cancellationToken = default)
+		=> _worker!.Services.GetRequiredService<DataStoreMergeImporter>().ImportAsync(Source, segment, async (file, token) =>
+		{
+			_temporaryFiles.Enqueue(file.FullName);
+			await File.WriteAllBytesAsync(file.FullName, bytes, token);
+			return true;
+		}, cancellationToken);
+
+	private DataStoreReplicator Replicator(SourceHandler source, TableType type, DataStoreReplicationMode mode = DataStoreReplicationMode.Merge)
+		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(_worker!.Services,
+			new ReplicatorSettings { ConnectionString = Source, NamespaceToReplicate = s_namespace.ToString(), ReplicatorName = Name,
+				Version = ReplicatorVersion.DataStore, DataStoreReplicationMode = mode, DataStoreTableTypes = new[] { type.ToString(), "Blob", "ImportReceipt" }, MaxParallelReplications = 1 },
+			new ClusterSettings(), new ClientFactory(source));
+
+	private static DataStoreSegmentReplicationLogEvent Segment(TableType type, byte[] bytes)
+		=> new DataStoreSegmentReplicationLogEvent(type == TableType.Ref ? KeyspaceId.FromNamespace(s_namespace) : s_pool, type, Prefix, DataStoreSegmentId.NewId(), bytes.LongLength);
+
+	private static (DataStorePartitionKey Key, byte[] Payload)[] Entries(TableType type)
+	{
+		if (type == TableType.Cid)
+		{
+			return new[]
+			{
+				(s_first, DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 1 })) { Weight = 1 })),
+				(s_second, DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 2 })) { Weight = 2 })),
+				(s_first, DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 3 })) { Weight = 3 })),
+			};
+		}
+		byte[] payload = CbObject.Empty.GetView().ToArray();
+		DataStoreRefRecord Record(byte version, bool deleted = false)
+		{
+			DataStoreRefRecord record = deleted ? new DataStoreRefRecord { Blob = Array.Empty<byte>() } : new DataStoreRefRecord(BlobId.FromBlob(payload), payload);
+			record.Metadata = new DataStoreMergeMetadata(new CbObjectId(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, version }), DateTime.UtcNow.Ticks, deleted, !deleted);
+			return record;
+		}
+		return new[] { (s_first, DataStoreRefRecord.Serialize(Record(1))), (s_second, DataStoreRefRecord.Serialize(Record(2))), (s_first, DataStoreRefRecord.Serialize(Record(3, true))) };
+	}
+
+	private static byte[] SegmentBytes((DataStorePartitionKey Key, byte[] Payload)[] entries)
+	{
+		using MemoryStream stream = new MemoryStream();
+		new CbObjectStreamHeader().WriteToStream(stream);
+		using BinaryWriter writer = new BinaryWriter(stream);
+		foreach ((DataStorePartitionKey key, byte[] payload) in entries)
+		{
+			writer.Write(key.ToByteArray());
+			writer.Write(payload.Length);
+			writer.Write(payload);
+		}
+		return stream.ToArray();
+	}
+
+	private static void AssertNativeRequests((DataStorePartitionKey Key, byte[] Payload)[] entries, DataStoreMergeEntry[] requests)
+	{
+		Assert.AreEqual(entries.Length, requests.Length);
+		for (int index = 0; index < entries.Length; index++)
+		{
+			Assert.AreEqual(Convert.ToHexStringLower(entries[index].Key.ToByteArray()), requests[index].Key);
+			CollectionAssert.AreEqual(entries[index].Payload, requests[index].Payload.ToArray());
+		}
+	}
+
+	private async Task AssertFinalStateAsync(TableType type, (DataStorePartitionKey Key, byte[] Payload)[] entries)
+	{
+		IDataStoreTableService tables = _api!.Services.GetRequiredService<IDataStoreTableService>();
+		KeyspaceId keyspace = type == TableType.Ref ? KeyspaceId.FromNamespace(s_namespace) : s_pool;
+		await _api.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix).FlushAsync();
+		Assert.IsTrue(await tables.DehydratePrefixIfIdleAsync(type, keyspace, Prefix, TimeSpan.Zero, default), "Final state must be read back from persisted segments.");
+		DataStorePartitionValue? first;
+		DataStorePartitionValue? second;
+		if (type == TableType.Ref)
+		{
+			first = await tables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, s_first, default);
+			second = await tables.GetLocalTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, s_second, default);
+		}
+		else
+		{
+			first = await tables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, s_first, default);
+			second = await tables.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, s_second, default);
+		}
+		Assert.IsTrue(first.HasValue);
+		Assert.IsTrue(second.HasValue);
+		CollectionAssert.AreEqual(entries[type == TableType.Ref ? 2 : 0].Payload, first.Value.GetFirstRow());
+		CollectionAssert.AreEqual(entries[1].Payload, second.Value.GetFirstRow());
+	}
+
+	private sealed class MergeHandler : DelegatingHandler
+	{
+		private readonly RemoteDataStoreReplicationTests _owner;
+		public MergeHandler(RemoteDataStoreReplicationTests owner) => _owner = owner;
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Assert.AreEqual("destination", request.RequestUri!.Host);
+			_owner._requests.Enqueue(request.Method + " " + request.RequestUri.AbsolutePath);
+			if (!request.RequestUri.AbsolutePath.EndsWith("/merge", StringComparison.Ordinal))
+			{
+				return await base.SendAsync(request, cancellationToken);
+			}
+			Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, request.Content!.Headers.ContentType!.MediaType);
+			DataStoreMergeRequest model = CbSerializer.Deserialize<DataStoreMergeRequest>(await request.Content.ReadAsByteArrayAsync(cancellationToken));
+			Assert.AreEqual(1, model.Records.Length);
+			_owner._merges.Enqueue(model.Records[0]);
+			int number = Interlocked.Increment(ref _owner._mergeCount);
+			HttpResponseMessage? injected = _owner._beforeMerge == null ? null : await _owner._beforeMerge(number, cancellationToken);
+			if (injected != null)
+			{
+				return injected;
+			}
+			HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+			try
+			{
+				Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
+				DataStoreMergeResponse result = CbSerializer.Deserialize<DataStoreMergeResponse>(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+				_owner._changed.Enqueue(result.Changed.Single());
+				if (_owner._afterMerge != null)
+				{
+					await _owner._afterMerge(number, response, cancellationToken);
+				}
+				return response;
+			}
+			catch
+			{
+				response.Dispose();
+				throw;
+			}
+		}
+	}
+
+	private sealed class SourceHandler : HttpMessageHandler
+	{
+		private readonly DataStoreSegmentReplicationLogEvent _segment;
+		private readonly byte[] _bytes;
+		public int Downloads { get; private set; }
+		public SourceHandler(DataStoreSegmentReplicationLogEvent segment, byte[] bytes) => (_segment, _bytes) = (segment, bytes);
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Assert.AreEqual("source", request.RequestUri!.Host);
+			string path = request.RequestUri.AbsolutePath;
+			HttpContent content;
+			if (path == $"/api/v1/replication-log/datastore/{_segment.Type}/prefixes")
+			{
+				Assert.AreEqual("?namespace=" + s_namespace, request.RequestUri.Query);
+				content = JsonContent.Create(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new DataStoreReplicationPartition(_segment.Keyspace, Prefix) }));
+			}
+			else if (path == $"/api/v1/replication-log/datastore/{_segment.Type}/{_segment.Keyspace}/{Prefix}/segments")
+			{
+				content = JsonContent.Create(new DataStoreSegmentReplicationLogEvents(new List<DataStoreSegmentReplicationLogEvent> { _segment }));
+			}
+			else
+			{
+				Assert.AreEqual($"/api/v1/replication-log/datastore/{_segment.Type}/{_segment.Keyspace}/{Prefix}/{_segment.SegmentId}", path);
+				Downloads++;
+				content = new ByteArrayContent(_bytes);
+			}
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+		}
+	}
+
+	private sealed class ClientFactory : IHttpClientFactory
+	{
+		private readonly HttpMessageHandler _handler;
+		public ClientFactory(HttpMessageHandler handler) => _handler = handler;
+		public HttpClient CreateClient(string name) => new HttpClient(_handler, disposeHandler: false);
+	}
+
+	private sealed class CallbackHandler : HttpMessageHandler
+	{
+		private readonly Func<HttpRequestMessage, HttpResponseMessage> _callback;
+		public CallbackHandler(Func<HttpRequestMessage, HttpResponseMessage> callback) => _callback = callback;
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(_callback(request));
+	}
+}

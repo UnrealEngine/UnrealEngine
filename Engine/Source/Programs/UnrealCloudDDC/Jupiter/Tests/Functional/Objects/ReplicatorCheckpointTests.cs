@@ -232,7 +232,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 		await checkpointLog.FlushAsync();
 		await store.WriteAsync(Key, "latest");
 		await checkpointLog.FlushAsync();
-		DataStoreTable<DataStoreImportReceipt> receipts = host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreImportReceipt>();
+		DataStoreTable<DataStoreImportReceipt> receipts = host.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreImportReceipt>();
 		await receipts.InsertAsync(keyspace, "ab", Key.Key, new(), true, default);
 		IDataStoreTableLog completionLog = logs.GetLogFor(keyspace, TableType.ImportReceipt, "ab");
 		await completionLog.FlushAsync();

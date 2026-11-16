@@ -134,7 +134,7 @@ namespace Jupiter.FunctionalTests.Replication
 			handler.Verify();
 
 			IDataStoreTableService tableService = Server.Services.GetRequiredService<IDataStoreTableService>();
-			DataStorePartitionValue value = (await tableService.GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
+			DataStorePartitionValue value = (await tableService.GetLocalTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(keyspace, Prefix, key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord actual);
 			Assert.AreEqual(record, actual);
 			Assert.IsFalse(_objectStore!.Contains(remotePath), "The source segment must not be copied to the destination.");
@@ -158,7 +158,7 @@ namespace Jupiter.FunctionalTests.Replication
 			string remotePath = $"Objects/{type}/{keyspace}/{Prefix}/{segmentId}.bulk";
 
 			IDataStoreTableService tableService = Server!.Services.GetRequiredService<IDataStoreTableService>();
-			await tableService.GetTableByType<DataStoreCidRecord>().InsertAsync(keyspace, Prefix, key, record, true, default);
+			await tableService.GetLocalTableByType<DataStoreCidRecord>().InsertAsync(keyspace, Prefix, key, record, true, default);
 			IDataStoreTableLog log = Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, Prefix);
 			await log.FlushAsync();
 			int segmentsBefore = _objectStore!.StoredPaths.Count(path => path.StartsWith($"Objects/{type}/", StringComparison.Ordinal));
@@ -281,7 +281,7 @@ namespace Jupiter.FunctionalTests.Replication
 			Assert.IsTrue(await merge.TriggerNewReplicationsAsync(), "Seed must not create a merge receipt or use its checkpoint to skip imports.");
 			Assert.IsFalse(await merge.TriggerNewReplicationsAsync());
 			handler.VerifyRequest(SegmentUrl(segment), Times.Exactly(2));
-			DataStorePartitionValue value = (await Server!.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>()
+			DataStorePartitionValue value = (await Server!.Services.GetRequiredService<IDataStoreTableService>().GetLocalTableByType<DataStoreCidRecord>()
 				.ReadWithoutRefreshAsync(keyspace, "ab", key, default))!.Value;
 			value.AsObject(out DataStoreCidRecord actual);
 			Assert.AreEqual(record, actual);

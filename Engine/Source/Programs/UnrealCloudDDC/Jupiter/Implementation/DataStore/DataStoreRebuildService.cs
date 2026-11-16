@@ -174,7 +174,7 @@ public class DataStoreRebuildService : CronService
 	private readonly record struct PendingTotal(long Segments, double OldestAgeSeconds);
 
 	/// <summary>
-	/// Pending segment totals and oldest pending age per table type. Every known type is seeded with zero, so a
+	/// Pending segment totals and oldest pending age per table type. Every local type is seeded with zero, so a
 	/// collection where nothing is pending reports zero rather than dropping the series - a gap reads as "no data",
 	/// which is the same shape as the failure these gauges exist to show.
 	/// </summary>
@@ -188,7 +188,7 @@ public class DataStoreRebuildService : CronService
 		}
 
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
-		foreach (TableType type in tableService.GetTableTypes())
+		foreach (TableType type in tableService.GetLocalTableTypes())
 		{
 			totals[type] = new PendingTotal(0, 0.0);
 		}

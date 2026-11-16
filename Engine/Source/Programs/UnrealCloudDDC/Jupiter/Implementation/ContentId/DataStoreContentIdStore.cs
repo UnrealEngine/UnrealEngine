@@ -19,7 +19,7 @@ namespace Jupiter.Implementation
 	{
 		private readonly Tracer _tracer;
 		private readonly INamespacePolicyResolver _policyResolver;
-		private readonly DataStoreTable<DataStoreCidRecord> _cidTable;
+		private readonly IDataStoreTable<DataStoreCidRecord> _cidTable;
 
 		public DataStoreContentIdStore(IDataStoreTableService tableService, Tracer tracer, INamespacePolicyResolver policyResolver)
 		{
@@ -43,14 +43,22 @@ namespace Jupiter.Implementation
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId contentId, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.cid_list");
-			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), consistentRead: true, cancellationToken: cancellationToken);
+			DataStoreRecordView value;
+			try
+			{
+				value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), consistentRead: true, throwOnIncompleteState: true, cancellationToken: cancellationToken);
+			}
+			catch (Exception exception) when (exception is RemoteServiceException or PartitionStateIncompleteException)
+			{
+				throw new ContentIdStoreUnavailableException("Error reading the DataStore content-ID mapping.", exception);
+			}
 
-			if (value == null)
+			if (!value.Found)
 			{
 				yield break;
 			}
 
-			value.Value.AsObject(out DataStoreCidRecord record);
+			value.AsObject(out DataStoreCidRecord record);
 			// Older records did not store compressed size; an unknown weight must not outrank a known one.
 			yield return new ContentIdMapping(record.Weight > 0 ? record.Weight : Int32.MaxValue, [BlobId.FromIoHash(record.Blob)]);
 		}

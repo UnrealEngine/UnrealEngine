@@ -605,6 +605,7 @@ public class BlockAdmissionTests
 					return true;
 				});
 			Mock<IDataStoreTableService> tables = new();
+			tables.Setup(x => x.IsLocal(It.IsAny<TableType>())).Returns(true);
 			tables.Setup(x => x.IncrementallyHydratePrefixAsync(message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, It.IsAny<CancellationToken>()))
 				.Returns(replay);
 			ServiceCollection services = new();
@@ -1228,6 +1229,7 @@ public class BlockAdmissionTests
 		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
 		Assert.IsTrue(fixture.Partition.IsDegraded);
 		await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => fixture.Partition.FindAsync(Key(99), false, true, default));
+		await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => fixture.Partition.EnsureRefreshAsync(Key(99), default));
 		fixture.SkipSegment = false;
 		await fixture.Coordinator.StartAsync(default);
 		await EventuallyAsync(() => fixture.Store.Count == 2 && fixture.Coordinator.PendingWork == 0);
@@ -1235,10 +1237,12 @@ public class BlockAdmissionTests
 		if (skipped)
 		{
 			await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => fixture.Partition.FindAsync(Key(99), false, true, default));
+			await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => fixture.Partition.EnsureRefreshAsync(Key(99), default));
 		}
 		else
 		{
 			Assert.IsNull(await fixture.Partition.FindAsync(Key(99), false, true, default));
+			await fixture.Partition.EnsureRefreshAsync(Key(99), default);
 		}
 	}
 
@@ -1680,23 +1684,25 @@ public class BlockAdmissionTests
 	}
 
 	[TestMethod]
-	public async Task FailedCallbackRetainsDurableSlotAndRemainsDueForRetryAsync()
+	public async Task FailedCallbackDoesNotAppendAndCanRetryAsync()
 	{
 		await using Fixture fixture = new(maxRecords: 1);
 		int attempts = 0;
 		fixture.OnWritten = () => ++attempts == 1 ? Task.FromException(new InvalidOperationException("callback failure")) : Task.CompletedTask;
 		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Partition.InsertAsync(Key(1), Record(1), true, default));
-		Assert.AreEqual(1, fixture.Store.Count);
-		Assert.IsTrue(fixture.Store.TryGetValue(Key(1), out DataStorePartitionValue pending));
-		Assert.AreEqual(DateTime.MinValue.Ticks, pending.LastLogWriteTimeUtc.Ticks);
-		// Replay can make the log timestamp fresh; the unfinished callback must still be retried.
+		Assert.AreEqual(0, fixture.Store.Count);
+		Assert.AreEqual(0, fixture.AppendAttempts);
+		// Replay must not recover a write whose dependency callback failed.
 		await fixture.Partition.IncrementallyHydrateAsync(DataStoreSegmentId.NewId(), default);
-		await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => fixture.Partition.InsertAsync(Key(2), Record(2), true, default));
 		await fixture.Partition.InsertAsync(Key(1), Record(1), true, default);
 		Assert.AreEqual(2, attempts);
-		Assert.AreEqual(2, fixture.AppendAttempts);
+		Assert.AreEqual(1, fixture.AppendAttempts);
 		Assert.IsTrue(fixture.Store.TryGetValue(Key(1), out DataStorePartitionValue complete));
 		Assert.IsTrue(complete.LastLogWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1));
+		await fixture.Partition.InsertAsync(Key(1), Record(1), true, default);
+		Assert.AreEqual(2, attempts, "A successful identical retry must still suppress redundant dependency work.");
+		Assert.AreEqual(1, fixture.AppendAttempts);
+		await Assert.ThrowsExactlyAsync<PartitionCapacityException>(() => fixture.Partition.InsertAsync(Key(2), Record(2), true, default));
 	}
 
 	[TestMethod]
@@ -1710,11 +1716,12 @@ public class BlockAdmissionTests
 		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.FindAsync(Key(1), false, false, default));
 		Assert.IsTrue(fixture.Store.TryGetValue(Key(1), out DataStorePartitionValue retained));
 		CollectionAssert.AreEqual(payload, retained.GetFirstRow());
+		Assert.AreEqual(0, fixture.AppendAttempts, "Dependency admission failure must not append a refresh.");
 		fixture.OnWritten = null;
 		DataStorePartitionValue? retried = await fixture.Partition.FindAsync(Key(1), false, false, default);
 		Assert.IsTrue(retried.HasValue);
 		CollectionAssert.AreEqual(payload, retried.Value.GetFirstRow());
-		Assert.AreEqual(2, fixture.AppendAttempts, "The failed refresh must remain due for retry.");
+		Assert.AreEqual(1, fixture.AppendAttempts, "The failed refresh must remain due for retry.");
 	}
 
 	[TestMethod]
@@ -1979,7 +1986,7 @@ public class BlockAdmissionTests
 		};
 		Exception error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Partition.InsertAsync(Key(1), Record(1), true, default));
 		Assert.AreSame(callbackFailure, error);
-		Assert.AreEqual(1, fixture.AppendAttempts);
+		Assert.AreEqual(0, fixture.AppendAttempts);
 	}
 
 	[TestMethod]
@@ -2084,7 +2091,7 @@ public class BlockAdmissionTests
 				MaxPartitionRecords = maxRecords, MaxPendingEntries = pendingEntries, MaxPendingBytes = 1024 * 1024,
 				TargetBlockBytes = 1024, MaxPublishRecords = 1, HandoffToReaders = true,
 			});
-			Partition = new(_provider, new("admission"), TableType.Blob, "00", selection, (_, _, _) => OnWritten?.Invoke() ?? Task.CompletedTask);
+			Partition = new(_provider, new("admission"), TableType.Blob, "00", selection, (_, _, _, _) => OnWritten?.Invoke() ?? Task.CompletedTask);
 		}
 
 		public void AddRemote(DataStoreSegmentId segment, DataStorePartitionKey key, byte[] bytes) => _entries.Add((segment, key, bytes));

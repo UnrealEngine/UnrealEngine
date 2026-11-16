@@ -12,23 +12,17 @@ using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
 
-internal interface IDataStoreMergeTable
-{
-	bool SupportsMerging { get; }
-	Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token);
-}
-
-public class DataStoreTable<TObjectType> : IDataStoreMergeTable where TObjectType : struct, IDataStoreTableObject<TObjectType>
+public class DataStoreTable<TObjectType> : IDataStoreTable<TObjectType> where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
-	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
+	private readonly Func<KeyspaceId, string, TObjectType, CancellationToken, Task>? _onObjectWritten;
 	private readonly PartitionStoreSelection _storeSelection;
 
 	private readonly ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>> _partitions = new ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>>();
 	private readonly IDataStoreTableLogService _tableLogService;
 
-	public DataStoreTable(IServiceProvider provider, TableType typeName, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
+	public DataStoreTable(IServiceProvider provider, TableType typeName, Func<KeyspaceId, string, TObjectType, CancellationToken, Task>? onObjectWritten = null)
 	{
 		_provider = provider;
 		_typeName = typeName;
@@ -51,19 +45,10 @@ public class DataStoreTable<TObjectType> : IDataStoreMergeTable where TObjectTyp
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
 
-	bool IDataStoreMergeTable.SupportsMerging => TObjectType.MergeCapabilities != DataStoreMergeCapabilities.None;
-
-	Task<bool> IDataStoreMergeTable.MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, byte[] payload, CancellationToken token)
+	public async Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, CancellationToken cancellationToken)
 	{
-		TObjectType.Deserialize(payload, out TObjectType record);
-		TObjectType.ValidateImport(record);
-		return MergeAsync(keyspace, prefix, key, TObjectType.WithStorageState(record, true), token);
-	}
-
-	internal async Task<bool> MergeAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, CancellationToken token)
-	{
-		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, token);
-		return await partition.MergeAsync(key, record, token);
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
+		return await partition.MergeAsync(key, TObjectType.WithStorageState(record, true), cancellationToken);
 	}
 
 	internal async Task<DataStorePartitionValue?> ReadWithoutRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, CancellationToken token)
@@ -78,6 +63,9 @@ public class DataStoreTable<TObjectType> : IDataStoreMergeTable where TObjectTyp
 		await partition.EnsureRefreshAsync(key, cancellationToken, onRequestPath);
 	}
 
+	Task IDataStoreTable<TObjectType>.EnsureRefreshAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, bool onRequestPath, CancellationToken cancellationToken)
+		=> EnsureRefreshAsync(keyspace, prefix, key, cancellationToken, onRequestPath);
+
 	/// <summary>
 	/// Looks up a key. <paramref name="throwOnIncompleteState"/> opts in to a throw rather than a miss when the partition
 	/// is known to be missing part of its log, see <see cref="DataStoreTablePartition{TObjectType}.FindAsync"/>.
@@ -89,11 +77,24 @@ public class DataStoreTable<TObjectType> : IDataStoreMergeTable where TObjectTyp
 		return value;
 	}
 
-	internal async Task<PartitionReadResult> FindRecordAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
-		bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)
+	async Task<DataStoreRecordView> IDataStoreTable<TObjectType>.FindAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key,
+		bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken cancellationToken)
 	{
-		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, token);
-		return await partition.FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, token);
+		if (TObjectType.HasSortKey())
+		{
+			throw new NotSupportedException("Record operations require a table without sort keys.");
+		}
+		DataStoreTablePartition<TObjectType> partition = await GetPartitionForPrefixAsync(keyspace, prefix, cancellationToken);
+		PartitionReadResult result = await partition.FindRecordAsync(key, consistentRead, throwOnIncompleteState, includePayload, cancellationToken);
+		if (result.Metadata is PartitionRecordMetadata metadata)
+		{
+			return DataStoreRecordView.FromMetadata(metadata.Header, metadata.PayloadLength, metadata.IsFinalized);
+		}
+		if (result.Value is DataStorePartitionValue value)
+		{
+			return DataStoreRecordView.FromPayload(value.GetFirstRow(), value.IsFinalized);
+		}
+		return default;
 	}
 
 	private ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> GetPartitionsForKeyspace(KeyspaceId keyspace)
