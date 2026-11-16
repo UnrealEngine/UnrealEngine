@@ -94,7 +94,7 @@ void ANavigationTestingActor::BeginDestroy()
 	if (OtherActor && OtherActor->OtherActor == this)
 	{
 		OtherActor->OtherActor = NULL;
-		OtherActor->LastPath.Reset();
+		OtherActor->ClearLastPath();
 	}
 	if (QueryTargetActor)
 	{
@@ -117,13 +117,11 @@ void ANavigationTestingActor::PreEditChange(FProperty* PropertyThatWillChange)
 		const FName ChangedPropName = PropertyThatWillChange->GetFName();
 		if (ChangedPropName == NAME_OtherActor && OtherActor && OtherActor->OtherActor == this)
 		{
+			// Recorded in the open transaction, so an undo restores the partner's link as well as this actor's.
+			OtherActor->Modify();
 			OtherActor->OtherActor = NULL;
-			OtherActor->LastPath.Reset();
-			LastPath.Reset();
-	#if WITH_EDITORONLY_DATA
-			OtherActor->EdRenderComp->MarkRenderStateDirty();
-			EdRenderComp->MarkRenderStateDirty();
-	#endif
+			OtherActor->ClearLastPath();
+			ClearLastPath();
 		}
 		else if (ChangedPropName == NAME_QueryTargetActor && QueryTargetActor)
 		{
@@ -210,6 +208,8 @@ void ANavigationTestingActor::PostEditChangeProperty(FPropertyChangedEvent& Prop
 				{
 					ANavigationTestingActor* OtherActorsOldOtherActor = OtherActor->OtherActor;
 
+					// Recorded in the open transaction, so an undo restores the partner's link as well as this actor's.
+					OtherActor->Modify();
 					OtherActor->OtherActor = this;
 					bSearchStart = !OtherActor->bSearchStart;
 
@@ -226,11 +226,9 @@ void ANavigationTestingActor::PostEditChangeProperty(FPropertyChangedEvent& Prop
 
 					if (OtherActorsOldOtherActor)
 					{
+						OtherActorsOldOtherActor->Modify();
 						OtherActorsOldOtherActor->OtherActor = NULL;
-						OtherActorsOldOtherActor->LastPath.Reset();
-#if WITH_EDITORONLY_DATA
-						OtherActorsOldOtherActor->EdRenderComp->MarkRenderStateDirty();
-#endif
+						OtherActorsOldOtherActor->ClearLastPath();
 					}
 				}
 			}
@@ -238,19 +236,12 @@ void ANavigationTestingActor::PostEditChangeProperty(FPropertyChangedEvent& Prop
 			{
 				if (OtherActor != NULL)
 				{
+					OtherActor->Modify();
 					OtherActor->bSearchStart = !bSearchStart;
-					OtherActor->LastPath.Reset();
-					if (OtherActor->EdRenderComp)
-					{
-						OtherActor->EdRenderComp->MarkRenderStateDirty();
-					}
+					OtherActor->ClearLastPath();
 				}
 
-				LastPath.Reset();
-				if (EdRenderComp)
-				{
-					EdRenderComp->MarkRenderStateDirty();
-				}
+				ClearLastPath();
 			}
 
 			UpdatePathfinding();
@@ -281,6 +272,46 @@ void ANavigationTestingActor::PostEditMove(bool bFinished)
 
 		UpdateLocalQueries();
 		UpdateTargetActorQueries();
+	}
+}
+
+void ANavigationTestingActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	RefreshPathAfterUndo();
+}
+
+void ANavigationTestingActor::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	// AActor::PostEditUndo calls this overload for a transaction with an annotation, which carries construction-script data, and does not
+	// forward it to the overload above.
+	Super::PostEditUndo(TransactionAnnotation);
+	RefreshPathAfterUndo();
+}
+
+void ANavigationTestingActor::RefreshPathAfterUndo()
+{
+	// An undone spawn leaves the actor garbage, with nothing to search.
+	if (!IsValid(this))
+	{
+		return;
+	}
+
+	// The pairing and the transforms are restored by now; LastPath is no property, so it is searched again or dropped. A search start with
+	// a partner searches as UpdatePathfinding would; a goal has its partner search again only when the partner's path went to the goal, so
+	// no path to a third actor is replaced. An unpaired actor drops its path: UpdatePathfinding would pair it with any unpaired actor.
+	if (OtherActor != NULL && (bSearchStart || OtherActor->LastPathGoal == this))
+	{
+		UpdatePathfinding();
+	}
+	else
+	{
+		PathfindingTime = 0.f;
+		PathfindingSteps = 0;
+#if WITH_RECAST && WITH_EDITORONLY_DATA
+		DebugSteps.Reset();
+#endif
+		ClearLastPath();
 	}
 }
 
@@ -345,11 +376,7 @@ void ANavigationTestingActor::UpdateNavData()
 void ANavigationTestingActor::UpdatePathfinding()
 {
 	PathfindingTime = 0.0f;
-	PathCost = 0.;
-	bPathSearchOutOfNodes = false;
-	bPathIsPartial = false;
-	bPathExist = false;
-	LastPath.Reset();
+	ClearLastPath();
 	PathfindingSteps = 0;
 #if WITH_RECAST && WITH_EDITORONLY_DATA
 	DebugSteps.Reset();
@@ -367,7 +394,8 @@ void ANavigationTestingActor::UpdatePathfinding()
 		return;
 	}
 
-	if (OtherActor == NULL)
+	// A class default object edited in a Blueprint has no world to look for a goal in.
+	if (OtherActor == NULL && GetWorld() != nullptr)
 	{
 		ANavigationTestingActor* AlternativeOtherActor = NULL;
 
@@ -561,6 +589,12 @@ void ANavigationTestingActor::SearchPathTo(ANavigationTestingActor* Goal)
 		return;
 	}
 
+	// A search started from the partner (UpdatePathfinding on the goal) skips the caller's reset of these; DebugPathfinding appends its steps.
+	PathfindingSteps = 0;
+#if WITH_RECAST && WITH_EDITORONLY_DATA
+	DebugSteps.Reset();
+#endif
+
 	if (bBacktracking)
 	{
 		FSharedNavQueryFilter NavigationFilterCopy = NavQueryFilter->GetCopy();
@@ -588,6 +622,13 @@ void ANavigationTestingActor::SearchPathTo(ANavigationTestingActor* Goal)
 		}
 	}
 
+	// The instance copies the query when it is created, which a derived BuildPathFindingQuery does before the filter, the cost limit and the
+	// string-pulling tolerance above are set; a repath rebuilds its query from that copy.
+	if (Query.PathInstanceToFill.IsValid())
+	{
+		Query.PathInstanceToFill->SetQueryData(Query);
+	}
+
 	EPathFindingMode::Type Mode = bUseHierarchicalPathfinding ? EPathFindingMode::Hierarchical : EPathFindingMode::Regular;
 	FPathFindingResult Result = NavSys->FindPathSync(NavAgentProps, Query, Mode);
 
@@ -598,6 +639,7 @@ void ANavigationTestingActor::SearchPathTo(ANavigationTestingActor* Goal)
 	bPathExist = Result.IsSuccessful();
 	bPathSearchOutOfNodes = bPathExist ? Result.Path->DidSearchReachedLimit() : false;
 	LastPath = Result.Path;
+	LastPathGoal = Goal;
 	PathCost = bPathExist ? Result.Path->GetCost() : 0.;
 
 	if (bPathExist)
@@ -637,13 +679,52 @@ void ANavigationTestingActor::OnPathEvent(FNavigationPath* InvalidatedPath, ENav
 			break;
 		}
 		case ENavPathEvent::RePathFailed:
-			break;
 		case ENavPathEvent::UpdatedDueToGoalMoved:
 		case ENavPathEvent::UpdatedDueToNavigationChanged:
 		{
+			// A repath refills LastPath in place or leaves it invalid, while the status and the drawing still describe the search; the
+			// refill also drops the search's corner offset. PathfindingTime, PathfindingSteps and DebugSteps keep describing the search.
+			// A repath that failed before the navigation data reset the path leaves the path, and so its drawing, as it was.
+			const bool bRepathSucceeded = Event != ENavPathEvent::RePathFailed;
+			if (bRepathSucceeded && OffsetFromCornersDistance > 0.f)
+			{
+				if (FNavMeshPath* const NavMeshPath = LastPath->CastPath<FNavMeshPath>())
+				{
+					NavMeshPath->OffsetFromCorners(OffsetFromCornersDistance);
+				}
+			}
+
+			SetPathStatusFromLastPath(bRepathSucceeded);
+			break;
 		}
-		break;
 	}
+}
+
+void ANavigationTestingActor::SetPathStatusFromLastPath(const bool bInPathExist)
+{
+	// The path's own validity is not the test: a repath whose start and end coincide succeeds with one point, which IsValid() refuses.
+	// A partial path the query disallows fails the search, but the navigation data keeps it for a goal that comes back and sends the
+	// update event for it all the same.
+	const bool bIsAllowedResult = LastPath.IsValid() && (!LastPath->IsPartial() || LastPath->GetQueryData().bAllowPartialPaths);
+	bPathExist = bInPathExist && bIsAllowedResult;
+	// A search reports a partial result whether or not the query accepted it, and so does this.
+	bPathIsPartial = LastPath.IsValid() && LastPath->IsPartial();
+	bPathSearchOutOfNodes = bPathExist && LastPath->DidSearchReachedLimit();
+	PathCost = bPathExist ? LastPath->GetCost() : 0.;
+#if WITH_EDITORONLY_DATA
+	if (EdRenderComp)
+	{
+		// The proxy copies the path points when it is built.
+		EdRenderComp->MarkRenderStateDirty();
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+void ANavigationTestingActor::ClearLastPath()
+{
+	LastPath.Reset();
+	LastPathGoal.Reset();
+	SetPathStatusFromLastPath(false);
 }
 
 FPathFindingQuery ANavigationTestingActor::BuildPathFindingQuery(const ANavigationTestingActor* Goal) const

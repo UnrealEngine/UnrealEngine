@@ -201,6 +201,61 @@ namespace UE::NavDrivablePath::Test
 	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_FreeSpaceProbeReportsTheDistanceAndTheWall
 		, "System.AI.NavDrivablePath.FreeSpace.ProbeReportsTheDistanceAndTheWall");
 
+	struct FNavDrivablePathTest_FreeSpaceSegmentCrossingsWalkTheBucketsAlongTheSegment : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			// A grid of cells around the origin filed in buckets of one unit, and the same grid in one bucket, which a crossing search scans
+			// whole.
+			constexpr int32 NumCellsPerSide = 20;
+			constexpr double CellSize = 10.;
+			constexpr double SmallBucketSize = 1.;
+			constexpr double GridSize = NumCellsPerSide * CellSize;
+			constexpr double GridMin = -GridSize / 2.;
+			FPolygonFreeSpace SmallBuckets(SmallBucketSize, FreeSpaceTolerance);
+			FPolygonFreeSpace OneBucket(GridSize, FreeSpaceTolerance);
+			for (int32 Y = 0; Y < NumCellsPerSide; ++Y)
+			{
+				for (int32 X = 0; X < NumCellsPerSide; ++X)
+				{
+					const double X0 = GridMin + X * CellSize;
+					const double Y0 = GridMin + Y * CellSize;
+					AddRectangle(SmallBuckets, X0, Y0, X0 + CellSize, Y0 + CellSize);
+					AddRectangle(OneBucket, X0, Y0, X0 + CellSize, Y0 + CellSize);
+				}
+			}
+
+			// A diagonal across the grid that passes through no cell corner.
+			const FVector2D A(GridMin + 0.5, GridMin + 0.3);
+			const FVector2D B(GridMin + GridSize - 0.5, GridMin + GridSize - 0.9);
+			Planar::FBoundaryCrossings AlongBuckets;
+			SmallBuckets.AppendSegmentCrossings(A, B, AlongBuckets);
+			Planar::FBoundaryCrossings OverEveryPoly;
+			OneBucket.AppendSegmentCrossings(A, B, OverEveryPoly);
+			AlongBuckets.Sort();
+			OverEveryPoly.Sort();
+			// Each of the shared cell edges the diagonal crosses, one per inner grid line each way, counts once per cell on either side.
+			AITEST_EQUAL("the diagonal crosses each shared edge from both sides", OverEveryPoly.Num(), 2 * 2 * (NumCellsPerSide - 1));
+			AITEST_EQUAL("the bucket walk finds as many crossings as the scan of every polygon", AlongBuckets.Num(), OverEveryPoly.Num());
+			for (int32 Index = 0; Index < AlongBuckets.Num() && Index < OverEveryPoly.Num(); ++Index)
+			{
+				AITEST_TRUE("at the same parameters", FMath::IsNearlyEqual(AlongBuckets[Index], OverEveryPoly[Index], FreeSpaceTolerance));
+			}
+
+			const int32 Cell = SmallBuckets.FindPolyContaining(FVector2D(GridMin + 5., GridMin + 5.));
+			AITEST_TRUE("a cell holds its center", Cell != INDEX_NONE);
+			AITEST_TRUE("the diagonal crosses the first cell", SmallBuckets.DoesSegmentCrossPoly(Cell, A, B));
+			AITEST_FALSE("a segment beside the cell does not cross it"
+				, SmallBuckets.DoesSegmentCrossPoly(Cell, FVector2D(GridMin + 15., GridMin), FVector2D(GridMin + 15., GridMin + GridSize)));
+			AITEST_FALSE("nor does one inside it"
+				, SmallBuckets.DoesSegmentCrossPoly(Cell, FVector2D(GridMin + 2., GridMin + 2.), FVector2D(GridMin + 8., GridMin + 8.)));
+			return true;
+		}
+	};
+
+	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_FreeSpaceSegmentCrossingsWalkTheBucketsAlongTheSegment
+		, "System.AI.NavDrivablePath.FreeSpace.SegmentCrossingsWalkTheBucketsAlongTheSegment");
+
 	struct FNavDrivablePathTest_FreeSpaceContainsMatchesTheMeshOnFragments : FAITestBase
 	{
 		virtual bool InstantTest() override

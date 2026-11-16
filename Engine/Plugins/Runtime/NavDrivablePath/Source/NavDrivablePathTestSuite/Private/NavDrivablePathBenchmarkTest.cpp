@@ -87,8 +87,9 @@ namespace UE::NavDrivablePath::Test
 				const double StartTime = FPlatformTime::Seconds();
 				FRetryPlanOutcome Outcome;
 				PlanWithRetries(Scenario, Params, Outcome);
+				const double Milliseconds = (FPlatformTime::Seconds() - StartTime) * MillisecondsPerSecond;
 				FLatticeSample& Sample = InOutSamples.AddDefaulted_GetRef();
-				Sample.Milliseconds = (FPlatformTime::Seconds() - StartTime) * MillisecondsPerSecond;
+				Sample.Milliseconds = Milliseconds;
 				Sample.bPlanned = Outcome.Last.bPlanned;
 				NumPlanned += Sample.bPlanned ? 1 : 0;
 				Sample.bBudgetSpent = !Outcome.Last.bPlanned && Outcome.Last.Result.Stats.NumSolves >= Params.MaxSolves;

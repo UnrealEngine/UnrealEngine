@@ -72,6 +72,68 @@ namespace UE::NavDrivablePath::Test
 	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_ArcPathTessellateWithoutAToleranceReturnsTheEndPoints
 		, "System.AI.NavDrivablePath.ArcPath.TessellateWithoutAToleranceReturnsTheEndPoints");
 
+	struct FNavDrivablePathTest_ArcPathTessellateSplitsTheChordsAPredicateRejects : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			const double Radius = 10.;
+			constexpr double FloorTolerance = ArcPathChordTolerance / 16.;
+			const FDirectedLocation2D Start(FVector2D(0., 0.), 0.);
+			const FArcPath Path = MakeSinglePrimitivePath(Start, EArcPathPrimitive::TurnLeft, Radius * UE_DOUBLE_HALF_PI, Radius);
+			const FVector2D Center = FArcPath::GetArcCenter(Path.Start, EArcPathPrimitive::TurnLeft, Radius);
+			const auto SagittaOf = [Radius, &Center](const FVector2D& A, const FVector2D& B)
+			{
+				return Radius - FVector2D::Distance(0.5 * (A + B), Center);
+			};
+
+			// Every chord accepted: the plain tessellation.
+			TArray<FVector2D> PlainPoints;
+			TArray<int32> PlainIndices;
+			Path.Tessellate(ArcPathChordTolerance, PlainPoints, PlainIndices);
+			TArray<FVector2D> AcceptedPoints;
+			TArray<int32> AcceptedIndices;
+			const auto AcceptsEveryChord = [](const FVector2D&, const FVector2D&) { return true; };
+			Path.Tessellate(ArcPathChordTolerance, FloorTolerance, AcceptsEveryChord, AcceptedPoints, AcceptedIndices);
+			AITEST_EQUAL("an accepting predicate changes nothing", AcceptedPoints.Num(), PlainPoints.Num());
+
+			// Every chord rejected: each splits until its sagitta is under the floor, and no further.
+			TArray<FVector2D> SplitPoints;
+			TArray<int32> SplitIndices;
+			const auto RejectsEveryChord = [](const FVector2D&, const FVector2D&) { return false; };
+			Path.Tessellate(ArcPathChordTolerance, FloorTolerance, RejectsEveryChord, SplitPoints, SplitIndices);
+			AITEST_TRUE("a rejected chord splits", SplitPoints.Num() > PlainPoints.Num());
+			AITEST_EQUAL("the indices follow the points", SplitIndices.Num(), SplitPoints.Num());
+			AITEST_TRUE("the polyline ends at the arc end", SplitPoints.Last().Equals(Path.GetEnd().Location, ArcPathRoundingTolerance));
+			for (int32 Index = 1; Index < SplitPoints.Num(); ++Index)
+			{
+				const double Sagitta = SagittaOf(SplitPoints[Index - 1], SplitPoints[Index]);
+				AITEST_TRUE("a split chord stays within the floor of the circle", Sagitta <= FloorTolerance + ArcPathRoundingTolerance);
+				// A chord under half the floor's length would have come from a split the floor forbids.
+				AITEST_TRUE("no chord splits past the floor", Sagitta > 0.25 * FloorTolerance - ArcPathRoundingTolerance);
+				AITEST_EQUAL("every point belongs to the only primitive", SplitIndices[Index], 0);
+			}
+
+			// A chord is accepted or split on its own: rejecting the chords over the first half of the turn leaves the second half plain.
+			TArray<FVector2D> HalfPoints;
+			TArray<int32> HalfIndices;
+			const FVector2D ArcStart = Path.Start.Location;
+			const FVector2D ArcEnd = Path.GetEnd().Location;
+			const auto RejectsTheFirstHalf = [&ArcStart, &ArcEnd](const FVector2D& A, const FVector2D& B)
+			{
+				const FVector2D Midpoint = 0.5 * (A + B);
+				return FVector2D::DistSquared(Midpoint, ArcEnd) < FVector2D::DistSquared(Midpoint, ArcStart);
+			};
+
+			Path.Tessellate(ArcPathChordTolerance, FloorTolerance, RejectsTheFirstHalf, HalfPoints, HalfIndices);
+			AITEST_TRUE("the rejected half splits and the other does not"
+				, HalfPoints.Num() > PlainPoints.Num() && HalfPoints.Num() < SplitPoints.Num());
+			return true;
+		}
+	};
+
+	IMPLEMENT_AI_INSTANT_TEST(FNavDrivablePathTest_ArcPathTessellateSplitsTheChordsAPredicateRejects
+		, "System.AI.NavDrivablePath.ArcPath.TessellateSplitsTheChordsAPredicateRejects");
+
 	struct FNavDrivablePathTest_ArcPathTurnDirectionsMatchWorldHandedness : FAITestBase
 	{
 		virtual bool InstantTest() override

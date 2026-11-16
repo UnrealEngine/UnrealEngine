@@ -104,6 +104,12 @@ namespace UE::NavDrivablePath
 			return PolyNodeRefs[PolyIndex];
 		}
 
+		/**
+		 * Returns the index of the polygon added with NodeRef, the last one when several were; INDEX_NONE when none was. INVALID_NAVNODEREF is a
+		 * ref like any other here: a hand-built mesh numbers its polygons from 0.
+		 */
+		UE_API int32 FindPolyIndex(NavNodeRef NodeRef) const;
+
 		/** One ref per polygon, in polygon order. */
 		TConstArrayView<NavNodeRef> GetPolyNodeRefs() const
 		{
@@ -124,8 +130,11 @@ namespace UE::NavDrivablePath
 
 		UE_API bool IsPointInsidePoly(int32 PolyIndex, const FVector2D& Point) const;
 
-		/** Appends the parameters along A-B where the segment crosses an edge of a polygon whose box overlaps it, unsorted. */
+		/** Appends the parameters along A-B where the segment crosses an edge of a polygon filed in a bucket along it, unsorted. */
 		UE_API void AppendSegmentCrossings(const FVector2D& A, const FVector2D& B, Planar::FBoundaryCrossings& InOutParameters) const;
+
+		/** Returns true when the segment A-B crosses an edge of the polygon; false when it misses the polygon or lies inside it. */
+		UE_API bool DoesSegmentCrossPoly(int32 PolyIndex, const FVector2D& A, const FVector2D& B) const;
 
 		bool Contains(const FVector2D& Point) const
 		{
@@ -133,10 +142,19 @@ namespace UE::NavDrivablePath
 		}
 
 		/** True when a polygon holds Point with no tolerance at all, for a probe that must stay clear of a wall it runs along. */
-		UE_API bool ContainsWithoutTolerance(const FVector2D& Point) const;
+		bool ContainsWithoutTolerance(const FVector2D& Point) const
+		{
+			return FindPolyContainingWithoutTolerance(Point) != INDEX_NONE;
+		}
+
+		/** Index of a polygon that holds Point with no tolerance at all; INDEX_NONE when none does, as within the tolerance of an edge. */
+		UE_API int32 FindPolyContainingWithoutTolerance(const FVector2D& Point) const;
 
 		/** Every primitive lies inside the union of the polygons, each expanded by the tolerance; a gap under Planar::CoverageEpsilon is rounding. */
 		UE_API bool IsArcPathInside(const FArcPath& Path) const;
+
+		/** Returns true when the segment A-B lies inside the polygons within the tolerance, by the cover test IsArcPathInside uses. */
+		UE_API bool ContainsSegment(const FVector2D& A, const FVector2D& B) const;
 
 		/**
 		 * Returns the free distance from Point along the unit Direction, at most MaxDistance: how far the ray stays inside the polygons, each
@@ -179,6 +197,18 @@ namespace UE::NavDrivablePath
 
 		/** Indices of the polygons whose ExpandedBounds overlap Box, each once, in bucket order. */
 		void GatherPolysOverlapping(const FBox2D& Box, FPolyIndices& OutIndices) const;
+
+		/**
+		 * Indices of the polygons filed in the buckets within the tolerance of the segment A-B, each once. A segment's bounding box holds
+		 * its width times its height in buckets; the buckets along it number about its length in buckets.
+		 */
+		void GatherPolysAlongSegment(const FVector2D& A, const FVector2D& B, FPolyIndices& OutIndices) const;
+
+		/** Starts a gather with a stamp value no polygon carries. */
+		void StartGather() const;
+
+		/** Appends the polygons filed in the buckets of BucketBox whose ExpandedBounds overlap OverlapBox, stamping each so none repeats. */
+		void AppendUnstampedPolysInBuckets(const FBox2D& BucketBox, const FBox2D& OverlapBox, FPolyIndices& OutIndices) const;
 		bool IsPointInsideAny(TConstArrayView<int32> PolyIndices, const FVector2D& Point) const;
 
 		/** Indices of the polygons holding Point within the tolerance plus Slack, each once. */
@@ -194,6 +224,8 @@ namespace UE::NavDrivablePath
 		TArray<FPoly> Polys;
 		/** Parallel to Polys. */
 		TArray<NavNodeRef> PolyNodeRefs;
+		/** Maps each ref in PolyNodeRefs to its polygon index. */
+		TMap<NavNodeRef, int32> PolyIndexByNodeRef;
 		double BucketSize = 1.;
 		double Tolerance = 0.;
 		bool bKeepWalls = false;

@@ -411,6 +411,8 @@ namespace UE::NavDrivablePath
 		for (int32 Retry = 0; ; ++Retry)
 		{
 			const FAttemptInput Input{ Route, Start2D, Goal2D, Params };
+			// Counted before the corridor's first free space, the corner arcs' own or the lattice's, whichever is built.
+			++OutResult.Stats.NumCorridorFreeSpaceBuilds;
 			// The corner arcs get a free space of their own, narrower than the lattice's, so a corridor they plan never pays for the wider build.
 			if (bCornerArcsOnOwnFreeSpace)
 			{

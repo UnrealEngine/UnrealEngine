@@ -337,6 +337,7 @@ namespace UE::NavDrivablePath
 	{
 		const int32 PolyIndex = Polys.Add(MoveTemp(InPoly));
 		PolyNodeRefs.Add(NodeRef);
+		PolyIndexByNodeRef.Add(NodeRef, PolyIndex);
 		Stamps.Add(0);
 		Walls.Reset();
 		FPoly& Poly = Polys[PolyIndex];
@@ -371,6 +372,7 @@ namespace UE::NavDrivablePath
 	{
 		Polys.Reset();
 		PolyNodeRefs.Reset();
+		PolyIndexByNodeRef.Reset();
 		Buckets.Reset();
 		Stamps.Reset();
 		StampValue = 0;
@@ -381,6 +383,34 @@ namespace UE::NavDrivablePath
 	void FPolygonFreeSpace::GatherPolysOverlapping(const FBox2D& Box, FPolyIndices& OutIndices) const
 	{
 		OutIndices.Reset();
+		StartGather();
+		AppendUnstampedPolysInBuckets(Box, Box, OutIndices);
+	}
+
+	void FPolygonFreeSpace::GatherPolysAlongSegment(const FVector2D& A, const FVector2D& B, FPolyIndices& OutIndices) const
+	{
+		OutIndices.Reset();
+		StartGather();
+		// A polygon is filed in every bucket its ExpandedBounds reach, so a piece of the segment meets every polygon it crosses in the buckets
+		// its own box covers, whatever its length; the pieces' boxes together are the buckets along the segment. A piece spans a bucket, or
+		// several tolerances when the tolerance is the larger, so the tolerance expansion stays a small share of each piece's box.
+		const FBox2D SegmentBox = FBox2D(A, A).ExpandBy(Tolerance) + FBox2D(B, B).ExpandBy(Tolerance);
+		constexpr double PieceLengthInTolerances = 8.;
+		constexpr int32 MaxPieces = 1 << 20;
+		const double PieceLength = FMath::Max(BucketSize, PieceLengthInTolerances * Tolerance);
+		const double NumPiecesUnclamped = FMath::CeilToDouble(FVector2D::Distance(A, B) / PieceLength);
+		const int32 NumPieces = static_cast<int32>(FMath::Clamp(NumPiecesUnclamped, 1., static_cast<double>(MaxPieces)));
+		for (int32 Piece = 0; Piece < NumPieces; ++Piece)
+		{
+			// The last piece ends at B itself, which the interpolation can miss by a rounding error.
+			const FVector2D From = FMath::Lerp(A, B, static_cast<double>(Piece) / NumPieces);
+			const FVector2D To = Piece + 1 == NumPieces ? B : FMath::Lerp(A, B, static_cast<double>(Piece + 1) / NumPieces);
+			AppendUnstampedPolysInBuckets(FBox2D(From, From).ExpandBy(Tolerance) + FBox2D(To, To).ExpandBy(Tolerance), SegmentBox, OutIndices);
+		}
+	}
+
+	void FPolygonFreeSpace::StartGather() const
+	{
 		if (++StampValue == 0)
 		{
 			// Clears every stamp after a wrap, so none can equal the new value by chance.
@@ -391,9 +421,12 @@ namespace UE::NavDrivablePath
 
 			StampValue = 1;
 		}
+	}
 
-		const FIntPoint Min(FMath::FloorToInt32(Box.Min.X / BucketSize), FMath::FloorToInt32(Box.Min.Y / BucketSize));
-		const FIntPoint Max(FMath::FloorToInt32(Box.Max.X / BucketSize), FMath::FloorToInt32(Box.Max.Y / BucketSize));
+	void FPolygonFreeSpace::AppendUnstampedPolysInBuckets(const FBox2D& BucketBox, const FBox2D& OverlapBox, FPolyIndices& OutIndices) const
+	{
+		const FIntPoint Min(FMath::FloorToInt32(BucketBox.Min.X / BucketSize), FMath::FloorToInt32(BucketBox.Min.Y / BucketSize));
+		const FIntPoint Max(FMath::FloorToInt32(BucketBox.Max.X / BucketSize), FMath::FloorToInt32(BucketBox.Max.Y / BucketSize));
 		for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
 		{
 			for (int32 X = Min.X; X <= Max.X; ++X)
@@ -406,7 +439,7 @@ namespace UE::NavDrivablePath
 
 				for (const int32 PolyIndex : *Bucket)
 				{
-					if (Stamps[PolyIndex] != StampValue && Polys[PolyIndex].ExpandedBounds.Intersect(Box))
+					if (Stamps[PolyIndex] != StampValue && Polys[PolyIndex].ExpandedBounds.Intersect(OverlapBox))
 					{
 						Stamps[PolyIndex] = StampValue;
 						OutIndices.Add(PolyIndex);
@@ -452,18 +485,31 @@ namespace UE::NavDrivablePath
 	void FPolygonFreeSpace::AppendSegmentCrossings(const FVector2D& A, const FVector2D& B, Planar::FBoundaryCrossings& InOutParameters) const
 	{
 		FPolyIndices Candidates;
-		GatherPolysOverlapping(FBox2D(A, A).ExpandBy(Tolerance) + FBox2D(B, B).ExpandBy(Tolerance), Candidates);
+		GatherPolysAlongSegment(A, B, Candidates);
 		for (const int32 PolyIndex : Candidates)
 		{
 			Planar::AppendSegmentBoundaryCrossings(A, B, Polys[PolyIndex].Vertices2D, InOutParameters);
 		}
 	}
 
-	bool FPolygonFreeSpace::ContainsWithoutTolerance(const FVector2D& Point) const
+	bool FPolygonFreeSpace::DoesSegmentCrossPoly(const int32 PolyIndex, const FVector2D& A, const FVector2D& B) const
+	{
+		Planar::FBoundaryCrossings Crossings;
+		Planar::AppendSegmentBoundaryCrossings(A, B, Polys[PolyIndex].Vertices2D, Crossings);
+		return !Crossings.IsEmpty();
+	}
+
+	int32 FPolygonFreeSpace::FindPolyIndex(const NavNodeRef NodeRef) const
+	{
+		const int32* const PolyIndex = PolyIndexByNodeRef.Find(NodeRef);
+		return PolyIndex != nullptr ? *PolyIndex : INDEX_NONE;
+	}
+
+	int32 FPolygonFreeSpace::FindPolyContainingWithoutTolerance(const FVector2D& Point) const
 	{
 		FPolyIndices Indices;
 		FindPolysContaining(Point, -Tolerance, Indices);
-		return !Indices.IsEmpty();
+		return Indices.IsEmpty() ? INDEX_NONE : Indices[0];
 	}
 
 	void FPolygonFreeSpace::FindPolysContaining(const FVector2D& Point, const double Slack, FPolyIndices& OutIndices) const
@@ -577,6 +623,22 @@ namespace UE::NavDrivablePath
 		}
 
 		return true;
+	}
+
+	bool FPolygonFreeSpace::ContainsSegment(const FVector2D& A, const FVector2D& B) const
+	{
+		const FVector2D Delta = B - A;
+		const double Length = Delta.Size();
+		if (Length <= MinPointSlack)
+		{
+			return Contains(A);
+		}
+
+		FArcPath::FPrimitive Straight;
+		Straight.Length = Length;
+		const FArcPath::FPrimitiveGeometry Geometry(FDirectedLocation2D(A, FMath::Atan2(Delta.Y, Delta.X)), Straight);
+		int32 PreferredPoly = INDEX_NONE;
+		return IsPrimitiveCovered(Geometry, FMath::Max(Planar::CoverageEpsilon * Length, MinPointSlack), PreferredPoly);
 	}
 
 	bool FPolygonFreeSpace::IsArcPathInside(const FArcPath& Path) const
@@ -856,11 +918,9 @@ namespace UE::NavDrivablePath
 		}
 
 		// Collect the walls: each kept polygon's edges minus its spans into other kept polygons, which are the free space's interior
-		// edges. Spans into dropped polygons are removed first, which keeps each polygon's remaining spans contiguous for the set lookup
+		// edges. Spans into dropped polygons are removed first, which keeps each polygon's remaining spans contiguous for the lookup
 		// every span makes. A kept polygon without a span keeps every edge.
-		TSet<NavNodeRef> KeptRefs;
-		KeptRefs.Append(PolyNodeRefs);
-		Spans.RemoveAll([&KeptRefs](const FPortalSpan& Span) { return !KeptRefs.Contains(Span.ToRef); });
+		Spans.RemoveAll([this](const FPortalSpan& Span) { return FindPolyIndex(Span.ToRef) == INDEX_NONE; });
 		TArray<TConstArrayView<FPortalSpan>> SpansPerPoly;
 		SpansPerPoly.SetNum(Polys.Num());
 		for (int32 First = 0; First < Spans.Num();)

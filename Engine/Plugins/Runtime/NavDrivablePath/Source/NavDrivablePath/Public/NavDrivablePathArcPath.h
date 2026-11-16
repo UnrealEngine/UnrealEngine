@@ -10,6 +10,7 @@
 #include "Math/Vector2D.h"
 #include "NavDrivablePathPlanarGeometry.h"
 #include "NavDrivablePathTypes.h"
+#include "Templates/Function.h"
 
 #define UE_API NAVDRIVABLEPATH_API
 
@@ -86,6 +87,16 @@ namespace UE::NavDrivablePath
 		 * point maps to primitive 0.
 		 */
 		UE_API void Tessellate(double ChordTolerance, TArray<FVector2D>& OutPoints, TArray<int32>& OutPrimitiveIndexPerPoint) const;
+
+		/**
+		 * Tessellates as above, then splits a chord of an arc that AcceptsChord rejects in two, again and again, until the predicate accepts
+		 * it or its sagitta is under MinChordTolerance, which has to be positive; a straight is one chord whatever the predicate says.
+		 */
+		UE_API void Tessellate(double ChordTolerance
+			, double MinChordTolerance
+			, TFunctionRef<bool(const FVector2D& A, const FVector2D& B)> AcceptsChord
+			, TArray<FVector2D>& OutPoints
+			, TArray<int32>& OutPrimitiveIndexPerPoint) const;
 
 		/**
 		 * Appends Next, whose start must be this path's end; an empty path takes Next's start instead. A same-type

@@ -214,6 +214,8 @@ public:
 #endif
 
 	FNavPathSharedPtr LastPath;
+	/** The actor LastPath was searched to; a goal's undo has its partner search again only when the partner's path went to the goal. */
+	TWeakObjectPtr<ANavigationTestingActor> LastPathGoal;
 	FNavigationPath::FPathObserverDelegate::FDelegate PathObserver;
 
 	/** Dtor */
@@ -225,7 +227,9 @@ public:
 	NAVIGATIONSYSTEM_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	NAVIGATIONSYSTEM_API virtual void PostEditMove(bool bFinished) override;
-	
+	NAVIGATIONSYSTEM_API virtual void PostEditUndo() override;
+	NAVIGATIONSYSTEM_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
+
 	NAVIGATIONSYSTEM_API virtual void PostLoad() override;
 	NAVIGATIONSYSTEM_API void TickMe();
 #endif // WITH_EDITOR
@@ -249,7 +253,21 @@ public:
 	/*	Called when given path becomes invalid (via @see PathObserverDelegate)
 	 *	NOTE: InvalidatedPath doesn't have to be instance's current Path
 	 */
-	NAVIGATIONSYSTEM_API void OnPathEvent(FNavigationPath* InvalidatedPath, ENavPathEvent::Type Event);
+	NAVIGATIONSYSTEM_API virtual void OnPathEvent(FNavigationPath* InvalidatedPath, ENavPathEvent::Type Event);
+
+	/**
+	 * Sets bPathExist to bInPathExist, which the navigation data decides for a repath as a search result does, except for a partial path
+	 * the query disallows; sets bPathIsPartial, bPathSearchOutOfNodes and PathCost from LastPath as a search does, and redraws.
+	 */
+	NAVIGATIONSYSTEM_API void SetPathStatusFromLastPath(bool bInPathExist);
+
+	/**
+	 * Drops this actor's reference to LastPath, clears the status fields as a failed search would (SetPathStatusFromLastPath) and redraws.
+	 * Called on the game thread, on this actor and on the actor it pairs or paired with, whenever a pairing or search setting changes:
+	 * before any new search and never in its place, so the next SearchPathTo may not run. Fine with no path held. An override calls
+	 * Super, then drops or refreshes what it derived from the path.
+	 */
+	NAVIGATIONSYSTEM_API virtual void ClearLastPath();
 
 	// Virtual method to override if you want to customize the query being 
 	// constructed for the path find (e.g. change the filter or add 
@@ -266,6 +284,10 @@ public:
 protected:
 	void UpdateLocalQueries();
 	void UpdateTargetActorQueries();
+#if WITH_EDITOR
+	/** Searches a pair that names each other again and drops an unpaired actor's path, once a transaction has restored the properties. */
+	void RefreshPathAfterUndo();
+#endif // WITH_EDITOR
 
 	NAVIGATIONSYSTEM_API FVector FindClosestWallLocation() const;
 	bool CheckIfNavDataIsReadyInRadius();

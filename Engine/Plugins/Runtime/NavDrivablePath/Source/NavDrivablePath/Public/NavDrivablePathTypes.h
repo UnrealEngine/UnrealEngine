@@ -310,9 +310,17 @@ struct FNavDrivablePathPlanParams
 	UPROPERTY(EditAnywhere, Category = "Drivable Path", meta = (ClampMin = "0.0"))
 	float ContainmentTolerance = 1.f;
 
-	/** Chord tolerance a path type passes to FArcPath::Tessellate when it turns the arcs into path points; the planner does not read it. */
+	/**
+	 * Chord tolerance a path type passes to FArcPath::Tessellate when it turns the arcs into path points; the planner does not read it.
+	 * A chord lies up to this far from its arc, toward the arc's center; one that would leave the free space is split down to
+	 * ContainmentTolerance, so a path point leaves the polygons the plan used by at most about two of those: into the erosion past the
+	 * navmesh edge, or into a polygon the query filter excludes.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Drivable Path", meta = (ClampMin = "0.1"))
 	float TessellationTolerance = 5.f;
+
+	/** Repeats the ClampMin of TessellationTolerance, so FArcNavMeshPath::PlanArcPath holds a C++ caller to it as well. */
+	static constexpr float MinTessellationToleranceUU = 0.1f;
 
 	/** Logs a warning when a plan takes longer than this; the plan still completes. Spending the solve budget takes longer than the default. */
 	UPROPERTY(EditAnywhere, Category = "Drivable Path", meta = (ClampMin = "0.0"))
@@ -377,7 +385,7 @@ struct FNavDrivablePathPlanStats
 {
 	GENERATED_BODY()
 
-	/** Names the attempt that produced the result; None when the plan failed. */
+	/** Names the attempt that found the chain; None when none did. A plan rejected on the navmesh afterward keeps the attempt's stage. */
 	UPROPERTY(VisibleAnywhere, Category = "Drivable Path")
 	ENavDrivablePathPlanStage Stage = ENavDrivablePathPlanStage::None;
 
@@ -449,6 +457,10 @@ struct FNavDrivablePathPlanStats
 	/** Sparse lattice attempts over every free space and corridor. */
 	UPROPERTY(VisibleAnywhere, Category = "Drivable Path")
 	int32 NumSparseAttempts = 0;
+
+	/** Corridors the planner built a free space for, or tried to; 0 when it refused its input or never ran. */
+	UPROPERTY(VisibleAnywhere, Category = "Drivable Path")
+	int32 NumCorridorFreeSpaceBuilds = 0;
 
 	/**
 	 * Solves of every attempt that found no chain, over free spaces, lattices and corridors, the last attempt included when the plan
