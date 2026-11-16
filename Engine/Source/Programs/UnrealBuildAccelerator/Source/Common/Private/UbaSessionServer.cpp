@@ -248,6 +248,10 @@ namespace uba
 		}
 
 		m_uiLanguage = GetUserDefaultUILanguage();
+		#if !PLATFORM_WINDOWS
+		m_userId = getuid();
+		m_groupId = getgid();
+		#endif
 		m_resetCas = info.resetCas;
 		m_remoteExecutionEnabled = info.remoteExecutionEnabled;
 		m_nameToHashTableEnabled = info.nameToHashTableEnabled;
@@ -1428,6 +1432,10 @@ namespace uba
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);
+		#if !PLATFORM_WINDOWS
+		writer.WriteU32(m_userId);
+		writer.WriteU32(m_groupId);
+		#endif
 		writer.WriteBool(m_storeIntermediateFilesCompressed);
 		writer.WriteBool(m_detailedTrace);
 		writer.WriteBool(m_remoteLogEnabled);
@@ -1602,6 +1610,11 @@ namespace uba
 		data.crossGeneration = crossGeneration;
 
 		return true;
+	}
+
+	UBA_NOINLINE bool SessionServer::HandleGetUserInfo(const ConnectionInfo&, const WorkContext&, BinaryReader& reader, BinaryWriter& writer)
+	{
+		return GetUserInfo(reader, writer);
 	}
 
 	UBA_NOINLINE bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)

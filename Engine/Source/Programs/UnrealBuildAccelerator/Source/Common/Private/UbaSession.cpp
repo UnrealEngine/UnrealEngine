@@ -24,6 +24,7 @@
 #endif
 
 #if !PLATFORM_WINDOWS
+#include <pwd.h>
 extern char **environ;
 #endif
 
@@ -4316,6 +4317,54 @@ namespace uba
 		return true;
 	}
 	
+	bool Session::GetUserInfo(BinaryReader& reader, BinaryWriter& writer)
+	{
+		#if !PLATFORM_WINDOWS
+		if (reader.GetLeft() < 5)
+			return false;
+		bool byName = reader.ReadBool();
+		u32 uid = reader.ReadU32();
+		StringBuffer<UserInfoMaxSize + 1> name;
+		if (!reader.TryReadString(name) || TStrlen(name.data) != name.count)
+			return false;
+		Vector<char> buffer(4096);
+		struct passwd entry, *found = nullptr;
+		int error;
+		for (;;)
+		{
+			error = byName ? getpwnam_r(name.data, &entry, buffer.data(), buffer.size(), &found)
+				: getpwuid_r(uid, &entry, buffer.data(), buffer.size(), &found);
+			if (error != ERANGE || buffer.size() == UserInfoMaxSize)
+				break;
+			buffer.resize(buffer.size() * 2);
+		}
+		UserInfoResult result = error ? (error == ERANGE ? UserInfoResult::TooLarge : UserInfoResult::Error)
+			: (found ? UserInfoResult::Found : UserInfoResult::NotFound);
+		if (result != UserInfoResult::Found)
+		{
+			writer.WriteByte(u8(result));
+			return true;
+		}
+		const char* fields[] = { entry.pw_name, entry.pw_dir, entry.pw_shell, entry.pw_gecos };
+		u64 size = 9;
+		for (const char* field : fields)
+			size += GetStringWriteSize(field ? field : "", field ? strlen(field) : 0);
+		if (size > UserInfoMaxSize || size > writer.GetCapacityLeft())
+		{
+			writer.WriteByte(u8(UserInfoResult::TooLarge));
+			return true;
+		}
+		writer.WriteByte(u8(UserInfoResult::Found));
+		writer.WriteU32(entry.pw_uid);
+		writer.WriteU32(entry.pw_gid);
+		for (const char* field : fields)
+			writer.WriteString(field ? field : "");
+		return true;
+		#else
+		return false;
+		#endif
+	}
+
 	bool Session::FlushWrittenFiles(ProcessImpl& process)
 	{
 		return true;

@@ -1773,6 +1773,10 @@ namespace uba
 
 		m_sessionId = reader.ReadU32();
 		m_uiLanguage = reader.ReadU32();
+		#if !PLATFORM_WINDOWS
+		m_userId = reader.ReadU32();
+		m_groupId = reader.ReadU32();
+		#endif
 		m_storeIntermediateFilesCompressed = reader.ReadBool();
 		m_detailedTrace = reader.ReadBool() || m_detailedTrace;
 		m_shouldSendLogToServer = reader.ReadBool();
@@ -3249,6 +3253,38 @@ namespace uba
 		}
 		writer.AllocWrite(msgReader.GetPosition());
 #endif
+		return true;
+	}
+
+	bool SessionClient::GetUserInfo(BinaryReader& reader, BinaryWriter& writer)
+	{
+		StackBinaryWriter<UserInfoMaxSize + 16> request;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetUserInfo, request);
+		if (reader.GetLeft() < 5)
+			return false;
+		bool byName = reader.ReadBool();
+		u32 uid = reader.ReadU32();
+		StringBuffer<UserInfoMaxSize + 1> name;
+		if (!reader.TryReadString(name) || TStrlen(name.data) != name.count)
+			return false;
+		if (5 + GetStringWriteSize(name.data, name.count) > request.GetCapacityLeft())
+		{
+			writer.WriteByte(u8(UserInfoResult::TooLarge));
+			return true;
+		}
+		request.WriteBool(byName);
+		request.WriteU32(uid);
+		request.WriteString(name);
+		StackBinaryReader<UserInfoMaxSize> response;
+		if (!msg.Send(response, m_stats.customMsg))
+		{
+			writer.WriteByte(u8(UserInfoResult::Error));
+			return true;
+		}
+		if (response.GetLeft() > writer.GetCapacityLeft())
+			writer.WriteByte(u8(UserInfoResult::TooLarge));
+		else
+			writer.WriteBytes(response.GetPositionData(), response.GetLeft());
 		return true;
 	}
 

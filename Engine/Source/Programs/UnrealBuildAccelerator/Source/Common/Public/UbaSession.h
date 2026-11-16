@@ -199,6 +199,7 @@ namespace uba
 		virtual bool GetNextProcess(Process& process, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
 		virtual bool CustomMessage(Process& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool SHGetKnownFolderPath(Process& process, BinaryReader& reader, BinaryWriter& writer);
+		virtual bool GetUserInfo(BinaryReader& reader, BinaryWriter& writer);
 		virtual bool HostRun(BinaryReader& reader, BinaryWriter& writer);
 		virtual bool GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
@@ -266,6 +267,10 @@ namespace uba
 		StringBuffer<MaxPath> m_systemPath;
 		StringBuffer<MaxPath> m_tempPath;
 
+		#if !PLATFORM_WINDOWS
+		u32 m_userId = 1000;
+		u32 m_groupId = 1000;
+		#endif
 
 		bool m_allowCustomAllocator;
 		bool m_allowLazyCopyOnWrite;

@@ -1382,6 +1382,8 @@ namespace uba
 			g_processId = reader.ReadU32();
 			g_isChild   = reader.ReadByte() != 0;
 			trackInputs = reader.ReadByte() != 0;
+			g_virtualUid = reader.ReadU32();
+			g_virtualGid = reader.ReadU32();
 			#if !UBA_STUB_BUILD
 			reader.ReadString(g_virtualApplication);
 			reader.ReadString(g_virtualWorkingDir);

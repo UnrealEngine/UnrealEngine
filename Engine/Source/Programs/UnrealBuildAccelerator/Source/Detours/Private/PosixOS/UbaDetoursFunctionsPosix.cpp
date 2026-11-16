@@ -1717,6 +1717,116 @@ UBA_EXPORT int UBA_WRAPPER(close)(int fd)
 	return Shared_close("close", fd, errno, [&]() { return Real_close(errno,fd); }, LdpreloadSnapshot);
 }
 
+#if PLATFORM_LINUX
+struct CachedBuildUser
+{
+	bool found = false;
+	u32 uid = 0, gid = 0;
+	TString name, home, shell, gecos;
+};
+
+static int GetBuildUser(bool byName, uid_t uid, const char* name, struct passwd* entry,
+	char* buffer, size_t size, struct passwd** result, Vector<char>* storage = nullptr)
+{
+	int savedErrno = errno;
+	auto restoreErrno = MakeGuard([&]() { errno = savedErrno; });
+	*result = nullptr;
+	thread_local CachedBuildUser users[2];
+	CachedBuildUser& user = users[byName];
+	if (!user.found || (byName ? user.name != name : user.uid != uid))
+	{
+		size_t nameSize = name ? strlen(name) : 0;
+		if (nameSize > UserInfoMaxSize)
+			return EOVERFLOW;
+		RPC_MESSAGE(GetUserInfo, getFullFileName);
+		writer.WriteBool(byName);
+		writer.WriteU32(uid);
+		writer.WriteString(name ? name : "", nameSize);
+		BinaryReader response = writer.Flush();
+		UserInfoResult status = UserInfoResult(response.ReadByte());
+		if (status != UserInfoResult::Found)
+			return status == UserInfoResult::NotFound ? 0 : status == UserInfoResult::TooLarge ? EOVERFLOW : EIO;
+		user.uid = response.ReadU32();
+		user.gid = response.ReadU32();
+		user.name = response.ReadString();
+		user.home = response.ReadString();
+		user.shell = response.ReadString();
+		user.gecos = response.ReadString();
+		user.found = true;
+	}
+	TString home = user.home;
+	VirtualizePath(home);
+	size_t required = user.name.size() + home.size() + user.shell.size() + user.gecos.size() + 6;
+	if (size < required)
+	{
+		if (!storage)
+			return ERANGE;
+		storage->resize(required);
+		buffer = storage->data();
+	}
+	auto put = [&](const char* value)
+	{
+		size_t length = strlen(value) + 1;
+		char* out = buffer;
+		memcpy(out, value, length);
+		buffer += length;
+		return out;
+	};
+	entry->pw_uid = user.uid;
+	entry->pw_gid = user.gid;
+	entry->pw_name = put(user.name.c_str());
+	entry->pw_passwd = put("x");
+	entry->pw_dir = put(home.c_str());
+	entry->pw_shell = put(user.shell.c_str());
+	entry->pw_gecos = put(user.gecos.c_str());
+	*result = entry;
+	return 0;
+}
+
+UBA_EXPORT int UBA_WRAPPER(getpwuid_r)(uid_t uid, struct passwd* entry, char* buffer, size_t size, struct passwd** result)
+{
+	UBA_INIT_DETOUR(getpwuid_r, uid, entry, buffer, size, result);
+	if (!g_runningRemote && !IsVfsEnabled())
+		return TRUE_WRAPPER(getpwuid_r)(uid, entry, buffer, size, result);
+	return GetBuildUser(false, uid, nullptr, entry, buffer, size, result);
+}
+
+UBA_EXPORT int UBA_WRAPPER(getpwnam_r)(const char* name, struct passwd* entry, char* buffer, size_t size, struct passwd** result)
+{
+	UBA_INIT_DETOUR(getpwnam_r, name, entry, buffer, size, result);
+	if (!g_runningRemote && !IsVfsEnabled())
+		return TRUE_WRAPPER(getpwnam_r)(name, entry, buffer, size, result);
+	return GetBuildUser(true, 0, name, entry, buffer, size, result);
+}
+
+static struct passwd* GetBuildUserPointer(bool byName, uid_t uid, const char* name)
+{
+	thread_local Vector<char> buffer;
+	thread_local struct passwd entry;
+	struct passwd* result;
+	int error = GetBuildUser(byName, uid, name, &entry, buffer.data(), buffer.size(), &result, &buffer);
+	if (error)
+		errno = error;
+	return result;
+}
+
+UBA_EXPORT struct passwd* UBA_WRAPPER(getpwuid)(uid_t uid)
+{
+	UBA_INIT_DETOUR(getpwuid, uid);
+	if (!g_runningRemote && !IsVfsEnabled())
+		return TRUE_WRAPPER(getpwuid)(uid);
+	return GetBuildUserPointer(false, uid, nullptr);
+}
+
+UBA_EXPORT struct passwd* UBA_WRAPPER(getpwnam)(const char* name)
+{
+	UBA_INIT_DETOUR(getpwnam, name);
+	if (!g_runningRemote && !IsVfsEnabled())
+		return TRUE_WRAPPER(getpwnam)(name);
+	return GetBuildUserPointer(true, 0, name);
+}
+#endif
+
 UBA_EXPORT uid_t UBA_WRAPPER(getuid)(void)  { return g_virtualUid; }
 UBA_EXPORT uid_t UBA_WRAPPER(geteuid)(void) { return g_virtualUid; }
 UBA_EXPORT gid_t UBA_WRAPPER(getgid)(void)  { return g_virtualGid; }

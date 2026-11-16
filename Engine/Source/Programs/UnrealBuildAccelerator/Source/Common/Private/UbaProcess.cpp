@@ -1322,6 +1322,10 @@ namespace uba
 		writer.WriteU32(m_id);
 		writer.WriteBool(m_parentProcess != nullptr);
 		writer.WriteBool(m_startInfo.trackInputs);
+		#if !PLATFORM_WINDOWS
+		writer.WriteU32(m_session.m_userId);
+		writer.WriteU32(m_session.m_groupId);
+		#endif
 		writer.WriteString(m_startInfo.application);
 		writer.WriteString(m_startInfo.workingDir);
 		writer.WriteU64(response.sharedMemoryAllocatorHandle.ToU64());
@@ -2168,6 +2172,11 @@ namespace uba
 	{
 		//m_session.RpcCommunication(*this, reader, writer);
 		return true;
+	}
+
+	bool ProcessImpl::HandleGetUserInfo(BinaryReader& reader, BinaryWriter& writer)
+	{
+		return m_session.GetUserInfo(reader, writer);
 	}
 
 	bool ProcessImpl::HandleHostRun(BinaryReader& reader, BinaryWriter& writer)

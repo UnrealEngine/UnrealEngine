@@ -914,7 +914,8 @@ namespace uba
 		return g_vfsEntries[0].local[0];
 	}
 
-	bool VirtualizePath(StringBufferBase& path)
+	template<typename ReplacePrefix>
+	static bool VirtualizePathImpl(StringView path, const ReplacePrefix& replacePrefix)
 	{
 		if (!g_vfsEntryCount)
 			return false;
@@ -938,18 +939,34 @@ namespace uba
 			if (best == ~u32(0))
 				return everSubstituted;
 			VfsEntry& entry = g_vfsEntries[best];
-			StringBuffer<MaxPath> temp2(path.data + entry.local.count);
-			bool vfsIsRoot = entry.vfs.count == 1 && entry.vfs.data[0] == '/';
-			path.Clear();
-			if (!vfsIsRoot)
-				path.Append(entry.vfs);
-			else if (!temp2.count || temp2.data[0] != PathSeparator)
-				path.Append(PathSeparator);
-			path.Append(temp2);
+			StringView suffix(path.data + entry.local.count, path.count - entry.local.count);
+			StringView prefix(entry.vfs);
+			if (prefix.count == 1 && prefix[0] == '/' && suffix.count && suffix[0] == PathSeparator)
+				prefix = {};
+			path = replacePrefix(prefix, suffix);
 			applied[best] = true;
 			everSubstituted = true;
 		}
 		return everSubstituted;
+	}
+
+	bool VirtualizePath(StringBufferBase& path)
+	{
+		return VirtualizePathImpl(path, [&](StringView prefix, StringView suffix)
+			{
+				StringBuffer<MaxPath> temp(suffix);
+				path.Clear().Append(prefix).Append(temp);
+				return StringView(path);
+			});
+	}
+
+	bool VirtualizePath(TString& path)
+	{
+		return VirtualizePathImpl(path, [&](StringView prefix, StringView suffix)
+			{
+				path.replace(0, path.size() - suffix.count, prefix.data, prefix.count);
+				return StringView(path);
+			});
 	}
 
 	bool IsVfsParentDir(StringView path)

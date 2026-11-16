@@ -15,6 +15,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -67,6 +68,10 @@
 #if PLATFORM_LINUX
 #define DETOURED_FUNCTION_MACOS
 #define DETOURED_FUNCTION_LINUX \
+	DETOURED_FUNCTION(getpwuid) \
+	DETOURED_FUNCTION(getpwuid_r) \
+	DETOURED_FUNCTION(getpwnam) \
+	DETOURED_FUNCTION(getpwnam_r) \
 	DETOURED_FUNCTION(symlinkat) \
 	DETOURED_FUNCTION(dup3) \
 	DETOURED_FUNCTION(clone) \

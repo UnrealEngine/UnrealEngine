@@ -43,6 +43,7 @@ namespace uba
 	bool DevirtualizePath(StringBufferBase& path);
 	tchar DevirtualizeDrive(tchar drive);
 	bool VirtualizePath(StringBufferBase& path);
+	bool VirtualizePath(TString& path);
 	bool IsVfsParentDir(StringView path); // True if path is an ancestor of any vfs entry; synthesizes "is a directory" for unbound bind-mount parents
 	bool AddPassThroughRoot(StringView root); // Roots + descendants bypass detour; used by tmpfs mounts the host DIRTABLE can't model
 	bool IsUnderPassThroughRoot(StringView path);

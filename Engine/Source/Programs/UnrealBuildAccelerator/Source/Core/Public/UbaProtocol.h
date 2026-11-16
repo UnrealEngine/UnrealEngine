@@ -47,6 +47,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(CommitSharedMemory) \
 		UBA_PROCESS_MESSAGE(GetSharedMemory) \
 		UBA_PROCESS_MESSAGE(SnapshotDuplicated) \
+		UBA_PROCESS_MESSAGE(GetUserInfo) \
 
 	enum MessageType : u8
 	{
@@ -56,7 +57,10 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 	};
 
-	inline constexpr u32 ProcessMessageVersion = 1360;
+	inline constexpr u32 ProcessMessageVersion = 1361;
+
+	inline constexpr u32 UserInfoMaxSize = 32 * 1024;
+	enum class UserInfoResult : u8 { NotFound, Found, TooLarge, Error };
 
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 

@@ -1734,8 +1734,23 @@ static int VRunVerb(const char* arg)
 // UbaTestAppPosix cannot be run standalone. It is extremely
 // dependent on the UbaTest runner. Please see details in:
 // UbaTestSession.h
+#if PLATFORM_LINUX
+#include "UbaTestAppUserIdentity.h"
+#endif
+
 int main(int argc, char* argv[])
 {
+	#if PLATFORM_LINUX
+	if (argc == 3 && !strcmp(argv[1], "-userIdentityNative"))
+		return TestUserIdentity(argv[2], false);
+	if (argc == 3 && !strcmp(argv[1], "-userIdentity"))
+	{
+		CHECK_TRUE(IsLibraryLoaded(UBA_DETOURS_LIBRARY));
+		return TestUserIdentity(argv[2], false);
+	}
+	if (argc == 3 && !strcmp(argv[1], "-userIdentityVfs"))
+		return TestUserIdentity(argv[2], true);
+	#endif
 	// Native fixture for watchdog tests that need a real exec environment without detours.
 	if (argc == 2 && strcmp(argv[1], "-orphanwait") == 0)
 	{
