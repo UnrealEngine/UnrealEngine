@@ -328,6 +328,7 @@ void UE::Interchange::FImportAsyncHelper::AddReferencedObjects(FReferenceCollect
 	Collector.AddReferencedObjects(SourceDatas);
 	Collector.AddReferencedObjects(Translators);
 	Collector.AddReferencedObjects(Pipelines);
+	Collector.AddReferencedObjects(OriginalPipelines);
 	Collector.AddReferencedObjects(CreatedFactories);
 	Collector.AddReferencedObject(ImportPreset);
 }
