@@ -588,13 +588,16 @@ namespace UE::SwitchboardListener::Private
 			return false;
 		}
 
-		if (!ensure(EVP_PKEY_CTX_set1_pbe_pass(ScryptCtx, InPassword.GetData(), InPassword.Len()) > 0))
+		// The pointer casts are needed with OpenSSL 3, where these are functions
+		// taking char and unsigned char pointers; in 1.1.1 they were macros that
+		// took any pointer.
+		if (!ensure(EVP_PKEY_CTX_set1_pbe_pass(ScryptCtx, reinterpret_cast<const char*>(InPassword.GetData()), InPassword.Len()) > 0))
 		{
 			UE_LOGFMT(LogSwitchboard, Error, "{Func}: EVP_PKEY_CTX_set1_pbe_pass", __FUNCTION__);
 			return false;
 		}
 
-		if (!ensure(EVP_PKEY_CTX_set1_scrypt_salt(ScryptCtx, InSalt.GetData(), InSalt.Len()) > 0))
+		if (!ensure(EVP_PKEY_CTX_set1_scrypt_salt(ScryptCtx, reinterpret_cast<const unsigned char*>(InSalt.GetData()), InSalt.Len()) > 0))
 		{
 			UE_LOGFMT(LogSwitchboard, Error, "{Func}: EVP_PKEY_CTX_set1_scrypt_salt", __FUNCTION__);
 			return false;
@@ -1148,8 +1151,12 @@ FString FSwitchboardAuthHelper::IssueJWT(const TMap<FStringView, FStringView>& I
 
 	// Get the underlying RSA private key and cast it to the opaque handle type.
 	check(PrivateKey);
-	RSA* PrivateKeyRsa = EVP_PKEY_get0_RSA(PrivateKey);
+	// get1, not get0: OpenSSL 3's EVP_PKEY_get0_RSA returns a const RSA*, while
+	// the key handle wants a mutable one. get1 returns a mutable RSA* in both 1.1.1
+	// and 3.x, with a reference of its own that is released on scope exit.
+	RSA* PrivateKeyRsa = EVP_PKEY_get1_RSA(PrivateKey);
 	check(PrivateKeyRsa);
+	ON_SCOPE_EXIT{ RSA_free(PrivateKeyRsa); };
 
 	FRSAKeyHandle KeyHandle = reinterpret_cast<FRSAKeyHandle>(PrivateKeyRsa);
 
