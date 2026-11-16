@@ -1945,6 +1945,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
 	SetRayGenResources(Device, *this, InGlobalResourceBindings);
+	FlushPendingDescriptorUpdates();
 
 	VulkanRHI::vkCmdTraceRaysKHR(
 		CommandBuffer.GetHandle(),
@@ -1976,6 +1977,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
 	SetRayGenResources(Device, *this, InGlobalResourceBindings);
+	FlushPendingDescriptorUpdates();
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(InArgumentBuffer);
 	const VkDeviceAddress IndirectDeviceAddress = ArgumentBuffer->GetDeviceAddress() + InArgumentOffset;

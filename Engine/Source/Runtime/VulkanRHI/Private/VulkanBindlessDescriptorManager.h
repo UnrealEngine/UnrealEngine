@@ -4,6 +4,7 @@
 
 #include "Containers/StaticArray.h"
 #include "RHIDefinitions.h"
+#include "RHIPipeline.h"
 #include "VulkanCommon.h"
 #include "VulkanMemory.h"
 #include "VulkanThirdParty.h"
@@ -12,6 +13,43 @@
 
 class FVulkanDevice;
 class FVulkanBuffer;
+class FVulkanCommandListContext;
+
+// Descriptor writes queued on a context by GPU-timeline updates, recorded as one batch of copies by FlushPendingDescriptorUpdates.
+struct FVulkanPendingDescriptorUpdates
+{
+	struct FHeapUpdates
+	{
+		TArray<uint32> ByteOffsets;
+		TArray<uint8> Descriptors;
+
+		void Add(uint32 ByteOffset, TConstArrayView<uint8> Descriptor)
+		{
+			ByteOffsets.Add(ByteOffset);
+			Descriptors.Append(Descriptor);
+		}
+
+		void Reset()
+		{
+			ByteOffsets.Reset();
+			Descriptors.Reset();
+		}
+	};
+
+	FHeapUpdates Samplers;
+	FHeapUpdates Resources;
+
+	bool IsEmpty() const
+	{
+		return Samplers.ByteOffsets.IsEmpty() && Resources.ByteOffsets.IsEmpty();
+	}
+
+	void Reset()
+	{
+		Samplers.Reset();
+		Resources.Reset();
+	}
+};
 
 // Manager for resource descriptors used in bindless rendering.
 class FVulkanBindlessDescriptorManager
@@ -66,8 +104,11 @@ public:
 		UpdateDescriptorInternal(Contexts, DescriptorHandle, VkResourceDescriptorDataEXT{ .pAddressRange = &DeviceAddressRange }, bImmediateUpdate);
 	}
 
+	// Records the context's queued descriptor writes on its pipe's memory. Must be called outside a render pass.
+	void FlushPendingDescriptorUpdates(FVulkanCommandListContext& Context, FVulkanPendingDescriptorUpdates& PendingDescriptorUpdates);
+
 	// Descriptor Buffer functions
-	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
+	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages, ERHIPipeline Pipeline);
 	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
 	void UpdateDescriptor(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkBuffer VulkanBuffer, VkDeviceSize BufferOffset, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
@@ -120,15 +161,16 @@ public:
 		return BindlessType == EBindlessType::DescriptorBuffer;
 	}
 
-	const VkBindHeapInfoEXT& GetSamplerBindHeapInfo() const
+	const VkBindHeapInfoEXT& GetSamplerBindHeapInfo(ERHIPipeline Pipeline) const
 	{
-		return SamplerBindHeapInfo;
+		return Pipes[Pipeline].SamplerBindHeapInfo;
 	}
 
-	const VkBindHeapInfoEXT& GetResourceBindHeapInfo() const
+	const VkBindHeapInfoEXT& GetResourceBindHeapInfo(ERHIPipeline Pipeline) const
 	{
-		return ResourceBindHeapInfo;
+		return Pipes[Pipeline].ResourceBindHeapInfo;
 	}
+
 
 	bool SupportsBindlessAccelerationStructures() const;
 
@@ -136,7 +178,8 @@ private:
 	FVulkanDevice& Device;
 
 	ERHIBindlessConfiguration Configuration{};
-	ERHIPipeline              ConfiguredPipelines = ERHIPipeline::None;
+
+	ERHIPipeline ConfiguredPipelines = ERHIPipeline::None;
 
 	EBindlessType BindlessType = EBindlessType::Disabled;
 
@@ -161,10 +204,6 @@ private:
 
 		uint32 DescriptorSize = 0;
 
-		VkBuffer BufferHandle = VK_NULL_HANDLE;
-		VkDeviceMemory MemoryHandle = VK_NULL_HANDLE;
-		uint8* MappedPointer = nullptr;
-
 		// Descriptor Buffer specific
 		TArray<VkDescriptorType, TInlineAllocator<2>> DescriptorTypes;
 		VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
@@ -177,12 +216,45 @@ private:
 	BindlessSetState& GetBindlessState(ERHIDescriptorType RHIDescriptorType);
 	BindlessSetState& GetBindlessState(ERHIDescriptorTypeMask TypeMask);
 
-	// Writes into the GPU visible memory directly when immediate, otherwise through a copy recorded on the graphics context.
+	struct FDescriptorMemory
+	{
+		VkBuffer BufferHandle = VK_NULL_HANDLE;
+		VkDeviceMemory MemoryHandle = VK_NULL_HANDLE;
+		uint8* MappedPointer = nullptr;
+		VkDeviceAddress Address = 0;
+	};
+
+	// Each pipe reads its own copy of the descriptor memory, so a GPU-timeline update lands at the same point in every pipe's stream.
+	struct FPipe
+	{
+		FDescriptorMemory SamplerMemory;
+		FDescriptorMemory ResourceMemory;
+
+		// Descriptor Heap specific
+		VkBindHeapInfoEXT SamplerBindHeapInfo{};
+		VkBindHeapInfoEXT ResourceBindHeapInfo{};
+
+		// Descriptor Buffer specific
+		TStaticArray<VkDescriptorBufferBindingInfoEXT, VulkanBindless::NumBindlessSets> BufferBindingInfo;
+	};
+	TRHIPipelineArray<FPipe> Pipes;
+
+	FDescriptorMemory& GetPipeMemory(ERHIPipeline Pipeline, const BindlessSetState& State)
+	{
+		return (&State == &SamplerState) ? Pipes[Pipeline].SamplerMemory : Pipes[Pipeline].ResourceMemory;
+	}
+
+	FVulkanPendingDescriptorUpdates::FHeapUpdates& GetPendingHeapUpdates(FVulkanPendingDescriptorUpdates& PendingDescriptorUpdates, const BindlessSetState& State)
+	{
+		return (&State == &SamplerState) ? PendingDescriptorUpdates.Samplers : PendingDescriptorUpdates.Resources;
+	}
+
+	void AllocatePipeMemory(BindlessSetState& InOutState, uint32 Size, VkBufferUsageFlags BufferUsageFlags);
+
+	// Writes every pipe's memory directly when immediate, otherwise queues the write on that pipe's context.
 	void WriteDescriptorData(const FVulkanContextArray& Contexts, BindlessSetState& State, uint32 ByteOffset, bool bImmediateUpdate, TFunctionRef<void(uint8*)> WriteData);
 
-	// Descriptor Heap specific values
-	VkBindHeapInfoEXT SamplerBindHeapInfo;
-	VkBindHeapInfoEXT ResourceBindHeapInfo;
+	void CopyPendingDescriptors(FVulkanCommandListContext& Context, VkBuffer DstBuffer, uint32 DescriptorSize, const FVulkanPendingDescriptorUpdates::FHeapUpdates& HeapUpdates);
 
 	// Only provides binding mappings for the Sampler and Resource Heaps
 	// NOTE: Won't be necessary when our DXC supports SamplerHeapEXT / ResourceHeapEXT builtins
@@ -200,7 +272,6 @@ private:
 
 	// Descriptor Buffer specific values
 	VkDescriptorSetLayout SingleUseUBDescriptorSetLayout = VK_NULL_HANDLE;
-	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::NumBindlessSets];
 	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;

@@ -1246,7 +1246,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 	if (GVulkanUsePoolAllocator)
 	{
-		RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Vulkan PoolDefrag"),
+		RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("Vulkan PoolDefrag"),
 			[this](FRHIContextArray const& Contexts)
 			{
 				FVulkanContextArray VulkanContexts(Contexts);

@@ -637,6 +637,8 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 	// Acquire a descriptor pool set on a first render pass
 	AcquirePoolSetContainer();
 
+	FlushPendingDescriptorUpdates();
+
 	const bool bIsParallelRenderPass = (CurrentParallelRenderPassInfo != nullptr);
 	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 	{

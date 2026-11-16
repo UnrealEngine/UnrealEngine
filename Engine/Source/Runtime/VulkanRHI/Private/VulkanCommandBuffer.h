@@ -229,6 +229,9 @@ private:
 	void ResetBoundShaderObject();
 	void BindDescriptorHeapIfNeeded();
 
+	// Pipe whose bindless descriptor memory this command buffer binds.
+	ERHIPipeline GetDescriptorHeapPipeline() const;
+
 	TArray<VkEvent> EndedBarrierEvents;
 
 	void AllocMemory();

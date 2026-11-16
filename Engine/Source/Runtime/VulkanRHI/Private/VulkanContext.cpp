@@ -584,6 +584,9 @@ void FVulkanCommandListContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParall
 		check(InInfo->NumOcclusionQueries == 0);
 		RenderPassInfo = *InInfo;
 
+		// The parallel payloads are appended after this context's current command buffer, so queued descriptor writes must be recorded first.
+		FlushPendingDescriptorUpdates();
+
 		CurrentParallelRenderPassInfo->DynamicRenderingInfo = MakeUnique<FVulkanDynamicRenderingInfo>();
 		FillDynamicRenderingInfo(*InInfo.Get(), *CurrentParallelRenderPassInfo->DynamicRenderingInfo);
 
@@ -668,9 +671,18 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 	CurrentParallelRenderPassInfo = nullptr;
 }
 
+void FVulkanCommandListContext::FlushPendingDescriptorUpdates()
+{
+	if (!PendingDescriptorUpdates.IsEmpty())
+	{
+		Device.GetBindlessDescriptorManager()->FlushPendingDescriptorUpdates(*this, PendingDescriptorUpdates);
+	}
+}
+
 void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
 	FlushProfilerStats();
+	FlushPendingDescriptorUpdates();
 
 	if (CurrentDescriptorPoolSetContainer)
 	{

@@ -750,6 +750,7 @@ void FVulkanCommandListContext::RHIDispatchComputeShaderBundle(
 	FVulkanGeneratedCommandsManager* GeneratedCommands = Device.GetGeneratedCommandsManager();
 	if ((Method == ERHIShaderBundleMethod::Native) && GeneratedCommands && GeneratedCommands->SupportsMode(ShaderBundle->Mode))
 	{
+		FlushPendingDescriptorUpdates();
 		DispatchComputeShaderBundleNative(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 	else

@@ -6,6 +6,7 @@
 
 #pragma once 
 
+#include "VulkanBindlessDescriptorManager.h"
 #include "VulkanResources.h"
 #include "VulkanRHIPrivate.h"
 #include "VulkanSubmission.h"
@@ -393,6 +394,14 @@ public:
 		CurrentParallelRenderPassInfo = ParallelRenderPassInfo;
 	}
 
+	FVulkanPendingDescriptorUpdates& GetPendingDescriptorUpdates()
+	{
+		return PendingDescriptorUpdates;
+	}
+
+	// Records the queued descriptor writes; called before every command that reads descriptors.
+	void FlushPendingDescriptorUpdates();
+
 	bool AcquirePoolSetAndDescriptorsIfNeeded(const class FVulkanDescriptorSetsLayout& Layout, bool bNeedDescriptors, VkDescriptorSet* OutDescriptors);
 
 	bool IsSwapchainImage(FRHITexture* InTexture) const;
@@ -423,6 +432,8 @@ public:
 
 	FVulkanParallelRenderPassInfo* CurrentParallelRenderPassInfo = nullptr;
 	FVulkanDynamicRenderingInfo* CurrentDynamicRenderingInfo = nullptr;
+
+	FVulkanPendingDescriptorUpdates PendingDescriptorUpdates;
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;
