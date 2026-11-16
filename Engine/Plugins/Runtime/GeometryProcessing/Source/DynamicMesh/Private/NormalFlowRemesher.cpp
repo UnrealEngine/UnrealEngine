@@ -177,6 +177,14 @@ void FNormalFlowRemesher::TrackedFaceProjectionPass(double& MaxDistanceMoved, bo
 		{
 			return;
 		}
+
+		// Skipped triangles and corners must contribute nothing to the per-vertex gather
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			ProjectionVertexBuffer[3 * TriangleIndex + Corner] = FVector3d::Zero();
+			ProjectionWeightBuffer[3 * TriangleIndex + Corner] = 0.0;
+		}
+
 		FVector3d TriangleNormal, Centroid;
 		double Area;
 		Mesh->GetTriInfo(TriangleIndex, TriangleNormal, Area, Centroid);
@@ -292,8 +300,9 @@ void FNormalFlowRemesher::TrackedFaceProjectionPass(double& MaxDistanceMoved, bo
 			return;
 		}
 
-		TempWeightBuffer[VertexIndex] = 0.0;
-		TempPosBuffer[VertexIndex] = { 0.0, 0.0, 0.0 };
+		// Sum into locals, so TempPosBuffer keeps the current position unless the vertex moves
+		double WeightSum = 0.0;
+		FVector3d WeightedPositionSum = FVector3d::Zero();
 
 		FDynamicMesh3::FLocalIntArray IncidentTriangles;
 		Mesh->GetVtxTriangles(VertexIndex, IncidentTriangles);
@@ -308,19 +317,19 @@ void FNormalFlowRemesher::TrackedFaceProjectionPass(double& MaxDistanceMoved, bo
 				if (Tri[IndexInTri] == VertexIndex)
 				{
 					int BufferIndex = 3 * TriID + IndexInTri;
-					TempWeightBuffer[VertexIndex] += ProjectionWeightBuffer[BufferIndex];
-					TempPosBuffer[VertexIndex] += ProjectionVertexBuffer[BufferIndex];
+					WeightSum += ProjectionWeightBuffer[BufferIndex];
+					WeightedPositionSum += ProjectionVertexBuffer[BufferIndex];
 				}
 			}
 		}
 
-		if (FMath::IsNearlyZero(TempWeightBuffer[VertexIndex]))
+		if (FMath::IsNearlyZero(WeightSum))
 		{
 			return;
 		}
 
 		FVector3d CurrentPosition = Mesh->GetVertex(VertexIndex);
-		FVector3d ProjectedPosition = TempPosBuffer[VertexIndex] / TempWeightBuffer[VertexIndex];
+		FVector3d ProjectedPosition = WeightedPositionSum / WeightSum;
 
 		// clamp movement of target position, to prevent moving too far in a single step
 		FVector3d MoveDelta = (ProjectedPosition - CurrentPosition);
@@ -349,6 +358,11 @@ void FNormalFlowRemesher::TrackedFaceProjectionPass(double& MaxDistanceMoved, bo
 		}
 
 		const FIndex2i& EdgeVertices = Mesh->GetEdgeV(EdgeID);
+		if (!TempFlagBuffer[EdgeVertices[0]] && !TempFlagBuffer[EdgeVertices[1]])
+		{
+			return;		// neither endpoint moved
+		}
+
 		const double NewEdgeLength = Distance(TempPosBuffer[EdgeVertices[0]], TempPosBuffer[EdgeVertices[1]]);
 		if (NewEdgeLength < MinEdgeLength || NewEdgeLength > MaxEdgeLength)
 		{
