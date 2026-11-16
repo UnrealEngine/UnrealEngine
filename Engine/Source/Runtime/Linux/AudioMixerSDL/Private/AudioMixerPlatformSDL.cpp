@@ -6,7 +6,7 @@
 #include "AudioMixerDevice.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/CommandLine.h"
+#include "Linux/LinuxPlatformApplicationMisc.h"
 #include "AudioDevice.h"
 
 #if WITH_ENGINE
@@ -63,12 +63,7 @@ namespace Audio
 			return false;
 		}
 
-		// If we're rendering offscreen, use the "dummy" SDL audio driver
-		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_AUDIODRIVER"))
-		{
-			UE_LOGF(LogAudioMixerSDL, Log, "Hinting SDL to use 'dummy' audio driver.");
-			SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
-		}
+		FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint();
 
 
 		int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
