@@ -100,7 +100,7 @@ namespace UE::WasmIoStore
 		return bEnabled && !GDisabled;
 	}
 
-	/** Fetches the batch's ranges at once and waits for all of them; false when it could not run them (every result then -1) */
+	/** Fetches the batch's ranges at once and waits for all of them; false when it could not run them or they ran out of time (failed results -1) */
 	bool Run(FBatch& Batch)
 	{
 		Batch.Results.Init(0, Batch.Ranges.Num());
@@ -115,15 +115,22 @@ namespace UE::WasmIoStore
 		while (Batch.State.load() == 0)
 		{
 			emscripten_futex_wait(&Batch.State, 0, 1000.0);
-			if (Batch.State.load() == 0 && FPlatformTime::Seconds() - StartS > 20.0)
+			if (Batch.State.load() == 0 && FPlatformTime::Seconds() - StartS > 30.0)
 			{
 				// Late answers find the generation moved on and leave the buffers alone
 				GGeneration.fetch_add(1);
 				GDisabled = true;
-				UE_LOGF(LogIoDispatcher, Error, "Wasm range reads: %d fetches unanswered after 20 s; read from the files from now on", Batch.Ranges.Num());
+				UE_LOGF(LogIoDispatcher, Error, "Wasm range reads: %d fetches unanswered after 30 s; read from the files from now on", Batch.Ranges.Num());
 				Batch.Results.Init(-1, Batch.Ranges.Num());
 				return false;
 			}
+		}
+		if (Batch.State.load() == 2)
+		{
+			// The IO worker's own deadline failed the ranges still open
+			GDisabled = true;
+			UE_LOGF(LogIoDispatcher, Error, "Wasm range reads: %d fetches unanswered after 20 s; read from the files from now on", Batch.Ranges.Num());
+			return false;
 		}
 		return true;
 	}
