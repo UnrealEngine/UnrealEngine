@@ -14,7 +14,10 @@ namespace UE::WasmIoWorker
 	/**
 	 * Starts NumRanges HTTP range fetches on the IO worker and returns. Ranges and Dests are GenericPlatformIoDispatcher.cpp's
 	 * FRange and FDest arrays; each range's result (1 read, -1 failed) goes to Results, and the last to settle sets *State to 1
-	 * and wakes its waiter. A Generation that moved past Expected leaves the destinations alone. False if the worker is not running
+	 * and wakes its waiter. 20 s after this call the worker fails the ranges still open and sets *State to 2 instead.
+	 * Before each access to the batch's memory (Ranges, Dests, the URLs, Results, State or the destinations) the worker checks that
+	 * *Generation is still Expected, and stops once it moved on. The check is not a lock: a caller that moves the generation on and
+	 * frees the batch must do so only well after the worker's own 20 s deadline. False if the worker is not running
 	 */
 	CORE_API bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, const int32* Generation, int32 Expected);
 

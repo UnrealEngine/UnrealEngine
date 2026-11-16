@@ -143,23 +143,51 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 		};
 		// A file read whole from a host that refuses ranges is kept whole up to this size, else only the chunks asked for
 		var NoRangesKeepAll = 64 * 1024 * 1024;
-		// GenericPlatformIoDispatcher.cpp's FRange {Url, Offset, Size, FirstDest, NumDests} and FDest {Address, Size}, as doubles
+		// The worker's own deadline for a batch, counted from its post: shorter than the dispatcher's 30 s give-up (Run), so the
+		// worker settles every batch while the dispatcher still waits for it. One clock for the page's threads: timeOrigin + now
+		var RangeDeadlineMs = 20000;
+		var SharedNow = function() { return (performance.timeOrigin || 0) + performance.now(); };
+		// GenericPlatformIoDispatcher.cpp's FRange {Url, Offset, Size, FirstDest, NumDests} and FDest {Address, Size}, as doubles.
+		// The batch's memory (these arrays, the URL strings, Results and State) is the dispatcher's batch only while the generation
+		// is the one it was posted with: when the dispatcher gives up on a batch it moves the generation on and frees that memory, so
+		// once the generation moved nothing of the batch is read or written here any more
 		var FetchRanges = function(Request) {
+			var Live = function() { return Atomics.load(new Int32Array(Memory.buffer, Request.Generation, 1), 0) === Request.Expected; };
+			if (!Live()) return;   // (the dispatcher gave up on this batch before the worker reached it)
 			var Spec = new Float64Array(Memory.buffer, Request.Ranges, Request.NumRanges * 5).slice();
-			var Left = Request.NumRanges;
+			// Dests is copied while the batch is live; ranges list their dests in order, so the last range's FirstDest + NumDests is the count
+			var LastRange = (Request.NumRanges - 1) * 5;
+			var Targets = new Float64Array(Memory.buffer, Request.Dests, (Spec[LastRange + 3] + Spec[LastRange + 4]) * 2).slice();
+			var Left = Request.NumRanges, Settled = [], bExpired = false;
+			var PostedAt = typeof Request.PostedAt === "number" ? Request.PostedAt : SharedNow();
+			// A timer can run late, so an answer is also held against the deadline itself
+			var IsPastDeadline = function() { return SharedNow() > PostedAt + RangeDeadlineMs; };
 			var Settle = function(Index, bOk) {
+				// A range the deadline already settled, or a batch the dispatcher gave up on: Results and State are not ours
+				if (Settled[Index] || !Live()) return;
+				if (!bExpired && IsPastDeadline()) { Expire(); return; }
+				Settled[Index] = true;
 				new Int32Array(Memory.buffer, Request.Results, Request.NumRanges)[Index] = bOk ? 1 : -1;
 				if (--Left === 0) {
+					clearTimeout(Deadline);
 					var Flag = new Int32Array(Memory.buffer, Request.State, 1);
-					Atomics.store(Flag, 0, 1);
+					// (2: the batch ran out of time, so the dispatcher turns range reads off for the session, as its own give-up does)
+					Atomics.store(Flag, 0, bExpired ? 2 : 1);
 					Atomics.notify(Flag, 0);
 				}
 			};
+			// The ranges still open at the deadline fail (read from the file); their late answers then find them settled and write nothing
+			var Expire = function() {
+				if (!Live()) return;
+				bExpired = true;
+				for (var Open = 0; Open < Request.NumRanges; ++Open) Settle(Open, false);
+			};
+			var Deadline = setTimeout(Expire, Math.max(0, PostedAt + RangeDeadlineMs - SharedNow()));
 			var Start = function(Index) {
 				var Url = Utf8(Spec[Index * 5]);
 				var Offset = Spec[Index * 5 + 1], Size = Spec[Index * 5 + 2], First = Spec[Index * 5 + 3], Count = Spec[Index * 5 + 4];
 				// (an open fetch of the worker's stall clock, as a file read's: its bytes keep the clock from running out for the file
-				// reads that wait behind it; it is not aborted by that clock, the dispatcher's batch keeps its own time limit)
+				// reads that wait behind it; it is not aborted by that clock, the batch keeps its own deadline, RangeDeadlineMs)
 				var Close = function() { var At = OpenFetches.indexOf(Open); if (At >= 0) OpenFetches.splice(At, 1); };
 				// (a range that stalls leaves the clock: the file reads after it get their own 20 s, not a clock already run out)
 				var Open = { Counting: false, Stall: function() { Close(); } };
@@ -195,8 +223,8 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 					return Whole.buffer;
 				}).finally(Close).then(function(Data) {
 					if (Data.byteLength !== Size) throw new Error("got " + Data.byteLength + " of " + Size + " bytes");
-					if (Atomics.load(new Int32Array(Memory.buffer, Request.Generation, 1), 0) !== Request.Expected) return Settle(Index, false);
-					var Targets = new Float64Array(Memory.buffer, Request.Dests, (First + Count) * 2);
+					if (Settled[Index] || !Live()) return;   // (the dispatcher gave up on the batch: its read buffers are not ours)
+					if (IsPastDeadline()) { Expire(); return; }   // (no copy into the read buffers after the deadline)
 					var Heap = new Uint8Array(Memory.buffer);
 					var At = 0;
 					for (var Dest = First; Dest < First + Count; ++Dest) {
@@ -580,8 +608,9 @@ EM_JS(void, WasmIoWorker_PostRanges, (int Channel, double Ranges, int NumRanges,
 	if (!globalThis.ueIoChannel || globalThis.ueIoChannel.name !== Name) {
 		globalThis.ueIoChannel = new BroadcastChannel(Name);
 	}
+	// (PostedAt: when the batch was posted, before the dispatcher starts its own 30 s clock; the worker's deadline counts from it)
 	globalThis.ueIoChannel.postMessage({ Kind: "ranges", Ranges: Ranges, NumRanges: NumRanges, Dests: Dests, Results: Results,
-		State: State, Generation: Generation, Expected: Expected });
+		State: State, Generation: Generation, Expected: Expected, PostedAt: (performance.timeOrigin || 0) + performance.now() });
 });
 
 // A file request ("read" with Dest and Length, or "size"), answered at Reply. Addresses are doubles, not wasm64 BigInt pointers
