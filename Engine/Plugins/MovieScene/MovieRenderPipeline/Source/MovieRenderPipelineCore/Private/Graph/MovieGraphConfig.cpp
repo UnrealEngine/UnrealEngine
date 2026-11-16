@@ -328,6 +328,33 @@ void UMovieGraphVariable::SetRestrictedToJob(const bool bInRestrictToJob)
 #endif	// WITH_EDITOR
 }
 
+bool UMovieGraphVariable::IsExposedAsOverride() const
+{
+	return bExposeAsOverride && !IsGlobal();
+}
+
+void UMovieGraphVariable::SetExposeAsOverride(const bool bInExposeAsOverride)
+{
+	if (IsGlobal() || (bExposeAsOverride == bInExposeAsOverride))
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	FProperty* ExposeAsOverrideProperty = FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UMovieGraphVariable, bExposeAsOverride));
+	PreEditChange(ExposeAsOverrideProperty);
+
+	Modify();
+#endif
+
+	bExposeAsOverride = bInExposeAsOverride;
+
+#if WITH_EDITOR
+	FPropertyChangedEvent PropertyUpdate(ExposeAsOverrideProperty);
+	PostEditChangeProperty(PropertyUpdate);
+#endif	// WITH_EDITOR
+}
+
 bool UMovieGraphVariable::IsDeletable() const
 {
 	return true;
@@ -1628,6 +1655,8 @@ UMovieGraphVariable* UMovieGraphConfig::DuplicateVariable(UMovieGraphVariable* I
 		NewVariable->SetValueSerializedString(InVariableToDuplicate->GetValueSerializedString());
 		NewVariable->SetCategory(InVariableToDuplicate->GetCategory());
 		NewVariable->SetRestrictedToJob(InVariableToDuplicate->IsRestrictedToJob());
+		// Read the flag directly: IsExposedAsOverride() is always false for global variables, but a duplicate is a regular variable
+		NewVariable->SetExposeAsOverride(InVariableToDuplicate->bExposeAsOverride);
 		NewVariable->Description = InVariableToDuplicate->Description;
 	}
 	

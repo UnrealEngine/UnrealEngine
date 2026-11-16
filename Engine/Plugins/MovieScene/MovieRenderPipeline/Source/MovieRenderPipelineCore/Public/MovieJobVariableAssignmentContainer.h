@@ -17,7 +17,8 @@ class UMovieGraphVariable;
 /**
  * Holds a group of properties which override variable values on the job's associated graph (if any). Overrides are not
  * added manually. Instead, UpdateGraphVariableOverrides() should be called which will update, add, or remove overrides
- * as appropriate. After the update, overrides can have their values retrieved and set.
+ * as appropriate. After the update, overrides can have their values retrieved and set. Graph variables with Expose as Override
+ * disabled (see UMovieGraphVariable::SetExposeAsOverride()) never get an override.
  *
  * Each override has an enable state that is separate from its value. Setting a value (SetValueBool(), SetValueInt32(),
  * SetValueSerializedString(), etc.) does not enable the override; it is ignored during evaluation until
@@ -237,7 +238,8 @@ public:
 	 * Updates the stored variable overrides to reflect the graph preset. Existing overrides will be updated to match
 	 * the graph variable name, value type, object type, and container type. Additionally, stale overrides that have no
 	 * corresponding graph variable will be removed, and overrides will be created for graph variables which do not have
-	 * existing overrides.
+	 * existing overrides. Variables with Expose as Override disabled never get an override, and any existing override for such
+	 * a variable is removed.
 	 *
 	 * @param bExcludeJobOnlyVariables	If true, variables restricted to the job level are excluded; any existing override
 	 *									for such a variable is removed. Set only when this container holds a shot's

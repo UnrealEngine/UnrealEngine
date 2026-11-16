@@ -74,6 +74,7 @@ protected:
 		static const FText CategoryLabel = LOCTEXT("MemberPropertyLabel_Category", "Category");
 		static const FText TypeLabel = LOCTEXT("MemberPropertyLabel_Type", "Type");
 		static const FText RestrictToJobLabel = LOCTEXT("MemberPropertyLabel_RestrictToJob", "Restrict to Job");
+		static const FText ExposeAsOverrideLabel = LOCTEXT("MemberPropertyLabel_ExposeAsOverride", "Expose as Override");
 		
 		TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 		
@@ -199,13 +200,41 @@ protected:
 					.Font(IDetailLayoutBuilder::GetDetailFont())
 				];
 
-				// Add a custom row to restrict this variable to the job level (disabling shot-level overrides). Global
-				// variables can never be overridden, so this is only relevant for normal variables.
+				// Add custom rows to expose this variable as an override, and to restrict it to the job level (disabling shot-level
+				// overrides). Global variables can never be overridden, so these are only relevant for normal variables.
 				if (!VariableMember->IsGlobal())
 				{
+					GeneralCategory.AddCustomRow(ExposeAsOverrideLabel)
+					.FilterString(ExposeAsOverrideLabel)
+					.IsEnabled(bIsEditable)
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(ExposeAsOverrideLabel)
+						.ToolTipText(LOCTEXT("MemberPropertyTooltip_ExposeAsOverride", "Enabled by default. Exposes this variable as an override in the render queue (job or shot) and Quick Render. When disabled, the variable stays internal to the graph, any existing override is ignored, and its assignment is removed the next time overrides are refreshed in the editor."))
+						.Font(DetailBuilder.GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(SCheckBox)
+						.IsChecked_Lambda([VariableMember]()
+						{
+							return VariableMember->IsExposedAsOverride() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+						.OnCheckStateChanged_Lambda([VariableMember](const ECheckBoxState InNewState)
+						{
+							const FScopedTransaction Transaction(LOCTEXT("SetVariableExposeAsOverride", "Set Expose as Override"));
+							VariableMember->SetExposeAsOverride(InNewState == ECheckBoxState::Checked);
+						})
+					];
+
+					// Restricting to the job level has no effect while the variable is not exposed as an override
 					GeneralCategory.AddCustomRow(RestrictToJobLabel)
 					.FilterString(RestrictToJobLabel)
-					.IsEnabled(bIsEditable)
+					.IsEnabled(TAttribute<bool>::CreateLambda([VariableMember, bIsEditable]()
+					{
+						return bIsEditable && VariableMember->IsExposedAsOverride();
+					}))
 					.NameContent()
 					[
 						SNew(STextBlock)

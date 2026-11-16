@@ -4,6 +4,7 @@
 
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "GraphEditorDragDropAction.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphSchema.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
@@ -12,6 +13,9 @@
 #include "SGraphActionMenu.h"
 #include "SGraphPalette.h"
 #include "Toolkits/AssetEditorToolkit.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SCompoundWidget.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineMembersTabContent"
 
@@ -83,6 +87,60 @@ namespace UE::MovieGraph::Private
 		
 		return true;
 	}
+
+	/**
+	 * Wraps a widget shown next to an SGraphPaletteItem in a member row, and handles graph drag-drop operations the same way
+	 * SGraphPaletteItem does. Without it, the widget is a dead zone in the row: dropping a member on it doesn't reorder.
+	 */
+	class SMemberRowDropTarget : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SMemberRowDropTarget) {}
+			SLATE_DEFAULT_SLOT(FArguments, Content)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TWeakPtr<FEdGraphSchemaAction>& InAction)
+		{
+			WeakAction = InAction;
+
+			ChildSlot
+			[
+				InArgs._Content.Widget
+			];
+		}
+
+		virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+		{
+			if (const TSharedPtr<FGraphEditorDragDropAction> GraphDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>())
+			{
+				GraphDropOp->SetHoveredAction(WeakAction.Pin());
+			}
+		}
+
+		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override
+		{
+			if (const TSharedPtr<FGraphEditorDragDropAction> GraphDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>())
+			{
+				GraphDropOp->SetHoveredAction(nullptr);
+			}
+		}
+
+		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+		{
+			const TSharedPtr<FGraphEditorDragDropAction> GraphDropOp = DragDropEvent.GetOperationAs<FGraphEditorDragDropAction>();
+			const TSharedPtr<FEdGraphSchemaAction> Action = WeakAction.Pin();
+			if (GraphDropOp.IsValid() && Action.IsValid())
+			{
+				GraphDropOp->DroppedOnAction(Action.ToSharedRef());
+				return FReply::Handled();
+			}
+
+			return FReply::Unhandled();
+		}
+
+	private:
+		TWeakPtr<FEdGraphSchemaAction> WeakAction;
+	};
 }
 
 const TArray<FText> SMovieGraphMembersTabContent::ActionMenuSectionNames
@@ -176,14 +234,21 @@ TSharedRef<SWidget> SMovieGraphMembersTabContent::CreateActionWidget(FCreateWidg
 		FSlateColor SecondaryColor;
 		UE::MovieGraph::Private::GetIconAndColorFromDataType(Member, PrimaryBrush, IconColor, SecondaryBrush, SecondaryColor);
 
+		// The icons are siblings of the palette item, so they need their own drop targets to keep the whole row accepting drops. Only the icons
+		// are wrapped: wrapping the whole row would nest the palette item, whose drag leave clears the hovered action while still in the row.
+		const TWeakPtr<FEdGraphSchemaAction> WeakAction = InCreateData->Action;
+
 		const TSharedPtr<SHorizontalBox> RowBox = SNew(SHorizontalBox);
 		RowBox->AddSlot()
 			.AutoWidth()
 			.Padding(0, 0, 5, 0)
 			[
-				SNew(SImage)
-				.Image(PrimaryBrush)
-				.ColorAndOpacity(IconColor)
+				SNew(UE::MovieGraph::Private::SMemberRowDropTarget, WeakAction)
+				[
+					SNew(SImage)
+					.Image(PrimaryBrush)
+					.ColorAndOpacity(IconColor)
+				]
 			];
 			
 		RowBox->AddSlot()
@@ -191,6 +256,28 @@ TSharedRef<SWidget> SMovieGraphMembersTabContent::CreateActionWidget(FCreateWidg
 			[
 				SNew(SGraphPaletteItem, InCreateData)
 			];
+
+		// Variables that are not exposed as overrides get the same indicator Blueprints use for variables that aren't instance editable
+		if (const UMovieGraphVariable* Variable = Cast<UMovieGraphVariable>(Member); Variable && !Variable->IsGlobal())
+		{
+			RowBox->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5, 0, 0, 0)
+				[
+					SNew(UE::MovieGraph::Private::SMemberRowDropTarget, WeakAction)
+					.Visibility_Lambda([WeakVariable = MakeWeakObjectPtr(Variable)]()
+					{
+						return (WeakVariable.IsValid() && !WeakVariable->IsExposedAsOverride()) ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Kismet.VariableList.HideForInstance"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.ToolTipText(LOCTEXT("NotExposedAsOverrideTooltip", "Expose as Override is disabled. This variable uses its graph value and can't be overridden in the render queue or in Quick Render."))
+					]
+				];
+		}
 
 		return RowBox->AsShared();
 	}

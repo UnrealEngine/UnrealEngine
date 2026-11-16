@@ -117,7 +117,8 @@ protected:
 /**
  * A variable that can be used inside the graph. Most variables are created by the user, and can have their value
  * changed at the job level. Global variables, however, are not user-created and their values are provided when the
- * graph is evaluated. Overriding them at the job level is not possible.
+ * graph is evaluated. Overriding them at the job level is not possible. User-created variables are exposed as overrides
+ * by default. Calling SetExposeAsOverride(false) keeps a variable internal to the graph.
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphVariable : public UMovieGraphMember
@@ -156,6 +157,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API void SetRestrictedToJob(bool bInRestrictToJob);
 
+	/**
+	 * Returns true if this variable is exposed as an override for jobs, shots, and Quick Render. Enabled by default.
+	 * When false, the variable always uses its graph value. Always false for global variables, which can never be overridden.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Movie Graph")
+	UE_API bool IsExposedAsOverride() const;
+
+	/**
+	 * Sets whether this variable is exposed as an override. Enabled by default. When disabled, the variable can still be used
+	 * within the graph, but is not presented as an override in the render queue (job or shot) or Quick Render. Any existing
+	 * override is ignored during evaluation and removed the next time overrides are refreshed in the editor.
+	 *
+	 * After that refresh, assignment containers have no assignment for the variable, so their getters and setters (eg,
+	 * SetValueInt32(), SetVariableAssignmentEnableState()) return false for it.
+	 *
+	 * Does nothing for global variables, which can never be overridden.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UE_API void SetExposeAsOverride(bool bInExposeAsOverride);
+
 	//~ Begin UMovieGraphMember interface
 	UE_API virtual bool IsDeletable() const override;
 	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const override;
@@ -178,6 +199,13 @@ private:
 	/** If true, this variable can only be set at the job level; overriding it at the shot level is disabled. */
 	UPROPERTY()
 	bool bRestrictToJob = false;
+
+	/**
+	 * If true (the default), this variable is exposed as an override in the render queue and Quick Render. When false, it stays
+	 * internal to the graph and any existing override is ignored. Ignored for global variables, which are never exposed.
+	 */
+	UPROPERTY()
+	bool bExposeAsOverride = true;
 };
 
 /**

@@ -445,6 +445,12 @@ void UMovieGraphQuickRenderSubsystem::OpenOutputDirectory(const UMovieGraphQuick
 		return;
 	}
 
+	// Generating the job writes the duplicate graph and the original-to-duplicate map. Scope both to this call: DuplicateConfigRecursive()
+	// reuses existing map entries, so leftovers would make the next Quick Render use this (by then stale) duplicate instead of the current
+	// graph, and an in-progress Quick Render still needs its own values.
+	TGuardValue<TObjectPtr<UMovieGraphConfig>> TemporaryGraphGuard(TemporaryGraph, nullptr);
+	TGuardValue<TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>> OriginalGraphToDupeMapGuard(OriginalGraphToDupeMap, {});
+
 	// In order to properly resolve the output directory, we have to set up a valid job.
 	TObjectPtr<UMoviePipelineExecutorJob> TempJob = nullptr;
 	TObjectPtr<UMoviePipelineQueue> TempQueue = nullptr;
@@ -572,6 +578,11 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 
 			for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
 			{
+				if (!GraphVariable || !GraphVariable->IsExposedAsOverride())
+				{
+					continue;
+				}
+
 				bool bIsVariableAssignmentEnabled = false;
 				IncomingVariableAssignment->GetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
 			

@@ -219,7 +219,9 @@ void UMovieGraphVariableNode::UpdateVariableAssignmentsForContext(UMovieGraphCon
 
 bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment)
 {
-	if (!InContext)
+	// Variables not exposed as overrides always use the graph's value, even if a stale override was serialized before
+	// exposure was disabled (overrides are only pruned in the editor, so cooked, -game, and remote renders may still have one).
+	if (!InContext || !InGraphVariable || !InGraphVariable->IsExposedAsOverride())
 	{
 		return false;
 	}

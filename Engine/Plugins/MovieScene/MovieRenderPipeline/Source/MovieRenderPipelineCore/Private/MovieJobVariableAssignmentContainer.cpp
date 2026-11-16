@@ -341,18 +341,16 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 		return;
 	}
 
-	// The set of graph variables this container should track overrides for. When the container holds a shot's override
-	// of a higher-level (job) graph, variables restricted to the job level are excluded so they aren't presented as
-	// shot overrides. Excluding them here also causes the removal sweep below to drop any override that was
-	// previously stored for them.
+	// The set of graph variables this container should track overrides for. Variables not exposed as overrides are internal
+	// to the graph, so they never get an override in any container. When the container holds a shot's override of a
+	// higher-level (job) graph, variables restricted to the job level are excluded too, so they aren't presented as shot
+	// overrides. Excluding variables here also causes the removal sweep below to drop any override that was previously
+	// stored for them.
 	TArray<UMovieGraphVariable*> GraphVariables = LoadedPreset->GetVariables();
-	if (bExcludeJobOnlyVariables)
+	GraphVariables.RemoveAll([bExcludeJobOnlyVariables](const UMovieGraphVariable* Variable)
 	{
-		GraphVariables.RemoveAll([](const UMovieGraphVariable* Variable)
-		{
-			return Variable && Variable->IsRestrictedToJob();
-		});
-	}
+		return Variable && (!Variable->IsExposedAsOverride() || (bExcludeJobOnlyVariables && Variable->IsRestrictedToJob()));
+	});
 
 	// Get the existing property descs. Modify (update, add, remove) the descs as needed to reflect the variables in the
 	// graph preset. If the descs were changed, flag bNeedsToRegenerate to trigger rebuilding the property bag.
