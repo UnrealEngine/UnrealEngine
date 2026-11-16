@@ -5,6 +5,7 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetThumbnail.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
@@ -141,6 +142,33 @@ namespace
 		return FSoftObjectPath(FTopLevelAssetPath(Path.GetLongPackageFName(), FName(*AssetName)));
 	}
 
+	// The asset whose thumbnail the Content Browser shows in place of AssetData's own, named by its CustomThumbnail
+	// tag: e.g. a Control Rig module shows its module icon texture rather than a 3D render of the rig. Invalid when
+	// the asset has no such tag or the named asset doesn't exist.
+	FAssetData FindCustomThumbnailAsset(const FAssetData& AssetData)
+	{
+		FString TagValue;
+		if (!AssetData.GetTagValue(FAssetThumbnailPool::CustomThumbnailTagName, TagValue))
+		{
+			return FAssetData();
+		}
+		const FString ObjectPath = FPackageName::ExportTextPathToObjectPath(TagValue);
+		if (!FPackageName::IsValidObjectPath(ObjectPath))
+		{
+			return FAssetData();
+		}
+		return IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	}
+
+	bool IsImageCaptureSupported(const FAssetData& AssetData)
+	{
+		return AssetData.IsInstanceOf<UAnimationAsset>() ||
+			AssetData.IsInstanceOf<USkeleton>() ||
+			AssetData.IsInstanceOf<UStaticMesh>() ||
+			AssetData.IsInstanceOf<USkeletalMesh>() ||
+			AssetData.IsInstanceOf<UTexture>() ||
+			AssetData.IsInstanceOf<UMaterialInterface>();
+	}
 
 	// Encodes a rendered or cached FObjectThumbnail as a PNG FToolsetImage.
 	// Returns an error string when the thumbnail has no valid pixel data. Shared by the
@@ -367,8 +395,12 @@ namespace
 			// here. An asset with no saved thumbnail keeps its empty slot — not a failure.
 			for (int32 Index = 0; Index < AssetDatas.Num(); ++Index)
 			{
+				// Prefer the custom thumbnail, as the Content Browser does; the asset's own thumbnail remains the
+				// fallback for when the custom thumbnail asset has none saved, or only an empty placeholder.
+				const FAssetData CustomThumbnail = FindCustomThumbnailAsset(AssetDatas[Index]);
 				FObjectThumbnail Cached;
-				if (ThumbnailTools::LoadThumbnailFromPackage(AssetDatas[Index], Cached))
+				if ((CustomThumbnail.IsValid() && ThumbnailTools::LoadThumbnailFromPackage(CustomThumbnail, Cached) && Cached.HasValidImageData())
+					|| ThumbnailTools::LoadThumbnailFromPackage(AssetDatas[Index], Cached))
 				{
 					EncodeJobs.Add(FEncodeJob{ Index, MoveTemp(Cached) });
 				}
@@ -476,17 +508,17 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 			TEXT("CaptureAssetImage does not support levels; use SceneCaptureToolset.CaptureEditorViewport for the current level: %s"),
 			*ObjectPath));
 	}
-	if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
-		!AssetData.IsInstanceOf<USkeleton>() &&
-		!AssetData.IsInstanceOf<UStaticMesh>() &&
-		!AssetData.IsInstanceOf<USkeletalMesh>() &&
-		!AssetData.IsInstanceOf<UTexture>() &&
-		!AssetData.IsInstanceOf<UMaterialInterface>())
+	// Render what the Content Browser shows, which is the custom thumbnail asset when the asset has one. A custom
+	// thumbnail asset of a type this can't render falls back to the asset itself rather than failing the capture.
+	const FAssetData CustomThumbnail = FindCustomThumbnailAsset(AssetData);
+	const FAssetData& AssetToRender =
+		(CustomThumbnail.IsValid() && IsImageCaptureSupported(CustomThumbnail)) ? CustomThumbnail : AssetData;
+	if (!IsImageCaptureSupported(AssetToRender))
 	{
 		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
 			TEXT("Asset type does not support image capture: %s"), *ObjectPath));
 	}
-	return FAssetThumbnailCapture::Start(ObjectPath).Get();
+	return FAssetThumbnailCapture::Start(AssetToRender.GetObjectPathString()).Get();
 }
 
 UToolCallAsyncResultImageArray* UEditorAppToolset::GetAssetThumbnails(const TArray<FString>& AssetPaths)
