@@ -786,6 +786,18 @@ static bool TryFetchNaniteMeshCacheRecord(
 		return false;
 	}
 
+	Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
+	if (bExpectFallbackMesh)
+	{
+		FMemoryReaderView FallbackAr(FallbackBuffer.GetView(), /*bIsPersistent=*/ true);
+		Nanite::IBuilderModule::SerializeOutputMeshDataForCache(FallbackAr, FallbackMeshData);
+		if (bExpectNaniteResources && !HasValidSections(FallbackMeshData))
+		{
+			UE_LOGF(LogStaticMesh, Warning, "Discarding NaniteMesh cache record with an empty fallback mesh for '%ls'. Rebuilding.", *Context.StaticMesh->GetPathName());
+			return false;
+		}
+	}
+
 	const FCbObject BuildInfoObject(BuildInfoBuffer);
 
 	if (bExpectNaniteResources)
@@ -834,9 +846,6 @@ static bool TryFetchNaniteMeshCacheRecord(
 
 	if (bExpectFallbackMesh)
 	{
-		Nanite::IBuilderModule::FOutputMeshData FallbackMeshData;
-		FMemoryReaderView Ar(FallbackBuffer.GetView(), /*bIsPersistent=*/ true);
-		Nanite::IBuilderModule::SerializeOutputMeshDataForCache(Ar, FallbackMeshData);
 		ApplyNaniteFallbackToLOD0(Context, FallbackMeshData, LOD0Resources, LOD0MeshDescription);
 	}
 
@@ -881,6 +890,12 @@ static void PutNaniteMeshCacheRecord(
 		&& !CVarNaniteMeshCacheRecordPutInTests.GetValueOnAnyThread()
 		&& !NaniteResources.HasStreamingData())
 	{
+		return;
+	}
+
+	if (bBuiltNaniteResources && (FallbackMeshData != nullptr) && !HasValidSections(*FallbackMeshData))
+	{
+		UE_LOGF(LogStaticMesh, Warning, "Not caching NaniteMesh record for '%ls': the Nanite fallback mesh has no triangles.", *Context.StaticMesh->GetPathName());
 		return;
 	}
 
@@ -1110,6 +1125,10 @@ static bool BuildNanite(
 	if (bGenerateFallback)
 	{
 		ApplyNaniteFallbackToLOD0(Context, FallbackMeshData, LOD0Resources, LOD0MeshDescription);
+
+		ensureMsgf(!(bShouldBuildNaniteResources && !HasValidSections(FallbackMeshData)), TEXT("Nanite build of '%s' produced an empty fallback mesh (NaniteInputTriangles: %u, FallbackSections: %d, FallbackTriangles: %d, FallbackPercentTriangles: %f, FallbackRelativeError: %f, Cancelled: %d)"),
+			*Context.StaticMesh->GetPathName(), NaniteResources.NumInputTriangles, FallbackMeshData.Sections.Num(), FallbackMeshData.TriangleIndices.Num() / 3,
+			Context.Settings.FallbackPercentTriangles, Context.Settings.FallbackRelativeError, UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled());
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())

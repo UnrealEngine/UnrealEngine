@@ -5158,6 +5158,13 @@ FPrimitiveSceneProxy* ULandscapeNaniteComponent::CreateSceneProxy()
 			return nullptr;
 		}
 
+		const FStaticMeshRenderData* RenderData = GetStaticMesh()->GetRenderData();
+		if (RenderData->LODResources.IsEmpty() || RenderData->LODResources[0].Sections.IsEmpty())
+		{
+			UE_LOGF(LogLandscape, Warning, "Skipping CreateSceneProxy for ULandscapeNaniteComponent %ls (its Nanite mesh has no sections in LOD0)", *GetFullName());
+			return nullptr;
+		}
+
 		return ::new FLandscapeNaniteSceneProxy(MaterialAudit, this);
 	}
 

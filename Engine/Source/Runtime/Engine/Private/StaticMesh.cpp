@@ -4790,6 +4790,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		const bool bNaniteRecordComplete = !bUsesNaniteBuild || (!NaniteResourcesBuffer.IsNull() && !NaniteBuildInfoBuffer.IsNull());
 
 		bool bLoadedFromCache = false;
+		bool bDiscardedEmptyNaniteFallback = false;
 		if (!MeshDataBuffer.IsNull() && bNaniteRecordComplete)
 		{
 			FMemoryReaderView Ar(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
@@ -4908,7 +4909,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				}
 			}
 
-			if (bAllLODRecordsComplete)
+			bDiscardedEmptyNaniteFallback = bUsesNaniteBuild && NaniteData->HasValidNaniteData() && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty());
+			UE_CLOGF(bDiscardedEmptyNaniteFallback, LogStaticMesh, Warning, "Discarding cached render data with an empty Nanite fallback LOD0 for '%ls'. Rebuilding.", *Owner->GetPathName());
+			if (bAllLODRecordsComplete && !bDiscardedEmptyNaniteFallback)
 			{
 				COOK_STAT(Timer.AddHit(MeshDataBuffer.GetSize()));
 
@@ -5111,6 +5114,21 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				bSaveDDC = false;
 			}
 #endif
+			if (bSaveDDC && NaniteData->HasValidNaniteData() && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty()))
+			{
+				UE_LOGFMT(LogStaticMesh, Warning, "Not saving render data with an empty Nanite fallback LOD0 to DDC. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
+
+				TStringBuilder<256> LODDetails;
+				for (int32 LODIndex = 0; LODIndex < LODResources.Num(); ++LODIndex)
+				{
+					LODDetails.Appendf(TEXT("[LOD%d: %d sections, %u vertices] "), LODIndex, LODResources[LODIndex].Sections.Num(), LODResources[LODIndex].GetNumVertices());
+				}
+				ensureMsgf(false, TEXT("Empty Nanite fallback LOD0 for '%s' (Platform: %s, GameThread: %d, NaniteInputTriangles: %u) %s"),
+					*Owner->GetPathName(), (TargetPlatform != nullptr) ? *TargetPlatform->PlatformName() : TEXT("None"), IsInGameThread(), NaniteData->Resources.NumInputTriangles, LODDetails.ToString());
+
+				bSaveDDC = false;
+			}
+
 			bool bSavedToDDC = false;
 			if (bSaveDDC)
 			{
@@ -5159,7 +5177,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 						NaniteData->Resources.DropBulkData();
 					}
 
-					if (!MeshDataBuffer.IsNull())
+					if (!MeshDataBuffer.IsNull() && !bDiscardedEmptyNaniteFallback)
 					{
 						// The mesh data record in cache differs from what we tried to put, so we'll override it with what's in the cache.
 						// The uncooked stream does not contain the Nanite resources, so this cannot disturb the Nanite state.
@@ -5169,6 +5187,13 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 
 						FMemoryReaderView ReadAr(MeshDataBuffer.GetView(), /*bIsPersistent=*/ true);
 						Serialize(ReadAr, Owner, /*bCooked=*/ false);
+
+						if (NaniteData->HasValidNaniteData() && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty()))
+						{
+							UE_LOGFMT(LogStaticMesh, Warning, "Cached render data has an empty Nanite fallback LOD0, keeping the freshly built data instead. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
+							FMemoryReaderView FreshAr(MakeMemoryView(Ar.GetData(), Ar.TotalSize()), /*bIsPersistent=*/ true);
+							Serialize(FreshAr, Owner, /*bCooked=*/ false);
+						}
 					}
 				}
 
