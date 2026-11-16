@@ -41,6 +41,7 @@ namespace PCGMegaMeshMeshProjectSpawnerLocals
 TArray<FPCGPinProperties> UPCGProjectionSpawnerSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
+	Properties.Reserve(2);
 	FPCGPinProperties& ProjectionsPin = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
 	ProjectionsPin.SetRequiredPin();
 

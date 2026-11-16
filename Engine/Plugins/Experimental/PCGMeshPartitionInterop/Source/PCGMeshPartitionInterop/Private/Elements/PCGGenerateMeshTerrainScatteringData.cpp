@@ -81,6 +81,7 @@ TArray<FPCGPinProperties> UPCGGenerateMeshTerrainScatteringDataSettings::InputPi
 	using namespace PCGGenerateMeshTerrainScatteringData;
 
 	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Reserve(7);
 	FPCGPinProperties& PositionPin = PinProperties.Emplace_GetRef(PositionPinLabel, EPCGDataType::BaseTexture, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
 	PositionPin.SetRequiredPin();
 	FPCGPinProperties& PositionMaskPin = PinProperties.Emplace_GetRef(PositionMaskPinLabel, EPCGDataType::BaseTexture, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
@@ -114,6 +115,7 @@ TArray<FPCGPinProperties> UPCGGenerateMeshTerrainScatteringDataSettings::OutputP
 	using namespace PCGGenerateMeshTerrainScatteringData;
 
 	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Reserve(3);
 	FPCGPinProperties& LayerInfoPin = PinProperties.Emplace_GetRef(LayerInfoPinLabel, FPCGDataTypeInfoRawBuffer::AsId());
 	LayerInfoPin.bAllowMultipleData = false;
 	FPCGPinProperties& ScatteringDataPin = PinProperties.Emplace_GetRef(ScatteringDataPinLabel, FPCGDataTypeInfoRawBuffer::AsId());

@@ -51,6 +51,7 @@ FText UPCGAnalyzeMeshSectionSettings::GetNodeTooltipText() const
 TArray<FPCGPinProperties> UPCGAnalyzeMeshSectionSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Reserve(2);
 	FPCGPinProperties& SectionPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, FPCGDataTypeInfoMeshTerrainSection::AsId(), /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
 	SectionPin.SetRequiredPin();
 	FPCGPinProperties& PositionPin = PinProperties.Emplace_GetRef(PCGAnalyzeMeshSection::PositionPinLabel, EPCGDataType::BaseTexture, /*bInAllowMultipleConnections=*/false, /*bAllowMultipleData=*/false);
@@ -67,6 +68,7 @@ TArray<FPCGPinProperties> UPCGAnalyzeMeshSectionSettings::InputPinProperties() c
 TArray<FPCGPinProperties> UPCGAnalyzeMeshSectionSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Reserve(4);
 	FPCGPinProperties& PaddedPositionPin = PinProperties.Emplace_GetRef(PCGAnalyzeMeshSection::PaddedPositionPinLabel, EPCGDataType::Texture);
 	PaddedPositionPin.bAllowMultipleData = false;
 	FPCGPinProperties& PositionMaskPin = PinProperties.Emplace_GetRef(PCGAnalyzeMeshSection::PositionMaskPinLabel, EPCGDataType::Texture);
