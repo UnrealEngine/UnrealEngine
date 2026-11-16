@@ -5,7 +5,7 @@ import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionR
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { getStatusColors, statusTexts, SessionValues, SessionListSelector } from "./testAutomationCommon";
+import { concentricStatusDiscs, getStatusColors, statusTexts, SessionValues, SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
 import { getSessionHref, isPlainLeftClick } from "./testAutomationLinks";
@@ -17,8 +17,6 @@ const _d3 = d3 as any;
 type SelectionType = d3.Selection<SVGGElement, unknown, null, undefined>;
 type DivSelectionType = d3.Selection<HTMLDivElement, unknown, HTMLElement, undefined>;
 type SelectionBaseType = d3.Selection<d3.BaseType, unknown, null, undefined>;
-
-const clampMin = (x: number) => x !== 0 && x <= 0.3? 0.3: x;
 
 const width = 1000;
 const circleSize = 5;
@@ -560,31 +558,8 @@ const ConcentricCircle = (container: SVGGElement, data: ItemStack[], radius: num
 const SessionConcentricCircle = (container: SVGGElement, sessions: TestSessionResult[], index: number, radius: number) => {
     const selectedSession = sessions[index];
 
-    const sessionTotalCount = selectedSession.phasesSucceededCount + selectedSession.phasesFailedCount + selectedSession.phasesUnspecifiedCount;
-    const metaFailedFactor = Math.ceil(clampMin(selectedSession.phasesFailedCount / (sessionTotalCount || 1)) * 5) / 5;
-    const metaUnspecifiedFactor = Math.ceil(clampMin(selectedSession.phasesUnspecifiedCount / (sessionTotalCount || 1)) * 5) / 5;
-    let metaSuccessFactor = 1 - (metaFailedFactor + metaUnspecifiedFactor);
-    metaSuccessFactor = metaSuccessFactor < 0? 0 : metaSuccessFactor
-
-    const statusColors = getStatusColors();
-
-    const stack: ItemStack[] = [
-        {
-            value: metaSuccessFactor && 1,
-            name: statusTexts.get(TestOutcome.Success)!,
-            color: statusColors.get(StatusColor.Success)!
-        },
-        {
-            value: metaUnspecifiedFactor && ((metaSuccessFactor && (metaFailedFactor + metaUnspecifiedFactor)) || 1),
-            name: statusTexts.get(TestOutcome.Unspecified)!,
-            color: statusColors.get(StatusColor.Unspecified)!,
-        },
-        {
-            value: metaFailedFactor,
-            name: statusTexts.get(TestOutcome.Failure)!,
-            color: statusColors.get(StatusColor.Failure)!,
-        },
-    ];
+    const stack = concentricStatusDiscs(
+        selectedSession.phasesSucceededCount, selectedSession.phasesFailedCount, selectedSession.phasesUnspecifiedCount);
 
     if (sessions.length > 1) {
         const firstCommitId = sessions[0].commitId;

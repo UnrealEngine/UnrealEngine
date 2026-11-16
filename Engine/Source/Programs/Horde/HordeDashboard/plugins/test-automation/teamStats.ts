@@ -54,14 +54,27 @@ export function poolIssueMatches(matches: Iterable<TestIssueMatch>): TeamIssueCo
     return { newCount: unknown.size, knownCount: ids.size + anonymous.size };
 }
 
-export function sumFailures(sessions: Iterable<SessionCounts>): { failed: number, catastrophic: number } {
+export type PhaseCounts = SessionCounts & { phasesSucceededCount: number };
+
+export function sumPhases(sessions: Iterable<PhaseCounts>): { succeeded: number, failed: number, catastrophic: number } {
+    let succeeded = 0;
     let failed = 0;
     let catastrophic = 0;
     for (const session of sessions) {
+        succeeded += session.phasesSucceededCount;
         failed += session.phasesFailedCount;
         catastrophic += session.phasesUnspecifiedCount;
     }
-    return { failed, catastrophic };
+    return { succeeded, failed, catastrophic };
+}
+
+// two decimals, rounded up so a failure never reads 0.00, and under 100 while a phase passes; 0 without a phase
+export function failurePercent(failures: number, total: number): number {
+    if (total <= 0) {
+        return 0;
+    }
+    const percent = Math.ceil(failures * 10000 / total) / 100;
+    return failures < total ? Math.min(percent, 99.99) : percent;
 }
 
 export type PlatformCue = 'new' | 'known';

@@ -167,6 +167,11 @@ export const statusTexts = new Map<string, string>([
     [TestOutcome.Unspecified, "Catastrophic"]
 ]);
 
+export const countOf = (count: number, noun: string) => `${count} ${noun}${Math.abs(count) === 1 ? "" : "s"}`;
+export const failuresText = (count: number) => countOf(count, statusTexts.get(TestOutcome.Failure)!);
+// "Catastrophic" is an adjective and takes no plural
+export const catastrophicText = (count: number) => `${count} ${statusTexts.get(TestOutcome.Unspecified)}`;
+
 export enum TestViewType {
     /// The summary view
     Summary = "0",
@@ -387,6 +392,50 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
     ];
 
     return StatusPie(stack, radius);
+}
+
+// value: the radius of the disc as a fraction of the full one
+export type ConcentricDisc = { value: number, name: string, color: string };
+
+// a small share of failures still shows
+const clampMinShare = (x: number) => x !== 0 && x <= 0.3 ? 0.3 : x;
+
+// the discs of a concentric status circle, outermost first, each sized by its share of the phases in steps of a fifth
+export const concentricStatusDiscs = (succeeded: number, failed: number, unspecified: number): ConcentricDisc[] => {
+    const total = succeeded + failed + unspecified;
+    const failedFactor = Math.ceil(clampMinShare(failed / (total || 1)) * 5) / 5;
+    const unspecifiedFactor = Math.ceil(clampMinShare(unspecified / (total || 1)) * 5) / 5;
+    const successFactor = Math.max(0, 1 - (failedFactor + unspecifiedFactor));
+
+    const statusColors = getStatusColors();
+
+    return [
+        {
+            value: successFactor && 1,
+            name: statusTexts.get(TestOutcome.Success)!,
+            color: statusColors.get(StatusColor.Success)!
+        },
+        {
+            value: unspecifiedFactor && ((successFactor && (failedFactor + unspecifiedFactor)) || 1),
+            name: statusTexts.get(TestOutcome.Unspecified)!,
+            color: statusColors.get(StatusColor.Unspecified)!
+        },
+        {
+            value: failedFactor,
+            name: statusTexts.get(TestOutcome.Failure)!,
+            color: statusColors.get(StatusColor.Failure)!
+        }
+    ];
+}
+
+type StatusConcentricCircleProps = { succeeded: number, failed: number, unspecified: number, radius: number };
+
+export const StatusConcentricCircle: React.FC<StatusConcentricCircleProps> = ({ succeeded, failed, unspecified, radius }) => {
+    const size = radius * 2;
+    return <svg width={size} height={size} viewBox={`${-radius} ${-radius} ${size} ${size}`} style={{ flexShrink: 0 }} aria-hidden="true">
+        {concentricStatusDiscs(succeeded, failed, unspecified).filter(d => d.value > 0).map(d =>
+            <circle key={d.name} data-status-disc={d.name} r={radius * d.value} fill={d.color} />)}
+    </svg>;
 }
 
 export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.Element | undefined => {

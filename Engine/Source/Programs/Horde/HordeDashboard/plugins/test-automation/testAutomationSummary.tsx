@@ -10,7 +10,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons, PhaseViewLink } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, catastrophicText, failuresText, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons, PhaseViewLink } from "./testAutomationCommon";
 import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
 import { firstFailurePhase, sortFailingChips, type FailureLink } from "./failureChips";
 import { isFromToday, outcomeRank, worstSession } from "./resultFreshness";
@@ -504,8 +504,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         items.some(m => m.session.phasesUnspecifiedCount > 0) ? statusColors.get(StatusColor.Unspecified)! : failureColor;
 
     const describeFailure = (session: TestSessionResult): string => [
-        session.phasesUnspecifiedCount > 0 ? `${session.phasesUnspecifiedCount} ${statusTexts.get(TestOutcome.Unspecified)}` : undefined,
-        session.phasesFailedCount > 0 ? `${session.phasesFailedCount} ${statusTexts.get(TestOutcome.Failure)}` : undefined
+        session.phasesUnspecifiedCount > 0 ? catastrophicText(session.phasesUnspecifiedCount) : undefined,
+        session.phasesFailedCount > 0 ? failuresText(session.phasesFailedCount) : undefined
     ].filter(s => !!s).join(", ");
 
     const describeChip = (m: { session: TestSessionResult, link: FailureLink }): { title: string, cueColor?: string } => ({
@@ -536,8 +536,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                 <Stack style={{ width: SUMMARY_BAR_WIDTH }}>
                     {StatusBar(testStack, SUMMARY_BAR_WIDTH, SUMMARY_BAR_HEIGHT, statusColors.get(StatusColor.Success)!, { margin: '3px !important' })}
                     <Stack horizontal style={{ marginLeft: '5px' }} tokens={{ childrenGap: 3 }}>
-                        {!!testUnspecified && <Text variant="xSmall" style={{ color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor * 100}%` }} title={`${testUnspecified} ${statusTexts.get(TestOutcome.Unspecified)}`}> {testUnspecified}</Text>}
-                        {!!testFailed && <Text variant="xSmall" style={{ color: failureColor, minWidth: `${testFailedFactor * 100}%` }} title={`${testFailed} ${statusTexts.get(TestOutcome.Failure)}`}> {testFailed}</Text>}
+                        {!!testUnspecified && <Text variant="xSmall" style={{ color: statusColors.get(StatusColor.Unspecified), minWidth: `${testUnspecifiedFactor * 100}%` }} title={catastrophicText(testUnspecified)}> {testUnspecified}</Text>}
+                        {!!testFailed && <Text variant="xSmall" style={{ color: failureColor, minWidth: `${testFailedFactor * 100}%` }} title={failuresText(testFailed)}> {testFailed}</Text>}
                     </Stack>
                 </Stack>
 

@@ -7,7 +7,7 @@ import { TestOutcome } from "./api";
 import { firstFailurePhase } from "./failureChips";
 import { demotedLast, groupByKey, withoutKey } from "./listUtils";
 import { outcomeRank } from "./resultFreshness";
-import { computeTrend, matchTestIssues, orderTeams, poolIssueMatches, rankPlatforms, sumFailures, teamHealthStars } from "./teamStats";
+import { computeTrend, matchTestIssues, orderTeams, poolIssueMatches, rankPlatforms, sumPhases, teamHealthStars } from "./teamStats";
 import { latestResultsOf } from "./testAutomationSummary";
 import { TestTeamDetailsModal } from "./testAutomationTeam";
 import { TeamHealthWidget, TeamSummaryWidget } from "./testAutomationTeamWidgets";
@@ -141,7 +141,7 @@ export const TeamSummaryStrip: React.FC<{ handler: TestDataHandler }> = observer
         {teams.map(({ team, inStream }) => {
             const results = filteredByTeam.get(team.id!) ?? [];
             const poolResults = poolByTeam.get(team.id!) ?? [];
-            const { failed, catastrophic } = sumFailures(results.map(r => r.session));
+            const { succeeded, failed, catastrophic } = sumPhases(results.map(r => r.session));
             const matches = issueMatchesByTest(results);
             const poolMatches = pool === filtered ? matches : issueMatchesByTest(poolResults);
             const platforms = rankPlatforms(poolResults.map(({ test, platform, session }) => {
@@ -151,7 +151,7 @@ export const TeamSummaryStrip: React.FC<{ handler: TestDataHandler }> = observer
                 return { platform, session, cue: link.target, knownOnly: link.knownOnly, time: commitTime(session), outcomeRank: rank };
             }));
             return <TeamSummaryWidget key={team.id} name={team.name} color={team.color} hasResults={inStream && results.length > 0}
-                issues={poolIssueMatches(matches.values())} failed={failed} catastrophic={catastrophic}
+                issues={poolIssueMatches(matches.values())} succeeded={succeeded} failed={failed} catastrophic={catastrophic}
                 platforms={platforms} activePlatforms={activePlatforms}
                 onOpen={() => teamDialogStore.open(team, handler)}
                 onTogglePlatform={p => activePlatforms.has(p) ? handler.removeMetadata(PLATFORM_KEY, p) : handler.addMetadata(PLATFORM_KEY, p)} />;

@@ -2,11 +2,10 @@
 
 import { DirectionalHint, FontIcon, HoverCard, HoverCardType, IPlainCardProps, Stack, Text } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { TestOutcome } from "./api";
-import { getStatusColors, statusTexts, styles } from "./testAutomationCommon";
+import { StatusConcentricCircle, catastrophicText, countOf, failuresText, getStatusColors, styles } from "./testAutomationCommon";
 import { testIssueColor } from "./testAutomationIssueList";
 import { ChipTag, IssueHalf, OverflowChip } from "./testAutomationSummary";
-import { outstandingTests } from "./teamStats";
+import { failurePercent, outstandingTests } from "./teamStats";
 import type { PlatformImpact, TeamIssueCounts, TeamTrend, TrendDelta } from "./teamStats";
 import { TestHealth, healthColors, healthStars, ratedHealths } from "./testHealthData";
 import { healthBadgeBackground, teamColorBorder } from "./testMetaBadges";
@@ -19,6 +18,8 @@ const ACTIVE_PLATFORM_TINT = 65;
 const DIMMED_TEAM_OPACITY = 0.55;
 const ROW_GAP = { childrenGap: 6 };
 const ICON_SIZE = 10;
+// the size of the circles of the test history graph
+const STATUS_CIRCLE_RADIUS = 5;
 
 const frameStyle = (color: string | undefined, dimmed: boolean): React.CSSProperties => ({
     opacity: dimmed ? DIMMED_TEAM_OPACITY : undefined,
@@ -26,16 +27,19 @@ const frameStyle = (color: string | undefined, dimmed: boolean): React.CSSProper
     padding: '4px 10px 4px 8px',
     borderRadius: 4,
     backgroundColor: dashboard.darktheme ? "#ffffff0f" : "#0000000a",
-    minWidth: 180
+    minWidth: 180,
+    display: "flex",
+    flexDirection: "column"
 });
 
 // pinned to the top of the row, the badge beside it is taller
 const nameStyle: React.CSSProperties = {
     fontWeight: 600, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "pointer", alignSelf: "flex-start"
 };
-const detailRowStyle: React.CSSProperties = { fontSize: 11 };
+// at the bottom of the widget, so the rows of a strip line up whatever the height of the name lines
+const detailRowStyle: React.CSSProperties = { fontSize: 11, marginTop: "auto" };
 const issuesBadgeStyle: React.CSSProperties = { width: 28, borderRadius: 4, overflow: "hidden", userSelect: "none" };
-const passiveStyle: React.CSSProperties = { cursor: "default" };
+const statusStyle: React.CSSProperties = { cursor: "default", display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" };
 const healthBadgeStyle = (): React.CSSProperties => ({
     backgroundColor: healthBadgeBackground(), padding: 3, borderRadius: 4, height: 24, minWidth: 24, boxSizing: "border-box",
     display: "flex", alignItems: "center", justifyContent: "center", gap: 3, fontSize: 11, userSelect: "none", cursor: "default"
@@ -60,11 +64,6 @@ const trendLineStyle: React.CSSProperties = { cursor: "default", whiteSpace: "no
 const trendLabelStyle: React.CSSProperties = { opacity: 0.8, paddingLeft: 3 };
 const trendDetailStyle: React.CSSProperties = { opacity: 0.5, paddingLeft: 6 };
 
-const countOf = (count: number, noun: string) => `${count} ${noun}${Math.abs(count) === 1 ? "" : "s"}`;
-const failuresText = (count: number) => countOf(count, statusTexts.get(TestOutcome.Failure)!);
-// "Catastrophic" is an adjective and takes no plural
-const catastrophicText = (count: number) => `${count} ${statusTexts.get(TestOutcome.Unspecified)}`;
-
 type FrameProps = {
     name: string, color?: string, dimmed: boolean, onOpen: () => void, badge?: React.ReactNode, extra?: React.ReactNode, children: React.ReactNode
 };
@@ -72,7 +71,7 @@ type FrameProps = {
 // team name with its badge and extras on the first line, the details below
 const TeamWidgetFrame: React.FC<FrameProps> = ({ name, color, dimmed, onOpen, badge, extra, children }) =>
     <div data-team-widget={name} data-dimmed={dimmed ? "true" : "false"} style={frameStyle(color, dimmed)}>
-        <Stack>
+        <Stack grow>
             <Stack horizontal verticalAlign="center" tokens={ROW_GAP}>
                 <span role="button" tabIndex={0} data-team-name title="Open team details" style={nameStyle} onClick={onOpen}
                     onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onOpen(); } }}>{name}</span>
@@ -86,13 +85,13 @@ const TeamWidgetFrame: React.FC<FrameProps> = ({ name, color, dimmed, onOpen, ba
     </div>;
 
 type TeamSummaryWidgetProps = {
-    name: string, color?: string, hasResults?: boolean, issues: TeamIssueCounts, failed: number, catastrophic: number,
+    name: string, color?: string, hasResults?: boolean, issues: TeamIssueCounts, succeeded: number, failed: number, catastrophic: number,
     platforms: PlatformImpact[], activePlatforms: ReadonlySet<string>, onOpen: () => void, onTogglePlatform: (platform: string) => void
 };
 
 // hasResults: false when the team has no result under the current filter, in this stream or at all
 export const TeamSummaryWidget: React.FC<TeamSummaryWidgetProps> = (
-    { name, color, hasResults = true, issues, failed, catastrophic, platforms, activePlatforms, onOpen, onTogglePlatform }) => {
+    { name, color, hasResults = true, issues, succeeded, failed, catastrophic, platforms, activePlatforms, onOpen, onTogglePlatform }) => {
     const statusColors = getStatusColors();
     const failureColor = statusColors.get(StatusColor.Failure)!;
     const unspecifiedColor = statusColors.get(StatusColor.Unspecified)!;
@@ -112,10 +111,17 @@ export const TeamSummaryWidget: React.FC<TeamSummaryWidgetProps> = (
     const rest = platforms.slice(MAX_TEAM_PLATFORM_CHIPS);
     const restActive = rest.some(p => activePlatforms.has(p.platform));
 
-    // only a team with results can be all green
-    const success = hasResults && failed === 0 && catastrophic === 0 &&
-        <span data-team-success title="No failure" style={{ ...passiveStyle, lineHeight: 1 }}>
-            <FontIcon iconName="CircleFill" style={{ color: statusColors.get(StatusColor.Success), fontSize: ICON_SIZE }} />
+    const failures = failed + catastrophic;
+    const total = succeeded + failures;
+    const failing = failures > 0;
+    // a team without results has no status to show
+    const status = hasResults &&
+        <span data-team-status={failing ? "failure" : "success"}
+            title={failing ? `${failures} of ${countOf(total, "phase")} failed in the latest results` : "No failure"}
+            style={statusStyle}>
+            <StatusConcentricCircle succeeded={succeeded} failed={failed} unspecified={catastrophic} radius={STATUS_CIRCLE_RADIUS} />
+            {failing &&
+                <span data-team-failure-rate style={{ color: failureColor }}>{`${failurePercent(failures, total).toFixed(2)}%`}</span>}
         </span>;
 
     const issuesBadge = (issues.newCount > 0 || issues.knownCount > 0) &&
@@ -149,7 +155,8 @@ export const TeamSummaryWidget: React.FC<TeamSummaryWidgetProps> = (
     </>;
 
     return <TeamWidgetFrame name={name} color={color} dimmed={!hasResults} onOpen={onOpen}
-        badge={<>{success}{issuesBadge}</>} extra={chips}>
+        badge={issuesBadge} extra={chips}>
+        {status}
         {catastrophic > 0 && <span data-team-catastrophic style={{ color: unspecifiedColor }}>{catastrophicText(catastrophic)}</span>}
         {failed > 0 && <span data-team-failed style={{ color: failureColor }}>{failuresText(failed)}</span>}
     </TeamWidgetFrame>;
