@@ -376,6 +376,16 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 		bool bValidSourceFilename = false;
 		TArray<FString> SourceFilenames;
 
+		// A handler can prompt from CanReimport, so it needs the caller's automated flag before it is asked.
+		auto CanHandlerReimport = [Obj, bAutomated](FReimportHandler* Handler, TArray<FString>& OutFilenames)
+		{
+			const bool bOriginalAutomated = Handler->IsAutomatedReimport();
+			Handler->SetAutomatedReimport(bAutomated);
+			const bool bCanReimport = Handler->CanReimport(Obj, OutFilenames);
+			Handler->SetAutomatedReimport(bOriginalAutomated);
+			return bCanReimport;
+		};
+
 		FReimportHandler *CanReimportHandler = SpecifiedReimportHandler;
 		if (CanReimportHandler)
 		{
@@ -387,7 +397,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				{
 					SourceFilenames.Empty();
 					Handlers[HandlerIndex]->SetPreferredReimportPath(PreferredReimportFile);
-					if (Handlers[HandlerIndex]->CanReimport(Obj, SourceFilenames))
+					if (CanHandlerReimport(Handlers[HandlerIndex], SourceFilenames))
 					{
 						CanReimportHandler = Handlers[HandlerIndex];
 						break;
@@ -395,7 +405,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				}
 			};
 
-		if (CanReimportHandler == nullptr || !CanReimportHandler->CanReimport(Obj, SourceFilenames))
+		if (CanReimportHandler == nullptr || !CanHandlerReimport(CanReimportHandler, SourceFilenames))
 		{
 			TryToSetCanReimportHandler();
 		}
@@ -559,7 +569,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 							{
 								Handlers[NewFileHandlerIndex]->SetPreferredReimportPath(PreferredReimportFile);
 							}
-							if (Handlers[NewFileHandlerIndex]->CanReimport(Obj, SourceFilenames))
+							if (CanHandlerReimport(Handlers[NewFileHandlerIndex], SourceFilenames))
 							{
 								CanReimportHandler = Handlers[NewFileHandlerIndex];
 								break;
@@ -572,7 +582,7 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 				{
 					// Make sure SourceFilenames reflects the source filenames in Obj
 					SourceFilenames.Empty();
-					if ( CanReimportHandler->CanReimport(Obj, SourceFilenames) )
+					if (CanHandlerReimport(CanReimportHandler, SourceFilenames))
 					{
 						check( SourceFilenames.Num() > 0 );
 
