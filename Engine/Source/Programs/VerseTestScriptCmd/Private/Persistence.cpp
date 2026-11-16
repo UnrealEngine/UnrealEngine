@@ -52,6 +52,28 @@ TOptional<EVerseTrue> Persistence::Joined(string const& Path, TNonNullPtr<persis
     return {EVerseTrue::Value};
 }
 
+TOptional<EVerseTrue> Persistence::JoinedFromJson(string const& Path, TNonNullPtr<persistent_key> Key, string const& Json)
+{
+    TSharedPtr<FJsonValue> JsonValue;
+    auto JsonReader = TJsonReaderFactory<char8>::CreateFromView(VerseStringToFUtf8StringView(Json));
+    if (!FJsonSerializer::Deserialize(JsonReader, JsonValue, FJsonSerializer::EFlags::StoreNumbersAsStrings) || !JsonValue)
+    {
+        return {};
+    }
+
+    Key->SetValid(true);
+    bool bJoined = false;
+    AutoRTFM::Open([&] {
+        bJoined = ISolarisModule::Get().GetPersistence()->TryAddPlayerOnJoin(FString(Path), Key.Get(), JsonValue.ToSharedRef());
+    });
+    if (!bJoined)
+    {
+        Key->SetValid(false);
+        return {};
+    }
+    return {EVerseTrue::Value};
+}
+
 void Persistence::Dropped(TNonNullPtr<persistent_key> Key)
 {
     UE_AUTORTFM_ONCOMMIT(Key)

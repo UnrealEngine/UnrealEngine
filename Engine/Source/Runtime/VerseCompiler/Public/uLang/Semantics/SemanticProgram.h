@@ -479,6 +479,9 @@ public:
         mutable TOptional<DefinitionType*> _CachedValue;
     };
 
+    // The `vector3` types which persisted data is updated between.
+    TCachedIntrinsicDefinition<CClass> _unrealEngineVector3Definition{ *this, "/UnrealEngine.com/Temporary/SpatialMath/vector3" };
+    TCachedIntrinsicDefinition<CClass> _verseVector3Definition{ *this, "/Verse.org/SpatialMath/vector3" };
     TCachedIntrinsicDefinition<CClass> _editable{ *this, "/Verse.org/Simulation/editable" };
     TCachedIntrinsicDefinition<CClass> _editable_non_concrete{ *this, "/Verse.org/Simulation/editable_non_concrete" };
 

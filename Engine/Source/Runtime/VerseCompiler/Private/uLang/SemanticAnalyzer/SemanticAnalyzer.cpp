@@ -2977,15 +2977,69 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Persisted values of a field retyped from a /UnrealEngine.com `vector3` to a /Verse.org `vector3` are migrated on load as positions
+    // (the Left axis is negated), so the retype is allowed. Vectors that are scales or other magnitudes are migrated wrongly by this, and
+    // the project has to correct them in custom code, so say so.
+    // A type with several /UnrealEngine.com `vector3`, such as a tuple, has to retype all of them together, so that they are all
+    // migrated and corrected together.
+    // Returns true if the type change is such a retype, in which case it needs no further type check.
+    bool AnalyzeCompatConstraintsForVectorMigration(const CDataDefinition& DataDefinition, const CDataDefinition& CompatConstraintDataDefinition)
+    {
+        const EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintDataDefinition);
+        const ETypeCompatibility Compatibility = GetTypeCompatibility(CompatConstraintDataDefinition);
+        if (CompatConstraintRole == EPackageRole::GeneralCompatConstraint
+            || IsCompatibleOrUnknownType(DataDefinition.GetType(), CompatConstraintDataDefinition.GetType(), Compatibility))
+        {
+            return false;
+        }
+
+        uint32_t NumSubstituted = 0;
+        const CTypeBase* UpdatedType = SubstituteVerseVector3ForUnrealEngineVector3(CompatConstraintDataDefinition.GetType(), NumSubstituted);
+        if (NumSubstituted == 0)
+        {
+            return false;
+        }
+
+        if (IsCompatibleOrUnknownType(DataDefinition.GetType(), UpdatedType, Compatibility))
+        {
+            AppendGlitch(
+                *DataDefinition.GetAstNode(),
+                EDiagnostic::WarnSemantic_VectorMigratedAsPosition,
+                CUTF8String(
+                    "The published definition %s has a /UnrealEngine.com vector3 type, but this definition has a /Verse.org vector3 type. Saved values are migrated as positions (the Left axis is negated). If this is a scale or other magnitude rather than a position, the migrated values will be wrong and must be corrected in custom code. If your scale/magnitude is always positive you could simply take the absolute value of the Left component on load. If your scale/magnitude might be negative you will need to negate the Left component one time only, recording that you did so with a persisted flag or version number (possibly one flag/version for your entire project if you do all vector3s in a single version, which is recommended).",
+                    DataDefinition.AsNameCString()));
+            return true;
+        }
+
+        // With several vectors in the type, the likely mistake is retyping only some of them.
+        if (NumSubstituted > 1)
+        {
+            AppendGlitch(
+                *DataDefinition.GetAstNode(),
+                GetCompatRequirementTypeDiagnostic(CompatConstraintRole),
+                CUTF8String(
+                    "The type of this definition (%s) is not compatible with the type of the published definition (%s). Be aware that you must migrate all or none of the /UnrealEngine.com vector3 fields in a type to /Verse.org vector3.",
+                    DataDefinition.GetType()->GetNormalType().AsCode().AsCString(),
+                    CompatConstraintDataDefinition.GetType()->GetNormalType().AsCode().AsCString()));
+            return true;
+        }
+        return false;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CDataDefinition& DataDefinition, const CDataDefinition& CompatConstraintDataDefinition)
     {
-        // Require the type to be a subtype of the compatibility constraint version's type.
-        RequireCompatibleType(
-            DataDefinition,
-            DataDefinition.GetType(),
-            CompatConstraintDataDefinition,
-            CompatConstraintDataDefinition.GetType(),
-            GetTypeCompatibility(CompatConstraintDataDefinition));
+        // Require the type to be a subtype of the compatibility constraint version's type, unless the field is being retyped
+        // from a /UnrealEngine.com `vector3` to a /Verse.org `vector3`.
+        if (!AnalyzeCompatConstraintsForVectorMigration(DataDefinition, CompatConstraintDataDefinition))
+        {
+            RequireCompatibleType(
+                DataDefinition,
+                DataDefinition.GetType(),
+                CompatConstraintDataDefinition,
+                CompatConstraintDataDefinition.GetType(),
+                GetTypeCompatibility(CompatConstraintDataDefinition));
+        }
 
         for (CClass* WebDataSyncServiceAttribute : { _Program->_expose_to_web_data_sync_service_reads, _Program->_expose_to_web_data_sync_service_writes })
         {
@@ -3437,10 +3491,21 @@ public:
         const CFlowType* RemappedCompatConstraint;
     };
 
-    const CMapType& RemapMapTypeFromCompatConstraintRoot(const CMapType& MapType, TArray<SFlowTypeMapping>& RemappedFlowTypes)
+    // State of one remapping of a type from the compat constraint root, shared by the recursive calls.
+    struct SRemapState
     {
-        const CTypeBase* RemappedKeyType = RemapTypeFromCompatConstraintRoot(MapType.GetKeyType(), RemappedFlowTypes);
-        const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(MapType.GetValueType(), RemappedFlowTypes);
+        TArray<SFlowTypeMapping> FlowTypes;
+
+        // Replace /UnrealEngine.com `vector3` with /Verse.org `vector3`, see SubstituteVerseVector3ForUnrealEngineVector3.
+        bool bSubstituteUnrealEngineVector3 = false;
+        // How many /UnrealEngine.com `vector3` occurrences were replaced.
+        uint32_t NumSubstitutedUnrealEngineVector3 = 0;
+    };
+
+    const CMapType& RemapMapTypeFromCompatConstraintRoot(const CMapType& MapType, SRemapState& State)
+    {
+        const CTypeBase* RemappedKeyType = RemapTypeFromCompatConstraintRoot(MapType.GetKeyType(), State);
+        const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(MapType.GetValueType(), State);
         if (RemappedKeyType == MapType.GetKeyType() && RemappedValueType == MapType.GetValueType())
         {
             return MapType;
@@ -3448,11 +3513,11 @@ public:
         return _Program->GetOrCreateMapType(*RemappedKeyType, *RemappedValueType, MapType.IsWeak());
     }
 
-    const CTypeBase* RemapTypeFromCompatConstraintRoot(const CTypeBase* Type, TArray<SFlowTypeMapping>& RemappedFlowTypes)
+    const CTypeBase* RemapTypeFromCompatConstraintRoot(const CTypeBase* Type, SRemapState& State)
     {
         if (const CFlowType* FlowType = Type->AsFlowType())
         {
-            if (const SFlowTypeMapping* FlowTypeMapping = RemappedFlowTypes.FindByPredicate(
+            if (const SFlowTypeMapping* FlowTypeMapping = State.FlowTypes.FindByPredicate(
                 [&](const SFlowTypeMapping& Candidate) {return Candidate.CompatConstraint == FlowType; }))
             {
                 return FlowTypeMapping->RemappedCompatConstraint;
@@ -3460,11 +3525,11 @@ public:
             else
             {
                 CFlowType& RemappedFlowType = _Program->CreateFlowType(FlowType->Polarity(), nullptr);
-                RemappedFlowTypes.Add(SFlowTypeMapping{FlowType, &RemappedFlowType});
-                RemappedFlowType.SetChild(RemapTypeFromCompatConstraintRoot(FlowType->GetChild(), RemappedFlowTypes));
+                State.FlowTypes.Add(SFlowTypeMapping{FlowType, &RemappedFlowType});
+                RemappedFlowType.SetChild(RemapTypeFromCompatConstraintRoot(FlowType->GetChild(), State));
                 for (const CFlowType* FlowEdgeType : FlowType->FlowEdges())
                 {
-                    const CTypeBase* RemappedFlowEdgeType = RemapTypeFromCompatConstraintRoot(FlowEdgeType, RemappedFlowTypes);
+                    const CTypeBase* RemappedFlowEdgeType = RemapTypeFromCompatConstraintRoot(FlowEdgeType, State);
                     const CFlowType* RemappedFlowEdgeFlowType = RemappedFlowEdgeType->AsFlowType();
                     ULANG_ASSERT(RemappedFlowEdgeFlowType);
                     RemappedFlowType.AddFlowEdge(RemappedFlowEdgeFlowType);
@@ -3499,7 +3564,7 @@ public:
         case ETypeKind::Array:
         {
             const CArrayType& ArrayType = NormalType.AsChecked<CArrayType>();
-            const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(ArrayType.GetElementType(), RemappedFlowTypes);
+            const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(ArrayType.GetElementType(), State);
             return RemappedElementType == ArrayType.GetElementType()
                 ? &ArrayType
                 : &_Program->GetOrCreateArrayType(RemappedElementType);
@@ -3507,18 +3572,18 @@ public:
         case ETypeKind::Generator:
         {
             const CGeneratorType& GeneratorType = NormalType.AsChecked<CGeneratorType>();
-            const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(GeneratorType.GetElementType(), RemappedFlowTypes);
+            const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(GeneratorType.GetElementType(), State);
             return RemappedElementType == GeneratorType.GetElementType()
                 ? &GeneratorType
                 : &_Program->GetOrCreateGeneratorType(RemappedElementType);
         }
         case ETypeKind::Map:
-            return &RemapMapTypeFromCompatConstraintRoot(NormalType.AsChecked<CMapType>(), RemappedFlowTypes);
+            return &RemapMapTypeFromCompatConstraintRoot(NormalType.AsChecked<CMapType>(), State);
         case ETypeKind::Pointer:
         {
             const CPointerType& PointerType = NormalType.AsChecked<CPointerType>();
-            const CTypeBase* RemappedNegativeValueType = RemapTypeFromCompatConstraintRoot(PointerType.NegativeValueType(), RemappedFlowTypes);
-            const CTypeBase* RemappedPositiveValueType = RemapTypeFromCompatConstraintRoot(PointerType.PositiveValueType(), RemappedFlowTypes);
+            const CTypeBase* RemappedNegativeValueType = RemapTypeFromCompatConstraintRoot(PointerType.NegativeValueType(), State);
+            const CTypeBase* RemappedPositiveValueType = RemapTypeFromCompatConstraintRoot(PointerType.PositiveValueType(), State);
             return RemappedNegativeValueType == PointerType.NegativeValueType() && RemappedPositiveValueType == PointerType.PositiveValueType()
                 ? &PointerType
                 : &_Program->GetOrCreatePointerType(RemappedNegativeValueType, RemappedPositiveValueType);
@@ -3526,8 +3591,8 @@ public:
         case ETypeKind::Reference:
         {
             const CReferenceType& ReferenceType = NormalType.AsChecked<CReferenceType>();
-            const CTypeBase* RemappedNegativeValueType = RemapTypeFromCompatConstraintRoot(ReferenceType.NegativeValueType(), RemappedFlowTypes);
-            const CTypeBase* RemappedPositiveValueType = RemapTypeFromCompatConstraintRoot(ReferenceType.PositiveValueType(), RemappedFlowTypes);
+            const CTypeBase* RemappedNegativeValueType = RemapTypeFromCompatConstraintRoot(ReferenceType.NegativeValueType(), State);
+            const CTypeBase* RemappedPositiveValueType = RemapTypeFromCompatConstraintRoot(ReferenceType.PositiveValueType(), State);
             return RemappedNegativeValueType == ReferenceType.NegativeValueType() && RemappedPositiveValueType == ReferenceType.PositiveValueType()
                 ? &ReferenceType
                 : &_Program->GetOrCreateReferenceType(RemappedNegativeValueType, RemappedPositiveValueType);
@@ -3535,7 +3600,7 @@ public:
         case ETypeKind::Option:
         {
             const COptionType& OptionType = NormalType.AsChecked<COptionType>();
-            const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(OptionType.GetValueType(), RemappedFlowTypes);
+            const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(OptionType.GetValueType(), State);
             return RemappedValueType == OptionType.GetValueType()
                 ? &OptionType
                 : &_Program->GetOrCreateOptionType(RemappedValueType);
@@ -3543,8 +3608,8 @@ public:
         case ETypeKind::Type:
         {
             const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
-            const CTypeBase* RemappedNegativeType = RemapTypeFromCompatConstraintRoot(TypeType.NegativeType(), RemappedFlowTypes);
-            const CTypeBase* RemappedPositiveType = RemapTypeFromCompatConstraintRoot(TypeType.PositiveType(), RemappedFlowTypes);
+            const CTypeBase* RemappedNegativeType = RemapTypeFromCompatConstraintRoot(TypeType.NegativeType(), State);
+            const CTypeBase* RemappedPositiveType = RemapTypeFromCompatConstraintRoot(TypeType.PositiveType(), State);
             return RemappedNegativeType == TypeType.NegativeType() && RemappedPositiveType == TypeType.PositiveType()
                 ? &TypeType
                 : &_Program->GetOrCreateTypeType(RemappedNegativeType, RemappedPositiveType);
@@ -3552,7 +3617,7 @@ public:
         case ETypeKind::Castable:
         {
             const CCastableType& CastableType = NormalType.AsChecked<CCastableType>();
-            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&CastableType.SuperType(), RemappedFlowTypes);
+            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&CastableType.SuperType(), State);
             return RemappedSuperType == &CastableType.SuperType()
                 ? &CastableType
                 : &_Program->GetOrCreateCastableType(*RemappedSuperType);
@@ -3560,7 +3625,7 @@ public:
         case ETypeKind::Concrete:
         {
             const CConcreteType& ConcreteType = NormalType.AsChecked<CConcreteType>();
-            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&ConcreteType.SuperType(), RemappedFlowTypes);
+            const CTypeBase* RemappedSuperType = RemapTypeFromCompatConstraintRoot(&ConcreteType.SuperType(), State);
             return RemappedSuperType == &ConcreteType.SuperType()
                 ? &ConcreteType
                 : &_Program->GetOrCreateConcreteType(*RemappedSuperType);
@@ -3572,7 +3637,7 @@ public:
             bool bIdentityRemapping = true;
             for (const CTypeBase* ElementType : TupleType.GetElements())
             {
-                const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(ElementType, RemappedFlowTypes);
+                const CTypeBase* RemappedElementType = RemapTypeFromCompatConstraintRoot(ElementType, State);
                 if (RemappedElementType != ElementType)
                 {
                     bIdentityRemapping = false;
@@ -3586,8 +3651,8 @@ public:
         case ETypeKind::Function:
         {
             const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
-            const CTypeBase* RemappedParamsType = RemapTypeFromCompatConstraintRoot(&FunctionType.GetParamsType(), RemappedFlowTypes);
-            const CTypeBase* RemappedReturnType = RemapTypeFromCompatConstraintRoot(&FunctionType.GetReturnType(), RemappedFlowTypes);
+            const CTypeBase* RemappedParamsType = RemapTypeFromCompatConstraintRoot(&FunctionType.GetParamsType(), State);
+            const CTypeBase* RemappedReturnType = RemapTypeFromCompatConstraintRoot(&FunctionType.GetReturnType(), State);
             return RemappedParamsType == &FunctionType.GetParamsType() && RemappedReturnType == &FunctionType.GetReturnType()
                 ? &FunctionType
                 : &_Program->GetOrCreateFunctionType(
@@ -3601,7 +3666,7 @@ public:
         case ETypeKind::Named:
         {
             const CNamedType& NamedType = NormalType.AsChecked<CNamedType>();
-            const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(NamedType.GetValueType(), RemappedFlowTypes);
+            const CTypeBase* RemappedValueType = RemapTypeFromCompatConstraintRoot(NamedType.GetValueType(), State);
             return RemappedValueType == NamedType.GetValueType()
                 ? &NamedType
                 : &_Program->GetOrCreateNamedType(NamedType.GetName(), RemappedValueType, NamedType.HasValue());
@@ -3618,6 +3683,14 @@ public:
         {
             const CClass& Class = NormalType.AsChecked<CClass>();
             const CClass& ClassDefinition = *Class._Generalized;
+            if (State.bSubstituteUnrealEngineVector3 && &ClassDefinition == _Program->_unrealEngineVector3Definition.Get())
+            {
+                if (const CClass* VerseVector3 = _Program->_verseVector3Definition.Get())
+                {
+                    ++State.NumSubstitutedUnrealEngineVector3;
+                    return VerseVector3;
+                }
+            }
             const CDefinition* RemappedDefinition = ClassDefinition.GetConstrainedDefinition();
             return RemappedTypeDefinitionAsType(ClassDefinition, RemappedDefinition);
         }
@@ -3645,10 +3718,22 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Replaces every /UnrealEngine.com `vector3` in `Type` with a /Verse.org `vector3`, the way a persisted value of
+    // `Type` is loaded after its field is retyped. Sets `OutNumSubstituted` to how many there were to replace.
+    const CTypeBase* SubstituteVerseVector3ForUnrealEngineVector3(const CTypeBase* Type, uint32_t& OutNumSubstituted)
+    {
+        SRemapState State;
+        State.bSubstituteUnrealEngineVector3 = true;
+        const CTypeBase* Result = RemapTypeFromCompatConstraintRoot(Type, State);
+        OutNumSubstituted = State.NumSubstitutedUnrealEngineVector3;
+        return Result;
+    }
+
+    //-------------------------------------------------------------------------------------------------
     const CTypeBase* RemapTypeFromCompatConstraintRoot(const CTypeBase* Type)
     {
-        TArray<SFlowTypeMapping> RemappedFlowTypes;
-        return RemapTypeFromCompatConstraintRoot(Type, RemappedFlowTypes);
+        SRemapState State;
+        return RemapTypeFromCompatConstraintRoot(Type, State);
     }
 
     //-------------------------------------------------------------------------------------------------

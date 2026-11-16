@@ -18,6 +18,11 @@ namespace Verse
 {
 COREUOBJECT_API TOptional<TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJsonObject& JsonObject);
 
+// Persisted /UnrealEngine.com `vector3` values have fields X, Y and Z where /Verse.org `vector3` values have Forward, Left and Up.
+// Returns `JsonObject` in the new representation if it is a persisted /UnrealEngine.com `vector3`, otherwise null.
+// The value is migrated as a position, which negates the Left axis.
+COREUOBJECT_API TSharedPtr<FJsonObject> MigrateVector3AsPositionJson(const FJsonObject& JsonObject);
+
 template <typename TShortName>
 FString ShortNameToFieldName(TShortName&& ShortName)
 {

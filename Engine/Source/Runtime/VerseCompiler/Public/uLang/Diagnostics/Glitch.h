@@ -63,6 +63,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2017, Warning, WarnSemantic_ContainerLookupAlwaysFails,       "This container lookup is unlikely to succeed. (Did you mean to use a different key?)") \
     v(2018, Warning, WarnSemantic_DeprecatedUniqueWithoutAllocates, "") \
     v(2019, Warning, WarnSemantic_CompatibilityRequirementNewFieldInStruct,"") \
+    v(2021, Warning, WarnSemantic_VectorMigratedAsPosition,         "") \
     v(2100, Warning, WarnSystem_CannotReadPackage,                  "Error reading text file") \
     v(2200, Warning, WarnProject_EmptyProject,                      "Project contains no code.") \
     v(2300, Warning, WarnParser_CommentsAreNotContentInStrings,     "Comments will not be considered part of a string literal's contents in a future version of Verse. To preserve this current behaviour, you can wrap your inline comment with curly braces (e.g. `\"ab {<# comment #>} cd\"`).") \

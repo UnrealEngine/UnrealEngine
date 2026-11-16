@@ -112,6 +112,11 @@ bool IsTupleStruct(const UStruct* Struct)
 	return VerseStruct && VerseStruct->IsTuple();
 }
 
+static bool IsVerseVector3(const UStruct* Struct)
+{
+	return Struct->GetPathName() == TEXT("/VerseSpatialMath/_Verse/VNI/VerseSpatialMath.SpatialMath_vector3");
+}
+
 static TOptional<FString> PropertyToShortName(const FProperty* Property)
 {
 	return NameToShortName(Property->GetName());
@@ -541,6 +546,13 @@ static bool StructFromPersistentJson(
 		if (!Struct)
 		{
 			return false;
+		}
+		if (IsVerseVector3(Struct))
+		{
+			if (TSharedPtr<FJsonObject> Migrated = MigrateVector3AsPositionJson(**JsonObject))
+			{
+				return FromPersistentJson(Context, *Migrated, Struct, Value);
+			}
 		}
 		if (!FromPersistentJson(Context, **JsonObject, Struct, Value))
 		{

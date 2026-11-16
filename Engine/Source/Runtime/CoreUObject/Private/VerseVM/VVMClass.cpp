@@ -1837,11 +1837,52 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 	return true;
 }
 
+namespace
+{
+AUTORTFM_DISABLE bool IsVerseVector3(VType& Type)
+{
+	VClass* Class = Type.DynamicCast<VClass>();
+	if (!Class)
+	{
+		return false;
+	}
+	TUtf8StringBuilder<64> Builder;
+	Class->AppendQualifiedName(Builder);
+	return FUtf8StringView(Builder) == UTF8TEXT("(/Verse.org/SpatialMath:)vector3");
+}
+
+// `MigrateVector3AsPositionJson` of a JSON value, which is null if `JsonValue` is not a JSON object.
+AUTORTFM_DISABLE TSharedPtr<FJsonValue> MigrateVector3AsPositionJsonValue(const FJsonValue& JsonValue)
+{
+	const TSharedPtr<FJsonObject>* JsonObject;
+	if (!JsonValue.TryGetObject(JsonObject))
+	{
+		return nullptr;
+	}
+	TSharedPtr<FJsonObject> Migrated = MigrateVector3AsPositionJson(**JsonObject);
+	if (!Migrated)
+	{
+		return nullptr;
+	}
+	return MakeShared<FJsonValueObject>(Migrated.ToSharedRef());
+}
+} // namespace
+
 VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
 	if (VValue Result = Callback(Context, JsonValue, *this))
 	{
 		return Result;
+	}
+
+	// A persisted /UnrealEngine.com `vector3` is migrated before it is loaded. The migrated value has the /Verse.org field names,
+	// so loading it does not migrate it again.
+	if (Format == EValueJSONFormat::Persistence && IsVerseVector3(*this))
+	{
+		if (TSharedPtr<FJsonValue> MigratedJsonValue = MigrateVector3AsPositionJsonValue(JsonValue))
+		{
+			return FromJSONImpl(Context, *MigratedJsonValue, Format, Callback);
+		}
 	}
 
 	if (Format == EValueJSONFormat::Persona && !EnumHasAllFlags(Flags, EFlags::PersonaConstructible))
