@@ -9,6 +9,7 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Components/ComponentInterfaces.h"
+#include "Containers/BitArray.h"
 #include "Mass/EntityQuery.h"
 #include "Module/UAFWeakSystemReference.h"
 
@@ -202,6 +203,14 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	TObjectPtr<UEntitySkeletonModifierStackImpl> ModifierStackImpl;
 
 	TArray<FTransform> CachedComponentSpacePose;
+
+	/** Bones of CachedComponentSpacePose that hold a posed transform. The LOD evaluated last leaves the rest unwritten. */
+	TBitArray<> CachedComponentSpacePoseValidBones;
+
+	bool IsCachedBoneValid(int32 BoneIndex) const
+	{
+		return CachedComponentSpacePoseValidBones.IsValidIndex(BoneIndex) && CachedComponentSpacePoseValidBones[BoneIndex];
+	}
 
 	/** Accumulated set of hidden material slot names (for hideable interface). */
 	TSet<FName> HiddenMaterialSlotNames;

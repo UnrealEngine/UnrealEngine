@@ -58,6 +58,16 @@ bool FSkinnedMeshTestUtils::ReadRenderOutputPose(verse::mesh_component& InMesh, 
 	return !OutPose.LocalTransforms.IsEmpty();
 }
 
+void FSkinnedMeshTestUtils::SetCachedPose(verse::mesh_component& InMesh, TConstArrayView<FTransform> InComponentSpacePose, const TBitArray<>& InValidBones)
+{
+	check(InComponentSpacePose.Num() == InValidBones.Num());
+	if (FMeshEntityComponentImpl_Skinned* SkinnedImpl = InMesh.GetImplementationAs<FMeshEntityComponentImpl_Skinned>())
+	{
+		SkinnedImpl->CachedComponentSpacePose = InComponentSpacePose;
+		SkinnedImpl->CachedComponentSpacePoseValidBones = InValidBones;
+	}
+}
+
 // For play tests: Verse runs on the server, which never skins, so only the client's rendered pose is meaningful.
 static FAutoConsoleCommand GDumpSkinnedMeshPoseCommand(
 	TEXT("SceneGraph.Test.DumpSkinnedMeshPose"),

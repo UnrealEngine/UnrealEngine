@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
+#include "Math/Transform.h"
 #include "Module/UAFWeakSystemReference.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -35,6 +38,9 @@ struct FSkinnedMeshTestUtils
 
 	// The last pose written by GetRenderOutputSystemToRead. False when there is no system or no pose yet.
 	ENTITYSKELETALANIMATION_API static bool ReadRenderOutputPose(verse::mesh_component& InMesh, FRenderOutputPose& OutPose);
+
+	// Stands in for UpdateSkinning's pose read: the component space pose socket queries read, and which of its bones were written
+	ENTITYSKELETALANIMATION_API static void SetCachedPose(verse::mesh_component& InMesh, TConstArrayView<FTransform> InComponentSpacePose, const TBitArray<>& InValidBones);
 };
 
 }

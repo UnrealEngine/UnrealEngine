@@ -3,6 +3,7 @@
 #include "ActorPosePublisher.h"
 #include "Assets/AssetTypes.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Containers/BitArray.h"
 #include "CoreGlobals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -12,7 +13,9 @@
 #include "EntityTypes.h"
 #include "GameFramework/Actor.h"
 #include "MeshEntityComponent.h"
+#include "MeshEntityComponentImpl.h"
 #include "Misc/AutomationTest.h"
+#include "ReferenceSkeleton.h"
 #include "SceneGraph.has_skeletal_animation.gen.h"
 #include "SkinnedMeshTestUtils.h"
 #include "Tests/EnsureScope.h"
@@ -194,6 +197,33 @@ namespace FBareSkeletalMeshComponentTests
 				ENTITY_TEST_FALSE(TEXT("Nothing renders into a bare mesh"), FActorPosePublisher::HasRenderOutput(Mesh));
 				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				ENTITY_TEST_FALSE(TEXT("The skinned implementation reads no system"), FSkinnedMeshTestUtils::GetRenderOutputSystemToRead(*Mesh).IsValid());
+			});
+
+			It("RejectsSocketQueriesOnBonesThePoseDoesNotHold", [this]()
+			{
+				ENTITY_TEST_NOT_NULL(TEXT("Skeletal cube loaded"), SkeletalMesh);
+				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+				const int32 NumBones = RefSkeleton.GetNum();
+				ENTITY_TEST_TRUE(TEXT("The fixture has a bone besides the root"), NumBones >= 2);
+				verse::mesh_component* Mesh = MakeBareMesh();
+				const FMeshEntityComponentImpl* Implementation = Mesh->GetImplementationAs<FMeshEntityComponentImpl>();
+				ENTITY_TEST_NOT_NULL(TEXT("Implementation"), Implementation);
+
+				// A reduced LOD's pose: every slot allocated, the last bone not written
+				const int32 CulledBoneIndex = NumBones - 1;
+				TArray<FTransform> Pose;
+				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				{
+					Pose.Add(FTransform(FVector(BoneIndex + 1.0, 2.0, 3.0)));
+				}
+				TBitArray<> ValidBones(true, NumBones);
+				ValidBones[CulledBoneIndex] = false;
+				FSkinnedMeshTestUtils::SetCachedPose(*Mesh, Pose, ValidBones);
+
+				FTransform Transform;
+				ENTITY_TEST_TRUE(TEXT("A posed bone resolves"), Implementation->GetSocketTransform(RefSkeleton.GetBoneName(0), Transform, /*bWorldSpace*/ false));
+				ENTITY_TEST_TRUE(TEXT("To its cached transform"), Transform.Equals(Pose[0]));
+				ENTITY_TEST_FALSE(TEXT("A bone the pose does not hold does not resolve"), Implementation->GetSocketTransform(RefSkeleton.GetBoneName(CulledBoneIndex), Transform, /*bWorldSpace*/ false));
 			});
 		});
 

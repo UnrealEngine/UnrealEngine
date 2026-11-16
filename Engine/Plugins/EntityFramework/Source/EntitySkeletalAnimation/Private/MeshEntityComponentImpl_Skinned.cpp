@@ -150,6 +150,8 @@ void FMeshEntityComponentImpl_Skinned::CreateRenderState(FRegisterComponentConte
 void FMeshEntityComponentImpl_Skinned::DestroyRenderState()
 {
 	DestroyMeshObject();
+	CachedComponentSpacePose.Reset();
+	CachedComponentSpacePoseValidBones.Reset();
 
 #if WITH_EDITOR
 	FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(this);
@@ -794,23 +796,25 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 
 			checkf(LODBoneIndexToMeshBoneIndexMap.Num() == InPose.LODPose.GetNumBones(), TEXT("Buffer mismatch: %d:%d"), LODBoneIndexToMeshBoneIndexMap.Num(), InPose.LODPose.GetNumBones());
 
-			TArray<FTransform, TMemStackAllocator<>> ComponentSpacePose;
+			// Built directly into the cache read by bone/socket transform queries.
 			TArray<FMatrix44f, TMemStackAllocator<>> ReferenceToLocalMatrices;
-			ComponentSpacePose.SetNumUninitialized(MeshBoneIndexToParentMeshBoneIndexMap.Num());
+			CachedComponentSpacePose.SetNumUninitialized(MeshBoneIndexToParentMeshBoneIndexMap.Num(), EAllowShrinking::No);
+			CachedComponentSpacePoseValidBones.Init(false, MeshBoneIndexToParentMeshBoneIndexMap.Num());
 			ReferenceToLocalMatrices.SetNumUninitialized(MeshBoneIndexToParentMeshBoneIndexMap.Num());
 
 			const int32 NumPoseLODBones = InPose.LODPose.GetNumBones();
 			const FBoneIndexType* RESTRICT MeshBoneIndexToParentMeshBoneIndexMapPtr = MeshBoneIndexToParentMeshBoneIndexMap.GetData();
 			const FBoneIndexType* RESTRICT LODBoneIndexToMeshBoneIndexMapPtr = LODBoneIndexToMeshBoneIndexMap.GetData();
-			FTransform* RESTRICT ComponentSpaceData = ComponentSpacePose.GetData();
+			FTransform* RESTRICT ComponentSpaceData = CachedComponentSpacePose.GetData();
 
 			// First bone (if we have one) is always root bone, and it doesn't have a parent.
 			{
 				check(LODBoneIndexToMeshBoneIndexMap[0] == 0);
-				ComponentSpacePose[0] = InPose.LODPose.LocalTransformsView[0];
-				checkSlow(ComponentSpacePose[0].IsRotationNormalized());
-				checkSlow(!ComponentSpacePose[0].ContainsNaN());
-				const FMatrix44f ReferenceToLocal = (FMatrix44f)ComponentSpacePose[0].ToMatrixWithScale();
+				ComponentSpaceData[0] = InPose.LODPose.LocalTransformsView[0];
+				CachedComponentSpacePoseValidBones[0] = true;
+				checkSlow(ComponentSpaceData[0].IsRotationNormalized());
+				checkSlow(!ComponentSpaceData[0].ContainsNaN());
+				const FMatrix44f ReferenceToLocal = (FMatrix44f)ComponentSpaceData[0].ToMatrixWithScale();
 				VectorMatrixMultiply(&ReferenceToLocalMatrices[0], &RefBasesInvMatrix[0], &ReferenceToLocal);
 			}
 
@@ -835,6 +839,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 				FTransform* RESTRICT ComponentSpaceTransform = ComponentSpaceData + MeshBoneIndex;
 
 				FTransform::Multiply(ComponentSpaceTransform, &LocalSpaceTransform, ParentComponentSpaceTransform);
+				CachedComponentSpacePoseValidBones[MeshBoneIndex] = true;
 
 				ComponentSpaceTransform->NormalizeRotation();
 
@@ -858,9 +863,17 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 
 				for (int32 LODBoneIndex = NumPoseLODBones; LODBoneIndex < NumMeshLODBones; ++LODBoneIndex)
 				{
+					const FBoneIndexType MeshBoneIndex = LODBoneIndexToMeshBoneIndexMapForMeshLODPtr[LODBoneIndex];
+
+					// Skip virtual bones.
+					if (MeshBoneIndex >= RefBasesInvMatrix.Num())
+					{
+						ComponentSpaceData[MeshBoneIndex] = FTransform::Identity;
+						continue;
+					}
+
 					const FTransform LocalSpaceTransform = ReferencePose.GetRefPoseTransform(LODBoneIndex);
 
-					const FBoneIndexType MeshBoneIndex = LODBoneIndexToMeshBoneIndexMapForMeshLODPtr[LODBoneIndex];
 					const FBoneIndexType ParentMeshBoneIndex = MeshBoneIndexToParentMeshBoneIndexMapPtr[MeshBoneIndex];
 
 					const FTransform* RESTRICT ParentComponentSpaceTransform = ComponentSpaceData + ParentMeshBoneIndex;
@@ -868,6 +881,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 					FTransform* RESTRICT ComponentSpaceTransform = ComponentSpaceData + MeshBoneIndex;
 
 					FTransform::Multiply(ComponentSpaceTransform, &LocalSpaceTransform, ParentComponentSpaceTransform);
+					CachedComponentSpacePoseValidBones[MeshBoneIndex] = true;
 
 					ComponentSpaceTransform->NormalizeRotation();
 
@@ -880,7 +894,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			}
 
 			// Calc bounds
-			auto CalcMeshBound = [SkeletalMesh](TConstArrayView<FTransform> InComponentTransforms, FBoxSphereBounds& OutLocalBounds)
+			auto CalcMeshBound = [this, SkeletalMesh](TConstArrayView<FTransform> InComponentTransforms, FBoxSphereBounds& OutLocalBounds)
 			{
 				const UPhysicsAsset* PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
 
@@ -888,7 +902,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 				{
 					FBox LocalBox;
 					
-					auto CalcBoundsFromPhysicsAsset = [SkeletalMesh](const UPhysicsAsset* InPhysicAsset, TConstArrayView<FTransform> InComponentTransforms, FBox& OutLocalBounds)
+					auto CalcBoundsFromPhysicsAsset = [this, SkeletalMesh](const UPhysicsAsset* InPhysicAsset, TConstArrayView<FTransform> InComponentTransforms, FBox& OutLocalBounds)
 					{
 						OutLocalBounds = FBox(ForceInit);
 
@@ -911,7 +925,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 							}
 
 							const int32 BoneIndex = RefSkeleton.FindBoneIndex(BodySetup->BoneName);
-							if(BoneIndex != INDEX_NONE)
+							if (IsCachedBoneValid(BoneIndex))
 							{
 								FBox BodySetupLocalBounds = BodySetup->AggGeom.CalcAABB(InComponentTransforms[BoneIndex]);
 
@@ -939,13 +953,17 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 							}
 						};
 
+						// No bounds body on a posed bone: the mesh's reference bounds, carried by the root
+						if (!OutLocalBounds.IsValid)
+						{
+							// Matrices: FTransform composition is not exact with rotation and non-uniform scale
+							const FMatrix RefToPosedRoot = RefSkeleton.GetRefBonePose()[0].ToInverseMatrixWithScale() * InComponentTransforms[0].ToMatrixWithScale();
+							OutLocalBounds = SkeletalMesh->GetBounds().GetBox().TransformBy(RefToPosedRoot);
+							return;
+						}
+
 						auto SanitizeZeroBounds = [](FBox& InBox)
 						{
-							if(!InBox.IsValid)
-							{
-								InBox = FBox(FVector::ZeroVector, FVector::ZeroVector);
-							}
-
 							const float MinBoundSize = 1.f;
 							const FVector BoxSize = InBox.GetSize();
 
@@ -970,11 +988,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 				}
 			};
 
-			// Cache component-space pose for Verse bone/socket transform queries.
-			CachedComponentSpacePose.Reset(ComponentSpacePose.Num());
-			CachedComponentSpacePose.Append(ComponentSpacePose.GetData(), ComponentSpacePose.Num());
-
-			CalcMeshBound(ComponentSpacePose, LocalBounds);
+			CalcMeshBound(CachedComponentSpacePose, LocalBounds);
 
 			FSkinnedMeshSceneProxyDynamicData DynamicData;
 			DynamicData.Name = GetMeshComponent()->GetFName();
@@ -1051,6 +1065,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 
 			// Cache ref-pose as the component-space pose for Verse bone/socket transform queries.
 			CachedComponentSpacePose = ComponentSpaceRefPose;
+			CachedComponentSpacePoseValidBones.Init(true, ComponentSpaceRefPose.Num());
 
 			FSkinnedMeshSceneProxyDynamicData DynamicData;
 			DynamicData.Name = GetMeshComponent()->GetFName();
@@ -1167,19 +1182,21 @@ bool FMeshEntityComponentImpl_Skinned::GetSocketTransform(
 	if (const USkeletalMeshSocket* Socket = SkinnedAsset->FindSocket(InSocketName))
 	{
 		const int32 BoneIndex = RefSkel.FindBoneIndex(Socket->BoneName);
-		if (BoneIndex != INDEX_NONE && CachedComponentSpacePose.IsValidIndex(BoneIndex))
+		if (!IsCachedBoneValid(BoneIndex))
 		{
-			const FTransform SocketLocal(Socket->RelativeRotation, Socket->RelativeLocation, Socket->RelativeScale);
-			ComponentSpaceTransform = SocketLocal * CachedComponentSpacePose[BoneIndex];
-			bFound = true;
+			return false;
 		}
+
+		const FTransform SocketLocal(Socket->RelativeRotation, Socket->RelativeLocation, Socket->RelativeScale);
+		ComponentSpaceTransform = SocketLocal * CachedComponentSpacePose[BoneIndex];
+		bFound = true;
 	}
 
 	// 2. Fall back to bare bone name.
 	if (!bFound)
 	{
 		const int32 BoneIndex = RefSkel.FindBoneIndex(InSocketName);
-		if (BoneIndex != INDEX_NONE && CachedComponentSpacePose.IsValidIndex(BoneIndex))
+		if (IsCachedBoneValid(BoneIndex))
 		{
 			ComponentSpaceTransform = CachedComponentSpacePose[BoneIndex];
 			bFound = true;
