@@ -5,6 +5,7 @@
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
 #include "UbaSessionServer.h"
+#include "UbaStorage.h"
 #include "UbaTest.h"
 
 UBA_DEFINE_TEST_GROUP(BinaryPaths, 155)
@@ -49,7 +50,7 @@ namespace uba
 				if (trailingSlash)
 					directory.back() = PathSeparator;
 				const tchar* fileName = pathKind == 2 ? TC("./missing.so") : TC("missing.so");
-				StackBinaryWriter<4096> writer;
+				StackBinaryWriter<MaxPath*6> writer;
 				NetworkMessage msg(client, SessionServiceId, SessionMessageType_EnsureBinaryFile, writer);
 				writer.WriteBool(IsLinux);
 				writer.WriteBool(IsRunningArm());
@@ -90,6 +91,60 @@ namespace uba
 	UBA_TEST(BinaryPaths, ApplicationDirectoryOverflow)
 	{
 		return CheckBinaryPath(logger, testRootDir, 600, 1, false, false);
+	}
+
+	UBA_TEST(BinaryPaths, CacheFieldBoundaries)
+	{
+		return RunLocal(logger, testRootDir, [&](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				StringBuffer<> files[2];
+				CHECK_TRUE(CreateTestFile(files[0], logger, ToView(workingDir), TCV("one/library.so"), TCV("first")));
+				CHECK_TRUE(CreateTestFile(files[1], logger, ToView(workingDir), TCV("on/library.so"), TCV("second")));
+				CasKey keys[2];
+				for (u32 i = 0; i != 2; ++i)
+					CHECK_TRUE(session.GetStorage().StoreCasFile(keys[i], files[i].data, CasKeyZero, false));
+				CHECK_TRUE(keys[0] != CasKeyZero && keys[1] != CasKeyZero && keys[0] != keys[1]);
+
+				NetworkBackendMemory backend(logger.m_writer);
+				NetworkServer& server = session.GetServer();
+				auto stop = MakeGuard([&]() { server.DisconnectClients(); backend.StopListen(); });
+				CHECK_TRUE(server.StartListen(backend, 1234));
+				bool ctorSuccess = true;
+				NetworkClient client(ctorSuccess, logger.m_writer);
+				auto disconnect = MakeGuard([&]() { client.Disconnect(); });
+				CHECK_TRUE(ctorSuccess && client.Connect(backend, TC("127.0.0.1"), 1234));
+
+				for (u32 attempt = 0; attempt != 4; ++attempt)
+				{
+					if (attempt == 2)
+						for (auto& file : files)
+							CHECK_TRUE(DeleteFileW(file.data));
+					u32 index = attempt % 2;
+					StringBuffer<> applicationDir(workingDir);
+					applicationDir.Append(index ? TCV("on") : TCV("one"));
+					StackBinaryWriter<4096> writer;
+					NetworkMessage msg(client, SessionServiceId, SessionMessageType_EnsureBinaryFile, writer);
+					writer.WriteBool(IsLinux);
+					writer.WriteBool(IsRunningArm());
+					writer.WriteByte(u8(HostOperatingSystem));
+					writer.WriteString(TCV("library.so"));
+					writer.WriteStringKey(StringKeyZero);
+					writer.WriteString(applicationDir);
+					writer.WriteString(index ? TCV("ex") : TCV("x")); // Both unframed directory pairs end in "onex".
+					writer.WriteString(TCV("."));
+					StackBinaryReader<1024> reader;
+					CHECK_TRUE(msg.Send(reader));
+					CHECK_TRUE(reader.ReadCasKey() == keys[index]);
+					CHECK_TRUE(reader.ReadString() == files[index].data);
+					CHECK_TRUE(!reader.GetLeft());
+				}
+				return true;
+			});
+	}
+
+	UBA_TEST(BinaryPaths, CacheKeyOverflow)
+	{
+		return CheckBinaryPath(logger, testRootDir, MaxPath*4, 1, false, false);
 	}
 
 	#if PLATFORM_LINUX

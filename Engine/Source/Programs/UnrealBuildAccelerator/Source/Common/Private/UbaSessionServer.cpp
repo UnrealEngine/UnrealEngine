@@ -1463,9 +1463,13 @@ namespace uba
 		TString workingDir = reader.ReadString();
 
 		StringBuffer<MaxPath*4> lookupStr;
+		// Reserve space for the field lengths and client-kind suffix.
+		if (fileName.count + applicationDir.size() + workingDir.size() + 64 >= lookupStr.capacity)
+			return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
 		lookupStr.Append(fileName).Append(applicationDir).Append(workingDir).Append('#');
 		// Remapped per helper kind, so it cannot be shared between them
 		lookupStr.AppendValue(u32(clientOs)).Append('#').AppendValue(u32(isClientArm)).Append('#');
+		lookupStr.AppendValue(fileName.count).Append('#').AppendValue(applicationDir.size()).Append('#').AppendValue(workingDir.size()).Append('#');
 		lookupStr.MakeLower();
 		if (!CaseInsensitiveFs)
 			memcpy(lookupStr.data, fileName.data, fileName.count * sizeof(tchar));
