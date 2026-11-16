@@ -817,7 +817,6 @@ void CSemanticProgram::PopulateCoreAPI()
     _PersistenceCompatConstraintRoot = TSRef<CCompatConstraintRoot>::New(*this);
     _PersistenceSoftCompatConstraintRoot = TSRef<CCompatConstraintRoot>::New(*this);
 
-    const TArray<CUTF8String> BuiltInRootModuleScopes;
     _BuiltInPackage = TSRef<CAstPackage>::New(
         "$BuiltIn",
         "/Verse.org",
@@ -832,8 +831,7 @@ void CSemanticProgram::PopulateCoreAPI()
         false, // bEnableAssetRedirectorReflection
         EAssetAccessSpecifier::Private,
         TArray<CUTF8String>(), // AdditionalScopedAccessPaths
-        false, // bEnableVNI
-        BuiltInRootModuleScopes
+        false  // bEnableVNI
         );
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2434,12 +2432,10 @@ CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView
                 }
                 else
                 {
-                    bool bFound = false;
                     for (CDefinition* Definition : Scope->GetDefinitions())
                     {
                         if (Definition->GetName() == PartSymbol)
                         {
-                            bFound = true;
                             // Is this the leaf of the VersePath?
                             if (Part._End == VersePath._End)
                             {
@@ -2459,7 +2455,6 @@ CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView
                             break;
                         }
                     }
-                    bError |= !bFound;
                 }
             }
         });

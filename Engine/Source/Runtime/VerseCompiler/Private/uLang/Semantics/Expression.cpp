@@ -1547,12 +1547,6 @@ void CAstPackage::VisitImmediates(SAstVisitor& Visitor) const
     }
     Visitor.EndArray();
     Visitor.VisitImmediate("EnableVNI", _bEnableVNI);
-    Visitor.BeginArray("RootModuleScopes", _RootModuleScopes.Num());
-    for (const CUTF8String& RootModuleScope : _RootModuleScopes)
-    {
-        Visitor.VisitImmediate("", RootModuleScope);
-    }
-    Visitor.EndArray();
 }
 
 bool CAstPackage::CanSeePackage(const CAstPackage& DependencyPackage) const

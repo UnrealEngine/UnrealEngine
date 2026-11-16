@@ -7,7 +7,6 @@
 #include "Templates/Function.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
 #include "Desugarer.h"
-#include "uLang/Common/Algo/AllOf.h"
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Algo/Find.h"
@@ -66,13 +65,6 @@ bool AreVerseUnionsGloballyEnabled()
 {
     const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableUnions"));
     return CVar != nullptr && CVar->GetBool();
-}
-
-bool AreRootModuleScopesEnabled()
-{
-    // Defined by Solaris; root module scopes stay enabled in processes that don't load it.
-    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UseRootModuleScopes"));
-    return CVar == nullptr || CVar->GetBool();
 }
 
 bool IsMapRemovalEnabled()
@@ -4247,24 +4239,6 @@ public:
             return;
         }
 
-        if (AreRootModuleScopesEnabled() && VerseFN::UploadedAtFNVersion::EnableRootModuleScopes(AstPackage._UploadedAtFNVersion))
-        {
-            if (AstPackage._RootModuleScopes.IsFilled())
-            {
-                // Deferred until every package's modules exist so that a scope path can name any of them; access is only
-                // checked in later phases.
-                EnqueueDeferredTask(Deferred_ModuleReferences, [this, &AstPackage]()
-                {
-                    ApplyRootModuleScopes(AstPackage);
-                });
-            }
-            else
-            {
-                const SAccessLevel RootModuleAccess(SAccessLevel::EKind::Public);
-                ValidateRootModuleAccessConflict(AstPackage, RootModuleAccess);
-            }
-        }
-
         // Reserve space in used packages array
         if (_OutPackageUsage)
         {
@@ -7550,78 +7524,6 @@ private:
         }
 
         return ModulePart;
-    }
-
-    //-------------------------------------------------------------------------------------------------
-    // Scope the package's root module to the verse paths specified in "_RootModuleScopes".
-    // Each path in _RootModuleScopes must name a module.
-    void ApplyRootModuleScopes(const CAstPackage& AstPackage)
-    {
-        SAccessLevel RootModuleAccess(SAccessLevel::EKind::Scoped);
-        bool bAllScopesFound = true;
-        for (const CUTF8String& ScopePath : AstPackage._RootModuleScopes)
-        {
-            const SPathAnalysis ScopePathAnalysis = AnalyzePath(ScopePath, AstPackage);
-            if (ScopePathAnalysis._Disposition != SPathAnalysis::EDisposition::Valid)
-            {
-                bAllScopesFound = false;
-                continue;
-            }
-
-            const CModule* ScopeModule = _Program->FindDefinitionByVersePath<CModule>(ScopePath.ToStringView());
-            if (!ScopeModule)
-            {
-                AppendGlitch(
-                    AstPackage,
-                    EDiagnostic::ErrSemantic_InvalidRootModuleScope,
-                    CUTF8String(
-                        "The root module scope path '%s' of package '%s' does not name a module.",
-                        ScopePath.AsCString(),
-                        AstPackage._Name.AsCString()));
-                bAllScopesFound = false;
-                continue;
-            }
-
-            RootModuleAccess._Scopes.AddUnique(ScopeModule);
-        }
-        if (!bAllScopesFound)
-        {
-            return;
-        }
-
-        if (ValidateRootModuleAccessConflict(AstPackage, RootModuleAccess))
-        {
-            AstPackage._RootModule->GetModule()->SetAccessLevel(RootModuleAccess);
-        }
-    }
-
-    //-------------------------------------------------------------------------------------------------
-    // Returns false if another package sharing the root module recorded a different access.
-    bool ValidateRootModuleAccessConflict(const CAstPackage& AstPackage, const SAccessLevel& RootModuleAccess)
-    {
-        const CModule* RootModule = AstPackage._RootModule->GetModule();
-        const SAppliedRootModuleScope* Applied = _AppliedRootModuleScopes.Find(RootModule);
-        if (!Applied)
-        {
-            _AppliedRootModuleScopes.Insert(RootModule, SAppliedRootModuleScope{&AstPackage, RootModuleAccess});
-            return true;
-        }
-
-        const bool bSameAccess = Applied->_Access._Kind == RootModuleAccess._Kind
-            && Applied->_Access._Scopes.Num() == RootModuleAccess._Scopes.Num()
-            && uLang::AllOf(RootModuleAccess._Scopes, [Applied](const CScope* Scope) { return Applied->_Access._Scopes.Contains(Scope); });
-        if (!bSameAccess)
-        {
-            AppendGlitch(
-                AstPackage,
-                EDiagnostic::ErrSemantic_RootModuleScopeMismatch,
-                CUTF8String(
-                    "Package '%s' specifies different root module scopes for '%s' than package '%s'.",
-                    AstPackage._Name.AsCString(),
-                    AstPackage._VersePath.AsCString(),
-                    Applied->_Package->_Name.AsCString()));
-        }
-        return bSameAccess;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -24155,16 +24057,6 @@ private:
     // Memo for CalculateCombinedAvailableAttributeVersion -- avoids repeated scope-chain walks
     // during the @available checks. Accessed via GetCachedCombinedAvailableAttributeVersion.
     TMap<const CDefinition*, TOptional<uint64_t>> _CombinedAvailableCache;
-
-    // The first root module access recorded for a root module, and the package that recorded it.
-    struct SAppliedRootModuleScope
-    {
-        const CAstPackage* _Package;
-        SAccessLevel _Access;
-    };
-
-    // Used to verify packages in this build sharing the same root module agree on its scope.
-    TMap<const CModule*, SAppliedRootModuleScope> _AppliedRootModuleScopes;
 
     // Modules created by the file-module pre-pass
     TSet<const CDefinition*> FileModules;

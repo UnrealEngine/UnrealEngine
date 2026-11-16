@@ -117,12 +117,6 @@ TAutoConsoleVariable<bool> Verse::CVarUseExportMetadata(
 	)
 );
 
-TAutoConsoleVariable<bool> Verse::CVarUseRootModuleScopes(
-	TEXT("Verse.UseRootModuleScopes"),
-	true,
-	TEXT("Scopes the root module of packages that specify root module scopes. When false, their root modules stay public.")
-);
-
 bool Verse::bExitFailureOnVerseCompileFailure = false;
 static FAutoConsoleVariableRef CVarExitFailureOnVerseCompileFailure(
 	TEXT("Verse.ExitFailureOnVerseCompileFailure"),

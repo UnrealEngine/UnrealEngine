@@ -167,7 +167,6 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"VersePath": "/VersePath.com",
 	"VerseVersion": 1,
 	"VerseScope": "InternalAPI",
-	"VerseRootModuleScopes": ["/user@VersePath.com", "/user@VersePath.com/Project"],
 	"EnableVerseAssetReflection": true,
 	"EnableSceneGraph": true,
 	"EnableSceneGraphAnimation": true,
@@ -294,9 +293,6 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.VersePath == TEXT("/VersePath.com"));
 	REQUIRE(Descriptor.VerseVersion == 1);
 	REQUIRE(Descriptor.VerseScope == EVerseScope::InternalAPI);
-	REQUIRE(Descriptor.VerseRootModuleScopes.Num() == 2);
-	REQUIRE(Descriptor.VerseRootModuleScopes[0].Equals(TEXT("/user@VersePath.com"), ESearchCase::CaseSensitive));
-	REQUIRE(Descriptor.VerseRootModuleScopes[1].Equals(TEXT("/user@VersePath.com/Project"), ESearchCase::CaseSensitive));
 	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
 	REQUIRE(Descriptor.bEnableSceneGraph == true);
 	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);

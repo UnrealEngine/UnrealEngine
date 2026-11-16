@@ -278,8 +278,7 @@ private:
             AstNode._bEnableAssetRedirectorReflection,
             AstNode._DefaultAssetAccessSpecifier,
             AstNode._AdditionalScopedAccessPaths,
-            AstNode._bEnableVNI,
-            AstNode._RootModuleScopes);
+            AstNode._bEnableVNI);
         _PackageCache.Add(AstNode, IrNode);
 
         IrNode->_RootModule = AstNode._RootModule;

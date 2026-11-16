@@ -95,6 +95,5 @@ namespace VerseFN
 		
         AUTORTFM_ENABLE inline bool PreserveMaterialColorAlpha(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnableVerseExternalParentReflection(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
-        inline bool EnableRootModuleScopes(const uint32_t CurrentVersion) { return CurrentVersion >= 4410; }
     }
 }

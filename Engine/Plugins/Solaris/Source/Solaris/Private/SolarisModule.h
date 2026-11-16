@@ -101,7 +101,6 @@ struct FVersePackageSettings
 	// when _VersePackageRole is Source.
 	bool                                 _bDefsInClassesInAssetManifests = true;
 	bool                                 _bEnableVNI = true; // If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be used
-	uLang::TArray<uLang::CUTF8String>    _VerseRootModuleScopes; // If non-empty, specifies the Verse paths that the root module is scoped to.
 };
 
 // Specification of a package embedded in a project file
