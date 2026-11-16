@@ -308,18 +308,134 @@ function stopLead(kind, message) {
 // context (the ids the engine keeps for this browser and the account, the user name, the command line, folders, the activity
 // hint, engine and game data, the CPU and the GPU's name) and every free text (an error's message, a script's text) is left out
 const engineLines = [];
-// The engine lines (for wasm-debug.js) and the page's lines in the log download: the command line, queries, key=value secrets
-// and long token-like runs masked (a CrashGUID, which names a report on the receiving side, is kept)
+// The page's one line mask (redactLine), for every line the page writes out of what the engine or the page printed: the stop
+// card's fatal line, the engine lines (wasm-debug.js), each line of "Download the log" (its first line, the card's message, the
+// game's log and the page's log) and the error report's ErrorMessage (reportError). It fails closed:
+// - a line that holds the command line (the engine's 'LogInit: Command Line:', the CSV profiler's 'commandline="..."' metadata,
+//   UE_RUN CONFIG, staged_cmdline) is dropped whole: it holds ?args= and the tokens a portal adds;
+// - URL queries and key=value secrets are masked (auth*, token, *_token, password, secret, *_secret, key, *_key, code, ticket,
+//   sig, signature, session*, epicapp*, exchangecode), the key bare or quoted, the value bare or in double or single quotes;
+// - a run of 32 or more of [A-Za-z0-9+/_-] (a token: base64 with or without '/', base64url, hex, a JWT's parts) is masked,
+//   except a path (pathRun) and a CrashGUID (UECC-..., which names a report on the receiving side):
+//   . the engine's own source file field of a check, ensure or fatal line, "[File:<path>]" (that spelling, up to the first ']'),
+//     when the whole field is a source path (FILE_FIELD_PATH: a start the engine's __FILE__ has, ./, ../, .\, a drive, the
+//     build's prefix maps /Engine, /Project, /emsdk, or an Engine/Source top folder, Runtime, Developer, Editor, ThirdParty;
+//     path characters only, letters, digits, _ . + - / \; and an extension a C or C++ compile reads in the engine's source
+//     tree): the field is kept whole; so is an absolute source path of a Mac or Linux build host (an unmapped build,
+//     -WasmKeepSourcePaths: '/', path characters, a source extension) under a module's Source folder ('/Source/', as every
+//     engine, project, plugin and platform module's file is) whose every name is shorter than 32 characters, as the report's
+//     reduced ErrorMessage has always carried it;
+//   . any other run with a '/' in it that starts where a path starts (pathStart): a long package name's root (/Game/, /Engine/,
+//     /Script/, /Memory/, /Temp/, /Config/, /<project>/, or a plugin's mount point the engine logged in this page's life or in
+//     the log being written, "Mount point added: '...' mounted to '/<Root>/'"), the prefix maps /Project/ and /emsdk/, a
+//     relative path (right after './' or '../'), an Engine/Source top folder, Engine/, Plugins/, Platforms/, <project>/, or a
+//     '\' path, is kept when every name in it reads as a name (pathWords: shorter than 32 characters, no '+' or '=', words
+//     split by '_' or '-' that read as names do); else the whole run is masked, so a token used as a folder or file name under
+//     /Game, a plugin's mount or a source folder stays masked (a root the page knows, as the project's name, is a name).
+// Known limits: a token that forms part of a kept relative, drive or mapped [File:] path is kept; a path whose root the page
+// does not know (a plugin mounted at startup, whose mount the engine logs only at Verbose), and an asset or file name of 32 or
+// more characters or one that does not read as words, outside [File:], are masked as before. Kept paths count toward the 300-character line cap
+// and the 400-character card cap. The browser console has the whole line
+const FILE_FIELD = /\[File:([^\]\n]*)\]/g;
+const FILE_FIELD_PATH = /^(?:\.{1,2}[\\/]|[A-Za-z]:[\\/]|\/(?:Engine|Project|emsdk)\/|(?:Runtime|Developer|Editor|ThirdParty)[\\/])[A-Za-z0-9_.+\\/-]*\.(?:c|cc|cpp|cxx|h|hh|hpp|hpp11|hxx|inl|inc|ipp|def|isph|ih|out|prebuilt)$/;
+const FILE_FIELD_ABSOLUTE = /^\/[A-Za-z0-9_.+\/-]*\.(?:c|cc|cpp|cxx|h|hh|hpp|hpp11|hxx|inl|inc|ipp|def|isph|ih|out|prebuilt)$/;
+const fileFieldKept = (p) => FILE_FIELD_PATH.test(p)
+  || (FILE_FIELD_ABSOLUTE.test(p) && p.indexOf('/Source/') > 0 && p.split('/').every((n) => n.length < 32));
+const PATH_ROOTS = new Set(['Game', 'Engine', 'Script', 'Memory', 'Temp', 'Config', 'Project', 'emsdk']);
+const PATH_TOP = /^(?:Engine|Runtime|Developer|Editor|ThirdParty|Plugins|Platforms)\//;
+// The mount points the engine logged (FPackageName, after startup: game feature plugins and others mounted later), as roots
+const mountRoots = new Set();
+function learnMounts(text) {
+  const s = String(text);
+  if (s.indexOf('Mount point added') < 0) return;
+  for (const m of s.matchAll(/Mount point added: '[^'\n]*' mounted to '\/([A-Za-z0-9_]{1,31})\/'/g)) {
+    if (mountRoots.size < 512) mountRoots.add(m[1]);
+  }
+}
+// Whether a run with a '/' in it starts where a path starts (the run is at 'at' in 'line')
+function pathStart(run, at, line) {
+  if (line[at - 1] === '\\' || line[at + run.length] === '\\') return true;
+  const project = pageMeta('ue-project');
+  if (run[0] === '/') {
+    // after './' or '../' that does not follow a token's character (a JWT's part, a dotted token)
+    if (/(?:^|[^A-Za-z0-9+_=.-])\.{1,2}$/.test(line.slice(Math.max(0, at - 3), at))) return true;
+    const end = run.indexOf('/', 1);
+    const root = end > 0 ? run.slice(1, end) : '';
+    return PATH_ROOTS.has(root) || mountRoots.has(root) || (!!project && root === project);
+  }
+  return PATH_TOP.test(run) || (!!project && run.startsWith(project + '/'));
+}
+// A long run as the mask writes it: kept when it is a path (pathStart) whose every name reads as a name (pathWords), else masked
+// whole (a token, or a path with a token as a folder or file name). Linear in the run's length
+function pathRun(run, at, line) {
+  if (run.indexOf('/') < 0 || !pathStart(run, at, line)) return '[token removed]';
+  const names = run.split('/');
+  // (a root the page knows is a name: MyGame, /ShooterCore; an empty name only at either end: '//' inside is no path's)
+  const project = pageMeta('ue-project');
+  const name = (n) => n === project || PATH_ROOTS.has(n) || mountRoots.has(n) || (n.length < 32 && !/[+=]/.test(n) && pathWords(n));
+  return names.every((n, i) => (n ? name(n) : i === 0 || i === names.length - 1)) ? run : '[token removed]';
+}
+// Whether a path's name reads as a name: words split by '_' or '-', each a lowercase start, then capitalised words and capitals,
+// at most two numbers, no lowercase letter right after a number, no capital with a single lowercase letter inside a word, a
+// vowel in every lowercase run of three or more (MM_Run_Fwd, B_TeleportToUserFacingExperience, T_Wall_01_D, D3D12RHI; not
+// the pieces of a random base64 token)
+function pathWords(name) {
+  const lower = (c) => c >= 'a' && c <= 'z', upper = (c) => c >= 'A' && c <= 'Z', digit = (c) => c >= '0' && c <= '9';
+  const vowel = (from, to) => to - from < 3 || /[aeiouy]/.test(name.slice(from, to));
+  let i = 0;
+  for (const w of name.split(/[_-]/)) {
+    const end = i + w.length;
+    let numbers = 0, j = i;
+    while (j < end && lower(name[j])) j++;
+    if (!vowel(i, j)) return false;
+    for (i = j; i < end; ) {
+      if (upper(name[i])) {
+        for (j = i; j < end && upper(name[j]); ) j++;
+        let k = j;
+        while (k < end && lower(name[k])) k++;
+        if ((k - j === 1 && k < end) || !vowel(j, k)) return false;
+        i = k;
+      } else if (digit(name[i])) {
+        while (i < end && digit(name[i])) i++;
+        if (++numbers > 2 || (i < end && lower(name[i]))) return false;
+      } else return false;
+    }
+    i = end + 1;
+  }
+  return true;
+}
 function redactLine(t) {
   const s = String(t);
-  if (/Command ?Line\s*:|UE_RUN CONFIG|staged_cmdline/i.test(s)) return '[command line removed]';
-  return s
+  if (/Command ?Line\s*[:=]|UE_RUN CONFIG|staged_cmdline/i.test(s)) return '[command line removed]';
+  const masked = s
     // a query (a '?' run with an '=' in it): each '?' run is read once, so a long run without '=' takes linear time
     .replace(/\?[^\s"'<>]*/g, (m) => (m.indexOf('=') > 0 ? '?[query removed]' : m))
-    .replace(/(-?\b(?:auth\w*|token|password|passwd|secret|key|code|ticket|session\w*|epicapp\w*|exchangecode)\s*[=:]\s*)("[^"]*"|\S+)/gi, '$1[removed]')
-    .replace(/[A-Za-z0-9+/_\-]{32,}={0,2}/g, (r) => (/^UECC-\w+-[0-9A-F]{32}_\d+$/.test(r) ? r : '[token removed]'));
+    // (a key quoted as JSON writes it, "access_token":"...", and a value in double or single quotes, escaped quotes in it
+    // included, are masked whole)
+    .replace(/(-?\b(?:auth\w*|(?:\w+_)?(?:token|secret|key)|password|passwd|code|ticket|sig|signature|session\w*|epicapp\w*|exchangecode)["']?\s*[=:]\s*)("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\S+)/gi, '$1[removed]');
+  // the kept fields' contents, found after the masks above (a mask that reached into a field has consumed it). A field ends at
+  // a ']' before the next line break, so no field ends after a line segment's last ']': each '\n'-separated segment is searched
+  // only up to it, and an unclosed '[File:' after it is not scanned to the segment's end once per prefix
+  const kept = [];
+  let at0 = 0;
+  for (const seg of masked.split('\n')) {
+    const part = seg.slice(0, seg.lastIndexOf(']') + 1);
+    FILE_FIELD.lastIndex = 0;
+    for (let m = FILE_FIELD.exec(part); m; m = FILE_FIELD.exec(part)) {
+      if (fileFieldKept(m[1])) kept.push([at0 + m.index + 6, at0 + m.index + 6 + m[1].length]);
+    }
+    at0 += seg.length + 1;
+  }
+  // the kept ranges are in order and do not overlap, and the runs come in order, so one index walks the ranges
+  let k = 0;
+  return masked.replace(/[A-Za-z0-9+/_\-]{32,}={0,2}/g, (run, at) => {
+    while (k < kept.length && kept[k][1] <= at) k++;
+    if (k < kept.length && at >= kept[k][0]) return run;
+    return /^UECC-\w+-[0-9A-F]{32}_\d+$/.test(run) ? run : pathRun(run, at, masked);
+  });
 }
 function rememberLine(t) {
+  learnMounts(t);
   const line = redactLine(t);
   engineLines.push(line.slice(0, 300));
   if (engineLines.length > 60) engineLines.shift();
@@ -472,7 +588,7 @@ const trapKinds = new Set(['unreachable', 'unreachable executed', 'unreachable c
 function reportError(text) {
   const first = String(text).split('\n')[0].trim();
   const m = /^(Fatal error:|Assertion failed:|Ensure condition failed:)(?: .*?)? ?(\[File:[\w .\/\\:+()-]{1,300}\] \[Line: \d+\])(?:\s|$)/.exec(first);
-  if (m) return m[1] + ' ' + m[2];
+  if (m) return redactLine(m[1] + ' ' + m[2]);
   const trap = /^(?:Uncaught )?RuntimeError: (.{1,80})$/.exec(first);
   return trap && trapKinds.has(trap[1].toLowerCase()) ? first : '';
 }
@@ -1500,10 +1616,15 @@ $('log').addEventListener('click', async () => {
         : 'The game did not start, so it wrote no log of its own.')
       : 'The game\'s log could not be read (' + e + ').';
   }
-  const text = [(document.title || name) + ', ' + new Date().toISOString() + ', ' + location.origin + location.pathname, navigator.userAgent, '',
-    'The game stopped: ' + $('error-text').textContent, '']
-    .concat(game ? ['== The game\'s log', game, ''] : [why, ''])
-    // (the page's lines masked: no command line, queries or token-like runs; a CrashGUID is kept)
+  // Every part of the file passes the page's line mask (redactLine), as the card's and the debug panel's lines do: its first
+  // line, the card's message and the game's log line by line, the page's log entry by entry (no command line, query, key=value
+  // secret or token-like run; paths and a CrashGUID are kept). The game's log file in OPFS is left as written (the unmasked log,
+  // for a developer). The mount points the game's log names are learnt first, so its plugin paths are kept as paths
+  learnMounts(game);
+  const mask = (t) => String(t).split('\n').map(redactLine).join('\n');
+  const text = [mask((document.title || name) + ', ' + new Date().toISOString() + ', ' + location.origin + location.pathname), navigator.userAgent, '',
+    'The game stopped: ' + mask($('error-text').textContent), '']
+    .concat(game ? ['== The game\'s log (masked; the file in this site\'s storage is unchanged)', mask(game), ''] : [why, ''])
     .concat(['== The page\'s log (seconds since the page opened)'], typeof pageLog !== 'undefined' ? pageLog.map(redactLine) : []).join('\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));

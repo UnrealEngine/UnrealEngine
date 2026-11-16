@@ -95,6 +95,32 @@ or engine line is ever sent. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemor
 device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashreports` on the command line: no report. Symbolizing: `Build/Tools/deploy/symbolize.py` with the
 `.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.
 
+**Log masking:** one line mask (`redactLine`) covers every line the page writes out of what the engine or the page printed:
+the error card's fatal line, the debug panel's engine lines, the report's reduced `ErrorMessage`, and every part of the error
+card's "Download the log" file (its first line, the card's message and the game's log line by line, the page's log entry by
+entry; the page address without its query). The game's log file in OPFS keeps the unmasked lines. A line with the command
+line (`LogInit: Command Line`, the CSV profiler's `commandline=`, `UE_RUN CONFIG`) is replaced by `[command line removed]`;
+URL queries and `key=value` secrets (`auth*`, `token`, `*_token`, `password`, `secret`, `key`, `*_key`, `code`, `ticket`,
+`sig`, `signature`, `session*`, `epicapp*`, `exchangecode`; the key bare or quoted as in JSON, the value bare or in
+double or single quotes) are masked; a run of 32 or more of `A-Za-z0-9+/_-` is replaced by
+`[token removed]` unless it is a path: the engine's `[File:<path>]` field when the whole field is a source path (it starts
+with `./`, `../`, `.\`, a drive, `/Engine/`, `/Project/` or `/emsdk/`, or one of the Engine/Source folders `Runtime`,
+`Developer`, `Editor` or `ThirdParty` followed by `/` or `\`, holds only letters, digits and `_ . + - / \`, and ends in an
+extension a C or C++ compile reads in the engine's source tree: `.c`, `.cc`, `.cpp`, `.cxx`, `.h`, `.hh`, `.hpp`, `.hpp11`,
+`.hxx`, `.inl`, `.inc`, `.ipp`, `.def`, `.isph`, `.ih`, `.out` or `.prebuilt`), kept whole, and so is an absolute source path
+(`/`, an extension of that list) under a module's `/Source/` folder whose every name is shorter than 32 characters, as the
+report has always carried it; or any other run with a `/` that
+starts where a path starts (`/Game/`, `/Engine/`, `/Script/`, `/Memory/`, `/Temp/`, `/Config/`, `/Project/`, `/emsdk/`,
+`/<Project>/`, a plugin's mount point the engine logged with `Mount point added: ... mounted to '/<Root>/'` in this page's
+life or in the log being written; after `./` or `../`; `Engine/`, `Runtime/`, `Developer/`, `Editor/`, `ThirdParty/`,
+`Plugins/`, `Platforms/`, `<Project>/`; next to a `\`) and whose every name is shorter than 32 characters, has no `+` or `=`
+and reads as a name (words split by `_` or `-`); a token used as a folder or file name masks the whole run. A CrashGUID is
+kept. Known limits: a token that forms part of a kept relative, drive or mapped `[File:]` path is kept; a path under a root the
+page does not know (a plugin mounted at startup, whose mount the engine logs only at `Verbose`), a
+path with a name of 32 or more characters, or a name that does not read as words, is masked like a token; a short standard
+base64 token with `/` right after a path's start reads as names about 1 to 5 times in 100,000. Kept paths count toward the
+300-character line cap and the 400-character card cap. The browser console has the whole line.
+
 **Error cards:** `device-lost` and `out-of-memory` have their own text; the page picks them from the engine's `ue-error`
 `{kind}` event, from the engine's lines (`WEBGPU ERROR device lost`, `Ran out of memory`) or from Emscripten's abort text.
 A printed line counts only in the shape the engine prints it (anchored: at the start of the printed line, after `Fatal error: ` or
