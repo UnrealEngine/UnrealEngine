@@ -209,9 +209,11 @@ namespace UE::Subsonic::Test
 
 			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
 
+			// Public, as a play reads only a public parameter live.
 			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
 			CollectionParameters.AddProperty(CollectionValueName, EPropertyBagPropertyType::Float);
 			CollectionParameters.SetValueFloat(CollectionValueName, 5.0f);
+			Definition.GetMutableParameters().SetMemberAccess(CollectionValueName, ESubsonicMemberAccess::Public);
 
 			Core::FSubsonicEvent* Target = Definition.FindMutableEvent(TargetHandle);
 			ASSERT_THAT(IsNotNull(Target));

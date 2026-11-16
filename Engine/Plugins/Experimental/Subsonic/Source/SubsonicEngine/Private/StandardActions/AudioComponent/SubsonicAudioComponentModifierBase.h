@@ -121,20 +121,10 @@ namespace UE::Subsonic
 			const FName BoundParamName = InContext.OwnerAction.GetBoundParameterForProperty(FullPath);
 			if (!BoundParamName.IsNone())
 			{
-				for (const FSubsonicParameterStore* Store : InContext.ExecutorContext.ParameterStores)
+				ParameterValue = static_cast<const DataType*>(InContext.ExecutorContext.FindBoundParameter(BoundParamName, [](const FProperty& Property)
 				{
-					if (Store)
-					{
-						const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(BoundParamName);
-						if (Desc && Desc->CachedProperty
-							&& BindingUtils::IsPropertyCompatibleWithType<DataType>(Desc->CachedProperty))
-						{
-							const FConstStructView BagView = Store->GetConstParameters().GetValue();
-							ParameterValue = Desc->CachedProperty->ContainerPtrToValuePtr<const DataType>(BagView.GetMemory());
-							break;
-						}
-					}
-				}
+					return BindingUtils::IsPropertyCompatibleWithType<DataType>(&Property);
+				}).ValueAddress);
 			}
 
 			if (!ParameterValue && InModifierStruct)

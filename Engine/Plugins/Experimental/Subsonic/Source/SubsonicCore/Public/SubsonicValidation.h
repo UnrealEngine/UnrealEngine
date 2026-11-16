@@ -22,8 +22,10 @@ namespace UE::Subsonic::Core
 	 * The whole pass is editor-only. Nothing validates at runtime, so a configuration error that
 	 * raises an editor warning is silent in a packaged build.
 	 *
-	 * Producers are the pass's own empty-event-name check, each action's IsDataValid override, and
-	 * the inheritance-signature checks. The pass hands each override the definition under validation,
+	 * Producers are the pass's own empty-event-name check, its check for a Private parameter that a
+	 * Public one of its name replaces (a binding to it plays the Public one, as FindBindingSource names
+	 * it, so its value has no effect), each action's IsDataValid override, and the
+	 * inheritance-signature checks. The pass hands each override the definition under validation,
 	 * so an action can check what it names elsewhere in the collection, such as the event a Delay
 	 * Event executes. An action override need not know its row context: the pass stamps the owning
 	 * event name and action index onto findings that left them unset, and only where unset, so an
@@ -67,10 +69,11 @@ namespace UE::Subsonic::Core
 			bool bCheckInheritance = false;
 		};
 
-		// Appends findings for the given definition: the empty-event-name check, each action's
-		// IsDataValid override, and (when requested) the inheritance-signature checks. Local events
-		// only; inherited entries are validated by the collection that authors them. Does not clear
-		// OutValidationContext.
+		// Appends findings for the given definition: the empty-event-name check, a warning for each
+		// Private parameter, the collection's or a local event's, that a Public one of its name replaces,
+		// each action's IsDataValid override, and (when requested) the inheritance-signature checks.
+		// Local events only; inherited entries are validated by the collection that authors them. Does
+		// not clear OutValidationContext.
 		UE_API void ValidateDefinition(const FSubsonicEventCollectionDefinition& Definition, const FPassContext& Context, TArray<FSubsonicDataValidationContext>& OutValidationContext);
 	} // namespace Validation
 #endif // WITH_EDITOR

@@ -193,6 +193,31 @@ namespace UE::Subsonic
 			}
 		}
 	}
+
+	FSubsonicParameterStore FSubsonicParameterStore::MakeCookedCopy() const
+	{
+		// FInstancedPropertyBag has value semantics (deep copy), so the copy's bag mutation is
+		// independent of the source.
+		FSubsonicParameterStore Cooked = *this;
+
+		if (const UPropertyBag* BagStruct = Cooked.Parameters.GetPropertyBagStruct())
+		{
+			TArray<FName> PrivateNames;
+			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			{
+				if (GetMemberAccess(Desc.Name) != ESubsonicMemberAccess::Public)
+				{
+					PrivateNames.Add(Desc.Name);
+				}
+			}
+			if (!PrivateNames.IsEmpty())
+			{
+				Cooked.Parameters.RemovePropertiesByName(PrivateNames);
+			}
+		}
+
+		return Cooked;
+	}
 #endif // WITH_EDITORONLY_DATA
 
 	EPropertyBagResult FSubsonicParameterStore::SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress, bool bSanitizeName)
@@ -232,37 +257,35 @@ namespace UE::Subsonic
 #if WITH_EDITORONLY_DATA
 		if (Ar.IsSaving() && Ar.IsCooking())
 		{
-			// Clone *this onto the stack, prune any parameter from the clone whose
-			// access is not Public, then run default tagged-property serialization
-			// against the clone. The live `*this` is never mutated, so mid-call
-			// invariants and any concurrent observer of editor state are unaffected.
-			// FInstancedPropertyBag has value semantics (deep copy), so the clone's
-			// bag mutation is independent of the source.
-			FSubsonicParameterStore Cooked = *this;
-
-			if (const UPropertyBag* BagStruct = Cooked.Parameters.GetPropertyBagStruct())
-			{
-				TArray<FName> PrivateNames;
-				for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
-				{
-					if (GetMemberAccess(Desc.Name) != ESubsonicMemberAccess::Public)
-					{
-						PrivateNames.Add(Desc.Name);
-					}
-				}
-				if (!PrivateNames.IsEmpty())
-				{
-					Cooked.Parameters.RemovePropertiesByName(PrivateNames);
-				}
-			}
+			// Clone *this onto the stack without any parameter whose access is not Public, then
+			// run default tagged-property serialization against the clone. The live `*this` is
+			// never mutated, so mid-call invariants and any concurrent observer of editor state
+			// are unaffected.
+			FSubsonicParameterStore Cooked = MakeCookedCopy();
 
 			UScriptStruct* Struct = StaticStruct();
 			Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(&Cooked), Struct, nullptr);
 			return true;
 		}
+
+		if (Ar.IsLoading() && Ar.IsFilterEditorOnly())
+		{
+			// The data holds no access levels, and a cook keeps only the Public parameters.
+			UScriptStruct* Struct = StaticStruct();
+			Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), Struct, nullptr);
+			ParameterAccess.Reset();
+			if (const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct())
+			{
+				for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+				{
+					ParameterAccess.Add(Desc.Name, ESubsonicMemberAccess::Public);
+				}
+			}
+			return true;
+		}
 #endif
-		// Non-cook archives (in-editor saves, loads of any kind, transient, duplicate)
-		// fall back to default tagged-property serialization.
+		// Other archives (in-editor saves, other loads, transient, duplicate) fall back to
+		// default tagged-property serialization.
 		return false;
 	}
 } // namespace UE::Subsonic

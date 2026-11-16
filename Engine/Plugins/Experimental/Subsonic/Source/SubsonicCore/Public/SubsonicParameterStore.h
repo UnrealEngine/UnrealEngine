@@ -47,10 +47,17 @@ namespace UE::Subsonic
 	 *
 	 * Access. A name absent from ParameterAccess reads as Private, and SetMemberAccess removes
 	 * rather than stores a Private entry, so the map only records non-default access. Serialize
-	 * prunes every non-Public name on a cooking save by cloning the store and serializing the
-	 * clone, leaving *this untouched. The runtime contract that follows: a parameter present at
-	 * runtime is Public, and there is no runtime access check because nothing private survives. An
-	 * unmarked parameter vanishing from a packaged build is this rule, not a bug.
+	 * prunes every non-Public name on a cooking save by serializing MakeCookedCopy, leaving *this
+	 * untouched. The runtime contract that follows: a parameter present at runtime is Public, and
+	 * there is no runtime access check because nothing private survives. An unmarked parameter
+	 * vanishing from a packaged build is this rule, not a bug. A Private parameter is therefore a
+	 * constant of authoring: the editor seeds its value into the properties bound to it, and a
+	 * binding reads a Public parameter of its name in its place wherever one is in reach. In the
+	 * editor, where Private parameters remain, the runtime read passes over those of the stores a
+	 * collection authors (see FExecutorContext::FindBoundParameter), so the editor plays what a
+	 * cooked build plays. Data saved without editor-only data, as a cook saves it, holds no access
+	 * levels, so an editor build that loads it marks each of its parameters Public, the only ones a
+	 * cook keeps, rather than reading each as Private.
 	 *
 	 * SetValue is a sparse-overlay write: it first reconciles the slot against the source property's
 	 * type -- growing the schema when the slot is absent, leaving a matching slot alone, retyping a
@@ -96,6 +103,9 @@ namespace UE::Subsonic
 		// with its ESubsonicMemberAccess looked up from the editor-only ParameterAccess
 		// map (parameters without an entry default to `Private`).
 		UE_API void ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicMemberAccess Access)> Func) const;
+
+		// A copy holding only the Public parameters, the store a cooking save serializes.
+		UE_INTERNAL UE_API FSubsonicParameterStore MakeCookedCopy() const;
 #endif // WITH_EDITORONLY_DATA
 
 		// Overlay: each property in Other is added to this store, overriding any
@@ -116,9 +126,10 @@ namespace UE::Subsonic
 
 		// Custom serializer. On cook saves, prunes any parameter from the runtime
 		// `Parameters` bag whose ESubsonicMemberAccess is not `Public`, so cooked
-		// builds only ship Public parameters. All other archives (in-editor save,
-		// load, transient, duplication) fall back to default tagged-property
-		// serialization.
+		// builds only ship Public parameters. On loads of data saved without
+		// editor-only data, marks each parameter loaded Public. All other archives
+		// (in-editor save, load, transient, duplication) fall back to default
+		// tagged-property serialization.
 		UE_API bool Serialize(FArchive& Ar);
 
 	private:

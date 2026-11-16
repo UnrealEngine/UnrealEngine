@@ -63,8 +63,14 @@ type; the first compatible match wins:
 | 3 | Collection | Authored on the collection |
 | 4..N | Ancestors | Each effective ancestor, depth-first leftmost-first. Empty in cooked builds. |
 
-Two consequences worth internalising: an executor-scope write can never override an event-scope
-parameter of the same name, and a local collection parameter always shadows an inherited one.
+Only Public parameters take part, in the editor as in a cooked build, which strips the rest (see
+[Cooked builds](#cooked-builds)). Two consequences worth internalising: an executor-scope write can
+never override a Public event-scope parameter of the same name, and a local Public collection
+parameter always shadows an inherited one, even one of another type: the collection's levels count
+as one store that holds the first Public parameter of each name, and a binding that parameter cannot
+drive reads none of theirs. A Private parameter is a constant: the editor seeds its value into the
+properties bound to it, and a Public parameter of its name that a binding reads, an executor-scope
+write among them, replaces it.
 
 **Binding** -- a recorded link from an action property path to a parameter name. **A property with
 no binding never reads a store at all** -- its authored value is authoritative. This is the single
@@ -192,7 +198,7 @@ see `SubsonicEngine` private types, and reaches them by reflection off metadata 
 |---|---|---|
 | Event lookup | `FindEffectiveEvent` -- local, then ancestors | `FindEvent` -- local only |
 | Inherited content | Resolved on demand | Folded into local storage at `PostLoad` |
-| Private parameters | Present | Stripped at cook |
+| Private parameters | Present, seeded into bound properties, passed over by the runtime read | Stripped at cook |
 | Binding staleness | Re-validated on load, edit, undo, ancestor refresh | Never re-validated |
 | Validation | Runs on editor open, edit, audition, and asset check | Does not exist |
 
@@ -209,8 +215,10 @@ reached through `FSubsonicRelay`, which batches a tick's commands into a single 
 Two transformations happen on the way to a package, and both surprise people.
 
 **Private parameters are stripped.** `FSubsonicParameterStore::Serialize` drops every non-`Public`
-name on a cooking save. **The default for an unmarked parameter is `Private`** -- that is the usual
-cause of a parameter that works in the editor and vanishes in a package.
+name on a cooking save. A binding to a Private parameter plays the value the editor seeded into its
+property, in the editor as in a package, unless a Public parameter of its name is in reach. **The
+default for an unmarked parameter is `Private`** -- that is the usual cause of a parameter that
+Blueprint or Verse cannot set, and of a local override that an inherited Public parameter beats.
 
 **Inheritance is flattened once.** In a cooked build `PostLoad` folds inherited events and Public
 collection parameters into local storage, `GetEffectiveAncestors` returns empty, and the executor
@@ -219,11 +227,13 @@ independent of ancestor content.
 
 Editor-only machinery is compiled out wholesale: the access map, binding mutators, the validation
 pass, and the action base's presentation hooks. `Bindings` itself is **not** editor-only -- it is a
-plain UPROPERTY so the cooked `GetParameter` path can consult it.
+plain UPROPERTY so the cooked `GetParameter` path can consult it. An editor build that loads cooked
+data, which has no access map, marks each parameter in it Public, the only ones a cook keeps.
 
 Diagnosing "works in the editor, not in the package", in order:
 
-1. Is the parameter marked `Public`? Unmarked means `Private` means stripped.
+1. Is the parameter marked `Public`? Unmarked means `Private` means stripped, and seeded as a
+   constant in the editor and a package alike.
 2. Is the property actually bound? Without a binding no store is read.
 3. Can the parameter's type drive the property? A binding reads only a parameter the binding gate
    admits: the property's own type, the other real width, or an object of the property's class or a
@@ -287,13 +297,15 @@ it reads a parameter of the property's own type only, and refuses a real or soft
 compile time. A fixed-size array property (`T Field[N]`) takes no binding, since a parameter holds one
 value. `SubsonicEventCollection.h` has the mechanism.
 
-**A binding reads the parameter of its name a cooked build reads**: the event's own when it can drive
-the value, else, through the collection's own parameters and then its ancestors', leftmost first, the
-first that can. A public one that cannot ends the search, as a cooked build folds those levels into one
-bag that keeps the first public parameter of a name, and a private one that cannot is passed over, as
-a cooked build strips it. `BindingUtils::FindBindingSource` holds the rule, and the binding menu, the
+**A binding reads the parameter of its name a cooked build reads**, which has only the public ones:
+the event's own when it can drive the value, else, through the collection's own parameters and then
+its ancestors', leftmost first, the first public one, which ends the search whether or not it can, as
+a cooked build folds those levels into one bag that keeps the first public parameter of a name. With
+no public parameter of the name that drives the value, the nearest private one that can is a
+constant the editor seeds into it, which nothing at runtime replaces: a cooked build strips it, and
+the editor's runtime read passes over it. `BindingUtils::FindBindingSource` holds the rule, and the binding menu, the
 editor's value seeding (`BindAllParameters`, outermost first) and stale-binding detection
-(`FindStaleBindings`) all use it.
+(`FindStaleBindings`) all use it, so they show the parameter that plays.
 
 ## Testing
 
@@ -303,7 +315,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 
 | Category | Module | Covers |
 |---|---|---|
-| `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
+| `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch; a binding playing the same value in the editor as in its collection cooked, pruned and flattened, with private parameters giving way to public ones, an executor write, and a private constant under a public parameter of another type, the event's or the collection's over an inherited one, with every authored value changed after seeding so a live read shows; and a store loaded without editor-only data reading its parameters as public; validation warning of a private parameter a public one of its name replaces, and of no constant |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.SoundContainer` | `SubsonicEngineTest` | What each mode picks among the entries that hold a wave; Shuffle playing every entry once per pass and never twice in a row, following entries rather than positions as bindings change which can play, going on past an entry a binding takes away, and starting over when entries are added or removed; conforming under a consumer's rules and metadata types; how an entry's level, pitch and filters stack on the shared ones; the built-in store taking the shared levels and the entry's window; finding containers inside an action, or held directly by an instanced struct, and gathering the Load with Collection waves of enabled actions; rules naming no metadata types leaving metadata as it is; and an object parameter driving a soft wave while a soft one never drives an object |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | A new Play Source context holding its one empty entry, with the playback values it reads; Sound mode picking its one entry whatever its class, and a selector keeping only plain waves; how a mode change keeps what the mode plays and each entry's values; the binding paths naming the container and resolving into its metadata, a renamed parameter taking its bindings into the container along, finding its new name only among the parameters the binding's event can read, a collection parameter found past an event parameter of its name that cannot drive the value, and two renamed parameters both taking the name they share; a binding reading past such an event parameter, neither stale nor left unseeded; a field's own binding overriding one on the instanced struct that holds it, whichever came first, and seeding its own value; a top-level field reading every parameter the binding gate lets drive it, converted, and never an integer of another width; a collection parameter of another type hiding an ancestor's of its name only while public; a rename never taking bindings to a parameter an event's own of its name comes before, while a clear candidate beside it is still found; an edit dropping the bindings of entries past the container's end; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode, a selector's entries no play plays among them, and a wave a binding can supply left to the play; and when the Inspector shows the trigger mode |
@@ -382,9 +394,10 @@ inserting a test can silently stop an existing one's expectations from matching.
 - **An edit that keeps a selector's entry count can repeat a wave once in audition.** Shuffle starts over when entries
   are added or removed, but a removal and an addition between two auditioned plays keep the count, so the pass under
   way can name entries that moved. A cooked build's entries never change.
-- **A private parameter is read live in the editor and seeded into a cooked build.** A cooked build strips private
-  parameters, so a binding to one plays the value seeded into the action there, unless an ancestor defines a public
-  parameter of its name, which a cooked build reads in its place.
+- **A private parameter gives way to a public one of its name.** A collection's private override of an inherited public
+  parameter, or an event's private parameter that a public collection parameter shares a name with, drives no binding
+  the public one can drive: the public one plays, in the editor as in a cooked build, and the binding's knob names its
+  level. Validation warns of each such private parameter. Make the override public to have it play.
 - **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
   generator's life even when set back to zero.
 
@@ -395,12 +408,12 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Feature | Header |
 |---|---|
 | Collections, events, actions, dispatch, the action base contract, inheritance | `SubsonicCore/Public/SubsonicEventCollection.h` |
-| Executor lifecycle, `FExecutorContext`, `FExecutorScopeKey`, handles | `SubsonicCore/Public/SubsonicExecutor.h`, `SubsonicHandles.h` |
-| Parameter stores, access levels, sanitization, cook-time serialization | `SubsonicCore/Public/SubsonicParameterStore.h` |
+| Executor lifecycle, `FExecutorContext` and the binding read that passes over Private parameters in the editor and ends at the first parameter of a name in the collection's levels, as a cooked build reads, `FExecutorScopeKey`, handles | `SubsonicCore/Public/SubsonicExecutor.h`, `SubsonicHandles.h` |
+| Parameter stores, access levels (a Private parameter a constant that a Public one of its name replaces), sanitization, cook-time serialization, and the Public levels of a store loaded without editor-only data | `SubsonicCore/Public/SubsonicParameterStore.h` |
 | Binding paths, the resolver, the type gate and the runtime read that applies it at any depth (an object parameter driving a soft object field among them), the parameter a binding reads as a cooked build reads it (`FindBindingSource`) and seeding bound values outermost first, staleness, and the rename candidate that takes a renamed parameter's bindings, nested paths included | `SubsonicCore/Public/SubsonicBindingUtils.h` |
 | The event registry interface and its device-matched fan-out | `SubsonicCore/Public/ISubsonicEventRegistry.h` |
 | Data store entries keyed by executor and name | `SubsonicCore/Public/SubsonicDataStoreMap.h` |
-| Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
+| Validation findings, producers, consumers, the warning on a private parameter a public one of its name replaces | `SubsonicCore/Public/SubsonicValidation.h` |
 | Writing a data store | `SubsonicEngine/Public/StandardDataStores/SubsonicDataStoreBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
 | Sound containers: entries of soft waves, each with values of its own beside the container's; the modes that pick an entry (Sound, which always holds its one entry, and the Random and Shuffle selection rules), conformed and validated under the consumer's rules; the built-in playback values and how an entry's stack on the shared ones; Load on Execution or Load with Collection; finding the containers an action holds | `SubsonicEngine/Public/SubsonicSoundContainer.h` |

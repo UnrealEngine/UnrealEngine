@@ -57,9 +57,11 @@ namespace UE::Subsonic::Core
 	 * no binding, since a parameter holds one value.
 	 *
 	 * Source. FindBindingSource decides which parameter of a binding's name the binding reads, as a
-	 * cooked build reads them: the event's own, the collection's or an ancestor's. Seeding bound
-	 * values (SeedBindings), staleness and the editor's binding menu all go through it, so none of
-	 * them offers, keeps or seeds a binding the runtime would read differently.
+	 * cooked build reads them: the event's own, the collection's or an ancestor's, a Public one before
+	 * any Private one, whose value is a constant seeding copies in. Seeding bound values
+	 * (SeedBindings), staleness and the editor's binding menu all go through it, so none of them
+	 * offers, keeps or seeds a binding the runtime would read differently, and the editor's runtime
+	 * read passes over Private parameters as a cooked build strips them.
 	 *
 	 * Staleness. A parameter can be renamed, retyped, or deleted while bindings still reference
 	 * the old name or type, so a binding is a claim to revalidate rather than a settled pairing.
@@ -299,13 +301,17 @@ namespace UE::Subsonic::Core
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 
 		// The parameter a binding of ParamName on the property Target reads in an action of Event, as a
-		// cooked build reads it. The event's own parameter of the name comes first when it can drive
-		// Target; the runtime reads past one that cannot. The collection's levels follow, its own
-		// parameters and then each ancestor's, leftmost first, and the first parameter of the name that
-		// can drive Target is the one. A public one that cannot ends the search, as a cooked build folds
-		// the levels into one bag that keeps only the first public parameter of a name; a private one
-		// that cannot is passed over, as a cooked build strips it. Event may be null. Store and Desc are
-		// null when no parameter of the name can drive Target, which leaves such a binding stale.
+		// cooked build reads it, which has only the Public parameters. Of those, the event's own comes
+		// first when it can drive Target; the runtime reads past one that cannot. The collection's levels
+		// follow, its own parameters and then each ancestor's, leftmost first, and the first Public
+		// parameter of the name is the one if it can drive Target. One that cannot ends the search, and
+		// no runtime read drives Target, as a cooked build folds the levels into one bag that keeps only
+		// the first Public parameter of a name. With no Public parameter of the name a runtime read
+		// drives Target with, the nearest Private one that can drive Target, in the same order, is the
+		// source: seeding copies its value into Target, and no runtime read replaces it, as a cooked
+		// build strips it and the editor's read passes over it (see FExecutorContext::FindBoundParameter).
+		// Event may be null. Store and Desc are null when neither can drive Target, which leaves such a
+		// binding stale.
 		struct FBindingSource
 		{
 			const FSubsonicParameterStore* Store = nullptr;

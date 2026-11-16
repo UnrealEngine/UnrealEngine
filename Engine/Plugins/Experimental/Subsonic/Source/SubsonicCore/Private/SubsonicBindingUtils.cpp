@@ -188,22 +188,12 @@ namespace UE::Subsonic::Core::BindingUtils
 
 	bool CopyBoundParameter(const FExecutorContext& Context, FName ParamName, const FProperty& ToProp, void* ToAddr)
 	{
-		for (const FSubsonicParameterStore* Store : Context.ParameterStores)
+		const FExecutorContext::FBoundParameter Bound = Context.FindBoundParameter(ParamName, [&ToProp](const FProperty& FromProp)
 		{
-			if (!Store)
-			{
-				continue;
-			}
+			return ArePropertiesBindingCompatible(&FromProp, &ToProp);
+		});
 
-			const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName);
-			if (Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &ToProp))
-			{
-				const FConstStructView BagView = Store->GetConstParameters().GetValue();
-				return CopyCompatibleValue(Desc->CachedProperty, Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory()), &ToProp, ToAddr);
-			}
-		}
-
-		return false;
+		return Bound.Property && CopyCompatibleValue(Bound.Property, Bound.ValueAddress, &ToProp, ToAddr);
 	}
 
 	FResolvedActionProperty ResolvePropertyByPath(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName)
@@ -415,45 +405,82 @@ namespace UE::Subsonic::Core::BindingUtils
 			return Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &Target);
 		};
 
-		if (Event)
+		const FSubsonicParameterStore* EventParameters = Event ? &Event->GetParameters() : nullptr;
+		const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = Definition.GetEffectiveAncestors();
+
+		// The Public parameters first, the only ones a cooked build has: the event's own when it can drive Target, else the
+		// first of the collection levels'. A Public one of those that cannot ends the search, as the cooked collection
+		// keeps only the first Public parameter of a name, and leaves Target to the constant seeding copies in.
+		if (EventParameters)
 		{
-			const FSubsonicParameterStore& EventParameters = Event->GetParameters();
-			if (const FPropertyBagPropertyDesc* Desc = EventParameters.FindPropertyDescByName(ParamName); CanDrive(Desc))
+			const FPropertyBagPropertyDesc* Desc = EventParameters->FindPropertyDescByName(ParamName);
+			if (CanDrive(Desc) && EventParameters->GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
 			{
-				return { .Store = &EventParameters, .Desc = Desc, .bIsEventParameter = true };
+				return { .Store = EventParameters, .Desc = Desc, .bIsEventParameter = true };
 			}
 		}
 
-		// Set once the search ends: on the parameter that can drive Target, or empty at a public one that cannot.
+		// Set once the search of the collection levels ends: on the parameter that can drive Target, or empty.
 		TOptional<FBindingSource> Found;
-		const auto SearchLevel = [&CanDrive, &Found, ParamName](const FSubsonicParameterStore& Store)
+		const auto SearchPublicLevel = [&CanDrive, &Found, ParamName](const FSubsonicParameterStore& Store)
 		{
-			if (const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(ParamName))
+			if (const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(ParamName); Desc && Store.GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
 			{
-				if (CanDrive(Desc))
-				{
-					Found = FBindingSource{ .Store = &Store, .Desc = Desc };
-				}
-				else if (Store.GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
-				{
-					Found = FBindingSource{ };
-				}
+				Found = CanDrive(Desc) ? FBindingSource{ .Store = &Store, .Desc = Desc } : FBindingSource{ };
 			}
 			return Found.IsSet();
 		};
 
-		if (!SearchLevel(Definition.GetParameters()))
+		if (!SearchPublicLevel(Definition.GetParameters()))
 		{
-			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			for (const FSubsonicEventCollectionDefinition* Ancestor : Ancestors)
 			{
-				if (Ancestor && SearchLevel(Ancestor->GetParameters()))
+				if (Ancestor && SearchPublicLevel(Ancestor->GetParameters()))
 				{
 					break;
 				}
 			}
 		}
 
-		return Found.Get(FBindingSource{ });
+		if (Found.IsSet() && Found->Store)
+		{
+			return Found.GetValue();
+		}
+
+		// No Public parameter of the name that a read at runtime finds and that can drive Target: the nearest Private one
+		// that can, the constant seeding copies in, which no read at runtime replaces.
+		const auto CanDriveAsConstant = [&CanDrive, ParamName](const FSubsonicParameterStore& Store, const FPropertyBagPropertyDesc* Desc)
+		{
+			return CanDrive(Desc) && Store.GetMemberAccess(ParamName) != ESubsonicMemberAccess::Public;
+		};
+
+		if (EventParameters)
+		{
+			if (const FPropertyBagPropertyDesc* Desc = EventParameters->FindPropertyDescByName(ParamName); CanDriveAsConstant(*EventParameters, Desc))
+			{
+				return { .Store = EventParameters, .Desc = Desc, .bIsEventParameter = true };
+			}
+		}
+
+		if (const FPropertyBagPropertyDesc* Desc = Definition.GetParameters().FindPropertyDescByName(ParamName); CanDriveAsConstant(Definition.GetParameters(), Desc))
+		{
+			return { .Store = &Definition.GetParameters(), .Desc = Desc };
+		}
+
+		for (const FSubsonicEventCollectionDefinition* Ancestor : Ancestors)
+		{
+			if (!Ancestor)
+			{
+				continue;
+			}
+
+			if (const FPropertyBagPropertyDesc* Desc = Ancestor->GetParameters().FindPropertyDescByName(ParamName); CanDriveAsConstant(Ancestor->GetParameters(), Desc))
+			{
+				return { .Store = &Ancestor->GetParameters(), .Desc = Desc };
+			}
+		}
+
+		return { };
 	}
 
 	void SeedBindings(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct)

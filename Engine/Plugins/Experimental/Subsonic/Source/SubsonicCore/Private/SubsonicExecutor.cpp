@@ -6,6 +6,9 @@
 #include "SubsonicCoreLog.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
+#include "StructUtils/StructView.h"
+#include "UObject/UnrealType.h"
 
 
 namespace UE::Subsonic::Core
@@ -177,5 +180,49 @@ namespace UE::Subsonic::Core
 	FString FSubsonicExecutor::ToString() const
 	{
 		return FString::Printf(TEXT("Id: %u, DeviceId: %u"), ExecutorId, DeviceId);
+	}
+
+	FExecutorContext::FBoundParameter FExecutorContext::FindBoundParameter(FName ParamName, TFunctionRef<bool(const FProperty&)> CanRead) const
+	{
+		for (const FSubsonicParameterStore* Store : ParameterStores)
+		{
+			if (!Store)
+			{
+				continue;
+			}
+
+			const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName);
+			if (!Desc || !Desc->CachedProperty)
+			{
+				continue;
+			}
+
+#if WITH_EDITORONLY_DATA
+			const bool bIsCollectionStore = CollectionStores.Contains(Store);
+
+			// A cooked build strips it, and reads the value seeding copied into the bound property, or a Public parameter
+			// of the name in a store after this one.
+			if ((Store == EventStore || bIsCollectionStore) && Store->GetMemberAccess(ParamName) != ESubsonicMemberAccess::Public)
+			{
+				continue;
+			}
+#endif // WITH_EDITORONLY_DATA
+
+			if (CanRead(*Desc->CachedProperty))
+			{
+				const FConstStructView BagView = Store->GetConstParameters().GetValue();
+				return { .Property = Desc->CachedProperty, .ValueAddress = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory()) };
+			}
+
+#if WITH_EDITORONLY_DATA
+			// The cooked collection's store keeps this one of the name, and no store follows it.
+			if (bIsCollectionStore)
+			{
+				break;
+			}
+#endif // WITH_EDITORONLY_DATA
+		}
+
+		return { };
 	}
 } // namespace UE::Subsonic::Core

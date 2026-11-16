@@ -7,6 +7,7 @@
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointerInternals.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
@@ -15,6 +16,7 @@
 
 
 // Forward Declarations
+class FProperty;
 struct FSubsonicEvent;
 struct FSubsonicEventCollectionDefinition;
 
@@ -116,12 +118,37 @@ namespace UE::Subsonic::Core
 	 * event. Holds the ordered parameter stores an action resolves against, plus the UScriptStruct
 	 * of the action currently being dispatched, which GetParameter and ResolveParameter need to
 	 * find the action's own property.
+	 *
+	 * A binding reads its parameter through FindBoundParameter, which reads in the editor the
+	 * parameter a cooked build reads. A cooked build strips the Private parameters of the stores a
+	 * collection authors, and folds the collection's ancestors into the collection's own store,
+	 * which keeps the first parameter of each name. So in the editor FindBoundParameter passes over
+	 * those Private parameters, and reads no store past the first parameter of the name it finds in
+	 * the collection's levels.
 	 */
 	struct FExecutorContext
 	{
+		// A parameter a binding reads: its property, and the address of its value in its store.
+		struct FBoundParameter
+		{
+			const FProperty* Property = nullptr;
+			const void* ValueAddress = nullptr;
+		};
+
+		// Returns the parameter named ParamName a binding reads: the first of ParameterStores whose property CanRead
+		// accepts. Empty when there is none, or when CanRead refuses the first one the collection's levels hold.
+		UE_INTERNAL UE_API FBoundParameter FindBoundParameter(FName ParamName, TFunctionRef<bool(const FProperty&)> CanRead) const;
+
 		// Ordered parameter store pointers, most-specific-first. 8 inline slots avoid a per-dispatch
 		// allocation: 4 fixed scopes plus typical ancestor depth.
 		TArray<const FSubsonicParameterStore*, TInlineAllocator<8>> ParameterStores;
+
+#if WITH_EDITORONLY_DATA
+		// The stores of ParameterStores a collection authors, which hold access levels: the event's own, and the
+		// collection's levels, its own and then its ancestors'. The others, such as the executor's, are written at runtime.
+		const FSubsonicParameterStore* EventStore = nullptr;
+		TArray<const FSubsonicParameterStore*, TInlineAllocator<8>> CollectionStores;
+#endif // WITH_EDITORONLY_DATA
 
 		// UScriptStruct of the action currently being dispatched, updated per action.
 		const UScriptStruct* ActionScriptStruct = nullptr;

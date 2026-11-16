@@ -206,20 +206,10 @@ namespace UE::Subsonic::Core
 			const FName BoundParamName = GetBoundParameterForProperty(PropertyName);
 			if (!BoundParamName.IsNone())
 			{
-				for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+				ParameterValue = static_cast<const DataType*>(InContext.FindBoundParameter(BoundParamName, [](const FProperty& Property)
 				{
-					if (Store)
-					{
-						const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(BoundParamName);
-						if (Desc && Desc->CachedProperty
-							&& BindingUtils::IsPropertyCompatibleWithType<DataType>(Desc->CachedProperty))
-						{
-							const FConstStructView BagView = Store->GetConstParameters().GetValue();
-							ParameterValue = Desc->CachedProperty->ContainerPtrToValuePtr<const DataType>(BagView.GetMemory());
-							break;
-						}
-					}
-				}
+					return BindingUtils::IsPropertyCompatibleWithType<DataType>(&Property);
+				}).ValueAddress);
 			}
 
 			if (!ParameterValue && InContext.ActionScriptStruct)
@@ -597,7 +587,9 @@ namespace UE::Subsonic::Core
 		UE_API const FSubsonicEvent* FindEffectiveEvent(FName EventName) const;
 
 		// Folds all inherited events / parameters into local Events / Parameters for runtime
-		// self-containment. Cooked builds call this once at PostLoad; not used in editor.
+		// self-containment. Cooked builds call this once at PostLoad; the editor does not. With
+		// editor-only data, a folded parameter keeps its access, so a caller can read the flattened
+		// collection as a cooked build reads it.
 		UE_API void FlattenInheritedContentForRuntime();
 
 #if WITH_EDITOR

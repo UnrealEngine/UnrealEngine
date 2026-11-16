@@ -217,13 +217,22 @@ namespace UE::Subsonic::Core
 			}
 		};
 
+#if WITH_EDITORONLY_DATA
+		ExecContext.EventStore = &Parameters;
+		ExecContext.CollectionStores = { &CollectionDef->GetParameters() };
+#endif // WITH_EDITORONLY_DATA
+
 		// Reference parameters (ancestor 0..N), depth-first leftmost-first. Cooked builds fold
 		// inherited content into local storage at PostLoad, so GetEffectiveAncestors returns empty
 		// here and this loop is a no-op; editor builds push the live ancestor stores so a parent
-		// edit is reflected immediately. Layer 4 (local collection) always wins on name collision.
+		// edit is reflected immediately. The local collection wins on name collision among the
+		// parameters a binding reads (see FExecutorContext::FindBoundParameter).
 		for (const FSubsonicEventCollectionDefinition* Ancestor : CollectionDef->GetEffectiveAncestors())
 		{
 			ExecContext.ParameterStores.Add(&Ancestor->GetParameters());
+#if WITH_EDITORONLY_DATA
+			ExecContext.CollectionStores.Add(&Ancestor->GetParameters());
+#endif // WITH_EDITORONLY_DATA
 		}
 
 		FActionHandle ActionHandle { .Event = InHandle };
@@ -820,6 +829,11 @@ namespace UE::Subsonic::Core
 					if (!Parameters.HasParameter(Desc.Name))
 					{
 						CollectionUtilities::CopyParameterInto(Parameters, Ancestor->GetParameters(), Desc.Name);
+#if WITH_EDITORONLY_DATA
+						// The folded parameter keeps its access, so an editor read of a flattened collection passes over
+						// only what a cooked build would have stripped.
+						Parameters.SetMemberAccess(Desc.Name, Ancestor->GetParameters().GetMemberAccess(Desc.Name));
+#endif // WITH_EDITORONLY_DATA
 					}
 				}
 			}
