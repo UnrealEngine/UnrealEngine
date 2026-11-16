@@ -1444,6 +1444,137 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("Foreign object untouched", Foreign->TestValue, 1);
 	});
 
+	It("Rejects a reference that lacks the interface an ObjectMustImplement property requires, plain and instanced", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Unrelated = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestInterfaceObject> Implementer = NewObject<UReferenceConverterTestInterfaceObject>();
+
+		struct FInterfaceCase
+		{
+			const TCHAR* PropertyName;
+			FString RejectedRefPath;
+			FString AcceptedRefPath;
+		};
+		const FInterfaceCase Cases[] =
+		{
+			{ TEXT("TestInterfaceObject"), Unrelated->GetPathName(), Implementer->GetPathName() },
+			{ TEXT("TestInstancedInterfaceObject"), UReferenceConverterTestObject::StaticClass()->GetPathName(), UReferenceConverterTestInterfaceObject::StaticClass()->GetPathName() },
+		};
+
+		for (const FInterfaceCase& Case : Cases)
+		{
+			FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(Case.PropertyName);
+			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+			if (Property == nullptr || ObjectProperty == nullptr)
+			{
+				AddError(FString::Printf(TEXT("%s property not found"), Case.PropertyName));
+				return;
+			}
+			void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+			TSharedPtr<FJsonObject> AcceptedJson = MakeShared<FJsonObject>();
+			AcceptedJson->SetStringField(TEXT("refPath"), Case.AcceptedRefPath);
+			TestTrue(FString::Printf(TEXT("%s: import of an implementer"), Case.PropertyName),
+				JsonDataToProperty(MakeShared<FJsonValueObject>(AcceptedJson), Property, PropPtr, Outer.Get()));
+			const UObject* Held = ObjectProperty->GetObjectPropertyValue(PropPtr);
+			TestTrue(FString::Printf(TEXT("%s: holds an implementer"), Case.PropertyName),
+				Held != nullptr && Held->IsA<UReferenceConverterTestInterfaceObject>());
+
+			TSharedPtr<FJsonObject> RejectedJson = MakeShared<FJsonObject>();
+			RejectedJson->SetStringField(TEXT("refPath"), Case.RejectedRefPath);
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			bool bImportResult = true;
+			Handler.CaptureErrorsIn([&bImportResult, &RejectedJson, &Outer, Property, PropPtr]()
+			{
+				bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(RejectedJson), Property, PropPtr, Outer.Get());
+			});
+			TestFalse(FString::Printf(TEXT("%s: import reports failure"), Case.PropertyName), bImportResult);
+			TestTrue(FString::Printf(TEXT("%s: error names the missing interface"), Case.PropertyName),
+				Handler.GetException().Contains(TEXT("does not implement ReferenceConverterTestInterface, which property")));
+			TestTrue(FString::Printf(TEXT("%s: keeps the previous value"), Case.PropertyName), ObjectProperty->GetObjectPropertyValue(PropPtr) == Held);
+		}
+	});
+
+	It("Rejects an array element that lacks the interface the array's ObjectMustImplement requires", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Unrelated = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestInterfaceObject> Implementer = NewObject<UReferenceConverterTestInterfaceObject>();
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInterfaceArray"));
+		if (Property == nullptr)
+		{
+			AddError(TEXT("TestInterfaceArray property not found"));
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		auto MakeArrayJson = [](const FString& RefPath) -> TSharedPtr<FJsonValue>
+		{
+			TSharedPtr<FJsonObject> ElementJson = MakeShared<FJsonObject>();
+			ElementJson->SetStringField(TEXT("refPath"), RefPath);
+			TArray<TSharedPtr<FJsonValue>> ArrayValues;
+			ArrayValues.Add(MakeShared<FJsonValueObject>(ElementJson));
+			return MakeShared<FJsonValueArray>(ArrayValues);
+		};
+
+		TestTrue("Import of an implementer", JsonDataToProperty(MakeArrayJson(Implementer->GetPathName()), Property, PropPtr, Outer.Get()));
+		TestTrue("Holds the implementer", Outer->TestInterfaceArray.Num() == 1 && Outer->TestInterfaceArray[0].Get() == Implementer.Get());
+
+		TSharedPtr<FJsonValue> RejectedJson = MakeArrayJson(Unrelated->GetPathName());
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&bImportResult, &RejectedJson, &Outer, Property, PropPtr]()
+		{
+			bImportResult = JsonDataToProperty(RejectedJson, Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestTrue("Error names the missing interface",
+			Handler.GetException().Contains(TEXT("does not implement ReferenceConverterTestInterface, which property")));
+		TestFalse("Rejected object is not stored", Outer->TestInterfaceArray.Contains(static_cast<UObject*>(Unrelated.Get())));
+	});
+
+	It("Checks the interface of an ObjectMustImplement map on its value only, not on a key typed to a class", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestObject> Key = NewObject<UReferenceConverterTestObject>();
+		TObjectPtr<UReferenceConverterTestInterfaceObject> Implementer = NewObject<UReferenceConverterTestInterfaceObject>();
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInterfaceMap"));
+		if (Property == nullptr)
+		{
+			AddError(TEXT("TestInterfaceMap property not found"));
+			return;
+		}
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		auto MakeMapJson = [&Key](const FString& ValueRefPath) -> TSharedPtr<FJsonValue>
+		{
+			TSharedPtr<FJsonObject> ValueJson = MakeShared<FJsonObject>();
+			ValueJson->SetStringField(TEXT("refPath"), ValueRefPath);
+			TSharedPtr<FJsonObject> MapJson = MakeShared<FJsonObject>();
+			MapJson->SetObjectField(Key->GetPathName(), ValueJson);
+			return MakeShared<FJsonValueObject>(MapJson);
+		};
+
+		TestTrue("Import of a key that lacks the interface with a value that has it",
+			JsonDataToProperty(MakeMapJson(Implementer->GetPathName()), Property, PropPtr, Outer.Get()));
+		const TObjectPtr<UObject>* Held = Outer->TestInterfaceMap.Find(Key);
+		TestTrue("Holds the implementer under the key", Held != nullptr && Held->Get() == Implementer.Get());
+
+		TSharedPtr<FJsonValue> RejectedJson = MakeMapJson(Key->GetPathName());
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&bImportResult, &RejectedJson, &Outer, Property, PropPtr]()
+		{
+			bImportResult = JsonDataToProperty(RejectedJson, Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import of a value that lacks the interface reports failure", bImportResult);
+		TestTrue("Error names the missing interface",
+			Handler.GetException().Contains(TEXT("does not implement ReferenceConverterTestInterface, which property")));
+	});
+
 	It("Clears an instanced object from a null-ish refPath with no other fields", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();

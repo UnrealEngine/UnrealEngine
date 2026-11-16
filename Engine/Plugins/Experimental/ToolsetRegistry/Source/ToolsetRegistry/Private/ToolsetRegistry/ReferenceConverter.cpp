@@ -194,6 +194,26 @@ namespace
 		return {};
 #endif
 	}
+
+	// Returns why a property typed UObject and carrying ObjectMustImplement metadata cannot hold ObjectClass, or an unset optional when it can.
+	// A map holds that metadata for its key and its value alike, and only the side typed UObject is the interface-typed one.
+	TOptional<FString> FindInterfaceRejection(const FObjectProperty* ObjectProperty, const UClass* ObjectClass, const FString& RefPath)
+	{
+#if WITH_METADATA
+		if (ObjectProperty->PropertyClass != UObject::StaticClass())
+		{
+			return {};
+		}
+		static const FName NAME_ObjectMustImplement("ObjectMustImplement");
+		const UClass* RequiredInterface = ObjectProperty->GetOwnerProperty()->GetClassMetaData(NAME_ObjectMustImplement);
+		if (RequiredInterface && !ObjectClass->ImplementsInterface(RequiredInterface))
+		{
+			return FString::Printf(TEXT("%s does not implement %s, which property '%s' requires"),
+				*RefPath, *RequiredInterface->GetName(), *GetPropertyDisplayName(ObjectProperty));
+		}
+#endif
+		return {};
+	}
 }
 
 namespace UE::ToolsetRegistry
@@ -376,6 +396,7 @@ namespace UE::ToolsetRegistry
 
 		if (IsNull)
 		{
+			// Null: clears the reference, or edits an instanced object in place when the JSON object carries only fields.
 			// refPath's presence, not just its value, carries meaning here: absent means edit
 			// what's already there, present-and-null-ish means clear.
 			if (const FObjectProperty* InstancedProperty = CastField<const FObjectProperty>(Property);
@@ -458,6 +479,7 @@ namespace UE::ToolsetRegistry
 			if (ClassProperty || SoftClassProperty ||
 				(ObjectProperty && ObjectProperty->PropertyClass == UClass::StaticClass()))
 			{
+				// Class reference: a hard or soft class property, or an object property typed UClass. The class is loaded.
 				const UClass* MetaClass = ClassProperty ? ClassProperty->MetaClass :
 										  (SoftClassProperty ? SoftClassProperty->MetaClass : nullptr);
 				UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
@@ -511,6 +533,7 @@ namespace UE::ToolsetRegistry
 			{
 				if (ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance))
 				{
+					// Instanced object: the property owns its value, created from a class or reused from a subobject.
 					// refPath may be a class path (new instance) or a subobject path
 					// (round-tripped from get_properties). Try class first, then object.
 					UClass* SubClass = FSoftClassPath(RefPath).TryLoadClass<UObject>();
@@ -537,6 +560,10 @@ namespace UE::ToolsetRegistry
 						return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not a valid subclass of %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
 							*GetPropertyDisplayName(Property)));
+					}
+					if (TOptional<FString> Rejection = FindInterfaceRejection(ObjectProperty, SubClass, RefPath))
+					{
+						return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 					}
 					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
 					// (the offset is relative to the struct, not a UObject), so we never do it.
@@ -613,6 +640,7 @@ namespace UE::ToolsetRegistry
 				}
 				else
 				{
+					// Hard reference to an existing object, which is loaded to check its class.
 					UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
 					if (!Object)
 					{
@@ -627,6 +655,10 @@ namespace UE::ToolsetRegistry
 						return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
 							*GetPropertyDisplayName(Property)));
+					}
+					if (TOptional<FString> Rejection = FindInterfaceRejection(ObjectProperty, Object->GetClass(), RefPath))
+					{
+						return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 					}
 					if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property, Object))
 					{
@@ -670,6 +702,7 @@ namespace UE::ToolsetRegistry
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
+				// Soft path struct: only the path is stored, so the target is checked without loading it.
 				const UScriptStruct* ScriptStruct = StructProperty->Struct;
 
 				if (ScriptStruct == FSoftObjectPath::StaticStruct())
