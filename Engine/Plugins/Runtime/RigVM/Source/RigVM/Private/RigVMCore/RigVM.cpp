@@ -21,6 +21,7 @@
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMStringUtils.h"
 #include "Misc/MTAccessDetector.h"
+#include "Misc/ScopeLock.h"
 #include "RigVMTrace.h"
 #include "RigVMCore/RigVMScriptErrors.h"
 
@@ -1226,14 +1227,23 @@ int32 URigVM::FindEntry(const FName& InEntryName) const
 
 const TArray<FName>& URigVM::GetEntryNames() const
 {
-	EntryNames.Reset();
-	
+	// Callers keep the returned reference, so the array is only rewritten when the byte code entries changed.
+	UE::TScopeLock EntryNamesLock(EntryNamesMutex);
 	const FRigVMByteCode& ByteCode = GetByteCode();
-	for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
+	bool bEntryNamesAreCurrent = EntryNames.Num() == ByteCode.NumEntries();
+	for (int32 EntryIndex = 0; bEntryNamesAreCurrent && EntryIndex < EntryNames.Num(); EntryIndex++)
 	{
-		EntryNames.Add(ByteCode.GetEntry(EntryIndex).Name);
+		bEntryNamesAreCurrent = EntryNames[EntryIndex].IsEqual(ByteCode.GetEntry(EntryIndex).Name, ENameCase::CaseSensitive);
 	}
 
+	if (!bEntryNamesAreCurrent)
+	{
+		EntryNames.Reset(ByteCode.NumEntries());
+		for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
+		{
+			EntryNames.Add(ByteCode.GetEntry(EntryIndex).Name);
+		}
+	}
 	return EntryNames;
 }
 
@@ -1255,7 +1265,7 @@ bool URigVM::CanExecuteEntry(const FRigVMExtendedExecuteContext& Context, const 
 		TArray<FString> EntryNamesBeingExecuted;
 		for(const int32 EntryBeingExecuted : Context.EntriesBeingExecuted)
 		{
-			EntryNamesBeingExecuted.Add(GetEntryNames()[EntryBeingExecuted].ToString());
+			EntryNamesBeingExecuted.Add(GetByteCode().GetEntry(EntryBeingExecuted).Name.ToString());
 		}
 		EntryNamesBeingExecuted.Add(InEntryName.ToString());
 

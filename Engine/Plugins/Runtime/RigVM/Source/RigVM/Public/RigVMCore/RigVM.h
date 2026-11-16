@@ -374,7 +374,8 @@ public:
 	// Returns the index of an entry
 	RIGVM_API virtual int32 FindEntry(const FName& InEntryName) const;
 
-	// Returns a list of all valid entry names for this VM's bytecode
+	// Returns a list of all valid entry names for this VM's bytecode.
+	// The array is shared by every host using this VM and stays unchanged as long as the bytecode entries do.
 	RIGVM_API virtual const TArray<FName>& GetEntryNames() const;
 
 	// returns false if an entry can not be executed
@@ -1079,6 +1080,8 @@ private:
 	uint32 CachedCanonicalVMHash = 0;
 
 	mutable TArray<FName> EntryNames;
+	// Every host sharing this VM reads EntryNames through GetEntryNames, from several animation workers at once.
+	mutable FTransactionallySafeCriticalSection EntryNamesMutex;
 
 	bool bIsSerializing = false;
 
