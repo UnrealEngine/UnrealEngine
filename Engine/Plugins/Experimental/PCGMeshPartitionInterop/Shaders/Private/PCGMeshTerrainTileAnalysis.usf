@@ -13,11 +13,9 @@ void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 {
 	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
 
-	// The thread count is a whole number of tiles, so this only drops entire groups and the barriers below stay group-uniform.
-	if (ThreadIndex >= GetNumThreads().x)
-	{
-		return;
-	}
+	// The thread count is a whole number of tiles, so this is uniform across a group. Groups past the end still reach both barriers
+	// rather than returning early, since some shader compilers reject a barrier that follows thread-dependent flow control.
+	const bool bInRange = ThreadIndex < GetNumThreads().x;
 
 	if (GroupIndex == 0)
 	{
@@ -31,32 +29,35 @@ void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 
 	const int2 Resolution = Positions_GetResolution();
 	const uint NumTilesX = uint(Resolution.x) / PCG_TILE_SIZE;
-	const int2 TileOrigin = int2(TileIndex % NumTilesX, TileIndex / NumTilesX) * PCG_TILE_SIZE;
-	const int2 Texel = TileOrigin + int2(TexelIndex % PCG_TILE_SIZE, TexelIndex / PCG_TILE_SIZE);
+	const uint2 TileCoord = uint2(TileIndex % NumTilesX, TileIndex / NumTilesX);
 
-	const float4 Position = Positions_LoadPosition(Texel);
-
-	// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
-	if (Position.w != 0.0f)
+	if (bInRange)
 	{
-		const float Tolerance = Positions_GetMaskTolerance();
-		const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), Positions_GetLocalToWorld()).xyz;
+		const int2 Texel = int2(TileCoord * PCG_TILE_SIZE + uint2(TexelIndex % PCG_TILE_SIZE, TexelIndex / PCG_TILE_SIZE));
+		const float4 Position = Positions_LoadPosition(Texel);
 
-		if (IntersectAABB(WorldPosition, GetComponentBoundsMin() - Tolerance, GetComponentBoundsMax() + Tolerance))
+		// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
+		if (Position.w != 0.0f)
 		{
-			InterlockedOr(TileSelected, 1u);
+			const float Tolerance = Positions_GetMaskTolerance();
+			const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), Positions_GetLocalToWorld()).xyz;
+
+			if (IntersectAABB(WorldPosition, GetComponentBoundsMin() - Tolerance, GetComponentBoundsMax() + Tolerance))
+			{
+				InterlockedOr(TileSelected, 1u);
+			}
 		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	if (GroupIndex == 0 && TileSelected != 0u)
+	if (bInRange && GroupIndex == 0 && TileSelected != 0u)
 	{
 		// The list order varies between runs, so the sampler derives seeds from the tile coordinates rather than the slot.
 		// @todo_pcg: The output point order follows the slot order, so it is not stable between runs. Compact with a prefix sum over per-tile flags instead of appending to make it deterministic.
 		const uint Slot = NumTiles_AtomicAdd(0, 1u);
-		TileCoords_Store(Slot * 2u, uint(TileOrigin.x / PCG_TILE_SIZE));
-		TileCoords_Store(Slot * 2u + 1u, uint(TileOrigin.y / PCG_TILE_SIZE));
+		TileCoords_Store(Slot * 2u, TileCoord.x);
+		TileCoords_Store(Slot * 2u + 1u, TileCoord.y);
 	}
 }
 
