@@ -645,10 +645,10 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 		if (CopyRigControl)
 		{
 			FRigControlCopy* InitialFound = nullptr;
-			int32* Index = InitialPose.CopyOfControlsNameToIndex.Find(ControlElement->GetFName());
-			if (Index)
+			const int32 Index = InitialPose.FindControlIndex(ControlElement->GetFName());
+			if (Index != INDEX_NONE)
 			{
-				InitialFound = &(InitialPose.CopyOfControls[*Index]);
+				InitialFound = &(InitialPose.CopyOfControls[Index]);
 			}
 			if (InitialFound && InitialFound->ControlType == CopyRigControl->ControlType)
 			{
@@ -764,21 +764,38 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 	}
 }
 
+int32 FControlRigControlPose::FindControlIndex(const FName& Name) const
+{
+	const int32* CachedIndex = CopyOfControlsNameToIndex.Find(Name);
+	if (!CachedIndex)
+	{
+		return INDEX_NONE;
+	}
+
+	const bool bIsCachedIndexCurrent = CopyOfControls.IsValidIndex(*CachedIndex) &&
+		CopyOfControls[*CachedIndex].Name == Name;
+	if (bIsCachedIndexCurrent)
+	{
+		return *CachedIndex;
+	}
+
+	return CopyOfControls.IndexOfByPredicate([&Name](const FRigControlCopy& Control) { return Control.Name == Name; });
+}
+
 bool FControlRigControlPose::ContainsName(const FName& Name) const
 {
-	const int32* Index = CopyOfControlsNameToIndex.Find(Name);
-	return (Index && *Index >= 0);
+	return FindControlIndex(Name) != INDEX_NONE;
 }
 
 void FControlRigControlPose::ReplaceControlName(const FName& Name, const FName& NewName)
 {
-	int32* Index = CopyOfControlsNameToIndex.Find(Name);
-	if (Index && *Index >= 0)
+	const int32 Index = FindControlIndex(Name);
+	if (Index != INDEX_NONE)
 	{
-		FRigControlCopy& Control = CopyOfControls[*Index];
+		FRigControlCopy& Control = CopyOfControls[Index];
 		Control.Name = NewName;
 		CopyOfControlsNameToIndex.Remove(Name);
-		CopyOfControlsNameToIndex.Add(Control.Name, *Index);
+		CopyOfControlsNameToIndex.Add(Control.Name, Index);
 	}
 }
 
@@ -804,6 +821,15 @@ void FControlRigControlPose::SetUpControlMap()
 	}
 }
 
+void FControlRigControlPose::PostSerialize(const FArchive& Ar)
+{
+	// Rebuild after load, undo, redo and duplicate, so the cache matches the CopyOfControls they wrote
+	if (Ar.IsLoading())
+	{
+		SetUpControlMap();
+	}
+}
+
 
 UControlRigPoseAsset::UControlRigPoseAsset(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -814,6 +840,16 @@ void UControlRigPoseAsset::PostLoad()
 	Super::PostLoad();
 	Pose.SetUpControlMap();
 }
+
+#if WITH_EDITOR
+void UControlRigPoseAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Rebuild after a details panel edits Pose in place, so the cache matches Pose.CopyOfControls
+	Pose.SetUpControlMap();
+}
+#endif
 
 void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues)
 {

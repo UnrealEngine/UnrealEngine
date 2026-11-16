@@ -167,19 +167,19 @@ FRigControlCopy* FControlRigPoseMirrorTable::GetControl(const UControlRig* Contr
 
 			if (const FName* MatchedName = CRMatchedControls->Match.Find(Name))
 			{
-				int32* Index = Pose.CopyOfControlsNameToIndex.Find(*MatchedName);
-				if (Index != nullptr && (*Index) >= 0 && (*Index) < Pose.CopyOfControls.Num())
+				const int32 Index = Pose.FindControlIndex(*MatchedName);
+				if (Index != INDEX_NONE)
 				{
-					return &(Pose.CopyOfControls[*Index]);
+					return &(Pose.CopyOfControls[Index]);
 				}
 			}
 		}
 	}
 	//okay not mirror or matched so just find it.
-	int32* Index = Pose.CopyOfControlsNameToIndex.Find(Name);
-	if (Index != nullptr && (*Index) >= 0 && (*Index) < Pose.CopyOfControls.Num())
+	const int32 Index = Pose.FindControlIndex(Name);
+	if (Index != INDEX_NONE)
 	{
-		return &(Pose.CopyOfControls[*Index]);
+		return &(Pose.CopyOfControls[Index]);
 	}
 	return nullptr;
 }
