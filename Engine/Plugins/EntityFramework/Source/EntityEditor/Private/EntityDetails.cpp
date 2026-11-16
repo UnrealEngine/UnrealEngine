@@ -1136,10 +1136,23 @@ namespace UE::EntityDetails
 					UClass* AssetComponentBaseClass = FAssetComponentHelpers::GetAssetComponentBaseClass(SubobjectRowRepresentedClass);
 					if (UVerseClass* AssetComponentBaseClassAsVerseClass = Cast<UVerseClass>(AssetComponentBaseClass))
 					{
+						// Read-only Subobject Editors (e.g. view only editors) can't replace components.
+						auto IsSubobjectEditorEditingAllowed = [WeakSubobjectEditor = SubobjectEditor.ToWeakPtr()]() -> bool
+						{
+							TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = WeakSubobjectEditor.Pin();
+							return SubobjectEditorPinned.IsValid() && SubobjectEditorPinned->IsEditingAllowed();
+						};
+
 						SAssignNew(AssetComponentReplacer, SVerseAssetComponentComboSimple, AssetComponentBaseClassAsVerseClass)
 						.AddMetaData(MakeWidgetScopeMetaData(Scope::GetCurrentScope()))
-						.OnNewAssetComponentTypeSelected_Lambda([SubobjectRow_RowHandle = TedsRowAdapter->GetRow(), CoreProvider, WeakSubobjectEditor = SubobjectEditor.ToWeakPtr()](const TSubclassOf<verse::component> ComponentType)
+						.IsEnabled_Lambda(IsSubobjectEditorEditingAllowed)
+						.OnNewAssetComponentTypeSelected_Lambda([SubobjectRow_RowHandle = TedsRowAdapter->GetRow(), CoreProvider, WeakSubobjectEditor = SubobjectEditor.ToWeakPtr(), IsSubobjectEditorEditingAllowed](const TSubclassOf<verse::component> ComponentType)
 							{
+								if (!IsSubobjectEditorEditingAllowed())
+								{
+									return;
+								}
+
 								if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(SubobjectRow_RowHandle))
 								{
 									// Cache the components locally since replacing components may cause TEDS table modifications
@@ -1436,13 +1449,18 @@ namespace UE::EntityDetails
 		// The current scope is only set while widgets are built, so the drop handler captures the one this overlay was built in.
 		const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
 
-		// Helper that returns true if the Editor is showing an entity/entities. Optionally outputs the targeted entities.
+		// Helper that returns true if the Editor is showing an entity/entities and allows editing them. Optionally outputs the targeted entities.
 		auto RepresentsEntity = [Editor](TArray<verse::entity*, TInlineAllocator<1>>* EntitiesOut = nullptr) -> bool
 		{
 			using namespace UE::Editor::DataStorage;
 			const ICoreProvider* CoreProvider = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			const TSharedPtr<const SSubobjectEditor> PinnedEditor = Editor.Pin();
 			if (!PinnedEditor || !ensure(CoreProvider))
+			{
+				return false;
+			}
+			// Read-only Subobject Editors (e.g. view only editors) don't accept dropped assets.
+			if (!PinnedEditor->IsEditingAllowed())
 			{
 				return false;
 			}
