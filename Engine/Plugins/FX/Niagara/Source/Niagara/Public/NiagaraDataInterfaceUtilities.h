@@ -52,7 +52,7 @@ struct FNiagaraDataInterfaceHlslGenerationContext
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetFunctionSignatureSymbol, const FNiagaraFunctionSignature& /*Signature*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetStructHlslTypeName, const FNiagaraTypeDefinition& /*Type*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetPropertyHlslTypeName, const FProperty* /*Property*/)
-	DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetSanitizedSymbolName, FStringView /*SymbolName*/, bool /*bCollapsNamespaces*/)
+	DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetSanitizedSymbolName, FStringView /*SymbolName*/, bool /*bCollapseNamespaces*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetHlslDefaultForType, const FNiagaraTypeDefinition& /*Type*/)
 
 	FNiagaraDataInterfaceHlslGenerationContext(const FNiagaraDataInterfaceGPUParamInfo& InParameterInfo, TArrayView<const FNiagaraFunctionSignature> InSignatures)
@@ -78,7 +78,7 @@ struct FNiagaraDataInterfaceHlslGenerationContext
 	FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Signature)const { return GetFunctionSignatureSymbolDelegate.Execute(Signature); }
 	FString GetStructHlslTypeName(const FNiagaraTypeDefinition& Type)const { return GetStructHlslTypeNameDelegate.Execute(Type); }
 	FString GetPropertyHlslTypeName(const FProperty* Property)const { return GetPropertyHlslTypeNameDelegate.Execute(Property); }
-	FString GetSanitizedSymbolName(FStringView SymbolName, bool bCollapsNamespaces = false)const { return GetSanitizedSymbolNameDelegate.Execute(SymbolName, bCollapsNamespaces); }
+	FString GetSanitizedSymbolName(FStringView SymbolName, bool bCollapseNamespaces = false)const { return GetSanitizedSymbolNameDelegate.Execute(SymbolName, bCollapseNamespaces); }
 	FString GetHlslDefaultForType(const FNiagaraTypeDefinition& Type)const { return GetHlslDefaultForTypeDelegate.Execute(Type); }
 };
 

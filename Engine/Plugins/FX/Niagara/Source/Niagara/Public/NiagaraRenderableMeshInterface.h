@@ -17,7 +17,7 @@ class FRHIUniformBuffer;
 class FSceneView;
 struct FStaticMeshSection;
 
-// Abstact class that for a renderable mesh
+// Abstract class that for a renderable mesh
 // While Niagara holds a reference to one of these it is expected that the data will exist
 class INiagaraRenderableMesh : public TSharedFromThis<INiagaraRenderableMesh, ESPMode::ThreadSafe>
 {
@@ -74,7 +74,7 @@ class UNiagaraRenderableMeshInterface : public UInterface
 	GENERATED_BODY()
 };
 
-// Interface defintion for UObjects
+// Interface definition for UObjects
 class INiagaraRenderableMeshInterface
 {
 	GENERATED_BODY()

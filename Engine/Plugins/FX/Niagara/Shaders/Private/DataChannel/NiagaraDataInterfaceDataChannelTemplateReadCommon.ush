@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /**
-Template hlsl for Data Channel Read DI functions to apply to their own that is shared accross all functions for the DI.
+Template hlsl for Data Channel Read DI functions to apply to their own that is shared across all functions for the DI.
 */
 
 Buffer<float> {ParameterName}_DataFloat;
@@ -20,7 +20,7 @@ int {ParameterName}_BufferSize;
 int {ParameterName}_NDCElementCountAtSpawn;
 
 //Buffer containing back mapping from spawn particle exec index to the NDC index that spawned that particle.
-//Arraged into power of two buckets so that we can avoid an entry per particle.
+//Arranged into power of two buckets so that we can avoid an entry per particle.
 Buffer<int> {ParameterName}_NDCSpawnDataBuffer;
 
 //Helper struct with various info needed for reading that can be passed around more easily in generated code.
@@ -32,12 +32,12 @@ struct FNDCAccessContext_{ParameterName}
 	//Index at which to read data.
 	int ReadIndex;
 		
-	//Component start offests for the current parameter.
+	//Component start offsets for the current parameter.
 	int ParameterComponentStart_Float;
 	int ParameterComponentStart_Int32;
 	//TODO: Half Support | int ParameterComponentStart_Half;
 
-	//Current registe indices for each of the GPU write buffers
+	//Current register indices for each of the GPU write buffers
 	int Register_Float;
 	int Register_Int32;
 	//TODO: Half Support | int Register_Half;
@@ -146,10 +146,10 @@ void GetNDCSpawnData_{ParameterName}(NiagaraEmitterID InEmitterID, int InExecInd
 {
 	/*
 	Look up the various bits of spawn data from the NDC that spawned this particle.
-	The first section of the NDCSpawnDataBuffer contains a SpawnCount for every NDC Item from which we can calcualte NDCSpawnCount.
+	The first section of the NDCSpawnDataBuffer contains a SpawnCount for every NDC Item from which we can calculate NDCSpawnCount.
 	The next section is a series of buckets containing all NDC indices that contain enough particles to spawn 1 << Bucket particles.
 	ie. if an NDC spawns 10 particles it will have an entry in the 8 and 2 buckets and none in any other bucket.
-	From this we can map the main ExecIndex back into an NDCIndex that generated it. However ofc this mapping is by bucket and so particles from one NDC may not be contiuous in the spawn script execution/particle data.
+	From this we can map the main ExecIndex back into an NDCIndex that generated it. However ofc this mapping is by bucket and so particles from one NDC may not be continuous in the spawn script execution/particle data.
 	From the per NDCSpawnCount we can also determine if an NDC has an entry in each bucket and so calculate the SpawnIndex of each particle within the NDC Spawn.
 
 	This is a little convoluted but means we can access the spawning NDC Index when spawning in a single large SpawnInfo/Execution.

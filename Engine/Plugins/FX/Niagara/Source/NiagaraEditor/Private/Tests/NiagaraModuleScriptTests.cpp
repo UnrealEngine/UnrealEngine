@@ -160,8 +160,8 @@ TEST_CLASS_WITH_FLAGS(NiagaraModuleScriptTests, "Niagara.Editor.Scripts",
 		ASSERT_THAT(IsNotNull(GetParamPin, TEXT("Failed to add Float param to Map Get Node.")));
 
 		// Remove Parameter
-		bool bPinRemovalSucess = TestGetNode->RemovePin(GetParamPin);
-		ASSERT_THAT(IsTrue(bPinRemovalSucess, TEXT("Failed to remove Parameter pin from Map Get Node.")));
+		bool bPinRemovalSuccess = TestGetNode->RemovePin(GetParamPin);
+		ASSERT_THAT(IsTrue(bPinRemovalSuccess, TEXT("Failed to remove Parameter pin from Map Get Node.")));
 
 		// Undo
 		bool bUndoSuccess = GEditor->UndoTransaction();
@@ -320,11 +320,11 @@ private:
 		return nullptr;
 	}
 
-	bool ChangeParameterNamespace(UEdGraphPin* Pin, const FName& TargetNamspace)
+	bool ChangeParameterNamespace(UEdGraphPin* Pin, const FName& TargetNamespace)
 	{
 		FNiagaraNamespaceMetadata NamespaceMetadata;
-		NamespaceMetadata.Namespaces = { TargetNamspace };
-		NamespaceMetadata.DisplayName = FText::FromName(TargetNamspace);
+		NamespaceMetadata.Namespaces = { TargetNamespace };
+		NamespaceMetadata.DisplayName = FText::FromName(TargetNamespace);
 		NamespaceMetadata.Options = { ENiagaraNamespaceMetadataOptions::PreventEditingNamespaceModifier };
 
 		FName NewName = FNiagaraParameterUtilities::ChangeNamespace(Pin->PinName, NamespaceMetadata);

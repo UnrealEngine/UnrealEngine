@@ -479,7 +479,7 @@ bool FNDIDataChannelReadInstanceData::Tick(UNiagaraDataInterfaceDataChannelRead*
 		if (DataChannelPtr == nullptr)
 		{
 			SetDataChannelData(nullptr, Interface);
-			ChachedDataSetLayoutHash = INDEX_NONE;
+			CachedDataSetLayoutHash = INDEX_NONE;
 			UWorld* World = Instance->GetWorld();
 			if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
 			{
@@ -544,14 +544,14 @@ bool FNDIDataChannelReadInstanceData::Tick(UNiagaraDataInterfaceDataChannelRead*
 			const FNiagaraDataSetCompiledData& GPUSourceDataCompiledData = DataChannelPtr->GetDataChannel()->GetLayoutInfo()->GetDataSetCompiledDataGPU();
 			check(CPUSourceDataCompiledData.GetLayoutHash() && CPUSourceDataCompiledData.GetLayoutHash() == GPUSourceDataCompiledData.GetLayoutHash());			
 			uint64 SourceDataLayoutHash = CPUSourceDataCompiledData.GetLayoutHash();
-			bool bChanged = SourceDataLayoutHash != ChachedDataSetLayoutHash;
+			bool bChanged = SourceDataLayoutHash != CachedDataSetLayoutHash;
 
 			//If our CPU or GPU source data has changed then regenerate our binding info.
 			//TODO: Multi-source buffer support. 
 			//TODO: Variable input layout support. i.e. allow source systems to publish their particle buffers without the need for a separate write.
 			if (bChanged)
 			{
-				ChachedDataSetLayoutHash = SourceDataLayoutHash;
+				CachedDataSetLayoutHash = SourceDataLayoutHash;
 
 				//We can likely be more targeted here.
 				//Could probably only update the RT when the GPU data changes and only update the bindings if the function hashes change etc.
@@ -1430,7 +1430,7 @@ In the worst case an NDC entry could add to all 16 buckets and so we'd have 16 e
 Which may seem like a lot but consider that is spawning 1<<15 particles so not all that bad really.
 
 It also means the lookup does not need to search an arbitrary sized list.
-It just has to loop over a size 16 array and do some math to get an index into the main buffer from which to retreive the NDC Index.
+It just has to loop over a size 16 array and do some math to get an index into the main buffer from which to retrieve the NDC Index.
 
 Once we have the NDCIndex we the do another similar pass and use the total spawn counts for that NDC to work out a SpawnIndex within the NDC.
 */
@@ -1800,7 +1800,7 @@ void UNiagaraDataInterfaceDataChannelRead::SpawnConditional(FVectorVMExternalFun
 
 	FNiagaraSystemInstance* SystemInstance = InstData->Owner;
 
-	// SystemInstance could be null because of the DI being a user parameter, in which case it is not fully initilaized
+	// SystemInstance could be null because of the DI being a user parameter, in which case it is not fully initialized
 	// because it doesn't have access to all the compile time data
 	if (!SystemInstance)
 	{

@@ -1032,9 +1032,9 @@ void DumpEmitterDependenciesInFolder(const TArray<FString>& Arguments)
 
 			TStringBuilder<1024> StringBuilder;
 			auto IntToString = [](const int32& Int) { return FString::Printf(TEXT("%i"), Int); };
-			for (const TPair<FString, TArray<int32>>& SystemEmitterIndiciesPair : SystemPathEmitterIndicesPairs)
+			for (const TPair<FString, TArray<int32>>& SystemEmitterIndicesPair : SystemPathEmitterIndicesPairs)
 			{
-				StringBuilder.Appendf(TEXT("%s, %s\n"), *SystemEmitterIndiciesPair.Key, *FString::JoinBy(SystemEmitterIndiciesPair.Value, TEXT(","), IntToString));
+				StringBuilder.Appendf(TEXT("%s, %s\n"), *SystemEmitterIndicesPair.Key, *FString::JoinBy(SystemEmitterIndicesPair.Value, TEXT(","), IntToString));
 			}
 			FNiagaraEditorUtilities::WriteTextFileToDisk(FPaths::ProjectLogDir(), FString(TEXT("EmitterDependencies")) + TEXT(".csv"), StringBuilder.ToString(), true);
 		}
@@ -1509,7 +1509,7 @@ void FNiagaraEditorModule::StartupModule()
 	FNiagaraEditorStyle::Register();
 	ReinitializeStyleCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("fx.NiagaraEditor.ReinitializeStyle"),
-		TEXT("Reinitializes the style for the niagara editor module.  Used in conjuction with live coding for UI tweaks.  May crash the editor if style objects are in use."),
+		TEXT("Reinitializes the style for the niagara editor module.  Used in conjunction with live coding for UI tweaks.  May crash the editor if style objects are in use."),
 		FConsoleCommandDelegate::CreateRaw(this, &FNiagaraEditorModule::ReinitializeStyle));
 
 	FNiagaraEditorCommands::Register();
@@ -1741,7 +1741,7 @@ void FNiagaraEditorModule::StartupModule()
 
 	UpgradeAllNiagaraAssetsCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("fx.UpgradeAllNiagaraAssets"),
-		TEXT("Loads all Niagara assets and preforms any data upgrade processes required. This may mark multiple assets dirty for re-saving."),
+		TEXT("Loads all Niagara assets and performs any data upgrade processes required. This may mark multiple assets dirty for re-saving."),
 		FConsoleCommandDelegate::CreateStatic(&UpgradeAllNiagaraAssets));
 
 	DumpCompileIdDataForAssetCommand = IConsoleManager::Get().RegisterConsoleCommand(
@@ -2586,7 +2586,7 @@ void FNiagaraEditorModule::GetTargetSystemAndEmitterForDataInterface(UNiagaraDat
 	
 	if (OutOwningSystem == nullptr)
 	{
-		// If no outer was find try to find one by componenet.
+		// If no outer was find try to find one by component.
 		UNiagaraComponent* OwningComponent = InDataInterface->GetTypedOuter<UNiagaraComponent>();
 		if (OwningComponent != nullptr)
 		{

@@ -378,8 +378,8 @@ void SNiagaraOutlinerTree::RefreshTree_Helper(const TSharedPtr<FNiagaraOutlinerT
 				TSharedPtr<FNiagaraOutlinerTreeItem> NewRootEntry = AddChildItemToEntry<FNiagaraOutlinerTreeWorldItem>(ExistingItems, InTreeEntry, WorldName, true, ENiagaraOutlinerSystemExpansionState::Collapsed);
 				RootEntries.Add(NewRootEntry.ToSharedRef());
 
-				bool bSortDecending = Outliner->ViewSettings.bSortDescending;
-				auto SortWorldsByAverageTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+				bool bSortDescending = Outliner->ViewSettings.bSortDescending;
+				auto SortWorldsByAverageTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 				{
 					check(A->GetType() == ENiagaraOutlinerTreeItemType::World);
 					check(B->GetType() == ENiagaraOutlinerTreeItemType::World);
@@ -387,11 +387,11 @@ void SNiagaraOutlinerTree::RefreshTree_Helper(const TSharedPtr<FNiagaraOutlinerT
 					const FNiagaraOutlinerWorldData* BData = (const FNiagaraOutlinerWorldData*)B->GetData();
 					if (AData && BData)
 					{
-						return (AData->AveragePerFrameTime.GameThread < BData->AveragePerFrameTime.GameThread) != bSortDecending;
+						return (AData->AveragePerFrameTime.GameThread < BData->AveragePerFrameTime.GameThread) != bSortDescending;
 					}
 					return false;
 				};
-				auto SortWorldsByMaxTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+				auto SortWorldsByMaxTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 				{
 					check(A->GetType() == ENiagaraOutlinerTreeItemType::World);
 					check(B->GetType() == ENiagaraOutlinerTreeItemType::World);
@@ -399,15 +399,15 @@ void SNiagaraOutlinerTree::RefreshTree_Helper(const TSharedPtr<FNiagaraOutlinerT
 					const FNiagaraOutlinerWorldData* BData = (const FNiagaraOutlinerWorldData*)B->GetData();
 					if (AData && BData)
 					{
-						return (AData->MaxPerFrameTime.GameThread < BData->MaxPerFrameTime.GameThread) != bSortDecending;
+						return (AData->MaxPerFrameTime.GameThread < BData->MaxPerFrameTime.GameThread) != bSortDescending;
 					}
 					return false;
 				};
-				auto SortWorldsByMatchingFilteredChildren = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+				auto SortWorldsByMatchingFilteredChildren = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 				{
 					check(A->GetType() == ENiagaraOutlinerTreeItemType::World);
 					check(B->GetType() == ENiagaraOutlinerTreeItemType::World);
-					return (A->Children.Num() < B->Children.Num()) != bSortDecending;
+					return (A->Children.Num() < B->Children.Num()) != bSortDescending;
 				};
 
 				TFunction<bool(const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)> SortFunc;
@@ -805,8 +805,8 @@ void FNiagaraOutlinerTreeWorldItem::SortChildren()
 	{
 		if (UNiagaraOutliner* Outliner = Tree->GetDebugger()->GetOutliner())
 		{
-			bool bSortDecending = Outliner->ViewSettings.bSortDescending;
-			auto SortSystemsByAverageTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			bool bSortDescending = Outliner->ViewSettings.bSortDescending;
+			auto SortSystemsByAverageTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::System);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::System);
@@ -814,11 +814,11 @@ void FNiagaraOutlinerTreeWorldItem::SortChildren()
 				const FNiagaraOutlinerSystemData* BData = (const FNiagaraOutlinerSystemData*)B->GetData();
 				if (AData && BData)
 				{
-					return (AData->AveragePerFrameTime.GameThread < BData->AveragePerFrameTime.GameThread) != bSortDecending;
+					return (AData->AveragePerFrameTime.GameThread < BData->AveragePerFrameTime.GameThread) != bSortDescending;
 				}
 				return false;
 			};
-			auto SortSystemsByMaxTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			auto SortSystemsByMaxTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::System);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::System);
@@ -826,15 +826,15 @@ void FNiagaraOutlinerTreeWorldItem::SortChildren()
 				const FNiagaraOutlinerSystemData* BData = (const FNiagaraOutlinerSystemData*)B->GetData();
 				if (AData && BData)
 				{
-					return (AData->MaxPerFrameTime.GameThread < BData->MaxPerFrameTime.GameThread) != bSortDecending;
+					return (AData->MaxPerFrameTime.GameThread < BData->MaxPerFrameTime.GameThread) != bSortDescending;
 				}
 				return false;
 			};
-			auto SortSystemsByMatchingFilteredChildren = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			auto SortSystemsByMatchingFilteredChildren = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::System);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::System);
-				return (A->Children.Num() < B->Children.Num()) != bSortDecending;
+				return (A->Children.Num() < B->Children.Num()) != bSortDescending;
 			};
 
 			TFunction<bool(const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)> SortFunc;
@@ -967,8 +967,8 @@ void FNiagaraOutlinerTreeSystemItem::SortChildren()
 	{
 		if (UNiagaraOutliner* Outliner = Tree->GetDebugger()->GetOutliner())
 		{
-			bool bSortDecending = Outliner->ViewSettings.bSortDescending;
-			auto SortByAvgTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			bool bSortDescending = Outliner->ViewSettings.bSortDescending;
+			auto SortByAvgTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::Component);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::Component);
@@ -976,11 +976,11 @@ void FNiagaraOutlinerTreeSystemItem::SortChildren()
 				const FNiagaraOutlinerSystemInstanceData* BData = (const FNiagaraOutlinerSystemInstanceData*)B->GetData();
 				if (AData && BData)
 				{
-					return (AData->AverageTime.GameThread < BData->AverageTime.GameThread) != bSortDecending;
+					return (AData->AverageTime.GameThread < BData->AverageTime.GameThread) != bSortDescending;
 				}
 				return false;
 			};
-			auto SortByMaxTime = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			auto SortByMaxTime = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::Component);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::Component);
@@ -988,15 +988,15 @@ void FNiagaraOutlinerTreeSystemItem::SortChildren()
 				const FNiagaraOutlinerSystemInstanceData* BData = (const FNiagaraOutlinerSystemInstanceData*)B->GetData();
 				if (AData && BData)
 				{
-					return (AData->MaxTime.GameThread < BData->MaxTime.GameThread) != bSortDecending;
+					return (AData->MaxTime.GameThread < BData->MaxTime.GameThread) != bSortDescending;
 				}
 				return false;
 			};
-			auto SortByMatching = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			auto SortByMatching = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::Component);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::Component);
-				return (A->Children.Num() < B->Children.Num()) != bSortDecending;
+				return (A->Children.Num() < B->Children.Num()) != bSortDescending;
 			};
 
 			TFunction<bool(const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)> SortFunc;
@@ -1150,13 +1150,13 @@ void FNiagaraOutlinerTreeComponentItem::SortChildren()
 	{
 		if (UNiagaraOutliner* Outliner = Tree->GetDebugger()->GetOutliner())
 		{
-			bool bSortDecending = Outliner->ViewSettings.bSortDescending;
+			bool bSortDescending = Outliner->ViewSettings.bSortDescending;
 
-			auto SortByMatching = [bSortDecending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
+			auto SortByMatching = [bSortDescending](const TSharedRef<FNiagaraOutlinerTreeItem>& A, const TSharedRef<FNiagaraOutlinerTreeItem>& B)
 			{
 				check(A->GetType() == ENiagaraOutlinerTreeItemType::Emitter);
 				check(B->GetType() == ENiagaraOutlinerTreeItemType::Emitter);
-				return (A->Children.Num() < B->Children.Num()) != bSortDecending;
+				return (A->Children.Num() < B->Children.Num()) != bSortDescending;
 			};
 
 			//For now, always sort emitters by matching but we should gather per emitter perf stats in future too.
@@ -1314,7 +1314,7 @@ TSharedRef<SWidget> FNiagaraOutlinerTreeComponentItem::GetHeaderWidget()
 			.Padding(FMargin(HeaderPadding, 0.0f, HeaderPadding, 0.0f))
 			[
 				SNew(SButton)
-				.OnClicked(this, &FNiagaraOutlinerTreeComponentItem::CaputreSimCache)
+				.OnClicked(this, &FNiagaraOutlinerTreeComponentItem::CaptureSimCache)
 				.ToolTipText(LOCTEXT("NiagaraOutlineCaptureSimCacheTooltip", "Capture a new Sim Cache for this component."))
 				.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 				//.ForegroundColor(FLinearColor::White)
@@ -1389,7 +1389,7 @@ FReply FNiagaraOutlinerTreeComponentItem::OpenSimCache()
 	return FReply::Handled();
 }
 
-FReply FNiagaraOutlinerTreeComponentItem::CaputreSimCache()
+FReply FNiagaraOutlinerTreeComponentItem::CaptureSimCache()
 {
 	if (FNiagaraOutlinerSystemInstanceData* Data = (FNiagaraOutlinerSystemInstanceData*)GetData())
 	{

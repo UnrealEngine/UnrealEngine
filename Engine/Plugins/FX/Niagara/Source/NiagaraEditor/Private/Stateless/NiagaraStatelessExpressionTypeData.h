@@ -19,7 +19,7 @@ struct FNiagaraStatelessExpressionTypeData
 	TArray<TWeakObjectPtr<UScriptStruct>>	OperationExpressions;
 
 	bool IsValid() const;
-	bool ContainsExpression(const FInstancedStruct* Expresssion) const;
+	bool ContainsExpression(const FInstancedStruct* Expression) const;
 
 	bool IsBindingExpression(const FInstancedStruct* Expression) const;
 	bool IsValueExpression(const FInstancedStruct* Expression) const;

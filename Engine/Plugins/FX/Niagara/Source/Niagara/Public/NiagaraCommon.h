@@ -1053,7 +1053,7 @@ none, as the compile that follows it is what the effect is rebuilt against. Copi
 DECLARE_DELEGATE(FNiagaraOnDestroyInstanceRequest);
 
 /**
-Helper for reseting/reinitializing Niagara systems currently active when they are being edited.
+Helper for resetting/reinitializing Niagara systems currently active when they are being edited.
 Can be used inside a scope with Systems being reinitialized on destruction or you can store the context and use CommitUpdate() to trigger reinitialization.
 For example, this can be split between PreEditChange and PostEditChange to ensure problematic data is not modified during execution of a system.
 This can be made a UPROPERTY() to ensure safey in cases where a GC could be possible between Add() and CommitUpdate().
@@ -1222,7 +1222,7 @@ namespace ENiagaraScriptUsageMask
 	};
 }
 
-/** Misc usage flag for script to transmit informations. Limited to 16 bits, see MiscUsageBitMaskType. */
+/** Misc usage flag for script to transmit information. Limited to 16 bits, see MiscUsageBitMaskType. */
 enum class ENiagaraScriptMiscUsageMask : uint16
 {
 	/** This Niagara script is sampling partial depth scene texture. So it should be rendered in the secondary depth pass. */
@@ -1484,7 +1484,7 @@ protected:
 	UPROPERTY()
 	TEnumAsByte<ENiagaraBindingSource> BindingSourceMode;
 	
-	/** Determine if this varible is accessible by the associated emitter passed into CacheValues.*/
+	/** Determine if this variable is accessible by the associated emitter passed into CacheValues.*/
 	UPROPERTY()
 	uint8 bBindingExistsOnSource : 1; 
 

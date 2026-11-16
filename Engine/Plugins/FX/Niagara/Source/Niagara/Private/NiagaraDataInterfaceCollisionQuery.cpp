@@ -62,7 +62,7 @@ struct FNiagaraCollisionDIFunctionVersion
 	};
 };
 
-struct FNiagaraDataIntefaceProxyCollisionQuery : public FNiagaraDataInterfaceProxy
+struct FNiagaraDataInterfaceProxyCollisionQuery : public FNiagaraDataInterfaceProxy
 {
 	// There's nothing in this proxy. It just reads from scene textures.
 
@@ -76,7 +76,7 @@ UNiagaraDataInterfaceCollisionQuery::UNiagaraDataInterfaceCollisionQuery(FObject
 	: Super(ObjectInitializer)
 {
 	TraceChannelEnum = StaticEnum<ECollisionChannel>();
-	Proxy.Reset(new FNiagaraDataIntefaceProxyCollisionQuery());
+	Proxy.Reset(new FNiagaraDataInterfaceProxyCollisionQuery());
 }
 
 bool UNiagaraDataInterfaceCollisionQuery::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* InSystemInstance)
@@ -162,7 +162,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetAssetTagsForContext(const UObject* 
 		}
 	}
 
-	// Check if any CPU script uses Collsion query CPU functions
+	// Check if any CPU script uses Collision query CPU functions
 	//TODO: This is the same as in the skel mesh DI for GetFeedback, it doesn't guarantee that the DI used by these functions are THIS DI.
 	// Has a possibility of false positives
 	bool bHaCPUQueriesWarning = [this, &Scripts]()
@@ -353,7 +353,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetFunctionsInternal(TArray<FNiagaraFu
 		ReadRayTrace.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("PreviousFrameQueryID")), LOCTEXT("ReadAsync_PreviousFrameQueryIDDescription", "The index of the results being retrieved"));
 		ReadRayTrace.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("CollisionValid")), LOCTEXT("ReadAsync_CollisionValidDescription", "Returns true if a Hit was encountered"));
 		ReadRayTrace.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("CollisionDistance")), LOCTEXT("ReadAsync_CollisionDistanceDescription", "The distance in world space from the ray starting point to the intersection"));
-		ReadRayTrace.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("CollisionPosWorld")), LOCTEXT("ReadAsync_CollisionPosWorldDescription", "The point in world space where the intersection occured"));
+		ReadRayTrace.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("CollisionPosWorld")), LOCTEXT("ReadAsync_CollisionPosWorldDescription", "The point in world space where the intersection occurred"));
 		ReadRayTrace.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("CollisionNormal")), LOCTEXT("ReadAsync_CollisionNormalDescription", "The surface normal of the world geometry at the point of intersection"));
 	}
 	// DEPRECATE_END

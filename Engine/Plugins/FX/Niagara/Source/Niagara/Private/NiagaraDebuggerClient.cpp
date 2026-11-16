@@ -105,7 +105,7 @@ namespace NiagaraDebuggerClientLocal
 			FNiagaraOutlinerEmitterInstanceData& EmitterData = InstData.Emitters.AddDefaulted_GetRef();
 			const FNiagaraEmitterHandle& EmitterHandle = EmitterInst->GetEmitterHandle();
 
-			//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matchin the actul running data on the device.
+			//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matching the actual running data on the device.
 			//We need to build a shared representation of the asset data from the client that we then reference from this per instance data.
 			EmitterData.EmitterName = EmitterHandle.GetUniqueInstanceName();
 			EmitterData.SimTarget = EmitterInst->GetSimTarget();

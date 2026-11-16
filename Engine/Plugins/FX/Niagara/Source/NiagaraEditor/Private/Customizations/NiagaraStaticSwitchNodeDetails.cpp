@@ -35,7 +35,7 @@ FNiagaraStaticSwitchNodeDetails::FNiagaraStaticSwitchNodeDetails()
 	DropdownOptions.Add(MakeShareable(new SwitchDropdownOption("Integer Constant")));
 	DropdownOptions.Add(MakeShareable(new SwitchDropdownOption("Enum Constant")));
 
-	// Note: Due to static variables Enums can exist in the type registery as both dynamic & static variables so we need to deduplicate them
+	// Note: Due to static variables Enums can exist in the type registry as both dynamic & static variables so we need to deduplicate them
 	TSet<UEnum*> FoundEnums;
 	TArray<FNiagaraTypeDefinition> ParameterTypes;
 	FNiagaraEditorUtilities::GetAllowedParameterTypes(ParameterTypes);
@@ -109,7 +109,7 @@ void FNiagaraStaticSwitchNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 				.Text(this, &FNiagaraStaticSwitchNodeDetails::GetParameterNameText)
 				.IsEnabled(this, &FNiagaraStaticSwitchNodeDetails::GetDefaultOptionEnabled)
 				.ToolTipText(LOCTEXT("NiagaraSwitchNodeNameTooltip", "This is the name of the parameter that is exposed to the user calling this function graph."))
-				.OnTextCommitted(this, &FNiagaraStaticSwitchNodeDetails::OnParameterNameCommited)
+				.OnTextCommitted(this, &FNiagaraStaticSwitchNodeDetails::OnParameterNameCommitted)
 				.OnVerifyTextChanged(this, &FNiagaraStaticSwitchNodeDetails::OnVerifyParameterNameChanged)
 				.SelectAllTextWhenFocused(true)
 				.RevertTextOnEscape(true)
@@ -620,7 +620,7 @@ FText FNiagaraStaticSwitchNodeDetails::GetParameterNameText() const
 	return Node.IsValid() ? FText::FromName(Node->InputParameterName) : FText();
 }
 
-void FNiagaraStaticSwitchNodeDetails::OnParameterNameCommited(const FText& InText, ETextCommit::Type InCommitType)
+void FNiagaraStaticSwitchNodeDetails::OnParameterNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
 	if (Node.IsValid())
 	{

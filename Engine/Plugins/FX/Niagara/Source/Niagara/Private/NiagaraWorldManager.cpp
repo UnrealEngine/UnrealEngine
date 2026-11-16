@@ -56,7 +56,7 @@ namespace NiagaraRollbackCVars
 	static FAutoConsoleVariableRef CVarRollback_AggressiveProxylessCulling(
 		TEXT("fx.Niagara.Rollback.AggressiveProxylessCulling"),
 		GAggressiveProxylessCulling,
-		TEXT("When true components without proxies will be more aggresively culled."),
+		TEXT("When true components without proxies will be more aggressively culled."),
 		ECVF_Default
 	);
 
@@ -412,7 +412,7 @@ namespace NiagaraWorldManagerInternal
 		GTickParameterCollectionsOncePerFrame,
 		TEXT("When true parameter collection updates will occur once per frame in the first tick group.\n")
 		TEXT("When false updates will occur every tick group.\n")
-		TEXT("Updating constantly can cost performance but can fix issues with NPC values updated then used from a system in a later tick group, this would be a frame out without updateing each tick group."),
+		TEXT("Updating constantly can cost performance but can fix issues with NPC values updated then used from a system in a later tick group, this would be a frame out without updating each tick group."),
 		ECVF_Default | ECVF_Scalability
 	);
 }
@@ -2013,7 +2013,7 @@ void FNiagaraWorldManager::ExecuteSimulations(ENiagaraWorldManagerTickPass TickP
 		//Any systems needing their async work to complete must have this Tick function finish inside this TG so that we can properly complete our async work before the TG finishes.
 		if ( bCanOverlapTickGroups )
 		{
-			//Set here but this wont take effect until next tick.
+			//Set here but this won't take effect until next tick.
 			TickFunctions[ActualTickGroup][int(TickPass)].EndTickGroup = TG_LastDemotable;
 		}
 		else
@@ -2031,7 +2031,7 @@ void FNiagaraWorldManager::ExecutePostTickWork(ETickingGroup TickGroup, float De
 	//We update scalability managers here so that any new systems can be culled or setup with other scalability based parameters correctly for their spawn.
 	UpdateScalabilityManagers(DeltaSeconds, true);
 
-	// Loop over all simulations that have been marked for post actor (i.e. ones whos TG is changing or have pending spawn systems)
+	// Loop over all simulations that have been marked for post actor (i.e. ones whose TG is changing or have pending spawn systems)
 	if (GNiagaraSpawnPerTickGroup && (SimulationsWithPostActorWork.Num() > 0))
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NiagaraSpawnPerTickGroup_GT);
@@ -2871,7 +2871,7 @@ void FNiagaraWorldManager::DumpScalabilityState()
 
 FAutoConsoleCommandWithWorld GDumpNiagaraScalabilityData(
 	TEXT("fx.DumpNiagaraScalabilityState"),
-	TEXT("Dumps state information for all Niagara Scalability Mangers."),
+	TEXT("Dumps state information for all Niagara Scalability Managers."),
 	FConsoleCommandWithWorldDelegate::CreateStatic(
 		[](UWorld* World)
 {

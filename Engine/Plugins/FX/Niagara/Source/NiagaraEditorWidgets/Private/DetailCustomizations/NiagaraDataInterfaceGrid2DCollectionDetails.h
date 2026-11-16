@@ -29,8 +29,8 @@ private:
 	void OnDataChanged();
 	void GeneratePreviewAttributes(TArray<TSharedPtr<FName>>& SourceArray);
 
-	EVisibility IsOverideFormatVisibile() const;
-	EVisibility IsOverideFormatInvisibile() const;
+	EVisibility IsOverrideFormatVisible() const;
+	EVisibility IsOverrideFormatInvisible() const;
 	FText GetDefaultFormatText() const;
 
 private:

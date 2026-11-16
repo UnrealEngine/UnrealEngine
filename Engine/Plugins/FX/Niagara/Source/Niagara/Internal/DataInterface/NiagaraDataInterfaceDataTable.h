@@ -59,7 +59,7 @@ public:
 #endif
 
 private:
-	/** Default DataTable to use can be overriden using the parameter binding. */
+	/** Default DataTable to use can be overridden using the parameter binding. */
 	UPROPERTY(EditAnywhere, Category = "DataTable")
 	TObjectPtr<UDataTable> DataTable;
 

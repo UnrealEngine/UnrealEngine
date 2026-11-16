@@ -16,15 +16,15 @@ struct FNiagaraPooledRWBuffer
 		InitializeInternal(GraphBuilder, ResourceName, InPixelFormat, BufferDesc);
 	}
 	template<typename TResourceName>
-	void Initialize(FRDGBuilder& GraphBuilder, const TResourceName& ResourceName, EPixelFormat InPixelFormat, const uint32 BytesPerElemenet, const uint32 NumElements, EBufferUsageFlags UsageFlags = EBufferUsageFlags::None)
+	void Initialize(FRDGBuilder& GraphBuilder, const TResourceName& ResourceName, EPixelFormat InPixelFormat, const uint32 BytesPerElement, const uint32 NumElements, EBufferUsageFlags UsageFlags = EBufferUsageFlags::None)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<TResourceName, TIsCharEncodingCompatibleWithTCHAR>::Value, "Resource name must be a character array.");
-		InitializeInternal(GraphBuilder, ResourceName, InPixelFormat, BytesPerElemenet, NumElements, UsageFlags);
+		InitializeInternal(GraphBuilder, ResourceName, InPixelFormat, BytesPerElement, NumElements, UsageFlags);
 	}
 
 private:
 	NIAGARA_API void InitializeInternal(FRDGBuilder& GraphBuilder, const TCHAR* ResourceName, EPixelFormat PixelFormat, const FRDGBufferDesc& BufferDesc);
-	NIAGARA_API void InitializeInternal(FRDGBuilder& GraphBuilder, const TCHAR* ResourceName, EPixelFormat PixelFormat, const uint32 BytesPerElemenet, const uint32 NumElements, EBufferUsageFlags UsageFlags = EBufferUsageFlags::None);
+	NIAGARA_API void InitializeInternal(FRDGBuilder& GraphBuilder, const TCHAR* ResourceName, EPixelFormat PixelFormat, const uint32 BytesPerElement, const uint32 NumElements, EBufferUsageFlags UsageFlags = EBufferUsageFlags::None);
 public:
 	NIAGARA_API void Release();
 

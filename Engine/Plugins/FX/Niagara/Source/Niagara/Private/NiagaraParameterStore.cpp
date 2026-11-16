@@ -427,7 +427,7 @@ bool FNiagaraParameterStoreBinding::VerifyBinding(const FNiagaraParameterStore* 
 
 		if (SrcOffset == INDEX_NONE)
 		{
-			continue;//Parameter is not present in SrcStore so shouldn't/cant be bound.
+			continue;//Parameter is not present in SrcStore so shouldn't/can't be bound.
 		}
 
 		if (Parameter.IsDataInterface())
@@ -670,7 +670,7 @@ void FNiagaraParameterStore::CheckForNaNs()const
 
 		if (bContainsNans)
 		{
-			ensureAlwaysMsgf(false, TEXT("Niagara Parameter Store containts Nans!\n"));
+			ensureAlwaysMsgf(false, TEXT("Niagara Parameter Store contains Nans!\n"));
 			DumpParameters(false);
 		}
 	}
@@ -876,7 +876,7 @@ bool FNiagaraParameterStore::AddParameter(const FNiagaraVariable& Param, bool bI
 		// we allocate a bit more than necessary to prevent access violations due to wrong access. Note that the script execution store actually uses the correct size for the allocated data.
 		int32 ParamSize = ParamType.GetSize(); 
 		//int32 ParamAlignment = Param.GetAlignment();
-		//int32 Offset = AlignArbitrary(ParameterData.Num(), ParamAlignment);//TODO: We need to handle alignment better here. Need to both satisfy CPU and GPU alignment concerns. VM doesn't care but the VM complier needs to be aware. Probably best to have everything adhere to GPU alignment rules.
+		//int32 Offset = AlignArbitrary(ParameterData.Num(), ParamAlignment);//TODO: We need to handle alignment better here. Need to both satisfy CPU and GPU alignment concerns. VM doesn't care but the VM compiler needs to be aware. Probably best to have everything adhere to GPU alignment rules.
 		Offset = ParameterData.Num();
 				
 		//Temporary to init param data from FNiagaraVariable storage. This will be removed when we change the UNiagaraScript to use a parameter store too.

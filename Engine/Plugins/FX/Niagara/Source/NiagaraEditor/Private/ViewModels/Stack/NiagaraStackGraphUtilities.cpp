@@ -3918,7 +3918,7 @@ void FNiagaraStackGraphUtilities::AddNewVariableToParameterMapNode(UNiagaraNodeP
 
 void FNiagaraStackGraphUtilities::SynchronizeVariableToLibraryAndApplyToGraph(UNiagaraScriptVariable* ScriptVarToSync)
 {
-	// Get all requisite utilties/objects first.
+	// Get all requisite utilities/objects first.
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
 	UNiagaraGraph* Graph = Cast<UNiagaraGraph>(ScriptVarToSync->GetOuter());
 	FNiagaraEditorModule& EditorModule = FNiagaraEditorModule::Get();

@@ -406,9 +406,9 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 			ContinuousTransactionIndex = GEditor->BeginTransaction(TransactionText);
 		}
 
-		const bool bIsContinousTransaction = ContinuousTransactionIndex.IsSet();
+		const bool bIsContinuousTransaction = ContinuousTransactionIndex.IsSet();
 
-		FScopedTransaction Transaction(TransactionText, !bIsContinousTransaction);
+		FScopedTransaction Transaction(TransactionText, !bIsContinuousTransaction);
 
 		TArray<UObject*> OuterObjects;
 		ValuePropertyHandle->GetOuterObjects(OuterObjects);
@@ -421,7 +421,7 @@ struct FNiagaraMaterialParameterValueHelper : public TSharedFromThis<FNiagaraMat
 
 		SetPropertyValue(InColorValue);
 
-		ValuePropertyHandle->NotifyPostChange(bIsContinousTransaction ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
+		ValuePropertyHandle->NotifyPostChange(bIsContinuousTransaction ? EPropertyChangeType::Interactive : EPropertyChangeType::ValueSet);
 	}
 
 	void BeginContinuousTransaction()
@@ -1712,7 +1712,7 @@ void FNiagaraVariableMetaDataCustomization::CustomizeChildren(TSharedRef<IProper
 	{
 		/** The customized flag is used for hiding properties.
 		 *  The script variable's customization which contains meta data is hiding these properties already,
-		 *  but the meta data customization would stomp these by readding them. Hence, we skip them here if they were marked as customized.
+		 *  but the meta data customization would stomp these by re-adding them. Hence, we skip them here if they were marked as customized.
 		*/
 		if(ChildPropertyHandle->IsCustomized())
 		{

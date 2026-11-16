@@ -70,7 +70,7 @@ static int GNiagaraForceLastTickGroup = 0;
 static FAutoConsoleVariableRef CVarNiagaraForceLastTickGroup(
 	TEXT("fx.Niagara.ForceLastTickGroup"),
 	GNiagaraForceLastTickGroup,
-	TEXT("Force Niagara ticks to be in the last tick group, this mirrors old behavour and can be useful to test for async overlapping issues."),
+	TEXT("Force Niagara ticks to be in the last tick group, this mirrors old behavior and can be useful to test for async overlapping issues."),
 	ECVF_Default
 );
 
@@ -3028,7 +3028,7 @@ void FNiagaraSystemInstance::FinalizeTick_GameThread(bool bEnqueueGPUTickIfNeede
 	FinalizeRef.ConditionalClear();
 
 	//Temporarily force FX to update their own LODDistance on frames where it is not provided by the scalability manager.
-	//TODO: Lots of FX wont need an accurate per frame value so implement a good way for FX to opt into this. FORT-248457
+	//TODO: Lots of FX won't need an accurate per frame value so implement a good way for FX to opt into this. FORT-248457
 	//Don't reset if the LODDistance is overridden.
 	if(!bLODDistanceIsOverridden)
 	{

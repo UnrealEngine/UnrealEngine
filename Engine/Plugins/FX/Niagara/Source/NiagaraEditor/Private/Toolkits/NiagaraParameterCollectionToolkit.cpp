@@ -49,10 +49,10 @@ namespace NiagaraParameterCollectionToolkitPrivate
 		// Begin: IDetailCustomization
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
 		{
-			static const FName NAME_ParameterColection("Parameter Collection");
+			static const FName NAME_ParameterCollection("Parameter Collection");
 			static const FName NAME_Namespace("Namespace");
 
-			IDetailCategoryBuilder& DetailCategory = DetailBuilder.EditCategory(NAME_ParameterColection);
+			IDetailCategoryBuilder& DetailCategory = DetailBuilder.EditCategory(NAME_ParameterCollection);
 
 			TArray<TSharedRef<IPropertyHandle>> CategoryProperties;
 			DetailCategory.GetDefaultProperties(CategoryProperties);

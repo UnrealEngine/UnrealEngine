@@ -127,7 +127,7 @@ void FNiagaraPrecompileData::GatherPreCompiledVariables(const FString& InNamespa
 	}
 }
 
-static bool DoesCustomHlslIncludeDirectParticleAcccess(const FNiagaraCompilationNode* Node)
+static bool DoesCustomHlslIncludeDirectParticleAccess(const FNiagaraCompilationNode* Node)
 {
 	static const FString UseParticleReadTokens[] =
 	{
@@ -251,7 +251,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 			CompilationTask.GetAvailableCollections(Builder.AvailableCollections->EditCollections());
 			Builder.OnNodeVisitedDelegate.AddLambda([&bPartialParticleUpdateSimStageSupport](const FNiagaraCompilationNode* CompilationNode) -> void
 			{
-				if (bPartialParticleUpdateSimStageSupport && DoesCustomHlslIncludeDirectParticleAcccess(CompilationNode))
+				if (bPartialParticleUpdateSimStageSupport && DoesCustomHlslIncludeDirectParticleAccess(CompilationNode))
 				{
 					bPartialParticleUpdateSimStageSupport = false;
 				}

@@ -177,7 +177,7 @@ namespace FNiagaraComponentSettings
 	static FAutoConsoleVariableRef CVarNiagaraGpuDenyList(
 		TEXT("fx.Niagara.SetGpuDenyList"),
 		GpuDenyListString,
-		TEXT("Set Gpu deny list to use, more targetted than to allow comparing OS,OSVersion,CPU,GPU.\n")
+		TEXT("Set Gpu deny list to use, more targeted than to allow comparing OS,OSVersion,CPU,GPU.\n")
 		TEXT("Format is OSLabel,OSVersion,CPU,GPU| blank entries are assumed to auto pass matching.\n")
 		TEXT("For example, =\",,MyCpu,MyGpu+MyOS,,,\" would match MyCpu & MyGpu or MyOS."),
 		FConsoleVariableDelegate::CreateStatic(RequestUpdateSettings),

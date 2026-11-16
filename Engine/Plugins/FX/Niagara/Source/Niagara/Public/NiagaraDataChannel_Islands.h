@@ -18,7 +18,7 @@ enum class ENiagraDataChannel_IslandMode : uint8
 };
 
 /**
-Data channel that will sub-divide the world into discreet islands based on distance.
+Data channel that will sub-divide the world into discrete islands based on distance.
 New islands will be created as needed and existing islands discarded when no longer used.
 Each Island can spawn one or more handler systems that will be in charge of reading and/or writing data for each channel.
 The location and bounds of these handler systems will be modified to cover the whole island.
@@ -106,7 +106,7 @@ struct FNDCIslandDebugDrawSettings
 };
 
 /**
-Data channel that will automatically sub-divide the world into discreet "islands" based on location.
+Data channel that will automatically sub-divide the world into discrete "islands" based on location.
 */
 UCLASS(MinimalAPI)
 class UNiagaraDataChannel_Islands : public UNiagaraDataChannel

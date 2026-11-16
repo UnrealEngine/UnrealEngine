@@ -122,7 +122,7 @@ public:
 	/** Initializes this node as a make node based on an output type. */
 	void InitAsMake(FNiagaraTypeDefinition Type);
 
-	/** Initializes this node as a break node based on an input tye. */
+	/** Initializes this node as a break node based on an input type. */
 	void InitAsBreak(FNiagaraTypeDefinition Type);
 
 	/** Init as an automatic conversion between two types.*/

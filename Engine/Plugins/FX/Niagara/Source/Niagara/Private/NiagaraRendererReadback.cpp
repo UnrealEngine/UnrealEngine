@@ -416,7 +416,7 @@ namespace NiagaraRendererReadback
 		#if 1
 			ReadbackRequests.Empty();
 		#else
-			// For debugging forces contant readback once requested
+			// For debugging forces constant readback once requested
 			TArray<FRendererReadbackRequestPtr> TempRequests;
 			Swap(TempRequests, ReadbackRequests);
 

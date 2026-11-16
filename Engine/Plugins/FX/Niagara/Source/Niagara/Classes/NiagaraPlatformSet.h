@@ -223,7 +223,7 @@ struct FNiagaraPlatformSetCVarCondition
 	bool Value = true;
 
 	/** If the value of the CVar is less than this minimum then the PlatformSet will not be enabled. */
-	UPROPERTY(EditAnywhere, Category = "CVar", meta = (EditCondition="bUseMinInt", DisplayName = "Minumum Int For Enabled"))
+	UPROPERTY(EditAnywhere, Category = "CVar", meta = (EditCondition="bUseMinInt", DisplayName = "Minimum Int For Enabled"))
 	int32 MinInt = 1;
 
 	/** If the value of the CVar is greater than this maximum then the PlatformSet will not be enabled. */
@@ -231,7 +231,7 @@ struct FNiagaraPlatformSetCVarCondition
 	int32 MaxInt = 1;
 
 	/** If the value of the CVar is less than this minimum then the PlatformSet will not be enabled. */
-	UPROPERTY(EditAnywhere, Category = "CVar", meta = (EditCondition = "bUseMinFloat", DisplayName = "Minumum Float For Enabled"))
+	UPROPERTY(EditAnywhere, Category = "CVar", meta = (EditCondition = "bUseMinFloat", DisplayName = "Minimum Float For Enabled"))
 	float MinFloat = 1.0f;
 
 	/** If the value of the CVar is greater than this maximum then the PlatformSet will not be enabled. */
@@ -360,7 +360,7 @@ public:
 	/**Will force all platform sets to regenerate their cached data next time they are used.*/
 	static NIAGARA_API void InvalidateCachedData();
 
-	/** Returns the currenlty(or default) active quality mask for a profile. */
+	/** Returns the currently(or default) active quality mask for a profile. */
 	static NIAGARA_API int32 GetActiveQualityMaskForDeviceProfile(const UDeviceProfile* Profile);
 
 	/** Returns the mask of all available quality levels for a device profile. */

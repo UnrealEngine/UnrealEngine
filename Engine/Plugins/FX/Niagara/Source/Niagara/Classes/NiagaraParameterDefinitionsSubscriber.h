@@ -50,7 +50,7 @@ public:
 
 	// Post load definitions
 	// If not every parameter definitions asset is loaded yet, the DeferredSync will be called in the editor once they are, with the first argument being resolved Owner
-	// The callback is expected to return all of the subsribers that WeakOwner contains
+	// The callback is expected to return all of the subscribers that WeakOwner contains
 	NIAGARA_API void PostLoadDefinitionsSubscriptions(TWeakObjectPtr<UObject> WeakOwner, FDeferredSyncFunction DeferredSync);
 
 	/** Called by the Niagara editor module once every parameter definitions asset is loaded and kept alive. Runs the name-match syncs that waited for it. */

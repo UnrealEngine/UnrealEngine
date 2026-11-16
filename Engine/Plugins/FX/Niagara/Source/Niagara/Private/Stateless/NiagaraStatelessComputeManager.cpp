@@ -303,7 +303,7 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 			CacheData->DataBuffer = new FNiagaraDataBuffer(&CacheData->DataSet);
 		}
 
-		// Note: We can not free the data when in paralell GDME mode as multiple lock / unlock operations could result in the wrong one providing the final data
+		// Note: We can not free the data when in parallel GDME mode as multiple lock / unlock operations could result in the wrong one providing the final data
 		// The plus side to adding back into the cache data is that multiple calls to get the same emitter's data will resolve to no active particles.
 		UsedData.Emplace(EmitterKey, CacheData);
 
@@ -352,14 +352,14 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 				CacheData->DataBuffer->SetGPUInstanceCountBufferOffset(CountOffset);
 				bDidGenerateData = true;
 			}
-			// If we failed to alocate a count we will need to go through the CPU path (if available)
+			// If we failed to allocate a count we will need to go through the CPU path (if available)
 			// This should never happen as we reserve a count up front via the compute proxy
 			// If it does occur this means some other system has used a count slot but not reserved one
 			else
 			{
 				if (FNiagaraUtilities::LogVerboseWarnings())
 				{
-					ensureMsgf(false, TEXT("Count reserved for stateless was not available, attemping to generate on the CPU."));
+					ensureMsgf(false, TEXT("Count reserved for stateless was not available, attempting to generate on the CPU."));
 				}
 
 				const bool bAllowCPUExec = EnumHasAnyFlags(EmitterInstance->EmitterData->FeatureMask, ENiagaraStatelessFeatureMask::ExecuteCPU);

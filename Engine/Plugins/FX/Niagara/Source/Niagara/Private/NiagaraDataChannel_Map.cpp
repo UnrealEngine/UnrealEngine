@@ -244,7 +244,7 @@ FNDCMapEntry& UNiagaraDataChannelHandler_MapBase::FindOrAddEntry(FNDCAccessConte
 			ActiveEntries.Add(Key) = NewEntryIdx;
 
 			//Init the new entry.
-			//Cache off the currently initializing entry so we can retreive it easily should the entry spawn any systems that re-enter FindData() and need to quickly find their spawning NDC data.
+			//Cache off the currently initializing entry so we can retrieve it easily should the entry spawn any systems that re-enter FindData() and need to quickly find their spawning NDC data.
 			CurrentlyInitializingEntry = RetEntry;
 
 			RetEntry->Get().Init(AccessContext, this, Key);

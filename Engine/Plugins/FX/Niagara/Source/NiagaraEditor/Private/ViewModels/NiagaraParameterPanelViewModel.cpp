@@ -2409,7 +2409,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::AddScriptVariable(const UNiag
 {
 	if (NewScriptVar == nullptr)
 	{
-		ensureMsgf(false, TEXT("Encounted null script variable when adding parameter!"));
+		ensureMsgf(false, TEXT("Encountered null script variable when adding parameter!"));
 		return;
 	}
 

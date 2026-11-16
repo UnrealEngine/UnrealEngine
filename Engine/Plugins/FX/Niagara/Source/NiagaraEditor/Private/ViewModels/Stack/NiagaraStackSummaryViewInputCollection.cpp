@@ -560,18 +560,18 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 	if (NewChildren.Num() == 0)
 	{
 		FText EmptyAssignmentNodeMessageText = LOCTEXT("EmptySummaryNodeMessage", "No Parameters in Emitter Summary.\n\nYou can click on the 'Edit' button in the top right to summon the Summary View Editor. It lets you add categories, modules or individual module inputs as well as renderer properties via drag & drop.");
-		UNiagaraStackItemTextContent* EmtpySummaryMessage = FindCurrentChildOfTypeByPredicate<UNiagaraStackItemTextContent>(CurrentChildren,
+		UNiagaraStackItemTextContent* EmptySummaryMessage = FindCurrentChildOfTypeByPredicate<UNiagaraStackItemTextContent>(CurrentChildren,
 			[&](UNiagaraStackItemTextContent* CurrentStackItemTextContent) { return CurrentStackItemTextContent->GetDisplayName().IdenticalTo(EmptyAssignmentNodeMessageText); });
 		
-		if (EmtpySummaryMessage == nullptr)
+		if (EmptySummaryMessage == nullptr)
 		{
-			EmtpySummaryMessage = NewObject<UNiagaraStackItemTextContent>(this);
-			EmtpySummaryMessage->Initialize(CreateDefaultChildRequiredData(), EmptyAssignmentNodeMessageText, GetStackEditorDataKey());
+			EmptySummaryMessage = NewObject<UNiagaraStackItemTextContent>(this);
+			EmptySummaryMessage->Initialize(CreateDefaultChildRequiredData(), EmptyAssignmentNodeMessageText, GetStackEditorDataKey());
 		}
 		
-		EmtpySummaryMessage->SetIsHidden(!GetShouldShowInStack());
+		EmptySummaryMessage->SetIsHidden(!GetShouldShowInStack());
 		
-		NewChildren.Add(EmtpySummaryMessage);	
+		NewChildren.Add(EmptySummaryMessage);	
 	}
 }
 

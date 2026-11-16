@@ -184,7 +184,7 @@ void UNiagaraStackFunctionInput::Initialize(
 	}
 
 	if (!SourceScript.IsValid())
-		UE_LOGF(LogNiagaraEditor, Warning, "Coudn't find source script in affected scripts.");
+		UE_LOGF(LogNiagaraEditor, Warning, "Couldn't find source script in affected scripts.");
 
 	GraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged);
 
@@ -3082,7 +3082,7 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 		return;
 	}
 	if (ensureMsgf(InputValues.Mode == EValueMode::Dynamic && InputValues.DynamicNode != nullptr && InputValues.DynamicNode->GetClass() == UNiagaraNodeFunctionCall::StaticClass(),
-		TEXT("Can not reassign the dynamic input script when tne input doesn't have a valid dynamic input.")))
+		TEXT("Can not reassign the dynamic input script when the input doesn't have a valid dynamic input.")))
 	{
 		FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ReassignDynamicInputTransaction", "Reassign dynamic input script")));
 

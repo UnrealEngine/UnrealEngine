@@ -20,9 +20,9 @@ void FNiagaraPooledRWBuffer::InitializeInternal(FRDGBuilder& GraphBuilder, const
 #endif
 }
 
-void FNiagaraPooledRWBuffer::InitializeInternal(FRDGBuilder& GraphBuilder, const TCHAR* ResourceName, EPixelFormat InPixelFormat, const uint32 BytesPerElemenet, const uint32 NumElements, EBufferUsageFlags UsageFlags)
+void FNiagaraPooledRWBuffer::InitializeInternal(FRDGBuilder& GraphBuilder, const TCHAR* ResourceName, EPixelFormat InPixelFormat, const uint32 BytesPerElement, const uint32 NumElements, EBufferUsageFlags UsageFlags)
 {
-	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(BytesPerElemenet, NumElements);
+	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(BytesPerElement, NumElements);
 	BufferDesc.Usage |= UsageFlags;
 	InitializeInternal(GraphBuilder, ResourceName, InPixelFormat, BufferDesc);
 }

@@ -348,7 +348,7 @@ namespace UE::Niagara::Wizard::DataChannel
 
 		virtual bool CanGoToNextPage() const override
 		{
-			if (PreviousPage->Data->SpawnMode == ENiagaraDataChanneSpawnModuleMode::DirectSpawn)
+			if (PreviousPage->Data->SpawnMode == ENiagaraDataChannelSpawnModuleMode::DirectSpawn)
 			{
 				return ConditionVariables.Num() > 0;
 			}
@@ -358,7 +358,7 @@ namespace UE::Niagara::Wizard::DataChannel
 
 		virtual FText GetHeaderLabel() const
 		{
-			if (PreviousPage->Data->SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn)
+			if (PreviousPage->Data->SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn)
 			{
 				return LOCTEXT("SpawnConditionalPageHeader", "OPTIONAL:\nSelect which data channel variables should be used as conditions to spawn particles.\nModule inputs will be created for all selected variables.\nParticles will only be spawned if the data channel variables match the module input values.");
 			}
@@ -457,7 +457,7 @@ namespace UE::Niagara::Wizard::DataChannel
 		
 		bool IsRowEnabled(FNiagaraDataChannelVariable Var) const
 		{
-			if (PreviousPage->Data->SpawnMode == ENiagaraDataChanneSpawnModuleMode::DirectSpawn)
+			if (PreviousPage->Data->SpawnMode == ENiagaraDataChannelSpawnModuleMode::DirectSpawn)
 			{
 				return Var.GetType() == FNiagaraTypeDefinition::GetIntDef();
 			}
@@ -466,7 +466,7 @@ namespace UE::Niagara::Wizard::DataChannel
 
 		void OnCheckStateChanged(const ECheckBoxState NewState, FNiagaraDataChannelVariable Var)
 		{
-			if (PreviousPage->Data->SpawnMode == ENiagaraDataChanneSpawnModuleMode::DirectSpawn)
+			if (PreviousPage->Data->SpawnMode == ENiagaraDataChannelSpawnModuleMode::DirectSpawn)
 			{
 				ConditionVariables.Empty();
 			}
@@ -731,20 +731,20 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateWriteNDCModuleWizardModel()
 			UNiagaraNodeParameterMapGet* MapGetNode = Utilities::FindSingleNodeChecked<UNiagaraNodeParameterMapGet>(Graph);
 			UNiagaraNodeParameterMapSet* MapSetNode = Utilities::FindSingleNodeChecked<UNiagaraNodeParameterMapSet>(Graph);
 			UNiagaraNodeInput* InputNode = Utilities::FindSingleNodeChecked<UNiagaraNodeInput>(Graph);
-			ENiagaraDataChanneWriteModuleMode WriteMode = AssetPage->Data->WriteMode;
+			ENiagaraDataChannelWriteModuleMode WriteMode = AssetPage->Data->WriteMode;
 			
 			// Add inputs
 			UEdGraphPin* DIPin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelWrite::StaticClass()), FName("Data Channel"), MapGetNode);
 			UEdGraphPin* ExecWritePin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition::GetBoolDef(), FName("Execute Write"), MapGetNode);
 			Utilities::SetDefaultValue(Graph, ExecWritePin->PinName, FNiagaraTypeDefinition::GetBoolDef(), true);
 			UEdGraphPin* IndexPin = nullptr;
-			if (WriteMode == ENiagaraDataChanneWriteModuleMode::WriteToExistingElement)
+			if (WriteMode == ENiagaraDataChannelWriteModuleMode::WriteToExistingElement)
 			{
 				IndexPin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition::GetIntDef(), FName("Write Index"), MapGetNode);
 			}
 
 			// Call write function
-			FName FunctionName = WriteMode == ENiagaraDataChanneWriteModuleMode::AppendNewElement ? FName("Append") : FName("Write");
+			FName FunctionName = WriteMode == ENiagaraDataChannelWriteModuleMode::AppendNewElement ? FName("Append") : FName("Write");
 			if (UNiagaraNodeFunctionCall* WriteFunction = Utilities::CreateDataInterfaceFunctionNode(UNiagaraDataInterfaceDataChannelWrite::StaticClass(), FunctionName, Graph))
 			{
 				// connect default function pins
@@ -968,8 +968,8 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 				UNiagaraNodeOutput* OutputNode = Utilities::FindSingleNodeChecked<UNiagaraNodeOutput>(Graph);
 
 				// Call spawn function
-				ENiagaraDataChanneSpawnModuleMode SpawnMode = AssetPage->Data->SpawnMode;
-				if (UNiagaraNodeFunctionCall* SpawnFunction = Utilities::CreateDataInterfaceFunctionNode(UNiagaraDataInterfaceDataChannelRead::StaticClass(), FName(SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn ? "SpawnConditional" : "SpawnDirect"), Graph))
+				ENiagaraDataChannelSpawnModuleMode SpawnMode = AssetPage->Data->SpawnMode;
+				if (UNiagaraNodeFunctionCall* SpawnFunction = Utilities::CreateDataInterfaceFunctionNode(UNiagaraDataInterfaceDataChannelRead::StaticClass(), FName(SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn ? "SpawnConditional" : "SpawnDirect"), Graph))
 				{
 					// connect base pins of the function call
 					UEdGraphPin* DIPin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelRead::StaticClass()), FName("Data Channel"), MapGetNode);
@@ -1005,11 +1005,11 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 						GraphSchema->TryCreateConnection(OperatorInput, OperatorPin);
 						Utilities::SetTooltip(Graph, OperatorPin->PinName, SpawnFunction->Signature.InputDescriptions[FNiagaraVariable(FNiagaraTypeDefinition(StaticEnum<ENiagaraConditionalOperator>()), OperatorInput->PinName)]);
 					}
-					if (UEdGraphPin* MinInput = SpawnFunction->FindPin(FName(SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn ? "Min Spawn Count" : "ClampMin"), EGPD_Input))
+					if (UEdGraphPin* MinInput = SpawnFunction->FindPin(FName(SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn ? "Min Spawn Count" : "ClampMin"), EGPD_Input))
 					{
 						UEdGraphPin* SpawnMinPin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition::GetIntDef(), FName("Min Count"), MapGetNode);
 						Utilities::SetTooltip(Graph, SpawnMinPin->PinName, SpawnFunction->Signature.InputDescriptions[FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), MinInput->PinName)]);
-						int32 Default = SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn ? 1 : -1;//Default to -1 for spawn direct as this is a clamp. aka, no clamp by default.
+						int32 Default = SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn ? 1 : -1;//Default to -1 for spawn direct as this is a clamp. aka, no clamp by default.
 						Utilities::SetDefaultValue(Graph, SpawnMinPin->PinName, FNiagaraTypeDefinition::GetIntDef(), Default);
 						if (AssetPage->Data->bModifySpawnCountByScalability)
 						{
@@ -1026,11 +1026,11 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 							GraphSchema->TryCreateConnection(MinInput, SpawnMinPin);
 						}
 					}
-					if (UEdGraphPin* MaxInput = SpawnFunction->FindPin(FName(SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn ? "Max Spawn Count" : "ClampMax"), EGPD_Input))
+					if (UEdGraphPin* MaxInput = SpawnFunction->FindPin(FName(SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn ? "Max Spawn Count" : "ClampMax"), EGPD_Input))
 					{
 						UEdGraphPin* SpawnMaxPin = Utilities::AddReadParameterPin(FNiagaraTypeDefinition::GetIntDef(), FName("Max Count"), MapGetNode);
 						Utilities::SetTooltip(Graph, SpawnMaxPin->PinName, SpawnFunction->Signature.InputDescriptions[FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), MaxInput->PinName)]);
-						int32 Default = SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn ? 1 : -1;//Default to -1 for spawn direct as this is a clamp. aka, no clamp by default.
+						int32 Default = SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn ? 1 : -1;//Default to -1 for spawn direct as this is a clamp. aka, no clamp by default.
 						Utilities::SetDefaultValue(Graph, SpawnMaxPin->PinName, FNiagaraTypeDefinition::GetIntDef(), Default);
 						if (AssetPage->Data->bModifySpawnCountByScalability)
 						{
@@ -1047,7 +1047,7 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 							GraphSchema->TryCreateConnection(MaxInput, SpawnMaxPin);
 						}
 					}
-					if (SpawnMode == ENiagaraDataChanneSpawnModuleMode::DirectSpawn)
+					if (SpawnMode == ENiagaraDataChannelSpawnModuleMode::DirectSpawn)
 					{
 						if (UEdGraphPin* ScaleMinInput = SpawnFunction->FindPin(FName("RandomScaleMin"), EGPD_Input))
 						{
@@ -1085,7 +1085,7 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 						}
 					}
 					
-					if (SpawnMode == ENiagaraDataChanneSpawnModuleMode::ConditionalSpawn)
+					if (SpawnMode == ENiagaraDataChannelSpawnModuleMode::ConditionalSpawn)
 					{
 						for (const FNiagaraDataChannelVariable& Var : Channel->GetVariables())
 						{

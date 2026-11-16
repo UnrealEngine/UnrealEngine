@@ -453,7 +453,7 @@ protected:
 	//Generates the code for the passed chunk.
 	FString GetCode(FNiagaraCodeChunk& Chunk);
 	FString GetCode(int32 ChunkIdx);
-	//Retreives the code for this chunk being used as a source for another chunk
+	//Retrieves the code for this chunk being used as a source for another chunk
 	FString GetCodeAsSource(int32 ChunkIdx);
 
 	// Generate a structure initializer string
@@ -552,7 +552,7 @@ protected:
 	// Map of primary output variable description to whether or not it came from this script's parameter map
 	TMap<FNiagaraVariable, bool> UniqueVarToWriteToParamMap;
 	
-	// Map ofthe primary output variable description to the actual chunk id that wrote to it.
+	// Map of the primary output variable description to the actual chunk id that wrote to it.
 	TMap<FNiagaraVariable, int32> UniqueVarToChunk;
 
 	// Map of the output variable to the found aliased variable, used to discover the default binding, etc
@@ -665,7 +665,7 @@ public:
 	int32 CompileInputPin(const FInputPin* Pin);
 
 	int32 RegisterUObject(const FNiagaraVariable& Variable, UObject* Object, bool bAddParameterMapRead);
-	int32 RegisterUObjectPath(const FNiagaraVariable& Variable, const FSoftObjectPath& ObjectPath, bool bAddParmeterMapRead);
+	int32 RegisterUObjectPath(const FNiagaraVariable& Variable, const FSoftObjectPath& ObjectPath, bool bAddParameterMapRead);
 	int32 RegisterDataInterface(const FNiagaraVariable& Var, const UNiagaraDataInterface* DataInterface, bool bPlaceholder, bool bAddParameterMapRead);
 
 	void Operation(const FOpNode* Operation, TArray<int32>& Inputs, TArray<int32>& Outputs);
@@ -785,7 +785,7 @@ private:
 	// Make sure that the function call names match up on the second traversal.
 	FParamMapHistoryBuilder ActiveHistoryForFunctionCalls;
 
-	// Map of primary ouput variable description to its default value pin
+	// Map of primary output variable description to its default value pin
 	TMap<FNiagaraVariable, const FInputPin*> UniqueVarToDefaultPin;
 
 	TArray<const FPin*> CurrentDefaultPinTraversal;

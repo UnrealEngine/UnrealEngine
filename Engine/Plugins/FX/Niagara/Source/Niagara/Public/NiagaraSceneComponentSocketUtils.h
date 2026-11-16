@@ -411,8 +411,8 @@ protected:
 	void GetSocketTransformsStaticMesh(UStaticMesh* StaticMesh, TArray<FTransform3f>& OutSocketTransforms, TOptional<TConstArrayView<int32>> SocketIndices) const
 	{
 		const bool bIndirect = SocketIndices.IsSet();
-		const int32 NumIndicies = bIndirect ? SocketIndices.GetValue().Num() : SocketNames.Num();
-		for (int iIndex = 0; iIndex < NumIndicies; ++iIndex)
+		const int32 NumIndices = bIndirect ? SocketIndices.GetValue().Num() : SocketNames.Num();
+		for (int iIndex = 0; iIndex < NumIndices; ++iIndex)
 		{
 			const int32 iSocketIndex = bIndirect ? SocketIndices.GetValue()[iIndex] : iIndex;
 			if (!OutSocketTransforms.IsValidIndex(iSocketIndex))

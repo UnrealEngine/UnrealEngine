@@ -36,8 +36,8 @@ public:
 	uint32 AddStaticData(TConstArrayView<FVector4f> StaticData) const;
 	uint32 AddStaticData(TConstArrayView<FLinearColor> StaticData) const;
 
-	NIAGARA_API void* AllocateBuiltData(uint32 Size, uint32 Alingment) const;
-	NIAGARA_API void* AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alingment) const;
+	NIAGARA_API void* AllocateBuiltData(uint32 Size, uint32 Alignment) const;
+	NIAGARA_API void* AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alignment) const;
 
 	template<typename T>
 	T* AllocateBuiltData() const
@@ -257,7 +257,7 @@ private:
 
 	int32							ModuleBuiltDataOffset = 0;
 	int32							ShaderParameterOffset = 0;
-	int32							RandomSeedOffest = 0;
+	int32							RandomSeedOffset = 0;
 
 	struct FTransientObject
 	{

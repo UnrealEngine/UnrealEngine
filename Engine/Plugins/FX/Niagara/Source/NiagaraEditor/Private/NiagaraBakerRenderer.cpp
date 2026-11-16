@@ -399,7 +399,7 @@ FNiagaraBakerFeedbackContext FNiagaraBakerRenderer::RenderBaker()
 	if ( !bHasValidRenderer )
 	{
 		NiagaraSystem->SetBakerGeneratedSettings(nullptr);
-		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as all outputs will not genreate any data."));
+		FeedbackContext.Errors.Emplace(TEXT("Nothing to bake as all outputs will not generate any data."));
 		return FeedbackContext;
 	}
 

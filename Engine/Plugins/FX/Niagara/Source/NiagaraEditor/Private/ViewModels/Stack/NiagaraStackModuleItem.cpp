@@ -1811,7 +1811,7 @@ bool UNiagaraStackModuleItem::TestCanDeleteWithMessage(FText& OutCanDeleteMessag
 	}
 	else
 	{
-		OutCanDeleteMessage = LOCTEXT("CantDeleteToolTip", "This module can not be deleted becaue it is inherited.");
+		OutCanDeleteMessage = LOCTEXT("CantDeleteToolTip", "This module can not be deleted because it is inherited.");
 		return false;
 	}
 }

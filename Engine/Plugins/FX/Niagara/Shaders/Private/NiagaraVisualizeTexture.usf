@@ -21,7 +21,7 @@ SamplerState	TextureSampler;
 
 int4		NumTextureAttributes;		// Number of attributes the texture holds in each dimension
 int			NumAttributesToVisualize;	// Number of valid attributes to visualize, up to 4
-int4		AttributesToVisualize;		// Indicies of each attribute to visualize
+int4		AttributesToVisualize;		// Indices of each attribute to visualize
 uint3		TextureDimensions;			// Dimensions of the texture
 float4		PerChannelScale;
 float4		PerChannelBias;

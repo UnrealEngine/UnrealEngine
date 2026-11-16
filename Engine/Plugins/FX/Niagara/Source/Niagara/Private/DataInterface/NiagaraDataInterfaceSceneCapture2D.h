@@ -31,9 +31,9 @@ enum class ENDISceneCapture2DOffsetMode : uint8
 	Disabled,
 	/** The offset is in the component local space. */
 	RelativeLocal,
-	/** The offset is in world space, i.e. added to the exising value directly. */
+	/** The offset is in world space, i.e. added to the existing value directly. */
 	RelativeWorld,
-	/** The offset is applied directly, i.e. not added to the existing valud */
+	/** The offset is applied directly, i.e. not added to the existing value */
 	AbsoluteWorld,
 };
 

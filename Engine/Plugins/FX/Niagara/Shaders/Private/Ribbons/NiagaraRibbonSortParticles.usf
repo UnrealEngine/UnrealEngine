@@ -85,7 +85,7 @@ void MergeSort(uint3 DispatchThreadId : SV_DispatchThreadID)
 		const FRibbonSortKey Key = GetRibbonSortKey(ParticleID);
 
 		// we find the index of the last particle before this in the other half,
-		// add that index to ours and we have the number of particles preceeding
+		// add that index to ours and we have the number of particles preceding
 		// so we can scatter into the destination
 		// Handle equal values by placing all of those in the primary block before those in the secondary block
 		

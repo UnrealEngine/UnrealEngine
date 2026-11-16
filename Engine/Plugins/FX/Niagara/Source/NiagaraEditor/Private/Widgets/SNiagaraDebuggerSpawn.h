@@ -95,6 +95,6 @@ private:
 	float			DelayBetweenSpawn = 0.0f;
 	float			CurrentTimeBetweenSpawn = 0.0f;
 	FString			SpawnCommandArgs;
-	TArray<FString>	SystemsToSpwan;
+	TArray<FString>	SystemsToSpawn;
 };
 #endif //WITH_NIAGARA_DEBUGGER

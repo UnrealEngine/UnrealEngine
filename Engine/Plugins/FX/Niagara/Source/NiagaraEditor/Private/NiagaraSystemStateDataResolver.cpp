@@ -25,7 +25,7 @@ namespace FNiagaraSystemStateDataResolver
 			{
 				const FName NAME_LoopBehavior("Loop Behavior");
 				const FName NAME_UseLoopDelay("UseLoopDelay");
-				const FName NAME_InactiveReponse("Inactive Response");
+				const FName NAME_InactiveResponse("Inactive Response");
 
 				TArray<UNiagaraNodeStaticSwitch*> StaticSwitches;
 				UNiagaraGraph* NiagaraGraph = SystemStateFunctionCall->GetCalledGraph();
@@ -44,7 +44,7 @@ namespace FNiagaraSystemStateDataResolver
 						return nullptr;
 					};
 
-				WeakInactiveResponseSwitch = FindStaticSwitch(NAME_InactiveReponse);
+				WeakInactiveResponseSwitch = FindStaticSwitch(NAME_InactiveResponse);
 				WeakLoopBehaviorSwitch = FindStaticSwitch(NAME_LoopBehavior);
 				WeakUseLoopDelaySwitch = FindStaticSwitch(NAME_UseLoopDelay);
 			}
@@ -79,7 +79,7 @@ namespace FNiagaraSystemStateDataResolver
 			// Resolving can fail so set to run by default
 			SystemStateData.bRunUpdateScript = true;
 
-			if (!ResolveInactiveReponse(SystemStateData))
+			if (!ResolveInactiveResponse(SystemStateData))
 			{
 				return;
 			}
@@ -99,7 +99,7 @@ namespace FNiagaraSystemStateDataResolver
 		}
 
 	private:
-		bool ResolveInactiveReponse(FNiagaraSystemStateData& SystemStateData) const
+		bool ResolveInactiveResponse(FNiagaraSystemStateData& SystemStateData) const
 		{
 			if (const UNiagaraNodeStaticSwitch* InactiveResponseSwitch = WeakInactiveResponseSwitch.Get())
 			{

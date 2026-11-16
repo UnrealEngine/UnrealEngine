@@ -868,20 +868,20 @@ struct FNiagaraSimCacheHelper
 			);
 		}
 
-		FNiagaraGpuComputeDispatchInterface* DispathInterface = EmitterInstance.GetParentSystemInstance()->GetComputeDispatchInterface();
+		FNiagaraGpuComputeDispatchInterface* DispatchInterface = EmitterInstance.GetParentSystemInstance()->GetComputeDispatchInterface();
 		FNiagaraComputeExecutionContext* GPUExecContext = EmitterInstance.GetGPUContext();
 		GPUExecContext->ParticleCountReadFence.fetch_add(1, std::memory_order_relaxed);
 		GPUExecContext->bResetPending_GT = false;
 
 		ENQUEUE_RENDER_COMMAND(NiagaraSimCacheGpuReadFrame)(
-			[DispathInterface, GPUExecContext, ParticleCountFence=GPUExecContext->ParticleCountReadFence.load(std::memory_order_relaxed), FrameFraction = InFrameFraction, FrameDeltaSeconds = InFrameDeltaSeconds, SimDeltaSeconds = InSimDeltaSeconds, RebaseATransform = InRebaseATransform, RebaseBTransform = InRebaseBTransform, CacheLayout = &InCacheLayout, CacheBufferA = &InCacheBufferA, CacheBufferB = &InCacheBufferB, DataSet = &InDataSet, PendingCommandsCounter = &InPendingCommandsCounter](FRHICommandListImmediate& RHICmdList)
+			[DispatchInterface, GPUExecContext, ParticleCountFence=GPUExecContext->ParticleCountReadFence.load(std::memory_order_relaxed), FrameFraction = InFrameFraction, FrameDeltaSeconds = InFrameDeltaSeconds, SimDeltaSeconds = InSimDeltaSeconds, RebaseATransform = InRebaseATransform, RebaseBTransform = InRebaseBTransform, CacheLayout = &InCacheLayout, CacheBufferA = &InCacheBufferA, CacheBufferB = &InCacheBufferB, DataSet = &InDataSet, PendingCommandsCounter = &InPendingCommandsCounter](FRHICommandListImmediate& RHICmdList)
 			{
 				const uint32 NumInstances = FMath::Min(CacheBufferA->NumInstances, DataSet->GetMaxAllocationCount());
 
 				// Set Instance Count
 				FNiagaraDataBuffer& DataBuffer = DataSet->GetCurrentDataChecked();
 				{
-					FNiagaraGPUInstanceCountManager& CountManager = DispathInterface->GetGPUInstanceCounterManager();
+					FNiagaraGPUInstanceCountManager& CountManager = DispatchInterface->GetGPUInstanceCounterManager();
 					if (GPUExecContext->CountOffset_RT == INDEX_NONE)
 					{
 						GPUExecContext->CountOffset_RT = CountManager.AcquireOrAllocateEntry(RHICmdList);
@@ -900,7 +900,7 @@ struct FNiagaraSimCacheHelper
 				}
 
 				// Copy instance counts
-				DataBuffer.AllocateGPU(RHICmdList, NumInstances, DispathInterface->GetFeatureLevel(), TEXT("NiagaraSimCache"));
+				DataBuffer.AllocateGPU(RHICmdList, NumInstances, DispatchInterface->GetFeatureLevel(), TEXT("NiagaraSimCache"));
 				DataBuffer.SetNumInstances(NumInstances);
 				DataBuffer.SetGPUDataReadyStage(ENiagaraGpuComputeTickStage::PreInitViews);
 				GPUExecContext->SetDataToRender(&DataBuffer);

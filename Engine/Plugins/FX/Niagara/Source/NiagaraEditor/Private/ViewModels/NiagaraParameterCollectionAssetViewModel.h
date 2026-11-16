@@ -79,7 +79,7 @@ private:
 
 	void OnParameterValueChangedInternal(TSharedRef<FNiagaraCollectionParameterViewModel> ChangedParameter);
 
-	/** Called if the Collection is changed external to the UI and needs refereshing */
+	/** Called if the Collection is changed external to the UI and needs refreshing */
 	void OnCollectionChangedExternally();
 
 	FName GenerateNewName(FNiagaraTypeDefinition Type)const;

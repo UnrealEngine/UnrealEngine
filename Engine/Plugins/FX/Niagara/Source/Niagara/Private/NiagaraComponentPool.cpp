@@ -59,7 +59,7 @@ static int32 GNiagaraKeepPooledComponentsRegistered = 1;
 static FAutoConsoleVariableRef NiagaraKeepPooledComponentsRegistered(
 	TEXT("FX.NiagaraComponentPool.KeepComponentsRegistered"),
 	GNiagaraKeepPooledComponentsRegistered,
-	TEXT("If non-zero, components returend to the pool are kept registered with the world but set invisible. This will reduce the cost of pushing/popping components int.")
+	TEXT("If non-zero, components returned to the pool are kept registered with the world but set invisible. This will reduce the cost of pushing/popping components int.")
 );
 
 void DumpPooledWorldNiagaraNiagaraSystemInfo(UWorld* World)
@@ -235,7 +235,7 @@ bool UNiagaraComponentPool::Enabled()
 UNiagaraComponentPool::UNiagaraComponentPool(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	LastParticleSytemPoolCleanTime = 0.0;
+	LastParticleSystemPoolCleanTime = 0.0;
 }
 
 UNiagaraComponentPool::~UNiagaraComponentPool()
@@ -484,9 +484,9 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 		const double CurrentTime = Component->GetWorld()->GetTimeSeconds();
 
 		//Periodically clear up the pools.
-		if (CurrentTime - LastParticleSytemPoolCleanTime > GNiagaraSystemPoolingCleanTime)
+		if (CurrentTime - LastParticleSystemPoolCleanTime > GNiagaraSystemPoolingCleanTime)
 		{
-			LastParticleSytemPoolCleanTime = CurrentTime;
+			LastParticleSystemPoolCleanTime = CurrentTime;
 			for (auto& Pair : WorldParticleSystemPools)
 			{
 				UNiagaraSystem* Template = Pair.Key.ResolveObjectPtr();

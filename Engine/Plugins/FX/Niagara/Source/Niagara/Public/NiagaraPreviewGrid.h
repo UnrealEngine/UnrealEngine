@@ -238,7 +238,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Preview)
 	TSubclassOf<ANiagaraPreviewBase> PreviewClass;
 
-	//TODO: Have the preview actor/class define the size of the preview to make spacing eaiser.
+	//TODO: Have the preview actor/class define the size of the preview to make spacing easier.
 	/** The default spacing between previews in X if the axis does not override it. */
 	UPROPERTY(EditAnywhere, Category = Preview)
 	float SpacingX;

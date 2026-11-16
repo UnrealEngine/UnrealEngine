@@ -1456,7 +1456,7 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 		{
 			for ( const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : ScriptRuntimeData->GetResolvedDataInterfaces())
 			{
-				// Have we already encounted this DI?
+				// Have we already encountered this DI?
 				UNiagaraDataInterface* RuntimeDI = ResolvedDI.ResolvedDataInterface;
 				if ( VisitedDIs.Contains(RuntimeDI) )
 				{
@@ -1508,14 +1508,14 @@ void UNiagaraValidationRule_TickDependencyCheck::CheckValidity(const FNiagaraVal
 
 				const FText DIClassText = FText::FromName(RuntimeDI->GetClass()->GetFName());
 				const FText DIVariableText = FText::FromName(ResolvedDI.Name);
-				FNiagaraValidationResult& ValiationResult = OutResults.Emplace_GetRef(
+				FNiagaraValidationResult& ValidationResult = OutResults.Emplace_GetRef(
 					Severity,
 					LOCTEXT("TickDependencyCheckFormat", "Performance issue due to late ticking which may cause waits on the game thread."),
-					FText::Format(LOCTEXT("TickDependencyCheckDetailedFormat", "'{0}' has a tick dependency that can removed by unchecking 'RequireCurrentFrameData' on the data interface.  This could introduce a frame of latency but will allow the system to execute immediatly in the frame.  Parameter Name '{1}'."), DIClassText, DIVariableText),
+					FText::Format(LOCTEXT("TickDependencyCheckDetailedFormat", "'{0}' has a tick dependency that can removed by unchecking 'RequireCurrentFrameData' on the data interface.  This could introduce a frame of latency but will allow the system to execute immediately in the frame.  Parameter Name '{1}'."), DIClassText, DIVariableText),
 					StackObject
 				);
 
-				ValiationResult.Fixes.Emplace(
+				ValidationResult.Fixes.Emplace(
 					FNiagaraValidationFix(
 						LOCTEXT("TickDependencyCheckFix", "Disable RequireCurrentFrameData in System Properties"),
 						FNiagaraValidationFixDelegate::CreateLambda(

@@ -117,7 +117,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = NotifyProgress)
 	ENiagaraAnimNotifyProgressType NotifyProgressType = ENiagaraAnimNotifyProgressType::Forward;
 
-	// Should we apply the animation rate scale when calculating the elasped time.
+	// Should we apply the animation rate scale when calculating the elapsed time.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NotifyProgress, meta = (DisplayName = "Notify Progress Apply Rate Scale"))
 	bool bApplyRateScaleToProgress = true;
 

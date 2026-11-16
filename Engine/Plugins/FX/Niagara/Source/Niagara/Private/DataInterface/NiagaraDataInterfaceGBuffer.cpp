@@ -119,7 +119,7 @@ namespace NiagaraDataInterfaceGBufferLocal
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FNiagaraDataIntefaceProxyGBuffer : public FNiagaraDataInterfaceProxy
+struct FNiagaraDataInterfaceProxyGBuffer : public FNiagaraDataInterfaceProxy
 {
 	virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return 0; }
 };
@@ -129,7 +129,7 @@ struct FNiagaraDataIntefaceProxyGBuffer : public FNiagaraDataInterfaceProxy
 UNiagaraDataInterfaceGBuffer::UNiagaraDataInterfaceGBuffer(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	Proxy.Reset(new FNiagaraDataIntefaceProxyGBuffer());
+	Proxy.Reset(new FNiagaraDataInterfaceProxyGBuffer());
 }
 
 void UNiagaraDataInterfaceGBuffer::PostInitProperties()

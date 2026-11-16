@@ -584,10 +584,10 @@ public:
 	TArray<FNiagaraVariable> StaticVariables;
 	TArray<bool> StaticVariableExportable; // Should we export out these static variables to calling context?
 
-	void GetContextuallyVisitedNodes(TArray<const FNode*>& OutVistedNodes)
+	void GetContextuallyVisitedNodes(TArray<const FNode*>& OutVisitedNodes)
 	{
 		if (ContextuallyVisitedNodes.Num() > 0)
-			OutVistedNodes.Append(ContextuallyVisitedNodes.Last());
+			OutVisitedNodes.Append(ContextuallyVisitedNodes.Last());
 	}
 
 	void IncludeStaticVariablesOnly()
@@ -635,7 +635,7 @@ protected:
 	TArray<FName> EmitterNameContextStack;
 	/** Contains the hierarchy of function call node names leading to the current graph being processed.*/
 	TArray<FName> FunctionNameContextStack;
-	/** Keeps track of the script usage at the current context level. This allows us to make some decisions about relevence.*/
+	/** Keeps track of the script usage at the current context level. This allows us to make some decisions about relevance.*/
 	TArray<ENiagaraScriptUsage> RelevantScriptUsageContext;
 	/** Resolved alias map for the current context level. Rebuilt by BuildCurrentAliases.*/
 	FNiagaraAliasContext ResolveAliasContext;

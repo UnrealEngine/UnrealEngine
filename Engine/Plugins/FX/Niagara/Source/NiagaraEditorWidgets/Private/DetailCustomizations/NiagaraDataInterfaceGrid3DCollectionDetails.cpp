@@ -78,13 +78,13 @@ void FNiagaraDataInterfaceGrid3DCollectionDetails::CustomizeDetails(IDetailLayou
 					+ SHorizontalBox::Slot()
 					[
 						SNew(STextBlock)
-						.Visibility(this, &FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverideFormatInvisibile)
+						.Visibility(this, &FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverrideFormatInvisible)
 						.Text(this, &FNiagaraDataInterfaceGrid3DCollectionDetails::GetDefaultFormatText)
 					]
 					+ SHorizontalBox::Slot()
 					[
 						SNew(SBox)
-						.Visibility(this, &FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverideFormatVisibile)
+						.Visibility(this, &FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverrideFormatVisible)
 						[
 							Property->CreatePropertyValueWidget()
 						]
@@ -173,13 +173,13 @@ void FNiagaraDataInterfaceGrid3DCollectionDetails::GeneratePreviewAttributes(TAr
 	}
 }
 
-EVisibility FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverideFormatVisibile() const
+EVisibility FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverrideFormatVisible() const
 {
 	UNiagaraDataInterfaceGrid3DCollection* Grid3D = Grid3DInterfacePtr.Get();
 	return Grid3D && Grid3D->bOverrideFormat ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-EVisibility FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverideFormatInvisibile() const
+EVisibility FNiagaraDataInterfaceGrid3DCollectionDetails::IsOverrideFormatInvisible() const
 {
 	UNiagaraDataInterfaceGrid3DCollection* Grid3D = Grid3DInterfacePtr.Get();
 	return Grid3D && !Grid3D->bOverrideFormat ? EVisibility::Visible : EVisibility::Collapsed;

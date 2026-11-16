@@ -373,7 +373,7 @@ TSharedRef<SWidget> SNiagaraParameterPanel::OnGenerateWidgetForItem(const FNiaga
 			}
 			else
 			{
-				ensureMsgf(false, TEXT("Encountered unexepcted definition match state when getting tooltip for linked parameter icon!"));
+				ensureMsgf(false, TEXT("Encountered unexpected definition match state when getting tooltip for linked parameter icon!"));
 			}
 
 			ParameterNameTextBlockDecorator->AddSlot()

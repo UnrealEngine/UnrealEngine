@@ -108,7 +108,7 @@ public:
 	UPROPERTY()
 	TArray<FNDIDynamicMeshSimCacheFrame> UniqueFrames;
 
-	// Indicies into UniqueFrames where INDEX_NONE means no data
+	// Indices into UniqueFrames where INDEX_NONE means no data
 	UPROPERTY()
 	TArray<int> CpuFrameIndices;
 

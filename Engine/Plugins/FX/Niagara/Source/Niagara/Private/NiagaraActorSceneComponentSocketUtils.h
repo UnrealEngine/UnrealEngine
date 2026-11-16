@@ -101,8 +101,8 @@ protected:
 		if (USceneComponent* SceneComponent = Cast<USceneComponent>(ResolvedObject))
 		{
 			const bool bIndirect = SocketIndices.IsSet();
-			const int32 NumIndicies = bIndirect ? SocketIndices.GetValue().Num() : SocketNames.Num();
-			for (int iIndex = 0; iIndex < NumIndicies; ++iIndex)
+			const int32 NumIndices = bIndirect ? SocketIndices.GetValue().Num() : SocketNames.Num();
+			for (int iIndex = 0; iIndex < NumIndices; ++iIndex)
 			{
 				const int32 iSocketIndex = bIndirect ? SocketIndices.GetValue()[iIndex] : iIndex;
 				if (!OutSocketTransforms.IsValidIndex(iSocketIndex))

@@ -327,7 +327,7 @@ struct FVersionedNiagaraEmitterData
 	
 	/**
 	GPU scripts were incorrectly running both particle spawn & update, CPU only runs spawn when interpolated spawning is disabled.
-	This flag allows backwards compatability so content does not change post the fix.
+	This flag allows backwards compatibility so content does not change post the fix.
 	*/
 	UPROPERTY()
 	uint32 bGpuAlwaysRunParticleUpdateScript : 1;
@@ -481,7 +481,7 @@ struct FVersionedNiagaraEmitterData
 	/* Returns the number of max expected particles for memory allocations. */
 	NIAGARA_API int32 GetMaxParticleCountEstimate();
 
-	/* Gets whether or not the supplied event generator id matches an event generator which is shared between the particle spawn and update scrips. */
+	/* Gets whether or not the supplied event generator id matches an event generator which is shared between the particle spawn and update scripts. */
 	NIAGARA_API bool IsEventGeneratorShared(FName EventGeneratorId) const;
 
 	/* This is used by the emitter instances to report runtime allocations to reduce reallocation in future simulation runs. */

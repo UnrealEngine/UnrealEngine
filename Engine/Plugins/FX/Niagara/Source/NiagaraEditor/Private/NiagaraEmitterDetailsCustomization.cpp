@@ -29,7 +29,7 @@ void CustomizeEmitterData(IDetailLayoutBuilder& InDetailLayout, UNiagaraEmitter*
 		IDetailCategoryBuilder& CategoryBuilder = InDetailLayout.EditCategory(Entry.Key);
 		TArray<IDetailPropertyRow*> OutRows;
 			
-		// We want only one structonscope, otherwise edit conditions don't work correctly. Unfortuately this means we need to add each category separately and hide properties not assigned to the category.
+		// We want only one structonscope, otherwise edit conditions don't work correctly. Unfortunately this means we need to add each category separately and hide properties not assigned to the category.
 		TArray<TSharedPtr<IPropertyHandle>> Handles = CategoryBuilder.AddAllExternalStructureProperties(StructData.ToSharedRef(), EPropertyLocation::Default, &OutRows);
 			
 		for (IDetailPropertyRow* PropertyRow : OutRows)

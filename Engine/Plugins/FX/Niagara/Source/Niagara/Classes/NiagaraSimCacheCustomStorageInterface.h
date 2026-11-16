@@ -29,18 +29,18 @@ public:
 	template<typename T> T* GetPerInstanceData() const { check(OptionalPerInstanceData); return static_cast<T*>(OptionalPerInstanceData); }
 
 	// Test to see if we should interpolate the data or not
-	// The default value is expected to be the 'just works' case for when the user did not set force include / exlucde and interpolation is enabled
+	// The default value is expected to be the 'just works' case for when the user did not set force include / exclude and interpolation is enabled
 	bool ShouldInterpolate(bool DefaultValue) const { return InterpolateData.Get(DefaultValue); }
 
-	// Get the currrent frame we are interpolating from
+	// Get the current frame we are interpolating from
 	int32 GetFrameIndexA() const { return(FrameIndexA); }
-	// Get the currrent frame we are interpolating to
+	// Get the current frame we are interpolating to
 	int32 GetFrameIndexB() const { return(FrameIndexB); }
-	// Get the currrent frame interpolation fraction
+	// Get the current frame interpolation fraction
 	float GetFrameInterp() const { return(FrameInterp); }
 
 	// Test to see if we should rebase the data or not
-	// The default value is expected to be the 'just works' case for when the user did not set force include / exlucde and rebasing is enabled
+	// The default value is expected to be the 'just works' case for when the user did not set force include / exclude and rebasing is enabled
 	bool ShouldRebaseData(bool DefaultValue) const { return RebaseData.Get(DefaultValue); }
 
 	// Get the transform to rebase data, this is not world space but LWC tile space

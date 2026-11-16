@@ -7,7 +7,7 @@
 
 namespace NiagaraSimulationTaskPriority
 {
-	// Adjusts the priorty when capturing performance tests to avoid tasks being preempted as much
+	// Adjusts the priority when capturing performance tests to avoid tasks being preempted as much
 	static int32 GPerfCapturePriority = 1;
 	static FAutoConsoleVariableRef CVarPerfCapturePriority(
 		TEXT("fx.Niagara.TaskPriorities.PerfCapturePriority"),
@@ -117,7 +117,7 @@ namespace NiagaraSimulationTaskPriority
 
 	static FAutoConsoleCommandWithWorldAndArgs CCmdRunTest(
 		TEXT("fx.Niagara.TaskPriorities.RunTest"),
-		TEXT("Run a test set of priorites"),
+		TEXT("Run a test set of priorities"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda(
 			[](const TArray<FString>& Args, UWorld* World)
 			{

@@ -52,7 +52,7 @@ struct FNiagaraSimCacheCaptureParameters
 	int32 TimeoutFrameCount = 10;
 
 	/**
-	When enabled we will capture all the requested frames immediatly.
+	When enabled we will capture all the requested frames immediately.
 	This will capture the simulation outside of the main work tick, i.e. if you request a 10 frame capture we will loop capturing 10 frames on the capture call rather than over 10 world ticks.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SimCache")

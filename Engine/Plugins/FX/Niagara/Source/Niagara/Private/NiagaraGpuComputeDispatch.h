@@ -202,7 +202,7 @@ private:
 	 * and when the sorted results are needed (see EGPUSortFlags for details).
 	 * Currently, for Niagara, all the sort tasks have the EGPUSortFlags::KeyGenAfterPreRender flag
 	 * and so the callback registered in GPUSortManager->Register() only has the EGPUSortFlags::KeyGenAfterPreRender usage.
-	 * This garanties that GenerateSortKeys() only gets called after PreRender(), which is a constraint required because
+	 * This guarantees that GenerateSortKeys() only gets called after PreRender(), which is a constraint required because
 	 * Niagara renders the current state of the GPU emitters, before the are ticked
 	 * (Niagara GPU emitters are ticked at InitView and in PostRenderOpaque).
 	 * Note that this callback must only initialize the content for the elements that relates to the tasks it has registered in this batch.

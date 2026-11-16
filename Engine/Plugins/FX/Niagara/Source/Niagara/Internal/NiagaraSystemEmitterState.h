@@ -12,7 +12,7 @@ enum class ENiagaraSystemInactiveResponse : uint8
 {
 	/** Let Emitters Finish Then Kill Emitter */
 	Complete,
-	/** Emitter & Particles Die Immediatly */
+	/** Emitter & Particles Die Immediately */
 	Kill,
 };
 
@@ -21,7 +21,7 @@ enum class ENiagaraEmitterInactiveResponse : uint8
 {
 	/** Let Particles Finish Then Kill Emitter */
 	Complete,
-	/** Emitter & Particles Die Immediatly */
+	/** Emitter & Particles Die Immediately */
 	Kill,
 	/** Emitter deactivates but doesn't die until the system does */
 	//Continue,

@@ -141,7 +141,7 @@ struct FNiagaraDataChannelData final : public TSharedFromThis<FNiagaraDataChanne
 	//Return true if data has been written to this NDC data for the current frame.
 	bool HasData()const;
 
-	//Returns a game data buffer into which we can write Count valuse on the Game Thread.
+	//Returns a game data buffer into which we can write Count values on the Game Thread.
 	FNiagaraDataChannelGameDataPtr GetGameDataForWriteGT(int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource);
 
 private:

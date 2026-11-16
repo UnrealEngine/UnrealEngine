@@ -555,7 +555,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
 	if (!EmitterData->UpdateScriptProps.Script || !EmitterData->SpawnScriptProps.Script )
 	{
-		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
+		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Update to be called that can be overridden in BPs for emitters with custom scripts.
 		UE_LOGF(LogNiagara, Error, "Emitter %ls cannot be enabled because it's doesn't have both an update and spawn script.", *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
@@ -563,7 +563,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 
 	if (!EmitterData->UpdateScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim) || !EmitterData->SpawnScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
 	{
-		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
+		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Update to be called that can be overridden in BPs for emitters with custom scripts.
 		UE_LOGF(LogNiagara, Error, "Emitter %ls cannot be enabled because it's doesn't have both an update and spawn script ready to run CPU scripts.", *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
@@ -1479,7 +1479,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 						if (NumSpawnedOnGPUThisFrame > MaxParticlesSpawnedPerFrame)
 						{
-							FString DebugMsg = FString::Printf(TEXT("%s has attempted to execeed max GPU per frame spawn! | Max: %d | Requested: %d | SpawnInfoEntry: %d"), *VersionedEmitter.Emitter->GetFullName(), MaxParticlesSpawnedPerFrame, NumSpawnedOnGPUThisFrame, SpawnInfoIdx);
+							FString DebugMsg = FString::Printf(TEXT("%s has attempted to exceed max GPU per frame spawn! | Max: %d | Requested: %d | SpawnInfoEntry: %d"), *VersionedEmitter.Emitter->GetFullName(), MaxParticlesSpawnedPerFrame, NumSpawnedOnGPUThisFrame, SpawnInfoIdx);
 							UE_LOGF(LogNiagara, Warning, "%ls", *DebugMsg);
 							GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, DebugMsg);
 							break;
@@ -1675,7 +1675,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 		}
 	}
 	
-	// Temporary code to track down an intermitent issue where we had particles but now have none and destination has become invalid.
+	// Temporary code to track down an intermittent issue where we had particles but now have none and destination has become invalid.
 	if (Data.GetDestinationData() == nullptr)
 	{
 		UE_LOGF(LogNiagara, Error, "NiagaraEmitterInstance: DestinationData is nullptr.");
@@ -2095,7 +2095,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 uint32 FNiagaraEmitterInstanceImpl::CalculateEventSpawnCount(const FNiagaraEventScriptProperties &EventHandlerProps, TArray<int32, TInlineAllocator<16>>& EventSpawnCounts, FNiagaraDataSet *EventSet)
 {
 	uint32 SpawnTotal = 0;
-	uint32 MaxSpawnCount = INT_MAX; //We could probably do to have a CVar for limiting the max event spawn directly but for now just keep the count from overflowing so it's caught by the overall partcle count checks later.
+	uint32 MaxSpawnCount = INT_MAX; //We could probably do to have a CVar for limiting the max event spawn directly but for now just keep the count from overflowing so it's caught by the overall particle count checks later.
 	int32 NumEventsToProcess = 0;
 
 	if (EventSet)

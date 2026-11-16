@@ -11,7 +11,7 @@ Shader code common to all instances and functions of Niagara Data Channel DI.
 //TODO: Bindless buffers would allow us to read from any number of separate buffers without having to do a bunch of copying around.
 #define NIAGARA_DATACHANNEL_BINDLESSBUFFERS 0
 
-//TOOD: Add support for N multiple buffers
+//TODO: Add support for N multiple buffers
 //TODO: Add support for bindless buffers on platforms that support it.
 
 void NiagaraDataChannelRead_Float(Buffer<float> InBuffer, uint Stride, in out uint RegisterIdx, uint ParticleIdx, out float OutValue)

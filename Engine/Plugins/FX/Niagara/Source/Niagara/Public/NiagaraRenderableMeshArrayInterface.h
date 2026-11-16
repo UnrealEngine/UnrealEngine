@@ -14,7 +14,7 @@ class UNiagaraRenderableMeshArrayInterface : public UInterface
 	GENERATED_BODY()
 };
 
-// Interface defintion for UObjects
+// Interface definition for UObjects
 class INiagaraRenderableMeshArrayInterface
 {
 	GENERATED_BODY()

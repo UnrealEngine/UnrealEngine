@@ -103,7 +103,7 @@ struct FNiagaraCustomVersion
 
 		AssignmentNodeUsesBeginDefaults, // Changing the graph generation for assignment nodes so that it uses a "Begin Defaults" node where appropriate.
 
-		AssignmentNodeHasCorrectUsageBitmask, // Updating the usage flage bitmask for assignment nodes to match the part of the stack it's used in.
+		AssignmentNodeHasCorrectUsageBitmask, // Updating the usage flag bitmask for assignment nodes to match the part of the stack it's used in.
 
 		EmitterLocalSpaceLiteralConstant, //Emitter local space is compiled into the hlsl as a literal constant to expose it to emitter scripts and allow for some better optimization of particle transforms.
 
@@ -115,7 +115,7 @@ struct FNiagaraCustomVersion
 
 		ImproveLoadTimeFixupOfOpAddPins, // Only do op add pin fixup on existing nodes which are before this version
 
-		MoveCommonInputMetadataToProperties, // Moved commonly used input metadata out of the strin/string property metadata map to actual properties on the metadata struct.
+		MoveCommonInputMetadataToProperties, // Moved commonly used input metadata out of the string/string property metadata map to actual properties on the metadata struct.
 
 		UseHashesToIdentifyCompileStateOfTopLevelScripts, // Move to using the traversed graph hash and the base script id for the FNiagaraVMExecutableDataId instead of the change id guid to prevent invalidating the DDC.
 
@@ -125,7 +125,7 @@ struct FNiagaraCustomVersion
 		
 		AddLibraryAssetProperty, // Add property to all Niagara scripts indicating whether or not they belong to the library
 
-		AddAdditionalDefinesProperty, // Addding additional defines to the GPU script
+		AddAdditionalDefinesProperty, // Adding additional defines to the GPU script
 		
 		RemoveGraphUsageCompileIds, // Remove the random compile id guids from the cached script usage and from the compile and script ids since the hashes serve the same purpose and are deterministic.
 			
@@ -151,7 +151,7 @@ struct FNiagaraCustomVersion
 
 		SimulationStageInUsageBitmask, // Enable the simulation stage flag by default in the usage bitmask of modules and functions
 
-		StandardizeParameterNames, // Fix graph parameter map parameters on post load so that they all have a consisten parsable format and update the UI to show and filter based on these formats.
+		StandardizeParameterNames, // Fix graph parameter map parameters on post load so that they all have a consistent parsable format and update the UI to show and filter based on these formats.
 
 		ComponentsOnlyHaveUserVariables, // Make sure that UNiagaraComponents only have override maps for User variables.
 

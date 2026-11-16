@@ -308,7 +308,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
 			if (ScriptDataInterfaceInfos.Num() != DataInterfaces.Num())
 			{
-				UE_LOGF(LogNiagara, Warning, "Mismatch between Niagara Exectuion Context data interfaces and those in it's script!");
+				UE_LOGF(LogNiagara, Warning, "Mismatch between Niagara Execution Context data interfaces and those in it's script!");
 				return false;
 			}
 

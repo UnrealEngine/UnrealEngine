@@ -845,7 +845,7 @@ void UNiagaraDataInterfaceDynamicMesh::GetFunctionsInternal(TArray<FNiagaraFunct
 		Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("NumTexCoords"));
 		Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("HasColors"));
 		Signature.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("HasTangentBasis"));
-		Signature.SetDescription(LOCTEXT("SetMeshPropertiesDesc", "Modifies the mesh proprties, any changes here will clear the existing mesh data."));
+		Signature.SetDescription(LOCTEXT("SetMeshPropertiesDesc", "Modifies the mesh properties, any changes here will clear the existing mesh data."));
 		Signature.bSupportsGPU = false;
 	}
 	{

@@ -144,7 +144,7 @@ void FNDIGpuComputeDispatchArgsGenContext::FlushPass() const
 
 	const FRWBuffer& CountBuffer = ComputeDispatchInterface.GetGPUInstanceCounterManager().GetInstanceCountBuffer();
 
-	// Kick pass to genreate args
+	// Kick pass to generate args
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("Niagara::ExecuteTicks::DispatchGroupPre"),
 		GetPassParameters(),

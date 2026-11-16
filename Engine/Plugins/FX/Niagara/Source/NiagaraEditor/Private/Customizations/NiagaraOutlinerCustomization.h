@@ -149,7 +149,7 @@ struct FNiagaraOutlinerTreeComponentItem : public FNiagaraOutlinerTreeItem
 
 	//Sim Cache Debugging Controls.
 	FReply OpenSimCache();
-	FReply CaputreSimCache();
+	FReply CaptureSimCache();
 };
 
 struct FNiagaraOutlinerTreeEmitterItem : public FNiagaraOutlinerTreeItem

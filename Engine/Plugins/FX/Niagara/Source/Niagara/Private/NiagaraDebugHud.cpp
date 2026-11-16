@@ -66,7 +66,7 @@ namespace NiagaraDebugLocal
 	{
 		TWeakObjectPtr<UNiagaraSystem> WeakNiagaraSystem;
 
-		TArray<int32>										EngineVariables;			// Engine varibles that are visible on the HUD, these are special because they are not in the buffers
+		TArray<int32>										EngineVariables;			// Engine variables that are visible on the HUD, these are special because they are not in the buffers
 		TArray<FNiagaraDataSetDebugAccessor>				SystemVariables;			// System & Emitter variables since both are inside the same DataBuffer
 		TArray<FParameterStoreVariable>						ParameterStoreVariables;	// Variables Stored inside Parameter Stores
 	#if WITH_EDITORONLY_DATA
@@ -192,7 +192,7 @@ namespace NiagaraDebugLocal
 		TEXT("NiagaraDebugHud"),
 		TEXT("Shorter version to quickly toggle debug hud modes\n")
 		TEXT(" No value will toggle the overview on / off\n")
-		TEXT(" A numberic value selects which overmode to set, where 0 is off\n"),
+		TEXT(" A numeric value selects which overmode to set, where 0 is off\n"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda(
 			[](const TArray<FString>& Args, UWorld*)
 			{
@@ -1875,7 +1875,7 @@ void FNiagaraDebugHud::Draw(FNiagaraWorldManager* WorldManager, UCanvas* Canvas,
 		// Draw in world components
 		DrawComponents(WorldManager, Canvas);
 
-		DrawDebugGeomerty(WorldManager, Canvas);
+		DrawDebugGeometry(WorldManager, Canvas);
 
 		// Draw overview
 		DrawOverview(WorldManager, Canvas->Canvas);
@@ -1951,7 +1951,7 @@ void FNiagaraDebugHud::AddBox2D(FVector2f Pos, FVector2f Extents, FLinearColor C
 	}
 }
 
-void FNiagaraDebugHud::DrawDebugGeomerty(class FNiagaraWorldManager* WorldManager, class UCanvas* Canvas)
+void FNiagaraDebugHud::DrawDebugGeometry(class FNiagaraWorldManager* WorldManager, class UCanvas* Canvas)
 {
 	UWorld* World = WorldManager->GetWorld();
 
@@ -3523,8 +3523,8 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 				FNiagaraLWCConverter LwcConverter = SystemInstance->GetLWCConverter(false);
 				for (uint32 iInstance = 0; iInstance < DataBuffer->GetNumInstances(); ++iInstance)
 				{
-					const FVector ParticalLocalPosition = LwcConverter.ConvertSimulationPositionToWorld(PositionReader.Get(iInstance));
-					const FVector ParticleWorldPosition = bParticlesLocalSpace ? SystemTransform.TransformPosition(ParticalLocalPosition) : ParticalLocalPosition;
+					const FVector ParticleLocalPosition = LwcConverter.ConvertSimulationPositionToWorld(PositionReader.Get(iInstance));
+					const FVector ParticleWorldPosition = bParticlesLocalSpace ? SystemTransform.TransformPosition(ParticleLocalPosition) : ParticleLocalPosition;
 
 					const FPlane ClipPosition = SceneView->Project(ParticleWorldPosition);
 					if ((ParticleDisplayCenterRadiusSq > 0) && (((ClipPosition.X * ClipPosition.X) + (ClipPosition.Y * ClipPosition.Y)) >= ParticleDisplayCenterRadiusSq))

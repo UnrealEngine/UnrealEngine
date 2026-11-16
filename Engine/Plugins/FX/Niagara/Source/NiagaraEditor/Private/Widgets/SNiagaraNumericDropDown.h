@@ -110,7 +110,7 @@ public:
 			.RevertTextOnEscape(true)
 			.SelectAllTextWhenFocused(true)
 			.Text( this, &SNiagaraNumericDropDown<NumericType>::GetValueText )
-			.OnTextCommitted( this, &SNiagaraNumericDropDown<NumericType>::ValueTextComitted );
+			.OnTextCommitted( this, &SNiagaraNumericDropDown<NumericType>::ValueTextCommitted );
 		}
 		else
 		{
@@ -165,7 +165,7 @@ private:
 		return FText::AsNumber( Value.Get() );
 	}
 
-	void ValueTextComitted( const FText& InNewText, ETextCommit::Type InTextCommit )
+	void ValueTextCommitted( const FText& InNewText, ETextCommit::Type InTextCommit )
 	{
 		if ( InNewText.IsNumeric() )
 		{

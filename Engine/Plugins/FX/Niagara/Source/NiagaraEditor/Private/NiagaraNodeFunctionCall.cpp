@@ -187,7 +187,7 @@ void UNiagaraNodeFunctionCall::PostLoad()
 
 void UNiagaraNodeFunctionCall::UpgradeDIFunctionCalls()
 {
-	// We no longer use this upgrade path, but leaving here for convience in case we need to use this route again for other things
+	// We no longer use this upgrade path, but leaving here for convenience in case we need to use this route again for other things
 #if 0
 	UClass* InterfaceClass = nullptr;
 	UNiagaraDataInterface* InterfaceCDO = nullptr;
@@ -206,7 +206,7 @@ void UNiagaraNodeFunctionCall::UpgradeDIFunctionCalls()
 	FString UpgradeNote;
 	if (!UpgradeNote.IsEmpty())
 	{
-		UE_LOGF(LogNiagaraEditor, Log, "Upgradeing Niagara Data Interface fuction call node. This may cause unnessessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets.");
+		UE_LOGF(LogNiagaraEditor, Log, "Upgradeing Niagara Data Interface function call node. This may cause unnecessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets.");
 		UE_LOGF(LogNiagaraEditor, Log, "Node: %ls", *GetFullName());
 		if (InterfaceCDO)
 		{

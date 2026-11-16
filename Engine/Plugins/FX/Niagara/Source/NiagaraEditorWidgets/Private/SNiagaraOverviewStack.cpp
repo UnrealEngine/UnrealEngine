@@ -186,7 +186,7 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(this, &SNiagaraSystemOverviewEntryListRow::GetIsssueHighlightColor)
+				.BorderBackgroundColor(this, &SNiagaraSystemOverviewEntryListRow::GetIssueHighlightColor)
 				.Visibility_Static(&SNiagaraOverviewStack::GetIssueIconVisibility, StackEntry)
 				.Padding(FMargin(0, 0, 0, 1))
 				[
@@ -387,7 +387,7 @@ private:
 		bScalabilityModeActive = bActivated;
 	}
 
-	FSlateColor GetIsssueHighlightColor() const
+	FSlateColor GetIssueHighlightColor() const
 	{
 		if (IssueHighlightColor.IsSet() == false)
 		{

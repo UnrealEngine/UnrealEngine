@@ -27,7 +27,7 @@ public:
 	Checks the passed map for entries to supersede the default values in the set.
 	*/
 	void AppendToConstantsTable(uint8* ConstantsTable, const FNiagaraParameters& Externals)const;
-	/** Appends the whole parameter set to a constant table with no external overrids. */
+	/** Appends the whole parameter set to a constant table with no external overrides. */
 	void AppendToConstantsTable(uint8* ConstantsTable)const;
 
 	NIAGARA_API FNiagaraVariable* SetOrAdd(const FNiagaraVariable& InParameter);

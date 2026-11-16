@@ -68,7 +68,7 @@ public:
 
 	UNiagaraOutliner* GetOutliner()const
 	{
-		//Keep access via debugger incase we chose to not use the default object in future.
+		//Keep access via debugger in case we chose to not use the default object in future.
 		return GetMutableDefault<UNiagaraOutliner>(); 
 	}
 

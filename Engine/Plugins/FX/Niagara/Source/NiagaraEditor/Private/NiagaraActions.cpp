@@ -1029,7 +1029,7 @@ bool FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::CollectAddPinActio
 				Category = FText::Format(LOCTEXT("NDISpawnConditionalAddPinCatFmt", "Conditions on {0} variables"), FText::FromString(Channel->GetAsset()->GetName()));
 				DisplayName = FText::FromName(SWCVar.GetName());
 				Tooltip = FText::Format(
-					LOCTEXT("NDISpawnConditionalAddPinTooltipFmt", "Make this function conditional on {0} from Data Channel {1}.\nThe function will only have an effect for Data Channel entries that pass the comparisson test with the passed value."),
+					LOCTEXT("NDISpawnConditionalAddPinTooltipFmt", "Make this function conditional on {0} from Data Channel {1}.\nThe function will only have an effect for Data Channel entries that pass the comparison test with the passed value."),
 					FText::FromName(SWCVar.GetName()),
 					FText::FromString(Channel->GetAsset()->GetName()));
 			}

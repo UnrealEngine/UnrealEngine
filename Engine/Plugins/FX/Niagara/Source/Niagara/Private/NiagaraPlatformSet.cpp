@@ -56,7 +56,7 @@ int32 GNiagaraQualityLevel = DefaultQualityLevel;
 
 static FAutoConsoleCommand GCmdSetNiagaraQualityLevelOverride(
 	TEXT("fx.Niagara.SetOverrideQualityLevel"),
-	TEXT("Sets which quality level we should override with, no args means clear the override and return to non overriden quality level). Valid levels are 0-4 (Low-Cinematic)"),
+	TEXT("Sets which quality level we should override with, no args means clear the override and return to non overridden quality level). Valid levels are 0-4 (Low-Cinematic)"),
 	FConsoleCommandWithArgsDelegate::CreateLambda(
 		[](const TArray<FString>& Args)
 		{
@@ -469,7 +469,7 @@ bool FNiagaraPlatformSet::CanChangeScalabilityAtRuntime()
 	return GbNiagaraAllowRuntimeScalabilityChanges != 0;
 }
 
-/** Returns the currenlty(or default) active quality mask for a profile. */
+/** Returns the currently(or default) active quality mask for a profile. */
 int32 FNiagaraPlatformSet::GetActiveQualityMaskForDeviceProfile(const UDeviceProfile* Profile)
 {
 #if WITH_EDITOR
@@ -689,7 +689,7 @@ FNiagaraPlatformSetEnabledState FNiagaraPlatformSet::IsEnabled(const UDeviceProf
 								{
 									if (AvailableProfileMask == INDEX_NONE)
 									{
-										OutDetails->ReasonsForDisabled.Emplace(FText::Format(LOCTEXT("PlatformSetParentDPDisabledFmt", "{0} is Disabeld at {1} Quality."), FText::FromString(CurrProfile->GetName()), QLText));
+										OutDetails->ReasonsForDisabled.Emplace(FText::Format(LOCTEXT("PlatformSetParentDPDisabledFmt", "{0} is Disabled at {1} Quality."), FText::FromString(CurrProfile->GetName()), QLText));
 									}
 									else
 									{
@@ -1021,7 +1021,7 @@ void FNiagaraPlatformSet::RefreshScalability()
 			System->UpdateScalability();
 		}
 
-		//We've done a full scalability so clear these out as we wont need to do a targeted refresh.
+		//We've done a full scalability so clear these out as we won't need to do a targeted refresh.
 		ChangedCVars.Reset();
 
 		//Always refresh our scalability settings. Can we be more targeted here?
@@ -1740,7 +1740,7 @@ bool FNiagaraPlatformSetCVarCondition::Evaluate(const UDeviceProfile* DeviceProf
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("CVar %s is of an unsupported type for FNiagaraPlatformSetCVarCondition. Supported types are Bool, Int and Float. This should not be possible unless the CVar's type has been chagned."), *CVarName.ToString());
+			ensureMsgf(false, TEXT("CVar %s is of an unsupported type for FNiagaraPlatformSetCVarCondition. Supported types are Bool, Int and Float. This should not be possible unless the CVar's type has been changed."), *CVarName.ToString());
 		}
 	}
 	else

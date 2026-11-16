@@ -2278,7 +2278,7 @@ void UNiagaraExternalEditUtilities::AddUserVariable(UNiagaraSystem* System, cons
 	const FScopedTransaction Transaction(LOCTEXT("ExternalAddUserVariable", "External System Add User Variable"));
 	System->Modify();
 
-	//Use this possibly? There is no corresponding remove and it doens't appear to do much beyond add, set default and being a rename.
+	//Use this possibly? There is no corresponding remove and it doesn't appear to do much beyond add, set default and being a rename.
 	//FNiagaraEditorUtilities::AddParameter(NewParameter, SystemViewModel.Pin()->GetSystem().GetExposedParameters(), SystemViewModel.Pin()->GetSystem(), nullptr);
 
 	FNiagaraVariableBase Var(Variable.Type, Variable.Name);
@@ -2359,7 +2359,7 @@ void UNiagaraExternalEditUtilities::AddEmitter(UNiagaraEmitter* TemplateEmitter,
 	{
 		NewEmitterId = FNiagaraEditorUtilities::AddEmitterToSystem(*System, *TemplateEmitter, TemplateEmitter->GetExposedVersion().VersionGuid, true);
 	}
-	//TODO: Something janky with adding an empty/default emitter. Need to investigate. For now forceing a template above.
+	//TODO: Something janky with adding an empty/default emitter. Need to investigate. For now forcing a template above.
 // 	else
 // 	{
 // 		UNiagaraEmitter* DefaultEmitter = NewObject<UNiagaraEmitter>(System, UNiagaraEmitter::StaticClass(), EmitterName, RF_Transactional);
@@ -3396,18 +3396,18 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	}
 	else if(IsValid())
 	{
-		FNiagaraTypeDefinition IncommingTypeDef(const_cast<UScriptStruct*>(ScriptStruct.Get()), FNiagaraTypeDefinition::EAllowUnfriendlyStruct::Allow);//Ugh. Todo. Propagate constness into the NiagaraTypeDefinition Struct.
-		if (!InputType.IsSameBaseDefinition(IncommingTypeDef))
+		FNiagaraTypeDefinition IncomingTypeDef(const_cast<UScriptStruct*>(ScriptStruct.Get()), FNiagaraTypeDefinition::EAllowUnfriendlyStruct::Allow);//Ugh. Todo. Propagate constness into the NiagaraTypeDefinition Struct.
+		if (!InputType.IsSameBaseDefinition(IncomingTypeDef))
 		{
 			//Allow int32 inputs for enums.
-			bool bAllowDifferentType = InputType.IsEnum() && IncommingTypeDef == FNiagaraTypeDefinition::GetIntDef();
+			bool bAllowDifferentType = InputType.IsEnum() && IncomingTypeDef == FNiagaraTypeDefinition::GetIntDef();
 			if (!bAllowDifferentType)
 			{
 				Context.Error(FText::Format(
 					NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_TypeMismatch", "Type mismatch for input '{0}': expected '{1}' but got '{2}'. Stack reference: {3}"),
 					FText::FromName(Input->GetInputParameterHandle().GetName()),
 					FText::FromString(InputType.GetName()),
-					FText::FromString(IncommingTypeDef.GetName()),
+					FText::FromString(IncomingTypeDef.GetName()),
 					FText::FromString(GetStackItemPath(StackInputRef))));
 				return;
 			}

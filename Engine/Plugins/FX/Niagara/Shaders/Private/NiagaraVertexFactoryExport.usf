@@ -97,7 +97,7 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 		return;
 	}
 
-	// Genreate the vertex data
+	// Generate the vertex data
 	ResolvedView = ResolveView();
 
 	const int	InstanceId = VertexIndex / NumVerticesPerInstance;

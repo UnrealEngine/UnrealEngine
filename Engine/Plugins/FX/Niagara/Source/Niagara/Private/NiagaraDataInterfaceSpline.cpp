@@ -724,7 +724,7 @@ bool UNiagaraDataInterfaceSpline::PerInstanceTick(void* PerInstanceData, FNiagar
 	check(SystemInstance && PerInstanceData);
 	FNDISpline_InstanceData* InstData = static_cast<FNDISpline_InstanceData*>(PerInstanceData);
 
-	// Reolve the spline parameter
+	// Resolve the spline parameter
 	USplineComponent* SplineComponent = nullptr;
 	if (SourceMode == ENDISpline_SourceMode::Default)
 	{
@@ -1273,7 +1273,7 @@ void UNiagaraDataInterfaceSpline::SampleSplineRotationByUnitDistance(FVectorVMEx
 			FQuat Quat = InstData->GetQuaternionAtDistanceAlongSpline<UseLUT>(DistanceUnitDistance * SplineLength, ESplineCoordinateSpace::Local);
 			TransformHandler.TransformRotation(Quat, TransformQuat);
 
-			*OutQuatX.GetDestAndAdvance() = float(Quat.X);	// LWC Precison Loss
+			*OutQuatX.GetDestAndAdvance() = float(Quat.X);	// LWC Precision Loss
 			*OutQuatY.GetDestAndAdvance() = float(Quat.Y);
 			*OutQuatZ.GetDestAndAdvance() = float(Quat.Z);
 			*OutQuatW.GetDestAndAdvance() = float(Quat.W);

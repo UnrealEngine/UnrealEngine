@@ -1141,10 +1141,10 @@ void FNiagaraDataBuffer::CopyToUnrelated(FNiagaraDataBuffer& DestBuffer, int32 S
 				for (uint32 CompIdx = 0; CompIdx < FloatComponents; ++CompIdx)
 				{
 					const int32 SrcCompOffset = SrcVarLayout.GetFloatComponentStart() + CompIdx;
-					const int32 DestCompOffest = DestVarLayout.GetFloatComponentStart() + CompIdx;
+					const int32 DestCompOffset = DestVarLayout.GetFloatComponentStart() + CompIdx;
 					const float* SrcStart = GetInstancePtrFloat(SrcCompOffset, StartIdx);
 					const float* SrcEnd = GetInstancePtrFloat(SrcCompOffset, StartIdx + InstancesToCopy);
-					float* Dst = DestBuffer.GetInstancePtrFloat(DestCompOffest, DestStartIdx);
+					float* Dst = DestBuffer.GetInstancePtrFloat(DestCompOffset, DestStartIdx);
 					size_t Count = SrcEnd - SrcStart;
 					FMemory::Memcpy(Dst, SrcStart, Count * sizeof(float));
 
@@ -1161,10 +1161,10 @@ void FNiagaraDataBuffer::CopyToUnrelated(FNiagaraDataBuffer& DestBuffer, int32 S
 				for (uint32 CompIdx = 0; CompIdx < IntComponents; ++CompIdx)
 				{
 					const int32 SrcCompOffset = SrcVarLayout.GetInt32ComponentStart() + CompIdx;
-					const int32 DestCompOffest = DestVarLayout.GetInt32ComponentStart() + CompIdx;
+					const int32 DestCompOffset = DestVarLayout.GetInt32ComponentStart() + CompIdx;
 					const int32* SrcStart = GetInstancePtrInt32(SrcCompOffset, StartIdx);
 					const int32* SrcEnd = GetInstancePtrInt32(SrcCompOffset, StartIdx + InstancesToCopy);
-					int32* Dst = DestBuffer.GetInstancePtrInt32(DestCompOffest, DestStartIdx);
+					int32* Dst = DestBuffer.GetInstancePtrInt32(DestCompOffset, DestStartIdx);
 					size_t Count = SrcEnd - SrcStart;
 					FMemory::Memcpy(Dst, SrcStart, Count * sizeof(int32));
 
@@ -1181,10 +1181,10 @@ void FNiagaraDataBuffer::CopyToUnrelated(FNiagaraDataBuffer& DestBuffer, int32 S
 				for (uint32 CompIdx = 0; CompIdx < HalfComponents; ++CompIdx)
 				{
 					const int32 SrcCompOffset = SrcVarLayout.GetHalfComponentStart() + CompIdx;
-					const int32 DestCompOffest = DestVarLayout.GetHalfComponentStart() + CompIdx;
+					const int32 DestCompOffset = DestVarLayout.GetHalfComponentStart() + CompIdx;
 					const FFloat16* SrcStart = GetInstancePtrHalf(SrcCompOffset, StartIdx);
 					const FFloat16* SrcEnd = GetInstancePtrHalf(SrcCompOffset, StartIdx + InstancesToCopy);
-					FFloat16* Dst = DestBuffer.GetInstancePtrHalf(DestCompOffest, DestStartIdx);
+					FFloat16* Dst = DestBuffer.GetInstancePtrHalf(DestCompOffset, DestStartIdx);
 					size_t Count = SrcEnd - SrcStart;
 					FMemory::Memcpy(Dst, SrcStart, Count * sizeof(FFloat16));
 
@@ -1202,24 +1202,24 @@ void FNiagaraDataBuffer::CopyToUnrelated(FNiagaraDataBuffer& DestBuffer, int32 S
 				const uint32 FloatComponents = DestVarLayout.GetNumFloatComponents();
 				for (uint32 CompIdx = 0; CompIdx < FloatComponents; ++CompIdx)
 				{
-					const int32 DestCompOffest = DestVarLayout.GetFloatComponentStart() + CompIdx;
-					float* Dst = DestBuffer.GetInstancePtrFloat(DestCompOffest, DestStartIdx);
+					const int32 DestCompOffset = DestVarLayout.GetFloatComponentStart() + CompIdx;
+					float* Dst = DestBuffer.GetInstancePtrFloat(DestCompOffset, DestStartIdx);
 					FMemory::Memzero(Dst, InstancesToCopy * sizeof(float));
 				}
 
 				const uint32 IntComponents = DestVarLayout.GetNumInt32Components();
 				for (uint32 CompIdx = 0; CompIdx < IntComponents; ++CompIdx)
 				{
-					const int32 DestCompOffest = DestVarLayout.GetInt32ComponentStart() + CompIdx;
-					int32* Dst = DestBuffer.GetInstancePtrInt32(DestCompOffest, DestStartIdx);
+					const int32 DestCompOffset = DestVarLayout.GetInt32ComponentStart() + CompIdx;
+					int32* Dst = DestBuffer.GetInstancePtrInt32(DestCompOffset, DestStartIdx);
 					FMemory::Memzero(Dst, InstancesToCopy * sizeof(int32));
 				}
 
 				const uint32 HalfComponents = DestVarLayout.GetNumHalfComponents();
 				for (uint32 CompIdx = 0; CompIdx < HalfComponents; ++CompIdx)
 				{
-					const int32 DestCompOffest = DestVarLayout.GetHalfComponentStart() + CompIdx;
-					FFloat16* Dst = DestBuffer.GetInstancePtrHalf(DestCompOffest, DestStartIdx);
+					const int32 DestCompOffset = DestVarLayout.GetHalfComponentStart() + CompIdx;
+					FFloat16* Dst = DestBuffer.GetInstancePtrHalf(DestCompOffset, DestStartIdx);
 					FMemory::Memzero(Dst, InstancesToCopy * sizeof(FFloat16));
 				}
 			}
@@ -1469,30 +1469,30 @@ void FNiagaraDataBuffer::PushCPUBuffersToGPU(const TArray<FNiagaraDataBufferRef>
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumFloatComponents(); ++CompIdx)
 						{
 							const int32 SrcCompOffset = SrcVarLayout.GetFloatComponentStart() + CompIdx;
-							const int32 DestCompOffest = DestVarLayout.GetFloatComponentStart() + CompIdx;
+							const int32 DestCompOffset = DestVarLayout.GetFloatComponentStart() + CompIdx;
 							const float* SrcStart = SrcBuffer->GetInstancePtrFloat(SrcCompOffset, 0);
 
-							float* Dst = (float*)(MappedBufferFloat + (DestCompOffest * FloatStride)) + DestInstStart;
+							float* Dst = (float*)(MappedBufferFloat + (DestCompOffset * FloatStride)) + DestInstStart;
 							FMemory::Memcpy(Dst, SrcStart, SrcBuffer->GetNumInstances() * sizeof(float));
 						}
 						check(SrcVarLayout.GetNumInt32Components() == DestVarLayout.GetNumInt32Components());
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumInt32Components(); ++CompIdx)
 						{
 							const int32 SrcCompOffset = SrcVarLayout.GetInt32ComponentStart() + CompIdx;
-							const int32 DestCompOffest = DestVarLayout.GetInt32ComponentStart() + CompIdx;
+							const int32 DestCompOffset = DestVarLayout.GetInt32ComponentStart() + CompIdx;
 							const int32* SrcStart = SrcBuffer->GetInstancePtrInt32(SrcCompOffset, 0);
 
-							int32* Dst = (int32*)(MappedBufferInt32 + (DestCompOffest * Int32Stride)) + DestInstStart;
+							int32* Dst = (int32*)(MappedBufferInt32 + (DestCompOffset * Int32Stride)) + DestInstStart;
 							FMemory::Memcpy(Dst, SrcStart, SrcBuffer->GetNumInstances() * sizeof(int32));
 						}
 						check(SrcVarLayout.GetNumHalfComponents() == DestVarLayout.GetNumHalfComponents());
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumHalfComponents(); ++CompIdx)
 						{
 							const int32 SrcCompOffset = SrcVarLayout.GetHalfComponentStart() + CompIdx;
-							const int32 DestCompOffest = DestVarLayout.GetHalfComponentStart() + CompIdx;
+							const int32 DestCompOffset = DestVarLayout.GetHalfComponentStart() + CompIdx;
 							const FFloat16* SrcStart = SrcBuffer->GetInstancePtrHalf(SrcCompOffset, 0);
 
-							FFloat16* Dst = (FFloat16*)(MappedBufferHalf + (DestCompOffest * HalfStride)) + DestInstStart;
+							FFloat16* Dst = (FFloat16*)(MappedBufferHalf + (DestCompOffset * HalfStride)) + DestInstStart;
 							FMemory::Memcpy(Dst, SrcStart, SrcBuffer->GetNumInstances() * sizeof(FFloat16));
 						}
 					}
@@ -1501,20 +1501,20 @@ void FNiagaraDataBuffer::PushCPUBuffersToGPU(const TArray<FNiagaraDataBufferRef>
 						//This variable is not present in the source buffer so zero this out.
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumFloatComponents(); ++CompIdx)
 						{
-							const int32 DestCompOffest = DestVarLayout.GetFloatComponentStart() + CompIdx;
-							float* Dst = (float*)(MappedBufferFloat + (DestCompOffest * FloatStride)) + DestInstStart;
+							const int32 DestCompOffset = DestVarLayout.GetFloatComponentStart() + CompIdx;
+							float* Dst = (float*)(MappedBufferFloat + (DestCompOffset * FloatStride)) + DestInstStart;
 							FMemory::Memzero(Dst, SrcBuffer->GetNumInstances() * sizeof(float));
 						}
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumInt32Components(); ++CompIdx)
 						{
-							const int32 DestCompOffest = DestVarLayout.GetInt32ComponentStart() + CompIdx;
-							int32* Dst = (int32*)(MappedBufferInt32 + (DestCompOffest * Int32Stride)) + DestInstStart;
+							const int32 DestCompOffset = DestVarLayout.GetInt32ComponentStart() + CompIdx;
+							int32* Dst = (int32*)(MappedBufferInt32 + (DestCompOffset * Int32Stride)) + DestInstStart;
 							FMemory::Memzero(Dst, SrcBuffer->GetNumInstances() * sizeof(int32));
 						}
 						for (uint32 CompIdx = 0; CompIdx < DestVarLayout.GetNumHalfComponents(); ++CompIdx)
 						{
-							const int32 DestCompOffest = DestVarLayout.GetHalfComponentStart() + CompIdx;
-							FFloat16* Dst = (FFloat16*)(MappedBufferHalf + (DestCompOffest * HalfStride)) + DestInstStart;
+							const int32 DestCompOffset = DestVarLayout.GetHalfComponentStart() + CompIdx;
+							FFloat16* Dst = (FFloat16*)(MappedBufferHalf + (DestCompOffset * HalfStride)) + DestInstStart;
 							FMemory::Memzero(Dst, SrcBuffer->GetNumInstances() * sizeof(FFloat16));
 						}
 					}

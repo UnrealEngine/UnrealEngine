@@ -32,17 +32,17 @@ private:
 	TOptional<int32> GetSelectedKeyIndex() const;
 	TOptional<int32> GetMaxKeyIndex() const;
 	void SelectedKeyIndexChanged(int32 InValue);
-	void SelectedKeyIndexComitted(int32 InValue, ETextCommit::Type CommitInfo);
+	void SelectedKeyIndexCommitted(int32 InValue, ETextCommit::Type CommitInfo);
 	void UpdateSelectedKeyIndex(int32 NewKeyIndex);
 
 	TOptional<float> GetSelectedKeyTime() const;
 	void SelectedKeyTimeChanged(float InValue);
-	void SelectedKeyTimeComitted(float InValue, ETextCommit::Type CommitInfo);
+	void SelectedKeyTimeCommitted(float InValue, ETextCommit::Type CommitInfo);
 	void UpdateSelectedKeyTime(float NewKeyTime);
 
 	TOptional<float> GetSelectedKeyValue() const;
 	void SelectedKeyValueChanged(float InValue);
-	void SelectedKeyValueComitted(float InValue, ETextCommit::Type CommitInfo);
+	void SelectedKeyValueCommitted(float InValue, ETextCommit::Type CommitInfo);
 	void UpdateSelectedKeyValue(float NewKeyValue);
 
 	int32 GetSelectedKeyInterpMode() const;

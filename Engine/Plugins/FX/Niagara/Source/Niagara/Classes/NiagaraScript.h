@@ -106,7 +106,7 @@ enum class ENiagaraEmitterDefaultSummaryState : uint8
 };
 
 
-/** Defines different usages for a niagara script's module dependecies. */
+/** Defines different usages for a niagara script's module dependencies. */
 UENUM()
 enum class ENiagaraModuleDependencyUsage : uint8
 {
@@ -1456,7 +1456,7 @@ public:
 #endif
 };
 
-// Forward decl FVersionedNiagaraScriptWeakPtr to suport FVersionedNiagaraScript::ToWeakPtr().
+// Forward decl FVersionedNiagaraScriptWeakPtr to support FVersionedNiagaraScript::ToWeakPtr().
 struct FVersionedNiagaraScriptWeakPtr;
 
 /** Struct combining a script with a specific version.*/

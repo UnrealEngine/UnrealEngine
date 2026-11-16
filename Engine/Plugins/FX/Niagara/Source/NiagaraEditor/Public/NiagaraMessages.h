@@ -71,7 +71,7 @@ public:
 
 	virtual FText GenerateMessageText() const = 0;
 
-	/** Can optionally be overriden to give the message a title/short description. */
+	/** Can optionally be overridden to give the message a title/short description. */
 	virtual FText GenerateMessageTitle() const;
 
 	virtual const FSimpleDelegate& GetDismissHandler() const { return DismissHandler; }

@@ -82,10 +82,10 @@ public:
 	virtual bool SupportsSummaryView() const override { return ObjectGuid.IsSet() && ObjectGuid->IsValid(); }
 	NIAGARAEDITOR_API virtual FHierarchyElementIdentity DetermineSummaryIdentity() const override;
 	
-	/** Gets a custom name for indentifying this stack object. */
+	/** Gets a custom name for identifying this stack object. */
 	FName GetCustomName() const { return CustomName; }
 
-	/** Sets a custon name for identifying this stack object. */
+	/** Sets a custom name for identifying this stack object. */
 	void SetCustomName(FName InCustomName) { CustomName = InCustomName; }
 
 protected:

@@ -78,13 +78,13 @@ void FNiagaraDataInterfaceGrid2DCollectionDetails::CustomizeDetails(IDetailLayou
 					+ SHorizontalBox::Slot()
 					[
 						SNew(STextBlock)
-						.Visibility(this, &FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverideFormatInvisibile)
+						.Visibility(this, &FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverrideFormatInvisible)
 						.Text(this, &FNiagaraDataInterfaceGrid2DCollectionDetails::GetDefaultFormatText)
 					]
 					+ SHorizontalBox::Slot()
 					[
 						SNew(SBox)
-						.Visibility(this, &FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverideFormatVisibile)
+						.Visibility(this, &FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverrideFormatVisible)
 						[
 							Property->CreatePropertyValueWidget()
 						]
@@ -173,13 +173,13 @@ void FNiagaraDataInterfaceGrid2DCollectionDetails::GeneratePreviewAttributes(TAr
 	}
 }
 
-EVisibility FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverideFormatVisibile() const
+EVisibility FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverrideFormatVisible() const
 {
 	UNiagaraDataInterfaceGrid2DCollection* Grid2D = Grid2DInterfacePtr.Get();
 	return Grid2D && Grid2D->bOverrideFormat ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-EVisibility FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverideFormatInvisibile() const
+EVisibility FNiagaraDataInterfaceGrid2DCollectionDetails::IsOverrideFormatInvisible() const
 {
 	UNiagaraDataInterfaceGrid2DCollection* Grid2D = Grid2DInterfacePtr.Get();
 	return Grid2D && !Grid2D->bOverrideFormat ? EVisibility::Visible : EVisibility::Collapsed;

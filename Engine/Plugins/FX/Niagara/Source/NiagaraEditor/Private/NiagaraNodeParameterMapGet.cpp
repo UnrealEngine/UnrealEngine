@@ -616,7 +616,7 @@ bool UNiagaraNodeParameterMapGet::CommitEditablePinName(const FText& InName, UEd
 
 void UNiagaraNodeParameterMapGet::GatherExternalDependencyData(ENiagaraScriptUsage InUsage, const FGuid& InUsageId, FNiagaraScriptHashCollector& HashCollector) const
 {
-	// If we are referencing any parameter collections, we need to register them here... might want to speeed this up in the future 
+	// If we are referencing any parameter collections, we need to register them here... might want to speed this up in the future 
 	// by caching any parameter collections locally.
 	for (const UEdGraphPin* Pin : Pins)
 	{

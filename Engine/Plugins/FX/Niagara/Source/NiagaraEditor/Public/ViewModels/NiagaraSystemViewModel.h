@@ -793,10 +793,10 @@ private:
 
 	FDelegateHandle OnScriptAppliedDelegateHandle;
 
-	/** A flag for preventing reentrancy when syncrhonizing sequencer data. */
+	/** A flag for preventing reentrancy when synchronizing sequencer data. */
 	bool bUpdatingEmittersFromSequencerDataChange;
 
-	/** A flag for preventing reentrancy when syncrhonizing sequencer data. */
+	/** A flag for preventing reentrancy when synchronizing sequencer data. */
 	bool bUpdatingSequencerFromEmitterDataChange;
 
 	/** A flag for preventing reentrancy when synchronizing system selection with sequencer selection */
@@ -806,7 +806,7 @@ private:
 	bool bUpdatingSequencerSelectionFromSystem;
 
 	/** A flag for preventing selection changes when resetting the sequencer tracks due to the emitter handles array changing. */
-	bool bResetingSequencerTracks;
+	bool bResettingSequencerTracks;
 
 	TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::Handle RegisteredHandle;
 

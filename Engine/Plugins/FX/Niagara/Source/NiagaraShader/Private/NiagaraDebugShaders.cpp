@@ -27,7 +27,7 @@ static FAutoConsoleVariableRef CVarNiagaraGpuComputeDebug_FourComponentMode(
 	TEXT("fx.Niagara.GpuComputeDebug.FourComponentMode"),
 	GNiagaraGpuComputeDebug_FourComponentMode,
 	TEXT("Adjust how we visualize four component types\n")
-	TEXT("0 = Visualize RGB (defaut)\n")
+	TEXT("0 = Visualize RGB (default)\n")
 	TEXT("1 = Visualize A\n"),
 	ECVF_Default
 );

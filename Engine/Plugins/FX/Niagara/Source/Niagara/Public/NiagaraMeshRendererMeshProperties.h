@@ -57,9 +57,9 @@ enum class ENiagaraMeshLODMode : uint8
 	ComponentOrigin,
 
 	/*
-	The LOD level is calcuated per particle using the particle position and mesh sphere bounds.
+	The LOD level is calculated per particle using the particle position and mesh sphere bounds.
 	This involves running a dispatch & draw per LOD level.
-	Calculates and renders each particle with it's calcualted LOD level.
+	Calculates and renders each particle with it's calculated LOD level.
 	Increasing 'LOD calculation scale' will result in lower quality LODs being used.
 	*/
 	PerParticle,

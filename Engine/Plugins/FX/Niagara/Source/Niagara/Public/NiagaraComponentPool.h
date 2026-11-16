@@ -86,7 +86,7 @@ public:
 
 	NIAGARA_API void Cleanup(UWorld* World);
 
-	/** Clear all free entires of the specified system. */
+	/** Clear all free entries of the specified system. */
 	NIAGARA_API void ClearPool(UNiagaraSystem* System);
 
 	NIAGARA_API void PrimePool(UNiagaraSystem* Template, UWorld* World);
@@ -124,5 +124,5 @@ private:
 	void RemoveSystemsForMountPoints(const TSet<FString>& MountPoints);
 
 	TMap<TObjectKey<UNiagaraSystem>, FNCPool> WorldParticleSystemPools;
-	double LastParticleSytemPoolCleanTime;
+	double LastParticleSystemPoolCleanTime;
 };

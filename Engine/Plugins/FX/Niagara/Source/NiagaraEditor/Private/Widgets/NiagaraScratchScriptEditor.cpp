@@ -30,7 +30,7 @@ void SNiagaraScratchPadScriptEditor::Construct(const FArguments& InArgs, TShared
 				[
 					SNew(SButton)
 					.OnClicked(this, &SNiagaraScratchPadScriptEditor::OnApplyButtonClicked)
-					.ToolTipText(LOCTEXT("ApplyButtonToolTip", "Apply the current changes to this script.  This will update the selection stack UI and compile neccessary scripts."))
+					.ToolTipText(LOCTEXT("ApplyButtonToolTip", "Apply the current changes to this script.  This will update the selection stack UI and compile necessary scripts."))
 					.IsEnabled(this, &SNiagaraScratchPadScriptEditor::GetApplyButtonIsEnabled)
 					.ContentPadding(FMargin(3.0f, 0.0f))
 					.Content()
@@ -60,7 +60,7 @@ void SNiagaraScratchPadScriptEditor::Construct(const FArguments& InArgs, TShared
 				[
 					SNew(SButton)
 					.OnClicked(this, &SNiagaraScratchPadScriptEditor::OnApplyAndSaveButtonClicked)
-					.ToolTipText(LOCTEXT("ApplyAndSaveButtonToolTip", "Apply the current changes to this script and save.  This will update the selection stack UI and compile neccessary scripts."))
+					.ToolTipText(LOCTEXT("ApplyAndSaveButtonToolTip", "Apply the current changes to this script and save.  This will update the selection stack UI and compile necessary scripts."))
 					.IsEnabled(this, &SNiagaraScratchPadScriptEditor::GetApplyButtonIsEnabled)
 					.ContentPadding(FMargin(3.0f, 0.0f))
 					.Content()

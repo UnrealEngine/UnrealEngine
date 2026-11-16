@@ -744,12 +744,12 @@ private:
 		EvaluateTest(Options, Script, DefaultExeData->WriteDataSets == AsyncTaskExeData->WriteDataSets, TEXT("WriteDataSets"));
 		EvaluateTest(Options, Script, DefaultExeData->StatScopes == AsyncTaskExeData->StatScopes, TEXT("StatScopes"));
 		EvaluateTest(Options, Script, DefaultExeData->LastOpCount == AsyncTaskExeData->LastOpCount, TEXT("LastOpCount"));
-		EvaluateTest(Options, Script, DefaultExeData->ShaderScriptParametersMetadata == AsyncTaskExeData->ShaderScriptParametersMetadata, TEXT("ShaderScirptParameterMetaData"));
+		EvaluateTest(Options, Script, DefaultExeData->ShaderScriptParametersMetadata == AsyncTaskExeData->ShaderScriptParametersMetadata, TEXT("ShaderScriptParameterMetaData"));
 		EvaluateTest(Options, Script, DefaultExeData->ParameterCollectionPaths == AsyncTaskExeData->ParameterCollectionPaths, TEXT("ParameterCollectionPaths"));
 		EvaluateTest(Options, Script, DefaultExeData->SimulationStageMetaData == AsyncTaskExeData->SimulationStageMetaData, TEXT("SimulationStageMetaData"));
 		EvaluateTest(Options, Script, DefaultExeData->bReadsAttributeData == AsyncTaskExeData->bReadsAttributeData, TEXT("bReadsAttributeData"));
 		EvaluateTest(Options, Script, DefaultExeData->AttributesWritten == AsyncTaskExeData->AttributesWritten, TEXT("AttributesWritten"));
-		EvaluateTest(Options, Script, DefaultExeData->StaticVariablesWritten == AsyncTaskExeData->StaticVariablesWritten, TEXT("StaticVaraiblesWritten"));
+		EvaluateTest(Options, Script, DefaultExeData->StaticVariablesWritten == AsyncTaskExeData->StaticVariablesWritten, TEXT("StaticVariablesWritten"));
 		EvaluateTest(Options, Script, DefaultExeData->ErrorMsg == AsyncTaskExeData->ErrorMsg, TEXT("ErrorMsg"));
 		EvaluateTest(Options, Script, DefaultExeData->ExperimentalContextData == AsyncTaskExeData->ExperimentalContextData, TEXT("ExperimentalContextData"));
 		EvaluateTest(Options, Script, DefaultExeData->bReadsSignificanceIndex == AsyncTaskExeData->bReadsSignificanceIndex, TEXT("bReadsSignificanceIndex"));
@@ -765,7 +765,7 @@ private:
 			if (AsyncTaskIndex != INDEX_NONE)
 			{
 				const FNiagaraVariable& AsyncTaskParameter = AsyncTaskExeData->BakedRapidIterationParameters[AsyncTaskIndex];
-				EvaluateTest(Options, Script, AsyncTaskParameter.HoldsSameData(DefaultParameter), TEXT("Mismatched BakedRapidIterationParmaeter data value"));
+				EvaluateTest(Options, Script, AsyncTaskParameter.HoldsSameData(DefaultParameter), TEXT("Mismatched BakedRapidIterationParameter data value"));
 			}
 		}
 	}

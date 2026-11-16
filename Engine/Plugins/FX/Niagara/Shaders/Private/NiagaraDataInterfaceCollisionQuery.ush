@@ -60,7 +60,7 @@ void NDICollisionQuery_QuerySceneDepthGPU(in float3 In_SamplePos, in float3 In_L
 		float SceneDepth1 = CalcSceneDepth(ScreenUV + float2(0.0, View.BufferSizeAndInvSize.w));
 		// When using the forward shading, the normal of the pixel is approximated by the derivative of the world position
 		// of the pixel. But in on the visible edge this derivative can become very high, making CollisionPlane almost
-		// perpendicular to the view plane. In these case the particle may collide the visible edges of the diferent meshes
+		// perpendicular to the view plane. In these case the particle may collide the visible edges of the different meshes
 		// in the view frustum. To avoid this, we disable the collision test if one of the derivate is above a threshold.
 		if (max(abs(SceneDepth - SceneDepth0), abs(SceneDepth - SceneDepth1)) > CollisionDepthBounds)
 		{
@@ -119,7 +119,7 @@ void NDICollisionQuery_QueryScenePartialDepthGPU(in float3 In_SamplePos, in floa
 		float SceneDepth1 = NDICollisionQuery_GetScenePartialDepth(ScreenUV + float2(0.0, View.BufferSizeAndInvSize.w));
 		// When using the forward shading, the normal of the pixel is approximated by the derivative of the world position
 		// of the pixel. But in on the visible edge this derivative can become very high, making CollisionPlane almost
-		// perpendicular to the view plane. In these case the particle may collide the visible edges of the diferent meshes
+		// perpendicular to the view plane. In these case the particle may collide the visible edges of the different meshes
 		// in the view frustum. To avoid this, we disable the collision test if one of the derivate is above a threshold.
 		if (max(abs(SceneDepth - SceneDepth0), abs(SceneDepth - SceneDepth1)) > CollisionDepthBounds)
 		{
@@ -172,7 +172,7 @@ void NDICollisionQuery_QueryCustomDepthGPU(in float3 In_SamplePos, in float3 In_
 		float SceneDepth1 = NDICollisionQuery_GetCustomSceneDepth(ScreenUV + float2(0.0, View.BufferSizeAndInvSize.w));
 		// When using the forward shading, the normal of the pixel is approximated by the derivative of the world position
 		// of the pixel. But in on the visible edge this derivative can become very high, making CollisionPlane almost
-		// perpendicular to the view plane. In these case the particle may collide the visible edges of the diferent meshes
+		// perpendicular to the view plane. In these case the particle may collide the visible edges of the different meshes
 		// in the view frustum. To avoid this, we disable the collision test if one of the derivate is above a threshold.
 		if (max(abs(SceneDepth - SceneDepth0), abs(SceneDepth - SceneDepth1)) > CollisionDepthBounds)
 		{

@@ -54,7 +54,7 @@ struct FNiagaraStatelessEmitterData
 
 	bool											bModulesHaveRendererBindings = false;
 	FNiagaraParameterStore							RendererBindings;			// Contains all bindings for modules & renderers
-	TArray<TPair<int32, FInstancedStruct>>			Expressions;				// Contains a mapping of expression to paramater store entry
+	TArray<TPair<int32, FInstancedStruct>>			Expressions;				// Contains a mapping of expression to parameter store entry
 
 	const UNiagaraStatelessEmitterTemplate*			EmitterTemplate = nullptr;	// Used to access shader information
 
@@ -75,7 +75,7 @@ struct FNiagaraStatelessEmitterData
 	// Calculates the completion age based on the spawn infos / maximum potential lifetime
 	//float CalculateCompletionAge(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos) const;
 
-	// Calculcate the active particle count for all the spawn infos
+	// Calculate the active particle count for all the spawn infos
 	// Optionally appends the per spawn info GPU records into OutGpuSpawnData
 	// If no Age is provided we are calculating the maximum number of particles we could ever spawn
 	uint32 CalculateActiveParticles(int32 InRandomSeed, TConstArrayView<FNiagaraStatelessRuntimeSpawnInfo> RuntimeSpawnInfos, TOptional<float> Age = TOptional<float>(), TArray<FNiagaraStatelessSpawnInfoGpuData>* OutGpuSpawnData = nullptr) const;

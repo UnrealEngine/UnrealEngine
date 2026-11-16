@@ -155,7 +155,7 @@ protected:
 	}
 };
 
-/** Profile containing readiness setings. Customizable by platform. */
+/** Profile containing readiness settings. Customizable by platform. */
 USTRUCT()
 struct FNiagaraReadinessSettingsProfile : public FNiagaraScalabiltiySettingsProfile
 {

@@ -77,14 +77,14 @@ public:
 	{
 		const int32 FrameIndex = ViewModel->GetFrameIndex();
 		const int32 DataOffset = FrameIndex * 2;
-		return FText::Format(LOCTEXT("CpuDataFormat", "CPU Visibile Value = {0}"), GetValueText(DataOffset + 0));
+		return FText::Format(LOCTEXT("CpuDataFormat", "CPU Visible Value = {0}"), GetValueText(DataOffset + 0));
 	}
 
 	FText GetGpuInformation() const
 	{
 		const int32 FrameIndex = ViewModel->GetFrameIndex();
 		const int32 DataOffset = FrameIndex * 2;
-		return FText::Format(LOCTEXT("GpuDataFormat", "GPU Visibile Value = {0}"), GetValueText(DataOffset + 1));
+		return FText::Format(LOCTEXT("GpuDataFormat", "GPU Visible Value = {0}"), GetValueText(DataOffset + 1));
 	}
 
 private:

@@ -167,7 +167,7 @@ public:
 	NIAGARA_API void UnbindParameters(bool bFromComplete = false);
 	void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection);
 
-	// Bindings Override Parameters / Instance Parameters / System Simulation Parameters to the provded parameter store
+	// Bindings Override Parameters / Instance Parameters / System Simulation Parameters to the provided parameter store
 	// I.e. binds all relevant parameters from us and parent, does not do children (i.e. emitters)
 	void BindToParameterStore(FNiagaraParameterStore& ParameterStore);
 	// Unbinds the parameters that would be bound via BindToParameterStore

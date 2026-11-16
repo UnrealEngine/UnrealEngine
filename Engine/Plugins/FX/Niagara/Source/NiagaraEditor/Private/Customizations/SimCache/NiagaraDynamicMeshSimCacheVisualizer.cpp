@@ -47,7 +47,7 @@ namespace NDIDynamicMeshSimCacheVisualizer
 			NumTriangles = CacheFrame->NumTriangles;
 			NumTexCoords = CacheFrame->NumTexCoords;
 
-			Indicies = MakeArrayView((const uint32*)CacheFrame->IndexData.GetData(), CacheFrame->IndexData.Num() / sizeof(uint32));
+			Indices = MakeArrayView((const uint32*)CacheFrame->IndexData.GetData(), CacheFrame->IndexData.Num() / sizeof(uint32));
 
 			if (CacheFrame->PositionOffset != INDEX_NONE)
 			{
@@ -71,7 +71,7 @@ namespace NDIDynamicMeshSimCacheVisualizer
 		uint32 GetNumTriangles() const { return NumTriangles; }
 		uint32 GetNumTexCoords() const { return NumTexCoords; }
 
-		FUintVector3 GetTriangleIndices(uint32 Triangle) const { return FUintVector3(Indicies[Triangle * 3 + 0], Indicies[Triangle * 3 + 1], Indicies[Triangle * 3 + 2]); }
+		FUintVector3 GetTriangleIndices(uint32 Triangle) const { return FUintVector3(Indices[Triangle * 3 + 0], Indices[Triangle * 3 + 1], Indices[Triangle * 3 + 2]); }
 
 		FVector3f GetVertexPosition(uint32 VertexIndex) const { return Positions[VertexIndex]; }
 		FTangentBasis GeVertexTangents(uint32 VertexIndex) const
@@ -104,7 +104,7 @@ namespace NDIDynamicMeshSimCacheVisualizer
 		uint32							NumTriangles = 0;
 		uint32							NumTexCoords = 0;
 
-		TConstArrayView<uint32>			Indicies;
+		TConstArrayView<uint32>			Indices;
 
 		TConstArrayView<FVector3f>		Positions;
 		TConstArrayView<FUintVector2>	TangentBasis;
@@ -188,7 +188,7 @@ namespace NDIDynamicMeshSimCacheVisualizer
 			return ViewingMeshFrameValid;
 		}
 
-		void RefreshContents(bool bForceRefesh = true)
+		void RefreshContents(bool bForceRefresh = true)
 		{
 			if (const FNDIDynamicMeshSimCacheFrame* CacheFrame = GetCurrentMeshFrame())
 			{
@@ -257,7 +257,7 @@ namespace NDIDynamicMeshSimCacheVisualizer
 					),
 					NAME_None,
 					LOCTEXT("TrianglesToClipboard", "Triangles to Clipboard"),
-					LOCTEXT("TrianglesToClipboardTooltip", "Copies the mesh triangles indicies into the clipboard in CSV format"),
+					LOCTEXT("TrianglesToClipboardTooltip", "Copies the mesh triangles indices into the clipboard in CSV format"),
 					FSlateIcon()
 				);
 				ToolbarBuilder.AddToolBarButton(

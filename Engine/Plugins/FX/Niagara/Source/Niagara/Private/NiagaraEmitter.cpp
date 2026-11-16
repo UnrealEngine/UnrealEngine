@@ -88,7 +88,7 @@ static int32 GbEnableEmitterChangeIdMergeLogging = 0;
 static FAutoConsoleVariableRef CVarEnableEmitterChangeIdMergeLogging(
 	TEXT("fx.EnableEmitterMergeChangeIdLogging"),
 	GbEnableEmitterChangeIdMergeLogging,
-	TEXT("If > 0 verbose change id information will be logged to help with debuggin merge issues. \n"),
+	TEXT("If > 0 verbose change id information will be logged to help with debugging merge issues. \n"),
 	ECVF_Default
 );
 
@@ -96,7 +96,7 @@ static int32 GNiagaraEmitterComputePSOPrecacheMode = 1;
 static FAutoConsoleVariableRef CVarNiagaraEmitterComputePSOPrecacheMode(
 	TEXT("fx.Niagara.Emitter.ComputePSOPrecacheMode"),
 	GNiagaraEmitterComputePSOPrecacheMode,
-	TEXT("Controlls how PSO precaching should be done for Niagara compute shaders\n")
+	TEXT("Controls how PSO precaching should be done for Niagara compute shaders\n")
 	TEXT("0 = Disabled (Default).\n")
 	TEXT("1 = Enabled if r.PSOPrecaching is also enabled. Emitters are not allowed to run until they complete if r.PSOPrecache.ProxyCreationStrategy is not set to AlwaysCreate\n")
 	TEXT("2 = Force Enabled.\n")
@@ -1918,7 +1918,7 @@ void FVersionedNiagaraEmitterData::CacheFromCompiledData(const FNiagaraDataSetCo
 #endif
 	}
 
-	// Detemine if we are allowed to execute or not
+	// Determine if we are allowed to execute or not
 	bIsAllowedToExecute = IsAllowedByScalability();
 	if (bIsAllowedToExecute && (SimTarget == ENiagaraSimTarget::GPUComputeSim))
 	{

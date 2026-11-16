@@ -437,7 +437,7 @@ public:
 	/**
 	Get the maximum CPU time in seconds we will simulate to the desired age, when we go beyond this limit ticks will be processed in the next frame.
 	This is only relevant when using the DesiredAge age update mode.
-	Note: The componet will not be visibile if we have ticks to process and SetCanRenderWhileSeeking is set to true
+	Note: The component will not be visible if we have ticks to process and SetCanRenderWhileSeeking is set to true
 	*/
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Max Desired Age Tick Delta"))
 	NIAGARA_API float GetMaxSimTime() const;
@@ -445,7 +445,7 @@ public:
 	/**
 	Sets the maximum CPU time in seconds we will simulate to the desired age, when we go beyond this limit ticks will be processed in the next frame.
 	This is only relevant when using the DesiredAge age update mode.
-	Note: The componet will not be visibile if we have ticks to process and SetCanRenderWhileSeeking is set to true
+	Note: The component will not be visible if we have ticks to process and SetCanRenderWhileSeeking is set to true
 	*/
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Set Max Desired Age Tick Delta"))
 	NIAGARA_API void SetMaxSimTime(float InMaxTime);
@@ -1012,7 +1012,7 @@ private:
 	/** Flag to mark us as currently changing auto attachment as part of Activate/Deactivate so we don't reset in the OnAttachmentChanged() callback. */
 	//uint32 bIsChangingAutoAttachment : 1;
 
-	/** True if we're currently inside an update context reset. This will prevent us from doing some completion work such as releaseing to the pool or auto destroy etc during a reset. */
+	/** True if we're currently inside an update context reset. This will prevent us from doing some completion work such as releasing to the pool or auto destroy etc during a reset. */
 	uint32 bDuringUpdateContextReset : 1;
 
 	/** Stores the current state for pause/unpause desired by the use. Allows us to pause/unpause correctly while also pausing/unpausing via scalability. */

@@ -117,7 +117,7 @@ struct FWidgetSegmentValueOverride
 	TObjectPtr<UTexture2D> DisplayIcon;
 };
 
-/** A struct that serves as display metadata for integer type static switches. Is used in conjuction with the 'EnumStyle' widget customization. */
+/** A struct that serves as display metadata for integer type static switches. Is used in conjunction with the 'EnumStyle' widget customization. */
 USTRUCT()
 struct FNiagaraWidgetNamedIntegerInputValue
 {

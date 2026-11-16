@@ -187,21 +187,21 @@ void FNiagaraEventScriptPropertiesCustomization::CustomizeChildren(TSharedRef<IP
 	// Add bool saying if event spawn scripts should update the initial value of particle attributes.
 	{
 		FText SrcTxt = LOCTEXT("UpdateAttributeInitialValues", "Update Initial Values");
-		FDetailWidgetRow& InitialValuseRow = ChildBuilder.AddCustomRow(SrcTxt);
-		TSharedRef<SWidget> InitialValuseWidget = HandleUpdateInitialValues->CreatePropertyValueWidget();
+		FDetailWidgetRow& InitialValuesRow = ChildBuilder.AddCustomRow(SrcTxt);
+		TSharedRef<SWidget> InitialValuesWidget = HandleUpdateInitialValues->CreatePropertyValueWidget();
 		TAttribute<bool> EnabledAttribute(this, &FNiagaraEventScriptPropertiesCustomization::GetUpdateInitialValuesEnabled);
-		InitialValuseRow.IsEnabled(EnabledAttribute);
+		InitialValuesRow.IsEnabled(EnabledAttribute);
 
 		FSimpleDelegate OnUpdateInitialValuesChangedDelegate = FSimpleDelegate::CreateSP(this, &FNiagaraEventScriptPropertiesCustomization::OnUpdateInitialValuesChanged);
 		HandleUpdateInitialValues->SetOnPropertyValueChanged(OnUpdateInitialValuesChangedDelegate);
 
-		InitialValuseRow.NameWidget
+		InitialValuesRow.NameWidget
 			[
 				HandleUpdateInitialValues->CreatePropertyNameWidget()
 			];
-		InitialValuseRow.ValueWidget
+		InitialValuesRow.ValueWidget
 			[
-				InitialValuseRow.ValueWidget.Widget = InitialValuseWidget
+				InitialValuesRow.ValueWidget.Widget = InitialValuesWidget
 			];
 	}
 }

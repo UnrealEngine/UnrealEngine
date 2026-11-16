@@ -419,12 +419,12 @@ void UNiagaraSimulationStageGeneric::PostEditChangeProperty(struct FPropertyChan
 		GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsZ),
 	};
 
-	static const TSet<FName> ForceCompileMemberPropertyNamess =
+	static const TSet<FName> ForceCompileMemberPropertyNames =
 	{
 		GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateRange),
 	};
 
-	const bool bNeedsRecompile = ForceCompilePropertyNames.Contains(PropertyName) || ForceCompileMemberPropertyNamess.Contains(MemberPropertyName);
+	const bool bNeedsRecompile = ForceCompilePropertyNames.Contains(PropertyName) || ForceCompileMemberPropertyNames.Contains(MemberPropertyName);
 	if (bNeedsRecompile)
 	{
 		RequestRecompile();

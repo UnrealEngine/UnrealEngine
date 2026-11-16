@@ -29,7 +29,7 @@ struct FNDCAccessContext_GameplayBurst : public FNDCAccessContext_MapBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, InlineEditConditionToggle))
 	uint8 bOverrideCellSize : 1 = false;
 	
-	/** If true the SystemBoundsPadding in the context will override the bounds padding defind in the NDC. */
+	/** If true the SystemBoundsPadding in the context will override the bounds padding defined in the NDC. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (NDCAccessContextInput, InlineEditConditionToggle))
 	uint8 bOverrideBoundsPadding : 1 = false;
 

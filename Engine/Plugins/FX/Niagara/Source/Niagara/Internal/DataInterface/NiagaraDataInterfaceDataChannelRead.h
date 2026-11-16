@@ -288,7 +288,7 @@ struct FNDIDataChannelReadInstanceData
 	FNiagaraDataChannelDataPtr DataChannelData = nullptr;
 	
 	/** Cached hash to check if the layout of our source data has changed. */
-	uint64 ChachedDataSetLayoutHash = INDEX_NONE;
+	uint64 CachedDataSetLayoutHash = INDEX_NONE;
 
 	/** When true we should update our function binding info on the RT next tick. */
 	mutable bool bUpdateFunctionBindingRTData = false;

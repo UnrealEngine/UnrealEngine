@@ -16,13 +16,13 @@ static FAutoConsoleVariableRef CVarScalabilityUpdateTime_Medium(TEXT("fx.Niagara
 static FAutoConsoleVariableRef CVarScalabilityUpdateTime_High(TEXT("fx.NiagaraScalabilityUpdateTime_High"), GScalabilityUpdateTime_High, TEXT("Time in seconds between updates to scalability states for Niagara systems set to update at High frequency. \n"), ECVF_Default);
 
 static int32 GScalabilityManParallelThreshold = 50;
-static FAutoConsoleVariableRef CVarScalabilityManParallelThreshold(TEXT("fx.ScalabilityManParallelThreshold"), GScalabilityManParallelThreshold, TEXT("Number of instances required for a niagara significance manger to go parallel for it's update. \n"), ECVF_Default);
+static FAutoConsoleVariableRef CVarScalabilityManParallelThreshold(TEXT("fx.ScalabilityManParallelThreshold"), GScalabilityManParallelThreshold, TEXT("Number of instances required for a niagara significance manager to go parallel for it's update. \n"), ECVF_Default);
 
 static int32 GScalabilityMaxUpdatesPerFrame = 50;
 static FAutoConsoleVariableRef CVarScalabilityMaxUpdatesPerFrame(TEXT("fx.ScalabilityMaxUpdatesPerFrame"), GScalabilityMaxUpdatesPerFrame, TEXT("Number of instances that can be processed per frame when updating scalability state. -1 for all of them. \n"), ECVF_Default);
 
 static int32 GApplyInstanceCountsRigidly = 0;
-static FAutoConsoleVariableRef CVarApplyInstanceCountsRigidly(TEXT("fx.Niagara.Scalability.ApplyInstanceCountsRigidly"), GApplyInstanceCountsRigidly, TEXT("If true we'll apply instance counts more rigidly. Un-culled Systems wil not be able to activate until overall systems fall below the instance count. \n"), ECVF_Default);
+static FAutoConsoleVariableRef CVarApplyInstanceCountsRigidly(TEXT("fx.Niagara.Scalability.ApplyInstanceCountsRigidly"), GApplyInstanceCountsRigidly, TEXT("If true we'll apply instance counts more rigidly. Un-culled Systems will not be able to activate until overall systems fall below the instance count. \n"), ECVF_Default);
 
 static float GetScalabilityUpdatePeriod(ENiagaraScalabilityUpdateFrequency Frequency)
 {
@@ -836,7 +836,7 @@ void FNiagaraScalabilityManager::Dump()
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
 	UE_LOGF(LogNiagara, Display, "Effect Type: %ls", *EffectType->GetPathName());
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------");
-	UE_LOGF(LogNiagara, Display, "| Summary for managed systems of this effect type. Does NOT inclued all possible Niagara FX in scene. |");
+	UE_LOGF(LogNiagara, Display, "| Summary for managed systems of this effect type. Does NOT include all possible Niagara FX in scene. |");
 	UE_LOGF(LogNiagara, Display, "| Num Managed Effects: %d |", ManagedEntries.Num());
 	UE_LOGF(LogNiagara, Display, "| Num Active: %d |", ManagedEntries.Num() - Summary.NumCulled);
 	UE_LOGF(LogNiagara, Display, "| Num Culled: %d |", Summary.NumCulled);

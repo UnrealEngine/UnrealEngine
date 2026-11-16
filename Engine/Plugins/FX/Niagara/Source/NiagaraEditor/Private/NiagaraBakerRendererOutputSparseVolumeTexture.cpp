@@ -148,7 +148,7 @@ bool FNiagaraBakerRendererOutputSparseVolumeTexture::BeginBake(FNiagaraBakerFeed
 	{
 		if (FoundAssets.Num() > 0)
 		{
-			if (UObject* ExistingOject = StaticLoadObject(UAnimatedSparseVolumeTexture::StaticClass(), nullptr, *AssetFullName))
+			if (UObject* ExistingObject = StaticLoadObject(UAnimatedSparseVolumeTexture::StaticClass(), nullptr, *AssetFullName))
 			{
 				FoundAsset = true;
 			}
@@ -377,7 +377,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 		{
 			if (FoundAssets.Num() > 0)
 			{
-				if (UObject* ExistingOject = StaticLoadObject(UAnimatedSparseVolumeTexture::StaticClass(), nullptr, *LoopedAssetFullName))
+				if (UObject* ExistingObject = StaticLoadObject(UAnimatedSparseVolumeTexture::StaticClass(), nullptr, *LoopedAssetFullName))
 				{
 					FoundAsset = true;
 				}

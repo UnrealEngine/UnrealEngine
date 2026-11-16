@@ -1369,7 +1369,7 @@ struct FDirectReadParamHandler
 	}
 
 	FORCEINLINE FNiagaraEmitterInstance* GetEmitterInstance() { return InstanceData->EmitterInstance; }
-	FORCEINLINE FNiagaraSystemInstance* GetSysteInstance() { return InstanceData->SystemInstance; }
+	FORCEINLINE FNiagaraSystemInstance* GetSystemInstance() { return InstanceData->SystemInstance; }
 
 	FORCEINLINE FNiagaraID GetID() { return FNiagaraID(ParticleIDIndexParam.GetAndAdvance(), ParticleIDAcquireTagParam.GetAndAdvance()); }
 	FORCEINLINE void SetValid(bool bValid) { OutValid.SetAndAdvance(FNiagaraBool(bValid)); }
@@ -1509,7 +1509,7 @@ struct FDirectReadByIndexParamHandler
 	}
 
 	FORCEINLINE FNiagaraEmitterInstance* GetEmitterInstance() { return InstanceData->EmitterInstance; }
-	FORCEINLINE FNiagaraSystemInstance* GetSysteInstance() { return InstanceData->SystemInstance; }
+	FORCEINLINE FNiagaraSystemInstance* GetSystemInstance() { return InstanceData->SystemInstance; }
 
 	FORCEINLINE int32 GetIndex() { return ParticleIndexParam.GetAndAdvance(); }
 	FORCEINLINE void SetValid(bool bValid) { OutValid.SetAndAdvance(FNiagaraBool(bValid)); }
@@ -2374,13 +2374,13 @@ void UNiagaraDataInterfaceParticleRead::GetFeedback(UNiagaraSystem* Asset, UNiag
 		}
 	}
 
-	// Now check if any script uses functions that require persisitent ID access
+	// Now check if any script uses functions that require persistent ID access
 	TArray<FNiagaraFunctionSignature> PersistentIDFunctions;
 	TArray<FNiagaraFunctionSignature> IndexFunctions;
 	GetPersistentIDFunctions(PersistentIDFunctions);
 	GetIndexFunctions(IndexFunctions);
 
-	bool bHasPersistenIDAccessWarning = [this, &Scripts, &PersistentIDFunctions]()
+	bool bHasPersistentIDAccessWarning = [this, &Scripts, &PersistentIDFunctions]()
 	{
 		for (const auto Script : Scripts)
 		{
@@ -2481,7 +2481,7 @@ void UNiagaraDataInterfaceParticleRead::GetFeedback(UNiagaraSystem* Asset, UNiag
 				// This is likely from a system script
 				else if (FoundSourceEmitter.GetEmitterData() && FoundSourceEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::GPUComputeSim)
 				{
-					FText Msg = LOCTEXT("SourceSystemSimTypeMismatchError", "Sytem script can not read from GPU emitter!");
+					FText Msg = LOCTEXT("SourceSystemSimTypeMismatchError", "System script can not read from GPU emitter!");
 					OutErrors.AddUnique(FNiagaraDataInterfaceError(Msg, Msg, FNiagaraDataInterfaceFix()));
 				}
 			}
@@ -2490,7 +2490,7 @@ void UNiagaraDataInterfaceParticleRead::GetFeedback(UNiagaraSystem* Asset, UNiag
 
 	// If we found persistent ID functions in use and the target emitter isn't set to expose them, trigger a fixable warning.
 	FVersionedNiagaraEmitterData* EmitterData = FoundSourceEmitter.GetEmitterData();
-	if (bHasPersistenIDAccessWarning && EmitterData && EmitterData->bRequiresPersistentIDs == false)
+	if (bHasPersistentIDAccessWarning && EmitterData && EmitterData->bRequiresPersistentIDs == false)
 	{
 		FNiagaraDataInterfaceError SourceEmitterNeedsPersistentIDError(LOCTEXT("SourceEmitterNeedsPersistenIDError", "Source Emitter Needs PersistentIDs set."),
 			LOCTEXT("SourceEmitterNeedsPersistenIDErrorSummary", "Source emitter needs persistent id's set."),

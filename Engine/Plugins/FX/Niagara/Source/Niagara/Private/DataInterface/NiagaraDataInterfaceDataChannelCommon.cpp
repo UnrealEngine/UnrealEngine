@@ -340,7 +340,7 @@ namespace NDIDataChannelUtilities
 
 			{TEXT("DefaultOutputsShaderCode"),				FString(TEXT("DefaultOutputsShaderCode"))},
 			{TEXT("PerParameterFunctionDefinitions"),		FString(TEXT("PerParameterFunctionDefinitions"))},//Per parameter helper/access functions
-			{TEXT("PerFunctionParameterShaderCode"),		FString(TEXT("PerFunctionParameterShaderCode"))},//Per paraemter shader code embeddded in the DI function body
+			{TEXT("PerFunctionParameterShaderCode"),		FString(TEXT("PerFunctionParameterShaderCode"))},//Per paraemter shader code embedded in the DI function body
 
 			//Per function parameter args. These will be changed with each parameter written
 			{TEXT("FunctionParameterIndex"),				TEXT("FunctionParameterIndex")},//Function parameter index allowing us to look up the layout information for the correct parameter to the function.

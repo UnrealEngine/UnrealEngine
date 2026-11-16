@@ -222,9 +222,9 @@ struct FNDCMapKeyWriter
 		DestKey.KeyObjects.Add(ObjectKey);
 	}
 
-	inline void operator<<(const FNiagaraSystemCollectionData& SystemCollecton)
+	inline void operator<<(const FNiagaraSystemCollectionData& SystemCollection)
 	{
-		for(const TObjectPtr<UNiagaraSystem>& System : SystemCollecton.GetSystems())
+		for(const TObjectPtr<UNiagaraSystem>& System : SystemCollection.GetSystems())
 		{
 			*this << System;
 		}
@@ -263,7 +263,7 @@ public:
 
 protected:
 
-	/** Niagara System (or System Collection) that we should spawn to listen for and handle NDC data. Can be overriden per via the SystemToSpawn property in the Access Context. */
+	/** Niagara System (or System Collection) that we should spawn to listen for and handle NDC data. Can be overridden per via the SystemToSpawn property in the Access Context. */
 	UPROPERTY(EditAnywhere, Category = "Data Channel", meta = (AllowedClasses = "/Script/Niagara.NiagaraSystem,/Script/Niagara.NiagaraSystemCollection"))
 	TObjectPtr<UObject> DefaultSystemToSpawn;
 };

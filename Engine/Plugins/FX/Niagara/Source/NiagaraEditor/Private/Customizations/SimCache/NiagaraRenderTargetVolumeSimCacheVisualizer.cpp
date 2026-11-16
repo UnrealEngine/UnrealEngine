@@ -55,7 +55,7 @@ public:
 	TStrongObjectPtr<UHeterogeneousVolumeComponent> PreviewComponent;
 
 	void SetTemperatureMask(ENiagaraRenderTargetVolumeVisualizerMask NewMask);
-	ENiagaraRenderTargetVolumeVisualizerMask TemparatureMask = ENiagaraRenderTargetVolumeVisualizerMask::G;
+	ENiagaraRenderTargetVolumeVisualizerMask TemperatureMask = ENiagaraRenderTargetVolumeVisualizerMask::G;
 
 	void SetDensityScale(float NewValue);
 	float DensityScale = 0.1f;
@@ -118,7 +118,7 @@ TSharedPtr<SWidget> FNiagaraRenderTargetVolumeSimCacheVisualizer::CreateWidgetFo
 				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 				.CurrentValue_Lambda([Viewport]()
 				{
-					return static_cast<int32>(Viewport->TemparatureMask);
+					return static_cast<int32>(Viewport->TemperatureMask);
 				})
 				.OnEnumSelectionChanged_Lambda([Viewport](int32 NewValue, ESelectInfo::Type)
 				{
@@ -379,7 +379,7 @@ void SNiagaraVolumeTextureViewport::SetTemperatureMask(ENiagaraRenderTargetVolum
 			PreviewComponent->ConditionalPostLoad();
 			SetDensityScale(DensityScale);
 			PreviewComponent->MarkRenderStateDirty();
-			TemparatureMask = NewMask;
+			TemperatureMask = NewMask;
 		}
 	}
 }

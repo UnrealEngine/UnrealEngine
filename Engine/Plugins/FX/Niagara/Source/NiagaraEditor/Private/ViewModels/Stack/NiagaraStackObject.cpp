@@ -320,8 +320,8 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 	{
 		NewIssues.Add(FStackIssue(
 			EStackIssueSeverity::Warning,
-			NSLOCTEXT("StackObject", "ObjectNotTransactionalShort", "Object is not transctional, undo won't work for it!"),
-			NSLOCTEXT("StackObject", "ObjectNotTransactionalLong", "Object is not transctional, undo won't work for it! Please report this to the Niagara dev team."),
+			NSLOCTEXT("StackObject", "ObjectNotTransactionalShort", "Object is not transactional, undo won't work for it!"),
+			NSLOCTEXT("StackObject", "ObjectNotTransactionalLong", "Object is not transactional, undo won't work for it! Please report this to the Niagara dev team."),
 			GetStackEditorDataKey(),
 			false,
 			{

@@ -122,7 +122,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DecalColorBinding;
 
-	/** Should the decal be visibile or not, works in conjunction with RendererVisibilityTagBinding to determine visibility. */
+	/** Should the decal be visible or not, works in conjunction with RendererVisibilityTagBinding to determine visibility. */
 	UPROPERTY(EditAnywhere, Category = "Bindings")
 	FNiagaraVariableAttributeBinding DecalVisibleBinding;
 

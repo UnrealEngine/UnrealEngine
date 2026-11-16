@@ -476,7 +476,7 @@ bool FNiagaraSimCacheCompare::CompareEmitter(const UNiagaraSimCache& LhsCache, c
 	bool bAttributesEqual = true;
 	for (const FNiagaraSimCacheVariable& CompareVariable : CompareVariables)
 	{
-		const FName AtributeName = CompareVariable.Variable.GetName();
+		const FName AttributeName = CompareVariable.Variable.GetName();
 		
 		TArray<float> LhsFloats;
 		TArray<float> RhsFloats;
@@ -484,8 +484,8 @@ bool FNiagaraSimCacheCompare::CompareEmitter(const UNiagaraSimCache& LhsCache, c
 		TArray<FFloat16> RhsHalfs;
 		TArray<int32> LhsInts;
 		TArray<int32> RhsInts;
-		LhsCache.ReadAttribute(LhsFloats, LhsHalfs, LhsInts, AtributeName, EmitterName, FrameIndex);
-		RhsCache.ReadAttribute(RhsFloats, RhsHalfs, RhsInts, AtributeName, EmitterName, FrameIndex);
+		LhsCache.ReadAttribute(LhsFloats, LhsHalfs, LhsInts, AttributeName, EmitterName, FrameIndex);
+		RhsCache.ReadAttribute(RhsFloats, RhsHalfs, RhsInts, AttributeName, EmitterName, FrameIndex);
 
 		// Specialize comparison for quaternions
 		TStringBuilder<1024> ValueDiff;
@@ -510,7 +510,7 @@ bool FNiagaraSimCacheCompare::CompareEmitter(const UNiagaraSimCache& LhsCache, c
 		{
 			AddError(
 				OutDifferences,
-				FString::Printf(TEXT("%s different particle data - frame %d attribute %s - %s"), *EmitterNameString, FrameIndex, *AtributeName.ToString(), ValueDiff.ToString())
+				FString::Printf(TEXT("%s different particle data - frame %d attribute %s - %s"), *EmitterNameString, FrameIndex, *AttributeName.ToString(), ValueDiff.ToString())
 			);
 			bAttributesEqual = false;
 		}

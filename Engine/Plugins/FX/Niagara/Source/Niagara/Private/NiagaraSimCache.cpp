@@ -776,7 +776,7 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 	if (DataInterfaceStorage.IsEmpty() == false)
 	{
 		const int FrameIndex = CacheFrames.Num() - 1;
-		bool bDataInterfacesSucess = true;
+		bool bDataInterfacesSuccess = true;
 		FString DataInterfaceName;
 		TSet<FNiagaraVariableBase> VisitedDataInterfaces;
 
@@ -796,7 +796,7 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 					const void* PerInstanceData = Helper.SystemInstance->FindDataInterfaceInstanceData(DataInterface);
 					if (!SimCacheCustomStorageInterface->SimCacheWriteFrame(StorageObject, FrameIndex, Helper.SystemInstance, PerInstanceData, FeedbackContext))
 					{
-						bDataInterfacesSucess = false;
+						bDataInterfacesSuccess = false;
 						DataInterfaceName += FString::Printf(TEXT("%s "), *DataInterface->GetName());
 					}
 				}
@@ -805,7 +805,7 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 		);
 
 		// A data interface failed to write information
-		if (bDataInterfacesSucess == false)
+		if (bDataInterfacesSuccess == false)
 		{
 			FeedbackContext.Errors.Emplace(FString::Printf(TEXT("Data interface(s) %s failed to write information for system %s"), *DataInterfaceName, *Helper.SystemInstance->GetCrashReporterTag()));
 			SoftNiagaraSystem.Reset();
@@ -829,16 +829,16 @@ bool UNiagaraSimCache::EndWrite(bool bAllowAnalytics)
 
 	if (DataInterfaceStorage.IsEmpty() == false)
 	{
-		bool bDataInterfacesSucess = true;
+		bool bDataInterfacesSuccess = true;
 		for ( auto it=DataInterfaceStorage.CreateIterator(); it; ++it )
 		{
 			UClass* DataInterfaceClass = it.Key().GetType().GetClass();
 			check(DataInterfaceClass != nullptr);
 			INiagaraSimCacheCustomStorageInterface* SimCacheCustomStorageInterface = CastChecked<INiagaraSimCacheCustomStorageInterface>(DataInterfaceClass->GetDefaultObject());
-			bDataInterfacesSucess &= SimCacheCustomStorageInterface->SimCacheEndWrite(it.Value());
+			bDataInterfacesSuccess &= SimCacheCustomStorageInterface->SimCacheEndWrite(it.Value());
 		}
 
-		if (bDataInterfacesSucess == false)
+		if (bDataInterfacesSuccess == false)
 		{
 			SoftNiagaraSystem.Reset();
 		}
@@ -1166,7 +1166,7 @@ bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagara
 		DIReadContext.LWCTileA				= CacheFrames[FrameIndex].LWCTile;
 		DIReadContext.LWCTileB				= CacheFrames[NextFrameIndex].LWCTile;
 
-		bool bDataInterfacesSucess = true;
+		bool bDataInterfacesSuccess = true;
 
 		FNiagaraDataInterfaceUtilities::ForEachDataInterface(
 			Helper.SystemInstance,
@@ -1227,7 +1227,7 @@ bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagara
 							DIReadContext.RebaseData = false;
 						}
 
-						bDataInterfacesSucess &= SimCacheCustomStorageInterface->SimCacheReadFrame(DIReadContext);
+						bDataInterfacesSuccess &= SimCacheCustomStorageInterface->SimCacheReadFrame(DIReadContext);
 					}
 				}
 				return true;
@@ -1235,7 +1235,7 @@ bool UNiagaraSimCache::ReadFrame(int32 FrameIndex, float FrameFraction, FNiagara
 		);
 
 
-		if (bDataInterfacesSucess == false)
+		if (bDataInterfacesSuccess == false)
 		{
 			return false;
 		}

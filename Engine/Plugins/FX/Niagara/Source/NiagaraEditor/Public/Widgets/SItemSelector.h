@@ -874,7 +874,7 @@ private:
 			FOnDoesItemMatchFilterText InOnDoesItemMatchFilterText, FOnGetItemWeight InOnGetItemWeight, 
 			FOnDoesItemPassCustomFilter InOnDoesItemPassCustomFilter, FOnDoesSectionPassCustomFilter InOnDoesSectionPassCustomFilter,
 			FOnGetSectionData InOnGetSectionData, TAttribute<bool> InHideSingleSection,
-			bool bInPreseveExpansionOnRefresh, bool bInPreserveSelectionOnRefresh,
+			bool bInPreserveExpansionOnRefresh, bool bInPreserveSelectionOnRefresh,
 			FOnGetKeyForItem& InOnGetKeyForItem, FOnGetKeyForCategory& InOnGetKeyForCategory, FOnGetKeyForSection& InOnGetKeyForSection,
 			FOnSuggestionUpdated InOnSuggestionUpdated)
 			: Items(InItems)
@@ -893,7 +893,7 @@ private:
 			, OnDoesSectionPassCustomFilter(InOnDoesSectionPassCustomFilter)
 			, OnGetSectionData(InOnGetSectionData)
 			, HideSingleSection(InHideSingleSection)
-			, bPreserveExpansionOnRefresh(bInPreseveExpansionOnRefresh)
+			, bPreserveExpansionOnRefresh(bInPreserveExpansionOnRefresh)
 			, bPreserveSelectionOnRefresh(bInPreserveSelectionOnRefresh)
 			, OnGetKeyForItem(InOnGetKeyForItem)
 			, OnGetKeyForCategory(InOnGetKeyForCategory)

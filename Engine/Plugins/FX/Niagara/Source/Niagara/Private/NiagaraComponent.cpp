@@ -667,7 +667,7 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 
 	if (!::IsValid(Asset))
 	{
-		//-TODO: If our Asset is null or has become Garbage should we force deactive the component / ticking?
+		//-TODO: If our Asset is null or has become Garbage should we force deactivate the component / ticking?
 		return;
 	}
 
@@ -910,7 +910,7 @@ void UNiagaraComponent::SetPaused(bool bInPaused)
 bool UNiagaraComponent::IsPaused()const
 {
 	//check the system instance is actually in the right state. 
-	//In cases where we don't have a system instance or we're culled by scalability, the instance can have a differnt internal state to the user's desired state.
+	//In cases where we don't have a system instance or we're culled by scalability, the instance can have a different internal state to the user's desired state.
 	bool bIsInstanceValid = SystemInstanceController.IsValid();
 	bool bIsInstanceRunning = bIsInstanceValid && SystemInstanceController->GetRequestedExecutionState() == ENiagaraExecutionState::Active && SystemInstanceController->GetActualExecutionState() == ENiagaraExecutionState::Active;
 	ensure(bIsInstanceRunning == false || bIsCulledByScalability || SystemInstanceController->IsPaused() == bDesiredPauseState);
@@ -2310,7 +2310,7 @@ FBoxSphereBounds UNiagaraComponent::CalcBounds(const FTransform& LocalToWorld) c
 	FScopeCycleCounter SystemStatCounter(Asset ? Asset->GetStatID(true, false) : TStatId());
 
 	// When inactive and using auto attachments do not include our bounds as they will be in an invalid location
-	// While active it's more complicated as we could become detatched and wish to play the remainder of the effect so we must include them
+	// While active it's more complicated as we could become detached and wish to play the remainder of the effect so we must include them
 	const USceneComponent* UseAutoParent = (bAutoManageAttachment && GetAttachParent() == nullptr) ? AutoAttachParent.Get() : nullptr;
 	if (UseAutoParent && !IsActive())
 	{

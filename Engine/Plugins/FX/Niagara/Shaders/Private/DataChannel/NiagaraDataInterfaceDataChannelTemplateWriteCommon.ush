@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /**
-Template hlsl for Data Channel Write DI functions to apply to their own that is shared accross all functions for the DI.
+Template hlsl for Data Channel Write DI functions to apply to their own that is shared across all functions for the DI.
 */
 
 //Data bound for other readers on the GPU is written into one large shared buffer
@@ -42,7 +42,7 @@ struct FNDCAccessContext_{ParameterName}
 	int WriteIndexCPU;
 	int WriteIndexGPU;
 		
-	//Component start offests for the current parameter.
+	//Component start offsets for the current parameter.
 	int ParameterComponentStart_Float;
 	int ParameterComponentStart_Int32;
 	//TODO: Half Support | int ParameterComponentStart_Half;
@@ -103,7 +103,7 @@ struct FNDCAccessContext_{ParameterName}
 		return OutIndex;
 	}
 	
-	//Initialize our append indices. Called at the start of the append funciton.
+	//Initialize our append indices. Called at the start of the append function.
 	bool InitAppend()
 	{
 		WriteIndexGPU = GetAppendIndex(GetGPUInstanceCountOffset(), GetGPUBufferSize());
@@ -122,7 +122,7 @@ struct FNDCAccessContext_{ParameterName}
 		return bValidParameter;
 	}
 	
-	//Initialize for wrting the current parameter to the GPU buffers
+	//Initialize for writing the current parameter to the GPU buffers
 	bool InitForGPUWrite()
 	{
 		bReadGPUOrCPU = true;
@@ -134,7 +134,7 @@ struct FNDCAccessContext_{ParameterName}
 		return ShouldWriteGPUData();
 	}
 
-	//Initialize for wrting the current parameter to the "CPU" buffers
+	//Initialize for writing the current parameter to the "CPU" buffers
 	bool InitForCPUWrite()
 	{
 		bReadGPUOrCPU = false;

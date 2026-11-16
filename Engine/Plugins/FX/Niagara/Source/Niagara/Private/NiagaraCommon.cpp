@@ -910,7 +910,7 @@ void FNiagaraVariableAttributeBinding::SetValue(const FName& InValue, const FVer
 	}
 	else if (bIsStackContextValue)
 	{
-		ensureMsgf(!bIsStackContextValue, TEXT("Should not get to this point! Should be covered by first two branch expresssions."));
+		ensureMsgf(!bIsStackContextValue, TEXT("Should not get to this point! Should be covered by first two branch expressions."));
 	}
 	RootName = RootVariable.GetName();
 

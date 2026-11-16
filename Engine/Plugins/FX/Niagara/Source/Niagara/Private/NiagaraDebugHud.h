@@ -300,7 +300,7 @@ private:
 	void DrawValidation(class FNiagaraWorldManager* WorldManager, class FCanvas* DrawCanvas, FVector2f& TextLocation);
 	void DrawComponents(class FNiagaraWorldManager* WorldManager, class UCanvas* Canvas);
 	void DrawMessages(class FNiagaraWorldManager* WorldManager, class FCanvas* DrawCanvas, FVector2f& TextLocation);
-	void DrawDebugGeomerty(class FNiagaraWorldManager* WorldManager, class UCanvas* DrawCanvas);
+	void DrawDebugGeometry(class FNiagaraWorldManager* WorldManager, class UCanvas* DrawCanvas);
 
 #if WITH_EDITORONLY_DATA
 	void OnSystemCompiled(UNiagaraSystem* NiagaraSystem);

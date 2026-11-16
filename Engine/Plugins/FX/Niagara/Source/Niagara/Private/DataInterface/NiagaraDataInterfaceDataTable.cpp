@@ -142,7 +142,7 @@ namespace NDIDataTableLocal
 
 	private:
 		template<typename TTypeFrom, typename TTypeTo>
-		void AddRowColum(UScriptStruct* RowStruct, FProperty* Property, const FNiagaraTypeDefinition& TypeDef)
+		void AddRowColumn(UScriptStruct* RowStruct, FProperty* Property, const FNiagaraTypeDefinition& TypeDef)
 		{
 			const FName PropertyName(*RowStruct->GetAuthoredNameForField(Property));
 			Columns.Emplace(FNiagaraVariableBase(TypeDef, PropertyName), RowStride);
@@ -178,37 +178,37 @@ namespace NDIDataTableLocal
 			{
 				if (Property->IsA<const FIntProperty>())
 				{
-					AddRowColum<int32, int32>(RowStruct, Property, FNiagaraTypeDefinition::GetIntDef());
+					AddRowColumn<int32, int32>(RowStruct, Property, FNiagaraTypeDefinition::GetIntDef());
 				}
 				else if (Property->IsA<const FFloatProperty>())
 				{
-					AddRowColum<float, float>(RowStruct, Property, FNiagaraTypeDefinition::GetFloatDef());
+					AddRowColumn<float, float>(RowStruct, Property, FNiagaraTypeDefinition::GetFloatDef());
 				}
 				else if (Property->IsA<const FDoubleProperty>())
 				{
-					AddRowColum<double, float>(RowStruct, Property, FNiagaraTypeDefinition::GetFloatDef());
+					AddRowColumn<double, float>(RowStruct, Property, FNiagaraTypeDefinition::GetFloatDef());
 				}
 				else if ( const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
 				{
 					if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
 					{
-						AddRowColum<FVector2D, FVector2f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec2Def());
+						AddRowColumn<FVector2D, FVector2f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec2Def());
 					}
 					else if (StructProperty->Struct == TBaseStructure<FVector>::Get())
 					{
-						AddRowColum<FVector, FVector3f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec3Def());
+						AddRowColumn<FVector, FVector3f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec3Def());
 					}
 					else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
 					{
-						AddRowColum<FVector4, FVector4f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec4Def());
+						AddRowColumn<FVector4, FVector4f>(RowStruct, Property, FNiagaraTypeDefinition::GetVec4Def());
 					}
 					else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
 					{
-						AddRowColum<FQuat, FQuat4f>(RowStruct, Property, FNiagaraTypeDefinition::GetQuatDef());
+						AddRowColumn<FQuat, FQuat4f>(RowStruct, Property, FNiagaraTypeDefinition::GetQuatDef());
 					}
 					else if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
 					{
-						AddRowColum<FLinearColor, FLinearColor>(RowStruct, Property, FNiagaraTypeDefinition::GetColorDef());
+						AddRowColumn<FLinearColor, FLinearColor>(RowStruct, Property, FNiagaraTypeDefinition::GetColorDef());
 					}
 				}
 			}

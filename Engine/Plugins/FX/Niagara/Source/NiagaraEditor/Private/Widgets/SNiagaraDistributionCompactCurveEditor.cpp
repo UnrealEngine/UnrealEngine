@@ -425,7 +425,7 @@ void SNiagaraDistributionCompactCurveEditor::Construct(const FArguments& InArgs,
 					.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 					.Value(this, &SNiagaraDistributionCompactCurveEditor::GetSelectedKeyIndex)
 					.OnValueChanged(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexChanged)
-					.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexComitted)
+					.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexCommitted)
 					.AllowSpin(true)
 					.MinValue(0)
 					.MaxValue(this, &SNiagaraDistributionCompactCurveEditor::GetMaxKeyIndex)
@@ -592,7 +592,7 @@ void SNiagaraDistributionCompactCurveEditor::Construct(const FArguments& InArgs,
 				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 				.Value(this, &SNiagaraDistributionCompactCurveEditor::GetSelectedKeyTime)
 				.OnValueChanged(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeChanged)
-				.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeComitted)
+				.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeCommitted)
 				.OnBeginSliderMovement(this, &SNiagaraDistributionCompactCurveEditor::BeginSliderMovement)
 				.OnEndSliderMovement(this, &SNiagaraDistributionCompactCurveEditor::EndSliderMovement)
 				.AllowSpin(true)
@@ -615,7 +615,7 @@ void SNiagaraDistributionCompactCurveEditor::Construct(const FArguments& InArgs,
 				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 				.Value(this, &SNiagaraDistributionCompactCurveEditor::GetSelectedKeyValue)
 				.OnValueChanged(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyValueChanged)
-				.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyValueComitted)
+				.OnValueCommitted(this, &SNiagaraDistributionCompactCurveEditor::SelectedKeyValueCommitted)
 				.OnBeginSliderMovement(this, &SNiagaraDistributionCompactCurveEditor::BeginSliderMovement)
 				.OnEndSliderMovement(this, &SNiagaraDistributionCompactCurveEditor::EndSliderMovement)
 				.AllowSpin(true)
@@ -671,7 +671,7 @@ void SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexChanged(int32 InVal
 	UpdateSelectedKeyIndex(InValue);
 }
 
-void SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexComitted(int32 InValue, ETextCommit::Type CommitInfo)
+void SNiagaraDistributionCompactCurveEditor::SelectedKeyIndexCommitted(int32 InValue, ETextCommit::Type CommitInfo)
 {
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
@@ -706,7 +706,7 @@ void SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeChanged(float InValu
 	UpdateSelectedKeyTime(InValue);
 }
 
-void SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeComitted(float InValue, ETextCommit::Type CommitInfo)
+void SNiagaraDistributionCompactCurveEditor::SelectedKeyTimeCommitted(float InValue, ETextCommit::Type CommitInfo)
 {
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
@@ -750,7 +750,7 @@ void SNiagaraDistributionCompactCurveEditor::SelectedKeyValueChanged(float InVal
 	UpdateSelectedKeyValue(InValue);
 }
 
-void SNiagaraDistributionCompactCurveEditor::SelectedKeyValueComitted(float InValue, ETextCommit::Type CommitInfo)
+void SNiagaraDistributionCompactCurveEditor::SelectedKeyValueCommitted(float InValue, ETextCommit::Type CommitInfo)
 {
 	if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 	{
@@ -861,7 +861,7 @@ FReply SNiagaraDistributionCompactCurveEditor::FlipCurve(ECurveFlipDirection Dir
 	int32 NumKeys = EditCurve.GetNumKeys();
 	int32 NewSelectedKeyIndex = SelectedKeyIndex;
 
-	// Intialize the range
+	// Initialize the range
 	float RangeMin = FLT_MAX;
 	float RangeMax = -FLT_MAX;
 

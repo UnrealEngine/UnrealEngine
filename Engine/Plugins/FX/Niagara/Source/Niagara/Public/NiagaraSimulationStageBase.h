@@ -73,7 +73,7 @@ public:
 
 	/**
 	Select what we should be iterating over, particles or data interfaces.
-	The source provides things such as element count (when not overriden) and stack context variables (i.e. attributes on grids)
+	The source provides things such as element count (when not overridden) and stack context variables (i.e. attributes on grids)
 	*/
 	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
 	ENiagaraIterationSource IterationSource;

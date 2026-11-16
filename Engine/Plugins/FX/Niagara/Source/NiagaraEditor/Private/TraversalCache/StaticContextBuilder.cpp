@@ -66,7 +66,7 @@ void FStaticContextBuilder::CreateTopLevelScriptContext(
 		}
 		else // bIsParticleScript
 		{
-			// Particle scripts need both the emitter spawn and emitter udpate static writes.
+			// Particle scripts need both the emitter spawn and emitter update static writes.
 			GatherStaticParametersWrittenByScript(OutTopLevelScriptContext.GlobalContext, *EmitterData->EmitterSpawnScriptProps.Script, TraversalDebugData);
 			GatherStaticParametersWrittenByScript(OutTopLevelScriptContext.GlobalContext, *EmitterData->EmitterUpdateScriptProps.Script, TraversalDebugData);
 

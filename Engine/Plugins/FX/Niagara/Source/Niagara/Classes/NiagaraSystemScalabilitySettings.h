@@ -188,7 +188,7 @@ struct FNiagaraSystemScalabilitySettings
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition = "bCullPerSystemMaxInstanceCount", DisplayInScalabilityValuesBar))
 	int32 MaxSystemInstances;
 
-	/** Depreceated visibiltiy culling property. Moved into FNiagaraSystemVisibilityCullingSettings. */
+	/** Deprecated visibility culling property. Moved into FNiagaraSystemVisibilityCullingSettings. */
 	UPROPERTY()
 	float MaxTimeWithoutRender_DEPRECATED;
 

@@ -475,7 +475,7 @@ void FNiagaraSystemViewportClient::DrawParticleCounts(UNiagaraComponent* Compone
 				continue;
 			}
 
-			// we assume that if the emitter isn't ready to run and we have compilations still oustanding that we're waiting on that
+			// we assume that if the emitter isn't ready to run and we have compilations still outstanding that we're waiting on that
 			const bool bEmitterCompiling = bHasOutstandingCompilation && !EmitterData->IsReadyToRun();
 			if (!bEmitterCompiling)
 			{

@@ -19,10 +19,10 @@ UNiagaraNodeWriteDataSet::UNiagaraNodeWriteDataSet(const FObjectInitializer& Obj
 void UNiagaraNodeWriteDataSet::AddConditionPin(int32 PinIndex)
 {
 	const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
-	const bool ConditionPinDefaulValue = true;
+	const bool ConditionPinDefaultValue = true;
 	UEdGraphPin* ConditionPin = CreatePin(EGPD_Input, Schema->TypeDefinitionToPinType(FNiagaraTypeDefinition::GetBoolDef()), ConditionVarName, PinIndex);
 	ConditionPin->bDefaultValueIsIgnored = false;
-	ConditionPin->DefaultValue = ConditionPinDefaulValue ? TEXT("true") : TEXT("false");
+	ConditionPin->DefaultValue = ConditionPinDefaultValue ? TEXT("true") : TEXT("false");
 	ConditionPin->PinFriendlyName = LOCTEXT("UNiagaraNodeWriteDataSetConditionPin", "Condition");
 
 }

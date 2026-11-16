@@ -104,9 +104,9 @@ UObject* UNiagaraBakerOutput::GetOrCreateAsset(const FString& PackagePath, UClas
 	{
 		if (FoundAssets.Num() > 0)
 		{
-			if (UObject* ExistingOject = StaticLoadObject(ObjectClass, nullptr, *PackagePath))
+			if (UObject* ExistingObject = StaticLoadObject(ObjectClass, nullptr, *PackagePath))
 			{
-				return ExistingOject;
+				return ExistingObject;
 			}
 
 			// If the above failed then the asset is not the right type, warn the user

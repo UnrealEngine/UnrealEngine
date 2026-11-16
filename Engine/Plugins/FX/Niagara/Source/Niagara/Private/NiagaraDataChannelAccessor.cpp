@@ -24,7 +24,7 @@ namespace NDCCVars
 	static FAutoConsoleVariableRef CVarMissingNDCAccessorMode(
 		TEXT("fx.Niagara.DataChannels.MissingNDCAccessorMode"), 
 		MissingNDCAccessorMode, 
-		TEXT("Controls validation behavior for missing NDC Variabls being accessed from code. 0=Silent, 1=Log Warning, 2=Log Warning and ensure once, 3=Log Warning and ensure always."),
+		TEXT("Controls validation behavior for missing NDC Variables being accessed from code. 0=Silent, 1=Log Warning, 2=Log Warning and ensure once, 3=Log Warning and ensure always."),
 		ECVF_Default);
 #else
 	constexpr int32 MissingNDCAccessorMode = 0;

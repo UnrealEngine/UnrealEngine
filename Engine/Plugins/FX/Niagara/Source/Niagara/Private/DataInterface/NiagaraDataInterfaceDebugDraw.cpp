@@ -2829,7 +2829,7 @@ void UNiagaraDataInterfaceDebugDraw::GetVMExternalFunction(const FVMExternalFunc
 	}
 	else if (BindingInfo.FunctionSpecifiers.Num() != 0)
 	{
-		// The HLSL translator adds this function specifier in so that we have a unqiue key during compilation.
+		// The HLSL translator adds this function specifier in so that we have a unique key during compilation.
 		const FVMFunctionSpecifier* Specifier = BindingInfo.FunctionSpecifiers.FindByPredicate([&](const FVMFunctionSpecifier& Info) { return Info.Key == NDIDebugDrawLocal::CompileTagKey; });
 
 		if (Specifier && !Specifier->Value.IsNone())
@@ -3018,7 +3018,7 @@ bool UNiagaraDataInterfaceDebugDraw::GPUContextInit(const FNiagaraScriptResolved
 	{
 		if (Sig.OwnerName == ResolvedDataInterfaceData.CompileName && Sig.FunctionSpecifiers.Num() > 0)
 		{
-			// The HLSL translator adds this function specifier in so that we have a unqiue key during compilation.
+			// The HLSL translator adds this function specifier in so that we have a unique key during compilation.
 			const FVMFunctionSpecifier* SpecifierPtr = Sig.FindSpecifier(NDIDebugDrawLocal::CompileTagKey);
 			const FName* Specifier = SpecifierPtr != nullptr ? &SpecifierPtr->Value : nullptr;
 			if (Specifier && !Specifier->IsNone())

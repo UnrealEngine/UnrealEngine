@@ -74,7 +74,7 @@ void FNiagaraStatelessEmitterDataBuildContext::PreModuleBuild(int32 InShaderPara
 {
 	ModuleBuiltDataOffset = EmitterData.BuiltData.Num();
 	ShaderParameterOffset = InShaderParameterOffset;
-	++RandomSeedOffest;
+	++RandomSeedOffset;
 }
 
 FNiagaraStatelessBuiltDistributionType FNiagaraStatelessEmitterDataBuildContext::AddDistribution(const FNiagaraDistributionRangeInt& Distribution) const
@@ -140,18 +140,18 @@ uint32 FNiagaraStatelessEmitterDataBuildContext::AddStaticData(TConstArrayView<F
 	return NiagaraStatelessEmitterDataBuildContextPrivate::AddStaticData(EmitterData.StaticDataBufferCpu, StaticData.GetData(), StaticData.GetTypeSize() * StaticData.Num());
 }
 
-void* FNiagaraStatelessEmitterDataBuildContext::AllocateBuiltData(uint32 Size, uint32 Alingment) const
+void* FNiagaraStatelessEmitterDataBuildContext::AllocateBuiltData(uint32 Size, uint32 Alignment) const
 {
-	const int32 Offset = Align(EmitterData.BuiltData.Num(), Alingment);
+	const int32 Offset = Align(EmitterData.BuiltData.Num(), Alignment);
 	EmitterData.BuiltData.AddZeroed(Offset + Size - EmitterData.BuiltData.Num());
 	return EmitterData.BuiltData.GetData() + Offset;
 }
 
-void* FNiagaraStatelessEmitterDataBuildContext::AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alingment) const
+void* FNiagaraStatelessEmitterDataBuildContext::AllocateSharedBuiltData(FName DataName, uint32 Size, uint32 Alignment) const
 {
 	check(EmitterData.SharedBuiltDataOffsets.ContainsByPredicate([DataName](const TPair<FName, uint32>& Pair) { return Pair.Key == DataName; }) == false);
 
-	const int32 Offset = Align(EmitterData.SharedBuiltData.Num(), Alingment);
+	const int32 Offset = Align(EmitterData.SharedBuiltData.Num(), Alignment);
 	EmitterData.SharedBuiltData.AddZeroed(Offset + Size - EmitterData.SharedBuiltData.Num());
 	void* NewData = EmitterData.SharedBuiltData.GetData() + Offset;
 
@@ -278,7 +278,7 @@ void FNiagaraStatelessEmitterDataBuildContext::AddParticleSimulationExecSimulate
 		return;
 	}
 
-	EmitterData.ParticleSimExecData->SimulateFunctions.Emplace(MoveTemp(Func), ModuleBuiltDataOffset, ShaderParameterOffset, RandomSeedOffest);
+	EmitterData.ParticleSimExecData->SimulateFunctions.Emplace(MoveTemp(Func), ModuleBuiltDataOffset, ShaderParameterOffset, RandomSeedOffset);
 }
 
 int32 FNiagaraStatelessEmitterDataBuildContext::FindParticleVariableIndex(const FNiagaraVariableBase& Variable) const

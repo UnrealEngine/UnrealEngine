@@ -130,7 +130,7 @@ public:
 
 	/**
 	* Blend Factor used to blend between Intensity and Intensity/Exposure.
-	* This is useful for gameplay lights that should have constant brighness on screen independent of current exposure.
+	* This is useful for gameplay lights that should have constant brightness on screen independent of current exposure.
 	* This feature can cause issues with exposure particularly when used on the primary light on a scene, as such it's usage should be limited.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Light Rendering", AdvancedDisplay, meta = (UIMin = "0.0", UIMax = "1.0", EditCondition="bOverrideInverseExposureBlend"))

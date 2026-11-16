@@ -10,7 +10,7 @@ void SNiagaraParameterEditor::Construct(const FArguments& InArgs)
 	VerticalAlignment = InArgs._VAlign;
 	MinimumDesiredWidth = InArgs._MinimumDesiredWidth;
 	MaximumDesiredWidth = InArgs._MaximumDesiredWidth;
-	bContinousChangeActive = false;
+	bContinuousChangeActive = false;
 }
 
 void SNiagaraParameterEditor::SetOnBeginValueChange(FOnValueChange InOnBeginValueChange)
@@ -87,24 +87,24 @@ void SNiagaraParameterEditor::SetIsEditingExclusively(bool bInIsEditingExclusive
 
 void SNiagaraParameterEditor::ExecuteOnBeginValueChange()
 {
-	bContinousChangeActive = true;
+	bContinuousChangeActive = true;
 	OnBeginValueChange.ExecuteIfBound();
 }
 
 void SNiagaraParameterEditor::ExecuteOnEndValueChange()
 {
-	bContinousChangeActive = false;
+	bContinuousChangeActive = false;
 	OnEndValueChange.ExecuteIfBound();
 }
 
 void SNiagaraParameterEditor::ExecuteOnValueChanged()
 {
-	if (bContinousChangeActive == false)
+	if (bContinuousChangeActive == false)
 	{
 		OnBeginValueChange.ExecuteIfBound();
 	}
 	OnValueChanged.ExecuteIfBound();
-	if (bContinousChangeActive == false)
+	if (bContinuousChangeActive == false)
 	{
 		OnEndValueChange.ExecuteIfBound();
 	}

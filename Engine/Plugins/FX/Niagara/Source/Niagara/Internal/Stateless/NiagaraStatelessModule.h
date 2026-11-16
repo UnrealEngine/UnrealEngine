@@ -57,7 +57,7 @@ public:
 	// Modules add build data that contain all the information needed to setup shader parameters for simulation
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const {}
 
-	// Called during the data build process to create the shader parameter strucutre
+	// Called during the data build process to create the shader parameter structure
 	// Modules pack structure or loose parameters that will be used to simulate
 	virtual void BuildShaderParameters(FNiagaraStatelessShaderParametersBuilder& ShaderParametersBuilder) const {}
 

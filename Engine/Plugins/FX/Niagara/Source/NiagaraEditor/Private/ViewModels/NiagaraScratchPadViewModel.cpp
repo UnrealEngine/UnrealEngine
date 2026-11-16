@@ -522,7 +522,7 @@ TSharedPtr<FNiagaraScratchPadScriptViewModel> UNiagaraScratchPadViewModel::Creat
 				{
 					UNiagaraNodeOutput* DynamicInputOutputNode = OutputNodes[0];
 					
-					// Break pin lins before changing outputs to prevent old linked inputs from being retained as orphaned.
+					// Break pin links before changing outputs to prevent old linked inputs from being retained as orphaned.
 					DynamicInputOutputNode->BreakAllNodeLinks();
 
 					// Add the new output and then refresh by notifying that the outputs property changed.

@@ -690,7 +690,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 
 	ON_SCOPE_EXIT
 	{
-		// Garabge the MICs we are no longer going to use
+		// Garbage the MICs we are no longer going to use
 		for (int i = 0; i < MICPool.Num(); ++i)
 		{
 			NiagaraRendererPropertiesPrivate::MarkAndRenameMaterialForGarbage(MICPool[i]);

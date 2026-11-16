@@ -102,7 +102,7 @@ RAY_TRACING_ENTRY_RAYGEN(NiagaraCollisionRayTraceRG)
 				); 
 			#endif
 
-			// Discard hits on primitives assigned to the same group as ray by attempting to recast just infront of it.
+			// Discard hits on primitives assigned to the same group as ray by attempting to recast just in front of it.
 			// Misses and hits on other (or no) groups are final, retracing them would return the same result.
 			uint PrimCollisionGroup;
 			if (Payload.IsHit()

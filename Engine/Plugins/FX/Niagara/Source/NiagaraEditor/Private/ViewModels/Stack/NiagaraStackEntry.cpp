@@ -252,7 +252,7 @@ void UNiagaraStackEntry::Finalize()
 	}
 
 	FinalizeInternal();
-	checkf(bIsFinalized, TEXT("Parent FinalizeInternal not called from overriden FinalizeInternal"));
+	checkf(bIsFinalized, TEXT("Parent FinalizeInternal not called from overridden FinalizeInternal"));
 
 	SystemViewModel.Reset();
 	EmitterViewModel.Reset();

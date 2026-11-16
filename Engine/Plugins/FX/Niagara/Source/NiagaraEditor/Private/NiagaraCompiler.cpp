@@ -1850,7 +1850,7 @@ int32 FHlslNiagaraCompiler::CompileScript(const FStringView GroupName, const FNi
 	CompileResults.Data->CompileTagsEditorOnly = InTranslateResults.CompileTagsEditorOnly;
 
 	// Early out if compiling a GPU particle script as we do not need to submit a CPU compile request.
-	// This must be done after we add in the translator errors etc so tha they are passed to the compile job correctly.
+	// This must be done after we add in the translator errors etc so that they are passed to the compile job correctly.
 	if (bCompilingGPUParticleScript)
 	{
 		CompileResults.Data->LastHlslTranslationGPU = TranslatedHLSL;
@@ -2056,7 +2056,7 @@ int32 FHlslNiagaraCompiler::CreateShaderIntermediateData(const FStringView Group
 	CompileResults.Data->CompileTagsEditorOnly = InTranslateResults.CompileTagsEditorOnly;
 
 	// Early out if compiling a GPU particle script as we do not need to submit a CPU compile request.
-	// This must be done after we add in the translator errors etc so tha they are passed to the compile job correctly.
+	// This must be done after we add in the translator errors etc so that they are passed to the compile job correctly.
 	CompileResults.Data->LastHlslTranslationGPU = TranslatedHLSL;
 	DumpDebugInfo(CompileResults, Input, true);
 	CompilationJob->CompileResults = CompileResults;

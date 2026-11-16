@@ -3,7 +3,7 @@
 #include "/Plugin/FX/Niagara/Private/NiagaraQuaternionUtils.ush"
 #include "/Plugin/FX/Niagara/Private/Stateless/NiagaraStatelessCommon.ush"
 
-// Defines all paricles attributes
+// Defines all particles attributes
 // - PARTICLE_ATTRIBUTE_OUTPUT - Defines an output variable
 // - PARTICLE_ATTRIBUTE_OUTPUT_IMPLICIT - Defines an output variable which is already part of the main particle payload (i.e. always present)
 // - PARTICLE_ATTRIBUTE_TRANSIENT - Defines an output that is temporary and not output

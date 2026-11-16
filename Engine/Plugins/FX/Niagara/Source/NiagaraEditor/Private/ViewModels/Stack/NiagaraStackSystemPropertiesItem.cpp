@@ -74,7 +74,7 @@ void UNiagaraStackSystemPropertiesItem::RefreshChildrenInternal(const TArray<UNi
 		FStackIssue OverridesWithNoEffectTypeWarning(
 			EStackIssueSeverity::Warning,
 			LOCTEXT("FixOverridesWithNoEffectTypeSummaryText", "Scalability overrides with no Effect Type."),
-			LOCTEXT("FixOverridesWithNoEffectTypeErrorText", "Scalability settings cannot be overriden if the System has no Effect Type."),
+			LOCTEXT("FixOverridesWithNoEffectTypeErrorText", "Scalability settings cannot be overridden if the System has no Effect Type."),
 			GetStackEditorDataKey(),
 			false,
 			FixIssue);

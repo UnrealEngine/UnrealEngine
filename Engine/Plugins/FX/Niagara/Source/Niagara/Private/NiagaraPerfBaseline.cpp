@@ -549,7 +549,7 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 // void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToFile()
 // {
 // 	//TODO: Any tests with poor perf should dump the bad system stats
-// 	//Also dump a screen shot for refrence.
+// 	//Also dump a screen shot for reference.
 // 
 // // 	FHighResScreenshotConfig& Config = GetHighResScreenshotConfig();
 // // 	FIntPoint ScreenshotViewportSize = UAutomationBlueprintFunctionLibrary::GetAutomationScreenshotSize(ScreenshotOptions);

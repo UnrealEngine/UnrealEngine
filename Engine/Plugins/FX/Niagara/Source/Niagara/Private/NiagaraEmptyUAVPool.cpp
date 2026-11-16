@@ -149,7 +149,7 @@ FRHIUnorderedAccessView* FNiagaraEmptyUAVPool::GetEmptyUAVFromPool(FRHICommandLi
 		RHICmdList.Transition(FRHITransitionInfo(NewUAV.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
 		// Dispatches which use Empty UAVs are allowed to overlap, since we don't care about the contents of these buffers.
-		// We never need to calll EndUAVOverlap() on these.
+		// We never need to call EndUAVOverlap() on these.
 		RHICmdList.BeginUAVOverlap(NewUAV.UAV);
 
 		INC_DWORD_STAT(STAT_NiagaraEmptyUAVPool);

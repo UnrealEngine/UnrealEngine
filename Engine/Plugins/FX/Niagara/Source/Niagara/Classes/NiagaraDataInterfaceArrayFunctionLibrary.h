@@ -202,7 +202,7 @@ public:
 	static NIAGARA_API bool GetNiagaraArrayBoolValue(UNiagaraComponent* NiagaraSystem, UPARAM(DisplayName = "Parameter Name") FName OverrideName, int Index);
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	// None BP compatable set functions
+	// None BP compatible set functions
 	static NIAGARA_API void SetNiagaraArrayInt32(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<int64> ArrayData);
 	static NIAGARA_API void SetNiagaraArrayFloat(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<double> ArrayData);
 	static NIAGARA_API void SetNiagaraArrayVector2D(UNiagaraComponent* NiagaraSystem, FName OverrideName, TConstArrayView<FVector2f> ArrayData);

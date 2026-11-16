@@ -85,7 +85,7 @@ void FNiagaraStackFunctionInputCondition::Refresh(const FNiagaraInputConditionMe
 		}
 		else
 		{
-			OutErrorMessage = FText::Format(LOCTEXT("TypeEditorUtilitiesNotFoundError", "No type editor utilites registered for type {0}.  Can not parse target input condition {1}."),
+			OutErrorMessage = FText::Format(LOCTEXT("TypeEditorUtilitiesNotFoundError", "No type editor utilities registered for type {0}.  Can not parse target input condition {1}."),
 				InputBinder.GetInputType().GetNameText(), FText::FromName(InputCondition.InputName));
 			InputBinder.Reset();
 		}

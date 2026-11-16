@@ -145,8 +145,8 @@ void SNiagaraOverviewGraph::Construct(const FArguments& InArgs, TSharedRef<FNiag
 	}
 	else
 	{
-		// When initialzing the graph control the stacks inside the nodes aren't actually available until two frames later due to
-		// how the underlying list view works.  In order to zoom to fix correctly we have to delay for an extra fram so we use a
+		// When initializing the graph control the stacks inside the nodes aren't actually available until two frames later due to
+		// how the underlying list view works.  In order to zoom to fix correctly we have to delay for an extra frame so we use a
 		// counter here instead of a simple bool.
 		ZoomToFitFrameDelay = 2;
 	}

@@ -10,7 +10,7 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraVertexFactoryExportParameters, 
 static TAutoConsoleVariable<int32> CVarNiagarVertexFactoryExportEnabledMode(
 	TEXT("fx.Niagara.VertexFactoryExport.EnabledMode"),
 	1,
-	TEXT("Determins compilation mode for vertex factory export shader permutations\n")
+	TEXT("Determines compilation mode for vertex factory export shader permutations\n")
 	TEXT("0 - Disabled on all platforms / targets\n")
 	TEXT("1 - Enabled for editor only (default)\n")
 	TEXT("2 - Enabled on all platforms / targets"),

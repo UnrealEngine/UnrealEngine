@@ -324,7 +324,7 @@ bool UNiagaraStackRendererItem::TestCanDeleteWithMessage(FText& OutCanDeleteMess
 	}
 	else
 	{
-		OutCanDeleteMessage = LOCTEXT("CantDeleteToolTip", "This renderer can not be deleted becaue it is inherited.");
+		OutCanDeleteMessage = LOCTEXT("CantDeleteToolTip", "This renderer can not be deleted because it is inherited.");
 		return false;
 	}
 }

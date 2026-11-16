@@ -179,7 +179,7 @@ UNiagaraDataInterface* FNiagaraEmitterInstance::FindDataInterface(const FNiagara
 
 void FNiagaraEmitterInstance::UpdatePSOStatus()
 {
-	// nothing to do here, can be overriden by the emitter implementation
+	// nothing to do here, can be overridden by the emitter implementation
 }
 
 void FNiagaraEmitterInstance::RefreshRendererBoundVariables()

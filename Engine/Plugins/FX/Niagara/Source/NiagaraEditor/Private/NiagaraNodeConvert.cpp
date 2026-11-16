@@ -489,10 +489,10 @@ bool UNiagaraNodeConvert::RefreshFromExternalChanges()
 	{
 		for (int32 ConnectionIndex = 0; ConnectionIndex < Connections.Num(); ConnectionIndex++)
 		{
-			FNiagaraConvertConnection OldConneciton = OldConnections[ConnectionIndex];
+			FNiagaraConvertConnection OldConnection = OldConnections[ConnectionIndex];
 			FNiagaraConvertConnection NewConnection = Connections[ConnectionIndex];
 
-			if (!(NewConnection == OldConneciton))
+			if (!(NewConnection == OldConnection))
 			{
 				bHasChanged = true;
 				break;

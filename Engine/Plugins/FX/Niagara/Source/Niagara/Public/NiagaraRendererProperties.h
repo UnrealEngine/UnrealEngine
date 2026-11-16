@@ -404,8 +404,8 @@ public:
 	NIAGARA_API virtual void GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings, TArray<FNiagaraRendererFeedback>& OutInfo) const;
 
 	/**
-	Provides feedback on any material usage issues, i.e. incompatable material assignment or missing usage flags
-	Automaticaly called from GetRendererFeedback where OutFeedback results in Errors
+	Provides feedback on any material usage issues, i.e. incompatible material assignment or missing usage flags
+	Automatically called from GetRendererFeedback where OutFeedback results in Errors
 	*/
 	virtual void GetRendererMaterialUsageFeedback(TArray<FNiagaraRendererFeedback>& OutFeedback) const {}
 

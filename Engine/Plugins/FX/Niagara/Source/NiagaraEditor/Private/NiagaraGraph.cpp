@@ -401,7 +401,7 @@ void UNiagaraGraph::PostLoad_LWCFixup(int32 NiagaraVersion)
 }
 
 // while it would be great to only run this fixup once, it's not clear how we are missing 'local' niagara script variables from our map
-// and so we'll keep this running all the time.  It just running through nodes rather than a parmaeter map traversal is still a huge
+// and so we'll keep this running all the time.  It just running through nodes rather than a parameter map traversal is still a huge
 // improvement, but we need to get to the bottom of where the missing script variables are coming from.
 void UNiagaraGraph::PostLoad_ManageScriptVariables(int32 NiagaraVersion)
 {

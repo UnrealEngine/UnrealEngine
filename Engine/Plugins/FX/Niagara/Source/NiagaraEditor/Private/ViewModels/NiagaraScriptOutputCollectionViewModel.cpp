@@ -116,7 +116,7 @@ void FNiagaraScriptOutputCollectionViewModel::AddParameter(TSharedPtr<FNiagaraTy
 
 		OtherOutputNode->NotifyOutputVariablesChanged();
 	}
-	Graph->MarkGraphRequiresSynchronization(TEXT("Ouptut parameter added"));
+	Graph->MarkGraphRequiresSynchronization(TEXT("Output parameter added"));
 	OnOutputParametersChangedDelegate.Broadcast();
 }
 

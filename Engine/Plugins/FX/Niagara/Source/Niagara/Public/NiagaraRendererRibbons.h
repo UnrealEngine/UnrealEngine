@@ -160,7 +160,7 @@ struct FNiagaraRibbonCPUGeneratedVertexData
 	/** The multi ribbon index, for each raw index. (raw VS particle indices). */
 	TArray<uint32> MultiRibbonIndices;
 	
-	/** Ribbon perperties required for sorting. */
+	/** Ribbon properties required for sorting. */
 	TArray<FRibbonMultiRibbonInfo, TInlineAllocator<1>> RibbonInfoLookup;
 
 	float TotalSegmentLength = 0.0f;

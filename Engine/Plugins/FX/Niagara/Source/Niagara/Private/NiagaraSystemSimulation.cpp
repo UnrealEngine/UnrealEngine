@@ -97,7 +97,7 @@ static FAutoConsoleVariableRef CVarNiagaraSystemSimulationTaskStallTimeout(
 	TEXT("fx.Niagara.SystemSimulation.TaskStallTimeout"),
 	GNiagaraSystemSimulationTaskStallTimeout,
 	TEXT("Timeout in microseconds for Niagara simulation tasks to be considered stalled.\n")
-	TEXT("When this is > 0 we busy wait as opposed to joining the TG so avoid using execpt for debugging."),
+	TEXT("When this is > 0 we busy wait as opposed to joining the TG so avoid using except for debugging."),
 	ECVF_Default
 );
 
@@ -983,7 +983,7 @@ void FNiagaraSystemSimulation::FlushTickBatch(FNiagaraSystemSimulationTickContex
 	{
 		// We execute the instance tick immediately if...
 		// - We don't have a system script (stateless path)
-		// - Mode is set to run last batch inlin
+		// - Mode is set to run last batch inline
 		// - Mode is set to run all in line
 		const bool bExecuteInstanceTickImmediate =
 			(bRunUpdateScript == false) ||
@@ -1293,7 +1293,7 @@ void FNiagaraSystemSimulation::Tick_GameThread_Internal(float DeltaSeconds, cons
 			NiagaraSystemSimulationLocal::DebugKillInstanceOnTick(Instance);
 #endif
 
-			// Ensure we handle the instance being killed or potentially transfering system
+			// Ensure we handle the instance being killed or potentially transferring system
 			if ( PendingSystemInstances.IsValidIndex(0) && (PendingSystemInstances[0] == Instance) )
 			{
 				// When the first instance is added we need to initialize the parameter store to data set bindings.
@@ -2088,7 +2088,7 @@ void FNiagaraSystemSimulation::SpawnSystemInstances(FNiagaraSystemSimulationTick
 
 	if (GbDumpSystemData || Context.System->bDumpDebugSystemInfo)
 	{
-		UE_LOGF(LogNiagara, Log, "=== Spwaned %d Systems ===", NumInstances);
+		UE_LOGF(LogNiagara, Log, "=== Spawned %d Systems ===", NumInstances);
 		Context.DataSet.GetDestinationDataChecked().Dump(0, NumInstances, TEXT("System Dataset - Post Spawn"));
 		SpawnInstanceParameterDataSet.GetCurrentDataChecked().Dump(0, NumInstances, TEXT("Spawn Instance Parameter Data"));
 	}
@@ -2424,7 +2424,7 @@ void FNiagaraSystemSimulation::InitParameterDataSetBindings(FNiagaraSystemInstan
 	//Have to init here as we need an actual parameter store to pull the layout info from.
 	//TODO: Pull the layout stuff out of each data set and store. So much duplicated data.
 	//This assumes that all layouts for all emitters is the same. Which it should be.
-	//Ideally we can store all this layout info in the systm/emitter assets so we can just generate this in Init()
+	//Ideally we can store all this layout info in the system/emitter assets so we can just generate this in Init()
 	if (!bBindingsInitialized && SystemInst != nullptr)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Niagara_InitParameterDataSetBindings);

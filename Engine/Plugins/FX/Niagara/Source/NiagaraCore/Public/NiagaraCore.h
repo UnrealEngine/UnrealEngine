@@ -12,7 +12,7 @@ UENUM()
 enum class ENiagaraParameterAccessLevel : uint8
 {
 	/**
-	Parameter is not be visibile to Verse.
+	Parameter is not be visible to Verse.
 	*/
 	Private,
 

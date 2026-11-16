@@ -8,7 +8,7 @@
 UENUM()
 enum class ENiagaraTickBehavior : uint8
 {
-	/** Niagara will tick after all prereqs have ticked for attachements / data interfaces, this is the safest option. */
+	/** Niagara will tick after all prereqs have ticked for attachments / data interfaces, this is the safest option. */
 	UsePrereqs,
 	/** Niagara will ignore prereqs (attachments / data interface dependencies) and use the tick group set on the component. */
 	UseComponentTickGroup,

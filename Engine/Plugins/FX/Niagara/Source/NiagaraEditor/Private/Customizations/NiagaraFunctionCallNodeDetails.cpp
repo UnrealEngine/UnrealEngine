@@ -92,7 +92,7 @@ void FNiagaraFunctionCallNodeDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 		];
 	}
 
-	// For each static switch value inside the function graph we add a checkbox row to allow the user to propagate it up in the call hierachy.
+	// For each static switch value inside the function graph we add a checkbox row to allow the user to propagate it up in the call hierarchy.
 	// Doing so then disables the option to set the value directly on the function call node.
 	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(SwitchCategoryName);
 	for (const FNiagaraVariable& SwitchInput : CalledGraph->FindStaticSwitchInputs())

@@ -39,7 +39,7 @@ namespace NiagaraDebuggerMeshCapturePrivate
 		{
 			FMessageDialog::Open(
 				EAppMsgType::Ok,
-				LOCTEXT("CaptureFailedMessage", "Capture process failed, this could be due to nothing being renderered or an internal error."),
+				LOCTEXT("CaptureFailedMessage", "Capture process failed, this could be due to nothing being rendered or an internal error."),
 				LOCTEXT("CaptureFailedTitle", "Failed to capture any data!")
 			);
 			return;

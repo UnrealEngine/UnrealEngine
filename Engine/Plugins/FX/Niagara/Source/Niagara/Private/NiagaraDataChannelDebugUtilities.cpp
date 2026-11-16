@@ -196,7 +196,7 @@ FString FNiagaraDataChannelDebugUtilities::ToJson(FNiagaraDataChannelGameData* D
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
 	JsonWriter->WriteArrayStart();
 
-	TConstArrayView<FNiagaraDataChannelVariableBuffer> VaraibleBuffers = Data->GetVariableBuffers();
+	TConstArrayView<FNiagaraDataChannelVariableBuffer> VariableBuffers = Data->GetVariableBuffers();
 
 	const FNiagaraDataChannelGameDataLayout& GameDataLayout = Data->GetLayoutInfo()->GetGameDataLayout();
 	for (int32 i = 0; i < Data->Num(); i++)
@@ -210,9 +210,9 @@ FString FNiagaraDataChannelDebugUtilities::ToJson(FNiagaraDataChannelGameData* D
 			FString VarName = Var.GetName().ToString();
 			const FNiagaraDataChannelVariableBuffer* Buffer = nullptr;
 			
-			if(VaraibleBuffers.IsValidIndex(VarIndex))
+			if(VariableBuffers.IsValidIndex(VarIndex))
 			{
-				Buffer = &VaraibleBuffers[VarIndex];
+				Buffer = &VariableBuffers[VarIndex];
 			}
 			
 			if (Var.GetType() == FNiagaraTypeHelper::GetDoubleDef() && Buffer)

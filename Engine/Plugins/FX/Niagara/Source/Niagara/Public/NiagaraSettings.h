@@ -145,7 +145,7 @@ class UNiagaraSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = ( ConfigRestartRequired = true ))
 	bool bSystemsSupportLargeWorldCoordinates = true;
 
-	/** Controls how we respond to a system instance crossing large world coordinate tiles. Can be overriden on individual assets. */
+	/** Controls how we respond to a system instance crossing large world coordinate tiles. Can be overridden on individual assets. */
 	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (EditCondition = "bSystemsSupportLargeWorldCoordinates", EditConditionHides))
 	ENiagaraLwcTileUpdateMode LargeWorldCoordinateTileUpdateMode = ENiagaraLwcTileUpdateMode::Rebase;
 

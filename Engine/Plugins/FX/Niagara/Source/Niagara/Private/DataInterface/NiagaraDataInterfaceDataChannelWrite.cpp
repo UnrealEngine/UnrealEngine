@@ -178,7 +178,7 @@ namespace NDIDataChannelWriteLocal
 		LoadShaderSourceFile(TemplateShaderFile_WriteCommon, EShaderPlatform::SP_PCD3D_SM5, &OutCommonTemplateShaders.AddDefaulted_GetRef(), nullptr);
 
 		//Add per function template shaders
-//		LoadShaderSourceFile(TemplateShaderFile_Write, EShaderPlatform::SP_PCD3D_SM5, &OutMap.Add(GetFunctionSig_Write().Name), nullptr);//Wite is not supported on GPU
+//		LoadShaderSourceFile(TemplateShaderFile_Write, EShaderPlatform::SP_PCD3D_SM5, &OutMap.Add(GetFunctionSig_Write().Name), nullptr);//Write is not supported on GPU
 		LoadShaderSourceFile(TemplateShaderFile_Append, EShaderPlatform::SP_PCD3D_SM5, &OutMap.Add(GetFunctionSig_Append().Name), nullptr);
 	}
 
@@ -278,7 +278,7 @@ struct FNDIDataChannelWriteInstanceData
 	FNiagaraDataChannelDataPtr DataChannelData;
 
 	/** Cached hash to check if the layout of our source data has changed. */
-	uint64 ChachedDataSetLayoutHash = INDEX_NONE;
+	uint64 CachedDataSetLayoutHash = INDEX_NONE;
 
 	TArray<FNDIDataChannel_FuncToDataSetBindingPtr, TInlineAllocator<8>> FunctionToDatSetBindingInfo;
 
@@ -429,14 +429,14 @@ struct FNDIDataChannelWriteInstanceData
 				const FNiagaraDataSetCompiledData& GPUSourceDataCompiledData = DataChannelPtr->GetDataChannel()->GetLayoutInfo()->GetDataSetCompiledDataGPU();
 				check(CPUSourceDataCompiledData.GetLayoutHash() && CPUSourceDataCompiledData.GetLayoutHash() == GPUSourceDataCompiledData.GetLayoutHash());
 				uint64 SourceDataLayoutHash = CPUSourceDataCompiledData.GetLayoutHash();
-				bool bChanged = SourceDataLayoutHash != ChachedDataSetLayoutHash;
+				bool bChanged = SourceDataLayoutHash != CachedDataSetLayoutHash;
 
 				//If our CPU or GPU source data has changed then regenerate our binding info.
 				//TODO: Multi-source buffer support. 
 				//TODO: Variable input layout support. i.e. allow source systems to publish their particle buffers without the need for a separate write.
 				if (bChanged)
 				{
-					ChachedDataSetLayoutHash = SourceDataLayoutHash;
+					CachedDataSetLayoutHash = SourceDataLayoutHash;
 
 					//We can likely be more targeted here.
 					//Could probably only update the RT when the GPU data changes and only update the bindings if the function hashes change etc.
@@ -485,7 +485,7 @@ struct FNDIDataChannelWriteInstanceData
 
 			if (GbDebugDumpWriter)
 			{
-				DestinationData->Dump(0, DestinationData->GetNumInstances(), FString::Printf(TEXT("=== Data Channle Write: %d Elements --> %s ==="), DestinationData->GetNumInstances(), *Interface->Channel.GetName()));
+				DestinationData->Dump(0, DestinationData->GetNumInstances(), FString::Printf(TEXT("=== Data Channel Write: %d Elements --> %s ==="), DestinationData->GetNumInstances(), *Interface->Channel.GetName()));
 			}
 
 			if (DataChannelData && Interface->ShouldPublish() && DestinationData->GetNumInstances() > 0)
@@ -930,7 +930,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheWriteFrame(UObject* StorageO
 	UWorld* World = SystemInstance->GetWorld();
 	if(World == nullptr)
 	{
-		FeedbackContext.Errors.Add(TEXT("Missing world for data channel writer DI's System Instace."));
+		FeedbackContext.Errors.Add(TEXT("Missing world for data channel writer DI's System Instance."));
 		return false;
 	}
 
@@ -1129,7 +1129,7 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheCompareFrame(const UObject* 
 	}
 	if (Storage1 == nullptr || Storage2 == nullptr)
 	{
-		OutErrors = TEXT("Recevied nullptr storage object for comparison");
+		OutErrors = TEXT("Received nullptr storage object for comparison");
 		return false;
 	}
 	if (Storage1->DataChannelReference != Storage2->DataChannelReference)
@@ -1443,7 +1443,7 @@ void UNiagaraDataInterfaceDataChannelWrite::Append(FVectorVMExternalFunctionCont
 		if(FNiagaraDataBuffer* Data = InstData->DestinationData)
 		{
 			//Get the total number to emit.
-			//Allows going via a faster write path if we're emiting every instance.
+			//Allows going via a faster write path if we're emitting every instance.
 			//Also needed to update the atomic num instances and get our start index for writing.
 			uint32 LocalNumToEmit = 0;
 			if(InEmit.IsConstant())

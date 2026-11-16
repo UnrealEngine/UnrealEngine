@@ -3039,7 +3039,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetFeedback(UNiagaraSystem* Asset, UNiag
 		if (!bHasCPUAccess)
 		{
 			// Collect all scripts used by the system
-			// NOTE: We don't descriminate between CPU or GPU scripts here because while GPU access will "Just Work"
+			// NOTE: We don't discriminate between CPU or GPU scripts here because while GPU access will "Just Work"
 			// on some platforms, other platforms (like Mobile or OpenGL) do not create a shader resource view for the
 			// buffers unless the CPU access flag is enabled.
 			TArray<UNiagaraScript*> Scripts;

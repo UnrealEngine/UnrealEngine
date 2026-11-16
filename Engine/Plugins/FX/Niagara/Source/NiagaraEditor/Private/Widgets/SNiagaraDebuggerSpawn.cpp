@@ -89,7 +89,7 @@ TSharedRef<SWidget> SNiagaraDebuggerSpawn::MakeToolbar()
 
 bool SNiagaraDebuggerSpawn::CanExecuteSpawn() const
 {
-	return Debugger.IsValid() && SpawnData.SystemsToSpawn.Num() && SystemsToSpwan.Num() == 0;
+	return Debugger.IsValid() && SpawnData.SystemsToSpawn.Num() && SystemsToSpawn.Num() == 0;
 }
 
 void SNiagaraDebuggerSpawn::ExecuteSpawn()
@@ -116,12 +116,12 @@ void SNiagaraDebuggerSpawn::KillExisting()
 		return;
 	}
 	Debugger->ExecConsoleCommand(TEXT("fx.Niagara.Debug.KillSpawned"), true);
-	SystemsToSpwan.Empty();
+	SystemsToSpawn.Empty();
 }
 
 bool SNiagaraDebuggerSpawn::CanSpawnFromTextFile() const
 {
-	return Debugger.IsValid() && SystemsToSpwan.Num() == 0;
+	return Debugger.IsValid() && SystemsToSpawn.Num() == 0;
 }
 
 void SNiagaraDebuggerSpawn::SpawnFromTextFile()
@@ -189,12 +189,12 @@ void SNiagaraDebuggerSpawn::SpawnSystems(TConstArrayView<FString> SystemNames)
 	DelayBetweenSpawn = SpawnData.TimeBetweenSpawns;
 	CurrentTimeBetweenSpawn = DelayBetweenSpawn;
 	SpawnCommandArgs = ArgsBuilder.ToString();
-	SystemsToSpwan = SystemNames;
+	SystemsToSpawn = SystemNames;
 }
 
 void SNiagaraDebuggerSpawn::Tick(float DeltaTime)
 {
-	if (SystemsToSpwan.Num() == 0 || !Debugger.IsValid())
+	if (SystemsToSpawn.Num() == 0 || !Debugger.IsValid())
 	{
 		return;
 	}
@@ -205,17 +205,17 @@ void SNiagaraDebuggerSpawn::Tick(float DeltaTime)
 		{
 			Debugger->ExecConsoleCommand(TEXT("fx.Niagara.Debug.KillSpawned"), true);
 		}
-		for ( const FString& SystemName : SystemsToSpwan )
+		for ( const FString& SystemName : SystemsToSpawn )
 		{
-			FString Cmd = FString::Printf(TEXT("fx.Niagara.Debug.SpawnComponent %s %s"), *SystemsToSpwan[0], *SpawnCommandArgs);
+			FString Cmd = FString::Printf(TEXT("fx.Niagara.Debug.SpawnComponent %s %s"), *SystemsToSpawn[0], *SpawnCommandArgs);
 			Debugger->ExecConsoleCommand(*Cmd, true);
 		}
-		SystemsToSpwan.Empty();
+		SystemsToSpawn.Empty();
 	}
 	else
 	{
 		CurrentTimeBetweenSpawn += DeltaTime;
-		while ((CurrentTimeBetweenSpawn >= DelayBetweenSpawn) && SystemsToSpwan.Num())
+		while ((CurrentTimeBetweenSpawn >= DelayBetweenSpawn) && SystemsToSpawn.Num())
 		{
 			CurrentTimeBetweenSpawn -= DelayBetweenSpawn;
 
@@ -224,10 +224,10 @@ void SNiagaraDebuggerSpawn::Tick(float DeltaTime)
 				Debugger->ExecConsoleCommand(TEXT("fx.Niagara.Debug.KillSpawned"), true);
 			}
 
-			FString Cmd = FString::Printf(TEXT("fx.Niagara.Debug.SpawnComponent %s %s"), *SystemsToSpwan[0], *SpawnCommandArgs);
+			FString Cmd = FString::Printf(TEXT("fx.Niagara.Debug.SpawnComponent %s %s"), *SystemsToSpawn[0], *SpawnCommandArgs);
 			Debugger->ExecConsoleCommand(*Cmd, true);
 
-			SystemsToSpwan.RemoveAt(0);
+			SystemsToSpawn.RemoveAt(0);
 		}
 	}
 }

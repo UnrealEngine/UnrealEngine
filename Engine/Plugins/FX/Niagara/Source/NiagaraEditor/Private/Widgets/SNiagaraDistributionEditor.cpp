@@ -336,7 +336,7 @@ private:
 		return bColorComponentsExpanded;
 	}
 
-	void ColorComponentsExandedChanged(bool bExpanded)
+	void ColorComponentsExpandedChanged(bool bExpanded)
 	{
 		bColorComponentsExpanded = bExpanded;
 	}
@@ -488,7 +488,7 @@ private:
 			.OnBeginEditing(this, &SNiagaraDistributionValueEditor::BeginValueChange)
 			.OnEndEditing(this, &SNiagaraDistributionValueEditor::EndValueChange, 0.0f)
 			.OnCancelEditing(this, &SNiagaraDistributionValueEditor::CancelValueChange, ValueIndex)
-			.OnExpandComponentsChanged(this, &SNiagaraDistributionValueEditor::ColorComponentsExandedChanged);
+			.OnExpandComponentsChanged(this, &SNiagaraDistributionValueEditor::ColorComponentsExpandedChanged);
 	}
 
 	TOptional<float> GetValue(int32 ChannelIndex, int32 ValueIndex) const

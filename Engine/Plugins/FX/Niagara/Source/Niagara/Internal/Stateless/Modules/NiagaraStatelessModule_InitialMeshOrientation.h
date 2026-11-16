@@ -31,7 +31,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	ENSMInitialMeshOrientationMode	MeshOrientationMode = ENSMInitialMeshOrientationMode::None;
 
-	// Establish an initial orientation around which to yaw, pitch, or roll. Can be overriden with any vector, for instance the normalized velocity vector, to accomplish more elaborate behavior.
+	// Establish an initial orientation around which to yaw, pitch, or roll. Can be overridden with any vector, for instance the normalized velocity vector, to accomplish more elaborate behavior.
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition  = "MeshOrientationMode == ENSMInitialMeshOrientationMode::OrientToAxis", DisableRangeDistribution, DisableUniformDistribution))
 	FNiagaraDistributionRangeVector3 OrientationVector = FNiagaraDistributionRangeVector3(FVector3f::XAxisVector);
 

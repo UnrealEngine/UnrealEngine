@@ -52,7 +52,7 @@ enum class ENiagaraDistributionTimeRangeMode : uint8
 
 // Default distribution LookupValueMode the enumeration used can be overridden using metadata on the property, i.e. DistributionLookupValueEnumPath="/Script/Niagara.ENiagaraDistributionLookupValueMode"
 // Random is a special value discovered when packing the distribution data, the max number of potential values is based on EFlags::LookupValueModeMask - 1
-// Meta data TimeRangeMode is used to drive how the time range will be calculated when not overriden by the user, see ENiagaraDistributionTimeRangeMode
+// Meta data TimeRangeMode is used to drive how the time range will be calculated when not overridden by the user, see ENiagaraDistributionTimeRangeMode
 UENUM()
 enum class ENiagaraDistributionLookupValueMode : uint8
 {
@@ -66,7 +66,7 @@ enum class ENiagaraDistributionLookupValueMode : uint8
 UENUM()
 enum class ENiagaraDistributionInitialLookupValueMode : uint8
 {
-	// Use a randomly generated value, evaluted at birth only
+	// Use a randomly generated value, evaluated at birth only
 	Random = 0xff UMETA(TimeRangeMode = "Normalized"),
 	// Bound to the variable Particles.UniqueID
 	UniqueID = 0 UMETA(TimeRangeMode = "Direct", DisplayName = "Particles.UniqueID"),
@@ -86,8 +86,8 @@ enum class ENiagaraDistributionIndexLookupValueMode : uint8
 
 enum class ENiagaraDistributionCurveLUTMode
 {
-	Sample,		// Each sample in the LUT represents the curve evaulation
-	Accumulate,	// Each sample in the LUT represents the acculumation of the curve evaluations
+	Sample,		// Each sample in the LUT represents the curve evaluation
+	Accumulate,	// Each sample in the LUT represents the accumulation of the curve evaluations
 };
 
 USTRUCT()

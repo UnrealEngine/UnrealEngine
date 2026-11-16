@@ -43,17 +43,17 @@
 namespace UE::Private
 {
 	template<typename... Strings>
-	FText ConcatinateCategoriesIfNotEmpty(Strings... InCategories);
-	FText ConcatinateCategoriesIfNotEmptyImpl(TConstArrayView<FStringView> Paths);
+	FText ConcatenateCategoriesIfNotEmpty(Strings... InCategories);
+	FText ConcatenateCategoriesIfNotEmptyImpl(TConstArrayView<FStringView> Paths);
 }
 
 template<typename... Strings>
-FText UE::Private::ConcatinateCategoriesIfNotEmpty(Strings... InCategories)
+FText UE::Private::ConcatenateCategoriesIfNotEmpty(Strings... InCategories)
 {
-	return ConcatinateCategoriesIfNotEmptyImpl({ FStringView(InCategories)... });
+	return ConcatenateCategoriesIfNotEmptyImpl({ FStringView(InCategories)... });
 }
 
-FText UE::Private::ConcatinateCategoriesIfNotEmptyImpl(TConstArrayView<FStringView> Paths)
+FText UE::Private::ConcatenateCategoriesIfNotEmptyImpl(TConstArrayView<FStringView> Paths)
 {
 	FString Result;
 	bool bIsFirst = true;
@@ -301,7 +301,7 @@ void SNiagaraAddParameterFromPanelMenu::AddMakeNewGroup(
 		}
 
 		FText SubCategory = FNiagaraEditorUtilities::GetTypeDefinitionCategory(TypeDefinition);
-		FText FullCategory = UE::Private::ConcatinateCategoriesIfNotEmpty(RootCategory, Category.ToString(), SubCategory.ToString() );
+		FText FullCategory = UE::Private::ConcatenateCategoriesIfNotEmpty(RootCategory, Category.ToString(), SubCategory.ToString() );
 		TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(FullCategory, DisplayName, Tooltip, 0, FText(),
 			FNiagaraMenuAction::FOnExecuteStackAction::CreateSP(this, &SNiagaraAddParameterFromPanelMenu::NewParameterSelected, TypeDefinition, InNamespaceId)));
 

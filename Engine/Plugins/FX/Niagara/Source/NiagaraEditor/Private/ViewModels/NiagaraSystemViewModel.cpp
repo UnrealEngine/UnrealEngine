@@ -134,7 +134,7 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 	, bUpdatingSequencerFromEmitterDataChange(false)
 	, bUpdatingSystemSelectionFromSequencer(false)
 	, bUpdatingSequencerSelectionFromSystem(false)
-	, bResetingSequencerTracks(false)
+	, bResettingSequencerTracks(false)
 	, EditorSettings(GetMutableDefault<UNiagaraEditorSettings>())
 	, bResetRequestPending(false)
 	, bCompilePendingCompletion(false)
@@ -2104,7 +2104,7 @@ void FNiagaraSystemViewModel::TickCompileStatus()
 						LastScriptCompileStatus == ENiagaraScriptCompileStatus::NCS_Dirty ||
 						LastScriptCompileStatus == ENiagaraScriptCompileStatus::NCS_BeingCreated)
 					{
-						// If the script doesn't have a vaild last compile status assume that it's dirty and by extension
+						// If the script doesn't have a valid last compile status assume that it's dirty and by extension
 						// so is the system and we can ignore the other statuses.
 						LatestCompileStatusCache = ENiagaraScriptCompileStatus::NCS_Dirty;
 						bCompileStatusRefreshed = true;
@@ -2570,7 +2570,7 @@ void FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks()
 
 	if (NiagaraSequence)
 	{
-		TGuardValue<bool> UpdateGuard(bResetingSequencerTracks, true);
+		TGuardValue<bool> UpdateGuard(bResettingSequencerTracks, true);
 		TArray<UMovieSceneTrack*> Tracks = NiagaraSequence->GetMovieScene()->GetTracks();
 		for (UMovieSceneTrack* Track : Tracks)
 		{
@@ -3339,7 +3339,7 @@ void FNiagaraSystemViewModel::SequencerDataChanged(EMovieSceneDataChangeType Dat
 		float EndTimeSeconds = NiagaraSequence->GetMovieScene()->GetTickResolution().AsSeconds(FramePlaybackRange.GetUpperBoundValue());
 		GetEditorData().SetPlaybackRange(TRange<float>(StartTimeSeconds, EndTimeSeconds));
 
-		TSet<FGuid> VaildTrackEmitterHandleIds;
+		TSet<FGuid> ValidTrackEmitterHandleIds;
 		TArray<FEmitterHandleToDuplicate> EmittersToDuplicate;
 		TArray<TTuple<TSharedPtr<FNiagaraEmitterHandleViewModel>, FName>> EmitterHandlesToRename;
 
@@ -3356,7 +3356,7 @@ void FNiagaraSystemViewModel::SequencerDataChanged(EMovieSceneDataChangeType Dat
 					continue;
 				}
 
-				VaildTrackEmitterHandleIds.Add(EmitterTrack->GetEmitterHandleViewModel()->GetId());
+				ValidTrackEmitterHandleIds.Add(EmitterTrack->GetEmitterHandleViewModel()->GetId());
 				EmitterTrack->UpdateEmitterHandleFromTrackChange(NiagaraSequence->GetMovieScene()->GetTickResolution());
 				EmitterTrack->GetEmitterHandleViewModel()->GetEmitterViewModel()->GetEditorData().Modify();
 				EmitterTrack->GetEmitterHandleViewModel()->GetEmitterViewModel()->GetEditorData().SetPlaybackRange(GetEditorData().GetPlaybackRange());
@@ -3398,7 +3398,7 @@ void FNiagaraSystemViewModel::SequencerDataChanged(EMovieSceneDataChangeType Dat
 			AllEmitterHandleIds.Add(EmitterHandleViewModel->GetId());
 		}
 
-		TSet<FGuid> RemovedEmitterHandleIds = AllEmitterHandleIds.Difference(VaildTrackEmitterHandleIds);
+		TSet<FGuid> RemovedEmitterHandleIds = AllEmitterHandleIds.Difference(ValidTrackEmitterHandleIds);
 		if (RemovedEmitterHandleIds.Num() > 0)
 		{
 			if (bCanModifyEmittersFromTimeline)
@@ -3508,7 +3508,7 @@ void FNiagaraSystemViewModel::SystemSelectionChanged()
 
 void FNiagaraSystemViewModel::SequencerTrackSelectionChanged(TArray<UMovieSceneTrack*> SelectedTracks)
 {
-	if (bUpdatingSequencerSelectionFromSystem == false && bResetingSequencerTracks == false)
+	if (bUpdatingSequencerSelectionFromSystem == false && bResettingSequencerTracks == false)
 	{
 		UpdateEmitterHandleSelectionFromSequencer();
 	}
@@ -3516,7 +3516,7 @@ void FNiagaraSystemViewModel::SequencerTrackSelectionChanged(TArray<UMovieSceneT
 
 void FNiagaraSystemViewModel::SequencerSectionSelectionChanged(TArray<UMovieSceneSection*> SelectedSections)
 {
-	if (bUpdatingSequencerSelectionFromSystem == false && bResetingSequencerTracks == false)
+	if (bUpdatingSequencerSelectionFromSystem == false && bResettingSequencerTracks == false)
 	{
 		UpdateEmitterHandleSelectionFromSequencer();
 	}

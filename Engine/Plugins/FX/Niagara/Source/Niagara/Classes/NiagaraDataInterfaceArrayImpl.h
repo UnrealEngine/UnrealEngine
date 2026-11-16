@@ -19,7 +19,7 @@
 
 //////////////////////////////////////////////////////////////////////////
 // Internal array data interface implementation
-// WARNING: Do not use this is external code as the API is subject to change and is not guaranteed to support backwards compatability
+// WARNING: Do not use this is external code as the API is subject to change and is not guaranteed to support backwards compatibility
 
 //////////////////////////////////////////////////////////////////////////
 // Helpers

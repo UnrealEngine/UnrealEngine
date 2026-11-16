@@ -161,7 +161,7 @@ namespace NDIPropertyInterfaceLocal
 
 				FName PropertyName(PropertyNameBuilder.ToString());
 
-				// Interface proprties do not have the correct offset to the data so we need to find the property in the base class
+				// Interface properties do not have the correct offset to the data so we need to find the property in the base class
 				FProperty* Property = ClassStruct->FindPropertyByName(PropertyName);
 				if (Property == nullptr)
 				{

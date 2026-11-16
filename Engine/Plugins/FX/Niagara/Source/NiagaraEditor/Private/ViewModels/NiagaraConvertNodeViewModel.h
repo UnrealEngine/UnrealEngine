@@ -70,7 +70,7 @@ public:
 	/** Store off whether or not this socket is expanded.*/
 	void RecordChildrenShowing(bool bIsShowingChildren, FGuid PinId, const TArray<FName>& Path);
 
-	/** Query whether or not htis socket is expanded.*/
+	/** Query whether or not this socket is expanded.*/
 	bool AreChildrenShowing(FGuid PinId, const TArray<FName>& Path);
 
 private:

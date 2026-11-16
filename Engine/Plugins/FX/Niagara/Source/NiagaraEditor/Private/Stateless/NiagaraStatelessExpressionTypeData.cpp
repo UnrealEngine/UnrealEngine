@@ -19,9 +19,9 @@ bool FNiagaraStatelessExpressionTypeData::IsValid() const
 	return GNiagaraStatelessExpressionsEnabled && ValueExpression.IsValid();
 }
 
-bool FNiagaraStatelessExpressionTypeData::ContainsExpression(const FInstancedStruct* Expresssion) const
+bool FNiagaraStatelessExpressionTypeData::ContainsExpression(const FInstancedStruct* Expression) const
 {
-	const UScriptStruct* ExpressionType = Expresssion ? Expresssion->GetScriptStruct() : nullptr;
+	const UScriptStruct* ExpressionType = Expression ? Expression->GetScriptStruct() : nullptr;
 	return
 		ExpressionType != nullptr &&
 		(

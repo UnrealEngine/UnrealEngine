@@ -147,7 +147,7 @@ bool INiagaraModule::bUseGlobalFXBudget = true;
 static FAutoConsoleVariableRef CVarUseGlobalFXBudget(
 	TEXT("fx.Niagara.UseGlobalFXBudget"),
 	INiagaraModule::bUseGlobalFXBudget,
-	TEXT("If true, Niagara will track performace data into the global FX budget and feed the global budget values into scalability. \n"),
+	TEXT("If true, Niagara will track performance data into the global FX budget and feed the global budget values into scalability. \n"),
 	FConsoleVariableDelegate::CreateStatic(&INiagaraModule::OnUseGlobalFXBudgetChanged),
 	ECVF_Default
 );
@@ -1565,7 +1565,7 @@ bool FNiagaraTypeDefinition::IsLossyConversion(const FNiagaraTypeDefinition& Fro
 		|| (FromType == Vec3Def && ToType == PositionDef);
 }
 
-FNiagaraTypeDefinition FNiagaraTypeDefinition::GetNumericOutputType(TConstArrayView<FNiagaraTypeDefinition> TypeDefinintions, ENiagaraNumericOutputTypeSelectionMode SelectionMode)
+FNiagaraTypeDefinition FNiagaraTypeDefinition::GetNumericOutputType(TConstArrayView<FNiagaraTypeDefinition> TypeDefinitions, ENiagaraNumericOutputTypeSelectionMode SelectionMode)
 {
 	checkf(SelectionMode != ENiagaraNumericOutputTypeSelectionMode::None, TEXT("Can not get numeric output type with selection mode none."));
 	checkf(SelectionMode != ENiagaraNumericOutputTypeSelectionMode::Custom, TEXT("Can not get numeric output type with selection mode custom."));
@@ -1576,27 +1576,27 @@ FNiagaraTypeDefinition FNiagaraTypeDefinition::GetNumericOutputType(TConstArrayV
 		bool bHasFloats = false;
 		bool bHasInts = false;
 		bool bHasBools = false;
-		for (const FNiagaraTypeDefinition& Type : TypeDefinintions)
+		for (const FNiagaraTypeDefinition& Type : TypeDefinitions)
 		{
 			bHasFloats |= FloatStructs.Contains(Type.GetStruct());
 			bHasInts |= IntStructs.Contains(Type.GetStruct());
 			bHasBools |= BoolStructs.Contains(Type.GetStruct());
 		}
 		//Not sure what to do if we have multiple different types here.
-		//Possibly pick this up ealier and throw a compile error?
+		//Possibly pick this up earlier and throw a compile error?
 		if (bHasFloats) return FNiagaraTypeDefinition::GetFloatDef();
 		if (bHasInts) return FNiagaraTypeDefinition::GetIntDef();
 		if (bHasBools) return FNiagaraTypeDefinition::GetBoolDef();
 	}
 	// Always return the numeric type definition if it's included since this isn't a valid use case and we don't want to hide it.
-	int32 NumericTypeDefinitionIndex = TypeDefinintions.IndexOfByKey(NumericDef);
+	int32 NumericTypeDefinitionIndex = TypeDefinitions.IndexOfByKey(NumericDef);
 	if (NumericTypeDefinitionIndex != INDEX_NONE)
 	{
 		// TODO: Warning here?
 		return NumericDef;
 	}
 
-	TArray<FNiagaraTypeDefinition> SortedTypeDefinitions(TypeDefinintions);
+	TArray<FNiagaraTypeDefinition> SortedTypeDefinitions(TypeDefinitions);
 	SortedTypeDefinitions.Sort([&](const FNiagaraTypeDefinition& TypeA, const FNiagaraTypeDefinition& TypeB)
 		{
 			int32 AIndex = OrderedNumericTypes.IndexOfByKey(TypeA);

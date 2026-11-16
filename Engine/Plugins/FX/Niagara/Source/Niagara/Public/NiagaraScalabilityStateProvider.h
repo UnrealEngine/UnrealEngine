@@ -59,7 +59,7 @@ public:
 	virtual void SetScalabilityLastRenderTime(float TimeSeconds) = 0;
 
 	/**
-	 * Cull proxy suport.
+	 * Cull proxy support.
 	 */
 	virtual bool SupportsCullProxy() const { return false; }
 	virtual void CreateScalabilityCullProxy(bool bForce) {}

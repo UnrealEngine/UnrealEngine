@@ -18,10 +18,10 @@
 	HLSLTYPE Private_GetDistributionRandomValue##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, uint RandomSeedOffset) \
 	{ \
 		const float Random = RandomFloat(RandomSeedOffset); \
-		uint Indicies[2]; \
+		uint Indices[2]; \
 		float Interp; \
-		FNiagaraStatelessBuiltDistribution::ConvertRandomToLookup(BuiltData, Random, Indicies[0], Indicies[1], Interp); \
-		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indicies[0], Indicies[1]); \
+		FNiagaraStatelessBuiltDistribution::ConvertRandomToLookup(BuiltData, Random, Indices[0], Indices[1], Interp); \
+		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indices[0], Indices[1]); \
 		if (FNiagaraStatelessBuiltDistribution::IsInterpolationModeLinear(BuiltData)) \
 		{ \
 			const bool bUniformRandom = FNiagaraStatelessBuiltDistribution::IsUniformRandomEnabled(BuiltData); \
@@ -34,10 +34,10 @@
 	} \
 	HLSLTYPE Private_GetDistributionTimeValue##NAMETYPE##(FNiagaraStatelessBuiltDistributionType BuiltData, float Time) \
 	{ \
-		uint Indicies[2]; \
+		uint Indices[2]; \
 		float Interp; \
-		FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuiltData, Time, Indicies[0], Indicies[1], Interp); \
-		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indicies[0], Indicies[1]); \
+		FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuiltData, Time, Indices[0], Indices[1], Interp); \
+		HLSLPAIRTYPE Values = Private_GetDistributionTableValues##NAMETYPE##(BuiltData, Indices[0], Indices[1]); \
 		return lerp(Values[0], Values[1], Interp); \
 	} \
 	\
@@ -66,12 +66,12 @@
 	}\
     HLSLTYPE SampleCurve##NAMETYPE##(FNiagaraStatelessBuiltDistributionType Distribution, float Time) \
     { \
-	    uint Indicies[2]; \
+	    uint Indices[2]; \
 	    float Interp; \
-	    FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time, Indicies[0], Indicies[1], Interp); \
+	    FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(Distribution, Time, Indices[0], Indices[1], Interp); \
 	    const uint DataOffset = FNiagaraStatelessBuiltDistribution::GetBufferOffset(Distribution); \
-	    const HLSLTYPE Value0 = GetStatic##NAMETYPE##(DataOffset, Indicies[0]); \
-	    const HLSLTYPE Value1 = GetStatic##NAMETYPE##(DataOffset, Indicies[1]); \
+	    const HLSLTYPE Value0 = GetStatic##NAMETYPE##(DataOffset, Indices[0]); \
+	    const HLSLTYPE Value1 = GetStatic##NAMETYPE##(DataOffset, Indices[1]); \
 	    return lerp(Value0, Value1, Interp); \
     }
 

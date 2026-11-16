@@ -893,7 +893,7 @@ TSharedPtr<FNiagaraCurveSelectionTreeNode> UNiagaraCurveSelectionViewModel::Crea
 			NewEmitterNode->SetIsExpanded(true);
 
 			// When creating a node for this emitter the first time, bind the changed delegate for the stack editor data so the
-			// nodes can be refreshed when the display names are overriden.
+			// nodes can be refreshed when the display names are overridden.
 			StackEditorData.OnPersistentDataChanged().AddUObject(const_cast<UNiagaraCurveSelectionViewModel*>(this), &UNiagaraCurveSelectionViewModel::StackEditorDataChanged);
 		}
 

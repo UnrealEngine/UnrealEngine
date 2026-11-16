@@ -94,7 +94,7 @@ struct FNiagaraEmitterCompiledData
 	FNiagaraDataSetCompiledData DataSetCompiledData;
 
 	#if NIAGARA_SYSTEM_CAPTURE
-	/** Debug only data for caputuring from GPU sims, laziliy initialized when needed via GetGPUCaptureDataSetCompiledData().*/
+	/** Debug only data for capturing from GPU sims, lazily initialized when needed via GetGPUCaptureDataSetCompiledData().*/
 	mutable FNiagaraDataSetCompiledData GPUCaptureDataSetCompiledData;
 	const FNiagaraDataSetCompiledData& GetGPUCaptureDataSetCompiledData()const;
 	#endif
@@ -222,7 +222,7 @@ enum class ENiagaraLwcTileUpdateMode : uint8
 	/**
 	When a simulation moves greater or equal to the number of tiles specified in fx.LWCTileRecache we will trigger a rebase.
 	A rebase will move all Position type attributes by the difference in tiles.
-	This is not guaranteed to cover everything, such as data inteface, matrix attributes, etc, and is therefore could result in simulation errors.
+	This is not guaranteed to cover everything, such as data interface, matrix attributes, etc, and is therefore could result in simulation errors.
 	*/
 	Rebase,
 	/**

@@ -795,7 +795,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		}
 
 		// Find lifetime values
-		//-Note: We could abstact this out to be a more general modules implements Lifetime but this mirrors core Niagara where you always have Initialize Particle in 99% of cases
+		//-Note: We could abstract this out to be a more general modules implements Lifetime but this mirrors core Niagara where you always have Initialize Particle in 99% of cases
 		UNiagaraStatelessModule_InitializeParticle* InitializeParticleModule = nullptr;
 		if (StatelessEmitterData->EmitterTemplate)
 		{

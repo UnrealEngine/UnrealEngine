@@ -218,7 +218,7 @@ void FNiagaraConvertNodeViewModel::ConnectSockets(TSharedRef<FNiagaraConvertPinS
 	};
 	Connections.RemoveAll(RemovePredicate);
 
-	// Remove any connections higher or lower in the traversal order affecting this ooutput property.
+	// Remove any connections higher or lower in the traversal order affecting this output property.
 	// For instance, connecting the X property of a Vector3 will cause the direct Vector3->Vector3 connection one level higher to be removed.
 	// Alternately, if you only have the float->float X property connection, a higher-level vector3->vector3 connection will trump it and cause the old x connection to be removed.
 	for (int32 i = Connections.Num() - 1; i >= 0; i--)

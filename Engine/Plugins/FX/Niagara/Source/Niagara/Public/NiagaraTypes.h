@@ -353,7 +353,7 @@ struct FNiagaraSpawnInfo
 	/**
 	 * An integer used to identify this spawn info.
 	 * Typically this is unused.
-	 * An example usage is when using multiple spawn modules to spawn from multiple discreet locations.
+	 * An example usage is when using multiple spawn modules to spawn from multiple discrete locations.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = SpawnInfo)
 	int32 SpawnGroup = 0;
@@ -1142,7 +1142,7 @@ public:
 	// Evaluates if two pin types are compatible for assignment.  Note that the assignment being evaluated is InputPinType = OutputPinType
 	static NIAGARA_API bool TypesAreAssignable(const FNiagaraTypeDefinition& InputPinType, const FNiagaraTypeDefinition& OutputPinType, bool bAllowLossyLWCConversions = false);
 	static NIAGARA_API bool IsLossyConversion(const FNiagaraTypeDefinition& FromType, const FNiagaraTypeDefinition& ToType);
-	static NIAGARA_API FNiagaraTypeDefinition GetNumericOutputType(TConstArrayView<FNiagaraTypeDefinition> TypeDefinintions, ENiagaraNumericOutputTypeSelectionMode SelectionMode);
+	static NIAGARA_API FNiagaraTypeDefinition GetNumericOutputType(TConstArrayView<FNiagaraTypeDefinition> TypeDefinitions, ENiagaraNumericOutputTypeSelectionMode SelectionMode);
 
 	static const TArray<FNiagaraTypeDefinition>& GetNumericTypes() { return OrderedNumericTypes; }
 	static NIAGARA_API bool IsValidNumericInput(const FNiagaraTypeDefinition& TypeDef);
@@ -1722,7 +1722,7 @@ inline void FNiagaraVariable::SetValue<bool>(const bool& Data)
 
 // Any change to this structure, or it's GetVariables implementation will require a bump in the CustomNiagaraVersion so that we
 // properly rebuild the scripts
-// You must pad this struct and the results of GetVariables() to a 16 byte boundry.
+// You must pad this struct and the results of GetVariables() to a 16 byte boundary.
 struct alignas(16) FNiagaraGlobalParameters
 {
 #if WITH_EDITOR

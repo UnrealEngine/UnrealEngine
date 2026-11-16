@@ -159,12 +159,12 @@ private:
 	{
 		const float Random = RandomFloat(iInstance, RandomSeedOffset);
 
-		uint32 Indicies[2];
+		uint32 Indices[2];
 		float Interp;
-		FNiagaraStatelessBuiltDistribution::ConvertRandomToLookup(BuiltDistribution, Random, Indicies[0], Indicies[1], Interp);
+		FNiagaraStatelessBuiltDistribution::ConvertRandomToLookup(BuiltDistribution, Random, Indices[0], Indices[1], Interp);
 
 		TType Values[2];
-		GetDistributionTableValues(BuiltDistribution, Indicies[0], Indicies[1], Values[0], Values[1]);
+		GetDistributionTableValues(BuiltDistribution, Indices[0], Indices[1], Values[0], Values[1]);
 
 		if (FNiagaraStatelessBuiltDistribution::IsInterpolationModeLinear(BuiltDistribution))
 		{
@@ -180,12 +180,12 @@ private:
 	template<typename TType>
 	TType GetDistributionTimeValue(FNiagaraStatelessBuiltDistributionTypeIn BuiltDistribution, float Time) const
 	{
-		uint32 Indicies[2];
+		uint32 Indices[2];
 		float Interp;
-		FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuiltDistribution, Time, Indicies[0], Indicies[1], Interp);
+		FNiagaraStatelessBuiltDistribution::ConvertTimeToLookup(BuiltDistribution, Time, Indices[0], Indices[1], Interp);
 
 		TType Values[2];
-		GetDistributionTableValues(BuiltDistribution, Indicies[0], Indicies[1], Values[0], Values[1]);
+		GetDistributionTableValues(BuiltDistribution, Indices[0], Indices[1], Values[0], Values[1]);
 
 		return FMath::Lerp(Values[0], Values[1], Interp);
 	}

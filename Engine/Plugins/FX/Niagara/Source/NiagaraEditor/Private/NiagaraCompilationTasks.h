@@ -199,7 +199,7 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		FString TranslatedHlsl;
 		TSharedPtr<FNiagaraVMExecutableData> ExeData;
 
-		// complier for VM script compiles
+		// compiler for VM script compiles
 		TUniquePtr<FHlslNiagaraCompiler> ScriptCompiler;
 
 		// information for GPU script compiles

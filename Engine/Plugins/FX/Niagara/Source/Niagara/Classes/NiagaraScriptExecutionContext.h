@@ -247,6 +247,6 @@ public:
 
 	void BindSystemInstances(TArray<FNiagaraSystemInstance*>& InSystemInstances) override { SystemInstances = &InSystemInstances; }
 
-	/** Generates a table of DI calls unique to the passed system instance. These are then accesss inside the PerInstanceFunctionHook. */
+	/** Generates a table of DI calls unique to the passed system instance. These are then access inside the PerInstanceFunctionHook. */
 	virtual bool GeneratePerInstanceDIFunctionTable(FNiagaraSystemInstance* Inst, TArray<FNiagaraPerInstanceDIFuncInfo>& OutFunctions) override;
 };

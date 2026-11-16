@@ -58,7 +58,7 @@ struct FNiagaraAsyncGpuTraceDIFunctionVersion
 	};
 };
 
-struct FNiagaraDataIntefaceProxyAsyncGpuTrace : public FNiagaraDataInterfaceProxy
+struct FNiagaraDataInterfaceProxyAsyncGpuTrace : public FNiagaraDataInterfaceProxy
 {
 	struct FInstanceData
 	{
@@ -70,7 +70,7 @@ struct FNiagaraDataIntefaceProxyAsyncGpuTrace : public FNiagaraDataInterfaceProx
 	using ProxyDataMap = TMap<FNiagaraSystemInstanceID, FInstanceData>;
 	ProxyDataMap SystemInstancesToProxyData_RT;
 
-	virtual ~FNiagaraDataIntefaceProxyAsyncGpuTrace()
+	virtual ~FNiagaraDataInterfaceProxyAsyncGpuTrace()
 	{
 	}
 
@@ -125,7 +125,7 @@ struct FNiagaraDataIntefaceProxyAsyncGpuTrace : public FNiagaraDataInterfaceProx
 UNiagaraDataInterfaceAsyncGpuTrace::UNiagaraDataInterfaceAsyncGpuTrace(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-    Proxy.Reset(new FNiagaraDataIntefaceProxyAsyncGpuTrace());
+    Proxy.Reset(new FNiagaraDataInterfaceProxyAsyncGpuTrace());
 }
 
 int32 UNiagaraDataInterfaceAsyncGpuTrace::PerInstanceDataSize() const
@@ -172,7 +172,7 @@ bool UNiagaraDataInterfaceAsyncGpuTrace::InitPerInstanceData(void* PerInstanceDa
 	if (PIData->RequiresAsyncTraces && MaxTracesPerParticle)
 	{
 		// Push Updates to Proxy.
-		FNiagaraDataIntefaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataIntefaceProxyAsyncGpuTrace>();
+		FNiagaraDataInterfaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyAsyncGpuTrace>();
 		ENQUEUE_RENDER_COMMAND(FUpdateData)(
 			[RT_Proxy,
 			RT_MaxTraceCount = MaxTracesPerParticle,
@@ -181,7 +181,7 @@ bool UNiagaraDataInterfaceAsyncGpuTrace::InitPerInstanceData(void* PerInstanceDa
 			RT_InstanceID = InSystemInstance->GetId()](FRHICommandListImmediate& RHICmdList)
 		{
 			check(!RT_Proxy->SystemInstancesToProxyData_RT.Contains(RT_InstanceID));
-			FNiagaraDataIntefaceProxyAsyncGpuTrace::FInstanceData& TargetData = RT_Proxy->SystemInstancesToProxyData_RT.Add(RT_InstanceID);
+			FNiagaraDataInterfaceProxyAsyncGpuTrace::FInstanceData& TargetData = RT_Proxy->SystemInstancesToProxyData_RT.Add(RT_InstanceID);
 
 			TargetData.MaxTracesPerParticle = RT_MaxTraceCount;
 			TargetData.MaxRetraces = RT_MaxRetraceCount;
@@ -197,7 +197,7 @@ void UNiagaraDataInterfaceAsyncGpuTrace::DestroyPerInstanceData(void* PerInstanc
 	NDIAsyncGpuTraceLocal::FPerInstanceData* PIData = reinterpret_cast<NDIAsyncGpuTraceLocal::FPerInstanceData*>(PerInstanceData);
 	PIData->~FPerInstanceData();
 
-	FNiagaraDataIntefaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataIntefaceProxyAsyncGpuTrace>();
+	FNiagaraDataInterfaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyAsyncGpuTrace>();
 	ENQUEUE_RENDER_COMMAND(FNiagaraDIDestroyInstanceData) (
 		[RT_Proxy, RT_InstanceID = InSystemInstance->GetId()](FRHICommandListImmediate& CmdList)
 	{
@@ -418,8 +418,8 @@ void UNiagaraDataInterfaceAsyncGpuTrace::SetShaderParameters(const FNiagaraDataI
 
 	if (HasRayTracingParametersBound)
 	{
-		FNiagaraDataIntefaceProxyAsyncGpuTrace& DIProxy = Context.GetProxy<FNiagaraDataIntefaceProxyAsyncGpuTrace>();
-		const FNiagaraDataIntefaceProxyAsyncGpuTrace::FInstanceData* InstanceData = DIProxy.SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
+		FNiagaraDataInterfaceProxyAsyncGpuTrace& DIProxy = Context.GetProxy<FNiagaraDataInterfaceProxyAsyncGpuTrace>();
+		const FNiagaraDataInterfaceProxyAsyncGpuTrace::FInstanceData* InstanceData = DIProxy.SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
 
 		FNiagaraAsyncGpuTraceHelper& TraceHelper = Context.GetComputeDispatchInterface().GetAsyncGpuTraceHelper();
 		const FNiagaraAsyncGpuTraceDispatchInfo* DispatchInfo = nullptr;
@@ -494,7 +494,7 @@ bool UNiagaraDataInterfaceAsyncGpuTrace::CopyToInternal(UNiagaraDataInterface* D
 
 void UNiagaraDataInterfaceAsyncGpuTrace::PushToRenderThreadImpl()
 {
-	FNiagaraDataIntefaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataIntefaceProxyAsyncGpuTrace>();
+	FNiagaraDataInterfaceProxyAsyncGpuTrace* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyAsyncGpuTrace>();
 
 	ENDICollisionQuery_AsyncGpuTraceProvider::Type ResolvedType = FNiagaraAsyncGpuTraceHelper::ResolveSupportedType(TraceProvider);
 
@@ -504,11 +504,11 @@ void UNiagaraDataInterfaceAsyncGpuTrace::PushToRenderThreadImpl()
 		RT_MaxRetraceCount = MaxRetraces,
 		RT_ProviderType = ResolvedType](FRHICommandListImmediate& RHICmdList)
 	{
-		for (FNiagaraDataIntefaceProxyAsyncGpuTrace::ProxyDataMap::TIterator ProxyDataIt(RT_Proxy->SystemInstancesToProxyData_RT); ProxyDataIt; ++ProxyDataIt)
+		for (FNiagaraDataInterfaceProxyAsyncGpuTrace::ProxyDataMap::TIterator ProxyDataIt(RT_Proxy->SystemInstancesToProxyData_RT); ProxyDataIt; ++ProxyDataIt)
 		{
 			if (RT_MaxTraceCount)
 			{
-				FNiagaraDataIntefaceProxyAsyncGpuTrace::FInstanceData& InstanceData = ProxyDataIt.Value();
+				FNiagaraDataInterfaceProxyAsyncGpuTrace::FInstanceData& InstanceData = ProxyDataIt.Value();
 				InstanceData.MaxTracesPerParticle = RT_MaxTraceCount;
 				InstanceData.MaxRetraces = RT_MaxRetraceCount;
 				InstanceData.ProviderType = RT_ProviderType;

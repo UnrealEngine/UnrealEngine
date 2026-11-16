@@ -430,7 +430,7 @@ FName FNiagaraAttributeTrimmerHelper<GraphBridge>::FindAttributeForRead(const FP
 {
 	const int32 VariableCount = ParamMap.Variables.Num();
 
-	// wihtout more context we need to do a full linear search through the ReadHistory
+	// without more context we need to do a full linear search through the ReadHistory
 	for (int32 VariableIt = 0; VariableIt < VariableCount; ++VariableIt)
 	{
 		const TArray<typename FParamMapHistory::FReadHistory>& ReadHistoryEntries = ParamMap.PerVariableReadHistory[VariableIt];

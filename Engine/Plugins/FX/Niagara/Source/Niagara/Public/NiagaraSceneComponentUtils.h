@@ -43,7 +43,7 @@ public:
 
 	// Get the FPrimitiveComponentId for the provided component
 	virtual FPrimitiveComponentId GetPrimitiveSceneId(UObject* Component) const = 0;
-	// Get the physics lineary velociy for the provided component
+	// Get the physics linearly velociy for the provided component
 	virtual FVector GetPhysicsLinearVelocity(UObject* Component) const = 0;
 
 	// Create a socket utils

@@ -289,7 +289,7 @@ void FMovieSceneNiagaraSystemTrackImplementation::Evaluate(const FMovieSceneEval
 {
 	ExecutionTokens.SetContext(Context);
 
-	// only add a token if there isn't one already, otherwise another track's token takes precendence
+	// only add a token if there isn't one already, otherwise another track's token takes precedence
 	FMovieSceneSharedDataId TokenID = UMovieSceneNiagaraSystemTrack::SharedDataId;
 	FNiagaraSharedMarkerToken* SharedCacheToken = static_cast<FNiagaraSharedMarkerToken*>(ExecutionTokens.FindShared(TokenID));
 	if (SharedCacheToken == nullptr || !SharedCacheToken->BoundObjectIDs.Contains(Operand.ObjectBindingID))
