@@ -8,6 +8,7 @@
 
 #include "Containers/StripedMap.h"
 #include "EngineLogs.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Variables/UAFNativeInputVariables.h"
@@ -32,6 +33,8 @@ namespace Private
 
 	FDelegateHandle LiveCodingPatchHandle;
 #endif
+
+	FDelegateHandle PreExitHandle;
 }
 
 FStructDataCache::FStructDataCache(const UScriptStruct* InStruct)
@@ -159,22 +162,45 @@ void FStructDataCache::Rebuild()
 
 void FStructDataCache::Init()
 {
-#if WITH_LIVE_CODING
-	if (ILiveCodingModule* LiveCoding = FModuleManager::LoadModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME))
+	// Modules shut down after the UObject system purges its objects on exit, so release the cache before that
+	if (!Private::PreExitHandle.IsValid())
 	{
-		Private::LiveCodingPatchHandle = LiveCoding->GetOnPatchCompleteDelegate().AddStatic(&Private::HandleLiveCodingPatchComplete);
+		Private::PreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FStructDataCache::ReleaseAll);
+	}
+
+#if WITH_LIVE_CODING
+	if (!Private::LiveCodingPatchHandle.IsValid())
+	{
+		if (ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME))
+		{
+			Private::LiveCodingPatchHandle = LiveCoding->GetOnPatchCompleteDelegate().AddStatic(&Private::HandleLiveCodingPatchComplete);
+		}
 	}
 #endif
 }
 
 void FStructDataCache::Destroy()
 {
+	FCoreDelegates::OnPreExit.Remove(Private::PreExitHandle);
+	Private::PreExitHandle.Reset();
+
 #if WITH_LIVE_CODING
 	if (ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME))
 	{
 		LiveCoding->GetOnPatchCompleteDelegate().Remove(Private::LiveCodingPatchHandle);
 	}
+	Private::LiveCodingPatchHandle.Reset();
 #endif
+
+	// Also covers a module unload that is not an exit
+	ReleaseAll();
+}
+
+void FStructDataCache::ReleaseAll()
+{
+	// Input defaults hold a UPropertyBag. If the map still held them when the UObject system frees it, the static
+	// map's destructor would read the freed bag at exit.
+	Private::GStructDataMap.Empty();
 }
 
 
