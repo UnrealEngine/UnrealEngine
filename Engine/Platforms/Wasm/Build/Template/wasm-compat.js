@@ -1171,8 +1171,9 @@ window.ueCompat = (() => {
   // The result: the engine switches (-nothreading, -nosound) and the pthread pool size for the game script's PTHREAD_POOL_SIZE
   // expression (WasmTargetRules.cs PthreadPoolSize reads globalThis.ueProfile.poolSize first): the class's pool override, else a
   // size only where the choice differs from what the expression assumes from the user agent and ?threads=1 (iOS 1, or 3 with
-  // ?threads=1; Android 24; desktop W+27): 1 single-threaded off iOS or on an iOS that refused ?threads=1 (2 with the audio
-  // thread), 3 on a threaded iOS without ?threads=1; else null (the expression decides)
+  // ?threads=1; Android 24; desktop W+27): 1 single-threaded off iOS or on an iOS that refused ?threads=1 (+1 with the audio
+  // thread, +1 with Saved on OPFS for the OPFS proxy thread: 2 off iOS by default, 1 with ?saved=memory), 1 + the audio thread +
+  // 1 on a single-threaded iOS with ?saved=opfs, 3 on a threaded iOS without ?threads=1; else null (the expression decides)
   const classDefaults = { ios: { threads: 'single', sound: '1' }, android: { threads: 'threaded', sound: '1' }, desktop: { threads: 'threaded', sound: '1' } };
   const appleTouchUa = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   function deviceClass() {
@@ -1214,14 +1215,22 @@ window.ueCompat = (() => {
     // what the expression picks without the page: an iOS user agent gets 1, or 3 with ?threads=1 (its own test of the link)
     const exprIos = appleTouchUa();
     const exprThreads1 = /[?&]threads=1(?![^&])/.test(location.search);
-    // (a refused ?threads=1 is still in the link, where the expression would give its 3: the page gives the single-threaded pool)
+    // Saved on OPFS: WasmFS's OPFS backend starts a proxy pthread when the engine mounts Saved, so a single-threaded pool holds a
+    // Worker for it (without one the browser makes that Worker past the pool while the engine's start-up waits for it). The
+    // engine's rule (WasmStartup.cpp WasmStartup_SavedMode, on the user agent, not the device profile): ?saved=memory keeps
+    // Saved in memory, ?saved=opfs on OPFS, else memory on an iPhone or iPad and OPFS elsewhere. A threaded pool already holds it
+    const savedLink = query.get('saved');
+    const savedOnOpfs = savedLink === 'memory' ? false : savedLink === 'opfs' ? true : !exprIos;
+    const singlePool = 1 + (audioThread ? 1 : 0) + (savedOnOpfs ? 1 : 0);
+    // (a refused ?threads=1 is still in the link, where the expression would give its 3: the page gives the single-threaded pool;
+    // the expression's iOS single-threaded pool, 1 + the audio thread, has none for the proxy, so ?saved=opfs there sizes it too)
     const pool = override > 0 ? override
-      : threads === 'single' ? (!exprIos ? 1 + (audioThread ? 1 : 0) : exprThreads1 ? 1 + (audioThread ? 1 : 0) : null)   // (the expression adds the audio thread's itself)
+      : threads === 'single' ? (!exprIos || exprThreads1 || savedOnOpfs ? singlePool : null)   // (the expression adds the audio thread's itself)
       : exprIos && !exprThreads1 ? 3 : null;
     const args = (threads === 'single' ? ['-nothreading'] : []).concat(!sound ? ['-nosound'] : audioThread ? ['-WebAudioThread']
       : threads === 'single' ? ['-NoWebAudioThread'] : []);
     const from = (link, name) => (link === '1' || link === '0' || link === 'force' ? '?' + name + '=' + link : 'setting');
-    return { class: cls, threads, sound, audioThread, pool, args, refused: iosRefused ? '?threads=1' : null,
+    return { class: cls, threads, sound, audioThread, savedOnOpfs, pool, args, refused: iosRefused ? '?threads=1' : null,
       why: { threads: iosRefused ? 'setting (?threads=1 refused on ios)' : from(linkThreads, 'threads'),
         sound: linkSound === '1' || linkSound === '0' ? '?sound=' + linkSound : liftedSound ? '?threads=' + linkThreads : audioThread && !soundAsked ? '?audiothread=1' : 'setting',
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded',
