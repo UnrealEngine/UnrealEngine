@@ -218,11 +218,22 @@ using namespace GameWorldBench;
 
 TOptional<EVerseTrue> Benchmarks::BenchRequireClosed()
 {
+#if UE_AUTORTFM
 	if (!AutoRTFM::IsClosed())
 	{
 		return {};
 	}
+#endif
 	return EVerseTrue::Value;
+}
+
+TOptional<EVerseTrue> Benchmarks::BenchNativeWritesRollBack()
+{
+#if UE_AUTORTFM
+	return EVerseTrue::Value;
+#else
+	return {};
+#endif
 }
 
 void Benchmarks::BenchWorldReset(int64 Seed, int64 EntityCount)

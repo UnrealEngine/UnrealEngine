@@ -30,8 +30,13 @@ AdvanceNBodyPair<public><native>(
 # ---------------------------------------------------------------------------------------------
 
 # Fails unless the calling native code is running in AutoRTFM's closed mode. Drivers call this
-# once per run so that a benchmark cannot silently stop measuring closed-mode code.
+# once per run so that a benchmark cannot silently stop measuring closed-mode code. Always succeeds
+# in builds without AutoRTFM (such as VerseCLRNoAutoRTFM), where natives cannot run in the closed.
 BenchRequireClosed<public><native>()<transacts><decides>:void
+
+# Succeeds if writes made by natives are rolled back when a transaction fails, which requires
+# AutoRTFM. Fails in builds without AutoRTFM.
+BenchNativeWritesRollBack<public><native>()<transacts><decides>:void
 
 # --- Game world: entities with health, shields, movement, cooldowns and a kill feed. ---
 
