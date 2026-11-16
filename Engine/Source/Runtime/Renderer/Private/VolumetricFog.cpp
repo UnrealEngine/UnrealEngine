@@ -1609,11 +1609,12 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 		FVolumetricFogIntegrationParameterData IntegrationData;
 		IntegrationData.FrameJitterOffsetValues.Empty(16);
 		IntegrationData.FrameJitterOffsetValues.AddZeroed(16);
-		IntegrationData.FrameJitterOffsetValues[0] = VolumetricFogTemporalRandom(View.Family->FrameNumber);
+		const uint32 JitterFrameIndex = View.ViewState ? View.ViewState->GetOutputFrameIndex() : View.Family->FrameNumber;
+		IntegrationData.FrameJitterOffsetValues[0] = VolumetricFogTemporalRandom(JitterFrameIndex);
 
 		for (int32 FrameOffsetIndex = 1; FrameOffsetIndex < HistoryMissSupersampleCount; FrameOffsetIndex++)
 		{
-			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(View.Family->FrameNumber - FrameOffsetIndex);
+			IntegrationData.FrameJitterOffsetValues[FrameOffsetIndex] = VolumetricFogTemporalRandom(JitterFrameIndex - FrameOffsetIndex);
 		}
 
 		const bool bUseLightFunctionAtlasEnabledAndSupported = LightFunctionAtlas::IsEnabled(*Scene, ELightFunctionAtlasSystem::VolumetricFog);
@@ -2035,7 +2036,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 
 		View.VolumetricFogResources.IntegratedLightScatteringTexture = IntegratedLightScattering;
 
-		if (bUseTemporalReprojection)
+		if (bUseTemporalReprojection && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			const FVector2f ViewRectSize = FVector2f(View.ViewRect.Size());
 
@@ -2048,7 +2049,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			View.ViewState->VolumetricFogPrevUVMaxForTemporalBlend = GetFroxelGridPrevUVMaxForTemporalBlend(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogGridPixelSize);
 			View.ViewState->VolumetricFogPrevResourceGridSize = VolumetricFogResourceGridSize;
 		}
-		else if (View.ViewState)
+		else if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			View.ViewState->LightScatteringHistory = nullptr;
 			View.ViewState->LightScatteringHistoryPreExposure = 1.0f;
@@ -2059,11 +2060,11 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			View.ViewState->VolumetricFogPrevResourceGridSize = VolumetricFogResourceGridSize;
 		}
 
-		if (bUseTemporalReprojection && GVolumetricFogConservativeDepth > 0)
+		if (bUseTemporalReprojection && GVolumetricFogConservativeDepth > 0 && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			GraphBuilder.QueueTextureExtraction(ConservativeDepthTexture, &View.ViewState->PrevLightScatteringConservativeDepthTexture);
 		}
-		else if (View.ViewState)
+		else if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			View.ViewState->PrevLightScatteringConservativeDepthTexture = NULL;
 		}

@@ -1724,7 +1724,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumeParameters.FogGridToPixelXY.X;
 		MegaLightsVolumeParameters.VolumePhaseG = Scene->ExponentialFogs.Num() > 0 ? Scene->ExponentialFogs[0].VolumetricFogScatteringDistribution : 0.0f;
 		MegaLightsVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
-		MegaLightsVolumeParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
+		MegaLightsVolumeParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.ViewState ? View.ViewState->GetOutputFrameIndex() : View.Family->FrameNumber);
 		MegaLightsVolumeParameters.UseHZBOcclusionTest = CVarMegaLightsVolumeHZBOcclusionTest.GetValueOnRenderThread();
 		MegaLightsVolumeParameters.VolumeDebugSliceIndex = CVarMegaLightsDebugVolumeSliceIndex.GetValueOnRenderThread();
 		MegaLightsVolumeParameters.LightSoftFading = GetVolumetricFogLightSoftFading();
