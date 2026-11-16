@@ -1203,9 +1203,11 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 			{
 				// Deforming the render mesh needs the cloth mapping baked for this sim-to-render LOD bias.
 				// Negative bias never has one; positive bias only when baked for ray tracing. Without it, skin plainly.
+				// The vertex factory path only reads the bias 0 mapping; only the skin cache applies a positive bias.
 				const int32 ClothLODBias = LODIndex - ClothSimulationData->LODIndex;
 				const bool bHasClothLODBiasMapping = ClothSimulationData->LODIndex != INDEX_NONE &&
 					ClothLODBias >= 0 &&
+					(bGPUSkinCacheEnabled || ClothLODBias == 0) &&
 					Section.ClothMappingDataLODs.IsValidIndex(ClothLODBias) &&
 					Section.ClothMappingDataLODs[ClothLODBias].Num() > 0;
 				if (!bHasClothLODBiasMapping)
