@@ -8139,6 +8139,15 @@ namespace UnrealGameSync
 			}
 
 			string[] combinedSyncFilter = GetCombinedSyncFilter();
+
+			// Syncs with precompiled binaries also apply the project's zipped binaries filter (see StartWorkspaceUpdate), so
+			// files it excludes are left out of the workspace the same way.
+			string[]? zippedBinariesSyncFilter;
+			if (SyncsPrecompiledBinaries() && TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "ZippedBinariesSyncFilter", out zippedBinariesSyncFilter) && zippedBinariesSyncFilter.Length > 0)
+			{
+				combinedSyncFilter = [.. combinedSyncFilter, .. zippedBinariesSyncFilter];
+			}
+
 			ISet<string> baseContentPaths = GetBaseContentPaths();
 			ISet<string> additionalPathsTosync = GetAdditionalPathsToSync();
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
@@ -8147,7 +8156,7 @@ namespace UnrealGameSync
 			// Show the clean UI as an overlay over this tab. The clean workspace control reports its progress, header visibility, and
 			// completion through the overlay handle, so the overlay system (not WorkspaceControl) owns the lifecycle.
 			TabOverlayHandle handle = _overlay.Show("Cleaning Workspace", overlay =>
-				CleanWorkspaceControl.CreateEmbedded(_perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceControl>>(),
+				CleanWorkspaceControl.CreateEmbedded(_perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, combinedSyncFilter, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceControl>>(),
 					busy => overlay.State = busy ? TabState.Busy : TabState.Ready,
 					visible => overlay.SetTitleVisible(visible),
 					performedClean => OnCleanWorkspaceComplete(overlay, performedClean)));

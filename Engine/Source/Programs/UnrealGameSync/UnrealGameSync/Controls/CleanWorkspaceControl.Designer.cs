@@ -46,6 +46,7 @@ namespace UnrealGameSync
 			this.label1 = new System.Windows.Forms.Label();
 			this.SelectAllBtn = new System.Windows.Forms.Button();
 			this.FolderContextMenu = new System.Windows.Forms.ContextMenuStrip(this.components);
+			this.ButtonToolTip = new System.Windows.Forms.ToolTip(this.components);
 			this.FolderContextMenu_SelectAll = new System.Windows.Forms.ToolStripMenuItem();
 			this.FolderContextMenu_SelectSafeToDelete = new System.Windows.Forms.ToolStripMenuItem();
 			this.FolderContextMenu_SelectEmptyFolder = new System.Windows.Forms.ToolStripMenuItem();
@@ -53,6 +54,8 @@ namespace UnrealGameSync
 			this.toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
 			this.FolderContextMenu_OpenWithExplorer = new System.Windows.Forms.ToolStripMenuItem();
 			this.SelectMissingBtn = new System.Windows.Forms.Button();
+			this.SelectExcludedBtn = new System.Windows.Forms.Button();
+			this.FolderContextMenu_SelectExcluded = new System.Windows.Forms.ToolStripMenuItem();
 			this.StatusLabel = new System.Windows.Forms.Label();
 			this.StatusTitleLabel = new System.Windows.Forms.Label();
 			this.StatusProgressBar = new MarqueeBar();
@@ -117,6 +120,7 @@ namespace UnrealGameSync
 			this.SelectAllBtn.Size = new System.Drawing.Size(150, 38);
 			this.SelectAllBtn.TabIndex = 4;
 			this.SelectAllBtn.Text = "Select All";
+			this.ButtonToolTip.SetToolTip(this.SelectAllBtn, "Selects everything listed: files to re-sync, files your sync filter excludes, and every untracked file and empty folder.\nUntracked files are deleted permanently, so check the list before cleaning.");
 			this.SelectAllBtn.UseVisualStyleBackColor = true;
 			this.SelectAllBtn.Click += new System.EventHandler(this.SelectAllBtn_Click);
 			// 
@@ -126,11 +130,12 @@ namespace UnrealGameSync
             this.FolderContextMenu_SelectAll,
             this.FolderContextMenu_SelectSafeToDelete,
             this.FolderContextMenu_SelectEmptyFolder,
+            this.FolderContextMenu_SelectExcluded,
             this.FolderContextMenu_SelectNone,
             this.toolStripSeparator1,
             this.FolderContextMenu_OpenWithExplorer});
 			this.FolderContextMenu.Name = "FolderContextMenu";
-			this.FolderContextMenu.Size = new System.Drawing.Size(184, 120);
+			this.FolderContextMenu.Size = new System.Drawing.Size(233, 142);
 			// 
 			// FolderContextMenu_SelectAll
 			// 
@@ -152,6 +157,13 @@ namespace UnrealGameSync
 			this.FolderContextMenu_SelectEmptyFolder.Size = new System.Drawing.Size(183, 22);
 			this.FolderContextMenu_SelectEmptyFolder.Text = "Select Empty Folders";
 			this.FolderContextMenu_SelectEmptyFolder.Click += new System.EventHandler(this.FolderContextMenu_SelectEmptyFolder_Click);
+			//
+			// FolderContextMenu_SelectExcluded
+			//
+			this.FolderContextMenu_SelectExcluded.Name = "FolderContextMenu_SelectExcluded";
+			this.FolderContextMenu_SelectExcluded.Size = new System.Drawing.Size(232, 22);
+			this.FolderContextMenu_SelectExcluded.Text = "Select Excluded by Sync Filter";
+			this.FolderContextMenu_SelectExcluded.Click += new System.EventHandler(this.FolderContextMenu_SelectExcluded_Click);
 			// 
 			// FolderContextMenu_SelectNone
 			// 
@@ -180,8 +192,22 @@ namespace UnrealGameSync
 			this.SelectMissingBtn.Size = new System.Drawing.Size(150, 38);
 			this.SelectMissingBtn.TabIndex = 5;
 			this.SelectMissingBtn.Text = "Select Missing";
+			this.ButtonToolTip.SetToolTip(this.SelectMissingBtn, "Selects only files that are missing or modified and need re-syncing.");
 			this.SelectMissingBtn.UseVisualStyleBackColor = true;
 			this.SelectMissingBtn.Click += new System.EventHandler(this.SelectMissingBtn_Click);
+			//
+			// SelectExcludedBtn
+			//
+			this.SelectExcludedBtn.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+			this.SelectExcludedBtn.Location = new System.Drawing.Point(324, 548);
+			this.SelectExcludedBtn.Name = "SelectExcludedBtn";
+			this.SelectExcludedBtn.Size = new System.Drawing.Size(150, 38);
+			this.SelectExcludedBtn.TabIndex = 10;
+			this.SelectExcludedBtn.Text = "Select Excluded";
+			this.ButtonToolTip.SetToolTip(this.SelectExcludedBtn, "Selects only files your sync filter excludes that are still in your workspace, so Clean removes them from the workspace.\nIf you want a full clean choose Select All instead.");
+			this.SelectExcludedBtn.UseVisualStyleBackColor = true;
+			this.SelectExcludedBtn.Visible = false;
+			this.SelectExcludedBtn.Click += new System.EventHandler(this.SelectExcludedBtn_Click);
 			//
 			// StatusLabel
 			//
@@ -239,6 +265,7 @@ namespace UnrealGameSync
 			this.Controls.Add(this.StatusProgressBar);
 			this.Controls.Add(this.StatusTitleLabel);
 			this.Controls.Add(this.StatusLabel);
+			this.Controls.Add(this.SelectExcludedBtn);
 			this.Controls.Add(this.SelectMissingBtn);
 			this.Controls.Add(this.SelectAllBtn);
 			this.Controls.Add(this.label1);
@@ -269,6 +296,9 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator1;
 		private System.Windows.Forms.ToolStripMenuItem FolderContextMenu_OpenWithExplorer;
 		private System.Windows.Forms.Button SelectMissingBtn;
+		private System.Windows.Forms.Button SelectExcludedBtn;
+		private System.Windows.Forms.ToolTip ButtonToolTip;
+		private System.Windows.Forms.ToolStripMenuItem FolderContextMenu_SelectExcluded;
 		private System.Windows.Forms.Label StatusLabel;
 		private System.Windows.Forms.Label StatusTitleLabel;
 		private MarqueeBar StatusProgressBar;

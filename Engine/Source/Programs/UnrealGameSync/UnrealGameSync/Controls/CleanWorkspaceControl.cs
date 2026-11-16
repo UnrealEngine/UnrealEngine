@@ -53,6 +53,8 @@ namespace UnrealGameSync
 		{
 			Sync,
 			Delete,
+			// Remove from the workspace through Perforce (sync #0): the file is in the have table but excluded by the sync filter.
+			RemoveExcluded,
 		}
 
 		class TreeNodeData
@@ -64,6 +66,7 @@ namespace UnrealGameSync
 			public int _numSelectedFiles;
 			public int _numEmptySelectedFiles;
 			public int _numMissingSelectedFiles;
+			public int _numExcludedSelectedFiles;
 			public int _numDefaultSelectedFiles;
 
 			// Child nodes, built off the UI thread. Realized into the TreeView lazily (only when their parent is expanded), and
@@ -80,6 +83,7 @@ namespace UnrealGameSync
 			All,
 			SafeToDelete,
 			Missing,
+			Excluded,
 			Empty,
 			None,
 		}
@@ -95,7 +99,11 @@ namespace UnrealGameSync
 		readonly DirectoryReference _localRootPath;
 		readonly string _clientRootPath;
 		readonly IReadOnlyList<string> _syncPaths;
+		readonly IReadOnlyList<string>? _syncFilter;
 		readonly Action<bool> _onComplete;
+
+		// Whether the scan found files excluded by the sync filter; the Select Excluded button is only shown when it did.
+		bool _hasExcludedFiles;
 
 		// Reports whether the window is currently doing work (true) or waiting for user input (false).
 		readonly Action<bool> _onBusyChanged;
@@ -174,12 +182,13 @@ namespace UnrealGameSync
 		[DllImport("Shell32.dll", EntryPoint = "ExtractIconExW", CharSet = CharSet.Unicode, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
 		private static extern int ExtractIconEx(string sFile, int iIndex, IntPtr piLargeVersion, out IntPtr piSmallVersion, int amountIcons);
 
-		private CleanWorkspaceControl(IPerforceSettings perforceSettings, DirectoryReference localRootPath, string clientRootPath, IReadOnlyList<string> syncPaths, string[] extraSafeToDeleteFolders, string[] extraSafeToDeleteExtensions, ILogger<CleanWorkspaceControl> logger, Action<bool> onBusyChanged, Action<bool> onSetHeaderVisible, Action<bool> onComplete)
+		private CleanWorkspaceControl(IPerforceSettings perforceSettings, DirectoryReference localRootPath, string clientRootPath, IReadOnlyList<string> syncPaths, IReadOnlyList<string>? syncFilter, string[] extraSafeToDeleteFolders, string[] extraSafeToDeleteExtensions, ILogger<CleanWorkspaceControl> logger, Action<bool> onBusyChanged, Action<bool> onSetHeaderVisible, Action<bool> onComplete)
 		{
 			_perforceSettings = perforceSettings;
 			_localRootPath = localRootPath;
 			_clientRootPath = clientRootPath;
 			_syncPaths = syncPaths;
+			_syncFilter = syncFilter;
 			_onBusyChanged = onBusyChanged;
 			_onSetHeaderVisible = onSetHeaderVisible;
 			_onComplete = onComplete;
@@ -203,9 +212,9 @@ namespace UnrealGameSync
 		/// its work when shown). The Perforce query and the delete both run as background tasks displayed inline.
 		/// <paramref name="onComplete"/> is invoked when the user dismisses it, with a flag indicating whether a clean was performed.
 		/// </summary>
-		public static CleanWorkspaceControl CreateEmbedded(IPerforceSettings perforceSettings, DirectoryReference localRootPath, string clientRootPath, IReadOnlyList<string> syncPaths, string[] extraSafeToDeleteFolders, string[] extraSafeToDeleteExtensions, ILogger<CleanWorkspaceControl> logger, Action<bool> onBusyChanged, Action<bool> onSetHeaderVisible, Action<bool> onComplete)
+		public static CleanWorkspaceControl CreateEmbedded(IPerforceSettings perforceSettings, DirectoryReference localRootPath, string clientRootPath, IReadOnlyList<string> syncPaths, IReadOnlyList<string>? syncFilter, string[] extraSafeToDeleteFolders, string[] extraSafeToDeleteExtensions, ILogger<CleanWorkspaceControl> logger, Action<bool> onBusyChanged, Action<bool> onSetHeaderVisible, Action<bool> onComplete)
 		{
-			CleanWorkspaceControl cleanWorkspace = new CleanWorkspaceControl(perforceSettings, localRootPath, clientRootPath, syncPaths, extraSafeToDeleteFolders, extraSafeToDeleteExtensions, logger, onBusyChanged, onSetHeaderVisible, onComplete);
+			CleanWorkspaceControl cleanWorkspace = new CleanWorkspaceControl(perforceSettings, localRootPath, clientRootPath, syncPaths, syncFilter, extraSafeToDeleteFolders, extraSafeToDeleteExtensions, logger, onBusyChanged, onSetHeaderVisible, onComplete);
 			return cleanWorkspace;
 		}
 
@@ -416,7 +425,7 @@ namespace UnrealGameSync
 			FolderToClean rootFolderToClean = new FolderToClean(_localRootPath.ToDirectoryInfo());
 			try
 			{
-				using FindFoldersToCleanTask queryWorkspace = new FindFoldersToCleanTask(_perforceSettings, rootFolderToClean, _clientRootPath, _syncPaths, _logger);
+				using FindFoldersToCleanTask queryWorkspace = new FindFoldersToCleanTask(_perforceSettings, rootFolderToClean, _clientRootPath, _syncPaths, _syncFilter, _logger);
 				await Task.Run(() => queryWorkspace.RunAsync(_cancellationSource.Token, _cleanProgress));
 			}
 			catch (OperationCanceledException)
@@ -439,7 +448,7 @@ namespace UnrealGameSync
 			}
 
 			// If there's nothing to delete, don't bother displaying the tree at all
-			if (rootFolderToClean._filesToDelete.Count == 0 && rootFolderToClean._nameToSubFolder.Count == 0)
+			if (rootFolderToClean._filesToDelete.Count == 0 && rootFolderToClean._filesToSync.Count == 0 && rootFolderToClean._filesExcludedByFilter.Count == 0 && rootFolderToClean._nameToSubFolder.Count == 0)
 			{
 				ShowResult("You have no local files which are not in Perforce.", "");
 				return;
@@ -449,6 +458,7 @@ namespace UnrealGameSync
 			// TreeView control), so do it on a background thread to avoid locking up the UI on the way to the 'ready' state.
 			StatusLabel.Text = "Building file list, please wait...";
 			TreeNode rootNode = await Task.Run(() => BuildTreeViewStructure(rootFolderToClean, "/", false, 0));
+			_hasExcludedFiles = (rootNode.Tag as TreeNodeData)?._numExcludedSelectedFiles > 0;
 
 			if (IsDisposed)
 			{
@@ -487,6 +497,7 @@ namespace UnrealGameSync
 			CleanBtn.Visible = false;
 			SelectAllBtn.Visible = false;
 			SelectMissingBtn.Visible = false;
+			SelectExcludedBtn.Visible = false;
 			LayoutStatusControls();
 			_onBusyChanged(true);
 		}
@@ -526,6 +537,7 @@ namespace UnrealGameSync
 			CleanBtn.Visible = true;
 			SelectAllBtn.Visible = true;
 			SelectMissingBtn.Visible = true;
+			SelectExcludedBtn.Visible = _hasExcludedFiles;
 			LayoutStatusControls();
 			_onBusyChanged(false);
 		}
@@ -547,6 +559,7 @@ namespace UnrealGameSync
 			CleanBtn.Visible = false;
 			SelectAllBtn.Visible = false;
 			SelectMissingBtn.Visible = false;
+			SelectExcludedBtn.Visible = false;
 
 			// Show the heading where the "The following differences" instruction text normally goes.
 			label1.Text = title;
@@ -608,6 +621,7 @@ namespace UnrealGameSync
 				folderNodeData._numSelectedFiles += childNodeData._numSelectedFiles;
 				folderNodeData._numEmptySelectedFiles += childNodeData._numEmptySelectedFiles;
 				folderNodeData._numMissingSelectedFiles += childNodeData._numMissingSelectedFiles;
+				folderNodeData._numExcludedSelectedFiles += childNodeData._numExcludedSelectedFiles;
 				folderNodeData._numDefaultSelectedFiles += childNodeData._numDefaultSelectedFiles;
 			}
 
@@ -634,6 +648,30 @@ namespace UnrealGameSync
 				folderNodeData._numEmptySelectedFiles += fileNodeData._numEmptySelectedFiles;
 				folderNodeData._numMissingSelectedFiles += fileNodeData._numMissingSelectedFiles;
 				folderNodeData._numDefaultSelectedFiles += fileNodeData._numDefaultSelectedFiles;
+			}
+
+			// Files excluded by the sync filter start unchecked: a sync already offered to remove them and the user kept them.
+			foreach (FileInfo file in folder._filesExcludedByFilter.OrderBy(x => x.Name))
+			{
+				TreeNodeData fileNodeData = new TreeNodeData();
+				fileNodeData._action = TreeNodeAction.RemoveExcluded;
+				fileNodeData._file = file;
+				fileNodeData._numFiles = 1;
+				fileNodeData._numSelectedFiles = 0;
+				fileNodeData._numEmptySelectedFiles = 0;
+				fileNodeData._numMissingSelectedFiles = 0;
+				fileNodeData._numExcludedSelectedFiles = 1;
+				fileNodeData._numDefaultSelectedFiles = 0;
+
+				TreeNode fileNode = new TreeNode();
+				fileNode.Text = file.Name + " (excluded by sync filter)";
+				fileNode.Tag = fileNodeData;
+				children.Add(fileNode);
+
+				UpdateImage(fileNode);
+
+				folderNodeData._numFiles++;
+				folderNodeData._numExcludedSelectedFiles++;
 			}
 
 			foreach (FileInfo file in folder._filesToDelete.OrderBy(x => x.Name))
@@ -865,6 +903,9 @@ namespace UnrealGameSync
 				case SelectionType.Missing:
 					newNumSelectedFiles = parentNodeData._numMissingSelectedFiles;
 					break;
+				case SelectionType.Excluded:
+					newNumSelectedFiles = parentNodeData._numExcludedSelectedFiles;
+					break;
 				case SelectionType.SafeToDelete:
 					newNumSelectedFiles = parentNodeData._numDefaultSelectedFiles;
 					break;
@@ -873,7 +914,10 @@ namespace UnrealGameSync
 					break;
 			}
 
-			if (newNumSelectedFiles != parentNodeData._numSelectedFiles)
+			// Matching counts only prove the subtree is already right for All and None. For the other selections a folder can
+			// hold the right number of selected files but the wrong ones (eg. a safe-to-delete file checked, an excluded one not).
+			bool countDecides = type == SelectionType.All || type == SelectionType.None;
+			if (!countDecides || newNumSelectedFiles != parentNodeData._numSelectedFiles)
 			{
 				// Walk the pre-built model rather than the live TreeView nodes, since with lazy realization the deeper child
 				// nodes may not be attached to the control yet. UpdateImage still sets the (reused) TreeNode's image index, so
@@ -916,6 +960,7 @@ namespace UnrealGameSync
 			SetBusy("Cleaning files, please wait...");
 
 			List<FileInfo> filesToSync = new List<FileInfo>();
+			List<FileInfo> filesToRemoveExcluded = new List<FileInfo>();
 			List<FileInfo> filesToDelete = new List<FileInfo>();
 			List<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete = new List<(DirectoryInfo, int, int)>();
 
@@ -927,9 +972,9 @@ namespace UnrealGameSync
 				{
 					foreach (TreeNodeData rootNodeData in rootData)
 					{
-						FindSelection(rootNodeData, filesToSync, filesToDelete, directoriesToDelete);
+						FindSelection(rootNodeData, filesToSync, filesToRemoveExcluded, filesToDelete, directoriesToDelete);
 					}
-					return DeleteFilesTask.RunAsync(_perforceSettings, filesToSync, filesToDelete, directoriesToDelete, _logger, _cancellationSource.Token, _cleanProgress);
+					return DeleteFilesTask.RunAsync(_perforceSettings, filesToSync, filesToRemoveExcluded, filesToDelete, directoriesToDelete, _logger, _cancellationSource.Token, _cleanProgress);
 				});
 			}
 			catch (OperationCanceledException)
@@ -996,6 +1041,7 @@ namespace UnrealGameSync
 			CleanBtn.Visible = false;
 			SelectAllBtn.Visible = false;
 			SelectMissingBtn.Visible = false;
+			SelectExcludedBtn.Visible = false;
 
 			CancelBtn.Text = "OK";
 			CancelBtn.Visible = true;
@@ -1020,19 +1066,23 @@ namespace UnrealGameSync
 		}
 
 		// Walks TreeNodeData (not the live TreeView), so it is safe to call from a background thread.
-		private static void FindSelection(TreeNodeData nodeData, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, List<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete)
+		private static void FindSelection(TreeNodeData nodeData, List<FileInfo> filesToSync, List<FileInfo> filesToRemoveExcluded, List<FileInfo> filesToDelete, List<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete)
 		{
 			if (nodeData._file != null)
 			{
 				if (nodeData._numSelectedFiles > 0)
 				{
-					if (nodeData._action == TreeNodeAction.Delete)
+					switch (nodeData._action)
 					{
-						filesToDelete.Add(nodeData._file);
-					}
-					else
-					{
-						filesToSync.Add(nodeData._file);
+						case TreeNodeAction.Delete:
+							filesToDelete.Add(nodeData._file);
+							break;
+						case TreeNodeAction.RemoveExcluded:
+							filesToRemoveExcluded.Add(nodeData._file);
+							break;
+						default:
+							filesToSync.Add(nodeData._file);
+							break;
 					}
 				}
 				return;
@@ -1054,7 +1104,7 @@ namespace UnrealGameSync
 				foreach (TreeNode childNode in nodeData._children)
 				{
 					TreeNodeData childNodeData = childNode.Tag as TreeNodeData ?? throw new InvalidOperationException("Missing node data");
-					FindSelection(childNodeData, filesToSync, filesToDelete, directoriesToDelete);
+					FindSelection(childNodeData, filesToSync, filesToRemoveExcluded, filesToDelete, directoriesToDelete);
 				}
 			}
 		}
@@ -1096,6 +1146,17 @@ namespace UnrealGameSync
 			}
 		}
 
+		private void SelectExcludedBtn_Click(object sender, EventArgs e)
+		{
+			foreach (TreeNode? node in TreeView.Nodes)
+			{
+				if (node != null)
+				{
+					SetSelected(node, SelectionType.Excluded);
+				}
+			}
+		}
+
 		private void FolderContextMenu_SelectAll_Click(object sender, EventArgs e)
 		{
 			TreeNode node = (TreeNode)FolderContextMenu.Tag!;
@@ -1106,6 +1167,12 @@ namespace UnrealGameSync
 		{
 			TreeNode node = (TreeNode)FolderContextMenu.Tag!;
 			SetSelected(node, SelectionType.SafeToDelete);
+		}
+
+		private void FolderContextMenu_SelectExcluded_Click(object sender, EventArgs e)
+		{
+			TreeNode node = (TreeNode)FolderContextMenu.Tag!;
+			SetSelected(node, SelectionType.Excluded);
 		}
 
 		private void FolderContextMenu_SelectEmptyFolder_Click(object sender, EventArgs e)

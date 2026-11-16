@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,10 @@ namespace UnrealGameSync
 		public Dictionary<string, FileInfo> _nameToFile = new Dictionary<string, FileInfo>(StringComparer.InvariantCultureIgnoreCase);
 		public List<FileInfo> _filesToDelete = new List<FileInfo>();
 		public List<FileInfo> _filesToSync = new List<FileInfo>();
+		// Files in the have table that the sync filter excludes (synced before the filter changed, or kept at a sync's
+		// delete prompt). They are removed through Perforce (sync #0) so they also leave the have table; whether they are
+		// still on disk does not matter.
+		public List<FileInfo> _filesExcludedByFilter = new List<FileInfo>();
 		public bool _emptyLeaf = false;
 		public bool _emptyAfterClean = true;
 
@@ -38,11 +43,13 @@ namespace UnrealGameSync
 		{
 			public Dictionary<string, PerforceHaveFolder> _nameToSubFolder = new Dictionary<string, PerforceHaveFolder>(StringComparer.OrdinalIgnoreCase);
 			public Dictionary<string, FStatRecord> _nameToFile = new Dictionary<string, FStatRecord>(StringComparer.OrdinalIgnoreCase);
+			public HashSet<string> _namesExcludedByFilter = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		}
 
 		readonly IPerforceSettings _perforceSettings;
 		readonly string _clientRootPath;
 		readonly IReadOnlyList<string> _syncPaths;
+		readonly FileFilter? _syncFilter;
 		readonly ILogger _logger;
 		readonly FolderToClean _rootFolderToClean;
 
@@ -53,11 +60,14 @@ namespace UnrealGameSync
 
 		public List<string> FileNames = new List<string>();
 
-		public FindFoldersToCleanTask(IPerforceSettings inPerforceSettings, FolderToClean inRootFolderToClean, string inClientRootPath, IReadOnlyList<string> inSyncPaths, ILogger logger)
+		/// <param name="inSyncFilter">The user's combined sync filter lines, as passed to a sync. Have-table files it excludes are
+		/// listed for removal; null skips the check.</param>
+		public FindFoldersToCleanTask(IPerforceSettings inPerforceSettings, FolderToClean inRootFolderToClean, string inClientRootPath, IReadOnlyList<string> inSyncPaths, IReadOnlyList<string>? inSyncFilter, ILogger logger)
 		{
 			_perforceSettings = inPerforceSettings;
 			_clientRootPath = inClientRootPath.TrimEnd('/') + "/";
 			_syncPaths = new List<string>(inSyncPaths);
+			_syncFilter = (inSyncFilter != null) ? WorkspaceUpdate.CreateSyncFileFilter(inSyncFilter) : null;
 			_logger = logger;
 			_rootFolderToClean = inRootFolderToClean;
 			_finishedScan = new ManualResetEvent(true);
@@ -142,11 +152,21 @@ namespace UnrealGameSync
 					}
 				}
 
-				// Find all the files that need to be re-synced
+				// Find all the files that need to be re-synced, or removed because the sync filter excludes them
 				foreach (KeyValuePair<string, FStatRecord> filePair in perforceFolder._nameToFile)
 				{
 					FileInfo? localFile;
-					if (!localFolder._nameToFile.TryGetValue(filePair.Key, out localFile))
+					localFolder._nameToFile.TryGetValue(filePair.Key, out localFile);
+
+					// An excluded file is offered for removal, never for re-sync. Files open for edit are left alone.
+					if (perforceFolder._namesExcludedByFilter.Contains(filePair.Key))
+					{
+						if (!openClientPaths.Contains(filePair.Value?.ClientFile ?? ""))
+						{
+							localFolder._filesExcludedByFilter.Add(localFile ?? new FileInfo(Path.Combine(localFolder._directory.FullName, filePair.Key)));
+						}
+					}
+					else if (localFile == null)
 					{
 						localFolder._filesToSync.Add(new FileInfo(Path.Combine(localFolder._directory.FullName, filePair.Key)));
 					}
@@ -173,10 +193,10 @@ namespace UnrealGameSync
 			}
 
 			// Figure out if this folder is just an empty directory that needs to be removed
-			localFolder._emptyLeaf = localFolder._nameToFile.Count == 0 && localFolder._nameToSubFolder.Count == 0 && localFolder._filesToSync.Count == 0;
+			localFolder._emptyLeaf = localFolder._nameToFile.Count == 0 && localFolder._nameToSubFolder.Count == 0 && localFolder._filesToSync.Count == 0 && localFolder._filesExcludedByFilter.Count == 0;
 
 			// Figure out if it the folder will be empty after the clean operation
-			localFolder._emptyAfterClean = localFolder._nameToSubFolder.Values.All(x => x._emptyAfterClean) && localFolder._filesToDelete.Count == localFolder._nameToFile.Count && localFolder._filesToSync.Count == 0;
+			localFolder._emptyAfterClean = localFolder._nameToSubFolder.Values.All(x => x._emptyAfterClean) && localFolder._filesToDelete.Count == localFolder._nameToFile.Count && localFolder._filesToSync.Count == 0 && localFolder._filesExcludedByFilter.Count == 0;
 		}
 
 		static bool IsFileTypeWritable(string? type)
@@ -199,7 +219,7 @@ namespace UnrealGameSync
 				RemoveEmptyFolders(subFolder);
 			}
 
-			folder._nameToSubFolder = folder._nameToSubFolder.Values.Where(x => x._nameToSubFolder.Count > 0 || x._filesToSync.Count > 0 || x._filesToDelete.Count > 0 || x._emptyLeaf).ToDictionary(x => x.Name, x => x, StringComparer.InvariantCultureIgnoreCase);
+			folder._nameToSubFolder = folder._nameToSubFolder.Values.Where(x => x._nameToSubFolder.Count > 0 || x._filesToSync.Count > 0 || x._filesToDelete.Count > 0 || x._filesExcludedByFilter.Count > 0 || x._emptyLeaf).ToDictionary(x => x.Name, x => x, StringComparer.InvariantCultureIgnoreCase);
 		}
 
 		public void Dispose()
@@ -275,6 +295,7 @@ namespace UnrealGameSync
 			// Query the have table and build a separate tree from it
 			progress?.Report(new ProgressUpdate("Querying Perforce have table...", null));
 			PerforceHaveFolder rootHaveFolder = new PerforceHaveFolder();
+			List<(PerforceHaveFolder Folder, string Name, string ClientFile)>? haveFiles = (_syncFilter != null) ? new List<(PerforceHaveFolder, string, string)>() : null;
 			foreach (string syncPath in _syncPaths)
 			{
 				await foreach (FStatRecord fileRecord in perforceClient.FStatAsync(-1, -1, null, "clientFile,headType,type", -1, FStatOptions.None, $"{syncPath}#have", cancellationToken))
@@ -298,7 +319,35 @@ namespace UnrealGameSync
 						fileFolder = nextFileFolder;
 					}
 					fileFolder._nameToFile[tokens[^1]] = fileRecord;
+					haveFiles?.Add((fileFolder, tokens[^1], fileRecord.ClientFile));
 				}
+			}
+
+			// Find the have-table files that the sync filter excludes. A sync only checks for these when the filter changes, so
+			// any it kept (for example, files the user chose not to delete at the sync's prompt) are otherwise never offered again.
+			// This is the same test as the sync's filter reconcile (WorkspaceUpdate.MatchFilter).
+			if (_syncFilter != null && haveFiles != null)
+			{
+				progress?.Report(new ProgressUpdate("Checking files against the sync filter...", null));
+
+				DirectoryReference localRoot = new DirectoryReference(_rootFolderToClean._directory);
+				bool[] excluded = new bool[haveFiles.Count];
+				Parallel.For(0, haveFiles.Count, new ParallelOptions { CancellationToken = cancellationToken }, idx =>
+				{
+					string? relativePath = WorkspaceUpdate.GetWorkspaceRelativePath(localRoot, new FileReference(haveFiles[idx].ClientFile));
+					excluded[idx] = relativePath != null && !_syncFilter.Matches(relativePath);
+				});
+
+				int numExcluded = 0;
+				for (int idx = 0; idx < haveFiles.Count; idx++)
+				{
+					if (excluded[idx])
+					{
+						haveFiles[idx].Folder._namesExcludedByFilter.Add(haveFiles[idx].Name);
+						numExcluded++;
+					}
+				}
+				_logger.LogInformation("{NumExcluded} of {NumFiles} files in the have table are excluded by the sync filter.", numExcluded, haveFiles.Count);
 			}
 
 			// Find all the files which are currently open for edit. We don't want to force sync these.

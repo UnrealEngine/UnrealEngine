@@ -32,7 +32,7 @@ namespace UnrealGameSync
 
 	static class DeleteFilesTask
 	{
-		public static async Task<DeleteFilesResult> RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToDelete, IReadOnlyList<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete, ILogger logger, CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
+		public static async Task<DeleteFilesResult> RunAsync(IPerforceSettings perforceSettings, List<FileInfo> filesToSync, List<FileInfo> filesToRemoveFromWorkspace, List<FileInfo> filesToDelete, IReadOnlyList<(DirectoryInfo Directory, int FileCount, int FolderCount)> directoriesToDelete, ILogger logger, CancellationToken cancellationToken, IProgress<ProgressUpdate>? progress = null)
 		{
 			// Sync failures (rare, and a different shape) are collected here; file/folder delete failures are collected as
 			// (path, reason) pairs so they can be grouped by reason in the final message.
@@ -42,10 +42,10 @@ namespace UnrealGameSync
 			int deletedFiles = 0;
 			int deletedFolders = 0;
 
-			// The total counts are known up front, so report a determinate 0-1 fraction across all three stages. Updates are
+			// The total counts are known up front, so report a determinate 0-1 fraction across all the stages. Updates are
 			// throttled to roughly 100 reports so a large delete doesn't flood the UI thread with marshalled callbacks. Each
 			// directory-to-delete is removed recursively, so weight it by the files/folders it contains.
-			int totalWork = filesToSync.Count + filesToDelete.Count + directoriesToDelete.Sum(d => d.FileCount + d.FolderCount);
+			int totalWork = filesToSync.Count + filesToRemoveFromWorkspace.Count + filesToDelete.Count + directoriesToDelete.Sum(d => d.FileCount + d.FolderCount);
 			int doneWork = 0;
 			int reportEvery = Math.Max(1, totalWork / 100);
 
@@ -58,22 +58,27 @@ namespace UnrealGameSync
 				}
 			}
 
-			if (filesToSync.Count > 0)
+			// Runs a batched, forced p4 sync of each file at the given revision ("#have" to restore a file, "#0" to remove it from the
+			// workspace and the have table). Returns how many files the server reported without an error.
+			async Task<int> SyncFilesAsync(List<FileInfo> files, string revision, string verb)
 			{
+				int succeeded = 0;
+				int stageStartWork = doneWork;
+
 				// Do batches to avoid blowing out the RPC, 10K files take around 50 seconds to sync.
 				const int BatchSize = 10_000;
-				for (int startIndex = 0; startIndex < filesToSync.Count; startIndex += BatchSize)
+				for (int startIndex = 0; startIndex < files.Count; startIndex += BatchSize)
 				{
-					logger.LogInformation("syncing: {StartIndex}/{Count}, percent {Percent}", startIndex, filesToSync.Count,
-						(int)Math.Round(100 * (float)startIndex / filesToSync.Count));
+					logger.LogInformation("{Verb}: {StartIndex}/{Count}, percent {Percent}", verb, startIndex, files.Count,
+						(int)Math.Round(100 * (float)startIndex / files.Count));
 
-					int batchCount = Math.Min(BatchSize, filesToSync.Count - startIndex);
-					List<FileInfo> batchFilesToSync = filesToSync.GetRange(startIndex, batchCount);
+					int batchCount = Math.Min(BatchSize, files.Count - startIndex);
+					List<FileInfo> batchFiles = files.GetRange(startIndex, batchCount);
 					using IPerforceConnection perforce = await PerforceConnection.CreateAsync(perforceSettings, logger);
 					List<string> revisionsToSync = new List<string>();
-					foreach (FileInfo fileToSync in batchFilesToSync)
+					foreach (FileInfo file in batchFiles)
 					{
-						revisionsToSync.Add(String.Format("{0}#have", PerforceUtils.EscapePath(fileToSync.FullName)));
+						revisionsToSync.Add(PerforceUtils.EscapePath(file.FullName) + revision);
 					}
 
 					// Enumerate the responses as they stream back (p4 sync emits one per file as it processes them) 
@@ -85,21 +90,38 @@ namespace UnrealGameSync
 						{
 							failMessage.Append(record.ToString());
 						}
+						else if (record.Info == null)
+						{
+							succeeded++;
+						}
 
 						syncedInBatch++;
 						int syncedTotal = startIndex + Math.Min(syncedInBatch, batchCount);
 						if (progress != null && (syncedTotal % reportEvery) == 0)
 						{
 							progress.Report(new ProgressUpdate(
-								$"Syncing files ({syncedTotal:N0} of {filesToSync.Count:N0})...",
-								Math.Min(1.0, (double)syncedTotal / totalWork)));
+								$"{verb} ({syncedTotal:N0} of {files.Count:N0})...",
+								Math.Min(1.0, (double)(stageStartWork + syncedTotal) / totalWork)));
 						}
 					}
 
 					// Reconcile against the known batch size (the server may not emit exactly one record per requested file).
-					doneWork = startIndex + batchCount;
-					ReportProgress($"Syncing files ({Math.Min(startIndex + batchCount, filesToSync.Count):N0} of {filesToSync.Count:N0})...", true);
+					doneWork = stageStartWork + startIndex + batchCount;
+					ReportProgress($"{verb} ({Math.Min(startIndex + batchCount, files.Count):N0} of {files.Count:N0})...", true);
 				}
+				return succeeded;
+			}
+
+			if (filesToSync.Count > 0)
+			{
+				await SyncFilesAsync(filesToSync, "#have", "Syncing files");
+			}
+
+			// Files the sync filter excludes are removed through Perforce rather than deleted, so they leave the have table too and
+			// a later clean doesn't offer to sync them back. Forced, like the re-sync above, so locally modified copies are removed.
+			if (filesToRemoveFromWorkspace.Count > 0)
+			{
+				deletedFiles += await SyncFilesAsync(filesToRemoveFromWorkspace, "#0", "Removing files excluded by the sync filter");
 			}
 
 			// Delete the files in parallel - they're independent I/O, so on an SSD this is much faster than one-at-a-time for
