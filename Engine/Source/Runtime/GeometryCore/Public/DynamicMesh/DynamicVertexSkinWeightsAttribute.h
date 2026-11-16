@@ -324,6 +324,11 @@ public:
 	{
 		int32 NewMaxID = Info.NumVertex + Info.VertexOffset;
 		VertexBoneWeights.SetMinimumSize(NewMaxID, FBoneWeights{});
+		// The buffer can already extend past the old vertices, so clear the appended range explicitly
+		for (int32 VertexID = Info.VertexOffset; VertexID < NewMaxID; ++VertexID)
+		{
+			VertexBoneWeights[VertexID] = FBoneWeights{};
+		}
 	}
 
 	bool CopyOut(int RawID, void* Buffer, int BufferSize) const override
@@ -464,6 +469,8 @@ public:
 	void OnNewVertex(int VertexID, bool bInserted) override
 	{
 		ResizeAttribStoreIfNeeded(VertexID);
+		// A reused vertex ID still holds the removed vertex's weights
+		VertexBoneWeights[VertexID] = FBoneWeights{};
 	}
 
 	/** Update the overlay to reflect a face poke in the parent */
