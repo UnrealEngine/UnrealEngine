@@ -161,7 +161,7 @@ public:
 							   const struct dtTileCacheContourSet& lcset, const dtReal* orig,
 							   const rcHeightfield* solidHF, const rcHeightfield* modifiersHF, const rcCompactHeightfield* compactHF);
 
-	// For all edges, sample edges (sampleEdge) and add links to m_links
+	// For all edges, sample edges (sampleEdgeForLinks) and add links to m_links
 	NAVMESH_API void buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfig& acfg, const dtNavLinkBuilderJumpConfig& jumpConfig);
 
 	NAVMESH_API void debugBuildEdge(const dtLinkBuilderConfig& acfg, int edgeIndex, EdgeSampler& sampler, const dtNavLinkBuilderJumpConfig& jumpConfig);
@@ -173,7 +173,18 @@ private:
 	void initJumpRig(EdgeSampler* es, const dtReal* sp, const dtReal* sq,
 						 const dtNavLinkBuilderJumpConfig& config) const;
 
+	// Horizontal distance around a ground sample within which getCompactHeightfieldHeight looks for ground. mayHaveGround relies on it.
+	dtReal groundSearchRadius() const
+	{
+		return m_cs;
+	}
+
 	bool getCompactHeightfieldHeight(const dtReal* pt, const dtReal hrange, dtReal* height) const;
+
+	// Returns false when no sample of the segment can find ground in getCompactHeightfieldHeight, so that sampling it would set no HAS_GROUND.
+	// Returns true when ground may be there, or when the cells around the segment are more than sampling would read.
+	bool mayHaveGround(const GroundSegment& seg, const int nsamples, const dtReal groundRange) const;
+
 	bool checkHeightfieldCollision(const rcHeightfield* hf, const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const;
 
 	void sampleGroundSegment(GroundSegment* seg, const int nsamples, const float groundRange) const;
@@ -186,7 +197,15 @@ private:
 	
 	void filterOverlappingLinks(const float edgeDistanceThreshold);
 
-	bool sampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, dtNavLinkBuilder::EdgeSampler* sampler) const;
+	// Samples an edge with no early exit, so that the debug draw of debugBuildEdge has the whole sampler.
+	bool debugSampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, EdgeSampler* sampler) const;
+
+	// Sets the start and end ground segments of a sampler from its rig and spine. Returns the number of ground samples per segment.
+	int initGroundSegments(const dtNavLinkBuilderJumpConfig& jumpConfig, EdgeSampler* es) const;
+
+	// Samples an edge for buildForAllEdges, like debugSampleEdge. Returns false, with the sampler partly filled, when the edge can start no link.
+	bool sampleEdgeForLinks(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, EdgeSampler* es) const;
+
 	void addEdgeLinks(const dtLinkBuilderConfig& builderConfig, const EdgeSampler* es, const int edgeIndex);
 };
 //@UE END

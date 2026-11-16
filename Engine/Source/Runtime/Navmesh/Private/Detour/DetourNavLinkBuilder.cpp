@@ -102,6 +102,32 @@ bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLi
 
 	const dtReal cs = cfg.cs;
 	const dtReal ch = cfg.ch;
+
+	// Bounds of the vertices of each contour: a contour cannot hold an edge whose vertex lies outside its bounds.
+	struct ContourBounds
+	{
+		unsigned short bmin[3];
+		unsigned short bmax[3];
+	};
+
+	TArray<ContourBounds, TInlineAllocator<64>> contourBounds;
+	contourBounds.SetNumUninitialized(lcset.nconts);
+	for (int i = 0; i < lcset.nconts; ++i)
+	{
+		const dtTileCacheContour& c = lcset.conts[i];
+		ContourBounds& b = contourBounds[i];
+		b.bmin[0] = b.bmin[1] = b.bmin[2] = 0xffff;
+		b.bmax[0] = b.bmax[1] = b.bmax[2] = 0;
+		for (int j = 0; j < c.nverts; ++j)
+		{
+			const unsigned short* v = &c.verts[j*4];
+			for (int k = 0; k < 3; ++k)
+			{
+				b.bmin[k] = dtMin(b.bmin[k], v[k]);
+				b.bmax[k] = dtMax(b.bmax[k], v[k]);
+			}
+		}
+	}
 	
 	for (int i = 0; i < lcset.nconts; ++i)
 	{
@@ -127,6 +153,12 @@ bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLi
 				const dtTileCacheContour& otherCont = lcset.conts[ii];
 				if (otherCont.nverts < 3)
 					continue;
+
+				const ContourBounds& b = contourBounds[ii];
+				if (va[0] < b.bmin[0] || va[0] > b.bmax[0] || va[1] < b.bmin[1] || va[1] > b.bmax[1] || va[2] < b.bmin[2] || va[2] > b.bmax[2])
+				{
+					continue;
+				}
 			
 				for (int jj = 0, kk = otherCont.nverts-1; jj < otherCont.nverts; kk=jj++)
 				{
@@ -353,7 +385,7 @@ void dtNavLinkBuilder::buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfi
 	for (int i = 0; i < m_edges.Num(); ++i)
 	{
 		EdgeSampler sampler;
-		const bool success = sampleEdge(jumpConfig, m_edges[i].sp, m_edges[i].sq, &sampler);
+		const bool success = sampleEdgeForLinks(jumpConfig, m_edges[i].sp, m_edges[i].sq, &sampler);
 		if (success)
 		{
 			addEdgeLinks(builderConfig, &sampler, i);
@@ -374,7 +406,7 @@ void dtNavLinkBuilder::debugBuildEdge(const dtLinkBuilderConfig& builderConfig, 
 	
 	m_debugSelectedEdge = edgeIndex;
 
-	const bool success = sampleEdge(jumpConfig, m_edges[edgeIndex].sp, m_edges[edgeIndex].sq, &sampler);
+	const bool success = debugSampleEdge(jumpConfig, m_edges[edgeIndex].sp, m_edges[edgeIndex].sq, &sampler);
 	if (success)
 	{
 		addEdgeLinks(builderConfig, &sampler, edgeIndex);
@@ -388,7 +420,7 @@ bool dtNavLinkBuilder::getCompactHeightfieldHeight(const dtReal* pt, const dtRea
 	const int chfWidth = m_chf->width;
 	const int chfHeight = m_chf->height;
 
-	const dtReal range = m_cs;
+	const dtReal range = groundSearchRadius();
 	const int ix0 = dtClamp((int)dtFloor((pt[0]-range - m_chf->bmin[0])*m_invCs), 0, chfWidth-1);
 	const int iz0 = dtClamp((int)dtFloor((pt[2]-range - m_chf->bmin[2])*m_invCs), 0, chfHeight-1);
 	const int ix1 = dtClamp((int)dtFloor((pt[0]+range - m_chf->bmin[0])*m_invCs), 0, chfWidth-1);
@@ -410,6 +442,7 @@ bool dtNavLinkBuilder::getCompactHeightfieldHeight(const dtReal* pt, const dtRea
 					continue;
 				}
 				
+				// mayHaveGround repeats this area and height test with a margin: keep the two in step.
 				const dtReal y = m_chf->bmin[1] + m_chf->spans[i].y * m_ch;
 				const dtReal dist = abs(y - pt[1]);
 				if (dist < hrange && dist < bestDist)
@@ -432,6 +465,52 @@ bool dtNavLinkBuilder::getCompactHeightfieldHeight(const dtReal* pt, const dtRea
 	}
 	
 	return found;
+}
+
+bool dtNavLinkBuilder::mayHaveGround(const GroundSegment& seg, const int nsamples, const dtReal groundRange) const
+{
+	// Widens the bounds below by 1 uu on every side, more than the rounding of the sample positions that sampleGroundSegment
+	// interpolates between p and q, so that the bounds hold every position and height a sample can have.
+	constexpr dtReal margin = 1.0;
+	constexpr int cellsReadPerSample = 9;
+
+	// Bound the cells that getCompactHeightfieldHeight reads for any sample of the segment.
+	const dtReal range = groundSearchRadius() + margin;
+	const int ix0 = dtClamp((int)dtFloor((dtMin(seg.p[0], seg.q[0])-range - m_chf->bmin[0])*m_invCs), 0, m_chf->width-1);
+	const int iz0 = dtClamp((int)dtFloor((dtMin(seg.p[2], seg.q[2])-range - m_chf->bmin[2])*m_invCs), 0, m_chf->height-1);
+	const int ix1 = dtClamp((int)dtFloor((dtMax(seg.p[0], seg.q[0])+range - m_chf->bmin[0])*m_invCs), 0, m_chf->width-1);
+	const int iz1 = dtClamp((int)dtFloor((dtMax(seg.p[2], seg.q[2])+range - m_chf->bmin[2])*m_invCs), 0, m_chf->height-1);
+
+	// Sampling reads up to 3 by 3 cells per sample: a larger area, along a diagonal edge, costs more to scan than to sample.
+	if ((ix1-ix0+1)*(iz1-iz0+1) > cellsReadPerSample*nsamples)
+	{
+		return true;
+	}
+
+	const dtReal ymin = dtMin(seg.p[1], seg.q[1]) - groundRange - margin;
+	const dtReal ymax = dtMax(seg.p[1], seg.q[1]) + groundRange + margin;
+	for (int z = iz0; z <= iz1; ++z)
+	{
+		for (int x = ix0; x <= ix1; ++x)
+		{
+			const rcCompactCell& c = m_chf->cells[x+z*m_chf->width];
+			for (unsigned int i = c.index, ni = c.index+c.count; i < ni; ++i)
+			{
+				if (m_chf->areas[i] == RC_NULL_AREA)
+				{
+					continue;
+				}
+
+				const dtReal y = m_chf->bmin[1] + m_chf->spans[i].y * m_ch;
+				if (y > ymin && y < ymax)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
 }
 
 // Compare ymin, ymax range with the height field spans to see if it collides.
@@ -553,7 +632,7 @@ void dtNavLinkBuilder::updateTrajectorySamples(EdgeSampler* es) const
 		if ((ssmp.flags & HAS_GROUND) == 0 || (esmp.flags & HAS_GROUND) == 0)
 			continue;
 
-		// When we sampled ground segments, in sampleEdges, we added least 2 samples.
+		// initGroundSegments gives each ground segment at least 2 samples.
 		check(nsamples >= 2);																
 		const dtReal u = (dtReal)i/(dtReal)(nsamples-1);
 		dtReal spt[3], ept[3];
@@ -733,17 +812,34 @@ void dtNavLinkBuilder::initJumpRig(EdgeSampler* es, const dtReal* sp, const dtRe
 	es->groundRange = config.jumpEndsHeightTolerance;
 }
 
-bool dtNavLinkBuilder::sampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, dtNavLinkBuilder::EdgeSampler* es) const
+bool dtNavLinkBuilder::debugSampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, EdgeSampler* es) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(dtNavLinkBuilder::sampleEdge);
-	
-	using namespace UE::Detour::NavLink::Private;
+	TRACE_CPUPROFILER_EVENT_SCOPE(dtNavLinkBuilder::debugSampleEdge);
 
-	const float samplingSeparationFactor = jumpConfig.samplingSeparationFactor;
+	// sampleEdgeForLinks runs the same steps for buildForAllEdges, with early exits: keep the two in step.
 	initJumpRig(es, sp, sq, jumpConfig);
 
 	initTrajectorySamples(es->groundRange, &es->trajectory);
-	
+
+	const int ngsamples = initGroundSegments(jumpConfig, es);
+
+	sampleGroundSegment(&es->start, ngsamples, es->groundRange);
+	sampleGroundSegment(&es->end, ngsamples, es->groundRange);
+
+	// Now that we have ground heights, update the trajectory samples.
+	updateTrajectorySamples(es);
+
+	sampleAction(es);
+
+	return true;
+}
+
+int dtNavLinkBuilder::initGroundSegments(const dtNavLinkBuilderJumpConfig& jumpConfig, EdgeSampler* es) const
+{
+	using namespace UE::Detour::NavLink::Private;
+
+	const float samplingSeparationFactor = jumpConfig.samplingSeparationFactor;
+
 	// Init start end segments.
 	dtReal offset[3];
 	trans2d(offset, es->az, es->ay, &es->trajectory.spine[0]);
@@ -758,15 +854,40 @@ bool dtNavLinkBuilder::sampleEdge(const dtNavLinkBuilderJumpConfig& jumpConfig, 
 
 	const dtReal distBetweenSamples = samplingSeparationFactor*m_cs;
 	const int ngsamples = dtMax(2, (int)ceilf(dist/distBetweenSamples));
+	return ngsamples;
+}
+
+bool dtNavLinkBuilder::sampleEdgeForLinks(const dtNavLinkBuilderJumpConfig& jumpConfig, const dtReal* sp, const dtReal* sq, EdgeSampler* es) const
+{
+	// Keeps the trace scope name that this step of buildForAllEdges had before, so that old and new traces compare.
+	TRACE_CPUPROFILER_EVENT_SCOPE(dtNavLinkBuilder::sampleEdge);
+
+	initJumpRig(es, sp, sq, jumpConfig);
+
+	const int ngsamples = initGroundSegments(jumpConfig, es);
+
+	// sampleAction only marks the samples that have ground at both ends, and addEdgeLinks makes links of marked samples only.
+	// An end segment without ground therefore yields no link: skip the rest.
+	if (!mayHaveGround(es->end, ngsamples, es->groundRange))
+	{
+		return false;
+	}
+
+	sampleGroundSegment(&es->end, ngsamples, es->groundRange);
+	if (es->end.npass == 0)
+	{
+		return false;
+	}
+
+	initTrajectorySamples(es->groundRange, &es->trajectory);
 
 	sampleGroundSegment(&es->start, ngsamples, es->groundRange);
-	sampleGroundSegment(&es->end, ngsamples, es->groundRange);
 
 	// Now that we have ground heights, update the trajectory samples.
 	updateTrajectorySamples(es);
-	
+
 	sampleAction(es);
-	
+
 	return true;
 }
 //@UE END

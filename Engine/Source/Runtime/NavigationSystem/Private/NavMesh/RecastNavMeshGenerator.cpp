@@ -1702,6 +1702,12 @@ public:
 	{
 	}
 
+	/** Returns whether doLog writes RC_LOG_PROGRESS messages, so that a caller can skip formatting them. */
+	bool IsProgressLogActive() const
+	{
+		return m_logEnabled && UE_LOG_ACTIVE(LogNavigation, VeryVerbose);
+	}
+
 #if RECAST_INTERNAL_DEBUG_DATA
 	FRecastInternalDebugData& InternalDebugData;
 #endif
@@ -1722,6 +1728,7 @@ protected:
 			UE_LOGF(LogNavigation, Log, "Recast: %s",  Msg);
 			break;
 		default:
+			// IsProgressLogActive tells whether this line writes RC_LOG_PROGRESS messages.
 			UE_LOGF(LogNavigation, VeryVerbose, "Recast: %s", Msg);
 			break;
 		}
@@ -4573,7 +4580,8 @@ static void AddGeneratedLinks(
 		bool bCreatedSegmentLink = false;
 #if WITH_NAVMESH_SEGMENT_LINKS
 		// A range not longer than minSegmentLength (e.g. reduced to a single trajectory) falls back to a center point link.
-		// Segment B is segment A translated along the jump (dtNavLinkBuilder::sampleEdge), so both have the same horizontal length and testing A is enough.
+		// Segment B is segment A translated along the jump (dtNavLinkBuilder::initGroundSegments), so both have the same horizontal length
+		// and testing A is enough.
 		const dtReal minSegmentLength = linkBuilderConfig.agentRadius;
 		if ((jumpConfig.linkBuilderFlags & DT_NAVLINK_CREATE_SEGMENT_LINK) && dtVdist2DSqr(&link.spine0[0], &link.spine1[0]) > dtSqr(minSegmentLength))
 		{
@@ -4629,7 +4637,14 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
                                                    const dtTileCacheContourSet& lcset, const float DefaultSnapHeight, TInlineGeneratedNavLinkArray& OutGeneratedLinks, TInlineGeneratedNavSegmentLinkArray& OutGeneratedSegmentLinks) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRecastTileGenerator::BuildTileCacheLinks);
-	BuildContext.log(RC_LOG_PROGRESS, "Building Links:");
+
+	// Skips formatting the progress messages when the build context does not write them.
+	const bool bLogProgress = BuildContext.IsProgressLogActive();
+	if (bLogProgress)
+	{
+		BuildContext.log(RC_LOG_PROGRESS, "Building Links:");
+	}
+
 	const double StartTime = FPlatformTime::Seconds();
 	
 	duDebugDraw* dd = nullptr;
@@ -4654,7 +4669,10 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 #if RECAST_INTERNAL_DEBUG_DATA
 		BuildContext.InternalDebugData.BuildLinkTime += LinkBuildTime;
 #endif
-		BuildContext.log(RC_LOG_PROGRESS, "   BuildTileCacheLinks time: %0.3fms.", LinkBuildTime*1000 );
+		if (bLogProgress)
+		{
+			BuildContext.log(RC_LOG_PROGRESS, "   BuildTileCacheLinks time: %0.3fms.", LinkBuildTime*1000 );
+		}
 	};
 
 	if (!SolidHF || !CompactHF)
@@ -4692,7 +4710,10 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 			return DT_FAILURE;
 		}
 
-		BuildContext.log(RC_LOG_PROGRESS, "   Found %i edges.", linkBuilder.getEdgeCount());
+		if (bLogProgress)
+		{
+			BuildContext.log(RC_LOG_PROGRESS, "   Found %i edges.", linkBuilder.getEdgeCount());
+		}
 	}
 
 	if (linkBuilder.getEdgeCount() == 0)
