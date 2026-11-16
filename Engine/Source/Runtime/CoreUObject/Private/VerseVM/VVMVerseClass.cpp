@@ -122,8 +122,15 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	return Result;
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// A class can be asked before its VClass is bound (VNI module classes at editor startup, when TEDS lists every type),
+	// as GetWeakVersePath and GetVersePathHandle allow.
+	Verse::VClass* Cell = Class.Get();
+	if (!Cell)
+	{
+		return {};
+	}
 	TUtf8StringBuilder<Verse::Names::DefaultNameLength> ScopeName;
-	Class->AppendScopeName(ScopeName);
+	Cell->AppendScopeName(ScopeName);
 
 	UE::Core::FVersePath Result;
 	ensure(UE::Core::FVersePath::TryMake(Result, FString(ScopeName)));
