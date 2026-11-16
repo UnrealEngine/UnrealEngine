@@ -170,7 +170,7 @@ namespace NDIGaussianSplatLocal
 			{
 				const int32 RawIndex = InIndex.GetAndAdvance();
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
-				const SIZE_T ReadOffset = (SIZE_T(SourceLevel.SplatOffset + Index) * SplatDataStride) / sizeof(uint32);
+				const uint64 ReadOffset = ((uint64(SourceLevel.SplatOffset) + Index) * SplatDataStride) / sizeof(uint32);
 
 				const uint32* QuantizedData = &QuantizedFormat->Data[ReadOffset];
 
@@ -240,12 +240,12 @@ namespace NDIGaussianSplatLocal
 			{
 				if (FloatFormat)
 				{
-					Value = FloatFormat->SHData[SIZE_T(SourceLevel.SplatOffset + Index) * SHSourceDimension + Coefficient];
+					Value = FloatFormat->SHData[(uint64(SourceLevel.SplatOffset) + Index) * SHSourceDimension + Coefficient];
 				}
 				else if (QuantizedFormat)
 				{
 					// The color word is word 4 of a record, the higher coefficients follow it one word each
-					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(SourceLevel.SplatOffset + Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
+					const uint32 Packed = QuantizedFormat->Data[((uint64(SourceLevel.SplatOffset) + Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
 					Value = Coefficient == 0
 						? FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]))
 						: FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, FVector4f(QuantizedFormat->SHScaleBias[0], 0.0f), FVector4f(QuantizedFormat->SHScaleBias[1], 0.0f)));
@@ -301,7 +301,7 @@ namespace NDIGaussianSplatLocal
 
 			if (FloatFormat)
 			{
-				const SIZE_T SHDataOffset = SIZE_T(SHSourceDimension) * (SourceLevel.SplatOffset + Index);
+				const uint64 SHDataOffset = SHSourceDimension * (uint64(SourceLevel.SplatOffset) + Index);
 				for (int32 iCoef = 0; iCoef < SHDimension; ++iCoef)
 				{
 					Coefs[iCoef] = FloatFormat->SHData[SHDataOffset + iCoef];
@@ -309,14 +309,14 @@ namespace NDIGaussianSplatLocal
 			}
 			else if (QuantizedFormat)
 			{
-				const SIZE_T ReadOffset = SIZE_T(SourceLevel.SplatOffset + Index) * InstanceData->Resource->GetSplatStride();
+				const uint64 ReadOffset = (uint64(SourceLevel.SplatOffset) + Index) * InstanceData->Resource->GetSplatStride();
 
 				uint32 PackedColor;
 				FMemory::Memcpy(&PackedColor, &QuantizedFormat->Data[(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset) / sizeof(uint32)], sizeof(uint32));
 				const FVector4f UnpackedColor = FGaussianSplatShared::Unpack_8_8_8_8(PackedColor, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]);
 				Coefs[0] = FVector3f(UnpackedColor.X, UnpackedColor.Y, UnpackedColor.Z);
 
-				SIZE_T SHOffset = ReadOffset + FGaussianSplatShared::EQuantized_Stride;
+				uint64 SHOffset = ReadOffset + FGaussianSplatShared::EQuantized_Stride;
 				for (int32 iCoef = 1; iCoef < SHDimension; ++iCoef)
 				{
 					uint32 PackedSH;
