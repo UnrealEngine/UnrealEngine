@@ -106,6 +106,7 @@ namespace UnattendedLoadTestImpl
 		bool bFinished = false;
 		TThreadSafeQueue<FName> PackagesToLoad;
 		std::atomic<int32> ScheduledPackageCount{ 0 };
+		const double StartTime = FPlatformTime::Seconds();
 
 		void LoadNextPackage()
 		{
@@ -117,6 +118,14 @@ namespace UnattendedLoadTestImpl
 			if (!LoadingTestsUtils::HasMemoryToKeepLoading())
 			{
 				UE_LOGF(LogTemp, Display, "Stopping after %d packages to avoid running out of memory", ScheduledPackageCount.load(std::memory_order_relaxed));
+				bFinished = true;
+				return;
+			}
+
+			// Slow devices may not get through every package in time either, and get the same treatment.
+			if (FPlatformTime::Seconds() - StartTime > LoadingTestsUtils::MaxLoadingSeconds)
+			{
+				UE_LOGF(LogTemp, Display, "Stopping after %d packages to stay within the time budget", ScheduledPackageCount.load(std::memory_order_relaxed));
 				bFinished = true;
 				return;
 			}

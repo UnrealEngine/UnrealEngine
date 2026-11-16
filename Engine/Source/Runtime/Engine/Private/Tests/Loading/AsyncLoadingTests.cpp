@@ -60,6 +60,8 @@ bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 	// inside a single batch already cover that, so a smaller batch loses nothing.
 	constexpr int32 BatchSize = 256;
 
+	const double LoadingStartTime = FPlatformTime::Seconds();
+
 	for (int32 BatchStart = 0; BatchStart < PackagesToLoad.Num(); BatchStart += BatchSize)
 	{
 		// Safety net for memory-constrained platforms: if memory still runs low, stop early rather than get killed.
@@ -67,6 +69,13 @@ bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 		if (!LoadingTestsUtils::HasMemoryToKeepLoading())
 		{
 			UE_LOGF(LogTemp, Display, "Stopping after %d of %d packages to avoid running out of memory", BatchStart, PackagesToLoad.Num());
+			break;
+		}
+
+		// Slow devices get the same treatment, as the batches loaded so far already cover what this test is for.
+		if (FPlatformTime::Seconds() - LoadingStartTime > LoadingTestsUtils::MaxLoadingSeconds)
+		{
+			UE_LOGF(LogTemp, Display, "Stopping after %d of %d packages to stay within the time budget", BatchStart, PackagesToLoad.Num());
 			break;
 		}
 

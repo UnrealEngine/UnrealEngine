@@ -197,4 +197,13 @@ namespace LoadingTestsUtils
 	 * rather than run until they get killed.
 	 */
 	extern bool HasMemoryToKeepLoading();
+
+	/**
+	 * How long a test that loads a large amount of content may keep starting new loads, in seconds.
+	 * Such a test runs inside a single frame, so the automation worker can't answer the controller until it returns,
+	 * and the controller gives up on a device that stays silent for too long. How long the content takes to load
+	 * depends on the device's storage speed, so these tests stop early on slow devices rather than load everything.
+	 * This leaves enough room under the controller's default timeout to finish the loads already in flight.
+	 */
+	inline constexpr double MaxLoadingSeconds = 120.0;
 }
