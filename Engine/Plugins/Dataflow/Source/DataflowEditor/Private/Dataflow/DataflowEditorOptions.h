@@ -42,7 +42,7 @@ struct FDataflowBoneDrawSettings
 
 	/** EBoneDrawMode used to draw the skeletons exposed by the selected node outputs, None hides the bones */
 	UPROPERTY()
-	uint32 BoneDrawMode = EBoneDrawMode::All;
+	uint32 BoneDrawMode = EBoneDrawMode::Selected;
 
 	/** Size of the drawn bones */
 	UPROPERTY(EditAnywhere, Category = Bones, meta = (ClampMin = "0"))
