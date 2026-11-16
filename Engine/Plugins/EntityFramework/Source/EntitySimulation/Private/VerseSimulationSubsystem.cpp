@@ -351,8 +351,7 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromController(AControl
 
 		if (TObjectPtr<UBaseEntity>* AgentByController = TrackedAgents.Find(Controller))
 		{
-			// Agents without playerstate, such as wildlife.
-			UE_LOGF(LogVerseSimulationSubsystem, Log, "GetOrCreateAgentFromController: Found agent %ls with no id.", *GetNameSafe(Controller));
+			UE_CLOGF(Cast<APlayerController>(Controller), LogVerseSimulationSubsystem, Log, "GetOrCreateAgentFromController: Found agent %ls with no id.", *GetNameSafe(Controller));
 			return CastChecked<verse::agent>(*AgentByController);
 		}
 		else

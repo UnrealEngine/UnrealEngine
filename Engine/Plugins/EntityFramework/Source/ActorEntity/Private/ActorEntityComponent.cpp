@@ -17,7 +17,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorEntityComponent)
 
-DECLARE_LOG_CATEGORY_EXTERN(LogActorEntityComponent, Verbose, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogActorEntityComponent, Log, All);
 DEFINE_LOG_CATEGORY(LogActorEntityComponent);
 
 namespace ActorEntityInteropCVars
