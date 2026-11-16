@@ -27,17 +27,19 @@ public:
 
 	const FBox3f& GetBounds() const { return Bounds; }
 	int32 GetNumSplats() const { return NumSplats; }
-	int32 GetNumLOD0Splats() const { return NumLOD0Splats; }
+	int32 GetNumSplats(int32 LODLevelOfSourceHierarchy) const { return LODSplatCounts.IsValidIndex(LODLevelOfSourceHierarchy) ? int32(LODSplatCounts[LODLevelOfSourceHierarchy]) : 0; }
+	int32 GetFinestLODLevel() const { return FinestLODLevel; }
+	const TArray<uint32>& GetLODSplatCounts() const { return LODSplatCounts; }
 	int32 GetSHDegree() const { return SHDegree; }
 	EGaussianSplatCoordinateSpace GetSHCoordinateSpace() const { return SHCoordinateSpace; }
 
 	uint32 GetSplatStride() const { return SplatStride; }
 
 	uint32 GetNumClusters() const { return NumClusters; }
-	uint32 GetLOD0SplatsPerCluster() const { return LOD0SplatsPerCluster; }
+	uint32 GetSplatsPerCluster() const { return SplatsPerCluster; }
 
-	uint32 GetSourceSplatOffset() const { return SourceSplatOffset; }
-	uint32 GetSourceClusterOffset() const { return SourceClusterOffset; }
+	const FGaussianSplatFormat::FDataRange& GetFinestCPULODLevel() const { return FinestCPULODLevel; }
+	const FGaussianSplatFormat::FDataRange& GetFinestGPULODLevel() const { return FinestGPULODLevel; }
 
 	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
@@ -70,23 +72,25 @@ private:
 	bool InitSplatBuffer(FRHICommandListBase& RHICmdList, uint32 SplatOffset);
 
 	// Allocates GPU buffer for cluster data
-	void InitClusterBuffer(FRHICommandListBase& RHICmdList, uint32 ClusterIndex, uint32 SplatIndex, uint32 LevelShift);
+	void InitClusterBuffer(FRHICommandListBase& RHICmdList, const FGaussianSplatFormat::FDataRange& Range, uint32 LevelShift);
 
 	FString CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const;
 
 	FBox3f			Bounds = FBox3f(EForceInit::ForceInit);
 	int32			NumSplats = 0;
-	int32			NumLOD0Splats = 0;
 	int32			SHDegree = 0;
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	FSharedStruct	ResourceData;
 	FName			AssetName;
 
-	uint32							SplatStride = 0;
-	uint32							NumClusters = 0;
-	uint32							LOD0SplatsPerCluster = 0;
-	uint32							SourceSplatOffset = 0;
-	uint32							SourceClusterOffset = 0;
+	uint32 SplatStride = 0;
+	uint32 NumClusters = 0;
+	int32 FinestLODLevel = 0;
+	FGaussianSplatFormat::FDataRange FinestCPULODLevel;
+	FGaussianSplatFormat::FDataRange FinestGPULODLevel;
+
+	TArray<uint32> LODSplatCounts;
+	uint32 SplatsPerCluster = 0;
 	TRefCountPtr<FRDGPooledBuffer>	SplatBuffer;
 	TRefCountPtr<FRDGPooledBuffer>	ClusterBuffer;
 };

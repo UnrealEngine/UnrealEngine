@@ -579,6 +579,7 @@ class FCullClustersCS : public FGlobalShader
 		// Cluster data
 		SHADER_PARAMETER(uint32, EnableFrustumCulling)
 		SHADER_PARAMETER(uint32, NumSplats)
+		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER(uint32, NumClusters)
 		SHADER_PARAMETER(float, PointScaleFactor)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
@@ -655,6 +656,7 @@ class FShadeGaussianSplatCS : public FGlobalShader
 
 		// Buffer data
 		SHADER_PARAMETER(uint32, NumSplats)
+		SHADER_PARAMETER(uint32, SplatIndexOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, GaussianSplatBuffer)
 
 		// Cluster dispatch
@@ -1953,8 +1955,10 @@ static void RenderProxyInternal(
 	const bool bShadeFrustumCull = !bDebug || IsFrustumCullingEnabledForShading();
 	if (!bGpuDrivenPipeline)
 	{
-		NumSplats = RenderProxy.GetNumLOD0Splats();
+		NumSplats = RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel());
 	}
+
+	const uint32 SplatIndexOffset = NumSplats <= RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) ? RenderProxy.FinestResidentSplatOffset : 0;
 	FRDGBufferRef SplatCountBuffer = nullptr;
 
 	FRDGBufferRef SortKeyBuffer = nullptr;
@@ -1989,11 +1993,12 @@ static void RenderProxyInternal(
 			// Cluster info
 			PassParameters->EnableFrustumCulling = bClusterFrustumCull ? 1u : 0u;
 			PassParameters->NumSplats = NumSplats;
+			PassParameters->SplatIndexOffset = SplatIndexOffset;
 			PassParameters->NumClusters = RenderProxy.NumClusters;
 			PassParameters->PointScaleFactor = RenderProxy.PointScaleFactor;
 			PassParameters->ClusterBuffer = GraphBuilder.CreateSRV(ClusterBuffer);
 
-			PassParameters->LOD = !bGpuDrivenPipeline || RenderProxy.GetNumLOD0Splats() == RenderProxy.NumSplats ? 0 : CVarGaussianSplatLOD.GetValueOnRenderThread();
+			PassParameters->LOD = !bGpuDrivenPipeline || RenderProxy.GetNumSplats(RenderProxy.GetFinestLODLevel()) == RenderProxy.NumSplats ? 0 : CVarGaussianSplatLOD.GetValueOnRenderThread();
 			PassParameters->ErrorThreshold = CVarGaussianSplatErrorThreshold.GetValueOnRenderThread();
 
 			// Output
@@ -2065,6 +2070,7 @@ static void RenderProxyInternal(
 
 			// Splats
 			PassParameters->NumSplats = NumSplats;
+			PassParameters->SplatIndexOffset = SplatIndexOffset;
 			PassParameters->GaussianSplatBuffer = GraphBuilder.CreateSRV(GaussianSplatBuffer);
 
 			// Cluster dispatch

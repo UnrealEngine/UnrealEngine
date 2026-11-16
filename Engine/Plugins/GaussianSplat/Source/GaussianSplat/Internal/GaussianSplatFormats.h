@@ -21,25 +21,24 @@ struct FGaussianSplatFormat
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree);
 	virtual uint64 CalculateMemoryUsage() const;
 
-	virtual void TruncateSplats(int32 Count);
 	virtual void TruncateSH(int32 InSHDegree);
-	void TruncateClusters(uint32 ClusterIndex, uint32 SplatIndex, uint32 Level);
 	void Truncate(int32 Level, int32 NewSHDegree);
 
 	int32 GetNumSplats() const { return NumSplats; }
 	int32 GetSHDegree() const { return SHDegree; }
 
-	static void TruncateClusters(TArray<FGaussianSplatCluster>& Clusters, uint32 ClusterIndex, uint32 SplatIndex, uint32 Level);
-
-	struct FLevelData
+	struct FDataRange
 	{
 		uint32 ClusterOffset = 0;
 		uint32 ClusterCount = 0;
 		uint32 SplatOffset = 0;
 		uint32 SplatCount = 0;
-		uint32 SplatsPerCluster = 0;
 	};
-	bool BuildLevelTable(TArray<FLevelData>& LevelTable) const;
+
+	bool BuildLevelTable(TArray<FDataRange>& LevelTable) const;
+	int32 GetNumLevels() const;
+	static FDataRange GetLODRange(TConstArrayView<FDataRange> LevelTable, int32 FirstLOD, int32 NumLODs);
+	static void SliceClustersInPlace(TArray<FGaussianSplatCluster>& Clusters, const FDataRange& Range, uint32 MinLOD);
 
 #if WITH_EDITORONLY_DATA
 	virtual void DerivedDataWrite(FMemoryWriter& Writer);
@@ -49,6 +48,9 @@ struct FGaussianSplatFormat
 	int32 NumSplats = 0;
 	int32 SHDegree = 0;
 	TArray<FGaussianSplatCluster> Clusters;
+
+protected:
+	virtual void SliceSplatsInPlace(uint32 Offset, uint32 Count);
 };
 
 // Standard full float format
@@ -70,7 +72,6 @@ struct FGaussianSplatFormatFloat : public FGaussianSplatFormat
 
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree) override;
 	virtual uint64 CalculateMemoryUsage() const override;
-	virtual void TruncateSplats(int32 Count) override;
 	virtual void TruncateSH(int32 InSHDegree) override;
 
 	int32 GetSHDimension() const { return BaseData.IsEmpty() ? 0 : SHData.Num() / BaseData.Num(); }
@@ -82,6 +83,9 @@ struct FGaussianSplatFormatFloat : public FGaussianSplatFormat
 
 	TArray<FBaseData> BaseData;
 	TArray<FVector3f> SHData;
+
+protected:
+	virtual void SliceSplatsInPlace(uint32 Offset, uint32 Count) override;
 };
 
 // Quantized format
@@ -92,7 +96,6 @@ struct FGaussianSplatFormatQuantized : public FGaussianSplatFormat
 
 	virtual void Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree) override;
 	virtual uint64 CalculateMemoryUsage() const override;
-	virtual void TruncateSplats(int32 Count) override;
 	virtual void TruncateSH(int32 InSHDegree) override;
 
 	static uint32 CalculateDataElements(int32 NumSplats, int32 SHDimension);
@@ -108,5 +111,8 @@ struct FGaussianSplatFormatQuantized : public FGaussianSplatFormat
 	FVector4f ColorScaleBias[2] = { FVector4f::Zero(), FVector4f::Zero() };
 	FVector3f SHScaleBias[2] = { FVector3f::ZeroVector, FVector3f::ZeroVector };
 	TArray<uint32> Data;
+
+protected:
+	virtual void SliceSplatsInPlace(uint32 Offset, uint32 Count) override;
 };
 

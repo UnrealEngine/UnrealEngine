@@ -332,13 +332,16 @@ void FGaussianSplatViewExtension::RegisterComponent(const UGaussianSplatComponen
 			](FRHICommandList& RHICmdList) mutable
 			{
 				RenderProxy->NumSplats = uint32(Resource->GetNumSplats());
-				RenderProxy->NumLOD0Splats = uint32(Resource->GetNumLOD0Splats());
+				RenderProxy->FinestLODLevel = Resource->GetFinestLODLevel();
+				RenderProxy->LODSplatCounts = Resource->GetLODSplatCounts();
+				RenderProxy->FinestResidentSplatOffset = Resource->GetFinestGPULODLevel().SplatOffset;
 				RenderProxy->LocalBounds = Resource->GetBounds();
 
 				if (NumSplatsCVar > 0 && uint32(NumSplatsCVar) < RenderProxy->NumSplats)
 				{
-					RenderProxy->NumSplats = FMath::Min(uint32(NumSplatsCVar), RenderProxy->NumLOD0Splats);
-					RenderProxy->NumLOD0Splats = RenderProxy->NumSplats;
+					RenderProxy->NumSplats = FMath::Min(uint32(NumSplatsCVar), RenderProxy->GetNumSplats(RenderProxy->GetFinestLODLevel()));
+					RenderProxy->LODSplatCounts.SetNum(RenderProxy->GetFinestLODLevel() + 1);
+					RenderProxy->LODSplatCounts[RenderProxy->GetFinestLODLevel()] = RenderProxy->NumSplats;
 				}
 
 				RenderProxy->GpuBuffer = Resource->GetSplatBuffer();

@@ -11,6 +11,7 @@ float4x4 LocalToWorld;
 
 // Clusters
 uint NumSplats;
+uint SplatIndexOffset;
 uint NumClusters;
 uint EnableFrustumCulling;
 float PointScaleFactor;
@@ -74,7 +75,7 @@ void MainCS(
 	float4x4 LocalToTranslatedWorld = LocalToWorld;
 	LocalToTranslatedWorld[3] = float4(TranslatedWorldOrigin, LocalToWorld[3].w);
 
-	bool bVisible = Cluster.SplatOffset < NumSplats;
+	bool bVisible = Cluster.SplatOffset >= SplatIndexOffset && Cluster.SplatOffset - SplatIndexOffset < NumSplats;
 	if (bVisible && EnableFrustumCulling != 0u)
 	{
 		const float3 BoundsCenter = 0.5f * (Cluster.BoundsMax + Cluster.BoundsMin);

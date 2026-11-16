@@ -297,7 +297,8 @@ void FNiagaraRendererSplats::CollectSplatProxies_RenderThread(FRDGBuilder& Graph
 
 	FGaussianSplatRenderProxy& SplatProxy = DynamicData->Proxy;
 	SplatProxy.NumSplats = NumSplats;
-	SplatProxy.NumLOD0Splats = NumSplats;
+	SplatProxy.FinestLODLevel = 0;
+	SplatProxy.LODSplatCounts = { NumSplats };
 	SplatProxy.NumClusters = FMath::DivideAndRoundUp(NumSplats, NiagaraGaussianSplat::SplatsPerCluster);
 	SplatProxy.ClusterBuffer = ClusterBuffer;
 	SplatProxy.GpuBuffer = SplatBuffer;

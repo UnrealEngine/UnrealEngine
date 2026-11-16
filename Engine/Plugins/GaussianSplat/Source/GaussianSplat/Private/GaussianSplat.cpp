@@ -408,9 +408,8 @@ UGaussianSplat::FOnDataChanged& UGaussianSplat::GetOnDataChanged()
 
 int32 UGaussianSplat::GetNumLODLevels() const
 {
-	// Clusters are sorted by level, finest first
 	const FGaussianSplatFormat* RuntimeFormat = RuntimeDataStruct.GetPtr<FGaussianSplatFormat>();
-	return (RuntimeFormat && !RuntimeFormat->Clusters.IsEmpty()) ? int32(RuntimeFormat->Clusters.Last().Level) + 1 : 0;
+	return RuntimeFormat ? RuntimeFormat->GetNumLevels() : 0;
 }
 
 UGaussianSplat* UGaussianSplat::CreatePreview(int32 InMinLOD, int32 InSHDegree) const

@@ -22,7 +22,9 @@ public:
 
 	int32 SplatID = INDEX_NONE;
 	uint32 NumSplats = 0;
-	uint32 NumLOD0Splats = 0;
+	int32 FinestLODLevel = 0;
+	TArray<uint32> LODSplatCounts;
+	uint32 FinestResidentSplatOffset = 0;
 	int32  SHDegree = 0;
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 
@@ -53,7 +55,11 @@ public:
 	bool bInvertExpandGamutLUT = true;
 
 	bool HasClusters() const { return NumClusters > 0 && ClusterBuffer.IsValid(); }
-	uint32 GetNumLOD0Splats() const { return NumLOD0Splats > 0 ? FMath::Min(NumLOD0Splats, NumSplats) : NumSplats; }
+	int32 GetFinestLODLevel() const { return FinestLODLevel; }
+	uint32 GetNumSplats(int32 LODLevel) const
+	{
+		return LODSplatCounts.IsValidIndex(LODLevel) ? FMath::Min(LODSplatCounts[LODLevel], NumSplats) : 0;
+	}
 };
 
 struct FGaussianSplatRenderItem

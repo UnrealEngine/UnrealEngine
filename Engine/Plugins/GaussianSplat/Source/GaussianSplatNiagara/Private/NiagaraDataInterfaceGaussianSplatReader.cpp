@@ -41,6 +41,8 @@ namespace NDIGaussianSplatLocal
 		SHADER_PARAMETER(uint32,							SplatFormat)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGaussianSplatCluster>, ClusterBuffer)
 		SHADER_PARAMETER(uint32,							SplatsPerCluster)
+		SHADER_PARAMETER(uint32,							SplatOffset)
+		SHADER_PARAMETER(uint32,							ClusterOffset)
 
 		SHADER_PARAMETER(FVector3f,							ScaleScale)
 		SHADER_PARAMETER(FVector3f,							ScaleBias)
@@ -113,7 +115,7 @@ namespace NDIGaussianSplatLocal
 
 		for (int32 i = 0; i < Context.GetNumInstances(); ++i)
 		{
-			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumLOD0Splats());
+			OutNumSplats.SetAndAdvance(InstanceData->Resource->GetNumSplats(InstanceData->Resource->GetFinestLODLevel()));
 		}
 	}
 
@@ -140,10 +142,12 @@ namespace NDIGaussianSplatLocal
 		FNDIOutputParam<FVector3f>	OutScale(Context);
 		FNDIOutputParam<float>	OutOpacity(Context);
 
-		const int32 NumSplats = InstanceData->Resource->GetNumLOD0Splats();
+		const int32 NumSplats = InstanceData->Resource->GetNumSplats(InstanceData->Resource->GetFinestLODLevel());
 		const int32 IndexClamp = FMath::Max(NumSplats - 1, 0);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
+		const FGaussianSplatFormat::FDataRange& SourceLevel = InstanceData->Resource->GetFinestCPULODLevel();
+		const uint32 SplatsPerCluster = InstanceData->Resource->GetSplatsPerCluster();
 		if (const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>(); NumSplats > 0 && FloatFormat)
 		{
 			for (int32 i = 0; i < Context.GetNumInstances(); ++i)
@@ -151,7 +155,7 @@ namespace NDIGaussianSplatLocal
 				const int32 RawIndex = InIndex.GetAndAdvance();
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
 
-				const FGaussianSplatFormatFloat::FBaseData& SplatData = FloatFormat->BaseData[InstanceData->Resource->GetSourceSplatOffset() + Index];
+				const FGaussianSplatFormatFloat::FBaseData& SplatData = FloatFormat->BaseData[SourceLevel.SplatOffset + Index];
 				OutPosition.SetAndAdvance(SplatData.Position);
 				OutRotation.SetAndAdvance(SplatData.Rotation);
 				OutScale.SetAndAdvance(SplatData.Scale);
@@ -166,11 +170,11 @@ namespace NDIGaussianSplatLocal
 			{
 				const int32 RawIndex = InIndex.GetAndAdvance();
 				const int32 Index = FMath::Clamp(RawIndex, 0, IndexClamp);
-				const SIZE_T ReadOffset = (SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SplatDataStride) / sizeof(uint32);
+				const SIZE_T ReadOffset = (SIZE_T(SourceLevel.SplatOffset + Index) * SplatDataStride) / sizeof(uint32);
 
 				const uint32* QuantizedData = &QuantizedFormat->Data[ReadOffset];
 
-				const uint32 ClusterIndex = InstanceData->Resource->GetSourceClusterOffset() + uint32(Index) / InstanceData->Resource->GetLOD0SplatsPerCluster();
+				const uint32 ClusterIndex = SourceLevel.ClusterOffset + uint32(Index) / SplatsPerCluster;
 				const FGaussianSplatCluster& Cluster = Clusters[ClusterIndex];
 				const FVector3f PositionScale = FGaussianSplatShared::GetQuantizedPositionScale(Cluster.BoundsMin, Cluster.BoundsMax);
 				const FVector3f PositionBias = Cluster.BoundsMin;
@@ -218,10 +222,11 @@ namespace NDIGaussianSplatLocal
 		FNDIOutputParam<FVector3f>	OutCoefficient(Context);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
+		const FGaussianSplatFormat::FDataRange& SourceLevel = InstanceData->Resource->GetFinestCPULODLevel();
 		const FGaussianSplatFormatFloat* FloatFormat = CpuSplatData.GetPtr<FGaussianSplatFormatFloat>();
 		const FGaussianSplatFormatQuantized* QuantizedFormat = CpuSplatData.GetPtr<FGaussianSplatFormatQuantized>();
 
-		const int32 IndexClamp = FMath::Max(InstanceData->Resource->GetNumLOD0Splats() - 1, 0);
+		const int32 IndexClamp = FMath::Max(InstanceData->Resource->GetNumSplats(InstanceData->Resource->GetFinestLODLevel()) - 1, 0);
 		const int32 SHDimension = GaussianSplatCommon::GetSHDimension(FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree));
 		const int32 SHSourceDimension = GaussianSplatCommon::GetSHDimension(InstanceData->Resource->GetSHDegree());
 		const uint32 SplatStride = InstanceData->Resource->GetSplatStride();
@@ -231,16 +236,16 @@ namespace NDIGaussianSplatLocal
 			const int32 Index = FMath::Clamp(InIndex.GetAndAdvance(), 0, IndexClamp);
 			const int32 Coefficient = InCoefficient.GetAndAdvance();
 			FVector3f Value = FVector3f::ZeroVector;
-			if (InstanceData->Resource->GetNumLOD0Splats() > 0 && Coefficient >= 0 && Coefficient < SHDimension)
+			if (InstanceData->Resource->GetNumSplats(InstanceData->Resource->GetFinestLODLevel()) > 0 && Coefficient >= 0 && Coefficient < SHDimension)
 			{
 				if (FloatFormat)
 				{
-					Value = FloatFormat->SHData[SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SHSourceDimension + Coefficient];
+					Value = FloatFormat->SHData[SIZE_T(SourceLevel.SplatOffset + Index) * SHSourceDimension + Coefficient];
 				}
 				else if (QuantizedFormat)
 				{
 					// The color word is word 4 of a record, the higher coefficients follow it one word each
-					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
+					const uint32 Packed = QuantizedFormat->Data[(SIZE_T(SourceLevel.SplatOffset + Index) * SplatStride) / sizeof(uint32) + 4 + Coefficient];
 					Value = Coefficient == 0
 						? FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, QuantizedFormat->ColorScaleBias[0], QuantizedFormat->ColorScaleBias[1]))
 						: FVector3f(FGaussianSplatShared::Unpack_8_8_8_8(Packed, FVector4f(QuantizedFormat->SHScaleBias[0], 0.0f), FVector4f(QuantizedFormat->SHScaleBias[1], 0.0f)));
@@ -258,8 +263,9 @@ namespace NDIGaussianSplatLocal
 		FNDIOutputParam<FVector3f>	OutColor(Context);
 
 		const FSharedStruct& CpuSplatData = InstanceData->Resource->GetRuntimeData();
+		const FGaussianSplatFormat::FDataRange& SourceLevel = InstanceData->Resource->GetFinestCPULODLevel();
 
-		const int32 NumSplats	= InstanceData->Resource->GetNumLOD0Splats();
+		const int32 NumSplats	= InstanceData->Resource->GetNumSplats(InstanceData->Resource->GetFinestLODLevel());
 		const int32 IndexClamp	= FMath::Max(NumSplats - 1, 0);
 		const int32 SHDegree	= FMath::Min(InstanceData->Resource->GetSHDegree(), InstanceData->MaxSHDegree);
 		const EGaussianSplatCoordinateSpace SHCoordinateSpace = InstanceData->Resource->GetSHCoordinateSpace();
@@ -295,7 +301,7 @@ namespace NDIGaussianSplatLocal
 
 			if (FloatFormat)
 			{
-				const SIZE_T SHDataOffset = SIZE_T(SHSourceDimension) * (InstanceData->Resource->GetSourceSplatOffset() + Index);
+				const SIZE_T SHDataOffset = SIZE_T(SHSourceDimension) * (SourceLevel.SplatOffset + Index);
 				for (int32 iCoef = 0; iCoef < SHDimension; ++iCoef)
 				{
 					Coefs[iCoef] = FloatFormat->SHData[SHDataOffset + iCoef];
@@ -303,7 +309,7 @@ namespace NDIGaussianSplatLocal
 			}
 			else if (QuantizedFormat)
 			{
-				const SIZE_T ReadOffset = SIZE_T(InstanceData->Resource->GetSourceSplatOffset() + Index) * InstanceData->Resource->GetSplatStride();
+				const SIZE_T ReadOffset = SIZE_T(SourceLevel.SplatOffset + Index) * InstanceData->Resource->GetSplatStride();
 
 				uint32 PackedColor;
 				FMemory::Memcpy(&PackedColor, &QuantizedFormat->Data[(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset) / sizeof(uint32)], sizeof(uint32));
@@ -658,8 +664,8 @@ void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagar
 	FRDGBufferSRVRef RDGBufferSRV = GraphBuilder.CreateSRV(RDGBuffer);
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumLOD0Splats();
-	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumLOD0Splats() - 1, 0);
+	ShaderParameters->NumSplats			= InstanceData.Resource->GetNumSplats(InstanceData.Resource->GetFinestLODLevel());
+	ShaderParameters->IndexClamp		= FMath::Max(InstanceData.Resource->GetNumSplats(InstanceData.Resource->GetFinestLODLevel()) - 1, 0);
 	ShaderParameters->BoundsMin			= InstanceData.Resource->GetBounds().Min;
 	ShaderParameters->BoundsMax			= InstanceData.Resource->GetBounds().Max;
 	ShaderParameters->SHDegree			= FMath::Min(InstanceData.Resource->GetSHDegree(), InstanceData.MaxSHDegree);
@@ -672,7 +678,9 @@ void UNiagaraDataInterfaceGaussianSplatReader::SetShaderParameters(const FNiagar
 	const TRefCountPtr<FRDGPooledBuffer>& ClusterBuffer = InstanceData.Resource->GetClusterBuffer();
 	const bool bHasClusters = ClusterBuffer.IsValid() && InstanceData.Resource->GetNumClusters() > 0;
 	ShaderParameters->ClusterBuffer		= GraphBuilder.CreateSRV(bHasClusters ? GraphBuilder.RegisterExternalBuffer(ClusterBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FGaussianSplatCluster)));
-	ShaderParameters->SplatsPerCluster = InstanceData.Resource->GetLOD0SplatsPerCluster();
+	ShaderParameters->SplatsPerCluster = InstanceData.Resource->GetSplatsPerCluster();
+	ShaderParameters->SplatOffset = InstanceData.Resource->GetFinestGPULODLevel().SplatOffset;
+	ShaderParameters->ClusterOffset = InstanceData.Resource->GetFinestGPULODLevel().ClusterOffset;
 
 	if (const FGaussianSplatFormatQuantized* QuantizedFormat = InstanceData.Resource->GetRuntimeData().GetPtr<FGaussianSplatFormatQuantized>())
 	{

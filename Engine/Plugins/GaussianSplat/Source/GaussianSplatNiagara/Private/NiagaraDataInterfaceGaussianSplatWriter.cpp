@@ -281,7 +281,8 @@ namespace NDIGaussianSplatWriterLocal
 			Proxy.GpuBuffer = InstanceData->SplatBuffer;
 			Proxy.GpuDataStride = Config.Stride;
 			Proxy.BufferFormat = Config.Format;
-			Proxy.NumLOD0Splats = Proxy.NumSplats;
+			Proxy.FinestLODLevel = 0;
+			Proxy.LODSplatCounts = { Proxy.NumSplats };
 			Proxy.ClusterBuffer = InstanceData->ClusterBuffer;
 			Proxy.NumClusters = Config.GetNumClusters();
 			Proxy.ScaleScale = Config.ScaleScale;

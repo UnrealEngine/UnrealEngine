@@ -19,6 +19,8 @@ uint				{ParameterName}_SplatDataStride;
 ByteAddressBuffer	{ParameterName}_SplatData;
 StructuredBuffer<FGaussianSplatCluster>	{ParameterName}_ClusterBuffer;
 uint				{ParameterName}_SplatsPerCluster;
+uint				{ParameterName}_SplatOffset;
+uint				{ParameterName}_ClusterOffset;
 
 float3				{ParameterName}_ScaleScale;
 float3				{ParameterName}_ScaleBias;
@@ -50,7 +52,7 @@ void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float
 	}
 	Index = clamp(Index, 0, {ParameterName}_IndexClamp);
 
-	const uint ReadOffset = Index * {ParameterName}_SplatDataStride;
+	const uint ReadOffset = ({ParameterName}_SplatOffset + uint(Index)) * {ParameterName}_SplatDataStride;
 	if ({ParameterName}_SplatFormat == 0)
 	{
 		OutPosition	= asfloat({ParameterName}_SplatData.Load3(ReadOffset + FGaussianSplatShared::EFloat_PositionOffset));
@@ -62,7 +64,7 @@ void GetBaseData_{ParameterName}(in int Index, out float3 OutPosition, out float
 	{
 		const uint4 QuantizedData = {ParameterName}_SplatData.Load4(ReadOffset);
 		const uint  QuantizedColor = {ParameterName}_SplatData.Load(ReadOffset + FGaussianSplatShared::EQuantized_ColorOpacityOffset);
-		const uint ClusterIndex = uint(Index) / {ParameterName}_SplatsPerCluster;
+		const uint ClusterIndex = {ParameterName}_ClusterOffset + uint(Index) / {ParameterName}_SplatsPerCluster;
 		const FGaussianSplatCluster Cluster = {ParameterName}_ClusterBuffer[ClusterIndex];
 		const float3 PositionScale = FGaussianSplatShared::GetQuantizedPositionScale(Cluster.BoundsMin, Cluster.BoundsMax);
 		OutPosition	= FGaussianSplatShared::Unpack_21_21_21(QuantizedData.xy, PositionScale, Cluster.BoundsMin);
@@ -87,7 +89,7 @@ void GetSHCoefficient_{ParameterName}(in int Index, in int Coefficient, out floa
 		return;
 	}
 
-	const uint ReadOffset = Index * {ParameterName}_SplatDataStride;
+	const uint ReadOffset = ({ParameterName}_SplatOffset + uint(Index)) * {ParameterName}_SplatDataStride;
 	if ({ParameterName}_SplatFormat == 0)
 	{
 		const uint Offset = Coefficient == 0 ? FGaussianSplatShared::EFloat_ColorOpacityOffset : FGaussianSplatShared::EFloat_Stride + (Coefficient - 1) * 12u;
@@ -125,7 +127,7 @@ void CalculateColor_{ParameterName}(in int Index, in float3 Direction, out float
 	float3 Coefs[16];
 
 	// Read in Coefs
-	const uint ReadOffset = Index * {ParameterName}_SplatDataStride;
+	const uint ReadOffset = ({ParameterName}_SplatOffset + uint(Index)) * {ParameterName}_SplatDataStride;
 	if ({ParameterName}_SplatFormat == 0)
 	{
 		const uint ColorOffset = ReadOffset + FGaussianSplatShared::EFloat_ColorOpacityOffset;

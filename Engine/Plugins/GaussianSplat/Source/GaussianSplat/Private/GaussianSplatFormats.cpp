@@ -52,32 +52,36 @@ uint64 FGaussianSplatFormat::CalculateMemoryUsage() const
 	return Clusters.GetAllocatedSize();
 }
 
-void FGaussianSplatFormat::TruncateSplats(int32 Count)
+namespace
 {
-	NumSplats = FMath::Max(NumSplats - FMath::Max(Count, 0), 0);
+	template <typename ElementType>
+	void SliceInPlace(TArray<ElementType>& Data, uint32 Offset, uint32 Count)
+	{
+		check(uint64(Offset) + Count <= uint64(Data.Num()));
+		Data.SetNum(int32(Offset + Count), EAllowShrinking::No);
+		Data.RemoveAt(0, int32(Offset), EAllowShrinking::No);
+	}
 }
 
-void FGaussianSplatFormatFloat::TruncateSplats(int32 Count)
+void FGaussianSplatFormat::SliceSplatsInPlace(uint32 Offset, uint32 Count)
 {
-	const int32 SplatCount = FMath::Clamp(Count, 0, BaseData.Num());
-	if (SplatCount > 0)
-	{
-		const int32 SHDimension = GaussianSplatCommon::GetSHDimension(SHDegree);
-		BaseData.RemoveAt(0, SplatCount, EAllowShrinking::No);
-		SHData.RemoveAt(0, FMath::Min(SplatCount * SHDimension, SHData.Num()), EAllowShrinking::No);
-	}
-	Super::TruncateSplats(SplatCount);
+	check(uint64(Offset) + Count <= uint64(NumSplats));
+	NumSplats = int32(Count);
 }
 
-void FGaussianSplatFormatQuantized::TruncateSplats(int32 Count)
+void FGaussianSplatFormatFloat::SliceSplatsInPlace(uint32 Offset, uint32 Count)
 {
-	const int32 ElementsPerSplat = int32(CalculateDataElements(1, GaussianSplatCommon::GetSHDimension(SHDegree)));
-	const int32 SplatCount = ElementsPerSplat > 0 ? FMath::Clamp(Count, 0, Data.Num() / ElementsPerSplat) : 0;
-	if (SplatCount > 0)
-	{
-		Data.RemoveAt(0, SplatCount * ElementsPerSplat, EAllowShrinking::No);
-	}
-	Super::TruncateSplats(SplatCount);
+	const uint32 SHDimension = GaussianSplatCommon::GetSHDimension(SHDegree);
+	SliceInPlace(BaseData, Offset, Count);
+	SliceInPlace(SHData, Offset * SHDimension, Count * SHDimension);
+	Super::SliceSplatsInPlace(Offset, Count);
+}
+
+void FGaussianSplatFormatQuantized::SliceSplatsInPlace(uint32 Offset, uint32 Count)
+{
+	const uint32 ElementsPerSplat = uint32(CalculateDataElements(1, GaussianSplatCommon::GetSHDimension(SHDegree)));
+	SliceInPlace(Data, Offset * ElementsPerSplat, Count * ElementsPerSplat);
+	Super::SliceSplatsInPlace(Offset, Count);
 }
 
 void FGaussianSplatFormat::TruncateSH(int32 InSHDegree)
@@ -123,16 +127,39 @@ void FGaussianSplatFormatQuantized::TruncateSH(int32 InSHDegree)
 	Super::TruncateSH(InSHDegree);
 }
 
-void FGaussianSplatFormat::TruncateClusters(TArray<FGaussianSplatCluster>& Clusters, uint32 ClusterIndex, uint32 SplatIndex, uint32 Level)
+FGaussianSplatFormat::FDataRange FGaussianSplatFormat::GetLODRange(TConstArrayView<FDataRange> LevelTable, int32 FirstLOD, int32 NumLODs)
 {
-	Clusters.RemoveAt(0, int32(ClusterIndex), EAllowShrinking::No);
+	check(FirstLOD >= 0 && FirstLOD <= LevelTable.Num() && NumLODs >= 0 && NumLODs <= LevelTable.Num() - FirstLOD);
+	if (NumLODs == 0)
+	{
+		return {};
+	}
+
+	FDataRange Range;
+	Range.SplatOffset = LevelTable[FirstLOD].SplatOffset;
+	Range.ClusterOffset = LevelTable[FirstLOD].ClusterOffset;
+	for (int32 Level = FirstLOD; Level < FirstLOD + NumLODs; ++Level)
+	{
+		const FDataRange& LevelData = LevelTable[Level];
+		Range.SplatOffset = FMath::Min(Range.SplatOffset, LevelData.SplatOffset);
+		Range.ClusterOffset = FMath::Min(Range.ClusterOffset, LevelData.ClusterOffset);
+		Range.SplatCount += LevelData.SplatCount;
+		Range.ClusterCount += LevelData.ClusterCount;
+	}
+
+	return Range;
+}
+
+void FGaussianSplatFormat::SliceClustersInPlace(TArray<FGaussianSplatCluster>& Clusters, const FDataRange& Range, uint32 MinLOD)
+{
+	SliceInPlace(Clusters, Range.ClusterOffset, Range.ClusterCount);
 	for (FGaussianSplatCluster& Cluster : Clusters)
 	{
-		Cluster.SplatOffset -= SplatIndex;
-		Cluster.ParentIndex = (Cluster.ParentIndex == ~0u) ? ~0u : Cluster.ParentIndex - ClusterIndex;
-		Cluster.Level -= Level;
+		Cluster.SplatOffset -= Range.SplatOffset;
+		Cluster.ParentIndex = (Cluster.ParentIndex == ~0u) ? ~0u : Cluster.ParentIndex - Range.ClusterOffset;
+		Cluster.Level -= MinLOD;
 
-		// Leaf clusters have 0 error by construction
+		// Leaf clusters have 0 error by construction.
 		if (Cluster.Level == 0)
 		{
 			Cluster.Error = 0.0f;
@@ -140,37 +167,51 @@ void FGaussianSplatFormat::TruncateClusters(TArray<FGaussianSplatCluster>& Clust
 	}
 }
 
-void FGaussianSplatFormat::TruncateClusters(uint32 ClusterIndex, uint32 SplatIndex, uint32 Level)
-{
-	TruncateClusters(Clusters, ClusterIndex, SplatIndex, Level);
-}
-
 void FGaussianSplatFormat::Truncate(int32 Level, int32 NewSHDegree)
 {
-	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
+	TArray<FGaussianSplatFormat::FDataRange> LevelTable;
 	BuildLevelTable(LevelTable);
 	if (!LevelTable.IsEmpty())
 	{
 		Level = FMath::Clamp(Level, 0, LevelTable.Num() - 1);
 
-		const FGaussianSplatFormat::FLevelData& LevelData = LevelTable[Level];
-		TruncateSplats(int32(LevelData.SplatOffset));
-		TruncateClusters(LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
+		const FDataRange Range = GetLODRange(LevelTable, Level, LevelTable.Num() - Level);
+		SliceSplatsInPlace(Range.SplatOffset, Range.SplatCount);
+		SliceClustersInPlace(Clusters, Range, uint32(Level));
 	}
 
 	TruncateSH(NewSHDegree);
 }
 
-bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
+int32 FGaussianSplatFormat::GetNumLevels() const
+{
+	return Clusters.IsEmpty() ? 0 : int32(FMath::Max(Clusters[0].Level, Clusters.Last().Level)) + 1;
+}
+
+bool FGaussianSplatFormat::BuildLevelTable(TArray<FDataRange>& LevelTable) const
 {
 	LevelTable.Reset();
+	if (Clusters.IsEmpty())
+	{
+		return false;
+	}
+
+	const bool bCoarseToFine = Clusters[0].Level > Clusters.Last().Level;
+	const uint32 MaxLevel = FMath::Max(Clusters[0].Level, Clusters.Last().Level);
+	if (MaxLevel >= uint32(Clusters.Num()))
+	{
+		return false;
+	}
+
+	LevelTable.SetNum(MaxLevel + 1);
 
 	uint64 SplatEnd = 0;
-	uint32 Level = 0;
+	uint32 Level = bCoarseToFine ? MaxLevel : 0;
 	for (int32 ClusterIndex = 0; ClusterIndex < Clusters.Num(); ++ClusterIndex)
 	{
 		const FGaussianSplatCluster& Cluster = Clusters[ClusterIndex];
-		const bool bValidLevel = Cluster.Level == Level || (ClusterIndex > 0 && Cluster.Level == Level + 1u);
+		const bool bValidLevel = Cluster.Level <= MaxLevel && (Cluster.Level == Level
+			|| (ClusterIndex > 0 && (bCoarseToFine ? Cluster.Level + 1u == Level : Cluster.Level == Level + 1u)));
 		const bool bValidParent = Cluster.ParentIndex == ~0u
 			|| (Cluster.ParentIndex < uint32(Clusters.Num()) && Clusters[Cluster.ParentIndex].Level == Cluster.Level + 1u);
 		if (Cluster.SplatOffset != SplatEnd || Cluster.SplatCount == 0 || Cluster.SplatCount > uint32(GaussianSplatCommon::MaxSplatsPerCluster)
@@ -182,34 +223,24 @@ bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
 			LevelTable.Reset();
 			return false;
 		}
+
 		SplatEnd += Cluster.SplatCount;
 		Level = Cluster.Level;
 
-		// Encountered new level
-		if (Cluster.Level == uint32(LevelTable.Num()))
+		FDataRange& LevelData = LevelTable[Level];
+		if (LevelData.ClusterCount == 0)
 		{
-			uint32 ClusterOffset = 0;
-			uint32 SplatOffset = 0;
-			if (!LevelTable.IsEmpty())
-			{
-				FLevelData& LevelData = LevelTable.Last();
-				ClusterOffset = LevelData.ClusterOffset + LevelData.ClusterCount;
-				SplatOffset = LevelData.SplatOffset + LevelData.SplatCount;
-			}
-
-			FLevelData& LevelData = LevelTable.AddDefaulted_GetRef();
-			LevelData.ClusterOffset = ClusterOffset;
+			LevelData.ClusterOffset = uint32(ClusterIndex);
 			LevelData.ClusterCount = 1;
-			LevelData.SplatOffset = SplatOffset;
+			LevelData.SplatOffset = Cluster.SplatOffset;
 			LevelData.SplatCount = Cluster.SplatCount;
-			LevelData.SplatsPerCluster = Cluster.SplatCount;
 		}
 		// Encountered cluster at same level
 		else
 		{
-			FLevelData& LevelData = LevelTable.Last();
-			// Validate that every cluster has same number of splats
-			if (Clusters[ClusterIndex - 1].SplatCount != LevelData.SplatsPerCluster || Cluster.SplatCount > LevelData.SplatsPerCluster)
+			// Only the last cluster in a level can be partial.
+			const uint32 SplatsPerCluster = Clusters[LevelData.ClusterOffset].SplatCount;
+			if (Clusters[ClusterIndex - 1].SplatCount != SplatsPerCluster || Cluster.SplatCount > SplatsPerCluster)
 			{
 				LevelTable.Reset();
 				return false;
@@ -219,7 +250,7 @@ bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
 		}
 	}
 
-	if (NumSplats < 0 || SplatEnd != uint64(NumSplats))
+	if (NumSplats < 0 || SplatEnd != uint64(NumSplats) || Level != (bCoarseToFine ? 0u : MaxLevel))
 	{
 		LevelTable.Reset();
 		return false;

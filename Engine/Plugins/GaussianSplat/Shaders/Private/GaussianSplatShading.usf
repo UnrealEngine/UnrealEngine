@@ -49,6 +49,7 @@ float4x4 WorldToLocal;
 
 // Buffer
 int NumSplats;
+uint SplatIndexOffset;
 ByteAddressBuffer GaussianSplatBuffer;
 
 // Compression
@@ -338,7 +339,8 @@ void MainCS(
 	{
 		const uint LocalSplatIndex = SplatBatchIndex * THREADGROUP_SIZE_1D + GroupThreadIndex;
 		const uint SplatDataIndex = Cluster.SplatOffset + LocalSplatIndex;
-		const bool bInBounds = LocalSplatIndex < Cluster.SplatCount && SplatDataIndex < (uint) NumSplats;
+		const uint OutputSplatIndex = SplatDataIndex - SplatIndexOffset;
+		const bool bInBounds = LocalSplatIndex < Cluster.SplatCount && SplatDataIndex >= SplatIndexOffset && OutputSplatIndex < (uint) NumSplats;
 
 		ResolvedView = ResolveView();
 
@@ -418,14 +420,14 @@ void MainCS(
 		else if (bInBounds)
 		{
 			const FPackedShadedGaussianSplatData PackedShadedSplatData = PackShadedGaussianSplat(ShadedSplatData);
-			RWShadedGaussianSplatBuffer[SplatDataIndex] = PackedShadedSplatData;
+			RWShadedGaussianSplatBuffer[OutputSplatIndex] = PackedShadedSplatData;
 			if (GAUSSIAN_SPLAT_WRITE_SORT_KEYS)
 			{
 				// Mark culled splats with sentinel value
-				RWSortKeys[SplatDataIndex] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
+				RWSortKeys[OutputSplatIndex] = (!bVisible || PackedShadedSplatData.ViewZ <= 0.0f)
 					? GetSortKeySentinel()
 					: ComputeSortKey(ShadedSplatData.Position, PackedShadedSplatData.ViewZ);
-				RWSortValues[SplatDataIndex] = SplatDataIndex;
+				RWSortValues[OutputSplatIndex] = OutputSplatIndex;
 			}
 		}
 	}
