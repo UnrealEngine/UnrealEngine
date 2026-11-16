@@ -135,7 +135,7 @@ bool FNDCMapKeyPODInputsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A POD object-conversion wrapper preserves its byte value"), MakeKey(Value) == MakeKey(Value.Value));
 	const uint32 OtherValue = 456;
 	TestTrue(TEXT("An unrelated pointer stays on the POD path"), MakeKey(&OtherValue).KeyObjects.IsEmpty());
-	TestEqual(TEXT("The unrelated pointer occupies pointer-sized byte storage"), MakeKey(&OtherValue).KeyData.Num(), int32(sizeof(uint32) + sizeof(&OtherValue)));
+	TestEqual(TEXT("The unrelated pointer occupies pointer-sized byte storage"), MakeKey(&OtherValue).KeyData.Num(), int32(sizeof(uint32) + sizeof(decltype(&OtherValue))));
 	return true;
 }
 
