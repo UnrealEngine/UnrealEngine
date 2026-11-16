@@ -145,6 +145,13 @@ static FAutoConsoleVariableRef CVarTriangulateQuadsAndNgons(
 	TEXT("Triangulate quad and ngon faces when generating static and skeletal meshes.")
 );
 
+static bool GUseColorPrimvarsAsDisplayColor = true;
+static FAutoConsoleVariableRef CVarUseColorPrimvarsAsDisplayColor(
+	TEXT("USD.UseColorPrimvarsAsDisplayColor"),
+	GUseColorPrimvarsAsDisplayColor,
+	TEXT("For meshes without a displayColor primvar, use their first primvar with a color type (like the color sets MayaUSD exports) as their vertex colors instead.")
+);
+
 namespace UE::UsdGeomMeshConversion::Private
 {
 	static const FString DisplayColorID = TEXT("!DisplayColor");
@@ -1605,6 +1612,38 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 	}
 
+	// Some DCCs write the vertex colors as primvars named after their color sets instead, without any displayColor (e.g. MayaUSD
+	// writes Maya's color sets as "colorSet0", "colorSet1", etc.). FBX imports use the first color set as the vertex colors, so we
+	// do the same with the first primvar of a color type that has values at TimeCode (or at the earliest time code, like GetOrEarliest).
+	// Returns an invalid primvar if there is none, or if the cvar disables this
+	pxr::UsdGeomPrimvar GetFallbackColorPrimvar(const pxr::UsdPrim& Prim, pxr::UsdTimeCode TimeCode)
+	{
+		if (!GUseColorPrimvarsAsDisplayColor)
+		{
+			return {};
+		}
+
+		for (const pxr::UsdGeomPrimvar& Primvar : pxr::UsdGeomPrimvarsAPI{Prim}.GetPrimvarsWithAuthoredValues())
+		{
+			const pxr::SdfValueTypeName TypeName = Primvar.GetTypeName();
+			if (Primvar.GetName() == pxr::UsdGeomTokens->primvarsDisplayColor
+				|| (TypeName != pxr::SdfValueTypeNames->Color3fArray && TypeName != pxr::SdfValueTypeNames->Color4fArray))
+			{
+				continue;
+			}
+
+			pxr::VtValue Value;
+			const bool bHasValue = Primvar.Get(&Value, TimeCode)
+								   || (TimeCode.IsDefault() && Primvar.Get(&Value, pxr::UsdTimeCode::EarliestTime()));
+			if (bHasValue && Value.GetArraySize() > 0)
+			{
+				return Primvar;
+			}
+		}
+
+		return {};
+	}
+
 	bool CollectMeshData(
 		const pxr::UsdPrim& Prim,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
@@ -1650,6 +1689,48 @@ namespace UE::UsdGeomMeshConversion::Private
 			GetOrEarliest(DisplayOpacitiesPrimvar, InOutMeshData.DisplayOpacities, Options.TimeCode);
 			GetIndicesOrEarliest(DisplayOpacitiesPrimvar, InOutMeshData.DisplayOpacityIndices, Options.TimeCode);
 			InOutMeshData.DisplayOpacityInterpolation = GetAttrInterpolation(DisplayOpacitiesPrimvar, DefaultInterpolation);
+		}
+
+		// Meshes without displayColor use their first color primvar instead, and the alpha of color4f primvars if there's no
+		// displayOpacity either
+		if (InOutMeshData.DisplayColors.empty())
+		{
+			if (pxr::UsdGeomPrimvar ColorPrimvar = GetFallbackColorPrimvar(Prim, Options.TimeCode))
+			{
+				pxr::VtArray<pxr::GfVec3f> Colors;
+				pxr::VtArray<float> Opacities;
+				if (ColorPrimvar.GetTypeName() == pxr::SdfValueTypeNames->Color3fArray)
+				{
+					GetOrEarliest(ColorPrimvar, Colors, Options.TimeCode);
+				}
+				else
+				{
+					pxr::VtArray<pxr::GfVec4f> ColorsWithAlpha;
+					GetOrEarliest(ColorPrimvar, ColorsWithAlpha, Options.TimeCode);
+
+					Colors.reserve(ColorsWithAlpha.size());
+					Opacities.reserve(ColorsWithAlpha.size());
+					for (const pxr::GfVec4f& Color : ColorsWithAlpha)
+					{
+						Colors.push_back(pxr::GfVec3f{Color[0], Color[1], Color[2]});
+						Opacities.push_back(Color[3]);
+					}
+				}
+
+				if (!Colors.empty())
+				{
+					InOutMeshData.DisplayColors = MoveTemp(Colors);
+					GetIndicesOrEarliest(ColorPrimvar, InOutMeshData.DisplayColorIndices, Options.TimeCode);
+					InOutMeshData.DisplayColorInterpolation = GetAttrInterpolation(ColorPrimvar, DefaultInterpolation);
+
+					if (InOutMeshData.DisplayOpacities.empty() && !Opacities.empty())
+					{
+						InOutMeshData.DisplayOpacities = MoveTemp(Opacities);
+						InOutMeshData.DisplayOpacityIndices = InOutMeshData.DisplayColorIndices;
+						InOutMeshData.DisplayOpacityInterpolation = InOutMeshData.DisplayColorInterpolation;
+					}
+				}
+			}
 		}
 
 		// Per-prim subdivision level (outside the UsdGeomMesh section so it also works for primitives)
@@ -6930,6 +7011,19 @@ void UsdUtils::HashGeomMeshPrim(const UE::FUsdStage& Stage, const FString& PrimP
 
 	HashArrayPrimvar<GfVec3f>(InOutHashState, UsdMesh.GetDisplayColorPrimvar(), TimeCode);
 	HashArrayPrimvar<float>(InOutHashState, UsdMesh.GetDisplayOpacityPrimvar(), TimeCode);
+
+	// The mesh conversion can use this as the vertex colors when there's no displayColor
+	if (pxr::UsdGeomPrimvar ColorPrimvar = GetFallbackColorPrimvar(UsdPrim, TimeCode))
+	{
+		if (ColorPrimvar.GetTypeName() == pxr::SdfValueTypeNames->Color3fArray)
+		{
+			HashArrayPrimvar<GfVec3f>(InOutHashState, ColorPrimvar, TimeCode);
+		}
+		else
+		{
+			HashArrayPrimvar<GfVec4f>(InOutHashState, ColorPrimvar, TimeCode);
+		}
+	}
 
 	// Note: The actual subdivision level used is not factored in here because currently the single caller of this function is
 	// GetUsdStreamDDCKey, which hashes it directly. The Static/Skeletal mesh code paths won't need to currently hash it directly
