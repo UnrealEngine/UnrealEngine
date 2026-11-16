@@ -2111,7 +2111,8 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 						if (WaveCue.CuePointID == LabelChunk->CuePointID)
 						{
 							char* LabelCharText = (char*)(LabelChunk + 1);
-							while (*LabelCharText != '\0')
+							// Label text may lack a null terminator.
+							while ((uint8*)LabelCharText < ListChunkEnd && *LabelCharText != '\0')
 							{
 								WaveCue.Label.AppendChar(*LabelCharText);
 								++LabelCharText;
@@ -2158,13 +2159,19 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 	// Look for the cue chunks
 	RiffChunk = FindRiffChunk(RiffChunkStart, WaveDataEnd, UE_mmioFOURCC('i', 'X', 'M', 'L'));
+	const FRiffIXmlChunk* IXmlChunk = (const FRiffIXmlChunk*)RiffChunk;
+	const bool bHasIXmlText = IXmlChunk != nullptr && IXmlChunk->XmlText < WaveDataEnd;
 
 	// If we got timecode info above, extend it with the timecode rate and drop
 	// frame flag if they are present in the XML.
-	if (TimecodeInfo.IsValid() && RiffChunk != nullptr)
+	if (TimecodeInfo.IsValid() && bHasIXmlText)
 	{
-		const FRiffIXmlChunk* IXmlChunk = (const FRiffIXmlChunk*)((uint8*)RiffChunk);
-		const FString XmlString = StringCast<TCHAR>((ANSICHAR*)IXmlChunk->XmlText).Get();
+		// Chunk size is untrusted and the text may lack a null terminator.
+		const SIZE_T MaxXmlBytesByFile = static_cast<SIZE_T>(WaveDataEnd - IXmlChunk->XmlText);
+		const SIZE_T MaxXmlBytes = FMath::Min<SIZE_T>(INTEL_ORDER32(IXmlChunk->ChunkDataSize), MaxXmlBytesByFile);
+		const ANSICHAR* XmlChars = (const ANSICHAR*)IXmlChunk->XmlText;
+		const int32 NumXmlChars = FCStringAnsi::Strnlen(XmlChars, MaxXmlBytes);
+		const FString XmlString = FString::ConstructFromPtrSize(XmlChars, NumXmlChars);
 
 		// Detail on the iXML specification here: http://www.gallery.co.uk/ixml/
 		const FXmlFile RiffXml(XmlString, EConstructMethod::ConstructFromBuffer);
@@ -2211,10 +2218,13 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 	// Look for smpl chunk
 	RiffChunk = FindRiffChunk(RiffChunkStart, WaveDataEnd, UE_mmioFOURCC('s', 'm', 'p', 'l'));
+	const FRiffSampleChunk* SampleChunk = (const FRiffSampleChunk*)RiffChunk;
+	const bool bHasSampleHeader = SampleChunk != nullptr && (const uint8*)SampleChunk + sizeof(FRiffSampleChunk) <= WaveDataEnd;
 
-	if (RiffChunk != nullptr)
+	if (bHasSampleHeader)
 	{
-		const FRiffSampleChunk* SampleChunk = (const FRiffSampleChunk*)(RiffChunk);
+		// use the RiffSampleChunk size to offset into the chunk data and get the list of SampleLoops
+		const uint8* SampleLoopDataStart = (const uint8*)SampleChunk + sizeof(FRiffSampleChunk);
 
 		// only swap the members that we care about
 #if !PLATFORM_LITTLE_ENDIAN
@@ -2223,11 +2233,20 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 			SampleChunk->NumSampleLoops = INTEL_ORDER32(SampleChunk->NumSampleLoops);
 		}
 #endif
-		WaveSampleLoops.Reset(SampleChunk->NumSampleLoops);
+		// NumSampleLoops is untrusted; only read loops that fit in the buffer.
+		const uint32 MaxSampleLoopsByFile = static_cast<uint32>((WaveDataEnd - SampleLoopDataStart) / sizeof(FRiffSampleLoopChunk));
+		const uint32 SafeNumSampleLoops = FMath::Min(SampleChunk->NumSampleLoops, MaxSampleLoopsByFile);
 
-		// use the RiffSampleChunk size to offset into the chunk data and get the list of SampleLoops
-		FRiffSampleLoopChunk* SampleLoopChunks = (FRiffSampleLoopChunk*)((uint8*)RiffChunk + sizeof(FRiffSampleChunk));
-		for (uint32 LoopIdx = 0; LoopIdx < SampleChunk->NumSampleLoops; ++LoopIdx)
+		if (SafeNumSampleLoops != SampleChunk->NumSampleLoops)
+		{
+			UE_LOGF(LogAudio, Warning, "FWaveModInfo::ReadWaveInfo: WAV smpl chunk NumSampleLoops (%u) exceeds available data; clamping to %u. File may be malformed.",
+				SampleChunk->NumSampleLoops, SafeNumSampleLoops);
+		}
+
+		WaveSampleLoops.Reset(SafeNumSampleLoops);
+
+		FRiffSampleLoopChunk* SampleLoopChunks = (FRiffSampleLoopChunk*)SampleLoopDataStart;
+		for (uint32 LoopIdx = 0; LoopIdx < SafeNumSampleLoops; ++LoopIdx)
 		{
 			FRiffSampleLoopChunk& SampleLoopChunk = SampleLoopChunks[LoopIdx];
 
