@@ -363,6 +363,18 @@ public:
 	/** Gets the action vector iterations as a mutable array view. */
 	UE_API TLearningArrayView<1, uint64> GetActionVectorIterationArrayView();
 
+	/** Successful gathers increment this counter. Consumers can reject stale observations. */
+	TLearningArrayView<1, const uint64> GetObservationVectorIterationArrayView() const
+	{
+		return ObservationVectorIteration;
+	}
+
+	/** Whether this interactor belongs to the supplied agent manager. */
+	bool IsUsingAgentManager(const ULearningAgentsManager* InManager) const
+	{
+		return Manager == InManager;
+	}
+
 private:
 
 	/** Observation Schema used by this interactor */
