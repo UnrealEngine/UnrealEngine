@@ -17,6 +17,7 @@
 #include "TestUtils/SolarisEmbeddedTestApi.h"
 #include "TestUtils/SolarisTestUtils.h"
 #include "TestUtils/UObjWrapper.h"
+#include "TestUtils/VerseErrorLogs.h"
 #include "TestUtils/VerseTestNativeImportAsStruct.h"
 #include "ULangUEUtils.h"
 #include "VerseContentScope.h"
@@ -3207,7 +3208,9 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_VAL_WAS_RETURNED_AND_EQUALS(WrappedResult, 42);
 
 			// After triggering an error in this ContentScope, we should not execute any more code if we use the same ContentScope
+			FVerseErrorLogs::Suppress();
 			ScopeAndErrorObjToKill->RuntimeErrorTest->TriggerRuntimeError(ActiveContext);
+			FVerseErrorLogs::Unsuppress();
 
 			WrappedResult = ScopeAndErrorObjToKill->RuntimeErrorTest->GetValue(ActiveContext);
 			SOL_TEST_TRUE(!WrappedResult.IsSet());
@@ -3255,19 +3258,25 @@ void FExecutionResultTestFixture::Define()
 
 			// Executing WITH an error after 0 ticks results in the value staying 42
 			ScopeAndErrorObjToKill->RuntimeErrorTest->SetValue(ActiveContext, 42);
+			FVerseErrorLogs::Suppress();
 			ScopeAndErrorObjToKill->RuntimeErrorTest->TestRuntimeErrorsWithCoroutines(ActiveContext, 50, /*ticks=*/0);
+			FVerseErrorLogs::Unsuppress();
 			ScopeAndErrorObjToKill->RuntimeErrorTest->GetValue(ActiveContext);
 			SOL_TEST_EQUAL(ScopeAndErrorObjToKill->RuntimeErrorTest->TestInteger.Get(), 42);
 			ScopeAndErrorObjToKill->Scope->ResetTerminationState();
 
 			// Executing WITH an error after just 5 ticks results in the value remaining unchanged (42)
+			FVerseErrorLogs::Suppress();
 			ScopeAndErrorObjToKill->RuntimeErrorTest->TestRuntimeErrorsWithCoroutines(ActiveContext, 50, /*ticks=*/5);
+			FVerseErrorLogs::Unsuppress();
 			SOL_TEST_TRUE(!ScopeAndErrorObjToKill->Scope->HasActiveTasks());
 			SOL_TEST_EQUAL(ScopeAndErrorObjToKill->RuntimeErrorTest->TestInteger.Get(), 42);
 			ScopeAndErrorObjToKill->Scope->ResetTerminationState();
 
 			// Executing WITH an error after 25 ticks STILL results in the value remaining unchanged (42), because failure at the top level is still failure
+			FVerseErrorLogs::Suppress();
 			ScopeAndErrorObjToKill->RuntimeErrorTest->TestRuntimeErrorsWithCoroutines(ActiveContext, 50, /*ticks=*/25);
+			FVerseErrorLogs::Unsuppress();
 			SOL_TEST_TRUE(!ScopeAndErrorObjToKill->Scope->HasActiveTasks());
 #if WITH_VERSE_VM
 			SOL_TEST_EQUAL(ScopeAndErrorObjToKill->RuntimeErrorTest->TestInteger.Get(), 42);
@@ -3278,7 +3287,9 @@ void FExecutionResultTestFixture::Define()
 			verse::FContentScopeGuard ScopedContext(ScopeAndErrorObjToKill->Scope);
 
 			// call into a verse function, that calls into a native function, that calls a verse function that trips a runtime error
+			FVerseErrorLogs::Suppress();
 			TIfNoRuntimeError<int64> WrappedResult = ScopeAndErrorObjToKill->RuntimeErrorTest->MixedStackRuntimeErrorTest_Verse(verse::FExecutionContext::GetActiveContext());
+			FVerseErrorLogs::Unsuppress();
 			SOL_TEST_TRUE(!WrappedResult.IsSet());
 		});
 	});
@@ -3418,7 +3429,9 @@ void FExecutionResultTestFixture::Define()
 	Describe("a defer block", [this] {
 		It("should not run in the event of a runtime error", [this] {
 			verse::int_ref* Ref = NewObject<verse::int_ref>(GetTransientPackage());
+			FVerseErrorLogs::Suppress();
 			FVerseTask Task = verse::RuntimeErrorWithDefer::Main(EXEC_CONTEXT, Ref);
+			FVerseErrorLogs::Unsuppress();
 			SOL_TEST_TRUE(!Task.Completed().IsSet());
 			SOL_TEST_EQUAL(Ref->Contents.Get(), 0);
 		});

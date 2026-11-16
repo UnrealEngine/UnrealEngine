@@ -5,6 +5,7 @@
 #include "TestHelpers.h"
 #include "ULangUEUtils.h"
 #include "VNITestHelper.h"
+#include "VerseContentScope.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -264,6 +265,13 @@ FORCENOINLINE void ResumeSum()
 		}
 	};
 #endif
+}
+
+FORCENOINLINE FVerseResult SuspendWithDeferTransact(TVerseCall<void> Call)
+{
+	FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+	Call.Defer(ExecContext, [] { AutoRTFM::Transact([] {}); });
+	return Call.Suspend(ExecContext);
 }
 
 FORCENOINLINE TNonNullPtr<verse::my_native_class> ModifyNativeClass(TNonNullPtr<verse::my_native_class> C)
@@ -996,6 +1004,59 @@ void FVerseVMVNITestFixture::Define()
 				FOpResult Result = TransactThenInvoke(Context, Function, VInt(N));
 				check(Result.IsReturn() && Result.Value.IsInt() && VInt::Eq(Context, Result.Value.AsInt(), VInt(Context, N + 4711)));
 			}
+		});
+
+		It("a runtime error in a task resumed from C++ should terminate its content scope after unwinding", [this]() {
+			FRunningContext Context = FRunningContextPromise{};
+
+			VFunction& DeferNativeFunction = FVNITestHelper::FindFunctionChecked(Context, "SuspendWithDeferTransact");
+			VFunction& SumNativeFunction   = FVNITestHelper::FindFunctionChecked(Context, "AsyncSum(:int,:int)");
+
+			FEmptyLocationOpEmitter Emitter(Context, 1, 0);
+			const FRegisterIndex    DeferTaskRegister = Emitter.AllocateRegister();
+			const FRegisterIndex    ErrTaskRegister   = Emitter.AllocateRegister();
+			const FRegisterIndex    ArrayRegister     = Emitter.AllocateRegister();
+			const FConstantIndex    DeferConstant     = Emitter.AllocateConstant(DeferNativeFunction);
+			const FConstantIndex    SumConstant       = Emitter.AllocateConstant(SumNativeFunction);
+			const FConstantIndex    ZeroConstant      = Emitter.AllocateConstant(VInt(0));
+
+			const FOpEmitter::FLabel DeferYieldLabel = Emitter.AllocateLabel();
+			const FOpEmitter::FLabel ErrYieldLabel   = Emitter.AllocateLabel();
+
+			// A task with a native defer that calls AutoRTFM::Transact.
+			Emitter.BeginTask(DeferTaskRegister, FValueOperand(), /*bAddToTaskGroup*/ true, DeferYieldLabel);
+			Emitter.Call(Emitter.AllocateRegister(), DeferConstant, TArray<FValueOperand>{}, TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{});
+			Emitter.EndTask(Emitter.NoRegister(), Emitter.NoRegister(), ZeroConstant, FValueOperand(), FValueOperand());
+			Emitter.BindLabel(DeferYieldLabel);
+
+			// A task that raises a runtime error when resumed.
+			Emitter.NewArray(ArrayRegister, TArray<FValueOperand>{ZeroConstant, ZeroConstant});
+			Emitter.BeginTask(ErrTaskRegister, FValueOperand(), /*bAddToTaskGroup*/ true, ErrYieldLabel);
+			Emitter.Call(Emitter.AllocateRegister(), SumConstant, TArray<FValueOperand>{ArrayRegister}, TArray<TWriteBarrier<VUniqueString>>{}, TArray<FValueOperand>{});
+			Emitter.Err();
+			Emitter.EndTask(Emitter.NoRegister(), Emitter.NoRegister(), ZeroConstant, FValueOperand(), FValueOperand());
+			Emitter.BindLabel(ErrYieldLabel);
+
+			Emitter.Return(ZeroConstant);
+
+			VFunction& Function = MakeFunction(Context, Emitter);
+
+			// Start both tasks in a new content scope, committing the native defer.
+			TSharedRef<verse::FContentScope> ContentScope = verse::MakeContentScope(GetTransientPackage());
+			{
+				verse::FContentScopeGuard ContentScopeGuard(ContentScope);
+
+				FOpResult Result = TransactThenInvoke(Context, Function, VInt(0));
+				check(Result.IsReturn());
+			}
+
+			// Resume the error task from outside of a transaction, so it terminates the content scope and runs the defer.
+			{
+				FScopedRuntimeErrorRecorder Recorder{ERuntimeDiagnostic::ErrRuntime_Internal};
+				AddExpectedError(TEXT("ErrRuntime_Internal"), EAutomationExpectedErrorFlags::Contains, 1);
+				verse::BasicVNI::ResumeSum();
+			}
+			check(ContentScope->WasTerminated());
 		});
 
 		It("`ModifyNativeClass()` should yield the expected value", [this]() {

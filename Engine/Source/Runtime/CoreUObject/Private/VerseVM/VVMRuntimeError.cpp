@@ -107,9 +107,24 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 	}
 	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, CallstackText);
 
+	auto Report = [Diagnostic, MessageText, RuntimeErrorText] {
+		// After the rollback, report the runtime error and terminate the active content scope.
+		if (verse::FContentScopeGuard::IsActive())
+		{
+			// TODO: (yiliang.siew) Eventually, this needs to _not_ be gated by whether a content scope is
+			// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
+			// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
+			// run during level load, thus failing things like cooks, or even opening the project.
+			FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
+			verse::FContentScopeGuard::GetActiveScope()->Terminate();
+		}
+	};
+
 	FRunningContext RunningContext(FRunningContextPromise{});
 	if (Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
 	{
+		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>(Report);
+
 		VFailureContext* Failure = NativeFrame->RootFailureContext();
 
 		// Abort all the transactions.
@@ -119,16 +134,9 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 		// Abort all the transactions owned by the VVM.
 		Failure->Fail<FTransaction::EAbortMode::AutoRTFMTransactionAlreadyAborted>(RunningContext);
 	}
-
-	// After the rollback, report the runtime error and terminate the active content scope.
-	if (verse::FContentScopeGuard::IsActive())
+	else
 	{
-		// TODO: (yiliang.siew) Eventually, this needs to _not_ be gated by whether a content scope is
-		// active. However, previously (`30.40`) we didn't broadcast this unless there was an execution scope active,
-		// and by doing that now, we'd end up generating runtime errors when `block`s in `creative_object` subtypes
-		// run during level load, thus failing things like cooks, or even opening the project.
-		FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Broadcast(Diagnostic, MessageText, RuntimeErrorText);
-		verse::FContentScopeGuard::GetActiveScope()->Terminate();
+		Report();
 	}
 }
 

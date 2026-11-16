@@ -53,6 +53,8 @@ BasicVNI<public> := module:
     # A native function to resume AsyncSum
     ResumeSum<public><native>():void
 
+    SuspendWithDeferTransact<public><native>()<suspends>:void
+
     # A native class
     my_native_class<public><native> := class<internal>:
         MyNativeVal<native>:int

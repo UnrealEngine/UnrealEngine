@@ -3,7 +3,6 @@
 #include "SolarisEmbeddedTestApi.h"
 #include "Async/TransactionallySafeMutex.h"
 #include "TestUtils/CoroUtils.h"
-#include "TestUtils/VerseErrorLogs.h"
 #include "TestUtils/WaitingTaskArray.h"
 #include "VerseTaskGroup.h"
 #include "VerseTestNativeImportAsStruct.h"
@@ -935,31 +934,15 @@ int64 NativeSingleParamTuple::Get(const verse::tuple<int64, int64>& Arg)
 
 void VerseRuntimeTests::RaiseRuntimeError()
 {
-	// We go into the open here to ensure that error log suppression works.
-	// Raising a runtime error will roll back heap changes, including the heap writes which cause error log suppression.
-	// It also allows `Unsuppress` to be executed, instead of throwing past it when the error occurs.
-	UE_AUTORTFM_OPEN
-	{
-		FVerseErrorLogs::Suppress();
-		RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, "Expected test runtime error encountered.");
-		FVerseErrorLogs::Unsuppress();
-	};
+	RAISE_VERSE_RUNTIME_ERROR(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, "Expected test runtime error encountered.");
 }
 
 int64 runtime_error_test_class::MixedStackRuntimeErrorTest_Native()
 {
 	TIfNoRuntimeError<int64> Result;
 
-	// We go into the open here to ensure that error log suppression works. (See `RaiseRuntimeError` above for details.)
-	UE_AUTORTFM_OPEN
-	{
-		FVerseErrorLogs::Suppress();
-
-		// From a native function, we call into Verse code and trigger a runtime error.
-		Result = TriggerRuntimeErrorFromVerse(FExecutionContext::GetActiveContext());
-
-		FVerseErrorLogs::Unsuppress();
-	};
+	// From a native function, we call into Verse code and trigger a runtime error.
+	Result = TriggerRuntimeErrorFromVerse(FExecutionContext::GetActiveContext());
 
 	return Result.IsSet() ? 40 : 30;
 }
