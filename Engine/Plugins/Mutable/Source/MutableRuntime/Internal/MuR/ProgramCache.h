@@ -100,6 +100,9 @@ namespace UE::Mutable::Private
 		[[nodiscard]] UE_API bool GetBoolIfSet(FCacheAddress Address, bool& bOutValue);
 		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& OutValue);
 
+		/** Read the object future without consuming the result, so that a later stage of the same op can still load it. */
+		[[nodiscard]] UE_API bool GetObjectFutureIfSet(FCacheAddress Address, UE::Tasks::TTask<TStrongObjectPtr<UObject>>& OutValue);
+
 		[[nodiscard]] UE_API bool LoadBool(FCacheAddress Address);
 		[[nodiscard]] UE_API float LoadScalar(FCacheAddress Address);
 		[[nodiscard]] UE_API int32 LoadInt(FCacheAddress Address);
@@ -118,7 +121,8 @@ namespace UE::Mutable::Private
 		[[nodiscard]] UE_API TManagedPtr<const FExtensionData> LoadExtensionData(FCacheAddress Address);	
 		[[nodiscard]] UE_API TManagedPtr<const FInstancedStruct> LoadInstancedStruct(FCacheAddress Address);
 		[[nodiscard]] UE_API TManagedPtr<const FPrimitiveExpr> LoadPrimitiveExpr(FCacheAddress Address);
-		[[nodiscard]] UE_API TStrongObjectPtr<UObject> LoadStrongObject(FCacheAddress Address);
+		/** Future of the loaded object. Always valid: a null object is GetNullObjectFuture(). */
+		[[nodiscard]] UE_API UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadObjectFuture(FCacheAddress Address);
 		[[nodiscard]] UE_API TSoftObjectPtr<UObject> LoadSoftObject(FCacheAddress Address);
 		[[nodiscard]] UE_API FExtendedImageDesc LoadImageDesc(FCacheAddress Address);
 		UE_API void LoadVoid(FCacheAddress Address);
@@ -141,7 +145,11 @@ namespace UE::Mutable::Private
 		UE_API void StoreInstance(FCacheAddress Address, const TManagedPtr<const FInstance>& Value);
 		UE_API void StoreExtensionData(FCacheAddress Address, const TManagedPtr<const FExtensionData>& Value);
 		UE_API void StorePrimitiveExpr(FCacheAddress Address, const TManagedPtr<const FPrimitiveExpr>& Value);
-		UE_API void StoreStrongObject(FCacheAddress Address, const TStrongObjectPtr<UObject>& Value);
+		/** Value must be valid. Store GetNullObjectFuture() for a null object. */
+		UE_API void StoreObjectFuture(FCacheAddress Address, const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Value);
+
+		/** Completed future without an object, shared by every null object: an unset or invalid soft object, or a missing branch. A failed load is a different, also completed, future. */
+		[[nodiscard]] UE_API static const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& GetNullObjectFuture();
 		UE_API void StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value);
 		UE_API void StoreImageDesc(FCacheAddress Address, const FExtendedImageDesc& Value);
 		UE_API void StoreVoid(FCacheAddress Address);

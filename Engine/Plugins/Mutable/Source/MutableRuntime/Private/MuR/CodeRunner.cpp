@@ -413,7 +413,7 @@ namespace UE::Mutable::Private
             case EDataType::LOD:				StoreLOD( cat, LoadLOD(rat) ); break;
 			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
 			case EDataType::PrimitiveExpr:	GetMemory().StorePrimitiveExpr( cat, GetMemory().LoadPrimitiveExpr(rat) ); break;
-			case EDataType::StrongObject:	StoreStrongObject( cat, LoadStrongObject(rat) ); break;
+			case EDataType::StrongObject:	StoreObjectFuture( cat, LoadObjectFuture(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -476,7 +476,7 @@ namespace UE::Mutable::Private
 				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
 				case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(Item, MakeManaged<FPrimitiveExpr>()); break;
 				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
-				case EDataType::StrongObject:		StoreStrongObject(Item, nullptr); break;
+				case EDataType::StrongObject:		StoreObjectFuture(Item, FProgramCache::GetNullObjectFuture()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -569,7 +569,7 @@ namespace UE::Mutable::Private
 			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
 			case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(ItemAddress, GetMemory().LoadPrimitiveExpr(ResultAddress)); break;
 			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
-			case EDataType::StrongObject:		StoreStrongObject(ItemAddress, LoadStrongObject(ResultAddress)); break;
+			case EDataType::StrongObject:		StoreObjectFuture(ItemAddress, LoadObjectFuture(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -3002,10 +3002,18 @@ namespace UE::Mutable::Private
 				break;
 
 			case 1:
-				{
-					// This has been moved to a task. It should have been intercepted in IssueOp.
-					check(false);
-				}
+			{
+				// The conversion reads the engine skeletal mesh. It is tasked in IssueOp once the mesh has loaded.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+
+				break;
+			}
+			case 2:
+			{
+				// This has been moved to a task. It should have been intercepted in IssueOp.
+				check(false);
+				break;
+			}
 
 			default:
 				check(false);
@@ -4455,10 +4463,20 @@ namespace UE::Mutable::Private
 				break;
 
 			case 1:
+			{
+				// The texture parameter is read from the engine material. It is tasked in IssueOp once the material has loaded.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.MaterialObject, Item));
+
+				break;
+			}
+
+			case 2:
+			{
 				// IssueOp only builds a load task when the material actually exposes the texture parameter,
 				// so reaching this means there is no image to produce.
 				StoreImage(Item, nullptr);
 				break;
+			}
 
 			default:
 				check(false);
@@ -5362,19 +5380,29 @@ namespace UE::Mutable::Private
         	switch (Item.Stage)
         	{
         	case 0:
+			{
         		AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
         		break;
-
+			}
         	case 1:
         	{
-        		// The real Mutable conversion is tasked. The Cast (aka passtrough wrapper) is not tasked, hence this check.
-        		check(Args.bAsPassthrough);
+        		if (Args.bAsPassthrough)
+        		{
+        			// The engine texture is handed over untouched, so its load is not waited for.
+        			// A null object has a completed future too, so the image is still a reference.
+        			UE::Tasks::TTask<TStrongObjectPtr<UTexture>> TextureFuture = LoadObjectFutureAs<UTexture>(FCacheAddress(Args.Object, Item));
 
-        		TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+        			TManagedRef<FImage> PassthroughImage = FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, TextureFuture, FImageDesc(), false);
+        			check(PassthroughImage->IsReference());
 
-        		
-        		UE::Tasks::TTask<TStrongObjectPtr<UTexture>> ExternalObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UTexture>>(TStrongObjectPtr<UTexture>(Cast<UTexture>(Object.Get())));
-        		StoreImage(Item, FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, ExternalObject, FImageDesc(), false));
+        			StoreImage(Item, PassthroughImage);
+        		}
+        		else
+        		{
+        			// The conversion reads the engine texture. It is tasked in IssueOp once the texture has loaded.
+        			AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item));
+        		}
+
         		break;
         	}
 
@@ -5616,31 +5644,13 @@ namespace UE::Mutable::Private
 
         	case 1:
         		{
-        			const EOpType ParameterNodeType = Program.GetOpType(Args.Parameter);
-        			const EDataType ParamDataType = GetOpDataType(ParameterNodeType);
+        			// Is Null is generated on the object of a parameter (HO_LOAD of SO_PARAMETER).
+        			check(GetOpDataType(Program.GetOpType(Args.Parameter)) == EDataType::StrongObject);
 
-        			bool bIsNull = false;
-        			switch (ParamDataType)
-        			{
-        			case EDataType::StrongObject:
-        				{
-        					TStrongObjectPtr<UObject> ParamObject = LoadStrongObject(FCacheAddress(Args.Parameter,Item));
-        					bIsNull = !ParamObject.IsValid();
-        					break;
-        				}
-        			case EDataType::Image:
-        				{
-        					TManagedPtr<const FImage> ParameterImage = LoadImage(FCacheAddress(Args.Parameter,Item));
-        					check(ParameterImage.IsValid());
-									
-        					bIsNull = !ParameterImage->PassthroughObject.IsValid() || !GetPassthroughObject(ParameterImage->PassthroughObject).IsValid();
-        					break;
-        				}
-        			default: 
-        				unimplemented();
-        			}
-        			
-        			StoreBool(Item, bIsNull);
+        			// An unset parameter is the shared null future. A set one is not null, so its load is not waited for, and a
+        			// load that fails still counts as set, whenever it fails.
+        			const UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(FCacheAddress(Args.Parameter, Item));
+        			StoreBool(Item, ObjectFuture == FProgramCache::GetNullObjectFuture());
         			break;
         		}
 
@@ -5931,7 +5941,12 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
-					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					if (const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get()))
 					{
@@ -6383,12 +6398,21 @@ namespace UE::Mutable::Private
 			switch (Item.Stage)
 			{
 			case 0:
+			{
 				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp(Args.Object, Item));
 				break;
-
+			}
 			case 1:
 			{
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+				// The image parameters are read from the engine material.
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item));
+
+				break;
+			}
+
+			case 2:
+			{
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item));
 				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
 
 				TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
@@ -6642,7 +6666,12 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
-					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
 					if (!EngineSkeletalMesh)
@@ -7275,7 +7304,14 @@ namespace UE::Mutable::Private
 			{
 				FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
 
-				StoreSoftObject(Item, GetSoftObject(Args.ObjectID));
+				// A constant compiled without an object (e.g. an empty Texture node) is a null object. The provider is skipped since it logs an error for the invalid id.
+				TSoftObjectPtr<UObject> SoftObject;
+				if (Args.ObjectID != PASSTHROUGH_ID_INVALID)
+				{
+					SoftObject = GetSoftObject(Args.ObjectID);
+				}
+
+				StoreSoftObject(Item, SoftObject);
 				break;
 			}
 
@@ -7289,9 +7325,33 @@ namespace UE::Mutable::Private
 					break;
 
 				case 1:
-					// The load itself is a task. It should have been intercepted in IssueOp.
-					check(false);
+				{
+					// Not waited for here: ops that only pass the object along move the future, and the ones that inspect
+					// the object wait for it. The pending load makes the run's end events include it.
+					UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = FProgramCache::GetNullObjectFuture();
+
+					const TSoftObjectPtr<UObject> SoftObject = LoadSoftObject(FCacheAddress(Args.SoftObject, Item));
+					if (!SoftObject.IsNull())
+					{
+						ObjectFuture = LoadObjectAsync(SoftObject);
+						check(ObjectFuture.IsValid());
+
+						if (!ObjectFuture.IsCompleted())
+						{
+							GetMemory().AddPendingLoad(ObjectFuture);
+						}
+					}
+
+					StoreObjectFuture(Item, ObjectFuture);
+
+					// Loaded Object references should be kept to avoid load assets multiple times 
+					// An Object load can take a lot of time to materialize as it needs to sync with 
+					// the GameThread. In general, the assets that we will be loading should be shells
+					// containing only metadata and a bulk to load the data from so it should not be a 
+					// problem to keep those around.
+					GetMemory().MarkAddressToKeep(Item);
 					break;
+				}
 
 				default:
 					unimplemented();
@@ -7310,10 +7370,8 @@ namespace UE::Mutable::Private
 
 				case 1:
 					{
-						TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
-
 						TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
-					Result->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(Cast<UClass>(Object.Get())));
+						Result->PassthroughObject = LoadObjectFutureAs<UClass>(FCacheAddress(Args.Object, Item));
 
 						StoreAnimClass(Item, Result);
 						break;
@@ -7446,7 +7504,13 @@ namespace UE::Mutable::Private
 
 				case 1:
 				{
-					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+					break;
+				}
+
+				case 2:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
 					if (!EngineSkeletalMesh)
@@ -7948,30 +8012,19 @@ namespace UE::Mutable::Private
 				// TODO: Remove, this is a hack to encapsulate the USkeletalMesh object as a passthrough FSkeletalMesh,
 				// which is the expected type. PassthroughObject should have type Object and could move through the system 
 				// untyped
-				//
-				// NOTE: Having the load dependency for the passthrough object future is not strictly needed, because the
-				// future is only read at the end of the update. Here we keep the dependency, e.i., this step will only run
-				// when the load is completed. This is done for simplicity and can be revisited once the bAsPassthrough hack
-				// is removed. In general waiting for the load task should not be a big issue as any passthrough expression
-				// won't have expensive work.
 				if (Args.bAsPassthrough)
 				{
-					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
-
+					// The engine skeletal mesh is handed over untouched, so its load is not waited for.
 					TManagedPtr<FSkeletalMesh> PassthroughMesh = MakeManaged<FSkeletalMesh>();
-
-					if (Object)
-					{
-						PassthroughMesh->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<USkeletalMesh>>(TStrongObjectPtr<USkeletalMesh>(CastChecked<USkeletalMesh>(Object.Get())));
-					}
+					PassthroughMesh->PassthroughObject = LoadObjectFutureAs<USkeletalMesh>(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					StoreSkeletalMesh(Item, PassthroughMesh);
 				}
 				else
 				{
-					// The non passtrough branch has been moved to a task. It should have been intercepted in IssueOp.
-        		check(false);
-        	}
+					// The conversion reads the engine skeletal mesh. It is tasked in IssueOp once the mesh has loaded.
+					AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.SkeletalMeshObject, Item));
+				}
 
 				break;
         	}
@@ -9584,11 +9637,19 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc_IM_TOMUTABLE);
 
 			FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
+
+			// A passthrough image only references the engine texture and is never generated, like its FImage it has no descriptor.
+			if (Args.bAsPassthrough)
+			{
+				StoreImageDesc(Item, FExtendedImageDesc());
+				break;
+			}
+
 			switch (Item.Stage)
 			{
 			case 0:
 			{
-				// The descriptor comes from the resolved engine texture, so the object has to be fully loaded.
+				// The descriptor of the converted image comes from the resolved engine texture, so the object has to be fully loaded.
 				FScheduledOp FullObjectOp(Args.Object, Item);
 				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
 
@@ -9598,7 +9659,14 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item.ExecutionOptions));
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.Object, Item.ExecutionOptions));
+
+				break;
+			}
+
+			case 2:
+			{
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item.ExecutionOptions));
 
 				StoreImageDesc(Item, GetExternalImageDesc(Cast<UTexture>(Object.Get())));
 				break;
@@ -10735,7 +10803,14 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.MaterialObject, Item.ExecutionOptions));
+				AddOpAfterObjectResolves(FScheduledOp(Item.At, Item, 2), FCacheAddress(Args.MaterialObject, Item.ExecutionOptions));
+
+				break;
+			}
+
+			case 2:
+			{
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.MaterialObject, Item.ExecutionOptions));
 				UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get());
 
 				// Get the texture parameter name

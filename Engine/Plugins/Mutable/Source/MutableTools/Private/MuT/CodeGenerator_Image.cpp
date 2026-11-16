@@ -2,6 +2,7 @@
 
 #include "ASTOpImageToMutable.h"
 #include "ASTOpObjectLoad.h"
+#include "ASTOpSoftObjectConstant.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
@@ -77,6 +78,8 @@
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageObject.h"
 #include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeImageToMutable.h"
 #include "MuT/NodeImageConvert.h"
 #include "MuT/NodeImagePlainColor.h"
 #include "MuT/NodeImageProject.h"
@@ -135,7 +138,7 @@ namespace UE::Mutable::Private
 		case Node::EType::ImageConditional: GenerateImage_Conditional(Options, Result, static_cast<const NodeImageConditional*>(Node)); break;
 		case Node::EType::ImageFormat: GenerateImage_Format(Options, Result, static_cast<const NodeImageFormat*>(Node)); break;
 		case Node::EType::ImageConform: GenerateImage_Conform(Options, Result, static_cast<const NodeImageConform*>(Node)); break;
-		case Node::EType::ImageObjectParameter: GenerateImage_Parameter(Options, Result, static_cast<const NodeImageObjectParameter*>(Node)); break;
+		case Node::EType::ImageToMutable: GenerateImage_ToMutable(Options, Result, static_cast<const NodeImageToMutable*>(Node)); break;
 		case Node::EType::ImageInvert: GenerateImage_Invert(Options, Result, static_cast<const NodeImageInvert*>(Node)); break;
 		case Node::EType::ImageVariation: GenerateImage_Variation(Options, Result, static_cast<const NodeImageVariation*>(Node)); break;
 		case Node::EType::ImageNormalComposite: GenerateImage_NormalComposite(Options, Result, static_cast<const NodeImageNormalComposite*>(Node)); break;
@@ -272,53 +275,73 @@ namespace UE::Mutable::Private
 			return nullptr;
 		}
 
-		// NodeImageObjectParameter is the only kind of image object so far.
-		check(Node->GetType()->Type == Node::EType::ImageObjectParameter);
-		const NodeImageObjectParameter* TypedNode = static_cast<const NodeImageObjectParameter*>(Node);
+		Ptr<ASTOp> SoftObjectOp;
 
-		Ptr<ASTOpParameter> op;
-
-		Ptr<ASTOpParameter>* Found = nullptr;
+		switch (Node->GetType()->Type)
 		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(TypedNode);
-			if (!Found)
-			{
-				op = new ASTOpParameter();
-				op->Type = EOpType::SO_PARAMETER;
+		case Node::EType::ImageObjectParameter:
+		{
+			const NodeImageObjectParameter* TypedNode = static_cast<const NodeImageObjectParameter*>(Node);
 
-				op->Parameter.Name = TypedNode->Name;
-				bool bParseOk = FGuid::Parse(TypedNode->UID, op->Parameter.UID);
-				check(bParseOk);
-				op->Parameter.Type = EParameterType::Texture;
-				op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
+			Ptr<ASTOpParameter> op;
 
-				FirstPass.ParameterNodes.GenericParametersCache.Add(TypedNode, op);
-			}
-			else
+			Ptr<ASTOpParameter>* Found = nullptr;
 			{
-				op = *Found;
+				UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
+				Found = FirstPass.ParameterNodes.GenericParametersCache.Find(TypedNode);
+				if (!Found)
+				{
+					op = new ASTOpParameter();
+					op->Type = EOpType::SO_PARAMETER;
+
+					op->Parameter.Name = TypedNode->Name;
+					bool bParseOk = FGuid::Parse(TypedNode->UID, op->Parameter.UID);
+					check(bParseOk);
+					op->Parameter.Type = EParameterType::Texture;
+					op->Parameter.DefaultValue.Set<FParamSoftObjectType>(FParamSoftObjectType());
+
+					FirstPass.ParameterNodes.GenericParametersCache.Add(TypedNode, op);
+				}
+				else
+				{
+					op = *Found;
+				}
 			}
+
+			SoftObjectOp = op;
+			break;
 		}
 
-		// The parameter yields a soft object, so it has to be loaded before it can be turned into an image.
+		case Node::EType::ImageObjectReference:
+		{
+			Ptr<ASTOpSoftObjectConstant> ConstantOp = new ASTOpSoftObjectConstant();
+			ConstantOp->ObjectId = static_cast<const NodeImageObjectReference*>(Node)->ObjectId;
+
+			SoftObjectOp = ConstantOp;
+			break;
+		}
+
+		default:
+			unimplemented();
+		}
+
+		// Both yield a soft object, so it has to be loaded before it can be used.
 		Ptr<ASTOpObjectLoad> LoadOp = new ASTOpObjectLoad();
-		LoadOp->SoftObject = op;
+		LoadOp->SoftObject = SoftObjectOp;
 
 		return LoadOp;
 	}
 
 
-	void CodeGenerator::GenerateImage_Parameter(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageObjectParameter* Node )
+	void CodeGenerator::GenerateImage_ToMutable(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImageToMutable* Node)
     {
-		// Reached when the parameter feeds the image graph directly, which means the engine texture is
-		// handed over untouched instead of having its pixel data read.
+		// Unlike NodeImageConvert, the engine texture is handed over untouched instead of having its pixel data read.
 		Ptr<ASTOpImageToMutable> ToMutableOp = new ASTOpImageToMutable();
-		ToMutableOp->Object = GenerateImageObject(Options, Node);
+		ToMutableOp->Object = GenerateImageObject(Options, Node->Object.get());
 		ToMutableOp->bAsPassthrough = true;
 
 		Result.op = ToMutableOp;
-		Result.Parameter = true;
+		Result.Parameter = Node->Object && Node->Object->GetType()->IsA(NodeImageObjectParameter::GetStaticType());
 		Result.CanNormalLAEncode = EYesNoQuery::No;
     }
 

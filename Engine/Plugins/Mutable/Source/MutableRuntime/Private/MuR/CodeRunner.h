@@ -622,10 +622,49 @@ namespace  UE::Mutable::Private
 			return GetMemory().LoadInstancedStruct(From);
 		}
 
-    	inline TStrongObjectPtr<UObject> LoadStrongObject(const FCacheAddress& From)
-	    {
-			return GetMemory().LoadStrongObject(From);
-		}
+    	inline UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadObjectFuture(const FCacheAddress& From)
+    	{
+    		return GetMemory().LoadObjectFuture(From);
+    	}
+
+    	/** Future of the object at From cast checked to T */
+    	template<typename T>
+    	UE::Tasks::TTask<TStrongObjectPtr<T>> LoadObjectFutureAs(const FCacheAddress& From)
+    	{
+    		UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(From);
+
+    		// Resolved objects, such as every null object, are cast now instead of in a task.
+    		if (ObjectFuture.IsCompleted())
+    		{
+    			UObject* Object = ObjectFuture.GetResult().Get();
+    			return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<T>>(Object ? TStrongObjectPtr<T>(CastChecked<T>(Object)) : TStrongObjectPtr<T>());
+    		}
+
+    		UE::Tasks::TTask<TStrongObjectPtr<T>> TypedFuture = CastCheckedLoadTask<T>(ObjectFuture);
+    		GetMemory().AddPendingLoad(TypedFuture);
+
+    		return TypedFuture;
+    	}
+
+    	/** Schedule Op once the object at ObjectAddress has loaded. The future is only peeked, so Op can still load it. */
+    	void AddOpAfterObjectResolves(const FScheduledOp& Op, const FCacheAddress& ObjectAddress)
+    	{
+    		UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture;
+    		const bool bSuccess = GetMemory().GetObjectFutureIfSet(ObjectAddress, ObjectFuture);
+    		check(bSuccess);
+
+    		const UE::Tasks::FTask ObjectResolved = ObjectFuture;
+    		AddOp(Op, MakeConstArrayView(&ObjectResolved, 1));
+    	}
+
+    	/** Object at From, which must have loaded: see AddOpAfterObjectResolves */
+    	TStrongObjectPtr<UObject> LoadResolvedObject(const FCacheAddress& From)
+    	{
+    		UE::Tasks::TTask<TStrongObjectPtr<UObject>> ObjectFuture = LoadObjectFuture(From);
+    		check(ObjectFuture.IsCompleted());
+
+    		return ObjectFuture.GetResult();
+    	}
 
     	inline TSoftObjectPtr<UObject> LoadSoftObject(const FCacheAddress& From)
 	    {
@@ -722,9 +761,9 @@ namespace  UE::Mutable::Private
 			GetMemory().StoreInstancedStruct(To, Resource.ToStrongRef());
 		}
     	
-		inline void StoreStrongObject(const FCacheAddress& To, const TStrongObjectPtr<UObject>& StrongObject)
+		inline void StoreObjectFuture(const FCacheAddress& To, const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& ObjectFuture)
 		{
-			GetMemory().StoreStrongObject(To, StrongObject);
+			GetMemory().StoreObjectFuture(To, ObjectFuture);
 		}
 
 		inline void StoreSoftObject(const FCacheAddress& To, const TSoftObjectPtr<UObject>& SoftObject)

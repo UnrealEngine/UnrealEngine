@@ -6,6 +6,7 @@
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectPin.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
@@ -74,7 +75,7 @@ void UCustomizableObjectNodeExternalPin::BackwardsCompatibleFixup(int32 Customiz
 				Pin->PinName = TEXT("Texture");
 				Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			else if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 			{
 				Pin->PinName = TEXT("PassThrough Texture");
 				Pin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
@@ -172,6 +173,15 @@ void UCustomizableObjectNodeExternalPin::BackwardsCompatibleFixup(int32 Customiz
 					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
 				}
 			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		// The pins are converted by UCustomizableObjectNode.
+		if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 		}
 	}
 }

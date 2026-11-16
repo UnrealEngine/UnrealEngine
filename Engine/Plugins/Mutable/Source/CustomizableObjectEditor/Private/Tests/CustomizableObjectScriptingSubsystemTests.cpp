@@ -1529,7 +1529,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* Image = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage"); });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage"); });
 			if (!TestNotNull(TEXT("Passthrough image input of the section"), Image))
 			{
 				return;
@@ -1554,7 +1554,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Undone = Scripting->GetNodeInfo(Object, Section.Name);
 			const FCustomizableObjectScriptingPinInfo* UndonePin = FindPin(Undone, ImageName, TEXT("Input"));
 			TestEqual(TEXT("PinMode undone"), GetSetting(UndonePin, TEXT("PinMode")), FString(TEXT("Default")));
-			TestEqual(TEXT("Pin type undone"), UndonePin ? UndonePin->PinType : FString(), FString(TEXT("passThroughImage")));
+			TestEqual(TEXT("Pin type undone"), UndonePin ? UndonePin->PinType : FString(), FString(TEXT("passThroughParameterImage")));
 
 			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Pin '") + ImagePath + TEXT("' has no settable property 'NoSuchSetting'"));
 			Scripting->SetPinProperties(Object, ImagePath, { { TEXT("NoSuchSetting"), TEXT("1") } });
@@ -1574,7 +1574,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* Image = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage"); });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage"); });
 			const FCustomizableObjectScriptingNodeInfo Texture = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTexture"),
 				{ { TEXT("Texture"), TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture") } }, FVector2D(-900, 0));
 			const FCustomizableObjectScriptingPinInfo* TextureOutput = Texture.Pins.FindByPredicate(
@@ -1645,7 +1645,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			TestEqual(TEXT("New parameter pin type"), Parameter->PinType, FString(TEXT("float")));
 			TestTrue(TEXT("Allowed types"), Parameter->AllowedPinTypes.Contains(FName(TEXT("float"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("color")))
-				&& Parameter->AllowedPinTypes.Contains(FName(TEXT("image"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("passThroughImage"))));
+				&& Parameter->AllowedPinTypes.Contains(FName(TEXT("image"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("passThroughParameterImage"))));
 			TestTrue(TEXT("No allowed subtypes"), Parameter->AllowedPinSubTypes.IsEmpty());
 			const FCustomizableObjectScriptingPinInfo* MaterialInput = FindPin(Modify, TEXT("Material"), TEXT("Input"));
 			TestTrue(TEXT("The material pin cannot change its type"), MaterialInput && MaterialInput->AllowedPinTypes.IsEmpty());
@@ -2099,7 +2099,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* HiddenImage = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage") && Pin.bIsHidden; });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage") && Pin.bIsHidden; });
 			if (!TestNotNull(TEXT("Hidden passthrough image input of the section"), HiddenImage))
 			{
 				return;

@@ -57,6 +57,10 @@
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
 #include "MuT/NodeMeshMakeMorph.h"
+#include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageObjectReference.h"
+#include "MuT/NodeMaterialObjectParameter.h"
+#include "MuT/NodeMaterialObjectReference.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
@@ -821,6 +825,30 @@ namespace UE::Mutable::Private
 			const NodeSkeletalMeshObjectParameter* ObjectParameter = static_cast<const NodeSkeletalMeshObjectParameter*>(ConditionNode);
 			Builder.Add(ObjectParameter->Name);
 			Builder.Add(ObjectParameter->UID);
+		}
+		else if (Type == NodeSkeletalMeshObjectReference::GetStaticType())
+		{
+			Builder.Add(static_cast<const NodeSkeletalMeshObjectReference*>(ConditionNode)->ObjectId);
+		}
+		else if (Type == NodeImageObjectParameter::GetStaticType())
+		{
+			const NodeImageObjectParameter* ObjectParameter = static_cast<const NodeImageObjectParameter*>(ConditionNode);
+			Builder.Add(ObjectParameter->Name);
+			Builder.Add(ObjectParameter->UID);
+		}
+		else if (Type == NodeImageObjectReference::GetStaticType())
+		{
+			Builder.Add(static_cast<const NodeImageObjectReference*>(ConditionNode)->ObjectId);
+		}
+		else if (Type == NodeMaterialObjectParameter::GetStaticType())
+		{
+			const NodeMaterialObjectParameter* ObjectParameter = static_cast<const NodeMaterialObjectParameter*>(ConditionNode);
+			Builder.Add(ObjectParameter->Name);
+			Builder.Add(ObjectParameter->UID);
+		}
+		else if (Type == NodeMaterialObjectReference::GetStaticType())
+		{
+			Builder.Add(static_cast<const NodeMaterialObjectReference*>(ConditionNode)->ObjectId);
 		}
 	}
 

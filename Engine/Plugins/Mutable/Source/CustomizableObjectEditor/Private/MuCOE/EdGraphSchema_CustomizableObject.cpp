@@ -24,6 +24,7 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
 #include "MuCOE/CustomizableObjectEditor.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
@@ -328,7 +329,6 @@ const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object("passThrou
 const FName UEdGraphSchema_CustomizableObject::PC_AnimClass("animClass");
 const FName UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough("passThroughAnimClass");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture("image");
-const FName UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough("passThroughImage");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture_Object("passThroughParameterImage");
 const FName UEdGraphSchema_CustomizableObject::PC_Projector("projector");
 const FName UEdGraphSchema_CustomizableObject::PC_GroupProjector("groupProjector");
@@ -353,7 +353,7 @@ const FName UEdGraphSchema_CustomizableObject::PSC_Material_Overlay("overlayMate
 
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
-	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_Material_Object, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive, PC_Bool };
+	PC_Texture_Object, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_Material_Object, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive, PC_Bool };
 
 
 // Node categories
@@ -895,7 +895,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	}
 	
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass, PC_Primitive  });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Object, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass, PC_Primitive  });
 		
 		// External Types
 		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
@@ -1118,7 +1118,6 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UTexture::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_Texture, Color);
-			PinCategoryColors.Add(PC_Texture_Passthrough, Color);	
 			PinCategoryColors.Add(PC_Texture_Object, Color);	
 		}
 
@@ -1811,11 +1810,8 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Texture");
 	}
-	else if (PinCategory == PC_Texture_Passthrough)
-	{
-		return TEXT("Passthrough Texture");
-	}
-	else if (PinCategory == PC_Texture_Object)
+	else if (PinCategory == PC_Texture_Object ||
+		PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED) // Only reached by fixups of old pins: keep their names unchanged.
 	{
 		return TEXT("Passthrough Texture");
 	}
@@ -1951,11 +1947,8 @@ FText UEdGraphSchema_CustomizableObject::GetPinFriendlyName(const FName& PinCate
 	{
 		return LOCTEXT("Passthrough_AnimClass_Pin_FriendlyName", "Anim Class");
 	}
-	else if (PinCategory == PC_Texture_Passthrough)
-	{
-		return LOCTEXT("Texture_Pin_FriendlyName", "Texture");
-	}
-	else if (PinCategory == PC_Texture_Object)
+	else if (PinCategory == PC_Texture_Object ||
+		PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED) // Only reached by fixups of old pins: keep their names unchanged.
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_FriendlyName", "Texture");
 	}
@@ -2020,11 +2013,8 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Image_Pin_Category", "Texture");
 	}
-	else if (PinCategory == PC_Texture_Passthrough)
-	{
-		return LOCTEXT("Passthrough_Texture_Pin_Category", "Texture Object");
-	}
-	else if (PinCategory == PC_Texture_Object)
+	else if (PinCategory == PC_Texture_Object ||
+		PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED) // Only reached by fixups of old pins: keep their names unchanged.
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_Category", "Texture Object");
 	}
@@ -2120,8 +2110,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(const FNa
 
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
-	return PinCategory == PC_Texture_Passthrough || 
-		PinCategory == PC_Texture_Object ||
+	return PinCategory == PC_Texture_Object ||
 		PinCategory == PC_SkeletalMesh_Passthrough ||
 		PinCategory == PC_SkeletalMesh_Object ||
 		PinCategory == PC_Material_Object ||

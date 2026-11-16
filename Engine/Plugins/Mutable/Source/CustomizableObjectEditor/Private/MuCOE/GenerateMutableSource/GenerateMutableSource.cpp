@@ -473,7 +473,7 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 		}
 	}
 
-	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough))
+	else if (const UCONodeSwitch* TypedNodePassThroughSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Texture_Object))
 	{
 		for (int32 SelectorIndex = 0; !Result && SelectorIndex < TypedNodePassThroughSwitch->SwitchPins.Num(); ++SelectorIndex)
 		{

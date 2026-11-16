@@ -53,6 +53,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshClipWithPrimitive;
 	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class NodeImageObject;
+	class NodeImageToMutable;
 	class NodeSkeletalMeshObjectConvert;
 	class NodeSkeletalMeshObjectSwitch;
 	class NodeSkeletalMeshObjectConditional;
@@ -669,7 +670,7 @@ namespace UE::Mutable::Private
 		void GenerateImage_Conditional(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConditional*);
 		void GenerateImage_Format(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageFormat*);
 		void GenerateImage_Conform(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageConform*);
-		void GenerateImage_Parameter(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageObjectParameter*);
+		void GenerateImage_ToMutable(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageToMutable*);
 		void GenerateImage_Invert(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageInvert*);
 		void GenerateImage_Variation(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageVariation*);
 		void GenerateImage_NormalComposite(const FImageGenerationOptions&, FImageGenerationResult&, const NodeImageNormalComposite*);

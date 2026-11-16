@@ -155,7 +155,7 @@ TArray<FName> UCONodeMaterialBreak::GetAllowedPinViewerCreationTypes() const
 {
 	return { 
 		UEdGraphSchema_CustomizableObject::PC_Texture, 
-		UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough, 
+		UEdGraphSchema_CustomizableObject::PC_Texture_Object, 
 		UEdGraphSchema_CustomizableObject::PC_Color, 
 		UEdGraphSchema_CustomizableObject::PC_Float 
 	};

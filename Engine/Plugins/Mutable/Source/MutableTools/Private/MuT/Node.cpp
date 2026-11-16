@@ -24,6 +24,7 @@
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageTable.h"
 #include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeImageObjectReference.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageConform.h"
 #include "MuT/NodeImageBinarise.h"
@@ -119,6 +120,7 @@
 #include "MuT/NodeMaterial.h"
 #include "MuT/NodeImageMaterialBreak.h"
 #include "MuT/NodeImageConvert.h"
+#include "MuT/NodeImageToMutable.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialTable.h"
@@ -293,9 +295,11 @@ namespace UE::Mutable::Private
 	FNodeType NodeImageFromMaterialParameter::StaticType = FNodeType(Node::EType::ImageFromMaterialParameter, NodeImage::GetStaticType());
 	FNodeType NodeImageExternal::StaticType = FNodeType(Node::EType::ImageExternal, NodeImage::GetStaticType());
 	FNodeType NodeImageConvert::StaticType = FNodeType(Node::EType::ImageConvert, NodeImage::GetStaticType());
+	FNodeType NodeImageToMutable::StaticType = FNodeType(Node::EType::ImageToMutable, NodeImage::GetStaticType());
 
-	FNodeType NodeImageObject::StaticType = FNodeType(Node::EType::ImageObject, NodeImage::GetStaticType()); // TODO GMT It should not inherit forom NodeImage but Node.
-	FNodeType NodeImageObjectParameter::StaticType = FNodeType(Node::EType::ImageObjectParameter, NodeImage::GetStaticType());
+	FNodeType NodeImageObject::StaticType = FNodeType(Node::EType::ImageObject, Node::GetStaticType());
+	FNodeType NodeImageObjectParameter::StaticType = FNodeType(Node::EType::ImageObjectParameter, NodeImageObject::GetStaticType());
+	FNodeType NodeImageObjectReference::StaticType = FNodeType(Node::EType::ImageObjectReference, NodeImageObject::GetStaticType());
 	
 	FNodeType NodeColor::StaticType = FNodeType(Node::EType::Color, Node::GetStaticType());
 	FNodeType NodeColorConstant::StaticType = FNodeType(Node::EType::ColorConstant, NodeColor::GetStaticType());

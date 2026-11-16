@@ -1005,7 +1005,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<bool> BoolCache;
 		TOpCacheData<int32> IntegerCache;
 		TOpCacheData<float> ScalarCache;
-		TOpCacheData<TStrongObjectPtr<UObject>> StrongObjectCache;
+		TOpCacheData<UE::Tasks::TTask<TStrongObjectPtr<UObject>>> StrongObjectCache;
 		TOpCacheData<TSoftObjectPtr<UObject>> SoftObjectCache;
 
 		TOpCacheData<TManagedPtr<const FInstance>> InstanceCache;
@@ -1390,9 +1390,17 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
-	void FProgramCache::StoreStrongObject(FCacheAddress Address, const TStrongObjectPtr<UObject>& Value)
+	const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& FProgramCache::GetNullObjectFuture()
+	{
+		// Never released, so it outlives anything that may still hold it at shutdown.
+		static const UE::Tasks::TTask<TStrongObjectPtr<UObject>>* NullObjectFuture = new UE::Tasks::TTask<TStrongObjectPtr<UObject>>(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>());
+		return *NullObjectFuture;
+	}
+
+	void FProgramCache::StoreObjectFuture(FCacheAddress Address, const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Value)
 	{
 		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+		check(Value.IsValid());
 
 		bool bSuccess = GetInternals()->StrongObjectCache.SetValue(Address, Value);
 		check(bSuccess);
@@ -1420,6 +1428,14 @@ namespace ProgramCacheInternals
 
 		OutValue = nullptr;
 		return GetInternals()->MaterialCache.GetValue(Address, OutValue, false);
+	}
+
+	bool FProgramCache::GetObjectFutureIfSet(FCacheAddress Address, UE::Tasks::TTask<TStrongObjectPtr<UObject>>& OutValue)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::StrongObject);
+
+		OutValue = GetNullObjectFuture(); // Address 0, no op, is a null object.
+		return GetInternals()->StrongObjectCache.GetValue(Address, OutValue, false);
 	}
 
 	bool FProgramCache::LoadBool(FCacheAddress Address)
@@ -1618,11 +1634,11 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
-	TStrongObjectPtr<UObject> FProgramCache::LoadStrongObject(FCacheAddress Address)
+	UE::Tasks::TTask<TStrongObjectPtr<UObject>> FProgramCache::LoadObjectFuture(FCacheAddress Address)
 	{
 		check(Address.Type ==  static_cast<uint16>(FScheduledOp::EType::Full));
 
-		TStrongObjectPtr<UObject> Value;
+		UE::Tasks::TTask<TStrongObjectPtr<UObject>> Value = GetNullObjectFuture(); // Address 0, no op, is a null object.
 		GetInternals()->StrongObjectCache.GetValue(Address, Value);
 
 		return Value;

@@ -324,6 +324,8 @@ struct FCustomizableObjectCustomVersion
 
 		MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin, // Skeletal Mesh Object Make node loses its Post Process Anim Blueprint pin. After SkeletalMeshNodesPostProcessAnimBlueprintPins: the Component nodes take its connection.
 
+		PassthroughTexturePinsAsObjects, // The passthrough texture pin category has been removed. Its pins, node pin types and macro variables are Texture Object.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

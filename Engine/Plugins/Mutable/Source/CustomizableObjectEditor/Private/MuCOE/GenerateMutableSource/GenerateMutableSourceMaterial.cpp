@@ -432,7 +432,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						}
 					}
 					
-					else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+					else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 					{
 						UTexture* PassthroughTexture = nullptr;
 						const bool bPassthroughParameterFound = Material->GetTextureParameterValue(ParameterInfo, PassthroughTexture);
@@ -855,7 +855,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				// Based on the type of param check if has already been set or not (multiple params with same name but of different types are OK)
 				TSet<UE::Mutable::Private::FParameterKey>* SetParameters = nullptr;
 				FText ParameterTypeName;
-				if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture || PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+				if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture || PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 				{
 					SetParameters = &SetImageParameters;
 					ParameterTypeName = LOCTEXT("MaterialModify_TextureParameterType", "Texture");
@@ -932,7 +932,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				ImageIndex++;
 			}
 
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;
 

@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CONodeSwitch.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
@@ -166,6 +167,15 @@ void UCONodeSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersi
 			{
 				ElementPin->bOrphanedPin = true;
 			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		// The pins are converted by UCustomizableObjectNode.
+		if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 		}
 	}
 }

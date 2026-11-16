@@ -52,7 +52,7 @@ bool UCustomizableObjectNodeMaterialRemapPinsByName::Equal(const UCustomizableOb
 	const UCONodeSkeletalMeshSectionPinDataParameter* PinDataNewPin = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(Node.GetPinData(NewPin));
 	if (PinDataOldPin && PinDataNewPin)
 	{
-		return PinDataOldPin->MaterialParameterId == PinDataNewPin->MaterialParameterId && (!OldPin.LinkedTo.Num() || OldPin.PinType == NewPin.PinType); // Pin type must match only if it was connected
+		return PinDataOldPin->MaterialParameterId == PinDataNewPin->MaterialParameterId && (!OldPin.LinkedTo.Num() || PinTypesMatch(OldPin.PinType, NewPin.PinType)); // Pin type must match only if it was connected
 	}
 	else
 	{
@@ -181,7 +181,7 @@ FName UCONodeSkeletalMeshSection::NodePinModeToImagePinMode(const ENodePinMode N
 	case ENodePinMode::Mutable:
 		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case ENodePinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+		return UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 	default:
 		unimplemented();
 		return {};
@@ -198,7 +198,7 @@ FName UCONodeSkeletalMeshSection::GetImagePinMode(const EPinMode PinMode) const
 	case EPinMode::Mutable:
 		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case EPinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+		return UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 	default:
 		unimplemented();
 		return {};
@@ -689,9 +689,9 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 						PinData.PinMode = EPinMode::Mutable;
 					}
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+				else if (LinkedPin->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED || LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 
 					if (PinData.PinMode == EPinMode::Default &&
 						TextureParametersMode == ENodePinMode::Mutable)
@@ -708,8 +708,8 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 			{
 				if (!IsImageMutableMode(*Pin))
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
-				}				
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+				}
 			}
 		}
 	}
@@ -1498,7 +1498,7 @@ void UCONodeSkeletalMeshSection::AllocateDefaultParameterPins(const EMaterialPar
 			}
 			else
 			{
-				PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+				PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 			}
 			break;
 
@@ -1573,7 +1573,7 @@ void UCONodeSkeletalMeshSection::PinConnectionListChanged(UEdGraphPin* Pin)
 				{
 					PinMode = EPinMode::Mutable;
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough || LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
+				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 				{
 					PinMode = EPinMode::Passthrough;
 				}
@@ -1602,8 +1602,9 @@ bool UCONodeSkeletalMeshSection::CanConnect(const UEdGraphPin* InInputPin, const
 
 	if (InInputPin && InOutputPin)
 	{
-		if ((InInputPin->PinType.PinCategory == Schema->PC_Texture && (InOutputPin->PinType.PinCategory == Schema->PC_Texture_Passthrough || InOutputPin->PinType.PinCategory == Schema->PC_Texture_Object)) ||
-			(InInputPin->PinType.PinCategory == Schema->PC_Texture_Passthrough && InOutputPin->PinType.PinCategory == Schema->PC_Texture))
+		// Texture pins switch between Mutable and passthrough mode on connection, so they accept both kinds of output.
+		if ((InInputPin->PinType.PinCategory == Schema->PC_Texture && InOutputPin->PinType.PinCategory == Schema->PC_Texture_Object) ||
+			(InInputPin->PinType.PinCategory == Schema->PC_Texture_Object && InOutputPin->PinType.PinCategory == Schema->PC_Texture))
 		{
 			return true;
 		}

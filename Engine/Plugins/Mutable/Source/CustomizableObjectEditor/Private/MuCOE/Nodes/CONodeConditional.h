@@ -27,6 +27,9 @@ public:
 	/** Get the output pin category. Override. */
 	virtual FName GetCategory() const;
 
+	// UCustomizableObjectNode interface
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+
 protected:
 	
 	// UCustomizableObjectNode interface

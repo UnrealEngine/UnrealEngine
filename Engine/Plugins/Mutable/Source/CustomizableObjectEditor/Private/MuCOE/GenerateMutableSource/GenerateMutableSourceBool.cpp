@@ -3,7 +3,7 @@
 #include "GenerateMutableSourceBool.h"
 
 #include "GenerateMutableSource.h"
-#include "GenerateMutableSourceImage.h"
+#include "GenerateMutableSourceImageObject.h"
 #include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterialObject.h"
 #include "GenerateMutableSourceSkeletalMeshObject.h"
@@ -19,6 +19,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
 #include "MuCOE/Nodes/CONodeBoolIsNull.h"
+#include "MuT/NodeImageObject.h"
 #include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeBool.h"
@@ -195,7 +196,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 		{
 			check(LinkedNodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object);
 			
-			if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GeneratedNode = GenerateMutableSourceImage(LinkedNodePin, GenerationContext, -1))
+			if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageObject> GeneratedNode = UE::Mutable::Private::GenerateMutableSourceImageObject(LinkedNodePin, GenerationContext))
 			{
 				check(GeneratedNode->GetType()->Type == UE::Mutable::Private::Node::EType::ImageObjectParameter);
 				Result->Parameter = GeneratedNode;
@@ -214,7 +215,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 		}
 		else
 		{
-			unimplemented();		// There is not a defined way of capturing the parameter from the connected node type.
+			// A reroute lets any node with a matching object pin reach here.
+			GenerationContext.Log(LOCTEXT("NodeBoolIsNull_NotAParameter", "Is Null only works on parameter nodes."), &Node, EMessageSeverity::Error);
 		}
 	}
 	

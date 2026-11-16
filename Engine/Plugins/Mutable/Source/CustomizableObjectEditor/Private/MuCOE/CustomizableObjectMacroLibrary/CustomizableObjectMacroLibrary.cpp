@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -25,6 +26,18 @@ void UCustomizableObjectMacroLibrary::PostLoad()
 		if (ensure(Macro))
 		{
 			Macro->ConditionalPostLoad();
+
+			// The passthrough texture pin category has been removed. The pins of the macro graph are converted by the graph fixup below.
+			if (CustomVersion < FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+			{
+				for (UCustomizableObjectMacroInputOutput* Variable : Macro->InputOutputs)
+				{
+					if (Variable && Variable->PinCategoryType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+					{
+						Variable->PinCategoryType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+					}
+				}
+			}
 		}
 	}
 

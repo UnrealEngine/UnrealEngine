@@ -198,3 +198,12 @@ struct FCustomizableObjectTextureVariation
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FString Tag;
 };
+
+
+namespace UE::Mutable::Private
+{
+	// Pin category of the removed passthrough texture pins, still stored in old assets.
+	// The PassthroughTexturePinsAsObjects fixup turns every pin and node property using it into UEdGraphSchema_CustomizableObject::PC_Texture_Object.
+	// Deprecated, do not use!
+	inline const FName PC_Texture_Passthrough_DEPRECATED(TEXT("passThroughImage"));
+}

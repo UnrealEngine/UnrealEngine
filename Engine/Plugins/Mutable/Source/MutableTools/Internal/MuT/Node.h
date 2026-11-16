@@ -82,9 +82,11 @@ namespace UE::Mutable::Private
 			ImageFromMaterialParameter,
 			ImageExternal,
 			ImageConvert,
+			ImageToMutable,
 
 			ImageObject,
 			ImageObjectParameter, 
+			ImageObjectReference,
 			
 			Bool,
 			BoolConstant,

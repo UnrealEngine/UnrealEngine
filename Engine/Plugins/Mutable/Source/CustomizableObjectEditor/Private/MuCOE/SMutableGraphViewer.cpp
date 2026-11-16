@@ -15,6 +15,7 @@
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeImageConvert.h"
+#include "MuT/NodeImageToMutable.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
@@ -95,6 +96,7 @@
 #include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
+#include "MuT/NodeImageObjectReference.h"
 #include "MuT/NodeScalarSkeletalMeshBreak.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassConstant.h"
@@ -180,9 +182,11 @@ static const char* MutableNodeNames[] =
 	"ImageFromMaterialParameter",
 	"ImageExternal",
 	"ImageConvert",
+	"ImageToMutable",
 
 	"ImageObject",
 	"ImageObjectParameter",
+	"ImageObjectReference",
 	
 	"Bool",
 	"BoolConstant",
@@ -1374,6 +1378,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		const UE::Mutable::Private::NodeImageConvert* NodeImageConvert = StaticCast<UE::Mutable::Private::NodeImageConvert*>(ParentNode);
 		AddChildFunc(NodeImageConvert->ImageParameter.get(), TEXT("IMAGE PARAM"));
 	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageToMutable::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeImageToMutable* NodeImageToMutable = StaticCast<UE::Mutable::Private::NodeImageToMutable*>(ParentNode);
+		AddChildFunc(NodeImageToMutable->Object.get(), TEXT("OBJECT"));
+	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeBoolConstant::GetStaticType())
 	{
@@ -1421,6 +1431,11 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		// Nothing to show
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageObjectReference::GetStaticType())
+	{
+		// Nothing to show
+	}
+
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshExternal::GetStaticType())
 	{
 		// Nothing to show 

@@ -153,7 +153,7 @@ UCustomizableObjectNodeRemapPins* UCONodeMaterialModify::CreateRemapPinsDefault(
 TArray<FName> UCONodeMaterialModify::GetAllowedPinViewerCreationTypes() const
 {
 	return { GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Texture,
-		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Texture_Passthrough,
+		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Texture_Object,
 		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Color,
 		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Float };
 }
@@ -573,7 +573,7 @@ UEdGraphPin* UCONodeMaterialModify::CreateParameterPinForIndex(int32 Index, cons
 	{
 		PinData = NewObject<UCONodeMaterialModifyTextureParamPinData>(this);
 	}
-	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object)
 	{
 		PinData = NewObject<UCONodeMaterialModifyPassthroughTextureParamPinData>(this);
 	}

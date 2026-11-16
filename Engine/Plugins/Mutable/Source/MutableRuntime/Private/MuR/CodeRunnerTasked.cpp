@@ -2232,46 +2232,6 @@ namespace UE::Mutable::Private
 		return true;
 	}
 
-	class FObjectLoadTask : public CodeRunner::FIssuedTask
-	{
-	public:
-		FObjectLoadTask(const FScheduledOp& InItem, const TSoftObjectPtr<UObject>& InSoftObject)
-			: FIssuedTask(InItem)
-			, SoftObject(InSoftObject)
-		{
-		}
-
-		// FIssuedTask interface
-		virtual bool Prepare(CodeRunner* Runner, bool& bOutFailed) override
-		{
-			bOutFailed = false;
-
-			ResultTask = Runner->LoadObjectAsync(SoftObject);
-			Event = ResultTask;
-
-			return false; // No DoWork needed.
-		}
-
-		virtual bool Complete(CodeRunner* Runner) override
-		{
-			check(ResultTask.IsCompleted());
-			Runner->StoreStrongObject(Op, ResultTask.GetResult());
-			
-			// Loaded Object references should be kept to avoid load assets multiple times 
-			// An Object load can take a lot of time to materialize as it needs to sync with 
-			// the GameThread. In general, the assets that we will be loading should be shells
-			// containing only metadata and a bulk to load the data from so it should not be a 
-			// problem to keep those around.
-			Runner->GetMemory().MarkAddressToKeep(Op);
-
-			return true;
-		}
-
-	private:
-		TSoftObjectPtr<UObject> SoftObject;
-		UE::Tasks::TTask<TStrongObjectPtr<UObject>> ResultTask;
-	};
-
 	/** This task is used to load an image from an already resolved engine texture, or an image reference (from its ID).
 	*/
 	class FImageExternalLoadTask : public CodeRunner::FIssuedTask
@@ -2577,16 +2537,6 @@ namespace UE::Mutable::Private
 		switch (type)
 		{
 
-		case EOpType::HO_LOAD:
-		{
-			if (Item.Stage == 1)
-			{
-				FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
-				Issued = MakeShared<FObjectLoadTask>(Item, LoadSoftObject(FCacheAddress(Args.SoftObject, Item)));
-			}
-
-			break;
-		}
 		case EOpType::ME_CONSTANT:
 		{
 			FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
@@ -2650,9 +2600,9 @@ namespace UE::Mutable::Private
 		case EOpType::IM_TOMUTABLE:
 		{
 			FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
-			if (Item.Stage == 1 && !Args.bAsPassthrough)
+			if (Item.Stage == 2 && !Args.bAsPassthrough)
 			{
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item));
 
 				const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
@@ -2667,9 +2617,9 @@ namespace UE::Mutable::Private
 		case EOpType::SK_TOMUTABLE:
 		{
 			FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
-			if (Item.Stage == 1 && !Args.bAsPassthrough)
+			if (Item.Stage == 2 && !Args.bAsPassthrough)
 			{
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 				
 				USkeletalMesh* SkeletalMeshObject = Cast<USkeletalMesh>(Object.Get());
 
@@ -2681,14 +2631,14 @@ namespace UE::Mutable::Private
 		}
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
-			if (Item.Stage != 1)
+			if (Item.Stage != 2)
 			{
 				break;
 			}
 
 			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
 
-			TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.MaterialObject, Item));
+			TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.MaterialObject, Item));
 			UMaterialInterface* Material = Cast<UMaterialInterface>(Object.Get());
 
 			// Get the parameter texture from the UMaterial
@@ -2739,11 +2689,11 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_SKELETALMESH_BREAK:
 		{
-			if (Item.Stage == 1)
+			if (Item.Stage == 2)
 			{
 				FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
 
-				TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 				CodeRunner::FExternalResourceId FullId;
 				FullId.MeshParameter = Cast<USkeletalMesh>(Object.Get());

@@ -12,7 +12,7 @@
 
 void UCustomizableObjectNodePassThroughTextureSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
-	PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
+	PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 }

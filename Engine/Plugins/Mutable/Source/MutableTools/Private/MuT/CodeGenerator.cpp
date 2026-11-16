@@ -270,12 +270,10 @@ namespace UE::Mutable::Private
 		else if (InNode->GetType()->IsA(NodeImageObjectParameter::GetStaticType()))
 		{
 			const NodeImageObjectParameter* ImageObjectParameter = static_cast<const NodeImageObjectParameter*>(InNode.get());
-			FImageGenerationResult ObjectResult;
 			FImageGenerationOptions ObjectOptions(-1, -1);
 			ObjectOptions.GenericOptions = Options;
-			GenerateImage(ObjectOptions, ObjectResult, ImageObjectParameter);
 
-			OutResult.Op = ObjectResult.op;
+			OutResult.Op = GenerateImageObject(ObjectOptions, ImageObjectParameter);
 		}
 
 		else if (InNode->GetType()->IsA(NodeMaterialObjectParameter::GetStaticType()))

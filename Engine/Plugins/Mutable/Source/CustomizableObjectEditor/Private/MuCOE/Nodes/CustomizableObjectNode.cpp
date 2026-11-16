@@ -9,6 +9,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectPin.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
@@ -359,6 +360,18 @@ void UCustomizableObjectNode::BackwardsCompatibleFixup(int32 CustomizableObjectC
 			}
 		}
 	}
+
+	// The passthrough texture pin category has been removed. Nodes that store a pin category also convert it in this version.
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+			}
+		}
+	}
 }
 
 
@@ -375,7 +388,6 @@ bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InInputPin, const U
 	bOutArePinsCompatible = InInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
 		InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
 		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
-		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object && InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
 		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 		
 	
