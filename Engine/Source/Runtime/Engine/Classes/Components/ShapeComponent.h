@@ -80,14 +80,22 @@ protected:
 		bool bSuccess = bUseArchetypeBodySetup;
 		if (bUseArchetypeBodySetup && ShapeBodySetup == nullptr)
 		{
-			ShapeBodySetup = CastChecked<ComponentType>(GetArchetype())->GetBodySetup();
+			ComponentType* Archetype = CastChecked<ComponentType>(GetArchetype());
+#if WITH_EDITORONLY_DATA
+			// GetBodySetup() creates the archetype's body setup, inside the archetype's package, when it has none. A loading thread can run
+			// this constructor while the game thread is saving that package, and creating an object in a package being saved is fatal, so
+			// only the game thread creates it here; a loading thread shares the body setup the archetype already has, or makes its own below.
+			ShapeBodySetup = IsInGameThread() ? Archetype->GetBodySetup() : GetValid(Archetype->ShapeBodySetup.Get());
+#else
+			ShapeBodySetup = Archetype->GetBodySetup();
+#endif
 			bSuccess = ShapeBodySetup != nullptr;
 		}
 
 		return bSuccess;
 	}
 
-	template <typename ShapeElemType> void AddShapeToGeomArray();
+	template <typename ShapeElemType> void AddShapeToGeomArray(UBodySetup& BodySetup);
 	template <typename ShapeElemType> void SetShapeToNewGeom(const FPhysicsShapeHandle& Shape);
 	template <typename ShapeElemType> void CreateShapeBodySetupIfNeeded();
 

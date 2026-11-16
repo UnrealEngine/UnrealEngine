@@ -226,9 +226,9 @@ void UShapeComponent::SetUseSystemDefaultObstacleAreaClass()
 	bUseSystemDefaultObstacleAreaClass = true;
 }
 
-template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKBoxElem>() { ShapeBodySetup->AggGeom.BoxElems.Add(FKBoxElem()); }
-template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKSphereElem>() { ShapeBodySetup->AggGeom.SphereElems.Add(FKSphereElem()); }
-template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKSphylElem>() { ShapeBodySetup->AggGeom.SphylElems.Add(FKSphylElem()); }
+template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKBoxElem>(UBodySetup& BodySetup) { BodySetup.AggGeom.BoxElems.Add(FKBoxElem()); }
+template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKSphereElem>(UBodySetup& BodySetup) { BodySetup.AggGeom.SphereElems.Add(FKSphereElem()); }
+template <> ENGINE_API void UShapeComponent::AddShapeToGeomArray<FKSphylElem>(UBodySetup& BodySetup) { BodySetup.AggGeom.SphylElems.Add(FKSphylElem()); }
 
 template <> ENGINE_API
 void UShapeComponent::SetShapeToNewGeom<FKBoxElem>(const FPhysicsShapeHandle& Shape)
@@ -253,24 +253,26 @@ void UShapeComponent::CreateShapeBodySetupIfNeeded()
 {
 	if (!IsValid(ShapeBodySetup))
 	{
-		ShapeBodySetup = NewObject<UBodySetup>(this, NAME_None, RF_Transient);
+		// Published only once complete: an instance constructed on a loading thread shares its archetype's body setup by reading ShapeBodySetup.
+		UBodySetup* NewBodySetup = NewObject<UBodySetup>(this, NAME_None, RF_Transient);
 		if (GUObjectArray.IsDisregardForGC(this))
 		{
-			ShapeBodySetup->AddToRoot();
+			NewBodySetup->AddToRoot();
 		}
 
 		// If this component is in GC cluster, make sure we add the body setup to it to
-		ShapeBodySetup->AddToCluster(this);
+		NewBodySetup->AddToCluster(this);
 		// if we got created outside of game thread, but got added to a cluster, 
 		// we no longer need the Async flag
-		if (ShapeBodySetup->HasAnyInternalFlags(EInternalObjectFlags::Async) && GUObjectClusters.GetObjectCluster(ShapeBodySetup))
+		if (NewBodySetup->HasAnyInternalFlags(EInternalObjectFlags::Async) && GUObjectClusters.GetObjectCluster(NewBodySetup))
 		{
-			ShapeBodySetup->ClearInternalFlags(EInternalObjectFlags::Async);
+			NewBodySetup->ClearInternalFlags(EInternalObjectFlags::Async);
 		}
 		
-		ShapeBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		AddShapeToGeomArray<ShapeElemType>();
-		ShapeBodySetup->bNeverNeedsCookedCollisionData = true;
+		NewBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+		AddShapeToGeomArray<ShapeElemType>(*NewBodySetup);
+		NewBodySetup->bNeverNeedsCookedCollisionData = true;
+		ShapeBodySetup = NewBodySetup;
 		bUseArchetypeBodySetup = false;	//We're making our own body setup, so don't use the archetype's.
 
 		//Update bodyinstance and shapes
