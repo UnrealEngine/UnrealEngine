@@ -554,6 +554,10 @@ void FRenderTargetPool::FreeUnusedResource(TRefCountPtr<IPooledRenderTarget>& In
 		ensure(Element->GetRefCount() >= 2);
 		In = nullptr;
 
+		// The pending handoff's reference would keep the element from being freed.
+		Element->PooledTexture.bPendingHandoff = false;
+		PendingHandoffTextures.RemoveSingleSwap(Element, EAllowShrinking::No);
+
 		if (Element->IsFree())
 		{
 			AllocationLevelInKB -= ComputeSizeInKB(*Element);
@@ -570,6 +574,8 @@ void FRenderTargetPool::FreeUnusedResource(TRefCountPtr<IPooledRenderTarget>& In
 void FRenderTargetPool::FreeUnusedResources()
 {
 	UE::TScopeLock Lock(Mutex);
+
+	PendingHandoffTextures.Empty();
 
 	for (uint32 i = 0, Num = (uint32)PooledRenderTargets.Num(); i < Num; ++i)
 	{
@@ -792,6 +798,7 @@ void FRenderTargetPool::DumpMemoryUsage(FOutputDevice& OutputDevice)
 void FRenderTargetPool::ReleaseRHI()
 {
 	UE::TScopeLock Lock(Mutex);
+	PendingHandoffTextures.Empty();
 	DeferredDeleteArray.Empty();
 	PooledRenderTargets.Empty();
 }

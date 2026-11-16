@@ -138,6 +138,9 @@ private:
 	TArray<TRefCountPtr<FRDGPooledBuffer>> AllocatedBuffers;
 	TArray<uint32> AllocatedBufferHashes;
 
+	/** Buffers early async compute work wanted that a graph released after its handoff. The next graph with a handoff hands them off. */
+	TArray<TRefCountPtr<FRDGPooledBuffer>> PendingHandoffBuffers;
+
 	uint32 FrameCounter = 0;
 
 	friend class FRDGBuilder;

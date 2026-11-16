@@ -645,6 +645,13 @@ FRDGBuilder::FRDGBuilder(FRHICommandListImmediate& InRHICmdList, FRDGEventName I
 		UE::TScopeLock BufferPoolLock(GRenderGraphResourcePool.Mutex);
 		UE::TScopeLock TexturePoolLock(GRenderTargetPool.Mutex);
 		UE::RenderCore::Private::SetEarlyAsyncComputeHandoffsEnabled(EarlyAsyncCompute.bEnabled);
+
+		// Graphs that don't track handoffs never hand off pending allocations.
+		if (!EarlyAsyncCompute.bEnabled)
+		{
+			GRenderGraphResourcePool.PendingHandoffBuffers.Empty();
+			GRenderTargetPool.PendingHandoffTextures.Empty();
+		}
 	}
 
 	const bool bParallelExecuteFlag = EnumHasAnyFlags(InFlags, ERDGBuilderFlags::ParallelExecute);
@@ -3015,6 +3022,110 @@ void FRDGBuilder::CreateEarlyAsyncComputeHandoffPasses()
 
 	// The fence may be culled after compilation, so it can't end an event scope.
 	Early.Handoff.Fence->Scope = nullptr;
+
+	RegisterPendingHandoffs();
+}
+
+bool& FRDGBuilder::GetPendingHandoff(FRDGPooledBuffer& PooledBuffer)
+{
+	return PooledBuffer.bPendingHandoff;
+}
+
+bool& FRDGBuilder::GetPendingHandoff(FPooledRenderTarget& PooledTexture)
+{
+	return PooledTexture.PooledTexture.bPendingHandoff;
+}
+
+FRDGPooledBuffer* FRDGBuilder::GetPendingHandoffAllocation(const FRDGBuffer* Buffer)
+{
+	FRDGPooledBuffer* PooledBuffer = Buffer->PooledBuffer;
+	return PooledBuffer && PooledBuffer->bPoolOwned ? PooledBuffer : nullptr;
+}
+
+FPooledRenderTarget* FRDGBuilder::GetPendingHandoffAllocation(const FRDGTexture* Texture)
+{
+	if (!Texture->RenderTarget || Texture->TransientTexture || IsEarlyAsyncComputeRenderTarget(Texture) || !Texture->RenderTarget->IsTracked())
+	{
+		return nullptr;
+	}
+
+	return static_cast<FPooledRenderTarget*>(Texture->RenderTarget);
+}
+
+template <typename PooledType>
+void FRDGBuilder::AddPendingHandoff(TArray<TRefCountPtr<PooledType>>& PendingHandoffs, PooledType* Allocation)
+{
+	bool& bPendingHandoff = GetPendingHandoff(*Allocation);
+
+	// An allocation used since an earlier add may still be on the list.
+	if (!bPendingHandoff)
+	{
+		bPendingHandoff = true;
+		PendingHandoffs.AddUnique(Allocation);
+	}
+}
+
+template <typename PooledType, typename AllocatorType>
+void FRDGBuilder::TakeFreePendingHandoffs(TArray<TRefCountPtr<PooledType>>& PendingHandoffs, TArray<TRefCountPtr<PooledType>, AllocatorType>& OutFree)
+{
+	constexpr uint32 PoolAndPendingRefCount = 2;
+
+	for (int32 Index = 0; Index < PendingHandoffs.Num();)
+	{
+		TRefCountPtr<PooledType>& Pending = PendingHandoffs[Index];
+		bool& bPendingHandoff = GetPendingHandoff(*Pending.GetReference());
+
+		// A graph registered it since, so its state may have changed.
+		if (!bPendingHandoff)
+		{
+			PendingHandoffs.RemoveAtSwap(Index, EAllowShrinking::No);
+		}
+		// Others stay pending until whoever holds them, such as the async deleter of the graph that released them, lets go.
+		else if (Pending->GetRefCount() == PoolAndPendingRefCount)
+		{
+			bPendingHandoff = false;
+			OutFree.Emplace(MoveTemp(Pending));
+			PendingHandoffs.RemoveAtSwap(Index, EAllowShrinking::No);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+}
+
+void FRDGBuilder::RegisterPendingHandoffs()
+{
+	// Immediate mode has no handoff pass to transition them at.
+	if (IsImmediateMode())
+	{
+		return;
+	}
+
+	TArray<TRefCountPtr<FRDGPooledBuffer>, FRDGArrayAllocator> PooledBuffers;
+	TArray<TRefCountPtr<FPooledRenderTarget>, FRDGArrayAllocator> PooledTextures;
+
+	{
+		UE::TScopeLock BufferPoolLock(GRenderGraphResourcePool.Mutex);
+		UE::TScopeLock TexturePoolLock(GRenderTargetPool.Mutex);
+		TakeFreePendingHandoffs(GRenderGraphResourcePool.PendingHandoffBuffers, PooledBuffers);
+		TakeFreePendingHandoffs(GRenderTargetPool.PendingHandoffTextures, PooledTextures);
+	}
+
+	// Referenced so they aren't culled and released at the prologue, where allocations of this graph could take them before the handoff.
+	for (const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer : PooledBuffers)
+	{
+		FRDGBuffer* Buffer = RegisterExternalBuffer(PooledBuffer);
+		++Buffer->ReferenceCount;
+		EarlyAsyncCompute.Handoff.PendingBuffers.Add(Buffer);
+	}
+
+	for (const TRefCountPtr<FPooledRenderTarget>& PooledTexture : PooledTextures)
+	{
+		FRDGTexture* Texture = RegisterExternalTexture(TRefCountPtr<IPooledRenderTarget>(PooledTexture.GetReference()));
+		++Texture->ReferenceCount;
+		EarlyAsyncCompute.Handoff.PendingTextures.Add(Texture);
+	}
 }
 
 bool FRDGBuilder::IsAsyncComputePass(const FRDGPass* Pass)
@@ -3683,7 +3794,9 @@ void FRDGBuilder::AddEarlyAsyncComputeDependencies()
 		|| Early.Handoff.bHasAllocations
 		|| Early.LastHoistedPass.IsValid()
 		|| Early.Handoff.ForkPoint != nullptr
-		|| Early.Handoff.bRegisteredHandedOffResource;
+		|| Early.Handoff.bRegisteredHandedOffResource
+		|| !Early.Handoff.PendingBuffers.IsEmpty()
+		|| !Early.Handoff.PendingTextures.IsEmpty();
 
 	if (!bNeedsHandoff)
 	{
@@ -3746,9 +3859,9 @@ void FRDGBuilder::FinishEarlyAsyncCompute()
 {
 	check(IsInRenderingThread());
 
-	const TConstArrayView<FEarlyAsyncCompute::FHandoff::FPoolStateUpdate> PoolStateUpdates = EarlyAsyncCompute.Handoff.PoolStateUpdates;
+	const FEarlyAsyncCompute::FHandoff& Handoff = EarlyAsyncCompute.Handoff;
 
-	if (PoolStateUpdates.IsEmpty())
+	if (Handoff.PoolStateUpdates.IsEmpty() && Handoff.ReleasedAfterHandoffBuffers.IsEmpty() && Handoff.ReleasedAfterHandoffTextures.IsEmpty())
 	{
 		return;
 	}
@@ -3757,9 +3870,19 @@ void FRDGBuilder::FinishEarlyAsyncCompute()
 	UE::TScopeLock BufferPoolLock(GRenderGraphResourcePool.Mutex);
 	UE::TScopeLock TexturePoolLock(GRenderTargetPool.Mutex);
 
-	for (const FEarlyAsyncCompute::FHandoff::FPoolStateUpdate& Update : PoolStateUpdates)
+	for (const FEarlyAsyncCompute::FHandoff::FPoolStateUpdate& Update : Handoff.PoolStateUpdates)
 	{
 		*Update.PoolState = Update.NewState;
+	}
+
+	for (FRDGPooledBuffer* PooledBuffer : Handoff.ReleasedAfterHandoffBuffers)
+	{
+		AddPendingHandoff(GRenderGraphResourcePool.PendingHandoffBuffers, PooledBuffer);
+	}
+
+	for (FPooledRenderTarget* PooledTexture : Handoff.ReleasedAfterHandoffTextures)
+	{
+		AddPendingHandoff(GRenderTargetPool.PendingHandoffTextures, PooledTexture);
 	}
 }
 
@@ -5386,6 +5509,47 @@ void FRDGBuilder::FinalizeResources()
 		}
 	};
 
+	// Only the last alias of an allocation reaches the end of the graph, so the early owner may be an earlier alias. An allocation still
+	// pending from an earlier graph stays wanted until a graph hands it off.
+	const auto IsAllocationWantedEarly = [&](const auto* Resource, const auto& Registry)
+	{
+		for (;;)
+		{
+			if (Resource->EarlyAsyncCompute.bAllocation || Resource->EarlyAsyncCompute.bPendingHandoff || IsAccessedByEarlyAsyncCompute(Resource))
+			{
+				return true;
+			}
+
+			if (!Resource->PreviousOwner.IsValid())
+			{
+				return false;
+			}
+
+			Resource = Registry[Resource->PreviousOwner];
+		}
+	};
+
+	// Early async compute work wants the allocation, but it isn't fenced after its last graphics use, so the next graph with a handoff that
+	// finds it free transitions it. An allocation registered unused keeps its state and keeps waiting. Resources left in external access
+	// mode qualify too: later graphs may use them outside of any handoff until they are released.
+	const auto AddIfReleasedAfterHandoff = [&](const auto* Resource, bool bHandedOff, const auto& Registry, auto& OutReleased)
+	{
+		const bool bReleasedAfterHandoff = bHandoffActive
+			&& !bHandedOff
+			&& !Resource->bSkipLastTransition
+			&& (Resource->FirstPass.IsValid() || Resource->EarlyAsyncCompute.bPendingHandoff)
+			&& Resource->EpilogueAccess == FRDGViewableResource::DefaultEpilogueAccess
+			&& IsAllocationWantedEarly(Resource, Registry);
+
+		if (bReleasedAfterHandoff)
+		{
+			if (auto* Allocation = GetPendingHandoffAllocation(Resource))
+			{
+				OutReleased.Add(Allocation);
+			}
+		}
+	};
+
 	{
 		SCOPED_NAMED_EVENT_TEXT("Textures", FColor::Magenta);
 		Textures.Enumerate([&](FRDGTextureRef Texture)
@@ -5406,6 +5570,8 @@ void FRDGBuilder::FinalizeResources()
 					bHandedOff = AddLastTextureTransition(Texture);
 				}
 			}
+
+			AddIfReleasedAfterHandoff(Texture, bHandedOff, Textures, EarlyAsyncCompute.Handoff.ReleasedAfterHandoffTextures);
 
 			if (bTrackPoolState && bAccessed && !Texture->bSkipLastTransition)
 			{
@@ -5465,6 +5631,8 @@ void FRDGBuilder::FinalizeResources()
 				bAccessed |= Buffer->bQueuedForUpload;
 			}
 
+			AddIfReleasedAfterHandoff(Buffer, bHandedOff, Buffers, EarlyAsyncCompute.Handoff.ReleasedAfterHandoffBuffers);
+
 			if (bTrackPoolState && bAccessed && !Buffer->bSkipLastTransition)
 			{
 				RecordPoolState(Buffer, bHandedOff);
@@ -5475,6 +5643,22 @@ void FRDGBuilder::FinalizeResources()
 				ActivePooledBuffers.Emplace(MoveTemp(Buffer->Allocation));
 			}
 		});
+	}
+
+	// Unused here, so the handoff transition is their only GPU work.
+	if (bHandoffActive)
+	{
+		for (FRDGBuffer* Buffer : EarlyAsyncCompute.Handoff.PendingBuffers)
+		{
+			AddUnusedBufferHandoffTransition(Buffer);
+			RecordPoolState(Buffer, true);
+		}
+
+		for (FRDGTexture* Texture : EarlyAsyncCompute.Handoff.PendingTextures)
+		{
+			AddUnusedTextureHandoffTransition(Texture);
+			RecordPoolState(Texture, true);
+		}
 	}
 
 	CreatePassBarriers();
@@ -5754,6 +5938,20 @@ void FRDGBuilder::AddUnusedBufferHandoffTransition(FRDGBufferRef Buffer)
 	StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
 
 	AddBufferTransition(Buffer, StateBefore, StateAfter);
+}
+
+void FRDGBuilder::AddUnusedTextureHandoffTransition(FRDGTextureRef Texture)
+{
+	FRDGSubresourceState* SubresourceStateBefore = AllocSubresource(FRDGSubresourceState(ERHIPipeline::Graphics, GetProloguePassHandle()));
+
+	FRDGSubresourceState* SubresourceStateAfter = AllocSubresource();
+	SetEarlyAsyncComputeHandoffState(Texture->GetRHI(), *SubresourceStateAfter);
+
+	FRDGTextureSubresourceState StateBefore;
+	InitTextureSubresources(StateBefore, Texture->Layout, SubresourceStateBefore);
+	InitTextureSubresources(ScratchTextureState, Texture->Layout, SubresourceStateAfter);
+	AddTextureTransition(Texture, StateBefore, ScratchTextureState);
+	ScratchTextureState.Reset();
 }
 
 void FRDGBuilder::AddCulledReservedCommitTransition(FRDGBufferRef Buffer)
@@ -6357,6 +6555,8 @@ void FRDGBuilder::SetPooledTextureRHI(FRDGTexture* Texture, FRDGPooledTexture* P
 	Texture->SetRHI(PooledTexture->GetRHI());
 	Texture->ViewCache = &PooledTexture->ViewCache;
 	Texture->EarlyAsyncCompute.PoolFlags = UE::RenderCore::Private::ReadEarlyAsyncComputePoolFlags(PooledTexture->EarlyAsyncCompute);
+	Texture->EarlyAsyncCompute.bPendingHandoff = PooledTexture->bPendingHandoff;
+	PooledTexture->bPendingHandoff = false;
 
 	FRDGTexture*& Owner = *PooledTextureOwnershipMap.FindOrAdd(PooledTexture, nullptr);
 
@@ -6405,6 +6605,8 @@ void FRDGBuilder::SetPooledBufferRHI(FRDGBuffer* Buffer, FRDGPooledBuffer* Poole
 	Buffer->PooledBuffer = PooledBuffer;
 	Buffer->ViewCache = &PooledBuffer->ViewCache;
 	Buffer->EarlyAsyncCompute.PoolFlags = UE::RenderCore::Private::ReadEarlyAsyncComputePoolFlags(PooledBuffer->EarlyAsyncCompute);
+	Buffer->EarlyAsyncCompute.bPendingHandoff = PooledBuffer->bPendingHandoff;
+	PooledBuffer->bPendingHandoff = false;
 
 	FRDGBuffer*& Owner = *PooledBufferOwnershipMap.FindOrAdd(PooledBuffer, nullptr);
 

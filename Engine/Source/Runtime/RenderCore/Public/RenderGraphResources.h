@@ -447,6 +447,9 @@ protected:
 		/** Whether the graph hands this resource off to early async compute work of later graphs. */
 		bool bHandoff = false;
 
+		/** Whether the pooled allocation was waiting for a later graph's handoff when it was assigned. */
+		bool bPendingHandoff = false;
+
 		/** The pooled resource's early async compute state when it was assigned. */
 		ERDGEarlyAsyncComputePoolFlags PoolFlags = ERDGEarlyAsyncComputePoolFlags::None;
 	};
@@ -610,6 +613,10 @@ public:
 private:
 	TRefCountPtr<FRHITexture> Texture;
 	FRDGEarlyAsyncComputePoolState EarlyAsyncCompute;
+
+	/** Whether the allocation is on the pool's pending handoffs and no graph has used it since. Guarded by the pool lock. */
+	bool bPendingHandoff = false;
+
 	FRHITextureViewCache ViewCache;
 	TOptional<FRHITransientAllocationFences> Fences;
 
@@ -1309,6 +1316,13 @@ public:
 private:
 	TRefCountPtr<FRHIBuffer> Buffer;
 	FRDGEarlyAsyncComputePoolState EarlyAsyncCompute;
+
+	/** Whether the allocation is on the pool's pending handoffs and no graph has used it since. Guarded by the pool lock. */
+	bool bPendingHandoff = false;
+
+	/** Whether the buffer pool owns the allocation, so its reference counts toward knowing when nothing else holds it. */
+	bool bPoolOwned = false;
+
 	FRHIShaderResourceView* CachedSRV = nullptr;
 	FRHIBufferViewCache ViewCache;
 

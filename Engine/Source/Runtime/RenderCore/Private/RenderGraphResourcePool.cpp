@@ -229,6 +229,7 @@ FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, 
 	FRDGPooledBuffer* PooledBuffer = new FRDGPooledBuffer(RHICmdList, MoveTemp(BufferRHI), Desc, Desc.NumElements, InDebugName);
 
 	PooledBuffer->EarlyAsyncCompute = UE::RenderCore::Private::MakeEarlyAsyncComputePoolState(PoolFlags);
+	PooledBuffer->bPoolOwned = true;
 
 	AllocatedBuffers.Add(PooledBuffer);
 	AllocatedBufferHashes.Add(DescHash);
@@ -243,6 +244,7 @@ FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, 
 
 void FRDGBufferPool::ReleaseRHI()
 {
+	PendingHandoffBuffers.Empty();
 	AllocatedBuffers.Empty();
 	AllocatedBufferHashes.Empty();
 }

@@ -217,6 +217,9 @@ private:
 	TArray< TRefCountPtr<FPooledRenderTarget> > PooledRenderTargets;
 	TArray< TRefCountPtr<FPooledRenderTarget> > DeferredDeleteArray;
 
+	/** Textures early async compute work wanted that a graph released after its handoff. The next graph with a handoff hands them off. */
+	TArray< TRefCountPtr<FPooledRenderTarget> > PendingHandoffTextures;
+
 	// redundant, can always be computed with GetStats(), to debug "out of memory" situations and used for r.RenderTargetPoolMin
 	uint32 AllocationLevelInKB = 0;
 

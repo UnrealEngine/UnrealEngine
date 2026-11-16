@@ -1276,6 +1276,14 @@ private:
 			/** Changed states of pooled resources, applied on the rendering thread once the graph has executed. */
 			TArray<FPoolStateUpdate, FRDGArrayAllocator> PoolStateUpdates;
 
+			/** Allocations early async compute work wants that this graph releases after the handoff, added to the pools' pending handoffs after execution. */
+			TArray<FRDGPooledBuffer*, FRDGArrayAllocator> ReleasedAfterHandoffBuffers;
+			TArray<FPooledRenderTarget*, FRDGArrayAllocator> ReleasedAfterHandoffTextures;
+
+			/** Pending handoffs of earlier graphs, registered unused so this graph's handoff transitions them. */
+			TArray<FRDGBuffer*, FRDGArrayAllocator> PendingBuffers;
+			TArray<FRDGTexture*, FRDGArrayAllocator> PendingTextures;
+
 			/** Tracked access of handed-off resources, set on the async compute pipe at the fence, where early passes of later graphs are ordered. */
 			TArray<FRHITrackedAccessInfo, FRDGArrayAllocator> ResourceAccesses;
 			FRDGPass* ForkPoint = nullptr;
@@ -1313,6 +1321,21 @@ private:
 	void FinishEarlyAsyncCompute();
 	void SetEarlyAsyncComputeHandoffState(FRHIViewableResource* ResourceRHI, FRDGSubresourceState& State);
 	void AddUnusedBufferHandoffTransition(FRDGBufferRef Buffer);
+	void AddUnusedTextureHandoffTransition(FRDGTextureRef Texture);
+	void RegisterPendingHandoffs();
+	static bool& GetPendingHandoff(FRDGPooledBuffer& PooledBuffer);
+	static bool& GetPendingHandoff(FPooledRenderTarget& PooledTexture);
+
+	/** Returns the allocation if its pool owns it and early async compute passes can access it, otherwise null. */
+	static FRDGPooledBuffer* GetPendingHandoffAllocation(const FRDGBuffer* Buffer);
+	static FPooledRenderTarget* GetPendingHandoffAllocation(const FRDGTexture* Texture);
+
+	template <typename PooledType>
+	static void AddPendingHandoff(TArray<TRefCountPtr<PooledType>>& PendingHandoffs, PooledType* Allocation);
+
+	/** Moves out the pending handoffs only the pool and the pending list reference. */
+	template <typename PooledType, typename AllocatorType>
+	static void TakeFreePendingHandoffs(TArray<TRefCountPtr<PooledType>>& PendingHandoffs, TArray<TRefCountPtr<PooledType>, AllocatorType>& OutFree);
 
 	/** Render targets can carry compression and layouts that async compute can't access, so early passes don't run on them. */
 	static bool IsEarlyAsyncComputeRenderTarget(const FRDGTexture* Texture)
