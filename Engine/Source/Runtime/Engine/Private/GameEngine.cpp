@@ -1536,8 +1536,7 @@ bool UGameEngine::NetworkRemapPath(UNetConnection* Connection, FString& Str, boo
 
 	// If the prefixed path matches the world package name or the name of a streaming level,
 	// return the prefixed name.
-	FString PackageNameOnly = Str;
-	FPackageName::TryConvertFilenameToLongPackageName(PackageNameOnly, PackageNameOnly);
+	const FString PackageNameOnly = FPackageName::ObjectPathToPackageName(Str);
 
 	const FString PrefixedFullName = UWorld::ConvertToPIEPackageName(Str, Context.PIEInstance);
 	const FString PrefixedPackageName = UWorld::ConvertToPIEPackageName(PackageNameOnly, Context.PIEInstance);
