@@ -1330,10 +1330,12 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				// TODO: Cleanup the pin/node interface if we can
 				// Need to set this up earlier so we actually can gate properly
 				const FRelativePinBoneData& PinBone = PinBoneData[PinIdx];
+				// Use same source/target scale for nodes
+				const double SourcePinScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
 				// Pull source/attach scale factor
-				NodeFrameData[NodeIdx].BaseAttachScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
+				NodeFrameData[NodeIdx].BaseAttachScale = SourcePinScale;
 				// Blend in the (IKR-stripped) source pin scale; exactly 1.0 at alpha 0
-				NodeFrameData[NodeIdx].SourceBoneScale = FMath::Lerp(1.0, SourcePinScales[PinIdx], Settings.ApplySourcePinScaleInSolve);
+				NodeFrameData[NodeIdx].SourceBoneScale = FMath::Lerp(1.0, SourcePinScale, Settings.ApplySourcePinScaleInSolve);
 				// Set reverse mapping for frame
 				PinNodeFrameIndex[PinIdx] = NodeIdx;
 			}
