@@ -636,33 +636,12 @@ void SSplitter::UpdateHandleHoverPollRegistration()
 */
 FCursorReply SSplitter::OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
 {
-	if (bIsResizing)
-	{
-		return Orientation == Orient_Horizontal
-			? FCursorReply::Cursor( EMouseCursor::ResizeLeftRight )
-			: FCursorReply::Cursor( EMouseCursor::ResizeUpDown );
-	}
-
 	const FVector2D LocalMousePosition = MyGeometry.AbsoluteToLocal( CursorEvent.GetScreenSpacePosition() );
-
-	TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(MyGeometry);
-
-	// Hit test which handle we are hovering over.		
-	const int32 CurrentHoveredHandleIndex = (Orientation == Orient_Horizontal)
-		? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren )
-		: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren );
-
-	if (CurrentHoveredHandleIndex != INDEX_NONE &&
-		Children[CurrentHoveredHandleIndex].CanBeResized())
+	if (bIsResizing || ComputeHoveredHandleIndex( MyGeometry, LocalMousePosition ) != INDEX_NONE)
 	{
-		return Orientation == Orient_Horizontal
-			? FCursorReply::Cursor( EMouseCursor::ResizeLeftRight )
-			: FCursorReply::Cursor( EMouseCursor::ResizeUpDown );
+		return FCursorReply::Cursor( Orientation == Orient_Horizontal ? EMouseCursor::ResizeLeftRight : EMouseCursor::ResizeUpDown );
 	}
-	else
-	{
-		return FCursorReply::Unhandled();
-	}
+	return FCursorReply::Unhandled();
 }
 
 /**
