@@ -24,7 +24,7 @@ void FPoleVectorChainCache::BuildChainCaches(
 	{
 		return;
 	}
-
+	
 	// Resolve pole bodies once (bone index + base radius from the body volume)
 	TArray<FPoleBodyCache> ResolvedPoleBodies;
 	for (int32 SettingsIdx = 0; SettingsIdx < PoleSettings.Num(); ++SettingsIdx)
@@ -100,6 +100,8 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 	const FRetargetSkeleton& TargetSkeleton,
 	const TArray<int32>& IntersectBodySkelIdx,
 	const FRelativeNodeVolumesContainer& IntersectVolumes,
+	double FadeStartAngleDeg,
+	double FadeEndAngleDeg,
 	TArray<FTransform>& InOutTargetGlobalPose,
 	TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const
 {
@@ -149,7 +151,26 @@ void FPoleVectorChainCache::ApplyIntersectRotation(
 		const FVector DesiredNorm = DesiredLoc.GetSafeNormal();
 		const double Angle = FMath::Atan2(FVector::DotProduct(DesiredNorm, RotDir), FVector::DotProduct(DesiredNorm, PoleNorm));
 
-		TotalAngle += Angle;
+		// Fade out as the required angle grows: large angles are both a visually jarring whole-chain
+		// twist and sit close to atan2's branch cut, where per-frame noise in the intersection direction
+		// can flip the computed angle's sign -- exactly where the rotation is already largest.
+		// FadeStart/FadeEnd are independently user-editable (no cross-property min/max), so a reversed
+		// pair (End <= Start) must degrade to a safe hard cutoff at Start rather than flip the ratio's
+		// sign -- otherwise End<Start can leave the fade fully inactive for every angle (e.g. Start=180
+		// makes (AbsAngleDeg-Start) <= 0 always, so the fade would never engage at all).
+		const double AbsAngleDeg = FMath::Abs(FMath::RadiansToDegrees(Angle));
+		const double EffectiveFadeEndAngleDeg = FMath::Max(FadeEndAngleDeg, FadeStartAngleDeg);
+		const double FadeRange = FMath::Max(EffectiveFadeEndAngleDeg - FadeStartAngleDeg, UE_DOUBLE_SMALL_NUMBER);
+		const double AngleFadeAlpha = 1.0 - FMath::Clamp((AbsAngleDeg - FadeStartAngleDeg) / FadeRange, 0.0, 1.0);
+		if (FMath::IsNearlyZero(AngleFadeAlpha))
+		{
+			continue;
+		}
+
+		// TotalWeight must stay unfaded: it only governs each body's relative influence when averaging
+		// directions across multiple contributing bodies. If fade scaled both numerator and denominator,
+		// a single contributing body's fade would cancel out of TotalAngle/TotalWeight entirely.
+		TotalAngle += Angle * AngleFadeAlpha;
 		TotalWeight += 1.0;
 	}
 

@@ -644,7 +644,7 @@ void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Proc
 	for (const UE::PoleVectorIntersect::FPoleVectorChainCache& ChainCache : PoleVectorChainCaches)
 	{
 		const double BlendAlpha = Settings.OpBlendAlpha * UE::RelativeIK::GetEditorBlendScale() * Settings.PoleVectorBlend;
-		ChainCache.ApplyIntersectRotation(BlendAlpha, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
+		ChainCache.ApplyIntersectRotation(BlendAlpha, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, Settings.PoleVectorFadeStartAngle, Settings.PoleVectorFadeEndAngle, OutTargetGlobalPose, DebugPoleTfms);
 	}
 
 #if WITH_EDITOR

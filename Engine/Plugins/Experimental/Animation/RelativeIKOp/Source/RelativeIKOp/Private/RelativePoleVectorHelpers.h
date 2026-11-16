@@ -61,6 +61,9 @@ struct FPoleVectorChainCache
 
 	// Rotate the chain about its root->end axis to push pole bodies out of the intersect volumes.
 	// IntersectBodySkelIdx and IntersectVolumes are indexed by intersect body.
+	// FadeStartAngleDeg/FadeEndAngleDeg fade out a pole body's contribution to the rotation as its
+	// required angle grows -- large angles both look visually jarring and sit close to the atan2
+	// branch cut, where noise in the intersection direction can make the angle jump.
 	// OutDebugPoleTfms: (radius, sphere transform) per pole body; pass nullptr to skip debug collection
 	void ApplyIntersectRotation(
 		double BlendAlpha,
@@ -68,6 +71,8 @@ struct FPoleVectorChainCache
 		const FRetargetSkeleton& TargetSkeleton,
 		const TArray<int32>& IntersectBodySkelIdx,
 		const FRelativeNodeVolumesContainer& IntersectVolumes,
+		double FadeStartAngleDeg,
+		double FadeEndAngleDeg,
 		TArray<FTransform>& InOutTargetGlobalPose,
 		TArray<TTuple<float,FTransform>>* OutDebugPoleTfms) const;
 

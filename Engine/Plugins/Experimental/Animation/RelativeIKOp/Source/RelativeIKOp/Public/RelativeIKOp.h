@@ -317,6 +317,18 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Settings for pole-vector de-intersect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ReinitializeOnEdit,TitleProperty="BodyName"))
 	TArray<FIKRelativePoleVectorSettings> PoleVectorSettings;
+
+	// Required rotation angle (degrees) at/below which pole-vector push-out is applied at full strength.
+	// Large angles mean the escape direction is nearly opposite the limb's current pole direction, which
+	// both makes the resulting rotation visually large and sits close to the atan2 branch cut, where small
+	// per-frame changes in intersection direction can make the computed angle jump/noise.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="180.0"))
+	float PoleVectorFadeStartAngle = 90.0f;
+
+	// Required rotation angle (degrees) at/above which pole-vector push-out is fully faded out (0 contribution).
+	// Keep below 180 so the fade reaches zero before the unstable angle wraparound point.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vectors", meta=(ClampMin="0.0", ClampMax="180.0"))
+	float PoleVectorFadeEndAngle = 165.0f;
 	
 	// TODO: Should all of this be editoronly?
 	// Draw source and target body pair relationships for current animation
