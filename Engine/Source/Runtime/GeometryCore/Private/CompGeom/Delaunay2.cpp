@@ -408,16 +408,16 @@ struct FDelaunay2Connectivity
 		TArray<FWalk> ToWalkOuter;
 		TArray<FWalk> ToWalkInner;
 
-		auto WalkOuter = [&ToWalkOuter, &ToWalkInner, &HoleEdges, &BoundaryEdges](const FIndex2i& Edge)
+		auto WalkOuter = [&ToWalkOuter, &ToWalkInner, &HoleSet, &BoundarySet](const FIndex2i& Edge)
 		{
 			FIndex2i Unoriented = Edge;
 			Unoriented.Sort();
-			if (HoleEdges.Contains(Unoriented))
+			if (HoleSet.Contains(Unoriented))
 			{
 				return;
 			}
 			FIndex2i ReverseEdge(Edge.B, Edge.A);
-			if (BoundaryEdges.Contains(Unoriented))
+			if (BoundarySet.Contains(Unoriented))
 			{
 				ToWalkInner.Add({ ReverseEdge });
 			}
@@ -427,11 +427,11 @@ struct FDelaunay2Connectivity
 			}
 		};
 
-		auto WalkInner = [&ToWalkInner, &HoleEdges](const FIndex2i& Edge)
+		auto WalkInner = [&ToWalkInner, &HoleSet](const FIndex2i& Edge)
 		{
 			FIndex2i Unoriented = Edge;
 			Unoriented.Sort();
-			if (HoleEdges.Contains(Unoriented))
+			if (HoleSet.Contains(Unoriented))
 			{
 				return;
 			}
