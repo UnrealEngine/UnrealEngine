@@ -1401,6 +1401,12 @@ namespace UnrealBuildTool
 				target.WindowsPlatform.bAllowRadLinker = false;
 			}
 
+			// TODO: Arm64 rad binaries currently unavailable
+			if (ArchitectureConfig.GetHostArchitecture() != UnrealArch.X64)
+			{
+				target.WindowsPlatform.bAllowRadObj = false;
+			}
+
 			// If using rad obj files we always need to use radlinker too
 			if (target.WindowsPlatform.bAllowRadObj)
 			{
