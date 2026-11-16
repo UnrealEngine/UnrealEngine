@@ -2,6 +2,8 @@
 
 #include "MediaPlateEditorModule.h"
 
+#include "AutoRTFM.h"
+
 #include "Editor.h"
 #include "EngineAnalytics.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -456,9 +458,17 @@ void FMediaPlateEditorModule::OnLevelActorAdded(AActor* InActor)
 		return;
 	}
 
-	if (FEngineAnalytics::IsAvailable() && InActor->GetClass() == AMediaPlate::StaticClass())
+	if (InActor->GetClass() == AMediaPlate::StaticClass())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MediaPlate.AddMediaPlateActorToLevel"));
+		// Actors can be added inside an AutoRTFM transaction (spawning a prefab instance runs Verse initializers in one):
+		// record the event only if the spawn commits.
+		UE_AUTORTFM_ONCOMMIT()
+		{
+			if (FEngineAnalytics::IsAvailable())
+			{
+				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MediaPlate.AddMediaPlateActorToLevel"));
+			}
+		};
 	}
 }
 

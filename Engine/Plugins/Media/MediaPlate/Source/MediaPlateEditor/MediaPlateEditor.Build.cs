@@ -7,6 +7,7 @@ public class MediaPlateEditor : ModuleRules
 	public MediaPlateEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to UEditorEngine::OnLevelActorAdded, which can be broadcast inside an AutoRTFM transaction.
 		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
