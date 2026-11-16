@@ -319,6 +319,22 @@ namespace UnrealGameSync
 			}
 		}
 
+		// WinForms can rescale the children again after this event (see LayoutStatusControls), so lay out once that has finished
+		protected override void OnDpiChangedAfterParent(EventArgs e)
+		{
+			base.OnDpiChangedAfterParent(e);
+			if (IsHandleCreated)
+			{
+				BeginInvoke(new Action(() =>
+				{
+					if (!IsDisposed && Visible)
+					{
+						LayoutStatusControls();
+					}
+				}));
+			}
+		}
+
 		// Raised when this control or any of its parents is shown or hidden. Lay out again on showing, in case the size or DPI changed while
 		// hidden, when the layout could not tell which view is active.
 		protected override void OnVisibleChanged(EventArgs e)
@@ -355,7 +371,9 @@ namespace UnrealGameSync
 				// During the progress stages, sit the Cancel button slightly further below the progress bar.
 				int barButtonGap = Math.Max(gap, (int)Math.Round(12 * (DeviceDpi / 96.0)));
 
-				int totalHeight = StatusTitleLabel.Height + gap + StatusLabel.Height + CancelBtn.Height;
+				// The button height is set here too, as WinForms can leave it rescaled twice after a move between monitors (see below)
+				int buttonHeight = (int)Math.Round(38 * (DeviceDpi / 96.0));
+				int totalHeight = StatusTitleLabel.Height + gap + StatusLabel.Height + buttonHeight;
 				if (showBar)
 				{
 					totalHeight += gap + StatusProgressBar.Height + barButtonGap;
@@ -396,24 +414,48 @@ namespace UnrealGameSync
 				// Size the Cancel/OK button to match the title text width, centred under the message.
 				int cancelWidth = Math.Max(1, titleTextSize.Width);
 				int cancelX = Math.Max(0, (ClientSize.Width - cancelWidth) / 2);
-				CancelBtn.SetBounds(cancelX, y, cancelWidth, CancelBtn.Height);
+				CancelBtn.SetBounds(cancelX, y, cancelWidth, buttonHeight);
 			}
 			else
 			{
-				// List view: lay out the two right-hand action buttons explicitly, on the same row as the Select buttons. Cancel is
-				// rightmost at a standard width, with its right edge aligned to the file list's right edge (taken from the live
-				// container bounds, so it matches exactly at any DPI rather than recomputing the margin and rounding differently).
-				// Clean Files sits to its left and is deliberately wider so it stands out.
-				int buttonSpacing = Math.Max(2, (int)Math.Round(6 * (DeviceDpi / 96.0)));
-				int rowTop = SelectAllBtn.Top;
-				int rowHeight = SelectAllBtn.Height;
-				int cancelWidth = (int)Math.Round(101 * (DeviceDpi / 96.0));
+				// List view: lay out the file list and the whole button row here, from the designer sizes (96 DPI) scaled to this
+				// control's DPI, rather than relying on their anchors. When the window moves to a monitor with another scale, WinForms
+				// rescales this control's children a second time after the DPI layout repair has run (the control is created after the
+				// window is shown), leaving the buttons at (2/3)^2 or (3/2)^2 of their size. This runs again whenever the control's size
+				// or DPI changes, so it has the last word.
+				double scale = DeviceDpi / 96.0;
+				int margin = (int)Math.Round(12 * scale);
+				int buttonSpacing = Math.Max(2, (int)Math.Round(6 * scale));
+				int rowHeight = (int)Math.Round(38 * scale);
+				int rowTop = Math.Max(0, ClientSize.Height - margin - rowHeight);
 
-				int cancelX = TreeView.Right - cancelWidth;
+				// Select buttons along the left, in their designer order: the buttons the designer anchors to the bottom left. Hidden ones
+				// keep their slot, so the row doesn't shift when one appears.
+				int selectWidth = (int)Math.Round(150 * scale);
+				int selectX = margin;
+				List<Button> selectButtons = Controls.OfType<Button>().Where(x => x.Anchor == (AnchorStyles.Bottom | AnchorStyles.Left)).OrderBy(x => x.Left).ToList();
+				foreach (Button selectButton in selectButtons)
+				{
+					selectButton.SetBounds(selectX, rowTop, selectWidth, rowHeight);
+					selectX += selectWidth + buttonSpacing;
+				}
+
+				// The file list fills the space above the row
+				int treeX = (int)Math.Round(14 * scale);
+				int treeY = (int)Math.Round(42 * scale);
+				int treeRight = Math.Max(treeX, ClientSize.Width - margin);
+				int treeBottom = Math.Max(treeY, rowTop - (int)Math.Round(10 * scale));
+				TreeView.SetBounds(treeX, treeY, treeRight - treeX, treeBottom - treeY);
+
+				// Cancel is rightmost, its right edge aligned with the file list's. Clean Files sits to its left and is deliberately
+				// wider so it stands out.
+				int cancelWidth = (int)Math.Round(101 * scale);
+				int cancelX = treeRight - cancelWidth;
 				CancelBtn.SetBounds(cancelX, rowTop, cancelWidth, rowHeight);
 
-				int cleanX = cancelX - buttonSpacing - CleanBtn.Width;
-				CleanBtn.SetBounds(cleanX, rowTop, CleanBtn.Width, rowHeight);
+				int cleanWidth = (int)Math.Round(160 * scale);
+				int cleanX = cancelX - buttonSpacing - cleanWidth;
+				CleanBtn.SetBounds(cleanX, rowTop, cleanWidth, rowHeight);
 			}
 		}
 
