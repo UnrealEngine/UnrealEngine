@@ -60,6 +60,24 @@ namespace Chaos
 			bIncludeKinematicParticlesInBubbleGrowth,
 			TEXT("If true, kinematic particles overlapping resim bubbles cause the bubble to grow. Kinematic particles overlapping resim bubbles will always participate to the resim, regardless whether this is enabled or not."));
 
+		int32 RewindSkipUnchangedProperties = 0;
+		static FAutoConsoleVariableRef CVarRewindSkipUnchangedProperties(
+			TEXT("p.Resim.RewindSkipUnchangedProperties"),
+			RewindSkipUnchangedProperties,
+			TEXT("When rewinding particles, skip SetParticleDynamicMisc and SetMassProps if the history value is exactly equal to the current particle value. 0 = Off, 1 = ResimAsFollower particles only, 2 = All particles."));
+
+		bool bRewindSkipUnchangedNonFrequentData = false;
+		static FAutoConsoleVariableRef CVarRewindSkipUnchangedNonFrequentData(
+			TEXT("p.Resim.RewindSkipUnchangedNonFrequentData"),
+			bRewindSkipUnchangedNonFrequentData,
+			TEXT("For particles selected by p.Resim.RewindSkipUnchangedProperties, also skip InvalidateParticle and SetNonFrequentData if the geometry pointer, unique index and spatial index are unchanged. The collisions and constraints of the particle then survive the rewind, so the resim starts with the contact manifolds and warm-start impulses of the latest frame instead of new contacts. The resim result can then differ from a resim with this CVar off. A geometry that is changed in place (same pointer) is not detected."));
+
+		bool bRewindMarkDirtyOnlyOnChange = false;
+		static FAutoConsoleVariableRef CVarRewindMarkDirtyOnlyOnChange(
+			TEXT("p.Resim.RewindMarkDirtyOnlyOnChange"),
+			bRewindMarkDirtyOnlyOnChange,
+			TEXT("In RewindToFrame, mark a full resim particle transient dirty only if a rewound history value differs from the current particle value, instead of whenever its history has an entry. Unchanged sleeping particles can then age out of the rewind data (with p.Resim.RewindDataOptimization). Has no age-out effect without p.Resim.RewindSkipUnchangedProperties 2, because SetParticleDynamicMisc also marks non-dynamic particles transient dirty."));
+
 		bool bSkipEmptyObjectStateUpdate = false;
 		static FAutoConsoleVariableRef CVarSkipEmptyObjectStateUpdate(
 			TEXT("p.Resim.SkipEmptyObjectStateUpdate"),
@@ -76,6 +94,15 @@ namespace Chaos
 	namespace ResimDefines
 	{
 		const FName BubbleResimDebugDrawTag(TEXT("BubbleResimDebugDraws"));
+	}
+
+	/** Exact compare against a copy of the object data, so it works for every property type, also those whose IsEqual reads deprecated object accessors */
+	template <typename TData, typename TObj>
+	static bool IsHistoryEqualToObject(const TData& HistoryData, const TObj& Obj)
+	{
+		TData CurrentData;
+		CopyDataFromObject(CurrentData, Obj);
+		return HistoryData.IsEqual(CurrentData);
 	}
 
 FVec3 FGeometryParticleState::ZeroVector = FVec3(0);
@@ -1140,7 +1167,11 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	TSet<FGeometryParticleHandle*> ParticlesOverlappingBubble;
 	FindParticlesOverlappingResimBubbles(RewindFrameAndPhase, TotalResimDuration, /*out param*/ParticlesOverlappingBubble);
 
-	auto RewindHelper = [RewindFrameAndPhase, CurFrameAndPhase, this](auto Obj, bool bResimAsFollower, auto& Property, const auto& RewindFunc) -> bool
+	/** Set by RewindHelper for the particle being rewound when a full resim history value differs from the current particle value. */
+	const bool bTrackRewindValueChange = ResimConsoleVars::bRewindMarkDirtyOnlyOnChange;
+	bool bRewindValueChanged = false;
+
+	auto RewindHelper = [RewindFrameAndPhase, CurFrameAndPhase, this, bTrackRewindValueChange, &bRewindValueChanged](auto Obj, bool bResimAsFollower, auto& Property, const auto& RewindFunc) -> bool
 		{
 			if (bResimAsFollower)
 			{
@@ -1161,7 +1192,13 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 						// When not using optimized RewindData cache the current state in Phase::PrePushData on rewind.
 						CopyDataFromObject(Property.WriteAccessMonotonic(CurFrameAndPhase, PropertiesPool), *Obj);
 					}
-					RewindFunc(Obj, *Property.Read(RewindFrameAndPhase, PropertiesPool));
+					const auto& HistoryData = *Property.Read(RewindFrameAndPhase, PropertiesPool);
+					/** Compared before RewindFunc applies the history, which makes the two equal. */
+					if (bTrackRewindValueChange && !bRewindValueChanged && Obj != nullptr && !IsHistoryEqualToObject(HistoryData, *Obj))
+					{
+						bRewindValueChanged = true;
+					}
+					RewindFunc(Obj, HistoryData);
 					return true;
 				}
 			}
@@ -1271,6 +1308,9 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			FGeometryParticleStateBase& History = DirtyParticleInfo.GetHistory(); //non-const in case we need to record what's at head for a rewind (CurFrame has already been increased to the next frame)
 
 			const bool bResimAsFollower = DirtyParticleInfo.bResimAsFollower;
+			const bool bSkipUnchangedProperties = ResimConsoleVars::RewindSkipUnchangedProperties >= 2
+				|| (ResimConsoleVars::RewindSkipUnchangedProperties == 1 && bResimAsFollower);
+			const bool bSkipUnchangedNonFrequentData = bSkipUnchangedProperties && ResimConsoleVars::bRewindSkipUnchangedNonFrequentData;
 
 			if (GeometryParticle->ResimType() == EResimType::FullResim)
 			{
@@ -1285,6 +1325,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			}
 
 			bool bAnyChange = false;
+			bRewindValueChanged = false;
 
 			// With bubble resim enabled, we only rewind particles in the bubble		
 			bool ShouldRewind = GeometryParticle->ResimType() != EResimType::FrozenDuringResim;
@@ -1292,8 +1333,22 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 			{
 				bAnyChange = RewindHelper(GeometryParticle, bResimAsFollower, History.ParticlePositionRotation, [&](auto Particle, const auto& Data) {Particle->SetXR(Data); });
 				bAnyChange |= RewindHelper(KinematicParticle, bResimAsFollower, History.Velocities, [](auto Particle, const auto& Data) { Particle->SetV(Data.V()); Particle->SetW(Data.W()); });
-				bAnyChange |= RewindHelper(GeometryParticle, bResimAsFollower, History.NonFrequentData, [Evolution](auto Particle, const auto& Data)
+				bAnyChange |= RewindHelper(GeometryParticle, bResimAsFollower, History.NonFrequentData, [Evolution, bSkipUnchangedNonFrequentData](auto Particle, const auto& Data)
 					{
+						if (bSkipUnchangedNonFrequentData && Data.IsEqual(*Particle))
+						{
+							// SetGeometry requires a particle without collisions, so keeping the collisions means applying only what SetNonFrequentData writes outside the geometry.
+							// The shape world bounds must still follow the rewound transform.
+#if CHAOS_DEBUG_NAME
+							Particle->SetDebugName(Data.DebugName());
+#endif
+							Particle->SetParticleID(Data.ParticleID());
+							if (Particle->HasBounds())
+							{
+								Particle->UpdateWorldSpaceState(FRigidTransform3(Particle->GetX(), Particle->GetR()), FVec3(0));
+							}
+							return;
+						}
 						Evolution->InvalidateParticle(Particle); // Clear collision/constraints before updating NonFrequentData
 						Particle->SetNonFrequentData(Data);
 					});
@@ -1308,8 +1363,22 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 						}
 					});
 				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
-				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this, bUpdateViews, &bViewsDirty](auto Particle, const auto& Data) { Solver->SetParticleDynamicMisc(Particle, Data, bUpdateViews); bViewsDirty |= !bUpdateViews; });
-				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
+				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.DynamicsMisc, [this, bSkipUnchangedProperties, bUpdateViews, &bViewsDirty](auto Particle, const auto& Data)
+					{
+						// Skipping also skips SetParticleObjectState, SetParticleSleepType and the island manager update, which are no-ops only while nothing else changed the particle
+						if (!bSkipUnchangedProperties || Particle == nullptr || !Data.IsEqual(*Particle))
+						{
+							Solver->SetParticleDynamicMisc(Particle, Data, bUpdateViews);
+							bViewsDirty |= !bUpdateViews;
+						}
+					});
+				bAnyChange |= RewindHelper(RigidParticle, bResimAsFollower, History.MassProps, [bSkipUnchangedProperties](auto Particle, const auto& Data)
+					{
+						if (!bSkipUnchangedProperties || !Data.IsEqual(*Particle))
+						{
+							Particle->SetMassProps(Data);
+						}
+					});
 			}
 
 			if (!bResimAsFollower && bAnyChange)
@@ -1317,8 +1386,13 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 				//particle actually changes not just created/streamed so need to update its state
 
 				//Data changes so send back to GT for interpolation. TODO: improve this in case data ends up being identical in resim
-				Evolution->GetParticles().MarkTransientDirtyParticle(DirtyParticleInfo.GetObjectPtr(), bUpdateViews);
-				bViewsDirty |= !bUpdateViews;
+				/** bAnyChange only means the history has an entry. For an unchanged particle, the mark makes the resim record it
+				  * again, so it never ages out of the rewind data. */
+				if (!bTrackRewindValueChange || bRewindValueChanged)
+				{
+					Evolution->GetParticles().MarkTransientDirtyParticle(DirtyParticleInfo.GetObjectPtr(), bUpdateViews);
+					bViewsDirty |= !bUpdateViews;
+				}
 
 				DirtyParticleInfo.DirtyDynamics = INDEX_NONE;	//make sure to undo this as we want to record it again during resim
 

@@ -33,6 +33,20 @@ namespace
 		Evolution.GetCollisionConstraints().SetDetectorSettings(DetectorSettings);
 	}
 
+	/** Shapes collide with everything as simple collision. Set the filter before the proxy is registered. */
+	void SetParticleSimDataToCollide(TArray<FGeometryParticle*> ParticleArray)
+	{
+		for (FGeometryParticle* Particle : ParticleArray)
+		{
+			for (const TUniquePtr<FPerShapeData>& Shape : Particle->ShapesArray())
+			{
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				Shape->SetShapeFilterData(Filter::FShapeFilterBuilder::BuildBlockAll(EFilterFlags::SimpleCollision));
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+			}
+		}
+	}
+
 	namespace ResimDriverTest
 	{
 		constexpr FReal FixedDt = 1;
@@ -49,6 +63,15 @@ namespace
 		void DestroySteppingSolver(FPBDRigidsSolver* Solver)
 		{
 			FChaosSolversModule::GetModule()->DestroySolver(Solver);
+		}
+
+		void StepForward(FPBDRigidsSolver* Solver, int32 NumSteps)
+		{
+			for (int32 Step = 0; Step < NumSteps; ++Step)
+			{
+				Solver->AdvanceAndDispatch_External(FixedDt);
+				Solver->UpdateGameThreadStructures();
+			}
 		}
 
 		/** Sets console variables for one test and restores them, so a failing test cannot leak them. */
@@ -131,6 +154,189 @@ namespace
 			return States;
 		}
 
+		/** Woken, MadeKinematic, Disabled, MassChanged and MovedKinematic get one physics thread change at ChangeFrame. Sleeper,
+		  * StillKinematic, Woken and MovedKinematic do not change before that, so their entries can age out of the rewind data. */
+		enum class EBody : int32
+		{
+			Mover,
+			Sleeper,
+			StillKinematic,
+			Woken,
+			MadeKinematic,
+			Disabled,
+			MassChanged,
+			MovedKinematic,
+			Num
+		};
+
+		const char* const BodyNames[] = { "Mover", "Sleeper", "StillKinematic", "Woken", "MadeKinematic", "Disabled", "MassChanged", "MovedKinematic" };
+		static_assert(UE_ARRAY_COUNT(BodyNames) == static_cast<int32>(EBody::Num));
+
+		/** Bodies that change on every frame up to ChangeFrame, so they stay in the rewind data with either CVar value. */
+		constexpr int32 NumAlwaysChangingBodies = 4;
+		/** Sleeper and Woken: full resim bodies that do not change before ChangeFrame. */
+		constexpr int32 NumUnchangedSleepingBodies = 2;
+
+		constexpr int32 HistoryFrames = 20;
+		/** Rewinds every RewindInterval frames before the change: with the skips off, these rewinds keep marking the unchanged
+		  * bodies dirty. The span is longer than HistoryFrames, so with the skips on the unchanged bodies age out. */
+		constexpr int32 FirstRepeatedRewindFrame = 30;
+		constexpr int32 LastRepeatedRewindFrame = 70;
+		constexpr int32 RewindInterval = 4;
+		constexpr int32 RewindDepth = 3;
+		constexpr int32 FinalRewindFrame = 70;
+		constexpr int32 ChangeFrame = 72;
+		constexpr int32 HeadFrame = 76;
+
+		struct FRestoreCheckRewindCallback : public IRewindCallback
+		{
+			FPBDRigidsSolver* Solver = nullptr;
+			TArray<FSingleParticlePhysicsProxy*> Proxies;
+			int32 RequestedFrame = INDEX_NONE;
+			/** State of every body after the rewind, before the first resim step runs. */
+			int32 RestoredFrame = INDEX_NONE;
+			TArray<FBodyState> RestoredStates;
+			/** State of every body at the end of each resim step. */
+			TMap<int32, TArray<FBodyState>> ResimEndStates;
+
+			virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) override
+			{
+				const int32 Frame = RequestedFrame;
+				RequestedFrame = INDEX_NONE;
+				return Frame;
+			}
+
+			/** Runs on forward and on resim steps, so a resim repeats the change. */
+			virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) override
+			{
+				if (PhysicsStep != ChangeFrame)
+				{
+					return;
+				}
+
+				FRigidBodyHandle_Internal* Woken = Proxies[static_cast<int32>(EBody::Woken)]->GetPhysicsThreadAPI();
+				Woken->SetObjectState(EObjectStateType::Dynamic);
+				Woken->SetV(FVec3(0, 0, 2));
+
+				Proxies[static_cast<int32>(EBody::MadeKinematic)]->GetPhysicsThreadAPI()->SetObjectState(EObjectStateType::Kinematic);
+
+				Solver->GetEvolution()->DisableParticle(Proxies[static_cast<int32>(EBody::Disabled)]->GetHandle_LowLevel());
+
+				FRigidBodyHandle_Internal* MassChanged = Proxies[static_cast<int32>(EBody::MassChanged)]->GetPhysicsThreadAPI();
+				MassChanged->SetM(5);
+				MassChanged->SetInvM(FReal(0.2));
+
+				FRigidBodyHandle_Internal* MovedKinematic = Proxies[static_cast<int32>(EBody::MovedKinematic)]->GetPhysicsThreadAPI();
+				MovedKinematic->SetX(MovedKinematic->X() + FVec3(0, 0, 50));
+			}
+
+			virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirstStep) override
+			{
+				if (bFirstStep)
+				{
+					RestoredFrame = PhysicsStep;
+					RestoredStates = CaptureAllBodyStates(Proxies);
+				}
+			}
+
+			virtual void PostResimStep_Internal(int32 PhysicsStep) override
+			{
+				ResimEndStates.Add(PhysicsStep, CaptureAllBodyStates(Proxies));
+			}
+		};
+
+		struct FRestoreScenarioResult
+		{
+			/** Index = frame: the state of every body at the start of that frame, before its push data. */
+			TArray<TArray<FBodyState>> ForwardStates;
+			int32 NumDirtyParticlesAtChange = INDEX_NONE;
+			int32 RestoredFrame = INDEX_NONE;
+			TArray<FBodyState> RestoredStates;
+			TMap<int32, TArray<FBodyState>> ResimEndStates;
+		};
+
+		void SetSkipCVars(FScopedConsoleVariables& CVars, bool bSkipsOn, bool bOptimizedRewindData, bool bMarkDirtyOnlyOnChange, int32 SkipPropertiesMode)
+		{
+			/** Read when the rewind data is created, so set it before the solver. */
+			CVars.Set(TEXT("p.Resim.RewindDataOptimization"), bOptimizedRewindData ? TEXT("1") : TEXT("0"));
+			CVars.Set(TEXT("p.Resim.EnableAdaptiveCoalescing"), TEXT("0"));
+			CVars.Set(TEXT("p.Resim.CooldownFrames"), TEXT("0"));
+			CVars.Set(TEXT("p.Resim.RewindSkipUnchangedProperties"), bSkipsOn ? *FString::FromInt(SkipPropertiesMode) : TEXT("0"));
+			CVars.Set(TEXT("p.Resim.RewindSkipUnchangedNonFrequentData"), bSkipsOn ? TEXT("1") : TEXT("0"));
+			CVars.Set(TEXT("p.Resim.RewindMarkDirtyOnlyOnChange"), bMarkDirtyOnlyOnChange ? TEXT("1") : TEXT("0"));
+		}
+
+		FSingleParticlePhysicsProxy* AddBody(FPBDRigidsSolver* Solver, EBody Body, EObjectStateType ObjectState, const FVec3& V)
+		{
+			FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+			FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+			Particle.SetGeometry(FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10)));
+			Solver->RegisterObject(Proxy);
+			Particle.SetGravityEnabled(false);
+			Particle.SetX(FVec3(1000 * static_cast<int32>(Body), 0, 100));
+			Particle.SetV(V);
+			Particle.SetObjectState(ObjectState);
+			return Proxy;
+		}
+
+		/** Bodies far apart in zero gravity: rewinds every RewindInterval frames, one physics thread change at ChangeFrame, then a
+		  * last rewind to FinalRewindFrame (before ChangeFrame) that must restore the state of the forward run. */
+		[[nodiscard]] bool RunRestoreScenario(bool bSkipsOn, bool bOptimizedRewindData, FRestoreScenarioResult& Out, bool bMarkDirtyOnlyOnChange = false, int32 SkipPropertiesMode = 2)
+		{
+			FScopedConsoleVariables CVars;
+			SetSkipCVars(CVars, bSkipsOn, bOptimizedRewindData, bMarkDirtyOnlyOnChange, SkipPropertiesMode);
+
+			FPBDRigidsSolver* Solver = CreateSteppingSolver();
+			ON_SCOPE_EXIT { DestroySteppingSolver(Solver); };
+			Solver->SetStepMode(EPhysicsSolverStepMode::FixedSync, FixedDt);
+			Solver->EnableRewindCapture(HistoryFrames, /*InUseCollisionResimCache=*/false);
+			Solver->GetEvolution()->GetGravityForces().SetAcceleration(FVec3(0), 0);
+
+			TUniquePtr<FRestoreCheckRewindCallback> OwnedCallback = MakeUnique<FRestoreCheckRewindCallback>();
+			FRestoreCheckRewindCallback* Callback = OwnedCallback.Get();
+			Callback->Solver = Solver;
+			Callback->Proxies.Add(AddBody(Solver, EBody::Mover, EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::Sleeper, EObjectStateType::Sleeping, FVec3(0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::StillKinematic, EObjectStateType::Kinematic, FVec3(0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::Woken, EObjectStateType::Sleeping, FVec3(0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::MadeKinematic, EObjectStateType::Dynamic, FVec3(1, 0, 0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::Disabled, EObjectStateType::Dynamic, FVec3(1, 0, 0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::MassChanged, EObjectStateType::Dynamic, FVec3(1, 0, 0)));
+			Callback->Proxies.Add(AddBody(Solver, EBody::MovedKinematic, EObjectStateType::Kinematic, FVec3(0)));
+			Solver->SetRewindCallback(MoveTemp(OwnedCallback));
+
+			for (int32 Frame = 0; Frame < HeadFrame; ++Frame)
+			{
+				Out.ForwardStates.Add(CaptureAllBodyStates(Callback->Proxies));
+				if (Frame == ChangeFrame)
+				{
+					Out.NumDirtyParticlesAtChange = Solver->GetRewindData()->GetNumDirtyParticles();
+				}
+				if (Frame >= FirstRepeatedRewindFrame && Frame <= LastRepeatedRewindFrame && (Frame % RewindInterval) == 0)
+				{
+					Callback->RequestedFrame = Frame - RewindDepth;
+				}
+				StepForward(Solver, 1);
+			}
+			Out.ForwardStates.Add(CaptureAllBodyStates(Callback->Proxies));
+
+			Callback->RestoredFrame = INDEX_NONE;
+			Callback->RestoredStates.Reset();
+			Callback->ResimEndStates.Reset();
+			Callback->RequestedFrame = FinalRewindFrame;
+			StepForward(Solver, 1);
+
+			Out.RestoredFrame = Callback->RestoredFrame;
+			Out.RestoredStates = Callback->RestoredStates;
+			Out.ResimEndStates = Callback->ResimEndStates;
+			if (Out.RestoredFrame != FinalRewindFrame)
+			{
+				FAIL_CHECK("The final resim did not start at frame " << FinalRewindFrame << " (started at " << Out.RestoredFrame << ")");
+				return false;
+			}
+			return true;
+		}
+
 		constexpr FReal StateTolerance = 1.e-4;
 
 		void ExpectSameBodyState(const FBodyState& Expected, const FBodyState& Actual, const char* Body, const char* Where, int32 Frame, bool bCheckInvM, FReal Tolerance = StateTolerance)
@@ -170,6 +376,97 @@ namespace
 					CHECK(FMath::Abs((Expected.InvM) - (Actual.InvM)) <= (StateTolerance));
 				}
 			}
+		}
+
+		/** Without p.Resim.RewindDataOptimization the rewind data does not record a mass change made on the physics thread, with
+		  * the skips off and on, so the mass is only checked with the optimization. */
+		void ExpectRestoreMatchesForwardRun(const FRestoreScenarioResult& Result, bool bOptimizedRewindData)
+		{
+			const TArray<FBodyState>& Expected = Result.ForwardStates[FinalRewindFrame];
+			REQUIRE((Result.RestoredStates.Num()) == (Expected.Num()));
+			for (int32 Body = 0; Body < Expected.Num(); ++Body)
+			{
+				ExpectSameBodyState(Expected[Body], Result.RestoredStates[Body], BodyNames[Body], "after the rewind", FinalRewindFrame, bOptimizedRewindData);
+			}
+
+			/** The resim repeats the change at ChangeFrame, so every resim step ends where the forward run ended it. */
+			for (int32 Step = FinalRewindFrame; Step < HeadFrame; ++Step)
+			{
+				const TArray<FBodyState>* ResimEnd = Result.ResimEndStates.Find(Step);
+				{
+					INFO("No resim step " << Step);
+					REQUIRE((ResimEnd) != (nullptr));
+				}
+				const TArray<FBodyState>& ForwardEnd = Result.ForwardStates[Step + 1];
+				for (int32 Body = 0; Body < ForwardEnd.Num(); ++Body)
+				{
+					ExpectSameBodyState(ForwardEnd[Body], (*ResimEnd)[Body], BodyNames[Body], "end of resim step", Step, bOptimizedRewindData);
+				}
+			}
+		}
+
+		TEST_CASE("Resim - RewindSkipUnchanged_RestoreSkipsOff", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FRestoreScenarioResult Result;
+				REQUIRE((RunRestoreScenario(/*bSkipsOn=*/false, Optimized == 1, Result)));
+				ExpectRestoreMatchesForwardRun(Result, Optimized == 1);
+			}
+		}
+
+		TEST_CASE("Resim - RewindSkipUnchanged_RestoreSkipsOn", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FRestoreScenarioResult Result;
+				REQUIRE((RunRestoreScenario(/*bSkipsOn=*/true, Optimized == 1, Result)));
+				ExpectRestoreMatchesForwardRun(Result, Optimized == 1);
+			}
+		}
+
+		/** Documents which unchanged bodies stay in the rewind data with frequent rewinds and p.Resim.RewindDataOptimization (without
+		  * it, every unchanged body ages out with the skips off and on).
+		  * Skips off: SetParticleDynamicMisc puts every rewound non-dynamic particle in the transient dirty list, so the next step
+		  * marks it dirty again and no unchanged body ages out.
+		  * Skips on: the unchanged kinematic followers age out. The unchanged sleeping full resim bodies still stay, because
+		  * RewindToFrame marks a full resim particle transient dirty when its history has an entry, also when the entry
+		  * equals the current state. */
+		TEST_CASE("Resim - RewindSkipUnchanged_UnchangedParticlesAgeOut", "[Chaos][Resim][unit]")
+		{
+			FRestoreScenarioResult ResultOff;
+			FRestoreScenarioResult ResultOn;
+			REQUIRE((RunRestoreScenario(/*bSkipsOn=*/false, /*bOptimizedRewindData=*/true, ResultOff)));
+			REQUIRE((RunRestoreScenario(/*bSkipsOn=*/true, /*bOptimizedRewindData=*/true, ResultOn)));
+			CHECK((ResultOff.NumDirtyParticlesAtChange) == (static_cast<int32>(EBody::Num)));
+			CHECK((ResultOn.NumDirtyParticlesAtChange) == (NumAlwaysChangingBodies + NumUnchangedSleepingBodies));
+		}
+
+		/** Woken ages out of the rewind data and changes at ChangeFrame, after the last repeated rewind, so the final rewind must
+		  * still restore it. */
+		TEST_CASE("Resim - RewindSkipUnchanged_RestoreMarkDirtyOnlyOnChange", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FRestoreScenarioResult Result;
+				REQUIRE((RunRestoreScenario(/*bSkipsOn=*/true, Optimized == 1, Result, /*bMarkDirtyOnlyOnChange=*/true)));
+				ExpectRestoreMatchesForwardRun(Result, Optimized == 1);
+			}
+		}
+
+		/** With p.Resim.RewindMarkDirtyOnlyOnChange the unchanged sleeping full resim bodies age out too, but only with the skips
+		  * on: with the skips off, SetParticleDynamicMisc still marks every rewound non-dynamic particle transient dirty. */
+		TEST_CASE("Resim - RewindSkipUnchanged_MarkDirtyOnlyOnChangeAgeOut", "[Chaos][Resim][unit]")
+		{
+			FRestoreScenarioResult ResultSkipsOff;
+			FRestoreScenarioResult ResultSkipsOn;
+			REQUIRE((RunRestoreScenario(/*bSkipsOn=*/false, /*bOptimizedRewindData=*/true, ResultSkipsOff, /*bMarkDirtyOnlyOnChange=*/true)));
+			REQUIRE((RunRestoreScenario(/*bSkipsOn=*/true, /*bOptimizedRewindData=*/true, ResultSkipsOn, /*bMarkDirtyOnlyOnChange=*/true)));
+			CHECK((ResultSkipsOff.NumDirtyParticlesAtChange) == (static_cast<int32>(EBody::Num)));
+			CHECK((ResultSkipsOn.NumDirtyParticlesAtChange) == (NumAlwaysChangingBodies));
 		}
 	}
 
@@ -394,6 +691,234 @@ namespace
 			Particle.SetV(V);
 			Particle.SetObjectState(ObjectState);
 			return Proxy;
+		}
+	}
+
+	namespace RewindSkipUnchangedTest
+	{
+		/** The end of the resim against the forward run, per body, with the thresholds of a changed particle: 0.5 cm and 1 cm/s. */
+		void ExpectResimEndsNearHead(const ResimConsistencyTest::FResimScenarioResult& Result, TConstArrayView<const char*> Names, TConstArrayView<int32> Bodies)
+		{
+			const TArray<FBodyState>& EndStates = Result.ResimEndStates.FindChecked(Result.ResimSteps.Last());
+			for (int32 Body : Bodies)
+			{
+				INFO(Names[Body] << ", forward run vs end of resim");
+				CHECK((FVec3::Dist(Result.HeadStates[Body].X, EndStates[Body].X)) < (0.5));
+				CHECK((FVec3::Dist(Result.HeadStates[Body].V, EndStates[Body].V)) < (1.0));
+			}
+		}
+
+		/** Mode 1 skips the unchanged properties of the followers only. */
+		TEST_CASE("Resim - RewindSkipUnchanged_RestoreSkipsMode1", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FRestoreScenarioResult Result;
+				REQUIRE((RunRestoreScenario(/*bSkipsOn=*/true, Optimized == 1, Result, /*bMarkDirtyOnlyOnChange=*/false, /*SkipPropertiesMode=*/1)));
+				ExpectRestoreMatchesForwardRun(Result, Optimized == 1);
+			}
+		}
+
+		const char* const CoalescedBodyNames[] = { "Mover", "Sleeper", "StillKinematic", "MovedKinematic" };
+
+		void AddCoalescedSkipBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(1000, 0, 100), EObjectStateType::Sleeping, FVec3(0)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(2000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(3000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+		}
+
+		/** The skips change which particles stay in the rewind data, so they change how many frames adaptive coalescing merges in a
+		  * real match. With the same coalescing, every resim step must end in the same state with the skips on and off. */
+		TEST_CASE("Resim - RewindSkipUnchanged_SkipsWithCoalescing", "[Chaos][Resim][unit]")
+		{
+			constexpr int32 NumForwardSteps = 16;
+			auto MoveKinematic = [](FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+			{
+				/** A change in the last forward frame is in the head state but in no history entry the resim reads, so stop one frame before. */
+				if (PhysicsStep < NumForwardSteps - 1)
+				{
+					Proxies[3]->GetPhysicsThreadAPI()->SetX(FVec3(3000, 3 * PhysicsStep, 100));
+				}
+			};
+
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				ResimConsistencyTest::FResimScenarioSettings Settings;
+				Settings.NumForwardSteps = NumForwardSteps;
+				Settings.bOptimizedRewindData = Optimized == 1;
+				Settings.bCoalescing = true;
+
+				ResimConsistencyTest::FResimScenarioResult ResultOff;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddCoalescedSkipBodies, MoveKinematic, ResultOff)));
+
+				Settings.CVars = {
+					{ TEXT("p.Resim.RewindSkipUnchangedProperties"), TEXT("2") },
+					{ TEXT("p.Resim.RewindSkipUnchangedNonFrequentData"), TEXT("1") },
+					{ TEXT("p.Resim.RewindMarkDirtyOnlyOnChange"), TEXT("1") } };
+				ResimConsistencyTest::FResimScenarioResult ResultOn;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddCoalescedSkipBodies, MoveKinematic, ResultOn)));
+
+				CHECK((ResultOn.ResimSteps.Num()) > (1));
+				CHECK((ResultOn.ResimSteps.Num()) < (NumForwardSteps - 2));
+				ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultOn, CoalescedBodyNames);
+				for (const ResimConsistencyTest::FResimScenarioResult* Result : { &ResultOff, &ResultOn })
+				{
+					/** Mover and Sleeper resim fully, the kinematics follow. */
+					ExpectResimEndsNearHead(*Result, CoalescedBodyNames, { 0, 1 });
+					if (Optimized == 1)
+					{
+						ExpectResimEndsNearHead(*Result, CoalescedBodyNames, { 2, 3 });
+					}
+				}
+			}
+		}
+
+		const char* const ContactBodyNames[] = { "Floor", "Bottom", "Top", "Slider" };
+
+		void AddContactBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			/** The collision filter must be on the shapes before the proxy is registered. */
+			FSingleParticlePhysicsProxy* Floor = FSingleParticlePhysicsProxy::Create(FGeometryParticle::CreateParticle());
+			Floor->GetGameThreadAPI().SetGeometry(FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-1000, -1000, -20), FVec3(1000, 1000, 0))));
+			SetParticleSimDataToCollide({ Floor->GetParticle_LowLevel() });
+			Solver.RegisterObject(Floor);
+			OutProxies.Add(Floor);
+
+			auto AddBox = [&Solver, &OutProxies](const FVec3& X, const FVec3& V)
+			{
+				constexpr FReal Mass = 1;
+				constexpr FReal HalfExtent = 10;
+				FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+				FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+				Particle.SetGeometry(FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-HalfExtent), FVec3(HalfExtent))));
+				SetParticleSimDataToCollide({ Proxy->GetParticle_LowLevel() });
+				Solver.RegisterObject(Proxy);
+				const FReal Inertia = Mass * 4 * HalfExtent * HalfExtent / 6;
+				Particle.SetM(Mass);
+				Particle.SetInvM(1 / Mass);
+				Particle.SetI(TVec3<FRealSingle>(static_cast<FRealSingle>(Inertia)));
+				Particle.SetInvI(TVec3<FRealSingle>(static_cast<FRealSingle>(1 / Inertia)));
+				Particle.SetGravityEnabled(true);
+				Particle.SetX(X);
+				Particle.SetV(V);
+				OutProxies.Add(Proxy);
+			};
+			AddBox(FVec3(0, 0, 10), FVec3(0));
+			AddBox(FVec3(0, 0, 30), FVec3(0));
+			AddBox(FVec3(300, 0, 10), FVec3(200, 0, 0));
+		}
+
+		/** A stack and a sliding box on a floor, with and without coalescing. p.Resim.RewindSkipUnchangedProperties 2 alone resims to the
+		  * same state as the skips off. p.Resim.RewindSkipUnchangedNonFrequentData 1 keeps the collisions of an unchanged particle through
+		  * the rewind, so the warm start differs a little: about 0.001 cm and 0.005 cm/s here, far below the 0.5 cm of a changed particle. */
+		TEST_CASE("Resim - RewindSkipUnchanged_NonFrequentDataWithContacts", "[Chaos][Resim][unit]")
+		{
+			constexpr FReal NonFrequentDataTolerance = 0.05;
+			for (int32 Coalescing = 0; Coalescing < 2; ++Coalescing)
+			{
+				INFO((Coalescing ? "Coalescing on" : "Coalescing off"));
+				ResimConsistencyTest::FResimScenarioSettings Settings;
+				Settings.Dt = FReal(1) / 30;
+				Settings.Gravity = FVec3(0, 0, -980);
+				Settings.NumForwardSteps = 40;
+				Settings.ResimFrame = 26;
+				Settings.bCoalescing = Coalescing == 1;
+
+				ResimConsistencyTest::FResimScenarioResult ResultOff;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddContactBodies, nullptr, ResultOff)));
+				if (Coalescing == 1)
+				{
+					CHECK((ResultOff.ResimSteps.Num()) < (Settings.NumForwardSteps - Settings.ResimFrame));
+				}
+
+				Settings.CVars = { { TEXT("p.Resim.RewindSkipUnchangedProperties"), TEXT("2") } };
+				ResimConsistencyTest::FResimScenarioResult ResultProps;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddContactBodies, nullptr, ResultProps)));
+				ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultProps, ContactBodyNames);
+
+				Settings.CVars.Add({ TEXT("p.Resim.RewindSkipUnchangedNonFrequentData"), TEXT("1") });
+				ResimConsistencyTest::FResimScenarioResult ResultNonFrequent;
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddContactBodies, nullptr, ResultNonFrequent)));
+				ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultNonFrequent, ContactBodyNames, NonFrequentDataTolerance);
+				/** Forward run against the end of the resim: the position error of every box is the same with and without the skip. */
+				const TArray<FBodyState>& EndOff = ResultOff.ResimEndStates.FindChecked(ResultOff.ResimSteps.Last());
+				const TArray<FBodyState>& EndNonFrequent = ResultNonFrequent.ResimEndStates.FindChecked(ResultNonFrequent.ResimSteps.Last());
+				for (int32 Body = 1; Body < EndOff.Num(); ++Body)
+				{
+					INFO(ContactBodyNames[Body]);
+					const FReal ErrorOff = FVec3::Dist(ResultOff.HeadStates[Body].X, EndOff[Body].X);
+					const FReal ErrorNonFrequent = FVec3::Dist(ResultNonFrequent.HeadStates[Body].X, EndNonFrequent[Body].X);
+					CHECK(FMath::Abs(ErrorOff - ErrorNonFrequent) <= NonFrequentDataTolerance);
+				}
+			}
+		}
+
+		/** Parity of p.Resim.RewindSkipUnchangedNonFrequentData with contacts at the rewind frame: a resting stack and a box that still slides
+		  * on the floor. With the skip off, InvalidateParticle destroys the collisions at the rewind and the first resim step builds them new.
+		  * With the skip on, the manifolds and the warm start from the head survive the rewind, which is a different approximation. Both resims
+		  * must still end where the forward run ended, and every resim step must stay close to the skip off. */
+		TEST_CASE("Resim - RewindSkipUnchanged_NonFrequentDataContactParity", "[Chaos][Resim][unit]")
+		{
+			/** Measured at the end of the resim against the forward run: 0.025 cm and 0.046 cm/s with the skip off, 0.024 cm and 0.033 cm/s with
+			  * the skip on. In any resim step, on and off differ by up to 0.005 cm and 0.022 cm/s. */
+			constexpr FReal ForwardParityTolerance = 0.1;
+			constexpr FReal OnOffTolerance = 0.05;
+			constexpr int32 FirstDynamicBody = 1;
+
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.Dt = FReal(1) / 30;
+			Settings.Gravity = FVec3(0, 0, -980);
+			Settings.NumForwardSteps = 20;
+			/** The slider keeps its start velocity on this floor, so it still slides at the rewind frame. */
+			Settings.ResimFrame = 8;
+
+			ResimConsistencyTest::FResimScenarioResult Results[2];
+			for (int32 Keep = 0; Keep < 2; ++Keep)
+			{
+				INFO((Keep ? "RewindSkipUnchangedNonFrequentData 1" : "RewindSkipUnchangedNonFrequentData 0"));
+				Settings.CVars = {
+					{ TEXT("p.Resim.RewindSkipUnchangedProperties"), TEXT("2") },
+					{ TEXT("p.Resim.RewindSkipUnchangedNonFrequentData"), Keep ? TEXT("1") : TEXT("0") } };
+				ResimConsistencyTest::FResimScenarioResult& Result = Results[Keep];
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddContactBodies, nullptr, Result)));
+
+				const TArray<FBodyState>& RewoundStates = Result.PreStepStates.FindChecked(Settings.ResimFrame);
+				{
+					INFO("The slider does not slide at the rewind frame");
+					CHECK((FMath::Abs(RewoundStates[3].V.X)) > (10));
+				}
+				for (int32 Body = FirstDynamicBody; Body < RewoundStates.Num(); ++Body)
+				{
+					if (Keep == 1)
+					{
+						{
+							INFO(ContactBodyNames[Body] << " has no collision after the rewind");
+							CHECK((RewoundStates[Body].NumCollisions) > (0));
+						}
+					}
+					else
+					{
+						{
+							INFO(ContactBodyNames[Body] << " kept its collisions through InvalidateParticle");
+							CHECK((RewoundStates[Body].NumCollisions) == (0));
+						}
+					}
+				}
+
+				/** Forward run against the end of the resim. */
+				const TArray<FBodyState>& EndStates = Result.ResimEndStates.FindChecked(Result.ResimSteps.Last());
+				for (int32 Body = FirstDynamicBody; Body < EndStates.Num(); ++Body)
+				{
+					ExpectSameBodyState(Result.HeadStates[Body], EndStates[Body], ContactBodyNames[Body], "forward run vs end of resim", Result.ResimSteps.Last(),
+						/*bCheckInvM=*/true, ForwardParityTolerance);
+				}
+			}
+
+			ResimConsistencyTest::ExpectSameResimSteps(Results[0], Results[1], ContactBodyNames, OnOffTolerance);
 		}
 	}
 
