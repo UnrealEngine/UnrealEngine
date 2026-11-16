@@ -147,7 +147,7 @@ namespace AutomationTool
 				// Compile scripts.
 				using (Tracer.StartActiveSpan("ScriptLoad"))
 				{
-					ScriptManager.LoadScriptAssemblies(ScriptModuleAssemblies, Logger);
+					ScriptManager.LoadScriptAssemblies(ScriptModuleAssemblies, Logger, Tracer);
 				}
 
 				if (GlobalCommandLine.List)
