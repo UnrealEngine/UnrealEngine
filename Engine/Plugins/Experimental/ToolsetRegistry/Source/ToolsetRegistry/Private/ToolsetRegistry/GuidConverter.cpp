@@ -14,10 +14,18 @@ namespace UE::ToolsetRegistry
 {
 	namespace
 	{
+		/**
+		 * Whether the property holds an FGuid, or a struct derived from FGuid that adds nothing to it, such as a typed
+		 * id: its value is then the GUID alone. A derived struct with members of its own keeps the default conversion,
+		 * which would otherwise drop them.
+		 */
 		bool IsGuidProperty(TNotNull<const FProperty*> Property)
 		{
 			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
-			return StructProperty && StructProperty->Struct == TBaseStructure<FGuid>::Get();
+			const UScriptStruct* GuidStruct = TBaseStructure<FGuid>::Get();
+			return StructProperty
+				&& (StructProperty->Struct == GuidStruct
+					|| (StructProperty->Struct->IsChildOf(GuidStruct) && StructProperty->Struct->GetStructureSize() == GuidStruct->GetStructureSize()));
 		}
 	}
 
@@ -55,13 +63,13 @@ namespace UE::ToolsetRegistry
 					*DefaultString, *Property->GetName());
 			}
 		}
-		return MakeShared<FJsonValueString>(DefaultGuid.ToString(EGuidFormats::DigitsWithHyphens));
+		return MakeShared<FJsonValueString>(DefaultGuid.ToString(EGuidFormats::DigitsWithHyphensLower));
 	}
 
 	TSharedPtr<FJsonValue> FToolsetGuidConverter::PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value)
 	{
 		const FGuid& Guid = *static_cast<const FGuid*>(Value);
-		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphens));
+		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphensLower));
 	}
 
 	FToolsetJsonImportResult FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const FToolsetJsonImportContext& Context)
