@@ -12,7 +12,8 @@ namespace UE::UAF::Mover
 		struct FHostRegistry
 		{
 			FCriticalSection Lock;
-			TMap<TWeakObjectPtr<const UClass>, FHostFactory> Factories;
+			// Native simulation classes outlive the module, so plain pointers are safe keys.
+			TMap<const UClass*, FHostFactory> Factories;
 			TMap<TWeakObjectPtr<UMoverSimulation>, TSharedPtr<IUAFMoverSimulationHost>> Hosts;
 		};
 
@@ -59,9 +60,9 @@ namespace UE::UAF::Mover
 
 		const FHostFactory* BestFactory = nullptr;
 		const UClass* BestClass = nullptr;
-		for (const TPair<TWeakObjectPtr<const UClass>, FHostFactory>& Pair : Registry.Factories)
+		for (const TPair<const UClass*, FHostFactory>& Pair : Registry.Factories)
 		{
-			const UClass* Candidate = Pair.Key.Get(/* bEvenIfPendingKill = */ true);
+			const UClass* Candidate = Pair.Key;
 			if (Candidate && Simulation.IsA(Candidate) && (!BestClass || Candidate->IsChildOf(BestClass)))
 			{
 				BestClass = Candidate;
