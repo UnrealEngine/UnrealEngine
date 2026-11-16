@@ -50,8 +50,10 @@ bool FNetDriverExtraReceivePassTest::RunTest(const FString& Parameters)
 
 	UNetDriver* ServerDriver = TestWorlds.Server.GetNetDriver();
 	UNetDriver* ClientDriver = TestWorlds.Clients.Num() > 0 ? TestWorlds.Clients[0].GetNetDriver() : nullptr;
-	if (!TestTrue(TEXT("Server has one client connection"), ServerDriver && ServerDriver->ClientConnections.Num() == 1)
-		|| !TestTrue(TEXT("Client has a server connection"), ClientDriver && ClientDriver->ServerConnection))
+	TestTrue(TEXT("Server has one client connection"), ServerDriver && ServerDriver->ClientConnections.Num() == 1);
+	TestTrue(TEXT("Client has a server connection"), ClientDriver && ClientDriver->ServerConnection);
+	// The static analyzer can't see that a failed TestTrue returns false, so the null checks are explicit
+	if (!ServerDriver || ServerDriver->ClientConnections.Num() != 1 || !ClientDriver || !ClientDriver->ServerConnection)
 	{
 		return false;
 	}
@@ -112,9 +114,14 @@ bool FNetDriverExtraReceivePassBudgetTest::RunTest(const FString& Parameters)
 
 	UNetDriver* ServerDriver = TestWorlds.Server.GetNetDriver();
 	UNetDriver* ClientDriver = TestWorlds.Clients.Num() > 0 ? TestWorlds.Clients[0].GetNetDriver() : nullptr;
-	if (!TestTrue(TEXT("Server has one client connection"), ServerDriver && ServerDriver->ClientConnections.Num() == 1)
-		|| !TestTrue(TEXT("Client has a server connection"), ClientDriver && ClientDriver->ServerConnection)
-		|| !TestFalse(TEXT("DDoS detection is off, so its gate does not skip the extra pass"), ServerDriver->DDoS.IsDDoSDetectionEnabled()))
+	TestTrue(TEXT("Server has one client connection"), ServerDriver && ServerDriver->ClientConnections.Num() == 1);
+	TestTrue(TEXT("Client has a server connection"), ClientDriver && ClientDriver->ServerConnection);
+	// The static analyzer can't see that a failed TestTrue returns false, so the null checks are explicit
+	if (!ServerDriver || ServerDriver->ClientConnections.Num() != 1 || !ClientDriver || !ClientDriver->ServerConnection)
+	{
+		return false;
+	}
+	if (!TestFalse(TEXT("DDoS detection is off, so its gate does not skip the extra pass"), ServerDriver->DDoS.IsDDoSDetectionEnabled()))
 	{
 		return false;
 	}
