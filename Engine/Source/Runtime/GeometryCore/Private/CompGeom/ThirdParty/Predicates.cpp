@@ -145,6 +145,8 @@ using namespace std;
 		#pragma clang diagnostic ignored "-Wignored-pragmas"
 	#endif
 #pragma float_control(precise, on, push)
+// float_control(precise) enables FMA contraction under clang. Disable that because Shewchuk's exactness proofs assume every operation is rounded separately. (TODO: it might still work with FMA on, but needs new analysis)
+#pragma clang fp contract(off)
 #endif
 
 // float version
