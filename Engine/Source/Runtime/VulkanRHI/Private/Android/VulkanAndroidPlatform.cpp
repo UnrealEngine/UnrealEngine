@@ -268,7 +268,7 @@ void FGDTimingFramePacer::UpdateSyncDuration(int32 InFramePace, int32 InRefreshR
 	RefreshRate = InRefreshRate;
 	
 	// It's possible we have requested a change in native refresh rate that has yet to take effect. However if we base the schedule for the next
-	// frame on our intend native refresh rate, the exact number of vsyncs the extension has to wait is irrelevant and should never present earler
+	// frame on our intend native refresh rate, the exact number of vsyncs the extension has to wait is irrelevant and should never present earlier
 	// than intended.
 	RefreshDuration = InRefreshRate > 0 ? FMath::DivideAndRoundNearest(1000000000ull, (uint64)InRefreshRate) : 0;
 	ensure(RefreshDuration > 0);
@@ -2041,9 +2041,9 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 
 //
 // Test whether we should enable workarounds for textures
-// Arm GPUs use an optimization "Arm FrameBuffer Compression - AFBC" that can significanly inflate (~5x) uncompressed texture memory requirements
+// Arm GPUs use an optimization "Arm FrameBuffer Compression - AFBC" that can significantly inflate (~5x) uncompressed texture memory requirements
 // For now AFBC and similar optimizations can be disabled by using VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT or VK_IMAGE_USAGE_STORAGE_BIT flags on a texture
-// On Adreno GPUs ASTC textures with optimial tiling may require 8x more memory
+// On Adreno GPUs ASTC textures with optimal tiling may require 8x more memory
 //
 static float GVulkanASTCLinearWorkaroundThreshold = 1.5f;
 static FAutoConsoleVariableRef CVarVulkanASTCLinearWorkaroundThreshold(

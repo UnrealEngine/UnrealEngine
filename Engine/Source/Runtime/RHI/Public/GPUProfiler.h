@@ -91,7 +91,7 @@ namespace UE::RHI::GPUProfiler
 		// Inserted on each call to RHIEndFrame. Marks the end of a profiler frame.
 		struct FFrameBoundary
 		{
-			// CPU timestamp from the platform RHI's submission thread where the frame boundary occured.
+			// CPU timestamp from the platform RHI's submission thread where the frame boundary occurred.
 			uint64 CPUTimestamp;
 
 			// The index of the frame that just ended.

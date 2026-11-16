@@ -44,7 +44,7 @@ struct FRHITextureSubresourceInitializer
 
 // Structure used to allow optimal texture initialization at creation time.
 // Should only ever be obtained by calling RHICreateTextureInitializer().
-// Texture data writing has to be done on individual subresources via the GetSubresource accesors.
+// Texture data writing has to be done on individual subresources via the GetSubresource accessors.
 // NO COPIES ALLOWED
 struct FRHITextureInitializer
 {

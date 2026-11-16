@@ -762,7 +762,7 @@ protected:
 	 *
 	 * @param PlatformFormat		The format of the texture being created
 	 * @param MSAACount				The MSAA count to check against.
-	 * @param OutBestMSAACount		The best MSAA count that is suppored.  Could be smaller than MSAACount if it is not supported
+	 * @param OutBestMSAACount		The best MSAA count that is supported.  Could be smaller than MSAACount if it is not supported
 	 * @param OutMSAAQualityLevels	The number MSAA quality levels for the best msaa count supported
 	 */
 	void GetBestSupportedMSAASetting(DXGI_FORMAT PlatformFormat, uint32 MSAACount, uint32& OutBestMSAACount, uint32& OutMSAAQualityLevels);

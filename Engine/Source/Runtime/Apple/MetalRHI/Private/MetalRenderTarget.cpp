@@ -32,7 +32,7 @@ int32 GMetalUseTexGetBytes = 1;
 static FAutoConsoleVariableRef CVarMetalUseTexGetBytes(
 								TEXT("rhi.Metal.UseTexGetBytes"),
 								GMetalUseTexGetBytes,
-								TEXT("If true prefer using -[MTLTexture getBytes:...] to retreive texture data, creating a temporary shared/managed texture to copy from private texture storage when required, rather than using a temporary MTLBuffer. This works around data alignment bugs on some GPU vendor's drivers and may be more appropriate on iOS. (Default: True)"),
+								TEXT("If true prefer using -[MTLTexture getBytes:...] to retrieve texture data, creating a temporary shared/managed texture to copy from private texture storage when required, rather than using a temporary MTLBuffer. This works around data alignment bugs on some GPU vendor's drivers and may be more appropriate on iOS. (Default: True)"),
 								ECVF_RenderThreadSafe
 								);
 

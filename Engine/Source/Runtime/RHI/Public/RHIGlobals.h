@@ -332,7 +332,7 @@ struct FRHIGlobals
 	/** The maximum size(in Bytes) for non Typed Buffers. */
 	TRHIGlobal<uint64> MaxViewSizeBytesForNonTypedBuffer = (1ULL << 32);
 
-	/** The maximum size allowed for a contant buffer. */
+	/** The maximum size allowed for a constant buffer. */
 	TRHIGlobal<int64> MaxConstantBufferByteSize = (1 << 27);
 
 	/** The maximum size allowed for Shared Compute Memory. */
@@ -476,7 +476,7 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports persistent SBTs */
 		bool SupportsPersistentSBTs = false;
 
-		/** Wether an extra uniform buffer parameter is required when loose parameters are present, or if they are stored directly in the shader record. */
+		/** Whether an extra uniform buffer parameter is required when loose parameters are present, or if they are stored directly in the shader record. */
 		bool SupportsLooseParamsInShaderRecord = false;
 
 		/** Whether or not the RHI supports compacting acceleration structures */
@@ -608,7 +608,7 @@ struct FRHIGlobals
 		/** Whether or not the RHI can support image-based Variable Rate Shading. */
 		bool SupportsAttachment = false;
 
-		/** Whether or not the RHI can support complex combiner operatations between per-draw (pipeline) VRS and image VRS. */
+		/** Whether or not the RHI can support complex combiner operations between per-draw (pipeline) VRS and image VRS. */
 		bool SupportsComplexCombinerOps = false;
 
 		/** Whether or not the RHI can support shading rate attachments as array textures. */

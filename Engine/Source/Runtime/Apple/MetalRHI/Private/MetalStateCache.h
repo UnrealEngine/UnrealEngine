@@ -79,7 +79,7 @@ public:
 	
 	/*
 	 * Monitor if samples pass the depth and stencil tests.
-	 * @param Mode Controls if the counter is disabled or moniters passing samples.
+	 * @param Mode Controls if the counter is disabled or monitors passing samples.
 	 * @param Offset The offset relative to the occlusion query buffer provided when the command encoder was created.  offset must be a multiple of 8.
 	 */
 	void SetVisibilityResultMode(MTL::VisibilityResultMode const Mode, NS::UInteger const Offset);

@@ -46,7 +46,7 @@ enum class ED3D12QueryPosition
 };
 
 // Wraps an ID3D12QueryHeap and its readback buffer. Used by command contexts to create timestamp and occlusion queries.
-// Ref-counting is used to recycle the heaps on parent device when all refering command lists have completed on the GPU.
+// Ref-counting is used to recycle the heaps on parent device when all referring command lists have completed on the GPU.
 class FD3D12QueryHeap final : public FD3D12SingleNodeGPUObject
 {
 	// All query heaps are allocated to fill a single 64KB page

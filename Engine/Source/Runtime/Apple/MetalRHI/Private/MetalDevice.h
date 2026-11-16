@@ -251,7 +251,7 @@ private:
 
 	TArray<FMetalCommandQueueBase*, TInlineAllocator<(uint32)EMetalQueueType::Count>> CommandQueues;
 	
-	/** A sempahore used to ensure that wait for previous frames to complete if more are in flight than we permit */
+	/** A semaphore used to ensure that wait for previous frames to complete if more are in flight than we permit */
 	dispatch_semaphore_t FrameSemaphore;
 	
 	// Argument Table Pool used for Metal 4

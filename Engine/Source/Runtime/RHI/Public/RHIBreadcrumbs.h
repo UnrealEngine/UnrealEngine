@@ -22,7 +22,7 @@
 
 //
 // Controls whether the infrastructure for the RHI breadcrumbs system is included in the build.
-// (RHI breadcrumb allocators, platform RHI implemntation etc).
+// (RHI breadcrumb allocators, platform RHI implementation etc).
 //
 #ifndef WITH_RHI_BREADCRUMBS
 #define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || HAS_GPU_STATS)
@@ -892,7 +892,7 @@ namespace UE::RHI::GPUProfiler
 		template <size_t Size> struct TStringLiteralSize<TCHAR const(&)[Size]> { static constexpr size_t Value = Size; };
 
 		//
-		// Helper traits for dealing wth varargs values. The std::tuple specializations are for the RHI_BREADCRUMB_FIELD values.
+		// Helper traits for dealing with varargs values. The std::tuple specializations are for the RHI_BREADCRUMB_FIELD values.
 		//
 		//		- TDescType    : Type passed to the TRHIBreadcrumbDesc template.
 		//		- TValueType   : The under-lying non-reference type of the vararg. Fields are unpacked.

@@ -160,7 +160,7 @@ FVulkanQueryPool* FVulkanDevice::AcquireOcclusionQueryPool(uint32 NumQueries)
 
 	TArray<FVulkanQueryPool*>& FreeOcclusionPools = FreeQueryPools[(int32)EVulkanQueryPoolType::Occlusion];
 
-	// Destroy pools that can't accomodate our new minimum size
+	// Destroy pools that can't accommodate our new minimum size
 	for (int32 Index = FreeOcclusionPools.Num() - 1; Index >= 0; --Index)
 	{
 		FVulkanQueryPool* Pool = FreeOcclusionPools[Index];

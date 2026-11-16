@@ -2490,7 +2490,7 @@ bool FD3D12DynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArr
 			{
 				GetAvailableResolutionsForOutput(Output, Resolutions, bIgnoreRefreshRate);
 
-				// Only allow the desktop resolution if SetFullscreenState is expected to fail to allow borderless to seemlessly take over.
+				// Only allow the desktop resolution if SetFullscreenState is expected to fail to allow borderless to seamlessly take over.
 				// Undocumented but assume exclusive only works if the the display is primary, i.e. top-left at (0, 0), or the display is connected to the chosen adapter.
 				if (OutputDesc.DesktopCoordinates.left != 0 || OutputDesc.DesktopCoordinates.top != 0)
 				{

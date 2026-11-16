@@ -349,7 +349,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 		// Retrieve the GPU crash dump data
 		if( FAILED( hr = INTC_RetrieveGpuCrashDump( CrashDumpInfo ) ) )
 		{
-			UE_LOGF( LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump retreival error: HRESULT = 0x%08x", hr );
+			UE_LOGF( LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump retrieval error: HRESULT = 0x%08x", hr );
 			return false;
 		}
 

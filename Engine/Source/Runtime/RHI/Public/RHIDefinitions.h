@@ -92,7 +92,7 @@ using FSpecializationViewType      = TConstArrayView<FSpecializationKeyType>;
  * This type will always store a numeric suffix explicitly inside itself and never in the name table so it will always be at least 12 bytes
  * regardless of the value of UE_FNAME_OUTLINE_NUMBER.
  * It is not comparable or convertible to other name types to encourage its use only for debugging and avoid using more storage than necessary
- * for the primary use cases of FName (names of objects, assets etc which are widely used and therefor deduped in the name table).
+ * for the primary use cases of FName (names of objects, assets etc which are widely used and therefore deduped in the name table).
  */
 class FDebugName
 {

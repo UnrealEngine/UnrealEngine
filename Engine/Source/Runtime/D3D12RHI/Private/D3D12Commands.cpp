@@ -230,7 +230,7 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 	{
 		StagingBuffer->SafeRelease();
 
-		// Unknown aligment requirement for sub allocated read back buffer data
+		// Unknown alignment requirement for sub allocated read back buffer data
 		uint32 AllocationAlignment = 16;
 		const D3D12_RESOURCE_DESC BufferDesc = CD3DX12_RESOURCE_DESC::Buffer(NumBytes, D3D12_RESOURCE_FLAG_NONE);		
 		GetParentDevice()->GetDefaultBufferAllocator().AllocDefaultResource(
@@ -268,7 +268,7 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 
 		if (bRayTracingAccellerationStruct)
 		{
-			UE_LOGF(LogD3D12RHI, Warning, "RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %ls", *SourceBufferRHI->GetName().GetPlainNameString());
+			UE_LOGF(LogD3D12RHI, Warning, "RHICopyToStagingBuffer cannot be used on the RayTracing Acceleration structure %ls", *SourceBufferRHI->GetName().GetPlainNameString());
 		}
 		else
 		{

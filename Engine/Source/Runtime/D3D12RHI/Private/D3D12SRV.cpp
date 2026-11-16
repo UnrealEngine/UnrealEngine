@@ -60,7 +60,7 @@ void FD3D12ShaderResourceView::ResourceRenamed(FD3D12ContextArray const& Context
 
 	//
 	// Buffer SRV descriptors contain offsets / GPU virtual addresses which need to be updated to match the new resource location.
-	// Use the values we saved during intialization to find the start of the viewed data at the new location.
+	// Use the values we saved during initialization to find the start of the viewed data at the new location.
 	//
 
 	if (D3DViewDesc.ViewDimension == D3D12_SRV_DIMENSION_BUFFER)

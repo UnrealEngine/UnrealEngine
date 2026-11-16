@@ -937,7 +937,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		if (CVarD3D12RHIStablePowerState.GetValueOnAnyThread() == 2)
 		{
 			bool bWorked = SUCCEEDED(RootDevice->SetStablePowerState(true));
-			// This will fail if windows developper mode is not enabled. Windows will remove the adapter on failure, so we can't really gracefully exit here.
+			// This will fail if windows developer mode is not enabled. Windows will remove the adapter on failure, so we can't really gracefully exit here.
 			checkf(bWorked, TEXT("Enabling state power state requires Windows developer mode to be enabled."));
 		}
 	}
@@ -1059,7 +1059,7 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 			{
 				void* ParamContext = this;
 				
-				// To control exactly what we want to print out we need to disale the Debug output and ignore all filters if any
+				// To control exactly what we want to print out we need to disable the Debug output and ignore all filters if any
 				pd3dInfoQueue1->RegisterMessageCallback(D3D12MessageCallBack, D3D12_MESSAGE_CALLBACK_IGNORE_FILTERS, ParamContext, &GD3D12CallBackCookie);
 				pd3dInfoQueue1->SetMuteDebugOutput(true);
 
@@ -1099,7 +1099,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 	// Wait for the rendering thread to go idle.
 	FlushRenderingCommands();
 
-	// Set the static root singature mode to use
+	// Set the static root signature mode to use
 	StaticRootSignatureMode = InStaticRootSignatureMode;
 
 	// Use a debug device if specified on the command line.
@@ -1507,7 +1507,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 					GRHISupportsMeshShadersTier0 = GRHISupportsMeshShadersTier1 = (D3D12Caps7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1);
 				}
 
-				// If SM 6.0 is supported, DXIL is the preferred shader code format for preview platforms. Multi-patform cooks can still share their shader code betweeen D3D11 and D3D12 from the DDC.
+				// If SM 6.0 is supported, DXIL is the preferred shader code format for preview platforms. Multi-patform cooks can still share their shader code between D3D11 and D3D12 from the DDC.
 				if (Desc.MaxSupportedShaderModel >= D3D_SHADER_MODEL_6_0)
 				{
 					GRHIGlobals.PreferredPreviewShaderCodeFormat = TEXT("DXIL");
@@ -1721,7 +1721,7 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 		}
 
 
-		// ID3D12Device1::CreatePipelineLibrary() requires each blob to be specific to the given adapter. To do this we create a unique file name with from the adpater desc. 
+		// ID3D12Device1::CreatePipelineLibrary() requires each blob to be specific to the given adapter. To do this we create a unique file name with from the adapter desc. 
 		// Note that : "The uniqueness of an LUID is guaranteed only until the system is restarted" according to windows doc and thus can not be reused.
 		const FString UniqueDeviceCachePath = FString::Printf(TEXT("V%d_D%d_S%d_R%d.ushaderprecache"), Desc.Desc.VendorId, Desc.Desc.DeviceId, Desc.Desc.SubSysId, Desc.Desc.Revision);
 		FString GraphicsCacheFile = PIPELINE_STATE_FILE_LOCATION / FString::Printf(TEXT("D3DGraphics_%s"), *UniqueDeviceCachePath);

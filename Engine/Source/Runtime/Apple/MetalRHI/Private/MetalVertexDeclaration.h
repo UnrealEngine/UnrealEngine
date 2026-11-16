@@ -37,7 +37,7 @@ public:
 	/** This is the layout for the vertex elements */
 	FMetalHashedVertexDescriptor Layout;
 
-	/** Hash without considering strides which may be overriden */
+	/** Hash without considering strides which may be overridden */
 	uint32 BaseHash;
 
 	virtual bool GetInitializer(FVertexDeclarationElementList& Init) override final;

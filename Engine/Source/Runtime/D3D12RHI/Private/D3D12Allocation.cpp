@@ -384,7 +384,7 @@ uint32 FD3D12BuddyAllocator::AllocateBlock(uint32 order)
 		// Can't allocate a block that large
 		check(false); 
 		// Crash to avoid infinite recursivity
-		UE_LOGF(LogD3D12RHI, Fatal, "Buddy Allocator cant allocate a block that large (order %d)", order);
+		UE_LOGF(LogD3D12RHI, Fatal, "Buddy Allocator can't allocate a block that large (order %d)", order);
 	}
 
 	if (FreeBlocks[order].Num() == 0)
@@ -516,7 +516,7 @@ void FD3D12BuddyAllocator::Allocate(uint32 SizeInBytes, uint32 Alignment, FD3D12
 	}
 	else
 	{
-		// Place resources are intialized elsewhere
+		// Place resources are initialized elsewhere
 	}
 
 	// track the allocation
@@ -1038,7 +1038,7 @@ void FD3D12MultiBuddyAllocator::Reset()
 FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD3D12Device* InParentDevice, const FString& InName)
 	: FD3D12AdapterChild(InParent)
 	, FD3D12DeviceChild(InParentDevice)
-	, FD3D12MultiNodeGPUObject(InParentDevice->GetGPUMask(), FRHIGPUMask::All()) // Upload memory, thus they can be trivially visibile to all GPUs
+	, FD3D12MultiNodeGPUObject(InParentDevice->GetGPUMask(), FRHIGPUMask::All()) // Upload memory, thus they can be trivially visible to all GPUs
 	, TraceHeapId(MemoryTrace_HeapSpec(EMemoryTraceRootHeap::VideoMemory, *FString(InName + TEXT(" (UploadHeapAllocator)"))))
 	, SmallBlockAllocator(
 		InParentDevice
@@ -1636,7 +1636,7 @@ void FD3D12DefaultBufferAllocator::FreeDefaultBufferPools()
 	{
 		if (DefaultBufferPool)
 		{
-			// No frame lag, delete all unused pages immediatly
+			// No frame lag, delete all unused pages immediately
 			DefaultBufferPool->CleanUpAllocations(0);
 
 			delete DefaultBufferPool;

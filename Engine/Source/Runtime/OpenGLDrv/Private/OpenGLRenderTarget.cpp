@@ -871,7 +871,7 @@ void FOpenGLDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 
 void FOpenGLDynamicRHI::RHIMapStagingSurface_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 GPUIndex, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight)
 {
-	// Fence is not important, GL driver handles synchonization
+	// Fence is not important, GL driver handles synchronization
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
 	RHICmdList.EnqueueLambda([TextureRHI, &OutData, &OutWidth, &OutHeight](FRHICommandListImmediate&)

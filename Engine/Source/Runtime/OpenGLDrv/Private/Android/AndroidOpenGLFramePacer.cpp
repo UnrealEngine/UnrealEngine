@@ -446,7 +446,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(FPlatformOpenGLSurfaceContext* Surfac
 			if (FrameIDs[(int32(NextFrameIDSlot) - 1) % NUM_FRAMES_TO_MONITOR])
 				// not supported   && eglGetFrameTimestampsSupportedANDROID_p && eglGetFrameTimestampsSupportedANDROID_p(eglDisplay, eglSurface, EGL_FIRST_COMPOSITION_START_TIME_ANDROID))
 			{
-				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID retured true for EGL_FIRST_COMPOSITION_START_TIME_ANDROID");
+				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID returned true for EGL_FIRST_COMPOSITION_START_TIME_ANDROID");
 				EGLint TimestampList = EGL_FIRST_COMPOSITION_START_TIME_ANDROID;
 				//EGLint TimestampList = EGL_COMPOSITION_LATCH_TIME_ANDROID;
 				//EGLint TimestampList = EGL_LAST_COMPOSITION_START_TIME_ANDROID;
@@ -487,7 +487,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(FPlatformOpenGLSurfaceContext* Surfac
 			}
 			else
 			{
-				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID doesn't exist or retured false for EGL_FIRST_COMPOSITION_START_TIME_ANDROID, discarding eglGetNextFrameIdANDROID_p and eglGetFrameTimestampsANDROID_p");
+				//UE_CLOGF(bPrintOnce, LogRHI, Log, "eglGetFrameTimestampsSupportedANDROID doesn't exist or returned false for EGL_FIRST_COMPOSITION_START_TIME_ANDROID, discarding eglGetNextFrameIdANDROID_p and eglGetFrameTimestampsANDROID_p");
 			}
 			//bPrintOnce = false;
 		}

@@ -24,7 +24,7 @@ enum class EPSOPrecacheResult;
  * PSO_COOKONLY_DATA
  * - Is a transitory data area that should only be used during the cook and stable pipeline cache file generation processes.
  * - If def'ing it out in GAME builds helps to reduce confusion as to where the actual data resides
- * - Should not be serialized or used in comparsion operations (e.g. UsageMask: PSO need to be able to compare equal with different Masks during cook).
+ * - Should not be serialized or used in comparison operations (e.g. UsageMask: PSO need to be able to compare equal with different Masks during cook).
  */
 #define PSO_COOKONLY_DATA (WITH_EDITOR || IS_PROGRAM)
 
@@ -245,7 +245,7 @@ struct FPipelineCacheFileFormatPSO
 	/** Prints out human-readable representation of the PSO, for any type */
 	RHI_API FString ToStringReadable() const;
 	
-	// Potential cases for seperating verify logic if requiired: RunTime-Logging, RunTime-UserCaching, RunTime-PreCompile, CommandLet-Cooking
+	// Potential cases for separating verify logic if requiired: RunTime-Logging, RunTime-UserCaching, RunTime-PreCompile, CommandLet-Cooking
 	RHI_API bool Verify() const;
 };
 
@@ -289,7 +289,7 @@ struct FPipelineCachePSOHeader
 extern RHI_API const uint32 FPipelineCacheFileFormatCurrentVersion;
 
 /*
- * User definable Mask Comparsion function:
+ * User definable Mask Comparison function:
  * @param ReferenceMask is the Current Bitmask set via SetGameUsageMask
  * @param PSOMask is the PSO UsageMask
  * @return Function should return true if this PSO is to be precompiled or false otherwise
@@ -337,7 +337,7 @@ public:
 	RHI_API static bool SavePipelineFileCacheFrom(uint32 GameVersion, EShaderPlatform Platform, FString const& Path, const TSet<FPipelineCacheFileFormatPSO>& PSOs);
 	RHI_API static bool MergePipelineFileCaches(FString const& PathA, FString const& PathB, FPipelineFileCacheManager::PSOOrder Order, FString const& OutputPath);
 																				
-	/* Open the pipeline file cache for the specfied name and platform. If successful, the GUID of the game file will be returned in OutGameFileGuid */
+	/* Open the pipeline file cache for the specified name and platform. If successful, the GUID of the game file will be returned in OutGameFileGuid */
 	RHI_API static bool OpenPipelineFileCache(const FString& Key, const FString& CacheName, EShaderPlatform Platform, FGuid& OutGameFileGuid);
 
 	/* Open the user pipeline file cache for the specified name and platform. The user cache is always created even if the file was not present when opened.
@@ -359,7 +359,7 @@ public:
 
 	/*
 	 * This PSO has failed compile and is invalid - this cache should not return this invalid PSO from subsequent calls for PreCompile requests.
-	 * Note: Not implementated for Compute that has no flag to say it came from this cache - don't want to consume failures that didn't propagate from this cache.
+	 * Note: Not implemented for Compute that has no flag to say it came from this cache - don't want to consume failures that didn't propagate from this cache.
 	 */
 	RHI_API static void RegisterPSOCompileFailure(uint32 RunTimeHash, FGraphicsPipelineStateInitializer const& Initializer);
 	
@@ -395,7 +395,7 @@ public:
 	/**
 	 * Define the Current Game Usage Mask and a comparison function to compare this mask against the recorded mask in each PSO
 	 * @param GameUsageMask Current Game Usage Mask to set, typically from user quality settings
-	 * @param InComparisonFnPtr Pointer to the comparsion function - see above FPSOMaskComparisonFn definition for details
+	 * @param InComparisonFnPtr Pointer to the comparison function - see above FPSOMaskComparisonFn definition for details
 	 * @returns the old mask
 	 */
 	RHI_API static uint64 SetGameUsageMaskWithComparison(uint64 GameUsageMask, FPSOMaskComparisonFn InComparisonFnPtr);

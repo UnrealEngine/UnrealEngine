@@ -2289,7 +2289,7 @@ void FOpenGLDynamicRHI::FOpenGLFenceKick::Reset()
 
 void FOpenGLDynamicRHI::FOpenGLFenceKick::InsertKick()
 {
-	// record syncs incase a create/destroy pair is optimised by the driver.
+	// record syncs in case a create/destroy pair is optimised by the driver.
 	UGLsync Sync = FOpenGL::FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 	Syncs.Add(Sync);
 	check(Syncs.Num() < 10000); // arbitrary check to ensure that we do eventually reset the array.

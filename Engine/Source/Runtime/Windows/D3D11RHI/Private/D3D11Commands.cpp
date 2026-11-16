@@ -311,7 +311,7 @@ void FD3D11DynamicRHI::RHISetBoundShaderState(FRHIBoundShaderState* BoundShaderS
 	DirtyUniformBuffers[SF_Pixel] = 0xffff;
 	DirtyUniformBuffers[SF_Geometry] = 0xffff;
 
-	// Shader changed.  All UB's must be reset by high level code to match other platforms anway.
+	// Shader changed.  All UB's must be reset by high level code to match other platforms anyway.
 	// Clear to catch those bugs, and bugs with stale UB's causing layout mismatches.
 	// Release references to bound uniform buffers.
 	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)

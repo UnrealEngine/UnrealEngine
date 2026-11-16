@@ -168,7 +168,7 @@ protected:
 	virtual FRHIMemoryPool* CreateNewPool(int16 InPoolIndex, uint32 InMinimumAllocationSize, ERHIPoolResourceTypes InAllocationResourceType) override;
 	virtual bool HandleDefragRequest(FRHIContextArray const& Contexts, FRHIPoolAllocationData* InSourceBlock, FRHIPoolAllocationData& InTmpTargetBlock) override;
 	
-	// Placed resource allocation helper function which can be overriden
+	// Placed resource allocation helper function which can be overridden
 	virtual FD3D12Resource* CreatePlacedResource(
 		const FRHIPoolAllocationData& InAllocationData,
 		const FD3D12ResourceDesc& InDesc,

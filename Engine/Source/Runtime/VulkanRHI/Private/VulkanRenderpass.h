@@ -826,7 +826,7 @@ public:
 		ViewMask[1] = MultiviewMask;
 
 		/*
-		Bit mask that specifices correlation between views
+		Bit mask that specifies correlation between views
 		An implementation may use this for optimizations (concurrent render)
 		*/
 		CorrelationMask = MultiviewMask;

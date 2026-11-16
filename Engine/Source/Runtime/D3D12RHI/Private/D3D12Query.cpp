@@ -513,7 +513,7 @@ bool FD3D12DynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint64
 	else
 	{
 		// Pick the first query that has a valid sync point.  If none have a valid sync point, the function will return failure, so it
-		// doesn't matter which we pick.  We need to set Query outisde the loop to avoid an uninitialized variable compile error, so
+		// doesn't matter which we pick.  We need to set Query outside the loop to avoid an uninitialized variable compile error, so
 		// we check the first item before starting the loop.
 		FD3D12RenderQuery::FLinkedObjectIterator CurrentQuery((FD3D12RenderQuery*)QueryRHI);
 		Query = CurrentQuery.Get();

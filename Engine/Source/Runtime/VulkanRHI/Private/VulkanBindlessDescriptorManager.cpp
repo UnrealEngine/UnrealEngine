@@ -676,7 +676,7 @@ uint32 FVulkanBindlessDescriptorManager::GetBindingPushDataOffset(EShaderFrequen
 	// A full stage has MaxUniformBuffersPerStage indices.  
 	// The first one is 64bit in case an address is used directly (in the case of temporary buffers for globals)
 	// The other bindings all use 32bit indices into the resource heap
-	// Spec requires push addresses offsets to be 8byte aligned, so make sure the first iten of each stage respects this
+	// Spec requires push addresses offsets to be 8byte aligned, so make sure the first item of each stage respects this
 	constexpr uint32 FullStageSize = Align(sizeof(uint64) + ((VulkanBindless::MaxUniformBuffersPerStage - 1) * sizeof(uint32)), 8u);
 	const uint32 BindingOffset = (BindingIndex == 0) ? 0u : 4u + (BindingIndex * sizeof(uint32));
 
@@ -1170,7 +1170,7 @@ void FVulkanBindlessDescriptorManager::FreeDescriptors(FRHIDescriptorAllocation 
 void FVulkanBindlessDescriptorManager::UpdateDescriptorInternal(const FVulkanContextArray& Contexts, FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate)
 {
 	check(UseDescriptorBuffers());
-	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
+	checkf(DescriptorHandle.IsValid(), TEXT("Attempting to update invalid descriptor handle!"));
 
 	const VkDescriptorType DescriptorType = GetVkDescriptorTypeFromUEDescriptorType(DescriptorHandle.GetType());
 

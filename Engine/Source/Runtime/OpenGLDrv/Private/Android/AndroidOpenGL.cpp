@@ -29,7 +29,7 @@ static TAutoConsoleVariable<int32> CVarEnableAdrenoTilingHint(
 	1,
 	TEXT("Whether Adreno-based Android devices should hint to the driver to use tiling mode for the mobile base pass.\n")
 	TEXT("  0 = hinting disabled\n")
-	TEXT("  1 = hinting enabled for Adreno devices running Andorid 8 or earlier [default]\n")
+	TEXT("  1 = hinting enabled for Adreno devices running Android 8 or earlier [default]\n")
 	TEXT("  2 = hinting always enabled for Adreno devices\n"));
 
 static TAutoConsoleVariable<int32> CVarDisableEarlyFragmentTests(

@@ -2510,7 +2510,7 @@ public:
 					return static_cast<FMemoryReader*>(nullptr);
 				};
 
-				// Assume caller has handled Platform specifc path + filename
+				// Assume caller has handled Platform specific path + filename
 				TArray<uint8> SaveBytes;
 				FArchive* FileWriter;
 				bool bUseMemoryWriter = (Mode == FPipelineFileCacheManager::SaveMode::BoundPSOsOnly);
@@ -3647,7 +3647,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 					}
 				}
 					
-				// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnessary file saves
+				// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnecessary file saves
 				if(!IsReferenceMaskSet(FPipelineFileCacheManager::GameUsageMask, CurrentUsageData.UsageMask))
 				{
 					CurrentUsageData.UsageMask |= FPipelineFileCacheManager::GameUsageMask;
@@ -3740,7 +3740,7 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipe
 						}
 					}
 					
-					// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnessary file saves
+					// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnecessary file saves
 					if(!IsReferenceMaskSet(FPipelineFileCacheManager::GameUsageMask, CurrentUsageData.UsageMask))
 					{
 						CurrentUsageData.UsageMask |= FPipelineFileCacheManager::GameUsageMask;
@@ -3834,7 +3834,7 @@ void FPipelineFileCacheManager::CacheRayTracingPSO(const FRayTracingPipelineStat
 						}
 					}
 
-					// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnessary file saves
+					// Only set if the file cache doesn't have this Mask for the PSO - avoid making more entries and unnecessary file saves
 					if (!IsReferenceMaskSet(FPipelineFileCacheManager::GameUsageMask, CurrentUsageData.UsageMask))
 					{
 						CurrentUsageData.UsageMask |= FPipelineFileCacheManager::GameUsageMask;
@@ -4005,7 +4005,7 @@ struct FPipelineCacheFileData
                             *FileAReader << PSO;
 							
 #if PSO_COOKONLY_DATA
-							// Tools get cook data populated into the PSO as the PSOs can be independant from Meta data
+							// Tools get cook data populated into the PSO as the PSOs can be independent from Meta data
 							if(Data.Header.Version >= (uint32)EPipelineCacheFileFormatVersions::PSOUsageMask)
 							{
                             	PSO.UsageMask = Entry.Value.UsageMask;

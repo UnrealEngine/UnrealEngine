@@ -96,7 +96,7 @@ public:
 				OutLayerProperties[i].LayerProperties = TempLayerProperties[i];
 				OutLayerProperties[i].ExtensionProperties = FVulkanInstanceExtension::GetDriverSupportedInstanceExtensions(TempLayerProperties[i].layerName);
 
-				UE_LOGF(LogVulkanRHI, Display, "Intance Layer %s provides %d extensions:", TempLayerProperties[i].layerName, (int)OutLayerProperties[i].ExtensionProperties.Num());
+				UE_LOGF(LogVulkanRHI, Display, "Instance Layer %s provides %d extensions:", TempLayerProperties[i].layerName, (int)OutLayerProperties[i].ExtensionProperties.Num());
 				for (VkExtensionProperties ep : OutLayerProperties[i].ExtensionProperties)
 				{
 					UE_LOGF(LogVulkanRHI, Display, "  %s", ep.extensionName);

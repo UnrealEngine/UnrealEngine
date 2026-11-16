@@ -733,7 +733,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		CommandBuffer.SetUnusedGraphicsDynamicStates();
 	}
 
-	// Bunch of macros to make dynamic state comparions below easier to read
+	// Bunch of macros to make dynamic state comparisons below easier to read
 #define VULKAN_DYNAMIC_STATE_COMPARE(Name)       (LastDynamicStateUpdate->Name != NewDynamicState.Name)
 #define VULKAN_DYNAMIC_STATE_COMPARE1(Name)      VULKAN_DYNAMIC_STATE_COMPARE(Name)
 #define VULKAN_DYNAMIC_STATE_COMPARE2(Name, ...) VULKAN_DYNAMIC_STATE_COMPARE(Name) __VA_OPT__( || VULKAN_DYNAMIC_STATE_COMPARE1(__VA_ARGS__))
@@ -1036,7 +1036,7 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 			{
 				DynamicRenderingInfo = Context.GetParallelRenderPassInfo()->DynamicRenderingInfo.Get();
 			}
-			checkf(DynamicRenderingInfo, TEXT("Missing DynamicRenderingInfo fo input attachments!"));
+			checkf(DynamicRenderingInfo, TEXT("Missing DynamicRenderingInfo for input attachments!"));
 			return DynamicRenderingInfo;
 		};
 

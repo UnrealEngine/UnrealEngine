@@ -57,7 +57,7 @@ void FD3D12DescriptorCache::Init(uint32 InNumLocalViewDescriptors, uint32 InNumS
 	bUsingViewHeap = !IsFullyBindless() || GetParentDevice()->GetParentAdapter()->UsesCBVDescriptorTables();
 #endif
 
-	// Always Init a local sampler heap as the high level cache will always miss initialy
+	// Always Init a local sampler heap as the high level cache will always miss initially
 	// so we need something to fall back on (The view heap never rolls over so we init that one
 	// lazily as a backup to save memory)
 	LocalSamplerHeap.Init(IsFullyBindless() ? 0 : InNumSamplerDescriptors, ERHIDescriptorHeapType::Sampler);

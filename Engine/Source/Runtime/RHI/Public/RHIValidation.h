@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	RHIValidation.h: Public Valdation RHI definitions.
+	RHIValidation.h: Public Validation RHI definitions.
 =============================================================================*/
 
 #pragma once 
@@ -266,7 +266,7 @@ public:
 
 	/**
 	 * Attempts to open a shader library for the given shader platform & name within the provided directory.
-	 * @param Platform The shader platform for shaders withing the library.
+	 * @param Platform The shader platform for shaders within the library.
 	 * @param FilePath The directory in which the library should exist.
 	 * @param Name The name of the library, i.e. "Global" or "Unreal" without shader-platform or file-extension qualification.
 	 * @return The new library if one exists and can be constructed, otherwise nil.

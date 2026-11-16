@@ -324,7 +324,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 		bForceLinearTexture = true;
 	}
 
-	// Works arround an AMD driver bug where InterlockedMax() on a R32 Texture2D ends up with incorrect memory order swizzling
+	// Works around an AMD driver bug where InterlockedMax() on a R32 Texture2D ends up with incorrect memory order swizzling
 	if (IsRHIDeviceAMD() && (InDesc.Format == PF_R32_UINT && UEFlags == (TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible)))
 	{
 		bForceLinearTexture = true;
@@ -2062,7 +2062,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 	InitViews(ImageUsageFlags);
 
-	// Now that everything is set, make the texture elligible for defrag by setting the owner
+	// Now that everything is set, make the texture eligible for defrag by setting the owner
 	Device->GetMemoryManager().SetPoolAllocationOwner(Allocation, this);
 }
 
@@ -2097,7 +2097,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 			const bool bRenderTarget = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
 			const bool bDoInitialClear = bRenderTarget;
-			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefinied to avoid transitioning the texture when aliasing
+			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefined to avoid transitioning the texture when aliasing
 
 			if (!EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_Presentable))
 			{
@@ -2295,7 +2295,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 
 			const bool bRenderTarget = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
 			const bool bDoInitialClear = bRenderTarget;
-			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefinied to avoid transitioning the texture when aliasing
+			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefined to avoid transitioning the texture when aliasing
 
 			FRHICommandList& RHICmdList = FRHICommandListImmediate::Get();
 			SetInitialImageState(RHICmdList, InitialLayout, bDoInitialClear, InCreateDesc.ClearValue, false);

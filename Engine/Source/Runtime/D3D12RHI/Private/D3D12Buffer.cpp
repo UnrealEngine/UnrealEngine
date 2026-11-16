@@ -378,7 +378,7 @@ void FD3D12Buffer::GetResourceDescAndAlignment(const FRHIBufferCreateDesc& Creat
 {
 	ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(CreateDesc.Size);
 
-	// Align size to 16 so RAW buffer view can be created without loosing any data at the end when dividing num elements by 4
+	// Align size to 16 so RAW buffer view can be created without losing any data at the end when dividing num elements by 4
 	ResourceDesc.Width = Align(ResourceDesc.Width, RHI_RAW_VIEW_ALIGNMENT);
 
 	if (EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::UnorderedAccess))

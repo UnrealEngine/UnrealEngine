@@ -82,7 +82,7 @@ namespace UE::ShaderStatDefinitions
 	/** This platform's definitions, parsed from config on first use. */
 	RHI_API FDefinitions Get(EShaderPlatform Platform);
 
-	/** Re-reads every platform's definitions, so a range can be retuned without a restart. Backs
+	/** Re-reads every platform's definitions, so a range can be returned without a restart. Backs
 	 *  r.ShaderStatDefinitions.Reload. Definitions a reload no longer finds are dropped. */
 	RHI_API void Reload();
 

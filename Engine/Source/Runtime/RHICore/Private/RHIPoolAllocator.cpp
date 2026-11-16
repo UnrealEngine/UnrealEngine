@@ -15,7 +15,7 @@ static int32 GRHIPoolAllocatorDefragMaxPoolsToClear = 1;
 static FAutoConsoleVariableRef CVarRHIPoolAllocatorDefragMaxPoolsToClear(
 	TEXT("RHIPoolAllocator.DefragMaxPoolsToClear"),
 	GRHIPoolAllocatorDefragMaxPoolsToClear,
-	TEXT("Maximum amount of pools to try and clear during a single alloctor defrag call (default: 1 - negative then all pools will be tried and no timeslicing)"),
+	TEXT("Maximum amount of pools to try and clear during a single allocator defrag call (default: 1 - negative then all pools will be tried and no timeslicing)"),
 	ECVF_Default);
 
 static int32 GRHIPoolAllocatorValidateLinkList = 0;
@@ -418,10 +418,10 @@ void FRHIMemoryPool::Deallocate(FRHIPoolAllocationData& AllocationData)
 	check(AllocationData.IsLocked());
 	check(PoolIndex == AllocationData.GetPoolIndex());
 
-	// Original allocation is used to compute the orignal aligned allocation size
+	// Original allocation is used to compute the original aligned allocation size
 	uint32 AllocationAlignment = AllocationData.GetAlignment();
 
-	// Free block should not be locked anymore - can be reused immediatly when we get to actual pool deallocate
+	// Free block should not be locked anymore - can be reused immediately when we get to actual pool deallocate
 	bool bLocked = false;
 	uint64 AllocationSize = AllocationData.GetSize();
 

@@ -1178,7 +1178,7 @@ void FD3D12QuantizedBoundShaderState::InitShaderRegisterCounts(const D3D12_RESOU
 	// root signature so we round the size up to the closest power of 2 to accomplish 2 goals: 1) keep the size of
 	// the table closer to the required size to limit descriptor heap usage due to required empty descriptors,
 	// 2) encourage root signature reuse by having other shader root signature table sizes fall within the size rounding.
-	// Sampler and Shader resouce view table sizes must match signature on Tier 1 hardware and Constant buffer and
+	// Sampler and Shader resource view table sizes must match signature on Tier 1 hardware and Constant buffer and
 	// Unorded access views table sizes must match signature on tier 2 hardware. On hardware > tier 2 the actual descriptor
 	// table size used during the draw/dispatch doesn't need to match the root signature size so we encourage reuse by using
 	// the max size. More info here: https://learn.microsoft.com/en-us/windows/win32/direct3d12/hardware-support,

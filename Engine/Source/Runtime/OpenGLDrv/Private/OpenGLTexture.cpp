@@ -843,7 +843,7 @@ void FOpenGLDynamicRHI::ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex,
 	
 	const int32 BufferIndex = MipIndex * (Texture->bCubemap ? 6 : 1) * Texture->GetEffectiveSizeZ() + ArrayIndex;
 	
-	// Standard path with a PBO mirroring ever slice of a texture to allow multiple simulataneous maps
+	// Standard path with a PBO mirroring ever slice of a texture to allow multiple simultaneous maps
 	if (!IsValidRef(Texture->PixelBuffers[BufferIndex]))
 	{
 		const FRHIBufferCreateDesc CreateDesc =
@@ -1065,7 +1065,7 @@ void* FOpenGLTexture::Lock(uint32 InMipIndex,uint32 ArrayIndex,EResourceLockMode
 			RemoveEvictionData();
 		}
 
-		// Standard path with a PBO mirroring ever slice of a texture to allow multiple simulataneous maps
+		// Standard path with a PBO mirroring ever slice of a texture to allow multiple simultaneous maps
 		bool bBufferExists = true;
 		if (!IsValidRef(PixelBuffers[BufferIndex]))
 		{
@@ -1392,7 +1392,7 @@ bool FOpenGLTexture::CanBeEvicted()
 	// if we're aliased check that there's no eviction data.
 	check(!bCanCreateAsEvicted || !bAlias || (EvictionParamsPtr->MipImageData.Num() == 0 && EvictionParamsPtr->MipImageData.Num() != this->GetNumMips()));
 
-	// cant evict if we're aliased, or there are mips are not backed by stored data.
+	// can't evict if we're aliased, or there are mips are not backed by stored data.
 	bool bRet = bCanCreateAsEvicted && EvictionParamsPtr->MipImageData.Num() == this->GetNumMips() && EvictionParamsPtr->AreAllMipsPresent();
 
 	return bRet;

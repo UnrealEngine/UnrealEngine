@@ -111,7 +111,7 @@ MTLLibraryPtr FMetalShaderLibrary::FLazyMetalLib::EnsureLoaded(FMetalDevice& Met
 
 			if (!Ptr)
 			{
-				UE_LOGF(LogMetal, Error, "Metal library creationg error: %ls", *NSStringToFString(Error->description()));
+				UE_LOGF(LogMetal, Error, "Metal library creation error: %ls", *NSStringToFString(Error->description()));
 				UE_LOGF(LogMetal, Fatal, "Failed to create library: %ls", *FilePath);
 			}
 

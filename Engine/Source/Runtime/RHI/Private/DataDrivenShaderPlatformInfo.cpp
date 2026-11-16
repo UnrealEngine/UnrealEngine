@@ -155,7 +155,7 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	bSupportsDOFHybridScattering = true;
 	bSupportsWaterIndirectDraw = true;
 	bSupportsAsyncPipelineCompilation = true;
-	bSupportsVertexShaderSRVs = true; // Explicitly overriden to false for ES 3.1 platforms via DDPI ini
+	bSupportsVertexShaderSRVs = true; // Explicitly overridden to false for ES 3.1 platforms via DDPI ini
 	bSupportsVertexShaderUAVs = uint32(ERHIFeatureSupport::Unsupported);
 	bSupportsTypedBufferSRVs = true;
 	bSupportsManualVertexFetch = true;

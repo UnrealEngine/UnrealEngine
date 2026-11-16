@@ -1077,7 +1077,7 @@ FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateCha
 		FTranslateState* Expected = nullptr;	
 		if (TranslateJobs.Previous->Next.compare_exchange_strong(Expected, TranslateJobs.Current))
 		{
-			// Succesfully appended to the queue before the previous task finished.
+			// Successfully appended to the queue before the previous task finished.
 			check(Expected == nullptr);
 		}
 		else

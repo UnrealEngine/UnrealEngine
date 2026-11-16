@@ -2301,7 +2301,7 @@ namespace RHIValidation
 		FString DstPipelineName = *GetRHIPipelineName(DstPipeline);
 		return FString::Printf(
 			BARRIER_TRACKER_LOG_PREFIX_RESNAME
-			TEXT("Attemped to begin a resource transition for resource %s on the %s pipeline but skipping the transition on the %s pipeline (which is allowed with the NoFence flag), however no external\n")
+			TEXT("Attempted to begin a resource transition for resource %s on the %s pipeline but skipping the transition on the %s pipeline (which is allowed with the NoFence flag), however no external\n")
 			TEXT("fence was issued between these two pipelines between this begin transition and the last end transition call on the %s pipeline. You must insert a manual fence from '%s' to '%s'.\n")
 			BARRIER_TRACKER_LOG_SUFFIX,
 			*DebugName,
@@ -2471,7 +2471,7 @@ namespace RHIValidation
 		FString DebugName = GetResourceDebugName(Resource, SubresourceIndex);
 		return FString::Printf(
 			BARRIER_TRACKER_LOG_PREFIX_RESNAME
-			TEXT("Attempted to begin a resource transition for resource %s whilst not having the flag EResourceTransitionFlags::IgnoreAfterState matching the previous transiton. Transition with EResourceTransitionFlags::IgnoreAfterState always needs to be done in pairs.\n\n")
+			TEXT("Attempted to begin a resource transition for resource %s whilst not having the flag EResourceTransitionFlags::IgnoreAfterState matching the previous transition. Transition with EResourceTransitionFlags::IgnoreAfterState always needs to be done in pairs.\n\n")
 			TEXT("    --- Pending access states for this resource are:              %s\n")
 			TEXT("    --- Attempted access states for the current transition are: %s\n")
 			TEXT("    --- Pending pipelines for this resource are:                  %s\n")

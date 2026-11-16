@@ -131,7 +131,7 @@ struct FD3D12UniqueSamplerTable
 	FD3D12UniqueSamplerTable() = default;
 	FD3D12UniqueSamplerTable(FD3D12SamplerArrayDesc KeyIn, D3D12_CPU_DESCRIPTOR_HANDLE* Table)
 	{
-		FMemory::Memcpy(&Key, &KeyIn, sizeof(Key));//Memcpy to avoid alignement issues
+		FMemory::Memcpy(&Key, &KeyIn, sizeof(Key));//Memcpy to avoid alignment issues
 		FMemory::Memcpy(CPUTable, Table, Key.Count * sizeof(D3D12_CPU_DESCRIPTOR_HANDLE));
 	}
 

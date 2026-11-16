@@ -431,7 +431,7 @@ namespace OpenGLConsoleVariables
 	static FAutoConsoleVariableRef CVarUseGlClipControlIfAvailable(
 		TEXT("OpenGL.UseGlClipControlIfAvailable"),
 		bUseGlClipControlIfAvailable,
-		TEXT("If true, the engine trys to use glClipControl if the driver supports it."),
+		TEXT("If true, the engine tries to use glClipControl if the driver supports it."),
 		ECVF_RenderThreadSafe | ECVF_ReadOnly
 	);
 }

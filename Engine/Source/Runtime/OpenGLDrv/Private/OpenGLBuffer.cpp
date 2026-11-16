@@ -88,7 +88,7 @@ void* GetAllocation( void* Target, uint32 Size, uint32 Offset, uint32 Alignment 
 
 		if (SizeWithAlignmentPad > (PerFrameMax*4 - OffsetVB))
 		{
-			// We're wrapping, create dummy allocation and start at the begining
+			// We're wrapping, create dummy allocation and start at the beginning
 			uint32 Leftover = PerFrameMax*4 - OffsetVB;
 			PoolAllocation* Alloc = new PoolAllocation;
 			Alloc->BasePointer = 0;

@@ -191,7 +191,7 @@ void FMetalDescriptorHeap::FreeDescriptors(FRHIDescriptorAllocation Allocation)
 
 void FMetalDescriptorHeap::UpdateDescriptorImmediately(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData)
 {
-	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
+	checkf(DescriptorHandle.IsValid(), TEXT("Attempting to update invalid descriptor handle!"));
 	
 	uint32 DescriptorIndex = DescriptorHandle.GetIndex();
 	GetDescriptorMemory()[DescriptorIndex] = DescriptorData;

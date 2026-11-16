@@ -55,7 +55,7 @@ public:
 	virtual void ReleasePreloadedShaderGroup(int32 ShaderGroupIndex) {}
 	virtual int32 GetGroupIndexForShader(int32 ShaderIndex) const { return INDEX_NONE; }
 	virtual int32 GetLibraryId() { return LibraryId; }
-	/*CreateShader can return a null shader when bRequired == false. Usefull to debug dynamic shader preloading or when shaders haven't finished loading.*/
+	/*CreateShader can return a null shader when bRequired == false. Useful to debug dynamic shader preloading or when shaders haven't finished loading.*/
 	virtual TRefCountPtr<FRHIShader> CreateShader(int32 ShaderIndex, bool bRequired = true) { return nullptr; }
 	virtual void Teardown() {}
 

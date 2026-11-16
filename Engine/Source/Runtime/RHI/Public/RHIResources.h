@@ -4850,7 +4850,7 @@ enum class ESubpassHint : uint8
 	// Render pass has depth reading subpass
 	DepthReadSubpass,
 
-	// Mobile defferred shading subpass
+	// Mobile deferred shading subpass
 	DeferredShadingSubpass,
 
 	// Mobile MSAA custom resolve subpass. Includes DepthReadSubpass.

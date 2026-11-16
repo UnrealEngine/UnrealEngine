@@ -279,7 +279,7 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 
 	if (bUseTimelineSemaphores)
 	{
-		// We will add a timeline sempahore per payload
+		// We will add a timeline semaphore per payload
 		NumSignalSemaphores += NumPayloads;
 
 		TimelineInfos.Reserve(NumPayloads);

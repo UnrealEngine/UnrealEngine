@@ -1817,7 +1817,7 @@ public:
 			return true;
 		}
 
-		// check the local cahce which is safe because only this thread adds to it
+		// check the local cache which is safe because only this thread adds to it
 		TMap<TMyKey, TMyValue>& LocalCache = GetLocalCache();
 		// if it's not in the local cache then it will rebuild
 		Result = LocalCache.Find(InKey);
@@ -4971,7 +4971,7 @@ FGraphicsPipelineState* PipelineStateCache::FindGraphicsPipelineState(const FGra
 bool PipelineStateCache::IsPSOPrecachingEnabled()
 {	
 #if WITH_EDITOR
-	// Disables in the editor for now by default untill more testing is done - still WIP
+	// Disables in the editor for now by default until more testing is done - still WIP
 	return false;
 #else
 	return GPSOPrecaching != 0 && GRHISupportsPSOPrecaching;

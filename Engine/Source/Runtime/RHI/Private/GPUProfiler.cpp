@@ -1753,7 +1753,7 @@ namespace UE::RHI::GPUProfiler
 				// 
 				// An example would be a GPU queue that completes work and goes idle at time T. Later, the CPU issues a Signal without other prior work at time T + 100ms.
 				// The fence signal cannot have happened until time T + 100ms because the CPU hadn't instructed the GPU to do so until then.
-				// LastGPUCycles would still be set to time T, since that was the time of the preceeding EndWork event.
+				// LastGPUCycles would still be set to time T, since that was the time of the preceding EndWork event.
 				//
 				Result.GPUTimestampBOP = FMath::Max(LastGPUCycles, Event.CPUTimestamp);
 				Result.Value = Event.Value;

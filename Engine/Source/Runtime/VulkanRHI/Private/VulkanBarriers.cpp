@@ -255,7 +255,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 
 		case ERHIAccess::Present:
 			StageFlags = bIsSourceState ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-			// When transitionning out of present, the sema handles access.
+			// When transitioning out of present, the sema handles access.
 			// When transitioning into present, vkQueuePresentKHR guarantees visibility.
 			AccessFlags = 0;
 			Layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;

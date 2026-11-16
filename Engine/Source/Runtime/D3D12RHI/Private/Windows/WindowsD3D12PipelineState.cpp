@@ -134,7 +134,7 @@ void GraphicsPipelineCreationArgs_POD::Destroy()
 
 void FD3D12PipelineStateCache::OnPSOCreated(FD3D12PipelineState* PipelineState, const FD3D12LowLevelGraphicsPipelineStateDesc& Desc)
 {
-	const bool bAsync = /*!Desc.bFromPSOFileCache*/ false; // FORT-243931 - For now we need conclusive results of PSO creation succeess/failure synchronously to avoid PSO crashes
+	const bool bAsync = /*!Desc.bFromPSOFileCache*/ false; // FORT-243931 - For now we need conclusive results of PSO creation success/failure synchronously to avoid PSO crashes
 
 	// Actually create the PSO.
 	GraphicsPipelineCreationArgs Args(&Desc, PipelineLibrary.GetReference());
@@ -228,7 +228,7 @@ void FD3D12PipelineStateCache::RebuildFromDiskCache()
 			DiskCaches[PSO_CACHE_GRAPHICS].SetPointerAndAdvanceFilePosition((void**)&PSODesc->InputLayout.pInputElementDescs, PSODesc->InputLayout.NumElements * sizeof(D3D12_INPUT_ELEMENT_DESC), true);
 			for (uint32 j = 0; j < PSODesc->InputLayout.NumElements; j++)
 			{
-				// Get the Sematic name string
+				// Get the Semantic name string
 				uint32* stringLength = nullptr;
 				DiskCaches[PSO_CACHE_GRAPHICS].SetPointerAndAdvanceFilePosition((void**)&stringLength, sizeof(uint32));
 				DiskCaches[PSO_CACHE_GRAPHICS].SetPointerAndAdvanceFilePosition((void**)&PSODesc->InputLayout.pInputElementDescs[j].SemanticName, *stringLength, true);
@@ -385,7 +385,7 @@ void FD3D12PipelineStateCache::AddToDiskCache(const FD3D12LowLevelGraphicsPipeli
 			DiskCache.AppendData((void*)PsoDesc.InputLayout.pInputElementDescs, PsoDesc.InputLayout.NumElements * sizeof(D3D12_INPUT_ELEMENT_DESC));
 			for (uint32 i = 0; i < PsoDesc.InputLayout.NumElements; i++)
 			{
-				//Save the Sematic name string
+				//Save the Semantic name string
 				uint32 stringLength = (uint32)FPlatformString::Strnlen(PsoDesc.InputLayout.pInputElementDescs[i].SemanticName, IL_MAX_SEMANTIC_NAME);
 				stringLength++; // include the NULL char
 				DiskCache.AppendData((void*)&stringLength, sizeof(stringLength));
@@ -612,7 +612,7 @@ static void DumpShaderAsm(FString& String, const D3D12_SHADER_BYTECODE& Shader)
 #if D3D12RHI_USE_D3DDISASSEMBLE
 	if (Shader.pShaderBytecode)
 	{
-		// This function needs to load the bundled version of d3dcompiler lib explictly. Implicit linking results
+		// This function needs to load the bundled version of d3dcompiler lib explicitly. Implicit linking results
 		// in picking up the system lib by both the engine and SCWs (which links to this module), which makes
 		// the shader compilation system-dependent.
 		static pD3DDisassemble D3DDisasmFunc = nullptr;

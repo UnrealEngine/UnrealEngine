@@ -104,7 +104,7 @@ static uint32 D3D12RT_ComputeBytesPerPixel(DXGI_FORMAT Format)
 		break;
 	}
 
-	// @@ DXGIUtilities supercedes; remove this function ??
+	// @@ DXGIUtilities supersedes; remove this function ??
 	check(BytesPerPixel == UE::DXGIUtilities::GetFormatSizeInBytes(Format) );
 
 	return BytesPerPixel;

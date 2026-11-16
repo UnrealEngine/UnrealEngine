@@ -418,7 +418,7 @@ namespace VulkanRHI
 		/** Sanity checks an array of ranges */
 		static void SanityCheck(TArray<FRange>& Ranges);
 
-		/** Adds to the array while maintaing the sort. */
+		/** Adds to the array while maintaining the sort. */
 		static int32 Add(TArray<FRange>& Ranges, const FRange& Item);
 	};
 

@@ -453,7 +453,7 @@ bool FVulkanPipelineStateCacheManager::Load(const TArray<FString>& CacheFilename
 			UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineStateCacheManager: Binary pipeline cache '%ls' could not be loaded.", *BinaryCacheLoadingFilename);
 		}
 
-		// delete any renamed file that still remains, it cant be used.
+		// delete any renamed file that still remains, it can't be used.
 		PlatformFile.DeleteFile(*BinaryCacheLoadingFilename);
 	}
 
@@ -1470,7 +1470,7 @@ void FVulkanPipelineStateCacheManager::FillDynamicRenderingCreateInfo(
 		// Stencil
 		if (VulkanRHI::VulkanFormatHasStencil(OutPipelineRenderingCreateInfo.depthAttachmentFormat))
 		{
-			// :todo-jn: leave unused attachements to VK_FORMAT_UNDEFINED
+			// :todo-jn: leave unused attachments to VK_FORMAT_UNDEFINED
 			OutPipelineRenderingCreateInfo.stencilAttachmentFormat = OutPipelineRenderingCreateInfo.depthAttachmentFormat;
 		}
 	}
@@ -1893,7 +1893,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 					}
 					else
 					{
-						// if we cant test we must create.
+						// if we can't test we must create.
 						Result = VK_PIPELINE_COMPILE_REQUIRED_EXT;
 					}
 					return Result;
@@ -2246,7 +2246,7 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 
 		if (Shaders[ShaderStage::Pixel] && Shaders[ShaderStage::Pixel]->GetCodeHeader().InputAttachmentInfos.Num())
 		{
-			// input attachements can't exist in a first sub-pass
+			// input attachments can't exist in a first sub-pass
 			check(PSOInitializer.SubpassHint != ESubpassHint::None);
 			check(PSOInitializer.SubpassIndex != 0);
 		}
@@ -2285,7 +2285,7 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 	
 	if (PSOInitializer.SubpassHint == ESubpassHint::DeferredShadingSubpass && PSOInitializer.SubpassIndex >= 2)
 	{
-		// GBuffer attachements are not used as output in a shading sub-pass
+		// GBuffer attachments are not used as output in a shading sub-pass
 		// Only SceneColor is used as a color attachment
 		NumRenderTargets = 1;
 	}

@@ -279,7 +279,7 @@ public:
 
 	/**
 	 * Attempts to open a shader library for the given shader platform & name within the provided directory.
-	 * @param Platform The shader platform for shaders withing the library.
+	 * @param Platform The shader platform for shaders within the library.
 	 * @param FilePath The directory in which the library should exist.
 	 * @param Name The name of the library, i.e. "Global" or "Unreal" without shader-platform or file-extension qualification.
 	 * @return The new library if one exists and can be constructed, otherwise nil.
@@ -588,7 +588,7 @@ public:
 	// FlushType: Flush Immediate (seems wrong)
 	virtual void RHIMapStagingSurface(FRHITexture* Texture, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex = 0) = 0;
 
-	/** call after a succesful RHIMapStagingSurface() call */
+	/** call after a successful RHIMapStagingSurface() call */
 	// FlushType: Flush Immediate (seems wrong)
 	virtual void RHIUnmapStagingSurface(FRHITexture* Texture, uint32 GPUIndex = 0) = 0;
 

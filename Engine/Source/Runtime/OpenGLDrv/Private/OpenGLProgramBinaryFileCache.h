@@ -68,7 +68,7 @@ private:
 
 	struct FCurrentShaderPipelineProperties
 	{
-		// Guid of the PSO cache being procesed.
+		// Guid of the PSO cache being processed.
 		FGuid CacheVersionGuid;
 		// String name of the current cache.
 		FString PipelineCacheName;

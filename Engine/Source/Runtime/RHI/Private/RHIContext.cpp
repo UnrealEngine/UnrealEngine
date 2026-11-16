@@ -55,7 +55,7 @@ FUniformBufferStaticBindings::FUniformBufferStaticBindings(const FRHIShaderBindi
 
 void FUniformBufferStaticBindings::AddUniformBuffer(FRHIUniformBuffer* UniformBuffer)
 {
-	checkf(UniformBuffer, TEXT("Attemped to assign a null uniform buffer to the global uniform buffer bindings."));		
+	checkf(UniformBuffer, TEXT("Attempted to assign a null uniform buffer to the global uniform buffer bindings."));		
 	const FRHIUniformBufferLayout& Layout = UniformBuffer->GetLayout();
 
 	// Only care about the static slots if no shader desc is used, otherwise the desc is used to validate that it contains the uniform buffer

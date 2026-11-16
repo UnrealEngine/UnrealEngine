@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	AndroidOpenGLPrivate.h: Code shared betweeen AndroidOpenGL and AndroidESDeferredOpenGL (Removed)
+	AndroidOpenGLPrivate.h: Code shared between AndroidOpenGL and AndroidESDeferredOpenGL (Removed)
 =============================================================================*/
 #pragma once
 

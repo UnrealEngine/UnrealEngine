@@ -230,7 +230,7 @@ static void LogSamplerStateWarning(const FSamplerStateInitializerRHI& Initialize
 {
 	UE_LOGF(LogD3D12RHI, Warning,
 		"New SamplerState would exceed cache limit: FSamplerStateInitializerRHI(Filter: %d, AddressU: %d, AddressV: %d, AddressW: %d, MipBias: %f, MinMipLevel: %f, MaxMipLevel: %f, MaxAnisotropy: %d, BorderColor: %d, SamplerComparisonFunction: %d)."
-		"An unreferenced SamplerState will be replaced. Try reducing r.ViewTextureMipBias.Quantization and reloading your project to reduce the number of unique samplers when Dynamic Resoluton is active.",
+		"An unreferenced SamplerState will be replaced. Try reducing r.ViewTextureMipBias.Quantization and reloading your project to reduce the number of unique samplers when Dynamic Resolution is active.",
 		Initializer.Filter.GetIntValue(),
 		Initializer.AddressU.GetIntValue(),
 		Initializer.AddressV.GetIntValue(),

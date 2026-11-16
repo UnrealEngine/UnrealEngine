@@ -678,7 +678,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 				continue;
 			}
 
-			// We need one for the result and one for availablility
+			// We need one for the result and one for availability
 			if (TempResults.Num() < (int32)QueryPool->GetMaxQueries())
 			{
 				TempResults.SetNumZeroed(QueryPool->GetMaxQueries());
@@ -863,7 +863,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 		// Switch the new timing struct into the queue. This redirects timestamp results to separate each frame's work.
 		Payload->Queue.Timing = Payload->Timing.GetValue();
 
-		// Reset the fallback to recalibrated it every frame (it remains innacurate, but at least we limit drift)
+		// Reset the fallback to recalibrated it every frame (it remains inaccurate, but at least we limit drift)
 		bBypassTiming = false;
 		ReferenceCPUTimestamp = 0;
 		ReferenceGPUTimestamp = 0;

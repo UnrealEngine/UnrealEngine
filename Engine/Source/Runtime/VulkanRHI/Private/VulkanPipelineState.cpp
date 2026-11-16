@@ -265,7 +265,7 @@ bool FVulkanComputePipelineDescriptorState::InternalUpdateDescriptorSets(FVulkan
 	}
 
 	// We are not using UseVulkanDescriptorCache() for compute pipelines
-	// Compute tend to use volatile resources that polute descriptor cache
+	// Compute tend to use volatile resources that pollute descriptor cache
 
 	if (!Context.AcquirePoolSetAndDescriptorsIfNeeded(*DescriptorSetsLayout, true, DescriptorSetHandles.GetData()))
 	{
@@ -575,7 +575,7 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 	checkf(!GraphicsPipelineState->GetVulkanShader(SF_Vertex) || !GraphicsPipelineState->GetVulkanShader(SF_Geometry) ||
 		GraphicsPipelineState->GetVulkanShader(SF_Vertex)->GetCodeHeader().NumBoundUniformBuffers +
 		GraphicsPipelineState->GetVulkanShader(SF_Geometry)->GetCodeHeader().NumBoundUniformBuffers <
-		VulkanBindless::MaxUniformBuffersPerStage, TEXT("Sum of Vertex UB count and Gemetry UB count exceeds bindless limit."));
+		VulkanBindless::MaxUniformBuffersPerStage, TEXT("Sum of Vertex UB count and Geometry UB count exceeds bindless limit."));
 
 	checkf(!GraphicsPipelineState->GetVulkanShader(SF_Mesh) || !GraphicsPipelineState->GetVulkanShader(SF_Amplification) ||
 		GraphicsPipelineState->GetVulkanShader(SF_Mesh)->GetCodeHeader().NumBoundUniformBuffers +

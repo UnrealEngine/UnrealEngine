@@ -257,7 +257,7 @@ static VkPhysicalDevice SelectPhysicalDevice(VkInstance InInstance)
 		// Reoreder the list to place discrete adapters first
 		PhysicalDeviceInfos.Sort([](const FPhysicalDeviceInfo& Lhs, const FPhysicalDeviceInfo& Rhs)
 			{
-				// For devices of the same type, jsut keep the original order
+				// For devices of the same type, just keep the original order
 				if (Lhs.PhysicalDeviceProperties2.properties.deviceType == Rhs.PhysicalDeviceProperties2.properties.deviceType)
 				{
 					return Lhs.OriginalIndex < Rhs.OriginalIndex;
@@ -318,7 +318,7 @@ static uint32 GetVulkanApiVersionForFeatureLevel(ERHIFeatureLevel::Type FeatureL
 	return UE_VK_API_VERSION;
 }
 
-// Returns the API version for the provided feautre level, returns 0 if not supported
+// Returns the API version for the provided feature level, returns 0 if not supported
 static bool CheckVulkanProfile(ERHIFeatureLevel::Type FeatureLevel, bool bRaytracing)
 {
 	const FString ProfileName = FVulkanPlatform::GetVulkanProfileNameForFeatureLevel(FeatureLevel, bRaytracing);

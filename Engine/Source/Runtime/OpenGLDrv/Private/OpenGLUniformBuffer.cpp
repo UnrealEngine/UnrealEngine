@@ -64,7 +64,7 @@ static const uint32 RequestedUniformBufferSizeBuckets[NUM_POOL_BUCKETS] = {
 	0xFFFF0000 // Not max uint32 to allow rounding
 };
 
-// Maps desired size buckets to aligment actually 
+// Maps desired size buckets to alignment actually 
 static TArray<uint32> UniformBufferSizeBuckets;
 
 static FCriticalSection GGLUniformBufferPoolCS;
@@ -596,7 +596,7 @@ static FUniformBufferRHIRef CreateUniformBuffer(const void* Contents, const FRHI
 	if(!bUseEmulatedUBs)
 	{
 		// flush for the UBO case
-		// as this path interacts with UBOPool, this hasnt been addressed for the RHI thread case.
+		// as this path interacts with UBOPool, this hasn't been addressed for the RHI thread case.
 		if (RHICmdList.IsTopOfPipe() && IsSuballocatingUBOs())
 		{
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);

@@ -73,7 +73,7 @@ struct FD3D12AdapterDesc
 
 	DXGI_ADAPTER_DESC Desc{};
 
-	/** -1 if not supported or FindAdapter() wasn't called. Ideally we would store a pointer to IDXGIAdapter but it's unlikely the adpaters change during engine init. */
+	/** -1 if not supported or FindAdapter() wasn't called. Ideally we would store a pointer to IDXGIAdapter but it's unlikely the adapters change during engine init. */
 	int32 AdapterIndex = -1;
 
 	/** The maximum D3D12 feature level supported. 0 if not supported or FindAdapter() wasn't called */

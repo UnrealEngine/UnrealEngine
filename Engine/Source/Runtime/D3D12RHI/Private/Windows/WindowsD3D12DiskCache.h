@@ -38,7 +38,7 @@ private:
 	// There is the potential for the file mapping to grow
 	// in that case all of the pointers will be invalid. Back
 	// some of the pointers we might read again (i.e. shade byte
-	// code for PSO mapping) in persitent system memory.
+	// code for PSO mapping) in persistent system memory.
 	TArray<void*> mBackedMemory;
 
 	static const SIZE_T mFileGrowSize = (1024 * 1024); // 1 megabyte;

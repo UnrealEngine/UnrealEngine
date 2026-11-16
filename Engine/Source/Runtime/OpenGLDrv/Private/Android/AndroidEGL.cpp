@@ -594,7 +594,7 @@ void AndroidEGL::ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surfa
 {
 	VERIFY_GL_SCOPE();
 
-	// Resize render originates from the gamethread, we cant use Window_Event here.
+	// Resize render originates from the gamethread, we can't use Window_Event here.
 	if (Surface->eglWidth != (Surface->CachedWindowRect.Right - Surface->CachedWindowRect.Left) ||
 		Surface->eglHeight != (Surface->CachedWindowRect.Bottom - Surface->CachedWindowRect.Top))
 	{

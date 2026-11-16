@@ -238,7 +238,7 @@ void FD3D12Viewport::Init()
 	// Create the swapchain.
 	if (bNeedSwapChain)
 	{
-		// The command queue used here is irrelevant in regard to multi - GPU as it gets overriden in the Resize
+		// The command queue used here is irrelevant in regard to multi - GPU as it gets overridden in the Resize
 		ID3D12CommandQueue* CommandQueue = Adapter->GetDevice(0)->GetQueue(ED3D12QueueType::Direct).D3DCommandQueue;
 
 		UINT SwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
