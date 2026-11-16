@@ -118,6 +118,8 @@ namespace HordeServer.Tests.Issues
 		protected const string DevStreamName = "//UE4/Dev";
 		protected StreamId DevStreamId { get; } = new StreamId("ue4-dev");
 		protected IGraph Graph { get; set; } = default!;
+		protected static TemplateId NoWorkflowTemplateId { get; } = new TemplateId("test-template-no-workflow");
+		protected static WorkflowId TestWorkflowId { get; } = new WorkflowId("test-workflow-id");
 		internal PerforceServiceStub _perforce = default!;
 		protected UserId JerryId { get; set; }
 		protected UserId BobId { get; set; }
@@ -185,7 +187,7 @@ namespace HordeServer.Tests.Issues
 					Id = streamId,
 					Name = streamName,
 					Tabs = new List<TabConfig> { new TabConfig { Title = "General", Templates = new List<TemplateId> { new TemplateId("test-template") } } },
-					Templates = new List<TemplateRefConfig> { templateConfig },
+					Templates = new List<TemplateRefConfig> { templateConfig, new TemplateRefConfig { Id = NoWorkflowTemplateId } },
 					Workflows = new List<WorkflowConfig> { new WorkflowConfig { Id = new WorkflowId("test-workflow-id"), IssueHandlers = new List<string> { "Scoped" } } }
 				};
 			}
@@ -249,7 +251,8 @@ namespace HordeServer.Tests.Issues
 			Graph = graphMock.Object;
 		}
 
-		public IJob CreateJob(StreamId streamId, int change, string name, IGraph graph, TimeSpan time = default, bool promoteByDefault = true, bool updateIssues = true)
+		public IJob CreateJob(StreamId streamId, int change, string name, IGraph graph, TimeSpan time = default, bool promoteByDefault = true,
+			bool updateIssues = true, TemplateId? templateId = null)
 		{
 			JobId jobId = JobIdUtils.GenerateNewId();
 			DateTime utcNow = DateTime.UtcNow;
@@ -309,7 +312,7 @@ namespace HordeServer.Tests.Issues
 
 			job.SetupGet(x => x.Name).Returns(name);
 			job.SetupGet(x => x.StreamId).Returns(streamId);
-			job.SetupGet(x => x.TemplateId).Returns(new TemplateId("test-template"));
+			job.SetupGet(x => x.TemplateId).Returns(templateId ?? new TemplateId("test-template"));
 			job.SetupGet(x => x.CreateTimeUtc).Returns(utcNow);
 			job.SetupGet(x => x.CommitId).Returns(CommitIdWithOrder.FromPerforceChange(change));
 			job.SetupGet(x => x.Batches).Returns(batches);
@@ -2750,6 +2753,132 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual("Gauntlet:test framework", issues[0].Fingerprints[0].Type);
 				Assert.AreEqual("Automation test framework errors in Update Version Files", issues[0].Summary);
 			}
+		}
+
+		static IGraph CreateSingleNodeGraph(string nodeName, IReadOnlyNodeAnnotations annotations)
+		{
+			Mock<INodeGroup> group = new Mock<INodeGroup>(MockBehavior.Strict);
+			group.SetupGet(x => x.Nodes).Returns(new List<INode> { MockNode(nodeName, annotations) });
+
+			Mock<IGraph> graph = new Mock<IGraph>(MockBehavior.Strict);
+			graph.SetupGet(x => x.Groups).Returns(new List<INodeGroup> { group.Object });
+			return graph.Object;
+		}
+
+		static NodeAnnotations WorkflowAnnotations()
+		{
+			NodeAnnotations annotations = new NodeAnnotations();
+			annotations.WorkflowId = TestWorkflowId;
+			return annotations;
+		}
+
+		const string PlainErrorJson = @"{""time"":""2025-10-15T18:10:13.409Z"",""level"":""Error"",""message"":""LogOther: Error: This is another error"",""properties"":{ ""_channel"":{ ""$type"":""Channel"",""$text"":""LogOther""},""_severity"":{ ""$type"":""Severity"",""$text"":""Error""} },""format"":""{_channel}: {_severity}: This is another error""}";
+
+		async Task FailStepWithEventsAsync(IJob job, Action<ILogger> writeEvents)
+		{
+			await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+			{
+				writeEvents(logger);
+			}
+			await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+		}
+
+		// Rows: node annotations, template has workflow, without-workflow flag, event kind, expected fingerprint type (null = no issue)
+		[TestMethod]
+		[DataRow("none", false, false, "test", null)]
+		[DataRow("none", false, false, "fatal", "Gauntlet:fatal")]
+		[DataRow("workflow", false, false, "test", "Gauntlet:test")]
+		[DataRow("none", true, false, "uetest", "Gauntlet:test")]
+		[DataRow("none", false, true, "test", "Gauntlet:test")]
+		[DataRow("invalid", false, false, "test", null)]
+		public async Task GauntletTestEventIssueCreationAsync(
+			string annotationKind, bool templateHasWorkflow, bool withoutWorkflowFlag, string eventKind, string? expectedType)
+		{
+			if (withoutWorkflowFlag)
+			{
+				await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Issues!.CreateIssuesFromTestWithoutWorkflow = true);
+			}
+
+			NodeAnnotations annotations = new NodeAnnotations();
+			if (annotationKind == "workflow")
+			{
+				annotations.WorkflowId = TestWorkflowId;
+			}
+			else if (annotationKind == "invalid")
+			{
+				annotations.Add(NodeAnnotations.WorkflowKeyName, "My Workflow");
+			}
+			Graph = CreateSingleNodeGraph("Run Tests", annotations);
+
+			IJob job = templateHasWorkflow
+				? CreateJob(MainStreamId, 110, "Test Build", Graph)
+				: CreateJob(MainStreamId, 110, "Test Build", Graph, templateId: NoWorkflowTemplateId);
+			await FailStepWithEventsAsync(job, logger =>
+			{
+				if (eventKind == "fatal")
+				{
+					logger.LogCritical(KnownLogEvents.Gauntlet_FatalEvent, "Some critical error");
+				}
+				else
+				{
+					EventId eventId = eventKind == "uetest" ? KnownLogEvents.Gauntlet_UnrealEngineTestEvent : KnownLogEvents.Gauntlet_TestEvent;
+					logger.LogError(eventId, "Test {Name} failed", "Bar.Foo.Test");
+				}
+			});
+
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			if (expectedType == null)
+			{
+				Assert.AreEqual(0, issues.Count);
+				return;
+			}
+
+			Assert.AreEqual(1, issues.Count);
+			Assert.AreEqual(expectedType, issues[0].Fingerprints[0].Type);
+		}
+
+		[TestMethod]
+		public async Task GauntletNoWorkflowTestEventThenPlainErrorCreatesOnlyPlainIssueAsync()
+		{
+			Graph = CreateSingleNodeGraph("Run Tests", NodeAnnotations.Empty);
+
+			IJob job = CreateJob(MainStreamId, 110, "Test Build", Graph, templateId: NoWorkflowTemplateId);
+			await FailStepWithEventsAsync(job, logger =>
+			{
+				logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test {Name} failed", "Bar.Foo.Test");
+				foreach (JsonLogEvent jsonEvent in ParseJSONStructuredLogs(new[] { PlainErrorJson }))
+				{
+					logger.LogJsonLogEvent(jsonEvent);
+				}
+			});
+
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues.Count);
+			Assert.AreEqual("Hashed", issues[0].Fingerprints[0].Type);
+		}
+
+		[TestMethod]
+		public async Task GauntletTestEventWithoutWorkflowResolvesOpenIssueAsync()
+		{
+			// Documents the sentinel behavior: a suppressed failing run counts as a next success for the open span
+			Graph = CreateSingleNodeGraph("Run Tests", WorkflowAnnotations());
+			IJob job1 = CreateJob(MainStreamId, 110, "Test Build", Graph, templateId: NoWorkflowTemplateId);
+			await FailStepWithEventsAsync(job1, logger => logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test {Name} failed", "Bar.Foo.Test"));
+
+			IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+			Assert.AreEqual(1, issues.Count);
+			Assert.IsNull(issues[0].ResolvedAt);
+
+			Graph = CreateSingleNodeGraph("Run Tests", NodeAnnotations.Empty);
+			IJob job2 = CreateJob(MainStreamId, 120, "Test Build", Graph, templateId: NoWorkflowTemplateId);
+			await FailStepWithEventsAsync(job2, logger => logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Test {Name} failed", "Bar.Foo.Test"));
+
+			Assert.AreEqual(0, (await IssueCollection.FindIssuesAsync(resolved: false)).Count);
+			issues = await IssueCollection.FindIssuesAsync(resolved: true);
+			Assert.AreEqual(1, issues.Count);
+			Assert.IsNotNull(issues[0].ResolvedAt);
+			IReadOnlyList<IIssueSpan> spans = await IssueCollection.FindSpansAsync(issues[0].Id);
+			Assert.AreEqual(120, spans[0].NextSuccess?.CommitId.GetPerforceChange());
 		}
 
 		[TestMethod]

@@ -74,15 +74,22 @@ namespace EpicGames.Horde.Issues
 		public IReadOnlyDictionary<string, string> NodeAnnotations { get; }
 
 		/// <summary>
+		/// Whether test events create issues for this step
+		/// </summary>
+		public bool CreateTestIssues { get; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IssueHandlerContext(StreamId streamId, TemplateId templateId, string nodeName, IReadOnlyDictionary<string, string> channelGroups, IReadOnlyDictionary<string, string> nodeAnnotations)
+		public IssueHandlerContext(StreamId streamId, TemplateId templateId, string nodeName, IReadOnlyDictionary<string, string> channelGroups,
+			IReadOnlyDictionary<string, string> nodeAnnotations, bool createTestIssues = false)
 		{
 			StreamId = streamId;
 			TemplateId = templateId;
 			NodeName = nodeName;
 			NodeAnnotations = nodeAnnotations;
 			ChannelGroups = channelGroups;
+			CreateTestIssues = createTestIssues;
 		}
 	}
 }

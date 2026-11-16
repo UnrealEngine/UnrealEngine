@@ -355,6 +355,12 @@ namespace EpicGames.Horde.Issues.Handlers
 					_wasTestEventReported = true;
 				}
 
+				if (isTestEvent && !_context.CreateTestIssues)
+				{
+					issueEvent.AuditLogger?.LogDebug("GauntletIssueHandler dropped test event: '{Event}'", issueEvent.Render());
+					return true;
+				}
+
 				_issues.Add(issue);
 
 				return true;

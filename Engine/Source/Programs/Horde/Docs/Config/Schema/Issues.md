@@ -8,6 +8,7 @@ Name | Description
 ---- | -----------
 `include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
 `channelGroups` | [IssueChannelGroupConfig](#issuechannelgroupconfig)`[]`<br>Issue grouping channels
+`createIssuesFromTestWithoutWorkflow` | `boolean`<br>Whether test events in steps without a workflow create build health issues. Defaults to false, in which case they create none
 
 ## ConfigInclude
 

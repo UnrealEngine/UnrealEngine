@@ -779,8 +779,10 @@ namespace HordeServer.Issues
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 
 			// Create the DI container for issue handlers
+			bool createTestIssues = workflow != null || buildConfig.Issues?.CreateIssuesFromTestWithoutWorkflow == true;
 			ServiceCollection services = new ServiceCollection();
-			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, buildConfig.IssueChannelGroups, node.Annotations));
+			services.AddSingleton(new IssueHandlerContext(job.StreamId, job.TemplateId, node.Name, buildConfig.IssueChannelGroups, node.Annotations,
+				createTestIssues));
 
 			using ServiceProvider serviceProvider = services.BuildServiceProvider();
 

@@ -39,6 +39,11 @@ namespace HordeServer.Issues
 		public List<IssueChannelGroupConfig>? ChannelGroups { get; set; }
 
 		/// <summary>
+		/// Whether test events in steps without a workflow create build health issues. Defaults to false, in which case they create none
+		/// </summary>
+		public bool CreateIssuesFromTestWithoutWorkflow { get; set; }
+
+		/// <summary>
 		/// Process Issue Config
 		/// </summary>
 		public void PostLoad()

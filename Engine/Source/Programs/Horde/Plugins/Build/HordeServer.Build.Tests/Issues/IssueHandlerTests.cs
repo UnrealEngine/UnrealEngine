@@ -678,5 +678,67 @@ namespace HordeServer.Tests.Issues
 
 			Assert.AreEqual(0, handler.GetIssues().Count(), "Handler produced an issue from a masked event with no preceding Verse_Build");
 		}
+
+		static string GauntletLog(int id, string level, string message, bool callstack = false)
+		{
+			string properties = callstack ? "\"properties\":{ \"Callstack\":true}," : String.Empty;
+			return $"{{ \"time\":\"2025-01-01T01:00:00.000Z\",\"level\":\"{level}\",\"message\":\"{message}\",{properties}\"id\":{id} }}";
+		}
+
+		static string GauntletEventLog(string kind) => kind switch
+		{
+			"ensure" => GauntletLog(KnownLogEvents.Gauntlet.Id, "Warning", "Ensure condition failed: Foo != nullptr", callstack: true),
+			"gauntletensure" => GauntletLog(KnownLogEvents.Gauntlet_TestEvent.Id, "Warning", "Ensure condition failed: Foo", callstack: true),
+			"frameworkerror" => GauntletLog(KnownLogEvents.Gauntlet.Id, "Error", "Gauntlet framework error"),
+			"test" => GauntletLog(KnownLogEvents.Gauntlet_TestEvent.Id, "Error", "Test Foo.Bar failed"),
+			"uetest" => GauntletLog(KnownLogEvents.Gauntlet_UnrealEngineTestEvent.Id, "Error", "Test Foo.Bar failed"),
+			"fatal" => GauntletLog(KnownLogEvents.Gauntlet_FatalEvent.Id, "Critical", "Fatal: Foo crashed"),
+			"plain" => GauntletLog(0, "Error", "LogFoo: Error: something broke"),
+			_ => throw new ArgumentException(kind, nameof(kind))
+		};
+
+		static (List<bool> Handled, List<IssueEventGroup> Groups) RunGauntletHandler(bool createTestIssues, params string[] jsonStructuredLogs)
+		{
+			IssueHandlerContext context = new IssueHandlerContext(
+				new StreamId("Release-XX.XX"), new TemplateId(), "Run Tests", new Dictionary<string, string>(),
+				new Dictionary<string, string>(), createTestIssues);
+			GauntletIssueHandler handler = new GauntletIssueHandler(context);
+
+			List<bool> handled = ParseJSONStructuredLogs(jsonStructuredLogs).IssueEvents.Select(x => handler.HandleEvent(x)).ToList();
+			return (handled, handler.GetIssues().ToList());
+		}
+
+		// Rows: createTestIssues, event kinds in order, handled results, expected group type (null = no group)
+		[TestMethod]
+		[DataRow(false, new[] { "test" }, new[] { true }, null)]
+		[DataRow(false, new[] { "uetest" }, new[] { true }, null)]
+		[DataRow(false, new[] { "ensure", "test" }, new[] { true, true }, null)]
+		[DataRow(false, new[] { "test", "ensure" }, new[] { true, true }, null)]
+		[DataRow(false, new[] { "test", "fatal" }, new[] { true, true }, "Gauntlet:fatal")]
+		[DataRow(false, new[] { "gauntletensure" }, new[] { true }, null)]
+		[DataRow(false, new[] { "frameworkerror", "test" }, new[] { true, true }, null)]
+		[DataRow(false, new[] { "test", "frameworkerror" }, new[] { true, true }, null)]
+		[DataRow(false, new[] { "plain" }, new[] { false }, null)]
+		[DataRow(true, new[] { "test" }, new[] { true }, "Gauntlet:test")]
+		[DataRow(true, new[] { "uetest" }, new[] { true }, "Gauntlet:test")]
+		[DataRow(true, new[] { "ensure", "test" }, new[] { true, true }, "Gauntlet:test")]
+		[DataRow(true, new[] { "test", "ensure" }, new[] { true, true }, "Gauntlet:test")]
+		[DataRow(true, new[] { "test", "fatal" }, new[] { true, true }, "Gauntlet:fatal")]
+		[DataRow(true, new[] { "frameworkerror", "test" }, new[] { true, true }, "Gauntlet:test")]
+		public void GauntletIssueHandler_CreateTestIssuesGatesTestGroups(
+			bool createTestIssues, string[] kinds, bool[] expectedHandled, string? expectedType)
+		{
+			(List<bool> handled, List<IssueEventGroup> groups) = RunGauntletHandler(createTestIssues, kinds.Select(GauntletEventLog).ToArray());
+			CollectionAssert.AreEqual(expectedHandled, handled);
+
+			if (expectedType == null)
+			{
+				Assert.AreEqual(0, groups.Count);
+				return;
+			}
+
+			Assert.AreEqual(1, groups.Count);
+			Assert.AreEqual(expectedType, groups[0].Type);
+		}
 	}
 }
