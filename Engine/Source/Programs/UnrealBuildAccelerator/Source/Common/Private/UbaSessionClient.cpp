@@ -659,12 +659,13 @@ namespace uba
 		out.Append(m_sessionBinDir);
 		out.Append(applicationDir).Append(PathSeparator);
 		
-		StringBuffer<> lower;
-		lower.Append(applicationDir).Append(PathSeparator).Append(binaryName);
-		lower.MakeLower();
+		StringBuffer<> fileNameForKey;
+		fileNameForKey.Append(applicationDir).Append(PathSeparator).Append(binaryName);
+		if (CaseInsensitiveFs)
+			fileNameForKey.MakeLower();
 		SCOPED_FUTEX(m_binFileLock, lock);
 
-		auto insres = m_writtenBinFiles.try_emplace(lower.data, casKey);
+		auto insres = m_writtenBinFiles.try_emplace(fileNameForKey.data, casKey);
 		if (!insres.second)
 		{
 			out.Append(binaryName);
@@ -678,8 +679,21 @@ namespace uba
 			return false;
 		out.Append(binaryName);
 
-		//if (GetFileAttributesW(out.data) != INVALID_FILE_ATTRIBUTES)
-		//	return true;
+		// Logical case-sensitive names can still alias on the staging volume.
+		FileInformation destinationInfo;
+		if (!CaseInsensitiveFs && GetFileInformation(destinationInfo, m_logger, out))
+			for (const auto& written : m_writtenBinFiles)
+			{
+				if (written.second == casKey || !fileNameForKey.Equals(written.first, true))
+					continue;
+				StringBuffer<> previous(m_sessionBinDir);
+				previous.Append(written.first);
+				FileInformation previousInfo;
+				if (!GetFileInformation(previousInfo, m_logger, previous))
+					return false;
+				if (destinationInfo.index == previousInfo.index && destinationInfo.volumeSerialNumber == previousInfo.volumeSerialNumber)
+					return m_logger.Error(TC("Binary file %s conflicts with %s on the staging filesystem"), out.data, previous.data);
+			}
 
 		if (TStrchr(binaryName.data, PathSeparator))
 		{

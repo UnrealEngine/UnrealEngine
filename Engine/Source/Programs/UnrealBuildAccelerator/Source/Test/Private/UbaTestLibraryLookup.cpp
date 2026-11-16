@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaApplicationRules.h"
+#include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendMemory.h"
 #include "UbaNetworkClient.h"
@@ -8,6 +9,7 @@
 #include "UbaNetworkServer.h"
 #include "UbaProcess.h"
 #include "UbaSessionClient.h"
+#include "UbaSessionServer.h"
 #include "UbaSessionCreateInfo.h"
 #include "UbaStorage.h"
 #include "UbaTest.h"
@@ -480,5 +482,227 @@ namespace uba
 			CHECK_TRUE(DeleteAllFiles(logger, blocker.data));
 		}
 		return true;
+	}
+
+	static bool CheckBinaryStagingCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool conflict, bool sameContent = false, bool aliasDirectory = false)
+	{
+		NetworkBackendMemory backend(logger.m_writer);
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logger.m_writer);
+		NetworkClient client(ctorSuccess, logger.m_writer);
+		CHECK_TRUE(ctorSuccess);
+		StringBuffer<> root(testRootDir);
+		root.Append(TCV("BinaryStagingCase"));
+		CHECK_TRUE(DeleteAllFiles(logger, root.data));
+		struct TestStorage : StorageImpl
+		{
+			using StorageImpl::StorageImpl;
+			u32 copies = 0;
+			virtual bool RetrieveCasFile(RetrieveResult& out, const CasKey& key, StringKey, const tchar*, FileMappingBuffer*, bool, u64, bool, u32) override
+			{
+				out.casKey = key;
+				StringBuffer<> name;
+				if (!GetCasFileName(name, key))
+					return false;
+				FileAccessor file(m_logger, name.data);
+				if (!file.OpenMemoryRead())
+					return false;
+				out.size = file.GetSize();
+				return true;
+			}
+			virtual bool CopyOrLink(const CasKey& key, const tchar* destination, u32 attributes, bool compressed, u32 clientId, const FormattingFunc& formatting, bool isTemp, bool allowHardLink) override
+			{
+				++copies;
+				return StorageImpl::CopyOrLink(key, destination, attributes, compressed, clientId, formatting, isTemp, allowHardLink);
+			}
+		};
+		StorageCreateInfo storageInfo(root.data, logger.m_writer, client);
+		storageInfo.storeCompressed = false;
+		TestStorage storage(storageInfo);
+		CHECK_TRUE(storage.LoadCasTable(false));
+		StringBuffer<> sources[2];
+		CasKey keys[2];
+		StringView contents[2] = {TCV("first"), !sameContent && (conflict || !CaseInsensitiveFs) ? TCV("second") : TCV("first")};
+		CHECK_TRUE(CreateTestFile(sources[0], logger, root, TCV("source0"), contents[0]));
+		StringBuffer<> caseProbe(root);
+		caseProbe.EnsureEndsWithSlash().Append(TCV("SOURCE0"));
+		bool stagingConflict = conflict || aliasDirectory || (!CaseInsensitiveFs && !sameContent && FileExists(logger, caseProbe.data));
+		CHECK_TRUE(CreateTestFile(sources[1], logger, root, TCV("source1"), contents[1]));
+		for (u32 i = 0; i != 2; ++i)
+			CHECK_TRUE(storage.StoreCasFile(keys[i], sources[i].data, CasKeyZero, false));
+		Atomic<u32> requests = 0;
+		server.RegisterService(SessionServiceId, [&](const ConnectionInfo&, const WorkContext&, MessageInfo& info, BinaryReader&, BinaryWriter& writer)
+			{
+				CHECK_TRUE(info.type == SessionMessageType_EnsureBinaryFile);
+				u32 index = requests++ % 2;
+				writer.WriteCasKey(keys[index]);
+				writer.WriteString(sources[index]);
+				return true;
+			});
+		auto disconnect = MakeGuard([&]() { client.Disconnect(); server.DisconnectClients(); backend.StopListen(); });
+		CHECK_TRUE(server.StartListen(backend, 1234));
+		CHECK_TRUE(client.Connect(backend, TC("127.0.0.1"), 1234));
+		SessionClientCreateInfo sessionInfo(storage, client, logger.m_writer);
+		sessionInfo.rootDir = root.data;
+		SessionClient session(sessionInfo);
+		for (u32 attempt = 0; attempt != 4; ++attempt)
+		{
+			u32 index = attempt % 2;
+			ProcessImpl process(session, attempt + 1, nullptr, true);
+			process.m_startInfo.applicationStr = GetSystemApplication();
+			process.m_startInfo.application = process.m_startInfo.applicationStr.c_str();
+			StringBuffer<> workingDir(root);
+			workingDir.EnsureEndsWithSlash().AppendValue(attempt); // Bypass the name lookup cache while keeping the staging directory unchanged.
+			process.m_startInfo.workingDirStr = workingDir.data;
+			StackBinaryWriter<128> request;
+			StringBuffer<> name;
+			if (aliasDirectory)
+				name.Append(index ? TCV("LIBRARY/") : TCV("library/"));
+			name.Append(index && !conflict && !aliasDirectory ? TCV("LIBRARY.so") : TCV("library.so"));
+			request.WriteString(name);
+			request.WriteStringKey(StringKeyZero);
+			request.WriteU16(0);
+			BinaryReader reader(request.GetData(), 0, request.GetPosition());
+			StackBinaryWriter<4096> response;
+			CHECK_TRUE(process.HandleGetFullFileName(reader, response));
+			CHECK_TRUE(process.HasFailedMessage() == (stagingConflict && index == 1));
+			CHECK_TRUE(requests == attempt + 1);
+			BinaryReader result(response.GetData(), 0, response.GetPosition());
+			TString realName = result.ReadString();
+			CHECK_TRUE(result.ReadString() == sources[index].data);
+			result.ReadU32();
+			CHECK_TRUE(!result.GetLeft());
+			FileAccessor file(logger, realName.c_str());
+			CHECK_TRUE(file.OpenMemoryRead());
+			StringView expected = contents[stagingConflict ? 0 : index];
+			CHECK_TRUE(file.GetSize() == expected.count * sizeof(tchar));
+			CHECK_TRUE(!memcmp(file.GetData(), expected.data, file.GetSize()));
+			CHECK_TRUE(storage.copies == (stagingConflict || CaseInsensitiveFs ? 1u : Min(attempt + 1, 2u)));
+			#if !PLATFORM_WINDOWS
+			if (aliasDirectory && attempt == 0)
+			{
+				StringBuffer<> alias;
+				alias.AppendDir(realName.c_str());
+				alias.Resize(alias.count - TCV("library").count).Append(TCV("LIBRARY"));
+				if (!FileExists(logger, alias.data))
+					CHECK_TRUE(symlink("library", alias.data) == 0);
+			}
+			#endif
+		}
+		return true;
+	}
+
+	UBA_TEST(LibraryLookup, StagingFileNameCase)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, false);
+	}
+
+	UBA_TEST(LibraryLookup, StagingFileNameCaseSameContent)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, false, true);
+	}
+
+	#if !PLATFORM_WINDOWS
+	UBA_TEST(LibraryLookup, StagingAliasedDirectory)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, false, false, true);
+	}
+	#endif
+
+	UBA_TEST(LibraryLookup, StagingContentConflict)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, true);
+	}
+
+	static bool CheckServerFileNameCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool customCas, u32 pathKind = 0)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("CustomCasKeysEnabled"), customCas);
+		return RunLocal(logger, testRootDir, config, [&](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				StringBuffer<> files[2];
+				StringView names[2] = {TCV("library.so"), TCV("LIBRARY.so")};
+				CasKey keys[2];
+				bool distinctFiles = true;
+				for (u32 i = 0; i != 2; ++i)
+				{
+					if (i == 1)
+					{
+						StringBuffer<> caseProbe(workingDir);
+						caseProbe.EnsureEndsWithSlash().Append(names[i]);
+						distinctFiles = !FileExists(logger, caseProbe.data);
+					}
+					CHECK_TRUE(CreateTestFile(files[i], logger, ToView(workingDir), names[i], i && distinctFiles ? TCV("second") : TCV("first")));
+					if (!customCas || i != 0)
+						CHECK_TRUE(session.GetStorage().StoreCasFile(keys[i], files[i].data, CasKeyZero, false));
+				}
+				if (customCas)
+				{
+					const u8 emptyInputs[] = {0};
+					session.SetCustomCasKeyFromTrackedInputs(files[0].data, workingDir, emptyInputs, 0);
+					CHECK_TRUE(session.GetCasKeyFromTrackedInputs(keys[0], files[0].data, workingDir, emptyInputs, 0));
+				}
+				CHECK_TRUE(keys[0] != CasKeyZero && keys[1] != CasKeyZero);
+				CHECK_TRUE((keys[0] != keys[1]) == (customCas || distinctFiles));
+				NetworkBackendMemory backend(logger.m_writer);
+				NetworkServer& server = session.GetServer();
+				auto stop = MakeGuard([&]() { server.DisconnectClients(); backend.StopListen(); });
+				CHECK_TRUE(server.StartListen(backend, 1234));
+				bool ctorSuccess = true;
+				NetworkClient client(ctorSuccess, logger.m_writer);
+				auto disconnect = MakeGuard([&]() { client.Disconnect(); });
+				CHECK_TRUE(ctorSuccess && client.Connect(backend, TC("127.0.0.1"), 1234));
+				for (u32 attempt = 0; attempt != 4; ++attempt)
+				{
+					if (attempt == 2)
+					{
+						CHECK_TRUE(DeleteFileW(files[0].data));
+						if (distinctFiles)
+							CHECK_TRUE(DeleteFileW(files[1].data));
+					}
+					u32 index = attempt % 2;
+					StringBuffer<> name;
+					if (pathKind == 1)
+						name.Append(TCV("./"));
+					name.Append(names[index]);
+					StackBinaryWriter<4096> writer;
+					NetworkMessage msg(client, SessionServiceId, SessionMessageType_EnsureBinaryFile, writer);
+					writer.WriteBool(IsLinux);
+					writer.WriteBool(IsRunningArm());
+					writer.WriteByte(u8(HostOperatingSystem));
+					writer.WriteString(name);
+					writer.WriteStringKey(StringKeyZero);
+					writer.WriteString(workingDir);
+					writer.WriteString(workingDir);
+					if (pathKind != 2)
+						writer.WriteString(pathKind == 1 ? TCV("missing") : TCV("."));
+					StackBinaryReader<1024> reader;
+					CHECK_TRUE(msg.Send(reader));
+					CHECK_TRUE(reader.ReadCasKey() == keys[index]);
+					CHECK_TRUE(reader.ReadString() == files[index].data);
+					CHECK_TRUE(!reader.GetLeft());
+				}
+				return true;
+			});
+	}
+
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCase, !CaseInsensitiveFs)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, false);
+	}
+
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCas, !CaseInsensitiveFs)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, true);
+	}
+
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCasCwd, IsLinux)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, true, 1);
+	}
+
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCasSearch, !CaseInsensitiveFs)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, true, 2);
 	}
 }

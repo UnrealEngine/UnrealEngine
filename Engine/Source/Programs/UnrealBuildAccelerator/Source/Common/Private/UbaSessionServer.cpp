@@ -1467,6 +1467,8 @@ namespace uba
 		// Remapped per helper kind, so it cannot be shared between them
 		lookupStr.AppendValue(u32(clientOs)).Append('#').AppendValue(u32(isClientArm)).Append('#');
 		lookupStr.MakeLower();
+		if (!CaseInsensitiveFs)
+			memcpy(lookupStr.data, fileName.data, fileName.count * sizeof(tchar));
 		StringKey lookupKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
 
 		SCOPED_FUTEX(m_applicationDataLock, lock);
@@ -1535,7 +1537,7 @@ namespace uba
 					continue;
 				FixPath(fullPath.data, nullptr, 0, absoluteFile);
 				FixCrossArchitecture(absoluteFile);
-				fileNameKey = ToStringKeyLower(absoluteFile);
+				fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(absoluteFile) : ToStringKey(absoluteFile);
 				if (!IsKnownSystemFile(fileName.data))
 					if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
 						return false;
@@ -1554,7 +1556,7 @@ namespace uba
 				{
 					FixPath(fullPath.data, nullptr, 0, absoluteFile);
 					FixCrossArchitecture(absoluteFile);
-					fileNameKey = ToStringKeyLower(absoluteFile);
+					fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(absoluteFile) : ToStringKey(absoluteFile);
 					if (!IsKnownSystemFile(fileName.data))
 						if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
 							return false;
@@ -1580,7 +1582,7 @@ namespace uba
 			if (!isHostSystemFile || (!isCross && !IsKnownSystemFile(fileName.data)))
 			{
 				FixCrossArchitecture(absoluteFile);
-				fileNameKey = ToStringKeyLower(absoluteFile);
+				fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(absoluteFile) : ToStringKey(absoluteFile);
 				if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
 					return false;
 			}
