@@ -325,27 +325,6 @@ bool IsValidHit(FPackedMaterialClosestHitPayload Payload)
 	return Payload.IsHit() && (Payload.IsFrontFace() || Payload.IsTwoSided());
 }
 
-// Radiance arriving along a material ray, read from the cache at its hit point
-float3 GetMaterialRayRadiance(FRayDesc Ray, FPackedMaterialClosestHitPayload Payload)
-{
-	float3 RayRadiance = 0.0;
-
-	if (Payload.IsHit())
-	{
-		if (IsValidHit(Payload))
-		{
-			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, Payload.GetGeometryNormal(), /*Random*/ 0.5f);
-			RayRadiance = WorldCacheSample.Lighting;
-		}
-	}
-	else
-	{
-		RayRadiance = EvaluateContinuationRaySkyRadiance(Ray);
-	}
-
-	return RayRadiance;
-}
-
 float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition)
 {
 	float3 Irradiance = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
@@ -503,10 +482,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 	AddDebugSegment(DebugContext, Ray, Payload.IsHit(), IsValidHit(Payload), /*bCompleted*/ true, Payload.HitT);
 
-	// Backpropagate indirect lighting to the previous vertex
-	if (PathState.PreviousVertexEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	// Backpropagate sky lighting to the previous vertex
+	if (!Payload.IsHit())
 	{
-		AddPreviousVertexIndirectLighting(PathState, GetMaterialRayRadiance(Ray, Payload));
+		AddPreviousVertexIndirectLighting(PathState, EvaluateContinuationRaySkyRadiance(Ray));
 	}
 
 	FWorldCachePathState NextPathState = InitPathState();
@@ -535,6 +514,19 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 			float3 Lighting = Payload.GetRadiance();
 			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);
+
+			// Backpropagate hit lighting to the previous vertex
+			if (PathState.PreviousVertexEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+			{
+				float3 RayRadiance = LoadWorldCacheLighting(EntryIndex);
+
+				if (!any(RayRadiance > 0.0f))
+				{
+					RayRadiance = Lighting;
+				}
+
+				AddPreviousVertexIndirectLighting(PathState, RayRadiance);
+			}
 
 			// First accumulate direct lighting and emissive, next bounce will accumulate indirect for this vertex
 			AccumulateWorldCacheLighting(EntryIndex, ClampMaxRayIntensity(Lighting, LumenWorldCacheMaxRayIntensity), /*Weight*/ 1);

@@ -56,6 +56,28 @@ int3 GetWorldCacheCellOffsetFromKey(FWorldCacheHashKey Key, uint3 CacheOriginCel
 	return select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
 }
 
+uint FindWorldCacheParentEntry(uint HashKey)
+{
+	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+
+	uint ParentEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+
+	if (Key.ClipmapIndex < LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP)
+	{
+		// Key stores cell coordinates mod 256, which loses the bit needed by the parent, so unwrap them first
+		const uint3 CacheOriginCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) >> Key.ClipmapIndex;
+		const uint3 CellCoord = CacheOriginCellCoord + uint3(GetWorldCacheCellOffsetFromKey(Key, CacheOriginCellCoord));
+
+		Key.CellCoordMod256 = (CellCoord >> 1) & 0xFF;
+		Key.ClipmapIndex += 1;
+
+		bool bCollision;
+		ParentEntryIndex = FindWorldCacheEntry(PackWorldCacheHashKey(Key), bCollision);
+	}
+
+	return ParentEntryIndex;
+}
+
 struct FWorldCacheEntryState
 {
 	uint NumFramesUnused;
