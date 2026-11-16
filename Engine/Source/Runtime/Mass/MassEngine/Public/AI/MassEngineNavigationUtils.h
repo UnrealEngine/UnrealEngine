@@ -44,7 +44,8 @@ namespace UE::Mass::Navigation
 	 * Its live instances are snapshotted here, so an instance edit is not exported until the element is registered again.
 	 * MeshChanged, CollisionSettingsChanged, a move past the dirty throttle, or a loss and regain of navigation relevance registers it again.
 	 * So does the end of an asynchronous mesh build in the editor.
-	 * With the dirty throttle on, a TransformChanged that leaves the group transform within the jitter floors does not.
+	 * Where the dirty throttle applies, a TransformChanged that leaves the group transform within the jitter floors does not.
+	 * Where it does not, an editor world included, every TransformChanged registers it again (UMassDirtyNavigationRelevantUpdateProcessor).
 	 * A group move under the throttle thresholds updates the navmesh once the group settles, at its settled transform.
 	 * A sustained fast translation of the group pivot takes the element out of the navmesh until the group settles.
 	 * A spin or scale in place, or a single jump after rest, does not.

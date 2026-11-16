@@ -17,6 +17,7 @@ struct FMassExecutionContext;
  * Processor responsible for registering new NavigationElement representing Mass entities that are relevant to the AI navigation system
  * and adding the FMassNavigationRelevantFragment fragment to the entities.
  * In the editor, an entity whose mesh is compiling is skipped until the compilation is done.
+ * Runs in the Apply stage of the Mass end-of-frame pass (UMassEndOfFrameSubsystem), so a paused or TimeOnly world registers its new entities too.
  */
 UCLASS()
 class UMassNavigationElementProcessor : public UMassProcessor
@@ -25,6 +26,9 @@ class UMassNavigationElementProcessor : public UMassProcessor
 
 public:
 	UMassNavigationElementProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	/** No work without a navigation system to register the elements with, whatever the query matches. */
+	virtual bool HasPendingWork(const FMassEntityManager& EntityManager) override;
 
 protected:
 	virtual EProcessorExecutionFlags GetExecutionFlagsInternal(TNotNull<const UObject*> Owner) const override;
@@ -46,7 +50,12 @@ protected:
  * To avoid rebuilding navigation every frame for a moving entity, the element is removed from the navmesh while the
  * entity moves and only (re)added once it has settled (see the mass.navigation.ThrottleDirtyUpdates cvar). Settling is
  * detected by scheduling a delayed internal signal on the entity whenever it moves.
+ * Runs in the Apply stage of the Mass end-of-frame pass (UMassEndOfFrameSubsystem), after the Setup stage published the frame's transforms.
+ * A paused or TimeOnly world drains these signals too.
+ * A game world delivers no settle signal while paused, so an element released for motion stays out of the navmesh until the world is unpaused.
  * A settled ISM group registers again at any change of its transform past the jitter floors, not only one past the thresholds.
+ * The throttle applies in game worlds only.
+ * In any other world, an editor world included, every change registers or updates the element, or releases it once the entity is irrelevant.
  */
 UCLASS()
 class UMassDirtyNavigationRelevantUpdateProcessor : public UMassSignalProcessorBase
@@ -66,6 +75,9 @@ protected:
 #endif // WITH_EDITOR
 
 	FMassEntityQuery EvaluatedEntityQuery;
+
+	/** Whether the dirty-update throttle applies, decided when the stage builds this processor. */
+	bool bThrottleDirtyUpdates = false;
 
 #if WITH_EDITOR
 	FDelegateHandle AssetPostCompileHandle;

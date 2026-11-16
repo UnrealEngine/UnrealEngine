@@ -12,12 +12,14 @@
 #include "AI/NavigationSystemBase.h"
 #include "AI/NavigationSystemHelpers.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/PlayerState.h"
 #include "GameFramework/WorldSettings.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/ObserverProcessor.h"
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineISMGroupUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -871,6 +873,274 @@ bool FMassISMGroupNavigationSettleTest::RunTest(const FString& Parameters)
 		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
 		UTEST_NOT_NULL(TEXT("The group settled after the nudge keeps its navigation fragment"), NavigationFragment);
 		UTEST_TRUE(TEXT("A nudge within the jitter floors keeps the registered pose"), NavigationFragment->LastDirtiedTransform.Equals(RotatedTransform));
+	}
+
+	DestroyISMGroupEntity(EntityManager, Group);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Both navigation processors run in the Apply stage of the Mass end-of-frame pass.
+// The passes alone therefore register a group and carry it through the throttle.
+// The pass after a fast move releases the element and arms the settle check.
+// The signal subsystem delivers that check from a world tick, and the pass of that frame registers the group at its new transform.
+// No processor is run by hand: the stage's own instances evaluate the group and receive its signals.
+// Needs a navigation system in the test world, added here when the world has none.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupNavigationPassTest, TEST_NAME_ROOT ".EndOfFramePassRegistersAndSettlesTheGroup", MassISMGroupNavigationTests::WorldTestFlags)
+bool FMassISMGroupNavigationPassTest::RunTest(const FString& Parameters)
+{
+	using namespace MassISMGroupNavigationTests;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	// Set ahead of the fixture, as the stage's update processor subscribes to the settle signal when the world builds its stages.
+	const SceneGraphTestFixtures::FScopedBoolCVar ThrottleOverride(TEXT("mass.navigation.ThrottleDirtyUpdates"), true);
+	// A few world ticks long, and longer than the one tick the move's speed is read over.
+	const FScopedCVar<float> SettleDelayOverride(TEXT("mass.navigation.SettleDelaySeconds"), 0.05f);
+	// The defaults the move below is sized against.
+	const FScopedCVar<float> MovingSpeedOverride(TEXT("mass.navigation.MovingSpeedThreshold"), 7.f);
+	const FScopedCVar<float> JitterDistanceOverride(TEXT("mass.navigation.JitterDistanceThreshold"), 1.f);
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_TRUE(TEXT("The test world has a navigation system"), AddNavigationSystemIfMissing(*World));
+	UMassEndOfFrameSubsystem* EndOfFrameSubsystem = UWorld::GetSubsystem<UMassEndOfFrameSubsystem>(World);
+	UTEST_NOT_NULL(TEXT("The test world has an end-of-frame subsystem"), EndOfFrameSubsystem);
+	UStaticMesh* Mesh = LoadCubeMesh(*this);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+
+	const FMassEntityHandle Group = CreateISMGroupEntity(EntityManager, MakeThreeInstanceParams(Mesh));
+	AddNavigationRelevance(EntityManager, Group, Mesh, MakeBlockingCollisionSettings(), FMassNavigationRelevantParameters());
+
+	auto GetNavigationFragment = [&EntityManager, Group]()
+		{
+			return FMassEntityView(EntityManager, Group).GetFragmentDataPtr<FMassNavigationRelevantFragment>();
+		};
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The pass evaluates the group"), NavigationFragment);
+		UTEST_TRUE(TEXT("The pass registers the group's element"), NavigationFragment->IsRegistered());
+	}
+
+	// One tick of world time between the registration and the move, which is what the speed is read over.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	FTransform MovedTransform = GroupTransform;
+	MovedTransform.AddToTranslation(FVector(500.0, 0.0, 0.0));
+	UTEST_TRUE(TEXT("Moving the group succeeds"), SetISMGroupTransform(EntityManager, Group, MovedTransform));
+	UTEST_TRUE(TEXT("The end-of-frame pass runs"), EndOfFrameSubsystem->SendEndOfFrameUpdates());
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The moved group keeps its navigation fragment"), NavigationFragment);
+		UTEST_FALSE(TEXT("The pass after a fast move releases the element"), NavigationFragment->IsRegistered());
+		UTEST_TRUE(TEXT("The group is held out for motion"), NavigationFragment->bHeldOutForMotion);
+		UTEST_TRUE(TEXT("The pass arms a settle check"), NavigationFragment->bSettleCheckScheduled);
+	}
+
+	// Four times the settle delay in world time.
+	constexpr int32 MaxSettleTicks = 20;
+	for (int32 TickIndex = 0; TickIndex < MaxSettleTicks; ++TickIndex)
+	{
+		Fixture.TickWorldAndSendEndOfFrameUpdates();
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		if (NavigationFragment == nullptr || NavigationFragment->IsRegistered())
+		{
+			break;
+		}
+	}
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The settled group keeps its navigation fragment"), NavigationFragment);
+		UTEST_TRUE(TEXT("A pass registers the settled group"), NavigationFragment->IsRegistered());
+		UTEST_FALSE(TEXT("The settled group is no longer held out"), NavigationFragment->bHeldOutForMotion);
+		UTEST_TRUE(TEXT("The settled group registers at its moved transform"), NavigationFragment->LastDirtiedTransform.Equals(MovedTransform));
+	}
+
+	DestroyISMGroupEntity(EntityManager, Group);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// The throttle applies in game worlds only.
+// An editor world ticks no UMassSignalSubsystem, so a group released there for motion would never get its settle check.
+// A fast move in an editor world therefore updates the element in place.
+// The frames below are the editor's: a ViewportsOnly tick, then the end-of-frame updates.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupNavigationEditorWorldTest, TEST_NAME_ROOT ".EditorWorldKeepsTheMovedGroupRegistered"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FMassISMGroupNavigationEditorWorldTest::RunTest(const FString& Parameters)
+{
+	using namespace MassISMGroupNavigationTests;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	// The throttle is enabled, so only the world type keeps it off.
+	const SceneGraphTestFixtures::FScopedBoolCVar ThrottleOverride(TEXT("mass.navigation.ThrottleDirtyUpdates"), true);
+	// The defaults the move below is sized against.
+	const FScopedCVar<float> MovingSpeedOverride(TEXT("mass.navigation.MovingSpeedThreshold"), 7.f);
+	const FScopedCVar<float> JitterDistanceOverride(TEXT("mass.navigation.JitterDistanceThreshold"), 1.f);
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this, EWorldType::Editor))
+	{
+		return false;
+	}
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_TRUE(TEXT("The test world has a navigation system"), AddNavigationSystemIfMissing(*World));
+	UMassEndOfFrameSubsystem* EndOfFrameSubsystem = UWorld::GetSubsystem<UMassEndOfFrameSubsystem>(World);
+	UTEST_NOT_NULL(TEXT("The test world has an end-of-frame subsystem"), EndOfFrameSubsystem);
+	UStaticMesh* Mesh = LoadCubeMesh(*this);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+
+	const FMassEntityHandle Group = CreateISMGroupEntity(EntityManager, MakeThreeInstanceParams(Mesh));
+	AddNavigationRelevance(EntityManager, Group, Mesh, MakeBlockingCollisionSettings(), FMassNavigationRelevantParameters());
+
+	auto GetNavigationFragment = [&EntityManager, Group]()
+		{
+			return FMassEntityView(EntityManager, Group).GetFragmentDataPtr<FMassNavigationRelevantFragment>();
+		};
+	constexpr float EditorFrameSeconds = 0.01f;
+	auto RunEditorFrame = [World, EditorFrameSeconds]()
+		{
+			World->Tick(LEVELTICK_ViewportsOnly, EditorFrameSeconds);
+			World->SendAllEndOfFrameUpdates();
+		};
+	RunEditorFrame();
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The pass evaluates the group"), NavigationFragment);
+		UTEST_TRUE(TEXT("The pass registers the group's element"), NavigationFragment->IsRegistered());
+		UTEST_TRUE(TEXT("The element is registered at the group's transform"), NavigationFragment->LastDirtiedTransform.Equals(GroupTransform));
+	}
+
+	// One frame of world time between the registration and the move: in a game world the move below reads as fast and releases the element.
+	RunEditorFrame();
+	FTransform MovedTransform = GroupTransform;
+	MovedTransform.AddToTranslation(FVector(500.0, 0.0, 0.0));
+	UTEST_TRUE(TEXT("Moving the group succeeds"), SetISMGroupTransform(EntityManager, Group, MovedTransform));
+	UTEST_TRUE(TEXT("The end-of-frame pass runs"), EndOfFrameSubsystem->SendEndOfFrameUpdates());
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The moved group keeps its navigation fragment"), NavigationFragment);
+		UTEST_TRUE(TEXT("The pass after a fast move keeps the element registered"), NavigationFragment->IsRegistered());
+		UTEST_TRUE(TEXT("The update processor registers the element at the moved transform"), NavigationFragment->LastDirtiedTransform.Equals(MovedTransform));
+		UTEST_FALSE(TEXT("The group is not held out for motion"), NavigationFragment->bHeldOutForMotion);
+		UTEST_FALSE(TEXT("The pass arms no settle check"), NavigationFragment->bSettleCheckScheduled);
+	}
+
+	DestroyISMGroupEntity(EntityManager, Group);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A paused game world keeps the throttle and runs the end-of-frame pass, yet its UMassSignalSubsystem does not tick.
+// A group released there for motion stays out of the navmesh while the world is paused.
+// Its settle check is delivered once the world is unpaused, and a pass then registers the group at its moved transform.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupNavigationPausedWorldTest, TEST_NAME_ROOT ".PausedGameWorldSettlesTheGroupOnceUnpaused"
+	, MassISMGroupNavigationTests::WorldTestFlags)
+bool FMassISMGroupNavigationPausedWorldTest::RunTest(const FString& Parameters)
+{
+	using namespace MassISMGroupNavigationTests;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	// Set ahead of the fixture, as the stage's update processor decides the throttle when the world builds its stages.
+	const SceneGraphTestFixtures::FScopedBoolCVar ThrottleOverride(TEXT("mass.navigation.ThrottleDirtyUpdates"), true);
+	// A few world ticks long, and longer than the one tick the move's speed is read over.
+	const FScopedCVar<float> SettleDelayOverride(TEXT("mass.navigation.SettleDelaySeconds"), 0.05f);
+	// The defaults the move below is sized against.
+	const FScopedCVar<float> MovingSpeedOverride(TEXT("mass.navigation.MovingSpeedThreshold"), 7.f);
+	const FScopedCVar<float> JitterDistanceOverride(TEXT("mass.navigation.JitterDistanceThreshold"), 1.f);
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("The test world begins play"), Fixture.WorldWrapper.BeginPlayInTestWorld());
+	UWorld* World = Fixture.WorldWrapper.GetTestWorld();
+	UTEST_TRUE(TEXT("The test world has a navigation system"), AddNavigationSystemIfMissing(*World));
+	UMassEndOfFrameSubsystem* EndOfFrameSubsystem = UWorld::GetSubsystem<UMassEndOfFrameSubsystem>(World);
+	UTEST_NOT_NULL(TEXT("The test world has an end-of-frame subsystem"), EndOfFrameSubsystem);
+	UStaticMesh* Mesh = LoadCubeMesh(*this);
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+
+	const FMassEntityHandle Group = CreateISMGroupEntity(EntityManager, MakeThreeInstanceParams(Mesh));
+	AddNavigationRelevance(EntityManager, Group, Mesh, MakeBlockingCollisionSettings(), FMassNavigationRelevantParameters());
+
+	auto GetNavigationFragment = [&EntityManager, Group]()
+		{
+			return FMassEntityView(EntityManager, Group).GetFragmentDataPtr<FMassNavigationRelevantFragment>();
+		};
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The pass evaluates the group"), NavigationFragment);
+		UTEST_TRUE(TEXT("The pass registers the group's element"), NavigationFragment->IsRegistered());
+	}
+
+	// One tick of world time between the registration and the pause, which is what the speed of the move below is read over.
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	// Paused the way UGameplayStatics::SetGamePaused pauses: a pauser player state on the world settings.
+	APlayerState* Pauser = World->SpawnActor<APlayerState>();
+	UTEST_NOT_NULL(TEXT("Spawning the pauser player state succeeds"), Pauser);
+	World->GetWorldSettings()->SetPauserPlayerState(Pauser);
+	UTEST_TRUE(TEXT("The pauser player state pauses the test world"), World->IsPaused());
+
+	FTransform MovedTransform = GroupTransform;
+	MovedTransform.AddToTranslation(FVector(500.0, 0.0, 0.0));
+	UTEST_TRUE(TEXT("Moving the group succeeds"), SetISMGroupTransform(EntityManager, Group, MovedTransform));
+	Fixture.TickWorldAndSendEndOfFrameUpdates();
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The moved group keeps its navigation fragment"), NavigationFragment);
+		UTEST_FALSE(TEXT("The pass of a paused world releases the element after a fast move"), NavigationFragment->IsRegistered());
+		UTEST_TRUE(TEXT("The group is held out for motion"), NavigationFragment->bHeldOutForMotion);
+		UTEST_TRUE(TEXT("The pass arms a settle check"), NavigationFragment->bSettleCheckScheduled);
+	}
+
+	// Four times the settle delay in frames, none of which advances the paused world's time.
+	constexpr int32 MaxSettleTicks = 20;
+	for (int32 TickIndex = 0; TickIndex < MaxSettleTicks; ++TickIndex)
+	{
+		Fixture.TickWorldAndSendEndOfFrameUpdates();
+	}
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The group keeps its navigation fragment while paused"), NavigationFragment);
+		UTEST_FALSE(TEXT("The group stays out of the navmesh while the world is paused"), NavigationFragment->IsRegistered());
+		UTEST_TRUE(TEXT("The group stays held out while the world is paused"), NavigationFragment->bHeldOutForMotion);
+	}
+
+	World->GetWorldSettings()->SetPauserPlayerState(nullptr);
+	UTEST_FALSE(TEXT("Clearing the pauser player state unpauses the test world"), World->IsPaused());
+	for (int32 TickIndex = 0; TickIndex < MaxSettleTicks; ++TickIndex)
+	{
+		Fixture.TickWorldAndSendEndOfFrameUpdates();
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		if (NavigationFragment == nullptr || NavigationFragment->IsRegistered())
+		{
+			break;
+		}
+	}
+	{
+		const FMassNavigationRelevantFragment* NavigationFragment = GetNavigationFragment();
+		UTEST_NOT_NULL(TEXT("The settled group keeps its navigation fragment"), NavigationFragment);
+		UTEST_TRUE(TEXT("A pass registers the settled group once the world is unpaused"), NavigationFragment->IsRegistered());
+		UTEST_FALSE(TEXT("The settled group is no longer held out"), NavigationFragment->bHeldOutForMotion);
+		UTEST_TRUE(TEXT("The settled group registers at its moved transform"), NavigationFragment->LastDirtiedTransform.Equals(MovedTransform));
 	}
 
 	DestroyISMGroupEntity(EntityManager, Group);

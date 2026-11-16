@@ -15,7 +15,7 @@ struct FMassEntityManager;
 struct FPropertyChangedEvent;
 
 /**
- * The two stages of the Mass end-of-frame pass, declared by the render-state processors through UMassProcessor::ProcessingPhaseName.
+ * The two stages of the Mass end-of-frame pass, declared by the render-state and navigation processors through UMassProcessor::ProcessingPhaseName.
  * UMassEndOfFrameSubsystem runs them from the world's end-of-frame point, so presentation is current for every drawn frame.
  * Two stages because the Setup stage defers the derived render-state fragments through the command buffer, which is flushed at the end of each stage.
  * The create and update passes consume them in the Apply stage.
@@ -27,13 +27,17 @@ namespace UE::MassEngine::EndOfFrameStageNames
 	/** Render-state setup and ISM instantiation: the passes that add the derived render-state fragments. */
 	inline const FName Setup = FName(TEXT("MassEndOfFrameSetup"));
 
-	/** Render-state creation, signal-driven updates, transform application and ISM instance updates: the passes that reach the scene. */
+	/**
+	 * Render-state creation, signal-driven updates, transform application and ISM instance updates: the passes that reach the scene.
+	 * The navigation element registration and updates run here too, on the transforms the Setup stage published.
+	 */
 	inline const FName Apply = FName(TEXT("MassEndOfFrameApply"));
 } // UE::MassEngine::EndOfFrameStageNames
 
 /**
  * Runs the world's Mass end-of-frame pass.
- * Its processors are the presentation processors declaring UE::MassEngine::EndOfFrameStageNames::Setup or Apply through UMassProcessor::ProcessingPhaseName.
+ * Its processors are the ones declaring UE::MassEngine::EndOfFrameStageNames::Setup or Apply through UMassProcessor::ProcessingPhaseName.
+ * They are the presentation processors and the two navigation element processors.
  * The pass runs at the world's end-of-frame point, FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates, at every end-of-frame update whatever the tick mode.
  * A driver ordered after the frame's end-of-frame writes (the SceneGraph EndFrame window) takes that point over through ReleaseEndOfFramePoint and runs the pass itself.
  * Paused and TimeOnly worlds present too.

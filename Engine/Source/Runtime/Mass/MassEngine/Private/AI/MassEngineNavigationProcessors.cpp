@@ -7,6 +7,7 @@
 #include "Mass/Commands.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityView.h"
+#include "MassEndOfFrameSubsystem.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -96,6 +97,14 @@ const FName NavigationSettleSignalName(TEXT("NavigationSettleCheck"));
 const FName NavigationMeshCompiledSignalName(TEXT("NavigationMeshCompiled"));
 #endif // WITH_EDITOR
 
+// The throttle serves entities in continuous motion, which only a game world simulates.
+// Its settle signal is delivered by UMassSignalSubsystem's tick, which an editor world does not run.
+// A paused game world keeps the throttle, and its settle signals are delivered once it is unpaused.
+static bool ShouldThrottleNavigationDirtyUpdates(const TNotNull<const UWorld*> World)
+{
+	return bThrottleNavigationDirtyUpdates && World->IsGameWorld();
+}
+
 static bool HasSettingsChangedSignal(TConstArrayView<FName> Signals)
 {
 #if WITH_EDITOR
@@ -150,7 +159,7 @@ static FConstSharedStruct GetDefaultNavigationRelevantParameters(FMassEntityMana
 	return EntityManager.GetOrCreateConstSharedFragment(Parameters);
 }
 
-// Registers or updates the element of a relevant entity in place and seeds the throttle baseline when the throttle is enabled.
+// Registers or updates the element of a relevant entity in place and seeds the throttle baseline.
 static void RegisterNavigationElement(
 	FMassEntityManager& EntityManager,
 	UWorld* World,
@@ -169,13 +178,10 @@ static void RegisterNavigationElement(
 	//       yet the entity is tagged as evaluated and never retried.
 	InOutNavigationRelevantFragment.RegisterOrUpdate(World, MoveTemp(Element));
 
-	if (bThrottleNavigationDirtyUpdates)
-	{
-		const FTransform& EntityTransform = TransformFragment.GetTransform();
-		InOutNavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
-		InOutNavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
-		InOutNavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
-	}
+	const FTransform& EntityTransform = TransformFragment.GetTransform();
+	InOutNavigationRelevantFragment.LastDirtiedTransform = EntityTransform;
+	InOutNavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
+	InOutNavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
 }
 
 // Adds the navigation fragment and, unless the entity authored its own, the default parameters.
@@ -317,11 +323,22 @@ UMassNavigationElementProcessor::UMassNavigationElementProcessor(const FObjectIn
 {
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage of the Mass end-of-frame pass, so a paused or TimeOnly world registers its new entities too.
+	// The navigation fragment queued here is added at the flush that ends the stage, so the signals raised at spawn find none.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
 }
 
 EProcessorExecutionFlags UMassNavigationElementProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
 {
 	return UE::Mass::Navigation::PruneClientExecutionFlagIfNeeded(Owner, Super::GetExecutionFlagsInternal(Owner));
+}
+
+bool UMassNavigationElementProcessor::HasPendingWork(const FMassEntityManager& EntityManager)
+{
+	// The entities stay untagged while the world has no navigation system (see Execute), so the query match alone would keep the stage running.
+	const UObject* EntityManagerOwner = EntityManager.GetOwner();
+	const UWorld* World = EntityManagerOwner != nullptr ? EntityManagerOwner->GetWorld() : nullptr;
+	return World != nullptr && World->GetNavigationSystem() != nullptr && Super::HasPendingWork(EntityManager);
 }
 
 void UMassNavigationElementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -348,9 +365,9 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 
 	UWorld* World = EntityManagerOwner->GetWorld();
 
-	// The ExecutionFlags gate is decided at graph build, so re-check the precondition when the registrations below are queued.
+	// The ExecutionFlags gate is decided when the stage is built, so re-check the precondition when the registrations below are queued.
 	// Entities are left untagged, so they are retried once a navigation system exists.
-	// The queued registrations run at the flush of this same tick and write to the navigation object repository, not to the navigation system.
+	// The queued registrations run at the flush of this same stage and write to the navigation object repository, not to the navigation system.
 	if (World == nullptr || World->GetNavigationSystem() == nullptr)
 	{
 		return;
@@ -404,6 +421,13 @@ UMassDirtyNavigationRelevantUpdateProcessor::UMassDirtyNavigationRelevantUpdateP
 {
 	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The Apply stage of the Mass end-of-frame pass, with the render-state consumers of the same signals.
+	// A paused or TimeOnly world then drains the navigation signals too.
+	// A game world delivers no settle signal while paused, so an element released for motion stays out until the world is unpaused.
+	SetProcessingPhaseName(UE::MassEngine::EndOfFrameStageNames::Apply);
+	// The signals raised when an entity spawns are consumed before UMassNavigationElementProcessor queues its navigation fragment.
+	// Without the order, that holds only while the stage flushes its commands once, after both processors.
+	ExecutionOrder.ExecuteBefore.Add(UMassNavigationElementProcessor::StaticClass()->GetFName());
 }
 
 EProcessorExecutionFlags UMassDirtyNavigationRelevantUpdateProcessor::GetExecutionFlagsInternal(const TNotNull<const UObject*> Owner) const
@@ -423,9 +447,10 @@ void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Ow
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshChanged);
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::CollisionSettingsChanged);
 
-			// Only subscribe to the internal settle signal when the throttle is enabled. The cvar is read once here at
-			// init, so it acts as a startup switch: the off path never schedules the settle signal and never needs it.
-			if (UE::NavigationRelevant::bThrottleNavigationDirtyUpdates)
+			// The throttle is decided once here, when the stage builds its processors, so the settle subscription and SignalEntities agree.
+			// A later change of the cvar applies at the next stage build.
+			bThrottleDirtyUpdates = UE::NavigationRelevant::ShouldThrottleNavigationDirtyUpdates(World);
+			if (bThrottleDirtyUpdates)
 			{
 				SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationSettleSignalName);
 			}
@@ -488,7 +513,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 	UWorld* World = GetWorld();
 
-	// The ExecutionFlags gate is decided at graph build, so re-check the precondition the element updates below depend on.
+	// The ExecutionFlags gate is decided when the stage is built, so re-check the precondition the element updates below depend on.
 	if (World == nullptr || World->GetNavigationSystem() == nullptr)
 	{
 		return;
@@ -526,12 +551,12 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			}
 		});
 
-	// When the throttle is disabled, fall back to the exact pre-throttle behavior: re-dirty navigation on every
-	// transform or mesh change. Kept as a standalone path so the diff shows plainly what runs when the throttle is off.
-	if (!bThrottleNavigationDirtyUpdates)
+	// Without the throttle, every transform, mesh or collision settings change registers or updates the element, or releases it once irrelevant.
+	// A world that is not a game world takes this path too, so an entity moved in the editor is never held out for motion.
+	if (!bThrottleDirtyUpdates)
 	{
 		EntityQuery.ForEachEntityChunk(ExecutionContext,
-			[&EntityManager, EntityManagerOwner, World](FMassExecutionContext& Context)
+			[&EntityManager, World, NowSeconds](FMassExecutionContext& Context)
 			{
 				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 				const TConstArrayView<FMassRenderISMFragment> GroupInstanceFragments = Context.GetFragmentView<FMassRenderISMFragment>();
@@ -546,10 +571,8 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 					const FMassRenderISMFragment* GroupInstances = GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt];
 					if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt], GroupInstances))
 					{
-						FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
-						ConfigureNavigationElement(EntityManager, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters
-							, GroupInstances, Element);
-						NavigationRelevantFragments[EntityIt].RegisterOrUpdate(World, MoveTemp(Element));
+						RegisterNavigationElement(EntityManager, World, Context.GetEntity(EntityIt), MeshFragment, TransformFragments[EntityIt]
+							, NavigationRelevantParameters, GroupInstances, NowSeconds, NavigationRelevantFragments[EntityIt]);
 					}
 					else
 					{
@@ -721,7 +744,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 UMassNavigationElementReleaser::UMassNavigationElementReleaser()
 	: EntityQuery(*this)
 {
-	// Observers are gated once in FMassObserverManager::Initialize while phase processors are re-gated on every graph rebuild,
+	// Observers are gated once in FMassObserverManager::Initialize while the producers are gated whenever their stage is built,
 	// so a client gate here could outlive the producers' pruning; an element registered by a producer must always be released.
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ObservedTypes.Add(FMassNavigationRelevantFragment::StaticStruct());

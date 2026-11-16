@@ -53,6 +53,9 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/Commands.h"
 #include "Mass/EntityView.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
+#include "Mass/Processor.h"
 #include "MassEngineTypes.h"
 #include "MassEntitySubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -2380,6 +2383,51 @@ namespace FEntityTest
 						TestEqual(TEXT("A settings change must not release or double-register"), RepositoryEnsures.GetCount(), 0);
 					});
 
+				// The signals a spawn raises are consumed before the navigation fragment is added at the stage's flush, so they update nothing.
+				// An update for the spawn's TransformChanged would arm a settle check on the new element.
+				// The test pins that outcome, not the order of the two processors in the stage.
+				It("SpawnRegistersTheElementWithoutAnUpdate", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::test_physics_sphere_mesh_component* SphereMesh = SpawnServerSphere();
+						if (!TestNotNull(TEXT("Unable to create sphere mesh on server"), SphereMesh))
+						{
+							return;
+						}
+
+						verse::entity* Entity = SphereMesh->GetEntity();
+
+						// The settle check is armed by the throttled update path only.
+						IConsoleVariable* ThrottleConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.navigation.ThrottleDirtyUpdates"));
+						if (!TestNotNull(TEXT("mass.navigation.ThrottleDirtyUpdates should be registered"), ThrottleConsoleVariable))
+						{
+							return;
+						}
+						const bool bPreviousThrottle = ThrottleConsoleVariable->GetBool();
+						ON_SCOPE_EXIT{ ThrottleConsoleVariable->SetWithCurrentPriority(bPreviousThrottle); };
+						ThrottleConsoleVariable->SetWithCurrentPriority(true);
+
+						if (!RequireNavigationRelevantSphere(Entity))
+						{
+							return;
+						}
+						// The server world runs the Mass end-of-frame pass at the end of its tick.
+						TestWorld->TickAll();
+
+						const FMassEntityView RegisteredView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+						const FMassNavigationRelevantFragment* RegisteredFragment = RegisteredView.IsValid()
+							? RegisteredView.GetFragmentDataPtr<FMassNavigationRelevantFragment>()
+							: nullptr;
+						TestNotNull(TEXT("The producer should have registered the relevant sphere"), RegisteredFragment);
+						if (RegisteredFragment == nullptr)
+						{
+							return;
+						}
+						TestTrue(TEXT("The producer should have registered a valid element"), RegisteredFragment->IsRegistered());
+						TestFalse(TEXT("The spawn's signals must not update the new element"), RegisteredFragment->bSettleCheckScheduled);
+					});
+
 				// Only the motion hold-out defers a re-add to the settle check; an entity released for irrelevance that moved
 				// earlier registers on the tick its settings make it relevant again.
 				It("IrrelevanceReleaseAfterAMoveDoesNotHoldOutTheReAdd", [this]()
@@ -2756,7 +2804,7 @@ namespace FEntityTest
 						verse::entity* CompanionEntity = CompanionMesh->GetEntity();
 						UWorld* World = ServerContext.World;
 
-						// Nothing has ticked yet, so the producer evaluates both spheres for the first time in the next tick.
+						// Nothing has ticked yet, so no producer has evaluated the spheres.
 						if (!RequireNavigationRelevantSphere(Entity) || !RequireNavigationRelevantSphere(CompanionEntity))
 						{
 							return;
@@ -2799,9 +2847,23 @@ namespace FEntityTest
 							return;
 						}
 
+						// Both navigation processors run from the Mass end-of-frame pass, which flushes the pending commands ahead of its stages.
+						// An instance run by hand shares its flush with the destroy command below, as with a command deferred in its own stage.
+						// Outered to the world, as the update processor subscribes to its signals through GetWorld.
+						UClass* ProcessorClass = FindObject<UClass>(nullptr, RegistrationPath == ERegistrationPath::SignalEntities
+							? TEXT("/Script/MassEngine.MassDirtyNavigationRelevantUpdateProcessor")
+							: TEXT("/Script/MassEngine.MassNavigationElementProcessor"));
+						if (!TestNotNull(TEXT("The navigation processor class should exist"), ProcessorClass))
+						{
+							return;
+						}
+						UMassProcessor* Processor = NewObject<UMassProcessor>(World, ProcessorClass, NAME_None, RF_Transient);
+						Processor->CallInitialize(World, EntityManager.AsShared());
+
 						if (RegistrationPath == ERegistrationPath::SignalEntities)
 						{
-							// The writer raises CollisionSettingsChanged synchronously; the update processor consumes it in the tick below.
+							// The writer raises CollisionSettingsChanged synchronously.
+							// The update processor consumes it in the run below.
 							SphereMesh->SetCanAffectNavigation(Eaccessor{}, true);
 							CompanionMesh->SetCanAffectNavigation(Eaccessor{}, true);
 						}
@@ -2840,7 +2902,11 @@ namespace FEntityTest
 						ResetEnsureState();
 						FEnsureScope RepositoryEnsures(&IsNavigationRepositoryEnsure);
 
-						TestWorld->TickAll();
+						{
+							UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
+							UMassProcessor* Processors[] = {Processor};
+							UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
+						}
 
 						TestFalse(TEXT("The entity must be destroyed by the flush"), EntityManager.IsEntityActive(EntityHandle));
 
