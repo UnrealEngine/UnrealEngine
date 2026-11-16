@@ -1978,6 +1978,8 @@ namespace UE::ShaderAudit
 			FString TargetType;
 			FString DestDir;
 			int32 Changelist = 0;
+			/** Only manifest files ending with one of these are downloaded. */
+			TArray<FString> Extensions;
 			/** Namespace and bucket of the build lists to query: the staged builds, then the packaged builds if no staged build matches or lists SHKs. */
 			TArray<TPair<FString, FString>> Buckets;
 			int32 NextBucket = 0;
@@ -1985,10 +1987,10 @@ namespace UE::ShaderAudit
 			/** Builds of TargetType, tried in order until one lists SHKs. */
 			TArray<FZenDownloadBuild> Candidates;
 			int32 NextCandidate = 0;
-			/** Every cook platform listed for the CL, reported when none matches TargetType. */
+			/** Every cook platform listed for BuildGroup, reported when none matches TargetType. */
 			TSet<FString> CookPlatforms;
 			FZenDownloadBuild Build;
-			/** SHKs first, then bytecode and asset info. Files already cached are left out. */
+			/** SHKs first, then bytecode and asset info, of the listed extensions only. Files already cached are left out. */
 			TArray<FZenDownloadFile> Files;
 			int32 NextFile = 0;
 			TUniquePtr<FShaderAuditZenTransfer> Transfer;
@@ -2040,6 +2042,10 @@ namespace UE::ShaderAudit
 			{
 				for (const FBuildFile& File : Files)
 				{
+					if (!State.Extensions.ContainsByPredicate([&File](const FString& Extension) { return File.Name.EndsWith(Extension, ESearchCase::CaseSensitive); }))
+					{
+						continue;
+					}
 					FString DestPath = GetDestPath(File, SubDir);
 					const int64 ExistingSize = FileManager.FileSize(*DestPath);
 					if (ExistingSize >= 0 && static_cast<uint64>(ExistingSize) == File.RawSize)
@@ -2200,8 +2206,8 @@ namespace UE::ShaderAudit
 				{
 					TArray<FString> CookPlatforms = State->CookPlatforms.Array();
 					CookPlatforms.Sort();
-					FailZenDownload(*State, FString::Printf(TEXT("Zen: no %s build of %s. Cook platforms found for CL %d: %s."), *State->TargetType,
-						*State->BuildGroup, State->Changelist, CookPlatforms.IsEmpty() ? TEXT("none") : *FString::Join(CookPlatforms, TEXT(", "))));
+					FailZenDownload(*State, FString::Printf(TEXT("Zen: no %s build of %s. Cook platforms of that build group: %s. Other build groups of CL %d, e.g. preflights, are not searched."),
+						*State->TargetType, *State->BuildGroup, CookPlatforms.IsEmpty() ? TEXT("none") : *FString::Join(CookPlatforms, TEXT(", ")), State->Changelist));
 					return;
 				}
 				ListNextZenBuildContents(State);
@@ -2224,15 +2230,18 @@ namespace UE::ShaderAudit
 						UE_CLOGF(!ListError.IsEmpty(), LogShaderAudit, Warning, "Zen: listing the builds in %ls failed: %ls", *Bucket.Value, *ListError);
 						for (const FBuildServiceInstance::FBuildRecord& Record : Records)
 						{
+							// Exact match, so preflight builds of the same CL, e.g. ++Project+Branch-CL-12345-PF-1, are left out.
+							if (!GetBuildGroup(Record).Equals(State->BuildGroup, ESearchCase::CaseSensitive))
+							{
+								continue;
+							}
 							const FString CookPlatform = Record.GetCookPlatform();
 							if (!CookPlatform.IsEmpty())
 							{
 								State->CookPlatforms.Add(CookPlatform);
 							}
-							// Exact match, so preflight builds of the same CL, e.g. ++Project+Branch-CL-12345-PF-1, are left out.
 							FString Target;
-							if (GetBuildGroup(Record).Equals(State->BuildGroup, ESearchCase::CaseSensitive)
-								&& TryGetArtifactTarget(Bucket.Key, Record, State->Changelist, State->RawBranch, State->RawBranch, Target)
+							if (TryGetArtifactTarget(Bucket.Key, Record, State->Changelist, State->RawBranch, State->RawBranch, Target)
 								&& GetTargetType(Target).Equals(State->TargetType, ESearchCase::IgnoreCase))
 							{
 								State->Candidates.Add({ Bucket.Key, Record.BucketId, Record.BuildId, MoveTemp(Target) });
@@ -2298,6 +2307,7 @@ namespace UE::ShaderAudit
 	void DownloadZenBuild(
 		const FString& BuildGroup,
 		const FString& TargetType,
+		TConstArrayView<FStringView> Extensions,
 		TUniqueFunction<void(bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)>&& OnDone)
 	{
 		check(IsInGameThread());
@@ -2306,6 +2316,7 @@ namespace UE::ShaderAudit
 		State->Service = ZenBackendPrivate::GetZenBuildListRetriever()->GetServiceInstance();
 		State->BuildGroup = BuildGroup;
 		State->TargetType = TargetType;
+		State->Extensions = TArray<FString>(Extensions);
 		const bool bValidBuildGroup = ZenBackendPrivate::ParseBuildGroup(BuildGroup, State->RawBranch, State->Changelist)
 			&& BuildGroup.Equals(FString::Printf(TEXT("%s-CL-%d"), *State->RawBranch, State->Changelist), ESearchCase::CaseSensitive);
 		const FString CacheSubDir = FPaths::Combine(FString::Printf(TEXT("%s-CL-%d"), *State->RawBranch, State->Changelist), TargetType, TEXT("Metadata"));

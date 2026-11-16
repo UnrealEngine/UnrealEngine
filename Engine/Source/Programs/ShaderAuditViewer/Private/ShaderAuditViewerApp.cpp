@@ -70,7 +70,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		// Headless runs (see bHeadless below) must not open the project picker either.
 		bUnattended |= Argument.Equals(TEXT("-unattended"), ESearchCase::IgnoreCase)
 			|| Argument.StartsWith(TEXT("-ZenBuild="), ESearchCase::IgnoreCase)
-			|| Argument.StartsWith(TEXT("-ResolveHashes="), ESearchCase::IgnoreCase)
+			|| Argument.StartsWith(TEXT("-ResolveStableHashes="), ESearchCase::IgnoreCase)
 			|| Argument.StartsWith(TEXT("-ResolvePlatformHashes="), ESearchCase::IgnoreCase);
 	}
 	// DiscoverStartupProjects runs before PreInit sets the command line. It loads files with FFileHelper, which calls
@@ -285,10 +285,10 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 	FString ResolveText;
 	FString ResolvePlatformText;
 	const bool bZenBuild = FParse::Value(FCommandLine::Get(), TEXT("-ZenBuild="), ZenBuild, false);
-	const bool bResolveHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false);
+	const bool bResolveStableHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolveStableHashes="), ResolveText, false);
 	const bool bResolvePlatformHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolvePlatformHashes="), ResolvePlatformText, false);
 	// Headless runs log their results and exit, so they show no main window.
-	const bool bHeadless = bZenBuild || bResolveHashes || bResolvePlatformHashes;
+	const bool bHeadless = bZenBuild || bResolveStableHashes || bResolvePlatformHashes;
 	if (!bHeadless)
 	{
 		FSlateApplication::Get().AddWindow(MainWindow);
@@ -323,7 +323,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		FString Platform;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("-Platform="), Platform) || Platform.IsEmpty())
 		{
-			UE_LOGF(LogShaderAuditViewer, Error, "-ZenBuild= requires -Platform=<cook target type>, e.g. -Platform=XSXClient.");
+			UE_LOGF(LogShaderAuditViewer, Error, "-ZenBuild= requires -Platform=<cook target type>, e.g. -Platform=WindowsClient.");
 			ExitCode = 1;
 		}
 		else
@@ -335,7 +335,13 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				FString Error;
 			};
 			const TSharedRef<TOptional<FZenBuildResult>> Result = MakeShared<TOptional<FZenBuildResult>>();
-			UE::ShaderAudit::DownloadZenBuild(ZenBuild, Platform, [Result](bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)
+			TArray<FStringView, TInlineAllocator<3>> Extensions = { TEXTVIEW(".shk"), TEXTVIEW(".assetinfo.json") };
+			// Stable hashes resolve from the SHKs alone, so skip the shader archives unless platform hashes need them.
+			if (!bResolveStableHashes || bResolvePlatformHashes)
+			{
+				Extensions.Add(TEXTVIEW(".ushaderbytecode"));
+			}
+			UE::ShaderAudit::DownloadZenBuild(ZenBuild, Platform, Extensions, [Result](bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)
 			{
 				Result->Emplace(FZenBuildResult{ bSucceeded, MoveTemp(SHKPathsPerFormat), MoveTemp(Error) });
 			});
@@ -349,7 +355,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				for (const TArray<FString>& SHKFiles : Result->GetValue().SHKPathsPerFormat)
 				{
 					const int32 NumLoaded = LoadSHKs(SHKFiles);
-					UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) for '%ls'.", NumLoaded, *FString::Join(SHKFiles, TEXT(", ")));
+					UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d session(s) from '%ls'.", NumLoaded, *FString::Join(SHKFiles, TEXT(", ")));
 				}
 			}
 			else
@@ -377,11 +383,11 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				FilesToLoad = FSessionFileInventory::FindSHKSiblings(FilesToLoad[0]);
 			}
 			const int32 NumLoaded = LoadSHKs(FilesToLoad);
-			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) from command line.", NumLoaded);
+			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d session(s) from command line.", NumLoaded);
 		}
 	}
 
-	if ((bResolveHashes || bResolvePlatformHashes) && ExitCode == 0)
+	if ((bResolveStableHashes || bResolvePlatformHashes) && ExitCode == 0)
 	{
 		if (Sessions.IsEmpty())
 		{
