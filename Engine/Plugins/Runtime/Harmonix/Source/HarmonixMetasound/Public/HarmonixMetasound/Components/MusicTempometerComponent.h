@@ -227,13 +227,13 @@ public:
 	}
 
 	/**
-	 * Current tempo (beats per minute).
+	 * Current authored tempo, in quarter notes per minute.
 	 */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetTempo() const
 	{
 		UpdateCachedSongPosIfNeeded();
-		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).Tempo;
+		return CurrentSongPos.Get(FMidiSongPos::NoSongPos).AuthoredTempo;
 	}
 
 	/**

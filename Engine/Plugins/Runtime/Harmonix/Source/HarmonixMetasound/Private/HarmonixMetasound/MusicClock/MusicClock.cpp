@@ -101,15 +101,15 @@ void UMusicClock::BroadcastEventsForGameFrame()
 
 FMusicTimerHandle UMusicClock::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
 {
-	FSimpleDelegate Lambda = FSimpleDelegate::CreateLambda([TimerDelegate]()
+	FOnMusicalTimerExecuteNative Lambda = FOnMusicalTimerExecuteNative::CreateLambda([TimerDelegate](const FMidiSongPos& SongPos)
 	{
-		TimerDelegate.ExecuteIfBound();
+		TimerDelegate.ExecuteIfBound(SongPos);
 	});
 
 	return AddTimer(TimeInterval, StartTime, bLooping, Lambda);
 }
 
-FMusicTimerHandle UMusicClock::AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FSimpleDelegate TimerDelegate)
+FMusicTimerHandle UMusicClock::AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate)
 {
 	if (!StartTime.IsSet())
 	{
@@ -200,9 +200,6 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 	ActiveTimers.Append(MoveTemp(PendingTimers));
 	PendingTimers.Empty();
 
-	const FMusicTimestamp& CurrentMusicalTimestamp = SongPos.Timestamp;
-	const FTimeSignature& TimeSignature = SongPos.TimeSignature;
-
 	using IteratorType = TArray<TUniquePtr<FMusicTimer>>::TIterator;
 	for (IteratorType Iter = ActiveTimers.CreateIterator(); Iter; ++Iter)
 	{
@@ -218,7 +215,7 @@ void UMusicClock::UpdateTimers(const FMidiSongPos& SongPos)
 			continue;
 		}
 
-		if (CurrentTimer->Update(CurrentMusicalTimestamp, TimeSignature))
+		if (CurrentTimer->Update(SongPos))
 		{
 			Iter.RemoveCurrentSwap();
 		}
@@ -298,7 +295,7 @@ void UMusicClock::UpdateForGameFrame()
 		// Only a MetaSound source tracks anchors; any other, or one with no answer yet, keeps the old arithmetic.
 		// TODO - put GetSongTimeAtPlatformTime on IMusicSource instead. URuntimeMusicSource could answer it too,
 		// wherever its ITimeSource can relate its own time to platform time.
-		TOptional<double> AnchoredSongSecondsAcrossOffset;
+		TOptional<FAnchoredOffset> AnchoredOffset;
 		TOptional<HarmonixMetasound::Analysis::FJumpCounts> OffsetJumpCounts;
 		TOptional<bool> AnchoredLooped;
 		const UMetasoundMusicSource* AnchoredSource = Cast<const UMetasoundMusicSource>(SourcePtr);
@@ -312,7 +309,7 @@ void UMusicClock::UpdateForGameFrame()
 				AnchoredSource->GetSongTimeAtPlatformTime(NowSeconds, RealTimeOffsetMs / 1000.0);
 			if (SongNow.IsSet() && SongAtOffset.IsSet())
 			{
-				AnchoredSongSecondsAcrossOffset = SongAtOffset->SongSeconds - SongNow->SongSeconds;
+				AnchoredOffset = FAnchoredOffset{SongAtOffset->SongSeconds - SongNow->SongSeconds, SongAtOffset->Speed};
 				if (LastOffsetJumpCounts.IsSet())
 				{
 					bSeekedThisFrame = LastOffsetJumpCounts->Seek != SongAtOffset->JumpCounts.Seek;
@@ -359,7 +356,7 @@ void UMusicClock::UpdateForGameFrame()
 		}
 		else if (const TOptional<FMidiSongPos> ParentPos = SourcePtr->TryGetCurrentSongPos())
 		{
-			CurrentPos = ComputeSongPosAtRealTimeOffset(SourcePtr, *ParentPos, AnchoredSongSecondsAcrossOffset, bLoopedThisFrame);
+			CurrentPos = ComputeSongPosAtRealTimeOffset(SourcePtr, *ParentPos, AnchoredOffset, bLoopedThisFrame);
 			if (AnchoredLooped.IsSet())
 			{
 				bLoopedThisFrame = *AnchoredLooped;
@@ -371,8 +368,6 @@ void UMusicClock::UpdateForGameFrame()
 			CurrentPos.Reset();
 			bLoopedThisFrame = false;
 		}
-
-		ClockAdvanceRate = SourcePtr->GetCurrentClockAdvanceRate();
 	}
 	else if (SourceState == Harmonix::ESourceState::Stopped)
 	{
@@ -439,21 +434,6 @@ FMidiSongPos UMusicClock::GetPreviousSongPos(bool& bIsValid) const
 {
 	bIsValid = PrevPos.IsSet();
 	return PrevPos.Get(FMidiSongPos::NoSongPos);
-}
-
-float UMusicClock::GetCurrentBeatsPerSecond() const
-{
-	return CurrentPos ? CurrentPos->GetBeatsPerSecond() * ClockAdvanceRate : 0.f;
-}
-
-float UMusicClock::GetCurrentBarsPerSecond() const
-{
-	return CurrentPos ? CurrentPos->GetBarsPerSecond() * ClockAdvanceRate : 0.f;
-}
-
-float UMusicClock::GetCurrentClockAdvanceRate() const
-{
-	return ClockAdvanceRate;
 }
 
 int32 UMusicClock::GetCurrentSectionIndex() const
@@ -569,7 +549,7 @@ FString UMusicClock::GetDisplayName() const
 #endif
 
 TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
-	TOptional<double> AnchoredSongSecondsAcrossOffset, bool& bOutLooped) const
+	TOptional<FAnchoredOffset> AnchoredOffset, bool& bOutLooped) const
 {
 	bOutLooped = false;
 
@@ -584,9 +564,11 @@ TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusic
 	// Old path: the real-time offset is added as song time, so at any speed but 1 it is off by
 	// RealTimeOffsetMs times (1 - speed). The anchored path measures the offset in song time instead.
 	float SongMs = ParentMs + RealTimeOffsetMs;
-	if (AnchoredSongSecondsAcrossOffset.IsSet())
+	float Speed = ParentPos.Speed;
+	if (AnchoredOffset.IsSet())
 	{
-		SongMs = ParentMs + static_cast<float>(*AnchoredSongSecondsAcrossOffset * 1000.0);
+		SongMs = ParentMs + static_cast<float>(AnchoredOffset->SongSecondsAcross * 1000.0);
+		Speed = AnchoredOffset->Speed;
 	}
 
 	TOptional<Harmonix::FMusicTimeRange> LoopRange = Source->GetLoopRegion();
@@ -616,7 +598,7 @@ TOptional<FMidiSongPos> UMusicClock::ComputeSongPosAtRealTimeOffset(const IMusic
 	}
 
 	FMidiSongPos Result;
-	Result.SetByTime(SongMs, *Maps);
+	Result.SetByTime(SongMs, *Maps, Speed);
 	return Result;
 }
 
@@ -624,7 +606,6 @@ void UMusicClock::ResetPlayback()
 {
 	CurrentPos.Reset();
 	PrevPos.Reset();
-	ClockAdvanceRate = 1.f;
 	bLoopedThisFrame = false;
 	bSeekedThisFrame = false;
 	bSourceHasLooped = false;

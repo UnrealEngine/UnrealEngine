@@ -65,7 +65,8 @@ FMidiSongPos FMidiSongPos::Lerp(const FMidiSongPos& A, const FMidiSongPos& B, fl
 	Result.SecondsIncludingCountIn = FMath::Lerp(A.SecondsIncludingCountIn, B.SecondsIncludingCountIn, Alpha);
 	Result.SecondsFromBarOne = FMath::Lerp(A.SecondsFromBarOne, B.SecondsFromBarOne, Alpha);
 	Result.TimeSignature = A.TimeSignature;
-	Result.Tempo = A.Tempo;
+	Result.AuthoredTempo = A.AuthoredTempo;
+	Result.Speed = FMath::Lerp(A.Speed, B.Speed, Alpha);
 	Result.CurrentSongSection = (Alpha < 0.5f) ? A.CurrentSongSection : B.CurrentSongSection;
 	Result.BarsIncludingCountIn = FMath::Lerp(A.BarsIncludingCountIn, B.BarsIncludingCountIn, Alpha);
 	Result.BeatsIncludingCountIn = FMath::Lerp(A.BeatsIncludingCountIn, B.BeatsIncludingCountIn, Alpha);
@@ -91,11 +92,11 @@ bool FMidiSongPos::operator==(const FMidiSongPos& rhs) const
 	return SongPosCmp(*this, rhs) == 0;
 }
 
-float FMidiSongPos::GetBeatsPerMinute() const
+float FMidiSongPos::GetAuthoredBeatsPerMinute() const
 {
 	// if we have a tempo set, we should have a time signature.
-	ensure(TimeSignature.Denominator != 0 || Tempo == 0);
-	return Tempo * TimeSignature.GetBeatsPerQuarterNote();
+	ensure(TimeSignature.Denominator != 0 || AuthoredTempo == 0);
+	return AuthoredTempo * TimeSignature.GetBeatsPerQuarterNote();
 }
 
 
@@ -104,12 +105,13 @@ void FMidiSongPos::Reset()
 	SecondsFromBarOne = 0.0f;
 	SecondsIncludingCountIn = 0.0f;
 	TimeSignature = FTimeSignature::Zero;
-	Tempo = 0.0f;
+	AuthoredTempo = 0.0f;
 	Timestamp.Reset();
 	BarsIncludingCountIn = 0.0f;
 	BeatsIncludingCountIn = 0.0f;
 	BeatType = EMusicalBeatType::Normal;
 	CurrentSongSection = FSongSection();
+	Speed = 1.0f;
 }
 
 void FMidiSongPos::SetByTime(float InElapsedMs, float InBpm, const FTimeSignature& InTimeSignature, int32 StartBar)
@@ -125,34 +127,36 @@ void FMidiSongPos::SetByTime(float InElapsedMs, float InBpm, const FTimeSignatur
 	SecondsIncludingCountIn = InElapsedMs / 1000.0f;
 	SecondsFromBarOne       = SecondsIncludingCountIn - CountInSeconds;
 	TimeSignature           = InTimeSignature;
-	Tempo                   = InBpm;
+	AuthoredTempo           = InBpm;
+	Speed                   = 1.0f;
 	BarsIncludingCountIn    = InTimeSignature.Numerator > 0 ? TotalBeats / InTimeSignature.Numerator : 0.0f;
 	BeatsIncludingCountIn   = TotalBeats;
 	Timestamp.Bar = FMath::FloorToInt32(BarsIncludingCountIn) + StartBar;
 	Timestamp.Beat = FMath::Fractional(BarsIncludingCountIn) * InTimeSignature.Numerator + 1.0f;
 }
 
-void FMidiSongPos::SetByTime(float InMs, const ISongMapEvaluator& Map)
+void FMidiSongPos::SetByTime(float InMs, const ISongMapEvaluator& Map, float InSpeed)
 {
 	float Tick = Map.MsToTick(InMs);
-	SetByTimeAndTick(InMs, Tick, Map);
+	SetByTimeAndTick(InMs, Tick, Map, InSpeed);
 }
 
-void FMidiSongPos::SetByTick(float InTick, const ISongMapEvaluator& Map)
+void FMidiSongPos::SetByTick(float InTick, const ISongMapEvaluator& Map, float InSpeed)
 {
 	float Ms = Map.TickToMs(InTick);
-	SetByTimeAndTick(Ms, InTick, Map);
+	SetByTimeAndTick(Ms, InTick, Map, InSpeed);
 }
 
-void FMidiSongPos::SetByTimeAndTick(float InMs, float InTick, const ISongMapEvaluator& Map)
+void FMidiSongPos::SetByTimeAndTick(float InMs, float InTick, const ISongMapEvaluator& Map, float InSpeed)
 {
+	Speed = InSpeed;
 	Timestamp = Map.TickToMusicTimestamp(InTick);
 
 	const FTimeSignature* TimeSig = Map.GetTimeSignatureAtTick(int32(InTick));
 	SecondsIncludingCountIn = InMs / 1000.0f;
 	SecondsFromBarOne       = SecondsIncludingCountIn - Map.GetCountInSeconds();
 	TimeSignature           = TimeSig ? *TimeSig : FTimeSignature{};
-	Tempo                   = Map.GetTempoAtTick(int32(InTick));
+	AuthoredTempo           = Map.GetTempoAtTick(int32(InTick));
 	BarsIncludingCountIn    = Map.GetBarIncludingCountInAtTick(InTick);
 
 	const FSongSection* SongSection = Map.GetSectionAtTick(int32(InTick));

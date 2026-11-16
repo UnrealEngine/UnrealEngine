@@ -80,6 +80,8 @@ private:
 	
 	bool bRunning = false;
 	double FreeRunStartTimeSecs = 0.0;
+	// The speed when the generator detached, which the free-running clock keeps advancing at.
+	float FreeRunSpeed = 1.0f;
 	bool WasEverConnected = false;
 	float SongPosOffsetMs = 0.0f;
 	int32 LastTickSeen = 0;
@@ -121,10 +123,10 @@ private:
 	TOptional<FMidiSongPos> CalculateSongPosAtMsForOffsetClock(float PositionMs, float ClockTickOffsetFromDrivingClock, float& PositionTick, bool& SeekDetected) const;
 	bool CheckForSeek(float FirstTick, float NextTick, float CurrentTempo, int32 TicksPerQuarter) const;
 
-	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick);
+	void UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed);
 	void UpdateCurrentTicksFromAnchors(const HarmonixMetasound::Analysis::FAnchoredSongTime& AudioAt,
 		const HarmonixMetasound::Analysis::FAnchoredSongTime& ExperiencedAt, const HarmonixMetasound::Analysis::FAnchoredSongTime& VideoAt);
-	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick);
+	void UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed);
 
 	bool AttemptToConnectToAudioComponentsMetasound(
 		UAudioComponent* InAudioComponent,

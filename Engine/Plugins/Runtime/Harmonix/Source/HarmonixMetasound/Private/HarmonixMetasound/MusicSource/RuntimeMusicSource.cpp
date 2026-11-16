@@ -109,7 +109,7 @@ const ISongMapEvaluator* URuntimeMusicSource::GetCurrentSongMapEvaluator() const
 	return GetMaps();
 }
 
-float URuntimeMusicSource::GetCurrentClockAdvanceRate() const
+float URuntimeMusicSource::GetCurrentSpeed() const
 {
 	if (TimeSource)
 	{
@@ -296,7 +296,7 @@ void URuntimeMusicSource::Update()
 	float SourceTimeMs = static_cast<float>(SourceTimeSeconds * 1000.0);
 
 	CurrentPos.Emplace();
-	CurrentPos->SetByTime(SourceTimeMs, *Maps);
+	CurrentPos->SetByTime(SourceTimeMs, *Maps, GetCurrentSpeed());
 }
 
 #if !UE_BUILD_SHIPPING

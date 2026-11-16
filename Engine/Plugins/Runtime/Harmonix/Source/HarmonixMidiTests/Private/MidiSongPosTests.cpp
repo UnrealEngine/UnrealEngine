@@ -105,6 +105,55 @@ namespace HarmonixMidiTests::MidiSongPosTests
 		TestEqual(TEXT("SetByTime 1000 ms at 60 BPM in 0/0: SecondsFromBarOne"), SongPos.SecondsFromBarOne, 1.0f, 0.001f);
 		return true;
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiSongPosRatesTest,
+		"Harmonix.Midi.MidiSongPos.Rates",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiSongPosRatesTest,
+		"Harmonix.Midi.MidiSongPos.Rates",
+		"[MustPass]")
+	bool FMidiSongPosRatesTest::RunTest(const FString&)
+	{
+		const FSongMaps Maps = MakeMaps();
+
+		// At authored speed, 120 BPM in 4/4 is 2 beats and half a bar per second either way.
+		FMidiSongPos SongPos;
+		SongPos.SetByTime(1000.0f, Maps);
+		TestEqual(TEXT("Default Speed"), SongPos.Speed, 1.0f);
+		TestEqual(TEXT("1x: GetBeatsPerSecond"), SongPos.GetBeatsPerSecond(), 2.0f, 0.001f);
+		TestEqual(TEXT("1x: GetBarsPerSecond"), SongPos.GetBarsPerSecond(), 0.5f, 0.001f);
+		TestEqual(TEXT("1x: GetSecondsPerBeat"), SongPos.GetSecondsPerBeat(), 0.5f, 0.001f);
+		TestEqual(TEXT("1x: GetSecondsPerBar"), SongPos.GetSecondsPerBar(), 2.0f, 0.001f);
+
+		// At half speed, the plain rates halve and the authored ones hold.
+		SongPos.SetByTime(1000.0f, Maps, 0.5f);
+		TestEqual(TEXT("0.5x: GetBeatsPerMinute"), SongPos.GetBeatsPerMinute(), 60.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetAuthoredBeatsPerMinute"), SongPos.GetAuthoredBeatsPerMinute(), 120.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetBeatsPerSecond"), SongPos.GetBeatsPerSecond(), 1.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetAuthoredBeatsPerSecond"), SongPos.GetAuthoredBeatsPerSecond(), 2.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetBarsPerSecond"), SongPos.GetBarsPerSecond(), 0.25f, 0.001f);
+		TestEqual(TEXT("0.5x: GetAuthoredBarsPerSecond"), SongPos.GetAuthoredBarsPerSecond(), 0.5f, 0.001f);
+		TestEqual(TEXT("0.5x: GetSecondsPerBeat"), SongPos.GetSecondsPerBeat(), 1.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetAuthoredSecondsPerBeat"), SongPos.GetAuthoredSecondsPerBeat(), 0.5f, 0.001f);
+		TestEqual(TEXT("0.5x: GetSecondsPerBar"), SongPos.GetSecondsPerBar(), 4.0f, 0.001f);
+		TestEqual(TEXT("0.5x: GetAuthoredSecondsPerBar"), SongPos.GetAuthoredSecondsPerBar(), 2.0f, 0.001f);
+
+		// Stopped, the plain rates are 0 and the seconds-per getters 0 rather than infinity.
+		SongPos.SetByTime(1000.0f, Maps, 0.0f);
+		TestEqual(TEXT("0x: GetBeatsPerSecond"), SongPos.GetBeatsPerSecond(), 0.0f);
+		TestEqual(TEXT("0x: GetSecondsPerBeat"), SongPos.GetSecondsPerBeat(), 0.0f);
+		TestEqual(TEXT("0x: GetAuthoredSecondsPerBeat"), SongPos.GetAuthoredSecondsPerBeat(), 0.5f, 0.001f);
+
+		// A reused position takes the new rate, and Reset goes back to 1.
+		SongPos.SetByTick(0.0f, Maps);
+		TestEqual(TEXT("SetByTick without a rate"), SongPos.Speed, 1.0f);
+		SongPos.Speed = 2.0f;
+		SongPos.Reset();
+		TestEqual(TEXT("Reset"), SongPos.Speed, 1.0f);
+		return true;
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

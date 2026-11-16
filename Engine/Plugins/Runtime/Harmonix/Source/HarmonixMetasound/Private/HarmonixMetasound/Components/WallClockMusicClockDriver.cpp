@@ -70,6 +70,6 @@ const ISongMapEvaluator& FWallClockMusicClockDriver::GetCurrentSongMapEvaluator(
 #if !UE_BUILD_SHIPPING
 FString FWallClockMusicClockDriver::GetDisplayName() const
 {
-	return FString::Printf(TEXT("Wall: %.3f bpm"), TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos).GetBeatsPerMinute());
+	return FString::Printf(TEXT("Wall: %.3f bpm"), TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos).GetAuthoredBeatsPerMinute());
 }
 #endif

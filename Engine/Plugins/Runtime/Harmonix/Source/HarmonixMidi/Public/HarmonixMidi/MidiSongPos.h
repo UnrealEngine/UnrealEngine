@@ -33,9 +33,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	FTimeSignature TimeSignature = FTimeSignature::Zero;
 
-	/** Tempo in Quarter Notes Per Minute (BPM) */
+	/**
+	 * Authored tempo in quarter notes per minute, ignoring playback speed.
+	 * Not beats per minute unless the beat is a quarter note. Almost always use Get Beats Per Minute instead.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float Tempo = 0.0f;
+	float AuthoredTempo = 0.0f;
 	/** Total bars from the beginning of the song. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float BarsIncludingCountIn = 0.0f;
@@ -60,6 +63,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, NotReplicated, Category = "MidiSongPosition")
 	FSongSection CurrentSongSection;
 
+	/** Current playback speed. 1 when playing at the authored tempo, 0.5 at half speed. */
+	UPROPERTY(BlueprintReadOnly, NotReplicated, Category = "MidiSongPosition")
+	float Speed = 1.0f;
+
 	// This version is for use when song maps are unavailable. StartBar can be used if you know the content
 	// has, or will have, etc. a pickup or count-in. So for example... 
 	// If tempo = 60 bpm, time signature = 4/4, and StartBar = -1 (two bars or count-in, bars -1 and 0), then...
@@ -75,31 +82,52 @@ public:
 	// etc.
 	UE_API void SetByTime(float InElapsedMs, float Bpm, const FTimeSignature& InTimeSignature = {}, int32 StartBar = 1);
 
-	UE_API void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map);
+	UE_API void SetByTime(float InElapsedMs, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
 
 	// Low-level version for midi players / parsers that use the low-level
 	// "midi tick system" for advancing song position.
-	UE_API void SetByTick(float Tick, const ISongMapEvaluator& Map);
+	UE_API void SetByTick(float Tick, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
 
 	UE_API void Reset();
 
-	/** Tempo converted from Quarter Notes to our Beats, only valid if the time signature is set. */
-	UE_API float GetBeatsPerMinute() const;
+	// The plain rates are the playback rates, scaled by Speed. The authored rates ignore playback speed.
+	// The seconds-per getters return 0, not infinity, when the rate is 0.
 
-	float GetBeatsPerSecond() const { return GetBeatsPerMinute() / 60.0f; }
+	/**
+	 * AuthoredTempo converted from Quarter Notes to our Beats, only valid if the time signature is set.
+	 * Authored, so it doesn't change with playback speed.
+	 */
+	UE_API float GetAuthoredBeatsPerMinute() const;
+	/** The beats per minute playing right now. While paused, it still reports the rate playback resumes at. */
+	float GetBeatsPerMinute() const { return GetAuthoredBeatsPerMinute() * Speed; }
+
+	/** Quarter notes per minute at the playback speed. */
+	float GetTempo() const { return AuthoredTempo * Speed; }
+
+	float GetAuthoredBeatsPerSecond() const { return GetAuthoredBeatsPerMinute() / 60.0f; }
+	float GetBeatsPerSecond() const { return GetAuthoredBeatsPerSecond() * Speed; }
 
 	/** 0 when the time signature has no numerator. */
-	float GetBarsPerSecond() const { return TimeSignature.Numerator > 0 ? GetBeatsPerSecond() / TimeSignature.Numerator : 0.0f; }
+	float GetAuthoredBarsPerSecond() const { return TimeSignature.Numerator > 0 ? GetAuthoredBeatsPerSecond() / TimeSignature.Numerator : 0.0f; }
+	float GetBarsPerSecond() const { return GetAuthoredBarsPerSecond() * Speed; }
 
-	// In beats, from 0 up to 1.
-	float GetDistanceFromCurrentBeat() const { return FMath::Frac(BeatsIncludingCountIn); }
-	float GetDistanceToNextBeat() const { return 1.0f - GetDistanceFromCurrentBeat(); }
-	float GetDistanceToClosestBeat() const { return FMath::Min(GetDistanceFromCurrentBeat(), GetDistanceToNextBeat()); }
+	float GetAuthoredSecondsPerBeat() const { return Reciprocal(GetAuthoredBeatsPerSecond()); }
+	float GetSecondsPerBeat() const { return Reciprocal(GetBeatsPerSecond()); }
 
-	// In bars, from 0 up to 1.
-	float GetDistanceFromCurrentBar() const { return FMath::Frac(BarsIncludingCountIn); }
-	float GetDistanceToNextBar() const { return 1.0f - GetDistanceFromCurrentBar(); }
-	float GetDistanceToClosestBar() const { return FMath::Min(GetDistanceFromCurrentBar(), GetDistanceToNextBar()); }
+	float GetAuthoredSecondsPerBar() const { return Reciprocal(GetAuthoredBarsPerSecond()); }
+	float GetSecondsPerBar() const { return Reciprocal(GetBarsPerSecond()); }
+
+	// In beats, from 0 up to but not including 1.
+	float GetDistanceFromLastBeat() const { return FMath::Frac(BeatsIncludingCountIn); }
+	float GetDistanceToNextBeat() const { return FMath::Frac(-BeatsIncludingCountIn); }
+	// In beats, from 0 to .5, inclusive.
+	float GetDistanceToClosestBeat() const { return FMath::Min(GetDistanceFromLastBeat(), GetDistanceToNextBeat()); }
+
+	// In bars, from 0 to but not including 1.
+	float GetDistanceFromLastBar() const { return FMath::Frac(BarsIncludingCountIn); }
+	float GetDistanceToNextBar() const { return FMath::Frac(-BarsIncludingCountIn); }
+	// In bars, from 0 to .5, inclusive.
+	float GetDistanceToClosestBar() const { return FMath::Min(GetDistanceFromLastBar(), GetDistanceToNextBar()); }
 
 	// What a missing position reads as: a default FMidiSongPos.
 	static const FMidiSongPos NoSongPos;
@@ -113,9 +141,15 @@ public:
 
 	static UE_API FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
-	UE_API void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
+	UE_API void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map, float InSpeed = 1.0f);
+
+private:
+	static float Reciprocal(float Rate) { return Rate != 0.0f ? 1.0f / Rate : 0.0f; }
 };
 
 inline const FMidiSongPos FMidiSongPos::NoSongPos;
+
+/** A musical moment, such as a beat, bar or section, and the song position it happened at. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMidiSongPosEvent, const FMidiSongPos&, SongPos);
 
 #undef UE_API

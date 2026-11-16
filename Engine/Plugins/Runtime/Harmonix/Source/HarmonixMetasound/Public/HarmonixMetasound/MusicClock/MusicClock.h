@@ -13,13 +13,6 @@
 
 #define UE_API HARMONIXMETASOUND_API
 
-// SongPos is the clock's position on the frame it enters a new beat, bar or section.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBeatEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBarEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockSectionEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockPlayStateEvent, EMusicClockState, State);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockTimeDiscontinuityEvent, EMusicTimeDiscontinuityType, Type, const FMidiSongPos&, PreviousPos, const FMidiSongPos&, NewPos);
-
 /**
  * A read-only view into a music source's time.
  *
@@ -88,7 +81,7 @@ public:
 	UE_API FMusicTimerHandle BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecute TimerDelegate);
 
 	/** Native equivalent of BP_AddTimer. */
-	UE_API FMusicTimerHandle AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FSimpleDelegate TimerDelegate);
+	UE_API FMusicTimerHandle AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate);
 
 	UFUNCTION(BlueprintCallable, Category = "MusicClock|Timer")
 	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
@@ -126,20 +119,6 @@ public:
 	//~ Blueprint only; C++ calls TryGetPreviousSongPos.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API FMidiSongPos GetPreviousSongPos(bool& bIsValid) const;
-
-	// ---- Rates ----
-
-	/** Musical beats per real second, scaled by the clock advance rate. The song position's tempo isn't. 0 without a position. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentBeatsPerSecond() const;
-
-	/** Musical bars per real second, scaled by the clock advance rate. The song position's tempo isn't. 0 without a position. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentBarsPerSecond() const;
-
-	/** Current playback speed multiplier from the source. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentClockAdvanceRate() const;
 
 	// ---- Sections ----
 
@@ -211,14 +190,15 @@ public:
 
 	// ---- Events ----
 
+	// The beat, bar and section events pass the clock's position on the frame it enters a new one.
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicClockBeatEvent BeatEvent;
+	FMidiSongPosEvent BeatEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicClockBarEvent BarEvent;
+	FMidiSongPosEvent BarEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicClockSectionEvent SectionEvent;
+	FMidiSongPosEvent SectionEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockPlayStateEvent PlayStateEvent;
@@ -258,8 +238,6 @@ protected:
 	TOptional<FMidiSongPos> CurrentPos;
 	TOptional<FMidiSongPos> PrevPos;
 
-	float ClockAdvanceRate = 1.f;
-
 	// Event broadcasting state
 	// The bar and beat last broadcast. Unset until the first broadcast, and after a reset.
 	struct FBroadcastBarBeat
@@ -294,14 +272,21 @@ protected:
 	// An anchored offset clock's counts at its last lookup, so a lagged clock flags a seek or loop when it reaches one.
 	TOptional<HarmonixMetasound::Analysis::FJumpCounts> LastOffsetJumpCounts;
 
+	// Read off the anchors: how much song time passes across the real-time offset, and the playback speed at its end.
+	struct FAnchoredOffset
+	{
+		double SongSecondsAcross = 0.0;
+		float Speed = 1.0f;
+	};
+
 	/**
 	 * The song position RealTimeOffsetMs of real time from the source's current position, ParentPos, with loop wrapping.
-	 * AnchoredSongSecondsAcrossOffset, when set, is how much song time passes across that real-time offset, read off the
-	 * anchors; without it the real-time offset is added as song time, which is exact only at speed 1.
+	 * Without AnchoredOffset the real-time offset is added as song time, which is exact only at speed 1,
+	 * and the speed is ParentPos's.
 	 * Sets bOutLooped if the offset position crossed a loop boundary this frame.
 	 */
 	UE_API TOptional<FMidiSongPos> ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
-		TOptional<double> AnchoredSongSecondsAcrossOffset, bool& bOutLooped) const;
+		TOptional<FAnchoredOffset> AnchoredOffset, bool& bOutLooped) const;
 
 	/** Clear position, playback speed, and loop/seek tracking to what a stopped clock reports. */
 	UE_API void ResetPlayback();

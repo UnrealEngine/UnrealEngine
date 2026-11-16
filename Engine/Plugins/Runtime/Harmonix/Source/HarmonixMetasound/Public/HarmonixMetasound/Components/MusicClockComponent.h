@@ -35,13 +35,6 @@ enum class EMusicClockDriveMethod : uint8
 };
 
 
-// SongPos is the clock's position on the frame it enters a new beat, bar or section.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBeatEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBarEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSectionEvent, const FMidiSongPos&, SongPos);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPlayStateEvent, EMusicClockState, State);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicTimeDiscontinuityEvent, EMusicTimeDiscontinuityType, Type, FMidiSongPos, PreviousPos, FMidiSongPos, NewPos);
-
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockConnected);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockDisconnected);
 
@@ -115,46 +108,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MusicClock")
 	UE_API void Stop();
-
-	/**
-	 * Musical bars per real second, scaled by the clock advance rate. The song position's tempo isn't.
-	 * Returns 0 without a position, such as when the clock is stopped.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const;
-
-	/**
-	 * Real seconds per musical bar, scaled by the clock advance rate. The song position's tempo isn't.
-	 * Returns 0 without a position, such as when the clock is stopped.
-	 * Don't use this method, use GetCurrentBarsPerSecond instead if possible because this method
-	 * returns zero when the clock is stopped rather than inf, which is what it should be.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSecondsPerBar(ECalibratedMusicTimebase Timebase) const;
-	
-	/**
-	 * Musical beats per real second, scaled by the clock advance rate. The song position's tempo isn't.
-	 * Returns 0 without a position, such as when the clock is stopped.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const;
-
-	/**
-	 * Real seconds per musical beat, scaled by the clock advance rate. The song position's tempo isn't.
-	 * Returns 0 without a position, such as when the clock is stopped.
-	 * Don't use this method, use GetCurrentBeatsPerSecond instead if possible because this method
-	 * returns zero when the clock is stopped rather than inf, which is what it should be.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentSecondsPerBeat(ECalibratedMusicTimebase Timebase) const;
-	
-	/**
-     * Get The Current Clock advance rate
-     * 
-     * Returns 0 if the clock is stopped
-     */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentClockAdvanceRate() const;
 
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API EMusicClockState GetState() const;
@@ -306,7 +259,7 @@ public:
 	 * @param bLooping       Whether the timer should loop.
 	 * @param TimerDelegate  Delegate executed when the timer fires.
 	 */
-	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate);
+	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate);
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
 	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);
@@ -329,16 +282,17 @@ public:
 	ECalibratedMusicTimebase TimebaseForBarAndBeatEvents = ECalibratedMusicTimebase::VideoRenderTime;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FPlayStateEvent PlayStateEvent;
+	FMusicClockPlayStateEvent PlayStateEvent;
+
+	// The beat, bar and section events pass the clock's position on the frame it enters a new one.
+	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
+	FMidiSongPosEvent BeatEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FBeatEvent BeatEvent;
+	FMidiSongPosEvent BarEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FBarEvent BarEvent;
-
-	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FSectionEvent SectionEvent;
+	FMidiSongPosEvent SectionEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
 	FMusicClockConnected MusicClockConnectedEvent;
@@ -347,13 +301,13 @@ public:
 	FMusicClockDisconnected MusicClockDisconnectedEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicTimeDiscontinuityEvent AudioRenderMusicTimeDiscontinuityEvent;
+	FMusicClockTimeDiscontinuityEvent AudioRenderMusicTimeDiscontinuityEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicTimeDiscontinuityEvent PlayerExperienceMusicTimeDiscontinuityEvent;
+	FMusicClockTimeDiscontinuityEvent PlayerExperienceMusicTimeDiscontinuityEvent;
 
 	UPROPERTY(BlueprintAssignable, Category = "MusicClock")
-	FMusicTimeDiscontinuityEvent VideoRenderMusicTimeDiscontinuityEvent;
+	FMusicClockTimeDiscontinuityEvent VideoRenderMusicTimeDiscontinuityEvent;
 
 	// Set the default tempo, only call when there's no tempo map.
 	UE_API void SetDefaultTempo(float TempoBpm);
@@ -494,7 +448,7 @@ private:
 	UE_API void CreateBackend();
 	UE_API void BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase);
 	UE_API void BroadcastSeekLoopDetections(ECalibratedMusicTimebase Timebase) const;
-	UE_API const FMusicTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const;
+	UE_API const FMusicClockTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const;
 	UE_API void MakeDefaultSongMap();
 	UE_API bool ConnectToMetasound();
 	UE_API void ConnectToWallClock();

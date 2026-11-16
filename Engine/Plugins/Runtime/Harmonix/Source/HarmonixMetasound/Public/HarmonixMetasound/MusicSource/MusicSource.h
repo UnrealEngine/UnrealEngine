@@ -93,7 +93,7 @@ public:
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const = 0;
 
 	/** The current playback speed multiplier. */
-	virtual float GetCurrentClockAdvanceRate() const = 0;
+	virtual float GetCurrentSpeed() const = 0;
 
 	// ---- Discontinuity Detection ----
 

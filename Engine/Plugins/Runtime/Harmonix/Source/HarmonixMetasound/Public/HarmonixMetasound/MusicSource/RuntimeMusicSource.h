@@ -68,7 +68,7 @@ public:
 	virtual const TOptional<FMidiSongPos>& TryGetCurrentSongPos() const override;
 	virtual const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
-	virtual float GetCurrentClockAdvanceRate() const override;
+	virtual float GetCurrentSpeed() const override;
 
 	virtual bool LoopedThisFrame() const override;
 	virtual bool SeekedThisFrame() const override;

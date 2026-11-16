@@ -574,7 +574,7 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float SongTimeOffs
 	FMidiSongPos Result;
 	if (const TOptional<FMidiSongPos>& SongPos = TryGetSongPos(Timebase))
 	{
-		Result.SetByTime((SongPos->SecondsIncludingCountIn * 1000.0f) + SongTimeOffsetMs, GetSongMaps());
+		Result.SetByTime((SongPos->SecondsIncludingCountIn * 1000.0f) + SongTimeOffsetMs, GetSongMaps(), SongPos->Speed);
 		return Result;
 	}
 
@@ -767,63 +767,6 @@ bool UMusicClockComponent::GetRunPastMusicEnd() const
 		}
 	}
 	return RunPastMusicEnd;
-}
-
-float UMusicClockComponent::GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const
-{
-	if (bUsingMusicSourceBackend)
-	{
-		const TOptional<FMidiSongPos>& Pos = TryGetSongPos(Timebase);
-		return Pos ? Pos->GetBarsPerSecond() * GetCurrentClockAdvanceRate() : 0.0f;
-	}
-
-	if (ClockDriver)
-	{
-		return ClockDriver->GetCurrentBarsPerSecond(Timebase);
-	}
-	return 0;
-}
-
-float UMusicClockComponent::GetCurrentSecondsPerBar(ECalibratedMusicTimebase Timebase) const
-{
-	const float BarsPerSecond = GetCurrentBarsPerSecond(Timebase);
-	return (BarsPerSecond != 0) ? (1.0f / BarsPerSecond) : 0;
-}
-
-float UMusicClockComponent::GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const
-{
-	if (bUsingMusicSourceBackend)
-	{
-		const TOptional<FMidiSongPos>& Pos = TryGetSongPos(Timebase);
-		return Pos ? Pos->GetBeatsPerSecond() * GetCurrentClockAdvanceRate() : 0.0f;
-	}
-
-	if (ClockDriver)
-	{
-		return ClockDriver->GetCurrentBeatsPerSecond(Timebase);
-	}
-	return 0;
-}
-
-float UMusicClockComponent::GetCurrentSecondsPerBeat(ECalibratedMusicTimebase Timebase) const
-{
-	const float BeatsPerSecond = GetCurrentBeatsPerSecond(Timebase);
-	return (BeatsPerSecond != 0) ? (1.0f / BeatsPerSecond) : 0;
-}
-
-float UMusicClockComponent::GetCurrentClockAdvanceRate() const
-{
-	if (bUsingMusicSourceBackend)
-	{
-		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
-		return Clock ? Clock->GetCurrentClockAdvanceRate() : 0.0f;
-	}
-
-	if (ClockDriver)
-	{
-		return ClockDriver->CurrentClockAdvanceRate;
-	}
-	return 0.0f;
 }
 
 void UMusicClockComponent::Start()
@@ -1139,7 +1082,7 @@ FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& Ti
 	return MusicTimerManager->BP_AddTimer(TimeInterval, StartTime.GetValue(), Timebase, bLooping, TimerDelegate);
 }
 
-FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate)
+FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate)
 {
 	if (bUsingMusicSourceBackend)
 	{
@@ -1268,7 +1211,7 @@ void UMusicClockComponent::BroadcastSongPosChanges(ECalibratedMusicTimebase Time
 	}
 }
 
-const FMusicTimeDiscontinuityEvent* UMusicClockComponent::GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const
+const FMusicClockTimeDiscontinuityEvent* UMusicClockComponent::GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const
 {
 	switch (Timebase)
 	{
@@ -1295,7 +1238,7 @@ void UMusicClockComponent::BroadcastSeekLoopDetections(ECalibratedMusicTimebase 
 		return;
 	}
 	
-	if (const FMusicTimeDiscontinuityEvent* Event = GetMusicTimeDiscontinuityEventInternal(Timebase))
+	if (const FMusicClockTimeDiscontinuityEvent* Event = GetMusicTimeDiscontinuityEventInternal(Timebase))
 	{
 		// A listener may reset this clock mid-broadcast: work from copies, and stop once a reset has cleared the position.
 		const FMidiSongPos PrevSongPos = GetPreviousSongPosOrNone(Timebase);

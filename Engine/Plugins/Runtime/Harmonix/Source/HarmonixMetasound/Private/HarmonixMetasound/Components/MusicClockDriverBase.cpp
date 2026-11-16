@@ -113,18 +113,6 @@ void FMusicClockDriverBase::Stop()
 	}
 }
 
-float FMusicClockDriverBase::GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const
-{
-	const TOptional<FMidiSongPos>& Pos = TryGetCurrentSongPos(Timebase);
-	return Pos ? Pos->GetBeatsPerSecond() * CurrentClockAdvanceRate : 0.0f;
-}
-
-float FMusicClockDriverBase::GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const
-{
-	const TOptional<FMidiSongPos>& Pos = TryGetCurrentSongPos(Timebase);
-	return Pos ? Pos->GetBarsPerSecond() * CurrentClockAdvanceRate : 0.0f;
-}
-
 void FMusicClockDriverBase::UpdateClockForGameFrame()
 {
 	//	Not for use outside the game thread.
@@ -173,22 +161,22 @@ void FMusicClockDriverBase::SetCurrentSongPos(ECalibratedMusicTimebase Timebase,
 	CurrentSongPos[GetArrayIndexForTimebase(Timebase)] = InSongPos;
 }
 
-void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs)
+void FMusicClockDriverBase::SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, float InSpeed)
 {
 	TOptional<FMidiSongPos>& SongPos = CurrentSongPos[GetArrayIndexForTimebase(Timebase)];
 	if (!SongPos)
 	{
 		SongPos.Emplace();
 	}
-	SongPos->SetByTime(InElapsedMs, GetCurrentSongMapEvaluator());
+	SongPos->SetByTime(InElapsedMs, GetCurrentSongMapEvaluator(), InSpeed);
 }
 
-void FMusicClockDriverBase::SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick)
+void FMusicClockDriverBase::SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, float InSpeed)
 {
 	TOptional<FMidiSongPos>& SongPos = CurrentSongPos[GetArrayIndexForTimebase(Timebase)];
 	if (!SongPos)
 	{
 		SongPos.Emplace();
 	}
-	SongPos->SetByTick(InTick, GetCurrentSongMapEvaluator());
+	SongPos->SetByTick(InTick, GetCurrentSongMapEvaluator(), InSpeed);
 }

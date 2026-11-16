@@ -13,11 +13,13 @@
 
 struct FMusicClockHistoryDebugLog;
 
-// Song seconds as UMetasoundMusicSource reports them, plus the seek and loop counts of the timeline they lie on.
+// Song seconds as UMetasoundMusicSource reports them, plus the seek and loop counts of the timeline they lie on
+// and the playback speed there.
 struct FMetasoundMusicSourceTime
 {
 	double SongSeconds = 0.0;
 	HarmonixMetasound::Analysis::FJumpCounts JumpCounts;
+	float Speed = 1.0f;
 };
 
 #define UE_API HARMONIXMETASOUND_API
@@ -96,7 +98,7 @@ public:
 	virtual const TOptional<FMidiSongPos>& TryGetCurrentRawSongPos() const override;
 	virtual const TOptional<FMidiSongPos>& TryGetPreviousSongPos() const override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
-	virtual float GetCurrentClockAdvanceRate() const override;
+	virtual float GetCurrentSpeed() const override;
 
 	virtual bool LoopedThisFrame() const override;
 	virtual bool SeekedThisFrame() const override;
@@ -173,7 +175,7 @@ private:
 	// Created on first use, and only when WITH_MUSIC_CLOCK_HISTORY_DEBUG is on.
 	TSharedPtr<FMusicClockHistoryDebugLog> HistoryDebugLog;
 
-	float CurrentAdvanceRate = 1.f;
+	float Speed = 1.f;
 	int32 LastTickSeen = 0;
 
 	/** Cached source state, derived from clock history transport each frame. */

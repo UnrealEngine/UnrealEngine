@@ -120,6 +120,7 @@ namespace HarmonixMetasound::Analysis
 			: TempoMapSeconds(InTempoMapSeconds)
 			, TickShift((float)(From.UpToTick - From.TempoMapTick))
 			, JumpCounts(From.JumpCounts)
+			, Speed(From.CurrentSpeed)
 		{}
 
 		// Seconds on TempoMapTick, so it neither wraps at a loop nor carries a tick shift.
@@ -129,6 +130,8 @@ namespace HarmonixMetasound::Analysis
 		float TickShift {0.0f};
 		// That anchor's counts, so a consumer sees a seek or loop when its own lookup crosses one.
 		FJumpCounts JumpCounts;
+		// The playback speed at that anchor.
+		float Speed {1.0f};
 
 		// Decided per anchor, so a change in the shift lands with the anchor that saw it.
 		bool IsTickShifted(int32 LoopLengthTicks) const

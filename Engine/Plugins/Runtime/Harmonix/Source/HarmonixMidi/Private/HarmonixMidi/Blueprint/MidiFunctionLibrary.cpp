@@ -79,9 +79,9 @@ FMidiSongPos UMidiSongPosFunctionLibrary::MakeSongPosFromTime(float TimeMs, floa
 	return Result;
 }
 
-float UMidiSongPosFunctionLibrary::GetDistanceFromCurrentBeat(const FMidiSongPos& SongPos)
+float UMidiSongPosFunctionLibrary::GetDistanceFromLastBeat(const FMidiSongPos& SongPos)
 {
-	return SongPos.GetDistanceFromCurrentBeat();
+	return SongPos.GetDistanceFromLastBeat();
 }
 
 float UMidiSongPosFunctionLibrary::GetDistanceToNextBeat(const FMidiSongPos& SongPos)
@@ -94,9 +94,9 @@ float UMidiSongPosFunctionLibrary::GetDistanceToClosestBeat(const FMidiSongPos& 
 	return SongPos.GetDistanceToClosestBeat();
 }
 
-float UMidiSongPosFunctionLibrary::GetDistanceFromCurrentBar(const FMidiSongPos& SongPos)
+float UMidiSongPosFunctionLibrary::GetDistanceFromLastBar(const FMidiSongPos& SongPos)
 {
-	return SongPos.GetDistanceFromCurrentBar();
+	return SongPos.GetDistanceFromLastBar();
 }
 
 float UMidiSongPosFunctionLibrary::GetDistanceToNextBar(const FMidiSongPos& SongPos)
@@ -107,6 +107,56 @@ float UMidiSongPosFunctionLibrary::GetDistanceToNextBar(const FMidiSongPos& Song
 float UMidiSongPosFunctionLibrary::GetDistanceToClosestBar(const FMidiSongPos& SongPos)
 {
 	return SongPos.GetDistanceToClosestBar();
+}
+
+float UMidiSongPosFunctionLibrary::GetBeatsPerMinute(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetBeatsPerMinute();
+}
+
+float UMidiSongPosFunctionLibrary::GetAuthoredBeatsPerMinute(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetAuthoredBeatsPerMinute();
+}
+
+float UMidiSongPosFunctionLibrary::GetBeatsPerSecond(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetBeatsPerSecond();
+}
+
+float UMidiSongPosFunctionLibrary::GetAuthoredBeatsPerSecond(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetAuthoredBeatsPerSecond();
+}
+
+float UMidiSongPosFunctionLibrary::GetBarsPerSecond(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetBarsPerSecond();
+}
+
+float UMidiSongPosFunctionLibrary::GetAuthoredBarsPerSecond(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetAuthoredBarsPerSecond();
+}
+
+float UMidiSongPosFunctionLibrary::GetSecondsPerBeat(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetSecondsPerBeat();
+}
+
+float UMidiSongPosFunctionLibrary::GetAuthoredSecondsPerBeat(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetAuthoredSecondsPerBeat();
+}
+
+float UMidiSongPosFunctionLibrary::GetSecondsPerBar(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetSecondsPerBar();
+}
+
+float UMidiSongPosFunctionLibrary::GetAuthoredSecondsPerBar(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetAuthoredSecondsPerBar();
 }
 
 bool UTimeSignatureFunctionLibrary::EqualEqual_TimeSignature(const FTimeSignature& A, const FTimeSignature& B)

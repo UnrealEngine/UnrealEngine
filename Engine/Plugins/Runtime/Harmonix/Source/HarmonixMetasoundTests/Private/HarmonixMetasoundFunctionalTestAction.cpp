@@ -62,10 +62,10 @@ void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::Tick_Implementatio
 				bClockStarted = true;
 				StartTime = TotalTime;
 			}
-			// Audio render time, where the rates come from.
-			ClockFrameData.Add({ TotalTime - StartTime, MusicClock->TryGetSongPos(ECalibratedMusicTimebase::AudioRenderTime),
-				MusicClock->GetCurrentSecondsPerBar(ECalibratedMusicTimebase::AudioRenderTime),
-				MusicClock->GetCurrentSecondsPerBeat(ECalibratedMusicTimebase::AudioRenderTime), MusicClock->GetState() });
+			const TOptional<FMidiSongPos>& SongPos = MusicClock->TryGetSongPos(ECalibratedMusicTimebase::AudioRenderTime);
+			ClockFrameData.Add({ TotalTime - StartTime, SongPos,
+				SongPos ? SongPos->GetSecondsPerBar() : 0.0f,
+				SongPos ? SongPos->GetSecondsPerBeat() : 0.0f, MusicClock->GetState() });
 		}
 	}
 	TotalTime += DeltaSeconds;
@@ -100,7 +100,7 @@ void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::OnFinished_Impleme
 				TEXT("%.4f,%s,%.4f,%.4f,%d/%d,%.4f,%.4f,%.4f,%s,%.4f,%.4f,%d:%.4f,%s\n"),
 				Data.Time, *State,
 				Data.SongPos->SecondsFromBarOne, Data.SongPos->SecondsIncludingCountIn,
-				Data.SongPos->TimeSignature.Numerator, Data.SongPos->TimeSignature.Denominator, Data.SongPos->Tempo,
+				Data.SongPos->TimeSignature.Numerator, Data.SongPos->TimeSignature.Denominator, Data.SongPos->AuthoredTempo,
 				Data.SongPos->BarsIncludingCountIn, Data.SongPos->BeatsIncludingCountIn,
 				*StaticEnum<EMusicalBeatType>()->GetNameByValue((int64)Data.SongPos->BeatType).ToString(),
 				Data.BarDuration, Data.BeatDuration,

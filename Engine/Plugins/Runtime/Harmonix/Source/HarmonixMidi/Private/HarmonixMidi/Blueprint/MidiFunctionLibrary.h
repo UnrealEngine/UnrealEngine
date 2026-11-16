@@ -101,29 +101,69 @@ public:
 	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time", AutoCreateRefTerm = "TimeSignature"))
 	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar = 1);
 
-	/** How far the position is past the start of its beat, in beats from 0 up to 1. 0.25 is a quarter of the way into the beat. */
+	/** How far the position is past the start of its beat, in beats from 0 up to but not including 1. 0.25 is a quarter of the way into the beat. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static UE_API float GetDistanceFromCurrentBeat(const FMidiSongPos& SongPos);
+	static UE_API float GetDistanceFromLastBeat(const FMidiSongPos& SongPos);
 
-	/** How far the position is from the start of the next beat, in beats from 0 up to 1. */
+	/** How far the position is from the start of the next beat, in beats from 0 up to but not including 1. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
 	static UE_API float GetDistanceToNextBeat(const FMidiSongPos& SongPos);
 
-	/** How far the position is from the nearest beat start, before or after it, in beats from 0 up to 0.5. */
+	/** How far the position is from the nearest beat start, before or after it, in beats from 0 to 0.5, inclusive. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
 	static UE_API float GetDistanceToClosestBeat(const FMidiSongPos& SongPos);
 
-	/** How far the position is past the start of its bar, in bars from 0 up to 1. 0.5 is halfway through the bar. */
+	/** How far the position is past the start of its bar, in bars from 0 up to but not including 1. 0.5 is halfway through the bar. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
-	static UE_API float GetDistanceFromCurrentBar(const FMidiSongPos& SongPos);
+	static UE_API float GetDistanceFromLastBar(const FMidiSongPos& SongPos);
 
-	/** How far the position is from the start of the next bar, in bars from 0 up to 1. */
+	/** How far the position is from the start of the next bar, in bars from 0 up to but not including 1. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
 	static UE_API float GetDistanceToNextBar(const FMidiSongPos& SongPos);
 
-	/** How far the position is from the nearest bar start, before or after it, in bars from 0 up to 0.5. */
+	/** How far the position is from the nearest bar start, before or after it, in bars from 0 to 0.5, inclusive. */
 	UFUNCTION(BlueprintPure, Category = "Midi")
 	static UE_API float GetDistanceToClosestBar(const FMidiSongPos& SongPos);
+
+	/** Beats per minute at the playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetBeatsPerMinute(const FMidiSongPos& SongPos);
+
+	/** Beats per minute as authored, ignoring playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetAuthoredBeatsPerMinute(const FMidiSongPos& SongPos);
+
+	/** Beats per second at the playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetBeatsPerSecond(const FMidiSongPos& SongPos);
+
+	/** Beats per second as authored, ignoring playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetAuthoredBeatsPerSecond(const FMidiSongPos& SongPos);
+
+	/** Bars per second, 0 without a time signature at the playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetBarsPerSecond(const FMidiSongPos& SongPos);
+
+	/** Bars per second, 0 without a time signature as authored, ignoring playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetAuthoredBarsPerSecond(const FMidiSongPos& SongPos);
+
+	/** Seconds per beat, 0 when the rate is 0 at the playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetSecondsPerBeat(const FMidiSongPos& SongPos);
+
+	/** Seconds per beat, 0 when the rate is 0 as authored, ignoring playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetAuthoredSecondsPerBeat(const FMidiSongPos& SongPos);
+
+	/** Seconds per bar, 0 when the rate is 0 at the playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetSecondsPerBar(const FMidiSongPos& SongPos);
+
+	/** Seconds per bar, 0 when the rate is 0 as authored, ignoring playback speed. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetAuthoredSecondsPerBar(const FMidiSongPos& SongPos);
 };
 
 /**

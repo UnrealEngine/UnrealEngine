@@ -73,6 +73,15 @@ TOptional<FVector> FMetasoundMusicClockDriver::TryGetAudioSourceLocation() const
 
 namespace MetasoundMusicClockDriverPrivate
 {
+	TOptional<FMidiSongPos> WithSpeed(TOptional<FMidiSongPos> SongPos, float Speed)
+	{
+		if (SongPos)
+		{
+			SongPos->Speed = Speed;
+		}
+		return SongPos;
+	}
+
 	// The timebases this driver smooths.
 	constexpr ECalibratedMusicTimebase SmoothedTimebases[] =
 	{
@@ -146,11 +155,11 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopi
 				UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected loop when calculating song pos (%f -> %f -> %f -> %d )", PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
 			}
 			OutSongPos.SetByTick(WrappedTick, *CurrentMapChain->SongMaps);
-			OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
+			OutSongPos.AuthoredTempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
 
 			if (!LoopDetected)
 			{
-				SeekDetected = CheckForSeek(PositionTick, WrappedTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
+				SeekDetected = CheckForSeek(PositionTick, WrappedTick, OutSongPos.AuthoredTempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 				if (SeekDetected)
 				{
 					UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, WrappedTick);
@@ -168,7 +177,7 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopi
 	}
 
 	OutSongPos.SetByTimeAndTick(AbsoluteMs, NewPositionTick, *(CurrentMapChain->SongMaps));
-	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
+	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.AuthoredTempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
 		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
@@ -197,9 +206,9 @@ TOptional<FMidiSongPos> FMetasoundMusicClockDriver::CalculateSongPosAtMsForOffse
 	float NewPositionTick = CurrentMapChain->SongMaps->MsToTick(PositionMs);
 
 	OutSongPos.SetByTick(NewPositionTick, *CurrentMapChain->SongMaps);
-	OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(NewPositionTick - ClockTickOffsetFromDrivingClock));
+	OutSongPos.AuthoredTempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(NewPositionTick - ClockTickOffsetFromDrivingClock));
 
-	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
+	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.AuthoredTempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
 		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
@@ -292,6 +301,7 @@ void FMetasoundMusicClockDriver::OnStart()
 	RenderStartSampleCount = 0;
 	RenderStartWallClockTimeSeconds = 0.0;
 	FreeRunStartTimeSecs = GetWallClockTime();
+	FreeRunSpeed = 1.0f;
 	bRunning = true;
 }
 
@@ -510,7 +520,9 @@ void FMetasoundMusicClockDriver::OnGeneratorDetached()
 		{
 			DefaultMaps.Copy(*(CurrentMapChain->SongMaps), 0, LastTickSeen);
 		}
-		SongPosOffsetMs = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn * 1000.0f;
+		const FMidiSongPos& AudioRenderSongPos = TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos);
+		SongPosOffsetMs = AudioRenderSongPos.SecondsIncludingCountIn * 1000.0f;
+		FreeRunSpeed = AudioRenderSongPos.Speed;
 		FreeRunStartTimeSecs = GetWallClockTime();
 	}
 	SetClockHistory(nullptr);
@@ -521,16 +533,16 @@ void FMetasoundMusicClockDriver::OnGeneratorDetached()
 
 void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromWallClock()
 {
-	const double FreeRunTime = (GetWallClockTime() - FreeRunStartTimeSecs) * CurrentClockAdvanceRate;
+	const double FreeRunTime = (GetWallClockTime() - FreeRunStartTimeSecs) * FreeRunSpeed;
 	const float AudioRenderMs = ((float)FreeRunTime * 1000.0f) + SongPosOffsetMs;
 
 	// Free running, the raw and smoothed audio render positions are the same.
 	FMidiSongPos AudioRenderSongPos;
-	AudioRenderSongPos.SetByTime(AudioRenderMs, DefaultMaps);
+	AudioRenderSongPos.SetByTime(AudioRenderMs, DefaultMaps, FreeRunSpeed);
 	SetCurrentSongPos(ECalibratedMusicTimebase::RawAudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs());
-	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs());
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::ExperiencedTime, AudioRenderMs - FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs(), FreeRunSpeed);
+	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs(), FreeRunSpeed);
 }
 
 FString FMetasoundMusicClockDriver::HistoryFailureTypeToString(EHistoryFailureType Error)
@@ -594,7 +606,7 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 	}
 
 	// Intentionally kept out of the lock.
-	SetCurrentSongPosByTick(ECalibratedMusicTimebase::RawAudioRenderTime, LastTickSeen);
+	SetCurrentSongPosByTick(ECalibratedMusicTimebase::RawAudioRenderTime, LastTickSeen, SpeedAtRawRenderTime);
 
 	// The anchors already relate platform time to song position,
 	// so this path needs none of the sample count sync loop below and nothing pushed forward afterwards.
@@ -627,7 +639,6 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 			return false;
 		}
 		UpdateCurrentTicksFromAnchors(*AudioAt, *ExperiencedAt, *VideoAt);
-		CurrentClockAdvanceRate = SpeedAtRawRenderTime;
 		return true;
 	}
 
@@ -711,15 +722,14 @@ bool FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 	{
 		// The clock is offset from its SongMaps (eg. It is the output of a
 		// clock offset node.)
-		UpdateCurrentTicksForOffsetClock(SmoothedTick, SmoothedTempoMapTick);
+		UpdateCurrentTicksForOffsetClock(SmoothedTick, SmoothedTempoMapTick, SpeedAtRawRenderTime);
 	}
 	else
 	{
 		// The clock is looping or monotonically increasing... so we deal with it this way...
-		UpdateCurrentTicksForLoopingOrMonotonicClock(SmoothedTick, SmoothedTempoMapTick);
+		UpdateCurrentTicksForLoopingOrMonotonicClock(SmoothedTick, SmoothedTempoMapTick, SpeedAtRawRenderTime);
 	}
 
-	CurrentClockAdvanceRate = SpeedAtRawRenderTime;
 	return true;
 }
 
@@ -734,7 +744,7 @@ void FMetasoundMusicClockDriver::SetClockHistory(const UMidiClockUpdateSubsystem
 	}
 }
 
-void FMetasoundMusicClockDriver::UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick)
+void FMetasoundMusicClockDriver::UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed)
 {
 	using namespace MetasoundMusicClockDriverPrivate;
 
@@ -748,10 +758,10 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksForOffsetClock(float Smoothed
 	{
 		FPerTimebaseSmoothedClockState& State = GetSmoothedClockState(Timebase);
 		const float LookBehindLagMs = LookBehindMs(Timebase);
-		SetCurrentSongPos(Timebase, CalculateSongPosAtMsForOffsetClock(SmoothedPositionMs - LookBehindLagMs,
+		SetCurrentSongPos(Timebase, WithSpeed(CalculateSongPosAtMsForOffsetClock(SmoothedPositionMs - LookBehindLagMs,
 			SmoothedTick - SmoothedTempoMapTick,
 			State.LocalTick,
-			State.bSeekDetected));
+			State.bSeekDetected), Speed));
 		State.TempoMapMs = AudioRenderTempoMapMs - LookBehindLagMs;
 		State.TempoMapTick = CurrentMapChain->SongMaps->MsToTick(State.TempoMapMs);
 	}
@@ -772,12 +782,13 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMet
 		if (At.IsTickShifted(CurrentMapChain->LoopLengthTicks))
 		{
 			const float LocalMs = Maps.TickToMs(State.TempoMapTick + At.TickShift);
-			SetCurrentSongPos(Timebase, CalculateSongPosAtMsForOffsetClock(LocalMs, At.TickShift, State.LocalTick, State.bSeekDetected));
+			SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
+				CalculateSongPosAtMsForOffsetClock(LocalMs, At.TickShift, State.LocalTick, State.bSeekDetected), At.Speed));
 		}
 		else
 		{
-			SetCurrentSongPos(Timebase,
-				CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs, State.LocalTick, State.bSeekDetected, State.bLoopDetected));
+			SetCurrentSongPos(Timebase, MetasoundMusicClockDriverPrivate::WithSpeed(
+				CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs, State.LocalTick, State.bSeekDetected, State.bLoopDetected), At.Speed));
 		}
 	};
 
@@ -786,7 +797,7 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksFromAnchors(const HarmonixMet
 	SetTimebaseFromAnchoredTime(ECalibratedMusicTimebase::VideoRenderTime, VideoAt);
 }
 
-void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick)
+void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(float SmoothedTick, float SmoothedTempoMapTick, float Speed)
 {
 	using namespace MetasoundMusicClockDriverPrivate;
 
@@ -800,10 +811,10 @@ void FMetasoundMusicClockDriver::UpdateCurrentTicksForLoopingOrMonotonicClock(fl
 		FPerTimebaseSmoothedClockState& State = GetSmoothedClockState(Timebase);
 		State.TempoMapMs = AudioRenderTempoMapMs - LookBehindMs(Timebase);
 		State.TempoMapTick = CurrentMapChain->SongMaps->MsToTick(State.TempoMapMs);
-		SetCurrentSongPos(Timebase, CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs,
+		SetCurrentSongPos(Timebase, WithSpeed(CalculateSongPosAtMsForLoopingOrMonotonicClock(State.TempoMapMs,
 			State.LocalTick,
 			State.bSeekDetected,
-			State.bLoopDetected));
+			State.bLoopDetected), Speed));
 	}
 }
 

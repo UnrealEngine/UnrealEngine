@@ -53,19 +53,12 @@ public:
 
 	virtual void Disconnect() = 0;
 
-	// Musical beats and bars per real second, scaled by the clock advance rate. The song position's tempo isn't.
-	// Returns 0 without a position.
-	UE_API float GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const;
-	UE_API float GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const;
-
 #if !UE_BUILD_SHIPPING
 	// Short user readable description good for logging. Should include name of song or sound source or whatnot. 
 	virtual FString GetDisplayName() const = 0;
 #endif
 
 	FSongMaps DefaultMaps;
-	
-	float CurrentClockAdvanceRate = 1.0f;
 
 	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
 	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
@@ -80,8 +73,9 @@ protected:
 	UE_API int32 GetArrayIndexForTimebase(ECalibratedMusicTimebase Timebase) const;
 
 	UE_API void SetCurrentSongPos(ECalibratedMusicTimebase Timebase, const TOptional<FMidiSongPos>& InSongPos);
-	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs);
-	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick);
+	UE_API void SetCurrentSongPosByTime(ECalibratedMusicTimebase Timebase, float InElapsedMs, float InSpeed = 1.0f);
+	UE_API void SetCurrentSongPosByTick(ECalibratedMusicTimebase Timebase, float InTick, float InSpeed = 1.0f);
+
 
 private:
 

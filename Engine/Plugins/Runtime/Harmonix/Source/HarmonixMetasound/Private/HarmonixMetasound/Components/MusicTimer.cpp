@@ -5,7 +5,7 @@
 
 DEFINE_LOG_CATEGORY(LogMusicTimer);
 
-FMusicTimer::FMusicTimer(uint64 InUniqueIdentifier, const FMusicTimeInterval& InTimeInterval, const FMusicTimestamp& InStartTime, ECalibratedMusicTimebase InTimebase, bool InbLooping, FSimpleDelegate InDelegate)
+FMusicTimer::FMusicTimer(uint64 InUniqueIdentifier, const FMusicTimeInterval& InTimeInterval, const FMusicTimestamp& InStartTime, ECalibratedMusicTimebase InTimebase, bool InbLooping, FOnMusicalTimerExecuteNative InDelegate)
 	: Timebase(InTimebase)
 	, Delegate(InDelegate)
 	, TimeInterval(InTimeInterval)
@@ -28,17 +28,20 @@ void FMusicTimer::Reset()
 	bLooping = false;
 }
 
-bool FMusicTimer::Update(const FMusicTimestamp& CurrentMusicalTimestamp, const FTimeSignature& TimeSignature)
+bool FMusicTimer::Update(const FMidiSongPos& SongPos)
 {
+	const FTimeSignature& TimeSignature = SongPos.TimeSignature;
+
 	FMusicTimestamp EndTimestamp = StartTime;
 	Harmonix::IncrementTimestampByInterval(EndTimestamp, TimeInterval, TimeSignature);
 
 	FMusicTimestamp OffsetTimeStamp = EndTimestamp;
 	Harmonix::IncrementTimestampByOffset(OffsetTimeStamp, TimeInterval, TimeSignature);
 
-	if (CurrentMusicalTimestamp >= OffsetTimeStamp)
+	if (SongPos.Timestamp >= OffsetTimeStamp)
 	{
-		Delegate.ExecuteIfBound();
+		// A copy, since the callback can stop the clock that owns SongPos.
+		Delegate.ExecuteIfBound(FMidiSongPos(SongPos));
 		if (IsLooping())
 		{
 			// Make sure the timer start position is old position + delay. Do not use current time as we may have overshot. 

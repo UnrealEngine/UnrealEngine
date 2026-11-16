@@ -401,9 +401,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UTEST_GREATER("Bars > 0", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn, 0.f);
 		UTEST_GREATER("Beats > 0", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn, 0.f);
 		const FMidiSongPos& Pos = Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos);
-		UTEST_NEARLY_EQUAL("Tempo is ~120", Pos.Tempo, 120.f, 1.f);
-		UTEST_NEARLY_EQUAL("BPM is ~120", Pos.GetBeatsPerMinute(), 120.f, 1.f);
-		UTEST_NEARLY_EQUAL("Beats/sec is ~2", Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
+		UTEST_NEARLY_EQUAL("Tempo is ~120", Pos.AuthoredTempo, 120.f, 1.f);
+		UTEST_NEARLY_EQUAL("BPM is ~120", Pos.GetAuthoredBeatsPerMinute(), 120.f, 1.f);
+		UTEST_NEARLY_EQUAL("Beats/sec is ~2", Pos.GetBeatsPerSecond(), 2.f, 0.1f);
 		UTEST_GREATER("DeltaBeat > 0", Clock->GetDeltaBeat(), 0.f);
 		UTEST_GREATER("DeltaBar > 0", Clock->GetDeltaBar(), 0.f);
 
@@ -471,8 +471,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 		// 120bpm 4/4: 2 beats and half a bar per second.
 		UTEST_EQUAL("No delta beat on the first frame with a position", Setup.Clock->GetDeltaBeat(), 0.f);
 		UTEST_EQUAL("No delta bar on the first frame with a position", Setup.Clock->GetDeltaBar(), 0.f);
-		UTEST_NEARLY_EQUAL("Beats/sec on the first frame", Setup.Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
-		UTEST_NEARLY_EQUAL("Bars/sec on the first frame", Setup.Clock->GetCurrentBarsPerSecond(), 0.5f, 0.025f);
+		const FMidiSongPos& FirstPos = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos);
+		UTEST_NEARLY_EQUAL("Beats/sec on the first frame", FirstPos.GetBeatsPerSecond(), 2.f, 0.1f);
+		UTEST_NEARLY_EQUAL("Bars/sec on the first frame", FirstPos.GetBarsPerSecond(), 0.5f, 0.025f);
 
 		Setup.Tick(0.5);
 		UTEST_NEARLY_EQUAL("Delta beat is one frame of beats", Setup.Clock->GetDeltaBeat(), 1.f, 0.05f);
@@ -481,11 +482,10 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Setup.Pause();
 		UTEST_EQUAL("No delta beat while paused", Setup.Clock->GetDeltaBeat(), 0.f);
 		UTEST_EQUAL("No delta bar while paused", Setup.Clock->GetDeltaBar(), 0.f);
-		UTEST_NEARLY_EQUAL("Beats/sec holds while paused", Setup.Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
+		UTEST_NEARLY_EQUAL("Beats/sec holds while paused", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).GetBeatsPerSecond(), 2.f, 0.1f);
 
 		Setup.Stop();
-		UTEST_EQUAL("No beats/sec after stop", Setup.Clock->GetCurrentBeatsPerSecond(), 0.f);
-		UTEST_EQUAL("No bars/sec after stop", Setup.Clock->GetCurrentBarsPerSecond(), 0.f);
+		UTEST_FALSE("No position after stop", Setup.Clock->TryGetCurrentSongPos().IsSet());
 
 		return true;
 	}

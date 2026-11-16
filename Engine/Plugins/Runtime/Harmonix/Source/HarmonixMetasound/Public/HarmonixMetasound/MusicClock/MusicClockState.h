@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "HarmonixMidi/MidiSongPos.h"
+
 #include "MusicClockState.generated.h"
 
 UENUM(BlueprintType)
@@ -18,3 +20,6 @@ enum class EMusicTimeDiscontinuityType : uint8
 	Loop,
 	Seek,
 };
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockPlayStateEvent, EMusicClockState, State);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockTimeDiscontinuityEvent, EMusicTimeDiscontinuityType, Type, const FMidiSongPos&, PreviousPos, const FMidiSongPos&, NewPos);

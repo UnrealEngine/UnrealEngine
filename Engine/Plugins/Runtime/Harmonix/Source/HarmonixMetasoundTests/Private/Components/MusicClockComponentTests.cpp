@@ -92,7 +92,7 @@ namespace HarmonixMetasound::MidiStream::Tests
 			}
 
 			Interval = InInterval;
-			auto OnTimerFinished = TDelegate<void()>::CreateLambda([this]()
+			auto OnTimerFinished = FOnMusicalTimerExecuteNative::CreateLambda([this](const FMidiSongPos&)
 			{
 				TimerTriggered->store(true, std::memory_order_release);
 			});

@@ -10,7 +10,8 @@
 #define UE_API HARMONIXMETASOUND_API
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMusicTimerManager, Warning, All);
-DECLARE_DYNAMIC_DELEGATE(FOnMusicalTimerExecute);
+/** Called with the song position the timer fired at. */
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnMusicalTimerExecute, const FMidiSongPos&, SongPos);
 
 enum class EMidiClockSubdivisionQuantization : uint8;
 enum class EMidiFileQuantizeDirection : uint8;
@@ -49,7 +50,7 @@ public:
 	 * @param bLooping       Whether the timer should loop.
 	 * @param TimerDelegate  Delegate executed when the timer fires.
 	 */
-	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, FMusicTimestamp StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate);
+	UE_API FMusicTimerHandle AddTimerNative(const FMusicTimeInterval& TimerInterval, FMusicTimestamp StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate);
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Timer")
 	UE_API void RemoveTimer(const FMusicTimerHandle& Handle);

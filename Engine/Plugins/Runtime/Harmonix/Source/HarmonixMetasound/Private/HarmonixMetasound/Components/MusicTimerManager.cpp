@@ -10,15 +10,15 @@ std::atomic<uint64> UMusicTimerManager::NextTimerId = 1;
 
 FMusicTimerHandle UMusicTimerManager::BP_AddTimer(const FMusicTimeInterval& TimeInterval, FMusicTimestamp StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
 {
-	auto Lambda = TDelegate<void(void)>::CreateLambda([TimerDelegate]()
+	FOnMusicalTimerExecuteNative Lambda = FOnMusicalTimerExecuteNative::CreateLambda([TimerDelegate](const FMidiSongPos& SongPos)
 	{
-		TimerDelegate.ExecuteIfBound();
+		TimerDelegate.ExecuteIfBound(SongPos);
 	});
 
 	return AddTimerNative(TimeInterval, StartTime, Timebase, bLooping, Lambda);
 }
 
-FMusicTimerHandle UMusicTimerManager::AddTimerNative(const FMusicTimeInterval& TimeInterval, FMusicTimestamp StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate)
+FMusicTimerHandle UMusicTimerManager::AddTimerNative(const FMusicTimeInterval& TimeInterval, FMusicTimestamp StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecuteNative TimerDelegate)
 {
 	FMusicTimerHandle Handle(GetUniqueTimerId());
 	PendingTimers.Add(MakeUnique<FMusicTimer>(Handle.GetUniqueIdentifier(), TimeInterval, StartTime, Timebase, bLooping, TimerDelegate));
@@ -49,8 +49,14 @@ void UMusicTimerManager::UpdateForGameFrame(const TStaticArray<TOptional<FMidiSo
 			continue;
 		}
 
-		const FMidiSongPos& MidiSongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())].Get(FMidiSongPos::NoSongPos);
-		if (CurrentTimer->Update(MidiSongPos.Timestamp, MidiSongPos.TimeSignature))
+		// Timers wait while their timebase has no position.
+		const TOptional<FMidiSongPos>& SongPos = CurrentSongPositions[static_cast<int32>(CurrentTimer->GetTimebase())];
+		if (!SongPos)
+		{
+			continue;
+		}
+
+		if (CurrentTimer->Update(*SongPos))
 		{
 			Iter.RemoveCurrentSwap();
 		}
