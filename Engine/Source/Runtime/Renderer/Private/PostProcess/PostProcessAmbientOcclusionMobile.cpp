@@ -42,7 +42,8 @@ static TAutoConsoleVariable<int32> CVarMobileSSAOHalfResolution(
 	TEXT("0: Disabled.\n")
 	TEXT("1: Half Resolution with bilinear upsample\n")
 	TEXT("2: Half Resolution with 4 tap bilateral upsample\n")
-	TEXT("3: Half Resolution with 9 tap bilateral upsample\n"),
+	TEXT("3: Half Resolution with 9 tap bilateral upsample\n")
+	TEXT("4: Same as 2 with raw depth in G32R32F instead of packed in B8G8R8A8 (no depth pack/unpack ALU, +4 bytes per half-res pixel). Pixel shader path, compute falls back to 2.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarMobileSSAOShadingModelExcludeMask(
@@ -59,7 +60,7 @@ class FMobileAmbientOcclusionUpsamplePS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMobileAmbientOcclusionUpsamplePS);
 	SHADER_USE_PARAMETER_STRUCT(FMobileAmbientOcclusionUpsamplePS, FGlobalShader);
 
-	class FUpsampleQualityDim : SHADER_PERMUTATION_INT("UPSAMPLE_QUALITY", 3);
+	class FUpsampleQualityDim : SHADER_PERMUTATION_INT("UPSAMPLE_QUALITY", 4);
 	using FPermutationDomain = TShaderPermutationDomain <FUpsampleQualityDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -155,7 +156,9 @@ static void AddAmbientOcclusionUpsamplePass(
 	PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);
 	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->AOTexture = Input.Texture;
-	PassParameters->AOSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	// Quality 3 samples at texel centers like 1: point is equivalent and avoids half-rate fp32 filtering.
+	// Must stay point: G32R32F is not filterable everywhere.
+	PassParameters->AOSampler = UpsampleQuality == 3 ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
 
 	typename FMobileAmbientOcclusionUpsamplePS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<typename FMobileAmbientOcclusionUpsamplePS::FUpsampleQualityDim>(UpsampleQuality);
@@ -210,10 +213,15 @@ static FScreenPassTexture AddPostProcessingAmbientOcclusionMobile(
 			
 			FRDGTextureDesc OutputDesc = FinalTarget.Texture->Desc;
 			OutputDesc.Reset();
-			// R:AmbientOcclusion, GBA:used for depth
-			OutputDesc.Format = bBilateralUpsample ? PF_B8G8R8A8 : PF_R8;
+			// R:AmbientOcclusion, GBA:used for depth (packed) or G:raw depth (float)
+			OutputDesc.Format = bBilateralUpsample ? (CommonParameters.MobileHalfResolutionSetting == 4 ? PF_G32R32F : PF_B8G8R8A8) : PF_R8;
 			OutputDesc.ClearValue = FClearValueBinding::None;
 			OutputDesc.Flags &= ~TexCreate_DepthStencilTargetable;
+			if (bBilateralUpsample)
+			{
+				// Depth (packed or raw) must stay exact, don't inherit lossy compression from the final AO target
+				OutputDesc.Flags &= ~(TexCreate_LossyCompression | TexCreate_LossyCompressionLowBitrate);
+			}
 			OutputDesc.Flags |= TexCreate_RenderTargetable;
 			if (FSSAOHelper::IsAmbientOcclusionCompute())
 			{
@@ -236,7 +244,7 @@ static FScreenPassTexture AddPostProcessingAmbientOcclusionMobile(
 			FScreenPassTexture(),
 			HalfResOutput);
 
-		const int32 UpsampleQuality = FMath::Clamp(CommonParameters.MobileHalfResolutionSetting - 1, 0, 2);
+		const int32 UpsampleQuality = CommonParameters.MobileHalfResolutionSetting == 4 ? 3 : FMath::Clamp(CommonParameters.MobileHalfResolutionSetting - 1, 0, 2);
 		AddAmbientOcclusionUpsamplePass(
 			GraphBuilder,
 			View,
@@ -374,7 +382,9 @@ FRDGTextureRef FMobileSceneRenderer::RenderAmbientOcclusion(FRDGBuilder& GraphBu
 		
 		// In case TAA is not active and we do not do half-res upsampling, do a smoothing pass to hide a sampling pattern 
 		Parameters.bNeedSmoothingPass = (Views.Num() == 1) && (!IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && HalfResolutionSetting == 0);
-		Parameters.MobileHalfResolutionSetting = HalfResolutionSetting;
+		// Setting 4 is setting 2 with float depth: 4 tap point sampled, so no fp32 filtering and no depth blending before the bilateral weights.
+		// Pixel shader only, compute falls back to 2.
+		Parameters.MobileHalfResolutionSetting = (HalfResolutionSetting == 4 && Parameters.FullscreenType != ESSAOType::EPS) ? 2 : HalfResolutionSetting;
 		if (Parameters.FullscreenType == ESSAOType::EPS 
 			&& IsMobileDeferredShadingEnabled(View.GetShaderPlatform()) 
 			&& MobileUsesGBufferCustomData(View.GetShaderPlatform()))

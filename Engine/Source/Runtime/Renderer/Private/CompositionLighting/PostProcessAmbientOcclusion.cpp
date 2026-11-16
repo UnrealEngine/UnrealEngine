@@ -745,7 +745,8 @@ struct FAmbientOcclusionPermutations
 {
 	class FUseUpsampleDim		: SHADER_PERMUTATION_BOOL("USE_UPSAMPLE");
 	class FUseAoSetupAsInputDim : SHADER_PERMUTATION_BOOL("USE_AO_SETUP_AS_INPUT");
-	class FOutputDepthDim		: SHADER_PERMUTATION_BOOL("OUTPUT_DEPTH");
+	// 0: none / 1: depth packed in GBA8 / 2: raw depth in G (G32R32F target)
+	class FOutputDepthDim		: SHADER_PERMUTATION_INT("OUTPUT_DEPTH", 3);
 	class FUseSMExcludeMaskDim	: SHADER_PERMUTATION_BOOL("USE_SM_EXCLUDE_MASK");
 	class FShaderQualityDim		: SHADER_PERMUTATION_INT("SHADER_QUALITY", 5);
 
@@ -777,17 +778,23 @@ struct FAmbientOcclusionPermutations
 		{
 			return false;
 		}
+
+		// Float depth is PS only
+		if (PermutationVector.Get<FOutputDepthDim>() == 2 && Frequency != SF_Pixel)
+		{
+			return false;
+		}
 		
 		return true;
 	}
 
-	static FPermutationDomain BuildPermutationVector(bool bDoUpsample, bool bAOSetupAsInput, int32 ShaderQuality, bool bOutputDepth, uint32 SMExcludeMask)
+	static FPermutationDomain BuildPermutationVector(bool bDoUpsample, bool bAOSetupAsInput, int32 ShaderQuality, bool bOutputDepth, uint32 SMExcludeMask, bool bFloatDepth)
 	{
 		FPermutationDomain PermutationVector;
 		PermutationVector.Set<FUseUpsampleDim>(bDoUpsample);
 		PermutationVector.Set<FUseAoSetupAsInputDim>(bAOSetupAsInput);
 		PermutationVector.Set<FShaderQualityDim>(ShaderQuality);
-		PermutationVector.Set<FOutputDepthDim>(bOutputDepth);
+		PermutationVector.Set<FOutputDepthDim>(bOutputDepth ? (bFloatDepth ? 2 : 1) : 0);
 		PermutationVector.Set<FUseSMExcludeMaskDim>(SMExcludeMask != 0);
 		return PermutationVector;
 	}
@@ -988,7 +995,8 @@ void AddAmbientOcclusionPass(
 			bAOSetupAsInput, 
 			CommonParameters.ShaderQuality, 
 			CommonParameters.MobileHalfResolutionSetting > 1,
-			0// SMExcludeMask
+			0,// SMExcludeMask
+			false// bFloatDepth, PS only
 		);
 
 		TShaderMapRef<FAmbientOcclusionCS> ComputeShader(View.ShaderMap, PermutationVector);
@@ -1074,7 +1082,8 @@ void AddAmbientOcclusionPass(
 			bAOSetupAsInput, 
 			CommonParameters.ShaderQuality, 
 			CommonParameters.MobileHalfResolutionSetting > 1,
-			CommonParameters.MobileShadingModelsExcludeMask
+			CommonParameters.MobileShadingModelsExcludeMask,
+			CommonParameters.MobileHalfResolutionSetting == 4
 		);
 
 		TShaderMapRef<FAmbientOcclusionPS> PixelShader(View.ShaderMap, PermutationVector);

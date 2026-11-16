@@ -20,6 +20,14 @@
 //
 // 0:no / 1:yes
 // USE_UPSAMPLE
+//
+// 0:no / 1:depth packed in GBA8 / 2:raw depth in G (G32R32F target)
+// OUTPUT_DEPTH
+//
+// 0:bilinear / 1:4 tap bilateral / 2:9 tap bilateral / 3:4 tap bilateral, raw depth in G (G32R32F)
+// UPSAMPLE_QUALITY
+
+#define AO_FLOAT_DEPTH (OUTPUT_DEPTH == 2 || UPSAMPLE_QUALITY == 3)
 
 
 #define GTAO_THICKNESS_HEURISTIC 1
@@ -497,7 +505,11 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 #endif
 
 #if OUTPUT_DEPTH
+#if AO_FLOAT_DEPTH
+	OutColor.g = SceneDepth;
+#else
 	OutColor.gba = PackSceneDepth(SceneDepth);
+#endif
 #endif
 }
 
@@ -603,13 +615,22 @@ void MainSSAOSmoothCS(
 Texture2D AOTexture;
 SamplerState AOSampler;
 
+float GetAOSampleDepth(float4 AOValue)
+{
+#if AO_FLOAT_DEPTH
+	return AOValue.g;
+#else
+	return UnpackSceneDepth(AOValue.gba);
+#endif
+}
+
 float UpsampleSSAO(float2 BufferUV)
 {
 #if UPSAMPLE_QUALITY == 0
 	// Bilinear sample.
 	return Texture2DSampleLevel(AOTexture, AOSampler, BufferUV, 0).x;
 
-#elif UPSAMPLE_QUALITY == 1
+#elif UPSAMPLE_QUALITY == 1 || UPSAMPLE_QUALITY == 3
 	// 4 sample bilinear with depth weighting.
 	float2 LowResBufferSize = floor(View.BufferSizeAndInvSize.xy / 2);
 	float2 LowResTexelSize = 1.0f / LowResBufferSize;
@@ -628,10 +649,10 @@ float UpsampleSSAO(float2 BufferUV)
 		BilinearWeights.y * (1 - BilinearWeights.x),
 		BilinearWeights.y * BilinearWeights.x);
 
-	float SceneDepth00 = UnpackSceneDepth(AOValues00.gba);
-	float SceneDepth10 = UnpackSceneDepth(AOValues10.gba);
-	float SceneDepth01 = UnpackSceneDepth(AOValues01.gba);
-	float SceneDepth11 = UnpackSceneDepth(AOValues11.gba);
+	float SceneDepth00 = GetAOSampleDepth(AOValues00);
+	float SceneDepth10 = GetAOSampleDepth(AOValues10);
+	float SceneDepth01 = GetAOSampleDepth(AOValues01);
+	float SceneDepth11 = GetAOSampleDepth(AOValues11);
 
 	float MaxDepth = max(max(max(SceneDepth00, SceneDepth10), SceneDepth01), SceneDepth11);
 	float MinDepth = min(min(min(SceneDepth00, SceneDepth10), SceneDepth01), SceneDepth11);
@@ -678,7 +699,7 @@ float UpsampleSSAO(float2 BufferUV)
 	UNROLL for (int i = 0; i < 9; ++i)
 	{
 		float SampleValue = AOValues[i].r;
-		float SampleDepth = UnpackSceneDepth(AOValues[i].gba);
+		float SampleDepth = GetAOSampleDepth(AOValues[i]);
 
 		float Weight = 1.0f / (abs(SceneDepth - SampleDepth) + Epsilon);
 		TotalWeight += Weight;
