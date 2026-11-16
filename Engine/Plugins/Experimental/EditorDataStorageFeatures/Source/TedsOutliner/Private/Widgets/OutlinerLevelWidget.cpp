@@ -129,7 +129,7 @@ TSharedPtr<SWidget> FOutlinerLevelHeaderWidgetConstructor::CreateWidget(
 	return SNew(STextBlock)
 		.Text(GetOutlinerLevelDisplayText(DataStorage, OutlinerRow))
 		.ToolTipText(LOCTEXT("OutlinerLevelColumnHeaderTooltip", "Generated name of the file this asset is saved in when One File Per "
-			"Actor/Entity is active on this object. When in a non-World Partitioned map, the Level name is displayed instead."));
+			"Actor/Entity is active on this object. When in a non-World Partitioned map with OFPA/E disabled, the Level name is displayed instead."));
 }
 
 FOutlinerLevelWidgetConstructor::FOutlinerLevelWidgetConstructor()
