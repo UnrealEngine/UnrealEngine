@@ -3,13 +3,9 @@
 #include "MuCOE/CustomizableObjectScriptingSubsystem.h"
 
 #include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/CustomizableObjectInstancePrivate.h"
-#include "MuR/Model.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
-#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectFactory.h"
 #include "MuCOE/CustomizableObjectLayout.h"
@@ -27,12 +23,8 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Algo/Transform.h"
-#include "Animation/AnimInstance.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Containers/Ticker.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -42,18 +34,12 @@
 #include "HAL/IConsoleManager.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/Texture.h"
 #include "EditorScriptingHelpers.h"
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Materials/MaterialInterface.h"
-#include "Math/RandomStream.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "Misc/StringOutputDevice.h"
 #include "ObjectTools.h"
 #include "PropertyAccessCheck.h"
 #include "ScopedTransaction.h"
@@ -1787,11 +1773,11 @@ namespace UE::CustomizableObjectScripting::Private
 	 * Also raises if the project's asset reference policy does not let Object reference an asset a value references,
 	 * hard or soft, as the editor's asset pickers would not offer it (IAssetReferenceFilter).
 	 */
-	bool ValidateObjectReferences(const UObject* Node, const UObject* Object, const FPropertyValues& Values, const TCHAR* ArgumentName = TEXT("Properties"))
+	bool ValidateObjectReferences(const UObject* Node, const UObject* Object, const FPropertyValues& Values)
 	{
 		const UPackage* Package = Object->GetPackage();
 		TOptional<TSharedPtr<IAssetReferenceFilter>> Filter;
-		auto RaiseIfRefused = [&Filter, Object, ArgumentName](const FProperty* Property, const FString& ReferencedPath, const FAssetData& AssetData)
+		auto RaiseIfRefused = [&Filter, Object](const FProperty* Property, const FString& ReferencedPath, const FAssetData& AssetData)
 		{
 			if (!Filter.IsSet())
 			{
@@ -1804,7 +1790,7 @@ namespace UE::CustomizableObjectScripting::Private
 				return false;
 			}
 
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(
 				TEXT("Property '%s' references '%s', which '%s' cannot reference: refused by the project's asset reference policy%s."),
 				*Property->GetName(), *ReferencedPath, *Object->GetPathName(), Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Reason.ToString())));
 			return true;
@@ -1831,7 +1817,7 @@ namespace UE::CustomizableObjectScripting::Private
 
 				if (!Reference->HasAnyFlags(RF_Public))
 				{
-					RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(
+					RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(
 						TEXT("Property '%s' references '%s', which is private to package '%s', so '%s' could not be saved. Reference an asset instead, or leave the property out."),
 						*Value.Key->GetName(), *Reference->GetPathName(), *Reference->GetPackage()->GetName(), *Package->GetName()));
 					return false;
@@ -2375,641 +2361,6 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/**
-	 * Deletes an asset of a class, as DeleteCustomizableObject and DeleteCustomizableObjectInstance do. Refuses while anything
-	 * references it. ReferencesHint follows "Remove those references first", e.g. " (e.g. delete its child objects)".
-	 */
-	void DeleteAssetChecked(const FString& AssetPath, const UClass* AssetClass, const TCHAR* AssetClassName, const TCHAR* ReferencesHint)
-	{
-		UEditorAssetSubsystem* EditorAssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
-		if (!EditorAssetSubsystem)
-		{
-			RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), TEXT("The editor asset subsystem is not available."));
-			return;
-		}
-
-		// Same lookup as UEditorAssetSubsystem::FindAssetData, which also logs an error of its own for a missing asset. The asset
-		// registry also finds assets only in memory, e.g. unsaved ones.
-		FString FailureReason;
-		const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(ToInternalPath(AssetPath), FailureReason);
-		if (ObjectPath.IsEmpty())
-		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *FailureReason));
-			return;
-		}
-
-		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-		if (AssetRegistry.IsLoadingAssets())
-		{
-			AssetRegistry.WaitForCompletion();
-		}
-
-		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-		if (!AssetData.IsValid() || !IsFolderVisible(AssetData.PackageName.ToString()))
-		{
-			RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("No asset at '%s'."), *AssetPath));
-			return;
-		}
-
-		if (!AssetData.IsInstanceOf(AssetClass))
-		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is a %s, not a %s."),
-				*AssetPath, *AssetData.AssetClassPath.GetAssetName().ToString(), AssetClassName));
-			return;
-		}
-
-		if (!IsFolderWritable(AssetData.PackageName.ToString()))
-		{
-			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is read-only."), *AssetPath));
-			return;
-		}
-
-		// UEditorAssetSubsystem::DeleteAsset force-deletes, replacing the references to the asset with null, which the content
-		// browser only does once the user has seen them and chosen Force Delete: refuse while anything references it instead.
-		// Saved packages are in the asset registry; objects only in memory (e.g. an unsaved child's base node) are gathered.
-		TSet<FString> Referencers;
-		TArray<FName> PackageReferencers;
-		IAssetRegistry::GetChecked().GetReferencers(AssetData.PackageName, PackageReferencers);
-		for (const FName& PackageReferencer : PackageReferencers)
-		{
-			if (PackageReferencer != AssetData.PackageName)
-			{
-				Referencers.Add(PackageReferencer.ToString());
-			}
-		}
-
-		if (UObject* Asset = AssetData.FastGetAsset(/*bLoad*/ false))
-		{
-			bool bIsReferenced = false;
-			bool bIsReferencedByUndo = false;
-			FReferencerInformationList MemoryReferences;
-			ObjectTools::GatherObjectReferencersForDeletion(Asset, bIsReferenced, bIsReferencedByUndo, &MemoryReferences);
-			for (const FReferencerInformation& Reference : MemoryReferences.ExternalReferences)
-			{
-				// Objects of other assets, not editor or transient objects
-				const UPackage* Package = Reference.Referencer ? Reference.Referencer->GetPackage() : nullptr;
-				if (Package && Package != Asset->GetPackage() && Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient)
-					&& FPackageName::IsValidLongPackageName(Package->GetName()))
-				{
-					Referencers.Add(Package->GetName());
-				}
-			}
-		}
-
-		if (!Referencers.IsEmpty())
-		{
-			TArray<FString> Names = Referencers.Array();
-			Names.Sort();
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is still referenced by: %s. Remove those references first%s: deleting it would clear them."),
-				*AssetPath, *JoinNames(Names), ReferencesHint));
-			return;
-		}
-
-		if (!EditorAssetSubsystem->DeleteAsset(AssetData.GetObjectPathString()))
-		{
-			RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), FString::Printf(TEXT("Failed to delete asset '%s'. It may still be referenced."), *AssetPath));
-		}
-	}
-
-
-	/**
-	 * Whether an object is saved with a package: an asset, or an object inside one, e.g. the instance of a component of a level
-	 * or Blueprint. Not a transient instance, e.g. one UCustomizableObject::CreateInstance made.
-	 */
-	bool IsSavedObject(const UObject* Object)
-	{
-		const UPackage* Package = Object->GetPackage();
-		return Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient) && !Object->HasAnyFlags(RF_Transient);
-	}
-
-
-	/** The asset a reference from an object saved in a package is checked as, by the asset reference policy: itself or the asset holding it. */
-	FAssetData GetReferencingAssetData(const UObject* Object)
-	{
-		return FAssetData(Object->IsAsset() ? Object : Object->GetOutermostObject());
-	}
-
-
-	/**
-	 * Checks that an instance is set, and that the user can see it, and edit it if bWritable. Raises if not.
-	 * @param OutError If not null, gets the raised error message on failure.
-	 */
-	bool ValidateInstance(const UCustomizableObjectInstance* Instance, bool bWritable, const TCHAR* ArgumentName = TEXT("Instance"), FString* OutError = nullptr)
-	{
-		auto Fail = [OutError](FString Error)
-		{
-			if (OutError)
-			{
-				*OutError = MoveTemp(Error);
-			}
-
-			return false;
-		};
-
-		if (!Instance)
-		{
-			return Fail(RaiseError(ErrorCode::InvalidArgument, ArgumentName, TEXT("No Customizable Object instance provided.")));
-		}
-
-		if (!ValidateVisible(Instance, ArgumentName, OutError))
-		{
-			return false;
-		}
-
-		// Also an instance inside an asset, whose folder may be read-only, as ValidateWritable only checks assets
-		if (bWritable && IsSavedObject(Instance) && !IsFolderWritable(Instance->GetPackage()->GetName()))
-		{
-			return Fail(RaiseError(ErrorCode::ReadOnly, ArgumentName, FString::Printf(TEXT("Asset '%s' is read-only."), *Instance->GetPathName())));
-		}
-
-		return true;
-	}
-
-
-	/** Checks that a Customizable Object is set and that the user can see it. Raises if not. */
-	bool ValidateObject(const UCustomizableObject* Object, const TCHAR* ArgumentName = TEXT("Object"))
-	{
-		if (!Object)
-		{
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, TEXT("No Customizable Object provided."));
-			return false;
-		}
-
-		return ValidateVisible(Object, ArgumentName);
-	}
-
-
-	/**
-	 * The object of an instance, for what needs one: an update, a bake, random values. Raises if it has none.
-	 * @param OutError If not null, gets the raised error message on failure.
-	 */
-	UCustomizableObject* ResolveObject(const UCustomizableObjectInstance* Instance, FString* OutError = nullptr)
-	{
-		UCustomizableObject* Object = Instance->GetCustomizableObject();
-		if (!Object)
-		{
-			const FString Error = RaiseError(ErrorCode::InvalidArgument, TEXT("Instance"), FString::Printf(TEXT("Instance '%s' has no Customizable Object. Set one with SetInstanceCustomizableObject."),
-				*Instance->GetPathName()));
-			if (OutError)
-			{
-				*OutError = Error;
-			}
-		}
-
-		return Object;
-	}
-
-
-	/** The object of an instance if it is compiled, which knows its parameters, their defaults and its states. Null if not. */
-	UCustomizableObject* GetCompiledObject(const UCustomizableObjectInstance& Instance)
-	{
-		UCustomizableObject* Object = Instance.GetCustomizableObject();
-		return Object && Object->IsCompiled() ? Object : nullptr;
-	}
-
-
-	/** The parameters a descriptor has values of, with their types, sorted by name: what an instance set, without its object. */
-	TArray<TPair<FString, EMutableParameterType>> GetSetParameters(const FCustomizableObjectInstanceDescriptor& Descriptor)
-	{
-		TArray<TPair<FString, EMutableParameterType>> Parameters;
-		auto Add = [&Parameters](const auto& Values, EMutableParameterType Type)
-		{
-			for (const auto& Value : Values)
-			{
-				Parameters.Emplace(Value.Key, Type);
-			}
-		};
-
-		Add(Descriptor.BoolParameterValues, EMutableParameterType::Bool);
-		Add(Descriptor.IntParameterValues, EMutableParameterType::Enum);
-		Add(Descriptor.FloatParameterValues, EMutableParameterType::Float);
-		Add(Descriptor.VectorParameterValues, EMutableParameterType::Color);
-		Add(Descriptor.TransformParameterValues, EMutableParameterType::Transform);
-		Add(Descriptor.ProjectorParameterValues, EMutableParameterType::Projector);
-		Add(Descriptor.TextureParameterValues, EMutableParameterType::Texture);
-		Add(Descriptor.SkeletalMeshParameterValues, EMutableParameterType::SkeletalMesh);
-		Add(Descriptor.MaterialParameterValues, EMutableParameterType::Material);
-		Add(Descriptor.AnimClassParameterValues, EMutableParameterType::AnimClass);
-		Add(Descriptor.ExternalTypeParameterValues, EMutableParameterType::InstancedStruct);
-		Add(Descriptor.PrimitiveParameterValues, EMutableParameterType::Primitive);
-		Parameters.Sort([](const TPair<FString, EMutableParameterType>& A, const TPair<FString, EMutableParameterType>& B) { return A.Key < B.Key; });
-		return Parameters;
-	}
-
-
-	/** Parameters of a compiled object, of a type or all of them. */
-	TArray<FString> GetParameterNames(const UCustomizableObject& Object, TOptional<EMutableParameterType> Type = {})
-	{
-		TArray<FString> Names;
-		for (int32 Index = 0; Index < Object.GetParameterCount(); ++Index)
-		{
-			const FString& Name = Object.GetParameterName(Index);
-			if (!Type || Object.GetParameterTypeByName(Name) == *Type)
-			{
-				Names.Add(Name);
-			}
-		}
-
-		return Names;
-	}
-
-
-	/** A native type or object, e.g. a C++ class or struct: not content, nor transient in a way that matters for saving. */
-	bool IsNativeObject(const UObject* Object)
-	{
-		return Object->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn);
-	}
-
-
-	/** Checks that an instance can reference an asset value of a parameter, as the instance editor's asset pickers would offer it. Null is accepted. Raises if not. */
-	bool ValidateParameterValue(const UCustomizableObjectInstance* Instance, const UObject* Value, const TCHAR* ArgumentName = TEXT("Value"))
-	{
-		// Native classes and structs are created transient, and their /Script packages may not be on the folder permission list
-		if (!Value || IsNativeObject(Value))
-		{
-			return true;
-		}
-
-		if (!ValidateVisible(Value, ArgumentName))
-		{
-			return false;
-		}
-
-		if (IsSavedObject(Instance) && (Value->GetPackage() == GetTransientPackage() || Value->HasAnyFlags(RF_Transient)))
-		{
-			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' is transient: instance '%s' could not be saved referencing it."),
-				*Value->GetPathName(), *Instance->GetPathName()));
-			return false;
-		}
-
-		return !IsSavedObject(Instance) || ValidateReference(GetReferencingAssetData(Instance), Value, ArgumentName);
-	}
-
-
-	/**
-	 * Checks the objects a struct value references, hard or soft, as ValidateParameterValue checks an asset value: visible,
-	 * not transient, allowed by the project's asset reference policy. Also refuses objects private to another package, which
-	 * the instance could not be saved referencing. Raises if not.
-	 */
-	bool ValidateStructReferences(const UCustomizableObjectInstance* Instance, const UScriptStruct* Struct, const void* Data, const TCHAR* ArgumentName)
-	{
-		if (!Struct || !Data)
-		{
-			return true;
-		}
-
-		TArray<UObject*> Referenced;
-		TArray<FSoftObjectPath> SoftReferenced;
-		FObjectReferenceGatherer Gatherer(Referenced, SoftReferenced);
-		// Serializing only reads the value; SerializeItem is not const
-		const_cast<UScriptStruct*>(Struct)->SerializeItem(FStructuredArchiveFromArchive(Gatherer).GetSlot(), const_cast<void*>(Data), nullptr);
-
-		// The types of instanced structs are references too, to native structs
-		const UPackage* Package = Instance->GetPackage();
-		for (const UObject* Reference : Referenced)
-		{
-			if (Reference->GetPackage() == Package || IsNativeObject(Reference))
-			{
-				continue;
-			}
-
-			if (!Reference->HasAnyFlags(RF_Public))
-			{
-				RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' is private to package '%s': instance '%s' could not be saved referencing it."),
-					*Reference->GetPathName(), *Reference->GetPackage()->GetName(), *Instance->GetPathName()));
-				return false;
-			}
-
-			if (!ValidateParameterValue(Instance, Reference, ArgumentName))
-			{
-				return false;
-			}
-		}
-
-		TSharedPtr<IAssetReferenceFilter> Filter;
-		for (const FSoftObjectPath& Path : SoftReferenced)
-		{
-			const FString PackageName = Path.GetLongPackageName();
-			if (Path.IsNull() || PackageName == Package->GetName() || PackageName.StartsWith(TEXT("/Script/")))
-			{
-				continue;
-			}
-
-			if (!IsFolderVisible(PackageName))
-			{
-				RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("No asset at '%s'."), *Path.ToString()));
-				return false;
-			}
-
-			if (!IsSavedObject(Instance))
-			{
-				continue;
-			}
-
-			if (!Filter.IsValid())
-			{
-				Filter = MakeReferenceFilter(GetReferencingAssetData(Instance));
-			}
-
-			const FAssetData AssetData = FindReferencedAssetData(Path);
-			FText Reason;
-			if (Filter.IsValid() && AssetData.IsValid() && !Filter->PassesFilter(AssetData, &Reason))
-			{
-				RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' cannot reference '%s': refused by the project's asset reference policy%s."),
-					*Instance->GetPathName(), *Path.ToString(), Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Reason.ToString())));
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-
-	template<typename T>
-	FString ExportStructValue(const T& Value, const UScriptStruct* Struct)
-	{
-		FString Text;
-		Struct->ExportText(Text, &Value, /*Defaults*/ nullptr, /*OwnerObject*/ nullptr, PPF_None, /*ExportRootScope*/ nullptr);
-		return Text;
-	}
-
-
-	FString ExportInstancedStructValue(const FInstancedStruct& Value)
-	{
-		return ExportStructValue(Value, FInstancedStruct::StaticStruct());
-	}
-
-
-	FString ExportInstancedStructValue(const TInstancedStruct<FCustomizableObjectPrimitive>& Value)
-	{
-		FInstancedStruct Untyped;
-		Untyped.InitializeAs(Value.GetScriptStruct(), Value.GetMemory());
-		return ExportInstancedStructValue(Untyped);
-	}
-
-
-	FString ExportObjectValue(const UObject* Value)
-	{
-		return Value ? Value->GetPathName() : TEXT("None");
-	}
-
-
-	/** A parameter value as text, by its C++ type: one format for an instance's values and an object's defaults. */
-	FString ExportValue(bool Value) { return LexToString(Value); }
-	FString ExportValue(float Value) { return FString::SanitizeFloat(Value); }
-	FString ExportValue(const FString& Value) { return Value; }
-	FString ExportValue(const FLinearColor& Value) { return ExportStructValue(Value, TBaseStructure<FLinearColor>::Get()); }
-	FString ExportValue(const FTransform& Value) { return ExportStructValue(Value, TBaseStructure<FTransform>::Get()); }
-	FString ExportValue(const FCustomizableObjectProjector& Value) { return ExportStructValue(Value, FCustomizableObjectProjector::StaticStruct()); }
-	FString ExportValue(const UObject* Value) { return ExportObjectValue(Value); }
-	FString ExportValue(const FInstancedStruct& Value) { return ExportInstancedStructValue(Value); }
-	FString ExportValue(const TInstancedStruct<FCustomizableObjectPrimitive>& Value) { return ExportInstancedStructValue(Value); }
-
-
-	/** An instance's value of a parameter, as GetCustomizableObjectInstanceInfo shows it. Empty for types without a setter. */
-	FString ExportParameterValue(UCustomizableObjectInstance& Instance, const FString& Name, EMutableParameterType Type)
-	{
-		switch (Type)
-		{
-		case EMutableParameterType::Bool: return ExportValue(Instance.GetBoolParameterSelectedOption(Name));
-		case EMutableParameterType::Enum: return ExportValue(Instance.GetEnumParameterSelectedOption(Name));
-		case EMutableParameterType::Float: return ExportValue(Instance.GetFloatParameterSelectedOption(Name));
-		case EMutableParameterType::Color: return ExportValue(Instance.GetColorParameterSelectedOption(Name));
-		case EMutableParameterType::Transform: return ExportValue(Instance.GetTransformParameterSelectedOption(Name));
-		case EMutableParameterType::Projector: return ExportValue(Instance.GetProjectorParameterSelectedOption(Name));
-		case EMutableParameterType::Texture: return ExportValue(Instance.GetTextureParameterSelectedOption(Name));
-		case EMutableParameterType::SkeletalMesh: return ExportValue(Instance.GetSkeletalMeshParameterSelectedOption(Name));
-		case EMutableParameterType::Material: return ExportValue(Instance.GetMaterialParameterSelectedOption(Name));
-		case EMutableParameterType::AnimClass: return ExportValue(Instance.GetAnimClassParameterSelectedOption(Name).Get());
-		case EMutableParameterType::InstancedStruct: return ExportValue(Instance.GetExternalTypeParameterSelectedOption(Name));
-		case EMutableParameterType::Primitive: return ExportValue(Instance.GetPrimitiveParameterSelectedOption(Name));
-		default: return FString();
-		}
-	}
-
-
-	/** A compiled object's default value of a parameter, as GetCustomizableObjectInfo shows it. Empty for types without a setter. */
-	FString ExportParameterDefaultValue(const UCustomizableObject& Object, const FString& Name, EMutableParameterType Type)
-	{
-		switch (Type)
-		{
-		case EMutableParameterType::Bool: return ExportValue(Object.GetBoolParameterDefaultValue(Name));
-		case EMutableParameterType::Enum:
-		{
-			// The default is the option's value, not its index: options of a group with None start at -1
-			const FString Option = Object.GetPrivate()->FindIntParameterValueName(Object.GetPrivate()->FindParameter(Name), Object.GetEnumParameterDefaultValue(Name));
-			return Option.IsEmpty() ? FString(TEXT("None")) : Option;
-		}
-		case EMutableParameterType::Float: return ExportValue(Object.GetFloatParameterDefaultValue(Name));
-		case EMutableParameterType::Color: return ExportValue(Object.GetColorParameterDefaultValue(Name));
-		case EMutableParameterType::Transform: return ExportValue(Object.GetTransformParameterDefaultValue(Name));
-		case EMutableParameterType::Projector: return ExportValue(Object.GetProjectorParameterDefaultValue(Name));
-		case EMutableParameterType::Texture: return ExportValue(Object.GetTextureParameterDefaultValue(Name));
-		case EMutableParameterType::SkeletalMesh: return ExportValue(Object.GetSkeletalMeshParameterDefaultValue(Name));
-		case EMutableParameterType::Material: return ExportValue(Object.GetMaterialParameterDefaultValue(Name));
-		case EMutableParameterType::AnimClass: return ExportValue(Object.GetAnimClassParameterDefaultValue(Name).Get());
-		case EMutableParameterType::InstancedStruct: return ExportValue(Object.GetExternalTypeParameterDefaultValue(Name));
-		case EMutableParameterType::Primitive: return ExportValue(Object.GetPrimitiveParameterDefaultValue(Name));
-		default: return FString();
-		}
-	}
-
-
-	/**
-	 * The names of the members of struct text, e.g. "A" and "B" of "(A=1,B=(C=2))". False if it is not struct text. Importing
-	 * struct text skips members the struct does not have, so they must be checked.
-	 */
-	bool GetStructTextMemberNames(const FString& Text, TArray<FString>& OutNames)
-	{
-		const FString Trimmed = Text.TrimStartAndEnd();
-		if (Trimmed.Len() < 2 || Trimmed[0] != TCHAR('(') || Trimmed[Trimmed.Len() - 1] != TCHAR(')'))
-		{
-			return false;
-		}
-
-		int32 Depth = 0;
-		bool bInQuotes = false;
-		bool bInName = true;
-		FString Name;
-		for (int32 Index = 1; Index < Trimmed.Len() - 1; ++Index)
-		{
-			const TCHAR Character = Trimmed[Index];
-			if (bInQuotes)
-			{
-				if (Character == TCHAR('\\'))
-				{
-					++Index;
-				}
-				else if (Character == TCHAR('"'))
-				{
-					bInQuotes = false;
-				}
-			}
-			else if (Character == TCHAR('"'))
-			{
-				bInQuotes = true;
-			}
-			else if (Character == TCHAR('('))
-			{
-				++Depth;
-			}
-			else if (Character == TCHAR(')'))
-			{
-				if (--Depth < 0)
-				{
-					return false;
-				}
-			}
-			else if (Depth == 0 && Character == TCHAR(','))
-			{
-				bInName = true;
-				Name.Reset();
-			}
-			else if (Depth == 0 && bInName)
-			{
-				if (Character == TCHAR('='))
-				{
-					OutNames.Add(Name.TrimStartAndEnd());
-					bInName = false;
-				}
-				else
-				{
-					Name.AppendChar(Character);
-				}
-			}
-		}
-
-		return Depth == 0 && !bInQuotes;
-	}
-
-
-	TArray<FCustomizableObjectScriptingInstanceComponentInfo> GetComponentInfos(const UCustomizableObjectInstance& Instance)
-	{
-		TArray<FCustomizableObjectScriptingInstanceComponentInfo> Components;
-		for (const FName& Name : Instance.GetComponentNames())
-		{
-			FCustomizableObjectScriptingInstanceComponentInfo& Component = Components.AddDefaulted_GetRef();
-			Component.Name = Name.ToString();
-			Component.SkeletalMesh = Instance.GetSkeletalMeshComponentSkeletalMesh(Name);
-			for (UMaterialInterface* Material : Instance.GetSkeletalMeshComponentOverrideMaterials(Name))
-			{
-				Component.OverrideMaterials.Add(Material);
-			}
-
-			// The instance has no getter for its overlay materials
-			if (const FCustomizableInstanceComponentData* ComponentData = Instance.GetPrivate()->GetComponentData(Name))
-			{
-				Component.OverlayMaterial = ComponentData->OverlayMaterial;
-				Component.OverlayMaterials = ComponentData->OverlayMaterials;
-			}
-		}
-
-		return Components;
-	}
-
-
-	/** Whether an update of an instance is running or queued, whoever started it. */
-	bool IsUpdatePending(const UCustomizableObjectInstance& Instance)
-	{
-		// IsUpdating only counts the running update, not the queued ones
-		const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		return (System && System->IsUpdating(&Instance))
-			|| Instance.GetPrivate()->HasCOInstanceFlags(HasPendingHighPriorityUpdate | HasPendingLowPriorityUpdate);
-	}
-
-
-	/** What an instance generated last, for an update that did not regenerate it. */
-	EUpdateResult GetGeneratedResult(const UCustomizableObjectInstance& Instance)
-	{
-		return Instance.GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success ? EUpdateResult::Success : EUpdateResult::Error;
-	}
-
-
-	/** An update's result, what the instance generated, and the parameters that had an effect, which successful updates that build relevancy compute. */
-	FCustomizableObjectScriptingInstanceResult MakeInstanceResult(const UCustomizableObjectInstance& Instance, EUpdateResult UpdateResult)
-	{
-		FCustomizableObjectScriptingInstanceResult Result;
-		Result.Result = UpdateResult;
-		Result.Components = GetComponentInfos(Instance);
-
-		const UCustomizableObject* Object = Instance.GetCustomizableObject();
-		if (Object && Object->IsCompiled() && Instance.GetBuildParameterRelevancy() && UCustomizableObjectSystem::IsUpdateResultValid(UpdateResult))
-		{
-			for (const FString& Name : GetParameterNames(*Object))
-			{
-				if (Instance.IsParameterRelevant(Name))
-				{
-					Result.RelevantParameters.Add(Name);
-				}
-			}
-		}
-
-		return Result;
-	}
-
-
-	/**
-	 * Completes the result of an update of an instance. An update Mutable did not run, having nothing to regenerate
-	 * (ErrorOptimized), or replaced by a newer update of the instance (ErrorReplaced), completes once no update of the instance
-	 * is pending, with what it generated. Fails if Mutable is disabled while waiting: the queued updates would not run until
-	 * it is enabled again.
-	 */
-	void CompleteInstanceUpdate(const TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>& AsyncResult,
-		const TWeakObjectPtr<UCustomizableObjectInstance>& WeakInstance, EUpdateResult UpdateResult)
-	{
-		const UCustomizableObjectInstance* Instance = WeakInstance.Get();
-		if (!Instance)
-		{
-			AsyncResult->SetError(TEXT("[OperationFailed:Instance] The instance was deleted or unloaded before it updated."));
-			return;
-		}
-
-		if (UpdateResult != EUpdateResult::ErrorOptimized && UpdateResult != EUpdateResult::ErrorReplaced)
-		{
-			AsyncResult->SetValue(MakeInstanceResult(*Instance, UpdateResult));
-			return;
-		}
-
-		if (!IsUpdatePending(*Instance))
-		{
-			AsyncResult->SetValue(MakeInstanceResult(*Instance, GetGeneratedResult(*Instance)));
-			return;
-		}
-
-		// In a commandlet nothing ticks: UpdateCustomizableObjectInstance completes it once Mutable ran the pending updates
-		if (IsRunningCommandlet())
-		{
-			return;
-		}
-
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([AsyncResult, WeakInstance](float)
-		{
-			const UCustomizableObjectInstance* PendingInstance = WeakInstance.Get();
-			const bool bMutableActive = UCustomizableObjectSystem::IsActive();
-			if (PendingInstance && bMutableActive && IsUpdatePending(*PendingInstance))
-			{
-				return true;
-			}
-
-			if (PendingInstance && !bMutableActive)
-			{
-				// Disabling Mutable does not flush the queue: the pending update would not run until it is enabled again
-				AsyncResult->SetError(TEXT("[OperationFailed:Instance] Mutable was disabled (Mutable.Enabled) before the instance updated."));
-			}
-			else if (PendingInstance)
-			{
-				AsyncResult->SetValue(MakeInstanceResult(*PendingInstance, GetGeneratedResult(*PendingInstance)));
-			}
-			else
-			{
-				AsyncResult->SetError(TEXT("[OperationFailed:Instance] The instance was deleted or unloaded before it updated."));
-			}
-
-			return false;
-		}));
-	}
-
-
 	/** A UV layout of a node, or of one of its mesh pins, as the layout functions address it. */
 	struct FResolvedLayout
 	{
@@ -3265,15 +2616,6 @@ void UCustomizableObjectScriptingSubsystem::Initialize(FSubsystemCollectionBase&
 void UCustomizableObjectScriptingSubsystem::Deinitialize()
 {
 	SetToolsetEnabled(false);
-
-	// The baker would call back a subsystem that is gone: its result would never complete
-	if (UCustomizableObjectScriptingInstanceBakeAsyncResult* PendingBake = BakeAsyncResult)
-	{
-		BakeAsyncResult = nullptr;
-		BakingInstance.Reset();
-		PendingBake->SetError(TEXT("[OperationFailed:Instance] The editor shut the scripting subsystem down before the bake completed."));
-	}
-
 	Super::Deinitialize();
 }
 
@@ -3356,7 +2698,94 @@ void UCustomizableObjectScriptingSubsystem::DeleteCustomizableObject(const FStri
 {
 	using namespace UE::CustomizableObjectScripting::Private;
 
-	DeleteAssetChecked(AssetPath, UCustomizableObject::StaticClass(), TEXT("Customizable Object"), TEXT(" (e.g. delete or reparent its child objects)"));
+	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
+	if (!EditorAssetSubsystem)
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), TEXT("The editor asset subsystem is not available."));
+		return;
+	}
+
+	// Same lookup as UEditorAssetSubsystem::FindAssetData, which also logs an error of its own for a missing asset. The asset
+	// registry also finds assets only in memory, e.g. unsaved ones.
+	FString FailureReason;
+	const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(ToInternalPath(AssetPath), FailureReason);
+	if (ObjectPath.IsEmpty())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *FailureReason));
+		return;
+	}
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		AssetRegistry.WaitForCompletion();
+	}
+
+	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	if (!AssetData.IsValid() || !IsFolderVisible(AssetData.PackageName.ToString()))
+	{
+		RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("No asset at '%s'."), *AssetPath));
+		return;
+	}
+
+	if (!AssetData.IsInstanceOf(UCustomizableObject::StaticClass()))
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is a %s, not a Customizable Object."),
+			*AssetPath, *AssetData.AssetClassPath.GetAssetName().ToString()));
+		return;
+	}
+
+	if (!IsFolderWritable(AssetData.PackageName.ToString()))
+	{
+		RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is read-only."), *AssetPath));
+		return;
+	}
+
+	// UEditorAssetSubsystem::DeleteAsset force-deletes, replacing the references to the asset with null, which the content
+	// browser only does once the user has seen them and chosen Force Delete: refuse while anything references it instead.
+	// Saved packages are in the asset registry; objects only in memory (e.g. an unsaved child's base node) are gathered.
+	TSet<FString> Referencers;
+	TArray<FName> PackageReferencers;
+	IAssetRegistry::GetChecked().GetReferencers(AssetData.PackageName, PackageReferencers);
+	for (const FName& PackageReferencer : PackageReferencers)
+	{
+		if (PackageReferencer != AssetData.PackageName)
+		{
+			Referencers.Add(PackageReferencer.ToString());
+		}
+	}
+
+	if (UObject* Asset = AssetData.FastGetAsset(/*bLoad*/ false))
+	{
+		bool bIsReferenced = false;
+		bool bIsReferencedByUndo = false;
+		FReferencerInformationList MemoryReferences;
+		ObjectTools::GatherObjectReferencersForDeletion(Asset, bIsReferenced, bIsReferencedByUndo, &MemoryReferences);
+		for (const FReferencerInformation& Reference : MemoryReferences.ExternalReferences)
+		{
+			// Objects of other assets, not editor or transient objects
+			const UPackage* Package = Reference.Referencer ? Reference.Referencer->GetPackage() : nullptr;
+			if (Package && Package != Asset->GetPackage() && Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient)
+				&& FPackageName::IsValidLongPackageName(Package->GetName()))
+			{
+				Referencers.Add(Package->GetName());
+			}
+		}
+	}
+
+	if (!Referencers.IsEmpty())
+	{
+		TArray<FString> Names = Referencers.Array();
+		Names.Sort();
+		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Asset '%s' is still referenced by: %s. Remove those references first (e.g. delete or reparent its child objects): deleting it would clear them."),
+			*AssetPath, *JoinNames(Names)));
+		return;
+	}
+
+	if (!EditorAssetSubsystem->DeleteAsset(AssetData.GetObjectPathString()))
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), FString::Printf(TEXT("Failed to delete asset '%s'. It may still be referenced (e.g. by a child Customizable Object or an instance)."), *AssetPath));
+	}
 }
 
 
@@ -3433,8 +2862,6 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Ge
 				Parameter.EnumValues.Add(Object->GetEnumParameterValue(Parameter.Name, ValueIndex));
 			}
 		}
-
-		Parameter.DefaultValue = ExportParameterDefaultValue(*Object, Parameter.Name, Type);
 	}
 
 	const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
@@ -3535,7 +2962,7 @@ UCustomizableObjectScriptingCompileAsyncResult* UCustomizableObjectScriptingSubs
 	}
 
 	// A chain of parents that loops (e.g. made with the base Object node's parent picker, which only refuses the object itself)
-	// has no root: the compiler would fail it, reporting the cycle only in its log. Raise a specific error instead
+	// has no root: building a request dereferences it (GetCompilationOptions)
 	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
 	if (!RootObject)
 	{
@@ -4873,794 +4300,6 @@ int32 UCustomizableObjectScriptingSubsystem::RemoveAllLinks(UCustomizableObject*
 	Graph->GetSchema()->BreakPinLinks(*Pin, /*bSendsNodeNotification*/ true);
 	NotifyGraphEdited(Object, Graph);
 	return NumLinks;
-}
-
-// Instances
-
-void UCustomizableObjectScriptingSubsystem::ApplyInstanceChange(UCustomizableObjectInstance* Instance, const FText& Description, TFunctionRef<void()> Change)
-{
-	{
-		const FScopedTransaction Transaction(Description);
-		Instance->Modify();
-		Change();
-	}
-
-	// No update: a script sets many values, then updates once with UpdateCustomizableObjectInstance
-	Instance->PostEditChange();
-	Instance->MarkPackageDirty();
-}
-
-
-UCustomizableObjectInstance* UCustomizableObjectScriptingSubsystem::CreateCustomizableObjectInstance(const FString& AssetPath, UCustomizableObject* Object, bool bMakeUniqueName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	// Checked before creating anything
-	FString PackageName;
-	if (!ValidateNewAssetPath(AssetPath, bMakeUniqueName, PackageName) || !ValidateObject(Object))
-	{
-		return nullptr;
-	}
-
-	// The new instance references its object, which must be saved too
-	const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	const FAssetData NewAssetData(FName(*PackageName), FName(*FPackageName::GetLongPackagePath(PackageName)), FName(*AssetName),
-		UCustomizableObjectInstance::StaticClass()->GetClassPathName());
-	if (!IsSavedObject(Object))
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Object"), FString::Printf(TEXT("'%s' is transient: instance '%s' could not be saved referencing it."),
-			*Object->GetPathName(), *PackageName));
-		return nullptr;
-	}
-
-	if (!ValidateReference(NewAssetData, Object, TEXT("Object")))
-	{
-		return nullptr;
-	}
-
-	// As the Customizable Object's "Create New Instance" menu entry does: instances have no asset factory
-	UPackage* Package = CreatePackage(*PackageName);
-	UCustomizableObjectInstance* Instance = Package ? NewObject<UCustomizableObjectInstance>(Package, FName(*AssetName), RF_Public | RF_Standalone | RF_Transactional) : nullptr;
-	if (!Instance)
-	{
-		RaiseError(ErrorCode::OperationFailed, TEXT("AssetPath"), FString::Printf(TEXT("Could not create a Customizable Object instance at '%s'."), *AssetPath));
-		return nullptr;
-	}
-
-	Instance->SetObject(Object);
-	FAssetRegistryModule::AssetCreated(Instance);
-	Instance->MarkPackageDirty();
-	return Instance;
-}
-
-
-void UCustomizableObjectScriptingSubsystem::DeleteCustomizableObjectInstance(const FString& AssetPath)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	DeleteAssetChecked(AssetPath, UCustomizableObjectInstance::StaticClass(), TEXT("Customizable Object instance"), TEXT(""));
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetInstanceCustomizableObject(UCustomizableObjectInstance* Instance, UCustomizableObject* Object)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true) || !ValidateObject(Object)
-		|| (IsSavedObject(Instance) && !ValidateParameterValue(Instance, Object, TEXT("Object"))))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetInstanceCustomizableObject", "Set Customizable Object"), [&]()
-	{
-		if (Instance->GetCustomizableObject() != Object)
-		{
-			// What it generated is the previous object's, until it is updated
-			Instance->GetPrivate()->InvalidateGeneratedData();
-			Instance->SetObject(Object);
-
-			// SetObject keeps every value: drop those of parameters the new object does not have, as its next compilation
-			// would. Without a compiled object, nothing is known to drop
-			Instance->GetPrivate()->GetDescriptor().ReloadParameters();
-		}
-	});
-}
-
-
-FCustomizableObjectScriptingInstanceInfo UCustomizableObjectScriptingSubsystem::GetCustomizableObjectInstanceInfo(UCustomizableObjectInstance* Instance)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	FCustomizableObjectScriptingInstanceInfo Info;
-	if (!ValidateInstance(Instance, /*bWritable*/ false))
-	{
-		return Info;
-	}
-
-	Info.Path = Instance->GetPathName();
-	Info.Object = Instance->GetCustomizableObject();
-
-	// Without a compiled object, only what the instance set: the parameters, their defaults and the first state are unknown
-	const UCustomizableObject* CompiledObject = GetCompiledObject(*Instance);
-	const FCustomizableObjectInstanceDescriptor& Descriptor = Instance->GetPrivate()->GetDescriptor();
-	Info.CurrentState = CompiledObject ? Instance->GetCurrentState() : Descriptor.State.Get(FString());
-
-	TArray<TPair<FString, EMutableParameterType>> Parameters;
-	if (CompiledObject)
-	{
-		for (const FString& Name : GetParameterNames(*CompiledObject))
-		{
-			Parameters.Emplace(Name, CompiledObject->GetParameterTypeByName(Name));
-		}
-	}
-	else
-	{
-		Parameters = GetSetParameters(Descriptor);
-	}
-
-	for (const TPair<FString, EMutableParameterType>& Parameter : Parameters)
-	{
-		FCustomizableObjectScriptingInstanceParameterInfo& ParameterInfo = Info.Parameters.AddDefaulted_GetRef();
-		ParameterInfo.Name = Parameter.Key;
-		ParameterInfo.Value = ExportParameterValue(*Instance, Parameter.Key, Parameter.Value);
-	}
-
-	return Info;
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetInstanceState(UCustomizableObjectInstance* Instance, const FString& State)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetInstanceState", "Change Instance State"), [&]()
-	{
-		Instance->SetCurrentState(State);
-	});
-}
-
-
-void UCustomizableObjectScriptingSubsystem::ResetInstanceParameters(UCustomizableObjectInstance* Instance, const TArray<FString>& ParameterNames)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("ResetInstanceParameters", "Reset Parameters"), [&]()
-	{
-		if (ParameterNames.IsEmpty())
-		{
-			Instance->SetDefaultValues();
-		}
-		else
-		{
-			for (const FString& Name : ParameterNames)
-			{
-				Instance->SetDefaultValue(Name);
-			}
-		}
-	});
-}
-
-
-void UCustomizableObjectScriptingSubsystem::RandomizeInstanceParameters(UCustomizableObjectInstance* Instance, int32 Seed)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	const UCustomizableObject* Object = ValidateInstance(Instance, /*bWritable*/ true) ? ResolveObject(Instance) : nullptr;
-	if (!Object)
-	{
-		return;
-	}
-
-	// The only function that needs it: the values are drawn for the compiled object's parameters, which only it knows
-	if (!Object->IsCompiled())
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Instance"), FString::Printf(TEXT("Customizable Object '%s' of instance '%s' is not compiled: its parameters, which random values are drawn for, are unknown. Compile it first (CompileCustomizableObject)."),
-			*Object->GetPathName(), *Instance->GetPathName()));
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("RandomizeInstanceParameters", "Randomize Parameters"), [&]()
-	{
-		Instance->SetRandomValuesFromStream(FRandomStream(Seed));
-	});
-}
-
-
-UCustomizableObjectScriptingInstanceUpdateAsyncResult* UCustomizableObjectScriptingSubsystem::UpdateCustomizableObjectInstance(UCustomizableObjectInstance* Instance)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	// Errors are raised, as in every function, and also returned as a failed result, as CompileCustomizableObject does
-	auto MakeErrorResult = [](const FString& Error)
-	{
-		return UE::AsyncFunctionResult::MakeErrorResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(UE::AsyncFunctionResult::MakeFailureError(Error));
-	};
-
-	FString Error;
-	if (!ValidateInstance(Instance, /*bWritable*/ false, TEXT("Instance"), &Error) || !ResolveObject(Instance, &Error))
-	{
-		return MakeErrorResult(Error);
-	}
-
-	// Updates run as the Customizable Object system ticks, which it does not while Mutable is disabled. An update of an
-	// uncompiled object compiles it first: the system's automatic compilation
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::IsActive() ? UCustomizableObjectSystem::GetInstance() : nullptr;
-	if (!System)
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::OperationFailed, TEXT("Instance"), TEXT("Mutable is disabled (Mutable.Enabled): instances cannot be updated.")));
-	}
-
-	UCustomizableObjectScriptingInstanceUpdateAsyncResult* AsyncResult = NewObject<UCustomizableObjectScriptingInstanceUpdateAsyncResult>();
-
-	// Mutable calls back once the update ends, however it ends. The callback keeps the result alive until then.
-	FInstanceUpdateNativeDelegate Callback;
-	Callback.AddLambda([StrongResult = TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(AsyncResult),
-		WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance)](const FUpdateContext& Context)
-	{
-		CompleteInstanceUpdate(StrongResult, WeakInstance, Context.UpdateResult);
-	});
-
-	// As the instance editor updates: with parameter relevancy, which the result reports
-	Instance->SetBuildParameterRelevancy(true);
-	Instance->UpdateSkeletalMeshAsyncResult(Callback, /*bIgnoreCloseDist, unused*/ true, /*bForceHighPriority*/ true);
-
-	// Without an engine loop (e.g. the PythonScript commandlet) nothing ticks Mutable: update before returning, completing the
-	// result. Ticking also runs the automatic compilation of an uncompiled object, which the PythonScript commandlet allows
-	if (IsRunningCommandlet() && !AsyncResult->bIsComplete)
-	{
-		System->GetPrivate()->BlockTillAllRequestsFinished();
-		if (!AsyncResult->bIsComplete)
-		{
-			AsyncResult->SetValue(MakeInstanceResult(*Instance, GetGeneratedResult(*Instance)));
-		}
-	}
-
-	return AsyncResult;
-}
-
-
-bool UCustomizableObjectScriptingSubsystem::ApplyInstanceToSkeletalMeshComponent(UCustomizableObjectInstance* Instance, const FString& ComponentName, USkeletalMeshComponent* Component)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ false))
-	{
-		return false;
-	}
-
-	if (!Component)
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Component"), TEXT("No skeletal mesh component provided."));
-		return false;
-	}
-
-	// A component saved with a level or Blueprint, as an instance inside an asset: its folder must be visible and writable
-	if (IsSavedObject(Component))
-	{
-		if (!ValidateVisible(Component, TEXT("Component")))
-		{
-			return false;
-		}
-
-		if (!IsFolderWritable(Component->GetPackage()->GetName()))
-		{
-			RaiseError(ErrorCode::ReadOnly, TEXT("Component"), FString::Printf(TEXT("Component '%s' is read-only."), *Component->GetPathName()));
-			return false;
-		}
-	}
-
-	// The instance clears everything it manages for a component it has no data of: refuse a name it did not generate, as a
-	// typo or an instance not updated yet would otherwise clear the component
-	const FName Name(ComponentName);
-	if (!Instance->GetComponentNames().Contains(Name))
-	{
-		RaiseError(ErrorCode::NotFound, TEXT("ComponentName"), FString::Printf(TEXT("Instance '%s' generated no component '%s'. Update it with UpdateCustomizableObjectInstance first; its result lists the components."),
-			*Instance->GetPathName(), *ComponentName));
-		return false;
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("ApplyInstanceToSkeletalMeshComponent", "Apply Customizable Object Instance"));
-	Component->Modify();
-	return Instance->ApplyToSkeletalMeshComponent(Name, Component);
-}
-
-
-TOptional<FString> UCustomizableObjectScriptingSubsystem::ExportInstanceParameters(UCustomizableObjectInstance* Instance)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ false))
-	{
-		return {};
-	}
-
-	// As the instance editor's "Copy All Parameters" (FCustomizableInstanceDetails::OnCopyAllParameters), without the object:
-	// the text is the values, for any instance. A null member is not exported, so pasting the text in the instance editor
-	// keeps that instance's object. ToString's text, also the editor's, is what ImportInstanceParameters reads (with PPF_None).
-	FCustomizableObjectInstanceDescriptor Descriptor = Instance->GetPrivate()->GetDescriptor();
-	Descriptor.SetCustomizableObject(nullptr);
-	return Descriptor.ToString();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::ImportInstanceParameters(UCustomizableObjectInstance* Instance, const FString& Parameters)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	UCustomizableObject* Object = Instance->GetCustomizableObject();
-
-	// The instance's parameters are its Descriptor property: read into a copy of it, checked before anything is set
-	FStructProperty* DescriptorProperty = FindFProperty<FStructProperty>(UCustomizableObjectInstance::StaticClass(), TEXT("Descriptor"));
-	if (!DescriptorProperty || DescriptorProperty->Struct != FCustomizableObjectInstanceDescriptor::StaticStruct())
-	{
-		RaiseError(ErrorCode::OperationFailed, TEXT("Instance"), TEXT("The parameters of a Customizable Object instance cannot be set from text in this engine version."));
-		return;
-	}
-
-	// The text is all the values: what it leaves out is at its default, as is the state. Its members are cleared; the
-	// descriptor's other fields (e.g. bBuildParameterRelevancy) are the instance's, not values
-	FPropertyValues Values;
-	void* Descriptor = Values.Emplace_GetRef(DescriptorProperty, FDefaultConstructedPropertyElement(DescriptorProperty)).Value.GetObjAddress();
-	DescriptorProperty->CopyCompleteValue(Descriptor, DescriptorProperty->ContainerPtrToValuePtr<void>(Instance));
-	for (TFieldIterator<FProperty> It(FCustomizableObjectInstanceDescriptor::StaticStruct()); It; ++It)
-	{
-		It->ClearValue_InContainer(Descriptor);
-	}
-
-	// Only members of the descriptor, read without errors, and the whole text, as for SetNodeProperties. "()" is an instance
-	// at its defaults, as a new one exports
-	TArray<FString> MemberNames;
-	const bool bIsDescriptorText = GetStructTextMemberNames(Parameters, MemberNames)
-		&& Algo::AllOf(MemberNames, [](const FString& Name) { return FindFProperty<FProperty>(FCustomizableObjectInstanceDescriptor::StaticStruct(), *Name) != nullptr; });
-
-	FStringOutputDevice ImportErrors;
-	const TCHAR* End = bIsDescriptorText ? DescriptorProperty->ImportText_Direct(*Parameters, Descriptor, nullptr, PPF_None, &ImportErrors) : nullptr;
-	while (End && FChar::IsWhitespace(*End))
-	{
-		++End;
-	}
-
-	if (!End || *End != TCHAR('\0') || !ImportErrors.IsEmpty())
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Parameters"), TEXT("The text is not parameters of a Customizable Object instance, as ExportInstanceParameters returns them."));
-		return;
-	}
-
-	FCustomizableObjectInstanceDescriptor& ImportedDescriptor = *static_cast<FCustomizableObjectInstanceDescriptor*>(Descriptor);
-
-	// The instance keeps its object, also for text naming another one (the instance editor's "Copy All Parameters" names it)
-	ImportedDescriptor.SetCustomizableObject(Object);
-
-	// Drop the values of parameters a compiled object does not have, matching renamed ones, as the editor does when it loads
-	// the instance. Without a compiled object nothing is known to drop
-	ImportedDescriptor.ReloadParameters();
-
-	if (!ValidateStructReferences(Instance, FCustomizableObjectInstanceDescriptor::StaticStruct(), Descriptor, TEXT("Parameters")))
-	{
-		return;
-	}
-
-	// A struct that is not a primitive, which SetPrimitiveParameter's argument rules out; no object needed to check it. An
-	// empty value is the runtime's none, as an FCustomizableObjectEmptyPrimitive
-	for (const TPair<FString, FMutablePrimitiveParameterValues>& Primitive : ImportedDescriptor.PrimitiveParameterValues)
-	{
-		const TInstancedStruct<FCustomizableObjectPrimitive> Value = ImportedDescriptor.GetPrimitiveParameterSelectedOption(Primitive.Key);
-		if (Value.IsValid() && !Value.GetScriptStruct()->IsChildOf(FCustomizableObjectPrimitive::StaticStruct()))
-		{
-			RaiseError(ErrorCode::InvalidArgument, TEXT("Parameters"), FString::Printf(TEXT("Parameter '%s' takes a primitive, not a %s."), *Primitive.Key, *Value.GetScriptStruct()->GetStructCPPName()));
-			return;
-		}
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("ImportInstanceParameters", "Paste All Parameters"), [&]()
-	{
-		DescriptorProperty->CopyCompleteValue(DescriptorProperty->ContainerPtrToValuePtr<void>(Instance), Descriptor);
-	});
-}
-
-
-// Instance baking
-
-UCustomizableObjectScriptingInstanceBakeAsyncResult* UCustomizableObjectScriptingSubsystem::BakeCustomizableObjectInstance(UCustomizableObjectInstance* Instance,
-	const FString& OutputPath, const FString& BaseName, bool bExportAllResources, bool bGenerateConstantMaterialInstances)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	// Errors are raised, as in every function, and also returned as a failed result, as CompileCustomizableObject does
-	auto MakeErrorResult = [](const FString& Error)
-	{
-		return UE::AsyncFunctionResult::MakeErrorResult<UCustomizableObjectScriptingInstanceBakeAsyncResult>(UE::AsyncFunctionResult::MakeFailureError(Error));
-	};
-
-	FString Error;
-	if (!ValidateInstance(Instance, /*bWritable*/ false, TEXT("Instance"), &Error))
-	{
-		return MakeErrorResult(Error);
-	}
-
-	// The checks of UCustomizableObjectInstanceBaker::BakeInstance, which only logs
-	const UCustomizableObject* Object = ResolveObject(Instance, &Error);
-	if (!Object)
-	{
-		return MakeErrorResult(Error);
-	}
-
-	if (Object->GetPrivate()->IsCookedForEditor())
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("Instance"), FString::Printf(TEXT("Customizable Object '%s' is cooked: it cannot be compiled for the bake."), *Object->GetPathName())));
-	}
-
-	// As CompileCustomizableObject: a specific error rather than a failed compilation
-	if (!GraphTraversal::GetRootObject(Object))
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("Instance"), FString::Printf(TEXT("Customizable Object '%s' cannot be compiled for the bake: its chain of parents loops back to it. Make one of them a root object with SetParentObject."), *Object->GetPathName())));
-	}
-
-	FString Folder = ToInternalPath(OutputPath);
-	while (Folder.Len() > 1 && Folder.EndsWith(TEXT("/")))
-	{
-		Folder.LeftChopInline(1);
-	}
-
-	FText Reason;
-	if (!FPackageName::IsValidLongPackageName(Folder, /*bIncludeReadOnlyRoots*/ false, &Reason))
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("OutputPath"), FString::Printf(TEXT("Invalid folder '%s': %s"), *OutputPath, *Reason.ToString())));
-	}
-
-	if (!IsFolderVisible(Folder))
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::NotFound, TEXT("OutputPath"), FString::Printf(TEXT("No folder '%s'."), *Folder)));
-	}
-
-	if (!IsFolderWritable(Folder))
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::ReadOnly, TEXT("OutputPath"), FString::Printf(TEXT("Folder '%s' is read-only."), *Folder)));
-	}
-
-	const FString AssetBaseName = BaseName.IsEmpty() ? Instance->GetName() : BaseName;
-	const FString InvalidCharacters = FPaths::GetInvalidFileSystemChars();
-	for (const TCHAR Character : AssetBaseName)
-	{
-		int32 Unused;
-		if (InvalidCharacters.FindChar(Character, Unused))
-		{
-			return MakeErrorResult(RaiseError(ErrorCode::InvalidArgument, TEXT("BaseName"), FString::Printf(TEXT("'%s' has a character file names cannot have: '%c'."), *AssetBaseName, Character)));
-		}
-	}
-
-	// The baker compiles and updates as the editor ticks, and calls back on a later tick
-	if (IsRunningCommandlet())
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::OperationFailed, TEXT("Instance"), TEXT("Instances cannot be baked in a commandlet: nothing ticks the bake.")));
-	}
-
-	if (!UCustomizableObjectSystem::IsActive())
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::OperationFailed, TEXT("Instance"), TEXT("Mutable is disabled (Mutable.Enabled): instances cannot be baked.")));
-	}
-
-	if (BakeAsyncResult)
-	{
-		return MakeErrorResult(RaiseError(ErrorCode::OperationFailed, TEXT("Instance"), FString::Printf(TEXT("Instance '%s' is baking: only one instance bakes at a time. Wait until the result of its bake completes."),
-			*GetPathNameSafe(BakingInstance.Get()))));
-	}
-
-	FBakingConfiguration Configuration;
-	Configuration.OutputPath = Folder;
-	Configuration.OutputFilesBaseName = AssetBaseName;
-	Configuration.bExportAllResourcesOnBake = bExportAllResources;
-	Configuration.bGenerateConstantMaterialInstancesOnBake = bGenerateConstantMaterialInstances;
-	Configuration.bReplaceRestrictedCharacters = true; // Asset names are made from the base name, components and resources
-	Configuration.OnBakeOperationCompletedCallback.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(UCustomizableObjectScriptingSubsystem, OnBakeOperationCompleted));
-
-	UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = NewObject<UCustomizableObjectScriptingInstanceBakeAsyncResult>();
-	BakeAsyncResult = AsyncResult;
-	BakingInstance = Instance;
-
-	// Without the editor module, the callback runs at once, with a failure, completing the result
-	Instance->Bake(Configuration);
-	return AsyncResult;
-}
-
-
-void UCustomizableObjectScriptingSubsystem::OnBakeOperationCompleted(const FCustomizableObjectInstanceBakeOutput BakeOperationOutput)
-{
-	UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = BakeAsyncResult;
-	BakeAsyncResult = nullptr;
-	BakingInstance.Reset();
-	if (!AsyncResult)
-	{
-		return;
-	}
-
-	FCustomizableObjectScriptingInstanceBakeResult Result;
-	Result.bSucceeded = BakeOperationOutput.bWasBakeSuccessful;
-	for (const FBakedResourceData& Package : BakeOperationOutput.SavedPackages)
-	{
-		Result.SavedAssets.Add(Package.AssetPath);
-	}
-
-	AsyncResult->SetValue(MoveTemp(Result));
-}
-
-
-// Instance parameters
-
-void UCustomizableObjectScriptingSubsystem::SetBoolParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, bool Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetBoolParameter", "Set Bool Parameter"), [&]() { Instance->SetBoolParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<bool> UCustomizableObjectScriptingSubsystem::GetBoolParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<bool>(Instance->GetBoolParameterSelectedOption(ParameterName)) : TOptional<bool>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetEnumParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FString& Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetEnumParameter", "Set Enum Parameter"), [&]() { Instance->SetEnumParameterSelectedOption(ParameterName, Value); });
-}
-
-
-TOptional<FString> UCustomizableObjectScriptingSubsystem::GetEnumParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FString>(Instance->GetEnumParameterSelectedOption(ParameterName)) : TOptional<FString>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetFloatParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, float Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetFloatParameter", "Set Float Parameter"), [&]() { Instance->SetFloatParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<float> UCustomizableObjectScriptingSubsystem::GetFloatParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<float>(Instance->GetFloatParameterSelectedOption(ParameterName)) : TOptional<float>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetColorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, FLinearColor Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetColorParameter", "Set Color Parameter"), [&]() { Instance->SetColorParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<FLinearColor> UCustomizableObjectScriptingSubsystem::GetColorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FLinearColor>(Instance->GetColorParameterSelectedOption(ParameterName)) : TOptional<FLinearColor>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetTransformParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FTransform& Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetTransformParameter", "Set Transform Parameter"), [&]() { Instance->SetTransformParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<FTransform> UCustomizableObjectScriptingSubsystem::GetTransformParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FTransform>(Instance->GetTransformParameterSelectedOption(ParameterName)) : TOptional<FTransform>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetProjectorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FCustomizableObjectProjector& Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetProjectorParameter", "Set Projector Parameter"), [&]() { Instance->SetProjectorParameterSelectedOption(ParameterName, Value); });
-}
-
-
-TOptional<FCustomizableObjectProjector> UCustomizableObjectScriptingSubsystem::GetProjectorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<FCustomizableObjectProjector>(Instance->GetProjectorParameterSelectedOption(ParameterName)) : TOptional<FCustomizableObjectProjector>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetTextureParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, UTexture* Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true) && ValidateParameterValue(Instance, Value))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetTextureParameter", "Set Texture Parameter"), [&]() { Instance->SetTextureParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<UTexture*> UCustomizableObjectScriptingSubsystem::GetTextureParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<UTexture*>(Instance->GetTextureParameterSelectedOption(ParameterName)) : TOptional<UTexture*>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetSkeletalMeshParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, USkeletalMesh* Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true) && ValidateParameterValue(Instance, Value))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetSkeletalMeshParameter", "Set Skeletal Mesh Parameter"), [&]() { Instance->SetSkeletalMeshParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<USkeletalMesh*> UCustomizableObjectScriptingSubsystem::GetSkeletalMeshParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<USkeletalMesh*>(Instance->GetSkeletalMeshParameterSelectedOption(ParameterName)) : TOptional<USkeletalMesh*>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetMaterialParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, UMaterialInterface* Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true) && ValidateParameterValue(Instance, Value))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetMaterialParameter", "Set Material Parameter"), [&]() { Instance->SetMaterialParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<UMaterialInterface*> UCustomizableObjectScriptingSubsystem::GetMaterialParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<UMaterialInterface*>(Instance->GetMaterialParameterSelectedOption(ParameterName)) : TOptional<UMaterialInterface*>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetAnimClassParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, TSubclassOf<UAnimInstance> Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (ValidateInstance(Instance, /*bWritable*/ true) && ValidateParameterValue(Instance, Value.Get()))
-	{
-		ApplyInstanceChange(Instance, LOCTEXT("SetAnimClassParameter", "Set Anim Class Parameter"), [&]() { Instance->SetAnimClassParameterSelectedOption(ParameterName, Value); });
-	}
-}
-
-
-TOptional<TSubclassOf<UAnimInstance>> UCustomizableObjectScriptingSubsystem::GetAnimClassParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false) ? TOptional<TSubclassOf<UAnimInstance>>(Instance->GetAnimClassParameterSelectedOption(ParameterName)) : TOptional<TSubclassOf<UAnimInstance>>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetInstancedStructParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FInstancedStruct& Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	if (!Value.IsValid())
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Value"), FString::Printf(TEXT("No struct provided for parameter '%s'."), *ParameterName));
-		return;
-	}
-
-	if (!ValidateStructReferences(Instance, Value.GetScriptStruct(), Value.GetMemory(), TEXT("Value")))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetInstancedStructParameter", "Set Instanced Struct Parameter"), [&]() { Instance->SetExternalTypeParameterSelectedOption(ParameterName, Value); });
-}
-
-
-TOptional<FInstancedStruct> UCustomizableObjectScriptingSubsystem::GetInstancedStructParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false)
-		? TOptional<FInstancedStruct>(Instance->GetExternalTypeParameterSelectedOption(ParameterName)) : TOptional<FInstancedStruct>();
-}
-
-
-void UCustomizableObjectScriptingSubsystem::SetPrimitiveParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const TInstancedStruct<FCustomizableObjectPrimitive>& Value)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	if (!ValidateInstance(Instance, /*bWritable*/ true))
-	{
-		return;
-	}
-
-	if (!Value.IsValid())
-	{
-		RaiseError(ErrorCode::InvalidArgument, TEXT("Value"), FString::Printf(TEXT("No primitive provided for parameter '%s'. For none, give an FCustomizableObjectEmptyPrimitive."), *ParameterName));
-		return;
-	}
-
-	if (!ValidateStructReferences(Instance, Value.GetScriptStruct(), Value.GetMemory(), TEXT("Value")))
-	{
-		return;
-	}
-
-	ApplyInstanceChange(Instance, LOCTEXT("SetPrimitiveParameter", "Set Primitive Parameter"), [&]() { Instance->SetPrimitiveParameterSelectedOption(ParameterName, Value); });
-}
-
-
-TOptional<TInstancedStruct<FCustomizableObjectPrimitive>> UCustomizableObjectScriptingSubsystem::GetPrimitiveParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName)
-{
-	using namespace UE::CustomizableObjectScripting::Private;
-
-	return ValidateInstance(Instance, /*bWritable*/ false)
-		? TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>(Instance->GetPrimitiveParameterSelectedOption(ParameterName))
-		: TOptional<TInstancedStruct<FCustomizableObjectPrimitive>>();
 }
 
 #undef LOCTEXT_NAMESPACE

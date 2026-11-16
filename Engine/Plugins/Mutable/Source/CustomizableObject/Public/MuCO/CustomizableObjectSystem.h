@@ -162,6 +162,12 @@ public:
 	// If true, uncompiled Customizable Objects will be compiled whenever an instance update is required
 	UE_API bool IsAutoCompileEnabled() const;
 
+	/** Return true if inside commandlets uncompiled Customizable Objects will be compiled whenever an instance update is required. */
+	UE_API bool IsAutoCompileCommandletEnabled() const;
+
+	/** Set if inside commandlets uncompiled Customizable Objects will be compiled whenever an instance update is required. */
+	UE_API void SetAutoCompileCommandletEnabled(bool bValue);
+	
 	// If true, uncompiled Customizable Objects will be compiled synchronously
 	UE_API bool IsAutoCompilationSync() const;
 #endif

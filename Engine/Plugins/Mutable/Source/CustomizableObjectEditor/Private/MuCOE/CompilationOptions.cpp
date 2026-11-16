@@ -11,16 +11,8 @@
 
 FCompilationOptions GetCompilationOptions(const UCustomizableObject& Object)
 {
-	// A chain of parents that loops (e.g. made with the base Object node's parent picker, which only refuses the object itself)
-	// has no root. Compiling it fails, reporting the cycle (FCustomizableObjectCompiler).
-	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(&Object);
-	if (!RootObject)
-	{
-		return {};
-	}
-
-	const UCustomizableObjectPrivate* RootObjectPrivate = RootObject->GetPrivate();
-
+	const UCustomizableObjectPrivate* RootObjectPrivate = GraphTraversal::GetRootObject(&Object)->GetPrivate();
+	
 	FCompilationOptions Options;
 	Options.TextureCompression = RootObjectPrivate->TextureCompression;
 	Options.OptimizationLevel = RootObjectPrivate->OptimizationLevel;

@@ -733,8 +733,9 @@ bool UCustomizableObject::ConditionalAutoCompile()
 		return false;
 	}
 
-	// Only in the commandlets that support it, never in the cook
-	if (!UCustomizableObjectSystemPrivate::IsAutoCompileSupported())
+	// By default, don't compile in a commandlet.
+	// Notice that the cook is also a commandlet. Do not add a warning/error, otherwise we could end up invalidating the cook for no reason.
+	if (IsRunningCookCommandlet() || (IsRunningCommandlet() && !System->IsAutoCompileCommandletEnabled()))
 	{
 		return false;
 	}

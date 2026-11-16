@@ -527,12 +527,8 @@ public:
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 	FLogBenchmarkUtil LogBenchmarkUtil;
-
-	/**
-	 * Whether this process can compile uncompiled Customizable Objects automatically, whenever an instance update needs them:
-	 * outside commandlets, and in the commandlets that run editor scripts (PythonScript). Never in the cook.
-	 */
-	static bool IsAutoCompileSupported();
+	
+	bool bAutoCompileCommandletEnabled = false;
 
 	// mutable.GenerateInstancesWithinRange = true
 	void UpdateViewLocations();
