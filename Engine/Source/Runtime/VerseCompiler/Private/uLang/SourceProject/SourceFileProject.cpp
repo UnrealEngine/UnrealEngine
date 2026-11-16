@@ -214,7 +214,8 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
         && FromJSON(JSON, "enableAssetRedirectorReflection", &Value->_bEnableAssetRedirectorReflection, false)
         && FromJSON(JSON, "defaultAssetAccessSpecifier", &Value->_DefaultAssetAccessSpecifier, false)
         && FromJSON(JSON, "additionalScopedAccessPaths", &Value->_AdditionalScopedAccessPaths, false)
-        && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false);
+        && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false)
+        && FromJSON(JSON, "rootModuleScopes", &Value->_RootModuleScopes, false);
 }
 
 CSourceFilePackage::CSourceFilePackage(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)

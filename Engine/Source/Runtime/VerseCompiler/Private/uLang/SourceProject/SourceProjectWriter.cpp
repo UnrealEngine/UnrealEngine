@@ -118,7 +118,8 @@ bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryP
         && ToJSON(Value._bEnableAssetRedirectorReflection, "enableAssetRedirectorReflection", JSON, Allocator)
         && ToJSON(Value._DefaultAssetAccessSpecifier, "defaultAssetAccessSpecifier", JSON, Allocator)
         && ToJSON(Value._AdditionalScopedAccessPaths, "additionalScopedAccessPaths", JSON, Allocator)
-        && ToJSON(Value._bEnableVNI, "enableVNI", JSON, Allocator);
+        && ToJSON(Value._bEnableVNI, "enableVNI", JSON, Allocator)
+        && (Value._RootModuleScopes.IsEmpty() || ToJSON(Value._RootModuleScopes, "rootModuleScopes", JSON, Allocator));
 }
 
 bool ToJSON(const CSourcePackage& Value, JSONDocument* JSON)

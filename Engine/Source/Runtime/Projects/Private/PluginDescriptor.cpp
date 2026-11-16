@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PluginDescriptor.h"
+#include "Algo/Transform.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Serialization/JsonReader.h"
@@ -336,6 +337,32 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 		}
 	}
 
+	// Read the Verse root module scopes.
+	Json::FValue::ConstMemberIterator VerseRootModuleScopesValue = Object.FindMember(TEXT("VerseRootModuleScopes"));
+	if (VerseRootModuleScopesValue != Object.MemberEnd())
+	{
+		if (VerseRootModuleScopesValue->value.IsArray())
+		{
+			TArray<FString> VerseRootModuleScopes;
+			for (const Json::FValue& VerseRootModuleScopeValue : VerseRootModuleScopesValue->value.GetArray())
+			{
+				if (VerseRootModuleScopeValue.IsString())
+				{
+					VerseRootModuleScopes.Add(VerseRootModuleScopeValue.GetString());
+				}
+				else
+				{
+					return FText::Format(LOCTEXT("PluginWithInvalidVerseRootModuleScopesEntry", "Plugin entry 'VerseRootModuleScopes' contains an entry of unrecognized type '{0}'"), FText::FromString(Json::GetValueTypeName(VerseRootModuleScopeValue)));
+				}
+			}
+			Result.VerseRootModuleScopes = MoveTemp(VerseRootModuleScopes);
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("PluginWithInvalidVerseRootModuleScopes", "Plugin entry 'VerseRootModuleScopes' specified an unrecognized type '{0}'"), FText::FromString(Json::GetValueTypeName(VerseRootModuleScopesValue->value)));
+		}
+	}
+
 	// Read the Verse version.
 	Json::FValue::ConstMemberIterator VerseVersionValue = Object.FindMember(TEXT("VerseVersion"));
 	if (VerseVersionValue != Object.MemberEnd())
@@ -544,6 +571,21 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("VerseScope"));
+	}
+
+	if (VerseRootModuleScopes.Num() > 0)
+	{
+		TArray<TSharedPtr<FJsonValue>> VerseRootModuleScopeValues;
+		VerseRootModuleScopeValues.Reserve(VerseRootModuleScopes.Num());
+		Algo::Transform(VerseRootModuleScopes, VerseRootModuleScopeValues, [](const FString& VerseRootModuleScope)
+		{
+			return MakeShared<FJsonValueString>(VerseRootModuleScope);
+		});
+		JsonObject.SetArrayField(TEXT("VerseRootModuleScopes"), VerseRootModuleScopeValues);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("VerseRootModuleScopes"));
 	}
 
 	if (bEnableVerseAssetReflection)

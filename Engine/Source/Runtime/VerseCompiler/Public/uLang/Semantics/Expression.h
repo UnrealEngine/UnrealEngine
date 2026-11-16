@@ -3678,6 +3678,8 @@ public:
 
     bool _bEnableVNI; // If true, non-import native types required VNI generated code.  Otherwise UHT generated code is expected.
 
+    TArray<CUTF8String> _RootModuleScopes; // If non-empty, defines the Verse paths that the root module is scoped to.
+
     CAstCompilationUnit* _CompilationUnit = nullptr; // Reverse pointer to our owner
 
     CAstPackage(const CUTF8String& Name,
@@ -3693,7 +3695,8 @@ public:
                 const bool bEnableAssetRedirectorReflection,
                 const EAssetAccessSpecifier DefaultAssetAccessSpecifier,
                 TArray<CUTF8String> AdditionalScopedAccessPaths,
-                const bool bEnableVNI)
+                const bool bEnableVNI,
+                TArray<CUTF8String> RootModuleScopes)
         : _Name(Name)
         , _VersePath(VersePath)
         , _VerseScope(VerseScope)
@@ -3708,6 +3711,7 @@ public:
         , _DefaultAssetAccessSpecifier(DefaultAssetAccessSpecifier)
         , _AdditionalScopedAccessPaths(Move(AdditionalScopedAccessPaths))
         , _bEnableVNI(bEnableVNI)
+        , _RootModuleScopes(Move(RootModuleScopes))
     {}
 
     // CAstNode interface.

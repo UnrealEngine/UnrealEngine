@@ -937,6 +937,7 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
         TOptional<EPackageRole> MaybeRole;
         TOptional<EVerseScope> MaybeVerseScope;
         TOptional<TArray<uLang::CUTF8String>> MaybeDependencies;
+        TOptional<TArray<uLang::CUTF8String>> MaybeRootModuleScopes;
         TOptional<uint32_t> MaybeVerseVersion;
         TOptional<uint32_t> MaybeUploadedAtFNVersion;
         TOptional<bool> MaybeAllowExperimental;
@@ -986,6 +987,41 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
                 {
                     BuildContext._Diagnostics->AppendGlitch(
                         SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' dependencies field."),
+                        SGlitchLocus(ArgValueNode));
+                    return;
+                }
+            }
+            else if (ArgNameIdentifier->GetSourceText() == "RootModuleScopes")
+            {
+                // Handle ?RootModuleScopes:=(/Path/One, /Path/Two, ..., "/Path/N")
+                if (ArgValueNode->IsA<Parens>())
+                {
+                    TArray<uLang::CUTF8String> RootModuleScopes;
+                    for (const TNodeRef<Node>& RootModuleScopeNode : ArgValueNode->As<Parens>().GetChildren())
+                    {
+                        if (RootModuleScopeNode->IsA<PathLiteral>())
+                        {
+                            RootModuleScopes.Add(RootModuleScopeNode->As<PathLiteral>().GetSourceText());
+                        }
+                        else if (RootModuleScopeNode->IsA<StringLiteral>())
+                        {
+                            RootModuleScopes.Add(RootModuleScopeNode->As<StringLiteral>().GetSourceText());
+                        }
+                        else
+                        {
+                            // Ignoring a malformed path could silently widen access, so reject the whole package.
+                            BuildContext._Diagnostics->AppendGlitch(
+                                SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' root module scope path."),
+                                SGlitchLocus(RootModuleScopeNode));
+                            return;
+                        }
+                    }
+                    MaybeRootModuleScopes = Move(RootModuleScopes);
+                }
+                if (!MaybeRootModuleScopes.IsSet())
+                {
+                    BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::ErrSemantic_Internal, "Malformed 'vpackage' RootModuleScopes field."),
                         SGlitchLocus(ArgValueNode));
                     return;
                 }
@@ -1207,7 +1243,7 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
                         CUTF8String(
                             "Unknown 'vpackage' named argument '%s'. Known named arguments: "
                             "AdditionalScopedAccessPaths, AllowExperimental, AllowNative, DefaultAssetAccessSpecifier, "
-                            "Dependencies, EnableAssetRedirectorReflection, PackageType, Role, Scope, "
+                            "Dependencies, EnableAssetRedirectorReflection, PackageType, Role, RootModuleScopes, Scope, "
                             "UploadedAtFNVersion, and VerseVersion.",
                             ArgNameIdentifier->GetSourceText().AsCString())),
                     SGlitchLocus(ArgNameIdentifier));
@@ -1252,6 +1288,11 @@ ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNo
         if (MaybeDependencies)
         {
             NewPackage->_DependencyPackages = *MaybeDependencies;
+        }
+
+        if (MaybeRootModuleScopes)
+        {
+            NewPackage->_RootModuleScopes = *MaybeRootModuleScopes;
         }
 
         if (MaybeUploadedAtFNVersion)
@@ -3180,6 +3221,10 @@ AUTORTFM_DISABLE FVersePackageContainer MakeVersePackageContainer(const Verse::V
     {
         PackageContainer.Settings.AdditionalScopedAccessPaths.Add(
             FULangConversionUtils::ULangStrToFString(ScopedAccessPath));
+    }
+    for (const CUTF8String& RootModuleScope : Package._RootModuleScopes)
+    {
+        PackageContainer.Settings.VerseRootModuleScopes.Add(FULangConversionUtils::ULangStrToFString(RootModuleScope));
     }
     CUTF8StringBuilder CodeBuilder;
     for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& PackageChild : Package.GetChildren())

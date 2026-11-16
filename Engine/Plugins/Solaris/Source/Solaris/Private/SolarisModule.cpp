@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SolarisModule.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AutoRTFM.h"
@@ -365,6 +366,7 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 	OutPackageSettings->_AdditionalScopedAccessPaths = SourcePackageSettings->_AdditionalScopedAccessPaths;
 	OutPackageSettings->_bDefsInClassesInAssetManifests = SourcePackageSettings->_bDefsInClassesInAssetManifests;
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->_bEnableVNI;
+	OutPackageSettings->_RootModuleScopes = SourcePackageSettings->_VerseRootModuleScopes;
 }
 
 static void SetPackageDescFromSourcePackageDesc(uLang::SPackageDesc* OutPackageDesc, const FVersePackageDesc* SourcePackageDesc)
@@ -412,6 +414,10 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 		OutPackageSettings->_AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
 	}
 	OutPackageSettings->_bEnableVNI = SourcePackageSettings->bEnableVNI;
+	for (const FString& VerseRootModuleScope : SourcePackageSettings->VerseRootModuleScopes)
+	{
+		OutPackageSettings->_RootModuleScopes.Add(FULangConversionUtils::FStringToULangStr(VerseRootModuleScope));
+	}
 }
 
 static void SetPackageDescFromSourcePackageDescForUpload(uLang::SPackageDesc* OutPackageDesc, const FVersePackageContainer* SourcePackageDesc)
@@ -459,6 +465,10 @@ static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContaine
 		OutPackageSettings.AdditionalScopedAccessPaths.Add(FULangConversionUtils::ULangStrToFString(ScopedAccessPath));
 	}
 	OutPackageSettings.bEnableVNI = SourcePackageSettings._bEnableVNI;
+	for (const Verse::CUTF8String& VerseRootModuleScope : SourcePackageSettings._VerseRootModuleScopes)
+	{
+		OutPackageSettings.VerseRootModuleScopes.Add(FULangConversionUtils::ULangStrToFString(VerseRootModuleScope));
+	}
 }
 
 static void SetPackageDescForUploadFromPackageDesc(FVersePackageContainer& OutPackageDesc, const FVersePackageDesc& SourcePackageDesc)
@@ -1045,6 +1055,10 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 		Settings._AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
 	}
 	Settings._bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse;
+	for (const FString& VerseRootModuleScope : Descriptor.VerseRootModuleScopes)
+	{
+		Settings._RootModuleScopes.Add(FULangConversionUtils::FStringToULangStr(VerseRootModuleScope));
+	}
 
 	const uLang::CUTF8String PackageName = FULangConversionUtils::FStringToULangStr(MountPointName);
 	const bool bRequiresInternalAPI = Verse::FPackageName::PackageRequiresInternalAPI(PackageName.AsCString(), static_cast<EVersePackageScope>(Descriptor.VerseScope));
@@ -1737,7 +1751,14 @@ static void UpdateCachedPackageVersePath(FVersePackageDesc& Package, const TMap<
 	uint32 UploadedAtFNVersion = ReadBuildVersion(Package);
 	Package._Settings._VerseVersion = VerseVersion;
 	Package._Settings._UploadedAtFNVersion = UploadedAtFNVersion;
-	Package._Settings._VersePath = FULangConversionUtils::FStringToULangStr(VersePath);
+	const uLang::CUTF8String PublishedVersePath = FULangConversionUtils::FStringToULangStr(VersePath);
+	if (PublishedVersePath != Package._Settings._VersePath && Package._Settings._VerseRootModuleScopes.Num() > 0)
+	{
+		UE_LOGF(LogSolaris, Display, "Clearing the Verse root module scopes of compatibility package %ls: its published Verse path %ls differs from the current Verse path %ls.",
+			*FULangConversionUtils::ULangStrToFString(Package._Name), *VersePath, *FULangConversionUtils::ULangStrToFString(Package._Settings._VersePath));
+		Package._Settings._VerseRootModuleScopes.Empty();
+	}
+	Package._Settings._VersePath = PublishedVersePath;
 	Package._Settings._DependencyPackages = ::MoveTemp(DependencyPackages);
 }
 
@@ -2336,6 +2357,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		uLang::TArray<uLang::CUTF8String> AdditionalScopedAccessPaths;
 		bool bDefsInClassesInAssetManifests = true;
 		bool bHasCookedVerseContent = false;
+		uLang::TArray<uLang::CUTF8String> VerseRootModuleScopes;
 	};
 	TMap<FString, FMountPointRecord> MountPointRecords;
 	MountPointRecords.Reserve(VerseMountedPlugins.Num() + 1);
@@ -2607,6 +2629,13 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 			AdditionalScopedAccessPaths.Add(FULangConversionUtils::FStringToULangStr(ScopedAccessPath));
 		}
 
+		uLang::TArray<uLang::CUTF8String> VerseRootModuleScopes;
+		VerseRootModuleScopes.Reserve(Descriptor.VerseRootModuleScopes.Num());
+		Algo::Transform(Descriptor.VerseRootModuleScopes, VerseRootModuleScopes, [](const FString& VerseRootModuleScope)
+		{
+			return FULangConversionUtils::FStringToULangStr(VerseRootModuleScope);
+		});
+
 		// Add mount point to list
 		MountPointRecords.Add(
 			PluginName,
@@ -2634,7 +2663,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				.DefaultAssetAccessSpecifier = Descriptor.DefaultVerseAssetAccessSpecifier,
 				.AdditionalScopedAccessPaths = MoveTemp(AdditionalScopedAccessPaths),
 				.bDefsInClassesInAssetManifests = Descriptor.bCanContainVerse,
-				.bHasCookedVerseContent = MountedPlugin.bHasCookedVerseContent
+				.bHasCookedVerseContent = MountedPlugin.bHasCookedVerseContent,
+				.VerseRootModuleScopes = MoveTemp(VerseRootModuleScopes)
 			});
 
 		// Add to list of public API mount points if it is
@@ -2829,7 +2859,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 				._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 				._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
-				._bDefsInClassesInAssetManifests = MountPointRecord.Value.bDefsInClassesInAssetManifests
+				._bDefsInClassesInAssetManifests = MountPointRecord.Value.bDefsInClassesInAssetManifests,
+				._VerseRootModuleScopes = MountPointRecord.Value.VerseRootModuleScopes
 			},
 			._PackageType = EVersePackageType::Content,
 			._bEnableVerseAssetReflection = MountPointRecord.Value.bEnableVerseAssetReflection
@@ -2866,7 +2897,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
-					._bDefsInClassesInAssetManifests = true
+					._bDefsInClassesInAssetManifests = true,
+					._VerseRootModuleScopes = MountPointRecord.Value.VerseRootModuleScopes
 				},
 				._PackageType = EVersePackageType::PublishedContent,
 				._bEnableVerseAssetReflection = false
@@ -2900,7 +2932,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
-					._bDefsInClassesInAssetManifests = true
+					._bDefsInClassesInAssetManifests = true,
+					._VerseRootModuleScopes = MountPointRecord.Value.VerseRootModuleScopes
 				},
 				._PackageType = EVersePackageType::PublishedContent,
 				._bEnableVerseAssetReflection = false

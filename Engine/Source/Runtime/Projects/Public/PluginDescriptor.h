@@ -105,6 +105,9 @@ struct FPluginDescriptor
 	/** Origin/visibility of Verse code in this plugin's Content/Verse folder */
 	EVerseScope::Type VerseScope = EVerseScope::PublicUser;
 
+	/** If non-empty, Verse paths that the root module of this plugin's Verse package is scoped to. */
+	TArray<FString> VerseRootModuleScopes;
+
 	/** Whether to generate Verse source code definitions from assets contained in this plugin */
 	bool bEnableVerseAssetReflection = false;
 

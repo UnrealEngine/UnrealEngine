@@ -307,6 +307,8 @@ enum class EDiagnosticSeverity : uint8_t
     v(3701, Error,   ErrSemantic_ReturnAtScriptTopLevel,            "`return` is not allowed at the top level of a script. Use `Exit()` to end the script.") \
     v(3702, Error,   ErrSemantic_AvailableAbstractFunctionLaterThanInheritancePath, "") \
     v(3703, Error,   ErrSemantic_AvailableOverrideEarlierThanOverridden, "") \
+    v(3704, Error,   ErrSemantic_InvalidRootModuleScope,              "A package root module scope path must name a module.") \
+    v(3705, Error,   ErrSemantic_RootModuleScopeMismatch,             "Packages sharing a root module must not specify different root module scopes.") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
