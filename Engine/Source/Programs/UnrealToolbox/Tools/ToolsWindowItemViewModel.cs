@@ -314,6 +314,10 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		bool _isBusy;
 
+		// Skin changes replace UI rows, so close progress belongs to the item.
+		[ObservableProperty]
+		bool _isClosing;
+
 		[ObservableProperty]
 		bool _showSource;
 
