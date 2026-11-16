@@ -3,6 +3,7 @@
 #include "SourceFilterSetup.h"
 
 #include "Algo/Accumulate.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Misc/CoreDelegates.h"
 
 
@@ -23,6 +24,7 @@ FSourceFilterSetup& FSourceFilterSetup::GetFilterSetup()
 
 void FSourceFilterSetup::OnSourceFiltersUpdated()
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// Reset all resident filtering data
 	Reset();
 	

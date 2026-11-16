@@ -7,6 +7,7 @@
 #include "TraceSourceFilteringSettings.h"
 #include "SourceFilterTrace.h"
 #include "TraceWorldFiltering.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Misc/CommandLine.h"
 
 #include "TraceSourceFilteringProjectSettings.h"
@@ -106,6 +107,7 @@ static UWorld* ConvertArgumentToWorld(FString Argument)
 
 void FTraceSourceFiltering::ProcessRemoteCommand(const FString& Command, const TArray<FString>& Arguments)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	if (FFilterCommand* FilterCommand = CommandMap.Find(Command))
 	{
 		ensure(FilterCommand->NumExpectedArguments == Arguments.Num());

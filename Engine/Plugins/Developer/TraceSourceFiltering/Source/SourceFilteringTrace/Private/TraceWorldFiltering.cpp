@@ -4,6 +4,7 @@
 #include "SourceFilterTrace.h"
 #include "TraceFilters.h"
 
+#include "HAL/LowLevelMemTracker.h"
 #include "ObjectTrace.h"
 #include "SourceFilterManager.h"
 
@@ -46,6 +47,7 @@ void FTraceWorldFiltering::Initialize()
 void FTraceWorldFiltering::Destroy()
 {
 	FWorldDelegates::OnPreWorldInitialization.Remove(WorldInitHandle);
+	FWorldDelegates::OnPostWorldInitialization.Remove(WorldPostInitHandle);
 	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
 	FWorldDelegates::OnWorldBeginTearDown.Remove(WorldBeginTearDownHandle);
 	FWorldDelegates::OnPreWorldFinishDestroy.Remove(PreWorldFinishDestroyHandle);
@@ -85,6 +87,7 @@ bool FTraceWorldFiltering::IsWorldNetModeTraceable(ENetMode InNetMode)
 
 void FTraceWorldFiltering::SetStateByWorldType(EWorldType::Type WorldType, bool bState)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// Update tracked flag 
 	{
 		FScopeLock Lock(&WorldFilterStatesCritical);
@@ -103,6 +106,7 @@ void FTraceWorldFiltering::SetStateByWorldType(EWorldType::Type WorldType, bool 
 
 void FTraceWorldFiltering::SetStateByWorldNetMode(ENetMode NetMode, bool bState)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// Update tracked flag 
 	{
 		FScopeLock Lock(&WorldFilterStatesCritical);
@@ -121,6 +125,7 @@ void FTraceWorldFiltering::SetStateByWorldNetMode(ENetMode NetMode, bool bState)
 
 void FTraceWorldFiltering::SetWorldState(const UWorld* InWorld, bool bState)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// Mark specific UWorld as traceable
 	SET_OBJECT_TRACEABLE(InWorld, bState);
 
@@ -181,6 +186,8 @@ FTraceWorldFiltering::FTraceWorldFilterStateChanged& FTraceWorldFiltering::OnFil
 
 void FTraceWorldFiltering::OnWorldInit(UWorld* InWorld, const UWorld::InitializationValues IVS)
 {
+	// World initialization runs without a memory tag, so this scope tags the per-world filtering data.
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	if (InWorld && !Worlds.Contains(InWorld))
 	{
 		FScopeLock Lock(&FTraceWorldFiltering::WorldFilterStatesCritical);
@@ -207,6 +214,7 @@ void FTraceWorldFiltering::OnWorldInit(UWorld* InWorld, const UWorld::Initializa
 
 void FTraceWorldFiltering::OnWorldPostInit(UWorld* World, const UWorld::InitializationValues IVS)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	UpdateWorldFiltering();
 
 	// Handle all loaded AActors within this world, to handle duplicated UWorlds (PIE)

@@ -6,6 +6,7 @@
 #if SOURCE_FILTER_TRACE_ENABLED
 
 #include "DataSourceFilterSet.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Trace/Trace.inl"
 
 #include "ObjectTrace.h"
@@ -69,6 +70,7 @@ TMap<uint64, FObjectKey> FSourceFilterTrace::IDsToWorldInstance;
 
 void FSourceFilterTrace::OutputClass(const TSubclassOf<UDataSourceFilter> InClass)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	if (InClass == nullptr)
 	{
 		return;
@@ -103,6 +105,7 @@ void FSourceFilterTrace::OutputClass(const TSubclassOf<UDataSourceFilter> InClas
 
 void FSourceFilterTrace::OutputInstance(const UDataSourceFilter* InFilter)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	if (!FilterInstances.Contains(InFilter))
 	{
 		TRACE_FILTER_CLASS(InFilter->GetClass());
@@ -128,6 +131,7 @@ void FSourceFilterTrace::OutputInstance(const UDataSourceFilter* InFilter)
 
 void FSourceFilterTrace::OutputSet(const UDataSourceFilterSet* InFilterSet)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	if (InFilterSet)
 	{
 		const uint64 SetId = TRACE_FILTER_IDENTIFIER(InFilterSet);
@@ -158,6 +162,7 @@ void FSourceFilterTrace::OutputFilterSettingsValue(const FString& InPropertyName
 
 void FSourceFilterTrace::OutputWorld(const UWorld* InWorld)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	const uint64 InstanceId = TRACE_FILTER_IDENTIFIER(InWorld);
 	
 	if (!IDsToWorldInstance.Contains(InstanceId))

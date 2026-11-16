@@ -8,6 +8,7 @@
 #include "Misc/CoreDelegates.h"
 #include "ObjectTrace.h"
 #include "HAL/LowLevelMemStats.h"
+#include "HAL/LowLevelMemTracker.h"
 
 #include "Stats/StatsTrace.h"
 #include "TraceSourceFiltering.h"
@@ -37,6 +38,7 @@ FSourceFilterManager::FSourceFilterManager(UWorld* InWorld) : World(InWorld), bA
 {
 	auto ActorSpawnLambda = FOnActorSpawned::FDelegate::CreateLambda([this](AActor* InActor)
 	{ 
+		LLM_SCOPE_BYNAME("Debug/Profiling");
 		// Apply filters if the world is marked as trace-able itself
 		if (CAN_TRACE_OBJECT(World))
 		{	
@@ -374,6 +376,7 @@ void FSourceFilterManager::ApplySpawnFiltersToActor(const AActor* Actor)
 
 void FSourceFilterManager::OnFilterSetupChanged()
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// Wait until pending async tasks have finished
 	WaitForAsyncTasks();	
 	
@@ -427,6 +430,7 @@ void FSourceFilterManager::OnFilterSetupChanged()
 
 void FSourceFilterManager::OnSourceFilteringSettingsChanged()
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	// (Un)register tick functions according to user filtering settings
 	const bool bShouldRegister = !bAreTickFunctionsRegistered && Settings->bDrawFilteringStates;
 	const bool bShouldUnregister = bAreTickFunctionsRegistered && !Settings->bDrawFilteringStates && !FilterSetup.RequiresApplyingFilters();
@@ -641,6 +645,7 @@ void FSourceFilterManager::DrawFilterResults(const AActor* Actor)
 
 void FSourceFilterManager::SetupAsyncTasks(ENamedThreads::Type CurrentThread)
 {
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	static FGraphEventRef LastApplyAsyncTaskEvent;
 
 	// if the static var left alive it can be destroyed after its allocator

@@ -3,11 +3,13 @@
 #include "SourceFilteringTraceModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Engine/Blueprint.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
 #include "UObject/UObjectIterator.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 
 #include "DataSourceFilterSet.h"
 #include "SourceFilterTrace.h"
@@ -21,6 +23,7 @@
 void FSourceFilteringTraceModule::TraceFilterClasses()
 {
 	SCOPED_BOOT_TIMING("Trace_SourceFilterClasses");
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
@@ -69,6 +72,7 @@ void FSourceFilteringTraceModule::HandleNewFilterBlueprintCreated(UBlueprint* In
 void FSourceFilteringTraceModule::StartupModule()
 {
 #if SOURCE_FILTER_TRACE_ENABLED
+	LLM_SCOPE_BYNAME("Debug/Profiling");
 	FTraceWorldFiltering::Initialize();
 	FTraceSourceFiltering::Initialize();
 
@@ -90,6 +94,11 @@ void FSourceFilteringTraceModule::ShutdownModule()
 #if SOURCE_FILTER_TRACE_ENABLED
 
 #if WITH_EDITOR
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnFilesLoaded().RemoveAll(this);
+	}
+
 	FKismetEditorUtilities::UnregisterAutoBlueprintNodeCreation(this);
 #endif // WITH_EDITOR
 	FTraceWorldFiltering::Destroy();
