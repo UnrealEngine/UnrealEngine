@@ -1321,6 +1321,16 @@ bool LoadBasePassPipeline(
 		return bShadersValid;
 	};
 
+	// A material that is being destroyed marks its render proxy on the render thread before the owning UMaterialInterface is freed. 
+	// Do not build a pipeline from such a proxy: the pipeline would hold a dangling material pointer for as long as the primitive stays in the scene. 
+	// Report the primitive and fall back to the default material.
+	if (MaterialProxy->IsMarkedForGarbageCollection())
+	{
+		ensureMsgf(false, TEXT("Nanite shading pipeline requested for material '%s' which is pending destruction (primitive owner '%s', resource '%s'). Falling back to the default material."),
+			*MaterialProxy->GetMaterialName(), *SceneProxy->GetOwnerName().ToString(), *SceneProxy->GetResourceName().ToString());
+		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
+	}
+
 	bool bLoaded = LoadShadingMaterial(MaterialProxy);
 	if (!bLoaded)
 	{
@@ -1332,6 +1342,12 @@ bool LoadBasePassPipeline(
 	{
 		ShadingPipeline.MaterialProxy		= MaterialProxy;
 		ShadingPipeline.Material			= MaterialProxy->GetMaterialNoFallback(FeatureLevel);
+		ShadingPipeline.MaterialRelevance	= FMaterialRelevance();
+		if (const UMaterialInterface* MaterialInterface = MaterialProxy->GetMaterialInterface())
+		{
+			// Capture relevance now, while the material is alive.
+			ShadingPipeline.MaterialRelevance = MaterialInterface->GetRelevance_Concurrent(Scene.GetShaderPlatform());
+		}
 		ShadingPipeline.BoundTargetMask		= BasePassShader->GetBoundTargetMask();
 		ShadingPipeline.ComputeShader		= BasePassShader.GetComputeShader();
 		ShadingPipeline.bIsTwoSided			= !!Section.MaterialRelevance.bTwoSided;
@@ -3402,7 +3418,6 @@ const TConstArrayView<const FNaniteShadingPipelines::FShadingId> FNaniteShadingP
 }
 
 static void ComputeMaterialRelevance_Thread(
-	const ERHIFeatureLevel::Type InFeatureLevel,
 	const FNaniteShadingPipelineMap& InPipelineMap,
 	const FNaniteShadingPipelines::FShadingId& InShadingId,
 	FMaterialRelevance& OutMaterialRelevance
@@ -3412,20 +3427,11 @@ static void ComputeMaterialRelevance_Thread(
 
 	if (ShadingEntry.ShadingPipeline.IsValid())
 	{
-		const FMaterialRenderProxy* MaterialProxy = ShadingEntry.ShadingPipeline->MaterialProxy;
-		const FMaterial* Material = ShadingEntry.ShadingPipeline->Material;
-		if (MaterialProxy && Material)
-		{
-			const UMaterialInterface* MaterialInterface = MaterialProxy->GetMaterialInterface();
-			if (MaterialInterface)
-			{
-				OutMaterialRelevance |= MaterialInterface->GetRelevance_Concurrent(GetFeatureLevelShaderPlatform_Checked(InFeatureLevel));
-			}
-		}
+		OutMaterialRelevance |= ShadingEntry.ShadingPipeline->MaterialRelevance;
 	}
 }
 
-void FNaniteShadingPipelines::ComputeRelevance(ERHIFeatureLevel::Type InFeatureLevel)
+void FNaniteShadingPipelines::ComputeRelevance()
 {
 	// Reset relevance
 	CombinedRelevance = FPrimitiveViewRelevance();
@@ -3457,11 +3463,11 @@ void FNaniteShadingPipelines::ComputeRelevance(ERHIFeatureLevel::Type InFeatureL
 			ParallelForWithTaskContext(
 				RelevanceContexts,
 				ShadingIdList.Num(),
-				[this, InFeatureLevel](FRelevanceContext& Context, int32 Index)
+				[this](FRelevanceContext& Context, int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					const FNaniteShadingPipelines::FShadingId& ShadingId = ShadingIdList[Index];
-					ComputeMaterialRelevance_Thread(InFeatureLevel, PipelineMap, ShadingId, Context.MaterialRelevance);
+					ComputeMaterialRelevance_Thread(PipelineMap, ShadingId, Context.MaterialRelevance);
 				}
 			);
 
@@ -3481,7 +3487,7 @@ void FNaniteShadingPipelines::ComputeRelevance(ERHIFeatureLevel::Type InFeatureL
 			for (const FNaniteShadingPipelines::FShadingId& ShadingId : ShadingIdList)
 			{
 				// Update combined material relevance
-				ComputeMaterialRelevance_Thread(InFeatureLevel, PipelineMap, ShadingId, MaterialRelevance);
+				ComputeMaterialRelevance_Thread(PipelineMap, ShadingId, MaterialRelevance);
 			}
 
 			// Apply combined material relevance to combined primitive view relevance

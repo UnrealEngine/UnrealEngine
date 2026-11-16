@@ -411,7 +411,7 @@ void FMaterialsSceneExtension::CacheNaniteMaterialBins(TConstArrayView<FPrimitiv
 		// Primitive and material relevance
 		{
 			SCOPED_NAMED_EVENT(NaniteComputeRelevance, FColor::Orange);
-			GetShadingPipelines(ENaniteMeshPass::BasePass).ComputeRelevance(Scene.GetFeatureLevel());
+			GetShadingPipelines(ENaniteMeshPass::BasePass).ComputeRelevance();
 		}
 
 		GetShadingPipelines(ENaniteMeshPass::BasePass).bBuildCommands = true;

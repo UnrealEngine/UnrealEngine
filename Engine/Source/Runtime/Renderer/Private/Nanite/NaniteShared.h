@@ -899,6 +899,10 @@ struct FNaniteShadingPipeline
 	FRHIUniformBuffer* MaterialUB = nullptr;
 	int32 MaterialUBSerialNumber = 0;
 
+	// Relevance of the shading material, captured when the pipeline is built. Read instead of dereferencing MaterialProxy,
+	// which may outlive the UMaterialInterface it was created from (or be freed itself) while this pipeline is still cached.
+	FMaterialRelevance MaterialRelevance;
+
 #if WITH_DEBUG_VIEW_MODES
 	uint32 InstructionCount = 0;
 	uint32 LWCComplexity = 0;
@@ -1074,7 +1078,7 @@ public:
 	void BuildIdList();
 	const TConstArrayView<const FShadingId> GetIdList() const;
 
-	void ComputeRelevance(ERHIFeatureLevel::Type InFeatureLevel);
+	void ComputeRelevance();
 
 	bool UseBindless() const { return bBindless; }
 
