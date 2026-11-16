@@ -676,6 +676,70 @@ class KimodoGenerationCacheTests(unittest.TestCase):
                         peft_model_name_or_path=kimodo_generate._TEXT_ENCODER_ADAPTER_REPOS[1])
                     self.assertEqual(encoder._kimodo_prompt_cache_key, expected_identity)
 
+    # A cold load has no cache key until its download lands, so it must key itself afterwards and write the cache.
+    # A repo cached beforehand that resolves to another snapshot after the load, or unreadable snapshots, write none.
+    def test_cold_load_keys_and_writes_cache_after_download(self):
+        import kimodo.model.llm2vec.llm2vec as llm2vec_module
+
+        downloaded_key = {"precision": "nf4", "weights_sha": "revision_a",
+                          "compute_dtype": "float32"}
+        downloaded_shas = ("base_a", "supervised_a", "revision_a")
+        for cached_shas, expect_cache in (
+                ((None, None, None), True),
+                (("base_a", None, None), True),
+                (("base_b", None, None), False),
+                (OSError("Unreadable snapshot"), False)):
+            with (
+                self.subTest(cached_shas=cached_shas),
+                tempfile.TemporaryDirectory(prefix="kimodo_nf4_test_") as root,
+                tempfile.TemporaryDirectory(prefix="kimodo_nf4_test_") as fixture_dir,
+            ):
+                loaded = KimodoNF4Tests.make_cache(self, fixture_dir)
+                loaded.tokenizer = PreTrainedTokenizerFast.from_pretrained(fixture_dir)
+                downloads = []
+
+                def download(**kwargs):
+                    downloads.append(kwargs)
+                    return loaded
+
+                loader = type("TestLoader", (TinyWrapper,), {
+                    "from_pretrained": staticmethod(download)})
+
+                def read_shas(shas):
+                    if isinstance(shas, Exception):
+                        raise shas
+                    return shas
+
+                def quantize(encoder, pending):
+                    kimodo_generate._write_kimodo_nf4_cache(
+                        encoder, ["projection"], torch.float32, pending, None)
+                    return encoder
+
+                with (
+                    patch.object(llm2vec_module, "LLM2Vec", loader),
+                    patch.object(kimodo_generate, "_text_encoder_snapshot_shas",
+                                 side_effect=lambda: read_shas(
+                                     downloaded_shas if downloads else cached_shas)),
+                    patch.object(kimodo_generate, "_build_complete_cache_key",
+                                 side_effect=lambda *arguments: (
+                                     dict(downloaded_key) if downloads else None)),
+                    patch.object(kimodo_generate, "_text_encoder_cache_root", return_value=root),
+                    patch.object(kimodo_generate, "_text_encoder_cache_has_room", return_value=True),
+                    patch.object(kimodo_generate, "_quantize_encoder_with_kimodo_nf4", new=quantize),
+                ):
+                    cache_dir, cache_key = kimodo_generate._resolve_text_encoder_cache("nf4", "cpu")
+                    self.assertEqual((cache_dir, cache_key), (None, None))
+                    kimodo_generate._patch_llm2vec_loading("nf4", "cpu", cache_dir, cache_key, False)
+                    encoder = loader.from_pretrained(
+                        base_model_name_or_path=kimodo_generate._TEXT_ENCODER_ADAPTER_REPOS[0],
+                        peft_model_name_or_path=kimodo_generate._TEXT_ENCODER_ADAPTER_REPOS[1])
+                    downloaded_dir = Path(root) / kimodo_generate._cache_key_digest(downloaded_key)
+                    self.assertEqual(len(downloads), 1)
+                    self.assertEqual(encoder._kimodo_prompt_cache_key,
+                                     downloaded_key if expect_cache else None)
+                    self.assertEqual(kimodo_generate._text_encoder_cache_is_valid(
+                        str(downloaded_dir), downloaded_key), expect_cache)
+
     def test_prompt_cache_identity_stays_with_resident_weights(self):
         inner = TinyResidentEncoder()
         inner.model.add_module("embedding", nn.Embedding(8, 16))

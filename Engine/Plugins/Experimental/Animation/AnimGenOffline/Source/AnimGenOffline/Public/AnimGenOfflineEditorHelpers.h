@@ -46,6 +46,16 @@ namespace UE::AnimGenOffline
 	// and by manually adding a generator track or section in Sequencer.
 	inline constexpr double DefaultGeneratorSectionDurationSeconds = 5.0;
 
+	// Why a batch export leaves a Generated Animation section out. None means the section exports.
+	enum class EAnimGenOfflineBatchExportSkipReason : uint8
+	{
+		None,
+		ExcludedFromBatchExport,
+		NotGenerated,
+		RequiresMainMeshBake,
+		NoOutputAsset,
+	};
+
 	// Requests dense per-frame component-space positions for named target bones from a retarget bake.
 	// Resolved bones get one position per baked frame, so array lengths follow the bake's frame count
 	// and not the caller's. Bones missing from the target skeleton produce empty position arrays, as
@@ -456,7 +466,21 @@ namespace UE::AnimGenOffline
 		// cancels) or the open sequence contains at least one generator section to generate.
 		UE_API static bool CanExecuteGenerateAllAnimationsCommand(const ISequencer& Sequencer);
 
+		// Batch exports every exportable Generated Animation section of the open sequence and reports the result.
+		// The report names the sections left out for a missing output asset, since those need the user to act.
 		UE_API static void ExportAllAnimations(const ISequencer& Sequencer);
+
+		// The first condition that keeps a batch export from exporting the section, checked in the enum's order.
+		UE_API static EAnimGenOfflineBatchExportSkipReason GetBatchExportSkipReason(const UAnimGenOfflineGeneratorSection& Section);
+
+		// Opens the Select Output Animation Asset dialog and stores the chosen asset as the section's export output.
+		// Returns false when the dialog is cancelled, which leaves the section unchanged. Game thread only.
+		UE_API static bool PromptForExportOutputAsset(UAnimGenOfflineGeneratorSection& Section);
+
+		// Content folder the export dialogs last saved into, which is where the next one opens. This is dialog
+		// state and no export reads it, so it is unsynchronized and both accessors are game thread only.
+		static FString GetLastExportFolder();
+		static void SetLastExportFolder(const FString& FolderPath);
 
 		UE_API static void RearrangeActors(ISequencer& Sequencer,
 		                                   const TArray<AActor*>& ActorsToReposition,
@@ -513,7 +537,8 @@ namespace UE::AnimGenOffline
 		// Show the generation failure notification with a link to the log.
 		UE_API static void ShowGenerationFailed();
 
-		// Exports the section's animation sequence and shows success/failure notifications.
+		// Exports the section's animation sequence and shows success/failure notifications. A section with no
+		// output asset asks for one first, and cancelling that dialog cancels the export.
 		UE_API static void ExportAnimationWithNotification(UAnimGenOfflineGeneratorSection& Section);
 
 		// Generates the trajectory spline for a section, creating the spline actor and attach setup when

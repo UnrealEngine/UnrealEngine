@@ -240,6 +240,58 @@ namespace UE::AnimGenOffline
 		SettingsObject->SaveConfig();
 	}
 
+	void FAnimGenOfflineRegistry::RegisterPoseGeneratorMenu(
+		FName MenuId,
+		const FText& DisplayName,
+		const FText& Tooltip,
+		FPopulatePoseGeneratorMenu PopulateMenu)
+	{
+		if (MenuId.IsNone() || !PopulateMenu)
+		{
+			return;
+		}
+
+		const bool bAlreadyRegistered = PoseGeneratorMenus.ContainsByPredicate(
+			[MenuId](const FAnimGenOfflinePoseGeneratorMenu& Menu)
+			{
+				return Menu.MenuId == MenuId;
+			});
+		if (bAlreadyRegistered)
+		{
+			UE_LOGFMT(LogAnimGenOffline, Warning,
+				"Pose generator menu {MenuId} is already registered, keeping the first registration.", MenuId);
+			return;
+		}
+
+		FAnimGenOfflinePoseGeneratorMenu& NewMenu = PoseGeneratorMenus.AddDefaulted_GetRef();
+		NewMenu.MenuId = MenuId;
+		NewMenu.DisplayName = DisplayName;
+		NewMenu.Tooltip = Tooltip;
+		NewMenu.PopulateMenu = MoveTemp(PopulateMenu);
+
+		// Sorted on registration so opening the menu never sorts. The ID orders menus that share a name.
+		PoseGeneratorMenus.Sort(
+			[](const FAnimGenOfflinePoseGeneratorMenu& Left, const FAnimGenOfflinePoseGeneratorMenu& Right)
+			{
+				const int32 NameOrder = Left.DisplayName.CompareToCaseIgnored(Right.DisplayName);
+				return NameOrder != 0 ? NameOrder < 0 : Left.MenuId.LexicalLess(Right.MenuId);
+			});
+	}
+
+	void FAnimGenOfflineRegistry::UnregisterPoseGeneratorMenu(FName MenuId)
+	{
+		PoseGeneratorMenus.RemoveAll(
+			[MenuId](const FAnimGenOfflinePoseGeneratorMenu& Menu)
+			{
+				return Menu.MenuId == MenuId;
+			});
+	}
+
+	const TArray<FAnimGenOfflinePoseGeneratorMenu>& FAnimGenOfflineRegistry::GetPoseGeneratorMenus() const
+	{
+		return PoseGeneratorMenus;
+	}
+
 	void FAnimGenOfflineRegistry::RegisterDefaultCharacterFavorite(
 		const FAnimGenOfflineCharacterFavorite& Favorite,
 		const FSoftObjectPath& ThumbnailAssetPath)

@@ -7,7 +7,6 @@
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineCharacterFavorite.h"
 #include "AnimGenOfflineRegistry.h"
-#include "AnimGenOfflineStyle.h"
 #include "Dialog/SCustomDialog.h"
 #include "HAL/PlatformProcess.h"
 #include "ISettingsModule.h"
@@ -153,6 +152,85 @@ namespace
 	}
 }
 
+namespace
+{
+	// ID of the Kimodo submenu under Pose Generators in the Sequencer AnimGenOffline dropdown.
+	const FName KimodoPoseGeneratorMenuId("Kimodo");
+
+	// Fills the Kimodo submenu. It runs on every open, which keeps the cache size in the label current.
+	void PopulateKimodoMenu(UToolMenu* Menu)
+	{
+		if (Menu == nullptr)
+		{
+			return;
+		}
+
+		FToolMenuSection& Section = Menu->FindOrAddSection("Kimodo");
+
+		Section.AddMenuEntry(
+			"KimodoOpenSettings",
+			LOCTEXT("KimodoOpenSettings", "Open Kimodo Settings"),
+			LOCTEXT("KimodoOpenSettingsTooltip",
+				"Open Editor Preferences scrolled to the Kimodo plugin section, where the Hugging Face token, model and text encoder placement, and idle unload are configured."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
+			FUIAction(FExecuteAction::CreateLambda([]()
+				{
+					if (ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings"))
+					{
+						SettingsModule->ShowViewer(TEXT("Editor"), TEXT("Plugins"), TEXT("Kimodo"));
+					}
+				})));
+
+		Section.AddMenuEntry(
+			"KimodoUnloadModel",
+			LOCTEXT("KimodoUnloadModel", "Unload Kimodo Model"),
+			LOCTEXT("KimodoUnloadModelTooltip",
+				"Shut down the inference worker process, freeing all VRAM and RAM held by the cached Kimodo model. The next Generate relaunches the worker and reloads the model. Safe to press when no model is loaded."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(FExecuteAction::CreateLambda([]()
+				{
+					// The model lives in the out-of-process inference worker, so terminating that
+					// process releases everything at once.
+					UE::AnimGenOffline::FAnimGenOfflineModule::ShutdownWorkerProcess();
+				})));
+
+		// The label carries the size so the entry says what it would reclaim.
+		const uint64 CacheBytes = UKimodoSettings::GetTextEncoderCacheSizeBytes();
+		const FText ClearCacheLabel = CacheBytes > 0
+			? FText::Format(LOCTEXT("KimodoClearTextEncoderCache",
+				"Clear Kimodo Text Encoder Cache ({0})"), UKimodoSettings::GetTextEncoderCacheSizeText(CacheBytes))
+			: LOCTEXT("KimodoClearTextEncoderCacheEmpty",
+				"Clear Kimodo Text Encoder Cache (empty)");
+
+		Section.AddMenuEntry(
+			"KimodoClearTextEncoderCache",
+			ClearCacheLabel,
+			LOCTEXT("KimodoClearTextEncoderCacheTooltip",
+				"Delete the cached quantized Llama 3 text encoder. Reading it back makes a cold load about three times faster by skipping the quantization pass and the adapter merge, so clearing it costs the next Generate one rebuild. Unloads the model first, since the worker may hold the files open."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(
+				FExecuteAction::CreateLambda([]()
+					{
+						UKimodoSettings::ClearTextEncoderCache();
+					}),
+				FCanExecuteAction::CreateLambda([CacheBytes]()
+					{
+						return CacheBytes > 0;
+					})));
+
+		Section.AddMenuEntry(
+			"KimodoAbout",
+			LOCTEXT("KimodoAbout", "About Kimodo"),
+			LOCTEXT("KimodoAboutTooltip",
+				"Show information about the Kimodo motion diffusion model, including its licenses and attributions."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+			FUIAction(FExecuteAction::CreateLambda([]()
+				{
+					ShowAboutKimodoDialog();
+				})));
+	}
+}
+
 void FKimodoModule::StartupModule()
 {
 #if WITH_DEV_AUTOMATION_TESTS
@@ -183,10 +261,13 @@ void FKimodoModule::StartupModule()
 	Favorite.Settings.bSetupLayeredControlRig = true;
 	AnimGenOfflineModule.GetRegistry().RegisterDefaultCharacterFavorite(Favorite, Generator->GetGenerationSkeletalMeshPath());
 
-	// Add Tools menu entries once UToolMenus is ready. Member function so
-	// UnRegisterStartupCallback(this) can clean up on hot-reload.
-	UToolMenus::RegisterStartupCallback(
-		FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FKimodoModule::RegisterToolsMenuEntries));
+	// List the Kimodo tools under Pose Generators in the Sequencer AnimGenOffline dropdown, named
+	// like the generator so the submenu matches what the section headers call it.
+	AnimGenOfflineModule.GetRegistry().RegisterPoseGeneratorMenu(
+		KimodoPoseGeneratorMenuId,
+		UKimodoPoseGenerator::StaticClass()->GetDisplayNameText(),
+		LOCTEXT("KimodoSubMenuTooltip", "Kimodo settings, model management, cache management, and information."),
+		&PopulateKimodoMenu);
 }
 
 void FKimodoModule::ShutdownModule()
@@ -201,17 +282,13 @@ void FKimodoModule::ShutdownModule()
 		return;
 	}
 
-	// Tear down Tools menu registrations owned by this module so hot-reload does not
-	// duplicate the section.
-	UToolMenus::UnRegisterStartupCallback(this);
-	UToolMenus::UnregisterOwner(this);
-
-	// Unregister our pose generator editor factory.
+	// Unregister our pose generator editor factory and menu.
 	if (FModuleManager::Get().IsModuleLoaded("AnimGenOffline"))
 	{
 		UE::AnimGenOffline::FAnimGenOfflineModule& AnimGenOfflineModule =
 			FModuleManager::GetModuleChecked<UE::AnimGenOffline::FAnimGenOfflineModule>("AnimGenOffline");
 
+		AnimGenOfflineModule.GetRegistry().UnregisterPoseGeneratorMenu(KimodoPoseGeneratorMenuId);
 		AnimGenOfflineModule.GetRegistry().UnregisterPoseGenerator(UKimodoPoseGenerator::StaticClass());
 		AnimGenOfflineModule.GetRegistry().UnregisterDefaultCharacterFavorite(FName("Kimodo.SOMA"));
 	}
@@ -223,120 +300,6 @@ void FKimodoModule::HandleGenerationTestsComplete(const FString& Section)
 	UE::AnimGenOffline::Tests::ReleaseTestMemory(true);
 }
 #endif
-
-void FKimodoModule::RegisterToolsMenuEntries()
-{
-	// Owner-scope so every entry we add here is tagged with `this`. UnregisterOwner(this)
-	// in ShutdownModule then removes only Kimodo's entries.
-	FToolMenuOwnerScoped OwnerScoped(this);
-
-	// ExtendMenu and AddSubMenu find or create their menu, but the singleton itself is only there
-	// once UToolMenus has initialized, which hot-reload ordering can beat.
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (ToolMenus == nullptr)
-	{
-		return;
-	}
-
-	UToolMenu* ToolsMenu = ToolMenus->ExtendMenu("LevelEditor.MainMenu.Tools");
-	if (ToolsMenu == nullptr)
-	{
-		return;
-	}
-
-	// The submenu goes into the Animation section shared with AnimGenOffline, so the animation
-	// generation entries group together. The label is set unconditionally because whichever module
-	// registers first creates the section, and FindOrAddSection keeps an existing empty label.
-	FToolMenuSection& AnimationSection = ToolsMenu->FindOrAddSection("Animation");
-	AnimationSection.Label = LOCTEXT("AnimationSectionLabel", "Animation");
-
-	UToolMenu* KimodoMenu = ToolsMenu->AddSubMenu(
-		this,
-		"Animation",
-		"Kimodo",
-		LOCTEXT("KimodoSubMenu", "Kimodo"),
-		LOCTEXT("KimodoSubMenuTooltip", "Kimodo settings, model management, cache management, and information."));
-	if (KimodoMenu == nullptr)
-	{
-		return;
-	}
-
-	// Reuse the AnimGenOffline helpers window icon, so the submenu is recognizable as part of the family.
-	if (FToolMenuEntry* SubMenuEntry = AnimationSection.FindEntry("Kimodo"))
-	{
-		SubMenuEntry->Icon = FSlateIcon(UE::AnimGenOffline::FAnimGenOfflineStyle::Get().GetStyleSetName(),
-			"AnimGenOffline.ToolsMenuIcon");
-	}
-
-	FToolMenuSection& Section = KimodoMenu->FindOrAddSection("Kimodo");
-
-	Section.AddMenuEntry(
-		"KimodoOpenSettings",
-		LOCTEXT("KimodoOpenSettings", "Open Kimodo Settings"),
-		LOCTEXT("KimodoOpenSettingsTooltip",
-			"Open Editor Preferences scrolled to the Kimodo plugin section, where the Hugging Face token, model and text encoder placement, and idle unload are configured."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
-		FUIAction(FExecuteAction::CreateLambda([]()
-			{
-				if (ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings"))
-				{
-					SettingsModule->ShowViewer(TEXT("Editor"), TEXT("Plugins"), TEXT("Kimodo"));
-				}
-			})));
-
-	Section.AddMenuEntry(
-		"KimodoUnloadModel",
-		LOCTEXT("KimodoUnloadModel", "Unload Kimodo Model"),
-		LOCTEXT("KimodoUnloadModelTooltip",
-			"Shut down the inference worker process, freeing all VRAM and RAM held by the cached Kimodo model. The next Generate relaunches the worker and reloads the model. Safe to press when no model is loaded."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-		FUIAction(FExecuteAction::CreateLambda([]()
-			{
-				// The model lives in the out-of-process inference worker, so terminating that
-				// process releases everything at once.
-				UE::AnimGenOffline::FAnimGenOfflineModule::ShutdownWorkerProcess();
-			})));
-
-	// The label carries the size so the entry says what it would reclaim. Menus rebuild each time
-	// they are opened, so a dynamic entry keeps the figure current after a load or a clear.
-	Section.AddDynamicEntry("KimodoClearTextEncoderCache",
-		FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
-			{
-				const uint64 CacheBytes = UKimodoSettings::GetTextEncoderCacheSizeBytes();
-				const FText Label = CacheBytes > 0
-					? FText::Format(LOCTEXT("KimodoClearTextEncoderCache",
-						"Clear Kimodo Text Encoder Cache ({0})"), UKimodoSettings::GetTextEncoderCacheSizeText(CacheBytes))
-					: LOCTEXT("KimodoClearTextEncoderCacheEmpty",
-						"Clear Kimodo Text Encoder Cache (empty)");
-
-				DynamicSection.AddMenuEntry(
-					"KimodoClearTextEncoderCache",
-					Label,
-					LOCTEXT("KimodoClearTextEncoderCacheTooltip",
-						"Delete the cached quantized Llama 3 text encoder. Reading it back makes a cold load about three times faster by skipping the quantization pass and the adapter merge, so clearing it costs the next Generate one rebuild. Unloads the model first, since the worker may hold the files open."),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-					FUIAction(
-						FExecuteAction::CreateLambda([]()
-							{
-								UKimodoSettings::ClearTextEncoderCache();
-							}),
-						FCanExecuteAction::CreateLambda([CacheBytes]()
-							{
-								return CacheBytes > 0;
-							})));
-			}));
-
-	Section.AddMenuEntry(
-		"KimodoAbout",
-		LOCTEXT("KimodoAbout", "About Kimodo"),
-		LOCTEXT("KimodoAboutTooltip",
-			"Show information about the Kimodo motion diffusion model, including its licenses and attributions."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
-		FUIAction(FExecuteAction::CreateLambda([]()
-			{
-				ShowAboutKimodoDialog();
-			})));
-}
 
 #undef LOCTEXT_NAMESPACE
 

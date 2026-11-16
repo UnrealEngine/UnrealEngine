@@ -13,12 +13,16 @@
 class UAnimGenOfflinePoseGenerator;
 class UAnimGenOfflinePoseGeneratorEditor;
 class FProperty;
+class UToolMenu;
 struct FAnimGenOfflineRetargetChainPatch;
 
 namespace UE::AnimGenOffline
 {
 	/** Function signature for creating a pose generator editor instance. */
 	using FMakePoseGeneratorEditor = TFunction<UAnimGenOfflinePoseGeneratorEditor*(UObject* Outer)>;
+
+	/** Function signature for filling the submenu a generator plugin lists under Pose Generators. */
+	using FPopulatePoseGeneratorMenu = TFunction<void(UToolMenu* Menu)>;
 
 	/**
 	 * IDs of the shared global settings AnimGenOffline registers itself. Generator editors list them
@@ -42,6 +46,18 @@ namespace UE::AnimGenOffline
 		FName SettingId;
 		TObjectPtr<UObject> SettingsObject;
 		FName PropertyName;
+	};
+
+	/**
+	 * One submenu a generator plugin lists under Pose Generators in the Sequencer toolbar dropdown,
+	 * holding that generator's own settings and tools.
+	 */
+	struct FAnimGenOfflinePoseGeneratorMenu
+	{
+		FName MenuId;
+		FText DisplayName;
+		FText Tooltip;
+		FPopulatePoseGeneratorMenu PopulateMenu;
 	};
 
 	/**
@@ -106,6 +122,22 @@ namespace UE::AnimGenOffline
 		/** Set a bool global setting and save it to the owning object's config. No-op when unchanged. */
 		UE_API void SetGlobalSettingBool(FName SettingId, bool bValue);
 
+		/**
+		 * Register a submenu listed under Pose Generators in the Sequencer toolbar dropdown, sorted by DisplayName.
+		 * PopulateMenu runs each time the submenu opens. A duplicate ID keeps the first registration.
+		 */
+		UE_API void RegisterPoseGeneratorMenu(
+			FName MenuId,
+			const FText& DisplayName,
+			const FText& Tooltip,
+			FPopulatePoseGeneratorMenu PopulateMenu);
+
+		/** Remove a registered pose generator menu when its owning module shuts down. */
+		UE_API void UnregisterPoseGeneratorMenu(FName MenuId);
+
+		/** The registered pose generator menus in the order they are listed, sorted by display name. */
+		UE_API const TArray<FAnimGenOfflinePoseGeneratorMenu>& GetPoseGeneratorMenus() const;
+
 		// Register at plugin startup with a namespaced stable ID. The optional thumbnail must live
 		// outside /Game. Dedicated images should use UAnimGenOfflineCharacterFavoriteThumbnailAsset.
 		UE_API void RegisterDefaultCharacterFavorite(
@@ -125,6 +157,9 @@ namespace UE::AnimGenOffline
 
 		/** Map from global setting ID to its backing property registration. */
 		TMap<FName, FAnimGenOfflineGlobalSetting> GlobalSettingsById;
+
+		/** The registered pose generator menus, kept sorted by display name. */
+		TArray<FAnimGenOfflinePoseGeneratorMenu> PoseGeneratorMenus;
 	};
 } // namespace UE::AnimGenOffline
 

@@ -108,6 +108,16 @@ namespace UE::Kimodo
 	bool ServiceWorkerCorrectionRequests(const FString& ExchangeDir, const FString& ManifestPath,
 	                                     const FString& BlobPath)
 	{
+		return ServiceWorkerCorrectionRequests(ExchangeDir, ManifestPath, BlobPath,
+			[](FString& OutManifest, const FString& Path)
+			{
+				return FFileHelper::LoadFileToString(OutManifest, *Path);
+			});
+	}
+
+	bool ServiceWorkerCorrectionRequests(const FString& ExchangeDir, const FString& ManifestPath,
+	                                     const FString& BlobPath, FCorrectionManifestReader ManifestReader)
+	{
 		IFileManager& FileManager = IFileManager::Get();
 		if (!FileManager.FileExists(*ManifestPath))
 		{
@@ -117,7 +127,7 @@ namespace UE::Kimodo
 		// A failed read and unparseable contents are different problems: the first is usually the
 		// publishing rename still in flight and clears itself, the second never will.
 		FString ManifestString;
-		if (!FFileHelper::LoadFileToString(ManifestString, *ManifestPath))
+		if (!ManifestReader(ManifestString, ManifestPath))
 		{
 			if (++GConsecutiveManifestReadFailures < MaxManifestReadFailures)
 			{

@@ -918,6 +918,17 @@ namespace UE::AnimGenOffline
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
 			FUIAction(FExecuteAction::CreateStatic(&FAnimGenOfflineMenuActions::OnOpenAnimGenOfflineSettings)));
 
+		// Generator plugins list their own settings and tools here. Left out while none registered a menu.
+		if (Module && !Module->Registry.GetPoseGeneratorMenus().IsEmpty())
+		{
+			WindowSection.AddSubMenu("PoseGenerators",
+				LOCTEXT("PoseGeneratorsMenuLabel", "Pose Generators"),
+				LOCTEXT("PoseGeneratorsMenuTooltip", "Settings and tools of the installed pose generators."),
+				FNewToolMenuDelegate::CreateStatic(&FAnimGenOfflineModule::PopulatePoseGeneratorsMenu),
+				/*bInOpenSubMenuOnClick=*/ false,
+				FSlateIcon(FAnimGenOfflineStyle::Get().GetStyleSetName(), "AnimGenOffline.ToolsMenuIcon"));
+		}
+
 		// Live VRAM statistic at the very bottom. Passing the label through InitWidget indents it
 		// like the other entries, and the bound value text keeps updating while the menu stays open.
 		FToolMenuSection& StatisticsSection = InMenu->AddSection("AnimGenOfflineStatistics", LOCTEXT("ToolbarMenuStatisticsSection", "Statistics"));
@@ -929,6 +940,28 @@ namespace UE::AnimGenOffline
 			/*bSearchable=*/ true,
 			/*bNoPadding=*/ false,
 			LOCTEXT("VramUsedMenuTooltip", "The VRAM the editor and its inference workers hold together on the GPU.")));
+	}
+
+	void FAnimGenOfflineModule::PopulatePoseGeneratorsMenu(UToolMenu* InMenu)
+	{
+		const FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline");
+		if (!InMenu || !Module)
+		{
+			return;
+		}
+
+		FToolMenuSection& Section = InMenu->FindOrAddSection("PoseGenerators");
+		for (const FAnimGenOfflinePoseGeneratorMenu& GeneratorMenu : Module->Registry.GetPoseGeneratorMenus())
+		{
+			// The delegate owns a copy of the function, so an open menu survives its plugin unregistering.
+			Section.AddSubMenu(GeneratorMenu.MenuId,
+				GeneratorMenu.DisplayName,
+				GeneratorMenu.Tooltip,
+				FNewToolMenuDelegate::CreateLambda([PopulateMenu = GeneratorMenu.PopulateMenu](UToolMenu* InGeneratorMenu)
+					{
+						PopulateMenu(InGeneratorMenu);
+					}));
+		}
 	}
 
 	void FAnimGenOfflineModule::RegisterViewportAnimationMenuEntries()

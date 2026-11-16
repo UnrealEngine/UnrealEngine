@@ -70,6 +70,10 @@
 #include "Logging/MessageLog.h"
 #include "CameraRig_Rail.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Rig/IKRigDefinition.h"
@@ -4527,6 +4531,90 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	namespace
+	{
+		// Folder shared by the export dialogs, so each one opens where the previous one saved. Only the modal
+		// dialogs touch it, which run on the game thread, so it needs no lock.
+		FString LastExportFolder;
+
+		const TCHAR* GetBatchExportSkipReasonLogText(EAnimGenOfflineBatchExportSkipReason Reason)
+		{
+			switch (Reason)
+			{
+			case EAnimGenOfflineBatchExportSkipReason::ExcludedFromBatchExport:
+				return TEXT("it is not included in batch export");
+			case EAnimGenOfflineBatchExportSkipReason::NotGenerated:
+				return TEXT("it has no generated animation yet");
+			case EAnimGenOfflineBatchExportSkipReason::RequiresMainMeshBake:
+				return TEXT("its animation has to be regenerated for the changed main mesh");
+			case EAnimGenOfflineBatchExportSkipReason::NoOutputAsset:
+				return TEXT("it has no output animation asset set. Set one in the section's Details panel under Animation Export");
+			default:
+				return TEXT("it cannot be exported");
+			}
+		}
+	}
+
+	EAnimGenOfflineBatchExportSkipReason FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(const UAnimGenOfflineGeneratorSection& Section)
+	{
+		if (Section.CheckIfCanExportAnimSequence())
+		{
+			return EAnimGenOfflineBatchExportSkipReason::None;
+		}
+		if (!Section.GetIncludeInBatchExport())
+		{
+			return EAnimGenOfflineBatchExportSkipReason::ExcludedFromBatchExport;
+		}
+		if (!Section.GetFrameData().IsValid() || !Section.GetAnimSequence())
+		{
+			return EAnimGenOfflineBatchExportSkipReason::NotGenerated;
+		}
+		if (Section.RequiresMainMeshBake())
+		{
+			return EAnimGenOfflineBatchExportSkipReason::RequiresMainMeshBake;
+		}
+		return EAnimGenOfflineBatchExportSkipReason::NoOutputAsset;
+	}
+
+	FString FAnimGenOfflineEditorHelpers::GetLastExportFolder()
+	{
+		check(IsInGameThread());
+		return LastExportFolder;
+	}
+
+	void FAnimGenOfflineEditorHelpers::SetLastExportFolder(const FString& FolderPath)
+	{
+		check(IsInGameThread());
+		LastExportFolder = FolderPath;
+	}
+
+	bool FAnimGenOfflineEditorHelpers::PromptForExportOutputAsset(UAnimGenOfflineGeneratorSection& Section)
+	{
+		check(IsInGameThread());
+		const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		FSaveAssetDialogConfig SaveAssetConfig;
+		SaveAssetConfig.DialogTitleOverride = LOCTEXT("SelectOutputAnimationAssetTitle", "Select Output Animation Asset");
+		SaveAssetConfig.DefaultPath = LastExportFolder;
+		SaveAssetConfig.DefaultAssetName = TEXT("NewAnimSequence");
+		SaveAssetConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Type::AllowButWarn;
+		SaveAssetConfig.AssetClassNames = {UAnimSequence::StaticClass()->GetClassPathName()};
+		const FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetConfig);
+		if (SaveObjectPath.IsEmpty())
+		{
+			return false;
+		}
+
+		int32 LastSlashIndex = INDEX_NONE;
+		if (SaveObjectPath.FindLastChar(TEXT('/'), LastSlashIndex))
+		{
+			LastExportFolder = SaveObjectPath.Left(LastSlashIndex);
+		}
+
+		const FTopLevelAssetPath TopLevelAssetPath(SaveObjectPath);
+		Section.SetExportOutputAssetPath(FSoftObjectPath::ConstructFromAssetPath(TopLevelAssetPath));
+		return true;
+	}
+
 	void FAnimGenOfflineEditorHelpers::ExportAllAnimations(const ISequencer& Sequencer)
 	{
 		using namespace UE::AnimGenOffline;
@@ -4550,6 +4638,7 @@ namespace UE::AnimGenOffline
 		int32 NumFailed = 0;
 		int32 NumSuccessful = 0;
 		int32 NumSkipped = 0;
+		int32 NumMissingOutputAsset = 0;
 
 		TArray<UAnimGenOfflineGeneratorSection*> Sections;
 		const TArray<FMovieSceneBinding>& Bindings = AsConst(*MovieScene).GetBindings();
@@ -4571,20 +4660,23 @@ namespace UE::AnimGenOffline
 				Task.EnterProgressFrame(1.0f);
 
 				UAnimGenOfflineGeneratorSection* Section = Sections[SectionIndex];
-				if (!Section->CheckIfCanExportAnimSequence())
+				const EAnimGenOfflineBatchExportSkipReason SkipReason = GetBatchExportSkipReason(*Section);
+				if (SkipReason != EAnimGenOfflineBatchExportSkipReason::None)
 				{
 					NumSkipped++;
 					int32 StartFrame = 0;
 					int32 EndFrame = 0;
 					FAnimGenOfflineHelpers::GetSectionDisplayStartAndEndFrame(MovieScene, *Section, StartFrame, EndFrame);
 
-					AnimGenOfflineLog(ELogVerbosity::Display,
-						TEXT(
-							"Skipping section for actor %s with frame range [%d - %d], because it either has no anim data generated yet, export disabled or no export target asset name."
-						),
+					// A missing output asset is the one skip the user did not ask for, so it is a warning and is counted.
+					const bool bMissingOutputAsset = SkipReason == EAnimGenOfflineBatchExportSkipReason::NoOutputAsset;
+					NumMissingOutputAsset += bMissingOutputAsset ? 1 : 0;
+					AnimGenOfflineLog(bMissingOutputAsset ? ELogVerbosity::Warning : ELogVerbosity::Display,
+						TEXT("Skipping section for actor %s with frame range [%d - %d], because %s."),
 						*BindingName,
 						StartFrame,
-						EndFrame);
+						EndFrame,
+						GetBatchExportSkipReasonLogText(SkipReason));
 					continue;
 				}
 
@@ -4637,17 +4729,26 @@ namespace UE::AnimGenOffline
 				bShowLogLink = true;
 			}
 
-			AnimGenOfflineLog(ELogVerbosity::Display, TEXT("%s"), *Message.ToString());
-			SNotificationItem::ECompletionState State = SNotificationItem::CS_None;
-			if (NumFailed == 0)
+			if (NumMissingOutputAsset > 0)
 			{
-				State = (NumSkipped == 0)
-					? SNotificationItem::CS_Success
-					: SNotificationItem::CS_None;
+				const FText MissingOutputAssetMessage = FText::Format(
+					LOCTEXT("ExportMissingOutputAssetMessage",
+						"{0} {0}|plural(one=section has,other=sections have) no output animation asset.\nSet one in the section's Details panel under Animation Export."),
+					NumMissingOutputAsset);
+				Message = FText::Format(LOCTEXT("MissingOutputAssetFmt", "{0}\n\n{1}"), Message, MissingOutputAssetMessage);
 			}
-			else if (NumSuccessful == 0)
+
+			AnimGenOfflineLog(ELogVerbosity::Display, TEXT("%s"), *Message.ToString());
+
+			// An export that wrote nothing must not read as a success, whether its sections failed or were skipped.
+			SNotificationItem::ECompletionState State = SNotificationItem::CS_None;
+			if (NumSuccessful == 0)
 			{
 				State = SNotificationItem::CS_Fail;
+			}
+			else if (NumFailed == 0 && NumSkipped == 0)
+			{
+				State = SNotificationItem::CS_Success;
 			}
 
 			const FSimpleDelegate ShowLogDelegate = !bShowLogLink
@@ -5736,6 +5837,12 @@ namespace UE::AnimGenOffline
 		{
 			UE_LOGFMT(LogAnimGenOffline, Warning,
 				"Section has no animation data, so there is no animation sequence to export. Please generate the animation first.");
+			return;
+		}
+
+		// The export has nowhere to write without an output asset, so ask for one instead of failing in the log.
+		if (Section.GetOutputAssetPath().IsEmpty() && !PromptForExportOutputAsset(Section))
+		{
 			return;
 		}
 

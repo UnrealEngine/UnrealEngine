@@ -782,7 +782,15 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 			if (Parameters == TEXT("Export"))
 			{
 				const FString ExportPath = TEXT("/Temp/AnimGenOfflineTests/RegressionExport.RegressionExport");
+				TestTrue(TEXT("A generated section without an output asset is skipped for that reason"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::NoOutputAsset);
 				Section->SetExportOutputAssetPath(FSoftObjectPath(ExportPath));
+				TestTrue(TEXT("A section with an output asset is batch exported"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::None);
+				Section->SetIncludeInBatchExport(false);
+				TestTrue(TEXT("An excluded section is skipped as excluded"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::ExcludedFromBatchExport);
+				Section->SetIncludeInBatchExport(true);
 				Section->SetStartAtOrigin(false);
 				if (TestTrue(TEXT("Animation export succeeds"), FAnimGenOfflineEditorHelpers::ExportAnimationSequence(*Section)))
 				{
@@ -929,6 +937,84 @@ bool FAnimGenOfflineWorkerProtocolTest::RunTest(const FString& Parameters)
 			Worker->Acknowledge();
 			Worker->Shutdown();
 			return true;
+		}));
+	return true;
+}
+
+// Shut a served worker down as if the OS did not reap it in time and verify it holds no shared memory or phase.
+// Verify the next request joins it and relaunches, and that polling alone reaps a second worker left exiting.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineWorkerSlowExitTest, "Animation.AnimGenOffline.Core.Worker.SlowExit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineWorkerSlowExitTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	FAnimGenOfflineWorkerLaunchConfig Config;
+	GetDefault<UAnimGenOfflineRegressionEditor>()->GetInferenceWorkerConfig(Config.WorkerScriptPath, Config.ExtraPythonPaths);
+	const TSharedRef<FAnimGenOfflineWorkerPool> WorkerPool = MakeShared<FAnimGenOfflineWorkerPool>();
+	FAnimGenOfflineWorkerProcess* Worker = WorkerPool->FindOrAddWorker(Config);
+	if (!Worker)
+	{
+		AddError(TEXT("Worker pool could not create the deterministic worker."));
+		return false;
+	}
+	FAnimGenOfflineInferenceInput Input;
+	Input.NumFramesToGenerate = 1;
+	Input.ModelFrameRate = 30;
+	Input.MovementSource = EAnimGenOfflineMovementSource::GeneratedAnimation;
+	Input.StringParams.Add(TEXT("test_mode"), TEXT("success"));
+	if (!TestTrue(TEXT("Worker starts"), Worker->Submit(Config, Input)))
+	{
+		return false;
+	}
+	const double StartTime = FPlatformTime::Seconds();
+	const TSharedRef<int32> Phase = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, WorkerPool, Worker, Config, Input, StartTime, Phase]()
+		{
+			Worker->Poll();
+			if (FPlatformTime::Seconds() - StartTime > 60.0)
+			{
+				AddError(TEXT("Worker slow exit test timed out."));
+				Worker->Shutdown();
+				return true;
+			}
+			if (Worker->GetStatus() == FAnimGenOfflineWorkerProcess::EStatus::Running)
+			{
+				return false;
+			}
+			if (*Phase == 2)
+			{
+				// The worker was only asked to exit, so nothing but this poll can have reaped it.
+				if (Worker->IsExitPendingForTest())
+				{
+					return false;
+				}
+				TestEqual(TEXT("A reaped worker stays idle"), Worker->GetStatus(), FAnimGenOfflineWorkerProcess::EStatus::Idle);
+				Worker->Shutdown();
+				return true;
+			}
+
+			FAnimGenOfflineInferenceOutput Output;
+			TestTrue(TEXT("Worker output is valid"), Worker->ReadOutput(Output));
+
+			// The finished result stays unacknowledged, so only released shared memory can make the status read idle.
+			Worker->SimulateSlowExitForTest();
+			Worker->Shutdown();
+			TestTrue(TEXT("The worker is left exiting"), Worker->IsExitPendingForTest());
+			TestEqual(TEXT("An exiting worker holds no shared memory"), Worker->GetStatus(), FAnimGenOfflineWorkerProcess::EStatus::Idle);
+			TestEqual(TEXT("An exiting worker reports no phase"), Worker->GetStatusCode(), 0);
+			if (*Phase == 0)
+			{
+				if (!TestTrue(TEXT("A request joins the exiting worker and relaunches"), Worker->Submit(Config, Input)))
+				{
+					return true;
+				}
+				TestFalse(TEXT("The joined worker is no longer exiting"), Worker->IsExitPendingForTest());
+				TestEqual(TEXT("The relaunched worker reports initialization"),
+					Worker->GetStatusCode(), FAnimGenOfflineWorkerProcess::InitializingStatusCode);
+			}
+			++(*Phase);
+			return false;
 		}));
 	return true;
 }

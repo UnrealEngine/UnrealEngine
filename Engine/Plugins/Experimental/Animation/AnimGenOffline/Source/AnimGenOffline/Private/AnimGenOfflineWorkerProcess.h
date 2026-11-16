@@ -100,8 +100,16 @@ namespace UE::AnimGenOffline
 		                 FAnimGenOfflineInferenceOutput& Output,
 		                 const TFunction<void()>& ServiceCallback = TFunction<void()>());
 
-		// Signal the worker to exit, terminate it, and free shared memory. Safe to call more than once.
+		// Signal the worker to exit, terminate it, and free shared memory. Safe to call more than once. A worker the
+		// OS has not reaped within the wait keeps exiting unattended: Poll reaps it, and a relaunch joins it first.
 		void Shutdown();
+
+#if WITH_DEV_AUTOMATION_TESTS
+		// Makes the next Shutdown treat the worker as not reaped within its wait, which a test cannot provoke on
+		// demand. That shutdown asks the worker to exit but does not terminate it.
+		void SimulateSlowExitForTest();
+		bool IsExitPendingForTest() const;
+#endif
 
 	private:
 		bool EnsureLaunched(const FAnimGenOfflineWorkerLaunchConfig& Config);
@@ -113,13 +121,28 @@ namespace UE::AnimGenOffline
 		// written, in which case no request must be published to the worker.
 		bool WriteRequest(const FAnimGenOfflineInferenceInput& Input, int32 NumVariations);
 
-		// Optionally signal a clean exit, force terminate, then block until the OS reports the process
-		// gone. Returns false when it is still alive after the wait, in which case a relaunch must not proceed.
-		bool TerminateAndWait(bool bRequestCleanExit);
+		// Optionally signal a clean exit, force terminate, then block up to ReapWaitSeconds until the OS reports the
+		// process gone. Returns false when it is still alive after the wait, in which case a relaunch must not proceed.
+		bool TerminateAndWait(bool bRequestCleanExit, double ReapWaitSeconds);
+
+		// Clears the pending exit of a worker the OS now reports gone, and logs how long its shutdown took.
+		void CompletePendingExit();
+
+		// Marks a stopped worker the OS still reports alive. ShutdownStartTime is when its shutdown began.
+		void BeginPendingExit(double ShutdownStartTime);
 
 		Learning::FSubprocess Subprocess;
 		bool bLaunched = false;
 		bool bInitializing = false;
+
+		// Set by a shutdown whose worker outlived the wait, until the OS reports that worker gone. The
+		// worker is terminated and unmapped by then, so it must never be handed another request.
+		bool bExitPending = false;
+		double ExitPendingStartTime = 0.0;
+
+#if WITH_DEV_AUTOMATION_TESTS
+		bool bSimulateSlowExitForTest = false;
+#endif
 		int32 LastRequestId = 0;
 
 		// Variation and frame counts Submit resolved for the last request, bounding what the worker

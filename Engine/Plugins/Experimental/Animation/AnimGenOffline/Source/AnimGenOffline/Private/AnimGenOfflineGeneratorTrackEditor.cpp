@@ -754,7 +754,8 @@ namespace UE::AnimGenOffline
 
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("ExportAnimationMenu", "Export Animation"),
-				LOCTEXT("ExportAnimationMenuTooltip", "Exports the generated animation to an animation sequence asset."),
+				LOCTEXT("ExportAnimationMenuTooltip",
+					"Exports the generated animation to an animation sequence asset.\nAsks for the output asset when the section has none set."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Export"),
 				FUIAction(
 					FExecuteAction::CreateLambda([SectionWeak]()

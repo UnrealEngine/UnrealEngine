@@ -114,6 +114,7 @@ namespace UE::AnimGenOffline
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FAnimGenOfflineTransactionListenerTest;
+		friend class FAnimGenOfflinePoseGeneratorMenuTest;
 #endif
 
 		// Adds the Sequencer toolbar and viewport Animation menu entries and maps the global command
@@ -124,9 +125,13 @@ namespace UE::AnimGenOffline
 		// toolbar. The dropdown is always visible, the button only for sequences with generator sections.
 		void RegisterSequencerToolbarEntries();
 
-		// Builds the AnimGenOffline toolbar dropdown: the plugin actions, an Options group with the
-		// Live Updates toggle plus the non-draw global settings, Editor Preferences, and a VRAM footer.
+		// Builds the AnimGenOffline toolbar dropdown: the plugin actions, an Options group with the Live Updates toggle
+		// plus the non-draw global settings, Editor Preferences, the Pose Generators submenu, and a VRAM footer.
 		static void PopulateSequencerToolbarMenu(UToolMenu* InMenu);
+
+		// Builds the Pose Generators submenu of the toolbar dropdown: one submenu per menu the generator
+		// plugins registered with the registry, in the registry's display name order.
+		static void PopulatePoseGeneratorsMenu(UToolMenu* InMenu);
 
 		// Adds the AnimGenOffline submenu to Animation while Control Rig mode is active, otherwise to Show.
 		// The submenu only appears while the open level sequence contains generator sections.

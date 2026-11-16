@@ -61,6 +61,14 @@ namespace UE::AnimGenOffline
 		// first run can download and load a multi-gigabyte model before it reports any progress.
 		constexpr double BlockingRunTimeoutSeconds = 45.0 * 60.0;
 
+		// How long a shutdown blocks the game thread for the OS to reap the terminated worker. Tearing down
+		// a loaded model can take longer, in which case the worker keeps exiting unattended.
+		constexpr double ShutdownReapWaitSeconds = 1.0;
+
+		// How long a relaunch waits for the previous worker to be gone, which is generous because the
+		// alternative is failing the generation that asked for the launch.
+		constexpr double RelaunchReapWaitSeconds = 10.0;
+
 		FString IntermediateDir()
 		{
 			return FPaths::ProjectIntermediateDir() / TEXT("AnimGenOffline");
@@ -144,15 +152,18 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
-		if (bLaunched && Subprocess.IsRunning())
+		if (bLaunched && !bExitPending && Subprocess.IsRunning())
 		{
 			return true;
 		}
 
 		// Join a dead or dying worker fully before relaunching, keeping shared memory mapped. Without
 		// the wait, FSubprocess::Launch can run while the OS still reports the old process alive.
-		if (bLaunched && !TerminateAndWait(/*bRequestCleanExit*/ false))
+		if (bLaunched && !TerminateAndWait(/*bRequestCleanExit*/ false, RelaunchReapWaitSeconds))
 		{
+			UE_LOGF(LogAnimGenOffline, Error,
+				"FAnimGenOfflineWorkerProcess - Worker '%ls' did not terminate in time. It cannot be relaunched yet.",
+				*WorkerScriptPath);
 			return false;
 		}
 
@@ -420,7 +431,11 @@ namespace UE::AnimGenOffline
 		{
 			bLaunched = false;
 			bInitializing = false;
-			if (bSharedMemoryAllocated && Control.View[CtrlStatus] == StatusRunning)
+			if (bExitPending)
+			{
+				CompletePendingExit();
+			}
+			else if (bSharedMemoryAllocated && Control.View[CtrlStatus] == StatusRunning)
 			{
 				// The worker exited or crashed mid-job. Surface it as an error so the job does not hang.
 				UE_LOGF(LogAnimGenOffline, Error, "FAnimGenOfflineWorkerProcess - Worker process exited unexpectedly during generation.");
@@ -745,7 +760,7 @@ namespace UE::AnimGenOffline
 		return bSuccess;
 	}
 
-	bool FAnimGenOfflineWorkerProcess::TerminateAndWait(bool bRequestCleanExit)
+	bool FAnimGenOfflineWorkerProcess::TerminateAndWait(bool bRequestCleanExit, double ReapWaitSeconds)
 	{
 		if (!bLaunched)
 		{
@@ -756,6 +771,13 @@ namespace UE::AnimGenOffline
 		{
 			// Give the worker a brief chance to exit cleanly before the force terminate.
 			Control.View[CtrlExit] = 1;
+#if WITH_DEV_AUTOMATION_TESTS
+			if (bSimulateSlowExitForTest)
+			{
+				bSimulateSlowExitForTest = false;
+				return false;
+			}
+#endif
 			for (int32 Attempt = 0; Attempt < 50 && Subprocess.IsRunning(); ++Attempt)
 			{
 				FPlatformProcess::Sleep(0.01f);
@@ -766,7 +788,8 @@ namespace UE::AnimGenOffline
 
 		// FSubprocess::Terminate does not wait for the OS to reap the process. Pump Update until it
 		// reports dead, otherwise a relaunch would trip the already-launched check inside Launch.
-		for (int32 Attempt = 0; Attempt < 100 && Subprocess.IsRunning(); ++Attempt)
+		const double ReapDeadlineSeconds = FPlatformTime::Seconds() + ReapWaitSeconds;
+		while (Subprocess.IsRunning() && FPlatformTime::Seconds() < ReapDeadlineSeconds)
 		{
 			FPlatformProcess::Sleep(0.01f);
 			Subprocess.Update();
@@ -774,32 +797,73 @@ namespace UE::AnimGenOffline
 
 		if (Subprocess.IsRunning())
 		{
-			UE_LOGF(LogAnimGenOffline, Error,
-				"FAnimGenOfflineWorkerProcess - Worker '%ls' did not terminate in time. It cannot be relaunched yet.",
-				*WorkerScriptPath);
 			return false;
 		}
 
 		bLaunched = false;
 		bInitializing = false;
+		if (bExitPending)
+		{
+			CompletePendingExit();
+		}
 		return true;
+	}
+
+	void FAnimGenOfflineWorkerProcess::CompletePendingExit()
+	{
+		bExitPending = false;
+		UE_LOGF(LogAnimGenOffline, Display, "Inference worker stopped: Script={%ls} ShutdownSeconds=%.4f",
+			*WorkerScriptPath, FPlatformTime::Seconds() - ExitPendingStartTime);
 	}
 
 	void FAnimGenOfflineWorkerProcess::Shutdown()
 	{
-		const bool bWasLaunched = bLaunched;
+		const bool bStopsRunningWorker = bLaunched && !bExitPending;
 		const double StartTime = FPlatformTime::Seconds();
-		if (!TerminateAndWait(/*bRequestCleanExit*/ true))
+
+		// A worker already left exiting had its wait, so a repeated shutdown only checks whether it is gone.
+		const double ReapWaitSeconds = bExitPending ? 0.0 : ShutdownReapWaitSeconds;
+		const bool bExited = TerminateAndWait(/*bRequestCleanExit*/ true, ReapWaitSeconds);
+
+		// The worker maps the regions itself, so releasing this side is safe while it is still exiting.
+		FreeSharedMemory();
+		if (!bStopsRunningWorker)
 		{
 			return;
 		}
-		FreeSharedMemory();
-		if (bWasLaunched)
+
+		if (bExited)
 		{
 			UE_LOGF(LogAnimGenOffline, Display, "Inference worker stopped: Script={%ls} ShutdownSeconds=%.4f",
 				*WorkerScriptPath, FPlatformTime::Seconds() - StartTime);
+			return;
 		}
+
+		BeginPendingExit(StartTime);
 	}
+
+	void FAnimGenOfflineWorkerProcess::BeginPendingExit(double ShutdownStartTime)
+	{
+		// Not an error: the worker was told to stop and only the OS teardown of its model is outstanding.
+		bExitPending = true;
+		bInitializing = false;
+		ExitPendingStartTime = ShutdownStartTime;
+		UE_LOGF(LogAnimGenOffline, Display,
+			"Inference worker is still exiting after %.1f seconds and is reaped once it is gone: Script={%ls}",
+			FPlatformTime::Seconds() - ShutdownStartTime, *WorkerScriptPath);
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	void FAnimGenOfflineWorkerProcess::SimulateSlowExitForTest()
+	{
+		bSimulateSlowExitForTest = true;
+	}
+
+	bool FAnimGenOfflineWorkerProcess::IsExitPendingForTest() const
+	{
+		return bExitPending;
+	}
+#endif
 
 	FAnimGenOfflineWorkerProcess* FAnimGenOfflineWorkerPool::FindOrAddWorker(const FAnimGenOfflineWorkerLaunchConfig& Config)
 	{

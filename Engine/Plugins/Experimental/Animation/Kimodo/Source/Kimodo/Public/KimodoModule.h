@@ -18,8 +18,4 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
 	void HandleGenerationTestsComplete(const FString& Section);
 #endif
-
-	// Registers the Tools menu entries. Called via UToolMenus::RegisterStartupCallback
-	// so it runs once UToolMenus is initialized regardless of load order.
-	void RegisterToolsMenuEntries();
 };
