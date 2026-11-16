@@ -16,6 +16,7 @@
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/Core/IrisMemoryTracker.h"
 #include "Net/Core/NetToken/NetToken.h"
+#include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
 #include "Iris/ReplicationSystem/StringTokenStore.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
@@ -45,6 +46,8 @@
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemStats.h"
+
+#include "Misc/StringBuilder.h"
 
 #include "Net/DataBunch.h"
 #include "Net/DataChannel.h"
@@ -157,6 +160,26 @@ int32 GetMaxProtocolMismatchCDOStateBytes(const UNetConnection* Connection)
 	return CVarMaxConstructedPartialBunchSizeBytes->GetInt() - MessageHeaderBytes;
 }
 
+static FString GetRegisteredNetObjectFactoryNames()
+{
+	TStringBuilder<256> Names;
+	for (const FNetObjectFactoryRegistry::FFactoryData& Data : FNetObjectFactoryRegistry::GetRegisteredFactories())
+	{
+		if (Data.Name.IsNone())
+		{
+			continue;
+		}
+
+		if (Names.Len() > 0)
+		{
+			Names << TEXT(", ");
+		}
+		Names << Data.Name;
+	}
+
+	return Names.Len() > 0 ? FString(Names.ToView()) : FString(TEXT("<none>"));
+}
+
 } // end namespace UE::Net::Private
 
 namespace UE::Net
@@ -257,9 +280,17 @@ void UEngineReplicationBridge::Initialize(UReplicationSystem* InReplicationSyste
 	ensureMsgf(GDefaultUseSubObjectReplicationList, TEXT("Iris requires replicated actors to use registered subobjectslists. Add \n[SystemSettings]\nnet.SubObjects.DefaultUseSubObjectReplicationList=1\n to your DefaultEngine.ini"));
 
 	ActorFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(ActorFactoryName);
+	if (ActorFactoryId == InvalidNetObjectFactoryId)
+	{
+		UE_LOGF(LogIris, Error, "ActorFactoryName %ls is not a registered net object factory. Registered factories: %ls", *ActorFactoryName.ToString(), *Private::GetRegisteredNetObjectFactoryNames());
+	}
 	checkf(ActorFactoryId != InvalidNetObjectFactoryId, TEXT("UNetActorFactory with name %s was not registered"), ToCStr(ActorFactoryName.ToString()));
 
 	SubObjectFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(SubObjectFactoryName);
+	if (SubObjectFactoryId == InvalidNetObjectFactoryId)
+	{
+		UE_LOGF(LogIris, Error, "SubObjectFactoryName %ls is not a registered net object factory. Registered factories: %ls", *SubObjectFactoryName.ToString(), *Private::GetRegisteredNetObjectFactoryNames());
+	}
 	checkf(SubObjectFactoryId != InvalidNetObjectFactoryId, TEXT("UNetSubObjectFactory with name %s was not registered"), ToCStr(SubObjectFactoryName.ToString()));
 
 	{

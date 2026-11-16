@@ -212,6 +212,11 @@ int32 FNetObjectFactoryRegistry::GetFactoryIndexFromName(FName FactoryName)
 	return INDEX_NONE;
 }
 
+TConstArrayView<FNetObjectFactoryRegistry::FFactoryData> FNetObjectFactoryRegistry::GetRegisteredFactories()
+{
+	return MakeConstArrayView(NetFactories.GetData(), NetFactories.Num());
+}
+
 bool FNetObjectFactoryRegistry::IsValidFactoryId(FNetObjectFactoryId Id)
 {
 	if (NetFactories.IsValidIndex(Id))

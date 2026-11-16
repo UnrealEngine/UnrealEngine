@@ -93,7 +93,7 @@ public:
 	};
 
 	/** The registered factories ready to be instantiated by the replication bridge */
-	static const TConstArrayView<FFactoryData> GetRegisteredFactories() { return MakeConstArrayView(NetFactories.GetData(), NetFactories.Num()); }
+	IRISCORE_API static TConstArrayView<FFactoryData> GetRegisteredFactories();
 
 private:
 
