@@ -8,8 +8,13 @@
 #include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
 #include "Misc/SecureHash.h"
+#include "Hash/Blake3.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/StructuredArchiveAdapters.h"
 #include "TestHarness.h"
+#include "UObject/PropertyPortFlags.h"
 
 #include <type_traits>
 
@@ -416,4 +421,126 @@ TEST_CASE("System::Core::Misc::Guid::StringViewParse", "[Core][Guid][Application
 	CHECK_FALSE(FGuid::Parse(WIDETEXTVIEW("8EB801A8-42F2-4754-935C-9965C63C7A0\u00E9"), Parsed));
 }
 
+TEST_CASE("System::Core::Misc::Guid::Conversions", "[Core][Guid][ApplicationContextMask][SmokeFilter]")
+{
+	using namespace UE::Core::Private::GuidTest;
+
+	const FGuid Zero;
+	const FGuid Max(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+
+	// Every format reads back what it writes at both ends of the range
+	for (const EGuidFormats Format : { EGuidFormats::Digits, EGuidFormats::DigitsLower, EGuidFormats::DigitsWithHyphens, EGuidFormats::DigitsWithHyphensLower,
+		EGuidFormats::DigitsWithHyphensInBraces, EGuidFormats::DigitsWithHyphensInParentheses, EGuidFormats::HexValuesInBraces,
+		EGuidFormats::UniqueObjectGuid, EGuidFormats::Short, EGuidFormats::Base36Encoded })
+	{
+		for (const FGuid& Value : { Zero, Max })
+		{
+			const FString Text = Value.ToString(Format);
+			CAPTURE(*Text, int32(Format));
+			FGuid Parsed;
+			CHECK(FGuid::ParseExact(Text, Format, Parsed));
+			CHECK(Parsed == Value);
+			Parsed = FGuid(0x1, 0x2, 0x3, 0x4);
+			CHECK(FGuid::Parse(Text, Parsed));
+			CHECK(Parsed == Value);
+		}
+	}
+
+	// Hex formats read either case, whichever case they write; Base36 only reads uppercase
+	FGuid CaseParsed;
+	CHECK(FGuid::ParseExact(TEXT("8eb801a8-42f2-4754-935c-9965c63c7a09"), EGuidFormats::DigitsWithHyphens, CaseParsed));
+	CHECK(CaseParsed == ExpectedGuid);
+	CHECK(FGuid::ParseExact(TEXT("8EB801A8-42F2-4754-935C-9965C63C7A09"), EGuidFormats::DigitsWithHyphensLower, CaseParsed));
+	CHECK(CaseParsed == ExpectedGuid);
+	CHECK(FGuid::ParseExact(TEXT("8eb801a842f24754935c9965c63c7a09"), EGuidFormats::Digits, CaseParsed));
+	CHECK(CaseParsed == ExpectedGuid);
+	CHECK(FGuid::ParseExact(TEXT("{8eb801a8-42F2-4754-935c-9965C63C7A09}"), EGuidFormats::DigitsWithHyphensInBraces, CaseParsed));
+	CHECK(CaseParsed == ExpectedGuid);
+	CHECK_FALSE(FGuid::ParseExact(ExpectedGuid.ToString(EGuidFormats::Base36Encoded).ToLower(), EGuidFormats::Base36Encoded, CaseParsed));
+
+	// Text export and import, as properties, config and copy and paste use them: the Digits form
+	FString Exported(TEXT("Prefix:"));
+	CHECK(ExpectedGuid.ExportTextItem(Exported, FGuid(), nullptr, PPF_None, nullptr));
+	CHECK(Exported == TEXT("Prefix:8EB801A842F24754935C9965C63C7A09"));
+
+	FGuid Imported;
+	const TCHAR* Buffer = TEXT("8eb801a842f24754935c9965c63c7a09,Next");
+	CHECK(Imported.ImportTextItem(Buffer, PPF_None, nullptr, nullptr));
+	CHECK(Imported == ExpectedGuid);
+	CHECK(FStringView(Buffer) == TEXTVIEW(",Next"));
+
+	const TCHAR* ShortBuffer = TEXT("8EB801A842F24754935C9965C63C7A0");
+	CHECK_FALSE(Imported.ImportTextItem(ShortBuffer, PPF_None, nullptr, nullptr));
+	const TCHAR* HyphenatedBuffer = TEXT("8EB801A8-42F2-4754-935C-9965C63C7A09");
+	CHECK_FALSE(Imported.ImportTextItem(HyphenatedBuffer, PPF_None, nullptr, nullptr));
+	CHECK(FStringView(HyphenatedBuffer) == TEXTVIEW("8EB801A8-42F2-4754-935C-9965C63C7A09"));
+
+	// Lex conversions and string builders
+	CHECK(LexToString(ExpectedGuid) == TEXT("8EB801A842F24754935C9965C63C7A09"));
+	FGuid Lexed;
+	LexFromString(Lexed, TEXT("8eb801a8-42f2-4754-935c-9965c63c7a09"));
+	CHECK(Lexed == ExpectedGuid);
+
+	TStringBuilder<64> Builder;
+	Builder << ExpectedGuid;
+	CHECK(Builder.ToView() == TEXTVIEW("8eb801a8-42f2-4754-935c-9965c63c7a09"));
+
+	// Binary archive: the four parts in order
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter Writer(Bytes);
+		FGuid Written = ExpectedGuid;
+		Writer << Written;
+		CHECK(Bytes.Num() == 16);
+
+		uint32 Parts[4] = {};
+		FMemoryReader PartReader(Bytes);
+		PartReader << Parts[0] << Parts[1] << Parts[2] << Parts[3];
+		CHECK(Parts[0] == ExpectedGuid.A);
+		CHECK(Parts[1] == ExpectedGuid.B);
+		CHECK(Parts[2] == ExpectedGuid.C);
+		CHECK(Parts[3] == ExpectedGuid.D);
+
+		FGuid Read;
+		FMemoryReader Reader(Bytes);
+		Reader << Read;
+		CHECK(Read == ExpectedGuid);
+	}
+
+	// Structured archive, through the binary formatter
+	{
+		TArray<uint8> Bytes;
+		{
+			FMemoryWriter Writer(Bytes);
+			FStructuredArchiveFromArchive Adapter(Writer);
+			FGuid Written = ExpectedGuid;
+			Adapter.GetSlot() << Written;
+		}
+		FGuid Read;
+		{
+			FMemoryReader Reader(Bytes);
+			FStructuredArchiveFromArchive Adapter(Reader);
+			Adapter.GetSlot() << Read;
+		}
+		CHECK(Read == ExpectedGuid);
+	}
+
+	// Hashing
+	CHECK(GetTypeHash(ExpectedGuid) == GetTypeHash(FGuid(0x8EB801A8, 0x42F24754, 0x935C9965, 0xC63C7A09)));
+	CHECK(GetTypeHash(ExpectedGuid) != GetTypeHash(Max));
+	CHECK(GetTypeHash(ExpectedGuid) != GetTypeHash(Zero));
+
+	// Deterministic creation
+	const FGuid FromPath = FGuid::NewDeterministicGuid(TEXT("/Game/Maps/Sample.Sample"));
+	CHECK(FromPath.IsValid());
+	CHECK(FGuid::NewDeterministicGuid(TEXT("/Game/Maps/Sample.Sample")) == FromPath);
+	CHECK(FGuid::NewDeterministicGuid(TEXT("/Game/Maps/Sample.Sample"), 1) != FromPath);
+	CHECK(FGuid::NewDeterministicGuid(TEXT("/Game/Maps/Other.Other")) != FromPath);
+
+	const ANSICHAR HashedText[] = "Construct Guid from Blake3 hash";
+	const FGuid FromHash = FGuid::NewGuidFromHash(FBlake3::HashBuffer(HashedText, sizeof(HashedText) - 1));
+	CHECK(FromHash.IsValid());
+	CHECK(FGuid::NewGuidFromHash(FBlake3::HashBuffer(HashedText, sizeof(HashedText) - 1)) == FromHash);
+	CHECK(FGuid::NewGuidFromHash(FBlake3::HashBuffer(HashedText, sizeof(HashedText) - 2)) != FromHash);
+}
 #endif // WITH_LOW_LEVEL_TESTS
