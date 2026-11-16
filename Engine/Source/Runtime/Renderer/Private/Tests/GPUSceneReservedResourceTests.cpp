@@ -48,20 +48,31 @@ struct FTestProxyDesc : public FPrimitiveSceneProxyDesc
 	}
 };
 
-// Has GPU-only instance data, like a GPU-driven instanced skinned mesh: GPU Scene allocates its instance and payload slots but never uploads them.
-class FGPUOnlyInstancesSceneProxy : public FPrimitiveSceneProxy
+// Has instance data buffers. GPU-only instance data is like a GPU-driven instanced skinned mesh's: GPU Scene allocates its instance
+// and payload slots but never uploads them. CPU instance data is uploaded from the buffers, like an instanced static mesh's.
+class FInstancesSceneProxy : public FPrimitiveSceneProxy
 {
 public:
-	FGPUOnlyInstancesSceneProxy(const FPrimitiveSceneProxyDesc& InDesc, int32 NumInstances)
+	FInstancesSceneProxy(const FPrimitiveSceneProxyDesc& InDesc, int32 NumInstances, bool bInstanceDataIsGPUOnly)
 		: FPrimitiveSceneProxy(InDesc)
-		, InstanceSceneDataBuffers(/*InbInstanceDataIsGPUOnly=*/true)
+		, InstanceSceneDataBuffers(bInstanceDataIsGPUOnly)
 	{
+		constexpr int32 NumCustomDataFloats = 4;
+
 		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
 		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
 		InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(FMatrix::Identity, AccessTag);
-		ProxyData.NumInstancesGPUOnly = NumInstances;
+		if (bInstanceDataIsGPUOnly)
+		{
+			ProxyData.NumInstancesGPUOnly = NumInstances;
+		}
+		else
+		{
+			ProxyData.InstanceToPrimitiveRelative.Init(FRenderTransform::Identity, NumInstances);
+			ProxyData.InstanceCustomData.Init(0.0f, NumInstances * NumCustomDataFloats);
+		}
 		// Custom data gives the primitive a payload allocation.
-		ProxyData.NumCustomDataFloats = 4;
+		ProxyData.NumCustomDataFloats = NumCustomDataFloats;
 		ProxyData.Flags.bHasPerInstanceCustomData = true;
 		ProxyData.InstanceLocalBounds.Add(FRenderBounds(FVector3f(-1.0f), FVector3f(1.0f)));
 		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
@@ -90,12 +101,38 @@ private:
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers;
 };
 
+// Has no instance data buffers, like a single skinned mesh: one instance and no sparse instance data.
+class FSingleInstanceSceneProxy : public FPrimitiveSceneProxy
+{
+public:
+	explicit FSingleInstanceSceneProxy(const FPrimitiveSceneProxyDesc& InDesc)
+		: FPrimitiveSceneProxy(InDesc)
+	{
+	}
+
+	virtual SIZE_T GetTypeHash() const override
+	{
+		static size_t UniquePointer;
+		return reinterpret_cast<size_t>(&UniquePointer);
+	}
+
+	virtual uint32 GetMemoryFootprint() const override
+	{
+		return sizeof(*this);
+	}
+
+	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
+	{
+		return FPrimitiveViewRelevance();
+	}
+};
+
 struct FTestPrimitive
 {
 	FTestProxyDesc ProxyDesc;
 	FPrimitiveSceneInfoData SceneData;
 	FPrimitiveSceneDesc SceneDesc;
-	FGPUOnlyInstancesSceneProxy* Proxy = nullptr;
+	FPrimitiveSceneProxy* Proxy = nullptr;
 };
 
 struct FAllocation
@@ -234,6 +271,246 @@ static void ReadGPUSceneData(FScene* Scene, const FAllocation& Allocation, TArra
 	FlushRenderingCommands();
 }
 
+// Tagged SetByTemp writes, unset on destruction so the original value and set-by priority come back. A value set from the interactive
+// console outranks SetByTemp, so it is overwritten at console priority and written back.
+class FCVarOverrides
+{
+public:
+	explicit FCVarOverrides(FAutomationTestBase& InTest)
+		: Test(InTest)
+	{
+	}
+
+	~FCVarOverrides()
+	{
+		for (const FOverride& Override : Overrides)
+		{
+			if (Override.OriginalSetBy > ECVF_SetByTemp)
+			{
+				Override.CVar->Set(Override.OriginalValue, Override.OriginalSetBy);
+			}
+			else
+			{
+				Override.CVar->Unset(ECVF_SetByTemp, Tag);
+			}
+		}
+		FlushRenderingCommands();
+	}
+
+	void Set(const TCHAR* Name, int32 Value)
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s exists"), Name), CVar))
+		{
+			return;
+		}
+		const FOverride* Override = Overrides.FindByPredicate([CVar](const FOverride& Entry) { return Entry.CVar == CVar; });
+		if (!Override)
+		{
+			Override = &Overrides.Add_GetRef(FOverride{ CVar, CVar->GetInt(), EConsoleVariableFlags(CVar->GetFlags() & ECVF_SetByMask) });
+		}
+		if (Override->OriginalSetBy > ECVF_SetByTemp)
+		{
+			CVar->Set(Value, Override->OriginalSetBy);
+		}
+		else
+		{
+			CVar->Set(Value, ECVF_SetByTemp, Tag);
+		}
+		Test.TestEqual(FString::Printf(TEXT("%s accepted %d"), Name, Value), CVar->GetInt(), Value);
+	}
+
+private:
+	struct FOverride
+	{
+		IConsoleVariable* CVar = nullptr;
+		int32 OriginalValue = 0;
+		EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor;
+	};
+
+	FAutomationTestBase& Test;
+	TArray<FOverride> Overrides;
+	const FName Tag = FName(TEXT("GPUSceneReservedResourceTest"));
+};
+
+// A new world, so a new FGPUScene, with GPU-only instance primitives added and removed without components.
+class FTestScene
+{
+public:
+	FTestScene()
+		: World(NewObject<UWorld>(GetTransientPackage(), NAME_None, RF_Transient))
+	{
+		World->WorldType = EWorldType::EditorPreview;
+
+		// The scene alone: no world system is created or enabled.
+		const bool bWithWorldSystem = false;
+		World->InitializeNewWorld(UWorld::InitializationValues()
+			.AllowAudioPlayback(bWithWorldSystem)
+			.CreatePhysicsScene(bWithWorldSystem)
+			.CreateNavigation(bWithWorldSystem)
+			.CreateAISystem(bWithWorldSystem)
+			.ShouldSimulatePhysics(bWithWorldSystem)
+			.CreateFXSystem(bWithWorldSystem)
+			.SetTransactional(bWithWorldSystem));
+		Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
+	}
+
+	~FTestScene()
+	{
+		if (Scene)
+		{
+			for (const TUniquePtr<FTestPrimitive>& Primitive : Primitives)
+			{
+				if (Primitive->Proxy)
+				{
+					Scene->RemovePrimitive(&Primitive->SceneDesc);
+				}
+			}
+			FlushRenderingCommands();
+		}
+
+		World->CleanupWorld();
+		if (World->Scene)
+		{
+			World->Scene->Release();
+			World->Scene = nullptr;
+		}
+		FlushRenderingCommands();
+	}
+
+	FScene* GetScene() const
+	{
+		return Scene;
+	}
+
+	FTestPrimitive* AddPrimitive(int32 NumInstances)
+	{
+		TUniquePtr<FTestPrimitive>& Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>());
+		Primitive->ProxyDesc.Scene = Scene;
+		Primitive->Proxy = new FInstancesSceneProxy(Primitive->ProxyDesc, NumInstances, /*bInstanceDataIsGPUOnly=*/true);
+		AddToScene(*Primitive);
+		return Primitive.Get();
+	}
+
+	FTestPrimitive* AddCPUInstancesPrimitive(int32 NumInstances)
+	{
+		TUniquePtr<FTestPrimitive>& Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>());
+		Primitive->ProxyDesc.Scene = Scene;
+		Primitive->Proxy = new FInstancesSceneProxy(Primitive->ProxyDesc, NumInstances, /*bInstanceDataIsGPUOnly=*/false);
+		AddToScene(*Primitive);
+		return Primitive.Get();
+	}
+
+	FTestPrimitive* AddSingleInstancePrimitive()
+	{
+		TUniquePtr<FTestPrimitive>& Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>());
+		Primitive->ProxyDesc.Scene = Scene;
+		Primitive->Proxy = new FSingleInstanceSceneProxy(Primitive->ProxyDesc);
+		AddToScene(*Primitive);
+		return Primitive.Get();
+	}
+
+	void RemovePrimitive(FTestPrimitive* Primitive)
+	{
+		Scene->RemovePrimitive(&Primitive->SceneDesc);
+		Primitive->Proxy = nullptr;
+	}
+
+	/** Runs one scene update. PreUpdate runs on the render thread just before it, e.g. to enqueue primitive updates. */
+	void Process(TFunction<void(FScene&)> PreUpdate = {})
+	{
+		UE::RenderCommandPipe::FSyncScope SyncScope;
+		ENQUEUE_SCENE_UPDATE(GPUSceneReservedResourceTestProcessScene, Scene)(
+			[Scene = Scene, PreUpdate = MoveTemp(PreUpdate)](FRHICommandListImmediate& RHICmdList)
+			{
+				if (PreUpdate)
+				{
+					PreUpdate(*Scene);
+				}
+				Scene->StartFrame();
+				FRDGBuilder GraphBuilder(RHICmdList);
+				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
+				Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
+				GraphBuilder.Execute();
+			});
+		FlushRenderingCommands();
+	}
+
+	FAllocation GetAllocation(const FTestPrimitive* Primitive) const
+	{
+		FAllocation Result;
+		ENQUEUE_RENDER_COMMAND(GPUSceneReservedResourceTestGetAllocation)(
+			[Scene = Scene, Proxy = Primitive->Proxy, &Result](FRHICommandListImmediate& RHICmdList)
+			{
+				const FInstanceDataAllocation& Allocation = Scene->PrimitiveData.InstanceDataAllocations.GetReadView()[Proxy->GetPrimitiveSceneInfo()->GetPersistentIndex()];
+				Result.InstanceOffset = uint32(Allocation.InstanceSceneDataOffset);
+				Result.NumInstances = uint32(Allocation.NumInstanceSceneDataEntries);
+				Result.PayloadOffset = uint32(Allocation.InstancePayloadDataOffset);
+				Result.NumPayloadFloat4s = Allocation.NumInstanceSceneDataEntries * Allocation.InstancePayloadDataStride;
+			});
+		FlushRenderingCommands();
+		return Result;
+	}
+
+private:
+	// The scene owns the proxy once added; the descs must outlive its removal.
+	void AddToScene(FTestPrimitive& Primitive)
+	{
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.0), 100.0);
+		Primitive.SceneData.SceneProxy = Primitive.Proxy;
+		Primitive.SceneDesc.SceneProxy = Primitive.Proxy;
+		Primitive.SceneDesc.ProxyDesc = &Primitive.ProxyDesc;
+		Primitive.SceneDesc.PrimitiveSceneData = &Primitive.SceneData;
+		Primitive.SceneDesc.Bounds = Bounds;
+		Primitive.SceneDesc.LocalBounds = Bounds;
+		Primitive.SceneDesc.RenderMatrix = FMatrix::Identity;
+		Primitive.SceneDesc.AttachmentRootPosition = Bounds.Origin;
+		Primitive.SceneDesc.Mobility = EComponentMobility::Movable;
+		Scene->AddPrimitive(&Primitive.SceneDesc);
+	}
+
+	TStrongObjectPtr<UWorld> World;
+	FScene* Scene = nullptr;
+	TArray<TUniquePtr<FTestPrimitive>> Primitives;
+};
+
+static void TestData(FAutomationTestBase& Test, const FString& What, const TArray<FVector4f>& Actual, const TArray<FVector4f>& Expected)
+{
+	if (!Test.TestEqual(FString::Printf(TEXT("%s: float4 count"), *What), Actual.Num(), Expected.Num()))
+	{
+		return;
+	}
+
+	int32 NumMismatches = 0;
+	int32 FirstMismatch = INDEX_NONE;
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		if (Actual[Index] != Expected[Index])
+		{
+			if (FirstMismatch == INDEX_NONE)
+			{
+				FirstMismatch = Index;
+			}
+			++NumMismatches;
+		}
+	}
+	if (NumMismatches > 0)
+	{
+		Test.AddError(FString::Printf(TEXT("%s: %d of %d float4s differ, first at %d: got (%s) expected (%s)"), *What, NumMismatches, Expected.Num(), FirstMismatch,
+			*Actual[FirstMismatch].ToString(), *Expected[FirstMismatch].ToString()));
+	}
+}
+
+static bool CanTestGPUScene(FAutomationTestBase& Test)
+{
+	const bool bCanRender = GIsRHIInitialized && GDynamicRHI && !GUsingNullRHI && FApp::CanEverRender();
+	if (!bCanRender)
+	{
+		Test.AddInfo(TEXT("Skipped: GPU Scene buffers require rendering and a non-null RHI."));
+	}
+	return bCanRender;
+}
+
 } // namespace UE::Renderer::Private::GPUSceneReservedResourceTests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest,
@@ -244,9 +521,8 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 {
 	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
 
-	if (!GIsRHIInitialized || !GDynamicRHI || GUsingNullRHI || !FApp::CanEverRender())
+	if (!CanTestGPUScene(*this))
 	{
-		AddInfo(TEXT("Skipped: GPU Scene buffers require rendering and a non-null RHI."));
 		return true;
 	}
 	if (!GRHIGlobals.ReservedResources.Supported)
@@ -255,149 +531,19 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 		return true;
 	}
 
-	// Each override is a tagged SetByTemp write, unset afterwards so the original value and set-by priority come back. A value set from the
-	// interactive console outranks SetByTemp, so it is overwritten at console priority and written back.
-	struct FCVarOverride
-	{
-		IConsoleVariable* CVar = nullptr;
-		int32 OriginalValue = 0;
-		EConsoleVariableFlags OriginalSetBy = ECVF_SetByConstructor;
-	};
-	const FName OverrideTag(TEXT("GPUSceneReservedResourceTest"));
-	TArray<FCVarOverride> CVarOverrides;
-	auto SetCVar = [this, &CVarOverrides, OverrideTag](const TCHAR* Name, int32 Value)
-	{
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
-		if (!TestNotNull(FString::Printf(TEXT("%s exists"), Name), CVar))
-		{
-			return;
-		}
-		const FCVarOverride* Override = CVarOverrides.FindByPredicate([CVar](const FCVarOverride& Entry) { return Entry.CVar == CVar; });
-		if (!Override)
-		{
-			Override = &CVarOverrides.Add_GetRef(FCVarOverride{ CVar, CVar->GetInt(), EConsoleVariableFlags(CVar->GetFlags() & ECVF_SetByMask) });
-		}
-		if (Override->OriginalSetBy > ECVF_SetByTemp)
-		{
-			CVar->Set(Value, Override->OriginalSetBy);
-		}
-		else
-		{
-			CVar->Set(Value, ECVF_SetByTemp, OverrideTag);
-		}
-		TestEqual(FString::Printf(TEXT("%s accepted %d"), Name, Value), CVar->GetInt(), Value);
-	};
-	ON_SCOPE_EXIT
-	{
-		for (const FCVarOverride& Override : CVarOverrides)
-		{
-			if (Override.OriginalSetBy > ECVF_SetByTemp)
-			{
-				Override.CVar->Set(Override.OriginalValue, Override.OriginalSetBy);
-			}
-			else
-			{
-				Override.CVar->Unset(ECVF_SetByTemp, OverrideTag);
-			}
-		}
-		FlushRenderingCommands();
-	};
-
-	SetCVar(TEXT("r.GPUScene.UseReservedResources"), 1);
-	SetCVar(TEXT("r.GPUScene.InstanceDataTileSizeLog2"), 12);
-	SetCVar(TEXT("r.GPUScene.UploadEveryFrame"), 0);
+	FCVarOverrides CVars(*this);
+	CVars.Set(TEXT("r.GPUScene.UseReservedResources"), 1);
+	CVars.Set(TEXT("r.GPUScene.InstanceDataTileSizeLog2"), 12);
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 0);
 	FlushRenderingCommands();
 
-	// A new world gets a new FGPUScene, so the one-way reserved resource latch starts unset.
-	TStrongObjectPtr<UWorld> World(NewObject<UWorld>(GetTransientPackage(), NAME_None, RF_Transient));
-	World->WorldType = EWorldType::EditorPreview;
-	World->InitializeNewWorld(UWorld::InitializationValues()
-		.AllowAudioPlayback(false)
-		.CreatePhysicsScene(false)
-		.CreateNavigation(false)
-		.CreateAISystem(false)
-		.ShouldSimulatePhysics(false)
-		.CreateFXSystem(false)
-		.SetTransactional(false));
-	ON_SCOPE_EXIT
-	{
-		World->CleanupWorld();
-		if (World->Scene)
-		{
-			World->Scene->Release();
-			World->Scene = nullptr;
-		}
-		FlushRenderingCommands();
-	};
-
-	FScene* Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
+	// A new FGPUScene starts with the one-way reserved resource latch unset.
+	FTestScene TestScene;
+	FScene* Scene = TestScene.GetScene();
 	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
 	{
 		return false;
 	}
-
-	// The scene owns the proxies once added; the descs must outlive their removal.
-	TArray<TUniquePtr<FTestPrimitive>> Primitives;
-	auto AddPrimitive = [Scene, &Primitives](int32 NumInstances)
-	{
-		TUniquePtr<FTestPrimitive>& Primitive = Primitives.Add_GetRef(MakeUnique<FTestPrimitive>());
-		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.0), 100.0);
-		Primitive->ProxyDesc.Scene = Scene;
-		Primitive->Proxy = new FGPUOnlyInstancesSceneProxy(Primitive->ProxyDesc, NumInstances);
-		Primitive->SceneData.SceneProxy = Primitive->Proxy;
-		Primitive->SceneDesc.SceneProxy = Primitive->Proxy;
-		Primitive->SceneDesc.ProxyDesc = &Primitive->ProxyDesc;
-		Primitive->SceneDesc.PrimitiveSceneData = &Primitive->SceneData;
-		Primitive->SceneDesc.Bounds = Bounds;
-		Primitive->SceneDesc.LocalBounds = Bounds;
-		Primitive->SceneDesc.RenderMatrix = FMatrix::Identity;
-		Primitive->SceneDesc.AttachmentRootPosition = Bounds.Origin;
-		Primitive->SceneDesc.Mobility = EComponentMobility::Movable;
-		Scene->AddPrimitive(&Primitive->SceneDesc);
-		return Primitive.Get();
-	};
-	ON_SCOPE_EXIT
-	{
-		for (const TUniquePtr<FTestPrimitive>& Primitive : Primitives)
-		{
-			if (Primitive->Proxy)
-			{
-				Scene->RemovePrimitive(&Primitive->SceneDesc);
-			}
-		}
-		FlushRenderingCommands();
-	};
-
-	auto ProcessScene = [Scene]()
-	{
-		UE::RenderCommandPipe::FSyncScope SyncScope;
-		ENQUEUE_SCENE_UPDATE(GPUSceneReservedResourceTestProcessScene, Scene)(
-			[Scene](FRHICommandListImmediate& RHICmdList)
-			{
-				Scene->StartFrame();
-				FRDGBuilder GraphBuilder(RHICmdList);
-				SceneData::FSyncScope SceneDataSyncScope(SceneData::FDependencyManager::GetGlobal());
-				Scene->UpdateAllPrimitiveSceneInfos(GraphBuilder, EUpdateAllPrimitiveSceneInfosAsyncOps::None);
-				GraphBuilder.Execute();
-			});
-		FlushRenderingCommands();
-	};
-
-	auto GetAllocation = [Scene](const FTestPrimitive* Primitive)
-	{
-		FAllocation Result;
-		ENQUEUE_RENDER_COMMAND(GPUSceneReservedResourceTestGetAllocation)(
-			[Scene, Proxy = Primitive->Proxy, &Result](FRHICommandListImmediate& RHICmdList)
-			{
-				const FInstanceDataAllocation& Allocation = Scene->PrimitiveData.InstanceDataAllocations.GetReadView()[Proxy->GetPrimitiveSceneInfo()->GetPersistentIndex()];
-				Result.InstanceOffset = uint32(Allocation.InstanceSceneDataOffset);
-				Result.NumInstances = uint32(Allocation.NumInstanceSceneDataEntries);
-				Result.PayloadOffset = uint32(Allocation.InstancePayloadDataOffset);
-				Result.NumPayloadFloat4s = Allocation.NumInstanceSceneDataEntries * Allocation.InstancePayloadDataStride;
-			});
-		FlushRenderingCommands();
-		return Result;
-	};
 
 	auto TestBuffersReserved = [this, Scene](const TCHAR* What, bool bExpectReserved)
 	{
@@ -415,33 +561,11 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 		TestEqual(FString::Printf(TEXT("%s: payload data buffer is reserved"), What), bPayloadReserved, bExpectReserved);
 	};
 
-	auto TestData = [this](const TCHAR* What, const TArray<FVector4f>& Actual, const TArray<FVector4f>& Expected)
-	{
-		int32 NumMismatches = 0;
-		int32 FirstMismatch = INDEX_NONE;
-		for (int32 Index = 0; Index < Expected.Num(); ++Index)
-		{
-			if (Actual[Index] != Expected[Index])
-			{
-				if (FirstMismatch == INDEX_NONE)
-				{
-					FirstMismatch = Index;
-				}
-				++NumMismatches;
-			}
-		}
-		if (NumMismatches > 0)
-		{
-			AddError(FString::Printf(TEXT("%s: %d of %d float4s differ, first at %d: got (%s) expected (%s)"), What, NumMismatches, Expected.Num(), FirstMismatch,
-				*Actual[FirstMismatch].ToString(), *Expected[FirstMismatch].ToString()));
-		}
-	};
-
-	FTestPrimitive* Preserved = AddPrimitive(64);
-	ProcessScene();
+	FTestPrimitive* Preserved = TestScene.AddPrimitive(64);
+	TestScene.Process();
 	TestBuffersReserved(TEXT("Below the reserved threshold"), false);
 
-	const FAllocation PreservedAllocation = GetAllocation(Preserved);
+	const FAllocation PreservedAllocation = TestScene.GetAllocation(Preserved);
 	if (!TestTrue(TEXT("GPU-only primitive has instance and payload slots"), PreservedAllocation.NumInstances == 64 && PreservedAllocation.NumPayloadFloat4s > 0))
 	{
 		return false;
@@ -450,36 +574,36 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 	const TArray<FVector4f> PayloadPattern = MakePattern(PreservedAllocation.NumPayloadFloat4s, 2000000.0f);
 	WriteGPUSceneData(Scene, PreservedAllocation, InstancePattern, PayloadPattern);
 
-	auto TestPreserved = [this, Scene, &PreservedAllocation, &InstancePattern, &PayloadPattern, &TestData](const TCHAR* What)
+	auto TestPreserved = [this, Scene, &PreservedAllocation, &InstancePattern, &PayloadPattern](const TCHAR* What)
 	{
 		TArray<FVector4f> InstanceData;
 		TArray<FVector4f> PayloadData;
 		ReadGPUSceneData(Scene, PreservedAllocation, InstanceData, PayloadData);
-		TestData(*FString::Printf(TEXT("%s: GPU-only instance data"), What), InstanceData, InstancePattern);
-		TestData(*FString::Printf(TEXT("%s: GPU-only payload data"), What), PayloadData, PayloadPattern);
+		TestData(*this, FString::Printf(TEXT("%s: GPU-only instance data"), What), InstanceData, InstancePattern);
+		TestData(*this, FString::Printf(TEXT("%s: GPU-only payload data"), What), PayloadData, PayloadPattern);
 	};
 	TestPreserved(TEXT("Written"));
 
 	// Unrelated growth past the instance threshold latches reserved resources.
-	FTestPrimitive* Large = AddPrimitive(5000);
-	FTestPrimitive* Tail = AddPrimitive(64);
-	ProcessScene();
+	FTestPrimitive* Large = TestScene.AddPrimitive(5000);
+	FTestPrimitive* Tail = TestScene.AddPrimitive(64);
+	TestScene.Process();
 	TestBuffersReserved(TEXT("Scene growth"), true);
 	TestPreserved(TEXT("Scene growth switched to reserved"));
 
-	SetCVar(TEXT("r.GPUScene.UseReservedResources"), 0);
-	ProcessScene();
+	CVars.Set(TEXT("r.GPUScene.UseReservedResources"), 0);
+	TestScene.Process();
 	TestBuffersReserved(TEXT("r.GPUScene.UseReservedResources 0"), false);
 	TestPreserved(TEXT("Switched from reserved"));
 
-	SetCVar(TEXT("r.GPUScene.UseReservedResources"), 1);
-	ProcessScene();
+	CVars.Set(TEXT("r.GPUScene.UseReservedResources"), 1);
+	TestScene.Process();
 	TestBuffersReserved(TEXT("r.GPUScene.UseReservedResources 1"), true);
 	TestPreserved(TEXT("Switched back to reserved"));
 
 	// A full upload must neither clear existing GPU-only instances nor drop the clear queued for a removed primitive.
-	const FAllocation LargeAllocation = GetAllocation(Large);
-	const FAllocation TailAllocation = GetAllocation(Tail);
+	const FAllocation LargeAllocation = TestScene.GetAllocation(Large);
+	const FAllocation TailAllocation = TestScene.GetAllocation(Tail);
 	// A removed range at the end of the allocator is clamped away instead of cleared.
 	if (!TestTrue(TEXT("Removed range is below the instance high water mark"), TailAllocation.InstanceOffset >= LargeAllocation.InstanceOffset + LargeAllocation.NumInstances))
 	{
@@ -488,11 +612,10 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 	const TArray<FVector4f> LargePattern = MakePattern(LargeAllocation.NumInstances * FInstanceSceneShaderData::GetDataStrideInFloat4s(), 3000000.0f);
 	WriteGPUSceneData(Scene, LargeAllocation, LargePattern, TArray<FVector4f>());
 
-	SetCVar(TEXT("r.GPUScene.UploadEveryFrame"), 1);
-	Scene->RemovePrimitive(&Large->SceneDesc);
-	Large->Proxy = nullptr;
-	ProcessScene();
-	SetCVar(TEXT("r.GPUScene.UploadEveryFrame"), 0);
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 1);
+	TestScene.RemovePrimitive(Large);
+	TestScene.Process();
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 0);
 	TestPreserved(TEXT("Full upload"));
 
 	// Clearing rewrites only the packed primitive ID and flags in X of the first array.
@@ -507,6 +630,191 @@ bool FGPUSceneReservedResourceSwitchPreservesGPUOnlyInstancesTest::RunTest(const
 		NumUncleared += RemovedData[Index].X == LargePattern[Index].X ? 1 : 0;
 	}
 	TestEqual(TEXT("Full upload: instances of the removed primitive are cleared"), NumUncleared, 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneDefragKeepsGPUOnlyInstancesTest,
+	"System.Renderer.GPUScene.DefragKeepsGPUOnlyInstances",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FGPUSceneDefragKeepsGPUOnlyInstancesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
+
+	if (!CanTestGPUScene(*this))
+	{
+		return true;
+	}
+
+	FCVarOverrides CVars(*this);
+	CVars.Set(TEXT("r.GPUScene.Defrag.Enable"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.FramePeriod"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.MaxPrimitivesPerFrame"), 16);
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 0);
+	FlushRenderingCommands();
+
+	FTestScene TestScene;
+	FScene* Scene = TestScene.GetScene();
+	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
+	{
+		return false;
+	}
+
+	FTestPrimitive* Removed = TestScene.AddPrimitive(256);
+	FTestPrimitive* Kept = TestScene.AddPrimitive(64);
+	TestScene.Process();
+
+	const FAllocation RemovedAllocation = TestScene.GetAllocation(Removed);
+	const FAllocation KeptAllocation = TestScene.GetAllocation(Kept);
+	if (!TestTrue(TEXT("GPU-only primitive has instance and payload slots"), KeptAllocation.NumInstances == 64 && KeptAllocation.NumPayloadFloat4s > 0))
+	{
+		return false;
+	}
+	// Defrag only moves primitives at or above the packed size, which the removal brings down to the kept primitive's instances.
+	if (!TestTrue(TEXT("Kept primitive sits above the removed one"), KeptAllocation.InstanceOffset >= RemovedAllocation.InstanceOffset + RemovedAllocation.NumInstances))
+	{
+		return false;
+	}
+	const TArray<FVector4f> InstancePattern = MakePattern(KeptAllocation.NumInstances * FInstanceSceneShaderData::GetDataStrideInFloat4s(), 1000000.0f);
+	const TArray<FVector4f> PayloadPattern = MakePattern(KeptAllocation.NumPayloadFloat4s, 2000000.0f);
+	WriteGPUSceneData(Scene, KeptAllocation, InstancePattern, PayloadPattern);
+
+	TestScene.RemovePrimitive(Removed);
+	constexpr int32 NumDefragUpdates = 3;
+	for (int32 Index = 0; Index < NumDefragUpdates; ++Index)
+	{
+		TestScene.Process();
+	}
+
+	const FAllocation DefraggedAllocation = TestScene.GetAllocation(Kept);
+	TestEqual(TEXT("GPU-only instances stay where they are"), DefraggedAllocation.InstanceOffset, KeptAllocation.InstanceOffset);
+	TestEqual(TEXT("GPU-only payload stays where it is"), DefraggedAllocation.PayloadOffset, KeptAllocation.PayloadOffset);
+
+	TArray<FVector4f> InstanceData;
+	TArray<FVector4f> PayloadData;
+	ReadGPUSceneData(Scene, DefraggedAllocation, InstanceData, PayloadData);
+	TestData(*this, TEXT("Defrag: GPU-only instance data"), InstanceData, InstancePattern);
+	TestData(*this, TEXT("Defrag: GPU-only payload data"), PayloadData, PayloadPattern);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneDefragSkipsPrimitivesWithoutInstanceDataTest,
+	"System.Renderer.GPUScene.DefragSkipsPrimitivesWithoutInstanceData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FGPUSceneDefragSkipsPrimitivesWithoutInstanceDataTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
+
+	if (!CanTestGPUScene(*this))
+	{
+		return true;
+	}
+
+	FCVarOverrides CVars(*this);
+	CVars.Set(TEXT("r.GPUScene.Defrag.Enable"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.FramePeriod"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.MaxPrimitivesPerFrame"), 16);
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 0);
+	FlushRenderingCommands();
+
+	FTestScene TestScene;
+	FScene* Scene = TestScene.GetScene();
+	if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
+	{
+		return false;
+	}
+
+	FTestPrimitive* Removed = TestScene.AddPrimitive(256);
+	FTestPrimitive* Single = TestScene.AddSingleInstancePrimitive();
+	TestScene.Process();
+
+	const FAllocation RemovedAllocation = TestScene.GetAllocation(Removed);
+	const FAllocation SingleAllocation = TestScene.GetAllocation(Single);
+	if (!TestTrue(TEXT("Primitive without instance data buffers has one instance"), SingleAllocation.NumInstances == 1))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("Single instance primitive sits above the removed one"), SingleAllocation.InstanceOffset >= RemovedAllocation.InstanceOffset + RemovedAllocation.NumInstances))
+	{
+		return false;
+	}
+
+	TestScene.RemovePrimitive(Removed);
+	constexpr int32 NumDefragUpdates = 3;
+	for (int32 Index = 0; Index < NumDefragUpdates; ++Index)
+	{
+		TestScene.Process();
+	}
+
+	TestEqual(TEXT("A primitive without instance data buffers stays where it is"), TestScene.GetAllocation(Single).InstanceOffset, SingleAllocation.InstanceOffset);
+
+	return true;
+}
+
+// The positive control for the defrag tests above: a primitive with CPU instance data moves down into the hole, also while it has
+// a pending update that dirties no scene data.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGPUSceneDefragRelocatesCPUInstancesTest,
+	"System.Renderer.GPUScene.DefragRelocatesCPUInstances",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FGPUSceneDefragRelocatesCPUInstancesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::GPUSceneReservedResourceTests;
+
+	if (!CanTestGPUScene(*this))
+	{
+		return true;
+	}
+
+	FCVarOverrides CVars(*this);
+	CVars.Set(TEXT("r.GPUScene.Defrag.Enable"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.FramePeriod"), 1);
+	CVars.Set(TEXT("r.GPUScene.Defrag.MaxPrimitivesPerFrame"), 16);
+	CVars.Set(TEXT("r.GPUScene.UploadEveryFrame"), 0);
+	FlushRenderingCommands();
+
+	for (const bool bWithNoDirtyUpdate : { false, true })
+	{
+		const TCHAR* What = bWithNoDirtyUpdate ? TEXT("With a pending update that dirties no scene data") : TEXT("Without pending updates");
+
+		FTestScene TestScene;
+		FScene* Scene = TestScene.GetScene();
+		if (!TestNotNull(TEXT("Initialized world has a real renderer scene"), Scene))
+		{
+			return false;
+		}
+
+		FTestPrimitive* Removed = TestScene.AddPrimitive(256);
+		FTestPrimitive* Moved = TestScene.AddCPUInstancesPrimitive(64);
+		TestScene.Process();
+
+		const FAllocation RemovedAllocation = TestScene.GetAllocation(Removed);
+		const FAllocation MovedAllocation = TestScene.GetAllocation(Moved);
+		if (!TestTrue(FString::Printf(TEXT("%s: CPU instance primitive sits above the removed one"), What), MovedAllocation.InstanceOffset >= RemovedAllocation.InstanceOffset + RemovedAllocation.NumInstances))
+		{
+			return false;
+		}
+
+		TestScene.RemovePrimitive(Removed);
+		constexpr int32 NumDefragUpdates = 3;
+		for (int32 Index = 0; Index < NumDefragUpdates; ++Index)
+		{
+			TestScene.Process([bWithNoDirtyUpdate, Proxy = Moved->Proxy](FScene& InScene)
+			{
+				if (bWithNoDirtyUpdate)
+				{
+					InScene.EnqueuePrimitiveUpdate_RenderThread(Proxy->GetPrimitiveSceneInfo(), FUpdateOcclusionBoundsSlacksData(1.0f));
+				}
+			});
+		}
+
+		const FAllocation DefraggedAllocation = TestScene.GetAllocation(Moved);
+		TestTrue(FString::Printf(TEXT("%s: CPU instances move down into the hole"), What), DefraggedAllocation.InstanceOffset < MovedAllocation.InstanceOffset);
+		TestEqual(FString::Printf(TEXT("%s: the moved primitive keeps its instances"), What), DefraggedAllocation.NumInstances, MovedAllocation.NumInstances);
+	}
 
 	return true;
 }

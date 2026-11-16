@@ -2044,24 +2044,35 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 		return;
 	}
 
-	// Persistent primitives at/above the packed watermark (can migrate into lower holes) that aren't already in
-	// this update. Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
+	// Persistent primitives at/above the packed watermark (can migrate into lower holes) whose scene data this update
+	// doesn't already change. Payloads that dirty no scene data leave it alone, so they don't block relocation.
+	// Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
 	const int32 PackedWatermark = InstanceSceneDataAllocator.GetSparselyAllocatedSize();
 
 	TArray<SceneData::FPrimitiveId, TInlineAllocator<16>> Candidates;
 	auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+	auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 
 	for (SceneData::FPrimitiveId Id : Scene.PrimitiveData.GetIdView())
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[Id];
 		FInstanceDataAllocation InstanceDataAllocation = InstanceDataAllocations[Id];
+		// Leave GPU-only instance data in place: nothing uploads it from the CPU, so a new allocation would come up empty.
+		// Leave primitives without instance data buffers (e.g. single-instance primitives) in place too: the instance update
+		// injected below reads their buffer header, which they don't have.
 		if (InstanceDataAllocation.NumInstanceSceneDataEntries > 0
 			&& InstanceDataAllocation.InstanceSceneDataOffset != INDEX_NONE
 			&& InstanceDataAllocation.InstanceSceneDataOffset >= PackedWatermark
-			&& PrimitiveUpdates.FindCommand(PrimitiveSceneInfo) == nullptr)
+			&& !InstanceDataAllocation.bInstanceDataIsGPUOnly
+			&& InstanceDatas.Contains(Id))
 		{
-			Candidates.Add(Id);
+			const FPrimitiveUpdateCommand* Command = PrimitiveUpdates.FindCommand(PrimitiveSceneInfo);
+			const bool bHasSceneDataUpdate = Command && (Command->IsAdd() || Command->IsDelete() || Command->GetDirtyFlags() != EPrimitiveUpdateDirtyFlags::None);
+			if (!bHasSceneDataUpdate)
+			{
+				Candidates.Add(Id);
+			}
 		}
 	}
 

@@ -782,6 +782,8 @@ public:
 
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) { return false; }
 	virtual bool RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo) { return false; }
+	/** Bakes the primitive's static meshes again (DrawStaticElements) in the next scene update, for state the baked mesh batches captured, such as section materials. Call from render commands. */
+	virtual void RequestStaticMeshRebuild(FPrimitiveSceneInfo& PrimitiveSceneInfo) {}
 
 	virtual void ReloadNaniteFixedFunctionBins() {}
 

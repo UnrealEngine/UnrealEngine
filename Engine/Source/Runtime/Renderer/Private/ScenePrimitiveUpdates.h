@@ -48,6 +48,8 @@ enum class EPrimitiveUpdateId : uint32
 	DistanceFieldScene,
 	OverridePreviousTransform,
 	UpdateInstanceFromCompute,
+	SkinnedPose,
+	InstancedLOD,
 	MAX
 };
 

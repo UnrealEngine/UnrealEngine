@@ -430,6 +430,16 @@ public:
 		PendingStaticMeshRebuilds.Add(ScenePrimitiveId);
 	}
 
+	virtual void RequestStaticMeshRebuild(FPrimitiveSceneInfo& PrimitiveSceneInfo) override
+	{
+		// A primitive not added yet bakes its static meshes when it is.
+		const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo.GetSceneDataId();
+		if (ScenePrimitiveId.IsValid())
+		{
+			RequestStaticMeshRebuild(ScenePrimitiveId);
+		}
+	}
+
 	FCriticalSection PendingStaticMeshRebuildsLock;
 	TArray<SceneData::FPrimitiveId> PendingStaticMeshRebuilds;
 
@@ -1275,6 +1285,15 @@ public:
 
 	/** Updates a primitive's transform, called on the rendering thread. */
 	void UpdatePrimitiveTransform_RenderThread(FPrimitiveSceneProxy* PrimitiveSceneProxy, const FBoxSphereBounds& WorldBounds, const FBoxSphereBounds& LocalBounds, const FMatrix& LocalToWorld, const FVector& OwnerPosition, const TOptional<FTransform>& PreviousTransform, bool bRenderTransformTeleported = false);
+
+	/** Enqueues a payload for the primitive's next scene update; enqueue only after the primitive's add. */
+	template <typename PayloadType>
+	void EnqueuePrimitiveUpdate_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, PayloadType&& Payload)
+	{
+		static_assert(!std::is_lvalue_reference_v<PayloadType>, "The queue takes the payload.");
+		check(IsInRenderingThread() && PrimitiveSceneInfo);
+		PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, MoveTemp(Payload));
+	}
 
 	/** Returns true if the scene requires the use of debug material permutations. */
 	bool RequiresDebugMaterials() const { return PersistentViewStateDebugFlags != 0; }

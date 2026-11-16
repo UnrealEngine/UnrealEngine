@@ -85,6 +85,7 @@ public:
 		FSceneInfoPersistentId GetPersistentId() const { return PersistentId; }
 		bool IsDelete() const { return bDeleted; }
 		bool IsAdd() const { return bAdded; }
+		EDirtyFlags GetDirtyFlags() const { return DirtyFlags; }
 
 		// Should only be called for added objects after the ID has been allocated.
 		void SetPersistentId(FSceneInfoPersistentId InId)
@@ -333,20 +334,22 @@ public:
 	}
 
 	/**
-	 * Iterator to loop over a particular type of payload.
+	 * Iterator to loop over a particular type of payload, const or mutable as ItemPayloadType is.
 	 * Used to implement the (typically) more convenient TPayloadRangeView, see GetRangeView() below.
 	 * Deleted items are automatically skipped.
 	 */
-	template <typename PayloadType>
-	struct TConstPayloadIterator
+	template <typename ItemPayloadType>
+	struct TPayloadIterator
 	{
+		using FPayloadArray = std::conditional_t<std::is_const_v<ItemPayloadType>, const TPayloadArray<std::remove_const_t<ItemPayloadType>>, TPayloadArray<ItemPayloadType>>;
+
 		struct FItem
 		{
-			const PayloadType& Payload;
+			ItemPayloadType& Payload;
 			FSceneInfo* SceneInfo;
 		};
 
-		TConstPayloadIterator(const TPayloadArray<PayloadType>* InPayloads, const TArray<FUpdateCommand, FAllocator>& InCommands, int32 InIndex = 0) 
+		TPayloadIterator(FPayloadArray* InPayloads, const TArray<FUpdateCommand, FAllocator>& InCommands, int32 InIndex = 0) 
 			: Payloads(InPayloads)
 			, Commands(InCommands)
 			, Index(InIndex)
@@ -376,7 +379,7 @@ public:
 			return { Payloads->PayloadData[Index], Command.SceneInfo };
 		}
 
-		bool operator != (const TConstPayloadIterator& It ) const 
+		bool operator != (const TPayloadIterator& It ) const 
 		{ 
 			check(Payloads == It.Payloads);
 			return Index != It.Index; 
@@ -385,10 +388,13 @@ public:
 		explicit operator bool() const { return Payloads!= nullptr && Index < Payloads->CommandSlots.Num(); }
 
 	private:
-		const TPayloadArray<PayloadType>* Payloads;
+		FPayloadArray* Payloads;
 		const TArray<FUpdateCommand, FAllocator>& Commands;
 		int32 Index = 0;
 	};
+
+	template <typename PayloadType>
+	using TConstPayloadIterator = TPayloadIterator<const PayloadType>;
 
 	/**
 	 * Get an iterator to iterate updates with a given payload type.
@@ -410,10 +416,11 @@ public:
 		return Payloads != nullptr ? Payloads->PayloadData.Num() : 0;
 	}
 
-	template <typename PayloadType>
-	struct TPayloadRangeView
+	/** A range over the payloads of one type, const or mutable as ItemPayloadType is. */
+	template <typename ItemPayloadType>
+	struct TBasicPayloadRangeView
 	{
-		TPayloadRangeView(TSceneUpdateCommandQueue& InUpdateBuffer, int32 InNumItems) 
+		TBasicPayloadRangeView(TSceneUpdateCommandQueue& InUpdateBuffer, int32 InNumItems) 
 			: UpdateBuffer(InUpdateBuffer)
 			, NumItems(InNumItems)
 		{
@@ -421,15 +428,15 @@ public:
 			UpdateBuffer.BeginReadAccess();
 #endif
 		}
-		~TPayloadRangeView()
+		~TBasicPayloadRangeView()
 		{
 #if DO_CHECK
 			UpdateBuffer.EndReadAccess();
 #endif
 		}
 
-		TConstPayloadIterator<PayloadType> begin() const { return UpdateBuffer.GetIterator<PayloadType>(); }
-		TConstPayloadIterator<PayloadType> end() const { return UpdateBuffer.GetEndIterator<PayloadType>(); }
+		TPayloadIterator<ItemPayloadType> begin() const { return UpdateBuffer.template MakeIterator<ItemPayloadType>(0); }
+		TPayloadIterator<ItemPayloadType> end() const { return UpdateBuffer.template MakeIterator<ItemPayloadType>(NumItems); }
 
 		int32 Num() const { return NumItems; }
 
@@ -440,6 +447,12 @@ public:
 		int32 NumItems = 0;
 	};
 
+	template <typename PayloadType>
+	using TPayloadRangeView = TBasicPayloadRangeView<const PayloadType>;
+
+	template <typename PayloadType>
+	using TMutablePayloadRangeView = TBasicPayloadRangeView<PayloadType>;
+
 	/**
 	 * Get a "range" that can be used in a range for loop to access updates of a single payload type.
 	 * e.g. for (auto& Item : Buffer.GetRangeView<MyUpdatePayloadType>());
@@ -449,6 +462,15 @@ public:
 	TPayloadRangeView<PayloadType> GetRangeView()
 	{
 		return TPayloadRangeView<PayloadType>(*this, GetNumItems<PayloadType>());
+	}
+
+	/**
+	 * Like GetRangeView, but the payloads can be modified, e.g. moved out of by their consumer.
+	 */
+	template <typename PayloadType>
+	TMutablePayloadRangeView<PayloadType> GetMutableRangeView()
+	{
+		return TMutablePayloadRangeView<PayloadType>(*this, GetNumItems<PayloadType>());
 	}
 
 	/**
@@ -497,13 +519,12 @@ public:
 
 private:
 	/**
-	 * Get an iterator that points to the end of a payload array with a given payload type.
+	 * Get an iterator that starts at Index of the payload array of the iterator's payload type.
 	 */
-	template <typename PayloadType>
-	TConstPayloadIterator<PayloadType> GetEndIterator() const
+	template <typename ItemPayloadType>
+	TPayloadIterator<ItemPayloadType> MakeIterator(int32 Index)
 	{
-		const TPayloadArray<PayloadType>* Payloads = GetPayloadArray<PayloadType>();
-		return TConstPayloadIterator<PayloadType>(Payloads, Commands, Payloads != nullptr ? Payloads->PayloadData.Num() : 0);
+		return TPayloadIterator<ItemPayloadType>(GetPayloadArray<std::remove_const_t<ItemPayloadType>>(), Commands, Index);
 	}
 
 	struct FBasePayloadArray
