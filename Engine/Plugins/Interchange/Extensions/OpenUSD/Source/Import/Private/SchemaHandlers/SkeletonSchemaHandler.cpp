@@ -11,6 +11,7 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDObjectUtils.h"
+#include "USDSetUtils.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfPath.h"
@@ -51,7 +52,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
 		const UE::FUsdPrim& SkeletonPrim,
 		const UE::FUsdSkelAnimQuery& AnimQuery,
-		const TMap<FString, TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
+		const UsdUtils::TCaseSensitiveStringMap<TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
 		UInterchangeBoneNode& RootJointSceneNode,
 		FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
@@ -256,6 +257,53 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		return SkelAnimNode;
 	}
 
+	// Returns a name for each bone of SkeletonData that is unique even when compared case insensitively, like bone names must be. USD only
+	// requires the joint paths to be unique: Joints can share a name with joints under other parents, or have names that only differ by case.
+	// Like the FBX SDK, we keep the first joint with each name as is, and append a number to the names of the others (e.g. "Index_01_L" and
+	// "index_01_l" become "Index_01_L" and "index_01_l1"), and bOutRenamedJoints tells whether we had to do that for any joint.
+	// If bHasTrueRootBone, the first bone is the root bone we added, which gets a unique name of its own
+	TArray<FString> GetUniqueJointNames(const UsdToUnreal::FUsdSkeletonData& SkeletonData, bool bHasTrueRootBone, bool& bOutRenamedJoints)
+	{
+		const int32 FirstJointIndex = bHasTrueRootBone ? 1 : 0;
+
+		// Joint names from the stage, which we don't want to append numbers onto. Note that TSet<FString> is case insensitive (it compares
+		// elements with FString's operator==, unlike FString::Equals), which is what we want for these sets
+		TSet<FString> UsdJointNames;
+		for (int32 BoneIndex = FirstJointIndex; BoneIndex < SkeletonData.Bones.Num(); ++BoneIndex)
+		{
+			UsdJointNames.Add(SkeletonData.Bones[BoneIndex].Name);
+		}
+
+		TArray<FString> UniqueJointNames;
+		UniqueJointNames.SetNum(SkeletonData.Bones.Num());
+
+		bOutRenamedJoints = false;
+		TSet<FString> UsedNames;
+		UsedNames.Reserve(SkeletonData.Bones.Num());
+		for (int32 BoneIndex = FirstJointIndex; BoneIndex < SkeletonData.Bones.Num(); ++BoneIndex)
+		{
+			const FString& UsdJointName = SkeletonData.Bones[BoneIndex].Name;
+
+			FString UniqueName = UsdJointName;
+			int32 Suffix = 1;
+			while (UsedNames.Contains(UniqueName) || (Suffix > 1 && UsdJointNames.Contains(UniqueName)))
+			{
+				UniqueName = FString::Printf(TEXT("%s%d"), *UsdJointName, Suffix++);
+			}
+			bOutRenamedJoints |= Suffix > 1;
+
+			UsedNames.Add(UniqueName);
+			UniqueJointNames[BoneIndex] = MoveTemp(UniqueName);
+		}
+
+		if (bHasTrueRootBone)
+		{
+			UniqueJointNames[0] = UsdUnreal::ObjectUtils::GetUniqueName(SkeletonData.Bones[0].Name, UsedNames);
+		}
+
+		return UniqueJointNames;
+	}
+
 	void ConvertSkeletonPrim(
 		const UE::FUsdPrim& Prim,
 		UInterchangeSceneNode& SkeletonPrimNode,
@@ -337,11 +385,19 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			}
 		}
 
+		// These become the display labels of the bone nodes, which is what the skeleton, animations and skinned meshes use as bone names
+		bool bRenamedJoints = false;
+		const TArray<FString> UniqueJointNames = GetUniqueJointNames(ConvertedData, bHadMultipleRootBones, bRenamedJoints);
+
 		// Maps from the USD-style full bone name (e.g. "shoulder/elbow/hand") to the Uid we used for
 		// the corresponding scene node, and the bone's index on the skeleton's joint order.
-		// We'll need this to parse skeletal animations, if any
-		TMap<FString, TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
+		// We'll need this to parse skeletal animations, if any. It's case sensitive like USD paths are,
+		// as the joint paths can differ only by case (a TMap<FString, ...> would be case insensitive)
+		UsdUtils::TCaseSensitiveStringMap<TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
 		UInterchangeBoneNode* RootBoneSceneNode = nullptr;
+
+		// Describes each joint whose bone we had to rename (e.g. "'shoulder/elbow/hand' to 'hand1'"), so that we can let the user know
+		TArray<FString> RenamedJoints;
 
 		// Recursively traverse ConvertedData spawning the joint translated nodes
 		TFunction<void(int32, const FString&, const FString&)> RecursiveTraverseBones = nullptr;
@@ -349,6 +405,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 								  &UsdBoneToUidAndUsdBoneIndex,
 								  &SkeletonPrimPath,
 								  &ConvertedData,
+								  &UniqueJointNames,
+								  &RenamedJoints,
 								  &NodeContainer,
 								  &RootBoneSceneNode,
 								  bHadMultipleRootBones,
@@ -365,6 +423,12 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			// Concatenate a full "bone path" here for uniqueness
 			// This now matches USD bone paths (e.g. "shoulder/elbow/hand")
 			const FString ConcatUsdBonePath = UsdBonePath.IsEmpty() ? UsdBoneName : UsdBonePath + TEXT("/") + UsdBoneName;
+
+			// Our "true root" doesn't exist in USD, so it's not one of the joints we renamed
+			if (!(bIsRootBone && bHadMultipleRootBones) && !UniqueJointNames[BoneIndex].Equals(Bone.Name, ESearchCase::CaseSensitive))
+			{
+				RenamedJoints.Add(FString::Printf(TEXT("'%s' to '%s'"), *ConcatUsdBonePath, *UniqueJointNames[BoneIndex]));
+			}
 
 			// Append our "true root" bone if we have one (e.g. shoulder/elbow/hand -> Root/shoulder/elbow/hand)
 			const FString FullConcatUsdBonePath = (bHadMultipleRootBones)
@@ -387,7 +451,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			if (!BoneNode)
 			{
 				BoneNode = NewObject<UInterchangeBoneNode>(NodeContainer);
-				NodeContainer->SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
+				NodeContainer->SetupNode(BoneNode, BoneNodeUid, UniqueJointNames[BoneIndex], EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
 			}
 
 			AccumulatedInfo.PrimSceneNodes.Add(BoneNode);
@@ -428,26 +492,16 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			return;
 		}
 
-		// Interchange will abort parsing skeletons that don't have unique names for each bone. If the user has that
-		// on their actual skeleton, then that's just invalid data and we can just let it fail and emit the error message.
-		// However, we don't want to end up with duplicate bone names and fail to parse when the duplicate bone is due to
-		// our extra true root bone... In this case, here we just change the display label of that node itself to be unique
-		// (which is used for the bone name)
-		if (bHadMultipleRootBones && RootBoneSceneNode)
+		if (RenamedJoints.Num() > 0)
 		{
-			TSet<FString> UsedBoneNames;
-			for (int32 BoneIndex = 1; BoneIndex < ConvertedData.Bones.Num(); ++BoneIndex)
-			{
-				const UsdToUnreal::FUsdSkeletonData::FBone& Bone = ConvertedData.Bones[BoneIndex];
-				UsedBoneNames.Add(Bone.Name);
-			}
-
-			FString NewSkeletonPrimName = UsdUnreal::ObjectUtils::GetUniqueName(UE::Interchange::USD::RootBoneUidSuffix, UsedBoneNames);
-			if (NewSkeletonPrimName != UE::Interchange::USD::RootBoneUidSuffix)
-			{
-				const FString RootBoneUid = MakeRootBoneNodeUid(SkeletonPrimPath);
-				RootBoneSceneNode->SetDisplayLabel(NewSkeletonPrimName);
-			}
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"RenamedJoints",
+					"Renamed some bones of skeleton '{0}' because bone names must be unique, even when ignoring case: {1}"
+				),
+				FText::FromString(SkeletonPrimPath),
+				FText::FromString(FString::Join(RenamedJoints, TEXT(", ")))
+			));
 		}
 
 		// Handle SkelAnimation prims, if we have any bound for this Skeleton
@@ -462,11 +516,20 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		);
 		//SetCustomAnimationAssetUidToPlay is now set via UE::Interchange::USDSetupMeshNodeAssetInstanceUid.
 
-		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads
+		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads. Those need the names of our bones
+		// though, so if we had to rename any joints we also cache the unique names (but only then, as joint names rarely collide)
 		Info.SkelJointUsdNames = MakeShared<TArray<FString>>();
 		Info.SkelJointUsdNames->Reserve(ConvertedData.Bones.Num());
-		for (const UsdToUnreal::FUsdSkeletonData::FBone& Bone : ConvertedData.Bones)
+		Info.SkelJointUniqueNames.Reset();
+		if (bRenamedJoints)
 		{
+			Info.SkelJointUniqueNames = MakeShared<TArray<FString>>();
+			Info.SkelJointUniqueNames->Reserve(ConvertedData.Bones.Num());
+		}
+		for (int32 BoneIndex = 0; BoneIndex < ConvertedData.Bones.Num(); ++BoneIndex)
+		{
+			const UsdToUnreal::FUsdSkeletonData::FBone& Bone = ConvertedData.Bones[BoneIndex];
+
 			// The joint names that the skeletal mesh payload needs to retrieve should match exactly the USD bone
 			// structure (and so correspond to the vertex bone influence indices). We really don't want our extra
 			// "true root" bone to show up in there, or else we will mislead Interchange
@@ -476,6 +539,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			}
 
 			Info.SkelJointUsdNames->Add(Bone.Name);
+			if (Info.SkelJointUniqueNames)
+			{
+				Info.SkelJointUniqueNames->Add(UniqueJointNames[BoneIndex]);
+			}
 		}
 
 		// Prefer flagging the Skeleton prim itself as the BoundSkeletonPrimPath at this point in the hierarchy, even

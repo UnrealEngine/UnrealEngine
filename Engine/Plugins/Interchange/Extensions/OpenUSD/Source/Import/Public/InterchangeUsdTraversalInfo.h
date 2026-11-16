@@ -43,6 +43,7 @@ namespace UE::Interchange::USD
 		TSharedPtr<FString> ClosestParentSkelRootPath;
 		TSharedPtr<FString> BoundSkeletonPrimPath;
 		TSharedPtr<TArray<FString>> SkelJointUsdNames;	  // Needed for skel mesh payloads
+		TSharedPtr<TArray<FString>> SkelJointUniqueNames; // Only set if we had to rename some joints because their SkelJointUsdNames collide
 
 		// Nanite Assembly info
 		TSharedPtr<FString> ClosestNaniteAssemblySkelBindingPath;

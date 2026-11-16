@@ -396,6 +396,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 		// Read these variables from the data we cached during traversal for translation
 		TSharedPtr<TArray<FString>> JointNames = nullptr;
+		TSharedPtr<TArray<FString>> UniqueJointNames = nullptr;
 		UE::FUsdSkelSkeletonQuery SkelQuery;
 		{
 			FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
@@ -430,6 +431,9 @@ namespace UE::GeomGprimSchemaHandler::Private
 			{
 				return false;
 			}
+			// The skeletal mesh payload needs the names of the bones, which are the joint names unless we had to rename some
+			// joints to make their names unique
+			UniqueJointNames = SkeletonInfo->SkelJointUniqueNames ? SkeletonInfo->SkelJointUniqueNames : JointNames;
 
 			// Get skeletal mesh Nanite assembly data, if available
 			if (MeshInfo && MeshInfo->NaniteAssemblyTraversalResult)
@@ -466,7 +470,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 		if (FMeshDescription* FoundMeshDescription = InOutPayloadKeyToSkeletalMeshDescriptions.Find(PayloadKey))
 		{
 			OutMeshDescription = *FoundMeshDescription;
-			OutJointNames = *JointNames;
+			OutJointNames = *UniqueJointNames;
 			return true;
 		}
 
@@ -519,7 +523,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots, UsdContext);
 
-		OutJointNames = *JointNames;
+		OutJointNames = *UniqueJointNames;
 
 		InOutPayloadKeyToSkeletalMeshDescriptions.Add(PayloadKey, OutMeshDescription);
 
