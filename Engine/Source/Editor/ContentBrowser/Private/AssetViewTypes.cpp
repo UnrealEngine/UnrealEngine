@@ -357,18 +357,19 @@ FName FAssetViewItem::GetItemAssetAccessSpecifierIconStyleName(const TCHAR* InSi
 
 FName FAssetViewItem::GetPublicAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
 {
-	return FName(*FString::Printf(TEXT("ContentBrowser.Shared%s"), InSizeSuffix));
+	static const FName IconName("Icons.PublicAccessSpecifier");
+	return IconName;
 }
 
 FName FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
 {
-	static const FName IconName("Icons.Lock");
+	static const FName IconName("Icons.PrivateAccessSpecifier");
 	return IconName;
 }
 
 FName FAssetViewItem::GetEpicInternalAssetAccessSpecifierIconStyleName(const TCHAR* InSizeSuffix)
 {
-	static const FName IconName("UnrealCircle.Thin");
+	static const FName IconName("Icons.EpicInternalAccessSpecifier");
 	return IconName;
 }
 

@@ -366,6 +366,10 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create(bool bLoadAssets)
 		Style->Set("Icons.Lock", new IMAGE_BRUSH_SVG("Starship/Common/lock", Icon16x16));
 		Style->Set("Icons.Unlock", new IMAGE_BRUSH_SVG("Starship/Common/lock-unlocked", Icon16x16));
 
+		Style->Set("Icons.PrivateAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetPrivate_16", Icon16x16));
+		Style->Set("Icons.PublicAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetPublic_16", Icon16x16));
+		Style->Set("Icons.EpicInternalAccessSpecifier", new IMAGE_BRUSH_SVG("Starship/Common/AssetInternal_16", Icon16x16));
+
 		Style->Set("Icons.Normalize", new IMAGE_BRUSH_SVG("Starship/Common/normalize", Icon16x16));
 
 		Style->Set("Icons.CircleArrowLeft", new IMAGE_BRUSH_SVG("Starship/Common/circle-arrow-left", Icon16x16));
