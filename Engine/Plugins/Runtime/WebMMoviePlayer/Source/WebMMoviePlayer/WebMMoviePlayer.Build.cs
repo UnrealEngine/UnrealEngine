@@ -23,6 +23,7 @@ public class WebMMoviePlayer : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
+			PrivateDependencyModuleNames.Add("ApplicationCore");
 			PrivateDependencyModuleNames.Add("SDL3");
 
 			PrivateIncludePaths.Add("WebMMoviePlayer/Private/Audio/Unix");
