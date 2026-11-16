@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaFile.h"
 #include "UbaNetworkBackendMemory.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
+#include "UbaPathUtils.h"
 #include "UbaSessionServer.h"
 #include "UbaStorage.h"
 #include "UbaTest.h"
@@ -12,6 +14,84 @@ UBA_DEFINE_TEST_GROUP(BinaryPaths, 155)
 
 namespace uba
 {
+	enum class SearchPathCacheCase { Directories, FileNameBoundary, WorkingDirectoryBoundary };
+
+	static bool CheckSearchPathCache(LoggerWithWriter& logger, const StringBufferBase& testRootDir, SearchPathCacheCase testCase)
+	{
+		StringBuffer<> root;
+		CHECK_TRUE(FixPath(root, testRootDir, {}));
+		root.EnsureEndsWithSlash().Append(TCV("SearchPathCache"));
+		CHECK_TRUE(DeleteAllFiles(logger, root.data));
+		auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, root.data); });
+		StringView names[2] = { TCV("library.dll"), TCV("library.dll") };
+		StringBuffer<> applicationDirs[2] = { root, root };
+		StringBuffer<> workingDirs[2] = { root, root };
+		if (testCase == SearchPathCacheCase::FileNameBoundary)
+		{
+			names[0] = TCV("one\x1f" "two.dll");
+			names[1] = TCV("one");
+			workingDirs[1].Clear().Append(TCV("two.dll\x1f")).Append(root);
+		}
+		else if (testCase == SearchPathCacheCase::WorkingDirectoryBoundary)
+		{
+			applicationDirs[0].Append(TCV("/app"));
+			applicationDirs[1].Clear().Append(TCV("\x1f")).Append(applicationDirs[0]);
+			workingDirs[0].Append(TCV("/work\x1f"));
+			workingDirs[1].Append(TCV("/work"));
+		}
+		else
+		{
+			applicationDirs[0].EnsureEndsWithSlash().Append(TCV("one"));
+			applicationDirs[1].EnsureEndsWithSlash().Append(TCV("two"));
+		}
+		StringBuffer<> files[2];
+		for (u32 i = 0; i != 2; ++i)
+		{
+			StringView directory = i && testCase == SearchPathCacheCase::WorkingDirectoryBoundary ? workingDirs[i] : applicationDirs[i];
+			CHECK_TRUE(DirectoryCache().CreateDirectory(logger, directory.data));
+			CHECK_TRUE(CreateTestFile(files[i], logger, directory, names[i], i ? TCV("second") : TCV("first")));
+			StringBuffer<> uncached;
+			CHECK_TRUE(SearchPathForFile(logger, uncached, names[i], workingDirs[i], applicationDirs[i]));
+			CHECK_TRUE(uncached.Equals(files[i], false));
+		}
+		SearchPathCache cache;
+		for (u32 attempt = 0; attempt != 4; ++attempt)
+		{
+			if (attempt == 2)
+				for (auto& file : files)
+					CHECK_TRUE(DeleteFileW(file.data));
+			u32 index = attempt % 2;
+			StringBuffer<> result;
+			CHECK_TRUE(cache.SearchPathForFile(logger, result, names[index], workingDirs[index], applicationDirs[index]));
+			CHECK_TRUE(result.Equals(files[index], false));
+		}
+		return true;
+	}
+
+	UBA_TEST(BinaryPaths, SearchCacheDirectories)
+	{
+		return CheckSearchPathCache(logger, testRootDir, SearchPathCacheCase::Directories);
+	}
+
+	UBA_TEST(BinaryPaths, SearchCacheRootNormalization)
+	{
+		StringBuffer<> root(testRootDir);
+		root.Append(PathSeparator);
+		return CheckSearchPathCache(logger, root, SearchPathCacheCase::Directories);
+	}
+
+	#if !PLATFORM_WINDOWS // Windows filenames cannot contain the old separator, 0x1f.
+	UBA_TEST(BinaryPaths, SearchCacheFileNameBoundary)
+	{
+		return CheckSearchPathCache(logger, testRootDir, SearchPathCacheCase::FileNameBoundary);
+	}
+
+	UBA_TEST(BinaryPaths, SearchCacheWorkingDirectoryBoundary)
+	{
+		return CheckSearchPathCache(logger, testRootDir, SearchPathCacheCase::WorkingDirectoryBoundary);
+	}
+	#endif
+
 	struct BinaryPathLogWriter : LogWriter
 	{
 		BinaryPathLogWriter(LogWriter& writer) : inner(writer) {}

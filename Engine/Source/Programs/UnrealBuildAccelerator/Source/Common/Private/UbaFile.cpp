@@ -795,9 +795,9 @@ namespace uba
 		TString cacheKey;
 		cacheKey.reserve(file.count + workingDir.count + applicationDir.count + 4);
 		cacheKey.append(file.data, file.count);
-		cacheKey.push_back(TC('\x1f'));
+		cacheKey.push_back(TC('\0'));
 		cacheKey.append(workingDir.data, workingDir.count);
-		cacheKey.push_back(TC('\x1f'));
+		cacheKey.push_back(TC('\0'));
 		cacheKey.append(applicationDir.data, applicationDir.count);
 
 		SCOPED_FUTEX_READ(m_lock, readLock);
