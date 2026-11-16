@@ -694,6 +694,7 @@ void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer
 							// on the RHI timeline when this command runs at the top of the pipe (which can happen when locking buffers in
 							// RLM_WriteOnly_NoOverwrite mode).
 							Context->ConditionalClearShaderResource(&DeviceBuffer.ResourceLocation, EShaderParameterTypeMask::SRVMask);
+							Context->StateCache.RenameVertexBuffer(&DeviceBuffer.ResourceLocation, NewLocation);
 						}
 					}
 				}

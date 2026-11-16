@@ -626,6 +626,36 @@ public:
 		}
 	}
 
+	/**
+	 * Points the views of streams that use VertexBufferLocation at the same offset in NewLocation, which must have the same size.
+	 * Call before VertexBufferLocation takes ownership of NewLocation, while it still holds the old GPU address.
+	 */
+	D3D12_STATE_CACHE_INLINE void RenameVertexBuffer(const FD3D12ResourceLocation* VertexBufferLocation, const FD3D12ResourceLocation& NewLocation)
+	{
+		FD3D12VertexBufferCache& Cache = PipelineState.Graphics.VBCache;
+
+		const D3D12_GPU_VIRTUAL_ADDRESS OldAddress = VertexBufferLocation->GetGPUVirtualAddress();
+		const uint64 OldSize = VertexBufferLocation->GetSize();
+
+		for (int32 StreamIndex = 0; StreamIndex <= Cache.MaxBoundVertexBufferIndex; ++StreamIndex)
+		{
+			if (Cache.CurrentVertexBufferResources[StreamIndex] == VertexBufferLocation)
+			{
+				D3D12_VERTEX_BUFFER_VIEW& View = Cache.CurrentVertexBufferViews[StreamIndex];
+
+				// A view outside the current allocation is stale (the location was replaced or cleared without a rebind), so it gives no offset to carry over.
+				if (View.BufferLocation >= OldAddress && View.BufferLocation < OldAddress + OldSize)
+				{
+					const uint64 OffsetInBuffer = View.BufferLocation - OldAddress;
+
+					View.BufferLocation = NewLocation.GetGPUVirtualAddress() + OffsetInBuffer;
+					Cache.Resources[StreamIndex] = NewLocation.GetResource();
+					bNeedSetVB = true;
+				}
+			}
+		}
+	}
+
 	D3D12_STATE_CACHE_INLINE void ClearVertexBuffers()
 	{
 		PipelineState.Graphics.VBCache.Clear();
