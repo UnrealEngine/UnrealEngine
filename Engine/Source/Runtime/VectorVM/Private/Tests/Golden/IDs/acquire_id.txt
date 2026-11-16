@@ -1,0 +1,46 @@
+# VectorVM golden snapshot: IDs/acquire_id
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 0
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 3
+NumOutputInstructions: 3
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (0):
+InputRemapTable (2): 0 0
+InputDataSetOffsets (8): 0 1 2 2 2 2 2 0
+OutputRemapDataSetIdx (3): 0 0 0
+OutputRemapDataType (3): 0 1 1
+OutputRemapDst (3): 0 0 1
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 0
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[2] = inputdata_int32();
+2	| R[0] = acquireindex(I[1]);
+3	| acquire_id();
+4	| outputdata_float(0, 0, R[0], I[0]);
+5	| outputdata_int32(0, 0, R[0], O[1]);
+6	| outputdata_int32(0, 1, R[0], O[2]);
+7	| done();
+-------------------------------
+Optimized bytecode (37 bytes)
+56 01 00 00 5e 05 00 06 00 00 53 01 00 00 00 04
+00 54 02 00 05 00 06 00 05 00 06 00 00 00 00 00
+00 00 00 00 00

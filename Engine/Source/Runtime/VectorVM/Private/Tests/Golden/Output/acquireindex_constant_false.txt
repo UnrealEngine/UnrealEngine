@@ -1,0 +1,43 @@
+# VectorVM golden snapshot: Output/acquireindex_constant_false
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 2
+NumOutputInstructions: 2
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 1
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (2): 0 0
+OutputRemapDataType (2): 0 1
+OutputRemapDst (2): 0 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[0] = acquireindex(C[0]);
+2	| outputdata_float(0, 0, R[0], I[0]);
+3	| O[1] = exec_index();
+4	| outputdata_int32(0, 0, R[0], O[1]);
+5	| done();
+-------------------------------
+Optimized bytecode (30 bytes)
+56 00 00 00 53 01 00 01 00 03 00 58 04 00 54 01
+00 04 00 04 00 00 00 00 00 00 00 00 00 00

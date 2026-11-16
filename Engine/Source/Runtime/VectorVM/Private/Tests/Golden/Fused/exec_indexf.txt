@@ -1,0 +1,41 @@
+# VectorVM golden snapshot: Fused/exec_indexf
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 0
+NumNoAdvanceInputs: 0
+NumInputDataSets: 0
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (0):
+InputDataSetOffsets (0):
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 5
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (5 Ops)
+-------------------------------
+0	| R[0] = acquireindex(C[0]);
+2	| O[0] = exec_indexf();
+3	| outputdata_float(0, 0, R[0], O[0]);
+4	| done();
+-------------------------------
+Optimized bytecode (23 bytes)
+56 00 00 00 62 01 00 53 01 00 01 00 01 00 00 00
+00 00 00 00 00 00 00

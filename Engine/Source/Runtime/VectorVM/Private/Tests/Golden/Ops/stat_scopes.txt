@@ -1,0 +1,49 @@
+# VectorVM golden snapshot: Ops/stat_scopes
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 11
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (11 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| enter_stat_scope();
+3	| R[0] = acquireindex(C[0]);
+4	| enter_stat_scope();
+5	| O[0] = add(I[0], I[1]);
+6	| O[0] = mul(O[0], I[1]);
+7	| outputdata_float(0, 0, R[0], O[0]);
+8	| exit_stat_scope();
+9	| exit_stat_scope();
+10	| done();
+-------------------------------
+Optimized bytecode (34 bytes)
+56 00 00 00 01 01 00 02 00 05 00 03 05 00 02 00
+05 00 53 01 00 05 00 05 00 00 00 00 00 00 00 00
+00 00

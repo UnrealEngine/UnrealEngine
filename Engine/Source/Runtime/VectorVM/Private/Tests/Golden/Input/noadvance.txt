@@ -1,0 +1,51 @@
+# VectorVM golden snapshot: Input/noadvance
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 4
+NumNoAdvanceInputs: 2
+NumInputDataSets: 1
+NumOutputsRemapped: 4
+NumOutputInstructions: 4
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (4): 0 0 1 1
+InputDataSetOffsets (8): 0 1 2 2 3 4 4 2
+OutputRemapDataSetIdx (4): 0 0 0 0
+OutputRemapDataType (4): 0 1 0 1
+OutputRemapDst (4): 0 0 1 1
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 12
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (12 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[1] = inputdata_noadvance_float();
+2	| R[2] = inputdata_int32();
+3	| R[3] = inputdata_noadvance_int32();
+4	| R[0] = acquireindex(C[0]);
+5	| outputdata_float(0, 1, R[0], I[2]);
+6	| O[1] = add(I[0], I[2]);
+7	| outputdata_float(0, 0, R[0], O[1]);
+8	| outputdata_int32(0, 1, R[0], I[3]);
+9	| O[1] = addi(I[1], I[3]);
+10	| outputdata_int32(0, 0, R[0], O[1]);
+11	| done();
+-------------------------------
+Optimized bytecode (55 bytes)
+56 00 00 00 53 01 00 03 00 0b 00 01 01 00 03 00
+0a 00 53 01 00 0a 00 09 00 54 01 00 04 00 0c 00
+2c 02 00 04 00 0a 00 54 01 00 0a 00 0a 00 00 00
+00 00 00 00 00 00 00

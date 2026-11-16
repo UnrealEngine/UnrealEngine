@@ -1,0 +1,52 @@
+# VectorVM golden snapshot: Output/two_datasets
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 4
+NumOutputInstructions: 4
+MaxOutputDataSet: 2
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 3
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (4): 0 0 1 1
+OutputRemapDataType (4): 0 1 0 1
+OutputRemapDst (4): 0 0 0 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 12
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (12 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| O[3] = exec_index();
+2	| O[0] = bit_and(O[3], C[0]);
+3	| O[2] = cmpeqi(O[0], C[1]);
+4	| O[2] = acquireindex(O[2]);
+5	| O[0] = cmpneqi(O[0], C[2]);
+6	| O[0] = acquireindex(O[0]);
+7	| outputdata_float(0, 0, R[2], I[0]);
+8	| outputdata_float(1, 0, R[0], I[0]);
+9	| outputdata_int32(0, 0, R[2], O[3]);
+10	| outputdata_int32(1, 0, R[0], O[3]);
+11	| done();
+-------------------------------
+Optimized bytecode (69 bytes)
+58 08 00 3d 08 00 00 00 05 00 3b 05 00 01 00 07
+00 56 07 00 00 3c 05 00 02 00 05 00 56 05 00 01
+53 01 00 03 00 05 00 53 01 01 03 00 07 00 54 01
+00 08 00 06 00 54 01 01 08 00 08 00 00 00 00 00
+00 00 00 00 00

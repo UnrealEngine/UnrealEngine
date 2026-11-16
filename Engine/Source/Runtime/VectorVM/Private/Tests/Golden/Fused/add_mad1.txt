@@ -1,0 +1,706 @@
+FusedOpFormed(add_mad1_RRRR): yes
+# VectorVM golden snapshot: add_mad1_RRRR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 4
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (4): 0 1 2 3
+InputDataSetOffsets (8): 0 4 4 4 4 4 4 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 9
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (9 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| R[4] = inputdata_float();
+3	| R[5] = inputdata_float();
+4	| R[0] = acquireindex(C[0]);
+6	| O[0] = add_mad1(I[0], I[1], I[2], I[3]);
+7	| outputdata_float(0, 0, R[0], O[0]);
+8	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 00 00 00 91 01 00 02 00 03 00 04 00 09 00 53
+01 00 09 00 09 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CRRR): yes
+# VectorVM golden snapshot: add_mad1_CRRR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 3
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (3): 0 1 2
+InputDataSetOffsets (8): 0 3 3 3 3 3 3 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| R[4] = inputdata_float();
+2	| R[5] = inputdata_float();
+3	| R[0] = acquireindex(C[1]);
+5	| O[0] = add_mad1(C[0], I[0], I[1], I[2]);
+6	| outputdata_float(0, 0, R[0], O[0]);
+7	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 01 00 00 91 00 00 02 00 03 00 04 00 08 00 53
+01 00 08 00 08 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RCRR): yes
+# VectorVM golden snapshot: add_mad1_RCRR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 3
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (3): 0 1 2
+InputDataSetOffsets (8): 0 3 3 3 3 3 3 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[4] = inputdata_float();
+2	| R[5] = inputdata_float();
+3	| R[0] = acquireindex(C[1]);
+5	| O[0] = add_mad1(I[0], C[0], I[1], I[2]);
+6	| outputdata_float(0, 0, R[0], O[0]);
+7	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 01 00 00 91 02 00 00 00 03 00 04 00 08 00 53
+01 00 08 00 08 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CCRR): yes
+# VectorVM golden snapshot: add_mad1_CCRR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| R[4] = inputdata_float();
+1	| R[5] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(C[0], C[1], I[0], I[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 00 00 01 00 03 00 04 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RRCR): yes
+# VectorVM golden snapshot: add_mad1_RRCR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 3
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (3): 0 1 2
+InputDataSetOffsets (8): 0 3 3 3 3 3 3 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| R[5] = inputdata_float();
+3	| R[0] = acquireindex(C[1]);
+5	| O[0] = add_mad1(I[0], I[1], C[0], I[2]);
+6	| outputdata_float(0, 0, R[0], O[0]);
+7	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 01 00 00 91 02 00 03 00 00 00 04 00 08 00 53
+01 00 08 00 08 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CRCR): yes
+# VectorVM golden snapshot: add_mad1_CRCR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| R[5] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(C[0], I[0], C[1], I[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 00 00 03 00 01 00 04 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RCCR): yes
+# VectorVM golden snapshot: add_mad1_RCCR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[5] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(I[0], C[0], C[1], I[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 03 00 00 00 01 00 04 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CCCR): yes
+# VectorVM golden snapshot: add_mad1_CCCR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 4
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (4): 1 2 3 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 4
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| R[5] = inputdata_float();
+1	| R[0] = acquireindex(C[3]);
+3	| O[0] = add_mad1(C[0], C[1], C[2], I[0]);
+4	| outputdata_float(0, 0, R[0], O[0]);
+5	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 03 00 00 91 00 00 01 00 02 00 04 00 06 00 53
+01 00 06 00 06 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RRRC): yes
+# VectorVM golden snapshot: add_mad1_RRRC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 3
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (3): 0 1 2
+InputDataSetOffsets (8): 0 3 3 3 3 3 3 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| R[4] = inputdata_float();
+3	| R[0] = acquireindex(C[1]);
+5	| O[0] = add_mad1(I[0], I[1], I[2], C[0]);
+6	| outputdata_float(0, 0, R[0], O[0]);
+7	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 01 00 00 91 02 00 03 00 04 00 00 00 08 00 53
+01 00 08 00 08 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CRRC): yes
+# VectorVM golden snapshot: add_mad1_CRRC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| R[4] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(C[0], I[0], I[1], C[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 00 00 03 00 04 00 01 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RCRC): yes
+# VectorVM golden snapshot: add_mad1_RCRC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[4] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(I[0], C[0], I[1], C[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 03 00 00 00 04 00 01 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CCRC): yes
+# VectorVM golden snapshot: add_mad1_CCRC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 4
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (4): 1 2 3 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 4
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| R[4] = inputdata_float();
+1	| R[0] = acquireindex(C[3]);
+3	| O[0] = add_mad1(C[0], C[1], I[0], C[2]);
+4	| outputdata_float(0, 0, R[0], O[0]);
+5	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 03 00 00 91 00 00 01 00 04 00 02 00 06 00 53
+01 00 06 00 06 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RRCC): yes
+# VectorVM golden snapshot: add_mad1_RRCC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 7
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (7 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| R[0] = acquireindex(C[2]);
+4	| O[0] = add_mad1(I[0], I[1], C[0], C[1]);
+5	| outputdata_float(0, 0, R[0], O[0]);
+6	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 02 00 00 91 03 00 04 00 00 00 01 00 07 00 53
+01 00 07 00 07 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CRCC): yes
+# VectorVM golden snapshot: add_mad1_CRCC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 4
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (4): 1 2 3 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 4
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| R[0] = acquireindex(C[3]);
+3	| O[0] = add_mad1(C[0], I[0], C[1], C[2]);
+4	| outputdata_float(0, 0, R[0], O[0]);
+5	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 03 00 00 91 00 00 04 00 01 00 02 00 06 00 53
+01 00 06 00 06 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_RCCC): yes
+# VectorVM golden snapshot: add_mad1_RCCC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 4
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (4): 1 2 3 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 4
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[0] = acquireindex(C[3]);
+3	| O[0] = add_mad1(I[0], C[0], C[1], C[2]);
+4	| outputdata_float(0, 0, R[0], O[0]);
+5	| done();
+-------------------------------
+Optimized bytecode (31 bytes)
+56 03 00 00 91 04 00 00 00 01 00 02 00 06 00 53
+01 00 06 00 06 00 00 00 00 00 00 00 00 00 00
+FusedOpFormed(add_mad1_CCCC): no
+# VectorVM golden snapshot: add_mad1_CCCC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 5
+NumInputsRemapped: 0
+NumNoAdvanceInputs: 0
+NumInputDataSets: 0
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (5): 1 2 3 4 0
+InputRemapTable (0):
+InputDataSetOffsets (0):
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 5
+Num Constants: 5
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (5 Ops)
+-------------------------------
+0	| R[0] = acquireindex(C[4]);
+1	| O[0] = add(C[0], C[1]);
+2	| O[0] = mad(C[2], C[3], O[0]);
+3	| outputdata_float(0, 0, R[0], O[0]);
+4	| done();
+-------------------------------
+Optimized bytecode (36 bytes)
+56 04 00 00 01 00 00 01 00 05 00 05 02 00 03 00
+05 00 05 00 53 01 00 05 00 05 00 00 00 00 00 00
+00 00 00 00

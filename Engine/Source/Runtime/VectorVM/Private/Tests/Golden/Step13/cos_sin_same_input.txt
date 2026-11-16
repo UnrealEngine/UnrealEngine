@@ -1,0 +1,46 @@
+# VectorVM golden snapshot: Step13/cos_sin_same_input
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 2
+NumOutputInstructions: 2
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (2): 0 0
+OutputRemapDataType (2): 0 0
+OutputRemapDst (2): 0 1
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 8
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (8 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[1] = inputdata_float();
+2	| R[0] = acquireindex(C[0]);
+3	| O[1] = cos(I[0]);
+4	| outputdata_float(0, 0, R[0], O[1]);
+5	| O[1] = sin(I[0]);
+6	| outputdata_float(0, 1, R[0], O[1]);
+7	| done();
+-------------------------------
+Optimized bytecode (37 bytes)
+56 00 00 00 11 01 00 06 00 53 01 00 06 00 05 00
+10 01 00 06 00 53 01 00 06 00 06 00 00 00 00 00
+00 00 00 00 00

@@ -1,0 +1,46 @@
+# VectorVM golden snapshot: Fused/exec_index_addi
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 2
+NumOutputInstructions: 2
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 0 2 2 2 2 2 0
+OutputRemapDataSetIdx (2): 0 0
+OutputRemapDataType (2): 1 1
+OutputRemapDst (2): 0 1
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 9
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (9 Ops)
+-------------------------------
+0	| R[0] = inputdata_int32();
+1	| O[1] = inputdata_int32();
+2	| R[0] = acquireindex(C[1]);
+4	| O[1] = exec_index_addi(I[0]);
+5	| outputdata_int32(0, 0, R[0], O[1]);
+6	| O[1] = muli(I[1], C[0]);
+7	| outputdata_int32(0, 1, R[0], O[1]);
+8	| done();
+-------------------------------
+Optimized bytecode (39 bytes)
+56 01 00 00 63 02 00 07 00 54 01 00 07 00 06 00
+2e 03 00 00 00 07 00 54 01 00 07 00 07 00 00 00
+00 00 00 00 00 00 00

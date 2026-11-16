@@ -1,0 +1,168 @@
+# VectorVM golden snapshot: step_RR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 1
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 0
+InputRemapTable (2): 0 1
+InputDataSetOffsets (8): 0 2 2 2 2 2 2 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 6
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (6 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[0] = inputdata_float();
+2	| R[0] = acquireindex(C[0]);
+3	| O[0] = step(I[0], I[1]);
+4	| outputdata_float(0, 0, R[0], O[0]);
+5	| done();
+-------------------------------
+Optimized bytecode (27 bytes)
+56 00 00 00 22 01 00 02 00 05 00 53 01 00 05 00
+05 00 00 00 00 00 00 00 00 00 00
+# VectorVM golden snapshot: step_CR
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 5
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (5 Ops)
+-------------------------------
+0	| O[0] = inputdata_float();
+1	| R[0] = acquireindex(C[1]);
+2	| O[0] = step(C[0], I[0]);
+3	| outputdata_float(0, 0, R[0], O[0]);
+4	| done();
+-------------------------------
+Optimized bytecode (27 bytes)
+56 01 00 00 22 00 00 02 00 04 00 53 01 00 04 00
+04 00 00 00 00 00 00 00 00 00 00
+# VectorVM golden snapshot: step_RC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 2
+NumInputsRemapped: 1
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 0
+InputRemapTable (1): 0
+InputDataSetOffsets (8): 0 1 1 1 1 1 1 0
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 5
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (5 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| R[0] = acquireindex(C[1]);
+2	| O[0] = step(I[0], C[0]);
+3	| outputdata_float(0, 0, R[0], O[0]);
+4	| done();
+-------------------------------
+Optimized bytecode (27 bytes)
+56 01 00 00 22 02 00 00 00 04 00 53 01 00 04 00
+04 00 00 00 00 00 00 00 00 00 00
+# VectorVM golden snapshot: step_CC
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 0
+NumConstsRemapped: 3
+NumInputsRemapped: 0
+NumNoAdvanceInputs: 0
+NumInputDataSets: 0
+NumOutputsRemapped: 1
+NumOutputInstructions: 1
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (3): 1 2 0
+InputRemapTable (0):
+InputDataSetOffsets (0):
+OutputRemapDataSetIdx (1): 0
+OutputRemapDataType (1): 0
+OutputRemapDst (1): 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 4
+Num Constants: 3
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (4 Ops)
+-------------------------------
+0	| R[0] = acquireindex(C[2]);
+1	| O[0] = step(C[0], C[1]);
+2	| outputdata_float(0, 0, R[0], O[0]);
+3	| done();
+-------------------------------
+Optimized bytecode (27 bytes)
+56 02 00 00 22 00 00 01 00 03 00 53 01 00 03 00
+03 00 00 00 00 00 00 00 00 00 00

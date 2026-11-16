@@ -1,0 +1,95 @@
+# VectorVM golden snapshot: kill_input_mask
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 1
+NumConstsRemapped: 1
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 4
+NumOutputInstructions: 4
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (1): 1
+InputRemapTable (2): 0 0
+InputDataSetOffsets (8): 0 1 2 2 2 2 2 0
+OutputRemapDataSetIdx (4): 0 0 0 0
+OutputRemapDataType (4): 0 1 0 2
+OutputRemapDst (4): 0 0 1 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 9
+Num Constants: 1
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (9 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[1] = inputdata_int32();
+2	| R[0] = acquireindex(I[1]);
+3	| O[1] = exec_index();
+4	| outputdata_float(0, 0, R[0], I[0]);
+5	| outputdata_float(0, 1, R[0], C[0]);
+6	| outputdata_int32(0, 0, R[0], O[1]);
+7	| outputdata_half(0, 0, R[0], I[0]);
+8	| done();
+-------------------------------
+Optimized bytecode (41 bytes)
+56 03 00 00 58 07 00 53 02 00 02 00 01 00 06 00
+08 00 54 01 00 07 00 07 00 55 01 00 02 00 09 00
+00 00 00 00 00 00 00 00 00
+# VectorVM golden snapshot: kill_computed_mask
+# Regenerate with -VVMUpdateGolden or vm.Tests.UpdateGolden 1 (see Tests/README.md)
+OptimizerErrorFlags: 0x00000000
+NumTempRegisters: 1
+NumConstsRemapped: 2
+NumInputsRemapped: 2
+NumNoAdvanceInputs: 0
+NumInputDataSets: 1
+NumOutputsRemapped: 4
+NumOutputInstructions: 4
+MaxOutputDataSet: 1
+NumExtFns: 0 MaxExtFnRegisters: 0 NumDummyRegsReq: 0 MaxExtFnUsed: -1
+Flags: 0x00000001
+ConstRemap (2): 1 2
+InputRemapTable (2): 0 0
+InputDataSetOffsets (8): 0 1 2 2 2 2 2 0
+OutputRemapDataSetIdx (4): 0 0 0 0
+OutputRemapDataType (4): 0 1 0 2
+OutputRemapDst (4): 0 0 1 0
+ExtFnTable (0):
+
+-------------------------------
+Summary
+-------------------------------
+Num Byte Code Ops: 10
+Num Constants: 2
+
+-------------------------------
+Constant Table
+-------------------------------
+-------------------------------
+Byte Code (10 Ops)
+-------------------------------
+0	| R[0] = inputdata_float();
+1	| O[1] = inputdata_int32();
+2	| R[0] = cmpneqi(I[1], C[0]);
+3	| R[0] = acquireindex(R[0]);
+4	| O[1] = exec_index();
+5	| outputdata_float(0, 0, R[0], I[0]);
+6	| outputdata_float(0, 1, R[0], C[1]);
+7	| outputdata_int32(0, 0, R[0], O[1]);
+8	| outputdata_half(0, 0, R[0], I[0]);
+9	| done();
+-------------------------------
+Optimized bytecode (48 bytes)
+3c 04 00 01 00 00 00 56 00 00 00 58 08 00 53 02
+00 03 00 02 00 07 00 09 00 54 01 00 08 00 08 00
+55 01 00 03 00 0a 00 00 00 00 00 00 00 00 00 00
