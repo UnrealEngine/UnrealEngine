@@ -811,6 +811,12 @@ public class WasmPlatform : Platform
 		}
 		if (Params.SkipPak)
 		{
+			if (Params.HasIterateSharedCookedBuild && !Params.SkipStage)
+			{
+				// the shared build's staged paks would replace the kept ones, while its layout record is never copied in
+				// (StageNoBookkeepingOfOtherBuilds), so the stage's record would describe paks it no longer has
+				throw new AutomationException("Wasm: -skippak keeps the stage's paks and their layout record, but -iteratesharedcookedbuild copies the shared build's staged paks over them: drop -skippak, or -iteratesharedcookedbuild");
+			}
 			RefuseReusedPaksThatDoNotFit(Params, SC);
 		}
 		else
@@ -819,6 +825,59 @@ public class WasmPlatform : Platform
 		}
 		StagedParams = Params;
 		DeletePageLists(SC.StageDirectory);
+		StageNoBookkeepingOfOtherBuilds(Params);
+	}
+
+	/// <summary>The command whose staging leaves other builds' layout records and file lists out (StageNoBookkeepingOfOtherBuilds)</summary>
+	ProjectParams BookkeepingFilteredParams;
+
+	/// <summary>Keeps every layout record and the page's file lists out of what staging copies into the stage: only the stage's own
+	/// steps write them (WriteLayoutRecord once the paks exist, Package last). -iteratesharedcookedbuild stages the shared build's
+	/// whole staged folder, its record and lists with it, and UAT copies that before PostStagingFileCopy runs, so a staging that
+	/// stopped in the copy or before PostStagingFileCopy left another build's record and lists on the stage, which the next staging
+	/// that keeps the paks (-skippak), Package, -archive, -deploy and -run took as the stage's own. Staging's file list is final when
+	/// CreateStagingManifest calls FinalizeDeploymentContextCallback, on each of its paths (DLC, -IterateSharedBuildUsePrecompiledExe),
+	/// so the filter runs there, after a callback the command set, once per command</summary>
+	/// <param name="Params">The command's parameters</param>
+	void StageNoBookkeepingOfOtherBuilds(ProjectParams Params)
+	{
+		if (ReferenceEquals(BookkeepingFilteredParams, Params))
+		{
+			return;
+		}
+		BookkeepingFilteredParams = Params;
+		Action<ProjectParams, DeploymentContext> Previous = Params.FinalizeDeploymentContextCallback;
+		Params.FinalizeDeploymentContextCallback = (P, Context) =>
+		{
+			Previous?.Invoke(P, Context);
+			if (Context.StageTargetPlatform is WasmPlatform)
+			{
+				RemoveBookkeepingFromFilesToStage(Context);
+			}
+		};
+	}
+
+	/// <summary>Whether a staged path is the stage's own bookkeeping: a layout record (any depth) or one of the page's file lists
+	/// (the stage's root)</summary>
+	/// <param name="Relative">The staged path, '/' separated</param>
+	/// <returns>True for a file no staging copies in</returns>
+	static bool IsStageBookkeeping(string Relative)
+	{
+		return IsLayoutRecord(Relative) || PageLists.Contains(Relative, StringComparer.OrdinalIgnoreCase);
+	}
+
+	/// <summary>Removes the stage's bookkeeping (IsStageBookkeeping) from the files staging will copy</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	static void RemoveBookkeepingFromFilesToStage(DeploymentContext SC)
+	{
+		foreach (Dictionary<StagedFileReference, FileReference> Files in new[] { SC.FilesToStage.NonUFSFiles, SC.FilesToStage.NonUFSDebugFiles, SC.FilesToStage.UFSFiles })
+		{
+			foreach (StagedFileReference Staged in Files.Keys.Where(x => IsStageBookkeeping(x.Name)).ToList())
+			{
+				Logger.LogInformation("Wasm: {Staged} is not copied from {Source}: it describes the build it came from; this stage's own is written by its staging and Package", Staged.Name, Files[Staged]);
+				Files.Remove(Staged);
+			}
+		}
 	}
 
 	/// <summary>Stops a -skippak restage, before anything in the stage changes, when the paks it would reuse do not fit: a mobile tier
