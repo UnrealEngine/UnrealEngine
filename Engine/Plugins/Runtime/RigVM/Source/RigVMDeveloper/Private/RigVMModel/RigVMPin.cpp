@@ -1898,7 +1898,13 @@ bool URigVMPin::IsBoundToInputArgument() const
 		return false;
 	}
 
-	if (URigVMFunctionEntryNode* EntryNode = GetGraph()->GetEntryNode())
+	const URigVMGraph* Graph = GetGraph();
+	if (!Graph)
+	{
+		return false;
+	}
+
+	if (URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode())
 	{
 		if (const URigVMPin* InterfacePin = EntryNode->FindPin(VariableName))
 		{
