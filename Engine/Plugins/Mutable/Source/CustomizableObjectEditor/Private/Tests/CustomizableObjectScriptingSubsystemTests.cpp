@@ -3,7 +3,12 @@
 #include "MuCOE/CustomizableObjectScriptingSubsystem.h"
 
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCO/CustomizableObjectSystem.h"
+#include "MuR/Model.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCOE/CompilationOptions.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 
@@ -12,14 +17,19 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Containers/Ticker.h"
 #include "Editor.h"
+#include "HAL/FileManager.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -117,6 +127,9 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	UCustomizableObjectScriptingSubsystem* Scripting = nullptr;
 	FString Folder;
 	TArray<TWeakObjectPtr<UObject>> ObjectsToDelete;
+
+	/** Tickers of latent tests, removed after each test, also when it times out. */
+	TArray<FTSTicker::FDelegateHandle> Tickers;
 
 	/** Creates a root Customizable Object in the test folder. */
 	UCustomizableObject* CreateObject(const FString& Name, bool bMakeUniqueName = false)
@@ -239,6 +252,146 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 			{ { TEXT("ParameterName"), TEXT("Height") }, { TEXT("DefaultValue"), TEXT("0.25") } }, FVector2D(-400, 0));
 	}
 
+	/**
+	 * Compiles an object before returning, through the runtime: the instance tests need a compiled object to start from.
+	 * CompileCustomizableObject compiles in the background, and its own tests wait for it.
+	 */
+	bool CompileNow(UCustomizableObject* Object)
+	{
+		bool bErrors = true;
+		FCompileParams Params;
+		Params.bAsync = false;
+		Params.bSkipIfNotOutOfDate = false;
+		Params.CallbackNative.BindLambda([&bErrors](const FCompileCallbackParams& CallbackParams)
+		{
+			bErrors = CallbackParams.bRequestFailed || CallbackParams.bErrors;
+		});
+
+		Object->Compile(Params);
+		return TestFalse(TEXT("Compile errors"), bErrors) && TestTrue(TEXT("Compiled"), Object->IsCompiled());
+	}
+
+
+	/** Waits until an async result completes, then calls Then. Fails the test if the result never completes. */
+	template<typename ResultType>
+	void WaitForResult(ResultType* AsyncResult, const FDoneDelegate& Done, TFunction<void(const ResultType&)> Then)
+	{
+		if (!TestNotNull(TEXT("Async result"), AsyncResult))
+		{
+			Done.Execute();
+			return;
+		}
+
+		Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[Done, Then = MoveTemp(Then), StrongResult = TStrongObjectPtr<ResultType>(AsyncResult)](float)
+		{
+			if (!StrongResult->bIsComplete)
+			{
+				return true;
+			}
+
+			Then(*StrongResult);
+			Done.Execute();
+			return false;
+		})));
+	}
+
+
+	/** Creates an instance of Object in the test folder. */
+	UCustomizableObjectInstance* CreateInstance(UCustomizableObject* Object, const FString& Name)
+	{
+		UCustomizableObjectInstance* Instance = Scripting->CreateCustomizableObjectInstance(Folder / Name, Object);
+		ObjectsToDelete.Add(Instance);
+		return Instance;
+	}
+
+
+	/**
+	 * Creates and compiles an object with a component whose mesh is a Skeletal Mesh Parameter, "Body Mesh", defaulting to
+	 * SkeletalCubeMesh, and two states, "Default" and "Mesh Selection". Null if it does not compile.
+	 */
+	UCustomizableObject* CreateCompiledObject(const FString& Name)
+	{
+		UCustomizableObject* Object = CreateUncompiledObject(Name);
+		return CompileNow(Object) ? Object : nullptr;
+	}
+
+
+	/** Creates the object CreateCompiledObject compiles, without compiling it. */
+	UCustomizableObject* CreateUncompiledObject(const FString& Name)
+	{
+		UCustomizableObject* Object = CreateObject(Name);
+		const FCustomizableObjectScriptingNodeInfo Parameter = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMeshParameter"),
+			{ { TEXT("ParameterName"), TEXT("Body Mesh") }, { TEXT("DefaultValue"), SkeletalCubeMesh }, { TEXT("ReferenceValue"), SkeletalCubeMesh } }, FVector2D(-900, 0));
+		const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"),
+			{ { TEXT("ReferenceSkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-450, 0));
+		const FCustomizableObjectScriptingNodeInfo BaseNode = GetBaseNode(Object);
+		Scripting->AddLink(Object, Parameter.Name + TEXT(".Passthrough Skeletal Mesh"), Component.Name + TEXT(".Passthrough Skeletal Mesh"));
+		Scripting->AddLink(Object, Component.Name + TEXT(".Component"), BaseNode.Name + TEXT(".Components"));
+		Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
+			TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\")))") } });
+
+		return Object;
+	}
+
+
+	/**
+	 * Creates and compiles an object like CreateCompiledObject's, with its states, whose mesh goes through a switch driven by
+	 * an enum parameter, EnumName, of values "Hat", "Cape" and "Boots". Null if it does not compile.
+	 */
+	UCustomizableObject* CreateCompiledObjectWithEnum(const FString& Name, const FString& EnumName = TEXT("Outfit"))
+	{
+		UCustomizableObject* Object = CreateObject(Name);
+		const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMeshParameter"),
+			{ { TEXT("ParameterName"), TEXT("Body Mesh") }, { TEXT("DefaultValue"), SkeletalCubeMesh }, { TEXT("ReferenceValue"), SkeletalCubeMesh } }, FVector2D(-1300, 0));
+		const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"),
+			{ { TEXT("ReferenceSkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-450, 0));
+		const FCustomizableObjectScriptingPinInfo* MeshInput = FindPin(Component, TEXT("Passthrough Skeletal Mesh"), TEXT("Input"));
+		if (!TestNotNull(TEXT("Component mesh pin"), MeshInput))
+		{
+			return nullptr;
+		}
+
+		const FCustomizableObjectScriptingNodeInfo Enum = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeEnumParameter"),
+			{ { TEXT("ParameterName"), EnumName }, { TEXT("Values"), TEXT("((Name=\"Hat\"),(Name=\"Cape\"),(Name=\"Boots\"))") } }, FVector2D(-1300, 300));
+		const FCustomizableObjectScriptingNodeInfo Switch = Scripting->AddNode(Object, TEXT("UCONodeSwitch"), { { TEXT("PinType"), MeshInput->PinType } }, FVector2D(-850, 0));
+		const FCustomizableObjectScriptingPinInfo* SwitchOutput = Switch.Pins.FindByPredicate(
+			[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output"); });
+		if (!TestNotNull(TEXT("Switch output pin"), SwitchOutput))
+		{
+			return nullptr;
+		}
+
+		Scripting->AddLink(Object, Enum.Name + TEXT(".Enum"), Switch.Name + TEXT(".Switch Parameter"));
+		for (const TCHAR* Option : { TEXT("Hat"), TEXT("Cape"), TEXT("Boots") })
+		{
+			Scripting->AddLink(Object, Mesh.Name + TEXT(".Passthrough Skeletal Mesh"), Switch.Name + TEXT(".") + Option);
+		}
+
+		Scripting->AddLink(Object, SwitchOutput->Path, MeshInput->Path);
+		const FCustomizableObjectScriptingNodeInfo BaseNode = GetBaseNode(Object);
+		Scripting->AddLink(Object, Component.Name + TEXT(".Component"), BaseNode.Name + TEXT(".Components"));
+		Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
+			TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\")))") } });
+
+		return CompileNow(Object) ? Object : nullptr;
+	}
+
+
+	const FCustomizableObjectScriptingInstanceParameterInfo* FindInstanceParameter(const FCustomizableObjectScriptingInstanceInfo& Info, const FString& Name) const
+	{
+		return Info.Parameters.FindByPredicate([&](const FCustomizableObjectScriptingInstanceParameterInfo& Parameter) { return Parameter.Name == Name; });
+	}
+
+
+	USkeletalMesh* LoadSkeletalCube() const
+	{
+		return LoadObject<USkeletalMesh>(nullptr, SkeletalCubeMesh);
+	}
+
+
+	const TCHAR* SkeletalCubeMesh = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
+
 END_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec)
 
 void FCustomizableObjectScriptingSubsystemSpec::Define()
@@ -280,6 +433,17 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 		}
 
 		ObjectsToDelete.Reset();
+
+		for (const FTSTicker::FDelegateHandle& Ticker : Tickers)
+		{
+			FTSTicker::RemoveTicker(Ticker);
+		}
+
+		Tickers.Reset();
+
+		// Deleting saved assets (e.g. baked ones) leaves their folders on disk
+		IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(Folder + TEXT("/")), /*RequireExists*/ false, /*Tree*/ true);
+		IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(FPackageName::GetLongPackagePath(Folder) + TEXT("/")), /*RequireExists*/ false, /*Tree*/ false);
 	});
 
 	Describe(TEXT("Toolset"), [this]()
@@ -436,6 +600,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object] Customizable Object '"));
 			const UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(Parent, /*bGatherReferences*/ false);
 			TestTrue(TEXT("Not compiled: the result has the error"), AsyncResult && AsyncResult->Error.StartsWith(TEXT("[InvalidArgument:Object]")));
+
+			// Every compilation, e.g. the editor's or an instance update's automatic one, builds its options without a root
+			const FCompilationOptions Options = GetCompilationOptions(*Parent);
+			TestNull(TEXT("No root: the default options"), Options.TargetPlatform);
 
 			ParentBase->ParentObject = nullptr;
 			Parent->GetPrivate()->SetIsChildObject(false);
@@ -2192,6 +2360,770 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			TestTrue(TEXT("No links"), Scripting->GetGraphInfo(Object).Links.IsEmpty());
+		});
+	});
+	Describe(TEXT("Instances"), [this]()
+	{
+		It(TEXT("creates an instance asset of an object, which need not be compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_Instanced"));
+			const UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_Plain"));
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Package"), GetPackageName(Instance), Folder / TEXT("COI_Plain"));
+			TestTrue(TEXT("Asset"), Instance->IsAsset());
+			TestTrue(TEXT("Object"), Instance->GetCustomizableObject() == Object);
+
+			const FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(const_cast<UCustomizableObjectInstance*>(Instance));
+			TestTrue(TEXT("Info object"), Info.Object == Object);
+			TestTrue(TEXT("No parameters before compiling"), Info.Parameters.IsEmpty());
+		});
+
+		It(TEXT("makes a unique name only when asked"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_UniqueInstance"));
+			const UCustomizableObjectInstance* First = CreateInstance(Object, TEXT("COI_Unique"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] An asset already exists"));
+			TestNull(TEXT("Taken name refused"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Unique"), Object));
+
+			UCustomizableObjectInstance* Second = Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Unique"), Object, /*bMakeUniqueName*/ true);
+			ObjectsToDelete.Add(Second);
+			TestTrue(TEXT("Second instance next to the first"), First && Second && GetPackageName(First) != GetPackageName(Second));
+		});
+
+		It(TEXT("raises without an object, in a read-only folder, or for an object the reference policy refuses"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_PolicyTarget"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object] No Customizable Object provided."));
+			TestNull(TEXT("No object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_NoObject"), nullptr));
+
+			// The instance asset could not be saved referencing it
+			UCustomizableObject* Transient = NewObject<UCustomizableObject>(GetTransientPackage());
+			ObjectsToDelete.Add(Transient);
+			AddExpectedErrorPlain(TEXT("is transient: instance '"));
+			TestNull(TEXT("Transient object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_TransientObject"), Transient));
+
+			{
+				FScopedRefusingReferencePolicy Policy(TEXT("CO_PolicyTarget"));
+				AddExpectedErrorPlain(TEXT("refused by the project's asset reference policy"));
+				TestNull(TEXT("Refused object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Refused"), Object));
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:AssetPath]"));
+				TestNull(TEXT("Read-only folder"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_ReadOnly"), Object));
+			}
+		});
+
+		It(TEXT("deletes an instance, and refuses to delete its object while the instance references it"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ReferencedByInstance"));
+			const UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_Delete"));
+			const FString ObjectPath = Object->GetPathName();
+			const FString InstancePath = Instance->GetPathName();
+
+			AddExpectedErrorPlain(TEXT("' is still referenced by: ") + GetPackageName(Instance));
+			Scripting->DeleteCustomizableObject(GetPackageName(Object));
+			TestNotNull(TEXT("Object kept"), FindObject<UCustomizableObject>(nullptr, *ObjectPath));
+
+			AddExpectedErrorPlain(TEXT("not a Customizable Object instance"));
+			Scripting->DeleteCustomizableObjectInstance(GetPackageName(Object));
+
+			Scripting->DeleteCustomizableObjectInstance(GetPackageName(Instance));
+			TestNull(TEXT("Instance deleted"), FindObject<UCustomizableObjectInstance>(nullptr, *InstancePath));
+		});
+
+		It(TEXT("makes an instance an instance of another object, as one undo step"), [this]()
+		{
+			// Compiled: undo updates the instance, which would otherwise start compiling its object after the test
+			UCustomizableObject* First = CreateCompiledObject(TEXT("CO_First"));
+			UCustomizableObject* Second = CreateCompiledObject(TEXT("CO_Second"));
+			UCustomizableObjectInstance* Instance = First && Second ? CreateInstance(First, TEXT("COI_Retarget")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetInstanceCustomizableObject(Instance, Second);
+			TestTrue(TEXT("Second object"), Instance->GetCustomizableObject() == Second);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("First object after undo"), Instance->GetCustomizableObject() == First);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object]"));
+			Scripting->SetInstanceCustomizableObject(Instance, nullptr);
+			TestTrue(TEXT("Object kept"), Instance->GetCustomizableObject() == First);
+		});
+	});
+
+	Describe(TEXT("InstanceParameters"), [this]()
+	{
+		It(TEXT("lists the parameters of an instance with their values, and sets them as one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceParameters"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Parameters")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			TestEqual(TEXT("Current state"), Info.CurrentState, FString(TEXT("Default")));
+			const FCustomizableObjectScriptingInstanceParameterInfo* Parameter = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			if (!TestNotNull(TEXT("Body Mesh parameter"), Parameter))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Value"), Parameter->Value, FString(SkeletalCubeMesh));
+			const FCustomizableObjectScriptingObjectInfo ObjectInfo = Scripting->GetCustomizableObjectInfo(Object);
+			const FCustomizableObjectScriptingParameterInfo* ObjectParameter = ObjectInfo.Parameters.FindByPredicate(
+				[](const FCustomizableObjectScriptingParameterInfo& Candidate) { return Candidate.Name == TEXT("Body Mesh"); });
+			TestTrue(TEXT("Object parameter type and default value"), ObjectParameter && ObjectParameter->Type == TEXT("SkeletalMesh")
+				&& ObjectParameter->DefaultValue == SkeletalCubeMesh);
+			TestTrue(TEXT("Getter"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			// Null clears the value
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			TestTrue(TEXT("Cleared: a null value"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			Parameter = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			TestTrue(TEXT("Cleared value"), Parameter && Parameter->Value == TEXT("None"));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Value after undo"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("resets parameters to their defaults"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceReset"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Reset")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Body Mesh") });
+			TestTrue(TEXT("One reset"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			// A parameter without a value is ignored, as by the instance
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Body Mesh"), TEXT("Missing") });
+			TestTrue(TEXT("Reset with a missing parameter"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			Scripting->ResetInstanceParameters(Instance, {});
+			TestTrue(TEXT("All reset"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("randomizes the parameters of an instance by seed, and resets an enum parameter to its object's default"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObjectWithEnum(TEXT("CO_InstanceRandom"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Random")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingObjectInfo ObjectInfo = Scripting->GetCustomizableObjectInfo(Object);
+			const FCustomizableObjectScriptingParameterInfo* Outfit = ObjectInfo.Parameters.FindByPredicate(
+				[](const FCustomizableObjectScriptingParameterInfo& Parameter) { return Parameter.Name == TEXT("Outfit"); });
+			if (!Outfit)
+			{
+				AddError(TEXT("Outfit enum parameter not found"));
+				return;
+			}
+
+			if (!TestTrue(TEXT("Outfit enum parameter"), Outfit->Type == TEXT("Enum") && Outfit->EnumValues == TArray<FString>{ TEXT("Hat"), TEXT("Cape"), TEXT("Boots") }))
+			{
+				return;
+			}
+
+			// The node's default is its first value
+			TestEqual(TEXT("Default"), Outfit->DefaultValue, FString(TEXT("Hat")));
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Boots"));
+			TestEqual(TEXT("Set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Outfit") });
+			TestEqual(TEXT("Reset to the default"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+
+			// The option is kept as given, as by the instance: an update uses the default for an unknown one
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Bogus"));
+			TestEqual(TEXT("Unknown option kept"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Bogus")));
+
+			// The same seed gives the same value; seeds give several values
+			TSet<FString> Values;
+			for (int32 Seed = 1; Seed <= 10; ++Seed)
+			{
+				Scripting->RandomizeInstanceParameters(Instance, Seed);
+				const FString Value = Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString());
+				Scripting->RandomizeInstanceParameters(Instance, Seed);
+				TestEqual(FString::Printf(TEXT("Seed %d gives the same value"), Seed), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), Value);
+				Values.Add(Value);
+			}
+
+			TestTrue(TEXT("Seeds give several values"), Values.Num() > 1);
+		});
+
+		It(TEXT("sets the state of an instance"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceState"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_State")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			TestEqual(TEXT("State"), Scripting->GetCustomizableObjectInstanceInfo(Instance).CurrentState, FString(TEXT("Mesh Selection")));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("State after undo"), Instance->GetCurrentState(), FString(TEXT("Default")));
+		});
+
+		It(TEXT("sets a parameter the object does not have as given, and raises without an instance"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceErrors"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Errors")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// As by the instance: an update ignores it
+			Scripting->SetFloatParameter(Instance, TEXT("Missing"), 1.0f);
+			TestEqual(TEXT("Missing parameter set"), Scripting->GetFloatParameter(Instance, TEXT("Missing")).Get(0.0f), 1.0f);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			Scripting->SetColorParameter(nullptr, TEXT("Body Mesh"), FLinearColor::Red);
+
+			TestTrue(TEXT("Value unchanged"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("sets and reads the values of an instance before its object is compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_UncompiledValues"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_UncompiledValues"));
+			if (!TestNotNull(TEXT("Instance"), Instance) || !TestFalse(TEXT("Not compiled"), Object->IsCompiled()))
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->SetFloatParameter(Instance, TEXT("Height"), 0.75f);
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Bogus"));
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			TestTrue(TEXT("Mesh read"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			TestEqual(TEXT("Float read"), Scripting->GetFloatParameter(Instance, TEXT("Height")).Get(0.0f), 0.75f);
+
+			// The info lists the values set
+			FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			TestEqual(TEXT("State set"), Info.CurrentState, FString(TEXT("Mesh Selection")));
+			TArray<FString> Names;
+			Algo::Transform(Info.Parameters, Names, [](const FCustomizableObjectScriptingInstanceParameterInfo& Parameter) { return Parameter.Name; });
+			TestEqual(TEXT("Values set, by name"), Names, TArray<FString>{ TEXT("Body Mesh"), TEXT("Height"), TEXT("Outfit") });
+			const FCustomizableObjectScriptingInstanceParameterInfo* Height = FindInstanceParameter(Info, TEXT("Height"));
+			TestTrue(TEXT("Height value"), Height && Height->Value == TEXT("0.75"));
+
+			// Random values need the compiled parameters
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Outfit") });
+			AddExpectedErrorPlain(TEXT("is not compiled: its parameters, which random values are drawn for, are unknown."));
+			Scripting->RandomizeInstanceParameters(Instance, 1);
+
+			// Once compiled, the editor drops the values of parameters the object does not have
+			if (!CompileNow(Object))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Value kept after compiling"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			const FCustomizableObjectScriptingInstanceParameterInfo* BodyMesh = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			TestTrue(TEXT("Compiled parameters listed"), Info.Parameters.Num() == 1 && BodyMesh && BodyMesh->Value == TEXT("None"));
+		});
+
+		It(TEXT("refuses to edit a read-only instance, or to reference a value the reference policy refuses"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstancePermissions"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Permissions")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:Instance]"));
+				Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+				TestTrue(TEXT("Read-only instance can be read"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			{
+				FScopedRefusingReferencePolicy Policy(TEXT("SkeletalCube"));
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Value]"));
+				Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), LoadSkeletalCube());
+				TestTrue(TEXT("Refused value not set"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			}
+		});
+	});
+
+	Describe(TEXT("InstanceUpdate"), [this]()
+	{
+		It(TEXT("raises without an instance, and completes the result with the error"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			const UCustomizableObjectScriptingInstanceUpdateAsyncResult* Result = Scripting->UpdateCustomizableObjectInstance(nullptr);
+			TestTrue(TEXT("Completed with the error, without an instance"), Result && Result->bIsComplete && !Result->Error.IsEmpty());
+		});
+
+		LatentIt(TEXT("compiles the object of an instance before updating it"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_UpdateUncompiled"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_UpdateUncompiled"));
+			const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+			if (!TestNotNull(TEXT("Instance"), Instance) || !TestNotNull(TEXT("System"), System))
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The automatic compilation of updates is an editor setting: disabled, the update fails
+			const bool bAutoCompile = System->IsAutoCompileEnabled();
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(Scripting->UpdateCustomizableObjectInstance(Instance), Done,
+				[this, bAutoCompile, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Result"), Result.Value.Result == (bAutoCompile ? EUpdateResult::Success : EUpdateResult::Error));
+				TestEqual(TEXT("Compiled"), WeakObject.IsValid() && WeakObject->IsCompiled(), bAutoCompile);
+			});
+		});
+
+		LatentIt(TEXT("updates an instance again after a queued update of it failed, its object being no longer compiled"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Compiled = CreateCompiledObject(TEXT("CO_QueuedCompiled"));
+			UCustomizableObject* Uncompiled = CreateObject(TEXT("CO_QueuedUncompiled"));
+			UCustomizableObjectInstance* Instance = Compiled ? CreateInstance(Compiled, TEXT("COI_Queued")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// Queued, then failing when it starts: the instance's object is no longer compiled by then. The update left the instance
+			// flagged as pending, which dropped its later updates
+			Scripting->UpdateCustomizableObjectInstance(Instance);
+
+			// As the instance's SetObject, changing the object does not cancel the queued update
+			Scripting->SetInstanceCustomizableObject(Instance, Uncompiled);
+			TestTrue(TEXT("Object changed while updating"), Instance->GetCustomizableObject() == Uncompiled);
+
+			Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), WeakCompiled = TWeakObjectPtr<UCustomizableObject>(Compiled), Ticks = 0,
+				Update = TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(), Done](float) mutable
+			{
+				if (!WeakInstance.IsValid() || !WeakCompiled.IsValid())
+				{
+					AddError(TEXT("Instance or object destroyed while updating"));
+					Done.Execute();
+					return false;
+				}
+
+				// Back to the compiled object once the queued update ran, failing: that starts another update. Before that, a new
+				// update would replace the queued one instead. If the failed update left the instance flagged as pending, this
+				// waits until the test times out
+				if (Ticks == 0) //-V547
+				{
+					const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+					if (WeakInstance->GetPrivate()->HasCOInstanceFlags(HasPendingHighPriorityUpdate | HasPendingLowPriorityUpdate)
+						|| (System && System->IsUpdating(WeakInstance.Get())))
+					{
+						return true;
+					}
+
+					Ticks = 1;
+					Scripting->SetInstanceCustomizableObject(WeakInstance.Get(), WeakCompiled.Get());
+					Update.Reset(Scripting->UpdateCustomizableObjectInstance(WeakInstance.Get()));
+					return true;
+				}
+
+				if (!Update || !Update->bIsComplete)
+				{
+					return Update.IsValid();
+				}
+
+				TestTrue(TEXT("No error"), Update->Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Update->Value.Result == EUpdateResult::Success);
+				Done.Execute();
+				return false;
+			})));
+		});
+
+		LatentIt(TEXT("updates an instance in the background, completing with its result, the components it generated and the relevant parameters"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Update"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Update")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			UCustomizableObjectScriptingInstanceUpdateAsyncResult* AsyncResult = Scripting->UpdateCustomizableObjectInstance(Instance);
+			TestTrue(TEXT("Returns before the update ends"), AsyncResult && !AsyncResult->bIsComplete);
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(AsyncResult, Done, [this](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Result.Value.Result == EUpdateResult::Success);
+				if (TestEqual(TEXT("Generated components"), Result.Value.Components.Num(), 1))
+				{
+					TestNotNull(TEXT("Generated mesh"), Result.Value.Components[0].SkeletalMesh.Get());
+				}
+
+				TestEqual(TEXT("Relevant parameters"), Result.Value.RelevantParameters, TArray<FString>{ TEXT("Body Mesh") });
+			});
+		});
+
+		LatentIt(TEXT("completes an update with nothing to regenerate with what the instance generated"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_UpdateAgain"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_UpdateAgain")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The second update has the same parameters as the first: Mutable does not run it (ErrorOptimized)
+			Scripting->UpdateCustomizableObjectInstance(Instance);
+			Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), Second = TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(), Done](float) mutable
+			{
+				if (!WeakInstance.IsValid())
+				{
+					AddError(TEXT("Instance destroyed while updating"));
+					Done.Execute();
+					return false;
+				}
+
+				if (!Second)
+				{
+					if (WeakInstance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::NotGenerated)
+					{
+						return true;
+					}
+
+					Second.Reset(Scripting->UpdateCustomizableObjectInstance(WeakInstance.Get()));
+					return Second.IsValid();
+				}
+
+				if (!Second->bIsComplete)
+				{
+					return true;
+				}
+
+				TestTrue(TEXT("No error"), Second->Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Second->Value.Result == EUpdateResult::Success);
+				TestEqual(TEXT("Generated components"), Second->Value.Components.Num(), 1);
+				Done.Execute();
+				return false;
+			})));
+		});
+
+		LatentIt(TEXT("applies what an updated instance generated to a skeletal mesh component"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Apply"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Apply")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// Before an update the instance generated no component: refused, rather than clearing the component
+			USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetTransientPackage());
+			AddExpectedErrorPlain(TEXT("[NotFound:ComponentName]"));
+			TestFalse(TEXT("Not updated yet"), Scripting->ApplyInstanceToSkeletalMeshComponent(Instance, TEXT("Body"), Component));
+
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(Scripting->UpdateCustomizableObjectInstance(Instance), Done,
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), StrongComponent = TStrongObjectPtr<USkeletalMeshComponent>(Component)](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				if (!TestEqual(TEXT("Generated components"), Result.Value.Components.Num(), 1) || !TestTrue(TEXT("Instance"), WeakInstance.IsValid()))
+				{
+					return;
+				}
+
+				const FCustomizableObjectScriptingInstanceComponentInfo& Generated = Result.Value.Components[0];
+				TestTrue(TEXT("Applied"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, StrongComponent.Get()));
+				TestTrue(TEXT("Generated mesh set"), StrongComponent->GetSkeletalMeshAsset() == Generated.SkeletalMesh.Get());
+				TestFalse(TEXT("Applying again changes nothing"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, StrongComponent.Get()));
+
+				AddExpectedErrorPlain(TEXT("[NotFound:ComponentName]"));
+				TestFalse(TEXT("Unknown component"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), TEXT("Missing"), StrongComponent.Get()));
+				TestTrue(TEXT("Unknown component leaves the mesh"), StrongComponent->GetSkeletalMeshAsset() == Generated.SkeletalMesh.Get());
+
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Component]"));
+				TestFalse(TEXT("No component"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, nullptr));
+			});
+		});
+	});
+	Describe(TEXT("InstanceParameterText"), [this]()
+	{
+		It(TEXT("exports and imports all the parameters of an instance, as one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_ParameterText"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_ParameterText")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// An export holds the values the instance set, without its object: none on a new instance, whose parameters are at their defaults
+			const TOptional<FString> DefaultText = Scripting->ExportInstanceParameters(Instance);
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			const TOptional<FString> Text = Scripting->ExportInstanceParameters(Instance);
+			if (!TestTrue(TEXT("Exported"), DefaultText.IsSet() && Text.IsSet() && Text->Contains(TEXT("Body Mesh"))))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Nothing set on a new instance"), *DefaultText, FString(TEXT("()")));
+			TestFalse(TEXT("Object not exported"), Text->Contains(TEXT("CustomizableObject")));
+
+			// The parameters the export does not list are reset to their defaults, and the state if it names none
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			Scripting->ImportInstanceParameters(Instance, *DefaultText);
+			TestTrue(TEXT("Reset to the default"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+			TestEqual(TEXT("First state, which the text leaves out"), Instance->GetCurrentState(), FString(TEXT("Default")));
+
+			Scripting->ImportInstanceParameters(Instance, *Text);
+			TestTrue(TEXT("Imported"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Value before the import"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("imports the parameters of an instance of another object by name, keeping the instance's object"), [this]()
+		{
+			// Both objects have Body Mesh, an enum parameter and the same two states; the target's enum, Outfit, is not the source's
+			UCustomizableObject* SourceObject = CreateCompiledObjectWithEnum(TEXT("CO_TextSource"), TEXT("Hairstyle"));
+			UCustomizableObject* TargetObject = CreateCompiledObjectWithEnum(TEXT("CO_TextTarget"));
+			UCustomizableObjectInstance* Source = SourceObject ? CreateInstance(SourceObject, TEXT("COI_TextSource")) : nullptr;
+			UCustomizableObjectInstance* Target = TargetObject ? CreateInstance(TargetObject, TEXT("COI_TextTarget")) : nullptr;
+			if (!Source || !Target)
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Source, TEXT("Body Mesh"), nullptr);
+			Scripting->SetEnumParameter(Source, TEXT("Hairstyle"), TEXT("Boots"));
+			Scripting->SetInstanceState(Source, TEXT("Mesh Selection"));
+
+			// As the instance editor's "Copy All Parameters" copies them, naming the source's object, and as exported, without it
+			const FString EditorText = Source->GetPrivate()->GetDescriptor().ToString();
+			for (const FString& Text : { EditorText, Scripting->ExportInstanceParameters(Source).Get(FString()) })
+			{
+				Scripting->SetEnumParameter(Target, TEXT("Outfit"), TEXT("Cape"));
+				Scripting->ImportInstanceParameters(Target, Text);
+				TestTrue(TEXT("Object kept"), Target->GetCustomizableObject() == TargetObject);
+				TestTrue(TEXT("Shared parameter set"), Scripting->GetSkeletalMeshParameter(Target, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+				TestEqual(TEXT("Own parameter the text does not list reset"), Scripting->GetEnumParameter(Target, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+				TestEqual(TEXT("State set"), Target->GetCurrentState(), FString(TEXT("Mesh Selection")));
+				TestFalse(TEXT("Source's parameter dropped"), Scripting->ExportInstanceParameters(Target).Get(FString()).Contains(TEXT("Hairstyle")));
+			}
+		});
+
+		It(TEXT("imports an unknown option as the default and a state as given, and resets what the text does not list"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObjectWithEnum(TEXT("CO_TextOptions"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_TextOptions")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Cape"));
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+
+			// The reload replaces an option the object does not have with its default, as when the editor loads the instance
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))))"));
+			TestEqual(TEXT("Unknown option as the default"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+
+			// Also for an entry the reload matches by Id: copied before the parameter was renamed, with the parameter's Id
+			FGuid OutfitId;
+			if (const TSharedPtr<const UE::Mutable::Private::FModel> Model = Object->GetPrivate()->GetModel())
+			{
+				for (const UE::Mutable::Private::FParameterDesc& ParameterDesc : Model->GetProgram().Parameters)
+				{
+					OutfitId = ParameterDesc.Name == TEXT("Outfit") ? ParameterDesc.UID : OutfitId;
+				}
+			}
+
+			if (TestTrue(TEXT("Outfit has an Id"), OutfitId.IsValid()))
+			{
+				Scripting->ImportInstanceParameters(Instance, FString::Printf(TEXT("(IntParameterValues=((\"OldOutfit\",(Value=\"Boots\",Id=%s))))"), *OutfitId.ToString()));
+				TestEqual(TEXT("Renamed entry set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			}
+
+			// As SetInstanceState: an update only logs an unknown state
+			Scripting->ImportInstanceParameters(Instance, TEXT("(State=\"Flying\")"));
+			TestEqual(TEXT("State as given"), Instance->GetCurrentState(), FString(TEXT("Flying")));
+
+			// The text is all the values: the state it leaves out is the first one
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Boots\"))))"));
+			TestEqual(TEXT("Option set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			TestEqual(TEXT("State reset"), Instance->GetCurrentState(), FString(TEXT("Default")));
+		});
+
+		It(TEXT("imports the values as given before the object is compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_TextUncompiled"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_TextUncompiled"));
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			// The options and states are unknown, and so are the other objects' parameters: all kept
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))),State=\"Flying\")"));
+			TestEqual(TEXT("Option kept"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Scarf")));
+			TestEqual(TEXT("State kept"), Scripting->GetCustomizableObjectInstanceInfo(Instance).CurrentState, FString(TEXT("Flying")));
+			TestTrue(TEXT("Object kept"), Instance->GetCustomizableObject() == Object);
+		});
+
+		It(TEXT("raises for text that is not instance parameters, and keeps the values"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_TextErrors"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_TextErrors")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// Unreadable, not struct text, or members the descriptor does not have, which importing would skip
+			for (const TCHAR* Text : { TEXT("(NotAParameter"), TEXT(""), TEXT("(R=1,G=0,B=0,A=1)"), TEXT("(IntParamters=())") })
+			{
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Parameters]"));
+				Scripting->ImportInstanceParameters(Instance, Text);
+			}
+			TestTrue(TEXT("Value kept"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			TestFalse(TEXT("No export without an instance"), Scripting->ExportInstanceParameters(nullptr).IsSet());
+		});
+
+		It(TEXT("sets InstancedStruct and Primitive values as given, and raises for an empty one"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_StructParameters"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_StructParameters")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// As by the instance: an update ignores a value of another type, or of no parameter
+			Scripting->SetInstancedStructParameter(Instance, TEXT("Clip"), FInstancedStruct::Make(FVector::OneVector));
+			const TOptional<FInstancedStruct> Clip = Scripting->GetInstancedStructParameter(Instance, TEXT("Clip"));
+			TestTrue(TEXT("Struct set"), Clip.IsSet() && Clip->GetPtr<FVector>() && *Clip->GetPtr<FVector>() == FVector::OneVector);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Value] No struct provided for parameter 'Clip'."));
+			Scripting->SetInstancedStructParameter(Instance, TEXT("Clip"), FInstancedStruct());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Value] No primitive provided for parameter 'Plane'."));
+			Scripting->SetPrimitiveParameter(Instance, TEXT("Plane"), TInstancedStruct<FCustomizableObjectPrimitive>());
+		});
+	});
+
+	Describe(TEXT("InstanceBake"), [this]()
+	{
+		It(TEXT("raises for an invalid or read-only folder, or an invalid base name, and completes the result with the error"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectInstance* Instance = CreateInstance(CreateObject(TEXT("CO_BakeErrors")), TEXT("COI_BakeErrors"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:OutputPath] Invalid folder 'NotAFolder'"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Result = Scripting->BakeCustomizableObjectInstance(Instance, TEXT("NotAFolder"));
+			TestTrue(TEXT("Completed with the error"), Result && Result->bIsComplete && Result->Error.Contains(TEXT("Invalid folder 'NotAFolder'")));
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:OutputPath]"));
+				Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"));
+			}
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:BaseName] 'Hero:Body' has a character file names cannot have: ':'."));
+			Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"), TEXT("Hero:Body"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			Scripting->BakeCustomizableObjectInstance(nullptr, Folder / TEXT("Baked"));
+		});
+
+		It(TEXT("raises for an instance of an object whose chain of parents loops, instead of crashing"), [this]()
+		{
+			// As the compile test: the base node's parent picker can make the loop, and compiling it for the bake crashed
+			UCustomizableObject* Parent = CreateObject(TEXT("CO_BakeLoopParent"));
+			Scripting->AddNode(Parent, TEXT("UCustomizableObjectNodeObjectGroup"), { { TEXT("GroupName"), TEXT("Body") } }, FVector2D::ZeroVector);
+			UCustomizableObject* Child = Scripting->CreateCustomizableObject(Folder / TEXT("CO_BakeLoopChild"), Parent, TEXT("Body"), false);
+			ObjectsToDelete.Add(Child);
+			UCustomizableObjectNodeObject* ParentBase = GetRootNode(Parent);
+			UCustomizableObjectInstance* Instance = CreateInstance(Parent, TEXT("COI_BakeLoop"));
+			if (!TestNotNull(TEXT("Parent base node"), ParentBase) || !TestNotNull(TEXT("Child"), Child) || !TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			ParentBase->ParentObject = Child;
+			Parent->GetPrivate()->SetIsChildObject(true);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] Customizable Object '"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Result = Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"));
+			TestTrue(TEXT("Completed with the error"), Result && Result->bIsComplete && !Result->Error.IsEmpty());
+
+			ParentBase->ParentObject = nullptr;
+			Parent->GetPrivate()->SetIsChildObject(false);
+		});
+
+		LatentIt(TEXT("bakes an instance in the background into saved assets, one instance at a time"), FTimespan::FromSeconds(300), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Bake"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Bake")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const FString BakeFolder = Folder / TEXT("Baked");
+			UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = Scripting->BakeCustomizableObjectInstance(Instance, BakeFolder, TEXT("Test"));
+			TestTrue(TEXT("Returns before the bake ends"), AsyncResult && !AsyncResult->bIsComplete);
+
+			AddExpectedErrorPlain(TEXT("[OperationFailed:Instance] Instance '"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Second = Scripting->BakeCustomizableObjectInstance(Instance, BakeFolder, TEXT("Test"));
+			TestTrue(TEXT("A second bake completes with the error"), Second && Second->bIsComplete && !Second->Error.IsEmpty());
+
+			WaitForResult<UCustomizableObjectScriptingInstanceBakeAsyncResult>(AsyncResult, Done, [this, BakeFolder](const UCustomizableObjectScriptingInstanceBakeAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Result.Value.bSucceeded);
+				TestFalse(TEXT("Saved assets"), Result.Value.SavedAssets.IsEmpty());
+				for (const FString& AssetPath : Result.Value.SavedAssets)
+				{
+					TestTrue(FString::Printf(TEXT("'%s' in the output folder"), *AssetPath), AssetPath.StartsWith(BakeFolder));
+
+					// Deleted with the test's objects, from disk too
+					ObjectsToDelete.Add(LoadObject<UObject>(nullptr, *(AssetPath + TEXT(".") + FPackageName::GetShortName(AssetPath))));
+				}
+			});
 		});
 	});
 }
