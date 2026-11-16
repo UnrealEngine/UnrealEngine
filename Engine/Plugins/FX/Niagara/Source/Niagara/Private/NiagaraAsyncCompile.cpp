@@ -947,24 +947,6 @@ void FNiagaraActiveCompilationDefault::Apply(const FNiagaraQueryCompilationOptio
 			// than actually issuing a precompile
 			if (AsyncTask->bResultsFromDDC)
 			{
-				auto IsValidUserVariable = [](const FNiagaraVariableBase& InVariable) -> bool
-				{
-					if (!InVariable.IsInNameSpace(FStringView(PARAM_MAP_USER_STR)))
-					{
-						return false;
-					}
-
-					// check if this is a struct type, if it is make sure that we ignore the SWC version
-					if (const UStruct* Struct = InVariable.GetType().GetStruct())
-					{
-						if (FNiagaraTypeHelper::IsConvertedSWCStructure(Struct))
-						{
-							return false;
-						}
-					}
-					return true;
-				};
-
 				TArray<FNiagaraVariable> ScriptExposedVariables;
 				for (const FNiagaraVariable& Parameter : ExeData->Parameters.Parameters)
 				{
@@ -974,24 +956,22 @@ void FNiagaraActiveCompilationDefault::Apply(const FNiagaraQueryCompilationOptio
 					}
 
 					// we need to also deal with SWC -> LWC conversions
-					if (const UStruct* Struct = Parameter.GetType().GetStruct())
+					const UStruct* Struct = Parameter.GetType().GetStruct();
+					if (Struct && FNiagaraTypeHelper::IsConvertedSWCStructure(Struct))
 					{
-						if (FNiagaraTypeHelper::IsConvertedSWCStructure(Struct))
-						{
-							FNiagaraVariable ConvertedVariable(FNiagaraTypeHelper::GetLWCType(Parameter.GetType()), Parameter.GetName());
-							ConvertedVariable.AllocateData();
+						FNiagaraVariable ConvertedVariable(FNiagaraTypeHelper::GetLWCType(Parameter.GetType()), Parameter.GetName());
+						ConvertedVariable.AllocateData();
 
-							if (Parameter.IsDataAllocated())
-							{
-								FNiagaraLwcStructConverter DataConverter = FNiagaraTypeRegistry::GetStructConverter(ConvertedVariable.GetType());
-								DataConverter.ConvertDataFromSimulation(ConvertedVariable.GetData(), Parameter.GetData());
-							}
-							AddUniqueExposedVariables({ConvertedVariable});
+						if (Parameter.IsDataAllocated())
+						{
+							FNiagaraLwcStructConverter DataConverter = FNiagaraTypeRegistry::GetStructConverter(ConvertedVariable.GetType());
+							DataConverter.ConvertDataFromSimulation(ConvertedVariable.GetData(), Parameter.GetData());
 						}
+						AddUniqueExposedVariables({ConvertedVariable});
 					}
 					else
 					{
-						AddUniqueExposedVariables({Parameter});
+						ScriptExposedVariables.Add(Parameter);
 					}
 				}
 
