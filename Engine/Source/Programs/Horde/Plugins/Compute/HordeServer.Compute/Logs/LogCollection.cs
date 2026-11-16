@@ -255,6 +255,8 @@ namespace HordeServer.Logs
 			public int UpgradeVersion { get; set; }
 		}
 
+		static readonly FilterDefinitionBuilder<LogDocument> s_filter = Builders<LogDocument>.Filter;
+
 		readonly IMongoCollection<LogDocument> _logCollection;
 		readonly IMongoCollection<LogAnchorDocument> _logEvents;
 		readonly IMongoCollection<LegacyLogEventDocument> _legacyEvents;
@@ -315,7 +317,7 @@ namespace HordeServer.Logs
 		/// <inheritdoc/>
 		public async Task<ILog?> GetAsync(LogId logId, CancellationToken cancellationToken)
 		{
-			LogDocument? logDocument = await _logCollection.Find<LogDocument>(x => x.Id == logId).FirstOrDefaultAsync(cancellationToken);
+			LogDocument? logDocument = await _logCollection.Find(s_filter.Eq(x => x.Id, logId)).FirstOrDefaultAsync(cancellationToken);
 			if (logDocument == null || !logDocument.UseNewStorageBackend)
 			{
 				return null;

@@ -264,6 +264,8 @@ namespace HordeServer.Agents
 			}
 		}
 
+		static readonly FilterDefinitionBuilder<AgentDocument> s_filter = Builders<AgentDocument>.Filter;
+
 		readonly IMongoCollection<AgentDocument> _agentCollection;
 		readonly IMongoCollection<SessionDocument> _sessionCollection;
 		readonly ILeaseCollection _leaseCollection;
@@ -665,7 +667,7 @@ namespace HordeServer.Agents
 
 		async Task<AgentDocument?> GetDocumentAsync(AgentId agentId, CancellationToken cancellationToken)
 		{
-			AgentDocument? document = await _agentCollection.Find<AgentDocument>(x => x.Id == agentId).FirstOrDefaultAsync(cancellationToken);
+			AgentDocument? document = await _agentCollection.Find(s_filter.Eq(x => x.Id, agentId)).FirstOrDefaultAsync(cancellationToken);
 			document = await PostLoadAsync(document, cancellationToken);
 			return document;
 		}

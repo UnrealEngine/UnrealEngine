@@ -233,6 +233,8 @@ namespace HordeServer.Tools
 		// hammering the document; the background service will try again on a later pass.
 		const int MaxCommitAttempts = 5;
 
+		static readonly FilterDefinitionBuilder<ToolDocument> s_filter = Builders<ToolDocument>.Filter;
+
 		private readonly IServerInfo _serverInfo;
 		private readonly IMongoCollection<ToolDocument> _tools;
 		private readonly StorageService _storageService;
@@ -329,7 +331,7 @@ namespace HordeServer.Tools
 			ToolDocument? tool;
 			for (; ; )
 			{
-				tool = await _tools.Find(x => x.Id == toolConfig.Id).FirstOrDefaultAsync(cancellationToken);
+				tool = await _tools.Find(s_filter.Eq(x => x.Id, toolConfig.Id)).FirstOrDefaultAsync(cancellationToken);
 				if (tool != null)
 				{
 					break;
@@ -748,7 +750,7 @@ namespace HordeServer.Tools
 					return ToolArchiveOutcome.Created;
 				}
 
-				newDocument = await _tools.Find(x => x.Id == toolConfig.Id).FirstOrDefaultAsync(cancellationToken);
+				newDocument = await _tools.Find(s_filter.Eq(x => x.Id, toolConfig.Id)).FirstOrDefaultAsync(cancellationToken);
 			}
 		}
 

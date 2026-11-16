@@ -1916,7 +1916,7 @@ namespace HordeServer.Jobs.TestData
 				List<UpdateDefinition<TestPhaseDocument>> updates = new List<UpdateDefinition<TestPhaseDocument>>();
 				updates.Add(updateBuilder.Set(x => x.LastSeenUtc, DateTime.UtcNow));
 				updates.Add(updateBuilder.Set(x => x.Name, name));
-				await _testPhases.FindOneAndUpdateAsync(x => x.Id == phase.Id, updateBuilder.Combine(updates), null, cancellationToken);
+				await _testPhases.FindOneAndUpdateAsync(filterBuilder.Eq(x => x.Id, phase.Id), updateBuilder.Combine(updates), null, cancellationToken);
 			}
 
 			return phase;

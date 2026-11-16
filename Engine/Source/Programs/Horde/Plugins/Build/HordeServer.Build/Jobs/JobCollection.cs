@@ -858,6 +858,8 @@ namespace HordeServer.Jobs
 		/// </summary>
 		const int ScanBatchSize = 50;
 
+		static readonly FilterDefinitionBuilder<JobDocument> s_filter = Builders<JobDocument>.Filter;
+
 		readonly IMongoCollection<JobDocument> _jobs;
 
 		readonly MongoIndex<JobDocument> _streamThenCreationTimeIndex;
@@ -1008,7 +1010,7 @@ namespace HordeServer.Jobs
 		/// <inheritdoc/>
 		public async Task<IJob?> GetAsync(JobId jobId, CancellationToken cancellationToken)
 		{
-			JobDocument? job = await _jobs.Find<JobDocument>(x => x.Id == jobId).FirstOrDefaultAsync(cancellationToken);
+			JobDocument? job = await _jobs.Find(s_filter.Eq(x => x.Id, jobId)).FirstOrDefaultAsync(cancellationToken);
 			if (job == null)
 			{
 				return null;
@@ -1978,7 +1980,7 @@ namespace HordeServer.Jobs
 			DateTime newUpdateTimeUtc = DateTime.UtcNow;
 			update = update.Set(x => x.UpdateTimeUtc, newUpdateTimeUtc);
 
-			return await _jobs.FindOneAndUpdateAsync<JobDocument>(x => x.Id == job.Id && x.UpdateIndex == job.UpdateIndex, update, new FindOneAndUpdateOptions<JobDocument, JobDocument> { ReturnDocument = ReturnDocument.After }, cancellationToken);
+			return await _jobs.FindOneAndUpdateAsync<JobDocument>(s_filter.Eq(x => x.Id, job.Id) & s_filter.Eq(x => x.UpdateIndex, job.UpdateIndex), update, new FindOneAndUpdateOptions<JobDocument, JobDocument> { ReturnDocument = ReturnDocument.After }, cancellationToken);
 		}
 
 		/// <inheritdoc/>

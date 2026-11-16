@@ -507,6 +507,9 @@ namespace HordeServer.Storage
 
 		GcCounters GetOrAddCounters(NamespaceId ns) => _gcCounters.GetOrAdd(ns, _ => new GcCounters());
 
+		static readonly FilterDefinitionBuilder<BlobInfo> s_blobFilter = Builders<BlobInfo>.Filter;
+		static readonly FilterDefinitionBuilder<RefInfo> s_refFilter = Builders<RefInfo>.Filter;
+
 		readonly Counter<long> _blobUpsertRetries;
 		readonly IMongoCollection<BlobInfo> _blobCollection;
 		readonly IMongoCollection<RefInfo> _refCollection;
@@ -1416,7 +1419,7 @@ namespace HordeServer.Storage
 		internal async Task<RefInfo?> TryReadRefAsync(NamespaceId namespaceId, RefName name, CancellationToken cancellationToken = default)
 		{
 			// Read authoritative state. Ref mutations and expiry can run concurrently on different servers.
-			RefInfo? refDocument = await _refCollection.Find(x => x.NamespaceId == namespaceId && x.Name == name).FirstOrDefaultAsync(cancellationToken);
+			RefInfo? refDocument = await _refCollection.Find(s_refFilter.Eq(x => x.NamespaceId, namespaceId) & s_refFilter.Eq(x => x.Name, name)).FirstOrDefaultAsync(cancellationToken);
 			if (refDocument == null)
 			{
 				return null;
@@ -1450,7 +1453,7 @@ namespace HordeServer.Storage
 		async Task AddRefAsync(NamespaceId namespaceId, RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			string path = value.Locator.BaseLocator.ToString();
-			BlobInfo? newBlobInfo = await _blobCollection.Find(x => x.NamespaceId == namespaceId && x.Path == path).FirstOrDefaultAsync(cancellationToken);
+			BlobInfo? newBlobInfo = await _blobCollection.Find(s_blobFilter.Eq(x => x.NamespaceId, namespaceId) & s_blobFilter.Eq(x => x.Path, path)).FirstOrDefaultAsync(cancellationToken);
 			if (newBlobInfo == null)
 			{
 				throw new Exception($"Invalid/unknown blob identifier '{path}' in namespace {namespaceId}");
@@ -1466,8 +1469,8 @@ namespace HordeServer.Storage
 				}
 			}
 
-			RefInfo? oldRefInfo = await _refCollection.FindOneAndReplaceAsync<RefInfo, RefInfo>(
-				x => x.NamespaceId == namespaceId && x.Name == name,
+			RefInfo? oldRefInfo = await _refCollection.FindOneAndReplaceAsync<RefInfo>(
+				s_refFilter.Eq(x => x.NamespaceId, namespaceId) & s_refFilter.Eq(x => x.Name, name),
 				newRefInfo,
 				new FindOneAndReplaceOptions<RefInfo, RefInfo> { IsUpsert = true, ReturnDocument = ReturnDocument.Before },
 				cancellationToken);

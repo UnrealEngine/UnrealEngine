@@ -749,6 +749,9 @@ namespace HordeServer.Issues
 			}
 		}
 
+		static readonly FilterDefinitionBuilder<IssueSuspectDocument> s_suspectFilter = Builders<IssueSuspectDocument>.Filter;
+		static readonly FilterDefinitionBuilder<IssueSpanDocument> s_spanFilter = Builders<IssueSpanDocument>.Filter;
+
 		readonly IRedisService _redisService;
 		readonly IUserCollection _userCollection;
 		readonly ICommitService _commitService;
@@ -1217,7 +1220,7 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<IIssueSuspect>> FindSuspectsAsync(int issueId, CancellationToken cancellationToken)
 		{
-			return await _issueSuspects.Find(x => x.IssueId == issueId).ToListAsync(cancellationToken);
+			return await _issueSuspects.Find(s_suspectFilter.Eq(x => x.IssueId, issueId)).ToListAsync(cancellationToken);
 		}
 
 		class ProjectedIssueId
@@ -1962,7 +1965,7 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<IIssueSpan>> FindSpansAsync(int issueId, CancellationToken cancellationToken)
 		{
-			return await _issueSpans.Find(x => x.IssueId == issueId).ToListAsync(cancellationToken);
+			return await _issueSpans.Find(s_spanFilter.Eq(x => x.IssueId, issueId)).ToListAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>

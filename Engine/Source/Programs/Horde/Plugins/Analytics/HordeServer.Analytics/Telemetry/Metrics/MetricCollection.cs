@@ -7,7 +7,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Telemetry.Metrics;
 using HordeServer.Server;
-using HordeServer.Utilities;
 using Json.Path;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -82,6 +81,8 @@ namespace HordeServer.Telemetry.Metrics
 			public override string ToString()
 				=> $"{StoreId}:{MetricId}";
 		}
+
+		static readonly FilterDefinitionBuilder<MetricDocument> s_filter = Builders<MetricDocument>.Filter;
 
 		readonly Lock _lockObject = new Lock();
 		readonly IMongoCollection<MetricDocument> _metrics;
@@ -424,7 +425,7 @@ namespace HordeServer.Telemetry.Metrics
 			for (; ; )
 			{
 				// Find or add the current metric document
-				FilterDefinition<MetricDocument> filter = Builders<MetricDocument>.Filter.Expr(x => x.TelemetryStoreId == telemetryStoreId && x.MetricId == metricConfig.Id && x.Group == group && x.Time == time);
+				FilterDefinition<MetricDocument> filter = s_filter.Eq(x => x.TelemetryStoreId, telemetryStoreId) & s_filter.Eq(x => x.MetricId, metricConfig.Id) & s_filter.Eq(x => x.Group, group) & s_filter.Eq(x => x.Time, time);
 				UpdateDefinition<MetricDocument> update = Builders<MetricDocument>.Update.SetOnInsert(x => x.Count, 0);
 				MetricDocument metric = await _metrics.FindOneAndUpdateAsync(filter, update, new FindOneAndUpdateOptions<MetricDocument, MetricDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken);
 
@@ -467,7 +468,7 @@ namespace HordeServer.Telemetry.Metrics
 				}
 
 				// Update the document
-				ReplaceOneResult result = await _metrics.ReplaceOneAsync(x => x.TelemetryStoreId == telemetryStoreId && x.Id == metric.Id && x.Group == group && x.Count == prevCount, metric, cancellationToken: cancellationToken);
+				ReplaceOneResult result = await _metrics.ReplaceOneAsync(s_filter.Eq(x => x.TelemetryStoreId, telemetryStoreId) & s_filter.Eq(x => x.Id, metric.Id) & s_filter.Eq(x => x.Group, group) & s_filter.Eq(x => x.Count, prevCount), metric, cancellationToken: cancellationToken);
 				if (result.MatchedCount > 0)
 				{
 					break;

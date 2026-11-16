@@ -218,6 +218,9 @@ namespace HordeServer.Agents.Pools
 			}
 		}
 
+		static readonly FilterDefinitionBuilder<PoolDocumentV1> s_poolV1Filter = Builders<PoolDocumentV1>.Filter;
+		static readonly FilterDefinitionBuilder<PoolDocumentV2> s_poolV2Filter = Builders<PoolDocumentV2>.Filter;
+
 		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly IMongoCollection<PoolDocumentV1> _poolsV1;
 		readonly IMongoCollection<PoolDocumentV2> _poolsV2;
@@ -300,7 +303,7 @@ namespace HordeServer.Agents.Pools
 			else if (computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles)
 			{
 				// V0/V1: fall back to database if not found in config
-				poolConfig = await _poolsV1.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
+				poolConfig = await _poolsV1.Find(s_poolV1Filter.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken);
 			}
 
 			if (poolConfig == null)
@@ -308,7 +311,7 @@ namespace HordeServer.Agents.Pools
 				return null;
 			}
 
-			PoolDocumentV2? state = await _poolsV2.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
+			PoolDocumentV2? state = await _poolsV2.Find(s_poolV2Filter.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken);
 			if (state == null)
 			{
 				PoolDocumentV2 newState = new PoolDocumentV2 { Id = id };
@@ -329,7 +332,7 @@ namespace HordeServer.Agents.Pools
 				{
 					// Another instance created the V2 doc first; read the actual persisted state
 					// to ensure UpdateIndex matches for optimistic concurrency in TryUpdateAsync.
-					state = await _poolsV2.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken) ?? newState;
+					state = await _poolsV2.Find(s_poolV2Filter.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) ?? newState;
 				}
 				else
 				{
@@ -505,7 +508,7 @@ namespace HordeServer.Agents.Pools
 
 			if (updates.Count > 0)
 			{
-				FilterDefinition<PoolDocumentV1> filter = Builders<PoolDocumentV1>.Filter.Expr(x => x.Id == poolId);
+				FilterDefinition<PoolDocumentV1> filter = s_poolV1Filter.Eq(x => x.Id, poolId);
 				UpdateDefinition<PoolDocumentV1> update = Builders<PoolDocumentV1>.Update.Combine(updates);
 
 				UpdateResult result = await _poolsV1.UpdateOneAsync(filter, update, null, cancellationToken);
@@ -542,7 +545,7 @@ namespace HordeServer.Agents.Pools
 				updates.Add(Builders<PoolDocumentV2>.Update.Set(x => x.LastScaleDownTime, options.LastScaleDownTime));
 			}
 
-			FilterDefinition<PoolDocumentV2> filter = Builders<PoolDocumentV2>.Filter.Expr(x => x.Id == document.Id && x.UpdateIndex == document.UpdateIndex);
+			FilterDefinition<PoolDocumentV2> filter = s_poolV2Filter.Eq(x => x.Id, document.Id) & s_poolV2Filter.Eq(x => x.UpdateIndex, document.UpdateIndex);
 			UpdateDefinition<PoolDocumentV2> update = Builders<PoolDocumentV2>.Update.Combine(updates).Inc(x => x.UpdateIndex, 1);
 			return await _poolsV2.FindOneAndUpdateAsync(filter, update, new FindOneAndUpdateOptions<PoolDocumentV2, PoolDocumentV2> { ReturnDocument = ReturnDocument.After }, cancellationToken);
 		}

@@ -122,6 +122,8 @@ namespace HordeServer.Agents.Leases
 			}
 		}
 
+		static readonly FilterDefinitionBuilder<LeaseDocument> s_filter = Builders<LeaseDocument>.Filter;
+
 		readonly IMongoCollection<LeaseDocument> _leases;
 		readonly Tracer _tracer;
 		readonly MongoIndex<LeaseDocument> _finishTimeStartTimeCompoundIndex;
@@ -163,7 +165,7 @@ namespace HordeServer.Agents.Leases
 		/// <inheritdoc/>
 		public async Task<ILease?> GetAsync(LeaseId leaseId, CancellationToken cancellationToken)
 		{
-			return await _leases.Find(x => x.Id == leaseId).FirstOrDefaultAsync(cancellationToken);
+			return await _leases.Find(s_filter.Eq(x => x.Id, leaseId)).FirstOrDefaultAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
