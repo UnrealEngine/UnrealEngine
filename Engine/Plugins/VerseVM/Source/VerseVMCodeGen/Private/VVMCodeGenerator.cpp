@@ -129,6 +129,13 @@ AUTORTFM_DISABLE static uLang::CUTF8String DecoratedName(const uLang::CDefinitio
 	return CUTF8String("(%s:)%s", EnclosingScope->GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), Name);
 }
 
+// IR data identifiers preserve the referenced instantiated or overriding definition so their result type is correct.
+// Runtime field identity is shared with the base-overridden prototype so use this to normalize before looking up fields, attributes, and symbols.
+static const uLang::CDataDefinition& GetBaseOverriddenPrototypeDefinition(const uLang::CExprIdentifierData& Identifier)
+{
+	return *Identifier._DataDefinition.GetBaseOverriddenDefinition().GetPrototypeDefinition();
+}
+
 AUTORTFM_DISABLE static TUtf8StringBuilder<Names::DefaultNameLength> GeneratedDecoratedName(const uLang::CDefinition& Definition, FUtf8StringView DecoratorString)
 {
 	CUTF8String Path = Definition._EnclosingScope.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator);
@@ -1743,7 +1750,7 @@ public:
 
 	CCodeResult CompileIdentifierData(const uLang::CExprIdentifierData& Ident, bool bNotifyWeakMapRefCall)
 	{
-		const uLang::CDefinition& Definition = Ident._DataDefinition;
+		const uLang::CDataDefinition& Definition = GetBaseOverriddenPrototypeDefinition(Ident);
 
 		if (Definition.HasAttributeClass(Config.InProgram._intrinsicClass, Config.InProgram))
 		{
@@ -1777,7 +1784,7 @@ public:
 				Config.Context,
 				Result,
 				AsValueOperand(Object),
-				ToUniqueString(Config.Context, DecoratedName(Ident._DataDefinition)));
+				ToUniqueString(Config.Context, DecoratedName(Definition)));
 			return CCodeResult(Result);
 		}
 
@@ -3845,7 +3852,7 @@ public:
 					},
 					Left);
 			}
-			else if (Data._DataDefinition.IsLiveValueDomain())
+			else if (GetBaseOverriddenPrototypeDefinition(Data).IsLiveValueDomain())
 			{
 				CCodeResult Right = CompileRight(*this, Left);
 				return CompileRefSetLive(
@@ -3907,7 +3914,7 @@ public:
 			uLang::CExpressionBase& BaseExpr = *Identifier.Context();
 			FValueOperand Base = AsValueOperand(CompileExpression(BaseExpr, /*bNotifyWeakMapRefCall*/ true));
 
-			VUniqueString& FieldName = ToUniqueString(Config.Context, DecoratedName(Identifier._DataDefinition));
+			VUniqueString& FieldName = ToUniqueString(Config.Context, DecoratedName(GetBaseOverriddenPrototypeDefinition(Identifier)));
 
 			auto CompileRight = [&](FVmCodeGeneratorImpl& This, FValueOperand Base) {
 				CCodeResult Right = This.CompileExpression(Rhs);

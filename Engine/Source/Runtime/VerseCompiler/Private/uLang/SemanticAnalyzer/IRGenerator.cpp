@@ -1798,8 +1798,13 @@ private:
 
     TSRef<CExpressionBase> GenIdentifierData(CExprIdentifierData& AstNode)
     {
-        // If a data definition is instantiated as part of a parametric type, lower it to its prototype definition+generic type.
-        const CDataDefinition& OverriddenPrototypeDefinition = *AstNode._DataDefinition.GetBaseOverriddenDefinition().GetPrototypeDefinition();
+        // (BPVM) If a data definition is instantiated as part of a parametric type we lower it to its prototype
+        // definition+generic type.
+        // (VerseVM) Keep the instantiated definition (and thus the instantiated type which type-directed
+        // code generation such as `for` relies on) and resolve the field from it during code generation.
+        const CDataDefinition& IrDataDefinition = _TargetVM == SBuildParams::EWhichVM::BPVM
+            ? *AstNode._DataDefinition.GetBaseOverriddenDefinition().GetPrototypeDefinition()
+            : AstNode._DataDefinition;
         TSPtr<CExpressionBase> IrContext;
         if (TSPtr<CExpressionBase> Context = AstNode.Context())
         {
@@ -1807,14 +1812,14 @@ private:
         }
         TSRef<CExpressionBase> IrNode = NewIrNode<CExprIdentifierData>(
             _Program,
-            OverriddenPrototypeDefinition,
+            IrDataDefinition,
             Move(IrContext),
             GenNode(AstNode.Qualifier()));
         const CTypeBase& ResultType = SemanticTypeUtils::Canonicalize(*AstNode.GetResultType(_Program));
-        const CTypeBase& PositiveSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition.GetType());
+        const CTypeBase& PositiveSourceType = SemanticTypeUtils::Canonicalize(*IrDataDefinition.GetType());
         if (const CReferenceType* ResultReferenceType = ResultType.GetNormalType().AsNullable<CReferenceType>())
         {
-            const CTypeBase& NegativeSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition._NegativeType);
+            const CTypeBase& NegativeSourceType = SemanticTypeUtils::Canonicalize(*IrDataDefinition._NegativeType);
             IrNode->IrSetResultType(&_Program.GetOrCreateReferenceType(
                 &NegativeSourceType,
                 &PositiveSourceType));
