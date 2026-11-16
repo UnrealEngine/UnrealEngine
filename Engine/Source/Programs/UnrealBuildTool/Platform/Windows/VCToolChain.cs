@@ -2136,6 +2136,9 @@ namespace UnrealBuildTool
 			// Add preprocessor definitions to the argument list.
 			baseCompileAction.Definitions.AddRange(compileEnvironment.Definitions);
 
+			// Bump this value to invalidate intermediates cache.
+			baseCompileAction.Definitions.Add("UBT_RADOBJ_CACHE_VERSION=1");
+
 			// Add the force included headers
 			baseCompileAction.ForceIncludeFiles.AddRange(compileEnvironment.ForceIncludeFiles);
 
