@@ -24,6 +24,9 @@ struct FStructDataCache
 	// Destroy the cache
 	static void Destroy();
 
+	// Releases every cached struct. Runs before UObjects are purged on exit, as the Input defaults hold a UPropertyBag.
+	UAF_API static void ReleaseAll();
+
 	// Get/cache info about a struct
 	UAF_API static TSharedRef<FStructDataCache> GetStructInfo(const UScriptStruct* InStruct);
 

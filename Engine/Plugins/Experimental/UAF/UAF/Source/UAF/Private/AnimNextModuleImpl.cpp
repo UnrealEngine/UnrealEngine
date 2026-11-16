@@ -28,6 +28,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextFieldPath.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
+#include "Variables/StructDataCache.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
 #include "BindableValue/UAFBindableTypes.h"
@@ -141,6 +142,8 @@ namespace UE::UAF
 
 		FDataRegistry::Init();
 
+		FStructDataCache::Init();
+
 		FRigVMRuntimeDataRegistry::Init();
 
 		FSystemFactory::Init();
@@ -199,6 +202,7 @@ namespace UE::UAF
 		FValueRuntimeRegistry::Destroy();
 		FRigVMRuntimeDataRegistry::Destroy();
 		FDataRegistry::Destroy();
+		FStructDataCache::Destroy();
 		FSystemFactory::Destroy();
 		FSystemReference::Destroy();
 		
