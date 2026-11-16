@@ -489,6 +489,7 @@ void UAnimSequencerController::ResetModel(bool bShouldTransact /*= true*/)
 bool UAnimSequencerController::AddCurve(const FAnimationCurveIdentifier& CurveId, int32 CurveFlags /*= EAnimAssetCurveFlags::AACF_Editable*/, bool bShouldTransact /*= true*/)
 {
 	ValidateModel();
+
 	if (CurveId.IsValid())
 	{
 		if (IsSupportedCurveType(CurveId.CurveType))
@@ -1602,6 +1603,8 @@ void UAnimSequencerController::RemoveAllBoneTracks(bool bShouldTransact /*= true
 bool UAnimSequencerController::SetBoneTrackKeys(FName BoneName, const TArray<FVector3f>& PositionalKeys, const TArray<FQuat4f>& RotationalKeys, const TArray<FVector3f>& ScalingKeys,
 	bool bShouldTransact)
 {
+	ValidateModel();
+
 	if (!ModelInterface->GetAnimationSequence())
 	{
 		return false;
@@ -2235,6 +2238,8 @@ bool UAnimSequencerController::DuplicateAttribute(const FAnimationAttributeIdent
 
 void UAnimSequencerController::RemoveUnusedControlsAndCurves() const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		if (UControlRig* ControlRig = Model->GetControlRig())
@@ -2508,6 +2513,8 @@ void UAnimSequencerController::DeclareConstructClasses(TArray<FTopLevelAssetPath
 
 void UAnimSequencerController::InitializeModel()
 {
+	ValidateModel();
+
 	if (const UAnimSequence* AnimSequence = Model->GetAnimationSequence())
 	{
 		if (Model->MovieScene == nullptr)
@@ -2599,6 +2606,8 @@ void UAnimSequencerController::InitializeModel()
 
 bool UAnimSequencerController::AddBoneControl(const FName& BoneName) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		if (UFKControlRig* FKRig = Cast<UFKControlRig>(Section->GetControlRig()))
@@ -2704,6 +2713,8 @@ bool UAnimSequencerController::AddBoneControl(const FName& BoneName) const
 
 bool UAnimSequencerController::RemoveBoneControl(const FName& BoneName) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		if (UFKControlRig* FKRig = Cast<UFKControlRig>(Section->GetControlRig()))
@@ -2759,6 +2770,8 @@ bool UAnimSequencerController::RemoveBoneControl(const FName& BoneName) const
 
 bool UAnimSequencerController::SetBoneCurveKeys(const FName& BoneName, const TArray<FVector3f>& PositionalKeys, const TArray<FQuat4f>& RotationalKeys, const TArray<FVector3f>& ScalingKeys) const
 {
+	ValidateModel();
+
 	check(UAnimationSequencerDataModel::UseDirectFKControlRigMode == 1);
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
@@ -2952,6 +2965,8 @@ bool UAnimSequencerController::SetBoneCurveKeys(const FName& BoneName, const TAr
 
 bool UAnimSequencerController::UpdateBoneCurveKeys(const FName& BoneName, const TArray<FTransform>& Keys, const TArray<float>& TimeValues) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{		
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3101,6 +3116,8 @@ bool UAnimSequencerController::UpdateBoneCurveKeys(const FName& BoneName, const 
 
 bool UAnimSequencerController::RemoveBoneCurveKey(const FName& BoneName, float Time)
 {
+	ValidateModel();
+
 	if (const UAnimSequence* AnimSequence = ModelInterface->GetAnimationSequence())
     {
     	USkeleton* Skeleton = AnimSequence->GetSkeleton();
@@ -3180,6 +3197,8 @@ bool UAnimSequencerController::RemoveBoneCurveKey(const FName& BoneName, float T
 
 bool UAnimSequencerController::AddCurveControl(const FName& CurveName) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3263,6 +3282,8 @@ bool UAnimSequencerController::AddCurveControl(const FName& CurveName) const
 
 bool UAnimSequencerController::RenameCurveControl(const FName& CurveName, const FName& NewCurveName) const
 {
+	ValidateModel();
+
 	// Need to rename curve and control element and curve				
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
@@ -3350,6 +3371,8 @@ bool UAnimSequencerController::RenameCurveControl(const FName& CurveName, const 
 
 bool UAnimSequencerController::RemoveCurveControl(const FName& CurveName) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3414,6 +3437,8 @@ bool UAnimSequencerController::RemoveCurveControl(const FName& CurveName) const
 
 bool UAnimSequencerController::SetCurveControlKeys(const FName& CurveName, const TArray<FRichCurveKey>& CurveKeys) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3502,6 +3527,8 @@ bool UAnimSequencerController::SetCurveControlKeys(const FName& CurveName, const
 
 bool UAnimSequencerController::SetCurveControlKey(const FName& CurveName, const FRichCurveKey& Key, bool bUpdateKey, float& OutKeyTiming) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3593,6 +3620,8 @@ bool UAnimSequencerController::SetCurveControlKey(const FName& CurveName, const 
 
 bool UAnimSequencerController::RemoveCurveControlKey(const FName& CurveName, float Time) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		UControlRig* ControlRig = Section->GetControlRig();
@@ -3659,6 +3688,8 @@ bool UAnimSequencerController::RemoveCurveControlKey(const FName& CurveName, flo
 
 bool UAnimSequencerController::DuplicateCurveControl(const FName& CurveName, const FName& DuplicateCurveName) const
 {
+	ValidateModel();
+
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
 		if (UFKControlRig* FKRig = Cast<UFKControlRig>(Section->GetControlRig()))
