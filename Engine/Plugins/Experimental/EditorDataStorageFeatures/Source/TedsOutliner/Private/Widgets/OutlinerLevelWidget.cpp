@@ -127,7 +127,9 @@ TSharedPtr<SWidget> FOutlinerLevelHeaderWidgetConstructor::CreateWidget(
 	const RowHandle OutlinerRow = DataStorage->LookupMappedRow(UE::Editor::Outliner::MappingDomain, FMapKey(TabIdentifier));
 
 	return SNew(STextBlock)
-		.Text(GetOutlinerLevelDisplayText(DataStorage, OutlinerRow));
+		.Text(GetOutlinerLevelDisplayText(DataStorage, OutlinerRow))
+		.ToolTipText(LOCTEXT("OutlinerLevelColumnHeaderTooltip", "Generated name of the file this asset is saved in when One File Per "
+			"Actor/Entity is active on this object. When in a non-World Partitioned map, the Level name is displayed instead."));
 }
 
 FOutlinerLevelWidgetConstructor::FOutlinerLevelWidgetConstructor()
