@@ -33,8 +33,34 @@
 #include "Styling/SlateIconFinder.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Interfaces/ITurnkeySupportModule.h"
+#include "Misc/Attribute.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorMenu"
+
+namespace UE::LevelEditor::Private
+{
+	/** Returns the Build HLODs description, followed by why the entry is disabled when it is. Mirrors the command's FLevelEditorActionCallbacks::IsWorldPartitionStreamingEnabled. */
+	FText GetBuildHLODsToolTip()
+	{
+		const FText Description = FLevelEditorCommands::Get().BuildHLODs->GetDescription();
+
+		FText DisabledReason;
+		if (!FLevelEditorActionCallbacks::IsWorldPartitionEnabled())
+		{
+			DisabledReason = LOCTEXT("BuildHLODsDisabled_NotPartitioned", "Unavailable because this world doesn't use World Partition.");
+		}
+		else if (!FLevelEditorActionCallbacks::IsWorldPartitionStreamingEnabled())
+		{
+			DisabledReason = LOCTEXT("BuildHLODsDisabled_StreamingDisabled", "Unavailable because World Partition streaming is disabled for this world. Turn on Enable Streaming in World Settings to build HLODs.");
+		}
+		else
+		{
+			return Description;
+		}
+
+		return FText::Format(LOCTEXT("BuildHLODsDisabledToolTip", "{0}\n\n{1}"), Description, DisabledReason);
+	}
+}
 
 void FLevelEditorMenu::RegisterLevelEditorMenus()
 {
@@ -736,7 +762,7 @@ void FLevelEditorMenu::RegisterBuildMenu()
 			if (GWorld != nullptr && GWorld->GetWorldPartition() != nullptr)
 			{
 				FToolMenuSection& Section = InMenu->AddSection("LevelEditorWorldPartition", LOCTEXT("WorldPartitionHeading", "World Partition"));
-				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildHLODs);
+				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildHLODs, TAttribute<FText>(), TAttribute<FText>::CreateStatic(&UE::LevelEditor::Private::GetBuildHLODsToolTip));
 				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildHLODs_SelectedActors);
 				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildMinimap);
 				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildLandscapeSplineMeshes);
@@ -751,7 +777,7 @@ void FLevelEditorMenu::RegisterBuildMenu()
 			if (GWorld != nullptr && GWorld->GetWorldPartition() == nullptr)
 			{
 				FToolMenuSection& Section = InMenu->AddSection("LevelEditorLOD", LOCTEXT("LODHeading", "Hierarchical LOD"));
-				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildHLODs);
+				Section.AddMenuEntry(FLevelEditorCommands::Get().BuildHLODs, TAttribute<FText>(), TAttribute<FText>::CreateStatic(&UE::LevelEditor::Private::GetBuildHLODsToolTip));
 			}
 		}));
 	}
