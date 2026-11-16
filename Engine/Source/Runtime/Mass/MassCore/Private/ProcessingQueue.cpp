@@ -145,7 +145,6 @@ namespace UE::Mass
 		}
 
 		FMassExecutionContext ExecutionContext = MoveTemp(ProcessingContext).GetExecutionContext();
-		FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
 
 		MainThreadProcessorCount = 0;
 		MainThreadCriticalProcessorCount = 0;
@@ -189,6 +188,14 @@ namespace UE::Mass
 #endif
 
 #if MASS_DO_PARALLEL
+		FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
+		if (MainThreadBlocking == EBlockMainThread::Yes && bRunInline)
+		{
+			// The caller is blocked anyway and nothing else executes the queue, so this thread runs every processor.
+			RunInline(ExecutionContext);
+			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
+			return Private::MakeCompletedEvent();
+		}
 		if (MainThreadBlocking == EBlockMainThread::Yes)
 		{
 			{
@@ -279,19 +286,22 @@ namespace UE::Mass
 			return CleanupEvent;
 		}
 #else
-		{
-			FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
-			const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Inline Runner");
-			RunMainThread(ExecutionContext);
-			checkf(CompletedProcessorCount.load() == ProcessorQueue.Num(),
-				TEXT("Mass processing queue runners returned with %d of %d processors completed - a processor was lost, never dispatched, or finished without reporting"),
-				CompletedProcessorCount.load(), ProcessorQueue.Num());
-		}
-
+		RunInline(ExecutionContext);
 		FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
 		return Private::MakeCompletedEvent();
 #endif
+	}
+
+	void FProcessingQueue::RunInline(FMassExecutionContext& ExecutionContext)
+	{
+		FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
+		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
+		const UE::Mass::FProcessingThreadScope ProcessingThreadMark(EntityManager);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT("MassProcessingQueue Inline Runner");
+		RunMainThread(ExecutionContext);
+		checkf(CompletedProcessorCount.load() == ProcessorQueue.Num(),
+			TEXT("Mass processing queue inline runner returned with %d of %d processors completed - a processor was lost, never dispatched, or finished without reporting"),
+			CompletedProcessorCount.load(), ProcessorQueue.Num());
 	}
 
 	void FProcessingQueue::FinalizeAsyncCleanup(FMassExecutionContext& ExecutionContext,
@@ -591,13 +601,18 @@ namespace UE::Mass
 
 			if (!bMainThreadWorkRemaining && PendingProcessorCount.load() == 0)
 			{
-				// Blocking, and every processor in the queue is claimed. The ones still executing are waited on
-				// by the caller through the async runner.
+				// Blocking, and every processor in the queue is claimed.
+				// With the async runner, the ones still executing are waited on by the caller through it.
+				// In FProcessingQueue::RunInline nothing is still executing: every claim above runs with bInLine set, so claimed equals completed.
 				return;
 			}
 
 			// Nothing claimable anywhere - everything left contends with something running. No work to steal,
 			// so wait for a completion to change that.
+			// FProcessingQueue::RunInline never gets here: nothing else runs there, so no completion would ever end the wait.
+			checkf(!(MainThreadBlocking == EBlockMainThread::Yes && bRunInline),
+				TEXT("Mass processing queue inline runner found %d unclaimed processors that nothing running can release"),
+				PendingProcessorCount.load());
 			ChangeListener.WaitForChange();
 		}
 #else

@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityTrace.h"
@@ -19,6 +20,13 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEndOfFrameSubsystem)
+
+namespace UE::MassEngine::EndOfFrame::Private
+{
+	bool bRunStagesInline = true;
+	FAutoConsoleVariableRef CVarRunStagesInline(TEXT("mass.EndOfFrame.RunStagesInline"), bRunStagesInline
+		, TEXT("Runs each stage's processors of the Mass end-of-frame pass on the game thread, without a runner task. The chunks of a parallel query still go to workers. No effect on a dedicated server, which always runs its stages this way."));
+} // UE::MassEngine::EndOfFrame::Private
 
 void UMassEndOfFrameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -264,12 +272,14 @@ bool UMassEndOfFrameSubsystem::SendEndOfFrameUpdates()
 
 void UMassEndOfFrameSubsystem::RunStage(const FMassRuntimePipeline& Pipeline, UE::Mass::FProcessingQueue& Queue, const float DeltaTime)
 {
-	// A queue execution launches a task and flushes commands even for processors that would touch nothing.
+	// A queue execution costs a command flush, and a runner task when not inline, even for processors that would touch nothing.
 	if (Pipeline.IsEmpty() || StageHasWork(Pipeline) == false)
 	{
 		return;
 	}
 	TGuardValue<bool> ExecutingGuard(bStageExecuting, true);
+	// The game thread blocks on the stage and nearly every stage processor requires it, so a runner task on a worker only adds a wait.
+	Queue.SetRunInline(UE::MassEngine::EndOfFrame::Private::bRunStagesInline);
 	Queue.Execute(FMassProcessingContext(EntityManager.ToSharedRef(), DeltaTime), ENamedThreads::GameThread);
 }
 

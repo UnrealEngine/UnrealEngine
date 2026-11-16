@@ -44,6 +44,20 @@ namespace UE::Mass
 		void MarkProcessorListDirty() { bProcessorListDirty = true; }
 
 		/**
+		 * Makes a blocking execution run every processor on the calling thread, without launching the runner task or a processor worker task.
+		 * Parallel chunk queries still dispatch their chunks to worker tasks.
+		 * For a queue whose processors mostly require the calling thread, where the runner task only costs a launch, a worker wake-up and a wait.
+		 * An execution that does not block the main thread ignores it.
+		 * The processors then run outside any task of the queue, so a processor must not call UE::Tasks::AddNested.
+		 * The call asserts when the caller is in no task, and otherwise nests under the caller's task, which the queue does not wait on.
+		 * A build without MASS_DO_PARALLEL, a dedicated server for one, runs every execution this way whatever this is set to.
+		 */
+		void SetRunInline(bool bInRunInline)
+		{
+			bRunInline = bInRunInline;
+		}
+
+		/**
 		 * Immediately executes the queue's processors, blocking the calling thread until completion.
 		 * The optional notification callbacks fire on the calling thread before this returns.
 		 */
@@ -93,6 +107,12 @@ namespace UE::Mass
 		void Run(FMassExecutionContext& ExecutionContext);
 
 		/**
+		 * Runs the whole queue of a blocking execution to completion on the calling thread through RunMainThread, with no runner task.
+		 * Relies on RunMainThread executing every processor it claims inline.
+		 */
+		void RunInline(FMassExecutionContext& ExecutionContext);
+
+		/**
 		 * Post-runner cleanup shared by blocking and non-blocking paths: spin on the entity manager's
 		 * processing flag, drain the workers' accumulated command buffers into the execution context, fire
 		 * callbacks, and flush deferred commands.
@@ -100,6 +120,8 @@ namespace UE::Mass
 		 * caller owns must be destroyed before this is invoked; the spin assumes the only outstanding scope was
 		 * their own. Every worker must also have handed its command buffer back, which the runners' task
 		 * ordering provides rather than the spin.
+		 * RunInline has no runner task: FProcessorWorker::Cleanup hands the buffer back synchronously, and
+		 * FProcessorWorker::ProcessChunks waits on its chunk tasks before the processor finishes.
 		 */
 		void FinalizeAsyncCleanup(FMassExecutionContext& ExecutionContext,
 			const TFunction<void()>& OnDoneNotification,
@@ -200,6 +222,9 @@ namespace UE::Mass
 		FCriticalSection SharedIndicesCriticalSection;
 
 		bool bProcessorListDirty = false;
+
+		/** See SetRunInline. */
+		bool bRunInline = false;
 
 		/** The current execution's blocking mode. Set by Execute_GetEventRef before either runner starts. */
 		EBlockMainThread MainThreadBlocking = EBlockMainThread::Yes;
