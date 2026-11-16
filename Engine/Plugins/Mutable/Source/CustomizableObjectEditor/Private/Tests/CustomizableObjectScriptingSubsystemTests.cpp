@@ -2975,7 +2975,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			// As SetInstanceState: an update only logs an unknown state
-			Scripting->ImportInstanceParameters(Instance, TEXT("(State=\"Flying\")"));
+			Scripting->ImportInstanceParameters(Instance, TEXT("(State=(\"Flying\"))"));
 			TestEqual(TEXT("State as given"), Instance->GetCurrentState(), FString(TEXT("Flying")));
 
 			// The text is all the values: the state it leaves out is the first one
@@ -2994,7 +2994,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			// The options and states are unknown, and so are the other objects' parameters: all kept
-			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))),State=\"Flying\")"));
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))),State=(\"Flying\"))"));
 			TestEqual(TEXT("Option kept"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Scarf")));
 			TestEqual(TEXT("State kept"), Scripting->GetCustomizableObjectInstanceInfo(Instance).CurrentState, FString(TEXT("Flying")));
 			TestTrue(TEXT("Object kept"), Instance->GetCustomizableObject() == Object);
