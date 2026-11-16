@@ -10,6 +10,10 @@
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "IContentBrowserDataModule.h"
+#include "Misc/PathViews.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -99,6 +103,84 @@ namespace UE::IKRigEditor::Tests
 		Inputs.TargetPath = TEXT("/IKRigScriptingTests");
 		Inputs.bIncludeReferencedAssets = false;
 		return Inputs;
+	}
+
+	// The virtual path the Content Browser shows for the test mount depends on the user's Content Browser settings and on the virtual path
+	// prefix a project may generate. For the scope of a test this shows the All folder, organizes folders, and puts the test mount under
+	// /IKRigVirtualTests, so the test mount's folder is /All/IKRigVirtualTests/IKRigScriptingTests. The settings and the previous prefix
+	// delegate are restored when the scope ends, however the test returns. Declare it after the FScopedTestMount, so the mount goes last.
+	struct FScopedTestVirtualPaths
+	{
+		static constexpr const TCHAR* VirtualTestFolder = TEXT("/All/IKRigVirtualTests/IKRigScriptingTests");
+
+		UContentBrowserDataSubsystem* ContentBrowserData = nullptr;
+		FContentBrowserGenerateVirtualPathDelegate PreviousPrefixDelegate;
+		bool bPreviousShowAllFolder = true;
+		bool bPreviousOrganizeFolders = true;
+
+		FScopedTestVirtualPaths()
+		{
+			IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr();
+			ContentBrowserData = ContentBrowserDataModule ? ContentBrowserDataModule->GetSubsystem() : nullptr;
+			if (!ContentBrowserData)
+			{
+				return;
+			}
+
+			UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+			bPreviousShowAllFolder = Settings->bShowAllFolder;
+			bPreviousOrganizeFolders = Settings->bOrganizeFolders;
+			Settings->bShowAllFolder = true;
+			Settings->bOrganizeFolders = true;
+
+			// other mounts keep the prefix the previous delegate gave them
+			PreviousPrefixDelegate = ContentBrowserData->OnGenerateVirtualPathPrefix();
+			ContentBrowserData->SetGenerateVirtualPathPrefixDelegate(FContentBrowserGenerateVirtualPathDelegate::CreateLambda(
+				[Previous = PreviousPrefixDelegate](const FStringView InPath, FStringBuilderBase& OutPath)
+				{
+					if (FPathViews::GetMountPointNameFromPath(InPath).Equals(TEXT("IKRigScriptingTests")))
+					{
+						OutPath.Append(TEXT("/IKRigVirtualTests"));
+					}
+					else if (Previous.IsBound())
+					{
+						Previous.Execute(InPath, OutPath);
+					}
+				}));
+		}
+
+		~FScopedTestVirtualPaths()
+		{
+			if (!ContentBrowserData)
+			{
+				return;
+			}
+			UContentBrowserSettings* Settings = GetMutableDefault<UContentBrowserSettings>();
+			Settings->bShowAllFolder = bPreviousShowAllFolder;
+			Settings->bOrganizeFolders = bPreviousOrganizeFolders;
+			// rebuilds the virtual path tree with the restored settings too
+			ContentBrowserData->SetGenerateVirtualPathPrefixDelegate(PreviousPrefixDelegate);
+		}
+
+		// the virtual path the Content Browser shows for an internal folder
+		FString ToVirtual(const FString& InInternalPath) const
+		{
+			if (!ContentBrowserData)
+			{
+				return FString();
+			}
+			TStringBuilder<256> VirtualPath;
+			ContentBrowserData->ConvertInternalPathToVirtual(InInternalPath, VirtualPath);
+			return FString(VirtualPath.ToView());
+		}
+	};
+
+	// whether any asset is in the given folder, in memory or on disk
+	inline bool IsAnyAssetInFolder(const FString& InFolder)
+	{
+		TArray<FAssetData> Assets;
+		FAssetRegistryModule::GetRegistry().GetAssetsByPath(FName(*InFolder), Assets, true);
+		return !Assets.IsEmpty();
 	}
 }
 
@@ -334,6 +416,225 @@ bool FIKRigBatchResultsRefusalTest::RunTest(const FString& Parameters)
 	// and RunBatchRetarget still names itself
 	Raised = CaptureScriptErrors([&]() { UIKRetargetBatchOperation::RunBatchRetarget(MakeBatchInputs(Fixture, { FAssetData(NoFrames.Get()) })); });
 	TestTrue(TEXT("RunBatchRetarget's script errors are still named for RunBatchRetarget"), Raised.Contains(TEXT("RunBatchRetarget:")));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetVirtualTargetTest, "Animation.IKRig.Scripting.BatchRetarget.AcceptsVirtualTargetPath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetVirtualTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectBatchResultsWarnings(*this);
+	FScopedTestMount Mount;
+	const FScopedTestVirtualPaths VirtualPaths;
+	if (!TestNotNull(TEXT("Content Browser data subsystem"), VirtualPaths.ContentBrowserData) || !VirtualPaths.ContentBrowserData)
+	{
+		return false;
+	}
+	const FString VirtualFolder = VirtualPaths.ToVirtual(TEXT("/IKRigScriptingTests"));
+	AddInfo(FString::Printf(TEXT("The test mount /IKRigScriptingTests shows as %s"), *VirtualFolder));
+	if (!TestTrue(TEXT("The test mount shows under the forced virtual folder"), VirtualFolder == FScopedTestVirtualPaths::VirtualTestFolder))
+	{
+		return false;
+	}
+
+	FTestRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller) || !Fixture.Controller)
+	{
+		return false;
+	}
+	Fixture.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FScopedNonTransientTargetMesh NonTransientTarget(Fixture.Target.Mesh.Get());
+
+	// the virtual folder, with and without a trailing slash, puts the copy in the internal folder it stands for, and RunBatchRetarget returns
+	// the copy's internal asset data, as it always has
+	TStrongObjectPtr<UAnimSequence> Sequence(MakeSequence(Fixture.Source.Skeleton.Get()));
+	for (const FString& TargetPath : { VirtualFolder, VirtualFolder + TEXT("/") })
+	{
+		FIKRetargetBatchOperationInputs Inputs = MakeBatchInputs(Fixture, { FAssetData(Sequence.Get()) });
+		Inputs.TargetPath = TargetPath;
+		TArray<FAssetData> NewAssets;
+		const FString Raised = CaptureScriptErrors([&]() { NewAssets = UIKRetargetBatchOperation::RunBatchRetarget(Inputs); });
+		TestRaisedNothing(*this, *FString::Printf(TEXT("A batch into %s raises nothing"), *TargetPath), Raised);
+		if (!TestEqual(*FString::Printf(TEXT("A batch into %s creates one copy"), *TargetPath), NewAssets.Num(), 1))
+		{
+			continue;
+		}
+		AddInfo(FString::Printf(TEXT("A batch into %s created %s"), *TargetPath, *NewAssets[0].GetObjectPathString()));
+		TestEqual(*FString::Printf(TEXT("A batch into %s puts the copy in the internal folder it stands for"), *TargetPath), NewAssets[0].PackagePath.ToString(), FString(TEXT("/IKRigScriptingTests")));
+		const UAnimSequence* Copy = Cast<UAnimSequence>(NewAssets[0].GetAsset());
+		if (TestNotNull(*FString::Printf(TEXT("A batch into %s returns a copy that loads"), *TargetPath), Copy) && Copy)
+		{
+			TestTrue(*FString::Printf(TEXT("A batch into %s retargets the copy onto the target skeleton"), *TargetPath), Copy->GetSkeleton() == Fixture.Target.Skeleton.Get());
+		}
+	}
+	TestFalse(TEXT("Nothing is created under the virtual folder's name"), IsAnyAssetInFolder(VirtualFolder));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetVirtualResultsTest, "Animation.IKRig.Scripting.BatchRetarget.ReturnsVirtualPathsForAVirtualTarget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetVirtualResultsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectBatchResultsWarnings(*this);
+	FScopedTestMount Mount;
+	const FScopedTestVirtualPaths VirtualPaths;
+	if (!TestNotNull(TEXT("Content Browser data subsystem"), VirtualPaths.ContentBrowserData) || !VirtualPaths.ContentBrowserData)
+	{
+		return false;
+	}
+	const FString VirtualFolder = VirtualPaths.ToVirtual(TEXT("/IKRigScriptingTests"));
+	if (!TestTrue(TEXT("The test mount shows under the forced virtual folder"), VirtualFolder == FScopedTestVirtualPaths::VirtualTestFolder))
+	{
+		return false;
+	}
+
+	FTestRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller) || !Fixture.Controller)
+	{
+		return false;
+	}
+	Fixture.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FScopedNonTransientTargetMesh NonTransientTarget(Fixture.Target.Mesh.Get());
+
+	// a sequence that retargets and an asset that is skipped
+	TStrongObjectPtr<UAnimSequence> Sequence(MakeSequence(Fixture.Source.Skeleton.Get()));
+	FIKRetargetBatchOperationInputs Inputs = MakeBatchInputs(Fixture, { FAssetData(Sequence.Get()), FAssetData(Fixture.Source.Skeleton.Get()) });
+	Inputs.TargetPath = VirtualFolder;
+	TArray<FIKRetargetBatchAssetResult> Results;
+	const FString Raised = CaptureScriptErrors([&]() { Results = UIKRetargetBatchOperation::RunBatchRetargetWithResults(Inputs); });
+	TestRaisedNothing(*this, TEXT("A batch into a virtual folder raises nothing"), Raised);
+	if (!TestEqual(TEXT("One result per requested asset"), Results.Num(), 2))
+	{
+		return false;
+	}
+
+	// the retargeted asset's path is the virtual one, and the asset data is the real, internal one, which loads
+	const FIKRetargetBatchAssetResult& Retargeted = Results[0];
+	TestEqual(TEXT("The sequence is retargeted"), Retargeted.Status, EIKRetargetBatchAssetStatus::Retargeted);
+	const FString CopyName = Retargeted.RetargetedAsset.AssetName.ToString();
+	const FString ExpectedVirtualPath = FString::Printf(TEXT("%s/%s.%s"), *VirtualFolder, *CopyName, *CopyName);
+	AddInfo(FString::Printf(TEXT("RetargetedAssetPath is %s, the asset is %s"), *Retargeted.RetargetedAssetPath, *Retargeted.RetargetedAsset.GetObjectPathString()));
+	TestEqual(TEXT("RetargetedAssetPath is the copy's virtual object path"), Retargeted.RetargetedAssetPath, ExpectedVirtualPath);
+	TestEqual(TEXT("RetargetedAsset is in the internal folder"), Retargeted.RetargetedAsset.PackagePath.ToString(), FString(TEXT("/IKRigScriptingTests")));
+	const UAnimSequence* Copy = Cast<UAnimSequence>(Retargeted.RetargetedAsset.GetAsset());
+	if (TestNotNull(TEXT("RetargetedAsset loads"), Copy) && Copy)
+	{
+		TestTrue(TEXT("The copy uses the target skeleton"), Copy->GetSkeleton() == Fixture.Target.Skeleton.Get());
+	}
+	TestTrue(TEXT("SourceAsset is the internal source asset"), Retargeted.SourceAsset == FAssetData(Sequence.Get()));
+
+	// an asset with no copy has no path
+	TestEqual(TEXT("The skeleton is skipped"), Results[1].Status, EIKRetargetBatchAssetStatus::Skipped);
+	TestTrue(TEXT("The skipped asset has no RetargetedAssetPath"), Results[1].RetargetedAssetPath.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetInternalResultsTest, "Animation.IKRig.Scripting.BatchRetarget.InternalTargetPathReturnsInternalPaths", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetInternalResultsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectBatchResultsWarnings(*this);
+	FScopedTestMount Mount;
+	// the virtual layout differs from the internal one, so an internal path that was taken for a virtual one would show
+	const FScopedTestVirtualPaths VirtualPaths;
+
+	FTestRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller) || !Fixture.Controller)
+	{
+		return false;
+	}
+	Fixture.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FScopedNonTransientTargetMesh NonTransientTarget(Fixture.Target.Mesh.Get());
+
+	TStrongObjectPtr<UAnimSequence> Sequence(MakeSequence(Fixture.Source.Skeleton.Get()));
+	for (const TCHAR* TargetPath : { TEXT("/IKRigScriptingTests"), TEXT("/IKRigScriptingTests/") })
+	{
+		FIKRetargetBatchOperationInputs Inputs = MakeBatchInputs(Fixture, { FAssetData(Sequence.Get()) });
+		Inputs.TargetPath = TargetPath;
+
+		TArray<FIKRetargetBatchAssetResult> Results;
+		FString Raised = CaptureScriptErrors([&]() { Results = UIKRetargetBatchOperation::RunBatchRetargetWithResults(Inputs); });
+		TestRaisedNothing(*this, *FString::Printf(TEXT("RunBatchRetargetWithResults into %s raises nothing"), TargetPath), Raised);
+		if (TestEqual(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s has one result"), TargetPath), Results.Num(), 1))
+		{
+			const FIKRetargetBatchAssetResult& Result = Results[0];
+			TestEqual(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s retargets the sequence"), TargetPath), Result.Status, EIKRetargetBatchAssetStatus::Retargeted);
+			TestEqual(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s puts the copy there"), TargetPath), Result.RetargetedAsset.PackagePath.ToString(), FString(TEXT("/IKRigScriptingTests")));
+			TestEqual(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s returns the internal object path"), TargetPath), Result.RetargetedAssetPath, Result.RetargetedAsset.GetObjectPathString());
+			TestTrue(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s returns a path in the internal folder"), TargetPath), Result.RetargetedAssetPath.StartsWith(TEXT("/IKRigScriptingTests/")));
+		}
+
+		TArray<FAssetData> NewAssets;
+		Raised = CaptureScriptErrors([&]() { NewAssets = UIKRetargetBatchOperation::RunBatchRetarget(Inputs); });
+		TestRaisedNothing(*this, *FString::Printf(TEXT("RunBatchRetarget into %s raises nothing"), TargetPath), Raised);
+		if (TestEqual(*FString::Printf(TEXT("RunBatchRetarget into %s creates one copy"), TargetPath), NewAssets.Num(), 1))
+		{
+			TestEqual(*FString::Printf(TEXT("RunBatchRetarget into %s puts the copy there"), TargetPath), NewAssets[0].PackagePath.ToString(), FString(TEXT("/IKRigScriptingTests")));
+		}
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigBatchRetargetUnmountedTargetTest, "Animation.IKRig.Scripting.BatchRetarget.RefusesUnmountedTargetPath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigBatchRetargetUnmountedTargetTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectBatchResultsWarnings(*this);
+	FScopedTestMount Mount;
+	const FScopedTestVirtualPaths VirtualPaths;
+
+	FTestRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller) || !Fixture.Controller)
+	{
+		return false;
+	}
+	Fixture.Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FScopedNonTransientTargetMesh NonTransientTarget(Fixture.Target.Mesh.Get());
+
+	TStrongObjectPtr<UAnimSequence> Sequence(MakeSequence(Fixture.Source.Skeleton.Get()));
+	const FAssetData SourceData(Sequence.Get());
+
+	// a path under no mount point, and a virtual folder that holds no content folder of its own
+	for (const TCHAR* TargetPath : { TEXT("/IKRigNotMounted/Retargeted"), TEXT("/All/IKRigVirtualTests") })
+	{
+		FIKRetargetBatchOperationInputs Inputs = MakeBatchInputs(Fixture, { SourceData });
+		Inputs.TargetPath = TargetPath;
+		Inputs.Prefix = TEXT("IKRigRefused_");
+		const FString ExpectedReason = FString::Printf(TEXT("The target path %s is not in any content folder (it resolves to no mount point)."), TargetPath);
+
+		TArray<FIKRetargetBatchAssetResult> Results;
+		FString Raised = CaptureScriptErrors([&]() { Results = UIKRetargetBatchOperation::RunBatchRetargetWithResults(Inputs); });
+		TestTrue(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s raises a script error named for it that names the path"), TargetPath),
+			Raised.Contains(TEXT("RunBatchRetargetWithResults:")) && Raised.Contains(ExpectedReason));
+		TestEqual(*FString::Printf(TEXT("RunBatchRetargetWithResults into %s returns no results"), TargetPath), Results.Num(), 0);
+
+		TArray<FAssetData> NewAssets;
+		Raised = CaptureScriptErrors([&]() { NewAssets = UIKRetargetBatchOperation::RunBatchRetarget(Inputs); });
+		TestTrue(*FString::Printf(TEXT("RunBatchRetarget into %s raises a script error named for it that names the path"), TargetPath),
+			Raised.Contains(TEXT("RunBatchRetarget:")) && Raised.Contains(ExpectedReason));
+		TestEqual(*FString::Printf(TEXT("RunBatchRetarget into %s returns nothing"), TargetPath), NewAssets.Num(), 0);
+
+		// nothing was duplicated, anywhere
+		const FString CopyName = Inputs.Prefix + Sequence->GetName();
+		TestFalse(*FString::Printf(TEXT("Nothing is created under %s"), TargetPath), IsAnyAssetInFolder(TargetPath));
+		TestNull(*FString::Printf(TEXT("No copy of the sequence is made for %s"), TargetPath), FindFirstObject<UAnimSequence>(*CopyName, EFindFirstObjectOptions::ExactClass));
+	}
+
+	// the source is as it was
+	TestTrue(TEXT("The source sequence keeps its skeleton"), Sequence->GetSkeleton() == Fixture.Source.Skeleton.Get());
+	TestTrue(TEXT("The source sequence keeps its asset data"), FAssetData(Sequence.Get()) == SourceData);
 
 	return true;
 }

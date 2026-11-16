@@ -155,7 +155,10 @@ struct FIKRetargetBatchOperationInputs
 	UPROPERTY(BlueprintReadWrite, Category="Naming")
 	FString Suffix = TEXT("");
 
-	/** A string containing the destination path for the retargeted assets. Ignored if bUseSourcePath is set to true. */
+	/** A string containing the destination path for the retargeted assets. Ignored if bUseSourcePath is set to true.
+	 * Either a package path (/Game/Retargeted) or the virtual path the Content Browser shows for it (/All/Game/Retargeted). A path under a
+	 * mount point is used as it is; any other path is taken as a virtual path and converted to the package path it stands for. A virtual path
+	 * that stands for more than one package path goes to the first, as in the Content Browser. */
 	UPROPERTY(BlueprintReadWrite, Category="Pathing")
 	FString TargetPath = TEXT("");
 
@@ -202,6 +205,12 @@ struct FIKRetargetBatchAssetResult
 	/** the retargeted copy; empty unless Status is Retargeted */
 	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
 	FAssetData RetargetedAsset;
+
+	/** the object path of the retargeted copy, in the form the target path was given: the virtual path the Content Browser shows for it
+	 * (/All/Game/Retargeted/Walk.Walk) when the batch's TargetPath was a virtual path, its package path (/Game/Retargeted/Walk.Walk) otherwise.
+	 * RetargetedAsset always holds the copy's package path. Empty unless Status is Retargeted. */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	FString RetargetedAssetPath;
 
 	/** what happened to the asset */
 	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
@@ -259,6 +268,14 @@ public:
 	 * Raises one too if the run creates nothing, including when the user cancels it.
 	 * Raises one, before it duplicates anything, if any sequence in the batch can only come out empty (it has no frames, or no skeleton),
 	 * and names each one; remove them from the batch and run it again.
+	 * Raises one, before it duplicates anything, if TargetPath is set (and bUseSourcePath is not) but is not in any content folder: it is not
+	 * under a mount point, and is not a virtual path that stands for one.
+	 * Raises one, before it duplicates anything, and names the folder, if a folder the copies would be created in is not writable (the project's
+	 * writable folder permissions, which UEFN restricts; the Content Browser does not offer such a folder either): the folder TargetPath stands
+	 * for (/Game when TargetPath is empty), or, with bUseSourcePath, the folder of any asset the batch would copy, the referenced ones included.
+	 * TargetPath can be a virtual path, as the Content Browser shows it; the assets are created in the package path it stands for, and the
+	 * list holds their package paths. To get their virtual paths, use RunBatchRetargetWithResults (run_batch_retarget_with_results in
+	 * Python), which also returns each one's path in the form TargetPath was given.
 	 * @param Inputs a struct with all the inputs required to run a batch process
 	 * @return a list of new animation files created. Animation Blueprints are retargeted too, but are not part of the list.
 	 */
@@ -272,8 +289,10 @@ public:
 	 * no compiled class is skipped before anything is duplicated; an asset that could not be duplicated fails. A result reports the asset as
 	 * it was when the batch started, so it is there even when the run deleted it to put the copy in its place (overwrite in the source folder).
 	 * Raises a script error, and returns no results, in the same cases RunBatchRetarget does: a sequence that can only come out empty, a
-	 * retargeter none of whose ops can run, or a run that creates nothing (including a cancelled one). A run where only some assets are
-	 * skipped or fail does not raise; read the results.
+	 * retargeter none of whose ops can run, a target path that is not in any content folder, a folder the copies would be created in that is
+	 * not writable, or a run that creates nothing (including a cancelled one). A run where only some assets are skipped or fail does not raise; read the results.
+	 * When TargetPath is a virtual path, as the Content Browser shows it, each result's RetargetedAssetPath is the copy's virtual object path;
+	 * otherwise it is the copy's package object path. RetargetedAsset and SourceAsset always hold package paths, so they load.
 	 * @param Inputs a struct with all the inputs required to run a batch process
 	 * @return the result for each asset the batch handled */
 	UFUNCTION(meta = (PythonCallable), Category=IKBatchRetarget)
