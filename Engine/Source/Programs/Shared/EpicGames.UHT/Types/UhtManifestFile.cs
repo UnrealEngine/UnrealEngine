@@ -51,11 +51,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override void BindSuperAndBases()
-		{
-		}
-
-		/// <inheritdoc/>
 		public override void Resolve(UhtResolvePhase resolvePhase)
 		{
 		}

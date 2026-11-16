@@ -872,13 +872,6 @@ namespace EpicGames.UHT.Types
 		#region Resolution support
 
 		/// <inheritdoc/>
-		public override void BindSuperAndBases()
-		{
-			BindSuper(SuperIdentifier, UhtFindOptions.ScriptStruct);
-			base.BindSuperAndBases();
-		}
-
-		/// <inheritdoc/>
 		protected override void ResolveSuper(UhtResolvePhase resolvePhase)
 		{
 			base.ResolveSuper(resolvePhase);
@@ -904,6 +897,10 @@ namespace EpicGames.UHT.Types
 
 			switch (resolvePhase)
 			{
+				case UhtResolvePhase.Bind:
+					BindSuper(SuperIdentifier, UhtFindOptions.ScriptStruct);
+					break;
+
 				case UhtResolvePhase.Properties:
 					ResolveProperties(UhtPropertyParseOptions.AddModuleRelativePath);
 					break;
