@@ -28,6 +28,7 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/SExpanderArrow.h"
 #include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
 #include "EditorFontGlyphs.h"
@@ -167,7 +168,15 @@ protected:
 	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<IMoviePipelineQueueTreeItem> InItem);
 
 private:
+	void OnRenameRequested();
+	void OnJobNameCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	void ShowJobNameHyperlink();
+
 	FOnMoviePipelineEditConfig OnEditConfigRequested;
+
+	/** Swaps the job name between the sequence hyperlink and an inline editor, which is only shown while renaming. */
+	TSharedPtr<SWidgetSwitcher> JobNameSwitcher;
+	TSharedPtr<SInlineEditableTextBlock> JobNameEditableText;
 };
 
 struct FMoviePipelineQueueJobTreeItem : IMoviePipelineQueueTreeItem
@@ -182,6 +191,9 @@ struct FMoviePipelineQueueJobTreeItem : IMoviePipelineQueueTreeItem
 
 	FOnMoviePipelineEditConfig OnEditConfigCallback;
 	FOnMoviePipelineEditConfig OnChosePresetCallback;
+
+	/** Bound by this item's row; puts the job name into inline edit mode. */
+	FSimpleDelegate OnRenameRequested;
 
 	explicit FMoviePipelineQueueJobTreeItem(UMoviePipelineExecutorJob* InJob, FOnMoviePipelineEditConfig InOnEditConfigCallback, FOnMoviePipelineEditConfig InOnChosePresetCallback)
 		: WeakJob(InJob)
@@ -257,18 +269,20 @@ public:
 
 	FText GetJobName() const
 	{
-		UMoviePipelineExecutorJob* Job = WeakJob.Get();
-		if (Job)
+		return UE::MovieRenderPipelineEditor::Private::GetJobDisplayName(WeakJob.Get());
+	}
+
+	bool OnVerifyJobName(const FText& InText, FText& OutErrorMessage) const
+	{
+		return UE::MovieRenderPipelineEditor::Private::VerifyJobName(InText, OutErrorMessage);
+	}
+
+	void OnJobNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
+	{
+		if (InCommitType != ETextCommit::OnCleared)
 		{
-			if (Job->JobName.IsEmpty())
-			{
-				return Job->Sequence.IsNull() ? LOCTEXT("NoJobSequence", "None") : FText::FromString(Job->Sequence.GetAssetName());
-			}
-
-			return FText::FromString(Job->JobName);
+			UE::MovieRenderPipelineEditor::Private::RenameJob(WeakJob.Get(), InText);
 		}
-
-		return FText();
 	}
 
 	FText GetSequenceTooltip() const
@@ -933,6 +947,31 @@ void SQueueJobListRow::Construct(const FArguments& InArgs, const TSharedRef<STab
 		.OnCanAcceptDrop(this, &SQueueJobListRow::OnCanAcceptDrop)
 		.OnAcceptDrop(this, &SQueueJobListRow::OnAcceptDrop),		
 		OwnerTable);
+
+	Item->OnRenameRequested.BindSP(this, &SQueueJobListRow::OnRenameRequested);
+}
+
+void SQueueJobListRow::OnRenameRequested()
+{
+	if (JobNameSwitcher.IsValid() && JobNameEditableText.IsValid())
+	{
+		JobNameSwitcher->SetActiveWidgetIndex(1);
+		JobNameEditableText->EnterEditingMode();
+	}
+}
+
+void SQueueJobListRow::OnJobNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
+{
+	Item->OnJobNameCommitted(InText, InCommitType);
+	ShowJobNameHyperlink();
+}
+
+void SQueueJobListRow::ShowJobNameHyperlink()
+{
+	if (JobNameSwitcher.IsValid())
+	{
+		JobNameSwitcher->SetActiveWidgetIndex(0);
+	}
 }
 
 TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& ColumnName)
@@ -951,9 +990,9 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 	}
 	else if (ColumnName == NAME_JobName)
 	{
+		// The enabled gate sits on the individual widgets rather than the whole cell so that disabled jobs can still be renamed.
 		return SNew(SBox)
 			.Padding(2.0f)
-			.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 			[
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
@@ -961,6 +1000,7 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 				.Padding(0, 0, 10, 0)
 				[
 					SNew(SExpanderArrow, SharedThis(this))
+					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 				]
 
 				+SHorizontalBox::Slot()
@@ -972,6 +1012,7 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 					.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
 					.DesiredSizeOverride(FVector2D(16.f, 16.f))
 					.ColorAndOpacity(FSlateColor::UseForeground())
+					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
 				]
 
 				+SHorizontalBox::Slot()
@@ -979,11 +1020,30 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SHyperlink)
-					.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetJobName)
-					.ToolTipText(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetSequenceTooltip)
-					.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsSequenceOpenable)
-					.OnNavigate(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnOpenSequence)
+					SAssignNew(JobNameSwitcher, SWidgetSwitcher)
+
+					+ SWidgetSwitcher::Slot()
+					[
+						SNew(SBox)
+						.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsEnabled)
+						[
+							SNew(SHyperlink)
+							.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetJobName)
+							.ToolTipText(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetSequenceTooltip)
+							.IsEnabled(Item.Get(), &FMoviePipelineQueueJobTreeItem::IsSequenceOpenable)
+							.OnNavigate(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnOpenSequence)
+						]
+					]
+
+					// IsSelected is left unbound so that a click never enters edit mode; renaming is only via F2 or the context menu.
+					+ SWidgetSwitcher::Slot()
+					[
+						SAssignNew(JobNameEditableText, SInlineEditableTextBlock)
+						.Text(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetJobName)
+						.OnVerifyTextChanged(Item.Get(), &FMoviePipelineQueueJobTreeItem::OnVerifyJobName)
+						.OnTextCommitted(this, &SQueueJobListRow::OnJobNameCommitted)
+						.OnExitEditingMode(this, &SQueueJobListRow::ShowJobNameHyperlink)
+					]
 				]
 
 				// Sequence picker dropdown
@@ -1809,6 +1869,7 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 		.OnGenerateRow(this, &SMoviePipelineQueueEditor::OnGenerateRow)
 		.OnGetChildren(this, &SMoviePipelineQueueEditor::OnGetChildren)
 		.OnContextMenuOpening(this, &SMoviePipelineQueueEditor::GetContextMenuContent)
+		.OnItemScrolledIntoView(this, &SMoviePipelineQueueEditor::OnItemScrolledIntoView)
 		.IsEnabled_Lambda([]()
 		{
 			const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
@@ -1852,6 +1913,12 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 	);
 
 	CommandList->MapAction(
+		FGenericCommands::Get().Rename,
+		FExecuteAction::CreateSP(this, &SMoviePipelineQueueEditor::OnRenameSelected),
+		FCanExecuteAction::CreateSP(this, &SMoviePipelineQueueEditor::CanRenameSelected)
+	);
+
+	CommandList->MapAction(
 		FGenericCommands::Get().Duplicate,
 		FExecuteAction::CreateSP(this, &SMoviePipelineQueueEditor::OnDuplicateSelected),
 		FCanExecuteAction::CreateSP(this, &SMoviePipelineQueueEditor::CanDuplicateSelected)
@@ -1888,6 +1955,7 @@ TSharedPtr<SWidget> SMoviePipelineQueueEditor::GetContextMenuContent()
 	FMenuBuilder MenuBuilder(true, CommandList);
 	MenuBuilder.BeginSection("Edit");
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 	MenuBuilder.AddMenuEntry(FMoviePipelineCommands::Get().ResetStatus);
 	MenuBuilder.EndSection();
@@ -2240,6 +2308,38 @@ void SMoviePipelineQueueEditor::OnDuplicateSelected()
 bool SMoviePipelineQueueEditor::CanDuplicateSelected() const
 {
 	return true;
+}
+
+void SMoviePipelineQueueEditor::OnRenameSelected()
+{
+	if (!CanRenameSelected())
+	{
+		return;
+	}
+
+	// The row may not be generated yet, so the rename starts once the item has been scrolled into view and its row exists.
+	const TSharedPtr<IMoviePipelineQueueTreeItem> SelectedItem = TreeView->GetSelectedItems()[0];
+	PendingRenameItem = SelectedItem->AsJob();
+	TreeView->RequestScrollIntoView(SelectedItem);
+}
+
+bool SMoviePipelineQueueEditor::CanRenameSelected() const
+{
+	const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
+	check(Subsystem);
+
+	const TArray<TSharedPtr<IMoviePipelineQueueTreeItem>> SelectedItems = TreeView->GetSelectedItems();
+	return SelectedItems.Num() == 1 && SelectedItems[0]->AsJob().IsValid() && !Subsystem->IsRendering();
+}
+
+void SMoviePipelineQueueEditor::OnItemScrolledIntoView(TSharedPtr<IMoviePipelineQueueTreeItem> InItem, const TSharedPtr<ITableRow>& InWidget)
+{
+	const TSharedPtr<FMoviePipelineQueueJobTreeItem> PinnedRenameItem = PendingRenameItem.Pin();
+	if (PinnedRenameItem.IsValid() && InItem == PinnedRenameItem)
+	{
+		PendingRenameItem.Reset();
+		PinnedRenameItem->OnRenameRequested.ExecuteIfBound();
+	}
 }
 
 void SMoviePipelineQueueEditor::OnResetStatus()

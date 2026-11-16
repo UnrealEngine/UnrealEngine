@@ -7,8 +7,6 @@
 #include "Delegates/IDelegateInstance.h"
 
 class FMovieGraphPanelPinFactory;
-class FMoviePipelineJobNameEditSink;
-class FMoviePipelineShotNameEditSink;
 
 class FMovieRenderPipelineEditorModule : public IMovieRenderPipelineEditorModule
 {
@@ -35,10 +33,4 @@ private:
 
 	/** Pin factory for the render graph. */
 	TSharedPtr<FMovieGraphPanelPinFactory> GraphPanelPinFactory;
-
-	/** ObjectNameEditSink for UMoviePipelineExecutorJob instances in the details panel. */
-	TSharedPtr<FMoviePipelineJobNameEditSink> JobNameEditSink;
-
-	/** ObjectNameEditSink for UMoviePipelineExecutorShot instances in the details panel. */
-	TSharedPtr<FMoviePipelineShotNameEditSink> ShotNameEditSink;
 };

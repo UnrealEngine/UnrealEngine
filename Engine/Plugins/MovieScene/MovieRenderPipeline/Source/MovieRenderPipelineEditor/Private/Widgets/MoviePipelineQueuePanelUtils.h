@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
+class UObject;
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
 class UMoviePipelineQueue;
@@ -60,4 +62,25 @@ namespace UE::MovieRenderPipelineEditor::Private
 
 	/** Determines the package name when saving a queue preset. Returns true on success. */
 	bool GetSavePresetPackageName(const FString& InExistingName, FString& OutName);
+
+	/** The longest job name (after trimming) that the UI accepts, which keeps {job_name} output paths reasonable. */
+	inline constexpr int32 MaxJobNameLength = 255;
+
+	/** Returns the name the UI shows for a job: its JobName, else its sequence's asset name, else "None". */
+	FText GetJobDisplayName(const UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * Returns whether the UI accepts the name for a job: the trimmed name must be non-empty and at most MaxJobNameLength characters.
+	 * Scripts can still set any JobName; this only gates edits made in the UI.
+	 */
+	bool VerifyJobName(const FText& InName, FText& OutErrorMessage);
+
+	/**
+	 * Sets the job's JobName to the trimmed name in an undoable transaction. Returns false and leaves the job untouched if the name fails
+	 * VerifyJobName or matches the job's current display name, so committing an unedited fallback name never writes JobName or dirties the queue.
+	 */
+	bool RenameJob(UMoviePipelineExecutorJob* InJob, const FText& InNewName);
+
+	/** Returns the object if the array holds exactly one object and it is a valid job or shot, otherwise null. */
+	UObject* GetSingleJobOrShot(const TArray<TWeakObjectPtr<UObject>>& InObjects);
 }

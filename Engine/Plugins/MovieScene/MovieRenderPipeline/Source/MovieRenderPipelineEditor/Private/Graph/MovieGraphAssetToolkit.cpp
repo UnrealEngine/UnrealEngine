@@ -44,6 +44,8 @@
 #include "MovieRenderPipelineStyle.h"
 #include "SMovieGraphActiveRenderSettingsTabContent.h"
 #include "SMovieGraphMembersTabContent.h"
+#include "Widgets/MoviePipelineQueuePanelUtils.h"
+#include "Widgets/SMoviePipelineJobNameBox.h"
 #include "Widgets/SMoviePipelineQueuePanel.h"
 
 #include "Framework/Commands/GenericCommands.h"
@@ -55,6 +57,7 @@
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Graph/SMovieGraphConfigPanel.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #define LOCTEXT_NAMESPACE "MovieGraphAssetToolkit"
 
@@ -83,7 +86,8 @@ void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InAr
 				return EVisibility::Visible;
 			}
 
-			return EVisibility::Hidden;
+			// Collapsed rather than hidden, so the engine's name box can use the button's width for long node names
+			return EVisibility::Collapsed;
 		})
 		.OnClicked_Lambda([this]()
 		{
@@ -583,7 +587,27 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 			.Padding(10.f, 4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				SelectedGraphObjectsDetailsWidget->GetNameAreaWidget().ToSharedRef()
+				// A single job or shot gets MRQ's name box; everything else (nodes, members, multiple or mixed selections) keeps the engine
+				// name area.
+				SNew(SWidgetSwitcher)
+				.WidgetIndex_Lambda([this]()
+				{
+					const bool bSingleJobOrShot = SelectedGraphObjectsDetailsWidget.IsValid()
+						&& UE::MovieRenderPipelineEditor::Private::GetSingleJobOrShot(SelectedGraphObjectsDetailsWidget->GetSelectedObjects());
+					return bSingleJobOrShot ? 1 : 0;
+				})
+
+				+ SWidgetSwitcher::Slot()
+				[
+					SelectedGraphObjectsDetailsWidget->GetNameAreaWidget().ToSharedRef()
+				]
+
+				+ SWidgetSwitcher::Slot()
+				[
+					SNew(SMoviePipelineJobNameBox)
+					.DetailsView(SelectedGraphObjectsDetailsWidget)
+					.ShowClassIcon(true)
+				]
 			]
 
 			+ SVerticalBox::Slot()

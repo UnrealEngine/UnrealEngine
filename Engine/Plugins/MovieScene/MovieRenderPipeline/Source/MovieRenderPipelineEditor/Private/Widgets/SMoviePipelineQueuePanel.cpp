@@ -19,6 +19,7 @@
 #include "SMoviePipelineConfigPanel.h"
 #include "Widgets/MoviePipelineWidgetConstants.h"
 #include "Widgets/SMoviePipelineAfterRenderWidget.h"
+#include "Widgets/SMoviePipelineJobNameBox.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -68,9 +69,11 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.bAllowSearch = true;
-		DetailsViewArgs.bLockable = true;
+		DetailsViewArgs.bLockable = false;
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea;
-		DetailsViewArgs.bShowObjectLabel = true;
+		// Only the engine's name box is replaced, by SMoviePipelineJobNameBox (placed next to the name area below). The engine
+		// still draws the class icon and the "N objects" label.
+		DetailsViewArgs.bShowObjectLabel = false;
 		DetailsViewArgs.bCustomNameAreaLocation = true;
 		DetailsViewArgs.bCustomFilterAreaLocation = true;
 		DetailsViewArgs.bHideSelectionTip = true;
@@ -191,7 +194,24 @@ void SMoviePipelineQueuePanel::Construct(const FArguments& InArgs)
 						.AutoHeight()
 						.Padding(6.0f, 2.0f, 2.0f, 0.0f)
 						[
-							JobDetailsPanelWidget->GetNameAreaWidget().ToSharedRef()
+							SNew(SHorizontalBox)
+
+							// The engine name area: the class icon, plus the "N objects" label when several objects are shown
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							[
+								JobDetailsPanelWidget->GetNameAreaWidget().ToSharedRef()
+							]
+
+							// Takes all the remaining width, so long names aren't cut off
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.0f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SMoviePipelineJobNameBox)
+								.DetailsView(JobDetailsPanelWidget)
+							]
 						]
 						+ SVerticalBox::Slot()
 						.AutoHeight()

@@ -3,7 +3,6 @@
 #include "MovieRenderPipelineEditorModule.h"
 
 #include "EdGraphUtilities.h"
-#include "EditorWidgetsModule.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineExecutor.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -35,11 +34,9 @@
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "MoviePipelineConsoleVariableSetting.h"
-#include "ObjectNameEditSinkRegistry.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/ConsoleVariableCustomization.h"
 #include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
-#include "Customizations/MoviePipelineNameEditSinks.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
 #include "Graph/MovieGraphConfig.h"
@@ -267,13 +264,6 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 	UMovieGraphConfig::SetEditorBridge(MakeShared<FMovieGraphEditorBridge>());
-
-	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
-	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
-	JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
-	ShotNameEditSink = MakeShared<FMoviePipelineShotNameEditSink>();
-	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
-	EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
 }
 
 void FMovieRenderPipelineEditorModule::ShutdownModule()
@@ -290,19 +280,6 @@ void FMovieRenderPipelineEditorModule::ShutdownModule()
 	{
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 		GraphPanelPinFactory.Reset();
-	}
-
-	if (FModuleManager::Get().IsModuleLoaded("EditorWidgets"))
-	{
-		const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::GetModuleChecked<FEditorWidgetsModule>("EditorWidgets");
-		if (JobNameEditSink.IsValid())
-		{
-			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
-		}
-		if (ShotNameEditSink.IsValid())
-		{
-			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
-		}
 	}
 }
 

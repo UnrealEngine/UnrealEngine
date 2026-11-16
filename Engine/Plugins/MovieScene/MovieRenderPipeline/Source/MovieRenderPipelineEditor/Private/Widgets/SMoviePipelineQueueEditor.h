@@ -89,6 +89,12 @@ private:
 	void OnDuplicateSelected();
 	bool CanDuplicateSelected() const;
 
+	/** Starts an inline rename of the selected job's name in its row. */
+	void OnRenameSelected();
+	/** Returns true if exactly one job (not a shot) is selected and nothing is rendering. */
+	bool CanRenameSelected() const;
+	void OnItemScrolledIntoView(TSharedPtr<IMoviePipelineQueueTreeItem> InItem, const TSharedPtr<ITableRow>& InWidget);
+
 	void OnResetStatus();
 
 	void ReconstructTree();
@@ -104,6 +110,8 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 	uint32 CachedQueueSerialNumber;
 	TArray<UMoviePipelineExecutorJob*> PendingJobsToSelect;
+	/** The job whose rename starts once its row has been scrolled into view. */
+	TWeakPtr<FMoviePipelineQueueJobTreeItem> PendingRenameItem;
 	FOnMoviePipelineEditConfig OnEditConfigRequested;
 	FOnMoviePipelineEditConfig OnPresetChosen;
 	FOnMoviePipelineJobSelection OnJobSelectionChanged;

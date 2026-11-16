@@ -23,6 +23,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -295,6 +296,70 @@ namespace UE::MovieRenderPipelineEditor::Private
 		ConfigSettings->SaveConfig();
 		OutName = MoveTemp(NewPackageName);
 		return true;
+	}
+
+	FText GetJobDisplayName(const UMoviePipelineExecutorJob* InJob)
+	{
+		if (!InJob)
+		{
+			return FText::GetEmpty();
+		}
+
+		if (!InJob->JobName.IsEmpty())
+		{
+			return FText::FromString(InJob->JobName);
+		}
+
+		return InJob->Sequence.IsNull() ? LOCTEXT("NoJobSequence", "None") : FText::FromString(InJob->Sequence.GetAssetName());
+	}
+
+	bool VerifyJobName(const FText& InName, FText& OutErrorMessage)
+	{
+		const FString TrimmedName = InName.ToString().TrimStartAndEnd();
+		if (TrimmedName.IsEmpty())
+		{
+			OutErrorMessage = LOCTEXT("JobNameEmptyError", "A job name cannot be empty.");
+			return false;
+		}
+
+		if (TrimmedName.Len() > MaxJobNameLength)
+		{
+			OutErrorMessage = FText::Format(LOCTEXT("JobNameTooLongError", "Job names must be {0} characters or fewer."), MaxJobNameLength);
+			return false;
+		}
+
+		return true;
+	}
+
+	bool RenameJob(UMoviePipelineExecutorJob* InJob, const FText& InNewName)
+	{
+		if (!InJob)
+		{
+			return false;
+		}
+
+		FText ErrorMessage;
+		if (!VerifyJobName(InNewName, ErrorMessage))
+		{
+			return false;
+		}
+
+		FString TrimmedName = InNewName.ToString().TrimStartAndEnd();
+		if (TrimmedName.Equals(GetJobDisplayName(InJob).ToString(), ESearchCase::CaseSensitive))
+		{
+			return false;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("RenameJobTransaction", "Rename Job"));
+		InJob->Modify();
+		InJob->JobName = MoveTemp(TrimmedName);
+		return true;
+	}
+
+	UObject* GetSingleJobOrShot(const TArray<TWeakObjectPtr<UObject>>& InObjects)
+	{
+		UObject* Object = InObjects.Num() == 1 ? InObjects[0].Get() : nullptr;
+		return (Object && (Object->IsA<UMoviePipelineExecutorJob>() || Object->IsA<UMoviePipelineExecutorShot>())) ? Object : nullptr;
 	}
 }
 
