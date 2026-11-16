@@ -943,8 +943,8 @@ window.ueCompat = (() => {
   // 28-38 MB and its heap in use 32-38 MB larger than with 2 workers, at the same frame rate and READY (at 8 CPUs the engine's
   // count is 4, at 4 CPUs it is 2 already).
   // On phones fewer threads also means fewer Workers, each with its own instance of the module (Lyra, iPhone emulation: 37 -> 23
-  // Workers, renderer memory in the match -377 MiB, READY 0.7 s sooner); the desktop pthread pool is still sized from the core
-  // count (WasmTargetRules.cs), so there the pool's Workers stay. Every start where the page passes a mobile tier's switches
+  // Workers, renderer memory in the match -377 MiB, READY 0.7 s sooner); on a desktop the build sizes the pthread pool from the
+  // core count (WasmTargetRules.cs), so the loader sets the pool for the cap's workers (capPool, below). Every start where the page passes a mobile tier's switches
   // carries the cap: its pick, a forward-only texture set, a GPU fallback, and a harness run (with ?tier=, or without it on a
   // stage where runningTier, the tier the RHI runs on this adapter, is a mobile one, as players do). The desktop pick keeps the
   // engine's count (also where the RHI then keeps it on ES3_1), as does a harness run without ?tier= where runningTier is the
@@ -1238,7 +1238,23 @@ window.ueCompat = (() => {
           ? { audioThread: window.ueProfile.audioThread && !audioThread ? (linkSound === '0' ? '?sound=0' : 'sound') : window.ueProfile.audioWhy } : {}) } };
   }
 
-  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, tierSwitches, asksUpperTier, dropTierSwitches, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  // UE-414332: the pool for the mobile tiers' worker cap on a desktop. The build's expression (WasmTargetRules.cs
+  // PthreadPoolSize) sizes a desktop's pool from the cores, max(2, min(cores - 4, 12)) + 27, before the engine starts, and
+  // cannot see the page's -WebWorkerThreads=2: 39 Workers from 16 cores, each with its own instance of the module, for an engine
+  // that runs 2 workers. Given the cap the page hands the engine (its workers), this returns the expression's own value for
+  // that count, 29 for 2 ({ pool, rule }: rule is what the cores would give), where the expression would use its desktop rule
+  // and nothing set a pool (a project's ue-pool-desktop, a device profile's pool=N, the single-threaded pool, a page script's
+  // ueProfile.poolSize); else null (the pool stays)
+  const desktopPoolFixed = 27;   // the expression's fixed threads past the task-graph workers (page_smoke.mjs pins it)
+  function capPool(workers) {
+    let set = null;
+    try { set = (window.ueProfile || {}).poolSize; } catch (e) { return null; }
+    if (set || appleTouchUa() || /Android/.test(navigator.userAgent) || !(workers >= 1)) return null;
+    const rule = (n) => Math.max(2, Math.min(n, 12)) + desktopPoolFixed;
+    return { pool: rule(workers), rule: rule(navigator.hardwareConcurrency - 4) };
+  }
+
+  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, tierSwitches, asksUpperTier, dropTierSwitches, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading, capPool };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

@@ -1009,6 +1009,17 @@ async function deleteDataCache() {
     // wasm-bench.js already name, whatever their order (the engine reads the first -WebWorkerThreads=, in any case)
     const namesCount = (list) => Array.isArray(list) && list.some((a) => /^-WebWorkerThreads=/i.test(a));
     if (namesCount(window.Module.arguments) || namesCount(window.ueBench && window.ueBench.args)) picked = picked.filter((a) => !/^-WebWorkerThreads=/i.test(a));
+    // the pick's cap, where it stays, sizes a desktop's pthread pool for its workers (wasm-compat.js capPool, UE-414332): the
+    // build's rule counts the cores, before the engine starts
+    const cap = picked.find((a) => /^-WebWorkerThreads=\d+$/.test(a));
+    const capPool = cap && window.ueCompat && window.ueCompat.capPool ? window.ueCompat.capPool(Number(cap.split('=')[1])) : null;
+    if (capPool) {
+      try {
+        window.ueProfile = window.ueProfile || {};
+        window.ueProfile.poolSize = capPool.pool;
+        console.log(`PAGE THREADS pool ${capPool.pool} for ${cap} (the build's desktop rule: ${capPool.rule} at ${navigator.hardwareConcurrency} cores)`);
+      } catch (e) { console.log("PAGE THREADS the page's pool could not be set, the link's rule applies: " + e); }
+    }
     window.Module.arguments.push(...picked);
     if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...outside(window.ueBench.args, 'wasm-bench.js'));   // a staged wasm-bench.js
     // The device wasm-prewarm.js made during the download, for the engine's WebGPU RHI to take (it checks the device has what
