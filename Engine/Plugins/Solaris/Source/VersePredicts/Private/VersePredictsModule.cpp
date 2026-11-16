@@ -439,10 +439,18 @@ private:
 	FNodeSet CurrentClients;
 };
 
+#if WITH_VERSE_VM
+/// Owned by the process-lifetime census root, so the GC thread never touches an FServerState.
+struct FVObjectStubs
+{
+	TMap<Verse::VObject*, FVersePredictsID> ObjectIDFromVObjectStub;
+	TArray<FVersePredictsID> DeadIDs;
+};
+#endif
+
 struct IVersePredictsModule::FServerState final : public FGCObject
 {
 	explicit FServerState(IVersePredictsModule& Module);
-	virtual ~FServerState();
 
 	FServerState(const FServerState&) = delete;
 	FServerState(FServerState&&) = delete;
@@ -451,6 +459,9 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 	FNodeState Node;
 	FVersePredictsServerStats Stats;
+#if WITH_VERSE_VM
+	TMutexedValue<FVObjectStubs>& VObjectStubs;
+#endif
 
 	TUniquePtr<FVersePredictsReplication> _CachedRep;
 
@@ -786,28 +797,20 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		return NetRelevancy.GetRelevantClients(Slot, ReadyClients);
 	}
 
-	/// vobject data to keep track of non-predicts VObjects that have been assigned to other
-	/// objects' <predicts> fields
 #if WITH_VERSE_VM
-	struct FVObjectData
-	{
-		TMap<Verse::VObject*, FVersePredictsID> ObjectIDFromVObjectStub;
-	};
-	TMutexedValue<FVObjectData> VObjectData;
-
 	FVersePredictsID RegisterVObjectStub(Verse::VObject* VObj)
 	{
 		FVersePredictsID SelfID;
-		VObjectData.LockRW([&](FVObjectData& VObjects)
+		VObjectStubs.LockRW([&](FVObjectStubs& Stubs)
 		{
-			if (FVersePredictsID* MaybeSelfID = VObjects.ObjectIDFromVObjectStub.Find(VObj))
+			if (FVersePredictsID* MaybeSelfID = Stubs.ObjectIDFromVObjectStub.Find(VObj))
 			{
 				SelfID = *MaybeSelfID;
 			}
 			else
 			{
 				SelfID = Node.AllocateID(EPredictsKind::VObjectStub);
-				VObjects.ObjectIDFromVObjectStub.Add(VObj, SelfID);
+				Stubs.ObjectIDFromVObjectStub.Add(VObj, SelfID);
 			}
 		});
 		return SelfID;
@@ -1360,42 +1363,6 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		});
 	}
 
-#if WITH_VERSE_VM
-	AUTORTFM_DISABLE void ConductCensus()
-	{
-		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "vvm gc: run census");
-
-		TSet<FVersePredictsID> NewlyDeadIDs;
-		VObjectData.LockRW([&](FVObjectData& VObjectData)
-		{
-			for (auto It = VObjectData.ObjectIDFromVObjectStub.CreateIterator(); It; ++It)
-			{
-				auto& [VObj, SelfID] = *It;
-				if (!Verse::FHeap::IsMarked(VObj))
-				{
-					PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(),
-								 "found dead VObjectStub %ls = %p", *DebugStr(SelfID), *DebugStr(VObj));
-					NewlyDeadIDs.Add(SelfID);
-					It.RemoveCurrent();
-				}
-			}
-		});
-
-		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "found %d dead `VObjectStub`(s)", NewlyDeadIDs.Num());
-		if (!NewlyDeadIDs.IsEmpty())
-		{
-			Node.CallAfterNextTick(0.1, [this, DeadIDs = ::MoveTemp(NewlyDeadIDs)]
-			{
-				for (FVersePredictsID DeadID : DeadIDs)
-				{
-					DeadCells.Add(DeadID);
-				}
-				ScheduleReplicationToClients();
-			});
-		}
-	}
-#endif
-
 	void Reset()
 	{
 #if WITH_ENGINE
@@ -1415,6 +1382,13 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			PREDICTS_LOG(Verbose, Node.NodeID, "\t... reset replication %p", _CachedRep.Get());
 			_CachedRep.Reset();
 		}
+
+#if WITH_VERSE_VM
+		VObjectStubs.LockRW([](FVObjectStubs& Stubs)
+		{
+			Stubs = {};
+		});
+#endif
 	}
 
 #if !WITH_ENGINE
@@ -1770,9 +1744,9 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		RepContext.ServerFindVObjectStubID = [this](Verse::VObject* VObj) -> FVersePredictsID
 		{
 			FVersePredictsID SelfID;
-			VObjectData.LockRW([&](FVObjectData& VObjects)
+			VObjectStubs.LockRW([&](FVObjectStubs& Stubs)
 			{
-				FVersePredictsID* MaybeSelfID = VObjects.ObjectIDFromVObjectStub.Find(VObj);
+				FVersePredictsID* MaybeSelfID = Stubs.ObjectIDFromVObjectStub.Find(VObj);
 				checkf(MaybeSelfID, TEXT("VObject %s not registered by reachability walk"),
 					*DebugStr(VObj));
 				SelfID = *MaybeSelfID;
@@ -1803,6 +1777,14 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		}
 
 		ReconcileQueuedIrisSources();
+
+#if WITH_VERSE_VM
+		VObjectStubs.LockRW([&](FVObjectStubs& Stubs)
+		{
+			DeadCells.Append(Stubs.DeadIDs);
+			Stubs.DeadIDs.Reset();
+		});
+#endif
 
 		ComputeReachability(RepContext.Clients);
 
@@ -2033,8 +2015,6 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 #if WITH_VERSE_VM
 	else if (CastField<FVRestValueProperty>(Prop))
 	{
-		// TODO: Consider AUTORTFM_DISABLE-ing this function rather than going into the open here.
-		// This function is only called from the closed as a convenience for tests.
 		Verse::VValue ActualValue = AutoRTFM::Open([ValuePtr] {
 			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 			Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(ValuePtr);
@@ -2064,51 +2044,52 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 #if WITH_VERSE_VM
 struct AUTORTFM_DISABLE FGlobalHeapCensus : Verse::FGlobalHeapCensusRoot
 {
-	void Add(IVersePredictsModule::FServerState& Server)
-	{
-		UE::TUniqueLock Lock(Mutex);
-		Servers.Add(&Server);
-	}
-
-	void Remove(IVersePredictsModule::FServerState& Server)
-	{
-		UE::TUniqueLock Lock(Mutex);
-		Servers.Remove(&Server);
-	}
+	TMutexedValue<FVObjectStubs> VObjectStubs;
 
 	void ConductCensus() override
 	{
-		UE::TUniqueLock Lock(Mutex);
-		for (IVersePredictsModule::FServerState* Server : Servers)
-		{
-			Server->ConductCensus();
-		}
-	}
+		PREDICTS_LOG_SCOPE(Verbose, FVersePredictsNode::Server(), "vvm gc: run census");
 
-private:
-	UE::FMutex Mutex;
-	TSet<IVersePredictsModule::FServerState*> Servers;
+		int32 NumNewlyDead = 0;
+		VObjectStubs.LockRW([&](FVObjectStubs& Stubs)
+		{
+			for (auto It = Stubs.ObjectIDFromVObjectStub.CreateIterator(); It; ++It)
+			{
+				auto& [VObj, SelfID] = *It;
+				if (!Verse::FHeap::IsMarked(VObj))
+				{
+					PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(),
+								 "found dead VObjectStub %ls = %p", *DebugStr(SelfID), *DebugStr(VObj));
+					Stubs.DeadIDs.Add(SelfID);
+					It.RemoveCurrent();
+					++NumNewlyDead;
+				}
+			}
+		});
+
+		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "found %d dead `VObjectStub`(s)", NumNewlyDead);
+
+		// The dead VObject stub IDs wait for the next replication pass; this thread must not schedule one.
+	}
 };
 static Verse::TLazyInitialized<FGlobalHeapCensus> GHeapCensus;
+
+static TMutexedValue<FVObjectStubs>& GlobalVObjectStubs()
+{
+	TMutexedValue<FVObjectStubs>* Stubs = nullptr;
+	UE_AUTORTFM_OPEN {
+		Stubs = &GHeapCensus->VObjectStubs;
+	};
+	return *Stubs;
+}
 #endif
 
 IVersePredictsModule::FServerState::FServerState(IVersePredictsModule& Module)
 	: Node{FVersePredictsNode::Server(), Module}
-{
 #if WITH_VERSE_VM
-	UE_AUTORTFM_OPEN {
-		GHeapCensus->Add(*this);
-	};
+	, VObjectStubs{GlobalVObjectStubs()}
 #endif
-}
-
-IVersePredictsModule::FServerState::~FServerState()
 {
-#if WITH_VERSE_VM
-	UE_AUTORTFM_OPEN {
-		GHeapCensus->Remove(*this);
-	};
-#endif
 }
 
 void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& AllClients)

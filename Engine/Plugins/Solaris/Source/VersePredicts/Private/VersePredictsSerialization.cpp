@@ -841,8 +841,6 @@ static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContex
 {
 	checkf(!RepContext.Ar->IsLoading(), TEXT("FVRestValue <predicts> net-send should only be invoked on servers"));
 
-	// TODO: Consider AUTORTFM_DISABLE-ing this function rather than going into the open here.
-	// This function is only called from the closed as a convenience for tests.
 	Verse::VValue ActualValue = AutoRTFM::Open([&Value] {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Verse::VRestValue* RestValue = static_cast<Verse::VRestValue*>(Value.Data);

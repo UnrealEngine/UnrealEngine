@@ -193,7 +193,7 @@ public:
 	FVersePredictsTimer ClientSetTimer(FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func);
 
 	template <typename T>
-	struct AUTORTFM_OPEN TOnePerNode // for compatibility with PIE + unit tests
+	struct TOnePerNode
 	{
 		T& Get(int32 NodeID) { return Nodes.FindOrAdd(NodeID, T{}); }
 		T* Find(int32 NodeID) { return Nodes.Find(NodeID); }
