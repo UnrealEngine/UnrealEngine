@@ -258,6 +258,49 @@ namespace FBareSkeletalMeshComponentTests
 				ENTITY_TEST_EQUAL(TEXT("No ensure fired"), 0, EnsureScope.GetCount());
 			});
 
+			It("RunsWithNoOutputOnceTheTargetImplementationIsDestroyed", [this]()
+			{
+				ENTITY_TEST_NOT_NULL(TEXT("Skeletal cube loaded"), SkeletalMesh);
+				FEnsureScope EnsureScope;
+				verse::mesh_component* Mesh = MakeBareMesh();
+				verse::entity* Entity = Entities.Last();
+				MakeSourceActor();
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				TUniquePtr<FActorPosePublisher> Publisher = FActorPosePublisher::TryCreate(SourceMesh, Mesh);
+				ENTITY_TEST_TRUE(TEXT("The publisher installs on a bare mesh"), Publisher.IsValid() && Publisher->IsValid());
+
+				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+				Mesh->SetWantsImplementation(false);
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				ENTITY_TEST_FALSE(TEXT("The mesh has no skinned implementation"), FSkinnedMeshTestUtils::IsSkinned(*Mesh));
+				ENTITY_TEST_FALSE(TEXT("The publisher is no longer valid"), Publisher->IsValid());
+
+				// The system runs with its output unbound from the destroyed implementation.
+				Publisher->RunInitialTickInEditor();
+				Publisher.Reset();
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				ENTITY_TEST_EQUAL(TEXT("No ensure fired"), 0, EnsureScope.GetCount());
+			});
+
+			It("ClearsTheActorSourceRenderTransformWhenAnotherPublisherTakesTheTarget", [this]()
+			{
+				ENTITY_TEST_NOT_NULL(TEXT("Skeletal cube loaded"), SkeletalMesh);
+				verse::mesh_component* Mesh = MakeBareMesh();
+				MakeSourceActor();
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				TUniquePtr<FActorPosePublisher> ActorPublisher = FActorPosePublisher::TryCreate(SourceMesh, Mesh);
+				ENTITY_TEST_TRUE(TEXT("The actor publisher installs"), ActorPublisher.IsValid() && ActorPublisher->IsValid());
+				ENTITY_TEST_TRUE(TEXT("The target renders at the source component"), Mesh->GetRenderTransformOverride().IsSet());
+
+				TUniquePtr<FActorPosePublisher> Sourceless = FActorPosePublisher::TryCreate(Mesh);
+				ENTITY_TEST_TRUE(TEXT("A sourceless publisher takes the target"), Sourceless.IsValid() && Sourceless->IsValid());
+				ENTITY_TEST_FALSE(TEXT("The target no longer renders at the source component"), Mesh->GetRenderTransformOverride().IsSet());
+				ActorPublisher.Reset();
+				Sourceless.Reset();
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			});
+
 			It("DrivesSeveralBarePartsFromOneActorSource", [this]()
 			{
 				ENTITY_TEST_NOT_NULL(TEXT("Skeletal cube loaded"), SkeletalMesh);

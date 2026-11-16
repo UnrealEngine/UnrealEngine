@@ -2,6 +2,7 @@
 
 #include "ActorPosePublisher.h"
 
+#include "ActorPosePublisherOutputAdapter.h"
 #include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ISystemOutputAdapter.h"
@@ -9,6 +10,7 @@
 #include "MeshEntityComponentImpl_Skinned.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "Module/AnimNextModuleInitMethod.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/SystemDependency.h"
@@ -100,7 +102,23 @@ TUniquePtr<FActorPosePublisher> FActorPosePublisher::CreateForTarget(TNonNullPtr
 	Publisher->InputVariableContext = InputVariableContext;
 	Publisher->System = MoveTemp(System);
 
-	Publisher->System.BindOutputToAdapter(*TargetImpl);
+	FActorPosePublisherOutputAdapter& OutputAdapter = Publisher->System.Ptr->GetOrAddComponent<FActorPosePublisherOutputAdapter>();
+	OutputAdapter.SetTarget(*TargetImpl);
+	Publisher->System.BindOutputToAdapter(OutputAdapter);
+	Publisher->OutputAdapter = &OutputAdapter;
+	Publisher->BoundTargetImpl = TargetImpl;
+
+	// An actor-backed publisher that the target renders from set the target's render transform override, and stops
+	// updating it once this publisher takes the target, so the override goes with it.
+	for (const FActorPosePublisher* Previous : TargetImpl->BoundPosePublishers)
+	{
+		if (Previous->SourceTransformUpdatedHandle.IsValid() && TargetImpl->ExternalRenderOutputSystemRef == FUAFWeakSystemReference(Previous->System))
+		{
+			InTargetMesh->ClearRenderTransformOverride();
+			break;
+		}
+	}
+	TargetImpl->BoundPosePublishers.Add(Publisher.Get());
 	TargetImpl->ExternalRenderOutputSystemRef = FUAFWeakSystemReference(Publisher->System);
 
 	return Publisher;
@@ -223,6 +241,22 @@ TUniquePtr<FActorPosePublisher> FActorPosePublisher::TryCreate(TNonNullPtr<verse
 	return Publisher;
 }
 
+TUniquePtr<FActorPosePublisher> FActorPosePublisher::TryCreate(TNonNullPtr<verse::mesh_component> InTargetMesh)
+{
+	// The passthrough with InputPose left unset outputs the reference pose.
+	TUniquePtr<FActorPosePublisher> Publisher = CreateForTarget(InTargetMesh, InTargetMesh);
+	if (Publisher.IsValid())
+	{
+		Publisher->bHasSource = false;
+	}
+	return Publisher;
+}
+
+FUAFWeakSystemReference FActorPosePublisher::GetRenderOutputSystem(TNonNullPtr<verse::mesh_component> InMesh)
+{
+	return GetRenderOutput(InMesh.Get()).System;
+}
+
 bool FActorPosePublisher::HasRenderOutput(TNonNullPtr<verse::mesh_component> InMesh)
 {
 	return GetRenderOutput(InMesh.Get()).System.IsValid();
@@ -255,14 +289,27 @@ FActorPosePublisher::~FActorPosePublisher()
 		System.RemoveSystemEventDependency(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, SourceSystem, SourceOutputEventName, ESystemDependency::Prerequisite);
 	}
 
+	if (BoundTargetImpl != nullptr)
+	{
+		BoundTargetImpl->UnbindPosePublisher(*this);
+	}
 	System.Reset();
 }
 
 bool FActorPosePublisher::IsValid() const
 {
-	if (!System.IsValid())
+	if (!System.IsValid() || BoundTargetImpl == nullptr)
 	{
 		return false;
+	}
+
+	if (!bHasSource)
+	{
+		// A sourceless publisher is valid while the target's skinned implementation, which the system's output is bound
+		// to, still renders from the system. The implementation can be replaced (an asset of another type) or have
+		// another publisher installed over it.
+		const FMeshEntityComponentImpl_Skinned* TargetImpl = GetSkinnedImpl(TargetMesh.Get());
+		return TargetImpl != nullptr && TargetImpl->ExternalRenderOutputSystemRef == FUAFWeakSystemReference(System);
 	}
 
 	if (!SourceSceneGraphMesh.IsExplicitlyNull())

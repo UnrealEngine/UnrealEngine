@@ -24,6 +24,11 @@ namespace verse
 class modifier_stack;
 }
 
+namespace UE::EntitySkeletalAnimation
+{
+class FActorPosePublisher;
+}
+
 class UEntitySkeletonModifierStackImpl;
 class USkinnedAsset;
 class ISkinnedMeshComponent;
@@ -98,6 +103,13 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 		: FMeshEntityComponentImpl(InOwner)
 	{
 	}
+
+	// Unbinds the systems of the publishers in BoundPosePublishers from this implementation.
+	virtual ~FMeshEntityComponentImpl_Skinned() override;
+
+	// Unbinds InPublisher's system output from this implementation and removes InPublisher from BoundPosePublishers.
+	// The system keeps running with no output.
+	void UnbindPosePublisher(UE::EntitySkeletalAnimation::FActorPosePublisher& InPublisher);
 
 	/**
 	 * The material slots of a skinned asset, read from the asset alone. Registered for USkeletalMesh next to the implementation; answers as
@@ -228,6 +240,8 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	// Set by FActorPosePublisher (which also binds the output). While valid, UpdateSkinning reads it instead of the stack;
 	// it is a bare mesh_component's only pose source.
 	FUAFWeakSystemReference ExternalRenderOutputSystemRef;
+	// The publishers whose systems output to this implementation. A publisher adds itself when it binds.
+	TArray<UE::EntitySkeletalAnimation::FActorPosePublisher*, TInlineAllocator<1>> BoundPosePublishers;
 	int32 PredictedLODLevel = 0;
 	int32 MinLodModel = 0;
 	uint8 bOverrideMinLod : 1 = false;

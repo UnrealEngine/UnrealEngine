@@ -2,6 +2,9 @@
 
 #include "MeshEntityComponentImpl_Skinned.h"
 
+#include "ActorPosePublisher.h"
+#include "ActorPosePublisherOutputAdapter.h"
+
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "SkeletalMeshDefaultModifierStackUserData.h"
@@ -618,6 +621,24 @@ void FMeshEntityComponentImpl_Skinned::GetDefaultMaterialSlotsOverlayMaterial(TA
 void FMeshEntityComponentImpl_Skinned::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	FSkinnedMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
+}
+
+FMeshEntityComponentImpl_Skinned::~FMeshEntityComponentImpl_Skinned()
+{
+	while (!BoundPosePublishers.IsEmpty())
+	{
+		UnbindPosePublisher(*BoundPosePublishers.Last());
+	}
+}
+
+void FMeshEntityComponentImpl_Skinned::UnbindPosePublisher(UE::EntitySkeletalAnimation::FActorPosePublisher& InPublisher)
+{
+	if (InPublisher.OutputAdapter != nullptr)
+	{
+		InPublisher.OutputAdapter->ClearTarget();
+	}
+	InPublisher.BoundTargetImpl = nullptr;
+	BoundPosePublishers.RemoveSingleSwap(&InPublisher);
 }
 
 UE::UAF::ISystemOutputAdapter::FInputData FMeshEntityComponentImpl_Skinned::GetInputData() const
