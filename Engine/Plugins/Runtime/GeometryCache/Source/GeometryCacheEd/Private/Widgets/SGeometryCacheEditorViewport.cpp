@@ -13,6 +13,7 @@
 #include "GeometryCache.h"
 #include "GeometryCacheComponent.h"
 #include "GeometryCacheMeshData.h"
+#include "Misc/FrameRate.h"
 #include "SceneView.h"
 #include "SCommonEditorViewportToolbarBase.h"
 #include "Slate/SceneViewport.h"
@@ -322,7 +323,7 @@ FText SGeometryCacheEditorViewport::BuildStatsText() const
 	const int32 Frames = PreviewGeometryCacheComponent->GetNumberOfFrames();
 	const float Duration = PreviewGeometryCacheComponent->GetDuration();
 	const FText DurationText = FText::FromString(FString::Printf(TEXT("%.2f s"), Duration));
-	const int32 FPS = FMath::FloorToInt((float)Frames / Duration);
+	const int32 FPS = FMath::RoundToInt32(PreviewGeometryCacheComponent->GetFrameRate().AsDecimal());
 	int32 NumTriangles = 0;
 
 	if (UGeometryCache* GeometryCache = PreviewGeometryCacheComponent->GetGeometryCache())
@@ -330,9 +331,10 @@ FText SGeometryCacheEditorViewport::BuildStatsText() const
 		constexpr float Time = 0.0f;
 		TArray<FGeometryCacheMeshData> MeshData;
 		GeometryCache->GetMeshDataAtTime(Time, MeshData);
-		if (MeshData.Num() > 0)
+		for (const FGeometryCacheMeshData& TrackMeshData : MeshData)
 		{
-			NumTriangles = MeshData[0].Positions.Num() / 3;
+			// Count indices rather than positions, as encoding the tracks merges the vertices shared between triangles
+			NumTriangles += TrackMeshData.Indices.Num() / 3;
 		}
 	}
 

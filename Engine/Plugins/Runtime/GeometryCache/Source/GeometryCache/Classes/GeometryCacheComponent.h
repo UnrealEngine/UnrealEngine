@@ -9,6 +9,7 @@
 #define UE_API GEOMETRYCACHE_API
 
 class UGeometryCache;
+struct FFrameRate;
 struct FGeometryCacheMeshData;
 
 /** Stores the RenderData for each individual track */
@@ -224,6 +225,9 @@ public:
 
 	/** Helper to get the time at this frame */
 	UE_API float GetTimeAtFrame(const int32 Frame) const;
+
+	/** Helper to get the frame rate of the playback, rounded to whole frames per second and never lower than 1 fps */
+	UE_API FFrameRate GetFrameRate() const;
 
 	/** Helper to make the animation jump to this time*/
 	UE_API void SetCurrentTime(const float Time);

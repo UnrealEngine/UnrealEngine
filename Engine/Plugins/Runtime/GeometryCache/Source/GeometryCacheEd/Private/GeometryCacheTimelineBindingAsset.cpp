@@ -20,12 +20,14 @@ FGeometryCacheTimelineBindingAsset::FGeometryCacheTimelineBindingAsset(TWeakObje
 
 FFrameRate FGeometryCacheTimelineBindingAsset::GetFrameRate() const
 {
-	return FFrameRate(FMath::RoundToInt32((float)PreviewComponent.Pin()->GetNumberOfFrames() / PreviewComponent.Pin()->GetDuration()), 1);
+	return PreviewComponent.Pin()->GetFrameRate();
 }
 
 int32 FGeometryCacheTimelineBindingAsset::GetTickResolution() const
 {
-	return int32(1000);
+	// The standard Sequencer tick resolution, which is a whole number of ticks for all the usual frame rates. A
+	// resolution that a cache's frame rate doesn't divide into has the ruler label every frame as a subframe
+	return int32(24000);
 }
 
 FAnimatedRange FGeometryCacheTimelineBindingAsset::GetViewRange() const

@@ -9,6 +9,7 @@
 #include "GeometryCacheStreamingManager.h"
 #include "GeometryCacheTrack.h"
 #include "Logging/MessageLog.h"
+#include "Misc/FrameRate.h"
 #include "RenderingThread.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
@@ -126,8 +127,7 @@ void UGeometryCacheComponent::JumpAnimationToTime(float Time, bool bInIsRunning,
 
 void UGeometryCacheComponent::StepAnimationFrame(bool bInBackwards)
 {
-	const FFrameRate TargetFramerate = FFrameRate(FMath::RoundToInt32((float)GetNumberOfFrames() / GetDuration()), 1);
-	const float DeltaTime = static_cast<float>(TargetFramerate.AsInterval());
+	const float DeltaTime = static_cast<float>(GetFrameRate().AsInterval());
 	const float UnclampedTime = ElapsedTime + (DeltaTime * PlayDirection * GetPlaybackSpeed());
 	const float NewTickedTime = IsLooping()
 		? GeometyCacheHelpers::WrapAnimationTime(UnclampedTime, Duration)
@@ -646,6 +646,19 @@ float UGeometryCacheComponent::GetTimeAtFrame(const int32 Frame) const
 	const int32 StartFrame = GeometryCache != nullptr ? GeometryCache->GetStartFrame() : 0;
 
 	return FMath::Clamp(FrameTime * static_cast<float>(Frame - StartFrame), 0.0f, Duration);
+}
+
+FFrameRate UGeometryCacheComponent::GetFrameRate() const
+{
+	// N frames are spread over N - 1 intervals, so dividing the frame count by the duration would add 1 / Duration to
+	// the rate. A rate of 0 fps has no frame interval, so this falls back to 1 fps instead
+	const int32 NumFrames = GetNumberOfFrames();
+	if (NumFrames < 2 || Duration <= 0.0f)
+	{
+		return FFrameRate(1, 1);
+	}
+
+	return FFrameRate(FMath::Max(FMath::RoundToInt32((float)(NumFrames - 1) / Duration), 1), 1);
 }
 
 void UGeometryCacheComponent::SetCurrentTime(const float Time)
