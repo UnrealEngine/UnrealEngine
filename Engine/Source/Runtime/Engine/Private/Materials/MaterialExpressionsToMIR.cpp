@@ -2137,7 +2137,7 @@ struct FScreenTextureExtern
 
 	union
 	{
-		ESceneTextureId SceneTextureId;
+		ESceneTextureId SceneTextureId{};
 		EDBufferTextureId DBufferTextureId;
 	};
 
