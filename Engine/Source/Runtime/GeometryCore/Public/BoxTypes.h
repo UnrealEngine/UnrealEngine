@@ -67,26 +67,16 @@ struct TInterval1
 
 	void Contain(const RealType& V)
 	{
-		if (V < Min)
-		{
-			Min = V;
-		}
-		if (V > Max)
-		{
-			Max = V;
-		}
+		// New value first, to skip NaNs
+		Min = FMath::Min(V, Min);
+		Max = FMath::Max(V, Max);
 	}
 
 	void Contain(const TInterval1<RealType>& O)
 	{
-		if (O.Min < Min)
-		{
-			Min = O.Min;
-		}
-		if (O.Max > Max)
-		{
-			Max = O.Max;
-		}
+		// New value first, to skip NaNs
+		Min = FMath::Min(O.Min, Min);
+		Max = FMath::Max(O.Max, Max);
 	}
 
 	bool Contains(RealType D) const
@@ -437,30 +427,13 @@ struct TAxisAlignedBox3
 
 	void Contain(const TVector<RealType>& V)
 	{
-		if (V.X < Min.X)
-		{
-			Min.X = V.X;
-		}
-		if (V.X > Max.X)
-		{
-			Max.X = V.X;
-		}
-		if (V.Y < Min.Y)
-		{
-			Min.Y = V.Y;
-		}
-		if (V.Y > Max.Y)
-		{
-			Max.Y = V.Y;
-		}
-		if (V.Z < Min.Z)
-		{
-			Min.Z = V.Z;
-		}
-		if (V.Z > Max.Z)
-		{
-			Max.Z = V.Z;
-		}
+		// New value first, to skip NaNs
+		Min.X = FMath::Min(V.X, Min.X);
+		Max.X = FMath::Max(V.X, Max.X);
+		Min.Y = FMath::Min(V.Y, Min.Y);
+		Max.Y = FMath::Max(V.Y, Max.Y);
+		Min.Z = FMath::Min(V.Z, Min.Z);
+		Max.Z = FMath::Max(V.Z, Max.Z);
 	}
 
 	void Contain(const TAxisAlignedBox3<RealType>& Other)
@@ -737,22 +710,11 @@ struct TAxisAlignedBox2
 
 	inline void Contain(const TVector2<RealType>& V)
 	{
-		if (V.X < Min.X)
-		{
-			Min.X = V.X;
-		}
-		if (V.X > Max.X)
-		{
-			Max.X = V.X;
-		}
-		if (V.Y < Min.Y)
-		{
-			Min.Y = V.Y;
-		}
-		if (V.Y > Max.Y)
-		{
-			Max.Y = V.Y;
-		}
+		// New value first, to skip NaNs
+		Min.X = FMath::Min(V.X, Min.X);
+		Max.X = FMath::Max(V.X, Max.X);
+		Min.Y = FMath::Min(V.Y, Min.Y);
+		Max.Y = FMath::Max(V.Y, Max.Y);
 	}
 
 	inline void Contain(const TAxisAlignedBox2<RealType>& Other)
