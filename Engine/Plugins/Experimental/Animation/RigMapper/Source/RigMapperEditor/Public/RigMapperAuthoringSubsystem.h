@@ -124,9 +124,9 @@ public:
 	/**
 	 * Fill part of the Pose Pairs tab's Rig Setup for one rig without configuring it. The user (or a
 	 * later call) completes the rest by hand; the tab shows the result immediately. A non-empty Mesh is
-	 * picked the way the tab's picker does (mesh-attached assets fill empty fields); with bSetProvider,
-	 * Provider is applied the way its combo does; other non-empty fields override. Empty fields keep their
-	 * current value.
+	 * picked the way the tab's picker does (mesh-attached assets fill empty fields, and a mesh refresh can
+	 * clear ControlRig when the current provider does not use it); with bSetProvider, Provider is applied
+	 * the way its combo does; other non-empty fields override. Empty fields keep their current value.
 	 *
 	 * @param Definition The definition being authored.
 	 * @param bSource True for the source rig, false for the target rig.
@@ -137,6 +137,25 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SetRigDraft(URigMapperDefinition* Definition, bool bSource,
 		const FRigMapperScriptRigSettings& Settings, bool bSetProvider = false, int64 ExpectedRevision = -1);
+
+	/**
+	 * Explicitly clear selected draft asset fields. Unlike SetRigDraft, this accepts a field list because
+	 * empty Settings fields mean "keep" there. The list must be non-empty and contain no duplicates.
+	 * Clearing Mesh follows the tab's mesh-picker behavior: it clears PostProcessAnimBlueprint and PoseAsset
+	 * picks even when the mesh is already empty. A mesh change also refreshes inherited defaults and clears
+	 * ControlRig when the current provider does not use it (Raw Curves or Animation Frame); an unchanged,
+	 * already-empty mesh does not trigger that provider-specific refresh. Clear either deformation field without
+	 * changing the mesh by listing it directly. Clearing Animation also resets its sample time to zero. Other
+	 * omitted fields and the configured rigs/examples stay unchanged, except for the picker side effects above.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param bSource True for the source rig, false for the target rig.
+	 * @param Fields Draft asset fields to clear.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo ClearRigDraftFields(URigMapperDefinition* Definition, bool bSource,
+		const TArray<ERigMapperScriptRigDraftField>& Fields, int64 ExpectedRevision = -1);
 
 	/**
 	 * Start Posing: build both rigs from the Rig Setup drafts (SetRigDraft and the tab's pickers). Same

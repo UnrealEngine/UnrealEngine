@@ -38,6 +38,7 @@ public class RigMapperEditor : ModuleRules
 				"AnimationCore",
 				"BlueprintGraph",
 				"ControlRigDeveloper",
+				"Constraints",
 				"RigVM",
 				"DesktopPlatform",
 				"LevelSequence",

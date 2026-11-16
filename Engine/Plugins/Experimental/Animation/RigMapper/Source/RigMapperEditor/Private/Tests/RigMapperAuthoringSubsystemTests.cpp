@@ -224,6 +224,370 @@ bool FRigMapperAuthoringSubsystemSessionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemClearDraftCoreTest,
+	"RigMapper.CrossRig.Authoring.Subsystem.ClearRigDraftFields.Core",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAuthoringSubsystemClearDraftCoreTest::RunTest(const FString& Parameters)
+{
+	URigMapperAuthoringSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("Authoring subsystem exists"), Subsystem))
+	{
+		return false;
+	}
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Subsystem->CloseSession(Definition, true);
+	};
+	const FRigMapperScriptSessionInfo Opened = Subsystem->OpenSession(Definition);
+	TestTrue(TEXT("The content-independent session opens"), Opened.bSucceeded);
+	FRigMapperScriptRigSettings Draft;
+	Draft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/CoreMesh.CoreMesh"));
+	Draft.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/CoreRig.CoreRig"));
+	Draft.PostProcessAnimBlueprint = FSoftObjectPath(TEXT("/Game/Drafts/CorePost.CorePost_C"));
+	Draft.PoseAsset = FSoftObjectPath(TEXT("/Game/Drafts/CorePose.CorePose"));
+	Draft.Animation = FSoftObjectPath(TEXT("/Game/Drafts/CoreAnimation.CoreAnimation"));
+	Draft.TimeSeconds = 4.0;
+	Draft.Provider = ERigMapperScriptProvider::ControlCurves;
+	TestTrue(TEXT("Seed the source draft without loading assets"), Subsystem->SetRigDraft(Definition, true, Draft, true).bSucceeded);
+	TestTrue(TEXT("Seed the target draft without loading assets"), Subsystem->SetRigDraft(Definition, false, Draft, true).bSucceeded);
+	const FRigMapperScriptSessionInfo Before = Subsystem->GetSession(Definition);
+	TestFalse(TEXT("An empty selection is rejected"), Subsystem->ClearRigDraftFields(Definition, true, {}).bSucceeded);
+	TestFalse(TEXT("Duplicate fields are rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig, ERigMapperScriptRigDraftField::ControlRig }).bSucceeded);
+	TestFalse(TEXT("Mixed valid and unknown fields are rejected atomically"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig, static_cast<ERigMapperScriptRigDraftField>(255) }).bSucceeded);
+	TestTrue(TEXT("The opened revision is now stale"), Opened.Revision < Before.Revision);
+	TestFalse(TEXT("Older revisions are rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig }, Opened.Revision).bSucceeded);
+	TestFalse(TEXT("Future revisions are rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig }, Before.Revision + 1).bSucceeded);
+	const FRigMapperScriptSessionInfo Rejected = Subsystem->GetSession(Definition);
+	TestEqual(TEXT("Rejected calls preserve the revision"), Rejected.Revision, Before.Revision);
+	TestEqual(TEXT("Rejected calls preserve a populated field"), Rejected.DraftSource.ControlRig, Draft.ControlRig);
+	const FRigMapperScriptSessionInfo Cleared = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig, ERigMapperScriptRigDraftField::PostProcessAnimBlueprint,
+			ERigMapperScriptRigDraftField::PoseAsset, ERigMapperScriptRigDraftField::Animation }, Before.Revision);
+	TestTrue(TEXT("Selective clearing succeeds"), Cleared.bSucceeded);
+	TestTrue(TEXT("Every selected asset field is cleared"), Cleared.DraftSource.ControlRig.IsNull()
+		&& Cleared.DraftSource.PostProcessAnimBlueprint.IsNull() && Cleared.DraftSource.PoseAsset.IsNull()
+		&& Cleared.DraftSource.Animation.IsNull());
+	TestEqual(TEXT("Clearing animation resets sample time"), Cleared.DraftSource.TimeSeconds, 0.0);
+	TestEqual(TEXT("Unselected mesh is preserved"), Cleared.DraftSource.Mesh, Draft.Mesh);
+	TestEqual(TEXT("The other draft is preserved"), Cleared.DraftTarget.ControlRig, Draft.ControlRig);
+	Draft.Provider = ERigMapperScriptProvider::RawCurves;
+	TestTrue(TEXT("Refill before clearing the mesh"), Subsystem->SetRigDraft(Definition, true, Draft, true).bSucceeded);
+	const FRigMapperScriptSessionInfo MeshCleared = Subsystem->ClearRigDraftFields(Definition, true, { ERigMapperScriptRigDraftField::Mesh });
+	TestTrue(TEXT("Clearing the mesh drops incompatible mesh-bound picks"), MeshCleared.bSucceeded && MeshCleared.DraftSource.Mesh.IsNull()
+		&& MeshCleared.DraftSource.ControlRig.IsNull() && MeshCleared.DraftSource.PostProcessAnimBlueprint.IsNull()
+		&& MeshCleared.DraftSource.PoseAsset.IsNull());
+	TestEqual(TEXT("Mesh clearing preserves animation"), MeshCleared.DraftSource.Animation, Draft.Animation);
+	const FRigMapperScriptSessionInfo Repeated = Subsystem->ClearRigDraftFields(Definition, true, { ERigMapperScriptRigDraftField::Mesh });
+	TestTrue(TEXT("Repeated mesh clearing succeeds"), Repeated.bSucceeded);
+	TestEqual(TEXT("Repeated clearing preserves animation"), Repeated.DraftSource.Animation, Draft.Animation);
+	TestEqual(TEXT("Repeated clearing preserves sample time"), Repeated.DraftSource.TimeSeconds, Draft.TimeSeconds);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemClearDraftTest,
+	"RigMapper.CrossRig.Authoring.Subsystem.ClearRigDraftFields.Configured",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAuthoringSubsystemClearDraftTest::RunTest(const FString& Parameters)
+{
+	UEditorEngine* const Editor = GEditor;
+	if (Editor == nullptr)
+	{
+		AddError(TEXT("The live-driver test requires an editor instance."));
+		return false;
+	}
+	URigMapperAuthoringSubsystem* Subsystem = Editor->GetEditorSubsystem<URigMapperAuthoringSubsystem>();
+	if (!TestNotNull(TEXT("Authoring subsystem exists in the editor"), Subsystem))
+	{
+		return false;
+	}
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Subsystem->CloseSession(Definition, true);
+	};
+	TestTrue(TEXT("Open the authoring session"), Subsystem->OpenSession(Definition).bSucceeded);
+
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = Subsystem->GetOrCreateSession(Definition);
+	USkeletalMesh* NativeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+	if (!TestTrue(TEXT("The native SkeletalCube is available for live-driver coverage"), NativeMesh != nullptr))
+	{
+		return false;
+	}
+	USkeleton* NativeSkeleton = NativeMesh->GetSkeleton();
+	if (!TestNotNull(TEXT("SkeletalCube has a skeleton for raw-curve metadata"), NativeSkeleton))
+	{
+		return false;
+	}
+	for (TObjectIterator<UMirrorDataTable> It; It; ++It)
+	{
+		if (It->Skeleton == NativeSkeleton)
+		{
+			AddWarning(FString::Printf(TEXT("SKIPPED live-driver coverage: mirror data table %s uses the engine test skeleton."),
+				*It->GetPathName()));
+			return true;
+		}
+	}
+	if (Editor->IsTransactionActive())
+	{
+		AddWarning(TEXT("SKIPPED live-driver coverage: an idle editor is required."));
+		return true;
+	}
+	// Keep temporary metadata edits and the driver's pose work out of the interactive editor's undo history.
+	const TStrongObjectPtr<UTransactor> Previous(Editor->Trans);
+	const TStrongObjectPtr<UTransBuffer> Buffer(NewObject<UTransBuffer>());
+	Buffer->Initialize(4 * 1024 * 1024);
+	Editor->Trans = Buffer.Get();
+	const bool bWasDirty = NativeSkeleton->GetPackage()->IsDirty();
+	const bool bHadMetaData = NativeSkeleton->GetAssetUserData<UAnimCurveMetaData>() != nullptr;
+	const FName NativeCurveName(*FString::Printf(TEXT("RigMapperClearDraftRegression_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	const bool bAddedCurve = NativeSkeleton->AddCurveMetaData(NativeCurveName, false);
+	ON_SCOPE_EXIT
+	{
+		Subsystem->CloseSession(Definition, true);
+		if (bAddedCurve)
+		{
+			NativeSkeleton->RemoveCurveMetaData(NativeCurveName);
+		}
+		if (!bHadMetaData)
+		{
+			NativeSkeleton->RemoveUserDataOfClass(UAnimCurveMetaData::StaticClass());
+		}
+		NativeSkeleton->GetPackage()->SetDirtyFlag(bWasDirty);
+		Editor->Trans = Previous.Get();
+		Buffer->Reset(NSLOCTEXT("RigMapperAuthoringSubsystemTests", "DiscardClearDraftUndo", "Discard test undo history"));
+	};
+	if (!TestTrue(TEXT("Add a temporary curve so Raw Curves creates a real driver channel"), bAddedCurve))
+	{
+		return false;
+	}
+
+	FRigMapperScriptRigSettings NativeSource;
+	NativeSource.Mesh = FSoftObjectPath(NativeMesh);
+	NativeSource.Provider = ERigMapperScriptProvider::RawCurves;
+	const FRigMapperScriptRigSettings NativeTarget = NativeSource;
+	const FRigMapperScriptSessionInfo Configured = Subsystem->ConfigureRigs(Definition, NativeSource, NativeTarget);
+	if (!TestTrue(TEXT("ConfigureRigs initializes both native Raw Curves drivers"), Configured.bSucceeded && Configured.bConfigured))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The view model reports both live drivers configured"), Session->IsConfigured());
+	FRigMapperPoseAuthoringSession& SessionState = const_cast<FRigMapperPoseAuthoringSession&>(Session->GetSession());
+	const FString NativeCurveNameString = NativeCurveName.ToString();
+	TestNotNull(TEXT("The source driver exposes the temporary raw curve"), Session->FindChannel(true, NativeCurveNameString));
+	TestNotNull(TEXT("The target driver exposes the temporary raw curve"), Session->FindChannel(false, NativeCurveNameString));
+
+	FRigMapperScriptChannelValue SourceValue;
+	SourceValue.Name = NativeCurveNameString;
+	SourceValue.Value = 0.25;
+	FRigMapperScriptChannelValue TargetValue;
+	TargetValue.Name = NativeCurveNameString;
+	TargetValue.Value = 0.75;
+	TestTrue(TEXT("Pose the configured source driver"), Subsystem->SetChannelValues(Definition, true, { SourceValue }).bSucceeded);
+	TestTrue(TEXT("Pose the configured target driver"), Subsystem->SetChannelValues(Definition, false, { TargetValue }).bSucceeded);
+	TestTrue(TEXT("Include the source channel in recorded evidence"),
+		Subsystem->SetChannelsIncluded(Definition, true, { NativeCurveNameString }, true).bSucceeded);
+	TestTrue(TEXT("Include the target channel in recorded evidence"),
+		Subsystem->SetChannelsIncluded(Definition, false, { NativeCurveNameString }, true).bSucceeded);
+	if (!TestTrue(TEXT("Record a real source/target example before clearing a draft mesh"),
+		Subsystem->AddExample(Definition, TEXT("Existing example")).bSucceeded)
+		|| !TestTrue(TEXT("The live setup has one saved example"), SessionState.Examples.Num() == 1))
+	{
+		return false;
+	}
+
+	FRigMapperScriptRigSettings SourceDraft;
+	SourceDraft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/Source.Source"));
+	SourceDraft.Provider = ERigMapperScriptProvider::ControlCurves;
+	SourceDraft.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/SourceRig.SourceRig"));
+	SourceDraft.PostProcessAnimBlueprint = FSoftObjectPath(TEXT("/Game/Drafts/SourcePost.SourcePost_C"));
+	SourceDraft.PoseAsset = FSoftObjectPath(TEXT("/Game/Drafts/SourcePose.SourcePose"));
+	SourceDraft.Animation = FSoftObjectPath(TEXT("/Game/Drafts/SourceAnimation.SourceAnimation"));
+	SourceDraft.TimeSeconds = 4.5;
+	FRigMapperScriptRigSettings TargetDraft;
+	TargetDraft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/Target.Target"));
+	TargetDraft.Provider = ERigMapperScriptProvider::RawCurves;
+	TestTrue(TEXT("Set the source draft"), Subsystem->SetRigDraft(Definition, true, SourceDraft, true).bSucceeded);
+	TestTrue(TEXT("Set the target draft"), Subsystem->SetRigDraft(Definition, false, TargetDraft, true).bSucceeded);
+	const FRigMapperScriptSessionInfo BeforeSingleClear = Subsystem->GetSession(Definition);
+	const FRigMapperScriptSessionInfo SingleCleared = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::PoseAsset }, BeforeSingleClear.Revision);
+	TestTrue(TEXT("A single field can be cleared"), SingleCleared.bSucceeded && SingleCleared.DraftSource.PoseAsset.IsNull());
+	TestEqual(TEXT("Clearing PoseAsset preserves the post-process override"),
+		SingleCleared.DraftSource.PostProcessAnimBlueprint, SourceDraft.PostProcessAnimBlueprint);
+	TestEqual(TEXT("Clearing PoseAsset preserves the explicit Control Rig"), SingleCleared.DraftSource.ControlRig, SourceDraft.ControlRig);
+	TestEqual(TEXT("Clearing PoseAsset preserves the animation"), SingleCleared.DraftSource.Animation, SourceDraft.Animation);
+	const FRigMapperScriptSessionInfo BeforeClear = Subsystem->GetSession(Definition);
+
+	const TArray<ERigMapperScriptRigDraftField> NonMeshFields =
+	{
+		ERigMapperScriptRigDraftField::ControlRig,
+		ERigMapperScriptRigDraftField::PostProcessAnimBlueprint,
+		ERigMapperScriptRigDraftField::PoseAsset,
+		ERigMapperScriptRigDraftField::Animation
+	};
+	const FRigMapperScriptSessionInfo Cleared = Subsystem->ClearRigDraftFields(Definition, true, NonMeshFields, BeforeClear.Revision);
+	TestTrue(TEXT("Clear selected draft fields succeeds with the current revision"), Cleared.bSucceeded);
+	TestTrue(TEXT("Clear advances the session revision"), Cleared.Revision > BeforeClear.Revision);
+	TestEqual(TEXT("ControlRig is cleared"), Cleared.DraftSource.ControlRig.ToString(), FString());
+	TestEqual(TEXT("Post-process AnimBlueprint is cleared"), Cleared.DraftSource.PostProcessAnimBlueprint.ToString(), FString());
+	TestEqual(TEXT("PoseAsset is cleared"), Cleared.DraftSource.PoseAsset.ToString(), FString());
+	TestEqual(TEXT("Animation is cleared"), Cleared.DraftSource.Animation.ToString(), FString());
+	TestEqual(TEXT("Clearing Animation resets its sample time"), Cleared.DraftSource.TimeSeconds, 0.0);
+	TestEqual(TEXT("Unselected mesh is preserved"), Cleared.DraftSource.Mesh.ToString(), SourceDraft.Mesh.ToString());
+	TestEqual(TEXT("Unselected provider is preserved"), Cleared.DraftSource.Provider, SourceDraft.Provider);
+	TestEqual(TEXT("The other rig's draft is preserved"), Cleared.DraftTarget.Mesh.ToString(), TargetDraft.Mesh.ToString());
+	TestEqual(TEXT("Draft clearing leaves current source rig settings unchanged"), Cleared.Source.Mesh, NativeSource.Mesh);
+	TestEqual(TEXT("Draft clearing leaves current target rig settings unchanged"), Cleared.Target.Mesh, NativeTarget.Mesh);
+	TestTrue(TEXT("Draft clearing preserves recorded examples"), Cleared.ExampleLabels == TArray<FString>({ TEXT("Existing example") }));
+
+	FRigMapperScriptRigSettings ValidationDraft;
+	ValidationDraft.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/ValidationRig.ValidationRig"));
+	TestTrue(TEXT("Seed a non-empty field for atomic validation checks"), Subsystem->SetRigDraft(Definition, true, ValidationDraft).bSucceeded);
+	const FRigMapperScriptSessionInfo BeforeInvalid = Subsystem->GetSession(Definition);
+	TestFalse(TEXT("An empty field list is rejected"), Subsystem->ClearRigDraftFields(Definition, true, {}).bSucceeded);
+	TestFalse(TEXT("Duplicate fields are rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::PoseAsset, ERigMapperScriptRigDraftField::PoseAsset }).bSucceeded);
+	TestFalse(TEXT("Unknown enum values are rejected before any field is cleared"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::ControlRig, static_cast<ERigMapperScriptRigDraftField>(255) }).bSucceeded);
+	TestTrue(TEXT("A future ExpectedRevision is rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, BeforeInvalid.Revision + 1).Status.Contains(TEXT("changed since revision")));
+	TestTrue(TEXT("The earlier clear revision is older than the current revision"), BeforeClear.Revision < BeforeInvalid.Revision);
+	TestTrue(TEXT("An actually stale older clear revision is rejected"), Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, BeforeClear.Revision).Status.Contains(TEXT("changed since revision")));
+	const FRigMapperScriptSessionInfo AfterInvalid = Subsystem->GetSession(Definition);
+	TestEqual(TEXT("Rejected clear requests do not advance the revision"), AfterInvalid.Revision, BeforeInvalid.Revision);
+	TestEqual(TEXT("Rejected clear requests preserve the mesh"), AfterInvalid.DraftSource.Mesh.ToString(), BeforeInvalid.DraftSource.Mesh.ToString());
+	TestEqual(TEXT("Rejected clear requests preserve the field preceding an unknown value"), AfterInvalid.DraftSource.ControlRig.ToString(),
+		ValidationDraft.ControlRig.ToString());
+	TestEqual(TEXT("Rejected clear requests preserve provider"), AfterInvalid.DraftSource.Provider, BeforeInvalid.DraftSource.Provider);
+
+	// A mesh change follows picker behavior: it clears mesh-bound deformation picks and drops a
+	// Control Rig that the current provider cannot use, while preserving animation settings.
+	FRigMapperScriptRigSettings Refilled;
+	Refilled.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/Source2.Source2"));
+	Refilled.Provider = ERigMapperScriptProvider::RawCurves;
+	Refilled.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/ExplicitRig.ExplicitRig"));
+	Refilled.PostProcessAnimBlueprint = SourceDraft.PostProcessAnimBlueprint;
+	Refilled.PoseAsset = SourceDraft.PoseAsset;
+	Refilled.Animation = SourceDraft.Animation;
+	Refilled.TimeSeconds = 2.0;
+	TestTrue(TEXT("Refill the source draft before clearing its mesh"), Subsystem->SetRigDraft(Definition, true, Refilled, true).bSucceeded);
+	const FRigMapperScriptSessionInfo BeforeMeshClear = Subsystem->GetSession(Definition);
+	TestTrue(TEXT("The configured source and target drivers remain live before draft mesh clearing"), Session->IsConfigured());
+	const FRigMapperAuthoringChannel* SourceChannelBeforeMeshClear = Session->FindChannel(true, NativeCurveNameString);
+	const FRigMapperAuthoringChannel* TargetChannelBeforeMeshClear = Session->FindChannel(false, NativeCurveNameString);
+	TestNotNull(TEXT("The configured source channel remains available before clearing"), SourceChannelBeforeMeshClear);
+	TestNotNull(TEXT("The configured target channel remains available before clearing"), TargetChannelBeforeMeshClear);
+	const double SourceValueBeforeMeshClear = SourceChannelBeforeMeshClear ? SourceChannelBeforeMeshClear->Value : 0.0;
+	const double TargetValueBeforeMeshClear = TargetChannelBeforeMeshClear ? TargetChannelBeforeMeshClear->Value : 0.0;
+	TestEqual(TEXT("The live source driver holds its authored value"), SourceValueBeforeMeshClear, 0.25);
+	TestEqual(TEXT("The live target driver holds its authored value"), TargetValueBeforeMeshClear, 0.75);
+	if (!TestEqual(TEXT("The configured example remains available before mesh clearing"), SessionState.Examples.Num(), 1))
+	{
+		return false;
+	}
+	const FRigMapperPosePair SavedExampleBeforeMeshClear = SessionState.Examples[0];
+	const FRigMapperPoseValue* SavedSourceValueBeforeMeshClear = SavedExampleBeforeMeshClear.Source.FindValue(NativeCurveNameString);
+	const FRigMapperPoseValue* SavedTargetValueBeforeMeshClear = SavedExampleBeforeMeshClear.TargetReference.FindValue(NativeCurveNameString);
+	TestNotNull(TEXT("The saved source example contains its captured curve"), SavedSourceValueBeforeMeshClear);
+	TestNotNull(TEXT("The saved target example contains its captured curve"), SavedTargetValueBeforeMeshClear);
+	const FRigMapperScriptSessionInfo MeshCleared = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, BeforeMeshClear.Revision);
+	TestTrue(TEXT("Clearing Mesh succeeds"), MeshCleared.bSucceeded);
+	TestTrue(TEXT("Mesh is cleared"), MeshCleared.DraftSource.Mesh.IsNull());
+	TestTrue(TEXT("Mesh picker behavior clears the mesh-bound post-process pick"), MeshCleared.DraftSource.PostProcessAnimBlueprint.IsNull());
+	TestTrue(TEXT("Mesh picker behavior clears the mesh-bound PoseAsset pick"), MeshCleared.DraftSource.PoseAsset.IsNull());
+	TestTrue(TEXT("Raw Curves mesh refresh clears the unsupported Control Rig"), MeshCleared.DraftSource.ControlRig.IsNull());
+	TestEqual(TEXT("Mesh clearing preserves the provider"), MeshCleared.DraftSource.Provider, Refilled.Provider);
+	TestEqual(TEXT("Mesh clearing preserves the animation pick"), MeshCleared.DraftSource.Animation.ToString(), Refilled.Animation.ToString());
+	TestEqual(TEXT("Mesh clearing preserves animation sample time"), MeshCleared.DraftSource.TimeSeconds, Refilled.TimeSeconds);
+	TestTrue(TEXT("Mesh clearing leaves the target draft untouched"), MeshCleared.DraftTarget.Mesh == TargetDraft.Mesh);
+	TestTrue(TEXT("Clearing a draft mesh preserves the actual configured drivers"), MeshCleared.bConfigured && Session->IsConfigured());
+	TestTrue(TEXT("Mesh clearing leaves the original configured view model in place"), Subsystem->GetOrCreateSession(Definition) == Session);
+	TestEqual(TEXT("Draft clearing preserves the configured source mesh"), MeshCleared.Source.Mesh, NativeSource.Mesh);
+	TestEqual(TEXT("Draft clearing preserves the configured target mesh"), MeshCleared.Target.Mesh, NativeTarget.Mesh);
+	const FRigMapperAuthoringChannel* SourceChannelAfterMeshClear = Session->FindChannel(true, NativeCurveNameString);
+	const FRigMapperAuthoringChannel* TargetChannelAfterMeshClear = Session->FindChannel(false, NativeCurveNameString);
+	TestNotNull(TEXT("The configured source driver still exposes its channel after clearing"), SourceChannelAfterMeshClear);
+	TestNotNull(TEXT("The configured target driver still exposes its channel after clearing"), TargetChannelAfterMeshClear);
+	if (SourceChannelAfterMeshClear)
+	{
+		TestEqual(TEXT("Draft clearing preserves the live source value"), SourceChannelAfterMeshClear->Value, SourceValueBeforeMeshClear);
+	}
+	if (TargetChannelAfterMeshClear)
+	{
+		TestEqual(TEXT("Draft clearing preserves the live target value"), TargetChannelAfterMeshClear->Value, TargetValueBeforeMeshClear);
+	}
+	if (!TestTrue(TEXT("Draft clearing preserves the saved example count"), SessionState.Examples.Num() == 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Draft clearing preserves the saved example label"), SessionState.Examples[0].Label, SavedExampleBeforeMeshClear.Label);
+	const FRigMapperPoseValue* SavedSourceValueAfterMeshClear = SessionState.Examples[0].Source.FindValue(NativeCurveNameString);
+	const FRigMapperPoseValue* SavedTargetValueAfterMeshClear = SessionState.Examples[0].TargetReference.FindValue(NativeCurveNameString);
+	TestNotNull(TEXT("The saved source example retains its captured curve"), SavedSourceValueAfterMeshClear);
+	TestNotNull(TEXT("The saved target example retains its captured curve"), SavedTargetValueAfterMeshClear);
+	if (SavedSourceValueAfterMeshClear && SavedSourceValueBeforeMeshClear)
+	{
+		TestEqual(TEXT("Draft clearing preserves the saved source example value"),
+			SavedSourceValueAfterMeshClear->Value, SavedSourceValueBeforeMeshClear->Value);
+	}
+	if (SavedTargetValueAfterMeshClear && SavedTargetValueBeforeMeshClear)
+	{
+		TestEqual(TEXT("Draft clearing preserves the saved target example value"),
+			SavedTargetValueAfterMeshClear->Value, SavedTargetValueBeforeMeshClear->Value);
+	}
+
+	// The same provider-specific picker side effect applies to Animation Frame.
+	FRigMapperScriptRigSettings AnimationFrameDraft;
+	AnimationFrameDraft.Mesh = FSoftObjectPath(TEXT("/Game/Drafts/AnimationFrameMesh.Mesh"));
+	AnimationFrameDraft.Provider = ERigMapperScriptProvider::AnimationFrame;
+	AnimationFrameDraft.ControlRig = FSoftObjectPath(TEXT("/Game/Drafts/AnimationFrameRig.Rig"));
+	AnimationFrameDraft.Animation = Refilled.Animation;
+	AnimationFrameDraft.TimeSeconds = Refilled.TimeSeconds;
+	TestTrue(TEXT("Set the Animation Frame draft before its mesh change"),
+		Subsystem->SetRigDraft(Definition, true, AnimationFrameDraft, true).bSucceeded);
+	const FRigMapperScriptSessionInfo BeforeAnimationFrameMeshClear = Subsystem->GetSession(Definition);
+	const FRigMapperScriptSessionInfo AnimationFrameMeshCleared = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, BeforeAnimationFrameMeshClear.Revision);
+	TestTrue(TEXT("Clearing an Animation Frame mesh succeeds"), AnimationFrameMeshCleared.bSucceeded);
+	TestTrue(TEXT("Animation Frame mesh refresh clears the unsupported Control Rig"),
+		AnimationFrameMeshCleared.DraftSource.ControlRig.IsNull());
+	TestEqual(TEXT("Animation Frame mesh clearing preserves its animation"),
+		AnimationFrameMeshCleared.DraftSource.Animation, AnimationFrameDraft.Animation);
+
+	// An already-empty mesh does not cause a picker transition. Its mesh-bound picks are still
+	// explicitly cleared, while unrelated fields remain untouched, including on repeated calls.
+	TestTrue(TEXT("Animation Frame mesh clear leaves the draft mesh empty"), AnimationFrameMeshCleared.DraftSource.Mesh.IsNull());
+	Session->SetDraftProvider(true, ERigMapperAuthoringProvider::RawCurves);
+	Session->SetDraftControlRig(true, FSoftObjectPath(TEXT("/Game/Drafts/UnchangedRig.Rig")));
+	Session->SetDraftPostProcessAnimBlueprint(true, FSoftObjectPath(TEXT("/Game/Drafts/StalePost.Post_C")));
+	Session->SetDraftPoseAsset(true, FSoftObjectPath(TEXT("/Game/Drafts/StalePose.Pose")));
+	const FRigMapperScriptSessionInfo BeforeAlreadyEmptyClear = Subsystem->GetSession(Definition);
+	const FRigMapperScriptSessionInfo AlreadyEmptyCleared = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, BeforeAlreadyEmptyClear.Revision);
+	TestTrue(TEXT("Clearing Mesh on an already-empty draft succeeds"), AlreadyEmptyCleared.bSucceeded);
+	TestTrue(TEXT("Already-empty mesh clear drops the stale post-process pick"), AlreadyEmptyCleared.DraftSource.PostProcessAnimBlueprint.IsNull());
+	TestTrue(TEXT("Already-empty mesh clear drops the stale PoseAsset pick"), AlreadyEmptyCleared.DraftSource.PoseAsset.IsNull());
+	TestEqual(TEXT("Already-empty mesh clear does not refresh the unrelated Control Rig"),
+		AlreadyEmptyCleared.DraftSource.ControlRig.ToString(), FString(TEXT("/Game/Drafts/UnchangedRig.Rig")));
+	const FRigMapperScriptSessionInfo RepeatedClear = Subsystem->ClearRigDraftFields(Definition, true,
+		{ ERigMapperScriptRigDraftField::Mesh }, AlreadyEmptyCleared.Revision);
+	TestTrue(TEXT("Repeated clearing of an already-empty mesh succeeds"), RepeatedClear.bSucceeded);
+	TestTrue(TEXT("Repeated mesh clear leaves the post-process pick empty"), RepeatedClear.DraftSource.PostProcessAnimBlueprint.IsNull());
+	TestTrue(TEXT("Repeated mesh clear leaves the PoseAsset pick empty"), RepeatedClear.DraftSource.PoseAsset.IsNull());
+	TestEqual(TEXT("Repeated mesh clear preserves the unrelated Control Rig"), RepeatedClear.DraftSource.ControlRig,
+		AlreadyEmptyCleared.DraftSource.ControlRig);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemDeadDefinitionTest,
 	"RigMapper.CrossRig.Authoring.Subsystem.DeadDefinitionReleasesSession",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -633,6 +997,7 @@ bool FRigMapperAuthoringSubsystemPythonTest::RunTest(const FString& Parameters)
 		TEXT("ListChannels"),
 		TEXT("ConfigureRigs"),
 		TEXT("SetRigDraft"),
+		TEXT("ClearRigDraftFields"),
 		TEXT("ConfigureRigsFromDrafts"),
 		TEXT("SuggestChannelMatches"),
 		TEXT("SuggestChannelMatchesWithConfig"),

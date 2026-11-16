@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Engine/SkeletalMesh.h"
 #include "IAssetTools.h"
 #include "Misc/PackageName.h"
 #include "RigMapperDefinition.h"
@@ -170,6 +171,13 @@ URigMapperDefinition* FRigMapperCrossRigPairFinder::CreateDraftDefinition(
 
 	Definition->LoadInputsFromSkeletalMesh(SourceCurveNames);
 	Definition->LoadOutputsFromSkeletalMesh(TargetCurveNames);
+
+#if WITH_EDITORONLY_DATA
+	// The selected mesh pair is part of the draft's authoring identity as well as its initial channel
+	// inventory. Persisting both paths lets the definition editor open with the same pair selected.
+	Definition->SourceSkeletalMesh = TSoftObjectPtr<USkeletalMesh>(SourceRig.SkeletalMesh);
+	Definition->TargetSkeletalMesh = TSoftObjectPtr<USkeletalMesh>(TargetRig.SkeletalMesh);
+#endif
 
 	FAssetRegistryModule::AssetCreated(Definition);
 	Package->MarkPackageDirty();
