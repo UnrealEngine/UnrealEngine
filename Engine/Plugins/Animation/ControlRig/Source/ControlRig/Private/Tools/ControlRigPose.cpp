@@ -107,40 +107,58 @@ static bool ApplyConstrainedControlTransform(UControlRig* ControlRig, FRigContro
 	return true;
 }
 
+//Returns the keys of InControlElements in the same order. A rig evaluate can run the construction event, which
+//replaces every element of the hierarchy, so a loop that evaluates holds keys and finds each element again after
+//every evaluate.
+static TArray<FRigElementKey> GetControlKeys(const TArray<FRigControlElement*>& InControlElements)
+{
+	TArray<FRigElementKey> ControlKeys;
+	ControlKeys.Reserve(InControlElements.Num());
+	for (const FRigControlElement* ControlElement : InControlElements)
+	{
+		ControlKeys.Add(ControlElement->GetKey());
+	}
+	return ControlKeys;
+}
+
 //Snapshots one control into OutControls. For controls in a non-default parent space this compensates by
 //switching to default parent space (which requires a rig evaluate) and restoring afterwards - hence saving a
 //large set of space-switched controls is expensive, and callers should save only the controls they need.
-static void SaveControlToPose(TArray<FRigControlCopy>& OutControls, UControlRig* ControlRig, FRigControlElement* ControlElement, bool bSaveValues)
+static void SaveControlToPose(TArray<FRigControlCopy>& OutControls, UControlRig* ControlRig, const FRigElementKey& ControlKey, bool bSaveValues)
 {
+	URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	if (bSaveValues)
 	{
 		//we store poses in default parent space so if not in that space we need to compensate it
 		bool bHasNonDefaultParent = false;
 		FTransform GlobalTransform;
-		FRigElementKey SpaceKey = ControlRig->GetHierarchy()->GetActiveParent(ControlElement->GetKey());
-		if (SpaceKey != ControlRig->GetHierarchy()->GetDefaultParentKey())
+		FRigElementKey SpaceKey = Hierarchy->GetActiveParent(ControlKey);
+		if (SpaceKey != Hierarchy->GetDefaultParentKey())
 		{
 			bHasNonDefaultParent = true;
 			//to compensate we get the global, switch space, then reset global in that new space
-			GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
-			ControlRig->GetHierarchy()->SwitchToDefaultParent(ControlElement->GetKey());
-			ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+			GlobalTransform = Hierarchy->GetGlobalTransform(ControlKey);
+			Hierarchy->SwitchToDefaultParent(ControlKey);
+			Hierarchy->SetGlobalTransform(ControlKey, GlobalTransform);
 
 			ControlRig->Evaluate_AnyThread();
 		}
 
-		FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
-		OutControls.Add(Copy);
+		if (FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
+		{
+			FRigControlCopy Copy(ControlElement, Hierarchy, bSaveValues);
+			OutControls.Add(Copy);
+		}
 
 		if (bHasNonDefaultParent == true)
 		{
-			ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(), SpaceKey);
-			ControlRig->GetHierarchy()->SetGlobalTransform(ControlElement->GetKey(), GlobalTransform);
+			Hierarchy->SwitchToParent(ControlKey, SpaceKey);
+			Hierarchy->SetGlobalTransform(ControlKey, GlobalTransform);
 		}
 	}
-	else
+	else if (FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey))
 	{
-		FRigControlCopy Copy(ControlElement, ControlRig->GetHierarchy(), bSaveValues);
+		FRigControlCopy Copy(ControlElement, Hierarchy, bSaveValues);
 		OutControls.Add(Copy);
 	}
 }
@@ -154,13 +172,14 @@ void FControlRigControlPose::SavePose(UControlRig* ControlRig, bool bUseAll, boo
 
 	TArray<FRigControlElement*> CurrentControls;
 	ControlRig->GetControlsInOrder(CurrentControls);
+	const TArray<FRigElementKey> ControlKeys = GetControlKeys(CurrentControls);
 	CopyOfControls.SetNum(0);
 
-	for (FRigControlElement* ControlElement : CurrentControls)
+	for (const FRigElementKey& ControlKey : ControlKeys)
 	{
-		if (ControlRig->GetHierarchy()->IsAnimatable(ControlElement) && (bUseAll || ControlRig->IsControlSelected(ControlElement->GetFName())))
+		if (ControlRig->GetHierarchy()->IsAnimatable(ControlKey) && (bUseAll || ControlRig->IsControlSelected(ControlKey.Name)))
 		{
-			SaveControlToPose(CopyOfControls, ControlRig, ControlElement, bSaveValues);
+			SaveControlToPose(CopyOfControls, ControlRig, ControlKey, bSaveValues);
 		}
 	}
 	SetUpControlMap();
@@ -175,13 +194,14 @@ void FControlRigControlPose::SavePose(UControlRig* ControlRig, const TSet<FName>
 
 	TArray<FRigControlElement*> CurrentControls;
 	ControlRig->GetControlsInOrder(CurrentControls);
+	const TArray<FRigElementKey> ControlKeys = GetControlKeys(CurrentControls);
 	CopyOfControls.SetNum(0);
 
-	for (FRigControlElement* ControlElement : CurrentControls)
+	for (const FRigElementKey& ControlKey : ControlKeys)
 	{
-		if (ControlRig->GetHierarchy()->IsAnimatable(ControlElement) && InControlNames.Contains(ControlElement->GetFName()))
+		if (ControlRig->GetHierarchy()->IsAnimatable(ControlKey) && InControlNames.Contains(ControlKey.Name))
 		{
-			SaveControlToPose(CopyOfControls, ControlRig, ControlElement, bSaveValues);
+			SaveControlToPose(CopyOfControls, ControlRig, ControlKey, bSaveValues);
 		}
 	}
 	SetUpControlMap();
@@ -404,7 +424,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 
 	//follow the currently active parents - a space-switched control is written relative to its current parent,
 	//so that parent has to be pasted first or the control drifts when the parent moves afterwards
-	TArray<FRigControlElement*> SortedControls = ControlRig->GetHierarchy()->GetElementsOfType<FRigControlElement>(true, true);
+	const TArray<FRigElementKey> SortedControlKeys = GetControlKeys(ControlRig->GetHierarchy()->GetElementsOfType<FRigControlElement>(true, true));
 
 	const bool bDoLocal = true;
 	const bool bSetupUndo = false;
@@ -416,9 +436,9 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 		ControlsAfterBackwardsSolve = ControlRig->GetControlsAfterBackwardsSolve();
 	}
 
-	for (FRigControlElement* ControlElement : SortedControls)
+	for (const FRigElementKey& ControlKey : SortedControlKeys)
 	{
-		const FName ControlName = ControlElement->GetFName();
+		const FName ControlName = ControlKey.Name;
 
 		//a channel mask drives which controls paste (and which channels they key); otherwise an explicit
 		//SelectedControls override decides, and with neither we fall back to the rig's current control selection
@@ -451,12 +471,18 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 		{
 			//if not in default parent space we need to move it to default parent space first and then reset the global transforms
 			bool bHasNonDefaultParent = false;
-			FRigElementKey SpaceKey = Hierarchy->GetActiveParent(ControlElement->GetKey());
+			FRigElementKey SpaceKey = Hierarchy->GetActiveParent(ControlKey);
 			if (SpaceKey != Hierarchy->GetDefaultParentKey())
 			{
 				bHasNonDefaultParent = true;
-				Hierarchy->SwitchToDefaultParent(ControlElement->GetKey());
+				Hierarchy->SwitchToDefaultParent(ControlKey);
 				ControlRig->Evaluate_AnyThread();
+			}
+
+			FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey);
+			if (!ControlElement)
+			{
+				continue;
 			}
 
 			const ERigControlType ControlType = ControlRig->GetHierarchy()->GetControlType(ControlElement);
@@ -472,7 +498,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 				int32 AdditiveControlIndex = INDEX_NONE;
 				if (ControlRig->IsAdditive())
 				{
-					AdditiveControlIndex = ControlsAfterBackwardsSolve.GetIndex(ControlElement->GetKey());
+					AdditiveControlIndex = ControlsAfterBackwardsSolve.GetIndex(ControlKey);
 				}
 				if (bDoMirror == false)
 				{
@@ -492,7 +518,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 							const FRigPoseElement& AnimPose = ControlsAfterBackwardsSolve[AdditiveControlIndex];
 							Transform = Transform.GetRelativeTransform(AnimPose.LocalTransform);
 						}
-						ControlRig->SetControlLocalTransform(ControlElement->GetFName(), Transform, true, Context, bSetupUndo, true/* bFixEulerFlips*/);
+						ControlRig->SetControlLocalTransform(ControlName, Transform, true, Context, bSetupUndo, true/* bFixEulerFlips*/);
 					}
 					else
 					{
@@ -502,7 +528,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 							const FRigPoseElement& AnimPose = ControlsAfterBackwardsSolve[AdditiveControlIndex];
 							Transform = Transform.GetRelativeTransform(AnimPose.GlobalTransform);
 						}
-						ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), Transform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+						ControlRig->SetControlGlobalTransform(ControlName, Transform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
 					}
 				}
 				else
@@ -532,7 +558,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 					if (bHasNonDefaultParent || !ApplyConstrainedControlTransform(ControlRig, ControlElement,
 						LocalTransform, GlobalTransform, AdditiveBaseLocal, true, Context, bSetupUndo))
 					{
-						SetControlMirrorTransform(bDoLocal,ControlRig, ControlElement->GetFName(), bIsMatched, GlobalTransform,LocalTransform,true,Context,bSetupUndo);
+						SetControlMirrorTransform(bDoLocal,ControlRig, ControlName, bIsMatched, GlobalTransform,LocalTransform,true,Context,bSetupUndo);
 					}
 				}				
 				break;
@@ -541,25 +567,25 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 			case ERigControlType::ScaleFloat:
 			{
 				float Val = CopyRigControl->Value.Get<float>();
-				ControlRig->SetControlValue<float>(ControlElement->GetFName(), Val, true, Context,bSetupUndo);
+				ControlRig->SetControlValue<float>(ControlName, Val, true, Context,bSetupUndo);
 				break;
 			}
 			case ERigControlType::Bool:
 			{
 				bool Val = CopyRigControl->Value.Get<bool>();
-				ControlRig->SetControlValue<bool>(ControlElement->GetFName(), Val, true, Context,bSetupUndo);
+				ControlRig->SetControlValue<bool>(ControlName, Val, true, Context,bSetupUndo);
 				break;
 			}
 			case ERigControlType::Integer:
 			{
 				int32 Val = CopyRigControl->Value.Get<int32>();
-				ControlRig->SetControlValue<int32>(ControlElement->GetFName(), Val, true, Context,bSetupUndo);
+				ControlRig->SetControlValue<int32>(ControlName, Val, true, Context,bSetupUndo);
 				break;
 			}
 			case ERigControlType::Vector2D:
 			{
 				FVector3f Val = CopyRigControl->Value.Get<FVector3f>();
-				ControlRig->SetControlValue<FVector3f>(ControlElement->GetFName(), Val, true, Context,bSetupUndo);
+				ControlRig->SetControlValue<FVector3f>(ControlName, Val, true, Context,bSetupUndo);
 				break;
 			}
 			default:
@@ -569,9 +595,9 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 
 			if (bHasNonDefaultParent == true)
 			{
-				FTransform GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlElement->GetKey());
-				ControlRig->GetHierarchy()->SwitchToParent(ControlElement->GetKey(), SpaceKey);
-				ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), GlobalTransform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+				FTransform GlobalTransform = ControlRig->GetHierarchy()->GetGlobalTransform(ControlKey);
+				ControlRig->GetHierarchy()->SwitchToParent(ControlKey, SpaceKey);
+				ControlRig->SetControlGlobalTransform(ControlName, GlobalTransform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
 			}
 		}
 	}
@@ -625,7 +651,7 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 	FControlRigPoseMirrorTable MirrorTable;
 
 	//follow the currently active parents, see PastePoseInternal
-	TArray<FRigControlElement*> SortedControls = Hierarchy->GetElementsOfType<FRigControlElement>(true, true);
+	const TArray<FRigElementKey> SortedControlKeys = GetControlKeys(Hierarchy->GetElementsOfType<FRigControlElement>(true, true));
 
 	FRigPose ControlsAfterBackwardsSolve;
 	if (ControlRig->IsAdditive())
@@ -635,17 +661,18 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 
 	const bool bDoLocal = true;
 	const bool bSetupUndo = false;
-	for (FRigControlElement* ControlElement : SortedControls)
+	for (const FRigElementKey& ControlKey : SortedControlKeys)
 	{
-		if (!ControlRig->IsControlSelected(ControlElement->GetFName()))
+		const FName ControlName = ControlKey.Name;
+		if (!ControlRig->IsControlSelected(ControlName))
 		{
 			continue;
 		}
-		FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig,*this, ControlElement->GetFName(),bDoMirror);
+		FRigControlCopy* CopyRigControl = MirrorTable.GetControl(ControlRig,*this, ControlName,bDoMirror);
 		if (CopyRigControl)
 		{
 			FRigControlCopy* InitialFound = nullptr;
-			const int32 Index = InitialPose.FindControlIndex(ControlElement->GetFName());
+			const int32 Index = InitialPose.FindControlIndex(ControlName);
 			if (Index != INDEX_NONE)
 			{
 				InitialFound = &(InitialPose.CopyOfControls[Index]);
@@ -659,18 +686,24 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 				{
 					//if not in default parent space we need to move it to default parent space first and then reset the global transforms
 					bool bHasNonDefaultParent = false;
-					FRigElementKey SpaceKey = Hierarchy->GetActiveParent(ControlElement->GetKey());
+					FRigElementKey SpaceKey = Hierarchy->GetActiveParent(ControlKey);
 					if (SpaceKey != Hierarchy->GetDefaultParentKey())
 					{
 						bHasNonDefaultParent = true;
-						Hierarchy->SwitchToDefaultParent(ControlElement->GetKey());
+						Hierarchy->SwitchToDefaultParent(ControlKey);
 						ControlRig->Evaluate_AnyThread();
 					}
 					
+					FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey);
+					if (!ControlElement)
+					{
+						continue;
+					}
+
 					int32 AdditiveControlIndex = INDEX_NONE;
 					if (ControlRig->IsAdditive())
 					{
-						AdditiveControlIndex = ControlsAfterBackwardsSolve.GetIndex(ControlElement->GetKey());
+						AdditiveControlIndex = ControlsAfterBackwardsSolve.GetIndex(ControlKey);
 					}
 
 					if (bDoMirror == false)
@@ -687,7 +720,7 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 								Val = Val.GetRelativeTransform(AnimPose.LocalTransform);
 							}
 
-							ControlRig->SetControlLocalTransform(ControlElement->GetFName(), Val, true,Context,bSetupUndo, true/* bFixEulerFlips*/);
+							ControlRig->SetControlLocalTransform(ControlName, Val, true,Context,bSetupUndo, true/* bFixEulerFlips*/);
 						}
 						else
 						{
@@ -699,7 +732,7 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 								const FRigPoseElement& AnimPose = ControlsAfterBackwardsSolve[AdditiveControlIndex];
 								Val = Val.GetRelativeTransform(AnimPose.GlobalTransform);
 							}
-							ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), Val, true,Context,bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+							ControlRig->SetControlGlobalTransform(ControlName, Val, true,Context,bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
 						}
 					}
 					else
@@ -728,12 +761,12 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 						BlendTransforms(InitialFound->GlobalTransform, GlobalTransform);
 						BlendTransforms(InitialFound->LocalTransform, LocalTransform);
 
-						SetControlMirrorTransform(bDoLocal,ControlRig, ControlElement->GetFName(), bIsMatched, GlobalTransform,LocalTransform,bDoKey,Context,bSetupUndo);							
+						SetControlMirrorTransform(bDoLocal,ControlRig, ControlName, bIsMatched, GlobalTransform,LocalTransform,bDoKey,Context,bSetupUndo);							
 					}
 					if (bHasNonDefaultParent == true)
 					{
-						FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ControlElement->GetKey());
-						Hierarchy->SwitchToParent(ControlElement->GetKey(), SpaceKey);
+						FTransform GlobalTransform = Hierarchy->GetGlobalTransform(ControlKey);
+						Hierarchy->SwitchToParent(ControlKey, SpaceKey);
 						FTransform Transform(GlobalTransform);
 						if (AdditiveControlIndex != INDEX_NONE)
 						{
@@ -741,7 +774,7 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 							Transform = Transform.GetRelativeTransform(AnimPose.LocalTransform);
 						}
 
-						ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), Transform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+						ControlRig->SetControlGlobalTransform(ControlName, Transform, true, Context, bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
 					}
 				}
 				else if(CopyRigControl->ControlType == ERigControlType::Float || 
@@ -750,14 +783,14 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 					float InitialVal = InitialFound->Value.Get<float>();
 					float Val = CopyRigControl->Value.Get<float>();
 					Val = bDoAdditive == false ? FMath::Lerp(InitialVal, Val, BlendValue) : InitialVal + (Val * BlendValue);
-					ControlRig->SetControlValue<float>(ControlElement->GetFName(), Val, true, Context, bSetupUndo);
+					ControlRig->SetControlValue<float>(ControlName, Val, true, Context, bSetupUndo);
 				}
 				else if (CopyRigControl->ControlType == ERigControlType::Vector2D)
 				{
 					FVector3f InitialVal = InitialFound->Value.Get<FVector3f>();
 					FVector3f Val = CopyRigControl->Value.Get<FVector3f>();
 					Val = bDoAdditive == false ? FMath::Lerp(InitialVal, Val, BlendValue) : InitialVal + (Val * BlendValue);
-					ControlRig->SetControlValue<FVector3f>(ControlElement->GetFName(), Val, true, Context, bSetupUndo);
+					ControlRig->SetControlValue<FVector3f>(ControlName, Val, true, Context, bSetupUndo);
 				}
 			}
 		}

@@ -1571,13 +1571,15 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 
 	// compensate spaces
 	URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-	const TArray<FRigControlElement*>& Controls = RigHierarchy->GetControlElements();
-	for (FRigControlElement* Control: Controls)
-	{ 
-		if(Control)
-		{ 
+	//a parent switch or a rig evaluate below can replace every element of the hierarchy, so iterate keys and find
+	//the control again after each of them
+	const TArray<FRigElementKey> ControlKeys = RigHierarchy->GetControlKeys(false);
+	for (const FRigElementKey& ControlKey : ControlKeys)
+	{
+		if(RigHierarchy->Contains(ControlKey))
+		{
 			//only if we have a channel
-			if (FSpaceControlNameAndChannel* Channel = Section->GetSpaceChannel(Control->GetFName()))
+			if (FSpaceControlNameAndChannel* Channel = Section->GetSpaceChannel(ControlKey.Name))
 			{
 				const TArrayView<const FFrameNumber> FramesToCompensate = GetSpaceTimesToCompensate(Channel);
 				if (FramesToCompensate.Num() > 0)
@@ -1600,11 +1602,9 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							TArray<FTransform> ControlWorldTransforms;
 							FControlRigSnapper Snapper;
 							Snapper.GetControlRigControlTransforms(
-								Sequencer, ControlRig, Control->GetFName(),
+								Sequencer, ControlRig, ControlKey.Name,
 								{ TimeToCompare },
 								ControlRigParentWorldTransforms, ControlWorldTransforms);
-
-							const FRigElementKey ControlKey = Control->GetKey();
 
 							// Capture per-axis tangents at TimeToCompensate BEFORE writing the
 							// compensation key, so we can restore them after SetControlGlobalTransform.
@@ -1612,7 +1612,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							FRigControlElement* ControlElement = nullptr;
 							int32 NumChannels = 0;
 							int32 ChannelIndex = 0;
-							Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, Section, Control->GetFName());
+							Tie(ControlElement, pChannelIndex, NumChannels, ChannelIndex) = GetControlAndChannelInfos(ControlRig, Section, ControlKey.Name);
 
 							TArray<FMovieSceneConstraintTangentCacheEntry> Tangents;
 							if (pChannelIndex && ControlElement && NumChannels > 0)
@@ -1637,6 +1637,7 @@ void FControlRigSpaceChannelHelpers::CompensateIfNeeded(
 							//now set time -1 frame value
 							ControlRig->Evaluate_AnyThread();
 							KeyframeContext.LocalTime = TickResolution.AsSeconds(FFrameTime(TimeToCompensate));
+							if (FRigControlElement* Control = RigHierarchy->Find<FRigControlElement>(ControlKey))
 							{
 								UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(ControlWorldTransforms[0], ControlRig, Control, KeyframeContext);
 							}
