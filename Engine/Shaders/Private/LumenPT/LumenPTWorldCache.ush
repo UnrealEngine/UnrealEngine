@@ -236,7 +236,7 @@ uint2 PackWorldCacheMaterial(FWorldCacheMaterial Material)
 	uint2 PackedMaterial;
 
 	PackedMaterial.x = PackRGBA8(float4(sqrt(Material.BaseColor), 0.0));
-	PackedMaterial.y = PackR11G11B10F(Material.Emissive * LumenPTCachedLightingPreExposure);
+	PackedMaterial.y = PackR11G11B10F(min(Material.Emissive * LumenPTCachedLightingPreExposure, MaxHalfFloat));
 
 	return PackedMaterial;
 }

@@ -661,7 +661,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	}
 	float3 GetAlbedo()						{ return Pow2(UnpackRGBA8(BitFieldExtractU32(PackedAlbedoAndFlags, 24, 8)).rgb); }
 
-	void SetRadiance(float3 Radiance)		{ PackedRadiance = PackR11G11B10F(max(Radiance * View.PreExposure, 0.0f)); }
+	void SetRadiance(float3 Radiance)		{ PackedRadiance = PackR11G11B10F(ClampToHalfFloatRange(Radiance * View.PreExposure)); }
 	float3 GetRadiance()					{ return UnpackR11G11B10F(PackedRadiance) * View.OneOverPreExposure; }
 
 	void SetWorldNormal(float3 WorldNormal)			{ BitFieldSetU32(PackedNormals, PackNormalToUInt16(WorldNormal), 16, 16); }
@@ -777,7 +777,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	FRayCone GetRayCone()					{ return UnpackRayCone(PackedRayCone); }
 	void SetRayCone(FRayCone NewRayCone)	{ PackedRayCone = PackRayCone(NewRayCone); }
 
-	void SetRadiance(in float3 In)			{ Radiance = PackR11G11B10F(In); }
+	void SetRadiance(in float3 In)			{ Radiance = PackR11G11B10F(min(In, MaxHalfFloat)); }
 	float3 GetRadiance()					{ return UnpackR11G11B10F(Radiance); }
 
 #if ALLOW_STATIC_LIGHTING
@@ -1004,7 +1004,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	uint GetPrimitiveLightingChannelMask()	{ return BitFieldExtractU32(PackedFlagsAndIds, RT_MATERIAL_PAYLOAD_LIGHT_CHANNEL_BITS, RT_MATERIAL_PAYLOAD_LIGHT_CHANNEL_OFFSET); }
 	bool IsValid()							{ return GetShadingModelID() != SHADINGMODELID_UNLIT; }
 
-	void SetRadiance(float3 Radiance)		{ PackedRadiance = PackR11G11B10F(max(Radiance * View.PreExposure, 0.0f)); }
+	void SetRadiance(float3 Radiance)		{ PackedRadiance = PackR11G11B10F(ClampToHalfFloatRange(Radiance * View.PreExposure)); }
 	float3 GetRadiance()					{ return UnpackR11G11B10F(PackedRadiance) * View.OneOverPreExposure; }
 
 	void SetShadowVisibility(float3 ShadowVisibility)	{ PackedRadiance = PackR11G11B10F(ShadowVisibility); }
