@@ -4148,6 +4148,43 @@ public:
 		return CCodeResult();
 	}
 
+	const uLang::CClass* GetConcreteSubtypeAliasTargetClass(const uLang::CExprArchetypeInstantiation& ArchetypeInstantiation) const
+	{
+		if (ArchetypeInstantiation._ClassAst->GetNodeType() != uLang::EAstNodeType::Identifier_Data)
+		{
+			return nullptr;
+		}
+
+		const uLang::CDataDefinition& AliasDefinition =
+			static_cast<const uLang::CExprIdentifierData&>(*ArchetypeInstantiation._ClassAst)._DataDefinition;
+		if (AliasDefinition.IsVar()
+			|| AliasDefinition._EnclosingScope.GetKind() != uLang::Cases<uLang::CScope::EKind::Snippet, uLang::CScope::EKind::ModulePart>)
+		{
+			return nullptr;
+		}
+
+		const uLang::CExprDefinition* AliasIrNode = AliasDefinition.GetIrNode();
+		if (!AliasIrNode)
+		{
+			return nullptr;
+		}
+
+		const uLang::TSPtr<uLang::CExpressionBase>& AliasValueDomain = AliasIrNode->ValueDomain();
+		if (AliasValueDomain && !AliasValueDomain->GetResultType(Config.InProgram)->GetNormalType().IsA<uLang::CTypeType>())
+		{
+			return nullptr;
+		}
+
+		const uLang::TSPtr<uLang::CExpressionBase>& AliasValue = AliasIrNode->Value();
+		if (!AliasValue || AliasValue->GetNodeType() != uLang::EAstNodeType::Identifier_Class)
+		{
+			return nullptr;
+		}
+
+		const uLang::CClass* AliasTargetClass = static_cast<const uLang::CExprIdentifierClass&>(*AliasValue).GetClass(Config.InProgram);
+		return AliasTargetClass ? AliasTargetClass->_Generalized : nullptr;
+	}
+
 	/// Compile the body of an archetype expression, operating on a pre-existing object.
 	VArchetype& CompileArchetype(const uLang::CExprArchetypeInstantiation& ArchetypeInstantiation, CCodeResult ArchetypeClass, FRegisterIndex ObjectRegister, FRegisterIndex CreateFieldToken)
 	{
@@ -4163,8 +4200,11 @@ public:
 		// Record archetype instantiations in class member default initializers and module level data definitions.
 		if (CurrentGlobalInitializer)
 		{
-			V_DIE_UNLESS_MSG(Class, "Cannot determine CDO construction dependency through concrete_subtype");
-			GlobalInitializers.FindOrAdd(CurrentGlobalInitializer).Dependencies.AddUnique(Class);
+			const uLang::CClass* DependencyClass = ArchetypeInstantiation._bIsDynamicConcreteType
+				? GetConcreteSubtypeAliasTargetClass(ArchetypeInstantiation)
+				: Class;
+			V_DIE_UNLESS_MSG(DependencyClass, "Cannot determine CDO construction dependency through concrete_subtype");
+			GlobalInitializers.FindOrAdd(CurrentGlobalInitializer).Dependencies.AddUnique(DependencyClass);
 		}
 
 		uLang::CExprInvocation* const DelegatingConstructorRequiringBPVMEmulation =
