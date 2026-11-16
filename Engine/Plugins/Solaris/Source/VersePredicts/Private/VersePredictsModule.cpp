@@ -58,10 +58,6 @@
 #include "TimerManager.h"
 #endif
 
-#ifndef WITH_VERSEPROTOTYPES
-#define WITH_VERSEPROTOTYPES 0
-#endif
-
 #define ENSURE_OR_RETURN(Cond, ...) do { if (!ensure(Cond)) { return __VA_ARGS__; } } while (false)
 #define RETURN_UNLESS(Cond, ...) do { if (!(Cond)) { return __VA_ARGS__; } } while(false)
 
