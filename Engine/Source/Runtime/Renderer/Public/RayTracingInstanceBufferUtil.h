@@ -65,26 +65,6 @@ public:
 
 	RENDERER_API void BuildRayTracingInstanceBuffer(FRDGBuilder& GraphBuilder, const FRayTracingInstanceBufferBuildParams& Params);
 
-	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
-	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
-	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
-	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
-
-	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
-	RENDERER_API void BuildRayTracingInstanceBuffer(
-		FRHICommandList& RHICmdList,
-		const FGPUScene* GPUScene,
-		const FGPUSceneResourceParametersRHI* GPUSceneParameters,
-		const FRayTracingCullingParameters* CullingParameters,
-		FRHIUnorderedAccessView* InstancesUAV,
-		FRHIUnorderedAccessView* HitGroupContributionsUAV,
-		uint32 MaxNumInstances,
-		FRHIShaderResourceView* NaniteBLASDataSRV,
-		bool bCompactOutput,
-		FRHIUnorderedAccessView* OutputStatsUAV,
-		uint32 OutputStatsOffset,
-		FRHIUnorderedAccessView* InstanceExtraDataUAV);
-
 	RENDERER_API uint32 GetMaxNumInstances() const;
 
 	RENDERER_API TConstArrayView<FRHIRayTracingGeometry*> GetReferencedGeometries() const;
