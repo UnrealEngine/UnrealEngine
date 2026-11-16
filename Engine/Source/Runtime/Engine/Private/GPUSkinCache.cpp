@@ -1004,7 +1004,14 @@ public:
 	{
 		constexpr int32 MinSlotsToAllocate = 128;
 		uint32 NumElementedToAllocate = uint32(FMath::Max(MinSlotsToAllocate, int32(FMath::RoundUpToPowerOfTwo(GetNumSlotsAllocated()))) * 2);
-		ResizeResourceIfNeeded(RHICmdList, MeshBoundsBuffer, sizeof(FIntVector4) * NumElementedToAllocate, TEXT("DynamicMeshBoundsBuffer.MeshBoundsBuffer"));
+		const uint32 NumBytesToAllocate = sizeof(FIntVector4) * NumElementedToAllocate;
+
+		if (MeshBoundsBuffer.NumBytes != 0 && MeshBoundsBuffer.NumBytes != NumBytesToAllocate)
+		{
+			RHICmdList.Transition(FRHITransitionInfo(MeshBoundsBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::SRVCompute), ERHITransitionCreateFlags::AllowDecayPipelines);
+		}
+
+		ResizeResourceIfNeeded(RHICmdList, MeshBoundsBuffer, NumBytesToAllocate, TEXT("DynamicMeshBoundsBuffer.MeshBoundsBuffer"));
 
 		RHICmdList.Transition(FRHITransitionInfo(MeshBoundsBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute), ERHITransitionCreateFlags::AllowDecayPipelines);
 

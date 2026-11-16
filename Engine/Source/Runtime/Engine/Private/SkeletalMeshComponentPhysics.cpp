@@ -411,7 +411,7 @@ void USkeletalMeshComponent::OnComponentCollisionSettingsChanged(bool bUpdateOve
 	if (SceneProxy && !SceneProxy->IsNaniteMesh())
 	{
 		// TODO: Nanite-Skinning
-		((FSkeletalMeshSceneProxy*)SceneProxy)->SetCollisionEnabled_GameThread(IsCollisionEnabled());
+		SceneProxy->SetCollisionEnabled_GameThread(IsCollisionEnabled());
 	}
 
 	Super::OnComponentCollisionSettingsChanged(bUpdateOverlaps);

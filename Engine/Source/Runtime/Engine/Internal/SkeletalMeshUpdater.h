@@ -169,20 +169,26 @@ public:
 		if (DynamicData)
 		{
 			const int32 DynamicDataSize = DynamicData->Reset();
+			const int32 PoolBucketIndex = DynamicData->PoolBucketIndex;
 			DynamicData->PoolBucketSize = DynamicDataSize;
+
+			// Pushed before its bytes count, so a concurrent Trim() never waits for bytes that aren't in the buckets yet.
+			// The block may be acquired by another thread right after the push, so only the locals are used past it.
+			GetBucket(PoolBucketIndex).Push(DynamicData);
 			NumFreeBytes.fetch_add(DynamicDataSize, std::memory_order_relaxed);
 #if COUNTERSTRACE_ENABLED
-			AddStatsMemory(DynamicData->PoolBucketIndex, DynamicDataSize);
+			AddStatsMemory(PoolBucketIndex, DynamicDataSize);
 #endif
-			GetBucket(DynamicData->PoolBucketIndex).Push(DynamicData);
 		}
 	}
 
 	void Trim()
 	{
 		int32 PoolBucketIndex = 0;
+		int32 NumEmptyBucketsInRow = 0;
 
-		while (NumFreeBytes.load(std::memory_order_relaxed) > GetPoolBudget())
+		// Stops after a round over every bucket finds none to delete: the remaining bytes belong to blocks still being released or acquired.
+		while (NumFreeBytes.load(std::memory_order_relaxed) > GetPoolBudget() && NumEmptyBucketsInRow < NumPoolBuckets)
 		{
 			int32 NumFreeItemBytes = 0;
 
@@ -206,6 +212,11 @@ public:
 				AddStatsMemory(PoolBucketIndex, -NumFreeItemBytes);
 #endif
 				NumFreeBytes.fetch_sub(NumFreeItemBytes, std::memory_order_relaxed);
+				NumEmptyBucketsInRow = 0;
+			}
+			else
+			{
+				++NumEmptyBucketsInRow;
 			}
 
 			PoolBucketIndex = (PoolBucketIndex + 1) % NumPoolBuckets;

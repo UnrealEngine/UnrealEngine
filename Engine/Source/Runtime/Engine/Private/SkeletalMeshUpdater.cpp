@@ -6,6 +6,7 @@
 #include "SceneInterface.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "RenderGraphBuilder.h"
+#include "RenderUtils.h"
 
 // Producers (Create/Update/Release) and PopFromQueue are synchronized via OpQueueLock (FRWLock).
 // Producers take a shared lock; PopFromQueue takes an exclusive lock.
@@ -164,7 +165,7 @@ void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* In
 	Scene = InScene;
 
 #if RHI_RAYTRACING
-	bSkinCacheForRayTracingSupported = GPUSkinCache && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GPUSkinCache->GetFeatureLevel());
+	bSkinCacheForRayTracingSupported = GPUSkinCache && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GPUSkinCache->GetFeatureLevel()) && IsRayTracingEnabled();
 #endif
 
 	Init(Initializer);
