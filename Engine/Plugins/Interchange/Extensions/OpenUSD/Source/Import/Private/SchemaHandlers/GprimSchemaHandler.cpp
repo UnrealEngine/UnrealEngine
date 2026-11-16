@@ -231,8 +231,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 		// This is a skinned mesh
 		if (bAllowSkinning && !bIsPrimitiveShape && bPrimHasBoundSkeleton)
 		{
+			const FString RootBoneUid = MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath);
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
-			MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
+			MeshNode->SetSkeletonDependencyUid(RootBoneUid);
+			AddSkinnedMeshBindPoseReferences(*UsdContext.GetNodeContainer(), RootBoneUid, MeshNode->GetUniqueID());
 
 			// When returning the payload data later, we'll need at the very least our SkeletonQuery,
 			// and possibly Nanite assembly info, so here we store the Info object into the Impl

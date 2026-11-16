@@ -33,6 +33,7 @@
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
 #include "USDMaterialXShaderGraph.h"
 
+#include "InterchangeBoneNode.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMaterialReferenceNode.h"
@@ -423,6 +424,24 @@ namespace UE::Interchange::USD
 	FString MakeRootBoneNodeUid(const FString& SkeletonPrimPath)
 	{
 		return MakeBoneNodeUid(BonePrefix + SkeletonPrimPath, RootBoneUidSuffix);
+	}
+
+	void AddSkinnedMeshBindPoseReferences(UInterchangeBaseNodeContainer& NodeContainer, const FString& RootBoneUid, const FString& MeshNodeUid)
+	{
+		// The bind pose reference is the global transform that the mesh was bound with. Our skinned meshes are already in the space of the
+		// bind transforms of their bones though, and our root bones have no parent, so for us that is always the identity
+		const TMap<FString, FMatrix> MeshBindPoseReferences{{MeshNodeUid, FMatrix::Identity}};
+
+		TArray<FString> BoneUids{RootBoneUid};
+		while (!BoneUids.IsEmpty())
+		{
+			const FString BoneUid = BoneUids.Pop();
+			if (UInterchangeBoneNode* BoneNode = GetExistingNode<UInterchangeBoneNode>(NodeContainer, BoneUid))
+			{
+				BoneNode->SetMeshUIDToGlobalBindPoseReferenceMap(MeshBindPoseReferences);
+				BoneUids.Append(NodeContainer.GetNodeChildrenUids(BoneUid));
+			}
+		}
 	}
 
 	FString GetMorphTargetMeshNodeUid(

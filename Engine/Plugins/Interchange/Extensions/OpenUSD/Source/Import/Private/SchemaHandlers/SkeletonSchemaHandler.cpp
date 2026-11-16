@@ -545,6 +545,52 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			}
 		}
 
+		// When the pipeline asks to use the time zero pose as the reference pose, the skeletal mesh factory rebinds the skinned meshes to the
+		// time zero transforms of the bones. Those are the bind transforms we gave the bones above, but if we can compute the pose of the
+		// skeleton at time code 0 we use that instead (the FBX translator also evaluates its joints at time 0 for this)
+		TArray<FTransform> TimeZeroLocalTransforms;
+		const double TimeZero = 0.0;
+		if (SkelQuery.ComputeJointLocalTransforms(TimeZeroLocalTransforms, TimeZero))
+		{
+			const FUsdStageInfo StageInfo{Prim.GetStage()};
+			for (FTransform& Transform : TimeZeroLocalTransforms)
+			{
+				Transform = UsdUtils::ConvertTransformToUESpace(StageInfo, Transform);
+			}
+		}
+
+		// The factory only does that with the bones that have a bind pose reference for the mesh though (see AddSkinnedMeshBindPoseReferences).
+		// Here we add those for the skinned meshes we translated before this skeleton, and the ones we translate after it add them when they
+		// get bound to it
+		TMap<FString, FMatrix> MeshBindPoseReferences;
+		{
+			FReadScopeLock ReadLock{UsdContext.NodeUidToCachedTraversalInfoLock};
+			for (const TPair<FString, FTraversalInfo>& NodeUidAndInfo : UsdContext.NodeUidToCachedTraversalInfo)
+			{
+				const TSharedPtr<FString>& BoundSkeletonPrimPath = NodeUidAndInfo.Value.BoundSkeletonPrimPath;
+				if (BoundSkeletonPrimPath && BoundSkeletonPrimPath->Equals(SkeletonPrimPath, ESearchCase::CaseSensitive))
+				{
+					MeshBindPoseReferences.Add(NodeUidAndInfo.Key, FMatrix::Identity);
+				}
+			}
+		}
+
+		for (const TPair<FString, TPair<FString, int32>>& UsdBoneAndUidAndIndex : UsdBoneToUidAndUsdBoneIndex)
+		{
+			UInterchangeBoneNode* BoneNode = GetExistingNode<UInterchangeBoneNode>(*NodeContainer, UsdBoneAndUidAndIndex.Value.Key);
+			if (!BoneNode)
+			{
+				continue;
+			}
+
+			const int32 UsdBoneIndex = UsdBoneAndUidAndIndex.Value.Value;
+			if (TimeZeroLocalTransforms.IsValidIndex(UsdBoneIndex))
+			{
+				BoneNode->SetTimeZeroLocalTransform(NodeContainer, TimeZeroLocalTransforms[UsdBoneIndex]);
+			}
+			BoneNode->SetMeshUIDToGlobalBindPoseReferenceMap(MeshBindPoseReferences);
+		}
+
 		// Prefer flagging the Skeleton prim itself as the BoundSkeletonPrimPath at this point in the hierarchy, even
 		// preferring it over any explicit skel:skeleton relationship.
 		// This does not seem technically correct, but is useful in case the Skeleton prim has a skel:animationSource

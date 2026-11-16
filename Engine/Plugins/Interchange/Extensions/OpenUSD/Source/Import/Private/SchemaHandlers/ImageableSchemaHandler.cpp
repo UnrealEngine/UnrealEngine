@@ -366,6 +366,7 @@ namespace UE::GeomImageableSchemaHandler::Private
 			}
 
 			MeshNode->SetSkeletonDependencyUid(TargetRootBoneUid);
+			AddSkinnedMeshBindPoseReferences(*UsdContext.GetNodeContainer(), TargetRootBoneUid, MeshNode->GetUniqueID());
 
 			// The skeletal mesh and morph target payloads resolve their skinning query and joint names from
 			// the traversal info we cached for the mesh node during translation, so that has to point at the

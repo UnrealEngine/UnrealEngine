@@ -93,6 +93,14 @@ namespace UE::Interchange::USD
 	 */
 	UE_API FString MakeRootBoneNodeUid(const FString& SkeletonPrimPath);
 
+	/**
+	 * When the pipeline asks to use the time zero pose as the reference pose, the skeletal mesh factory rebinds each skinned mesh to that
+	 * pose, but only with the bones that have a global bind pose reference for the mesh. This adds those to all the bones of the skeleton
+	 * with the root bone RootBoneUid, for the skinned mesh with MeshNodeUid. It does nothing if we haven't translated that skeleton yet,
+	 * as the skeleton schema handler adds them for the skinned meshes translated before it
+	 */
+	UE_API void AddSkinnedMeshBindPoseReferences(UInterchangeBaseNodeContainer& NodeContainer, const FString& RootBoneUid, const FString& MeshNodeUid);
+
 	/** Produces a node UID meant to be used by mesh nodes that represent USD blend shapes. Internally calls UsdContext.MakeAssetNodeUid(). */
 	UE_API FString GetMorphTargetMeshNodeUid(
 		const UInterchangeUsdContext& UsdContext,
