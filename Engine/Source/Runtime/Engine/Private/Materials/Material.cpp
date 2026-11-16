@@ -2478,7 +2478,7 @@ static FSubstrateMaterialInfo GetSubstrateMaterialInfo(UMaterialEditorOnlyData* 
 
 static void UpdatePropertyConnectedMask(const FSubstrateMaterialInfo& InSubstrateMaterialInfo, FMaterialCachedExpressionData* Out)
 {
-	if (Substrate::IsSubstrateEnabled() && InSubstrateMaterialInfo.IsValid() && Out)
+	if (Substrate::IsSubstrateEnabled() && (InSubstrateMaterialInfo.IsValid() || InSubstrateMaterialInfo.HasShadingModelFromExpression()) && Out)
 	{
 		// Mask of all input collected by Substrate BSDF nodes
 		static const uint64 ConnectionMask =
