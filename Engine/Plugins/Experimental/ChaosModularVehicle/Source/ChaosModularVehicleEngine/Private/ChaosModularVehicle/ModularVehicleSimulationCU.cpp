@@ -654,7 +654,11 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 						{
 							ChaosInterface::FPTRaycastHit RayResult = ChaosInterface::FPTRaycastHit();
 							TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_LineTrace);
-							const bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
+							bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
+							if (SuspensionRaycastRefineCallback.IsBound())
+							{
+								bHasHit = SuspensionRaycastRefineCallback.Execute(Interface, BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, bHasHit, RayResult);
+							}
 							const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && RayResult.Shape) ? RayResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
 							bHasActualHit = bHasHit && !bIgnoreShape;
 							if (bHasActualHit)

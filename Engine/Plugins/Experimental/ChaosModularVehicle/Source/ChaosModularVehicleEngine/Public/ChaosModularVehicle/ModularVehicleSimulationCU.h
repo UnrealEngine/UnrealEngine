@@ -9,6 +9,9 @@
 #include "ModularVehicleBuilder.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ParticleHandleFwd.h"
+#include "Chaos/PhysicsObject.h"
+#include "Chaos/PhysicsObjectInterface.h"
+#include "Containers/ArrayView.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
@@ -70,9 +73,19 @@ struct FCachedSuspensionRaycast
 	float SpringOffset = 0.f;
 };
 
+namespace ChaosInterface
+{
+	struct FPTRaycastHit;
+}
+
 class FModularVehicleSimulation;
 DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FModularVehiclePreInputRecordCallback, FModularVehicleSimulation*, FInputInterface&, IPhysicsProxyBase*);
+/**
+ * Refines one suspension raycast. Called on the physics thread right after the line trace against the candidate bodies
+ * and before the hit is used, with the hit so far; returns whether InOutHit holds a hit afterwards.
+ */
+DECLARE_DELEGATE_RetVal_SevenParams(bool, FModularVehicleSuspensionRaycastRefineCallback, Chaos::FReadPhysicsObjectInterface_Internal& /*Interface*/, TArrayView<const Chaos::FConstPhysicsObjectHandle> /*Candidates*/, const FVector& /*TraceStart*/, const FVector& /*TraceEnd*/, bool /*bTraceComplex*/, bool /*bHit*/, ChaosInterface::FPTRaycastHit& /*InOutHit*/);
 
 class FModularVehicleSimulation
 {
@@ -240,6 +253,9 @@ public:
 	 * controlled, non-resim steps, before this step's inputs are assigned and recorded.
 	 */
 	FModularVehiclePreInputRecordCallback PreInputRecordCallback;
+
+	/** Optional. Unbound, each suspension raycast uses the line trace result as is. */
+	FModularVehicleSuspensionRaycastRefineCallback SuspensionRaycastRefineCallback;
 };
 
 #undef UE_API
