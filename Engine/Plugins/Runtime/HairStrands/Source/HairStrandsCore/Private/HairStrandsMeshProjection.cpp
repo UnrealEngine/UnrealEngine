@@ -260,7 +260,7 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 	if (bUsesSkinnedGeometry)
 	{
 		CommonParameters.RDGMeshPositionBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float)), PF_R32_FLOAT);
-		CommonParameters.RDGMeshTangentBuffer = CommonParameters.UniqueTriangleIndices;
+		CommonParameters.RDGMeshTangentBuffer = CommonParameters.SkinnedGeometry.SkinnedGeometryTangents;
 	}
 
 	const bool bUseRDGPositionBuffer = CommonParameters.RDGMeshPositionBuffer != nullptr;
@@ -338,18 +338,18 @@ static bool AddHairStrandUpdateMeshTrianglesPass(
 
 	// On some platform the TangentSRV can be null as it is not created by default (requires CPU access flags).
 	// For the RDG path the TangentSRV can also be null on platforms that do not support manual vertex fetch or enable gpu skin cache.
-	// In such cases we bind any valid buffer as a dummy data (not sampled), and we use face normal.
+	// In such cases we bind any valid float buffer as a dummy data (not sampled), and we use face normal.
 	{
 		const bool bIsRHITangentMissing = CommonParameters.MeshTangentBuffer == nullptr;
 		const bool bIsRDGTangentMissing = CommonParameters.RDGMeshTangentBuffer == nullptr;
 		if (bIsRHITangentMissing)
 		{
-			CommonParameters.MeshTangentBuffer = CommonParameters.MeshIndexBuffer;
+			CommonParameters.MeshTangentBuffer = GNullColorVertexBuffer.VertexBufferSRV;
 		}
 
 		if (bIsRDGTangentMissing)
 		{
-			CommonParameters.RDGMeshTangentBuffer = CommonParameters.UniqueTriangleIndices;
+			CommonParameters.RDGMeshTangentBuffer = CommonParameters.SkinnedGeometry.SkinnedGeometryTangents;
 		}
 
 		const bool bIsTangentMissing = bUseRDGPositionBuffer ? bIsRDGTangentMissing : bIsRHITangentMissing;
