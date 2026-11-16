@@ -276,7 +276,7 @@ private:
 
 	FSkinWeightProfileStack PendingProfileStack;
 	
-	mutable bool bEmittedOverrideWarning = false;
+	bool bEmittedOverrideWarning = false;
 	
 	mutable FCriticalSection OverrideDataLock;
 };

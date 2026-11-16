@@ -264,6 +264,28 @@ void FSkeletalMeshLODRenderData::InitMorphResources()
 	}
 }
 
+/** One past the highest simulated vertex the sections' cloth mapping reads; influences flagged 0xFFFF read none. */
+uint32 FSkeletalMeshLODRenderData::GetNumMappedClothVertices() const
+{
+	uint32 NumVertices = 0;
+	for (const FSkelMeshRenderSection& Section : RenderSections)
+	{
+		for (const TArray<FMeshToMeshVertData>& Mapping : Section.ClothMappingDataLODs)
+		{
+			for (const FMeshToMeshVertData& Influence : Mapping)
+			{
+				const uint16* Indices = Influence.SourceMeshVertIndices;
+				if (Indices[3] < 0xFFFF)
+				{
+					NumVertices = FMath::Max(NumVertices, uint32(FMath::Max3(Indices[0], Indices[1], Indices[2])) + 1);
+				}
+			}
+		}
+	}
+
+	return NumVertices;
+}
+
 void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LODIndex, USkinnedAsset* Owner)
 {
 	const FName OwnerName(USkinnedAsset::GetLODPathName(Owner, LODIndex));
@@ -1502,6 +1524,12 @@ uint32 FSkeletalMeshLODRenderData::FindSectionIndex(const FSkelMeshRenderSection
 FSkinWeightVertexBuffer* FSkeletalMeshLODRenderData::GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack)
 {
 	const FSkinWeightProfileStack ProfileStack = InProfileStack.Normalized();
+	if (SkinWeightProfilesData.bStaticOverridden && ProfileStack != SkinWeightProfilesData.DefaultProfileStack && !SkinWeightProfilesData.bEmittedOverrideWarning)
+	{
+		UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile.");
+		SkinWeightProfilesData.bEmittedOverrideWarning = true;
+	}
+
 	if (!SkinWeightProfilesData.HasProfileStack(ProfileStack) && !ProfileStack.IsEmpty())
 	{
 		const bool bAllowCPU = FSkinWeightProfilesData::AllowCPU();

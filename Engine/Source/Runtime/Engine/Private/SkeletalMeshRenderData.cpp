@@ -982,83 +982,84 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 #if RHI_RAYTRACING
 	FSkeletalMeshLODRenderData& LODData = LODRenderData[LODIndex];
 
-	if (LODData.NumReferencingStaticSkeletalMeshObjects == 0)
+	FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
+	FRawStaticIndexBuffer16or32Interface* IndexBufferPtr = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+	const uint32 IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
+
+	uint32 TrianglesCount = 0;
+	for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); SectionIndex++)
 	{
-		FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
-		FRawStaticIndexBuffer16or32Interface* IndexBufferPtr = LODData.MultiSizeIndexContainer.GetIndexBuffer();
-		const uint32 IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
-
-		uint32 TrianglesCount = 0;
-		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); SectionIndex++)
-		{
-			const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
-			TrianglesCount += Section.NumTriangles;
-		}
-
-		TArray<FSkelMeshRenderSection>* RenderSections = &LODData.RenderSections;
-		ENQUEUE_RENDER_COMMAND(InitSkeletalRenderStaticRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
-			[PositionVertexBufferPtr, IndexBufferPtr, IndexBufferStride, TrianglesCount, RenderSections,
-			LODIndex = LODIndex,
-			SkelMeshRenderData = this,
-			&RayTracingGeometry = LODData.StaticRayTracingGeometry,
-			&SourceRayTracingGeometry = LODData.SourceRayTracingGeometry,
-			&bReferencedByStaticSkeletalMeshObjects_RenderThread = LODData.bReferencedByStaticSkeletalMeshObjects_RenderThread](FRHICommandList& RHICmdList)
-			{
-				FRayTracingGeometryInitializer Initializer;
-				Initializer.IndexBuffer = IndexBufferPtr->IndexBufferRHI;
-				Initializer.IndexBufferStride = IndexBufferStride;
-				Initializer.TotalPrimitiveCount = TrianglesCount;
-				Initializer.GeometryType = RTGT_Triangles;
-				Initializer.bFastBuild = false;
-
-				TArray<FRayTracingGeometrySegment> GeometrySections;
-				GeometrySections.Reserve(RenderSections->Num());
-
-				for (const FSkelMeshRenderSection& Section : *RenderSections)
-				{
-					FRayTracingGeometrySegment Segment;
-					Segment.VertexBuffer = PositionVertexBufferPtr->VertexBufferRHI;
-					Segment.VertexBufferElementType = VET_Float3;
-					Segment.VertexBufferOffset = 0;
-					Segment.VertexBufferStride = PositionVertexBufferPtr->GetStride();
-					Segment.MaxVertices = PositionVertexBufferPtr->GetNumVertices();
-					Segment.FirstPrimitive = Section.BaseIndex / 3;
-					Segment.NumPrimitives = Section.NumTriangles;
-					Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
-					GeometrySections.Add(Segment);
-				}
-				Initializer.Segments = GeometrySections;
-
-				const bool bIsStreamableLOD = LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs;
-				const bool bIsResidentLOD = LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx; // According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
-
-				const FRayTracingGeometry::EStreamingState StreamingState = !bIsResidentLOD ? FRayTracingGeometry::EStreamingState::StreamedOut
-					: bIsStreamableLOD ? FRayTracingGeometry::EStreamingState::StreamedIn
-					: FRayTracingGeometry::EStreamingState::NotStreamable;
-
-				Initializer.SourceGeometry = SourceRayTracingGeometry.GetRHI();
-
-				RayTracingGeometry.GroupHandle = SkelMeshRenderData->RayTracingGeometryGroupHandle;
-				RayTracingGeometry.LODIndex = LODIndex;
-
-				static const FName StaticRayTracingGeometryName("FSkeletalMeshLODRenderData.StaticRayTracingGeometry");
-				static int32 DebugNumber = 0;
-				Initializer.DebugName = FDebugName(StaticRayTracingGeometryName, DebugNumber++);
-				Initializer.OwnerName = SkelMeshRenderData->OwnerName;
-
-				RayTracingGeometry.SetInitializer(Initializer, StreamingState);
-
-				RayTracingGeometry.SetResourceName(StaticRayTracingGeometryName);
-				RayTracingGeometry.SetOwnerName(SkelMeshRenderData->OwnerName);
-
-				RayTracingGeometry.InitResource(RHICmdList);
-
-				bReferencedByStaticSkeletalMeshObjects_RenderThread = true;
-			}
-		);
+		const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
+		TrianglesCount += Section.NumTriangles;
 	}
 
-	LODData.NumReferencingStaticSkeletalMeshObjects++;
+	TArray<FSkelMeshRenderSection>* RenderSections = &LODData.RenderSections;
+	ENQUEUE_RENDER_COMMAND(InitSkeletalRenderStaticRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
+		[PositionVertexBufferPtr, IndexBufferPtr, IndexBufferStride, TrianglesCount, RenderSections,
+		LODIndex = LODIndex,
+		SkelMeshRenderData = this,
+		&RayTracingGeometry = LODData.StaticRayTracingGeometry,
+		&SourceRayTracingGeometry = LODData.SourceRayTracingGeometry,
+		&NumReferencingStaticSkeletalMeshObjects_RenderThread = LODData.NumReferencingStaticSkeletalMeshObjects_RenderThread](FRHICommandList& RHICmdList)
+		{
+			// Parallel end of frame updates record into separate command lists, so a 1->0 release may run before this.
+			if (NumReferencingStaticSkeletalMeshObjects_RenderThread != 0)
+			{
+				++NumReferencingStaticSkeletalMeshObjects_RenderThread;
+				return;
+			}
+
+			FRayTracingGeometryInitializer Initializer;
+			Initializer.IndexBuffer = IndexBufferPtr->IndexBufferRHI;
+			Initializer.IndexBufferStride = IndexBufferStride;
+			Initializer.TotalPrimitiveCount = TrianglesCount;
+			Initializer.GeometryType = RTGT_Triangles;
+			Initializer.bFastBuild = false;
+
+			TArray<FRayTracingGeometrySegment> GeometrySections;
+			GeometrySections.Reserve(RenderSections->Num());
+
+			for (const FSkelMeshRenderSection& Section : *RenderSections)
+			{
+				FRayTracingGeometrySegment Segment;
+				Segment.VertexBuffer = PositionVertexBufferPtr->VertexBufferRHI;
+				Segment.VertexBufferElementType = VET_Float3;
+				Segment.VertexBufferOffset = 0;
+				Segment.VertexBufferStride = PositionVertexBufferPtr->GetStride();
+				Segment.MaxVertices = PositionVertexBufferPtr->GetNumVertices();
+				Segment.FirstPrimitive = Section.BaseIndex / 3;
+				Segment.NumPrimitives = Section.NumTriangles;
+				Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
+				GeometrySections.Add(Segment);
+			}
+			Initializer.Segments = GeometrySections;
+
+			const bool bIsStreamableLOD = LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs;
+			const bool bIsResidentLOD = LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx; // According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
+
+			const FRayTracingGeometry::EStreamingState StreamingState = !bIsResidentLOD ? FRayTracingGeometry::EStreamingState::StreamedOut
+				: bIsStreamableLOD ? FRayTracingGeometry::EStreamingState::StreamedIn
+				: FRayTracingGeometry::EStreamingState::NotStreamable;
+
+			Initializer.SourceGeometry = SourceRayTracingGeometry.GetRHI();
+
+			RayTracingGeometry.GroupHandle = SkelMeshRenderData->RayTracingGeometryGroupHandle;
+			RayTracingGeometry.LODIndex = LODIndex;
+
+			static const FName StaticRayTracingGeometryName("FSkeletalMeshLODRenderData.StaticRayTracingGeometry");
+			static int32 DebugNumber = 0;
+			Initializer.DebugName = FDebugName(StaticRayTracingGeometryName, DebugNumber++);
+			Initializer.OwnerName = SkelMeshRenderData->OwnerName;
+
+			RayTracingGeometry.SetInitializer(Initializer, StreamingState);
+
+			RayTracingGeometry.SetResourceName(StaticRayTracingGeometryName);
+			RayTracingGeometry.SetOwnerName(SkelMeshRenderData->OwnerName);
+
+			RayTracingGeometry.InitResource(RHICmdList);
+			++NumReferencingStaticSkeletalMeshObjects_RenderThread;
+		}
+	);
 #endif // RHI_RAYTRACING
 }
 
@@ -1067,21 +1068,16 @@ void FSkeletalMeshRenderData::ReleaseStaticRayTracingGeometry(int32 LODIndex)
 #if RHI_RAYTRACING
 	FSkeletalMeshLODRenderData& LODData = LODRenderData[LODIndex];
 
-	if (LODData.NumReferencingStaticSkeletalMeshObjects > 0)
-	{
-		LODData.NumReferencingStaticSkeletalMeshObjects--;
-
-		if (LODData.NumReferencingStaticSkeletalMeshObjects == 0)
+	ENQUEUE_RENDER_COMMAND(ReleaseSkeletalRenderStaticRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
+		[&RayTracingGeometry = LODData.StaticRayTracingGeometry,
+		&NumReferencingStaticSkeletalMeshObjects_RenderThread = LODData.NumReferencingStaticSkeletalMeshObjects_RenderThread]
 		{
-			ENQUEUE_RENDER_COMMAND(ResetStaticRayTracingGeometryFlag)(UE::RenderCommandPipe::SkeletalMesh,
-				[&bReferencedByStaticSkeletalMeshObjects_RenderThread = LODData.bReferencedByStaticSkeletalMeshObjects_RenderThread]
-				{
-					bReferencedByStaticSkeletalMeshObjects_RenderThread = false;
-				});
-
-			BeginReleaseResource(&LODData.StaticRayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
-		}
-	}
+			--NumReferencingStaticSkeletalMeshObjects_RenderThread;
+			if (NumReferencingStaticSkeletalMeshObjects_RenderThread == 0)
+			{
+				RayTracingGeometry.ReleaseResource();
+			}
+		});
 #endif // RHI_RAYTRACING
 }
 

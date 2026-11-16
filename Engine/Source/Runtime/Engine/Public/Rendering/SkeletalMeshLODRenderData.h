@@ -128,6 +128,15 @@ struct FSkelMeshRenderSection
 		return ClothMappingDataLODs.Num() && ClothMappingDataLODs[ClothLODBias].Num();
 	}
 
+	/** The cloth mapping holds the same number of influences for each of the section's vertices. */
+	inline uint32 GetNumClothInfluencesPerVertex() const
+	{
+		constexpr int32 ClothLODBias = 0;
+		const uint32 NumClothWeights = ClothMappingDataLODs.Num() ? uint32(ClothMappingDataLODs[ClothLODBias].Num()) : 0;
+		check(NumClothWeights % NumVertices == 0);
+		return NumClothWeights / NumVertices;
+	}
+
 	inline int32 GetVertexBufferIndex() const
 	{
 		return BaseVertexIndex;
@@ -206,10 +215,8 @@ public:
 	uint32 bIsLODOptional : 1;
 
 #if RHI_RAYTRACING
-	/** Game thread reference counter of static skeletal mesh objects referencing this render data */
-	int32 NumReferencingStaticSkeletalMeshObjects = 0;
-	/** Same as NumReferencingStaticSkeletalMeshObjects, but on render thread to determine lifetime of resources in mesh streaming */
-	bool bReferencedByStaticSkeletalMeshObjects_RenderThread = false;
+	/** The references whose init or release command has run, one per reference; owns StaticRayTracingGeometry's lifetime, and mesh streaming reads it on the render thread */
+	int32 NumReferencingStaticSkeletalMeshObjects_RenderThread = 0;
 	/** Static ray tracing geometry, only initialized when bRenderStatic = true on any skeletal mesh scene proxy*/
 	FRayTracingGeometry StaticRayTracingGeometry;
 #endif
@@ -368,6 +375,9 @@ public:
 	* @return true if any chunks have cloth data.
 	*/
 	ENGINE_API bool HasClothData() const;
+
+	/** One past the highest simulated cloth vertex the sections' cloth mapping reads (0 without cloth), for streamed LODs too. */
+	ENGINE_API uint32 GetNumMappedClothVertices() const;
 
 	/** Utility for finding the section that a particular vertex is in. */
 	ENGINE_API void GetSectionFromVertexIndex(int32 InVertIndex, int32& OutSectionIndex, int32& OutVertIndex) const;

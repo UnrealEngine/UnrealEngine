@@ -1308,7 +1308,7 @@ TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometr
 			// Skip LODs that have their render data stripped
 			if (LODRenderData.GetNumVertices() > 0)
 			{
-				ensure(LODRenderData.NumReferencingStaticSkeletalMeshObjects > 0);
+				ensure(LODRenderData.NumReferencingStaticSkeletalMeshObjects_RenderThread > 0);
 				RayTracingGeometries[LODIndex] = &LODRenderData.StaticRayTracingGeometry;
 			}
 		}
