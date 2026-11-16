@@ -442,6 +442,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		public override void BindSuperAndBases()
+		{
+			foreach (UhtType child in Children)
+			{
+				child.BindSuperAndBases();
+			}
+		}
+
+		/// <inheritdoc/>
 		public override void Resolve(UhtResolvePhase resolvePhase)
 		{
 			// Remember the number of anonymous types.  ResolveChildren below might add new ones

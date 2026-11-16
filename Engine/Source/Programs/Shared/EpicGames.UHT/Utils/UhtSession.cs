@@ -2438,7 +2438,7 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind verse super and bases");
 			Logger.LogTrace("Step - Bind verse super and bases");
-			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bind), true);
+			ForEach(VerseFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
 		}
 
 		private void StepResolveVerseBases()
@@ -2470,7 +2470,7 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
 			Logger.LogTrace("Step - Bind super and bases");
-			ForEach(HeaderFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bind), true);
+			ForEach(HeaderFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
 		}
 
 		private void StepResolveBases()

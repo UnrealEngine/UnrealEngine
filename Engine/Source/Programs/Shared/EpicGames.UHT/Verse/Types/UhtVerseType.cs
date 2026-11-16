@@ -700,6 +700,18 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	#region Resolution support
 
 	/// <inheritdoc/>
+	public override void BindSuperAndBases()
+	{
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				child.BindSuperAndBases();
+			}
+		}
+	}
+
+	/// <inheritdoc/>
 	protected override void ResolveChildren(UhtResolvePhase phase)
 	{
 		if (_children != null)

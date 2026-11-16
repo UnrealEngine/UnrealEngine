@@ -16,12 +16,6 @@ public enum UhtResolvePhase : int
 	None,
 
 	/// <summary>
-	/// Bind all the super and base structures and classes.  This must be done prior to the other phases so that
-	/// UhtSession can verify no loops exist in the super and bases graph.
-	/// </summary>
-	Bind,
-
-	/// <summary>
 	/// Resolve any super references
 	/// </summary>
 	Bases,
@@ -57,6 +51,13 @@ public abstract class UhtResolvable
 	/// completion is published.
 	/// </summary>
 	private int _resolvingThreadId;
+
+	/// <summary>
+	/// Resolve all the super and base structures and classes.  This is must be done prior 
+	/// to the other resolution calls so that UhtSession can verify no loops exist in the super
+	/// and bases graph.
+	/// </summary>
+	public abstract void BindSuperAndBases();
 
 	/// <summary>
 	/// Resolve the type.  To customize behavior, override ResolveSuper, ResolveSelf, or ResolveChildren.

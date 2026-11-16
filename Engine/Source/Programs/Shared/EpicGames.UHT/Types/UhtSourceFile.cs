@@ -81,6 +81,11 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Bind all the super and base class types
+		/// </summary>
+		public abstract void BindSuperAndBases();
+
+		/// <summary>
 		/// Resolve all types owned by the header
 		/// </summary>
 		/// <param name="resolvePhase">Phase of the resolution process</param>

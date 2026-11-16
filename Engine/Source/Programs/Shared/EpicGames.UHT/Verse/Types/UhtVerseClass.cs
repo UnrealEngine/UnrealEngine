@@ -187,23 +187,10 @@ public sealed class UhtVerseClass : UhtVerseType
 
 	#region Type resolution
 	/// <inheritdoc/>
-	protected override void ResolveSelf(UhtResolvePhase phase)
+	public override void BindSuperAndBases()
 	{
-		base.ResolveSelf(phase);
+		base.BindSuperAndBases();
 
-		switch (phase)
-		{
-			case UhtResolvePhase.Bind:
-				BindBases();
-				break;
-		}
-	}
-
-	/// <summary>
-	/// Bind the classes and interfaces named in the class header
-	/// </summary>
-	private void BindBases()
-	{
 		if (Module.ApplyVerseTypes || Module.ValidateVerseTypes)
 		{
 			// The bases are named in the class header, so they are resolved in the scope containing the class
