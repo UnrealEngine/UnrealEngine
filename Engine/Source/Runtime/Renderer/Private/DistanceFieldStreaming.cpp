@@ -1204,17 +1204,8 @@ void FDistanceFieldSceneExtension::GenerateStreamingRequests(FRDGBuilder& GraphB
 
 		FRHIGPUBufferReadback* ReadbackBuffer = StreamingRequestReadbackBuffers[ReadbackBuffersWriteIndex];
 
-		FReadbackBufferParameters* ReadbackParameters = GraphBuilder.AllocParameters<FReadbackBufferParameters>();
-		ReadbackParameters->Buffer = StreamingRequestsBuffer;
-
-		// The readback and the streaming passes producing its input only pay off on async compute when they overlap the previous frame.
-		const ERDGPassFlags ReadbackAsyncFlags = GraphBuilder.IsEarlyAsyncComputeEnabled() ? ERDGPassFlags::AsyncComputeWithProducers : ERDGPassFlags::None;
-
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("DistanceFieldAssetReadback"),
-			ReadbackParameters,
-			ERDGPassFlags::Readback | ReadbackAsyncFlags,
-			[ReadbackBuffer, StreamingRequestsBuffer](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("DistanceFieldAssetReadback"), StreamingRequestsBuffer,
+			[ReadbackBuffer, StreamingRequestsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			ReadbackBuffer->EnqueueCopy(RHICmdList, StreamingRequestsBuffer->GetRHI(), 0u);
 		});
@@ -1521,11 +1512,6 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			});
 		}
 
-		// The atlas uploads and the passes producing their inputs only pay off on async compute when they overlap the previous frame.
-		const ERDGPassFlags UploadPassFlags = GraphBuilder.IsEarlyAsyncComputeEnabled()
-			? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers
-			: ERDGPassFlags::Compute;
-
 		if (NumBrickUploads > 0 || NumIndirectionTableAdds > 0)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_WaitOnDistanceFieldStreamingUpdate);
@@ -1535,7 +1521,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 			{
 				if (GDistanceFieldOffsetDataStructure == 0 || GDistanceFieldOffsetDataStructure == 1)
 				{
-					IndirectionTableUploadBuffer.End(GraphBuilder, UpdateParameters.IndirectionTableUploader, UploadPassFlags);
+					IndirectionTableUploadBuffer.End(GraphBuilder, UpdateParameters.IndirectionTableUploader);
 				}
 				else
 				{
@@ -1551,7 +1537,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("ScatterUploadDistanceFieldIndirectionAtlas"),
-						UploadPassFlags,
+						ERDGPassFlags::Compute,
 						ComputeShader,
 						PassParameters,
 						FComputeShaderUtils::GetGroupCount(NumIndirectionTableAdds, FScatterUploadDistanceFieldIndirectionAtlasCS::GetGroupSize()));
@@ -1584,7 +1570,7 @@ void FDistanceFieldSceneExtension::UpdateDistanceFieldAtlas(
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ScatterUploadDistanceFieldAtlas"),
-					UploadPassFlags,
+					ERDGPassFlags::Compute,
 					ComputeShader,
 					PassParameters,
 					FComputeShaderUtils::GetGroupCount(FIntVector(DistanceField::BrickSize, DistanceField::BrickSize, NumBrickUploadsThisPass * DistanceField::BrickSize), FScatterUploadDistanceFieldAtlasCS::GetGroupSize()));

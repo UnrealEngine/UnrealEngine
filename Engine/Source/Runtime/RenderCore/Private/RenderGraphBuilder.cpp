@@ -3738,6 +3738,7 @@ void FRDGBuilder::AddEarlyAsyncComputeDependencies()
 	}
 
 	Early.Handoff.Pass = HandoffPass->Handle;
+	Early.Handoff.LastAsyncAccess = LastAsyncAccess;
 	AddPassDependencyInternal(HandoffPass, Early.Handoff.Fence);
 }
 
@@ -6051,6 +6052,21 @@ void FRDGBuilder::AddTransition(
 
 	const ERHIPipeline PipelinesBefore = StateBefore.GetPipelines();
 	const ERHIPipeline PipelinesAfter = StateAfter.GetPipelines();
+
+	// Handoff transitions from one pipe all begin at the same pass, so each pipe signals one sync point instead of one per last access.
+	const FEarlyAsyncCompute::FHandoff& Handoff = EarlyAsyncCompute.Handoff;
+	const bool bHandoffTransition = Handoff.Fence && StateAfter.FirstPass[AsyncCompute] == Handoff.Fence->Handle;
+
+	if (bHandoffTransition && PipelinesBefore == Graphics)
+	{
+		check(StateBefore.LastPass[Graphics] < Handoff.Pass);
+		StateBefore.LastPass[Graphics] = Handoff.Pass;
+	}
+
+	if (bHandoffTransition && PipelinesBefore == AsyncCompute && Handoff.LastAsyncAccess.IsValid() && StateBefore.LastPass[AsyncCompute] < Handoff.LastAsyncAccess)
+	{
+		StateBefore.LastPass[AsyncCompute] = Handoff.LastAsyncAccess;
+	}
 
 	check(PipelinesBefore != ERHIPipeline::None && PipelinesAfter != ERHIPipeline::None);
 	checkf(StateBefore.GetLastPass() <= StateAfter.GetFirstPass(), TEXT("Submitted a state for '%s' that begins before our previous state has ended."), Resource->Name);

@@ -970,13 +970,25 @@ namespace UE::RHI::GPUProfiler
 				FTimestampStream const& Stream;
 				int32 TimestampIndex = 0;
 				uint64 BusyCycles = 0;
+				uint64 StartTimestamp = 0;
 
 				FState(FTimestampStream const& Stream)
 					: Stream(Stream)
 				{}
 
-				uint64 GetCurrentTimestamp (uint64 Anchor) const { return Stream.Values[TimestampIndex] - Anchor; }
-				uint64 GetPreviousTimestamp(uint64 Anchor) const { return Stream.Values[TimestampIndex - 1] - Anchor; }
+				uint64 GetCurrentTimestamp (uint64 Anchor) const { return FMath::Max(Stream.Values[TimestampIndex    ], StartTimestamp) - Anchor; }
+				uint64 GetPreviousTimestamp(uint64 Anchor) const { return FMath::Max(Stream.Values[TimestampIndex - 1], StartTimestamp) - Anchor; }
+
+				/** Skips the work that ended by Timestamp, and counts the work running at Timestamp from there. */
+				void SkipUntil(uint64 Timestamp)
+				{
+					while (TimestampIndex + 1 < Stream.Values.Num() && Stream.Values[TimestampIndex + 1] <= Timestamp)
+					{
+						TimestampIndex += 2;
+					}
+
+					StartTimestamp = Timestamp;
+				}
 
 				bool HasMoreTimestamps() const { return TimestampIndex < Stream.Values.Num(); }
 				bool IsStartingWork   () const { return (TimestampIndex & 0x01) == 0x00; }
@@ -1008,6 +1020,9 @@ namespace UE::RHI::GPUProfiler
 					Values.Add(Value);
 				}
 			}
+
+			bool HasTimestamps() const { return !Values.IsEmpty(); }
+			uint64 GetFirstTimestamp() const { return Values[0]; }
 
 			static uint64 ComputeUnion(TArrayView<FTimestampStream::FState> Streams)
 			{
@@ -2492,11 +2507,31 @@ namespace UE::RHI::GPUProfiler
 			}
 			else
 			{
+				// Early async compute work of this frame can run while the GPU is still busy with the previous frame's graphics work, which already
+				// counted that time. Work on other queues counts from the GPU's first graphics work of the frame.
+				uint64 FirstGraphicsTimestamps[MAX_NUM_GPUS];
+				for (uint64& FirstGraphicsTimestamp : FirstGraphicsTimestamps)
+				{
+					FirstGraphicsTimestamp = MAX_uint64;
+				}
+
+				for (auto const& [Queue, QueueFrameState] : FrameState)
+				{
+					if (Queue.Type == FQueue::EType::Graphics && QueueFrameState.Timestamps.HasTimestamps())
+					{
+						FirstGraphicsTimestamps[Queue.GPU] = FMath::Min(FirstGraphicsTimestamps[Queue.GPU], QueueFrameState.Timestamps.GetFirstTimestamp());
+					}
+				}
+
 				// Compute the whole-frame total GPU time.
 				TArray<FTimestampStream::FState, TInlineAllocator<GetRHIPipelineCount() * MAX_NUM_GPUS>> StreamPointers;
 				for (auto const& [Queue, QueueFrameState] : FrameState)
 				{
-					StreamPointers.Emplace(QueueFrameState.Timestamps);
+					FTimestampStream::FState& Stream = StreamPointers.Emplace_GetRef(QueueFrameState.Timestamps);
+					if (Queue.Type != FQueue::EType::Graphics && FirstGraphicsTimestamps[Queue.GPU] != MAX_uint64)
+					{
+						Stream.SkipUntil(FirstGraphicsTimestamps[Queue.GPU]);
+					}
 				}
 				uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
 
