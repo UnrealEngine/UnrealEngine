@@ -29,8 +29,8 @@ namespace Chaos::SpatialPartition
 	{
 		const int32 Index = (int32)InOutHandle.GetValue();
 		check(0 <= Index && Index < Entries.Num());
+		InOutHandle.SetValue(INDEX_NONE);
 
-		FEntry& Entry = Entries[Index];
 		DeallocateEntry(Index);
 	}
 
