@@ -10,6 +10,7 @@
 #include "Templates/Casts.h"
 #include "Templates/IsTObjectPtr.h"
 #include "UObject/Class.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 #include <type_traits>
@@ -26,6 +27,7 @@ namespace UE::Subsonic
 
 namespace UE::Subsonic::Core
 {
+	struct FExecutorContext;
 	struct FSubsonicEventActionBase;
 } // namespace UE::Subsonic::Core
 
@@ -44,12 +46,15 @@ namespace UE::Subsonic::Core
 	 * joins the segments with '.' and nothing else, so a "[N]" index arrives already baked into the
 	 * segment the caller passes. ResolvePropertyByPath is the only supported way to resolve a path.
 	 *
-	 * Type gates. Three checks of increasing strictness that deliberately disagree, and most
-	 * parameter bugs trace to the gaps between the three. ArePropertiesBindingCompatible decides
-	 * what may bind; CopyCompatibleValue performs the conversions that check admits;
-	 * IsPropertyCompatibleWithType decides what may be read back through a raw pointer. Each
-	 * declaration states its own rules. The one rule spanning all three: int32 <-> int64 is
-	 * admitted nowhere, so a parameter and a property differing only in integer width never bind.
+	 * Type gate. ArePropertiesBindingCompatible decides which parameter may drive a property;
+	 * CopyCompatibleValue performs the conversions it admits; CopyBoundParameter is the runtime
+	 * read, which takes the first parameter of a binding's name the gate lets drive the property
+	 * and converts it, for a top-level property and one nested in a UStruct alike. So the binding
+	 * menu, seeding, stale detection and the runtime agree on every pair. IsPropertyCompatibleWithType
+	 * only decides which DataType reads a property's own memory through a pointer. Each declaration
+	 * states its own rules. int32 <-> int64 is admitted nowhere, so a parameter and a property
+	 * differing only in integer width never bind, and a fixed-size array property (T Field[N]) takes
+	 * no binding, since a parameter holds one value.
 	 *
 	 * Source. FindBindingSource decides which parameter of a binding's name the binding reads, as a
 	 * cooked build reads them: the event's own, the collection's or an ancestor's. Seeding bound
@@ -63,7 +68,8 @@ namespace UE::Subsonic::Core
 	 */
 	namespace BindingUtils
 	{
-		// Returns true when a value typed as FromBag can be assigned into ToAction. Accepts:
+		// Returns true when a value typed as FromBag can be assigned into ToAction. Refuses a fixed-size array
+		// (ArrayDim above 1) on either side, since a parameter holds one value. Accepts:
 		//   * exact-type match (FProperty::SameType),
 		//   * FObjectPropertyBase widening (BagObj->PropertyClass IsChildOf ActionObj->PropertyClass) between
 		//     properties of the same kind, or from a hard object reference into a soft one, which stores the
@@ -85,27 +91,52 @@ namespace UE::Subsonic::Core
 		//     through the destination, which keeps its path,
 		//   * FFloatProperty <-> FDoubleProperty -> read via the source's typed getter, cast, write
 		//     via the destination's typed setter.
-		// Returns false if the property pair isn't supported. Centralises the conversion semantics so
+		// Returns false if the property pair isn't supported, a fixed-size array on either side among them, since
+		// CopyCompleteValue copies ArrayDim elements. Centralises the conversion semantics so
 		// the runtime overlay and the editor's bind-time seed apply identical rules.
 		UE_INTERNAL UE_API bool CopyCompatibleValue(const FProperty* FromProp, const void* FromAddr, const FProperty* ToProp, void* ToAddr);
 
-		// Compile-time type compatibility check used by FSubsonicEventActionBase::GetParameter to verify
-		// a runtime FProperty matches a requested template DataType. Mirrors the SetValue dispatch in
-		// FSubsonicParameterStore plus the object-subclass fallback from ArePropertiesBindingCompatible:
+		// Copies into ToAddr, typed as ToProp, the value of the parameter named ParamName in the first of Context's stores,
+		// most specific first, that holds one ArePropertiesBindingCompatible lets drive ToProp, converted as
+		// CopyCompatibleValue converts it. The runtime read of a binding, on a top-level property and on one nested in a
+		// UStruct alike (see FSubsonicEventActionBase::ResolveParameter). Returns false, leaving ToAddr as it was, when no
+		// store holds one.
+		UE_INTERNAL UE_API bool CopyBoundParameter(const FExecutorContext& Context, FName ParamName, const FProperty& ToProp, void* ToAddr);
+
+		// Whether DataType is a TSoftObjectPtr, which IsPropertyCompatibleWithType matches to a soft object property.
+		template <typename DataType>
+		struct TIsSoftObjectPtr
+		{
+			static constexpr bool Value = false;
+		};
+
+		template <typename ObjectType>
+		struct TIsSoftObjectPtr<TSoftObjectPtr<ObjectType>>
+		{
+			static constexpr bool Value = true;
+		};
+
+		// Compile-time type compatibility check used by FSubsonicEventActionBase::GetParameter and
+		// ResolveParameter to verify a runtime FProperty matches a requested template DataType. Mirrors
+		// the SetValue dispatch in FSubsonicParameterStore plus the object-subclass fallback from
+		// ArePropertiesBindingCompatible:
 		//   * fundamental types (bool/uint8/int32/int64/float/double/FName/FString) match exactly,
 		//     and bool additionally requires a native bool rather than a bitfield,
 		//   * TObjectPtr<T> / T* match an FObjectProperty whose PropertyClass IsChildOf T,
+		//   * TSoftObjectPtr<T> matches an FSoftObjectProperty, not a soft class one, whose PropertyClass
+		//     IsChildOf T,
 		//   * USTRUCT T matches an FStructProperty whose Struct == T::StaticStruct(),
+		//   * a fixed-size array property (ArrayDim above 1) matches no DataType, since its memory holds
+		//     several values,
 		//   * unsupported DataTypes fail at compile time via static_assert.
 		// This check is the gate for GetParameter's direct pointer return -- by contract a `const T*`
-		// must point into actual T-typed memory. Cross-width matches (e.g. FFloatProperty against
-		// DataType=double) are intentionally rejected. CopyCompatibleValue is the only converting
-		// path, and FSubsonicEventActionBase::ResolveParameter reaches it only for bindings nested
-		// inside a USTRUCT DataType.
+		// must point into actual T-typed memory, so cross-width matches (e.g. FFloatProperty against
+		// DataType=double) are rejected here. ResolveParameter applies it to the property's own memory
+		// only, and reads a bound parameter through CopyBoundParameter, which converts.
 		template <typename DataType>
 		bool IsPropertyCompatibleWithType(const FProperty* Property)
 		{
-			if (!Property)
+			if (!Property || Property->ArrayDim != 1)
 			{
 				return false;
 			}
@@ -162,6 +193,15 @@ namespace UE::Subsonic::Core
 					&& ObjectProp->PropertyClass != nullptr
 					&& ObjectProp->PropertyClass->IsChildOf(ElementType::StaticClass());
 			}
+			else if constexpr (TIsSoftObjectPtr<DataType>::Value)
+			{
+				using ElementType = typename DataType::ElementType;
+				const FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(Property);
+				return SoftObjectProp != nullptr
+					&& !SoftObjectProp->IsA<FSoftClassProperty>()
+					&& SoftObjectProp->PropertyClass != nullptr
+					&& SoftObjectProp->PropertyClass->IsChildOf(ElementType::StaticClass());
+			}
 			else if constexpr (requires { DataType::StaticStruct(); })
 			{
 				const FStructProperty* StructProp = CastField<FStructProperty>(Property);
@@ -171,7 +211,7 @@ namespace UE::Subsonic::Core
 			{
 				static_assert(sizeof(DataType) == 0,
 					"IsPropertyCompatibleWithType: unsupported DataType. Supported: bool, uint8, int32, int64, "
-					"float, double, FName, FString, TObjectPtr<T>, T* (T derived from UObject), and USTRUCT types.");
+					"float, double, FName, FString, TObjectPtr<T>, T* (T derived from UObject), TSoftObjectPtr<T>, and USTRUCT types.");
 				return false;
 			}
 		}

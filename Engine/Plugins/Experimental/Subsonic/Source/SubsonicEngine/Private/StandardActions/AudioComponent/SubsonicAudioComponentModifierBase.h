@@ -108,6 +108,10 @@ namespace UE::Subsonic
 		{
 			using namespace UE::Subsonic::Core;
 
+			// A pointer into the parameter's own memory cannot hold the value a parameter of another width or kind converts to.
+			static_assert(!std::is_floating_point_v<DataType> && !BindingUtils::TIsSoftObjectPtr<DataType>::Value,
+				"GetParameter cannot read a property the binding gate lets a parameter of another type drive; read it through ResolveParameter.");
+
 			const DataType* ParameterValue = nullptr;
 
 			const FName FullPath = InContext.OwnerPathPrefix.IsNone()
@@ -149,12 +153,14 @@ namespace UE::Subsonic
 
 		// Returns a value copy of the modifier UPROPERTY at PropertyName with applicable
 		// sub-field bindings overlaid on top. Mirrors FSubsonicEventActionBase::ResolveParameter
-		// but routes binding lookups through the owner action: any binding on the owner whose
-		// path starts with "<OwnerPathPrefix>.<PropertyName>." is treated as a sub-field
-		// override and copied onto the corresponding offset inside the returned struct.
+		// but routes binding lookups through the owner action: a binding on the owner's path
+		// "<OwnerPathPrefix>.<PropertyName>" sets the whole value, and any whose path starts with
+		// "<OwnerPathPrefix>.<PropertyName>." is treated as a sub-field override and copied onto
+		// the corresponding offset inside the returned struct. Each reads its parameter through
+		// BindingUtils::CopyBoundParameter, which converts as the binding gate admits.
 		//
-		// Use this (rather than GetParameter) when DataType is a struct that holds bindable
-		// sub-fields. For primitive DataTypes only the GetParameter step runs.
+		// Use this (rather than GetParameter) for a value property, and when DataType is a struct
+		// that holds bindable sub-fields.
 		template <typename DataType>
 		DataType ResolveParameter(
 			const FAudioComponentModifierContext& InContext,
@@ -165,9 +171,22 @@ namespace UE::Subsonic
 
 			DataType Result{ };
 
-			if (const DataType* Source = GetParameter<DataType>(InContext, PropertyName, InModifierStruct))
+			const FName FullPath = InContext.OwnerPathPrefix.IsNone()
+				? PropertyName
+				: BindingUtils::MakePathName({ InContext.OwnerPathPrefix, PropertyName });
+
+			// The authored value, then the one the full path's own binding reads, converted to the property's type.
+			const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(this, InModifierStruct, PropertyName);
+			if (ensureAlwaysMsgf(Resolved.Property && Resolved.ValueAddress && BindingUtils::IsPropertyCompatibleWithType<DataType>(Resolved.Property),
+				TEXT("No parameter '%s' of compatible type found on modifier"), *PropertyName.ToString()))
 			{
-				Result = *Source;
+				Result = *static_cast<const DataType*>(Resolved.ValueAddress);
+
+				const FName BoundParamName = InContext.OwnerAction.GetBoundParameterForProperty(FullPath);
+				if (!BoundParamName.IsNone())
+				{
+					BindingUtils::CopyBoundParameter(InContext.ExecutorContext, BoundParamName, *Resolved.Property, &Result);
+				}
 			}
 
 			if constexpr (requires { DataType::StaticStruct(); })
@@ -176,14 +195,10 @@ namespace UE::Subsonic
 				// Strip "<OwnerPathPrefix>.<PropertyName>." so the remainder resolves against
 				// &Result (a DataType copy whose root corresponds to PropertyName on the modifier).
 				//
-				// A binding on the full path itself was already applied by the GetParameter step and
+				// A binding on the full path itself was already applied by the top-level read above and
 				// needs no special case here -- it lacks the trailing '.' the prefix test requires.
 				// Excluding it by parameter name instead would be wrong: one parameter can hold both
 				// a top-level and a nested path, and that would drop the nested overlay.
-				const FName FullPath = InContext.OwnerPathPrefix.IsNone()
-					? PropertyName
-					: BindingUtils::MakePathName({ InContext.OwnerPathPrefix, PropertyName });
-
 				TStringBuilder<256> PrefixBuilder;
 				FullPath.ToString(PrefixBuilder);
 				PrefixBuilder.AppendChar(TEXT('.'));
@@ -204,26 +219,9 @@ namespace UE::Subsonic
 
 						const FName SubPath(PathView.RightChop(Prefix.Len()));
 						const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), SubPath);
-						if (!SubResolved.Property || !SubResolved.ValueAddress)
+						if (SubResolved.Property && SubResolved.ValueAddress)
 						{
-							continue;
-						}
-
-						for (const FSubsonicParameterStore* Store : InContext.ExecutorContext.ParameterStores)
-						{
-							if (Store)
-							{
-								if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName); Desc && Desc->CachedProperty)
-								{
-									if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
-									{
-										const FConstStructView BagView = Store->GetConstParameters().GetValue();
-										const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-										BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
-										break;
-									}
-								}
-							}
+							BindingUtils::CopyBoundParameter(InContext.ExecutorContext, ParamName, *SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
 						}
 					}
 				}

@@ -71,21 +71,23 @@ namespace UE::Subsonic::Core
 	 * An FName member that names an object a data store owns carries meta = (NoBinding, SubsonicNameType = "<Type>").
 	 * The editor can then offer it the names its and any referenced collections author for that type.
 	 *
-	 * Value resolution. GetParameter consults the context's ordered parameter stores only when the
-	 * property carries a binding; without one the action's own UPROPERTY is authoritative and no
-	 * store is read. It returns a pointer directly into bag memory, so it gates on exact property
-	 * width -- a Double bag entry does not satisfy a float read, and the override is silently
-	 * dropped. A complete miss -- neither a binding nor a resolvable UPROPERTY -- fires
-	 * ensureAlwaysMsgf, which is what catches a renamed property whose Execute body still names the
-	 * old one.
+	 * Value resolution. GetParameter and ResolveParameter consult the context's ordered parameter
+	 * stores only when the property carries a binding; without one the action's own UPROPERTY is
+	 * authoritative and no store is read. GetParameter returns a pointer directly into bag memory,
+	 * so it reads only a parameter of the property's own type, and refuses at compile time a
+	 * float, double or soft object DataType, which a parameter of another width or kind can drive.
+	 * A complete miss -- neither a binding nor a resolvable UPROPERTY -- fires ensureAlwaysMsgf,
+	 * which is what catches a renamed property whose Execute body still names the old one.
 	 *
-	 * ResolveParameter is the safer read: it returns a copy rather than a pointer that can be null,
-	 * and when DataType is a USTRUCT it overlays sub-bindings, resolving any binding whose stored
-	 * path is nested under the requested property against the returned copy, outermost first, so
-	 * the binding nearest a value sets it: a field's own binding overrides one on the struct that
-	 * holds it, as a binding nested anywhere overrides the requested property's own. It does not widen the
-	 * width gate -- that conversion reaches sub-bindings only, so a top-level numeric read still
-	 * requires the bag entry to match the field's own width.
+	 * ResolveParameter is the read for value properties: it returns a copy rather than a pointer
+	 * that can be null, and reads every binding through BindingUtils::CopyBoundParameter, which
+	 * takes the first parameter of the binding's name the binding gate lets drive the property and
+	 * converts it. So a Double bag entry -- what Blueprint produces for a float pin -- drives a float
+	 * property, and an object parameter a soft object one, at the top level as within a UStruct.
+	 * When DataType is a USTRUCT it overlays sub-bindings, resolving any binding whose stored path
+	 * is nested under the requested property against the returned copy, outermost first, so the
+	 * binding nearest a value sets it: a field's own binding overrides one on the struct that holds
+	 * it, as a binding nested anywhere overrides the requested property's own.
 	 *
 	 * Execute is const. An action needing run-time mutable state should keep it in a data store
 	 * rather than reaching for mutable; see SubsonicDataStoreBase.h.
@@ -192,6 +194,10 @@ namespace UE::Subsonic::Core
 		template <typename DataType>
 		const DataType* GetParameter(const FExecutorContext& InContext, FName PropertyName) const
 		{
+			// A pointer into the parameter's own memory cannot hold the value a parameter of another width or kind converts to.
+			static_assert(!std::is_floating_point_v<DataType> && !BindingUtils::TIsSoftObjectPtr<DataType>::Value,
+				"GetParameter cannot read a property the binding gate lets a parameter of another type drive; read it through ResolveParameter.");
+
 			const DataType* ParameterValue = nullptr;
 
 			// Map the action's PropertyName to its bound Subsonic parameter name (if any). Without
@@ -230,15 +236,25 @@ namespace UE::Subsonic::Core
 			return ParameterValue;
 		}
 
-		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied.
+		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied. Ensures, and
+		// returns a default DataType with the sub-bound data applied, when PropertyName names no property of DataType.
 		template <typename DataType>
 		DataType ResolveParameter(const FExecutorContext& InContext, FName PropertyName) const
 		{
 			DataType Result { };
 
-			if (const DataType* Source = GetParameter<DataType>(InContext, PropertyName))
+			// The authored value, then the one PropertyName's own binding reads, converted to the property's type.
+			const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(this, InContext.ActionScriptStruct, PropertyName);
+			if (ensureAlwaysMsgf(Resolved.Property && Resolved.ValueAddress && BindingUtils::IsPropertyCompatibleWithType<DataType>(Resolved.Property),
+				TEXT("No parameter '%s' of compatible type found on action"), *PropertyName.ToString()))
 			{
-				Result = *Source;
+				Result = *static_cast<const DataType*>(Resolved.ValueAddress);
+
+				const FName BoundParamName = GetBoundParameterForProperty(PropertyName);
+				if (!BoundParamName.IsNone())
+				{
+					BindingUtils::CopyBoundParameter(InContext, BoundParamName, *Resolved.Property, &Result);
+				}
 			}
 
 			if constexpr (requires { DataType::StaticStruct(); })
@@ -251,7 +267,7 @@ namespace UE::Subsonic::Core
 				// path relative to DataType, then resolve unambiguously via ResolvePropertyByPath.
 				// Bindings outside the prefix target sibling fields and don't apply to this copy.
 				//
-				// A binding on PropertyName itself was already applied by the GetParameter step and
+				// A binding on PropertyName itself was already applied by the top-level read above and
 				// needs no special case here -- it lacks the trailing '.' the prefix test requires.
 				// Excluding it by parameter name instead would be wrong: one parameter can hold both
 				// a top-level and a nested path, and that would drop the nested overlay.
@@ -292,31 +308,9 @@ namespace UE::Subsonic::Core
 				for (const FNestedBinding& NestedBinding : NestedBindings)
 				{
 					const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), NestedBinding.SubPath);
-					if (!SubResolved.Property || !SubResolved.ValueAddress)
+					if (SubResolved.Property && SubResolved.ValueAddress)
 					{
-						continue;
-					}
-
-					for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
-					{
-						if (Store)
-						{
-							if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(NestedBinding.ParamName); Desc && Desc->CachedProperty)
-							{
-								if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
-								{
-									const FConstStructView BagView = Store->GetConstParameters().GetValue();
-									const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-									// CopyCompatibleValue handles float<->double conversion in addition
-									// to exact-type copy. CopyCompleteValue is a strict memcpy and would
-									// corrupt cross-width pairs (e.g. a double-typed bag entry overlaid
-									// onto a float action field, common when Blueprint's MakeLiteralDouble
-									// authored the bag entry).
-									BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
-									break;
-								}
-							}
-						}
+						BindingUtils::CopyBoundParameter(InContext, NestedBinding.ParamName, *SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
 					}
 				}
 			}

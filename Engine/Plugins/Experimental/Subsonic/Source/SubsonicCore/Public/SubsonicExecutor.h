@@ -114,8 +114,8 @@ namespace UE::Subsonic::Core
 	/**
 	 * Per-dispatch carrier assembled by FSubsonicEvent::Execute and threaded to every action in the
 	 * event. Holds the ordered parameter stores an action resolves against, plus the UScriptStruct
-	 * of the action currently being dispatched, which GetParameter needs for its reflection
-	 * fallback.
+	 * of the action currently being dispatched, which GetParameter and ResolveParameter need to
+	 * find the action's own property.
 	 */
 	struct FExecutorContext
 	{

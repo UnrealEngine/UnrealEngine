@@ -6,6 +6,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicExecutor.h"
+#include "SubsonicParameterStore.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
@@ -85,6 +87,13 @@ namespace UE::Subsonic::Core::BindingUtils
 		check(FromBag);
 		check(ToAction);
 
+		// A parameter holds one value, so it never drives a fixed-size array property, whose value is several. SameType
+		// does not compare ArrayDim.
+		if (FromBag->ArrayDim != 1 || ToAction->ArrayDim != 1)
+		{
+			return false;
+		}
+
 		if (ToAction->SameType(FromBag))
 		{
 			return true;
@@ -114,6 +123,13 @@ namespace UE::Subsonic::Core::BindingUtils
 	bool CopyCompatibleValue(const FProperty* FromProp, const void* FromAddr, const FProperty* ToProp, void* ToAddr)
 	{
 		if (!FromProp || !ToProp || !FromAddr || !ToAddr)
+		{
+			return false;
+		}
+
+		// One value into one value, as ArePropertiesBindingCompatible admits: CopyCompleteValue copies ArrayDim elements,
+		// which would run past a single value on either side.
+		if (FromProp->ArrayDim != 1 || ToProp->ArrayDim != 1)
 		{
 			return false;
 		}
@@ -165,6 +181,26 @@ namespace UE::Subsonic::Core::BindingUtils
 				ToObj->SetObjectPropertyValue(ToAddr, FromObj->GetObjectPropertyValue(FromAddr));
 			}
 			return true;
+		}
+
+		return false;
+	}
+
+	bool CopyBoundParameter(const FExecutorContext& Context, FName ParamName, const FProperty& ToProp, void* ToAddr)
+	{
+		for (const FSubsonicParameterStore* Store : Context.ParameterStores)
+		{
+			if (!Store)
+			{
+				continue;
+			}
+
+			const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName);
+			if (Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &ToProp))
+			{
+				const FConstStructView BagView = Store->GetConstParameters().GetValue();
+				return CopyCompatibleValue(Desc->CachedProperty, Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory()), &ToProp, ToAddr);
+			}
 		}
 
 		return false;

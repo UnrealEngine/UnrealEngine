@@ -22,8 +22,10 @@
 #include "SubsonicParameterStore.h"
 #include "SubsonicSoundContainer.h"
 #include "SubsonicValidation.h"
+#include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::Subsonic::Test
@@ -674,6 +676,97 @@ namespace UE::Subsonic::Test
 				ASSERT_THAT(IsNear(-12.0f, Resolved->Volume, UE_KINDA_SMALL_NUMBER));
 				ASSERT_THAT(IsNear(3.0f, Resolved->PitchShift, UE_KINDA_SMALL_NUMBER));
 			}
+		}
+
+		TEST_METHOD(ATopLevelFieldReadsEveryParameterTheBindingGateLetsDriveIt)
+		{
+			using namespace Core::BindingUtils;
+
+			// A parameter of the other real width for each real field, an object for the soft wave, and an integer of the
+			// other width for the integer field.
+			USoundWave* Wave = NewObject<USoundWave>(GetTransientPackage());
+			FSubsonicParameterStore Store;
+			FInstancedPropertyBag& Parameters = Store.GetParameters();
+			Parameters.AddProperty("Double", EPropertyBagPropertyType::Double);
+			Parameters.AddProperty("Float", EPropertyBagPropertyType::Float);
+			Parameters.AddProperty("Object", EPropertyBagPropertyType::Object, USoundWave::StaticClass());
+			Parameters.AddProperty("Int64", EPropertyBagPropertyType::Int64);
+			ASSERT_THAT(IsTrue(Parameters.SetValueDouble("Double", -6.5) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Parameters.SetValueFloat("Float", 0.25f) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Parameters.SetValueObject("Object", Wave) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Parameters.SetValueInt64("Int64", 7) == EPropertyBagResult::Success));
+
+			FSubsonicTopLevelReadTestAction Action;
+			Action.Level = 1.0f;
+			Action.Precise = 1.0;
+			Action.Count = 1;
+			const TPair<FName, FName> Bindings[] = { { "Double", "Level" }, { "Float", "Precise" }, { "Object", "Wave" }, { "Int64", "Count" } };
+			for (const TPair<FName, FName>& Binding : Bindings)
+			{
+				Action.AddPropertyBinding(Binding.Key, Binding.Value);
+			}
+
+			// The gate lets every pair but the integers bind, as the binding menu, seeding and stale detection see them.
+			for (const TPair<FName, FName>& Binding : Bindings)
+			{
+				const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(Binding.Key);
+				const FProperty* Field = FSubsonicTopLevelReadTestAction::StaticStruct()->FindPropertyByName(Binding.Value);
+				ASSERT_THAT(IsTrue(Desc && Desc->CachedProperty && Field));
+				CA_ASSUME(Desc && Field);
+				ASSERT_THAT(AreEqual(Binding.Key != FName("Int64"), ArePropertiesBindingCompatible(Desc->CachedProperty, Field)));
+			}
+
+			// The read takes the same pairs, converted, as it does for a field nested in a UStruct, and leaves the integer
+			// its authored value.
+			Core::FExecutorContext Context;
+			Context.ParameterStores.Add(&Store);
+			Context.ActionScriptStruct = FSubsonicTopLevelReadTestAction::StaticStruct();
+			ASSERT_THAT(IsNear(-6.5f, Action.Resolve<float>(Context, "Level"), UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.25, Action.Resolve<double>(Context, "Precise"))));
+			ASSERT_THAT(IsTrue(Action.Resolve<TSoftObjectPtr<USoundWave>>(Context, "Wave").Get() == Wave));
+			ASSERT_THAT(AreEqual(1, Action.Resolve<int32>(Context, "Count")));
+		}
+
+		TEST_METHOD(AFixedSizeArrayFieldTakesNoBinding)
+		{
+			using namespace Core::BindingUtils;
+
+			// One object parameter, which holds one value, offered to fields that each hold two.
+			USoundWave* Wave = NewObject<USoundWave>(GetTransientPackage());
+			FSubsonicParameterStore Store;
+			FInstancedPropertyBag& Parameters = Store.GetParameters();
+			Parameters.AddProperty("Object", EPropertyBagPropertyType::Object, USoundWave::StaticClass());
+			ASSERT_THAT(IsTrue(Parameters.SetValueObject("Object", Wave) == EPropertyBagResult::Success));
+			const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName("Object");
+			ASSERT_THAT(IsTrue(Desc && Desc->CachedProperty));
+			CA_ASSUME(Desc && Desc->CachedProperty);
+			const void* ParameterAddress = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(Store.GetConstParameters().GetValue().GetMemory());
+
+			Core::FExecutorContext Context;
+			Context.ParameterStores.Add(&Store);
+			Context.ActionScriptStruct = FSubsonicTopLevelReadTestAction::StaticStruct();
+
+			FSubsonicTopLevelReadTestAction Action;
+			ASSERT_THAT(IsTrue(Action.Waves[0] == nullptr && Action.Waves[1] == nullptr && Action.SoftWaves[0].IsNull() && Action.SoftWaves[1].IsNull()));
+
+			for (const FName FieldName : { FName("Waves"), FName("SoftWaves") })
+			{
+				const FProperty* Field = FSubsonicTopLevelReadTestAction::StaticStruct()->FindPropertyByName(FieldName);
+				ASSERT_THAT(IsTrue(Field && Field->ArrayDim == 2));
+				CA_ASSUME(Field);
+				void* FieldAddress = Field->ContainerPtrToValuePtr<void>(&Action);
+
+				// The gate refuses the pair, so the binding menu, seeding and stale detection leave the field alone, and
+				// neither the conversion nor the runtime read copies the one value over the field's two.
+				ASSERT_THAT(IsFalse(ArePropertiesBindingCompatible(Desc->CachedProperty, Field)));
+				ASSERT_THAT(IsFalse(CopyCompatibleValue(Desc->CachedProperty, ParameterAddress, Field, FieldAddress)));
+				ASSERT_THAT(IsFalse(CopyBoundParameter(Context, "Object", *Field, FieldAddress)));
+			}
+
+			// Nor does a pointer read take one as a single value.
+			ASSERT_THAT(IsFalse(IsPropertyCompatibleWithType<TObjectPtr<USoundWave>>(FSubsonicTopLevelReadTestAction::StaticStruct()->FindPropertyByName("Waves"))));
+			ASSERT_THAT(IsFalse(IsPropertyCompatibleWithType<TSoftObjectPtr<USoundWave>>(FSubsonicTopLevelReadTestAction::StaticStruct()->FindPropertyByName("SoftWaves"))));
+			ASSERT_THAT(IsTrue(Action.Waves[0] == nullptr && Action.Waves[1] == nullptr && Action.SoftWaves[0].IsNull() && Action.SoftWaves[1].IsNull()));
 		}
 
 		TEST_METHOD(TwoRenamedParametersBothRebindToTheNameTheyShare)

@@ -225,9 +225,10 @@ Diagnosing "works in the editor, not in the package", in order:
 
 1. Is the parameter marked `Public`? Unmarked means `Private` means stripped.
 2. Is the property actually bound? Without a binding no store is read.
-3. Does the type survive the read gate? A `Double` slot does not satisfy a `float` read -- the
-   override is dropped and the action's authored value stands. Author the parameter at the field's
-   own width; `ResolveParameter<T>` converts only struct sub-fields.
+3. Can the parameter's type drive the property? A binding reads only a parameter the binding gate
+   admits: the property's own type, the other real width, or an object of the property's class or a
+   subclass for an object or a soft object property. Integer widths never mix. A parameter of another
+   type is passed over, and without one the action's authored value stands.
 4. Did you rely on validation? Nothing validates at runtime.
 
 ## Development conventions
@@ -278,10 +279,13 @@ carry no markup and resolve through the parameter chain.
 
 **Read value properties through `ResolveParameter<T>`**, which returns a copy rather than a pointer
 that can be null, and overlays bindings nested inside a USTRUCT, outermost first, so the binding
-nearest a value sets it: a field's own binding overrides one on the struct that holds it. It does not
-widen the top-level read gate: a `Double` bag entry -- which is what Blueprint produces for a float
-pin -- cannot drive a top-level `float` field. Only the nested overlay converts.
-`SubsonicEventCollection.h` has the mechanism.
+nearest a value sets it: a field's own binding overrides one on the struct that holds it. Every
+binding, top-level or nested, reads the parameter the binding gate lets drive its property, converted:
+a `Double` bag entry -- which is what Blueprint produces for a float pin -- drives a `float` field,
+and an object parameter a soft object field. `GetParameter<T>` returns a pointer into bag memory, so
+it reads a parameter of the property's own type only, and refuses a real or soft object `T` at
+compile time. A fixed-size array property (`T Field[N]`) takes no binding, since a parameter holds one
+value. `SubsonicEventCollection.h` has the mechanism.
 
 **A binding reads the parameter of its name a cooked build reads**: the event's own when it can drive
 the value, else, through the collection's own parameters and then its ancestors', leftmost first, the
@@ -302,7 +306,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.SoundContainer` | `SubsonicEngineTest` | What each mode picks among the entries that hold a wave; Shuffle playing every entry once per pass and never twice in a row, following entries rather than positions as bindings change which can play, going on past an entry a binding takes away, and starting over when entries are added or removed; conforming under a consumer's rules and metadata types; how an entry's level, pitch and filters stack on the shared ones; the built-in store taking the shared levels and the entry's window; finding containers inside an action, or held directly by an instanced struct, and gathering the Load with Collection waves of enabled actions; rules naming no metadata types leaving metadata as it is; and an object parameter driving a soft wave while a soft one never drives an object |
-| `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | A new Play Source context holding its one empty entry, with the playback values it reads; Sound mode picking its one entry whatever its class, and a selector keeping only plain waves; how a mode change keeps what the mode plays and each entry's values; the binding paths naming the container and resolving into its metadata, a renamed parameter taking its bindings into the container along, finding its new name only among the parameters the binding's event can read, a collection parameter found past an event parameter of its name that cannot drive the value, and two renamed parameters both taking the name they share; a binding reading past such an event parameter, neither stale nor left unseeded; a field's own binding overriding one on the instanced struct that holds it, whichever came first, and seeding its own value; a collection parameter of another type hiding an ancestor's of its name only while public; a rename never taking bindings to a parameter an event's own of its name comes before, while a clear candidate beside it is still found; an edit dropping the bindings of entries past the container's end; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode, a selector's entries no play plays among them, and a wave a binding can supply left to the play; and when the Inspector shows the trigger mode |
+| `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | A new Play Source context holding its one empty entry, with the playback values it reads; Sound mode picking its one entry whatever its class, and a selector keeping only plain waves; how a mode change keeps what the mode plays and each entry's values; the binding paths naming the container and resolving into its metadata, a renamed parameter taking its bindings into the container along, finding its new name only among the parameters the binding's event can read, a collection parameter found past an event parameter of its name that cannot drive the value, and two renamed parameters both taking the name they share; a binding reading past such an event parameter, neither stale nor left unseeded; a field's own binding overriding one on the instanced struct that holds it, whichever came first, and seeding its own value; a top-level field reading every parameter the binding gate lets drive it, converted, and never an integer of another width; a collection parameter of another type hiding an ancestor's of its name only while public; a rename never taking bindings to a parameter an event's own of its name comes before, while a clear candidate beside it is still found; an edit dropping the bindings of entries past the container's end; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode, a selector's entries no play plays among them, and a wave a binding can supply left to the play; and when the Inspector shows the trigger mode |
 | `Audio.Subsonic.Engine.ControlBusMixActions` | `SubsonicEngineTest` | Activate and Deactivate Mix validation and display info |
 | `Audio.Subsonic.Engine.InstancedControlBusMix` | `SubsonicEngineTest` | Validation and display info of an instanced Mix action, the collection check of instanced mix names, and how a copied or switched instanced Activate Mix gets its own mix and a unique name |
 | `Audio.Subsonic.Engine.EventDispatchActions` | `SubsonicEngineTest` | Delay Event's parameter overrides: validation flagging each override its event does not define, marks Private, or defines as another type, but not against an event the collection does not define or a bound event name; execution forwarding an override of the event's own parameter while dropping one of a collection parameter it would shadow; and a pending delay keeping a UObject it forwards from GC until its executor stops |
@@ -341,9 +345,6 @@ inserting a test can silently stop an existing one's expectations from matching.
 
 ## Known issues and limitations
 
-- **The three type gates disagree.** What can be authored is wider than what can bind, which is wider
-  than what an action can read. A binding chip can appear on a property that can never resolve
-  through a store.
 - **Enum and container action properties are read straight off the UPROPERTY**, so a binding
   authored on one never applies at runtime.
 - **A modifier cannot nest its own modifier array.** The owner path prefix is a single name, not a
@@ -396,7 +397,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Collections, events, actions, dispatch, the action base contract, inheritance | `SubsonicCore/Public/SubsonicEventCollection.h` |
 | Executor lifecycle, `FExecutorContext`, `FExecutorScopeKey`, handles | `SubsonicCore/Public/SubsonicExecutor.h`, `SubsonicHandles.h` |
 | Parameter stores, access levels, sanitization, cook-time serialization | `SubsonicCore/Public/SubsonicParameterStore.h` |
-| Binding paths, the resolver, type gates (an object parameter driving a soft object field among them), the parameter a binding reads as a cooked build reads it (`FindBindingSource`) and seeding bound values outermost first, staleness, and the rename candidate that takes a renamed parameter's bindings, nested paths included | `SubsonicCore/Public/SubsonicBindingUtils.h` |
+| Binding paths, the resolver, the type gate and the runtime read that applies it at any depth (an object parameter driving a soft object field among them), the parameter a binding reads as a cooked build reads it (`FindBindingSource`) and seeding bound values outermost first, staleness, and the rename candidate that takes a renamed parameter's bindings, nested paths included | `SubsonicCore/Public/SubsonicBindingUtils.h` |
 | The event registry interface and its device-matched fan-out | `SubsonicCore/Public/ISubsonicEventRegistry.h` |
 | Data store entries keyed by executor and name | `SubsonicCore/Public/SubsonicDataStoreMap.h` |
 | Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
