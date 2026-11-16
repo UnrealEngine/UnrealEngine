@@ -82,6 +82,13 @@ struct FCustomizableInstanceComponentData
 
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
 	
+	/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
+
+	/** Post Process Anim Blueprint of the skeletal mesh, with its linked anim classes: from the mesh generated in this update,
+	 * or the one published with it in the resource cache. Null if the mesh has none. */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> MeshPostProcessAnimClass;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
@@ -195,6 +202,15 @@ public:
 	
 	/** Only use as an emergency fallback! Set the reference SkeletalMesh unconditionally to all actors using this instance. It will hitch. */
 	UE_API void ForceSetReferenceSkeletalMesh() const;
+
+	/**
+	 * Removes from a component the overlay material and Post Process Anim Blueprint override if ApplyToSkeletalMeshComponent
+	 * sets them from ComponentData and the component still holds them, before another mesh is set on it. Other values are kept. The
+	 * anim class is kept: it belongs to the component, while the next mesh brings its own Post Process Anim Blueprint.
+	 * @param ComponentData What was applied to the component, null if nothing was.
+	 * @param NextSkeletalMesh The mesh about to be set, which then initializes the animation with its own Post Process Anim Blueprint.
+	 */
+	void RemoveAppliedComponentData(USkeletalMeshComponent& Component, const FCustomizableInstanceComponentData* ComponentData, const USkeletalMesh* NextSkeletalMesh) const;
 
 #if WITH_EDITORONLY_DATA
 	UE_API void RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData);

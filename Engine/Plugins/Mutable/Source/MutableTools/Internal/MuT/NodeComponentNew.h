@@ -30,6 +30,9 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeAnimClass> AnimClass;
 
+		/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+		Ptr<NodeAnimClass> PostProcessAnimClass;
+
 		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
 		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;
 		

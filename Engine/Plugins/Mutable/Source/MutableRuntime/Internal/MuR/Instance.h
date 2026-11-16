@@ -44,6 +44,9 @@ namespace UE::Mutable::Private
 		FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 
 		FAnimClassId AnimClassId;
+
+		/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+		FAnimClassId PostProcessAnimClassId;
 	};
 	
 	
@@ -82,6 +85,8 @@ namespace UE::Mutable::Private
 
 		UE_API FAnimClassId GetAnimClassId(int32 ComponentIndex) const;
 
+		UE_API FAnimClassId GetPostProcessAnimClassId(int32 ComponentIndex) const;
+
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex) const;
@@ -108,6 +113,8 @@ namespace UE::Mutable::Private
 		void SetSkeletalMeshGeometryId(int32 ComponentIndex, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId);
 
 		void SetAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId);
+
+		void SetPostProcessAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId);
 
 		void SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId);
 		

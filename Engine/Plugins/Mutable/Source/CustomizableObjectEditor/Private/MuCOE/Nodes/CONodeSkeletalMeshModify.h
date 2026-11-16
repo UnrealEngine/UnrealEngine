@@ -118,7 +118,13 @@ private:
 public:
 	
 	UPROPERTY()
-	FEdGraphPinReference MutableSkeletalMeshPin;
+	FEdGraphPinReference MutableSkeletalMeshInputPin;
+
+	UPROPERTY()
+	FEdGraphPinReference PostProcessAnimBPPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference MutableSkeletalMeshOutputPin;
 
 	/** Collection of structures where each one of them represents a Material + Material slot pair.*/
 	UPROPERTY()

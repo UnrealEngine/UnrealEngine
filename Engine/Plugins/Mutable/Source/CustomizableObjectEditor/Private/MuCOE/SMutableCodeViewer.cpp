@@ -1759,6 +1759,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 
 				AddOpFunc(Address, Args.OverlayMaterial, TEXT("Overlay Material"), ChildIndex);
 				AddOpFunc(Address, Args.OverlayMaterialMaxDrawDistance, TEXT("Overlay Material Max Distance"), ChildIndex);
+				AddOpFunc(Address, Args.PostProcessAnimClass, TEXT("Post Process Anim Class"), ChildIndex);
 
 				const TArray<UE::Mutable::Private::FOperation::CONSTANT_NAME>& MaterialNames = InProgram.ConstantUInt32Lists[Args.MaterialSlotNames];
 				const TArray<UE::Mutable::Private::FOperation::ADDRESS>& Materials = InProgram.ConstantUInt32Lists[Args.MaterialSlotMaterials];
@@ -1839,6 +1840,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 
 		case UE::Mutable::Private::EOpType::IN_ADDSKELETALMESH:
 		case UE::Mutable::Private::EOpType::IN_ADDANIMCLASS:
+		case UE::Mutable::Private::EOpType::IN_ADDPOSTPROCESSANIMCLASS:
 			{
 				uint32 ChildIndex = 0;
 
@@ -2098,58 +2100,82 @@ FSlateColor SMutableCodeViewer::GetOperationDataTypeColor(UE::Mutable::Private::
 	switch (DataType)
 	{
 		case UE::Mutable::Private::EDataType::Bool:
-			Output = FSlateColor(FLinearColor(1,0.69f,0.69f, 1));
+			Output = FSlateColor(FLinearColor(0.6f,0.65f,1,1));
 			break;
 		case UE::Mutable::Private::EDataType::Int:
-			Output = FSlateColor(FLinearColor(0.5,0.24f,0.45f, 1));
+			Output = FSlateColor(FLinearColor(0.35f,0.2f,0.25f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Scalar:
-			Output = FSlateColor(FLinearColor(1,0.71f,0, 1));
+			Output = FSlateColor(FLinearColor(0,0.7f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::Color:
-			Output = FSlateColor(FLinearColor(0.64f,0.73f,0.83f, 1));
+			Output = FSlateColor(FLinearColor(0,0.55f,0.9f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Image:
-			Output = FSlateColor(FLinearColor(0.75f,0,0.12f, 1));
+			Output = FSlateColor(FLinearColor(1,0.05f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::Layout:
-			Output = FSlateColor(FLinearColor(0.80f,0.75f,0.38f, 1));
+			Output = FSlateColor(FLinearColor(0.05f,0.95f,1,1));
 			break;
 		case UE::Mutable::Private::EDataType::Mesh:
-			Output = FSlateColor(FLinearColor(0.50f,0.43f,0.71f,1));
+			Output = FSlateColor(FLinearColor(0.1f,0.2f,1,1));
 			break;
 		case UE::Mutable::Private::EDataType::Instance:
-			Output = FSlateColor(FLinearColor(0,0.48f,0.20f,1));
+			Output = FSlateColor(FLinearColor(0.05f,0.35f,0.1f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Projector:
-			Output = FSlateColor(FLinearColor(0.96f,0.46f,0.55f,1));
+			Output = FSlateColor(FLinearColor(1,0.25f,0.3f,1));
 			break;
 		case UE::Mutable::Private::EDataType::String:
-			Output = FSlateColor(FLinearColor(0,0.32f,0.53f,1));
+			Output = FSlateColor(FLinearColor(0,0.3f,0.5f,1));
 			break;
 		case UE::Mutable::Private::EDataType::ExtensionData:
-			Output = FSlateColor(FLinearColor(1,0.55f,0,1));
+			Output = FSlateColor(FLinearColor(1,0.35f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::Matrix:
-			Output = FSlateColor(FLinearColor(0.69f,0.15f,0.31f,1));
+			Output = FSlateColor(FLinearColor(0.9f,0,0.2f,1));
 			break;
 		case UE::Mutable::Private::EDataType::Material:
-			Output = FSlateColor(FLinearColor(0.95f,0.78f,0,1));
+			Output = FSlateColor(FLinearColor(0.85f,0.9f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::InstancedStruct:
-			Output = FSlateColor(FLinearColor(0.49f,0.09f,0.05f,1));
+			Output = FSlateColor(FLinearColor(0.55f,0.2f,0,1));
 			break;
 		case UE::Mutable::Private::EDataType::SkeletalMesh:
-			Output = FSlateColor(FLinearColor(0.94f,0.22f,0.84f, 1));
+			Output = FSlateColor(FLinearColor(0.7f,0.15f,0.6f,1));
 			break;
 		case UE::Mutable::Private::EDataType::LOD:
-			Output = FSlateColor(FLinearColor(0.57f,0.66f,0,1));
+			Output = FSlateColor(FLinearColor(0,0.65f,0.35f,1));
+			break;
+		case UE::Mutable::Private::EDataType::AnimClass:
+			Output = FSlateColor(FLinearColor(0.45f,0.05f,1,1));
+			break;
+		case UE::Mutable::Private::EDataType::PrimitiveExpr:
+			Output = FSlateColor(FLinearColor(0.35f,0.35f,1,1));
+			break;
+		case UE::Mutable::Private::EDataType::StrongObject:
+			Output = FSlateColor(FLinearColor(1,0,1,1));
+			break;
+		case UE::Mutable::Private::EDataType::SoftObject:
+			Output = FSlateColor(FLinearColor(0.4f,0.45f,0.4f,1));
+			break;
+		case UE::Mutable::Private::EDataType::Shape:
+			Output = FSlateColor(FLinearColor(1,0.35f,1,1));
+			break;
+		case UE::Mutable::Private::EDataType::Curve:
+			Output = FSlateColor(FLinearColor(0.8f,0.7f,0.35f,1));
+			break;
+		case UE::Mutable::Private::EDataType::Skeleton:
+			Output = FSlateColor(FLinearColor(0.4f,0.45f,0,1));
+			break;
+		case UE::Mutable::Private::EDataType::PhysicsAsset:
+			Output = FSlateColor(FLinearColor(0.1f,1,0.3f,1));
 			break;
 	}
 	
-	// Other colors that could be used if one of those does show to not be ideal:
-	// Output = FSlateColor(FLinearColor(0.34f,0.19f,0.08f, 1));
-	// Output = FSlateColor(FLinearColor(0.13f,0.17f,0.08f, 1));
+	// The colors are spread as far apart from each other (and from white, the color of unknown types) as possible in the OKLab
+	// color space, with a lightness of at least 0.62 so they stay readable on dark backgrounds. Recompute them all when adding a
+	// data type.
 	
 	return Output;
 }

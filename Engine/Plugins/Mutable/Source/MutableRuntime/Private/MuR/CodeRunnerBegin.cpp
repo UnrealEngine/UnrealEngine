@@ -884,6 +884,7 @@ namespace UE::Mutable::Private
 				
 					PushOp(FScheduledOpInline(Args.OverlayMaterial, Item));
 					PushOp(FScheduledOpInline(Args.OverlayMaterialMaxDrawDistance, Item));
+					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
 
 					const TArray<FOperation::ADDRESS>& MaterialAddresses = Program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
 					const TArray<FOperation::ADDRESS>& LODsAddresses = Program.ConstantUInt32Lists[Args.LODs];
@@ -1011,6 +1012,28 @@ namespace UE::Mutable::Private
 				FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
 				PushOp(FScheduledOpInline(Args.BaseAnimClass, Item));
 				PushOp(FScheduledOpInline(Args.AddedAnimClass, Item));
+
+				StoreNone(Item);
+				break;
+			}
+
+			case EOpType::AC_SKELETALMESH_BREAK:
+			{
+				check(!Item.bEvaluate);
+
+				FOperation::FAnimClassSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshBreakArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+
+				StoreNone(Item);
+				break;
+			}
+
+			case EOpType::AC_SKELETALMESHOBJECT_BREAK:
+			{
+				check(!Item.bEvaluate);
+
+				FOperation::FAnimClassSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshObjectBreakArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
 
 				StoreNone(Item);
 				break;
@@ -1154,6 +1177,18 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_SETPOSTPROCESSANIMCLASS:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshSetPostProcessAnimClassArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshSetPostProcessAnimClassArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::SKO_CONVERT:
 				{
 					check(!Item.bEvaluate);	
@@ -1163,7 +1198,6 @@ namespace UE::Mutable::Private
 					FOperation::FSkeletalMeshObjectConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(Item.At);
 
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
-					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
 
 					PrefetchPassthroughObject(Args.PhysicsAssetId);
 					PrefetchPassthroughObject(Args.ShadowPhysicsAssetId);
@@ -1176,6 +1210,7 @@ namespace UE::Mutable::Private
 				
 			case EOpType::IN_ADDSKELETALMESH:
 			case EOpType::IN_ADDANIMCLASS:
+			case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
 				{
 					check(Item.bEvaluate);
 

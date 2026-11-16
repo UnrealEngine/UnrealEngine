@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NodeAnimClass.h"
 #include "NodeMaterial.h"
 #include "NodeScalar.h"
 #include "NodeSkeletalMesh.h"
@@ -21,6 +22,9 @@ namespace UE::Mutable::Private
 		Ptr<NodeMaterial> OverlayMaterial;
 		Ptr<NodeScalar> OverlayMaterialMaxDrawDistance;
 		
+		/** Post Process Anim Blueprint of the resulting skeletal mesh. */
+		Ptr<NodeAnimClass> PostProcessAnimClass;
+
 		TArray<Ptr<NodeLOD>> LODs;
 
 		// Node interface

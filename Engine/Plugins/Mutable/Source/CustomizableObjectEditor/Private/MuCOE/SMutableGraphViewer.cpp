@@ -96,6 +96,14 @@
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
 #include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeAnimClassConditional.h"
+#include "MuT/NodeAnimClassConstant.h"
+#include "MuT/NodeAnimClassLink.h"
+#include "MuT/NodeAnimClassParameter.h"
+#include "MuT/NodeAnimClassSkeletalMeshBreak.h"
+#include "MuT/NodeAnimClassSkeletalMeshObjectBreak.h"
+#include "MuT/NodeAnimClassSwitch.h"
+#include "MuT/NodeAnimClassVariation.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -268,6 +276,8 @@ static const char* MutableNodeNames[] =
 	"AnimClassSwitch",
 	"AnimClassConditional",
 	"AnimClassVariation",
+	"AnimClassSkeletalMeshBreak",
+	"AnimClassSkeletalMeshObjectBreak",
 
 	"Component",
 	"ComponentNew",
@@ -648,6 +658,8 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		UE::Mutable::Private::NodeComponentNew* ComponentVar = StaticCast<UE::Mutable::Private::NodeComponentNew*>(ParentNode);
 		AddChildFunc(ComponentVar->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
 		AddChildFunc(ComponentVar->OverlayMaterial.get(), TEXT("OVERLAY MATERIAL"));
+		AddChildFunc(ComponentVar->AnimClass.get(), TEXT("ANIM CLASS"));
+		AddChildFunc(ComponentVar->PostProcessAnimClass.get(), TEXT("POST PROCESS ANIM CLASS"));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeModifierSkeletalMeshMerge::GetStaticType())
@@ -687,6 +699,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		UE::Mutable::Private::NodeSkeletalMeshNew* SkeletalMeshNew = StaticCast<UE::Mutable::Private::NodeSkeletalMeshNew*>(ParentNode);
 		AddChildFunc(SkeletalMeshNew->OverlayMaterial.get(), TEXT("Overlay Material"));
 		AddChildFunc(SkeletalMeshNew->OverlayMaterialMaxDrawDistance.get(), TEXT("Overlay Material Max Draw Distance"));
+		AddChildFunc(SkeletalMeshNew->PostProcessAnimClass.get(), TEXT("Post Process Anim Class"));
 		for (int32 LODIndex = 0; LODIndex < SkeletalMeshNew->LODs.Num(); LODIndex++)
 		{
 			AddChildFunc(SkeletalMeshNew->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
@@ -705,6 +718,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		UE::Mutable::Private::NodeSkeletalMeshModify* NodeSkeletalMeshModify = StaticCast<UE::Mutable::Private::NodeSkeletalMeshModify*>(ParentNode);
 		
 		AddChildFunc(NodeSkeletalMeshModify->SkeletalMesh.get(), FString::Printf(TEXT("BASE ")));
+		AddChildFunc(NodeSkeletalMeshModify->PostProcessAnimClass.get(), TEXT("POST PROCESS ANIM CLASS"));
 		
 		for (const UE::Mutable::Private::NodeSkeletalMeshModify::FSlotMaterial& SlotMaterial : NodeSkeletalMeshModify->SlotMaterials)
 		{
@@ -1223,6 +1237,66 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		const UE::Mutable::Private::NodeScalarSkeletalMeshBreak* Node = StaticCast<UE::Mutable::Private::NodeScalarSkeletalMeshBreak*>(ParentNode);
 		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassConstant::GetStaticType())
+	{
+		// Nothing to show
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassParameter::GetStaticType())
+	{
+		// Nothing to show
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassSkeletalMeshBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassSkeletalMeshBreak* Node = StaticCast<UE::Mutable::Private::NodeAnimClassSkeletalMeshBreak*>(ParentNode);
+		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassSkeletalMeshObjectBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassSkeletalMeshObjectBreak* Node = StaticCast<UE::Mutable::Private::NodeAnimClassSkeletalMeshObjectBreak*>(ParentNode);
+		AddChildFunc(Node->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassLink::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassLink* Node = StaticCast<UE::Mutable::Private::NodeAnimClassLink*>(ParentNode);
+		AddChildFunc(Node->Base.get(), TEXT("BASE"));
+		for (const TPair<FName, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass>>& Linked : Node->LinkedAnimClasses)
+		{
+			AddChildFunc(Linked.Value.get(), FString::Printf(TEXT("LINKED [%s]"), *Linked.Key.ToString()));
+		}
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassSwitch::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassSwitch* Node = StaticCast<UE::Mutable::Private::NodeAnimClassSwitch*>(ParentNode);
+		AddChildFunc(Node->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < Node->Options.Num(); ++OptionIndex)
+		{
+			AddChildFunc(Node->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
+		}
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassConditional::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassConditional* Node = StaticCast<UE::Mutable::Private::NodeAnimClassConditional*>(ParentNode);
+		AddChildFunc(Node->Condition.get(), TEXT("CONDITION"));
+		AddChildFunc(Node->True.get(), TEXT("TRUE"));
+		AddChildFunc(Node->False.get(), TEXT("FALSE"));
+	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeAnimClassVariation::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeAnimClassVariation* Node = StaticCast<UE::Mutable::Private::NodeAnimClassVariation*>(ParentNode);
+		AddChildFunc(Node->DefaultAnimClass.get(), TEXT("DEFAULT"));
+		for (const UE::Mutable::Private::NodeAnimClassVariation::FVariation& Variation : Node->Variations)
+		{
+			AddChildFunc(Variation.AnimClass.get(), FString::Printf(TEXT("VARIATION [%s]"), *Variation.Tag));
+		}
 	}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialConstant::GetStaticType())

@@ -908,6 +908,55 @@ namespace UE::Mutable::Private
         		break;
         	}
         	
+		case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(IN_ADDPOSTPROCESSANIMCLASS);
+
+				FOperation::InstanceAddArgs Args = Program.GetOpArgs<FOperation::InstanceAddArgs>(Item.At);
+				switch (Item.Stage)
+				{
+				case 0:
+					{
+						AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.instance, Item));
+						break;
+					}
+
+				case 1:
+					{
+						TManagedPtr<const FInstance> InInstance;
+						if (Args.instance)
+						{
+							InInstance = LoadInstance(FCacheAddress(Args.instance, Item));
+						}
+
+						TManagedPtr<FInstance> Instance;
+						if (InInstance)
+						{
+							Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
+						}
+						else
+						{
+							Instance = MakeManaged<FInstance>();
+						}
+
+						if (Args.value)
+						{
+							FAnimClassId AnimClassId = FSystem::GetAnimClassId(Model, *Parameters, Args.value);
+							Instance->SetPostProcessAnimClassId(0, AnimClassId);
+						}
+
+						StoreInstance(Item, Instance);
+						break;
+					}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
         default:
 			check(false);
         }
@@ -7000,6 +7049,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
     	case EOpType::IN_ADDANIMCLASS:
+    	case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
             RunCode_InstanceAddResource(Item);
             break;
 
@@ -7278,7 +7328,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::AC_LINK:
 			{
-				FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
+				const FOperation::FAnimClassLinkArgs Args = Program.GetOpArgs<FOperation::FAnimClassLinkArgs>(Item.At);
 				switch (Item.Stage)
 				{
 				case 0:
@@ -7292,8 +7342,7 @@ namespace UE::Mutable::Private
 				case 1:
 				{
 					// Base is required: without it the link produces nothing.
-					TManagedPtr<const FAnimClass> Base = LoadAnimClass(FCacheAddress(Args.BaseAnimClass, Item));
-					if (Base)
+					if (TManagedPtr<const FAnimClass> Base = LoadAnimClass(FCacheAddress(Args.BaseAnimClass, Item)))
 					{
 						TManagedPtr<FAnimClass> Result = Base->Clone();
 
@@ -7315,6 +7364,116 @@ namespace UE::Mutable::Private
 					unimplemented();
 				}
         		
+				break;
+			}
+
+		case EOpType::AC_SKELETALMESH_BREAK:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(AC_SKELETALMESH_BREAK);
+
+				const FOperation::FAnimClassSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshBreakArgs>(Item.At);
+
+				const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
+
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+
+				case 1:
+				{
+					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					if (!SkeletalMesh)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					const TVariant<FCacheAddress, TManagedPtr<const FAnimClass>>& LazyAnimClass = SkeletalMesh->PostProcessAnimClass;
+					if (LazyAnimClass.IsType<TManagedPtr<const FAnimClass>>())
+					{
+						StoreAnimClass(Item, LazyAnimClass.Get<TManagedPtr<const FAnimClass>>());
+						break;
+					}
+
+					const FCacheAddress& AnimClassAddress = LazyAnimClass.Get<FCacheAddress>();
+					if (!AnimClassAddress.At)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					// Lazy anim class
+					const int32 HeapDataIndex = HeapData.Emplace();
+					HeapData[HeapDataIndex].CacheAddress = AnimClassAddress;
+
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(AnimClassAddress));
+					break;
+				}
+
+				case 2:
+				{
+					const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+					StoreAnimClass(Item, LoadAnimClass(OpHeapData.CacheAddress));
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
+				break;
+			}
+
+		case EOpType::AC_SKELETALMESHOBJECT_BREAK:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(AC_SKELETALMESHOBJECT_BREAK);
+
+				const FOperation::FAnimClassSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::FAnimClassSkeletalMeshObjectBreakArgs>(Item.At);
+
+				switch (Item.Stage)
+				{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+					break;
+				}
+
+				case 1:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
+					if (!EngineSkeletalMesh)
+					{
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation AnimClass SkeletalMeshObjectBreak. Post Process Anim Blueprint not set.");
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					UClass* PostProcessAnimBlueprint = EngineSkeletalMesh->GetPostProcessAnimBlueprint();
+					if (!PostProcessAnimBlueprint)
+					{
+						StoreAnimClass(Item, nullptr);
+						break;
+					}
+
+					TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+					Result->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(PostProcessAnimBlueprint));
+
+					StoreAnimClass(Item, Result);
+					break;
+				}
+
+				default:
+					unimplemented();
+				}
+
 				break;
 			}
 
@@ -7477,7 +7636,6 @@ namespace UE::Mutable::Private
 							
 						Result->OverlayMaterial = TVariant<FCacheAddress, TManagedPtr<const FMaterial>>();
 						// Same as the material slots: the material must not inherit the skeletal mesh execution options.
-						//const FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, Item.ExecutionIndex, 0, static_cast<FScheduledOp::EType>(Item.Type));
 						const FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type));
 						Result->OverlayMaterial.Set<FCacheAddress>(CachedOverlayMaterialOp);
 
@@ -7486,6 +7644,10 @@ namespace UE::Mutable::Private
 							Result->OverlayMaterialMaxDrawDistance = LoadScalar(FScheduledOp::FromOpAndOptions(Args.OverlayMaterialMaxDrawDistance, Item, 0));
 						}
 						
+						// Lazy, as the overlay material
+						const FCacheAddress CachedPostProcessAnimationClass(FCacheAddress(Args.PostProcessAnimClass, 0, static_cast<FScheduledOp::EType>(Item.Type)));
+						Result->PostProcessAnimClass.Set<FCacheAddress>(CachedPostProcessAnimationClass);
+
 						Result->LODs.SetNum(NumLODs);
 							
 						// Material slots are also filled when streaming a LOD, since operations that read them must produce the
@@ -7575,8 +7737,7 @@ namespace UE::Mutable::Private
 				case 0:
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options),
-						FScheduledOp(Args.PostProcessAnimClass, Item));
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
 					break;
 				}
 
@@ -7691,7 +7852,6 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
 								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
-								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
 								NewSkeletalMesh->PhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.PhysicsAssetId);
 								NewSkeletalMesh->ShadowPhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
 								NewSkeletalMesh->LODSettings = GetLoadedObjectAsync<USkeletalMeshLODSettings>(Args.LODSettingsId);
@@ -7723,6 +7883,24 @@ namespace UE::Mutable::Private
 									}
 								}
 
+								// Resolve the lazy Post Process Anim Blueprint
+								const TVariant<FCacheAddress, TManagedPtr<const FAnimClass>>& LazyAnimClass = NewSkeletalMesh->PostProcessAnimClass;
+								if (LazyAnimClass.IsType<FCacheAddress>())
+								{
+									const FCacheAddress AnimClassAddress = LazyAnimClass.Get<FCacheAddress>();
+									if (AnimClassAddress.At)
+									{
+										const int32 HeapDataIndex = HeapData.Emplace();
+										HeapData[HeapDataIndex].CacheAddress = AnimClassAddress;
+										HeapData[HeapDataIndex].Resource = NewSkeletalMesh;
+
+										AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(AnimClassAddress));
+										return;
+									}
+
+									NewSkeletalMesh->PostProcessAnimClass.Set<TManagedPtr<const FAnimClass>>(nullptr);
+								}
+
 								StoreSkeletalMesh(Item, NewSkeletalMesh); // TODO SKMPIN This should be StoreSkeletalMeshObject and store a TPassthroughObject<USkeletalMesh>(new USkeletalMesh)
 							}
 							else
@@ -7731,6 +7909,19 @@ namespace UE::Mutable::Private
 							}
 						}();
 
+					break;
+				}
+
+				case 2:
+				{
+					FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+
+					TManagedPtr<FSkeletalMesh> NewSkeletalMesh = ConstCastManagedPtr<FSkeletalMesh>(StaticCastManagedPtr<const FSkeletalMesh>(OpHeapData.Resource));
+					OpHeapData.Resource = nullptr;
+
+					NewSkeletalMesh->PostProcessAnimClass.Set<TManagedPtr<const FAnimClass>>(LoadAnimClass(OpHeapData.CacheAddress));
+
+					StoreSkeletalMesh(Item, NewSkeletalMesh);
 					break;
 				}
 
@@ -9041,6 +9232,57 @@ namespace UE::Mutable::Private
 				{
 					GetLogger().LogInfo(TEXT("Remap UVs: SkeletalMesh - [%d] meshes have a UV layout that cannot be remapped. Their UVs have not been remapped."), NumMeshesUnsupported);
 				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_SETPOSTPROCESSANIMCLASS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_SETPOSTPROCESSANIMCLASS)
+
+			FOperation::FSkeletalMeshSetPostProcessAnimClassArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshSetPostProcessAnimClassArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.SkeletalMesh)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMesh, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMesh, Item));
+				if (!SkeletalMesh)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				// Without an anim class op the mesh keeps its own. A null anim class clears it.
+				if (!Args.PostProcessAnimClass)
+				{
+					StoreSkeletalMesh(Item, SkeletalMesh);
+					break;
+				}
+
+				// Lazy, as the overlay material
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
+				Result->PostProcessAnimClass.Set<FCacheAddress>(FCacheAddress(Args.PostProcessAnimClass, 0, static_cast<FScheduledOp::EType>(Item.Type)));
 
 				StoreSkeletalMesh(Item, Result);
 				break;

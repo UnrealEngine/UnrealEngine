@@ -112,6 +112,9 @@ public:
 	FEdGraphPinReference AnimClassPin;
 
 	UPROPERTY()
+	FEdGraphPinReference PostProcessAnimBPPin;
+
+	UPROPERTY()
 	FEdGraphPinReference OverlayMaterialPin;
 	
 	UPROPERTY()

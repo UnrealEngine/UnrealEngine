@@ -6,18 +6,24 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceSkeletalMesh.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceSkeletalMeshObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeAnimClassConstant.h"
 #include "MuCOE/Nodes/CONodeAnimClassParameter.h"
 #include "MuCOE/Nodes/CONodeAnimClassLink.h"
 #include "MuCOE/Nodes/CONodeAnimClassVariation.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBreak_V2.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshObjectBreak.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 #include "MuT/NodeAnimClassConstant.h"
 #include "MuT/NodeAnimClassParameter.h"
 #include "MuT/NodeAnimClassLink.h"
 #include "MuT/NodeAnimClassSwitch.h"
 #include "MuT/NodeAnimClassConditional.h"
+#include "MuT/NodeAnimClassSkeletalMeshBreak.h"
+#include "MuT/NodeAnimClassSkeletalMeshObjectBreak.h"
 #include "MuT/NodeAnimClassVariation.h"
 #include "MuT/NodeScalarEnumParameter.h"
 
@@ -268,6 +274,45 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassLink> GenerateMutab
 }
 
 
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassSkeletalMeshBreak> GenerateMutableSourceAnimClassSkeletalMeshBreak(const UCONodeSkeletalMeshBreak_V2& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*Node.InputPassthroughMesh.Get());
+	if (!ConnectedMeshPin)
+	{
+		GenerationContext.Log(LOCTEXT("SkeletalMeshBreakPinError", "Skeletal Mesh Break Nodes must be linked to an input Skeletal Mesh Node."), &Node);
+		return nullptr;
+	}
+
+	Ptr<NodeAnimClassSkeletalMeshBreak> Result = new NodeAnimClassSkeletalMeshBreak();
+
+	FSourceSkeletalMeshOptions Options;
+	Options.NumLODs = 0; // Mesh-level data, no LODs required.
+	Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
+
+	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassSkeletalMeshObjectBreak> GenerateMutableSourceAnimClassSkeletalMeshObjectBreak(const UCONodeSkeletalMeshObjectBreak& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	using namespace UE::Mutable::Private;
+
+	const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*Node.InputPassthroughMesh.Get());
+	if (!ConnectedMeshPin)
+	{
+		GenerationContext.Log(LOCTEXT("SkeletalMeshObjectBreakPinError", "Skeletal Mesh Object Break Nodes must be linked to an input Skeletal Mesh Object Node."), &Node);
+		return nullptr;
+	}
+
+	Ptr<NodeAnimClassSkeletalMeshObjectBreak> Result = new NodeAnimClassSkeletalMeshObjectBreak();
+	Result->SkeletalMeshObject = GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
+
+	return Result;
+}
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSourceAnimClass(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 {
 	check(Pin);
@@ -320,6 +365,16 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClass> GenerateMutableSo
 	else if (const UCONodeAnimClassVariation* TypedNodeVar = Cast<UCONodeAnimClassVariation>(Node))
 	{
 		Result = GenerateMutableSourceAnimClassVariation(*TypedNodeVar, GenerationContext);
+	}
+
+	else if (const UCONodeSkeletalMeshBreak_V2* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak_V2>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassSkeletalMeshBreak(*TypedSkeletalMeshBreakNode, GenerationContext);
+	}
+
+	else if (const UCONodeSkeletalMeshObjectBreak* TypedSkeletalMeshObjectBreakNode = Cast<UCONodeSkeletalMeshObjectBreak>(Node))
+	{
+		Result = GenerateMutableSourceAnimClassSkeletalMeshObjectBreak(*TypedSkeletalMeshObjectBreakNode, GenerationContext);
 	}
 
 	else

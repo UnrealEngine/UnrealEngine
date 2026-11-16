@@ -320,6 +320,10 @@ struct FCustomizableObjectCustomVersion
 
 		DescriptorParametersMap,
 
+		SkeletalMeshNodesPostProcessAnimBlueprintPins, // Skeletal Mesh Modify, Make, Break, Object Break and Component nodes get a Post Process Anim Blueprint pin.
+
+		MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin, // Skeletal Mesh Object Make node loses its Post Process Anim Blueprint pin. After SkeletalMeshNodesPostProcessAnimBlueprintPins: the Component nodes take its connection.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

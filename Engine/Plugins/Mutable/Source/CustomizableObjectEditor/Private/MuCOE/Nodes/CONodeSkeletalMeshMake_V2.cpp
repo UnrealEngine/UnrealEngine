@@ -18,6 +18,7 @@ void UCONodeSkeletalMeshMake_V2::AllocateDefaultPins(UCustomizableObjectNodeRema
 	// Inputs
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"), LOCTEXT("OverlayMaterial", "Overlay Material"));
 	OverlayMaterialMaxDrawDistancePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Overlay Material Max Draw Distance"), LOCTEXT("OverlayMaterialMaxDrawDistance", "Overlay Material Max Draw Distance"));
+	PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"), LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 	
 	constexpr uint16 MinAmountOfLODPins = 1;
 	const uint16 NumLODs = !LODPins.IsEmpty() ? LODPins.Num() : MinAmountOfLODPins;
@@ -132,6 +133,23 @@ void UCONodeSkeletalMeshMake_V2::BackwardsCompatibleFixup(int32 CustomizableObje
 		}
 	}
 
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshNodesPostProcessAnimBlueprintPins)
+	{
+		// Nodes spawned by older fixups already have the pin (AllocateDefaultPins).
+		if (!PostProcessAnimBPPin.Get())
+		{
+			// The pins are remapped by position: add the new pin where AllocateDefaultPins creates it, right after the overlay pins.
+			const int32 OverlayMaterialMaxDrawDistancePinIndex = Pins.Find(OverlayMaterialMaxDrawDistancePin.Get());
+			check(OverlayMaterialMaxDrawDistancePinIndex != INDEX_NONE);
+
+			FCreatePinParams PinParams;
+			PinParams.Index = OverlayMaterialMaxDrawDistancePinIndex + 1;
+
+			const FName LocalPostProcessAnimBPPinName(TEXT("Post Process Anim Blueprint"));
+			PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, LocalPostProcessAnimBPPinName,
+				LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"), PinParams);
+		}
+	}
 }
 
 

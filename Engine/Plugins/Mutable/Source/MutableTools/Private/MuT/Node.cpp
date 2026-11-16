@@ -161,6 +161,8 @@
 #include "MuT/NodeAnimClassSwitch.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
+#include "MuT/NodeAnimClassSkeletalMeshBreak.h"
+#include "MuT/NodeAnimClassSkeletalMeshObjectBreak.h"
 #include "MuT/NodeScalarSkeletalMeshBreak.h"
 #include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 #include "MuT/NodeSkeletalMeshClampLODs.h"
@@ -258,6 +260,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeAnimClassSwitch::StaticType = FNodeType(Node::EType::AnimClassSwitch, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassConditional::StaticType = FNodeType(Node::EType::AnimClassConditional, NodeAnimClass::GetStaticType());
 	FNodeType NodeAnimClassVariation::StaticType = FNodeType(Node::EType::AnimClassVariation, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassSkeletalMeshBreak::StaticType = FNodeType(Node::EType::AnimClassSkeletalMeshBreak, NodeAnimClass::GetStaticType());
+	FNodeType NodeAnimClassSkeletalMeshObjectBreak::StaticType = FNodeType(Node::EType::AnimClassSkeletalMeshObjectBreak, NodeAnimClass::GetStaticType());
 
 	FNodeType NodeExtensionData::StaticType = FNodeType(Node::EType::ExtensionData, Node::GetStaticType());
 	FNodeType NodeExtensionDataConstant::StaticType = FNodeType(Node::EType::ExtensionDataConstant, NodeExtensionData::GetStaticType());

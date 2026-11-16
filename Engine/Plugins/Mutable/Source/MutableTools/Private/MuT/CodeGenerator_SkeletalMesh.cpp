@@ -13,6 +13,7 @@
 #include "MuT/ASTOpSkeletalMeshMorph.h"
 #include "MuT/ASTOpSkeletalMeshReshape.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
+#include "MuT/ASTOpSkeletalMeshSetPostProcessAnimClass.h"
 #include "MuT/ASTOpSkeletalMeshClipWithPrimitive.h"
 #include "MuT/ASTOpSkeletalMeshClipWithMesh.h"
 #include "MuT/ASTOpSkeletalMeshToMutable.h"
@@ -205,6 +206,14 @@ namespace UE::Mutable::Private
     		SkeletalMeshNewOp->OverlayMaterialMaxDrawDistance = ASTChild(SkeletalMeshNewOp, ScalarGenerationResult.op);
     	}
     	
+    	// Post Process Anim Blueprint
+    	{
+    		FAnimClassGenerationResult AnimClassResult;
+    		GenerateAnimClass(AnimClassResult, Options.GenericOptions, Node->PostProcessAnimClass);
+
+    		SkeletalMeshNewOp->PostProcessAnimClass = ASTChild(SkeletalMeshNewOp, AnimClassResult.AnimClassOp);
+    	}
+
     	for (int32 LODIndex = 0; LODIndex < Options.FirstLODAvailable; ++LODIndex)
     	{
     		SkeletalMeshNewOp->LODs.Emplace(SkeletalMeshNewOp, nullptr);
@@ -388,6 +397,22 @@ namespace UE::Mutable::Private
 			SkeletalMeshMaterialModifyOp->NewMaterial = MaterialResult.op;
 
 			Result.SkeletalMeshOp = SkeletalMeshMaterialModifyOp;
+		}
+
+		if (Node->PostProcessAnimClass)
+		{
+			FAnimClassGenerationResult AnimClassResult;
+			GenerateAnimClass(AnimClassResult, Options.GenericOptions, Node->PostProcessAnimClass);
+
+			// If the anim class could not be generated the mesh keeps its own. A null result at runtime (e.g. an empty conditional branch) clears it, as Material Modify does.
+			if (AnimClassResult.AnimClassOp)
+			{
+				Ptr<ASTOpSkeletalMeshSetPostProcessAnimClass> SetPostProcessAnimClassOp = new ASTOpSkeletalMeshSetPostProcessAnimClass();
+				SetPostProcessAnimClassOp->SkeletalMesh = Result.SkeletalMeshOp;
+				SetPostProcessAnimClassOp->PostProcessAnimClass = AnimClassResult.AnimClassOp;
+
+				Result.SkeletalMeshOp = SetPostProcessAnimClassOp;
+			}
 		}
 	}
 

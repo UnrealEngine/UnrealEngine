@@ -476,6 +476,9 @@ namespace UE::Mutable::Private
 		/** Remap the texture coordinates channels of a Skeletal Mesh. */
 		SK_REMAPUVS,
 
+		/** Replace the Post Process Anim Blueprint of a Skeletal Mesh. */
+		SK_SETPOSTPROCESSANIMCLASS,
+
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
 
@@ -510,6 +513,9 @@ namespace UE::Mutable::Private
 
 		/** Add an Anim Class to an instance. */
 		IN_ADDANIMCLASS,
+
+		/** Add a Post Process Anim Blueprint to an instance. It overrides the one of the skeletal mesh. */
+		IN_ADDPOSTPROCESSANIMCLASS,
 
         //-----------------------------------------------------------------------------------------
         // Layout operations
@@ -649,6 +655,12 @@ namespace UE::Mutable::Private
 
         /** Select an Anim Class from a set of options based on an int parameter. */
         AC_SWITCH,
+
+        /** Get the Post Process Anim Blueprint of a Skeletal Mesh. */
+        AC_SKELETALMESH_BREAK,
+
+        /** Get the Post Process Anim Blueprint of a Skeletal Mesh Object. */
+        AC_SKELETALMESHOBJECT_BREAK,
 
 		//-----------------------------------------------------------------------------------------
 		// Primitive expression operations
@@ -1648,6 +1660,7 @@ namespace UE::Mutable::Private
     		
     		ADDRESS OverlayMaterial;
     		ADDRESS OverlayMaterialMaxDrawDistance;
+    		ADDRESS PostProcessAnimClass;
     	};
 
 		struct FSkeletalMeshMergeArgs
@@ -1694,6 +1707,16 @@ namespace UE::Mutable::Private
 			CONSTANT_NAME Tag;
 			ADDRESS BaseAnimClass;
 			ADDRESS AddedAnimClass;
+		};
+
+		struct FAnimClassSkeletalMeshBreakArgs
+		{
+			ADDRESS SkeletalMesh;
+		};
+
+		struct FAnimClassSkeletalMeshObjectBreakArgs
+		{
+			ADDRESS SkeletalMeshObject;
 		};
 
 		struct FAnimClassConvertArgs
@@ -1757,10 +1780,15 @@ namespace UE::Mutable::Private
     		int8 UVSources[MUTABLE_MAX_UV_CHANNELS];
     	};
 
-    	struct FSkeletalMeshObjectConvertArgs
+    	struct FSkeletalMeshSetPostProcessAnimClassArgs
     	{
     		ADDRESS SkeletalMesh;
     		ADDRESS PostProcessAnimClass;
+    	};
+
+    	struct FSkeletalMeshObjectConvertArgs
+    	{
+    		ADDRESS SkeletalMesh;
     		PASSTHROUGH_ID PhysicsAssetId;
     		PASSTHROUGH_ID ShadowPhysicsAssetId;
     		PASSTHROUGH_ID LODSettingsId;

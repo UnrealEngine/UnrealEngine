@@ -289,7 +289,7 @@ void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjec
 			UCONodeSkeletalMeshModify* CastedNode = CastChecked<UCONodeSkeletalMeshModify>(Node);
 			
 			// Static inputs
-			CastedNode->MutableSkeletalMeshPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+			CastedNode->MutableSkeletalMeshInputPin = CastedNode->CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 		
 			// Output
 			CastedNode->CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
@@ -317,6 +317,30 @@ void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjec
 		};
 		
 		FixupReconstructPins(CreateRemapPinsByName(), PinAllocationLambdaExpr);
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshNodesPostProcessAnimBlueprintPins)
+	{
+		// The pins are remapped by position: add the new pin where AllocateDefaultPins creates it, right in front of the output pin.
+		check(MutableSkeletalMeshInputPin.Get());
+		check(PostProcessAnimBPPin.Get() == nullptr);
+
+		const int32 OutputPinIndex = Pins.IndexOfByPredicate([](const UEdGraphPin* Entry)
+		{
+			return Entry->Direction == EGPD_Output && Entry->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh;
+		});
+		check(OutputPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = OutputPinIndex;
+
+		const FName LocalPostProcessAnimBPPinName(TEXT("Post Process Anim Blueprint"));
+		PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, LocalPostProcessAnimBPPinName,
+			LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"), PinParams);
+
+		// Old nodes did not store the output pin reference.
+		check(MutableSkeletalMeshOutputPin.Get() == nullptr);
+		MutableSkeletalMeshOutputPin = Pins[OutputPinIndex + 1];
 	}
 }
 
@@ -459,10 +483,11 @@ FText UCONodeSkeletalMeshModify::GetPinEditableName(const UEdGraphPin& Pin) cons
 void UCONodeSkeletalMeshModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Static inputs
-	MutableSkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+	MutableSkeletalMeshInputPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+	PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"), LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 	
 	// Output
-	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
+	MutableSkeletalMeshOutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 	
 	// Runtime Slot added pins
 	int32 MaterialSlotPairIndex = 0;

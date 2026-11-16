@@ -1622,6 +1622,7 @@ namespace UE::Mutable::Private
     		
     			RecurseWithCurrentState(TypedOp->OverlayMaterial.child());
     			RecurseWithCurrentState(TypedOp->OverlayMaterialMaxDrawDistance.child());
+    			RecurseWithCurrentState(TypedOp->PostProcessAnimClass.child());
 
     			for (const ASTChild& LOD : TypedOp->LODs)
     			{

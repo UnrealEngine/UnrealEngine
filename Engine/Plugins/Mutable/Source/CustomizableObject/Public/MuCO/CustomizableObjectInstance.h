@@ -373,6 +373,9 @@ public:
 	 * - Skeletal mesh, override materials, overlay material, per material slot overlay materials (exactly): always.
 	 * - Anim class (and its linked anim sub-graphs): when the CO has an anim class connected to the component (the
 	 *   generated class, or nullptr if it evaluated to none). Otherwise left alone.
+	 * - Post Process Anim Blueprint override (SetOverridePostProcessAnimBP): the same, when the CO has one connected to the
+	 *   component. The linked anim sub-graphs of the one in use (the override, else the mesh's) are applied.
+	 * Linked anim sub-graphs are applied to the anim instances the component has: apply to a registered component.
 	 * - Physics asset (the generated mesh's): only if SetReplacePhysicsAssets is enabled. Otherwise left alone.
 	 * Values are compared before setting, so applying an unchanged state does nothing.
 	 *

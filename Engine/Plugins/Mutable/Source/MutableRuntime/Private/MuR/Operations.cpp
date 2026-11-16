@@ -849,6 +849,7 @@ namespace UE::Mutable::Private
 			
         	f(Args.OverlayMaterial);
         	f(Args.OverlayMaterialMaxDrawDistance);
+        	f(Args.PostProcessAnimClass);
 
         	const TArray<FOperation::ADDRESS>& MaterialAddresses = program.ConstantUInt32Lists[Args.MaterialSlotMaterials];
         	const TArray<FOperation::ADDRESS>& LODsAddresses = program.ConstantUInt32Lists[Args.LODs];
@@ -914,6 +915,24 @@ namespace UE::Mutable::Private
 
 			f(Args.BaseAnimClass);
 			f(Args.AddedAnimClass);
+
+			break;
+		}
+
+		case EOpType::AC_SKELETALMESH_BREAK:
+		{
+			FOperation::FAnimClassSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::FAnimClassSkeletalMeshBreakArgs>(at);
+
+			f(Args.SkeletalMesh);
+
+			break;
+		}
+
+		case EOpType::AC_SKELETALMESHOBJECT_BREAK:
+		{
+			FOperation::FAnimClassSkeletalMeshObjectBreakArgs Args = program.GetOpArgs<FOperation::FAnimClassSkeletalMeshObjectBreakArgs>(at);
+
+			f(Args.SkeletalMeshObject);
 
 			break;
 		}
@@ -989,12 +1008,20 @@ namespace UE::Mutable::Private
         	break;
         }
 
+        case EOpType::SK_SETPOSTPROCESSANIMCLASS:
+        {
+        	FOperation::FSkeletalMeshSetPostProcessAnimClassArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshSetPostProcessAnimClassArgs>(at);
+        	f(Args.SkeletalMesh);
+        	f(Args.PostProcessAnimClass);
+
+        	break;
+        }
+
         case EOpType::SKO_CONVERT:
         {
         	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);
 
         	f(Args.SkeletalMesh);
-        	f(Args.PostProcessAnimClass);
 
         	break;
         }
@@ -1031,6 +1058,7 @@ namespace UE::Mutable::Private
         
         case EOpType::IN_ADDSKELETALMESH:
         case EOpType::IN_ADDANIMCLASS:
+        case EOpType::IN_ADDPOSTPROCESSANIMCLASS:
         {
         	const FOperation::InstanceAddArgs Args = program.GetOpArgs<FOperation::InstanceAddArgs>(at);
 

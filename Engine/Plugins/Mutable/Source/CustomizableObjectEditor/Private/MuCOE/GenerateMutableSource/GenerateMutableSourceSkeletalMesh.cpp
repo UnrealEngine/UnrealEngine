@@ -3,6 +3,7 @@
 #include "GenerateMutableSourceSkeletalMesh.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceAnimClass.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourcePrimitive.h"
 #include "GenerateMutableSourceBool.h"
@@ -79,6 +80,14 @@ namespace UE::Mutable::Private
 			SkeletalMeshNode->OverlayMaterialMaxDrawDistance = GenerateMutableSourceFloat(FloatNodePin, GenerationContext);
 		}
 		
+		// Post Process Anim Blueprint
+		const UEdGraphPin* PostProcessAnimBPPin = Node.PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			SkeletalMeshNode->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
 		// LOD Pins
 		
 		const TArray<FEdGraphPinReference>& LODPins = Node.LODPins;
@@ -157,7 +166,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<NodeSkeletalMeshModify> Result = new NodeSkeletalMeshModify();
 				
-		const UEdGraphPin* BaseSkeletalMeshPin = Node.MutableSkeletalMeshPin.Get();
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.MutableSkeletalMeshInputPin.Get();
 		check(BaseSkeletalMeshPin);
 		if (const UEdGraphPin* ConnectedBaseSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
 		{
@@ -210,6 +219,14 @@ namespace UE::Mutable::Private
 			Result->SlotMaterials.Add(MoveTemp(Slot));
 		}
 		
+		// Post Process Anim Blueprint
+		const UEdGraphPin* PostProcessAnimBPPin = Node.PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			Result->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
 		return Result;
 	}
 

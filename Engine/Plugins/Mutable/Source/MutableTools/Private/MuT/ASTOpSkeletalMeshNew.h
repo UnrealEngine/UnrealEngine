@@ -37,6 +37,9 @@ namespace UE::Mutable::Private
 		/** Max distnace where the overlay material will stop being rendered.*/
 		ASTChild OverlayMaterialMaxDrawDistance;
 		
+		/** Post Process Anim Blueprint of the resulting skeletal mesh. */
+		ASTChild PostProcessAnimClass;
+
 		ASTOpSkeletalMeshNew();
 		ASTOpSkeletalMeshNew(const ASTOpSkeletalMeshNew&) = delete;
 		virtual ~ASTOpSkeletalMeshNew() override;

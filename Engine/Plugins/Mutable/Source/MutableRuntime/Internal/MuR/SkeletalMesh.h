@@ -89,6 +89,7 @@ namespace UE::Mutable::Private
 
 			New->PassthroughObject = PassthroughObject;
 			New->PostProcessAnimClass = PostProcessAnimClass;
+			New->PostProcessAnimLODThreshold = PostProcessAnimLODThreshold;
 			New->PhysicsAsset = PhysicsAsset;
 			New->ShadowPhysicsAsset = ShadowPhysicsAsset;
 			New->bEnablePerPolyCollision = bEnablePerPolyCollision;
@@ -127,7 +128,11 @@ namespace UE::Mutable::Private
 			return New;
 		}
 
-		TManagedPtr<const FAnimClass> PostProcessAnimClass;
+		/** Lazy, as the Overlay Material: resolved by SKO_CONVERT and AC_SKELETALMESH_BREAK. Address 0 means none. */
+		TVariant<FCacheAddress, TManagedPtr<const FAnimClass>> PostProcessAnimClass;
+
+		/** Post Process Anim Blueprint LOD threshold of the source mesh asset. INDEX_NONE for Skeletal Mesh Make nodes (no pin yet). */
+		int32 PostProcessAnimLODThreshold = INDEX_NONE;
 
     	UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>> PassthroughObject;
 

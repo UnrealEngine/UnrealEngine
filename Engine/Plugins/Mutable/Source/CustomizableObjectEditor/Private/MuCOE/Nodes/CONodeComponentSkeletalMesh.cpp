@@ -90,6 +90,8 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 
 	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass);
+	PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
+		LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"),
 		LOCTEXT("OverlayMaterial", "Overlay Material"));
 	
@@ -148,6 +150,22 @@ void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableOb
 				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
 			}
 		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshNodesPostProcessAnimBlueprintPins)
+	{
+		// Add the pin under the Anim Class pin, as AllocateDefaultPins does
+		check(PostProcessAnimBPPin.Get() == nullptr);
+
+		const int32 AnimClassPinIndex = Pins.IndexOfByKey(AnimClassPin.Get());
+		check(AnimClassPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = AnimClassPinIndex + 1;
+
+		// The Skeletal Mesh Object Make node's MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin fixup connects it.
+		PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
+			LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"), PinParams);
 	}
 }
 

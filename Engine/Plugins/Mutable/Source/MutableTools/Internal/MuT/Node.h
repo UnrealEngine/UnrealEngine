@@ -178,6 +178,8 @@ namespace UE::Mutable::Private
 			AnimClassSwitch,
 			AnimClassConditional,
 			AnimClassVariation,
+			AnimClassSkeletalMeshBreak,
+			AnimClassSkeletalMeshObjectBreak,
 
 			Component,
 			ComponentNew,

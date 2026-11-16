@@ -6,7 +6,6 @@
 
 #include "MuR/PassthroughObject.h"
 #include "MuR/Ptr.h"
-#include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "UObject/PerPlatformProperties.h"
 #include "PerQualityLevelProperties.h"
@@ -20,8 +19,6 @@ namespace UE::Mutable::Private
 	{
 	public:
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
-
-		Ptr<NodeAnimClass> PostProcessAnimClass;
 
 		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;

@@ -9,8 +9,7 @@
 namespace UE::Mutable::Private
 {
 	ASTOpSkeletalMeshObjectConvert::ASTOpSkeletalMeshObjectConvert() :
-		SkeletalMesh(this),
-		PostProcessAnimClass(this)
+		SkeletalMesh(this)
 	{
 	}
 	
@@ -34,7 +33,6 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpSkeletalMeshObjectConvert* Other = static_cast<const ASTOpSkeletalMeshObjectConvert*>(&OtherUntyped);
 			return SkeletalMesh == Other->SkeletalMesh &&
-				PostProcessAnimClass == Other->PostProcessAnimClass &&
 				PhysicsAssetId == Other->PhysicsAssetId &&
 				ShadowPhysicsAssetId == Other->ShadowPhysicsAssetId &&
 				bEnablePerPolyCollision == Other->bEnablePerPolyCollision &&
@@ -58,7 +56,6 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 		
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
-		Result = HashCombineFast(Result, GetTypeHash(PostProcessAnimClass));
 		Result = HashCombineFast(Result, GetTypeHash(PhysicsAssetId));
 		Result = HashCombineFast(Result, GetTypeHash(ShadowPhysicsAssetId));
 		Result = HashCombineFast(Result, GetTypeHash(bEnablePerPolyCollision));
@@ -82,7 +79,6 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshObjectConvert> New = new ASTOpSkeletalMeshObjectConvert();
 		
 		New->SkeletalMesh = MapChild(SkeletalMesh.child());
-		New->PostProcessAnimClass = MapChild(PostProcessAnimClass.child());
 		New->PhysicsAssetId = PhysicsAssetId;
 		New->ShadowPhysicsAssetId = ShadowPhysicsAssetId;
 		New->bEnablePerPolyCollision = bEnablePerPolyCollision;
@@ -104,7 +100,6 @@ namespace UE::Mutable::Private
 	void ASTOpSkeletalMeshObjectConvert::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
 		Func(SkeletalMesh);
-		Func(PostProcessAnimClass);
 	}
 
 
@@ -121,11 +116,6 @@ namespace UE::Mutable::Private
 		if (SkeletalMesh)
 		{
 			Args.SkeletalMesh = SkeletalMesh->LinkedAddress;
-		}
-
-		if (PostProcessAnimClass)
-		{
-			Args.PostProcessAnimClass = PostProcessAnimClass->LinkedAddress;
 		}
 
 		Args.PhysicsAssetId = PhysicsAssetId;

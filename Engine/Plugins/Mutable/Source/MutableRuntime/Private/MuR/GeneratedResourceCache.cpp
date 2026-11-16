@@ -290,7 +290,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FGeneratedResourceCache::Publish(const FSkeletalMeshKey& Key, const FGeometryKey& GeometryKey, USkeletalMesh* Value, const TWeakObjectPtr<UObject>& Holder)
+	void FGeneratedResourceCache::Publish(const FSkeletalMeshKey& Key, const FGeometryKey& GeometryKey, USkeletalMesh* Value, const TManagedPtr<const FAnimClass>& PostProcessAnimClass, const TWeakObjectPtr<UObject>& Holder)
 	{
 		if (!Value || (!Key.SkeletalMeshId && !GeometryKey.SkeletalMeshGeometryId))
 		{
@@ -311,7 +311,17 @@ namespace UE::Mutable::Private
 
 		FEntry& Entry = Resources.FindOrAdd(TWeakObjectPtr<UObject>(Value));
 		Entry.Holders.AddUnique(Holder);
+		Entry.PostProcessAnimClass = PostProcessAnimClass;
 		RecordChildren(Entry, Value);
+	}
+
+
+	TManagedPtr<const FAnimClass> FGeneratedResourceCache::GetPostProcessAnimClass(const USkeletalMesh* SkeletalMesh)
+	{
+		UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+		const FEntry* Entry = Resources.Find(TWeakObjectPtr<UObject>(const_cast<USkeletalMesh*>(SkeletalMesh)));
+		return Entry ? Entry->PostProcessAnimClass : nullptr;
 	}
 
 

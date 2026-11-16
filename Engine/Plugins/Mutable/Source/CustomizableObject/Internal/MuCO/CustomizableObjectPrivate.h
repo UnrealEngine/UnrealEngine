@@ -1202,6 +1202,9 @@ enum class ECustomizableObjectVersions : int32
 
 	SK_REMAPUVS,
 
+	// Post Process Anim Blueprint moved from SKO_CONVERT to the skeletal mesh ops.
+	SkeletalMeshPostProcessAnimClass,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

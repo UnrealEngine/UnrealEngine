@@ -54,4 +54,7 @@ public:
 	
 	UPROPERTY()
 	FEdGraphPinReference OverlayMaterialMaxDrawDistancePin;
+
+	UPROPERTY()
+	FEdGraphPinReference PostProcessAnimBPPin;
 };

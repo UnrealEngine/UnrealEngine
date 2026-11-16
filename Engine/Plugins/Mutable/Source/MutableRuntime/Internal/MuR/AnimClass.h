@@ -8,13 +8,14 @@
 
 class UClass;
 
+#define UE_API MUTABLERUNTIME_API
 
 namespace UE::Mutable::Private
 {
 	class FAnimClass : public FResource
 	{
 	public:
-		virtual int32 GetDataSize() const override;
+		UE_API virtual int32 GetDataSize() const override;
 
 		TManagedPtr<FAnimClass> Clone() const;
 
@@ -23,3 +24,5 @@ namespace UE::Mutable::Private
 		TMap<FName, TManagedPtr<const FAnimClass>> LinkedAnimClass;
 	};
 }
+
+#undef UE_API

@@ -97,7 +97,7 @@ public:
 	FEdGraphPinReference SkeletalMeshPin;
 
 	UPROPERTY()
-	FEdGraphPinReference PostProcessAnimBPPin;
+	FEdGraphPinReference PostProcessAnimBPPin_DEPRECATED;
 
 	UPROPERTY()
 	FEdGraphPinReference PassthroughSkeletalMeshPin;

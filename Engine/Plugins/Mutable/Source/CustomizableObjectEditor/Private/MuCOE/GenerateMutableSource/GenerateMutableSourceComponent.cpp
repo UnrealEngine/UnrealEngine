@@ -112,6 +112,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			}
 		}
 
+		// Post Process Anim Blueprint (overrides the one of the skeletal mesh)
+		const UEdGraphPin* PostProcessAnimBPPin = NodeComponentMesh->PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			NodeComponentNew->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
 		// Overlay material  (applied to the whole component)
 		const UEdGraphPin* MaterialAssetPin = NodeComponentMesh->GetOverlayMaterialAssetPin().Get();
 		check(MaterialAssetPin);

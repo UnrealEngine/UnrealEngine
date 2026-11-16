@@ -7,6 +7,7 @@
 #include "HAL/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
+#include "MuT/NodeAnimClass.h"
 #include "MuT/NodeLOD.h"
 
 
@@ -37,6 +38,9 @@ namespace UE::Mutable::Private
 
 		// List of slot overrides. Each entry targets a slot by name or by index and assigns it a Material.
 		TArray<FSlotMaterial> SlotMaterials;
+
+		// Replaces the Post Process Anim Blueprint of the skeletal mesh when set.
+		Ptr<NodeAnimClass> PostProcessAnimClass;
 
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

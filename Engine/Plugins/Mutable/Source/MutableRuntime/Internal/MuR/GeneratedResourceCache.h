@@ -5,6 +5,7 @@
 #include "Async/Mutex.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "MuR/AnimClass.h"
 #include "MuR/ResourceID.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
@@ -139,9 +140,13 @@ namespace UE::Mutable::Private
 		/** Move a resource from Exclusive to Shared, and pin every resource it references. Publishing a mesh under an
 		 * invalid FSkeletalMeshId registers only its geometry, which is how a mesh whose materials are not stable is made
 		 * available for geometry reuse but not as a finished mesh. */
-		UE_API void Publish(const FSkeletalMeshKey& Key, const FGeometryKey& GeometryKey, USkeletalMesh* Value, const TWeakObjectPtr<UObject>& Holder);
+		UE_API void Publish(const FSkeletalMeshKey& Key, const FGeometryKey& GeometryKey, USkeletalMesh* Value, const TManagedPtr<const FAnimClass>& PostProcessAnimClass, const TWeakObjectPtr<UObject>& Holder);
 		UE_API void Publish(const FMaterialKey& Key, UMaterialInterface* Value, const TWeakObjectPtr<UObject>& Holder);
 		UE_API void Publish(const FTextureKey& Key, UTexture2D* Value, const TWeakObjectPtr<UObject>& Holder);
+
+		/** The Post Process Anim Blueprint a published skeletal mesh was generated with, with its linked anim classes, which the
+		 * USkeletalMesh can not store. Null if it has none or is not published. */
+		UE_API TManagedPtr<const FAnimClass> GetPostProcessAnimClass(const USkeletalMesh* SkeletalMesh);
 
 		/** Declare the complete set of generated resources Holder is using, replacing whatever it was recorded as holding
 		 * before. Called once at the end of an update, so that resources the holder stopped using become available to
@@ -166,6 +171,9 @@ namespace UE::Mutable::Private
 			/** Resources this one references while it is published: the materials of a mesh, the textures of a material.
 			 * Recorded when publishing because the reference lives inside the resource, not in this table. */
 			TArray<TWeakObjectPtr<UObject>> Children;
+
+			/** For a skeletal mesh: its Post Process Anim Blueprint, with its linked anim classes. */
+			TManagedPtr<const FAnimClass> PostProcessAnimClass;
 		};
 
 		/** Requires Lock to be held. */

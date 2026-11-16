@@ -7,6 +7,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
+#include "MuR/AnimClass.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/SkeletalMesh.h"
@@ -1283,11 +1284,28 @@ namespace UnrealConversionUtils
 			Contexts
 		]()
 		{
+			// Overlay Material
+			{
 			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
 			PassthroughOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(SkeletalMesh->GetOverlayMaterial()));
 			
 			Result->OverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughOverlayMaterial);
 			Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
+			}
+			
+			// Post process animation blueprint
+			{
+				TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
+				if (UClass* PostProcessAnimBlueprint = SkeletalMesh->GetPostProcessAnimBlueprint())
+				{
+					TManagedPtr<UE::Mutable::Private::FAnimClass> PassthroughPostProcessAnimClass = MakeManaged<UE::Mutable::Private::FAnimClass>();
+					PassthroughPostProcessAnimClass->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(PostProcessAnimBlueprint));
+					PostProcessAnimClass = PassthroughPostProcessAnimClass;
+				}
+
+				Result->PostProcessAnimClass.Set<TManagedPtr<const UE::Mutable::Private::FAnimClass>>(PostProcessAnimClass);
+				Result->PostProcessAnimLODThreshold = SkeletalMesh->GetPostProcessAnimGraphLODThreshold();
+			}
 
 			Result->LODs.SetNum(LODEnd);
 			for (int32 LODIndex = LODBegin; LODIndex < LODEnd; ++LODIndex)

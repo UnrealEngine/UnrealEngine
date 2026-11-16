@@ -131,13 +131,6 @@ namespace UE::Mutable::Private
     	
     	Op->SkeletalMesh = LastSkeletalMeshOp;
 
-    	if (Node->PostProcessAnimClass)
-    	{
-    		FAnimClassGenerationResult AnimClassResult;
-    		GenerateAnimClass(AnimClassResult, Options.GenericOptions, Node->PostProcessAnimClass);
-    		Op->PostProcessAnimClass = AnimClassResult.AnimClassOp;
-    	}
-
     	Op->PhysicsAssetId = Node->PhysicsAssetId;
     	Op->ShadowPhysicsAssetId = Node->ShadowPhysicsAssetId;
     	Op->bEnablePerPolyCollision = Node->bEnablePerPolyCollision;

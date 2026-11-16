@@ -4,6 +4,7 @@
 
 #include "Tasks/Task.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Find.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Misc/PackageAccessTracking.h"
@@ -955,20 +956,25 @@ bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSk
 
 /** Recursively link the tagged sub-graphs described by an FAnimClass onto AnimInstance.
  *  FAnimClass is a tree: each linked sub-graph may itself link further sub-graphs, so
- *  we descend into the instance that was just linked in and apply its links too. */
-void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton)
+ *  we descend into the instance that was just linked in and apply its links too.
+ *  A tag without a class empties its slot. Returns true if any slot changed. */
+bool LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton)
 {
+	bool bChanged = false;
+
 	for (const TPair<FName, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>>& Pair : AnimClass.LinkedAnimClass)
 	{
 		const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& LinkedAnimClass = Pair.Value;
-		if (!LinkedAnimClass)
-		{
-			continue;
-		}
+		const TStrongObjectPtr<UClass> Class = LinkedAnimClass ? UE::Mutable::Private::GetPassthroughObject(LinkedAnimClass->PassthroughObject) : TStrongObjectPtr<UClass>();
 
-		const TStrongObjectPtr<UClass> Class = UE::Mutable::Private::GetPassthroughObject(LinkedAnimClass->PassthroughObject);
+		const UAnimInstance* PreviousLinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key);
+		const UClass* PreviousClass = PreviousLinkedAnimInstance ? PreviousLinkedAnimInstance->GetClass() : nullptr;
+
 		if (!Class.IsValid())
 		{
+			// The tag selects no class: empty its slot, in case a previous update linked one
+			AnimInstance.LinkAnimGraphByTag(Pair.Key, nullptr);
+			bChanged |= PreviousClass != nullptr;
 			continue;
 		}
 		
@@ -982,11 +988,16 @@ void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Priv
 
 		AnimInstance.LinkAnimGraphByTag(Pair.Key, Class.Get());
 
-		if (UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key))
+		UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key);
+		bChanged |= (LinkedAnimInstance ? LinkedAnimInstance->GetClass() : nullptr) != PreviousClass;
+
+		if (LinkedAnimInstance)
 		{
-			LinkAnimClassSubGraphs(*LinkedAnimInstance, *LinkedAnimClass, BaseSkeleton);
+			bChanged |= LinkAnimClassSubGraphs(*LinkedAnimInstance, *LinkedAnimClass, BaseSkeleton);
 		}
 	}
+
+	return bChanged;
 }
 
 
@@ -1153,6 +1164,9 @@ void UCustomizableObjectSystemPrivate::DiscardInstance(UCustomizableObjectInstan
 	MUTABLE_CPUPROFILER_SCOPE(DiscardInstance);
 
 	UCustomizableInstancePrivate* InstancePrivate = Instance.GetPrivate();
+
+	// What was applied to the components, which InvalidateGeneratedData empties
+	const TArray<FCustomizableInstanceComponentData> AppliedComponentsData = MoveTemp(InstancePrivate->ComponentsData);
 	InstancePrivate->InvalidateGeneratedData();
 
 	UCustomizableObject* Object = Instance.GetCustomizableObject();
@@ -1174,12 +1188,15 @@ void UCustomizableObjectSystemPrivate::DiscardInstance(UCustomizableObjectInstan
 		Parent->EmptyOverrideMaterials();
 		USkeletalMesh* SkeletalMesh = nullptr;
 
+		const FName& ComponentName = InstanceUsage->GetComponentName();
 		if (!InstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
 			Object->bEnableUseRefSkeletalMeshAsPlaceholder)
 		{
-			const FName& ComponentName = InstanceUsage->GetComponentName();
 			SkeletalMesh = Object->GetSkeletalMeshComponentReferenceSkeletalMesh(ComponentName);
 		}
+
+		InstancePrivate->RemoveAppliedComponentData(*Parent,
+			Algo::FindBy(AppliedComponentsData, ComponentName, &FCustomizableInstanceComponentData::ComponentName), SkeletalMesh);
 
 		Parent->SetSkeletalMesh(SkeletalMesh);
 
@@ -1970,8 +1987,41 @@ namespace impl
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetAnimClassResult"), [=]() mutable
 					{
 						UE::Mutable::Private::FGetAnimClassResult& Result = GetAnimClassTask.GetResult();
+						if (!Result.bWasOperationSuccessful)
+						{
+							UE_LOGF(LogMutable, Verbose, "Mutable failed to generate the Anim Class of a component, aborting update.");
+							OperationData->bIsUpdateAborted = true;
+							return;
+						}
+
 						check(Result.MutableAnimClass);
 						Component->AnimClass = Result.MutableAnimClass;
+						OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
+					},
+					GetAnimClassTask,
+					LowLevelTasks::ETaskPriority::Inherit));
+				}
+
+				// Post Process Anim Blueprint (only present if the component has one connected).
+				Component->PostProcessAnimClassId = Instance->GetPostProcessAnimClassId(ComponentIndex);
+				if (Component->PostProcessAnimClassId)
+				{
+					UE::Tasks::TTask<UE::Mutable::Private::FGetAnimClassResult> GetAnimClassTask = OperationData->MutableSystem->GetAnimClass(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->PostProcessAnimClassId);
+					UE::Tasks::AddNested(GetAnimClassTask);
+					LastTask = GetAnimClassTask;
+
+					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetPostProcessAnimClassResult"), [=]() mutable
+					{
+						UE::Mutable::Private::FGetAnimClassResult& Result = GetAnimClassTask.GetResult();
+						if (!Result.bWasOperationSuccessful)
+						{
+							UE_LOGF(LogMutable, Verbose, "Mutable failed to generate the Post Process Anim Blueprint of a component, aborting update.");
+							OperationData->bIsUpdateAborted = true;
+							return;
+						}
+
+						check(Result.MutableAnimClass);
+						Component->PostProcessAnimClass = Result.MutableAnimClass;
 						OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 					},
 					GetAnimClassTask,

@@ -590,6 +590,14 @@ namespace UE::Mutable::Private
 			AnimClassOp = AnimClassResult.AnimClassOp;
 		}
 
+		Ptr<ASTOp> PostProcessAnimClassOp;
+		if (InNode->PostProcessAnimClass)
+		{
+			FAnimClassGenerationResult AnimClassResult;
+			GenerateAnimClass(AnimClassResult, Options, InNode->PostProcessAnimClass);
+			PostProcessAnimClassOp = AnimClassResult.AnimClassOp;
+		}
+
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
 		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 
@@ -599,7 +607,7 @@ namespace UE::Mutable::Private
 		// There could be more concurrency here, but it doesn't look like it is relevant yet.
 		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
 			[
-				LastInstOp, AnimClassOp, InNode, Options,
+				LastInstOp, AnimClassOp, PostProcessAnimClassOp, InNode, Options,
 				this
 			]
 			() mutable
@@ -657,6 +665,17 @@ namespace UE::Mutable::Private
 					AddAnimClassOp->AnimClass = AnimClassOp;
 
 					LastInstOp = AddAnimClassOp;
+				}
+
+				// Post Process Anim Blueprint (applied to the component instance, overriding the skeletal mesh's one).
+				if (PostProcessAnimClassOp)
+				{
+					Ptr<ASTOpAddAnimClass> AddPostProcessAnimClassOp = new ASTOpAddAnimClass();
+					AddPostProcessAnimClassOp->Type = EOpType::IN_ADDPOSTPROCESSANIMCLASS;
+					AddPostProcessAnimClassOp->Instance = LastInstOp;
+					AddPostProcessAnimClassOp->AnimClass = PostProcessAnimClassOp;
+
+					LastInstOp = AddPostProcessAnimClassOp;
 				}
 
 				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();

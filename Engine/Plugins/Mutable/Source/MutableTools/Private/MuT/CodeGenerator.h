@@ -63,6 +63,8 @@ namespace UE::Mutable::Private
 	class NodeAnimClassSwitch;
 	class NodeAnimClassConditional;
 	class NodeAnimClassVariation;
+	class NodeAnimClassSkeletalMeshBreak;
+	class NodeAnimClassSkeletalMeshObjectBreak;
 	class NodeSkeletalMeshConvert;
 	class NodeExternalSwitch;
 	class NodeExternalConditional;
@@ -1064,6 +1066,8 @@ namespace UE::Mutable::Private
     	void GenerateAnimClass_Switch(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassSwitch*);
     	void GenerateAnimClass_Conditional(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassConditional*);
     	void GenerateAnimClass_Variation(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassVariation*);
+    	void GenerateAnimClass_SkeletalMeshBreak(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassSkeletalMeshBreak*);
+    	void GenerateAnimClass_SkeletalMeshObjectBreak(FAnimClassGenerationResult& Result, const FGenericGenerationOptions&, const NodeAnimClassSkeletalMeshObjectBreak*);
 
     	//-----------------------------------------------------------------------------------------
     	struct FExternalGenerationOptions 

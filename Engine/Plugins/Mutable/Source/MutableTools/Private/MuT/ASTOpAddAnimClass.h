@@ -13,11 +13,11 @@ namespace UE::Mutable::Private
 	struct FProgram;
 
 
-	/** Adds an Anim Class to an instance component (IN_ADDANIMCLASS). */
+	/** Adds an Anim Class (IN_ADDANIMCLASS) or a Post Process Anim Blueprint (IN_ADDPOSTPROCESSANIMCLASS) to an instance component. */
 	class ASTOpAddAnimClass final : public ASTOp
 	{
 	public:
-		static const EOpType Type = EOpType::IN_ADDANIMCLASS;
+		EOpType Type = EOpType::IN_ADDANIMCLASS;
 
 		ASTChild Instance;
 		ASTChild AnimClass;

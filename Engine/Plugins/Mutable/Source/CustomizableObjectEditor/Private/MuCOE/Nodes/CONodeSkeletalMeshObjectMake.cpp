@@ -4,12 +4,14 @@
 
 #include "CONodeComponentSkeletalMesh.h"
 #include "CONodeSkeletalMeshMake_V2.h"
+#include "CONodeSkeletalMeshModify.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "MuCO/CustomizableObject.h"
+#include "MuCOE/CustomizableObjectSchemaActions.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/SkeletalMeshLODSettingsAccess.h"
@@ -21,11 +23,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshObjectMake)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
-
-namespace
-{
-	const FName PostProcessAnimBPPinName(TEXT("Post Process Anim Blueprint"));
-}
 
 
 static_assert(MUTABLE_MAX_LOD_COUNT == 15, "Update the ClampMax metadata of UCONodeSkeletalMeshObjectMake::NumLODs, which cannot use the macro.");
@@ -72,7 +69,6 @@ void UCONodeSkeletalMeshObjectMake::AllocateDefaultPins(UCustomizableObjectNodeR
 {
 	MeshNamePin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	SkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
-	PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, PostProcessAnimBPPinName, LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 
 	PassthroughSkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 }
@@ -152,7 +148,7 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshObjectMakeAddPostProcessAnimBPPin)
 	{
-		PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, PostProcessAnimBPPinName, LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
+		PostProcessAnimBPPin_DEPRECATED = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"), LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 	}
 
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletalMeshSettingsToSkeletalMeshObjectMakeNode)
@@ -242,6 +238,88 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 		{
 			UE_LOGF(LogMutable, Warning, "Backwards compatible code could not fixup the Skeleton and LOD info of node %ls in object %ls. No Skeletal Mesh Component node is connected to it.", *GetName(), *GetOutermost()->GetName());
 		}
+	}
+	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin)
+	{
+		// The Skeletal Mesh Component nodes this node feeds take the pin's Anim Class: as this pin was, theirs is applied after the
+		// merges. If this node also feeds other nodes (switches, conditionals, macros, Expose Pin nodes) and the skeletal mesh pin is
+		// connected, a Skeletal Mesh Modify node takes it for the components behind them. Without a mesh there is nothing to modify.
+		// Pins are only followed through reroutes, never through Expose and External Pin nodes into other objects, which may have
+		// already run their fixups.
+		UEdGraphPin* PostProcessAnimBPPin = PostProcessAnimBPPin_DEPRECATED.Get();
+		check(PostProcessAnimBPPin);
+
+		const TArray<UEdGraphPin*> AnimClassPins = GraphTraversal::BackwardsCompatible::FollowPinArrayThroughReroutes(*PostProcessAnimBPPin);
+		check(AnimClassPins.Num() <= 1);
+
+		if (!AnimClassPins.IsEmpty())
+		{
+			UEdGraphPin* AnimClassPin = AnimClassPins[0];
+
+			const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
+			check(OutputPin);
+
+			bool bFeedsOtherNodes = false;
+			for (const UEdGraphPin* ConnectedPin : GraphTraversal::BackwardsCompatible::FollowPinArrayThroughReroutes(*OutputPin))
+			{
+				if (const UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(ConnectedPin->GetOwningNode()))
+				{
+					UEdGraphPin* ComponentPostProcessAnimBPPin = ComponentNode->PostProcessAnimBPPin.Get();
+					check(ComponentPostProcessAnimBPPin);
+					ComponentPostProcessAnimBPPin->MakeLinkTo(AnimClassPin, false);
+				}
+				else
+				{
+					bFeedsOtherNodes = true;
+				}
+			}
+
+			UEdGraphPin* InputSkeletalMeshPin = SkeletalMeshPin.Get();
+			check(InputSkeletalMeshPin);
+			check(InputSkeletalMeshPin->LinkedTo.Num() <= 1);
+
+			if (bFeedsOtherNodes && !InputSkeletalMeshPin->LinkedTo.IsEmpty())
+			{
+				UEdGraph* Graph = GetGraph();
+				check(Graph);
+
+				// Spawn the Skeletal Mesh Modify node upstream of this node (to its left).
+				const FVector2D ModifyNodePosition = FVector2D(GetNodePosX() - 350, GetNodePosY());
+				UCONodeSkeletalMeshModify* ModifyNode =
+					CastChecked<UCONodeSkeletalMeshModify>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, ModifyNodePosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshModify>())));
+
+				// The Modify node takes the skeletal mesh this node was using.
+				{
+					UEdGraphPin* ModifyInputSkeletalMeshPin = ModifyNode->MutableSkeletalMeshInputPin.Get();
+					check(ModifyInputSkeletalMeshPin);
+					ModifyInputSkeletalMeshPin->MakeLinkTo(InputSkeletalMeshPin->LinkedTo[0], false);
+					InputSkeletalMeshPin->BreakAllPinLinks(false, false);
+				}
+
+				// The Modify node takes the Anim Class this node was using.
+				{
+					UEdGraphPin* ModifyPostProcessAnimBPPin = ModifyNode->PostProcessAnimBPPin.Get();
+					check(ModifyPostProcessAnimBPPin);
+					ModifyPostProcessAnimBPPin->MakeLinkTo(AnimClassPin, false);
+				}
+
+				// This node now takes the modified skeletal mesh.
+				{
+					UEdGraphPin* ModifyOutputSkeletalMeshPin = ModifyNode->MutableSkeletalMeshOutputPin.Get();
+					check(ModifyOutputSkeletalMeshPin);
+					InputSkeletalMeshPin->MakeLinkTo(ModifyOutputSkeletalMeshPin, false);
+				}
+
+				Graph->NotifyNodeChanged(ModifyNode);
+			}
+			else if (bFeedsOtherNodes)
+			{
+				UE_LOGF(LogMutable, Warning, "Backwards compatible code could not move the Post Process Anim Blueprint of node %ls in object %ls to the components behind its switches, conditionals, macros or Expose Pin nodes: its Skeletal Mesh pin is not connected. Connect the Anim Class to those components manually.", *GetName(), *GetOutermost()->GetName());
+			}
+		}
+
+		CustomRemovePin(*PostProcessAnimBPPin);
 	}
 }
 

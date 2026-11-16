@@ -10,7 +10,8 @@ namespace UE::Mutable::Private
 {
 	ASTOpSkeletalMeshNew::ASTOpSkeletalMeshNew() : 
 		OverlayMaterial(this) ,
-		OverlayMaterialMaxDrawDistance(this)
+		OverlayMaterialMaxDrawDistance(this),
+		PostProcessAnimClass(this)
 	{
 	}
 	
@@ -39,7 +40,8 @@ namespace UE::Mutable::Private
 				MaterialSlotUVChannelDensities == Other->MaterialSlotUVChannelDensities &&
 				LODs == Other->LODs && 
 				OverlayMaterial == Other->OverlayMaterial && 
-				OverlayMaterialMaxDrawDistance == Other->OverlayMaterialMaxDrawDistance;
+				OverlayMaterialMaxDrawDistance == Other->OverlayMaterialMaxDrawDistance &&
+				PostProcessAnimClass == Other->PostProcessAnimClass;
 		}
 		return false;
 	}
@@ -56,6 +58,7 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(LODs));
 		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterial));
 		Result = HashCombineFast(Result, GetTypeHash(OverlayMaterialMaxDrawDistance));
+		Result = HashCombineFast(Result, GetTypeHash(PostProcessAnimClass));
 		
 		return Result;
 	}
@@ -81,6 +84,7 @@ namespace UE::Mutable::Private
 		
 		New->OverlayMaterial = MapChild(OverlayMaterial.child());
 		New->OverlayMaterialMaxDrawDistance = MapChild(OverlayMaterialMaxDrawDistance.child());
+		New->PostProcessAnimClass = MapChild(PostProcessAnimClass.child());
 		
 		return New;
 	}
@@ -100,6 +104,7 @@ namespace UE::Mutable::Private
 		
 		Func(OverlayMaterial);
 		Func(OverlayMaterialMaxDrawDistance);
+		Func(PostProcessAnimClass);
 	}
 
 
@@ -211,6 +216,12 @@ namespace UE::Mutable::Private
 			Args.OverlayMaterialMaxDrawDistance = OverlayMaterialMaxDrawDistance->LinkedAddress;
 		}
 		
+		if (PostProcessAnimClass)
+		{
+			check(PostProcessAnimClass->LinkedAddress);
+			Args.PostProcessAnimClass = PostProcessAnimClass->LinkedAddress;
+		}
+
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());
 		

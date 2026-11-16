@@ -5,6 +5,8 @@
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpAnimClassToMutable.h"
 #include "MuT/ASTOpAnimClassLink.h"
+#include "MuT/ASTOpAnimClassSkeletalMeshBreak.h"
+#include "MuT/ASTOpAnimClassSkeletalMeshObjectBreak.h"
 #include "MuT/ASTOpConstantAnimClass.h"
 #include "MuT/ASTOpObjectLoad.h"
 #include "MuT/ASTOpSwitch.h"
@@ -16,6 +18,8 @@
 #include "MuT/NodeAnimClassSwitch.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
+#include "MuT/NodeAnimClassSkeletalMeshBreak.h"
+#include "MuT/NodeAnimClassSkeletalMeshObjectBreak.h"
 
 
 namespace UE::Mutable::Private
@@ -63,6 +67,14 @@ namespace UE::Mutable::Private
 
 		case Node::EType::AnimClassVariation:
 			GenerateAnimClass_Variation(Result, Options, static_cast<const NodeAnimClassVariation*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassSkeletalMeshBreak:
+			GenerateAnimClass_SkeletalMeshBreak(Result, Options, static_cast<const NodeAnimClassSkeletalMeshBreak*>(Node.get()));
+			break;
+
+		case Node::EType::AnimClassSkeletalMeshObjectBreak:
+			GenerateAnimClass_SkeletalMeshObjectBreak(Result, Options, static_cast<const NodeAnimClassSkeletalMeshObjectBreak*>(Node.get()));
 			break;
 
 		default:
@@ -297,5 +309,37 @@ namespace UE::Mutable::Private
 		}
 
 		OutResult.AnimClassOp = CurrentOp;
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_SkeletalMeshBreak(FAnimClassGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeAnimClassSkeletalMeshBreak* Node)
+	{
+		Ptr<ASTOpAnimClassSkeletalMeshBreak> BreakOp = new ASTOpAnimClassSkeletalMeshBreak();
+
+		// The Post Process Anim Blueprint is mesh-level data, no LODs are required.
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{ Options, nullptr };
+		SkeletalMeshOptions.NumLODs = 0;
+
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, Node->SkeletalMesh);
+		BreakOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		OutResult.AnimClassOp = BreakOp;
+	}
+
+
+	void CodeGenerator::GenerateAnimClass_SkeletalMeshObjectBreak(FAnimClassGenerationResult& OutResult, const FGenericGenerationOptions& Options, const NodeAnimClassSkeletalMeshObjectBreak* Node)
+	{
+		Ptr<ASTOpAnimClassSkeletalMeshObjectBreak> BreakOp = new ASTOpAnimClassSkeletalMeshObjectBreak();
+
+		// The Post Process Anim Blueprint is mesh-level data, no LODs are required.
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{ Options, nullptr };
+		SkeletalMeshOptions.NumLODs = 0;
+
+		FSkeletalMeshObjectGenerationResult SkeletalMeshObjectGenerationResult;
+		GenerateSkeletalMeshObject(SkeletalMeshObjectGenerationResult, SkeletalMeshOptions, Node->SkeletalMeshObject);
+		BreakOp->SkeletalMeshObject = SkeletalMeshObjectGenerationResult.SkeletalMeshOp;
+
+		OutResult.AnimClassOp = BreakOp;
 	}
 }

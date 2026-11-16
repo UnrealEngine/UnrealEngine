@@ -178,6 +178,9 @@ struct FInstanceUpdateData
 
 		UE::Mutable::Private::FAnimClassId AnimClassId;
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
+
+		UE::Mutable::Private::FAnimClassId PostProcessAnimClassId;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> PostProcessAnimClass;
 		
 		/** Skeletal Mesh with all Materials already set. */
 		TStrongObjectPtr<USkeletalMesh> SkeletalMeshObject;
@@ -621,8 +624,9 @@ bool IsStreamingEnabled(const UCustomizableObject& Object, int32 State);
 bool RequiresReinitPose(USkeletalMesh* CurrentSkeletalMesh, USkeletalMesh* NewSkeletalMesh);
 
 
-/** Recursively link the tagged sub-graphs described by AnimClass onto AnimInstance. */
-void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton);
+/** Recursively link the tagged sub-graphs described by AnimClass onto AnimInstance. A tag without a class empties its slot.
+ * Returns true if any slot changed. */
+bool LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutable::Private::FAnimClass& AnimClass, USkeleton* BaseSkeleton);
 
 
 template<typename Type>

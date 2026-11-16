@@ -1026,6 +1026,52 @@ namespace GraphTraversal::BackwardsCompatible
 
 		return nullptr;
 	}
+
+
+	TArray<UEdGraphPin*> FollowPinArrayThroughReroutes(const UEdGraphPin& Pin)
+	{
+		TArray<UEdGraphPin*> Result;
+
+		TSet<const UEdGraphPin*> VisitedPins;
+		TArray<const UEdGraphPin*> PinsToVisit = { &Pin };
+		while (!PinsToVisit.IsEmpty())
+		{
+			const UEdGraphPin* CurrentPin = PinsToVisit.Pop();
+
+			// Orphaned pins are not used, as for FollowPinArray
+			if (IsPinOrphan(*CurrentPin))
+			{
+				continue;
+			}
+
+			bool bAlreadyVisited = false;
+			VisitedPins.Add(CurrentPin, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			for (UEdGraphPin* LinkedPin : CurrentPin->LinkedTo)
+			{
+				// Orphaned pins are not used, as for FollowPinArray
+				if (IsPinOrphan(*LinkedPin))
+				{
+					continue;
+				}
+
+				if (const UCustomizableObjectNodeReroute* RerouteNode = Cast<UCustomizableObjectNodeReroute>(LinkedPin->GetOwningNode()))
+				{
+					PinsToVisit.Add(Pin.Direction == EGPD_Input ? RerouteNode->GetInputPin() : RerouteNode->GetOutputPin());
+				}
+				else
+				{
+					Result.Add(LinkedPin);
+				}
+			}
+		}
+
+		return Result;
+	}
 }
 
 

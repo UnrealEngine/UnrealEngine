@@ -55,6 +55,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpAddAnimClass> New = new ASTOpAddAnimClass();
 
+		New->Type = Type;
 		New->Instance = MapChild(Instance.child());
 		New->AnimClass = MapChild(AnimClass.child());
 

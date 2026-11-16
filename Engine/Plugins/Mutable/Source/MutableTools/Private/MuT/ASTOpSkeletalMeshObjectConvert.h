@@ -19,8 +19,6 @@ namespace UE::Mutable::Private
 	public:
 		ASTChild SkeletalMesh;
 
-		ASTChild PostProcessAnimClass;
-
 		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;
 		PASSTHROUGH_ID LODSettingsId = PASSTHROUGH_ID_INVALID;

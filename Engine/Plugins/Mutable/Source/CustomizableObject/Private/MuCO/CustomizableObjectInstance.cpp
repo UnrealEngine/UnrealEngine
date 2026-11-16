@@ -1413,6 +1413,21 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		// Store the Anim Class so it can be applied later in UpdateSkeletalMesh (where InstanceUpdateData may be empty).
 		ComponentData.AnimClass = Component->AnimClass;
+		ComponentData.PostProcessAnimClass = Component->PostProcessAnimClass;
+
+		// The mesh's Post Process Anim Blueprint, resolved by SKO_CONVERT, keeps its linked anim classes, which the USkeletalMesh can not store.
+		// A mesh from the resource cache was published with it.
+		using FAnimClassPtr = UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>;
+		if (Component->SkeletalMeshObject)
+		{
+			ComponentData.MeshPostProcessAnimClass = Context->Model->ResourceCache->GetPostProcessAnimClass(Component->SkeletalMeshObject.Get());
+		}
+		else
+		{
+			ComponentData.MeshPostProcessAnimClass = Component->SkeletalMesh && Component->SkeletalMesh->PostProcessAnimClass.IsType<FAnimClassPtr>() ?
+				Component->SkeletalMesh->PostProcessAnimClass.Get<FAnimClassPtr>() :
+				nullptr;
+		}
 		
 		// Geometry already generated.
 		if (Component->SkeletalMeshObject)
@@ -2123,8 +2138,38 @@ void UCustomizableInstancePrivate::ForceSetReferenceSkeletalMesh() const
 		const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
 		const TObjectPtr<USkeletalMesh>* SkeletalMesh = ModelResources->ReferenceSkeletalMeshes.Find(ComponentName);
 
+		USkeletalMesh* ReferenceSkeletalMesh = SkeletalMesh ? SkeletalMesh->Get() : nullptr;
+
+		RemoveAppliedComponentData(*Parent, Algo::FindBy(ComponentsData, ComponentName, &FCustomizableInstanceComponentData::ComponentName), ReferenceSkeletalMesh);
+
 		// Cleared when the component has no Reference Skeletal Mesh, so that no stale generated mesh is left behind.
-		Parent->SetSkeletalMesh(SkeletalMesh ? *SkeletalMesh : nullptr);
+		Parent->SetSkeletalMesh(ReferenceSkeletalMesh);
+	}
+}
+
+
+void UCustomizableInstancePrivate::RemoveAppliedComponentData(USkeletalMeshComponent& Component, const FCustomizableInstanceComponentData* ComponentData, const USkeletalMesh* NextSkeletalMesh) const
+{
+	if (!ComponentData)
+	{
+		return;
+	}
+
+	// Only removed if the component still holds what Mutable applied: values set by other code are kept.
+	if (ComponentData->OverlayMaterial && Component.OverlayMaterial == ComponentData->OverlayMaterial)
+	{
+		Component.SetOverlayMaterial(nullptr);
+	}
+
+	// The next mesh uses its own Post Process Anim Blueprint. Removed before setting the mesh, which then initializes the
+	// animation once, with it. Without a mesh change, the removal reinitializes it.
+	if (ComponentData->PostProcessAnimClass)
+	{
+		const TStrongObjectPtr<UClass> PostProcessAnimClass = UE::Mutable::Private::GetPassthroughObject(ComponentData->PostProcessAnimClass->PassthroughObject);
+		if (PostProcessAnimClass.IsValid() && Component.OverridePostProcessAnimBP.Get() == PostProcessAnimClass.Get())
+		{
+			Component.SetOverridePostProcessAnimBP(nullptr, /*ReinitAnimInstances*/ Component.GetSkeletalMeshAsset() == NextSkeletalMesh);
+		}
 	}
 }
 
@@ -2541,11 +2586,17 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 
 	SkeletalMesh.SetImportedBounds(MutableSkeletalMesh.Bounds);
 
-	// Post Process Anim Blueprint, set by the Post Process Anim Blueprint pin of the Skeletal Mesh Object Make node.
-	UClass* PostProcessAnimBP = MutableSkeletalMesh.PostProcessAnimClass ?
-		UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.PostProcessAnimClass->PassthroughObject).Get() :
-		nullptr;
-	SkeletalMesh.SetPostProcessAnimBlueprint(PostProcessAnimBP);
+	// Post Process Anim Blueprint, resolved by SKO_CONVERT.
+	using FAnimClassPtr = UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>;
+	check(MutableSkeletalMesh.PostProcessAnimClass.IsType<FAnimClassPtr>());
+
+	if (const FAnimClassPtr& PostProcessAnimClass = MutableSkeletalMesh.PostProcessAnimClass.Get<FAnimClassPtr>())
+	{
+		SkeletalMesh.SetPostProcessAnimBlueprint(UE::Mutable::Private::GetPassthroughObject(PostProcessAnimClass->PassthroughObject).Get());
+	}
+
+	// Also without an anim class, as the overlay distance: it also limits the update (not the evaluation) of the component override.
+	SkeletalMesh.SetPostProcessAnimGraphLODThreshold(MutableSkeletalMesh.PostProcessAnimLODThreshold);
 
 	SkeletalMesh.SetShadowPhysicsAsset(UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.ShadowPhysicsAsset).Get());
 
@@ -3457,6 +3508,19 @@ bool UCustomizableObjectInstance::ApplyToSkeletalMeshComponent(const FName& Comp
 		bChanged = true;
 	}
 
+	// Post Process Anim Blueprint override: only managed when the CO has one connected to the component (the generated class,
+	// or none if it evaluated to none). Otherwise left alone, as the anim class. Only set when it changes: it reinitializes
+	// the anim instances, which would remove the main anim class's linked sub-graphs, so it goes first.
+	if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& PostProcessAnimClassData = ComponentData.PostProcessAnimClass)
+	{
+		const TStrongObjectPtr<UClass> PostProcessAnimClass = UE::Mutable::Private::GetPassthroughObject(PostProcessAnimClassData->PassthroughObject);
+		if (Component.OverridePostProcessAnimBP.Get() != PostProcessAnimClass.Get())
+		{
+			Component.SetOverridePostProcessAnimBP(PostProcessAnimClass.Get());
+			bChanged = true;
+		}
+	}
+
 	// Anim class (and its linked sub-graphs): only managed when the CO has an anim class connected to the component
 	// (AnimClass is set even if it evaluated to none, then the anim class is cleared). Otherwise left alone.
 	if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& AnimClass = ComponentData.AnimClass)
@@ -3485,7 +3549,36 @@ bool UCustomizableObjectInstance::ApplyToSkeletalMeshComponent(const FName& Comp
 
 		if (UAnimInstance* AnimInstance = AnimInstanceClass.IsValid() ? Component.GetAnimInstance() : nullptr)
 		{
-			LinkAnimClassSubGraphs(*AnimInstance, *AnimClass, TargetSkeleton);
+			bChanged |= LinkAnimClassSubGraphs(*AnimInstance, *AnimClass, TargetSkeleton);
+		}
+	}
+
+	// Link the sub-graphs of the Post Process Anim Blueprint in use (the component's if it has a class, else the mesh's), after
+	// the main anim class, whose reinitialization can recreate the post-process instance.
+	{
+		const bool bComponentHasPostProcessAnimClass = ComponentData.PostProcessAnimClass &&
+			UE::Mutable::Private::GetPassthroughObject(ComponentData.PostProcessAnimClass->PassthroughObject).IsValid();
+
+		// The mesh's one only runs without a component override: an override set by other code is not linked.
+		const UE::Mutable::Private::FAnimClass* UsedPostProcessAnimClass = nullptr;
+		if (bComponentHasPostProcessAnimClass)
+		{
+			UsedPostProcessAnimClass = ComponentData.PostProcessAnimClass.Get();
+		}
+		else if (!Component.OverridePostProcessAnimBP.Get())
+		{
+			UsedPostProcessAnimClass = ComponentData.MeshPostProcessAnimClass.Get();
+		}
+
+		UAnimInstance* PostProcessInstance = Component.GetPostProcessInstance();
+		if (UsedPostProcessAnimClass && PostProcessInstance)
+		{
+			const TStrongObjectPtr<UClass> PostProcessInstanceClass = UE::Mutable::Private::GetPassthroughObject(UsedPostProcessAnimClass->PassthroughObject);
+			if (PostProcessInstance->GetClass() == PostProcessInstanceClass.Get())
+			{
+				const IAnimClassInterface* PostProcessClassInterface = IAnimClassInterface::GetFromClass(PostProcessInstanceClass.Get());
+				bChanged |= LinkAnimClassSubGraphs(*PostProcessInstance, *UsedPostProcessAnimClass, PostProcessClassInterface ? PostProcessClassInterface->GetTargetSkeleton() : nullptr);
+			}
 		}
 	}
 
@@ -4370,7 +4463,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 			// Publishing pins the materials now in the slots of the mesh, and their textures, so no instance can patch
 			// them while the mesh is shared.
-			Context->Model->ResourceCache->Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, Context->Instance);
+			Context->Model->ResourceCache->Publish(SkeletalMeshKey, GeometryKey, SkeletalMesh, ComponentData.MeshPostProcessAnimClass, Context->Instance);
 		}
 	}
 
