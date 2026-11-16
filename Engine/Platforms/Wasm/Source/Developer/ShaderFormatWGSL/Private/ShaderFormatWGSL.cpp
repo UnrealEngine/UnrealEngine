@@ -32,6 +32,7 @@
 #include "ShaderConductorContext.h"
 #include "SpirvReflectCommon.h"
 #include "DXCWrapper.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "WebGPUShaderCode.h"
 #if PLATFORM_WINDOWS
@@ -76,7 +77,9 @@ static const FName NAME_SF_WEBGPU_ES3_1_DEFERRED(TEXT("SF_WEBGPU_ES3_1_DEFERRED"
 // ...5A020010 (Dev-Release-5.9's range): float textures the shader only loads, and the engine's depth-holding texture parameters
 // (WGSL::HoldsDepth), are declared unfilterable-float
 // ...5A020011: memory-only barriers in compute shaders are written as workgroup control barriers (PromoteMemoryBarriers)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020011");
+// ...5A020012: a shader whose device-scope barriers are written at workgroup scope carries that in its code
+// (WebGPUNarrowedBarriersOptionalDataKey), so cached results without it are compiled again
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A05A020012");
 // Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
 // storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10); ...03:
 // no dual-source blending slots in this tier again (...02 had them); ...05: stencil reads use the .x component
@@ -4836,6 +4839,15 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	{
 		Output.ShaderCode.AddOptionalData(FShaderCodeName::Key, TCHAR_TO_UTF8(*Input.GenerateShaderName()));
 	}
+	if (DeviceScopeBarriers > 0)
+	{
+		// The device-scope note below is a compile message, which the shader cache and the DDC do not keep: this copy goes
+		// with the code, so the WebGPU RHI names the shader whichever way the cook got it. Shaders with identical code share
+		// this output (the job cache does not hash the source path; shader maps share resources by output hash), so the name
+		// is the first of them to compile, which the RHI's line says; the count is the code's, the same for each
+		Output.ShaderCode.AddOptionalData(EShaderOptionalDataKey(WebGPUNarrowedBarriersOptionalDataKey),
+			TCHAR_TO_UTF8(*WebGPUFormatNarrowedBarriers(Input.VirtualSourceFilePath, Input.EntryPointName, DeviceScopeBarriers)));
+	}
 
 	Output.Target = Input.Target;
 	Output.bSucceeded = true;
@@ -4844,7 +4856,9 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	Compiler.FlushErrors(Output.Errors);
 	if (Output.bSucceeded && MemoryBarriers > 0)
 	{
-		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %d memory barrier(s) without group sync (GroupMemoryBarrier, DeviceMemoryBarrier, AllMemoryBarrier) written as barriers with group sync: WGSL has no memory-only barrier, so every invocation of the workgroup waits there"), MemoryBarriers)));
+		// Named as the device-scope note below: equal lines of different shaders merge
+		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %s|%s: %d memory barrier(s) without group sync (GroupMemoryBarrier, DeviceMemoryBarrier, AllMemoryBarrier) written as barriers with group sync: WGSL has no memory-only barrier, so every invocation of the workgroup waits there"),
+			*Input.VirtualSourceFilePath, *Input.EntryPointName, MemoryBarriers)));
 	}
 	if (Output.bSucceeded && DeviceScopeBarriers > 0)
 	{
@@ -5500,6 +5514,35 @@ TEST_CASE_NAMED(FShaderFormatWGSLBarrierTest, "Shaders::WGSL::Barriers", "[Edito
 				{
 					CHECK_MESSAGE(FString::Printf(TEXT("%s: the device-scope note names the shader"), *Where),
 						Output.Errors.ContainsByPredicate([](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.Contains(TEXT("/Engine/Private/WGSLBarrierTest.usf|MainCS: ")); }));
+				}
+				if (bMemoryNote)
+				{
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the memory-only note names the shader"), *Where),
+						Output.Errors.ContainsByPredicate([](const FShaderCompilerError& Error) { return Error.StrippedErrorMessage.Contains(TEXT("/Engine/Private/WGSLBarrierTest.usf|MainCS: ")) && Error.StrippedErrorMessage.Contains(TEXT("without group sync")); }));
+				}
+				// The device-scope report goes with the code, the part of a result the shader cache and the DDC keep
+				{
+					const TConstArrayView<uint8> Code = Output.ShaderCode.GetReadView();
+					int32 MarkerSize = -1;
+					const uint8* Marker = Code.Num() > 0 ? FShaderCodeReader(Code).FindOptionalDataAndSize(EShaderOptionalDataKey(WebGPUNarrowedBarriersOptionalDataKey), MarkerSize) : nullptr;
+					FString MarkedShader;
+					int32 MarkedCount = 0;
+					const bool bMarked = Marker && MarkerSize > 1 && WebGPUParseNarrowedBarriers(FAnsiStringView(reinterpret_cast<const ANSICHAR*>(Marker), MarkerSize - 1), MarkedShader, MarkedCount);
+					CHECK_MESSAGE(FString::Printf(TEXT("%s: the code carries the device-scope report exactly when the note is there"), *Where), bMarked == bDeviceNote);
+					if (bMarked)
+					{
+						CHECK_MESSAGE(FString::Printf(TEXT("%s: the report names the shader and the count (%s, %d)"), *Where, *MarkedShader, MarkedCount),
+							MarkedShader == TEXT("/Engine/Private/WGSLBarrierTest.usf|MainCS") && MarkedCount == Case.DeviceScopeBarriers);
+						// What the cache keeps of the result: its serialization for the cache drops the messages (so the note)
+						TArray<uint8> Cached;
+						FMemoryWriter Writer(Cached);
+						Output.bSerializingForCache = true;
+						Writer << Output;
+						FShaderCompilerOutput FromCache;
+						FMemoryReader Reader(Cached);
+						Reader << FromCache;
+						CHECK_MESSAGE(FString::Printf(TEXT("%s: a cached result has no notes"), *Where), FromCache.Errors.IsEmpty() && FromCache.bSucceeded);
+					}
 				}
 				if (Case.bStub)
 				{

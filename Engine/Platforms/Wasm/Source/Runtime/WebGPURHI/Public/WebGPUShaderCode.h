@@ -140,6 +140,34 @@ struct FWebGPUShaderCodeView
 	}
 };
 
+/**
+ * The optional data key (a byte of FShaderCode's trailer, as EShaderOptionalDataKey; none of the engine's keys) of a shader
+ * whose device-scope barriers (DeviceMemoryBarrier, AllMemoryBarrier and their WithGroupSync forms) ShaderFormatWGSL wrote at
+ * workgroup scope: WGSL has no barrier across workgroups. The value, a terminated string, is WebGPUFormatNarrowedBarriers's.
+ * It is part of the compiled code, so it is kept whether the shader was compiled or came from the shader cache or the DDC
+ * (both keep a compile's code but not its messages), and the WebGPU RHI names such a shader when it creates it.
+ */
+static constexpr uint8 WebGPUNarrowedBarriersOptionalDataKey = uint8('w');
+
+/** The value under WebGPUNarrowedBarriersOptionalDataKey: "<virtual source file>|<entry point>|<barriers narrowed>" */
+inline FString WebGPUFormatNarrowedBarriers(FStringView SourceFile, FStringView EntryPoint, int32 Count)
+{
+	return FString::Printf(TEXT("%.*s|%.*s|%d"), SourceFile.Len(), SourceFile.GetData(), EntryPoint.Len(), EntryPoint.GetData(), Count);
+}
+
+/** Splits a WebGPUFormatNarrowedBarriers value into the shader ("<virtual source file>|<entry point>") and the count */
+inline bool WebGPUParseNarrowedBarriers(FAnsiStringView Value, FString& OutShader, int32& OutCount)
+{
+	int32 Bar = INDEX_NONE;
+	if (!Value.FindLastChar('|', Bar) || Bar == 0)
+	{
+		return false;
+	}
+	OutShader = FString(Value.Left(Bar));
+	OutCount = FCString::Atoi(*FString(Value.RightChop(Bar + 1)));
+	return OutCount > 0;
+}
+
 /** Writes a container (used by the shader format and by test programs) */
 inline TArray<uint8> WebGPUWriteShaderCode(EWebGPUShaderStage Stage, TConstArrayView<FWebGPUShaderBinding> Bindings,
 	TConstArrayView<FWebGPUVertexInput> VertexInputs, FAnsiStringView EntryPoint, FAnsiStringView Code,
