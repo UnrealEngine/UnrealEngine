@@ -47,6 +47,7 @@
 #include <Psapi.h>
 #pragma comment(lib, "psapi.lib")
 #include <jobapi2.h>
+#include <atomic>
 
 
 DECLARE_MEMORY_STAT(TEXT("Windows Specific Memory Stat"),	STAT_WindowsSpecificMemoryStat, STATGROUP_MemoryPlatform);
@@ -331,9 +332,23 @@ FPlatformMemoryStats FWindowsPlatformMemory::GetStats()
 	MemoryStatusEx.dwLength = sizeof( MemoryStatusEx );
 	::GlobalMemoryStatusEx( &MemoryStatusEx );
 
-	PROCESS_MEMORY_COUNTERS ProcessMemoryCounters;
+	// PROCESS_MEMORY_COUNTERS_EX2 is only declared by psapi.h when NTDDI_VERSION >= NTDDI_WIN10_CU, and the engine builds against an
+	// older minimum Windows version, so declare the same layout here.
+	struct FProcessMemoryCountersEx2 : PROCESS_MEMORY_COUNTERS_EX
+	{
+		SIZE_T PrivateWorkingSetSize;
+		ULONG64 SharedCommitUsage;
+	};
+
+	FProcessMemoryCountersEx2 ProcessMemoryCounters;
 	FPlatformMemory::Memzero( &ProcessMemoryCounters, sizeof( ProcessMemoryCounters ) );
-	::GetProcessMemoryInfo( ::GetCurrentProcess(), &ProcessMemoryCounters, sizeof(ProcessMemoryCounters) );
+	// Windows versions without PROCESS_MEMORY_COUNTERS_EX2 reject its size. Fall back straight to PROCESS_MEMORY_COUNTERS rather than
+	// PROCESS_MEMORY_COUNTERS_EX, because nothing below reads the fields that PROCESS_MEMORY_COUNTERS_EX adds.
+	if (!::GetProcessMemoryInfo( ::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&ProcessMemoryCounters), sizeof(ProcessMemoryCounters) ))
+	{
+		ProcessMemoryCounters.PrivateWorkingSetSize = 0;
+		::GetProcessMemoryInfo( ::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&ProcessMemoryCounters), sizeof(PROCESS_MEMORY_COUNTERS) );
+	}
 
 	MemoryStats.TotalPhysical = MemoryStatusEx.ullTotalPhys;
 	MemoryStats.AvailablePhysical = MemoryStatusEx.ullAvailPhys;
@@ -349,6 +364,20 @@ FPlatformMemoryStats FWindowsPlatformMemory::GetStats()
 
 	MemoryStats.UsedPhysical = ProcessMemoryCounters.WorkingSetSize;
 	MemoryStats.PeakUsedPhysical = ProcessMemoryCounters.PeakWorkingSetSize;
+
+	if (ProcessMemoryCounters.PrivateWorkingSetSize > 0)
+	{
+		// GetProcessMemoryInfo provides a peak field for WorkingSetSize, but does not provide one for PrivateWorkingSetSize.
+		// Create our own peak field by remembering the max of every time we call it.
+		static std::atomic<uint64> PeakPrivateWorkingSet = 0;
+		MemoryStats.UsedPrivatePhysical = ProcessMemoryCounters.PrivateWorkingSetSize;
+		uint64 PeakUsedPrivatePhysical = PeakPrivateWorkingSet.load(std::memory_order_relaxed);
+		while (MemoryStats.UsedPrivatePhysical > PeakUsedPrivatePhysical && !PeakPrivateWorkingSet.compare_exchange_weak(PeakUsedPrivatePhysical, MemoryStats.UsedPrivatePhysical, std::memory_order_relaxed))
+		{
+		}
+		MemoryStats.PeakUsedPrivatePhysical = FMath::Max(PeakUsedPrivatePhysical, MemoryStats.UsedPrivatePhysical);
+	}
+
 	// PagefileUsage = commit charge
 	MemoryStats.UsedVirtual = ProcessMemoryCounters.PagefileUsage;
 	MemoryStats.PeakUsedVirtual = ProcessMemoryCounters.PeakPagefileUsage;

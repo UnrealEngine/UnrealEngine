@@ -22,6 +22,8 @@ struct FPlatformMemoryStats
 	FPlatformMemoryStats()
 		: FGenericPlatformMemoryStats()
 		, WindowsSpecificMemoryStat(0)
+		, UsedPrivatePhysical(0)
+		, PeakUsedPrivatePhysical(0)
 		, MemoryPressureStatus(EMemoryPressureStatus::Unknown)
 	{ }
 
@@ -32,6 +34,10 @@ struct FPlatformMemoryStats
 
 	/** Example of a memory stat that is specific to Windows. */
 	SIZE_T WindowsSpecificMemoryStat;
+	/** The private working set of the process, in bytes, or 0 where Windows does not provide it. */
+	uint64 UsedPrivatePhysical;
+	/** The highest UsedPrivatePhysical seen across GetStats calls, or 0 where Windows does not provide it. */
+	uint64 PeakUsedPrivatePhysical;
 	/** Status reported by QueryMemoryResourceNotification. */
 	EMemoryPressureStatus MemoryPressureStatus;
 };

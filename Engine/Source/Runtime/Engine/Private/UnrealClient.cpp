@@ -892,10 +892,18 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			if (bShowUnitMaxTimes)
 			{
 				FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+#if PLATFORM_WINDOWS
+				const bool bHasPrivateWorkingSet = Stats.UsedPrivatePhysical > 0;
+				const uint64 MemoryUsed = bHasPrivateWorkingSet ? Stats.UsedPrivatePhysical : Stats.UsedPhysical;
+				const uint64 PeakMemoryUsed = bHasPrivateWorkingSet ? Stats.PeakUsedPrivatePhysical : Stats.PeakUsedPhysical;
+#else
+				const uint64 MemoryUsed = Stats.UsedPhysical;
+				const uint64 PeakMemoryUsed = Stats.PeakUsedPhysical;
+#endif
 
 				DrawTitleString(TEXT("Mem"), NoUnitGraphColor);
-				DrawDefaultAvgCell(GetMemoryString(Stats.UsedPhysical), StatGreen);
-				DrawDefaultMaxCell(GetMemoryString(Stats.PeakUsedPhysical), StatGreen);
+				DrawDefaultAvgCell(GetMemoryString(MemoryUsed), StatGreen);
+				DrawDefaultMaxCell(GetMemoryString(PeakMemoryUsed), StatGreen);
 				PushRows(/* RowsCount = */ 1);
 				
 				DrawTitleString(TEXT("VMem"), NoUnitGraphColor);
@@ -905,7 +913,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			}
 			else
 			{
-				uint64 MemoryUsed = FPlatformMemory::GetMemoryUsedFast();
+#if PLATFORM_WINDOWS
+				const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+				const uint64 MemoryUsed = Stats.UsedPrivatePhysical > 0 ? Stats.UsedPrivatePhysical : Stats.UsedPhysical;
+#else
+				const uint64 MemoryUsed = FPlatformMemory::GetMemoryUsedFast();
+#endif
 				if (MemoryUsed > 0)
 				{
 					// print out currently used memory
