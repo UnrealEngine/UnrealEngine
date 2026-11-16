@@ -87,6 +87,8 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters, "FogStruct");
 static void SetupDummyExponentialHeightFogUniformParameters(FFogUniformParameters& OutParameters)
 {
 	FMemory::Memzero(OutParameters);
+	OutParameters.ExponentialFogParameters3.W = FLT_MAX;
+	OutParameters.EndDistanceSqr = FLT_MAX;
 	OutParameters.InscatteringLightDirection.W = -1;
 	OutParameters.DirectionalInscatteringColor.W = -1;
 	OutParameters.FogInscatteringColorCubemap = GBlackTextureCube->TextureRHI;
@@ -172,15 +174,28 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 		{
 			OutParameters.ExponentialFogParameters3.Z = 0.0f;	// Disables in scattering texture when it is re-used for sky light in scattering
 		}
-		OutParameters.SkyAtmosphereAmbientContributionColorScale = View.SkyAtmosphereAmbientContributionColorScale;
+		if (OutParameters.ExponentialFogParameters3.W <= 0.0f)
+		{
+			OutParameters.ExponentialFogParameters3.W = FLT_MAX;
+		}
+		const FViewUniformShaderParameters& ViewParameters = *View.CachedViewUniformShaderParameters;
+		OutParameters.SkyAtmosphereAmbientContributionColorScale = View.SkyAtmosphereAmbientContributionColorScale * ViewParameters.SkyAtmosphereHeightFogContribution;
 		OutParameters.SinCosInscatteringColorCubemapRotation = View.SinCosInscatteringColorCubemapRotation;
 		OutParameters.FogInscatteringTextureParameters = (FVector3f)View.FogInscatteringTextureParameters;
 		OutParameters.InscatteringLightDirection = (FVector3f)View.InscatteringLightDirection;
 		OutParameters.InscatteringLightDirection.W = View.bUseDirectionalInscattering ? FMath::Max(0.f, View.DirectionalInscatteringStartDistance) : -1.f;
 		OutParameters.DirectionalInscatteringColor = FVector4f(FVector3f(View.DirectionalInscatteringColor), FMath::Clamp(View.DirectionalInscatteringExponent, 0.000001f, 1000.0f));
+		// The uniform phase function is only applied when the fog does not use the volumetric fog phase function.
+		const float AtmosphereLightScale = ViewParameters.SkyAtmosphereHeightFogContribution * (DoesProjectSupportExpFogMatchesVolumetricFog() ? 1.0f : 1.0f / (4.0f * UE_PI));
+		for (int32 LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+		{
+			const FVector3f Illuminance(ViewParameters.AtmosphereLightIlluminanceOnGroundPostTransmittance[LightIndex]);
+			OutParameters.AtmosphereLightDirectionalInscatteringColor[LightIndex] = FVector4f(FVector3f(View.DirectionalInscatteringColor) + Illuminance * AtmosphereLightScale, 0.0f);
+		}
 		OutParameters.FogInscatteringColorCubemap = SkyLightTextureResource;
 		OutParameters.FogInscatteringColorSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		OutParameters.EndDistance = View.FogEndDistance;
+		OutParameters.EndDistanceSqr = View.FogEndDistance > 0.0f ? FMath::Square(View.FogEndDistance) : FLT_MAX;
 	}
 
 	// Volumetric Fog

@@ -26,6 +26,7 @@
 #include "ShaderParameterStruct.h"
 #include "SkyAtmosphereRendering.h"
 #include "LocalFogVolumeRendering.h"
+#include "EnvironmentComponentsFlags.h"
 
 DECLARE_GPU_STAT(MobileFog);
 
@@ -215,12 +216,18 @@ void FMobileSceneRenderer::RenderFog(FRHICommandList& RHICmdList, const FViewInf
 	const bool bComposeHalfResLFV = View.LocalFogVolumeViewData.bUseHalfResLocalFogVolume;
 	bFogHasComposedLocalFogVolumes |= bComposeHalfResLFV;
 
+	// The shader skips these tests, see FOG_SKIP_RENDERED_IN_MAIN_CHECK and AP_SKIP_RENDERED_IN_MAIN_CHECK.
+	const FViewUniformShaderParameters& ViewParameters = *View.CachedViewUniformShaderParameters;
+	const bool bRenderingReflectionCapture = ViewParameters.RenderingReflectionCaptureMask != 0.0f;
+	const bool bFogRenderedInMain = bRenderingReflectionCapture || IsExponentialFogRenderedInMain(ViewParameters.EnvironmentComponentsFlags);
+	const bool bSkyAtmosphereRenderedInMain = bRenderingReflectionCapture || IsSkyAtmosphereRenderedInMain(ViewParameters.EnvironmentComponentsFlags);
+
 	FMobileFogPS::FPermutationDomain PsPermutationVector;
-	PsPermutationVector.Set<FMobileFogPS::FSupportHeightFog>(bUseHeightFog);
+	PsPermutationVector.Set<FMobileFogPS::FSupportHeightFog>(bUseHeightFog && bFogRenderedInMain);
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogStartDistance>(bUseFogStartDistance);
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogInScatteringTexture>(bUseFogInscatteringColorCubemap);
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogSecondTerm>(bUseFogSecondTerm);
-	PsPermutationVector.Set<FMobileFogPS::FSupportAerialPerspective>(bUseAerialPerspective);
+	PsPermutationVector.Set<FMobileFogPS::FSupportAerialPerspective>(bUseAerialPerspective && bSkyAtmosphereRenderedInMain);
 	PsPermutationVector.Set<FMobileFogPS::FSupportFogDirectionalLightInScattering>(bUseFogDirectionalInscatering);
 	PsPermutationVector.Set<FMobileFogPS::FSupportVolumetricFog>(bShouldRenderVolumetricFog);
 	PsPermutationVector.Set<FMobileFogPS::FSupportLocalFogVolume>(bFogHasComposedLocalFogVolumes ? (bComposeHalfResLFV ? 2 : 1) : 0);

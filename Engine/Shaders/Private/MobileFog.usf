@@ -8,6 +8,10 @@
 #define FogStructISR MobileFog.Fog
 #endif
 
+// FMobileSceneRenderer::RenderFog only selects the fog and aerial perspective permutations when they are rendered in the main pass.
+#define FOG_SKIP_RENDERED_IN_MAIN_CHECK 1
+#define AP_SKIP_RENDERED_IN_MAIN_CHECK 1
+
 #include "SceneTexturesCommon.ush"
 #include "HeightFogCommon.ush"
 #include "SkyAtmosphereCommon.ush"

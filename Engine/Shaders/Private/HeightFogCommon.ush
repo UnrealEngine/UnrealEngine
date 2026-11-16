@@ -40,6 +40,11 @@
 #define NEEDS_BASEPASS_VERTEX_FOGGING 0
 #endif
 
+// Set by passes that already test on CPU whether the fog is rendered in the main pass.
+#ifndef FOG_SKIP_RENDERED_IN_MAIN_CHECK
+#define FOG_SKIP_RENDERED_IN_MAIN_CHECK 0
+#endif
+
 #ifndef FogStructISR
 #if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	#define FogStructISR MobileBasePass.Fog
@@ -65,7 +70,7 @@ static const float FLT_EPSILON2 = 0.01f;
 
 // FogStruct.ExponentialFogParameters: FogDensity * exp2(-FogHeightFalloff * (CameraWorldPosition.z - FogHeight)) in x, FogHeightFalloff in y, MaxWorldObserverHeight in z, StartDistance in w. 
 // FogStruct.ExponentialFogParameters2: FogDensitySecond * exp2(-FogHeightFalloffSecond * (CameraWorldPosition.z - FogHeightSecond)) in x, FogHeightFalloffSecond in y, FogDensitySecond in z, FogHeightSecond in w 
-// FogStruct.ExponentialFogParameters3: FogDensity in x, FogHeight in y, whether to use cubemap fog color in z, FogCutoffDistance in w. 
+// FogStruct.ExponentialFogParameters3: FogDensity in x, FogHeight in y, whether to use cubemap fog color in z, FogCutoffDistance in w (FLT_MAX when disabled).
 // FogStruct.FogInscatteringTextureParameters: mip distance scale in x, bias in y, num mips in z 
 
 struct FogStructData
@@ -77,9 +82,11 @@ struct FogStructData
 	float4 SkyAtmosphereAmbientContributionColorScale;
 	float4 InscatteringLightDirection;
 	float4 DirectionalInscatteringColor;
+	float4 AtmosphereLightDirectionalInscatteringColor[2];
 	float2 SinCosInscatteringColorCubemapRotation;
 	float3 FogInscatteringTextureParameters;
 	float EndDistance;
+	float EndDistanceSqr;
 	float ApplyVolumetricFog;
 	float VolumetricFogStartDistance;
 	float VolumetricFogNearFadeInDistanceInv;
@@ -109,9 +116,11 @@ FogStructData GetFogStructData(uint EyeIndex)
 		Out.SkyAtmosphereAmbientContributionColorScale = FogStruct.SkyAtmosphereAmbientContributionColorScale;
 		Out.InscatteringLightDirection = FogStruct.InscatteringLightDirection;
 		Out.DirectionalInscatteringColor = FogStruct.DirectionalInscatteringColor;
+		Out.AtmosphereLightDirectionalInscatteringColor = FogStruct.AtmosphereLightDirectionalInscatteringColor;
 		Out.SinCosInscatteringColorCubemapRotation = FogStruct.SinCosInscatteringColorCubemapRotation;
 		Out.FogInscatteringTextureParameters = FogStruct.FogInscatteringTextureParameters;
 		Out.EndDistance = FogStruct.EndDistance;
+		Out.EndDistanceSqr = FogStruct.EndDistanceSqr;
 		Out.ApplyVolumetricFog = FogStruct.ApplyVolumetricFog;
 		Out.VolumetricFogStartDistance = FogStruct.VolumetricFogStartDistance;
 		Out.VolumetricFogNearFadeInDistanceInv = FogStruct.VolumetricFogNearFadeInDistanceInv;
@@ -134,9 +143,11 @@ FogStructData GetFogStructData(uint EyeIndex)
 		Out.SkyAtmosphereAmbientContributionColorScale = FogStructISR.SkyAtmosphereAmbientContributionColorScale;
 		Out.InscatteringLightDirection = FogStructISR.InscatteringLightDirection;
 		Out.DirectionalInscatteringColor = FogStructISR.DirectionalInscatteringColor;
+		Out.AtmosphereLightDirectionalInscatteringColor = FogStructISR.AtmosphereLightDirectionalInscatteringColor;
 		Out.SinCosInscatteringColorCubemapRotation = FogStructISR.SinCosInscatteringColorCubemapRotation;
 		Out.FogInscatteringTextureParameters = FogStructISR.FogInscatteringTextureParameters;
 		Out.EndDistance = FogStructISR.EndDistance;
+		Out.EndDistanceSqr = FogStructISR.EndDistanceSqr;
 		Out.ApplyVolumetricFog = FogStructISR.ApplyVolumetricFog;
 		Out.VolumetricFogStartDistance = FogStructISR.VolumetricFogStartDistance;
 		Out.VolumetricFogNearFadeInDistanceInv = FogStructISR.VolumetricFogNearFadeInDistanceInv;
@@ -189,7 +200,7 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 	}
 
 #if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
-	float3 SkyAmbient = FogData.SkyAtmosphereAmbientContributionColorScale.rgb * View.SkyAtmosphereHeightFogContribution.xxx * GetViewDistanceSkyLightColor();
+	float3 SkyAmbient = FogData.SkyAtmosphereAmbientContributionColorScale.rgb * GetViewDistanceSkyLightColor();
 	#if PROJECT_EXPFOG_MATCHES_VFOG
 	SkyAmbient *= FogData.VolumetricFogAlbedo;
 	#endif
@@ -251,7 +262,7 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 
 	// Apply end fog distance from view projected on the XY plane.
 	const float CameraToReceiverLenXYSqr = dot(CameraToReceiver.xy, CameraToReceiver.xy);
-	if (FogData.EndDistance > 0.0f && CameraToReceiverLenXYSqr > (FogData.EndDistance * FogData.EndDistance))
+	if (CameraToReceiverLenXYSqr > FogData.EndDistanceSqr)
 	{
 		CameraToReceiver *= FogData.EndDistance / sqrt(max(1.0, CameraToReceiverLenXYSqr));
 	}
@@ -329,24 +340,21 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 			&& (!PERMUTATION_SUPPORT_FOG_INSCATTERING_TEXTURE || FogData.ExponentialFogParameters3.z == 0))
 		{
 	#if PROJECT_SUPPORT_SKY_ATMOSPHERE_AFFECTS_HEIGHFOG
-			const float UniformPhaseFunction = 1.0f / (4.0f * PI);
 			half3 DirectionalLightInscattering = 0;
 
 			// No need to test View.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].a because InscatteringLightDirection.w above is doing the same test already.
 		#if PROJECT_EXPFOG_MATCHES_VFOG
-			DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
+			DirectionalLightInscattering+= FogData.AtmosphereLightDirectionalInscatteringColor[0].xyz * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz));
 		#else
-			half3 DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * UniformPhaseFunction;
-			DirectionalLightInscattering = DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz)), FogData.DirectionalInscatteringColor.w);
+			DirectionalLightInscattering = FogData.AtmosphereLightDirectionalInscatteringColor[0].xyz * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[0].xyz)), FogData.DirectionalInscatteringColor.w);
 		#endif
 
 			if (InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].a > 0.0f) // Skip DirectionalInscatteringColor on the second light when disabled.
 			{
 			#if PROJECT_EXPFOG_MATCHES_VFOG
-				DirectionalLightInscattering+= (FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb) * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz));
+				DirectionalLightInscattering+= FogData.AtmosphereLightDirectionalInscatteringColor[1].xyz * HenyeyGreensteinPhase(FogData.VolumetricFogPhaseG, dot(-CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz));
 			#else
-				DirectionalInscatteringColor = FogData.DirectionalInscatteringColor.xyz + InView.SkyAtmosphereHeightFogContribution * InView.AtmosphereLightIlluminanceOnGroundPostTransmittance[1].rgb * UniformPhaseFunction;
-				DirectionalLightInscattering+= DirectionalInscatteringColor * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz)), FogData.DirectionalInscatteringColor.w);
+				DirectionalLightInscattering+= FogData.AtmosphereLightDirectionalInscatteringColor[1].xyz * pow(saturate(dot(CameraToReceiverNormalized, InView.AtmosphereLightDirection[1].xyz)), FogData.DirectionalInscatteringColor.w);
 			#endif
 			}
 	#else
@@ -394,7 +402,7 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 	half ExpFogFactor = max(saturate(exp2(-ExponentialHeightLineIntegral)), MinFogOpacity);
 
 	FLATTEN
-	if (FogData.ExponentialFogParameters3.w > 0 && CameraToReceiverLength > FogData.ExponentialFogParameters3.w)
+	if (CameraToReceiverLength > FogData.ExponentialFogParameters3.w)
 	{
 		ExpFogFactor = 1;
 		DirectionalInscattering = 0;
@@ -426,10 +434,12 @@ half4 GetExponentialHeightFog(float3 WorldPositionRelativeToCamera, float Exclud
 // @param WorldPositionRelativeToCamera = WorldPosition - InCameraPosition. It is the vector from the camera to the world position to shade (independent from TranslatedPosition).
 half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera, uint EyeIndex, ViewState InView)
 {
+#if !FOG_SKIP_RENDERED_IN_MAIN_CHECK
 	if (InView.RenderingReflectionCaptureMask == 0.0f && !IsExponentialFogRenderedInMain(InView.EnvironmentComponentsFlags))
 	{
 		return float4(0.0f, 0.0f, 0.0f, 1.0f);
 	}
+#endif
 
 	float ExcludeDistance = 0;
 	if (PERMUTATION_SUPPORT_VOLUMETRIC_FOG)

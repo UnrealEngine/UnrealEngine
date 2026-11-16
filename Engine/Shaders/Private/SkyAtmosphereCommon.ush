@@ -18,6 +18,11 @@
 	#define AP_SUPPORT_SAMPLE_ATMOSHPERE 1
 #endif
 
+// Set by passes that already test on CPU whether the sky atmosphere is rendered in the main pass.
+#ifndef AP_SKIP_RENDERED_IN_MAIN_CHECK
+	#define AP_SKIP_RENDERED_IN_MAIN_CHECK 0
+#endif
+
 // The constants below should match the one in SceneRendering.cpp
 // Kilometers as unit for computations related to the sky and its atmosphere
 #define CM_TO_SKY_UNIT 0.00001f
@@ -51,10 +56,12 @@ float4 GetAerialPerspectiveLuminanceTransmittance(
 	float OneOverExposure,
 	float NearFadeOutRangeInvDepthKm)
 {
+#if !AP_SKIP_RENDERED_IN_MAIN_CHECK
 	if (View.RenderingReflectionCaptureMask == 0.0f && !IsSkyAtmosphereRenderedInMain(View.EnvironmentComponentsFlags))
 	{
 		return float4(0.0f, 0.0f, 0.0f, 1.0f);
 	}
+#endif
 
 	if (IsOrthoProjection())
 	{

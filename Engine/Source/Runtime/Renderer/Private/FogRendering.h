@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "EngineDefines.h"
 #include "ShaderParameterMacros.h"
 #include "RenderGraphFwd.h"
 
@@ -17,16 +18,18 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters,)
 	SHADER_PARAMETER(FVector4f, ExponentialFogParameters)
 	SHADER_PARAMETER(FVector4f, ExponentialFogParameters2)
 	SHADER_PARAMETER(FVector4f, ExponentialFogColorParameter)
-	SHADER_PARAMETER(FVector4f, ExponentialFogParameters3)
-	SHADER_PARAMETER(FVector4f, SkyAtmosphereAmbientContributionColorScale)
+	SHADER_PARAMETER(FVector4f, ExponentialFogParameters3) // FogCutoffDistance in .W, FLT_MAX when disabled
+	SHADER_PARAMETER(FVector4f, SkyAtmosphereAmbientContributionColorScale) // pre-multiplied by SkyAtmosphereHeightFogContribution
 	SHADER_PARAMETER(FVector4f, InscatteringLightDirection) // non negative DirectionalInscatteringStartDistance in .W
 	SHADER_PARAMETER(FVector4f, DirectionalInscatteringColor)
+	SHADER_PARAMETER_ARRAY(FVector4f, AtmosphereLightDirectionalInscatteringColor, [NUM_ATMOSPHERE_LIGHTS]) // DirectionalInscatteringColor plus the atmosphere light contribution to height fog
 	SHADER_PARAMETER(FVector2f, SinCosInscatteringColorCubemapRotation)
 	SHADER_PARAMETER(FVector3f, FogInscatteringTextureParameters)
 	SHADER_PARAMETER(float, SkyLightCaptureAffectsHeightFogStrength) // When >0 and r.SupportsSkyLightCaptureAffectsHeightFogInScattering>0, uses FogInscatteringColorCubemap to sample the skylight at some roughness.
 	SHADER_PARAMETER(float, SkyLightCaptureAffectsHeightFogRoughness)
 	SHADER_PARAMETER(float, SkyLightCaptureAffectsHeightFogMipCount)
 	SHADER_PARAMETER(float, EndDistance)
+	SHADER_PARAMETER(float, EndDistanceSqr) // FLT_MAX when EndDistance is disabled
 	SHADER_PARAMETER(float, ApplyVolumetricFog)
 	SHADER_PARAMETER(float, VolumetricFogStartDistance)
 	SHADER_PARAMETER(float, VolumetricFogNearFadeInDistanceInv)
