@@ -1289,11 +1289,13 @@ namespace uba
 
 	bool SessionClient::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
+		StringView application(msg.process.m_startInfo.applicationStr);
 		StringView workingDir(msg.process.m_startInfo.workingDirStr);
 
 		StringKeyHasher hasher;
-		hasher.UpdateNoCheck(msg.process.m_startInfo.applicationStr);
-		hasher.UpdateNoCheck(msg.fileName);
+		// Include the terminators to preserve field boundaries.
+		hasher.UpdateNoCheck(StringView(application.data, application.count + 1));
+		hasher.UpdateNoCheck(StringView(msg.fileName.data, msg.fileName.count + 1));
 		hasher.UpdateNoCheck(workingDir);
 		StringKey nameKey = ToStringKey(hasher);
 

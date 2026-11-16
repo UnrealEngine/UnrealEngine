@@ -484,8 +484,14 @@ namespace uba
 		return true;
 	}
 
-	static bool CheckBinaryStagingCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool conflict, bool sameContent = false, bool aliasDirectory = false)
+	enum class BinaryStagingCase { FileNameCase, SameContent, AliasedDirectory, ContentConflict, CacheApplicationBoundary, CacheWorkingDirectoryBoundary };
+
+	static bool CheckBinaryStagingCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, BinaryStagingCase testCase)
 	{
+		bool conflict = testCase == BinaryStagingCase::ContentConflict;
+		bool sameContent = testCase == BinaryStagingCase::SameContent;
+		bool aliasDirectory = testCase == BinaryStagingCase::AliasedDirectory;
+		bool cacheBoundary = testCase == BinaryStagingCase::CacheApplicationBoundary || testCase == BinaryStagingCase::CacheWorkingDirectoryBoundary;
 		NetworkBackendMemory backend(logger.m_writer);
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, logger.m_writer);
@@ -522,11 +528,11 @@ namespace uba
 		CHECK_TRUE(storage.LoadCasTable(false));
 		StringBuffer<> sources[2];
 		CasKey keys[2];
-		StringView contents[2] = {TCV("first"), !sameContent && (conflict || !CaseInsensitiveFs) ? TCV("second") : TCV("first")};
+		StringView contents[2] = {TCV("first"), !sameContent && (conflict || cacheBoundary || !CaseInsensitiveFs) ? TCV("second") : TCV("first")};
 		CHECK_TRUE(CreateTestFile(sources[0], logger, root, TCV("source0"), contents[0]));
 		StringBuffer<> caseProbe(root);
 		caseProbe.EnsureEndsWithSlash().Append(TCV("SOURCE0"));
-		bool stagingConflict = conflict || aliasDirectory || (!CaseInsensitiveFs && !sameContent && FileExists(logger, caseProbe.data));
+		bool stagingConflict = conflict || aliasDirectory || (!cacheBoundary && !CaseInsensitiveFs && !sameContent && FileExists(logger, caseProbe.data));
 		CHECK_TRUE(CreateTestFile(sources[1], logger, root, TCV("source1"), contents[1]));
 		for (u32 i = 0; i != 2; ++i)
 			CHECK_TRUE(storage.StoreCasFile(keys[i], sources[i].data, CasKeyZero, false));
@@ -550,15 +556,25 @@ namespace uba
 			u32 index = attempt % 2;
 			ProcessImpl process(session, attempt + 1, nullptr, true);
 			process.m_startInfo.applicationStr = GetSystemApplication();
+			if (testCase == BinaryStagingCase::CacheApplicationBoundary && index)
+				process.m_startInfo.applicationStr += TC("a");
 			process.m_startInfo.application = process.m_startInfo.applicationStr.c_str();
 			StringBuffer<> workingDir(root);
-			workingDir.EnsureEndsWithSlash().AppendValue(attempt); // Bypass the name lookup cache while keeping the staging directory unchanged.
+			if (!cacheBoundary)
+				workingDir.EnsureEndsWithSlash().AppendValue(attempt); // Bypass the name lookup cache while keeping the staging directory unchanged.
+			else if (testCase == BinaryStagingCase::CacheWorkingDirectoryBoundary)
+				workingDir.Clear().Append(index ? TCV("ox") : TCV("x"));
 			process.m_startInfo.workingDirStr = workingDir.data;
 			StackBinaryWriter<128> request;
 			StringBuffer<> name;
 			if (aliasDirectory)
 				name.Append(index ? TCV("LIBRARY/") : TCV("library/"));
 			name.Append(index && !conflict && !aliasDirectory ? TCV("LIBRARY.so") : TCV("library.so"));
+			// Both pairs concatenate identically without field separators, but stage distinct filenames on every platform.
+			if (testCase == BinaryStagingCase::CacheApplicationBoundary)
+				name.Clear().Append(index ? TCV("bc.so") : TCV("abc.so"));
+			else if (testCase == BinaryStagingCase::CacheWorkingDirectoryBoundary)
+				name.Clear().Append(index ? TCV("abc.s") : TCV("abc.so"));
 			request.WriteString(name);
 			request.WriteStringKey(StringKeyZero);
 			request.WriteU16(0);
@@ -566,7 +582,7 @@ namespace uba
 			StackBinaryWriter<4096> response;
 			CHECK_TRUE(process.HandleGetFullFileName(reader, response));
 			CHECK_TRUE(process.HasFailedMessage() == (stagingConflict && index == 1));
-			CHECK_TRUE(requests == attempt + 1);
+			CHECK_TRUE(requests == (cacheBoundary ? Min(attempt + 1, 2u) : attempt + 1));
 			BinaryReader result(response.GetData(), 0, response.GetPosition());
 			TString realName = result.ReadString();
 			CHECK_TRUE(result.ReadString() == sources[index].data);
@@ -577,7 +593,7 @@ namespace uba
 			StringView expected = contents[stagingConflict ? 0 : index];
 			CHECK_TRUE(file.GetSize() == expected.count * sizeof(tchar));
 			CHECK_TRUE(!memcmp(file.GetData(), expected.data, file.GetSize()));
-			CHECK_TRUE(storage.copies == (stagingConflict || CaseInsensitiveFs ? 1u : Min(attempt + 1, 2u)));
+			CHECK_TRUE(storage.copies == (stagingConflict || (CaseInsensitiveFs && !cacheBoundary) ? 1u : Min(attempt + 1, 2u)));
 			#if !PLATFORM_WINDOWS
 			if (aliasDirectory && attempt == 0)
 			{
@@ -594,24 +610,34 @@ namespace uba
 
 	UBA_TEST(LibraryLookup, StagingFileNameCase)
 	{
-		return CheckBinaryStagingCase(logger, testRootDir, false);
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::FileNameCase);
 	}
 
 	UBA_TEST(LibraryLookup, StagingFileNameCaseSameContent)
 	{
-		return CheckBinaryStagingCase(logger, testRootDir, false, true);
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::SameContent);
 	}
 
 	#if !PLATFORM_WINDOWS
 	UBA_TEST(LibraryLookup, StagingAliasedDirectory)
 	{
-		return CheckBinaryStagingCase(logger, testRootDir, false, false, true);
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::AliasedDirectory);
 	}
 	#endif
 
 	UBA_TEST(LibraryLookup, StagingContentConflict)
 	{
-		return CheckBinaryStagingCase(logger, testRootDir, true);
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::ContentConflict);
+	}
+
+	UBA_TEST(LibraryLookup, ClientCacheApplicationBoundary)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::CacheApplicationBoundary);
+	}
+
+	UBA_TEST(LibraryLookup, ClientCacheWorkingDirectoryBoundary)
+	{
+		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::CacheWorkingDirectoryBoundary);
 	}
 
 	static bool CheckServerFileNameCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool customCas, u32 pathKind = 0)
