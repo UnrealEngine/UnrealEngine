@@ -339,6 +339,8 @@ public:
 
 	/**
 	 * Adds an evaluator of specified type.
+	 * @param Evaluator The evaluator's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/<ModuleName>.<EvaluatorStructName>").
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Evaluator", ScriptName = "AddEvaluator", MetaStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase"))
@@ -380,6 +382,8 @@ public:
 
 	/**
 	 * Adds a global task of specified type.
+	 * @param GlobalTask The task's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeDelayTask").
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Global Task", ScriptName = "AddGlobalTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))

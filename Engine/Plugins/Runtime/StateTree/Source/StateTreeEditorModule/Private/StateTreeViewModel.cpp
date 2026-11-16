@@ -69,6 +69,23 @@ namespace UE::StateTree::Editor
 		UStateTreeClipboardBindings* ClipboardBindings = nullptr;
 	};
 
+	/** Recognizes only states, so text that holds nothing but clipboard bindings is not taken for states to paste. */
+	class FStateTreeStateOnlyTextFactory : public FCustomizableTextObjectFactory
+	{
+	public:
+		FStateTreeStateOnlyTextFactory()
+			: FCustomizableTextObjectFactory(GWarn)
+		{}
+
+		virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+		{
+			// Only top-level states are pasted, so objects nested in anything else do not count.
+			const bool bIsState = InObjectClass != nullptr && InObjectClass->IsChildOf(UStateTreeState::StaticClass());
+			bOmitSubObjs = !bIsState;
+			return bIsState;
+		}
+	};
+
 
 	void CollectBindingsCopiesRecursive(UStateTreeEditorData* TreeData, UStateTreeState* State, TArray<FStateTreePropertyPathBinding>& AllBindings)
 	{
@@ -215,6 +232,8 @@ namespace UE::StateTree::Editor
 			Links.Emplace(&Transition.State);
 		}
 
+		// Text from outside the editor can hold a state with an empty child entry.
+		State->Children.Remove(nullptr);
 		for (UStateTreeState* Child : State->Children)
 		{
 			FixStateAfterDuplication(Child, State, IDsMap, Links, NewStates);
@@ -1877,6 +1896,29 @@ bool FStateTreeViewModel::CanPasteStatesFromClipboard() const
 	return Factory.CanCreateObjectsFromText(TextToImport);
 }
 
+FString FStateTreeViewModel::ExportStatesToText(UStateTreeEditorData* TreeData, TArray<UStateTreeState*> States)
+{
+	if (TreeData == nullptr)
+	{
+		return FString();
+	}
+
+	// A selection never repeats a state, but a list from a caller can; exporting a state twice would duplicate its bindings.
+	TArray<UStateTreeState*> UniqueStates;
+	for (UStateTreeState* State : States)
+	{
+		UniqueStates.AddUnique(State);
+	}
+	UE::StateTree::Editor::RemoveContainedChildren(UniqueStates);
+	return UE::StateTree::Editor::ExportStatesToText(TreeData, UniqueStates);
+}
+
+bool FStateTreeViewModel::CanPasteStatesFromText(const FString& Text)
+{
+	UE::StateTree::Editor::FStateTreeStateOnlyTextFactory Factory;
+	return Factory.CanCreateObjectsFromText(Text);
+}
+
 void FStateTreeViewModel::PasteStatesFromClipboard(UStateTreeState* AfterState)
 {
 	UStateTreeEditorData* TreeData = TreeDataWeak.Get();
@@ -1914,12 +1956,12 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromClipboard(UStateTreeState* Pa
 	PasteStatesAsChildrenFromText(TextToImport, ParentState, INDEX_NONE);
 }
 
-void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt)
+TArray<UStateTreeState*> FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt)
 {
 	UStateTreeEditorData* TreeData = TreeDataWeak.Get();
 	if (TreeData == nullptr)
 	{
-		return;
+		return {};
 	}
 
 	{
@@ -1993,6 +2035,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 		OnStateAdded.Broadcast(State->Parent, State);
 	}
 	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	return Factory.States;
 }
 
 void FStateTreeViewModel::DuplicateSelectedStates()

@@ -330,6 +330,8 @@ public:
 
 	/**
 	 * Adds an enter condition of specified type.
+	 * @param EnterCondition The condition's struct. From Python, pass the struct object, found by its path when its type is not
+	 * exported: unreal.find_object(None, "/Script/StateTreeModule.StateTreeCompareBoolCondition").
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Enter Condition", ScriptName = "AddEnterCondition", MetaStruct = "/Script/StateTreeModule.StateTreeConditionBase"))
@@ -371,6 +373,8 @@ public:
 
 	/**
 	 * Adds a consideration of specified type.
+	 * @param Consideration The consideration's struct. From Python, pass the struct object, found by its path when its type is not
+	 * exported: unreal.find_object(None, "/Script/StateTreeModule.StateTreeConstantConsideration").
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Consideration", ScriptName = "AddConsideration", MetaStruct = "/Script/StateTreeModule.StateTreeConsiderationBase"))
@@ -412,6 +416,8 @@ public:
 
 	/**
 	 * Adds a task of specified type.
+	 * @param Task The task's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeDelayTask").
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Add Task", ScriptName = "AddTask", MetaStruct = "/Script/StateTreeModule.StateTreeTaskBase"))
@@ -535,6 +541,8 @@ public:
 
 	/**
 	 * Adds a condition of specified type to a transition of this state.
+	 * @param Condition The condition's struct. From Python, pass the struct object, found by its path when its type is not exported:
+	 * unreal.find_object(None, "/Script/StateTreeModule.StateTreeCompareBoolCondition").
 	 * @return The ID of the new condition.
 	 */
 	UFUNCTION(Category = "StateTree", meta = (PythonCallable, ScriptName = "AddTransitionCondition"))
