@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "Layout/FormatterLayoutState.h"
 #include "Layout/GraphFormatterCore.h"
 #include "SyntheticGraphBuilder.h"
 
@@ -982,6 +983,77 @@ bool FBlueprintGraphFormatterBranchNearSplitTest::RunTest(const FString& Paramet
 		TestFalse(*FString::Printf(TEXT("B does not overlap %s"), *G.Snapshot.Nodes[Other].DebugTitle), FSlateRect::DoRectanglesIntersect(BRect, OtherRect));
 	}
 	CheckStableRounds(*this, TEXT("branch beside split"), G, P);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterMergeInputsOffSiblingColumnTest, "Editor.BlueprintGraphFormatter.MergeTargetInputsKeepSiblingColumnTight", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterMergeInputsOffSiblingColumnTest::RunTest(const FString& Parameters)
+{
+	// Branch A's True output runs through Set into Branch B; its False output runs straight into B. B hangs off A as
+	// Set's sibling, but its wide input chain belongs right of Set, not in the column gap in front of Set.
+	FSyntheticGraphBuilder G;
+	const int32 Entry = G.AddExecNode(FVector2f(0.f, 0.f), 1, 0, 0, TEXT("Entry"), EFormatNodeKind::Entry);
+	const int32 BranchA = G.AddExecNode(FVector2f(300.f, 0.f), 2, 1, 0, TEXT("Branch A"));
+	const int32 Set = G.AddExecNode(FVector2f(600.f, 0.f), 1, 1, 0, TEXT("Set"));
+	const int32 Value = G.AddPureNode(FVector2f(450.f, 200.f), 0, TEXT("Value"));
+	const int32 BranchB = G.AddExecNode(FVector2f(900.f, 0.f), 2, 1, 0, TEXT("Branch B"));
+	const int32 GetOwner = G.AddPureNode(FVector2f(500.f, 400.f), 0, TEXT("Get Owner"));
+	const int32 HasAuthority = G.AddPureNode(FVector2f(650.f, 400.f), 1, TEXT("Has Authority"));
+	const int32 Not = G.AddPureNode(FVector2f(800.f, 400.f), 1, TEXT("NOT"));
+	// B continues the chain, so its inputs sit in a tree to its left; the last node of a chain would stack them below.
+	const int32 After = G.AddExecNode(FVector2f(1200.f, 0.f), 1, 0, 0, TEXT("After"));
+	G.LinkExec(Entry, 0, BranchA);
+	G.LinkExec(BranchA, 0, Set);
+	G.LinkExec(Set, 0, BranchB);
+	G.LinkExec(BranchA, 1, BranchB);
+	G.LinkExec(BranchB, 0, After);
+	G.LinkData(Value, Set, 0);
+	G.LinkData(GetOwner, HasAuthority, 0);
+	G.LinkData(HasAuthority, Not, 0);
+	G.LinkData(Not, BranchB, 0);
+
+	const FFormatParams P = TestParams();
+	const FLayoutResult R = Run(G, P);
+	auto RectAfter = [&G, &R](int32 Node)
+	{
+		const FVector2f Pos = G.PositionOf(Node, R);
+		return FSlateRect(Pos.X, Pos.Y, Pos.X + G.Snapshot.Nodes[Node].Size.X, Pos.Y + G.Snapshot.Nodes[Node].Size.Y);
+	};
+	const FSlateRect ARect = RectAfter(BranchA);
+	const FSlateRect SetRect = RectAfter(Set);
+	const FSlateRect ValueRect = RectAfter(Value);
+	const FSlateRect BRect = RectAfter(BranchB);
+	FSlateRect ChainRect = RectAfter(GetOwner);
+	for (int32 Input : { HasAuthority, Not })
+	{
+		const FSlateRect InputRect = RectAfter(Input);
+		ChainRect = FSlateRect(FMath::Min(ChainRect.Left, InputRect.Left), FMath::Min(ChainRect.Top, InputRect.Top),
+			FMath::Max(ChainRect.Right, InputRect.Right), FMath::Max(ChainRect.Bottom, InputRect.Bottom));
+	}
+
+	// The room a reroute needs to bend an exec wire, plus the editor's drop swing: ExecElbowGap - ExecGapX + ExecDropSwing.
+	const float ElbowGap = G.Snapshot.KnotSize.X + 4.f * BlueprintGraphFormatter::WireClearance + P.GridSize;
+	const float RerouteRoom = ElbowGap - P.ExecGapX + BlueprintGraphFormatter::ExecDropSwing;
+	const float SetInputWidth = SetRect.Left - ValueRect.Left;
+	const float ChainWidth = BRect.Left - ChainRect.Left;
+	const float SetGap = SetRect.Left - ARect.Right;
+	AddInfo(FString::Printf(TEXT("Gap before Set %.1f, Set input width %.1f, B input width %.1f"), SetGap, SetInputWidth, ChainWidth));
+	TestTrue(TEXT("Set is right of Branch A"), SetGap >= P.ExecGapX - 0.01f);
+	TestTrue(TEXT("the gap before Set holds only Set's own inputs and the reroute room"),
+		SetGap <= P.ExecGapX + FMath::Max(RerouteRoom, SetInputWidth) + P.GridSize + 0.01f);
+	TestTrue(TEXT("the gap before Set does not hold Branch B's input chain"), SetGap < P.ExecGapX + ChainWidth);
+	TestTrue(TEXT("Branch B is right of Set with room for the merge reroute"), BRect.Left >= SetRect.Right + P.ExecGapX + RerouteRoom - 0.01f);
+	TestTrue(TEXT("Branch B is below Set"), BRect.Top >= SetRect.Bottom - 0.01f);
+	TestTrue(TEXT("Branch B's input chain is right of Branch A"), ChainRect.Left >= ARect.Right + P.ExecGapX - 0.01f);
+	for (int32 Input : { GetOwner, HasAuthority, Not })
+	{
+		const FSlateRect InputRect = RectAfter(Input);
+		for (const FSlateRect& Other : { ARect, SetRect, ValueRect })
+		{
+			TestFalse(*FString::Printf(TEXT("%s overlaps nothing above it"), *G.Snapshot.Nodes[Input].DebugTitle), FSlateRect::DoRectanglesIntersect(InputRect, Other));
+		}
+	}
+	CheckStableRounds(*this, TEXT("merge inputs off sibling column"), G, P);
 	return true;
 }
 

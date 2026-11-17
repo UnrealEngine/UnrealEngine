@@ -134,6 +134,61 @@ namespace Private
 		return Shift;
 	}
 
+	/** True when Node sits in the exec tree under Ancestor. */
+	bool IsInExecSubtree(const FLayoutState& S, int32 Node, int32 Ancestor)
+	{
+		for (int32 Depth = 0; Node != INDEX_NONE && Depth < S.Snapshot.Nodes.Num(); ++Depth)
+		{
+			if (Node == Ancestor)
+			{
+				return true;
+			}
+			Node = S.ExecParent[Node];
+		}
+		return false;
+	}
+
+	/** True when Source sits in the exec subtree of a tree sibling placed before Target. */
+	bool IsInEarlierSiblingSubtree(const FLayoutState& S, int32 Source, int32 Target)
+	{
+		const int32 Parent = S.ExecParent[Target];
+		if (Parent == INDEX_NONE)
+		{
+			return false;
+		}
+		for (int32 EdgeIndex : S.ExecChildEdges[Parent])
+		{
+			const int32 Sibling = S.ExecEdges[EdgeIndex].TargetNode;
+			if (Sibling == Target)
+			{
+				return false;
+			}
+			if (IsInExecSubtree(S, Source, Sibling))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True when a merge wire into Child comes from inside an earlier sibling's chain. PushMergeTargetsRight then moves
+	 * Child past that wire's source, so Child's input tree never sits in the shared column gap.
+	 */
+	bool IsMergedFromEarlierSibling(const FLayoutState& S, int32 Child)
+	{
+		for (const FExecEdge& Edge : S.ExecEdges)
+		{
+			const int32 Block = S.BlockOf[Edge.SourceNode];
+			if (Edge.TargetNode == Child && !Edge.bTreeEdge && !Edge.bLoop && Block != INDEX_NONE && Block == S.BlockOf[Child]
+				&& IsInEarlierSiblingSubtree(S, Edge.SourceNode, Child))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Places the tree children of one exec node, then recurses. The node itself is already final. */
 	void LayoutExecNode(FLayoutState& S, int32 Node)
 	{
@@ -152,7 +207,10 @@ namespace Private
 			{
 				LayoutInputsOf(S, Child);
 				// Shared getters sit left of their first consumer even in stacked mode, so that room is always held.
-				Reserve = FMath::Max(Reserve, InputTreeWidth(S, Child));
+				if (!IsMergedFromEarlierSibling(S, Child))
+				{
+					Reserve = FMath::Max(Reserve, InputTreeWidth(S, Child));
+				}
 			}
 			bMergeChild |= S.IncomingExecCount(Child) >= 2;
 		}
@@ -199,18 +257,25 @@ namespace Private
 		}
 	}
 
-	/** True when Node sits in the exec tree under Ancestor. */
-	bool IsInExecSubtree(const FLayoutState& S, int32 Node, int32 Ancestor)
+	/** The lowest edge of the exec subtrees, input trees included, of the tree siblings placed before Target. */
+	float EarlierSiblingsBottom(const FLayoutState& S, int32 Target)
 	{
-		for (int32 Depth = 0; Node != INDEX_NONE && Depth < S.Snapshot.Nodes.Num(); ++Depth)
+		float Bottom = -TNumericLimits<float>::Max();
+		const int32 Parent = S.ExecParent[Target];
+		if (Parent == INDEX_NONE)
 		{
-			if (Node == Ancestor)
-			{
-				return true;
-			}
-			Node = S.ExecParent[Node];
+			return Bottom;
 		}
-		return false;
+		for (int32 EdgeIndex : S.ExecChildEdges[Parent])
+		{
+			const int32 Sibling = S.ExecEdges[EdgeIndex].TargetNode;
+			if (Sibling == Target)
+			{
+				break;
+			}
+			Bottom = FMath::Max(Bottom, S.ExecSubtreeBounds(Sibling).Bottom);
+		}
+		return Bottom;
 	}
 
 	/** Non-tree exec wires still have to run left to right. Shift targets right until they do. */
@@ -237,12 +302,18 @@ namespace Private
 				}
 				// The target's column reserves room for its input tree, the same as LayoutExecNode does, and for the
 				// merge reroute in front of it: a non-tree edge always joins a pin another wire already reaches.
-				float Reserve = S.P.bPlaceInputs ? InputTreeWidth(S, Edge.TargetNode) : 0.f;
-				if (S.P.bRouteWires)
+				const float InputReserve = S.P.bPlaceInputs ? InputTreeWidth(S, Edge.TargetNode) : 0.f;
+				// Clamped so a user ExecGapX wider than the reroute room never pulls the target closer than ExecGapX.
+				const float MergeReserve = S.P.bRouteWires ? FMath::Max(0.f, ExecElbowGap(S) - S.P.ExecGapX + ExecDropSwing) : 0.f;
+				float MinX = S.SnapUp(S.Right(Edge.SourceNode) + S.P.ExecGapX + FMath::Max(InputReserve, MergeReserve));
+				// A target hung below an earlier sibling's chain has its input tree under that chain, clear of the source:
+				// the inputs only need to clear the tree parent, and the source needs the merge reroute room.
+				if (IsInEarlierSiblingSubtree(S, Edge.SourceNode, Edge.TargetNode)
+					&& S.InputSubtreeBounds(Edge.TargetNode).Top >= EarlierSiblingsBottom(S, Edge.TargetNode) - KINDA_SMALL_NUMBER)
 				{
-					Reserve = FMath::Max(Reserve, ExecElbowGap(S) - S.P.ExecGapX + ExecDropSwing);
+					MinX = S.SnapUp(FMath::Max(S.Right(Edge.SourceNode) + S.P.ExecGapX + MergeReserve,
+						S.Right(S.ExecParent[Edge.TargetNode]) + S.P.ExecGapX + InputReserve));
 				}
-				const float MinX = S.SnapUp(S.Right(Edge.SourceNode) + S.P.ExecGapX + Reserve);
 				if (S.Pos[Edge.TargetNode].X < MinX - KINDA_SMALL_NUMBER)
 				{
 					S.TranslateExecSubtree(Edge.TargetNode, FVector2f(MinX - S.Pos[Edge.TargetNode].X, 0.f));
