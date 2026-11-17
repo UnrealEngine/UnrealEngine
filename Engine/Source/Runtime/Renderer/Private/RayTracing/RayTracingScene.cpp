@@ -260,6 +260,9 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 	bUsedThisFrame = true;
 
+	// Before Build() reads NumActiveInstances to size the compacted TLAS.
+	ProcessStatsReadbacks();
+
 	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
 
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
@@ -911,22 +914,10 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 	}
 }
 
-void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags)
+void FRayTracingScene::ProcessStatsReadbacks()
 {
-	//  if necessary create readback buffers
-	if (StatsReadback.IsEmpty())
-	{
-		StatsReadback.SetNum(MaxReadbackBuffers);
-
-		for (uint32 Index = 0; Index < MaxReadbackBuffers; ++Index)
-		{
-			StatsReadback[Index].ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("FRayTracingScene::StatsReadbackBuffer"));
-		}
-	}
-
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
-	// process ready results
 	while (StatsReadbackNumPending > 0)
 	{
 		uint32 Index = (StatsReadbackWriteIndex + MaxReadbackBuffers - StatsReadbackNumPending) % MaxReadbackBuffers;
@@ -955,7 +946,8 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 					// Offset must use the slot recorded at enqueue time (RecordedView.ViewIndex) 
 					// since view slots are recycled and this view may sit somewhere else now.
 					const uint32 StatsOffset = LayerIndex * ReadbackData.MaxNumViews + uint32(RecordedView.ViewIndex);
-					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerView.MaxNumInstances);
+					
+					LayerView.NumActiveInstances = ReadbackBufferPtr[StatsOffset];
 				}
 			}
 
@@ -966,8 +958,26 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 			break;
 		}
 	}
+}
+
+void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags)
+{
+	//  if necessary create readback buffers
+	if (StatsReadback.IsEmpty())
+	{
+		StatsReadback.SetNum(MaxReadbackBuffers);
+
+		for (uint32 Index = 0; Index < MaxReadbackBuffers; ++Index)
+		{
+			StatsReadback[Index].ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("FRayTracingScene::StatsReadbackBuffer"));
+		}
+	}
+
+	// Ready readbacks are applied by ProcessStatsReadbacks() in Update(), before TLAS compaction reads them.
 
 #if STATS
+	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+
 	// A readback only covers the views of the renderer that enqueued it, so the totals are summed from the per-view results instead,
 	// which hold the newest readback of each view. Every renderer's PostRender overwrites the stats, so the last one of the frame reports all views updated this frame.
 	uint32 NumTLASInstances = 0;
@@ -987,7 +997,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		{
 			const FLayerView& LayerView = Layers[LayerIndex].Views[ViewIndex];
 			NumTLASInstances += LayerView.MaxNumInstances;
-			NumActiveInstances += LayerView.NumActiveInstances;
+			NumActiveInstances += FMath::Min(LayerView.NumActiveInstances, LayerView.MaxNumInstances);
 		}
 	}
 
