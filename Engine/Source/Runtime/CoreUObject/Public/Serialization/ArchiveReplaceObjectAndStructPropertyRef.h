@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "UObject/UnrealType.h"
 
 /*----------------------------------------------------------------------------
 	FArchiveReplaceObjectAndStructPropertyRef.
