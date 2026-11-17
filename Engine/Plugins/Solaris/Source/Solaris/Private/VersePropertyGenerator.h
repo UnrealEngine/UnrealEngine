@@ -62,7 +62,6 @@ public:
 
 	Verse::FAllocationContext Context;
 	UPackage* Package;
-	bool bIsGeneratingLegacyProperty = false;
 #endif
 
 	bool bIsInstanced;
