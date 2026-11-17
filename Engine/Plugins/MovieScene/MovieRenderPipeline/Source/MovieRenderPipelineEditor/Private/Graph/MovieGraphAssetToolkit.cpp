@@ -22,6 +22,7 @@
 #include "Customizations/Graph/MovieGraphVersioningSettingsCustomization.h"
 #include "Customizations/JobCustomization.h"
 
+#include "Graph/MovieGraphCollectionPreviewSubsystem.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
@@ -48,14 +49,16 @@
 #include "Widgets/SMoviePipelineJobNameBox.h"
 #include "Widgets/SMoviePipelineQueuePanel.h"
 
+#include "Editor.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
 #include "IDetailRootObjectCustomization.h"
 #include "ObjectEditorUtils.h"
 #include "PropertyEditorModule.h"
-#include "Selection.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Graph/SMovieGraphConfigPanel.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
@@ -68,33 +71,23 @@ const FName FMovieGraphAssetToolkit::MembersTabId(TEXT("MovieGraphAssetToolkitMe
 const FName FMovieGraphAssetToolkit::ActiveRenderSettingsTabId(TEXT("MovieGraphAssetToolkitActiveRenderSettings"));
 const FName FMovieGraphAssetToolkit::QueueTabId(TEXT("MovieGraphAssetToolkitQueue"));
 
-void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InArgs)
+void SMovieGraphCollectionPreviewButton::Construct(const FArguments& InArgs)
 {
 	SelectedNodesAttribute = InArgs._SelectedNodes;
 
 	ChildSlot
 	[
-		SNew(SButton)
-		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+		SNew(SComboButton)
+		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 		.ContentPadding(0.f)
-		.ToolTipText(LOCTEXT("PreviewCollectionButton_Tooltip", "Evaluate the collection and select the matched actors in the Outliner."))
+		.ToolTipText(LOCTEXT("PreviewCollectionButton_Tooltip", "Select the actors matched by the collection in the Outliner, or preview a snapshot of the collection in the level editor viewports. After collection or world edits, use Refresh Preview to update an out-of-date snapshot."))
 		.Visibility_Lambda([this]()
 		{
-			const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = SelectedNodesAttribute.Get();
-			if ((SelectedObjects.Num() == 1) && SelectedObjects[0].IsValid() && SelectedObjects[0]->IsA<UMovieGraphCollectionNode>())
-			{
-				return EVisibility::Visible;
-			}
-
-			// Collapsed rather than hidden, so the engine's name box can use the button's width for long node names
-			return EVisibility::Collapsed;
+			// Collapse so long node names can use the button's width when no collection is selected.
+			return GetSelectedCollection() ? EVisibility::Visible : EVisibility::Collapsed;
 		})
-		.OnClicked_Lambda([this]()
-		{
-			EvaluateCollectionAndSelect();
-
-			return FReply::Handled();
-		})
+		.OnGetMenuContent(this, &SMovieGraphCollectionPreviewButton::MakePreviewMenu)
+		.ButtonContent()
 		[
 			SNew(SHorizontalBox)
 
@@ -104,7 +97,7 @@ void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InAr
 			[
 				SNew(SImage)
 				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FAppStyle::Get().GetBrush("FoliageEditMode.SelectAll"))
+				.Image(FAppStyle::Get().GetBrush("Icons.Visible"))
 			]
 
 			+ SHorizontalBox::Slot()
@@ -113,44 +106,59 @@ void SMovieGraphSyncCollectionToOutlinerButton::Construct(const FArguments& InAr
 			.Padding(4.f, 0.f, 2.f, 0.f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("SelectActorsInOutlinerButton_Label", "Select Actors in Outliner"))
+				.Text(this, &SMovieGraphCollectionPreviewButton::GetButtonLabel)
 			]
 		]
 	];
 }
 
-void SMovieGraphSyncCollectionToOutlinerButton::EvaluateCollectionAndSelect() const
+UMovieGraphCollection* SMovieGraphCollectionPreviewButton::GetSelectedCollection() const
 {
 	const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = SelectedNodesAttribute.Get();
 	if ((SelectedObjects.Num() != 1) || !SelectedObjects[0].IsValid())
 	{
-		return;
+		return nullptr;
 	}
-			
-	if (const UMovieGraphCollectionNode* CollectionNode = Cast<UMovieGraphCollectionNode>(SelectedObjects[0]))
+
+	const UMovieGraphCollectionNode* CollectionNode = Cast<UMovieGraphCollectionNode>(SelectedObjects[0].Get());
+	return CollectionNode ? CollectionNode->Collection.Get() : nullptr;
+}
+
+TSharedRef<SWidget> SMovieGraphCollectionPreviewButton::MakePreviewMenu() const
+{
+	constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
+
+	for (const UE::MovieGraph::CollectionPreview::FMenuEntry& MenuEntry : UE::MovieGraph::CollectionPreview::GetMenuEntries(GetSelectedCollection()))
 	{
-		// Evaluate the collection based on the current editor world
-		const FMovieGraphEvaluationResult EvaluationResult =
-			CollectionNode->Collection->EvaluateActorsAndComponents(GEditor->GetEditorWorldContext().World());
+		MenuBuilder.AddMenuEntry(MenuEntry.Label, MenuEntry.ToolTip, MenuEntry.Icon, MenuEntry.Action, MenuEntry.Name, MenuEntry.ActionType);
+	}
 
-		// Select all actors matched by the collection
+	return MenuBuilder.MakeWidget();
+}
+
+FText SMovieGraphCollectionPreviewButton::GetButtonLabel() const
+{
+	const UMovieGraphCollectionPreviewSubsystem* PreviewSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMovieGraphCollectionPreviewSubsystem>() : nullptr;
+	const UMovieGraphCollection* SelectedCollection = GetSelectedCollection();
+	if (PreviewSubsystem && SelectedCollection)
+	{
+		if (PreviewSubsystem->IsPreviewing(SelectedCollection, EMovieGraphCollectionPreviewMode::Isolate))
 		{
-			GEditor->GetSelectedActors()->Modify();
-			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
-			GEditor->GetSelectedActors()->DeselectAll();
-			
-			for (AActor* Actor : EvaluationResult.MatchingActors)
-			{
-				constexpr bool bShouldSelect = true;
-				constexpr bool bNotifyAfterSelect = false;
-				constexpr bool bSelectEvenIfHidden = true;
-				GEditor->SelectActor(Actor, bShouldSelect, bNotifyAfterSelect, bSelectEvenIfHidden);
-			}
+			return PreviewSubsystem->IsPreviewOutOfDate()
+				? LOCTEXT("PreviewCollectionButton_LabelIsolateOutOfDate", "Previewing (Isolate) - Out of date")
+				: LOCTEXT("PreviewCollectionButton_LabelIsolate", "Previewing (Isolate)");
+		}
 
-			constexpr bool bNotify = false;
-			GEditor->GetSelectedActors()->EndBatchSelectOperation(bNotify);
+		if (PreviewSubsystem->IsPreviewing(SelectedCollection, EMovieGraphCollectionPreviewMode::Hide))
+		{
+			return PreviewSubsystem->IsPreviewOutOfDate()
+				? LOCTEXT("PreviewCollectionButton_LabelHideOutOfDate", "Previewing (Hide) - Out of date")
+				: LOCTEXT("PreviewCollectionButton_LabelHide", "Previewing (Hide)");
 		}
 	}
+
+	return LOCTEXT("PreviewCollectionButton_Label", "Preview");
 }
 
 /** Header customization for when multiple objects are displayed in the details panel. */
@@ -568,7 +576,7 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 	TSharedRef<SWidget> CustomContent = SAssignNew(NameAreaCustomContent, SHorizontalBox)
 	+ SHorizontalBox::Slot()
 	[
-		SNew(SMovieGraphSyncCollectionToOutlinerButton)
+		SNew(SMovieGraphCollectionPreviewButton)
 		.SelectedNodes_Lambda([this]()
 		{
 			return SelectedGraphObjectsDetailsWidget->GetSelectedObjects();
@@ -895,6 +903,16 @@ void FMovieGraphAssetToolkit::OnClose()
 {
 	// Editor-only nodes are copied to the underlying runtime graph on save/close
 	PersistEditorOnlyNodes();
+
+	// A preview of a collection in this graph would otherwise outlive the editor that controls it
+	if (UMovieGraphCollectionPreviewSubsystem* PreviewSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMovieGraphCollectionPreviewSubsystem>() : nullptr)
+	{
+		const UMovieGraphCollection* PreviewedCollection = PreviewSubsystem->GetPreviewedCollection();
+		if (PreviewedCollection && InitialGraph && PreviewedCollection->IsIn(InitialGraph))
+		{
+			PreviewSubsystem->StopPreview();
+		}
+	}
 	
 	FAssetEditorToolkit::OnClose();
 }

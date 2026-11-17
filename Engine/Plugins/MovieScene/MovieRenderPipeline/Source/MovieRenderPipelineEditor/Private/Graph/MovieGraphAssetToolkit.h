@@ -5,11 +5,16 @@
 #include "CoreMinimal.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
-/** Evaluates a collection and syncs the matched actors to the Outliner selection. */
-class SMovieGraphSyncCollectionToOutlinerButton final : public SCompoundWidget
+class UMovieGraphCollection;
+
+/**
+ * Combo button shown for a selected collection node. Selects the actors matched by the collection in the Outliner, or previews the collection
+ * in the level editor viewports (Isolate/Hide).
+ */
+class SMovieGraphCollectionPreviewButton final : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMovieGraphSyncCollectionToOutlinerButton) {}
+	SLATE_BEGIN_ARGS(SMovieGraphCollectionPreviewButton) {}
 		/** The nodes selected in the graph. */
 		SLATE_ATTRIBUTE(TArray<TWeakObjectPtr<UObject>>, SelectedNodes)
 	SLATE_END_ARGS()
@@ -17,8 +22,14 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
-	/** Evaluates the collection and selects all matches in the Outliner. */
-	void EvaluateCollectionAndSelect() const;
+	/** Gets the collection of the selected node, or nullptr if the selection isn't exactly one collection node. */
+	UMovieGraphCollection* GetSelectedCollection() const;
+
+	/** Generates the menu with the select and preview actions. */
+	TSharedRef<SWidget> MakePreviewMenu() const;
+
+	/** Gets the button label, which reflects whether the selected collection is being previewed. */
+	FText GetButtonLabel() const;
 
 private:
 	/** The nodes which are currently selected in the graph. */

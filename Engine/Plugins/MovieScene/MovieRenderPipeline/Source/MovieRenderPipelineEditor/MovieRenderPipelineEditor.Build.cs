@@ -61,6 +61,7 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"MessageLog",
 				"Sequencer",
 				"ToolMenus",
+				"TypedElementRuntime",
 				"EditorStyle",
 				"Json",
 				"JsonUtilities",
