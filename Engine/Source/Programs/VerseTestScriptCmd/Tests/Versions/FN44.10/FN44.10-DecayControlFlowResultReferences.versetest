@@ -2,7 +2,7 @@
 
 # The result of an `if`, `case`, block or `profile` is a value, so `set` through it is rejected. VerseVM never
 # supported it, and BPVM silently dropped (or, for elements, performed) the assignment, so BPVM
-# projects uploaded before 44.00 keep accepting it.
+# projects uploaded before 44.10 keep accepting it.
 
 assert_semantic_error(3509):
     F(Cond:logic):void =
@@ -39,7 +39,7 @@ assert_semantic_error(3509):
 
 verse_vm_only:
     assert_semantic_error(3509):
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F(Cond:logic):void =
                     var A1:[]int = array{1}
@@ -48,7 +48,7 @@ verse_vm_only:
 
 bp_vm_only:
     assert_valid:
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F(Cond:logic):void =
                     var A1:[]int = array{1}
@@ -56,7 +56,7 @@ bp_vm_only:
                     set (if (Cond?) then A1 else A2) = array{9}
 
     assert_valid:
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F(N:int):void =
                     var A1:[]int = array{1}
@@ -64,14 +64,14 @@ bp_vm_only:
                     set (case(N){1 => A1; _ => A2}) = array{9}
 
     assert_valid:
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F():void =
                     var A1:[]int = array{1}
                     set (block{A1}) = array{9}
 
     assert_valid:
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F(Cond:logic)<decides>:void =
                     var A1:[]int = array{1}
@@ -79,7 +79,7 @@ bp_vm_only:
                     set (if (Cond?) then A1 else A2)[0] = 9
 
     assert_valid:
-        vpackage(P0, /P, ?UploadedAtFNVersion:=4399):
+        vpackage(P0, /P, ?UploadedAtFNVersion:=4409):
             snippet:
                 F():void =
                     var A1:[]int = array{1}
