@@ -517,7 +517,6 @@ bool IsAutoExposureDebugMode(const FViewInfo& View)
 		(EngineShowFlags.RayTracingDebug && !RaytracingDebugViewModeNeedsTonemapping(View)) ||
 		(EngineShowFlags.PathTracing && !PathTracing::NeedsTonemapping()) ||
 
-		EngineShowFlags.VisualizeDistanceFieldAO ||
 		EngineShowFlags.VisualizeVolumetricCloudConservativeDensity ||
 		EngineShowFlags.CollisionVisibility ||
 		EngineShowFlags.CollisionPawn ||

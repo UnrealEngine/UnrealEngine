@@ -8,8 +8,11 @@
 #include "DistanceField/GlobalDistanceFieldShared.ush"
 #include "DistanceField/GlobalDistanceFieldUtils.ush"
 #include "ReflectionEnvironmentShared.ush"
+#include "ScreenPass.ush"
 
 RWTexture2D<float4> RWVisualizeMeshDistanceFields;
+// FColorSpaceTransform::GetWorkingColorSpaceToSRGB(), including the chromatic adaptation between their white points; row vector convention.
+float4x4 WorkingColorSpaceToRec709;
 
 #define MAX_INTERSECTING_OBJECTS 2048
 groupshared uint IntersectingObjectIndices[MAX_INTERSECTING_OBJECTS];
@@ -120,7 +123,16 @@ void RayTraceThroughTileCulledDistanceFields(float3 TranslatedWorldRayStart, flo
 	}
 }
 
-float2 NumGroups;
+// Maps output pixel positions to scene texture UVs, for the crop and scale the request asked for.
+FScreenTransform OutputPixelToBufferUV;
+uint2 OutputViewRectMin;
+uint2 OutputViewRectSize;
+
+float2 OutputPixelToScreenPosition(float2 OutputPixelPosition)
+{
+	const float2 BufferUV = ApplyScreenTransform(OutputPixelPosition, OutputPixelToBufferUV);
+	return (BufferUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+}
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
 void VisualizeMeshDistanceFieldCS(
@@ -130,7 +142,8 @@ void VisualizeMeshDistanceFieldCS(
 {
 	uint ThreadIndex = GroupThreadId.y * THREADGROUP_SIZEX + GroupThreadId.x;
 
-	float2 ScreenUV = float2((DispatchThreadId.xy * DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + .5f) * View.BufferSizeAndInvSize.zw);
+	const uint2 OutputPixel = OutputViewRectMin + DispatchThreadId.xy;
+	float2 ScreenUV = ApplyScreenTransform(OutputPixel + 0.5f, OutputPixelToBufferUV);
 	float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
@@ -167,11 +180,14 @@ void VisualizeMeshDistanceFieldCS(
 	float TileConeAngleSin;
 
 	{
-		float2 ViewSize = float2(1 / View.ViewToClip[0][0], 1 / View.ViewToClip[1][1]);
-		float3 TileCorner00 = normalize(float3((GroupId.x + 0) / NumGroups.x * ViewSize.x * 2 - ViewSize.x, ViewSize.y - (GroupId.y + 0) / NumGroups.y * ViewSize.y * 2, 1));
-		float3 TileCorner10 = normalize(float3((GroupId.x + 1) / NumGroups.x * ViewSize.x * 2 - ViewSize.x, ViewSize.y - (GroupId.y + 0) / NumGroups.y * ViewSize.y * 2, 1));
-		float3 TileCorner01 = normalize(float3((GroupId.x + 0) / NumGroups.x * ViewSize.x * 2 - ViewSize.x, ViewSize.y - (GroupId.y + 1) / NumGroups.y * ViewSize.y * 2, 1));
-		float3 TileCorner11 = normalize(float3((GroupId.x + 1) / NumGroups.x * ViewSize.x * 2 - ViewSize.x, ViewSize.y - (GroupId.y + 1) / NumGroups.y * ViewSize.y * 2, 1));
+		// The corners of the group's output pixels, as view space directions.
+		const float2 ViewSize = float2(1 / View.ViewToClip[0][0], 1 / View.ViewToClip[1][1]);
+		const float2 TileMin = OutputViewRectMin + GroupId.xy * uint2(THREADGROUP_SIZEX, THREADGROUP_SIZEY);
+		const float2 TileMax = TileMin + uint2(THREADGROUP_SIZEX, THREADGROUP_SIZEY);
+		float3 TileCorner00 = normalize(float3(OutputPixelToScreenPosition(float2(TileMin.x, TileMin.y)) * ViewSize, 1));
+		float3 TileCorner10 = normalize(float3(OutputPixelToScreenPosition(float2(TileMax.x, TileMin.y)) * ViewSize, 1));
+		float3 TileCorner01 = normalize(float3(OutputPixelToScreenPosition(float2(TileMin.x, TileMax.y)) * ViewSize, 1));
+		float3 TileCorner11 = normalize(float3(OutputPixelToScreenPosition(float2(TileMax.x, TileMax.y)) * ViewSize, 1));
 
 		float3 ViewSpaceTileConeAxis = normalize(TileCorner00 + TileCorner10 + TileCorner01 + TileCorner11);
 		TileConeAxis = mul(ViewSpaceTileConeAxis, (float3x3)View.ViewToTranslatedWorld);
@@ -264,17 +280,16 @@ void VisualizeMeshDistanceFieldCS(
 		Lighting += GetSkyLightReflection(WorldRayDirection, Roughness, SkyAverageBrightness);
 	}
 
+	// Lit in the working color space; returned as Rec.709.
+#if WORKING_COLOR_SPACE_IS_SRGB
 	float3 Result = Lighting * View.PreExposure;
+#else
+	float3 Result = mul(Lighting, (float3x3)WorkingColorSpaceToRec709) * View.PreExposure;
+#endif
 
-	RWVisualizeMeshDistanceFields[DispatchThreadId.xy + View.ViewRectMin.xy / DOWNSAMPLE_FACTOR] = float4(Result, 0);
+	if (all(DispatchThreadId.xy < OutputViewRectSize))
+	{
+		RWVisualizeMeshDistanceFields[OutputPixel] = float4(Result, 0);
+	}
 }
 
-Texture2D VisualizeDistanceFieldTexture;
-SamplerState VisualizeDistanceFieldSampler;
-
-void VisualizeDistanceFieldUpsamplePS(in float4 UVAndScreenPos : TEXCOORD0, out float4 OutColor : SV_Target0)
-{
-	float3 Value = Texture2DSampleLevel(VisualizeDistanceFieldTexture, VisualizeDistanceFieldSampler, UVAndScreenPos.xy, 0).xyz;
-
-	OutColor = float4(Value, 1);
-}

@@ -1876,11 +1876,13 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
 		}
 
-		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass))
+		// The mobile scene textures have no screen space AO texture to modulate, so this doesn't render. It runs before the base pass, so it
+		// mustn't render just to answer the DistanceField.AO endpoint either: the GBuffer normals it reads aren't written yet.
+		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
 		{
 			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
-			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, false, true);
+			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, true);
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresShadowProjections is set to false in InitViews()
@@ -2002,11 +2004,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, ViewFamilyTexture, ViewFamilyDepthTexture, ViewFamily, Views);
-		
-		if (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField)
-		{
-			Scene->GetExtension<FDistanceFieldSceneExtension>().RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures, *this);
-		}
 
 		UE::Renderer::CSMOverlay::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures);
 
@@ -3260,7 +3257,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	if (bEnableDistanceFieldAO)
 	{
 		FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
-		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false, false);
+		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
 	}
 
 	if (bRequiresShadowProjections)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CSMDepthBuffersVisualization.h"
+#include "DistanceFieldVisualization.h"
 #include "GBufferHintsVisualization.h"
 #include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
@@ -42,6 +43,7 @@ namespace UE::Renderer::Visualization
 			virtual void PostRender(FRDGBuilder& GraphBuilder) override
 			{
 				CSMDepthBuffers::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				DistanceField::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				GBufferHints::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				IESAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				IlluminanceMeter::RespondToEndpointRequests(GraphBuilder, SceneRenderer);

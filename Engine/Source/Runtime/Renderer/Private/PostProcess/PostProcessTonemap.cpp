@@ -339,6 +339,8 @@ bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
 
 	if (Family.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
+		// The distance field AO view mode is composited onto the post-processing output with the output device parameters, which describe the
+		// tonemapper's SDR output rather than the HDR target SDRSceneToHDR writes.
 		return !ShowFlags.VisualizeDistanceFieldAO
 			&& !ShowFlags.VisualizeShadingModels
 			&& !ShowFlags.VisualizeVolumetricCloudConservativeDensity;

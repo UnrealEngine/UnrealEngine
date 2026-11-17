@@ -1297,6 +1297,9 @@ public:
 	/** Whether Subsurface.Profile was offered right after the subsurface pass, so it isn't offered again after rendering. */
 	bool bSubsurfaceProfileEndpointOffered = false;
 
+	/** Whether DistanceField.AO was offered by the render's distance field lighting, so it isn't offered again once lighting is done. */
+	bool bDistanceFieldAOEndpointOffered = false;
+
 	FAmbientLightingVolumeViewData& AmbientLightingVolumeViewData = *Allocator.Create<FAmbientLightingVolumeViewData>();
 
 	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();
@@ -2490,7 +2493,6 @@ public:
 		const class FDistanceFieldAOParameters& Parameters,
 		TArray<FRDGTextureRef>& OutDynamicBentNormalAOTextures,
 		bool bModulateToSceneColor,
-		bool bVisualizeAmbientOcclusion,
 		bool bModulateToScreenSpaceAO = false);
 
 	void SetupVolumetricFog();

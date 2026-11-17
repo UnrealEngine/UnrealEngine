@@ -277,11 +277,6 @@ public:
 	FDistanceFieldAtlasParameters SetupAtlasParameters(FRDGBuilder& GraphBuilder) const;
 	bool ShouldRenderDistanceFieldLighting(TConstArrayView<class FViewInfo> Views) const;
 
-	void RenderMeshDistanceFieldVisualization(
-		FRDGBuilder& GraphBuilder,
-		const struct FMinimalSceneTextures& SceneTextures,
-		const class FSceneRenderer& SceneRenderer);
-
 	void UpdateDistanceFieldObjectBuffers(
 		FRDGBuilder& GraphBuilder,
 		TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,

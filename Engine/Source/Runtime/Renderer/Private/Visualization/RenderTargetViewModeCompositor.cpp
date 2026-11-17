@@ -6,6 +6,7 @@
 #include "ColorScopesVisualization.h"
 #include "CSMDepthBuffersVisualization.h"
 #include "CSMOverlayVisualization.h"
+#include "DistanceFieldVisualization.h"
 #include "GBufferHintsVisualization.h"
 #include "GlobalShader.h"
 #include "IESAtlasVisualization.h"
@@ -301,6 +302,7 @@ namespace UE::Renderer::ViewModes
 		TUniquePtr<IRenderTargetViewModeCompositor> AllCompositors[] =
 		{
 			// Replace the view: drawn first.
+			DistanceField::ViewModes::CreateRenderTargetCompositor(),
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),
 			ColorScopes::ViewModes::CreateRenderTargetCompositor(),

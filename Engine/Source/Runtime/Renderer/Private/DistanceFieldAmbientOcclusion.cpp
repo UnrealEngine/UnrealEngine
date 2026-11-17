@@ -23,6 +23,7 @@
 #include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
+#include "Visualization/DistanceFieldVisualization.h"
 
 DEFINE_LOG_CATEGORY(LogDistanceField);
 
@@ -717,7 +718,7 @@ bool ShouldDoReflectionEnvironment(const FScene* Scene, const FSceneViewFamily& 
 		&& ViewFamily.EngineShowFlags.ReflectionEnvironment;
 }
 
-bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO)
+bool DoesRenderUseDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO)
 {
 	if (SupportsDistanceFieldAO(Scene->GetFeatureLevel(), Scene->GetShaderPlatform()))
 	{
@@ -741,6 +742,13 @@ bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily
 	}
 
 	return false;
+}
+
+bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO)
+{
+	return DoesRenderUseDistanceFieldAO(Scene, ViewFamily, bAnyViewHasGIMethodSupportingDFAO)
+		|| (SupportsDistanceFieldAO(Scene->GetFeatureLevel(), Scene->GetShaderPlatform())
+			&& UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::AOEndpoint));
 }
 
 bool ShouldPrepareForDistanceFieldAO(const FSceneRenderUpdateInputs& SceneUpdateInputs)
@@ -793,7 +801,7 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 		return true;
 	}
 
-	if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField)
+	if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField || UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::GlobalSDFEndpoint))
 	{
 		return true;
 	}
@@ -841,7 +849,10 @@ bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs& SceneUpdate
 			return true;
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField || ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields)
+		if (ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField
+			|| ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields
+			|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::GlobalSDFEndpoint)
+			|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::MeshSDFEndpoint))
 		{
 			return true;
 		}
@@ -882,7 +893,7 @@ void FDeferredShadingSceneRenderer::RenderDFAOAsIndirectShadowing(
 	{
 		// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 		const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
-		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, true, false);
+		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, true);
 	}
 }
 
@@ -892,7 +903,6 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 	const FDistanceFieldAOParameters& Parameters,
 	TArray<FRDGTextureRef>& OutDynamicBentNormalAOTextures,
 	bool bModulateToSceneColor,
-	bool bVisualizeAmbientOcclusion,
 	bool bModulateToScreenSpaceAO)
 {
 	const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
@@ -920,7 +930,7 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		const FViewInfo& View = Views[ViewIndex];
+		FViewInfo& View = Views[ViewIndex];
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
@@ -976,11 +986,13 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 
 		GetSceneExtensionRenderer<FCapsuleShadowSceneExtensionRenderer>().RenderCapsuleShadowsForMovableSkylight(GraphBuilder, View, PerViewBentNormal);
 
-		// Upsample to full resolution, write to output in case of debug AO visualization or scene color modulation (standard upsampling is done later together with sky lighting and reflection environment)
-		if (bModulateToSceneColor || bModulateToScreenSpaceAO || bVisualizeAmbientOcclusion)
+		// Upsample to full resolution, write to output in case of scene color modulation (standard upsampling is done later together with sky lighting and reflection environment)
+		if (bModulateToSceneColor || bModulateToScreenSpaceAO)
 		{
-			UpsampleBentNormalAO(GraphBuilder, View, SceneTextures, bModulateToScreenSpaceAO ? SceneTextures.ScreenSpaceAO: SceneTextures.Color.Target, PerViewBentNormal, bModulateToSceneColor && !bVisualizeAmbientOcclusion, bModulateToScreenSpaceAO && !bVisualizeAmbientOcclusion);
+			UpsampleBentNormalAO(GraphBuilder, View, SceneTextures, bModulateToScreenSpaceAO ? SceneTextures.ScreenSpaceAO: SceneTextures.Color.Target, PerViewBentNormal, bModulateToSceneColor, bModulateToScreenSpaceAO);
 		}
+
+		UE::Renderer::DistanceField::RespondToAOEndpointRequests(GraphBuilder, View, SceneTextures, PerViewBentNormal);
 
 		OutDynamicBentNormalAOTextures.Add(PerViewBentNormal);
 	}
@@ -990,8 +1002,5 @@ bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngine
 {
 	return EngineShowFlags.DistanceFieldAO
 		&& bAnyViewHasGIMethodSupportingDFAO
-		&& !EngineShowFlags.VisualizeDistanceFieldAO
-		&& !EngineShowFlags.VisualizeMeshDistanceFields
-		&& !EngineShowFlags.VisualizeGlobalDistanceField
 		&& !EngineShowFlags.PathTracing;
 }

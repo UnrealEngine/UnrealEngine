@@ -311,7 +311,6 @@ bool IsPostProcessingEnabled(const FViewInfo& View)
 	{
 		return
 			 View.Family->EngineShowFlags.PostProcessing &&
-			!View.Family->EngineShowFlags.VisualizeDistanceFieldAO &&
 			!View.Family->EngineShowFlags.VisualizeShadingModels &&
 			!View.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
 			!View.Family->EngineShowFlags.ShaderComplexity;

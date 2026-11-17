@@ -211,6 +211,7 @@
 #include "FogSeparateComposition.h"
 #include "DepthCopy.h"
 #include "Visualization/CSMOverlayVisualization.h"
+#include "Visualization/DistanceFieldVisualization.h"
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
 #endif
@@ -2325,9 +2326,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	RenderWaterInfoTexture(GraphBuilder, *this, Scene);
 
 	// Translucency velocity also writes scene depth, so it's only rendered for the renderer's own uses of velocity, not to answer the motion
-	// vector visualization endpoint, which mustn't change the rendered image.
+	// vector visualization and distance field AO endpoints (the latter reprojects its history with velocity), which mustn't change the rendered image.
 	const bool bShouldRenderTranslucencyVelocities = ShouldRenderVelocities();
-	const bool bShouldRenderVelocities = bShouldRenderTranslucencyVelocities || UE::Renderer::MotionVectors::IsVisualizationEndpointRequested(Views);
+	const bool bShouldRenderVelocities = bShouldRenderTranslucencyVelocities
+		|| UE::Renderer::MotionVectors::IsVisualizationEndpointRequested(Views)
+		|| UE::Renderer::DistanceField::IsEndpointRequested(ViewFamily, UE::Renderer::DistanceField::AOEndpoint);
 	const EShaderPlatform Platform = GetViewFamilyInfo(Views).GetShaderPlatform();
 	const bool bBasePassCanOutputVelocity = FVelocityRendering::BasePassCanOutputVelocity(Platform);
 	const bool bHairStrandsEnable = HairStrandsBookmarkParameters.HasInstances() && Views.Num() > 0 && IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Platform);
@@ -3507,6 +3510,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderDeferredReflectionsAndSkyLightingHair(GraphBuilder);
 		}
 
+		// Placed here, before later passes, e.g. translucency velocity, may change the scene depth the distance field lighting used.
+		UE::Renderer::DistanceField::RespondToAOEndpointRequests(GraphBuilder, *this, SceneTextures);
+
 		// Early translucency velocity pass.
 		FTranslucencyVelocityContext TranslucencyVelocityContext;
 		int32 EarlyVelocityLocation = FMath::Clamp(CVarTranslucencyEarlyVelocityPass.GetValueOnRenderThread(), 0, 3);
@@ -4160,22 +4166,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		RenderMaterialCacheFieldVisualization(GraphBuilder, SceneTextures, Views);
 		RenderMaterialCacheGlobalFieldVisualization(GraphBuilder, *Scene, SceneTextures, Views);
-
-		FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
-
-		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO && DistanceFieldSceneData.ShouldRenderDistanceFieldLighting(Views))
-		{
-			// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
-			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
-			TArray<FRDGTextureRef> DummyOutput;
-			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DummyOutput, false, ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO);
-		}
-
-		// Draw visualizations just before use to avoid target contamination
-		if (ViewFamily.EngineShowFlags.VisualizeMeshDistanceFields || ViewFamily.EngineShowFlags.VisualizeGlobalDistanceField)
-		{
-			DistanceFieldSceneData.RenderMeshDistanceFieldVisualization(GraphBuilder, SceneTextures, *this);
-		}
 
 		if (bRenderDeferredLighting)
 		{

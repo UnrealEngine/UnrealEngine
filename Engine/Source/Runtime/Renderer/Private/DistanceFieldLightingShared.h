@@ -154,6 +154,9 @@ extern void CullDistanceFieldObjectsForLight(
 	FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
 	FLightTileIntersectionParameters& LightTileIntersectionParameters);
 
+/** Whether the render uses distance field AO, not counting requests for the DistanceField.AO endpoint, which mustn't change the rendered image. */
+extern bool DoesRenderUseDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO);
+/** Whether to prepare the distance fields for distance field AO, for the render's own use or for the DistanceField.AO endpoint. */
 extern bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO);
 extern bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags, bool bAnyViewHasGIMethodSupportingDFAO);
 
