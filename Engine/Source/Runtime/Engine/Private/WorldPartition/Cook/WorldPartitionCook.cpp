@@ -27,8 +27,6 @@ static FAutoConsoleVariableRef CVarWorldPartitionExportStreamingCellsCSVDir(
 
 static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 {
-	using namespace UE::Private::WorldPartition;
-
 	if (GWorldPartitionExportStreamingCellsCSVDir.IsEmpty() || !IsRunningCookCommandlet() || WorldPartition == nullptr)
 	{
 		return;
@@ -44,11 +42,11 @@ static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 
 	UE_SCOPED_TIMER(*FString::Printf(TEXT("Streaming cells export for '%s'"), *GetPathNameSafe(World)), LogWorldPartition, Display);
 
-	FStreamingDescriptor Descriptor;
+	FWorldPartitionStreamingDescriptor Descriptor;
 	{
 		UE_SCOPED_TIMER(TEXT("Streaming cells export: build descriptor"), LogWorldPartition, Display);
 
-		if (!FStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
+		if (!FWorldPartitionStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
 		{
 			UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: no streaming descriptor for '%ls'; CSV not written.", *GetPathNameSafe(World));
 			return;
@@ -74,10 +72,10 @@ static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 	{
 		int32 NumCells = 0;
 		int32 NumActorEntries = 0;
-		for (const FStreamingDescriptor::FStreamingGrid& Grid : Descriptor.StreamingGrids)
+		for (const FWorldPartitionStreamingDescriptorGrid& Grid : Descriptor.StreamingGrids)
 		{
 			NumCells += Grid.StreamingCells.Num();
-			for (const FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
+			for (const FWorldPartitionStreamingDescriptorCell& Cell : Grid.StreamingCells)
 			{
 				NumActorEntries += Cell.Actors.Num();
 			}

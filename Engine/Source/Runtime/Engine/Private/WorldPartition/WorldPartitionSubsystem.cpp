@@ -60,6 +60,8 @@
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
 #include "WorldPartition/WorldPartitionMiniMap.h"
 #include "WorldPartition/WorldPartitionMiniMapHelper.h"
+#include "WorldPartition/WorldPartitionStreamingDescriptor.h"
+#include "WorldPartition/WorldPartitionUtils.h"
 #include "Engine/Engine.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
@@ -1178,6 +1180,30 @@ bool UWorldPartitionSubsystem::RepairErrors()
 
 	FWorldPartitionHelpers::ReportScriptError(Reason);
 	return false;
+}
+
+FWorldPartitionStreamingDescriptor UWorldPartitionSubsystem::GenerateStreamingDescriptor()
+{
+	FText Reason;
+	if (UWorldPartition* WorldPartition = GetWorldPartitionWithReason(Reason))
+	{
+		if (!WorldPartition->IsInitialized())
+		{
+			Reason = FText::Format(LOCTEXT("StreamingDescriptorNotInitialized", "The World Partition of world '{0}' is not initialized."), FText::FromString(GetWorld()->GetName()));
+		}
+		else if (FWorldPartitionUtils::FSimulateCookedSession::CanSimulateCook(WorldPartition, Reason))
+		{
+			FWorldPartitionStreamingDescriptor StreamingDescriptor;
+			if (FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(GetWorld(), StreamingDescriptor))
+			{
+				return StreamingDescriptor;
+			}
+			Reason = FText::Format(LOCTEXT("StreamingGenerationFailed", "Streaming generation failed for world '{0}', see log for details."), FText::FromString(GetWorld()->GetName()));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return FWorldPartitionStreamingDescriptor();
 }
 
 #endif
