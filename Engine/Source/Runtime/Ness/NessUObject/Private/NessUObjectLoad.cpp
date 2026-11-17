@@ -476,6 +476,26 @@ bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
 	return true;
 }
 
+// The legacy FByteProperty, FEnumProperty and FStructProperty serialize functions preload the enums and structs they reference,
+// so that all of them are loaded before Link() that will also preload all children (i.e. UFunctions) before actually linking the struct.
+// Todo: Replace these runtime dependencies with dependencies from data.
+static void PreloadChildProperties(UStruct* Struct)
+{
+	TArray<UObject*> Dependencies;
+	for (FField* Field = Struct->ChildProperties; Field; Field = Field->Next)
+	{
+		Field->GetPreloadDependencies(Dependencies);
+	}
+
+	for (UObject* Dependency : Dependencies)
+	{
+		if (FLinkerLoad* Linker = Dependency ? Dependency->GetLinker() : nullptr)
+		{
+			Linker->Preload(Dependency);
+		}
+	}
+}
+
 void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
 	LoadObject(Enum, GetStructView(ObjectIndex));
@@ -486,6 +506,7 @@ void FLinkerBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 void FLinkerBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 {
 	LoadObject(Struct, GetStructView(ObjectIndex));
+	PreloadChildProperties(Struct);
 
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
 	Struct->Link(*Struct->GetLinker(), true);
