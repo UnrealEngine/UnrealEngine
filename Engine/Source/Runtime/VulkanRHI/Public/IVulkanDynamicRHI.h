@@ -37,8 +37,10 @@ struct FVulkanRHIExternalImageDeleteCallbackInfo
 };
 
 
-// Core Vulkan feature and property structures handed to FVulkanRHIExternalDeviceExtensionBase::CoreCallback().
-// A pointer is null when the instance API version is below the structure's Vulkan version.
+// Core Vulkan feature and property structures, handed to FVulkanRHIExternalDeviceExtensionBase::CoreCallback() and returned by IVulkanDynamicRHI::RHIGetCoreFeaturesAndProperties().
+// A pointer is null when the instance API version is below the one that introduced the structure: Vulkan 1.2 for both the 1.1 and 1.2 structures, 1.3 and 1.4 for the others.
+// All pointers are also null unless r.Vulkan.UseCoreStructs is set, since only then are the feature structures used to enable features at device creation
+// (they hold the enabled features, not just the supported ones).
 struct FVulkanRHICoreFeaturesAndProperties
 {
 	const VkPhysicalDeviceVulkan11Features* Features11 = nullptr;
@@ -187,6 +189,7 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual TArray<VkExtensionProperties> RHIGetAllInstanceExtensions() const = 0;
 	virtual TArray<VkExtensionProperties> RHIGetAllDeviceExtensions(VkPhysicalDevice InPhysicalDevice) const = 0;
 	virtual TArray<FAnsiString> RHIGetLoadedDeviceExtensions() const = 0;
+	virtual FVulkanRHICoreFeaturesAndProperties RHIGetCoreFeaturesAndProperties() const = 0;
 
 	virtual FTextureRHIRef   RHICreateTexture2DFromResource(EPixelFormat Format, uint32 SizeX, uint32 SizeY, uint32 NumMips, uint32 NumSamples, VkImage Resource, ETextureCreateFlags Flags, const FClearValueBinding& ClearValueBinding = FClearValueBinding::Transparent, const FVulkanRHIExternalImageDeleteCallbackInfo& ExternalImageDeleteCallbackInfo = {}) = 0;
 #if PLATFORM_ANDROID

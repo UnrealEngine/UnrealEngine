@@ -348,6 +348,36 @@ FVulkanPhysicalDeviceProperties::FVulkanPhysicalDeviceProperties(VkPhysicalDevic
 		GetCore10().limits.timestampComputeAndGraphics, VK_TYPE_TO_STRING(VkTimeDomainKHR, FVulkanPlatform::GetTimeDomain()), GetCore10().limits.timestampPeriod);
 }
 
+FVulkanRHICoreFeaturesAndProperties FVulkanDevice::GetCoreFeaturesAndProperties() const
+{
+	FVulkanRHICoreFeaturesAndProperties CoreFeaturesAndProperties;
+
+	// Without UseCoreStructs, vkCreateDevice only gets the Vulkan 1.0 features (see AddToCreateDevice)
+	if (GCVarVulkanUseCoreStructs.GetValueOnAnyThread() != 0)
+	{
+		const uint32 ApiVersion = RHI->GetApiVersion();
+		if (ApiVersion >= VK_API_VERSION_1_2)
+		{
+			CoreFeaturesAndProperties.Properties11 = &PhysicalDeviceProperties.GetCore11();
+			CoreFeaturesAndProperties.Features11 = &PhysicalDeviceFeatures.GetCore11();
+
+			CoreFeaturesAndProperties.Properties12 = &PhysicalDeviceProperties.GetCore12();
+			CoreFeaturesAndProperties.Features12 = &PhysicalDeviceFeatures.GetCore12();
+		}
+		if (ApiVersion >= VK_API_VERSION_1_3)
+		{
+			CoreFeaturesAndProperties.Properties13 = &PhysicalDeviceProperties.GetCore13();
+			CoreFeaturesAndProperties.Features13 = &PhysicalDeviceFeatures.GetCore13();
+		}
+		if (ApiVersion >= VK_API_VERSION_1_4)
+		{
+			CoreFeaturesAndProperties.Properties14 = &PhysicalDeviceProperties.GetCore14();
+			CoreFeaturesAndProperties.Features14 = &PhysicalDeviceFeatures.GetCore14();
+		}
+	}
+	return CoreFeaturesAndProperties;
+}
+
 FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InPhysicalDevice)
 	: MemoryManager(*this)
 	, DeferredDeletionQueue(*this)

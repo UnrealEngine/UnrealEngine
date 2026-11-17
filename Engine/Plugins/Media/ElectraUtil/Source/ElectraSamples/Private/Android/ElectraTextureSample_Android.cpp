@@ -256,11 +256,15 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 		{
 			IVulkanDynamicRHI* RHI = GetIVulkanDynamicRHI();
 			TArray<FAnsiString> LoadedDeviceExtensions = RHI->RHIGetLoadedDeviceExtensions();
-			if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
+			const FVulkanRHICoreFeaturesAndProperties CoreFeaturesAndProperties = RHI->RHIGetCoreFeaturesAndProperties();
+
+			// Promoted to Vulkan 1.1, so with r.Vulkan.UseCoreStructs the feature is enabled without the name when the driver doesn't list it
+			if (!LoadedDeviceExtensions.Contains(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)) &&
+				!(CoreFeaturesAndProperties.Features11 && CoreFeaturesAndProperties.Features11->samplerYcbcrConversion))
 			{
 				UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because GPU extension '" VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME "' is not available!");
 			}
-			else if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
+			else if (!LoadedDeviceExtensions.Contains(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
 			{
 				UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because GPU extension '" VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME "' is not available!");
 			}

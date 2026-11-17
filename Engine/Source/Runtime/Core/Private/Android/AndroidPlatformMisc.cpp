@@ -3022,14 +3022,16 @@ bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
 	if (GIsRHIInitialized && ShouldUseVulkan())
 	{
 		IVulkanDynamicRHI* RHI = GetIVulkanDynamicRHI();
-		TArray<FAnsiString> LoadedDeviceExtensions = RHI->RHIGetLoadedDeviceExtensions();
+		const TArray<FAnsiString> LoadedDeviceExtensions = RHI->RHIGetLoadedDeviceExtensions();
+		const FVulkanRHICoreFeaturesAndProperties CoreFeaturesAndProperties = RHI->RHIGetCoreFeaturesAndProperties();
 
-		// Consider replace the following check by using PhysicalDeviceFeatures.Core_1_1.samplerYcbcrConversion
-		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
+		// Promoted to Vulkan 1.1, so with r.Vulkan.UseCoreStructs the feature is enabled without the name when the driver doesn't list it
+		if (!LoadedDeviceExtensions.Contains(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)) &&
+			!(CoreFeaturesAndProperties.Features11 && CoreFeaturesAndProperties.Features11->samplerYcbcrConversion))
 		{
 			UE_LOGF(LogAndroid, Log, "VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION is not available!");
 		}
-		else if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
+		else if (!LoadedDeviceExtensions.Contains(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
 		{
 			UE_LOGF(LogAndroid, Log, "VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is not available!");
 		}

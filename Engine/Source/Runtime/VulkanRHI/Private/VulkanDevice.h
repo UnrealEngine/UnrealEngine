@@ -18,6 +18,7 @@
 
 class FVulkanSamplerState;
 class FVulkanDynamicRHI;
+struct FVulkanRHICoreFeaturesAndProperties;
 class FVulkanDescriptorSetCache;
 class FVulkanDescriptorPool;
 class FVulkanDescriptorPoolsManager;
@@ -472,6 +473,9 @@ public:
 	{
 		return PhysicalDeviceProperties;
 	}
+
+	// Core structures for code outside the RHI.  The pointers are only set when the feature structures were handed to vkCreateDevice (r.Vulkan.UseCoreStructs).
+	FVulkanRHICoreFeaturesAndProperties GetCoreFeaturesAndProperties() const;
 
 	bool HasUnifiedMemory() const
 	{

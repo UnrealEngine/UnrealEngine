@@ -2628,6 +2628,12 @@ public:
 	{
 		bRequirementsPassed = (PhysicalDeviceFeatures.GetCore11().samplerYcbcrConversion == VK_TRUE);
 		ExtensionFlags.HasKHRSamplerYcbcrConversion = bRequirementsPassed;
+
+		// Code outside the RHI may still look for this name in RHIGetLoadedDeviceExtensions(), so enable it by name whenever the driver lists it.
+		if (bSupported)
+		{
+			SetExternallyActivated();
+		}
 	}
 
 private:
@@ -3615,29 +3621,7 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		// The core structures are only present up to the instance API version
-		const uint32 ApiVersion = GVulkanRHI->GetApiVersion();
-
-		FVulkanRHICoreFeaturesAndProperties CoreFeaturesAndProperties;
-		if (ApiVersion >= VK_API_VERSION_1_2)
-		{
-			CoreFeaturesAndProperties.Features11 = &PhysicalDeviceFeatures.GetCore11();
-			CoreFeaturesAndProperties.Features12 = &PhysicalDeviceFeatures.GetCore12();
-			CoreFeaturesAndProperties.Properties11 = &PhysicalDeviceProperties.GetCore11();
-			CoreFeaturesAndProperties.Properties12 = &PhysicalDeviceProperties.GetCore12();
-		}
-		if (ApiVersion >= VK_API_VERSION_1_3)
-		{
-			CoreFeaturesAndProperties.Features13 = &PhysicalDeviceFeatures.GetCore13();
-			CoreFeaturesAndProperties.Properties13 = &PhysicalDeviceProperties.GetCore13();
-		}
-		if (ApiVersion >= VK_API_VERSION_1_4)
-		{
-			CoreFeaturesAndProperties.Features14 = &PhysicalDeviceFeatures.GetCore14();
-			CoreFeaturesAndProperties.Properties14 = &PhysicalDeviceProperties.GetCore14();
-		}
-
-		ExternalDeviceExtensionBase->CoreCallback(CoreFeaturesAndProperties);
+		ExternalDeviceExtensionBase->CoreCallback(Device->GetCoreFeaturesAndProperties());
 	}
 
 private:

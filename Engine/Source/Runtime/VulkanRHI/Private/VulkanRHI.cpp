@@ -1652,6 +1652,11 @@ TArray<FAnsiString> FVulkanDynamicRHI::RHIGetLoadedDeviceExtensions() const
 	return OutExtensions;
 }
 
+FVulkanRHICoreFeaturesAndProperties FVulkanDynamicRHI::RHIGetCoreFeaturesAndProperties() const
+{
+	return GetDevice()->GetCoreFeaturesAndProperties();
+}
+
 VkImage FVulkanDynamicRHI::RHIGetVkImage(FRHITexture* InTexture) const
 {
 	FVulkanTexture* VulkanTexture = ResourceCast(InTexture);
