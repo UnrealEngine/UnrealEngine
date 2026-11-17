@@ -3115,9 +3115,10 @@ void FNiagaraGpuRibbonsDataManager::GenerateAllGPUData(FRHICommandListImmediate&
 	int32 BatchScratchElements = 0;
 	int32 ScratchHighWaterElements = 0;
 	bool bAnyFused = false;
+	TSet<const FNiagaraRendererRibbons*, DefaultKeyFuncs<const FNiagaraRendererRibbons*>, TInlineSetAllocator<16>> VertexGenRenderers;
 	for (FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
 	{
-		if (!RendererToGen.RenderingResources.IsValid() || !RendererToGen.Renderer->CanUseFusedVertexGen(RendererToGen))
+		if (!RendererToGen.RenderingResources.IsValid() || VertexGenRenderers.Contains(RendererToGen.Renderer) || !RendererToGen.Renderer->CanUseFusedVertexGen(RendererToGen))
 		{
 			continue;
 		}
@@ -3136,6 +3137,7 @@ void FNiagaraGpuRibbonsDataManager::GenerateAllGPUData(FRHICommandListImmediate&
 			BatchScratchElements = 0;
 		}
 
+		VertexGenRenderers.Add(RendererToGen.Renderer);
 		RendererToGen.bUseFusedVertexGen = true;
 		RendererToGen.FusedBatchIndex = ScratchElements > 0 ? CurrentBatchIndex : 0;
 		RendererToGen.FusedScratchOffset = BatchScratchElements;
@@ -3195,12 +3197,19 @@ void FNiagaraGpuRibbonsDataManager::GenerateAllGPUData(FRHICommandListImmediate&
 		}
 	}
 
-	// Handle all vertex gens first
+	// Handle all vertex gens first. Renderers already generated (fused above, or by an earlier registration here) are skipped; their buffers are already back in SRV.
 	for (const FNiagaraRibbonGPUInitParameters& RendererToGen : RenderersToGenerate)
 	{
 		const TSharedPtr<FNiagaraRibbonRenderingFrameResources> RenderingResources = RendererToGen.RenderingResources.Pin();
 		if (RenderingResources.IsValid() && !RendererToGen.bUseFusedVertexGen)
 		{
+			bool bVertexGenDone = false;
+			VertexGenRenderers.Add(RendererToGen.Renderer, &bVertexGenDone);
+			if (bVertexGenDone)
+			{
+				continue;
+			}
+
 			ComputeBuffers.InitOrUpdateBuffers(
 				RHICmdList,
 				RendererToGen.NumInstances,
