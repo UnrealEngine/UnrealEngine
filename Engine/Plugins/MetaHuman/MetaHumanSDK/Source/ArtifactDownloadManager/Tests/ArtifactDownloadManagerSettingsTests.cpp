@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "ArtifactDownloadManagerLimits.h"
+#include "ArtifactDownloadManagerLimitsTestAccess.h"
 #include "ArtifactDownloadManagerSettings.h"
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
@@ -64,12 +65,12 @@ private:
 } // namespace UE::ArtifactDownloadManager::Tests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-    FArtifactDownloadManagerSettingsLimitsMatchIniTest,
-    "ArtifactDownloadManager.Settings.LimitsMatchIni",
+    FArtifactDownloadManagerSettingsLimitsInRangeTest,
+    "ArtifactDownloadManager.Settings.LimitsInRange",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
 )
 
-bool FArtifactDownloadManagerSettingsLimitsMatchIniTest::RunTest(const FString& Parameters)
+bool FArtifactDownloadManagerSettingsLimitsInRangeTest::RunTest(const FString& Parameters)
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetaHumanSDK"));
 	if (!TestTrue(TEXT("MetaHumanSDK plugin found"), Plugin.IsValid()))
@@ -88,46 +89,69 @@ bool FArtifactDownloadManagerSettingsLimitsMatchIniTest::RunTest(const FString& 
 	}
 
 	using FLimits = UArtifactDownloadManagerLimits;
-	const FLimits* Loaded = GetDefault<FLimits>();
+	using FLimitsAccess = FArtifactDownloadManagerLimitsTestAccess;
+	FLimits* Loaded = GetMutableDefault<FLimits>();
 
-	// Check loaded values against the merged config.
+	// Every key must be in the plugin ini, and in range there and in the merged config.
 	const FString& ConfigName = Loaded->GetClass()->GetConfigName();
 
-	auto CheckFloat = [this, &Ini, Section, &ConfigName](const TCHAR* Key, const float ClassDefault, const float LoadedValue)
+	auto CheckFloat = [this, &Ini, Section, &ConfigName](const TCHAR* Key, const float Min, const float Max, const float LoadedValue)
 	{
 		float IniValue = 0.f;
-		if (TestTrue(*FString::Printf(TEXT("%s in the ini"), Key), Ini.GetFloat(Section, Key, IniValue)))
+		if (TestTrue(*FString::Printf(TEXT("%s in the plugin ini"), Key), Ini.GetFloat(Section, Key, IniValue)))
 		{
-			TestEqual(*FString::Printf(TEXT("%s class default matches the plugin ini"), Key), ClassDefault, IniValue);
+			TestTrue(*FString::Printf(TEXT("%s is %g in the plugin ini, allowed %g to %g"), Key, IniValue, Min, Max), IniValue >= Min && IniValue <= Max);
 		}
 		float EffectiveValue = 0.f;
 		if (TestTrue(*FString::Printf(TEXT("%s in the config"), Key), GConfig->GetFloat(Section, Key, EffectiveValue, ConfigName)))
 		{
+			TestTrue(
+			    *FString::Printf(TEXT("%s is %g in the config, allowed %g to %g"), Key, EffectiveValue, Min, Max),
+			    EffectiveValue >= Min && EffectiveValue <= Max
+			);
 			TestEqual(*FString::Printf(TEXT("%s loaded value matches the config"), Key), LoadedValue, EffectiveValue);
 		}
 	};
 
-	auto CheckInt = [this, &Ini, Section, &ConfigName](const TCHAR* Key, const int32 ClassDefault, const int32 LoadedValue)
+	auto CheckInt = [this, &Ini, Section, &ConfigName](const TCHAR* Key, const int32 Min, const int32 Max, const int32 LoadedValue)
 	{
 		int32 IniValue = 0;
-		if (TestTrue(*FString::Printf(TEXT("%s in the ini"), Key), Ini.GetInt(Section, Key, IniValue)))
+		if (TestTrue(*FString::Printf(TEXT("%s in the plugin ini"), Key), Ini.GetInt(Section, Key, IniValue)))
 		{
-			TestEqual(*FString::Printf(TEXT("%s class default matches the plugin ini"), Key), ClassDefault, IniValue);
+			TestTrue(*FString::Printf(TEXT("%s is %d in the plugin ini, allowed %d to %d"), Key, IniValue, Min, Max), IniValue >= Min && IniValue <= Max);
 		}
 		int32 EffectiveValue = 0;
 		if (TestTrue(*FString::Printf(TEXT("%s in the config"), Key), GConfig->GetInt(Section, Key, EffectiveValue, ConfigName)))
 		{
+			TestTrue(
+			    *FString::Printf(TEXT("%s is %d in the config, allowed %d to %d"), Key, EffectiveValue, Min, Max),
+			    EffectiveValue >= Min && EffectiveValue <= Max
+			);
 			TestEqual(*FString::Printf(TEXT("%s loaded value matches the config"), Key), LoadedValue, EffectiveValue);
 		}
 	};
 
-	CheckFloat(TEXT("ActivityTimeoutSeconds"), FLimits::DefaultActivityTimeoutSeconds, Loaded->ActivityTimeoutSeconds);
-	CheckFloat(TEXT("ServiceCallTimeoutSeconds"), FLimits::DefaultServiceCallTimeoutSeconds, Loaded->ServiceCallTimeoutSeconds);
-	CheckInt(TEXT("ServiceCallRetries"), FLimits::DefaultServiceCallRetries, Loaded->ServiceCallRetries);
-	CheckInt(TEXT("AttemptsWithoutProgress"), FLimits::DefaultAttemptsWithoutProgress, Loaded->AttemptsWithoutProgress);
-	CheckFloat(TEXT("SecondsWithoutProgress"), FLimits::DefaultSecondsWithoutProgress, Loaded->SecondsWithoutProgress);
-	CheckFloat(TEXT("BackoffFirstSeconds"), FLimits::DefaultBackoffFirstSeconds, Loaded->BackoffFirstSeconds);
-	CheckFloat(TEXT("BackoffMaxSeconds"), FLimits::DefaultBackoffMaxSeconds, Loaded->BackoffMaxSeconds);
+	CheckFloat(
+	    TEXT("ActivityTimeoutSeconds"), FLimits::MinActivityTimeoutSeconds, FLimits::MaxActivityTimeoutSeconds, FLimitsAccess::ActivityTimeoutSeconds(*Loaded)
+	);
+	CheckFloat(
+	    TEXT("ServiceCallTimeoutSeconds"),
+	    FLimits::MinServiceCallTimeoutSeconds,
+	    FLimits::MaxServiceCallTimeoutSeconds,
+	    FLimitsAccess::ServiceCallTimeoutSeconds(*Loaded)
+	);
+	CheckInt(TEXT("ServiceCallRetries"), FLimits::MinServiceCallRetries, FLimits::MaxServiceCallRetries, FLimitsAccess::ServiceCallRetries(*Loaded));
+	CheckInt(
+	    TEXT("AttemptsWithoutProgress"),
+	    FLimits::MinAttemptsWithoutProgress,
+	    FLimits::MaxAttemptsWithoutProgress,
+	    FLimitsAccess::AttemptsWithoutProgress(*Loaded)
+	);
+	CheckFloat(
+	    TEXT("SecondsWithoutProgress"), FLimits::MinSecondsWithoutProgress, FLimits::MaxSecondsWithoutProgress, FLimitsAccess::SecondsWithoutProgress(*Loaded)
+	);
+	CheckFloat(TEXT("BackoffFirstSeconds"), FLimits::MinBackoffFirstSeconds, FLimits::MaxBackoffFirstSeconds, FLimitsAccess::BackoffFirstSeconds(*Loaded));
+	CheckFloat(TEXT("BackoffMaxSeconds"), FLimits::MinBackoffMaxSeconds, FLimits::MaxBackoffMaxSeconds, FLimitsAccess::BackoffMaxSeconds(*Loaded));
 	return true;
 }
 

@@ -46,17 +46,17 @@ enum class EArtifactOutcome : uint8
 	Ok,
 	/** Token invalid, expired or missing. */
 	NotSignedIn,
-	/** 403 other than agreement_required or disabled. */
+	/** 403 or 451, other than agreement_required or disabled. */
 	Refused,
 	/** An agreement is not accepted yet. */
 	LicenseRequired,
-	/** No such item, or no file for that version. */
+	/** No such item, or no file for that version: 404, 410, disabled or withdrawn. */
 	NotFound,
 	/** Could not reach the service before any bytes moved. */
 	Offline,
 	/** Drops or stalls beyond the retry budget. Part kept. */
 	NetworkFailed,
-	/** Bad reply, 5xx beyond retries, or a size or hash that cannot be right. */
+	/** Bad reply, 429 or 5xx beyond retries, another status, or a size or hash that cannot be right. */
 	ServiceError,
 	/** Write failed for space. Part kept. */
 	DiskFull,
