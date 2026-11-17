@@ -135,14 +135,14 @@ static TOptional<FResult> ReparentFolder(ICoreProvider& Storage, RowHandle Input
 		return {};
 	}
 
-	// Folder is already a direct child of the target
+	// Folder is already a direct child of the target; a successful no-op, so the rest of a mixed selection can still move
 	if (SourceFolder.GetParent() == TargetFolder)
 	{
 		if (OutDescription)
 		{
 			*OutDescription = LOCTEXT("AlreadyParented", "Folder is already at this location.");
 		}
-		return {};
+		return FResult();
 	}
 
 	if (!bApply)

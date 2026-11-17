@@ -111,7 +111,7 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 
 	const FDropTransformColumn* TransformColumn = Storage.GetColumn<FDropTransformColumn>(InputRow);
 
-	// See if there's nothing to do
+	// See if there's nothing to do. That is a successful no-op, so the rest of a mixed selection can still move.
 	if (TargetEntity != nullptr && !bWouldReparent
 		// Even if there's no actual reparenting, we still support transforming as part of the operation
 		&& !TransformColumn)
@@ -123,7 +123,7 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 				: FText::Format(LOCTEXT("AlreadyParented", "Entity is already a child of '{0}'."),
 					Utilities::GetPlainEntityName(TargetEntity));
 		}
-		return {};
+		return FResult();
 	}
 
 	if (!bApply)

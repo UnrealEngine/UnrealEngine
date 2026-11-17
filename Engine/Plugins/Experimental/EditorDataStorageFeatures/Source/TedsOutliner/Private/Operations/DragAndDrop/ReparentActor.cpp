@@ -40,7 +40,7 @@ static TOptional<FResult> ReparentActorToFolder(RowHandle SourceRow, AActor* Sou
 		return {};
 	}
 
-	// Already in this folder: either no-op, or detach if it still has an outliner parent.
+	// Already in this folder: either a successful no-op so the rest of a mixed selection can still move, or detach if it still has an outliner parent.
 	if (SourceFolder == TargetFolder)
 	{
 		if (SourceActor->GetSceneOutlinerParent() != nullptr)
@@ -72,7 +72,7 @@ static TOptional<FResult> ReparentActorToFolder(RowHandle SourceRow, AActor* Sou
 				? LOCTEXT("AlreadyAtWorldRoot", "Actor is already at world root.")
 				: LOCTEXT("AlreadyInFolder", "Actor is already in this folder.");
 		}
-		return {};
+		return FResult();
 	}
 
 	if (!bApply)
@@ -167,8 +167,8 @@ static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputR
 		return {};
 	}
 
-	// Dropping on the actor's current attach parent is a no-op; reject so the outliner reports it
-	// rather than silently succeeding with a misleading `Move 'X'.` tooltip.
+	// Dropping on the actor's current attach parent is a successful no-op, so the rest of a mixed selection can still
+	// attach.
 	if (Target.Actor != nullptr && !bWouldReparent)
 	{
 		if (OutDescription)
@@ -176,7 +176,7 @@ static TOptional<FResult> ReparentActor(ICoreProvider& Storage, RowHandle InputR
 			*OutDescription = FText::Format(LOCTEXT("AlreadyAttached", "Actor is already attached to '{0}'."),
 				FText::FromString(Target.Actor->GetActorLabel()));
 		}
-		return {};
+		return FResult();
 	}
 
 	if (!bApply)

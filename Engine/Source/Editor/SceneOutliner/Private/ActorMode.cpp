@@ -667,8 +667,14 @@ FSceneOutlinerDragValidationInfo FActorMode::ValidateDrop(const ISceneOutlinerTr
 		if (Payload.Has<FActorTreeItem>())
 		{
 			const ULevelInstanceSubsystem* LevelInstanceSubsystem = RepresentingWorld->GetSubsystem<ULevelInstanceSubsystem>();
+			const TArray<TWeakObjectPtr<AActor>> DraggedActors = Payload.GetData<TWeakObjectPtr<AActor>>(SceneOutliner::FWeakActorSelector());
+
+			// Actors already at the destination only block the drop when there is nothing else to move
+			int32 NumActorsAlreadyAtDestination = 0;
+			FText ActorAlreadyAtDestinationText;
+
 			// Iterate over all the actors that have been dragged
-			for (const TWeakObjectPtr<AActor>& WeakActor : Payload.GetData<TWeakObjectPtr<AActor>>(SceneOutliner::FWeakActorSelector()))
+			for (const TWeakObjectPtr<AActor>& WeakActor : DraggedActors)
 			{
 				const AActor* Actor = WeakActor.Get();
 
@@ -721,7 +727,8 @@ FSceneOutlinerDragValidationInfo FActorMode::ValidateDrop(const ISceneOutlinerTr
 						Text = FText::Format(LOCTEXT("FolderAlreadyAssigned", "{SourceName} is already assigned to {DestPath}"), Args);
 					}
 
-					return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, Text);
+					++NumActorsAlreadyAtDestination;
+					ActorAlreadyAtDestinationText = Text;
 				}
 				else if (Actor->GetSceneOutlinerParent())
 				{
@@ -731,6 +738,11 @@ FSceneOutlinerDragValidationInfo FActorMode::ValidateDrop(const ISceneOutlinerTr
 						return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, DetachErrorMsg);
 					}
 				}
+			}
+
+			if (NumActorsAlreadyAtDestination == DraggedActors.Num())
+			{
+				return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric, ActorAlreadyAtDestinationText);
 			}
 		}
 

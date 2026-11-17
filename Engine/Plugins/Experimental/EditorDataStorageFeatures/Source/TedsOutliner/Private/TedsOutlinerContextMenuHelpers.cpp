@@ -2,6 +2,7 @@
 
 #include "TedsOutlinerContextMenuHelpers.h"
 
+#include "Algo/AllOf.h"
 #include "ToolMenus.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
@@ -356,6 +357,13 @@ namespace UE::Editor::Outliner::Helpers
 								return FFolder::GetInvalidFolder();
 							};
 							
+							// A parent folder is only a pointless destination when every selected item is already in it
+							const FSceneOutlinerTreeItemPtr FirstParent = SelectedItems.IsEmpty() ? nullptr : SelectedItems[0]->GetParent();
+							const bool bAllSameParent = Algo::AllOf(SelectedItems, [&FirstParent](const FSceneOutlinerTreeItemPtr& Item)
+							{
+								return Item->GetParent() == FirstParent;
+							});
+
 							TSet<FFolder> ExcludedParents;
 							FRowHandleArray SelectedRows;
 							SelectedRows.Reserve(SelectedItems.Num());
@@ -369,7 +377,7 @@ namespace UE::Editor::Outliner::Helpers
 								const FSceneOutlinerTreeItemPtr Parent = Item->GetParent();
 								const FFolder ParentFolder = GetFolderFromItem(Parent);
 
-								if (ParentFolder.IsValid())
+								if (ParentFolder.IsValid() && bAllSameParent)
 								{
 									auto FolderHasOtherSubFolders = [&Item, GetFolderFromItem](const TWeakPtr<ISceneOutlinerTreeItem>& WeakItem)
 									{

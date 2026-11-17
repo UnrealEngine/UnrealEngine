@@ -2,6 +2,7 @@
 
 #include "SSceneOutliner.h"
 
+#include "Algo/AllOf.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DetailLayoutBuilder.h"
@@ -1488,13 +1489,20 @@ TSharedRef<TSet<FFolder>> SSceneOutliner::GatherInvalidMoveToDestinations() cons
 {
 	// We use a pointer here to save copying the whole array for every invocation of the filter delegate
 	TSharedRef<TSet<FFolder>> ExcludedParents(new TSet<FFolder>());
+	
+	const TArray<FSceneOutlinerTreeItemPtr>& SelectedItems = OutlinerTreeView->GetSelectedItems();
+	const FSceneOutlinerTreeItemPtr FirstParent = SelectedItems.IsEmpty() ? nullptr : SelectedItems[0]->GetParent();
+	const bool bAllSameParent = Algo::AllOf(SelectedItems, [&FirstParent](const FSceneOutlinerTreeItemPtr& Item)
+	{
+		return Item->GetParent() == FirstParent;
+	});
 
-	for (const auto& Item : OutlinerTreeView->GetSelectedItems())
+	for (const auto& Item : SelectedItems)
 	{
 		const FSceneOutlinerTreeItemPtr Parent = Item->GetParent();
 		const FFolderTreeItem* ParentFolderItem = Parent.IsValid() ? Parent->CastTo<FFolderTreeItem>() : nullptr;
 
-		if (ParentFolderItem)
+		if (ParentFolderItem && bAllSameParent)
 		{
 			auto FolderHasOtherSubFolders = [&Item](const TWeakPtr<ISceneOutlinerTreeItem>& WeakItem)
 			{
