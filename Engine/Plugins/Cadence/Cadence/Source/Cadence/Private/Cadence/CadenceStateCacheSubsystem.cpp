@@ -476,10 +476,62 @@ void UCadenceStateCacheSubsystem::AddSource(int32 SourceId, const TSharedRef<ICa
 		ObjectToSourceId.Add(TObjectKey<const UObject>(Object), SourceId);
 		TrackedObjectsById.Add(SourceId, Object);
 
-		uint64 WriteFrame = 0;
-		if (PredictedWritesBeforeRegistration.RemoveAndCopyValue(TObjectKey<const UObject>(Object), WriteFrame))
+		FPredictedWriteBeforeRegistration Kept;
+		if (PredictedWritesBeforeRegistration.RemoveAndCopyValue(TObjectKey<const UObject>(Object), Kept))
 		{
-			Source->MarkWrittenByPrediction_GameThread(WriteFrame);
+			Source->MarkWrittenByPrediction_GameThread(Kept.Frame);
+			if (Kept.AddFrame != TNumericLimits<uint64>::Max())
+			{
+				/** The server holds no state for an object it has not added: a timeout correction falls back on the default state the object read as before the add. */
+				Reg.LastRealSummary = FCadenceBodyState();
+				if (CapturePoints.HasAny())
+				{
+					/**
+					 * The captures after the add were taken before this registration, with no source to read:
+					 * they take what the object holds now, read as a capture reads it.
+					 * Into locals, not the capture's scratch members: a source's callout during a capture can register a source.
+					 */
+					FCadenceBodyState Summary;
+					TArray<uint8> Opaque;
+					const bool bRead = CapturePoints.NewestFrame() > Kept.AddFrame && Source->ReadState_GameThread(Summary);
+					if (bRead)
+					{
+						Source->SaveOpaqueState_GameThread(Opaque);
+					}
+					/** Looked up again: the source's callouts may have registered or unregistered sources, which moves or frees the slot. */
+					if (FRegisteredSource* Current = Sources.Find(SourceId))
+					{
+						/** Before the add the object read as the default state: a rewind to a capture up to the add frame restores it. */
+						for (int64 Ordinal = CapturePoints.Oldest(); Ordinal <= CapturePoints.Newest(); ++Ordinal)
+						{
+							const uint64 Frame = CapturePoints.PointAt(Ordinal)->Frame;
+							if (Frame <= Kept.AddFrame)
+							{
+								WriteSlotAtOrdinal(Current->Ring, Ordinal, Frame, FCadenceBodyState(), TArray<uint8>());
+							}
+							else if (bRead)
+							{
+								WriteSlotAtOrdinal(Current->Ring, Ordinal, Frame, Summary, Opaque);
+							}
+						}
+						/**
+						 * Written again before this registration, the object went through states the one read here cannot stand for:
+						 * a replay from the capture at or before the add records each frame's own.
+						 * Nothing disagreed with the prediction, so that replay corrects nothing if it ages out, and the fill stands.
+						 */
+						const uint64 RecordFromFrame = FreshFrameAtOrBefore(Kept.AddFrame);
+						if (bRead && Kept.bWrittenAfterAdd && RecordFromFrame != TNumericLimits<uint64>::Max())
+						{
+							FCadenceGTResimTarget Recording;
+							Recording.Object = Object;
+							Recording.LocalFrame = RecordFromFrame;
+							Recording.bReplaysInput = true;
+							Recording.bRecordsCaptures = true;
+							QueueGTResim(Recording);
+						}
+					}
+				}
+			}
 		}
 	}
 }
@@ -544,7 +596,9 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 		return;
 	}
 
-	if (Access == IReplicatedMovementHandler::EPredictedAccess::Write)
+	/** An add is a write too, the one that created the object. */
+	const bool bAdd = Access == IReplicatedMovementHandler::EPredictedAccess::Add;
+	if (bAdd || Access == IReplicatedMovementHandler::EPredictedAccess::Write)
 	{
 		const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(GetWorld());
 		if (FRegisteredSource* Reg = FindSource(Object))
@@ -558,8 +612,16 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 			 * kept for the registration a provider's next gather brings.
 			 */
 			LLM_SCOPE_BYTAG(Cadence_StateCache);
-			uint64& Parked = PredictedWritesBeforeRegistration.FindOrAdd(TObjectKey<const UObject>(Object), Frame);
-			Parked = FMath::Max(Parked, Frame);
+			FPredictedWriteBeforeRegistration& Kept = PredictedWritesBeforeRegistration.FindOrAdd(TObjectKey<const UObject>(Object));
+			Kept.Frame = FMath::Max(Kept.Frame, Frame);
+			if (bAdd)
+			{
+				Kept.AddFrame = Frame;
+			}
+			else if (Kept.AddFrame != TNumericLimits<uint64>::Max())
+			{
+				Kept.bWrittenAfterAdd = true;
+			}
 		}
 	}
 
@@ -608,9 +670,9 @@ void UCadenceStateCacheSubsystem::SyncTrackedObjects()
 
 	/** A write to an object no provider offers stays pending no longer than the history it could have marked. */
 	const uint64 HeadFrame = UCadenceSubsystem::GetCadenceFrameNumber(World);
-	for (TMap<TObjectKey<const UObject>, uint64>::TIterator It = PredictedWritesBeforeRegistration.CreateIterator(); It; ++It)
+	for (TMap<TObjectKey<const UObject>, FPredictedWriteBeforeRegistration>::TIterator It = PredictedWritesBeforeRegistration.CreateIterator(); It; ++It)
 	{
-		if (HeadFrame > It.Value() + static_cast<uint64>(GetFrameRecordCapacity()))
+		if (HeadFrame > It.Value().Frame + static_cast<uint64>(GetFrameRecordCapacity()))
 		{
 			It.RemoveCurrent();
 		}
@@ -1111,26 +1173,35 @@ const TArray<UCadenceStateCacheSubsystem::FOrderedSource>& UCadenceStateCacheSub
 
 void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput, bool bLandsLater)
 {
+	FCadenceGTResimTarget Target;
+	Target.Object = Object;
+	Target.LocalFrame = LocalFrame;
+	Target.bReplaysInput = bReplaysInput;
+	Target.bLandsLater = bLandsLater;
+	QueueGTResim(Target);
+}
+
+void UCadenceStateCacheSubsystem::QueueGTResim(const FCadenceGTResimTarget& Target)
+{
 	/** Coalesce per object onto EARLIEST diverged frame: ONE replay from oldest divergence; later server states are not lost, they already sit in their slots. */
+	const UObject* Object = Target.Object.Get();
 	const TObjectKey<const UObject> Key(Object);
 	const int32* Index = PendingGTResimIndex.Find(Key);
 	if (Index != nullptr && PendingGTResims.IsValidIndex(*Index) && PendingGTResims[*Index].Object.Get() == Object)
 	{
 		FCadenceGTResimTarget& Existing = PendingGTResims[*Index];
 		/** A second landing at another frame merges onto the earliest and stays judgeable by the aligned skip: forcing a full resim across a hitch frame instead measured worse than the skip (note 55 section 9); a per-landing threshold flag for the skip judge is the follow-up. */
-		Existing.LocalFrame = FMath::Min(Existing.LocalFrame, LocalFrame);
-		Existing.bReplaysInput |= bReplaysInput;
-		Existing.bLandsLater |= bLandsLater;
+		Existing.LocalFrame = FMath::Min(Existing.LocalFrame, Target.LocalFrame);
+		Existing.bReplaysInput |= Target.bReplaysInput;
+		Existing.bLandsLater |= Target.bLandsLater;
+		/** A request with a state behind it makes the merged one correct at the head when it ages out. */
+		Existing.bRecordsCaptures &= Target.bRecordsCaptures;
 		return;
 	}
 
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
 	PendingGTResimIndex.Add(Key, PendingGTResims.Num());
-	FCadenceGTResimTarget& Pending = PendingGTResims.AddDefaulted_GetRef();
-	Pending.Object = Object;
-	Pending.LocalFrame = LocalFrame;
-	Pending.bReplaysInput = bReplaysInput;
-	Pending.bLandsLater = bLandsLater;
+	PendingGTResims.Add(Target);
 }
 
 void UCadenceStateCacheSubsystem::RebuildPendingGTResimIndex()
@@ -1766,9 +1837,9 @@ void UCadenceStateCacheSubsystem::RequeuePendingGTResims(TConstArrayView<FCadenc
 	/** Coalesce unhonorable targets per object onto earliest divergence frame. */
 	for (const FCadenceGTResimTarget& Target : Targets)
 	{
-		if (UObject* Object = Target.Object.Get())
+		if (Target.Object.IsValid())
 		{
-			QueueGTResim(Object, Target.LocalFrame, Target.bReplaysInput, Target.bLandsLater);
+			QueueGTResim(Target);
 		}
 	}
 }
@@ -1892,6 +1963,11 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 	int32 NumStomped = 0;
 	for (const FCadenceGTResimTarget& Target : TooOld)
 	{
+		/** A resim queued to record captures has no state behind it that disagreed with the prediction: the source keeps its head. */
+		if (Target.bRecordsCaptures)
+		{
+			continue;
+		}
 		const int32 SourceId = FindSourceIdForObject(Target.Object.Get());
 		const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
 		if (Reg != nullptr && ApplyMispredictTimeoutCorrection(SourceId, LiveFrame, Reg->LastRealSummary.IsSet() ? LiveFrame : TNumericLimits<uint64>::Max(), Reg->LastRealOpaque.IsEmpty() ? TNumericLimits<uint64>::Max() : LiveFrame, TEXT("aged out of the history")))

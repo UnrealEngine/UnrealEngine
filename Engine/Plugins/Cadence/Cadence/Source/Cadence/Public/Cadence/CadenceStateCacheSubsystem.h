@@ -119,6 +119,9 @@ struct FCadenceGTResimTarget
 
 	/** The state landed past LocalFrame, in a capture a coalesced resim stepped over: the resim restores it on the way, and the aligned compare at the rewind slot never skips it. */
 	bool bLandsLater = false;
+
+	/** Queued so the replay records the object's captures, with no state behind it that disagreed with the prediction: aged out of the history, it is dropped and corrects nothing. Set along with bReplaysInput, since only a replay serves it. */
+	bool bRecordsCaptures = false;
 };
 
 /** Tracked object plus its state as of the current frame, for the server-side owner-state push (see ReceiveOwnerState). */
@@ -493,6 +496,9 @@ public:
 	 * Client: predicted code read or wrote Object's state (IReplicatedMovementHandler::TrackPredictedState).
 	 * A write marks the source as written by prediction at this frame,
 	 * held for an object with no source yet until one registers.
+	 * An add is a write that created Object: its source registers with the default state in every capture up to this frame
+	 * and as its last real state, so a rewind to before the add and a timeout correction both put that state back.
+	 * Written again before it registers, the source asks for one replay from the add, which records the captures taken since.
 	 * Every tracking provider hears of the access and may track Object from the next sync on; GT.
 	 */
 	CADENCE_API void TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access);
@@ -644,7 +650,7 @@ public:
 	/** Drop every queued GT resim request without replaying: frames where nothing consumes queue (capture+compare run when Cadence enabled, replay driver switchable independently); without this queue grows whole session, frames age out of rings, first driver-on rewind goes to unrestorable frame. */
 	CADENCE_API void DiscardPendingGTResims();
 
-	/** Take every queued request older than OldestRestorableFrame off the queue, since no rewind could honour it; a source with a real state is corrected at LiveFrame (head + 1) from it instead, the rest is dropped with a Warning; returns the count taken off. */
+	/** Take every queued request older than OldestRestorableFrame off the queue, since no rewind could honour it; a source with a real state is corrected at LiveFrame (head + 1) from it instead, unless the request was queued to record captures, and the rest is dropped with a Warning; returns the count taken off. */
 	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame, uint64 LiveFrame);
 
 	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to hold that real state at the newest capture the server is known past and is resimulated from there (at the live slot, head + 1, with nothing to resim when that is the coverage or under cadence.StateCache.MispredictTimeout.Resim 0); returns the count queued (cadence.StateCache.MispredictTimeout.Enable). */
@@ -891,6 +897,8 @@ private:
 
 	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame; bLandsLater for a state that landed past it, in a capture a coalesced resim stepped over. */
 	void QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput = false, bool bLandsLater = false);
+	/** The same for a whole target: one queued to record captures stays so only while every request merged onto its object is. */
+	void QueueGTResim(const FCadenceGTResimTarget& Target);
 	/** The newest capture at or before Ordinal that a coalesced resim did not step over, INDEX_NONE when none is held. */
 	int64 FreshOrdinalAtOrBefore(int64 Ordinal) const;
 	/** PendingGTResimIndex from PendingGTResims, after entries were removed. */
@@ -1031,12 +1039,23 @@ private:
 	TArray<ICadenceTrackingProvider*> TrackingProviders;
 	TMap<TObjectKey<const UObject>, FProviderTrackedObject> ProviderTrackedObjects;
 
+	/** The predicted writes to an object with no source yet. */
+	struct FPredictedWriteBeforeRegistration
+	{
+		/** The newest Cadence frame predicted code wrote the object in. */
+		uint64 Frame = 0;
+		/** The Cadence frame of the write that created the object, Max when it was there before. */
+		uint64 AddFrame = TNumericLimits<uint64>::Max();
+		/** Whether predicted code wrote the object again after the write that created it, in a later frame or again in the frame of the add. */
+		bool bWrittenAfterAdd = false;
+	};
+
 	/**
-	 * Predicted writes to objects with no source yet, by Cadence frame:
+	 * Predicted writes to objects with no source yet:
 	 * the write that gets an object tracked lands before a provider's next gather registers it,
 	 * and marks the source then.
 	 */
-	TMap<TObjectKey<const UObject>, uint64> PredictedWritesBeforeRegistration;
+	TMap<TObjectKey<const UObject>, FPredictedWriteBeforeRegistration> PredictedWritesBeforeRegistration;
 
 	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
 	FDelegateHandle EngagementChangedHandle;

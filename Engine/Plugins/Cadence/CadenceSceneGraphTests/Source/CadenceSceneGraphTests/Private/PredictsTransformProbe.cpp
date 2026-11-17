@@ -136,20 +136,60 @@ TOptional<TNonNullPtr<entity>> predicts_transform_probe::OneShotWriteTarget()
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::NoTransformTarget()
 {
-	const entity* Owner = GetEntity();
-	if (!bNoTransformTargetExposed || Owner == nullptr)
+	// The move target instead while a test has the handler move the child.
+	if (!bNoTransformTargetExposed || NoTransformTargetMovedFromFrame.IsSet())
 	{
 		return TOptional<TNonNullPtr<entity>>();
 	}
-	// The first child still without a transform component: the server's write gives it one, so it stops being handed out there.
-	for (TNonNullPtr<entity> Child : Owner->GetEntities())
+	if (NoTransformTargetInReplaysFromFrame.IsSet())
 	{
-		if (Child->GetComponentByType<transform_component>() == nullptr)
+		uint64 Frame = 0;
+		bool bResimulating = false;
+		FrameAndResimulating(Frame, bResimulating);
+		if (!bResimulating || Frame < NoTransformTargetInReplaysFromFrame.GetValue())
 		{
-			return AsTarget(Child.Get());
+			return TOptional<TNonNullPtr<entity>>();
 		}
 	}
-	return TOptional<TNonNullPtr<entity>>();
+	return AsTarget(KeptNoTransformEntity());
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::NoTransformMoveTarget()
+{
+	if (!bNoTransformTargetExposed || !NoTransformTargetMovedFromFrame.IsSet())
+	{
+		return TOptional<TNonNullPtr<entity>>();
+	}
+	uint64 Frame = 0;
+	bool bResimulating = false;
+	FrameAndResimulating(Frame, bResimulating);
+	entity* Child = KeptNoTransformEntity();
+	// A forward run moves the child only once a replayed run's write gave it its transform component.
+	const bool bAdded = Child != nullptr && Child->GetComponentByType<transform_component>() != nullptr;
+	if (Frame < NoTransformTargetMovedFromFrame.GetValue() || (!bResimulating && !bAdded))
+	{
+		return TOptional<TNonNullPtr<entity>>();
+	}
+	return AsTarget(Child);
+}
+
+entity* predicts_transform_probe::KeptNoTransformEntity()
+{
+	// Kept once found: the write gives the child a transform component,
+	// and it is handed out all the same in every later run, as a handler that writes an entity each run finds it.
+	const entity* Owner = GetEntity();
+	if (!NoTransformEntity.IsValid() && Owner != nullptr)
+	{
+		for (TNonNullPtr<entity> Child : Owner->GetEntities())
+		{
+			if (Child->GetComponentByType<transform_component>() == nullptr)
+			{
+				NoTransformEntity = Child.Get();
+				break;
+			}
+		}
+	}
+	return NoTransformEntity.Get();
 }
 
 TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginWriteTarget()

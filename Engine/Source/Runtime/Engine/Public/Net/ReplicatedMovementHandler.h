@@ -20,7 +20,9 @@ public:
 	enum class EPredictedAccess : uint8
 	{
 		Read,
-		Write
+		Write,
+		/** A write that also created the object, which read as the identity until then, as an entity without a transform component does. */
+		Add
 	};
 
 	/** How received movement reached the client. */
@@ -55,6 +57,7 @@ public:
 	 * Predicted code on a client read or wrote Replicated's movement state through an API only predicted code calls.
 	 * A handler that tracks predicted state starts tracking Replicated
 	 * so a rewind restores it, and a write marks the frame as the replay's to recompute.
+	 * An add is a write too, and a rewind to a frame before it restores the identity.
 	 * Replicated is what the handler correlates by: an actor, or an entity's transform component.
 	 */
 	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access)

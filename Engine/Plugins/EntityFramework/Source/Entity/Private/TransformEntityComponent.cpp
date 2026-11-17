@@ -157,7 +157,7 @@ static FAutoConsoleVariableRef CVarPredictsDrivenTransformWritePolicy(TEXT("Scen
 	TEXT("What a client <predicts> write to a transform something outside Scene Graph drives does, such as a pawn root moved by its movement component: 0 proceeds, 1 proceeds with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error."),
 	ECVF_Default);
 
-static int32 GPredictsTransformAddPolicy = 4;
+static int32 GPredictsTransformAddPolicy = 0;
 static FAutoConsoleVariableRef CVarPredictsTransformAddPolicy(TEXT("SceneGraph.Predicts.TransformAdd"), GPredictsTransformAddPolicy,
 	TEXT("What a client <predicts> write to an entity without a transform component does, where it would add one: 0 adds it, 1 adds it with a warning, 2 skips with a warning, 3 skips and aborts the client prediction, 4 skips with a Verse runtime error. The server's write adds the component and replicates it either way."),
 	ECVF_Default);
@@ -274,8 +274,9 @@ struct UE::FTransformPredictUtils
 	}
 
 	// Whether a client <predicts> write may add a transform component to Entity.
-	// The add policy first: the server's write adds and replicates the component,
-	// and a replay could not reproduce the composition change.
+	// The add policy first, by which a project can refuse the add.
+	// A rewind takes an add back as an identity transform and leaves the component in its entity,
+	// so code that asks whether the entity has one finds it in a replay from before the add.
 	// Then the origin-write policy, judged by the parent the new component composes over, origin-based when that parent is:
 	// the component's own bit exists only once it is in its entity, after the write that adds it.
 	static bool IsAllowedToAddTransformComponent(TNotNull<verse::entity*> Entity)
@@ -1731,9 +1732,12 @@ verse::transform_component* UE::SceneGraphAPI::AddTransformComponent(TNotNull<ve
 		{
 			// A component added on behalf of client <predicts> code is that code's first write to it,
 			// registered now that the component is in its entity, where the prediction's provider finds it.
+			// Until this write the entity stood at an identity local, which the add tells the handler to rewind to.
+			// An origin given with the component changes what that local composes over, so that add stays a plain write.
 			if (VersePredicts().IsRunningInClientPredictsContext())
 			{
-				UE::FTransformPredictUtils::TrackPredictedTransform(TransformComponent, IReplicatedMovementHandler::EPredictedAccess::Write);
+				UE::FTransformPredictUtils::TrackPredictedTransform(TransformComponent,
+					Origin.IsSet() ? IReplicatedMovementHandler::EPredictedAccess::Write : IReplicatedMovementHandler::EPredictedAccess::Add);
 			}
 			return TransformComponent;
 		}

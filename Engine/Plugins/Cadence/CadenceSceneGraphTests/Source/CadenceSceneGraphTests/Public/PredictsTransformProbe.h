@@ -106,8 +106,18 @@ public:
 	bool bLateReadTargetInReplays = false;
 	bool bLateReadTargetInForwardRuns = false;
 
-	// The child without a transform component is handed to the handler only once a spec switches this on.
+	// The child without a transform component is handed to the handler only while a spec switches this on.
 	bool bNoTransformTargetExposed = false;
+	// While set as well, the child is handed out in replayed runs only, and only from this Cadence frame on:
+	// a spec makes the write that adds its component a replayed one, at a frame every later replay finds it at again.
+	TOptional<uint64> NoTransformTargetInReplaysFromFrame;
+	// While set as well, the handler moves the child forward each run instead of placing it, from this Cadence frame on:
+	// in replayed runs at first, so the write that adds its component is a replayed one,
+	// then in forward runs too, once the component is there.
+	TOptional<uint64> NoTransformTargetMovedFromFrame;
+	// That child, kept from the run that found it without a transform component:
+	// the write gives it one, and a handler that writes an entity goes on writing it, in a replayed run too.
+	TWeakObjectPtr<entity> NoTransformEntity;
 
 	// The origin read target is handed to the handler only once a spec switches this on: a client refuses the read.
 	bool bOriginReadTargetExposed = false;
@@ -141,6 +151,7 @@ public:
 	TOptional<TNonNullPtr<entity>> OriginReadTarget();
 	TOptional<TNonNullPtr<entity>> OneShotWriteTarget();
 	TOptional<TNonNullPtr<entity>> NoTransformTarget();
+	TOptional<TNonNullPtr<entity>> NoTransformMoveTarget();
 	TOptional<TNonNullPtr<entity>> OriginWriteTarget();
 	TOptional<TNonNullPtr<entity>> OriginNativeReadTarget();
 	TOptional<TNonNullPtr<entity>> ScaleWriteTarget();
@@ -160,6 +171,8 @@ private:
 	// Parent's child at local Y, or null: the probe's own children for the targets, its entity's siblings for the unit.
 	static entity* FindChildAtY(const entity* Parent, double Y);
 	static TOptional<TNonNullPtr<entity>> AsTarget(entity* Entity);
+	// The first child found without a transform component, kept in NoTransformEntity from then on, or null.
+	entity* KeptNoTransformEntity();
 	// The frame is Cadence's own counter while it runs, the one a replay rewinds
 	// and re-advances (see predicts_tick_events_probe::Record).
 	void FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const;

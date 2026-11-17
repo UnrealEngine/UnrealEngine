@@ -635,6 +635,251 @@ void FCadenceReportsSpec::Define()
 				StateCache->TryConsumeAuthoritativeState(Actor, ServerFrame + 1, Location + FVector(300.0, 0.0, 0.0), FQuat::Identity, nullptr, nullptr, nullptr, nullptr));
 		});
 
+		It("captures of an added object", [this]()
+		{
+			/**
+			 * A predicted write that created its object announces it as an add, frames ahead of the registration.
+			 * Until the add the object read as the default state, so the captures up to the add frame hold that.
+			 * The captures after the add were taken with no source to read: they hold what the object holds at registration.
+			 * An object a plain write announced was there before, at a state nobody recorded.
+			 */
+			const FVector Location(100.0, 200.0, 50.0);
+			AActor* Added = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			AActor* Written = SpawnTrackableActor(*Fixture.ClientContext.World, Location + FVector(0.0, 300.0, 0.0));
+			if (Added == nullptr || Written == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn two actors on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			const uint64 AddFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			const uint64 CaptureBeforeAdd = StateCache->FreshFrameAtOrBefore(AddFrame);
+			if (CaptureBeforeAdd == TNumericLimits<uint64>::Max())
+			{
+				AddError(TEXT("No capture at or before the add frame"));
+				return;
+			}
+			StateCache->TrackPredictedState(Added, IReplicatedMovementHandler::EPredictedAccess::Add);
+			StateCache->TrackPredictedState(Written, IReplicatedMovementHandler::EPredictedAccess::Write);
+			/** Frames between the add and the registration, as when the add ran inside a replay or early in a frame of several steps. */
+			Fixture.Tick(3);
+			/** The newest capture, the frame after the head: the state the next frame starts from. */
+			const uint64 NewestCapture = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+			if (!TestTrue(TEXT("Captures lie between the add and the newest one"), AddFrame + 1 < NewestCapture))
+			{
+				return;
+			}
+			if (StateCache->RegisterActorSource(Added) == INDEX_NONE || StateCache->RegisterActorSource(Written) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the two actors on the client"));
+				return;
+			}
+
+			FCadenceSourceState Captured;
+			if (TestTrue(TEXT("The added actor holds a slot at the capture before its add"), StateCache->ReadCapturedState(Added, CaptureBeforeAdd, Captured)))
+			{
+				TestTrue(FString::Printf(TEXT("That slot holds the default state, not the actor's place; got %s"), *Captured.Summary.X.ToString()),
+					Captured.Summary.X.IsNearlyZero() && Captured.Summary.R.Equals(FQuat::Identity) && Captured.Summary.S.Equals(FVector::OneVector) && Captured.Opaque.IsEmpty());
+			}
+			if (TestTrue(TEXT("The added actor holds a slot at the first capture after its add"), StateCache->ReadCapturedState(Added, AddFrame + 1, Captured)))
+			{
+				TestTrue(FString::Printf(TEXT("That slot holds the actor's place; got %s"), *Captured.Summary.X.ToString()), Captured.Summary.X.Equals(Location, 0.01));
+			}
+			if (TestTrue(TEXT("The added actor holds a slot at the newest capture"), StateCache->ReadCapturedState(Added, NewestCapture, Captured)))
+			{
+				TestTrue(FString::Printf(TEXT("That slot holds the actor's place; got %s"), *Captured.Summary.X.ToString()), Captured.Summary.X.Equals(Location, 0.01));
+			}
+			TestFalse(TEXT("An actor a plain write announced holds no slot before its write"), StateCache->ReadCapturedState(Written, CaptureBeforeAdd, Captured));
+			TestFalse(TEXT("It holds none after its write either, until its first capture as a registered source"), StateCache->ReadCapturedState(Written, AddFrame + 1, Captured));
+		});
+
+		It("replay for an added object written again", [this]()
+		{
+			/**
+			 * Predicted code that writes an object again after the write that created it, before the registration,
+			 * moved it through captures no source recorded, which the registration can only fill with one state.
+			 * The registration then asks for a replay from the capture at or before the add, which records each frame's own state.
+			 * An added object nothing wrote again holds the state of every capture after its add: no replay is asked for.
+			 */
+			const FVector Location(100.0, 200.0, 50.0);
+			AActor* WrittenLater = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			AActor* WrittenSameFrame = SpawnTrackableActor(*Fixture.ClientContext.World, Location + FVector(0.0, 300.0, 0.0));
+			AActor* WrittenOnce = SpawnTrackableActor(*Fixture.ClientContext.World, Location + FVector(0.0, 600.0, 0.0));
+			if (WrittenLater == nullptr || WrittenSameFrame == nullptr || WrittenOnce == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn three actors on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			const uint64 AddFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			const uint64 CaptureBeforeAdd = StateCache->FreshFrameAtOrBefore(AddFrame);
+			if (CaptureBeforeAdd == TNumericLimits<uint64>::Max())
+			{
+				AddError(TEXT("No capture at or before the add frame"));
+				return;
+			}
+			StateCache->TrackPredictedState(WrittenLater, IReplicatedMovementHandler::EPredictedAccess::Add);
+			StateCache->TrackPredictedState(WrittenOnce, IReplicatedMovementHandler::EPredictedAccess::Add);
+			/** Written again in the frame of its add, as a replay of that frame writes an object no rewind could restore yet. */
+			StateCache->TrackPredictedState(WrittenSameFrame, IReplicatedMovementHandler::EPredictedAccess::Add);
+			StateCache->TrackPredictedState(WrittenSameFrame, IReplicatedMovementHandler::EPredictedAccess::Write);
+			Fixture.Tick(1);
+			StateCache->TrackPredictedState(WrittenLater, IReplicatedMovementHandler::EPredictedAccess::Write);
+			Fixture.Tick(2);
+			if (StateCache->RegisterActorSource(WrittenLater) == INDEX_NONE || StateCache->RegisterActorSource(WrittenSameFrame) == INDEX_NONE || StateCache->RegisterActorSource(WrittenOnce) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the three actors on the client"));
+				return;
+			}
+
+			TArray<FCadenceGTResimTarget> Queued;
+			StateCache->TakePendingGTResims(Queued);
+			for (const AActor* Actor : { WrittenLater, WrittenSameFrame })
+			{
+				const TCHAR* When = Actor == WrittenLater ? TEXT("a frame after its add") : TEXT("in the frame of its add");
+				const FCadenceGTResimTarget* Replay = Queued.FindByPredicate([Actor](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == Actor; });
+				if (TestNotNull(*FString::Printf(TEXT("The registration queues a replay for the actor written again %s"), When), Replay))
+				{
+					TestTrue(FString::Printf(TEXT("That replay starts at the capture at or before the add, frame %llu: got frame %llu"), (unsigned long long)CaptureBeforeAdd, (unsigned long long)Replay->LocalFrame), Replay->LocalFrame == CaptureBeforeAdd);
+					TestTrue(FString::Printf(TEXT("Only a replay serves it, and it records captures with nothing to correct from, for the actor written again %s"), When), Replay->bReplaysInput && Replay->bRecordsCaptures);
+				}
+			}
+			TestFalse(TEXT("The actor nothing wrote again after its add gets no replay"),
+				Queued.ContainsByPredicate([WrittenOnce](const FCadenceGTResimTarget& Target) { return Target.Object.Get() == WrittenOnce; }));
+		});
+
+		It("last real state of an added object", [this]()
+		{
+			/**
+			 * The server holds no state for an object a predicted write created,
+			 * so its last real state is the default one it read as until the add.
+			 * A resim queued for it that fell out of the restorable history is corrected at the head from that state,
+			 * where an object the server sent no state for keeps its prediction.
+			 * So does an added object whose resim was queued to record captures: no state disagreed with its prediction.
+			 */
+			const FVector Location(100.0, 200.0, 50.0);
+			const FVector WrittenLocation = Location + FVector(0.0, 300.0, 0.0);
+			const FVector RecordedLocation = Location + FVector(0.0, 600.0, 0.0);
+			AActor* Added = SpawnTrackableActor(*Fixture.ClientContext.World, Location);
+			AActor* Written = SpawnTrackableActor(*Fixture.ClientContext.World, WrittenLocation);
+			AActor* Recorded = SpawnTrackableActor(*Fixture.ClientContext.World, RecordedLocation);
+			if (Added == nullptr || Written == nullptr || Recorded == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn three actors on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			StateCache->TrackPredictedState(Added, IReplicatedMovementHandler::EPredictedAccess::Add);
+			StateCache->TrackPredictedState(Written, IReplicatedMovementHandler::EPredictedAccess::Write);
+			StateCache->TrackPredictedState(Recorded, IReplicatedMovementHandler::EPredictedAccess::Add);
+			if (StateCache->RegisterActorSource(Added) == INDEX_NONE || StateCache->RegisterActorSource(Written) == INDEX_NONE || StateCache->RegisterActorSource(Recorded) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the three actors on the client"));
+				return;
+			}
+			/** A few captures, so both actors hold a live slot whatever the registration gave them. */
+			Fixture.Tick(3);
+
+			/** The frame flow's own call and arguments, with a resim queued one frame below the history for each actor. */
+			const uint64 LiveFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+			const uint64 OldestRestorable = StateCache->GetOldestRestorableFrame(LiveFrame);
+			if (OldestRestorable == 0)
+			{
+				AddError(TEXT("The history starts at frame 0: no frame is below it"));
+				return;
+			}
+			FCadenceGTResimTarget TooOld[3];
+			TooOld[0].Object = Added;
+			TooOld[0].LocalFrame = OldestRestorable - 1;
+			TooOld[1].Object = Written;
+			TooOld[1].LocalFrame = OldestRestorable - 1;
+			TooOld[2].Object = Recorded;
+			TooOld[2].LocalFrame = OldestRestorable - 1;
+			TooOld[2].bReplaysInput = true;
+			TooOld[2].bRecordsCaptures = true;
+			StateCache->RequeuePendingGTResims(TooOld);
+			AddExpectedMessagePlain(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Corrections.Reset();
+			TestEqual(TEXT("The three queued resims are below the history"), StateCache->AgeOutPendingGTResims(OldestRestorable, LiveFrame), 3);
+
+			TestTrue(TEXT("The added actor is corrected at the head from its last real state"),
+				Corrections.ContainsByPredicate([Added](const FCadenceCorrectionReport& Correction) { return Correction.Object == Added && Correction.bTimeoutCorrected; }));
+			FCadenceSourceState Live;
+			const bool bAddedLive = StateCache->ReadCapturedState(Added, LiveFrame, Live);
+			TestTrue(FString::Printf(TEXT("The added actor's live slot holds the default state; got %s"), *Live.Summary.X.ToString()), bAddedLive && Live.Summary.X.IsNearlyZero());
+			TestFalse(TEXT("The actor a plain write announced gets no correction: the server sent no state for it"),
+				Corrections.ContainsByPredicate([Written](const FCadenceCorrectionReport& Correction) { return Correction.Object == Written; }));
+			const bool bWrittenLive = StateCache->ReadCapturedState(Written, LiveFrame, Live);
+			TestTrue(FString::Printf(TEXT("Its live slot keeps the prediction; got %s"), *Live.Summary.X.ToString()), bWrittenLive && Live.Summary.X.Equals(WrittenLocation, 0.01));
+			TestFalse(TEXT("The added actor whose resim was queued to record captures gets no correction: no state disagreed with its prediction"),
+				Corrections.ContainsByPredicate([Recorded](const FCadenceCorrectionReport& Correction) { return Correction.Object == Recorded; }));
+			const bool bRecordedLive = StateCache->ReadCapturedState(Recorded, LiveFrame, Live);
+			TestTrue(FString::Printf(TEXT("Its live slot keeps the prediction; got %s"), *Live.Summary.X.ToString()), bRecordedLive && Live.Summary.X.Equals(RecordedLocation, 0.01));
+
+			/** The correction is applied at the head: the added actor stands at the default state, the others where they were. */
+			Fixture.Tick(2);
+			TestTrue(FString::Printf(TEXT("The added actor stands at the default state after the correction; got %s"), *Added->GetActorLocation().ToString()), Added->GetActorLocation().IsNearlyZero(0.01));
+			TestTrue(FString::Printf(TEXT("The actor a plain write announced stands where it was; got %s"), *Written->GetActorLocation().ToString()), Written->GetActorLocation().Equals(WrittenLocation, 0.01));
+			TestTrue(FString::Printf(TEXT("The actor whose resim recorded captures stands where it was; got %s"), *Recorded->GetActorLocation().ToString()), Recorded->GetActorLocation().Equals(RecordedLocation, 0.01));
+		});
+
+		It("add older than the frame records", [this]()
+		{
+			/**
+			 * A predicted add no source registers for is forgotten once the frame records have turned over.
+			 * A registration that comes later is that of an object that was there all along:
+			 * no capture is filled for it and it has no last real state.
+			 */
+			const FVector Location(100.0, 200.0, 50.0);
+			UWorld* ClientWorld = Fixture.ClientContext.World;
+			AActor* Added = SpawnTrackableActor(*ClientWorld, Location);
+			if (Added == nullptr)
+			{
+				AddError(TEXT("Couldn't spawn an actor on the client"));
+				return;
+			}
+			Fixture.Tick(10);
+			StateCache->TrackPredictedState(Added, IReplicatedMovementHandler::EPredictedAccess::Add);
+			const uint64 ForgottenPast = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) + static_cast<uint64>(StateCache->GetFrameRecordCapacity()) + 1;
+			for (int32 Guard = 4 * StateCache->GetFrameRecordCapacity() + 100; UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) <= ForgottenPast && Guard > 0; --Guard)
+			{
+				Fixture.Tick(1);
+			}
+			if (UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) <= ForgottenPast)
+			{
+				AddError(TEXT("The client didn't run past the frame records it holds"));
+				return;
+			}
+			if (StateCache->RegisterActorSource(Added) == INDEX_NONE)
+			{
+				AddError(TEXT("Couldn't track the actor on the client"));
+				return;
+			}
+			FCadenceSourceState Captured;
+			TestFalse(TEXT("The registration fills no capture: the actor holds no slot at the newest one"), StateCache->ReadCapturedState(Added, UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) + 1, Captured));
+
+			/** A resim queued below the history then finds no last real state to correct from, and the actor keeps its place. */
+			Fixture.Tick(3);
+			const uint64 LiveFrame = UCadenceSubsystem::GetCadenceFrameNumber(ClientWorld) + 1;
+			const uint64 OldestRestorable = StateCache->GetOldestRestorableFrame(LiveFrame);
+			if (OldestRestorable == 0)
+			{
+				AddError(TEXT("The history starts at frame 0: no frame is below it"));
+				return;
+			}
+			FCadenceGTResimTarget TooOld;
+			TooOld.Object = Added;
+			TooOld.LocalFrame = OldestRestorable - 1;
+			StateCache->RequeuePendingGTResims(MakeArrayView(&TooOld, 1));
+			AddExpectedMessagePlain(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			Corrections.Reset();
+			TestEqual(TEXT("The queued resim is below the history"), StateCache->AgeOutPendingGTResims(OldestRestorable, LiveFrame), 1);
+			TestFalse(TEXT("The actor gets no correction: its add was forgotten, and the server sent no state for it"),
+				Corrections.ContainsByPredicate([Added](const FCadenceCorrectionReport& Correction) { return Correction.Object == Added; }));
+			Fixture.Tick(2);
+			TestTrue(FString::Printf(TEXT("The actor stands where it was; got %s"), *Added->GetActorLocation().ToString()), Added->GetActorLocation().Equals(Location, 0.01));
+		});
+
 		It("replication behind a payload's frame", [this]()
 		{
 			/**

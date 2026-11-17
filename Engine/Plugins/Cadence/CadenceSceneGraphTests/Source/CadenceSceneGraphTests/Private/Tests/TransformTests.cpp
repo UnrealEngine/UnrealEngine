@@ -170,18 +170,24 @@ public:
 	void CorrectPredictedVarsSecondsBehindHead(verse::predicts_transform_probe* Probe, double SecondsBack)
 	{
 		UWorld* ClientWorld = Fixture.ClientContext.World;
-		UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(ClientWorld);
-		if (StateCache == nullptr || Probe == nullptr)
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(ClientWorld);
+		const TOptional<uint64> Frame = StateCache != nullptr ? SlotSecondsBehindHead(*StateCache, ClientWorld, SecondsBack) : TOptional<uint64>();
+		if (Frame.IsSet())
 		{
-			return;
+			CorrectPredictedVarsAtFrame(Probe, Frame.GetValue());
 		}
-		const TOptional<uint64> Frame = SlotSecondsBehindHead(*StateCache, ClientWorld, SecondsBack);
+	}
+
+	// The same server state at the client frame a test names.
+	void CorrectPredictedVarsAtFrame(verse::predicts_transform_probe* Probe, uint64 Frame)
+	{
+		UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
 		TArray<uint8> Bytes;
-		if (Frame.IsSet() && StateCache->ReadOpaqueState(Probe, Frame.GetValue(), Bytes) && !Bytes.IsEmpty())
+		if (StateCache != nullptr && Probe != nullptr && StateCache->ReadOpaqueState(Probe, Frame, Bytes) && !Bytes.IsEmpty())
 		{
 			// Another value than the client predicted for the first var: a divergence whatever the thresholds.
 			Bytes[0] ^= 0x01;
-			StateCache->TryConsumeAuthoritativeOpaqueState(Probe, Frame.GetValue(), Bytes);
+			StateCache->TryConsumeAuthoritativeOpaqueState(Probe, Frame, Bytes);
 		}
 	}
 
@@ -752,6 +758,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// How close a forward run's growth must be to the growth of its own delta time:
 	// below the smallest step a replay could add, above what a restore leaves alone as equal.
 	static constexpr double ScaleStepTolerance = 0.001;
+	// The same for a forward run's move along X.
+	static constexpr double WriteStepTolerance = 0.01;
 
 	// A server-driven target the spec moves: placed by the server clock after every tick,
 	// so its position is a function of time, never of ticks.
@@ -798,6 +806,19 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 	// the client handler's forward writes to the driven target, and how many of them landed on the client's copy.
 	int32 DrivenForwardWrites = 0;
 	int32 DrivenWritesLanded = 0;
+
+	// Where a rewind put the transform component a predicted write added:
+	// its local X at the start of a resimulation's first replayed run, before the handler writes anything, and that run's frame.
+	// Recorded for every resimulation once a spec lets the client's prediction add the component.
+	struct FAddedTransformRewind
+	{
+		uint64 Frame = 0;
+		double X = 0.0;
+	};
+	TArray<FAddedTransformRewind> AddedTransformRewinds;
+	bool bPreviousRunResimulating = false;
+	// The misprediction timeout's corrections reported for that component while a spec listens for them.
+	int32 AddedTransformTimeoutCorrections = 0;
 
 	// One resimulation as the client probe saw it for a target: the X of its first and last replayed accesses,
 	// the X of the last forward access before it, how many runs it replayed and the seconds they covered.
@@ -867,6 +888,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		ClientScaleWrite = nullptr;
 		OneShotHeadCorrectionCm = 0.0;
 		WriteTargetScaleErr = 0.0;
+		AddedTransformRewinds.Reset();
+		bPreviousRunResimulating = false;
+		AddedTransformTimeoutCorrections = 0;
 		Mover = FServerMover();
 		LocalMover = FLocalMover();
 		LastLeadSeconds.Reset();
@@ -1512,8 +1536,194 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictedTransformAccessTests, FTransformSpecBase, "C
 		TestEqual(FString::Printf(TEXT("every replay that starts below the head climbs back to it through the landed frames: %d ended more than %.0f units away; %s\n%s"), NotBackAtHead, Tolerance, *Summary, *ClientProbe->Dump()), NotBackAtHead, 0);
 	}
 
+	// The client handler's forward runs on Target from access From on, each compared with the forward run before it:
+	// how many did not step by SpeedPerSecond times the delta time they were handed, within Tolerance.
+	// OutSteps counts the runs compared, OutSummary describes the first few that were off.
+	int32 CountForwardStepsOff(EPredictedTransformTarget Target, int32 From, double SpeedPerSecond, double Tolerance, int32& OutSteps, FString& OutSummary) const
+	{
+		OutSteps = 0;
+		OutSummary.Reset();
+		int32 Off = 0;
+		TOptional<double> Previous;
+		for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
+		{
+			const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
+			if (Access.Target != Target || Access.bResimulating)
+			{
+				continue;
+			}
+			if (Previous.IsSet())
+			{
+				++OutSteps;
+				const double Step = Access.X - Previous.GetValue();
+				const double Expected = SpeedPerSecond * Access.DeltaTime;
+				if (!FMath::IsNearlyEqual(Step, Expected, Tolerance))
+				{
+					++Off;
+					if (Off <= 6)
+					{
+						OutSummary += FString::Printf(TEXT(" [frame %llu: stepped %.4f, expected %.4f for %.4f s]"), static_cast<unsigned long long>(Access.Frame), Step, Expected, Access.DeltaTime);
+					}
+				}
+			}
+			Previous = Access.X;
+		}
+		return Off;
+	}
+
+	// What a spec that lets the client's prediction add the missing transform component starts with:
+	// the add policy at 0, the ring given time to fill, so a late correction reaches behind the add,
+	// and the place every rewind puts the added component at recorded from here on.
+	void PrepareClientForPredictedAdd()
+	{
+		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 0);
+		TickForSeconds(RegistrationSeconds);
+		// At the start of every client run of the probe, before it writes anything:
+		// a rewind shows as the first resimulated run after forward ones, the added component where the rewind put it.
+		ClientProbe->OnRunBegin = [this](uint64 Frame, bool bResimulating)
+		{
+			const verse::transform_component* Added = (bResimulating && !bPreviousRunResimulating && ClientNoTransform != nullptr) ? ClientNoTransform->GetComponentByType<verse::transform_component>() : nullptr;
+			if (Added != nullptr)
+			{
+				AddedTransformRewinds.Add(FAddedTransformRewind{ Frame, Added->GetLocalFTransformUntracked().GetLocation().X });
+			}
+			bPreviousRunResimulating = bResimulating;
+		};
+	}
+
+	// The client's handler alone is handed the child without a transform component, so the server never adds one,
+	// and its first write adds the component.
+	// OutAdded is the component the write added, OutAddFrame the earliest client frame the handler wrote the child in.
+	// False, the error added, when the write did not come about.
+	bool AddTransformByClientPrediction(const verse::transform_component*& OutAdded, uint64& OutAddFrame)
+	{
+		PrepareClientForPredictedAdd();
+		ClientProbe->bNoTransformTargetExposed = true;
+		const bool bClientWrote = TickUntilWithin([this]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false) > 0; }, RegistrationSeconds);
+		if (!TestTrue(FString::Printf(TEXT("the client's handler wrote the target within %.1f s of exposing it\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bClientWrote))
+		{
+			return false;
+		}
+		OutAdded = ClientNoTransform->GetComponentByType<verse::transform_component>();
+		if (!TestNotNull(TEXT("the client's write gave its entity a transform component"), OutAdded))
+		{
+			return false;
+		}
+		OutAddFrame = TNumericLimits<uint64>::Max();
+		for (const FPredictedTransformAccess& Access : ClientProbe->Accesses)
+		{
+			if (Access.Target == EPredictedTransformTarget::NoTransformWrite)
+			{
+				OutAddFrame = FMath::Min(OutAddFrame, Access.Frame);
+			}
+		}
+		return true;
+	}
+
+	// Waits for a rewind recorded from index From on that began at or before Frame: the first one, or null.
+	// The rewinds seen so far go to the log.
+	const FAddedTransformRewind* WaitForRewindAtOrBefore(int32 From, uint64 Frame)
+	{
+		auto FirstRewind = [this, From, Frame]() -> const FAddedTransformRewind*
+		{
+			for (int32 Index = From; Index < AddedTransformRewinds.Num(); ++Index)
+			{
+				if (AddedTransformRewinds[Index].Frame <= Frame)
+				{
+					return &AddedTransformRewinds[Index];
+				}
+			}
+			return nullptr;
+		};
+		TickUntilWithin([&FirstRewind]() { return FirstRewind() != nullptr; }, RegistrationSeconds);
+		FString Rewinds;
+		for (const FAddedTransformRewind& Seen : AddedTransformRewinds)
+		{
+			Rewinds += FString::Printf(TEXT(" [frame %llu: X %.1f]"), (unsigned long long)Seen.Frame, Seen.X);
+		}
+		AddInfo(FString::Printf(TEXT("a rewind at or before frame %llu was waited for; %d rewinds since found the added component, %d of them before the late correction:%s"), (unsigned long long)Frame, AddedTransformRewinds.Num(), From, *Rewinds));
+		return FirstRewind();
+	}
+
+	// Hands the client a late correction, which makes it resimulate from CorrectionSecondsBack behind the head,
+	// and waits for that rewind: the first one recorded from now on that began at or before AddFrame, or null.
+	const FAddedTransformRewind* RewindToBeforeAdd(uint64 AddFrame)
+	{
+		const int32 From = AddedTransformRewinds.Num();
+		CorrectPredictedVarsSecondsBehindHead(ClientProbe, CorrectionSecondsBack);
+		return WaitForRewindAtOrBefore(From, AddFrame);
+	}
+
+	// The client's prediction adds the component first, then the server's write adds its own, which replicates.
+	// Both handlers stop writing once the server's component exists, so a later move is the spec's own.
+	// OutClientAdded is the component the client's write added, OutServerTransform the server's.
+	// False, the error added, when a write or the replication did not come about.
+	bool AddTransformOnClientThenServer(const verse::transform_component*& OutClientAdded, verse::transform_component*& OutServerTransform)
+	{
+		uint64 AddFrame = 0;
+		if (!AddTransformByClientPrediction(OutClientAdded, AddFrame))
+		{
+			return false;
+		}
+		// Handed to the server's handler as well: its next run writes the child, and that write adds the server's component.
+		ServerProbe->bNoTransformTargetExposed = true;
+		const bool bServerWrote = TickUntilWithin([this]() { return ServerNoTransform->GetComponentByType<verse::transform_component>() != nullptr; }, RegistrationSeconds);
+		if (!TestTrue(FString::Printf(TEXT("the server's write gave its entity a transform component within %.1f s of exposing the target\n%s"), RegistrationSeconds, *ServerProbe->Dump()), bServerWrote))
+		{
+			return false;
+		}
+		ServerProbe->bNoTransformTargetExposed = false;
+		ClientProbe->bNoTransformTargetExposed = false;
+		OutServerTransform = ServerNoTransform->GetComponentByType<verse::transform_component>();
+		verse::transform_component* ServerTransform = OutServerTransform;
+		const bool bReplicated = TickUntilWithin([this, ServerTransform]() { return Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) != nullptr; }, RegistrationSeconds);
+		return TestTrue(FString::Printf(TEXT("the server's transform component replicated to the client within %.1f s"), RegistrationSeconds), bReplicated);
+	}
+
+	// The server moves its component by ServerNudgeX on its own: nothing predicted on the client knows of the move,
+	// only the server's state carries it.
+	// Whether the client's component came within NudgeTolerance of it within ObservationSeconds.
+	bool NudgeOnServerAndFollowOnClient(verse::transform_component* ServerTransform, const verse::transform_component* ClientTransform)
+	{
+		FTransform Nudged = ServerTransform->GetLocalFTransform();
+		Nudged.AddToTranslation(FVector(ServerNudgeX, 0.0, 0.0));
+		ServerTransform->SetLocalFTransform(Nudged);
+		return TickUntilWithin([ServerTransform, ClientTransform]()
+		{
+			return FMath::Abs(ClientTransform->GetLocalFTransformUntracked().GetLocation().X - ServerTransform->GetLocalFTransform().GetLocation().X) <= NudgeTolerance;
+		}, ObservationSeconds);
+	}
+
+	// Queues a resim for Transform one frame below the restorable history, then makes the frame flow's own age-out call:
+	// the state cache corrects the source at the head from its last real state, the correction a timeout applies.
+	// False, the error added, when the queued resim was not taken off as too old.
+	bool CorrectFromLastRealState(verse::transform_component* Transform)
+	{
+		UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		if (!TestNotNull(TEXT("the client's state cache"), StateCache))
+		{
+			return false;
+		}
+		const uint64 LiveFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) + 1;
+		const uint64 OldestRestorable = StateCache->GetOldestRestorableFrame(LiveFrame);
+		if (!TestTrue(TEXT("the client's history starts past frame 0, so a frame lies below it"), OldestRestorable > 0))
+		{
+			return false;
+		}
+		FCadenceGTResimTarget TooOld;
+		TooOld.Object = Transform;
+		TooOld.LocalFrame = OldestRestorable - 1;
+		StateCache->RequeuePendingGTResims(MakeArrayView(&TooOld, 1));
+		AddExpectedMessagePlain(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		return TestTrue(TEXT("the queued resim lies below the history and is taken off the queue"), StateCache->AgeOutPendingGTResims(OldestRestorable, LiveFrame) >= 1);
+	}
+
 	void TearDownWorlds()
 	{
+		if (ClientProbe != nullptr)
+		{
+			ClientProbe->OnRunBegin = nullptr;
+		}
 		ServerProbeEntity = nullptr;
 		ClientProbe = nullptr;
 		ServerRead = nullptr;
@@ -1605,8 +1815,8 @@ void FPredictedTransformAccessTests::Define()
 		});
 
 		// The server's run adds the component and writes it, as any write does.
-		// A client prediction can't add a component the server will also add and replicate,
-		// so the client refuses with a runtime error and keeps the component replication brings.
+		// Under TransformAdd 4 a client prediction adds no component:
+		// the client refuses with a runtime error and keeps the component replication brings.
 		// The error trips the client's predicts circuit breaker, so the handler's reads stop: a warning would not stop them.
 		It("predicted write adds no transform component", [this]()
 		{
@@ -1615,6 +1825,7 @@ void FPredictedTransformAccessTests::Define()
 			{
 				return;
 			}
+			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 4);
 			AddExpectedError(TEXT("can't add a transform component"), EAutomationExpectedErrorFlags::Contains, 0);
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ true);
 			ServerProbe->bNoTransformTargetExposed = true;
@@ -1667,6 +1878,496 @@ void FPredictedTransformAccessTests::Define()
 			TestTrue(FString::Printf(TEXT("the client's write landed: the entity sits at X %.0f, got %.1f"), NoTransformWriteX, ClientX), FMath::IsNearlyEqual(ClientX, NoTransformWriteX, 1.0));
 			const bool bTracked = TickUntilWithin([this, ClientTransform]() { return IsTrackedOnClient(ClientTransform); }, RegistrationSeconds);
 			TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked);
+		});
+
+		// The client alone predicts the add, so no server component replicates in to stand in for the prediction's own.
+		// Until the add the entity stood at an identity local, which is what a rewind to before the add puts back,
+		// the component left in its entity.
+		// The handler goes on writing, so the replay makes the write again and the entity ends where the prediction put it.
+		It("replay repeats a predicted add", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			const verse::transform_component* Added = nullptr;
+			uint64 AddFrame = 0;
+			if (!AddTransformByClientPrediction(Added, AddFrame))
+			{
+				return;
+			}
+			const bool bTracked = TickUntilWithin([this, Added]() { return IsTrackedOnClient(Added); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+			const int32 ReplayedWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true);
+			const FAddedTransformRewind* Rewind = RewindToBeforeAdd(AddFrame);
+			if (Rewind == nullptr)
+			{
+				AddError(FString::Printf(TEXT("no resimulation rewound to the add's frame %llu or before within %.1f s of the late correction\n%s"), (unsigned long long)AddFrame, RegistrationSeconds, *ClientProbe->Dump()));
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the rewind to frame %llu, before the add at frame %llu, put the entity back at an identity local: its first replayed run found it at X %.1f"), (unsigned long long)Rewind->Frame, (unsigned long long)AddFrame, Rewind->X),
+				FMath::IsNearlyZero(Rewind->X, 1.0));
+			const int32 ReplayedWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true) - ReplayedWritesBefore;
+			TestTrue(FString::Printf(TEXT("the replay made the write again: %d replayed writes\n%s"), ReplayedWrites, *ClientProbe->Dump()), ReplayedWrites > 0);
+			const double ClientX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the replay left the entity where the prediction put it, at X %.0f: got %.1f"), NoTransformWriteX, ClientX), FMath::IsNearlyEqual(ClientX, NoTransformWriteX, 1.0));
+			TestTrue(TEXT("the entity still holds the one transform component the write added"), ClientNoTransform->GetComponentByType<verse::transform_component>() == Added);
+		});
+
+		// The same add, the target withdrawn right after the write, as when the state the handler wrote on is corrected:
+		// the replay from before the add makes no write, so the rewind's identity local is what the entity ends at,
+		// the component still in its entity, never removed.
+		It("rewind takes back a predicted add", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			const verse::transform_component* Added = nullptr;
+			uint64 AddFrame = 0;
+			if (!AddTransformByClientPrediction(Added, AddFrame))
+			{
+				return;
+			}
+			// Read before another frame runs: under the variable frame a resimulation of the client's own
+			// rewinds to before the add within a frame or two, and takes the withdrawn write back by itself.
+			const double WrittenX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the client's write landed: the entity sits at X %.0f, got %.1f"), NoTransformWriteX, WrittenX), FMath::IsNearlyEqual(WrittenX, NoTransformWriteX, 1.0));
+			ClientProbe->bNoTransformTargetExposed = false;
+			const bool bTracked = TickUntilWithin([this, Added]() { return IsTrackedOnClient(Added); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+
+			// The ring itself: the capture the add frame started from holds the state the entity read as without a transform component.
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's state cache"), StateCache);
+			FCadenceSourceState BeforeAdd;
+			if (TestTrue(FString::Printf(TEXT("the added component holds a slot at the capture at or before its add's frame %llu"), (unsigned long long)AddFrame), StateCache->ReadCapturedState(Added, StateCache->FreshFrameAtOrBefore(AddFrame), BeforeAdd)))
+			{
+				TestTrue(FString::Printf(TEXT("that slot holds an identity local; got X %s"), *BeforeAdd.Summary.X.ToString()),
+					BeforeAdd.Summary.X.IsNearlyZero() && BeforeAdd.Summary.R.Equals(FQuat::Identity) && BeforeAdd.Summary.S.Equals(FVector::OneVector));
+			}
+
+			const int32 ReplayedWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true);
+			const FAddedTransformRewind* Rewind = RewindToBeforeAdd(AddFrame);
+			if (Rewind == nullptr)
+			{
+				AddError(FString::Printf(TEXT("no resimulation rewound to the add's frame %llu or before within %.1f s of the late correction\n%s"), (unsigned long long)AddFrame, RegistrationSeconds, *ClientProbe->Dump()));
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the rewind to frame %llu, before the add at frame %llu, put the entity back at an identity local: its first replayed run found it at X %.1f"), (unsigned long long)Rewind->Frame, (unsigned long long)AddFrame, Rewind->X),
+				FMath::IsNearlyZero(Rewind->X, 1.0));
+			const int32 ReplayedWrites = ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true) - ReplayedWritesBefore;
+			TestEqual(FString::Printf(TEXT("the replay made no write to the withdrawn target: %d replayed writes\n%s"), ReplayedWrites, *ClientProbe->Dump()), ReplayedWrites, 0);
+			const double ClientX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the replay left the entity at an identity local, the write taken back: got X %.1f"), ClientX), FMath::IsNearlyZero(ClientX, 1.0));
+			TestTrue(TEXT("the entity still holds the one transform component the write added"), ClientNoTransform->GetComponentByType<verse::transform_component>() == Added);
+		});
+
+		// The client's prediction adds the component first, then the server's write adds its own and replicates it.
+		// Replication binds the server's component to the one the prediction added,
+		// so the entity keeps one transform component and the server's later states land on it.
+		It("replication binds a predicted add", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			const verse::transform_component* ClientAdded = nullptr;
+			verse::transform_component* ServerTransform = nullptr;
+			if (!AddTransformOnClientThenServer(ClientAdded, ServerTransform))
+			{
+				return;
+			}
+			TestTrue(TEXT("the component replication delivers is the one the client's write added"), Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) == ClientAdded);
+			TestTrue(TEXT("the client's entity holds that one transform component"), ClientNoTransform->GetComponentByType<verse::transform_component>() == ClientAdded);
+
+			const bool bFollowed = NudgeOnServerAndFollowOnClient(ServerTransform, ClientAdded);
+			TestTrue(FString::Printf(TEXT("the client's component followed the server's %.0f-unit move within %.1f s, to within %.0f units: client X %.1f, server X %.1f"), ServerNudgeX, ObservationSeconds, NudgeTolerance,
+				ClientAdded->GetLocalFTransformUntracked().GetLocation().X, ServerTransform->GetLocalFTransform().GetLocation().X), bFollowed);
+		});
+
+		// The server never adds the component, so the last real state of the one the client's prediction added
+		// is the identity local the entity stood at until the add.
+		// A correction from the last real state, the one a timeout applies, puts the entity back there.
+		It("timeout correction of a predicted add", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			const verse::transform_component* Added = nullptr;
+			uint64 AddFrame = 0;
+			if (!AddTransformByClientPrediction(Added, AddFrame))
+			{
+				return;
+			}
+			// The handler writes on for a while: the add is then older than any rewind the client makes of its own,
+			// and every capture such a rewind reaches holds the written value.
+			TickForSeconds(RegistrationSeconds);
+			const double WrittenX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			if (!TestTrue(FString::Printf(TEXT("the entity sits where the prediction wrote it before the correction, at X %.0f: got %.1f"), NoTransformWriteX, WrittenX), FMath::IsNearlyEqual(WrittenX, NoTransformWriteX, 1.0)))
+			{
+				return;
+			}
+			if (!CorrectFromLastRealState(ClientNoTransform->GetComponentByType<verse::transform_component>()))
+			{
+				return;
+			}
+			// Withdrawn along with the correction, so the handler's next forward run does not write over it.
+			ClientProbe->bNoTransformTargetExposed = false;
+			const bool bAtIdentity = TickUntilWithin([Added]() { return FMath::IsNearlyZero(Added->GetLocalFTransformUntracked().GetLocation().X, 1.0); }, RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("the correction put the entity back at an identity local within %.1f s: got X %.1f"), RegistrationSeconds, Added->GetLocalFTransformUntracked().GetLocation().X), bAtIdentity);
+			TickForSeconds(RegistrationSeconds);
+			const double SettledX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the entity stays at the identity local, nothing the client replays putting the write back: got X %.1f"), SettledX), FMath::IsNearlyZero(SettledX, 1.0));
+			TestTrue(TEXT("the entity still holds the one transform component the write added"), ClientNoTransform->GetComponentByType<verse::transform_component>() == Added);
+		});
+
+		// Once the server has added its own component and moved it, the last real state is the server's.
+		// The client then predicts another place for the entity, which the server never confirms:
+		// the same correction brings the entity to the server's place, the identity the add started from forgotten.
+		// The misprediction timeout is off, so no correction but the one the spec asks for moves the entity.
+		It("server state replaces the add's identity", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Enable"), 0);
+			const verse::transform_component* ClientAdded = nullptr;
+			verse::transform_component* ServerTransform = nullptr;
+			if (!AddTransformOnClientThenServer(ClientAdded, ServerTransform))
+			{
+				return;
+			}
+			if (!TestTrue(FString::Printf(TEXT("the client's component followed the server's %.0f-unit move within %.1f s\n%s"), ServerNudgeX, ObservationSeconds, *ClientProbe->Dump()), NudgeOnServerAndFollowOnClient(ServerTransform, ClientAdded)))
+			{
+				return;
+			}
+			const double ServerX = ServerTransform->GetLocalFTransform().GetLocation().X;
+			// The client's handler writes the entity again, long enough for every capture a rewind of the client's own reaches to hold its value.
+			ClientProbe->bNoTransformTargetExposed = true;
+			TickForSeconds(RegistrationSeconds);
+			const double PredictedX = ClientAdded->GetLocalFTransformUntracked().GetLocation().X;
+			if (!TestTrue(FString::Printf(TEXT("the client's prediction moved the entity away from the server's place before the correction, to X %.0f: got %.1f"), NoTransformWriteX, PredictedX), FMath::IsNearlyEqual(PredictedX, NoTransformWriteX, 1.0)))
+			{
+				return;
+			}
+			if (!CorrectFromLastRealState(ClientNoTransform->GetComponentByType<verse::transform_component>()))
+			{
+				return;
+			}
+			// Withdrawn along with the correction, so the handler's next forward run does not write over it.
+			ClientProbe->bNoTransformTargetExposed = false;
+			const bool bAtServerPlace = TickUntilWithin([ClientAdded, ServerX]() { return FMath::Abs(ClientAdded->GetLocalFTransformUntracked().GetLocation().X - ServerX) <= NudgeTolerance; }, RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("the correction brought the entity from X %.1f to the server's place, X %.1f, not to the identity local its add started from: got X %.1f"), PredictedX, ServerX, ClientAdded->GetLocalFTransformUntracked().GetLocation().X), bAtServerPlace);
+		});
+
+		// The client's prediction adds the component and goes on writing it, so the captures after the add hold the client's own place.
+		// The test's code then adds the component on the server, outside any <predicts> call, at another place than the prediction put the entity,
+		// replication binds it to the one the prediction added, the one object the client's entity holds throughout, and the client's handler stops.
+		// A late correction at a frame where the client stood at its own place rewinds there, and the replay must end at the server's place:
+		// a rewind to before the add would end at an identity local whatever the server sent.
+		// The misprediction timeout is off, so only the server's state and the replays move the entity.
+		It("server add outside prediction reuses the predicted component", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Enable"), 0);
+			const verse::transform_component* ClientAdded = nullptr;
+			uint64 AddFrame = 0;
+			if (!AddTransformByClientPrediction(ClientAdded, AddFrame))
+			{
+				return;
+			}
+			const bool bTracked = TickUntilWithin([this, ClientAdded]() { return IsTrackedOnClient(ClientAdded); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the component its write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+			// Deeper than a landing trails the head by: the server's state then lands in a frame after the add.
+			TickForSeconds(CorrectionSecondsBack);
+			auto ClientX = [ClientAdded]() { return ClientAdded->GetLocalFTransformUntracked().GetLocation().X; };
+			const double PredictedX = ClientX();
+			if (!TestTrue(FString::Printf(TEXT("the entity sits where the prediction wrote it before the server's add, at X %.0f: got %.1f"), NoTransformWriteX, PredictedX), FMath::IsNearlyEqual(PredictedX, NoTransformWriteX, 1.0)))
+			{
+				return;
+			}
+
+			// The server's own add: its handler is never handed this target.
+			const double ServerX = NoTransformWriteX + ServerNudgeX;
+			const FTransform ServerLocal(FVector(ServerX, 0.0, 0.0));
+			verse::transform_component* ServerTransform = UE::SceneGraphAPI::AddTransformComponent(ServerNoTransform, &ServerLocal);
+			ENTITY_TEST_NOT_NULL(TEXT("the transform component the test added on the server"), ServerTransform);
+			const bool bReplicated = TickUntilWithin([this, ServerTransform]() { return Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) != nullptr; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the server's transform component replicated to the client within %.1f s"), RegistrationSeconds), bReplicated))
+			{
+				return;
+			}
+			TestTrue(TEXT("the component replication delivers is the one the client's write added"), Fixture.TestWorld->FindReplicatedObjectOnClient(ServerTransform, Fixture.ClientId) == ClientAdded);
+			TestTrue(TEXT("the client's entity holds that one transform component"), ClientNoTransform->GetComponentByType<verse::transform_component>() == ClientAdded);
+			// A few frames for the state that came with the component, then the client's prediction ends: its handler writes the target no more, forward or replayed.
+			TickForSeconds(ToleranceSeconds);
+			ClientProbe->bNoTransformTargetExposed = false;
+			TestTrue(FString::Printf(TEXT("the client's handler, writing until now, left the entity at its own place, X %.0f: got %.1f"), PredictedX, ClientX()), FMath::IsNearlyEqual(ClientX(), PredictedX, 1.0));
+
+			const uint64 OwnPlaceFrame = AddFrame + 2;
+			const int32 RewindsBefore = AddedTransformRewinds.Num();
+			CorrectPredictedVarsAtFrame(ClientProbe, OwnPlaceFrame);
+			const FAddedTransformRewind* Rewind = WaitForRewindAtOrBefore(RewindsBefore, OwnPlaceFrame);
+			if (Rewind == nullptr)
+			{
+				AddError(FString::Printf(TEXT("no resimulation rewound to frame %llu or before within %.1f s of the late correction\n%s"), (unsigned long long)OwnPlaceFrame, RegistrationSeconds, *ClientProbe->Dump()));
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the rewind to frame %llu, after the add at frame %llu, put the entity back at the client's own place, X %.0f: its first replayed run found it at X %.1f"),
+				(unsigned long long)Rewind->Frame, (unsigned long long)AddFrame, PredictedX, Rewind->X), FMath::IsNearlyEqual(Rewind->X, PredictedX, 1.0));
+			TestTrue(FString::Printf(TEXT("the replay ended at the server's place, X %.0f: got X %.1f\n%s"), ServerX, ClientX(), *ClientProbe->Dump()), FMath::Abs(ClientX() - ServerX) <= NudgeTolerance);
+			TickForSeconds(RegistrationSeconds);
+			TestTrue(FString::Printf(TEXT("the entity stays at the server's place, X %.0f, nothing the client replays putting its own back: got X %.1f"), ServerX, ClientX()), FMath::Abs(ClientX() - ServerX) <= NudgeTolerance);
+			TestTrue(TEXT("the entity still holds the one transform component the write added"), ClientNoTransform->GetComponentByType<verse::transform_component>() == ClientAdded);
+		});
+
+		// The write that adds the component runs first inside a replay:
+		// the handler is handed the child in replayed runs only, from a frame behind the head on,
+		// as a handler writes an entity from the frame a correction tells it to.
+		// That frame is deeper than the client rewinds of its own, so only the spec's late correction reaches it.
+		// The add's frame is the replayed frame the write ran in, so the captures up to it hold the identity local,
+		// and the ones after it, taken while the replay ran on writing, hold what the replay wrote.
+		It("first replayed write adds the component", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			PrepareClientForPredictedAdd();
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's state cache"), StateCache);
+			const double WriteSecondsBack = 2.0 * CorrectionSecondsBack;
+			const TOptional<uint64> WriteFromFrame = SlotSecondsBehindHead(*StateCache, Fixture.ClientContext.World, WriteSecondsBack);
+			if (!TestTrue(FString::Printf(TEXT("the client holds a slot %.1f s behind its head"), WriteSecondsBack), WriteFromFrame.IsSet()))
+			{
+				return;
+			}
+			ClientProbe->NoTransformTargetInReplaysFromFrame = WriteFromFrame;
+			ClientProbe->bNoTransformTargetExposed = true;
+			// One late correction that deep: the replay it starts is the first run in which the handler writes the child.
+			CorrectPredictedVarsSecondsBehindHead(ClientProbe, WriteSecondsBack);
+			const bool bReplayWrote = TickUntilWithin([this]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("a replayed run of the client's handler wrote the target within %.1f s of the late correction\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bReplayWrote))
+			{
+				return;
+			}
+			TestEqual(FString::Printf(TEXT("no forward run wrote the target\n%s"), *ClientProbe->Dump()), ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false), 0);
+			const verse::transform_component* Added = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("the replayed write gave the entity a transform component"), Added);
+			uint64 AddFrame = TNumericLimits<uint64>::Max();
+			for (const FPredictedTransformAccess& Access : ClientProbe->Accesses)
+			{
+				if (Access.Target == EPredictedTransformTarget::NoTransformWrite)
+				{
+					AddFrame = FMath::Min(AddFrame, Access.Frame);
+				}
+			}
+			const bool bTracked = TickUntilWithin([this, Added]() { return IsTrackedOnClient(Added); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the component the replayed write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+
+			// What the ring holds for the added component around its add, for the log: a capture's local X, or - where it has no slot.
+			FString Slots;
+			const uint64 Head = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+			for (uint64 Frame = (AddFrame > 3 ? AddFrame - 3 : 0); Frame <= Head + 1; ++Frame)
+			{
+				FCadenceSourceState Slot;
+				if (StateCache->FreshFrameAtOrBefore(Frame) == Frame)
+				{
+					Slots += StateCache->ReadCapturedState(Added, Frame, Slot) ? FString::Printf(TEXT(" %llu:%.0f"), (unsigned long long)Frame, Slot.Summary.X.X) : FString::Printf(TEXT(" %llu:-"), (unsigned long long)Frame);
+				}
+			}
+			AddInfo(FString::Printf(TEXT("the handler writes from frame %llu on in replayed runs; the add ran in replayed frame %llu, the head at %llu; the added component's captures:%s"), (unsigned long long)WriteFromFrame.GetValue(), (unsigned long long)AddFrame, (unsigned long long)Head, *Slots));
+
+			FCadenceSourceState Captured;
+			if (TestTrue(FString::Printf(TEXT("the added component holds a slot at the capture at or before the replayed frame %llu of its add"), (unsigned long long)AddFrame), StateCache->ReadCapturedState(Added, StateCache->FreshFrameAtOrBefore(AddFrame), Captured)))
+			{
+				TestTrue(FString::Printf(TEXT("that slot holds an identity local; got X %s"), *Captured.Summary.X.ToString()),
+					Captured.Summary.X.IsNearlyZero() && Captured.Summary.R.Equals(FQuat::Identity) && Captured.Summary.S.Equals(FVector::OneVector));
+			}
+			if (TestTrue(FString::Printf(TEXT("the added component holds a slot at the capture after the replayed frame %llu of its add"), (unsigned long long)AddFrame), StateCache->ReadCapturedState(Added, AddFrame + 1, Captured)))
+			{
+				TestTrue(FString::Printf(TEXT("that slot holds what the replay wrote, X %.0f; got X %s"), NoTransformWriteX, *Captured.Summary.X.ToString()), FMath::IsNearlyEqual(Captured.Summary.X.X, NoTransformWriteX, 1.0));
+			}
+			const double ClientX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the replay left the entity where its write puts it, at X %.0f: got %.1f"), NoTransformWriteX, ClientX), FMath::IsNearlyEqual(ClientX, NoTransformWriteX, 1.0));
+		});
+
+		// The handler moves the child forward each run instead of placing it, from a frame behind the head on.
+		// The write that adds the component runs in the replay the late correction starts, at that frame,
+		// and that replay goes on moving the entity up to the head while nothing tracks the component yet.
+		// The captures it leaves must each hold the pose of their own frame all the same:
+		// a rewind into them then replays from where the entity stood at that frame,
+		// and from then on every forward run advances the entity by the motion of its own delta time, nothing more.
+		It("replay adds no step after a predicted add", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			PrepareClientForPredictedAdd();
+			const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+			ENTITY_TEST_NOT_NULL(TEXT("the client's state cache"), StateCache);
+			const double MoveSecondsBack = 2.0 * CorrectionSecondsBack;
+			const TOptional<uint64> MoveFromFrame = SlotSecondsBehindHead(*StateCache, Fixture.ClientContext.World, MoveSecondsBack);
+			if (!TestTrue(FString::Printf(TEXT("the client holds a slot %.1f s behind its head"), MoveSecondsBack), MoveFromFrame.IsSet()))
+			{
+				return;
+			}
+			ClientProbe->NoTransformTargetMovedFromFrame = MoveFromFrame;
+			ClientProbe->bNoTransformTargetExposed = true;
+			// One late correction that deep: the replay it starts adds the component at that frame and moves the entity up to the head.
+			CorrectPredictedVarsSecondsBehindHead(ClientProbe, MoveSecondsBack);
+			const bool bReplayMoved = TickUntilWithin([this]() { return ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ true) > 0; }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("a replayed run of the client's handler moved the target within %.1f s of the late correction\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bReplayMoved))
+			{
+				return;
+			}
+			const verse::transform_component* Added = ClientNoTransform->GetComponentByType<verse::transform_component>();
+			ENTITY_TEST_NOT_NULL(TEXT("the replayed write gave the entity a transform component"), Added);
+			// The frames that replay moved the entity in: the add's, and the last one before the head.
+			uint64 AddFrame = TNumericLimits<uint64>::Max();
+			uint64 LastReplayedFrame = 0;
+			for (const FPredictedTransformAccess& Access : ClientProbe->Accesses)
+			{
+				if (Access.Target == EPredictedTransformTarget::NoTransformWrite)
+				{
+					AddFrame = FMath::Min(AddFrame, Access.Frame);
+					LastReplayedFrame = FMath::Max(LastReplayedFrame, Access.Frame);
+				}
+			}
+			TestEqual(FString::Printf(TEXT("no forward run moved the target before that replay\n%s"), *ClientProbe->Dump()), ClientProbe->CountAccesses(EPredictedTransformTarget::NoTransformWrite, /*bResimulating*/ false), 0);
+			if (!TestTrue(FString::Printf(TEXT("the replay that added the component went on moving the entity for several frames: it ran frames %llu to %llu\n%s"), (unsigned long long)AddFrame, (unsigned long long)LastReplayedFrame, *ClientProbe->Dump()),
+				LastReplayedFrame > AddFrame + 2))
+			{
+				return;
+			}
+			const bool bTracked = TickUntilWithin([this, Added]() { return IsTrackedOnClient(Added); }, RegistrationSeconds);
+			if (!TestTrue(FString::Printf(TEXT("the client tracks the component the replayed write added within %.1f s\n%s"), RegistrationSeconds, *ClientProbe->Dump()), bTracked))
+			{
+				return;
+			}
+
+			// The captures from the add's to the one after the last frame that replay ran, each one's local X for the log:
+			// how many hold no slot for the component, or do not stand forward of the capture before.
+			FString Captures;
+			auto CountCapturesNotForward = [StateCache, Added, AddFrame, LastReplayedFrame, &Captures]() -> int32
+			{
+				Captures.Reset();
+				int32 NotForward = 0;
+				TOptional<double> PreviousX;
+				for (uint64 Frame = AddFrame; Frame <= LastReplayedFrame + 1; ++Frame)
+				{
+					if (StateCache->FreshFrameAtOrBefore(Frame) != Frame)
+					{
+						continue;
+					}
+					FCadenceSourceState Slot;
+					const bool bHeld = StateCache->ReadCapturedState(Added, Frame, Slot);
+					Captures += bHeld ? FString::Printf(TEXT(" %llu:%.1f"), (unsigned long long)Frame, Slot.Summary.X.X) : FString::Printf(TEXT(" %llu:-"), (unsigned long long)Frame);
+					NotForward += (!bHeld || (PreviousX.IsSet() && Slot.Summary.X.X < PreviousX.GetValue() + WriteStepTolerance)) ? 1 : 0;
+					if (bHeld)
+					{
+						PreviousX = Slot.Summary.X.X;
+					}
+				}
+				return NotForward;
+			};
+			// A replay the driver deferred comes a few frames later: waited for no longer than one late correction's period.
+			TickUntilWithin([&CountCapturesNotForward]() { return CountCapturesNotForward() == 0; }, CorrectionEverySeconds);
+			const int32 CapturesNotForward = CountCapturesNotForward();
+			TestEqual(FString::Printf(TEXT("every capture from the add at frame %llu to the one after frame %llu, the last that replay ran, holds the pose of its own frame, forward of the capture before: %d do not; captures:%s"),
+				(unsigned long long)AddFrame, (unsigned long long)LastReplayedFrame, CapturesNotForward, *Captures), CapturesNotForward, 0);
+			// The forward runs up to here started from what the replay that added the component left.
+			// Nothing tracked the component in that replay, so under the variable frame its alignment steps moved the entity past its frames,
+			// and the replay asked at registration took that back between two forward runs.
+			// Those runs are counted for the log, and the runs from here on are judged.
+			const int32 FirstJudgedAccess = ClientProbe->Accesses.Num();
+
+			// A rewind into those frames, halfway between the add and the last of them, then late corrections for a while.
+			const int32 RewindsBefore = AddedTransformRewinds.Num();
+			CorrectPredictedVarsAtFrame(ClientProbe, (AddFrame + LastReplayedFrame) / 2);
+			ObserveForSeconds(ObservationSeconds);
+			int32 RewindsIntoReplayedFrames = 0;
+			for (int32 Index = RewindsBefore; Index < AddedTransformRewinds.Num(); ++Index)
+			{
+				RewindsIntoReplayedFrames += (AddedTransformRewinds[Index].Frame > AddFrame && AddedTransformRewinds[Index].Frame <= LastReplayedFrame) ? 1 : 0;
+			}
+			int32 Steps = 0;
+			FString WrongSummary;
+			const int32 Wrong = CountForwardStepsOff(EPredictedTransformTarget::NoTransformWrite, FirstJudgedAccess, WriteSpeedX, WriteStepTolerance, Steps, WrongSummary);
+			int32 AllSteps = 0;
+			FString AllWrongSummary;
+			const int32 AllWrong = CountForwardStepsOff(EPredictedTransformTarget::NoTransformWrite, 0, WriteSpeedX, WriteStepTolerance, AllSteps, AllWrongSummary);
+			AddInfo(FString::Printf(TEXT("the handler moves the target from frame %llu on; the replay that added the component ran frames %llu to %llu; %d of the %d rewinds since began in the frames after the add; %d forward runs judged, %d off%s; %d earlier, %d off%s; captures before those rewinds:%s"),
+				(unsigned long long)MoveFromFrame.GetValue(), (unsigned long long)AddFrame, (unsigned long long)LastReplayedFrame, RewindsIntoReplayedFrames, AddedTransformRewinds.Num() - RewindsBefore, Steps, Wrong, *WrongSummary,
+				AllSteps - Steps, AllWrong - Wrong, *AllWrongSummary, *Captures));
+			TestTrue(FString::Printf(TEXT("a rewind began in the frames that replay ran after the add, %llu to %llu: %d did\n%s"), (unsigned long long)(AddFrame + 1), (unsigned long long)LastReplayedFrame, RewindsIntoReplayedFrames, *ClientProbe->Dump()),
+				RewindsIntoReplayedFrames >= 1);
+			TestTrue(FString::Printf(TEXT("forward runs moved the target over %.1f s, got %d"), ObservationSeconds, Steps), Steps >= 1);
+			TestEqual(FString::Printf(TEXT("every forward run after the replay asked at registration advanced the entity by the motion of its own delta time, nothing more: %d of %d did not%s\n%s"), Wrong, Steps, *WrongSummary, *ClientProbe->Dump(120)), Wrong, 0);
+		});
+
+		// The client alone adds the component and goes on writing it, the server never does,
+		// and the server keeps sending for the read target all along.
+		// The misprediction timeout takes the added transform for one the server never sent a state for, and corrects nothing.
+		It("silence leaves a predicted add alone", [this]()
+		{
+			using namespace UE::CadenceSceneGraphTests::PredictedTransformTargets;
+			if (!SetUpWorlds(EProbeWorlds::NoTransformTarget))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.StateCache.MispredictTimeout.Enable"), 1);
+			Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
+			const verse::transform_component* Added = nullptr;
+			uint64 AddFrame = 0;
+			if (!AddTransformByClientPrediction(Added, AddFrame))
+			{
+				return;
+			}
+			CorrectionReportHandle = UE::Cadence::Reports::OnCorrection().AddLambda([this](const FCadenceCorrectionReport& Report)
+			{
+				if (Report.bTimeoutCorrected && ClientNoTransform != nullptr && Report.Object == ClientNoTransform->GetComponentByType<verse::transform_component>())
+				{
+					++AddedTransformTimeoutCorrections;
+				}
+			});
+			// The read target moves on the server: its landings tell the client the server is past the frames the judge looks at.
+			StartMoving(ServerRead, ClientRead);
+			ObserveForSeconds(ObservationSeconds);
+			UE::Cadence::Reports::OnCorrection().Remove(CorrectionReportHandle);
+			CorrectionReportHandle.Reset();
+
+			TestTrue(FString::Printf(TEXT("the client heard from the server meanwhile: the read target holds a landed state (tracked %s)"), IsTrackedOnClient(ClientRead) ? TEXT("yes") : TEXT("no")), HasLandedSlot(ClientRead));
+			TestEqual(FString::Printf(TEXT("no misprediction timeout corrected the added component in %.1f s of the server's silence about it"), ObservationSeconds), AddedTransformTimeoutCorrections, 0);
+			const double ClientX = Added->GetLocalFTransformUntracked().GetLocation().X;
+			TestTrue(FString::Printf(TEXT("the entity sits where the prediction writes it, at X %.0f: got %.1f"), NoTransformWriteX, ClientX), FMath::IsNearlyEqual(ClientX, NoTransformWriteX, 1.0));
 		});
 
 		// A child without a transform component under an origin-based parent,
@@ -2337,32 +3038,8 @@ void FPredictedTransformAccessTests::Define()
 			ObserveForSeconds(ObservationSeconds);
 
 			int32 Steps = 0;
-			int32 Wrong = 0;
 			FString WrongSummary;
-			TOptional<double> Previous;
-			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
-			{
-				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
-				if (Access.Target != EPredictedTransformTarget::UnreplicatedWrite || Access.bResimulating)
-				{
-					continue;
-				}
-				if (Previous.IsSet())
-				{
-					++Steps;
-					const double Advance = Access.X - Previous.GetValue();
-					const double Expected = WriteSpeedX * Access.DeltaTime;
-					if (!FMath::IsNearlyEqual(Advance, Expected, 0.01))
-					{
-						++Wrong;
-						if (Wrong <= 6)
-						{
-							WrongSummary += FString::Printf(TEXT(" [frame %llu: advanced %.2f, expected %.2f for %.4f s]"), (unsigned long long)Access.Frame, Advance, Expected, Access.DeltaTime);
-						}
-					}
-				}
-				Previous = Access.X;
-			}
+			const int32 Wrong = CountForwardStepsOff(EPredictedTransformTarget::UnreplicatedWrite, From, WriteSpeedX, WriteStepTolerance, Steps, WrongSummary);
 			AddInfo(FString::Printf(TEXT("%d forward runs over %.1f s, %d off%s"), Steps, ObservationSeconds, Wrong, *WrongSummary));
 			TestTrue(FString::Printf(TEXT("the client replayed the write during the window\n%s"), *ClientProbe->Dump()), ClientProbe->CountAccesses(EPredictedTransformTarget::UnreplicatedWrite, /*bResimulating*/ true) > ReplayedBefore);
 			TestTrue(FString::Printf(TEXT("forward runs of writes were recorded over %.1f s, got %d"), ObservationSeconds, Steps), Steps >= 1);
@@ -2386,32 +3063,8 @@ void FPredictedTransformAccessTests::Define()
 			ObserveForSeconds(ObservationSeconds);
 
 			int32 Steps = 0;
-			int32 Wrong = 0;
 			FString WrongSummary;
-			TOptional<double> Previous;
-			for (int32 Index = From; Index < ClientProbe->Accesses.Num(); ++Index)
-			{
-				const FPredictedTransformAccess& Access = ClientProbe->Accesses[Index];
-				if (Access.Target != EPredictedTransformTarget::ScaleWrite || Access.bResimulating)
-				{
-					continue;
-				}
-				if (Previous.IsSet())
-				{
-					++Steps;
-					const double Growth = Access.X - Previous.GetValue();
-					const double Expected = ScaleSpeed * Access.DeltaTime;
-					if (!FMath::IsNearlyEqual(Growth, Expected, ScaleStepTolerance))
-					{
-						++Wrong;
-						if (Wrong <= 6)
-						{
-							WrongSummary += FString::Printf(TEXT(" [frame %llu: grew %.4f, expected %.4f for %.4f s]"), static_cast<unsigned long long>(Access.Frame), Growth, Expected, Access.DeltaTime);
-						}
-					}
-				}
-				Previous = Access.X;
-			}
+			const int32 Wrong = CountForwardStepsOff(EPredictedTransformTarget::ScaleWrite, From, ScaleSpeed, ScaleStepTolerance, Steps, WrongSummary);
 			AddInfo(FString::Printf(TEXT("%d forward runs over %.1f s, %d off%s, the client's scale now %s"), Steps, ObservationSeconds, Wrong, *WrongSummary, *ClientScaleWrite->GetLocalFTransform().GetScale3D().ToString()));
 			TestTrue(FString::Printf(TEXT("the client tracks the scale write target\n%s"), *ClientProbe->Dump()), IsTrackedOnClient(ClientScaleWrite));
 			TestTrue(FString::Printf(TEXT("the client replayed the scale write during the window\n%s"), *ClientProbe->Dump()), ClientProbe->CountAccesses(EPredictedTransformTarget::ScaleWrite, /*bResimulating*/ true) > ReplayedBefore);

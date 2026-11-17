@@ -12,7 +12,7 @@ using { /Verse.org/SpatialMath }
 # reads the descendant read target through its global transform, moves the two write targets forward,
 # grows the scale write target,
 # at one heartbeat count jumps the one-shot write target forward a single time,
-# places the target without a transform component once a spec exposes it,
+# places the target without a transform component once a spec exposes it, or moves it forward when a test asks for that,
 # and once a spec exposes them reads the origin read target and places the origin write target,
 # all through the entity GetGlobalTransform and SetGlobalTransform extensions that carry <predicts>,
 # or, when told to, moves the write target through a C++ native and the Scene Graph API instead,
@@ -168,6 +168,8 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
             RecordAccess(7, Jump(Target, OneShotWriteStep), DeltaTime)
         if (Target := NoTransformTarget[]):
             RecordAccess(8, Place(Target, NoTransformWriteX), DeltaTime)
+        if (Target := NoTransformMoveTarget[]):
+            RecordAccess(8, Move(Target, DeltaTime), DeltaTime)
         if (Target := OriginReadTarget[]):
             RecordAccess(6, Target.GetGlobalTransform().Translation.Forward, DeltaTime)
         if (Target := OriginWriteTarget[]):
@@ -254,8 +256,12 @@ predicts_transform_probe<native><epic_internal> := class<final_super>(component)
     OriginReadTarget<private><native>()<predicts><transacts><decides>:entity
     # The target the one-shot write puts forward, created by the specs that want that write.
     OneShotWriteTarget<private><native>()<predicts><transacts><decides>:entity
-    # The child created without a transform component, handed out once a spec exposes it and while it still has none.
+    # The child created without a transform component, handed out while a spec exposes it, the write's own component or not,
+    # and to replayed runs alone, from a frame the spec chose, when it asks for that.
     NoTransformTarget<private><native>()<predicts><transacts><decides>:entity
+    # The same child, handed out here instead while a test has the handler move it forward each run, from a frame the test chose:
+    # to replayed runs at first, then to forward runs too once the write gave it its transform component.
+    NoTransformMoveTarget<private><native>()<predicts><transacts><decides>:entity
     # The target the origin write places, another entity following the origin entity,
     # handed out while a spec exposes it.
     OriginWriteTarget<private><native>()<predicts><transacts><decides>:entity
