@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
+#include "GameplayTagContainer.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeEditorTypes.h"
@@ -10,6 +12,7 @@
 #include "StateTreeReference.h"
 #include "StateTreeViewModel.h"
 #include "EditorSubsystem.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectKey.h"
 
 #include "StateTreeEditingSubsystem.generated.h"
@@ -20,7 +23,14 @@ class SWidget;
 class FStateTreeViewModel;
 class FUICommandList;
 struct FStateTreeCompilerLog;
+struct FStateTreeDebugger;
 struct FStateTreeEditorResult;
+struct FStateTreeScriptDebuggerAnalysis;
+struct FStateTreeScriptSimulation;
+namespace UE::StateTree::Editor::Simulation
+{
+	class FSimulationExecution;
+}
 
 UCLASS(MinimalAPI)
 class UStateTreeEditingSubsystem : public UEditorSubsystem
@@ -29,6 +39,7 @@ class UStateTreeEditingSubsystem : public UEditorSubsystem
 public:
 	UE_API UStateTreeEditingSubsystem();
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Deinitialize() override;
 	
 	UE_API TSharedPtr<FStateTreeViewModel> FindViewModel(TNotNull<const UStateTree*> InStateTree) const;
 	UE_API TSharedRef<FStateTreeViewModel> FindOrAddViewModel(TNotNull<UStateTree*> InStateTree);
@@ -279,6 +290,77 @@ public:
 	UE_API TArray<FStateTreeEditorBreakpoint> GetBreakpoints(UStateTree* StateTree) const;
 
 	/**
+	 * Resumes the State Tree's debugger window after one of its breakpoints stopped the tree, as the debugger's Resume button does:
+	 * its trace analysis goes on and a play session the breakpoint paused resumes.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void ResumeDebuggerAnalysis(UStateTree* StateTree);
+
+	/**
+	 * @return the traces the State Tree debugger can analyse, as its trace list shows them: the live trace sessions of this and other
+	 * processes connected to the trace server, such as a game, client or dedicated server.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FStateTreeDebuggerTrace> GetDebuggerTraces() const;
+
+	/**
+	 * Starts analysing a live trace for the State Tree, reading it as the Rewind Debugger's State Tree tracks do: the analysis lists
+	 * the recorded instances that run the tree or use it as a linked asset, and reads the events of the one selected with
+	 * SelectDebuggerInstance. It is separate from the Rewind Debugger and the State Tree debugger window: it neither changes what they
+	 * show nor stops at breakpoints. Analysing another trace for the same tree replaces it. Events arrive while the trace is analysed,
+	 * so a call right after the start may list no instances yet. Events of a State Tree are read only if that asset is loaded and has
+	 * not been compiled since they were recorded; compiling a tree the analysis reads ends it.
+	 * @param TraceID The ID of a trace from GetDebuggerTraces.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StartDebuggerAnalysis(UStateTree* StateTree, int64 TraceID);
+
+	/**
+	 * Starts analysing a saved trace file for the State Tree, as opening a recording in the Rewind Debugger does: for example a .utrace
+	 * from the trace server's store or a -tracefile command line. The analysis is otherwise as StartDebuggerAnalysis's.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StartDebuggerAnalysisFromFile(UStateTree* StateTree, const FString& TraceFilePath);
+
+	/** Stops the State Tree's trace analysis started with StartDebuggerAnalysis or StartDebuggerAnalysisFromFile. Does nothing if there is none. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StopDebuggerAnalysis(UStateTree* StateTree);
+
+	/**
+	 * Reads the events recorded so far, then lists the trace's instances that run the State Tree or use it as a linked asset, as
+	 * the debugger's instance list shows them.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FStateTreeDebuggerInstance> GetDebuggerInstances(UStateTree* StateTree);
+
+	/**
+	 * Selects the instance whose recorded events the debugger reads, as picking it in the debugger's instance list does.
+	 * @param InstanceID The ID of an instance from GetDebuggerInstances.
+	 * @return the selected instance's frame at the current time.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeDebuggerFrame SelectDebuggerInstance(UStateTree* StateTree, int64 InstanceID);
+
+	/**
+	 * Moves the debugger to a recorded world time, as scrubbing the debugger's timeline does.
+	 * @return the selected instance's frame at that time.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeDebuggerFrame SetDebuggerTime(UStateTree* StateTree, double Time);
+
+	/**
+	 * Moves the debugger to the next or previous frame of the selected instance where its active states change or where it has events,
+	 * as the debugger's step buttons do.
+	 * @return the frame the debugger moved to.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeDebuggerFrame StepDebugger(UStateTree* StateTree, EStateTreeDebuggerStep Step);
+
+	/** @return the selected instance's frame at the debugger's current time: its active states and its events in that frame. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeDebuggerFrame GetDebuggerFrame(UStateTree* StateTree);
+
+	/**
 	 * Duplicates states with their children, tasks, conditions, transitions and the bindings into them, as Duplicate in the State
 	 * Tree view does. The copies get new IDs. All of them go right after the first listed state that is not inside another listed
 	 * state, under that state's parent. A state listed twice, or contained in another of the states, is duplicated once. Undoable.
@@ -335,6 +417,57 @@ public:
 	UE_API TArray<FStateTreeActiveStateInfo> GetActiveStates(UObject* StateTreeOwner) const;
 
 	/**
+	 * Starts simulating the State Tree in the editor, without a world, as Simulate on the Simulation tab does. Tasks and evaluators do
+	 * not run: each condition the tree tests waits for ResolveSimulationCondition, and tasks finish only through FinishSimulationTask.
+	 * The tree must be compiled with no changes since. The simulation ends with StopSimulation, when any State Tree is compiled or
+	 * validated (as opening one in its editor does), when the tree is changed, and when a play session starts.
+	 * @return the simulation's state once it has started.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeSimulationState StartSimulation(UStateTree* StateTree);
+
+	/**
+	 * Ticks the simulation once, as Tick on the Simulation tab does: pending events and finished tasks are processed and transitions are tested.
+	 * @return the simulation's state after the tick, or at the condition the tick is waiting on.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeSimulationState TickSimulation(UStateTree* StateTree, float DeltaTime = 0.0166667f);
+
+	/**
+	 * Decides the result of the condition the simulation is waiting on, as the Simulation tab's condition buttons do, and lets it go on.
+	 * @return the simulation's state once it has finished the tick or reached the next condition.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeSimulationState ResolveSimulationCondition(UStateTree* StateTree, bool bPasses);
+
+	/**
+	 * Finishes a running task of an active state, as the Simulation tab's task buttons do; tasks that do not count toward their state's
+	 * completion have none. The simulation state shows the task finished at once, and its state reacts on the next tick.
+	 * @param TaskID The task's ID, as the simulation state's active states list it.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void FinishSimulationTask(UStateTree* StateTree, FGuid TaskID, bool bSucceeded = true);
+
+	/** Sends an event with a tag, a payload or both to the simulation, as Send Event on the Simulation tab does. The tree reacts on the next tick. */
+	UFUNCTION(meta = (PythonCallable, AutoCreateRefTerm = "Payload"))
+	UE_API void SendSimulationEvent(UStateTree* StateTree, FGameplayTag Tag, const FInstancedStruct& Payload, FName Origin = NAME_None);
+
+	/**
+	 * Stops the State Tree's simulation, as Stop on the Simulation tab does, exiting its active states; one waiting for a condition is
+	 * ended as Terminate does. Does nothing if it is not being simulated.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void StopSimulation(UStateTree* StateTree);
+
+	/** @return whether the State Tree is being simulated with StartSimulation. Simulations run from the Simulation tab do not count. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API bool IsSimulating(UStateTree* StateTree);
+
+	/** @return the state of the State Tree's simulation. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FStateTreeSimulationState GetSimulationState(UStateTree* StateTree);
+
+	/**
 	 * @return a copy of the reference whose parameters match its State Tree's, keeping overridden values, as the Details panel does when it shows the reference.
 	 * Apply the copy with a State Tree component's SetStateTreeReference while its tree is not running; a running component keeps its reference.
 	 */
@@ -371,10 +504,35 @@ private:
 	void HandlePostGarbageCollect();
 	void HandlePostCompile(const UStateTree& InStateTree);
 
+	/** @return the State Tree's running script simulation; raises and ends a simulation whose tree changed or that a play session invalidated. */
+	UE::StateTree::Editor::Simulation::FSimulationExecution* FindValidSimulation(UStateTree* StateTree);
+
+	/** Ends the script simulations that run StateTree or entered it as a linked asset, before its compiled data is rebuilt. */
+	void HandlePreValidate(TNotNull<UStateTree*> StateTree);
+	void HandleBeginPIE(bool bIsSimulating);
+
+	/** Ends the script simulations whose tree was changed since its compile, as the Simulation tab does on its tick. */
+	bool TickSimulations(float DeltaTime);
+
+	/** @return whether the simulation of StateTree no longer matches the tree: the tree changed since its compile or a play session runs. */
+	bool IsSimulationOutdated(const UStateTree& StateTree) const;
+
+	/** @return the State Tree's script trace analysis, still on the trace it was started with; raises otherwise. */
+	FStateTreeScriptDebuggerAnalysis* FindDebuggerAnalysis(UStateTree* StateTree);
+
 protected:
 	TMap<FObjectKey, TSharedPtr<FStateTreeViewModel>> StateTreeViewModels;
 	FDelegateHandle PostGarbageCollectHandle;
 	FDelegateHandle PostCompileHandle;
+	FDelegateHandle PreValidateHandle;
+	FDelegateHandle BeginPIEHandle;
+	FTSTicker::FDelegateHandle SimulationTickerHandle;
+
+	/** Simulations started with StartSimulation, by State Tree. */
+	TMap<FObjectKey, TSharedPtr<FStateTreeScriptSimulation>> Simulations;
+
+	/** Trace analyses started with StartDebuggerAnalysis, by State Tree. Empty in builds without the State Tree debugger. */
+	TMap<FObjectKey, TSharedPtr<FStateTreeScriptDebuggerAnalysis>> DebuggerAnalyses;
 };
 
 #undef UE_API

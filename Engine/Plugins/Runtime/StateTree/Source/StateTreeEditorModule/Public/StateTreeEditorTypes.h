@@ -224,6 +224,175 @@ struct FStateTreeFindResult
 	FString Value;
 };
 
+/** A State Tree simulation's state, as the Simulation tab shows it and UStateTreeEditingSubsystem's simulation functions report it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeSimulationState
+{
+	GENERATED_BODY()
+
+	/** Running while the tree runs, then how it finished. */
+	UPROPERTY(meta = (PythonReadOnly))
+	EStateTreeRunStatus RunStatus = EStateTreeRunStatus::Unset;
+
+	/** The active states, outermost first, with each state's completion status and its tasks' status, as GetActiveStates reports them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FStateTreeActiveStateInfo> ActiveStates;
+
+	/** Whether the simulation is stopped at a condition, waiting for ResolveSimulationCondition to decide its result. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bWaitingForCondition = false;
+
+	/** The State Tree that holds the waiting condition: the simulated tree, or a linked asset it entered. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<const UStateTree> PendingConditionStateTree;
+
+	/** The waiting condition's ID in the editor data of PendingConditionStateTree. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid PendingConditionID;
+
+	/** The waiting condition's name, as the Simulation tab shows it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName PendingConditionName;
+};
+
+/** A trace the State Tree debugger can analyse, as UStateTreeEditingSubsystem::GetDebuggerTraces reports it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeDebuggerTrace
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int64 TraceID = INDEX_NONE;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Name;
+
+	/** As the debugger's trace list shows the trace: its ID, platform, application, build configuration and target type. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Description;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Platform;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString AppName;
+
+	/** The process type that recorded the trace, such as Editor, Game, Client or Server. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString TargetType;
+};
+
+/** A State Tree instance recorded in a trace, as UStateTreeEditingSubsystem::GetDebuggerInstances reports it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeDebuggerInstance
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int64 InstanceID = 0;
+
+	/** The name the instance was recorded with, usually its owner's. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Name;
+
+	/** The State Tree the instance runs. It runs the analysed tree, or uses it as a linked asset. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<const UStateTree> StateTree;
+
+	/** The recorded world time the instance started at. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double StartTime = 0.;
+
+	/** The recorded world time the instance stopped at; meaningless while bActive. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double EndTime = 0.;
+
+	/** Whether the instance had not stopped when its events were last read. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bActive = false;
+};
+
+/** Where UStateTreeEditingSubsystem::StepDebugger moves the debugger, as the debugger's step buttons do. */
+UENUM(meta = (PythonType))
+enum class EStateTreeDebuggerStep : uint8
+{
+	/** The next frame where the active states change. */
+	NextStateChange,
+	/** The previous frame where the active states change. */
+	PreviousStateChange,
+	/** The next frame with events. */
+	NextFrameWithEvents,
+	/** The previous frame with events. */
+	PreviousFrameWithEvents,
+};
+
+/** An active state in a recorded frame. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeDebuggerActiveState
+{
+	GENERATED_BODY()
+
+	/** The State Tree that holds the state: the instance's tree, or a linked asset it entered. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<const UStateTree> StateTree;
+
+	/** The state's ID in the editor data of StateTree. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid StateID;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName StateName;
+};
+
+/** A recorded event in a frame, as a row of the debugger's frame details. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeDebuggerEvent
+{
+	GENERATED_BODY()
+
+	/** How deep the row nests under the states and update phases that the frame's earlier events entered. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 Depth = 0;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Text;
+
+	/** The rows the frame details show under the event: the node's recorded data, one property per line, then its debug text. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FString> Details;
+};
+
+/** What the debugger shows for the selected instance at its current time, as UStateTreeEditingSubsystem's debugger functions report it. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeDebuggerFrame
+{
+	GENERATED_BODY()
+
+	/** The analysed live trace; INDEX_NONE for a trace file. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int64 TraceID = INDEX_NONE;
+
+	/** The selected instance; INDEX_NONE when none is selected. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int64 InstanceID = INDEX_NONE;
+
+	/** The recorded world time the debugger is at. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double Time = 0.;
+
+	/** The latest recorded world time read from the trace so far. */
+	UPROPERTY(meta = (PythonReadOnly))
+	double LastRecordedTime = 0.;
+
+	/** The selected instance's active states at Time, outermost first. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FStateTreeDebuggerActiveState> ActiveStates;
+
+	/** The selected instance's events in the frame at Time, in the order the debugger's frame details list them. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FStateTreeDebuggerEvent> Events;
+};
+
 /**
  * Id Struct to uniquely identify an FStateTreeEditorColor instance.
  * An existing FStateTreeEditorColor instance can be found via UStateTreeEditorData::FindColor

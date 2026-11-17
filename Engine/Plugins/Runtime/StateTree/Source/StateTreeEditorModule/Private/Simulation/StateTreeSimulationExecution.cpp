@@ -2,6 +2,8 @@
 
 #include "StateTreeSimulationExecution.h"
 
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "StateTree.h"
 #include "StateTreeExecutionContext.h"
 #include "UObject/Package.h"
@@ -104,6 +106,53 @@ void FSimulationExecution::FinishTask(TNotNull<const UStateTree*> StateTree, FSt
 #endif
 }
 
+bool FSimulationExecution::WaitUntilIdle(const double TimeoutSeconds) const
+{
+#if WITH_STATETREE_DEBUG
+	const double EndTime = FPlatformTime::Seconds() + TimeoutSeconds;
+	while (WorkerFuture.IsValid() && !WorkerFuture.IsReady())
+	{
+		{
+			// The thread clears the waiting flag before it takes the next command, so an empty queue while it waits means every command was processed.
+			UE::TScopeLock _(AnyThreadCS);
+			if (Commands_AnyThread.IsEmpty() && bWaitingForCommand_AnyThread.load())
+			{
+				return true;
+			}
+		}
+		if (FPlatformTime::Seconds() > EndTime)
+		{
+			return false;
+		}
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+#endif
+	return true;
+}
+
+FActiveStatesChangedArgs FSimulationExecution::GetLastReportedState() const
+{
+	UE::TScopeLock _(AnyThreadCS);
+	return LastReportedState_AnyThread;
+}
+
+FActiveStatesChangedArgs FSimulationExecution::GetCurrentState() const
+{
+	FActiveStatesChangedArgs Args = GetLastReportedState();
+#if WITH_STATETREE_DEBUG
+	// FinishTask and SendEvent change the instance data without a report. Read it only while the thread waits between commands: at a
+	// condition it is inside a tick, whose execution context holds write access to the instance data.
+	if (Args.Action == EActionStatus::Completed && WorkerFuture.IsValid() && !WorkerFuture.IsReady())
+	{
+		WithReadOnlyExecutionContext_SimulationThread([&Args](const FStateTreeReadOnlyExecutionContext& ExecutionContext)
+			{
+				Args.CompletionStatus = ExecutionContext.GetCompletionStatus();
+			});
+	}
+#endif
+	return Args;
+}
+
 void FSimulationExecution::WithMinimalExecutionContext_SimulationThread(TFunctionRef<void(FStateTreeMinimalExecutionContext&)> Func)
 {
 	const UStateTree* StateTreeObject = StateTree_ReadOnly.Get();
@@ -202,6 +251,11 @@ void FSimulationExecution::SetWorkerState_SimulationThread(EWorkerState State, T
 		default:
 			Args.Action = EActionStatus::Completed;
 			break;
+		}
+
+		{
+			UE::TScopeLock _(AnyThreadCS);
+			LastReportedState_AnyThread = Args;
 		}
 
 		AsyncTask(ENamedThreads::GameThread, [WeakDelegate = TWeakPtr<FOnActiveStatesChanged>(OnActiveStatesChangedDelegate), Args = MoveTemp(Args)]()
@@ -330,7 +384,9 @@ void FSimulationExecution::ThreadWorker_SimulationThread()
 		}
 		else
 		{
+			bWaitingForCommand_AnyThread = true;
 			CommandEvent->Wait();
+			bWaitingForCommand_AnyThread = false;
 		}
 	}
 }
@@ -354,7 +410,9 @@ bool FSimulationExecution::HandleTestCondition_SimulationThread(const TNotNull<c
 		const FGuid NodeID = StateTree->GetNodeIdFromIndex(NodeIndex);
 		const FActiveNode PendingNode = FActiveNode{ .StateTree = StateTree, .NodeID = NodeID };
 		SetWorkerState_SimulationThread(EWorkerState::Pending, {}, {PendingNode});
+		bWaitingForCommand_AnyThread = true;
 		CommandEvent->Wait();   // block until the main thread sends ResumeCondition or Stop
+		bWaitingForCommand_AnyThread = false;
 
 		if (bTerminate.load())
 		{

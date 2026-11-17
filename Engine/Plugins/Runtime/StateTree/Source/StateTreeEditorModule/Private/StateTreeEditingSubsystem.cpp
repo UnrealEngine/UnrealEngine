@@ -26,15 +26,101 @@
 #include "Blueprint/StateTreeNodeBlueprintBase.h"
 #include "Components/ActorComponent.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
+#include "Common/ProviderLock.h"
+#include "Debugger/StateTreeDebugger.h"
+#include "Debugger/StateTreeTraceProvider.h"
+#include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/DebuggerCommands.h"
+#include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "ScopedTransaction.h"
+#include "Simulation/StateTreeSimulationExecution.h"
+#include "Simulation/StateTreeSimulationUtils.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Trace/StoreClient.h"
+#include "TraceServices/AnalysisService.h"
+#include "TraceServices/ITraceServicesModule.h"
+#include "TraceServices/Model/AnalysisSession.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditingSubsystem)
+
+/** A simulation started with StartSimulation. Keeps its State Tree alive: one collected while the simulation waits at a condition would be read by the rest of that tick. */
+struct FStateTreeScriptSimulation
+{
+	TStrongObjectPtr<UStateTree> StateTree;
+	/** Declared after StateTree so that it is destroyed, and its thread ended, first. */
+	TSharedPtr<UE::StateTree::Editor::Simulation::FSimulationExecution> Execution;
+};
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+/**
+ * A trace analysis started with StartDebuggerAnalysis or StartDebuggerAnalysisFromFile. It reads the trace as the Rewind Debugger's
+ * State Tree track does: its own analysis session, and the events of one selected instance through the State Tree trace provider.
+ */
+struct FStateTreeScriptDebuggerAnalysis final : UE::StateTreeDebugger::ITraceReader
+{
+	FStateTreeScriptDebuggerAnalysis() = default;
+	UE_NONCOPYABLE(FStateTreeScriptDebuggerAnalysis);
+
+	virtual ~FStateTreeScriptDebuggerAnalysis() override
+	{
+		if (Session.IsValid())
+		{
+			Session->Stop(/*bWaitOnAnalysis*/true);
+		}
+	}
+
+	//~ Begin UE::StateTreeDebugger::ITraceReader interface
+	virtual UE::StateTreeDebugger::FInstanceEventCollection* GetOrCreateEventCollection(const FStateTreeInstanceDebugId InstanceId) override
+	{
+		return EventCollection.IsValid() && EventCollection.InstanceId == InstanceId ? &EventCollection : nullptr;
+	}
+
+	virtual void OnTraceEventProcessed(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event) override
+	{
+		Visit([this](const auto& TypedEvent)
+			{
+				LastRecordedTime = FMath::Max(LastRecordedTime, TypedEvent.RecordingWorldTime);
+			}, Event);
+	}
+	//~ End UE::StateTreeDebugger::ITraceReader interface
+
+	TSharedPtr<const TraceServices::IAnalysisSession> Session;
+	/** The live trace analysed, or INDEX_NONE for a trace file. */
+	int64 TraceID = INDEX_NONE;
+	/** The trace file analysed, if any. */
+	FString TraceFilePath;
+	/** The analysed tree. Its events are read only while it is loaded. */
+	TStrongObjectPtr<const UStateTree> StateTree;
+	/** The tree the selected instance runs: the analysed tree, or one that uses it as a linked asset. */
+	TStrongObjectPtr<const UStateTree> InstanceStateTree;
+	TArray<TWeakObjectPtr<const UStateTree>> InstanceLinkedStateTrees;
+	/** The selected instance's events; invalid until an instance is selected. */
+	UE::StateTreeDebugger::FInstanceEventCollection EventCollection;
+	UE::StateTreeDebugger::FScrubState ScrubState{ &EventCollection };
+	double LastTraceReadTime = 0.;
+	double LastRecordedTime = 0.;
+	double ScrubTime = 0.;
+	/** Set when a tree the analysis reads is compiled: the recorded state and node indices may no longer match its compiled data. */
+	bool bTreeCompiledSince = false;
+};
+
+namespace UE::StateTree::Editor::Private
+{
+	TArray<TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> GetDebuggerInstanceDescriptors(const FStateTreeScriptDebuggerAnalysis& Analysis, const UStateTree& StateTree);
+}
+#else
+struct FStateTreeScriptDebuggerAnalysis
+{
+};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
 
 namespace UE::StateTree::Editor
 {
@@ -52,8 +138,30 @@ UStateTreeEditingSubsystem::UStateTreeEditingSubsystem()
 	PostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddUObject(this, &UStateTreeEditingSubsystem::HandlePostCompile);
 }
 
+void UStateTreeEditingSubsystem::Deinitialize()
+{
+	// Simulation threads and trace analyses must end while the modules they use are loaded.
+	Simulations.Reset();
+	DebuggerAnalyses.Reset();
+	if (PreValidateHandle.IsValid())
+	{
+		if (FStateTreeEditorModule* EditorModule = FModuleManager::GetModulePtr<FStateTreeEditorModule>(TEXT("StateTreeEditorModule")))
+		{
+			EditorModule->OnPreValidateStateTree().Remove(PreValidateHandle);
+		}
+		PreValidateHandle.Reset();
+	}
+	UE::Editor::PIE::OnBegin.Remove(BeginPIEHandle);
+	BeginPIEHandle.Reset();
+	FTSTicker::RemoveTicker(SimulationTickerHandle);
+	SimulationTickerHandle.Reset();
+	Super::Deinitialize();
+}
+
 void UStateTreeEditingSubsystem::BeginDestroy()
 {
+	Simulations.Reset();
+	DebuggerAnalyses.Reset();
 	UE::StateTree::Delegates::OnPostCompile.Remove(PostCompileHandle);
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 	Super::BeginDestroy();
@@ -740,6 +848,21 @@ void UStateTreeEditingSubsystem::HandlePostGarbageCollect()
 			It.RemoveCurrent();
 		}
 	}
+
+	for (auto It = Simulations.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = DebuggerAnalyses.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().ResolveObjectPtr())
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UStateTreeEditingSubsystem::HandlePostCompile(const UStateTree& InStateTree)
@@ -749,6 +872,32 @@ void UStateTreeEditingSubsystem::HandlePostCompile(const UStateTree& InStateTree
 	{
 		ViewModel->NotifyAssetChangedExternally();
 	}
+
+	// As on the Simulation tab, compiling any State Tree ends the simulations: a linked asset's compiled data may have changed under them.
+	Simulations.Reset();
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	for (const TPair<FObjectKey, TSharedPtr<FStateTreeScriptDebuggerAnalysis>>& Pair : DebuggerAnalyses)
+	{
+		const FStateTreeScriptDebuggerAnalysis& Analysis = *Pair.Value;
+		bool bReadsTree = Analysis.StateTree.Get() == &InStateTree || Analysis.InstanceStateTree.Get() == &InStateTree
+			|| Analysis.InstanceLinkedStateTrees.Contains(TWeakObjectPtr<const UStateTree>(&InStateTree));
+		if (!bReadsTree && Analysis.StateTree.IsValid())
+		{
+			// Any of the instances the analysis lists may be selected later.
+			const TWeakObjectPtr<const UStateTree> WeakCompiled(&InStateTree);
+			bReadsTree = UE::StateTree::Editor::Private::GetDebuggerInstanceDescriptors(Analysis, *Analysis.StateTree).ContainsByPredicate(
+				[&WeakCompiled](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
+				{
+					return Descriptor->StateTree == WeakCompiled || Descriptor->LinkedStateTrees.Contains(WeakCompiled);
+				});
+		}
+		if (bReadsTree)
+		{
+			Pair.Value->bTreeCompiledSince = true;
+		}
+	}
+#endif // WITH_STATETREE_TRACE_DEBUGGER
 }
 
 namespace UE::StateTree::Editor::Private
@@ -1180,6 +1329,644 @@ TArray<FStateTreeEditorBreakpoint> UStateTreeEditingSubsystem::GetBreakpoints(US
 	return EditorData != nullptr ? EditorData->Breakpoints : TArray<FStateTreeEditorBreakpoint>();
 #else
 	UE::StateTree::Editor::Private::RaiseBreakpointsUnavailable();
+	return {};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::ResumeDebuggerAnalysis(UStateTree* StateTree)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return;
+	}
+
+	// The debugger window shows the debugger of the tree's view model.
+	const TSharedPtr<FStateTreeViewModel> ViewModel = FindViewModel(StateTree);
+	if (!ViewModel.IsValid() || !ViewModel->GetDebugger()->IsAnalysisSessionPaused() || !ViewModel->GetDebugger()->HasHitBreakpoint())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The debugger of State Tree '%s' is not stopped at a breakpoint."), *StateTree->GetName()));
+		return;
+	}
+
+	// As SStateTreeDebuggerView::ResumeDebuggerAnalysis.
+	ViewModel->GetDebugger()->ResumeSessionAnalysis();
+	if (GEditor != nullptr && FPlayWorldCommandCallbacks::HasPlayWorldAndPaused())
+	{
+		FPlayWorldCommandCallbacks::ResumePlaySession_Clicked();
+	}
+#else
+	UKismetSystemLibrary::RaiseScriptError(TEXT("This build has no State Tree debugger."));
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+namespace UE::StateTree::Editor::Private
+{
+	void RaiseDebuggerUnavailable()
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("This build has no State Tree debugger, so traces cannot be analysed."));
+	}
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	/** @return the rows the debugger's frame details show under an event: its node's recorded data, one property per row, then its debug text. */
+	TArray<FString> MakeEventDetails(const FStateTreeTraceEventVariantType& Event)
+	{
+		FString InstanceDataAsString;
+		FString DebugText;
+		Visit([&InstanceDataAsString, &DebugText](const auto& TypedEvent)
+			{
+				InstanceDataAsString = TypedEvent.GetDataAsText();
+				DebugText = TypedEvent.GetDebugText();
+			}, Event);
+
+		// The same parsing as SFrameEventsView::GenerateElementsForProperties.
+		TArray<FString> Details;
+		auto AddProperty = [&Details](const FStringView Line, const int32 NestedCount)
+			{
+				constexpr int32 Indent = 4;
+				// A parenthesis inside a quoted value miscounts the nesting, so it can go below zero.
+				FString Detail = FString::ChrN(FMath::Max(NestedCount, 0) * Indent, TEXT(' '));
+				Detail.Append(Line);
+				Detail.ReplaceInline(TEXT("="), TEXT(" = "));
+				Detail.ReplaceInline(TEXT("\""), TEXT(""));
+				Details.Add(MoveTemp(Detail));
+			};
+		if (!InstanceDataAsString.IsEmpty())
+		{
+			if (InstanceDataAsString.StartsWith(TEXT("(")) && InstanceDataAsString.EndsWith(TEXT(")")))
+			{
+				const FStringView View(GetData(InstanceDataAsString) + 1, InstanceDataAsString.Len() - 2);
+				const TCHAR* ViewIt = View.GetData();
+				const TCHAR* const ViewEnd = ViewIt + View.Len();
+				const TCHAR* NextToken = ViewIt;
+				int32 NestedCount = 0;
+				for (; ViewIt != ViewEnd; ++ViewIt)
+				{
+					int32 LocalNestedCount = 0;
+					if (*ViewIt == TCHAR('('))
+					{
+						LocalNestedCount++;
+					}
+					else if (*ViewIt == TCHAR(')'))
+					{
+						LocalNestedCount--;
+					}
+					else if (*ViewIt != TCHAR(','))
+					{
+						continue;
+					}
+
+					if (ViewIt != NextToken)
+					{
+						AddProperty(FStringView(NextToken, UE_PTRDIFF_TO_INT32(ViewIt - NextToken)), NestedCount);
+					}
+					NextToken = ViewIt + 1;
+					NestedCount += LocalNestedCount;
+				}
+				if (ViewIt != NextToken)
+				{
+					AddProperty(FStringView(NextToken, UE_PTRDIFF_TO_INT32(ViewIt - NextToken)), NestedCount);
+				}
+			}
+			else
+			{
+				const TCHAR* Buffer = *InstanceDataAsString;
+				FParse::Next(&Buffer);
+				FString Line;
+				while (FParse::Line(&Buffer, Line))
+				{
+					const TCHAR* LineText = *Line;
+					if (!FParse::Command(&LineText, TEXT("BEGIN OBJECT")) && !FParse::Command(&LineText, TEXT("END OBJECT")))
+					{
+						AddProperty(LineText, 0);
+					}
+				}
+			}
+		}
+		if (!DebugText.IsEmpty())
+		{
+			Details.Add(DebugText);
+		}
+		return Details;
+	}
+
+	FStateTreeDebuggerFrame MakeDebuggerFrame(const FStateTreeScriptDebuggerAnalysis& Analysis)
+	{
+		using namespace UE::StateTreeDebugger;
+
+		FStateTreeDebuggerFrame Frame;
+		Frame.TraceID = Analysis.TraceID;
+		Frame.Time = Analysis.ScrubTime;
+		Frame.LastRecordedTime = Analysis.LastRecordedTime;
+
+		const FInstanceEventCollection& Collection = Analysis.EventCollection;
+		if (Collection.IsInvalid())
+		{
+			return Frame;
+		}
+		Frame.InstanceID = static_cast<int64>(Collection.InstanceId.ToUint64());
+
+		const FScrubState& ScrubState = Analysis.ScrubState;
+		if (ScrubState.IsPointingToValidActiveStates())
+		{
+			const int32 ActiveStatesEventIndex = Collection.ActiveStatesChanges[ScrubState.GetActiveStatesIndex()].EventIndex;
+			if (const FStateTreeTraceActiveStatesEvent* ActiveStatesEvent = Collection.Events[ActiveStatesEventIndex].TryGet<FStateTreeTraceActiveStatesEvent>())
+			{
+				for (const FStateTreeTraceActiveStates::FAssetActiveStates& AssetStates : ActiveStatesEvent->ActiveStates.PerAssetStates)
+				{
+					const UStateTree* AssetStateTree = AssetStates.WeakStateTree.Get();
+					if (AssetStateTree == nullptr)
+					{
+						continue;
+					}
+					for (const FStateTreeStateHandle StateHandle : AssetStates.ActiveStates)
+					{
+						FStateTreeDebuggerActiveState& ActiveState = Frame.ActiveStates.AddDefaulted_GetRef();
+						ActiveState.StateTree = AssetStateTree;
+						ActiveState.StateID = AssetStateTree->GetStateIdFromHandle(StateHandle);
+						if (const FCompactStateTreeState* State = AssetStateTree->GetStateFromHandle(StateHandle))
+						{
+							ActiveState.StateName = State->Name;
+						}
+					}
+				}
+			}
+		}
+
+		const int32 SpanIndex = ScrubState.GetFrameSpanIndex();
+		if (!ScrubState.IsInBounds() || !Collection.FrameSpans.IsValidIndex(SpanIndex))
+		{
+			return Frame;
+		}
+		const FFrameSpan& Span = Collection.FrameSpans[SpanIndex];
+		if (Frame.Time < Span.GetWorldTimeStart() || Frame.Time > Span.GetWorldTimeEnd())
+		{
+			return Frame;
+		}
+
+		// The same walk as the frame details of the Rewind Debugger's State Tree track (SFrameEventsView::RequestRefresh): the frame's
+		// events nest in the scopes that states and update phases open, a scope left with nothing in it is dropped, and each event is
+		// described with the tree of the execution frame it belongs to.
+		const UStateTree* EventStateTree = Analysis.InstanceStateTree.Get();
+		const int32 EndEventIndex = Collection.FrameSpans.IsValidIndex(SpanIndex + 1) ? Collection.FrameSpans[SpanIndex + 1].EventIdx : Collection.Events.Num();
+		TArray<int32, TInlineAllocator<8>> OpenScopeRows;
+		for (int32 EventIndex = Span.EventIdx; EventIndex < EndEventIndex; ++EventIndex)
+		{
+			const FStateTreeTraceEventVariantType& Event = Collection.Events[EventIndex];
+			if (const FStateTreeTraceInstanceFrameEvent* FrameEvent = Event.TryGet<FStateTreeTraceInstanceFrameEvent>())
+			{
+				EventStateTree = FrameEvent->WeakStateTree.Get();
+				continue;
+			}
+
+			bool bOpensScope = false;
+			bool bClosesScope = false;
+			if (const FStateTreeTraceStateEvent* StateEvent = Event.TryGet<FStateTreeTraceStateEvent>())
+			{
+				bOpensScope = StateEvent->EventType == EStateTreeTraceEventType::OnEntering
+					|| StateEvent->EventType == EStateTreeTraceEventType::OnExiting
+					|| StateEvent->EventType == EStateTreeTraceEventType::Push;
+				bClosesScope = StateEvent->EventType == EStateTreeTraceEventType::OnEntered
+					|| StateEvent->EventType == EStateTreeTraceEventType::OnExited
+					|| StateEvent->EventType == EStateTreeTraceEventType::Pop;
+			}
+			else if (const FStateTreeTracePhaseEvent* PhaseEvent = Event.TryGet<FStateTreeTracePhaseEvent>())
+			{
+				bOpensScope = PhaseEvent->EventType == EStateTreeTraceEventType::Push;
+				bClosesScope = PhaseEvent->EventType == EStateTreeTraceEventType::Pop;
+			}
+
+			if (bClosesScope)
+			{
+				if (!OpenScopeRows.IsEmpty())
+				{
+					const int32 ScopeRow = OpenScopeRows.Pop();
+					if (ScopeRow != INDEX_NONE && ScopeRow == Frame.Events.Num() - 1 && Frame.Events[ScopeRow].Details.IsEmpty())
+					{
+						Frame.Events.RemoveAt(ScopeRow);
+					}
+				}
+				continue;
+			}
+
+			// The frame details assert on an event without a tree; skip it, keeping the scopes balanced.
+			if (EventStateTree == nullptr)
+			{
+				if (bOpensScope)
+				{
+					OpenScopeRows.Push(INDEX_NONE);
+				}
+				continue;
+			}
+
+			FStateTreeDebuggerEvent& Row = Frame.Events.AddDefaulted_GetRef();
+			Row.Depth = OpenScopeRows.Num();
+			Visit([EventStateTree, &Row](const auto& TypedEvent)
+				{
+					Row.Text = TypedEvent.ToFullString(*EventStateTree);
+				}, Event);
+			Row.Details = MakeEventDetails(Event);
+			if (bOpensScope)
+			{
+				OpenScopeRows.Push(Frame.Events.Num() - 1);
+			}
+		}
+		return Frame;
+	}
+
+	/** Reads the selected instance's events recorded since the last read, as the Rewind Debugger's State Tree track does on update. */
+	void SyncDebuggerAnalysis(FStateTreeScriptDebuggerAnalysis& Analysis)
+	{
+		if (Analysis.EventCollection.IsInvalid())
+		{
+			return;
+		}
+
+		double Duration = 0.;
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Analysis.Session);
+			Duration = Analysis.Session->GetDurationSeconds();
+
+			// ReadTrace reads up to the game frame at that time and would pass on an unset frame when there is none yet.
+			TraceServices::FFrame Frame;
+			if (!TraceServices::ReadFrameProvider(*Analysis.Session).GetFrameFromTime(TraceFrameType_Game, Duration, Frame))
+			{
+				return;
+			}
+		}
+		const int32 EventCountBefore = Analysis.EventCollection.Events.Num();
+		UE::StateTreeDebugger::ReadTrace(*Analysis.Session, Duration, &Analysis, UE::StateTreeDebugger::FTraceFilter(Analysis.EventCollection.InstanceId), Analysis.LastTraceReadTime);
+
+		// The scrub state's indices are computed for the events read so far.
+		if (Analysis.EventCollection.Events.Num() != EventCountBefore || !Analysis.ScrubState.IsInBounds())
+		{
+			Analysis.ScrubState.SetScrubTime(Analysis.ScrubTime, /*bForceRefresh*/true);
+		}
+	}
+
+	/** @return an analysis session of the live trace in the trace store, as the State Tree debugger starts one, or null. */
+	TSharedPtr<const TraceServices::IAnalysisSession> StartLiveTraceSession(const int64 TraceID)
+	{
+		UE::Trace::FStoreClient* StoreClient = IStateTreeModule::Get().GetStoreClient();
+		if (StoreClient == nullptr || TraceID < 0 || TraceID > MAX_uint32)
+		{
+			return nullptr;
+		}
+		const uint32 StoreTraceId = static_cast<uint32>(TraceID);
+		if (StoreClient->GetSessionInfoByTraceId(StoreTraceId) == nullptr)
+		{
+			return nullptr;
+		}
+		UE::Trace::FStoreClient::FTraceData TraceData = StoreClient->ReadTrace(StoreTraceId);
+		if (!TraceData)
+		{
+			return nullptr;
+		}
+
+		const UE::Trace::FStoreClient::FStatus* StoreStatus = StoreClient->GetStatus();
+		if (StoreStatus == nullptr)
+		{
+			return nullptr;
+		}
+		FString TraceName(StoreStatus->GetStoreDir());
+		if (const UE::Trace::FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(StoreTraceId))
+		{
+			FString Name(TraceInfo->GetName());
+			if (!Name.EndsWith(TEXT(".utrace")))
+			{
+				Name += TEXT(".utrace");
+			}
+			TraceName = FPaths::Combine(TraceName, Name);
+			FPaths::NormalizeFilename(TraceName);
+		}
+
+		ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
+		const TSharedPtr<TraceServices::IAnalysisService> AnalysisService = TraceServicesModule.GetAnalysisService();
+		return AnalysisService.IsValid() ? AnalysisService->StartAnalysis(StoreTraceId, *TraceName, MoveTemp(TraceData)) : nullptr;
+	}
+
+	/** @return an analysis session of a saved trace file, as opening a recording in the Rewind Debugger starts one, or null. */
+	TSharedPtr<const TraceServices::IAnalysisSession> StartTraceFileSession(const FString& TraceFilePath)
+	{
+		ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
+		const TSharedPtr<TraceServices::IAnalysisService> AnalysisService = TraceServicesModule.GetAnalysisService();
+		return AnalysisService.IsValid() ? AnalysisService->StartAnalysis(*TraceFilePath) : nullptr;
+	}
+
+	/** @return the recorded instances that run StateTree or use it as a linked asset. */
+	TArray<TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> GetDebuggerInstanceDescriptors(const FStateTreeScriptDebuggerAnalysis& Analysis, const UStateTree& StateTree)
+	{
+		TArray<TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> Result;
+		const IStateTreeTraceProvider* Provider = Analysis.Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName);
+		if (Provider == nullptr)
+		{
+			return Result;
+		}
+
+		// The analysis thread adds instances and sets their lifetimes; copy them under the provider's lock.
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
+		TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> Descriptors;
+		Provider->GetInstances(Descriptors);
+		for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor : Descriptors)
+		{
+			if (Descriptor->StateTree.Get() == &StateTree || Descriptor->LinkedStateTrees.Contains(TWeakObjectPtr<const UStateTree>(&StateTree)))
+			{
+				Result.Add(MakeShared<const UE::StateTreeDebugger::FInstanceDescriptor>(Descriptor.Get()));
+			}
+		}
+		return Result;
+	}
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+FStateTreeScriptDebuggerAnalysis* UStateTreeEditingSubsystem::FindDebuggerAnalysis(UStateTree* StateTree)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return nullptr;
+	}
+	const TSharedPtr<FStateTreeScriptDebuggerAnalysis>* Found = DebuggerAnalyses.Find(FObjectKey(StateTree));
+	if (Found == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' has no trace analysis; start one with StartDebuggerAnalysis."), *StateTree->GetName()));
+		return nullptr;
+	}
+	if ((*Found)->bTreeCompiledSince)
+	{
+		// The recorded state and node indices are read against the trees' compiled data, which the compile may have changed.
+		DebuggerAnalyses.Remove(FObjectKey(StateTree));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("A State Tree that the trace analysis of '%s' reads was compiled since the analysis started; start a new one."),
+			*StateTree->GetName()));
+		return nullptr;
+	}
+	return Found->Get();
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+	return nullptr;
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+TArray<FStateTreeDebuggerTrace> UStateTreeEditingSubsystem::GetDebuggerTraces() const
+{
+	TArray<FStateTreeDebuggerTrace> Result;
+#if WITH_STATETREE_TRACE_DEBUGGER
+	// The State Tree debugger's own listing of the trace store's live sessions, with each trace's session metadata.
+	const FStateTreeDebugger Lister;
+	TArray<FStateTreeDebugger::FTraceDescriptor> Descriptors;
+	Lister.GetLiveTraces(Descriptors);
+	Result.Reserve(Descriptors.Num());
+	for (const FStateTreeDebugger::FTraceDescriptor& Descriptor : Descriptors)
+	{
+		FStateTreeDebuggerTrace& Trace = Result.AddDefaulted_GetRef();
+		Trace.TraceID = Descriptor.TraceId;
+		Trace.Name = Descriptor.Name;
+		Trace.Description = FStateTreeDebugger::DescribeTrace(Descriptor).ToString();
+		Trace.Platform = Descriptor.SessionInfo.Platform;
+		Trace.AppName = Descriptor.SessionInfo.AppName;
+		Trace.TargetType = LexToString(Descriptor.SessionInfo.TargetType);
+	}
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+	return Result;
+}
+
+void UStateTreeEditingSubsystem::StartDebuggerAnalysis(UStateTree* StateTree, const int64 TraceID)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return;
+	}
+
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::StateTree::Editor::Private::StartLiveTraceSession(TraceID);
+	if (!Session.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No live trace has ID %lld; list the traces with GetDebuggerTraces."), TraceID));
+		return;
+	}
+
+	const TSharedRef<FStateTreeScriptDebuggerAnalysis> Analysis = MakeShared<FStateTreeScriptDebuggerAnalysis>();
+	Analysis->Session = Session;
+	Analysis->TraceID = TraceID;
+	Analysis->StateTree.Reset(StateTree);
+	DebuggerAnalyses.Add(FObjectKey(StateTree), Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::StartDebuggerAnalysisFromFile(UStateTree* StateTree, const FString& TraceFilePath)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return;
+	}
+
+	FString FullPath = FPaths::ConvertRelativePathToFull(TraceFilePath);
+	FPaths::NormalizeFilename(FullPath);
+	if (TraceFilePath.IsEmpty() || !FPaths::FileExists(FullPath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No trace file at '%s'."), *TraceFilePath));
+		return;
+	}
+
+	const TSharedPtr<const TraceServices::IAnalysisSession> Session = UE::StateTree::Editor::Private::StartTraceFileSession(FullPath);
+	if (!Session.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Trace file '%s' could not be analysed."), *TraceFilePath));
+		return;
+	}
+
+	const TSharedRef<FStateTreeScriptDebuggerAnalysis> Analysis = MakeShared<FStateTreeScriptDebuggerAnalysis>();
+	Analysis->Session = Session;
+	Analysis->TraceFilePath = FullPath;
+	Analysis->StateTree.Reset(StateTree);
+	DebuggerAnalyses.Add(FObjectKey(StateTree), Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+void UStateTreeEditingSubsystem::StopDebuggerAnalysis(UStateTree* StateTree)
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return;
+	}
+	DebuggerAnalyses.Remove(FObjectKey(StateTree));
+}
+
+TArray<FStateTreeDebuggerInstance> UStateTreeEditingSubsystem::GetDebuggerInstances(UStateTree* StateTree)
+{
+	TArray<FStateTreeDebuggerInstance> Result;
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FStateTreeScriptDebuggerAnalysis* Analysis = FindDebuggerAnalysis(StateTree);
+	if (Analysis == nullptr)
+	{
+		return Result;
+	}
+
+	for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor : UE::StateTree::Editor::Private::GetDebuggerInstanceDescriptors(*Analysis, *StateTree))
+	{
+		FStateTreeDebuggerInstance& Instance = Result.AddDefaulted_GetRef();
+		Instance.InstanceID = static_cast<int64>(Descriptor->Id.ToUint64());
+		Instance.Name = Descriptor->Name;
+		Instance.StateTree = Descriptor->StateTree.Get();
+		Instance.StartTime = Descriptor->Lifetime.HasLowerBound() ? Descriptor->Lifetime.GetLowerBoundValue() : 0.;
+		Instance.bActive = Descriptor->IsInstanceActive();
+		Instance.EndTime = !Instance.bActive && Descriptor->Lifetime.HasUpperBound() ? Descriptor->Lifetime.GetUpperBoundValue() : 0.;
+	}
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+	return Result;
+}
+
+FStateTreeDebuggerFrame UStateTreeEditingSubsystem::SelectDebuggerInstance(UStateTree* StateTree, const int64 InstanceID)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FStateTreeScriptDebuggerAnalysis* Analysis = FindDebuggerAnalysis(StateTree);
+	if (Analysis == nullptr)
+	{
+		return {};
+	}
+
+	const FStateTreeInstanceDebugId InstanceId(static_cast<uint64>(InstanceID));
+	const TArray<TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> Descriptors = UE::StateTree::Editor::Private::GetDebuggerInstanceDescriptors(*Analysis, *StateTree);
+	const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate([InstanceId](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Candidate)
+		{
+			return Candidate->Id == InstanceId;
+		});
+	if (Descriptor == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The analysed trace has no instance with ID %lld that runs State Tree '%s'; list them with GetDebuggerInstances."),
+			InstanceID, *StateTree->GetName()));
+		return {};
+	}
+
+	// As a Rewind Debugger track, read this instance's events from the start of the trace; the time stays where it was.
+	Analysis->EventCollection = UE::StateTreeDebugger::FInstanceEventCollection(InstanceId);
+	Analysis->ScrubState = UE::StateTreeDebugger::FScrubState(&Analysis->EventCollection);
+	Analysis->LastTraceReadTime = 0.;
+	Analysis->InstanceStateTree.Reset((*Descriptor)->StateTree.Get());
+	Analysis->InstanceLinkedStateTrees = (*Descriptor)->LinkedStateTrees;
+	UE::StateTree::Editor::Private::SyncDebuggerAnalysis(*Analysis);
+	Analysis->ScrubState.SetScrubTime(Analysis->ScrubTime, /*bForceRefresh*/true);
+	return UE::StateTree::Editor::Private::MakeDebuggerFrame(*Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+	return {};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+FStateTreeDebuggerFrame UStateTreeEditingSubsystem::SetDebuggerTime(UStateTree* StateTree, const double Time)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FStateTreeScriptDebuggerAnalysis* Analysis = FindDebuggerAnalysis(StateTree);
+	if (Analysis == nullptr)
+	{
+		return {};
+	}
+	if (!FMath::IsFinite(Time) || Time < 0.)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Pass a time of 0 seconds or more; got %f."), Time));
+		return {};
+	}
+	Analysis->ScrubTime = Time;
+	UE::StateTree::Editor::Private::SyncDebuggerAnalysis(*Analysis);
+	Analysis->ScrubState.SetScrubTime(Time, /*bForceRefresh*/true);
+	return UE::StateTree::Editor::Private::MakeDebuggerFrame(*Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+	return {};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+FStateTreeDebuggerFrame UStateTreeEditingSubsystem::StepDebugger(UStateTree* StateTree, const EStateTreeDebuggerStep Step)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FStateTreeScriptDebuggerAnalysis* Analysis = FindDebuggerAnalysis(StateTree);
+	if (Analysis == nullptr)
+	{
+		return {};
+	}
+	if (Analysis->EventCollection.IsInvalid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No instance is selected in the trace analysis of State Tree '%s'; select one with SelectDebuggerInstance."), *StateTree->GetName()));
+		return {};
+	}
+	UE::StateTree::Editor::Private::SyncDebuggerAnalysis(*Analysis);
+
+	UE::StateTreeDebugger::FScrubState& ScrubState = Analysis->ScrubState;
+	bool bCanStep = false;
+	const TCHAR* Missing = TEXT("");
+	switch (Step)
+	{
+	case EStateTreeDebuggerStep::NextStateChange:
+		bCanStep = ScrubState.HasNextActiveStates();
+		Missing = TEXT("later frame where the active states change");
+		break;
+	case EStateTreeDebuggerStep::PreviousStateChange:
+		bCanStep = ScrubState.HasPreviousActiveStates();
+		Missing = TEXT("earlier frame where the active states change");
+		break;
+	case EStateTreeDebuggerStep::NextFrameWithEvents:
+		bCanStep = ScrubState.HasNextFrame();
+		Missing = TEXT("later frame with events");
+		break;
+	case EStateTreeDebuggerStep::PreviousFrameWithEvents:
+		bCanStep = ScrubState.HasPreviousFrame();
+		Missing = TEXT("earlier frame with events");
+		break;
+	}
+	if (!bCanStep)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The selected instance has no %s."), Missing));
+		return {};
+	}
+
+	switch (Step)
+	{
+	case EStateTreeDebuggerStep::NextStateChange:
+		Analysis->ScrubTime = ScrubState.GotoNextActiveStates();
+		break;
+	case EStateTreeDebuggerStep::PreviousStateChange:
+		Analysis->ScrubTime = ScrubState.GotoPreviousActiveStates();
+		break;
+	case EStateTreeDebuggerStep::NextFrameWithEvents:
+		Analysis->ScrubTime = ScrubState.GotoNextFrame();
+		break;
+	case EStateTreeDebuggerStep::PreviousFrameWithEvents:
+		Analysis->ScrubTime = ScrubState.GotoPreviousFrame();
+		break;
+	}
+	return UE::StateTree::Editor::Private::MakeDebuggerFrame(*Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
+	return {};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+}
+
+FStateTreeDebuggerFrame UStateTreeEditingSubsystem::GetDebuggerFrame(UStateTree* StateTree)
+{
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FStateTreeScriptDebuggerAnalysis* Analysis = FindDebuggerAnalysis(StateTree);
+	if (Analysis == nullptr)
+	{
+		return {};
+	}
+	UE::StateTree::Editor::Private::SyncDebuggerAnalysis(*Analysis);
+	return UE::StateTree::Editor::Private::MakeDebuggerFrame(*Analysis);
+#else
+	UE::StateTree::Editor::Private::RaiseDebuggerUnavailable();
 	return {};
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 }
@@ -1756,6 +2543,50 @@ namespace UE::StateTree::Editor::Private
 	}
 }
 
+namespace UE::StateTree::Editor::Private
+{
+	TArray<FStateTreeActiveStateInfo> MakeActiveStateInfos(const TConstArrayView<UE::StateTree::ExecutionContext::FStateCompletionInfo> StateCompletions)
+	{
+		using namespace UE::StateTree::ExecutionContext;
+
+		TArray<FStateTreeActiveStateInfo> Result;
+		Result.Reserve(StateCompletions.Num());
+		for (const FStateCompletionInfo& StateCompletion : StateCompletions)
+		{
+			const UStateTree* FrameStateTree = StateCompletion.StateTree.Get();
+			if (FrameStateTree == nullptr)
+			{
+				continue;
+			}
+
+			FStateTreeActiveStateInfo& StateInfo = Result.AddDefaulted_GetRef();
+			StateInfo.StateTree = FrameStateTree;
+			StateInfo.bGlobalTasks = !StateCompletion.StateHandle.IsValid();
+			StateInfo.CompletionStatus = CastToRunStatus(StateCompletion.CompletionStatus);
+			if (!StateInfo.bGlobalTasks)
+			{
+				StateInfo.StateID = FrameStateTree->GetStateIdFromHandle(StateCompletion.StateHandle);
+				if (const FCompactStateTreeState* State = FrameStateTree->GetStateFromHandle(StateCompletion.StateHandle))
+				{
+					StateInfo.StateName = State->Name;
+				}
+			}
+
+			StateInfo.Tasks.Reserve(StateCompletion.Tasks.Num());
+			for (const FTaskCompletionInfo& TaskCompletion : StateCompletion.Tasks)
+			{
+				FStateTreeActiveTaskInfo& TaskInfo = StateInfo.Tasks.AddDefaulted_GetRef();
+				TaskInfo.ID = FrameStateTree->GetNodeIdFromIndex(FStateTreeIndex16(TaskCompletion.TaskNodeIndex));
+				TaskInfo.Name = TaskCompletion.Name;
+				TaskInfo.Status = CastToRunStatus(TaskCompletion.Status);
+				TaskInfo.bEnabled = TaskCompletion.bTaskEnabled;
+				TaskInfo.bConsideredForCompletion = TaskCompletion.bConsideredForCompletion;
+			}
+		}
+		return Result;
+	}
+}
+
 TArray<FStateTreeActiveStateInfo> UStateTreeEditingSubsystem::GetActiveStates(UObject* StateTreeOwner) const
 {
 	using namespace UE::StateTree::ExecutionContext;
@@ -1788,34 +2619,384 @@ TArray<FStateTreeActiveStateInfo> UStateTreeEditingSubsystem::GetActiveStates(UO
 	UObject* ContextOwner = OwningActor != nullptr ? OwningActor : StateTreeOwner;
 
 	const FStateTreeReadOnlyExecutionContext Context(ContextOwner, StateTree, *Instance.InstanceData);
-	for (const FStateCompletionInfo& StateCompletion : Context.GetCompletionStatus())
-	{
-		const UStateTree* FrameStateTree = StateCompletion.StateTree;
-		FStateTreeActiveStateInfo& StateInfo = Result.AddDefaulted_GetRef();
-		StateInfo.StateTree = FrameStateTree;
-		StateInfo.bGlobalTasks = !StateCompletion.StateHandle.IsValid();
-		StateInfo.CompletionStatus = CastToRunStatus(StateCompletion.CompletionStatus);
-		if (!StateInfo.bGlobalTasks)
-		{
-			StateInfo.StateID = FrameStateTree->GetStateIdFromHandle(StateCompletion.StateHandle);
-			if (const FCompactStateTreeState* State = FrameStateTree->GetStateFromHandle(StateCompletion.StateHandle))
-			{
-				StateInfo.StateName = State->Name;
-			}
-		}
+	return UE::StateTree::Editor::Private::MakeActiveStateInfos(Context.GetCompletionStatus());
+}
 
-		StateInfo.Tasks.Reserve(StateCompletion.Tasks.Num());
-		for (const FTaskCompletionInfo& TaskCompletion : StateCompletion.Tasks)
+namespace UE::StateTree::Editor::Private
+{
+	/** Long enough for any tick of an editor simulation, which runs no task; reached only if the simulation thread is stuck. */
+	constexpr double SimulationTimeoutSeconds = 10.;
+
+	bool WaitForSimulation(const Simulation::FSimulationExecution& SimulationExecution, const UStateTree& StateTree)
+	{
+		if (!SimulationExecution.WaitUntilIdle(SimulationTimeoutSeconds))
 		{
-			FStateTreeActiveTaskInfo& TaskInfo = StateInfo.Tasks.AddDefaulted_GetRef();
-			TaskInfo.ID = FrameStateTree->GetNodeIdFromIndex(FStateTreeIndex16(TaskCompletion.TaskNodeIndex));
-			TaskInfo.Name = TaskCompletion.Name;
-			TaskInfo.Status = CastToRunStatus(TaskCompletion.Status);
-			TaskInfo.bEnabled = TaskCompletion.bTaskEnabled;
-			TaskInfo.bConsideredForCompletion = TaskCompletion.bConsideredForCompletion;
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The simulation of State Tree '%s' did not respond within %.0f seconds."),
+				*StateTree.GetName(), SimulationTimeoutSeconds));
+			return false;
+		}
+		return true;
+	}
+
+	FStateTreeSimulationState MakeSimulationState(const Simulation::FActiveStatesChangedArgs& Args)
+	{
+		FStateTreeSimulationState State;
+		State.RunStatus = Args.RunStatus;
+		State.ActiveStates = MakeActiveStateInfos(Args.CompletionStatus);
+		State.bWaitingForCondition = Args.Action == Simulation::EActionStatus::Pending && Args.PendingNode.IsSet();
+		if (State.bWaitingForCondition)
+		{
+			const Simulation::FActiveNode& PendingNode = Args.PendingNode.GetValue();
+			State.PendingConditionStateTree = PendingNode.StateTree.Get();
+			State.PendingConditionID = PendingNode.NodeID;
+			State.PendingConditionName = FName(Simulation::GetNodeName(PendingNode).ToString());
+		}
+		return State;
+	}
+
+	bool IsWaitingForCondition(const Simulation::FActiveStatesChangedArgs& Args)
+	{
+		return Args.Action == Simulation::EActionStatus::Pending && Args.PendingNode.IsSet();
+	}
+
+	/** @return whether the simulation can take a tick, an event or a finished task: it is not waiting on a condition and the tree still runs. */
+	bool CanSimulationGoOn(const Simulation::FActiveStatesChangedArgs& Args, const UStateTree& StateTree)
+	{
+		if (IsWaitingForCondition(Args))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The simulation of State Tree '%s' is waiting for condition '%s'; decide it with ResolveSimulationCondition first."),
+				*StateTree.GetName(), *Simulation::GetNodeName(Args.PendingNode.GetValue()).ToString()));
+			return false;
+		}
+		if (Args.RunStatus != EStateTreeRunStatus::Running)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The simulation of State Tree '%s' has finished with %s; stop it and start a new one."),
+				*StateTree.GetName(), *StaticEnum<EStateTreeRunStatus>()->GetNameStringByValue(static_cast<int64>(Args.RunStatus))));
+			return false;
+		}
+		return true;
+	}
+}
+
+void UStateTreeEditingSubsystem::HandlePreValidate(TNotNull<UStateTree*> StateTree)
+{
+	// Validation precedes every compile, which rebuilds the compiled data a simulation runs against. A simulation waiting at a
+	// condition is in the middle of a tick that holds references into that data, so it must end before the rebuild. Any tree may be
+	// a linked asset of a simulated one, and the Simulation tab ends its simulation on any compile too.
+	if (IsInGameThread())
+	{
+		Simulations.Reset();
+	}
+}
+
+void UStateTreeEditingSubsystem::HandleBeginPIE(const bool bIsSimulating)
+{
+	// As on the Simulation tab.
+	Simulations.Reset();
+}
+
+bool UStateTreeEditingSubsystem::IsSimulationOutdated(const UStateTree& StateTree) const
+{
+	// NeedsRecompile also compares the editor data's hash, catching edits that did not mark the tree modified.
+	return StateTree.IsEditorDataDirty() || NeedsRecompile(&StateTree) || (GEditor != nullptr && GEditor->IsPlaySessionInProgress());
+}
+
+bool UStateTreeEditingSubsystem::TickSimulations(const float DeltaTime)
+{
+	// The dirty flag is cheap enough to check every frame; the hash is compared on each script call.
+	for (auto It = Simulations.CreateIterator(); It; ++It)
+	{
+		const UStateTree* StateTree = It.Value()->StateTree.Get();
+		if (StateTree == nullptr || StateTree->IsEditorDataDirty())
+		{
+			It.RemoveCurrent();
 		}
 	}
-	return Result;
+	return true;
+}
+
+UE::StateTree::Editor::Simulation::FSimulationExecution* UStateTreeEditingSubsystem::FindValidSimulation(UStateTree* StateTree)
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return nullptr;
+	}
+
+	const FObjectKey Key(StateTree);
+	const TSharedPtr<FStateTreeScriptSimulation>* Found = Simulations.Find(Key);
+	if (Found == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' is not being simulated; start a simulation with StartSimulation."), *StateTree->GetName()));
+		return nullptr;
+	}
+
+	// As on the Simulation tab, a change to the tree invalidates the simulation.
+	if (!(*Found)->Execution->IsValid() || IsSimulationOutdated(*StateTree))
+	{
+		Simulations.Remove(Key);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The simulation of State Tree '%s' ended because the tree changed or a play session started; compile the tree and start a new simulation."),
+			*StateTree->GetName()));
+		return nullptr;
+	}
+	return (*Found)->Execution.Get();
+}
+
+FStateTreeSimulationState UStateTreeEditingSubsystem::StartSimulation(UStateTree* StateTree)
+{
+	using namespace UE::StateTree::Editor;
+
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return {};
+	}
+#if WITH_STATETREE_DEBUG
+	if (const TSharedPtr<FStateTreeScriptSimulation>* Existing = Simulations.Find(FObjectKey(StateTree)))
+	{
+		if ((*Existing)->Execution->IsValid() && !IsSimulationOutdated(*StateTree))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' is already being simulated; stop it with StopSimulation first."), *StateTree->GetName()));
+			return {};
+		}
+		Simulations.Remove(FObjectKey(StateTree));
+	}
+	if (GEditor != nullptr && GEditor->IsPlaySessionInProgress())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("A State Tree cannot be simulated while a play session runs."));
+		return {};
+	}
+	// NeedsRecompile also compares the editor data's hash, catching edits that did not mark the tree modified.
+	if (StateTree->IsEditorDataDirty() || !StateTree->IsReadyToRun() || NeedsRecompile(StateTree))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' must be compiled with no changes since before it can be simulated; compile it first."), *StateTree->GetName()));
+		return {};
+	}
+
+	if (!PreValidateHandle.IsValid())
+	{
+		PreValidateHandle = FStateTreeEditorModule::GetModule().OnPreValidateStateTree().AddUObject(this, &UStateTreeEditingSubsystem::HandlePreValidate);
+	}
+	if (!BeginPIEHandle.IsValid())
+	{
+		BeginPIEHandle = UE::Editor::PIE::OnBegin.AddUObject(this, &UStateTreeEditingSubsystem::HandleBeginPIE);
+	}
+	if (!SimulationTickerHandle.IsValid())
+	{
+		SimulationTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UStateTreeEditingSubsystem::TickSimulations));
+	}
+
+	const TSharedRef<FStateTreeScriptSimulation> ScriptSimulation = MakeShared<FStateTreeScriptSimulation>();
+	ScriptSimulation->StateTree.Reset(StateTree);
+	ScriptSimulation->Execution = MakeShared<Simulation::FSimulationExecution>(StateTree);
+	Simulation::FSimulationExecution& SimulationExecution = *ScriptSimulation->Execution;
+	if (!SimulationExecution.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("State Tree '%s' could not be simulated."), *StateTree->GetName()));
+		return {};
+	}
+	SimulationExecution.Start();
+	Simulations.Add(FObjectKey(StateTree), ScriptSimulation);
+	if (!Private::WaitForSimulation(SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	return Private::MakeSimulationState(SimulationExecution.GetCurrentState());
+#else
+	UKismetSystemLibrary::RaiseScriptError(TEXT("This build cannot simulate State Trees."));
+	return {};
+#endif // WITH_STATETREE_DEBUG
+}
+
+FStateTreeSimulationState UStateTreeEditingSubsystem::TickSimulation(UStateTree* StateTree, const float DeltaTime)
+{
+	using namespace UE::StateTree::Editor;
+
+	Simulation::FSimulationExecution* SimulationExecution = FindValidSimulation(StateTree);
+	if (SimulationExecution == nullptr || !Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	if (!FMath::IsFinite(DeltaTime) || DeltaTime < 0.f)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Pass a delta time of 0 seconds or more; got %f."), DeltaTime));
+		return {};
+	}
+	if (!Private::CanSimulationGoOn(SimulationExecution->GetCurrentState(), *StateTree))
+	{
+		return {};
+	}
+
+	SimulationExecution->Tick(DeltaTime);
+	if (!Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	return Private::MakeSimulationState(SimulationExecution->GetCurrentState());
+}
+
+FStateTreeSimulationState UStateTreeEditingSubsystem::ResolveSimulationCondition(UStateTree* StateTree, const bool bPasses)
+{
+	using namespace UE::StateTree::Editor;
+
+	Simulation::FSimulationExecution* SimulationExecution = FindValidSimulation(StateTree);
+	if (SimulationExecution == nullptr || !Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	const Simulation::FActiveStatesChangedArgs Args = SimulationExecution->GetCurrentState();
+	if (!Private::IsWaitingForCondition(Args))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The simulation of State Tree '%s' is not waiting for a condition; a tick stops at each condition it tests."),
+			*StateTree->GetName()));
+		return {};
+	}
+
+	SimulationExecution->ResumeCondition(Args.PendingNode.GetValue(), bPasses);
+	if (!Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	return Private::MakeSimulationState(SimulationExecution->GetCurrentState());
+}
+
+void UStateTreeEditingSubsystem::FinishSimulationTask(UStateTree* StateTree, const FGuid TaskID, const bool bSucceeded)
+{
+	using namespace UE::StateTree::Editor;
+	using namespace UE::StateTree::ExecutionContext;
+
+	Simulation::FSimulationExecution* SimulationExecution = FindValidSimulation(StateTree);
+	if (SimulationExecution == nullptr || !Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return;
+	}
+	const Simulation::FActiveStatesChangedArgs Args = SimulationExecution->GetCurrentState();
+	if (!Private::CanSimulationGoOn(Args, *StateTree))
+	{
+		return;
+	}
+
+	// As on the Simulation tab, only the enabled tasks of the active states that count toward their state's completion can be finished.
+	for (const FStateCompletionInfo& StateCompletion : Args.CompletionStatus)
+	{
+		const UStateTree* FrameStateTree = StateCompletion.StateTree.Get();
+		if (FrameStateTree == nullptr)
+		{
+			continue;
+		}
+		for (const FTaskCompletionInfo& TaskCompletion : StateCompletion.Tasks)
+		{
+			const FStateTreeIndex16 TaskIndex(TaskCompletion.TaskNodeIndex);
+			if (!TaskCompletion.bTaskEnabled || FrameStateTree->GetNodeIdFromIndex(TaskIndex) != TaskID)
+			{
+				continue;
+			}
+			if (!TaskCompletion.bConsideredForCompletion)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Task '%s' of the simulation of State Tree '%s' does not count toward its state's completion, so it cannot be finished."),
+					*TaskCompletion.Name.ToString(), *StateTree->GetName()));
+				return;
+			}
+			if (TaskCompletion.Status != UE::StateTree::ETaskCompletionStatus::Running)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Task '%s' of the simulation of State Tree '%s' has already finished."),
+					*TaskCompletion.Name.ToString(), *StateTree->GetName()));
+				return;
+			}
+
+			SimulationExecution->FinishTask(FrameStateTree, TaskIndex, bSucceeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed);
+			Private::WaitForSimulation(*SimulationExecution, *StateTree);
+			return;
+		}
+	}
+
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not an enabled task of an active state in the simulation of State Tree '%s'."),
+		*TaskID.ToString(EGuidFormats::DigitsWithHyphens), *StateTree->GetName()));
+}
+
+void UStateTreeEditingSubsystem::SendSimulationEvent(UStateTree* StateTree, const FGameplayTag Tag, const FInstancedStruct& Payload, const FName Origin)
+{
+	using namespace UE::StateTree::Editor;
+
+	Simulation::FSimulationExecution* SimulationExecution = FindValidSimulation(StateTree);
+	if (SimulationExecution == nullptr || !Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return;
+	}
+	// As the event queue, which takes an event with a tag, a payload or both.
+	if (!Tag.IsValid() && !Payload.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass the event's tag or payload; got neither."));
+		return;
+	}
+	if (!Private::CanSimulationGoOn(SimulationExecution->GetCurrentState(), *StateTree))
+	{
+		return;
+	}
+
+	SimulationExecution->SendEvent(Tag, FConstStructView(Payload.GetScriptStruct(), Payload.GetMemory()), Origin);
+	Private::WaitForSimulation(*SimulationExecution, *StateTree);
+}
+
+void UStateTreeEditingSubsystem::StopSimulation(UStateTree* StateTree)
+{
+	using namespace UE::StateTree::Editor;
+
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return;
+	}
+	const FObjectKey Key(StateTree);
+	const TSharedPtr<FStateTreeScriptSimulation>* Found = Simulations.Find(Key);
+	if (Found == nullptr)
+	{
+		return;
+	}
+
+	// As the tab's Stop, the tree exits its active states. A simulation waiting at a condition only takes a ResumeCondition, so it
+	// ends as Terminate does: destroying it ends its thread.
+	Simulation::FSimulationExecution& SimulationExecution = *(*Found)->Execution;
+	if (SimulationExecution.IsValid()
+		&& SimulationExecution.WaitUntilIdle(Private::SimulationTimeoutSeconds)
+		&& SimulationExecution.GetLastReportedState().Action == Simulation::EActionStatus::Completed)
+	{
+		SimulationExecution.Stop();
+		SimulationExecution.WaitUntilIdle(Private::SimulationTimeoutSeconds);
+	}
+	Simulations.Remove(Key);
+}
+
+bool UStateTreeEditingSubsystem::IsSimulating(UStateTree* StateTree)
+{
+	if (StateTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Pass a State Tree; got None."));
+		return false;
+	}
+	const TSharedPtr<FStateTreeScriptSimulation>* Found = Simulations.Find(FObjectKey(StateTree));
+	if (Found == nullptr)
+	{
+		return false;
+	}
+	if (!(*Found)->Execution->IsValid() || IsSimulationOutdated(*StateTree))
+	{
+		Simulations.Remove(FObjectKey(StateTree));
+		return false;
+	}
+	return true;
+}
+
+FStateTreeSimulationState UStateTreeEditingSubsystem::GetSimulationState(UStateTree* StateTree)
+{
+	using namespace UE::StateTree::Editor;
+
+	Simulation::FSimulationExecution* SimulationExecution = FindValidSimulation(StateTree);
+	if (SimulationExecution == nullptr || !Private::WaitForSimulation(*SimulationExecution, *StateTree))
+	{
+		return {};
+	}
+	return Private::MakeSimulationState(SimulationExecution->GetCurrentState());
 }
 
 FStateTreeReference UStateTreeEditingSubsystem::SyncStateTreeReferenceParameters(const FStateTreeReference& Reference) const

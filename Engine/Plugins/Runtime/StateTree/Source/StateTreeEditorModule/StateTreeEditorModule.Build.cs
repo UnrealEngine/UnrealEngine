@@ -52,6 +52,7 @@ namespace UnrealBuildTool.Rules
 				"SourceCodeAccess",
 				"ToolMenus",
 				"ToolWidgets",
+				"TraceAnalysis",
 				"TraceLog",
 				"TraceServices",
 				"ApplicationCore",

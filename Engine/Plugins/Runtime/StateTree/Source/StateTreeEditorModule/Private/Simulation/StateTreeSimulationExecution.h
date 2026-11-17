@@ -150,6 +150,25 @@ public:
 		return *OnActiveStatesChangedDelegate;
 	}
 
+	/**
+	 * Blocks until the simulation thread has processed every command sent so far and waits for the next one, is paused at a condition,
+	 * or has exited. For callers on the game thread that need each command's result before going on: OnActiveStatesChanged is
+	 * broadcast on the game thread, so it cannot fire while such a caller waits. While the thread is paused at a condition, only
+	 * ResumeCondition lets it go on: after any other command it stays paused with that command queued, and this times out.
+	 * @return false if that did not happen within TimeoutSeconds.
+	 */
+	bool WaitUntilIdle(double TimeoutSeconds) const;
+
+	/** @return the state the simulation thread reported last, the one OnActiveStatesChanged is broadcast with. */
+	FActiveStatesChangedArgs GetLastReportedState() const;
+
+	/**
+	 * @return the last reported state with the tasks' status read from the instance data now, so it includes tasks finished since.
+	 * Call it only after WaitUntilIdle. While the thread waits at a condition the reported state is returned as is: that thread
+	 * holds the instance data, and no task can be finished until the condition is resolved.
+	 */
+	FActiveStatesChangedArgs GetCurrentState() const;
+
 private:
 	/**
 	 * Internal simulation lifecycle states.
@@ -282,6 +301,12 @@ private:
 
 	/** Current command to be processed by the simulation thread. */
 	TArray<FCommand, TInlineAllocator<2>> Commands_AnyThread;
+
+	/** Set while the simulation thread waits on CommandEvent, in the main loop or at a condition. */
+	std::atomic<bool> bWaitingForCommand_AnyThread { false };
+
+	/** Copy of the arguments of the last OnActiveStatesChanged broadcast the simulation thread queued. */
+	FActiveStatesChangedArgs LastReportedState_AnyThread;
 
 	/**
 	 * Shared so the AsyncTask lambda dispatched from the simulation thread.
