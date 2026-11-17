@@ -635,6 +635,10 @@ extern "C"
 	{
 		return server->WriteOutputFile(filename, deleteInternalMapping);
 	}
+	bool SessionServer_DiscardOutputFile(uba::SessionServer* server, const uba::tchar* filename)
+	{
+		return server->DiscardOutputFile(filename);
+	}
 	uba::ProcessHandle* SessionServer_RunProcess(uba::SessionServer* server, uba::ProcessStartInfo& info, bool async, bool enableDetour)
 	{
 		return new uba::ProcessHandle(server->RunProcess(info, async, enableDetour));

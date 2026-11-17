@@ -353,7 +353,7 @@ namespace uba
 			CasEntry* nextAccessed = nullptr;
 			u64 size = 0; // Stored size of cas entry. Can be both compressed or uncompressed
 			Atomic<u32> cacheRefCount = 0; // Cache entry references (cache server). Force deletion may remove the file, but refs remain until their entries are removed
-			Atomic<u16> refCount = 0; // Transient refs while file is being read or queued to be written over network. File is never deleted while nonzero
+			Atomic<u32> refCount = 0; // Transient refs while file is being read or queued to be written over network. File is never deleted while nonzero
 			bool verified = false; // This flag needs to be set for below flags to be reliable. if this is false below flags are assumptions
 			bool exists = false; // File exists on disk
 			bool dropped = false; // This file is not seen anymore. will be deleted when refCount reaches zero or during shutdown

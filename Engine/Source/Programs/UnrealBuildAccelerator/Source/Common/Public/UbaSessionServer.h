@@ -151,6 +151,9 @@ namespace uba
 		virtual bool GetOutputFileSizeInternal(u64& outSize, const StringKey& fileNameKey, StringView filePath) override;
 		virtual bool GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping) override;
 		virtual bool WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping) override;
+		virtual bool DiscardOutputFileInternal(const StringKey& fileNameKey, StringView filePath) override;
+		bool TakeReceivedFileRef(CasKey& outCasKey, const StringKey& fileNameKey, bool deleteInternalMapping);
+		void ReturnReceivedFileRef(const CasKey& casKey, StringView filePath, bool deleteInternalMapping);
 		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size) override final;
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override final;
 		virtual void PrintSessionStats(Logger& logger) override final;

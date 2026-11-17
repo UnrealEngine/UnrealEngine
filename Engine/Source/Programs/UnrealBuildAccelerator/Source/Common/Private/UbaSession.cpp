@@ -670,30 +670,39 @@ namespace uba
 
 	bool Session::GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
-		SharedMemoryHandle mapping;
-		u64 size;
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+		if (findIt == m_fileMappingTableLookup.end())
+			return false;
+		FileMappingEntry& entry = findIt->second;
+		lookupLock.Leave();
+
+		// Entry lock is held while reading so discard and gc can't close the mapping under us
+		SCOPED_FUTEX(entry.lock, entryLock);
+		if (!entry.handled || !entry.memoryHandle.IsValid()) // Discarded
+			return false;
+		SharedMemoryHandle mapping = entry.memoryHandle;
+		u64 size = entry.contentSize;
+		bool closeMapping = false;
+		if (deleteInternalMapping)
 		{
-			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
-			auto findIt = m_fileMappingTableLookup.find(fileNameKey);
-			if (findIt == m_fileMappingTableLookup.end())
-				return false;
-			FileMappingEntry& entry = findIt->second;
-			if (deleteInternalMapping && !entry.isInvisible)
+			if (!entry.isInvisible)
 				return m_logger.Error(TC("Trying to delete mapping that is not invisible (%s)"), filePath.data);
-			mapping = entry.memoryHandle;
-			size = entry.contentSize;
-			if (deleteInternalMapping)
-			{
-				UBA_ASSERT(entry.refCount == 0);
-				if (!entry.isInvisible)
-					return m_logger.Error(TC("Trying to delete mapping that is not invisible (%s)"), filePath.data);
-				m_fileMappingTableLookup.erase(findIt);
-			}
+			if (entry.refCount)
+				return m_logger.Error(TC("Trying to delete mapping that is in use (%s)"), filePath.data);
+			// Reset instead of erase (same as gc), other threads can hold a pointer to the entry
+			closeMapping = entry.canBeFreed; // Mappings that can't be freed are owned by someone else (virtual files)
+			entry.memoryHandle = {};
+			entry.handled = false;
+			entry.canBeFreed = false;
+			entryLock.Leave();
 		}
 		auto mappingGuard = MakeGuard([&]()
 			{
-				if (deleteInternalMapping)
-					m_sharedMemory.CloseHandle(m_logger, mapping, TC(""));
+				if (!closeMapping)
+					return;
+				--m_independentMappingActive;
+				m_sharedMemory.CloseHandle(m_logger, mapping, TC("GetFileMemory"));
 			});
 
 		bool res = false;
@@ -2200,6 +2209,14 @@ namespace uba
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
 		return WriteOutputFileInternal(key, fixedFilePath, deleteInternalMapping);
+	}
+
+	bool Session::DiscardOutputFile(const tchar* filePath)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedFilePath;
+		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
+		return DiscardOutputFileInternal(key, fixedFilePath);
 	}
 
 	const tchar* Session::GetId() { return m_id.data; }
@@ -4519,6 +4536,8 @@ namespace uba
 		FileMappingEntry& entry = findIt->second;
 		lookupLock.Leave();
 		SCOPED_FUTEX(entry.lock, entryCs);
+		if (!entry.handled) // Discarded
+			return false;
 		outSize = entry.contentSize;
 		return true;
 	}
@@ -4536,6 +4555,34 @@ namespace uba
 			return false;
 		if (!destinationFile.Close())
 			return false;
+		return true;
+	}
+
+	bool Session::DiscardOutputFileInternal(const StringKey& fileNameKey, StringView filePath)
+	{
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+		if (findIt == m_fileMappingTableLookup.end())
+			return false;
+		FileMappingEntry& entry = findIt->second;
+		lookupLock.Leave();
+
+		// Reset instead of erase (same as GC), other threads can hold a pointer to the entry
+		SCOPED_FUTEX(entry.lock, entryLock);
+		if (!entry.handled || !entry.canBeFreed || !entry.memoryHandle.IsValid()) // canBeFreed is only set on mappings kept from process outputs
+			return false;
+		if (!entry.isInvisible)
+			return m_logger.Error(TC("Trying to discard mapping that is not invisible (%s)"), filePath.data);
+		if (entry.refCount)
+			return m_logger.Error(TC("Trying to discard mapping that is in use (%s)"), filePath.data);
+		SharedMemoryHandle mapping = entry.memoryHandle;
+		entry.memoryHandle = {};
+		entry.handled = false;
+		entry.canBeFreed = false;
+		entryLock.Leave();
+
+		--m_independentMappingActive;
+		m_sharedMemory.CloseHandle(m_logger, mapping, TC("DiscardOutputFile"));
 		return true;
 	}
 

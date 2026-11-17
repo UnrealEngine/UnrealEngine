@@ -2075,11 +2075,14 @@ namespace uba
 		CasEntry& casEntry = it->second;
 		lookupLock.Leave();
 		CasEntryWriteLock casEntryLock(casEntry);
-		UBA_ASSERTF(casEntry.refCount < 0xfffffffe, TC("CasEntry %s ref count wraparound?"), CasKeyString(casKey).data);
 		bool isOk = casEntry.verified && casEntry.exists;
 		if (!isOk)
 			return false;
-		++casEntry.refCount;
+		if (!++casEntry.refCount)
+		{
+			--casEntry.refCount;
+			return m_logger.Error(TC("CasEntry %s refcount wrap-around in AddRef. This is bad, report to uba devs"), CasKeyString(casKey).str);
+		}
 		return true;
 	}
 
@@ -2438,7 +2441,12 @@ namespace uba
 
 	void StorageImpl::ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero)
 	{
-		UBA_ASSERTF(casEntry.refCount > 0, TC("Reducing ref count on cas entry that already has ref count zero (%s)"), CasKeyString(casEntry.key).str);
+		if (!casEntry.refCount)
+		{
+			// Never underflow. That turns into a cas that can never be freed and is freed while still referenced elsewhere
+			m_logger.Error(TC("Reducing ref count on cas entry %s that already has ref count zero. This is bad, report to uba devs"), CasKeyString(casEntry.key).str);
+			return;
+		}
 		if (--casEntry.refCount)
 			return;
 		if (!casEntry.dropped || !dropIfZero)
@@ -2827,8 +2835,10 @@ namespace uba
 			return false;
 		if (reduceRefCount)
 		{
-			UBA_ASSERTF(casEntry.refCount > 0, TC("Reducing refcount of cas %s which already has 0 refcount (%s)"), casFile.data, hint);
-			--casEntry.refCount;
+			if (casEntry.refCount)
+				--casEntry.refCount;
+			else // Never underflow. That turns into a cas that can never be freed and is freed while still referenced elsewhere
+				m_logger.Error(TC("Reducing refcount of cas %s which already has 0 refcount (%s). This is bad, report to uba devs"), casFile.data, hint);
 		}
 
 		// It could be that this cas is being read or sent somewhere and in that case we can't force delete it
@@ -2942,17 +2952,22 @@ namespace uba
 			{
 				if (!testCompressed)
 				{
-					SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
-					auto it = m_casLookup.find(casKey);
-					bool found = it == m_casLookup.end();
-					lookupLock.Leave();
+					// Diagnostic only. Keep lookup lock so entry can't be erased under us
 					const tchar* extraInfo = TC("NeverExisted");
-					if (found)
+					SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+					auto it = m_casLookup.find(actualKey);
+					if (it != m_casLookup.end())
 					{
 						CasEntry& casEntry = it->second;
-						CasEntryWriteLock casEntryLock(casEntry);
-						extraInfo = casEntry.dropped ? TC("Dropped") : TC("InLookup");
+						CasEntryReadLock casEntryLock(casEntry);
+						if (casEntry.dropped)
+							extraInfo = TC("Dropped");
+						else if (casEntry.verified && !casEntry.exists)
+							extraInfo = TC("Deleted");
+						else
+							extraInfo = TC("InLookup");
 					}
+					lookupLock.Leave();
 
 					return m_logger.Warning(TC("[CopyOrLink] Trying to copy cas %s to %s but can't find neither compressed or uncompressed version (%s)"), CasKeyString(actualKey).str, destination, extraInfo);
 				}

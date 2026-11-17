@@ -1908,19 +1908,23 @@ namespace uba
 		}
 		else
 		{
+			// Always release the ref inside StorageServer, also on failure (otherwise it is held until the client disconnects)
+			auto skipWriteGuard = MakeGuard([&]() { m_storage.SkipWrite(casKey, clientId); });
+
 			if (!rules.IsInvisible(destination) && !IsInInvisibleFolder(destination))
 				if (!m_storage.FakeCopy(casKey, destination.data, 0, 0, file.attributes))
 					return m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
 
 			// We need to transfer ref count to this list
-			// and release the one inside StorageServer
-			if (!m_storage.AddRef(casKey))
-				return m_logger.Error(TC("Failed to add ref count to memory caskey %s (%s)"), CasKeyString(casKey).str, destination.data);
-
-			m_storage.SkipWrite(casKey, clientId);
-
+			// and release the one inside StorageServer.
+			// Several processes can write the same path. First writer keeps the entry, later writers must not add a ref nobody releases
 			SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
-			m_receivedFiles.try_emplace(file.destinationKey, casKey);
+			auto insres = m_receivedFiles.try_emplace(file.destinationKey, casKey);
+			if (insres.second && !m_storage.AddRef(casKey))
+			{
+				m_receivedFiles.erase(insres.first);
+				return m_logger.Error(TC("Failed to add ref count to memory caskey %s (%s)"), CasKeyString(casKey).str, destination.data);
+			}
 		}
 
 		if (!rules.IsInvisible(destination) && !IsInInvisibleFolder(destination))
@@ -2006,6 +2010,7 @@ namespace uba
 		{
 			// Race lost: OnRaceLost tore the process down while its agent kept streaming files. Discard the file (winner owns the outputs) and ack, rather than returning false and disconnecting the helper.
 			success = false;
+			m_storage.SkipWrite(res.casKey, clientId); // Release the store ref, nobody will write this file
 			SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lostLock);
 			if (m_raceLostProcessIds.find(file.processId) != m_raceLostProcessIds.end())
 				return true;
@@ -2016,6 +2021,7 @@ namespace uba
 		if (!m_storage.AddRef(res.casKey))
 		{
 			m_logger.Info(TC("Failed to add ref count to caskey %s (%s)"), CasKeyString(casKey).str, file.destination.c_str());
+			m_storage.SkipWrite(res.casKey, clientId); // Release the store ref, file is not added to the process
 			success = false;
 			return true;
 		}
@@ -2880,6 +2886,7 @@ namespace uba
 		SCOPED_FUTEX(remoteProcess.m_receivedFilesLock, filesLock);
 		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
 		filesLock.Leave();
+		auto releaseGuard = MakeGuard([&]() { ReleaseReceivedFiles(receivedFiles); }); // Files are moved out of the process so nobody else will release their refs
 		if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
 			return false;
 
@@ -3342,26 +3349,37 @@ namespace uba
 	{
 		if (Session::GetOutputFileDataInternal(outData, fileNameKey, filePath, deleteInternalMapping))
 			return true;
-		SCOPED_READ_LOCK(m_receivedFilesLock, lock);
+		CasKey casKey;
+		if (!TakeReceivedFileRef(casKey, fileNameKey, deleteInternalMapping))
+			return false;
+		bool res = m_storage.GetFileData(outData, casKey, filePath.data);
+		ReturnReceivedFileRef(casKey, filePath, deleteInternalMapping);
+		return res;
+	}
+
+	bool SessionServer::TakeReceivedFileRef(CasKey& outCasKey, const StringKey& fileNameKey, bool deleteInternalMapping)
+	{
+		// Several processes can write the same path (e.g. driver shader caches), and their exit callbacks race on the same entry.
+		// Take ownership of a ref under the lock so the cas we use is the cas we release, and it can't be freed while we use it.
+		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
 		auto findIt = m_receivedFiles.find(fileNameKey);
 		if (findIt == m_receivedFiles.end())
 			return false;
-		CasKey casKey = findIt->second;
-		lock.Leave();
-		if (!m_storage.GetFileData(outData, casKey, filePath.data))
-			return false;
-		if (!deleteInternalMapping)
+		outCasKey = findIt->second;
+		if (deleteInternalMapping)
+		{
+			m_receivedFiles.erase(findIt); // We now own the ref the map entry held
 			return true;
+		}
+		return m_storage.AddRef(outCasKey); // Pin while in use, map entry keeps its own ref
+	}
 
-		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
-		auto eraseIt = m_receivedFiles.find(fileNameKey); // Recheck, can't reuse iterator
-		if (eraseIt == m_receivedFiles.end())
-			return true; // somebody else already erased it
-		m_receivedFiles.erase(eraseIt);
-		lock2.Leave();
-
-		m_storage.DropCasFile(casKey, true, filePath.data, true);
-		return true;
+	void SessionServer::ReturnReceivedFileRef(const CasKey& casKey, StringView filePath, bool deleteInternalMapping)
+	{
+		if (deleteInternalMapping)
+			m_storage.DropCasFile(casKey, true, filePath.data, true);
+		else
+			m_storage.ReleaseRef(casKey, true);
 	}
 
 	bool SessionServer::WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
@@ -3369,27 +3387,24 @@ namespace uba
 		if (Session::WriteOutputFileInternal(fileNameKey, filePath, deleteInternalMapping))
 			return true;
 
-		SCOPED_READ_LOCK(m_receivedFilesLock, lock);
-		auto findIt = m_receivedFiles.find(fileNameKey);
-		if (findIt == m_receivedFiles.end())
+		CasKey casKey;
+		if (!TakeReceivedFileRef(casKey, fileNameKey, deleteInternalMapping))
 			return false;
-		CasKey casKey = findIt->second;
-		lock.Leave();
-
 		bool res = m_storage.CopyOrLink(casKey, filePath.data, DefaultAttributes());
-
-		if (!deleteInternalMapping)
-			return res;
-
-		SCOPED_WRITE_LOCK(m_receivedFilesLock, lock2);
-		auto eraseIt = m_receivedFiles.find(fileNameKey); // Recheck, can't reuse iterator
-		if (eraseIt == m_receivedFiles.end())
-			return res; // somebody else already erased it
-		m_receivedFiles.erase(eraseIt);
-		lock2.Leave();
-
-		m_storage.DropCasFile(casKey, true, filePath.data, true);
+		ReturnReceivedFileRef(casKey, filePath, deleteInternalMapping);
 		return res;
+	}
+
+	bool SessionServer::DiscardOutputFileInternal(const StringKey& fileNameKey, StringView filePath)
+	{
+		// Local and remote processes can both have written the path, discard both
+		bool discarded = Session::DiscardOutputFileInternal(fileNameKey, filePath);
+
+		CasKey casKey;
+		if (!TakeReceivedFileRef(casKey, fileNameKey, true))
+			return discarded;
+		ReturnReceivedFileRef(casKey, filePath, true);
+		return true;
 	}
 
 	void SessionServer::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)

@@ -90,6 +90,7 @@ namespace uba
 		bool GetOutputFileSize(u64& outSize, const tchar* filePath); // Available if ShouldWriteToDisk is false
 		bool GetOutputFileData(void* outData, const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
 		bool WriteOutputFile(const tchar* filePath, bool deleteInternalMapping); // Available if ShouldWriteToDisk is false
+		bool DiscardOutputFile(const tchar* filePath); // Available if ShouldWriteToDisk is false. Releases the internal mapping without writing the file anywhere
 
 		const tchar* GetId(); // Id for session. Will be "yymmdd_hhmmss" unless SessionCreateInfo.useUniqueId is set to false
 		u32 GetActiveProcessCount(); // Current active processes running inside session
@@ -176,6 +177,7 @@ namespace uba
 		virtual bool GetOutputFileSizeInternal(u64& outSize, const StringKey& fileNameKey, StringView filePath);
 		virtual bool GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		virtual bool WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
+		virtual bool DiscardOutputFileInternal(const StringKey& fileNameKey, StringView filePath);
 
 		virtual bool ProcessThreadStart(ProcessImpl& process);
 		virtual bool ProcessNativeCreated(ProcessImpl& process);
