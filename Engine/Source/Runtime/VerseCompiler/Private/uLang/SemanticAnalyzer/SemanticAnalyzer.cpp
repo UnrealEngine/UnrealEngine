@@ -71,7 +71,7 @@ bool AreVerseUnionsGloballyEnabled()
 bool AreRootModuleScopesEnabled()
 {
     // Defined by Solaris; root module scopes stay enabled in processes that don't load it.
-    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UseRootModuleScopes"));
+    static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.UseRootModuleScopes"));
     return CVar == nullptr || CVar->GetBool();
 }
 
