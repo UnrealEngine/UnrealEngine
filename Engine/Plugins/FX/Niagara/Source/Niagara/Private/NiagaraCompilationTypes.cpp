@@ -186,6 +186,7 @@ public:
 	{
 		TaskStartTime = FPlatformTime::Seconds();
 		bForced = Options.bForced;
+		TargetPlatform = Options.TargetPlatform;
 
 		INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 
@@ -306,9 +307,23 @@ public:
 			return ::IsValid(Script) ? Script : nullptr;
 		};
 
-		for (FNiagaraSystemAsyncCompileResults::FCompileResultMap::TConstIterator ResultIt(CompileResults.CompileResultMap);
-			ResultIt;
-			++ResultIt)
+		// Compared before the rapid iteration parameters below move the id.
+		// A script edited after the request keeps its requested id, so it stays out of sync and recompiles, instead of taking the live id and reading as up to date without the edit.
+		TSet<const UNiagaraScript*> ScriptsEditedDuringCompile;
+		for (FNiagaraSystemAsyncCompileResults::FCompileResultMap::TConstIterator ResultIt(CompileResults.CompileResultMap); ResultIt; ++ResultIt)
+		{
+			if (const UNiagaraScript* TargetScript = GetValidTargetScript(ResultIt->Key))
+			{
+				FNiagaraVMExecutableDataId CurrentCompileId;
+				TargetScript->ComputeVMCompilationId(CurrentCompileId, FGuid(), TargetPlatform);
+				if (CurrentCompileId != ResultIt->Value.SourceCompileId)
+				{
+					ScriptsEditedDuringCompile.Add(TargetScript);
+				}
+			}
+		}
+
+		for (FNiagaraSystemAsyncCompileResults::FCompileResultMap::TConstIterator ResultIt(CompileResults.CompileResultMap); ResultIt; ++ResultIt)
 		{
 			const FNiagaraScriptAsyncCompileData& ScriptCompileData = ResultIt->Value;
 
@@ -329,11 +344,14 @@ public:
 
 				if (ScriptCompileData.ExeData.IsValid())
 				{
-					// because our compilation process includes the generation of rapid iteration parameters and static
-					// variables we need to generate the ExecutableDataId
-					// if we dirtied any RI parameters then we need to regenerate our CompilationId
-					FNiagaraVMExecutableDataId UpdatedCompileId;
-					TargetScript->ComputeVMCompilationId(UpdatedCompileId, FGuid(), nullptr);
+					FNiagaraVMExecutableDataId UpdatedCompileId = ScriptCompileData.SourceCompileId;
+					if (!ScriptsEditedDuringCompile.Contains(TargetScript))
+					{
+						// because our compilation process includes the generation of rapid iteration parameters and static
+						// variables we need to generate the ExecutableDataId
+						// if we dirtied any RI parameters then we need to regenerate our CompilationId
+						TargetScript->ComputeVMCompilationId(UpdatedCompileId, FGuid(), nullptr);
+					}
 
 					TMap<FName, UNiagaraDataInterface*> ObjectNameMap;
 
@@ -419,6 +437,7 @@ public:
 
 	FNiagaraCompilationTaskHandle CompileRequestHandle;
 	FNiagaraSystemAsyncCompileResults CompileResults;
+	const ITargetPlatform* TargetPlatform = nullptr;
 };
 
 class FNiagaraActiveCompilationVerify : public FNiagaraActiveCompilation

@@ -583,6 +583,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 		{
 			CompilationTask->BuildAndApplyRapidIterationParameters();
 		}
+		CompilationTask->CaptureSourceCompileIds();
 
 		NiagaraSystemCompilingManagerImpl::EnsureGlobalsInitialized(*CompilationTask);
 

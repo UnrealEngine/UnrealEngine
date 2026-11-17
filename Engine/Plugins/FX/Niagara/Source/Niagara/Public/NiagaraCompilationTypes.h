@@ -49,6 +49,8 @@ struct FNiagaraScriptAsyncCompileData
 	GENERATED_USTRUCT_BODY()
 
 	FNiagaraVMExecutableDataId CompileId;
+	/** The script's compile id as the request left it, after any rapid iteration parameters the request prepared. A script whose id has moved on from this was edited while the compile was in flight. */
+	FNiagaraVMExecutableDataId SourceCompileId;
 	TSharedPtr<struct FNiagaraVMExecutableData> ExeData;
 	TArray<FNiagaraCompiledShaderInfo> CompiledShaders;
 	FString UniqueEmitterName;

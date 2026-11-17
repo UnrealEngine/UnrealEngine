@@ -55,6 +55,8 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 	void DigestParameterCollections(TConstArrayView<TWeakObjectPtr<UNiagaraParameterCollection>> Collections);
 	void DigestShaderInfo(const ITargetPlatform* TargetPlatform, FNiagaraShaderType* ShaderType);
 	void AddScript(int32 EmitterIndex, UNiagaraScript* ScriptToCompile, const FNiagaraVMExecutableDataId& CompileId, bool bRequiresCompilation, TConstArrayView<FShaderCompileRequest> ShaderRequests);
+	// Call once the request has finished preparing rapid iteration parameters, which move the ids captured in AddScript.
+	void CaptureSourceCompileIds();
 	UE::Tasks::FTask BeginTasks();
 
 	UE::Tasks::FTask BuildRapidIterationParametersAsync();
@@ -210,6 +212,8 @@ struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemComp
 		TObjectKey<UNiagaraScript> ScriptKey;
 		FString AssetPath;
 		FNiagaraVMExecutableDataId CompileId;
+		// The script's id as the request left it; differs from CompileId when preparing rapid iteration parameters changed it.
+		FNiagaraVMExecutableDataId SourceCompileId;
 		uint32 ScriptCompilationJobId;
 
 		FDDCTaskInfo DDCTaskInfo;

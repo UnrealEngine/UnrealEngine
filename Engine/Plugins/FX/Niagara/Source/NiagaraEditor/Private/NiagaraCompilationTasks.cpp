@@ -1886,6 +1886,17 @@ void FNiagaraSystemCompilationTask::AddScript(int32 SourceEmitterIndex, UNiagara
 	}
 }
 
+void FNiagaraSystemCompilationTask::CaptureSourceCompileIds()
+{
+	for (FCompileTaskInfo& TaskInfo : CompileTasks)
+	{
+		if (const UNiagaraScript* Script = TaskInfo.SourceScript.Get())
+		{
+			Script->ComputeVMCompilationId(TaskInfo.SourceCompileId, FGuid(), TargetPlatform);
+		}
+	}
+}
+
 void FNiagaraSystemCompilationTask::Tick()
 {
 	UE_LOG_CONTEXT("NiagaraSystem", SystemInfo.GetSystemPath());
@@ -1961,6 +1972,7 @@ bool FNiagaraSystemCompilationTask::Poll(FNiagaraSystemAsyncCompileResults& Resu
 
 					CompileData.bFromDerivedDataCache = TaskInfo.DDCTaskInfo.bFromDerivedDataCache;
 					CompileData.CompileId = TaskInfo.CompileId;
+					CompileData.SourceCompileId = TaskInfo.SourceCompileId;
 					CompileData.ExeData = TaskInfo.ExeData;
 
 					for (int32 ShaderTaskIndex : TaskInfo.ComputeShaderTaskIndices)
