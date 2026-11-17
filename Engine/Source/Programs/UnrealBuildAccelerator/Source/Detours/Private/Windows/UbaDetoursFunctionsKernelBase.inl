@@ -3722,14 +3722,17 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			break;
 		res = false;
 		lastError = GetLastError();
-		if (lastError != ERROR_ACCESS_DENIED && lastError != ERROR_INTERNAL_ERROR)
+		// Wine quirk: child died exit=1 during init; NtCreateUserProcess returns reply->exit_code as NTSTATUS -> STATUS_WAIT_1 -> 731.
+		// Same handling as the host side spawn in UbaProcess.cpp
+		const bool isWineWait1 = lastError == ERROR_WAIT_1 && IsRunningWine();
+		if (lastError != ERROR_ACCESS_DENIED && lastError != ERROR_INTERNAL_ERROR && !isWineWait1)
 			break;
 		// We have no idea why this is happening.. but it seems to recover when retrying.
 		// Could it be related to two process spawning at the exact same time or something?
 		// It happens extremely rarely and can happen on both host and remotes
 		if (retryCount++ >= 5)
 			break;
-		const wchar_t* errorText = lastError == ERROR_ACCESS_DENIED ? L"access denied" : L"internal error";
+		const wchar_t* errorText = isWineWait1 ? L"wine error 731 (child died exit=1 during init)" : lastError == ERROR_ACCESS_DENIED ? L"access denied" : L"internal error";
 		Rpc_WriteLogf(L"DetourCreateProcessWithDllEx failed with %ls (code: %u), retrying %ls (Working dir: %ls)", errorText, lastError, originalCmd.data, currentDir.c_str());
 		Sleep(100 + (rand() % 200)); // We have no idea
 		continue;
