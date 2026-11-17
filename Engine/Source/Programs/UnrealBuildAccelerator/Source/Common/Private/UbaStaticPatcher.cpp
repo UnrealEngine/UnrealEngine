@@ -14,6 +14,18 @@
 
 namespace uba
 {
+	bool ReadStaticStub(Logger& logger, StringView path, Vector<u8>& out)
+	{
+		FileAccessor fa(logger, path.CheckTerminated());
+		if (!fa.OpenMemoryRead())
+			return false;
+		if (!fa.GetSize())
+			return logger.Error(TC("Static stub is empty: %.*s"), path.count, path.data);
+		out.resize(fa.GetSize());
+		memcpy(out.data(), fa.GetData(), fa.GetSize());
+		return true;
+	}
+
 	// ELF64 little-endian layout constants — enough to patch x86_64 binaries without <elf.h>.
 	namespace ElfX64
 	{
@@ -115,17 +127,6 @@ namespace uba
 		inline void WriteLE(u8* data, u64 offset, T value)
 		{
 			memcpy(data + offset, &value, sizeof(T));
-		}
-
-		// Copy entire file into a buffer (we append to it later, so can't work against mmap).
-		bool ReadAll(Logger& logger, StringView path, Vector<u8>& out)
-		{
-			FileAccessor fa(logger, path.CheckTerminated());
-			if (!fa.OpenMemoryRead())
-				return false;
-			out.resize(fa.GetSize());
-			memcpy(out.data(), fa.GetData(), fa.GetSize());
-			return true;
 		}
 
 		bool WriteAll(Logger& logger, StringView path, const u8* data, u64 size)
@@ -562,8 +563,8 @@ namespace uba
 
 	bool IsGoStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
 	bool IsGlibcStaticBinary(Logger& logger, StringView path, const u8* inputData, u32 inputSize);
-	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
-	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath);
+	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, const Vector<u8>& blob);
+	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, const Vector<u8>& blob);
 
 	bool IsGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize)
 	{
@@ -587,17 +588,13 @@ namespace uba
 
 		// Inject stub blob into a static ELF: pad to page, append PHDR table + blob, new PT_LOAD, rewrite original-entry sentinel,
 		// update e_entry/e_phoff/e_phnum. Does NOT write the file.
-		bool InjectStubBlob(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView stubBlobPath, InjectedStub& out)
+		bool InjectStubBlob(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, const Vector<u8>& blob, InjectedStub& out)
 		{
 			using namespace ElfX64;
 
 			Vector<u8> image;
 			image.resize(inputSize);
 			memcpy(image.data(), inputData, inputSize);
-
-			Vector<u8> blob;
-			if (!ReadAll(logger, stubBlobPath, blob))
-				return logger.Error(TC("Failed to read stub blob: %.*s"), int(stubBlobPath.count), stubBlobPath.data);
 
 			if (image.size() < 64)
 				return logger.Error(TC("Input too small to be ELF: %.*s"), int(inputPath.count), inputPath.data);
@@ -661,7 +658,7 @@ namespace uba
 				}
 			}
 			if (!foundSentinel)
-				return logger.Error(TC("Sentinel 0xDEADBEEFCAFEBABE not found in %.*s — rebuild stub"), int(stubBlobPath.count), stubBlobPath.data);
+				return logger.Error(TC("Sentinel 0xDEADBEEFCAFEBABE not found in static stub"));
 
 			u64 newPhdrCount       = u64(ePhnum) + 1;
 			u64 newPhdrTableSize   = newPhdrCount * PhdrEntSize;
@@ -722,12 +719,12 @@ namespace uba
 		}
 	}
 
-	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
+	bool PatchGoStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, const Vector<u8>& blob)
 	{
 		using namespace ElfX64;
 
 		InjectedStub stub;
-		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, stubBlobPath, stub))
+		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, blob, stub))
 			return false;
 
 		u8* blobOut = stub.out.data() + stub.blobFileOff;
@@ -830,12 +827,12 @@ namespace uba
 		return true;
 	}
 
-	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
+	bool PatchGlibcStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, const Vector<u8>& blob)
 	{
 		using namespace ElfX64;
 
 		InjectedStub stub;
-		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, stubBlobPath, stub))
+		if (!InjectStubBlob(logger, inputPath, inputData, inputSize, blob, stub))
 			return false;
 
 		u8* outData  = stub.out.data();
@@ -1008,15 +1005,15 @@ namespace uba
 		return false;
 	}
 
-	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, StringView stubBlobPath)
+	bool PatchStaticBinary(Logger& logger, StringView inputPath, const u8* inputData, u32 inputSize, StringView outputPath, const Vector<u8>& blob)
 	{
 		if (LooksAlreadyPatched(inputData, inputSize))
 			return logger.Error(TC("PatchBinary: %.*s already contains an injected UBA stub blob (UBAGLBHT magic present); refusing to re-patch — rebuild the original from source"), inputPath.count, inputPath.data);
 
 		if (IsGoStaticBinary(logger, inputPath, inputData, inputSize))
-			return PatchGoStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
+			return PatchGoStaticBinary(logger, inputPath, inputData, inputSize, outputPath, blob);
 		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
-			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
+			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, blob);
 		return logger.Error(TC("PatchBinary: %.*s is not a recognised static-detour target (neither Go-static nor glibc-static)"), int(inputPath.count), inputPath.data);
 	}
 }

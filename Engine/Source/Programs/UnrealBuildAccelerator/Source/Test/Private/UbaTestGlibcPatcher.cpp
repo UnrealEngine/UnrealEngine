@@ -326,32 +326,20 @@ namespace uba
 		}
 
 		// 5. End-to-end patch step. Requires the stub blob with sentinels + stamped GlibcHandlerTable.
-		StringBuffer<512> stubPath;
-		stubPath.Append(testRootDir);
-		const tchar* candidates[] = {
-			TC("/mnt/d/devel/fn/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin"),
-			TC("/d/devel/fn/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin"),
-		};
-		const tchar* foundStub = nullptr;
-		for (const tchar* c : candidates)
+		StringBuffer<> stubPath;
+		CHECK_TRUE(GetDirectoryOfCurrentModule(logger, stubPath));
+		stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
+		if (!FileExists(logger, stubPath.data))
 		{
-			if (FileExists(logger, c))
-			{
-				foundStub = c;
-				break;
-			}
-		}
-		if (!foundStub)
-		{
-			logger.Info(TC("  (skipping PatchGlibcStaticBinary end-to-end — stub blob not found at the conventional path)"));
+			logger.Info(TC("  (skipping glibc patch integration: static stub unavailable)"));
 			return true;
 		}
+		Vector<u8> stub;
+		CHECK_TRUE(ReadStaticStub(logger, stubPath, stub));
 
 		StringBuffer<512> outPath;
 		outPath.Append(testRootDir).EnsureEndsWithSlash().Append(TCV("UbaTestGlibcStaticOutput.elf"));
-		// foundStub is a const tchar* literal; wrap into a StringView with TStrlen.
-		StringView stubView(foundStub, (u32)TStrlen(foundStub));
-		CHECK_TRUEF(PatchGlibcStaticBinary(logger, elfPath, elfData, elfSize, outPath, stubView),
+		CHECK_TRUEF(PatchGlibcStaticBinary(logger, elfPath, elfData, elfSize, outPath, stub),
 			TC("PatchGlibcStaticBinary failed against synthetic ELF"));
 
 		// Read the output and check that each MVP symbol's first byte is 0xE9 (JMP rel32).

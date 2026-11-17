@@ -1269,7 +1269,10 @@ namespace uba
 			FileAccessor fa(logger, patchBinaryIn.c_str());
 			if (!fa.OpenMemoryRead(0, false))
 				return logger.Error(TC("Failed to open file %s (%s)"), patchBinaryIn.c_str(), LastErrorToText().data);
-			return PatchStaticBinary(logger, patchBinaryIn, fa.GetData(), fa.GetSize(), patchBinaryOut, stubPath);
+			Vector<u8> stub;
+			if (!ReadStaticStub(logger, stubPath, stub))
+				return false;
+			return PatchStaticBinary(logger, patchBinaryIn, fa.GetData(), fa.GetSize(), patchBinaryOut, stub);
 		}
 		#endif
 

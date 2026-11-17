@@ -3,6 +3,10 @@
 #include "UbaTest.h"
 #include "UbaFileAccessor.h"
 #include "UbaStaticPatcher.h"
+#include "UbaNetworkServer.h"
+#include "UbaSessionCreateInfo.h"
+#include "UbaSession.h"
+#include "UbaStorage.h"
 
 #if PLATFORM_LINUX
 UBA_DEFINE_TEST_GROUP(GoPatcher, 121)
@@ -81,6 +85,67 @@ namespace uba
 			section(3, 17, 3, 0, 0x500, sizeof(sectionNames));
 			return b;
 		}
+
+		Vector<u8> MakeGoStub()
+		{
+			Vector<u8> stub;
+			stub.resize(64, 0);
+			PutGoElf<u64>(stub, 0, 0xDEADBEEFCAFEBABEULL);
+			PutGoElf<u64>(stub, 16, 0xDEADBEEFC0FFEE00ULL);
+			PutGoElf<u64>(stub, 24, 0xFEEDFACE12345678ULL);
+			PutGoElf<u64>(stub, 32, 0xDEADBEEFEEEEE500ULL);
+			PutGoElf<u64>(stub, 40, 0xCAFEBABE87654321ULL);
+			PutGoElf<u64>(stub, 48, 0xDEADBEEF7AC0FFEEULL);
+			PutGoElf<u64>(stub, 56, 0xBADCAFE0BADCAFE1ULL);
+			return stub;
+		}
+	}
+
+	UBA_TEST(GoPatcher, StubReadFailure)
+	{
+		struct PatchSession : Session
+		{
+			PatchSession(const SessionCreateInfo& info, WorkManager& work) : Session(info, TC(""), false, work) {}
+			using Session::Create;
+			using Session::TryPatchBinary;
+			using Session::m_stubBinary;
+		};
+		StringBuffer<> root(testRootDir);
+		root.Append(TCV("StubReadFailure"));
+		CHECK_TRUE(DeleteAllFiles(logger, root.data));
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logger.m_writer);
+		CHECK_TRUE(ctorSuccess);
+		StorageCreateInfo storageInfo(root.data, logger.m_writer, server);
+		StorageImpl storage(storageInfo);
+		SessionCreateInfo sessionInfo(storage, logger.m_writer);
+		sessionInfo.rootDir = root.data;
+		PatchSession session(sessionInfo, server);
+		CHECK_TRUE(session.Create(sessionInfo));
+
+		StringBuffer<> stubPath(root), appPath(root), output;
+		stubPath.Append(TCV("/stub"));
+		appPath.Append(TCV("/app"));
+		session.m_stubBinary[IsHostArm] = stubPath.ToString();
+		auto original = MakeGoElf(0xfffffff1, "internal/runtime/syscall/linux.Syscall6", true);
+		auto writeFile = [&](StringView path, const Vector<u8>& data)
+			{
+				FileAccessor file(logger, path.CheckTerminated());
+				return file.CreateWrite(false, DefaultAttributes(), data.size()) &&
+					(data.empty() || file.Write(data.data(), data.size(), 0, true)) && file.Close();
+			};
+		CHECK_TRUE(writeFile(appPath, original));
+		for (u32 attempt = 0; attempt != 2; ++attempt)
+			CHECK_TRUE(!session.TryPatchBinary(output, appPath));
+		CHECK_TRUE(writeFile(stubPath, {}));
+		CHECK_TRUE(!session.TryPatchBinary(output, appPath));
+		CHECK_TRUE(writeFile(stubPath, MakeGoStub()));
+		CHECK_TRUE(session.TryPatchBinary(output, appPath));
+		CHECK_TRUE(!output.IsEmpty() && !output.Equals(appPath) && FileExists(logger, output.data));
+		StringBuffer<> cached;
+		CHECK_TRUE(session.TryPatchBinary(cached, appPath));
+		CHECK_TRUE(cached.Equals(output));
+		return true;
 	}
 
 	UBA_TEST(GoPatcher, StrippedFunctions)
@@ -119,15 +184,7 @@ namespace uba
 
 		// A synthetic stub isolates patcher slot resolution from executable stub
 		// availability and tests the pclntab names without ELF .abi0 suffixes.
-		Vector<u8> stub;
-		stub.resize(64, 0);
-		PutGoElf<u64>(stub, 0, 0xDEADBEEFCAFEBABEULL);
-		PutGoElf<u64>(stub, 16, 0xDEADBEEFC0FFEE00ULL);
-		PutGoElf<u64>(stub, 24, 0xFEEDFACE12345678ULL);
-		PutGoElf<u64>(stub, 32, 0xDEADBEEFEEEEE500ULL);
-		PutGoElf<u64>(stub, 40, 0xCAFEBABE87654321ULL);
-		PutGoElf<u64>(stub, 48, 0xDEADBEEF7AC0FFEEULL);
-		PutGoElf<u64>(stub, 56, 0xBADCAFE0BADCAFE1ULL);
+		auto stub = MakeGoStub();
 		StringBuffer<> stubPath(testRootDir);
 		stubPath.Append(TCV("go-stub.bin"));
 		{
@@ -136,9 +193,12 @@ namespace uba
 			CHECK_TRUE(file.Write(stub.data(), stub.size(), 0, true));
 			CHECK_TRUE(file.Close());
 		}
+		Vector<u8> snapshot;
+		CHECK_TRUE(ReadStaticStub(logger, stubPath, snapshot));
+		CHECK_TRUE(DeleteFileW(stubPath.data)); // Patching must use the loaded bytes, not reopen the path.
 		StringBuffer<> outPath(testRootDir);
 		outPath.Append(TCV("go-patched"));
-		CHECK_TRUE(PatchStaticBinary(logger, TCV("stripped-go"), original.data(), u32(original.size()), outPath, stubPath));
+		CHECK_TRUE(PatchStaticBinary(logger, TCV("stripped-go"), original.data(), u32(original.size()), outPath, snapshot));
 		FileAccessor patched(logger, outPath.data);
 		CHECK_TRUE(patched.OpenMemoryRead());
 		constexpr u64 blobOff = 0x1000 + 2 * 56;

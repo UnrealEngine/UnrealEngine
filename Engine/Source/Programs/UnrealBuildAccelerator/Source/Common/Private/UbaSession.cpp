@@ -5100,32 +5100,32 @@ namespace uba
 				out.Clear().Append(m_sessionDir).Append(TCV("bin/1111/")).Append(CasKeyString(binary.key));
 			return true;
 		}
-		binary.handled = true;
 
 		FileAccessor sourceFile(m_logger, in.CheckTerminated());
 		if (!sourceFile.OpenMemoryRead())
 			return false;
 
 		if (!BinaryRequiresPatching(m_logger, in, sourceFile.GetData(), sourceFile.GetSize()))
+		{
+			binary.handled = true;
 			return true;
+		}
 
 		StringBuffer<> temp;
 		temp.Append(m_sessionDir).Append(TCV("bin/1111/"));
 		if (!m_storage.CreateDirectory(temp.data))
 			return false;
 
-		StringBuffer<> stubPath;
-		if (!GetDirectoryOfCurrentModule(m_logger, stubPath))
-			return m_logger.Error(TC("Failed to resolve stub blob directory"));
-		stubPath.EnsureEndsWithSlash().Append(TCV("UbaStaticStub.bin"));
-
+		Vector<u8> stub;
+		if (!ReadStaticStub(m_logger, m_stubBinary[IsHostArm], stub))
+			return false;
 
 		CasKey key = CalculateCasKey(sourceFile.GetData(), sourceFile.GetSize(), false, &m_workManager, in.data);
 		if (key == CasKey())
 			return false;
 
 		// Cached executables embed the static stub.
-		key = ToCasKey(CasKeyHasher().Update(&key, sizeof(key)).Update(&ProcessMessageVersion, sizeof(ProcessMessageVersion)), false);
+		key = ToCasKey(CasKeyHasher().Update(&key, sizeof(key)).Update(&ProcessMessageVersion, sizeof(ProcessMessageVersion)).Update(stub.data(), stub.size()), false);
 		temp.Append(CasKeyString(key));
 
 		SCOPED_FUTEX(m_handledPatchedCasKeysLock, lock2);
@@ -5135,10 +5135,11 @@ namespace uba
 		SCOPED_FUTEX(casLock, lock3);
 
 		if (!FileExists(m_logger, temp.data))
-			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, m_stubBinary[IsHostArm]))
+			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stub))
 				return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
 
 		binary.key = key;
+		binary.handled = true;
 
 		out.Clear().Append(temp);
 		return true;
