@@ -71,6 +71,16 @@ namespace UE::ChooserEditor::ScriptingPrivate
 		return true;
 	}
 
+	bool CheckGroup(const UChooserTable* Chooser, int32 GroupIndex, const TCHAR* Function)
+	{
+		if (!Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			Warn(Chooser, Function, FString::Printf(TEXT("Group index %d out of range (NumGroups=%d)"), GroupIndex, Chooser->Groups.Num()));
+			return false;
+		}
+		return true;
+	}
+
 	// Validate a list of row indices, returning them de-duplicated and sorted
 	bool CheckRows(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices, TArray<int32>& OutRows, const TCHAR* Function)
 	{
@@ -1052,17 +1062,8 @@ int32 UChooserTableEditorLibrary::InsertRow(UChooserTable* Chooser, int32 RowInd
 	}
 
 	FChooserEditScope Edit(Chooser, LOCTEXT("Add Row", "Add Row"));
-	TableEditing::SyncRowCounts(Chooser);
-
-	Chooser->ResultsStructs.Insert(MoveTemp(NewResult), RowIndex);
-	Chooser->DisabledRows.Insert(false, RowIndex);
-	for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-	{
-		if (FChooserColumnBase* Column = ColumnData.GetMutablePtr<FChooserColumnBase>())
-		{
-			Column->InsertRows(RowIndex, 1);
-		}
-	}
+	TableEditing::InsertRow(Chooser, RowIndex, MoveTemp(NewResult));
+	TableEditing::ShiftGroupsForInsertedRows(Chooser, RowIndex, 1, false);
 	return RowIndex;
 }
 
@@ -1172,6 +1173,7 @@ int32 UChooserTableEditorLibrary::DuplicateRows(UChooserTable* Chooser, const TA
 			}
 		}
 	}
+	TableEditing::ShiftGroupsForInsertedRows(Chooser, InsertIndex, Rows.Num(), true);
 
 	return InsertIndex;
 }
@@ -1233,6 +1235,147 @@ bool UChooserTableEditorLibrary::SetRowDisabled(UChooserTable* Chooser, int32 Ro
 	TableEditing::SyncRowCounts(Chooser);
 	Chooser->DisabledRows[RowIndex] = bDisabled;
 	return true;
+}
+
+int32 UChooserTableEditorLibrary::GetNumGroups(UChooserTable* Chooser)
+{
+	return CheckChooser(Chooser, TEXT("GetNumGroups")) ? Chooser->Groups.Num() : 0;
+}
+
+int32 UChooserTableEditorLibrary::AddGroup(UChooserTable* Chooser, int32 RowIndex, const FString& GroupName)
+{
+	if (!CheckChooser(Chooser, TEXT("AddGroup")))
+	{
+		return INDEX_NONE;
+	}
+	if (RowIndex < 0 || RowIndex > Chooser->ResultsStructs.Num())
+	{
+		Warn(Chooser, TEXT("AddGroup"), FString::Printf(TEXT("Row index %d out of range (NumRows=%d)"), RowIndex, Chooser->ResultsStructs.Num()));
+		return INDEX_NONE;
+	}
+
+	FChooserEditScope Edit(Chooser, LOCTEXT("Add Group", "Add Group"));
+	return TableEditing::AddGroup(Chooser, RowIndex, GroupName);
+}
+
+bool UChooserTableEditorLibrary::DeleteGroup(UChooserTable* Chooser, int32 GroupIndex)
+{
+	if (!CheckChooser(Chooser, TEXT("DeleteGroup")) || !CheckGroup(Chooser, GroupIndex, TEXT("DeleteGroup")))
+	{
+		return false;
+	}
+
+	FChooserEditScope Edit(Chooser, LOCTEXT("Delete Group", "Delete Group"));
+	return TableEditing::DeleteGroup(Chooser, GroupIndex);
+}
+
+FString UChooserTableEditorLibrary::GetGroupName(UChooserTable* Chooser, int32 GroupIndex)
+{
+	if (CheckChooser(Chooser, TEXT("GetGroupName")) && CheckGroup(Chooser, GroupIndex, TEXT("GetGroupName")))
+	{
+		return Chooser->Groups[GroupIndex].GroupName;
+	}
+	return FString();
+}
+
+bool UChooserTableEditorLibrary::SetGroupName(UChooserTable* Chooser, int32 GroupIndex, const FString& GroupName)
+{
+	if (!CheckChooser(Chooser, TEXT("SetGroupName")) || !CheckGroup(Chooser, GroupIndex, TEXT("SetGroupName")))
+	{
+		return false;
+	}
+
+	FChooserEditScope Edit(Chooser, LOCTEXT("Rename Group", "Rename Group"));
+	Chooser->Groups[GroupIndex].GroupName = GroupName;
+	return true;
+}
+
+bool UChooserTableEditorLibrary::IsGroupExpanded(UChooserTable* Chooser, int32 GroupIndex)
+{
+	if (CheckChooser(Chooser, TEXT("IsGroupExpanded")) && CheckGroup(Chooser, GroupIndex, TEXT("IsGroupExpanded")))
+	{
+		return Chooser->Groups[GroupIndex].bExpanded;
+	}
+	return false;
+}
+
+bool UChooserTableEditorLibrary::SetGroupExpanded(UChooserTable* Chooser, int32 GroupIndex, bool bExpanded)
+{
+	if (!CheckChooser(Chooser, TEXT("SetGroupExpanded")) || !CheckGroup(Chooser, GroupIndex, TEXT("SetGroupExpanded")))
+	{
+		return false;
+	}
+
+	FChooserEditScope Edit(Chooser, bExpanded ? LOCTEXT("Expand Group", "Expand Group") : LOCTEXT("Collapse Group", "Collapse Group"));
+	Chooser->Groups[GroupIndex].bExpanded = bExpanded;
+	return true;
+}
+
+int32 UChooserTableEditorLibrary::GetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex)
+{
+	if (CheckChooser(Chooser, TEXT("GetGroupRowIndex")) && CheckGroup(Chooser, GroupIndex, TEXT("GetGroupRowIndex")))
+	{
+		return Chooser->Groups[GroupIndex].RowIndex;
+	}
+	return INDEX_NONE;
+}
+
+int32 UChooserTableEditorLibrary::SetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex, int32 RowIndex)
+{
+	static const TCHAR* Function = TEXT("SetGroupRowIndex");
+	if (!CheckChooser(Chooser, Function) || !CheckGroup(Chooser, GroupIndex, Function))
+	{
+		return INDEX_NONE;
+	}
+	if (RowIndex < 0 || RowIndex > Chooser->ResultsStructs.Num())
+	{
+		Warn(Chooser, Function, FString::Printf(TEXT("Row index %d out of range (NumRows=%d)"), RowIndex, Chooser->ResultsStructs.Num()));
+		return INDEX_NONE;
+	}
+
+	FChooserEditScope Edit(Chooser, LOCTEXT("Set Group Row", "Set Group Row"));
+	return TableEditing::SetGroupRowIndex(Chooser, GroupIndex, RowIndex);
+}
+
+int32 UChooserTableEditorLibrary::AddRowToGroup(UChooserTable* Chooser, int32 GroupIndex, const FString& ResultType)
+{
+	if (!CheckChooser(Chooser, TEXT("AddRowToGroup")) || !CheckGroup(Chooser, GroupIndex, TEXT("AddRowToGroup")))
+	{
+		return INDEX_NONE;
+	}
+
+	FInstancedStruct NewResult;
+	if (!MakeResult(Chooser, ResultType, NewResult, TEXT("AddRowToGroup")))
+	{
+		return INDEX_NONE;
+	}
+
+	FChooserEditScope Edit(Chooser, LOCTEXT("Add Row", "Add Row"));
+	return TableEditing::AddRowToGroup(Chooser, GroupIndex, MoveTemp(NewResult));
+}
+
+TArray<int32> UChooserTableEditorLibrary::GetGroupRows(UChooserTable* Chooser, int32 GroupIndex)
+{
+	TArray<int32> Rows;
+	if (CheckChooser(Chooser, TEXT("GetGroupRows")) && CheckGroup(Chooser, GroupIndex, TEXT("GetGroupRows")))
+	{
+		int32 FirstRow, EndRow;
+		TableEditing::GetGroupRowRange(Chooser, GroupIndex, FirstRow, EndRow);
+		for (int32 RowIndex = FirstRow; RowIndex < EndRow; RowIndex++)
+		{
+			Rows.Add(RowIndex);
+		}
+	}
+	return Rows;
+}
+
+int32 UChooserTableEditorLibrary::GetRowGroup(UChooserTable* Chooser, int32 RowIndex)
+{
+	if (CheckChooser(Chooser, TEXT("GetRowGroup")) && CheckRow(Chooser, RowIndex, TEXT("GetRowGroup")))
+	{
+		return TableEditing::FindGroupForRow(Chooser, RowIndex);
+	}
+	return INDEX_NONE;
 }
 
 FString UChooserTableEditorLibrary::GetRowResultType(UChooserTable* Chooser, int32 RowIndex)

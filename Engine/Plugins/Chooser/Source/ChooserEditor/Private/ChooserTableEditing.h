@@ -37,15 +37,73 @@ namespace UE::ChooserEditor::TableEditing
 
 	// Delete rows (including ChooserColumn_SpecialIndex_Fallback to remove the fallback result) from the chooser and all its columns.
 	// Fallback cell values are kept (as they are when deleting the fallback row in the editor).
+	// Shifts Groups so each group keeps its rows.
 	// Returns RowIndexToRemember, adjusted for any rows deleted before it.
 	int32 DeleteRows(UChooserTable* Chooser, TConstArrayView<int32> RowsToDelete, int32 RowIndexToRemember = 0);
 
 	// Move rows (keeping their relative order) so that they are inserted before TargetIndex (an index from before the move, or NumRows for the end).
+	// bJoinPreviousGroup and TargetGroupIndex choose the group the moved rows join, as for ShiftGroupsForInsertedRows.
+	// TargetGroupIndex is an index in Groups, which moving rows never changes.
 	// Returns the new index of the first moved row.
-	int32 MoveRows(UChooserTable* Chooser, TConstArrayView<int32> RowIndices, int32 TargetIndex);
+	int32 MoveRows(UChooserTable* Chooser, TConstArrayView<int32> RowIndices, int32 TargetIndex, bool bJoinPreviousGroup = false, int32 TargetGroupIndex = INDEX_NONE);
+
+	// Returns true if Move Up can move the rows: the first row isn't row 0, or a group starts at row 0 for the rows to leave.
+	// Invalid rows, such as ChooserColumn_SpecialIndex_Fallback, are ignored.
+	bool CanMoveRowsUp(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices);
+
+	// Returns true if Move Down can move the rows: the last row isn't the last row of the table, or an empty group at the end can take it.
+	// Invalid rows, such as ChooserColumn_SpecialIndex_Fallback, are ignored.
+	bool CanMoveRowsDown(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices);
+
+	// Move rows up by one row, as the editor's Move Up command does, gathering non-contiguous rows together.
+	// When a group starts at the first row, the rows leave that group for the previous one instead, and keep their position.
+	// Returns the new index of the first moved row, or INDEX_NONE if the rows can't move up.
+	// The moved rows always end up contiguous.
+	int32 MoveRowsUp(UChooserTable* Chooser, TConstArrayView<int32> RowIndices);
+
+	// Move rows down by one row, as the editor's Move Down command does, gathering non-contiguous rows together.
+	// When a group starts right after the last row, the rows join that group instead, and keep their position.
+	// Returns the new index of the first moved row, or INDEX_NONE if the rows can't move down.
+	// The moved rows always end up contiguous.
+	int32 MoveRowsDown(UChooserTable* Chooser, TConstArrayView<int32> RowIndices);
 
 	// Make sure DisabledRows and each column have the same number of row datas as there are results
 	void SyncRowCounts(UChooserTable* Chooser);
+
+	// Insert a row with the given result before InsertIndex, adding its entry in DisabledRows and in every column.
+	// Groups don't shift, so callers follow this with ShiftGroupsForInsertedRows.
+	void InsertRow(UChooserTable* Chooser, int32 InsertIndex, FInstancedStruct&& Result);
+
+	// Shifts Groups so each group keeps its rows when NumRows rows are inserted at InsertIndex.
+	// Groups starting after InsertIndex always shift.
+	// With a valid TargetGroupIndex, groups starting at InsertIndex shift when they come after TargetGroupIndex, so the new rows join it.
+	// TargetGroupIndex is the only way to insert into an empty group, which shares its row index with the next group.
+	// Otherwise groups starting at InsertIndex shift only when bJoinPreviousGroup is true, so the new rows join the group of the row before.
+	void ShiftGroupsForInsertedRows(UChooserTable* Chooser, int32 InsertIndex, int32 NumRows, bool bJoinPreviousGroup, int32 TargetGroupIndex = INDEX_NONE);
+
+	// Add a group whose first row is RowIndex, clamped to [0, NumRows], after any existing groups starting at the same row.
+	// Returns the index of the new group.
+	int32 AddGroup(UChooserTable* Chooser, int32 RowIndex, const FString& GroupName);
+
+	// Delete a group and keep its rows.
+	// The rows join the previous group, or no group if the deleted group was the first.
+	bool DeleteGroup(UChooserTable* Chooser, int32 GroupIndex);
+
+	// Change the first row of a group, clamped to [0, NumRows], and keep Groups sorted.
+	// Returns the group's new index.
+	int32 SetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex, int32 RowIndex);
+
+	// Returns the index of the group containing RowIndex.
+	// Returns INDEX_NONE if RowIndex is before the first group or is not a valid row.
+	int32 FindGroupForRow(const UChooserTable* Chooser, int32 RowIndex);
+
+	// Get the range of rows [OutFirstRow, OutEndRow) in a group.
+	// Sets both to 0 if GroupIndex is invalid.
+	void GetGroupRowRange(const UChooserTable* Chooser, int32 GroupIndex, int32& OutFirstRow, int32& OutEndRow);
+
+	// Insert a row with the given result at the end of a group, including an empty group which shares its row index with the next group.
+	// Returns the new row's index, or INDEX_NONE if GroupIndex isn't valid.
+	int32 AddRowToGroup(UChooserTable* Chooser, int32 GroupIndex, FInstancedStruct&& Result);
 
 	// Returns false if a column's cell data doesn't cover RowIndex (ie the chooser needs SyncRowCounts).
 	// Only detectable for columns which report their RowValuesPropertyName, others are assumed to be in sync.
@@ -62,7 +120,10 @@ namespace UE::ChooserEditor::TableEditing
 
 	// Copy rows (which may include ChooserColumn_SpecialIndex_Fallback) or a column into a new transient "clipboard" chooser, which can be
 	// pasted into any chooser with Paste.  The clipboard holds its own copies of any nested choosers, and a snapshot of the source's signature.
-	UChooserTable* CopyRowsToClipboard(UChooserTable* Chooser, TConstArrayView<int32> RowIndices);
+	// GroupIndices are groups to copy too, with their first rows remapped to the copied rows.
+	// Copying groups copies only their names and expansion state, not the rows in them.
+	// A clipboard with groups and no rows or fallback holds no columns either.
+	UChooserTable* CopyRowsToClipboard(UChooserTable* Chooser, TConstArrayView<int32> RowIndices, TConstArrayView<int32> GroupIndices = {});
 	UChooserTable* CopyColumnToClipboard(UChooserTable* Chooser, int32 ColumnIndex);
 
 	struct FPasteResult
@@ -75,6 +136,10 @@ namespace UE::ChooserEditor::TableEditing
 		// columns inserted (when pasting a column)
 		int32 FirstColumn = INDEX_NONE;
 		int32 NumColumns = 0;
+
+		// Indices in Groups of the pasted groups.
+		int32 FirstGroup = INDEX_NONE;
+		int32 NumGroups = 0;
 	};
 
 	// Paste the contents of a clipboard chooser.
@@ -82,7 +147,12 @@ namespace UE::ChooserEditor::TableEditing
 	// the cell data which doesn't match an existing column.  Pasting a column inserts it before ColumnInsertIndex (but never after a randomize column).
 	// Column bindings' parameter indices are not remapped, so the target should have compatible parameters.
 	// Nested choosers are copied as for DuplicateNestedChooser.
-	FPasteResult Paste(UChooserTable* Chooser, UChooserTable* PastedContent, int32 RowInsertIndex, int32 ColumnInsertIndex, bool bReuseNestedChoosersByName = false);
+	// bJoinPreviousGroup and TargetGroupIndex choose the group the pasted rows join, as for ShiftGroupsForInsertedRows.
+	// A valid TargetGroupIndex requires RowInsertIndex to be inside the group or at its end.
+	// Pasted groups go right after the group the pasted rows join, with their first rows offset to the pasted rows.
+	// A pasted group holds every row after its first row up to the next header, so pasting a group inside another group splits it.
+	FPasteResult Paste(UChooserTable* Chooser, UChooserTable* PastedContent, int32 RowInsertIndex, int32 ColumnInsertIndex, bool bReuseNestedChoosersByName = false,
+		bool bJoinPreviousGroup = false, int32 TargetGroupIndex = INDEX_NONE);
 
 	// Find a struct type by full path name ("/Script/Chooser.BoolColumn"), short name ("BoolColumn" or "FBoolColumn"),
 	// or display name ("Bool"), which must be a child of RequiredBase (and not RequiredBase itself).

@@ -104,7 +104,8 @@ namespace UE::ChooserEditor
 		void MoveColumnRight(int32 ColumnIndex);
 		
 		void CopyColumn(int32 ColumnIndex);
-		void CopyRows(TConstArrayView<int> RowIndices);
+		// Copy rows, and the groups in GroupIndices, to the system clipboard (see TableEditing::CopyRowsToClipboard).
+		void CopyRows(TConstArrayView<int> RowIndices, TConstArrayView<int32> GroupIndices = {});
 				
 		void RemoveDisabledData();
 
@@ -124,7 +125,9 @@ namespace UE::ChooserEditor
 		
 		void MoveRows(TConstArrayView<int32> RowIndices, int32 TargetIndex);
 		int32 MoveColumn(int32 SourceIndex, int32 TargetIndex);
-		void Paste();
+		// Paste the clipboard after the selected rows.
+		// With a valid TargetGroupIndex, rows are pasted at the end of that group instead.
+		void Paste(int32 TargetGroupIndex = INDEX_NONE);
 		bool CanPaste() const;
 
 		enum class ESelectionType
@@ -148,6 +151,20 @@ namespace UE::ChooserEditor
 		bool HasColumnSelected() const;
 
 		void SetSelectedRows(const TConstArrayView<int32>& Rows); // called by widget when list view selection changes
+
+		// Called by the widget when the tree view selection changes, with the indices in UChooserTable::Groups of the selected group rows.
+		void SetSelectedGroups(TConstArrayView<int32> GroupIndices)
+		{
+			SelectedGroupIndices = GroupIndices;
+		}
+
+		TConstArrayView<int32> GetSelectedGroups() const
+		{
+			return SelectedGroupIndices;
+		}
+
+		// Delete groups, keeping their rows, without opening a transaction.
+		void DeleteGroupsInternal(TConstArrayView<int32> GroupIndices);
 	
 		int32 GetSelectedColumn()
 		{
@@ -166,6 +183,7 @@ namespace UE::ChooserEditor
 		ESelectionType CurrentSelectionType = ESelectionType::Root;
 
 		TArray<int32> SelectedRowIndices;
+		TArray<int32> SelectedGroupIndices;
 		TStrongObjectPtr<UChooserColumnDetails> SelectedColumn;
 		TArray<TObjectPtr<UChooserRowDetails>> SelectedRows;
 		// cache of objects to reuse for SelectedRows
@@ -176,8 +194,10 @@ namespace UE::ChooserEditor
 		FSelectRows SelectRowsDelegate;
 		
 		UChooserTable* CopyColumnInternal(int32 ColumnIndex);
-		UChooserTable* CopyRowsInternal(TConstArrayView<int32> RowIndices);
-		void PasteInternal(UChooserTable* PasteObject, int32 PasteRowIndex=-1);
+		UChooserTable* CopyRowsInternal(TConstArrayView<int32> RowIndices, TConstArrayView<int32> GroupIndices = {});
+		// bJoinPreviousGroup and TargetGroupIndex choose the group the pasted rows join, as for TableEditing::Paste.
+		// Rows pasted after the selected rows (PasteRowIndex == -1) join the group of the last selected row.
+		void PasteInternal(UChooserTable* PasteObject, int32 PasteRowIndex=-1, bool bJoinPreviousGroup=false, int32 TargetGroupIndex=INDEX_NONE);
 
 		void UpdateTableRows();
 		void UpdateTableColumns();

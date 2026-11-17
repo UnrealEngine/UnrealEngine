@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChooserTableEditing.h"
+#include "Algo/BinarySearch.h"
 #include "BlueprintActionDatabase.h"
 #include "Chooser.h"
 #include "EdGraphSchema_K2.h"
@@ -288,6 +289,27 @@ namespace UE::ChooserEditor::TableEditing
 			return CopyData;
 		}
 
+		// Returns the group that rows inserted at InsertIndex join, as ShiftGroupsForInsertedRows places them, or INDEX_NONE for no group.
+		int32 FindGroupJoinedByInsert(const UChooserTable* Chooser, int32 InsertIndex, bool bJoinPreviousGroup, int32 TargetGroupIndex)
+		{
+			const TArray<FChooserRowGroup>& Groups = Chooser->Groups;
+			if (Groups.IsValidIndex(TargetGroupIndex))
+			{
+				return TargetGroupIndex;
+			}
+
+			// Groups starting at InsertIndex stay put (and so take the rows) unless bJoinPreviousGroup pushes them past the rows.
+			for (int32 GroupIndex = Groups.Num() - 1; GroupIndex >= 0; GroupIndex--)
+			{
+				const int32 GroupRowIndex = Groups[GroupIndex].RowIndex;
+				if (GroupRowIndex < InsertIndex || (GroupRowIndex == InsertIndex && !bJoinPreviousGroup))
+				{
+					return GroupIndex;
+				}
+			}
+			return INDEX_NONE;
+		}
+
 		// Columns are matched by type and input name when pasting
 		FString GetColumnName(FChooserColumnBase& Column)
 		{
@@ -432,7 +454,136 @@ namespace UE::ChooserEditor::TableEditing
 			}
 		}
 
+		Chooser->ShiftGroupsForDeletedRows(RowsToDelete);
+
 		return RowIndexToRemember;
+	}
+
+	void InsertRow(UChooserTable* Chooser, int32 InsertIndex, FInstancedStruct&& Result)
+	{
+		SyncRowCounts(Chooser);
+
+		Chooser->ResultsStructs.Insert(MoveTemp(Result), InsertIndex);
+		Chooser->DisabledRows.Insert(false, InsertIndex);
+		for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+		{
+			if (FChooserColumnBase* Column = ColumnData.GetMutablePtr<FChooserColumnBase>())
+			{
+				Column->InsertRows(InsertIndex, 1);
+			}
+		}
+	}
+
+	void ShiftGroupsForInsertedRows(UChooserTable* Chooser, int32 InsertIndex, int32 NumRows, bool bJoinPreviousGroup, int32 TargetGroupIndex)
+	{
+		if (NumRows <= 0 || InsertIndex < 0)
+		{
+			return;
+		}
+
+		TArray<FChooserRowGroup>& Groups = Chooser->Groups;
+		int32 FirstShiftedGroupAtInsertIndex = bJoinPreviousGroup ? 0 : Groups.Num();
+		if (Groups.IsValidIndex(TargetGroupIndex))
+		{
+			FirstShiftedGroupAtInsertIndex = TargetGroupIndex + 1;
+		}
+
+		for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); GroupIndex++)
+		{
+			const int32 GroupRowIndex = Groups[GroupIndex].RowIndex;
+			if (GroupRowIndex > InsertIndex || (GroupIndex >= FirstShiftedGroupAtInsertIndex && GroupRowIndex == InsertIndex))
+			{
+				Groups[GroupIndex].RowIndex += NumRows;
+			}
+		}
+	}
+
+	int32 AddGroup(UChooserTable* Chooser, int32 RowIndex, const FString& GroupName)
+	{
+		const int32 ClampedRowIndex = FMath::Clamp(RowIndex, 0, Chooser->ResultsStructs.Num());
+
+		int32 GroupIndex = 0;
+		while (GroupIndex < Chooser->Groups.Num() && Chooser->Groups[GroupIndex].RowIndex <= ClampedRowIndex)
+		{
+			GroupIndex++;
+		}
+
+		FChooserRowGroup NewGroup;
+		NewGroup.GroupName = GroupName;
+		NewGroup.RowIndex = ClampedRowIndex;
+		Chooser->Groups.Insert(MoveTemp(NewGroup), GroupIndex);
+		return GroupIndex;
+	}
+
+	bool DeleteGroup(UChooserTable* Chooser, int32 GroupIndex)
+	{
+		if (!Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			return false;
+		}
+		Chooser->Groups.RemoveAt(GroupIndex);
+		return true;
+	}
+
+	int32 SetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex, int32 RowIndex)
+	{
+		if (!Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			return INDEX_NONE;
+		}
+		FChooserRowGroup Group = MoveTemp(Chooser->Groups[GroupIndex]);
+		Chooser->Groups.RemoveAt(GroupIndex);
+		const int32 NewGroupIndex = AddGroup(Chooser, RowIndex, Group.GroupName);
+		Chooser->Groups[NewGroupIndex].bExpanded = Group.bExpanded;
+		return NewGroupIndex;
+	}
+
+	int32 FindGroupForRow(const UChooserTable* Chooser, int32 RowIndex)
+	{
+		if (!Chooser->ResultsStructs.IsValidIndex(RowIndex))
+		{
+			return INDEX_NONE;
+		}
+
+		// Groups are sorted, so the last group starting at or before RowIndex contains it.
+		for (int32 GroupIndex = Chooser->Groups.Num() - 1; GroupIndex >= 0; GroupIndex--)
+		{
+			if (Chooser->Groups[GroupIndex].RowIndex <= RowIndex)
+			{
+				return GroupIndex;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	void GetGroupRowRange(const UChooserTable* Chooser, int32 GroupIndex, int32& OutFirstRow, int32& OutEndRow)
+	{
+		const int32 NumRows = Chooser->ResultsStructs.Num();
+		if (!Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			OutFirstRow = OutEndRow = 0;
+			return;
+		}
+
+		OutFirstRow = FMath::Clamp(Chooser->Groups[GroupIndex].RowIndex, 0, NumRows);
+		OutEndRow = Chooser->Groups.IsValidIndex(GroupIndex + 1) ? Chooser->Groups[GroupIndex + 1].RowIndex : NumRows;
+		OutEndRow = FMath::Clamp(OutEndRow, OutFirstRow, NumRows);
+	}
+
+	int32 AddRowToGroup(UChooserTable* Chooser, int32 GroupIndex, FInstancedStruct&& Result)
+	{
+		if (!Chooser->Groups.IsValidIndex(GroupIndex))
+		{
+			return INDEX_NONE;
+		}
+
+		int32 FirstRow, InsertIndex;
+		GetGroupRowRange(Chooser, GroupIndex, FirstRow, InsertIndex);
+
+		InsertRow(Chooser, InsertIndex, MoveTemp(Result));
+		ShiftGroupsForInsertedRows(Chooser, InsertIndex, 1, false, GroupIndex);
+
+		return InsertIndex;
 	}
 
 	void SyncRowCounts(UChooserTable* Chooser)
@@ -498,7 +649,7 @@ namespace UE::ChooserEditor::TableEditing
 		return NewIndex;
 	}
 
-	int32 MoveRows(UChooserTable* Chooser, TConstArrayView<int32> InRowIndices, int32 TargetIndex)
+	int32 MoveRows(UChooserTable* Chooser, TConstArrayView<int32> InRowIndices, int32 TargetIndex, bool bJoinPreviousGroup, int32 TargetGroupIndex)
 	{
 		SyncRowCounts(Chooser);
 
@@ -565,7 +716,136 @@ namespace UE::ChooserEditor::TableEditing
 			}
 		}
 
+		Chooser->ShiftGroupsForDeletedRows(Rows);
+		ShiftGroupsForInsertedRows(Chooser, FirstMovedRow, Rows.Num(), bJoinPreviousGroup, TargetGroupIndex);
+
 		return FirstMovedRow;
+	}
+
+	namespace Private
+	{
+		TArray<int32> GetSortedValidRows(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+		{
+			TArray<int32> Rows;
+			for (int32 RowIndex : RowIndices)
+			{
+				if (Chooser->ResultsStructs.IsValidIndex(RowIndex))
+				{
+					Rows.AddUnique(RowIndex);
+				}
+			}
+			Rows.Sort();
+			return Rows;
+		}
+	}
+
+	bool CanMoveRowsUp(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+	{
+		const TArray<int32> Rows = Private::GetSortedValidRows(Chooser, RowIndices);
+		if (Rows.IsEmpty())
+		{
+			return false;
+		}
+		return Rows[0] > 0 || FindGroupForRow(Chooser, 0) != INDEX_NONE;
+	}
+
+	bool CanMoveRowsDown(const UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+	{
+		const TArray<int32> Rows = Private::GetSortedValidRows(Chooser, RowIndices);
+		if (Rows.IsEmpty())
+		{
+			return false;
+		}
+
+		const int32 NumRows = Chooser->ResultsStructs.Num();
+		return Rows.Last() < NumRows - 1 || Chooser->Groups.ContainsByPredicate([NumRows](const FChooserRowGroup& Group)
+		{
+			return Group.RowIndex == NumRows;
+		});
+	}
+
+	int32 MoveRowsUp(UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+	{
+		if (!CanMoveRowsUp(Chooser, RowIndices))
+		{
+			return INDEX_NONE;
+		}
+
+		const TArray<int32> Rows = Private::GetSortedValidRows(Chooser, RowIndices);
+		TArray<FChooserRowGroup>& Groups = Chooser->Groups;
+		const int32 MinRow = Rows[0];
+
+		// Take the last group starting at MinRow, so the rows move past one header even when empty groups also start there.
+		const int32 GroupAbove = Groups.FindLastByPredicate([MinRow](const FChooserRowGroup& Group)
+		{
+			return Group.RowIndex == MinRow;
+		});
+
+		if (GroupAbove == INDEX_NONE)
+		{
+			return MoveRows(Chooser, Rows, MinRow - 1);
+		}
+
+		// Moving rows up past a group header moves the header below the rows instead.
+		const int32 EndRow = MinRow + Rows.Num();
+		const bool bContiguous = Rows.Last() == EndRow - 1;
+		const bool bSpansNextHeader = Groups.IsValidIndex(GroupAbove + 1) && Groups[GroupAbove + 1].RowIndex < EndRow;
+		if (!bContiguous || bSpansNextHeader)
+		{
+			// Gather the rows at the top of GroupAbove, which pushes any later headers they span below them.
+			MoveRows(Chooser, Rows, MinRow, false, GroupAbove);
+		}
+
+		int32 NewGroupRowIndex = EndRow;
+		if (Groups.IsValidIndex(GroupAbove + 1))
+		{
+			NewGroupRowIndex = FMath::Min(NewGroupRowIndex, Groups[GroupAbove + 1].RowIndex);
+		}
+		Groups[GroupAbove].RowIndex = NewGroupRowIndex;
+		return MinRow;
+	}
+
+	int32 MoveRowsDown(UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+	{
+		if (!CanMoveRowsDown(Chooser, RowIndices))
+		{
+			return INDEX_NONE;
+		}
+
+		const TArray<int32> Rows = Private::GetSortedValidRows(Chooser, RowIndices);
+		TArray<FChooserRowGroup>& Groups = Chooser->Groups;
+		const int32 MaxRow = Rows.Last();
+
+		// Take the first group starting right after MaxRow, so the rows move past one header even when empty groups also start there.
+		const int32 GroupBelow = Groups.IndexOfByPredicate([MaxRow](const FChooserRowGroup& Group)
+		{
+			return Group.RowIndex == MaxRow + 1;
+		});
+
+		if (GroupBelow == INDEX_NONE)
+		{
+			// Insert the rows after the row below them, so they stay in that row's group.
+			return MoveRows(Chooser, Rows, MaxRow + 2, true);
+		}
+
+		// Moving rows down past a group header moves the header above the rows instead.
+		const int32 FirstRow = MaxRow + 1 - Rows.Num();
+		const bool bContiguous = Rows[0] == FirstRow;
+		const bool bSpansPreviousHeader = Groups.IsValidIndex(GroupBelow - 1) && Groups[GroupBelow - 1].RowIndex > FirstRow;
+		if (!bContiguous || bSpansPreviousHeader)
+		{
+			// Gather the rows at the bottom of the group before GroupBelow, which pulls any earlier headers they span above them.
+			// GroupBelow - 1 is INDEX_NONE when no group comes before GroupBelow, and then bJoinPreviousGroup leaves the rows ungrouped.
+			MoveRows(Chooser, Rows, MaxRow + 1, true, GroupBelow - 1);
+		}
+
+		int32 NewGroupRowIndex = FirstRow;
+		if (Groups.IsValidIndex(GroupBelow - 1))
+		{
+			NewGroupRowIndex = FMath::Max(NewGroupRowIndex, Groups[GroupBelow - 1].RowIndex);
+		}
+		Groups[GroupBelow].RowIndex = NewGroupRowIndex;
+		return FirstRow;
 	}
 
 	UChooserTable* DuplicateNestedChooser(UChooserTable* Chooser, UChooserTable* NewOuter, FDuplicatedChoosers& DuplicatedChoosers, bool bReuseExistingByName)
@@ -601,6 +881,7 @@ namespace UE::ChooserEditor::TableEditing
 
 		NewTable->ResultsStructs = Chooser->ResultsStructs;
 		NewTable->DisabledRows = Chooser->DisabledRows;
+		NewTable->Groups = Chooser->Groups;
 		NewTable->FallbackResult = Chooser->FallbackResult;
 
 		// deep copy any choosers nested inside this one
@@ -623,7 +904,7 @@ namespace UE::ChooserEditor::TableEditing
 		return NewTable;
 	}
 
-	UChooserTable* CopyRowsToClipboard(UChooserTable* Chooser, TConstArrayView<int32> RowIndices)
+	UChooserTable* CopyRowsToClipboard(UChooserTable* Chooser, TConstArrayView<int32> RowIndices, TConstArrayView<int32> GroupIndices)
 	{
 		UChooserTable* CopyData = Private::MakeClipboard(Chooser);
 		FDuplicatedChoosers DuplicatedChoosers;
@@ -657,6 +938,29 @@ namespace UE::ChooserEditor::TableEditing
 			CopyData->DisabledRows[Index] = Chooser->IsRowDisabled(Rows[Index]);
 		}
 		Private::DuplicateNestedResults(CopyData->ResultsStructs, CopyData, DuplicatedChoosers, false);
+
+		TArray<int32> Groups;
+		for (int32 GroupIndex : GroupIndices)
+		{
+			if (Chooser->Groups.IsValidIndex(GroupIndex))
+			{
+				Groups.AddUnique(GroupIndex);
+			}
+		}
+		Groups.Sort();
+
+		// Each copied group starts at the first copied row at or after its first row, so it keeps the copied rows it held.
+		for (int32 GroupIndex : Groups)
+		{
+			FChooserRowGroup& CopiedGroup = CopyData->Groups.Add_GetRef(Chooser->Groups[GroupIndex]);
+			CopiedGroup.RowIndex = Algo::LowerBound(Rows, Chooser->Groups[GroupIndex].RowIndex);
+		}
+
+		if (Rows.IsEmpty() && !bCopyFallback && !CopyData->Groups.IsEmpty())
+		{
+			// Without rows or a fallback there's no cell data to copy, and Paste would add any columns as new columns.
+			return CopyData;
+		}
 
 		// copy all columns, with the cell data for the copied rows
 		CopyData->ColumnsStructs = Chooser->ColumnsStructs;
@@ -702,13 +1006,14 @@ namespace UE::ChooserEditor::TableEditing
 		return CopyData;
 	}
 
-	FPasteResult Paste(UChooserTable* Chooser, UChooserTable* PastedContent, int32 RowInsertIndex, int32 ColumnInsertIndex, bool bReuseNestedChoosersByName)
+	FPasteResult Paste(UChooserTable* Chooser, UChooserTable* PastedContent, int32 RowInsertIndex, int32 ColumnInsertIndex, bool bReuseNestedChoosersByName,
+		bool bJoinPreviousGroup, int32 TargetGroupIndex)
 	{
 		FPasteResult Result;
 		SyncRowCounts(Chooser);
 		const int32 RandomizeColumnIndex = Private::FindRandomizeColumn(Chooser);
 
-		if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid())
+		if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid() && PastedContent->Groups.IsEmpty())
 		{
 			// pasting columns, never after a randomize column
 			int32 InsertColumnIndex = FMath::Clamp(ColumnInsertIndex, 0, Chooser->ColumnsStructs.Num());
@@ -759,6 +1064,12 @@ namespace UE::ChooserEditor::TableEditing
 		const int32 RowsToPaste = PastedContent->ResultsStructs.Num();
 		const int32 InsertIndex = FMath::Clamp(RowInsertIndex, 0, Chooser->ResultsStructs.Num());
 
+		// Pasted groups go right after the group the pasted rows join, so they start among the pasted rows.
+		// A pasted group then holds every row after its first row up to the next header, including rows already there.
+		const int32 PastedGroupsIndex = PastedContent->Groups.IsEmpty()
+			? INDEX_NONE
+			: Private::FindGroupJoinedByInsert(Chooser, InsertIndex, bJoinPreviousGroup, TargetGroupIndex) + 1;
+
 		if (RowsToPaste > 0)
 		{
 			TArray<bool> PastedDisabledRows = PastedContent->DisabledRows;
@@ -777,8 +1088,28 @@ namespace UE::ChooserEditor::TableEditing
 				}
 			}
 
+			ShiftGroupsForInsertedRows(Chooser, InsertIndex, RowsToPaste, bJoinPreviousGroup, TargetGroupIndex);
+
 			Result.FirstRow = InsertIndex;
 			Result.NumRows = RowsToPaste;
+		}
+
+		if (PastedGroupsIndex != INDEX_NONE)
+		{
+			// Clipboard group starts index the pasted rows, so offset them by InsertIndex.
+			TArray<FChooserRowGroup> PastedGroups = PastedContent->Groups;
+			PastedGroups.StableSort([](const FChooserRowGroup& A, const FChooserRowGroup& B)
+			{
+				return A.RowIndex < B.RowIndex;
+			});
+			for (int32 Index = 0; Index < PastedGroups.Num(); Index++)
+			{
+				FChooserRowGroup& PastedGroup = PastedGroups[Index];
+				PastedGroup.RowIndex = InsertIndex + FMath::Clamp(PastedGroup.RowIndex, 0, RowsToPaste);
+				Chooser->Groups.Insert(MoveTemp(PastedGroup), PastedGroupsIndex + Index);
+			}
+			Result.FirstGroup = PastedGroupsIndex;
+			Result.NumGroups = PastedGroups.Num();
 		}
 
 		if (PastedContent->FallbackResult.IsValid())

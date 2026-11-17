@@ -26,6 +26,8 @@ public:
 	TSharedPtr<FUICommandInfo> MoveRight;
 	TSharedPtr<FUICommandInfo> MoveUp;
 	TSharedPtr<FUICommandInfo> MoveDown;
+	TSharedPtr<FUICommandInfo> AddGroup;
+	TSharedPtr<FUICommandInfo> SelectGroupRows;
 
 	/** Initialize commands */
 	virtual void RegisterCommands() override
@@ -39,6 +41,8 @@ public:
 		UI_COMMAND(MoveRight, "Move Right", "Move the selected column to the right", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Right))
 		UI_COMMAND(MoveUp, "Move Up", "Move the selected row(s) up", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Up))
 		UI_COMMAND(MoveDown, "Move Down", "Move the selecte row(s) down", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::Down))
+		UI_COMMAND(AddGroup, "Add Group", "Insert a group header above the first selected row.  The group contains the rows up to the next group.", EUserInterfaceActionType::Button, FInputChord())
+		UI_COMMAND(SelectGroupRows, "Select All Group Rows", "Select all the rows in the selected group(s)", EUserInterfaceActionType::Button, FInputChord())
 	}
 };
 	
