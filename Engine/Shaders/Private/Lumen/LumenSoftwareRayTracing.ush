@@ -563,6 +563,7 @@ FTraceMeshHeightfieldResult ConeTraceHeightfield(
 			OutResult.Lighting = 0;
 		}
 		OutResult.Transparency = 0;
+		OutResult.GeometryWorldNormal = SampleNormal;
 	}
 #endif
 	OutResult.NumOverlaps = NumHeightfields;
@@ -625,6 +626,7 @@ void ConeTraceMeshSDFsAndInterpolateFromCards(
 
 		OutResult.Lighting = SurfaceCacheSample.Radiance;
 		OutResult.Transparency = 0.0f;
+		OutResult.GeometryWorldNormal = TraceSDFData.HitNormal;
 		OutResult.WorldVelocity = TraceSDFData.WorldVelocity;
 	}
 

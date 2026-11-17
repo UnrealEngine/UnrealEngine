@@ -293,6 +293,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		bool bNeedsHitLightingPass = false;
 		bool bNeedsFog = true;
+		bool bApplySkylightLeaking = Result.bIsHit;
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT || RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
 		{
 			if (Result.bIsHit && (HitLightingForceEnabled != 0 || !Result.bIsRadianceCompleted))
@@ -307,6 +308,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 				{
 					bNeedsHitLightingPass = false;
 					bNeedsFog = false;
+					bApplySkylightLeaking = false;
 				}
 			}
 		}
@@ -381,7 +383,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			ApplySkylightToTraceResult(RayData.Direction, TraceResult);
 		}
 
-		TraceResult.Lighting += GetSkylightLeakingForReflections(Ray.Direction, TraceResult.GeometryWorldNormal, TraceResult.OpaqueHitDistance);
+		if (bApplySkylightLeaking)
+		{
+			TraceResult.Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal);
+		}
+
 		TraceResult.Lighting *= View.PreExposure;
 
 		if (bNeedsFog && SampleHeightFog > 0)
