@@ -3,6 +3,7 @@
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionModule.h"
 #include "MeshPartitionSettings.h"
+#include "Async/Async.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -30,8 +31,7 @@ UMeshPartitionDefinition::UMeshPartitionDefinition()
 	}
 
 #if WITH_EDITOR
-	// Install a delegate to catch when referenced objects are modified and notify
-	FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &UMeshPartitionDefinition::OnObjectModified);
+	BindOnObjectModified();
 #endif // WITH_EDITOR
 }
 
@@ -187,6 +187,8 @@ void UMeshPartitionDefinition::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	BindOnObjectModified();
+
 	if (GetLinkerCustomVersion(MeshPartition::FCustomVersion::GUID) < MeshPartition::FCustomVersion::BuildVariantCleanup)
 	{
 		CompiledSectionBuildVariants = BuildVariants_DEPRECATED;
@@ -455,6 +457,30 @@ TArray<FName> UMeshPartitionDefinition::GetAllCompiledSectionBuildVariantNames()
 	}
 
 	return Result;
+}
+
+void UMeshPartitionDefinition::BindOnObjectModified()
+{
+	// The delegate is game-thread state
+	if (IsInGameThread())
+	{
+		if (!OnObjectModifiedHandle.IsValid())
+		{
+			// Catches modifications of referenced objects and notifies
+			OnObjectModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &UMeshPartitionDefinition::OnObjectModified);
+		}
+	}
+	else if (!HasAnyFlags(RF_NeedPostLoad))
+	{
+		// A loaded object binds from PostLoad on the game thread; any other object has no later call to rely on
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = MakeWeakObjectPtr(this)]()
+		{
+			if (UMeshPartitionDefinition* Definition = WeakThis.Get())
+			{
+				Definition->BindOnObjectModified();
+			}
+		});
+	}
 }
 
 void UMeshPartitionDefinition::OnObjectModified(UObject* InObject)

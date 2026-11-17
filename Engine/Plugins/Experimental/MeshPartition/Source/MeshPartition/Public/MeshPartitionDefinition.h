@@ -279,6 +279,11 @@ private:
 	
 	UE_API void OnObjectModified(UObject* InObject);
 
+	// Binds OnObjectModified once
+	void BindOnObjectModified();
+
+	FDelegateHandle OnObjectModifiedHandle;
+
 	// Renames duplicate entries in ModifierTypePriorities so every layer name is unique. None entries are
 	// ignored and may remain duplicated. If InChangedIndex is a valid index, only that entry is renamed;
 	// otherwise (e.g. INDEX_NONE when the whole array was assigned) later duplicates are renamed, keeping
