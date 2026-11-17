@@ -26,6 +26,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogLocTextHelper, Log, All);
 namespace LocTextHelper
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;
+
+	/** Whether the file, or in a dry run the _dryrun file standing in for it, is there to be read. */
+	static bool FileExistsToRead(const FString& InFilePath)
+	{
+		return FPaths::FileExists(InFilePath)
+			|| (UE::Localization::FileUtil::IsDryRun() && FPaths::FileExists(UE::Localization::FileUtil::GetDryRunPath(InFilePath)));
+	}
 }
 
 bool FLocTextPlatformSplitUtils::ShouldSplitPlatformData(const ELocTextPlatformSplitMode& InSplitMode)
@@ -1333,10 +1340,10 @@ FLocTextWordCounts FLocTextHelper::GetWordCountReport(const FDateTime& InTimesta
 	};
 
 	// First load in the base report
-	if (InBaseReportFilePath && FPaths::FileExists(InBaseReportFilePath))
+	if (InBaseReportFilePath && LocTextHelper::FileExistsToRead(InBaseReportFilePath))
 	{
 		FString BaseReportCSV;
-		if (FFileHelper::LoadFileToString(BaseReportCSV, InBaseReportFilePath))
+		if (FFileHelper::LoadFileToString(BaseReportCSV, *UE::Localization::FileUtil::ResolveReadPath(InBaseReportFilePath)))
 		{
 			FText BaseReportError;
 			if (!WordCounts.FromCSV(BaseReportCSV, &BaseReportError))
@@ -1616,9 +1623,12 @@ TSharedPtr<FInternationalizationManifest> FLocTextHelper::LoadManifestImpl(const
 {
 	TSharedRef<FInternationalizationManifest> LocalManifest = MakeShared<FInternationalizationManifest>();
 
-	auto LoadSingleManifest = [this, &LocalManifest, &OutError](const FString& InManifestFilePathToLoad, const FName InPlatformName) -> bool
+	auto LoadSingleManifest = [this, &LocalManifest, &OutError](const FString& InManifestFilePath, const FName InPlatformName) -> bool
 	{
 		bool bLoaded = false;
+
+		// A dry run reads what an earlier step of it wrote, when there is one
+		const FString InManifestFilePathToLoad = UE::Localization::FileUtil::ResolveReadPath(InManifestFilePath);
 
 		if (LocFileNotifies.IsValid())
 		{
@@ -1645,7 +1655,7 @@ TSharedPtr<FInternationalizationManifest> FLocTextHelper::LoadManifestImpl(const
 	// Attempt to load an existing manifest first
 	if (EnumHasAnyFlags(InLoadFlags, ELocTextHelperLoadFlags::Load))
 	{
-		const bool bExists = FPaths::FileExists(InManifestFilePath);
+		const bool bExists = LocTextHelper::FileExistsToRead(InManifestFilePath);
 
 		if (bExists)
 		{
@@ -1661,7 +1671,7 @@ TSharedPtr<FInternationalizationManifest> FLocTextHelper::LoadManifestImpl(const
 					if (bIsDirectory)
 					{
 						const FString PlatformManifestFilePath = FilenameOrDirectory / PlatformManifestName;
-						if (FPaths::FileExists(PlatformManifestFilePath))
+						if (LocTextHelper::FileExistsToRead(PlatformManifestFilePath))
 						{
 							const FString SplitPlatformName = FPaths::GetCleanFilename(FilenameOrDirectory);
 							bLoadedAll &= LoadSingleManifest(PlatformManifestFilePath, *SplitPlatformName);
@@ -1787,9 +1797,12 @@ TSharedPtr<FInternationalizationArchive> FLocTextHelper::LoadArchiveImpl(const F
 {
 	TSharedRef<FInternationalizationArchive> LocalArchive = MakeShared<FInternationalizationArchive>();
 
-	auto LoadSingleArchive = [this, &LocalArchive, &OutError](const FString& InArchiveFilePathToLoad) -> bool
+	auto LoadSingleArchive = [this, &LocalArchive, &OutError](const FString& InArchiveFilePath) -> bool
 	{
 		bool bLoaded = false;
+
+		// A dry run reads what an earlier step of it wrote, when there is one
+		const FString InArchiveFilePathToLoad = UE::Localization::FileUtil::ResolveReadPath(InArchiveFilePath);
 
 		if (LocFileNotifies.IsValid())
 		{
@@ -1825,7 +1838,7 @@ TSharedPtr<FInternationalizationArchive> FLocTextHelper::LoadArchiveImpl(const F
 	// Attempt to load an existing archive first
 	if (EnumHasAnyFlags(InLoadFlags, ELocTextHelperLoadFlags::Load))
 	{
-		const bool bExists = FPaths::FileExists(InArchiveFilePath);
+		const bool bExists = LocTextHelper::FileExistsToRead(InArchiveFilePath);
 
 		if (bExists)
 		{
@@ -1843,7 +1856,7 @@ TSharedPtr<FInternationalizationArchive> FLocTextHelper::LoadArchiveImpl(const F
 					if (bIsDirectory)
 					{
 						const FString PlatformArchiveFilePath = FilenameOrDirectory / PlatformArchiveCulture / PlatformArchiveName;
-						if (FPaths::FileExists(PlatformArchiveFilePath))
+						if (LocTextHelper::FileExistsToRead(PlatformArchiveFilePath))
 						{
 							bLoadedAll &= LoadSingleArchive(PlatformArchiveFilePath);
 						}

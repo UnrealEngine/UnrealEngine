@@ -141,11 +141,19 @@ namespace EpicGames.CrowdinLocalization
 				ProjectLanguages.Add(LanguageId);
 			}
 
-			string UpdateProjectUrl = $"https://api.crowdin.com/api/v2/projects/{Config.ProjectId}";
-			string UpdateTargetLanguagesResult = await CrowdInRequest<string>(HttpMethod.Patch, UpdateProjectUrl,
-				new[] { new { op = "replace", path = "/targetLanguageIds", value = ProjectLanguages.ToArray() } });
+			// A dry run changes nothing at the vendor
+			if (bIsRunningDryRun)
+			{
+				Console.WriteLine("Dry run: would set the project's target languages to {0}.", String.Join(", ", ProjectLanguages));
+			}
+			else
+			{
+				string UpdateProjectUrl = $"https://api.crowdin.com/api/v2/projects/{Config.ProjectId}";
+				string UpdateTargetLanguagesResult = await CrowdInRequest<string>(HttpMethod.Patch, UpdateProjectUrl,
+					new[] { new { op = "replace", path = "/targetLanguageIds", value = ProjectLanguages.ToArray() } });
 
-			Console.WriteLine(UpdateTargetLanguagesResult);
+				Console.WriteLine(UpdateTargetLanguagesResult);
+			}
 
 			if (!String.IsNullOrEmpty(LocalizationBranchName))
 			{
@@ -154,7 +162,13 @@ namespace EpicGames.CrowdinLocalization
 					new { name = SlugBranchName(LocalizationBranchName) });
 
 				DataEnvelope<BranchInfo> ExistingBranch = BranchList.Data.FirstOrDefault();
-				if (ExistingBranch == null)
+				if (ExistingBranch == null && bIsRunningDryRun)
+				{
+					// Without the branch there is nothing of it to download
+					Console.WriteLine("Dry run: would create the branch '{0}', so nothing will be downloaded.", LocalizationBranchName);
+					bDryRunBranchIsMissing = true;
+				}
+				else if (ExistingBranch == null)
 				{
 					string AddBranchUrl = $"https://api.crowdin.com/api/v2/projects/{Config.ProjectId}/branches";
 					BranchInfo AddBranchResult = await CrowdInRequest<BranchInfo>(HttpMethod.Post, AddBranchUrl,
@@ -171,6 +185,11 @@ namespace EpicGames.CrowdinLocalization
 
 		public async override Task DownloadProjectFromLocalizationProvider(string ProjectName, ProjectImportExportInfo ProjectImportInfo)
 		{
+			if (bDryRunBranchIsMissing)
+			{
+				return;
+			}
+
 			// Get the latest files for each culture.
 			foreach (var Culture in ProjectImportInfo.CulturesToGenerate)
 			{
@@ -196,6 +215,11 @@ namespace EpicGames.CrowdinLocalization
 			var CultureDirectory = (ProjectImportInfo.bUseCultureDirectory) ? new DirectoryInfo(Path.Combine(DestinationDirectory.FullName, Culture)) : DestinationDirectory;
 
 			var ExportFile = new FileInfo(Path.Combine(CultureDirectory.FullName, ProjectImportInfo.PortableObjectName));
+			// A dry run downloads beside the file held rather than over it, and the import reads that _dryrun file in its place
+			if (bIsRunningDryRun)
+			{
+				ExportFile = new FileInfo(LocalizationDryRun.GetDryRunPath(ExportFile.FullName));
+			}
 			var CrowdinFilename = GetCrowdinFilename(ProjectImportInfo.PortableObjectName, Platform);
 
 			Console.WriteLine("Exporting: '{0}' as '{1}' ({2})", CrowdinFilename, ExportFile.FullName, Culture);
@@ -255,7 +279,9 @@ namespace EpicGames.CrowdinLocalization
 					}
 				}
 
-				// Also update the back-up copy so we can diff against what we got from crowdin, and what the gather commandlet produced
+				// Also update the back-up copy so we can diff against what we got from crowdin, and what the gather commandlet produced.
+				// A dry run keeps none, as it would be a real file, and opened in revision control.
+				if (!bIsRunningDryRun)
 				{
 					var ExportFileCopy = new FileInfo(Path.Combine(ExportFile.DirectoryName, String.Format("{0}_FromCrowdin{1}", Path.GetFileNameWithoutExtension(ExportFile.Name), ExportFile.Extension)));
 
@@ -514,6 +540,9 @@ namespace EpicGames.CrowdinLocalization
 
 		private JsonSerializerOptions JsonOptions;
 		private int? BranchId;
+
+		/** Set in a dry run when the branch does not exist yet, as a real run would create it */
+		private bool bDryRunBranchIsMissing = false;
 
 		// Crowdin mostly uses the same language codes as Unreal, however there are some differences
 		// See: https://support.crowdin.com/api/language-codes/

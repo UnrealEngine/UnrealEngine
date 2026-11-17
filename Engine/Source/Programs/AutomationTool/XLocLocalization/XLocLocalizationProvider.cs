@@ -183,6 +183,11 @@ namespace EpicGames.XLocLocalization
 					using (var ResponseStream = Response.GetResponseStream())
 					{
 						var ExportFile = new FileInfo(Path.Combine(CultureDirectory.FullName, ProjectImportInfo.PortableObjectName));
+						// A dry run downloads beside the file held rather than over it, and the import reads that _dryrun file in its place
+						if (bIsRunningDryRun)
+						{
+							ExportFile = new FileInfo(LocalizationDryRun.GetDryRunPath(ExportFile.FullName));
+						}
 
 						// Write out the updated PO file so that the gather commandlet will import the new data from it
 						{
@@ -206,7 +211,9 @@ namespace EpicGames.XLocLocalization
 							}
 						}
 
-						// Also update the back-up copy so we can diff against what we got from XLoc, and what the gather commandlet produced
+						// Also update the back-up copy so we can diff against what we got from XLoc, and what the gather commandlet produced.
+						// A dry run keeps none, as it would be a real file, and opened in revision control.
+						if (!bIsRunningDryRun)
 						{
 							var ExportFileCopy = new FileInfo(Path.Combine(ExportFile.DirectoryName, String.Format("{0}_FromXLoc{1}", Path.GetFileNameWithoutExtension(ExportFile.Name), ExportFile.Extension)));
 

@@ -217,6 +217,25 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 	return true;
 }
 
+int32 FLocalizationSCC::GetNumCheckedOutFiles() const
+{
+	UE::TScopeLock _(FilesMutex);
+	return CheckedOutFiles.Num();
+}
+
+void FLocalizationSCC::TrackCheckedOutFiles(const TArray<FString>& InFiles)
+{
+	UE::TScopeLock _(FilesMutex);
+
+	// Into the same set CheckOutFile fills, and made absolute for the same reason it makes them
+	// absolute: CheckinFiles matches these against what the provider reports, which is never relative.
+	CheckedOutFiles.Reserve(CheckedOutFiles.Num() + InFiles.Num());
+	for (const FString& File : InFiles)
+	{
+		CheckedOutFiles.Add(FPaths::ConvertRelativePathToFull(File));
+	}
+}
+
 bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CheckinFiles must be called on the game-thread"));

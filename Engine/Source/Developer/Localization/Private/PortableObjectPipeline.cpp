@@ -192,8 +192,17 @@ namespace
 		return POEntryToCommentMap;
 	}
 
-	bool LoadPOFile(const FString& POFilePath, FPortableObjectFormatDOM& OutPortableObject)
+	/** Whether the file, or in a dry run the _dryrun file standing in for it, is there to be read. */
+	bool POFileExistsToRead(const FString& POFilePath)
 	{
+		return FPaths::FileExists(POFilePath)
+			|| (UE::Localization::FileUtil::IsDryRun() && FPaths::FileExists(UE::Localization::FileUtil::GetDryRunPath(POFilePath)));
+	}
+
+	bool LoadPOFile(const FString& InPOFilePath, FPortableObjectFormatDOM& OutPortableObject)
+	{
+		// A dry run reads what an earlier step of it wrote, when there is one: a download, or an export
+		const FString POFilePath = UE::Localization::FileUtil::ResolveReadPath(InPOFilePath);
 		if (!FPaths::FileExists(POFilePath))
 		{
 			UE_LOGF(LogPortableObjectPipeline, Log, "Could not find file %ls", *POFilePath);
@@ -221,7 +230,7 @@ namespace
 	{
 		using namespace PortableObjectPipeline;
 
-		if (!FPaths::FileExists(InPOFilePath))
+		if (!POFileExistsToRead(InPOFilePath))
 		{
 			UE_LOGF(LogPortableObjectPipeline, Log, "Could not find file %ls", *InPOFilePath);
 			return true; // We don't fail on a missing file as the automation pipeline will always import before an export for a new language

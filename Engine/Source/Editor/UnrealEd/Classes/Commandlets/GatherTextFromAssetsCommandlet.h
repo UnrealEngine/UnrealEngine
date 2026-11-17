@@ -109,7 +109,7 @@ public:
 
 	//~ End UCommandlet Interface
 	//~ Begin UGatherTextCommandletBase  Interface
-	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override;
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override;
 	virtual bool CanGatherIncrementally() const override { return true; }
 	//~ End UGatherTextCommandletBase  Interface
 

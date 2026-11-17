@@ -21,5 +21,10 @@ public:
 	//~ End UCommandlet Interface
 	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::UpdateArchives; }
 	virtual bool CanParallelize() const override { return true; }
+	/** Writes only through WriteFileIfModified, so a dry run writes its _dryrun files. */
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
+	{
+		return true;
+	}
 #endif
 };

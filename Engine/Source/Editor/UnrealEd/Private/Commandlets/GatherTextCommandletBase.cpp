@@ -89,7 +89,12 @@ const TCHAR* LexToString(EGatherTextCommandletPhase Phase)
 const TCHAR* UGatherTextCommandletBase::ConfigParam = TEXT("Config");
 const TCHAR* UGatherTextCommandletBase::EnableSourceControlSwitch = TEXT("EnableSCC");
 const TCHAR* UGatherTextCommandletBase::DisableSubmitSwitch = TEXT("DisableSCCSubmit");
+const TCHAR* UGatherTextCommandletBase::DryRunSwitch = TEXT("DryRun");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const TCHAR* UGatherTextCommandletBase::PreviewSwitch = TEXT("Preview");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+const TCHAR* UGatherTextCommandletBase::DisableDryRunStartCleanupSwitch = TEXT("DisableDryRunStartCleanup");
+const TCHAR* UGatherTextCommandletBase::EnableDryRunEndCleanupSwitch = TEXT("EnableDryRunEndCleanup");
 const TCHAR* UGatherTextCommandletBase::GatherTypeParam = TEXT("GatherType");
 const TCHAR* UGatherTextCommandletBase::SkipNestedMacroPrepassSwitch = TEXT("SkipNestedMacroPrepass");
 const TCHAR* UGatherTextCommandletBase::WorkspaceRevisionParam = TEXT("WorkspaceRevision");
@@ -143,6 +148,13 @@ void UGatherTextCommandletBase::BeginDestroy()
 void UGatherTextCommandletBase::CreateCustomEngine(const FString& Params)
 {
 	GEngine = GEditor = NULL;//Force a basic default engine. 
+}
+
+bool UGatherTextCommandletBase::IsDryRun(const TArray<FString>& Switches)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Switches.Contains(DryRunSwitch) || Switches.Contains(PreviewSwitch);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UGatherTextCommandletBase::IsSplitPlatformName(const FName InPlatformName) const

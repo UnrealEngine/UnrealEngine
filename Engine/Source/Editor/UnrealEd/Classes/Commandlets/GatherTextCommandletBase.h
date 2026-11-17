@@ -215,14 +215,27 @@ public:
 	static UNREALED_API const FString& GetProjectBasePath();
 
 	/**
-	* Returns true if this commandlet should run during a preview run.
-	* Override in child classes to conditionally skip a commandlet from being run.
-	* Most commandlets that require source control, write to files etc should be skipped for preview runs
-	*/
+	 * Returns true if this commandlet should run during a dry run (-DryRun).
+	 * A dry run changes none of the real files: what UE::Localization::FileUtil::WriteFileIfModified writes goes to a
+	 * _dryrun file beside the real one, which later steps read in its place. A commandlet that writes only that way,
+	 * and changes nothing else (revision control, assets, other files), can return true; any other should be skipped.
+	 */
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+	{
+		// Forwards to the deprecated name so a commandlet that still overrides it keeps its behaviour
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ShouldRunInPreview(Switches, ParamVals);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "-Preview is now -DryRun: override ShouldRunInDryRun instead.")
 	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
 	{
 		return false;
 	}
+
+	/** Whether the switches ask for a dry run, through -DryRun or its deprecated name -Preview. */
+	static UNREALED_API bool IsDryRun(const TArray<FString>& Switches);
 
 	/**
 	 * Returns true if this step can take part in an incremental gather (-IncrementalGather), ie, it can update the manifest from only the
@@ -301,7 +314,11 @@ protected:
 	static UNREALED_API const TCHAR* ConfigParam;
 	static UNREALED_API const TCHAR* EnableSourceControlSwitch;
 	static UNREALED_API const TCHAR* DisableSubmitSwitch;
+	static UNREALED_API const TCHAR* DryRunSwitch;
+	UE_DEPRECATED(6.0, "-Preview is now -DryRun: use DryRunSwitch, or IsDryRun to accept both.")
 	static UNREALED_API const TCHAR* PreviewSwitch;
+	static UNREALED_API const TCHAR* DisableDryRunStartCleanupSwitch;
+	static UNREALED_API const TCHAR* EnableDryRunEndCleanupSwitch;
 	static UNREALED_API const TCHAR* GatherTypeParam;
 	static UNREALED_API const TCHAR* SkipNestedMacroPrepassSwitch;
 	static UNREALED_API const TCHAR* WorkspaceRevisionParam;

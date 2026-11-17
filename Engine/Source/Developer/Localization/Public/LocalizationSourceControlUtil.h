@@ -37,6 +37,15 @@ public:
 
 	/** Attempt to check-out the given file; if called during a parallel tasks block, the file will be made writable and the check-out request deferred */
 	UE_API bool CheckOutFile(const FString& InFile, FText& OutError);
+	/** Record files already opened elsewhere so a later CheckinFiles covers them. For a caller that opened a large
+	 * set in one batched operation: a run opens thousands of .po files, and a round trip each would cost more than
+	 * the run. The files must already be open; this only adds them to the set. */
+	UE_API void TrackCheckedOutFiles(const TArray<FString>& InFiles);
+
+	/** How many files are tracked as checked-out. CheckinFiles succeeds when there is nothing to check in, which is
+	 * correct but indistinguishable from having checked something in. */
+	UE_API int32 GetNumCheckedOutFiles() const;
+
 	/** Attempt to check-in every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */
 	UE_API bool CheckinFiles(const FText& InChangeDescription, FText& OutError);
 	/** Attempt to revert every file that is currently tracked as checked-out; this cannot be called during a parallel tasks block */

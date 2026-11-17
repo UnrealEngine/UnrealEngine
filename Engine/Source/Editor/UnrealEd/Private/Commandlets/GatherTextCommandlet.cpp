@@ -7,6 +7,7 @@
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
+#include "LocalizationFileUtil.h"
 #include "LocInfoFile.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
@@ -41,13 +42,15 @@ UGatherTextCommandlet::UGatherTextCommandlet(const FObjectInitializer& ObjectIni
 const FString UGatherTextCommandlet::UsageText
 	(
 	TEXT("GatherTextCommandlet usage...\r\n")
-	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-Preview -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision> -IncrementalGather]\r\n")
+	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-DryRun -DisableDryRunStartCleanup -EnableDryRunEndCleanup -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision> -IncrementalGather]\r\n")
 	TEXT("    \r\n")
 	TEXT("    <path to config ini file> Full path to the .ini config file that defines what gather steps the commandlet will run.\r\n")
-	TEXT("    Preview\t Runs the commandlet and its child commandlets in preview. Some commandlets will not be executed in preview mode. Use this to dump all generated warnings without writing any files. Using this switch implies -DisableSCCSubmit\r\n")
+	TEXT("    DryRun\t Runs every step without changing any real file: what a step writes goes to a _dryrun file beside the real one, which later steps read in its place, falling back to the real file when there is none. Steps that cannot run that way are skipped. Implies -DisableSCCSubmit, and revision control is not used. -Preview is a deprecated name for it.\r\n")
+	TEXT("    DisableDryRunStartCleanup\t Keeps the _dryrun files already there when a dry run starts, rather than deleting them, for a caller that runs several dry run steps in a row.\r\n")
+	TEXT("    EnableDryRunEndCleanup\t Deletes the _dryrun files when a dry run ends. By default they are left for inspection.\r\n")
 	TEXT("    EnableSCC\t Enables revision control and allows the commandlet to check out files for editing.\r\n")
 	TEXT("    DisableSCCSubmit\t Prevents the commandlet from submitting checked out files in revision control that have been edited.\r\n")
-	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in preview mode). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
+	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in a dry run). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
 	TEXT("Metadata only runs commandlets that gather metadata files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.\r\n")
 	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number). Only pass it when it's known for sure. The steps that record a gather revision next to their manifest record this one; leaving this param out makes them clear the one they recorded, as their manifest no longer matches it.\r\n")
 	TEXT("    IncrementalGather\t Gathers again only the files that changed since each target's gather revision, and keeps the rest of its manifest. A target is gathered in full when that isn't possible (eg, its gather revision or the workspace revision is unknown). Needs -WorkspaceRevision and revision control.\r\n")
@@ -130,11 +133,20 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		return -1;
 	}
 
-	bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
-	if (bRunningInPreview)
+	bRunningDryRun = UGatherTextCommandletBase::IsDryRun(Switches);
+	if (bRunningDryRun)
 	{
-		UE_LOGF(LogGatherTextCommandlet, Display, "Running commandlet in preview mode. Some child commandlets and steps will be skipped.");
-		// -GatherType is only valid in preview mode right now 
+		// The steps are handed -DryRun only, so the deprecated name is reported once, here
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Switches.Remove(UGatherTextCommandletBase::PreviewSwitch) > 0)
+		{
+			UE_LOGF(LogGatherTextCommandlet, Warning, "-Preview is deprecated; use -DryRun instead.");
+			Switches.AddUnique(UGatherTextCommandletBase::DryRunSwitch);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		UE_LOGF(LogGatherTextCommandlet, Display, "Running a dry run: steps write _dryrun files beside the real ones and read them in their place. Steps that cannot run that way are skipped.");
+		// -GatherType is only valid in a dry run right now 
 		if (const FString* GatherTypeParamPtr = ParamVals.Find(UGatherTextCommandletBase::GatherTypeParam))
 		{
 			UE_LOGF(LogGatherTextCommandlet, Display, "Running commandlet with gather type %ls. Only %ls files will be gathered.", **GatherTypeParamPtr, **GatherTypeParamPtr);
@@ -146,9 +158,12 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	// If we are only doing a preview run, we will not be writing to any files that will need to be submitted to source control 
-	const bool bEnableSourceControl = Switches.Contains(UGatherTextCommandletBase::EnableSourceControlSwitch) && !bRunningInPreview;
-	const bool bDisableSubmit = Switches.Contains(UGatherTextCommandletBase::DisableSubmitSwitch) || bRunningInPreview;
+	// A dry run changes no real file, so there is nothing for revision control to open or submit
+	const bool bEnableSourceControl = Switches.Contains(UGatherTextCommandletBase::EnableSourceControlSwitch) && !bRunningDryRun;
+	const bool bDisableSubmit = Switches.Contains(UGatherTextCommandletBase::DisableSubmitSwitch) || bRunningDryRun;
+
+	// Every step of this process writes through the redirection, and reads what earlier steps of it wrote
+	const UE::Localization::FileUtil::FScopedDryRun DryRun(bRunningDryRun);
 
 	TSharedPtr<FLocalizationSCC> CommandletSourceControlInfo;
 	if (bEnableSourceControl)
@@ -189,7 +204,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	}
 
 	// An incremental gather lists the files that changed since each target's gather revision, so it needs revision control (-EnableSCC, which
-	// preview runs don't use)
+	// dry runs don't use)
 	// Note: It only sees the changes submitted between the gather revision and the workspace revision, so the workspace must be synced to the
 	// workspace revision, without local changes (eg, on a build machine): a local change has no revision to record as the gather revision
 	bIncrementalGather = Switches.Contains(UGatherTextCommandletBase::IncrementalGatherSwitch);
@@ -197,10 +212,10 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	{
 		if (!CommandletSourceControlInfo)
 		{
-			UE_LOGFMT(LogGatherTextCommandlet, Error, "An incremental gather (-{incrementalGatherSwitch}) needs revision control (-{enableSourceControlSwitch}), which isn't used in preview (-{previewSwitch}).",
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "An incremental gather (-{incrementalGatherSwitch}) needs revision control (-{enableSourceControlSwitch}), which isn't used in a dry run (-{dryRunSwitch}).",
 				("incrementalGatherSwitch", UGatherTextCommandletBase::IncrementalGatherSwitch),
 				("enableSourceControlSwitch", UGatherTextCommandletBase::EnableSourceControlSwitch),
-				("previewSwitch", UGatherTextCommandletBase::PreviewSwitch),
+				("dryRunSwitch", UGatherTextCommandletBase::DryRunSwitch),
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 			return -1;
@@ -238,6 +253,29 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
+	// Cleared at the start so this run reads nothing a previous one left behind, and kept at the end unless asked, so
+	// what each step produced can be inspected. A caller that runs this as one of several dry run steps keeps them.
+	if (bRunningDryRun && !Switches.Contains(UGatherTextCommandletBase::DisableDryRunStartCleanupSwitch))
+	{
+		// One left behind would be read in place of its real file, so the run would not show what a real one does
+		if (!DeleteDryRunFiles())
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error,
+				"Dry run: could not delete the _dryrun files a previous run left (see the warnings above), which this run would read in place of the real files.",
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (bRunningDryRun && Switches.Contains(UGatherTextCommandletBase::EnableDryRunEndCleanupSwitch))
+		{
+			DeleteDryRunFiles();
+		}
+	};
+
 	// Execute the work
 	{
 		ON_SCOPE_EXIT
@@ -264,7 +302,11 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	CleanupStalePlatformData();
+	// Deletes real per-platform files, which a dry run must not
+	if (!bRunningDryRun)
+	{
+		CleanupStalePlatformData();
+	}
 
 	if (CommandletSourceControlInfo.IsValid() && !bDisableSubmit)
 	{
@@ -490,11 +532,17 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 		Commandlet->Initialize( CommandletGatherManifestHelper, CommandletSourceControlInfo );
 		// As of now, all params and switches (with the exception of config) is passed on to child commandlets
 		// Instead of parsing in child commandlets, we'll just pass the params and switches along to determine if we need to run the child commandlet 
-		// If we are running in preview mode, then most commandlets should be skipped as ShouldRunInPreview() defaults to false in the base class.
-		if (bRunningInPreview && !Commandlet->ShouldRunInPreview(Switches, ParamVals))
+		// In a dry run, a commandlet that has not said it can run as one is skipped, as ShouldRunInDryRun() defaults to false in the base class.
+		if (bRunningDryRun && !Commandlet->ShouldRunInDryRun(Switches, ParamVals))
 		{
-			UE_LOGF(LogGatherTextCommandlet, Display, "Should not run %ls: %ls in preview. Skipping.", *StepName, *CommandletClassName);
+			UE_LOGF(LogGatherTextCommandlet, Display, "Should not run %ls: %ls in a dry run. Skipping.", *StepName, *CommandletClassName);
 			continue;
+		}
+
+		// Where this step writes a report of its own, a dry run writes its _dryrun version too
+		if (FString StepDestinationPath; bRunningDryRun && GetPathFromConfig(*StepName, TEXT("DestinationPath"), StepDestinationPath, GatherTextConfigPath))
+		{
+			DryRunStepDirectories.Add(MoveTemp(StepDestinationPath));
 		}
 
 		FString GeneratedCmdLine = FString::Printf(TEXT("-Config=\"%s\" -Section=%s"), *GatherTextConfigPath, *StepName);
@@ -583,6 +631,18 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 			for (UGatherTextCommandletBase* IncrementalGatherCommandlet : IncrementalGatherCommandlets)
 			{
 				IncrementalGatherCommandlet->SetIncrementalGatherContext(TargetIncrementalGatherContext);
+			}
+		}
+	}
+
+	// Where a dry run of this config writes its _dryrun files
+	if (bRunningDryRun)
+	{
+		for (const TCHAR* PathKey : { TEXT("SourcePath"), TEXT("DestinationPath") })
+		{
+			if (FString TargetPath; GetPathFromConfig(TEXT("CommonSettings"), PathKey, TargetPath, GatherTextConfigPath))
+			{
+				DryRunTargetDirectories.Add(MoveTemp(TargetPath));
 			}
 		}
 	}
@@ -940,6 +1000,27 @@ void UGatherTextCommandlet::CleanupStalePlatformData()
 			RemoveDirectory(*SplitPlatformConfig.Key);
 		}
 	}
+}
+
+bool UGatherTextCommandlet::DeleteDryRunFiles() const
+{
+	int32 NumDeleted = 0;
+	int32 NumFailed = 0;
+	for (const FString& Directory : DryRunTargetDirectories)
+	{
+		int32 NumFailedInDirectory = 0;
+		NumDeleted += UE::Localization::FileUtil::DeleteDryRunFiles(Directory, /*bRecursive*/true, &NumFailedInDirectory);
+		NumFailed += NumFailedInDirectory;
+	}
+	for (const FString& Directory : DryRunStepDirectories)
+	{
+		int32 NumFailedInDirectory = 0;
+		NumDeleted += UE::Localization::FileUtil::DeleteDryRunFiles(Directory, /*bRecursive*/false, &NumFailedInDirectory);
+		NumFailed += NumFailedInDirectory;
+	}
+
+	UE_LOGF(LogGatherTextCommandlet, Display, "Dry run: deleted %d _dryrun file(s), could not delete %d.", NumDeleted, NumFailed);
+	return NumFailed == 0;
 }
 
 FText UGatherTextCommandlet::GetChangelistDescription(const TArray<FString>& GatherTextConfigPaths) const

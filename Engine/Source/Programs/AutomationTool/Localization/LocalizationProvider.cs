@@ -170,6 +170,7 @@ namespace EpicGames.Localization
 
 			LocalizationBranchName = Command.ParseParamValue("LocalizationBranch");
 			bUploadAllCultures = Command.ParseParam("UploadAllCultures");
+			bIsRunningDryRun = Command.ParseParam("DryRun") || Command.ParseParam("Preview");
 		}
 
 		public virtual string GetLocalizationProviderId()
@@ -310,6 +311,12 @@ namespace EpicGames.Localization
 		protected string LocalizationBranchName;
 		protected string RemoteFilenamePrefix;
 		protected bool bUploadAllCultures;
+
+		/// <summary>
+		/// Whether this is a dry run, which changes nothing at the provider and writes what it downloads to the _dryrun
+		/// files beside the real ones (see <see cref="LocalizationDryRun"/>). -Preview is its deprecated name.
+		/// </summary>
+		protected bool bIsRunningDryRun;
 		protected BuildCommand Command;
 		protected int PendingChangeList;
 

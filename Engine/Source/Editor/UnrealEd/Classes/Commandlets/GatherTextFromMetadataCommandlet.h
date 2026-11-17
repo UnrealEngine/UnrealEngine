@@ -26,7 +26,7 @@ public:
 
 	//~ Begin UGatherTextCommandletBase  Interface
 	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::UpdateManifests; }
-	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override;
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override;
 	//~ End UGatherTextCommandletBase  Interface
 
 private:

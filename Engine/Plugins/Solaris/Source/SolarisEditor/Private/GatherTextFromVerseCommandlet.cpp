@@ -19,7 +19,7 @@ namespace GatherTextFromVerseCommandlet
 	static constexpr int32 LocalizationLogIdentifier = 304;
 }
 
-bool UGatherTextFromVerseCommandlet::ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+bool UGatherTextFromVerseCommandlet::ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
 {
 	const FString* GatherType = ParamVals.Find(UGatherTextCommandletBase::GatherTypeParam);
 	// If the param is not specified, it is assumed that both source and assets are to be gathered 

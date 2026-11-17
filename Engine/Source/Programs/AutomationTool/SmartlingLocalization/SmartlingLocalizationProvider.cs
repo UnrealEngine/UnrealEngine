@@ -554,6 +554,13 @@ namespace EpicGames.SmartlingLocalization
 			{
 				byte[] HeldContentHash = HashPortableObjectContent(ExportFile);
 
+				// A dry run downloads beside the file held rather than over it, and the import reads that _dryrun file in its place.
+				// Compared with the file held all the same, so the import skip still has an answer.
+				if (bIsRunningDryRun)
+				{
+					ExportFile = new FileInfo(LocalizationDryRun.GetDryRunPath(ExportFile.FullName));
+				}
+
 				if (!CultureDirectory.Exists)
 				{
 					Logger.LogInformation($"Culture directory for '{EpicLocale}' does not exist. Creating directory '{CultureDirectory.FullName}'");

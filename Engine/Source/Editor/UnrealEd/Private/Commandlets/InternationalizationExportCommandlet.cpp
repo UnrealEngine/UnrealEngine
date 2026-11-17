@@ -174,13 +174,13 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 
 	namespace LocInfo = UE::Localization::LocInfo;
 
-	// A preview records nothing, as it writes nothing it would have to put back and its output is temporary. Run without a
+	// A dry run records nothing, as it changes no real file and its output is temporary. Run without a
 	// revision, a step clears what it recorded instead, as its outputs may no longer match it.
-	const bool bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
+	const bool bRunningDryRun = UGatherTextCommandletBase::IsDryRun(Switches);
 	const FString WorkspaceRevision = ParamVals.FindRef(UGatherTextCommandletBase::WorkspaceRevisionParam);
-	auto RecordStep = [this, bRunningInPreview, &WorkspaceRevision](const FString& InLocInfoPath, const TCHAR* InStepName, LocInfo::EStepRevisions InRevisions)
+	auto RecordStep = [this, bRunningDryRun, &WorkspaceRevision](const FString& InLocInfoPath, const TCHAR* InStepName, LocInfo::EStepRevisions InRevisions)
 	{
-		return bRunningInPreview || LocInfo::RecordStepRevision(InLocInfoPath, InStepName, WorkspaceRevision, InRevisions, GatherManifestHelper->GetLocFileNotifies());
+		return bRunningDryRun || LocInfo::RecordStepRevision(InLocInfoPath, InStepName, WorkspaceRevision, InRevisions, GatherManifestHelper->GetLocFileNotifies());
 	};
 
 	GetBoolFromConfig(*SectionName, TEXT("bImportLoc"), bDoImport, ConfigPath);

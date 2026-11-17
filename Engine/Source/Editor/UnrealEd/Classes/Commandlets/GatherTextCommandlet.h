@@ -54,9 +54,9 @@ public:
 
 	static const FString UsageText;
 //~ Begin UGatherTextCommandletBase  Interface
-	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
-		// This commandlet is the driver for other commandlet. This should always run even in preview
+		// This commandlet is the driver for other commandlet. This should always run, even in a dry run
 		return true;
 	}
 	//~ End UGatherTextCommandletBase  Interface
@@ -98,7 +98,15 @@ private:
 	};
 	TMap<FString, FSplitPlatformConfig> SplitPlatformConfigs;
 
-	bool bRunningInPreview = false;
+	bool bRunningDryRun = false;
+
+	/** Where the configs being run keep their files, and the directories their steps write reports to, which a dry run
+	 * cleans its _dryrun files from. The first are searched recursively, the second are not, as they can be shared. */
+	TSet<FString> DryRunTargetDirectories;
+	TSet<FString> DryRunStepDirectories;
+
+	/** Deletes the _dryrun files of every config being run. @return False if any could not be deleted. */
+	bool DeleteDryRunFiles() const;
 
 	/** True when running an incremental gather (-IncrementalGather) */
 	bool bIncrementalGather = false;

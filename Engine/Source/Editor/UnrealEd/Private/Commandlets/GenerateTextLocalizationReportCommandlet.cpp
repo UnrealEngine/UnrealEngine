@@ -41,8 +41,6 @@ int32 UGenerateTextLocalizationReportCommandlet::Main(const FString& Params)
 	TMap<FString, FString> ParamVals;
 	UCommandlet::ParseCommandLine(*Params, Tokens, Switches, ParamVals);
 
-	bRunningInPreview = Switches.Contains(TEXT("Preview"));
-
 	// Set config file.
 	const FString* ParamVal = ParamVals.Find(FString(TEXT("Config")));
 
@@ -171,13 +169,6 @@ bool UGenerateTextLocalizationReportCommandlet::ProcessWordCountReport(const FSt
 		return false;
 	}
 
-	if (bRunningInPreview)
-	{
-		// Redirect to a _Preview-suffixed filename so Preview doesn't touch the SCC-managed report.
-		const FString Extension = FPaths::GetExtension(WordCountReportName, /*bIncludeDot=*/true);
-		WordCountReportName = FPaths::GetBaseFilename(WordCountReportName) + TEXT("_Preview") + Extension;
-	}
-
 	// Get cultures to generate.
 	TArray<FString> CulturesToGenerate;
 	GetStringArrayFromConfig( *SectionName, TEXT("CulturesToGenerate"), CulturesToGenerate, GatherTextConfigPath );
@@ -265,13 +256,6 @@ bool UGenerateTextLocalizationReportCommandlet::ProcessConflictReport(const FStr
 			);
 		}
 		ConflictReportName = FPaths::SetExtension(ConflictReportName, CSVExtension);
-	}
-
-	if (bRunningInPreview)
-	{
-		// Redirect to a _Preview-suffixed filename so Preview doesn't touch the SCC-managed report.
-		const FString Extension = FPaths::GetExtension(ConflictReportName, /*bIncludeDot=*/true);
-		ConflictReportName = FPaths::GetBaseFilename(ConflictReportName) + TEXT("_Preview") + Extension;
 	}
 
 	const FString ReportFilePath = (DestinationPath / ConflictReportName);

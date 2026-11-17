@@ -178,14 +178,14 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		}
 	}
 
-	// Recorded next to the manifest the resources are compiled from. A preview records nothing, as its output is temporary,
+	// Recorded next to the manifest the resources are compiled from. A dry run records nothing, as its output is temporary,
 	// and a failed compile may already have written some resources, so it still counts as a change. Run without a revision,
 	// the step clears what it recorded instead, as its outputs may no longer match it.
 	namespace LocInfo = UE::Localization::LocInfo;
 	const FString LocInfoPath = LocInfo::GetLocInfoPath(SourcePath, ManifestName);
 	auto RecordCompile = [this, &Switches, &ParamVals, &LocInfoPath](LocInfo::EStepRevisions InRevisions)
 	{
-		return Switches.Contains(PreviewSwitch)
+		return IsDryRun(Switches)
 			|| LocInfo::RecordStepRevision(LocInfoPath, LocInfo::StepNames::Compile, ParamVals.FindRef(WorkspaceRevisionParam), InRevisions, GatherManifestHelper->GetLocFileNotifies());
 	};
 

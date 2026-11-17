@@ -25,6 +25,7 @@
 #include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
+#include "LocalizationFileUtil.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Logging/StructuredLog.h"
 #include "MeshCardBuild.h"
@@ -761,7 +762,7 @@ bool IsGatherableTextDataIdentical(const TArray<FGatherableTextData>& Gatherable
 	return true;
 }
 
-bool UGatherTextFromAssetsCommandlet::ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+bool UGatherTextFromAssetsCommandlet::ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
 {
 	const FString* GatherType = ParamVals.Find(UGatherTextCommandletBase::GatherTypeParam);
 	// If the param is not specified, it is assumed that both source and assets are to be gathered 
@@ -2531,6 +2532,18 @@ bool UGatherTextFromAssetsCommandlet::ConfigureFromScript(const FString& GatherT
 	ReadBoolFlagWithFallback(TEXT("FixStaleGatherCache"), bFixStaleGatherCache);
 	ReadBoolFlagWithFallback(TEXT("FixMissingGatherCache"), bFixMissingGatherCache);
 	ReadBoolFlagWithFallback(TEXT("FixPackageLocalizationIdConflict"), bFixPackageLocalizationIdConflict);
+
+	// These resave packages and write their report directly, which a dry run must not do, as it changes no real file
+	if (UE::Localization::FileUtil::IsDryRun()
+		&& (bReportStaleGatherCache || bFixStaleGatherCache || bFixMissingGatherCache || bFixPackageLocalizationIdConflict))
+	{
+		UE_LOGF(LogGatherTextFromAssetsCommandlet, Warning,
+			"Dry run: ignoring ReportStaleGatherCache, FixStaleGatherCache, FixMissingGatherCache and FixPackageLocalizationIdConflict, which write real files.");
+		bReportStaleGatherCache = false;
+		bFixStaleGatherCache = false;
+		bFixMissingGatherCache = false;
+		bFixPackageLocalizationIdConflict = false;
+	}
 
 	{
 		bStartWorkersImmediately = FParse::Param(FCommandLine::Get(), TEXT("StartGatherTextWorkersImmediately"));

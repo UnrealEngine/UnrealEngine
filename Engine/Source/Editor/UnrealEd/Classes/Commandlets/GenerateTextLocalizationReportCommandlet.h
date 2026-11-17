@@ -20,7 +20,8 @@ public:
 	virtual EGatherTextCommandletPhase GetPhase() const override { return EGatherTextCommandletPhase::Finalize; }
 	virtual bool CanParallelize() const override { return true; }
 
-	virtual bool ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
+	/** Its reports go through WriteFileIfModified, so a dry run writes their _dryrun versions. */
+	virtual bool ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const override
 	{
 		return true;
 	}
@@ -45,6 +46,5 @@ private:
 	FString GatherTextConfigPath;
 	FString SectionName;
 	FString CmdlineTimeStamp;
-	bool bRunningInPreview = false;
 
 };

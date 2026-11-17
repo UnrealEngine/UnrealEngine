@@ -42,32 +42,6 @@ namespace GenerateManifestHelper
 	}
 } // namespace GenerateManifestHelper
 
-namespace GeneratePreviewManifestHelper
-{
-	FString GetPreviewManifestSuffix()
-	{
-		// Note: This suffix is also hardcoded in Localisation.automation.cs
-		// If you decide to change the suffix for preview manifest files here, also update the automation file. 
-		static const FString PreviewSuffix = TEXT("_Preview");
-		return PreviewSuffix;
-	}
-
-	/**
-	* Given a manifest filename, provide the preview version of the manifest filename.
-	* @param InOriginalManifestFilename The original manifest filename (e.g MyManifest.manifest)
-	* @return The preview version of the manifest filename (e.g MyManifest_Preview.manifest with current implementation)
-	*/
-	FString GetPreviewManifestFilename(const FString& InOriginalManifestFilename)
-	{
-		// This check should already be performed outside of this function. The passed in file is assumed to have the correct extension. 
-		check(GenerateManifestHelper::IsManifestFileExtensionValid(InOriginalManifestFilename));
-		FString PreviewFilename= InOriginalManifestFilename.LeftChop(GenerateManifestHelper::GetManifestFileExtension().Len());
-		PreviewFilename.Append(GeneratePreviewManifestHelper::GetPreviewManifestSuffix());
-		PreviewFilename.Append(GenerateManifestHelper::GetManifestFileExtension());
-		return PreviewFilename;
-	}
-} // namespace GeneratePreviewManifestHelper
-
 /**
  *	UGenerateGatherManifestCommandlet
  */
@@ -84,16 +58,9 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	TArray<FString> Switches;
 	TMap<FString, FString> ParamVals;
 	UCommandlet::ParseCommandLine( *Params, Tokens, Switches, ParamVals );
-	// we will have different behavior when this commandlet is running in preview
-	// We want to generate temporary preview manifest files.
-	// The temp manifest files will be loaded as manifest dependencies to avoid localization duplicate key warnings from surfacing due to stale manifest dependencies. 
-	// The Localisation.automation.cs file is set up to delete these temp manifest files with a run of the Localize UAT command with the preview switch.
-	// Note that these temp files will persist if running this commandlet via the command line. 
-	const bool bRunningInPreview = Switches.Contains(TEXT("Preview"));
-	if (bRunningInPreview)
-	{
-		UE_LOGF(LogGenerateManifestCommandlet, Log, "Commandlet is running in preview mode. Preview versions of manifests will be saved and loaded.");
-	}
+	// A dry run saves the manifest as a _dryrun file, which later steps and other targets that depend on it read in place of
+	// the real one (see UE::Localization::FileUtil::FScopedDryRun)
+	const bool bRunningDryRun = UGatherTextCommandletBase::IsDryRun(Switches);
 
 	// Set config file.
 	const FString* ParamVal = ParamVals.Find( FString( TEXT("Config") ) );
@@ -157,12 +124,6 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 		return -1;
 	}
 
-	if (bRunningInPreview)
-	{
-		// we change the manifest filename to reflect the preview filename 
-		ManifestName = GeneratePreviewManifestHelper::GetPreviewManifestFilename(ManifestName);
-	}
-
 	//Grab any manifest dependencies
 	TArray<FString> ManifestDependenciesList;
 	GetPathArrayFromConfig(*SectionName, TEXT("ManifestDependencies"), ManifestDependenciesList, GatherTextConfigPath);
@@ -180,35 +141,6 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			return -1;
 		}
 	}
-	if (bRunningInPreview)
-	{
-		// Overwrite all the manifest dependency filenames with their preview counterparts 
-		for (FString& ManifestDependency : ManifestDependenciesList)
-		{
-			FString PreviewManifestDependency= GeneratePreviewManifestHelper::GetPreviewManifestFilename(ManifestDependency);
-			if (!FPaths::FileExists(PreviewManifestDependency))
-			{
-				UE_LOGFMT(LogGenerateManifestCommandlet, Display, "Preview manifest dependency {dependencyManifest} does not exist; falling back to the original manifest.",
-					("dependencyManifest", *PreviewManifestDependency),
-					("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
-				);
-				continue;
-			}
-			// make sure the preview manifest file is newer than the regular manifest file
-			// we could be dealing with a scenario where the preview manifest file is from a previous run and isn't up to date or failed to be deleted
-			else if (IFileManager::Get().GetTimeStamp(*PreviewManifestDependency) < IFileManager::Get().GetTimeStamp(*ManifestDependency))
-			{
-				UE_LOGFMT(LogGenerateManifestCommandlet, Warning, "Preview manifest dependency {previewDependencyManifest} is older than the original manifest {originalManifest}. Preview manifest is out of date and should be regenerated as a dependency.",
-					("previewDependencyManifest", *PreviewManifestDependency),
-					("originalManifest", *ManifestDependency),
-					("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
-				);
-				continue;
-			}
-			ManifestDependency = MoveTemp(PreviewManifestDependency);
-		}
-	}
-
 	for (const FString& ManifestDependency : ManifestDependenciesList)
 	{
 		FText OutError;
@@ -286,10 +218,10 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	// a potentially large manifest
 	// A full gather replaces the manifest whatever was gathered before, so it replaces the recorded revision whatever it was too: with the
 	// workspace revision when it's given, otherwise by clearing it, as the manifest no longer matches it
-	// Note: Preview runs leave it untouched, as they don't use revision control and their manifests are temporary
+	// Note: Dry runs leave it untouched, as they don't use revision control and their manifests are temporary
 	const FString WorkspaceRevision = ParamVals.FindRef(WorkspaceRevisionParam);
 	const FString LocInfoPath = UE::Localization::LocInfo::GetLocInfoPath(DestinationPath, ManifestName);
-	if (!bRunningInPreview && !WorkspaceRevision.IsEmpty())
+	if (!bRunningDryRun && !WorkspaceRevision.IsEmpty())
 	{
 		if (!UE::Localization::LocInfo::RecordStepRevision(LocInfoPath, UE::Localization::LocInfo::StepNames::Gather, WorkspaceRevision,
 			UE::Localization::LocInfo::EStepRevisions::LastSucceeded | UE::Localization::LocInfo::EStepRevisions::LastChanged, GatherManifestHelper->GetLocFileNotifies()))
@@ -297,7 +229,7 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			return -1;
 		}
 	}
-	else if (!bRunningInPreview && FPaths::FileExists(LocInfoPath))
+	else if (!bRunningDryRun && FPaths::FileExists(LocInfoPath))
 	{
 		if (!UE::Localization::LocInfo::ClearStepRevisions(LocInfoPath, UE::Localization::LocInfo::StepNames::Gather, GatherManifestHelper->GetLocFileNotifies()))
 		{
@@ -311,7 +243,7 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 
 	// A gather changes which keys the archives must hold translations for, so whatever the import recorded no longer covers
 	// them and the next import must run, even when nothing new comes from the localization provider
-	if (!bRunningInPreview && !UE::Localization::LocInfo::ClearStepRevisions(LocInfoPath, UE::Localization::LocInfo::StepNames::Import, GatherManifestHelper->GetLocFileNotifies()))
+	if (!bRunningDryRun && !UE::Localization::LocInfo::ClearStepRevisions(LocInfoPath, UE::Localization::LocInfo::StepNames::Import, GatherManifestHelper->GetLocFileNotifies()))
 	{
 		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to save the localization info file {file}.",
 			("file", *LocInfoPath),
@@ -323,9 +255,10 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	return 0;
 }
 
-bool UGenerateGatherManifestCommandlet::ShouldRunInPreview(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
+bool UGenerateGatherManifestCommandlet::ShouldRunInDryRun(const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals) const
 {
-	// we need the commandlet to run to generate the preview manifests to avoid false positives from duplicate detection during preview runs 
+	// Runs so a dry run has manifests to read, and so its dependencies are checked against what this run gathered rather than
+	// what was last submitted, which would raise false duplicate-key warnings
 	return true;
 }
 
