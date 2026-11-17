@@ -23,6 +23,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "Misc/NamePermissionList.h"
 
@@ -456,14 +457,12 @@ void FPaletteViewModel::BuildWidgetTemplateCategory(FString& Category, TArray<TS
 
 void FWidgetCatalogViewModel::AddToFavorites(const FWidgetTemplateViewModel* WidgetTemplateViewModel)
 {
-	UWidgetPaletteFavorites* Favorites = GetDefault<UWidgetDesignerSettings>()->Favorites;
-	Favorites->Add(WidgetTemplateViewModel->GetName().ToString());
+	UWidgetBlueprintEditorSubsystem::Get()->AddPaletteFavorite(WidgetTemplateViewModel->GetName().ToString());
 }
 
 void FWidgetCatalogViewModel::RemoveFromFavorites(const FWidgetTemplateViewModel* WidgetTemplateViewModel)
 {
-	UWidgetPaletteFavorites* Favorites = GetDefault<UWidgetDesignerSettings>()->Favorites;
-	Favorites->Remove(WidgetTemplateViewModel->GetName().ToString());
+	UWidgetBlueprintEditorSubsystem::Get()->RemovePaletteFavorite(WidgetTemplateViewModel->GetName().ToString());
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -43,6 +43,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/BufferArchive.h"
+#include "Settings/WidgetDesignerSettings.h"
+#include "WidgetPaletteFavorites.h"
 #include "UObject/ScriptInterface.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -3617,6 +3619,38 @@ FUMGNavigationDoc UWidgetBlueprintEditorSubsystem::GetContainerWidgetNavigationD
 	}
 
 	return UE::UMGEditor::Private::MakeNavigationDoc(WidgetClass.Get());
+}
+
+// ============================================================================
+// Palette Favorites
+// ============================================================================
+
+TArray<FString> UWidgetBlueprintEditorSubsystem::GetPaletteFavorites()
+{
+	return GetDefault<UWidgetDesignerSettings>()->Favorites->GetFavorites();
+}
+
+void UWidgetBlueprintEditorSubsystem::AddPaletteFavorite(const FString& EntryName)
+{
+	if (EntryName.TrimStartAndEnd().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddPaletteFavorite: EntryName is required."));
+		return;
+	}
+
+	GetDefault<UWidgetDesignerSettings>()->Favorites->Add(EntryName);
+}
+
+void UWidgetBlueprintEditorSubsystem::RemovePaletteFavorite(const FString& EntryName)
+{
+	UWidgetPaletteFavorites* Favorites = GetDefault<UWidgetDesignerSettings>()->Favorites;
+	if (!Favorites->GetFavorites().Contains(EntryName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemovePaletteFavorite: '%s' is not a Palette favorite."), *EntryName));
+		return;
+	}
+
+	Favorites->Remove(EntryName);
 }
 
 // ============================================================================
