@@ -97,7 +97,12 @@ TArray<FString> FSessionFileInventory::FindSHKSiblings(const FString& SHKPath, b
 	const FString Dir = FPaths::GetPath(SHKPath);
 	const FString SessionName = ParseSessionName(SHKPath);
 
-	if (SessionName.IsEmpty())
+	// NAS mirror files ({Branch}-{Project}-{CL}-{TargetType}-{Library}-{Format}.shk) share one directory across
+	// builds, so their siblings are the other libraries of the same build, target and format, as the NAS browser groups them.
+	FNasSHKEntry ManifestEntry;
+	const bool bIsManifestPath = SessionName.IsEmpty() && FNasSHKEntry::Parse(FPaths::GetCleanFilename(SHKPath), ManifestEntry);
+
+	if (SessionName.IsEmpty() && !bIsManifestPath)
 	{
 		// Can't determine session name -- return just the input path.
 		return { SHKPath };
@@ -115,7 +120,22 @@ TArray<FString> FSessionFileInventory::FindSHKSiblings(const FString& SHKPath, b
 	IFileManager::Get().FindFiles(AllSHK, *Dir, TEXT(".shk"));
 	for (const FString& F : AllSHK)
 	{
-		if (F.EndsWith(Suffix, ESearchCase::IgnoreCase))
+		bool bIsSibling = false;
+		if (bIsManifestPath)
+		{
+			FNasSHKEntry Entry;
+			bIsSibling = FNasSHKEntry::Parse(F, Entry)
+				&& Entry.CL == ManifestEntry.CL
+				&& Entry.Branch == ManifestEntry.Branch
+				&& Entry.TargetType == ManifestEntry.TargetType
+				&& Entry.FormatName == ManifestEntry.FormatName;
+		}
+		else
+		{
+			bIsSibling = F.EndsWith(Suffix, ESearchCase::IgnoreCase);
+		}
+
+		if (bIsSibling)
 		{
 			Result.Add(FPaths::Combine(Dir, F));
 		}

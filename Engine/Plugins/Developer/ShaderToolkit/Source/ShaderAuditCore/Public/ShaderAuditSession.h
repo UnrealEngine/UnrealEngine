@@ -390,7 +390,9 @@ struct FSessionFileInventory
 	 * Enumerates the directory for files matching the same session name suffix.
 	 * E.g. for ShaderStableInfo-Game-PCD3D_SM6.shk, finds all *-PCD3D_SM6.shk siblings.
 	 * Returns the full list including the input file itself.
-	 * If the session name cannot be parsed, returns just the input path.
+	 * For a NAS mirror file ({Branch}-{Project}-{CL}-{TargetType}-{Library}-{Format}.shk), finds the other libraries
+	 * of the same build, target type and format.
+	 * If neither name form can be parsed, returns just the input path.
 	 *
 	 * @param bShowProgress  If true, show a progress dialog during directory enumeration (useful for NAS paths).
 	 */
