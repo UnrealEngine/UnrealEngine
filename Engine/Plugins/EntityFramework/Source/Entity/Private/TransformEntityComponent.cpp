@@ -33,7 +33,9 @@
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_EDITOR
+#include "CoreGlobals.h"
 #include "EditChangeInfoUtil.h"
+#include "Misc/ITransaction.h"
 #endif // WITH_EDITOR
 
 #include "Entity.gen.h"
@@ -1881,16 +1883,17 @@ void UE::SceneGraphAPI::SetLocalTransformOnComponent(
 			TransformComp->PreEditChange(Chain);
 		};
 
-		// Adjusting the transform in-editor will modify the transform of this entity along with any child entities with a transform component
-		// This is only required for live edit to propagate the world transform, changing the parent does not need to save anything new in the child entities!
-		// This is also only needed when the entity is initialized, when instanciating in the editor a prefab containing deleted ones, this code crashes on null child entities
-		// Null entities are cleaned up in the Entity::Initialized.
 		TransformComp->Modify();
+
+		// Descendants' saved data doesn't change (their world transforms are rebuilt from the hierarchy), but OnObjectModified listeners
+		// still need to know they moved. Once per transaction is enough.
+		// Skip uninitialized entities: a prefab instanced with deleted entities can still hold null children until Initialize removes them.
 		if (Entity && Entity->IsInitialized())
 		{
 			FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [](TNotNull<verse::entity*> ChildEntity)
 			{
-				if (verse::transform_component* ChildTransformComponent = ChildEntity->GetComponentByType<verse::transform_component>())
+				verse::transform_component* ChildTransformComponent = ChildEntity->GetComponentByType<verse::transform_component>();
+				if (ChildTransformComponent && !(GUndo && GUndo->ContainsObject(ChildTransformComponent)))
 				{
 					ChildTransformComponent->Modify();
 				}
