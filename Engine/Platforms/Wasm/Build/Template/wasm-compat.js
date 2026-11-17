@@ -1220,7 +1220,8 @@ window.ueCompat = (() => {
     // engine's rule (WasmStartup.cpp WasmStartup_SavedMode, on the user agent, not the device profile): ?saved=memory keeps
     // Saved in memory, ?saved=opfs on OPFS, else memory on an iPhone or iPad and OPFS elsewhere. A threaded pool already holds it
     const savedLink = query.get('saved');
-    const savedOnOpfs = savedLink === 'memory' ? false : savedLink === 'opfs' ? true : !exprIos;
+    // (and memory where the browser refused OPFS: wasm-loader.js sets ueSavedInMemory before it asks for this)
+    const savedOnOpfs = window.ueSavedInMemory === true ? false : savedLink === 'memory' ? false : savedLink === 'opfs' ? true : !exprIos;
     const singlePool = 1 + (audioThread ? 1 : 0) + (savedOnOpfs ? 1 : 0);
     // (a refused ?threads=1 is still in the link, where the expression would give its 3: the page gives the single-threaded pool;
     // the expression's iOS single-threaded pool, 1 + the audio thread, has none for the proxy, so ?saved=opfs there sizes it too)
@@ -1236,6 +1237,22 @@ window.ueCompat = (() => {
         pool: override > 0 ? 'setting' : pool === null ? 'build' : threads === 'single' ? 'single-threaded' : 'threaded',
         ...(cls === 'ios' && threads === 'single' && window.ueProfile && window.ueProfile.audioWhy
           ? { audioThread: window.ueProfile.audioThread && !audioThread ? (linkSound === '0' ? '?sound=0' : 'sound') : window.ueProfile.audioWhy } : {}) } };
+  }
+
+  // Whether Saved can live on OPFS here. The engine mounts Saved on OPFS unless the link or an iPhone or iPad says memory
+  // (WasmStartup.cpp WasmStartup_SavedMode), and a browser that refuses OPFS (a Safari private window rejects
+  // navigator.storage.getDirectory with UnknownError) stops the engine's OPFS thread mid start-up. Resolves { ok, why }:
+  // ok false when the engine would use OPFS and the browser refuses it, so the page keeps Saved in memory instead (the
+  // engine reads window.ueSavedInMemory). A check that does not settle within 3 s counts as ok (the engine's own try decides)
+  function opfs() {
+    const link = new URLSearchParams(location.search).get('saved');
+    if (link === 'memory' || (link !== 'opfs' && appleTouchUa())) return Promise.resolve({ ok: true, why: 'saved in memory already' });
+    if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') return Promise.resolve({ ok: false, why: 'no navigator.storage.getDirectory' });
+    const wait = new Promise((resolve) => setTimeout(() => resolve({ ok: true, why: 'no answer in 3 s' }), 3000));
+    const ask = Promise.resolve().then(() => navigator.storage.getDirectory()).then(
+      () => ({ ok: true, why: '' }),
+      (e) => ({ ok: false, why: String((e && e.name) || e) + (e && e.message ? ': ' + e.message : '') }));
+    return Promise.race([ask, wait]);
   }
 
   // UE-414332: the pool for the mobile tiers' worker cap on a desktop. The build's expression (WasmTargetRules.cs
@@ -1254,7 +1271,7 @@ window.ueCompat = (() => {
     return { pool: rule(workers), rule: rule(navigator.hardwareConcurrency - 4) };
   }
 
-  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, tierSwitches, asksUpperTier, dropTierSwitches, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading, capPool };
+  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, tierSwitches, asksUpperTier, dropTierSwitches, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading, capPool, opfs };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets

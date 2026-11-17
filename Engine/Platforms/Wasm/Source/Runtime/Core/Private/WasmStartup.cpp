@@ -60,11 +60,13 @@ EM_JS(double, WasmStartup_GetManifestAddress, (), {
 	return stringToNewUTF8(Text);
 });
 
-// Where Saved lives: 0 OPFS, 1 memory (?saved=memory), 2 memory (iOS). OPFS needs a proxy pthread, and WebKit copies the
+// Where Saved lives: 0 OPFS, 1 memory (?saved=memory), 2 memory (iOS), 3 memory (the browser refused OPFS: the page's check,
+// wasm-compat.js opfs(), set ueSavedInMemory, e.g. in a private window). OPFS needs a proxy pthread, and WebKit copies the
 // module's data and table into each pthread, which iOS's tab memory limit cannot afford. ?saved=opfs keeps OPFS on iOS
 EM_JS(int, WasmStartup_SavedMode, (), {
 	var Query = (typeof location !== "undefined") ? new URLSearchParams(location.search).get("saved") : null;
 	if (Query === "memory") { return 1; }
+	if (typeof globalThis !== "undefined" && globalThis["ueSavedInMemory"] === true) { return 3; }
 	if (Query === "opfs") { return 0; }
 	if (typeof navigator === "undefined") { return 0; }
 	var Agent = navigator.userAgent || "";
@@ -414,7 +416,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 			bOk = false;
 		}
 	}
-	printf("LogWasm: Display: file systems: %s on %s, %d fetch-backed files\n", Saved.c_str(), IsNode() ? "memory (node)" : SavedMode == 1 ? "memory (?saved=memory)" : SavedMode == 2 ? "memory (iOS; ?saved=opfs for OPFS)" : "OPFS", Mounted);
+	printf("LogWasm: Display: file systems: %s on %s, %d fetch-backed files\n", Saved.c_str(), IsNode() ? "memory (node)" : SavedMode == 1 ? "memory (?saved=memory)" : SavedMode == 2 ? "memory (iOS; ?saved=opfs for OPFS)" : SavedMode == 3 ? "memory (the browser refused OPFS)" : "OPFS", Mounted);
 	return bOk;
 }
 
