@@ -571,6 +571,17 @@ private:
 	FOnFillAddPassMenu OnFillAddPassMenu;
 };
 
+/** Uses Slate's disabled styling during painting while keeping row content enabled for input. */
+class SCompositeRowContent : public SBorder
+{
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+	{
+		return SBorder::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle,
+			bParentEnabled && !GetShowDisabledEffect());
+	}
+};
+
 /** Row widget used to display a tree item in the composite layer tree */
 class SCompositePanelLayerTreeItemRow : public SMultiColumnTableRow<SCompositePanelLayerTree::FCompositeActorTreeItemPtr>
 {
@@ -788,6 +799,24 @@ private:
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
+	{
+		return SNew(SCompositeRowContent)
+			.BorderImage(FAppStyle::GetBrush("NoBorder"))
+			.Padding(0.0f)
+			.ShowEffectWhenDisabled_Lambda([this]
+			{
+				const TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
+				const bool bActorInactive = CompositeActor && (!CompositeActor->GetIsEnabled() || !CompositeActor->GetIsActive());
+				const UCompositeLayerBase* CompositeLayer = TreeItem->GetCompositeLayer();
+				const bool bLayerDisabled = CompositeLayer && !CompositeLayer->GetIsEnabled();
+				return bActorInactive || bLayerDisabled;
+			})
+			[
+				GenerateColumnContent(InColumnName)
+			];
+	}
+
+	TSharedRef<SWidget> GenerateColumnContent(const FName& InColumnName)
 	{
 		if (TreeItem->IsPassListHeaderItem())
 		{
