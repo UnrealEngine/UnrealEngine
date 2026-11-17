@@ -225,14 +225,15 @@ struct FIndexedEnum
 	friend uint32 GetTypeHash(FIndexedEnum In) { return GetTypeHash(In.Id); }
 };
 
-class FBindQueue
+class FStructSchemaBinder
 {
 public:
-	void					Request(FIndexedEnum Request) { EnumRequests.Add(Request); }
 	void					Request(FIndexedStruct Request) { StructRequests.Add(Request); }
 	TArray<FIndexedStruct>	BindSchemas();
 
 private:
+	bool					Bind(FIndexedStruct Request);
+
 	TSet<FIndexedEnum, DefaultKeyFuncs<FIndexedEnum>, TInlineSetAllocator<16>>		EnumRequests;
 	TSet<FIndexedStruct, DefaultKeyFuncs<FIndexedStruct>, TInlineSetAllocator<16>>	StructRequests;
 };
@@ -266,31 +267,35 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 class FPropertyBinder
 {
 public:
-	FPropertyBinder(FIndexedStruct InOwner, EMemberPresence InOccupancy, FBindQueue& OutQueue)
-	: Owner(InOwner.Id)
-	, bDataDefinedOwner(!InOwner.Struct->IsNative())
-	, Queue(OutQueue)
-	, Occupancy(InOccupancy)
+	explicit FPropertyBinder(FIndexedStruct InOwner)
+	: Owner(InOwner)
+	, Occupancy(GetOccupancy(InOwner.Struct))
 	{}
 
-	void											BindSuper(const UStruct* SuperStruct);
-	void											BindMember(FProperty* Property);
+	void											BindAllMembers();
 	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
 	TConstArrayView<EPropertyFlags>					GetMembersFlags() const { return MemberFlags; }
+	TConstArrayView<FIndexedEnum>					GetEnumDependencies() const { return EnumDependencies; }
+	TConstArrayView<FIndexedStruct>					GetStructDependencies() const { return StructDependencies; }
 
 	FStructDeclarationPtr							Declare() const;
 
-	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
-	bool											IsDense() { return Occupancy == EMemberPresence::RequireAll; }
-
 private:
-	const FBindId									Owner;
-	const bool										bDataDefinedOwner;
-	FBindQueue&										Queue;
+	void											BindSuper(const UStruct* SuperStruct);
+	void											BindFlattenedSupers(const UStruct* InSuperStruct);
+	void											BindDirectMembers(const UStruct* Struct);
+	void											BindMember(FProperty* Property);
+
+	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
+	bool											IsDense() const { return Occupancy == EMemberPresence::RequireAll; }
+
+	const FIndexedStruct							Owner;
 	FOptionalDeclId									Super;
 	TOptional<FScopeId>								OwnerScope;
 	const EMemberPresence							Occupancy;
+	TArray<FIndexedEnum, TInlineAllocator<16>>		EnumDependencies;
+	TArray<FIndexedStruct, TInlineAllocator<16>>	StructDependencies;
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
@@ -310,7 +315,7 @@ private:
 	{
 		if (!OwnerScope)
 		{
-			FType OwnerType = GIds.Indexer.Resolve(Owner);
+			FType OwnerType = GIds.Indexer.Resolve(Owner.Id);
 			OwnerScope = GIds.Indexer.NestFlatScope(OwnerType.Scope, {OwnerType.Name.AsConcrete().Id});
 		}
 
@@ -322,8 +327,8 @@ private:
 		const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
 		if (!Struct->IsNative())
 		{
-			checkf(bDataDefinedOwner, TEXT("Native '%s' references data-defined struct '%s'"), *GIds.Debug.Print(Owner), *Struct->GetPathName());
-			Queue.Request({ Id, Struct });
+			checkf(!Owner.Struct->IsNative(), TEXT("Native '%s' references data-defined struct '%s'"), *GIds.Debug.Print(Owner.Id), *Struct->GetPathName());
+			StructDependencies.Add({ Id, Struct });
 		}
 		return Id;
 	}
@@ -333,8 +338,8 @@ private:
 		const FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
 		if (!Enum->IsNative())
 		{
-			checkf(bDataDefinedOwner, TEXT("Native '%s' references data-defined enum '%s'"), *GIds.Debug.Print(Owner), *Enum->GetPathName());
-			Queue.Request({ Id, Enum });
+			checkf(!Owner.Struct->IsNative(), TEXT("Native '%s' references data-defined enum '%s'"), *GIds.Debug.Print(Owner.Id), *Enum->GetPathName());
+			EnumDependencies.Add({ Id, Enum });
 		}
 		return Id;
 	}
@@ -514,7 +519,7 @@ private:
 		{
 			FBindId BindId = HasAny<CASTCLASS_FInterfaceProperty>(Flags)
 				? GUE.Factories->Interfaces.Bind(static_cast<FInterfaceProperty*>(Property))
-				: GUE.Factories->SparseDelegates.Bind(Owner, static_cast<FMulticastSparseDelegateProperty*>(Property));
+				: GUE.Factories->SparseDelegates.Bind(Owner.Id, static_cast<FMulticastSparseDelegateProperty*>(Property));
 			return BindAsStruct(Property, BindId);
 		}
 #if WITH_VERSE_VM
@@ -595,45 +600,52 @@ void FPropertyBinder::BindMember(FProperty* Property)
 
 FStructDeclarationPtr FPropertyBinder::Declare() const
 {
-	return Ness::Declare({LowerCast(Owner), Super, 0, Occupancy, Names, {Specs}});
+	return Ness::Declare({LowerCast(Owner.Id), Super, 0, Occupancy, Names, {Specs}});
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
+void FPropertyBinder::BindDirectMembers(const UStruct* Struct)
 {
 	for (FProperty* It = Struct->PropertyLink; It && It->GetOwner<UStruct>() == Struct; It = It->PropertyLinkNext)
 	{
 		if (ShouldBind(It))
 		{
-			Out.BindMember(It);
+			BindMember(It);
 		}
 	}
 }
 
-static void BindMembers(FIndexedStruct Owner, EMemberPresence Occupancy, const UStruct* SparseSuper, TConstArrayView<const UStruct*> StructsToWalk, FBindQueue& OutQueue)
+void FPropertyBinder::BindFlattenedSupers(const UStruct* InSuperStruct)
 {
-	FPropertyBinder Binder(Owner, Occupancy, OutQueue);
-	if (SparseSuper)
+	if (const UStruct* SuperStruct = GetSuperToBind(InSuperStruct))
 	{
-		Binder.BindSuper(SparseSuper);
+		BindFlattenedSupers(SuperStruct);
 	}
-	for (const UStruct* Struct : StructsToWalk)
-	{
-		BindMembers(/* out */ Binder, Struct);
-	}
+	BindDirectMembers(InSuperStruct);
+}
 
-	GUE.Schemas.BindStruct(Owner.Id, Binder.GetMembers(), Binder.Declare());
-	GUE.Metadata.BindMetadata(Owner.Id, Binder.GetMembersFlags());
+void FPropertyBinder::BindAllMembers()
+{
+	if (const UStruct* SuperStruct = GetSuperToBind(Owner.Struct))
+	{
+		if (IsDense())
+		{
+			BindFlattenedSupers(SuperStruct);
+		}
+		else
+		{
+			BindSuper(SuperStruct);
+		}
+	}
+	BindDirectMembers(Owner.Struct);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Schema binding and entry points
 
-static bool BindStructSchema(FIndexedStruct Indexed, FBindQueue& OutQueue)
+bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 {
-	const FBindId Id = Indexed.Id;
-	const UStruct* Struct = Indexed.Struct;
+	const FBindId Id = Request.Id;
+	const UStruct* Struct = Request.Struct;
 
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
@@ -650,30 +662,11 @@ static bool BindStructSchema(FIndexedStruct Indexed, FBindQueue& OutQueue)
 		return false;
 	}
 
-	EMemberPresence Occupancy = GetOccupancy(Struct);
-	const bool bDense = (Occupancy == EMemberPresence::RequireAll);
+	FPropertyBinder Binder(Request);
+	Binder.BindAllMembers();
 
-	TArray<const UStruct*, TInlineAllocator<8>> StructsToWalk;
-	const UStruct* SparseSuper = nullptr;
-	if (const UStruct* Super = GetSuperToBind(Struct))
-	{
-		if (bDense)
-		{
-			// Flatten inheritance chain for dense structs
-			for (; Super; Super = GetSuperToBind(Super))
-			{
-				StructsToWalk.Add(Super);
-			}
-		}
-		else
-		{
-			SparseSuper = Super;
-		}
-	}
-	StructsToWalk.Add(Struct);
-
-	BindMembers(Indexed, Occupancy, SparseSuper, StructsToWalk, OutQueue);
-
+	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
+	GUE.Metadata.BindMetadata(Id, Binder.GetMembersFlags());
 	AddDynamicStruct(Struct, Id);
 
 	if (IsUnsupported(Struct))
@@ -681,10 +674,19 @@ static bool BindStructSchema(FIndexedStruct Indexed, FBindQueue& OutQueue)
 		GUE.UnsupportedStructs.Add(Id);
 	}
 
+	for (FIndexedStruct Dependency : Binder.GetStructDependencies())
+	{
+		StructRequests.Add(Dependency);
+	}
+	for (FIndexedEnum Dependency : Binder.GetEnumDependencies())
+	{
+		EnumRequests.Add(Dependency);
+	}
+
 	return true;
 }
 
-TArray<FIndexedStruct> FBindQueue::BindSchemas()
+TArray<FIndexedStruct> FStructSchemaBinder::BindSchemas()
 {
 	TArray<FIndexedStruct> Out;
 	for (auto It = StructRequests.CreateConstIterator(); It; ++It)
@@ -703,7 +705,7 @@ TArray<FIndexedStruct> FBindQueue::BindSchemas()
 			DropStruct(Owner);
 		}
 
-		if (BindStructSchema(Pending, *this))
+		if (Bind(Pending))
 		{
 			Out.Add(Pending);
 		}
@@ -725,12 +727,12 @@ TArray<FIndexedStruct> FBindQueue::BindSchemas()
 
 void BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndexedStruct>& OutBoundStructs)
 {
-	FBindQueue Queue;
+	FStructSchemaBinder Binder;
 	for (const UStruct* Struct : NewStructs)
 	{
-		Queue.Request({ GIds.Indexer.IndexBindId(IndexType(Struct)), Struct });
+		Binder.Request({ GIds.Indexer.IndexBindId(IndexType(Struct)), Struct });
 	}
-	OutBoundStructs.Append(Queue.BindSchemas());
+	OutBoundStructs.Append(Binder.BindSchemas());
 }
 
 void BindStructDefaults(FBindId Id, const UStruct* Struct)
@@ -744,9 +746,9 @@ void BindStructDefaults(FBindId Id, const UStruct* Struct)
 
 void BindStruct(FBindId Id, const UStruct* Struct)
 {
-	FBindQueue Queue;
-	Queue.Request({ Id, Struct });
-	for (FIndexedStruct BoundStruct : Queue.BindSchemas())
+	FStructSchemaBinder Binder;
+	Binder.Request({ Id, Struct });
+	for (FIndexedStruct BoundStruct : Binder.BindSchemas())
 	{
 		BindStructDefaults(BoundStruct.Id, BoundStruct.Struct);
 	}
