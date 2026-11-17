@@ -73,6 +73,9 @@ private:
 	/** Drops the entries whose assets have been collected. */
 	void OnPostGarbageCollect();
 
+	/** Drops all entries before the exit purge frees the native structs their histories point to. */
+	void OnPreExit();
+
 	/** Forwards what an entry broadcasts to OnSensitiveDataUnstorableDelegate. */
 	void HandleSensitiveDataUnstorable(const FUnstorableSensitiveData& InUnstorable);
 };
