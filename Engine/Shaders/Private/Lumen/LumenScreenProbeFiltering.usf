@@ -234,7 +234,7 @@ void ScreenProbeTemporallyAccumulateTraceRadianceCS(
 			}
 			else
 			{
-				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? ((int)View.StateFrameIndexMod8 - 1) % 8 : FixedJitterIndex);
+				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? (View.StateFrameIndexMod8 + 7) % 8 : FixedJitterIndex);
 				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, HistoryTemporalIndex /*SCREEN_TEMPORAL_INDEX*/);
 
 				for (float Y = 0; Y < 2; Y++)

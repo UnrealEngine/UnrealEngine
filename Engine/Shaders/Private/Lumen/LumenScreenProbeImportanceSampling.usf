@@ -78,8 +78,11 @@ void ScreenProbeComputeLightingProbabilityDensityFunctionCS(
 
 			if (EffectiveHistoryWeight > 0.0f)
 			{
-				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? ((int)View.StateFrameIndexMod8 - 1) % 8 : FixedJitterIndex);
+				uint HistoryTemporalIndex = (FixedJitterIndex < 0 ? (View.StateFrameIndexMod8 + 7) % 8 : FixedJitterIndex);
 				float2 UnclampedHistoryScreenProbeCoord = GetScreenTileCoordFromScreenUV(HistoryScreenUV, HistoryTemporalIndex);
+
+				// History radiance is stored at the gather octahedron resolution
+				uint2 HistoryProbeTexelCoord = ProbeTexelCoord * ScreenProbeGatherOctahedronResolution / ScreenProbeTracingOctahedronResolution;
 
 				float3 SceneNormal = GetScreenProbeNormal(ScreenProbeAtlasCoord);
 				float4 TranslatedScenePlane = float4(SceneNormal, dot(TranslatedWorldPosition, SceneNormal));
@@ -103,7 +106,7 @@ void ScreenProbeComputeLightingProbabilityDensityFunctionCS(
 							float PositionWeight = exp2(-10000.0f * (RelativeDepthDifference * RelativeDepthDifference)) > .1f ? 1.0f : 0.0f;
 
 							float HistoryWeight = EffectiveHistoryWeight * PositionWeight;
-							uint2 HistoryRadianceCoord = NeighborHistoryScreenProbeCoord * ScreenProbeGatherOctahedronResolution + ProbeTexelCoord;
+							uint2 HistoryRadianceCoord = NeighborHistoryScreenProbeCoord * ScreenProbeGatherOctahedronResolution + HistoryProbeTexelCoord;
 							HistoryRadiance += HistoryScreenProbeRadiance.Load(int3(HistoryRadianceCoord, 0)).xyz * (PrevInvPreExposure * View.PreExposure * HistoryWeight);
 							HistoryRadianceWeight += HistoryWeight;
 						}
