@@ -356,6 +356,10 @@ private:
 	TArray<FStatsReadbackData> StatsReadback;
 	uint32 StatsReadbackWriteIndex = 0;
 	uint32 StatsReadbackNumPending = 0;
+
+	// Totals of the newest completed stats readback, reported until the next one completes.
+	uint32 LastReadbackNumTLASInstances = 0;
+	uint32 LastReadbackNumActiveInstances = 0;
 };
 
 #endif // RHI_RAYTRACING

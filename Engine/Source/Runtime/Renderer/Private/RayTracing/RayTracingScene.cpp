@@ -916,9 +916,6 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	uint32 TotalNumTLASInstances = 0;
-	uint32 TotalNumActiveInstances = 0;
-
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 
 	// process ready results
@@ -931,6 +928,9 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 			StatsReadbackNumPending--;
 
 			auto ReadbackBufferPtr = (const FInstanceBufferStats*)ReadbackData.ReadbackBuffer->Lock(sizeof(FInstanceBufferStats) * NumLayers * ReadbackData.MaxNumViews);
+
+			uint32 NumTLASInstances = 0;
+			uint32 NumActiveInstances = 0;
 
 			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 			{
@@ -952,12 +952,16 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 					const uint32 StatsOffset = LayerIndex * ReadbackData.MaxNumViews + uint32(RecordedView.ViewIndex);
 					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerView.MaxNumInstances);
 
-					TotalNumTLASInstances += LayerView.MaxNumInstances;
-					TotalNumActiveInstances += LayerView.NumActiveInstances;
+					NumTLASInstances += LayerView.MaxNumInstances;
+					NumActiveInstances += LayerView.NumActiveInstances;
 				}
 			}
 
 			ReadbackData.ReadbackBuffer->Unlock();
+
+			// Zero or several readbacks can complete in a frame, so the newest one is reported until the next completes.
+			LastReadbackNumTLASInstances = NumTLASInstances;
+			LastReadbackNumActiveInstances = NumActiveInstances;
 		}
 		else
 		{
@@ -965,8 +969,9 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	SET_DWORD_STAT(STAT_RayTracingTotalInstances, TotalNumTLASInstances);
-	SET_DWORD_STAT(STAT_RayTracingActiveInstances, TotalNumActiveInstances);
+	// PostRender runs even when the scene was not updated this frame, and the held totals are only cleared in EndFrame.
+	SET_DWORD_STAT(STAT_RayTracingTotalInstances, bUsedThisFrame ? LastReadbackNumTLASInstances : 0);
+	SET_DWORD_STAT(STAT_RayTracingActiveInstances, bUsedThisFrame ? LastReadbackNumActiveInstances : 0);
 
 	// copy stats to readback buffer
 	if (InstanceStatsBuffer != nullptr && StatsReadbackNumPending < MaxReadbackBuffers)
@@ -1441,6 +1446,8 @@ void FRayTracingScene::ReleaseReadbackBuffers()
 
 	StatsReadbackWriteIndex = 0;
 	StatsReadbackNumPending = 0;
+	LastReadbackNumTLASInstances = 0;
+	LastReadbackNumActiveInstances = 0;
 }
 
 void FRayTracingScene::ReleaseFeedbackReadbackBuffers()
