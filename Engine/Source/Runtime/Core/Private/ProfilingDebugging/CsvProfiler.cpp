@@ -3902,6 +3902,7 @@ FCsvProfiler::FCsvProfiler()
 	SetMetadataInternal(TEXT("ASan"), USING_ADDRESS_SANITISER ? TEXT("1") : TEXT("0"));
 	SetMetadataInternal(TEXT("MergedModules"), UE_MERGED_MODULES ? TEXT("1") : TEXT("0"));
 	SetMetadataInternal(TEXT("CompactTSet"), UE_USE_COMPACT_SET_AS_DEFAULT ? TEXT("1") : TEXT("0"));
+	SetMetadataInternal(TEXT("VerseVM"), WITH_VERSE_BPVM ? TEXT("0") : TEXT("1"));//True if Verse code runs on the VerseVM rather than the BPVM
 
 	FCoreDelegates::OnSystemResolutionChanged.AddLambda([](uint32 ResX, uint32 ResY)
 		{
