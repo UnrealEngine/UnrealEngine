@@ -915,10 +915,18 @@ void FGlobalShaderMap::SaveToGlobalArchive(FArchive& Ar)
 	int32 NumSections = SectionMap.Num();
 	Ar << NumSections;
 
-	for (const auto& It : SectionMap)
+	// Section insertion order depends on cache hits and shader compilation completion order.
+	TArray<FGlobalShaderMapSection*> SortedSections;
+	SectionMap.GenerateValueArray(SortedSections);
+	SortedSections.Sort([](const FGlobalShaderMapSection& A, const FGlobalShaderMapSection& B)
+	{
+		return A.GetContent()->GetHashedSourceFilename() < B.GetContent()->GetHashedSourceFilename();
+	});
+
+	for (FGlobalShaderMapSection* Section : SortedSections)
 	{
 		FShaderSerializeContext Ctx(Ar);
-		It.Value->Serialize(Ctx);
+		Section->Serialize(Ctx);
 	}
 }
 
