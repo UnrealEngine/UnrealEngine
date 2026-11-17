@@ -22,6 +22,7 @@
 #include "CoreGlobals.h"
 #include "Misc/App.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/FeedbackContext.h"
 #include "EditorFramework/AssetImportData.h"
 #include "AudioCompressionSettingsUtils.h"
@@ -337,6 +338,19 @@ UObject* USoundFactory::CreateObject
 			}
 		}
 
+		// Every failure returns before the existing sound is replaced, so its components restart on the old audio; on success
+		// they play the new audio.
+		ON_SCOPE_EXIT
+		{
+			for (UAudioComponent* AudioComponent : ComponentsToRestart)
+			{
+				if (IsValid(AudioComponent))
+				{
+					AudioComponent->Play();
+				}
+			}
+		};
+
 		if (!ExistingSound)
 		{
 			UpdateTemplate();
@@ -464,7 +478,47 @@ UObject* USoundFactory::CreateObject
 
 		// If we're a multi-channel file, we're going to spoof the behavior of the SoundSurroundFactory
 		int32 ChannelCount = (int32)*WaveInfo.pChannels;
-		check(ChannelCount > 0);
+		if (ChannelCount <= 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has no channels."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		// Playback asserts on a zero sample rate, so refuse it here rather than import a wave that can't play.
+		if (*WaveInfo.pSamplesPerSec == 0)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has a sample rate of zero."), *Name.ToString());
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		if (ChannelCount > 2 && ChannelCount != 4 && ChannelCount != 6 && ChannelCount != 8)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("Wave file '%s' has unsupported number of channels %d"), *Name.ToString(), ChannelCount);
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
+
+		// Checked before the existing sound is replaced below, so a refused file leaves it as it was.
+		bool bFoundInvalidSampleLoops = false;
+		for (const FWaveSampleLoop& SampleLoop : WaveInfo.WaveSampleLoops)
+		{
+			if (SampleLoop.EndFrame <= SampleLoop.StartFrame)
+			{
+				Warn->Logf(ELogVerbosity::Error,
+					TEXT("EndFrame must be greater than StartFrame when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"),
+					SampleLoop.LoopID, SampleLoop.StartFrame, SampleLoop.EndFrame);
+				bFoundInvalidSampleLoops = true;
+			}
+		}
+		if (bFoundInvalidSampleLoops)
+		{
+			FText InvalidSamplesText = NSLOCTEXT("SoundFactory", "Invalid Sample Loops", "Found sample loops with invalid start and end frames. See logs for more info.");
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
 
 		int32 SizeOfSample = (*WaveInfo.pBitsPerSample) / 8;
 
@@ -592,12 +646,6 @@ UObject* USoundFactory::CreateObject
 					SPEAKER_LeftBack,
 					SPEAKER_RightBack
 				};
-			}
-			else
-			{
-				Warn->Logf(ELogVerbosity::Error, TEXT("Wave file '%s' has unsupported number of channels %d"), *Name.ToString(), ChannelCount);
-				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-				return nullptr;
 			}
 
 			// Make some new sound waves
@@ -731,7 +779,6 @@ UObject* USoundFactory::CreateObject
 
 		// add Sample Loops to end or replace existing WaveCue 
 		// with matching SampleLoop to avoid duplicated/reduntant loops
-		bool FoundInvalidSampleLoops = false;
 		for (FWaveSampleLoop& SampleLoop : WaveInfo.WaveSampleLoops)
 		{
 			FSoundWaveCuePoint NewCuePoint;
@@ -739,15 +786,6 @@ UObject* USoundFactory::CreateObject
 			NewCuePoint.CuePointID = static_cast<int32>(SampleLoop.LoopID);
 			NewCuePoint.FramePosition = static_cast<int64>(SampleLoop.StartFrame);
 			NewCuePoint.FrameLength = static_cast<int64>(SampleLoop.EndFrame) - static_cast<int64>(SampleLoop.StartFrame);
-			if (SampleLoop.EndFrame <= SampleLoop.StartFrame)
-			{
-				Warn->Logf(ELogVerbosity::Error, 
-					TEXT("EndFrame must be greater than StartFrame when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"), 
-					SampleLoop.LoopID, SampleLoop.StartFrame, SampleLoop.EndFrame);
-
-				FoundInvalidSampleLoops = true;
-				NewCuePoint.FrameLength = 0;
-			}
 
 			if (WaveCuePointIDs.Contains(NewCuePoint.CuePointID))
 			{
@@ -773,16 +811,6 @@ UObject* USoundFactory::CreateObject
 		// Setup the cue points
 		Sound->CuePointOrigin = Sound->CuePoints.IsEmpty() ? ESoundWaveCuePointOrigin::MarkerTransformation : ESoundWaveCuePointOrigin::WaveFile;
 #endif //WITH_EDITORONLY_DATA
-
-		// fail import if we found invalid sample loops
-		// each invalid sample loop is logged
-		if (FoundInvalidSampleLoops)
-		{
-			FText InvalidSamplesText = NSLOCTEXT("SoundFactory", "Invalid Sample Loops", "Found sample loops with invalid start and end frames. See logs for more info.");
-			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;
-		}
 
 		// If we've read some time-code.
 		if (WaveInfo.TimecodeInfo)
@@ -817,11 +845,6 @@ UObject* USoundFactory::CreateObject
 		if (bAutoCreateCue)
 		{
 			CreateSoundCue(Sound, bMoveCue ? CuePackage : InParent, Flags, bIncludeAttenuationNode, bIncludeModulatorNode, bIncludeLoopingNode, CueVolume);
-		}
-
-		for (UAudioComponent* AudioComponent : ComponentsToRestart)
-		{
-			AudioComponent->Play();
 		}
 
 		Sound->SetRedrawThumbnail(true);
