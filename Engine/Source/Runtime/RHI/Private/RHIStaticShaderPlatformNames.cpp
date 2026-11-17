@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIStaticShaderPlatformNames.h"
-#include "RHIStaticShaderPlatformNames.gen.h"
 
 FStaticShaderPlatformNames::FStaticShaderPlatformNames()
 {
