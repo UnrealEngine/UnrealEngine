@@ -34,6 +34,7 @@
 #include "RigVMStringUtils.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Engine/UserDefinedEnum.h"
 #include "RigVMFunctions/RigVMDispatch_If.h"
 #include "RigVMFunctions/RigVMDispatch_Select.h"
 #include "RigVMFunctions/RigVMDispatch_Switch.h"
@@ -26087,12 +26088,86 @@ FRigVMClientPatchResult URigVMController::PatchDispatchNodesOnLoad()
 							}
 						}
 					}
+
+					if(ResolveDispatchNodeFromPins(DispatchNode))
+					{
+						Result.bChangedContent = true;
+					}
 				}
 			}
 		}
 	}
 
 	return Result;
+}
+
+bool URigVMController::ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode)
+{
+	// A stored name spells its types as strings, and a user-defined type string that is a bare asset name or that
+	// belongs to a type since replaced resolves to whichever asset of that name the registry finds first. The pins
+	// reference the type object itself, so where the two disagree on a user-defined type the pins decide.
+	if(InDispatchNode == nullptr || InDispatchNode->ResolvedFunctionName.IsEmpty() || InDispatchNode->HasWildCardPin())
+	{
+		return false;
+	}
+	const FRigVMTemplate* Template = InDispatchNode->GetTemplate();
+	if(Template == nullptr)
+	{
+		return false;
+	}
+
+	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	auto IsUserDefinedType = [&Registry](TRigVMTypeIndex InTypeIndex) -> bool
+	{
+		if(InTypeIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		const UObject* TypeObject = Registry.GetType(InTypeIndex).CPPTypeObject;
+		return TypeObject && (TypeObject->IsA<UUserDefinedEnum>() || TypeObject->IsA<UUserDefinedStruct>());
+	};
+
+	// A name that resolves to nothing would fail the compile; the pins still know the function.
+	bool bNameDisagreesWithPins = true;
+	if(const FRigVMFunction* NamedFunction = Registry.FindFunction(*InDispatchNode->ResolvedFunctionName))
+	{
+		bNameDisagreesWithPins = false;
+		const TArray<FRigVMFunctionArgument>& Arguments = NamedFunction->GetArguments();
+		const TArray<TRigVMTypeIndex>& ArgumentTypes = NamedFunction->GetArgumentTypeIndices();
+		for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num() && ArgumentIndex < ArgumentTypes.Num(); ArgumentIndex++)
+		{
+			const URigVMPin* Pin = InDispatchNode->FindPin(Arguments[ArgumentIndex].Name);
+			if(Pin == nullptr || Pin->GetTypeIndex() == ArgumentTypes[ArgumentIndex])
+			{
+				continue;
+			}
+			if(IsUserDefinedType(Pin->GetTypeIndex()) && IsUserDefinedType(ArgumentTypes[ArgumentIndex]))
+			{
+				bNameDisagreesWithPins = true;
+				break;
+			}
+		}
+	}
+	if(!bNameDisagreesWithPins)
+	{
+		return false;
+	}
+
+	const TArray<int32> PinPermutations = InDispatchNode->GetResolvedPermutationIndices(false);
+	if(PinPermutations.IsEmpty())
+	{
+		return false;
+	}
+	const FRigVMFunction* PinFunction = const_cast<FRigVMTemplate*>(Template)->GetOrCreatePermutation(PinPermutations[0]);
+	if(PinFunction == nullptr)
+	{
+		return false;
+	}
+	UE_LOGF(LogRigVMDeveloper, Display, "Node '%ls' was stored as '%ls' but its pins use '%ls'. Resolving from the pins.", *InDispatchNode->GetNodePath(), *InDispatchNode->ResolvedFunctionName, *PinFunction->GetName());
+	InDispatchNode->ResolvedFunctionName = PinFunction->GetName();
+	InDispatchNode->ResolvedPermutation = PinPermutations[0];
+	InDispatchNode->CachedFunction = nullptr;
+	return true;
 }
 
 FRigVMClientPatchResult URigVMController::PatchBranchNodesOnLoad()

@@ -422,11 +422,11 @@ static class UhtCodeGeneratorScriptStruct
 							{
 								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), ")
 									.Append($".Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
-									.Append($".Direction = ERigVMFunctionArgumentDirection::Input }},\r\n");
+									.Append($".Direction = ERigVMFunctionArgumentDirection::Input, .bIsSliced = false, .bIsWritten = false }},\r\n");
 							}
 							builder.Append($"\t\t{{ .Name = TEXT(\"Return\"),")
 								.Append($".Type = TEXT(\"{methodInfo.ReturnType}\"),")
-								.Append($".Direction = ERigVMFunctionArgumentDirection::Output, }}\r\n");
+								.Append($".Direction = ERigVMFunctionArgumentDirection::Output, .bIsSliced = false, .bIsWritten = true }}\r\n");
 							builder.Append("\t};\r\n");
 						}
 						else
@@ -439,9 +439,15 @@ static class UhtCodeGeneratorScriptStruct
 							builder.Append($"\tstatic inline constexpr FRigVMCompiledInFunctionArgument RigVMFunctionParameters_{methodInfo.Name}[] = {{\r\n");
 							foreach (UhtRigVMParameter parameter in scriptStruct.RigVMStructInfo.Members)
 							{
+								// Same condition under which the generated Execute wrapper reads through GetPrivateData(slice);
+								// a Lazy member reads through GetDataLazily instead and stays scalar.
+								bool isSliced = !parameter.IsLazy && !parameter.Input && !parameter.Output && !parameter.Singleton;
+								// Written exactly when the wrapper hands the member to the unit as a mutable reference: Output, hidden
+								// state and ExternalVariable inputs. IsConst() is the predicate the wrapper's declaration uses.
+								bool isWritten = !parameter.IsConst();
 								builder.Append($"\t\t{{ .Name = TEXT(\"{parameter.NameOriginal()}\"), ")
 									.Append($".Type = TEXT(\"{parameter.TypeOriginal()}\"), ")
-									.Append($".Direction = ERigVMFunctionArgumentDirection::Input }},\r\n");
+									.Append($".Direction = ERigVMFunctionArgumentDirection::Input, .bIsSliced = {(isSliced ? "true" : "false")}, .bIsWritten = {(isWritten ? "true" : "false")} }},\r\n");
 							}
 							builder.Append("\t};\r\n");
 						}

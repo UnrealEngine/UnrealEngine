@@ -341,7 +341,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigDispatch_FromString::GetArgumentIn
 		
 		CachedArgumentInfos.Emplace(TEXT("String"), ERigVMPinDirection::Input, RigVMTypeUtils::TypeIndex::FString);
 		// The filter removes reference-bearing permutations from the template, not just from the editor menu: a graph
-		// using one no longer compiles and cooked bytecode naming one fails to resolve its function (VLN-11804). It
+		// using one no longer compiles and cooked bytecode naming one fails to resolve its function. It
 		// can only judge what cannot change under it. A user-defined struct is recompiled in place and keeps its type
 		// index, and the filtered view is re-evaluated on every query while the permutation list is not, so such a
 		// struct passes here and Execute classifies the resolved property instead.

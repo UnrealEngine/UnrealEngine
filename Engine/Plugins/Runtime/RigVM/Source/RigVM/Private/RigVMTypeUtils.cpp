@@ -819,11 +819,21 @@ bool RigVMTypeUtils::CanTextImportResolveReference(const FRigVMTemplateArgumentT
 		BaseCPPType = BaseTypeFromArrayType(BaseCPPType);
 	}
 
-	// FText import accepts LOCTABLE("Table", "Key"), which finds or loads the string table asset by path
-	// (FTextHistory_StringTableEntry::ReadFromBuffer). The registry already refuses a bare FText pin (no type
-	// object), so this mostly matters for text members, classified by the property walk; the name check and the
-	// denial of any type that should carry a type object but lost it keep the function total.
-	return BaseCPPType == FTextType || RequiresCPPTypeObject(BaseCPPType);
+	// Without a type object only the plain value types, whose import parses the text itself, are accepted. Anything
+	// else is refused, like the property walk does: types whose import can resolve a reference, types that lost their
+	// type object, and soft or weak pointer spellings RequiresCPPTypeObject does not know.
+	static const TCHAR* ValueTypes[] = {
+		BoolType, FloatType, DoubleType, TEXT("int8"), TEXT("int16"), IntType, Int32Type, Int64Type, UInt8Type, TEXT("uint16"),
+		UInt32Type, UInt64Type, FNameType, FStringType
+	};
+	for(const TCHAR* ValueType : ValueTypes)
+	{
+		if(BaseCPPType == ValueType)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FString RigVMTypeUtils::GetPluginName(const UObject* InObject)

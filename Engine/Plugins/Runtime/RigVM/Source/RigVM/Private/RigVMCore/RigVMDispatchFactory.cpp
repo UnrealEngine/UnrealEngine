@@ -30,6 +30,16 @@ FName FRigVMDispatchFactory::GetFactoryName(const UScriptStruct* InFactoryStruct
 	return *(DispatchPrefix + InFactoryStruct->GetName());
 }
 
+FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+{
+	if(InArgumentName == FRigVMStruct::ControlFlowBlockToRunName &&
+		InMetaDataKey == FRigVMStruct::SingletonMetaName)
+	{
+		return TrueString;
+	}
+	return FString();
+}
+
 #if WITH_EDITOR
 
 FName FRigVMDispatchFactory::GetNextAggregateName(const FName& InLastAggregatePinName) const
@@ -44,16 +54,6 @@ FName FRigVMDispatchFactory::GetDisplayNameForArgument(const FName& InArgumentNa
 		return FRigVMStruct::ExecuteName;
 	}
 	return NAME_None;
-}
-
-FString FRigVMDispatchFactory::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
-{
-	if(InArgumentName == FRigVMStruct::ControlFlowBlockToRunName &&
-		InMetaDataKey == FRigVMStruct::SingletonMetaName)
-	{
-		return TrueString;
-	}
-	return FString();
 }
 
 FLinearColor FRigVMDispatchFactory::GetNodeColor() const
@@ -221,8 +221,14 @@ bool FRigVMDispatchFactory::IsLazyInputArgument(const FName& InArgumentName) con
 
 FName FRigVMDispatchFactory::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
-	check(GetArgumentInfos(InRegistry).Num() == InTotalOperands);
-	return GetArgumentInfos(InRegistry)[InOperandIndex].Name;
+	// NAME_None, not an assert: the operand count comes from bytecode and URigVM::ValidateOperandTypes_NoLock reports a
+	// mismatch. Every override keeps the same contract.
+	const TArray<FRigVMTemplateArgumentInfo>& ArgumentInfos = GetArgumentInfos(InRegistry);
+	if(ArgumentInfos.Num() != InTotalOperands || !ArgumentInfos.IsValidIndex(InOperandIndex))
+	{
+		return NAME_None;
+	}
+	return ArgumentInfos[InOperandIndex].Name;
 }
 
 #if WITH_EDITORONLY_DATA

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMHost.h"
+#include "CoreGlobals.h"
 #include "Engine/UserDefinedEnum.h"
 #include "ObjectTrace.h"
 #include "RigVMCore/RigVMNativized.h"
@@ -195,9 +196,11 @@ void URigVMHost::PostLoad()
 				InitializeCDOVM();
 			}
 
-			if (!ensure(VM->ValidateBytecode()))
+			if (!VM->ValidateBytecode())
 			{
 				UE_LOGF(LogRigVM, Warning, "%ls: Invalid bytecode detected. VM will be reset.", *GetPathName());
+				// The byte code tests refuse programs on purpose, so the ensure reports content outside automation only.
+				ensureMsgf(GIsAutomationTesting, TEXT("RigVM bytecode failed validation at load, VM reset: %s"), *GetPathName());
 				VM->Reset(ExtendedExecuteContext);
 			}
 		}

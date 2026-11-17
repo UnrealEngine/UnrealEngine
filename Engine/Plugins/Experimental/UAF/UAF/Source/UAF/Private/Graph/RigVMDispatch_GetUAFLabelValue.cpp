@@ -79,7 +79,11 @@ FName FRigVMDispatch_GetUAFLabelValue::GetArgumentNameForOperandIndex(int32 InOp
 		InputBundleName,
 		ValueName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	// The operand count comes from the asset; an unexpected one is reported by validation, not asserted here.
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 

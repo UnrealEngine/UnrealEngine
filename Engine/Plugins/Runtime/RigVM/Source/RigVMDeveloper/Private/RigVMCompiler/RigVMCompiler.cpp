@@ -2412,7 +2412,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 							}
 						}
-						
+
 						if (const FRigVMFunctionCompilationData* CompilationData = &CompileTarget->CompilationData)
 						{
 							bool bSuccessfullCompilation = false;
@@ -2995,6 +2995,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 			if (!bSkipGraphIntrinsicChecks)
 			{
+				if(URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelNode))
+				{
+					// The load patch covers assets; a node resolved in session goes through here as well.
+					(void)VisitedGraphController->ResolveDispatchNodeFromPins(DispatchNode);
+				}
+
 				if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode))
 				{
 					if (!UnitNode->HasWildCardPin())
