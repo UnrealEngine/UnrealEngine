@@ -13,6 +13,7 @@
 #include "Misc/Optional.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 /**
@@ -92,16 +93,17 @@ public:
 };
 
 /**
- * Modular feature that lets a system outside IoStoreUtilities postprocess a container header.
+ * Lets a system outside IoStoreUtilities postprocess the container headers of one "build" (CreateIoStoreContainerFiles
+ * call).
+ *
+ * Created by an IIoStoreMiddlewareFactory before the build reads the oplog, and destroyed after the build's last
+ * container, so it may keep state across its PostprocessGraph calls and treat its destructor as the end of the build.
+ * 
+ * `UnrealPak -Batch` runs builds in parallel, in which case multiple instances of each implementation may exist.
  */
-class IIoStoreMiddleware : public IModularFeature
+class IIoStoreMiddleware
 {
 public:
-	static FName GetModularFeatureName()
-	{
-		return FName(TEXT("IoStoreMiddleware"));
-	}
-
 	virtual ~IIoStoreMiddleware() = default;
 
 	/**
@@ -119,8 +121,40 @@ public:
 	virtual void GetRequiredOplogOpKeys(FStringView DlcName, TArray<FUtf8String>& OutKeys) const {}
 
 	/**
-	 * Called once per container target, after target files are assigned and the disk layout is decided, and before the
-	 * container header is built.  Middleware is stateful across calls within one run.
+	 * Called once per container target of the build, after target files are assigned and the disk layout is decided,
+	 * and before the container header is built.
 	 */
 	virtual void PostprocessGraph(IIoStoreReferenceEditor& Editor) = 0;
+};
+
+/**
+ * Modular feature that lets a system outside IoStoreUtilities postprocess container headers, by creating an
+ * IIoStoreMiddleware for each container build.
+ */
+class IIoStoreMiddlewareFactory : public IModularFeature
+{
+public:
+	static FName GetModularFeatureName()
+	{
+		return FName(TEXT("IoStoreMiddlewareFactory"));
+	}
+
+	virtual ~IIoStoreMiddlewareFactory() = default;
+
+	/**
+	 * Creates the middleware for one container build.  Never returns null.  May be called from several threads at once,
+	 * because `UnrealPak -Batch` runs builds in parallel.
+	 */
+	virtual TUniquePtr<IIoStoreMiddleware> CreateMiddleware() const = 0;
+};
+
+/** An IIoStoreMiddlewareFactory for a default-constructible middleware. */
+template <typename MiddlewareType>
+class TTrivialIoStoreMiddlewareFactory final : public IIoStoreMiddlewareFactory
+{
+public:
+	virtual TUniquePtr<IIoStoreMiddleware> CreateMiddleware() const override
+	{
+		return MakeUnique<MiddlewareType>();
+	}
 };

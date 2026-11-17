@@ -10876,10 +10876,12 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 		Arguments.bWritePluginSizeSummaryJsons = FParse::Param(FCommandLine::Get(), TEXT("WritePluginSizeSummaryJsons"));
 	}
 
+	Arguments.Middlewares = CreateIoStoreMiddlewares();
+
 	// Gathered before either store is built, because retaining an inline oplog field happens during the single
 	// pass that parses the oplog - there is no second chance to ask for one. The same goes for non-package ops.
-	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys();
-	const TArray<FUtf8String> OpKeys = GatherMiddlewareOplogOpKeys(Arguments.DLCName);
+	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys(Arguments);
+	const TArray<FUtf8String> OpKeys = GatherMiddlewareOplogOpKeys(Arguments);
 
 	FString PackageStoreManifestFilename;
 	if (FParse::Value(FCommandLine::Get(), TEXT("PackageStoreManifest="), PackageStoreManifestFilename))

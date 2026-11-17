@@ -13,6 +13,7 @@
 #include "Hash/ShaderHash.h"
 #include "IO/IoDispatcher.h"
 #include "IoStoreChunkAssignment.h"
+#include "IoStoreMiddleware.h"
 #include "IoStoreWriter.h"
 #include "Math/NumericLimits.h"
 #include "Misc/KeyChainUtilities.h"
@@ -177,6 +178,7 @@ struct FIoStoreArguments
 	FReleasedPackages ReleasedPackages;
 	TUniquePtr<FCookedPackageStore> PackageStore;
 	TUniquePtr<FIoBuffer> ScriptObjects;
+	TArray<TUniquePtr<IIoStoreMiddleware>> Middlewares;
 	FIoStoreOrderingOptions OrderingOptions;
 	TMap<FString, FIoStoreOrderingOptions> OrderingOptionsOverrides;
 	bool bSign = false;
@@ -381,13 +383,16 @@ FStringView GetFullExtension(FStringView Path);
 
 using FPackageIdMap = TMap<FPackageId, FCookedPackage*>;
 	
-/** The inline oplog fields the registered middlewares want. */
-TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys();
+/** Creates middleware for one container build, from each registered IIoStoreMiddlewareFactory. */
+TArray<TUniquePtr<IIoStoreMiddleware>> CreateIoStoreMiddlewares();
 
-/** The non-package oplog ops the registered middlewares want. */
-TArray<FUtf8String> GatherMiddlewareOplogOpKeys(FStringView DlcName);
+/** The inline oplog fields the build's middlewares want. */
+TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys(const FIoStoreArguments& Arguments);
 
-/** Gives every registered IIoStoreMiddleware a chance to change each container. */
+/** The non-package oplog ops the build's middlewares want. */
+TArray<FUtf8String> GatherMiddlewareOplogOpKeys(const FIoStoreArguments& Arguments);
+
+/** Gives each of the build's middlewares a chance to change each container. */
 void PostprocessWithModularFeatures(
 	const FIoStoreArguments& Arguments,
 	const FPackageIdMap& PackageIdMap,

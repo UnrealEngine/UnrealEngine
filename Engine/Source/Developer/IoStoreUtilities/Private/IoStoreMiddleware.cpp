@@ -250,31 +250,43 @@ private:
 	TSet<FCookedPackage*> RealPackagesWithAddedSoftReferences;
 };
 
-/** Every registered middleware, in registration order. */
-TArray<IIoStoreMiddleware*> GetIoStoreMiddlewares()
-{
-	return IModularFeatures::Get().GetModularFeatureImplementations<IIoStoreMiddleware>(
-		IIoStoreMiddleware::GetModularFeatureName());
-}
-
 } // namespace
 
-TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys()
+TArray<TUniquePtr<IIoStoreMiddleware>> CreateIoStoreMiddlewares()
+{
+	TArray<IIoStoreMiddlewareFactory*> Factories;
+	{
+		IModularFeatures::FScopedLockModularFeatureList ScopedLock;
+		Factories = IModularFeatures::Get().GetModularFeatureImplementations<IIoStoreMiddlewareFactory>(
+			IIoStoreMiddlewareFactory::GetModularFeatureName());
+	}
+
+	TArray<TUniquePtr<IIoStoreMiddleware>> Middlewares;
+	Middlewares.Reserve(Factories.Num());
+	for (const IIoStoreMiddlewareFactory* Factory : Factories)
+	{
+		TUniquePtr<IIoStoreMiddleware>& Middleware = Middlewares.Add_GetRef(Factory->CreateMiddleware());
+		checkf(Middleware.IsValid(), TEXT("An IIoStoreMiddlewareFactory returned no middleware."));
+	}
+	return Middlewares;
+}
+
+TArray<FUtf8String> GatherMiddlewareOplogAttachmentKeys(const FIoStoreArguments& Arguments)
 {
 	TArray<FUtf8String> Keys;
-	for (const IIoStoreMiddleware* Middleware : GetIoStoreMiddlewares())
+	for (const TUniquePtr<IIoStoreMiddleware>& Middleware : Arguments.Middlewares)
 	{
 		Middleware->GetRequiredOplogAttachmentKeys(Keys);
 	}
 	return Keys;
 }
 
-TArray<FUtf8String> GatherMiddlewareOplogOpKeys(FStringView DlcName)
+TArray<FUtf8String> GatherMiddlewareOplogOpKeys(const FIoStoreArguments& Arguments)
 {
 	TArray<FUtf8String> Keys;
-	for (const IIoStoreMiddleware* Middleware : GetIoStoreMiddlewares())
+	for (const TUniquePtr<IIoStoreMiddleware>& Middleware : Arguments.Middlewares)
 	{
-		Middleware->GetRequiredOplogOpKeys(DlcName, Keys);
+		Middleware->GetRequiredOplogOpKeys(Arguments.DLCName, Keys);
 	}
 	return Keys;
 }
@@ -286,16 +298,14 @@ void PostprocessWithModularFeatures(
 {
 	IOSTORE_CPU_SCOPE(PostprocessWithModularFeatures);
 
-	TArray<IIoStoreMiddleware*> Middlewares = GetIoStoreMiddlewares();
+	UE_LOGF(LogIoStore, Display, "IO Store middlewares for this build: %d", Arguments.Middlewares.Num());
 
-	UE_LOGF(LogIoStore, Display, "IO Store middlewares registered: %d", Middlewares.Num());
-
-	if (Middlewares.IsEmpty())
+	if (Arguments.Middlewares.IsEmpty())
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("RequireIoStoreMiddleware")))
 		{
 			UE_LOGF(LogIoStore, Fatal,
-				"-RequireIoStoreMiddleware was specified but no IIoStoreMiddleware is registered.");
+				"-RequireIoStoreMiddleware was specified but no IIoStoreMiddlewareFactory is registered.");
 		}
 		return;
 	}
@@ -310,7 +320,7 @@ void PostprocessWithModularFeatures(
 
 		const int32 NumBefore = ContainerTarget->RefOnlyPackages.Num();
 		FIoStoreReferenceEditor Editor(Arguments, PackageIdMap, *ContainerTarget);
-		for (IIoStoreMiddleware* Middleware : Middlewares)
+		for (const TUniquePtr<IIoStoreMiddleware>& Middleware : Arguments.Middlewares)
 		{
 			Middleware->PostprocessGraph(Editor);
 		}
