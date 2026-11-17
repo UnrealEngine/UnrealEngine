@@ -4,6 +4,7 @@
 #if UE_WITH_PIPELINE_CACHE_UTILITIES
 #include "Algo/Accumulate.h"
 #include "Algo/Sort.h"
+#include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Misc/Compression.h"
@@ -11,6 +12,7 @@
 #include "Serialization/NameAsStringIndexProxyArchive.h"
 #include "Serialization/VarInt.h"
 #include "PipelineFileCache.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
@@ -483,6 +485,7 @@ static int32 CompareStableShaderKeyAndValue(const FStableShaderKeyAndValue& A, c
 
 bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename, const FStableShaderSet& Values)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::SaveStableKeysFile);
 	TUniquePtr<FArchive> FileArchiveInner(IFileManager::Get().CreateFileWriter(*FString::ConstructFromPtrSize(Filename.GetData(), Filename.Len())));
 	if (!FileArchiveInner)
 	{
@@ -498,70 +501,82 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 	// The set iterates in insertion order, which under a multi-process cook is the order in which worker results
 	// arrived, so order the entries (and the hash table built from them) by their key fields before writing.
 	TArray<const FStableShaderKeyAndValue*> SortedValues;
-	SortedValues.Reserve(Values.Num());
-	for (const TUniquePtr<FStableShaderKeyAndValue>& Item : Values)
 	{
-		SortedValues.Add(Item.Get());
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::SortStableKeys);
+		SortedValues.Reserve(Values.Num());
+		for (const TUniquePtr<FStableShaderKeyAndValue>& Item : Values)
+		{
+			SortedValues.Add(Item.Get());
+		}
+		Algo::ParallelDeterministicSort(SortedValues, [](const FStableShaderKeyAndValue* A, const FStableShaderKeyAndValue* B)
+		{
+			return CompareStableShaderKeyAndValue(*A, *B) < 0;
+		});
 	}
-	Algo::Sort(SortedValues, [](const FStableShaderKeyAndValue* A, const FStableShaderKeyAndValue* B)
-	{
-		return CompareStableShaderKeyAndValue(*A, *B) < 0;
-	});
 
 	// go through all the hashes and index them
 	TArray<FShaderHash> Hashes;
 	TMap<FShaderHash, int32> HashToIndex;
 
-	auto IndexHash = [&Hashes, &HashToIndex](const FShaderHash& Hash)
 	{
-		if (HashToIndex.Find(Hash) == nullptr)
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::IndexStableKeyHashes);
+		auto IndexHash = [&Hashes, &HashToIndex](const FShaderHash& Hash)
 		{
-			Hashes.Add(Hash);
-			HashToIndex.Add(Hash, Hashes.Num() - 1);
+			int32& Index = HashToIndex.FindOrAdd(Hash, INDEX_NONE);
+			if (Index == INDEX_NONE)
+			{
+				Index = Hashes.Add(Hash);
+			}
+		};
+	
+		for (const FStableShaderKeyAndValue* Item : SortedValues)
+		{
+			IndexHash(Item->PipelineHash);
+			IndexHash(Item->OutputHash);
 		}
-	};
-
-	for (const FStableShaderKeyAndValue* Item : SortedValues)
-	{
-		IndexHash(Item->PipelineHash);
-		IndexHash(Item->OutputHash);
 	}
 
-	int32 NumHashes = Hashes.Num();
-	*Archive << NumHashes;
-	for (int32 IdxHash = 0; IdxHash < NumHashes; ++IdxHash)
 	{
-		*Archive << Hashes[IdxHash];
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::WriteStableKeyHashes);
+		int32 NumHashes = Hashes.Num();
+		*Archive << NumHashes;
+		for (int32 IdxHash = 0; IdxHash < NumHashes; ++IdxHash)
+		{
+			*Archive << Hashes[IdxHash];
+		}
 	}
 
-	// save the rest of the properties
-	for (const FStableShaderKeyAndValue* ConstItem : SortedValues)
 	{
-		// serialization unfortunately needs non-const and this is easier than const-casting every field
-		FStableShaderKeyAndValue& Item = const_cast<FStableShaderKeyAndValue&>(*ConstItem);
-
-		int8 CompactNamesNum = static_cast<int8>(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num());
-		ensure(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num() < 256);
-		*Archive << CompactNamesNum;
-		for (int Idx = 0; Idx < (int)CompactNamesNum; ++Idx)
+		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::WriteStableKeyEntries);
+		// save the rest of the properties
+		for (const FStableShaderKeyAndValue* ConstItem : SortedValues)
 		{
-			*Archive << Item.ClassNameAndObjectPath.ObjectClassAndPath[Idx];
+			// serialization unfortunately needs non-const and this is easier than const-casting every field
+			FStableShaderKeyAndValue& Item = const_cast<FStableShaderKeyAndValue&>(*ConstItem);
+	
+			int8 CompactNamesNum = static_cast<int8>(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num());
+			ensure(Item.ClassNameAndObjectPath.ObjectClassAndPath.Num() < 256);
+			*Archive << CompactNamesNum;
+			for (int Idx = 0; Idx < (int)CompactNamesNum; ++Idx)
+			{
+				*Archive << Item.ClassNameAndObjectPath.ObjectClassAndPath[Idx];
+			}
+	
+			*Archive << Item.ShaderType;
+			*Archive << Item.ShaderClass;
+			*Archive << Item.MaterialDomain;
+			*Archive << Item.FeatureLevel;
+			*Archive << Item.QualityLevel;
+			*Archive << Item.TargetFrequency;
+			*Archive << Item.TargetPlatform;
+			*Archive << Item.VFType;
+			*Archive << Item.PermutationId;
+	
+			uint64 PipelineHashIdx = static_cast<uint64>(*HashToIndex.Find(Item.PipelineHash));
+			WriteVarUIntToArchive(*Archive, PipelineHashIdx);
+			uint64 OutputHashIdx = static_cast<uint64>(*HashToIndex.Find(Item.OutputHash));
+			WriteVarUIntToArchive(*Archive, OutputHashIdx);
 		}
-
-		*Archive << Item.ShaderType;
-		*Archive << Item.ShaderClass;
-		*Archive << Item.MaterialDomain;
-		*Archive << Item.FeatureLevel;
-		*Archive << Item.QualityLevel;
-		*Archive << Item.TargetFrequency;
-		*Archive << Item.TargetPlatform;
-		*Archive << Item.VFType;
-		*Archive << Item.PermutationId;
-
-		uint64 PipelineHashIdx = static_cast<uint64>(*HashToIndex.Find(Item.PipelineHash));
-		WriteVarUIntToArchive(*Archive, PipelineHashIdx);
-		uint64 OutputHashIdx = static_cast<uint64>(*HashToIndex.Find(Item.OutputHash));
-		WriteVarUIntToArchive(*Archive, OutputHashIdx);
 	}
 
 	return true;

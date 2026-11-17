@@ -2329,7 +2329,10 @@ public:
 			{
 				// Stable shader info is not saved per-chunk (it is not needed at runtime), so save it always
 				FString SCLCSVPath;
-				bAllOk = StableArchive->SaveToDisk(MetaOutputDir, SCLCSVPath) && bAllOk;
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::SaveStableInfo);
+					bAllOk = StableArchive->SaveToDisk(MetaOutputDir, SCLCSVPath) && bAllOk;
+				}
 				
 				// Only add output files if they were actually written to disk (if there were no shaders in the library it is not a failure).
 				if (!SCLCSVPath.IsEmpty())

@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "EditorShaderStableInfo.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 
 #include "Async/ParallelFor.h"
@@ -13,6 +15,7 @@
 #include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "Math/UnitConversion.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Shader.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderCompilerCore.h"
@@ -148,6 +151,7 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 		return true;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FormatName.ToString());
 	bool bSuccess = IFileManager::Get().MakeDirectory(*OutputDir, true);
 
 	EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(FormatName);
@@ -211,7 +215,11 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 					FParse::Value(FCommandLine::Get(), TEXT("targetplatform="), TargetType);
 				}
 				const FString CopyLocation = FPaths::Combine(*MirrorLocation, FString::Printf(TEXT("%s-%s-%d-%s-%s-%s.shk"), *FApp::GetBranchName(), FApp::GetProjectName(), FEngineVersion::Current().GetChangelist(), *TargetType, *LibraryName, *FormatName.ToString()));
-				const uint32 CopyResult = IFileManager::Get().Copy(*CopyLocation, *IntermediateFormatPath, true, true);
+				uint32 CopyResult;
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::MirrorStableKeyFile);
+					CopyResult = IFileManager::Get().Copy(*CopyLocation, *IntermediateFormatPath, true, true);
+				}
 				if (CopyResult == COPY_Fail)
 				{
 					UE_LOGF(LogShaderLibrary, Warning, "Copy from Src: %ls to Dest: %ls failed.", *IntermediateFormatPath, *CopyLocation);
@@ -220,7 +228,11 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 		}
 
 		// Copy to output location - support for iterative native library cooking
-		uint32 Result = IFileManager::Get().Copy(*OutputFilePath, *IntermediateFormatPath, true, true);
+		uint32 Result;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibrary::CopyStableKeyFile);
+			Result = IFileManager::Get().Copy(*OutputFilePath, *IntermediateFormatPath, true, true);
+		}
 		if (Result == COPY_OK)
 		{
 			OutSCLCSVPath = OutputFilePath;
