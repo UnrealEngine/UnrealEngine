@@ -157,8 +157,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FEnhancedActionKeyMapping& UInputMappingContext::MapKey(const UInputAction* Action, FKey ToKey)
 {
+	Modify();
+	FEnhancedActionKeyMapping& NewMapping = DefaultKeyMappings.Mappings.Add_GetRef(FEnhancedActionKeyMapping(Action, ToKey));
 	IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
-	return DefaultKeyMappings.Mappings.Add_GetRef(FEnhancedActionKeyMapping(Action, ToKey));
+	return NewMapping;
 }
 
 void UInputMappingContext::UnmapKey(const UInputAction* Action, FKey Key)
@@ -166,6 +168,7 @@ void UInputMappingContext::UnmapKey(const UInputAction* Action, FKey Key)
 	int32 MappingIdx = DefaultKeyMappings.Mappings.IndexOfByPredicate([&Action, &Key](const FEnhancedActionKeyMapping& Other) { return Other.Action == Action && Other.Key == Key; });
 	if (MappingIdx != INDEX_NONE)
 	{
+		Modify();
 		DefaultKeyMappings.Mappings.RemoveAtSwap(MappingIdx);
 		IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
 	}
@@ -173,9 +176,11 @@ void UInputMappingContext::UnmapKey(const UInputAction* Action, FKey Key)
 
 void UInputMappingContext::UnmapAllKeysFromAction(const UInputAction* Action)
 {
-	int32 Found = DefaultKeyMappings.Mappings.RemoveAllSwap([&Action](const FEnhancedActionKeyMapping& Mapping) { return Mapping.Action == Action; });
-	if (Found > 0)
+	auto MatchesAction = [&Action](const FEnhancedActionKeyMapping& Mapping) { return Mapping.Action == Action; };
+	if (DefaultKeyMappings.Mappings.ContainsByPredicate(MatchesAction))
 	{
+		Modify();
+		DefaultKeyMappings.Mappings.RemoveAllSwap(MatchesAction);
 		IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
 	}
 }
@@ -184,6 +189,7 @@ void UInputMappingContext::UnmapAll()
 {
 	if (DefaultKeyMappings.Mappings.Num())
 	{
+		Modify();
 		DefaultKeyMappings.Mappings.Empty();
 		IEnhancedInputModule::Get().GetLibrary()->RequestRebuildControlMappingsUsingContext(this);
 	}
