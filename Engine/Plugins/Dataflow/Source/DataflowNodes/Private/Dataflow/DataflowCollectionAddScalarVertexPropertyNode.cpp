@@ -47,7 +47,7 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 
 		if (!InCollection.HasGroup(FName(*Key.Group)))
 		{
-			const FText ErrorMessage = FText::Format(LOCTEXT("MissingVertexGroup", "Vertex Group [%s] could not be found in the collection, check the collection or select a different vertex group"), FText::FromString(Key.Group));
+			const FText ErrorMessage = FText::Format(LOCTEXT("MissingVertexGroup", "Vertex Group [{0}] could not be found in the collection, check the collection or select a different vertex group"), FText::FromString(Key.Group));
 			Context.Error(ErrorMessage, this, Out);
 		}
 		else

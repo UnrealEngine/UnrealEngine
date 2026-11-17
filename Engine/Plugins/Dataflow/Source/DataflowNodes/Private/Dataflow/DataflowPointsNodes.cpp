@@ -309,50 +309,56 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 				{
 					RandomStream.GenerateNewSeed();
 				}
-
-				const TManagedArray<FTransform3f>& BoneTransforms = InCollection.GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-				for (int32 Idx = 0; Idx < BoneTransforms.Num(); ++Idx)
+				if (InCollection.HasAttribute(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup))
 				{
-					const TArrayView<const FIntVector> Triangles = MeshFacade.GetTriangles(Idx);
-
-					for (int32 IdxTriangle = 0; IdxTriangle < Triangles.Num(); ++IdxTriangle)
+					const TManagedArray<FTransform3f>& BoneTransforms = InCollection.GetAttribute<FTransform3f>(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+					for (int32 Idx = 0; Idx < BoneTransforms.Num(); ++Idx)
 					{
-						const int32 GlobalFaceIndex = IdxTriangle + (MeshFacade.FaceStartAttribute.IsValidIndex(Idx) ? MeshFacade.FaceStartAttribute[Idx] : 0);
+						const TArrayView<const FIntVector> Triangles = MeshFacade.GetTriangles(Idx);
 
-						if (FaceSelection.IsValidIndex(GlobalFaceIndex) && FaceSelection.IsSelected(GlobalFaceIndex))
+						for (int32 IdxTriangle = 0; IdxTriangle < Triangles.Num(); ++IdxTriangle)
 						{
-							const FIntVector Triangle = Triangles[IdxTriangle];
-							if (VerticesInCollectionSpace.IsValidIndex(Triangle[0]) && VerticesInCollectionSpace.IsValidIndex(Triangle[1]) && VerticesInCollectionSpace.IsValidIndex(Triangle[2]))
+							const int32 GlobalFaceIndex = IdxTriangle + (MeshFacade.FaceStartAttribute.IsValidIndex(Idx) ? MeshFacade.FaceStartAttribute[Idx] : 0);
+
+							if (FaceSelection.IsValidIndex(GlobalFaceIndex) && FaceSelection.IsSelected(GlobalFaceIndex))
 							{
-								const FVector VertexA = FVector(VerticesInCollectionSpace[Triangle[0]]);
-								const FVector VertexB = FVector(VerticesInCollectionSpace[Triangle[1]]);
-								const FVector VertexC = FVector(VerticesInCollectionSpace[Triangle[2]]);
-
-								// Area of triangle
-								const double AreaTriangleABC = 0.5 * FVector::CrossProduct(VertexB - VertexA, VertexC - VertexA).Length();
-
-								const int32 NumPointsToScatter = FMath::Min((int64)AreaTriangleABC * PointDensity, (int64)INT32_MAX);
-
-								for (int32 IdxPoint = 0; IdxPoint < NumPointsToScatter; ++IdxPoint)
+								const FIntVector Triangle = Triangles[IdxTriangle];
+								if (VerticesInCollectionSpace.IsValidIndex(Triangle[0]) && VerticesInCollectionSpace.IsValidIndex(Triangle[1]) && VerticesInCollectionSpace.IsValidIndex(Triangle[2]))
 								{
-									float A = RandomStream.FRandRange(0.f, 1.f);
-									float B = RandomStream.FRandRange(0.f, 1.f);
-									if (A > B)
-									{
-										Swap(A, B);
-									}
-									const float U = A;
-									const float V = B - A;
-									const float W = 1.0 - B;
-									BarycentricCoords.Add(FVector3f(U, V, W));
-									FaceIndices.Add(Triangles[IdxTriangle]);
+									const FVector VertexA = FVector(VerticesInCollectionSpace[Triangle[0]]);
+									const FVector VertexB = FVector(VerticesInCollectionSpace[Triangle[1]]);
+									const FVector VertexC = FVector(VerticesInCollectionSpace[Triangle[2]]);
 
-									FVector NewPoint = VertexA * U + VertexB * V + VertexC * W;
-									FacePoints.Add(FVector3f(NewPoint));
+									// Area of triangle
+									const double AreaTriangleABC = 0.5 * FVector::CrossProduct(VertexB - VertexA, VertexC - VertexA).Length();
+
+									const int32 NumPointsToScatter = FMath::Min((int64)(AreaTriangleABC * PointDensity), (int64)INT32_MAX);
+
+									for (int32 IdxPoint = 0; IdxPoint < NumPointsToScatter; ++IdxPoint)
+									{
+										float A = RandomStream.FRandRange(0.f, 1.f);
+										float B = RandomStream.FRandRange(0.f, 1.f);
+										if (A > B)
+										{
+											Swap(A, B);
+										}
+										const float U = A;
+										const float V = B - A;
+										const float W = 1.0 - B;
+										BarycentricCoords.Add(FVector3f(U, V, W));
+										FaceIndices.Add(Triangles[IdxTriangle]);
+
+										FVector NewPoint = VertexA * U + VertexB * V + VertexC * W;
+										FacePoints.Add(FVector3f(NewPoint));
+									}
 								}
 							}
 						}
 					}
+				}
+				else
+				{
+					Context.Warning(LOCTEXT("MissingTransformAttribute", "Collection is missing the transform attribute"), this, Out);
 				}
 			}
 
@@ -419,7 +425,7 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 
 						if (!PointFacadeOutPoints.AddFloatAttribute(Attr, PointFloatAttributes))
 						{
-							Context.Warning(LOCTEXT("CollectionVerticesToPointsFloatAttrAlreadyExist", "Float attribute already exist.").ToString(), this, Out);
+							Context.Warning(FText::Format(LOCTEXT("CollectionVerticesToPointsFloatAttrAlreadyExist", "Float attribute [{0}] already exist."), FText::FromName(Attr)), this, Out);
 						}
 					}
 					else if (InCollection.GetAttributeType(Attr, FGeometryCollection::VerticesGroup) == EManagedArrayType::FInt32Type)
@@ -462,7 +468,7 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 
 						if (!PointFacadeOutPoints.AddIntAttribute(Attr, PointInt32Attributes))
 						{
-							Context.Warning(LOCTEXT("CollectionVerticesToPointsInt32AttrAlreadyExist", "Int32 attribute already exist.").ToString(), this, Out);
+							Context.Warning(FText::Format(LOCTEXT("CollectionVerticesToPointsInt32AttrAlreadyExist", "Int32 attribute [{0}] already exist."), FText::FromName(Attr)), this, Out);
 						}
 					}
 					else if (InCollection.GetAttributeType(Attr, FGeometryCollection::VerticesGroup) == EManagedArrayType::FBoolType)
@@ -504,7 +510,7 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 						}
 						if (!PointFacadeOutPoints.AddBoolAttribute(Attr, PointBoolAttributes))
 						{
-							Context.Warning(LOCTEXT("CollectionVerticesToPointsBoolAttrAlreadyExist", "Bool attribute already exist.").ToString(), this, Out);
+							Context.Warning(FText::Format(LOCTEXT("CollectionVerticesToPointsBoolAttrAlreadyExist", "Bool attribute [{0}] already exist."), FText::FromName(Attr)), this, Out);
 						}
 					}
 					else if (InCollection.GetAttributeType(Attr, FGeometryCollection::VerticesGroup) == EManagedArrayType::FVectorType)
@@ -547,7 +553,7 @@ void FDataflowCollectionVerticesToPointsNode::Evaluate(UE::Dataflow::FContext& C
 
 						if (!PointFacadeOutPoints.AddVector3Attribute(Attr, PointVec3fAttributes))
 						{
-							Context.Warning(LOCTEXT("CollectionVerticesToPointsVec3fAttrAlreadyExist", "Vector3f attribute already exist.").ToString(), this, Out);
+							Context.Warning(FText::Format(LOCTEXT("CollectionVerticesToPointsVector3fAttrAlreadyExist", "Vector3f attribute [{0}] already exist."), FText::FromName(Attr)), this, Out);
 						}
 					}
 				}
