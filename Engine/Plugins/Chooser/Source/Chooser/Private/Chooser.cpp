@@ -152,6 +152,16 @@ void UChooserTable::PostLoad()
 		Version = 4;
 	}
 
+	// The editor assumes Groups is sorted and in range, so repair saved data which isn't (eg from a merge or an external script).
+	for (FChooserRowGroup& Group : Groups)
+	{
+		Group.RowIndex = FMath::Clamp(Group.RowIndex, 0, ResultsStructs.Num());
+	}
+	Groups.StableSort([](const FChooserRowGroup& A, const FChooserRowGroup& B)
+	{
+		return A.RowIndex < B.RowIndex;
+	});
+
 	if (!IsCookedData())
 	{
 		// CookedResults takes the case of its FName/FString/soft path values from ResultsStructs: rebuilding it as a
@@ -428,6 +438,35 @@ void UChooserTable::RemoveDisabledData()
 	if (NumRemovedColumns > 0 || !RowsToDelete.IsEmpty())
 	{
 		OnDisabledDataRemoved.Broadcast(this);
+	}
+
+	ShiftGroupsForDeletedRows(RowsToDelete);
+}
+
+void UChooserTable::ShiftGroupsForDeletedRows(TConstArrayView<int32> DeletedRows)
+{
+	// A row listed twice is only deleted once, so it must only shift the groups after it once.
+	TArray<int32> UniqueDeletedRows;
+	UniqueDeletedRows.Reserve(DeletedRows.Num());
+	for (int32 DeletedRow : DeletedRows)
+	{
+		if (DeletedRow >= 0)
+		{
+			UniqueDeletedRows.AddUnique(DeletedRow);
+		}
+	}
+
+	for (FChooserRowGroup& Group : Groups)
+	{
+		int32 NumDeletedBefore = 0;
+		for (int32 DeletedRow : UniqueDeletedRows)
+		{
+			if (DeletedRow < Group.RowIndex)
+			{
+				NumDeletedBefore++;
+			}
+		}
+		Group.RowIndex -= NumDeletedBefore;
 	}
 }
 
