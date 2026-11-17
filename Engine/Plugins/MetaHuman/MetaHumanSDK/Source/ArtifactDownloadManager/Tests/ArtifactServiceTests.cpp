@@ -1089,6 +1089,11 @@ bool FArtifactSettingsClampsTest::RunTest(const FString& Parameters)
 	using FLimitsAccess = FArtifactDownloadManagerLimitsTestAccess;
 
 	FLimits* Limits = GetMutableDefault<FLimits>();
+	if (!TestNotNull(TEXT("Limits"), Limits))
+	{
+		return false;
+	}
+
 	const float SavedActivityTimeoutSeconds = FLimitsAccess::ActivityTimeoutSeconds(*Limits);
 	const float SavedServiceCallTimeoutSeconds = FLimitsAccess::ServiceCallTimeoutSeconds(*Limits);
 	const int32 SavedServiceCallRetries = FLimitsAccess::ServiceCallRetries(*Limits);
