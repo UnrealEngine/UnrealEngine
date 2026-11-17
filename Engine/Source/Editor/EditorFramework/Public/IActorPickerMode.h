@@ -5,6 +5,8 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "Elements/Framework/TypedElementHandle.h"
+#include "Misc/CoreMiscDefines.h"
+#include "Templates/UnrealTemplate.h"
 
 class AActor;
 class UClass;
@@ -12,6 +14,7 @@ class UClass;
 DECLARE_DELEGATE_OneParam( FOnGetAllowedClasses, TArray<const UClass*>& );
 DECLARE_DELEGATE_OneParam( FOnActorSelected, AActor* );
 DECLARE_DELEGATE_RetVal_OneParam( bool, FOnShouldFilterActor, const AActor* );
+DECLARE_DELEGATE_RetVal_OneParam( bool, FOnShouldFilterElement, const FTypedElementHandle& );
 DECLARE_DELEGATE_OneParam( FOnElementSelected, const FTypedElementHandle& );
 
 /**
@@ -32,14 +35,25 @@ public:
 	virtual void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const = 0;
 
 	/**
-	 * Enter element picking mode (note: will cancel any current picking)
+	 * Enter element picking mode (note: will cancel any current picking; an element picking session is told through its callback as a session that ended without a pick)
 	 * Unlike BeginActorPickingMode, the callback receives a FTypedElementHandle which works with both actors and entities.
-	 * @param	InOnElementSelected		Delegate to call when a valid element is picked
+	 * An actor hit delivers the actor element, climbed to its root selection parent as in actor picking, unless a viewport click
+	 * on it would select another element, such as an entity drawn through a proxy actor, which is delivered instead.
+	 * @param	InOnShouldFilterElement	Delegate used to only allow particular elements (empty to accept all elements)
+	 * @param	InOnElementSelected		Delegate called once per picking session: with the picked element, or with an unset handle when the
+	 *									session ends without a pick (Escape, the viewport losing focus, another picker taking over, or EndActorPickingMode).
+	 *									Starting a new picking session from inside this delegate is not supported.
 	 */
 	// Default no-op: override to support TypedElement picking (actors and entities).
-	virtual void BeginElementPickingMode(FOnElementSelected InOnElementSelected) const {}
+	virtual void BeginElementPickingMode(FOnShouldFilterElement InOnShouldFilterElement, FOnElementSelected InOnElementSelected) const {}
 
-	/** Exit actor picking mode */
+	UE_DEPRECATED(6.0, "Use the BeginElementPickingMode overload taking an FOnShouldFilterElement. Note that InOnElementSelected now also runs with an unset handle when the session ends without a pick.")
+	virtual void BeginElementPickingMode(FOnElementSelected InOnElementSelected) const
+	{
+		BeginElementPickingMode(FOnShouldFilterElement(), MoveTemp(InOnElementSelected));
+	}
+
+	/** Exit actor picking mode, notifying the element picking callback synchronously before returning. */
 	virtual void EndActorPickingMode() const = 0;
 
 	/** @return Whether or not actor picking mode is currently active */

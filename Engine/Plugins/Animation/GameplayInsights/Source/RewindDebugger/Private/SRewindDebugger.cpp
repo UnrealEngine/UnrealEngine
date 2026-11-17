@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebugger.h"
-#include "IActorPickerMode.h"
 #include "Common/ProviderLock.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IGameplayProvider.h"
@@ -29,6 +30,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "UObject/SoftObjectPath.h"
 #include "Widgets/SConnectionStatusBar.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -177,6 +179,21 @@ FReply SRewindDebugger::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKey
 	return Reply;
 }
 
+/** @return The copy of an editor world object in the play world, found by its path there, or nullptr. The first client of a multi-client session. */
+static const UObject* FindPlayWorldCounterpart(const UObject& InEditorObject)
+{
+	for (const FWorldContext& WorldContext : GEditor->GetWorldContexts())
+	{
+		if (WorldContext.WorldType == EWorldType::PIE && !WorldContext.RunAsDedicated)
+		{
+			FSoftObjectPath PlayPath(&InEditorObject);
+			PlayPath.FixupForPIE(WorldContext.PIEInstance);
+			return PlayPath.ResolveObject();
+		}
+	}
+	return nullptr;
+}
+
 void SRewindDebugger::SetDebuggedObject(const UObject* Object)
 {
 	// Spawned actors have a "RewindDebugger: " prefix on their label
@@ -192,8 +209,40 @@ void SRewindDebugger::SetDebuggedObject(const UObject* Object)
 		ObjectName = Object->GetName();
 	}
 
+	// With a play session running in its own window, the picker takes clicks in the level editor viewport, so an editor
+	// world object stands for its play copy. Without one, the name is all that can stand for it.
+	const UObject* Target = Object;
+	const UWorld* World = Object->GetWorld();
+	if (GEditor->PlayWorld != nullptr && World != nullptr && World->WorldType == EWorldType::Editor)
+	{
+		Target = FindPlayWorldCounterpart(*Object);
+		Actor = Cast<AActor>(Target);
+		if (Target == nullptr)
+		{
+			SetDebuggedObjectIdentity(RewindDebugger::FObjectId(), ObjectName);
+			return;
+		}
+	}
+
+	// An object that entered play before the recording started has no record in it: that went out with the channel off, and
+	// recording start re-emits network identities only. A moving actor is recorded again with its next transform, an entity
+	// is not, and an unrecorded object cannot resolve to a track. An actor goes through the trace filter as an actor, as its
+	// own lifetime tracing does, so one it excludes is not given a lifetime that is never closed.
+	FRewindDebugger* RewindDebugger = FRewindDebugger::Instance();
+	if (RewindDebugger != nullptr && RewindDebugger->IsRecordingLocalSession())
+	{
+		if (Actor != nullptr)
+		{
+			TRACE_OBJECT_LIFETIME_BEGIN(Actor);
+		}
+		else
+		{
+			TRACE_OBJECT_LIFETIME_BEGIN(Target);
+		}
+	}
+
 	// Picking in the viewport hands over the object itself, so the selection can be pinned to it rather than to everything sharing its name.
-	SetDebuggedObjectIdentity(RewindDebugger::FObjectId(FObjectTrace::GetObjectId(Object)), ObjectName);
+	SetDebuggedObjectIdentity(RewindDebugger::FObjectId(FObjectTrace::GetObjectId(Target)), ObjectName);
 }
 
 void SRewindDebugger::SetDebuggedObjectIdentity(const RewindDebugger::FObjectId InObjectId, const FString& InObjectName)
@@ -829,32 +878,10 @@ TSharedPtr<SWidget> SRewindDebugger::OnContextMenuOpening()
 
 FReply SRewindDebugger::OnSelectActorClicked()
 {
-	IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
-	if (!ActorPickerMode)
+	if (FRewindDebugger* RewindDebugger = FRewindDebugger::Instance())
 	{
-		// Don't change PIE state if we can't actually start an actor-picking session.
-		return FReply::Handled();
+		RewindDebugger->BeginDebugTargetPicking(FRewindDebugger::FOnDebugTargetPicked::CreateSP(this, &SRewindDebugger::SetDebuggedObject));
 	}
-
-	const bool bShouldForceEject = GEditor->PlayWorld && !GEditor->bIsSimulatingInEditor;
-	if (bShouldForceEject)
-	{
-		// Eject PIE
-		GEditor->RequestToggleBetweenPIEandSIE();
-	}
-
-	ActorPickerMode->BeginActorPickingMode(
-		FOnGetAllowedClasses(),
-		FOnShouldFilterActor(),
-		FOnActorSelected::CreateLambda([this, bShouldForceEject](const AActor* InActor)
-			{
-				SetDebuggedObject(InActor);
-				if (bShouldForceEject && GEditor->bIsSimulatingInEditor)
-				{
-					// If we force ejected PIE, revert this after actor selection.
-					GEditor->RequestToggleBetweenPIEandSIE();
-				}
-			}));
 
 	return FReply::Handled();
 }

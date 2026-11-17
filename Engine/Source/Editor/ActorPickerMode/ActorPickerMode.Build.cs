@@ -17,6 +17,7 @@ public class ActorPickerMode : ModuleRules
                 "Slate",
                 "SlateCore",
 				"EditorFramework",
+				"EditorWidgets",
 				"TypedElementFramework",
 				"TypedElementRuntime",
 				"UnrealEd",

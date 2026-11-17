@@ -340,7 +340,7 @@ bool FControlRigEditorConstraintsCreateCommandMatchesButtonTest::RunTest(const F
 	{
 		TUniquePtr<FPickConstraintTargetWorkflow> ConstraintPick = MakeUnique<FPickConstraintTargetWorkflow>(FOnConstrainableChanged());
 		ConstraintPick->BeginActorPicking();
-		ActorPicker.BeginElementPickingMode(FOnElementSelected::CreateLambda([](const FTypedElementHandle&) {}));
+		ActorPicker.BeginElementPickingMode(FOnShouldFilterElement(), FOnElementSelected::CreateLambda([](const FTypedElementHandle&) {}));
 		TestFalse(TEXT("Foreign element takeover: the workflow is no longer picking"), ConstraintPick->IsPicking());
 		ConstraintPick.Reset();
 		TestTrue(TEXT("Foreign element takeover: destroying the workflow keeps the other tool's pick running"), ActorPicker.IsInActorPickingMode());

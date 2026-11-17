@@ -2,6 +2,7 @@
 
 #include "RewindDebugger.h"
 
+#include "ActorPickerElementUtils.h"
 #include "IActorPickerMode.h"
 #include "Common/ProviderLock.h"
 #include "DesktopPlatformModule.h"
@@ -9,15 +10,19 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "EditorModeManager.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/Actor.h"
 #include "IDesktopPlatform.h"
 #include "IPIEAuthorizer.h"
+#include "InputCoreTypes.h"
 #include "IRewindDebuggerExtension.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
+#include "PlayInEditorDataTypes.h"
 #include "RewindDebuggerCounterparts.h"
 #include "RewindDebuggerWorldNaming.h"
 #include "RewindDebuggerCommands.h"
@@ -34,6 +39,7 @@
 #include "SessionInfo.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
+#include "TraceFilter.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceSessionsManager.h"
 #include "UnrealEdGlobals.h"
@@ -69,6 +75,21 @@ static void TraceSubobjects(const UObject* OuterObject)
 	{
 		TRACE_OBJECT_LIFETIME_BEGIN(Subobject);
 	}
+}
+
+/** @return Whether the running PIE session can be ejected to SIE, which needs a level editor viewport to show it; a session playing in a new window has none. */
+static bool CanEjectPIE()
+{
+	// The context ToggleBetweenPIEandSIE toggles: the first PIE world that is not a dedicated server.
+	for (const FWorldContext& WorldContext : GUnrealEd->GetWorldContexts())
+	{
+		if (WorldContext.WorldType == EWorldType::PIE && !WorldContext.RunAsDedicated)
+		{
+			const FSlatePlayInEditorInfo* PlayInEditorInfo = GUnrealEd->SlatePlayInEditorMap.Find(WorldContext.ContextHandle);
+			return PlayInEditorInfo != nullptr && PlayInEditorInfo->DestinationSlateViewport.IsValid();
+		}
+	}
+	return false;
 }
 } // UE::RewindDebugger
 
@@ -182,6 +203,10 @@ FRewindDebugger::FRewindDebugger()
 
 FRewindDebugger::~FRewindDebugger()
 {
+	// The picker would otherwise report back to this instance when the session ends.
+	EndDebugTargetPicking();
+	RestorePIEAfterPicking(/*bCanDefer=*/false);
+
 	UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
 	UE::Editor::PIE::OnPause.Remove(PausePIEHandle);
 	UE::Editor::PIE::OnResume.Remove(ResumePIEHandle);
@@ -297,18 +322,9 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 		FVisualLogger::SetImmediateRenderEnabled(false);
 	}
 
-	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInPIE())
+	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInPIE() && UE::RewindDebugger::CanEjectPIE())
 	{
-		bool CanEject = false;
-		for (auto It = GUnrealEd->SlatePlayInEditorMap.CreateIterator(); It; ++It)
-		{
-			CanEject = CanEject || It.Value().DestinationSlateViewport.IsValid();
-		}
-
-		if (CanEject)
-		{
-			GEditor->RequestToggleBetweenPIEandSIE();
-		}
+		GEditor->RequestToggleBetweenPIEandSIE();
 	}
 }
 
@@ -346,13 +362,14 @@ void FRewindDebugger::OnPIESingleStepped(bool bSimulating)
 
 void FRewindDebugger::OnSIESwitch(bool bSimulating)
 {
+	// Whichever way it went, the editor has processed the toggle, so no possess of this debugger's is queued any more.
+	bPickingPossessQueued = false;
 	if (!bSimulating)
 	{
-		IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
-		if (ActorPickerMode && ActorPickerMode->IsInActorPickingMode())
-		{
-			ActorPickerMode->EndActorPickingMode();
-		}
+		// A manual possess also settles any restoration deferred while another picker was active. Only this debugger's
+		// own session ends: a picker another caller started while a possess was queued is theirs to keep.
+		bPickingEjectedPIE = false;
+		EndDebugTargetPicking();
 	}
 }
 
@@ -363,9 +380,129 @@ void FRewindDebugger::OnPIEStopped(bool bSimulating)
 		StopRecordingLocalSession();
 	}
 
+	if (bPickingEjectedPIE || bPickingPossessQueued)
+	{
+		// The play session that was ejected is gone, so neither the eject nor the possess owed for it applies any more,
+		// including a possess already queued, which would otherwise eject the next play session if that started before
+		// the editor tick processed it. Cleared before the picker ends, so ending it does not possess a later play session.
+		bPickingEjectedPIE = false;
+		bPickingPossessQueued = false;
+		GEditor->CancelRequestToggleBetweenPIEandSIE();
+	}
+	EndDebugTargetPicking();
+
 	bPIEStarted = false;
 	bPIESimulating = false;
 	bDisplayWorldIdValid = false;
+}
+
+void FRewindDebugger::BeginDebugTargetPicking(FOnDebugTargetPicked InOnDebugTargetPicked)
+{
+	IActorPickerMode* ActorPickerMode = IActorPickerMode::Get();
+	if (ActorPickerMode == nullptr)
+	{
+		return;
+	}
+
+	// Picked as elements rather than actors: scene graph entities render through Mass and never produce the HActor hit
+	// proxy actor picking relies on. Elements that stand for no object, such as instanced static mesh instances, are
+	// refused so a click on one keeps the session picking instead of ending it on nothing.
+	ActorPickerMode->BeginElementPickingMode(
+		FOnShouldFilterElement::CreateLambda([](const FTypedElementHandle& InElementHandle)
+			{
+				return UE::ActorPicker::GetPickedObject(InElementHandle) != nullptr;
+			}),
+		FOnElementSelected::CreateLambda([this, OnDebugTargetPicked = MoveTemp(InOnDebugTargetPicked)](const FTypedElementHandle& InElementHandle)
+			{
+				// Runs once per session, with an unset handle when the session ended without a pick.
+				OnDebugTargetPickingEnded();
+				if (const UObject* PickedObject = InElementHandle ? UE::ActorPicker::GetPickedObject(InElementHandle) : nullptr)
+				{
+					OnDebugTargetPicked.ExecuteIfBound(PickedObject);
+				}
+			}));
+
+	// Only a session that actually started reports back through the callback above, so only such a session can owe a possess.
+	if (!ActorPickerMode->IsInActorPickingMode())
+	{
+		return;
+	}
+	bIsPickingDebugTarget = true;
+
+	if (FPlayWorldCommandCallbacks::IsInPIE())
+	{
+		// An eject that is already queued belongs to whoever requested it, such as the pause auto-eject. Claiming it
+		// would withdraw it if this session ended first, and possess PIE again on its behalf when the session ends.
+		if (!GEditor->IsToggleBetweenPIEandSIEQueued() && UE::RewindDebugger::CanEjectPIE())
+		{
+			bPickingEjectedPIE = true;
+			GEditor->RequestToggleBetweenPIEandSIE();
+		}
+	}
+	else if (FPlayWorldCommandCallbacks::IsInSIE() && GEditor->IsToggleBetweenPIEandSIEQueued())
+	{
+		// A possess is waiting for the next tick, such as the one restoration requested after Escape ended the previous
+		// session, with the eyedropper clicked again in the same frame. It would end this session too, so it is deferred
+		// to the end of this session, which saves the possess-and-eject bounce.
+		GEditor->CancelRequestToggleBetweenPIEandSIE();
+		bPickingPossessQueued = false;
+		bPickingEjectedPIE = true;
+	}
+}
+
+void FRewindDebugger::EndDebugTargetPicking()
+{
+	if (!bIsPickingDebugTarget)
+	{
+		return;
+	}
+
+	if (IActorPickerMode* ActorPickerMode = IActorPickerMode::Get())
+	{
+		ActorPickerMode->EndActorPickingMode();
+	}
+	bIsPickingDebugTarget = false;
+}
+
+void FRewindDebugger::OnDebugTargetPickingEnded()
+{
+	bIsPickingDebugTarget = false;
+	if (bPickingEjectedPIE && !FPlayWorldCommandCallbacks::IsInSIE())
+	{
+		// Withdraw an unprocessed eject immediately, including when another caller replaces this session. Known
+		// limitation: the request bit is shared, so an eject another caller queued in the same frame is withdrawn too.
+		// The window is the single frame between the click and the editor tick that processes the request.
+		bPickingEjectedPIE = false;
+		GEditor->CancelRequestToggleBetweenPIEandSIE();
+	}
+	// In SIE, wait for Tick: a replacement picker may be starting inside this callback's caller.
+}
+
+void FRewindDebugger::RestorePIEAfterPicking(bool bCanDefer)
+{
+	if (bIsPickingDebugTarget || !bPickingEjectedPIE)
+	{
+		return;
+	}
+	if (const IActorPickerMode* ActorPickerMode = IActorPickerMode::Get(); bCanDefer && ActorPickerMode && ActorPickerMode->IsInActorPickingMode())
+	{
+		return;
+	}
+	// Clicking the eyedropper ends the old session on focus loss, but starts the next one on mouse-up.
+	// Keep the restoration obligation across intervening frames instead of possessing and ejecting again.
+	if (bCanDefer && FSlateApplication::IsInitialized()
+		&& FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
+	{
+		return;
+	}
+	bPickingEjectedPIE = false;
+
+	// Only SIE can still owe a possess here: the handlers that leave PIE possessed clear the flag first.
+	if (FPlayWorldCommandCallbacks::IsInSIE())
+	{
+		bPickingPossessQueued = true;
+		GEditor->RequestToggleBetweenPIEandSIE();
+	}
 }
 
 bool FRewindDebugger::GetRootObjectPosition(FVector& OutPosition) const
@@ -382,6 +519,20 @@ void FRewindDebugger::SetRootObjectPosition(const TOptional<FVector>& InPosition
 void FRewindDebugger::SetRootObjectIdentity(const RewindDebugger::FObjectId InObjectId)
 {
 	RootObjectId = InObjectId;
+}
+
+bool FRewindDebugger::IsRootObjectIdentityPending() const
+{
+	// Object ids are renumbered when a recording starts, so one that still names a live object was given out during this one.
+	// Only this process records into the local editor session; a trace file or a remote session selected meanwhile is read as before.
+	if (!RootObjectId.IsSet() || !IsAnalyzingLocalSession() || !IsRecordingSelectedAnalysisSession())
+	{
+		return false;
+	}
+	// An object the trace filter excludes never gets a record, so there is nothing to wait for. Actors are filtered as actors.
+	const UObject* Object = FObjectTrace::GetObjectFromId(RootObjectId.GetMainId());
+	const AActor* Actor = Cast<AActor>(Object);
+	return Object != nullptr && (Actor != nullptr ? CAN_TRACE_OBJECT(Actor) : CAN_TRACE_OBJECT(Object));
 }
 
 bool FRewindDebugger::ShouldDiscardRootObjectId(const FString& InObjectName) const
@@ -439,11 +590,12 @@ void FRewindDebugger::GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutT
 
 			// An identity picks out exactly the object the user chose, so the name scan is only needed when the selection arrived without one.
 			// An identity this recording does not recognise is ignored: the next recording numbers the same object differently.
+			// One whose record is still on its way is waited for, since the name could settle on another object meanwhile.
 			if (RootObjectId.IsSet() && GameplayProvider->FindObjectInfo(RootObjectId.GetMainId()) != nullptr)
 			{
 				OutTargetObjectIds.Add(RootObjectId);
 			}
-			else if (!RootObjectName.Get().IsEmpty())
+			else if (!RootObjectName.Get().IsEmpty() && !IsRootObjectIdentityPending())
 			{
 				GameplayProvider->EnumerateObjects(CurrentTraceRange.GetLowerBoundValue(), CurrentTraceRange.GetUpperBoundValue(), [this, &OutTargetObjectIds](const FObjectInfo& InObjectInfo)
 					{
@@ -596,6 +748,20 @@ void FRewindDebugger::HandleRecordingStarted(const TSharedPtr<UE::TraceBasedDebu
 		&& RecordingControls->IsRecordingLocalSession())
 	{
 		bAutoScrollToLastItem = true;
+
+#if OBJECT_TRACE_ENABLED
+		// A pick made while the recording was starting got its id after the renumbering, but the session was not
+		// reported as recording yet, so the pick did not trace it and IsRootObjectIdentityPending would wait forever.
+		const UObject* RootObject = RootObjectId.IsSet() ? FObjectTrace::GetObjectFromId(RootObjectId.GetMainId()) : nullptr;
+		if (const AActor* RootActor = Cast<AActor>(RootObject))
+		{
+			TRACE_OBJECT_LIFETIME_BEGIN(RootActor);
+		}
+		else if (RootObject != nullptr)
+		{
+			TRACE_OBJECT_LIFETIME_BEGIN(RootObject);
+		}
+#endif // OBJECT_TRACE_ENABLED
 	}
 }
 
@@ -1454,6 +1620,8 @@ void FRewindDebugger::ClearActiveAnalysisSession()
 
 void FRewindDebugger::Tick(float DeltaTime)
 {
+	RestorePIEAfterPicking();
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick);
 
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())

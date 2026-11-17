@@ -1878,6 +1878,12 @@ public:
 	/** Makes a request to start a play from a Slate editor session */
 	void RequestToggleBetweenPIEandSIE() { bIsToggleBetweenPIEandSIEQueued = true; }
 
+	/** Withdraws a requested toggle between PIE and SIE that the next tick has not processed yet */
+	void CancelRequestToggleBetweenPIEandSIE() { bIsToggleBetweenPIEandSIEQueued = false; }
+
+	/** Returns true if a toggle between PIE and SIE is requested and waiting for the next tick */
+	bool IsToggleBetweenPIEandSIEQueued() const { return bIsToggleBetweenPIEandSIEQueued; }
+
 	/** Called when the debugger has paused the active PIE or SIE session */
 	UNREALED_API void PlaySessionPaused();
 

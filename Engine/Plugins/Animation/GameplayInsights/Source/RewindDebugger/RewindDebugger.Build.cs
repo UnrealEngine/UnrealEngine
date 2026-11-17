@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 				"TraceInsights",
 				"TraceLog",
 				"TraceServices",
+				"TypedElementFramework",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
 			});

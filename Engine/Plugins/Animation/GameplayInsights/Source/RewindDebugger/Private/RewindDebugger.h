@@ -288,6 +288,16 @@ public:
 	 */
 	void SetRootObjectIdentity(RewindDebugger::FObjectId InObjectId);
 
+	DECLARE_DELEGATE_OneParam(FOnDebugTargetPicked, const UObject*)
+
+	/**
+	 * Starts a viewport picking session for the debug target, handing the object the picked element stands for to InOnDebugTargetPicked.
+	 * A possessed PIE session is ejected to SIE so the viewport takes the click, and possessed again once picking ends,
+	 * whether through a pick, Escape, the viewport losing focus, or another picker ending it. An eject that was already
+	 * queued by someone else is left to them, and PIE stopping ends the session with nothing left to possess.
+	 */
+	void BeginDebugTargetPicking(FOnDebugTargetPicked InOnDebugTargetPicked);
+
 	UE_DEPRECATED(5.7, "Use GetRootObjectNameProperty instead")
 	TBindableProperty<FString, BindingType_Out>* GetDebugTargetActorProperty()
 	{
@@ -364,6 +374,10 @@ private:
 
 private:
 
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FRewindDebuggerPickingTest;
+#endif
+
 	void ClearActiveAnalysisSession();
 
 #if WITH_TRACE_BASED_DEBUGGERS
@@ -380,6 +394,18 @@ private:
 	void OnPIEStopped(bool bSimulating);
 	void OnPIESingleStepped(bool bSimulating);
 	void OnSIESwitch(bool bSimulating);
+
+	/** Ends the debug target picking session, if one is running, which reports back through OnDebugTargetPickingEnded. */
+	void EndDebugTargetPicking();
+
+	/** Releases the session and withdraws an eject that was never processed; possession waits until all picking has ended. */
+	void OnDebugTargetPickingEnded();
+
+	/**
+	 * Restores PIE once picking, including another caller's, and any mouse click that could restart it have ended.
+	 * @param bCanDefer	Whether a later call can retry. Shutdown passes false, so the possess owed is requested now.
+	 */
+	void RestorePIEAfterPicking(bool bCanDefer = true);
 
 	bool CanUsePlaybackControls() const;
 
@@ -417,6 +443,12 @@ private:
 	 */
 	bool ShouldDiscardRootObjectId(const FString& InObjectName) const;
 
+	/**
+	 * @return Whether RootObjectId was given out by the recording being analysed and its record has not reached the analysis yet.
+	 * SRewindDebugger::SetDebuggedObject traces the object it is handed, so the record is on its way.
+	 */
+	bool IsRootObjectIdentityPending() const;
+
 	enum class EControlState : int8
 	{
 		Play,
@@ -432,6 +464,15 @@ private:
 
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
+
+	/** Whether a picking session started by BeginDebugTargetPicking is running. */
+	bool bIsPickingDebugTarget = false;
+
+	/** Whether picking owes a possess; retained across replacement sessions until the picker mode is idle. */
+	bool bPickingEjectedPIE = false;
+
+	/** Whether the possess picking requested is still queued with the editor, so a play session that stops first can withdraw it. */
+	bool bPickingPossessQueued = false;
 
 	/**
 	 * Snapshot of FVisualLogger::IsImmediateRenderEnabled() taken at PIE-pause time, restored at PIE-resume.

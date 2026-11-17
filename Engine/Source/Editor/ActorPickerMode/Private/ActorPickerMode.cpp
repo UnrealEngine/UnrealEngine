@@ -44,7 +44,22 @@ FEdModeActorPicker* FActorPickerModeModule::ActivatePickerMode() const
 	{
 		ModeTools->ActivateMode(FBuiltinEditorModes::EM_ActorPicker);
 		FEdModeActorPicker* Mode = ModeTools->GetActiveModeTyped<FEdModeActorPicker>(FBuiltinEditorModes::EM_ActorPicker);
-		ensure(Mode);
+		if (ensure(Mode))
+		{
+			// ActivateMode returns without exiting an already active mode, so a session that is still running is ended
+			// here, both to tell it and so OnTrySelectActor cannot route through its delegates.
+			Mode->NotifyPickingCancelled();
+			ensureMsgf(!Mode->OnElementSelected.IsBound() && !Mode->OnActorSelected.IsBound(),
+				TEXT("Starting a picking session from inside a picking callback is not supported: the session being started here would overwrite it."));
+
+			if (!ModeTools->IsModeActive(FBuiltinEditorModes::EM_ActorPicker))
+			{
+				// The cancelled callback ended the picker, which leaves the mode pending a deferred Exit that would cancel the
+				// session being started. Reactivating takes the mode out of that state without running Enter again.
+				ModeTools->ActivateMode(FBuiltinEditorModes::EM_ActorPicker);
+				Mode = ModeTools->GetActiveModeTyped<FEdModeActorPicker>(FBuiltinEditorModes::EM_ActorPicker);
+			}
+		}
 		return Mode;
 	}
 	return nullptr;
@@ -54,23 +69,18 @@ void FActorPickerModeModule::BeginActorPickingMode(FOnGetAllowedClasses InOnGetA
 {
 	if (FEdModeActorPicker* Mode = ActivatePickerMode())
 	{
-		// Picking actors and picking elements are mutually exclusive: replace any element pick in progress (its callback would take priority).
-		Mode->OnElementSelected.Unbind();
 		Mode->OnActorSelected = InOnActorSelected;
 		Mode->OnGetAllowedClasses = InOnGetAllowedClasses;
 		Mode->OnShouldFilterActor = InOnShouldFilterActor;
 	}
 }
 
-void FActorPickerModeModule::BeginElementPickingMode(FOnElementSelected InOnElementSelected) const
+void FActorPickerModeModule::BeginElementPickingMode(FOnShouldFilterElement InOnShouldFilterElement, FOnElementSelected InOnElementSelected) const
 {
 	if (FEdModeActorPicker* Mode = ActivatePickerMode())
 	{
-		// Cancels any actor pick in progress, as IActorPickerMode documents: release its callback and drop its filters, which would otherwise still apply to hovered actors.
-		Mode->OnActorSelected.Unbind();
-		Mode->OnGetAllowedClasses.Unbind();
-		Mode->OnShouldFilterActor.Unbind();
-		Mode->OnElementSelected = InOnElementSelected;
+		Mode->OnShouldFilterElement = MoveTemp(InOnShouldFilterElement);
+		Mode->OnElementSelected = MoveTemp(InOnElementSelected);
 	}
 }
 

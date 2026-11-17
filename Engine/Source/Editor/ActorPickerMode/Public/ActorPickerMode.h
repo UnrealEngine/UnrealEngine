@@ -32,13 +32,21 @@ public:
 	UE_API virtual void BeginActorPickingMode(FOnGetAllowedClasses InOnGetAllowedClasses, FOnShouldFilterActor InOnShouldFilterActor, FOnActorSelected InOnActorSelected) const override;
 
 	/**
-	 * Enter element picking mode.
+	 * Enter element picking mode (note: will cancel any current picking; an element picking session is told through its callback as a session that ended without a pick)
 	 * Unlike BeginActorPickingMode, the callback receives a FTypedElementHandle which works with both actors and entities.
-	 * @param	InOnElementSelected		Delegate to call when a valid element is picked
+	 * @param	InOnShouldFilterElement	Delegate used to only allow particular elements (empty to accept all elements)
+	 * @param	InOnElementSelected		Delegate called once per picking session: with the picked element, or with an unset handle when the
+	 *									session ends without a pick (Escape, the viewport losing focus, another picker taking over, or EndActorPickingMode).
+	 *									Starting a new picking session from inside this delegate is not supported.
 	 */
-	UE_API virtual void BeginElementPickingMode(FOnElementSelected InOnElementSelected) const override;
+	UE_API virtual void BeginElementPickingMode(FOnShouldFilterElement InOnShouldFilterElement, FOnElementSelected InOnElementSelected) const override;
 
-	/** Exit actor picking mode */
+	// Keeps the deprecated single-delegate overload reachable through this class until it is removed.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	using IActorPickerMode::BeginElementPickingMode;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Exit actor picking mode, notifying the element picking callback synchronously before returning. */
 	UE_API virtual void EndActorPickingMode() const override;
 
 	/** @return Whether or not actor picking mode is currently active */

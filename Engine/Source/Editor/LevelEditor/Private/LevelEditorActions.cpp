@@ -2785,6 +2785,18 @@ namespace UE::Private::GridAlignment
 		}
 		return nullptr;
 	}
+
+	/** @return Whether InElement has a world transform, written to OutTransform; a visualizer of a component that is not a scene component has none. */
+	static bool GetElementWorldTransform(const FTypedElementHandle& InElement, FTransform& OutTransform)
+	{
+		const UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+		if (Registry == nullptr)
+		{
+			return false;
+		}
+		const TTypedElement<ITypedElementWorldInterface> WorldElement = Registry->GetElement<ITypedElementWorldInterface>(InElement);
+		return WorldElement && WorldElement.GetWorldTransform(OutTransform);
+	}
 } // namespace UE::Private::GridAlignment
 
 void FLevelEditorActionCallbacks::AlignGridToActor_Clicked()
@@ -2792,28 +2804,16 @@ void FLevelEditorActionCallbacks::AlignGridToActor_Clicked()
 	if (IActorPickerMode* ActorPicker = IActorPickerMode::Get())
 	{
 		ActorPicker->BeginElementPickingMode(
+			// A hit with nothing to align to is not offered, so a click on one does not end the picking with the grid unchanged.
+			FOnShouldFilterElement::CreateLambda([](const FTypedElementHandle& Element)
+			{
+				FTransform ElementTransform;
+				return UE::Private::GridAlignment::GetElementWorldTransform(Element, ElementTransform);
+			}),
 			FOnElementSelected::CreateLambda([](const FTypedElementHandle& SelectedElement)
 			{
-				if (!SelectedElement.IsSet())
-				{
-					return;
-				}
-
-				UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-				if (!Registry)
-				{
-					return;
-				}
-
-				TTypedElement<ITypedElementWorldInterface> WorldElement =
-					Registry->GetElement<ITypedElementWorldInterface>(SelectedElement);
-				if (!WorldElement)
-				{
-					return;
-				}
-
 				FTransform ElementTransform;
-				if (WorldElement.GetWorldTransform(ElementTransform))
+				if (SelectedElement.IsSet() && UE::Private::GridAlignment::GetElementWorldTransform(SelectedElement, ElementTransform))
 				{
 					if (UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
 					{

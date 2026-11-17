@@ -55,15 +55,28 @@ public:
 	void OnTrySelectActor(const HHitProxy* HitProxy);
 	
 	bool IsActorValid(const AActor *const Actor) const;
-	
+	bool IsElementValid(const FTypedElementHandle& InElementHandle) const;
+
+	/** Unbinds every picking delegate, so a new picking session cannot route through the previous session's callbacks. */
+	void ResetPickingDelegates();
+
+	/**
+	 * Ends the element picking session without a pick, reporting that to its callback with an unset handle.
+	 * Called when the mode is deactivated, which happens before its deferred Exit, when another session takes over the
+	 * active mode, which never deactivates it, and again from Exit as a backstop that finds nothing left to report.
+	 */
+	void NotifyPickingCancelled();
 
 	/** Flag for display state */
 	TWeakObjectPtr<AActor> HoveredActor;
 
-	/** The element handle of the hovered element (used for non-actor elements like entities) */
+	/** The hovered element in element picking mode, where actors and components are hovered as elements too */
 	FTypedElementHandle HoveredElementHandle;
 
-	/** Display name for a hovered non-actor element */
+	/** The object the hovered element resolved to, which can change without the element changing, as when the editing scope does */
+	TWeakObjectPtr<UObject> HoveredPickedObject;
+
+	/** Display name of the object the hovered element stands for, in element picking mode */
 	FText HoveredElementDisplayName;
 
 	/** Flag for display state */
@@ -77,10 +90,13 @@ public:
 	FOnGetAllowedClasses OnGetAllowedClasses;
 	FOnShouldFilterActor OnShouldFilterActor;
 
-	/** Delegate used to pick typed elements (actors or entities) */
+	/** Delegates used to pick typed elements (actors or entities) */
+	FOnShouldFilterElement OnShouldFilterElement;
 	FOnElementSelected OnElementSelected;
 
 private:
+
+	void OnEditorModeIDChanged(const FEditorModeID& InModeID, bool bIsEnteringMode);
 
 	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
 	TWeakObjectPtr<UActorPickerViewportInteraction> ViewportInteraction;
