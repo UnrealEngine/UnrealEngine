@@ -28,7 +28,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 
 #include "NaniteRayTracingDefinitions.h"
-#include "RayTracingInstanceBuffer.h"
+#include "RayTracing/RayTracingInstanceBuffer.h"
 #include "GPUMessaging.h"
 #include "Misc/ScopeLock.h"
 
@@ -5666,7 +5666,7 @@ namespace Nanite
 	void FRayTracingManager::AddInstancesToScene(
 		FRDGBuilder& GraphBuilder,
 		const FRayTracingInstanceStreamData& StreamData,
-		const FRayTracingInstanceBufferBuildParams& Params,
+		const FRayTracingInstanceStreamBuildParams& Params,
 		FSceneUniformBuffer& SceneUniformBuffer)
 	{
 		check(GetRayTracingMode() == ERayTracingMode::CLAS);
