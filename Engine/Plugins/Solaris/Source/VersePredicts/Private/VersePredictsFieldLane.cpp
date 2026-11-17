@@ -153,6 +153,10 @@ void FVersePredictsReplication::ServerForgetStreamNode(FVersePredictsNode Node)
 			It.RemoveCurrent();
 		}
 	}
+	if (StreamConnections.IsEmpty())
+	{
+		FieldPacketWriterBuffers.Trim();
+	}
 }
 
 void FVersePredictsReplication::ServerWriteObjectsWithHeader(FClientInfo& Client, FRepContext& RepContext, UE::Net::FNetBitArray& OutObjectsWithHeader, FArchive& Writer)
@@ -598,8 +602,12 @@ int32 FVersePredictsReplication::ServerWriteFieldPacket(uint32 ParentConnectionI
 	}
 
 	FFieldLane& Lane = Connection->Lane;
-	VersePredictsNet::FFieldPacketWriter Packet{OutBytes, MaxBytes, Verse::GPredictsFieldLaneCompress};
-	if (Lane.bSkippingPass || !Lane.HasDirtyFields() || !Packet.BeginSection(Lane.NodeID, Lane.ServerFrame))
+	if (Lane.bSkippingPass || !Lane.HasDirtyFields())
+	{
+		return 0;
+	}
+	VersePredictsNet::FFieldPacketWriter Packet{FieldPacketWriterBuffers, OutBytes, MaxBytes, Verse::GPredictsFieldLaneCompress};
+	if (!Packet.BeginSection(Lane.NodeID, Lane.ServerFrame))
 	{
 		OutBytes.Reset();
 		return 0;

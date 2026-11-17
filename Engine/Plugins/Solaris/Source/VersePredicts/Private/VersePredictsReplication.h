@@ -7,6 +7,7 @@
 #include "VersePredictsTypes.h"
 #include "VersePredictsNetTypes.h"
 #include "VersePredictsSeqRanges.h"
+#include "VersePredictsFieldCompression.h"
 
 #if WITH_ENGINE
 #include "Net/DataReplication.h"
@@ -18,11 +19,6 @@
 #include "VersePredictsReplication.generated.h"
 
 class FNetAnalyticsAggregator;
-
-namespace VersePredictsNet
-{
-	class FFieldPacketWriter;
-}
 
 class FVersePredictsReplication
 {
@@ -318,6 +314,9 @@ private:
 
 	/** Server: the encoded current value of each <predicts> field the field lane sends, per object cell and wire index. Read-only during connection sends. */
 	TMap<FVersePredictsID, TMap<uint32, TArray<uint8>>> FieldValueCache;
+
+	/** Server: what field packets are written and compressed in, shared by every connection's send; freed when the last stream client leaves. */
+	VersePredictsNet::FFieldPacketWriterBuffers FieldPacketWriterBuffers;
 #endif
 	void ServerRemoveStaleClients();
 	int AllocClientID()

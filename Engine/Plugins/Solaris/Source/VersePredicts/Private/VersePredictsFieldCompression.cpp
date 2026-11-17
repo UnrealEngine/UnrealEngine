@@ -2,9 +2,18 @@
 
 #include "VersePredictsFieldCompression.h"
 
+#include "Async/UniqueLock.h"
 #include "Compression/lz4.h"
+#include "HAL/LowLevelMemStats.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryWriter.h"
 #include "VersePredictsContext.h"
+
+DECLARE_LLM_MEMORY_STAT(TEXT("VersePredicts"), STAT_VersePredictsLLM, STATGROUP_LLMFULL);
+DECLARE_LLM_MEMORY_STAT(TEXT("VersePredictsFieldCompression"), STAT_VersePredictsFieldCompressionLLM, STATGROUP_LLMFULL);
+/** Children of Networking roll into its amount: only Networking feeds the summary stat, which each tag writing it would overwrite. */
+LLM_DEFINE_TAG(VersePredicts, NAME_None, TEXT("Networking"), GET_STATFNAME(STAT_VersePredictsLLM), NAME_None);
+LLM_DEFINE_TAG(VersePredictsFieldCompression, "FieldCompression", "VersePredicts", GET_STATFNAME(STAT_VersePredictsFieldCompressionLLM), NAME_None);
 
 namespace VersePredictsNet
 {
@@ -95,36 +104,119 @@ namespace VersePredictsNet
 		}
 	}
 
-	/** Per-thread buffers: a field packet is written during its connection's send, which can run on any thread. */
-	struct FFieldPacketWriter::FScratch
+	/** One writer's buffers. The compression ones, LZ4 state included, are allocated by the first compressed packet. */
+	struct FFieldPacketWriterBuffers::FScratch
 	{
-		LZ4_stream_t Stream;
+		/** The lane writes records through this archive, outside any scope of ours: Record grows here, under the tag. */
+		class FRecordWriter final : public FMemoryWriter
+		{
+		public:
+			using FMemoryWriter::FMemoryWriter;
+
+			virtual void Serialize(void* Data, int64 Num) override
+			{
+				if (Offset + Num > Bytes.Max())
+				{
+					LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+					Bytes.AddUninitialized(static_cast<int32>(Offset + Num - Bytes.Num()));
+				}
+				FMemoryWriter::Serialize(Data, Num);
+			}
+		};
+
+		TUniquePtr<LZ4_stream_t> Stream;
 		/** The records in the packet so far, contiguous and never reallocated: LZ4 matches against them where they are. */
 		TArray<uint8> Raw;
 		TArray<uint8> Record;
+		/** At least the largest packet budget seen: a block that doesn't fit the packet is refused anyway. */
 		TArray<uint8> Block;
-		FMemoryWriter RecordWriter{Record};
+		FRecordWriter RecordWriter{Record};
 
-		FScratch()
+		void PrepareToCompress(int32 MaxBytes)
 		{
-			LZ4_initStream(&Stream, sizeof(Stream));
+			if (Stream && Raw.Max() >= MaxFieldPacketRecordBytes && Block.Num() >= MaxBytes)
+			{
+				return;
+			}
+			LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+			if (!Stream)
+			{
+				Stream = MakeUnique<LZ4_stream_t>();
+				LZ4_initStream(Stream.Get(), sizeof(LZ4_stream_t));
+			}
 			Raw.Reserve(MaxFieldPacketRecordBytes);
-			Block.SetNumUninitialized(LZ4_COMPRESSBOUND(MaxFieldPacketRecordBytes));
-		}
-
-		static FScratch& Get()
-		{
-			static thread_local FScratch ThreadScratch;
-			return ThreadScratch;
+			if (Block.Num() < MaxBytes)
+			{
+				Block.Reserve(MaxBytes);
+				Block.SetNumUninitialized(MaxBytes, EAllowShrinking::No);
+			}
 		}
 	};
 
-	FFieldPacketWriter::FFieldPacketWriter(TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress)
-		: Bytes(InOutBytes)
-		, Scratch(FScratch::Get())
+	FFieldPacketWriterBuffers::FFieldPacketWriterBuffers() = default;
+
+	FFieldPacketWriterBuffers::~FFieldPacketWriterBuffers()
+	{
+		if (!ensureMsgf(FreeScratches.Num() == Scratches.Num(), TEXT("A field packet writer outlives the buffers it writes in")))
+		{
+			LeakScratchesInUse();
+		}
+	}
+
+	void FFieldPacketWriterBuffers::Trim()
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (!ensureMsgf(FreeScratches.Num() == Scratches.Num(), TEXT("Field packet buffers trimmed while a writer writes in them")))
+		{
+			return;
+		}
+		FreeScratches.Empty();
+		Scratches.Empty();
+	}
+
+	void FFieldPacketWriterBuffers::LeakScratchesInUse()
+	{
+		for (TUniquePtr<FScratch>& Scratch : Scratches)
+		{
+			if (!FreeScratches.Contains(Scratch.Get()))
+			{
+				// A live writer still uses it: leaked rather than freed under the writer.
+				(void)Scratch.Release();
+			}
+		}
+	}
+
+	FFieldPacketWriterBuffers::FScratch& FFieldPacketWriterBuffers::Acquire()
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (FreeScratches.IsEmpty())
+		{
+			LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+			FScratch& Scratch = *Scratches.Add_GetRef(MakeUnique<FScratch>());
+			FreeScratches.Reserve(Scratches.Num());
+			return Scratch;
+		}
+		return *FreeScratches.Pop(EAllowShrinking::No);
+	}
+
+	void FFieldPacketWriterBuffers::Release(FScratch& Scratch)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		FreeScratches.Add(&Scratch);
+	}
+
+	FFieldPacketWriter::FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress)
+		: Buffers(InBuffers)
+		, Bytes(InOutBytes)
+		, Scratch(InBuffers.Acquire())
 		, MaxBytes(InMaxBytes)
 		, bCompress(bInCompress)
 	{
+	}
+
+	FFieldPacketWriter::~FFieldPacketWriter()
+	{
+		Buffers.Release(Scratch);
 	}
 
 	bool FFieldPacketWriter::BeginSection(int32 NodeID, uint64 ServerFrame)
@@ -149,7 +241,8 @@ namespace VersePredictsNet
 
 		if (bCompress)
 		{
-			LZ4_resetStream_fast(&Scratch.Stream);
+			Scratch.PrepareToCompress(MaxBytes);
+			LZ4_resetStream_fast(Scratch.Stream.Get());
 			Scratch.Raw.Reset();
 			PendingStart = 0;
 			bAloneFailed = false;
@@ -288,7 +381,7 @@ namespace VersePredictsNet
 		{
 			return;
 		}
-		const int32 CompressedBytes = LZ4_compress_fast_continue(&Scratch.Stream, reinterpret_cast<const char*>(Scratch.Raw.GetData() + PendingStart),
+		const int32 CompressedBytes = LZ4_compress_fast_continue(Scratch.Stream.Get(), reinterpret_cast<const char*>(Scratch.Raw.GetData() + PendingStart),
 			reinterpret_cast<char*>(Scratch.Block.GetData()), PendingBytes, Scratch.Block.Num(), FieldCompressionPrivate::Acceleration);
 		check(CompressedBytes > 0);
 		AppendBlock(CompressedBytes);
@@ -306,7 +399,7 @@ namespace VersePredictsNet
 
 		const int32 RecordStart = Scratch.Raw.Num();
 		Scratch.Raw.Append(Scratch.Record);
-		const int32 CompressedBytes = LZ4_compress_fast_continue(&Scratch.Stream, reinterpret_cast<const char*>(Scratch.Raw.GetData() + RecordStart),
+		const int32 CompressedBytes = LZ4_compress_fast_continue(Scratch.Stream.Get(), reinterpret_cast<const char*>(Scratch.Raw.GetData() + RecordStart),
 			reinterpret_cast<char*>(Scratch.Block.GetData()), RecordBytes, Scratch.Block.Num(), FieldCompressionPrivate::Acceleration);
 		if (CompressedBytes > 0 && Bytes.Num() + FieldCompressionPrivate::VarIntBytes(CompressedBytes) + CompressedBytes <= MaxBytes - FieldCompressionPrivate::EndOfBlocksBytes)
 		{
@@ -318,7 +411,7 @@ namespace VersePredictsNet
 		// The stream state now matches against the dropped record, which the client never sees: rebuild it from the blocks sent.
 		bAloneFailed = true;
 		Scratch.Raw.SetNum(RecordStart, EAllowShrinking::No);
-		LZ4_loadDict(&Scratch.Stream, reinterpret_cast<const char*>(Scratch.Raw.GetData()), Scratch.Raw.Num());
+		LZ4_loadDict(Scratch.Stream.Get(), reinterpret_cast<const char*>(Scratch.Raw.GetData()), Scratch.Raw.Num());
 		return false;
 	}
 
@@ -329,7 +422,7 @@ namespace VersePredictsNet
 		PendingStart = Scratch.Raw.Num();
 	}
 
-	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection)
+	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TArray<uint8>& DecodeBuffer, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection)
 	{
 		using namespace FieldCompressionPrivate;
 
@@ -369,10 +462,14 @@ namespace VersePredictsNet
 			return false;
 		}
 
-		static thread_local TArray<uint8> Section;
-		Section.SetNumUninitialized(sizeof(uint64) + MaxFieldPacketRecordBytes + sizeof(uint64), EAllowShrinking::No);
-		FMemory::Memcpy(Section.GetData(), &ServerFrame, sizeof(uint64));
-		char* const Records = reinterpret_cast<char*>(Section.GetData() + sizeof(uint64));
+		constexpr int32 MaxSectionBytes = sizeof(uint64) + MaxFieldPacketRecordBytes + sizeof(uint64);
+		if (DecodeBuffer.Num() < MaxSectionBytes)
+		{
+			LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
+			DecodeBuffer.SetNumUninitialized(MaxSectionBytes);
+		}
+		FMemory::Memcpy(DecodeBuffer.GetData(), &ServerFrame, sizeof(uint64));
+		char* const Records = reinterpret_cast<char*>(DecodeBuffer.GetData() + sizeof(uint64));
 		int32 RecordBytes = 0;
 		LZ4_streamDecode_t DecodeStream;
 		LZ4_setStreamDecode(&DecodeStream, nullptr, 0);
@@ -402,7 +499,7 @@ namespace VersePredictsNet
 		}
 		const uint64 EndOfRecords = 0;
 		FMemory::Memcpy(Records + RecordBytes, &EndOfRecords, sizeof(uint64));
-		OnSection(NodeID, TConstArrayView<uint8>(Section.GetData(), static_cast<int32>(sizeof(uint64)) + RecordBytes + static_cast<int32>(sizeof(uint64))));
+		OnSection(NodeID, TConstArrayView<uint8>(DecodeBuffer.GetData(), static_cast<int32>(sizeof(uint64)) + RecordBytes + static_cast<int32>(sizeof(uint64))));
 		return true;
 	}
 
@@ -412,6 +509,7 @@ namespace VersePredictsNet
 		{
 			return false;
 		}
+		LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
 		const int32 RawBytes = static_cast<int32>(Raw.Num());
 		TArray64<uint8> Compressed;
 		Compressed.SetNumUninitialized(sizeof(int32) + LZ4_compressBound(RawBytes));
@@ -435,10 +533,13 @@ namespace VersePredictsNet
 			return false;
 		}
 		FMemory::Memcpy(&RawBytes, Compressed.GetData(), sizeof(int32));
-		if (RawBytes <= 0 || RawBytes > MaxFieldPayloadRawBytes)
+		// LZ4 decodes to less than 255 bytes per byte it reads: a larger size is corrupt and isn't allocated.
+		const int64 MaxDecodedBytes = (Compressed.Num() - static_cast<int64>(sizeof(int32))) * 255;
+		if (RawBytes <= 0 || RawBytes > MaxFieldPayloadRawBytes || RawBytes > MaxDecodedBytes)
 		{
 			return false;
 		}
+		LLM_SCOPE_BYTAG(VersePredictsFieldCompression);
 		OutRaw.SetNumUninitialized(RawBytes);
 		const int32 Decoded = LZ4_decompress_safe(reinterpret_cast<const char*>(Compressed.GetData() + sizeof(int32)), reinterpret_cast<char*>(OutRaw.GetData()),
 			static_cast<int32>(Compressed.Num() - sizeof(int32)), RawBytes);

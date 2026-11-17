@@ -2,10 +2,12 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreTypes.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 
 class FArchive;
 
@@ -28,6 +30,36 @@ namespace VersePredictsNet
 	inline constexpr int64 MaxFieldPayloadRawBytes = 64 * 1024 * 1024;
 
 	/**
+	 * Server: the buffers field packet writers work in, kept between packets. Connections can send in parallel, so each writer takes a scratch
+	 * of its own for its packet and gives it back: there are as many as sends ever ran at once. A client never writes field packets, so it never
+	 * holds any.
+	 */
+	class FFieldPacketWriterBuffers
+	{
+	public:
+		FFieldPacketWriterBuffers();
+		~FFieldPacketWriterBuffers();
+
+		FFieldPacketWriterBuffers(const FFieldPacketWriterBuffers&) = delete;
+		FFieldPacketWriterBuffers& operator=(const FFieldPacketWriterBuffers&) = delete;
+
+		/** Frees every scratch. No writer may be alive. */
+		void Trim();
+
+	private:
+		friend class FFieldPacketWriter;
+		struct FScratch;
+
+		FScratch& Acquire();
+		void Release(FScratch& Scratch);
+		void LeakScratchesInUse();
+
+		UE::FMutex Mutex;
+		TArray<TUniquePtr<FScratch>> Scratches;
+		TArray<FScratch*> FreeScratches;
+	};
+
+	/**
 	 * Builds one field packet of at most MaxBytes with one section. A record written to BeginRecord's archive goes in only when
 	 * TryCommitRecord takes it, so the caller changes lane state for the records that went in and no others.
 	 *
@@ -38,7 +70,11 @@ namespace VersePredictsNet
 	class FFieldPacketWriter
 	{
 	public:
-		FFieldPacketWriter(TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress);
+		FFieldPacketWriter(FFieldPacketWriterBuffers& InBuffers, TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress);
+		~FFieldPacketWriter();
+
+		FFieldPacketWriter(const FFieldPacketWriter&) = delete;
+		FFieldPacketWriter& operator=(const FFieldPacketWriter&) = delete;
 
 		/** Starts the section; false when MaxBytes can't hold the smallest record. */
 		bool BeginSection(int32 NodeID, uint64 ServerFrame);
@@ -62,13 +98,14 @@ namespace VersePredictsNet
 		bool EndSection();
 
 	private:
-		struct FScratch;
+		using FScratch = FFieldPacketWriterBuffers::FScratch;
 
 		bool FitsCompressed(int32 RawBytes) const;
 		void FlushPending();
 		bool TryCommitAlone(int32 RecordBytes);
 		void AppendBlock(int32 CompressedBytes);
 
+		FFieldPacketWriterBuffers& Buffers;
 		TArray<uint8>& Bytes;
 		FScratch& Scratch;
 		int32 MaxBytes;
@@ -79,8 +116,11 @@ namespace VersePredictsNet
 		bool bAloneFailed{false};
 	};
 
-	/** Calls OnSection with the node ID and bytes of each section of Packet, laid out as the raw form carries them; false when Packet is malformed. */
-	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection);
+	/**
+	 * Calls OnSection with the node ID and bytes of each section of Packet, laid out as the raw form carries them; false when Packet is malformed.
+	 * A compressed section decodes into DecodeBuffer, which the caller keeps between packets so each one doesn't allocate.
+	 */
+	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TArray<uint8>& DecodeBuffer, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection);
 
 	/** LZ4-compresses Raw into Out: its size, then one block. False when that isn't smaller or Raw is over MaxFieldPayloadRawBytes, and Out is unchanged. */
 	bool CompressFieldPayload(TConstArrayView64<uint8> Raw, TArray64<uint8>& Out);

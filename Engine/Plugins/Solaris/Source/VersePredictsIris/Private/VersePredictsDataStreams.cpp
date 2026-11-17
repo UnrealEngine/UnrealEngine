@@ -178,7 +178,7 @@ void UVersePredictsFieldDataStream::ReadData(UE::Net::FNetSerializationContext& 
 	}
 	if (NetConnection)
 	{
-		UE::VersePredicts::ClientReceiveFields(*NetConnection, TConstArrayView<uint8>(reinterpret_cast<const uint8*>(PacketWords.GetData()), NumBytes));
+		UE::VersePredicts::ClientReceiveFields(*NetConnection, TConstArrayView<uint8>(reinterpret_cast<const uint8*>(PacketWords.GetData()), NumBytes), ClientFieldBuffers);
 	}
 }
 

@@ -49,6 +49,15 @@ namespace UE::VersePredicts
 		return Features.IsModularFeatureAvailable(FeatureName) ? &Features.GetModularFeature<IVersePredictsStreamTransport>(FeatureName) : nullptr;
 	}
 
+	/**
+	 * Client: what one connection's field packets decode in, kept between packets and freed with the connection's streams; empty until the
+	 * first compressed packet. A client receives on the game thread only, so it takes no lock.
+	 */
+	struct FClientFieldPacketBuffers
+	{
+		TArray<uint8> DecodedRecords;
+	};
+
 	/** Client: one definitions payload received on Connection, in the order the server queued it. */
 	VERSEPREDICTS_API void ClientReceiveDefinitions(UNetConnection& Connection, TConstArrayView64<uint8> Payload);
 
@@ -64,8 +73,8 @@ namespace UE::VersePredicts
 	/** Server, game thread: the delivery status of the oldest SectionCount field packet sections written for Connection. */
 	VERSEPREDICTS_API void ServerOnFieldPacketDelivery(UNetConnection& Connection, int32 SectionCount, bool bLost);
 
-	/** Client: one field-lane packet received on Connection. */
-	VERSEPREDICTS_API void ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet);
+	/** Client, game thread: one field-lane packet received on Connection. */
+	VERSEPREDICTS_API void ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet, FClientFieldPacketBuffers& Buffers);
 }
 
 #endif // WITH_ENGINE

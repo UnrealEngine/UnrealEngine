@@ -5,6 +5,7 @@
 #include "Iris/DataStream/DataStream.h"
 #include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStream.h"
 #include "UObject/NameTypes.h"
+#include "VersePredictsTransport.h"
 
 #include "VersePredictsDataStreams.generated.h"
 
@@ -55,6 +56,7 @@ private:
 
 	TArray<uint8> PacketBytes;
 	TArray<uint32> PacketWords;
+	UE::VersePredicts::FClientFieldPacketBuffers ClientFieldBuffers;
 	uint32 MaxPacketsThisBatch = 1U;
 	uint32 PacketsWrittenThisBatch = 0U;
 	/** Fields go in the other streams' packets (Full) and in the independent streams' own packets, not in PostTickDispatch or debug packets. */

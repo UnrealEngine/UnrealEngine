@@ -85,10 +85,11 @@ void UE::VersePredicts::ClientReceiveDefinitions(UNetConnection& Connection, TCo
 	UE_LOGF(LogVersePredicts, Warning, "<predicts> definitions for unregistered node %d on %ls; dropped", Header.NodeID, *Connection.Describe());
 }
 
-void UE::VersePredicts::ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet)
+void UE::VersePredicts::ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet, FClientFieldPacketBuffers& Buffers)
 {
+	check(IsInGameThread());
 	int64 WireBytes = Packet.Num();
-	const bool bDecoded = VersePredictsNet::DecodeFieldPacket(Packet, [&Connection, &WireBytes](int32 NodeID, TConstArrayView<uint8> Section)
+	const bool bDecoded = VersePredictsNet::DecodeFieldPacket(Packet, Buffers.DecodedRecords, [&Connection, &WireBytes](int32 NodeID, TConstArrayView<uint8> Section)
 	{
 		// A section carries the state of every player on the connection; NodeID is the lead the server wrote it for.
 		bool bCountStats = true;
