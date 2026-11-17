@@ -1777,7 +1777,21 @@ static void ReadThreadFn(void* ThreadParam)
 		if (Job.Type == READ_TYPE_TRUNCATE)
 		{
 			tmZone(0, 0, "Truncate");
-			if (JobContext->Abort.Load() || !HAL.FileTruncateFn(JobContext->Options.FileContextPtr, Job.FileHandle, Job.Offset))
+			// The handle captured when this job was queued (Job.FileHandle) can be stale by now: the next section's delete
+			// job for this same payload file closes it from another read thread. Use the handle that is live right now,
+			// under the file's state lock so the delete can't close it mid-truncate.
+			Job.Context->PayloadFiles[Job.PayloadFileIndex].StateLock.Lock();
+			PippenFileHandle LiveHandle = Job.Context->PayloadFiles[Job.PayloadFileIndex].File;
+			if (JobContext->Abort.Load())
+			{
+				// Failure
+			}
+			else if (!LiveHandle)
+			{
+				// Already closed and deleted by another section's job - there is nothing left to truncate.
+				Job.SectionContext->IoSuccessCount.Add(1);
+			}
+			else if (!HAL.FileTruncateFn(JobContext->Options.FileContextPtr, LiveHandle, Job.Offset))
 			{
 				// Failure
 			}
@@ -1785,6 +1799,7 @@ static void ReadThreadFn(void* ThreadParam)
 			{
 				Job.SectionContext->IoSuccessCount.Add(1);
 			}
+			Job.Context->PayloadFiles[Job.PayloadFileIndex].StateLock.Unlock();
 
 			Job.SectionContext->IoFailureWasDiskSpace = false;
 			Job.SectionContext->IoCompleteCount.Add(1);
@@ -1792,11 +1807,14 @@ static void ReadThreadFn(void* ThreadParam)
 		else if (Job.Type == READ_TYPE_DELETE)
 		{
 			tmZone(0, 0, "Delete");
+			// Close under the state lock: a truncate job for this file may be running on another read thread.
+			Job.Context->PayloadFiles[Job.PayloadFileIndex].StateLock.Lock();
 			if (Job.Context->PayloadFiles[Job.PayloadFileIndex].File)
 			{
 				HAL.FileCloseFn(JobContext->Options.FileContextPtr, Job.Context->PayloadFiles[Job.PayloadFileIndex].File);
 			}
 			Job.Context->PayloadFiles[Job.PayloadFileIndex].File = 0;
+			Job.Context->PayloadFiles[Job.PayloadFileIndex].StateLock.Unlock();
 
 			ScratchFileName PayloadFileNameScratch;
 			char* PayloadFileName = FormatPayloadFileName(&PayloadFileNameScratch, &Job.Context->Allocator, JobContext->PayloadBaseFileName, Job.PayloadFileIndex);
