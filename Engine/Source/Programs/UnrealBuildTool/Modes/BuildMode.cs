@@ -1186,6 +1186,13 @@ namespace UnrealBuildTool
 
 					fileHashCache.Mount(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
 
+					// Modules compiled for this target alone use a folder named after the target
+					if (buildTarget.TargetName != buildTarget.AppName)
+					{
+						cppDependencyCache?.MountAsync(descriptor, buildTarget.TargetName, buildTarget.IntermediateEnvironment, logger);
+						fileHashCache.Mount(descriptor, buildTarget.TargetName, buildTarget.IntermediateEnvironment, logger);
+					}
+
 					// Add target to proper app name group
 					string appName = $"{buildTarget.AppName}_{buildTarget.Platform}";
 					lock (appNameTargetGroups)

@@ -870,6 +870,12 @@ namespace UnrealBuildTool
 		public bool bTreatAsEngineModule { get; set; }
 
 		/// <summary>
+		/// When set and the target is using a monolithic shared build environment, this module is compiled as a project module placing its intermediates under the project directory.
+		/// On an installed engine, a target with a project compiles it from source.
+		/// </summary>
+		public bool bCompileAsProjectModuleForSharedMonolithic { get; set; }
+
+		/// <summary>
 		/// List of files that will be generated for this module. Entries in list are (FileName, FileContent)
 		/// </summary>
 		public Dictionary<string, IEnumerable<string>> FilesToGenerate { get; } = [];

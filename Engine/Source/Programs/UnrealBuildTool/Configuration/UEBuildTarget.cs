@@ -1528,10 +1528,12 @@ namespace UnrealBuildTool
 
 			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with the shared build environment because it requires recompiling the "Projects" engine module.
 			bool bUsesTargetReceiptToEnablePlugins = (ThisRules.Type == TargetType.Editor && ThisRules.LinkType != TargetLinkType.Monolithic);
+			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with non-monolithic shared build environment because it requires recompiling the "Projects" engine module
+			bool bCanModifyProjectsForProject = (ThisRules.LinkType == TargetLinkType.Monolithic);
 			// programs can enable/disable plugins even when modular
 			bool bIsProgramTarget = ThisRules.Type == TargetType.Program;
 
-			if (!bUsesTargetReceiptToEnablePlugins && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
+			if (!bUsesTargetReceiptToEnablePlugins && !bCanModifyProjectsForProject && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
 			{
 				throw new BuildException(String.Format("Explicitly enabling and disabling plugins for a target is only supported when using a unique build environment (eg. for monolithic game targets). EnabledPlugins={0}, DisabledPlugins={1}",
 					String.Join(", ", ThisRules.EnablePlugins),
@@ -1646,6 +1648,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Modules permitted to set ModuleRules.bCompileAsProjectModuleForSharedMonolithic
+		/// </summary>
+		static readonly HashSet<string> s_compileAsProjectModuleAllowList = [
+			"BuildSettings",
+			"Projects",
+		];
+
+		/// <summary>
 		/// Validates a module
 		/// </summary>
 		/// <param name="module"></param>
@@ -1722,6 +1732,12 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+			}
+
+			if (module.Rules.bCompileAsProjectModuleForSharedMonolithic && !s_compileAsProjectModuleAllowList.Contains(module.Name))
+			{
+				logger.LogError(KnownLogEvents.Validation, "Module '{ModuleName}' sets bCompileAsProjectModuleForSharedMonolithic, which is currently only supported for: {AllowList}.", module.Name, String.Join(", ", s_compileAsProjectModuleAllowList.Order()));
+				anyErrors = true;
 			}
 
 			return anyErrors;
@@ -5779,7 +5795,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
+			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && !IsCompiledAsProjectModuleForSharedMonolithic(ModuleRules) && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
 			{
 				BaseOutputDirectory = ModuleRules.Context.DefaultOutputBaseDir;
 			}
@@ -5788,6 +5804,16 @@ namespace UnrealBuildTool
 				BaseOutputDirectory = ProjectDirectory;
 			}
 			return BaseOutputDirectory;
+		}
+
+		/// <summary>
+		/// Checks whether ModuleRules.bCompileAsProjectModuleForSharedMonolithic applies to a module
+		/// </summary>
+		/// <param name="ModuleRules">The rules object created for this module</param>
+		/// <returns>True if the module is compiled for this target alone</returns>
+		private bool IsCompiledAsProjectModuleForSharedMonolithic(ModuleRules ModuleRules)
+		{
+			return ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic && !ModuleRules.bUsePrecompiled;
 		}
 
 		/// <summary>
@@ -5805,17 +5831,27 @@ namespace UnrealBuildTool
 				BaseOutputDirectory = GetOutputDirectoryForExecutable(BaseOutputDirectory, ModuleRules.File);
 			}
 
-			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development.
+			// Not dependent on bUsePrecompiled, so a build against a precompiled engine reads a per-target module's manifest from the folder its precompile wrote it to
+			bool bIsPerTargetModule = ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic;
+
+			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development, unless compiled for this target alone.
 			UnrealTargetConfiguration ModuleConfiguration = Configuration;
-			if (Configuration == UnrealTargetConfiguration.DebugGame && !ModuleRules.Context.bCanBuildDebugGame && !ModuleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase))
+			if (Configuration == UnrealTargetConfiguration.DebugGame && !ModuleRules.Context.bCanBuildDebugGame && !ModuleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase) && !bIsPerTargetModule)
 			{
 				ModuleConfiguration = UnrealTargetConfiguration.Development;
 			}
 
 			bool bUseExternalFolder = ModuleRules.Plugin != null && (ModuleRules.Plugin.Type == PluginType.External && !ModuleRules.Plugin.bExplicitPluginTarget);
 
+			// Per-target modules use a folder named after the target, unless a project target uses the base target's precompiled module
+			string IntermediateAppName = AppName;
+			if (bIsPerTargetModule && !(ModuleRules.bUsePrecompiled && ProjectFile != null))
+			{
+				IntermediateAppName = TargetName;
+			}
+
 			// Get the output and intermediate directories for this module
-			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(BaseOutputDirectory, GetPlatformIntermediateFolder(Platform, Architectures, bUseExternalFolder), GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), ModuleConfiguration.ToString());
+			DirectoryReference IntermediateDirectory = DirectoryReference.Combine(BaseOutputDirectory, GetPlatformIntermediateFolder(Platform, Architectures, bUseExternalFolder), GetTargetIntermediateFolderName(IntermediateAppName, IntermediateEnvironment), ModuleConfiguration.ToString());
 
 			// Append a subdirectory if the module rules specifies one
 			if (!String.IsNullOrEmpty(ModuleRules.BinariesSubFolder))

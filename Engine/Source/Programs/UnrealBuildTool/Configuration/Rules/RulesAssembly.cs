@@ -621,6 +621,9 @@ namespace UnrealBuildTool
 
 				Constructor.Invoke(RulesObject, new object[] { Target });
 
+				// The precompiled library has the engine target's settings, so compile from source when there is a project and the source is installed
+				RulesObject.bUsePrecompiled = RulesObject.bUsePrecompiled && !(RulesObject.bCompileAsProjectModuleForSharedMonolithic && Target.LinkType == TargetLinkType.Monolithic && Target.ProjectFile != null && DirectoryReference.EnumerateFiles(RulesObject.Directory, "*.cpp", SearchOption.AllDirectories).Any());
+
 				if (Target.IsTestTarget && !RulesObject.IsTestModule)
 				{
 					if (!Target.ExplicitTestsTarget)
