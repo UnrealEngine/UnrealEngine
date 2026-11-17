@@ -369,6 +369,31 @@ void FCookedPackageStore::TrimReferencesOfUncooked(const TArray<UE::IoStore::Pri
 	using namespace UE::IoStore::Private;
 
 	COOKEDPACKAGESTORE_CPU_SCOPE(TrimReferencesOfUncooked);
+
+	if (!bReferencesOfUncookedValid)
+	{
+		// Without the cook's list we cannot tell which soft references point at packages the cook left out. Those
+		// resolve to null at runtime, and an on-demand install that follows soft references may report them as missing.
+		int64 SoftReferenceCount = 0;
+		for (const FCookedPackage* Package : Packages)
+		{
+			SoftReferenceCount += Package->PackageStoreEntry.SoftPackageReferences.Num();
+		}
+		if (SoftReferenceCount > 0)
+		{
+			UE_LOGF(LogIoStore, Warning,
+				"%lld soft package reference(s) are being staged without the cook's list of the packages it left out "
+				"(Cook.ReferencesOfUncooked is missing or invalid), so references to packages that are not in this build "
+				"cannot be trimmed. The cook writes a valid list only when the EDL cook checker runs (e.g. it is off with "
+				"-DisableEDLCookChecker or -Cook.ImportsChecker=false), only for the first platform when one cook process "
+				"cooks several platforms, and for a DLC cook only when the base game's AssetRegistry is available. Recook "
+				"this platform under those conditions, or stage with -SkipTrimReferencesOfUncooked to skip trimming "
+				"deliberately.",
+				SoftReferenceCount);
+		}
+		return;
+	}
+
 	int32 RemovedCount = 0;
 	for (FCookedPackage* Package : Packages)
 	{
@@ -606,6 +631,7 @@ void FCookedPackageStore::LoadReferencesOfUncooked(FCbObjectView Op)
 	}
 
 	UE_LOGFMT(LogIoStore, Log, "Loading op '{OpName}', Version={Version}", ReferencesOfUncookedOpName, Version);
+	bReferencesOfUncookedValid = true;
 	FCbArrayView Entries = Op["ReferencesOfUncooked"].AsArrayView();
 	for (FCbFieldView Entry : Entries)
 	{

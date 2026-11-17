@@ -104,5 +104,7 @@ private:
 	TMap<FString, FIoChunkId> FilenameToChunkIdMap;
 	TMap<FIoChunkId, FChunkInfo> ChunkInfoMap;
 	TMap<FPackageId, TSet<FPackageId>> ReferencesOfUncooked;
+	/** True if the cook recorded a valid ReferencesOfUncooked list; false if it was missing or marked invalid. */
+	bool bReferencesOfUncookedValid = false;
 	TOptional<UE::IoStore::Private::FChunkAssignment> ChunkAssignment;
 };
