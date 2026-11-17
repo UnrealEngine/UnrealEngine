@@ -117,6 +117,12 @@ namespace UE::Private::OverlaySeamHelpers
 				continue;
 			}
 
+			// A non-seam edge has both of its triangles set or neither. With neither there are no elements to split.
+			if (!Overlay->IsSetTriangle(Mesh->GetEdgeT(Eid).A))
+			{
+				continue;
+			}
+
 			// If we're not already a seam, then it's going to become one. A vert needs to get split if it
 			// has a present or future seam attached, or else it will become a bowtie if we just split the
 			// other vert.
