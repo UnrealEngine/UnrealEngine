@@ -4,6 +4,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "Components/Image.h"
 #include "Components/ListView.h"
 #include "Components/PanelWidget.h"
@@ -1423,7 +1424,7 @@ void FMVVMTest_WorkingPath::Define()
 		TestTrue(TEXT("ConversionOptions is still independently computed, not skipped, when directly compatible"), Result.AvailableConversionOptionCount > 0);
 	});
 
-	It("ListBindingConversionOptions explains a function-backed leaf without raising an error", [this]()
+	It("ListBindingConversionOptions explains why a function-backed destination of another type can't be converted", [this]()
 	{
 		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
 		TestNotNull(TEXT("ViewModel valid"), ViewModel);
@@ -1434,11 +1435,9 @@ void FMVVMTest_WorkingPath::Define()
 		}
 
 		// UWidget::SetVisibility is a genuine setter-only function-backed field (see the "ListPropertyPathBindableFields
-		// resolves a function-backed setter field" test above). CreateViewBinding's own mutating path
-		// (TryAutoConvertBinding) only extracts a comparable FProperty* when the leaf field IsProperty() -- it
-		// silently no-ops for a function-backed leaf, assigning no conversion function even with an explicit
-		// ConversionName. This tool must therefore treat a function-backed leaf as unresolvable for conversion
-		// purposes too (NFR4), not report options CreateViewBinding could never apply.
+		// resolves a function-backed setter field" test above), taking an ESlateVisibility. CreateViewBinding's own
+		// mutating path (TryAutoConvertBinding) only applies a conversion function when both leaf fields are
+		// properties, so this tool must not report options CreateViewBinding could never apply.
 		UWidget* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
 		WidgetBlueprint->WidgetTree->RootWidget = Img;
 
@@ -1450,11 +1449,107 @@ void FMVVMTest_WorkingPath::Define()
 				TEXT("Health"), TEXT("SetVisibility"),
 				ViewModel->SkeletonGeneratedClass, Img);
 		});
-		TestTrue(TEXT("Function-backed leaf raises no error -- this is a normal unresolvable outcome, not a caller mistake"), Handler->GetException().IsEmpty());
-		TestFalse(TEXT("bDirectlyCompatible defaults to false"), Result.bDirectlyCompatible);
+		TestTrue(TEXT("Function-backed leaf raises no error -- this is a normal outcome, not a caller mistake"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("float is not directly compatible with SetVisibility's ESlateVisibility"), Result.bDirectlyCompatible);
 		TestEqual(TEXT("No conversion options for a function-backed leaf"), Result.ConversionOptions.Num(), 0);
-		TestTrue(TEXT("ErrorMessage explains the function-backed destination"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath 'SetVisibility' is a function-backed field")));
-		TestFalse(TEXT("ErrorMessage doesn't blame the valid source"), Result.ErrorMessage.Contains(TEXT("SourcePropertyPath")));
+		TestTrue(TEXT("ErrorMessage names the function-backed destination"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath 'SetVisibility' is a function-backed field")));
+		TestTrue(TEXT("ErrorMessage names the type SetVisibility takes"), Result.ErrorMessage.Contains(TEXT("ESlateVisibility")));
+		TestTrue(TEXT("ErrorMessage says no conversion can be applied"), Result.ErrorMessage.Contains(TEXT("can't apply a conversion function")));
+		TestFalse(TEXT("ErrorMessage doesn't blame the property-backed source"), Result.ErrorMessage.Contains(TEXT("SourcePropertyPath")));
+	});
+
+	It("ListBindingConversionOptions reports a setter destination with a matching argument type as directly compatible", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			return;
+		}
+
+		UBlueprint* BoolViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_SetterDirect_%d"), TestCounter), Sandbox->Folder(), nullptr);
+		TestNotNull(TEXT("ViewModel created"), BoolViewModel);
+		if (!IsValid(BoolViewModel))
+		{
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(BoolViewModel, TEXT("bChecked"), TEXT("bool"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, BoolViewModel->SkeletonGeneratedClass);
+
+		// UCheckBox::SetIsChecked(bool) -- the case from UE-405363
+		UCheckBox* Check = WidgetBlueprint->WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("Check"));
+		WidgetBlueprint->WidgetTree->RootWidget = Check;
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(WidgetBlueprint, TEXT("bChecked"), TEXT("SetIsChecked"), BoolViewModel->SkeletonGeneratedClass, Check);
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("bool is directly compatible with SetIsChecked's bool argument"), Result.bDirectlyCompatible);
+		TestEqual(TEXT("No error message"), Result.ErrorMessage, FString());
+
+		// The tool agrees with CreateViewBinding, which creates this binding
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("bChecked"), TEXT("SetIsChecked"), BoolViewModel->SkeletonGeneratedClass, Check);
+		});
+		TestTrue(TEXT("CreateViewBinding creates the binding"), BindingId.IsValid());
+	});
+
+	It("ListBindingConversionOptions doesn't report a field the project disallows for MVVM bindings as bindable", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			return;
+		}
+
+		UBlueprint* BoolViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_DisallowedSetter_%d"), TestCounter), Sandbox->Folder(), nullptr);
+		TestNotNull(TEXT("ViewModel created"), BoolViewModel);
+		if (!IsValid(BoolViewModel))
+		{
+			return;
+		}
+		UMVVMToolset::AddViewModelProperty(BoolViewModel, TEXT("bChecked"), TEXT("bool"), TEXT(""));
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, BoolViewModel->SkeletonGeneratedClass);
+		UCheckBox* Check = WidgetBlueprint->WidgetTree->ConstructWidget<UCheckBox>(UCheckBox::StaticClass(), TEXT("Check"));
+		WidgetBlueprint->WidgetTree->RootWidget = Check;
+
+		// Disallow CheckBox.SetIsChecked through the project's MVVM field permissions. The map is private config, so go
+		// through reflection, and restore it whatever happens.
+		FMapProperty* PermissionsProperty = FindFProperty<FMapProperty>(UMVVMDeveloperProjectSettings::StaticClass(), TEXT("FieldSelectorPermissions"));
+		if (PermissionsProperty == nullptr)
+		{
+			AddError(TEXT("UMVVMDeveloperProjectSettings has no FieldSelectorPermissions property"));
+			return;
+		}
+		TMap<FSoftClassPath, FMVVMDeveloperProjectWidgetSettings>& Permissions =
+			*PermissionsProperty->ContainerPtrToValuePtr<TMap<FSoftClassPath, FMVVMDeveloperProjectWidgetSettings>>(GetMutableDefault<UMVVMDeveloperProjectSettings>());
+		const TMap<FSoftClassPath, FMVVMDeveloperProjectWidgetSettings> PermissionsBefore = Permissions;
+		ON_SCOPE_EXIT
+		{
+			Permissions = PermissionsBefore;
+		};
+		Permissions.FindOrAdd(FSoftClassPath(UCheckBox::StaticClass())).DisallowedFieldNames.Add(TEXT("SetIsChecked"));
+
+		FMVVMBindingConversionResult Result;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Result = UMVVMToolset::ListBindingConversionOptions(WidgetBlueprint, TEXT("bChecked"), TEXT("SetIsChecked"), BoolViewModel->SkeletonGeneratedClass, Check);
+		});
+		TestTrue(TEXT("List raised no error"), Handler->GetException().IsEmpty());
+		TestFalse(TEXT("Not reported as directly compatible"), Result.bDirectlyCompatible);
+		TestEqual(TEXT("No conversion options"), Result.ConversionOptions.Num(), 0);
+		TestTrue(TEXT("ErrorMessage names the disallowed destination"), Result.ErrorMessage.Contains(TEXT("DestinationPropertyPath 'SetIsChecked' can't be used as a binding destination")));
+
+		// The tool agrees with CreateViewBinding, which rejects this binding
+		FGuid BindingId;
+		Handler->CaptureErrorsIn([&]()
+		{
+			BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, TEXT("bChecked"), TEXT("SetIsChecked"), BoolViewModel->SkeletonGeneratedClass, Check);
+		});
+		TestFalse(TEXT("CreateViewBinding rejects the binding"), BindingId.IsValid());
 	});
 
 	It("ListBindingConversionOptions names only the mistyped path and passes on the resolver's reason", [this]()
