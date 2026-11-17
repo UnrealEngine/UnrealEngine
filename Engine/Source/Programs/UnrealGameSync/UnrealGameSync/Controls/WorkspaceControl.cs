@@ -232,7 +232,10 @@ namespace UnrealGameSync
 		readonly Dictionary<string, Dictionary<int, IArchive?>> _archiveToChangeNumberToArchiveKey = new Dictionary<string, Dictionary<int, IArchive?>>();
 		readonly Dictionary<int, ChangeLayoutInfo> _changeNumberToLayoutInfo = new Dictionary<int, ChangeLayoutInfo>();
 		readonly List<ContextMenuStrip> _customStatusPanelMenus = new List<ContextMenuStrip>();
+		readonly Dictionary<string, ContextMenuStrip> _customStatusPanelMenusByName = new Dictionary<string, ContextMenuStrip>(StringComparer.OrdinalIgnoreCase); // Grouped like UpdateBuildSteps does
 		readonly List<(string, Action<Point, Rectangle>)> _customStatusPanelLinks = new List<(string, Action<Point, Rectangle>)>();
+		StatusLine? _statusProgramsLine; // Status panel line holding the More... link; links it can't fit are added to that menu
+		readonly List<ToolStripItem> _moreToolsOverflowItems = new List<ToolStripItem>();
 		int _numChanges;
 		int _pendingSelectedChangeNumber = -1;
 		bool _hasBuildSteps = false;
@@ -5112,6 +5115,7 @@ namespace UnrealGameSync
 
 			int newContentWidth = Math.Max(TextRenderer.MeasureText(String.Format("Opened {0}  |  Browse...  |  Connect...", SelectedFileName), StatusPanel.Font).Width, 400);
 			StatusPanel.SetContentWidth(newContentWidth);
+			_statusProgramsLine = null;
 
 			List<StatusLine> lines = new List<StatusLine>();
 			if (_workspace.IsBusy() || _workspace.IsExternalSyncActive())
@@ -5382,21 +5386,22 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 				}
 
+				// Custom tool and project links are dropped from the end of the line when it doesn't fit, and listed in the More... menu instead,
+				// so that More... (and anything after these links) stays on screen however many tools are enabled
 				IReadOnlyList<ToolInfo> tools = _owner.ToolUpdateMonitor.GetEnabledTools();
 				foreach (ToolInfo tool in tools)
 				{
 					foreach (ToolLink link in tool.Settings.StatusPanelLinks)
 					{
-						programsLine.AddLink(link.Label, FontStyle.Regular, () => RunTool(tool, link));
-						programsLine.AddText("  |  ");
+						programsLine.AddOverflowLink(link.Label, FontStyle.Regular, (p, r) => RunTool(tool, link), "  |  ");
 					}
 				}
 
 				foreach ((string name, Action<Point, Rectangle> action) in _customStatusPanelLinks)
 				{
-					programsLine.AddLink(name, FontStyle.Regular, action);
-					programsLine.AddText("  |  ");
+					programsLine.AddOverflowLink(name, FontStyle.Regular, action, "  |  ");
 				}
+				_statusProgramsLine = programsLine;
 
 				programsLine.AddLink("Explorer", FontStyle.Regular, () => { SafeProcessStart("explorer.exe", String.Format("\"{0}\"", SelectedFileName.Directory.FullName)); });
 
@@ -6083,8 +6088,46 @@ namespace UnrealGameSync
 			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(menuStrip);
 		}
 
+		private void ShowCustomStatusPanelMenu(Rectangle bounds, string menuName)
+		{
+			// The menu is gone if the project's tools changed since the status panel was built
+			if (_customStatusPanelMenusByName.TryGetValue(menuName, out ContextMenuStrip? menu))
+			{
+				ShowToolContextMenu(bounds, menu);
+			}
+		}
+
 		private void ShowActionsMenu(Rectangle bounds)
 		{
+			// List the status panel links that didn't fit, after the project's custom tools. The previous ones are removed here rather than
+			// when the menu closes, since the menu closes before the clicked item's handler has run.
+			foreach (ToolStripItem item in _moreToolsOverflowItems)
+			{
+				MoreToolsContextMenu.Items.Remove(item);
+				item.Dispose();
+			}
+			_moreToolsOverflowItems.Clear();
+
+			IReadOnlyList<StatusLineOverflowItem> hiddenLinks = _statusProgramsLine?.HiddenOverflowItems ?? Array.Empty<StatusLineOverflowItem>();
+			if (hiddenLinks.Count > 0)
+			{
+				foreach (StatusLineOverflowItem hiddenLink in hiddenLinks)
+				{
+					ToolStripMenuItem menuItem = new ToolStripMenuItem(hiddenLink.Text.Replace("&", "&&", StringComparison.Ordinal));
+					menuItem.Click += (s, e) => hiddenLink.Action(new Point(bounds.Left, bounds.Bottom), bounds);
+					_moreToolsOverflowItems.Add(menuItem);
+				}
+				_moreToolsOverflowItems.Add(new ToolStripSeparator());
+
+				// Insert after the custom tool separator: UpdateBuildSteps rebuilds everything before it whenever the build list refreshes,
+				// which would remove these from an open menu
+				int insertIdx = MoreToolsContextMenu.Items.IndexOf(MoreActionsContextMenu_CustomToolSeparator) + 1;
+				for (int idx = 0; idx < _moreToolsOverflowItems.Count; idx++)
+				{
+					MoreToolsContextMenu.Items.Insert(insertIdx + idx, _moreToolsOverflowItems[idx]);
+				}
+			}
+
 			MoreToolsContextMenu_CleanWorkspace.Image = s_hackToolStripMenuGutter;
 			MoreToolsContextMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
 			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(MoreToolsContextMenu);
@@ -8336,6 +8379,7 @@ namespace UnrealGameSync
 
 			_customStatusPanelLinks.Clear();
 			_customStatusPanelMenus.Clear();
+			_customStatusPanelMenusByName.Clear();
 
 			if (_workspace != null)
 			{
@@ -8418,7 +8462,10 @@ namespace UnrealGameSync
 									{
 										menu = new ContextMenuStrip();
 										nameToMenu.Add(menuName, menu);
-										_customStatusPanelLinks.Add(($"{menuName} \u25BE", (p, r) => ShowToolContextMenu(r, menu)));
+										// Look the menu up when clicked: the link can outlive this menu, since build list refreshes recreate the menus
+										// without rebuilding the status panel (or the More... menu entries for links it couldn't fit)
+										_customStatusPanelLinks.Add(($"{menuName} \u25BE", (p, r) => ShowCustomStatusPanelMenu(r, menuName)));
+										_customStatusPanelMenusByName[menuName] = menu;
 										_customStatusPanelMenus.Add(menu);
 										components.Add(menu);
 									}

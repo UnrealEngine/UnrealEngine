@@ -80,6 +80,16 @@ namespace UnrealGameSync
 		public bool MouseDown { get; set; }
 		public Rectangle Bounds { get; set; }
 
+		/// <summary>
+		/// Index of the overflow item in the owning line that this element belongs to, or -1 if the element is always shown
+		/// </summary>
+		public int OverflowItemIndex { get; set; } = -1;
+
+		/// <summary>
+		/// Set when the element has been hidden to make its line fit the available width
+		/// </summary>
+		public bool Hidden { get; set; }
+
 		public string? ToolTip
 		{
 			get;
@@ -322,10 +332,17 @@ namespace UnrealGameSync
 		}
 	}
 
+	/// <summary>
+	/// A link that is removed from its status line when the line is too wide to fit, so that it can be offered elsewhere (eg. in a menu)
+	/// </summary>
+	record class StatusLineOverflowItem(string Text, Action<Point, Rectangle> Action);
+
 	class StatusLine
 	{
 		bool _modified;
 		readonly List<StatusElement> _elements = new List<StatusElement>();
+		readonly List<StatusLineOverflowItem> _overflowItems = new List<StatusLineOverflowItem>();
+		int _numVisibleOverflowItems;
 
 		public StatusLine()
 		{
@@ -352,8 +369,15 @@ namespace UnrealGameSync
 		public void Clear()
 		{
 			_elements.Clear();
+			_overflowItems.Clear();
+			_numVisibleOverflowItems = 0;
 			_modified = true;
 		}
+
+		/// <summary>
+		/// Overflow items hidden by the last layout because the line did not fit, in the order they were added
+		/// </summary>
+		public IReadOnlyList<StatusLineOverflowItem> HiddenOverflowItems => _overflowItems.Skip(_numVisibleOverflowItems).ToList();
 
 		public string? ToolTip
 		{ 
@@ -399,6 +423,20 @@ namespace UnrealGameSync
 			Add(new LinkStatusElement(inText, inStyle, inLinkAction), toolTip);
 		}
 
+		/// <summary>
+		/// Adds a link followed by a separator, which are both hidden if the line is too wide for the space it is laid out in. Overflow links
+		/// are hidden starting from the last one added; the hidden ones are listed in <see cref="HiddenOverflowItems"/>.
+		/// </summary>
+		public void AddOverflowLink(string inText, FontStyle inStyle, Action<Point, Rectangle> inLinkAction, string inSeparator, string? toolTip = null)
+		{
+			int itemIndex = _overflowItems.Count;
+			_overflowItems.Add(new StatusLineOverflowItem(inText, inLinkAction));
+			_numVisibleOverflowItems = _overflowItems.Count;
+
+			Add(new LinkStatusElement(inText, inStyle, inLinkAction) { OverflowItemIndex = itemIndex }, toolTip);
+			Add(new TextStatusElement(inSeparator, ProgramApplicationContext.GetTheme().TextColor, FontStyle.Regular) { OverflowItemIndex = itemIndex });
+		}
+
 		public void AddBadge(string inText, Color inBackgroundColor, Action<Point, Rectangle>? inClickAction, string? toolTip = null)
 		{
 			BadgeStatusElement element = new BadgeStatusElement(inText, inBackgroundColor, inClickAction);
@@ -430,7 +468,7 @@ namespace UnrealGameSync
 			{
 				foreach (StatusElement element in _elements)
 				{
-					if (element.Bounds.Contains(location))
+					if (!element.Hidden && element.Bounds.Contains(location))
 					{
 						outElement = element;
 						return true;
@@ -440,25 +478,53 @@ namespace UnrealGameSync
 			return false;
 		}
 
-		public void Layout(Graphics graphics, Point location, StatusElementResources resources)
+		/// <summary>
+		/// Lays out the line at the given location. If the line would extend past maxRight, overflow items are hidden (the last one added
+		/// first) until it fits or none are left. They stay hidden when the line doesn't fit even without them, so that shrinking the
+		/// panel never brings links back.
+		/// </summary>
+		public void Layout(Graphics graphics, Point location, StatusElementResources resources, int maxRight = Int32.MaxValue)
 		{
+			for (int numVisible = _overflowItems.Count; ; numVisible--)
+			{
+				LayoutElements(graphics, location, resources, numVisible);
+				if (numVisible == 0 || Bounds.Right <= maxRight)
+				{
+					break;
+				}
+			}
+			_modified = false;
+		}
+
+		void LayoutElements(Graphics graphics, Point location, StatusElementResources resources, int numVisibleOverflowItems)
+		{
+			_numVisibleOverflowItems = numVisibleOverflowItems;
 			Bounds = new Rectangle(location, new Size(0, 0));
 
 			Point nextLocation = location;
 			foreach (StatusElement element in _elements)
 			{
-				nextLocation = element.Layout(graphics, nextLocation, resources);
-				Bounds = Rectangle.Union(Bounds, element.Bounds);
+				element.Hidden = element.OverflowItemIndex >= numVisibleOverflowItems;
+				if (element.Hidden)
+				{
+					element.Bounds = Rectangle.Empty;
+				}
+				else
+				{
+					nextLocation = element.Layout(graphics, nextLocation, resources);
+					Bounds = Rectangle.Union(Bounds, element.Bounds);
+				}
 			}
-
-			_modified = false;
 		}
 
 		public void Draw(Graphics graphics, StatusElementResources resources)
 		{
 			foreach (StatusElement element in _elements)
 			{
-				element.Draw(graphics, resources);
+				if (!element.Hidden)
+				{
+					element.Draw(graphics, resources);
+				}
 			}
 		}
 	}
@@ -704,6 +770,24 @@ namespace UnrealGameSync
 			// Figure out where the split between content and the logo is going to be
 			int dividerX = ((Width - logoWidth - _contentWidth) / 2) + logoWidth;
 
+			// If the widest line would run past the right edge of the panel, move the content (and the logo) left to make room. It only ever
+			// moves left, and stops where the logo, or the caption below it, would leave the panel. Lines that still don't fit drop their
+			// overflow links when they are laid out below.
+			int maxLineRight = Width - (int)(InfoMargin * DeviceDpi / 96.0f);
+			int widestLine = 0;
+			foreach (StatusLine line in _lines)
+			{
+				line.Layout(graphics, Point.Empty, _resources!);
+				widestLine = Math.Max(widestLine, line.Bounds.Width);
+			}
+			int minDividerX = logoWidth;
+			if (_caption != null)
+			{
+				_caption.Layout(graphics, Point.Empty, _resources!);
+				minDividerX = Math.Max(minDividerX, _caption.Bounds.Width);
+			}
+			dividerX = Math.Min(dividerX, Math.Max(maxLineRight - 5 - widestLine, minDividerX));
+
 			if (_infoLines.Any())
 			{
 				int maxWidth = 0;
@@ -749,12 +833,12 @@ namespace UnrealGameSync
 			// Measure up all the line height
 			float totalLineHeight = _lines.Sum(x => x.LineHeight);
 
-			// Space out all the lines
+			// Space out all the lines. Lines with overflow links drop them rather than run past the right edge of the panel.
 			float lineY = ((bodyHeight - totalLineHeight * (int)(Font.Height * LineSpacing)) / 2) + TopMargin;
 			foreach (StatusLine line in _lines)
 			{
 				lineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
-				line.Layout(graphics, new Point(dividerX + 5, (int)lineY), _resources!);
+				line.Layout(graphics, new Point(dividerX + 5, (int)lineY), _resources!, maxLineRight);
 				lineY += (int)(Font.Height * LineSpacing * line.LineHeight * 0.5f);
 			}
 
@@ -814,6 +898,10 @@ namespace UnrealGameSync
 
 			LayoutElements();
 			Invalidate();
+
+			// Elements may have moved or been hidden; find what's under the mouse again. The pressed element is kept, so a click only fires if
+			// the element it started on is still under the mouse - not a hidden link, nor whichever element has moved under the mouse.
+			SetMouseOverLocation(_mouseOverLocation);
 		}
 
 		protected override void OnPaintBackground(PaintEventArgs e)
