@@ -37,6 +37,15 @@ struct FCompositeTraversalContext
 	/** Set while traversing a pre-processing subgraph, whose passes run before the main render. */
 	bool bIsPreprocessing = false;
 
+	/** Depth preprocessing treats texels as data, not scene color. Only explicitly compatible passes may run. */
+	bool bIsDepthProcessing = false;
+
+	/** Numeric output precision for all passes in a depth stack (including intermediate textures). */
+	EPixelFormat DepthOutputFormat = PF_FloatRGBA;
+
+	/** Source calibration for depth preprocessing. Never substitute the first rendering viewport's camera. */
+	TOptional<uint32> DepthCameraActorId;
+
 	/**
 	 * Whether traversal builds pre-processing subgraphs, recorded into PreprocessingPasses below. Cleared by
 	 * ResetForAdditionalLocation since those passes only run once per frame; layers then reuse their cached
@@ -126,6 +135,13 @@ public:
 
 	/** Returns true if the pass should participate in rendering this frame. Checked before GetProxy() is called. */
 	virtual bool GetIsActive() const { return GetIsEnabled(); }
+
+	/**
+	 * Opt in to depth mesh preprocessing. Implementations must preserve numeric depth channels and run before
+	 * scene rendering, without requiring a layer/Composite actor in their UObject outer chain.
+	 * This is a class capability, queried on the CDO by the editor and checked again during traversal.
+	 */
+	virtual bool SupportsDepthProcessing() const { return false; }
 
 #if WITH_EDITOR
 	/** Gets the display name of the pass */

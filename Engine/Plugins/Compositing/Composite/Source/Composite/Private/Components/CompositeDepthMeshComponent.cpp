@@ -4,11 +4,23 @@
 
 #include "CompositeMediaProfileSource.h"
 #include "CompositeModule.h"
+#include "CompositeActor.h"
+#include "CompositeWorldSubsystem.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "HDRHelper.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Passes/CompositePassDistortion.h"
+#include "Passes/CompositePassMaterial.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 
 #if WITH_EDITOR
@@ -134,6 +146,12 @@ UCompositeDepthMeshComponent::UCompositeDepthMeshComponent(const FObjectInitiali
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetCastShadow(false);
 	SetEvaluateWorldPositionOffset(true);
+
+	// Cleanup must also happen if the source Composite disappears or stops submitting frame work.
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bTickEvenWhenPaused = true;
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+	bTickInEditor = true;
 }
 
 void UCompositeDepthMeshComponent::PostLoad()
@@ -172,6 +190,7 @@ void UCompositeDepthMeshComponent::GetActiveMediaProfileTextures(TArray<UTexture
 void UCompositeDepthMeshComponent::BeginDestroy()
 {
 	UE::Composite::MediaProfileSource::TryClose(this);
+	ProcessedDepthTexture = nullptr;
 
 	Super::BeginDestroy();
 }
@@ -203,13 +222,227 @@ void UCompositeDepthMeshComponent::OnRegister()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
+		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+		{
+			Subsystem->RegisterDepthMesh(this);
+		}
 		UpdateMaterial();
 	}
 }
 
 void UCompositeDepthMeshComponent::OnUnregister()
 {
+	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
+	{
+		Subsystem->UnregisterDepthMesh(this);
+	}
+	ResetDepthProcessing();
 	Super::OnUnregister();
+}
+
+void UCompositeDepthMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (ProcessedDepthTexture)
+	{
+		ACompositeActor* Context = ResolveCompositeActor();
+		if (!Context || !Context->IsRendering() || Context != ProcessedCompositeActor.Get()
+			|| DepthTexture != ProcessedSourceTexture.Get() || IsHDREnabled())
+		{
+			ResetDepthProcessing();
+		}
+	}
+}
+
+ACompositeActor* UCompositeDepthMeshComponent::ResolveCompositeActor() const
+{
+	ACompositeActor* Result = nullptr;
+	const UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld());
+	if (Subsystem)
+	{
+		for (const TWeakObjectPtr<ACompositeActor>& WeakActor : Subsystem->GetActors())
+		{
+			ACompositeActor* Actor = WeakActor.Get();
+			if (!Actor || !Actor->GetIsActive())
+			{
+				continue;
+			}
+			if (Result)
+			{
+				// SetIsActive enforces exclusivity. Do not choose by registration order if
+				// serialized state temporarily violates it during load or reconstruction.
+				return nullptr;
+			}
+			Result = Actor;
+		}
+	}
+	return Result;
+}
+
+bool UCompositeDepthMeshComponent::IsDepthPassClassSupported(const UClass* InClass)
+{
+	return InClass && InClass->IsChildOf(UCompositePassBase::StaticClass())
+		&& !InClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+		&& InClass->GetDefaultObject<UCompositePassBase>()->SupportsDepthProcessing();
+}
+
+TArray<UClass*> UCompositeDepthMeshComponent::GetAllowedDepthPassClasses() const
+{
+	TArray<UClass*> Classes;
+	GetDerivedClasses(UCompositePassBase::StaticClass(), Classes);
+	Classes.RemoveAll([](const UClass* Class) { return !IsDepthPassClassSupported(Class); });
+	return Classes;
+}
+
+void UCompositeDepthMeshComponent::ResetDepthProcessing(const ACompositeActor* InCompositeActor)
+{
+	if (InCompositeActor && ProcessedCompositeActor.Get() != InCompositeActor)
+	{
+		return;
+	}
+
+	if (ProcessedDepthTexture)
+	{
+		ProcessedDepthTexture = nullptr;
+		UpdateMaterial();
+	}
+	ProcessedSourceTexture.Reset();
+	ProcessedCompositeActor.Reset();
+}
+
+void UCompositeDepthMeshComponent::AddPreprocessingPasses(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator)
+{
+	using namespace UE::CompositeCore;
+	check(InContext.bCollectPreprocessingPasses);
+
+	ACompositeActor* CompositeActor = ResolveCompositeActor();
+	if (DepthPasses.IsEmpty() || !IsValid(DepthTexture) || !CompositeActor || !CompositeActor->IsRendering() || IsHDREnabled())
+	{
+		ResetDepthProcessing();
+		return;
+	}
+
+	const FIntPoint Size(FMath::RoundToInt(DepthTexture->GetSurfaceWidth()), FMath::RoundToInt(DepthTexture->GetSurfaceHeight()));
+	if (Size.X <= 0 || Size.Y <= 0)
+	{
+		ResetDepthProcessing();
+		return;
+	}
+
+	FResourceMetadata Metadata;
+	Metadata.Filter = DepthTextureFilter == ECompositeDepthTextureFilter::Nearest ? SF_Point : SF_Bilinear;
+	const ResourceId SourceId = InContext.FindOrCreateExternalTexture(DepthTexture, Metadata);
+	FPassInputDecl Input = MakeExternalInput(SourceId);
+	FCompositeCorePassProxy* LastProxy = nullptr;
+
+	TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
+	TGuardValue<bool> DepthGuard(InContext.bIsDepthProcessing, true);
+	TGuardValue<EPixelFormat> PrecisionGuard(InContext.DepthOutputFormat,
+		DepthPrecision == ECompositeDepthPrecision::HalfFloat ? PF_FloatRGBA : PF_A32B32G32R32F);
+	AActor* Camera = CompositeActor->GetCameraActor().Get();
+	TGuardValue<TOptional<uint32>> CameraGuard(InContext.DepthCameraActorId, Camera ? TOptional<uint32>(Camera->GetUniqueID()) : TOptional<uint32>());
+
+	// Explicit sub-pass edges keep consumers of the same source independent, including color plate processing.
+	for (int32 Index = DepthPasses.Num() - 1; Index >= 0; --Index)
+	{
+		const UCompositePassBase* Pass = DepthPasses[Index];
+		if (!IsValid(Pass) || !IsDepthPassClassSupported(Pass->GetClass()) || !Pass->GetIsActive())
+		{
+			continue;
+		}
+		if (const UCompositePassMaterial* Material = Cast<UCompositePassMaterial>(Pass); Material && !Material->CanProcessDepth())
+		{
+			continue;
+		}
+		if (FCompositeCorePassProxy* Proxy = Pass->GetProxy(Input, InContext, InFrameAllocator))
+		{
+			LastProxy = Proxy;
+			Input = MakePassInput(Proxy);
+		}
+	}
+
+	if (!LastProxy)
+	{
+		ResetDepthProcessing();
+		return;
+	}
+
+	const ETextureRenderTargetFormat Format = DepthPrecision == ECompositeDepthPrecision::HalfFloat ? RTF_RGBA16f : RTF_RGBA32f;
+	if (!IsValid(ProcessedDepthTexture) || ProcessedDepthTexture->SizeX != Size.X
+		|| ProcessedDepthTexture->SizeY != Size.Y || ProcessedDepthTexture->RenderTargetFormat != Format)
+	{
+		// Old frame work may still write its output after a reset or resize. Never reassign that target.
+		ProcessedDepthTexture = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+		ProcessedDepthTexture->RenderTargetFormat = Format;
+		ProcessedDepthTexture->bForceLinearGamma = true;
+		ProcessedDepthTexture->bSupportsUAV = true;
+		ProcessedDepthTexture->AddressX = TA_Clamp;
+		ProcessedDepthTexture->AddressY = TA_Clamp;
+		ProcessedDepthTexture->InitAutoFormat(Size.X, Size.Y);
+	}
+	// Frame work resolves external textures lazily, including after the component releases its binding.
+	InFrameAllocator.Create<TStrongObjectPtr<UTextureRenderTarget2D>>(ProcessedDepthTexture.Get());
+	const ResourceId OutputId = InContext.FindOrCreateExternalTexture(ProcessedDepthTexture, Metadata);
+	LastProxy->DeclarePrimaryOutputOverride(OutputId);
+	InContext.PreprocessingPasses.FindOrAdd(SourceId).Add(LastProxy);
+	ProcessedSourceTexture = DepthTexture;
+	ProcessedCompositeActor = CompositeActor;
+	UpdateMaterial();
+}
+
+FText UCompositeDepthMeshComponent::GetDepthProcessingWarning() const
+{
+	if (DepthPasses.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+	if (IsHDREnabled())
+	{
+		return LOCTEXT("DepthHDRUnsupported", "Composite rendering does not support HDR output. Depth processing is bypassed and the mesh uses the unprocessed source.");
+	}
+	ACompositeActor* Actor = ResolveCompositeActor();
+	if (!Actor)
+	{
+		return LOCTEXT("DepthActiveCompositeMissing", "Depth processing requires exactly one active Composite in this world. Activate a Composite to supply its camera and processing graph. The mesh uses the unprocessed depth texture.");
+	}
+	if (!Actor->IsRendering())
+	{
+		return LOCTEXT("DepthActiveCompositeNotRendering", "The active Composite is not rendering. The mesh uses the unprocessed depth texture.");
+	}
+	if (!DepthTexture)
+	{
+		return LOCTEXT("DepthSourceMissing", "Assign a depth texture to enable depth processing.");
+	}
+	const UTextureRenderTarget2D* SourceTarget = Cast<UTextureRenderTarget2D>(DepthTexture);
+	if (SourceTarget ? SourceTarget->IsSRGB() : DepthTexture->SRGB)
+	{
+		return LOCTEXT("DepthSourceSRGB", "Depth is numeric data. Disable sRGB on the source texture to avoid color decoding before depth processing.");
+	}
+	for (const UCompositePassBase* Pass : DepthPasses)
+	{
+		if (!IsValid(Pass) || !Pass->GetIsEnabled())
+		{
+			continue;
+		}
+		if (!IsDepthPassClassSupported(Pass->GetClass()))
+		{
+			return LOCTEXT("DepthUnsupportedPass", "The stack contains an incompatible pass. It is skipped; alpha masking and color operations are not depth operations.");
+		}
+		if (const UCompositePassDistortion* Distortion = Cast<UCompositePassDistortion>(Pass))
+		{
+			const AActor* Camera = Actor->GetCameraActor().Get();
+			if (!Camera || !Distortion->HasCalibrationForCamera(Camera->GetUniqueID()))
+			{
+				return LOCTEXT("DepthCalibrationMissing", "The Composite camera has no lens calibration available for depth processing. Use the Temporal Super Resolution lens distortion mode. Distortion is bypassed; no viewport-camera fallback is used.");
+			}
+		}
+		if (const UCompositePassMaterial* Material = Cast<UCompositePassMaterial>(Pass); Material && Material->GetIsActive() && !Material->CanProcessDepth())
+		{
+			return LOCTEXT("DepthMaterialUnsupported", "Depth materials must use a scene-color blendable location and disable pre-exposure scaling before tonemapping. The incompatible material is skipped.");
+		}
+	}
+	return FText::GetEmpty();
 }
 
 FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
@@ -221,6 +454,7 @@ FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& Loca
 void UCompositeDepthMeshComponent::SetDepthTexture(UTexture* InValue)
 {
 	DepthTexture = InValue;
+	ResetDepthProcessing();
 	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	UpdateMaterial();
 }
@@ -257,10 +491,32 @@ void UCompositeDepthMeshComponent::UpdateMaterial()
 		{
 			MID = CreateAndSetMaterialInstanceDynamic(0);
 		}
+		else if (MID->GetOuter() != this)
+		{
+			// The depth binding is component-specific even when callers assign a shared MID.
+			UMaterialInstanceDynamic* OwnedMID = UMaterialInstanceDynamic::Create(MID->Parent, this);
+			OwnedMID->CopyParameterOverrides(MID);
+			SetMaterial(0, OwnedMID);
+			MID = OwnedMID;
+		}
 
 		if (ensureMsgf(MID, TEXT("Expected a material instance dynamic")))
 		{
-			MID->SetTextureParameterValue(UE::Composite::Private::CompositeDepthTextureName, DepthTexture);
+			UTexture* MaterialDepthTexture = ProcessedDepthTexture ? static_cast<UTexture*>(ProcessedDepthTexture.Get()) : DepthTexture.Get();
+			if (!MaterialDepthTexture)
+			{
+				// SetTextureParameterValue ignores null. Restore the parent's default rather than leaving a
+				// stale media texture (or a pooled target that another consumer can overwrite) bound.
+				if (MID->Parent)
+				{
+					MID->Parent->GetTextureParameterValue(FMaterialParameterInfo(UE::Composite::Private::CompositeDepthTextureName), MaterialDepthTexture);
+				}
+				if (!MaterialDepthTexture && GEngine)
+				{
+					MaterialDepthTexture = GEngine->DefaultTexture;
+				}
+			}
+			MID->SetTextureParameterValue(UE::Composite::Private::CompositeDepthTextureName, MaterialDepthTexture);
 			MID->SetScalarParameterValue(UE::Composite::Private::CompositeScaleFactorName, ScaleFactor);
 		}
 	}
@@ -270,6 +526,7 @@ void UCompositeDepthMeshComponent::UpdateMaterial()
 void UCompositeDepthMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	ResetDepthProcessing();
 
 	// A GridResolution edit deliberately does not rebuild the mesh: generation writes a million-triangle
 	// asset, too slow for every spinbox edit. GenerateGridMesh() is the explicit trigger.
@@ -289,6 +546,7 @@ void UCompositeDepthMeshComponent::PostTransacted(const FTransactionObjectEvent&
 
 	if (InTransactionEvent.HasPropertyChanges())
 	{
+		ResetDepthProcessing();
 		if (InTransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
 			&& InTransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ThisClass, DepthTexture)))
 		{

@@ -1360,6 +1360,17 @@ void SCompositePassTree::FilterPassTreeItems()
 
 void SCompositePassTree::RefreshGroup(int32 InGroupIndex, bool bRefreshTreeView)
 {
+	// Component edits can reconstruct the owner before the details panel replaces this tree.
+	if (!PassListOwner.IsValid() || !PassListOwner->IsObjectValid())
+	{
+		FillPassTreeItems();
+		if (bRefreshTreeView)
+		{
+			RefreshAndExpandTreeView();
+		}
+		return;
+	}
+
 	if (InGroupIndex == INDEX_NONE)
 	{
 		// Remove any pass tree items that aren't children of a group
@@ -1737,8 +1748,8 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 		return true;
 	}
 
-	// Filter out Distortion passes as those are implicitly added when there is a lens file on the composite actor camera
-	if (InPassType->IsChildOf<UCompositePassDistortion>())
+	// Color stacks receive implicit distortion; depth stacks must explicitly opt into rectification.
+	if (PassListOwner->HasImplicitDistortion() && InPassType->IsChildOf<UCompositePassDistortion>())
 	{
 		return true;
 	}
@@ -1746,14 +1757,11 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	if (SelectedItems.IsEmpty())
 	{
-		// No row selected — if a group filter pill is active, validate against that group.
+		// Validate the default insertion group even for an empty/ungrouped stack.
 		const int32 ActiveGroupIndex = Toolbar.IsValid() ? Toolbar->GetActiveGroupFilterIndex() : INDEX_NONE;
-		if (ActiveGroupIndex != INDEX_NONE)
-		{
-			return !PassListOwner->CanAddPass(InPassType, ActiveGroupIndex, INDEX_NONE);
-		}
-
-		return false;
+		const int32 GroupIndex = ActiveGroupIndex != INDEX_NONE
+			? ActiveGroupIndex : PassListOwner->GetDefaultGroupForNewPass(InPassType);
+		return !PassListOwner->CanAddPass(InPassType, GroupIndex, INDEX_NONE);
 	}
 
 	for (const FPassTreeItemPtr& Item : SelectedItems)

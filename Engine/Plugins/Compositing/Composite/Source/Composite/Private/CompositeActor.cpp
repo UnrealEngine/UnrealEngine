@@ -9,6 +9,7 @@
 #include "CompositeRenderWork.h"
 
 #include "Components/CompositeShadowReflectionCatcherComponent.h"
+#include "Components/CompositeDepthMeshComponent.h"
 #include "Components/CompositeViewProjectionComponent.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -212,6 +213,22 @@ namespace UE
 				return (Branch.ProxyIndex != INDEX_NONE) ? Branch : LastLayer;
 			}
 
+			/** Restore sources when this Composite no longer submits any processing. */
+			void ResetDepthMeshes(const ACompositeActor& InActor)
+			{
+				if (const UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(InActor.GetWorld()))
+				{
+					for (const TWeakObjectPtr<UCompositeDepthMeshComponent>& WeakMesh : Subsystem->GetDepthMeshes())
+					{
+						if (UCompositeDepthMeshComponent* Mesh = WeakMesh.Get())
+						{
+							// Activation may already have changed; release only this actor's output.
+							Mesh->ResetDepthProcessing(&InActor);
+						}
+					}
+				}
+			}
+
 			/* Gather render work (per frame) given the current composite actor properties. */
 			UE::CompositeCore::FRenderWork GatherFrameRenderWork(
 				const ACompositeActor& InCompositeActor,
@@ -219,6 +236,7 @@ namespace UE
 			{
 				if (InCompositeActor.GetCompositeLayers().IsEmpty())
 				{
+					ResetDepthMeshes(InCompositeActor);
 					return {};
 				}
 
@@ -246,6 +264,7 @@ namespace UE
 
 				if (LayerProxies.IsEmpty())
 				{
+					ResetDepthMeshes(InCompositeActor);
 					// Early return when there is no actively rendering layer
 					return {};
 				}
@@ -273,6 +292,20 @@ namespace UE
 				else
 				{
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::Tonemap, LayerProxies);
+				}
+
+				// Depth is a scene-material input, not a composited layer. Collect it exactly once, outside
+				// registration of the additional SSR/tonemap location, using the active Composite's camera.
+				if (const UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(InCompositeActor.GetWorld()))
+				{
+					TGuardValue<bool> CollectGuard(Context.bCollectPreprocessingPasses, true);
+					for (const TWeakObjectPtr<UCompositeDepthMeshComponent>& WeakMesh : Subsystem->GetDepthMeshes())
+					{
+						if (UCompositeDepthMeshComponent* Mesh = WeakMesh.Get(); Mesh && Mesh->ResolveCompositeActor() == &InCompositeActor)
+						{
+							Mesh->AddPreprocessingPasses(Context, *RenderWork.FrameAllocator);
+						}
+					}
 				}
 
 				RenderWork.PreprocessingPasses = MoveTemp(Context.PreprocessingPasses);
@@ -1142,6 +1175,7 @@ void ACompositeActor::PropagateStateChange(ECompositeStateChangeType ChangeType)
 	// Remove state case
 	if (ChangeType != ECompositeStateChangeType::Activate)
 	{
+		UE::Composite::Private::ResetDepthMeshes(*this);
 		if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 		{
 			// A late inactive reconciliation must not discard render work submitted by the active actor this frame.

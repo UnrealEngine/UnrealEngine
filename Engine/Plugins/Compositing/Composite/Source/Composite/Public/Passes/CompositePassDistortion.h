@@ -40,6 +40,11 @@ public:
 
 	virtual bool GetIsActive() const override;
 
+	virtual bool SupportsDepthProcessing() const override { return true; }
+
+	/** Whether the source camera has calibration in the TemporalSuperResolution mode required for a depth LUT. */
+	UE_API bool HasCalibrationForCamera(uint32 InCameraActorId) const;
+
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 public:
