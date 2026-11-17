@@ -67,6 +67,13 @@ TSharedRef<SWidget> SSizeMap::GenerateSizeTypeComboItem(TSharedPtr<FName> InItem
 
 void SSizeMap::HandleSizeTypeComboChanged(TSharedPtr<FName> Item, ESelectInfo::Type SelectInfo)
 {
+	// SetCurrentRegistrySource clears this combo when the new source has no memory sizes, and
+	// ClearSelection signals the delegate with a null item.
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
 	FSlateApplication::Get().DismissAllMenus();
 
 	if (USizeMapSettings* SizeMapSettings = GetMutableDefault<USizeMapSettings>())
@@ -113,6 +120,12 @@ TSharedRef<SWidget> SSizeMap::GenerateDependencyTypeComboItem(TSharedPtr<ESizeMa
 
 void SSizeMap::HandleDependencyTypeComboChanged(TSharedPtr<ESizeMapDependencyType> Item, ESelectInfo::Type SelectInfo)
 {
+	// Same null item as in HandleSizeTypeComboChanged if anything ever clears this combo.
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
 	if (USizeMapSettings* SizeMapSettings = GetMutableDefault<USizeMapSettings>())
 	{
 		SizeMapSettings->DependencyType = *Item.Get();
