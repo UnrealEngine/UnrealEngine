@@ -5,6 +5,7 @@
 #if WITH_EDITORONLY_DATA
 
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFBindableUtils.h"
 #include "ControlRigAssetReference.h"
 #include "StructUtils/PropertyBag.h"
 #include "ControlRigIOMapping.h"
@@ -17,7 +18,7 @@ namespace UE::UAF::ControlRig
 		// Binding info for some RigVM property, binding struct and type. Arrays bind through FBindableContainer.
 		struct FBindingTypeDesc
 		{
-			UScriptStruct* BindingType = nullptr;
+			const UScriptStruct* BindingType = nullptr;
 			FAnimNextParamType ValueType;
 
 			bool IsValid() const { return BindingType != nullptr; }
@@ -25,78 +26,7 @@ namespace UE::UAF::ControlRig
 
 		static FBindingTypeDesc FindBindingPropertyType(const FProperty* SourceProperty)
 		{
-			// RigVM external variables can't describe sets or maps, so neither can the rig mappings that consume bindings
-			if (SourceProperty->IsA<FSetProperty>() || SourceProperty->IsA<FMapProperty>())
-			{
-				return {};
-			}
-
-			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(SourceProperty))
-			{
-				// Same rule as scalar objects: the picker can't filter classes
-				const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(ArrayProperty->Inner);
-				if (InnerObjectProperty != nullptr && (InnerObjectProperty->IsA<FClassProperty>() || InnerObjectProperty->IsA<FSoftClassProperty>()
-					|| InnerObjectProperty->PropertyClass == UClass::StaticClass()))
-				{
-					return {};
-				}
-
-				const FAnimNextParamType ArrayType = FAnimNextParamType::FromProperty(SourceProperty);
-				if (!ArrayType.IsValid())
-				{
-					return {};
-				}
-
-				return FBindingTypeDesc{ FBindableContainer::StaticStruct(), ArrayType };
-			}
-
-			UScriptStruct* BindingType = nullptr;
-
-			TMap<FString, UScriptStruct*> BindingTypeMap;
-			BindingTypeMap.Add(TEXT("bool"), FBindableBool::StaticStruct());
-			BindingTypeMap.Add(TEXT("float"), FBindableFloat::StaticStruct());
-			BindingTypeMap.Add(TEXT("double"), FBindableDouble::StaticStruct());
-			BindingTypeMap.Add(TEXT("int32"), FBindableInt32::StaticStruct());
-			BindingTypeMap.Add(TEXT("int64"), FBindableInt64::StaticStruct());
-			BindingTypeMap.Add(TEXT("byte"), FBindableByte::StaticStruct());
-			BindingTypeMap.Add(TEXT("FName"), FBindableName::StaticStruct());
-			BindingTypeMap.Add(TEXT("FVector"), FBindableVector::StaticStruct());
-			BindingTypeMap.Add(TEXT("FQuat"), FBindableQuat::StaticStruct());
-			BindingTypeMap.Add(TEXT("FTransform"), FBindableTransform::StaticStruct());
-
-			const FString CPPType = SourceProperty->GetCPPType();
-			if (UScriptStruct* const* DedicatedBindingType = BindingTypeMap.Find(CPPType))
-			{
-				BindingType = *DedicatedBindingType;
-			}
-			else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(SourceProperty))
-			{
-				// FBindableEnum does not support greater than 32 bits
-				if (EnumProperty->GetUnderlyingProperty()->GetElementSize() <= sizeof(int32))
-				{
-					BindingType = FBindableEnum::StaticStruct();
-				}
-			}
-			else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(SourceProperty))
-			{
-				if (ByteProperty->Enum != nullptr)
-				{
-					BindingType = FBindableEnum::StaticStruct();
-				}
-			}
-			else if (CastField<FStructProperty>(SourceProperty) != nullptr)
-			{
-				BindingType = FBindableStruct::StaticStruct();
-			}
-			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(SourceProperty))
-			{
-				// FBindableObject picker doesn't support Class filtering yet, so exclude classes.
-				if (!ObjectProperty->IsA<FClassProperty>() && ObjectProperty->PropertyClass != UClass::StaticClass())
-				{
-					BindingType = FBindableObject::StaticStruct();
-				}
-			}
-
+			const UScriptStruct* BindingType = BindableValue::FindBindableStructForProperty(SourceProperty);
 			if (BindingType == nullptr)
 			{
 				// Binding type not supported
@@ -225,7 +155,7 @@ namespace UE::UAF::ControlRig
 			if (BindingTypeDesc.IsValid())
 			{
 				// This binding type is supported
-				UScriptStruct* BindingType = BindingTypeDesc.BindingType;
+				const UScriptStruct* BindingType = BindingTypeDesc.BindingType;
 				const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
 
 				bool bIsNew = true;
@@ -244,26 +174,12 @@ namespace UE::UAF::ControlRig
 
 						// Refresh the underlying enum/struct/object type before judging the constant below.
 						// If the internal type changed, don't mark as exposed as we will use the enum default value.
-						bool bValueTypeChanged = false;
-						UObject* NewValueTypeObject = const_cast<UObject*>(BindingTypeDesc.ValueType.GetValueTypeObject());
-						if (BindingType == FBindableEnum::StaticStruct())
-						{
-							bValueTypeChanged = static_cast<FBindableEnum*>(Binding)->SetEnumClass(Cast<UEnum>(NewValueTypeObject));
-						}
-						else if (BindingType == FBindableStruct::StaticStruct())
-						{
-							bValueTypeChanged = static_cast<FBindableStruct*>(Binding)->SetStructClass(Cast<UScriptStruct>(NewValueTypeObject));
-						}
-						else if (BindingType == FBindableObject::StaticStruct())
-						{
-							bValueTypeChanged = static_cast<FBindableObject*>(Binding)->SetObjectClass(Cast<UClass>(NewValueTypeObject));
-						}
-						else if (BindingType == FBindableContainer::StaticStruct())
-						{
-							FBindableContainer* Container = static_cast<FBindableContainer*>(Binding);
-							bValueTypeChanged = Container->SetDeclaredType(BindingTypeDesc.ValueType);
+						const bool bValueTypeChanged = BindableValue::ConfigureBindableForType(*Binding, BindingType, BindingTypeDesc.ValueType);
 
-							// The old defaults can't judge a retyped constant, but external variable defaults are always empty
+						// The old defaults can't judge a retyped constant, but external variable defaults are always empty.
+						if (BindingType == FBindableContainer::StaticStruct())
+						{
+							const FBindableContainer* Container = static_cast<const FBindableContainer*>(Binding);
 							const FProperty* ValueProperty = Container->GetValueProperty();
 							if (bValueTypeChanged && !Binding->HasBinding() && ValueProperty && !ValueProperty->Identical(Container->GetConstantValueMemory(), nullptr))
 							{
@@ -406,35 +322,17 @@ namespace UE::UAF::ControlRig
 				const Private::FBindingTypeDesc BindingTypeDesc = Private::FindBindingPropertyType(ExternalVariableProperty);
 				if (BindingTypeDesc.IsValid())
 				{
-					UScriptStruct* BindingType = BindingTypeDesc.BindingType;
+					const UScriptStruct* BindingType = BindingTypeDesc.BindingType;
 					const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
 
 					if (BindingType == FBindableEnum::StaticStruct() || BindingType == FBindableStruct::StaticStruct() || BindingType == FBindableObject::StaticStruct()
 						|| BindingType == FBindableContainer::StaticStruct())
 					{
-						// Non primitive. ValueTypeObject refresh default value path.
+						// Enum, struct, object and array bindables carry a value type, which can change without the binding struct changing.
 						if (const FPropertyBagPropertyDesc* PropertyDesc = Target.InputBindings.FindPropertyDescByName(ExternalVariableName))
 						{
-							UObject* ValueTypeObject = const_cast<UObject*>(BindingTypeDesc.ValueType.GetValueTypeObject());
-
 							uint8* BindingValue = InputBindingsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
-							if (BindingType == FBindableEnum::StaticStruct())
-							{
-								reinterpret_cast<FBindableEnum*>(BindingValue)->SetEnumClass(Cast<UEnum>(ValueTypeObject));
-							}
-							else if (BindingType == FBindableStruct::StaticStruct())
-							{
-								reinterpret_cast<FBindableStruct*>(BindingValue)->SetStructClass(Cast<UScriptStruct>(ValueTypeObject));
-							}
-							else if (BindingType == FBindableContainer::StaticStruct())
-							{
-								// AddProperties default-constructs new containers untyped
-								reinterpret_cast<FBindableContainer*>(BindingValue)->SetDeclaredType(BindingTypeDesc.ValueType);
-							}
-							else
-							{
-								reinterpret_cast<FBindableObject*>(BindingValue)->SetObjectClass(Cast<UClass>(ValueTypeObject));
-							}
+							BindableValue::ConfigureBindableForType(*reinterpret_cast<FBindableValueBase*>(BindingValue), BindingType, BindingTypeDesc.ValueType);
 						}
 					}
 					else

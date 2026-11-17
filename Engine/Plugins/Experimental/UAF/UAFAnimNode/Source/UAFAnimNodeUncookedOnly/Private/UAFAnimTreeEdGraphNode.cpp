@@ -11,7 +11,9 @@
 #include "Logging/TokenizedMessage.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -371,7 +373,41 @@ void UUAFAnimTreeEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 
 	SanitizeChildNodeEntries();
 
+	// The edit may have changed the referenced asset.
+	RefreshParameterBindings();
+
 	MarkGraphModifiedForCompile();
+}
+
+bool UUAFAnimTreeEdGraphNode::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
+{
+	return RefreshParameterBindingsWith(&UE::UAF::RefreshParameterBindings, OutDroppedBindings);
+}
+
+bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsForCompile(TArray<FName>* OutDroppedBindings)
+{
+	return RefreshParameterBindingsWith(&UE::UAF::RefreshParameterBindingsForCompile, OutDroppedBindings);
+}
+
+bool UUAFAnimTreeEdGraphNode::RefreshParameterBindingsWith(bool (*InRefresh)(UE::UAF::FUAFAnimNodeDesc&, TArray<FName>*), TArray<FName>* OutDroppedBindings)
+{
+	using UE::UAF::FUAFAnimNodeDesc;
+
+	if (UE::UAF::Cast<UE::UAF::IAnimNodeDescHasParameterBindings>(NodeData.GetPtr<FUAFAnimNodeDesc>()) == nullptr)
+	{
+		return false;
+	}
+
+	// Refresh a copy, because Modify has to run before NodeData changes for undo to restore the dropped bindings.
+	TInstancedStruct<FUAFAnimNodeDesc> RefreshedNodeData = NodeData;
+	if (!InRefresh(RefreshedNodeData.GetMutable(), OutDroppedBindings))
+	{
+		return false;
+	}
+
+	Modify();
+	NodeData = MoveTemp(RefreshedNodeData);
+	return true;
 }
 
 void UUAFAnimTreeEdGraphNode::PostEditUndo()

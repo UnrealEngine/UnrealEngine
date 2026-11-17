@@ -7,6 +7,7 @@
 #include "AnimNextFunctionReference.h"
 #include "BindingPropertyUtils.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFBindableUtils.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "RigVMModel/RigVMNode.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
@@ -185,6 +186,12 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 		{
 			InCompileContext.GetAssetCompileContext().VariableError(InVariable, LOCTEXT("DisallowedVariableScopeFound", "has scope '{0}' which is not allowed on this asset type"), FText::FromString(UEnum::GetValueAsString(InScope)));
 			return;
+		}
+
+		// A Parameter whose type has no bindable gets no binding row on the nodes that instance the asset.
+		if (UE::UAF::IsParameter(InScope) && UE::UAF::BindableValue::FindBindableStructForType(InType) == nullptr)
+		{
+			InCompileContext.GetAssetCompileContext().VariableWarning(InVariable, LOCTEXT("UnbindableParameterFound", "is a Parameter of type '{0}', which no node can bind, so it behaves as Internal"), FText::FromString(InType.ToString()));
 		}
 
 		int32 Index = StructEntryInfos.Add(

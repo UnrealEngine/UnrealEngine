@@ -33,6 +33,7 @@ struct FVariableOverrides;
 	struct FUAFOutputVariableProviderHandle;
 	struct FUAFTrace;
 	struct FInstanceTaskContext;
+	struct FAssetParameterBindingsInstance;
 }
 
 
@@ -52,6 +53,7 @@ private:
 	friend FAnimNextGraphInstance;
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
+	friend UE::UAF::FAssetParameterBindingsInstance;
 	friend FUAFRigVMComponent;
 	template<typename T> friend struct UE::UAF::TControlRigTraitBase;
 	friend struct UE::UAF::Tests::FUAFBindingTestFixture;
@@ -129,6 +131,14 @@ private:
 
 	// Access the variable by index directly.
 	UAF_API void AccessVariablePropertyByIndex(int32 InIndex, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);
+
+	/**
+	 * Accesses several variables by their flat index across this instance's containers, with no name lookup or type checks.
+	 * Pins each container once per call, where AccessVariablePropertyByIndex pins once per variable.
+	 * @param	InIndices			Flat variable indices. InFunction is not called for an index out of range.
+	 * @param	InFunction			Function called with each index's position in InIndices, and the variable's property and memory.
+	 */
+	UAF_API void AccessVariablePropertiesByIndex(TConstArrayView<int32> InIndices, TFunctionRef<void(int32, const FProperty*, TArrayView<uint8>)> InFunction);
 
 	// Access a variable via a FAnimNextVariableReference
 	UAF_API EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction);

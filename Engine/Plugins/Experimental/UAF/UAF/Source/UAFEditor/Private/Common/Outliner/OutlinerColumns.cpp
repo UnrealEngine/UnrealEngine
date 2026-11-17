@@ -114,7 +114,8 @@ class SOutlinerAccessSpecifier : public SCompoundWidget, public FNotifyHook
 			return false;
 		}
 
-		return TreeItem->CanSetExportScope();
+		// The toggle only switches between Internal and Local, so it would turn a Parameter into an Internal variable.
+		return TreeItem->CanSetExportScope() && !UE::UAF::IsParameter(TreeItem->GetExportScope());
 	}
 
 	FText GetTooltipText() const
@@ -123,6 +124,11 @@ class SOutlinerAccessSpecifier : public SCompoundWidget, public FNotifyHook
 		if(!TreeItem.IsValid() || !TreeItem->IsValid())
 		{
 			return FText::GetEmpty();
+		}
+
+		if (UE::UAF::IsParameter(TreeItem->GetExportScope()))
+		{
+			return LOCTEXT("ParameterSpecifierEntryTooltip", "This entry is a parameter.\nThis means that it is public, and that the nodes that play this asset can bind it.\nChange its scope to hide it.");
 		}
 
 		const FText AccessSpecifier = UE::UAF::IsCrossAssetVisible(TreeItem->GetExportScope()) ? LOCTEXT("PublicSpecifier", "public") : LOCTEXT("PrivateSpecifier", "private");

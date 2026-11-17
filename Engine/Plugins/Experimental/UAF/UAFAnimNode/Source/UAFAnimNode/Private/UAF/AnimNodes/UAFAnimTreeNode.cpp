@@ -19,7 +19,7 @@ namespace UE::UAF
 
 FUAFAnimNodePtr FUAFAnimTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNode<FUAFAnimTreeNode>(Context, AnimTree);
+	return MakeAnimNode<FUAFAnimTreeNode>(Context, AnimTree, &Parameters);
 }
 
 void* FUAFAnimTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack)
@@ -28,9 +28,21 @@ void* FUAFAnimTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAni
 	{
 		return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 	}
-	
+
+	if (Id == IAnimNodeDescHasParameterBindings::InterfaceId)
+	{
+		return static_cast<IAnimNodeDescHasParameterBindings*>(this);
+	}
+
 	return nullptr;
 }
+
+#if WITH_EDITOR
+bool FUAFAnimTreeNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
+{
+	return Parameters.Refresh(AnimTree, OutDroppedBindings);
+}
+#endif
 
 UObject* FUAFAnimTreeNodeDesc::GetAsset() const
 {
@@ -83,20 +95,21 @@ void FUAFAnimTreeNodeDesc::Validate(IUAFAnimNodeDescValidationSink& Sink) const
 }
 #endif
 
-FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset)
-	: FUAFAnimTreeNode(Context, InAsset, false)
+FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, const FUAFAssetParameterBindings* InParameterBindings)
+	: FUAFAnimTreeNode(Context, InAsset, false, InParameterBindings)
 {
 }
 
 FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, FHostedModifierTreeKey)
-	: FUAFAnimTreeNode(Context, InAsset, true)
+	: FUAFAnimTreeNode(Context, InAsset, true, nullptr)
 {
 }
 
-FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree)
+FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree, const FUAFAssetParameterBindings* InParameterBindings)
 	: FUAFAnimNode(Context)
 	, Asset(InAsset)
 	, AssetInstance(InAsset, Context.GetVariablesOwner())
+	, ParameterBindings(InParameterBindings)
 	, bIsHostedModifierTree(bInIsHostedModifierTree)
 {
 	InitializeAs<FUAFAnimTreeNode>(Context);
@@ -113,6 +126,12 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 
 void FUAFAnimTreeNode::BuildChild(FUAFAnimGraphUpdateContext& Context)
 {
+	// Parameters resolve against the enclosing variables owner, and are in place before the subtree is built.
+	if (ParameterBindings != nullptr)
+	{
+		ParameterBindingsInstance.Initialize(*ParameterBindings, AssetInstance, Context.GetVariablesOwner());
+	}
+
 	// A tree with a Modifier Input node needs a Modifier Tree node to give it a pose.
 	// When no Modifier Tree node plays this node, this node does not build such a tree.
 	// Its Modifier Input node then cannot read the input of a host further out.
@@ -164,7 +183,12 @@ void FUAFAnimTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		// A recompile can change the input kind, and this node can then be unable to play the recompiled tree.
 		BuildChild(Context);
 	}
+	else
 #endif // WITH_EDITOR
+	{
+		// Bound parameters track their sources every update, and constants were applied once on creation.
+		ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
+	}
 	
 	// Trace the asset on the node so asset-based nodes consistently surface their "Asset" row in the rewind
 	// debugger, and list it in the asset info track.

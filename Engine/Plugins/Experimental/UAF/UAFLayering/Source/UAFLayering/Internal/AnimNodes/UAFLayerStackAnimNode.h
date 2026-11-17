@@ -7,7 +7,9 @@
 #include "AnimNodes/UAFLayerStackScope.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
 
 #include "UAFLayerStackAnimNode.generated.h"
 
@@ -54,6 +56,7 @@ namespace UE::UAF::Layering
 	struct FUAFLayerStackNodeDesc : public FUAFAnimNodeDesc
 #if CPP
 		, public IUAFAnimNodeDescHasAsset
+		, public IAnimNodeDescHasParameterBindings
 #endif
 	{
 		GENERATED_BODY()
@@ -63,6 +66,10 @@ namespace UE::UAF::Layering
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 
+		/** Values for the layer stack's Parameter-scope variables, applied to each instance of the layer stack. */
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		FUAFAssetParameterBindings Parameters;
+
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
 		// FUAFAnimNodeDesc impl
@@ -71,6 +78,16 @@ namespace UE::UAF::Layering
 		// IUAFAnimNodeDescHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
 		UE_API virtual FName GetAssetPropertyName() const override;
+
+		// IAnimNodeDescHasParameterBindings impl
+		[[nodiscard]] virtual const FUAFAssetParameterBindings& GetParameterBindings() const override
+		{
+			return Parameters;
+		}
+
+#if WITH_EDITOR
+		UE_API virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) override;
+#endif
 	};
 	
 	struct FUAFLayerSlot
@@ -126,6 +143,9 @@ namespace UE::UAF::Layering
 		// Holds the layer stack asset's own variables, so its bindings resolve against it
 		// rather than against the enclosing module or graph
 		FUAFAssetInstance AssetInstance;
+
+		// Applies the desc's parameter bindings to AssetInstance.
+		FAssetParameterBindingsInstance ParameterBindingsInstance;
 
 		// Pushed while our layers update, see FUAFLayerStackScope
 		FUAFLayerStackScope LayerStackScope;
