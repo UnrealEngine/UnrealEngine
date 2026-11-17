@@ -4414,6 +4414,41 @@ void FMVVMTest_OmittedContext::Define()
 		TestEqual(TEXT("RenderOpacity found"), (*ReturnValue)->GetIntegerField(TEXT("availableFieldCount")), 1);
 		TestEqual(TEXT("No error message"), (*ReturnValue)->GetStringField(TEXT("errorMessage")), FString());
 	});
+
+	It("CreateViewModel derives from UMVVMViewModelBase when parentClass is omitted", [this]()
+	{
+		const FString ViewModelName = FTestAssetSandbox::UniqueName(TEXT("VM_OmittedParent"));
+		ExecuteMVVMTool(TEXT("CreateViewModel"), FString::Printf(
+			TEXT(R"json({"viewModelName": "%s", "packagePath": "%s"})json"), *ViewModelName, *Sandbox->Folder()));
+
+		const FString ObjectPath = FString::Printf(TEXT("%s/%s.%s"), *Sandbox->Folder(), *ViewModelName, *ViewModelName);
+		const UBlueprint* CreatedViewModel = FindObject<UBlueprint>(nullptr, *ObjectPath);
+		if (CreatedViewModel == nullptr)
+		{
+			AddError(FString::Printf(TEXT("No ViewModel created at '%s'"), *ObjectPath));
+			return;
+		}
+		TestTrue(TEXT("Parent class is UMVVMViewModelBase"), CreatedViewModel->ParentClass == UMVVMViewModelBase::StaticClass());
+	});
+
+	It("ListClassBindableFields lists the same fields as a null accessorClass when it is omitted", [this]()
+	{
+		const FMVVMBindableFieldListResult Expected = UMVVMToolset::ListClassBindableFields(UMVVMTestBindableFieldsViewModel::StaticClass(), nullptr);
+
+		const FString Value = ExecuteMVVMTool(TEXT("ListClassBindableFields"), FString::Printf(
+			TEXT(R"json({"targetClass": {"refPath": "%s"}})json"), *UMVVMTestBindableFieldsViewModel::StaticClass()->GetPathName()));
+
+		TSharedPtr<FJsonObject> ResultObject;
+		const TSharedPtr<FJsonObject>* ReturnValue = nullptr;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Value), ResultObject) || !ResultObject.IsValid()
+			|| !ResultObject->TryGetObjectField(TEXT("returnValue"), ReturnValue) || ReturnValue == nullptr || !ReturnValue->IsValid())
+		{
+			AddError(FString::Printf(TEXT("Result is not a JSON object with a returnValue: %s"), *Value));
+			return;
+		}
+		TestTrue(TEXT("Fields found"), Expected.AvailableFieldCount > 0);
+		TestEqual(TEXT("Same field count as a direct call with a null accessor"), (*ReturnValue)->GetIntegerField(TEXT("availableFieldCount")), Expected.AvailableFieldCount);
+	});
 }
 
 // ============================================================================

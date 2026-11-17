@@ -425,11 +425,11 @@ public:
 
 	@param ViewModelName - Desired ViewModel asset name.
 	@param PackagePath - Target path in which the asset should reside
-	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase
+	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase. Omit or pass null to use UMVVMViewModelBase.
 	@return newly created view model object.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
-	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass);
+	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass = nullptr);
 
 	/*
 	Add a property to an existing ViewModel.
@@ -606,11 +606,11 @@ public:
 		protected fields only when AccessorClass is TargetClass or a subclass of it. For properties, private/protected means a
 		BlueprintPrivate/BlueprintProtected variable. C++ private/protected properties (bIsPrivate/bIsProtected) are listed for
 		any AccessorClass, because their Blueprint visibility is what bindings use. For functions, it means C++ private/protected,
-		unless the function has AllowPrivateAccess.
+		unless the function has AllowPrivateAccess. Omit or pass null to list only fields that aren't private or protected.
 	@return the bindable fields found, led by their total count.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
-	static FMVVMBindableFieldListResult ListClassBindableFields(UClass* TargetClass, UClass* AccessorClass);
+	static FMVVMBindableFieldListResult ListClassBindableFields(UClass* TargetClass, UClass* AccessorClass = nullptr);
 
 	/*
 	Resolves PropertyPath against Context and describes that single field. Unlike
