@@ -2,7 +2,9 @@
 
 #include "VerseFields/VerseFieldsFactory.h"
 
+#include "DataStorage/CommonTypes.h"
 #include "DataStorage/MapKey.h"
+#include "DataStorage/Queries/Conditions.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "VerseFields/VerseFieldsAPI.h"
@@ -15,44 +17,23 @@ void UVerseEntityFieldsFactory::RegisterTables(UE::Editor::DataStorage::ICorePro
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::EntityEditor::VerseFields;
 
+	const FFieldRelationTypes Relations = RegisterFieldRelationTypes(DataStorage);
+	VerseFieldOfRelationHandle = Relations.VerseFieldOf;
+	VerseFieldValueOfRelationHandle = Relations.VerseFieldValueOf;
+
 	FieldTable = DataStorage.RegisterTable(
 		{
 			FTedsDynamicFieldTag::StaticStruct(),
 			FObjectValueNameColumn::StaticStruct() // For reinstancing workflow before verse::entity holds data
 		},
-		FieldTableName);
-}
+		{ Queries::TRelation(VerseFieldOfRelationHandle), Queries::TRelation(VerseFieldValueOfRelationHandle) },
+		FieldTableName,
+		FTableRegistrationOptions{});
 
-void UVerseEntityFieldsFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage;
-	using namespace UE::EntityEditor::VerseFields;
-
-	{
-		FRelationRegistrationParams Params;
-		Params.Name = VerseFieldOfRelationName;
-		Params.Traits.Subject.bExclusive = false;
-		Params.Traits.Subject.DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp;
-		Params.Traits.Object.bExclusive = false;
-		Params.Traits.Object.DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::Cascade;
-		Params.Traits.HierarchyMode = EHierarchyMode::Disabled;
-		Params.bEnableSubjectChangedColumn = true;
-		VerseFieldOfRelationHandle = DataStorage.RegisterRelationType(Params);
-	}
-
-	// VerseFieldValueOf: one value row per field row. The adopt path manually severs any
-	// pre-existing link before creating a new one to uphold this invariant.
-	{
-		FRelationRegistrationParams Params;
-		Params.Name = VerseFieldValueOfRelationName;
-		Params.Traits.Subject.bExclusive = false;
-		Params.Traits.Subject.DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp;
-		Params.Traits.Object.bExclusive = false;
-		Params.Traits.Object.DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp;
-		Params.Traits.HierarchyMode = EHierarchyMode::Disabled;
-		Params.bEnableSubjectChangedColumn = true;
-		VerseFieldValueOfRelationHandle = DataStorage.RegisterRelationType(Params);
-	}
+	EntityFieldTable = DataStorage.RegisterTable(
+		{ FTedsEntityFieldTag::StaticStruct() }, EntityFieldTableName, FTableRegistrationOptions{ .SourceTable = FieldTable });
+	ComponentFieldTable = DataStorage.RegisterTable(
+		{ FTedsComponentFieldTag::StaticStruct() }, ComponentFieldTableName, FTableRegistrationOptions{ .SourceTable = FieldTable });
 }
 
 void UVerseEntityFieldsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)

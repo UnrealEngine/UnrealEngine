@@ -52,6 +52,22 @@ namespace UE::EntityEditor::VerseFields
 	 */
 	UE_API bool IsEnabled();
 
+	/** The relation types that link a Field row to its owner and to its value. */
+	struct FFieldRelationTypes
+	{
+		/** Subject = Field row, Object = the entity row that owns it. */
+		UE::Editor::DataStorage::RelationTypeHandle VerseFieldOf = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+		/** Subject = value row, Object = Field row. */
+		UE::Editor::DataStorage::RelationTypeHandle VerseFieldValueOf = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+	};
+
+	/**
+	 * Registers the VerseFieldOf and VerseFieldValueOf relation types, or finds them when they already are. Factories
+	 * register their tables in no fixed order, so any factory that registers a table with these types as relations
+	 * in its composition calls this first. Registers regardless of IsEnabled.
+	 */
+	UE_INTERNAL UE_API FFieldRelationTypes RegisterFieldRelationTypes(UE::Editor::DataStorage::ICoreProvider& Storage);
+
 	/**
 	 * Find or create a Field row representing a verse entity sub-entity.
 	 * Callable from non-processor contexts.
