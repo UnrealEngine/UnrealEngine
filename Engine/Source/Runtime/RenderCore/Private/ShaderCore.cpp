@@ -71,10 +71,6 @@
 #include <dlfcn.h>
 #endif
 
-#if PLATFORM_CPU_X86_FAMILY
-#include <immintrin.h> // _tzcnt_u32
-#endif
-
 #include <atomic>
 
 namespace FShaderStatTagNames

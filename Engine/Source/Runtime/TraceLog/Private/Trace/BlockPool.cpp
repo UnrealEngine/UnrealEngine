@@ -9,14 +9,6 @@
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Writer.inl"
 
-#if PLATFORM_CPU_X86_FAMILY
-#	include <emmintrin.h> // _mm_pause
-#endif
-
-#if !defined(TRACE_PRIVATE_THREAD_YIELD)
-#	define TRACE_PRIVATE_THREAD_YIELD 0
-#endif
-
 namespace UE {
 namespace Trace {
 namespace Private {
@@ -27,25 +19,6 @@ void		Writer_MemoryFree(void*, uint32);
 void		LogStall(uint64, uint64);
 
 extern FStatistics GTraceStatistics;
-
-////////////////////////////////////////////////////////////////////////////////
-void PlatformYield()
-{
-#if TRACE_PRIVATE_THREAD_YIELD
-	extern void ThreadYield();
-	ThreadYield();
-#elif PLATFORM_USE_SSE2_FOR_THREAD_YIELD
-	_mm_pause();
-#elif PLATFORM_CPU_ARM_FAMILY
-#	if defined(_MSC_VER) && !defined(__clang__) // MSVC
-	__yield();
-#	else
-	__builtin_arm_yield();
-#	endif
-#else
-	#error Unsupported architecture!
-#endif
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FPoolPage

@@ -16,6 +16,26 @@
 
 class FEvent;
 
+////////////////////////////////////////////////////////////////////////////////
+#if PLATFORM_CPU_X86_FAMILY
+#include <immintrin.h>
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+#if PLATFORM_APPLE
+#include <mach/mach_time.h>
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+#if !defined(__clang__)
+#	include <intrin.h>
+#	if defined(_M_ARM)
+#		include <armintr.h>
+#	elif PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
+#		include <arm64intr.h>
+#	endif
+#endif
+
 // Assume ThreadRipper is the max number of cores we can have
 #if PLATFORM_DESKTOP
 #define MAX_NUM_PROCESSORS 128
@@ -987,11 +1007,82 @@ struct FGenericPlatformProcess
 	 * Tells the processor to pause for implementation-specific amount of time. Is used for spin-loops to improve the speed at 
 	 * which the code detects the release of the lock and power-consumption.
 	 */
-	static CORE_API void Yield();
+	static inline void Yield()
+	{
+#if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
+		_mm_pause();
+#elif PLATFORM_CPU_ARM_FAMILY
+#	if defined(_MSC_VER)
+		__isb(0);
+#	else
+		__asm__ __volatile__("isb");
+#	endif
+#else
+		// the platform with other architectures must override this to not have this function be called
+		unimplemented();
+#endif
+	}
 
 	/**
-	* Tells the processor to pause for at least the amount of cycles given. Is used for spin-loops to improve the speed at
+	* Tells the processor to pause for at least the amount of cycles given. Is used for spin-loops to improve the speed at 
 	* which the code detects the release of the lock and power-consumption.
 	*/
-	static CORE_API void YieldCycles(uint64 Cycles);
+	static inline void YieldCycles(uint64 Cycles)
+	{
+#if PLATFORM_CPU_X86_FAMILY
+		auto ReadCycleCounter = []()
+		{
+#if defined(_MSC_VER)
+			return __rdtsc();
+#elif PLATFORM_APPLE
+			return mach_absolute_time();
+#elif __has_builtin(__builtin_readcyclecounter)
+			return __builtin_readcyclecounter();
+#else
+			// the platform with other architectures must override this to not have this function be called
+			unimplemented();
+#endif
+		};
+
+		uint64 start = ReadCycleCounter();
+		//some 32bit implementations return 0 for __builtin_readcyclecounter just to be on the safe side we protect against this.
+		Cycles = start != 0 ? Cycles : 0;
+
+#if PLATFORM_WINDOWS
+		if (FPlatformMisc::HasTimedPauseCPUFeature())
+		{
+			uint64 PauseCycles = ReadCycleCounter() + Cycles;
+#if defined(_MSC_VER)
+			_tpause(0, PauseCycles);
+#elif __has_builtin(__builtin_ia32_tpause)
+			__builtin_ia32_tpause(0, (uint32)(PauseCycles >> 32), (uint32)PauseCycles);
+#else
+#			error Unsupported architecture!
+#endif
+		}
+		else
+#endif
+		{
+			do
+			{
+				Yield();
+			} while ((ReadCycleCounter() - start) < Cycles);
+		}
+
+#else
+		// We can't read cycle counter from user mode on these platform
+		for (uint64 i = 0; i < Cycles; i++)
+		{
+#if PLATFORM_CPU_ARM_FAMILY
+#	if defined(_MSC_VER)
+			__yield();
+#	else
+			__builtin_arm_yield();
+#	endif
+#else
+#			error "Not implemented on this platform"
+#endif
+		}
+#endif
+	}
 };
