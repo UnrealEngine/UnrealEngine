@@ -26,8 +26,11 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonSetCollection::OpenAssets(c
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::Editor::FSetCollectionEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UAbstractSkeletonSetCollection* SetCollection : OpenArgs.LoadObjects<UAbstractSkeletonSetCollection>())
+		{
+			MakeShared<UE::UAF::Editor::FSetCollectionEditorToolkit>()->InitEditor(SetCollection);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

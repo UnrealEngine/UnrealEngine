@@ -31,8 +31,11 @@ EAssetCommandResult UAssetDefinition_UAFBlendProfile::OpenAssets(const FAssetOpe
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::FBlendProfileEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UUAFBlendProfile* BlendProfile : OpenArgs.LoadObjects<UUAFBlendProfile>())
+		{
+			MakeShared<UE::UAF::FBlendProfileEditorToolkit>()->InitEditor(BlendProfile);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

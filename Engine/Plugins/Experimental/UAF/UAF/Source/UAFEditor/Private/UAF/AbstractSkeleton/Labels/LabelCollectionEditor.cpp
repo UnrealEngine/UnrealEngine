@@ -12,9 +12,9 @@ namespace UE::UAF::Editor
 {
 	static FName LabelsTabId("AbstractSkeletonLabelCollection_LabelsTab");
 
-	void FLabelCollectionEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+	void FLabelCollectionEditorToolkit::InitEditor(TNonNullPtr<UAbstractSkeletonLabelCollection> InLabelCollection)
 	{
-		LabelCollection = CastChecked<UAbstractSkeletonLabelCollection>(InObjects[0]);
+		LabelCollection = InLabelCollection.Get();
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("AbstractSkeletonLabelCollectionEditorToolkit")
 			->AddArea
@@ -29,7 +29,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonLabelCollectionEditorToolkit", Layout, true, true, InObjects);
+		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonLabelCollectionEditorToolkit", Layout, true, true, InLabelCollection.Get());
 	}
 
 	void FLabelCollectionEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)

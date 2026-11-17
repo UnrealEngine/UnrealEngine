@@ -151,6 +151,10 @@
 		{
 			"Name": "HierarchyTable",
 			"Enabled": true
+		},
+		{
+			"Name": "HierarchyTableAnimation",
+			"Enabled": true
 		}
 	]
 }

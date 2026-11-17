@@ -30,18 +30,17 @@ EAssetCommandResult UAssetDefinition_UAFBlendMask::OpenAssets(const FAssetOpenAr
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		
-		for (UObject* Asset : Assets)
+		// Each toolkit can edit only one asset.
+		// This definition serves both mask classes, so a direct caller can give a list with both types.
+		for (UUAFBlendMask* Asset : OpenArgs.LoadObjects<UUAFBlendMask>())
 		{
-			if (Asset->IsA<UUAFSkeletonBlendMask>())
+			if (UUAFSkeletonBlendMask* SkeletonBlendMask = Cast<UUAFSkeletonBlendMask>(Asset))
 			{
-				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Skeleton>()->InitEditor(Assets);
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Skeleton>()->InitEditor(SkeletonBlendMask);
 			}
 			else
 			{
-				check(Asset->IsA<UUAFAbstractBlendMask>());
-				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Abstract>()->InitEditor(Assets);
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Abstract>()->InitEditor(CastChecked<UUAFAbstractBlendMask>(Asset));
 			}
 		}
 	}

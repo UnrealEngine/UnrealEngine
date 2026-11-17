@@ -18,9 +18,9 @@ FText FBlendMaskEditorToolkit_Skeleton::GetBaseToolkitName() const
 	return LOCTEXT("ToolkitName", "Blend Mask Editor");
 }
 
-void FBlendMaskEditorToolkit_Skeleton::InitEditor(const TArray<UObject*>& InObjects)
+void FBlendMaskEditorToolkit_Skeleton::InitEditor(TNonNullPtr<UUAFSkeletonBlendMask> InBlendMask)
 {
-	BlendMask = CastChecked<UUAFSkeletonBlendMask>(InObjects[0]);
+	BlendMask = InBlendMask.Get();
 	
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("BlendMaskEditorToolkit")
 		->AddArea
@@ -40,7 +40,7 @@ void FBlendMaskEditorToolkit_Skeleton::InitEditor(const TArray<UObject*>& InObje
 			)
 		);
 
-	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendMaskEditor", Layout, true, true, InObjects);
+	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendMaskEditor", Layout, true, true, InBlendMask.Get());
 
 	ExtendToolbar();
 }

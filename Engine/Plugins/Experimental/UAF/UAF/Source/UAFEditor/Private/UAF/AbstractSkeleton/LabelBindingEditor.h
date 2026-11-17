@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
 class IPersonaToolkit;
@@ -16,7 +17,7 @@ namespace UE::UAF::Editor
 	class FLabelBindingEditor : public FWorkflowCentricApplication
 	{
 	public:
-		void InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost);
+		void InitEditor(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, const TSharedPtr<IToolkitHost> InToolkitHost);
 
 		// Begin FWorkflowCentricApplication
 		virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

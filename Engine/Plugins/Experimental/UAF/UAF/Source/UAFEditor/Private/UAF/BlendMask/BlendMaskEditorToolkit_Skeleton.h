@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
@@ -14,7 +15,7 @@ namespace UE::UAF
 class FBlendMaskEditorToolkit_Skeleton : public FAssetEditorToolkit
 {
 public:
-	void InitEditor(const TArray<UObject*>& InObjects);
+	void InitEditor(TNonNullPtr<UUAFSkeletonBlendMask> InBlendMask);
 
 	// Begin FAssetEditorToolkit
 	void OnClose() override;
