@@ -692,26 +692,30 @@ namespace Gauntlet
 
 					// Now accept the alert
 					// Retry find+click operation to handle stale elements
+					// Falls back to "Cancel" for alerts with no "Allow" button (e.g. the Apple Sign-On alert)
 					bool bClicked = false;
-					for (int Attempt = 0; Attempt < 3 && !bClicked; Attempt++)
+					foreach (string ButtonName in new[] { "Allow", "Cancel" })
 					{
-						try
+						for (int Attempt = 0; Attempt < 3 && !bClicked; Attempt++)
 						{
-							string AllowButton = Driver.FindElement("//XCUIElementTypeButton[@name='Allow']");
-							Log.Info("Found Allow Button, clicking (attempt {0})", Attempt + 1);
-							Driver.Click(AllowButton);
-							bClicked = true;
-							Log.Info("Successfully clicked Allow button");
-						}
-						catch (AppiumException Ex) when (Ex.Error == AppiumException.NoSuchElement)
-						{
-							Log.Info("Allow button not found on attempt {0}", Attempt + 1);
-							break; // Button doesn't exist, don't retry
-						}
-						catch (AppiumException Ex) when (Ex.Error == AppiumException.StaleElementReference)
-						{
-							Log.Verbose("Button became stale on attempt {0}, retrying...", Attempt + 1);
-							Thread.Sleep(100); // Brief delay before retry
+							try
+							{
+								string Button = Driver.FindElement($"//XCUIElementTypeButton[@name='{ButtonName}']");
+								Log.Info("Found {0} Button, clicking (attempt {1})", ButtonName, Attempt + 1);
+								Driver.Click(Button);
+								bClicked = true;
+								Log.Info("Successfully clicked {0} button", ButtonName);
+							}
+							catch (AppiumException Ex) when (Ex.Error == AppiumException.NoSuchElement)
+							{
+								Log.Info("{0} button not found on attempt {1}", ButtonName, Attempt + 1);
+								break; // Button doesn't exist, don't retry
+							}
+							catch (AppiumException Ex) when (Ex.Error == AppiumException.StaleElementReference)
+							{
+								Log.Verbose("Button became stale on attempt {0}, retrying...", Attempt + 1);
+								Thread.Sleep(100); // Brief delay before retry
+							}
 						}
 					}
 
