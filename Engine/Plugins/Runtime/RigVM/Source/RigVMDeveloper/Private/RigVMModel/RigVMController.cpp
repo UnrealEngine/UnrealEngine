@@ -21302,6 +21302,35 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 			RemovePin(Pin, false);
 		}
 	}
+
+	// A kept struct pin can lose all of its sub-pins, such as when its property gains HideSubPins.
+	// Its value was stored on those sub-pins, so store the value it had before the repopulate on the pin itself.
+	for (int32 PreviousIndex = 0; PreviousIndex < NodeData.PreviousPinInfos.Num(); PreviousIndex++)
+	{
+		const FRigVMPinInfo& PreviousPinInfo = NodeData.PreviousPinInfos[PreviousIndex];
+		if (PreviousPinInfo.SubPins.IsEmpty() || PreviousPinInfo.bIsArray || PreviousPinInfo.bIsTrait)
+		{
+			continue;
+		}
+
+		const FString& PinPath = NodeData.PreviousPinInfos.GetPinPath(PreviousIndex);
+		const FRigVMPinInfo* NewPinInfo = NodeData.NewPinInfos.GetPinFromPinPath(PinPath);
+		if (NewPinInfo == nullptr || !NewPinInfo->SubPins.IsEmpty() || NewPinInfo->TypeIndex != PreviousPinInfo.TypeIndex)
+		{
+			continue;
+		}
+
+		URigVMPin* Pin = InNode->FindPin(PinPath);
+		if (Pin && Pin->IsStruct() && Pin->GetSubPins().IsEmpty())
+		{
+#if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
+			UE_LOGF(LogRigVMDeveloper, Display, "Moving the value of the removed sub-pins of '%ls' onto the pin.", *PinPath);
+#endif
+			Pin->DefaultValue = PreviousPinInfo.DefaultValue;
+			Pin->IncrementVersion();
+		}
+	}
+
 	// Add parent-first — depth-first pin construction guarantees parent index < child index.
 	TArray<int32> SortedNewPinsToAdd = NodeData.NewPinsToAdd;
 	SortedNewPinsToAdd.Sort();
