@@ -280,6 +280,8 @@ void ANavigationData::RequestRegistration()
 	if (IsRegistered() == false
 		&& HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
+		UE_LOGF(LogNavigation, Verbose, "%s %ls", __FUNCTION__, *GetFullNameSafe(this));
+		
 		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 		if (NavSys)
 		{

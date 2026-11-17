@@ -9686,7 +9686,7 @@ void UWorld::SetNavigationSystem(UNavigationSystemBase* InNavigationSystem)
 		NavigationSystem->CleanUp(FNavigationSystem::ECleanupMode::CleanupWithWorld);
 	}
 
-	UE_LOGF(LogNavigation, Verbose, "   %s to %ls", __FUNCTION__, *GetNameSafe(NavigationSystem));
+	UE_LOGF(LogNavigation, Verbose, "   %s to %ls on world %ls.", __FUNCTION__, *GetNameSafe(NavigationSystem), *GetNameSafe(this));
 	NavigationSystem = InNavigationSystem;
 }
 
