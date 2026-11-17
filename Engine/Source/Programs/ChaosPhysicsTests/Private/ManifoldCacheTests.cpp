@@ -1059,6 +1059,62 @@ namespace Chaos::Tests
 		}
 	}
 
+	// A sphere/box candidate is matched by its sphere-side anchor by default and by its box-side anchor with
+	// SphereBoxMatchInBoxSpace. The moved candidate's sphere anchor is 5.1 from the cached one (beyond the threshold of 5)
+	// while its box anchor is 1 away, as when a spinning sphere keeps touching the same spot on the box.
+	TEST_CASE("ManifoldCache - Sphere/box match space", "[Chaos][Collision][ManifoldCache][unit]")
+	{
+		IConsoleVariable* MatchInBoxSpaceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Collision.ManifoldCache.SphereBoxMatchInBoxSpace"));
+		REQUIRE(MatchInBoxSpaceCVar != nullptr);
+		CHECK_FALSE(MatchInBoxSpaceCVar->GetBool());
+
+		FManifoldCacheTestScene Scene(50.0, FVec3(100, 100, 100));
+		Scene.GetSphereShape()->SetManifoldCacheRetentionOverride(5.0f);
+		Scene.GetBoxShape()->SetManifoldCacheRetentionOverride(6.0f);
+
+		// Both candidates read a separation of Phi along the normal and a lateral offset below the threshold
+		// at the identity transforms, so maintenance retains every point and the point count reflects the merge alone
+		const FVec3 Normal(0, 0, 1);
+		const FReal Phi = -1.0;
+		const FVec3 CachedSphereAnchor(0, 0, -50);
+		const FVec3 CachedBoxAnchor = CachedSphereAnchor - Phi * Normal;
+		const FVec3 MovedSphereAnchor = CachedSphereAnchor + FVec3(5.1, 0, 0);
+		const FVec3 MovedBoxAnchor = CachedBoxAnchor + FVec3(1.0, 0, 0);
+		const FContactPoint CachedCandidates[] = { MakeCandidate(CachedSphereAnchor, CachedBoxAnchor, Normal, Phi) };
+		const FContactPoint MovedCandidates[] = { MakeCandidate(MovedSphereAnchor, MovedBoxAnchor, Normal, Phi) };
+
+		SECTION("By default the moved candidate is added as a second point")
+		{
+			FScopedCVar<bool> MatchInBoxSpaceScope(TEXT("p.Chaos.Collision.ManifoldCache.SphereBoxMatchInBoxSpace"), false);
+			Scene.MakeConstraint(20.0);
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(CachedCandidates));
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(MovedCandidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 2);
+			CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[1].Equals(FVec3f(CachedBoxAnchor), Tolerance));
+			CHECK(Scene.Constraint.GetManifoldPoints()[1].ContactPoint.ShapeContactPoints[1].Equals(FVec3f(MovedBoxAnchor), Tolerance));
+		}
+
+		SECTION("With SphereBoxMatchInBoxSpace the moved candidate replaces the cached point")
+		{
+			FScopedCVar<bool> MatchInBoxSpaceScope(TEXT("p.Chaos.Collision.ManifoldCache.SphereBoxMatchInBoxSpace"), true);
+			Scene.MakeConstraint(20.0);
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(CachedCandidates));
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(MovedCandidates));
+			REQUIRE(Scene.Constraint.NumManifoldPoints() == 1);
+			CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[0].Equals(FVec3f(MovedSphereAnchor), Tolerance));
+			CHECK(Scene.Constraint.GetManifoldPoints()[0].ContactPoint.ShapeContactPoints[1].Equals(FVec3f(MovedBoxAnchor), Tolerance));
+		}
+
+		SECTION("SphereBoxMatchInBoxSpace does not change the match space of other pair types")
+		{
+			FScopedCVar<bool> MatchInBoxSpaceScope(TEXT("p.Chaos.Collision.ManifoldCache.SphereBoxMatchInBoxSpace"), true);
+			Scene.MakeConstraint(20.0, true, RetentionScale, EContactShapesType::SphereConvex);
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(CachedCandidates));
+			Scene.StepWithCandidates(FRigidTransform3::Identity, FRigidTransform3::Identity, MakeArrayView(MovedCandidates));
+			CHECK(Scene.Constraint.NumManifoldPoints() == 2);
+		}
+	}
+
 	// Candidates with separation greater than the retention threshold are not admitted to the cache
 	TEST_CASE("ManifoldCache - Admission rejects candidates beyond the threshold", "[Chaos][Collision][ManifoldCache][unit]")
 	{

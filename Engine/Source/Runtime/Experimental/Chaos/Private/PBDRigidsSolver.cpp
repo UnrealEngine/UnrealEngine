@@ -459,6 +459,12 @@ namespace Chaos
 		bool bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs = false;
 		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs(TEXT("p.Chaos.Collision.ManifoldCache.MaintainBeforeMergeForBoxPairs"), bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs, TEXT("Cached contact manifolds: for pairs where either shape is a box, drop the points outside the retention envelope before the step's contacts are merged. Other pairs merge first. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
 
+		// For sphere/box pairs, match an incoming point to a cached point in the box's local space. A spinning sphere carries its
+		// own contact anchor away from the cached one every step, so a match in the sphere's space can miss a point that still
+		// touches the same spot on the box (see FPBDCollisionConstraint::MergeManifoldCacheContact).
+		bool bChaosCollisionManifoldCacheSphereBoxMatchInBoxSpace = false;
+		FAutoConsoleVariableRef CVarChaosCollisionManifoldCacheSphereBoxMatchInBoxSpace(TEXT("p.Chaos.Collision.ManifoldCache.SphereBoxMatchInBoxSpace"), bChaosCollisionManifoldCacheSphereBoxMatchInBoxSpace, TEXT("Cached contact manifolds: for sphere/box pairs, an incoming point replaces the cached point whose box-side anchor is nearest and within the retention threshold, instead of the one whose sphere-side anchor is nearest. Requires p.Chaos.Collision.ManifoldCache.Enabled. Default false."), OnCollisionConfigCVarChanged);
+
 		// Joint cvars
 		float ChaosSolverJointMinSolverStiffness = 1.0f;
 		float ChaosSolverJointMaxSolverStiffness = 1.0f;

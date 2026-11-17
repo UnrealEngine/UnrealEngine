@@ -27,6 +27,7 @@ namespace Chaos
 		extern bool bChaosCollisionManifoldCacheBoxBox;
 		extern bool bChaosCollisionManifoldCacheFixedPairingEvictionAndSwapRemoveOnDrop;
 		extern bool bChaosCollisionManifoldCacheMaintainBeforeMergeForBoxPairs;
+		extern bool bChaosCollisionManifoldCacheSphereBoxMatchInBoxSpace;
 	}
 
 	extern bool bChaos_Collision_EnableManifoldGJKInject;
@@ -962,14 +963,15 @@ namespace Chaos
 		const FVec3f FrozenWorldNormal = FVec3f(ShapeWorldTransforms[1].TransformVectorNoScale(FVec3(ContactPoint.ShapeContactNormal)));
 
 		// Match & update: find the cached point nearest the candidate in the first shape's local
-		// space. If it is within the match radius, the candidate overwrites that point's geometry
-		// rather than adding a duplicate.
+		// space (the box's for a sphere/box pair with SphereBoxMatchInBoxSpace). If it is within the
+		// match radius, the candidate overwrites that point's geometry rather than adding a duplicate.
+		const int32 MatchShapeIndex = ((ShapesType == EContactShapesType::SphereBox) && CVars::bChaosCollisionManifoldCacheSphereBoxMatchInBoxSpace) ? 1 : 0;
 		const FRealSingle ThresholdSq = Threshold * Threshold;
 		int32 NearestPointIndex = INDEX_NONE;
 		FRealSingle NearestDistanceSq = TNumericLimits<FRealSingle>::Max();
 		for (int32 PointIndex = 0; PointIndex < ManifoldPoints.Num(); ++PointIndex)
 		{
-			const FRealSingle DistanceSq = (ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[0] - ContactPoint.ShapeContactPoints[0]).SizeSquared();
+			const FRealSingle DistanceSq = (ManifoldPoints[PointIndex].ContactPoint.ShapeContactPoints[MatchShapeIndex] - ContactPoint.ShapeContactPoints[MatchShapeIndex]).SizeSquared();
 			if (DistanceSq < NearestDistanceSq)
 			{
 				NearestDistanceSq = DistanceSq;
