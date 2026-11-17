@@ -758,6 +758,7 @@ namespace UnrealBuildTool
 				rules.BuildEnvironment = TargetBuildEnvironment.Unique;
 				rules.LinkType = TargetLinkType.Modular;
 				rules.bStripExports = true;
+				UEBuildPlatform.GetBuildPlatform(rules.Platform).ValidateMergedTarget(rules);
 			}
 
 			// Setup utrace for Shader Compiler Worker

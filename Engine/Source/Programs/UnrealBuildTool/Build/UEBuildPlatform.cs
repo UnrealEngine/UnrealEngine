@@ -1139,10 +1139,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual void ValidateTarget(TargetRules target)
 		{
-			if (target.bMergeModules)
-			{
-				ValidateMergedTarget(target);
-			}
 		}
 
 		/// <summary>
