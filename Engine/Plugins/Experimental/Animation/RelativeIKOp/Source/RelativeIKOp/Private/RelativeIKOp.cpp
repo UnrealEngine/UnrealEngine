@@ -462,9 +462,11 @@ void FIKRetargetRelativeIKOp::Run(
 		if (TargetPelvisBoneIndex != INDEX_NONE && !FMath::IsNearlyZero(PendingBodyFloorPushoutMag))
 		{
 			const FVector ApplyDelta = PendingBodyFloorDelta * OpBlendAlpha;
+			TargetPoseOverlay.OverlayTransform(TargetPelvisBoneIndex).AddToTranslation(PendingBodyFloorDelta);
 			OutTargetGlobalPose[TargetPelvisBoneIndex].AddToTranslation(ApplyDelta);
 			for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
 			{
+				TargetPoseOverlay.OverlayTransform(It.GetIndex()).AddToTranslation(PendingBodyFloorDelta);
 				OutTargetGlobalPose[It.GetIndex()].AddToTranslation(ApplyDelta);
 			}
 		}
@@ -1843,12 +1845,30 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	TargetBodyDeltas.SetNumZeroed(NodeTargetContainer.NumTargets());
 
 	// Running total of every body-floor correction applied this call, across all glued targets and
-	// IntersectPushOutIter iterations. Mirrored into PendingBodyFloorDelta (member) below so
-	// RunAfterParent can replicate the same total onto non-goal pelvis-subtree bones, which never
-	// see this function's OutPoseOverlay writes (those only reach goal bones, via UpdateIKGoalTargets).
+	// IntersectPushOutIter iterations. Never written into OutPoseOverlay -- RunAfterParent (via
+	// PendingBodyFloorDelta, set after the loop) is the sole place this shift lands in the output
+	// pose, applied once to the whole pelvis subtree. That avoids double-counting it for goal bones
+	// that are also in the subtree: their IK goal is solved floor-shift-free, then the already-solved
+	// chain gets rigidly translated afterward, same as every other subtree bone.
 	FVector AdjustBodyFloorDelta = FVector::ZeroVector;
+
+	// Body poses read for push-out math (this glued target, or an IntersectBodies collision partner)
+	// must reflect floor correction already accumulated earlier this call, or a later target in the
+	// same pass would collide-check against a stale, pre-shift position. Applied transiently here only
+	// -- see AdjustBodyFloorDelta above for why this never touches OutPoseOverlay itself.
+	auto GetFloorAdjustedPose = [this, &OutPoseOverlay, &AdjustBodyFloorDelta](int32 SkelIdx) -> FTransform
+	{
+		FTransform Pose = OutPoseOverlay[SkelIdx];
+		if (SkelIdx == TargetPelvisBoneIndex || (TargetPelvisSubtree.IsValidIndex(SkelIdx) && TargetPelvisSubtree[SkelIdx]))
+		{
+			Pose.AddToTranslation(AdjustBodyFloorDelta);
+		}
+		return Pose;
+	};
+
 	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
 	{
+		bool bIterBodyFloorFirstAdjust = true;
 		for (int32 OrderIdx=0; OrderIdx < GluedBodiesOrder.Num(); ++OrderIdx)
 		{
 			const int32 GlueBodyIdx = GluedBodiesOrder[OrderIdx];
@@ -1861,7 +1881,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				
 				int32 TargetNodeIdx = NodeTargetContainer.GetNodeIndex(GlueTargetIdx);
 				int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
-				const FTransform& TargetBonePose = OutPoseOverlay[TargetSkelIdx];
+				const FTransform TargetBonePose = GetFloorAdjustedPose(TargetSkelIdx);
 				
 				bool bAttachBone = GraphData.Nodes[TargetNodeIdx].bAttachBone;
 				TConstArrayView<FRelativeBodyVolumeShape> TargetShapes = GetTargetRuntimeVolumes(TargetNodeIdx);
@@ -1907,7 +1927,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 									continue;
 								}
 							
-								const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
+								const FTransform BodyTfm = GetFloorAdjustedPose(BodyPoseIdx);
 								for (const FRelativeBodyVolumeShape& BodyVol : TargetIntersectVolumes.GetNodeVolumes(BodyIdx))
 								{
 									const FTransform ApplyTfm = FTransform(AttachTransform.GetRotation(), AttachTransform.GetTranslation() + UpdateDelta);
@@ -2000,8 +2020,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 								// 	continue;
 								// }
 								
-								const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
-								
+								const FTransform BodyTfm = GetFloorAdjustedPose(BodyPoseIdx);
+
 								// HACK: Accumulate delta first since this now has to run for each volume component
 								FVector Delta = FVector::ZeroVector;
 								const FVector StartPos = CollisionProxyTfm.GetTranslation() + UpdateDelta;
@@ -2053,7 +2073,8 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 
 					// Body-Floor PushOut: don't fold into this node's own UpdateDelta. Floor penetration
 					// is a whole-body event (the ground didn't move under just this one glued target), so
-					// it's applied immediately below as a rigid pelvis+subtree translation instead.
+					// it's tracked separately in AdjustBodyFloorDelta and applied once, later, to the
+					// whole pelvis subtree (see RunAfterParent) -- not written here at all.
 					if (bApplyBodyFloorPushout)
 					{
 						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta, CollisionProxyTfm.GetScale3D());
@@ -2106,24 +2127,14 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							CandidateDelta = BodyFloorOffsetBlend*NodeFrameData[TargetNodeIdx].PushOutWeight * TargetFloorDist * FloorNormal;
 						}
 						CandidateDelta *= Settings.IntersectOffsetScale;
-						AdjustBodyFloorDelta += CandidateDelta;
-						
-						const double CandidateMag = CandidateDelta.Length();
-						// Apply immediately (not deferred) so the next glued target processed this pass
-						// reads an already-corrected OutPoseOverlay pelvis/subtree pose, same convergence
-						// pattern as GlueDelta/TargetDelta below. Accumulated into AdjustBodyFloorDelta so
-						// RunAfterParent can replicate the identical running total onto OutTargetGlobalPose's
-						// non-goal subtree bones, which never see this function's OutPoseOverlay writes.
-						if (!FMath::IsNearlyZero(CandidateMag))
+						// Accumulate only -- GetFloorAdjustedPose folds this total into later push-out
+						// reads transiently; it's never written into OutPoseOverlay here. RunAfterParent
+						// applies the final total (PendingBodyFloorDelta, set after the loop) once, to
+						// the whole pelvis subtree.
+						if (bIterBodyFloorFirstAdjust || FloorNormal.Dot(CandidateDelta)>0)
 						{
-							FTransform& PelvisPose = OutPoseOverlay.OverlayTransform(TargetPelvisBoneIndex);
-							PelvisPose.SetLocation(PelvisPose.GetLocation() + CandidateDelta);
-							for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
-							{
-								FTransform& ChildPose = OutPoseOverlay.OverlayTransform(It.GetIndex());
-								ChildPose.SetLocation(ChildPose.GetLocation() + CandidateDelta);
-							}
-							//UpdateDelta -= CandidateDelta;
+							AdjustBodyFloorDelta += CandidateDelta;
+							bIterBodyFloorFirstAdjust = false;
 						}
 					}
 				}
@@ -2151,8 +2162,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				int32 NodeIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
 				int32 TargetSkelIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
 				
-				FTransform& OutPose = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
-				OutPose.SetLocation(OutPose.GetLocation() + UpdateDelta);
+				OutPoseOverlay.OverlayTransform(TargetSkelIdx).AddToTranslation(UpdateDelta);
 			}
 		}
 	}
