@@ -38,6 +38,11 @@ namespace EpicGames.UHT.Types
 		[JsonIgnore]
 		public StringView Data { get; internal set; } = new();
 
+		/// <summary>
+		/// Which resolve phases have already been completed
+		/// </summary>
+		public UhtResolvePhase CompletedResolvePhase { get; set; } = UhtResolvePhase.None;
+
 		#region IUhtMessageSite Implementation
 		/// <inheritdoc/>
 		public void AddMessage(UhtMessage message) => Session.AddMessage(message);

@@ -67,9 +67,9 @@ namespace EpicGames.UHT.Utils
 		public readonly UhtPropertySettings RootSettings => PropertySettings.RootSettings;
 
 		/// <summary>
-		/// Return the containing UhtObject
+		/// Return the containing UhtType
 		/// </summary>
-		public readonly UhtObject RootOuter => (UhtObject)RootSettings.Outer;
+		public readonly UhtType RootOuter => RootSettings.Outer;
 
 		/// <summary>
 		/// Currently running UHT session

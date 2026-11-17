@@ -187,8 +187,7 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 			return false;
 		}
 
-		UhtFunction signature = functionProperty.SignatureDelegate;
-		ReadOnlySpan<UhtProperty> parameterProperties = signature.ParameterProperties.Span;
+		ReadOnlySpan<UhtProperty> parameterProperties = functionProperty.ParameterProperties.Span;
 		if (parameterProperties.Length != Parameters.Count)
 		{
 			return false;
@@ -201,11 +200,11 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 			}
 		}
 
-		UhtProperty? returnProperty = signature.ReturnProperty;
+		UhtProperty? returnProperty = functionProperty.ReturnProperty;
 		return ReturnProperty == null ? returnProperty == null : returnProperty != null && ReturnProperty.IsExpectedProperty(returnProperty);
 	}
 
-	// Creating the property requires creating the anonymous signature function, so CreateProperty is not supported.
+	// Creating the property requires creating the signature function, so CreateProperty is not supported.
 
 	private StringBuilder AppendReturnType(StringBuilder builder)
 	{

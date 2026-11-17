@@ -1362,6 +1362,10 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
+		///<inheritdoc/>
+		[JsonIgnore]
+		public override bool ChildPropertiesShareTokens => true;
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -1415,8 +1419,13 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
 		private void OnCacheReadEnd(UhtInputCacheReader reader)
 		{
-			if (Outer is UhtProperty outerProperty)
+			bool sharesOuterTokens = reader.ReadBoolean();
+			if (sharesOuterTokens)
 			{
+				if (Outer is not UhtProperty outerProperty)
+				{
+					throw new UhtIceException("Cached property expected to share the type tokens of an outer property");
+				}
 				TypeTokens = new(outerProperty.TypeTokens.AllTokens, outerProperty.TypeTokens.Segments, reader);
 			}
 			else
@@ -1430,7 +1439,11 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "This method is referenced by generated code")]
 		private void OnCacheWriteEnd(UhtInputCacheWriter writer)
 		{
-			if (Outer is not UhtProperty)
+			// Inner properties of containers reference segments within the outer property's type tokens.  However, other
+			// properties with a property outer (such as the parameters of a TVerseFunction) have their own type tokens.
+			bool sharesOuterTokens = Outer != null && Outer.ChildPropertiesShareTokens;
+			writer.WriteBoolean(sharesOuterTokens);
+			if (!sharesOuterTokens)
 			{
 				writer.WriteVariableLengthTokenArray(TypeTokens.AllTokens.Span);
 				writer.WriteVariableLengthArray(TypeTokens.Segments.Span, (writer, x) => x.Write(writer));

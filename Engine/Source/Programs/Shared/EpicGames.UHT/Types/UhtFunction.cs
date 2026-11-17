@@ -405,44 +405,31 @@ namespace EpicGames.UHT.Types
 		/// True if the function has a return value.
 		/// </summary>
 		[JsonIgnore]
-		public bool HasReturnProperty => Properties.Count > 0 && Properties[^1].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+		public bool HasReturnProperty => Properties.HasReturnProperty;
 
 		/// <summary>
 		/// The return value property or null if the function doesn't have a return value
 		/// </summary>
 		[JsonIgnore]
-		public UhtProperty? ReturnProperty => HasReturnProperty ? Properties[^1] : null;
+		public UhtProperty? ReturnProperty => Properties.ReturnProperty;
 
 		/// <summary>
 		/// True if the function has parameters.
 		/// </summary>
 		[JsonIgnore]
-		public bool HasParameters => Properties.Count > 0 && !Properties[0].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+		public bool HasParameters => Properties.HasParameters;
 
 		/// <summary>
 		/// Return read only memory of all the function parameters
 		/// </summary>
 		[JsonIgnore]
-		public ReadOnlyMemory<UhtProperty> ParameterProperties => new([.. Properties], 0, HasReturnProperty ? Properties.Count - 1 : Properties.Count);
+		public ReadOnlyMemory<UhtProperty> ParameterProperties => Properties.ParameterProperties;
 
 		/// <summary>
 		/// True if the function has any outputs including a return value
 		/// </summary>
 		[JsonIgnore]
-		public bool HasAnyOutputs
-		{
-			get
-			{
-				foreach (UhtProperty property in Properties)
-				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm | EPropertyFlags.OutParm))
-					{
-						return true;
-					}
-				}
-				return false;
-			}
-		}
+		public bool HasAnyOutputs => Properties.HasAnyOutputs;
 
 		/// <summary>
 		/// The Verse function that has been overridden.  Requires the "override" verse specifier to be present.
@@ -1429,10 +1416,19 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <returns>Property parse options</returns>
 		/// <exception cref="UhtIceException"></exception>
-		protected internal UhtPropertyParseOptions GetPropertyParseOptions()
+		protected internal UhtPropertyParseOptions GetPropertyParseOptions() => GetPropertyParseOptions(FunctionType, FunctionFlags);
+
+		/// <summary>
+		/// Return any property parse options based on the function's flags and type.
+		/// </summary>
+		/// <param name="functionType">Type of function</param>
+		/// <param name="functionFlags">Function flags</param>
+		/// <returns>Property parse options</returns>
+		/// <exception cref="UhtIceException"></exception>
+		public static UhtPropertyParseOptions GetPropertyParseOptions(UhtFunctionType functionType, EFunctionFlags functionFlags)
 		{
 			// We never add the return value 
-			switch (FunctionType)
+			switch (functionType)
 			{
 				case UhtFunctionType.Delegate:
 				case UhtFunctionType.SparseDelegate:
@@ -1440,7 +1436,7 @@ namespace EpicGames.UHT.Types
 
 				case UhtFunctionType.Function:
 					UhtPropertyParseOptions options = UhtPropertyParseOptions.None;
-					if (FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native))
+					if (functionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native))
 					{
 						options |= UhtPropertyParseOptions.NoAutoConst;
 					}
@@ -1540,6 +1536,55 @@ namespace EpicGames.UHT.Types
 				}
 			}
 			return null;
+		}
+	}
+
+	static class UhtFunctionExtensionMethods
+	{
+		extension(IReadOnlyList<UhtProperty> properties)
+		{
+			/// <summary>
+			/// True if the function has a return value.
+			/// </summary>
+			[JsonIgnore]
+			public bool HasReturnProperty => properties.Count > 0 && properties[^1].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+
+			/// <summary>
+			/// The return value property or null if the function doesn't have a return value
+			/// </summary>
+			[JsonIgnore]
+			public UhtProperty? ReturnProperty => properties.HasReturnProperty ? properties[^1] : null;
+
+			/// <summary>
+			/// True if the function has parameters.
+			/// </summary>
+			[JsonIgnore]
+			public bool HasParameters => properties.Count > 0 && !properties[0].PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm);
+
+			/// <summary>
+			/// Return read only memory of all the function parameters
+			/// </summary>
+			[JsonIgnore]
+			public ReadOnlyMemory<UhtProperty> ParameterProperties => new([.. properties], 0, properties.HasReturnProperty ? properties.Count - 1 : properties.Count);
+
+			/// <summary>
+			/// True if the function has any outputs including a return value
+			/// </summary>
+			[JsonIgnore]
+			public bool HasAnyOutputs
+			{
+				get
+				{
+					foreach (UhtProperty property in properties)
+					{
+						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm | EPropertyFlags.OutParm))
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+			}
 		}
 	}
 }

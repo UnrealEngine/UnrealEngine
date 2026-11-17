@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
@@ -270,7 +272,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						topScope.TokenReader.Require(',');
 
-						ParseParameterList(new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.CommaSeparatedName);
+						ParseParameterList(function, new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.CommaSeparatedName);
 					}
 					else
 					{
@@ -546,7 +548,7 @@ namespace EpicGames.UHT.Parsers
 						AddFunction(function);
 
 						// Get parameter list.
-						ParseParameterList(new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.NameIncluded);
+						ParseParameterList(function, new(topScope), function.GetPropertyParseOptions() | UhtPropertyParseOptions.NameIncluded);
 
 						// If we are parsing a verse callable coroutine, then treat the first argument as the return value
 						if (firstArgIsReturnValue && function.Children.Count > 0)
@@ -639,30 +641,19 @@ namespace EpicGames.UHT.Parsers
 		/// <summary>
 		/// Parse a function signature used as the type 'retval(arglist)'
 		/// </summary>
-		/// <param name="function">Destination function for signature</param>
+		/// <param name="accessSpecifier">Access specifier for each argument</param>
+		/// <param name="properties">Destination collection of properties</param>
+		/// <param name="outer">Outer to assign the properties to</param>
+		/// <param name="options">Property parsing options</param>
 		/// <param name="tokenReader">Token reader</param>
-		/// <returns></returns>
-		public static UhtFunction ParseAnonymousFunctionSignature(UhtFunction function, IUhtTokenReader tokenReader)
+		public static void ParseFunctionSignature(UhtType outer, List<UhtProperty> properties, UhtAccessSpecifier accessSpecifier, UhtPropertyParseOptions options, IUhtTokenReader tokenReader)
 		{
-			UhtAccessSpecifier accessSpecifier = UhtAccessSpecifier.None;
-			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Public))
-			{
-				accessSpecifier = UhtAccessSpecifier.Public;
-			}
-			else if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Protected))
-			{
-				accessSpecifier = UhtAccessSpecifier.Protected;
-			}
-			else if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Private))
-			{
-				accessSpecifier = UhtAccessSpecifier.Private;
-			}
-			UhtPropertyParseArgs args = new(function, tokenReader, accessSpecifier);
+			UhtPropertyParseArgs args = new(outer, tokenReader, accessSpecifier);
 
 			// Parse the return type
 			UhtProperty? returnValueProperty = null;
 			UhtPropertyParser.ParseTopLevel(args, EPropertyFlags.None,
-				function.GetPropertyParseOptions(), UhtPropertyCategory.Return,
+				options, UhtPropertyCategory.Return,
 				(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
 				{
 					property.PropertyFlags |= EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm;
@@ -672,49 +663,13 @@ namespace EpicGames.UHT.Parsers
 			// Now parse the macro body
 			tokenReader.Require('(');
 
-			ParseParameterList(args, function.GetPropertyParseOptions());
+			ParseParameterList(args, options, false, properties);
 
 			// Add back in the return value
 			if (returnValueProperty != null && returnValueProperty is not UhtVoidProperty)
 			{
-				function.AddChild(returnValueProperty);
+				properties.Add(returnValueProperty);
 			}
-
-			// Generate the argument list string
-			BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
-			StringBuilder builder = borrowStringBuilder.StringBuilder;
-
-			UhtProperty? returnType = function.ReturnProperty;
-			if (returnType != null)
-			{
-				builder.AppendPropertyText(returnType, UhtPropertyTextType.EventFunctionArgOrRetVal);
-			}
-			else
-			{
-				builder.Append("void");
-			}
-			builder.Append('(');
-			bool first = true;
-			foreach (UhtType property in function.ParameterProperties.Span)
-			{
-				UhtProperty? arg = property as UhtProperty;
-				if (arg != null)
-				{
-					if (!first)
-					{
-						builder.Append(", ");
-					}
-					first = false;
-					builder.AppendFullDecl(arg, UhtPropertyTextType.EventFunctionArgOrRetVal, true);
-				}
-			}
-			builder.Append(')');
-
-			function.SourceName = $"__Anon{function.EngineClassName}__{Crc.StriHash(builder.ToString())}";
-
-			// The macro line must be set here
-			function.MacroLineNumber = tokenReader.InputLine;
-			return function;
 		}
 
 		private static void FinalizeFunctionSpecifiers(UhtFunction function)
@@ -731,14 +686,42 @@ namespace EpicGames.UHT.Parsers
 			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_", StringComparison.Ordinal));
 		}
 
-		private static void ParseParameterList(UhtPropertyParseArgs args, UhtPropertyParseOptions options)
+		/// <summary>
+		/// Creates an ICollection that can be used to access the children elements of a type.
+		/// The difference is that this method exposes Add via the type's AddChild method.
+		/// </summary>
+		/// <param name="container">The container being wrapped</param>
+		struct TypeAdapter(UhtType container) : ICollection<UhtProperty>
 		{
-			UhtFunction function = (UhtFunction)args.Outer;
-			bool isNetFunc = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
+			public readonly int Count => container.Children.Count;
+			public readonly bool IsReadOnly => false;
+			public readonly void Add(UhtProperty item) => container.AddChild(item);
+			public readonly void Clear() => throw new NotImplementedException();
+			public readonly bool Contains(UhtProperty item) => throw new NotImplementedException();
+			public readonly void CopyTo(UhtProperty[] array, int arrayIndex) => throw new NotImplementedException();
+			public readonly IEnumerator<UhtProperty> GetEnumerator()
+			{
+				foreach (UhtType type in container.Children)
+				{
+					if (type is UhtProperty property)
+					{
+						yield return property;
+					}
+				}
+			}
+			public readonly bool Remove(UhtProperty item) => throw new NotImplementedException();
+			readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+		}
+
+		private static void ParseParameterList(UhtFunction function, UhtPropertyParseArgs args, UhtPropertyParseOptions options)
+			=> ParseParameterList(args, options, function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net), new TypeAdapter(function));
+
+		private static void ParseParameterList<CollectionType>(UhtPropertyParseArgs args, UhtPropertyParseOptions options, bool isNetFunc, CollectionType collection) where CollectionType : ICollection<UhtProperty>
+		{
 			UhtPropertyCategory propertyCategory = isNetFunc ? UhtPropertyCategory.ReplicatedParameter : UhtPropertyCategory.RegularParameter;
 			EPropertyFlags disallowFlags = ~(EPropertyFlags.ParmFlags | EPropertyFlags.AutoWeak | EPropertyFlags.RepSkip | EPropertyFlags.UObjectWrapper | EPropertyFlags.NativeAccessSpecifiers);
 
-			UhtAdvancedDisplayParameterHandler advancedDisplay = new(function.MetaData);
+			UhtAdvancedDisplayParameterHandler advancedDisplay = new(args.Outer.MetaData);
 
 			args.TokenReader.RequireList(')', ',', false, () =>
 			{
@@ -747,20 +730,22 @@ namespace EpicGames.UHT.Parsers
 					{
 						if (String.IsNullOrEmpty(property.SourceName))
 						{
-							property.SourceName = $"__{property.Outer!.Children.Count}";
+							property.SourceName = $"__{collection.Count}";
 						}
 						property.PropertyFlags |= EPropertyFlags.Parm;
 						if (advancedDisplay.CanMarkMore() && advancedDisplay.ShouldMarkParameter(property.EngineName))
 						{
 							property.PropertyFlags |= EPropertyFlags.AdvancedDisplay;
 						}
-						property.Outer!.AddChild(property);
 
 						// Parse an optional default value
 						if (args.TokenReader.TryOptional('='))
 						{
 							property.DefaultValueTokens = args.TokenReader.TryOptionalDefaultValue([',', ')'], null);
 						}
+
+						// Let the caller know about the property
+						collection.Add(property);
 					});
 			});
 		}
