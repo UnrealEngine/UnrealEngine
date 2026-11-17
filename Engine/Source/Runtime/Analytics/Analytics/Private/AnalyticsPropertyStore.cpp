@@ -113,6 +113,7 @@ void FAnalyticsPropertyStore::Reset()
 	NameOffsetMap.Reset();
 	StorageBuf.Empty(StorageBuf.Num());
 	StorageReader.Seek(0);
+	StorageReader.ClearError();
 	StorageWriter.Seek(0);
 }
 
@@ -192,7 +193,7 @@ bool FAnalyticsPropertyStore::Load(const FString& Pathname)
 	// Rebuild the key/offset map, reading the stream sequentially.
 	FString Key;
 	uint32 Offset;
-	while (StorageReader.Tell() < StorageReader.TotalSize())
+	while (!StorageReader.IsError() && StorageReader.Tell() < StorageReader.TotalSize())
 	{
 		// Get the current offset.
 		Offset = static_cast<uint32>(StorageReader.Tell());
@@ -276,6 +277,11 @@ bool FAnalyticsPropertyStore::Load(const FString& Pathname)
 			default:
 				break;
 		}
+	}
+
+	if (StorageReader.IsError())
+	{
+		return false;
 	}
 
 	// Keep the file handle/open since the file content is valid.
