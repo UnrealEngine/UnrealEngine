@@ -307,6 +307,7 @@ namespace UnrealGameSync
 		public WorkspaceControl(IWorkspaceControlOwner owner, DirectoryReference appDataFolder, string? apiUrl, OpenProjectInfo openProjectInfo, IServiceProvider serviceProvider, UserSettings settings)
 		{
 			InitializeComponent();
+			BuildListToolTip.Popup += BuildListToolTip_Popup;
 			CreateLoreMenu();
 
 			FilterContextMenu_Type_UEFN.Enabled = openProjectInfo.ProjectInfo.IsUEFNProject;
@@ -6465,8 +6466,7 @@ namespace UnrealGameSync
 						{
 							if (badge?._toolTip != null && badge._backgroundColor.A != 0)
 							{
-								BuildListToolTip.Show(badge._toolTip, BuildList, new Point(buildListLocation.X + badge._offset, hitTest.Item.Bounds.Bottom + 2));
-								ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
+								ShowBuildListToolTip(badge._toolTip, new Point(buildListLocation.X + badge._offset, hitTest.Item.Bounds.Bottom + 2));
 							}
 							else
 							{
@@ -6841,11 +6841,99 @@ namespace UnrealGameSync
 			}
 		}
 
+		private const TextFormatFlags BuildListToolTipTextFlags = TextFormatFlags.LeftAndRightPadding | TextFormatFlags.VerticalCenter;
+
+		private string? _buildListToolTipText;
+		private Font? _buildListToolTipFont;
+		private int _buildListToolTipFontDpi;
+
+		private void ShowBuildListToolTip(string text, Point location)
+		{
+			_buildListToolTipText = text;
+			BuildListToolTip.Show(text, BuildList, location);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
+		}
+
+		private void BuildListToolTip_Popup(object? sender, PopupEventArgs e)
+		{
+			// The native tooltip sizes itself for unpadded text, so the padding added when drawing pushes the end of the widest line
+			// past the right edge. Widen it to fit the text as it is actually drawn (plus the 1px border on each side).
+			if (_buildListToolTipText != null)
+			{
+				Size textSize = TextRenderer.MeasureText(_buildListToolTipText, GetBuildListToolTipFont(), Size.Empty, BuildListToolTipTextFlags);
+				e.ToolTipSize = new Size(Math.Max(e.ToolTipSize.Width, textSize.Width + 2), e.ToolTipSize.Height);
+			}
+		}
+
+		private Font GetBuildListToolTipFont()
+		{
+			// Until the tooltip has been drawn at the current DPI, use the font the native tooltip uses (the status font) at this monitor's
+			// DPI. SystemFonts.StatusFont is in points, which TextRenderer converts at the system DPI rather than the monitor's, so it
+			// can't be measured directly when the window is on a monitor with a different scale factor.
+			if (_buildListToolTipFont == null || _buildListToolTipFontDpi != BuildList.DeviceDpi)
+			{
+				using Font statusFont = SystemFonts.StatusFont ?? (Font)Control.DefaultFont.Clone();
+				_buildListToolTipFont?.Dispose();
+				_buildListToolTipFont = new Font(statusFont.FontFamily, statusFont.SizeInPoints * BuildList.DeviceDpi / 72.0f, statusFont.Style, GraphicsUnit.Pixel);
+				_buildListToolTipFontDpi = BuildList.DeviceDpi;
+			}
+			return _buildListToolTipFont;
+		}
+
 		private void BuildListToolTip_Draw(object sender, DrawToolTipEventArgs e)
 		{
+			// Remember the font actually used, so later popups at this DPI are measured with it
+			if (e.Font != null && !e.Font.Equals(_buildListToolTipFont))
+			{
+				_buildListToolTipFont?.Dispose();
+				_buildListToolTipFont = (Font)e.Font.Clone();
+				_buildListToolTipFontDpi = BuildList.DeviceDpi;
+			}
+
 			e.DrawBackground();
 			e.DrawBorder();
-			e.DrawText(TextFormatFlags.LeftAndRightPadding | TextFormatFlags.VerticalCenter);
+			e.DrawText(BuildListToolTipTextFlags);
+		}
+
+		private const int MaxToolTipLines = 30;
+		private const int MaxToolTipLineLength = 120;
+
+		/// <summary>
+		/// Word-wraps long lines and clips tooltip text to a sensible number of lines. Very long text (eg. huge changelist descriptions)
+		/// otherwise produces a tooltip wider or taller than the screen, which covers the cursor and causes the tooltip to flicker as it
+		/// is hidden and reshown.
+		/// </summary>
+		private static string ClipToolTipText(string text)
+		{
+			List<string> lines = new List<string>();
+			foreach (string line in text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd().Split('\n'))
+			{
+				WrapToolTipLine(line, lines);
+			}
+
+			StringBuilder result = new StringBuilder();
+			result.AppendJoin('\n', lines.Take(MaxToolTipLines));
+			if (lines.Count > MaxToolTipLines)
+			{
+				result.Append($"\n\n(... {lines.Count - MaxToolTipLines} more lines)");
+			}
+			return result.ToString();
+		}
+
+		private static void WrapToolTipLine(string line, List<string> lines)
+		{
+			while (line.Length > MaxToolTipLineLength)
+			{
+				// Break at the last space that fits; split a word only if it is longer than a whole line, without splitting a surrogate pair
+				int length = line.LastIndexOf(' ', MaxToolTipLineLength);
+				if (length <= 0)
+				{
+					length = Char.IsHighSurrogate(line[MaxToolTipLineLength - 1]) ? MaxToolTipLineLength - 1 : MaxToolTipLineLength;
+				}
+				lines.Add(line.Substring(0, length).TrimEnd());
+				line = line.Substring(length).TrimStart(' ');
+			}
+			lines.Add(line);
 		}
 
 		private void OpenSolutionAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
@@ -7409,9 +7497,9 @@ namespace UnrealGameSync
 							ChangeLayoutInfo layoutInfo = GetChangeLayoutInfo(change);
 							if (layoutInfo._descriptionBadges.Count == 0 || clientPoint.X < GetBadgeListLocation(layoutInfo._descriptionBadges, descriptionBounds, HorizontalAlign.Right, VerticalAlignment.Middle).X - 2)
 							{
-								string toolTip = IsNotMirroredToLore(change.Number) ? $"Not in the Lore mirror yet (it has up to CL {_loreMirrorChange}).\n\n{change.Description}" : change.Description;
-								BuildListToolTip.Show(toolTip, BuildList, new Point(descriptionBounds.Left, descriptionBounds.Bottom + 2));
-								ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
+								string description = ClipToolTipText(change.Description);
+								string toolTip = IsNotMirroredToLore(change.Number) ? $"Not in the Lore mirror yet (it has up to CL {_loreMirrorChange}).\n\n{description}" : description;
+								ShowBuildListToolTip(toolTip, new Point(descriptionBounds.Left, descriptionBounds.Bottom + 2));
 								return;
 							}
 						}
@@ -7446,8 +7534,7 @@ namespace UnrealGameSync
 						if (summaryText.Length > 0 && StatusColumn.Index < args.Item.SubItems.Count)
 						{
 							Rectangle summaryBounds = args.Item.SubItems[StatusColumn.Index].Bounds;
-							BuildListToolTip.Show(summaryText.ToString(), BuildList, new Point(summaryBounds.Left, summaryBounds.Bottom));
-							ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
+							ShowBuildListToolTip(ClipToolTipText(summaryText.ToString()), new Point(summaryBounds.Left, summaryBounds.Bottom));
 							return;
 						}
 					}
@@ -9707,8 +9794,8 @@ namespace UnrealGameSync
 		{
 			themeManager.DefaultApplyThemeToControl(this);
 
-			BuildListToolTip.BackColor = themeManager.Theme.InputBackgroundColor;
-			BuildListToolTip.ForeColor = themeManager.Theme.TextColor;
+			// Done up front (as well as after each Show) so the native tooltip window is set up before it is first shown
+			themeManager.ApplyThemeRecursively(BuildListToolTip);
 
 			UpdateSyncActionCheckboxes();
 		}

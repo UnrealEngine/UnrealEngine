@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -317,8 +319,38 @@ namespace UnrealGameSync
 
 		public void ApplyThemeRecursively(ToolTip item)
 		{
+			if (item.OwnerDraw)
+			{
+				DisableNativeToolTipTheme(item);
+			}
+
+			// Must come after DisableNativeToolTipTheme; the setters forward the colors to the native window if it exists
 			item.BackColor = Theme.BackgroundColor;
 			item.ForeColor = Theme.TextColor;
+		}
+
+		static readonly PropertyInfo? s_toolTipHandleProperty = typeof(ToolTip).GetProperty("Handle", BindingFlags.Instance | BindingFlags.NonPublic);
+		static readonly ConditionalWeakTable<ToolTip, StrongBox<IntPtr>> s_unthemedToolTipHandles = new ConditionalWeakTable<ToolTip, StrongBox<IntPtr>>();
+
+		/// <summary>
+		/// The native tooltip window sometimes paints its own background before the owner draw handler runs. With visual styles
+		/// enabled that background comes from the system theme (near-white) and ignores BackColor, so owner-drawn dark tooltips
+		/// briefly flash white when shown. Removing the visual style makes the native background use BackColor instead.
+		/// </summary>
+		static void DisableNativeToolTipTheme(ToolTip item)
+		{
+			// WinForms doesn't expose the tooltip's window handle publicly; skip the fix if that ever changes
+			if (s_toolTipHandleProperty?.GetValue(item) is not IntPtr handle || handle == IntPtr.Zero)
+			{
+				return;
+			}
+
+			// Only do this once per native window; SetWindowTheme triggers a WM_THEMECHANGED repaint
+			StrongBox<IntPtr> lastHandle = s_unthemedToolTipHandles.GetOrCreateValue(item);
+			if (lastHandle.Value != handle && SetWindowTheme(handle, "", "") >= 0)
+			{
+				lastHandle.Value = handle;
+			}
 		}
 
 		public void DefaultApplyThemeToControl(Control control)
