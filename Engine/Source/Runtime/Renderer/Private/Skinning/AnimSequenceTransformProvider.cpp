@@ -1624,6 +1624,10 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 
 	for (FSequence* Completed : CompletedSequences)
 	{
+		// Every frame is resident, so sample at full rate. The ladder only marks a level resident once the next one starts,
+		// so it never marks level 0 itself.
+		Completed->CurrentSampleRateLevel = 0;
+		Completed->TargetSampleRateLevel = 0;
 		SequencesToUpload.Remove(Completed);
 	}
 
