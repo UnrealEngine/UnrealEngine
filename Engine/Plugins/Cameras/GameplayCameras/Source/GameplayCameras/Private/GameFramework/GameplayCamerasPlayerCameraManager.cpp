@@ -49,13 +49,27 @@ void AGameplayCamerasPlayerCameraManager::StealPlayerController(APlayerControlle
 {
 	using namespace UE::Cameras;
 
+	if (!PlayerController)
+	{
+		UE_LOGF(LogCameraSystem, Error, "Can't steal a null player controller.");
+		return;
+	}
+
 	if (!ensure(PlayerController->PlayerCameraManager != this))
 	{
 		return;
 	}
 
+	if (PCOwner)
+	{
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't steal player controller '%ls': '%ls' already controls '%ls'. Call ReleasePlayerController first.",
+			*GetNameSafe(PlayerController), *GetNameSafe(this), *GetNameSafe(PCOwner));
+		return;
+	}
+
 	OriginalCameraManager = PlayerController->PlayerCameraManager;
-	AActor* OriginalViewTarget = OriginalCameraManager->GetViewTarget();
+	AActor* OriginalViewTarget = OriginalCameraManager ? OriginalCameraManager->GetViewTarget() : PlayerController;
 
 	PlayerController->PlayerCameraManager = this;
 	InitializeFor(PlayerController);
@@ -65,12 +79,25 @@ void AGameplayCamerasPlayerCameraManager::StealPlayerController(APlayerControlle
 
 void AGameplayCamerasPlayerCameraManager::ReleasePlayerController()
 {
-	if (!ensure(PCOwner && PCOwner->PlayerCameraManager == this))
+	using namespace UE::Cameras;
+
+	if (!PCOwner || PCOwner->PlayerCameraManager != this)
 	{
+		UE_LOGF(LogCameraSystem, Error,
+			"Can't release player controller: '%ls' isn't the active camera manager of '%ls'.",
+			*GetNameSafe(this), *GetNameSafe(PCOwner));
 		return;
 	}
 
-	PCOwner->PlayerCameraManager = OriginalCameraManager;
+	APlayerController* PlayerController = PCOwner;
+
+	APlayerCameraManager* RestoreTo = OriginalCameraManager;
+	if (!IsValid(RestoreTo) || RestoreTo->GetOwningPlayerController() != PlayerController)
+	{
+		RestoreTo = nullptr;
+	}
+
+	PCOwner->PlayerCameraManager = RestoreTo;
 
 	ViewTarget.Target = nullptr;
 
@@ -79,6 +106,11 @@ void AGameplayCamerasPlayerCameraManager::ReleasePlayerController()
 	DestroyCameraSystem();
 
 	PCOwner = nullptr;
+
+	if (!RestoreTo)
+	{
+		PlayerController->SpawnPlayerCameraManager();
+	}
 }
 
 void AGameplayCamerasPlayerCameraManager::ActivateGameplayCamera(UGameplayCameraComponentBase* GameplayCamera, EGameplayCameraComponentActivationMode ActivationMode)

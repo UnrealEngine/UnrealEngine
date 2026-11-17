@@ -810,7 +810,11 @@ void APlayerCameraManager::SetDesiredColorScale(FVector NewColorScale, float Int
 
 void APlayerCameraManager::UpdateCamera(float DeltaTime)
 {
-	check(PCOwner != nullptr);
+	if (PCOwner == nullptr)
+	{
+		UE_LOGF(LogPlayerCameraManager, Error, "UpdateCamera called on camera manager '%ls' with no owning PlayerController.", *GetNameSafe(this));
+		return;
+	}
 
 	if ((PCOwner->Player && PCOwner->IsLocalPlayerController()) || !bUseClientSideCameraUpdates || bDebugClientSideCamera)
 	{
@@ -1507,7 +1511,11 @@ bool FTViewTarget::Equal(const FTViewTarget& OtherTarget) const
 
 void FTViewTarget::CheckViewTarget(APlayerController* OwningController)
 {
-	check(OwningController);
+	if (!OwningController)
+	{
+		UE_LOGF(LogPlayerCameraManager, Error, "CheckViewTarget called on a camera manager with no owning PlayerController.");
+		return;
+	}
 
 	if (Target == NULL)
 	{
