@@ -282,8 +282,8 @@ TEST_CLASS(FUAFPoseSearchIndexTests, "Animation.UAF.Coverage.PoseSearch.Index")
 		ASSERT_THAT(IsTrue(UE::PoseSearch::GetCommonDefaultRole(SameRole) == UE::PoseSearch::DefaultRole));
 	}
 
-	// CovID: G3-144 - Searching databases with different schema default roles logs an error, skips the database whose role the
-	// search context does not provide and still returns a result from the first database (UE-406461)
+	// CovID: G3-144 - Searching databases with different schema default roles logs an error for the role the search context
+	// does not provide, instead of asserting, and still returns a result (UE-406461)
 	TEST_METHOD(MixedSchemaRoles_LogErrorAndSearchContinues)
 	{
 		using namespace UE::UAF::Coverage::PoseSearch;
@@ -329,20 +329,80 @@ TEST_CLASS(FUAFPoseSearchIndexTests, "Animation.UAF.Coverage.PoseSearch.Index")
 		FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
 		SearchContext.AddRole(CommonRole, &ChooserContext, &PoseHistory);
 
-		// The same check also keeps the trace recording of a throttled frame from building a query for the skipped database
-		FRole UnregisteredRole;
-		ASSERT_THAT(IsTrue(SearchContext.AreSchemaRolesRegistered(DefaultSchema)));
-		ASSERT_THAT(IsFalse(SearchContext.AreSchemaRolesRegistered(IdleSchema, &UnregisteredRole)));
-		ASSERT_THAT(IsTrue(UnregisteredRole == IdleRole));
-
-		TestRunner->AddExpectedErrorPlain(TEXT("is not provided by the search context"), EAutomationExpectedErrorFlags::Contains, 1);
+		// one error per sample of the missing role
+		TestRunner->AddExpectedErrorPlain(TEXT("Couldn't find the IPoseHistory for Role"), EAutomationExpectedErrorFlags::Contains, 0);
 		TArray<const UObject*> AssetsToSearch = { DefaultDatabase, IdleDatabase };
 		FSearchResults_Single SearchResults;
 		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, FPoseSearchContinuingProperties(), SearchResults);
 
 		const FSearchResult& Best = SearchResults.GetBestResult();
 		ASSERT_THAT(IsTrue(Best.PoseIdx != INDEX_NONE));
-		ASSERT_THAT(IsTrue(Best.Database.Get() == DefaultDatabase));
+	}
+
+	// A schema has to declare every role of the multi character assets it indexes, but the search context only has to provide the roles
+	// its channels sample: one character searching two-role interaction assets by its own pose gets results (UE-414445), while the same
+	// database with a channel sampling the missing role logs an error instead of asserting
+	TEST_METHOD(SchemaRoleNotInSearchContext_SearchedAndErrorIfSampledByChannels)
+	{
+		using namespace UE::UAF::Coverage::PoseSearch;
+		using namespace UE::PoseSearch;
+
+		const FRole HorseRole(TEXT("Horse"));
+		const FRole RiderRole(TEXT("Rider"));
+
+		UAnimSequence* HorseLoop = MakeSequence(Skeleton, TEXT("Cov_RoleHorse"), 30, true, SwingOffset);
+		UAnimSequence* RiderLoop = MakeSequence(Skeleton, TEXT("Cov_RoleRider"), 30, true, SwingOffset);
+		UPoseSearchInteractionAsset* Interaction = NewObject<UPoseSearchInteractionAsset>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPoseSearchInteractionAsset::StaticClass(), TEXT("PSIA_Cov_HorseRider")));
+		FPoseSearchInteractionAssetItem& HorseItem = Interaction->Items.AddDefaulted_GetRef();
+		HorseItem.Animation = HorseLoop;
+		HorseItem.Role = HorseRole;
+		FPoseSearchInteractionAssetItem& RiderItem = Interaction->Items.AddDefaulted_GetRef();
+		RiderItem.Animation = RiderLoop;
+		RiderItem.Role = RiderRole;
+
+		auto MakeHorseRiderDatabase = [this, &HorseRole, &RiderRole, Interaction](bool bSampleRider) -> UPoseSearchDatabase*
+		{
+			UPoseSearchSchema* Schema = NewObject<UPoseSearchSchema>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UPoseSearchSchema::StaticClass(), TEXT("PSS_Cov_HorseRider")));
+			Schema->AddSkeleton(Skeleton, nullptr, HorseRole);
+			Schema->AddSkeleton(Skeleton, nullptr, RiderRole);
+			UPoseSearchFeatureChannel_Position* HorsePosition = AddPositionChannel(Schema, ChildBone, 1.f);
+			HorsePosition->SampleRole = HorseRole;
+			HorsePosition->OriginRole = HorseRole;
+			if (bSampleRider)
+			{
+				UPoseSearchFeatureChannel_Position* RiderPosition = AddPositionChannel(Schema, ChildBone, 1.f);
+				RiderPosition->SampleRole = RiderRole;
+				RiderPosition->OriginRole = HorseRole;
+			}
+			FinalizeSchema(Schema);
+			return MakeDatabase(Schema, { Interaction });
+		};
+
+		UPoseSearchDatabase* HorseOnlyDatabase = MakeHorseRiderDatabase(false);
+		ASSERT_THAT(AreEqual(int32(EAsyncBuildIndexResult::Success), int32(BuildIndex(HorseOnlyDatabase))));
+		UPoseSearchDatabase* HorseAndRiderDatabase = MakeHorseRiderDatabase(true);
+		ASSERT_THAT(AreEqual(int32(EAsyncBuildIndexResult::Success), int32(BuildIndex(HorseAndRiderDatabase))));
+
+		// Same setup as the Motion Matching nodes: one role for the whole search, the default (first) role of the schemas
+		const TArray<TObjectPtr<const UPoseSearchDatabase>> Databases = { HorseAndRiderDatabase, HorseOnlyDatabase };
+		const FRole CommonRole = GetCommonDefaultRole(Databases);
+		ASSERT_THAT(IsTrue(CommonRole == HorseRole));
+
+		FPoseHistory PoseHistory;
+		PoseHistory.Initialize_AnyThread(2, 1.f / 30.f);
+		FChooserEvaluationContext ChooserContext(Skeleton);
+		FMemMark MemMark(FMemStack::Get());
+		FSearchContext SearchContext(0.f, FFloatInterval(0.f, 0.f), FPoseSearchEvent());
+		SearchContext.AddRole(CommonRole, &ChooserContext, &PoseHistory);
+
+		// one error per sample of the missing role
+		TestRunner->AddExpectedErrorPlain(TEXT("Couldn't find the IPoseHistory for Role"), EAutomationExpectedErrorFlags::Contains, 0);
+		TArray<const UObject*> AssetsToSearch = { HorseAndRiderDatabase, HorseOnlyDatabase };
+		FSearchResults_Single SearchResults;
+		UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, FPoseSearchContinuingProperties(), SearchResults);
+
+		const FSearchResult& Best = SearchResults.GetBestResult();
+		ASSERT_THAT(IsTrue(Best.PoseIdx != INDEX_NONE));
 	}
 
 	// CovID: G3-161 - Schema used only at index build: editing it changes every referencing database's DDC key and index

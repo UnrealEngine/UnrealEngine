@@ -33,9 +33,12 @@ void UPoseSearchFeatureChannel_DistanceFromAnimNextVar::BuildQuery(UE::PoseSearc
 	
 	float Distance = 0.0f;
 
-	if (FUAFAssetInstance* Instance = GetFirstAnimNextInstance(*Context))
+	if (Context)
 	{
-		Instance->GetVariable(DistanceVariable, Distance);
+		if (FUAFAssetInstance* Instance = GetFirstAnimNextInstance(*Context))
+		{
+			Instance->GetVariable(DistanceVariable, Distance);
+		}
 	}
 	
 	FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, Distance);

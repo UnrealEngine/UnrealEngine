@@ -14,7 +14,7 @@ void UPoseSearchFeatureChannel_PositionFromVar::BuildQuery(UE::PoseSearch::FSear
 	FChooserEvaluationContext* Context = SearchContext.GetContext(SampleRole);
 	
 	FVector BonePositionWorld = FVector::ZeroVector;
-	if (ensure(Context))
+	if (Context)
 	{
 		for (const FStructView& Param : Context->Params)
 		{

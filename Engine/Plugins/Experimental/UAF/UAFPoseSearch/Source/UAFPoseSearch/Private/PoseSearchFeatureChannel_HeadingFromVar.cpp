@@ -14,7 +14,7 @@ void UPoseSearchFeatureChannel_HeadingFromVar::BuildQuery(UE::PoseSearch::FSearc
 	FChooserEvaluationContext* Context = SearchContext.GetContext(SampleRole);
 	
 	FQuat BoneRotationWorld = FQuat::Identity;
-	if (ensure(Context))
+	if (Context)
 	{
 		for (const FStructView& Param : Context->Params)
 		{

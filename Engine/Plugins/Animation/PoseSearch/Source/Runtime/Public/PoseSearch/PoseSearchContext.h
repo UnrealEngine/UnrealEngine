@@ -236,10 +236,10 @@ struct FSearchContext
 	float GetCurrentBestTotalCost() const { return MAX_FLT; }
 
 	UE_API TConstArrayView<float> GetCachedQuery(const UPoseSearchSchema* Schema) const;
-	// returns true if every Role of Schema has been added via AddRole. Building a query for a Schema with a missing Role resolves it through
-	// GetPoseHistory / GetContext, which index the role map unchecked, so GetOrBuildQuery must not be called for such a Schema.
-	// OutUnregisteredRole, if provided, receives the first missing Role
+	UE_DEPRECATED(6.0, "AreSchemaRolesRegistered is no longer necessary: a Schema can declare Roles missing from the search context, and the ones its channels sample are reported as errors while building the query")
 	UE_API bool AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole = nullptr) const;
+	// A Schema can declare more Roles than the ones added via AddRole (e.g. to index multi character assets), as long as none of its channels
+	// samples them: a channel sampling a missing Role is reported as an error and contributes default values to the query
 	UE_API TConstArrayView<float> GetOrBuildQuery(const UPoseSearchSchema* Schema);
 	// returns false if the query built for Schema contains non finite values and cannot be used to search. The query must have already been built via GetOrBuildQuery
 	UE_API bool IsQueryValid(const UPoseSearchSchema* Schema) const;
@@ -275,10 +275,12 @@ struct FSearchContext
 	UE_API bool ArePoseHistoriesValid() const;
 
 	TConstArrayView<const IPoseHistory*> GetPoseHistories() const { return PoseHistories; }
+	// returns nullptr if Role has not been added via AddRole
 	UE_API const IPoseHistory* GetPoseHistory(const FRole& Role) const;
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
+	// returns nullptr if Role has not been added via AddRole
 	UE_API const FChooserEvaluationContext* GetContext(const FRole& Role) const;
 	UE_API FChooserEvaluationContext* GetContext(const FRole& Role);
 	

@@ -680,18 +680,9 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		const UPoseSearchDatabase* Database = DatabaseBestPoseCandidates.Key;
 		check(Database);
 
-		// the requested databases are part of SearchId, which tells the nodes of one anim instance apart in the rewind debugger, so the database
-		// is hashed even when its entry is skipped below
 		TRACE_OBJECT(Database);
 		const uint64 DatabaseId = FObjectTrace::GetObjectId(Database);
 		DatabaseIds.Add(DatabaseId);
-
-		// a throttled frame tracks every requested database without searching it, so a database that UPoseSearchDatabase::Search rejected
-		// for using roles not registered in the SearchContext can be tracked too: building its query would hit the same unchecked role lookup
-		if (!SearchContext.AreSchemaRolesRegistered(Database->Schema))
-		{
-			continue;
-		}
 
 		FTraceMotionMatchingStateDatabaseEntry& DbEntry = TraceState.DatabaseEntries.AddDefaulted_GetRef();
 		DbEntry.DatabaseId = DatabaseId;
