@@ -803,8 +803,10 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout()
 	{
 		checkf(Device.GetBindlessDescriptorManager()->IsSupported(), TEXT("Static uniform buffer require bindless."));
 
-		TArray<uint32> UBBindlessIndices;
-		UBBindlessIndices.SetNum(ShaderBindingLayout->GetNumUniformBufferEntries());
+		// Shaders declare the whole block (FVulkanPushConstants::StaticUniformBufferBindings), so unused slots must be set too. They're zero, and
+		// SetStaticUniformBufferPushConstants only sends what differs from the command buffer's copy, so they're pushed once per command buffer.
+		TArray<uint32, TInlineAllocator<FRHIShaderBindingLayout::MaxUniformBufferEntries>> UBBindlessIndices;
+		UBBindlessIndices.SetNumZeroed(FRHIShaderBindingLayout::MaxUniformBufferEntries);
 		for (uint32 Index = 0; Index < ShaderBindingLayout->GetNumUniformBufferEntries(); ++Index)
 		{
 			checkf(StaticUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
