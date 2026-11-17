@@ -46,17 +46,17 @@ enum class EArtifactOutcome : uint8
 	Ok,
 	/** Token invalid, expired or missing. */
 	NotSignedIn,
-	/** 403 or 451, other than agreement_required or disabled. */
+	/** 403 or 451, other than agreement_not_accepted or disabled. */
 	Refused,
 	/** An agreement is not accepted yet. */
 	LicenseRequired,
-	/** No such item, or no file for that version: 404, 410, disabled or withdrawn. */
+	/** No such item or version, or none fits the range: 404, 410, disabled or withdrawn. */
 	NotFound,
 	/** Could not reach the service before any bytes moved. */
 	Offline,
 	/** Drops or stalls beyond the retry budget. Part kept. */
 	NetworkFailed,
-	/** Bad reply, 429 or 5xx beyond retries, another status, or a size or hash that cannot be right. */
+	/** Bad reply, 429 or 5xx beyond retries, another status, or storage refusing two links in a row. */
 	ServiceError,
 	/** Write failed for space. Part kept. */
 	DiskFull,
@@ -64,7 +64,7 @@ enum class EArtifactOutcome : uint8
 	TargetNotWritable,
 	/** The old file is held open. Verified part kept. */
 	TargetInUse,
-	/** Hash wrong twice in a row. */
+	/** Hash wrong twice in a row, or storage sent more bytes than the file's size. */
 	Corrupt,
 	/** Our bug. The log says where. */
 	InternalError
@@ -176,7 +176,7 @@ struct FArtifactQueryResult
 	TOptional<FString> LiveVersion;
 	int64 LiveSize = 0;
 
-	/** Every version the service offers, newest first. Empty when Offline. */
+	/** Every version the service offers, in the order the service lists them. Empty when Offline. */
 	TArray<FArtifactVersionInfo> Versions;
 
 	/** Set only if the file exists with the recorded size. */

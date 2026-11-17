@@ -35,7 +35,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Service")
 	EArtifactServiceEnvironment Environment = EArtifactServiceEnvironment::Production;
 
-	/** Base URL for Custom URL. https, valid port, no credentials, query or fragment. */
+	/** Base URL for Custom URL. Must be https. */
 	UPROPERTY(Config, EditAnywhere, Category = "Service")
 	FString CustomUrl;
 
@@ -54,8 +54,5 @@ public:
 
 	/** Shows or hides the page in Editor Preferences. */
 	static void UpdateSettingsPage(bool bModuleRunning);
-
-	/** Reports a bad custom URL as soon as it is typed. */
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };

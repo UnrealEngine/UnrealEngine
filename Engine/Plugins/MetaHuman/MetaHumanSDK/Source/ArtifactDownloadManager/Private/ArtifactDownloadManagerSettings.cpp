@@ -3,95 +3,25 @@
 #include "ArtifactDownloadManagerSettings.h"
 
 #include "CoreGlobals.h"
-#include "Algo/AllOf.h"
-#include "Algo/AnyOf.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HAL/IConsoleManager.h"
 #include "ISettingsModule.h"
-#include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
-#include "UObject/UnrealType.h"
+#include "UObject/Class.h"
 
+#include "ArtifactDownloadManagerCommon.h"
 #include "ArtifactDownloadManagerLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ArtifactDownloadManagerSettings)
 
-#define LOCTEXT_NAMESPACE "ArtifactDownloadManagerSettings"
-
 #if !UE_BUILD_SHIPPING
 namespace UE::ArtifactDownloadManager::Private
 {
-bool IsIpv6Char(const TCHAR C)
-{
-	return FChar::IsHexDigit(C) || C == TEXT(':') || C == TEXT('.');
-}
-
-/** True for an ASCII https URL with a server, a valid port if any, and no credentials or query. */
+/** https with a host. */
 bool IsUsableServiceUrl(const FString& Url)
 {
-	if (!Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || !FCString::IsPureAnsi(*Url) || Algo::AnyOf(Url, &FChar::IsWhitespace))
-	{
-		return false;
-	}
-
-	// The URL never needs a secret.
-	int32 Index = INDEX_NONE;
-	if (Url.FindChar(TEXT('?'), Index) || Url.FindChar(TEXT('#'), Index))
-	{
-		return false;
-	}
-	FStringView Authority = FStringView(Url).RightChop(8);
-	if (Authority.FindChar(TEXT('/'), Index))
-	{
-		Authority.LeftInline(Index);
-	}
-	if (Authority.FindChar(TEXT('@'), Index))
-	{
-		return false;
-	}
-
-	// Split the host from an optional ":port". An IPv6 host is in brackets.
-	FStringView Host = Authority;
-	FStringView PortText;
-	if (Authority.StartsWith(TEXT("[")))
-	{
-		if (!Authority.FindChar(TEXT(']'), Index))
-		{
-			return false;
-		}
-		Host = Authority.Left(Index + 1);
-		PortText = Authority.RightChop(Index + 1);
-		const FStringView Address = Host.Mid(1, Host.Len() - 2);
-		if (Address.IsEmpty() || !Algo::AllOf(Address, &IsIpv6Char))
-		{
-			return false;
-		}
-	}
-	else
-	{
-		if (Authority.FindChar(TEXT(':'), Index))
-		{
-			Host = Authority.Left(Index);
-			PortText = Authority.RightChop(Index);
-		}
-		if (Host.IsEmpty() || Host.FindChar(TEXT('['), Index) || Host.FindChar(TEXT(']'), Index))
-		{
-			return false;
-		}
-	}
-
-	if (PortText.IsEmpty())
-	{
-		return true;
-	}
-	const FStringView Port = PortText.RightChop(1);
-	if (!PortText.StartsWith(TEXT(":")) || Port.IsEmpty() || Port.Len() > 5 || !Algo::AllOf(Port, &FChar::IsDigit))
-	{
-		return false;
-	}
-	const int32 PortNumber = FCString::Atoi(*FString(Port));
-	return PortNumber >= 1 && PortNumber <= 65535;
+	return IsHttpsUrl(Url) && !FGenericPlatformHttp::GetUrlDomain(Url).IsEmpty();
 }
 } // namespace UE::ArtifactDownloadManager::Private
 #endif
@@ -144,9 +74,7 @@ bool UArtifactDownloadManagerSettings::GetServiceUrl(FString& OutUrl) const
 	if (!UE::ArtifactDownloadManager::Private::IsUsableServiceUrl(OutUrl))
 	{
 		// The value is not logged, it may hold credentials.
-		UE_LOGF(
-		    LogArtifactDownloadManager, Error, "The custom service URL must start with https:// and name a server, with no credentials, query, fragment or bad port."
-		);
+		UE_LOGF(LogArtifactDownloadManager, Error, "The custom service URL must start with https:// and name a server.");
 		OutUrl.Reset();
 		return false;
 	}
@@ -213,36 +141,6 @@ void UArtifactDownloadManagerSettings::UpdateSettingsPage(const bool bModuleRunn
 	}
 }
 
-void UArtifactDownloadManagerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	const FName Name = PropertyChangedEvent.GetMemberPropertyName();
-	if (Name == GET_MEMBER_NAME_CHECKED(UArtifactDownloadManagerSettings, Environment)
-	    || Name == GET_MEMBER_NAME_CHECKED(UArtifactDownloadManagerSettings, CustomUrl))
-	{
-		FString Url;
-		if (!GetServiceUrl(Url))
-		{
-			// The value is not shown, it may hold credentials.
-			FMessageLog Log(TEXT("EditorErrors"));
-			if (Environment == EArtifactServiceEnvironment::CustomUrl)
-			{
-				Log.Error(LOCTEXT(
-				    "BadCustomUrl",
-				    "Artifact Download Manager: the custom service URL must start with https:// and name a server, with no credentials, query, "
-				    "fragment or bad port."
-				));
-			}
-			else
-			{
-				Log.Error(LOCTEXT("ServiceNotAvailable", "Artifact Download Manager: the chosen service is not available in this build."));
-			}
-			Log.Notify();
-		}
-	}
-}
-
 bool UArtifactDownloadManagerSettings::SetEnvironmentFromArgs(const TArray<FString>& Args)
 {
 	const FString Name = Args.IsEmpty() ? FString() : Args[0];
@@ -301,12 +199,10 @@ static FAutoConsoleCommand GArtifactDownloadManagerSetEnvironmentCommand(
 	        FString Url;
 	        if (Settings->GetServiceUrl(Url))
 	        {
-		        // Server only, a path may hold a secret.
-		        UE_LOGF(LogArtifactDownloadManager, Display, "Hosted content service: %ls.", *FGenericPlatformHttp::GetUrlBase(Url));
+		        // Scheme, host and port only: the rest may hold a secret.
+		        UE_LOGF(LogArtifactDownloadManager, Display, "Hosted content service: %ls.", *UE::ArtifactDownloadManager::GetUrlOriginForLog(Url));
 	        }
         }
     )
 );
 #endif
-
-#undef LOCTEXT_NAMESPACE

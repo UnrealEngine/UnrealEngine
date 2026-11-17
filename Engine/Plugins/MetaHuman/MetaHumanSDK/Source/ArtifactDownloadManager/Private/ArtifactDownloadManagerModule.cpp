@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GenericPlatform/GenericPlatformHttp.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectBase.h"
 
+#include "ArtifactDownloadManagerCommon.h"
 #include "ArtifactDownloadManagerLog.h"
 #include "ArtifactDownloadManagerSettings.h"
 
@@ -19,8 +19,8 @@ public:
 		FString Url;
 		if (GetDefault<UArtifactDownloadManagerSettings>()->GetServiceUrl(Url))
 		{
-			// Server only, a path may hold a secret.
-			UE_LOGF(LogArtifactDownloadManager, Log, "Hosted content service: %ls.", *FGenericPlatformHttp::GetUrlBase(Url));
+			// Scheme, host and port only: the rest may hold a secret.
+			UE_LOGF(LogArtifactDownloadManager, Log, "Hosted content service: %ls.", *UE::ArtifactDownloadManager::GetUrlOriginForLog(Url));
 		}
 
 #if !UE_BUILD_SHIPPING

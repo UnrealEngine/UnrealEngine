@@ -26,5 +26,8 @@ public class ArtifactDownloadManager : ModuleRules
 		);
 
 		PrivateIncludePathModuleNames.Add("Settings");
+
+		// sha256 of a downloaded file.
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 	}
 }

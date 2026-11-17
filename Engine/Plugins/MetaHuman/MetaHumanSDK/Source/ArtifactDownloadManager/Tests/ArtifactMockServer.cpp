@@ -5,7 +5,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Dom/JsonObject.h"
-#include "Dom/JsonValue.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -13,10 +12,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 
 #include "ArtifactDownloadManagerLog.h"
 
@@ -87,16 +84,6 @@ TSharedPtr<FJsonObject> ParseObject(const FString& Text)
 	return Object;
 }
 
-FString GetStringOrEmpty(const FJsonObject& Object, const FStringView Field)
-{
-	FString Value;
-	if (Object.TryGetStringField(Field, Value))
-	{
-		return Value;
-	}
-	return FString();
-}
-
 bool ParseRequest(const FString& Line, FArtifactMockRequest& OutRequest)
 {
 	const TSharedPtr<FJsonObject> Object = ParseObject(Line);
@@ -106,116 +93,19 @@ bool ParseRequest(const FString& Line, FArtifactMockRequest& OutRequest)
 	}
 
 	FArtifactMockRequest Request;
-	// A line without seq or status is broken.
-	if (!Object->TryGetNumberField(TEXT("seq"), Request.Sequence) || !Object->TryGetNumberField(TEXT("status"), Request.Status))
+	// A line without seq, call or status is broken.
+	if (!Object->TryGetNumberField(TEXT("seq"), Request.Sequence) || !Object->TryGetStringField(TEXT("call"), Request.Call)
+	    || !Object->TryGetNumberField(TEXT("status"), Request.Status))
 	{
 		return false;
 	}
-	if (!Object->TryGetNumberField(TEXT("time"), Request.Time))
-	{
-		Request.Time = 0.0;
-	}
-	Request.Method = GetStringOrEmpty(*Object, TEXT("method"));
-	Request.Path = GetStringOrEmpty(*Object, TEXT("path"));
-	Request.Call = GetStringOrEmpty(*Object, TEXT("call"));
-	Request.Id = GetStringOrEmpty(*Object, TEXT("id"));
-	Request.Authorization = GetStringOrEmpty(*Object, TEXT("authorization"));
-	Request.Range = GetStringOrEmpty(*Object, TEXT("range"));
-	Request.Body = GetStringOrEmpty(*Object, TEXT("body"));
-	Request.RequestId = GetStringOrEmpty(*Object, TEXT("requestId"));
-	if (!Object->TryGetNumberField(TEXT("fault"), Request.FaultIndex))
-	{
-		Request.FaultIndex = INDEX_NONE;
-	}
-	if (!Object->TryGetBoolField(TEXT("dropped"), Request.bDropped))
-	{
-		Request.bDropped = false;
-	}
 
-	const TSharedPtr<FJsonObject>* Headers = nullptr;
-	if (Object->TryGetObjectField(TEXT("headers"), Headers))
-	{
-		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Header : (*Headers)->Values)
-		{
-			FString Value;
-			if (Header.Value.IsValid() && Header.Value->TryGetString(Value))
-			{
-				Request.Headers.Emplace(FString(Header.Key), MoveTemp(Value));
-			}
-		}
-	}
-
-	const TArray<TSharedPtr<FJsonValue>>* Query = nullptr;
-	if (Object->TryGetArrayField(TEXT("query"), Query))
-	{
-		for (const TSharedPtr<FJsonValue>& PairValue : *Query)
-		{
-			const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
-			if (PairValue.IsValid() && PairValue->TryGetArray(Pair) && Pair->Num() == 2)
-			{
-				FString Key;
-				FString Value;
-				if ((*Pair)[0]->TryGetString(Key) && (*Pair)[1]->TryGetString(Value))
-				{
-					Request.Query.Emplace(MoveTemp(Key), MoveTemp(Value));
-				}
-			}
-		}
-	}
-
+	// The id is null for an unknown path.
+	Request.Id = Object->HasTypedField<EJson::String>(TEXT("id")) ? Object->GetStringField(TEXT("id")) : FString();
 	OutRequest = MoveTemp(Request);
 	return true;
 }
 } // namespace UE::ArtifactDownloadManager::MockServerPrivate
-
-bool FArtifactMockRequest::HasHeader(const FStringView Name) const
-{
-	for (const TPair<FString, FString>& Header : Headers)
-	{
-		if (FStringView(Header.Key).Equals(Name, ESearchCase::IgnoreCase))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-bool FArtifactMockRequest::HasQuery(const FStringView Name) const
-{
-	for (const TPair<FString, FString>& Pair : Query)
-	{
-		if (FStringView(Pair.Key).Equals(Name, ESearchCase::CaseSensitive))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-FString FArtifactMockRequest::GetQueryValue(const FStringView Name) const
-{
-	for (const TPair<FString, FString>& Pair : Query)
-	{
-		if (FStringView(Pair.Key).Equals(Name, ESearchCase::CaseSensitive))
-		{
-			return Pair.Value;
-		}
-	}
-	return FString();
-}
-
-TArray<FString> FArtifactMockRequest::GetQueryValues(const FStringView Name) const
-{
-	TArray<FString> Values;
-	for (const TPair<FString, FString>& Pair : Query)
-	{
-		if (FStringView(Pair.Key).Equals(Name, ESearchCase::CaseSensitive))
-		{
-			Values.Add(Pair.Value);
-		}
-	}
-	return Values;
-}
 
 FArtifactMockServer::~FArtifactMockServer()
 {
@@ -332,24 +222,6 @@ bool FArtifactMockServer::IsRunning() const
 FString FArtifactMockServer::GetBaseUrl() const
 {
 	return Port > 0 ? FString::Printf(TEXT("http://127.0.0.1:%d"), Port) : FString();
-}
-
-FString FArtifactMockServer::GetServiceUrl() const
-{
-	return Port > 0 ? GetBaseUrl() + TEXT("/api/ue/content/") : FString();
-}
-
-bool FArtifactMockServer::SetConfig(const TSharedRef<FJsonObject>& Config)
-{
-	FString ConfigJson;
-	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
-	    TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ConfigJson);
-	if (!FJsonSerializer::Serialize(Config, Writer))
-	{
-		UE_LOGF(LogArtifactDownloadManager, Error, "Mock server: could not write the config as JSON.");
-		return false;
-	}
-	return SetConfigJson(ConfigJson);
 }
 
 bool FArtifactMockServer::SetConfigJson(const FString& ConfigJson)
