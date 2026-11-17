@@ -14,8 +14,10 @@ struct FImageView;
 namespace UE::Doodle
 {
 
+class IEditorContext;
 class SEditorOverlay;
 class UDoodleEditorToolboxContext;
+class UDoodleSceneObject;
 
 struct FCaptureSceneOptions
 {
@@ -50,6 +52,14 @@ UE_API bool CaptureScene(TYPE_OF_NULLPTR, TFunctionRef<bool(FImageView)> InFunc,
  * @return true if the functor was called and the functor returned true.
  */
 UE_API bool CaptureScene(const SEditorOverlay* InOverlay, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
+
+/**
+ * Captures the drawings of the given scene object at the context's capture size, mapped by the context's view box and size mode, and if it succeeds, calls the given functor to process the image view of the scene.
+ * Captures the pixels the context puts under the drawings, with the drawings on top, unless the options leave the context out.
+ * The image view passed to the functor is only valid in the scope of the functor.
+ * @return true if the functor was called and the functor returned true. False if the scene object is null or the context has no capture size.
+ */
+UE_API bool CaptureScene(const IEditorContext& InContext, const UDoodleSceneObject* InSceneObject, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions);
 
 /** Exports the scene image to a PNG. Returns true if operation succeeded. */
 UE_API bool SaveImageAsPNG(FImageView InImageView, FString InFilepath, TOptional<FString> InFilename);
