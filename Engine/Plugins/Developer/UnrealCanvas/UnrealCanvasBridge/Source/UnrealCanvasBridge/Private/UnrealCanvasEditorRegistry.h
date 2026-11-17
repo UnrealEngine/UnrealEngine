@@ -20,6 +20,8 @@ namespace UE::UnrealCanvasBridge::EditorRegistry
 		/** 0 when the MCP server is not running. */
 		uint16 MCPServerPort = 0;
 		uint16 ViewportStreamPort = 0;
+		/** The window stream's port (UnrealCanvasWindowShareProtocol.h); 0 until the first shared window opens. */
+		uint16 WindowSharePort = 0;
 		/** Package name of the level open in the editor, e.g. /Game/Maps/Main. */
 		FString Level;
 	};

@@ -33,6 +33,8 @@
 #include "Install/UnrealCanvasAssetInstaller.h"
 #include "Install/UnrealCanvasAssetPlan.h"
 #include "Install/UnrealCanvasRemoteCatalog.h"
+#include "WindowShare/UnrealCanvasWindowShare.h"
+#include "WindowShare/UnrealCanvasWindowShareTools.h"
 #include "UnrealCanvasViewportStreamer.h"
 #include "UnrealCanvasEditorRegistry.h"
 #include "UnrealCanvasPanel.h"
@@ -153,6 +155,7 @@ namespace UE::UnrealCanvasBridge::Private
 		AddReflectionTools(ToolList);
 		AddConsoleVariableTools(ToolList);
 		AddConsoleCommandTools(ToolList);
+		AddWindowShareTools(ToolList);
 
 		TArray<TSharedRef<IModelContextProtocolTool>> Tools = MoveTemp(ToolList.PanelTools);
 		if (bWithLevelTools)
@@ -265,6 +268,8 @@ void FUnrealCanvasBridgeModule::LateStartup()
 		OnMainFrameCreatedHandle = MainFrameModule.OnMainFrameCreationFinished().AddRaw(this, &FUnrealCanvasBridgeModule::HandleMainFrameCreated);
 	}
 	OnEditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FUnrealCanvasBridgeModule::HandleEditorPreExit);
+	// The window stream starts with the first shared window, after the entry was first written.
+	OnWindowSharePortChangedHandle = UE::UnrealCanvasBridge::WindowShare::OnStreamPortChanged().AddRaw(this, &FUnrealCanvasBridgeModule::PublishToEditorRegistry);
 
 	if (!FModuleManager::Get().IsModuleLoaded(TEXT("ModelContextProtocol")))
 	{
@@ -404,6 +409,7 @@ void FUnrealCanvasBridgeModule::PublishToEditorRegistry()
 	Entry.MCPServerPort = MCPServerPort;
 	// 0 stays 0: readers take it, as StartViewportStream does, for the fixed port.
 	Entry.ViewportStreamPort = ViewportStreamPort;
+	Entry.WindowSharePort = static_cast<uint16>(UE::UnrealCanvasBridge::WindowShare::GetStreamPort());
 	const UWorld* World = (bHasLevelEditor && GEditor) ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (World)
 	{
@@ -441,6 +447,11 @@ void FUnrealCanvasBridgeModule::ShutdownModule()
 	{
 		FEditorDelegates::OnEditorPreExit.Remove(OnEditorPreExitHandle);
 		OnEditorPreExitHandle.Reset();
+	}
+	if (OnWindowSharePortChangedHandle.IsValid())
+	{
+		UE::UnrealCanvasBridge::WindowShare::OnStreamPortChanged().Remove(OnWindowSharePortChangedHandle);
+		OnWindowSharePortChangedHandle.Reset();
 	}
 	if (OnMainFrameCreatedHandle.IsValid())
 	{
