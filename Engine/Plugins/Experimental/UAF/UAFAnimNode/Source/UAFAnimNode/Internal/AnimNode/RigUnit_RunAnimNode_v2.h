@@ -41,8 +41,17 @@ struct FRigUnit_RunAnimNode_v2 : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	UE_API void Execute();
 
+	/**
+	 * Names the base node of AnimNode.
+	 * Returns the asset name when the base node has an asset and ShowAssetWidget() is true, and the base node type's display name otherwise.
+	 * Returns an empty string when AnimNode has no base node, and always without editor-only data.
+	 * The AnimNode pin has no value widget on the graph node, so the subtitle shows the base node instead.
+	 */
+	UE_API virtual FString GetUnitSubTitle() const override;
+
 	// The anim node to run
-	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true"))
+	// Edited only in the details panel, so the graph node shows no sub-pins for it.
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true", HideSubPins))
 	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
 	// The name of the attribute set to execute with, if 'None' will include everything
