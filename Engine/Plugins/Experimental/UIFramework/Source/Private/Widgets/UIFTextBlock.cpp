@@ -129,7 +129,10 @@ void UUIFrameworkTextBase::SetOverflowPolicy(ETextOverflowPolicy InOverflowPolic
 
 void UUIFrameworkTextBase::LocalOnUMGWidgetCreated()
 {
-	SetText(Message);
+	SubscribeToLocalizedValuesInvalidated();
+
+	// Invalidations before the widget existed weren't heard, so this catches up while keeping names of agents who have left.
+	Text = ILocalizableMessageModule::Get().GetLocalizableMessageProcessor().Relocalize(Message, Text, FLocalizationContext(this));
 	SetTextToWidget(Text);
 	SetTextColorToWidget(TextColor);
 	SetTextSizeToWidget(TextSize);
@@ -140,8 +143,57 @@ void UUIFrameworkTextBase::LocalOnUMGWidgetCreated()
 	SetOverflowPolicyToWidget(OverflowPolicy);
 }
 
+void UUIFrameworkTextBase::BeginDestroy()
+{
+	FTSTicker::RemoveTicker(RefreshLocalizedTextTickerHandle);
+
+	Super::BeginDestroy();
+}
+
+void UUIFrameworkTextBase::HandleLocalizedValuesInvalidated()
+{
+	if (RefreshLocalizedTextTickerHandle.IsValid())
+	{
+		return;
+	}
+
+	// Many player states replicate at once on join, so refreshes are coalesced into one on the next tick.
+	RefreshLocalizedTextTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		RefreshLocalizedTextTickerHandle.Reset();
+		RefreshLocalizedText();
+		return false;
+	}));
+}
+
+void UUIFrameworkTextBase::RefreshLocalizedText()
+{
+	FText RefreshedText = ILocalizableMessageModule::Get().GetLocalizableMessageProcessor().Relocalize(Message, Text, FLocalizationContext(this));
+
+	// Format arguments are compared too, since a culture change rebuilds text from them.
+	if (!RefreshedText.IdenticalTo(Text, ETextIdenticalModeFlags::DeepCompare | ETextIdenticalModeFlags::LexicalCompareInvariants))
+	{
+		Text = MoveTemp(RefreshedText);
+		if (LocalGetUMGWidget())
+		{
+			SetTextToWidget(Text);
+		}
+	}
+}
+
+void UUIFrameworkTextBase::SubscribeToLocalizedValuesInvalidated()
+{
+	// An agent's displayed name depends on player state (such as anonymous mode) that can replicate after the text.
+	if (!LocalizedValuesInvalidatedHandle.IsValid() && RefreshesLocalizedText())
+	{
+		LocalizedValuesInvalidatedHandle = ILocalizableMessageModule::Get().GetLocalizableMessageProcessor().OnLocalizedValuesInvalidated()
+			.AddUObject(this, &ThisClass::HandleLocalizedValuesInvalidated);
+	}
+}
+
 void UUIFrameworkTextBase::OnRep_Message()
 {
+	SubscribeToLocalizedValuesInvalidated();
 	SetText(Message);
 
 	if (LocalGetUMGWidget())

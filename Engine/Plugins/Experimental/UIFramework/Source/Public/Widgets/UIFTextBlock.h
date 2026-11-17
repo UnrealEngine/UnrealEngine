@@ -5,6 +5,7 @@
 #include "Styling/SlateTypes.h"
 #include "UIFWidget.h"
 
+#include "Containers/Ticker.h"
 #include "LocalizableMessage.h"
 
 #include "UIFTextBlock.generated.h"
@@ -98,6 +99,7 @@ public:
 	}
 
 	UE_API virtual void LocalOnUMGWidgetCreated() override;
+	UE_API virtual void BeginDestroy() override;
 
 private:
 	UFUNCTION()
@@ -125,8 +127,17 @@ private:
 	UE_API void OnRep_OverflowPolicy();
 
 	UE_API void SetText(const FLocalizableMessage& InMessage);
+	UE_API void SubscribeToLocalizedValuesInvalidated();
+	UE_API void HandleLocalizedValuesInvalidated();
+	UE_API void RefreshLocalizedText();
 
 protected:
+	/** Whether the text is re-localized when values its message was localized from change. */
+	virtual bool RefreshesLocalizedText() const
+	{
+		return true;
+	}
+
 	virtual void SetTextToWidget(const FText&)
 	{
 	}
@@ -158,6 +169,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Message)
 	FLocalizableMessage Message;
+
+	FDelegateHandle LocalizedValuesInvalidatedHandle;
+	FTSTicker::FDelegateHandle RefreshLocalizedTextTickerHandle;
 
 	UPROPERTY(ReplicatedUsing = OnRep_TextColor)
 	FLinearColor TextColor = FLinearColor::Black;

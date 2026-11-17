@@ -17,6 +17,12 @@ struct FLocalizationContext
 
 	TWeakObjectPtr<const UObject> WorldContext = nullptr;
 
+	/**
+	 * When re-localizing text that's already shown, the text it showed for the value being localized.
+	 * A localizer whose value can no longer be resolved, such as an agent who has left, can return it unchanged.
+	 */
+	const FText* PreviousValue = nullptr;
+
 	FCulturePtr GetLanguageOverride() const
 	{
 		return LanguageOverride;
