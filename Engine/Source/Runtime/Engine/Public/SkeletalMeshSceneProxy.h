@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "BoneAttachmentTypes.h"
+#include "InstanceDataTypes.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "SkeletalMeshTypes.h"
-#include "SkinningSceneExtensionProxy.h"
+#include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "MeshComponentDebugRenderingDefines.h"
 
 #include <atomic>
@@ -19,6 +23,7 @@ FSkeletalMeshSceneProxy
 -----------------------------------------------------------------------------*/
 
 class FSkeletalMeshObject;
+class FSkinningSceneExtensionProxy;
 class IMaterial;
 
 struct FSkinnedMeshSceneProxyDesc;

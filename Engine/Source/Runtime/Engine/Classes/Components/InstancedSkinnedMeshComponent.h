@@ -6,12 +6,17 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Rendering/NaniteInterface.h"
 #include "Animation/AnimBank.h"
+#include "BoneAttachmentTypes.h"
 #include "InstanceDataSceneProxy.h"
 #include "InstanceData/InstanceDataManager.h"
+#include "InstanceDataTypes.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Matrix3x4.h"
 #include "MeshComponentDebugRenderingDefines.h"
-#include "SkinningSceneExtensionProxy.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
+#include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 #include "UObject/ObjectMacros.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
@@ -29,7 +34,6 @@ class UTexture;
 class UAnimBank;
 struct FAnimBankRecordHandle;
 struct FPrimitiveSceneDesc;
-struct FBoneAttachmentSocket;
 struct FNavigableGeometryExport;
 struct FKAggregateGeom;
 class FInstancedMeshComponentBodies;

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BoneAttachmentTypes.h"
+#include "InstanceDataTypes.h"
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveViewRelevance.h"
 #include "Rendering/NaniteResources.h"
@@ -10,7 +12,9 @@
 #include "RayTracingGeometry.h"
 #include "LocalVertexFactory.h"
 #include "Matrix3x4.h"
-#include "SkinningSceneExtensionProxy.h"
+#include "RenderUtils.h"
+#include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 
 struct FPerInstanceRenderData;
 class UStaticMeshComponent;
@@ -20,6 +24,7 @@ class UHierarchicalInstancedStaticMeshComponent;
 class USkinnedAsset;
 class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
+class FSkinningSceneExtensionProxy;
 class FSkeletalMeshLODRenderData;
 class FTextureResource;
 class UWorld;

@@ -20,6 +20,7 @@
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "SkinningSceneExtensionInterface.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "SkinningCacheRayTracingInstances.h"
 #include "SkeletalDebugRendering.h"
 #include "SkeletalRenderPublic.h"

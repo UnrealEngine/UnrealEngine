@@ -36,6 +36,7 @@
 #include "Stats/StatsTrace.h"
 #include "SkinningDefinitions.h"
 #include "SkinningCacheRayTracingInstances.h"
+#include "SkinningSceneExtensionProxy.h"
 #include "MeshCardBuild.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
