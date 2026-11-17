@@ -5077,6 +5077,35 @@ void FControlRigBaseEditor::OnHierarchyModified(ERigHierarchyNotification InNoti
 			OnHierarchyChanged();
 			break;
 		}
+		case ERigHierarchyNotification::ConnectorSettingChanged:
+		{
+			const TWeakPtr<FControlRigBaseEditor> WeakEditor = SharedRef().ToWeakPtr();
+			auto UpdateExposedConnectorsAndRecompile = [WeakEditor]()
+			{
+				const TSharedPtr<FControlRigBaseEditor> Editor = WeakEditor.Pin();
+				if (!Editor.IsValid())
+				{
+					return;
+				}
+
+				if (FControlRigAssetInterfacePtr ChangedBlueprint = Editor->GetControlRigAssetInterface())
+				{
+					ChangedBlueprint->UpdateExposedModuleConnectors();
+					ChangedBlueprint->RecompileModularRig();
+				}
+			};
+
+			// When OnPostConstruction_AnyThread changes a connector on a worker thread, run the update on the game thread, so the rig never recompiles on a worker thread
+			if (IsInGameThread())
+			{
+				UpdateExposedConnectorsAndRecompile();
+			}
+			else
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, MoveTemp(UpdateExposedConnectorsAndRecompile));
+			}
+			break;
+		}
 		default:
 		{
 			break;
@@ -5227,14 +5256,6 @@ void FControlRigBaseEditor::OnHierarchyModified_AnyThread(ERigHierarchyNotificat
 						RigBlueprint.GetObject()->MarkPackageDirty();
 					}
 				}
-				break;
-			}
-			case ERigHierarchyNotification::ConnectorSettingChanged:
-			{
-				FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
-				check(RigBlueprint);
-				RigBlueprint->UpdateExposedModuleConnectors();
-				RigBlueprint->RecompileModularRig();
 				break;
 			}
 			default:
