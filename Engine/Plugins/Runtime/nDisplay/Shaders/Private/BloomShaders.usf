@@ -125,6 +125,11 @@ TextureCube<float4> BlurTexture5;
 SamplerState BlurSampler;
 uint NarrowMask; // Stages blurred from the view's own image.
 uint WideMask; // Stages read from the blurred map.
+Texture2D<float4> CoarseTexture; // The stages summed at half resolution by CoarseCS, black when there are none.
+uint2 CoarseSize; // Its size, COARSE_BORDER texels past the view on each side included; zero when there is none.
+
+// CoarseCS
+RWTexture2D<float4> CoarseOutput;
 
 //------------------------------------------------------- FUNCTIONS
 
@@ -626,15 +631,65 @@ void NarrowPassCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 //------------------------------------------------------- APPLY
 
-float3 ReadNarrow(Texture2D<float4> Texture, uint StageIndex, uint2 PixelIndex)
+/** A narrow stage's result at a point of the view, in pixels from its corner. A stage at level 0 is read at pixel centers only. */
+float3 ReadNarrow(Texture2D<float4> Texture, uint StageIndex, float2 PixelPosition)
 {
 	const uint Level = (NarrowLevels >> (4u * StageIndex)) & 15u;
 	if (Level == 0)
 	{
-		return Texture.Load(int3(PixelIndex, 0)).rgb;
+		return Texture.Load(int3(int2(PixelPosition), 0)).rgb;
 	}
 	const float2 Size = float2(max(RectSize >> Level, 1u));
-	return SampleBSpline(Texture, NarrowSampler, (float2(PixelIndex) + 0.5) / exp2(float(Level)) - 0.5, Size);
+	return SampleBSpline(Texture, NarrowSampler, PixelPosition / exp2(float(Level)) - 0.5, Size);
+}
+
+/** The tinted bloom of the narrow and wide stages in the masks at a point of the view, in pixels from its corner. */
+float3 SumStages(uint InNarrowMask, uint InWideMask, float2 PixelPosition)
+{
+	float3 Bloom = 0.0;
+	if (InNarrowMask != 0)
+	{
+		Bloom += (InNarrowMask & 1u) != 0 ? KernelTints[0].rgb * ReadNarrow(NarrowTexture0, 0, PixelPosition) : 0.0;
+		Bloom += (InNarrowMask & 2u) != 0 ? KernelTints[1].rgb * ReadNarrow(NarrowTexture1, 1, PixelPosition) : 0.0;
+		Bloom += (InNarrowMask & 4u) != 0 ? KernelTints[2].rgb * ReadNarrow(NarrowTexture2, 2, PixelPosition) : 0.0;
+		Bloom += (InNarrowMask & 8u) != 0 ? KernelTints[3].rgb * ReadNarrow(NarrowTexture3, 3, PixelPosition) : 0.0;
+		Bloom += (InNarrowMask & 16u) != 0 ? KernelTints[4].rgb * ReadNarrow(NarrowTexture4, 4, PixelPosition) : 0.0;
+		Bloom += (InNarrowMask & 32u) != 0 ? KernelTints[5].rgb * ReadNarrow(NarrowTexture5, 5, PixelPosition) : 0.0;
+	}
+
+	if (InWideMask != 0)
+	{
+		const float2 Tangent = ViewportUVToTangent(PixelPosition / float2(RectSize));
+		const float3 WorldDirection = normalize(mul(float3(Tangent, 1.0), (float3x3)ViewDirToWorld));
+
+		float3 Wide = 0.0;
+		Wide += (InWideMask & 1u) != 0 ? KernelTints[0].rgb * SampleCubeBSpline(BlurTexture0, BlurSampler, WorldDirection) : 0.0;
+		Wide += (InWideMask & 2u) != 0 ? KernelTints[1].rgb * SampleCubeBSpline(BlurTexture1, BlurSampler, WorldDirection) : 0.0;
+		Wide += (InWideMask & 4u) != 0 ? KernelTints[2].rgb * SampleCubeBSpline(BlurTexture2, BlurSampler, WorldDirection) : 0.0;
+		Wide += (InWideMask & 8u) != 0 ? KernelTints[3].rgb * SampleCubeBSpline(BlurTexture3, BlurSampler, WorldDirection) : 0.0;
+		Wide += (InWideMask & 16u) != 0 ? KernelTints[4].rgb * SampleCubeBSpline(BlurTexture4, BlurSampler, WorldDirection) : 0.0;
+		Wide += (InWideMask & 32u) != 0 ? KernelTints[5].rgb * SampleCubeBSpline(BlurTexture5, BlurSampler, WorldDirection) : 0.0;
+		Bloom += Wide * View.PreExposure;
+	}
+
+	return Bloom;
+}
+
+/**
+ * The coarse stages summed at the centers of a half-resolution grid, which ApplyCS reads back with a cubic B-spline. The
+ * grid reaches COARSE_BORDER texels past the view on each side, so the read-back's taps never stop at the view's edges,
+ * and the sum is kept within half float range, so a texel that overflows cannot spread to its neighbors.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void CoarseCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(DispatchThreadId >= CoarseSize))
+	{
+		return;
+	}
+
+	const float2 PixelPosition = (float2(DispatchThreadId) - float(COARSE_BORDER) + 0.5) * 2.0;
+	CoarseOutput[DispatchThreadId] = float4(ClampToHalfFloatRange(SumStages(NarrowMask, WideMask, PixelPosition)), 0.0);
 }
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
@@ -646,31 +701,11 @@ void ApplyCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	const float4 SceneColor = InputTexture.Load(int3(InputRectMin + int2(DispatchThreadId), 0));
-	const float2 ViewportUV = (float2(DispatchThreadId) + 0.5) / float2(RectSize);
-	const float2 Tangent = ViewportUVToTangent(ViewportUV);
-	const float3 WorldDirection = normalize(mul(float3(Tangent, 1.0), (float3x3)ViewDirToWorld));
-
-	float3 Bloom = 0.0;
-	if (NarrowMask != 0)
+	const float2 PixelPosition = float2(DispatchThreadId) + 0.5;
+	float3 Bloom = SumStages(NarrowMask, WideMask, PixelPosition);
+	if (all(CoarseSize > 0u))
 	{
-		Bloom += (NarrowMask & 1u) != 0 ? KernelTints[0].rgb * ReadNarrow(NarrowTexture0, 0, DispatchThreadId) : 0.0;
-		Bloom += (NarrowMask & 2u) != 0 ? KernelTints[1].rgb * ReadNarrow(NarrowTexture1, 1, DispatchThreadId) : 0.0;
-		Bloom += (NarrowMask & 4u) != 0 ? KernelTints[2].rgb * ReadNarrow(NarrowTexture2, 2, DispatchThreadId) : 0.0;
-		Bloom += (NarrowMask & 8u) != 0 ? KernelTints[3].rgb * ReadNarrow(NarrowTexture3, 3, DispatchThreadId) : 0.0;
-		Bloom += (NarrowMask & 16u) != 0 ? KernelTints[4].rgb * ReadNarrow(NarrowTexture4, 4, DispatchThreadId) : 0.0;
-		Bloom += (NarrowMask & 32u) != 0 ? KernelTints[5].rgb * ReadNarrow(NarrowTexture5, 5, DispatchThreadId) : 0.0;
-	}
-
-	if (WideMask != 0)
-	{
-		float3 Wide = 0.0;
-		Wide += (WideMask & 1u) != 0 ? KernelTints[0].rgb * SampleCubeBSpline(BlurTexture0, BlurSampler, WorldDirection) : 0.0;
-		Wide += (WideMask & 2u) != 0 ? KernelTints[1].rgb * SampleCubeBSpline(BlurTexture1, BlurSampler, WorldDirection) : 0.0;
-		Wide += (WideMask & 4u) != 0 ? KernelTints[2].rgb * SampleCubeBSpline(BlurTexture2, BlurSampler, WorldDirection) : 0.0;
-		Wide += (WideMask & 8u) != 0 ? KernelTints[3].rgb * SampleCubeBSpline(BlurTexture3, BlurSampler, WorldDirection) : 0.0;
-		Wide += (WideMask & 16u) != 0 ? KernelTints[4].rgb * SampleCubeBSpline(BlurTexture4, BlurSampler, WorldDirection) : 0.0;
-		Wide += (WideMask & 32u) != 0 ? KernelTints[5].rgb * SampleCubeBSpline(BlurTexture5, BlurSampler, WorldDirection) : 0.0;
-		Bloom += Wide * View.PreExposure;
+		Bloom += SampleBSpline(CoarseTexture, NarrowSampler, PixelPosition * 0.5 - 0.5 + float(COARSE_BORDER), float2(CoarseSize));
 	}
 
 	OutputTexture[OutputRectMin + int2(DispatchThreadId)] = float4(SceneColor.rgb + Bloom, SceneColor.a);

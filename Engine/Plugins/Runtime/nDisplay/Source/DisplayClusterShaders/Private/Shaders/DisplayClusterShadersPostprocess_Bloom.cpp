@@ -47,6 +47,16 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 	static constexpr float NarrowUpsampleTexelsSq = 1.f / 3.f;
 	static constexpr float NarrowTapTexelsSq = 1.f / 12.f;
 
+	// The stages above the first pyramid level are summed at that level and read back once with a B-spline, which blurs
+	// them by a third of a texel squared there. A narrow stage blurs that much less on its own; a wide stage, whose map
+	// blur views share, joins the sum only where that adds under this share of its variance.
+	static constexpr int32 CoarseLevel = 1;
+
+	// Texels the coarse sum reaches past the view on each side: the B-spline read-back's reach, so it never stops at an edge.
+	static constexpr int32 CoarseBorder = 2;
+	static constexpr float CoarseUpsamplePixelsSq = NarrowUpsampleTexelsSq * static_cast<float>(1 << (2 * CoarseLevel));
+	static constexpr float MaxCoarseWideVarianceShare = 0.01f;
+
 	class FBloomCS : public FGlobalShader
 	{
 	public:
@@ -64,6 +74,7 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 		{
 			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
+			OutEnvironment.SetDefine(TEXT("COARSE_BORDER"), CoarseBorder);
 		}
 	};
 
@@ -234,38 +245,58 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNarrowPassCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "NarrowPassCS", SF_Compute);
 
+	/** The narrow results and map blurs, their tints and where they lie: what CoarseCS and ApplyCS sum, each for its stages. */
+	BEGIN_SHADER_PARAMETER_STRUCT(FStageParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER(FUintVector2, RectSize)
+		SHADER_PARAMETER(FVector4f, ProjParams)
+		SHADER_PARAMETER(FMatrix44f, ViewDirToWorld)
+		SHADER_PARAMETER_ARRAY(FVector4f, KernelTints, [NumStages])
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture1)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture2)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture3)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture4)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture5)
+		SHADER_PARAMETER_SAMPLER(SamplerState, NarrowSampler)
+		SHADER_PARAMETER(uint32, NarrowLevels)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture1)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture2)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture3)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture4)
+		SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture5)
+		SHADER_PARAMETER_SAMPLER(SamplerState, BlurSampler)
+		SHADER_PARAMETER(uint32, NarrowMask)
+		SHADER_PARAMETER(uint32, WideMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FCoarseCS : public FBloomCS
+	{
+		DECLARE_GLOBAL_SHADER(FCoarseCS);
+		SHADER_USE_PARAMETER_STRUCT(FCoarseCS, FBloomCS);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FStageParameters, Stages)
+			SHADER_PARAMETER(FUintVector2, CoarseSize)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, CoarseOutput)
+		END_SHADER_PARAMETER_STRUCT()
+	};
+	IMPLEMENT_GLOBAL_SHADER(FCoarseCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "CoarseCS", SF_Compute);
+
 	class FApplyCS : public FBloomCS
 	{
 		DECLARE_GLOBAL_SHADER(FApplyCS);
 		SHADER_USE_PARAMETER_STRUCT(FApplyCS, FBloomCS);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+			SHADER_PARAMETER_STRUCT_INCLUDE(FStageParameters, Stages)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 			SHADER_PARAMETER(FIntPoint, InputRectMin)
-			SHADER_PARAMETER(FUintVector2, RectSize)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutputTexture)
 			SHADER_PARAMETER(FIntPoint, OutputRectMin)
-			SHADER_PARAMETER(FVector4f, ProjParams)
-			SHADER_PARAMETER(FMatrix44f, ViewDirToWorld)
-			SHADER_PARAMETER_ARRAY(FVector4f, KernelTints, [NumStages])
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture0)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture1)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture2)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture3)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture4)
-			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NarrowTexture5)
-			SHADER_PARAMETER_SAMPLER(SamplerState, NarrowSampler)
-			SHADER_PARAMETER(uint32, NarrowLevels)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture0)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture1)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture2)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture3)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture4)
-			SHADER_PARAMETER_RDG_TEXTURE(TextureCube, BlurTexture5)
-			SHADER_PARAMETER_SAMPLER(SamplerState, BlurSampler)
-			SHADER_PARAMETER(uint32, NarrowMask)
-			SHADER_PARAMETER(uint32, WideMask)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, CoarseTexture)
+			SHADER_PARAMETER(FUintVector2, CoarseSize)
 		END_SHADER_PARAMETER_STRUCT()
 	};
 	IMPLEMENT_GLOBAL_SHADER(FApplyCS, "/Plugin/nDisplay/Private/BloomShaders.usf", "ApplyCS", SF_Compute);
@@ -470,12 +501,13 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderT
 	// the view. The kernel is smallest in pixels at the view's point nearest its principal point.
 	FRDGTextureRef NarrowTextures[NumStages] = {};
 	uint32 NarrowLevels = 0;
+	uint32 CoarseNarrowMask = 0;
+	const bool bCanSumCoarse = RectSize.X >= (1 << CoarseLevel) && RectSize.Y >= (1 << CoarseLevel);
+	const FVector2f TangentMin((-1.f - ProjParams.Z) / ProjParams.X, (-1.f - ProjParams.W) / ProjParams.Y);
+	const FVector2f TangentMax((1.f - ProjParams.Z) / ProjParams.X, (1.f - ProjParams.W) / ProjParams.Y);
+	const FVector2f NearestTangent(FMath::Clamp(0.f, TangentMin.X, TangentMax.X), FMath::Clamp(0.f, TangentMin.Y, TangentMax.Y));
+	const float MinPixelsPerRadian = 0.5f * FMath::Min(ProjParams.X * RectSize.X, ProjParams.Y * RectSize.Y) * FMath::Sqrt(1.f + NearestTangent.SizeSquared());
 	{
-		const FVector2f TangentMin((-1.f - ProjParams.Z) / ProjParams.X, (-1.f - ProjParams.W) / ProjParams.Y);
-		const FVector2f TangentMax((1.f - ProjParams.Z) / ProjParams.X, (1.f - ProjParams.W) / ProjParams.Y);
-		const FVector2f NearestTangent(FMath::Clamp(0.f, TangentMin.X, TangentMax.X), FMath::Clamp(0.f, TangentMin.Y, TangentMax.Y));
-		const float MinPixelsPerRadian = 0.5f * FMath::Min(ProjParams.X * RectSize.X, ProjParams.Y * RectSize.Y) * FMath::Sqrt(1.f + NearestTangent.SizeSquared());
-
 		// The kernel is longest in pixels along the line from the principal point at the view's farthest corner, where a
 		// radian spans PixelsPerTangent * (1 + tangent^2) pixels.
 		const float FarthestTangentSq = FMath::Max(FMath::Square(TangentMin.X), FMath::Square(TangentMax.X)) + FMath::Max(FMath::Square(TangentMin.Y), FMath::Square(TangentMax.Y));
@@ -496,7 +528,9 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderT
 
 			// The [1 3 3 1] cascade blurs by 0.25 (1 - 4^-L) texels squared at level L.
 			const float LevelScaleSq = static_cast<float>(1 << (2 * Level));
-			const float PrefilterTexelsSq = 0.25f * (1.f - 1.f / LevelScaleSq) + (Level > 0 ? NarrowUpsampleTexelsSq : 0.f) + NarrowTapTexelsSq;
+			const bool bCoarse = bCanSumCoarse && Level > CoarseLevel;
+			const float CoarseUpsampleTexelsSq = bCoarse ? CoarseUpsamplePixelsSq / LevelScaleSq : 0.f;
+			const float PrefilterTexelsSq = 0.25f * (1.f - 1.f / LevelScaleSq) + (Level > 0 ? NarrowUpsampleTexelsSq : 0.f) + NarrowTapTexelsSq + CoarseUpsampleTexelsSq;
 
 			FRDGTextureRef Across = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(LevelSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
@@ -527,6 +561,7 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderT
 
 			NarrowTextures[StageIndex] = Narrow;
 			NarrowLevels |= static_cast<uint32>(Level) << (4 * StageIndex);
+			CoarseNarrowMask |= bCoarse ? 1u << StageIndex : 0u;
 		}
 	}
 
@@ -587,36 +622,73 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderT
 			}
 		}
 
-		FApplyCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FApplyCS::FParameters>();
-		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->InputTexture = SceneColor.Texture;
-		PassParameters->InputRectMin = Rect.Min;
-		PassParameters->RectSize = FUintVector2(static_cast<uint32>(RectSize.X), static_cast<uint32>(RectSize.Y));
-		PassParameters->OutputTexture = GraphBuilder.CreateUAV(Output);
-		PassParameters->OutputRectMin = Rect.Min;
-		PassParameters->ProjParams = ProjParams;
-		PassParameters->ViewDirToWorld = FMatrix44f(View.ViewMatrices.GetViewToWorld().RemoveTranslation());
+		FStageParameters Stages;
+		Stages.View = View.ViewUniformBuffer;
+		Stages.RectSize = FUintVector2(static_cast<uint32>(RectSize.X), static_cast<uint32>(RectSize.Y));
+		Stages.ProjParams = ProjParams;
+		Stages.ViewDirToWorld = FMatrix44f(View.ViewMatrices.GetViewToWorld().RemoveTranslation());
 		for (int32 StageIndex = 0; StageIndex < NumStages; ++StageIndex)
 		{
-			PassParameters->KernelTints[StageIndex] = ToVector(StageTints[StageIndex], TintScale);
+			Stages.KernelTints[StageIndex] = ToVector(StageTints[StageIndex], TintScale);
 		}
-		PassParameters->NarrowTexture0 = NarrowTextures[0];
-		PassParameters->NarrowTexture1 = NarrowTextures[1];
-		PassParameters->NarrowTexture2 = NarrowTextures[2];
-		PassParameters->NarrowTexture3 = NarrowTextures[3];
-		PassParameters->NarrowTexture4 = NarrowTextures[4];
-		PassParameters->NarrowTexture5 = NarrowTextures[5];
-		PassParameters->NarrowSampler = BilinearClamp;
-		PassParameters->NarrowLevels = NarrowLevels;
-		PassParameters->BlurTexture0 = Blurs[0];
-		PassParameters->BlurTexture1 = Blurs[1];
-		PassParameters->BlurTexture2 = Blurs[2];
-		PassParameters->BlurTexture3 = Blurs[3];
-		PassParameters->BlurTexture4 = Blurs[4];
-		PassParameters->BlurTexture5 = Blurs[5];
-		PassParameters->BlurSampler = BilinearClamp;
-		PassParameters->NarrowMask = AppliedNarrowMask;
-		PassParameters->WideMask = WideMask;
+		Stages.NarrowTexture0 = NarrowTextures[0];
+		Stages.NarrowTexture1 = NarrowTextures[1];
+		Stages.NarrowTexture2 = NarrowTextures[2];
+		Stages.NarrowTexture3 = NarrowTextures[3];
+		Stages.NarrowTexture4 = NarrowTextures[4];
+		Stages.NarrowTexture5 = NarrowTextures[5];
+		Stages.NarrowSampler = BilinearClamp;
+		Stages.NarrowLevels = NarrowLevels;
+		Stages.BlurTexture0 = Blurs[0];
+		Stages.BlurTexture1 = Blurs[1];
+		Stages.BlurTexture2 = Blurs[2];
+		Stages.BlurTexture3 = Blurs[3];
+		Stages.BlurTexture4 = Blurs[4];
+		Stages.BlurTexture5 = Blurs[5];
+		Stages.BlurSampler = BilinearClamp;
+
+		// A wide stage joins the coarse sum where the sum's read-back blurs it by under MaxCoarseWideVarianceShare of its
+		// variance, measured where the view's pixels are largest in angle.
+		uint32 CoarseWideMask = 0;
+		for (int32 StageIndex = 0; StageIndex < NumStages && bCanSumCoarse; ++StageIndex)
+		{
+			const float SigmaPixels = StageAngles[StageIndex] * MinPixelsPerRadian;
+			if ((WideMask & (1u << StageIndex)) != 0 && CoarseUpsamplePixelsSq < MaxCoarseWideVarianceShare * FMath::Square(SigmaPixels))
+			{
+				CoarseWideMask |= 1u << StageIndex;
+			}
+		}
+		CoarseNarrowMask &= AppliedNarrowMask;
+
+		FRDGTextureRef Coarse = Black;
+		FIntPoint CoarseSize = FIntPoint::ZeroValue;
+		if ((CoarseNarrowMask | CoarseWideMask) != 0)
+		{
+			CoarseSize = FIntPoint(FMath::Max(RectSize.X >> CoarseLevel, 1), FMath::Max(RectSize.Y >> CoarseLevel, 1)) + FIntPoint(2 * CoarseBorder);
+			Coarse = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(CoarseSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("nDisplay.Bloom.Coarse"));
+
+			FCoarseCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCoarseCS::FParameters>();
+			PassParameters->Stages = Stages;
+			PassParameters->Stages.NarrowMask = CoarseNarrowMask;
+			PassParameters->Stages.WideMask = CoarseWideMask;
+			PassParameters->CoarseSize = FUintVector2(static_cast<uint32>(CoarseSize.X), static_cast<uint32>(CoarseSize.Y));
+			PassParameters->CoarseOutput = GraphBuilder.CreateUAV(Coarse);
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Coarse %dx%d", CoarseSize.X, CoarseSize.Y), TShaderMapRef<FCoarseCS>(ShaderMap), PassParameters,
+				FComputeShaderUtils::GetGroupCount(CoarseSize, GroupSize));
+		}
+
+		FApplyCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FApplyCS::FParameters>();
+		PassParameters->Stages = Stages;
+		PassParameters->Stages.NarrowMask = AppliedNarrowMask & ~CoarseNarrowMask;
+		PassParameters->Stages.WideMask = WideMask & ~CoarseWideMask;
+		PassParameters->InputTexture = SceneColor.Texture;
+		PassParameters->InputRectMin = Rect.Min;
+		PassParameters->OutputTexture = GraphBuilder.CreateUAV(Output);
+		PassParameters->OutputRectMin = Rect.Min;
+		PassParameters->CoarseTexture = Coarse;
+		PassParameters->CoarseSize = FUintVector2(static_cast<uint32>(CoarseSize.X), static_cast<uint32>(CoarseSize.Y));
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Apply %dx%d", RectSize.X, RectSize.Y), TShaderMapRef<FApplyCS>(ShaderMap), PassParameters,
 			FComputeShaderUtils::GetGroupCount(RectSize, GroupSize));
 	}
