@@ -269,6 +269,20 @@ void SUAFDiff::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 	}
 }
 
+FReply SUAFDiff::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (KeyCommands.IsValid() && KeyCommands->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+TSharedRef<SWidget> SUAFDiff::GetWidgetToFocusOnOpen() const
+{
+	return DiffTree.ToSharedRef();
+}
+
 void SUAFDiff::ApplySelectionToDetailsView(
 	const FGraphPanelSelectionSet& NewSelection,
 	TWeakPtr<IDetailsView> TargetDetailsView,
