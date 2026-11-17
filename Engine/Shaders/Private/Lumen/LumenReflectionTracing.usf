@@ -665,12 +665,15 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 		bHit = true;
 	}
 
+	if (bHit)
+	{
+		Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal) * View.PreExposure;
+	}
+
 	if (SampleHeightFog > 0 && IsExponentialFogVisibleInReflections(View.EnvironmentComponentsFlags))
 	{
 		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance, bHit);
 	}
-
-	Lighting += GetSkylightLeakingForReflections(RayData.Direction, TraceResult.GeometryWorldNormal, OpaqueHitDistance) * View.PreExposure;
 
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
 	Lighting *= SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition).SpecularTint;
@@ -805,12 +808,14 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 	}
 
 	bool bNeedsFog = true;
+	bool bApplySkylightLeaking = bHit;
 #if SAMPLE_SCENE_COLOR
 	if (bHit)
 	{
 		float3 HitTranslatedWorldPosition = SampleTranslatedPosition + RayData.Direction * TraceResult.OpaqueHitDistance;
 		const bool bSampledSceneColor = SampleSceneColorAtHit(HitTranslatedWorldPosition, TraceResult.GeometryWorldNormal, ReflectionTracingCoord.Coord, RelativeDepthThickness, TraceResult.Lighting);
 		bNeedsFog = !bSampledSceneColor;
+		bApplySkylightLeaking = !bSampledSceneColor;
 	}
 #endif
 
@@ -868,7 +873,10 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 		}
 	}
 
-	TraceResult.Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal, RayData.Direction, TraceResult.OpaqueHitDistance);
+	if (bApplySkylightLeaking)
+	{
+		TraceResult.Lighting += GetSkylightLeakingForReflections(TraceResult.GeometryWorldNormal);
+	}
 
 	TraceResult.Lighting *= View.PreExposure;
 

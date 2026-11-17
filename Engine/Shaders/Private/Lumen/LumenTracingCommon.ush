@@ -121,7 +121,7 @@ float3 GetSkylightLeaking(float3 ConeDirection, float HitDistance)
 
 // Reflections should look exactly like primary view.
 // In order to achieve that, Skylight leaking approximates GetSkylightLeaking for the hit point.
-float3 GetSkylightLeakingForReflections(float3 ConeDirection, float3 HitNormal, float HitDistance)
+float3 GetSkylightLeakingForReflections(float3 HitNormal)
 {
 	float3 Lighting = 0;
 	float3 SkylightLeakingMult = View.SkyLightColor.rgb * SkylightLeakingColor * ReflectionSkylightLeakingAverageAlbedo;
