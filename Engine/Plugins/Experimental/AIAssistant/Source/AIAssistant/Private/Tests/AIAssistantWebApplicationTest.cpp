@@ -2890,8 +2890,9 @@ namespace UE::AIAssistant
 		// SpreadJelly and SpreadHoney as sibling calls.
 		void ProcessSiblingToolCalls(int32 CallCount = 2);
 
-		// Assert that exactly one sibling call runs while the other waits its turn.
-		void TestOneToolCallRunningAndOneWaiting();
+		// Assert that two sibling read-only calls run together when
+		// FToolCallScheduler::DefaultMaxConcurrentCalls allows it, with any remainder waiting.
+		void TestSiblingReadsRunUpToTheDefaultLimit();
 
 		// Publish SpreadPeanutButter, SpreadJelly and SpreadHoney as read-only, which is what
 		// lets sibling calls run side by side. Call after BuildApplication.
@@ -3001,12 +3002,17 @@ namespace UE::AIAssistant
 		WebApplication->ProcessMessage(MakeAgentToolCallMessage(1, ToolCalls), TEXT("conv-1"));
 	}
 
-	void FAIAssistantWebApplicationStagingScopeSpec::TestOneToolCallRunningAndOneWaiting()
+	void FAIAssistantWebApplicationStagingScopeSpec::TestSiblingReadsRunUpToTheDefaultLimit()
 	{
-		TestEqual(TEXT("OneRunning"),
-			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), 1);
-		TestEqual(TEXT("OneWaiting"),
-			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending), 1);
+		// Derived from the constant rather than hardcoded, so changing the compiled-in
+		// limit stays a one-line change.
+		const int32 ExpectedRunning =
+			FMath::Min(2, FToolCallScheduler::DefaultMaxConcurrentCalls);
+		TestEqual(TEXT("RunningPerDefault"),
+			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Running), ExpectedRunning);
+		TestEqual(TEXT("WaitingPerDefault"),
+			CountActiveCallsInState(TEXT("conv-1"), EToolCallState::Pending),
+			2 - ExpectedRunning);
 	}
 
 	void FAIAssistantWebApplicationStagingScopeSpec::DeclareSandwichToolsRead()
@@ -3552,7 +3558,9 @@ namespace UE::AIAssistant
 			// as it likes, window or no window. Handing its slot on would start the next
 			// call beside it, over the same edits. Only the tool actually settling says the
 			// edits are finished. A second conversation, because a stop cancels the queued
-			// calls in its own.
+			// calls in its own. One slot, so that the second call has to wait for the first.
+			BuildApplication(TEXT(
+				R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 1})"));
 			AddToolCall(TEXT("SpreadJelly"));
 			WebApplication->ProcessMessage(
 				MakeAgentToolCallMessage(1, {
@@ -4106,53 +4114,58 @@ namespace UE::AIAssistant
 				SandwichToolset->ToolExecutionCountsByName.FindRef(TEXT("SpreadJelly")), 0);
 		});
 
-		It(TEXT("runs one tool call at a time when MaxConcurrentToolCalls is absent"), [this]
+		It(TEXT("runs sibling read-only tool calls up to the compiled-in limit when "
+			"MaxConcurrentToolCalls is absent"), [this]
 		{
 			BuildApplication(
 				TEXT(R"({"EnableToolCallBackgrounding": true})"), {TEXT("SpreadJelly")});
+			DeclareSandwichToolsRead();
 
 			ProcessSiblingToolCalls();
 
-			TestOneToolCallRunningAndOneWaiting();
+			TestSiblingReadsRunUpToTheDefaultLimit();
 		});
 
-		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+		It(TEXT("falls back to the compiled-in limit when MaxConcurrentToolCalls is "
 			"not a number"), [this]
 		{
 			ExpectMaxConcurrentToolCallsWarning();
 			BuildApplication(
 				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": "two"})"),
 				{TEXT("SpreadJelly")});
+			DeclareSandwichToolsRead();
 
 			ProcessSiblingToolCalls();
 
-			TestOneToolCallRunningAndOneWaiting();
+			TestSiblingReadsRunUpToTheDefaultLimit();
 		});
 
-		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+		It(TEXT("falls back to the compiled-in limit when MaxConcurrentToolCalls is "
 			"below one"), [this]
 		{
 			ExpectMaxConcurrentToolCallsWarning();
 			BuildApplication(
 				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 0})"),
 				{TEXT("SpreadJelly")});
+			DeclareSandwichToolsRead();
 
 			ProcessSiblingToolCalls();
 
-			TestOneToolCallRunningAndOneWaiting();
+			TestSiblingReadsRunUpToTheDefaultLimit();
 		});
 
-		It(TEXT("falls back to one tool call at a time when MaxConcurrentToolCalls is "
+		It(TEXT("falls back to the compiled-in limit when MaxConcurrentToolCalls is "
 			"fractional"), [this]
 		{
 			ExpectMaxConcurrentToolCallsWarning();
 			BuildApplication(
 				TEXT(R"({"EnableToolCallBackgrounding": true, "MaxConcurrentToolCalls": 2.9})"),
 				{TEXT("SpreadJelly")});
+			DeclareSandwichToolsRead();
 
 			ProcessSiblingToolCalls();
 
-			TestOneToolCallRunningAndOneWaiting();
+			TestSiblingReadsRunUpToTheDefaultLimit();
 		});
 
 		It(TEXT("runs a call that manages tool calls without waiting for the round's writes"),
@@ -5970,10 +5983,8 @@ void FAIAssistantToolCallToolsetSpec::Define()
 
 	It(TEXT("lists a backgrounded call, which is the one these tools exist for"), [this]
 	{
-		// The shape the editor actually produces. One call at a time is the default, so a
-		// tool only ever runs while every other call in its conversation is either waiting
-		// for a slot or has given one up by being backgrounded - never Running beside it.
-		// Backgrounding the first call is what frees the slot the caller then runs in.
+		// The shape the editor actually produces: a call outlasts its window and is
+		// backgrounded, and a later call in the conversation runs while it is still going.
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
 		FTSTicker::GetCoreTicker().Tick(10.0f);
 		DispatchCall(2, TEXT("SpreadJelly"), TEXT("conv-1"));
@@ -6314,10 +6325,10 @@ void FAIAssistantToolCallToolsetSpec::Define()
 
 	It(TEXT("leaves a backgrounded call from the caller's own round alone"), [this]
 	{
-		// A round of [StartBuild, CancelAll] at one call at a time. The build outlasts its
-		// window and gives up its slot, which is the only reason the stop dispatches at
-		// all - so reading "backgrounded" as work the agent means to stop would have this
-		// round kill the build it asked for in the same breath.
+		// A round of [StartBuild, CancelAll], both writes, so the stop waits for the build.
+		// The build outlasts its window and gives up its slot, which is the only reason the
+		// stop dispatches at all - so reading "backgrounded" as work the agent means to stop
+		// would have this round kill the build it asked for in the same breath.
 		WebApplication->ProcessMessage(
 			MakeAgentToolCallMessage(1, {
 				MakeToolCallContent(
@@ -6339,8 +6350,8 @@ void FAIAssistantToolCallToolsetSpec::Define()
 
 	It(TEXT("leaves a round-mate that has not started alone"), [this]
 	{
-		// A round of [CancelAll, StartBuild] at one call at a time: StartBuild is still
-		// queued, and the agent asked for it in the same breath as the stop. Aborting it
+		// A round of [CancelAll, StartBuild], both writes, so StartBuild is still queued
+		// when the stop runs, and the agent asked for it in the same breath. Aborting it
 		// would throw away a request the agent had just made.
 		WebApplication->ProcessMessage(
 			MakeAgentToolCallMessage(1, {

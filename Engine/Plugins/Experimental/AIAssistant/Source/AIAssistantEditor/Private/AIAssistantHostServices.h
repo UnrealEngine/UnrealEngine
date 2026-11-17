@@ -8,6 +8,10 @@ namespace UE::AIAssistant
 {
 	FWebHostServices CreateEditorWebApplicationHostServices();
 
+	// Whether the agent undo queue tracks a conversation's pending files when the
+	// EnableAgentUndoQueue dev option is absent or unusable.
+	inline constexpr bool DefaultEnableAgentUndoQueue = true;
+
 	// Names the settings module registered a section under, and whether the host shows it.
 	struct FSettingsSectionPath
 	{

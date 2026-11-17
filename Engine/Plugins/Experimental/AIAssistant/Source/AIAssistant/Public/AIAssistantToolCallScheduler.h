@@ -136,7 +136,7 @@ namespace UE::AIAssistant
 	{
 	public:
 		/** How many calls may be Running at once until SetMaxConcurrentCalls says otherwise. */
-		static constexpr int32 DefaultMaxConcurrentCalls = 1;
+		static constexpr int32 DefaultMaxConcurrentCalls = 10;
 
 		/**
 		 * @param InSink The owner, which must outlive this scheduler. Borrowed, not owned:

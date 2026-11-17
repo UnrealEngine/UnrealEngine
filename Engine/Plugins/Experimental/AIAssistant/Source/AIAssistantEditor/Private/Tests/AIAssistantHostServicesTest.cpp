@@ -119,16 +119,39 @@ void FAIAssistantHostServicesTest::Define()
 {
 	using namespace UE::AIAssistant;
 
-	It(TEXT("does not create a staging backend without a staging option"), [this]
+	It(TEXT("creates the agent undo backend when the dev options do not mention it"), [this]
 	{
 		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
-		TestFalse(TEXT("StagingBackendAbsent"), HostServices.CreateStagingBackend(FString()).IsValid());
+		TSharedPtr<IAgentStagingBackend> Backend = HostServices.CreateStagingBackend(FString());
+		if (TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid()))
+		{
+			TestEqual(TEXT("BackendName"), Backend->GetBackendName(), FName(TEXT("AgentUndo")));
+		}
 	});
 
-	It(TEXT("creates the sandbox backend"), [this]
+	It(TEXT("creates the agent undo backend when the dev option is not a boolean"), [this]
 	{
 		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
-		TSharedPtr<IAgentStagingBackend> Backend = HostServices.CreateStagingBackend(TEXT(R"json({"EnableSandbox": true})json"));
+		TSharedPtr<IAgentStagingBackend> Backend =
+			HostServices.CreateStagingBackend(TEXT(R"json({"EnableAgentUndoQueue": "off"})json"));
+		if (TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid()))
+		{
+			TestEqual(TEXT("BackendName"), Backend->GetBackendName(), FName(TEXT("AgentUndo")));
+		}
+	});
+
+	It(TEXT("does not create a staging backend when the agent undo queue is turned off"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		TestFalse(TEXT("StagingBackendAbsent"),
+			HostServices.CreateStagingBackend(TEXT(R"json({"EnableAgentUndoQueue": false})json")).IsValid());
+	});
+
+	It(TEXT("creates the sandbox backend alone when the agent undo queue is turned off"), [this]
+	{
+		FWebHostServices HostServices = CreateEditorWebApplicationHostServices();
+		TSharedPtr<IAgentStagingBackend> Backend = HostServices.CreateStagingBackend(
+			TEXT(R"json({"EnableSandbox": true, "EnableAgentUndoQueue": false})json"));
 		if (TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid()))
 		{
 			TestEqual(TEXT("BackendName"), Backend->GetBackendName(), FName(TEXT("Sandbox")));

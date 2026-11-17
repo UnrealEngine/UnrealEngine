@@ -52,8 +52,8 @@ namespace UE::AIAssistant
 	public:
 		static constexpr float DefaultToolCallBlockingWindowSeconds = 5.0f;
 		// Whether a tool call may be backgrounded when the EnableToolCallBackgrounding dev
-		// option is absent or unusable. Flip to true to make backgrounding the default.
-		static constexpr bool DefaultEnableToolCallBackgrounding = false;
+		// option is absent or unusable.
+		static constexpr bool DefaultEnableToolCallBackgrounding = true;
 
 		// Load state of the AI Assistant URL.
 		enum class ELoadState
@@ -442,8 +442,9 @@ namespace UE::AIAssistant
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
 		// Raw JSON string for dev options passed to the agent environment.
 		FString DevOptionsRawJson;
-		// Read from the EnableToolCallBackgrounding dev option at construction. Off by
-		// default: a tool call blocks until it finishes and is never answered early.
+		// Read from the EnableToolCallBackgrounding dev option at construction. When on, a
+		// tool call still in flight when its blocking window expires is answered as still
+		// running and the message's remaining calls proceed.
 		bool bEnableToolCallBackgrounding = DefaultEnableToolCallBackgrounding;
 		// Read from the ToolCallBlockingWindowSeconds dev option at construction. Unused
 		// while bEnableToolCallBackgrounding is false.

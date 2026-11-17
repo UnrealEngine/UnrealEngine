@@ -356,13 +356,22 @@ namespace UE::AIAssistant
 		HostServices.CreateStagingBackend = [](const FString& DevOptionsRawJson) -> TSharedPtr<IAgentStagingBackend>
 		{
 			bool bEnableSandbox = false;
-			bool bEnableAgentUndoQueue = false;
+			bool bEnableAgentUndoQueue = DefaultEnableAgentUndoQueue;
 			TSharedPtr<FJsonObject> DevOptions;
 			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(DevOptionsRawJson);
 			if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
 			{
-				DevOptions->TryGetBoolField(TEXT("EnableSandbox"), bEnableSandbox);
-				DevOptions->TryGetBoolField(TEXT("EnableAgentUndoQueue"), bEnableAgentUndoQueue);
+				// Only a JSON boolean counts. TryGetBoolField also accepts a string, converted
+				// with FString::ToBool, so a value such as "off" would silently turn the
+				// option off.
+				if (DevOptions->HasTypedField<EJson::Boolean>(TEXT("EnableSandbox")))
+				{
+					bEnableSandbox = DevOptions->GetBoolField(TEXT("EnableSandbox"));
+				}
+				if (DevOptions->HasTypedField<EJson::Boolean>(TEXT("EnableAgentUndoQueue")))
+				{
+					bEnableAgentUndoQueue = DevOptions->GetBoolField(TEXT("EnableAgentUndoQueue"));
+				}
 			}
 
 			TSharedPtr<IAgentStagingBackend> StagingBackend;
