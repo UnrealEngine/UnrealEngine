@@ -473,7 +473,8 @@ namespace UE::UAF::AnimNode::Tests
 		// Repeating a link changes nothing and succeeds, so a script can repeat its edits
 		TestTrue(TEXT("A link already there can be added again"), Controller.CanAddLink(TEXT("ClipA.Pose"), TEXT("Blend.InputA")));
 		TestTrue(TEXT("Adding it succeeds"), Controller.AddLink(TEXT("ClipA.Pose"), TEXT("Blend.InputA")));
-		TestTrue(TEXT("As does setting the output pose again"), Controller.SetOutputPose(TEXT("Scale")) && Controller.SetOutputPose(TEXT("Scale")));
+		TestTrue(TEXT("As does setting the output pose again"), Controller.SetOutputPose(TEXT("Scale")));
+		TestTrue(TEXT("And again"), Controller.SetOutputPose(TEXT("Scale")));
 		TestEqual(TEXT("Leaving the link as it was"), Controller.GetLinkedPin(TEXT("Blend.InputA")), FString(TEXT("ClipA.Pose")));
 
 		TestTrue(TEXT("The tree compiles"), Tree.Compile());
