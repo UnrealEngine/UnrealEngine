@@ -19,7 +19,7 @@ namespace Chaos::SpatialPartition
 		virtual void Remove(FSpatialHandle& InOutHandle) = 0;
 
 		virtual void Overlap(const FOverlapQueryData& QueryData, FOverlapVisitor& Visitor, ESpatialCategoryMask CategoryMask = ESpatialCategoryMask::All) const = 0;
-		virtual void Raycast(const FRaycastQueryData& QueryData, FRaycastVisitor& Visitor, ESpatialCategoryMask CategCategoryMaskory = ESpatialCategoryMask::All) const = 0;
+		virtual void Raycast(const FRaycastQueryData& QueryData, FRaycastVisitor& Visitor, ESpatialCategoryMask CategoryMask = ESpatialCategoryMask::All) const = 0;
 		virtual void Sweep(const FSweepQueryData& QueryData, FSweepVisitor& Visitor, ESpatialCategoryMask CategoryMask = ESpatialCategoryMask::All) const = 0;
 
 		enum class ERebuildStatus

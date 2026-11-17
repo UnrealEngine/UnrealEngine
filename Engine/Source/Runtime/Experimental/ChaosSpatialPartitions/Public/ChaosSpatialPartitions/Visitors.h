@@ -66,13 +66,16 @@ namespace Chaos::SpatialPartition
 		void* CallbackData = nullptr;
 	};
 
-	// Adapters to make it easier to take a class. These expect the class to have a Visit method with the same signature as the underlying visitor type.
+	// Adapters to make it easier to take a class. These wrap a class that has a Visit method with the same signature as the
+	// underlying visitor type, and build the underlying visitor with a callback into it. The wrapped visitor must outlive the adapter.
 	// TODO: Investigate some kind of a concept.
-	template <typename SelfType, typename InternalVisitorType, typename QueryRuntimeDataType>
+	template <typename VisitorType, typename InternalVisitorType, typename QueryRuntimeDataType>
 	struct TVisitorAdapter
 	{
-		TVisitorAdapter()
-			: InternalVisitor(&Callback, this)
+		using FInternalVisitor = InternalVisitorType;
+
+		explicit TVisitorAdapter(VisitorType& Visitor)
+			: InternalVisitor(&Callback, &Visitor)
 		{
 		}
 
@@ -82,30 +85,32 @@ namespace Chaos::SpatialPartition
 			return InternalVisitor;
 		}
 
+	private:
 		static EVisitResult Callback(void* CallbackData, const FUserDataType& UserData, QueryRuntimeDataType& QueryData)
 		{
-			SelfType* Self = static_cast<SelfType*>(CallbackData);
-			return Self->Visit(UserData, QueryData);
+			VisitorType* Visitor = static_cast<VisitorType*>(CallbackData);
+			return Visitor->Visit(UserData, QueryData);
 		}
 
-	private:
 		InternalVisitorType InternalVisitor;
 	};
 
-	template <typename SelfType>
-	using TOverlapVisitorAdapter = TVisitorAdapter<SelfType, FOverlapVisitor, FOverlapQueryRuntimeData>;
+	template <typename VisitorType>
+	using TOverlapVisitorAdapter = TVisitorAdapter<VisitorType, FOverlapVisitor, FOverlapQueryRuntimeData>;
 
-	template <typename SelfType>
-	using TRaycastVisitorAdapter = TVisitorAdapter<SelfType, FRaycastVisitor, FRaycastQueryRuntimeData>;
+	template <typename VisitorType>
+	using TRaycastVisitorAdapter = TVisitorAdapter<VisitorType, FRaycastVisitor, FRaycastQueryRuntimeData>;
 
-	template <typename SelfType>
-	using TSweepVisitorAdapter = TVisitorAdapter<SelfType, FSweepVisitor, FSweepQueryRuntimeData>;
+	template <typename VisitorType>
+	using TSweepVisitorAdapter = TVisitorAdapter<VisitorType, FSweepVisitor, FSweepQueryRuntimeData>;
 
-	template <typename SelfType>
+	template <typename VisitorType>
 	struct TSelfQueryVisitorAdapter
 	{
-		TSelfQueryVisitorAdapter()
-			: InternalVisitor(&Callback, this)
+		using FInternalVisitor = FSelfQueryVisitor;
+
+		explicit TSelfQueryVisitorAdapter(VisitorType& Visitor)
+			: InternalVisitor(&Callback, &Visitor)
 		{
 		}
 
@@ -114,13 +119,13 @@ namespace Chaos::SpatialPartition
 			return InternalVisitor;
 		}
 
+	private:
 		static void Callback(void* CallbackData, const FUserDataType& UserData0, const FUserDataType& UserData1)
 		{
-			SelfType* Self = static_cast<SelfType*>(CallbackData);
-			Self->Visit(UserData0, UserData1);
+			VisitorType* Visitor = static_cast<VisitorType*>(CallbackData);
+			Visitor->Visit(UserData0, UserData1);
 		}
 
-	private:
 		FSelfQueryVisitor InternalVisitor;
 	};
 } // namespace Chaos::SpatialPartition

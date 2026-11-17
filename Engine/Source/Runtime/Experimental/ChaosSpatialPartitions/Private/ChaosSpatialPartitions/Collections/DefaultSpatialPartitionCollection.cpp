@@ -90,22 +90,25 @@ namespace Chaos::SpatialPartition
 	void FDefaultSpatialPartitionCollection::Overlap(const FOverlapQueryData& QueryData, FOverlapVisitor& Visitor, ESpatialCategoryMask CategoryMask) const
 	{
 		FInternalOverlapVisitor CollectionVisitor(this, CategoryMask, Visitor);
+		TOverlapVisitorAdapter<FInternalOverlapVisitor> Adapter(CollectionVisitor);
 		FOverlapQueryRuntimeData QueryRuntimeData(QueryData);
-		QueryInternal(CategoryMask, QueryRuntimeData, CollectionVisitor);
+		QueryInternal(CategoryMask, QueryRuntimeData, Adapter);
 	}
 
 	void FDefaultSpatialPartitionCollection::Raycast(const FRaycastQueryData& QueryData, FRaycastVisitor& Visitor, ESpatialCategoryMask CategoryMask) const
 	{
 		FInternalRaycastVisitor CollectionVisitor(this, CategoryMask, Visitor);
+		TRaycastVisitorAdapter<FInternalRaycastVisitor> Adapter(CollectionVisitor);
 		FRaycastQueryRuntimeData QueryRuntimeData(QueryData);
-		QueryInternal(CategoryMask, QueryRuntimeData, CollectionVisitor);
+		QueryInternal(CategoryMask, QueryRuntimeData, Adapter);
 	}
 
 	void FDefaultSpatialPartitionCollection::Sweep(const FSweepQueryData& QueryData, FSweepVisitor& Visitor, ESpatialCategoryMask CategoryMask) const
 	{
 		FInternalSweepVisitor CollectionVisitor(this, CategoryMask, Visitor);
+		TSweepVisitorAdapter<FInternalSweepVisitor> Adapter(CollectionVisitor);
 		FSweepQueryRuntimeData QueryRuntimeData(QueryData);
-		QueryInternal(CategoryMask, QueryRuntimeData, CollectionVisitor);
+		QueryInternal(CategoryMask, QueryRuntimeData, Adapter);
 	}
 
 	bool FDefaultSpatialPartitionCollection::NeedsRebuilding() const

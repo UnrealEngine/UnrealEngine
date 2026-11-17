@@ -69,7 +69,7 @@ namespace Chaos::SpatialPartition
 		using FEntryHandle = typename FEntryArray::FHandle;
 
 		template <typename InternalVisitorType, typename QueryRuntimeDataType>
-		struct TInternalVisitor : public TVisitorAdapter<TInternalVisitor<InternalVisitorType, QueryRuntimeDataType>, InternalVisitorType, QueryRuntimeDataType>
+		struct TInternalVisitor
 		{
 			TInternalVisitor(const FDefaultSpatialPartitionCollection* Collection, const ESpatialCategoryMask QueryCategoryMask, InternalVisitorType& ExternalVisitor)
 				: Collection(Collection)

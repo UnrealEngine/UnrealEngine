@@ -5,12 +5,35 @@
 #include <ostream>
 
 #include "ChaosSpatialPartitions/Visitors.h"
+#include "Misc/CoreMiscDefines.h"
 
 namespace Chaos::SpatialPartition
 {
+	// A visitor bundled with the adapter that wraps it, so tests can pass it straight to a query.
+	// Not copyable: the adapter points back into this object.
+	template <typename VisitorType, template <typename> typename AdapterType>
+	struct TTestVisitorWithAdapter : public VisitorType
+	{
+		using FAdapter = AdapterType<VisitorType>;
+		using FInternalVisitor = typename FAdapter::FInternalVisitor;
+		using VisitorType::VisitorType;
+
+		TTestVisitorWithAdapter() = default;
+
+		UE_NONCOPYABLE(TTestVisitorWithAdapter);
+
+		operator FInternalVisitor& ()
+		{
+			return Adapter;
+		}
+
+	private:
+		FAdapter Adapter{ *this };
+	};
+
 	// Visitor that accumulates the user data. This is primarily used for perf tests to guarantee the results are used.
-	template <typename QueryDataType, template <typename> typename AdapterType>
-	struct TTestAccumulatorVisitor : public AdapterType<TTestAccumulatorVisitor<QueryDataType, AdapterType>>
+	template <typename QueryDataType>
+	struct TTestAccumulatorVisitor
 	{
 		EVisitResult Visit(const FUserDataType& UserData, QueryDataType& QueryData)
 		{
@@ -26,12 +49,12 @@ namespace Chaos::SpatialPartition
 		int32 Result = 0;
 	};
 
-	using FTestOverlapAccumulatorVisitor = TTestAccumulatorVisitor<FOverlapQueryRuntimeData, TOverlapVisitorAdapter>;
-	using FTestRaycastAccumulatorVisitor = TTestAccumulatorVisitor<FRaycastQueryRuntimeData, TRaycastVisitorAdapter>;
-	using FTestSweepAccumulatorVisitor = TTestAccumulatorVisitor<FSweepQueryRuntimeData, TSweepVisitorAdapter>;
+	using FTestOverlapAccumulatorVisitor = TTestVisitorWithAdapter<TTestAccumulatorVisitor<FOverlapQueryRuntimeData>, TOverlapVisitorAdapter>;
+	using FTestRaycastAccumulatorVisitor = TTestVisitorWithAdapter<TTestAccumulatorVisitor<FRaycastQueryRuntimeData>, TRaycastVisitorAdapter>;
+	using FTestSweepAccumulatorVisitor = TTestVisitorWithAdapter<TTestAccumulatorVisitor<FSweepQueryRuntimeData>, TSweepVisitorAdapter>;
 
 	// Visitor that accumulates the user data. This is primarily used for perf tests to guarantee the results are used.
-	struct FTestSelfQueryAccumulatorVisitor : public TSelfQueryVisitorAdapter<FTestSelfQueryAccumulatorVisitor>
+	struct FTestSelfQueryAccumulator
 	{
 		void Visit(const FUserDataType& UserData0, const FUserDataType& UserData1)
 		{
@@ -46,10 +69,12 @@ namespace Chaos::SpatialPartition
 		int32 Result = 0;
 	};
 
+	using FTestSelfQueryAccumulatorVisitor = TTestVisitorWithAdapter<FTestSelfQueryAccumulator, TSelfQueryVisitorAdapter>;
+
 	// Visitor that collects all results from visit calls. This is used to check all expected results are returned. 
 	// As traversal order is not guaranteed, this sorts the results to ensure consistent and stable tests.
-	template <typename QueryDataType, template <typename> typename AdapterType>
-	struct TTestCollectorVisitor : public AdapterType<TTestCollectorVisitor<QueryDataType, AdapterType>>
+	template <typename QueryDataType>
+	struct TTestCollectorVisitor
 	{
 		EVisitResult Visit(const FUserDataType& UserData, QueryDataType& QueryData)
 		{
@@ -77,14 +102,14 @@ namespace Chaos::SpatialPartition
 		TArray<FUserDataType> Results;
 	};
 
-	using FTestOverlapCollectorVisitor = TTestCollectorVisitor<FOverlapQueryRuntimeData, TOverlapVisitorAdapter>;
-	using FTestRaycastCollectorVisitor = TTestCollectorVisitor<FRaycastQueryRuntimeData, TRaycastVisitorAdapter>;
-	using FTestSweepCollectorVisitor = TTestCollectorVisitor<FSweepQueryRuntimeData, TSweepVisitorAdapter>;
+	using FTestOverlapCollectorVisitor = TTestVisitorWithAdapter<TTestCollectorVisitor<FOverlapQueryRuntimeData>, TOverlapVisitorAdapter>;
+	using FTestRaycastCollectorVisitor = TTestVisitorWithAdapter<TTestCollectorVisitor<FRaycastQueryRuntimeData>, TRaycastVisitorAdapter>;
+	using FTestSweepCollectorVisitor = TTestVisitorWithAdapter<TTestCollectorVisitor<FSweepQueryRuntimeData>, TSweepVisitorAdapter>;
 
 	// Visitor that collects all results from visit calls. This is used to check all expected results are returned. 
 	// As traversal order is not guaranteed, this sorts the results to ensure consistent and stable tests.
 	// Note: The results are sorted by UserData0 then UserData1.
-	struct FTestSelfQueryCollectorVisitor : public TSelfQueryVisitorAdapter<FTestSelfQueryCollectorVisitor>
+	struct FTestSelfQueryCollector
 	{
 		struct FPair
 		{
@@ -135,6 +160,8 @@ namespace Chaos::SpatialPartition
 		TArray<FPair> Results;
 	};
 
+	using FTestSelfQueryCollectorVisitor = TTestVisitorWithAdapter<FTestSelfQueryCollector, TSelfQueryVisitorAdapter>;
+
 	// This provides `tostring` functionality for catch2 when the test fails.
 	inline std::ostream& operator<<(std::ostream& stream, const FTestSelfQueryCollectorVisitor::FPair& value)
 	{
@@ -146,8 +173,8 @@ namespace Chaos::SpatialPartition
 	// For every hit object, the length of the query is truncated. This results in selecting the first hit object.
 	// This is primarily for performance tests and checking how early traversals can finish.
 	// Note: This also assumes the user data maps to the array index.
-	template <typename ObjectType, typename QueryDataType, template <typename> typename AdapterType>
-	struct TTestFindFirstObjectVisitor : public AdapterType<TTestFindFirstObjectVisitor<ObjectType, QueryDataType, AdapterType>>
+	template <typename ObjectType, typename QueryDataType>
+	struct TTestFindFirstObjectVisitor
 	{
 		TTestFindFirstObjectVisitor(const TArray<ObjectType>& InObjects)
 			: Objects(InObjects)
@@ -185,7 +212,7 @@ namespace Chaos::SpatialPartition
 	};
 
 	template <typename ObjectType>
-	using TTestFindFirstObjectRaycastVisitor = TTestFindFirstObjectVisitor<ObjectType, FRaycastQueryRuntimeData, TRaycastVisitorAdapter>;
+	using TTestFindFirstObjectRaycastVisitor = TTestVisitorWithAdapter<TTestFindFirstObjectVisitor<ObjectType, FRaycastQueryRuntimeData>, TRaycastVisitorAdapter>;
 	template <typename ObjectType>
-	using TTestFindFirstObjectSweepVisitor = TTestFindFirstObjectVisitor<ObjectType, FSweepQueryRuntimeData, TSweepVisitorAdapter>;
+	using TTestFindFirstObjectSweepVisitor = TTestVisitorWithAdapter<TTestFindFirstObjectVisitor<ObjectType, FSweepQueryRuntimeData>, TSweepVisitorAdapter>;
 } // namespace Chaos::SpatialPartition
