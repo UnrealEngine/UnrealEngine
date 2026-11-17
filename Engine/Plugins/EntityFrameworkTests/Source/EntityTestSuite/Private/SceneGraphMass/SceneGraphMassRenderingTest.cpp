@@ -1000,7 +1000,9 @@ bool FSceneGraphMassISMInstanceChangeRecreatesGroupTest::RunTest(const FString& 
 	const FMassRenderISMLinkFragment* RekeyedLink = UE::SceneGraphAPI::Mass::GetEntityView(RekeyedChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
 	const FMassRenderISMLinkFragment* RemovedLink = UE::SceneGraphAPI::Mass::GetEntityView(RemovedChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
 	const FMassRenderISMLinkFragment* RemainingLink = UE::SceneGraphAPI::Mass::GetEntityView(RemainingChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
-	UTEST_TRUE(TEXT("The three meshes batch into ISM groups"), RekeyedLink && RemovedLink && RemainingLink);
+	UTEST_NOT_NULL(TEXT("The re-keyed mesh batches into an ISM group"), RekeyedLink);
+	UTEST_NOT_NULL(TEXT("The removed mesh batches into an ISM group"), RemovedLink);
+	UTEST_NOT_NULL(TEXT("The remaining mesh batches into an ISM group"), RemainingLink);
 	const FMassEntityHandle GroupHandle = RemainingLink->LinkedEntityHandle;
 	UTEST_TRUE(TEXT("The three meshes share one group"), RekeyedLink->LinkedEntityHandle == GroupHandle && RemovedLink->LinkedEntityHandle == GroupHandle);
 
