@@ -751,31 +751,6 @@ TAutoConsoleVariable<int32> CVarPathTracingDebug(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingHairShadingModel(
-	TEXT("r.PathTracing.Hair.ShadingModel"),
-	2,
-	TEXT("Which BSDF the path tracer uses for the hair shading model.\n")
-	TEXT("0: zinke diffuse (a simple, cheap model for performance testing)\n")
-	TEXT("1: chiang principled hair (a sophisticated model with specular reflection/transmission)\n")
-	TEXT("2: chiang far-field hair (a cheaper, far-field approximation of the above chiang model) (default)\n"),
-	ECVF_ReadOnly
-);
-
-TAutoConsoleVariable<bool> CVarPathTracingHairAnisotropicRoughness(
-	TEXT("r.PathTracing.Hair.AnisotropicRoughness"),
-	false,
-	TEXT("Whether the hair BSDF uses the material's azimuthal roughness input instead of deriving it from the longitudinal roughness.\n")
-	TEXT(" false: off, the azimuthal roughness tracks the longitudinal one, which matches the raster hair shading model (default)\n")
-	TEXT(" true : on\n"),
-	ECVF_ReadOnly
-);
-
-static void SetPathTracingHairCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
-{
-	OutEnvironment.SetDefine(TEXT("PATH_TRACER_HAIR_SHADING_MODEL"), FMath::Clamp(CVarPathTracingHairShadingModel.GetValueOnAnyThread(), 0, 2));
-	OutEnvironment.SetDefine(TEXT("PATH_TRACER_HAIR_ANISOTROPIC_ROUGHNESS"), CVarPathTracingHairAnisotropicRoughness.GetValueOnAnyThread() ? 1 : 0);
-}
-
 TAutoConsoleVariable<bool> CVarPathTracingInvalidateOnMaterialParameterChange(
 	TEXT("r.PathTracing.InvalidateOnMaterialParameterChange"),
 	true,
@@ -1507,7 +1482,6 @@ class FPathTracingRG : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("USE_RECT_LIGHT_TEXTURES"), 1);
 		OutEnvironment.SetDefine(TEXT("DEBUG_ENABLE"), CVarPathTracingDebug.GetValueOnAnyThread() > 0 ? 1u : 0u);
 		OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1);
-		SetPathTracingHairCompilationEnvironment(OutEnvironment);
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
@@ -1654,7 +1628,6 @@ class FPathTracingDebugRG : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("USE_RECT_LIGHT_TEXTURES"), 1);
 		OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1);
-		SetPathTracingHairCompilationEnvironment(OutEnvironment);
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
 	}

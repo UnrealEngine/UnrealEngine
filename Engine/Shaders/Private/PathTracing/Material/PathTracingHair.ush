@@ -5,16 +5,12 @@
 #include "PathTracingMaterialCommon.ush"
 #include "/Engine/Private/HairShadingCommon.ush"
 
-#ifndef PATH_TRACER_HAIR_SHADING_MODEL
-#define PATH_TRACER_HAIR_SHADING_MODEL				2 // 0: zinke diffuse (a simple, cheap model for performance testing)
+#define PATH_TRACER_HAIR_SHADING_MODEL				1 // 0: zinke diffuse (a simple, cheap model for performance testing)
                                                       // 1: chiang principled hair (a sophisticated model with specular reflection/transmission)
                                                       // 2: chiang far-field hair (a cheaper, far-field approximation of the above chiang model)
-#endif
 
-#ifndef PATH_TRACER_HAIR_ANISOTROPIC_ROUGHNESS
 #define PATH_TRACER_HAIR_ANISOTROPIC_ROUGHNESS		0 // 0: drive the azimuthal roughness from the longitudinal one (matches the raster path)
                                                       // 1: honor the material's azimuthal roughness input
-#endif
 
 
 // Shared routines
@@ -179,31 +175,48 @@ struct FHairData
 	float3 LobeCdf; // Normalized sum to help select a lobe
 };
 
-FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, float AzimuthalRoughness, float h, float Specular)
+// Chiang et al. - Eq(7)
+float ChiangRoughnessToVariance(float Roughness)
 {
-	FHairData Result = (FHairData)0;
-	// Longitudinal roughness
-	float Bm = max(LongitudinalRoughness, 0.01); // avoid tiny values
+	float Bm = max(Roughness, 0.01); // avoid tiny values
 	float Bm2 = Bm * Bm;
 	float Bm4 = Bm2 * Bm2;
 	float Bm8 = Bm4 * Bm4;
 	float Bm10 = Bm8 * Bm2;
 	float Bm20 = Bm10 * Bm10;
-	// Chiang et al. - Eq(7)
-	Result.v0 = Pow2(0.726 * Bm + 0.812 * Bm2 + 3.7 * Bm20);
-	Result.v1 = 0.25 * Result.v0;
-	Result.v2 = 4.00 * Result.v0;
-	Result.v3 = Result.v2;
+	return Pow2(0.726 * Bm + 0.812 * Bm2 + 3.7 * Bm20);
+}
 
-	// Azimuthal roughness
+// Chiang et al. - Eq(8) + Eq(12)
+float ChiangAzimuthalRoughnessToScale(float AzimuthalRoughness)
+{
 	float Bn = max(AzimuthalRoughness, 0.01);
 	float Bn2 = Bn * Bn;
 	float Bn4 = Bn2 * Bn2;
 	float Bn8 = Bn4 * Bn4;
 	float Bn11 = Bn8 * Bn2 * Bn;
 	float Bn22 = Bn11 * Bn11;
-	// Chiang et al. - Eq(8) + Eq(12)
-	Result.s = GAUSSIAN_TO_LOGISTIC * (0.265 * Bn + 1.194 * Bn2 + 5.372 * Bn22);
+	return GAUSSIAN_TO_LOGISTIC * (0.265 * Bn + 1.194 * Bn2 + 5.372 * Bn22);
+}
+
+// Chiang et al. - Eq(9)
+float3 ChiangColorToSigma(float AzimuthalRoughness, float3 Color)
+{
+	float Bn = max(AzimuthalRoughness, 0.01);
+	return Pow2(log(max(Color, 1e-4)) / ((((((0.245 * Bn) + 5.574) * Bn - 10.73) * Bn + 2.532) * Bn - 0.215) * Bn + 5.969));
+}
+
+FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, float AzimuthalRoughness, float h, float Specular)
+{
+	FHairData Result = (FHairData)0;
+	// Longitudinal roughness
+	Result.v0 = ChiangRoughnessToVariance(LongitudinalRoughness);
+	Result.v1 = 0.25 * Result.v0;
+	Result.v2 = 4.00 * Result.v0;
+	Result.v3 = Result.v2;
+
+	// Azimuthal roughness
+	Result.s = ChiangAzimuthalRoughnessToScale(AzimuthalRoughness);
 
 	// Specular to Eta
 	float F0 = Specular * 0.08;
@@ -246,8 +259,7 @@ FHairData PrepareHairData(float3 V, float3 Color, float LongitudinalRoughness, f
 	float CosTheta = CosThetaO * CosGammaO;
 	float F = F_Schlick(F0, F90, CosTheta).x;
 
-	// Chiang et al. - Eq(9)
-	float3 SigmaA = Pow2(log(max(Color, 1e-4)) / ((((((0.245 * Bn) + 5.574) * Bn - 10.73) * Bn + 2.532) * Bn - 0.215) * Bn + 5.969));
+	float3 SigmaA = ChiangColorToSigma(AzimuthalRoughness, Color);
 	
 	// Zinke 2007 - Eq(20)
 	float3 T = exp(-SigmaA * (2 * sqrt(CosGammaT2 / CosThetaT2)));
@@ -273,7 +285,7 @@ FMaterialSample Hair_SampleMaterial(
 	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
 
 	const float3 V = mul(HairBasis, V_World); // TODO: simplify this since HairBasis is already sort of aligned with V ?
-	const float h = 2 * Payload.GetHairPrimitiveUV().y - 1; // remap back to [-1,1]
+	const float h = 1 - 2 * Payload.GetHairPrimitiveUV().y; // remap back to [-1,1]
 	const float LongitudinalRoughness = Payload.GetHairLongitudinalRoughness();
 	const float AzimuthalRoughness = GetHairAzimuthalRoughness(LongitudinalRoughness, Payload.GetHairAzimuthalRoughness());
 	const FHairData HairData = PrepareHairData(V, Payload.GetBaseColor(), LongitudinalRoughness, AzimuthalRoughness, h, Payload.GetHairSpecular());
@@ -312,9 +324,9 @@ FMaterialSample Hair_SampleMaterial(
 	}
 
 	// 2) Sample longitudinal angle
-	const float CosTheta = 1 + v * log(RandSample.x + (1 - RandSample.x) * exp(-2 / v));
+	const float CosTheta = clamp(1 + v * log(RandSample.x + (1 - RandSample.x) * exp(-2 / v)), -1.0, 1.0);
 	const float CosPhi = cos(2 * PI * RandSample.y);
-	const float SinThetaI = -CosTheta * SinThetaOp + sqrt((1 - CosTheta * CosTheta) * (1 - SinThetaOp * SinThetaOp)) * CosPhi;
+	const float SinThetaI = -CosTheta * SinThetaOp + sqrt(saturate((1 - CosTheta * CosTheta) * (1 - SinThetaOp * SinThetaOp))) * CosPhi;
 	const float CosThetaI = TrigInverse(SinThetaI);
 
 	// 3) Sample Azimuthal angle
@@ -352,7 +364,7 @@ FMaterialEval Hair_EvalMaterial(
 
 	const float3 V = mul(HairBasis, V_World);
 	const float3 L = mul(HairBasis, L_World);
-	const float h = 2 * Payload.GetHairPrimitiveUV().y - 1; // remap back to [-1,1]
+	const float h = 1 - 2 * Payload.GetHairPrimitiveUV().y; // remap back to [-1,1]
 	const float LongitudinalRoughness = Payload.GetHairLongitudinalRoughness();
 	const float AzimuthalRoughness = GetHairAzimuthalRoughness(LongitudinalRoughness, Payload.GetHairAzimuthalRoughness());
 	const FHairData HairData = PrepareHairData(V, Payload.GetBaseColor(), LongitudinalRoughness, AzimuthalRoughness, h, Payload.GetHairSpecular());
