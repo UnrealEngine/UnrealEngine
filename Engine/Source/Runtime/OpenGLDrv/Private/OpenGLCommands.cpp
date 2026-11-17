@@ -931,11 +931,11 @@ static constexpr uint32 OpenGLUniformBlockOffsetAlignment = 256u;
 
 void FOpenGLDynamicRHI::BindUniformBlock(EShaderFrequency ShaderFrequency, uint32 BufferIndex, FOpenGLShaderResourceView* SRV)
 {
-	UE::RHI::Private::ValidateUniformBlockBind(*SRV, SRV->GetDesc().Buffer.SRV.OffsetInBytes, SRV->UniformBlockDynamicOffset, OpenGLUniformBlockOffsetAlignment);
+	UE::RHI::Private::ValidateUniformBlockBind(*SRV, SRV->GetDesc().Buffer.SRV.OffsetInBytes, 0u, OpenGLUniformBlockOffsetAlignment);
 
 	PendingState.BoundUniformBlocks[ShaderFrequency][BufferIndex] = SRV;
 	PendingState.ActiveUniformBlocksMask[ShaderFrequency] |= 1u << BufferIndex;
-	PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][BufferIndex] = SRV->UniformBlockDynamicOffset;
+	PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][BufferIndex] = 0u;
 	PendingState.DirtyUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
 	PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << BufferIndex;
 
@@ -951,8 +951,9 @@ void FOpenGLDynamicRHI::RHISetUniformBlockOffset(FRHIShaderResourceView* InSRV, 
 	FOpenGLShaderResourceView* SRV = ResourceCast(InSRV);
 	UE::RHI::Private::ValidateUniformBlockBind(*SRV, SRV->GetDesc().Buffer.SRV.OffsetInBytes, InDynamicOffset, OpenGLUniformBlockOffsetAlignment);
 
-	// Resolved in ApplyUniformBlockOffsets at draw time, so this is order-independent with the resource table walk.
-	SRV->UniformBlockDynamicOffset = InDynamicOffset;
+	// Staged in the context, not on the view: the view outlives the draw and can be reused by another binding.
+	// Resolved in ApplyUniformBlockOffsets when the next draw or dispatch commits, so it is order-independent with the resource table walk.
+	PendingState.SetPendingUniformBlockOffset(InSRV, InDynamicOffset);
 }
 
 void FOpenGLDynamicRHI::ApplyUniformBlockOffsets(EShaderFrequency ShaderFrequency)
@@ -963,10 +964,10 @@ void FOpenGLDynamicRHI::ApplyUniformBlockOffsets(EShaderFrequency ShaderFrequenc
 		const uint32 SlotIndex = FMath::CountTrailingZeros(Mask);
 		Mask &= ~(1u << SlotIndex);
 
-		const FOpenGLShaderResourceView* SRV = ResourceCast(PendingState.BoundUniformBlocks[ShaderFrequency][SlotIndex]);
-		if (PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] != SRV->UniformBlockDynamicOffset)
+		const uint32 DynamicOffset = PendingState.GetPendingUniformBlockOffset(PendingState.BoundUniformBlocks[ShaderFrequency][SlotIndex]);
+		if (PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] != DynamicOffset)
 		{
-			PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] = SRV->UniformBlockDynamicOffset;
+			PendingState.BoundUniformBuffersDynamicOffset[ShaderFrequency][SlotIndex] = DynamicOffset;
 			PendingState.DirtyRealUniformBuffers[ShaderFrequency] |= 1u << SlotIndex;
 		}
 	}
@@ -2092,6 +2093,7 @@ void FOpenGLDynamicRHI::CommitNonComputeShaderConstants()
 	ApplyUniformBlockOffsets(SF_Vertex);
 	ApplyUniformBlockOffsets(SF_Pixel);
 	ApplyUniformBlockOffsets(SF_Geometry);
+	PendingState.PendingUniformBlockOffsets.Reset();
 
 	if (PendingState.DirtyRealUniformBuffers[SF_Vertex] ||
 		PendingState.DirtyRealUniformBuffers[SF_Pixel] ||
@@ -2175,6 +2177,7 @@ void FOpenGLDynamicRHI::CommitComputeShaderConstants(FOpenGLComputeShader* Compu
 	PendingState.LinkedProgramAndDirtyFlag = nullptr;
 
 	ApplyUniformBlockOffsets(SF_Compute);
+	PendingState.PendingUniformBlockOffsets.Reset();
 
 	if (PendingState.DirtyRealUniformBuffers[SF_Compute])
 	{
@@ -2875,6 +2878,7 @@ FDynamicRHI::FRHIFinalizeContextsResult FOpenGLDynamicRHI::RHIFinalizeContexts(F
 	// Flag all slots dirty so the resource table walk rebinds before the next draw.
 	FMemory::Memset(PendingState.BoundUniformBlocks, 0, sizeof(PendingState.BoundUniformBlocks));
 	FMemory::Memset(PendingState.ActiveUniformBlocksMask, 0, sizeof(PendingState.ActiveUniformBlocksMask));
+	PendingState.PendingUniformBlockOffsets.Reset();
 	for (int32 Frequency = 0; Frequency < SF_NumStandardFrequencies; ++Frequency)
 	{
 		PendingState.DirtyUniformBuffers[Frequency] = MAX_uint16;

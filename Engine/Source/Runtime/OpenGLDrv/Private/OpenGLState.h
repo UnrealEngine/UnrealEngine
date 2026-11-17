@@ -15,6 +15,7 @@
 
 #include "RHIDefinitions.h"
 #include "Containers/StaticArray.h"
+#include "Algo/Find.h"
 #include "RHI.h"
 #include "OpenGLResources.h"
 
@@ -477,6 +478,15 @@ struct FOpenGLRHIState final : public FOpenGLCommonState
 	/** Bit i is set if BoundUniformBlocks[freq][i] holds a live UniformBlock binding. */
 	uint32 ActiveUniformBlocksMask[SF_NumStandardFrequencies];
 
+	struct FPendingUniformBlockOffset
+	{
+		const FRHIShaderResourceView* SRV;
+		uint32 Offset;
+	};
+
+	/** Dynamic offsets for the next draw or dispatch, keyed by UniformBlock SRV; an SRV without an entry binds at offset 0. */
+	TArray<FPendingUniformBlockOffset, TInlineAllocator<2>> PendingUniformBlockOffsets;
+
 	/** Bit i is set if real (not emulated) uniform buffer slot i needs rebinding before the next draw call. */
 	uint16 DirtyRealUniformBuffers[SF_NumStandardFrequencies];
 	/** Bit array to track which uniform buffers have changed since the last draw call. */
@@ -535,6 +545,23 @@ struct FOpenGLRHIState final : public FOpenGLCommonState
 	~FOpenGLRHIState()
 	{
 		CleanupResources();
+	}
+
+	void SetPendingUniformBlockOffset(const FRHIShaderResourceView* SRV, uint32 Offset)
+	{
+		if (FPendingUniformBlockOffset* Pending = Algo::FindBy(PendingUniformBlockOffsets, SRV, &FPendingUniformBlockOffset::SRV))
+		{
+			Pending->Offset = Offset;
+			return;
+		}
+
+		PendingUniformBlockOffsets.Add({ SRV, Offset });
+	}
+
+	uint32 GetPendingUniformBlockOffset(const FRHIShaderResourceView* SRV) const
+	{
+		const FPendingUniformBlockOffset* Pending = Algo::FindBy(PendingUniformBlockOffsets, SRV, &FPendingUniformBlockOffset::SRV);
+		return Pending ? Pending->Offset : 0u;
 	}
 
 	virtual void InitializeResources(int32 NumCombinedTextures, int32 NumComputeUAVUnits) override;

@@ -1313,9 +1313,6 @@ public:
 
 	int32 LimitMip = -1;
 
-	/** Per-draw uniform block offset, added to the view's own offset. On the view rather than the context because GL is single-context. */
-	uint32 UniformBlockDynamicOffset = 0;
-
 private:
 	void Invalidate();
 	bool OwnsResource = false;
