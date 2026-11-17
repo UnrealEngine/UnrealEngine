@@ -397,7 +397,10 @@ bool IsHairVisibilityComputeRasterForwardEnabled(EShaderPlatform InPlatform)
 
 bool IsHairVisibilityComputeRasterContinuousLODEnabled()
 {
-	return IsHairStrandContinuousDecimationReorderingEnabled() && IsHairVisibilityComputeRasterEnabled() && (CVarHairStrandsVisibilityComputeRaster_ContinuousLOD.GetValueOnAnyThread() > 0);
+	// (continuous LOD needs the compute raster visibility path, which a platform without texture atomics never takes:
+	// GetHairVisibilityRenderMode uses MSAA visibility there)
+	return IsHairStrandContinuousDecimationReorderingEnabled() && IsHairVisibilityComputeRasterEnabled() && (CVarHairStrandsVisibilityComputeRaster_ContinuousLOD.GetValueOnAnyThread() > 0)
+		&& FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(GMaxRHIShaderPlatform);
 }
 
 uint32 FHairGroupPublicData::GetActiveStrandsPointCount(bool bPrevious) const
