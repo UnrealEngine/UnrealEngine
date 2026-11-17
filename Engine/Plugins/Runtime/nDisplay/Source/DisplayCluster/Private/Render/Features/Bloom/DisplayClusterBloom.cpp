@@ -31,6 +31,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Misc/ScopeLock.h"
@@ -172,7 +173,34 @@ namespace UE::DisplayCluster::Bloom::Private
 		// The faces follow the actor's rotation, which carries the anti-aliasing jitter.
 		Component->bCaptureRotation = true;
 
+		// Lumen keeps its history in the capture's rendering state from one capture to the next, and traces with hardware
+		// ray tracing when the project has it, as in the views.
+		Component->bAlwaysPersistRenderingState = true;
+		Component->bUseRayTracingIfEnabled = true;
+
 		return Capture;
+	}
+
+	/**
+	 * Lights the capture as the views that read the map are lit by default: with Lumen global illumination and reflections
+	 * when the project uses them, which a scene capture otherwise turns off. Screen-space methods stay off, as they do not
+	 * cross the cube's faces. A post-process volume that changes the methods changes them for the views only.
+	 */
+	static void UpdateLightingMethods(USceneCaptureComponentCube& InOutComponent)
+	{
+		static const TConsoleVariableData<int32>* const DynamicGlobalIlluminationMethod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DynamicGlobalIlluminationMethod"));
+		static const TConsoleVariableData<int32>* const ReflectionMethod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionMethod"));
+
+		const bool bLumenGlobalIllumination = DynamicGlobalIlluminationMethod
+			&& DynamicGlobalIlluminationMethod->GetValueOnGameThread() == static_cast<int32>(EDynamicGlobalIlluminationMethod::Lumen);
+		const bool bLumenReflections = ReflectionMethod
+			&& ReflectionMethod->GetValueOnGameThread() == static_cast<int32>(EReflectionMethod::Lumen);
+
+		FPostProcessSettings& Settings = InOutComponent.PostProcessSettings;
+		Settings.bOverride_DynamicGlobalIlluminationMethod = true;
+		Settings.DynamicGlobalIlluminationMethod = bLumenGlobalIllumination ? EDynamicGlobalIlluminationMethod::Lumen : EDynamicGlobalIlluminationMethod::None;
+		Settings.bOverride_ReflectionMethod = true;
+		Settings.ReflectionMethod = bLumenReflections ? EReflectionMethod::Lumen : EReflectionMethod::None;
 	}
 
 	/** Adds the actors of a visibility list that are in the world: its actor references and the actors on its layers. */
@@ -396,6 +424,7 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 
 	USceneCaptureComponentCube* Component = CaptureActor->GetCaptureComponentCube();
 	UpdateHiddenActors(*World, InRootActor, InCamera, *Component);
+	UpdateLightingMethods(*Component);
 	UTextureRenderTargetCube* Target = Component->TextureTarget;
 	if (Target->SizeX != InCaptureSize || Target->OverrideFormat != PF_FloatRGBA)
 	{
