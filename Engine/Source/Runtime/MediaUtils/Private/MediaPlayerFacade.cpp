@@ -24,6 +24,7 @@
 #include "Math/NumericLimits.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeTryLock.h"
 #include "Modules/ModuleManager.h"
 
 #include "MediaHelpers.h"
@@ -2527,7 +2528,11 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 		}
 
 		// Check if primary audio sink needs a change and make sure invalid sinks are purged at all times
-		PrimaryAudioSink = AudioSampleSinks.GetPrimaryAudioSink();
+		// (lock: TickTickable() reads these on the ticker thread)
+		{
+			FScopeLock Lock(&CriticalSection);
+			PrimaryAudioSink = AudioSampleSinks.GetPrimaryAudioSink();
+		}
 	}
 }
 
@@ -3880,9 +3885,17 @@ void FMediaPlayerFacade::ReceiveMediaEvent(EMediaEvent Event)
 				//     -> hence we will not see (other then one initial purge) any purging of samples here!
 				// )
 				TRange<FMediaTimeStamp> TimeRange;
-				if (!GetCurrentPlaybackTimeRange(TimeRange, Rate, FTimespan::FromMilliseconds(kOutdatedSamplePurgeRange), true))
 				{
-					return;
+					// PrimaryAudioSink needs the lock. Only try it: blocking can deadlock with DestroyPlayer(). Purge is just a hint.
+					FScopeTryLock TryLock(&CriticalSection);
+					if (!TryLock.IsLocked())
+					{
+						return;
+					}
+					if (!GetCurrentPlaybackTimeRange(TimeRange, Rate, FTimespan::FromMilliseconds(kOutdatedSamplePurgeRange), true))
+					{
+						return;
+					}
 				}
 
 				bool bReverse = (Rate < 0.0f);
