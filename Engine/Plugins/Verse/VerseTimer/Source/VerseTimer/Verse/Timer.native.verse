@@ -406,8 +406,9 @@ timer<public> := class(clock, playable):
     GetSeconds<override><final>()<reads>:float=
         Seconds? or StartSeconds
 
-    # Returns the number of seconds remaining before this timer reaches EndSeconds, accounting for play direction but not PlayRate
-    # If GetSeconds() is beyond EndSeconds in the direction of (StartSeconds -> EndSeconds), a negative value will be returned
+    @available{MinUploadedAtFNVersion := 4410}
+    @doc("Returns the number of seconds remaining before this timer reaches EndSeconds, accounting for play direction but not PlayRate.{
+         }If GetSeconds() is beyond EndSeconds in the direction of (StartSeconds -> EndSeconds), a negative value will be returned.")
     GetRemainingSeconds<public><final>()<reads>:float=
         if (EndSeconds >= StartSeconds):
             EndSeconds - GetSeconds()
