@@ -32,7 +32,7 @@ namespace UE::UAF::Editor
  *   - Otherwise resolves the binding against the given FUAFAssetInstance, falling back
  *     to ConstantValue on failure.
  */
-USTRUCT(MinimalAPI)
+USTRUCT(MinimalAPI, meta=(PythonType))
 struct FBindableValueBase
 {
 	GENERATED_BODY()

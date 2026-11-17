@@ -40,6 +40,9 @@ namespace UnrealBuildTool.Rules
 						"RigVM",
 						"RigVMDeveloper",
 						"UAFControlRig",
+						"GraphEditor",
+						"Slate",
+						"SlateCore",
 					}
 				);
 			}

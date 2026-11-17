@@ -4,14 +4,20 @@
 #include "BindableValue/UAFBindableOutputTypes.h"
 
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "AnimNode/UAFAnimTreeController.h"
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
+#include "AnimNode/UAFAnimTreeGraphLayout.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
 #include "AnimNode/UAFAnimTreeWorkspaceAssetUserData.h"
 #include "BindingPropertyUtils.h"
+#include "CoreGlobals.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Misc/ITransaction.h"
+#include "Templates/UnrealTemplate.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 #include "UAFCompilationScope.h"
 
@@ -38,12 +44,24 @@ UUAFAnimTreeEdGraph* UUAFAnimTree_EditorData::GetOrCreateGraph()
 	// if we don't have a graph, it's an old asset that needs one created from the Desc
 	if (Graph == nullptr)
 	{
+		// The first access can come inside a transaction, such as a script's undo bracket.
+		// Recording the migration there would let an undo empty the new graph, and the recompile that follows would bake
+		// that over the NodeDesc, the only copy of the authored tree.
+		TGuardValue<ITransaction*> UndoGuard(GUndo, nullptr);
+
 		CreateNewGraph();
 
 		const UE::UAF::UUAFAnimTree* Asset = GetTypedOuter<UE::UAF::UUAFAnimTree>();
 		if (Asset != nullptr && Asset->NodeDesc.IsValid())
 		{
 			UE::UAF::UncookedOnly::AnimTreeGraph::InitializeGraphFromNodeDesc(*Graph, *Asset);
+
+			// Migration builds the nodes at the origin.
+			// Laying them out here covers a migration with no graph editor open, which would otherwise save them stacked.
+			if (UUAFAnimTreeEdGraphOutputNode* OutputNode = Graph->FindOutputNode())
+			{
+				UE::UAF::UncookedOnly::AnimTreeGraph::Layout::LayoutFrom(*OutputNode, UE::UAF::UncookedOnly::AnimTreeGraph::Layout::FLayoutRequest());
+			}
 		}
 	}
 
@@ -53,6 +71,17 @@ UUAFAnimTreeEdGraph* UUAFAnimTree_EditorData::GetOrCreateGraph()
 void UUAFAnimTree_EditorData::NotifyAnimTreeGraphModified()
 {
 	RequestAutoVMRecompilation();
+}
+
+UUAFAnimTreeController* UUAFAnimTree_EditorData::GetOrCreateAnimTreeController()
+{
+	if (Controller == nullptr)
+	{
+		// RF_Transient keeps the object out of saves; the NonTransactional property keeps undo from clearing the pointer.
+		Controller = NewObject<UUAFAnimTreeController>(this, TEXT("AnimTreeController"), RF_Transient);
+	}
+
+	return Controller;
 }
 
 void UUAFAnimTree_EditorData::PreSave(FObjectPreSaveContext ObjectSaveContext)

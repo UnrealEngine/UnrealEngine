@@ -68,8 +68,11 @@ public:
 	/** Input pins in child node entry order, which is the order they appear on the node. */
 	UE_API void GetInputPins(TArray<UEdGraphPin*>& OutPins) const;
 
-	/** Clear all child node properties from this Node's AnimNodeDesc */
+	/** Clear all child node properties from this Node's AnimNodeDesc, and give it this node's name, see SyncNodeName */
 	UE_API void SanitizeChildNodeEntries();
+
+	/** Writes this node's name into its descriptor's NodeName, as it is whenever the node is made, renamed or edited. */
+	void SyncNodeName();
 
 	/**
 	 * Replaces the descriptor with the one old content should hold, when it asks to be replaced.
@@ -114,9 +117,13 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 	// UEdGraphNode interface
 	UE_API virtual void AllocateDefaultPins() override;
+	UE_API virtual void PostPlacedNewNode() override;
+	UE_API virtual void PostPasteNode() override;
 	UE_API virtual void ReconstructNode() override;
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API virtual FText GetTooltipText() const override;
