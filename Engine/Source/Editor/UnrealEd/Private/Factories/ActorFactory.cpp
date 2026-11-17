@@ -456,7 +456,7 @@ ULevel* UActorFactory::ValidateSpawnActorLevel(ULevel* InLevel, const FActorSpaw
 
 bool UActorFactory::PreSpawnActor( UObject* Asset, FTransform& InOutLocation)
 {
-	UE_LOGF(LogActorFactory, Log, "Actor Factory attempting to spawn %ls", *Asset->GetFullName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory attempting to spawn %ls", *GetFullNameSafe(Asset));
 
 	// Subclasses may implement this to set up a spawn or to adjust the spawn location or rotation.
 	return true;
@@ -496,7 +496,7 @@ AActor* UActorFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, const FTran
 
 void UActorFactory::PostSpawnActor( UObject* Asset, AActor* NewActor)
 {
-	UE_LOGF(LogActorFactory, Log, "Actor Factory spawned %ls as actor: %ls", *Asset->GetFullName(), *NewActor->GetFullName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory spawned %ls as actor: %ls", *GetFullNameSafe(Asset), *NewActor->GetFullName());
 }
 
 FString UActorFactory::GetDefaultActorLabelForAsset(const UObject* Asset)
