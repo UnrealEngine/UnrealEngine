@@ -99,6 +99,44 @@ void UUAFAnimTreeEdGraphNode::SanitizeChildNodeEntries()
 			Entry.Property->ContainerPtrToValuePtr<FInstancedStruct>(DescMemory)->Reset();
 		}
 	}
+
+	SyncNodeName();
+}
+
+void UUAFAnimTreeEdGraphNode::SyncNodeName()
+{
+	if (NodeData.IsValid())
+	{
+		NodeData.GetMutable().NodeName = GetFName();
+	}
+}
+
+void UUAFAnimTreeEdGraphNode::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	SyncNodeName();
+}
+
+void UUAFAnimTreeEdGraphNode::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	SyncNodeName();
+}
+
+void UUAFAnimTreeEdGraphNode::PostPlacedNewNode()
+{
+	Super::PostPlacedNewNode();
+
+	SyncNodeName();
+}
+
+void UUAFAnimTreeEdGraphNode::PostPasteNode()
+{
+	Super::PostPasteNode();
+
+	SyncNodeName();
 }
 
 void UUAFAnimTreeEdGraphNode::MarkGraphModifiedForCompile()

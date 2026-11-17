@@ -56,6 +56,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return EnumValueToPythonString(StaticEnum<T>(), Value);
 	}
+
+	/** Returns the Python expression that names InStruct, such as unreal.RigElementKey. Returns an empty name without Python. */
+	RIGVMDEVELOPER_API FString StructToPythonName(const UScriptStruct* InStruct);
+
+	/** Returns the Python name of the property InPropertyName on InStruct, such as tool_tip. Returns an empty name when InStruct has no such property, or without Python. */
+	RIGVMDEVELOPER_API FString PropertyToPythonName(const UStruct* InStruct, const FName& InPropertyName);
 	
 #if WITH_EDITOR
 	RIGVMDEVELOPER_API void Print(const FString& BlueprintTitle, const FString& InMessage);

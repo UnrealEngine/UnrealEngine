@@ -3,11 +3,15 @@
 #pragma once
 
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Math/MathFwd.h"
+#include "Templates/SharedPointer.h"
 
 class FSlateRect;
+class SGraphEditor;
 class UEdGraph;
 class UEdGraphNode;
 class UObject;
@@ -42,8 +46,11 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 	 */
 	UE_API bool CanPasteText(const UUAFAnimTreeEdGraph& Graph, const FString& PastedText);
 
-	/** Creates nodes from PastedText near Location. Returns what was created, empty if nothing was understood. */
-	UE_API FGraphBuildResult PasteText(UUAFAnimTreeEdGraph& Graph, const FVector2f& Location, const FString& PastedText);
+	/**
+	 * Creates nodes from PastedText near Location. Returns what was created, empty if nothing was understood.
+	 * With bRelayoutOnceMeasured, a built subtree is laid out again on later frames, once its nodes have been measured.
+	 */
+	UE_API FGraphBuildResult PasteText(UUAFAnimTreeEdGraph& Graph, const FVector2f& Location, const FString& PastedText, bool bRelayoutOnceMeasured = true);
 
 	/**
 	 * Makes the compiler message badge on node widgets get updated as messages are added and removed.
@@ -74,6 +81,12 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 	UE_API void LayoutSubtreeInPlace(UEdGraphNode& Root);
 
 	/**
+	 * Node's size as its widget draws it. False when the node has no widget yet, or one that has not been measured, such
+	 * as when the graph is not open in a panel.
+	 */
+	bool GetMeasuredNodeSize(const UEdGraphNode& Node, FVector2f& OutSize);
+
+	/**
 	 * Records Selection as what is selected in the panel showing Graph, for GetSelectionBounds. Called from the graph
 	 * document's selection changed event, empty selections included, since that event comes from the panel in use.
 	 */
@@ -87,6 +100,25 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 	 * False when nothing is selected.
 	 */
 	UE_API bool GetSelectionBounds(const UEdGraph& Graph, FSlateRect& OutBounds);
+
+	/**
+	 * Records Panel as a workspace panel showing Graph, for FocusNodes and GetRecordedSelection.
+	 * Called when the workspace makes the graph document's widget.
+	 * Other graph editors, such as a diff view, are never recorded.
+	 */
+	UE_API void RecordGraphPanel(const UEdGraph& Graph, const TSharedRef<SGraphEditor>& Panel);
+
+	/**
+	 * The nodes last recorded as selected in Graph that are still in it.
+	 * False when no recorded panel still shows Graph, or none has reported a selection since it opened.
+	 */
+	bool GetRecordedSelection(const UEdGraph& Graph, TArray<UEdGraphNode*>& OutNodes);
+
+	/**
+	 * Selects Nodes in every recorded panel showing Graph, replacing the selection, and frames them.
+	 * False when no recorded panel shows Graph.
+	 */
+	bool FocusNodes(const UEdGraph& Graph, TConstArrayView<UEdGraphNode*> Nodes);
 }
 
 #undef UE_API

@@ -20,7 +20,6 @@
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimTreeEdGraphSchema)
 
@@ -230,8 +229,6 @@ void UUAFAnimTreeEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 
 	for (const UScriptStruct* DescStruct : GetInstantiableDescStructs())
 	{
-		const bool bIsModifier = DescStruct->IsChildOf(UE::UAF::FUAFModifierAnimNodeDesc::StaticStruct());
-
 		if (bRequireChildEntry && GetChildNodeEntries(DescStruct).IsEmpty())
 		{
 			continue;
@@ -242,10 +239,8 @@ void UUAFAnimTreeEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 			continue;
 		}
 
-		const FText Category = bIsModifier ? LOCTEXT("ModifierCategory", "Modifiers") : LOCTEXT("AnimNodeCategory", "Anim Nodes");
-
 		ContextMenuBuilder.AddAction(MakeShared<FUAFAnimTreeSchemaAction_NewNode>(
-			Category,
+			GetDescStructCategory(DescStruct),
 			DescStruct->GetDisplayNameText(),
 			DescStruct->GetToolTipText(),
 			/*Grouping*/ 0,

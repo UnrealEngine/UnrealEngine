@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
@@ -129,6 +132,39 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		 * graph is not open.
 		 */
 		static UE_API FGetSelectionBounds GetSelectionBounds;
+
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetSelectedNodes, const UEdGraph&, TArray<UEdGraphNode*>&);
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FFocusNodes, const UEdGraph&, TConstArrayView<UEdGraphNode*>);
+
+		/**
+		 * The selection in the panels showing a graph, and framing nodes in them, for scripts.
+		 * Selection belongs to the panels, so these live in the editor module.
+		 * GetSelectedNodes reads the selection the panel in use last reported, and is false when no panel has reported one.
+		 * FocusNodes selects and frames the nodes in every workspace panel showing the graph, and is false when there is none.
+		 */
+		static UE_API FGetSelectedNodes GetSelectedNodes;
+		static UE_API FFocusNodes FocusNodes;
+
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetMeasuredNodeSize, const UEdGraphNode&, FVector2f&);
+
+		/**
+		 * A node's size as its widget draws it, for a layout run from outside the graph editor. False when the node has
+		 * no widget that has been measured, such as when the graph is not open; the layout then estimates the size.
+		 */
+		static UE_API FGetMeasuredNodeSize GetMeasuredNodeSize;
+
+		DECLARE_DELEGATE_RetVal_OneParam(FString, FExportNodesToText, const TSet<UObject*>&);
+		DECLARE_DELEGATE_RetVal_FourParams(FGraphBuildResult, FPasteText, UUAFAnimTreeEdGraph&, const FVector2f&, const FString&, bool);
+
+		/**
+		 * The clipboard format, which lives in the editor module with the copy and paste commands. ExportNodesToText
+		 * serialises nodes and the links between them; PasteText turns that text - or a copied descriptor, or asset
+		 * references - back into nodes around a location.
+		 * PasteText's bool asks for the layout to run again on later frames, once new nodes have been measured.
+		 * A script passes false, so the positions are final when the paste returns.
+		 */
+		static UE_API FExportNodesToText ExportNodesToText;
+		static UE_API FPasteText PasteText;
 	};
 
 	/**
@@ -146,13 +182,40 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	UE_API FGraphBuildResult BuildNodesFromDescEx(UUAFAnimTreeEdGraph& Graph, const FUAFAnimNodeDescEx& DescEx);
 
 	/**
+	 * The descriptor RootNode and everything feeding it compile to, with each pose input holding its child, which
+	 * BuildNodesFromDesc turns back into the same nodes. A FUAFAnimNodeDescEx input holds its child as its base only, with
+	 * no baked copy. A disabled node is an error, since the descriptor would hold only its first input and replacing the
+	 * subtree with it would lose the rest. Changes nothing in the graph, and badges no node: what a compile would report as
+	 * an error is added to OutErrors instead.
+	 */
+	TInstancedStruct<FUAFAnimNodeDesc> ReadSubtreeAsDesc(UUAFAnimTreeEdGraphNode& RootNode, TArray<FString>& OutErrors);
+
+	/**
 	 * Upgrade old content creating graph nodes from the NodeDescEx and linking the output node.
 	 * Nodes are created with no positions of their own; the editor lays the graph out after migrating.
 	 */
 	UE_API void InitializeGraphFromNodeDesc(UUAFAnimTreeEdGraph& Graph, const UUAFAnimTree& Asset);
 
-	/** Removes Node from its graph, joining its first child to whatever was consuming its pose. */
+	/**
+	 * Removes Node from its graph and breaks its links. Every removal goes through here, so that a removed node's name is
+	 * free to take: a removed node keeps its name until it is collected, and the undo buffer keeps it alive, so it moves to
+	 * the transient package. An undo puts it back in the graph under its name.
+	 */
+	UE_API void RemoveNodeFromGraph(UEdGraphNode& Node);
+
+	/** Removes Node from its graph as RemoveNodeFromGraph does, joining its first child to whatever was consuming its pose. */
 	UE_API void RemoveNodePreservingConnections(UUAFAnimTreeEdGraphNode& Node);
+
+	/**
+	 * Replaces Node's descriptor with Desc, which can be of another type.
+	 *
+	 * A new type can declare different child node entries, so the pins are rebuilt and the graph notified; links on pins
+	 * the new type keeps survive, as ReconstructNode describes. Calls Modify on the node and marks the graph for compile,
+	 * but opens no transaction: the caller decides that.
+	 *
+	 * @return false, leaving the node unchanged, when Desc is invalid.
+	 */
+	UE_API bool ApplyNodeDesc(UUAFAnimTreeEdGraphNode& Node, const TInstancedStruct<FUAFAnimNodeDesc>& Desc);
 
 	/** Builds a node for an asset that has a registered descriptor factory, or returns null if it has none. */
 	UE_API UUAFAnimTreeEdGraphNode* CreateNodeForAsset(UUAFAnimTreeEdGraph& Graph, UObject* Asset, const FVector2f& Location);

@@ -12,6 +12,7 @@
 
 class FCompilerResultsLog;
 class UAssetUserData;
+class UUAFAnimTreeController;
 class UUAFAnimTreeAssetFactory;
 class UUAFAnimTreeEdGraph;
 struct FRigVMCompileSettings;
@@ -38,6 +39,7 @@ public:
 	/**
 	 * Get the authoring graph for this asset, creating it on first access for content authored before the graph
 	 * editor existed. That migration reads the asset's NodeDesc, so it has to happen before anything bakes over it.
+	 * The migration is never part of an open transaction, and it lays the new nodes out with estimated sizes.
 	 */
 	UE_API UUAFAnimTreeEdGraph* GetOrCreateGraph();
 
@@ -49,6 +51,12 @@ public:
 
 	/** Called by graph nodes when an edit has invalidated the baked NodeDesc. */
 	UE_API void NotifyAnimTreeGraphModified();
+
+	/** The controller scripts edit this asset's graph through, created on first use. */
+	UUAFAnimTreeController* GetOrCreateAnimTreeController();
+
+	/** Every message the last compile of this asset reported, as the compiler results show them. */
+	using Super::GetLastCompileMessages;
 
 	// UObject interface
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
@@ -68,9 +76,21 @@ private:
 	/** Bakes the graph into the asset's NodeDesc. */
 	void BakeGraphToNodeDesc(FCompilerResultsLog& Log, UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason Reason);
 
-	/** The authoring graph. */
-	UPROPERTY()
+	/**
+	 * The authoring graph.
+	 * NonTransactional, since it is set once and never cleared. Otherwise undoing an edit recorded before a migration
+	 * would set it back to null, and the next access would migrate again from a NodeDesc that predates the undo.
+	 */
+	UPROPERTY(NonTransactional)
 	TObjectPtr<UUAFAnimTreeEdGraph> Graph;
+
+	/**
+	 * The scripting controller, see GetOrCreateAnimTreeController.
+	 * Holds no authored data, so it is never saved.
+	 * NonTransactional, so an undo cannot take the controller away from a script holding it.
+	 */
+	UPROPERTY(Transient, NonTransactional)
+	TObjectPtr<UUAFAnimTreeController> Controller;
 };
 
 
