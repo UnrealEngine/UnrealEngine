@@ -77,7 +77,7 @@ public enum UhtVerseTypeSyntaxPrecedence
 /// Construct a new root property
 /// </remarks>
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
-public abstract class UhtVerseProperty(UhtVerseType outerType)
+public abstract class UhtVerseProperty(UhtVerseType outerType) : UhtResolvable
 {
 	/// <summary>
 	/// Verse type containing the type expression the property was created from
@@ -88,6 +88,11 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	/// If this is a nested verse property, this is the outer property
 	/// </summary>
 	public UhtVerseProperty? OuterProperty { get; set; } = null;
+
+	/// <summary>
+	/// Return the collection of child properties
+	/// </summary>
+	public virtual IEnumerable<UhtVerseProperty> ChildProperties => [];
 
 	/// <summary>
 	/// Formatted the given text type into the destination span
@@ -109,6 +114,17 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	/// This mirrors IsIncompleteType in VerseNativeInterfaceGen: structures and containers of structures.
 	/// </summary>
 	public virtual bool IsIncompleteType => false;
+
+	#region Property resolution support
+	/// <inheritdoc/>
+	protected override void ResolveChildren(UhtResolvePhase phase)
+	{
+		foreach (UhtVerseProperty verseProperty in ChildProperties)
+		{
+			verseProperty.Resolve(phase);
+		}
+	}
+	#endregion
 
 	/// <summary>
 	/// Append the cpp type that VNI generates for the property

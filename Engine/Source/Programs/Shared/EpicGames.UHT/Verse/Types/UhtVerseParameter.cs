@@ -11,7 +11,7 @@ namespace EpicGames.UHT.Verse.Types;
 /// <summary>
 /// Parameter of a function or parametric type
 /// </summary>
-public sealed class UhtVerseParameter
+public sealed class UhtVerseParameter : UhtResolvable
 {
 
 	/// <summary>
@@ -45,6 +45,78 @@ public sealed class UhtVerseParameter
 	/// </summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Keeping writable for now")]
 	public List<UhtVerseParameter>? Elements { get; set; }
+
+	#region Property resolution support
+	/// <inheritdoc/>
+	protected override void ResolveChildren(UhtResolvePhase phase)
+	{
+		// Don't iterate through the elements
+		Property?.Resolve(phase);
+	}
+
+	/// <summary>
+	/// Create the property for this parameter
+	/// </summary>
+	/// <param name="verseSymbolTable">Verse symbol table</param>
+	/// <param name="function">Owning function</param>
+	/// <returns></returns>
+	public bool CreateProperty(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseFunction function)
+	{
+
+		// The type of a tuple pattern is a tuple of the types of its elements, except a single element only groups the element
+		if (Elements != null)
+		{
+			bool elementsCreated = true;
+			foreach (UhtVerseParameter element in Elements)
+			{
+				elementsCreated &= element.CreateProperty(verseSymbolTable, function);
+			}
+
+			if (elementsCreated)
+			{
+				if (Elements.Count == 1)
+				{
+					Property = Elements[0].Property!;
+				}
+				else
+				{
+					UhtVerseTupleProperty tupleProperty = new(function);
+					foreach (UhtVerseParameter element in Elements)
+					{
+						tupleProperty.AddType(element.Property!);
+					}
+					Property = tupleProperty;
+				}
+			}
+			return elementsCreated;
+		}
+
+		if (Type != null)
+		{
+			// A where clause (i.e. Values:[]t where t:type) declares type variables and isn't part of the type.  Strip off the where clause
+			(StringView typeText, StringView? _) = UhtVerseTypeParts.SplitWhereClause(Type.Value.Text);
+			UhtVerseExpression type = new(typeText, Type.Value.LineNumber, Type.Value.InputStartPos);
+			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, type, function, function);
+		}
+		else if (Text.Text.Length != 0)
+		{
+			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, Text, function, function);
+		}
+		else
+		{
+			function.LogError($"Verse parameter \"{Name}\" does not have a type");
+			return false;
+		}
+
+		// Like VNI (FNativeInterfaceWriter::WriteParamStr), only parameters with a default value are passed as an option
+		// (TOptional<T> const&) since the caller may omit them.  Named parameters without a default use the type itself.
+		if (Property != null && DefaultValue != null)
+		{
+			Property = new UhtVerseOptionalProperty(function, Property);
+		}
+		return Property != null;
+	}
+	#endregion
 
 	/// <summary>
 	/// The parameter itself, or for a tuple pattern, the elements of the pattern flattened in declaration order.  VNI
@@ -115,67 +187,5 @@ public sealed class UhtVerseParameter
 	public override string ToString()
 	{
 		return Text.ToString();
-	}
-
-	/// <summary>
-	/// Resolve the property type of the parameter
-	/// </summary>
-	/// <param name="verseSymbolTable">Verse symbol table</param>
-	/// <param name="function">Owning function</param>
-	public void Resolve(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseFunction function)
-	{
-		// The type of a tuple pattern is a tuple of the types of its elements, except a single element only groups the element
-		if (Elements != null)
-		{
-			List<UhtVerseProperty> elementProperties = [];
-			foreach (UhtVerseParameter element in Elements)
-			{
-				element.Resolve(verseSymbolTable, function);
-				if (element.Property == null)
-				{
-					Property = null;
-					return;
-				}
-				elementProperties.Add(element.Property);
-			}
-			if (elementProperties.Count == 1)
-			{
-				Property = elementProperties[0];
-			}
-			else
-			{
-				UhtVerseTupleProperty tupleProperty = new(function);
-				foreach (UhtVerseProperty elementProperty in elementProperties)
-				{
-					tupleProperty.AddType(elementProperty);
-				}
-				Property = tupleProperty;
-			}
-			return;
-		}
-
-		if (Type != null)
-		{
-			// A where clause (i.e. Values:[]t where t:type) declares type variables and isn't part of the type.  Strip off the where clause
-			(StringView typeText, StringView? _) = UhtVerseTypeParts.SplitWhereClause(Type.Value.Text);
-			UhtVerseExpression type = new(typeText, Type.Value.LineNumber, Type.Value.InputStartPos);
-			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, type, function, function);
-		}
-		else if (Text.Text.Length != 0)
-		{
-			Property = UhtVersePropertyFactory.CreateProperty(verseSymbolTable, Text, function, function);
-		}
-		else
-		{
-			function.LogError($"Verse parameter \"{Name}\" does not have a type");
-			return;
-		}
-
-		// Like VNI (FNativeInterfaceWriter::WriteParamStr), only parameters with a default value are passed as an option
-		// (TOptional<T> const&) since the caller may omit them.  Named parameters without a default use the type itself.
-		if (Property != null && DefaultValue != null)
-		{
-			Property = new UhtVerseOptionalProperty(function, Property);
-		}
 	}
 }

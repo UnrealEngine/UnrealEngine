@@ -31,6 +31,22 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 	/// </summary>
 	public UhtVerseEffects Effects { get; }
 
+	/// <inheritdoc/>
+	public override IEnumerable<UhtVerseProperty> ChildProperties
+	{
+		get
+		{
+			foreach (UhtVerseProperty parameter in _parameters)
+			{
+				yield return parameter;
+			}
+			if (ReturnProperty != null)
+			{
+				yield return ReturnProperty;
+			}
+		}
+	}
+
 	/// <summary>
 	/// Construct a new instance
 	/// </summary>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
@@ -28,6 +29,16 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 
 	/// <inheritdoc/>
 	public override bool IsIncompleteType => base.IsIncompleteType || KeyProperty.IsIncompleteType;
+
+	/// <inheritdoc/>
+	public override IEnumerable<UhtVerseProperty> ChildProperties
+	{
+		get
+		{
+			yield return KeyProperty;
+			yield return ValueProperty;
+		}
+	}
 
 	/// <summary>
 	/// Construct a new instance of the given property

@@ -93,6 +93,7 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 	/// <inheritdoc/>
 	public override UhtVerseTypeRef ToTypeRef() => new(this, IsVar || IsLive || Value == null || Type != null ? TypeKind.ToFindOptions : UhtVerseFindOptions.DataTypeAlias);
 
+	#region Type resolution support
 	/// <inheritdoc/>
 	protected override void ResolveSelf(UhtResolvePhase phase)
 	{
@@ -117,6 +118,15 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		}
 		return;
 	}
+	#region Property resolution support
+
+	/// <inheritdoc/>
+	protected override void ResolveChildren(UhtResolvePhase phase)
+	{
+		base.ResolveChildren(phase);
+		Property?.Resolve(phase);
+	}
+	#endregion
 
 	/// <summary>
 	/// This mirrors LinkDataDefinitionOverride in the uLang compiler.  A data member of a class overrides the inherited
@@ -133,6 +143,7 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		List<UhtVerseData> datum = outerClass.FindInheritedMembers<UhtVerseData>(NameIndex);
 		OverriddenDefinition = datum.Count == 1 ? datum[0] : null;
 	}
+	#endregion
 
 	/// <summary>
 	/// Given the collection of resolvables, try to locate the matching property

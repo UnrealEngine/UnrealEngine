@@ -27,6 +27,18 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 	/// </summary>
 	public IReadOnlyList<UhtVerseProperty> Types => _types;
 
+	/// <inheritdoc/>
+	public override IEnumerable<UhtVerseProperty> ChildProperties
+	{
+		get
+		{
+			foreach (UhtVerseProperty type in _types)
+			{
+				yield return type;
+			}
+		}
+	}
+
 	/// <summary>
 	/// Add property to the tuple
 	/// </summary>

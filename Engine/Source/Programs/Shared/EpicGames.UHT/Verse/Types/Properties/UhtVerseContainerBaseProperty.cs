@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
+
 namespace EpicGames.UHT.Verse.Types.Properties;
 
 /// <summary>
@@ -14,6 +16,15 @@ public abstract class UhtVerseContainerBaseProperty : UhtVerseProperty
 
 	/// <inheritdoc/>
 	public override bool IsIncompleteType => ValueProperty.IsIncompleteType;
+
+	/// <inheritdoc/>
+	public override IEnumerable<UhtVerseProperty> ChildProperties
+	{
+		get
+		{
+			yield return ValueProperty;
+		}
+	}
 
 	/// <summary>
 	/// Construct a new instance of this property type
