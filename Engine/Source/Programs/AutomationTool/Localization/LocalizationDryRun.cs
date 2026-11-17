@@ -38,7 +38,9 @@ namespace EpicGames.Localization
 		/// <summary>
 		/// Deletes the files a dry run wrote under the given directory: those whose name ends in the suffix and whose
 		/// extension is one the pipeline writes. Nothing else is touched, whatever its name.
-		/// </summary>
+		/// Important Note: Only whoever schedules the steps of a dry run should call this, at its start and end: with a scheduler, the cleanup is
+		/// the scheduler's responsability alone, and when a single step runs on its own, it is the step's responsability to cleanup itself.
+		/// 		/// </summary>
 		/// <returns>How many files were deleted.</returns>
 		public static int DeleteDryRunFiles(string Directory)
 		{

@@ -69,6 +69,8 @@ UE_API FString ResolveReadPath(const FString& Filename);
 /**
  * Deletes the files a dry run wrote under the given directory: those whose name ends in the dry run suffix and whose
  * extension is one the localization pipeline writes. Nothing else is touched, whatever its name.
+ * Important Note: Only whoever schedules the steps of a dry run should call this, at its start and end: with a scheduler, the cleanup is
+ * the scheduler's responsability alone, and when a single step runs on its own, it is the step's responsability to cleanup itself.
  * @param OutNumFailed If set, receives how many could not be deleted. A run that cleans up before it starts should
  *                     fail when any could not be, as it would read them in place of the real files.
  * @return How many files were deleted.

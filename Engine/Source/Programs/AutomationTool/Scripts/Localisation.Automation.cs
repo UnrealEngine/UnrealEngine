@@ -332,7 +332,9 @@ class Localize : BuildCommand
 			}
 		}
 
-		// Cleared before anything is downloaded, so this run reads nothing a previous one left behind
+		// This command schedules the commandlets, so the cleanup is entirely its own responsability (not the step's reponsability).
+		// The scheduled commandlets are not responsible to clean up after themselves (see where -DisableDryRunStartCleanup is added to their arguments).
+		// Cleared before anything is downloaded, so this run reads nothing a previous one left behind.
 		if (bIsRunningDryRun && !bDisableDryRunStartCleanup)
 		{
 			// One left behind would be read in place of its real file, so the run would not show what a real one does
@@ -403,7 +405,8 @@ class Localize : BuildCommand
 			}
 		}
 
-		// Kept by default, so what each step produced can be inspected
+		// The end of this command's cleanup (see the start comment for the explanation on responsability), done here once every commandlet has run.
+		// Generated DryRun content is kept by default to be inspected (so this end cleanup is optional via a commandline argument).
 		if (bIsRunningDryRun && bEnableDryRunEndCleanup)
 		{
 			DeleteDryRunFiles(LocalizationBatches);
@@ -555,9 +558,10 @@ class Localize : BuildCommand
 		{
 			Logger.LogWarning("-Preview is deprecated; use -DryRun instead.");
 		}
-		// The commandlets run as dry runs too, so they read what this command downloaded. Only this command cleans up, once
-		// at the start, before downloading, and once at the end, after every commandlet: a commandlet cleaning up as it
-		// exits would delete what a later one reads, such as the manifests of the targets it depends on.
+		// The commandlets run as dry runs too, so they read what this command downloaded. With a scheduler, the cleanup is
+		// the scheduler's responsability alone, not the commandlets responsability: therefore -DisableDryRunStartCleanup is always passed.
+		// Each commandlet is told not to clean up at its start/end to be able to use the ouput of other dependency steps
+		// However, a commandlet running on its own, without a scheduler, still need to cleans up for itself.
 		if (bIsRunningDryRun)
 		{
 			Logger.LogInformation("Running a dry run. Steps write _dryrun files beside the real ones, and nothing is uploaded or submitted.");

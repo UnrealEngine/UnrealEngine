@@ -253,8 +253,11 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	// Cleared at the start so this run reads nothing a previous one left behind, and kept at the end unless asked, so
-	// what each step produced can be inspected. A caller that runs this as one of several dry run steps keeps them.
+	// DryRun cleanup at the start so this run reads nothing a previous DryRun of the same step left behind (files are kept at the end unless requested).
+	//
+	// Importante Note: The cleanup part belongs entirely to whoever schedules the steps. If the step is standalone, it needs to cleanup itself.
+	// If there is a scheduler that started the step, it passes -DisableDryRunStartCleanup and not -EnableDryRunEndCleanup so the step cleans up nothing,
+	// and the scheduler does it once before/after all steps instead. So this following code is for the case where the step is responsible for itself.
 	if (bRunningDryRun && !Switches.Contains(UGatherTextCommandletBase::DisableDryRunStartCleanupSwitch))
 	{
 		// One left behind would be read in place of its real file, so the run would not show what a real one does
@@ -268,6 +271,8 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
+	// Only when this commandlet is the one scheduling itself can it need cleanup on exit (see the start cleanup note above)
+	// A scheduler that runs it is responsible for the cleans up at its own end and the following code should not execute.
 	ON_SCOPE_EXIT
 	{
 		if (bRunningDryRun && Switches.Contains(UGatherTextCommandletBase::EnableDryRunEndCleanupSwitch))
@@ -302,7 +307,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		}
 	}
 
-	// Deletes real per-platform files, which a dry run must not
+	// Deletes real per-platform files (a dry run must not)
 	if (!bRunningDryRun)
 	{
 		CleanupStalePlatformData();
