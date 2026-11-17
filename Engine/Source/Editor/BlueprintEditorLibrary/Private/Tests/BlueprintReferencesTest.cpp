@@ -4,7 +4,9 @@
 
 #include "Algo/Find.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
+#include "AnimationGraphSchema.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintActionFilter.h"
@@ -45,6 +47,8 @@
 #include "K2Node_ActorBoundEvent.h"
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
+#include "K2Node_AnimGetter.h"
+#include "K2Node_AnimNodeReference.h"
 #include "K2Node_AssignDelegate.h"
 #include "K2Node_BaseMCDelegate.h"
 #include "K2Node_CallFunction.h"
@@ -4377,7 +4381,9 @@ void FBlueprintReferencesSpec::Define()
 			{
 				for (UBlueprintNodeSpawner* Spawner : It->Value)
 				{
-					if (Spawner && Spawner->NodeClass && UE::BlueprintReferences::Private::FindNodeFamilyForClass(Spawner->NodeClass))
+					// A node kind that belongs to another kind of graph, such as an animation node, is not placed in this one.
+					if (Spawner && Spawner->NodeClass && UE::BlueprintReferences::Private::FindNodeFamilyForClass(Spawner->NodeClass)
+						&& Spawner->NodeClass->GetDefaultObject<UEdGraphNode>()->IsCompatibleWithGraph(Graph))
 					{
 						Actions.Add(Spawner);
 					}
@@ -4411,6 +4417,152 @@ void FBlueprintReferencesSpec::Define()
 				{
 					FBlueprintEditorUtils::RemoveNode(Blueprint, Rebuilt, /*bDontRecompile*/ true);
 				}
+			}
+		});
+
+		// The animation nodes name themselves, and a graph that is not an Animation Blueprint's refuses them.
+		It(TEXT("names and creates an animation node reference and refuses an animation getter in a plain Blueprint"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimNodes"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			// A template Animation Blueprint needs no skeleton.
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimEventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its event graph"), AnimEventGraph))
+			{
+				return;
+			}
+			FString Error;
+			UEdGraphNode* Reference = UE::BlueprintReferences::CreateNodeFromReference(*AnimEventGraph, TEXT("AnimNodeReference|RootOffset"), FVector2D::ZeroVector, Error);
+			if (TestNotNull(FString::Printf(TEXT("a node reference is made (%s)"), *Error), Reference))
+			{
+				TestTrue(TEXT("and is one"), Cast<UK2Node_AnimNodeReference>(Reference) != nullptr);
+				TestEqual(TEXT("it reads back"), UE::BlueprintReferences::GetNodeReference(*Reference), FString(TEXT("AnimNodeReference|RootOffset")));
+			}
+
+			UBlueprint* Plain = NewBlueprint(TEXT("BP_RefAnimGetterPlain"));
+			UEdGraph* PlainGraph = UBlueprintEditorLibrary::FindEventGraph(Plain);
+			const int32 NodesBefore = PlainGraph ? PlainGraph->Nodes.Num() : 0;
+			Error.Reset();
+			TestNull(TEXT("an animation getter is refused in a plain Blueprint"),
+				PlainGraph ? UE::BlueprintReferences::CreateNodeFromReference(*PlainGraph, TEXT("AnimGetter|GetInstanceMachineWeight@Machine"), FVector2D::ZeroVector, Error) : nullptr);
+			TestFalse(TEXT("with a reason"), Error.IsEmpty());
+			TestEqual(TEXT("and the graph keeps its nodes"), PlainGraph ? PlainGraph->Nodes.Num() : 0, NodesBefore);
+		});
+
+		// A getter outside an asset skips the set-up check.
+		It(TEXT("still filters out an animation getter that is not set up in a graph of a Blueprint"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimGetterFilter"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimEventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its event graph"), AnimEventGraph))
+			{
+				return;
+			}
+			UK2Node_AnimGetter* Getter = NewObject<UK2Node_AnimGetter>(AnimEventGraph);
+			FBlueprintActionFilter Filter;
+			Filter.Context.Graphs.Add(AnimEventGraph);
+			Filter.Context.Blueprints.Add(AnimBlueprint);
+			TestTrue(TEXT("a getter in a real graph that is not set up is filtered out"), Getter->IsActionFilteredOut(Filter));
+		});
+
+		// A class default or a template node is not set up, so the schema of the graph decides.
+		It(TEXT("allows an animation getter that is not set up and not in an asset in an animation graph"), [this]()
+		{
+			UAnimBlueprint* AnimBlueprint = Cast<UAnimBlueprint>(FKismetEditorUtilities::CreateBlueprint(UAnimInstance::StaticClass(), GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UAnimBlueprint::StaticClass(), FName(TEXT("BP_RefAnimGetterAllowed"))),
+				BPTYPE_Normal, UAnimBlueprint::StaticClass(), UAnimBlueprintGeneratedClass::StaticClass(), NAME_None));
+			if (!TestNotNull(TEXT("the Animation Blueprint"), AnimBlueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AnimBlueprint->ClearFlags(RF_Standalone); };
+			AnimBlueprint->bIsTemplate = true;
+			AnimBlueprint->TargetSkeleton = nullptr;
+			UEdGraph* AnimGraph = nullptr;
+			for (UEdGraph* Graph : AnimBlueprint->FunctionGraphs)
+			{
+				if (Graph && Cast<UAnimationGraphSchema>(Graph->GetSchema()))
+				{
+					AnimGraph = Graph;
+					break;
+				}
+			}
+			UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(AnimBlueprint);
+			if (!TestNotNull(TEXT("its animation graph"), AnimGraph) || !TestNotNull(TEXT("its event graph"), EventGraph))
+			{
+				return;
+			}
+
+			auto IsFilteredOut = [AnimBlueprint](UK2Node_AnimGetter& Getter, UEdGraph& Graph)
+			{
+				FBlueprintActionFilter Filter;
+				Filter.Context.Graphs.Add(&Graph);
+				Filter.Context.Blueprints.Add(AnimBlueprint);
+				return Getter.IsActionFilteredOut(Filter);
+			};
+
+			UK2Node_AnimGetter* Loose = NewObject<UK2Node_AnimGetter>(GetTransientPackage());
+			TestFalse(TEXT("a getter with no Blueprint is allowed in an animation graph"), IsFilteredOut(*Loose, *AnimGraph));
+			TestTrue(TEXT("and is refused in an event graph"), IsFilteredOut(*Loose, *EventGraph));
+
+			// A full template node cache nests its template graph in the real Blueprint.
+			UEdGraph* TemplateGraph = NewObject<UEdGraph>(AnimBlueprint, NAME_None, RF_Transient);
+			TemplateGraph->Schema = UAnimationGraphSchema::StaticClass();
+			UK2Node_AnimGetter* Template = NewObject<UK2Node_AnimGetter>(TemplateGraph);
+			TestFalse(TEXT("a getter in a transient template graph of a real Blueprint is allowed in an animation graph"), IsFilteredOut(*Template, *AnimGraph));
+		});
+
+		// An agent that writes a bad line reads the error, so it names the format and echoes the input.
+		It(TEXT("writes one format error for every animation node"), [this]()
+		{
+			struct FFormatCase
+			{
+				const TCHAR* ClassPath;
+				const TCHAR* Word;
+				const TCHAR* Value;
+				const TCHAR* Expected;
+			};
+			const FFormatCase Cases[] =
+			{
+				{ TEXT("/Script/AnimGraph.K2Node_AnimNodeReference"), TEXT("AnimNodeReference"), TEXT("None"), TEXT("Expected \"AnimNodeReference|<Tag>\"") },
+				{ TEXT("/Script/AnimGraph.K2Node_AnimGetter"), TEXT("AnimGetter"), TEXT("@Machine"), TEXT("Expected \"AnimGetter|<Function>[@<Target>]\"") },
+				{ TEXT("/Script/AnimGraph.K2Node_TransitionRuleGetter"), TEXT("TransitionGetter"), TEXT("NoSuchGetter"), TEXT("one of CurrentTime, ") },
+				{ TEXT("/Script/PropertyAccessNode.K2Node_PropertyAccess"), TEXT("PropertyAccess"), TEXT("Owner..Velocity"), TEXT("Expected \"PropertyAccess|<Name>.<Name>[@<Context>]\"") }
+			};
+			for (const FFormatCase& Case : Cases)
+			{
+				UClass* Class = FindObject<UClass>(nullptr, Case.ClassPath);
+				if (!TestNotNull(FString::Printf(TEXT("the class %s"), Case.ClassPath), Class))
+				{
+					continue;
+				}
+				const IK2Node_ReferenceIdentityInterface* Interface = Cast<IK2Node_ReferenceIdentityInterface>(Class->GetDefaultObject());
+				if (!TestNotNull(FString::Printf(TEXT("%s names itself"), Case.Word), Interface))
+				{
+					continue;
+				}
+				FString Error;
+				TestTrue(FString::Printf(TEXT("%s refuses a bad value"), Case.Word), Interface->ResolveReferenceValue(Case.Value, nullptr, Error).IsEmpty());
+				TestTrue(FString::Printf(TEXT("%s names the format error (%s)"), Case.Word, *Error), Error.StartsWith(FString::Printf(TEXT("Invalid %s format."), Case.Word), ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("%s shows the expected form (%s)"), Case.Word, *Error), Error.Contains(Case.Expected, ESearchCase::CaseSensitive));
+				TestTrue(FString::Printf(TEXT("%s echoes the input (%s)"), Case.Word, *Error), Error.Contains(FString::Printf(TEXT("found \"%s|%s\""), Case.Word, Case.Value), ESearchCase::CaseSensitive));
 			}
 		});
 	});

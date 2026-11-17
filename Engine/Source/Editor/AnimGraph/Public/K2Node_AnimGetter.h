@@ -9,6 +9,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Internationalization/Text.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_ReferenceIdentityInterface.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -63,7 +64,7 @@ struct FNodeSpawnData
 };
 
 UCLASS(MinimalAPI)
-class UK2Node_AnimGetter : public UK2Node_CallFunction
+class UK2Node_AnimGetter : public UK2Node_CallFunction, public IK2Node_ReferenceIdentityInterface
 {
 	GENERATED_BODY()
 public:
@@ -92,7 +93,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<UAnimGraphNode_Base> SourceNode;
 
-	// UAnimStateNode doesn't use the same hierarchy so we need to have a seperate property here to handle
+	// UAnimStateNode doesn't use the same hierarchy so we need to have a separate property here to handle
 	// those.
 	UPROPERTY()
 	TObjectPtr<UAnimStateNodeBase> SourceStateNode;
@@ -112,6 +113,12 @@ public:
 	// List of valid contexts for the node
 	UPROPERTY()
 	TArray<FString> Contexts;
+
+	// IK2Node_ReferenceIdentityInterface: "AnimGetter|<Function>[@<target>]", and none for a getter of a transition
+	virtual FString GetReferenceFamilyWord() const override;
+	virtual bool HasReferenceValue() const override;
+	virtual FString GetReferenceValue() const override;
+	virtual FString ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const override;
 
 protected:
 	
