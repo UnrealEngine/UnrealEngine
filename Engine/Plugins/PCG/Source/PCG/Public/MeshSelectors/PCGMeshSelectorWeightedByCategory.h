@@ -7,8 +7,6 @@
 
 #include "PCGMeshSelectorWeightedByCategory.generated.h"
 
-#define UE_API PCG_API
-
 USTRUCT(BlueprintType)
 struct FPCGWeightedByCategoryEntryList
 {
@@ -21,7 +19,7 @@ struct FPCGWeightedByCategoryEntryList
 	{}
 
 #if WITH_EDITOR
-	UE_API void ApplyDeprecation();
+	PCG_API void ApplyDeprecation();
 #endif
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -49,7 +47,7 @@ public:
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
 
-	UE_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
+	PCG_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
 
 	// ~Begin UObject interface
 	virtual void PostLoad() override;
@@ -78,5 +76,3 @@ public:
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#undef UE_API

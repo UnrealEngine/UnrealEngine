@@ -6,8 +6,6 @@
 
 #include "PCGMatchAndSetBase.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGPointData;
 
 struct FPCGAttributePropertySelector;
@@ -30,7 +28,7 @@ class UPCGMatchAndSetBase : public UObject
 public:
 	//~Begin UObject interface
 #if WITH_EDITOR
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 #endif
 	//~End UObject interface
 
@@ -41,30 +39,30 @@ public:
 	virtual bool ShouldMutateSeed() const { return false; }
 
 	/** Sets & propagates type change from the owner settings object */
-	UE_API virtual void SetType(EPCGMetadataTypes InType);
+	PCG_API virtual void SetType(EPCGMetadataTypes InType);
 
 	/** Early check to prevent issues when the data does not contain the required information to perform the operation */
 	UFUNCTION(BlueprintNativeEvent, Category = Selection)
-	UE_API bool ValidatePreconditions(const UPCGPointData* InPointData) const;
+	PCG_API bool ValidatePreconditions(const UPCGPointData* InPointData) const;
 
 	virtual bool ValidatePreconditions_Implementation(const UPCGPointData* InPointData) const { return true; }
 
 	/** Main function to process points, and pass them through the Match & Set logic. */
 	UFUNCTION(BlueprintNativeEvent, Category = Selection)
-	UE_API void MatchAndSet(
+	PCG_API void MatchAndSet(
 		UPARAM(ref) FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
 		UPCGPointData* OutPointData) const;
 
-	UE_API virtual void MatchAndSet_Implementation(
+	PCG_API virtual void MatchAndSet_Implementation(
 		FPCGContext& Context,
 		const UPCGPointMatchAndSetSettings* InSettings,
 		const UPCGPointData* InPointData,
 		UPCGPointData* OutPointData) const;
 
 protected:
-	UE_API bool CreateAttributeIfNeeded(
+	PCG_API bool CreateAttributeIfNeeded(
 		FPCGContext& Context,
 		const FPCGAttributePropertySelector& Selector,
 		const FPCGMetadataTypesConstantStruct& Value,
@@ -78,5 +76,3 @@ protected:
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode StringMode_DEPRECATED;
 };
-
-#undef UE_API

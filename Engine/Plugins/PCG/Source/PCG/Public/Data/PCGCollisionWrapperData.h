@@ -12,8 +12,6 @@
 
 #include "PCGCollisionWrapperData.generated.h"
 
-#define UE_API PCG_API
-
 struct FBodyInstance;
 
 UENUM(BlueprintType)
@@ -28,28 +26,28 @@ enum class EPCGCollisionQueryFlag : uint8
 struct FPCGCollisionWrapper
 {
 	FPCGCollisionWrapper() = default;
-	UE_API ~FPCGCollisionWrapper();
+	PCG_API ~FPCGCollisionWrapper();
 	FPCGCollisionWrapper(const FPCGCollisionWrapper&) = delete;
 	FPCGCollisionWrapper(FPCGCollisionWrapper&& Other) = default;
 	FPCGCollisionWrapper& operator=(const FPCGCollisionWrapper&) = delete;
 	FPCGCollisionWrapper& operator=(FPCGCollisionWrapper&& Other) = default;
 
 	// Simple API - does both the prepare & create body instances in a single step
-	UE_API bool Initialize(const IPCGAttributeAccessor* Accessor, const IPCGAttributeAccessorKeys* Keys);
-	UE_API void Uninitialize();
+	PCG_API bool Initialize(const IPCGAttributeAccessor* Accessor, const IPCGAttributeAccessorKeys* Keys);
+	PCG_API void Uninitialize();
 
 	// Advanced API - allows to do async loading as we separate the mesh finding part from the body creation part
-	UE_API bool Prepare(const IPCGAttributeAccessor* Accessor, const IPCGAttributeAccessorKeys* Keys, TArray<FSoftObjectPath>& MeshPathsToLoad);
-	UE_API void CreateBodyInstances(const TArray<FSoftObjectPath>& MeshPaths);
+	PCG_API bool Prepare(const IPCGAttributeAccessor* Accessor, const IPCGAttributeAccessorKeys* Keys, TArray<FSoftObjectPath>& MeshPathsToLoad);
+	PCG_API void CreateBodyInstances(const TArray<FSoftObjectPath>& MeshPaths);
 	
 	// Retrieves the body instance associated to the entry given by its index
-	UE_API FBodyInstance* GetBodyInstance(int32 EntryIndex) const;
+	PCG_API FBodyInstance* GetBodyInstance(int32 EntryIndex) const;
 
 	// Retrieves the shape list for a given entry matching the query flag
-	UE_API void GetShapeArray(int32 EntryIndex, EPCGCollisionQueryFlag QueryFlag, PhysicsInterfaceTypes::FInlineShapeArray& OutShapeArray) const;
+	PCG_API void GetShapeArray(int32 EntryIndex, EPCGCollisionQueryFlag QueryFlag, PhysicsInterfaceTypes::FInlineShapeArray& OutShapeArray) const;
 
 	// Retrieves the shape list for a given body, matching the query flag. Returns false if we selected the other type for the 'SimpleFirst' or 'ComplexFirst' cases.
-	static UE_API bool GetShapeArray(FBodyInstance* BodyInstance, EPCGCollisionQueryFlag QueryFlag, PhysicsInterfaceTypes::FInlineShapeArray& OutShapeArray);
+	static PCG_API bool GetShapeArray(FBodyInstance* BodyInstance, EPCGCollisionQueryFlag QueryFlag, PhysicsInterfaceTypes::FInlineShapeArray& OutShapeArray);
 
 	TArray<FBodyInstance*> BodyInstances;
 	TArray<int32> IndexToBodyInstance;
@@ -122,5 +120,3 @@ private:
 	const UPCGBasePointData* RawPointData = nullptr;
 #endif
 };
-
-#undef UE_API

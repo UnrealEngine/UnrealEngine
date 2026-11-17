@@ -5,8 +5,6 @@
 
 #include "PCGDeterminismTestBlueprintBase.generated.h"
 
-#define UE_API PCG_API
-
 struct FDeterminismTestResult;
 
 class UPCGNode;
@@ -18,7 +16,5 @@ class UPCGDeterminismTestBlueprintBase : public UObject
 
 public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintPure, CallInEditor, Category = Determinism)
-	UE_API void ExecuteTest(const UPCGNode* InPCGNode, UPARAM(ref)FDeterminismTestResult& InOutTestResult);
+	PCG_API void ExecuteTest(const UPCGNode* InPCGNode, UPARAM(ref)FDeterminismTestResult& InOutTestResult);
 };
-
-#undef UE_API

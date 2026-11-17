@@ -9,8 +9,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 
-#define UE_API PCG_API
-
 class FReferenceCollector;
 class UObject;
 class UPCGTexture2DSingleBaseData;
@@ -50,27 +48,27 @@ namespace PCGTextureHelpers
 	class FReadbackBatch
 	{
 	public:
-		UE_API FReadbackBatch();
-		UE_API ~FReadbackBatch();
+		PCG_API FReadbackBatch();
+		PCG_API ~FReadbackBatch();
 		FReadbackBatch(const FReadbackBatch&) = delete;
 		FReadbackBatch& operator=(const FReadbackBatch&) = delete;
 
 		/** Sets the textures to read back. Nothing is dispatched until the first Poll. */
-		UE_API void Init(TArray<TObjectPtr<const UPCGTexture2DSingleBaseData>> InSources);
+		PCG_API void Init(TArray<TObjectPtr<const UPCGTexture2DSingleBaseData>> InSources);
 
 		/**
 		 * Dispatches readbacks whose source texture is ready, and returns true once every image is complete.
 		 * When a readback completes, InContextToWake (optional) is unpaused, so callers can pause it until then.
 		 */
-		UE_API bool Poll(FPCGContext* InContextToWake);
+		PCG_API bool Poll(FPCGContext* InContextToWake);
 
 		/** Same indexing as the sources. Only valid once Poll returned true. */
-		UE_API TConstArrayView<FReadbackImage> GetImages() const;
+		PCG_API TConstArrayView<FReadbackImage> GetImages() const;
 
 		TConstArrayView<TObjectPtr<const UPCGTexture2DSingleBaseData>> GetSources() const { return Sources; }
 
 		/** Must be called by the owner (e.g. from FPCGContext::AddExtraStructReferencedObjects) to keep the sources alive while reading back. */
-		UE_API void AddReferencedObjects(FReferenceCollector& Collector);
+		PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	private:
 		enum class EState : uint8
@@ -91,7 +89,7 @@ namespace PCGTextureHelpers
 	};
 
 	/** True once the texture has finished compiling, initializing and streaming, i.e. it can be read from (CPU or GPU). */
-	UE_API bool IsTextureReady(const UTexture& InTexture);
+	PCG_API bool IsTextureReady(const UTexture& InTexture);
 
 #if WITH_EDITOR
 	/**
@@ -99,7 +97,7 @@ namespace PCGTextureHelpers
 	 * image precision (HDR/grayscale formats are not compressed lossily), turns sRGB off (the readback data is linear) and starts the resource update. Poll IsTextureReady afterwards.
 	 * The image must be valid.
 	 */
-	UE_API void InitializeTextureFromImage(UTexture2D& InTexture, const FReadbackImage& InImage);
+	PCG_API void InitializeTextureFromImage(UTexture2D& InTexture, const FReadbackImage& InImage);
 
 	/**
 	 * Creates a non-asset UTexture2D outered to InOuter, named InBaseName (with a unique suffix if needed). The texture is not
@@ -107,8 +105,6 @@ namespace PCGTextureHelpers
 	 * Transient if the outer is transient. Returns null if InOuter is a package other than the transient package, as that would make the
 	 * texture an asset.
 	 */
-	UE_API UTexture2D* CreateTextureObject(UObject& InOuter, FName InBaseName);
+	PCG_API UTexture2D* CreateTextureObject(UObject& InOuter, FName InBaseName);
 #endif // WITH_EDITOR
 }
-
-#undef UE_API

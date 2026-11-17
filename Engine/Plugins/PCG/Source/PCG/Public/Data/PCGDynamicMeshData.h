@@ -105,5 +105,3 @@ protected:
 	mutable bool bDynamicMeshBoundsAreDirty = true;
 	mutable PCG::FLock DynamicMeshBoundsLock;
 };
-
-#undef UE_API

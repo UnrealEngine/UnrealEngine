@@ -6,8 +6,6 @@
 
 #include "PCGPolyLineData.generated.h"
 
-#define UE_API PCG_API
-
 USTRUCT()
 struct FPCGDataTypeInfoPolyline : public FPCGDataTypeInfoConcrete
 {
@@ -25,13 +23,13 @@ public:
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPolyline)
 #if !NO_LOGGING
-	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
 #endif // !NO_LOGGING
 	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 1; }
-	UE_API virtual FBox GetBounds() const override;
+	PCG_API virtual FBox GetBounds() const override;
 	//~End UPCGSpatialData interface
 
 	/** Get the world-space transform of the entire line. */
@@ -43,7 +41,7 @@ public:
 	virtual int GetNumSegments() const PURE_VIRTUAL(UPCGPolyLineData::GetNumSegments, return 0;);
 
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
-	UE_API virtual int GetNumVertices() const;
+	PCG_API virtual int GetNumVertices() const;
 
 	/** Get the length of a specific segment of the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
@@ -59,14 +57,14 @@ public:
 
 	/** Get the total length of the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
-	UE_API virtual double GetLength() const;
+	PCG_API virtual double GetLength() const;
 
 	/** Get the location at a distance along the line. */
 	virtual FTransform GetTransformAtDistance(int SegmentIndex, double Distance, bool bWorldSpace = true, FBox* OutBounds = nullptr) const PURE_VIRTUAL(UPCGPolyLine::GetTransformAtDistance, return FTransform(););
 
 	/** Get the location at a distance along the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData", meta = (DisplayName = "Get Transform At Distance", AutoCreateRefTerm = "OutBounds"))
-	UE_API FTransform K2_GetTransformAtDistance(int SegmentIndex, double Distance, UPARAM(ref) FBox& OutBounds, bool bWorldSpace = true) const;
+	PCG_API FTransform K2_GetTransformAtDistance(int SegmentIndex, double Distance, UPARAM(ref) FBox& OutBounds, bool bWorldSpace = true) const;
 	
 	/** Get the location at a distance along the line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
@@ -81,7 +79,7 @@ public:
 	 * For example, if there are three segments, each segment will take up 0.333... of the interval.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
-	UE_API virtual float GetAlphaAtDistance(int SegmentIndex, double Distance) const;
+	PCG_API virtual float GetAlphaAtDistance(int SegmentIndex, double Distance) const;
 
 	/** Get the input key at a distance along the line. InputKey is a float value in [0, N], where N is the number of control points. Each range [i, i+1] represents an interpolation from 0 to 1 across spline segment i. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
@@ -89,11 +87,11 @@ public:
 
 	/** Get the input key from the normalized distance of [0, 1] across the entire the poly line. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
-	UE_API virtual float GetInputKeyAtAlpha(float Alpha) const;
+	PCG_API virtual float GetInputKeyAtAlpha(float Alpha) const;
 
 	/** Get the arrive and leave tangents for a control point via its segment index. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
-	UE_API virtual void GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const;
+	PCG_API virtual void GetTangentsAtSegmentStart(int SegmentIndex, FVector& OutArriveTangent, FVector& OutLeaveTangent) const;
 
 	/** Get the cumulative distance along the line to the start of a segment. */
 	UFUNCTION(BlueprintCallable, Category = "PolylineData")
@@ -113,5 +111,3 @@ public:
 	virtual void AllocateMetadataEntries() {}
 	virtual TArrayView<PCGMetadataEntryKey> GetMutableVerticesEntryKeys() { return {}; }
 };
-
-#undef UE_API

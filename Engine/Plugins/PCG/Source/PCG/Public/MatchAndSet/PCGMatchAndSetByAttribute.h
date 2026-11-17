@@ -6,8 +6,6 @@
 
 #include "PCGMatchAndSetByAttribute.generated.h"
 
-#define UE_API PCG_API
-
 struct FPropertyChangedEvent;
 
 USTRUCT(BlueprintType)
@@ -15,10 +13,10 @@ struct FPCGMatchAndSetByAttributeEntry
 {
 	GENERATED_BODY()
 
-	UE_API FPCGMatchAndSetByAttributeEntry();
+	PCG_API FPCGMatchAndSetByAttributeEntry();
 
 #if WITH_EDITOR
-	UE_API void OnPostLoad();
+	PCG_API void OnPostLoad();
 #endif
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
@@ -75,5 +73,3 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)
 	TArray<FPCGMatchAndSetByAttributeEntry> Entries;
 };
-
-#undef UE_API

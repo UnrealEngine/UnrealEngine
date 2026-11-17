@@ -4,8 +4,6 @@
 
 #include "PCGSpatialDataVisualization.h"
 
-#define UE_API PCGEDITOR_API
-
 class UPCGData;
 class UPCGPointData;
 struct FPCGContext;
@@ -15,8 +13,6 @@ class IPCGLandscapeDataVisualization : public IPCGSpatialDataVisualization
 {
 public:
 	// ~Begin IPCGSpatialDataVisualization interface
-	UE_API virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
+	PCGEDITOR_API virtual const UPCGBasePointData* CollapseToDebugBasePointData(FPCGContext* Context, const UPCGData* Data) const override;
 	// ~End IPCGSpatialDataVisualization interface
 };
-
-#undef UE_API

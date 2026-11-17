@@ -11,8 +11,6 @@
 
 #include "PCGStaticMeshSpawner.generated.h"
 
-#define UE_API PCG_API
-
 class AActor;
 class UPCGInstanceDataPackerBase;
 class UPCGMeshSelectorBase;
@@ -29,22 +27,22 @@ public:
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
-	UE_API virtual FText GetDefaultNodeTitle() const override;
-	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
-	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
+	PCG_API virtual FText GetDefaultNodeTitle() const override;
+	PCG_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	PCG_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const override;
 #endif // WITH_EDITOR
 	// ~End UPCGSettings interface
 
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
-	UE_API virtual AActor* GetTargetActor() const override;
-	UE_API virtual void RefreshMeshSelectorState() override;
+	PCG_API virtual AActor* GetTargetActor() const override;
+	PCG_API virtual void RefreshMeshSelectorState() override;
 	// ~End UPCGMeshSpawnerSettingsBase interface
 
 public:
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 #if WITH_EDITOR
@@ -66,7 +64,7 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(6.0, "Use SetMeshSelector instead.")
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DeprecatedFunction, DeprecationMessage = "Use SetMeshSelector instead."))
-	UE_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
+	PCG_API void SetMeshSelectorType(TSubclassOf<UPCGMeshSelectorBase> InMeshSelectorType);
 
 	UE_DEPRECATED(6.0, "Use MeshSelector instead.")
 	UPROPERTY(BlueprintReadOnly, Category = MeshSelector, meta = (DeprecatedProperty, DeprecationMessage = "Use MeshSelector instead."))
@@ -91,5 +89,3 @@ public:
 };
 
 class UE_DEPRECATED(6.0, "Use FPCGMeshSpawnerElementBase instead.") FPCGStaticMeshSpawnerElement : public FPCGMeshSpawnerElementBase {};
-
-#undef UE_API

@@ -16,8 +16,6 @@
 
 #include "PCGSettingsHelpers.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGComponent;
 class UPCGNode;
 class UPCGPin;
@@ -209,17 +207,17 @@ namespace PCGSettingsHelpers
 	* This struct is not meant to be allocated dynamically as the intention is to have a well-defined construction-destruction scope. */
 	struct FPinTypeScopeHelper
 	{
-		UE_API FPinTypeScopeHelper();
-		UE_API ~FPinTypeScopeHelper();
+		PCG_API FPinTypeScopeHelper();
+		PCG_API ~FPinTypeScopeHelper();
 		FPinTypeScopeHelper(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper(FPinTypeScopeHelper&&) = delete;
 		FPinTypeScopeHelper& operator=(const FPinTypeScopeHelper&) = delete;
 		FPinTypeScopeHelper& operator=(FPinTypeScopeHelper&&) = delete;
 
 		UE_DEPRECATED(5.7, "Use GetCurrentPinTypeID version")
-		UE_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin) const;
+		PCG_API EPCGDataType GetCurrentPinType(const UPCGPin* InPin) const;
 
-		UE_API FPCGDataTypeIdentifier GetCurrentPinTypeID(const UPCGPin* InPin) const;
+		PCG_API FPCGDataTypeIdentifier GetCurrentPinTypeID(const UPCGPin* InPin) const;
 	private:
 		bool bClearMapOnDestruction = false;
 	};
@@ -227,5 +225,3 @@ namespace PCGSettingsHelpers
 
 // Deprecated macro, not necessary anymore. Cf. GetValue
 #define PCG_GET_OVERRIDEN_VALUE(Settings, Variable, Params) PCGSettingsHelpers::GetValue(GET_MEMBER_NAME_CHECKED(std::remove_pointer_t<std::remove_const_t<decltype(Settings)>>, Variable), (Settings)->Variable, Params)
-
-#undef UE_API

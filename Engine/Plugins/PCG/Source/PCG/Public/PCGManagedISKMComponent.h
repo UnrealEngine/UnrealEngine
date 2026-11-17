@@ -7,8 +7,6 @@
 
 #include "PCGManagedISKMComponent.generated.h"
 
-#define UE_API PCG_API
-
 class UInstancedSkinnedMeshComponent;
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -18,27 +16,27 @@ class UPCGManagedISKMComponent : public UPCGManagedInstancedMeshComponent
 
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	//~End UPCGManagedResource interface
 
 	//~Begin UPCGManagedComponents interface
-	UE_API virtual void ResetComponent() override;
+	PCG_API virtual void ResetComponent() override;
 	virtual bool SupportsComponentReset() const override{ return true; }
-	UE_API virtual void MarkAsUsed() override;
-	UE_API virtual void MarkAsReused() override;
+	PCG_API virtual void MarkAsUsed() override;
+	PCG_API virtual void MarkAsReused() override;
 	//~End UPCGManagedComponents interface
 
-	UE_API UInstancedSkinnedMeshComponent* GetComponent() const;
-	UE_API void SetComponent(UInstancedSkinnedMeshComponent* InComponent);
+	PCG_API UInstancedSkinnedMeshComponent* GetComponent() const;
+	PCG_API void SetComponent(UInstancedSkinnedMeshComponent* InComponent);
 
-	UE_API void SetDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor);
+	PCG_API void SetDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor);
 	const FSkinnedMeshComponentDescriptor& GetDescriptor() const { return Descriptor; }
 
-	UE_API void SetRootLocation(const FVector& InRootLocation);
+	PCG_API void SetRootLocation(const FVector& InRootLocation);
 
 protected:
 	UPROPERTY()
@@ -53,5 +51,3 @@ protected:
 	UPROPERTY()
 	FVector RootLocation = FVector::ZeroVector;
 };
-
-#undef UE_API

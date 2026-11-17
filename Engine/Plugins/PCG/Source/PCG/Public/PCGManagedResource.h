@@ -16,8 +16,6 @@
 
 #include "PCGManagedResource.generated.h"
 
-#define UE_API PCG_API
-
 class UActorComponent;
 class UInstancedSkinnedMeshComponent;
 class UInstancedStaticMeshComponent;
@@ -86,29 +84,29 @@ class UPCGManagedResource : public UObject
 	GENERATED_BODY()
 public:
 	/** Called when after a PCG component is applied to (such as after a RerunConstructionScript) */
-	UE_API virtual void PostApplyToComponent();
+	PCG_API virtual void PostApplyToComponent();
 
 	/** Releases/Mark Unused the resource depending on the bHardRelease flag. Returns true if resource can be removed from the PCG component */
-	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete);
+	PCG_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete);
 	/** Releases resource if empty or unused. Returns true if the resource can be removed from the PCG component */
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete);
+	PCG_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete);
 
 	/** Returns whether a resource can be used - generally true except for resources marked as transient (from loading) */
-	UE_API virtual bool CanBeUsed() const;
+	PCG_API virtual bool CanBeUsed() const;
 
 	/** Whether resource is transient and should be released on tear down. */
 	virtual bool ReleaseOnTeardown() const { return false; }
 
 	/** Marks the resources as being kept and changed through generation */
-	UE_API virtual void MarkAsUsed();
+	PCG_API virtual void MarkAsUsed();
 	/** Marks the resource as being reused as-is during the generation */
 	virtual void MarkAsReused() { bIsMarkedUnused = false; }
 	bool IsMarkedUnused() const { return bIsMarkedUnused; }
 
 	/** Moves a part or the full resource contents to another target as dictated by the params. Returns true if it has succeeded. */
-	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params);
+	PCG_API virtual bool MoveResource(const FPCGMoveResourceParams& Params);
 
-	static UE_API bool DebugForcePurgeAllResourcesOnGenerate();
+	static PCG_API bool DebugForcePurgeAllResourcesOnGenerate();
 
 	const FPCGCrc& GetCrc() const { return Crc; }
 	void SetCrc(const FPCGCrc& InCrc) { Crc = InCrc; }
@@ -117,7 +115,7 @@ public:
 	virtual bool IsManaging(const UObject* InObject) const { return false; }
 
 #if WITH_EDITOR
-	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode);
+	PCG_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode);
 	virtual void MarkTransientOnLoad() { bMarkedTransientOnLoad = true; }
 
 	bool IsMarkedTransientOnLoad() const { return bMarkedTransientOnLoad; }
@@ -126,7 +124,7 @@ public:
 	void SetIsPreview(bool bInIsPreview) { bIsPreview = bInIsPreview; }
 
 	/** Hides the content of this resource in the editor view. Returns false if some of the content cannot be hidden yet (e.g. no render state), and it should be called again later. */
-	UE_API bool SetHiddenInEditor(bool bInHiddenInEditor);
+	PCG_API bool SetHiddenInEditor(bool bInHiddenInEditor);
 	bool IsHiddenInEditor() const { return bHiddenInEditor; }
 #endif // WITH_EDITOR
 
@@ -164,7 +162,7 @@ public:
 	virtual bool MoveResourceToNewActor(AActor* NewActor) { return false; };
 
 	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner);
+	PCG_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner);
 };
 
 struct FPCGManagedActorLoadingScope
@@ -180,5 +178,3 @@ struct FPCGManagedActorLoadingScope
 	bool bShouldLoadActors;
 #endif
 };
-
-#undef UE_API

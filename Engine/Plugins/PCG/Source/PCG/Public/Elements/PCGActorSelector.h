@@ -11,8 +11,6 @@
 
 #include "PCGActorSelector.generated.h"
 
-#define UE_API PCG_API
-
 class AActor;
 class IPCGGraphExecutionSource;
 class UActorComponent;
@@ -145,29 +143,29 @@ struct FPCGSelectionKey
 	FPCGSelectionKey() = default;
 
 	// For all filters except FromInput
-	UE_API explicit FPCGSelectionKey(const FPCGActorSelectorSettings& InActorSelector);
+	PCG_API explicit FPCGSelectionKey(const FPCGActorSelectorSettings& InActorSelector);
 
 	// For all filters others than AllWorldActor. For AllWorldActors Filter, use the other constructors.
-	UE_API explicit FPCGSelectionKey(EPCGActorFilter InFilter);
-	UE_API explicit FPCGSelectionKey(FName InTag);
-	UE_API explicit FPCGSelectionKey(TSubclassOf<UObject> InSelectionClass);
+	PCG_API explicit FPCGSelectionKey(EPCGActorFilter InFilter);
+	PCG_API explicit FPCGSelectionKey(FName InTag);
+	PCG_API explicit FPCGSelectionKey(TSubclassOf<UObject> InSelectionClass);
 
-	static UE_API FPCGSelectionKey CreateFromPath(const FSoftObjectPath& InObjectPath);
-	static UE_API FPCGSelectionKey CreateFromPath(FSoftObjectPath&& InObjectPath);
-	static UE_API FPCGSelectionKey CreateFromObjectPtr(const UObject* InObject);
+	static PCG_API FPCGSelectionKey CreateFromPath(const FSoftObjectPath& InObjectPath);
+	static PCG_API FPCGSelectionKey CreateFromPath(FSoftObjectPath&& InObjectPath);
+	static PCG_API FPCGSelectionKey CreateFromObjectPtr(const UObject* InObject);
 
-	UE_API bool operator==(const FPCGSelectionKey& InOther) const;
+	PCG_API bool operator==(const FPCGSelectionKey& InOther) const;
 
 	// Friend functions need to be explicitly exported.
 	PCG_API friend uint32 GetTypeHash(const FPCGSelectionKey& In);
 
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const;
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalExecutionSources = nullptr) const;
+	PCG_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const IPCGGraphExecutionSource* InExecutionSource) const;
+	PCG_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<IPCGGraphExecutionSource*>& InExecutionSources, TSet<IPCGGraphExecutionSource*>* OptionalExecutionSources = nullptr) const;
 
-	UE_API void SetExtraDependency(const UClass* InExtraDependency);
-	UE_API void UpdateAfterTagChange();
+	PCG_API void SetExtraDependency(const UClass* InExtraDependency);
+	PCG_API void UpdateAfterTagChange();
 
-	UE_API const UObject* GetObjectFromPath() const;
+	PCG_API const UObject* GetObjectFromPath() const;
 
 	UPROPERTY()
 	EPCGActorFilter ActorFilter = EPCGActorFilter::AllWorldActors;
@@ -198,12 +196,12 @@ struct FPCGSelectionKey
 
 	// Deprecated methods
 	UE_DEPRECATED(5.8, "Replaced by the version using IPCGGraphExecutionSource.")
-	UE_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	PCG_API bool IsMatching(const FPCGSelectionKey& InSelectionKey, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 	
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
-	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
+	PCG_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const UPCGComponent* InComponent) const;
 	UE_DEPRECATED(5.7, "Replaced by the version with a FPCGSelectionKey.")
-	UE_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
+	PCG_API bool IsMatching(const UObject* InObject, const FSoftObjectPath& InObjectPath, const TSet<FName>& InRemovedTags, const TSet<UPCGComponent*>& InComponents, TSet<UPCGComponent*>* OptionalMatchedComponents = nullptr) const;
 
 protected:
 	FString CachedTagString;
@@ -282,15 +280,15 @@ struct FPCGActorSelectorSettings
 	bool bShowIgnoreSelfAndChildren = true;
 
 #if WITH_EDITOR
-	UE_API FText GetTaskName() const;
-	UE_API FText GetTaskNameSuffix() const;
+	PCG_API FText GetTaskName() const;
+	PCG_API FText GetTaskNameSuffix() const;
 #endif
 
-	UE_API FPCGSelectionKey GetAssociatedKey() const;
-	static UE_API FPCGActorSelectorSettings ReconstructFromKey(const FPCGSelectionKey& InKey);
+	PCG_API FPCGSelectionKey GetAssociatedKey() const;
+	static PCG_API FPCGActorSelectorSettings ReconstructFromKey(const FPCGSelectionKey& InKey);
 
-	UE_API void PrepareForFiltering(bool bForce = false) const;
-	UE_API bool MatchesTag(AActor* Actor) const;
+	PCG_API void PrepareForFiltering(bool bForce = false) const;
+	PCG_API bool MatchesTag(AActor* Actor) const;
 
 protected:
 	mutable FString ActorSelectionTagString;
@@ -323,11 +321,11 @@ struct FPCGComponentSelectorSettings
 
 	TArray<UActorComponent*> ComponentList;
 
-	UE_API bool FilterComponent(UActorComponent* InComponent) const;
-	UE_API bool FilterActor(AActor* InActor) const;
-	UE_API TArray<UActorComponent*> FilterComponents(TArrayView<UActorComponent*> InComponents) const;
+	PCG_API bool FilterComponent(UActorComponent* InComponent) const;
+	PCG_API bool FilterActor(AActor* InActor) const;
+	PCG_API TArray<UActorComponent*> FilterComponents(TArrayView<UActorComponent*> InComponents) const;
 
-	UE_API void PrepareForFiltering(bool bForce = false) const;
+	PCG_API void PrepareForFiltering(bool bForce = false) const;
 
 protected:
 	mutable FString ComponentSelectionTagString;
@@ -347,5 +345,3 @@ namespace PCGActorSelector
 	// Additional filter methods
 	PCG_API TArray<AActor*> FilterActors(const FPCGComponentSelectorSettings& ComponentSettings, TArrayView<AActor*> InActors);
 }
-
-#undef UE_API

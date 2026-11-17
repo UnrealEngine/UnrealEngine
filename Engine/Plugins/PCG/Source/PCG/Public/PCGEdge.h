@@ -5,8 +5,6 @@
 
 #include "PCGEdge.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGNode;
 class UPCGPin;
 
@@ -15,10 +13,10 @@ class UPCGEdge : public UObject
 {
 	GENERATED_BODY()
 public:
-	UE_API UPCGEdge(const FObjectInitializer& ObjectInitializer);
+	PCG_API UPCGEdge(const FObjectInitializer& ObjectInitializer);
 
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 	UPROPERTY(meta=(PCGNoHash))
@@ -41,22 +39,20 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = Properties)
 	TObjectPtr<UPCGPin> OutputPin;
 
-	UE_API bool IsValid() const;
-	UE_API UPCGPin* GetOtherPin(const UPCGPin* Pin);
-	UE_API const UPCGPin* GetOtherPin(const UPCGPin* Pin) const;
+	PCG_API bool IsValid() const;
+	PCG_API UPCGPin* GetOtherPin(const UPCGPin* Pin);
+	PCG_API const UPCGPin* GetOtherPin(const UPCGPin* Pin) const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	UE_API const UPCGNode* GetInputNode() const;
+	PCG_API const UPCGNode* GetInputNode() const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	UE_API const UPCGNode* GetOutputNode() const;
+	PCG_API const UPCGNode* GetOutputNode() const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	UE_API FName GetInputPinLabel() const;
+	PCG_API FName GetInputPinLabel() const;
 
 	UFUNCTION(BlueprintCallable, Category = Properties)
-	UE_API FName GetOutputPinLabel() const;
+	PCG_API FName GetOutputPinLabel() const;
 
 };
-
-#undef UE_API

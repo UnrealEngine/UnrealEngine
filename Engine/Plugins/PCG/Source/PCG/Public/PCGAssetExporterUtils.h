@@ -9,13 +9,11 @@
 
 #include "PCGAssetExporterUtils.generated.h"
 
-#define UE_API PCG_API
-
 /** Context for nodes that create assets and may open modal save or checkout dialogs. */
 struct FPCGAssetExportContext : public FPCGContext
 {
 	/** Runs ExportFunction outside world ticking in the editor. Returns false while queued or if the export needs another tick; commandlets execute inline. */
-	UE_API bool ExecuteExport(bool (*ExportFunction)(FPCGContext*));
+	PCG_API bool ExecuteExport(bool (*ExportFunction)(FPCGContext*));
 
 private:
 	bool bExportQueued = false;
@@ -35,18 +33,18 @@ class UPCGAssetExporterUtils : public UBlueprintFunctionLibrary
 public:
 	/** Exports an asset from the given exporter. When calling this function, the exporter should be able to create its own data and as such needs prior information (world, etc.) before calling this method. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|IO")
-	static UE_API UPackage* CreateAsset(UPCGAssetExporter* Exporter, FPCGAssetExporterParameters Parameters = FPCGAssetExporterParameters());
+	static PCG_API UPackage* CreateAsset(UPCGAssetExporter* Exporter, FPCGAssetExporterParameters Parameters = FPCGAssetExporterParameters());
 
 	/** Updates assets based on their embedded exporter & metadata. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|IO")
-	static UE_API void UpdateAssets(const TArray<FAssetData>& PCGAssets, FPCGAssetExporterParameters Parameters = FPCGAssetExporterParameters());
+	static PCG_API void UpdateAssets(const TArray<FAssetData>& PCGAssets, FPCGAssetExporterParameters Parameters = FPCGAssetExporterParameters());
 
 	// Native API equivalent
-	static UE_API UPackage* CreateAsset(UPCGAssetExporter* Exporter, const FPCGAssetExporterParameters& Parameters, FPCGContext* InOptionalContext);
-	static UE_API void UpdateAssets(const TArray<FAssetData>& PCGAssets, const FPCGAssetExporterParameters& Parameters, FPCGContext* InOptionalContext);
+	static PCG_API UPackage* CreateAsset(UPCGAssetExporter* Exporter, const FPCGAssetExporterParameters& Parameters, FPCGContext* InOptionalContext);
+	static PCG_API void UpdateAssets(const TArray<FAssetData>& PCGAssets, const FPCGAssetExporterParameters& Parameters, FPCGContext* InOptionalContext);
 
 	// Generic equivalent
-	static UE_API UPackage* CreateAsset(const UClass* AssetClass, const FPCGAssetExporterParameters& Parameters,  TFunctionRef<bool(const FString& PackagePath, UObject* Asset)> ExportFunc, FPCGContext* InOptionalContext);
+	static PCG_API UPackage* CreateAsset(const UClass* AssetClass, const FPCGAssetExporterParameters& Parameters,  TFunctionRef<bool(const FString& PackagePath, UObject* Asset)> ExportFunc, FPCGContext* InOptionalContext);
 
 	template <typename T>
 	static UPackage* CreateAsset(const FPCGAssetExporterParameters& Parameters,  TFunctionRef<bool(const FString& PackagePath, UObject* Asset)> ExportFunc, FPCGContext* InOptionalContext)
@@ -55,5 +53,3 @@ public:
 		return CreateAsset(T::StaticClass(), Parameters, std::move(ExportFunc), InOptionalContext);
 	}
 };
-
-#undef UE_API

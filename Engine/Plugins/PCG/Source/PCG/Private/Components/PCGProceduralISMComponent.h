@@ -20,8 +20,6 @@
 
 #include "PCGProceduralISMComponent.generated.h"
 
-#define UE_API PCG_API
-
 class FPrimitiveSceneProxy;
 class IPCGGraphExecutionSource;
 class UPCGManagedProceduralISMComponent;
@@ -38,7 +36,7 @@ class UPCGProceduralISMComponent : public UStaticMeshComponent
 
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	//~End UObject interface
 
 #if WITH_EDITOR
@@ -220,29 +218,29 @@ class UPCGManagedProceduralISMComponent : public UPCGManagedComponent
 
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	//~End UPCGManagedResource interface
 
 	//~Begin UPCGManagedComponents interface
-	UE_API virtual void ResetComponent() override;
+	PCG_API virtual void ResetComponent() override;
 	virtual bool SupportsComponentReset() const override { return true; }
-	UE_API virtual void MarkAsUsed() override;
-	UE_API virtual void MarkAsReused() override;
+	PCG_API virtual void MarkAsUsed() override;
+	PCG_API virtual void MarkAsReused() override;
 	//~End UPCGManagedComponents interface
 
-	UE_API UPCGProceduralISMComponent* GetComponent() const;
-	UE_API void SetComponent(UPCGProceduralISMComponent* InComponent);
+	PCG_API UPCGProceduralISMComponent* GetComponent() const;
+	PCG_API void SetComponent(UPCGProceduralISMComponent* InComponent);
 
-	UE_API void SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
-	UE_API void SetDescriptor(FPCGProceduralISMComponentDescriptor&& InDescriptor);
+	PCG_API void SetDescriptor(const FPCGProceduralISMComponentDescriptor& InDescriptor);
+	PCG_API void SetDescriptor(FPCGProceduralISMComponentDescriptor&& InDescriptor);
 	
 	const FPCGProceduralISMComponentDescriptor& GetDescriptor() const { return Descriptor; }
 
-	UE_API void SetRootLocation(const FVector& InRootLocation);
+	PCG_API void SetRootLocation(const FVector& InRootLocation);
 
 	uint64 GetSettingsUID() const { return SettingsUID; }
 	void SetSettingsUID(uint64 InSettingsUID) { SettingsUID = InSettingsUID; }
@@ -266,5 +264,3 @@ namespace PCGManagedProceduralISMComponent
 	/** Reuses or creates the managed component on the target actor, registered as a resource of the execution source. Returns null when the source has no managed resource container. */
 	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, uint64 InSettingsUID, FPCGProceduralISMCBuilderParameters&& InParams, FPCGContext* OptionalContext = nullptr);
 }
-
-#undef UE_API

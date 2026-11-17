@@ -10,8 +10,6 @@
 
 #include "PCGAssetEditorInteractiveTool.generated.h"
 
-#define UE_API PCGEDITOR_API
-
 class UPCGGraphInstance;
 class IPCGGraphExecutionSource;
 class UPCGGraph;
@@ -91,8 +89,8 @@ class UPCGAssetEditorInteractiveTool : public UInteractiveTool
 
 public:
 	// ~Begin UInteractiveTool Interface
-	UE_API virtual void Setup() override;
-	UE_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	PCGEDITOR_API virtual void Setup() override;
+	PCGEDITOR_API virtual void Shutdown(EToolShutdownType ShutdownType) override;
 
 	virtual bool HasCancel() const override { return true; }
 
@@ -148,5 +146,3 @@ public:
 	PCGEDITOR_API virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 	// ~End UInteractiveToolBuilder Interface
 };
-
-#undef UE_API

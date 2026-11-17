@@ -10,8 +10,6 @@
 
 #include "PCGPin.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGNode;
 class UPCGEdge;
 
@@ -56,14 +54,14 @@ struct FPCGPinProperties
 
 	FPCGPinProperties();
 
-	UE_API explicit FPCGPinProperties(
+	PCG_API explicit FPCGPinProperties(
 		const FName& InLabel,
 		FPCGDataTypeIdentifier InAllowedTypes = FPCGDataTypeIdentifier{EPCGDataType::Any},
 		bool bInAllowMultipleConnections = true,
 		bool bAllowMultipleData = true,
 		const FText& InTooltip = FText::GetEmpty());
 
-	UE_API bool operator==(const FPCGPinProperties& Other) const;
+	PCG_API bool operator==(const FPCGPinProperties& Other) const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	FName Label = NAME_None;
@@ -94,7 +92,7 @@ struct FPCGPinProperties
 	bool AllowsMultipleConnections() const { return bAllowMultipleData && bAllowMultipleConnections; }
 
 	// Allowing multiple connections will automatically enable multi data.
-	UE_API void SetAllowMultipleConnections(bool bInAllowMultipleConnectons);
+	PCG_API void SetAllowMultipleConnections(bool bInAllowMultipleConnectons);
 
 	bool IsAdvancedPin() const { return PinStatus == EPCGPinStatus::Advanced || PinStatus == EPCGPinStatus::OverrideOrUserParam; }
 	void SetAdvancedPin() { PinStatus = EPCGPinStatus::Advanced; }
@@ -111,12 +109,12 @@ struct FPCGPinProperties
 	bool IsDatalessPin() const { return Usage == EPCGPinUsage::DependencyOnly; }
 
 	// Convert the bIsAdvanced boolean to PinStatus for deprecation purposes.
-	UE_API void PostSerialize(const FArchive& Ar);
+	PCG_API void PostSerialize(const FArchive& Ar);
 
 	friend uint32 GetTypeHash(const FPCGPinProperties& Value);
 
 #if WITH_EDITOR
-	UE_API bool CanEditChange(const FEditPropertyChain& PropertyChain) const;
+	PCG_API bool CanEditChange(const FEditPropertyChain& PropertyChain) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -261,10 +259,10 @@ class UPCGPin : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGPin(const FObjectInitializer& ObjectInitializer);
+	PCG_API UPCGPin(const FObjectInitializer& ObjectInitializer);
 
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 	UPROPERTY(BlueprintReadOnly, Category = Properties)
@@ -285,47 +283,47 @@ public:
 	FPCGPinProperties Properties;
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API FText GetTooltip() const;
+	PCG_API FText GetTooltip() const;
 	
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API void SetTooltip(const FText& InTooltip);
+	PCG_API void SetTooltip(const FText& InTooltip);
 
-	UE_API bool AllowsMultipleConnections() const;
-	UE_API bool AllowsMultipleData() const;
-	UE_API bool IsCompatible(const UPCGPin* OtherPin) const;
+	PCG_API bool AllowsMultipleConnections() const;
+	PCG_API bool AllowsMultipleData() const;
+	PCG_API bool IsCompatible(const UPCGPin* OtherPin) const;
 
 	/** Query the data type registry to check if this pin is compatible with the other pin. Can also provide an optional text to have custom compatibility messages. */
-	UE_API EPCGDataTypeCompatibilityResult GetCompatibilityWithOtherPin(const UPCGPin* OtherPin, FText* OptionalOutCompatibilityMessage = nullptr) const;
+	PCG_API EPCGDataTypeCompatibilityResult GetCompatibilityWithOtherPin(const UPCGPin* OtherPin, FText* OptionalOutCompatibilityMessage = nullptr) const;
 
 	/** For checking when the new node doesn't exist yet. */
-	UE_API bool IsDownstreamPinTypeCompatible(EPCGDataType UpstreamTypes) const;
-	UE_API bool CanConnect(const UPCGPin* OtherPin) const;
+	PCG_API bool IsDownstreamPinTypeCompatible(EPCGDataType UpstreamTypes) const;
+	PCG_API bool CanConnect(const UPCGPin* OtherPin) const;
 
 	/** Adds edge to pin if edge does not exist. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool AddEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes = nullptr);
+	PCG_API bool AddEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes = nullptr);
 
 	/** Breaks edge to pin if edge exists. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool BreakEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes = nullptr);
+	PCG_API bool BreakEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes = nullptr);
 
 	/** Breaks all connected edges. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, TSet<UPCGPin*>* OptionalOtherPinsTouched = nullptr);
+	PCG_API bool BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, TSet<UPCGPin*>* OptionalOtherPinsTouched = nullptr);
 
 	/** Break all edges the connect pins of invalid type. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, FString* OptionalReason = nullptr);
+	PCG_API bool BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, FString* OptionalReason = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API bool IsConnected() const;
+	PCG_API bool IsConnected() const;
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API bool IsOutputPin() const;
+	PCG_API bool IsOutputPin() const;
 
-	UE_API int32 EdgeCount() const;
+	PCG_API int32 EdgeCount() const;
 
 	UE_DEPRECATED(5.7, "Use GetCurrentTypesID")
-	UE_API EPCGDataType GetCurrentTypes() const;
+	PCG_API EPCGDataType GetCurrentTypes() const;
 
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges. */
-	UE_API FPCGDataTypeIdentifier GetCurrentTypesID() const;
+	PCG_API FPCGDataTypeIdentifier GetCurrentTypesID() const;
 
 	UE_DEPRECATED(5.7, "Not used anymore. Use the result from GetCompatibilityWithOtherPin and query the conversion function from FPCGDataTypeInfo form the FPCGDataTypeRegistry.")
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -378,5 +376,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PinProperties", meta = (ScriptMethod))
 	static void SetNormalPin(UPARAM(ref) FPCGPinProperties& PinProperties) { PinProperties.SetNormalPin(); }
 };
-
-#undef UE_API

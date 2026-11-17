@@ -7,8 +7,6 @@
 
 #include "PCGTypedGetter.generated.h"
 
-#define UE_API PCG_API
-
 /** Builds a collection of landscape data from the selected actors. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGetLandscapeSettings : public UPCGDataFromActorSettings
@@ -79,17 +77,17 @@ class UPCGGetSplineSettings : public UPCGDataFromActorSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGGetSplineSettings();
+	PCG_API UPCGGetSplineSettings();
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetSplineData")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGGetSplineElement", "NodeTitle", "Get Spline Data"); }
-	UE_API virtual FText GetNodeTooltipText() const override;
+	PCG_API virtual FText GetNodeTooltipText() const override;
 #endif
 
 protected:
-	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	PCG_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	//~End UPCGSettings
 
 	//~Begin UPCGDataFromActorSettings interface
@@ -234,5 +232,3 @@ protected:
 #endif
 	//~End UPCGDataFromActorSettings
 };
-
-#undef UE_API

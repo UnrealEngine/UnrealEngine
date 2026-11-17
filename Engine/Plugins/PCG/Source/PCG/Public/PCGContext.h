@@ -17,8 +17,6 @@
 
 #include "PCGContext.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGBasePointData;
 class UPCGComponent;
 class FPCGGraphExecutor;
@@ -71,7 +69,7 @@ public:
 	{
 	}
 
-	UE_API ~FPCGContextHandle();
+	PCG_API ~FPCGContextHandle();
 
 	FPCGContext* GetContext() { return Context; }
 private:
@@ -112,9 +110,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPCGContext& operator=(FPCGContext&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_API virtual ~FPCGContext();
+	PCG_API virtual ~FPCGContext();
 
-	UE_API void InitFromParams(const FPCGInitializeElementParams& InParams);
+	PCG_API void InitFromParams(const FPCGInitializeElementParams& InParams);
 
 	FPCGDataCollection InputData;
 	FPCGDataCollection OutputData;
@@ -152,24 +150,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool CanExecuteOnlyOnMainThread() const { return bMustRunOnMainThread; }
 	void RequestToRunOnMainThread() { bMustRunOnMainThread = true; }
 
-	UE_API const UPCGSettingsInterface* GetInputSettingsInterface() const;
+	PCG_API const UPCGSettingsInterface* GetInputSettingsInterface() const;
 	
 	// After initializing the context, we can call this method to prepare for parameter override
 	// It will create a copy of the original settings if there is indeed a possible override.
-	UE_API void InitializeSettings(bool bSkipPostLoad = false);
+	PCG_API void InitializeSettings(bool bSkipPostLoad = false);
 
-	static UE_API bool IsInitializingSettings();
+	static PCG_API bool IsInitializingSettings();
 
 	// If we any any parameter override, it will read from the params and override matching values
 	// in the settings copy.
-	UE_API void OverrideSettings();
+	PCG_API void OverrideSettings();
 
 	// Returns true if the given property has been overriden
-	UE_API bool IsValueOverriden(const FName PropertyName) const;
-	UE_API bool IsValueOverriden(const TArrayView<const FName>& PropertyNameChain) const;
+	PCG_API bool IsValueOverriden(const FName PropertyName) const;
+	PCG_API bool IsValueOverriden(const TArrayView<const FName>& PropertyNameChain) const;
 
 	// Return the seed, possibly overriden by params, and combined with the source component (if any).
-	UE_API int GetSeed() const;
+	PCG_API int GetSeed() const;
 
 	// Allows creating a new object safely inside the execution of a PCG Element, this object will also get tracked properly by the context
 	template<class T, typename... Args>
@@ -180,9 +178,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Temporary so that we can toggle between UPCGPointData and UPCGPointArrayData with a CVar
-	static UE_API UPCGBasePointData* NewPointData_AnyThread(FPCGContext* Context);
+	static PCG_API UPCGBasePointData* NewPointData_AnyThread(FPCGContext* Context);
 	// Like NewPointData_AnyThread, gets the class used for point data depending on the same CVar
-	static UE_API TSubclassOf<UPCGBasePointData> GetDefaultPointDataClass();
+	static PCG_API TSubclassOf<UPCGBasePointData> GetDefaultPointDataClass();
 
 	bool ContainsAsyncObject(const UObject* InAsyncObject) { return AsyncObjects.Contains(InAsyncObject); }
 
@@ -202,21 +200,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SettingsWithOverride ? Cast<SettingsType>(SettingsWithOverride) : nullptr;
 	}
 
-	UE_API FPCGTaskId GetGraphExecutionTaskId() const;
+	PCG_API FPCGTaskId GetGraphExecutionTaskId() const;
 
-	UE_API FString GetTaskName() const;
+	PCG_API FString GetTaskName() const;
 
 	UE_DEPRECATED(5.6, "Use GetExecutionSourceName() instead")
-	UE_API FString GetComponentName() const;
+	PCG_API FString GetComponentName() const;
 
-	UE_API FString GetExecutionSourceName() const;
+	PCG_API FString GetExecutionSourceName() const;
 
 	bool ShouldStop() const { return AsyncState.ShouldStop(); }
 
 	// Will eventually be deprecated in favor of GetExecutionTarget/GetTypedExecutionTarget
-	UE_API AActor* GetTargetActor(const UPCGSpatialData* InSpatialData) const;
+	PCG_API AActor* GetTargetActor(const UPCGSpatialData* InSpatialData) const;
 
-	UE_API UObject* GetExecutionTarget() const;
+	PCG_API UObject* GetExecutionTarget() const;
 
 	template<class TargetType>
 	TargetType* GetTypedExecutionTarget() const
@@ -231,34 +229,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsComputeContext() const { return false; }
 
 	/** Set pause flag and schedule an unpause on the next PCG subsystem tick. */
-	UE_API void PauseUntilNextFrame();
+	PCG_API void PauseUntilNextFrame();
 
 #if HAS_GPU_STATS && PCG_PROFILING_ENABLED
 	/** Allocate a GPU timing promise and register its future with this context. Returns null if GPU profiling is disabled. */
-	UE_API TUniquePtr<TPromise<FPCGGPUTimingData>> CreateGPUTimingPromise();
+	PCG_API TUniquePtr<TPromise<FPCGGPUTimingData>> CreateGPUTimingPromise();
 
 	/** Polls all registered futures, if all are ready their BusyMs is summed into Timer.GPUTime and the array is cleared. Returns false when at least one is still pending. */
-	UE_API bool TryCollectGPUTimingFutures();
+	PCG_API bool TryCollectGPUTimingFutures();
 #endif
 
 #if WITH_EDITOR
 	/** Log warnings and errors to be displayed on node in graph editor. */
-	UE_API void LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const;
+	PCG_API void LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const;
 
 	/** True if any issues were logged during last execution. */
-	UE_API bool HasVisualLogs() const;
+	PCG_API bool HasVisualLogs() const;
 
 	/** Whether the graph for the current frame in the execution stack is selected for debugging in the graph editor. */
-	UE_API bool IsExecutingGraphInspected() const;
+	PCG_API bool IsExecutingGraphInspected() const;
 
 	/** Returns the proper actor to do debug visualization. */
-	UE_API AActor* GetDebugDisplayActor() const;
+	PCG_API AActor* GetDebugDisplayActor() const;
 #endif // WITH_EDITOR
 
 	/** Gathers references to objects to prevent them from being garbage collected. Extend resources to be collected with AddExtractStructReferencedObjects. */
 	// Implementation note: this is NOT the same as a struct using WithAddStructReferencedObjects since we are not holding contexts
 	//  in properties in any case. This will be called from the graph executor when needed and is implemented to look like normal reference traversal.
-	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
+	PCG_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) {}
 
@@ -280,7 +278,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Handle.ToWeakPtr();
 	}
 
-	static UE_API void Release(FPCGContext* InContext);
+	static PCG_API void Release(FPCGContext* InContext);
 
 	template <typename ContextType>
 	UE_DEPRECATED(5.6, "Use FSharedContext instead")
@@ -308,24 +306,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TSharedPtr<FPCGContextHandle> SharedHandle;
 	};
 
-	UE_API FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
-	UE_API FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
+	PCG_API FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
+	PCG_API FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
 
-	UE_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
-	UE_API void ClearOutputData(FPCGTaskId InTaskId);
+	PCG_API bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
+	PCG_API void ClearOutputData(FPCGTaskId InTaskId);
 
-	UE_API bool IsCacheEnabled();
-	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
-	UE_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
+	PCG_API bool IsCacheEnabled();
+	PCG_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
+	PCG_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
 
 	/**
 	 * Get the context setup for this thread, can be null. It is set within an element execution, but it is the responsibility of the
 	 * implementer to set this context (with FPCGContextScope) when starting new async tasks.
 	 */
-	UE_API static FPCGContext* GetContextForThread();
+	PCG_API static FPCGContext* GetContextForThread();
 
-	UE_API FPCGSourceDataContainer* GetSourceDataContainer();
-	UE_API const FPCGSourceDataContainer* GetSourceDataContainer() const;
+	PCG_API FPCGSourceDataContainer* GetSourceDataContainer();
+	PCG_API const FPCGSourceDataContainer* GetSourceDataContainer() const;
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
@@ -334,7 +332,7 @@ protected:
 	UE_DEPRECATED(5.8, "You should use GetExternalStructContainerForOverridableParam for structs overrides.")
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	
-	UE_API void InitializeGraphExecutor(FPCGContext* InContext);
+	PCG_API void InitializeGraphExecutor(FPCGContext* InContext);
 
 	TWeakPtr<FPCGGraphExecutor> GetGraphExecutor() { return GraphExecutor; }
 
@@ -411,5 +409,3 @@ struct FPCGContextScope
 	FPCGContext* ThisContext = nullptr;
 	FPCGContext* PreviousContext = nullptr;
 };
-
-#undef UE_API

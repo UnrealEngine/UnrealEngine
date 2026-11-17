@@ -10,8 +10,6 @@
 
 #include "PCGBasePointData.generated.h"
 
-#define UE_API PCG_API
-
 namespace PCGPointDataConstants
 {
 	extern PCG_API const FName ActorReferenceAttribute;
@@ -64,49 +62,49 @@ class UPCGBasePointData : public UPCGSpatialData
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGBasePointData(const FObjectInitializer& ObjectInitializer);
+	PCG_API UPCGBasePointData(const FObjectInitializer& ObjectInitializer);
 
 	// Get the functions to the accessor factory
-	static UE_API FPCGAttributeAccessorMethods GetPointAccessorMethods();
+	static PCG_API FPCGAttributeAccessorMethods GetPointAccessorMethods();
 
 	//~Begin UObject Interface
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
 	// ~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 0; }
-	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	UE_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	// ~End UPCGSpatialData interface
 		
 	// ~Begin UPCGData Interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoPoint)
 	
 	/** Make a pass on Metadata to flatten parenting and only keep entries used by points. */
-	UE_API virtual void Flatten() override;
+	PCG_API virtual void Flatten() override;
 	virtual bool SupportsFullDataCrc() const override { return true; }
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
-	UE_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const override;
-	UE_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const override;
+	PCG_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const override;
+	PCG_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const override;
 
 	/** Metadata specific */
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return {PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements}; }
-	UE_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
-	UE_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const override;
+	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
+	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const override;
 #if !NO_LOGGING
-	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
 #endif // !NO_LOGGING
 	// ~End UPCGData Interface
 
-	UE_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const;
+	PCG_API virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const;
 
 	/** Initializes a single point based on the given actor */
-	UE_API void InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
+	PCG_API void InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
 
 	/** Adds a single point based on the given actor */
-	UE_API void AddSinglePointFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
+	PCG_API void AddSinglePointFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
 
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const PURE_VIRTUAL(UPCGBasePointData::IsValidRef, return false;);
 
@@ -196,101 +194,101 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Transforms", ToolTip = "Set all transforms to same value"))
-	UE_API virtual void SetTransform(const FTransform& InTransform);
+	PCG_API virtual void SetTransform(const FTransform& InTransform);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Densities", ToolTip = "Set all densities to same value"))
-	UE_API virtual void SetDensity(float InDensity);
+	PCG_API virtual void SetDensity(float InDensity);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Bounds Min", ToolTip = "Set all bounds min to same value"))
-	UE_API virtual void SetBoundsMin(const FVector& InBoundsMin);
+	PCG_API virtual void SetBoundsMin(const FVector& InBoundsMin);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Bounds Max", ToolTip = "Set all bounds max to same value"))
-	UE_API virtual void SetBoundsMax(const FVector& InBoundsMax);
+	PCG_API virtual void SetBoundsMax(const FVector& InBoundsMax);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Colors", ToolTip = "Set all colors to same value"))
-	UE_API virtual void SetColor(const FVector4& InColor);
+	PCG_API virtual void SetColor(const FVector4& InColor);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Steepness", ToolTip = "Set all steepness to same value"))
-	UE_API virtual void SetSteepness(float InSteepness);
+	PCG_API virtual void SetSteepness(float InSteepness);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Seeds", ToolTip = "Set all seeds to same value"))
-	UE_API virtual void SetSeed(int32 InSeed);
+	PCG_API virtual void SetSeed(int32 InSeed);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Metadata Entries", ToolTip = "Set all metadata entries to same value"))
-	UE_API virtual void SetMetadataEntry(int64 InMetadataEntry);
+	PCG_API virtual void SetMetadataEntry(int64 InMetadataEntry);
 
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Extents", ToolTip = "Set all extents to same value"))
-	UE_API virtual void SetExtents(const FVector& InExtents);
+	PCG_API virtual void SetExtents(const FVector& InExtents);
 	
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName = "Set All Local Centers", ToolTip = "Set all local centers to same value"))
-	UE_API virtual void SetLocalCenter(const FVector& InLocalCenter);
+	PCG_API virtual void SetLocalCenter(const FVector& InLocalCenter);
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const FTransform& GetTransform(int32 InPointIndex) const;
+	PCG_API virtual const FTransform& GetTransform(int32 InPointIndex) const;
 	
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const float& GetDensity(int32 InPointIndex) const;
+	PCG_API virtual const float& GetDensity(int32 InPointIndex) const;
 	
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const FVector& GetBoundsMin(int32 InPointIndex) const;
+	PCG_API virtual const FVector& GetBoundsMin(int32 InPointIndex) const;
 	
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const FVector& GetBoundsMax(int32 InPointIndex) const;
+	PCG_API virtual const FVector& GetBoundsMax(int32 InPointIndex) const;
 	
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const FVector4& GetColor(int32 InPointIndex) const;
+	PCG_API virtual const FVector4& GetColor(int32 InPointIndex) const;
 	
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const float& GetSteepness(int32 InPointIndex) const;
+	PCG_API virtual const float& GetSteepness(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const int32& GetSeed(int32 InPointIndex) const;
+	PCG_API virtual const int32& GetSeed(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual const int64& GetMetadataEntry(int32 InPointIndex) const;
+	PCG_API virtual const int64& GetMetadataEntry(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FBoxSphereBounds GetDensityBounds(int32 InPointIndex) const;
+	PCG_API virtual FBoxSphereBounds GetDensityBounds(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FBox GetLocalDensityBounds(int32 InPointIndex) const;
+	PCG_API virtual FBox GetLocalDensityBounds(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FBox GetLocalBounds(int32 InPointIndex) const;
+	PCG_API virtual FBox GetLocalBounds(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FVector GetLocalCenter(int32 InPointIndex) const;
+	PCG_API virtual FVector GetLocalCenter(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FVector GetExtents(int32 InPointIndex) const;
+	PCG_API virtual FVector GetExtents(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FVector GetScaledExtents(int32 InPointIndex) const;
+	PCG_API virtual FVector GetScaledExtents(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FVector GetLocalSize(int32 InPointIndex) const;
+	PCG_API virtual FVector GetLocalSize(int32 InPointIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = PointData)
-	UE_API virtual FVector GetScaledLocalSize(int32 InPointIndex) const;
+	PCG_API virtual FVector GetScaledLocalSize(int32 InPointIndex) const;
 		
 	/** Get the dirty status of the Octree. Note that the Point Octree can be rebuilt from another thread, so this info can be invalidated at anytime. */
 	virtual bool IsPointOctreeDirty() const { return bOctreeIsDirty; }
-	UE_API virtual const PCGPointOctree::FPointOctree& GetPointOctree() const;
-	UE_API virtual FBox GetBounds() const override;
-	UE_API void PrimePointOctree() const;
+	PCG_API virtual const PCGPointOctree::FPointOctree& GetPointOctree() const;
+	PCG_API virtual FBox GetBounds() const override;
+	PCG_API void PrimePointOctree() const;
 		
 	UFUNCTION(BlueprintCallable, Category = PointData, meta = (DisplayName="Set Points From"))
-	UE_API void BP_SetPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices);
+	PCG_API void BP_SetPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices);
 	
-	UE_API void SetPointsFrom(const UPCGBasePointData* InData, const TArrayView<const int32>& InDataIndices);
+	PCG_API void SetPointsFrom(const UPCGBasePointData* InData, const TArrayView<const int32>& InDataIndices);
 
-	UE_API virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const;
-	UE_API virtual void CopyPropertiesTo(UPCGBasePointData* To, const TArrayView<const int32>& ReadIndices, const TArrayView<const int32>& WriteIndices, EPCGPointNativeProperties Properties) const;
-	UE_API virtual void CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const;
-	UE_API virtual void CopyPointsTo(UPCGBasePointData* To, const TArrayView<const int32>& ReadIndices, const TArrayView<const int32>& WriteIndices) const;
+	PCG_API virtual void CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const;
+	PCG_API virtual void CopyPropertiesTo(UPCGBasePointData* To, const TArrayView<const int32>& ReadIndices, const TArrayView<const int32>& WriteIndices, EPCGPointNativeProperties Properties) const;
+	PCG_API virtual void CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const;
+	PCG_API virtual void CopyPointsTo(UPCGBasePointData* To, const TArrayView<const int32>& ReadIndices, const TArrayView<const int32>& WriteIndices) const;
 	virtual EPCGPointNativeProperties GetAllocatedProperties(bool bWithInheritance = true) const { return EPCGPointNativeProperties::All; }
 
-	static UE_API void SetPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArrayView<const int32>& InDataIndices, bool bCopyAll);
+	static PCG_API void SetPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArrayView<const int32>& InDataIndices, bool bCopyAll);
 
 	static EPCGPointNativeProperties GetPropertiesToAllocateFromPointData(const TArray<const UPCGBasePointData*>& PointDatas)
 	{
@@ -408,7 +406,7 @@ protected:
 		}
 	}
 
-	UE_API void RebuildOctree() const;
+	PCG_API void RebuildOctree() const;
 	
 	void RecomputeBoundsIfNeeded() const
 	{
@@ -418,7 +416,7 @@ protected:
 		}
 	}
 	
-	UE_API void RecomputeBounds() const;
+	PCG_API void RecomputeBounds() const;
 
 	virtual void DirtyCache()
 	{
@@ -849,5 +847,3 @@ struct FPCGPointValueRanges
 		}
 	}
 };
-
-#undef UE_API

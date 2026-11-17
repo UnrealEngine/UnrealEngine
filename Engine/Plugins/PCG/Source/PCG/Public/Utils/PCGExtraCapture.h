@@ -5,8 +5,6 @@
 #include "PCGCommon.h"
 #include "UObject/WeakObjectPtr.h"
 
-#define UE_API PCG_API
-
 class UPCGComponent;
 class UPCGNode;
 enum class EPCGExecutionPhase : uint8;
@@ -71,14 +69,14 @@ namespace PCGUtils
 
 	struct FScopedCallOutputDevice : public FOutputDevice
 	{
-		UE_API FScopedCallOutputDevice();
-		UE_API virtual ~FScopedCallOutputDevice();
+		PCG_API FScopedCallOutputDevice();
+		PCG_API virtual ~FScopedCallOutputDevice();
 
 		// FOutputDevice
 		virtual bool IsMemoryOnly() const override { return true; }
 		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 		virtual bool CanBeUsedOnAnyThread() const override { return true; }
-		UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
+		PCG_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 
 		FScopedCall* ScopedCall = nullptr;
 		const uint32 ThreadID;
@@ -97,16 +95,16 @@ namespace PCGUtils
 	class FExtraCapture
 	{
 	public:
-		UE_API void Update(const FScopedCall& InScopedCall);
+		PCG_API void Update(const FScopedCall& InScopedCall);
 
 #if WITH_EDITOR
-		UE_API void ResetCapturedMessages();
+		PCG_API void ResetCapturedMessages();
 
 		using TCapturedMessageMap = TMap<TWeakObjectPtr<const UPCGNode>, TArray<FCapturedMessage>>;
 
 		const TCapturedMessageMap& GetCapturedMessages() const { return CapturedMessages; }
 
-		UE_API FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
+		PCG_API FCallTreeInfo CalculateCallTreeInfo(const IPCGGraphExecutionSource* ExecutionSource, const FPCGStack& RootStack) const;
 
 	private:
 		mutable PCG::FLock Lock;
@@ -116,8 +114,8 @@ namespace PCGUtils
 
 	struct FScopedCall
 	{
-		UE_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
-		UE_API ~FScopedCall();
+		PCG_API FScopedCall(const IPCGElement* InOwner, FPCGContext* InContext, FScopedCallOutputDevice& InOutputDevice);
+		PCG_API ~FScopedCall();
 
 		const IPCGElement* Owner;
 		FPCGContext* Context;
@@ -142,5 +140,3 @@ namespace PCGUtils
 
 #endif // PCG_PROFILING_ENABLED
 }
-
-#undef UE_API

@@ -6,8 +6,6 @@
 
 #include "PCGLoadAlembicElement.generated.h"
 
-#define UE_API PCGEXTERNALDATAINTEROP_API
-
 struct FPCGExternalDataContext;
 
 UENUM()
@@ -71,11 +69,9 @@ public:
 class FPCGLoadAlembicElement : public FPCGExternalDataElement
 {
 public:
-	UE_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
+	PCGEXTERNALDATAINTEROP_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 protected:
-	UE_API virtual FPCGContext* CreateContext() override;
-	UE_API virtual bool PrepareLoad(FPCGExternalDataContext* Context) const override;
-	UE_API virtual bool ExecuteLoad(FPCGExternalDataContext* Context) const override;
+	PCGEXTERNALDATAINTEROP_API virtual FPCGContext* CreateContext() override;
+	PCGEXTERNALDATAINTEROP_API virtual bool PrepareLoad(FPCGExternalDataContext* Context) const override;
+	PCGEXTERNALDATAINTEROP_API virtual bool ExecuteLoad(FPCGExternalDataContext* Context) const override;
 };
-
-#undef UE_API

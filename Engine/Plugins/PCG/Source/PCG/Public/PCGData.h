@@ -15,8 +15,6 @@
 
 #include "PCGData.generated.h"
 
-#define UE_API PCG_API
-
 class FArchiveCrc32;
 class UPCGMetadata;
 class UPCGNode;
@@ -57,10 +55,10 @@ class UPCGData : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGData(const FObjectInitializer& ObjectInitializer);
+	PCG_API UPCGData(const FObjectInitializer& ObjectInitializer);
 
 	//~Begin UObject Interface
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
 	// @todo_pcg To be deprecated when we switch to the new type
@@ -71,10 +69,10 @@ public:
 	virtual const FPCGDataTypeBaseId& GetDataTypeId() const { return FPCGDataTypeInfo::AsId(); }
 
 	/** Returns a Crc for this and any connected data. */
-	UE_API FPCGCrc GetOrComputeCrc(bool bFullDataCrc) const;
+	PCG_API FPCGCrc GetOrComputeCrc(bool bFullDataCrc) const;
 
 	/** Executes a lambda over all connected data objects. */
-	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const;
+	PCG_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const;
 
 #if !NO_LOGGING
 	/**
@@ -82,7 +80,7 @@ public:
 	 * Returns false when not ready yet, in which case the caller should poll again on the game thread (e.g. while a texture is still being read back from the GPU).
 	 * If OutDescription is null this is a cheap readiness probe: do minimal work (no string building) and just report readiness, though async progress may still be kicked (e.g. dispatching a readback).
 	 */
-	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const;
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const;
 #endif // !NO_LOGGING
 
 	/** Whether this data can be serialized. */
@@ -114,20 +112,20 @@ public:
 	virtual bool HasCachedLastSelector() const { return false; }
 
 	/** Returns the cached last selector. Used to know how to convert `@Last` in an attribute selector. */
-	UE_API virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const;
+	PCG_API virtual FPCGAttributePropertyInputSelector GetCachedLastSelector() const;
 
 	/** Set the last selector used to modify an attribute. */
 	virtual void SetLastSelector(const FPCGAttributePropertySelector& InSelector) {};
 
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")
-	UE_API virtual UPCGData* DuplicateData(bool bInitializeMetadata = true) const;
+	PCG_API virtual UPCGData* DuplicateData(bool bInitializeMetadata = true) const;
 
 	/** Return a copy of the data, with Metadata inheritence for spatial data. */
-	UE_API virtual UPCGData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const;
+	PCG_API virtual UPCGData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const;
 
 	// ~Begin UObject interface
 	virtual void PostDuplicate(bool bDuplicateForPIE) override { InitUID(); }
-	UE_API virtual void PostEditImport() override;
+	PCG_API virtual void PostEditImport() override;
 	// ~End UObject interface
 
 	// Metadata ops, to be implemented if data supports Metadata
@@ -137,15 +135,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Metadata)
 	virtual UPCGMetadata* MutableMetadata() { return Metadata; }
 
-	UE_API virtual void Flatten();
+	PCG_API virtual void Flatten();
 
 	/************** Attribute Partition **************/
 
 	/** Returns true if this data can be partitioned on a given domain. */
-	UE_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const;
+	PCG_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const;
 
 	/** From a list of indices and a targeted data domain, reconstruct a new data. Will ensure on domain that can't be partitioned. Need context for new object allocation (or it needs to happen on the main thread if null). */
-	UE_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const;
+	PCG_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const;
 
 	/************** Metadata domain specific functions **************/
 
@@ -156,45 +154,45 @@ public:
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const { return {PCGMetadataDomainID::Data}; }
 
 	/** Returns true if the domain is supported by this data's metadata. */
-	UE_API bool IsSupportedMetadataDomainID(const FPCGMetadataDomainID& InDomainID) const;
+	PCG_API bool IsSupportedMetadataDomainID(const FPCGMetadataDomainID& InDomainID) const;
 
 	/** Return the associated domain ID for a given domain name in the selector. Must return "Invalid" if it is not supported. Each data is responsible to override this for every supported domain.*/
-	UE_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const;
+	PCG_API virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const;
 
 	/** Write the domain name into the selector associated with this domain ID. Each data is responsible to override this for every supported domain. */
-	UE_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
+	PCG_API virtual bool SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPCGAttributePropertySelector& InOutSelector) const;
 
 	/** Check if the domain supports multi entries. If not, an add entry won't work. */
-	UE_API virtual bool MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const;
+	PCG_API virtual bool MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const;
 
 	/** Check if parenting is possible for this domain, if not, any initialization will result to a copy. */
-	UE_API virtual bool MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const;
+	PCG_API virtual bool MetadataDomainSupportsParenting(const FPCGMetadataDomainID& InDomainID) const;
 
 	// Not accessible through blueprint to make sure the constness is preserved.
 	UPROPERTY()
 	TObjectPtr<UPCGMetadata> Metadata = nullptr;
 
-	UE_API void MarkUsage(EPCGDataUsage InUsage) const;
-	UE_API void ClearUsage(EPCGDataUsage InUsage) const;
-	UE_API bool HasUsage(EPCGDataUsage InUsage) const;
-	UE_API void IncCollectionRefCount() const;
-	UE_API void DecCollectionRefCount() const;
+	PCG_API void MarkUsage(EPCGDataUsage InUsage) const;
+	PCG_API void ClearUsage(EPCGDataUsage InUsage) const;
+	PCG_API bool HasUsage(EPCGDataUsage InUsage) const;
+	PCG_API void IncCollectionRefCount() const;
+	PCG_API void DecCollectionRefCount() const;
 	int32 GetCollectionRefCount() const { return CollectionRefCount; }
 
 protected:
 	/** Computes Crc for this and any connected data. */
-	UE_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const;
+	PCG_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const;
 
 	/** Adds this data to Crc. Derived classes should override this and add all required data to CRC, or fall back to adding the unique object instance UID. */
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
 
 	/** Whether the data distinguishes between regular crc and full crc */
 	virtual bool SupportsFullDataCrc() const { return false; }
 
-	UE_API void AddUIDToCrc(FArchiveCrc32& Ar) const;
+	PCG_API void AddUIDToCrc(FArchiveCrc32& Ar) const;
 
 private:
-	UE_API void InitUID();
+	PCG_API void InitUID();
 	
 	/** If the Crc cache contains a full data Crc, if data type supports it */
 	mutable bool bIsFullDataCrc = false;
@@ -247,10 +245,10 @@ struct FPCGTaggedData
 	// Used to re-order elements when using per-data caching
 	int32 OriginalIndex = INDEX_NONE;
 
-	UE_API bool operator==(const FPCGTaggedData& Other) const;
-	UE_API bool operator!=(const FPCGTaggedData& Other) const;
+	PCG_API bool operator==(const FPCGTaggedData& Other) const;
+	PCG_API bool operator!=(const FPCGTaggedData& Other) const;
 
-	UE_API FPCGCrc ComputeCrc(bool bFullDataCrc) const;
+	PCG_API FPCGCrc ComputeCrc(bool bFullDataCrc) const;
 };
 
 USTRUCT(BlueprintType)
@@ -260,18 +258,18 @@ struct FPCGDataCollection
 
 	/** Returns all spatial data in the collection */
 	UE_DEPRECATED(5.6, "Use GetAllSpatialInputs for only spatial inputs, or use GetAllInputs.")
-	UE_API TArray<FPCGTaggedData> GetInputs() const;
+	PCG_API TArray<FPCGTaggedData> GetInputs() const;
 
 	/** Returns all spatial data in the collection. */
-	UE_API TArray<FPCGTaggedData> GetAllSpatialInputs() const;
+	PCG_API TArray<FPCGTaggedData> GetAllSpatialInputs() const;
 
 	/** Returns all inputs in the collection. */
 	const TArray<FPCGTaggedData>& GetAllInputs() const { return TaggedData; }
 
 	/** Returns all data on a given pin. */
-	UE_API TArray<FPCGTaggedData> GetInputsByPin(const FName& InPinLabel) const;
+	PCG_API TArray<FPCGTaggedData> GetInputsByPin(const FName& InPinLabel) const;
 	/** Returns all spatial data on a given pin */
-	UE_API TArray<FPCGTaggedData> GetSpatialInputsByPin(const FName& InPinLabel) const;
+	PCG_API TArray<FPCGTaggedData> GetSpatialInputsByPin(const FName& InPinLabel) const;
 
 	/** Returns all data and corresponding cached data CRCs for a given pin. */
 	template<typename AllocatorType1, typename AllocatorType2>
@@ -298,25 +296,25 @@ struct FPCGDataCollection
 	}
 
 	/** Gets number of data items on a given pin */
-	UE_API int32 GetInputCountByPin(const FName& InPinLabel) const;
+	PCG_API int32 GetInputCountByPin(const FName& InPinLabel) const;
 	/** Gets number of spatial data items on a given pin */
-	UE_API int32 GetSpatialInputCountByPin(const FName& InPinLabel) const;
+	PCG_API int32 GetSpatialInputCountByPin(const FName& InPinLabel) const;
 	/** Returns spatial union of all data on a given pin, returns null if no such data exists. bOutUnionDataCreated indicates if new data created that may need rooting. */
-	UE_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(FPCGContext* InContext, const FName& InPinLabel, bool& bOutUnionDataCreated) const;
+	PCG_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(FPCGContext* InContext, const FName& InPinLabel, bool& bOutUnionDataCreated) const;
 
 	UE_DEPRECATED(5.5, "Use version with FPCGContext param")
-	UE_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(const FName& InPinLabel, bool& bOutUnionDataCreated) const;
+	PCG_API const UPCGSpatialData* GetSpatialUnionOfInputsByPin(const FName& InPinLabel, bool& bOutUnionDataCreated) const;
 
 	/** Returns all spatial data in the collection with the given tag */
-	UE_API TArray<FPCGTaggedData> GetTaggedInputs(const FString& InTag) const;
+	PCG_API TArray<FPCGTaggedData> GetTaggedInputs(const FString& InTag) const;
 	/** Returns all settings in the collection */
-	UE_API TArray<FPCGTaggedData> GetAllSettings() const;
+	PCG_API TArray<FPCGTaggedData> GetAllSettings() const;
 	/** Returns all params in the collection */
-	UE_API TArray<FPCGTaggedData> GetAllParams() const;
+	PCG_API TArray<FPCGTaggedData> GetAllParams() const;
 	/** Returns all params in the collection with a given tag */
-	UE_API TArray<FPCGTaggedData> GetTaggedParams(const FString& InTag) const;
+	PCG_API TArray<FPCGTaggedData> GetTaggedParams(const FString& InTag) const;
 	/** Returns all params on a given pin */
-	UE_API TArray<FPCGTaggedData> GetParamsByPin(const FName& InPinLabel) const;
+	PCG_API TArray<FPCGTaggedData> GetParamsByPin(const FName& InPinLabel) const;
 
 	/** Returns all data in the collection with the given tag and given type */
 	template <typename PCGDataType>
@@ -325,42 +323,42 @@ struct FPCGDataCollection
 	// Only used as a temporary solution for old graph with nodes that didn't have params pins.
 	// Should NOT be used with new nodes.
 	UE_DEPRECATED(5.4, "Was not supposed to be used anyway, you should query the data per pin using GetParamsByPin")
-	UE_API UPCGParamData* GetParamsWithDeprecation(const UPCGNode* Node) const;
+	PCG_API UPCGParamData* GetParamsWithDeprecation(const UPCGNode* Node) const;
 
 	/** Returns the first/only param found on the default params pin */
-	UE_API UPCGParamData* GetFirstParamsOnParamsPin() const;
+	PCG_API UPCGParamData* GetFirstParamsOnParamsPin() const;
 
-	UE_API const UPCGSettingsInterface* GetSettingsInterface() const;
-	UE_API const UPCGSettingsInterface* GetSettingsInterface(const UPCGSettingsInterface* InDefaultSettingsInterface) const;
+	PCG_API const UPCGSettingsInterface* GetSettingsInterface() const;
+	PCG_API const UPCGSettingsInterface* GetSettingsInterface(const UPCGSettingsInterface* InDefaultSettingsInterface) const;
 
 	/** Memory size calculation. Forward call to the data objects in the collection. */
-	UE_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
+	PCG_API void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 
 	template<typename SettingsType>
 	const SettingsType* GetSettings() const;
 
-	UE_API const UPCGSettings* GetSettings(const UPCGSettings* InDefaultSettings) const;
+	PCG_API const UPCGSettings* GetSettings(const UPCGSettings* InDefaultSettings) const;
 
-	UE_API bool operator==(const FPCGDataCollection& Other) const;
-	UE_API bool operator!=(const FPCGDataCollection& Other) const;
-	UE_API FPCGDataCollection& operator+=(const FPCGDataCollection& Other);
-	UE_API void AddReferences(FReferenceCollector& Collector);
+	PCG_API bool operator==(const FPCGDataCollection& Other) const;
+	PCG_API bool operator!=(const FPCGDataCollection& Other) const;
+	PCG_API FPCGDataCollection& operator+=(const FPCGDataCollection& Other);
+	PCG_API void AddReferences(FReferenceCollector& Collector);
 
 	/** Computes CRCs for all data items. */
-	UE_API void ComputeCrcs(bool bFullDataCrc);
+	PCG_API void ComputeCrcs(bool bFullDataCrc);
 
 	/** Add data and CRC to collection. */
-	UE_API void AddData(const FPCGTaggedData& InData, const FPCGCrc& InDataCrc);
+	PCG_API void AddData(const FPCGTaggedData& InData, const FPCGCrc& InDataCrc);
 	/** Add data and CRCs to collection. */
-	UE_API void AddData(const TConstArrayView<FPCGTaggedData>& InData, const TConstArrayView<FPCGCrc>& InDataCrcs);
+	PCG_API void AddData(const TConstArrayView<FPCGTaggedData>& InData, const TConstArrayView<FPCGCrc>& InDataCrcs);
 	/** Add data and CRCs to collection with pin label combined into the CRC. */
-	UE_API void AddDataForPin(const TConstArrayView<FPCGTaggedData>& InData, const TConstArrayView<FPCGCrc>& InDataCrcs, uint32 InputPinLabelCrc);
+	PCG_API void AddDataForPin(const TConstArrayView<FPCGTaggedData>& InData, const TConstArrayView<FPCGCrc>& InDataCrcs, uint32 InputPinLabelCrc);
 
 	/** Cleans up the collection, but does not unroot any previously rooted data. */
-	UE_API void Reset();
+	PCG_API void Reset();
 
 	/** Strips all empty point data from the collection. */
-	UE_API int32 StripEmptyPointData();
+	PCG_API int32 StripEmptyPointData();
 
 	void MarkUsage(EPCGDataUsage InUsage) const
 	{
@@ -398,10 +396,10 @@ struct FPCGDataCollection
 	}
 
 	/** Initialize all output pins as inactive. */
-	UE_API void MarkAllOutputPinsAsInactive(int32 NumPins);
+	PCG_API void MarkAllOutputPinsAsInactive(int32 NumPins);
 
 	/** Mark a pin as active */
-	UE_API void MarkOutputPinAsActive(int32 InPinIndex);
+	PCG_API void MarkOutputPinAsActive(int32 InPinIndex);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	TArray<FPCGTaggedData> TaggedData;
@@ -446,45 +444,45 @@ class UPCGDataFunctionLibrary : public UBlueprintFunctionLibrary
 public:
 	/** Gets all inputs of the given class type, returning matching tagged data in the OutTaggedData value too */
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (ScriptMethod, DeterminesOutputType = "InDataTypeClass"))
-	static UE_API TArray<UPCGData*> GetTypedInputs(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
+	static PCG_API TArray<UPCGData*> GetTypedInputs(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
 
 	/** Gets all inputs of the given class type and on the given pin, returning matching tagged data in the OutTaggedData value too */
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (ScriptMethod, DeterminesOutputType = "InDataTypeClass"))
-	static UE_API TArray<UPCGData*> GetTypedInputsByPin(const FPCGDataCollection& InCollection, const FPCGPinProperties& InPin, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
+	static PCG_API TArray<UPCGData*> GetTypedInputsByPin(const FPCGDataCollection& InCollection, const FPCGPinProperties& InPin, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
 
 	/** Gets all inputs of the given class type and on the given pin label, returning matching tagged data in the OutTaggedData value too */
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (ScriptMethod, DeterminesOutputType = "InDataTypeClass"))
-	static UE_API TArray<UPCGData*> GetTypedInputsByPinLabel(const FPCGDataCollection& InCollection, FName InPinLabel, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
+	static PCG_API TArray<UPCGData*> GetTypedInputsByPinLabel(const FPCGDataCollection& InCollection, FName InPinLabel, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
 
 	/** Gets all inputs of the given class type and having the provided tag, returning matching tagged data in the OutTaggedData value too */
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (ScriptMethod, DeterminesOutputType = "InDataTypeClass"))
-	static UE_API TArray<UPCGData*> GetTypedInputsByTag(const FPCGDataCollection& InCollection, const FString& InTag, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
+	static PCG_API TArray<UPCGData*> GetTypedInputsByTag(const FPCGDataCollection& InCollection, const FString& InTag, TArray<FPCGTaggedData>& OutTaggedData, TSubclassOf<UPCGData> InDataTypeClass = {});
 
 	/** Adds a data object to a given collection, simpler usage than making a PCGTaggedData object. InTags can be empty. */
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (ScriptMethod, AutoCreateRefTerm = "InTags"))
-	static UE_API void AddToCollection(UPARAM(ref) FPCGDataCollection& InCollection, const UPCGData* InData, FName InPinLabel, TArray<FString> InTags);
+	static PCG_API void AddToCollection(UPARAM(ref) FPCGDataCollection& InCollection, const UPCGData* InData, FName InPinLabel, TArray<FString> InTags);
 
 	// Blueprint methods to support interaction with FPCGDataCollection
 	UFUNCTION(BlueprintCallable, Category = Data, meta = (DisplayName="Get All Spatial Inputs"))
-	static UE_API TArray<FPCGTaggedData> GetInputs(const FPCGDataCollection& InCollection);
+	static PCG_API TArray<FPCGTaggedData> GetInputs(const FPCGDataCollection& InCollection);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetInputsByPinLabel(const FPCGDataCollection& InCollection, const FName InPinLabel);
+	static PCG_API TArray<FPCGTaggedData> GetInputsByPinLabel(const FPCGDataCollection& InCollection, const FName InPinLabel);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetInputsByTag(const FPCGDataCollection& InCollection, const FString& InTag);
+	static PCG_API TArray<FPCGTaggedData> GetInputsByTag(const FPCGDataCollection& InCollection, const FString& InTag);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetParams(const FPCGDataCollection& InCollection);
+	static PCG_API TArray<FPCGTaggedData> GetParams(const FPCGDataCollection& InCollection);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetParamsByPinLabel(const FPCGDataCollection& InCollection, const FName InPinLabel);
+	static PCG_API TArray<FPCGTaggedData> GetParamsByPinLabel(const FPCGDataCollection& InCollection, const FName InPinLabel);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetParamsByTag(const FPCGDataCollection& InCollection, const FString& InTag);
+	static PCG_API TArray<FPCGTaggedData> GetParamsByTag(const FPCGDataCollection& InCollection, const FString& InTag);
 
 	UFUNCTION(BlueprintCallable, Category = Data)
-	static UE_API TArray<FPCGTaggedData> GetAllSettings(const FPCGDataCollection& InCollection);
+	static PCG_API TArray<FPCGTaggedData> GetAllSettings(const FPCGDataCollection& InCollection);
 
 	UFUNCTION(BlueprintPure, Category = "PCG|TaggedData", meta = (NativeBreakFunc))
 	static void BreakTaggedData(const FPCGTaggedData& TaggedData, UPCGData*& Data, TSet<FString>& Tags, FName& Pin, bool& bIsUsedMultipleTimes)
@@ -507,7 +505,5 @@ public:
 	}
 
 protected:
-	static UE_API TArray<UPCGData*> GetInputsByPredicate(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TFunctionRef<bool(const FPCGTaggedData&)> InPredicate);
+	static PCG_API TArray<UPCGData*> GetInputsByPredicate(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TFunctionRef<bool(const FPCGTaggedData&)> InPredicate);
 };
-
-#undef UE_API

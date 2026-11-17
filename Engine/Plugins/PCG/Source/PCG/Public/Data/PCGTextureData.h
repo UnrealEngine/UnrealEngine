@@ -14,8 +14,6 @@
 
 #include "PCGTextureData.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGSpatialData;
 class UTexture;
 class UTexture2D;
@@ -69,23 +67,23 @@ class UPCGTexture2DSingleBaseData : public UPCGTexture2DBaseData
 
 public:
 	//~Being UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoTexture2DSingleBase)
 #if !NO_LOGGING
-	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
 #endif // !NO_LOGGING
 	//~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
-	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	//~End UPCGSpatialData interface
 
 	//~Begin UPCGSpatialDataWithPointCache interface
-	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	PCG_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	PCG_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
 	//~Begin UPCGTexture2DBaseData interface
@@ -93,25 +91,25 @@ public:
 	//~End UPCGTexture2DBaseData interface
 
 	/** Sample using a local space 'UV' position. */
-	UE_API bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
+	PCG_API bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
 
-	UE_API virtual bool IsValid() const;
+	PCG_API virtual bool IsValid() const;
 
 	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTexture, return nullptr;)
 	virtual int GetTextureSlice() const { return 0; }
 
 protected:
 	/** Async GPU readback: samples via GetRHI()/GetTextureSlice() into a readable RGBA/float staging texture and fills ColorData. */
-	UE_API virtual bool DispatchReadbackFromGPU();
+	PCG_API virtual bool DispatchReadbackFromGPU();
 
-	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	PCG_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintGetter, meta = (BlueprintInternalUseOnly = "true"))
-	UE_API EPCGTextureDensityFunction GetDensityFunctionEquivalent() const;
+	PCG_API EPCGTextureDensityFunction GetDensityFunctionEquivalent() const;
 
 	UFUNCTION(BlueprintSetter, meta = (BlueprintInternalUseOnly = "true"))
-	UE_API void SetDensityFunctionEquivalent(EPCGTextureDensityFunction DensityFunction);
+	PCG_API void SetDensityFunctionEquivalent(EPCGTextureDensityFunction DensityFunction);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
@@ -160,7 +158,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
 
-	UE_API void CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const;
+	PCG_API void CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const;
 
 	// Deprecated section
 public:
@@ -206,7 +204,7 @@ public:
 	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU);
 
 	//~Begin UPCGTexture2DSingleBaseData interface
-	UE_API virtual bool RequestCPUReadback() override;
+	PCG_API virtual bool RequestCPUReadback() override;
 	//~End UPCGTexture2DSingleBaseData interface
 
 	/** Data is successfully initialized and is ready to use. */
@@ -292,5 +290,3 @@ public:
 	UE_DEPRECATED(5.8, "Use UPCGTexture2DSingleBaseData instead")
 	UPCGBaseTextureData() {}
 };
-
-#undef UE_API

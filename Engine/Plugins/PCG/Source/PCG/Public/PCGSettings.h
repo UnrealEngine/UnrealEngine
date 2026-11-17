@@ -17,8 +17,6 @@
 
 #include "PCGSettings.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGComponent;
 class UPCGPin;
 class UPCGComputeKernel;
@@ -188,15 +186,15 @@ public:
 	virtual UPCGSettings* GetSettings() PURE_VIRTUAL(UPCGSettingsInterface::GetSettings, return nullptr;);
 	virtual const UPCGSettings* GetSettings() const PURE_VIRTUAL(UPCGSettingsInterface::GetSettings, return nullptr;);
 
-	UE_API bool IsInstance() const;
+	PCG_API bool IsInstance() const;
 	/** Dedicated method to change enable state because some nodes have more complex behavior on enable/disable (such as subgraphs) */
-	UE_API void SetEnabled(bool bInEnabled);
+	PCG_API void SetEnabled(bool bInEnabled);
 
 	/**
 	 * Dedicated method to change debug state because some nodes have more complex behavior on enable/disable (such as reroutes).
 	 * Returns true if the flag actually changed.
 	 */
-	UE_API bool SetDebugged(bool bInDebugged);
+	PCG_API bool SetDebugged(bool bInDebugged);
 
 #if WITH_EDITOR
 	/** Whether this node has manual edit access in the viewport. */
@@ -206,10 +204,10 @@ public:
 	bool IsMarkedForManualEditing() const { return bMarkedForManualEditing; }
 
 	/** Marks the node for a one-shot pass of manual edit in the viewport. */
-	UE_API void SetTemporaryManualEditingEnabled(bool bInEnabled);
+	PCG_API void SetTemporaryManualEditingEnabled(bool bInEnabled);
 
 	/** Marks the node for permanent access to manual edit in the viewport. */
-	UE_API void SetMarkedForManualEditing(bool bInMarked);
+	PCG_API void SetMarkedForManualEditing(bool bInMarked);
 #endif // WITH_EDITOR
 
 	/** Whether this element can be disabled. */
@@ -278,7 +276,7 @@ class UPCGSettings : public UPCGSettingsInterface
 
 public:
 	// ~Begin UPCGData interface
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 	// ~Begin UPCGSettingsInterface interface
@@ -287,21 +285,21 @@ public:
 	// ~End UPCGSettingsInterface interface
 
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
-	UE_API virtual void Serialize(FArchive& Ar) override;
-	UE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	UE_API virtual void PostInitProperties() override;
+	PCG_API virtual void PostLoad() override;
+	PCG_API virtual void Serialize(FArchive& Ar) override;
+	PCG_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	PCG_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
-	UE_API virtual void PostEditUndo() override;
-	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	PCG_API virtual void PostEditUndo() override;
+	PCG_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif // WITH_EDITOR
 	//~End UObject interface
 
-	UE_API void OnOverrideSettingsDuplicated(bool bSkippedPostLoad);
+	PCG_API void OnOverrideSettingsDuplicated(bool bSkippedPostLoad);
 
 	// TODO: check if we need this to be virtual, we don't really need if we're always caching
-	UE_API /*virtual*/ FPCGElementPtr GetElement() const;
-	UE_API virtual UPCGNode* CreateNode() const;
+	PCG_API /*virtual*/ FPCGElementPtr GetElement() const;
+	PCG_API virtual UPCGNode* CreateNode() const;
 	
 #if WITH_EDITOR
 	bool IsNodeToolActive() const { return bNodeToolActive; }
@@ -311,10 +309,10 @@ public:
 #endif // WITH_EDITOR
 	
 	/** Return the concatenation of InputPinProperties, ExecutionDependencyPin, and FillOverridableParamsPins */
-	UE_API TArray<FPCGPinProperties> AllInputPinProperties() const;
+	PCG_API TArray<FPCGPinProperties> AllInputPinProperties() const;
 
 	/** For symmetry reason, do the same with output pins. For now forward just the call to OutputPinProperties */
-	UE_API TArray<FPCGPinProperties> AllOutputPinProperties() const;
+	PCG_API TArray<FPCGPinProperties> AllOutputPinProperties() const;
 
 	/** If the node has any dynamic pins that can change type based on input types or settings. If true the default behavior 
 	* for the output pin types will be to take the union of types incident on primary input pin. */
@@ -324,35 +322,35 @@ public:
 	virtual bool OutputPinsCanBeDeactivated() const { return false; }
 
 	UE_DEPRECATED(5.7, "Use GetTypeUnionIDOfIncidentEdges version")
-	UE_API EPCGDataType GetTypeUnionOfIncidentEdges(const FName& PinLabel) const;
+	PCG_API EPCGDataType GetTypeUnionOfIncidentEdges(const FName& PinLabel) const;
 
 	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
 	UFUNCTION(BlueprintCallable, Category="Settings|DynamicPins")
-	UE_API FPCGDataTypeIdentifier GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const;
+	PCG_API FPCGDataTypeIdentifier GetTypeUnionIDOfIncidentEdges(const FName& PinLabel) const;
 
 	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
-	UE_API FPCGDataTypeIdentifier GetTypeUnionIDOfAllIncidentEdges(TConstArrayView<FName> PinLabels) const;
+	PCG_API FPCGDataTypeIdentifier GetTypeUnionIDOfAllIncidentEdges(TConstArrayView<FName> PinLabels) const;
 
 	// Internal functions, should not be used by any user.
 	// Return a different subset for input/output pin properties, in case of a default object.
-	UE_API virtual TArray<FPCGPinProperties> DefaultInputPinProperties() const;
-	UE_API virtual TArray<FPCGPinProperties> DefaultOutputPinProperties() const;
+	PCG_API virtual TArray<FPCGPinProperties> DefaultInputPinProperties() const;
+	PCG_API virtual TArray<FPCGPinProperties> DefaultOutputPinProperties() const;
 
-	UE_API bool operator==(const UPCGSettings& Other) const;
+	PCG_API bool operator==(const UPCGSettings& Other) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** By default, settings do not use a seed. Override this in the settings subclass to enable usage of the seed. UFUNCTION to be used by EditCondition. */
 	UFUNCTION()
 	virtual bool UseSeed() const { return bUseSeed; }
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	PCG_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Get the seed, combined with optional ExecutionSource seed
 	int GetSeed(const IPCGGraphExecutionSource* InExecutionSource = nullptr) const;
 
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
-	UE_API const FPCGCrc& GetCachedCrc() const;
+	PCG_API const FPCGCrc& GetCachedCrc() const;
 
-	UE_API FPCGCrc GetSettingsCrc() const;
+	PCG_API FPCGCrc GetSettingsCrc() const;
 
 #if WITH_EDITOR
 	/** Puts node title on node body, reducing overall node size */
@@ -362,15 +360,15 @@ public:
 	/** Returns the icon to use instead of text in compact node form */
 	virtual bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const { return false; }
 	/** Returns whether the user can directly interact with the node name */
-	UE_API virtual bool CanUserEditTitle() const;
+	PCG_API virtual bool CanUserEditTitle() const;
 
 	/** UpdatePins will kick off invalid edges, so this is useful for moving edges around in case of pin changes. */
-	UE_API virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins);
+	PCG_API virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins);
 	/** Any final migration/recovery that can be done after pins are finalized. This function should also set DataVersion to LatestVersion. */
-	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode);
+	PCG_API virtual void ApplyDeprecation(UPCGNode* InOutNode);
 
 	/** If settings require structural changes, this will apply them */
-	UE_API virtual void ApplyStructuralDeprecation(UPCGNode* InOutNode);
+	PCG_API virtual void ApplyStructuralDeprecation(UPCGNode* InOutNode);
 
 	virtual FName GetDefaultNodeName() const { return NAME_None; }
 	virtual FText GetDefaultNodeTitle() const { return FText::FromName(GetDefaultNodeName()); }
@@ -387,7 +385,7 @@ public:
 	virtual bool GetPinLabelStyle(const UPCGPin* InPin, FName& OutLabelStyle) const { return false; }
 
 	/** Can override to add a custom icon next to the pin label (and an optional tooltip). Return false if no override is available. */
-	UE_API virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const;
+	PCG_API virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const;
 
 	/** Derived classes must implement this to communicate dependencies that are known statically. */
 	virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const {}
@@ -399,7 +397,7 @@ public:
 	 *  ie. returning a blueprint instance will open the given blueprint in its editor.
 	 *  By default, it will return the underlying class, to try to jump to its header in code
      */
-	UE_API virtual UObject* GetJumpTargetForDoubleClick() const;
+	PCG_API virtual UObject* GetJumpTargetForDoubleClick() const;
 
 	/** Return preconfigured info that will be filled in the editor palette action, allowing to create pre-configured settings */
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const { return {}; }
@@ -414,7 +412,7 @@ public:
 	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const { return {}; }
 
 	/** Perform post-operations when an editor node is copied */
-	UE_API virtual void PostPaste();
+	PCG_API virtual void PostPaste();
 
 	/** Returns whether the execution dependency pin can be configured to be used for culling. */
 	UFUNCTION()
@@ -431,13 +429,13 @@ public:
 	virtual bool HasFlippedTitleLines() const { return false; }
 
 	/** Returns true if the given property is overridden by graph parameters */
-	UE_API virtual bool IsPropertyOverriddenByPin(const FProperty* InProperty) const;
+	PCG_API virtual bool IsPropertyOverriddenByPin(const FProperty* InProperty) const;
 
 	/** Returns true if the base property, given by name, is overridden by graph parameters */
-	UE_API virtual bool IsPropertyOverriddenByPin(FName PropertyName) const;
+	PCG_API virtual bool IsPropertyOverriddenByPin(FName PropertyName) const;
 
 	/** Returns true if the property, given by chain of property names, is overridden by graph parameters */
-	UE_API virtual bool IsPropertyOverriddenByPin(const TArrayView<const FName>& PropertyNameChain) const;
+	PCG_API virtual bool IsPropertyOverriddenByPin(const TArrayView<const FName>& PropertyNameChain) const;
 
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) {}
 
@@ -450,7 +448,7 @@ public:
 	virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const { return InPin && InPin->Properties.IsRequiredPin(); }
 
 	/** Returns true if InPin is in use by node (assuming node enabled). Can be used to communicate when a pin is not in use to user. */
-	UE_API virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const;
+	PCG_API virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const;
 
 	/** True if we know prior to execution that the given pin will be active (not on inactive branch). */
 	virtual bool IsPinStaticallyActive(const FName& OutputPinLabel) const { return true; }
@@ -464,18 +462,18 @@ public:
 	virtual bool OnlyPassThroughOneEdgeWhenDisabled() const { return false; }
 
 	/** By default, the first non-Advanced pin that supports pass-through will be selected. */
-	UE_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const;
+	PCG_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const;
 	
 	/** Return true if the output of this node can be stolen (need to be false for example if it is coming from external sources). */
 	virtual bool CanStealOutputData() const { return true; }
 
 	UE_DEPRECATED(5.7, "Use GetCurrentPinTypesID version")
-	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
+	PCG_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
 	
 	/** Returns the current pin types, which can either be the static types from the pin properties, or a dynamic type based on connected edges.
 	* By default we set output pin types to the union of the default input pin incident edge types, if it is dynamic and the default input exists.
 	*/
-	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
+	PCG_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
 
 	/** Convert this owning node into the corresponding target. Returns true upon success. */
 	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) { return false; }
@@ -485,7 +483,7 @@ public:
 	* The base implementation derives conservative defaults from existing signals (node type, GPU execution, editor-only status);
 	* override to declare additional capabilities such as external data access or asset writes.
 	*/
-	UE_API virtual EPCGNodeCapabilities GetNodeCapabilities() const;
+	PCG_API virtual EPCGNodeCapabilities GetNodeCapabilities() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(EditCondition="UseSeed()", EditConditionHides, PCG_Overridable))
 	int Seed = 0xC35A9631; // Default seed is a random prime number, but will be overriden for new settings based on the class type name hash, making each settings class have a different default seed.
@@ -521,8 +519,8 @@ public:
 	const UPCGSettings* OriginalSettings = nullptr;
 
 	// Returns an array of all the input pin properties. You should not add manually a "params" pin, it is handled automatically by FillOverridableParamsPins
-	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const;
-	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const;
+	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const;
+	PCG_API virtual TArray<FPCGPinProperties> OutputPinProperties() const;
 
 protected:
 	// BP version since EPCGDataType is uint32 and BP only supports uint8 enums.
@@ -542,31 +540,31 @@ protected:
 	virtual FGuid GetUserCustomVersionGuid() { return FGuid(); }
 
 	/** Can be overriden by child class if they ever got renamed to avoid changing the default seed for this one. Otherwise default is hash of the class name. */
-	UE_API virtual uint32 GetTypeNameHash() const;
+	PCG_API virtual uint32 GetTypeNameHash() const;
 
 	/** Can be overriden by child class if some fixup code needs to run after duplication in the context of FPCGContext::InitializeSettings */
 	virtual void OnOverrideSettingsDuplicatedInternal(bool bSkippedPostLoad) {};
 
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UE_DEPRECATED(5.4, "IsStructuralProperty is deprecated, return EPCGChangeType::Structural from GetChangeTypeForProperty instead.")
 	virtual bool IsStructuralProperty(const FName& InPropertyName) const { return false; }
 
 	/** Gets the change impact for a given property. Can be used to signal structural or cosmetic node changes for example - calls the named version by default. */
-	UE_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const;
+	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const;
 
 	/** Gets the change impact for a given property. Can be used to signal structural or cosmetic node changes for example. */
-	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const;
+	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const;
 
 	/** Method that can be called to dirty the cache data from this settings objects if the operator== does not allow to detect changes */
-	UE_API void DirtyCache();
+	PCG_API void DirtyCache();
 
 	// We need the more complex function (with PropertyChain) to detect child properties in structs, if they are overridable
-	UE_API virtual bool CanEditChange(const FEditPropertyChain& InPropertyChain) const override;
+	PCG_API virtual bool CanEditChange(const FEditPropertyChain& InPropertyChain) const override;
 
 	// Passthrough for the simpler method, to avoid modifying the child settings already overriding this method.
-	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	PCG_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
 	UE_DEPRECATED(5.5, "Implement the PCGSettings virtual UseSeed() override.")
@@ -574,8 +572,8 @@ protected:
 	bool bUseSeed = false;
 
 	/** Methods to remove boilerplate code across settings */
-	UE_API TArray<FPCGPinProperties> DefaultPointInputPinProperties() const;
-	UE_API TArray<FPCGPinProperties> DefaultPointOutputPinProperties() const;
+	PCG_API TArray<FPCGPinProperties> DefaultPointInputPinProperties() const;
+	PCG_API TArray<FPCGPinProperties> DefaultPointOutputPinProperties() const;
 
 public:
 #if WITH_EDITORONLY_DATA
@@ -599,7 +597,7 @@ public:
 	virtual bool HasOverridableParams() const { return !CachedOverridableParams.IsEmpty(); }
 
 	/** Checks if a label matches an overridable param */
-	UE_API virtual bool HasOverridableParam(FName InParamName) const;
+	PCG_API virtual bool HasOverridableParam(FName InParamName) const;
 
 	/** Check if we need to hook the output of the pre-task to this. One use is to compute overrides in the subgraph element and pass the overrides as data, to all nodes that needs it. */
 	virtual bool RequiresDataFromPreTask() const { return false; }
@@ -609,11 +607,11 @@ public:
 
 protected:
 	/** Iterate over OverridableParams to automatically add param pins to the list. */
-	UE_API void FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const;
+	PCG_API void FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins) const;
 
 #if WITH_EDITOR
 	/** Can be overridden to add more custom params (like in BP). */
-	UE_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const;
+	PCG_API virtual TArray<FPCGSettingsOverridableParam> GatherOverridableParams() const;
 #endif // WITH_EDITOR
 
 	/** Called after intialization to construct the list of all overridable params. 
@@ -621,7 +619,7 @@ protected:
 	* Can request a "reset" if something changed in the settings.
 	* And then, in Editor and Runtime, will gather the FProperty*.
 	*/
-	UE_API void InitializeCachedOverridableParams(bool bReset = false);
+	PCG_API void InitializeCachedOverridableParams(bool bReset = false);
 
 	// @todo_pcg: This could potentially be done once per class rather than once per class instance.
 	/** Builds and caches the overridden settings property bag. */
@@ -631,7 +629,7 @@ protected:
 	* There is a weird issue where the BP class is not set correctly in some Server cases.
 	* We can try to recover if the PropertyClass is null.
 	*/
-	UE_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const;
+	PCG_API virtual void FixingOverridableParamPropertyClass(FPCGSettingsOverridableParam& Param) const;
 
 	/** Needs to be serialized since property metadata (used to populate this array) is not available at runtime. */
 	UPROPERTY(meta = (PCGNoHash))
@@ -658,7 +656,7 @@ public:
 public:
 
 	/** Whether this node should be executed on the GPU. */
-	UE_API virtual bool ShouldExecuteOnGPU() const;
+	PCG_API virtual bool ShouldExecuteOnGPU() const;
 
 #if WITH_EDITOR
 	/** Set whether this node should be executed on the GPU. */
@@ -666,7 +664,7 @@ public:
 
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	UE_DEPRECATED(5.8, "Override the overload that takes a UPCGNode.")
-	UE_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const;
+	PCG_API virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const;
 
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {}
@@ -675,7 +673,7 @@ public:
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
 
 	/** Whether this node is GPU-friendly: either it has a GPU execution backend, or it runs on CPU but does not force GPU data readbacks or uploads. */
-	UE_API virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const;
+	PCG_API virtual bool IsGPUFriendly(const FPCGPreConfiguredSettingsInfo* PreconfiguredInfo = nullptr) const;
 #endif
 
 // Execution Dependency section
@@ -686,11 +684,11 @@ protected:
 private:
 #if WITH_EDITOR
 	UFUNCTION()
-	UE_API bool DisplayExecuteOnGPUSettingCondition() const;
+	PCG_API bool DisplayExecuteOnGPUSettingCondition() const;
 #endif
 
 	/** Adds the universal Execution Dependency pin to the node's pin properties. */
-	UE_API void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
+	PCG_API void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
 	/** Whether this node should be executed on the GPU. */
@@ -726,7 +724,7 @@ public:
 
 private:
 	/** Calculate Crc for these settings and save it. */
-	UE_API void CacheCrc();
+	PCG_API void CacheCrc();
 
 #if WITH_EDITOR
 	/** Self-subscribing handler that invalidates CachedCrc whenever OnSettingsChangedDelegate fires. */
@@ -786,22 +784,22 @@ public:
 	// ~End UPCGSettingsInterface
 
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad() override;
-	UE_API virtual void BeginDestroy() override;
-	UE_API virtual void PostEditImport() override;
+	PCG_API virtual void PostLoad() override;
+	PCG_API virtual void BeginDestroy() override;
+	PCG_API virtual void PostEditImport() override;
 
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// ~End UObject interface
 
-	UE_API void SetSettings(UPCGSettings* InSettings);
+	PCG_API void SetSettings(UPCGSettings* InSettings);
 
 protected:
 #if WITH_EDITOR
-	UE_API void OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType);
+	PCG_API void OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType);
 
-	UE_API void PostSettingsChanged();
+	PCG_API void PostSettingsChanged();
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -836,5 +834,3 @@ protected:
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
-
-#undef UE_API

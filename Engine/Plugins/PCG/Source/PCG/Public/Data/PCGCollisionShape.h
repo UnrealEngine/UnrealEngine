@@ -6,8 +6,6 @@
 
 #include "PCGCollisionShape.generated.h"
 
-#define UE_API PCG_API
-
 struct FPCGContext;
 
 UENUM(BlueprintType)
@@ -26,7 +24,7 @@ struct FPCGCollisionShape
 	GENERATED_BODY()
 
 	FPCGCollisionShape() = default;
-	UE_API explicit FPCGCollisionShape(FCollisionShape InShape, const FPCGContext* InOptionalContext = nullptr);
+	PCG_API explicit FPCGCollisionShape(FCollisionShape InShape, const FPCGContext* InOptionalContext = nullptr);
 
 	/** Shape that will be used in the collision detection. */
 	UPROPERTY(BlueprintType, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
@@ -52,7 +50,5 @@ struct FPCGCollisionShape
 	UPROPERTY(BlueprintType, EditAnywhere, Category = Settings, meta = (EditCondition = "ShapeType != EPCGCollisionShapeType::Line", EditConditionHides, PCG_Overridable))
 	FRotator ShapeRotation = FRotator::ZeroRotator;
 
-	UE_API FCollisionShape ToCollisionShape(const FPCGContext* InOptionalContext = nullptr) const;
+	PCG_API FCollisionShape ToCollisionShape(const FPCGContext* InOptionalContext = nullptr) const;
 };
-
-#undef UE_API

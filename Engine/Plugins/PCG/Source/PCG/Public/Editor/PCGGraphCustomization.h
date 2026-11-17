@@ -8,8 +8,6 @@
 
 #include "PCGGraphCustomization.generated.h"
 
-#define UE_API PCG_API
-
 UENUM()
 enum class EPCGGraphEditorFiltering
 {
@@ -55,17 +53,15 @@ struct FPCGGraphEditorCustomization
 	UPROPERTY(EditAnywhere, Category = Filtering, meta = (EditCondition = "bFilterSettings"))
 	TArray<TSubclassOf<UPCGSettings>> FilteredSettingsTypes;
 
-	UE_API bool Accepts(const FText& InCategory) const;
-	UE_API bool FiltersSubgraphs() const;
+	PCG_API bool Accepts(const FText& InCategory) const;
+	PCG_API bool FiltersSubgraphs() const;
 	// Returns false if path is accepted by the customization
-	UE_API bool FilterSubgraph(const FSoftObjectPath& InSubgraphPath) const;
+	PCG_API bool FilterSubgraph(const FSoftObjectPath& InSubgraphPath) const;
 
-	UE_API bool FiltersSettings() const;
+	PCG_API bool FiltersSettings() const;
 	// Returns false if settings is accepted by the customization
-	UE_API bool FilterSettings(const TSubclassOf<UPCGSettings>& InSettingsClass) const;
+	PCG_API bool FilterSettings(const TSubclassOf<UPCGSettings>& InSettingsClass) const;
 
 private:
 	const FPCGGraphEditorCustomization* GetParent() const;
 };
-
-#undef UE_API

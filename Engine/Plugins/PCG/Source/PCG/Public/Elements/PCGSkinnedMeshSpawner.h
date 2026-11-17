@@ -13,8 +13,6 @@
 
 #include "PCGSkinnedMeshSpawner.generated.h"
 
-#define UE_API PCG_API
-
 class AActor;
 class UPCGBasePointData;
 class UPCGSkinnedMeshInstanceDataPackerBase;
@@ -37,20 +35,20 @@ public:
 	// ~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
-	UE_API virtual FText GetDefaultNodeTitle() const override;
-	UE_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
+	PCG_API virtual FText GetDefaultNodeTitle() const override;
+	PCG_API virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 #endif
 	// ~End UPCGSettings interface
 
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGSkinnedMeshDescriptorWrapper::StaticStruct(); }
-	UE_API virtual AActor* GetTargetActor() const override;
+	PCG_API virtual AActor* GetTargetActor() const override;
 	// ~End UPCGMeshSpawnerSettingsBase interface
 
 public:
 	// ~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
 protected:
@@ -93,12 +91,10 @@ protected:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Converts to the shared types and forwards to the per-input spawning form. */
 	UE_DEPRECATED(6.0, "Use SpawnMeshInstances instead.")
-	UE_API void SpawnSkinnedMeshInstances(
+	PCG_API void SpawnSkinnedMeshInstances(
 		FPCGMeshSpawnerContextBase* Context,
 		const FPCGSkinnedMeshInstanceList& InstanceList,
 		AActor* TargetActor,
 		const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
-
-#undef UE_API

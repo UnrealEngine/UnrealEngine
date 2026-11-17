@@ -8,8 +8,6 @@
 
 #include "PCGMetadataTypesConstantStruct.generated.h"
 
-#define UE_API PCG_API
-
 class UPCGParamData;
 
 // Deprecated: we support the path types natively now.
@@ -33,12 +31,12 @@ public:
 	template <typename Func>
 	decltype(auto) Dispatcher(Func Callback) const;
 
-	UE_API FString ToString() const;
-	UE_API FString TypeToString() const;
+	PCG_API FString ToString() const;
+	PCG_API FString TypeToString() const;
 
 #if WITH_EDITOR
 	/** This is not called by the engine because this is a USTRUCT, but it can be called from usages to perform deprecation. */
-	UE_API void OnPostLoad();
+	PCG_API void OnPostLoad();
 #endif
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowsTypeChange", EditConditionHides, HideEditConditionToggle, ValidEnumValues = "Float, Double, Integer32, Integer64, Vector2, Vector, Vector4, Quaternion, Transform, String, Boolean, Rotator, Name, SoftObjectPath, SoftClassPath"))
@@ -148,5 +146,3 @@ decltype(auto) FPCGMetadataTypesConstantStruct::Dispatcher(Func Callback) const
 		return ReturnType{};
 	}
 }
-
-#undef UE_API

@@ -6,8 +6,6 @@
 #include "Engine/StreamableManager.h"
 #include "UObject/SoftObjectPath.h"
 
-#define UE_API PCG_API
-
 struct FPCGContext;
 
 /**
@@ -17,15 +15,15 @@ struct FPCGContext;
 struct IPCGAsyncLoadingContext
 {
 public:
-	UE_API virtual ~IPCGAsyncLoadingContext();
+	PCG_API virtual ~IPCGAsyncLoadingContext();
 
 	/** Request a load. If load was already requested, do nothing. LoadHandle will be set in the context, meaning that assets will stay alive while context is loaded.
 	* Request can be synchronous or asynchronous. If loading is asynchronous, the current task is paused and will be woken up when the loading is done.
 	* Returns true if the execution can continue (objects are loaded or invalid), or false if we need to wait for loading
 	*/
-	UE_API bool RequestResourceLoad(FPCGContext* ThisContext, TArray<FSoftObjectPath>&& ObjectsToLoad, bool bAsynchronous = true);
+	PCG_API bool RequestResourceLoad(FPCGContext* ThisContext, TArray<FSoftObjectPath>&& ObjectsToLoad, bool bAsynchronous = true);
 
-	UE_API void CancelLoading();
+	PCG_API void CancelLoading();
 
 	bool WasLoadRequested() const { return bLoadRequested; }
 
@@ -34,11 +32,11 @@ public:
 	 * Only works if the loading was requested and is done.
 	 * Returns true if a new loading can be requested.
 	 */
-	UE_API bool ResetLoadRequestIfDone();
+	PCG_API bool ResetLoadRequestIfDone();
 
 private:
 	/** Resolve already loaded objects and store a reference on them and also remove null paths, will modify in place the array of objects that actually require loading. */
-	UE_API void ResolveAlreadyLoadedObjects(TArray<FSoftObjectPath>& ObjectsToLoad);
+	PCG_API void ResolveAlreadyLoadedObjects(TArray<FSoftObjectPath>& ObjectsToLoad);
 
 	/** If the load was already requested */
 	bool bLoadRequested = false;
@@ -52,5 +50,3 @@ private:
 	*/
 	TArray<TStrongObjectPtr<UObject>> AlreadyLoadedObjects;
 };
-
-#undef UE_API

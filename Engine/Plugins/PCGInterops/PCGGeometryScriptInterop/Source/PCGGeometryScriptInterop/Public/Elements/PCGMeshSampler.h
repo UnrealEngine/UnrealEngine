@@ -18,8 +18,6 @@
 
 #include "PCGMeshSampler.generated.h"
 
-#define UE_API PCGGEOMETRYSCRIPTINTEROP_API
-
 template <typename T>
 class FPCGMetadataAttribute;
 
@@ -59,7 +57,7 @@ class UPCGMeshSamplerSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGMeshSamplerSettings();
+	PCGGEOMETRYSCRIPTINTEROP_API UPCGMeshSamplerSettings();
 
 	//~Begin UObject interface
 	virtual void PostLoad() override;
@@ -69,17 +67,17 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MeshSampler")); }
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGMeshSamplerSettings", "NodeTitle", "Mesh Sampler"); }
-	UE_API virtual FText GetNodeTooltipText() const override;
+	PCGGEOMETRYSCRIPTINTEROP_API virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Sampler; }
 	virtual bool CanDynamicallyTrackKeys() const override { return bExtractMeshFromInput; }
-	UE_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	PCGGEOMETRYSCRIPTINTEROP_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
 #endif
 	virtual bool UseSeed() const override { return true; }
-	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	PCGGEOMETRYSCRIPTINTEROP_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	PCGGEOMETRYSCRIPTINTEROP_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 
 protected:
-	UE_API virtual FPCGElementPtr CreateElement() const override;
+	PCGGEOMETRYSCRIPTINTEROP_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
 public:
@@ -251,5 +249,3 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
-
-#undef UE_API

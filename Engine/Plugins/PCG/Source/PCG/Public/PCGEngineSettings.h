@@ -7,8 +7,6 @@
 
 #include "PCGEngineSettings.generated.h"
 
-#define UE_API PCG_API
-
 UCLASS(MinimalAPI, config = Engine, defaultconfig)
 class UPCGEngineSettings : public UDeveloperSettingsBackedByCVars
 {
@@ -49,15 +47,13 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// Begin UDeveloperSettings Interface
-	UE_API virtual FName GetCategoryName() const override;
+	PCG_API virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
-	UE_API virtual FText GetSectionText() const override;
+	PCG_API virtual FText GetSectionText() const override;
 #endif // WITH_EDITOR
 	// End UDeveloperSettings Interface
 
 	//~ Begin UObject Interface
-	UE_API virtual void PostInitProperties() override;
+	PCG_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 };
-
-#undef UE_API

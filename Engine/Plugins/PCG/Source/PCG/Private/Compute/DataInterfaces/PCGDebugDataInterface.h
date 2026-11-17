@@ -6,8 +6,6 @@
 
 #include "PCGDebugDataInterface.generated.h"
 
-#define UE_API PCG_API
-
 class FPCGDebugDataInterfaceParameters;
 class FRDGBuffer;
 class FRDGBufferUAV;
@@ -21,12 +19,12 @@ class UPCGDebugDataInterface : public UPCGComputeDataInterface
 public:
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGKernelDebug"); }
-	UE_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	UE_API void GetShaderHash(FString& InOutKey) const override;
-	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UE_API bool GetRequiresReadback() const override;
-	UE_API UComputeDataProvider* CreateDataProvider() const override;
+	PCG_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	PCG_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	PCG_API void GetShaderHash(FString& InOutKey) const override;
+	PCG_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	PCG_API bool GetRequiresReadback() const override;
+	PCG_API UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	void SetDebugBufferSize(uint32 InDebugBufferSizeFloats) { DebugBufferSizeFloats = InDebugBufferSizeFloats; }
@@ -76,5 +74,3 @@ protected:
 	uint32 DebugBufferSizeFloats = 0;
 	FReadbackCallback AsyncReadbackCallback_RenderThread;
 };
-
-#undef UE_API

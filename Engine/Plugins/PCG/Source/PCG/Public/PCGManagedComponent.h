@@ -7,8 +7,6 @@
 
 #include "PCGManagedComponent.generated.h"
 
-#define UE_API PCG_API
-
 class UActorComponent;
 
 UCLASS(MinimalAPI, Abstract)
@@ -19,49 +17,49 @@ class UPCGManagedComponentBase : public UPCGManagedResource
 	friend class UPCGComponent;
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostEditImport() override;
+	PCG_API virtual void PostEditImport() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
-	UE_API virtual void MarkAsUsed() override;
-	UE_API virtual void MarkAsReused() override;
-	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
-	UE_API virtual bool IsManaging(const UObject* InObject) const override;
+	PCG_API virtual void MarkAsUsed() override;
+	PCG_API virtual void MarkAsReused() override;
+	PCG_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
+	PCG_API virtual bool IsManaging(const UObject* InObject) const override;
 
 #if WITH_EDITOR
-	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
+	PCG_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
 	UE_DEPRECATED_OVERRIDE(5.8, "Implement or use MoveResource instead.")
-	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
+	PCG_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
 
 protected:
 #if WITH_EDITOR
-	UE_API virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) override;
+	PCG_API virtual bool ApplyHiddenInEditor(bool bInHiddenInEditor) override;
 #endif
 	//~End UPCGManagedResource interface
 
 public:
 #if WITH_EDITOR
 	/** Hides the content of the component in a transient way (such as unregistering) */
-	UE_API void HideComponents();
-	UE_API virtual void HideComponent(int32 ComponentIndex);
+	PCG_API void HideComponents();
+	PCG_API virtual void HideComponent(int32 ComponentIndex);
 	virtual void HideComponent() {};
 #endif
 
-	UE_API void ForgetComponents();
-	UE_API virtual void ForgetComponent(int32 ComponentIndex);
+	PCG_API void ForgetComponents();
+	PCG_API virtual void ForgetComponent(int32 ComponentIndex);
 	virtual void ForgetComponent() {}
 
-	UE_API void ResetComponents();
-	UE_API virtual void ResetComponent(int32 ComponentIndex);
+	PCG_API void ResetComponents();
+	PCG_API virtual void ResetComponent(int32 ComponentIndex);
 	virtual void ResetComponent() { check(0); }
 	virtual bool SupportsComponentReset() const { return false; }
 
 protected:
 	virtual TArrayView<TSoftObjectPtr<UActorComponent>> GetComponentsArray() PURE_VIRTUAL(UPCGManagedComponentBase::GetComponentsArray, return TArrayView<TSoftObjectPtr<UActorComponent>>{};);
 	virtual int32 GetComponentsCount() const PURE_VIRTUAL(UPCGManagedComponentBase::GetComponentsCount, return 0;);
-	UE_API void SetupGeneratedComponentFromBP(TSoftObjectPtr<UActorComponent> InGeneratedComponent);
+	PCG_API void SetupGeneratedComponentFromBP(TSoftObjectPtr<UActorComponent> InGeneratedComponent);
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -73,14 +71,14 @@ class UPCGManagedComponent : public UPCGManagedComponentBase
 
 public:
 	//~Begin UPCGManagedResource interface
-	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	//~End UPCGManagedResource interface
 
 	//~Begin UPCGManagedComponentBase interface
 #if WITH_EDITOR
 	/** Hides the content of the component in a transient way (such as unregistering) */
-	UE_API virtual void HideComponent() override;
+	PCG_API virtual void HideComponent() override;
 #endif
 	
 	virtual void ForgetComponent() override { GeneratedComponent.Reset(); }
@@ -97,7 +95,7 @@ public:
 private:
 	// When creating components from BP they will be tagged automatically as created from construction script, which makes them transient and isn't compatible with the PCG workflow.
 	UFUNCTION(BlueprintSetter, meta = (BlueprintInternalUseOnly = "true"))
-	UE_API void SetGeneratedComponentFromBP(TSoftObjectPtr<UActorComponent> InGeneratedComponent);
+	PCG_API void SetGeneratedComponentFromBP(TSoftObjectPtr<UActorComponent> InGeneratedComponent);
 };
 
 /** This managed resource class is used to tie multiple components in the same resource so that they are cleaned up all at the same time. */
@@ -109,17 +107,17 @@ class UPCGManagedComponentList : public UPCGManagedComponentBase
 
 public:
 	//~Begin UPCGManagedResource interface
-	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCG_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
 	//~End UPCGManagedResource interface
 
 	//~Begin UPCGManagedComponentBase interface
 #if WITH_EDITOR
 	/** Hides the content of the component in a transient way (such as unregistering) */
-	UE_API virtual void HideComponent(int32 ComponentIndex) override;
+	PCG_API virtual void HideComponent(int32 ComponentIndex) override;
 #endif
 
-	UE_API virtual void ForgetComponent(int32 ComponentIndex) override;
+	PCG_API virtual void ForgetComponent(int32 ComponentIndex) override;
 
 protected:
 	virtual TArrayView<TSoftObjectPtr<UActorComponent>> GetComponentsArray() override { return GeneratedComponents; }
@@ -133,7 +131,7 @@ public:
 private:
 	// When creating components from BP they will be tagged automatically as created from construction script, which makes them transient and isn't compatible with the PCG workflow.
 	UFUNCTION(BlueprintSetter, meta = (BlueprintInternalUseOnly = "true"))
-	UE_API void SetGeneratedComponentsFromBP(const TArray<TSoftObjectPtr<UActorComponent>>& InGeneratedComponent);
+	PCG_API void SetGeneratedComponentsFromBP(const TArray<TSoftObjectPtr<UActorComponent>>& InGeneratedComponent);
 };
 
 /** Stub default list to hold resources pushed from BP in a single place on the PCG component. */
@@ -155,9 +153,9 @@ class UPCGManagedInstancedMeshComponent : public UPCGManagedComponent
 	GENERATED_BODY()
 
 public:
-	UE_API virtual void ResetComponent() override;
-	UE_API virtual void MarkAsUsed() override;
-	UE_API virtual void MarkAsReused() override;
+	PCG_API virtual void ResetComponent() override;
+	PCG_API virtual void MarkAsUsed() override;
+	PCG_API virtual void MarkAsReused() override;
 
 	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
 	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
@@ -172,7 +170,7 @@ public:
 	int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
 
 	/** An invalid input CRC allows different inputs to share a component. */
-	UE_API bool CanBeUsedWith(const FPCGCrc& InSettingsCrc, const FPCGCrc& InDataCrc) const;
+	PCG_API bool CanBeUsedWith(const FPCGCrc& InSettingsCrc, const FPCGCrc& InDataCrc) const;
 
 protected:
 	UPROPERTY()
@@ -187,5 +185,3 @@ protected:
 	UPROPERTY()
 	int32 DataCrcReuseCount = INDEX_NONE;
 };
-
-#undef UE_API

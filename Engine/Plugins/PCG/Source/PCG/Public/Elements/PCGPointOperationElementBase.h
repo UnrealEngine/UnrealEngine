@@ -4,8 +4,6 @@
 
 #include "PCGTimeSlicedElementBase.h"
 
-#define UE_API PCG_API
-
 class UPCGPointData;
 struct FPCGPoint;
 
@@ -44,7 +42,7 @@ class FPCGPointOperationElementBase : public TPCGTimeSlicedElementBase<PCGTimeSl
 protected:
 	//~Begin IPCGElement interface
 	/** Conveniently calls PreparePointOperationData to prepare the time sliced element for execution. May be overridden, but PreparePointOperationData must be called. */
-	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
 	//~End IPCGElement interface
 
@@ -63,7 +61,7 @@ protected:
 	}
 
 	/** Mandatory call. Using the context, prepares the state data for time slice execution */
-	UE_API bool PreparePointOperationData(ContextType* Context, FName InputPinLabel = PCGPinConstants::DefaultInputLabel) const;
+	PCG_API bool PreparePointOperationData(ContextType* Context, FName InputPinLabel = PCGPinConstants::DefaultInputLabel) const;
 
 	virtual EPCGPointNativeProperties GetPropertiesToAllocate(FPCGContext* InContext) const { return EPCGPointNativeProperties::All; }
 	
@@ -71,8 +69,6 @@ protected:
 	virtual bool ShouldCopyPoints() const { return false; }
 
 private:
-	UE_API bool ExecutePointOperationWithPoints(ContextType* Context, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk) const;
-	UE_API bool ExecutePointOperationWithIndices(ContextType* Context, TFunctionRef<bool(const UPCGBasePointData* InPointData, UPCGBasePointData* OutPointData, int32 StartIndex, int32 Count)> Callback, int32 PointsPerChunk) const;
+	PCG_API bool ExecutePointOperationWithPoints(ContextType* Context, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk) const;
+	PCG_API bool ExecutePointOperationWithIndices(ContextType* Context, TFunctionRef<bool(const UPCGBasePointData* InPointData, UPCGBasePointData* OutPointData, int32 StartIndex, int32 Count)> Callback, int32 PointsPerChunk) const;
 };
-
-#undef UE_API

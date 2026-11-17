@@ -18,8 +18,6 @@
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 
-#define UE_API PCG_API
-
 class ALandscape;
 class IPCGElement;
 class UPCGComponent;
@@ -42,15 +40,15 @@ namespace PCGTestsCommon
 
 	struct FTestData
 	{
-		UE_API explicit FTestData(int32 Seed = 42, UPCGSettings* DefaultSettings = nullptr, TSubclassOf<AActor> ActorClass = AActor::StaticClass());
-		UE_API ~FTestData();
+		PCG_API explicit FTestData(int32 Seed = 42, UPCGSettings* DefaultSettings = nullptr, TSubclassOf<AActor> ActorClass = AActor::StaticClass());
+		PCG_API ~FTestData();
 
-		UE_API void Reset(UPCGSettings* InSettings = nullptr);
+		PCG_API void Reset(UPCGSettings* InSettings = nullptr);
 
 		/** Initialize a context and set the number of tasks available to 1. */
-		UE_API TUniquePtr<FPCGContext> InitializeTestContext(const UPCGNode* InNode = nullptr) const;
+		PCG_API TUniquePtr<FPCGContext> InitializeTestContext(const UPCGNode* InNode = nullptr) const;
 
-		UE_API void SetCurrentGenerationTask(FPCGTaskId InTaskId);
+		PCG_API void SetCurrentGenerationTask(FPCGTaskId InTaskId);
 
 		AActor* TestActor;
 		UPCGComponent* TestPCGComponent;
@@ -361,5 +359,3 @@ protected:
 	/** Generates all valid input combinations */
 	bool SmokeTestAnyValidInput(UPCGSettings* InSettings, TFunction<bool(const FPCGDataCollection&, const FPCGDataCollection&)> ValidationFn = TFunction<bool(const FPCGDataCollection&, const FPCGDataCollection&)>());
 };
-
-#undef UE_API

@@ -10,8 +10,6 @@
 
 #include "PCGManagedSplineMeshComponent.generated.h"
 
-#define UE_API PCG_API
-
 class USplineMeshComponent;
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -21,17 +19,17 @@ class UPCGManagedSplineMeshComponent : public UPCGManagedComponent
 
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
+	PCG_API virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedComponents interface
-	UE_API virtual void ForgetComponent() override;
+	PCG_API virtual void ForgetComponent() override;
 	virtual void ResetComponent() override { /* Does nothing, but implementation is required to support reuse. */ }
 	virtual bool SupportsComponentReset() const override { return true; }
 	//~End UPCGManagedComponents interface
 
-	UE_API USplineMeshComponent* GetComponent() const;
-	UE_API void SetComponent(USplineMeshComponent* InComponent);
+	PCG_API USplineMeshComponent* GetComponent() const;
+	PCG_API void SetComponent(USplineMeshComponent* InComponent);
 
 	void SetDescriptor(const FSplineMeshComponentDescriptor& InDescriptor) { Descriptor = InDescriptor; }
 	const FSplineMeshComponentDescriptor& GetDescriptor() const { return Descriptor; }
@@ -66,5 +64,3 @@ private:
 
 	mutable PCG::FSharedLock CachedLock;
 };
-
-#undef UE_API

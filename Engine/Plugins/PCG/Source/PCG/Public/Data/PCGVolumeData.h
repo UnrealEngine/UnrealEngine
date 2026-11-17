@@ -6,8 +6,6 @@
 
 #include "PCGVolumeData.generated.h"
 
-#define UE_API PCG_API
-
 class AVolume;
 struct FBodyInstance;
 
@@ -27,33 +25,33 @@ class UPCGVolumeData : public UPCGSpatialDataWithPointCache
 	friend class FPCGVolumeDataVisualization;
 
 public:
-	UE_API ~UPCGVolumeData();
-	UE_API void Initialize(AVolume* InVolume);
-	UE_API void Initialize(const FBox& InBounds);
+	PCG_API ~UPCGVolumeData();
+	PCG_API void Initialize(AVolume* InVolume);
+	PCG_API void Initialize(const FBox& InBounds);
 
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoVolume)
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 #if !NO_LOGGING
-	UE_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
 #endif // !NO_LOGGING
 	// ~End UPCGData interface
 
 	// ~Begin UPGCSpatialData interface
 	virtual int GetDimension() const override { return 3; }
-	UE_API virtual FBox GetBounds() const override;
-	UE_API virtual FBox GetStrictBounds() const override;
-	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual FBox GetStrictBounds() const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	// TODO what should this do - closest point on volume?
 	//virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const;
 protected:
-	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	PCG_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
 public:
 	// ~Begin UPCGSpatialDataWithPointCache interface
-	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	PCG_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	PCG_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	// ~End UPCGSpatialDataWithPointCache interface
 
 	TWeakObjectPtr<AVolume> GetVolumeActor() const { return Volume; }
@@ -62,12 +60,12 @@ public:
 	FVector VoxelSize = FVector(100.0, 100.0, 100.0);
 
 private:
-	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+	PCG_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 protected:
-	UE_API void CopyBaseVolumeData(UPCGVolumeData* NewVolumeData) const;
-	UE_API void ReleaseInternalBodyInstance();
-	UE_API void SetupVolumeBodyInstance();
+	PCG_API void CopyBaseVolumeData(UPCGVolumeData* NewVolumeData) const;
+	PCG_API void ReleaseInternalBodyInstance();
+	PCG_API void SetupVolumeBodyInstance();
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = SourceData)
 	TWeakObjectPtr<AVolume> Volume = nullptr;
@@ -81,5 +79,3 @@ protected:
 	// Internal body instance to perform queries faster, used in static cases only
 	FBodyInstance* VolumeBodyInstance = nullptr;
 };
-
-#undef UE_API

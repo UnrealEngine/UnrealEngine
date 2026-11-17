@@ -9,8 +9,6 @@
 #include "Misc/NamePermissionList.h"
 #include "UObject/SoftObjectPath.h"
 
-#define UE_API PCG_API
-
 class UClass;
 class UPCGGraph;
 enum class EPCGGraphUsage : int;
@@ -57,7 +55,7 @@ struct FPCGNodeRestrictionProfile
 	* Returns true if the given settings class passes this profile.
 	* InCapabilities are the capabilities of the node being checked (typically from UPCGSettings::GetNodeCapabilities).
 	*/
-	UE_API bool IsClassAllowed(const UClass* InClass, EPCGNodeCapabilities InCapabilities, EPCGNodeCapabilities* OutOffendingCapabilities = nullptr) const;
+	PCG_API bool IsClassAllowed(const UClass* InClass, EPCGNodeCapabilities InCapabilities, EPCGNodeCapabilities* OutOffendingCapabilities = nullptr) const;
 };
 
 /**
@@ -71,7 +69,7 @@ struct FPCGNodeRestrictionProfile
 class FPCGNodeRestrictions
 {
 public:
-	UE_API static FPCGNodeRestrictions& Get();
+	PCG_API static FPCGNodeRestrictions& Get();
 
 	/**
 	* Host predicate deciding which node settings classes are allowed. Called with a batch of classes (a single class is
@@ -93,56 +91,56 @@ public:
 	 * Should be used by other plugins that subtype PCG Graphs, to disable some nodes. For example, Procedural Vegetation Editor
 	 * wants to ban all spawners, since it is mostly an asset workflow.
 	 */
-	UE_API void SetBannedCapabilities(const FPCGRestrictionOwner& InOwner, EPCGNodeCapabilities InCapabilities);
-	UE_API void ClearBannedCapabilities(const FPCGRestrictionOwner& InOwner);
+	PCG_API void SetBannedCapabilities(const FPCGRestrictionOwner& InOwner, EPCGNodeCapabilities InCapabilities);
+	PCG_API void ClearBannedCapabilities(const FPCGRestrictionOwner& InOwner);
 
 	/** Union of the banned capabilities across all owners. */
-	UE_API EPCGNodeCapabilities GetBannedCapabilities() const;
+	PCG_API EPCGNodeCapabilities GetBannedCapabilities() const;
 
 	/** On top of the "global" permission list and banned capabilities, hosts and external plugins can register arbitrary class filters. */
-	UE_API void RegisterNodeClassFilterDelegate(const FPCGRestrictionOwner& InOwner, FOnFilterNodeClasses InDelegate);
-	UE_API void UnregisterNodeClassFilterDelegate(const FPCGRestrictionOwner& InOwner);
+	PCG_API void RegisterNodeClassFilterDelegate(const FPCGRestrictionOwner& InOwner, FOnFilterNodeClasses InDelegate);
+	PCG_API void UnregisterNodeClassFilterDelegate(const FPCGRestrictionOwner& InOwner);
 
 	/** True if any host restriction source (permission list, banned capabilities or delegate) is active. */
-	UE_API bool HasRestrictions() const;
+	PCG_API bool HasRestrictions() const;
 
 	/**
 	* Batch check against the host restrictions: clears InOutAllowed entries for classes that fail the permission list,
 	* the banned capabilities or any filter delegate. Entries already false are left untouched.
 	* InClassCapabilities and InOutAllowed must have the same size as InClasses.
 	*/
-	UE_API void FilterNodeClasses(TConstArrayView<const UClass*> InClasses, TConstArrayView<EPCGNodeCapabilities> InClassCapabilities, TArrayView<bool> InOutAllowed) const;
+	PCG_API void FilterNodeClasses(TConstArrayView<const UClass*> InClasses, TConstArrayView<EPCGNodeCapabilities> InClassCapabilities, TArrayView<bool> InOutAllowed) const;
 
 	/**
 	* Returns true if the given settings class passes the permission list, the banned capabilities and all filter delegates.
 	* InCapabilities are the capabilities of the node being checked (typically from UPCGSettings::GetNodeCapabilities).
 	*/
-	UE_API bool IsNodeClassAllowed(const UClass* InSettingsClass, EPCGNodeCapabilities InCapabilities, EPCGNodeCapabilities* OutOffendingCapabilities = nullptr) const;
+	PCG_API bool IsNodeClassAllowed(const UClass* InSettingsClass, EPCGNodeCapabilities InCapabilities, EPCGNodeCapabilities* OutOffendingCapabilities = nullptr) const;
 
 	/** Base restrictions applied to every graph, combined with the graph's specific profile. */
-	UE_API void SetDefaultProfile(FPCGNodeRestrictionProfile InProfile);
+	PCG_API void SetDefaultProfile(FPCGNodeRestrictionProfile InProfile);
 	const FPCGNodeRestrictionProfile& GetDefaultProfile() const { return DefaultProfile; }
 
 	/** Restrictions applied per graph usage context. Usages without a profile have no restrictions beyond the default profile. */
-	UE_API void SetUsageProfile(EPCGGraphUsage InUsage, FPCGNodeRestrictionProfile InProfile);
-	UE_API void ClearUsageProfile(EPCGGraphUsage InUsage);
-	UE_API const FPCGNodeRestrictionProfile* GetUsageProfile(EPCGGraphUsage InUsage) const;
+	PCG_API void SetUsageProfile(EPCGGraphUsage InUsage, FPCGNodeRestrictionProfile InProfile);
+	PCG_API void ClearUsageProfile(EPCGGraphUsage InUsage);
+	PCG_API const FPCGNodeRestrictionProfile* GetUsageProfile(EPCGGraphUsage InUsage) const;
 
 	/** Profiles selected by name when a graph type declares one (UPCGGraph::GetNodeRestrictionProfileName), taking precedence over the usage profile. */
-	UE_API void SetNamedProfile(FName InProfileName, FPCGNodeRestrictionProfile InProfile);
-	UE_API void ClearNamedProfile(FName InProfileName);
-	UE_API const FPCGNodeRestrictionProfile* GetNamedProfile(FName InProfileName) const;
+	PCG_API void SetNamedProfile(FName InProfileName, FPCGNodeRestrictionProfile InProfile);
+	PCG_API void ClearNamedProfile(FName InProfileName);
+	PCG_API const FPCGNodeRestrictionProfile* GetNamedProfile(FName InProfileName) const;
 
 #if WITH_EDITOR
 	/** Resolves the specific profile for a graph: its declared named profile if any, otherwise the profile for its usage context. Null if the graph has no specific restrictions. */
-	UE_API const FPCGNodeRestrictionProfile* GetProfileForGraph(const UPCGGraph* InGraph) const;
+	PCG_API const FPCGNodeRestrictionProfile* GetProfileForGraph(const UPCGGraph* InGraph) const;
 #endif
 
 	/** Broadcast whenever any restriction source changes, e.g. to refresh node palettes. */
 	FSimpleMulticastDelegate& OnRestrictionsChanged() { return OnRestrictionsChangedDelegate; }
 
 private:
-	UE_API FPCGNodeRestrictions();
+	PCG_API FPCGNodeRestrictions();
 
 	/** Permission list + banned capabilities check shared by FilterNodeClasses and IsNodeClassAllowed. */
 	bool PassesHardChecks(const UClass* InClass, EPCGNodeCapabilities InCapabilities, EPCGNodeCapabilities InBannedCapabilities, EPCGNodeCapabilities* OutOffendingCapabilities) const;
@@ -155,5 +153,3 @@ private:
 	TMap<FName, FPCGNodeRestrictionProfile> NamedProfiles;
 	FSimpleMulticastDelegate OnRestrictionsChangedDelegate;
 };
-
-#undef UE_API

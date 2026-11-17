@@ -11,8 +11,6 @@
 
 #include "PCGStackContext.generated.h"
 
-#define UE_API PCG_API
-
 class FString;
 class UObject;
 class UPCGComponent;
@@ -84,7 +82,7 @@ struct FPCGStackFrame
 		ComputeHash();
 	}
 
-	UE_API void PostSerialize(const FArchive& Ar);
+	PCG_API void PostSerialize(const FArchive& Ar);
 
 	// Stores object this frame refers to. Use SetObject to change this and properly update the hash.
 	// Prefer using a variation of GetObject to avoid direct access.
@@ -96,7 +94,7 @@ struct FPCGStackFrame
 	int32 LoopIndex = INDEX_NONE;
 
 private:
-	UE_API void ComputeHash();
+	PCG_API void ComputeHash();
 
 	uint32 Hash = 0;
 };
@@ -139,55 +137,55 @@ public:
 	void PushFrame(int32 FrameLoopIndex) { StackFrames.Emplace(FrameLoopIndex); }
 
 	/** Pop frame from the stack. */
-	UE_API void PopFrame();
+	PCG_API void PopFrame();
 
 	/** Construct a string version of this stack. Postfixed by optional node/pin if provided. */
-	UE_API bool CreateStackFramePath(FString& OutString, const UPCGNode* InNode = nullptr, const UPCGPin* InPin = nullptr) const;
+	PCG_API bool CreateStackFramePath(FString& OutString, const UPCGNode* InNode = nullptr, const UPCGPin* InPin = nullptr) const;
 
 	/** Returns how many graphs the stack contains (top level graph stacks will return 1). */
-	UE_API uint32 GetNumGraphLevels() const;
+	PCG_API uint32 GetNumGraphLevels() const;
 
 	/** Returns true if given stack is a prefix of this stack. */
-	UE_API bool BeginsWith(const FPCGStack& Other) const;
+	PCG_API bool BeginsWith(const FPCGStack& Other) const;
 
 	const TArray<FPCGStackFrame>& GetStackFrames() const { return StackFrames; }
 	TArray<FPCGStackFrame>& GetStackFramesMutable() { return StackFrames; }
 
 	/** Component given by first stack frame. */
 	UE_DEPRECATED(5.7, "Use GetRootSource instead")
-	UE_API const UPCGComponent* GetRootComponent() const;
+	PCG_API const UPCGComponent* GetRootComponent() const;
 
 	/** Execution source given by first stack frame. */
-	UE_API const IPCGGraphExecutionSource* GetRootSource() const;
+	PCG_API const IPCGGraphExecutionSource* GetRootSource() const;
 
 	/** First (top) graph frame in stack (or null if no graph frames present). */
-	UE_API const UPCGGraph* GetRootGraph(int32* OutRootFrameIndex = nullptr) const;
+	PCG_API const UPCGGraph* GetRootGraph(int32* OutRootFrameIndex = nullptr) const;
 
 	/** Returns true if this stack is the top level/root graph, rather than in a subgraph. */
 	bool IsCurrentFrameInRootGraph() const { return GetNumGraphLevels() == 1; }
 
 	/** Gets the graph from the graph frame closest to the top of the stack (most recent), or null if no such graph present. */
-	UE_API const UPCGGraph* GetGraphForCurrentFrame() const;
+	PCG_API const UPCGGraph* GetGraphForCurrentFrame() const;
 
 	/** Walks up the stack to find nearest dynamic subgraph frame and if found returns the graph. */
-	UE_API const UPCGGraph* GetNearestDynamicSubgraphForCurrentFrame() const;
+	PCG_API const UPCGGraph* GetNearestDynamicSubgraphForCurrentFrame() const;
 
 	/** Walks up the stack to find the nearest non-inlined graph (either dynamic subgraph or the top graph). */
-	UE_API const UPCGGraph* GetNearestNonInlinedGraphForCurrentFrame() const;
+	PCG_API const UPCGGraph* GetNearestNonInlinedGraphForCurrentFrame() const;
 
 	/** If current frame (top of stack) corresponds to a node returns that node, otherwise returns null. */
-	UE_API const UPCGNode* GetCurrentFrameNode() const;
+	PCG_API const UPCGNode* GetCurrentFrameNode() const;
 
 	/** Gets the node from the node frame closest to the top of the stack (most recent), or null if no such node present. */
-	UE_API const UPCGNode* GetNodeForCurrentFrame() const;
+	PCG_API const UPCGNode* GetNodeForCurrentFrame() const;
 
 	/** Stack has a frame corresponding to the given object. */
-	UE_API bool HasObject(const UObject* InObject) const;
+	PCG_API bool HasObject(const UObject* InObject) const;
 
 	UE_DEPRECATED(5.6, "No longer supported")
 	bool ReplaceRoot(const TMap<UObject*, UObject*>& ReplacementMap) { return false; }
 
-	UE_API bool operator==(const FPCGStack& Other) const;
+	PCG_API bool operator==(const FPCGStack& Other) const;
 	bool operator!=(const FPCGStack& Other) const { return !(*this == Other); }
 
 	friend uint32 GetTypeHash(const FPCGStack& In)
@@ -202,7 +200,7 @@ public:
 		return Hash;
 	}
 
-	UE_API FPCGCrc GetCrc() const;
+	PCG_API FPCGCrc GetCrc() const;
 
 private:
 	FPCGTaskId GraphExecutionTaskId = InvalidPCGTaskId;
@@ -266,33 +264,33 @@ struct FPCGStackContext
 public:
 	FPCGStackContext() = default;
 	/** Builds a stack context by prepending the stack context by the common parent stack. */
-	UE_API FPCGStackContext(const FPCGStackContext& InStackContext, const FPCGStack& InCommonParentStack);
+	PCG_API FPCGStackContext(const FPCGStackContext& InStackContext, const FPCGStack& InCommonParentStack);
 
 	int32 GetNumStacks() const { return Stacks.Num(); }
 	int32 GetCurrentStackIndex() const { return CurrentStackIndex; }
-	UE_API const FPCGStack* GetStack(int32 InStackIndex) const;
+	PCG_API const FPCGStack* GetStack(int32 InStackIndex) const;
 	const TArray<FPCGStack>& GetStacks() const { return Stacks; }
 
 	/** Create a new stack and create a frame from the provided object (typically graph or node pointer). Returns index of newly added stack. */
-	UE_API int32 PushFrame(const UObject* InFrameObject);
+	PCG_API int32 PushFrame(const UObject* InFrameObject);
 
 	/** Remove a frame from the current stack. Returns current stack index. */
-	UE_API int32 PopFrame();
+	PCG_API int32 PopFrame();
 
 	/** Takes the current stack and appends each of the stacks in InStacks. Called during compilation when inlining a static subgraph. */
-	UE_API void AppendStacks(const FPCGStackContext& InStacks);
+	PCG_API void AppendStacks(const FPCGStackContext& InStacks);
 
 	/** Called during execution when invoking a dynamic subgraph, to prepend the caller stack to form the complete callstacks. */
-	UE_API void PrependParentStack(const FPCGStack* InParentStack);
+	PCG_API void PrependParentStack(const FPCGStack* InParentStack);
 
 	TArray<FPCGStack>& GetStacksMutable() { return Stacks; }
 
-	UE_API bool operator==(const FPCGStackContext& Other) const;
+	PCG_API bool operator==(const FPCGStackContext& Other) const;
 
 	FPCGTaskId GetGraphExecutionTaskId() const { return GraphExecutionTaskId; }
 
 private:
-	UE_API void SetGraphExecutionTaskId(FPCGTaskId InGraphExecutionTaskId);
+	PCG_API void SetGraphExecutionTaskId(FPCGTaskId InGraphExecutionTaskId);
 
 	/** Unique graph execution id of this stack */
 	FPCGTaskId GraphExecutionTaskId = InvalidPCGTaskId;
@@ -305,5 +303,3 @@ private:
 	UPROPERTY()
 	int32 CurrentStackIndex = INDEX_NONE;
 };
-
-#undef UE_API

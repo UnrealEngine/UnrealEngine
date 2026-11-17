@@ -6,8 +6,6 @@
 
 #include "PCGSurfaceData.generated.h"
 
-#define UE_API PCG_API
-
 USTRUCT()
 struct FPCGDataTypeInfoSurface : public FPCGDataTypeInfoConcrete
 {
@@ -35,7 +33,7 @@ public:
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
 protected:
-	UE_API void CopyBaseSurfaceData(UPCGSurfaceData* NewSurfaceData) const;
+	PCG_API void CopyBaseSurfaceData(UPCGSurfaceData* NewSurfaceData) const;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	FTransform Transform;
@@ -43,5 +41,3 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	FBox LocalBounds = FBox(EForceInit::ForceInit);
 };
-
-#undef UE_API

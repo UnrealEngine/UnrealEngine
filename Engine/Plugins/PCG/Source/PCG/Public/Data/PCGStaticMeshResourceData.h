@@ -6,8 +6,6 @@
 
 #include "PCGStaticMeshResourceData.generated.h"
 
-#define UE_API PCG_API
-
 class UStaticMesh;
 
 USTRUCT()
@@ -29,19 +27,17 @@ class UPCGStaticMeshResourceData : public UPCGResourceData
 	GENERATED_BODY()
 
 public:
-	UE_API void Initialize(TSoftObjectPtr<UStaticMesh> InStaticMesh);
+	PCG_API void Initialize(TSoftObjectPtr<UStaticMesh> InStaticMesh);
 
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoStaticMeshResource)
 	//~ End UPCGData interface
 
 	//~ Begin UPCGResourceData interface
-	UE_API virtual FSoftObjectPath GetResourcePath() const override;
+	PCG_API virtual FSoftObjectPath GetResourcePath() const override;
 	//~ End UPCGResourceData interface
 
 protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = StaticMesh)
 	TSoftObjectPtr<UStaticMesh> StaticMesh = nullptr;
 };
-
-#undef UE_API

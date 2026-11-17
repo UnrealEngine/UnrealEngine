@@ -17,8 +17,6 @@
 #include "Misc/TVariant.h"
 #include "StructUtils/PropertyBag.h"
 
-#define UE_API PCG_API
-
 class FPCGMetadataDomain;
 class UPCGMetadata;
 
@@ -65,16 +63,16 @@ class FPCGMetadataAttributeBase
 {
 public:
 	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
-	UE_API FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
+	PCG_API FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
 
-	UE_API virtual ~FPCGMetadataAttributeBase();
+	PCG_API virtual ~FPCGMetadataAttributeBase();
 
-	UE_API virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
-	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
-	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	PCG_API virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
+	PCG_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
+	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
-	UE_API void SerializeValuesForEntryKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, FArchive& InArchive) const;
-	UE_API void SerializeValues(TConstArrayView<PCGMetadataValueKey> ValueKeys, FArchive& InArchive) const;
+	PCG_API void SerializeValuesForEntryKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, FArchive& InArchive) const;
+	PCG_API void SerializeValues(TConstArrayView<PCGMetadataValueKey> ValueKeys, FArchive& InArchive) const;
 
 	const FPCGMetadataAttributeDesc& GetAttributeDesc() const { return CachedDesc; }
 	bool DoesCompressData() const { return UnderlyingProperty && UnderlyingProperty->CompressData(); }
@@ -86,14 +84,14 @@ public:
 	}
 
 	/** Unparents current attribute by flattening the values, entries, etc. */
-	UE_API virtual void Flatten();
+	PCG_API virtual void Flatten();
 	/** Unparents current attribute by flattening the values, entries, etc while only keeping the entries referenced in InEntryKeysToKeep. There must be NO invalid entry keys. */
-	UE_API virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep);
+	PCG_API virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep);
 
 	/** Remove all entries, values and parenting. */
-	UE_API virtual void Reset();
+	PCG_API virtual void Reset();
 
-	UE_API const UPCGMetadata* GetMetadata() const;
+	PCG_API const UPCGMetadata* GetMetadata() const;
 	const FPCGMetadataDomain* GetMetadataDomain() const { return Metadata; }
 
 	int16 GetTypeId() const { return TypeId; }
@@ -102,47 +100,47 @@ public:
 	 * Allocates a detached copy of this attribute. The copy references InMetadata but is not registered in it, and an existing attribute
 	 * cannot be attached to a domain afterward. Use FPCGMetadataDomain::CopyAttribute to copy an attribute into a domain.
 	 */
-	UE_API virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const;
-	UE_API virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const;
+	PCG_API virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const;
+	PCG_API virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const;
 
-	UE_API virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const;
-	UE_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey);
-	UE_API virtual void SetZeroValue(PCGMetadataEntryKey ItemKey);
-	UE_API virtual void AccumulateValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, float Weight);
-	UE_API virtual void SetWeightedValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys);
-	UE_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op);
-	UE_API virtual bool IsEqualToDefaultValue(PCGMetadataValueKey ValueKey) const;
+	PCG_API virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const;
+	PCG_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey);
+	PCG_API virtual void SetZeroValue(PCGMetadataEntryKey ItemKey);
+	PCG_API virtual void AccumulateValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, float Weight);
+	PCG_API virtual void SetWeightedValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys);
+	PCG_API virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op);
+	PCG_API virtual bool IsEqualToDefaultValue(PCGMetadataValueKey ValueKey) const;
 	/** In the case of multi entry attribute and after some operations, we might have a single entry attribute with a default value that is different than the first entry. Use this function to fix that. Only valid if there is one and only one value. */
-	UE_API virtual void SetDefaultValueToFirstEntry();
+	PCG_API virtual void SetDefaultValueToFirstEntry();
 
-	UE_API virtual bool UsesValueKeys() const;
-	UE_API virtual bool AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const;
-	UE_API virtual bool AreValuesEqual(PCGMetadataValueKey ValueKey1, PCGMetadataValueKey ValueKey2) const;
+	PCG_API virtual bool UsesValueKeys() const;
+	PCG_API virtual bool AreValuesEqualForEntryKeys(PCGMetadataEntryKey EntryKey1, PCGMetadataEntryKey EntryKey2) const;
+	PCG_API virtual bool AreValuesEqual(PCGMetadataValueKey ValueKey1, PCGMetadataValueKey ValueKey2) const;
 
-	UE_API void SetValueFromValueKey(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey = false);
-	UE_API PCGMetadataValueKey GetValueKey(PCGMetadataEntryKey EntryKey) const;
-	UE_API bool HasNonDefaultValue(PCGMetadataEntryKey EntryKey) const;
-	UE_API void ClearEntries();
-
-	/** Bulk getter, to lock in read only once per parent. */
-	UE_API void GetValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+	PCG_API void SetValueFromValueKey(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey = false);
+	PCG_API PCGMetadataValueKey GetValueKey(PCGMetadataEntryKey EntryKey) const;
+	PCG_API bool HasNonDefaultValue(PCGMetadataEntryKey EntryKey) const;
+	PCG_API void ClearEntries();
 
 	/** Bulk getter, to lock in read only once per parent. */
-	UE_API void GetValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+	PCG_API void GetValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+
+	/** Bulk getter, to lock in read only once per parent. */
+	PCG_API void GetValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
 
 	/** Optimized version that take ownership on the Entries passed.*/
-	UE_API void GetValueKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+	PCG_API void GetValueKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
 
 	/** Optimized version that take ownership on the Entries passed.*/
-	UE_API void GetValueKeys(TPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
+	PCG_API void GetValueKeys(TPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArray<PCGMetadataValueKey>& OutValueKeys) const;
 
 	/** Bulk setter to lock in write only once. */
-	UE_API void SetValuesFromValueKeys(const TArrayView<const TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>>& EntryValuePairs, bool bResetValueOnDefaultValueKey = true);
+	PCG_API void SetValuesFromValueKeys(const TArrayView<const TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>>& EntryValuePairs, bool bResetValueOnDefaultValueKey = true);
 
 	/** Two arrays version of bulk setter to lock in write only once. Both arrays must be the same size. */
-	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
-	UE_API void SetValuesFromValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
-	UE_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey* const>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
+	PCG_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
+	PCG_API void SetValuesFromValueKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
+	PCG_API void SetValuesFromValueKeys(const TArrayView<const PCGMetadataEntryKey* const>& EntryKeys, const TArrayView<const PCGMetadataValueKey>& ValueKeys, bool bResetValueOnDefaultValueKey = true);
 
 	/**
 	 * Allow partitioning of the entries. Container can be either TArray<TArray<int32>> or TArray<TBitArray<>>
@@ -162,11 +160,11 @@ public:
 	const FPCGMetadataAttributeBase* GetParent() const { return Parent; }
 
 	/** Returns true if for valid attribute names, which are alphanumeric with some special characters allowed. */
-	static UE_API bool IsValidName(const FString& Name);
-	static UE_API bool IsValidName(const FName& Name);
+	static PCG_API bool IsValidName(const FString& Name);
+	static PCG_API bool IsValidName(const FName& Name);
 
 	/** Replaces any invalid characters in name with underscores. Returns true if Name was changed. */
-	static UE_API bool SanitizeName(FString& InOutName);
+	static PCG_API bool SanitizeName(FString& InOutName);
 
 	/**
 	 * GetValues section
@@ -422,46 +420,46 @@ public:
 
 	// Copy values from SrcPtr to the attribute. Property must match the attribute property, and the SrcPtr is expected to be
 	// reinterpreted as the property type. The ItemKey can be the invalid entry key to set the default value.
-	UE_API void SetValueFromProperty(PCGMetadataEntryKey ItemKey, const void* SrcPtr, const FProperty* Property);
+	PCG_API void SetValueFromProperty(PCGMetadataEntryKey ItemKey, const void* SrcPtr, const FProperty* Property);
 
-	UE_API int32 PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless);
+	PCG_API int32 PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless);
 
-	UE_API void Prepare(int32 Count);
+	PCG_API void Prepare(int32 Count);
 
 	// @todo_pcg: Temporary for debug. Build a struct that will contain the value at the entry key.
-	UE_API FInstancedPropertyBag BuildStructForDebug(PCGMetadataEntryKey EntryKey) const;
+	PCG_API FInstancedPropertyBag BuildStructForDebug(PCGMetadataEntryKey EntryKey) const;
 
 	// Utility function to get the pointer to a value using a value key. Return nullptr if invalid. Advanced function, use at your own risk.
-	UE_API const void* GetReadAddressForValueKey_Unsafe(const PCGMetadataValueKey InValueKey) const;
+	PCG_API const void* GetReadAddressForValueKey_Unsafe(const PCGMetadataValueKey InValueKey) const;
 
 	// Utility function to get the pointer to a value using an entry key. Return nullptr if invalid. Advanced function, use at your own risk.
-	UE_API const void* GetReadAddressFromEntryKey_Unsafe(const PCGMetadataEntryKey InEntryKey) const;
+	PCG_API const void* GetReadAddressFromEntryKey_Unsafe(const PCGMetadataEntryKey InEntryKey) const;
 
 protected:
 	// Base serialize for deprecation, what was done before the merge with generic
-	UE_API void BaseSerialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
+	PCG_API void BaseSerialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
 	
 	/** Attributes can't be created individually, they need to be created through a Metadata Domain. */
 	friend FPCGMetadataDomain;
 	friend class FPCGAttributeGenericAccessor;
 
 	// New attribute with no parent, name is contained in the InAttributeDesc.
-	UE_API FPCGMetadataAttributeBase(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
+	PCG_API FPCGMetadataAttributeBase(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
 
 	// New attribute with an existing parent, can override the name.
-	UE_API FPCGMetadataAttributeBase(TNotNull<const FPCGMetadataAttributeBase*> InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation, TOptional<FName> InName = {});
+	PCG_API FPCGMetadataAttributeBase(TNotNull<const FPCGMetadataAttributeBase*> InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation, TOptional<FName> InName = {});
 
 	// For deprecation purposes of the typed attributes
-	UE_API FPCGMetadataAttributeBase(const FPCGMetadataAttributeDesc& InAttributeDesc, const FPCGMetadataAttributeBase* InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
+	PCG_API FPCGMetadataAttributeBase(const FPCGMetadataAttributeDesc& InAttributeDesc, const FPCGMetadataAttributeBase* InParent, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
 
 	// Allocate the values (without initialization if it can) and return the first index of that new memory space.
 	// Return INDEX_NONE if it didn't work.
-	UE_API int32 AllocateValues_Unsafe(int32 Count);
+	PCG_API int32 AllocateValues_Unsafe(int32 Count);
 
 	// Used to make an array helper of the local FScriptArray.
 	// Optional, since the attribute can be ill-formed, so the user should always check if it is set before
 	// using it.
-	UE_API TOptional<FScriptArrayHelper> MakeArrayHelper() const;
+	PCG_API TOptional<FScriptArrayHelper> MakeArrayHelper() const;
 
 	/**
 	 * GetValues implementation section
@@ -652,27 +650,27 @@ protected:
 	}
 
 	// Internal implementation that will do the dispatch using the typed erased variant.
-	UE_API TArray<PCGMetadataValueKey> AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false, TOptional<TConstArrayView<int32>> OptionalIndices = {});
+	PCG_API TArray<PCGMetadataValueKey> AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false, TOptional<TConstArrayView<int32>> OptionalIndices = {});
 
 	// Internal implementation for compressed data
-	UE_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValues InUniqueValues, int32 Count, TArray<PCGMetadataValueKey>& FoundValueKeys);
+	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValues InUniqueValues, int32 Count, TArray<PCGMetadataValueKey>& FoundValueKeys);
 
 	// Internal implementation for typed-erased compressed data. Will create a temporary storage to find all the unique values then will call AddCompressedValues with those.
-	UE_API TArray<PCGMetadataValueKey> AddCompressedValues(const PCG::Private::FInValues& InValues, int32 Count);
+	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(const PCG::Private::FInValues& InValues, int32 Count);
 
 	/**
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found.
 	 * If the ValueLock is already held, we can set bShouldLock to false. 
 	 * Can also provide an out value ValueKeysSet to initialize/store the number of values found. Useful for partial find.
 	 */
-	UE_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
+	PCG_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
 
 	/**
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found. Preallocated version.
 	 * If the ValueLock is already held, we can set bShouldLock to false. 
 	 * Can also provide an out value ValueKeysSet to initialize/store the number of values found. Useful for partial find.
 	 */
-	UE_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
+	PCG_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count, int32* OutValueKeysSet = nullptr, bool bShouldLock = true) const;
 
 	template <typename T>
 	void InitForDeprecation(TArray<T> InValues, const T& InDefaultValue)
@@ -692,21 +690,21 @@ protected:
 	}
 
 	using FCopyFunctor = TFunction<void(void* /*DestData*/, const void* /*SrcData*/, const int32 /*Count*/)>;
-	UE_API void CopyInternal(FPCGMetadataAttributeBase* NewAttribute, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true, FCopyFunctor CopyFunctor = {}) const;
+	PCG_API void CopyInternal(FPCGMetadataAttributeBase* NewAttribute, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true, FCopyFunctor CopyFunctor = {}) const;
 	
 private:
 	void Init();
 
 	// Unsafe version, needs to be write lock protected.
-	UE_API void SetValueFromValueKey_Unsafe(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey, bool bAllowInvalidEntries = false);
+	PCG_API void SetValueFromValueKey_Unsafe(PCGMetadataEntryKey EntryKey, PCGMetadataValueKey ValueKey, bool bResetValueOnDefaultValueKey, bool bAllowInvalidEntries = false);
 
 	// Gather the value keys for the list of entry keys.
 	// Because we need to update the entry keys if we look for the value keys in the parent, but because the EntryKeys are coming from the outside, we can't modify them.
 	// (as entry keys need to be put into the parent referential when looking for value keys).
 	// So we will copy internally the EntryKeys to modify them (and only once) if we are not owner of the memory.
-	UE_API void GetValueKeys_Internal(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<PCGMetadataValueKey> OutValueKeys, TBitArray<>& UnsetValues, bool bOwnerOfEntryKeysView = false) const;
+	PCG_API void GetValueKeys_Internal(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<PCGMetadataValueKey> OutValueKeys, TBitArray<>& UnsetValues, bool bOwnerOfEntryKeysView = false) const;
 
-	UE_API void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, PCG::Private::FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
+	PCG_API void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, PCG::Private::FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
 	void FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot, bool bShouldLock) const;
 
 protected:
@@ -740,5 +738,3 @@ using FPCGAttributePartitionMask = TBitArray<>;
 
 extern template TArray<FPCGAttributePartitionIndices> FPCGMetadataAttributeBase::AttributePartition<FPCGAttributePartitionIndices>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
 extern template TArray<FPCGAttributePartitionMask> FPCGMetadataAttributeBase::AttributePartition<FPCGAttributePartitionMask>(TConstArrayView<PCGMetadataEntryKey> EntryKeys) const;
-
-#undef UE_API

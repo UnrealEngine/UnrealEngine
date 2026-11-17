@@ -8,8 +8,6 @@
 
 #include "PCGInstancedActorsResource.generated.h"
 
-#define UE_API PCGINSTANCEDACTORSINTEROP_API
-
 UCLASS(MinimalAPI, BlueprintType)
 class UPCGInstancedActorsManagedResource : public UPCGManagedResource
 {
@@ -17,18 +15,18 @@ class UPCGInstancedActorsManagedResource : public UPCGManagedResource
 
 public:
 	//~Begin UObject interface
-	UE_API virtual void PostEditImport() override;
+	PCGINSTANCEDACTORSINTEROP_API virtual void PostEditImport() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
-	UE_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
-	UE_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
-	UE_API virtual void MarkAsUsed() override;
+	PCGINSTANCEDACTORSINTEROP_API virtual bool Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCGINSTANCEDACTORSINTEROP_API virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	PCGINSTANCEDACTORSINTEROP_API virtual bool MoveResource(const FPCGMoveResourceParams& Params) override;
+	PCGINSTANCEDACTORSINTEROP_API virtual void MarkAsUsed() override;
 
 #if WITH_EDITOR
-	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
-	UE_API virtual void MarkTransientOnLoad() override;
+	PCGINSTANCEDACTORSINTEROP_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
+	PCGINSTANCEDACTORSINTEROP_API virtual void MarkTransientOnLoad() override;
 #endif
 
 	UE_DEPRECATED_OVERRIDE(5.8, "This has been replaced with MoveResource.")
@@ -39,5 +37,3 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = GeneratedData)
 	TArray<FInstancedActorsInstanceHandle> Handles;
 };
-
-#undef UE_API

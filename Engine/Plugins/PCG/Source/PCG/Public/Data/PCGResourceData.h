@@ -8,8 +8,6 @@
 
 #include "PCGResourceData.generated.h"
 
-#define UE_API PCG_API
-
 USTRUCT()
 struct FPCGDataTypeInfoResource : public FPCGDataTypeInfo
 {
@@ -35,7 +33,5 @@ public:
 
 	virtual FSoftObjectPath GetResourcePath() const PURE_VIRTUAL(UPCGResourceData::GetResourcePath, return FSoftObjectPath(););
 
-	UE_API TSharedPtr<FStreamableHandle> RequestResourceLoad(bool bAsynchronous = true) const;
+	PCG_API TSharedPtr<FStreamableHandle> RequestResourceLoad(bool bAsynchronous = true) const;
 };
-
-#undef UE_API

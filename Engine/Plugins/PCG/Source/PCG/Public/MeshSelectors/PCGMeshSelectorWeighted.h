@@ -7,8 +7,6 @@
 
 #include "PCGMeshSelectorWeighted.generated.h"
 
-#define UE_API PCG_API
-
 namespace PCGMeshSelectorWeighted
 {
 	// Returns variation matching the overrides & the reverse culling flag
@@ -26,10 +24,10 @@ struct FPCGMeshSelectorWeightedEntry
 	GENERATED_BODY()
 
 	FPCGMeshSelectorWeightedEntry() = default;
-	UE_API FPCGMeshSelectorWeightedEntry(TSoftObjectPtr<UStaticMesh> InMesh, int InWeight);
+	PCG_API FPCGMeshSelectorWeightedEntry(TSoftObjectPtr<UStaticMesh> InMesh, int InWeight);
 
 #if WITH_EDITOR
-	UE_API void ApplyDeprecation();
+	PCG_API void ApplyDeprecation();
 #endif // WITH_EDITOR
 
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -85,7 +83,7 @@ public:
 		TArray<FPCGMeshInstanceList>& OutMeshInstances,
 		UPCGBasePointData* OutPointData) const override;
 
-	UE_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
+	PCG_API virtual bool MigrateToMeshSelectorStruct(TInstancedStruct<FPCGMeshSelectorStructBase>& OutSelector) const override;
 
 	// ~Begin UObject interface
 	virtual void PostLoad() override;
@@ -111,5 +109,3 @@ public:
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#undef UE_API

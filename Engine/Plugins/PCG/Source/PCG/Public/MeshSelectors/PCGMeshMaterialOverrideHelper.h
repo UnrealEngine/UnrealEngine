@@ -6,8 +6,6 @@
 
 #include "PCGMeshMaterialOverrideHelper.generated.h"
 
-#define UE_API PCG_API
-
 class UMaterialInterface;
 
 UENUM()
@@ -24,7 +22,7 @@ struct FPCGMeshMaterialOverrideHelper
 	FPCGMeshMaterialOverrideHelper() = default;
 
 	// Use this constructor when you have a 1:1 mapping between attributes or static overrides
-	UE_API void Initialize(
+	PCG_API void Initialize(
 		FPCGContext& InContext,
 		bool bUseMaterialOverrideAttributes,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& InStaticMaterialOverrides,
@@ -32,18 +30,18 @@ struct FPCGMeshMaterialOverrideHelper
 		const UPCGMetadata* InMetadata);
 
 	// Use this constructor when you have common attribute usage or separate static overrides
-	UE_API void Initialize(
+	PCG_API void Initialize(
 		FPCGContext& InContext,
 		bool bInByAttributeOverride,
 		const TArray<FName>& InMaterialOverrideAttributeNames,
 		const UPCGMetadata* InMetadata);
 
-	UE_API void Reset();
+	PCG_API void Reset();
 
 	bool IsInitialized() const { return bIsInitialized; }
 	bool IsValid() const { return bIsValid; }
 	bool OverridesMaterials() const { return bUseMaterialOverrideAttributes; }
-	UE_API const TArray<TSoftObjectPtr<UMaterialInterface>>& GetMaterialOverrides(PCGMetadataEntryKey EntryKey);
+	PCG_API const TArray<TSoftObjectPtr<UMaterialInterface>>& GetMaterialOverrides(PCGMetadataEntryKey EntryKey);
 
 private:
 	// Cached data
@@ -60,7 +58,5 @@ private:
 	TArray<FName> MaterialOverrideAttributeNames;
 	const UPCGMetadata* Metadata = nullptr;
 
-	UE_API void Initialize(FPCGContext& InContext);
+	PCG_API void Initialize(FPCGContext& InContext);
 };
-
-#undef UE_API

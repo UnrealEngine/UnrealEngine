@@ -9,8 +9,6 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakInterfacePtr.h"
 
-#define UE_API PCG_API
-
 class IPCGElement;
 class IPCGGraphCache;
 class IPCGGraphExecutionSource;
@@ -142,22 +140,22 @@ public:
 	virtual ~IPCGElement() = default;
 
 	/** Creates a custom context object paired to this element */
-	UE_API virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams);
+	PCG_API virtual FPCGContext* Initialize(const FPCGInitializeElementParams& InParams);
 
 	UE_DEPRECATED(5.6, "Use/Implement version with FPCGInitializeElementParams parameter instead")
-	UE_API virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node);
+	PCG_API virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node);
 
 	/** Returns true if the element, in its current phase can be executed only from the main thread */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const { return false; }
 
 	/** Returns true if the node can be cached - also checks for instance flags, if any. */
-	UE_API bool IsCacheableInstance(const UPCGSettingsInterface* InSettingsInterface) const;
+	PCG_API bool IsCacheableInstance(const UPCGSettingsInterface* InSettingsInterface) const;
 
 	/** Returns true if the node can be cached (e.g. does not create artifacts & does not depend on untracked data */
-	UE_API virtual bool IsCacheable(const UPCGSettings* InSettings) const;
+	PCG_API virtual bool IsCacheable(const UPCGSettings* InSettings) const;
 	
 	/** Returns true if the node outputs requires to update the output tagged data to detect if the data is used multiple times. */
-	UE_API virtual bool ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* InSettings) const;
+	PCG_API virtual bool ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* InSettings) const;
 
 	/** Whether to do a 'deep' fine-grained CRC of the output data to pass to downstream nodes. Can be expensive so should be used sparingly. */
 	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const { return false; }
@@ -167,27 +165,27 @@ public:
 	 * external data) changes then this value should change. For some elements it is inefficient or not possible to output a Crc here. These can return an invalid
 	 * Crc and the Crc can either be computed during execution, or afterwards based on output data.
 	 */
-	UE_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const;
+	PCG_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const;
 
 	UE_DEPRECATED(5.6, "Use/Implement version with FPCGGetDependenciesCrcParams parameter instead")
-	UE_API virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
+	PCG_API virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const;
 
 	/** Build a query structure to call RetrieveResultsFromCache */
-	UE_API bool BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const;
+	PCG_API bool BuildCacheParams(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGGetFromCacheParams& OutCacheParams) const;
 
 	/** Gather input data (pre-context creation) and tries to retrieve matching data from the cache if the element is cacheable. */
-	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const;
+	PCG_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const FPCGGetFromCacheParams& InCacheParams, FPCGDataCollection& Output) const;
 
 	UE_DEPRECATED(5.8, "Use BuildCacheParam/RetrieveResultsFromCache combination instead")
-	UE_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
+	PCG_API EPCGCachingStatus RetrieveResultsFromCache(IPCGGraphCache* Cache, const UPCGNode* Node, const FPCGDataCollection& Input, IPCGGraphExecutionSource* ExecutionSource, FPCGDataCollection& Output, FPCGCrc* OutCrc = nullptr) const;
 
 	/** Public function that executes the element on the appropriately created context.
 	* The caller should call the Execute function until it returns true.
 	*/
-	UE_API bool Execute(FPCGContext* Context) const;
+	PCG_API bool Execute(FPCGContext* Context) const;
 
 	/** Public function called when an element is cancelled, passing its current context if any. */
-	UE_API void Abort(FPCGContext* Context) const;
+	PCG_API void Abort(FPCGContext* Context) const;
 
 	/** Is this element used for marshaling data across higen grids. Used as rudimentary RTTI for element object comparisons (editor only). */
 	virtual bool IsGridLinkage() const { return false; }
@@ -197,25 +195,25 @@ public:
 	virtual bool IsComputeGraphElement() const { return false; }
 
 	/** Performs debug display. Returns true when complete. Note: must be called from the main thread. */
-	UE_API bool DebugDisplay(FPCGContext* Context) const;
+	PCG_API bool DebugDisplay(FPCGContext* Context) const;
 #endif
 
 	/** Performs some input conversions if element doesn't support it. Called in PrepareData but available for proxy nodes */
-	UE_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
+	PCG_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
 
 	/** Which phase to apply the data overrides to the internal data. */
 	virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 protected:
 	/** This function is called at the beginning of an execution. Will be called until it returns true. */
-	UE_API bool PreExecute(FPCGContext* Context) const;
+	PCG_API bool PreExecute(FPCGContext* Context) const;
 	/** The prepare data phase is one where it is more likely to be able to multithread */
-	UE_API bool PrepareData(FPCGContext* Context) const;
-	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const;
+	PCG_API bool PrepareData(FPCGContext* Context) const;
+	PCG_API virtual bool PrepareDataInternal(FPCGContext* Context) const;
 	/** Core execution method for the given element. Will be called until it returns true. */
 	virtual bool ExecuteInternal(FPCGContext* Context) const = 0;
 	/** This function will be called once and once only, at the end of an execution */
-	UE_API void PostExecute(FPCGContext* Context) const;
+	PCG_API void PostExecute(FPCGContext* Context) const;
 	/** Core post execute method for the given element. */
 	virtual void PostExecuteInternal(FPCGContext* Context) const {}
 	/** This function will be called once and only once if the element is aborted. The Context can be used to retrieve the current phase if needed. */
@@ -227,19 +225,19 @@ protected:
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const { return false; }
 
 	/** Passes through data when the element is Disabled. Can be implemented to override what gets passed through. */
-	UE_API virtual void DisabledPassThroughData(FPCGContext* Context) const;
+	PCG_API virtual void DisabledPassThroughData(FPCGContext* Context) const;
 
 	/** Describes internal execution behavior, which is used to break down inputs/outputs for caching purposes. */
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const { return EPCGElementExecutionLoopMode::NotALoop; }
 
 	/** Implements input breakdown for caching purposes, if the ExecutionLoopMode is set to something else than not a loop. */
-	UE_API virtual void PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGSettings* Settings) const;
+	PCG_API virtual void PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGSettings* Settings) const;
 
 	/** Implements output breakdown for caching purposes, if the ExecutionLoopMode is set to something else than not a loop. */
-	UE_API virtual void PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCGSettings* Settings) const;
+	PCG_API virtual void PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCGSettings* Settings) const;
 
 	/** Let each element optionally act as a concrete factory for its own context */
-	UE_API virtual FPCGContext* CreateContext();
+	PCG_API virtual FPCGContext* CreateContext();
 
 	/** Returns true if node supports data objects that are only resident on GPU (not CPU). */
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const { return false; }
@@ -252,7 +250,7 @@ protected:
 #endif
 
 private:
-	UE_API void CleanupAndValidateOutput(FPCGContext* Context) const;
+	PCG_API void CleanupAndValidateOutput(FPCGContext* Context) const;
 
 	/** Poll GPU overridden attributes for readback. Replaces the GPU data with a CPU param data upon successful readback. Returns false until readback is complete. */
 	bool ReadbackGPUDataForOverrides(FPCGContext* Context) const;
@@ -270,5 +268,3 @@ public:
 
 class UE_DEPRECATED(5.4, "This class has been deprecated. Please inherit from IPCGElement directly.") FSimplePCGElement : public IPCGElement
 {};
-
-#undef UE_API

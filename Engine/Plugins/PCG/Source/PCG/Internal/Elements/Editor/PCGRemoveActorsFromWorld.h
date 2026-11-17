@@ -7,8 +7,6 @@
 
 #include "PCGRemoveActorsFromWorld.generated.h"
 
-#define UE_API PCG_API
-
 /**
  * Removes actors from the world based on actor references stored in point data or param data.
  * The actor reference attribute defaults to the standard PCG actor reference attribute used by
@@ -20,22 +18,22 @@ class UPCGRemoveActorsFromWorldSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGRemoveActorsFromWorldSettings();
+	PCG_API UPCGRemoveActorsFromWorldSettings();
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("RemoveActorsFromWorld")); }
-	UE_API virtual FText GetDefaultNodeTitle() const override;
-	UE_API virtual FText GetNodeTooltipText() const override;
+	PCG_API virtual FText GetDefaultNodeTitle() const override;
+	PCG_API virtual FText GetNodeTooltipText() const override;
 #endif // WITH_EDITOR
-	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	UE_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	PCG_API virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual bool IsEditorOnlySettings() const override { return true; }
 	virtual EPCGNodeCapabilities GetNodeCapabilities() const override { return EPCGNodeCapabilities::AccessesActors | EPCGNodeCapabilities::EditorOnly; }
 	//~End UPCGSettings interface
 
 protected:
-	UE_API virtual FPCGElementPtr CreateElement() const override;
+	PCG_API virtual FPCGElementPtr CreateElement() const override;
 
 public:
 	/** Attribute to read actor references from. Accepts both point data and param data.
@@ -57,8 +55,6 @@ public:
 	// This node has world side-effects and must not be cached.
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 protected:
-	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
-
-#undef UE_API

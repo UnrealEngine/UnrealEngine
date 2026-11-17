@@ -15,8 +15,6 @@
 
 #include "PCGCommon.generated.h"
 
-#define UE_API PCG_API
-
 using FPCGTaskId = uint64;
 static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 
@@ -639,24 +637,24 @@ struct FPCGRuntimeGenerationRadii
 	GENERATED_BODY()
 
 public:
-	UE_API void PostSerialize(const FArchive& Ar);
+	PCG_API void PostSerialize(const FArchive& Ar);
 
 	/** Get the runtime generation radius for the given grid size. */
-	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	PCG_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
 	/** Compute the runtime cleanup radius for the given grid size. */
-	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	PCG_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
-	UE_API bool operator==(const FPCGRuntimeGenerationRadii& Other) const;
+	PCG_API bool operator==(const FPCGRuntimeGenerationRadii& Other) const;
 
 #if WITH_EDITOR
-	UE_API void ApplyDeprecation();
+	PCG_API void ApplyDeprecation();
 #endif
 
 	/** Recompute the cached hash value. Call this anytime the values are changed. */
-	UE_API void ComputeHash();
+	PCG_API void ComputeHash();
 
-	friend UE_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& In);
+	friend PCG_API uint32 GetTypeHash(const FPCGRuntimeGenerationRadii& In);
 
 	static constexpr double DefaultGenerationRadiusMultiplier = 2.0;
 	static constexpr double DefaultCleanupRadiusMultiplier = 1.1;
@@ -950,11 +948,11 @@ struct FPCGScheduleGenericParams
 struct FPCGStackHandle
 {
 	FPCGStackHandle() = default;
-	UE_API FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex);
+	PCG_API FPCGStackHandle(TSharedPtr<const FPCGStackContext> InStackContext, int32 InStackIndex);
 
-	UE_API bool IsValid() const;
+	PCG_API bool IsValid() const;
 
-	UE_API const FPCGStack* GetStack() const;
+	PCG_API const FPCGStack* GetStack() const;
 
 private:
 	TSharedPtr<const FPCGStackContext> StackContext;
@@ -1025,5 +1023,3 @@ struct FPCGGPUTimingData
 	double BusyMs = 0.0;
 };
 #endif
-
-#undef UE_API

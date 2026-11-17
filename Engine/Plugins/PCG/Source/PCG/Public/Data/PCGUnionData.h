@@ -6,8 +6,6 @@
 
 #include "PCGUnionData.generated.h"
 
-#define UE_API PCG_API
-
 UENUM()
 enum class EPCGUnionType : uint8
 {
@@ -30,40 +28,40 @@ class UPCGUnionData : public UPCGSpatialDataWithPointCache
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	UE_API void Initialize(const UPCGSpatialData* InA, const UPCGSpatialData* InB);
+	PCG_API void Initialize(const UPCGSpatialData* InA, const UPCGSpatialData* InB);
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	UE_API void AddData(const UPCGSpatialData* InData);
+	PCG_API void AddData(const UPCGSpatialData* InData);
 
 	void SetType(EPCGUnionType InUnionType) { UnionType = InUnionType; }
 	void SetDensityFunction(EPCGUnionDensityFunction InDensityFunction) { DensityFunction = InDensityFunction; }
 
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoComposite)
-	UE_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
+	PCG_API virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const override;
 
 protected:
-	UE_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
 public:
 	//~Begin UPCGSpatialData interface
-	UE_API virtual int GetDimension() const override;
-	UE_API virtual FBox GetBounds() const override;
-	UE_API virtual FBox GetStrictBounds() const override;
-	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	UE_API virtual bool HasNonTrivialTransform() const override;
-	UE_API virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const override;
-	UE_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
+	PCG_API virtual int GetDimension() const override;
+	PCG_API virtual FBox GetBounds() const override;
+	PCG_API virtual FBox GetStrictBounds() const override;
+	PCG_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
+	PCG_API virtual bool HasNonTrivialTransform() const override;
+	PCG_API virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const override;
+	PCG_API virtual void InitializeTargetMetadata(const FPCGInitializeFromDataParams& InParams, UPCGMetadata* MetadataToInitialize) const override;
 protected:
-	UE_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	PCG_API virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
 public:
 	//~Begin UPCGSpatialDataWithPointCache interface
-	UE_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
-	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
+	PCG_API virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;
+	PCG_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
 protected:
@@ -89,8 +87,6 @@ protected:
 	int CachedDimension = 0;
 
 private:
-	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const;
-	UE_API void CreateSequentialPointData(FPCGContext* Context, TArray<const UPCGSpatialData*>& DataRawPtr, TArray<const UPCGMetadata*>& InputMetadatas, UPCGBasePointData* PointData, UPCGMetadata* OutMetadata, bool bLeftToRight, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const;
+	PCG_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const;
+	PCG_API void CreateSequentialPointData(FPCGContext* Context, TArray<const UPCGSpatialData*>& DataRawPtr, TArray<const UPCGMetadata*>& InputMetadatas, UPCGBasePointData* PointData, UPCGMetadata* OutMetadata, bool bLeftToRight, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const UPCGSpatialData*)> ToPointDataFunc) const;
 };
-
-#undef UE_API

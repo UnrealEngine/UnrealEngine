@@ -4,8 +4,6 @@
 
 #include "RHI.h"
 
-#define UE_API PCGCOMPUTE_API
- 
 /**
  * Parameters to drive execution of a GPU texture readback. These mirror the fields in the texture readback shader (PCGTextureReadback.usf).
  */
@@ -36,14 +34,12 @@ struct FPCGTextureReadbackDispatchParams
 class FPCGTextureReadbackInterface
 {
 public:
-	static UE_API void Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
-	static UE_API void Dispatch_GameThread(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static PCGCOMPUTE_API void Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static PCGCOMPUTE_API void Dispatch_GameThread(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
 
 	/** Dispatches the texture readback compute shader. Can be called from any thread. */
-	static UE_API void Dispatch(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+	static PCGCOMPUTE_API void Dispatch(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
 
 	/** Roughly-square grid used to atlas NumSlices array slices into one 2D staging texture; slice S sits at cell (S % Cols, S / Cols). Returns (Cols, Rows). */
-	static UE_API FIntPoint GetAtlasGridDimensions(int32 NumSlices);
+	static PCGCOMPUTE_API FIntPoint GetAtlasGridDimensions(int32 NumSlices);
 };
-
-#undef UE_API
