@@ -1785,9 +1785,9 @@ public class AndroidPlatform : Platform
 				else
 				{
 					// stop the fileserver (not needed on reinstall above
-					APKReinstallCommand = "$AFS $DEVICE " + AFSCommonArg + " stop-all";
+					APKReinstallCommand = "\"$AFS\" $DEVICE " + AFSCommonArg + " stop-all";
 				}
-				string AFSCommand = "\t$AFS $DEVICE " + AFSCommonArg;
+				string AFSCommand = "\t\"$AFS\" $DEVICE " + AFSCommonArg;
 				OBBInstallCommand = bNoObbInstall ? AFSCommand + " deletefile '^mainobb'" : AFSCommand + " push " + Path.GetFileName(ObbName) + " '^mainobb'";
 				PatchInstallCommand = bNoPatchInstall ? AFSCommand + " deletefile '^patchobb'" : AFSCommand + " push " + Path.GetFileName(PatchName) + " '^patchobb'";
 				if (!bPackageDataInsideApk)
@@ -1815,6 +1815,10 @@ public class AndroidPlatform : Platform
 						"#!/bin/sh",
 						"cd \"`dirname \"$0\"`\"",
 						"AFS=./" + AFSExecutable,
+						// Non-archive packages do not stage the AFS tool next to the script (SC.ArchiveFiles
+						// only runs when archiving), so fall back to the engine copy. Skipped when archiving
+						// to keep the distributable free of build-machine paths.
+						Params.Archive ? "" : "if [ ! -x \"$AFS\" ]; then AFS=\"" + Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "DotNET", "Android", "UnrealAndroidFileTool", AFSExecutable).Replace("\\", "/") + "\"; fi",
 						"ADB=adb",
 						"if ! command -v -- \"$ADB\" >/dev/null 2>&1; then",
 						"\tSTUDIO_SDK_PATH=$ANDROID_HOME",
@@ -1901,9 +1905,9 @@ public class AndroidPlatform : Platform
 				else
 				{
 					// stop the fileserver (not needed on reinstall above
-					APKReinstallCommand = "%AFS% %DEVICE% " + AFSCommonArg + " stop-all";
+					APKReinstallCommand = "\"%AFS%\" %DEVICE% " + AFSCommonArg + " stop-all";
 				}
-				string AFSCommand = "\t%AFS% %DEVICE% " + AFSCommonArg;
+				string AFSCommand = "\t\"%AFS%\" %DEVICE% " + AFSCommonArg;
 				OBBInstallCommand = bNoObbInstall ? AFSCommand + " deletefile \"^mainobb\"" : AFSCommand + " push " + Path.GetFileName(ObbName) + " \"^mainobb\"";
 				PatchInstallCommand = bNoPatchInstall ? AFSCommand + " deletefile \"^patchobb\"" : AFSCommand + " push " + Path.GetFileName(PatchName) + " \"^patchobb\"";
 
@@ -1953,6 +1957,10 @@ public class AndroidPlatform : Platform
 						"\tset ADB=!STUDIO_SDK_PATH!\\platform-tools\\adb.exe",
 						")",
 						"set AFS=.\\" + AFSExecutable.Replace("/", "\\"),
+						// Non-archive packages do not stage the AFS tool next to the batch (SC.ArchiveFiles
+						// only runs when archiving), so fall back to the engine copy. Skipped when archiving
+						// to keep the distributable free of build-machine paths.
+						Params.Archive ? "" : "if not exist \"%AFS%\" set AFS=" + Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "DotNET", "Android", "UnrealAndroidFileTool", AFSExecutable).Replace("/", "\\"),
 						"set DEVICE=",
 						"if not \"%1\"==\"\" set DEVICE=-s %1",
 						"for /f \"delims=\" %%A in ('%ADB% %DEVICE% " + GetStorageQueryCommand(true) +"') do @set STORAGE=%%A",
