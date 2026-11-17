@@ -307,8 +307,8 @@ protected:
 	/** format of the video. */
 	FMediaVideoTrackFormat VideoTrackFormat;
 
-	/** format of the audio. */
-	FMediaAudioTrackFormat AudioTrackFormat;
+	/** format of the audio. Value-initialized: GetAudioTrackFormat can report it before the player fills it in. */
+	FMediaAudioTrackFormat AudioTrackFormat{};
 
 	/** Current state of the media player. */
 	EMediaState CurrentState = EMediaState::Closed;

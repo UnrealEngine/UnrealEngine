@@ -548,9 +548,17 @@ FText FMediaIOCorePlayerBase::GetTrackDisplayName(EMediaTrackType TrackType, int
 
 int32 FMediaIOCorePlayerBase::GetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex) const
 {
-	if (TrackType == EMediaTrackType::Video) {
+	if (TrackType == EMediaTrackType::Video)
+	{
 		return 0;
 	}
+
+	// Audio has a format only while the player captures it, as GetAudioTrackFormat agrees. The media player facade reads it at this index, for its playback info's Audio section.
+	if (TrackType == EMediaTrackType::Audio && IsHardwareReady() && Samples->IsTimedDataChannelEnabled(EMediaIOSampleType::Audio))
+	{
+		return 0;
+	}
+
 	return INDEX_NONE;
 }
 

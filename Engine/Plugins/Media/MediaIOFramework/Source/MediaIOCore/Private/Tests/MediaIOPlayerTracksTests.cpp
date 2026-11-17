@@ -117,6 +117,34 @@ bool FMediaIOPlayerReportsCapturedTracksTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMediaIOPlayerReportsAudioFormatWhileCapturingTest, "Plugins.MediaIO.PlayerTracks.ReportsAudioFormatWhileCapturing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMediaIOPlayerReportsAudioFormatWhileCapturingTest::RunTest(const FString&)
+{
+	UE::MediaIOTests::FNullMediaEventSink EventSink;
+	UE::MediaIOTests::FTestTracksPlayer Player(EventSink);
+	IMediaTracks& Tracks = Player.GetTracks();
+
+	TestEqual(TEXT("video format before capture"), Tracks.GetTrackFormat(EMediaTrackType::Video, 0), 0);
+	TestEqual(TEXT("audio format before capture"), Tracks.GetTrackFormat(EMediaTrackType::Audio, 0), static_cast<int32>(INDEX_NONE));
+
+	Player.Capture(EMediaIOSampleType::Video);
+	TestEqual(TEXT("audio format while capturing video only"), Tracks.GetTrackFormat(EMediaTrackType::Audio, 0), static_cast<int32>(INDEX_NONE));
+
+	// The media player facade resolves the audio format through GetTrackFormat for its playback info's Audio section.
+	Player.Capture(EMediaIOSampleType::Video | EMediaIOSampleType::Audio);
+	const int32 AudioFormatIndex = Tracks.GetTrackFormat(EMediaTrackType::Audio, 0);
+	TestEqual(TEXT("audio format while capturing audio"), AudioFormatIndex, 0);
+	FMediaAudioTrackFormat AudioFormat;
+	TestTrue(TEXT("audio format readable at the reported index"), Tracks.GetAudioTrackFormat(0, AudioFormatIndex, AudioFormat));
+
+	// A player can leave its channels enabled after it closes.
+	Player.bHardwareReady = false;
+	TestEqual(TEXT("audio format once the hardware is gone"), Tracks.GetTrackFormat(EMediaTrackType::Audio, 0), static_cast<int32>(INDEX_NONE));
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMediaIOPlayerDisabledTrackDropsSamplesTest, "Plugins.MediaIO.PlayerTracks.DisabledTrackDropsSamples",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FMediaIOPlayerDisabledTrackDropsSamplesTest::RunTest(const FString&)

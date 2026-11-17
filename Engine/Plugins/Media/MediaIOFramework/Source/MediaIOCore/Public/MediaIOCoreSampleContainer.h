@@ -13,6 +13,8 @@
 #include "Templates/SharedPointer.h"
 #include "TimedDataInputCollection.h"
 
+#include <atomic>
+
 
 struct FMediaIOSamplingSettings
 {
@@ -411,8 +413,8 @@ protected:
 	/** Stats logging enabled or not */
 	bool bIsStatEnabled;
 
-	/** Should this channel be considered available */
-	bool bIsChannelEnabled;
+	/** Should this channel be considered available. Atomic: a player can enable or disable a channel off the game thread. */
+	std::atomic<bool> bIsChannelEnabled;
 
 	/** 
 	 * Sample container: We add at the beginning of the array [0] and we pop at the end [Size-1]. 
