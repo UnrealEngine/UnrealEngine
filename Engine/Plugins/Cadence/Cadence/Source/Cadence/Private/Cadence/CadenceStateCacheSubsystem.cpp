@@ -119,6 +119,20 @@ namespace
 		TEXT("0 compares every source every frame, for comparison."),
 		ECVF_Default);
 
+	int32 GCadenceResimCoalescingInterpolateFoldedCaptures = 1;
+	FAutoConsoleVariableRef CVarCadenceResimCoalescingInterpolateFoldedCaptures(
+		TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"),
+		GCadenceResimCoalescingInterpolateFoldedCaptures,
+		TEXT("Client, variable frame: 1 (default) a coalesced resim step writes an interpolated prediction into every capture it passes over, for the objects it resimulated: the transform and velocities between the step's start and end by recorded time, the opaque state as cadence.Resim.Coalescing.InterpolatedOpaque says. Those captures stay usable: a server state landing there is judged against the interpolated prediction and, when it differs, the resim starts from that capture rather than from the fresh capture before it, so the landing window is not applied. 0 the captures a step passes over are stale and the landing window (cadence.Resim.Coalescing.LandingWindowGroupFrames) keeps the groups near the head small."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingInterpolatedOpaque = 2;
+	FAutoConsoleVariableRef CVarCadenceResimCoalescingInterpolatedOpaque(
+		TEXT("cadence.Resim.Coalescing.InterpolatedOpaque"),
+		GCadenceResimCoalescingInterpolatedOpaque,
+		TEXT("Client, variable frame, with InterpolateFoldedCaptures: the opaque state (vars, handler state) of a capture a coalesced step passed over, which cannot be interpolated. 2 (default) the capture keeps the opaque state the forward pass recorded at that frame where the resim agrees with it (the source entered the step on the forward pass's own state, not one the resim corrected, and the step ended on the opaque state the forward pass had there; or the capture already holds the step's start or end state while the step changed it), and takes the state the step started from otherwise, so a capture never keeps a value a correction replaced. 0 every such capture keeps the forward pass's opaque state. 1 every such capture takes the opaque state the step started from."),
+		ECVF_Default);
+
 	float GCadenceStatePastHistoryWarnSeconds = 10.0f;
 	FAutoConsoleVariableRef CVarCadenceStatePastHistoryWarnSeconds(
 		TEXT("cadence.StateCache.PastHistoryWarnSeconds"),
@@ -1131,6 +1145,341 @@ int64 UCadenceStateCacheSubsystem::FreshOrdinalAtOrBefore(int64 Ordinal) const
 		--Ordinal;
 	}
 	return (Ordinal != INDEX_NONE && Ordinal >= CapturePoints.Oldest()) ? Ordinal : INDEX_NONE;
+}
+
+bool UCadenceStateCacheSubsystem::InterpolatesFoldedCaptures()
+{
+	return GCadenceResimCoalescingInterpolateFoldedCaptures != 0;
+}
+
+FCadenceBodyState UCadenceStateCacheSubsystem::InterpolateBodyState(const FCadenceBodyState& Start, const FCadenceBodyState& End, double Alpha)
+{
+	const double T = FMath::Clamp(Alpha, 0.0, 1.0);
+	FCadenceBodyState Result;
+	Result.X = FMath::Lerp(Start.X, End.X, T);
+	Result.R = FQuat::Slerp(Start.R, End.R, T);
+	Result.S = FMath::Lerp(Start.S, End.S, T);
+	Result.V = FMath::Lerp(Start.V, End.V, T);
+	Result.W = FMath::Lerp(Start.W, End.W, T);
+	Result.bSleeping = Start.bSleeping;
+	return Result;
+}
+
+void UCadenceStateCacheSubsystem::BeginFoldedGroup(const TArray<UObject*>& Objects, uint64 FirstFrame, uint64 EndCaptureFrame)
+{
+	check(IsInGameThread());
+	FoldedStarts.Reset();
+	FoldedPlayedBack.Reset();
+	FoldedUnread.Reset();
+	FoldedStaleBefore.Reset();
+	/** The captures the step will pass over that an earlier step left stale: only a step that accounts for every tracked source in them makes those usable. */
+	for (int64 Ordinal = CapturePoints.FindOrdinalAtOrPast(FirstFrame + 1); Ordinal != INDEX_NONE && Ordinal <= CapturePoints.Newest(); ++Ordinal)
+	{
+		if (CapturePoints.PointAt(Ordinal)->Frame >= EndCaptureFrame)
+		{
+			break;
+		}
+		if (CapturePoints.IsStaleAt(Ordinal))
+		{
+			FoldedStaleBefore.Add(Ordinal);
+		}
+	}
+	const int64 EndOrdinal = (GCadenceResimCoalescingInterpolatedOpaque == 2) ? CapturePoints.FindOrdinal(EndCaptureFrame) : static_cast<int64>(INDEX_NONE);
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
+	for (UObject* Object : Objects)
+	{
+		const int32 SourceId = FindSourceIdForObject(Object);
+		FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
+		{
+			continue;
+		}
+		/** Held by value: the source's code can edit the registry. */
+		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+		FFoldedStart Start;
+		Start.SourceId = SourceId;
+		/** Read before the callouts below: what the capture the step ends in holds now, which the recapture replaces. */
+		const FStateFrameEntry* EndSlot = (EndOrdinal != INDEX_NONE) ? SlotAtOrdinal(Reg->Ring, EndOrdinal, EndCaptureFrame) : nullptr;
+		if (EndSlot != nullptr && EndSlot->OpaqueProvenance == ECadenceProvenance::Predicted)
+		{
+			Start.ForwardEndOpaque = EndSlot->State.Opaque;
+		}
+		/** A source the resim plays back keeps its ring as it is, as RecaptureFrame leaves it: nothing of it is interpolated. */
+		if (!Source->HasPredictedWriteSince_GameThread(OldestRestorable))
+		{
+			FoldedPlayedBack.Add(SourceId);
+			continue;
+		}
+		if (Source->ReadState_GameThread(Start.Summary))
+		{
+			if (GCadenceResimCoalescingInterpolatedOpaque != 0)
+			{
+				Source->SaveOpaqueState_GameThread(Start.Opaque);
+			}
+			FoldedStarts.Add(MoveTemp(Start));
+		}
+		else
+		{
+			/** Nothing to interpolate from: the source's slots in the captures the step passes over stay what no resim recomputed. */
+			FoldedUnread.Add(SourceId);
+		}
+	}
+}
+
+void UCadenceStateCacheSubsystem::InterpolateFoldedCaptures(uint64 FirstFrame, uint64 LastFrame, TFunctionRef<double(uint64)> FrameDtOf)
+{
+	check(IsInGameThread());
+	if ((FoldedStarts.IsEmpty() && FoldedPlayedBack.IsEmpty()) || LastFrame <= FirstFrame)
+	{
+		FoldedStarts.Reset();
+		FoldedPlayedBack.Reset();
+		FoldedUnread.Reset();
+		FoldedStaleBefore.Reset();
+		return;
+	}
+
+	/** Each object's state now is the interpolation's end: what the step left, read before the recapture at the group's end restores any server state there. */
+	TArray<FCadenceBodyState, TInlineAllocator<16>> Ends;
+	TArray<bool, TInlineAllocator<16>> HasEnd;
+	Ends.SetNum(FoldedStarts.Num());
+	HasEnd.SetNumZeroed(FoldedStarts.Num());
+	TArray<TArray<uint8>, TInlineAllocator<16>> EndOpaques;
+	TArray<bool, TInlineAllocator<16>> bReproducedForward;
+	TArray<bool, TInlineAllocator<16>> bOpaqueUnchanged;
+	EndOpaques.SetNum(FoldedStarts.Num());
+	bReproducedForward.SetNumZeroed(FoldedStarts.Num());
+	bOpaqueUnchanged.SetNumZeroed(FoldedStarts.Num());
+	for (int32 Index = 0; Index < FoldedStarts.Num(); ++Index)
+	{
+		const FFoldedStart& Start = FoldedStarts[Index];
+		const FRegisteredSource* Reg = Sources.Find(Start.SourceId);
+		if (Reg != nullptr && Reg->bTracked && Reg->Source.IsValid() && Reg->Source->IsValid_GameThread())
+		{
+			const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+			HasEnd[Index] = Source->ReadState_GameThread(Ends[Index]);
+			if (GCadenceResimCoalescingInterpolatedOpaque == 2 && HasEnd[Index])
+			{
+				TArray<uint8>& EndOpaque = EndOpaques[Index];
+				Source->SaveOpaqueState_GameThread(EndOpaque);
+				/** The forward pass's opaque state stands in between only for a source that entered the step on the forward pass's own state and left it on the state the forward pass had there; a step that changed nothing opaque gives every capture that one state. */
+				const bool bEndsOnForwardPass = Start.ForwardEndOpaque.IsSet() && Source->OpaqueStatesMatch_GameThread(*Start.ForwardEndOpaque, EndOpaque);
+				bReproducedForward[Index] = bEndsOnForwardPass && !SourcesOffForwardPass.Contains(Start.SourceId);
+				bOpaqueUnchanged[Index] = Source->OpaqueStatesMatch_GameThread(Start.Opaque, EndOpaque);
+				/** Where this step ended is where the resim's next one starts. */
+				if (bEndsOnForwardPass)
+				{
+					SourcesOffForwardPass.Remove(Start.SourceId);
+				}
+				else
+				{
+					SourcesOffForwardPass.Add(Start.SourceId);
+				}
+			}
+		}
+	}
+
+	/** Sources the step recomputed without an interpolation for them: one that could not be read at its start, and one that was played back then and has taken a predicted write since. A predicted slot of theirs leaves its capture stale. */
+	TArray<int32, TInlineAllocator<8>> Unsettled(FoldedUnread);
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
+	for (const int32 SourceId : FoldedPlayedBack)
+	{
+		const FRegisteredSource* Reg = Sources.Find(SourceId);
+		if (Reg != nullptr && Reg->Source.IsValid() && Reg->Source->HasPredictedWriteSince_GameThread(OldestRestorable))
+		{
+			Unsettled.Add(SourceId);
+		}
+	}
+
+	/** Tracked sources the step neither interpolates nor plays back, looked for only in the captures that were stale before it. */
+	TArray<int32, TInlineAllocator<8>> LeftOut;
+	if (!FoldedStaleBefore.IsEmpty())
+	{
+		TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<64>> Accounted;
+		for (const FFoldedStart& Start : FoldedStarts)
+		{
+			Accounted.Add(Start.SourceId);
+		}
+		for (const int32 SourceId : FoldedPlayedBack)
+		{
+			Accounted.Add(SourceId);
+		}
+		for (const TPair<int32, FRegisteredSource>& Pair : Sources)
+		{
+			if (Pair.Value.bTracked && !Accounted.Contains(Pair.Key))
+			{
+				LeftOut.Add(Pair.Key);
+			}
+		}
+	}
+
+	double TotalSeconds = 0.0;
+	for (uint64 Frame = FirstFrame; Frame <= LastFrame; ++Frame)
+	{
+		TotalSeconds += FMath::Max(FrameDtOf(Frame), 0.0);
+	}
+
+	/** A capture at frame K holds the state entering K: the recorded time from the group's start up to K places it between the ends. */
+	double ElapsedSeconds = 0.0;
+	uint64 ElapsedThroughFrame = FirstFrame;
+	for (int64 Ordinal = CapturePoints.FindOrdinalAtOrPast(FirstFrame + 1); Ordinal != INDEX_NONE && Ordinal <= CapturePoints.Newest(); ++Ordinal)
+	{
+		const uint64 Frame = CapturePoints.PointAt(Ordinal)->Frame;
+		if (Frame > LastFrame)
+		{
+			break;
+		}
+		for (; ElapsedThroughFrame < Frame; ++ElapsedThroughFrame)
+		{
+			ElapsedSeconds += FMath::Max(FrameDtOf(ElapsedThroughFrame), 0.0);
+		}
+		const double Alpha = (TotalSeconds > 0.0) ? ElapsedSeconds / TotalSeconds : 1.0;
+
+		bool bEverySlotSettled = true;
+		for (int32 Index = 0; Index < FoldedStarts.Num(); ++Index)
+		{
+			const FFoldedStart& Start = FoldedStarts[Index];
+			FRegisteredSource* Reg = Sources.Find(Start.SourceId);
+			if (Reg == nullptr)
+			{
+				continue;
+			}
+			FStateFrameEntry* Slot = SlotAtOrdinal(Reg->Ring, Ordinal, Frame);
+			if (Slot == nullptr)
+			{
+				continue;
+			}
+			/** A channel that holds a landed state stands as the server's; a channel that holds a prediction is the step's to rewrite, whatever the other holds. */
+			const bool bSummaryPredicted = Slot->SummaryProvenance == ECadenceProvenance::Predicted;
+			const bool bOpaquePredicted = Slot->OpaqueProvenance == ECadenceProvenance::Predicted;
+			if (!bSummaryPredicted && !bOpaquePredicted)
+			{
+				continue;
+			}
+			if (!HasEnd[Index])
+			{
+				bEverySlotSettled = false;
+				continue;
+			}
+			bool bTakeStartOpaque = bOpaquePredicted && GCadenceResimCoalescingInterpolatedOpaque == 1;
+			if (bOpaquePredicted && GCadenceResimCoalescingInterpolatedOpaque == 2 && !bReproducedForward[Index] && Reg->Source.IsValid())
+			{
+				/** The step did not run on the forward pass's own states: the capture keeps its opaque state only if that is already the step's start or end state while the step changed it. */
+				const bool bHoldsAnEnd = Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Start.Opaque) || Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, EndOpaques[Index]);
+				bTakeStartOpaque = bOpaqueUnchanged[Index] || !bHoldsAnEnd;
+			}
+			if (bSummaryPredicted && bTakeStartOpaque)
+			{
+				WriteSlotAtOrdinal(Reg->Ring, Ordinal, Frame, InterpolateBodyState(Start.Summary, Ends[Index], Alpha), Start.Opaque);
+			}
+			else if (bSummaryPredicted)
+			{
+				/** The summary alone: the opaque state beside it stays, the forward pass's or the server's. */
+				WriteSlotSummaryOnlyAtOrdinal(Reg->Ring, Ordinal, Frame, InterpolateBodyState(Start.Summary, Ends[Index], Alpha), ECadenceProvenance::Predicted);
+			}
+			else if (bTakeStartOpaque)
+			{
+				/** The opaque state alone, beside a summary the server landed. */
+				Slot->State.Opaque = Start.Opaque;
+			}
+			Counters.NumSlotsInterpolated += bSummaryPredicted ? 1 : 0;
+		}
+		for (int32 Index = 0; bEverySlotSettled && Index < Unsettled.Num(); ++Index)
+		{
+			FRegisteredSource* Reg = Sources.Find(Unsettled[Index]);
+			const FStateFrameEntry* Slot = (Reg != nullptr && Reg->bTracked) ? SlotAtOrdinal(Reg->Ring, Ordinal, Frame) : nullptr;
+			bEverySlotSettled = Slot == nullptr || (Slot->SummaryProvenance != ECadenceProvenance::Predicted && Slot->OpaqueProvenance != ECadenceProvenance::Predicted);
+		}
+		/** A capture that was stale before the step stays so while a tracked source the step left out has a slot in it: nothing recomputed that one, as RecaptureFrame judges. */
+		if (bEverySlotSettled && FoldedStaleBefore.Contains(Ordinal))
+		{
+			for (const int32 SourceId : LeftOut)
+			{
+				FRegisteredSource* Reg = Sources.Find(SourceId);
+				if (Reg != nullptr && Reg->bTracked && SlotAtOrdinal(Reg->Ring, Ordinal, Frame) != nullptr)
+				{
+					bEverySlotSettled = false;
+					break;
+				}
+			}
+		}
+		/** Usable again only when every slot the step answers for was rewritten or stands as the server's: one that could not be read leaves the capture stale. */
+		if (bEverySlotSettled)
+		{
+			CapturePoints.MarkStaleAt(Ordinal, false);
+			++Counters.NumCapturesInterpolated;
+		}
+	}
+	FoldedStarts.Reset();
+	FoldedPlayedBack.Reset();
+	FoldedUnread.Reset();
+	FoldedStaleBefore.Reset();
+}
+
+void UCadenceStateCacheSubsystem::BeginCoalescedResim(TConstArrayView<FCadenceGTResimTarget> Targets, uint64 RewindFrame, uint64 HeadFrame, TArray<uint64, TInlineAllocator<8>>& OutNewestLandedFrames)
+{
+	check(IsInGameThread());
+	OutNewestLandedFrames.Reset();
+	/** The objects the resim corrects enter it off the forward pass's states: no folded capture keeps their forward opaque state on the strength of where a step ended alone. */
+	SourcesOffForwardPass.Reset();
+	for (const FCadenceGTResimTarget& Target : Targets)
+	{
+		if (const int32 SourceId = FindSourceIdForObject(Target.Object.Get()); SourceId != INDEX_NONE)
+		{
+			SourcesOffForwardPass.Add(SourceId);
+		}
+	}
+	/** The captures past the rewind slot that anything landed in, newest first: a target's newest state can be in no other. */
+	TArray<int64, TInlineAllocator<16>> LandedOrdinals;
+	for (int64 Ordinal = CapturePoints.FindOrdinalAtOrBefore(HeadFrame); Ordinal != INDEX_NONE && Ordinal >= CapturePoints.Oldest(); --Ordinal)
+	{
+		const UE::Cadence::FCadenceCaptureRing::FPoint* Point = CapturePoints.PointAt(Ordinal);
+		if (Point == nullptr || Point->Frame <= RewindFrame)
+		{
+			break;
+		}
+		if (Point->bResimBoundary)
+		{
+			LandedOrdinals.Add(Ordinal);
+		}
+	}
+	for (const FCadenceGTResimTarget& Target : Targets)
+	{
+		/** Every landed capture is a cut already: no further target can add one. */
+		if (OutNewestLandedFrames.Num() == LandedOrdinals.Num())
+		{
+			break;
+		}
+		/** A target queued for a corrected input is left out, though it may stand for landed states of its object too: ending a group before a re-fired object's newest state measured a deeper pull-back for a remote pawn at its release and no gain anywhere, so its states reach it at the rewind slot and at its next landing. */
+		FRegisteredSource* Reg = Target.bReplaysInput ? nullptr : FindSource(Target.Object.Get());
+		if (Reg == nullptr)
+		{
+			continue;
+		}
+		bool bSummaryFound = false;
+		bool bOpaqueFound = false;
+		for (const int64 Ordinal : LandedOrdinals)
+		{
+			const uint64 Frame = CapturePoints.PointAt(Ordinal)->Frame;
+			const FStateFrameEntry* Slot = SlotAtOrdinal(Reg->Ring, Ordinal, Frame);
+			if (Slot == nullptr)
+			{
+				continue;
+			}
+			const bool bSummary = Slot->SummaryProvenance != ECadenceProvenance::Predicted;
+			const bool bOpaque = Slot->OpaqueProvenance != ECadenceProvenance::Predicted;
+			if ((bSummary && !bSummaryFound) || (bOpaque && !bOpaqueFound))
+			{
+				OutNewestLandedFrames.AddUnique(Frame);
+			}
+			bSummaryFound |= bSummary;
+			bOpaqueFound |= bOpaque;
+			if (bSummaryFound && bOpaqueFound)
+			{
+				break;
+			}
+		}
+	}
+	OutNewestLandedFrames.Sort();
 }
 
 int32 UCadenceStateCacheSubsystem::FindSourceIdForObject(const UObject* Object) const

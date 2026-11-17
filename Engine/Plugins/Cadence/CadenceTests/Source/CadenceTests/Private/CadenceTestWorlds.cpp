@@ -364,7 +364,9 @@ bool FFixture::SetUp(FAutomationTestBase& InTest, const FFixtureOptions& Options
 	Test = &InTest;
 	ClientId = 0;
 	ApplyCadenceCVars(CVars, Options.CadenceMode);
-	if (Options.bSwapPlayerInput)
+	/** CADENCE_VERSE_INPUT_RING=1 in the environment leaves the default player input class in place, so a local player's Verse input is recorded and re-fired by the scene graph's own ring, as in a game that does not use UCadencePlayerInput. */
+	static const bool bKeepPlayerInputClass = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_VERSE_INPUT_RING"))) != 0;
+	if (Options.bSwapPlayerInput && !bKeepPlayerInputClass)
 	{
 		SavedPlayerInputClass = SwapInCadencePlayerInput();
 		if (!SavedPlayerInputClass.IsSet())

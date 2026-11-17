@@ -435,10 +435,19 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 		return;
 	}
 
+	/** The phase of a coalesced step's re-fire: with the local edges folded, a release the span ends on is raised after the step. */
+	const UCadenceSubsystem* PhaseCadence = UCadenceSubsystem::GetActiveFor(GetWorld());
+	const ECadenceSpanInputPhase Phase = (PhaseCadence != nullptr) ? PhaseCadence->GetResimInputPhase() : ECadenceSpanInputPhase::All;
+
 	/** Copied: a signalled handler runs Verse that can touch the records. One frame re-raises what it executed, in order. */
 	TArray<FRecordedVerseInput, TInlineAllocator<8>> Inputs;
 	if (LastFrame <= FirstFrame)
 	{
+		/** One frame has no span to end on: everything is raised before the step. */
+		if (Phase == ECadenceSpanInputPhase::AfterStep)
+		{
+			return;
+		}
 		const FRecordedVerseInputFrame& Slot = (*Ring)[FirstFrame % Ring->Num()];
 		if (Slot.Frame != FirstFrame)
 		{
@@ -448,30 +457,21 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 	}
 	else
 	{
-		/** A coalesced step: each action once over the folded frames, as the server resolves a frame over its span: every edge the frames hold with its recorded value, a level as the frames' dt-weighted mean (an edge starts a group, so a press is the first frame's), an amount summed, a button held whole; in EI's firing order per action, the actions in the order they were first recorded. */
+		/** A coalesced step: each action once over the folded frames, as the server resolves a frame over its span: every edge the frames hold with its recorded value, a level as the frames' dt-weighted mean (an edge starts a group, so a press is the first frame's), an amount summed, a button held whole; an action's events in the order they last occurred, the actions in the order they were first recorded. */
 		struct FMergedAction
 		{
 			TWeakObjectPtr<const UInputAction> Action;
 			FVector Weighted = FVector::ZeroVector;
 			FVector Sum = FVector::ZeroVector;
 			FVector LastLevel = FVector::ZeroVector;
-			FVector EdgeValue[5] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
-			ETriggerEvent Events = ETriggerEvent::None;
-			float ElapsedTime[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+			FVector EdgeValue[FCadenceSpanEventTimes::NumEvents] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+			float ElapsedTime[FCadenceSpanEventTimes::NumEvents] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 			uint64 LastLevelFrame = TNumericLimits<uint64>::Max();
 			FVector LastLevelContribution = FVector::ZeroVector;
-		};
-		static const ETriggerEvent FiringOrder[5] = { ETriggerEvent::Started, ETriggerEvent::Ongoing, ETriggerEvent::Triggered, ETriggerEvent::Canceled, ETriggerEvent::Completed };
-		auto OrderIndex = [](ETriggerEvent Event) -> int32
-		{
-			for (int32 Index = 0; Index < 5; ++Index)
-			{
-				if (FiringOrder[Index] == Event)
-				{
-					return Index;
-				}
-			}
-			return INDEX_NONE;
+			/** The time of the span's frames without a record that follow a level of the action: time it no longer held, which its mean counts as zero level. */
+			double IdleWeightAfterLevel = 0.0;
+			/** Where each of the action's trigger events last occurred in the span: the order they are raised in, and the release raised after the step. */
+			FCadenceSpanEventTimes Times;
 		};
 		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
 		/** A frame without a recorded clock weighs as the driver's own fallback does: the last forward frame's dt, else one physics step. */
@@ -479,21 +479,31 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 		const double FallbackWeight = (Cadence != nullptr) ? FMath::Max(Cadence->GetLastVariableFrameDt(), UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld())) : 0.0;
 		TArray<FMergedAction, TInlineAllocator<8>> Merged;
 		double TotalWeight = 0.0;
+		/** The span's whole time, frames without a record included: where a release falls in the span is judged on it. */
+		double SpanWeight = 0.0;
+		/** The records' own order over the span, the order they were raised in: finer than the frame. */
+		uint64 NextRecordOrder = 0;
 		for (uint64 Frame = FirstFrame; Frame <= LastFrame; ++Frame)
 		{
 			const FCadenceFrameMeta* Meta = StateCache != nullptr ? StateCache->FindFrameMeta(Frame) : nullptr;
 			/** A recorded frame weighs its own dt, zero when a dispatch cap left it none; only a frame without a recorded clock takes the fallback. */
 			const double Weight = (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? FMath::Max(Meta->FrameDt, 0.0) : ((FallbackWeight > 0.0) ? FallbackWeight : 1.0);
+			const double SpanWeightBeforeFrame = SpanWeight;
+			SpanWeight += Weight;
 			const FRecordedVerseInputFrame& Slot = (*Ring)[Frame % Ring->Num()];
-			/** A frame without a record is left out of the mean: its level held on unseen. */
+			/** A frame is recorded here only when an input was raised in it. One without a record after a level of an action is time the action no longer held and weighs as zero level in its mean; one before any level of the action is left out of the mean, so a fresh press counts whole, as the server counts it. */
 			if (Slot.Frame != Frame)
 			{
+				for (FMergedAction& Entry : Merged)
+				{
+					Entry.IdleWeightAfterLevel += (Entry.LastLevelFrame != TNumericLimits<uint64>::Max()) ? Weight : 0.0;
+				}
 				continue;
 			}
 			TotalWeight += Weight;
 			for (const FRecordedVerseInput& Input : Slot.Inputs)
 			{
-				const int32 Order = OrderIndex(Input.TriggerEvent);
+				const int32 Order = FCadenceSpanEventTimes::IndexOf(Input.TriggerEvent);
 				if (Order == INDEX_NONE)
 				{
 					continue;
@@ -504,7 +514,7 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 					Entry = &Merged.AddDefaulted_GetRef();
 					Entry->Action = Input.Action;
 				}
-				Entry->Events |= Input.TriggerEvent;
+				Entry->Times.Note(Input.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame);
 				Entry->EdgeValue[Order] = Input.Value;
 				Entry->ElapsedTime[Order] = Input.ElapsedTime;
 				if (Input.TriggerEvent == ETriggerEvent::Triggered || Input.TriggerEvent == ETriggerEvent::Ongoing)
@@ -534,16 +544,21 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 			}
 			else if (Action->ValueType != EInputActionValueType::Boolean)
 			{
-				Level = (TotalWeight > 0.0) ? Entry.Weighted / TotalWeight : Entry.LastLevel;
+				const double LevelWeight = TotalWeight + Entry.IdleWeightAfterLevel;
+				Level = (LevelWeight > 0.0) ? Entry.Weighted / LevelWeight : Entry.LastLevel;
 			}
-			for (int32 Order = 0; Order < 5; ++Order)
+			/** Each event once, in the order of its last record: a release before the press that followed it, and the release the span ends on after the step. */
+			/** An axis' mean and a summed amount carry in their value how long the action was held; a button's level does not, so its release is placed by the span's time. */
+			const bool bLevelCarriesTiming = Action->ValueType != EInputActionValueType::Boolean || UCadenceInputSubsystem::IsCumulativeInputAction(Action);
+			const FCadenceSpanEventPlan Plan = CadencePlanSpanEvents(Entry.Times, SpanWeight, bLevelCarriesTiming);
+			for (const int32 Order : Plan.Order)
 			{
-				const ETriggerEvent Event = FiringOrder[Order];
-				if (!EnumHasAnyFlags(Entry.Events, Event))
+				const ETriggerEvent Event = FCadenceSpanEventTimes::EventAt(Order);
+				const bool bLevel = Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing;
+				if (Phase != ECadenceSpanInputPhase::All && Plan.bAfterStep[Order] != (Phase == ECadenceSpanInputPhase::AfterStep))
 				{
 					continue;
 				}
-				const bool bLevel = Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing;
 				Inputs.Add(FRecordedVerseInput{ Entry.Action, bLevel ? Level : Entry.EdgeValue[Order], Event, Entry.ElapsedTime[Order] });
 			}
 		}

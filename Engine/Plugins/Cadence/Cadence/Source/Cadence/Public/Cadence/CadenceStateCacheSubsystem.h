@@ -502,6 +502,9 @@ struct FCadenceStateCacheCounters
 	uint64 NumBoundaryCapturesMarkedStale = 0;
 	/** Rewinds not queued because every capture at or before the target's frame was one a coalesced resim stepped over, or the source has no slot at the one that was not: the landed state waits in its slot for the next. */
 	uint64 NumRewindsSkippedStaleHistory = 0;
+	/** Captures a coalesced step passed over that were given interpolated predictions and so stayed usable, and the source slots written for them (cadence.Resim.Coalescing.InterpolateFoldedCaptures). */
+	uint64 NumCapturesInterpolated = 0;
+	uint64 NumSlotsInterpolated = 0;
 	/** Input edges noted per player per forward frame under the variable frame (MarkInputEdgeFrame), so a coalesced resim that re-fires the player starts a step there. */
 	uint64 NumInputEdgeBoundaries = 0;
 };
@@ -582,6 +585,20 @@ public:
 	CADENCE_API bool IsCaptureStale(uint64 Frame) const;
 	/** The newest capture at or before Frame that no coalesced resim stepped over, or MAX_uint64 when none is held. GT. */
 	CADENCE_API uint64 FreshFrameAtOrBefore(uint64 Frame) const;
+
+	/** cadence.Resim.Coalescing.InterpolateFoldedCaptures: a coalesced step writes interpolated predictions into the captures it passes over instead of leaving them stale. */
+	CADENCE_API static bool InterpolatesFoldedCaptures();
+
+	/** A summary between Start and End at Alpha in 0..1: position, scale and velocities linear, rotation along the short arc, the sleeping flag Start's. */
+	CADENCE_API static FCadenceBodyState InterpolateBodyState(const FCadenceBodyState& Start, const FCadenceBodyState& End, double Alpha);
+
+	/** Before a coalesced step over FirstFrame up to the frame before EndCaptureFrame: remembers each recomputed object's state, the start the captures the step passes over are interpolated from, what the capture at EndCaptureFrame holds of its opaque state before the recapture, the objects the resim plays back, and the captures of the span that are stale already. */
+	CADENCE_API void BeginFoldedGroup(const TArray<UObject*>& Objects, uint64 FirstFrame, uint64 EndCaptureFrame);
+
+	/** After that step and before the recapture at its end: every capture in (FirstFrame, LastFrame] gets, for each remembered object, the summary interpolated by recorded time (FrameDtOf per frame) between the start and the object's state now where its slot's summary is a prediction, and its opaque state kept or taken from the start (cadence.Resim.Coalescing.InterpolatedOpaque) where that is a prediction; a channel that holds a landed state keeps it, and a played-back object's ring is left as it is. A capture so written is no longer stale, unless it holds a predicted slot of an object that could not be read at the step's start or that was played back then and has taken a predicted write since, or was stale before the step and holds a slot of a tracked source the step left out. */
+	CADENCE_API void InterpolateFoldedCaptures(uint64 FirstFrame, uint64 LastFrame, TFunctionRef<double(uint64)> FrameDtOf);
+	/** At the start of a resim that may coalesce: remembers the objects it corrects (Targets), whose forward-pass opaque state no folded capture keeps unverified, and returns the frames in (RewindFrame, HeadFrame] whose capture holds the newest landed summary or opaque state of one whose target was queued for a server state, not for a corrected input, ascending: a coalesced group ends before each so the recapture there restores it. GT. */
+	CADENCE_API void BeginCoalescedResim(TConstArrayView<FCadenceGTResimTarget> Targets, uint64 RewindFrame, uint64 HeadFrame, TArray<uint64, TInlineAllocator<8>>& OutNewestLandedFrames);
 	/** The largest lag behind the newest capture, in frames, of any server state that landed in the last 64 to 128 frames: a coalesced group inside that span stays small (cadence.Resim.Coalescing.LandingWindowGroupFrames), so a landing on a stale capture rewinds only a little. GT. */
 	uint64 RecentLandingLagFrames() const { return FMath::Max(LandingLagMaxCurrent, LandingLagMaxPrevious); }
 
@@ -957,6 +974,24 @@ private:
 	void QueueGTResim(const FCadenceGTResimTarget& Target);
 	/** The newest capture at or before Ordinal that a coalesced resim did not step over, INDEX_NONE when none is held. */
 	int64 FreshOrdinalAtOrBefore(int64 Ordinal) const;
+
+	/** What BeginFoldedGroup remembered of each object for InterpolateFoldedCaptures. */
+	struct FFoldedStart
+	{
+		int32 SourceId = INDEX_NONE;
+		FCadenceBodyState Summary;
+		TArray<uint8> Opaque;
+		/** The predicted opaque state the capture the step ends in held before the step; unset without such a capture. */
+		TOptional<TArray<uint8>> ForwardEndOpaque;
+	};
+	TArray<FFoldedStart> FoldedStarts;
+	/** The objects of the step the resim plays back, those it recomputes whose state could not be read at the step's start, and the capture ordinals of its span that were stale before it (BeginFoldedGroup). */
+	TArray<int32, TInlineAllocator<8>> FoldedPlayedBack;
+	TArray<int32, TInlineAllocator<8>> FoldedUnread;
+	TArray<int64, TInlineAllocator<8>> FoldedStaleBefore;
+	/** Sources whose state in the running resim is not known to be the forward pass's own at the resim's position: the objects it corrects, and those a coalesced step left on another opaque state than the forward pass held there. */
+	TSet<int32> SourcesOffForwardPass;
+
 	/** PendingGTResimIndex from PendingGTResims, after entries were removed. */
 	void RebuildPendingGTResimIndex();
 	/** The oldest frame a resim could restore from, for the sources played back rather than recomputed (IsPlayedBack). */

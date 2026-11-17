@@ -140,6 +140,69 @@ void UCadencePlayerInput::BeginResimulation()
 	bIsResimulating = true;
 }
 
+namespace UE::Cadence::Input::Private
+{
+	/** Enhanced Input's firing order within a frame. */
+	static const ETriggerEvent SpanEventFiringOrder[FCadenceSpanEventTimes::NumEvents] = { ETriggerEvent::Started, ETriggerEvent::Ongoing, ETriggerEvent::Triggered, ETriggerEvent::Canceled, ETriggerEvent::Completed };
+}
+
+int32 FCadenceSpanEventTimes::IndexOf(ETriggerEvent Event)
+{
+	for (int32 Index = 0; Index < NumEvents; ++Index)
+	{
+		if (UE::Cadence::Input::Private::SpanEventFiringOrder[Index] == Event)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+ETriggerEvent FCadenceSpanEventTimes::EventAt(int32 Index)
+{
+	return (Index >= 0 && Index < NumEvents) ? UE::Cadence::Input::Private::SpanEventFiringOrder[Index] : ETriggerEvent::None;
+}
+
+FCadenceSpanEventPlan CadencePlanSpanEvents(const FCadenceSpanEventTimes& Times, double SpanWeight, bool bLevelCarriesTiming)
+{
+	constexpr uint64 NoFrame = TNumericLimits<uint64>::Max();
+	FCadenceSpanEventPlan Plan;
+	for (int32 Index = 0; Index < FCadenceSpanEventTimes::NumEvents; ++Index)
+	{
+		if (Times.LastAt[Index] != NoFrame)
+		{
+			Plan.Order.Add(Index);
+		}
+	}
+	/** Stable: events whose last records share a place keep the firing order. */
+	Plan.Order.StableSort([&Times](int32 A, int32 B) { return Times.LastAt[A] < Times.LastAt[B]; });
+
+	/** Where the action's last press or level lies in the span. */
+	bool bAnyLevel = false;
+	uint64 LastLevelAt = 0;
+	for (int32 Index = 0; Index < FCadenceSpanEventTimes::NumLevelEvents; ++Index)
+	{
+		if (Times.LastAt[Index] != NoFrame)
+		{
+			LastLevelAt = bAnyLevel ? FMath::Max(LastLevelAt, Times.LastAt[Index]) : Times.LastAt[Index];
+			bAnyLevel = true;
+		}
+	}
+	for (int32 Index = FCadenceSpanEventTimes::NumLevelEvents; Index < FCadenceSpanEventTimes::NumEvents; ++Index)
+	{
+		if (Times.LastAt[Index] == NoFrame)
+		{
+			continue;
+		}
+		/** A press or level at the release's own place came before it, by the firing order. */
+		const bool bLevelAfter = bAnyLevel && LastLevelAt > Times.LastAt[Index];
+		/** A level that carries the release's timing in its value makes any release after it the span's end; a button's release, and one of an action held on entry with no record before it, ends the span when most of the span came before it. */
+		const bool bEndsSpan = (bAnyLevel && bLevelCarriesTiming) || (SpanWeight > 0.0 && Times.WeightBefore[Index] >= 0.5 * SpanWeight);
+		Plan.bAfterStep[Index] = !bLevelAfter && bEndsSpan;
+	}
+	return Plan;
+}
+
 bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame)
 {
 	return ResimulateFrame(CadenceFrame, [](const FCadenceInputEventRecord&) { return true; });
@@ -160,11 +223,12 @@ bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame, TFunctionRef<bool
 	return true;
 }
 
-bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative)
+bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative, ECadenceSpanInputPhase Phase)
 {
 	if (LastFrame <= FirstFrame)
 	{
-		return ResimulateFrame(FirstFrame, Filter);
+		/** One frame has no span to end on: everything is raised before the step. */
+		return Phase != ECadenceSpanInputPhase::AfterStep && ResimulateFrame(FirstFrame, Filter);
 	}
 
 	/** One entry per recorded binding, in the order the bindings were first recorded; a binding has one trigger event. */
@@ -179,9 +243,24 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 		uint64 LastValueFrame = TNumericLimits<uint64>::Max();
 		FVector LastContribution = FVector::ZeroVector;
 		bool bAny = false;
+		/** The binding's action, as its place among the span's actions. */
+		int32 ActionIndex = INDEX_NONE;
 	};
 	TArray<FMergedBinding, TInlineAllocator<16>> Bindings;
+	/** Per action, in the order the actions were first recorded: where each of its trigger events last occurred in the span. */
+	struct FSpanAction
+	{
+		const UInputAction* Action = nullptr;
+		FCadenceSpanEventTimes Times;
+		/** An axis' mean and a summed amount carry in their value how long the action was held; a button's level does not. */
+		bool bLevelCarriesTiming = true;
+	};
+	TArray<FSpanAction, TInlineAllocator<8>> Actions;
+	/** The records' own order over the span: the delegates' real execution order, finer than the frame. */
+	uint64 NextRecordOrder = 0;
 	double TotalWeight = 0.0;
+	/** The span's whole time, frames without a record included: a release is placed in the span on it, the action having stayed as it was through those frames. */
+	double SpanWeight = 0.0;
 	bool bAnyFrame = false;
 
 	for (uint64 Frame = FirstFrame; Frame <= LastFrame; ++Frame)
@@ -189,6 +268,8 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 		const int32 Index = static_cast<int32>(Frame - FirstFrame);
 		/** The caller's weight stands, zero included (a frame a dispatch cap left without time); a frame outside the weights weighs one. */
 		const double Weight = FrameWeights.IsValidIndex(Index) ? FMath::Max(FrameWeights[Index], 0.0) : 1.0;
+		const double SpanWeightBeforeFrame = SpanWeight;
+		SpanWeight += Weight;
 		const FCadenceInputFrameRecord* FrameRecord = FindFrameRecord(Frame);
 		/** A frame without a record (no input tick ran, or it was trimmed) is left out of the mean: its level held on unseen. */
 		if (FrameRecord == nullptr)
@@ -215,6 +296,15 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 			}
 			Merged->Template = EventRecord;
 			Merged->bAny = true;
+			int32 ActionIndex = Actions.IndexOfByPredicate([&EventRecord](const FSpanAction& Entry) { return Entry.Action == EventRecord.Action; });
+			if (ActionIndex == INDEX_NONE)
+			{
+				ActionIndex = Actions.AddDefaulted();
+				Actions[ActionIndex].Action = EventRecord.Action;
+				Actions[ActionIndex].bLevelCarriesTiming = EventRecord.Action == nullptr || EventRecord.Action->ValueType != EInputActionValueType::Boolean || IsCumulative(EventRecord.Action);
+			}
+			Merged->ActionIndex = ActionIndex;
+			Actions[ActionIndex].Times.Note(EventRecord.TriggerEvent, NextRecordOrder++, SpanWeightBeforeFrame);
 			if (EventRecord.TriggerEvent == ETriggerEvent::Triggered || EventRecord.TriggerEvent == ETriggerEvent::Ongoing)
 			{
 				/** The Axis3D getter is the raw storage whatever the action's type, and the typed constructor at dispatch clears the components past the type, so a Boolean reads and rebuilds as X alone. */
@@ -237,15 +327,57 @@ bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, 
 		return false;
 	}
 
+	/** Each action's events are raised in the order its plan gives: a release before the press that followed it, and the release the span ends on after the step. */
+	TArray<FCadenceSpanEventPlan, TInlineAllocator<8>> Plans;
+	for (const FSpanAction& Action : Actions)
+	{
+		Plans.Add(CadencePlanSpanEvents(Action.Times, SpanWeight, Action.bLevelCarriesTiming));
+	}
+	auto RankOf = [&Bindings, &Plans](int32 BindingIndex)
+	{
+		const FMergedBinding& Binding = Bindings[BindingIndex];
+		return Plans[Binding.ActionIndex].Order.IndexOfByKey(FCadenceSpanEventTimes::IndexOf(Binding.Template.TriggerEvent));
+	};
+	/** An action's bindings keep the places they were first recorded in among the other actions' and take the plan's order among themselves. */
+	TArray<int32, TInlineAllocator<16>> DispatchOrder;
+	DispatchOrder.SetNumUninitialized(Bindings.Num());
+	for (int32 ActionIndex = 0; ActionIndex < Actions.Num(); ++ActionIndex)
+	{
+		TArray<int32, TInlineAllocator<8>> Places;
+		for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+		{
+			if (Bindings[BindingIndex].ActionIndex == ActionIndex)
+			{
+				Places.Add(BindingIndex);
+			}
+		}
+		TArray<int32, TInlineAllocator<8>> Ordered = Places;
+		Ordered.StableSort([&RankOf](int32 A, int32 B) { return RankOf(A) < RankOf(B); });
+		for (int32 Place = 0; Place < Places.Num(); ++Place)
+		{
+			DispatchOrder[Places[Place]] = Ordered[Place];
+		}
+	}
+
 	/** Dispatch from the merged copies: a resimulated delegate can run gameplay code that changes the record buffer. */
 	TGuardValue<bool> ResimGuard(bIsResimulating, true);
-	for (FMergedBinding& Merged : Bindings)
+	for (const int32 BindingIndex : DispatchOrder)
 	{
+		FMergedBinding& Merged = Bindings[BindingIndex];
 		if (!Merged.bAny || !Merged.Template.Binding.IsValid())
 		{
 			continue;
 		}
 		const ETriggerEvent Event = Merged.Template.TriggerEvent;
+		if (Phase != ECadenceSpanInputPhase::All)
+		{
+			const int32 EventIndex = FCadenceSpanEventTimes::IndexOf(Event);
+			const bool bAfterStep = EventIndex != INDEX_NONE && Plans[Merged.ActionIndex].bAfterStep[EventIndex];
+			if (bAfterStep != (Phase == ECadenceSpanInputPhase::AfterStep))
+			{
+				continue;
+			}
+		}
 		if (Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing)
 		{
 			const FInputActionValue& Recorded = Merged.Template.ActionInstance.GetRawValue();

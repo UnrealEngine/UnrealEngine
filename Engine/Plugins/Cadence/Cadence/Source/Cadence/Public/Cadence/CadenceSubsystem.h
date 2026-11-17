@@ -27,6 +27,7 @@
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadencePhysicsPacing.h"
 #include "CadencePerfCounters.h"
+#include "CadencePlayerInput.h"
 #include "Chaos/Declares.h"
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/ParticleHandleFwd.h"
@@ -302,6 +303,18 @@ public:
 		/** The last resim's largest group in recorded seconds, and the frames of each of its steps in order (a plain frame is 1; at most 64 kept). */
 		double LastCoalesceStepSeconds = 0.0;
 		TArray<int32, TInlineAllocator<16>> LastResimGroupFrames;
+		/** What ended each of those steps, one letter per step: H the head or a plain frame, F the forced size, B the budget, W the landing window, T the time cap, L a landed state, O a timeout correction, E an input edge. */
+		TArray<TCHAR, TInlineAllocator<16>> LastResimGroupCuts;
+		/** Steps a force mode sized (cadence.Resim.Coalescing.ForceGroupFrames or ForceGroupMs), groups the time cap cut short, and local input edges a group folded over and fired with its step (stage 2). */
+		uint64 TotalGroupsForced = 0;
+		uint64 TotalGroupsCutAtTimeCap = 0;
+		uint64 TotalLocalEdgesFoldedOver = 0;
+		/** Resims whose groups folded over the local player's edges (stage 2); the last resim's stage (cadence.Resim.Coalescing.Stage), and why: 0 nothing asked for more than stage 1, 1 the setting, 2 the breaker's bucket, 3 the previous resim overran its budget, 4 the steps the edges ask for do not fit the allowance. */
+		uint64 TotalResimsFoldingEdges = 0;
+		/** Captures a coalesced step passed over that were given interpolated predictions (cadence.Resim.Coalescing.InterpolateFoldedCaptures), as the state cache counted them at the last such step. */
+		uint64 TotalCapturesInterpolated = 0;
+		int32 LastResimStage = 1;
+		int32 LastStageReason = 0;
 		/** The frame budget (cadence.Perf.FrameBudget*) and what the last resim was given of it; 0 without one. */
 		double FrameBudgetSeconds = 0.0;
 		double LastResimBudgetSeconds = 0.0;
@@ -732,6 +745,7 @@ private:
 		uint64 CutBoundary = 0;
 		uint64 CutEdge = 0;
 		uint64 CutWindow = 0;
+		uint64 Interpolated = 0;
 		uint64 DeferredForBudget = 0;
 		uint64 DeferredForPredicts = 0;
 		uint64 Stopped = 0;
@@ -782,6 +796,11 @@ public:
 	{
 		return LastVariableFrameDt;
 	}
+	/** The phase of the local input re-fire under way (All outside a coalesced step that folds edges), for a recorder outside Cadence that re-fires through OnReplayLocalInput. */
+	ECadenceSpanInputPhase GetResimInputPhase() const
+	{
+		return ResimInputPhase;
+	}
 
 	uint64 GetNewestServerFrameHeard() const
 	{
@@ -824,6 +843,8 @@ private:
 		int32 NumCorrections = 0;
 		/** Tracked objects the rewind could not restore. */
 		int32 NumSkipped = 0;
+		/** Frames past the rewind slot that hold the newest landed state of an object this resim corrects, ascending: a coalesced group ends before each, so the recapture there restores it. */
+		TArray<uint64, TInlineAllocator<8>> NewestLandedFrames;
 		/** This world's input buffer, resolved once per resim. Null when there is none (cadence.Input never engaged). */
 		UCadenceInputSubsystem* InputBuffer = nullptr;
 		double FixedDeltaTime = 0.0;
@@ -883,7 +904,16 @@ private:
 		/** The last recorded frame this step stands for; ReplayFrame itself unless the resim coalesced frames. */
 		uint64 LastResimFrame = 0;
 		TConstArrayView<FCadenceReplayPlayer> ReplayPlayers;
+		/** The step folds over the local player's edges: a release its span ends on is raised after the step instead of before it. */
+		bool bEndEventsAfterStep = false;
 	};
+
+	/** The phase of the local input re-fire under way; see GetResimInputPhase. */
+	mutable ECadenceSpanInputPhase ResimInputPhase = ECadenceSpanInputPhase::All;
+	/** Set by a resim for its steps: the groups fold over the local player's edges (cadence.Resim.Coalescing.Stage 2). */
+	bool bResimFoldsLocalEdges = false;
+	/** The last resim's wall time over its budget, what the next resim's edge escalation reads; 0 before any. */
+	double LastResimOverBudgetRatio = 0.0;
 
 	/** Replayed frame: re-fire the frame's input at the head of its PrePhysics slice, where the forward frame had it. */
 	void RefireReplayInput(const FCadenceActiveReplay& Replay);

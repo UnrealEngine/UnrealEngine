@@ -20,6 +20,29 @@
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
 
+namespace UE::Cadence::Tests::Private::CoalescedInputSpec
+{
+	/** How far past the frame-by-frame resim a stage may correct, in cm: the largest correction, the mean in groups of up to three, the mean in groups of six. */
+	struct FTolerance
+	{
+		double LargestCm = 0.0;
+		double MeanCm = 0.0;
+		double MeanSixCm = 0.0;
+	};
+
+	/** A slow client's group stands for 150 to 600 ms of its own frames, so its ceilings are its measured ones with room (largest 37 cm over, means 4.1 and 4.7 cm over with the captures stale), not the faster modes'. Its stick lets go for a frame between held ones, and a step that holds such a frame runs on the level the frames around it held. */
+	/** The ceilings with interpolated captures: the faster modes' own in every mode, the slow client included, since a landing is judged at its own capture and resims from there. */
+	static FTolerance InterpolatedTolerance(FFrameTimes::EMode Mode)
+	{
+		return FTolerance{ 2.0, 0.75, 0.75 };
+	}
+
+	static FTolerance Tolerance(FFrameTimes::EMode Mode)
+	{
+		return (Mode == FFrameTimes::EMode::VariableSlow) ? FTolerance{ 45.0, 5.0, 6.0 } : FTolerance{ 2.0, 0.75, 0.75 };
+	}
+}
+
 /** The owner drives a stick through ramps, holds and releases while every resim folds two or three recorded frames per step; the corrections it takes and where it ends are judged against the frame-by-frame resim and the server. */
 BEGIN_DEFINE_SPEC(FCadenceCoalescedInputSpec, "Cadence.Tests.Coalescing.Input", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	UE::Cadence::Tests::FFixture Fixture;
@@ -33,6 +56,21 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescedInputSpec, "Cadence.Tests.Coalescing.Input", 
 	TWeakObjectPtr<ACadenceTestPawn> ProxyPawn;
 	UEnhancedInputLocalPlayerSubsystem* ObserverInput = nullptr;
 	FVector2D ObserverStick = FVector2D::ZeroVector;
+	/** cadence.Resim.Coalescing.Stage for the next run (0 picks per resim); Finish puts stage 1 back, where the edges cut. */
+	int32 Stage = 1;
+	/** cadence.Resim.Coalescing.InterpolateFoldedCaptures for the next run; Finish turns it off again. */
+	bool bInterpolate = false;
+	/** The stick's drive for the next run, in place of the ramps, holds and releases; Finish clears it. */
+	TFunction<void()> DrivePattern;
+	/** Resimulated steps of the owner's pawn over a folded span that ran right after its stop handler though its move handler had been raised before that in the same re-fire: a release raised after the level that followed it. */
+	int32 NumStepsStoppedAfterMove = 0;
+	bool bMoveRaisedSinceStep = false;
+	bool bStopRaisedAfterMove = false;
+
+	/** Counts NumStepsStoppedAfterMove on the owner's pawn from here on. */
+	void WatchHandlerOrder();
+	/** The next run watches the handler order from its start; Finish clears it. */
+	bool bWatchHandlerOrder = false;
 
 	struct FRunResult
 	{
@@ -73,6 +111,8 @@ bool FCadenceCoalescedInputSpec::SetUpWorlds(UE::Cadence::Tests::FFrameTimes::EM
 	Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), ForceGroupFrames);
 	/** Groups end at a landed state here: the rows judge the input-edge cuts against groups shaped by the landings (the default folds over them). */
 	Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.FoldOverLandedStates"), 0);
+	Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Stage"), Stage);
+	Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), bInterpolate ? 1 : 0);
 	if (!Fixture.TickUntilEngaged(300))
 	{
 		AddError(TEXT("Cadence did not engage on the server and the owner within 300 ticks"));
@@ -130,11 +170,53 @@ void FCadenceCoalescedInputSpec::Run(int32 NumFrames)
 	}
 }
 
+void FCadenceCoalescedInputSpec::WatchHandlerOrder()
+{
+	NumStepsStoppedAfterMove = 0;
+	bMoveRaisedSinceStep = false;
+	bStopRaisedAfterMove = false;
+	ACadenceTestPawn* Pawn = OwnerPawn.Get();
+	if (Pawn == nullptr)
+	{
+		return;
+	}
+	Pawn->Trace = [this](const ACadenceTestPawn& Traced, const TCHAR* What, float DeltaTime)
+	{
+		/** The forward frames raise one handler and step; only a resimulated span raises several. */
+		if (!UCadenceSubsystem::IsResimulatingFrame(Traced.GetWorld()))
+		{
+			bMoveRaisedSinceStep = false;
+			bStopRaisedAfterMove = false;
+		}
+		else if (FCString::Strcmp(What, TEXT("Move")) == 0)
+		{
+			bMoveRaisedSinceStep = true;
+			bStopRaisedAfterMove = false;
+		}
+		else if (FCString::Strcmp(What, TEXT("Stop")) == 0)
+		{
+			/** Only a folded span's re-fire before its step can put a release after the level that followed it: a single frame is raised as it was recorded, a level and its release in one frame included. */
+			const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(Traced.GetWorld());
+			bStopRaisedAfterMove = bMoveRaisedSinceStep && Cadence != nullptr && Cadence->GetResimInputPhase() == ECadenceSpanInputPhase::BeforeStep;
+		}
+		else if (FCString::Strcmp(What, TEXT("Tick")) == 0)
+		{
+			NumStepsStoppedAfterMove += bStopRaisedAfterMove ? 1 : 0;
+			bMoveRaisedSinceStep = false;
+			bStopRaisedAfterMove = false;
+		}
+	};
+}
+
 bool FCadenceCoalescedInputSpec::Drive(UE::Cadence::Tests::FFrameTimes::EMode Mode, int32 ForceGroupFrames, FRunResult& Out)
 {
 	if (!SetUpWorlds(Mode, ForceGroupFrames))
 	{
 		return false;
+	}
+	if (bWatchHandlerOrder)
+	{
+		WatchHandlerOrder();
 	}
 	const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 	if (ClientCadence == nullptr)
@@ -148,7 +230,7 @@ bool FCadenceCoalescedInputSpec::Drive(UE::Cadence::Tests::FFrameTimes::EMode Mo
 	const uint64 EdgesBefore = Cache != nullptr ? Cache->GetCounters().NumInputEdgeBoundaries : 0;
 
 	/** Three cycles of a ramp, a full hold, a half hold and a release, each phase a few frames long so edges and level changes fall inside the groups. */
-	for (int32 Cycle = 0; Cycle < 3; ++Cycle)
+	for (int32 Cycle = 0; Cycle < (DrivePattern ? 0 : 3); ++Cycle)
 	{
 		OwnerStick = FVector2D(0.3, 0.0);
 		Run(5);
@@ -160,6 +242,11 @@ bool FCadenceCoalescedInputSpec::Drive(UE::Cadence::Tests::FFrameTimes::EMode Mo
 		Run(3);
 		OwnerStick = FVector2D::ZeroVector;
 		Run(9);
+	}
+	if (DrivePattern)
+	{
+		DrivePattern();
+		OwnerStick = FVector2D::ZeroVector;
 	}
 	/** Both sides come to rest before the rest error is read. */
 	Run(40);
@@ -191,6 +278,11 @@ void FCadenceCoalescedInputSpec::Finish()
 	OwnerInput = nullptr;
 	ObserverInput = nullptr;
 	Fixture.TearDown();
+	Stage = 1;
+	bInterpolate = false;
+	DrivePattern = nullptr;
+	bWatchHandlerOrder = false;
+	UCadenceSubsystem::SetPredictsBudgetReaderForTests(nullptr);
 }
 
 void FCadenceCoalescedInputSpec::Define()
@@ -202,7 +294,7 @@ void FCadenceCoalescedInputSpec::Define()
 		Finish();
 	});
 
-	for (const FFrameTimes::EMode Mode : { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::VariableFast })
+	for (const FFrameTimes::EMode Mode : { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::VariableFast, FFrameTimes::EMode::VariableSlow })
 	{
 		const FString Suffix = FString::Printf(TEXT(" (%s)"), FFrameTimes::Name(Mode));
 		It(*(TEXT("a stick that ramps and releases inside coalesced groups corrects no worse than frame by frame and rests with the server") + Suffix), [this, Mode]()
@@ -230,19 +322,395 @@ void FCadenceCoalescedInputSpec::Define()
 			/** Every press and release of the drive became a resim boundary, so no group folded an edge with the frames before it. */
 			TestTrue(FString::Printf(TEXT("the presses and releases marked their frames as boundaries (%llu)"), static_cast<unsigned long long>(Pairs.EdgeBoundaries)), Pairs.EdgeBoundaries >= 6);
 			/** The level inside a group integrates as the server integrates its frame, so a group corrects within a frame's motion of the frame-by-frame resim: 2 cm at this pawn's speeds. */
-			TestTrue(FString::Printf(TEXT("pairs correct no worse than frame by frame (largest %.3f vs %.3f cm)"), Pairs.MaxCorrectionCm, Plain.MaxCorrectionCm), Pairs.MaxCorrectionCm <= Plain.MaxCorrectionCm + 2.0);
-			TestTrue(FString::Printf(TEXT("triples correct no worse than frame by frame (largest %.3f vs %.3f cm)"), Triples.MaxCorrectionCm, Plain.MaxCorrectionCm), Triples.MaxCorrectionCm <= Plain.MaxCorrectionCm + 2.0);
+			TestTrue(FString::Printf(TEXT("pairs correct no worse than frame by frame (largest %.3f vs %.3f cm)"), Pairs.MaxCorrectionCm, Plain.MaxCorrectionCm), Pairs.MaxCorrectionCm <= Plain.MaxCorrectionCm + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).LargestCm);
+			TestTrue(FString::Printf(TEXT("triples correct no worse than frame by frame (largest %.3f vs %.3f cm)"), Triples.MaxCorrectionCm, Plain.MaxCorrectionCm), Triples.MaxCorrectionCm <= Plain.MaxCorrectionCm + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).LargestCm);
 			/** The mean correction grows a little with the group (a level change integrates its fraction, the server's frames fall elsewhere): under a cm at this pawn's speeds. */
 			const double PlainMean = Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0;
 			const double PairsMean = Pairs.NumCorrections > 0 ? Pairs.SumCorrectionCm / Pairs.NumCorrections : 0.0;
 			const double TriplesMean = Triples.NumCorrections > 0 ? Triples.SumCorrectionCm / Triples.NumCorrections : 0.0;
-			TestTrue(FString::Printf(TEXT("pairs correct about as much on average (%.3f vs %.3f cm)"), PairsMean, PlainMean), PairsMean <= PlainMean + 0.75);
-			TestTrue(FString::Printf(TEXT("triples correct about as much on average (%.3f vs %.3f cm)"), TriplesMean, PlainMean), TriplesMean <= PlainMean + 0.75);
+			TestTrue(FString::Printf(TEXT("pairs correct about as much on average (%.3f vs %.3f cm)"), PairsMean, PlainMean), PairsMean <= PlainMean + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).MeanCm);
+			TestTrue(FString::Printf(TEXT("triples correct about as much on average (%.3f vs %.3f cm)"), TriplesMean, PlainMean), TriplesMean <= PlainMean + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).MeanCm);
 			TestTrue(FString::Printf(TEXT("the plain run rests with the server (%.3f cm)"), Plain.RestErrorCm), Plain.RestErrorCm < 1.0);
 			TestTrue(FString::Printf(TEXT("the paired run rests with the server (%.3f cm)"), Pairs.RestErrorCm), Pairs.RestErrorCm < 1.0);
 			TestTrue(FString::Printf(TEXT("the tripled run rests with the server (%.3f cm)"), Triples.RestErrorCm), Triples.RestErrorCm < 1.0);
 		});
 	}
+
+	for (const FFrameTimes::EMode Mode : { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::VariableFast, FFrameTimes::EMode::VariableSlow })
+	{
+		const FString Suffix = FString::Printf(TEXT(" (%s)"), FFrameTimes::Name(Mode));
+		It(*(TEXT("at stage 2 (cadence.Resim.Coalescing.Stage) the groups fold over the stick's presses and releases, fire them at the step's start, and the owner still rests with the server") + Suffix), [this, Mode]()
+		{
+			FRunResult Plain;
+			if (!Drive(Mode, 0, Plain))
+			{
+				return;
+			}
+			Finish();
+			FRunResult Cut;
+			if (!Drive(Mode, 3, Cut))
+			{
+				return;
+			}
+			Finish();
+			Stage = 2;
+			bWatchHandlerOrder = true;
+			FRunResult Folded;
+			if (!Drive(Mode, 3, Folded))
+			{
+				return;
+			}
+			const uint64 EdgesFoldedInThrees = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>()->GetDriverStats().TotalLocalEdgesFoldedOver;
+			/** A release between two held frames is raised before the level that follows it: a step never runs stopped on a span the stick held to its end. */
+			TestEqual(TEXT("no resimulated step ran stopped after the stick's level had been raised for it"), NumStepsStoppedAfterMove, 0);
+			Finish();
+			/** The next stage of the escalation: twice the group, edges folded. */
+			Stage = 2;
+			FRunResult FoldedSix;
+			if (!Drive(Mode, 6, FoldedSix))
+			{
+				return;
+			}
+			const double FoldedSixMean = FoldedSix.NumCorrections > 0 ? FoldedSix.SumCorrectionCm / FoldedSix.NumCorrections : 0.0;
+			AddInfo(FString::Printf(TEXT("COALESCEDESYNC|mode=%s|stage=folded6|coalesced=%llu|max=%.3f|mean=%.3f|rest=%.3f|edgesFoldedInThrees=%llu"), FFrameTimes::Name(Mode), static_cast<unsigned long long>(FoldedSix.CoalescedFrames), FoldedSix.MaxCorrectionCm, FoldedSixMean, FoldedSix.RestErrorCm, static_cast<unsigned long long>(EdgesFoldedInThrees)));
+			TestTrue(FString::Printf(TEXT("groups of six with the edges folded still rest with the server (%.3f cm)"), FoldedSix.RestErrorCm), FoldedSix.RestErrorCm < 1.0);
+			TestTrue(FString::Printf(TEXT("groups of six with the edges folded keep the largest correction within a frame of motion of frame by frame (%.3f vs %.3f cm)"), FoldedSix.MaxCorrectionCm, Plain.MaxCorrectionCm), FoldedSix.MaxCorrectionCm <= Plain.MaxCorrectionCm + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).LargestCm);
+			TestTrue(FString::Printf(TEXT("and the mean near it (%.3f vs %.3f cm)"), FoldedSixMean, Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0), FoldedSixMean <= (Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0) + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).MeanSixCm);
+			const uint64 EdgesFolded = EdgesFoldedInThrees;
+			const double PlainMean = Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0;
+			const double CutMean = Cut.NumCorrections > 0 ? Cut.SumCorrectionCm / Cut.NumCorrections : 0.0;
+			const double FoldedMean = Folded.NumCorrections > 0 ? Folded.SumCorrectionCm / Folded.NumCorrections : 0.0;
+			AddInfo(FString::Printf(TEXT("EDGEBURST|mode=%s|edgesFolded=%llu|coalescedCut=%llu|coalescedFolded=%llu|maxPlain=%.3f|maxCut=%.3f|maxFolded=%.3f|meanPlain=%.3f|meanCut=%.3f|meanFolded=%.3f|restFolded=%.3f"),
+				FFrameTimes::Name(Mode), static_cast<unsigned long long>(EdgesFolded), static_cast<unsigned long long>(Cut.CoalescedFrames), static_cast<unsigned long long>(Folded.CoalescedFrames),
+				Plain.MaxCorrectionCm, Cut.MaxCorrectionCm, Folded.MaxCorrectionCm, PlainMean, CutMean, FoldedMean, Folded.RestErrorCm));
+			TestTrue(FString::Printf(TEXT("groups folded over edges (%llu)"), static_cast<unsigned long long>(EdgesFolded)), EdgesFolded > 0);
+			TestTrue(FString::Printf(TEXT("more frames fold without the edge cut (%llu vs %llu)"), static_cast<unsigned long long>(Folded.CoalescedFrames), static_cast<unsigned long long>(Cut.CoalescedFrames)), Folded.CoalescedFrames > Cut.CoalescedFrames);
+			TestTrue(FString::Printf(TEXT("the largest correction stays within a frame of motion of frame by frame, as with the cut (%.3f vs %.3f cm)"), Folded.MaxCorrectionCm, Plain.MaxCorrectionCm), Folded.MaxCorrectionCm <= Plain.MaxCorrectionCm + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).LargestCm);
+			TestTrue(FString::Printf(TEXT("the mean correction stays near frame by frame (%.3f vs %.3f cm)"), FoldedMean, PlainMean), FoldedMean <= PlainMean + UE::Cadence::Tests::Private::CoalescedInputSpec::Tolerance(Mode).MeanCm);
+			TestTrue(FString::Printf(TEXT("the owner rests with the server (%.3f cm)"), Folded.RestErrorCm), Folded.RestErrorCm < 1.0);
+		});
+	}
+
+	for (const FFrameTimes::EMode Mode : { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::VariableFast, FFrameTimes::EMode::VariableSlow })
+	{
+		const FString Suffix = FString::Printf(TEXT(" (%s)"), FFrameTimes::Name(Mode));
+		It(*(TEXT("with interpolated captures the stages correct the owner against the frame-by-frame resim and it still rests with the server") + Suffix), [this, Mode]()
+		{
+			FRunResult Plain;
+			if (!Drive(Mode, 0, Plain))
+			{
+				return;
+			}
+			Finish();
+			struct FCase
+			{
+				const TCHAR* Name;
+				int32 Stage;
+				int32 Groups;
+				bool bInterpolate;
+			};
+			const FCase Cases[] = {
+				{ TEXT("stage1"), 1, 3, false }, { TEXT("stage1+interp"), 1, 3, true },
+				{ TEXT("stage2"), 2, 3, false }, { TEXT("stage2+interp"), 2, 3, true },
+				{ TEXT("stage2x6"), 2, 6, false }, { TEXT("stage2x6+interp"), 2, 6, true },
+			};
+			const double PlainMean = Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0;
+			AddInfo(FString::Printf(TEXT("INTERPINPUT|mode=%s|case=plain|resims=%llu|coalesced=%llu|interpolated=0|max=%.3f|mean=%.3f|rest=%.3f"), FFrameTimes::Name(Mode), static_cast<unsigned long long>(Plain.Resims), static_cast<unsigned long long>(Plain.CoalescedFrames), Plain.MaxCorrectionCm, PlainMean, Plain.RestErrorCm));
+			for (const FCase& Case : Cases)
+			{
+				Stage = Case.Stage;
+				bInterpolate = Case.bInterpolate;
+				FRunResult Result;
+				if (!Drive(Mode, Case.Groups, Result))
+				{
+					return;
+				}
+				const UCadenceStateCacheSubsystem* Cache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				const uint64 Interpolated = Cache != nullptr ? Cache->GetCounters().NumCapturesInterpolated : 0;
+				const double Mean = Result.NumCorrections > 0 ? Result.SumCorrectionCm / Result.NumCorrections : 0.0;
+				AddInfo(FString::Printf(TEXT("INTERPINPUT|mode=%s|case=%s|resims=%llu|coalesced=%llu|interpolated=%llu|max=%.3f|mean=%.3f|rest=%.3f"), FFrameTimes::Name(Mode), Case.Name, static_cast<unsigned long long>(Result.Resims), static_cast<unsigned long long>(Result.CoalescedFrames), static_cast<unsigned long long>(Interpolated), Result.MaxCorrectionCm, Mean, Result.RestErrorCm));
+				if (Case.bInterpolate)
+				{
+					TestTrue(FString::Printf(TEXT("%s: captures were interpolated (%llu)"), Case.Name, static_cast<unsigned long long>(Interpolated)), Interpolated > 0);
+					TestTrue(FString::Printf(TEXT("%s: the owner rests with the server (%.3f cm)"), Case.Name, Result.RestErrorCm), Result.RestErrorCm < 1.0);
+					const UE::Cadence::Tests::Private::CoalescedInputSpec::FTolerance Ceiling = UE::Cadence::Tests::Private::CoalescedInputSpec::InterpolatedTolerance(Mode);
+					TestTrue(FString::Printf(TEXT("%s: the largest correction stays under the interpolated ceiling over frame by frame (%.3f vs %.3f cm)"), Case.Name, Result.MaxCorrectionCm, Plain.MaxCorrectionCm), Result.MaxCorrectionCm <= Plain.MaxCorrectionCm + Ceiling.LargestCm);
+					TestTrue(FString::Printf(TEXT("%s: the mean correction stays under the interpolated ceiling over frame by frame (%.3f vs %.3f cm)"), Case.Name, Mean, PlainMean), Mean <= PlainMean + ((Case.Groups > 3) ? Ceiling.MeanSixCm : Ceiling.MeanCm));
+				}
+				Finish();
+			}
+		});
+	}
+
+	It(TEXT("at stage 2 a release and the next press inside one folded group leave the stick held through the step: the owner corrects as frame by frame and rests with the server (variable tick independent)"), [this]()
+	{
+		/** Held for eleven frames, let go for one and held again: the release and the press after it fall in one group of six, cycle after cycle. */
+		auto HoldAndBlip = [this]()
+		{
+			WatchHandlerOrder();
+			for (int32 Cycle = 0; Cycle < 8; ++Cycle)
+			{
+				OwnerStick = FVector2D(1.0, 0.0);
+				Run(11);
+				OwnerStick = FVector2D::ZeroVector;
+				Run(1);
+			}
+		};
+		DrivePattern = HoldAndBlip;
+		FRunResult Plain;
+		if (!Drive(FFrameTimes::EMode::VariableIndependent, 0, Plain))
+		{
+			return;
+		}
+		Finish();
+		DrivePattern = HoldAndBlip;
+		Stage = 2;
+		bInterpolate = true;
+		FRunResult Folded;
+		if (!Drive(FFrameTimes::EMode::VariableIndependent, 6, Folded))
+		{
+			return;
+		}
+		const uint64 EdgesFolded = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>()->GetDriverStats().TotalLocalEdgesFoldedOver;
+		const double PlainMean = Plain.NumCorrections > 0 ? Plain.SumCorrectionCm / Plain.NumCorrections : 0.0;
+		const double FoldedMean = Folded.NumCorrections > 0 ? Folded.SumCorrectionCm / Folded.NumCorrections : 0.0;
+		AddInfo(FString::Printf(TEXT("RELEASEPRESS|stoppedAfterMove=%d|edgesFolded=%llu|coalesced=%llu|resims=%llu|plainResims=%llu|max=%.3f|plainMax=%.3f|mean=%.3f|plainMean=%.3f|rest=%.3f"),
+			NumStepsStoppedAfterMove, static_cast<unsigned long long>(EdgesFolded), static_cast<unsigned long long>(Folded.CoalescedFrames), static_cast<unsigned long long>(Folded.Resims), static_cast<unsigned long long>(Plain.Resims), Folded.MaxCorrectionCm, Plain.MaxCorrectionCm, FoldedMean, PlainMean, Folded.RestErrorCm));
+		TestTrue(FString::Printf(TEXT("groups folded over the releases and presses (%llu)"), static_cast<unsigned long long>(EdgesFolded)), EdgesFolded > 0);
+		/** The release came before the press in the span: raised after the level it would leave the step, a whole group of frames, with no input. */
+		TestEqual(TEXT("no resimulated step ran stopped after the stick's level had been raised for it"), NumStepsStoppedAfterMove, 0);
+		const UE::Cadence::Tests::Private::CoalescedInputSpec::FTolerance Ceiling = UE::Cadence::Tests::Private::CoalescedInputSpec::InterpolatedTolerance(FFrameTimes::EMode::VariableIndependent);
+		/** A step raised with the release after the level runs its whole span with no input: several frames of motion, far past these ceilings. */
+		TestTrue(FString::Printf(TEXT("the largest correction stays within a frame of motion of frame by frame (%.3f vs %.3f cm)"), Folded.MaxCorrectionCm, Plain.MaxCorrectionCm), Folded.MaxCorrectionCm <= Plain.MaxCorrectionCm + Ceiling.LargestCm);
+		TestTrue(FString::Printf(TEXT("the mean correction stays near frame by frame (%.3f vs %.3f cm)"), FoldedMean, PlainMean), FoldedMean <= PlainMean + Ceiling.MeanSixCm);
+		TestTrue(FString::Printf(TEXT("the owner rests with the server (%.3f cm)"), Folded.RestErrorCm), Folded.RestErrorCm < 1.0);
+	});
+
+	It(TEXT("at stage 2 a group folds over two of the stick's edge frames at most (cadence.Resim.Coalescing.Stage2MaxEdgeFrames): a mashed stick cuts the groups, and without the limit it does not (variable tick independent)"), [this]()
+	{
+		auto DriveMashed = [this](int32 MaxEdgeFrames, FRunResult& Out, uint64& OutEdgeCuts, uint64& OutEdgesFolded) -> bool
+		{
+			/** Pressed and let go on alternate frames: every frame holds an edge, six of them to a forced group. */
+			DrivePattern = [this, MaxEdgeFrames]()
+			{
+				Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Stage2MaxEdgeFrames"), MaxEdgeFrames);
+				for (int32 Frame = 0; Frame < 60; ++Frame)
+				{
+					OwnerStick = (Frame % 2 == 0) ? FVector2D(1.0, 0.0) : FVector2D::ZeroVector;
+					Run(1);
+				}
+			};
+			Stage = 2;
+			bInterpolate = true;
+			if (!Drive(FFrameTimes::EMode::VariableIndependent, 6, Out))
+			{
+				return false;
+			}
+			const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
+			OutEdgeCuts = ClientCadence->GetDriverStats().TotalGroupsCutAtInputEdge;
+			OutEdgesFolded = ClientCadence->GetDriverStats().TotalLocalEdgesFoldedOver;
+			return true;
+		};
+		FRunResult Limited;
+		uint64 LimitedCuts = 0;
+		uint64 LimitedFolded = 0;
+		if (!DriveMashed(2, Limited, LimitedCuts, LimitedFolded))
+		{
+			return;
+		}
+		Finish();
+		FRunResult Unlimited;
+		uint64 UnlimitedCuts = 0;
+		uint64 UnlimitedFolded = 0;
+		if (!DriveMashed(0, Unlimited, UnlimitedCuts, UnlimitedFolded))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("EDGECAP|cuts=%llu|folded=%llu|max=%.3f|rest=%.3f|unlimitedCuts=%llu|unlimitedFolded=%llu|unlimitedMax=%.3f|unlimitedRest=%.3f"),
+			static_cast<unsigned long long>(LimitedCuts), static_cast<unsigned long long>(LimitedFolded), Limited.MaxCorrectionCm, Limited.RestErrorCm,
+			static_cast<unsigned long long>(UnlimitedCuts), static_cast<unsigned long long>(UnlimitedFolded), Unlimited.MaxCorrectionCm, Unlimited.RestErrorCm));
+		TestTrue(FString::Printf(TEXT("with the limit the groups still fold over edges (%llu) and end where a third edge frame starts (%llu cuts)"), static_cast<unsigned long long>(LimitedFolded), static_cast<unsigned long long>(LimitedCuts)), LimitedFolded > 0 && LimitedCuts > 0);
+		TestEqual(TEXT("without the limit no group ends at an edge"), UnlimitedCuts, static_cast<uint64>(0));
+		TestTrue(FString::Printf(TEXT("and more edges are folded over (%llu vs %llu)"), static_cast<unsigned long long>(UnlimitedFolded), static_cast<unsigned long long>(LimitedFolded)), UnlimitedFolded > LimitedFolded);
+		TestTrue(FString::Printf(TEXT("with the limit the owner rests with the server (%.3f cm)"), Limited.RestErrorCm), Limited.RestErrorCm < 1.0);
+	});
+
+	It(TEXT("a resim that overruns its budget moves the next one to stage 2 (variable tick independent)"), [this]()
+	{
+		/** A frame budget no resim can meet, so every resim overruns by far more than the threshold; the guard that would defer the next ones is off, and nothing waits. */
+		Stage = 0;
+		if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, 3))
+		{
+			return;
+		}
+		Fixture.CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), TEXT("0.001"));
+		Fixture.CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
+		Fixture.CVars.SetString(TEXT("cadence.Perf.ResimFloorMs"), TEXT("0"));
+		Fixture.CVars.SetInt(TEXT("cadence.Perf.MaxBudgetDeferFrames"), 0);
+		Fixture.CVars.SetInt(TEXT("cadence.Resim.GuardFromPerformanceCollapse"), 0);
+		const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
+		if (ClientCadence == nullptr)
+		{
+			AddError(TEXT("No Cadence subsystem on the owner"));
+			return;
+		}
+		const uint64 ResimsBefore = ClientCadence->GetDriverStats().TotalGameThreadResims;
+		for (int32 Cycle = 0; Cycle < 6; ++Cycle)
+		{
+			OwnerStick = FVector2D(1.0, 0.0);
+			Run(6);
+			OwnerStick = FVector2D::ZeroVector;
+			Run(6);
+		}
+		const uint64 Resims = ClientCadence->GetDriverStats().TotalGameThreadResims - ResimsBefore;
+		TestTrue(FString::Printf(TEXT("the run resimulated (%llu)"), static_cast<unsigned long long>(Resims)), Resims > 1);
+		TestEqual(TEXT("an overrun gives stage 2"), ClientCadence->GetDriverStats().LastResimStage, 2);
+		TestEqual(TEXT("and names the overrun as the reason"), ClientCadence->GetDriverStats().LastStageReason, 3);
+	});
+
+	It(TEXT("a resim whose allowance cannot pay for a step per edge runs at stage 2, and one with room stays at stage 1 (variable tick independent)"), [this]()
+	{
+		/** The overrun thresholds are off, so only the step count can escalate: an allowance of a microsecond pays for no step, a roomy one for all of them. */
+		auto DriveUnderBudget = [this](const TCHAR* FrameBudgetMs, int32& OutStage, int32& OutReason, uint64& OutFolding, uint64& OutResims) -> bool
+		{
+			Stage = 0;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, 3))
+			{
+				return false;
+			}
+			Fixture.CVars.SetString(TEXT("cadence.Perf.FrameBudgetMs"), FrameBudgetMs);
+			Fixture.CVars.SetString(TEXT("cadence.Perf.BudgetReserveMs"), TEXT("0"));
+			Fixture.CVars.SetString(TEXT("cadence.Perf.ResimFloorMs"), TEXT("0"));
+			Fixture.CVars.SetInt(TEXT("cadence.Perf.MaxBudgetDeferFrames"), 0);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.GuardFromPerformanceCollapse"), 0);
+			Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.Stage2OverBudget"), TEXT("0"));
+			const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
+			if (ClientCadence == nullptr)
+			{
+				AddError(TEXT("No Cadence subsystem on the owner"));
+				return false;
+			}
+			const uint64 ResimsBefore = ClientCadence->GetDriverStats().TotalGameThreadResims;
+			for (int32 Cycle = 0; Cycle < 6; ++Cycle)
+			{
+				OwnerStick = FVector2D(1.0, 0.0);
+				Run(6);
+				OwnerStick = FVector2D::ZeroVector;
+				Run(6);
+			}
+			OutStage = ClientCadence->GetDriverStats().LastResimStage;
+			OutReason = ClientCadence->GetDriverStats().LastStageReason;
+			OutFolding = ClientCadence->GetDriverStats().TotalResimsFoldingEdges;
+			OutResims = ClientCadence->GetDriverStats().TotalGameThreadResims - ResimsBefore;
+			return true;
+		};
+		int32 StageRoomy = 0;
+		int32 ReasonRoomy = 0;
+		uint64 FoldingRoomy = 0;
+		uint64 ResimsRoomy = 0;
+		if (!DriveUnderBudget(TEXT("100000"), StageRoomy, ReasonRoomy, FoldingRoomy, ResimsRoomy))
+		{
+			return;
+		}
+		Finish();
+		int32 StageTight = 0;
+		int32 ReasonTight = 0;
+		uint64 FoldingTight = 0;
+		uint64 ResimsTight = 0;
+		if (!DriveUnderBudget(TEXT("0.001"), StageTight, ReasonTight, FoldingTight, ResimsTight))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("both runs resimulated (%llu, %llu)"), static_cast<unsigned long long>(ResimsRoomy), static_cast<unsigned long long>(ResimsTight)), ResimsRoomy > 1 && ResimsTight > 1);
+		TestEqual(TEXT("with room for every step no resim folded over an edge"), FoldingRoomy, static_cast<uint64>(0));
+		TestEqual(TEXT("and the last resim ran at stage 1"), StageRoomy, 1);
+		TestTrue(FString::Printf(TEXT("with no room the resims folded over the edges (%llu of %llu)"), static_cast<unsigned long long>(FoldingTight), static_cast<unsigned long long>(ResimsTight)), FoldingTight > 0);
+		TestEqual(TEXT("the last one at stage 2"), StageTight, 2);
+		TestEqual(TEXT("because the steps the edges ask for do not fit"), ReasonTight, 4);
+	});
+
+	It(TEXT("the stage follows the breaker's bucket: edges cut while it is empty, folded from half full, and no further stage with it full (variable tick independent)"), [this]()
+	{
+		struct FBucket
+		{
+			double Level = 0.0;
+		};
+		TSharedRef<FBucket> Bucket = MakeShared<FBucket>();
+		auto DriveUnderBucket = [this, Bucket](double Level, uint64& OutFoldingResims, uint64& OutResims, int32& OutReason, int32& OutStage) -> bool
+		{
+			Bucket->Level = Level;
+			/** The stage is picked per resim here, as shipped. */
+			Stage = 0;
+			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, 3))
+			{
+				return false;
+			}
+			/** A roomy predicts budget that charges nothing: only the bucket's level differs between the runs. */
+			UCadenceSubsystem::SetPredictsBudgetReaderForTests([this, Bucket](const UWorld* World, UE::Cadence::FCadencePredictsBudgetState& Out)
+			{
+				Out.BudgetSeconds = 100.0;
+				Out.RemainingSeconds = 100.0;
+				Out.Level = Bucket->Level;
+				Out.Capacity = 10.0;
+				return World == Fixture.ClientContext.World;
+			});
+			const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
+			if (ClientCadence == nullptr)
+			{
+				AddError(TEXT("No Cadence subsystem on the owner"));
+				return false;
+			}
+			const uint64 ResimsBefore = ClientCadence->GetDriverStats().TotalGameThreadResims;
+			for (int32 Cycle = 0; Cycle < 6; ++Cycle)
+			{
+				OwnerStick = FVector2D(1.0, 0.0);
+				Run(6);
+				OwnerStick = FVector2D::ZeroVector;
+				Run(6);
+			}
+			OutFoldingResims = ClientCadence->GetDriverStats().TotalResimsFoldingEdges;
+			OutResims = ClientCadence->GetDriverStats().TotalGameThreadResims - ResimsBefore;
+			OutReason = ClientCadence->GetDriverStats().LastStageReason;
+			OutStage = ClientCadence->GetDriverStats().LastResimStage;
+			UCadenceSubsystem::SetPredictsBudgetReaderForTests(nullptr);
+			return true;
+		};
+		uint64 FoldingEmpty = 0;
+		uint64 ResimsEmpty = 0;
+		int32 ReasonEmpty = 0;
+		int32 StageEmpty = 0;
+		if (!DriveUnderBucket(0.0, FoldingEmpty, ResimsEmpty, ReasonEmpty, StageEmpty))
+		{
+			return;
+		}
+		Finish();
+		uint64 FoldingHalf = 0;
+		uint64 ResimsHalf = 0;
+		int32 ReasonHalf = 0;
+		int32 StageHalf = 0;
+		if (!DriveUnderBucket(6.0, FoldingHalf, ResimsHalf, ReasonHalf, StageHalf))
+		{
+			return;
+		}
+		Finish();
+		uint64 FoldingFull = 0;
+		uint64 ResimsFull = 0;
+		int32 ReasonFull = 0;
+		int32 StageFull = 0;
+		if (!DriveUnderBucket(10.0, FoldingFull, ResimsFull, ReasonFull, StageFull))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("every run resimulated (%llu, %llu, %llu)"), static_cast<unsigned long long>(ResimsEmpty), static_cast<unsigned long long>(ResimsHalf), static_cast<unsigned long long>(ResimsFull)), ResimsEmpty > 0 && ResimsHalf > 0 && ResimsFull > 0);
+		TestEqual(TEXT("with the bucket empty the resims run at stage 1"), StageEmpty, 1);
+		TestEqual(TEXT("with the bucket empty no resim folded over an edge"), FoldingEmpty, static_cast<uint64>(0));
+		TestEqual(TEXT("with the bucket past half they run at stage 2"), StageHalf, 2);
+		TestTrue(FString::Printf(TEXT("with the bucket past half the resims folded over the edges (%llu of %llu)"), static_cast<unsigned long long>(FoldingHalf), static_cast<unsigned long long>(ResimsHalf)), FoldingHalf > 0);
+		TestEqual(TEXT("and names the bucket as the reason"), ReasonHalf, 2);
+		TestEqual(TEXT("with the bucket full they still run at stage 2"), StageFull, 2);
+		TestTrue(FString::Printf(TEXT("and fold over the edges (%llu of %llu)"), static_cast<unsigned long long>(FoldingFull), static_cast<unsigned long long>(ResimsFull)), FoldingFull > 0);
+		TestEqual(TEXT("for the same reason"), ReasonFull, 2);
+	});
 
 	It(TEXT("under the fixed tick presses and releases mark no edge frames (Fixed)"), [this]()
 	{
@@ -268,15 +736,14 @@ void FCadenceCoalescedInputSpec::Define()
 		TestEqual(TEXT("no edge frame was marked"), static_cast<int64>(Cache->GetCounters().NumInputEdgeBoundaries - EdgesBefore), static_cast<int64>(0));
 	});
 
-	It(TEXT("a remote player's presses and releases do not cut the owner's groups unless asked (variable tick independent)"), [this]()
+	It(TEXT("a remote player's presses and releases never cut the owner's groups (variable tick independent)"), [this]()
 	{
-		auto DriveWithObserver = [this](int32 CutAtRemoteEdges, uint64& OutCoalesced, uint64& OutEdges) -> bool
+		auto DriveWithObserver = [this](uint64& OutCoalesced, uint64& OutEdges) -> bool
 		{
 			if (!SetUpWorlds(FFrameTimes::EMode::VariableIndependent, 2, /*bObserver*/ true))
 			{
 				return false;
 			}
-			Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.CutAtRemoteEdges"), CutAtRemoteEdges);
 			const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 			const UCadenceStateCacheSubsystem* Cache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
 			if (ClientCadence == nullptr || Cache == nullptr)
@@ -299,21 +766,13 @@ void FCadenceCoalescedInputSpec::Define()
 		};
 		uint64 Coalesced0 = 0;
 		uint64 Edges0 = 0;
-		if (!DriveWithObserver(0, Coalesced0, Edges0))
+		if (!DriveWithObserver(Coalesced0, Edges0))
 		{
 			return;
 		}
-		Finish();
-		uint64 Coalesced1 = 0;
-		uint64 Edges1 = 0;
-		if (!DriveWithObserver(1, Coalesced1, Edges1))
-		{
-			return;
-		}
-		AddInfo(FString::Printf(TEXT("COALESCEINPUT|remoteEdges|cut0 coalesced=%llu edges=%llu|cut1 coalesced=%llu edges=%llu"), static_cast<unsigned long long>(Coalesced0), static_cast<unsigned long long>(Edges0), static_cast<unsigned long long>(Coalesced1), static_cast<unsigned long long>(Edges1)));
+		AddInfo(FString::Printf(TEXT("COALESCEINPUT|remoteEdges|coalesced=%llu|edges=%llu"), static_cast<unsigned long long>(Coalesced0), static_cast<unsigned long long>(Edges0)));
 		TestTrue(FString::Printf(TEXT("the remote player's edges were marked (%llu)"), static_cast<unsigned long long>(Edges0)), Edges0 >= 20);
-		TestTrue(FString::Printf(TEXT("by default the owner's groups still fold under a remote player's edges (%llu frames folded)"), static_cast<unsigned long long>(Coalesced0)), Coalesced0 > 0);
-		TestTrue(FString::Printf(TEXT("asked to, the remote player's edges cut the groups (%llu folded against %llu)"), static_cast<unsigned long long>(Coalesced1), static_cast<unsigned long long>(Coalesced0)), Coalesced1 < Coalesced0);
+		TestTrue(FString::Printf(TEXT("the owner's groups still fold under a remote player's edges (%llu frames folded)"), static_cast<unsigned long long>(Coalesced0)), Coalesced0 > 0);
 	});
 }
 

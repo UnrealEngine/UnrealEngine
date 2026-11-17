@@ -42,6 +42,24 @@ namespace UE::Cadence::Tests::Private::CoalescingSpec
 		int32 DeepestResim = 0;
 		uint64 CutAtBoundary = 0;
 		uint64 CutAtLandingWindow = 0;
+		/** Steps a force mode sized, groups the time cap cut, and what ended each step of the last resim that folded anything. */
+		uint64 ForcedGroups = 0;
+		uint64 CutAtTimeCap = 0;
+		/** Captures a coalesced step passed over that got interpolated predictions, the source slots written for them, and the captures of the run's last 40 frames still stale when it ended. */
+		uint64 CapturesInterpolated = 0;
+		uint64 SlotsInterpolated = 0;
+		int32 StaleCapturesAtEnd = 0;
+		FString LastCuts;
+		/** Staggered runs: how far each set (landing oldest, in between, newest) is from the server's truth mid-run and at the end, in cm. */
+		double TruthErrorMidRunCm[3] = { 0.0, 0.0, 0.0 };
+		/** Ticks, from the first feed on, that each set was more than a cm off the truth after the tick's resim. */
+		int32 TicksOffTruth[3] = { 0, 0, 0 };
+		/** Corrected-var runs: sources that hold the server's var at the end, and their captures of the last 30 frames that do not. */
+		/** Staggered runs: the largest distance, in a capture the group ending at the in-between set's landing passed over, between what that set holds there and what it predicted before the landing's correction; negative when none was read. */
+		double InsideGroupErrorCm = -1.0;
+		int32 SourcesHoldingVar = 0;
+		int32 CapturesWithoutVar = 0;
+		double TruthErrorAtEndCm[3] = { 0.0, 0.0, 0.0 };
 	};
 
 	/** A stand-in for the predicts circuit breaker: a per-tick budget, a bucket, and a charge every resim step appears to make. The drive reads it twice before the steps and every step reads it before and after, so the charge lands on the even reads past the second: what a step's after-read shows spent. */
@@ -82,6 +100,42 @@ namespace UE::Cadence::Tests::Private::CoalescingSpec
 BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	UE::Cadence::Tests::FFixture Fixture;
 	UE::Cadence::Tests::FPerfSourceSet Sources;
+	/** With StaggerDepths set, two more source sets land their states that many ticks back while the first lands Depth back, all from the truth of a Reference set no state ever lands on; the truth moves TruthOffsetCm further ahead of it at every feed, so every set diverges at every landing. */
+	UE::Cadence::Tests::FPerfSourceSet Reference;
+	UE::Cadence::Tests::FPerfSourceSet MidSources;
+	UE::Cadence::Tests::FPerfSourceSet NewSources;
+	TArray<int32> StaggerDepths;
+	double TruthOffsetCm = 0.0;
+	double CurrentTruthOffsetCm = 0.0;
+	/** The in-between landing goes to the set that also lands newest, so that set has two landings past the rewind slot and the older is superseded; the in-between set then gets none. */
+	bool bStaggerOntoNewest = false;
+	/** With a tick set here the sources carry an opaque state and the server corrects it to CorrectedVar once, on that tick, Depth ticks back; nothing else ever lands on it. */
+	int32 VarCorrectionTick = INDEX_NONE;
+	const FVector CorrectedVar = FVector(0.0, 0.0, 7.0);
+	/** The sources carry an opaque state though no run setting asks for one. */
+	bool bSourcesWithOpaque = false;
+	/** A further set the resims play back rather than recompute, beside the first and never fed. */
+	bool bWithPlayedBackSet = false;
+	UE::Cadence::Tests::FPerfSourceSet PlayedBackSources;
+	/** A further set a spec creates itself, later than the others. */
+	UE::Cadence::Tests::FPerfSourceSet LateSources;
+
+	void ReadTruthErrors(double* OutCm) const
+	{
+		TArray<double> Truth;
+		Reference.ReadLocations(Truth);
+		const UE::Cadence::Tests::FPerfSourceSet* Sets[3] = { &Sources, &MidSources, &NewSources };
+		for (int32 Set = 0; Set < 3; ++Set)
+		{
+			TArray<double> X;
+			Sets[Set]->ReadLocations(X);
+			OutCm[Set] = 0.0;
+			for (int32 Index = 0; Index < X.Num() && Index < Truth.Num(); ++Index)
+			{
+				OutCm[Set] = FMath::Max(OutCm[Set], FMath::Abs(X[Index] - (Truth[Index] + CurrentTruthOffsetCm)));
+			}
+		}
+	}
 	TArray<int64> ServerStamps;
 	/** A test's own cvars, applied after the run's standard ones (the forced budget among them). */
 	TFunction<void(UE::Cadence::Tests::FScopedCVars&)> ConfigureCVars;
@@ -135,14 +189,29 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 		Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.MaxStepMs"), *FString::Printf(TEXT("%.3f"), 3.0 * UCadenceSubsystem::GetPhysicsStepSeconds(Fixture.ClientContext.World) * 1000.0));
 		/** The budget decides here, whatever a coalesced test pass (CADENCE_COALESCE_PASS) set on the fixture. */
 		Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 0);
+		/** Stage 1 whatever a stand-in breaker's bucket says: the shape and budget tests judge the cuts; the stage's own cases set it. */
+		Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Stage"), 1);
+		/** Stale captures unless a case asks for the interpolation, whatever a fixture pass set. */
+		Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), 0);
 		if (ConfigureCVars)
 		{
 			ConfigureCVars(Fixture.CVars);
 		}
 		OutResult.StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(Fixture.ClientContext.World);
-		if (!Sources.Create(Fixture.ClientContext.World, NumSources, 30.0, bOpaque))
+		if (!Sources.Create(Fixture.ClientContext.World, NumSources, 30.0, bOpaque || bSourcesWithOpaque || VarCorrectionTick != INDEX_NONE))
 		{
 			AddError(TEXT("Could not create the tracked sources on the client"));
+			return false;
+		}
+		if (bWithPlayedBackSet && !PlayedBackSources.Create(Fixture.ClientContext.World, NumSources, 30.0, /*bWithOpaque*/ false, /*bPlayedBack*/ true))
+		{
+			AddError(TEXT("Could not create the played-back sources on the client"));
+			return false;
+		}
+		const bool bStaggered = StaggerDepths.Num() == 2;
+		if (bStaggered && !(Reference.Create(Fixture.ClientContext.World, NumSources, 30.0) && MidSources.Create(Fixture.ClientContext.World, NumSources, 30.0) && NewSources.Create(Fixture.ClientContext.World, NumSources, 30.0)))
+		{
+			AddError(TEXT("Could not create the staggered sources on the client"));
 			return false;
 		}
 		const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
@@ -164,8 +233,17 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 		const uint64 BoundaryStaleBefore = Cache->GetCounters().NumBoundaryCapturesMarkedStale;
 		const uint64 CutAtBoundaryBefore = ClientCadence->GetDriverStats().TotalGroupsCutAtBoundary;
 		const uint64 CutAtWindowBefore = ClientCadence->GetDriverStats().TotalGroupsCutAtLandingWindow;
+		const uint64 ForcedBefore = ClientCadence->GetDriverStats().TotalGroupsForced;
+		const uint64 CutAtTimeCapBefore = ClientCadence->GetDriverStats().TotalGroupsCutAtTimeCap;
+		const uint64 CapturesInterpolatedBefore = Cache->GetCounters().NumCapturesInterpolated;
+		const uint64 SlotsInterpolatedBefore = Cache->GetCounters().NumSlotsInterpolated;
+
 		uint64 LastBoundaryFrame = TNumericLimits<uint64>::Max();
 		bool bLastBoundaryStaleBefore = false;
+		/** The captures the last staggered feed's oldest and in-between states landed in, and the truth's offset before that feed. */
+		uint64 FeedRewindFrame = TNumericLimits<uint64>::Max();
+		uint64 FeedMidFrame = TNumericLimits<uint64>::Max();
+		double OffsetBeforeFeedCm = 0.0;
 		for (int32 Tick = 0; Tick < Ticks; ++Tick)
 		{
 			if (BeforeTick)
@@ -174,12 +252,39 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 			}
 			Fixture.Tick(1);
 			ServerStamps.Add(ServerCadence->GetReplicatedStateFrame(nullptr));
+			/** The feed's resim ran this tick: the captures between the two landings were passed over by the group that ended at the in-between set's, and hold what that set predicted before this feed corrected it. */
+			if (FeedRewindFrame != TNumericLimits<uint64>::Max() && FeedMidFrame != TNumericLimits<uint64>::Max())
+			{
+				for (uint64 Frame = FeedRewindFrame + 1; Frame < FeedMidFrame; ++Frame)
+				{
+					OutResult.InsideGroupErrorCm = FMath::Max(OutResult.InsideGroupErrorCm, MidSources.MaxCachedErrorFrom(Reference, Frame, OffsetBeforeFeedCm));
+				}
+			}
+			FeedRewindFrame = TNumericLimits<uint64>::Max();
+			if (bStaggered && CurrentTruthOffsetCm > 0.0)
+			{
+				double ErrorsCm[3];
+				ReadTruthErrors(ErrorsCm);
+				for (int32 Set = 0; Set < 3; ++Set)
+				{
+					OutResult.TicksOffTruth[Set] += (ErrorsCm[Set] > 1.0) ? 1 : 0;
+				}
+			}
+			/** Between two feeds, a few ticks after the last one's resim. */
+			if (bStaggered && Tick == Ticks / 2 + 7)
+			{
+				ReadTruthErrors(OutResult.TruthErrorMidRunCm);
+			}
 			/** The resim from the older transform ran across the payload's capture this tick: it may not have marked it stale (a mark left by an earlier resim, before the payload landed, is not this one's). */
 			if (LastBoundaryFrame != TNumericLimits<uint64>::Max())
 			{
 				++OutResult.Boundaries;
 				OutResult.StaleBoundaries += (!bLastBoundaryStaleBefore && Cache->IsCaptureStale(LastBoundaryFrame)) ? 1 : 0;
 				LastBoundaryFrame = TNumericLimits<uint64>::Max();
+			}
+			if (Tick == VarCorrectionTick && Sources.FeedServerOpaqueVelocity(StampAgo(Depth), CorrectedVar) == 0)
+			{
+				AddError(TEXT("The server's var correction did not land"));
 			}
 			if (Tick % FeedInterval == 0)
 			{
@@ -190,7 +295,30 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 					LastBoundaryFrame = Cache->SnapToCaptureFrame(LocalFrame);
 					bLastBoundaryStaleBefore = Cache->IsCaptureStale(LastBoundaryFrame);
 				}
-				Sources.FeedServerState(Stamp, 0.0, /*bAtSlotInstant*/ true);
+				if (bStaggered)
+				{
+					/** Once the deepest landing has a stamp, every feed lands a state on all three sets, each that feed's step further from the prediction. */
+					if (Stamp > 0)
+					{
+						/** From the second feed on the in-between set is on the truth the feed before left. */
+						uint64 RewindFrame = 0;
+						uint64 MidFrame = 0;
+						if (!bStaggerOntoNewest && CurrentTruthOffsetCm > 0.0 && Cache->MapServerFrameToLocal(Stamp, RewindFrame) && Cache->MapServerFrameToLocal(StampAgo(StaggerDepths[0]), MidFrame))
+						{
+							FeedRewindFrame = Cache->SnapToCaptureFrame(RewindFrame);
+							FeedMidFrame = Cache->SnapToCaptureFrame(MidFrame);
+							OffsetBeforeFeedCm = CurrentTruthOffsetCm;
+						}
+						CurrentTruthOffsetCm += TruthOffsetCm;
+						Sources.FeedServerStateFrom(Reference, Stamp, CurrentTruthOffsetCm, /*bAtSlotInstant*/ true);
+						(bStaggerOntoNewest ? NewSources : MidSources).FeedServerStateFrom(Reference, StampAgo(StaggerDepths[0]), CurrentTruthOffsetCm, /*bAtSlotInstant*/ true);
+						NewSources.FeedServerStateFrom(Reference, StampAgo(StaggerDepths[1]), CurrentTruthOffsetCm, /*bAtSlotInstant*/ true);
+					}
+				}
+				else
+				{
+					Sources.FeedServerState(Stamp, 0.0, /*bAtSlotInstant*/ true);
+				}
 				if (bOpaque)
 				{
 					if (Sources.FeedServerOpaque(Stamp) == 0)
@@ -206,6 +334,11 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 			if (ClientCadence->GetDriverStats().LastCoalesceMultiplier > 1)
 			{
 				OutResult.LastGroups = TArray<int32>(ClientCadence->GetDriverStats().LastResimGroupFrames);
+				OutResult.LastCuts.Reset();
+				for (const TCHAR Cut : ClientCadence->GetDriverStats().LastResimGroupCuts)
+				{
+					OutResult.LastCuts.AppendChar(Cut);
+				}
 			}
 		}
 		OutResult.CoalescedFrames = ClientCadence->GetDriverStats().TotalCoalescedFrames - CoalescedBefore;
@@ -219,13 +352,43 @@ BEGIN_DEFINE_SPEC(FCadenceCoalescingSpec, "Cadence.Tests.Coalescing", EAutomatio
 		OutResult.BoundaryCapturesMarkedStale = Cache->GetCounters().NumBoundaryCapturesMarkedStale - BoundaryStaleBefore;
 		OutResult.CutAtBoundary = ClientCadence->GetDriverStats().TotalGroupsCutAtBoundary - CutAtBoundaryBefore;
 		OutResult.CutAtLandingWindow = ClientCadence->GetDriverStats().TotalGroupsCutAtLandingWindow - CutAtWindowBefore;
+		OutResult.ForcedGroups = ClientCadence->GetDriverStats().TotalGroupsForced - ForcedBefore;
+		OutResult.CutAtTimeCap = ClientCadence->GetDriverStats().TotalGroupsCutAtTimeCap - CutAtTimeCapBefore;
+		OutResult.CapturesInterpolated = Cache->GetCounters().NumCapturesInterpolated - CapturesInterpolatedBefore;
+		OutResult.SlotsInterpolated = Cache->GetCounters().NumSlotsInterpolated - SlotsInterpolatedBefore;
+		const uint64 HeadFrame = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+		for (uint64 Frame = (HeadFrame > 40) ? HeadFrame - 40 : 0; Frame <= HeadFrame; ++Frame)
+		{
+			OutResult.StaleCapturesAtEnd += Cache->IsCaptureStale(Frame) ? 1 : 0;
+		}
+
 		Sources.ReadLocations(OutResult.FinalX);
+		if (bStaggered)
+		{
+			ReadTruthErrors(OutResult.TruthErrorAtEndCm);
+		}
+		if (VarCorrectionTick != INDEX_NONE)
+		{
+			OutResult.SourcesHoldingVar = Sources.CountHoldingVelocity(CorrectedVar, (HeadFrame > 30) ? HeadFrame - 30 : 0, HeadFrame, OutResult.CapturesWithoutVar);
+		}
 		return true;
 	}
 
 	void Finish()
 	{
 		Sources.Destroy();
+		PlayedBackSources.Destroy();
+		LateSources.Destroy();
+		bSourcesWithOpaque = false;
+		bWithPlayedBackSet = false;
+		Reference.Destroy();
+		MidSources.Destroy();
+		NewSources.Destroy();
+		StaggerDepths.Reset();
+		TruthOffsetCm = 0.0;
+		CurrentTruthOffsetCm = 0.0;
+		bStaggerOntoNewest = false;
+		VarCorrectionTick = INDEX_NONE;
 		Fixture.TearDown();
 		ConfigureCVars = nullptr;
 		BeforeTick = nullptr;
@@ -299,7 +462,7 @@ void FCadenceCoalescingSpec::Define()
 		});
 	}
 
-	It(TEXT("with cadence.Resim.Coalescing.FoldOverLandedStates 1 a forced coalesced resim folds over var payloads and the sources still end where the plain run's do (variable tick independent)"), [this]()
+	It(TEXT("with cadence.Resim.Coalescing.FoldOverLandedStates 1 a forced coalesced resim still ends its groups before the newest var payload of the objects it corrects, and the sources end where the plain run's do (variable tick independent)"), [this]()
 	{
 		ConfigureCVars = [](FScopedCVars& CVars)
 		{
@@ -317,7 +480,9 @@ void FCadenceCoalescingSpec::Define()
 			return;
 		}
 		TestTrue(FString::Printf(TEXT("var payloads landed (%d)"), Folded.Boundaries), Folded.Boundaries > 0);
-		TestTrue(FString::Printf(TEXT("groups folded over landed payloads (%llu captures marked stale with a landing in them)"), static_cast<unsigned long long>(Folded.BoundaryCapturesMarkedStale)), Folded.BoundaryCapturesMarkedStale > 0);
+		/** Each payload here is its object's newest opaque state past the rewind slot, so the recapture at its frame restores it; only a landing a newer one superseded is folded over. */
+		TestEqual(TEXT("no group stepped over an object's newest payload"), Folded.BoundaryCapturesMarkedStale, static_cast<uint64>(0));
+		TestTrue(FString::Printf(TEXT("groups ended at the payloads (%llu)"), static_cast<unsigned long long>(Folded.CutAtBoundary)), Folded.CutAtBoundary > 0);
 		TestTrue(FString::Printf(TEXT("the resims folded frames (%llu)"), static_cast<unsigned long long>(Folded.CoalescedFrames)), Folded.CoalescedFrames > 0);
 		const double MaxDiff = LargestDifference(Folded.FinalX, Plain.FinalX);
 		TestTrue(FString::Printf(TEXT("the sources end where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
@@ -351,6 +516,416 @@ void FCadenceCoalescingSpec::Define()
 		const double MaxDiff = LargestDifference(Folded.FinalX, Plain.FinalX);
 		/** The landed states a group folds over are not restored, so between fresh captures the client's own integration stands where the plain run restored and aligned every landing: a sub-frame of motion apart, not a frame. */
 		TestTrue(FString::Printf(TEXT("the sources end near where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 1.0);
+	});
+
+	It(TEXT("server states that land at different captures inside the span one resim folds each reach their object: sets landing 16, 11 and 6 ticks back all end on the server's truth, as frame by frame (variable tick independent)"), [this]()
+	{
+		auto Configure = [this]()
+		{
+			StaggerDepths = { 11, 6 };
+			TruthOffsetCm = 5.0;
+			ConfigureCVars = [](FScopedCVars& CVars)
+			{
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.FoldOverLandedStates"), 1);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.AccurateHeadFrames"), 0);
+				CVars.SetString(TEXT("cadence.Resim.Coalescing.MaxStepMs"), TEXT("0"));
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), 1);
+			};
+		};
+		Configure();
+		FRunResult Folded;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Folded))
+		{
+			return;
+		}
+		Finish();
+		Configure();
+		FRunResult Plain;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ false, 10, 16, 8, 300, Plain))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("STAGGEREDTICKS|offTruth=%d,%d,%d|plainOffTruth=%d,%d,%d"), Folded.TicksOffTruth[0], Folded.TicksOffTruth[1], Folded.TicksOffTruth[2], Plain.TicksOffTruth[0], Plain.TicksOffTruth[1], Plain.TicksOffTruth[2]));
+		AddInfo(FString::Printf(TEXT("STAGGERED|midRun=%.3f,%.3f,%.3f|end=%.3f,%.3f,%.3f|plainMidRun=%.3f,%.3f,%.3f|plainEnd=%.3f,%.3f,%.3f|steps=%llu|plainSteps=%llu|resims=%llu|plainResims=%llu|cutLanded=%llu|groups=%d|cuts=%s"),
+			Folded.TruthErrorMidRunCm[0], Folded.TruthErrorMidRunCm[1], Folded.TruthErrorMidRunCm[2], Folded.TruthErrorAtEndCm[0], Folded.TruthErrorAtEndCm[1], Folded.TruthErrorAtEndCm[2],
+			Plain.TruthErrorMidRunCm[0], Plain.TruthErrorMidRunCm[1], Plain.TruthErrorMidRunCm[2], Plain.TruthErrorAtEndCm[0], Plain.TruthErrorAtEndCm[1], Plain.TruthErrorAtEndCm[2],
+			static_cast<unsigned long long>(Folded.ReplayFrames), static_cast<unsigned long long>(Plain.ReplayFrames), static_cast<unsigned long long>(Folded.Resims), static_cast<unsigned long long>(Plain.Resims),
+			static_cast<unsigned long long>(Folded.CutAtBoundary), Folded.LastGroups.Num(), *Folded.LastCuts));
+		TestTrue(FString::Printf(TEXT("the resims folded frames (%llu) and took fewer steps than frame by frame (%llu vs %llu)"), static_cast<unsigned long long>(Folded.CoalescedFrames), static_cast<unsigned long long>(Folded.ReplayFrames), static_cast<unsigned long long>(Plain.ReplayFrames)), Folded.CoalescedFrames > 0 && Folded.ReplayFrames < Plain.ReplayFrames);
+		AddInfo(FString::Printf(TEXT("STAGGEREDINSIDE|insideGroup=%.3f|plainInsideGroup=%.3f"), Folded.InsideGroupErrorCm, Plain.InsideGroupErrorCm));
+		/** The group's own prediction, not a blend towards the state the recapture at its end restores: a state landing late in such a capture is judged against what the client predicted there. */
+		TestTrue(FString::Printf(TEXT("a capture the group ending at a landing passed over holds the prediction the step made (%.3f cm from it, frame by frame %.3f)"), Folded.InsideGroupErrorCm, Plain.InsideGroupErrorCm), Folded.InsideGroupErrorCm >= 0.0 && Folded.InsideGroupErrorCm < 0.1 && Plain.InsideGroupErrorCm < 0.1);
+		static const TCHAR* SetNames[3] = { TEXT("oldest"), TEXT("in between"), TEXT("newest") };
+		for (int32 Set = 0; Set < 3; ++Set)
+		{
+			/** Every feed moves the truth 5 cm from where the sets are: a state that did not reach its object shows as that, until its next landing. */
+			TestTrue(FString::Printf(TEXT("frame by frame, the set landing %s is on the server's truth mid-run and at the end (%.3f, %.3f cm)"), SetNames[Set], Plain.TruthErrorMidRunCm[Set], Plain.TruthErrorAtEndCm[Set]), Plain.TruthErrorMidRunCm[Set] < 0.1 && Plain.TruthErrorAtEndCm[Set] < 0.1);
+			TestTrue(FString::Printf(TEXT("folded, the set landing %s is off the truth for no more ticks than frame by frame (%d vs %d)"), SetNames[Set], Folded.TicksOffTruth[Set], Plain.TicksOffTruth[Set]), Folded.TicksOffTruth[Set] <= Plain.TicksOffTruth[Set] + 1);
+			TestTrue(FString::Printf(TEXT("folded, the set landing %s is on the server's truth mid-run and at the end (%.3f, %.3f cm)"), SetNames[Set], Folded.TruthErrorMidRunCm[Set], Folded.TruthErrorAtEndCm[Set]), Folded.TruthErrorMidRunCm[Set] < 0.1 && Folded.TruthErrorAtEndCm[Set] < 0.1);
+		}
+	});
+
+	It(TEXT("with cadence.Resim.Coalescing.InterpolateFoldedCaptures the captures a forced group passes over get interpolated predictions and stay usable, and without it they are stale (variable tick independent)"), [this]()
+	{
+		auto Configure = [](int32 Interpolate)
+		{
+			return [Interpolate](FScopedCVars& CVars)
+			{
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 4);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts"), 31);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), Interpolate);
+			};
+		};
+		ConfigureCVars = Configure(1);
+		FRunResult Interpolated;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Interpolated))
+		{
+			return;
+		}
+		Finish();
+		ConfigureCVars = Configure(0);
+		FRunResult Stale;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Stale))
+		{
+			return;
+		}
+		Finish();
+		FRunResult Plain;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ false, 10, 16, 8, 300, Plain))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("INTERPOLATED|captures=%llu|slots=%llu|staleAtEnd=%d|staleAtEndOff=%d|steps=%llu|stepsOff=%llu|depth=%d|depthOff=%d|plainDepth=%d|diff=%.4f|diffOff=%.4f"),
+			static_cast<unsigned long long>(Interpolated.CapturesInterpolated), static_cast<unsigned long long>(Interpolated.SlotsInterpolated), Interpolated.StaleCapturesAtEnd, Stale.StaleCapturesAtEnd,
+			static_cast<unsigned long long>(Interpolated.ReplayFrames), static_cast<unsigned long long>(Stale.ReplayFrames), Interpolated.DeepestResim, Stale.DeepestResim, Plain.DeepestResim,
+			LargestDifference(Interpolated.FinalX, Plain.FinalX), LargestDifference(Stale.FinalX, Plain.FinalX)));
+		TestTrue(FString::Printf(TEXT("the groups folded frames in both runs (%llu, %llu)"), static_cast<unsigned long long>(Interpolated.CoalescedFrames), static_cast<unsigned long long>(Stale.CoalescedFrames)), Interpolated.CoalescedFrames > 0 && Stale.CoalescedFrames > 0);
+		TestTrue(FString::Printf(TEXT("captures the groups passed over were interpolated (%llu captures, %llu slots)"), static_cast<unsigned long long>(Interpolated.CapturesInterpolated), static_cast<unsigned long long>(Interpolated.SlotsInterpolated)), Interpolated.CapturesInterpolated > 0 && Interpolated.SlotsInterpolated >= Interpolated.CapturesInterpolated);
+		TestEqual(TEXT("and none of the last 40 frames holds a stale capture"), Interpolated.StaleCapturesAtEnd, 0);
+		TestEqual(TEXT("without it nothing is interpolated"), Stale.CapturesInterpolated, static_cast<uint64>(0));
+		TestTrue(FString::Printf(TEXT("and the captures the groups passed over are stale (%d of the last 40 frames)"), Stale.StaleCapturesAtEnd), Stale.StaleCapturesAtEnd > 0);
+		/** Linear motion interpolates exactly, so a resim that starts from an interpolated capture ends where the frame-by-frame one does. */
+		const double MaxDiff = LargestDifference(Interpolated.FinalX, Plain.FinalX);
+		TestTrue(FString::Printf(TEXT("the sources end where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
+	});
+
+	It(TEXT("with interpolated captures, no landing window, no time cap and no accurate head, payloads landing every tick resim from their own captures: the depth stays at the plain run's and the steps drop below the windowed run's (variable tick independent)"), [this]()
+	{
+		auto Configure = [](int32 Interpolate)
+		{
+			return [Interpolate](FScopedCVars& CVars)
+			{
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.FoldOverLandedStates"), 1);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.AccurateHeadFrames"), 0);
+				CVars.SetString(TEXT("cadence.Resim.Coalescing.MaxStepMs"), TEXT("0"));
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.LandingWindowGroupFrames"), 2);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), Interpolate);
+			};
+		};
+		ConfigureCVars = Configure(0);
+		FRunResult Windowed;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ true, 10, 16, 1, 300, Windowed))
+		{
+			return;
+		}
+		Finish();
+		ConfigureCVars = Configure(1);
+		FRunResult Interpolated;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ true, 10, 16, 1, 300, Interpolated))
+		{
+			return;
+		}
+		Finish();
+		FRunResult Plain;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ true, 10, 16, 1, 300, Plain))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("INTERPOLATEDLANDINGS|captures=%llu|steps=%llu|windowedSteps=%llu|plainSteps=%llu|resims=%llu|windowedResims=%llu|depth=%d|windowedDepth=%d|plainDepth=%d|window=%llu|staleAtEnd=%d|diff=%.4f|windowedDiff=%.4f|groups=%d|cuts=%s"),
+			static_cast<unsigned long long>(Interpolated.CapturesInterpolated), static_cast<unsigned long long>(Interpolated.ReplayFrames), static_cast<unsigned long long>(Windowed.ReplayFrames), static_cast<unsigned long long>(Plain.ReplayFrames),
+			static_cast<unsigned long long>(Interpolated.Resims), static_cast<unsigned long long>(Windowed.Resims), Interpolated.DeepestResim, Windowed.DeepestResim, Plain.DeepestResim,
+			static_cast<unsigned long long>(Interpolated.CutAtLandingWindow), Interpolated.StaleCapturesAtEnd, LargestDifference(Interpolated.FinalX, Plain.FinalX), LargestDifference(Windowed.FinalX, Plain.FinalX), Interpolated.LastGroups.Num(), *Interpolated.LastCuts));
+		TestTrue(FString::Printf(TEXT("captures were interpolated (%llu)"), static_cast<unsigned long long>(Interpolated.CapturesInterpolated)), Interpolated.CapturesInterpolated > 0);
+		TestEqual(TEXT("the landing window cut nothing"), Interpolated.CutAtLandingWindow, static_cast<uint64>(0));
+		/** The pinned rewind: without the window a landing on a stale capture rewound to its group's start and the depth grew a frame a frame. */
+		TestTrue(FString::Printf(TEXT("the deepest resim spanned %d frames, the plain run's %d"), Interpolated.DeepestResim, Plain.DeepestResim), Interpolated.DeepestResim <= Plain.DeepestResim + 2);
+		TestTrue(FString::Printf(TEXT("the resims take fewer steps than with the window (%llu vs %llu)"), static_cast<unsigned long long>(Interpolated.ReplayFrames), static_cast<unsigned long long>(Windowed.ReplayFrames)), Interpolated.ReplayFrames < Windowed.ReplayFrames);
+		const double MaxDiff = LargestDifference(Interpolated.FinalX, Plain.FinalX);
+		TestTrue(FString::Printf(TEXT("the sources end near where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 1.0);
+	});
+
+	It(TEXT("a landed state a newer one of the same object superseded is folded over, and the object still ends on the server's truth: one set landing 11 and 6 ticks back beside one landing 16 back (variable tick independent)"), [this]()
+	{
+		auto Configure = [this](bool bOntoNewest)
+		{
+			StaggerDepths = { 11, 6 };
+			TruthOffsetCm = 5.0;
+			bStaggerOntoNewest = bOntoNewest;
+			ConfigureCVars = [](FScopedCVars& CVars)
+			{
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.FoldOverLandedStates"), 1);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.AccurateHeadFrames"), 0);
+				CVars.SetString(TEXT("cadence.Resim.Coalescing.MaxStepMs"), TEXT("0"));
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), 1);
+			};
+		};
+		Configure(/*bOntoNewest*/ true);
+		FRunResult Superseded;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Superseded))
+		{
+			return;
+		}
+		Finish();
+		Configure(/*bOntoNewest*/ false);
+		FRunResult ThreeSets;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, ThreeSets))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("SUPERSEDED|offTruth=%d,%d|end=%.3f,%.3f|steps=%llu|threeSetSteps=%llu|foldedOverLanded=%llu|threeSetFoldedOverLanded=%llu|cuts=%s"),
+			Superseded.TicksOffTruth[0], Superseded.TicksOffTruth[2], Superseded.TruthErrorAtEndCm[0], Superseded.TruthErrorAtEndCm[2], static_cast<unsigned long long>(Superseded.ReplayFrames), static_cast<unsigned long long>(ThreeSets.ReplayFrames),
+			static_cast<unsigned long long>(Superseded.BoundaryCapturesMarkedStale), static_cast<unsigned long long>(ThreeSets.BoundaryCapturesMarkedStale), *Superseded.LastCuts));
+		TestTrue(FString::Printf(TEXT("groups folded over the superseded landings (%llu captures with a landing in them)"), static_cast<unsigned long long>(Superseded.BoundaryCapturesMarkedStale)), Superseded.BoundaryCapturesMarkedStale > 0);
+		TestTrue(FString::Printf(TEXT("and took fewer steps than with the in-between landing on its own objects, where the group ends for it (%llu vs %llu)"), static_cast<unsigned long long>(Superseded.ReplayFrames), static_cast<unsigned long long>(ThreeSets.ReplayFrames)), Superseded.ReplayFrames < ThreeSets.ReplayFrames);
+		TestTrue(FString::Printf(TEXT("the set landing oldest stays on the truth (%d ticks off, %.3f cm at the end)"), Superseded.TicksOffTruth[0], Superseded.TruthErrorAtEndCm[0]), Superseded.TicksOffTruth[0] == 0 && Superseded.TruthErrorAtEndCm[0] < 0.1);
+		TestTrue(FString::Printf(TEXT("the set with the superseded landing stays on the truth (%d ticks off, %.3f cm at the end)"), Superseded.TicksOffTruth[2], Superseded.TruthErrorAtEndCm[2]), Superseded.TicksOffTruth[2] == 0 && Superseded.TruthErrorAtEndCm[2] < 0.1);
+	});
+
+	It(TEXT("the state cache's folded-group calls rewrite each channel a passed-over slot predicts, leave a played-back source's ring alone, and keep a capture that was stale before the step stale while a tracked source in it was left out (variable tick independent)"), [this]()
+	{
+		/** Worlds and sources as any run sets them up, resimulated frame by frame; the cache's folded-group calls are then made directly, as a coalesced step makes them. */
+		bSourcesWithOpaque = true;
+		bWithPlayedBackSet = true;
+		FRunResult Setup;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ false, 10, 16, 8, 40, Setup))
+		{
+			return;
+		}
+		if (!LateSources.Create(Fixture.ClientContext.World, 10, 30.0))
+		{
+			AddError(TEXT("Could not create the late sources on the client"));
+			return;
+		}
+		Fixture.Tick(12);
+		UCadenceStateCacheSubsystem* Cache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
+		const uint64 Head = UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World);
+		/** The folded frames: the step passes over the captures after the first up to the last and ends in the one after it. */
+		const uint64 First = Head - 6;
+		const uint64 Last = Head - 2;
+		auto CountStale = [Cache, First, Last]()
+		{
+			int32 Num = 0;
+			for (uint64 Frame = First + 1; Frame <= Last; ++Frame)
+			{
+				Num += Cache->IsCaptureStale(Frame) ? 1 : 0;
+			}
+			return Num;
+		};
+		auto FrameDt = [](uint64) { return 1.0 / 60.0; };
+		auto FoldOver = [Cache, First, Last, &FrameDt](const TArray<UObject*>& Objects)
+		{
+			Cache->BeginFoldedGroup(Objects, First, Last + 1);
+			Cache->MarkCapturesStale(First + 1, Last);
+			Cache->InterpolateFoldedCaptures(First, Last, FrameDt);
+		};
+		TArray<UObject*> Predicted;
+		Sources.GetObjects(Predicted);
+		TArray<UObject*> PredictedAndPlayedBack = Predicted;
+		PlayedBackSources.GetObjects(PredictedAndPlayedBack);
+		TArray<UObject*> Everything = PredictedAndPlayedBack;
+		LateSources.GetObjects(Everything);
+		if (!TestEqual(TEXT("no capture of the range is stale after frame-by-frame resims"), CountStale(), 0))
+		{
+			return;
+		}
+
+		/** A step over captures that were usable: the late sources it leaves out do not hold them back, and the played-back sources get no slot written. */
+		const uint64 SlotsBefore = Cache->GetCounters().NumSlotsInterpolated;
+		Cache->BeginFoldedGroup(PredictedAndPlayedBack, First, Last + 1);
+		Cache->MarkCapturesStale(First + 1, Last);
+		const int32 NumPassedOver = CountStale();
+		Cache->InterpolateFoldedCaptures(First, Last, FrameDt);
+		const uint64 SlotsWritten = Cache->GetCounters().NumSlotsInterpolated - SlotsBefore;
+		TestTrue(FString::Printf(TEXT("the step passed over captures (%d)"), NumPassedOver), NumPassedOver > 0);
+		TestEqual(TEXT("the captures are usable again, the sources the step left out notwithstanding"), CountStale(), 0);
+		TestEqual(TEXT("a slot was written for each predicted source in each capture, none for a played-back one"), SlotsWritten, static_cast<uint64>(NumPassedOver * Sources.Num()));
+
+		/** A var landed in a passed-over slot: the summary beside it is the step's to rewrite, the var stays the server's. */
+		UCadencePerfTrackedObject* Moved = Predicted.IsEmpty() ? nullptr : Cast<UCadencePerfTrackedObject>(Predicted[0]);
+		if (Moved == nullptr)
+		{
+			AddError(TEXT("The first tracked source is no perf object"));
+			return;
+		}
+		const uint64 LandedFrame = Cache->SnapToCaptureFrame(First + 1);
+		const TConstArrayView<uint8> VarBytes(reinterpret_cast<const uint8*>(&CorrectedVar), sizeof(FVector));
+		if (!TestTrue(TEXT("the first passed-over frame is a capture and takes the server's var"), LandedFrame == First + 1 && Cache->TryConsumeAuthoritativeOpaqueState(Moved, LandedFrame, VarBytes)))
+		{
+			return;
+		}
+		Moved->Location.X += 1000.0;
+		FoldOver(PredictedAndPlayedBack);
+		FCadenceBodyState Rewritten;
+		TArray<uint8> KeptVar;
+		const bool bRead = Cache->ReadCachedState(Moved, LandedFrame, Rewritten) && Cache->ReadOpaqueState(Moved, LandedFrame, KeptVar);
+		TestTrue(FString::Printf(TEXT("the summary beside the landed var was rewritten from the step (%.1f cm from the object)"), bRead ? FMath::Abs(Rewritten.X.X - Moved->Location.X) : -1.0), bRead && FMath::Abs(Rewritten.X.X - Moved->Location.X) < 0.1);
+		TestTrue(TEXT("the landed var is still the server's"), bRead && KeptVar.Num() == VarBytes.Num() && FMemory::Memcmp(KeptVar.GetData(), VarBytes.GetData(), VarBytes.Num()) == 0);
+		TestEqual(TEXT("and the captures are usable"), CountStale(), 0);
+
+		/** Captures an earlier step left stale: a step that leaves tracked sources out does not make them usable, one that takes every source does. */
+		Cache->MarkCapturesStale(First + 1, Last);
+		FoldOver(PredictedAndPlayedBack);
+		TestEqual(TEXT("captures stale before the step stay stale while the late sources are left out"), CountStale(), NumPassedOver);
+		FoldOver(Everything);
+		TestEqual(TEXT("and are usable once a step takes every tracked source"), CountStale(), 0);
+
+		/** A source the step recomputes but cannot read at its start has nothing to interpolate from: its slots keep what no resim recomputed, so the captures stay stale, as they do when its end cannot be read. */
+		Sources.SetUnreadable(true);
+		Cache->BeginFoldedGroup(Everything, First, Last + 1);
+		Sources.SetUnreadable(false);
+		Cache->MarkCapturesStale(First + 1, Last);
+		Cache->InterpolateFoldedCaptures(First, Last, FrameDt);
+		TestEqual(TEXT("captures stay stale when sources could not be read at the step's start"), CountStale(), NumPassedOver);
+		FoldOver(Everything);
+		TestEqual(TEXT("and are usable again after a step that could read them"), CountStale(), 0);
+
+		/** A source that was played back when the step began and took a predicted write during it is the resim's to recompute from then on: its slots were left alone, so the captures stay stale. */
+		Cache->BeginFoldedGroup(Everything, First, Last + 1);
+		PlayedBackSources.SetPlayedBack(false);
+		Cache->MarkCapturesStale(First + 1, Last);
+		Cache->InterpolateFoldedCaptures(First, Last, FrameDt);
+		TestEqual(TEXT("captures stay stale when a played-back source took a predicted write during the step"), CountStale(), NumPassedOver);
+		PlayedBackSources.SetPlayedBack(true);
+		FoldOver(Everything);
+		TestEqual(TEXT("and are usable again once the source is played back as the step began"), CountStale(), 0);
+	});
+
+	It(TEXT("a var the server corrected once stays corrected while later resims start from captures a coalesced step passed over, and with cadence.Resim.Coalescing.InterpolatedOpaque 0 those captures give the old value back (variable tick independent)"), [this]()
+	{
+		auto Configure = [this](int32 OpaquePolicy)
+		{
+			VarCorrectionTick = 100;
+			ConfigureCVars = [OpaquePolicy](FScopedCVars& CVars)
+			{
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 3);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts"), 16);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolateFoldedCaptures"), 1);
+				CVars.SetInt(TEXT("cadence.Resim.Coalescing.InterpolatedOpaque"), OpaquePolicy);
+			};
+		};
+		/** Feeds every 7 ticks against groups of 3: the rewind frames walk through every phase of the groups, so resims start from passed-over captures. */
+		Configure(2);
+		FRunResult Kept;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 7, 300, Kept))
+		{
+			return;
+		}
+		Finish();
+		Configure(0);
+		FRunResult Forward;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 7, 300, Forward))
+		{
+			return;
+		}
+		Finish();
+		Configure(2);
+		FRunResult Plain;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ false, 10, 16, 7, 300, Plain))
+		{
+			return;
+		}
+		AddInfo(FString::Printf(TEXT("CORRECTEDVAR|holding=%d|capturesWithout=%d|forwardHolding=%d|forwardCapturesWithout=%d|plainHolding=%d|plainCapturesWithout=%d|interpolated=%llu"),
+			Kept.SourcesHoldingVar, Kept.CapturesWithoutVar, Forward.SourcesHoldingVar, Forward.CapturesWithoutVar, Plain.SourcesHoldingVar, Plain.CapturesWithoutVar, static_cast<unsigned long long>(Kept.CapturesInterpolated)));
+		TestEqual(TEXT("frame by frame, every source holds the server's var at the end"), Plain.SourcesHoldingVar, 10);
+		TestTrue(FString::Printf(TEXT("captures were interpolated (%llu)"), static_cast<unsigned long long>(Kept.CapturesInterpolated)), Kept.CapturesInterpolated > 0);
+		TestEqual(TEXT("coalesced, every source holds the server's var at the end"), Kept.SourcesHoldingVar, 10);
+		TestEqual(TEXT("and none of its captures of the last 30 frames holds another value"), Kept.CapturesWithoutVar, 0);
+		TestTrue(FString::Printf(TEXT("with the forward pass's opaque state kept in every passed-over capture, sources lose the var (%d of 10 hold it)"), Forward.SourcesHoldingVar), Forward.SourcesHoldingVar < 10);
+	});
+
+	It(TEXT("cadence.Resim.Coalescing.ForceGroupMs folds whole frames up to that much recorded time into every step (variable tick independent)"), [this]()
+	{
+		ConfigureCVars = [this](FScopedCVars& CVars)
+		{
+			CVars.SetString(TEXT("cadence.Resim.Coalescing.ForceGroupMs"), *FString::Printf(TEXT("%.3f"), 2.0 * UCadenceSubsystem::GetPhysicsStepSeconds(Fixture.ClientContext.World) * 1000.0));
+		};
+		FRunResult Forced;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Forced))
+		{
+			return;
+		}
+		Finish();
+		FRunResult Plain;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ false, /*bOpaque*/ false, 10, 16, 8, 300, Plain))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("the force sized steps (%llu)"), static_cast<unsigned long long>(Forced.ForcedGroups)), Forced.ForcedGroups > 0);
+		TestTrue(FString::Printf(TEXT("frames were folded (%llu)"), static_cast<unsigned long long>(Forced.CoalescedFrames)), Forced.CoalescedFrames > 0);
+		TestTrue(FString::Printf(TEXT("no group stands for more than the forced time (%.4f s of %.4f)"), Forced.LargestGroupSeconds, 2.0 * Forced.StepSeconds), Forced.LargestGroupSeconds <= 2.0 * Forced.StepSeconds + 1.0e-6);
+		TestTrue(FString::Printf(TEXT("the first step is a group, no accurate head (%d frames)"), Forced.LastGroups.IsEmpty() ? 0 : Forced.LastGroups[0]), !Forced.LastGroups.IsEmpty() && Forced.LastGroups[0] > 1);
+		const double MaxDiff = LargestDifference(Forced.FinalX, Plain.FinalX);
+		TestTrue(FString::Printf(TEXT("the sources end where the plain run's do (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
+	});
+
+	It(TEXT("cadence.Resim.Coalescing.ForceGroupFrames -1 asks for the whole resim as one step: the time cap still cuts it, and ForceIgnoreCuts 31 removes every cut (variable tick independent)"), [this]()
+	{
+		ConfigureCVars = [](FScopedCVars& CVars)
+		{
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), -1);
+		};
+		FRunResult Capped;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Capped))
+		{
+			return;
+		}
+		Finish();
+		ConfigureCVars = [](FScopedCVars& CVars)
+		{
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), -1);
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts"), 31);
+		};
+		FRunResult Whole;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ false, 10, 16, 8, 300, Whole))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("with the cap, no group stands for more than it (%.4f s of %.4f) and it cut groups (%llu)"), Capped.LargestGroupSeconds, 3.0 * Capped.StepSeconds, static_cast<unsigned long long>(Capped.CutAtTimeCap)), Capped.LargestGroupSeconds <= 3.0 * Capped.StepSeconds + 1.0e-6 && Capped.CutAtTimeCap > 0);
+		TestTrue(FString::Printf(TEXT("the capped steps name the time cap (%s)"), *Capped.LastCuts), Capped.LastCuts.Contains(TEXT("T")));
+		TestEqual(TEXT("without the cap nothing was cut by it"), Whole.CutAtTimeCap, static_cast<uint64>(0));
+		TestTrue(FString::Printf(TEXT("without the cap a group stands for more than it (%.4f s)"), Whole.LargestGroupSeconds), Whole.LargestGroupSeconds > 3.0 * Whole.StepSeconds);
+		TestTrue(FString::Printf(TEXT("every cut ignored, a resim is one step (%d steps, %s)"), Whole.LastGroups.Num(), *Whole.LastCuts), Whole.LastGroups.Num() == 1 && Whole.LastCuts == TEXT("H"));
+		const double MaxDiff = LargestDifference(Whole.FinalX, Capped.FinalX);
+		TestTrue(FString::Printf(TEXT("linear motion ends in the same place either way (largest difference %.4f cm)"), MaxDiff), MaxDiff < 0.1);
+	});
+
+	It(TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts 1 lets a forced group step across a var payload, which no forced group does without it (variable tick independent)"), [this]()
+	{
+		ConfigureCVars = [](FScopedCVars& CVars)
+		{
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 4);
+		};
+		FRunResult Cut;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ true, 10, 16, 8, 300, Cut))
+		{
+			return;
+		}
+		Finish();
+		ConfigureCVars = [](FScopedCVars& CVars)
+		{
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), 4);
+			CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts"), 1);
+		};
+		FRunResult Ignored;
+		if (!Run(FFrameTimes::EMode::VariableIndependent, /*bCoalesce*/ true, /*bOpaque*/ true, 10, 16, 8, 300, Ignored))
+		{
+			return;
+		}
+		TestTrue(FString::Printf(TEXT("payloads landed in both runs (%d, %d)"), Cut.Boundaries, Ignored.Boundaries), Cut.Boundaries > 0 && Ignored.Boundaries > 0);
+		TestEqual(TEXT("with the cut no group stepped over a landed capture"), Cut.BoundaryCapturesMarkedStale, static_cast<uint64>(0));
+		TestTrue(FString::Printf(TEXT("the cut ended groups at landed states (%llu)"), static_cast<unsigned long long>(Cut.CutAtBoundary)), Cut.CutAtBoundary > 0);
+		TestTrue(FString::Printf(TEXT("without it groups stepped over landed captures (%llu)"), static_cast<unsigned long long>(Ignored.BoundaryCapturesMarkedStale)), Ignored.BoundaryCapturesMarkedStale > 0);
+		TestTrue(FString::Printf(TEXT("and fewer were cut at one (%llu)"), static_cast<unsigned long long>(Ignored.CutAtBoundary)), Ignored.CutAtBoundary < Cut.CutAtBoundary);
 	});
 
 	It(TEXT("with cadence.Resim.Coalescing.AccurateHeadFrames 0 the first step of a forced coalesced resim is already a group, sized from the running average (variable tick independent)"), [this]()

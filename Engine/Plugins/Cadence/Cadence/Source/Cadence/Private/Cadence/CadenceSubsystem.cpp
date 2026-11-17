@@ -497,19 +497,39 @@ namespace
 		TEXT("Frames at the start of a resim that always resim one by one, before the groups begin; 0 lets the first step be a group, sized from the running average of earlier steps' cost (CostAverageWeight). Default 1."),
 		ECVF_Default);
 
-	int32 GCadenceResimCoalescingCutAtRemoteEdges = 0;
-	FAutoConsoleVariableRef CVarResimCoalescingCutAtRemoteEdges(
-		TEXT("cadence.Resim.Coalescing.CutAtRemoteEdges"),
-		GCadenceResimCoalescingCutAtRemoteEdges,
-		TEXT("Client, variable frame: 1 = a remote player's press or release also starts a step in a resim that re-fires that player, as the local player's always does; 0 (default) = a remote player's edges resolve over the group's span as the server resolves a frame\n")
-		TEXT("(a proxy's release inside a group loses the motion before it until the next server state corrects the proxy), so a populated match, where some player presses or releases in nearly every frame, keeps folding."),
+	float GCadenceResimCoalescingStage2Pressure = 0.5f;
+	FAutoConsoleVariableRef CVarResimCoalescingStage2Pressure(
+		TEXT("cadence.Resim.Coalescing.Stage2Pressure"),
+		GCadenceResimCoalescingStage2Pressure,
+		TEXT("Client, variable frame, Stage 0: with the predicts breaker's bucket at or past this fraction of its capacity a resim runs at stage 2 and folds over the local player's edges. Default 0.5, the bucket half full; 0 or below never escalates on the bucket."),
+		ECVF_Default);
+
+	float GCadenceResimCoalescingStage2OverBudget = 1.5f;
+	FAutoConsoleVariableRef CVarResimCoalescingStage2OverBudget(
+		TEXT("cadence.Resim.Coalescing.Stage2OverBudget"),
+		GCadenceResimCoalescingStage2OverBudget,
+		TEXT("Client, variable frame, Stage 0: with a frame or a predicts budget in force, when the previous resim took this many times its budget of wall time or more, the next one runs at stage 2. Default 1.5; 0 or below never escalates on an overrun."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingStage2WhenStepsDoNotFit = 1;
+	FAutoConsoleVariableRef CVarResimCoalescingStage2WhenStepsDoNotFit(
+		TEXT("cadence.Resim.Coalescing.Stage2WhenStepsDoNotFit"),
+		GCadenceResimCoalescingStage2WhenStepsDoNotFit,
+		TEXT("Client, variable frame, Stage 0: 1 (default) a resim whose allowance cannot pay for one step per local edge in its span, at the running-average step cost, runs at stage 2 instead of running the steps the edges ask for. 0 never escalates on the step count."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingStage2MaxEdgeFrames = 2;
+	FAutoConsoleVariableRef CVarResimCoalescingStage2MaxEdgeFrames(
+		TEXT("cadence.Resim.Coalescing.Stage2MaxEdgeFrames"),
+		GCadenceResimCoalescingStage2MaxEdgeFrames,
+		TEXT("Client, variable frame, stage 2: the most frames with an edge of the local player (a press, a release, a threshold crossing) one group folds over, its own first frame counted; the next such frame starts a step. Default 2: a press and its release, or a release and the next press, which the span's re-fire raises in the order they happened. More transitions of one action in a span cannot be raised in order, each event firing once. 0 = no limit."),
 		ECVF_Default);
 
 	int32 GCadenceResimCoalescingFoldOverLandedStates = 1;
 	FAutoConsoleVariableRef CVarResimCoalescingFoldOverLandedStates(
 		TEXT("cadence.Resim.Coalescing.FoldOverLandedStates"),
 		GCadenceResimCoalescingFoldOverLandedStates,
-		TEXT("Client, variable frame: 1 (default) = a coalesced group may fold over captures where a server state landed; those landings are not applied by this resim (the captures are marked stale) and the object's next landing corrects them in a later resim; the group still ends at the newest landing inside it, so the recapture after it is fresh and the next landing is judged there rather than rewinding to the group's start. 0 = a group ends before the first such capture, so the recapture there restores the landed state, and a populated match folds little. Either way a landing on a stale capture is applied as diverged and never skipped: there is no recomputed prediction to compare it with."),
+		TEXT("Client, variable frame: 1 (default) = a coalesced group may fold over captures where a server state landed; those landings are not applied by this resim (the captures are marked stale) and the object's next landing corrects them in a later resim; the group still ends at the newest landing inside it, so the recapture after it is fresh and the next landing is judged there rather than rewinding to the group's start. 0 = a group ends before the first such capture, so the recapture there restores the landed state, and a populated match folds little. With 1 a group never folds over the newest landed state of an object the resim corrects: it ends before that capture, so the recapture there restores the state; only landings a newer one superseded are folded over. Either way a landing on a stale capture is applied as diverged and never skipped: there is no recomputed prediction to compare it with."),
 		ECVF_Default);
 
 	int32 GCadenceResimCoalescingLandingWindowGroupFrames = 2;
@@ -537,7 +557,28 @@ namespace
 	FAutoConsoleVariableRef CVarResimCoalescingForceGroupFrames(
 		TEXT("cadence.Resim.Coalescing.ForceGroupFrames"),
 		GCadenceResimCoalescingForceGroupFrames,
-		TEXT("Client, variable frame, tests and diagnosis, with Enable on: N > 1 folds N recorded frames into every resimulated step, accurate head and budget ignored (a landed state, an input edge and the time cap still cut a group), so a coalesced pass over the desync specs compares with the plain one (CADENCE_COALESCE_PASS=N in the test environment). Default 0, off."),
+		TEXT("Client, variable frame, tests and diagnosis, with Enable on: N > 1 folds N recorded frames into every resimulated step and a negative value folds the whole resim into one step, accurate head and budget ignored (a landed state, an input edge and the time cap still cut a group unless ForceIgnoreCuts removes them), so a coalesced pass over the desync specs compares with the plain one (CADENCE_COALESCE_PASS=N in the test environment). Default 0, off."),
+		ECVF_Default);
+
+	float GCadenceResimCoalescingForceGroupMs = 0.0f;
+	FAutoConsoleVariableRef CVarResimCoalescingForceGroupMs(
+		TEXT("cadence.Resim.Coalescing.ForceGroupMs"),
+		GCadenceResimCoalescingForceGroupMs,
+		TEXT("Client, variable frame, tests and diagnosis, with Enable on: every resimulated step folds whole recorded frames while their summed dt stays within this many milliseconds (the first frame always), accurate head and budget ignored: the time-based twin of ForceGroupFrames, which wins when both are set. Default 0, off."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingForceIgnoreCuts = 0;
+	FAutoConsoleVariableRef CVarResimCoalescingForceIgnoreCuts(
+		TEXT("cadence.Resim.Coalescing.ForceIgnoreCuts"),
+		GCadenceResimCoalescingForceIgnoreCuts,
+		TEXT("Client, variable frame, diagnosis, forced groups only (ForceGroupFrames or ForceGroupMs): a bitmask of the cuts a forced group ignores, so its shape is exactly the one asked for: 1 landed states, 2 timeout corrections, 4 the local player's input edges, 16 the time cap MaxStepMs (8 is unused: a remote player's edges never cut). The forced shapes may desync; the budget-sized groups never read this. Default 0, every cut stands."),
+		ECVF_Default);
+
+	int32 GCadenceResimCoalescingStage = 0;
+	FAutoConsoleVariableRef CVarResimCoalescingStage(
+		TEXT("cadence.Resim.Coalescing.Stage"),
+		GCadenceResimCoalescingStage,
+		TEXT("Client, variable frame: how far a coalesced resim trades accuracy for steps. Stage 1: the local player's presses, releases and threshold crossings start a step. Stage 2: the groups fold over the local player's edges (presses and the dt-weighted mean level before the step, the release the span ends on after it). 0 (default) picks the stage per resim: 1 until Stage2Pressure, Stage2OverBudget or Stage2WhenStepsDoNotFit says 2. 1 or 2 pins it. A remote player's edges never start a step at either stage, and a state that lands inside a folded group is judged at its own capture (cadence.Resim.Coalescing.InterpolateFoldedCaptures)."),
 		ECVF_Default);
 
 	float GCadencePerfFrameBudgetPhysicsSteps = 2.0f;
@@ -1342,10 +1383,19 @@ void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime, con
 		/** A replayed frame's input re-fires first, where the forward frame's input preceded everything. */
 		if (Replay != nullptr)
 		{
+			TGuardValue<ECadenceSpanInputPhase> PhaseGuard(ResimInputPhase, Replay->bEndEventsAfterStep ? ECadenceSpanInputPhase::BeforeStep : ECadenceSpanInputPhase::All);
 			RefireReplayInput(*Replay);
 		}
 
 		PredictedStep.Broadcast(DeltaTime);
+
+		/** A step that folded over the local player's edges: the release its span ends on is raised now, after the step integrated the level held before it and its grouped component moves landed, as the next frame's input would find them. */
+		if (Replay != nullptr && Replay->bEndEventsAfterStep)
+		{
+			World->ProcessPendingGroupMoves();
+			TGuardValue<ECadenceSpanInputPhase> PhaseGuard(ResimInputPhase, ECadenceSpanInputPhase::AfterStep);
+			RefireReplayInput(*Replay);
+		}
 	}
 
 	/** Grouped component moves land in this step, not a later one. */
@@ -1385,9 +1435,9 @@ void UCadenceSubsystem::RefireRecordedInput(UWorld* World, uint64 FirstFrame, ui
 		if (LastFrame > FirstFrame)
 		{
 			/** A coalesced step: each binding fires once over the folded frames, a level as the frames' dt-weighted mean, as the server resolves a frame over its span. */
-			Recorder->ResimulateFrames(FirstFrame, LastFrame, FrameWeights, Filter, [](const UInputAction* Action) { return UCadenceInputSubsystem::IsCumulativeInputAction(Action); });
+			Recorder->ResimulateFrames(FirstFrame, LastFrame, FrameWeights, Filter, [](const UInputAction* Action) { return UCadenceInputSubsystem::IsCumulativeInputAction(Action); }, ResimInputPhase);
 		}
-		else
+		else if (ResimInputPhase != ECadenceSpanInputPhase::AfterStep)
 		{
 			Recorder->ResimulateFrame(FirstFrame, Filter);
 		}
@@ -2688,6 +2738,13 @@ void UCadenceSubsystem::PublishDriverStats(UWorld* World, int32 NumSubticks)
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtBoundary, (int32)DriverStats.TotalGroupsCutAtBoundary, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtInputEdge, (int32)DriverStats.TotalGroupsCutAtInputEdge, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, GroupsCutAtLandingWindow, (int32)DriverStats.TotalGroupsCutAtLandingWindow, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, GroupsCutAtTimeCap, (int32)DriverStats.TotalGroupsCutAtTimeCap, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, GroupsForced, (int32)DriverStats.TotalGroupsForced, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, LocalEdgesFoldedOver, (int32)DriverStats.TotalLocalEdgesFoldedOver, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimsFoldingEdges, (int32)DriverStats.TotalResimsFoldingEdges, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, CapturesInterpolated, (int32)DriverStats.TotalCapturesInterpolated, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimStage, DriverStats.LastResimStage, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(Cadence, ResimStageReason, DriverStats.LastStageReason, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, LandingLagFrames, (int32)DriverStats.LastLandingLagFrames, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(Cadence, SlowMode, DriverStats.bSlowMode ? 1 : 0, ECsvCustomStatOp::Set);
 	if (const UCadenceStateCacheSubsystem* HistoryStateCache = (World != nullptr && World->GetNetMode() == NM_Client) ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
@@ -2746,6 +2803,7 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 	Now.CutBoundary = S.TotalGroupsCutAtBoundary;
 	Now.CutEdge = S.TotalGroupsCutAtInputEdge;
 	Now.CutWindow = S.TotalGroupsCutAtLandingWindow;
+	Now.Interpolated = S.TotalCapturesInterpolated;
 	Now.DeferredForBudget = S.TotalResimDeferredForBudget;
 	Now.DeferredForPredicts = S.TotalResimDeferredForPredicts;
 	Now.Stopped = S.TotalResimStoppedForPredicts;
@@ -2779,17 +2837,26 @@ void UCadenceSubsystem::LogBudgetFrame(const UWorld* World, const verse::FClient
 			Groups += FString::Printf(TEXT("%s%d"), Index > 0 ? TEXT(",") : TEXT(""), S.LastResimGroupFrames[Index]);
 		}
 	}
+	/** One letter per step of the groups field, in order: what ended it (FCadenceDriverStats::LastResimGroupCuts). */
+	FString Cuts;
+	if (Resims > 0)
+	{
+		for (const TCHAR Cut : S.LastResimGroupCuts)
+		{
+			Cuts.AppendChar(Cut);
+		}
+	}
 	const uint64 NowCycles = FPlatformTime::Cycles64();
 	/** The guard timer arms after every resim; only with the guard on does it hold anything, so the field says 0 otherwise. */
 	const double GuardLeftMs = (GCadenceResimGuardFromPerformanceCollapse != 0 && ResimGuardUntilCycles > NowCycles) ? static_cast<double>(ResimGuardUntilCycles - NowCycles) * FPlatformTime::GetSecondsPerCycle64() * 1000.0 : 0.0;
 	const unsigned long long CooldownLeft = (ResimCooldownUntilFrame > CadenceFrameNumber + 1) ? static_cast<unsigned long long>(ResimCooldownUntilFrame - CadenceFrameNumber - 1) : 0;
 	/** Cadence's own time this frame: from the frame's start to here, less the world tick it ran inside. */
 	const double CadenceFrameMs = (FrameBeginCycles != 0) ? FMath::Max(static_cast<double>(NowCycles - FrameBeginCycles) * FPlatformTime::GetSecondsPerCycle64() - S.LastWorldTickSeconds, 0.0) * 1000.0 : 0.0;
-	UE_LOGF(LogCadence, Display, "CADENCEBUDGET|t=%.3f|f=%llu|dt=%.1f|resims=%llu|ptResims=%llu|skipped=%llu|depth=%d|steps=%d|groups=%ls|folded=%llu|byBudget=%llu|groupMaxDt=%.1f|cutBoundary=%llu|cutEdge=%llu|cutWindow=%llu|landingLag=%llu|frameBudget=%.2f|allow=%.2f|predRemainAtDrive=%.2f|charged=%.3f|chargedStep=%.3f|stepWall=%.3f|deferBudget=%llu|deferPredicts=%llu|stopped=%llu|drops=%llu|guardHeld=%llu|guardLeftMs=%.1f|cooldownHeld=%llu|cooldownLeft=%llu|servedBeforeAgeOut=%llu|overruns=%llu|worldTickMs=%.2f|cadenceMs=%.2f|resimWallMs=%.2f|advFrames=%llu|heldTargets=%d|bkBudget=%.2f|bkSpent=%.2f|bkRemain=%.2f|bkLevel=%.2f|bkCap=%.0f|bkPressure=%.2f|bkAborted=%d|bkTripped=%d|coalesce=%d|usePredicts=%d|guard=%d|slow=%d",
+	UE_LOGF(LogCadence, Display, "CADENCEBUDGET|t=%.3f|f=%llu|dt=%.1f|resims=%llu|ptResims=%llu|skipped=%llu|depth=%d|steps=%d|groups=%ls|cuts=%ls|stage=%d|stageReason=%d|folded=%llu|byBudget=%llu|groupMaxDt=%.1f|cutBoundary=%llu|cutEdge=%llu|cutWindow=%llu|interp=%llu|landingLag=%llu|frameBudget=%.2f|allow=%.2f|predRemainAtDrive=%.2f|charged=%.3f|chargedStep=%.3f|stepWall=%.3f|deferBudget=%llu|deferPredicts=%llu|stopped=%llu|drops=%llu|guardHeld=%llu|guardLeftMs=%.1f|cooldownHeld=%llu|cooldownLeft=%llu|servedBeforeAgeOut=%llu|overruns=%llu|worldTickMs=%.2f|cadenceMs=%.2f|resimWallMs=%.2f|advFrames=%llu|heldTargets=%d|bkBudget=%.2f|bkSpent=%.2f|bkRemain=%.2f|bkLevel=%.2f|bkCap=%.0f|bkPressure=%.2f|bkAborted=%d|bkTripped=%d|coalesce=%d|usePredicts=%d|guard=%d|slow=%d",
 		World->GetRealTimeSeconds(), (unsigned long long)CadenceFrameNumber, World->DeltaTimeSeconds * 1000.0,
-		Resims, PhysicsResims, Skipped, Resims > 0 ? S.LastResimSpanFrames : 0, Resims > 0 ? S.LastResimGroupFrames.Num() : 0, *Groups,
+		Resims, PhysicsResims, Skipped, Resims > 0 ? S.LastResimSpanFrames : 0, Resims > 0 ? S.LastResimGroupFrames.Num() : 0, *Groups, *Cuts, Resims > 0 ? S.LastResimStage : 0, Resims > 0 ? S.LastStageReason : 0,
 		Delta(Now.Coalesced, Prev.Coalesced), Delta(Now.CoalescedByBudget, Prev.CoalescedByBudget), Resims > 0 ? S.LastCoalesceStepSeconds * 1000.0 : 0.0,
-		Delta(Now.CutBoundary, Prev.CutBoundary), Delta(Now.CutEdge, Prev.CutEdge), Delta(Now.CutWindow, Prev.CutWindow), (unsigned long long)S.LastLandingLagFrames,
+		Delta(Now.CutBoundary, Prev.CutBoundary), Delta(Now.CutEdge, Prev.CutEdge), Delta(Now.CutWindow, Prev.CutWindow), Delta(Now.Interpolated, Prev.Interpolated), (unsigned long long)S.LastLandingLagFrames,
 		S.FrameBudgetSeconds * 1000.0, S.LastResimBudgetSeconds * 1000.0, S.PredictsRemainingAtDriveSeconds * 1000.0,
 		Resims > 0 ? S.LastResimChargedSeconds * 1000.0 : 0.0, S.LastResimChargedStepSeconds * 1000.0, S.LastResimStepSeconds * 1000.0,
 		Delta(Now.DeferredForBudget, Prev.DeferredForBudget), Delta(Now.DeferredForPredicts, Prev.DeferredForPredicts), Delta(Now.Stopped, Prev.Stopped), Delta(Now.Drops, Prev.Drops),
@@ -3493,6 +3560,11 @@ bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayF
 	OutContext.bPhysicsRewound = bPhysicsRewound;
 	OutContext.NumCorrections = Targets.Num();
 	OutContext.NumSkipped = SkippedObjects.Num();
+	OutContext.NewestLandedFrames.Reset();
+	if (OutContext.bVariableFrame && !bPhysicsRewound && GCadenceResimCoalescingEnable != 0)
+	{
+		StateCache->BeginCoalescedResim(Targets, RewindFrame, CadenceFrameNumber, OutContext.NewestLandedFrames);
+	}
 
 	/** With nothing tracked and nothing queued, a replay of input alone is safe: the resim restores the bodies it drives, and their recorded forces must not outlive a corrected input. */
 	const bool bReplayInputOnly = OutContext.ReplayObjects.IsEmpty() && SkippedObjects.IsEmpty() && Targets.IsEmpty() && !OutContext.ReplayPlayers.IsEmpty();
@@ -3651,13 +3723,22 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 		/** Coalescing: after the accurate head each step is sized from the last step's measured cost against what is left of the budget, so the groups spread the remainder evenly and re-size as the cost moves; a group folds whole recorded frames, never more than the time cap of summed dt, and never across a capture where a payload, a summary or an timeout-corrected state landed (only its recapture restores them). ForceGroupFrames folds that many frames at every step, for the specs and the coalesced desync pass. */
 		const int32 ForceGroupFrames = GCadenceResimCoalescingForceGroupFrames;
 		const bool bGameThreadOnly = ReplayContext.bVariableFrame && !ReplayContext.bPhysicsRewound && ReplayContext.StateCache != nullptr;
-		const bool bForce = ForceGroupFrames > 1 && bGameThreadOnly && GCadenceResimCoalescingEnable != 0;
+		const double ForceGroupSeconds = static_cast<double>(FMath::Max(GCadenceResimCoalescingForceGroupMs, 0.0f)) * 0.001;
+		const bool bForce = (ForceGroupFrames > 1 || ForceGroupFrames < 0 || ForceGroupSeconds > 0.0) && bGameThreadOnly && GCadenceResimCoalescingEnable != 0;
+		/** The cuts a forced group ignores (ForceIgnoreCuts); the budget-sized groups keep every cut. */
+		const int32 IgnoreCuts = bForce ? GCadenceResimCoalescingForceIgnoreCuts : 0;
+		const bool bCutAtBoundaries = (IgnoreCuts & 1) == 0;
+		const bool bCutAtTimeouts = (IgnoreCuts & 2) == 0;
+		const bool bCutAtTimeCap = (IgnoreCuts & 16) == 0;
+		DriverStats.LastResimGroupCuts.Reset();
 		const bool bCoalesce = GCadenceResimCoalescingEnable != 0 && bGameThreadOnly;
 		const int32 AccurateHeadFrames = FMath::Max(GCadenceResimCoalescingAccurateHeadFrames, 0);
 		const double StepSeconds = GetPhysicsStepSeconds(ReplayContext.World);
 		const double MaxStepSeconds = UE::Cadence::ResimBudget::MaxStepSecondsFrom(GCadenceResimCoalescingMaxStepMs);
 		/** The landing window: the frames behind the head where server states still land, the largest landing lag of the last 64 to 128 frames plus a margin; a group inside it folds at most LandingWindowGroupFrames, so a landing on a stale capture rewinds a little, never to a distant group start. */
-		const int32 WindowGroupFrames = FMath::Max(GCadenceResimCoalescingLandingWindowGroupFrames, 0);
+		/** With interpolated captures a landing inside a group is judged at its own capture and resims from there, so the window has nothing to keep short. */
+		const bool bInterpolatesFoldedCaptures = UCadenceStateCacheSubsystem::InterpolatesFoldedCaptures();
+		const int32 WindowGroupFrames = bInterpolatesFoldedCaptures ? 0 : FMath::Max(GCadenceResimCoalescingLandingWindowGroupFrames, 0);
 		const uint64 LandingLagFrames = (bCoalesce && ReplayContext.StateCache != nullptr) ? ReplayContext.StateCache->RecentLandingLagFrames() : 0;
 		const uint64 WindowFrames = LandingLagFrames + static_cast<uint64>(FMath::Max(GCadenceResimCoalescingLandingWindowMarginFrames, 0));
 		const uint64 WindowStartFrame = (WindowFrames < ReplayContext.LiveHeadFrame) ? ReplayContext.LiveHeadFrame - WindowFrames : 0;
@@ -3677,18 +3758,64 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 		{
 			Avg = (Avg > 0.0) ? Avg + AverageWeight * (Sample - Avg) : Sample;
 		};
-		/** The edges that start steps in this resim: the local player's always (its recorders re-fire in every resim), a remote player's only when asked and the resim re-fires that player. */
-		TArray<int32, TInlineAllocator<8>> ResimulatedRemoteIds;
-		if (GCadenceResimCoalescingCutAtRemoteEdges != 0)
+		/** Only the local player's edges ever start a step; a remote player's resolve over the group's span as the server resolves a frame. */
+		static const TArray<int32, TInlineAllocator<8>> NoRemoteIds;
+		auto CountLocalEdges = [&ReplayContext](uint64 From, uint64 To)
 		{
-			for (const FCadenceReplayPlayer& ReplayPlayer : ReplayPlayers)
+			int32 Count = 0;
+			while (From < To)
 			{
-				if (const APlayerState* PS = (ReplayPlayer.Mode == ECadenceReplayInput::RemoteSinks) ? ReplayPlayer.Player.Get() : nullptr)
+				const uint64 EdgeFrame = ReplayContext.StateCache->FirstInputEdgeFrameAfter(From, To, /*bOwnerResimulated*/ true, NoRemoteIds);
+				if (EdgeFrame == TNumericLimits<uint64>::Max())
 				{
-					ResimulatedRemoteIds.AddUnique(PS->GetPlayerId());
+					break;
+				}
+				++Count;
+				From = EdgeFrame;
+			}
+			return Count;
+		};
+		/** The stage: edges split the groups while the resim can afford it (1); with the bucket filling, the last resim over its budget, or more edge steps than the allowance pays for, the groups fold over them (2), at the desync that costs. */
+		int32 Stage = FMath::Clamp(GCadenceResimCoalescingStage, 0, 2);
+		DriverStats.LastStageReason = (Stage != 0) ? 1 : 0;
+		if (Stage == 0)
+		{
+			Stage = 1;
+			/** The bucket as the drive read it for this resim: no read of its own, the breaker is read once per decision. */
+			const double Pressure = Allowance.bReadBreaker ? DriverStats.BreakerPressure : 0.0;
+			/** Without a frame or a predicts budget in force nothing real-time moves the stage: the fallback wall budget below only sizes the groups, and what a resim cost says nothing against a budget nobody set. */
+			const bool bHasBudget = Allowance.FrameSeconds >= 0.0 || bPredicts;
+			const double OverBudget = bHasBudget ? LastResimOverBudgetRatio : 0.0;
+			auto Reached = [](double Value, float Threshold) { return Threshold > 0.0f && Value >= static_cast<double>(Threshold); };
+			if (Reached(Pressure, GCadenceResimCoalescingStage2Pressure) || Reached(OverBudget, GCadenceResimCoalescingStage2OverBudget))
+			{
+				Stage = 2;
+				DriverStats.LastStageReason = Reached(Pressure, GCadenceResimCoalescingStage2Pressure) ? 2 : 3;
+			}
+			else if (GCadenceResimCoalescingStage2WhenStepsDoNotFit != 0 && bHasBudget && bCoalesce && FirstFrame < ReplayContext.LiveHeadFrame)
+			{
+				/** The accurate head's frames are a step each whatever they hold; past them one step, and one more per edge that starts a later frame: what cutting at every edge costs at the least. */
+				const uint64 HeadSteps = FMath::Min<uint64>(static_cast<uint64>(AccurateHeadFrames), ReplayContext.LiveHeadFrame - FirstFrame + 1);
+				const uint64 TailFirstFrame = FirstFrame + HeadSteps;
+				const double EdgeSteps = static_cast<double>(HeadSteps) + ((TailFirstFrame <= ReplayContext.LiveHeadFrame) ? static_cast<double>(1 + CountLocalEdges(TailFirstFrame, ReplayContext.LiveHeadFrame)) : 0.0);
+				const bool bWallDoesNotFit = Allowance.FrameSeconds >= 0.0 && DriverStats.AvgResimWallStepSeconds > 0.0 && EdgeSteps * DriverStats.AvgResimWallStepSeconds > WallBudgetSeconds;
+				const bool bPredictsDoesNotFit = bPredicts && DriverStats.AvgResimChargedStepSeconds > 0.0 && EdgeSteps * DriverStats.AvgResimChargedStepSeconds > PredictsLeft;
+				if (bWallDoesNotFit || bPredictsDoesNotFit)
+				{
+					Stage = 2;
+					DriverStats.LastStageReason = 4;
 				}
 			}
 		}
+		if (!bCoalesce)
+		{
+			Stage = 1;
+		}
+		DriverStats.LastResimStage = Stage;
+		const bool bCutAtLocalEdges = Stage < 2 && (IgnoreCuts & 4) == 0;
+		const int32 MaxFoldedEdgeFrames = (Stage >= 2 && (IgnoreCuts & 4) == 0 && bCoalesce) ? FMath::Max(GCadenceResimCoalescingStage2MaxEdgeFrames, 0) : 0;
+		bResimFoldsLocalEdges = !bCutAtLocalEdges && bCoalesce;
+		DriverStats.TotalResimsFoldingEdges += bResimFoldsLocalEdges ? 1 : 0;
 		auto FrameDtOf = [&ReplayContext](uint64 Frame) -> double
 		{
 			const FCadenceFrameMeta* Meta = ReplayContext.StateCache != nullptr ? ReplayContext.StateCache->FindFrameMeta(Frame) : nullptr;
@@ -3706,9 +3833,25 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			uint64 LastFrame = Frame;
 			const uint64 Remaining = ReplayContext.LiveHeadFrame - Frame + 1;
 			bool bByBudget = false;
+			/** What ended this step, for the budget log: the head or a plain frame until a size or a cut says otherwise. */
+			TCHAR CutReason = TEXT('H');
 			if (bForce)
 			{
-				LastFrame = FMath::Min(Frame + static_cast<uint64>(ForceGroupFrames) - 1, ReplayContext.LiveHeadFrame);
+				/** Frames win over milliseconds; a negative frame count is the whole resim. */
+				if (ForceGroupFrames > 1)
+				{
+					LastFrame = FMath::Min(Frame + static_cast<uint64>(ForceGroupFrames) - 1, ReplayContext.LiveHeadFrame);
+				}
+				else if (ForceGroupFrames < 0)
+				{
+					LastFrame = ReplayContext.LiveHeadFrame;
+				}
+				else
+				{
+					LastFrame = UE::Cadence::ResimBudget::LastFrameUnderTimeCap(Frame, ReplayContext.LiveHeadFrame, FrameDtOf, ForceGroupSeconds);
+				}
+				CutReason = (LastFrame < ReplayContext.LiveHeadFrame) ? TEXT('F') : TEXT('H');
+				++DriverStats.TotalGroupsForced;
 			}
 			else if (bCoalesce && StepsDone >= AccurateHeadFrames && Remaining > 1)
 			{
@@ -3731,18 +3874,33 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 				/** Inside the landing window a group folds at most LandingWindowGroupFrames; before it, it ends where the window starts. */
 				if (WindowGroupFrames > 0)
 				{
-					const uint64 WindowEnd = (Frame >= WindowStartFrame) ? Frame + static_cast<uint64>(WindowGroupFrames) - 1 : WindowStartFrame - 1;
+					const uint64 InsideWindowEnd = Frame + static_cast<uint64>(WindowGroupFrames) - 1;
+					const uint64 WindowEnd = (Frame >= WindowStartFrame) ? InsideWindowEnd : WindowStartFrame - 1;
 					if (WindowEnd < LastFrame)
 					{
 						LastFrame = WindowEnd;
 						++DriverStats.TotalGroupsCutAtLandingWindow;
+						CutReason = TEXT('W');
 					}
 				}
 				bByBudget = LastFrame > Frame && (Allowance.FrameSeconds >= 0.0 || bPredicts);
+				if (CutReason == TEXT('H') && LastFrame < ReplayContext.LiveHeadFrame)
+				{
+					CutReason = TEXT('B');
+				}
 			}
-			if (LastFrame > Frame)
+			if (LastFrame > Frame && bCutAtTimeCap)
 			{
-				LastFrame = UE::Cadence::ResimBudget::LastFrameUnderTimeCap(Frame, LastFrame, FrameDtOf, MaxStepSeconds);
+				const uint64 CappedFrame = UE::Cadence::ResimBudget::LastFrameUnderTimeCap(Frame, LastFrame, FrameDtOf, MaxStepSeconds);
+				if (CappedFrame < LastFrame)
+				{
+					LastFrame = CappedFrame;
+					++DriverStats.TotalGroupsCutAtTimeCap;
+					CutReason = TEXT('T');
+				}
+			}
+			if (LastFrame > Frame && bCutAtBoundaries)
+			{
 				/** Landed states inside the group: with FoldOverLandedStates (the default) the group folds over them but ends at the newest, so the recapture after it is fresh and the next landing is judged there instead of rewinding to the group's start; else the group ends before the first so the recapture there restores it. */
 				const bool bFoldOverLanded = GCadenceResimCoalescingFoldOverLandedStates != 0;
 				const uint64 Boundary = bFoldOverLanded ? ReplayContext.StateCache->LastBoundaryFrameAfter(Frame, LastFrame) : ReplayContext.StateCache->FirstBoundaryFrameAfter(Frame, LastFrame);
@@ -3751,20 +3909,69 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 				{
 					LastFrame = BoundaryEnd;
 					++DriverStats.TotalGroupsCutAtBoundary;
+					CutReason = TEXT('L');
 				}
+			}
+			if (LastFrame > Frame && bCutAtBoundaries)
+			{
+				/** The newest landed state of an object this resim corrects is restored only by the recapture at its frame: the group ends before it, whatever older landings it folds over on the way. */
+				for (const uint64 LandedFrame : ReplayContext.NewestLandedFrames)
+				{
+					if (LandedFrame > Frame)
+					{
+						if (LandedFrame - 1 < LastFrame)
+						{
+							LastFrame = LandedFrame - 1;
+							++DriverStats.TotalGroupsCutAtBoundary;
+							CutReason = TEXT('L');
+						}
+						break;
+					}
+				}
+			}
+			if (LastFrame > Frame && bCutAtTimeouts)
+			{
 				/** A timeout-corrected state is restored only by the recapture at its frame, so its boundary ends the group before it whatever FoldOverLandedStates says: a silent server sends no later landing to correct it. */
 				const uint64 TimeoutBoundary = ReplayContext.StateCache->FirstTimeoutBoundaryFrameAfter(Frame, LastFrame);
 				if (TimeoutBoundary != TNumericLimits<uint64>::Max() && TimeoutBoundary - 1 < LastFrame)
 				{
 					LastFrame = TimeoutBoundary - 1;
 					++DriverStats.TotalGroupsCutAtBoundary;
+					CutReason = TEXT('O');
 				}
-				/** A press or a release starts a step: a handler that sets its state on the edge integrates from it, as the server's frame did. */
-				const uint64 EdgeFrame = ReplayContext.StateCache->FirstInputEdgeFrameAfter(Frame, LastFrame, /*bOwnerResimulated*/ true, ResimulatedRemoteIds);
+			}
+			if (LastFrame > Frame)
+			{
+				/** A press or a release starts a step: a handler that sets its state on the edge integrates from it, as the server's frame did. From stage 2 the groups fold over them. */
+				const uint64 EdgeFrame = bCutAtLocalEdges ? ReplayContext.StateCache->FirstInputEdgeFrameAfter(Frame, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds) : TNumericLimits<uint64>::Max();
 				if (EdgeFrame != TNumericLimits<uint64>::Max())
 				{
 					LastFrame = EdgeFrame - 1;
 					++DriverStats.TotalGroupsCutAtInputEdge;
+					CutReason = TEXT('E');
+				}
+				/** From stage 2 a group holds Stage2MaxEdgeFrames of the local player's edge frames at most, its own first frame counted: the next one starts a step, so the span's re-fire has no more transitions than it raises in order. */
+				uint64 EdgeFrom = (Frame > 0) ? Frame - 1 : Frame;
+				for (int32 NumEdgeFrames = 0; MaxFoldedEdgeFrames > 0 && LastFrame > Frame;)
+				{
+					const uint64 FoldedEdgeFrame = ReplayContext.StateCache->FirstInputEdgeFrameAfter(EdgeFrom, LastFrame, /*bOwnerResimulated*/ true, NoRemoteIds);
+					if (FoldedEdgeFrame == TNumericLimits<uint64>::Max())
+					{
+						break;
+					}
+					if (++NumEdgeFrames > MaxFoldedEdgeFrames)
+					{
+						LastFrame = FoldedEdgeFrame - 1;
+						++DriverStats.TotalGroupsCutAtInputEdge;
+						CutReason = TEXT('E');
+						break;
+					}
+					EdgeFrom = FoldedEdgeFrame;
+				}
+				/** The local edges the group folds over, counted so a run shows the burst at work. */
+				if (!bCutAtLocalEdges && LastFrame > Frame)
+				{
+					DriverStats.TotalLocalEdgesFoldedOver += static_cast<uint64>(CountLocalEdges(Frame, LastFrame));
 				}
 			}
 			/** Never a step into a predicts budget that cannot pay for it (the breaker aborts a call that leaves exactly nothing, and skips one that starts with nothing): its handlers would not run and the frames would be mis-resimulated; the drive re-queues what is left for the next tick. */
@@ -3810,6 +4017,7 @@ UCadenceSubsystem::ECadenceResimOutcome UCadenceSubsystem::ReplayGameThreadToHea
 			if (DriverStats.LastResimGroupFrames.Num() < 64)
 			{
 				DriverStats.LastResimGroupFrames.Add(GroupFrames);
+				DriverStats.LastResimGroupCuts.Add(CutReason);
 			}
 			Frame = LastFrame + 1;
 			++StepsDone;
@@ -4310,6 +4518,11 @@ void UCadenceSubsystem::RefireReplayInput(const FCadenceActiveReplay& Replay)
 		}
 		CadenceFrameNumber = Replay.LastResimFrame;
 		RefireRecordedInput(World, Replay.ReplayFrame, Replay.LastResimFrame, ReplayContext.ResimObjectSet, FrameWeights);
+		/** After the step only the local player's trailing releases are owed: the other players' span fired whole before it. */
+		if (ResimInputPhase == ECadenceSpanInputPhase::AfterStep)
+		{
+			return;
+		}
 
 		/** Other players' input re-fires from the ring as forward did: with sub-step input once over the step's span of step instants (a group's span covers every frame it folds), else frame by frame, a coalesced group once over its span either way; a held level decays with its age. */
 		if ((CadenceIsSubStepInputEnabled() || Replay.LastResimFrame > Replay.ReplayFrame) && StepSeconds > 0.0 && ReplayContext.StateCache != nullptr)
@@ -4473,6 +4686,14 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 	Replay.ReplayFrame = ReplayFrame;
 	Replay.LastResimFrame = LastResimFrame;
 	Replay.ReplayPlayers = ReplayPlayers;
+	Replay.bEndEventsAfterStep = bResimFoldsLocalEdges && LastResimFrame > ReplayFrame;
+
+	/** A coalesced step with interpolated captures: each object's state before the step is the interpolation's start. */
+	const bool bInterpolateFolded = LastResimFrame > ReplayFrame && ReplayContext.StateCache != nullptr && UCadenceStateCacheSubsystem::InterpolatesFoldedCaptures();
+	if (bInterpolateFolded)
+	{
+		ReplayContext.StateCache->BeginFoldedGroup(ReplayContext.ReplayObjects, ReplayFrame, LastResimFrame + 1);
+	}
 
 	/** Frame's simulation: same ordered registry walk as the forward pass (one implementation); the replay's input re-fires inside it. */
 	{
@@ -4498,6 +4719,16 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 		{
 			ReplayContext.StateCache->MarkCapturesStale(ReplayFrame + 1, LastResimFrame);
 			UE_CLOGF(GCadenceGTResimDebugLog != 0, LogCadence, Log, "[gtresim] resimulated lf=%llu..%llu as one step of %.4f s", (unsigned long long)ReplayFrame, (unsigned long long)LastResimFrame, FixedDeltaTime);
+		}
+		if (bInterpolateFolded)
+		{
+			/** The captures the step passed over, marked stale above, get interpolated predictions and are usable again: before the recapture, so the interpolation ends on what the step left, not on a server state the recapture restores at the group's end. */
+			ReplayContext.StateCache->InterpolateFoldedCaptures(ReplayFrame, LastResimFrame, [&ReplayContext](uint64 Frame)
+			{
+				const FCadenceFrameMeta* FrameMeta = ReplayContext.StateCache->FindFrameMeta(Frame);
+				return (FrameMeta != nullptr && (FrameMeta->FrameDt > 0.0 || FrameMeta->TimeSeconds > 0.0)) ? FrameMeta->FrameDt : ReplayContext.FixedDeltaTime;
+			});
+			DriverStats.TotalCapturesInterpolated = ReplayContext.StateCache->GetCounters().NumCapturesInterpolated;
 		}
 		ReplayContext.StateCache->RecaptureFrame(LastResimFrame + 1, ReplayContext.ReplayObjects, ReplayContext.LiveHeadFrame + 1);
 
@@ -5207,6 +5438,8 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	DriverStats.SumResimSpanFrames += DriverStats.LastResimSpanFrames;
 
 	ArmResimGuard();
+	/** Only a driven resim moves the stage's overrun, a skipped one having run no steps; a budget already spent before the resim began is overrun by any resim at all. */
+	LastResimOverBudgetRatio = (GuardBudgetSeconds > 0.0) ? DriverStats.LastResimWallSeconds / GuardBudgetSeconds : ((DriverStats.LastResimWallSeconds > 0.0) ? TNumericLimits<double>::Max() : 0.0);
 
 	if (bLog)
 	{

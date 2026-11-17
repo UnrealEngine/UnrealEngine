@@ -17,10 +17,16 @@ namespace UE::Cadence::Tests::Private
 	class FPerfStateSource : public ICadenceStateSource
 	{
 	public:
-		FPerfStateSource(UCadencePerfTrackedObject* InObject, bool bInWithOpaque)
+		FPerfStateSource(UCadencePerfTrackedObject* InObject, bool bInWithOpaque, const TSharedRef<FPerfSourceSet::FSwitches>& InSwitches)
 			: Object(InObject)
 			, bWithOpaque(bInWithOpaque)
+			, Switches(InSwitches)
 		{
+		}
+
+		virtual bool HasPredictedWriteSince_GameThread(uint64 Frame) const override
+		{
+			return !Switches->bPlayedBack;
 		}
 
 		virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override
@@ -45,7 +51,7 @@ namespace UE::Cadence::Tests::Private
 		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
 		{
 			const UCadencePerfTrackedObject* Tracked = Object.Get();
-			if (Tracked == nullptr)
+			if (Tracked == nullptr || Switches->bUnreadable)
 			{
 				return false;
 			}
@@ -83,6 +89,7 @@ namespace UE::Cadence::Tests::Private
 	private:
 		TWeakObjectPtr<UCadencePerfTrackedObject> Object;
 		bool bWithOpaque = false;
+		TSharedRef<FPerfSourceSet::FSwitches> Switches;
 	};
 
 	/** Synthetic player ids sit far above the ids AGameSession assigns, so they never meet a real player's ring. */
@@ -109,7 +116,7 @@ namespace UE::Cadence::Tests
 		Destroy();
 	}
 
-	bool FPerfSourceSet::Create(UWorld* InWorld, int32 Num, double SpeedCmPerSecond, bool bWithOpaque)
+	bool FPerfSourceSet::Create(UWorld* InWorld, int32 Num, double SpeedCmPerSecond, bool bWithOpaque, bool bPlayedBack)
 	{
 		Destroy();
 		UCadenceSubsystem* CadenceSubsystem = UCadenceSubsystem::GetActiveFor(InWorld);
@@ -122,6 +129,8 @@ namespace UE::Cadence::Tests
 		Cadence = CadenceSubsystem;
 		StateCache = Cache;
 		Speed = SpeedCmPerSecond;
+		*Switches = FSwitches();
+		Switches->bPlayedBack = bPlayedBack;
 
 		Objects.Reserve(Num);
 		SourceIds.Reserve(Num);
@@ -131,7 +140,7 @@ namespace UE::Cadence::Tests
 			Object->Location = FVector(0.0, 100.0 * Index, 0.0);
 			Object->Velocity = FVector(Speed, 0.0, 0.0);
 			Objects.Emplace(Object);
-			SourceIds.Add(Cache->RegisterSource(MakeShared<Private::FPerfStateSource>(Object, bWithOpaque), Object));
+			SourceIds.Add(Cache->RegisterSource(MakeShared<Private::FPerfStateSource>(Object, bWithOpaque, Switches), Object));
 		}
 
 		StepTick.Owner = this;
@@ -189,6 +198,11 @@ namespace UE::Cadence::Tests
 
 	int32 FPerfSourceSet::FeedServerState(int64 ServerStamp, double OffsetCm, bool bAtSlotInstant)
 	{
+		return FeedServerStateFrom(*this, ServerStamp, OffsetCm, bAtSlotInstant);
+	}
+
+	int32 FPerfSourceSet::FeedServerStateFrom(const FPerfSourceSet& Reference, int64 ServerStamp, double OffsetCm, bool bAtSlotInstant)
+	{
 		UCadenceStateCacheSubsystem* Cache = StateCache.Get();
 		uint64 LocalFrame = 0;
 		if (Cache == nullptr || ServerStamp <= 0 || !Cache->MapServerFrameToLocal(ServerStamp, LocalFrame))
@@ -208,13 +222,13 @@ namespace UE::Cadence::Tests
 		const FVector Offset(OffsetCm, 0.0, 0.0);
 		/** Stamps are int32 on the wire (the replicated movement handler's ServerFrame), so the cache takes int32; the fixture's frames never approach the width, and the checked cast says so. */
 		const int32 WireStamp = IntCastChecked<int32>(ServerStamp);
-		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		for (int32 Index = 0; Index < Objects.Num() && Index < Reference.Objects.Num(); ++Index)
 		{
-			if (!Cache->ReadCachedState(Object.Get(), LocalFrame, State))
+			if (!Cache->ReadCachedState(Reference.Objects[Index].Get(), LocalFrame, State))
 			{
 				continue;
 			}
-			if (Cache->TryConsumeAuthoritativeState(Object.Get(), WireStamp, State.X + Offset, State.R, nullptr, nullptr, nullptr, nullptr))
+			if (Cache->TryConsumeAuthoritativeState(Objects[Index].Get(), WireStamp, State.X + Offset, State.R, nullptr, nullptr, nullptr, nullptr))
 			{
 				++NumConsumed;
 			}
@@ -250,6 +264,80 @@ namespace UE::Cadence::Tests
 			}
 		}
 		return NumConsumed;
+	}
+
+	int32 FPerfSourceSet::FeedServerOpaqueVelocity(int64 ServerStamp, const FVector& Velocity)
+	{
+		UCadenceStateCacheSubsystem* Cache = StateCache.Get();
+		uint64 LocalFrame = 0;
+		if (Cache == nullptr || ServerStamp <= 0 || !Cache->MapServerFrameToLocal(ServerStamp, LocalFrame))
+		{
+			return 0;
+		}
+		LocalFrame = Cache->SnapToCaptureFrame(LocalFrame);
+		const TConstArrayView<uint8> Bytes(reinterpret_cast<const uint8*>(&Velocity), sizeof(FVector));
+		int32 NumConsumed = 0;
+		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		{
+			NumConsumed += Cache->TryConsumeAuthoritativeOpaqueState(Object.Get(), LocalFrame, Bytes) ? 1 : 0;
+		}
+		return NumConsumed;
+	}
+
+	int32 FPerfSourceSet::CountHoldingVelocity(const FVector& Velocity, uint64 FromFrame, uint64 ToFrame, int32& OutCapturesWithout) const
+	{
+		OutCapturesWithout = 0;
+		const UCadenceStateCacheSubsystem* Cache = StateCache.Get();
+		int32 NumHolding = 0;
+		TArray<uint8> Bytes;
+		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		{
+			NumHolding += Object->Velocity.Equals(Velocity) ? 1 : 0;
+			for (uint64 Frame = FromFrame; Cache != nullptr && Frame <= ToFrame; ++Frame)
+			{
+				if (Cache->ReadOpaqueState(Object.Get(), Frame, Bytes) && Bytes.Num() == sizeof(FVector))
+				{
+					FVector Captured;
+					FMemory::Memcpy(&Captured, Bytes.GetData(), sizeof(FVector));
+					OutCapturesWithout += Captured.Equals(Velocity) ? 0 : 1;
+				}
+			}
+		}
+		return NumHolding;
+	}
+
+	void FPerfSourceSet::SetPlayedBack(bool bPlayedBack)
+	{
+		Switches->bPlayedBack = bPlayedBack;
+	}
+
+	void FPerfSourceSet::SetUnreadable(bool bUnreadable)
+	{
+		Switches->bUnreadable = bUnreadable;
+	}
+
+	double FPerfSourceSet::MaxCachedErrorFrom(const FPerfSourceSet& Reference, uint64 LocalFrame, double OffsetCm) const
+	{
+		const UCadenceStateCacheSubsystem* Cache = StateCache.Get();
+		double MaxErrorCm = -1.0;
+		FCadenceBodyState Own;
+		FCadenceBodyState Other;
+		for (int32 Index = 0; Cache != nullptr && Index < Objects.Num() && Index < Reference.Objects.Num(); ++Index)
+		{
+			if (Cache->ReadCachedState(Objects[Index].Get(), LocalFrame, Own) && Cache->ReadCachedState(Reference.Objects[Index].Get(), LocalFrame, Other))
+			{
+				MaxErrorCm = FMath::Max(MaxErrorCm, FMath::Abs(Own.X.X - (Other.X.X + OffsetCm)));
+			}
+		}
+		return MaxErrorCm;
+	}
+
+	void FPerfSourceSet::GetObjects(TArray<UObject*>& OutObjects) const
+	{
+		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		{
+			OutObjects.Add(Object.Get());
+		}
 	}
 
 	bool FPerfInputFeeder::Create(UWorld* ServerWorld, int32 InNumPlayers, int32 NumActions)
