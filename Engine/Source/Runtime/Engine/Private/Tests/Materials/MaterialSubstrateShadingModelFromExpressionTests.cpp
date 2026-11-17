@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "MaterialTranslator.h"
@@ -15,6 +16,7 @@
 #include "Materials/MaterialTranslatorProfile.h"
 #include "RenderUtils.h"
 #include "RHIShaderPlatform.h"
+#include "RHIStrings.h"
 #include "Serialization/MemoryLayout.h"
 #include "Shader.h"
 #include "StaticParameterSet.h"
@@ -197,9 +199,17 @@ bool FMaterialSubstrateShadingModelFromExpressionTest::RunTest(const FString& Pa
 	// (FAnisotropyPS), so a wrong connected Anisotropy input drops a shader type the compile needs.
 	TArray<EShaderPlatform, TInlineAllocator<2>> Platforms;
 	Platforms.Add(GMaxRHIShaderPlatform);
-	if (GMaxRHIShaderPlatform != SP_PCD3D_SM5 && FDataDrivenShaderPlatformInfo::IsValid(SP_PCD3D_SM5))
+	if (GMaxRHIShaderPlatform != SP_PCD3D_SM5)
 	{
-		Platforms.Add(SP_PCD3D_SM5);
+		if (FDataDrivenShaderPlatformInfo::IsValid(SP_PCD3D_SM5)
+			&& GetTargetPlatformManagerRef().FindShaderFormat(LegacyShaderPlatformToShaderFormat(SP_PCD3D_SM5)))
+		{
+			Platforms.Add(SP_PCD3D_SM5);
+		}
+		else
+		{
+			AddInfo(TEXT("PCD3D_SM5 skipped: its shader format isn't available."));
+		}
 	}
 
 	for (const bool bShadingModelFromExpression : { false, true })
