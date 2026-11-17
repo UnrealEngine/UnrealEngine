@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Trace/ControlClient.h"
+#include "Containers/StringConv.h"
 #include "IPAddress.h"
 #include "Misc/CString.h"
 #include "Sockets.h"
@@ -13,23 +14,23 @@ namespace Trace {
 ////////////////////////////////////////////////////////////////////////////////
 FControlClient::~FControlClient()
 {
-    Disconnect();
+	Disconnect();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FControlClient::Connect(const TCHAR* Host, uint16 Port)
 {
-    if (IsConnected())
-    {
-        return false;
-    }
+	if (IsConnected())
+	{
+		return false;
+	}
 
 	ISocketSubsystem* Sockets = ISocketSubsystem::Get();
 	if (Sockets == nullptr)
 	{
 		return false;
 	}
-	
+
 	TSharedPtr<FInternetAddr> Addr = Sockets->GetAddressFromString(Host);
 	if (!Addr.IsValid() || !Addr->IsValid())
 	{
@@ -38,7 +39,7 @@ bool FControlClient::Connect(const TCHAR* Host, uint16 Port)
 		{
 			return false;
 		}
-		
+
 		Addr = GAIRequest.Results[0].Address;
 	}
 	Addr->SetPort(Port);
@@ -52,8 +53,8 @@ bool FControlClient::Connect(const FInternetAddr& Address)
 	{
 		return false;
 	}
-	
-	ISocketSubsystem* Sockets = ISocketSubsystem::Get();	
+
+	ISocketSubsystem* Sockets = ISocketSubsystem::Get();
 	if (Sockets == nullptr)
 	{
 		return false;
@@ -73,17 +74,17 @@ bool FControlClient::Connect(const FInternetAddr& Address)
 
 	ClientSocket->SetLinger();
 
-    Socket = ClientSocket;
-    return true;
+	Socket = ClientSocket;
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::Disconnect()
 {
-    if (!IsConnected())
-    {
-        return;
-    }
+	if (!IsConnected())
+	{
+		return;
+	}
 
 	Socket->Shutdown(ESocketShutdownMode::ReadWrite);
 	Socket->Close();
@@ -96,25 +97,25 @@ void FControlClient::Disconnect()
 ////////////////////////////////////////////////////////////////////////////////
 bool FControlClient::IsConnected() const
 {
-    return (Socket != nullptr);
+	return (Socket != nullptr);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::SendSendTo(const TCHAR* Host)
 {
-    FormatAndSend(TEXT("SendTo %s"), Host);
+	FormatAndSend(TEXT("SendTo %s"), Host);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::SendWriteTo(const TCHAR* Path)
 {
-    FormatAndSend(TEXT("WriteTo %s"), Path);
+	FormatAndSend(TEXT("WriteTo %s"), Path);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::SendStop()
 {
-    FormatAndSend(TEXT("Stop"));
+	FormatAndSend(TEXT("Stop"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -126,46 +127,56 @@ void FControlClient::SendToggleChannel(const TCHAR* Channels, bool bState /*= tr
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::Send(const TCHAR* Command)
 {
-	int Length = FCString::Strlen(Command);
-	Send((const uint8*)TCHAR_TO_ANSI(Command), Length);
+	const auto AnsiCommand = StringCast<ANSICHAR>(Command);
+	Send((const uint8*)AnsiCommand.Get(), AnsiCommand.Length());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::FormatAndSend(const TCHAR* Format, ...)
 {
-    if (!IsConnected())
-    {
-        return;
-    }
+	if (!IsConnected())
+	{
+		return;
+	}
 
-    TCHAR Buffer[512];
+	TCHAR Buffer[512];
 	va_list Args;
 	va_start(Args, Format);
-	int Length = FCString::GetVarArgs(Buffer, UE_ARRAY_COUNT(Buffer), Format, Args);
-    if (Length > sizeof(Buffer))
-    {
-        Length = sizeof(Buffer);
-    }
+	const int32 Length = FCString::GetVarArgs(Buffer, UE_ARRAY_COUNT(Buffer), Format, Args);
 	va_end(Args);
 
-	Send((const uint8*)TCHAR_TO_ANSI(Buffer), Length);
+	// GetVarArgs returns -1 for a command that does not fit. The runtime reads commands into a
+	// 512-byte buffer as well and drops the connection on a longer line, and a command cut short
+	// would be another command (a WriteTo to a shorter path), so such a command is not sent.
+	if (Length < 0)
+	{
+		return;
+	}
+
+	const auto AnsiCommand = StringCast<ANSICHAR>(Buffer, Length);
+	Send((const uint8*)AnsiCommand.Get(), AnsiCommand.Length());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 void FControlClient::Send(const uint8* Data, int Length)
 {
-    int32 SentBytes = 0;
-    if (!Socket->Send(Data, Length, SentBytes) || SentBytes != Length)
-    {
-        Disconnect();
+	if (!IsConnected())
+	{
 		return;
-    }
+	}
 
-    if (!Socket->Send((const uint8*)"\n", 1, SentBytes) || SentBytes != 1)
-    {
-        Disconnect();
+	int32 SentBytes = 0;
+	if (!Socket->Send(Data, Length, SentBytes) || SentBytes != Length)
+	{
+		Disconnect();
 		return;
-    }
+	}
+
+	if (!Socket->Send((const uint8*)"\n", 1, SentBytes) || SentBytes != 1)
+	{
+		Disconnect();
+		return;
+	}
 }
 
 } // namespace Trace
