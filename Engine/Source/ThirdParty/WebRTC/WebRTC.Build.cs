@@ -25,6 +25,28 @@ public class WebRTC : ModuleRules
 			true;
 	}
 
+	// The WebRTC build Target links. Each is a separate build with its own headers
+	// and libraries. There is one per OpenSSL version, since WebRTC is compiled
+	// against OpenSSL's headers; empty is the original layout.
+	private static string SelectedBuild(ReadOnlyTargetRules Target)
+	{
+		return OpenSSL.GetDependentLibrarySubdirectory(Target);
+	}
+
+	// WebRTC 5414 does not contain libvpx: it links the LibVpx module, and libvpx
+	// refuses to create an encoder built for another release's ABI, which leaves
+	// WebRTC without VP8 and VP9 encoding. So LibVpx has to provide the release
+	// the selected build was compiled against. Each build is listed here with
+	// that release; update its entry whenever the build is replaced.
+	public static System.Version LibVpxVersionBuiltAgainst(ReadOnlyTargetRules Target)
+	{
+		switch (SelectedBuild(Target))
+		{
+			case "OpenSSL-3.5.9": return new System.Version(1, 15, 1);
+			default:              return new System.Version(1, 14, 1);
+		}
+	}
+
 	public WebRTC(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
@@ -64,7 +86,7 @@ public class WebRTC : ModuleRules
 			// A WebRTC build and the headers it was built from have to stay together,
 			// so the per-OpenSSL-version split covers both. The suffix is empty for
 			// everything still on 1.1.1t, leaving those targets on the original layout.
-			string OpenSSLVariant = OpenSSL.GetDependentLibrarySubdirectory(Target);
+			string OpenSSLVariant = SelectedBuild(Target);
 			string IncludeSubdir = string.IsNullOrEmpty(OpenSSLVariant) ? "Include" : "Include-" + OpenSSLVariant;
 
 			string IncludePath = Path.Combine(WebRtcSdkPath, IncludeSubdir);

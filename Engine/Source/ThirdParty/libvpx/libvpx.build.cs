@@ -5,7 +5,9 @@ using System.IO;
 
 public class LibVpx : ModuleRules
 {
-	protected virtual System.Version LibVPXVersionNumber => new System.Version(1, 14, 1);
+	// WebRTC links this module rather than containing libvpx, so this has to be
+	// the release WebRTC was compiled against (see WebRTC.Build.cs).
+	protected virtual System.Version LibVPXVersionNumber => WebRTC.LibVpxVersionBuiltAgainst(Target);
 	protected virtual string LibVpxVersion { get { return $"libvpx-{LibVPXVersionNumber.ToString(3)}"; } }
 	protected virtual string RootDirectory { get { return Target.UEThirdPartySourceDirectory; } }
 
