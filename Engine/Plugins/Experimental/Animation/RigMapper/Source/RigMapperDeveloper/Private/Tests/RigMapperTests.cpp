@@ -10,6 +10,8 @@
 #include "UObject/Package.h"
 #include "Animation/AnimSequence.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/Function.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -2627,6 +2629,117 @@ bool FRigMapperExportUnsupportedMathOpTest::RunTest(const FString& Parameters)
 	Definition->Features.MathOps[0].Operation = static_cast<ERigMapperMathOperation>(MAX_uint8);
 	TestTrue(TEXT("The flag still reports the old validation"), Definition->WasDefinitionValidated());
 	TestFalse(TEXT("An operation the importer rejects is not exported"), Definition->ExportAsJsonString(Json));
+	return true;
+}
+
+namespace UE::RigMapper::Tests::Private
+{
+	/** One input scaled by a single weighted sum: Out = Weight * In. */
+	static URigMapperDefinition* MakeScaleDefinition(double InWeight)
+	{
+		const FString Json = FString::Printf(TEXT(R"({
+			"inputs": ["In"],
+			"features": {
+				"Scale": { "type": "weighted_sum", "input_features": ["In"], "params": { "weights": [%f] } }
+			},
+			"outputs": { "Out": "Scale" }
+		})"), InWeight);
+
+		URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		return Definition->LoadFromJsonString(Json) ? Definition : nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperFailedJsonLoadTest, "RigMapper.RigMapperFailedJsonLoad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperFailedJsonLoadTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::Tests::Private;
+
+	URigMapperDefinition* Definition = MakeScaleDefinition(2.0);
+	if (!TestNotNull(TEXT("The original definition loads"), Definition))
+	{
+		return false;
+	}
+	FString OriginalJson;
+	if (!TestTrue(TEXT("The original definition exports"), Definition->ExportAsJsonString(OriginalJson)))
+	{
+		return false;
+	}
+	const uint32 OriginalHash = Definition->ComputeContentHash();
+	const uint32 OriginalCacheRevision = Definition->GetCacheRevision();
+
+	int32 CreatedBroadcasts = 0;
+	const FDelegateHandle CreatedHandle = Definition->OnRigMapperDefinitionCreated.AddLambda([&CreatedBroadcasts]()
+	{
+		++CreatedBroadcasts;
+	});
+	ON_SCOPE_EXIT
+	{
+		Definition->OnRigMapperDefinitionCreated.Remove(CreatedHandle);
+	};
+
+	const TFunction<void(const TCHAR*)> ExpectUnchanged =
+		[this, Definition, &OriginalJson, OriginalHash, OriginalCacheRevision, &CreatedBroadcasts](const TCHAR* InCase)
+	{
+		FString Json;
+		TestTrue(FString::Printf(TEXT("%s: the definition is still valid"), InCase), Definition->WasDefinitionValidated());
+		TestTrue(FString::Printf(TEXT("%s: the definition still exports"), InCase), Definition->ExportAsJsonString(Json));
+		TestEqual(FString::Printf(TEXT("%s: the content is unchanged"), InCase), Json, OriginalJson);
+		TestEqual(FString::Printf(TEXT("%s: the content hash is unchanged"), InCase),
+			static_cast<int64>(Definition->ComputeContentHash()), static_cast<int64>(OriginalHash));
+		TestEqual(FString::Printf(TEXT("%s: the compiled rig mapper is kept"), InCase),
+			static_cast<int64>(Definition->GetCacheRevision()), static_cast<int64>(OriginalCacheRevision));
+		TestEqual(FString::Printf(TEXT("%s: no load is announced"), InCase), CreatedBroadcasts, 0);
+	};
+
+	AddExpectedMessagePlain(TEXT("Could not deserialize json data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("Text that is not JSON is rejected"), Definition->LoadFromJsonString(TEXT("not json")));
+	ExpectUnchanged(TEXT("Not JSON"));
+
+	// Parseable, but the outputs reference a feature that does not exist.
+	const FString InvalidJson = TEXT(R"({
+		"inputs": ["Other"],
+		"features": {
+			"Half": { "type": "weighted_sum", "input_features": ["Other"], "params": { "weights": [0.5] } }
+		},
+		"outputs": { "Out": "Missing" }
+	})");
+	AddExpectedMessagePlain(TEXT("Could not find corresponding input/feature for output"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("was not loaded from json"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("Parseable but invalid JSON is rejected"), Definition->LoadFromJsonString(InvalidJson));
+	ExpectUnchanged(TEXT("Invalid definition"));
+
+	// Every section loads, but the SDK feature has no keys: only the full validation rejects it.
+	const FString NoKeysJson = TEXT(R"({
+		"inputs": ["Other"],
+		"features": {
+			"Curve": { "type": "sdk", "input_features": ["Other"], "params": { "in_val": [], "out_val": [] } }
+		},
+		"outputs": { "Out": "Curve" }
+	})");
+	// Warned about by the SDK loader and again by the full validation.
+	AddExpectedMessagePlain(TEXT("Not enough keys for SDK feature"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessagePlain(TEXT("was not loaded from json"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("JSON that only fails the full validation is rejected"), Definition->LoadFromJsonString(NoKeysJson));
+	ExpectUnchanged(TEXT("SDK feature without keys"));
+
+	// A valid load still replaces the content.
+	const URigMapperDefinition* Tripling = MakeScaleDefinition(3.0);
+	FString TriplingJson;
+	if (TestNotNull(TEXT("The replacement definition loads"), Tripling)
+		&& TestTrue(TEXT("The replacement exports"), Tripling->ExportAsJsonString(TriplingJson)))
+	{
+		TestTrue(TEXT("Valid JSON loads"), Definition->LoadFromJsonString(TriplingJson));
+		FString LoadedJson;
+		TestTrue(TEXT("The reloaded definition exports"), Definition->ExportAsJsonString(LoadedJson));
+		TestEqual(TEXT("A valid load replaces the content"), LoadedJson, TriplingJson);
+		TestNotEqual(TEXT("A valid load clears the compiled rig mapper"),
+			static_cast<int64>(Definition->GetCacheRevision()), static_cast<int64>(OriginalCacheRevision));
+		TestEqual(TEXT("A valid load is announced once"), CreatedBroadcasts, 1);
+	}
 	return true;
 }
 
