@@ -2066,6 +2066,9 @@ public:
 	* Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim */
 	void SetRewindDataOptimization(bool InRewindDataOptimization) { bRewindDataOptimization = InRewindDataOptimization; }
 
+	/** Check if RewindData optimizations are enabled */
+	bool GetRewindDataOptimization() const { return bRewindDataOptimization; }
+
 	/** Check if we have received targets already for the last frame simulated,
 	* if so compare those with the result of the simulation and if they desync return the frame value to request a rewind for to correct the desync
 	* NOTE: This only happens when the client has desynced and is behind the server, so we receive server states for frames not yet simulated */

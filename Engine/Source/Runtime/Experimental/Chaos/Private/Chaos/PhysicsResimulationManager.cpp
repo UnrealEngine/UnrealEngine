@@ -20,6 +20,12 @@ namespace Chaos
 		TEXT("Externally driven resim only. When a resimulated step re-pushes a proxy from the game thread, drop that proxy's recorded writes for the step so the resim is its only source of state.\n")
 		TEXT("0 restores the old behaviour, where the recorded pass's transform and velocity are applied first and survive wherever the resim dirtied fewer properties."));
 
+	static bool bSkipStepNonResimParticlesOnCoalescedFrames = false;
+	static FAutoConsoleVariableRef CVarSkipStepNonResimParticlesOnCoalescedFrames(TEXT("p.Resim.SkipStepNonResimParticlesOnCoalescedFrames"), bSkipStepNonResimParticlesOnCoalescedFrames,
+		TEXT("When resim frames are coalesced, update the follower particles only for the target frame of the group instead of for every skipped frame.\n")
+		TEXT("The follower state is absolute and the target frame overwrites it before the solver steps. Disable/enable or object state transitions that start and end inside a coalesced group are not replayed.\n")
+		TEXT("A skipped frame whose push data has SimCommands for that frame still updates the followers, so the commands see the follower state of that frame. Has no effect without p.Resim.RewindDataOptimization."));
+
 #if !UE_BUILD_SHIPPING || ENABLE_PGO_PROFILE
 	static float DebugSimulateLatencyMs = 0.0f;
 	static FAutoConsoleVariableRef CVarDebugSimulateLatencyMs(TEXT("p.Resim.Debug.SimulateLatencyMs"), DebugSimulateLatencyMs,
@@ -1290,18 +1296,40 @@ namespace Chaos
 								// Solver.MTime is temporarily advanced per skipped frame so callbacks see the correct Solver.GetSolverTime(),
 								// then restored so AdvanceSolver can advance by the full coalesced dt without double-counting.
 								const FReal SavedSolverTime = Solver.GetSolverTime();
+								const bool bTargetStepHasPushData = (LastStep - TargetStep) < RecordedPushData.Num();
+								// Without RewindData optimization, StepNonResimParticles applies the other follower properties only on a frame where the
+								// pose changes, so a skipped frame can be the only one that applies them.
+								const bool bStepNonResimParticlesOnSkippedFrames = !(bSkipStepNonResimParticlesOnCoalescedFrames
+									&& bTargetStepHasPushData
+									&& Solver.MRewindData->GetRewindDataOptimization());
 								for (int32 Skip = Step; Skip < TargetStep; ++Skip)
 								{
-									if (!bFirst && !Solver.bUseCollisionResimCache)
+									FPushPhysicsData* SkippedPD = ((LastStep - Skip) < RecordedPushData.Num()) ? RecordedPushData[LastStep - Skip] : nullptr;
+
+									// The SimCommands of a skipped frame run below and can read the followers, so they must see the follower state of
+									// that frame. The follower state is absolute, so stepping only this frame is enough.
+									bool bSkippedFrameRunsSimCommands = false;
+									if (!bStepNonResimParticlesOnSkippedFrames && SkippedPD != nullptr)
+									{
+										for (const FSimCallbackCommandObject* SimCommand : SkippedPD->SimCommands)
+										{
+											if (SimCommand != nullptr && SimCommand->ShouldExecute(Skip, /*bIsResim=*/true))
+											{
+												bSkippedFrameRunsSimCommands = true;
+												break;
+											}
+										}
+									}
+
+									if (!bFirst && !Solver.bUseCollisionResimCache && (bStepNonResimParticlesOnSkippedFrames || bSkippedFrameRunsSimCommands))
 									{
 										Solver.MRewindData->StepNonResimParticles(Skip);
 									}
 
 									Solver.SetSolverTime(Solver.GetSolverTime() + FixedDt);
 
-									if ((LastStep - Skip) < RecordedPushData.Num())
+									if (SkippedPD != nullptr)
 									{
-										FPushPhysicsData* SkippedPD = RecordedPushData[LastStep - Skip];
 										Solver.ProcessSkippedFramePushData_Internal(*SkippedPD, Skip);
 										Solver.MarshallingManager.FreeDataToHistory_Internal(SkippedPD);
 									}
@@ -1326,7 +1354,7 @@ namespace Chaos
 								}
 #endif
 
-								if ((LastStep - TargetStep) < RecordedPushData.Num())
+								if (bTargetStepHasPushData)
 								{
 									if (!bFirst && !Solver.bUseCollisionResimCache)
 									{

@@ -922,6 +922,441 @@ namespace
 		}
 	}
 
+	/** Tests for p.Resim.SkipStepNonResimParticlesOnCoalescedFrames: in a coalesced resim group, the followers are stepped only for the
+	  * target frame. Every run compares the follower state with the skip on and off, and the end of the resim with the forward run. */
+	namespace SkipStepNonResimTest
+	{
+		using namespace ResimDriverTest;
+		using RewindSkipUnchangedTest::FBodyState;
+		using RewindSkipUnchangedTest::ExpectSameBodyState;
+		using ResimConsistencyTest::FResimScenarioResult;
+
+		enum class EFollowerBody : int32
+		{
+			Mover,
+			MovedPlatform,
+			ToggledPlatform,
+			StateChangedPlatform,
+			Num
+		};
+
+		const char* const FollowerBodyNames[] = { "Mover", "MovedPlatform", "ToggledPlatform", "StateChangedPlatform" };
+		static_assert(UE_ARRAY_COUNT(FollowerBodyNames) == static_cast<int32>(EFollowerBody::Num));
+
+		constexpr int32 NumForwardSteps = 16;
+		/** With one accurate head frame and groups of 4, the resim steps frame 2 alone, then the groups 3..6, 7..10 and 11..14. */
+		constexpr int32 DisableFrame = 3;
+		constexpr int32 EnableFrame = 4;
+		constexpr int32 MakeStaticFrame = 7;
+		constexpr int32 MakeKinematicFrame = 8;
+		/** Measured skip on vs off for the boxes on the follower platforms: see ResimCoalescing_SkipStepNonResimTransitionsWithContacts. */
+		constexpr FReal ContactBoxTolerance = 0.05;
+
+		void AddFollowerBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(1000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(2000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(3000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+		}
+
+		void ChangePlatforms(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			/** A change in the last forward frame is in the head state but in no history entry the resim reads, so stop one frame before. */
+			if (PhysicsStep < NumForwardSteps - 1)
+			{
+				FRigidBodyHandle_Internal* Moved = Proxies[static_cast<int32>(EFollowerBody::MovedPlatform)]->GetPhysicsThreadAPI();
+				Moved->SetX(FVec3(1000, 3 * PhysicsStep, 100));
+			}
+
+			FGeometryParticleHandle* Toggled = Proxies[static_cast<int32>(EFollowerBody::ToggledPlatform)]->GetHandle_LowLevel();
+			if (PhysicsStep == DisableFrame)
+			{
+				Solver.GetEvolution()->DisableParticle(Toggled);
+			}
+			else if (PhysicsStep == EnableFrame)
+			{
+				Solver.GetEvolution()->EnableParticle(Toggled);
+			}
+
+			FRigidBodyHandle_Internal* StateChanged = Proxies[static_cast<int32>(EFollowerBody::StateChangedPlatform)]->GetPhysicsThreadAPI();
+			if (PhysicsStep == MakeStaticFrame)
+			{
+				StateChanged->SetObjectState(EObjectStateType::Static);
+			}
+			else if (PhysicsStep == MakeKinematicFrame)
+			{
+				StateChanged->SetObjectState(EObjectStateType::Kinematic);
+			}
+		}
+
+		/** A frame of the group 3..6 that the coalesced step merges, so it is skipped and not the target frame. */
+		constexpr int32 SimCommandFrame = 5;
+
+		/** What a scheduled SimCommand saw when it ran in the resim: the frame and the position of the moved platform. */
+		struct FSimCommandRead
+		{
+			int32 Frame = INDEX_NONE;
+			FVec3 MovedPlatformX = FVec3(0);
+		};
+
+		/** Bodies far apart in zero gravity, so a coalesced step moves them exactly like the single steps it replaces. Steps NumForwardSteps
+		  * frames forward, then one solver-run resim from frame 2 with every frame past the head coalesced in groups of 4. With OutResimSimCommandReads,
+		  * a SimCommand scheduled on SimCommandFrame reads the moved platform; the resim runs it again on the skipped frame. */
+		[[nodiscard]] bool RunFollowerScenario(bool bSkipOn, bool bOptimizedRewindData, FResimScenarioResult& Out, TArray<FSimCommandRead>* OutResimSimCommandReads = nullptr)
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.NumForwardSteps = NumForwardSteps;
+			Settings.bOptimizedRewindData = bOptimizedRewindData;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.SkipStepNonResimParticlesOnCoalescedFrames"), bSkipOn ? TEXT("1") : TEXT("0") } };
+
+			TSharedRef<TArray<FSimCommandRead>> ResimReads = MakeShared<TArray<FSimCommandRead>>();
+			if (OutResimSimCommandReads != nullptr)
+			{
+				Settings.GameThreadInputs = [ResimReads](const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 Frame)
+				{
+					if (Frame == 0)
+					{
+						FSingleParticlePhysicsProxy* Moved = Proxies[static_cast<int32>(EFollowerBody::MovedPlatform)];
+						FPBDRigidsSolver* Solver = Moved->GetSolver<FPBDRigidsSolver>();
+						Solver->EnqueueCommandScheduled_External(SimCommandFrame, [ResimReads, Moved, Solver]()
+						{
+							if (Solver->GetEvolution()->IsResimming())
+							{
+								ResimReads->Add({ Solver->GetCurrentFrame(), FVec3(Moved->GetHandle_LowLevel()->GetX()) });
+							}
+						});
+					}
+				};
+			}
+
+			if (!ResimConsistencyTest::RunResimScenario(Settings, AddFollowerBodies, ChangePlatforms, Out))
+			{
+				return false;
+			}
+			if (OutResimSimCommandReads != nullptr)
+			{
+				*OutResimSimCommandReads = *ResimReads;
+			}
+
+			/** The transitions must start and end inside one group, or the skip has nothing to leave out. */
+			auto IsInsideGroup = [&Out](int32 FirstFrame, int32 LastFrame) -> bool
+			{
+				for (int32 Idx = 1; Idx < Out.ResimSteps.Num(); ++Idx)
+				{
+					if (FirstFrame > Out.ResimSteps[Idx - 1] && LastFrame < Out.ResimSteps[Idx])
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			if (!IsInsideGroup(DisableFrame, EnableFrame) || !IsInsideGroup(MakeStaticFrame, MakeKinematicFrame))
+			{
+				FAIL_CHECK("The resim did not coalesce the transition frames into one group");
+				return false;
+			}
+			return true;
+		}
+
+		/** A replay with no input change ends every body where the forward run left it: the three platforms resim as followers.
+		  * Without p.Resim.RewindDataOptimization, a follower moved on the physics thread is replayed one frame late (with the skip on and
+		  * off), so its end state is only checked with the optimization, the default. */
+		void ExpectResimEndsAtHead(const FResimScenarioResult& Result, bool bOptimizedRewindData)
+		{
+			const int32 LastStep = Result.ResimSteps.Last();
+			const TArray<FBodyState>& EndStates = Result.ResimEndStates.FindChecked(LastStep);
+			for (int32 Body = 0; Body < static_cast<int32>(EFollowerBody::Num); ++Body)
+			{
+				if (Body == static_cast<int32>(EFollowerBody::Mover) || bOptimizedRewindData)
+				{
+					ExpectSameBodyState(Result.HeadStates[Body], EndStates[Body], FollowerBodyNames[Body], "forward run vs end of resim", LastStep, /*bCheckInvM=*/true);
+				}
+			}
+		}
+
+		/** The skip leaves out the follower steps of the frames a coalesced step merges. The follower state is absolute and the target frame
+		  * sets it again before the solver steps, so every step of the resim ends in the same state with the skip on and off. */
+		TEST_CASE("Resim - ResimCoalescing_SkipStepNonResimFollowersMatch", "[Chaos][Resim][unit]")
+		{
+			for (int32 Optimized = 0; Optimized < 2; ++Optimized)
+			{
+				INFO((Optimized ? "RewindDataOptimization 1" : "RewindDataOptimization 0"));
+				FResimScenarioResult ResultOff;
+				FResimScenarioResult ResultOn;
+				REQUIRE((RunFollowerScenario(/*bSkipOn=*/false, Optimized == 1, ResultOff)));
+				REQUIRE((RunFollowerScenario(/*bSkipOn=*/true, Optimized == 1, ResultOn)));
+				ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultOn, FollowerBodyNames);
+				ExpectResimEndsAtHead(ResultOff, Optimized == 1);
+				ExpectResimEndsAtHead(ResultOn, Optimized == 1);
+			}
+		}
+
+		enum class EContactBody : int32
+		{
+			ToggledPlatform,
+			ToggledBox,
+			StateChangedPlatform,
+			StateChangedBox,
+			MovedPlatform,
+			MovedBox,
+			Num
+		};
+
+		const char* const ContactBodyNames[] = { "ToggledPlatform", "ToggledBox", "StateChangedPlatform", "StateChangedBox", "MovedPlatform", "MovedBox" };
+		static_assert(UE_ARRAY_COUNT(ContactBodyNames) == static_cast<int32>(EContactBody::Num));
+
+		FSingleParticlePhysicsProxy* GetContactProxy(const TArray<FSingleParticlePhysicsProxy*>& Proxies, EContactBody Body)
+		{
+			return Proxies[static_cast<int32>(Body)];
+		}
+
+		FSingleParticlePhysicsProxy* AddCollidingBox(FPBDRigidsSolver& Solver, const FVec3& X, const FVec3& HalfExtent, EObjectStateType ObjectState)
+		{
+			constexpr FReal Mass = 1;
+			FSingleParticlePhysicsProxy* Proxy = FSingleParticlePhysicsProxy::Create(FPBDRigidParticle::CreateParticle());
+			FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+			Particle.SetGeometry(FImplicitObjectPtr(new TBox<FReal, 3>(-HalfExtent, HalfExtent)));
+			/** The collision filter must be on the shapes before the proxy is registered. */
+			SetParticleSimDataToCollide({ Proxy->GetParticle_LowLevel() });
+			Solver.RegisterObject(Proxy);
+			const FVec3 Size = 2 * HalfExtent;
+			const FVec3 Inertia = FVec3(Size.Y * Size.Y + Size.Z * Size.Z, Size.X * Size.X + Size.Z * Size.Z, Size.X * Size.X + Size.Y * Size.Y) * (Mass / 12);
+			Particle.SetM(Mass);
+			Particle.SetInvM(1 / Mass);
+			Particle.SetI(TVec3<FRealSingle>(static_cast<FRealSingle>(Inertia.X), static_cast<FRealSingle>(Inertia.Y), static_cast<FRealSingle>(Inertia.Z)));
+			Particle.SetInvI(TVec3<FRealSingle>(static_cast<FRealSingle>(1 / Inertia.X), static_cast<FRealSingle>(1 / Inertia.Y), static_cast<FRealSingle>(1 / Inertia.Z)));
+			Particle.SetGravityEnabled(ObjectState == EObjectStateType::Dynamic);
+			Particle.SetX(X);
+			Particle.SetObjectState(ObjectState);
+			return Proxy;
+		}
+
+		/** A dynamic box rests on each kinematic platform, so the resim bodies touch the followers. */
+		void AddContactFollowerBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			for (int32 Pair = 0; Pair < 3; ++Pair)
+			{
+				const FReal X = 1000 * Pair;
+				OutProxies.Add(AddCollidingBox(Solver, FVec3(X, 0, 0), FVec3(100, 100, 10), EObjectStateType::Kinematic));
+				OutProxies.Add(AddCollidingBox(Solver, FVec3(X, 0, 20), FVec3(10), EObjectStateType::Dynamic));
+			}
+		}
+
+		void ChangeContactPlatforms(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			FGeometryParticleHandle* Toggled = GetContactProxy(Proxies, EContactBody::ToggledPlatform)->GetHandle_LowLevel();
+			if (PhysicsStep == DisableFrame)
+			{
+				Solver.GetEvolution()->DisableParticle(Toggled);
+			}
+			else if (PhysicsStep == EnableFrame)
+			{
+				Solver.GetEvolution()->EnableParticle(Toggled);
+			}
+
+			FRigidBodyHandle_Internal* StateChanged = GetContactProxy(Proxies, EContactBody::StateChangedPlatform)->GetPhysicsThreadAPI();
+			if (PhysicsStep == MakeStaticFrame)
+			{
+				StateChanged->SetObjectState(EObjectStateType::Static);
+			}
+			else if (PhysicsStep == MakeKinematicFrame)
+			{
+				StateChanged->SetObjectState(EObjectStateType::Kinematic);
+			}
+
+			/** A change in the last forward frame is in the head state but in no history entry the resim reads, so stop one frame before. */
+			if (PhysicsStep < NumForwardSteps - 1)
+			{
+				GetContactProxy(Proxies, EContactBody::MovedPlatform)->GetPhysicsThreadAPI()->SetX(FVec3(2000, PhysicsStep, 0));
+			}
+		}
+
+		/** The resim step of the group that contains Frame. */
+		int32 FindTargetStep(const FResimScenarioResult& Result, int32 Frame)
+		{
+			for (int32 Step : Result.ResimSteps)
+			{
+				if (Step >= Frame)
+				{
+					return Step;
+				}
+			}
+			return INDEX_NONE;
+		}
+
+		[[nodiscard]] bool RunContactFollowerScenario(bool bSkipOn, FResimScenarioResult& Out)
+		{
+			ResimConsistencyTest::FResimScenarioSettings Settings;
+			Settings.Dt = FReal(1) / 30;
+			Settings.Gravity = FVec3(0, 0, -980);
+			Settings.NumForwardSteps = NumForwardSteps;
+			Settings.bCoalescing = true;
+			Settings.CVars = { { TEXT("p.Resim.SkipStepNonResimParticlesOnCoalescedFrames"), bSkipOn ? TEXT("1") : TEXT("0") } };
+			if (!ResimConsistencyTest::RunResimScenario(Settings, AddContactFollowerBodies, ChangeContactPlatforms, Out))
+			{
+				return false;
+			}
+			/** The transitions must start and end inside one group, or the skip has nothing to leave out. */
+			const int32 ToggleTarget = FindTargetStep(Out, DisableFrame);
+			const int32 StateTarget = FindTargetStep(Out, MakeStaticFrame);
+			if (ToggleTarget <= EnableFrame || ToggleTarget == FindTargetStep(Out, DisableFrame - 1)
+				|| StateTarget <= MakeKinematicFrame || StateTarget == FindTargetStep(Out, MakeStaticFrame - 1))
+			{
+				FAIL_CHECK("The resim did not coalesce the transition frames into one group");
+				return false;
+			}
+			return true;
+		}
+
+		/** Dynamic boxes rest on the follower platforms, with coalescing on. The platform of the first box is disabled and enabled again inside
+		  * one coalesced group, the platform of the second box goes Kinematic/Static/Kinematic inside the next group, and the third platform moves.
+		  * With the skip on, the disable and enable are not replayed: the first box keeps its height through the target step of the group (the
+		  * observable of the skip) and ends within 2 cm of the forward run, which lost the support for one frame (forward 18.9 cm, skip on 20 cm).
+		  * The followers and the other two boxes must end every resim step in the same state with the skip on and off.
+		  * Measured with the skip off (not checked, so a later fix cannot break this test): the replayed disable and enable inside the group make
+		  * the first box fall freely for the whole coalesced step (17 cm), and it then falls through its platform. Without coalescing the resim
+		  * ends at the forward run in both modes. */
+		TEST_CASE("Resim - ResimCoalescing_SkipStepNonResimTransitionsWithContacts", "[Chaos][Resim][unit]")
+		{
+			FResimScenarioResult ResultOff;
+			FResimScenarioResult ResultOn;
+			REQUIRE((RunContactFollowerScenario(/*bSkipOn=*/false, ResultOff)));
+			REQUIRE((RunContactFollowerScenario(/*bSkipOn=*/true, ResultOn)));
+			REQUIRE((ResultOff.ResimSteps) == (ResultOn.ResimSteps));
+
+			constexpr int32 ToggledBox = static_cast<int32>(EContactBody::ToggledBox);
+			const int32 HeadStep = ResultOn.ResimSteps[0];
+			const int32 ToggleTarget = FindTargetStep(ResultOn, DisableFrame);
+			{
+				/** The observable of the skip: a replayed disable takes the support away from the box for at least part of the step. */
+				const FBodyState& BeforeGroup = ResultOn.ResimEndStates.FindChecked(HeadStep)[ToggledBox];
+				const FBodyState& AfterGroup = ResultOn.ResimEndStates.FindChecked(ToggleTarget)[ToggledBox];
+				INFO("Skip on: the disable and enable of the platform must not run, so the box keeps its height in the target step " << ToggleTarget);
+				CHECK((FMath::Abs(AfterGroup.X.Z - BeforeGroup.X.Z)) < (0.01));
+				CHECK((FMath::Abs(AfterGroup.V.Z)) < (1.0));
+			}
+			{
+				INFO("Skip on: the box must end on its platform, within 2 cm of the forward run");
+				const TArray<FBodyState>& End = ResultOn.ResimEndStates.FindChecked(ResultOn.ResimSteps.Last());
+				CHECK((FVec3::Dist(End[ToggledBox].X, ResultOn.HeadStates[ToggledBox].X)) < (2.0));
+			}
+			for (int32 Step : ResultOff.ResimSteps)
+			{
+				const TArray<FBodyState>& StatesOff = ResultOff.ResimEndStates.FindChecked(Step);
+				const TArray<FBodyState>& StatesOn = ResultOn.ResimEndStates.FindChecked(Step);
+				for (int32 Body = 0; Body < static_cast<int32>(EContactBody::Num); ++Body)
+				{
+					if (Body == ToggledBox)
+					{
+						continue;
+					}
+					/** Platforms are at even indices: the followers must match exactly, the boxes within the warm start difference. */
+					const bool bPlatform = (Body % 2) == 0;
+					ExpectSameBodyState(StatesOff[Body], StatesOn[Body], ContactBodyNames[Body], "end of resim step", Step, /*bCheckInvM=*/true,
+						bPlatform ? RewindSkipUnchangedTest::StateTolerance : ContactBoxTolerance);
+				}
+			}
+
+			for (const FResimScenarioResult* Result : { &ResultOff, &ResultOn })
+			{
+				const TArray<FBodyState>& End = Result->ResimEndStates.FindChecked(Result->ResimSteps.Last());
+				CHECK_FALSE((End[static_cast<int32>(EContactBody::ToggledPlatform)].bDisabled));
+				CHECK((static_cast<int32>(End[static_cast<int32>(EContactBody::StateChangedPlatform)].ObjectState)) == (static_cast<int32>(EObjectStateType::Kinematic)));
+				for (EContactBody Box : { EContactBody::StateChangedBox, EContactBody::MovedBox })
+				{
+					INFO(ContactBodyNames[static_cast<int32>(Box)] << " must still rest on its platform");
+					CHECK((FMath::Abs(End[static_cast<int32>(Box)].X.Z - 20)) < (1.0));
+				}
+			}
+		}
+
+		/** A SimCommand scheduled on a skipped frame of a coalesced group runs in the resim and can read a follower. With the skip on, that frame
+		  * still updates the followers, so the command sees the same follower state as with the skip off. */
+		TEST_CASE("Resim - ResimCoalescing_SkipStepNonResimSimCommandSeesFollowers", "[Chaos][Resim][unit]")
+		{
+			FResimScenarioResult ResultOff;
+			FResimScenarioResult ResultOn;
+			TArray<FSimCommandRead> ReadsOff;
+			TArray<FSimCommandRead> ReadsOn;
+			REQUIRE((RunFollowerScenario(/*bSkipOn=*/false, /*bOptimizedRewindData=*/true, ResultOff, &ReadsOff)));
+			REQUIRE((RunFollowerScenario(/*bSkipOn=*/true, /*bOptimizedRewindData=*/true, ResultOn, &ReadsOn)));
+
+			REQUIRE((ReadsOff.Num()) == (1));
+			REQUIRE((ReadsOn.Num()) == (1));
+			CHECK((ReadsOn[0].Frame) == (ReadsOff[0].Frame));
+			{
+				INFO("The SimCommand did not run on a skipped frame, so the test proves nothing");
+				CHECK_FALSE((ResultOn.ResimSteps.Contains(ReadsOn[0].Frame)));
+				CHECK((ReadsOn[0].Frame) > (ResultOn.ResimSteps[0]));
+			}
+			{
+				INFO("The SimCommand saw a stale follower position with the skip on");
+				CHECK((FVec3::Dist(ReadsOff[0].MovedPlatformX, ReadsOn[0].MovedPlatformX)) <= (UE_KINDA_SMALL_NUMBER));
+			}
+			ResimConsistencyTest::ExpectSameResimSteps(ResultOff, ResultOn, FollowerBodyNames);
+		}
+
+		const char* const MassFollowerBodyNames[] = { "Mover", "MassPlatform" };
+		constexpr int32 MassPlatform = 1;
+		/** Both inside the group 3..6: the platform moves away and gets a new mass, then comes back to its old position before the target frame. */
+		constexpr int32 MassMoveFrame = 4;
+		constexpr int32 MassReturnFrame = 5;
+
+		void AddMassFollowerBodies(FPBDRigidsSolver& Solver, TArray<FSingleParticlePhysicsProxy*>& OutProxies)
+		{
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(0, 0, 100), EObjectStateType::Dynamic, FVec3(0, 0, 1)));
+			OutProxies.Add(ResimConsistencyTest::AddSphere(Solver, FVec3(1000, 0, 100), EObjectStateType::Kinematic, FVec3(0)));
+		}
+
+		void MoveAndChangeMass(FPBDRigidsSolver& Solver, const TArray<FSingleParticlePhysicsProxy*>& Proxies, int32 PhysicsStep)
+		{
+			FRigidBodyHandle_Internal* Platform = Proxies[MassPlatform]->GetPhysicsThreadAPI();
+			if (PhysicsStep == MassMoveFrame)
+			{
+				Platform->SetX(FVec3(1000, 50, 100));
+				Platform->SetM(5);
+				Platform->SetInvM(FReal(0.2));
+			}
+			else if (PhysicsStep == MassReturnFrame)
+			{
+				Platform->SetX(FVec3(1000, 0, 100));
+			}
+		}
+
+		/** Without p.Resim.RewindDataOptimization, StepNonResimParticles applies the other properties of a follower (here the mass) only on a
+		  * frame where its pose changes, and it replays a follower moved on the physics thread one frame late. Here only the merged frames of a
+		  * group see the pose change, so the skip must not apply: every resim step must match the skip off, and the resim must end with the new
+		  * mass. If the skip applied, the platform would end frame 6 at the wrong position. */
+		TEST_CASE("Resim - ResimCoalescing_SkipStepNonResimNeedsOptimization", "[Chaos][Resim][unit]")
+		{
+			FResimScenarioResult Results[2];
+			for (int32 SkipOn = 0; SkipOn < 2; ++SkipOn)
+			{
+				INFO((SkipOn ? "SkipStepNonResimParticlesOnCoalescedFrames 1" : "SkipStepNonResimParticlesOnCoalescedFrames 0"));
+				ResimConsistencyTest::FResimScenarioSettings Settings;
+				Settings.NumForwardSteps = NumForwardSteps;
+				Settings.bOptimizedRewindData = false;
+				Settings.bCoalescing = true;
+				Settings.CVars = { { TEXT("p.Resim.SkipStepNonResimParticlesOnCoalescedFrames"), SkipOn ? TEXT("1") : TEXT("0") } };
+				FResimScenarioResult& Result = Results[SkipOn];
+				REQUIRE((ResimConsistencyTest::RunResimScenario(Settings, AddMassFollowerBodies, MoveAndChangeMass, Result)));
+
+				{
+					INFO("The forward run did not keep the new mass, so the test proves nothing");
+					CHECK((FMath::Abs(Result.HeadStates[MassPlatform].InvM - FReal(0.2))) <= (UE_KINDA_SMALL_NUMBER));
+				}
+				const TArray<FBodyState>& End = Result.ResimEndStates.FindChecked(Result.ResimSteps.Last());
+				{
+					INFO("The resim lost the mass change of the merged frames");
+					CHECK((FMath::Abs(End[MassPlatform].InvM - Result.HeadStates[MassPlatform].InvM)) <= (UE_KINDA_SMALL_NUMBER));
+				}
+			}
+			ResimConsistencyTest::ExpectSameResimSteps(Results[0], Results[1], MassFollowerBodyNames);
+		}
+	}
+
 	/** Tests for p.Resim.DeferParticleViewUpdates and p.Resim.SkipEmptyObjectStateUpdate. Both change only when the rewind data refreshes
 	  * the particle views, so every run must match the run with both off: the state of every body before and after each resim step, and the
 	  * views that hold each body before the solver steps. */
