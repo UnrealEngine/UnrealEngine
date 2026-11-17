@@ -685,3 +685,55 @@ void UMTFRoleSetupOp_JIPEndTestDrainCompletesInsideReset::RunTest_E2E_Implementa
 
 	TEST_ASSERT_EQUAL_INT(TEXT("Server finished processing the departure before EndTest returned"), ConnectionsWhenEndTestReturned, 1);
 }
+
+FString UMTFRoleSetupOp_IPCleanupOpRunsOnPendingAbandon::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UMTFRoleSetupOp_IPCleanupOpRunsOnPendingAbandon::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* /*Server*/, UMTFClientRole* /*Client*/)
+{
+	TEST_REQUIRE_VALID(TEXT("Env"), Env);
+
+	int32 FirstIdx = INDEX_NONE;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		FirstIdx = Env->RequestAdditionalClient(
+			MTF_OP(TEXT("IPCleanupOnAbandonInit")), [](UWorld* /*BootWorld*/, int32 IncrementBy) -> bool
+			{
+				UE::MTF::Tests::RoleSetupOpProbes::GInitFireCount = IncrementBy;
+				UE::MTF::Tests::RoleSetupOpProbes::GCleanupFireCount = 0;
+				return true;
+			},
+			MTF_OP(TEXT("IPCleanupOnAbandonCleanup")), [](UWorld* /*World*/) -> bool
+			{
+				++UE::MTF::Tests::RoleSetupOpProbes::GCleanupFireCount;
+				return true;
+			},
+			int32(13));
+		TEST_REQUIRE_TRUE(TEXT("IP: JIP requested with setup ops"), FirstIdx != INDEX_NONE);
+	}
+
+	TEST_ASSERT_EQUAL_INT(TEXT("IP: the init op ran at the request with its arg"), UE::MTF::Tests::RoleSetupOpProbes::GInitFireCount, 13);
+	TEST_ASSERT_EQUAL_INT(TEXT("IP: the cleanup op waits for the abandon"), UE::MTF::Tests::RoleSetupOpProbes::GCleanupFireCount, 0);
+
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		Env->AbandonAdditionalClientSlot(FirstIdx);
+	}
+
+	TEST_ASSERT_EQUAL_INT(TEXT("IP: the cleanup op ran once when the pending slot was abandoned"), UE::MTF::Tests::RoleSetupOpProbes::GCleanupFireCount, 1);
+
+	// Leaves no spawn in flight for the next test, as JIPAbandonPendingBeforeReady does.
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		const int32 SecondIdx = Env->RequestAdditionalClient();
+		TEST_REQUIRE_TRUE(TEXT("IP: second JIP requested after the abandon"), SecondIdx != INDEX_NONE);
+		TEST_REQUIRE_TRUE(TEXT("IP: second JIP ready"), Env->WaitForAdditionalClientReady(SecondIdx));
+	}
+
+	TEST_ASSERT_EQUAL_INT(TEXT("IP: the cleanup op did not run again"), UE::MTF::Tests::RoleSetupOpProbes::GCleanupFireCount, 1);
+}

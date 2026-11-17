@@ -848,6 +848,15 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Proves the run args are read ahead of the command line, an empty run value stays empty, quoted values keep their spaces, and args-only overrides nest.
+UCLASS()
+class USelfTest_RunArgsLookup : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Proves the claim identity fold tracks the emitted timeout args: untouched at the default state, distinct and deterministic per emitted value.
 UCLASS()
 class USelfTest_TimeoutOverrideConfigGuidFold : public UModularTest
@@ -1074,6 +1083,26 @@ public:
 
 UCLASS()
 class USelfTest_RoleLaunchStateFold : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves -MTF.E2E.PrewarmClients keeps whole numbers up to the cap and falls back to 1 for anything else.
+UCLASS()
+class USelfTest_PrewarmClientCountParse : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Proves an op arriving while a PostLoad routes waits for the next tick, later ops queue behind it, and the ops run in dispatch order.
+UCLASS()
+class USelfTest_OpDeferralDuringPostLoad : public UModularTest
 {
 	GENERATED_BODY()
 

@@ -154,3 +154,14 @@ public:
 	virtual FString GetTags_Implementation() const override;
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
+
+// InProcess: a late-join request with init and cleanup ops runs the init op at the request and the cleanup op once when the pending slot is abandoned.
+UCLASS()
+class UMTFRoleSetupOp_IPCleanupOpRunsOnPendingAbandon : public UMTFAcc_InProcessTestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};

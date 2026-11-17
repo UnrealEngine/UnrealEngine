@@ -47,6 +47,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Tests/EnsureScope.h"
 #include "Misc/CoreDelegates.h"
+#include "UObject/UObjectThreadContext.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ModularTestSuite.h"
 #include "ModularTestErrorCapture.h"
@@ -58,6 +59,9 @@
 #include "E2E/MTFBackendRequirement.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFWaitHeartbeat.h"
+#include "E2E/MTFWorkerEndpointTestHook.h"
+#include "E2E/MTFWorkerLaunchTestHook.h"
+#include "E2E/MTFScopedCommandLine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
@@ -650,6 +654,20 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	AssertTrue(TEXT("Different extra-arg content produces a different claim identity"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagA"), NoClientArgs) != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-FlagB"), NoClientArgs));
 	AssertTrue(TEXT("Server and client extra args with the same content fold differently"), ServerFlagGuid != UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, FString(), ArgsAtZero));
 	AssertTrue(TEXT("Extra-args folding is deterministic"), UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(BaseGuid, TEXT("-SomeSuiteFlag"), NoClientArgs) == ServerFlagGuid);
+
+	// -MTF.E2E.PrewarmRenderingClients stamps the pool with this identity, so a suite rendering the listed clients must claim it and every other topology must not.
+	TArray<const FMTFResolvedRoleConfig*> RenderingAtOne;
+	RenderingAtOne.Add(&DefaultClient);
+	RenderingAtOne.Add(&RenderingClient);
+
+	const FGuid PrewarmDefaultGuid = UE::MTF::E2E::ComputePrewarmClaimIdentity(TArray<int32>());
+	const FGuid PrewarmRenderingAtZeroGuid = UE::MTF::E2E::ComputePrewarmClaimIdentity(TArray<int32>({ 0 }));
+
+	AssertTrue(TEXT("The default prewarm identity matches a default suite"), PrewarmDefaultGuid == UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, DefaultPair));
+	AssertTrue(TEXT("A rendering prewarm at client 0 matches a suite rendering client 0"), PrewarmRenderingAtZeroGuid == UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, RenderingAtZero));
+	AssertTrue(TEXT("A rendering prewarm at client 0 differs from the default prewarm"), PrewarmRenderingAtZeroGuid != PrewarmDefaultGuid);
+	AssertTrue(TEXT("A rendering prewarm at client 0 differs from a suite rendering client 1"), PrewarmRenderingAtZeroGuid != UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, RenderingAtOne));
+	AssertTrue(TEXT("A rendering prewarm at client 1 matches a suite rendering client 1"), UE::MTF::E2E::ComputePrewarmClaimIdentity(TArray<int32>({ 1 })) == UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, RenderingAtOne));
 
 	const UModularTestSuite* HooksSuite = GetDefault<UMTFAcc_SuiteHooks_Suite>();
 
@@ -6775,4 +6793,167 @@ void USelfTest_DiscoveryBatch_Spec::Define()
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
+}
+
+void USelfTest_RunArgsLookup::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The run args are process-global, and a console run holds its own: the exit puts the enclosing run's value back.
+	// GetRunArgs is the override, a space, then the command line; it equals the command line alone while no override is set.
+	const FString SavedRunArgs = UE::MTF::GetRunArgs();
+	const FString SavedCommandLine = FCommandLine::Get();
+	TOptional<FString> SavedOverride;
+	if (SavedRunArgs != SavedCommandLine)
+	{
+		SavedOverride = SavedRunArgs.Left(SavedRunArgs.Len() - SavedCommandLine.Len() - 1);
+	}
+	const TOptional<bool> SavedSuppressed = UE::MTF::GetTimeoutsSuppressedOverride();
+	const TOptional<double> SavedScale = UE::MTF::GetTimeoutScaleOverride();
+	const TOptional<bool> SavedRecycle = UE::MTF::GetEnvRecycleOverride();
+	const bool bSavedApplied = UE::MTF::AreRunOverridesApplied();
+	ON_SCOPE_EXIT
+	{
+		UE::MTF::SetRunArgsOverride(SavedOverride);
+
+		// A release clears the knobs of the enclosing run too (it is not gated by the hold count); put them back as USelfTest_RunOverridesLifecycle does.
+		if (bSavedApplied && !UE::MTF::AreRunOverridesApplied())
+		{
+			UE::MTF::ApplyRunOverrideKnobs(FModularTestRunOverrides{ SavedSuppressed, SavedScale, SavedRecycle });
+		}
+
+		UE::MTF::SetTimeoutsSuppressedOverride(SavedSuppressed);
+		UE::MTF::SetTimeoutScaleOverride(SavedScale);
+		UE::MTF::SetEnvRecycleOverride(SavedRecycle);
+	};
+
+	const FMTFScopedCommandLine CommandLineArgs(TEXT("-MTFSelfTestRunArgShared=FromCommandLine -MTFSelfTestRunArgCommandLineOnly=FromCommandLine"));
+	const FString CommandLine = FCommandLine::Get();
+
+	UE::MTF::SetRunArgsOverride(TOptional<FString>());
+
+	FString Value;
+	AssertTrue(TEXT("Without an override the run args are the command line"), UE::MTF::GetRunArgs() == CommandLine);
+	AssertTrue(TEXT("Without an override a command line arg is found"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgShared="), Value) && Value == TEXT("FromCommandLine"));
+	AssertFalse(TEXT("An arg on neither side is not found"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgMissing="), Value));
+
+	// The empty value comes last, where it can't read a following token
+	const FString RunArgs = TEXT("-MTFSelfTestRunArgShared=FromRun -MTFSelfTestRunArgQuoted=\"a b\" -MTFSelfTestRunArgEmpty=");
+	UE::MTF::SetRunArgsOverride(RunArgs);
+
+	AssertTrue(TEXT("The run args come first, then the command line"), UE::MTF::GetRunArgs() == FString::Printf(TEXT("%ls %ls"), *RunArgs, *CommandLine));
+	AssertTrue(TEXT("A run arg wins over the same arg on the command line"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgShared="), Value) && Value == TEXT("FromRun"));
+	AssertTrue(TEXT("An arg only on the command line is still found"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgCommandLineOnly="), Value) && Value == TEXT("FromCommandLine"));
+	AssertTrue(TEXT("A quoted run value keeps its spaces"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgQuoted="), Value) && Value == TEXT("a b"));
+	AssertTrue(TEXT("An empty run value stays empty instead of reading the command line"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgEmpty="), Value) && Value.IsEmpty());
+	AssertFalse(TEXT("An arg on neither side is still not found"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgMissing="), Value));
+
+	// Args-only overrides take a run hold but no knob flag, and a nested release leaves the args readable while the outer hold stands.
+	FModularTestRunOverrides OuterOverrides;
+	OuterOverrides.Args = TEXT("-MTFSelfTestRunArgOuter=1");
+	UE::MTF::ApplyRunOverrides(OuterOverrides);
+
+	AssertTrue(TEXT("An args-only apply does not change the applied knob flag"), UE::MTF::AreRunOverridesApplied() == bSavedApplied);
+	AssertTrue(TEXT("An applied arg is readable"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgOuter="), Value) && Value == TEXT("1"));
+
+	FModularTestRunOverrides InnerOverrides;
+	InnerOverrides.Args = TEXT("-MTFSelfTestRunArgInner=1");
+	UE::MTF::ApplyRunOverrides(InnerOverrides);
+	UE::MTF::ReleaseAppliedRunOverrides();
+
+	AssertTrue(TEXT("A nested release leaves the args readable while the outer hold stands"), UE::MTF::GetRunArg(TEXT("MTFSelfTestRunArgInner="), Value) && Value == TEXT("1"));
+
+	UE::MTF::ReleaseAppliedRunOverrides();
+}
+
+void USelfTest_PrewarmClientCountParse::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if !UE_BUILD_SHIPPING
+	// Five values fail the whole number rule and three go over a cap; each logs one warning
+	AddExpectedMessage(TEXT("isn't a whole number from 0"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 5, /*bIsRegex=*/ false);
+	AddExpectedMessage(TEXT("is over the cap of"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3, /*bIsRegex=*/ false);
+
+	constexpr int32 DefaultMaxAdditionalClients = 2;
+	const auto ParseCount = [](const TCHAR* Value, int32 MaxAdditionalClients)
+	{
+		return UE::MTF::E2E::ParsePrewarmClientCountForTest(FString(Value), MaxAdditionalClients);
+	};
+
+	AssertEqual_Int(TEXT("0 prewarms no client"), ParseCount(TEXT("0"), DefaultMaxAdditionalClients), 0);
+	AssertEqual_Int(TEXT("1 prewarms 1 client"), ParseCount(TEXT("1"), DefaultMaxAdditionalClients), 1);
+	AssertEqual_Int(TEXT("2 prewarms 2 clients"), ParseCount(TEXT("2"), DefaultMaxAdditionalClients), 2);
+	AssertEqual_Int(TEXT("3 prewarms 3 clients, the default cap"), ParseCount(TEXT("3"), DefaultMaxAdditionalClients), 3);
+	AssertEqual_Int(TEXT("4 clamps to the default cap of 3"), ParseCount(TEXT("4"), DefaultMaxAdditionalClients), 3);
+
+	AssertEqual_Int(TEXT("A fraction falls back to 1"), ParseCount(TEXT("2.5"), DefaultMaxAdditionalClients), 1);
+	AssertEqual_Int(TEXT("A plus sign falls back to 1"), ParseCount(TEXT("+3"), DefaultMaxAdditionalClients), 1);
+	AssertEqual_Int(TEXT("Text falls back to 1"), ParseCount(TEXT("abc"), DefaultMaxAdditionalClients), 1);
+	AssertEqual_Int(TEXT("A negative number falls back to 1"), ParseCount(TEXT("-1"), DefaultMaxAdditionalClients), 1);
+	AssertEqual_Int(TEXT("An empty value falls back to 1"), ParseCount(TEXT(""), DefaultMaxAdditionalClients), 1);
+
+	AssertEqual_Int(TEXT("0 is allowed with no additional clients"), ParseCount(TEXT("0"), 0), 0);
+	AssertEqual_Int(TEXT("1 is allowed with no additional clients"), ParseCount(TEXT("1"), 0), 1);
+	AssertEqual_Int(TEXT("2 clamps to 1 with no additional clients"), ParseCount(TEXT("2"), 0), 1);
+	AssertEqual_Int(TEXT("A negative additional client cap counts as 0"), ParseCount(TEXT("2"), -5), 1);
+	AssertEqual_Int(TEXT("A higher additional client cap raises the limit"), ParseCount(TEXT("5"), 4), 5);
+#endif
+}
+
+void USelfTest_OpDeferralDuringPostLoad::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if !UE_BUILD_SHIPPING
+	// Declared first so ops still queued after a failed assert can run against it at the exit
+	TArray<int32> Order;
+
+	const auto MakeOp = [&Order](int32 Id)
+	{
+		return TFunction<void()>([&Order, Id]()
+		{
+			Order.Add(Id);
+		});
+	};
+
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+	const bool bSavedRoutingPostLoad = ThreadContext.IsRoutingPostLoad;
+	ON_SCOPE_EXIT
+	{
+		ThreadContext.IsRoutingPostLoad = bSavedRoutingPostLoad;
+		UE::MTF::DrainDeferredOpsForTest();
+	};
+
+	ThreadContext.IsRoutingPostLoad = false;
+	UE::MTF::DrainDeferredOpsForTest();
+
+	UE::MTF::RunOrDeferOpForTest(MakeOp(1));
+	AssertTrue(TEXT("An op runs inline when nothing is deferred and no PostLoad is routing"), Order == TArray<int32>({ 1 }));
+
+	ThreadContext.IsRoutingPostLoad = true;
+	UE::MTF::RunOrDeferOpForTest(MakeOp(2));
+	UE::MTF::RunOrDeferOpForTest(MakeOp(3));
+	AssertTrue(TEXT("Ops wait while a PostLoad is routing"), Order == TArray<int32>({ 1 }));
+
+	ThreadContext.IsRoutingPostLoad = false;
+	UE::MTF::RunOrDeferOpForTest(MakeOp(4));
+	AssertTrue(TEXT("An op queues behind the deferred ops once the PostLoad is done"), Order == TArray<int32>({ 1 }));
+
+	UE::MTF::DrainDeferredOpsForTest();
+	AssertTrue(TEXT("The drain runs the deferred ops in dispatch order"), Order == TArray<int32>({ 1, 2, 3, 4 }));
+
+	UE::MTF::DrainDeferredOpsForTest();
+	AssertTrue(TEXT("A drain with nothing queued runs nothing"), Order == TArray<int32>({ 1, 2, 3, 4 }));
+
+	UE::MTF::RunOrDeferOpForTest(MakeOp(5));
+	AssertTrue(TEXT("After the drain an op runs inline again"), Order == TArray<int32>({ 1, 2, 3, 4, 5 }));
+
+	Order.Reset();
+	ThreadContext.IsRoutingPostLoad = true;
+	UE::MTF::RunOrDeferOpForTest([&Order, &MakeOp]()
+	{
+		Order.Add(6);
+		UE::MTF::RunOrDeferOpForTest(MakeOp(7));
+	});
+	UE::MTF::RunOrDeferOpForTest(MakeOp(8));
+	ThreadContext.IsRoutingPostLoad = false;
+
+	UE::MTF::DrainDeferredOpsForTest();
+	AssertTrue(TEXT("An op queued by a drained op runs after the ops already queued"), Order == TArray<int32>({ 6, 8, 7 }));
+#endif
 }
