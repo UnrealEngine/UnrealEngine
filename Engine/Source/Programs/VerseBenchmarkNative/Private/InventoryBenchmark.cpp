@@ -244,7 +244,9 @@ void Benchmarks::BenchInventoryTurn(int64 PlayerIndex, int64 OpCount)
 		const int32 Roll = Player.Random.Range(100);
 		if (Roll < 45)
 		{
-			Pickup(Player, Player.Random.Between(1, ItemKinds), Player.Random.Between(1, 8));
+			const int32 Count = Player.Random.Between(1, 8);
+			const int32 ItemId = Player.Random.Between(1, ItemKinds);
+			Pickup(Player, ItemId, Count);
 		}
 		else if (Roll < 65)
 		{
