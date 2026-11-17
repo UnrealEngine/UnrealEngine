@@ -1100,6 +1100,12 @@ struct FNiagaraSystemUpdateContext
 	 * PreWork or PostWork, as a reinit or reset has nothing to rebuild for it.
 	 */
 	NIAGARA_API void AddAll(bool bReInit);
+
+	/**
+	 * Adds the components Filter accepts, without destroying or recaching their system simulations. A component marked for kill
+	 * isn't restarted, but with bDestroyOnAdd its instance is destroyed now rather than when it is collected.
+	 */
+	NIAGARA_API void AddComponents(bool bReInit, TFunctionRef<bool(UNiagaraComponent*)> Filter);
 	
 	/** Handles any pending reinits or resets of system instances in this update context. */
 	NIAGARA_API void CommitUpdate();

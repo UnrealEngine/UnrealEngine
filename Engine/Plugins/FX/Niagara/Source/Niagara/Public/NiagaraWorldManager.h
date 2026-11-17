@@ -10,6 +10,7 @@
 #include "Particles/ParticlePerfStats.h"
 #include "NiagaraParameterCollection.h"
 #include "UObject/GCObject.h"
+#include "UObject/ObjectKey.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataSet.h"
 #include "NiagaraScriptExecutionContext.h"
@@ -374,6 +375,10 @@ private:
 	// Called when the world begins to be torn down for example by level streaming.
 	static void OnWorldBeginTearDown(UWorld* World);
 
+	// Called when a runtime feature level switch recreates the world's scene: before the old scene is released, and once the new one exists.
+	static void OnPreRecreateScene(UWorld* World);
+	static void OnPostRecreateScene(UWorld* World);
+
 	static void OnWorldPreActorTick(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
 
 	// Callback for when a world tick is begun.
@@ -424,6 +429,8 @@ private:
 	static FDelegateHandle OnPostWorldCleanupHandle;
 	static FDelegateHandle OnPreWorldFinishDestroyHandle;
 	static FDelegateHandle OnWorldBeginTearDownHandle;
+	static FDelegateHandle OnPreRecreateSceneHandle;
+	static FDelegateHandle OnPostRecreateSceneHandle;
 	static FDelegateHandle TickWorldStartHandle;
 	static FDelegateHandle TickWorldEndHandle;
 	static FDelegateHandle TickWorldHandle;
@@ -482,6 +489,12 @@ private:
 
 	/** True if OnWorldCleanup has been called, will get reset with Init() */
 	bool bIsCleaningUp = false;
+
+	/** Running components torn down while the old scene of a runtime feature level switch exists, restarted once the new one does. Only set between OnPreRecreateScene and OnPostRecreateScene. */
+	TUniquePtr<FNiagaraSystemUpdateContext> RecreateSceneUpdateContext;
+
+	/** The components in RecreateSceneUpdateContext that were paused, paused again after their restart since activating unpauses. */
+	TSet<TObjectKey<UNiagaraComponent>> RecreateScenePausedComponents;
 
 	/** Set by PostReachabilityAnalysis when async work was in flight, which it cannot wait on inside GC; PostGarbageCollect refreshes hosted override stores then. */
 	bool bHostedOverrideStoresNeedRefresh = false;

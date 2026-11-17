@@ -34,6 +34,8 @@
 #include "UObject/UObjectIterator.h"
 #include "Logging/StructuredLog.h"
 #include "NiagaraDataManager.h"
+#include "RenderUtils.h"
+#include "RHIDefinitions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraWorldManager)
 
@@ -315,6 +317,8 @@ FDelegateHandle FNiagaraWorldManager::OnWorldCleanupHandle;
 FDelegateHandle FNiagaraWorldManager::OnPostWorldCleanupHandle;
 FDelegateHandle FNiagaraWorldManager::OnPreWorldFinishDestroyHandle;
 FDelegateHandle FNiagaraWorldManager::OnWorldBeginTearDownHandle;
+FDelegateHandle FNiagaraWorldManager::OnPreRecreateSceneHandle;
+FDelegateHandle FNiagaraWorldManager::OnPostRecreateSceneHandle;
 FDelegateHandle FNiagaraWorldManager::TickWorldStartHandle;
 FDelegateHandle FNiagaraWorldManager::TickWorldEndHandle;
 FDelegateHandle FNiagaraWorldManager::TickWorldHandle;
@@ -558,6 +562,10 @@ void FNiagaraWorldManager::OnStartup()
 	OnPostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddStatic(&FNiagaraWorldManager::OnPostWorldCleanup);
 	OnPreWorldFinishDestroyHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddStatic(&FNiagaraWorldManager::OnPreWorldFinishDestroy);
 	OnWorldBeginTearDownHandle = FWorldDelegates::OnWorldBeginTearDown.AddStatic(&FNiagaraWorldManager::OnWorldBeginTearDown);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	OnPreRecreateSceneHandle = FWorldDelegates::OnPreRecreateScene.AddStatic(&FNiagaraWorldManager::OnPreRecreateScene);
+	OnPostRecreateSceneHandle = FWorldDelegates::OnPostRecreateScene.AddStatic(&FNiagaraWorldManager::OnPostRecreateScene);
+#endif
 	TickWorldStartHandle = FWorldDelegates::OnWorldTickStart.AddStatic(&FNiagaraWorldManager::TickWorldStart);
 	TickWorldEndHandle = FWorldDelegates::OnWorldTickEnd.AddStatic(&FNiagaraWorldManager::TickWorldEnd);
 	TickWorldHandle = FWorldDelegates::OnWorldPostActorTick.AddStatic(&FNiagaraWorldManager::TickWorld);
@@ -595,6 +603,10 @@ void FNiagaraWorldManager::OnShutdown()
 	FWorldDelegates::OnPostWorldCleanup.Remove(OnPostWorldCleanupHandle);
 	FWorldDelegates::OnPreWorldFinishDestroy.Remove(OnPreWorldFinishDestroyHandle);
 	FWorldDelegates::OnWorldBeginTearDown.Remove(OnWorldBeginTearDownHandle);
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+	FWorldDelegates::OnPreRecreateScene.Remove(OnPreRecreateSceneHandle);
+	FWorldDelegates::OnPostRecreateScene.Remove(OnPostRecreateSceneHandle);
+#endif
 	FWorldDelegates::OnWorldTickStart.Remove(TickWorldStartHandle);
 	FWorldDelegates::OnWorldTickEnd.Remove(TickWorldEndHandle);
 	FWorldDelegates::OnWorldPreActorTick.Remove(OnWorldPreActorTickHandle);
@@ -1381,6 +1393,123 @@ void FNiagaraWorldManager::OnWorldBeginTearDown(UWorld* World)
 		}		
 	}
 }
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+// Refresh system instances to use GPU scripts matching the new feature level. Their data interfaces hold resources in the scene, so every
+// instance is torn down while the old scene still exists: the update context restarts the running ones once the new scene does.
+void FNiagaraWorldManager::OnPreRecreateScene(UWorld* World)
+{
+	// Editor does a full component registration cycle, so it doesn't need to fix up.
+	FNiagaraWorldManager** Manager = WorldManagers.Find(World);
+	if (GIsEditor || !AllowRuntimeFeatureLevelSwitch() || Manager == nullptr || *Manager == nullptr)
+	{
+		return;
+	}
+
+	FNiagaraWorldManager* WorldMan = *Manager;
+	ensureMsgf(!WorldMan->RecreateSceneUpdateContext, TEXT("Scene recreated again before the previous recreation finished."));
+
+	auto HasInstanceToRefresh = [World](UNiagaraComponent* Component)
+	{
+		FNiagaraSystemInstanceControllerPtr Controller = Component->GetSystemInstanceController();
+		if (!Controller.IsValid())
+		{
+			return false;
+		}
+
+		// Skip components that don't have a matching World.
+		if (UWorld* ComponentWorld = Component->GetWorld())
+		{
+			if (ComponentWorld != World)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			FNiagaraSystemInstance* NullWorldInstance = Controller->GetSystemInstance_Unsafe();
+			UWorld* InstanceWorld = NullWorldInstance ? NullWorldInstance->GetWorld() : nullptr;
+			if (InstanceWorld != nullptr && InstanceWorld != World)
+			{
+				return false;
+			}
+		}
+
+		// A component pending kill has its instance destroyed on add, before GC can destroy the dispatch interface.
+		if (!::IsValid(Component))
+		{
+			return true;
+		}
+
+		// CPU-only systems have no GPU scripts to refresh.
+		const UNiagaraSystem* System = Component->GetAsset();
+		return System == nullptr || System->HasAnyGPUEmitters();
+	};
+
+	// Components that aren't running aren't restarted, so they're finished here rather than in the update context, whose reset would
+	// suppress the completion of one winding down (finished delegate, pool release, auto destroy). The instance left behind is destroyed
+	// so a later activation builds one for the new scene.
+	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+	{
+		UNiagaraComponent* Component = *It;
+		if (!::IsValid(Component) || !HasInstanceToRefresh(Component))
+		{
+			continue;
+		}
+
+		Component->GetSystemInstanceController()->WaitForConcurrentTickAndFinalize();
+		if (!::IsValid(Component) || Component->IsActiveForUpdateContext())
+		{
+			continue;
+		}
+
+		if (Component->IsActive())
+		{
+			Component->DeactivateImmediate();
+		}
+
+		if (::IsValid(Component) && Component->GetSystemInstanceController().IsValid())
+		{
+			Component->DestroyInstanceNotComponent();
+		}
+	}
+
+	WorldMan->RecreateSceneUpdateContext = MakeUnique<FNiagaraSystemUpdateContext>();
+	FNiagaraSystemUpdateContext& UpdateContext = *WorldMan->RecreateSceneUpdateContext;
+	UpdateContext.SetOnlyActive(true);
+	UpdateContext.SetDestroyOnAdd(true);
+	UpdateContext.GetPreWork().BindLambda([WorldMan](UNiagaraComponent* Component)
+	{
+		if (Component->IsPaused())
+		{
+			WorldMan->RecreateScenePausedComponents.Add(Component);
+		}
+	});
+	UpdateContext.GetPostWork().BindLambda([WorldMan](UNiagaraComponent* Component)
+	{
+		if (::IsValid(Component) && WorldMan->RecreateScenePausedComponents.Contains(Component))
+		{
+			Component->SetPaused(true);
+		}
+	});
+
+	const bool bReInit = true;
+	UpdateContext.AddComponents(bReInit, HasInstanceToRefresh);
+}
+
+void FNiagaraWorldManager::OnPostRecreateScene(UWorld* World)
+{
+	if (FNiagaraWorldManager** Manager = WorldManagers.Find(World))
+	{
+		if (*Manager)
+		{
+			// The context commits as it is destroyed.
+			(*Manager)->RecreateSceneUpdateContext.Reset();
+			(*Manager)->RecreateScenePausedComponents.Reset();
+		}
+	}
+}
+#endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 
 void FNiagaraWorldManager::OnComputeDispatchInterfaceDestroyed(FNiagaraGpuComputeDispatchInterface* InComputeDispatchInterface)
 {

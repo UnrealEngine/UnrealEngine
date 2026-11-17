@@ -144,6 +144,7 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 		if (Comp)
 		{
 			DestroyInstanceNotComponent(Comp);
+			Comp->EndUpdateContextReset();
 			PostWork.ExecuteIfBound(Comp);
 		}
 	}
@@ -241,6 +242,31 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 void FNiagaraSystemUpdateContext::AddAll(bool bReInit)
 {
 	AddComponentsWithMatchingSystem(bReInit, [](const UNiagaraSystem*) { return true; });
+}
+
+void FNiagaraSystemUpdateContext::AddComponents(bool bReInit, TFunctionRef<bool(UNiagaraComponent*)> Filter)
+{
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
+	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+	{
+		UNiagaraComponent* Comp = *It;
+		if (!Filter(Comp))
+		{
+			continue;
+		}
+
+		if (!::IsValid(Comp))
+		{
+			if (bDestroyOnAdd && Comp->GetSystemInstanceController().IsValid())
+			{
+				Comp->DestroyInstanceNotComponent();
+			}
+			continue;
+		}
+
+		const bool bAllowDestroySystemSim = false;
+		AddInternal(Comp, bReInit, bAllowDestroySystemSim);
+	}
 }
 
 void FNiagaraSystemUpdateContext::AddSoloComponent(UNiagaraComponent* Component, bool bReInit)
