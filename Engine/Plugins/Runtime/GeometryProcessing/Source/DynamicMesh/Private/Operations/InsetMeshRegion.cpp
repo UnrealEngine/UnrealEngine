@@ -223,7 +223,8 @@ bool FInsetMeshRegion::ApplyInset(FInsetInfo& Region, FMeshNormals* UseNormals)
 	// if we have interior vertices or just want to try to resolve foldovers we
 	// do a Laplacian solve using the inset positions determined geometrically
 	// as weighted soft constraints.
-	if ( (bHaveInteriorVerts || Softness > 0.0) && bSolveRegionInteriors )
+	// A region with no border, such as a whole closed mesh, has no inset loops to constrain the solve, which would then move every vertex.
+	if ( (bHaveInteriorVerts || Softness > 0.0) && bSolveRegionInteriors && Region.InsetLoops.Num() > 0 )
 	{
 		bool bReprojectInset = bReproject;
 		bool bReprojectInterior = bReproject;
