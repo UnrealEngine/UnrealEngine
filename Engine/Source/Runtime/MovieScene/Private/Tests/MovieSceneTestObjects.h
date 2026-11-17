@@ -15,6 +15,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/Interface.h"
+#include "Variants/MovieSceneNumericVariantGetter.h"
 
 #include "MovieSceneTestObjects.generated.h"
 
@@ -449,4 +450,20 @@ private:
 		RemovedDecorations.Add(Decoration);
 		RemoveDecoration<UTestMovieSceneLifetimeDecoration>();
 	}
+};
+
+/** Numeric variant getter that returns a configurable value, so tests can tell that the getter was evaluated */
+UCLASS(MinimalAPI)
+class UTestMovieSceneNumericVariantGetter : public UMovieSceneNumericVariantGetter
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual double GetValue() const override
+	{
+		return Value;
+	}
+
+	double Value = 0.0;
 };

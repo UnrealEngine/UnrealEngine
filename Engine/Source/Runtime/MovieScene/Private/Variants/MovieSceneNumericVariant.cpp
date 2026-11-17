@@ -5,6 +5,45 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneNumericVariant)
 
+namespace UE::MovieScene::Private
+{
+	/** Pointer bits that are ignored by the hardware on platforms with top-byte-ignore (eg, Android arm64 tagged heap pointers) */
+	static constexpr uint64 NumericVariantTopByteBits = 0xFF00000000000000u;
+
+	/** Low bit within FMovieSceneNumericVariant::CUSTOMPTR_FlagBits that signifies the custom pointer had a top-byte tag that was stripped, and must be restored from ReferenceToSelf */
+	static constexpr uint64 NumericVariantCustomPtrTopByteTagged = 0x0000000000000002u;
+
+	/**
+	 * True on platforms whose allocators hand out top-byte tagged pointers and whose hardware ignores the top byte (Android arm64 Top-Byte-Ignore).
+	 * There the tag can be a memory tag that is checked on every access (eg, HWASan builds), so a tagged getter must only be accessed through its
+	 * original pointer. Elsewhere no allocator returns a top-byte tagged pointer, and one may not be dereferenceable (eg, x64, Windows on Arm),
+	 * so the untagged address is used.
+	 */
+	static constexpr bool bNumericVariantAccessThroughTaggedPointer = PLATFORM_ANDROID && PLATFORM_CPU_ARM_FAMILY;
+
+	/**
+	 * Returns the original (tagged) pointer that was assigned to the getter at UntaggedGetter, read from its ReferenceToSelf.
+	 * Only the untagged address is stored in the variant, so this read cannot go through the original pointer. Under HWASan every instrumented
+	 * access through the untagged address is a tag mismatch, so the read is done raw in an uninstrumented function (Top-Byte-Ignore makes the
+	 * hardware access itself valid). ReferenceToSelf only ever holds a resolved raw pointer here, as late-resolved and remote object handles
+	 * are not used in these builds.
+	 * Hardware tag checking (MTE) cannot be bypassed this way: with MTE checking enabled this read would still fault. No UE configuration enables it.
+	 */
+#if USING_HW_ADDRESS_SANITISER && !UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && !UE_WITH_REMOTE_OBJECT_HANDLE
+	__attribute__((no_sanitize("hwaddress")))
+	static UMovieSceneNumericVariantGetter* ReadOriginalGetterPointer(const UMovieSceneNumericVariantGetter* UntaggedGetter)
+	{
+		static_assert(sizeof(UntaggedGetter->ReferenceToSelf) == sizeof(UPTRINT), "ReferenceToSelf is expected to store a raw pointer");
+		const volatile UPTRINT* ReferenceToSelfBits = reinterpret_cast<const volatile UPTRINT*>(&reinterpret_cast<const volatile uint8&>(UntaggedGetter->ReferenceToSelf));
+		return reinterpret_cast<UMovieSceneNumericVariantGetter*>(*ReferenceToSelfBits);
+	}
+#else
+	static UMovieSceneNumericVariantGetter* ReadOriginalGetterPointer(const UMovieSceneNumericVariantGetter* UntaggedGetter)
+	{
+		return UntaggedGetter->ReferenceToSelf.Get();
+	}
+#endif
+}
 
 bool operator==(const FMovieSceneNumericVariant& A, const FMovieSceneNumericVariant& B)
 {
@@ -124,14 +163,24 @@ void FMovieSceneNumericVariant::Set(double InLiteralValue)
 
 void FMovieSceneNumericVariant::Set(UMovieSceneNumericVariantGetter* InDynamicValue)
 {
-	if (InDynamicValue)
+	// Platforms with top-byte-ignore (eg, Android arm64) can return heap pointers with a tag in the top byte. The tag does not fit
+	// in our payload, so we store the untagged address and flag it so GetCustomPtr can return the original pointer from ReferenceToSelf.
+	// The tag can be a checked memory tag (eg, HWASan), so the getter itself is accessed through the original pointer on platforms that hand out tagged pointers.
+	using namespace UE::MovieScene::Private;
+	static_assert((NumericVariantCustomPtrTopByteTagged & CUSTOMPTR_FlagBits) == NumericVariantCustomPtrTopByteTagged && (NumericVariantCustomPtrTopByteTagged & CUSTOMPTR_Weak) == 0, "Top-byte tag flag must be a free bit in CUSTOMPTR_FlagBits");
+
+	const uint64 OriginalValue = reinterpret_cast<const uint64>(InDynamicValue);
+	const uint64 NewValue      = OriginalValue & ~NumericVariantTopByteBits;
+	checkf((NewValue & ~PAYLOAD_Bits) == 0, TEXT("Unable to store a pointer outside of a 48 bit address space in this container"));
+
+	UMovieSceneNumericVariantGetter* AccessPtr = bNumericVariantAccessThroughTaggedPointer ? InDynamicValue : reinterpret_cast<UMovieSceneNumericVariantGetter*>(NewValue);
+	if (AccessPtr)
 	{
-		InDynamicValue->ReferenceToSelf = InDynamicValue;
+		AccessPtr->ReferenceToSelf = InDynamicValue;
 	}
 
-	uint64 NewValue = reinterpret_cast<const uint64>(InDynamicValue);
-	checkf((NewValue & ~PAYLOAD_Bits) == 0, TEXT("Unable to store a pointer outside of a 48 bit address space in this container"));
-	*reinterpret_cast<uint64*>(Data) = NewValue | TAGGED_Bits | TYPE_CustomPtr;
+	const uint64 TopByteTaggedFlag = (NewValue != OriginalValue) ? NumericVariantCustomPtrTopByteTagged : 0ull;
+	*reinterpret_cast<uint64*>(Data) = NewValue | TAGGED_Bits | TYPE_CustomPtr | TopByteTaggedFlag;
 }
 
 void FMovieSceneNumericVariant::SetWeakUnsafe(UMovieSceneNumericVariantGetter* InDynamicValue)
@@ -143,10 +192,17 @@ void FMovieSceneNumericVariant::SetWeakUnsafe(UMovieSceneNumericVariantGetter* I
 
 void FMovieSceneNumericVariant::MakeWeakUnsafe()
 {
-	if (IsCustomPtr())
+	// Already weak: the getter may have been destroyed, so its stale address must not be used to rebuild WeakCustomGetter
+	if (IsCustomPtr() && !HasCustomWeakPtrFlag())
 	{
 #if UE_MOVIESCENE_WEAKNUMERICVARIANT_CHECKS
-		WeakCustomGetter = GetCustomPtr();
+		// Building the weak pointer reads the getter, so it must use the original pointer on platforms that hand out tagged pointers, and the untagged address elsewhere
+		using namespace UE::MovieScene::Private;
+		const uint64 PtrValue = (*reinterpret_cast<const uint64*>(Data) & PAYLOAD_Bits) & ~CUSTOMPTR_FlagBits;
+		UMovieSceneNumericVariantGetter* UntaggedPtr = reinterpret_cast<UMovieSceneNumericVariantGetter*>(PtrValue);
+
+		const bool bTopByteTagged = (*reinterpret_cast<const uint64*>(Data) & NumericVariantCustomPtrTopByteTagged) != 0ull;
+		WeakCustomGetter = (bNumericVariantAccessThroughTaggedPointer && bTopByteTagged && UntaggedPtr) ? ReadOriginalGetterPointer(UntaggedPtr) : UntaggedPtr;
 #endif
 		*reinterpret_cast<uint64*>(Data) |= CUSTOMPTR_Weak;
 	}
@@ -211,6 +267,12 @@ UMovieSceneNumericVariantGetter* FMovieSceneNumericVariant::GetCustomPtr() const
 		return nullptr;
 	}
 #endif
+
+	// Return the exact pointer we were assigned so that it compares equal to other references to the same object
+	if (Ptr && (*reinterpret_cast<const uint64*>(Data) & UE::MovieScene::Private::NumericVariantCustomPtrTopByteTagged) != 0ull)
+	{
+		return UE::MovieScene::Private::ReadOriginalGetterPointer(Ptr);
+	}
 
 	return Ptr;
 }
@@ -396,10 +458,10 @@ void FMovieSceneNumericVariant::AddStructReferencedObjects(FReferenceCollector& 
 {
 	if (!IsLiteral() && GetTypeBits() == TYPE_CustomPtr)
 	{
-		UMovieSceneNumericVariantGetter* Getter = GetCustomPtr();
-
+		// Check the weak flag first: GetCustomPtr dereferences tagged getters, which may already be destroyed when weakly referenced
 		const bool bReportReference = !HasCustomWeakPtrFlag();
-		if (bReportReference && Getter)
+		UMovieSceneNumericVariantGetter* Getter = bReportReference ? GetCustomPtr() : nullptr;
+		if (Getter)
 		{
 			const FProperty* Property = Collector.GetSerializedProperty();
 			Collector.AddReferencedObject(Getter->ReferenceToSelf, nullptr, Property);
