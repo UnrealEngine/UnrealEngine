@@ -35,8 +35,8 @@ namespace HarnessPrivate
 
 	static TAutoConsoleVariable<bool> CVarEnabled(
 		TEXT("vm.Tests.Enabled"),
-		false,
-		TEXT("When true, the VectorVM automation tests are listed and can run (same as -VVMTestsEnabled)."));
+		true,
+		TEXT("When false, the VectorVM automation tests are not listed and cannot run."));
 
 	static TAutoConsoleVariable<bool> CVarUpdateGolden(
 		TEXT("vm.Tests.UpdateGolden"),
@@ -827,7 +827,7 @@ FString GetGoldenDir()
 
 void GetTestsIfEnabled(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands)
 {
-	if (HarnessPrivate::CVarEnabled.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(), TEXT("VVMTestsEnabled")))
+	if (HarnessPrivate::CVarEnabled.GetValueOnAnyThread())
 	{
 		OutBeautifiedNames.Add(FString());
 		OutTestCommands.Add(FString());

@@ -18,7 +18,7 @@ namespace VectorVM::Runtime
 namespace VVMTest
 {
 
-/** Lists the test only when vm.Tests.Enabled is set or -VVMTestsEnabled is on the command line. */
+/** Lists the test unless vm.Tests.Enabled is false. */
 void GetTestsIfEnabled(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands);
 
 /** A simple automation test that is not registered with any filter while the suite is disabled. */
