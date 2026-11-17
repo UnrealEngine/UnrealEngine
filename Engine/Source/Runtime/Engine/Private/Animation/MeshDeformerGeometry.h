@@ -16,6 +16,12 @@ public:
 	/** Reset the stored data. */
 	void Reset();
 
+	/** Frame numbers can be 0 for a pose that never advanced, so this tests the buffers Reset() releases. */
+	bool IsReset() const
+	{
+		return !Position.IsValid() && !PrevPosition.IsValid() && !Tangent.IsValid() && !Color.IsValid();
+	}
+
 	// Frame numbers of last update.
 	uint32 PositionUpdatedFrame = 0;
 	uint32 TangentUpdatedFrame = 0;

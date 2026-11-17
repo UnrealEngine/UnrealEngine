@@ -13,6 +13,7 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Rendering/ColorVertexBuffer.h"
 #include "MaterialDomain.h"
+#include "Materials/MaterialInterface.h"
 #include "MeshMaterialShader.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -308,35 +309,56 @@ bool DoesPlatformUseInstancedStaticMeshVertexFactory(const FStaticShaderPlatform
 		|| !bPlatformSupportsFullGPUScene;
 }
 
+namespace LocalVertexFactoryUsage
+{
+	/** Whether the local vertex factory draws materials with this usage, so they don't need the static mesh usage. */
+	bool DrawsMaterialsWithUsage(EShaderPlatform Platform, EMaterialUsage Usage)
+	{
+		switch (Usage)
+		{
+		// Passthrough mode for skeletal meshes through the skin cache, and skeletal meshes drawing from the skinning cache.
+		case MATUSAGE_SkeletalMesh:
+			return IsGPUSkinCacheAvailable(Platform) || UE::SkinningCache::IsEnabled(Platform);
+		case MATUSAGE_InstancedSkinnedMesh:
+			return UE::SkinningCache::IsEnabled(Platform);
+		case MATUSAGE_MeshDeformer:
+			return AreMeshDeformersAvailable(Platform);
+		// Instanced mode, when supported.
+		case MATUSAGE_InstancedStaticMeshes:
+			return DoesPlatformUseInstancedStaticMeshVertexFactory(Platform);
+		default:
+			return false;
+		}
+	}
+}
+
+bool FLocalVertexFactory::CompilesWithoutStaticMeshUsage(EShaderPlatform Platform, EMaterialUsage Usage)
+{
+	return ShouldIgnore(Platform) || LocalVertexFactoryUsage::DrawsMaterialsWithUsage(Platform, Usage);
+}
+
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */
 bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
+	using LocalVertexFactoryUsage::DrawsMaterialsWithUsage;
+
 	// Allow config forcing of compilation without StaticMesh usage being set.
 	if (ShouldIgnore(Parameters.Platform))
 	{
 		return true;
 	}
 
-	// We use the local vertex factory in passthrough mode when using MeshDeformers or when using SkeletalMesh through the SkinCache,
-	// and for skeletal and instanced skinned meshes drawing from the skinning cache.
-	const bool bIsUsedWithSkinnedMesh = Parameters.MaterialParameters.bIsUsedWithSkeletalMesh || Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh;
-	if ((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinCacheAvailable(Parameters.Platform)) ||
-		(bIsUsedWithSkinnedMesh && UE::SkinningCache::IsEnabled(Parameters.Platform)) ||
-		(Parameters.MaterialParameters.bIsUsedWithMeshDeformer && AreMeshDeformersAvailable(Parameters.Platform)))
-	{
-		return true;
-	}
-
-	// We use the local vertex factory in instanced mode for materials that select InstancedStaticMesh usage when that is supported.
-	if (Parameters.MaterialParameters.bIsUsedWithInstancedStaticMeshes && DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform))
-	{
-		return true;
-	}
+	const FMaterialShaderParameters& Material = Parameters.MaterialParameters;
+	const EShaderPlatform Platform = Parameters.Platform;
+	const bool bDrawsMaterialUsage = (Material.bIsUsedWithSkeletalMesh && DrawsMaterialsWithUsage(Platform, MATUSAGE_SkeletalMesh))
+		|| (Material.bIsUsedWithInstancedSkinnedMesh && DrawsMaterialsWithUsage(Platform, MATUSAGE_InstancedSkinnedMesh))
+		|| (Material.bIsUsedWithMeshDeformer && DrawsMaterialsWithUsage(Platform, MATUSAGE_MeshDeformer))
+		|| (Material.bIsUsedWithInstancedStaticMeshes && DrawsMaterialsWithUsage(Platform, MATUSAGE_InstancedStaticMeshes));
 
 	// Otherwise compile when the material has selected StaticMesh usage.
-	return Parameters.MaterialParameters.bIsUsedWithStaticMesh == 1;
+	return bDrawsMaterialUsage || Material.bIsUsedWithStaticMesh == 1;
 }
 
 void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)

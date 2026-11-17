@@ -670,6 +670,32 @@ namespace UE::SkinningCache
 
 	/** The most elements the skinning cache's typed buffer views can address on this device. */
 	RENDERCORE_API uint64 GetMaxTypedViewElements();
+
+	/** The alignment in bytes of the start of the skinning cache's typed views of Format into a larger buffer; a multiple of the element size. */
+	RENDERCORE_API uint64 GetTypedSubViewAlignmentBytes(EPixelFormat Format);
+
+	/**
+	 * [After RHI init] The byte alignment of skinning cache entries and pose halves: a power of two and a multiple of SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES,
+	 * raised where ray tracing is allowed to this device's typed view alignment of the pose formats, so typed views can start at any pose half.
+	 * Fixed for the process.
+	 */
+	RENDERCORE_API uint32 GetEntryAlignmentBytes();
+
+	/**
+	 * The bytes of one pose of NumVertices; its vertices are padded so that, from an offset that is a multiple of EntryAlignmentBytes (a power of two of
+	 * at least 4), both poses of an entry and their tangents start on multiples of EntryAlignmentBytes.
+	 */
+	RENDERCORE_API uint64 GetNumPoseBytes(uint64 NumVertices, bool bHasHighPrecisionTangents, uint32 EntryAlignmentBytes);
+
+	/** [After RHI init] The bytes of one pose of NumVertices at GetEntryAlignmentBytes, for a pose of at most SKINNING_CACHE_MAX_NUM_POSE_BYTES. */
+	RENDERCORE_API uint32 GetNumPoseBytes(uint32 NumVertices, bool bHasHighPrecisionTangents);
+
+	/**
+	 * [After RHI init] Whether this device's compute shaders bind NumStorageBuffers storage (raw or structured) buffers; some ES3.1 devices bind
+	 * fewer than the skin pass (SKINNING_CACHE_SKIN_NUM_STORAGE_BUFFERS, SKINNING_CACHE_CLOTH_SKIN_NUM_STORAGE_BUFFERS with cloth).
+	 * A device fact: never part of the platform's shader decisions (GetMode).
+	 */
+	RENDERCORE_API bool HasDeviceStorageBuffers(int32 NumStorageBuffers);
 }
 
 /**

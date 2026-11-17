@@ -12,6 +12,7 @@
 class FMaterial;
 class FSceneView;
 struct FMeshBatchElement;
+enum EMaterialUsage : int;
 
 /*=============================================================================
 	LocalVertexFactory.h: Local vertex factory definitions.
@@ -108,6 +109,9 @@ public:
 	 * Should we cache the material's shadertype on this platform with this vertex factory? 
 	 */
 	static ENGINE_API bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
+
+	/** Whether materials with this usage compile for this vertex factory without the static mesh usage. */
+	static ENGINE_API bool CompilesWithoutStaticMeshUsage(EShaderPlatform Platform, EMaterialUsage Usage);
 	static ENGINE_API void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 	static ENGINE_API void ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors);
 

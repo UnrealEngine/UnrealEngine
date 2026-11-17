@@ -18,6 +18,10 @@
 #define SKINNING_CACHE_MAX_CLOTH_INFLUENCES				5u
 #define SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS			8u
 #define SKINNING_CACHE_MAX_CLOTH_SECTIONS_PER_ENTRY		((1u << SKINNING_CACHE_CLOTH_SECTION_COUNT_BITS) - 1u)
+
+// The storage buffers the skin pass binds: headers, slot writes, deformation inputs, output vertices and dynamic mesh bounds; the cloth permutation adds its sections.
+#define SKINNING_CACHE_SKIN_NUM_STORAGE_BUFFERS			5
+#define SKINNING_CACHE_CLOTH_SKIN_NUM_STORAGE_BUFFERS	6
 #define SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS			0x80000000u
 #define SKINNING_CACHE_SLOT_WRITE_HOLD					0x40000000u
 #define SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF		0x20000000u
@@ -114,6 +118,12 @@ inline uint GetSkinningCacheNumClothSections(uint ClothSections)
 inline uint GetSkinningCacheNumTangentBytes(bool bHasHighPrecisionTangents)
 {
 	return bHasHighPrecisionTangents ? SKINNING_CACHE_NUM_HIGH_PRECISION_TANGENT_BYTES : SKINNING_CACHE_NUM_TANGENT_BYTES;
+}
+
+/** Adjacency layout in 32-bit words: NumVertices + 1 offsets into the triangle lists, then each vertex's triangles in ascending order. */
+inline uint GetSkinningCacheNumAdjacencyWords(uint NumVertices, uint NumTriangles)
+{
+	return NumVertices + 1u + 3u * NumTriangles;
 }
 
 inline uint GetSkinningCacheNumPoseBytes(uint NumVertices, bool bHasHighPrecisionTangents)

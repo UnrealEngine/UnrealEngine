@@ -21,6 +21,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderCore.h"
 #include "SubstrateDefinitions.h"
+#include "SkinningCacheDefinitions.h"
 #include "Animation/MeshDeformerProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "ShaderPlatformConfig.h"
@@ -1943,6 +1944,12 @@ bool UE::SkinningCache::IsSupported(EShaderPlatform Platform)
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1) && !IsOpenGLPlatform(Platform);
 }
 
+bool UE::SkinningCache::HasDeviceStorageBuffers(int32 NumStorageBuffers)
+{
+	check(GDynamicRHI);
+	return GRHIGlobals.MaxComputeStorageBuffers >= NumStorageBuffers;
+}
+
 ESkinningCacheMode UE::SkinningCache::GetMode(EShaderPlatform Platform)
 {
 	if (!IsSupported(Platform) || !IsGPUSkinCacheAvailable(Platform))
@@ -1970,6 +1977,20 @@ static FAutoConsoleVariableRef CVarSkinningCacheDebugMaxTypedViewElements(
 	GSkinningCacheDebugMaxTypedViewElements,
 	TEXT("Lowers the typed buffer view limit the skinning cache assumes (0: the device limit), to test devices with small limits."),
 	ECVF_ReadOnly);
+
+static int32 GSkinningCacheDebugTypedViewAlignment = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheDebugTypedViewAlignment(
+	TEXT("r.Skinning.Cache.Debug.TypedViewAlignment"),
+	GSkinningCacheDebugTypedViewAlignment,
+	TEXT("Raises the start alignment in bytes of the skinning cache's typed sub-views to at least the next power of two (0: the device alignment), to test devices with large alignments."),
+	ECVF_ReadOnly);
+
+static int32 GSkinningCacheDebugEntryAlignment = 0;
+static FAutoConsoleVariableRef CVarSkinningCacheDebugEntryAlignment(
+	TEXT("r.Skinning.Cache.Debug.EntryAlignment"),
+	GSkinningCacheDebugEntryAlignment,
+	TEXT("Raises the alignment in bytes of skinning cache entries and pose halves to at least the next power of two (0: the device alignment), to test devices with large alignments."),
+	ECVF_ReadOnly);
 #endif
 
 uint64 UE::SkinningCache::GetMaxTypedViewElements()
@@ -1984,6 +2005,62 @@ uint64 UE::SkinningCache::GetMaxTypedViewElements()
 #endif
 
 	return MaxElements;
+}
+
+uint64 UE::SkinningCache::GetTypedSubViewAlignmentBytes(EPixelFormat Format)
+{
+	// Some devices align views below the element size (Vulkan reports one alignment for every format); views start on whole elements.
+	// Both are powers of two, so the larger is a multiple of the other.
+	uint64 AlignmentBytes = FMath::Max<uint64>(RHIGetMinimumAlignmentForBufferBackedSRV(Format), GPixelFormats[Format].BlockBytes);
+
+#if !UE_BUILD_SHIPPING
+	if (GSkinningCacheDebugTypedViewAlignment > 0)
+	{
+		AlignmentBytes = FMath::Max(AlignmentBytes, FMath::RoundUpToPowerOfTwo64(uint64(GSkinningCacheDebugTypedViewAlignment)));
+	}
+#endif
+
+	check(FMath::IsPowerOfTwo(AlignmentBytes) && AlignmentBytes >= GPixelFormats[Format].BlockBytes);
+	return AlignmentBytes;
+}
+
+uint32 UE::SkinningCache::GetEntryAlignmentBytes()
+{
+	uint32 AlignmentBytes = SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES;
+
+	// Without ray tracing, devices whose view alignment is larger read entries without typed views, so entries keep the smaller alignment.
+	if (IsRayTracingAllowed())
+	{
+		for (const EPixelFormat Format : { PF_R32_FLOAT, PF_R8G8B8A8_SNORM, PF_R16G16B16A16_SNORM })
+		{
+			AlignmentBytes = FMath::Max(AlignmentBytes, uint32(RHIGetMinimumAlignmentForBufferBackedSRV(Format)));
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (GSkinningCacheDebugEntryAlignment > 0)
+	{
+		AlignmentBytes = FMath::Max(AlignmentBytes, FMath::RoundUpToPowerOfTwo(uint32(GSkinningCacheDebugEntryAlignment)));
+	}
+#endif
+
+	check(FMath::IsPowerOfTwo(AlignmentBytes));
+	return AlignmentBytes;
+}
+
+uint64 UE::SkinningCache::GetNumPoseBytes(uint64 NumVertices, bool bHasHighPrecisionTangents, uint32 EntryAlignmentBytes)
+{
+	// Positions take 12 bytes per vertex and whole vertices 20 or 28, so padding the vertices to a multiple of a quarter of the alignment
+	// aligns the tangents and both poses.
+	const uint64 NumPoseVertices = Align(NumVertices, uint64(EntryAlignmentBytes / 4));
+	return NumPoseVertices * (SKINNING_CACHE_NUM_POSITION_BYTES + UE::HLSL::GetSkinningCacheNumTangentBytes(bHasHighPrecisionTangents));
+}
+
+uint32 UE::SkinningCache::GetNumPoseBytes(uint32 NumVertices, bool bHasHighPrecisionTangents)
+{
+	const uint64 NumPoseBytes = GetNumPoseBytes(uint64(NumVertices), bHasHighPrecisionTangents, GetEntryAlignmentBytes());
+	check(NumPoseBytes <= SKINNING_CACHE_MAX_NUM_POSE_BYTES);
+	return uint32(NumPoseBytes);
 }
 
 RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
