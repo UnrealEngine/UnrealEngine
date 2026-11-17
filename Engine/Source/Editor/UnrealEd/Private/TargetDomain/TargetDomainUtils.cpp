@@ -492,22 +492,19 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 
 	HttpClient->ReadChunks(AttachmentHashes, [Callback = MoveTemp(Callback),&AttachmentHashParams](const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)
 	{
+		FSharedBuffer SharedBuffer;
+		if (Result.IsOk())
+		{
+			FIoBuffer Buffer = Result.ConsumeValueOrDie();
+			if (Buffer.DataSize() != 0)
+			{
+				SharedBuffer = IoBufferToSharedBuffer(Buffer);
+			}
+		}
+
 		for (auto It(AttachmentHashParams.CreateConstKeyIterator(RawHash)); It; ++It)
 		{
 			const FAttachmentHashParam& Param = It.Value();
-			if (!Result.IsOk())
-			{
-				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
-				continue;
-			}
-
-			FIoBuffer Buffer = Result.ConsumeValueOrDie();
-			if (Buffer.DataSize() == 0)
-			{
-				Callback(Param.PackageName, Param.AttachmentKey, FCbObject());
-				continue;
-			}
-			FSharedBuffer SharedBuffer = IoBufferToSharedBuffer(Buffer);
 			Callback(Param.PackageName, Param.AttachmentKey, FCbObject(SharedBuffer));
 		}
 	});
