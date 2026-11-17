@@ -2887,6 +2887,11 @@ void FNiagaraEditorModule::LoadAllParameterDefinitions()
 	// Name matching on load links parameters to any loaded definitions asset, so every visible definitions asset is loaded, in package name order, and kept alive.
 	// Loading is not allowed while routing PostLoad, so the editor retries on the next tick. A cook loads them at CookStarted and must not
 	// defer, or packages saved before the retry would link parameters against a different set.
+	// OnFilesLoaded can broadcast during exit, after AssetTools has been unloaded.
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
 	if (FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
 		ensureMsgf(!IsRunningCookCommandlet(), TEXT("Loading all Niagara parameter definitions was deferred during a cook; cooked packages may depend on save order."));
