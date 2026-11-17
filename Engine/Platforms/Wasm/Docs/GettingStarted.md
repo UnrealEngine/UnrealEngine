@@ -13,9 +13,9 @@ The **Wasm** platform (formerly HTML5) builds your project into a static web sit
 WebAssembly with threads, rendered with WebGPU, plus a page that checks the browser, downloads and caches the game, and
 starts it. No server code runs; any web server that sends the right headers can host it.
 
-**Preview 1 in short.** Two renderer tiers, both on the mobile renderer and each its own shader platform: mobile forward
+**This preview in short.** Two renderer tiers, both on the mobile renderer and each its own shader platform: mobile forward
 for phones and low-end GPUs, and mobile deferred for desktop-class GPUs. The desktop tier (the deferred renderer, and so
-Lumen on the web) is experimental and not supported in this preview. Shipping on the web in Preview 1 takes an agent (an
+Lumen on the web) is experimental and not supported in this preview. Shipping on the web in this preview takes an agent (an
 LLM coding assistant) doing the work with the shipped skills (`Engine/Platforms/Wasm/Skills/web-deploy`). The web needs
 an engine that has the web libraries: the installed (Launcher) build from this preview on (it ships the Wasm prebuilt
 libraries and headers), or a source build. A content-only (Blueprint-only) project needs no C++ class: it runs the
@@ -26,7 +26,7 @@ content-only projects included.
 
 | Browser | Status |
 |---|---|
-| Chrome on Windows | Supported, the reference browser. Both Preview 1 tiers (forward and deferred). |
+| Chrome on Windows | Supported, the reference browser. Both preview tiers (forward and deferred). |
 | Edge on Windows | Supported (same engine as Chrome). |
 | Chrome on Linux | Works only when Chrome is started with `--enable-features=Vulkan --use-angle=vulkan`. |
 | Chrome on macOS | Supported and tested. |
@@ -41,7 +41,7 @@ browser that fails gets a message instead of a broken page.
 
 ### The renderer tiers
 
-Preview 1 has two tiers. Both use the mobile renderer (feature level ES3_1), and each is its own shader platform, so each
+This preview has two tiers. Both use the mobile renderer (feature level ES3_1), and each is its own shader platform, so each
 has its own shaders, its own pipelines and its own prewarm list.
 
 | Tier | Page id | Shader platform | Renderer | Runs on |
@@ -73,7 +73,7 @@ forward tier (`SP_WEBGPU_ES3_1`).
 `?tier=mobile` is the same as `?tier=forward`). In Development builds you can also pass `-WebGPUMobileDeferred` or
 `-WebGPUNoMobileDeferred` in `?args=`.
 
-### The desktop tier (experimental, not part of Preview 1)
+### The desktop tier (experimental, not part of this preview)
 
 The desktop tier, `SP_WEBGPU_SM5` ("WebGPU SM5 (experimental)", page id `desktop`), is the deferred renderer with GPU
 Scene, software Lumen GI and distance fields (no Nanite, no ray tracing, no 64-bit image atomics). It is experimental and
@@ -85,12 +85,12 @@ stays in the engine for testing:
   `?args=`) on a stage cooked for it.
 - It needs `subgroups`, `clip-distances`, `texture-formats-tier2` and `rg11b10ufloat-renderable`, at least 16 storage
   buffers and 8 storage textures per shader stage. On a device without them the engine logs
-  `-WebGPUSM5: the device lacks ...` and runs a Preview 1 tier. Medium is the only quality level tried on it.
+  `-WebGPUSM5: the device lacks ...` and runs a preview tier. Medium is the only quality level tried on it.
 - In a Linux browser (Android and ChromeOS are not Linux here) it runs only for a test that passes `-WebGPUSM5` in a
   Development `?args=` (`?tier=desktop&args=-WebGPUSM5`): Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of its GPU
-  process on each indirect compute dispatch, which halved the tier's frame rate. Otherwise the page picks a Preview 1 tier
+  process on each indirect compute dispatch, which halved the tier's frame rate. Otherwise the page picks a preview tier
   there (`?tier=desktop` included), and the engine logs `The desktop tier runs in a Linux browser only with -WebGPUSM5`.
-  Where the page still picks a Preview 1 tier (a texture set without the desktop tier, a tab after its GPU fallback, a GPU
+  Where the page still picks a preview tier (a texture set without the desktop tier, a tab after its GPU fallback, a GPU
   short of the tier), its `-WebGPUNoSM5` holds there against the link's `-WebGPUSM5`.
 
 ## 2. Prerequisites
@@ -103,7 +103,7 @@ stays in the engine for testing:
   the engine does not enable by default, or disables one it enables, gets a temporary game target that UnrealBuildTool
   builds for it, as on other platforms; it needs no C++ class.
 - An agent (an LLM coding assistant) to do the work with the `web-deploy` skill
-  (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`). The web path in Preview 1 is written for an agent, with a person
+  (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`). The web path in this preview is written for an agent, with a person
   reviewing what it does.
 - **emscripten 6.0.10**, exactly, for every project, content-only projects included.
   `Engine/Platforms/Wasm/Config/Wasm_SDK.json` sets the minimum, the main version and the maximum all to `6.0.10`, so no
@@ -315,7 +315,7 @@ bTargetMobileDeferredTier=False
 ```
 
 After changing this setting, cook again. The forward tier is always cooked. `bTargetDesktopTier=True` cooks the
-experimental desktop tier (not part of Preview 1, section 1).
+experimental desktop tier (not part of this preview, section 1).
 
 A project can have `bTargetMobileDeferredTier=False` written in its `Config/DefaultEngine.ini`: `new_template_project.py`
 writes it with `--forward-only` and for a template with mobile HDR off (TP_VirtualRealityBP), and saving the Wasm
@@ -393,6 +393,11 @@ names in the wasm.
 
 With `-archive`, the output folder also gets `serve.py`, `Play_<Project>.bat` and `play-<project>.sh` next to the `Wasm`
 folder (section 4).
+
+`Wasm.lock`, an empty file next to the staged `Wasm` folder (and next to the `-archive` copy), is the folder's lock: UAT's
+steps and the web tools that change a stage lock it while they work, so only one works on the folder at a time. It stays
+after the command on purpose (removing a lock file that another process may be waiting on would let two of them hold
+it). It is not part of the site: do not upload it. You can delete it when no command or tool is running.
 
 To change any page file, put a file with the same name in `<Project>/Build/Wasm/Template/`. It replaces the engine's
 copy at staging.
@@ -644,7 +649,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 
 ## 9. Known limitations
 
-- Preview 1 needs an agent doing the work, and emscripten installed for every project, content-only projects included. A
+- This preview needs an agent doing the work, and emscripten installed for every project, content-only projects included. A
   content-only project runs the engine's UnrealGame; one that enables a code plugin the engine does not enable by default
   gets a temporary game target, and an installed engine compiles it against its precompiled web modules.
 - Firefox runs the forward tier. Chrome on Linux needs the Vulkan switches. Most phones lack the BC textures a default
@@ -674,7 +679,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - The mobile forward tier, now the fallback, renders reflections wrong: metal lit by a Reflection Capture draws black,
   and some scenes get an orange cast. The mobile deferred tier and native mobile forward are not affected. A fix is in
   progress.
-- Desktop tier (experimental, not part of Preview 1; with it, Lumen on the web): no Nanite, no ray tracing, no 64-bit
+- Desktop tier (experimental, not part of this preview; with it, Lumen on the web): no Nanite, no ray tracing, no 64-bit
   image atomics. Lumen reflections are off (`r.Lumen.Reflections.Allow=0`). It uses TAA rather than TSR by default
   (`r.AntiAliasingMethod=2` in `[WebGPU.SM5]`). Medium is the only quality level tried.
 - Missing fog or shadows, or geometry hidden by fog, can happen where a pass reads a depth texture that may also be

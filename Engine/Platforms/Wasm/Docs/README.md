@@ -3,15 +3,15 @@
 The Wasm platform builds a project into a web page: a `.wasm` game (emscripten, wasm64 with threads), a WebGPU renderer with
 two tiers, and a page that loads, caches and starts it. This folder is the user guide; the pages below go deeper.
 
-**What Preview 1 supports.**
+**What this preview supports.**
 
 - **Two renderer tiers, both on the mobile renderer, each its own shader platform:** mobile forward (`SP_WEBGPU_ES3_1`,
   for phones and low-end GPUs) and mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`, for desktop-class GPUs). Both are cooked
   by default; the page picks deferred on desktop-class GPUs and forward elsewhere (phones). A project sets
   `bTargetMobileDeferredTier=False` to cook the forward tier only.
-- **The desktop tier is experimental and not part of Preview 1:** `SP_WEBGPU_SM5` (the deferred renderer, and with it
+- **The desktop tier is experimental and not part of this preview:** `SP_WEBGPU_SM5` (the deferred renderer, and with it
   Lumen on the web) stays in the engine behind `bTargetDesktopTier`, off by default.
-- **An engine with the web libraries, and an agent:** shipping a game on the web in Preview 1 takes an
+- **An engine with the web libraries, and an agent:** shipping a game on the web in this preview takes an
   agent (an LLM coding assistant) doing the work with the skills this platform ships (`Skills/web-deploy`, the trim
   skill). The web needs an engine that has the web libraries: the installed (Launcher) build from this preview on (it
   ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only) project needs no
@@ -40,7 +40,7 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
 
 - **Engine:** UE 5.9 with the web libraries (Windows host): the installed (Launcher) build from this preview on, or a
   source build with `Engine/Platforms/Wasm`.
-- **An agent:** an LLM coding assistant that reads this guide and follows the `web-deploy` skill. Preview 1's web path
+- **An agent:** an LLM coding assistant that reads this guide and follows the `web-deploy` skill. This preview's web path
   is written for an agent doing the work, with a person reviewing.
 - **emscripten 6.0.10** for every project, content-only projects included (`Config/Wasm_SDK.json`; no other version is
   accepted). Clone emsdk and run `emsdk install 6.0.10`,
@@ -92,7 +92,7 @@ device (desktop-class GPUs get deferred, phones and low-end GPUs get forward); `
 cooked without the deferred tier or on a device that cannot run it.
 
 The desktop tier (`SP_WEBGPU_SM5`, "WebGPU SM5 (experimental)": the deferred renderer with GPU Scene, software Lumen,
-distance fields and TAA; no Nanite, no ray tracing, no 64-bit image atomics) is **experimental and not part of Preview 1**.
+distance fields and TAA; no Nanite, no ray tracing, no 64-bit image atomics) is **experimental and not part of this preview**.
 It is cooked only with **Target desktop tier** (`bTargetDesktopTier=True`, off by default) and runs only when asked for
 (`?tier=desktop`), and in a Linux browser only for a test that passes `-WebGPUSM5` in a Development `?args=` (Chrome on
 Linux spent about 1.3 ms of its GPU process on each indirect compute dispatch there, which halved the tier's frame rate).
