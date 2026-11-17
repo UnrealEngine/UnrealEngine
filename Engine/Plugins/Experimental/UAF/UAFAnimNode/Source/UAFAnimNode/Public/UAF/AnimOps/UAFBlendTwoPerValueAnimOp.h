@@ -5,6 +5,7 @@
 #include "AlphaBlend.h"
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
 #include "UAFBlendTwoPerValueAnimOp.generated.h"
@@ -33,7 +34,8 @@ namespace UE::UAF
 	 * Then we have:
 	 *     Result = Interpolate(A, B, Alpha)
 	 * An Alpha of 0.0 returns A while 1.0 returns B (top)
-	 * 
+	 * The result is in A's space, except at a global weight of 1.0 without a blend mask, where B passes through.
+	 *
 	 * If no blend profile/mask is provided, this becomes a FUAFBlendTwoAnimOp.
 	 */
 	USTRUCT()
@@ -59,6 +61,9 @@ namespace UE::UAF
 		// Sets the blend mask to use and clears the blend profile is one is set
 		// Setting to nullptr is valid.
 		UE_API void SetBlendMask(TObjectPtr<UUAFBlendMask> InBlendMask);
+
+		// Sets the space to blend rotations in.
+		UE_API void SetRotationSpace(EUAFBlendRotationSpace InRotationSpace);
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -88,6 +93,9 @@ namespace UE::UAF
 		TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 
 		TOptional<FValueBundleHeap> PerValueWeights;
+
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		EUAFBlendRotationSpace RotationSpace = EUAFBlendRotationSpace::Auto;
 	};
 }
 

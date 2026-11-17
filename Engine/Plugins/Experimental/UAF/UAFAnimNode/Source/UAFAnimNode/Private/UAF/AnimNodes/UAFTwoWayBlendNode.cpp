@@ -108,6 +108,7 @@ namespace UE::UAF
 		{
 			// Both children active, setup post anim op
 			BlendAnimOp.SetInterpolationAlpha(AlphaValue);
+			BlendAnimOp.SetRotationSpace(Desc.BlendRotationSpace.GetValue<EUAFBlendRotationSpace>(Context.GetVariablesOwner()));
 			if (!GetPostAnimOp())
 			{
 				SetPostAnimOp(&BlendAnimOp);

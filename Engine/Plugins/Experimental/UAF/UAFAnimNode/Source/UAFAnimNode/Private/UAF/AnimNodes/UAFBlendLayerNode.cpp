@@ -41,6 +41,7 @@ namespace UE::UAF
 		AnimOp.SetBlendMask(BlendMask);
 
 		AnimOp.SetLinearWeightB(LayerNodeWeight);
+		AnimOp.SetRotationSpace(Data.BlendRotationSpace.GetValue<EUAFBlendRotationSpace>(Context.GetVariablesOwner()));
 	}
 
 	float FUAFBlendLayerNode::GetChildBlendWeight(int32 ChildIndex) const
