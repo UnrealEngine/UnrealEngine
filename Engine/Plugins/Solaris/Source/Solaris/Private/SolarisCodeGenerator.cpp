@@ -3005,32 +3005,6 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 				return EEmitResult::HasError;
 			}
 		}
-		else if (FunctionToInvoke == Program->_MapRemoveKey)
-		{
-			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
-			const uLang::CExpressionBase* MapExpr = Arguments.GetSubExprs()[0].Get();
-			if (FProperty* LocalProperty = FindLocalProperty(RemoveReferenceConversions(*MapExpr)))
-			{
-				EmitLocal(LocalProperty);
-			}
-			else
-			{
-				FProperty* ReferenceProperty;
-				{
-					FScopedScriptLayer TempLayer(ScriptWriter);
-					if (EmitLValueReference(MapExpr, /*bDeferAccessors*/ false, ReferenceProperty) == EEmitResult::HasError)
-					{
-						return EEmitResult::HasError;
-					}
-				}
-				// Dereferencing marks the predicts var reached through the map's reference dirty.
-				EmitDereference(ReferenceProperty);
-			}
-			if (EmitExpression_Internal(Arguments.GetSubExprs()[1].Get(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
-			{
-				return EEmitResult::HasError;
-			}
-		}
 		else if (TypedEqualityFunction)
 		{
 			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
