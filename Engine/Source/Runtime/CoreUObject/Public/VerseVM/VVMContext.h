@@ -76,7 +76,7 @@ struct AUTORTFM_DISABLE FContext
 		return GetImpl() == Other.GetImpl();
 	}
 
-	explicit operator bool() const
+	AUTORTFM_ENABLE explicit operator bool() const
 	{
 		return !!GetImpl();
 	}
@@ -128,12 +128,6 @@ struct AUTORTFM_DISABLE FContext
 		GetImpl()->SetIsInManuallyEmptyStack(bInIsInManuallyEmptyStack);
 	}
 
-	static FNativeFrame* NativeFrame()
-	{
-		FContextImpl* Impl = FContextImpl::GetCurrentImpl();
-		return (Impl && Impl->IsLive()) ? Impl->NativeFrame() : nullptr;
-	}
-
 	static void AttachedDebugger()
 	{
 		FContextImpl::AttachedDebugger();
@@ -143,9 +137,37 @@ struct AUTORTFM_DISABLE FContext
 		FContextImpl::DetachedDebugger();
 	}
 
-	// `Callstack` corresponds to the current interpreter position, if the Verse interpreter itself is
-	// raising the runtime error. If we are in native code, this can be left empty.
-	COREUOBJECT_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg, const FCallstackData& Callstack = {});
+	AUTORTFM_ENABLE static FContext GetIfRunning()
+	{
+		if (FContextImpl* Impl = FContextImpl::GetCurrentImpl())
+		{
+			if (Impl->IsLive() && Impl->_NativeFrame != nullptr)
+			{
+				return FContext(Impl, EIsInHandshake::No);
+			}
+		}
+		return FContext();
+	}
+
+	// Walk the Verse callstack and call OnFrame(Callee, PC, Frame) for each frame.
+	// Stops early if OnFrame returns true.
+	template <typename FrameCallback>
+	AUTORTFM_INFER void WalkCallstack(const FrameCallback& OnFrame)
+	{
+		GetImpl()->WalkCallstack(OnFrame);
+	}
+
+	AUTORTFM_ENABLE void GetCurrentPC(FOp*& OutPC, VFrame*& OutFrame, VTask*& OutTask)
+	{
+		GetImpl()->GetCurrentPC(OutPC, OutFrame, OutTask);
+	}
+
+	VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller)
+	{
+		return GetImpl()->ResolveCaller(CallerDepth, bOutIsNativeCaller);
+	}
+
+	COREUOBJECT_API void RaiseVerseRuntimeError(Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg);
 
 protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.
@@ -469,8 +491,8 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 		VTask* Task,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeProcedure* Callee,
-		const FOp* CallerPC,
+		VNativeProcedure* Callee,
+		FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor& F)
 	{
@@ -483,6 +505,19 @@ struct AUTORTFM_DISABLE FAccessContext : FContext
 			CallerPC,
 			CallerFrame,
 			F);
+	}
+
+	FInterpreter* PushInterpreter(FInterpreter* CurrentInterpreter)
+	{
+		FContextImpl* Impl = GetImpl();
+		FInterpreter* PreviousInterpreter = Impl->_CurrentInterpreter;
+		Impl->_CurrentInterpreter = CurrentInterpreter;
+		return PreviousInterpreter;
+	}
+
+	void PopInterpreter(FInterpreter* PreviousInterpreter)
+	{
+		GetImpl()->_CurrentInterpreter = PreviousInterpreter;
 	}
 
 	// Called when a native call to C++, via AutoRTFM::Close() returns a result
@@ -922,8 +957,8 @@ auto FContextImpl::PushNativeFrame(
 	VTask* Task,
 	VBatchedRefs* BatchedRefs,
 	VValue& EffectToken,
-	const VNativeProcedure* Callee,
-	const FOp* CallerPC,
+	VNativeProcedure* Callee,
+	FOp* CallerPC,
 	VFrame* CallerFrame,
 	const TFunctor& F)
 {
@@ -937,6 +972,7 @@ auto FContextImpl::PushNativeFrame(
 		.CallerFrame = CallerFrame,
 		.PreviousNativeFrame = _NativeFrame};
 	TGuardValue<FNativeFrame*> NativeFrameGuard(_NativeFrame, &NativeContext);
+	TGuardValue<FInterpreter*> CurrentInterpreterGuard(_CurrentInterpreter, nullptr);
 	ON_SCOPE_EXIT
 	{
 		EffectToken = NativeContext.EffectToken;

@@ -26,29 +26,6 @@ namespace Verse::SocketDebugger
 {
 using FHitBreakpoint = uint32;
 
-struct FThread
-{
-	FThread(FAccessContext Context, const FOp& PC, VFrame& Frame, VTask& Task, const FNativeFrame* NativeFrame)
-		: PC{&PC}
-		, Frame{Context, &Frame}
-		, Task{Context, &Task}
-		, NativeFrame{NativeFrame}
-	{
-	}
-
-	template <typename TVisitor>
-	friend void Visit(TVisitor& Visitor, FThread& Value)
-	{
-		Visitor.Visit(Value.Frame, TEXT("Frame"));
-		Visitor.Visit(Value.Task, TEXT("Task"));
-	}
-
-	const FOp* PC;
-	TWriteBarrier<VFrame> Frame;
-	TWriteBarrier<VTask> Task;
-	const FNativeFrame* NativeFrame;
-};
-
 struct FClient final
 {
 	// Debug adapters must connect with TLS if `TlsContext` is not `nullptr`.
@@ -137,11 +114,11 @@ private:
 	// Records the location of the interpreter, returning false if it was already there.  Called while holding `Mutex`.
 	bool SetPrevLocation(VFrame&, const FLocation&);
 
-	bool IsCallerOf(FRunningContext, const VFrame& Caller, const FOp&, VFrame&, VTask&);
+	bool IsFrameOnStack(FRunningContext, const VFrame& Caller);
 
 	// Sends a stopped event and waits until resumed, including by `Detach`.  Called while holding `Mutex`, which
 	// waiting releases.
-	void Stop(FAccessContext, const FOp&, VFrame&, VTask&, const FLocation&, const TCHAR* Reason, TOptional<FHitBreakpoint> = {});
+	void Stop(FAccessContext, VFrame&, const FLocation&, const TCHAR* Reason, TOptional<FHitBreakpoint> = {});
 
 	// Sends an event or response, by adding it to `PendingSends` for `RunSend`, which sends them in order.  May be called
 	// from any thread, including the collector's, since it doesn't block.
@@ -159,31 +136,15 @@ private:
 
 	void StackTraceResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
-	TArray<TSharedPtr<FJsonValue>> ToStackFrames(
-		FRunningContext,
-		const FOp&,
-		VFrame&,
-		VTask&,
-		const FNativeFrame*);
+	TArray<TSharedPtr<FJsonValue>> ToStackFrames(FRunningContext, FAccessContext Target);
 
-	void FillStackFrames(
-		FRunningContext,
-		const FOp&,
-		VFrame&,
-		VTask&,
-		const FNativeFrame*,
-		TArray<TSharedPtr<FJsonValue>>& Result);
+	void FillStackFrames(FRunningContext, FAccessContext Target, TArray<TSharedPtr<FJsonValue>>& Result);
 
 	void ScopesResponse(FAccessContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
 	void VariablesResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
-	bool TryGetThread(
-		int32 ThreadId,
-		const FOp*&,
-		VFrame*&,
-		VTask*&,
-		const FNativeFrame*&);
+	TOptional<FAccessContext> TryGetThread(int32 ThreadId);
 
 	int32 AllocateFrame(Debugger::FFrame);
 
@@ -234,7 +195,7 @@ private:
 	TMap<FLocation, TArray<VProcedure*>> Locations;
 
 	// Threads referenced while the interpreter is stopped, and cleared when it resumes.
-	TArray<FThread> Threads;
+	TArray<FAccessContext> Threads;
 
 	// `FFrame`s referenced while the interpreter is stopped, and cleared when it resumes.
 	TArray<Debugger::FFrame> Frames;
@@ -264,7 +225,6 @@ inline void Visit(TVisitor& Visitor, FClient& Value)
 {
 	UE::TUniqueLock Lock{Value.Mutex};
 	Visitor.Visit(Value.Breakpoints, TEXT("Breakpoints"));
-	Visitor.Visit(Value.Threads, TEXT("Threads"));
 	Visitor.Visit(Value.Frames, TEXT("Frames"));
 	Visitor.Visit(Value.Values, TEXT("Values"));
 }

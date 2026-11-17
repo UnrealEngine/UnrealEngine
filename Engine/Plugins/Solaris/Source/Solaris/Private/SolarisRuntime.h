@@ -188,7 +188,6 @@ private:
 #if WITH_VERSE_VM
 	bool GetVVMDebugCallstack(
 		Verse::FRunningContext RunningContext,
-		const Verse::FNativeFrame& TopNativeFrame,
 		Verse::EDebugCallstackOptions Options,
 		FSolarisAddDiagnosticEntry&& AddDiagnosticEntry);
 #endif

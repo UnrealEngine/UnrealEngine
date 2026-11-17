@@ -119,67 +119,55 @@ static bool IsFalse(VValue Arg)
 
 void Debugger::ForEachStackFrame(
 	FRunningContext Context,
-	const FOp* InPC,
-	VFrame* InFrame,
-	VTask* InTask,
-	const FNativeFrame* NativeFrame,
+	FAccessContext Target,
 	TFunctionRef<void(const FLocation*, FFrame)> Callback)
 {
-	checkf(NativeFrame, TEXT("ForEachStackFrame requires a non-null NativeFrame"));
-
-	// The PC, Frame and Task must travel together--all three must be either populated or null.
-	check(!!InPC == !!InFrame && !!InPC == !!InTask);
-
 	TWriteBarrier<VUniqueString> SelfName{Context, VUniqueString::New(Context, "Self")};
-
-	auto OnVFrame = [Context, Callback, &SelfName](const FOp* CurrentOp, VFrame* Frame) {
-		VUniqueString& FilePath = *Frame->Procedure->FilePath;
-		if (FilePath.Num() == 0)
+	Target.WalkCallstack([Context, Callback, &SelfName](VValue Callee, FOp* CurrentOp, VFrame* Frame) {
+		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
 		{
-			return false;
-		}
-		FRegisters Registers;
-		VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
-		V_DIE_IF_MSG(
-			SelfValue.IsUninitialized(),
-			"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
-			"This indicates either a codegen issue, or a failure in `CallWithSelf`!");
-		if (IsFalse(SelfValue))
-		{
-			Registers.Reserve(Frame->Procedure->NumRegisterNames);
-		}
-		else
-		{
-			Registers.Reserve(Frame->Procedure->NumRegisterNames + 1);
-			Registers.Emplace(SelfName, Frame->Registers[FRegisterIndex::SELF].Get(Context));
-		}
-
-		uint32 BytecodeOffset = Frame->Procedure->BytecodeOffset(*CurrentOp);
-		for (FRegisterName *I = Frame->Procedure->GetRegisterNamesBegin(), *Last = Frame->Procedure->GetRegisterNamesEnd(); I != Last; ++I)
-		{
-			VValue RegisterValue;
-			if (I->LiveRange.Contains(BytecodeOffset))
+			VUniqueString& FilePath = *Procedure->FilePath;
+			if (FilePath.Num() == 0)
 			{
-				RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
+				return false;
 			}
-			Registers.Emplace(I->Name, RegisterValue);
+			FRegisters Registers;
+			VValue SelfValue = Frame->Registers[FRegisterIndex::SELF].Get(Context);
+			V_DIE_IF_MSG(
+				SelfValue.IsUninitialized(),
+				"`Self` should have been bound by now for methods, and set to `GlobalFalse()` for functions. "
+				"This indicates either a codegen issue, or a failure in `CallWithSelf`!");
+			if (IsFalse(SelfValue))
+			{
+				Registers.Reserve(Procedure->NumRegisterNames);
+			}
+			else
+			{
+				Registers.Reserve(Procedure->NumRegisterNames + 1);
+				Registers.Emplace(SelfName, Frame->Registers[FRegisterIndex::SELF].Get(Context));
+			}
+
+			uint32 BytecodeOffset = Procedure->BytecodeOffset(*CurrentOp);
+			for (FRegisterName *I = Procedure->GetRegisterNamesBegin(), *Last = Procedure->GetRegisterNamesEnd(); I != Last; ++I)
+			{
+				VValue RegisterValue;
+				if (I->LiveRange.Contains(BytecodeOffset))
+				{
+					RegisterValue = Frame->Registers[I->Index.Index].Get(Context);
+				}
+				Registers.Emplace(I->Name, RegisterValue);
+			}
+
+			Callback(
+				Procedure->GetLocation(*CurrentOp),
+				FFrame{Context, *Procedure->Name, FilePath, ::MoveTemp(Registers)});
 		}
-
-		Callback(
-			Frame->Procedure->GetLocation(*CurrentOp),
-			FFrame{Context, *Frame->Procedure->Name, FilePath, ::MoveTemp(Registers)});
-		return false;
-	};
-
-	auto OnNativeFrame = [Context, Callback](const FNativeFrame* NF) {
-		if (const VNativeProcedure* Callee = NF->Callee)
+		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
 		{
-			Callback(nullptr, FFrame{Context, *Callee->Name});
+			Callback(nullptr, FFrame{Context, *NativeProcedure->Name});
 		}
 		return false;
-	};
-
-	NativeFrame->WalkCallstackFrames(InPC, InFrame, InTask, OnVFrame, OnNativeFrame);
+	});
 }
 } // namespace Verse
 

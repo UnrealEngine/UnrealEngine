@@ -267,34 +267,34 @@ void FClient::Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTas
 		{
 			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
 			{
-				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+				Stop(Context, Frame, *Location, TEXT("breakpoint"), HitBreakpoint);
 			}
 		}
 		break;
 	case EState::Pause:
 		SetPrevLocation(Frame, *Location);
-		Stop(Context, PC, Frame, Task, *Location, TEXT("pause"));
+		Stop(Context, Frame, *Location, TEXT("pause"));
 		break;
 	case EState::Next:
 		if (SetPrevLocation(Frame, *Location))
 		{
 			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
 			{
-				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+				Stop(Context, Frame, *Location, TEXT("breakpoint"), HitBreakpoint);
 			}
 			else if (
 				!PrevStoppedFrame ||
 				(PrevStoppedFrame == &Frame && PrevStoppedLocation != *Location) ||
-				(PrevStoppedFrame != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
+				(PrevStoppedFrame != &Frame && !IsFrameOnStack(Context, *PrevStoppedFrame)))
 			{
-				Stop(Context, PC, Frame, Task, *Location, TEXT("next"));
+				Stop(Context, Frame, *Location, TEXT("next"));
 			}
 		}
 		break;
 	case EState::StepIn:
 		if (SetPrevLocation(Frame, *Location))
 		{
-			Stop(Context, PC, Frame, Task, *Location, TEXT("stepIn"));
+			Stop(Context, Frame, *Location, TEXT("stepIn"));
 		}
 		break;
 	case EState::StepOut:
@@ -302,13 +302,13 @@ void FClient::Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTas
 		{
 			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
 			{
-				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+				Stop(Context, Frame, *Location, TEXT("breakpoint"), HitBreakpoint);
 			}
 			else if (
 				!PrevStoppedFrame ||
-				(PrevStoppedFrame != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
+				(PrevStoppedFrame != &Frame && !IsFrameOnStack(Context, *PrevStoppedFrame)))
 			{
-				Stop(Context, PC, Frame, Task, *Location, TEXT("stepOut"));
+				Stop(Context, Frame, *Location, TEXT("stepOut"));
 			}
 		}
 		break;
@@ -328,26 +328,19 @@ bool FClient::SetPrevLocation(VFrame& Frame, const FLocation& Location)
 	return true;
 }
 
-bool FClient::IsCallerOf(FRunningContext Context, const VFrame& Caller, const FOp& PC, VFrame& Frame, VTask& Task)
+bool FClient::IsFrameOnStack(FRunningContext Context, const VFrame& Caller)
 {
 	bool bCaller = false;
-	Context.NativeFrame()->WalkCallstackFrames(
-		&PC,
-		&Frame,
-		&Task,
-		[&](const FOp*, VFrame* I) {
-			bCaller = I != &Frame && I == &Caller;
-			return bCaller;
-		},
-		[](const FNativeFrame*) { return false; });
+	Context.WalkCallstack([&](VValue Callee, FOp*, VFrame* I) {
+		bCaller = I == &Caller;
+		return bCaller;
+	});
 	return bCaller;
 }
 
 void FClient::Stop(
 	FAccessContext Context,
-	const FOp& PC,
 	VFrame& Frame,
-	VTask& Task,
 	const FLocation& Location,
 	const TCHAR* Reason,
 	TOptional<FHitBreakpoint> HitBreakpoint)
@@ -356,7 +349,7 @@ void FClient::Stop(
 	PrevStoppedLocation = Location;
 	ClearVariablesReferences();
 	int32 ThreadId = Threads.Num();
-	Threads.Emplace(Context, PC, Frame, Task, Context.NativeFrame());
+	Threads.Emplace(Context);
 
 	TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
 	Object->SetStringField(TEXT("type"), "stopped");
@@ -793,52 +786,29 @@ void FClient::StackTraceResponse(FRunningContext Context, uint32 Seq, uint32 Req
 		return;
 	}
 
-	const FOp* PC;
-	VFrame* Frame;
-	VTask* Task;
-	const FNativeFrame* NativeFrame;
-	if (!TryGetThread(ThreadId, PC, Frame, Task, NativeFrame))
+	TOptional<FAccessContext> Target = TryGetThread(ThreadId);
+	if (!Target)
 	{
 		SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, FString::Printf(TEXT("Unknown thread %d"), ThreadId));
 		return;
 	}
 
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
-	TArray<TSharedPtr<FJsonValue>> StackFrames;
-	if (PC && Frame && Task)
-	{
-		StackFrames = ToStackFrames(Context, *PC, *Frame, *Task, NativeFrame);
-	}
-	Body->SetArrayField(TEXT("stackFrames"), StackFrames);
+	Body->SetArrayField(TEXT("stackFrames"), ToStackFrames(Context, *Target));
 
 	SendResponse(TEXT("stackTrace"), Seq, RequestSeq, Body);
 }
 
-TArray<TSharedPtr<FJsonValue>> FClient::ToStackFrames(
-	FRunningContext Context,
-	const FOp& PC,
-	VFrame& Frame,
-	VTask& Task,
-	const FNativeFrame* NativeFrame)
+TArray<TSharedPtr<FJsonValue>> FClient::ToStackFrames(FRunningContext Context, FAccessContext Target)
 {
 	TArray<TSharedPtr<FJsonValue>> Result;
-	FillStackFrames(Context, PC, Frame, Task, NativeFrame, Result);
+	FillStackFrames(Context, Target, Result);
 	return Result;
 }
 
-void FClient::FillStackFrames(
-	FRunningContext Context,
-	const FOp& PC,
-	VFrame& Frame,
-	VTask& Task,
-	const FNativeFrame* NativeFrame,
-	TArray<TSharedPtr<FJsonValue>>& Result)
+void FClient::FillStackFrames(FRunningContext Context, FAccessContext Target, TArray<TSharedPtr<FJsonValue>>& Result)
 {
-	if (!NativeFrame)
-	{
-		return;
-	}
-	Debugger::ForEachStackFrame(Context, &PC, &Frame, &Task, NativeFrame, [this, &Result](const FLocation* Location, Debugger::FFrame Frame) {
+	Debugger::ForEachStackFrame(Context, Target, [this, &Result](const FLocation* Location, Debugger::FFrame Frame) {
 		TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
 		Object->SetStringField(TEXT("name"), ToString(*Frame.Name));
 		TSharedRef<FJsonObject> SourceObject = ::MakeShared<FJsonObject>();
@@ -963,19 +933,14 @@ bool FClient::TryGetVariablesReference(const FJsonObject& Object, FStringView Fi
 	return Object.TryGetNumberField(FieldName, Result);
 }
 
-bool FClient::TryGetThread(int32 ThreadId, const FOp*& PC, VFrame*& Frame, VTask*& Task, const FNativeFrame*& NativeFrame)
+TOptional<FAccessContext> FClient::TryGetThread(int32 ThreadId)
 {
 	UE::TUniqueLock Lock{Mutex};
 	if (ThreadId < 0 || ThreadId >= Threads.Num())
 	{
-		return false;
+		return {};
 	}
-	FThread& Thread = Threads[ThreadId];
-	PC = Thread.PC;
-	Frame = Thread.Frame.Get();
-	Task = Thread.Task.Get();
-	NativeFrame = Thread.NativeFrame;
-	return true;
+	return Threads[ThreadId];
 }
 
 Debugger::FFrame* FClient::TryGetFrame(int32 VariablesReference)

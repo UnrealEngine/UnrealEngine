@@ -486,6 +486,8 @@ class AUTORTFM_DISABLE FInterpreter
 	// When a failure context is finished leniently, this marks the end of its `then`/`else` block.
 	FOp* OutermostEndPC;
 
+	FInterpreter* PreviousInterpreter;
+
 	FString ExecutionTrace;
 	FExecutionState SavedStateForTracing;
 
@@ -1613,10 +1615,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 #define RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic)                                           \
 	const Verse::SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic); \
-	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description), {State.PC, State.Frame, Task});
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
 
 #define RAISE_RUNTIME_ERROR_FORMAT(Context, Diagnostic, FormatString, ...) \
-	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)), {State.PC, State.Frame, Task});
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)));
 
 	template <typename Token>
 	V_FORCEINLINE VFastFailureContext& UpdateIndicatorForSuspend(FTrail& Trail, Token LeniencyIndicator, FOp* OnFailure)
@@ -2737,7 +2739,7 @@ class AUTORTFM_DISABLE FInterpreter
 						if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
 						{
 							// We have sample here to know when we are in a native func
-							Sampler->Sample(Context, nullptr, nullptr, Task);
+							Sampler->Sample(Context);
 						}
 					}
 				});
@@ -4887,7 +4889,7 @@ class AUTORTFM_DISABLE FInterpreter
 			bool bExpected = true;
 			if (Sampler->SampleRequested.compare_exchange_weak(bExpected, false, std::memory_order_relaxed))
 			{
-				Sampler->Sample(Context, State.PC, State.Frame, Task);
+				Sampler->Sample(Context);
 			}
 		}
 	}
@@ -6614,6 +6616,7 @@ public:
 		, OutermostFailureContext(FailureContext)
 		, OutermostTask(Task)
 		, OutermostEndPC(EndPC)
+		, PreviousInterpreter(Context.PushInterpreter(this))
 		, Task(Task)
 		, BatchedRefs(BatchedRefs)
 		, _FailureContext(FailureContext)
@@ -6624,6 +6627,21 @@ public:
 	~FInterpreter()
 	{
 		V_DIE_IF(UnblockedSuspensionQueue);
+		Context.PopInterpreter(PreviousInterpreter);
+	}
+
+	AUTORTFM_ENABLE void GetCurrentPC(FOp*& OutPC, VFrame*& OutFrame, VTask*& OutTask)
+	{
+		if (State.PC == &ThrowRuntimeErrorSentry)
+		{
+			OutPC = &StopInterpreterSentry;
+		}
+		else
+		{
+			OutPC = State.PC;
+		}
+		OutFrame = State.Frame;
+		OutTask = Task;
 	}
 
 	FOpResult::EKind Execute()
@@ -6942,6 +6960,20 @@ FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)
 FOpResult::EKind VTask::Unwind(FRunningContext Context)
 {
 	return FInterpreter::Unwind(Context, *this);
+}
+
+void FContextImpl::GetCurrentPC(FOp*& OutPC, VFrame*& OutFrame, VTask*& OutTask)
+{
+	if (_CurrentInterpreter)
+	{
+		_CurrentInterpreter->GetCurrentPC(OutPC, OutFrame, OutTask);
+	}
+	else
+	{
+		OutPC = nullptr;
+		OutFrame = nullptr;
+		OutTask = nullptr;
+	}
 }
 
 } // namespace Verse

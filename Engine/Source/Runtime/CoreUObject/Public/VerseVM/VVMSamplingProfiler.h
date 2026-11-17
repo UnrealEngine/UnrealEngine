@@ -68,8 +68,7 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	COREUOBJECT_API void Exit() override;
 	// ~FRunnable Interface
 
-	void Sample(FRunningContext Context, FOp* PC, VFrame* Frame, VTask* Task);
-	COREUOBJECT_API void ForceSampleCurrentContext();
+	void Sample(FRunningContext Context);
 	void ProcessSamples();
 	void MarkReferencedCells(FMarkStack&);
 

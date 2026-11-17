@@ -252,8 +252,8 @@ namespace verse
 		{
 			bool bIsNativeCaller = false;
 #if WITH_VERSE_VM
-			const ::Verse::FNativeFrame* NativeFrame = ::Verse::FContext::NativeFrame();
-			const ::Verse::VProcedure* Caller = NativeFrame ? NativeFrame->ResolveCaller(CallerDepth, bIsNativeCaller) : nullptr;
+			::Verse::FRunningContext Context = ::Verse::FRunningContextPromise();
+			const ::Verse::VProcedure* Caller = Context.ResolveCaller(CallerDepth, bIsNativeCaller);
 #else
 			const UVerseFunction* Caller = FFrame::ResolveVerseCaller(CallerDepth, bIsNativeCaller);
 #endif

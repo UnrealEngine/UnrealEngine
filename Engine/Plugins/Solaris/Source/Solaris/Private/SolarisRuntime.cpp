@@ -1063,9 +1063,9 @@ bool FSolarisRuntime::GetDebugCallstack(
 	{
 #if WITH_VERSE_VM
 		Verse::FRunningContext RunningContext(Verse::FRunningContextPromise{});
-		if (const Verse::FNativeFrame* NativeFrame = RunningContext.NativeFrame())
+		if (RunningContext.NativeFrame())
 		{
-			return GetVVMDebugCallstack(RunningContext, *NativeFrame, Options, MoveTemp(AddDiagnosticEntry));
+			return GetVVMDebugCallstack(RunningContext, Options, MoveTemp(AddDiagnosticEntry));
 		}
 		UE_LOGF(LogSolarisRuntime, Verbose, "A Verse callstack could not be generated because a native frame couldn't be found.");
 #elif DO_BLUEPRINT_GUARD
@@ -1143,7 +1143,6 @@ void FSolarisRuntime::StoreIdentities(const uLang::TSRef<uLang::CSemanticProgram
 #if WITH_VERSE_VM
 bool FSolarisRuntime::GetVVMDebugCallstack(
 	Verse::FRunningContext Context,
-	const Verse::FNativeFrame& TopNativeFrame,
 	Verse::EDebugCallstackOptions Options,
 	FSolarisAddDiagnosticEntry&& AddDiagnosticEntry)
 {
@@ -1199,20 +1198,17 @@ bool FSolarisRuntime::GetVVMDebugCallstack(
 		}
 	};
 
-	auto OnVFrame = [Context, &EmitFrame](const Verse::FOp* CurrentOp, Verse::VFrame* Frame) {
-		EmitFrame(Frame->Procedure->Name.Get(), Frame->Procedure->FilePath.Get(), Frame->Procedure->GetLocation(*CurrentOp));
-		return false;
-	};
-
-	auto OnNativeFrame = [Context, &EmitFrame](const Verse::FNativeFrame* NativeFrame) {
-		if (const Verse::VNativeProcedure* Callee = NativeFrame->Callee)
+	Context.WalkCallstack([Context, &EmitFrame](Verse::VValue Callee, Verse::FOp* CurrentOp, Verse::VFrame* Frame) {
+		if (Verse::VProcedure* Procedure = Callee.DynamicCast<Verse::VProcedure>())
 		{
-			EmitFrame(Callee->Name.Get(), /*FilePath*/nullptr, /*Location*/nullptr);
+			EmitFrame(Procedure->Name.Get(), Procedure->FilePath.Get(), Procedure->GetLocation(*CurrentOp));
+		}
+		else if (Verse::VNativeProcedure* NativeProcedure = Callee.DynamicCast<Verse::VNativeProcedure>())
+		{
+			EmitFrame(NativeProcedure->Name.Get(), /*FilePath*/nullptr, /*Location*/nullptr);
 		}
 		return false;
-	};
-
-	TopNativeFrame.WalkCallstackFrames(/*PC*/nullptr, /*Frame*/nullptr, /*Task*/nullptr, OnVFrame, OnNativeFrame);
+	});
 
 	return Depth > 0;
 }

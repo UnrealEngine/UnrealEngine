@@ -32,7 +32,7 @@ struct AUTORTFM_DISABLE VFrame : VCell
 
 	COREUOBJECT_API static TGlobalHeapPtr<VFrame> GlobalEmptyFrame;
 
-	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
+	AUTORTFM_ENABLE COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
 
 	template <typename ReturnSlotType>
 	static VFrame& New(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)

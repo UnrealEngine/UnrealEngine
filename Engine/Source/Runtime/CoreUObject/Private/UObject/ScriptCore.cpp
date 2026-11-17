@@ -42,7 +42,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "AutoRTFM.h"
 
-#if WITH_VERSE_VM
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
@@ -423,39 +423,26 @@ void PrintScriptCallStackImpl()
 {
 	TStringBuilder<4096> ScriptStack;
 
-#if WITH_VERSE_VM
-	FString VerseVMStack = AutoRTFM::Open([]
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (Verse::FContext Context = Verse::FContext::GetIfRunning())
 	{
-		TStringBuilder<4096> VerseVMBuilder;
+		ScriptStack << TEXT("\n\nVerse VM Call Stack:\n");
 
-		if (const Verse::FNativeFrame* NativeFrame = Verse::FContext::NativeFrame())
-		{
-			VerseVMBuilder << TEXT("\n\nVerse VM Call Stack:\n");
-
-			// We walk from the innermost native-frame boundary, not the interpreter's live PC/Frame/Task.
-			// Those live on the interpreter's stack frame (FInterpreter::State) and aren't stored anywhere
-			// the crash path can read. If a crash originates mid-bytecode in the interpreter loop, one or more
-			// leaf VFrames will be missing from the printed stack.
-			NativeFrame->WalkCallstackFrames(
-				/*PC*/ nullptr,
-				/*Frame*/ nullptr,
-				/*Task*/ nullptr,
-				[&VerseVMBuilder] (const Verse::FOp* PC, const Verse::VFrame* Frame)
+		Context.WalkCallstack([&ScriptStack](Verse::VValue Callee, Verse::FOp* PC, Verse::VFrame* Frame) {
+			if (Verse::VProcedure* Procedure = Callee.DynamicCast<Verse::VProcedure>())
+			{
+				Frame->GetStackDescription(ScriptStack, PC);
+			}
+			else if (Verse::VNativeProcedure* NativeProcedure = Callee.DynamicCast<Verse::VNativeProcedure>())
+			{
+				if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
 				{
-					Frame->GetStackDescription(VerseVMBuilder, PC);
-					return false;
-				},
-				[&VerseVMBuilder] (const Verse::FNativeFrame* Frame)
-				{
-					Frame->GetStackDescription(VerseVMBuilder);
-					return false;
-				});
-		}
-
-		return FString(VerseVMBuilder);
-	});
-
-	ScriptStack << MoveTemp(VerseVMStack);
+					ScriptStack << TEXT("\t[native] ") << NativeProcedure->Name->AsStringView() << TEXT("\n");
+				}
+			}
+			return false;
+		});
+	}
 #endif
 #if DO_BLUEPRINT_GUARD
 	if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())

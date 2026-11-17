@@ -14,76 +14,82 @@ namespace Verse
 
 COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
-// Each callback returns whether the walk should stop early (true) or continue (false)
-template <typename VFrameCallback, typename NativeFrameCallback>
-void FNativeFrame::WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const
+template <typename FrameCallback>
+void FContextImpl::WalkCallstack(const FrameCallback& OnFrame)
 {
-	for (const FNativeFrame* NativeFrame = this; NativeFrame; NativeFrame = NativeFrame->PreviousNativeFrame)
+	FOp* PC = nullptr;
+	VFrame* Frame = nullptr;
+	VTask* Task = nullptr;
+	GetCurrentPC(PC, Frame, Task);
+
+	// The stack is composed of three nested kinds of segments:
+	// - A VTask each time one task resumes another, including the top level entry point.
+	// - An FNativeFrame each time Verse calls C++, as well as the top level entry point.
+	// - A VFrame for each Verse function call.
+	for (FNativeFrame* NativeFrame = _NativeFrame; NativeFrame; NativeFrame = NativeFrame->PreviousNativeFrame)
 	{
-		while (InFrame)
+		// The initial value for Frame will be null if C++ is on the top of the call stack.
+		while (Frame)
 		{
-			if (InPC != &StopInterpreterSentry)
+			if (PC != &StopInterpreterSentry)
 			{
-				if (FrameCallback(InPC, InFrame))
+				if (OnFrame(*Frame->Procedure, PC, Frame))
 				{
 					return;
 				}
 			}
 
-			if (InTask && InFrame == InTask->RootFrame.Get())
+			// The current task's RootFrame may be shared with the task that spawned it.
+			// If the current task has suspended and then been resumed by some other task,
+			// then its RootFrame->CallerFrame is no longer part of the call stack, and
+			// we need to switch to the task that actually resumed it.
+			if (Task && Frame == Task->RootFrame.Get())
 			{
-				// InTask-spawn boundary: pivot to parent InTask's YieldFrame.
-				InPC = InTask->YieldPC;
-				InFrame = InTask->YieldFrame.Get();
-				InTask = InTask->YieldTask.Get();
+				PC = Task->YieldPC;
+				Frame = Task->YieldFrame.Get();
+				Task = Task->YieldTask.Get();
 			}
 			else
 			{
-				InPC = InFrame->CallerPC;
-				InFrame = InFrame->CallerFrame.Get();
+				PC = Frame->CallerPC;
+				Frame = Frame->CallerFrame.Get();
 			}
 		}
 
-		if (NativeCallback(NativeFrame))
+		if (OnFrame(NativeFrame->Callee ? VValue(*NativeFrame->Callee) : VValue(), nullptr, nullptr))
 		{
 			return;
 		}
 
-		InPC = NativeFrame->CallerPC;
-		InFrame = NativeFrame->CallerFrame;
-		InTask = NativeFrame->Task;
+		PC = NativeFrame->CallerPC;
+		Frame = NativeFrame->CallerFrame;
+		Task = NativeFrame->Task;
 	}
 }
 
-inline VProcedure* FNativeFrame::ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const
+inline VProcedure* FContextImpl::ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller)
 {
 	check(CallerDepth >= 1);
 
 	int32 FrameDepth = 0;
 	VProcedure* Caller = nullptr;
 	bOutIsNativeCaller = false;
-	WalkCallstackFrames(
-		/*PC*/ nullptr,
-		/*Frame*/ nullptr,
-		/*Task*/ nullptr,
-		[&Caller, &FrameDepth, CallerDepth](const FOp*, VFrame* Frame) {
-			if (FrameDepth == CallerDepth)
+	WalkCallstack([&bOutIsNativeCaller, &FrameDepth, &Caller, CallerDepth](VValue Callee, FOp*, VFrame* Frame) {
+		if (FrameDepth == CallerDepth)
+		{
+			if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
 			{
-				Caller = Frame->Procedure.Get();
-				return true;
+				Caller = Procedure;
 			}
-			++FrameDepth;
-			return false;
-		},
-		[&bOutIsNativeCaller, &FrameDepth, CallerDepth](const FNativeFrame*) {
-			if (FrameDepth == CallerDepth)
+			else
 			{
 				bOutIsNativeCaller = true;
-				return true;
 			}
-			++FrameDepth;
-			return false;
-		});
+			return true;
+		}
+		++FrameDepth;
+		return false;
+	});
 	return Caller;
 }
 

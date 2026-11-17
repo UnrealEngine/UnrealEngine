@@ -36,6 +36,7 @@
 namespace Verse
 {
 enum class ERuntimeDiagnostic : uint16_t;
+class FInterpreter;
 struct FConservativeStackEntryFrame;
 struct FConservativeStackExitFrame;
 struct FHandshakeContext;
@@ -93,15 +94,8 @@ enum class EEnterVMMode
 	NewTransaction // ensures a new transaction is made
 };
 
-// Used in the interpreter to indicate the instruction which caused a runtime error.
-struct FCallstackData
-{
-	const FOp* PC = nullptr;
-	VFrame* Frame = nullptr;
-	VTask* Task = nullptr;
-};
-
-// A frame which we execute C++ from in the VM
+// A segment of the Verse call stack running native code.
+// While Verse is running, there is always at least one at the top level.
 struct AUTORTFM_DISABLE FNativeFrame
 {
 	// Code that runs Verse under this frame must take the context from GetFailureContextForVMEntry instead.
@@ -111,16 +105,14 @@ struct AUTORTFM_DISABLE FNativeFrame
 
 	VValue EffectToken;
 
-	const VNativeProcedure* Callee = nullptr;
-	const FOp* CallerPC = nullptr;
+	VNativeProcedure* Callee = nullptr;
+	FOp* CallerPC = nullptr;
 	VFrame* CallerFrame = nullptr;
 	FNativeFrame* PreviousNativeFrame = nullptr;
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API bool IsCurrent(FAccessContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
-
-	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder) const;
 
 	// Chases VFailureContext::Parent pointers from FailureContext until
 	// reaching and returning the root VFailureContext.
@@ -129,29 +121,6 @@ struct AUTORTFM_DISABLE FNativeFrame
 	// Returns FailureContext for Verse code about to run under this native frame (EnterVM and the FInterpreter entry points).
 	// Marks it so the CallNativeFunction that passed it to the native escapes it on return instead of reusing it.
 	COREUOBJECT_API VFailureContext* GetFailureContextForVMEntry() const;
-
-	// Walks frames in this order:
-	// - 'this' native frame if its caller is 'Frame' to handle native call's being the starting point
-	// - Loops over VFrame->CallerFrame till we hit a null CallerFrame:
-	//   - if we hit the 'root frame' of the current task during this loop, swaps to Yield Task/Frame and continues
-	// - If 'PreviousNativeFrame', recurses at end with CallerFrame and Task
-	//
-	// FrameCallback receives (const FOp* PC, VFrame*) where PC is the bytecode op
-	// at which that VFrame is paused: InPC for the topmost frame, the previous
-	// frame's CallerPC walking down the chain, the parent task's YieldPC across
-	// a task-spawn pivot, or the native frame's CallerPC across a native boundary.
-	template <typename VFrameCallback, typename NativeFrameCallback>
-	AUTORTFM_INFER void WalkCallstackFrames(const FOp* InPC, VFrame* InFrame, VTask* InTask, VFrameCallback FrameCallback, NativeFrameCallback NativeCallback) const;
-	VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller) const;
-
-	template <typename FrameCallback>
-	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
-	{
-		for (const FNativeFrame* I = this; I && I->Task == InTask; I = I->PreviousNativeFrame)
-		{
-			Callback(*I);
-		}
-	}
 };
 
 // One must have a FContext to talk to Verse VM objects on some thread. Each thread should only have one
@@ -424,6 +393,13 @@ struct AUTORTFM_DISABLE FContextImpl
 		return _NativeFrame;
 	}
 
+	template <typename FrameCallback>
+	AUTORTFM_INFER void WalkCallstack(const FrameCallback& OnFrame);
+
+	AUTORTFM_ENABLE COREUOBJECT_API void GetCurrentPC(FOp*& OutPC, VFrame*& OutFrame, VTask*& OutTask);
+
+	VProcedure* ResolveCaller(int32 CallerDepth, bool& bOutIsNativeCaller);
+
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
@@ -432,8 +408,8 @@ struct AUTORTFM_DISABLE FContextImpl
 		VTask* Task,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeProcedure* Callee,
-		const FOp* CallerPC,
+		VNativeProcedure* Callee,
+		FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor&);
 
@@ -636,6 +612,7 @@ private:
 	FTransaction* _CurrentTransaction = nullptr;
 	VTaskGroup* _CurrentTaskGroup = nullptr;
 	FNativeFrame* _NativeFrame = nullptr;
+	FInterpreter* _CurrentInterpreter = nullptr;
 
 	// Incremented by native writes. Used to detect when a nested VNativeRef may have been invalidated.
 	uint64 CurrentWriteEpoch = 0;

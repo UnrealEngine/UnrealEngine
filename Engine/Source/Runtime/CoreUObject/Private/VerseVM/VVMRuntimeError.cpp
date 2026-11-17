@@ -57,9 +57,9 @@ static FString CaptureRuntimeErrorText(const Verse::ERuntimeDiagnostic Diagnosti
 			 : FString();
 }
 
-#if WITH_VERSE_VM
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 // Renders the Verse callstack, one frame per line.
-AUTORTFM_DISABLE static FString RenderCallstack(const FNativeFrame& TopNativeFrame, const FCallstackData& Callstack)
+AUTORTFM_DISABLE static FString RenderCallstack(FContext Context)
 {
 	TStringBuilder<2048> Builder;
 	int32 Depth = 0;
@@ -73,25 +73,26 @@ AUTORTFM_DISABLE static FString RenderCallstack(const FNativeFrame& TopNativeFra
 		return Depth >= MaxDepth;
 	};
 
-	TopNativeFrame.WalkCallstackFrames(
-		Callstack.PC,
-		Callstack.Frame,
-		Callstack.Task,
-		[&Builder, &CountFrame](const FOp* CurrentOp, VFrame* Frame) {
-			const int32 PreviousLength = Builder.Len();
-			Frame->GetStackDescription(Builder, CurrentOp);
-			return CountFrame(PreviousLength);
-		},
-		[&Builder, &CountFrame](const FNativeFrame* NativeFrame) {
-			const int32 PreviousLength = Builder.Len();
-			NativeFrame->GetStackDescription(Builder);
-			return CountFrame(PreviousLength);
-		});
+	Context.WalkCallstack([&Builder, &CountFrame](VValue Callee, FOp* PC, VFrame* Frame) {
+		const int32 PreviousLength = Builder.Len();
+		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
+		{
+			Frame->GetStackDescription(Builder, PC);
+		}
+		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
+		{
+			if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
+			{
+				Builder << TEXT("\t[native] ") << NativeProcedure->Name->AsStringView() << TEXT("\n");
+			}
+		}
+		return CountFrame(PreviousLength);
+	});
 
 	return FString(Builder);
 }
 
-void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FCallstackData& Callstack)
+void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText)
 {
 	if (Verse::CVarBreakOnVerseRuntimeError->GetBool() == true && FPlatformMisc::IsDebuggerPresent())
 	{
@@ -100,11 +101,7 @@ void FContext::RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic
 
 	// Render the callstack and capture the formatted runtime error text now, while the Verse stack is still intact.
 	// The abort below unwinds it, so by the time we broadcast neither can be re-acquired by subscribers.
-	FString CallstackText;
-	if (const FNativeFrame* TopNativeFrame = NativeFrame())
-	{
-		CallstackText = RenderCallstack(*TopNativeFrame, Callstack);
-	}
+	const FString CallstackText = RenderCallstack(*this);
 	const FString RuntimeErrorText = CaptureRuntimeErrorText(Diagnostic, MessageText, CallstackText);
 
 	auto Report = [Diagnostic, MessageText, RuntimeErrorText] {
@@ -149,7 +146,8 @@ void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FT
 		RunningContext.RaiseVerseRuntimeError(Diagnostic, MessageTextCopy);
 	});
 }
-#else
+#endif
+#if WITH_VERSE_BPVM
 static void DoRaiseVerseRuntimeErrorInOpen(const Verse::ERuntimeDiagnostic Diagnostic, const FText& MessageText, const FString& RuntimeErrorText)
 {
 	// This method is only to be called in the open, so let's make sure that is the case!

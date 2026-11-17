@@ -933,17 +933,6 @@ VFailureContext* FNativeFrame::GetFailureContextForVMEntry() const
 	return FailureContext;
 }
 
-void FNativeFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
-{
-	if (Callee)
-	{
-		if (const VUniqueString* Name = Callee->Name.Get(); Name && !Name->AsStringView().IsEmpty())
-		{
-			StringBuilder << TEXT("\t[native] ") << Name->AsStringView() << TEXT("\n");
-		}
-	}
-}
-
 void FContextImpl::StartComputationWatchdog()
 {
 	checkSlow(HeapRole == EContextHeapRole::Mutator);

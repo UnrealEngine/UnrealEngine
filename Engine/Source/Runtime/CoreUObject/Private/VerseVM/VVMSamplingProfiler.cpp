@@ -351,20 +351,17 @@ void FSamplingProfiler::Exit()
 	bThreadExited.store(true, std::memory_order_release);
 }
 
-void FSamplingProfiler::ForceSampleCurrentContext()
+void FSamplingProfiler::Sample(FRunningContext Context)
 {
-	FContextImpl* const Impl = FContextImpl::GetCurrentImpl();
-	if (!Impl || !Impl->IsLive())
+	if (!IsVerseTraceEnabled())
 	{
 		return;
 	}
-	FRunningContext Context(Impl, EIsInHandshake::No);
-	Sample(Context, nullptr, nullptr, nullptr);
-}
 
-void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
-	VTask* Task)
-{
+	FOp* PC = nullptr;
+	VFrame* Frame = nullptr;
+	VTask* Task = nullptr;
+	Context.GetCurrentPC(PC, Frame, Task);
 	if (PC == &StopInterpreterSentry || Frame == VFrame::GlobalEmptyFrame.Get())
 	{
 		// Top-level task wrap-up: State.Frame is GlobalEmptyFrame and the only
@@ -373,29 +370,24 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame,
 		return;
 	}
 
-	if (!IsVerseTraceEnabled())
-	{
-		return;
-	}
-
 	TArray<TWriteBarrier<VUniqueString>> Callstack;
-	Context.NativeFrame()->WalkCallstackFrames(
-		PC, Frame, Task,
-		[&Callstack](const FOp*, const VFrame* Frame) {
-			if (Frame->Procedure && Frame->Procedure->Name && !Frame->Procedure->Name->AsStringView().IsEmpty())
+	Context.WalkCallstack([&Callstack](VValue Callee, FOp*, VFrame* Frame) {
+		if (VProcedure* Procedure = Callee.DynamicCast<VProcedure>())
+		{
+			if (Procedure->Name && !Procedure->Name->AsStringView().IsEmpty())
 			{
-				Callstack.Add(Frame->Procedure->Name);
+				Callstack.Add(Procedure->Name);
 			}
-			return false;
-		},
-		[&Callstack](const FNativeFrame* NativeFrame) {
-			if (const VNativeProcedure* Callee = NativeFrame->Callee;
-				Callee && Callee->Name && !Callee->Name->AsStringView().IsEmpty())
+		}
+		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
+		{
+			if (NativeProcedure->Name && !NativeProcedure->Name->AsStringView().IsEmpty())
 			{
-				Callstack.Add(Callee->Name);
+				Callstack.Add(NativeProcedure->Name);
 			}
-			return false;
-		});
+		}
+		return false;
+	});
 
 	UE::TUniqueLock Lock(SampleMutex);
 	Samples.Add(FSampledFrame{
