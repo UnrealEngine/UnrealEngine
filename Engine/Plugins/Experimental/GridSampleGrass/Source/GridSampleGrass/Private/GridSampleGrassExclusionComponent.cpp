@@ -2,7 +2,11 @@
 
 #include "GridSampleGrassExclusionComponent.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SplineMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GridSampleGrassExclusion.h"
@@ -48,6 +52,18 @@ void UGridSampleGrassExclusionComponent::OnUnregister()
 	Super::OnUnregister();
 }
 
+#if WITH_EDITOR
+void UGridSampleGrassExclusionComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// A new custom outline starts as a copy of the mesh footprint, ready to edit.
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, Shape) && Shape == EGridSampleGrassExclusionShape::CustomOutline && OutlinePoints.IsEmpty())
+	{
+		FitOutlineToMesh();
+	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
 void UGridSampleGrassExclusionComponent::SetEnabled(bool bInEnabled)
 {
 	if (bEnabled != bInEnabled)
@@ -66,11 +82,68 @@ void UGridSampleGrassExclusionComponent::SetEdgeOffsetCm(float InEdgeOffsetCm)
 	}
 }
 
+void UGridSampleGrassExclusionComponent::SetShape(EGridSampleGrassExclusionShape InShape)
+{
+	if (Shape != InShape)
+	{
+		Shape = InShape;
+		RefreshExclusion();
+	}
+}
+
 void UGridSampleGrassExclusionComponent::SetTightFootprint(bool bInTightFootprint)
 {
-	if (bTightFootprint != bInTightFootprint)
+	// Stored only so old Blueprints read back what they set.
+	bTightFootprint = bInTightFootprint;
+}
+
+void UGridSampleGrassExclusionComponent::SetOutlinePoints(const TArray<FVector2D>& InOutlinePoints)
+{
+	if (OutlinePoints != InOutlinePoints)
 	{
-		bTightFootprint = bInTightFootprint;
+		OutlinePoints = InOutlinePoints;
+		RefreshExclusion();
+	}
+}
+
+void UGridSampleGrassExclusionComponent::FitOutlineToMesh()
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+	TArray<GridSampleGrassExclusion::FMeshInstance> Meshes;
+	TInlineComponentArray<UMeshComponent*> MeshComponents(Owner);
+	for (UMeshComponent* Mesh : MeshComponents)
+	{
+		if (GridSampleGrassExclusion::IsFootprintMesh(Mesh))
+		{
+			const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Mesh);
+			// A bent spline mesh no longer matches its asset, so it is traced as its bounds box.
+			UStaticMesh* StaticMesh = StaticMeshComponent && !Mesh->IsA<USplineMeshComponent>() ? StaticMeshComponent->GetStaticMesh().Get() : nullptr;
+			const UInstancedStaticMeshComponent* Instances = Cast<UInstancedStaticMeshComponent>(Mesh);
+			if (!Instances)
+			{
+				Meshes.Emplace(StaticMesh, Mesh->CalcBounds(FTransform::Identity).GetBox(), Mesh->GetComponentTransform());
+				continue;
+			}
+			for (int32 InstanceIndex = 0; StaticMesh && InstanceIndex < Instances->GetInstanceCount(); ++InstanceIndex)
+			{
+				FTransform InstanceTransform;
+				if (Instances->GetInstanceTransform(InstanceIndex, InstanceTransform, true))
+				{
+					Meshes.Emplace(StaticMesh, StaticMesh->GetBoundingBox(), InstanceTransform);
+				}
+			}
+		}
+	}
+	TArray<FVector2D> Points;
+	if (GridSampleGrassExclusion::TraceMeshOutline(Meshes, Owner->GetActorTransform(), Points))
+	{
+		Modify();
+		Shape = EGridSampleGrassExclusionShape::CustomOutline;
+		OutlinePoints = MoveTemp(Points);
 		RefreshExclusion();
 	}
 }
@@ -126,6 +199,18 @@ void UGridSampleGrassExclusionComponent::UpdateMovementSubscriptions()
 			}
 		});
 	}
+	USceneComponent* Root = GetOwner()->GetRootComponent();
+	if (Root && !Root->IsA<UMeshComponent>())
+	{
+		ObservedRoot = Root;
+		Root->TransformUpdated.AddWeakLambda(this, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
+		{
+			if (bEnabled)
+			{
+				GridSampleGrassExclusion::RequestActorRebuild(GetOwner());
+			}
+		});
+	}
 }
 
 void UGridSampleGrassExclusionComponent::ClearMovementSubscriptions()
@@ -138,4 +223,9 @@ void UGridSampleGrassExclusionComponent::ClearMovementSubscriptions()
 		}
 	}
 	ObservedMeshes.Reset();
+	if (USceneComponent* Root = ObservedRoot.Get())
+	{
+		Root->TransformUpdated.RemoveAll(this);
+	}
+	ObservedRoot.Reset();
 }

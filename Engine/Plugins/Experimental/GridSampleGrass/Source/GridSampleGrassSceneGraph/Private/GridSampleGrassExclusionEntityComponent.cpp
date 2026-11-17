@@ -9,9 +9,15 @@
 #include "GridSampleGrassEntityComponent.h"
 #include "MeshEntityComponent.h"
 #include "Misc/App.h"
+#include "TransformEntityComponent.h"
 #include "UObject/Package.h"
 #include "VerseStm.h"
+#if WITH_EDITOR
+#include "GridSampleGrassPreset.h"
+#include "VerseVM/VVMNames.h"
+#endif
 
+#include "GridSampleGrass.grid_sample_grass_exclusion_shape.gen.ipp"
 #include "GridSampleGrass.grid_sample_grass_exclusion_component.gen.ipp"
 
 
@@ -39,6 +45,14 @@ void grid_sample_grass_exclusion_component::BeginDestroy()
 {
 	StopExclusion();
 	Super::BeginDestroy();
+}
+
+void grid_sample_grass_exclusion_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+#if WITH_EDITOR
+	Collector.AddReferencedObject(CastChecked<grid_sample_grass_exclusion_component>(InThis)->OutlinePreview, InThis);
+#endif
 }
 
 void grid_sample_grass_exclusion_component::StopExclusion()
@@ -159,7 +173,74 @@ void grid_sample_grass_exclusion_component::SetMaxGroundGap(Eaccessor, double Va
 
 void grid_sample_grass_exclusion_component::OnRep_MaxGroundGapCm() { RefreshExclusion(); }
 
+void grid_sample_grass_exclusion_component::SetOutline(const FGridSampleGrassEntityOutline& Outline)
+{
+	_Outline.Set(Outline, this);
+	RefreshExclusion();
+}
+
+void grid_sample_grass_exclusion_component::OnRep__Outline() { RefreshExclusion(); }
+
+Egrid_sample_grass_exclusion_shape grid_sample_grass_exclusion_component::GetShape(Eaccessor)
+{
+	return ShapeSource.Get();
+}
+void grid_sample_grass_exclusion_component::SetShape(Eaccessor, Egrid_sample_grass_exclusion_shape Value)
+{
+	if (ShapeSource.Get() != Value)
+	{
+		ShapeSource.Set(Value, this);
+		RefreshExclusion();
+	}
+}
+
+void grid_sample_grass_exclusion_component::OnRep_ShapeSource() { RefreshExclusion(); }
+
+bool grid_sample_grass_exclusion_component::HasCustomOutlineShape() const
+{
+	return ShapeSource.Get() == Egrid_sample_grass_exclusion_shape::CustomOutline;
+}
+
+void grid_sample_grass_exclusion_component::SampleOutline(TArray<FVector2D>& OutPoints) const
+{
+	OutPoints.Reset();
+	if (_Outline.Get().Points.Num() >= GridSampleGrassExclusion::FSettings::MinOutlinePoints)
+	{
+		// Smooth outlines get a few straight pieces per curve, plenty for the grass grid.
+		constexpr int32 SamplesPerSegment = 4;
+		_Outline.Get().Sample(OutPoints, SamplesPerSegment);
+	}
+}
+
+FTransform grid_sample_grass_exclusion_component::GetOutlineTransform() const
+{
+	const entity* OwnerEntity = GetEntity();
+	const transform_component* Transform = OwnerEntity ? OwnerEntity->GetComponentByType<transform_component>() : nullptr;
+	return Transform ? Transform->GetGlobalFTransform() : FTransform::Identity;
+}
+
+bool grid_sample_grass_exclusion_component::MakeMeshOutline(FGridSampleGrassEntityOutline& OutOutline) const
+{
+	OutOutline = FGridSampleGrassEntityOutline();
+	return GridSampleGrassExclusion::TraceMeshOutline(Meshes, GetOutlineTransform(), OutOutline.Points);
+}
+
 #if WITH_EDITOR
+void grid_sample_grass_exclusion_component::EditOutline(const FGridSampleGrassEntityOutline& Outline, EPropertyChangeType::Type ChangeType)
+{
+	GridSampleGrassEditing::EditProperty(*this, Verse::Names::VersePropToUEFName(TEXT("_Outline")), [this, &Outline]() { SetOutline(Outline); }, ChangeType);
+}
+
+UGridSampleGrassOutlineComponent* grid_sample_grass_exclusion_component::GetOutlinePreview()
+{
+	if (!OutlinePreview)
+	{
+		// The editor bridge needs a component for picking. Shape data stays on the entity.
+		OutlinePreview = NewObject<UGridSampleGrassOutlineComponent>(this, NAME_None, RF_Transient);
+	}
+	return OutlinePreview;
+}
+
 void grid_sample_grass_exclusion_component::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -169,6 +250,12 @@ void grid_sample_grass_exclusion_component::PostEditUndo()
 void grid_sample_grass_exclusion_component::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
+	// Choosing the custom outline with nothing drawn yet starts from the real mesh shape.
+	FGridSampleGrassEntityOutline Fitted;
+	if (Event.GetPropertyName() == Verse::Names::VersePropToUEFName(TEXT("ShapeSource")) && HasCustomOutlineShape() && _Outline.Get().Points.IsEmpty() && MakeMeshOutline(Fitted))
+	{
+		_Outline.Set(Fitted, this);
+	}
 	RefreshExclusion();
 }
 #endif
@@ -181,7 +268,9 @@ void grid_sample_grass_exclusion_component::UpdateExclusion()
 		StopExclusion();
 		return;
 	}
-	MeshObserver.Start(this, IncludeDescendants.Get(), FSimpleDelegate::CreateUObject(this, &ThisClass::GatherExclusion));
+	// Always the whole prefab. Include Descendants is kept for saved content and no longer has an effect.
+	constexpr bool bIncludeDescendants = true;
+	MeshObserver.Start(this, bIncludeDescendants, FSimpleDelegate::CreateUObject(this, &ThisClass::GatherExclusion));
 	GatherExclusion();
 }
 
@@ -194,7 +283,6 @@ void grid_sample_grass_exclusion_component::GatherExclusion()
 	GridSampleGrassExclusion::FSettings Settings;
 	const float Offset = (float)EdgeOffsetCm.Get();
 	Settings.EdgeOffsetCm = FMath::IsFinite(Offset) ? Offset : 0.0f;
-	Settings.bTightFootprint = TightFootprint.Get();
 	if (OnlyNearGround.Get())
 	{
 		const float Gap = (float)MaxGroundGapCm.Get();
@@ -203,7 +291,8 @@ void grid_sample_grass_exclusion_component::GatherExclusion()
 	Meshes.Reset();
 	for (const GridSampleGrassSceneGraph::FMeshObserver::FMeshSubscription& Entry : MeshObserver.GetMeshes())
 	{
-		if (mesh_component* Mesh = Entry.Mesh.Get(); Mesh && Mesh->IsInScene() && Mesh->IsEnabled())
+		// Hidden helpers such as collision boxes do not count, the shape follows what can be seen.
+		if (mesh_component* Mesh = Entry.Mesh.Get(); Mesh && Mesh->IsInScene() && Mesh->IsEnabled() && Mesh->IsVisible())
 		{
 			FBoundedBox Bounds;
 			Mesh->GetBoundedLocalBox(Bounds);
@@ -213,6 +302,19 @@ void grid_sample_grass_exclusion_component::GatherExclusion()
 				Meshes.Add({Cast<UStaticMesh>(Mesh->GetUEAsset()), FBoundedBox::ToFBox(Bounds), Transform});
 			}
 		}
+	}
+	if (HasCustomOutlineShape())
+	{
+		TArray<FVector2D> OutlinePoints;
+		SampleOutline(OutlinePoints);
+		// The near ground test measures from the lowest mesh point, as it does for mesh footprints.
+		TOptional<double> BottomZCm;
+		for (const GridSampleGrassExclusion::FMeshInstance& Mesh : Meshes)
+		{
+			const double MeshBottomZCm = Mesh.LocalBounds.TransformBy(Mesh.Transform).Min.Z;
+			BottomZCm = FMath::Min(BottomZCm.Get(MeshBottomZCm), MeshBottomZCm);
+		}
+		Settings.SetOutline(OutlinePoints, GetOutlineTransform(), BottomZCm);
 	}
 	GridSampleGrassExclusion::SetMeshSource(this, Settings, Meshes);
 }

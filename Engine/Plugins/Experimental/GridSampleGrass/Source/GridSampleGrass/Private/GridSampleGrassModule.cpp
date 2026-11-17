@@ -26,6 +26,15 @@
 #include "ShaderCore.h"
 
 #if WITH_EDITOR
+#include "ComponentVisualizer.h"
+#include "Editor/UnrealEdEngine.h"
+#include "EditorViewportClient.h"
+#include "GameFramework/Actor.h"
+#include "GridSampleGrassExclusion.h"
+#include "InputCoreTypes.h"
+#include "SceneManagement.h"
+#include "Selection.h"
+#include "UnrealEdGlobals.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -757,6 +766,227 @@ namespace
 		TWeakPtr<IDetailLayoutBuilder> LayoutBuilder;
 		TSharedPtr<IPropertyHandle> ActorPresetHandle;
 	};
+
+	struct HGridSampleGrassExclusionPoint : HComponentVisProxy
+	{
+		DECLARE_HIT_PROXY();
+		HGridSampleGrassExclusionPoint(const UActorComponent* Component, int32 InIndex) : HComponentVisProxy(Component, HPP_Foreground), Index(InIndex) {}
+		int32 Index;
+	};
+	IMPLEMENT_HIT_PROXY(HGridSampleGrassExclusionPoint, HComponentVisProxy);
+
+	/** Draws the custom outline of a selected exclusion actor and lets its points be dragged or deleted in the viewport. */
+	class FGridSampleGrassExclusionVisualizer final : public FComponentVisualizer
+	{
+	public:
+		virtual bool ShouldAutoSelectElementOnHandleClick() const override { return false; }
+		virtual UActorComponent* GetEditedComponent() const override { return EditedPath.GetComponent(); }
+		virtual void EndEditing() override
+		{
+			Transaction.Reset();
+			EditedPath.Reset();
+			SelectedPoint = INDEX_NONE;
+		}
+
+		virtual void DrawVisualization(const UActorComponent* Component, const FSceneView*, FPrimitiveDrawInterface* PDI) override
+		{
+			const UGridSampleGrassExclusionComponent* Exclusion = Cast<UGridSampleGrassExclusionComponent>(Component);
+			if (!Exclusion || Exclusion->Shape != EGridSampleGrassExclusionShape::CustomOutline)
+			{
+				return;
+			}
+			const AActor* Owner = Exclusion->GetOwner();
+			if (!Owner)
+			{
+				return;
+			}
+			const TArray<FVector2D>& Points = Exclusion->OutlinePoints;
+			const FTransform Frame = Owner->GetActorTransform();
+			if (Frame.ContainsNaN() || Points.ContainsByPredicate([](const FVector2D& Point) { return Point.ContainsNaN(); }))
+			{
+				return;
+			}
+			if (Points.Num() >= GridSampleGrassExclusion::FSettings::MinOutlinePoints)
+			{
+				for (int32 Index = 0; Index < Points.Num(); ++Index)
+				{
+					PDI->DrawLine(Frame.TransformPosition(FVector(Points[Index], 0.0)), Frame.TransformPosition(FVector(Points[(Index + 1) % Points.Num()], 0.0)), FColor(90, 220, 110), SDPG_Foreground, 2.0f);
+				}
+			}
+			// Points are only edited on actors placed in a level. A Blueprint preview shows the outline without handles.
+			const UWorld* World = Owner->GetWorld();
+			if (!World || World->WorldType != EWorldType::Editor)
+			{
+				return;
+			}
+			const bool bEdited = GetEdited() == Exclusion;
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				PDI->SetHitProxy(new HGridSampleGrassExclusionPoint(Exclusion, Index));
+				PDI->DrawPoint(Frame.TransformPosition(FVector(Points[Index], 0.0)), bEdited && Index == SelectedPoint ? FColor::Orange : FColor::White, 12.0f, SDPG_Foreground);
+				PDI->SetHitProxy(nullptr);
+			}
+		}
+
+		virtual bool VisProxyHandleClick(FEditorViewportClient*, HComponentVisProxy* Proxy, const FViewportClick&) override
+		{
+			if (!Proxy || !Proxy->IsA(HGridSampleGrassExclusionPoint::StaticGetType()) || !Proxy->Component.IsValid())
+			{
+				return false;
+			}
+			// The move gizmo only shows for something that can be moved. With this component picked in the details panel nothing is, so fall back to the actor.
+			UActorComponent* Clicked = const_cast<UActorComponent*>(Proxy->Component.Get());
+			if (GEditor && GEditor->GetSelectedComponents()->IsSelected(Clicked))
+			{
+				GEditor->SelectComponent(Clicked, false, true);
+			}
+			// Set after the selection change, which ends any edit in progress.
+			EditedPath = FComponentPropertyPath(Clicked);
+			SelectedPoint = static_cast<HGridSampleGrassExclusionPoint*>(Proxy)->Index;
+			return HasPoint();
+		}
+
+		virtual bool GetWidgetLocation(const FEditorViewportClient*, FVector& Location) const override
+		{
+			if (!HasPoint())
+			{
+				return false;
+			}
+			const UGridSampleGrassExclusionComponent* Exclusion = GetEdited();
+			Location = Exclusion->GetOwner()->GetActorTransform().TransformPosition(FVector(Exclusion->OutlinePoints[SelectedPoint], 0.0));
+			return true;
+		}
+
+		virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& Matrix) const override
+		{
+			// World space keeps the world axes, a drag along them still lands in the outline plane.
+			if (!HasPoint() || !ViewportClient || ViewportClient->GetWidgetCoordSystemSpace() != COORD_Local)
+			{
+				return false;
+			}
+			Matrix = GetEdited()->GetOwner()->GetActorTransform().ToMatrixNoScale();
+			return true;
+		}
+
+		virtual bool HandleInputDelta(FEditorViewportClient*, FViewport*, FVector& Translate, FRotator&, FVector&) override
+		{
+			if (!HasPoint())
+			{
+				return false;
+			}
+			if (!Translate.IsNearlyZero())
+			{
+				if (!Transaction)
+				{
+					Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("GridSampleGrass", "MoveExclusionOutlinePoint", "Move Grass Exclusion Outline Point"));
+				}
+				UGridSampleGrassExclusionComponent* Exclusion = GetEdited();
+				Exclusion->Modify();
+				Exclusion->OutlinePoints[SelectedPoint] += FVector2D(Exclusion->GetOwner()->GetActorTransform().InverseTransformVector(Translate));
+				// The notification can rebuild a Blueprint actor and replace this component, so it comes last.
+				NotifyOutlineChanged(Exclusion, EPropertyChangeType::Interactive);
+			}
+			return true;
+		}
+
+		virtual void TrackingStopped(FEditorViewportClient*, bool bMoved) override
+		{
+			if (bMoved && HasPoint())
+			{
+				NotifyOutlineChanged(GetEdited(), EPropertyChangeType::ValueSet);
+			}
+			Transaction.Reset();
+		}
+
+		virtual bool HandleInputKey(FEditorViewportClient*, FViewport*, FKey Key, EInputEvent Event) override
+		{
+			if (Key != EKeys::Delete || Event != IE_Pressed || !HasPoint())
+			{
+				return false;
+			}
+			UGridSampleGrassExclusionComponent* Exclusion = GetEdited();
+			if (Exclusion->OutlinePoints.Num() > GridSampleGrassExclusion::FSettings::MinOutlinePoints)
+			{
+				const FScopedTransaction DeleteTransaction(NSLOCTEXT("GridSampleGrass", "DeleteExclusionOutlinePoint", "Delete Grass Exclusion Outline Point"));
+				Exclusion->Modify();
+				Exclusion->OutlinePoints.RemoveAt(SelectedPoint);
+				SelectedPoint = INDEX_NONE;
+				NotifyOutlineChanged(Exclusion, EPropertyChangeType::ArrayRemove);
+			}
+			return true;
+		}
+
+		static void NotifyOutlineChanged(UGridSampleGrassExclusionComponent* Exclusion, EPropertyChangeType::Type ChangeType)
+		{
+			NotifyPropertyModified(Exclusion, FindFProperty<FProperty>(UGridSampleGrassExclusionComponent::StaticClass(), GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, OutlinePoints)), ChangeType);
+		}
+
+	private:
+		UGridSampleGrassExclusionComponent* GetEdited() const { return Cast<UGridSampleGrassExclusionComponent>(EditedPath.GetComponent()); }
+		bool HasPoint() const
+		{
+			const UGridSampleGrassExclusionComponent* Exclusion = GetEdited();
+			return Exclusion && Exclusion->GetOwner() && Exclusion->Shape == EGridSampleGrassExclusionShape::CustomOutline && Exclusion->OutlinePoints.IsValidIndex(SelectedPoint);
+		}
+		/** Survives a Blueprint actor rebuilding its components while a point is dragged. */
+		FComponentPropertyPath EditedPath;
+		int32 SelectedPoint = INDEX_NONE;
+		TUniquePtr<FScopedTransaction> Transaction;
+	};
+
+	/** Same rows and order as the grass exclusion on an entity, with the outline button only offered for a custom outline. */
+	class FGridSampleGrassExclusionComponentDetails final : public IDetailCustomization
+	{
+	public:
+		static TSharedRef<IDetailCustomization> MakeInstance() { return MakeShared<FGridSampleGrassExclusionComponentDetails>(); }
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+		{
+			TArray<TWeakObjectPtr<UObject>> Objects;
+			DetailBuilder.GetObjectsBeingCustomized(Objects);
+			const auto ResetOutline = [Objects]()
+			{
+				const FScopedTransaction Transaction(NSLOCTEXT("GridSampleGrass", "ResetExclusionOutline", "Reset Grass Exclusion Outline"));
+				for (const TWeakObjectPtr<UObject>& Object : Objects)
+				{
+					// Exclusions that follow their meshes keep any outline they have stored.
+					if (UGridSampleGrassExclusionComponent* Exclusion = Cast<UGridSampleGrassExclusionComponent>(Object.Get()); Exclusion && Exclusion->Shape == EGridSampleGrassExclusionShape::CustomOutline)
+					{
+						Exclusion->FitOutlineToMesh();
+						FGridSampleGrassExclusionVisualizer::NotifyOutlineChanged(Exclusion, EPropertyChangeType::ValueSet);
+					}
+				}
+				return FReply::Handled();
+			};
+			const auto GetOutlineVisibility = [Objects]()
+			{
+				for (const TWeakObjectPtr<UObject>& Object : Objects)
+				{
+					const UGridSampleGrassExclusionComponent* Exclusion = Cast<UGridSampleGrassExclusionComponent>(Object.Get());
+					// A Blueprint template has no placed meshes to trace, so the button is only offered on a placed actor.
+					if (Exclusion && Exclusion->Shape == EGridSampleGrassExclusionShape::CustomOutline && Exclusion->GetOwner() && !Exclusion->IsTemplate())
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
+			};
+			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Grass Exclusion"));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, bEnabled)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, Shape)));
+			Category.AddCustomRow(NSLOCTEXT("GridSampleGrass", "ExclusionComponentOutlineActions", "Outline"))
+			.Visibility(TAttribute<EVisibility>::CreateLambda(GetOutlineVisibility))
+			.WholeRowContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(NSLOCTEXT("GridSampleGrass", "ResetExclusionComponentOutline", "Reset To Mesh Footprint")).ToolTipText(NSLOCTEXT("GridSampleGrass", "ResetExclusionComponentOutlineTip", "Replace the points with the mesh footprint, to start editing again from the real shape. Only the largest part is used when the meshes form several.")).OnClicked_Lambda(ResetOutline)]
+			];
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, OutlinePoints)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, EdgeOffsetCm)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, bOnlyNearGround)));
+			Category.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGridSampleGrassExclusionComponent, MaxGroundGapCm)));
+		}
+	};
 }
 
 TSharedRef<IDetailCustomization> GridSampleGrassEditing::MakePresetDetails(TFunction<FPresetTarget(UObject*)> BindTarget)
@@ -838,6 +1068,14 @@ public:
 		if (FPropertyEditorModule* PropertyEditor = CustomizedClassName.IsNone() ? nullptr : FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
 			PropertyEditor->UnregisterCustomClassLayout(CustomizedClassName);
+		}
+		if (FPropertyEditorModule* PropertyEditor = VisualizedClassName.IsNone() ? nullptr : FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+		{
+			PropertyEditor->UnregisterCustomClassLayout(VisualizedClassName);
+		}
+		if (GUnrealEd && !VisualizedClassName.IsNone())
+		{
+			GUnrealEd->UnregisterComponentVisualizer(VisualizedClassName);
 		}
 		if (GEditor)
 		{
@@ -1160,6 +1398,14 @@ private:
 			CustomizedClassName = UGridSampleGrassComponent::StaticClass()->GetFName();
 			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FGridSampleGrassComponentDetails::MakeInstance));
 		}
+		if (GUnrealEd)
+		{
+			VisualizedClassName = UGridSampleGrassExclusionComponent::StaticClass()->GetFName();
+			FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(VisualizedClassName, FOnGetDetailCustomizationInstance::CreateStatic(&FGridSampleGrassExclusionComponentDetails::MakeInstance));
+			const TSharedPtr<FComponentVisualizer> Visualizer = MakeShared<FGridSampleGrassExclusionVisualizer>();
+			GUnrealEd->RegisterComponentVisualizer(VisualizedClassName, Visualizer);
+			Visualizer->OnRegister();
+		}
 	}
 
 	void OnExclusionObjectsReplaced(const TMap<UObject*, UObject*>& Replacements)
@@ -1313,6 +1559,7 @@ private:
 	FDelegateHandle PostEngineInitHandle;
 	/** Saved at registration, since the class may be gone by shutdown. */
 	FName CustomizedClassName;
+	FName VisualizedClassName;
 	FDelegateHandle PreviewPlatformChangedHandle;
 #endif
 };

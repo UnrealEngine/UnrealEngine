@@ -7,6 +7,7 @@
 #include "Algo/MinElement.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Chaos/HeightField.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
 #include "Components/SplineComponent.h"
 #include "Curve/CurveUtil.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -33,6 +34,7 @@
 #include "LandscapeProxy.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Polygon2.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneManagement.h"
 #include "UObject/UObjectIterator.h"
@@ -448,6 +450,9 @@ struct FCollisionOutline
 		TArray<FVector4> Spheres;
 	};
 	TArray<FPiece> Pieces;
+	/** Real outlines of the mesh seen from above in its own space, one per separate part. Traced on first use. */
+	TArray<TArray<FVector2D>> MeshOutlines;
+	bool bMeshOutlinesTraced = false;
 	FBox MeshBounds = FBox(ForceInit);
 	FGuid CollisionGuid;
 
@@ -565,6 +570,216 @@ FCollisionOutline GatherSimpleCollision(const UStaticMesh& StaticMesh)
 	return Outline;
 }
 
+// Outlines seen from above of some triangles, three corners each. One per separate part, largest first.
+void TraceTopDownOutlines(TConstArrayView<FVector2D> Corners, TArray<TArray<FVector2D>>& OutParts)
+{
+	OutParts.Reset();
+	FBox2D Bounds(ForceInit);
+	for (const FVector2D& Corner : Corners)
+	{
+		Bounds += Corner;
+	}
+	const FVector2D Extent = Corners.IsEmpty() ? FVector2D::ZeroVector : Bounds.GetSize();
+	if (Extent.GetMin() <= UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	// Paint the triangles into a small top-down mask. Finer detail than this is lost in the grass grid anyway.
+	constexpr int32 MaskResolution = 128;
+	const double TexelCm = Extent.GetMax() / MaskResolution;
+	// One empty texel all around, so the outline never touches the mask border.
+	const FIntPoint MaskSize(FMath::CeilToInt32(Extent.X / TexelCm) + 2, FMath::CeilToInt32(Extent.Y / TexelCm) + 2);
+	TArray<uint8> Mask;
+	Mask.SetNumZeroed(MaskSize.X * MaskSize.Y);
+	const auto ToMask = [&Bounds, TexelCm](const FVector2D& Point)
+	{
+		return (Point - Bounds.Min) / TexelCm + FVector2D(1.0, 1.0);
+	};
+	for (int32 First = 0; First + 2 < Corners.Num(); First += 3)
+	{
+		const FVector2D A = ToMask(Corners[First]);
+		const FVector2D B = ToMask(Corners[First + 1]);
+		const FVector2D C = ToMask(Corners[First + 2]);
+		const double TwiceArea = FVector2D::CrossProduct(B - A, C - A);
+		if (FMath::Abs(TwiceArea) <= UE_DOUBLE_KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		const FIntPoint Min(FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.X, B.X, C.X)), 0, MaskSize.X - 1), FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.Y, B.Y, C.Y)), 0, MaskSize.Y - 1));
+		const FIntPoint Max(FMath::Clamp(FMath::FloorToInt32(FMath::Max3(A.X, B.X, C.X)), 0, MaskSize.X - 1), FMath::Clamp(FMath::FloorToInt32(FMath::Max3(A.Y, B.Y, C.Y)), 0, MaskSize.Y - 1));
+		const double Sign = TwiceArea > 0.0 ? 1.0 : -1.0;
+		// Just under half a texel, so thin parts are not lost and edges on a texel border do not grow.
+		constexpr double Slack = 0.49;
+		for (int32 Y = Min.Y; Y <= Max.Y; ++Y)
+		{
+			for (int32 X = Min.X; X <= Max.X; ++X)
+			{
+				const FVector2D Center(X + 0.5, Y + 0.5);
+				if (Sign * FVector2D::CrossProduct(B - A, Center - A) >= -Slack * (B - A).Size() && Sign * FVector2D::CrossProduct(C - B, Center - B) >= -Slack * (C - B).Size() && Sign * FVector2D::CrossProduct(A - C, Center - C) >= -Slack * (A - C).Size())
+				{
+					Mask[Y * MaskSize.X + X] = 1;
+				}
+			}
+		}
+	}
+	const auto IsFilled = [&Mask, &MaskSize](int32 X, int32 Y)
+	{
+		return X >= 0 && Y >= 0 && X < MaskSize.X && Y < MaskSize.Y && Mask[Y * MaskSize.X + X] == 1;
+	};
+	// Walk around each separate part with the mesh on the left, adding a point at every turn.
+	static const FIntPoint Steps[4] = { FIntPoint(1, 0), FIntPoint(0, 1), FIntPoint(-1, 0), FIntPoint(0, -1) };
+	static const FIntPoint FrontLeft[4] = { FIntPoint(0, 0), FIntPoint(-1, 0), FIntPoint(-1, -1), FIntPoint(0, -1) };
+	static const FIntPoint FrontRight[4] = { FIntPoint(0, -1), FIntPoint(0, 0), FIntPoint(-1, 0), FIntPoint(-1, -1) };
+	struct FPart
+	{
+		UE::Geometry::FPolygon2d Polygon;
+		int32 FilledTexels = 0;
+	};
+	TArray<FPart> Parts;
+	TArray<FIntPoint> Pending;
+	for (int32 StartY = 0; StartY < MaskSize.Y; ++StartY)
+	{
+		for (int32 StartX = 0; StartX < MaskSize.X; ++StartX)
+		{
+			if (!IsFilled(StartX, StartY))
+			{
+				continue;
+			}
+			UE::Geometry::FPolygon2d Polygon;
+			const FIntPoint Start(StartX, StartY);
+			FIntPoint Position = Start;
+			int32 Direction = 0;
+			while (true)
+			{
+				const FIntPoint Left = Position + FrontLeft[Direction];
+				const FIntPoint Right = Position + FrontRight[Direction];
+				const int32 NewDirection = !IsFilled(Left.X, Left.Y) ? (Direction + 1) % 4 : IsFilled(Right.X, Right.Y) ? (Direction + 3) % 4 : Direction;
+				if (NewDirection != Direction)
+				{
+					Polygon.AppendVertex(Bounds.Min + (FVector2D(Position) - FVector2D(1.0, 1.0)) * TexelCm);
+					Direction = NewDirection;
+				}
+				// Back at the first corner and heading the first way again, so the loop is closed.
+				if (Position == Start && Direction == 0 && Polygon.VertexCount() > 0)
+				{
+					break;
+				}
+				Position += Steps[Direction];
+			}
+			// Mark this part as done, parts joined only by a corner count as separate.
+			int32 FilledTexels = 0;
+			Pending.Reset();
+			Pending.Add(Start);
+			Mask[Start.Y * MaskSize.X + Start.X] = 2;
+			while (!Pending.IsEmpty())
+			{
+				const FIntPoint Texel = Pending.Pop(EAllowShrinking::No);
+				++FilledTexels;
+				for (const FIntPoint& Step : Steps)
+				{
+					const FIntPoint Next = Texel + Step;
+					if (IsFilled(Next.X, Next.Y))
+					{
+						Mask[Next.Y * MaskSize.X + Next.X] = 2;
+						Pending.Add(Next);
+					}
+				}
+			}
+			// Specks of a few texels come from thin triangles, they are not parts of the mesh.
+			constexpr int32 MinPartTexels = 4;
+			if (FilledTexels >= MinPartTexels)
+			{
+				Parts.Add({ MoveTemp(Polygon), FilledTexels });
+			}
+		}
+	}
+	Parts.Sort([](const FPart& A, const FPart& B) { return A.FilledTexels > B.FilledTexels; });
+	// Smooth away the texel stair steps until each outline is easy to edit by hand.
+	constexpr int32 MaxOutlineVertices = 48;
+	constexpr int32 MaxSimplifyPasses = 6;
+	constexpr int32 MaxParts = 8;
+	for (FPart& Part : Parts)
+	{
+		double ToleranceCm = 1.5 * TexelCm;
+		for (int32 Pass = 0; Pass < MaxSimplifyPasses && (Pass == 0 || Part.Polygon.VertexCount() > MaxOutlineVertices); ++Pass)
+		{
+			Part.Polygon.Simplify(0.5 * TexelCm, ToleranceCm);
+			ToleranceCm *= 2.0;
+		}
+		if (Part.Polygon.VertexCount() >= 3 && Part.Polygon.VertexCount() <= MaxOutlineVertices && OutParts.Num() < MaxParts)
+		{
+			OutParts.Emplace(Part.Polygon.GetVertices());
+		}
+	}
+}
+
+// The largest part only, for an outline that is edited as one loop.
+bool TraceTopDownOutline(TConstArrayView<FVector2D> Corners, TArray<FVector2D>& OutPoints)
+{
+	TArray<TArray<FVector2D>> Parts;
+	TraceTopDownOutlines(Corners, Parts);
+	OutPoints = Parts.IsEmpty() ? TArray<FVector2D>() : MoveTemp(Parts[0]);
+	return !OutPoints.IsEmpty();
+}
+
+// Hand over every complex collision triangle corner of a mesh, in mesh space. False when the mesh has none.
+bool ForEachCollisionTriangleCorner(const UStaticMesh* StaticMesh, TFunctionRef<void(const FVector&)> AddCorner)
+{
+	bool bAnyCorner = false;
+	const auto AddTriangles = [&AddCorner, &bAnyCorner](const Chaos::FTriangleMeshImplicitObject& TriMesh, const auto& Indices)
+	{
+		const Chaos::FTriangleMeshImplicitObject::ParticlesType& Particles = TriMesh.Particles();
+		for (const auto& Triangle : Indices)
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				AddCorner(FVector(Particles.GetX((int32)Triangle[Corner])));
+				bAnyCorner = true;
+			}
+		}
+	};
+	if (const UBodySetup* BodySetup = StaticMesh ? StaticMesh->GetBodySetup() : nullptr)
+	{
+		for (const Chaos::FTriangleMeshImplicitObjectPtr& TriMesh : BodySetup->TriMeshGeometries)
+		{
+			if (!TriMesh)
+			{
+				continue;
+			}
+			if (TriMesh->Elements().RequiresLargeIndices())
+			{
+				AddTriangles(*TriMesh, TriMesh->Elements().GetLargeIndexBuffer());
+			}
+			else
+			{
+				AddTriangles(*TriMesh, TriMesh->Elements().GetSmallIndexBuffer());
+			}
+		}
+	}
+	return bAnyCorner;
+}
+
+// A custom outline replaces whatever the meshes would give.
+void AppendOutlineFootprint(const GridSampleGrassExclusion::FSettings& Settings, TArray<GridSampleGrassExclusion::FFootprint>& Footprints)
+{
+	if (Settings.OutlineCm.IsEmpty())
+	{
+		return;
+	}
+	GridSampleGrassExclusion::FFootprint& Footprint = Footprints.AddDefaulted_GetRef();
+	Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
+	Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+	double MinZCm = TNumericLimits<double>::Max();
+	Footprint.PolygonCm.Reserve(Settings.OutlineCm.Num());
+	for (const FVector& Point : Settings.OutlineCm)
+	{
+		Footprint.PolygonCm.Add(FVector2f(FVector2D(Point)));
+		Footprint.BoundsCm += FVector2f(FVector2D(Point));
+		MinZCm = FMath::Min(MinZCm, Point.Z);
+	}
+	Footprint.MinZCm = (float)MinZCm;
+}
+
 /** Exclusion footprints of one world, kept between updates so only changed sources rebuild. */
 struct FWorldExclusionCache
 {
@@ -646,12 +861,44 @@ void AppendMeshFootprints(FWorldExclusionCache& Cache, UStaticMesh* StaticMesh, 
 	const FCollisionOutline* Collision = nullptr;
 	if (StaticMesh && Settings.bTightFootprint)
 	{
-		const FCollisionOutline* Cached = Cache.CollisionByMesh.Find(StaticMesh);
+		FCollisionOutline* Cached = Cache.CollisionByMesh.Find(StaticMesh);
 		const UBodySetup* BodySetup = StaticMesh->GetBodySetup();
 		const FGuid CollisionGuid = BodySetup ? BodySetup->BodySetupGuid : FGuid();
 		// Physics invalidation changes this revision even when the render bounds stay the same.
-		Collision = Cached && Cached->CollisionGuid == CollisionGuid && Cached->MeshBounds == StaticMesh->GetBoundingBox() ? Cached : &Cache.CollisionByMesh.Add(StaticMesh, GatherSimpleCollision(*StaticMesh));
-		Collision = Collision->IsEmpty() ? nullptr : Collision;
+		FCollisionOutline* Current = Cached && Cached->CollisionGuid == CollisionGuid && Cached->MeshBounds == StaticMesh->GetBoundingBox() ? Cached : &Cache.CollisionByMesh.Add(StaticMesh, GatherSimpleCollision(*StaticMesh));
+		// Seen from above, a mesh standing upright has the same outline wherever it is placed, so one trace serves every copy. Tilted meshes use the hull below.
+		// Half a degree of lean, which moves the top of a three metre prop by under three centimetres.
+		constexpr double UprightTolerance = 0.99996;
+		if (FMath::Abs(Transform.GetUnitAxis(EAxis::Z).Z) >= UprightTolerance)
+		{
+			if (!Current->bMeshOutlinesTraced)
+			{
+				TArray<FVector2D> Corners;
+				ForEachCollisionTriangleCorner(StaticMesh, [&Corners](const FVector& Corner) { Corners.Add(FVector2D(Corner)); });
+				TraceTopDownOutlines(Corners, Current->MeshOutlines);
+				Current->bMeshOutlinesTraced = true;
+			}
+			if (!Current->MeshOutlines.IsEmpty())
+			{
+				const float MinZCm = (float)LocalBounds.TransformBy(Transform).Min.Z;
+				for (const TArray<FVector2D>& Outline : Current->MeshOutlines)
+				{
+					GridSampleGrassExclusion::FFootprint& Footprint = Footprints.AddDefaulted_GetRef();
+					Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
+					Footprint.MinZCm = MinZCm;
+					Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+					Footprint.PolygonCm.Reserve(Outline.Num());
+					for (const FVector2D& Point : Outline)
+					{
+						const FVector2f WorldPoint(FVector2D(Transform.TransformPosition(FVector(Point, 0.0))));
+						Footprint.PolygonCm.Add(WorldPoint);
+						Footprint.BoundsCm += WorldPoint;
+					}
+				}
+				return;
+			}
+		}
+		Collision = Current->IsEmpty() ? nullptr : Current;
 	}
 	if (Collision)
 	{
@@ -681,7 +928,24 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 			if (Exclusion->IsRegistered() && !Exclusion->IsEditorOnly() && Exclusion->bEnabled)
 			{
 				const float MaxGroundGapCm = Exclusion->bOnlyNearGround ? Exclusion->MaxGroundGapCm : TNumericLimits<float>::Max();
-				SettingsList.AddUnique(GridSampleGrassExclusion::FSettings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm, Exclusion->bTightFootprint });
+				GridSampleGrassExclusion::FSettings Settings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm };
+				if (Exclusion->Shape == EGridSampleGrassExclusionShape::CustomOutline)
+				{
+					// The near ground test measures from the lowest mesh point, as it does for mesh footprints.
+					TOptional<double> BottomZCm;
+					TInlineComponentArray<UMeshComponent*> OutlineMeshes(Actor);
+					for (const UMeshComponent* Mesh : OutlineMeshes)
+					{
+						if (GridSampleGrassExclusion::IsFootprintMesh(Mesh))
+						{
+							const double MeshBottomZCm = Mesh->Bounds.GetBox().Min.Z;
+							BottomZCm = FMath::Min(BottomZCm.Get(MeshBottomZCm), MeshBottomZCm);
+						}
+					}
+					// An authored outline does not depend on what is visible, same as on an entity. Disable the exclusion to bring the grass back under a hidden actor.
+					Settings.SetOutline(Exclusion->OutlinePoints, Actor->GetActorTransform(), BottomZCm);
+				}
+				SettingsList.AddUnique(MoveTemp(Settings));
 			}
 		}
 	}
@@ -692,13 +956,17 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 	}
 	TArray<GridSampleGrassExclusion::FFootprint>& Footprints = Cache.FootprintsBySource.FindOrAdd(WeakActor);
 	Footprints.Reset();
+	for (const GridSampleGrassExclusion::FSettings& Settings : SettingsList)
+	{
+		AppendOutlineFootprint(Settings, Footprints);
+	}
 	TArray<FVector2D> Projected;
 	TArray<int32> Hull;
 	TInlineComponentArray<UMeshComponent*> Meshes(Actor);
 	for (UMeshComponent* Mesh : Meshes)
 	{
 		// Wait for a valid world transform. The exclusion component asks again once meshes added in BeginPlay have registered.
-		if (!IsValid(Mesh) || Mesh->IsEditorOnly() || !Mesh->IsRegistered())
+		if (!GridSampleGrassExclusion::IsFootprintMesh(Mesh))
 		{
 			continue;
 		}
@@ -710,6 +978,10 @@ void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<cons
 		}
 		for (const GridSampleGrassExclusion::FSettings& Settings : SettingsList)
 		{
+			if (!Settings.OutlineCm.IsEmpty())
+			{
+				continue;
+			}
 			const auto AddFootprint = [&Cache, &Footprints, &Projected, &Hull, &Settings, StaticMesh, Mesh](const FBox& LocalBounds, const FTransform& Transform)
 			{
 				AppendMeshFootprints(Cache, Mesh->IsA<USplineMeshComponent>() ? nullptr : StaticMesh, LocalBounds, Transform, Settings, Footprints, Projected, Hull);
@@ -745,6 +1017,43 @@ GridSampleGrassExclusion::FMeshInstance::FMeshInstance(UStaticMesh* Mesh, const 
 	{
 		CollisionGuid = BodySetup->BodySetupGuid;
 	}
+}
+
+bool GridSampleGrassExclusion::IsFootprintMesh(const UMeshComponent* Mesh)
+{
+	if (!IsValid(Mesh))
+	{
+		return false;
+	}
+	// A mesh hidden in game is skipped in the editor too, so the editor shows the grass the game will have.
+	const AActor* Owner = Mesh->GetOwner();
+	return Owner && !Mesh->IsEditorOnly() && Mesh->IsRegistered() && Mesh->GetVisibleFlag() && !Mesh->bHiddenInGame && !Owner->IsHidden();
+}
+
+bool GridSampleGrassExclusion::TraceMeshOutline(TConstArrayView<FMeshInstance> Meshes, const FTransform& OutlineSpace, TArray<FVector2D>& OutPoints)
+{
+	TArray<FVector2D> Corners;
+	for (const FMeshInstance& Mesh : Meshes)
+	{
+		// Go through world space, one combined transform cannot hold the skew of uneven scale under rotation.
+		const auto AddCorner = [&Corners, &Mesh, &OutlineSpace](const FVector& LocalPosition)
+		{
+			Corners.Add(FVector2D(OutlineSpace.InverseTransformPosition(Mesh.Transform.TransformPosition(LocalPosition))));
+		};
+		// A mesh without complex collision still gives its box, so there is always a starting point.
+		if (!ForEachCollisionTriangleCorner(Mesh.StaticMesh.Get(), AddCorner) && Mesh.LocalBounds.IsValid)
+		{
+			// All six faces, so a box lying on its side still has an area seen from above. Each index bit picks min or max on one axis.
+			static constexpr int32 BoxTriangles[] = { 0, 1, 3, 0, 3, 2, 4, 5, 7, 4, 7, 6, 0, 2, 6, 0, 6, 4, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6 };
+			const FVector& Min = Mesh.LocalBounds.Min;
+			const FVector& Max = Mesh.LocalBounds.Max;
+			for (const int32 Index : BoxTriangles)
+			{
+				AddCorner(FVector((Index & 1) ? Max.X : Min.X, (Index & 2) ? Max.Y : Min.Y, (Index & 4) ? Max.Z : Min.Z));
+			}
+		}
+	}
+	return TraceTopDownOutline(Corners, OutPoints);
 }
 
 void GridSampleGrassExclusion::SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes)
@@ -842,8 +1151,12 @@ const GridSampleGrassExclusion::FFootprintsBySource& GridSampleGrassExclusion::U
 				{
 					InOutStaticMeshes->Add(StaticMesh);
 				}
-				AppendMeshFootprints(Cache, StaticMesh, Mesh.LocalBounds, Mesh.Transform, Source.Settings, Footprints, Projected, Hull);
+				if (Source.Settings.OutlineCm.IsEmpty())
+				{
+					AppendMeshFootprints(Cache, StaticMesh, Mesh.LocalBounds, Mesh.Transform, Source.Settings, Footprints, Projected, Hull);
+				}
 			}
+			AppendOutlineFootprint(Source.Settings, Footprints);
 			Source.bDirty = false;
 		}
 	}
@@ -2827,8 +3140,8 @@ static_assert(sizeof(GridSampleGrassExclusion::FPackedShape) == 32, "FPackedShap
 
 FBox2f UGridSampleGrassComponent::GetExclusionReachAreaXY() const
 {
-	// Match the shader sampling margin so we keep every shape close enough to affect the grass. Unbounded axes keep only shapes near the camera.
-	const float ReachCm = (UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * GetDrawTuning().CellSizeCm;
+	// Match the shader coverage range so we keep every shape close enough to affect the grass. Unbounded axes keep only shapes near the camera.
+	const float ReachCm = GridSampleGrassExclusion::CoverageRangeCells * GetDrawTuning().CellSizeCm;
 	const FBox2D Area = GetGrassAreaXY(FVector2D(GetComponentLocation()), ReachCm);
 	return FBox2f(FVector2f(Area.Min), FVector2f(Area.Max));
 }

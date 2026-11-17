@@ -17,6 +17,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
+class UMeshComponent;
 class UWorld;
 class UStaticMesh;
 class UObject;
@@ -45,6 +46,26 @@ namespace GridSampleGrassExclusion
 		float EdgeOffsetCm = 0.0f;
 		float MaxGroundGapCm = TNumericLimits<float>::Max();
 		bool bTightFootprint = true;
+		/** A closed outline needs at least this many points. */
+		static constexpr int32 MinOutlinePoints = 3;
+		/** Custom closed outline in world space. When set it replaces the mesh footprints. */
+		TArray<FVector> OutlineCm;
+
+		/** Place a local outline in the world, at the lowest point of the meshes it stands for when known. Too few points leave the mesh footprints in use. */
+		void SetOutline(TConstArrayView<FVector2D> LocalPoints, const FTransform& Frame, TOptional<double> BottomZCm = {})
+		{
+			OutlineCm.Reset();
+			if (LocalPoints.Num() >= MinOutlinePoints)
+			{
+				OutlineCm.Reserve(LocalPoints.Num());
+				for (const FVector2D& Point : LocalPoints)
+				{
+					FVector WorldPoint = Frame.TransformPosition(FVector(Point, 0.0));
+					WorldPoint.Z = BottomZCm.Get(WorldPoint.Z);
+					OutlineCm.Add(WorldPoint);
+				}
+			}
+		}
 
 		bool operator==(const FSettings&) const = default;
 	};
@@ -70,6 +91,12 @@ namespace GridSampleGrassExclusion
 	/** Update a non-actor source on the game thread. Unchanged meshes do not rebuild coverage. */
 	GRIDSAMPLEGRASS_API void SetMeshSource(const UObject* Source, const FSettings& Settings, const TArray<FMeshInstance>& Meshes);
 	GRIDSAMPLEGRASS_API void RemoveMeshSource(const UObject* Source);
+
+	/** Trace the real outline of some meshes seen from above, in the XY plane of OutlineSpace. */
+	GRIDSAMPLEGRASS_API bool TraceMeshOutline(TConstArrayView<FMeshInstance> Meshes, const FTransform& OutlineSpace, TArray<FVector2D>& OutPoints);
+
+	/** True for an actor mesh that shapes an exclusion. Hidden helpers such as collision boxes do not count, the shape follows what can be seen. */
+	GRIDSAMPLEGRASS_API bool IsFootprintMesh(const UMeshComponent* Mesh);
 
 	/** Coverage edge width in cells. CPU and shader checks must use the same width. */
 	inline constexpr float CoverageRangeCells = 2.0f;

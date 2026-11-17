@@ -13,6 +13,7 @@
 #include "ExecutionManager.h"
 #include "GridSampleGrassComponent.h"
 #include "GridSampleGrassExclusion.h"
+#include "GridSampleGrassExclusionEntityComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/InterpCurve.h"
 #include "Misc/App.h"
@@ -812,43 +813,67 @@ namespace
 	};
 	IMPLEMENT_HIT_PROXY(HGridSampleGrassOutlinePoint, HComponentVisProxy);
 
+	/** The component an outline belongs to, either a grass patch or a grass exclusion. */
+	struct FGridSampleGrassOutlineOwner
+	{
+		explicit FGridSampleGrassOutlineOwner(UObject* Object) : Grass(Cast<verse::grid_sample_grass_component>(Object)), Exclusion(Cast<verse::grid_sample_grass_exclusion_component>(Object)) {}
+		bool IsValid() const { return Grass || Exclusion; }
+		bool ShowsOutline() const { return Grass || Exclusion->HasCustomOutlineShape(); }
+		FTransform GetFrame() const { return Grass ? Grass->GetGrassTransform() : Exclusion->GetOutlineTransform(); }
+		const FGridSampleGrassEntityOutline& GetOutline() const { return Grass ? Grass->GetOutline() : Exclusion->GetOutline(); }
+		UActorComponent* GetPreview() const { return Grass ? Grass->GetOutlinePreview() : Exclusion->GetOutlinePreview(); }
+		void Edit(const FGridSampleGrassEntityOutline& Outline, EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet) const { Grass ? Grass->EditOutline(Outline, ChangeType) : Exclusion->EditOutline(Outline, ChangeType); }
+		void Sample(TArray<FVector2D>& OutPoints) const { Grass ? Grass->SampleOutline(OutPoints) : Exclusion->SampleOutline(OutPoints); }
+		bool HasIssue() const
+		{
+			FGridSampleGrassMemberOutline Validated;
+			return Grass && Grass->BuildOutline(Validated) != EGridSampleGrassMemberIssue::None;
+		}
+		verse::grid_sample_grass_component* Grass;
+		verse::grid_sample_grass_exclusion_component* Exclusion;
+	};
+
 	class FGridSampleGrassOutlineVisualizer final : public FComponentVisualizer
 	{
 	public:
 		virtual bool ShouldAutoSelectElementOnHandleClick() const override { return false; }
-		virtual UActorComponent* GetEditedComponent() const override { return Grass.IsValid() ? Grass->GetOutlinePreview() : nullptr; }
+		virtual UActorComponent* GetEditedComponent() const override { return GetOwner().IsValid() ? GetOwner().GetPreview() : nullptr; }
 		virtual void EndEditing() override
 		{
 			Transaction.Reset();
-			Grass.Reset();
+			Edited.Reset();
 			SelectedPoint = INDEX_NONE;
 		}
 
 		virtual void DrawVisualization(const UActorComponent* Component, const FSceneView*, FPrimitiveDrawInterface* PDI) override
 		{
-			const verse::grid_sample_grass_component* Source = Cast<verse::grid_sample_grass_component>(Component->GetOuter());
-			if (!Source)
+			// Saving a prefab rebuilds its placed copies, and the editor can still ask to draw the old one for a frame.
+			if (!Component)
+			{
+				return;
+			}
+			const FGridSampleGrassOutlineOwner Source(Component->GetOuter());
+			if (!Source.IsValid() || !Source.ShowsOutline())
 			{
 				return;
 			}
 			TArray<FVector2D> Points;
-			Source->SampleOutline(Points);
-			const FTransform Frame = Source->GetGrassTransform();
+			Source.Sample(Points);
+			const FTransform Frame = Source.GetFrame();
 			if (Frame.ContainsNaN() || Points.ContainsByPredicate([](const FVector2D& Point) { return Point.ContainsNaN(); }))
 			{
 				return;
 			}
-			FGridSampleGrassMemberOutline Validated;
-			const FColor Color = Source->BuildOutline(Validated) == EGridSampleGrassMemberIssue::None ? FColor(90, 220, 110) : FColor::Red;
+			const FColor Color = Source.HasIssue() ? FColor::Red : FColor(90, 220, 110);
 			for (int32 Index = 0; Index < Points.Num(); ++Index)
 			{
 				PDI->DrawLine(Frame.TransformPosition(FVector(Points[Index], 0.0)), Frame.TransformPosition(FVector(Points[(Index + 1) % Points.Num()], 0.0)), Color, SDPG_Foreground, 2.0f);
 			}
-			const FGridSampleGrassEntityOutline& Outline = Source->GetOutline();
+			const FGridSampleGrassEntityOutline& Outline = Source.GetOutline();
 			for (int32 Index = 0; Index < Outline.Points.Num(); ++Index)
 			{
 				PDI->SetHitProxy(new HGridSampleGrassOutlinePoint(Component, Index));
-				PDI->DrawPoint(Frame.TransformPosition(FVector(Outline.Points[Index], 0.0)), Grass.Get() == Source && Index == SelectedPoint ? FColor::Orange : FColor::White, 12.0f, SDPG_Foreground);
+				PDI->DrawPoint(Frame.TransformPosition(FVector(Outline.Points[Index], 0.0)), Edited.Get() == Component->GetOuter() && Index == SelectedPoint ? FColor::Orange : FColor::White, 12.0f, SDPG_Foreground);
 				PDI->SetHitProxy(nullptr);
 			}
 		}
@@ -859,7 +884,7 @@ namespace
 			{
 				return false;
 			}
-			Grass = Cast<verse::grid_sample_grass_component>(Proxy->Component->GetOuter());
+			Edited = Proxy->Component->GetOuter();
 			SelectedPoint = static_cast<HGridSampleGrassOutlinePoint*>(Proxy)->Index;
 			return HasPoint();
 		}
@@ -870,17 +895,19 @@ namespace
 			{
 				return false;
 			}
-			Location = Grass->GetGrassTransform().TransformPosition(FVector(Grass->GetOutline().Points[SelectedPoint], 0.0));
+			const FGridSampleGrassOutlineOwner Owner = GetOwner();
+			Location = Owner.GetFrame().TransformPosition(FVector(Owner.GetOutline().Points[SelectedPoint], 0.0));
 			return true;
 		}
 
-		virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient*, FMatrix& Matrix) const override
+		virtual bool GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& Matrix) const override
 		{
-			if (!HasPoint())
+			// World space keeps the world axes, a drag along them still lands in the outline plane.
+			if (!HasPoint() || !ViewportClient || ViewportClient->GetWidgetCoordSystemSpace() != COORD_Local)
 			{
 				return false;
 			}
-			Matrix = Grass->GetGrassTransform().ToMatrixNoScale();
+			Matrix = GetOwner().GetFrame().ToMatrixNoScale();
 			return true;
 		}
 
@@ -896,9 +923,10 @@ namespace
 				{
 					Transaction = MakeUnique<FScopedTransaction>(NSLOCTEXT("GridSampleGrass", "MoveOutlinePoint", "Move Grass Outline Point"));
 				}
-				FGridSampleGrassEntityOutline Outline = Grass->GetOutline();
-				Outline.Points[SelectedPoint] += FVector2D(Grass->GetGrassTransform().InverseTransformVector(Translate));
-				Grass->EditOutline(Outline, EPropertyChangeType::Interactive);
+				const FGridSampleGrassOutlineOwner Owner = GetOwner();
+				FGridSampleGrassEntityOutline Outline = Owner.GetOutline();
+				Outline.Points[SelectedPoint] += FVector2D(Owner.GetFrame().InverseTransformVector(Translate));
+				Owner.Edit(Outline, EPropertyChangeType::Interactive);
 			}
 			return true;
 		}
@@ -907,7 +935,7 @@ namespace
 		{
 			if (bMoved && HasPoint())
 			{
-				Grass->EditOutline(Grass->GetOutline());
+				GetOwner().Edit(FGridSampleGrassEntityOutline(GetOwner().GetOutline()));
 			}
 			Transaction.Reset();
 		}
@@ -918,20 +946,26 @@ namespace
 			{
 				return false;
 			}
-			if (Grass->GetOutline().Points.Num() > 3)
+			const FGridSampleGrassOutlineOwner Owner = GetOwner();
+			if (Owner.GetOutline().Points.Num() > 3)
 			{
 				const FScopedTransaction DeleteTransaction(NSLOCTEXT("GridSampleGrass", "DeleteOutlinePoint", "Delete Grass Outline Point"));
-				FGridSampleGrassEntityOutline Outline = Grass->GetOutline();
+				FGridSampleGrassEntityOutline Outline = Owner.GetOutline();
 				Outline.Points.RemoveAt(SelectedPoint);
-				Grass->EditOutline(Outline);
+				Owner.Edit(Outline);
 				SelectedPoint = INDEX_NONE;
 			}
 			return true;
 		}
 
 	private:
-		bool HasPoint() const { return Grass.IsValid() && Grass->GetOutline().Points.IsValidIndex(SelectedPoint); }
-		TWeakObjectPtr<verse::grid_sample_grass_component> Grass;
+		FGridSampleGrassOutlineOwner GetOwner() const { return FGridSampleGrassOutlineOwner(Edited.Get()); }
+		bool HasPoint() const
+		{
+			const FGridSampleGrassOutlineOwner Owner = GetOwner();
+			return Owner.IsValid() && Owner.ShowsOutline() && Owner.GetOutline().Points.IsValidIndex(SelectedPoint);
+		}
+		TWeakObjectPtr<UObject> Edited;
 		int32 SelectedPoint = INDEX_NONE;
 		TUniquePtr<FScopedTransaction> Transaction;
 	};
@@ -1077,6 +1111,86 @@ namespace
 
 		TSharedRef<IDetailCustomization> PresetDetails;
 	};
+
+	/** Lists the exclusion settings that apply to the chosen shape, with the outline buttons. */
+	class FGridSampleGrassExclusionDetails : public IDetailCustomization
+	{
+	public:
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+		{
+			TArray<TWeakObjectPtr<UObject>> Objects;
+			DetailBuilder.GetObjectsBeingCustomized(Objects);
+			const auto ResetOutline = [Objects]()
+			{
+				const FScopedTransaction Transaction(NSLOCTEXT("GridSampleGrass", "EditExclusionOutline", "Edit Grass Exclusion Outline"));
+				for (const TWeakObjectPtr<UObject>& Object : Objects)
+				{
+					// Exclusions that follow their meshes keep any outline they have stored.
+					if (verse::grid_sample_grass_exclusion_component* Exclusion = Cast<verse::grid_sample_grass_exclusion_component>(Object.Get()); Exclusion && Exclusion->HasCustomOutlineShape())
+					{
+						FGridSampleGrassEntityOutline Outline;
+						if (Exclusion->MakeMeshOutline(Outline))
+						{
+							Exclusion->EditOutline(Outline);
+						}
+					}
+				}
+				return FReply::Handled();
+			};
+			const auto GetOutlineVisibility = [Objects]()
+			{
+				for (const TWeakObjectPtr<UObject>& Object : Objects)
+				{
+					const verse::grid_sample_grass_exclusion_component* Exclusion = Cast<verse::grid_sample_grass_exclusion_component>(Object.Get());
+					if (Exclusion && Exclusion->HasCustomOutlineShape())
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
+			};
+			UClass* ExclusionClass = verse::grid_sample_grass_exclusion_component::StaticClass();
+			// Scene Graph lists every property under the component's display name. Replace that list, the deprecated settings are no longer offered.
+			DetailBuilder.HideCategory(*ExclusionClass->GetDisplayNameText().ToString());
+			IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Grass Exclusion"));
+			const auto AddRow = [&DetailBuilder, &Category, ExclusionClass](const TCHAR* Name) -> IDetailPropertyRow*
+			{
+				const TSharedRef<IPropertyHandle> Property = DetailBuilder.GetProperty(Verse::Names::VersePropToUEFName(Name), ExclusionClass);
+				return Property->IsValidHandle() ? &Category.AddProperty(Property) : nullptr;
+			};
+			AddRow(TEXT("Enabled"));
+			AddRow(TEXT("ShapeSource"));
+			Category.AddCustomRow(NSLOCTEXT("GridSampleGrass", "ExclusionOutlineActions", "Outline"))
+			.Visibility(TAttribute<EVisibility>::CreateLambda(GetOutlineVisibility))
+			.WholeRowContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(NSLOCTEXT("GridSampleGrass", "FitExclusionOutline", "Reset To Mesh Footprint")).ToolTipText(NSLOCTEXT("GridSampleGrass", "FitExclusionOutlineTip", "Replace the points with the mesh footprint, to start editing again from the real shape. Only the largest part is used when the meshes form several. The exclusion has to be enabled.")).OnClicked_Lambda(ResetOutline)]
+			];
+			if (IDetailPropertyRow* OutlineRow = AddRow(TEXT("_Outline")))
+			{
+				OutlineRow->Visibility(TAttribute<EVisibility>::CreateLambda(GetOutlineVisibility));
+			}
+			AddRow(TEXT("EdgeOffsetCm"));
+			AddRow(TEXT("OnlyNearGround"));
+			if (IDetailPropertyRow* GapRow = AddRow(TEXT("MaxGroundGapCm")))
+			{
+				// Greyed out while the near ground test is off, like the actor's edit condition.
+				GapRow->IsEnabled(TAttribute<bool>::CreateLambda([Objects]()
+				{
+					for (const TWeakObjectPtr<UObject>& Object : Objects)
+					{
+						verse::grid_sample_grass_exclusion_component* Exclusion = Cast<verse::grid_sample_grass_exclusion_component>(Object.Get());
+						if (Exclusion && !Exclusion->GetOnlyAffectNearGround(Eaccessor{}))
+						{
+							return false;
+						}
+					}
+					return true;
+				}));
+			}
+		}
+	};
 }
 #endif
 
@@ -1099,6 +1213,7 @@ public:
 			return;
 		}
 		UE::SceneGraphEditorUtil::UnregisterEntityComponentBridgeVisualizer(CustomizedClass);
+		UE::SceneGraphEditorUtil::UnregisterEntityComponentBridgeVisualizer(verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName());
 		if (GUnrealEd)
 		{
 			GUnrealEd->UnregisterComponentVisualizer(UGridSampleGrassOutlineComponent::StaticClass()->GetFName());
@@ -1106,6 +1221,7 @@ public:
 		if (FPropertyEditorModule* Properties = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
 			Properties->UnregisterCustomClassLayout(CustomizedClass);
+			Properties->UnregisterCustomClassLayout(CustomizedExclusionClass);
 		}
 #endif
 	}
@@ -1113,6 +1229,7 @@ public:
 #if WITH_EDITOR
 private:
 	FName CustomizedClass;
+	FName CustomizedExclusionClass;
 
 	void RegisterDetails()
 	{
@@ -1124,6 +1241,7 @@ private:
 		TSharedRef<FGridSampleGrassOutlineVisualizer> Visualizer = MakeShared<FGridSampleGrassOutlineVisualizer>();
 		GUnrealEd->RegisterComponentVisualizer(UGridSampleGrassOutlineComponent::StaticClass()->GetFName(), Visualizer);
 		UE::SceneGraphEditorUtil::RegisterEntityComponentBridgeVisualizer(CustomizedClass, Visualizer, [](verse::component* Component) { return CastChecked<verse::grid_sample_grass_component>(Component)->GetOutlinePreview(); });
+		UE::SceneGraphEditorUtil::RegisterEntityComponentBridgeVisualizer(verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName(), Visualizer, [](verse::component* Component) { return CastChecked<verse::grid_sample_grass_exclusion_component>(Component)->GetOutlinePreview(); });
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedClass, FOnGetDetailCustomizationInstance::CreateLambda([]()
 		{
 			return MakeShared<FGridSampleGrassEntityDetails>(GridSampleGrassEditing::MakePresetDetails([](UObject* Object)
@@ -1143,6 +1261,8 @@ private:
 				return Target;
 			}));
 		}));
+		CustomizedExclusionClass = verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName();
+		FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedExclusionClass, FOnGetDetailCustomizationInstance::CreateLambda([]() -> TSharedRef<IDetailCustomization> { return MakeShared<FGridSampleGrassExclusionDetails>(); }));
 	}
 #endif
 };

@@ -17,6 +17,7 @@ public:
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void OnAddedToSceneInternal() override;
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void OnRemovingFromSceneInternal() override;
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void BeginDestroy() override;
+	GRIDSAMPLEGRASSSCENEGRAPH_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	GRIDSAMPLEGRASSSCENEGRAPH_API void RefreshExclusion();
 	GRIDSAMPLEGRASSSCENEGRAPH_API void Enable();
@@ -32,8 +33,21 @@ public:
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetOnlyAffectNearGround(Eaccessor, bool Value);
 	GRIDSAMPLEGRASSSCENEGRAPH_API double GetMaxGroundGap(Eaccessor);
 	GRIDSAMPLEGRASSSCENEGRAPH_API void SetMaxGroundGap(Eaccessor, double Value);
+	const FGridSampleGrassEntityOutline& GetOutline() const { return _Outline.Get(); }
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetOutline(const FGridSampleGrassEntityOutline& Outline);
+	GRIDSAMPLEGRASSSCENEGRAPH_API Egrid_sample_grass_exclusion_shape GetShape(Eaccessor);
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SetShape(Eaccessor, Egrid_sample_grass_exclusion_shape Value);
+	/** True when the authored outline was chosen as the shape, even while it has too few points to be used. */
+	GRIDSAMPLEGRASSSCENEGRAPH_API bool HasCustomOutlineShape() const;
+	/** Trace the real shape of the tracked meshes seen from above, in the entity's own space. False when there is nothing to trace. */
+	GRIDSAMPLEGRASSSCENEGRAPH_API bool MakeMeshOutline(FGridSampleGrassEntityOutline& OutOutline) const;
+	GRIDSAMPLEGRASSSCENEGRAPH_API FTransform GetOutlineTransform() const;
+	/** The outline as straight pieces, empty while it has too few points. Drawing and the real shape both use this. */
+	GRIDSAMPLEGRASSSCENEGRAPH_API void SampleOutline(TArray<FVector2D>& OutPoints) const;
 
 #if WITH_EDITOR
+	GRIDSAMPLEGRASSSCENEGRAPH_API void EditOutline(const FGridSampleGrassEntityOutline& Outline, EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
+	GRIDSAMPLEGRASSSCENEGRAPH_API UGridSampleGrassOutlineComponent* GetOutlinePreview();
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void PostEditUndo() override;
 	GRIDSAMPLEGRASSSCENEGRAPH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
 #endif
@@ -46,7 +60,11 @@ private:
 	TPtr<bool> TightFootprint;
 	TPtr<bool> OnlyNearGround;
 	TPtr<double> MaxGroundGapCm;
+	TPtr<FGridSampleGrassEntityOutline> _Outline;
+	TPtr<Egrid_sample_grass_exclusion_shape> ShapeSource;
+	void OnRep_ShapeSource();
 
+	void OnRep__Outline();
 	void UpdateExclusion();
 	void OnRep_Enabled();
 	void OnRep_IncludeDescendants();
@@ -58,5 +76,8 @@ private:
 	void GatherExclusion();
 	GridSampleGrassSceneGraph::FMeshObserver MeshObserver;
 	TArray<GridSampleGrassExclusion::FMeshInstance> Meshes;
+#if WITH_EDITOR
+	TObjectPtr<UGridSampleGrassOutlineComponent> OutlinePreview;
+#endif
 };
 }

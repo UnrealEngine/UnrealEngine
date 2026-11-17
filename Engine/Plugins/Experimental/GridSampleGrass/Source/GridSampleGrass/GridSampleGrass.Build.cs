@@ -31,6 +31,8 @@ public class GridSampleGrass : ModuleRules
 			PrivateDependencyModuleNames.Add("UnrealEd");
 			// Details panel buttons for the grass component.
 			PrivateDependencyModuleNames.AddRange(new string[] { "PropertyEditor", "Slate", "SlateCore" });
+			// The Delete key for the exclusion outline points in the viewport.
+			PrivateDependencyModuleNames.Add("InputCore");
 		}
 		// The grass renderer hooks call Renderer functions and compile out of dedicated server builds.
 		if (Target.Type != TargetType.Server)

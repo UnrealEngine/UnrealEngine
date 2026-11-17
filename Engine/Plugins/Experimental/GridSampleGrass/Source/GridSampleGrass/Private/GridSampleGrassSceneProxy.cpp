@@ -1240,7 +1240,7 @@ namespace
 	uint32 HashExclusionsNearWindow(const GridSampleGrassExclusion::FPackedShapes& Exclusions, const FIntPoint& OriginCell, float CellSizeCm, int32 GridResolution, float MinCoverageRangeCm)
 	{
 		// Same reach as the shape selection, which preset fields widen for their fades.
-		const float ReachCm = FMath::Max((UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * CellSizeCm, UE_SQRT_2 * CellSizeCm + MinCoverageRangeCm);
+		const float ReachCm = FMath::Max(GridSampleGrassExclusion::CoverageRangeCells * CellSizeCm, MinCoverageRangeCm);
 		const FVector2f WindowMinCm(OriginCell.X * CellSizeCm, OriginCell.Y * CellSizeCm);
 		const FBox2f Window(WindowMinCm, WindowMinCm + FVector2f(GridResolution * CellSizeCm));
 		uint32 Hash = 0;
@@ -1827,7 +1827,6 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 	if (bSeedDirty)
 	{
 		// Pick the shapes close enough to affect cells in this window.
-		const float SamplingGuardCm = UE_SQRT_2 * Args.CellSizeCm;
 		const float CoverageRangeCm = FMath::Max(GridSampleGrassExclusion::CoverageRangeCells * Args.CellSizeCm, Args.MinCoverageRangeCm);
 		const FVector2f WindowMinCm(Args.NewOriginCell.X * Args.CellSizeCm, Args.NewOriginCell.Y * Args.CellSizeCm);
 		const FBox2f Window(WindowMinCm, WindowMinCm + FVector2f(Args.GridResolution * Args.CellSizeCm));
@@ -1841,7 +1840,7 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 			for (int32 ShapeIndex = 0; ShapeIndex < Source.Shapes.Num(); ++ShapeIndex)
 			{
 				const GridSampleGrassExclusion::FPackedShape& Shape = Source.Shapes[ShapeIndex];
-				const FVector2f ReachCm(Shape.EdgeOffsetCm + SamplingGuardCm + CoverageRangeCm);
+				const FVector2f ReachCm(Shape.EdgeOffsetCm + CoverageRangeCm);
 				const FBox2f Reach(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm);
 				if (Reach.Intersect(Window))
 				{
@@ -1948,17 +1947,15 @@ FUpdateOutputs AddUpdatePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassGridma
 			const int32 TilesPerRow = FMath::DivideAndRoundUp(Args.GridResolution, TileSize);
 			const auto UploadShapes = [&](const GridSampleGrassExclusion::FPackedShapes& Source, TConstArrayView<int32> Indices, bool bChunks, FRDGBufferSRVRef& OutShapes, FRDGBufferSRVRef& OutVertices, FRDGBufferSRVRef& OutEdgeBounds, FRDGBufferSRVRef& OutTiles)
 			{
-				// Exclusions grow by a cell diagonal so jittered blades never land under a prop. Grass actor edges stay put.
-				const float GuardCm = bChunks ? 0.0f : SamplingGuardCm;
 				GridSampleGrassExclusion::FPackedShapes Culled;
 				TArray<FVector4f> EdgeBounds;
 				for (const int32 ShapeIndex : Indices)
 				{
 					const GridSampleGrassExclusion::FPackedShape& Shape = Source.Shapes[ShapeIndex];
 					const auto Polygon = MakeArrayView(Source.VerticesCm).Slice(Shape.VertexOffset, Shape.VertexCount);
-					const float EdgeOffsetCm = Shape.EdgeOffsetCm + GuardCm;
-					const FVector2f ReachCm(EdgeOffsetCm + CoverageRangeCm);
-					Culled.Add(Polygon, FBox2f(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm), EdgeOffsetCm);
+					// No hidden margin, an offset of zero cuts at the shape. A shape thinner than a cell needs a positive offset to be picked up.
+					const FVector2f ReachCm(Shape.EdgeOffsetCm + CoverageRangeCm);
+					Culled.Add(Polygon, FBox2f(Shape.BoundsMinCm - ReachCm, Shape.BoundsMaxCm + ReachCm), Shape.EdgeOffsetCm);
 					Culled.Shapes.Last().EdgeBlockOffset = EdgeBounds.Num();
 					for (int32 First = 0; First < Polygon.Num(); First += FGridSampleGrassSeedCS::ExclusionEdgesPerBlock)
 					{
