@@ -1609,6 +1609,38 @@ TEST_CASE("UECore.ConsoleManager")
 	REQUIRE(Thing == 13.0f);
 }
 
+// Setting a float from a string changes the C locale for the parse. A leak sanitizer reports the saved locale if a
+// transaction that aborts leaks it.
+TEST_CASE("UECore.ConsoleManager.SetFloatFromString")
+{
+	IConsoleManager& Manager = IConsoleManager::Get();
+	float Value = 42.0f;
+	IConsoleVariable* const Variable = Manager.RegisterConsoleVariableRef(TEXT("AutoRTFMTests.SetFloatFromString"), Value, TEXT(""));
+
+	SECTION("With Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			Variable->Set(TEXT("13.5"));
+		});
+
+		REQUIRE(Value == 13.5f);
+	}
+
+	SECTION("With Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			Variable->Set(TEXT("13.5"));
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Value == 42.0f);
+	}
+
+	Manager.UnregisterConsoleObject(Variable, /*bKeepState*/ false);
+}
+
 namespace {
 
 class FakeFileHandle : public IFileHandle

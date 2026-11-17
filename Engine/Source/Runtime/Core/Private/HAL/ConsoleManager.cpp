@@ -95,6 +95,10 @@ namespace UE::ConsoleManager::Private
 			AutoRTFM::Open([&]
 			{
 				std::setlocale(LC_NUMERIC, SavedLocale.GetData());
+
+				// SavedLocale was allocated in the open, so it is freed in the open: a free made in the closed is deferred
+				// until commit, and never happens if the transaction aborts.
+				SavedLocale.Empty();
 			});
 
 			if (AutoRTFM::IsClosed())
