@@ -2066,6 +2066,8 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
                     case Verse::Vst::NodeType::Escape:
                     case Verse::Vst::NodeType::Comment:
                     case Verse::Vst::NodeType::Project:
+                    case Verse::Vst::NodeType::Markup:
+                    case Verse::Vst::NodeType::MarkupTag:
                     default:
                         break;
                 }
@@ -2173,6 +2175,8 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
                     case Verse::Vst::NodeType::Escape:
                     case Verse::Vst::NodeType::Comment:
                     case Verse::Vst::NodeType::Project:
+                    case Verse::Vst::NodeType::Markup:
+                    case Verse::Vst::NodeType::MarkupTag:
                     default:
                         break;
                 }
@@ -2212,6 +2216,8 @@ int AccumulateSCompletionItemsForReplacingVstNode(const Verse::Vst::Node& VstNod
         case Verse::Vst::NodeType::Escape:
         case Verse::Vst::NodeType::Project:
         case Verse::Vst::NodeType::Comment:
+        case Verse::Vst::NodeType::Markup:
+        case Verse::Vst::NodeType::MarkupTag:
         default:
             break;
     }
@@ -2319,6 +2325,8 @@ bool IsInterlinePlaceholderVstNode(const Verse::Vst::Node& VstNode)
         case Verse::Vst::NodeType::Escape:
         case Verse::Vst::NodeType::Comment:
         case Verse::Vst::NodeType::Project:
+        case Verse::Vst::NodeType::Markup:
+        case Verse::Vst::NodeType::MarkupTag:
         default:
             break;
     }

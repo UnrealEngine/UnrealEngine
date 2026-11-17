@@ -3,6 +3,7 @@
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/Common/Text/StringUtils.h"
 #include "uLang/Common/Misc/EnumUtils.h"
+#include "uLang/Common/Templates/Storage.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Common/Text/VerseStringEscaping.h"
@@ -19,17 +20,6 @@ namespace Verse
         PrettyPrintVisitor(uLang::CUTF8StringBuilder& out_string, const int32_t InitialIndent = 0)
             : os(out_string)
             , indent_amount(InitialIndent)
-            , PrettyFlags(EPrettyPrintBehaviour::Default)
-            , bNewlinePending(false)
-            , bSpacingNewlinePending(false)
-        {
-            do_indent();
-        }
-        
-        PrettyPrintVisitor(uLang::CUTF8StringBuilder& out_string, const EPrettyPrintBehaviour PrettyFlags, const int32_t InitialIndent = 0)
-            : os(out_string)
-            , indent_amount(InitialIndent)
-            , PrettyFlags(PrettyFlags)
             , bNewlinePending(false)
             , bSpacingNewlinePending(false)
         {
@@ -1012,6 +1002,12 @@ namespace Verse
                 bool bWasParenthesis = Variant == EVariant::Parenthesis;
                 switch (IfClause.GetPunctuation())
                 {
+                case Vst::Clause::EPunctuation::AngleBrackets:
+                case Vst::Clause::EPunctuation::Brackets:
+                case Vst::Clause::EPunctuation::Dot:
+                case Vst::Clause::EPunctuation::None:
+                case Vst::Clause::EPunctuation::Parentheses:
+                case Vst::Clause::EPunctuation::Qualifier:
                 case Vst::Clause::EPunctuation::Unknown:
                     Variant = IfClause.GetTag<EOp>() == EOp::condition ? EVariant::Parenthesis : EVariant::Keyword;
                     if (Variant == EVariant::Parenthesis)
@@ -1297,9 +1293,17 @@ namespace Verse
 
         void visit(const Vst::StringLiteral& node)
         {
-            os.Append("\"");
-            os.Append(uLang::VerseStringEscaping::EscapeString(node.GetStringValue()));
-            os.Append("\"");
+            // NOTE: (yiliang.siew) No need to quote strings that are within Markup tags, since that's not required for the grammar.
+            if (bIsPrintingMarkupContent)
+            {
+                os.Append(node.GetStringValue());
+            }
+            else
+            {
+                os.Append("\"");
+                os.Append(uLang::VerseStringEscaping::EscapeString(node.GetStringValue()));
+                os.Append("\"");
+            }
         }
 
         void visit(const Vst::PathLiteral& node)
@@ -1365,12 +1369,24 @@ namespace Verse
 
         void visit(const Vst::InterpolatedString& node)
         {
-            os.Append("\"");
+            // NOTE: (yiliang.siew) For markup content, we're leveraging the interpolated strings as containers
+            // that can hold other strings - there's also no need to quote strings in markup content.
+            if (!bIsPrintingMarkupContent)
+            {
+                os.Append("\"");
+            }
             for (const Vst::TNodeRef<Vst::Node>& Child : node.GetChildren())
             {
                 if (const Vst::StringLiteral* StringLiteral = Child->AsNullable<Vst::StringLiteral>())
                 {
-                    os.Append(uLang::VerseStringEscaping::EscapeString(StringLiteral->GetStringValue()));
+                    if (bIsPrintingMarkupContent)
+                    {
+                        PrintElement(Child);
+                    }
+                    else
+                    {
+                        os.Append(uLang::VerseStringEscaping::EscapeString(StringLiteral->GetStringValue()));
+                    }
                 }
                 else if (const Vst::Interpolant* Interpolant = Child->AsNullable<Vst::Interpolant>())
                 {
@@ -1378,12 +1394,19 @@ namespace Verse
                     PrintClause(Interpolant->GetChildren()[0]->As<Vst::Clause>(), /*bHideEmptyBraces*/true);
                     os.Append("}");
                 }
+                else if (Child->IsA<Vst::InterpolatedString>())
+                {
+                    PrintElement(Child);
+                }
                 else
                 {
                     ULANG_ERRORF("Unexpected InterpolatedString VST node child %s", GetNodeTypeName(Child->GetElementType()));
                 }
             }
-            os.Append("\"");
+            if (!bIsPrintingMarkupContent)
+            {
+                os.Append("\"");
+            }
         }
 
         void visit(const Vst::Lambda& node)
@@ -1500,6 +1523,12 @@ namespace Verse
                 Vst::Clause::EPunctuation Punctation = Child->GetPunctuation();
                 switch (Punctation)
                 {
+                case Vst::Clause::EPunctuation::AngleBrackets:
+                case Vst::Clause::EPunctuation::Brackets:
+                case Vst::Clause::EPunctuation::Dot:
+                case Vst::Clause::EPunctuation::None:
+                case Vst::Clause::EPunctuation::Parentheses:
+                case Vst::Clause::EPunctuation::Qualifier:
                 case Vst::Clause::EPunctuation::Unknown:
                 {
                     if ((SecondChild && SecondChild->HasNewLinesAfter() && SecondChild->GetChildCount() > 0 &&    // If the clause has no children, there's no point giving it a vertical form.
@@ -1514,7 +1543,8 @@ namespace Verse
                         bIsVerticalForm = false;
                     }
 
-                    bUseRoundBrackets = Keyword == vsyntax::res_of && ChildIndex == 1;
+                    bUseRoundBrackets = (Keyword == vsyntax::res_of && ChildIndex == 1)
+                        || Punctation == Vst::Clause::EPunctuation::Parentheses;
                     break;
                 }
                 case Vst::Clause::EPunctuation::Braces:
@@ -1594,7 +1624,6 @@ namespace Verse
                             do_indent();
                             bIndentationMaybeNeeded = false;
                         }
-                        VERSE_SUPPRESS_UNUSED(PrettyFlags);
 
                         // We do not add comma/semicolons after comments since it actually changes their text.
                         if (!CurChild->IsA<Vst::Comment>())
@@ -1654,10 +1683,62 @@ namespace Verse
             }
         }
 
-        /// This is only necessary since we declare the `VISIT_VSTNODE` macro for all VST node types.
-        void visit(const Vst::Clause& node)
+        void visit(const Vst::Clause& InClause)
         {
-           ULANG_ENSUREF(false, "A clause means nothing without the context of its parent, the parent is responsible for serializing it");
+            const uLang::TGuardValue<bool> IsPrintingMarkupContentScope(bIsPrintingMarkupContent, bIsPrintingMarkupContent && InClause.GetPunctuation() != Vst::Clause::EPunctuation::Braces);
+            const Vst::Clause::EClauseType ClauseType = InClause.GetTag<Vst::Clause::EClauseType>();
+            const Vst::Clause::EPunctuation ClausePunctuation = InClause.GetPunctuation();
+            const bool bIsImplicitOfClause = ClauseType == Vst::Clause::EClauseType::res_of
+                && (ClausePunctuation == Vst::Clause::EPunctuation::Parentheses || ClausePunctuation == Vst::Clause::EPunctuation::Brackets);
+            if (ClauseType != Vst::Clause::EClauseType::res_none && !bIsImplicitOfClause)
+            {
+                const char* ClauseTypeToken = InClause.GetClauseTypeToken();
+                if (ClauseTypeToken)
+                {
+                    os.Append(ClauseTypeToken);
+                    if (ClausePunctuation != Vst::Clause::EPunctuation::Colon)
+                    {
+                        os.Append(' ');
+                    }
+                }
+            }
+            const Vst::Clause::STokens& ClauseTokens = InClause.GetDelimiterTokens();
+            os.Append(ClauseTokens.OpeningToken);
+            if (ClauseTokens.bIndentAfterOpeningToken)
+            {
+                ++indent_amount;
+            }
+            const int32_t NumClauseChildren = InClause.GetChildCount();
+            if (NumClauseChildren > 0)
+            {
+                const Vst::NodeArray& ClauseChildren = InClause.GetChildren();
+                // Special case: we want a space before the braced clause for syntax such as `<C {a:int = 5}>`.
+                const Vst::TNodeRef<Vst::Node>& FirstChildOfClause = ClauseChildren[0];
+                if (!bIsPrintingMarkupContent && FirstChildOfClause->IsA<Vst::Clause>() && FirstChildOfClause->As<Vst::Clause>().GetPunctuation() == Vst::Clause::EPunctuation::Braces)
+                {
+                    os.Append(' ');
+                }
+                PrintElement(FirstChildOfClause);
+                for (int32_t Index = 1; Index < NumClauseChildren; ++Index)
+                {
+                    // Another special case: if the last item in the clause is an empty clause with no punctuation,
+                    // don't bother adding a delimiter token since that would just be an unnecessary character.
+                    const Vst::TNodeRef<Vst::Node>& CurChild = InClause.GetChildren()[Index];
+                    if (!CurChild->IsA<Vst::Clause>()
+                        || CurChild->GetChildCount() != 0
+                        || CurChild->As<Vst::Clause>().GetPunctuation() != Vst::Clause::EPunctuation::None)
+                    {
+                        os.Append(ClauseTokens.DelimiterBetweenChildren);
+                    }
+                    PrintElement(CurChild);
+                }
+            }
+
+            if (ClauseTokens.bIndentAfterOpeningToken)
+            {
+                --indent_amount;
+            }
+            os.Append(ClauseTokens.ClosingToken);
         }
 
         void visit(const Vst::Parens& node)
@@ -1736,6 +1817,145 @@ namespace Verse
             }
         }
 
+        /* EBNF for markup syntax - this excerpt is from the Verse EBNF:
+         * Markup    := '<' Scan Tags Scan ":>" Space Ind Contents Ded
+         |  '<' Scan Tags Scan ';'  Scan      Contents '>'
+         |  '<' Scan Tags Scan '>'  Scan      Contents '</' Ident Space {'/' Ident Space} '>'
+        */
+        void visit(const Vst::Markup& InMarkup)
+        {
+            const uLang::TGuardValue<bool> IsPrintingMarkupContentScope(bIsPrintingMarkupContent, true);
+            // Helper function for printing a markup syntax element's contents.
+            auto PrintContents = [&](const Vst::Markup& InMarkup) {
+                const Vst::Markup::EMarkupProperty MarkupProperties = InMarkup.GetProperties();
+                const bool bIsMarkupListContent =
+                    uLang::Enum_HasAnyFlags(MarkupProperties, Vst::Markup::EMarkupProperty::IsList);
+
+                for (int32_t ContentIndex = InMarkup.GetNumTags(); ContentIndex < InMarkup.GetChildCount(); ++ContentIndex)
+                {
+                    const Vst::TNodeRef<Vst::Node>& CurNode = InMarkup.GetChildren()[ContentIndex];
+                    // It's hard to know which node specifically was responsible for printing a newline, so
+                    // we backtrack on the text emitted here directly to be more reliable. If the current node
+                    // also has newlines before, its indentation will be handled within `PrintElement`.
+                    if (os.LastByte() == '\n' && !CurNode->HasNewLinesBefore())
+                    {
+                        do_indent();
+                    }
+                    if (bIsMarkupListContent)
+                    {
+                        os.Append('~');
+                    }
+                    PrintElement(CurNode);
+                }
+            };
+
+            os.Append('<');
+            const int32_t NumMarkupTags = InMarkup.GetNumTags();
+            const int32_t NumContentNodes = InMarkup.GetChildCount() - NumMarkupTags;
+            ULANG_ASSERTF(NumMarkupTags != 0, "The markup syntax located at: %s:%d %d did not have any markup tags!", InMarkup.GetSnippetPath().AsCString(), InMarkup.Whence().BeginRow(), InMarkup.Whence().BeginColumn());
+            const Vst::Markup::EMarkupProperty& MarkupProperties = InMarkup.GetProperties();
+            int32_t Index = 0;
+            for (; Index < NumMarkupTags - 1; ++Index)
+            {
+                PrintElement(InMarkup.GetTag(Index));
+                /*
+                 * This helps in the case of if the tags are meant to be printed on separate newlines.
+                 * i.e.
+                 *
+                 * ```
+                 * <A,
+                 *  B; Contents:>
+                 * ```
+                 *
+                 * instead of:
+                 *
+                 * ```
+                 * <A
+                 * B; Contents:>
+                 * ```
+                 *
+                 */
+                if (Index != NumMarkupTags - 1 && InMarkup.GetTag(Index + 1)->HasNewLinesBefore())
+                {
+                    os.Append(',');
+                }
+                else
+                {
+                    // Arbitrary choice here to insert an additional space after the comma for prettification purposes.
+                    // When we capture actual whitespace in the VST, we can reproduce this better.
+                    os.Append(", ");
+                }
+            }
+            PrintElement(InMarkup.GetTag(Index));
+
+            if (uLang::Enum_HasAnyFlags(MarkupProperties, Vst::Markup::EMarkupProperty::IsIndentedContent))
+            {
+                os.Append(":>");
+                os.Append('\n');
+                if (NumContentNodes != 0) // Don't start indentation unless there's any content to indent for.
+                {
+                    const uLang::TGuardValue<int32_t> IndentAmountGuard(indent_amount, indent_amount + 1);
+                    {
+                        PrintContents(InMarkup);
+                    }
+                }
+                PrintNodeNewLinesAfter(InMarkup.GetSharedSelf());
+                // If there are no children, we don't need to add an extra newline.
+                this->bNewlinePending = NumContentNodes != 0 && InMarkup.NumNewLinesAfter() == 0;
+            }
+            else if (uLang::Enum_HasAnyFlags(MarkupProperties, Vst::Markup::EMarkupProperty::IsPaired))
+            {
+                os.Append('>');    // Close the opening tag first before printing the children.
+                PrintContents(InMarkup);
+                // Now print the closing tag.
+                // We iterate backwards here since the tags come in pairs and must be opened/closed as such.
+                auto PrintClosingTagName = [this](const Vst::TNodeRef<Vst::Node>& Tag) {
+                    if (const Vst::Identifier* TagIdentifier = Tag->AsNullable<Vst::Identifier>())
+                    {
+                        os.Append(TagIdentifier->GetStringValue());
+                    }
+                    else
+                    {
+                        PrintElement(Tag);
+                    }
+                };
+                os.Append('<');
+                for (; Index > 0; --Index)
+                {
+                    // Since we only want to print the identifier of the tag in the closing paired tag, (not the
+                    // invocation again even if there is one) we explicitly do so since other things (like newlines, spaces)
+                    // are also not acceptable.
+                    os.Append('/');
+                    PrintClosingTagName(InMarkup.GetTag(Index)->GetTag());
+                    os.Append(' ');
+                }
+                os.Append('/');
+                PrintClosingTagName(InMarkup.GetTag(0)->GetTag());
+                os.Append('>');
+            }
+            else
+            {
+                os.Append(';');
+                PrintContents(InMarkup);
+                os.Append('>');
+            }
+        }
+
+        void visit(const Vst::MarkupTag& InTag)
+        {
+            const uLang::TGuardValue<bool> IsPrintingMarkupContentScope(bIsPrintingMarkupContent, false);
+            if (InTag.HasNewLinesBefore())
+            {
+                os.Append(' ');
+            }
+            PrintElement(InTag.GetTag());
+            const Vst::TNodePtr<Vst::Clause> TagInvocation = InTag.GetInvocation();
+            if (TagInvocation.IsValid())
+            {
+                PrintElement(TagInvocation.AsRef());
+            }
+        }
+
     private:
         static constexpr char IndentationString[] = "    ";
 
@@ -1749,9 +1969,9 @@ namespace Verse
 
         uLang::CUTF8StringBuilder& os;
         int32_t indent_amount;
-        EPrettyPrintBehaviour PrettyFlags;
         bool bNewlinePending;
         bool bSpacingNewlinePending;
+        bool bIsPrintingMarkupContent = false;
 
     };    // PrettyPrintVisitor
 
@@ -1764,12 +1984,6 @@ namespace Verse
     void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
     {
         PrettyPrintVisitor prettyPrinter(Source);
-        Vst::Node::VisitWith(VstNode, prettyPrinter);
-    }
-
-    void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, uLang::CUTF8StringBuilder& Source)
-    {
-        PrettyPrintVisitor prettyPrinter(Source, Flags);
         Vst::Node::VisitWith(VstNode, prettyPrinter);
     }
 
@@ -2305,6 +2519,11 @@ namespace Verse
             return NodeInfos[static_cast<uint8_t>(GetElementType())].bIsCAtom ? static_cast<const CAtom*>(this) : nullptr;
         }
 
+        CAtom* Node::AsAtomNullable()
+        {
+            return NodeInfos[static_cast<uint8_t>(GetElementType())].bIsCAtom ? static_cast<CAtom*>(this) : nullptr;
+        }
+
         TNodeRef<Node> Node::CloneNode() const
         {
             TNodeRef<Node> NewNode = TNodeRef<Node>::New();
@@ -2733,6 +2952,22 @@ namespace Verse
         TNodeRef<Node> Escape::CloneNode() const
         {
             TNodeRef<Escape> NewNode = TNodeRef<Escape>::New(_Whence);
+            CloneNodeFields(NewNode);
+
+            return NewNode;
+        }
+
+        TNodeRef<Node> MarkupTag::CloneNode() const
+        {
+            TNodeRef<MarkupTag> NewNode = TNodeRef<MarkupTag>::New(_Whence);
+            CloneNodeFields(NewNode);
+
+            return NewNode;
+        }
+
+        TNodeRef<Node> Markup::CloneNode() const
+        {
+            TNodeRef<Markup> NewNode = TNodeRef<Markup>::New(_Whence, _Properties);
             CloneNodeFields(NewNode);
 
             return NewNode;

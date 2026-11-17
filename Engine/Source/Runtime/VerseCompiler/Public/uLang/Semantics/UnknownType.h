@@ -67,7 +67,7 @@ private:
 };
 
 /**
- * Placeholder expression - "~ph~" produced by placeholder nodes in the Vst.
+ * Placeholder expression - produced by placeholder `stub{}` macros in the VST.
  **/
 class AUTORTFM_DISABLE CExprPlaceholder : public CExpressionBase
 {

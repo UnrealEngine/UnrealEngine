@@ -855,7 +855,8 @@ namespace Verse
             {
                 const Vst::TNodeRef<Vst::Clause>& Child = Node.GetChildren()[ChildIndex].As<Vst::Clause>();
                 vsyntax::res_t ChildTag = Child->GetTag<vsyntax::res_t>();
-                if (ChildTag == vsyntax::res_of)
+                const bool bUseParentheses = ChildTag == vsyntax::res_of || Child->GetPunctuation() == Vst::Clause::EPunctuation::Parentheses;
+                if (bUseParentheses)
                 {
                     os.Append('(');
                     bNewlinesOk = false;
@@ -874,7 +875,7 @@ namespace Verse
                 VisitClause(*Child);
                 bNewlinesOk = bMacroNewlinesOk;
                 indent_amount--;
-                if (Child->GetTag<vsyntax::res_t>() == vsyntax::res_of)
+                if (bUseParentheses)
                 {
                     os.Append(')');
                 }
@@ -928,8 +929,32 @@ namespace Verse
             }
         }
 
+        void visit(const Vst::Markup& Node)
+        {
+            PrintWithPrettyPrinter(Node);
+        }
+
+        void visit(const Vst::MarkupTag& Node)
+        {
+            PrintWithPrettyPrinter(Node);
+        }
+
     private:
         static constexpr char IndentationString[] = "    ";
+
+        void PrintWithPrettyPrinter(const Vst::Node& Node)
+        {
+            const CUTF8String Text = PrettyPrintVst(Node.GetSharedSelf());
+            const CUTF8StringView TextView = Text.ToStringView();
+            for (const uLang::UTF8Char* Ch = TextView._Begin; Ch < TextView._End; ++Ch)
+            {
+                os.Append(*Ch);
+                if (*Ch == '\n' && Ch + 1 < TextView._End)
+                {
+                    do_indent();
+                }
+            }
+        }
 
         void do_indent()
         {

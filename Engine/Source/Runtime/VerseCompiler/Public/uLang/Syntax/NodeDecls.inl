@@ -39,4 +39,6 @@ DECL_NODE( Escape             , 1                , INT32_MAX  , Nowhere         
 DECL_NODE( Comment            , 0                , INT32_MAX  , Nowhere               , Default             , true      , Prefix     )\
 DECL_NODE( Where              , 2                , 100        , Anywhere              , Default             , false     , Prefix     )\
 DECL_NODE( Mutation           , 1                , INT32_MAX  , Nowhere               , Default             , false     , None       )\
-DECL_NODE( Definition         , 2                , 110        , Nowhere               , Default             , false     , Prefix     )
+DECL_NODE( Definition         , 2                , 110        , Nowhere               , Default             , false     , Prefix     )\
+DECL_NODE( Markup             , 1                , INT32_MAX  , Anywhere              , Default             , false     , Prefix     )\
+DECL_NODE( MarkupTag          , 1                , INT32_MAX  , Nowhere               , Default             , false     , Prefix     )

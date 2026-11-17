@@ -1326,7 +1326,9 @@ inline const char* MacroClauseFormAsCString(Verse::Vst::Clause::EForm Form)
     case Verse::Vst::Clause::EForm::HasSemicolonOrNewline: return "HasSemicolonOrNewline";
     case Verse::Vst::Clause::EForm::IsAppendAttributeHolder: return "IsAppendAttributeHolder";
     case Verse::Vst::Clause::EForm::IsPrependAttributeHolder: return "IsPrependAttributeHolder";
-    default: ULANG_UNREACHABLE();
+    case Verse::Vst::Clause::EForm::MarkupList: return "MarkupList";
+    default:
+        ULANG_UNREACHABLE();
     };
 }
 

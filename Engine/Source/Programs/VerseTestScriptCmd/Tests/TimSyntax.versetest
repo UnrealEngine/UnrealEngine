@@ -136,7 +136,7 @@ assert_valid_syntax             {"\"\\\< \\\> \\\\ \\r \\n \\t\""}
 
 # Documentation attribute delimiting errors.
 assert_valid_syntax             {"@attr\nx:=3,x:int"}
-assert_syntax_error(3101)       {"@<doc;Hello> x:=3; x:int"}  # Needs more markup support
+assert_valid_syntax             {"@<doc;Hello> x:=3; x:int"}
 assert_valid_syntax             {"@A.B.C blah\<C\>"}
 assert_syntax_error(<#S74#>3100){"@"}
 

@@ -47,13 +47,24 @@ struct SGenerateVstCapture final
 	TArray<TNodeRef<Node>> Nodes; // Node::NodeArray seems to give memory leaks
 								  // during Linux ASAN/UBSAN tests
 
+	// TODO: (yiliang.siew) This is a HACK because really the capture nodes should be shared here.
+	// It's just that there are lots of assumptions about how the VST should be structured with no additional
+	// "whitespace" nodes today when the AST is formed. This is preventing us from doing proper reconstruction
+	// of strings that have comments interposed within them.
 	/// These are the full captures for the string that allows reconstruction of
 	/// `String` from the contents here.
 	TArray<TNodeRef<Node>> CaptureNodes;
 
+	bool bIsMarkupContent = false;
+
 	bool IsEmpty() const
 	{
 		return Start == Stop;
+	}
+
+	CUTF8StringView ToStringView() const
+	{
+		return CUTF8StringView(Start, Stop);
 	}
 
 	int32_t CountNumTrailingNewLines() const
@@ -168,17 +179,23 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				InClause.SetPunctuation(Clause::EPunctuation::Indentation);
 				break;
 			case Verse::Grammar::EPunctuation::Parens:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::Parentheses);
+				break;
 			case Verse::Grammar::EPunctuation::Brackets:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::Brackets);
+				break;
 			case Verse::Grammar::EPunctuation::AngleBrackets:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::AngleBrackets);
+				break;
 			case Verse::Grammar::EPunctuation::Qualifier:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::Qualifier);
+				break;
 			case Verse::Grammar::EPunctuation::Dot:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::Dot);
+				break;
 			case Verse::Grammar::EPunctuation::None:
-				ULANG_FALLTHROUGH;
+				InClause.SetPunctuation(Clause::EPunctuation::None);
+				break;
 			default:
 				InClause.SetPunctuation(Clause::EPunctuation::Unknown);
 				break;
@@ -252,6 +269,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				return vsyntax::res_of;
 			case SToken(u8"do"):
 				return vsyntax::res_do;
+			case SToken(u8"until"):
+				return vsyntax::res_until;
 			case SToken(u8"if"):
 				return vsyntax::res_if;
 			case SToken(u8"else"):
@@ -745,7 +764,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					NewIfNode->AddBody(CurrentClause);
 					bThenClause = true;
 				}
-				else if (ClauseTag == vsyntax::res_none)
+				else if (ClauseTag == vsyntax::res_none || ClauseTag == vsyntax::res_until)
 				{
 					// main block - after initial brackets `if (condition[]): block` or
 					// without initial brackets `if: block` if no condition yet then
@@ -1160,32 +1179,84 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	ResultType StringLiteral(const SSnippet& Snippet,
 		const CaptureType& String) const
 	{
-		CUTF8StringBuilder Literal;
 		// Note that Snippet is just the string - and not any surrounding double
 		// quotes.
-		for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& CurrentNode : String.CaptureNodes)
+		if (!String.bIsMarkupContent)
 		{
-			if (CurrentNode->IsA<Verse::Vst::Comment>())
+			CUTF8StringBuilder Literal;
+			for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& CurrentNode : String.CaptureNodes)
 			{
-				if (_VerseVersion >= Verse::Version::CommentsAreNotContentInStrings)
+				if (CurrentNode->IsA<Verse::Vst::Comment>())
 				{
-					continue;
+					if (_VerseVersion >= Verse::Version::CommentsAreNotContentInStrings)
+					{
+						continue;
+					}
+					else
+					{
+						AppendGlitch(CurrentNode->Whence(),
+							EDiagnostic::WarnParser_CommentsAreNotContentInStrings);
+					}
+				}
+				if (const Verse::Vst::CAtom* SyntaxElement = CurrentNode->AsAtomNullable(); SyntaxElement)
+				{
+					Literal.Append(SyntaxElement->GetSourceText());
+				}
+			}
+			return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), Literal.ToStringView());
+		}
+		// NOTE: (yiliang.siew) For multiple strings, just capture the multiple child strings in a single "parent" string
+		// so that we can have context that these are part of the same content for markup when pretty-printing it.
+		// TODO: (yiliang.siew) Handle comments within the `Capture.Nodes` that might have been captured at this point. They
+		// might be getting dropped during roundtrip otherwise. e.g. comments ahead of string literals.
+		const uint32_t NumCaptures = String.CaptureNodes.Num();
+		if (NumCaptures == 0)
+		{
+			// This case is when we have no significant syntax element captures at all, maybe only capturing `\\n`
+			// and other whitespace that we don't represent in the VST today.
+			return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), String.ToStringView());
+		}
+		if (NumCaptures == 1)
+		{
+			if (Verse::Vst::CAtom* SyntaxElement = String.CaptureNodes[0]->AsAtomNullable(); SyntaxElement)
+			{
+				SyntaxElement->SetNumNewLinesAfter(CountNumTrailingNewLines(AsStringView(Snippet.Text)));
+				return SyntaxElement->GetSharedSelf();
+			}
+			else
+			{
+				return NewGlitch(String.CaptureNodes[0]->Whence(), EDiagnostic::ErrSyntax_InternalError, "Expected a syntax element that has a source representation!");
+			}
+		}
+		else
+		{
+			Verse::Vst::TNodeRef<Verse::Vst::InterpolatedString> ParentString =
+				Verse::Vst::TNodeRef<Verse::Vst::InterpolatedString>::New(AsLocus(Snippet), AsStringView(Snippet.Text));
+			for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& CurrentNode : String.CaptureNodes)
+			{
+				if (CurrentNode->IsA<Verse::Vst::Comment>())
+				{
+					if (_VerseVersion >= Verse::Version::CommentsAreNotContentInStrings)
+					{
+						continue;
+					}
+					else
+					{
+						AppendGlitch(CurrentNode->Whence(),
+							EDiagnostic::WarnParser_CommentsAreNotContentInStrings);
+					}
+				}
+				else if (const Verse::Vst::CAtom* SyntaxElement = CurrentNode->AsAtomNullable(); SyntaxElement)
+				{
+					ParentString->AppendChild(SyntaxElement->GetSharedSelf());
 				}
 				else
 				{
-					AppendGlitch(CurrentNode->Whence(),
-						EDiagnostic::WarnParser_CommentsAreNotContentInStrings);
+					AppendGlitch(CurrentNode->Whence(), EDiagnostic::ErrSyntax_InternalError, "Expected a syntax element that has a source representation!");
 				}
 			}
-			if (const Verse::Vst::CAtom* SyntaxElement =
-					CurrentNode->AsAtomNullable();
-				SyntaxElement)
-			{
-				Literal.Append(SyntaxElement->GetSourceText());
-			}
+			return ParentString;
 		}
-		return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet),
-			Literal.ToStringView());
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -1223,12 +1294,28 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	ResultType StringInterpolate(const SSnippet& Snippet, EPlace Place,
 		bool bBrace, const BlockType& Block) const
 	{
-		SSnippet UnquotedSnippet = CropSnippet1(Snippet);
+		if (Place == EPlace::String)
+		{
+			SSnippet UnquotedSnippet = CropSnippet1(Snippet);
 
-		TNodeRef<Interpolant> InterpolantNode = TNodeRef<Interpolant>::New(
-			AsLocus(Snippet), AsStringView(UnquotedSnippet.Text));
-		InterpolantNode->AppendChild(MakeParameterClause(Block));
-		return InterpolantNode;
+			TNodeRef<Interpolant> InterpolantNode = TNodeRef<Interpolant>::New(
+				AsLocus(Snippet), AsStringView(UnquotedSnippet.Text));
+			InterpolantNode->AppendChild(MakeParameterClause(Block));
+			return InterpolantNode;
+		}
+		// This pattern-matches to Markup content.
+		else if (Place == EPlace::Content)
+		{
+			// Just wrap the markup in a clause for now and process it in later callbacks.
+			TNodeRef<Clause> Result = TNodeRef<Clause>::New(Block.Elements, AsLocus(Snippet), Clause::EForm::Synthetic);
+			Result->SetPunctuation(bBrace ? Clause::EPunctuation::Braces : Clause::EPunctuation::Unknown);
+			return Result;
+		}
+		return NewGlitch(AsLocus(Snippet),
+			EDiagnostic::ErrSyntax_Unimplemented,
+			CUTF8String("The syntax `%.*s` is not currently supported.",
+				Verse::Grammar::Length(Snippet.Text),
+				Snippet.Text.Start));
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -1245,10 +1332,24 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case Verse::Grammar::EPlace::Space:
 			case Verse::Grammar::EPlace::String:
 			case Verse::Grammar::EPlace::Content:
-				Capture.CaptureNodes.Add(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(
-					AsLocus(Snippet), AsStringView(Snippet.Text)));
+			{
+				Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> NewStringLiteral =
+					Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), AsStringView(Snippet.Text));
+				// TODO: (yiliang.siew) Handling multi-line content within string contents is based off looking at
+				// the capture thus far before the current snippet is being considered - the number of trailing
+				// newlines there should act as the leading newlines for the current string contents (since they are
+				// not considered as "content" itself by the EBNF). This is brittle, but we don't capture VST
+				// whitespace, so this is our next best attempt. This _also_ doesn't capture whitespace prefix
+				// per-line, since we also have no way to currently represent that in the VST.
+				NewStringLiteral->SetNumNewLinesBefore(Capture.CountNumTrailingNewLines());
+				Capture.CaptureNodes.Add(NewStringLiteral);
+				if (Place == Verse::Grammar::EPlace::Content)
+				{
+					Capture.bIsMarkupContent = true;
+				}
 				break;
-			// We already create specific node types for these capture place types.
+			}
+			// We already create specific node types for these capture place types in other callbacks.
 			case Verse::Grammar::EPlace::BlockCmt:
 			case Verse::Grammar::EPlace::LineCmt:
 			case Verse::Grammar::EPlace::IndCmt:
@@ -1265,7 +1366,13 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	{
 		Capture.Append(Snippet.Text);
 
-		if (Place == EPlace::Content || Place == EPlace::String)
+		if (Place == EPlace::Content)
+		{
+			Capture.CaptureNodes.Add(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(
+				AsLocus(Snippet), AsStringView(Snippet.Text)));
+			Capture.bIsMarkupContent = true;
+		}
+		else if (Place == EPlace::String)
 		{
 			// Pass through backslashed control characters as-is.
 			char8_t Char8 = Backslashed == 'n' ? '\n'
@@ -1278,33 +1385,77 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		}
 	}
 
-	//-------------------------------------------------------------------------------------------------
-	// [MaxVerse] Form markup content from StringLiteral, StringInterpolate
+	// Form markup content from StringLiteral, StringInterpolate
 	ResultType Content(const SSnippet& Snippet,
 		const SyntaxesType& Splices) const
 	{
-		return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_Unimplemented,
-			"Markup content from string is not yet supported.");
+		// Account for the trailing newlines pre/post the content.
+		if (Splices.Num() != 0)
+		{
+			const CUTF8StringView SnippetTextView = AsStringView(Snippet.Text);
+			const int32_t NumTrailingNewLines = CountNumTrailingNewLines(SnippetTextView);
+			const int32_t NumLeadingNewLines = CountNumLeadingNewLines(SnippetTextView);
+			// Account for any blank string that is a single node - that means that there should
+			// only be one newline total.
+			const bool bIsBlankString = Splices.Num() == 1 && Splices[0]->IsA<Verse::Vst::StringLiteral>() && Splices[0]->As<Verse::Vst::StringLiteral>()._OriginalCode.IsEmpty();
+			if (!bIsBlankString)
+			{
+				Splices[0]->SetNumNewLinesBefore(NumLeadingNewLines);
+			}
+			Splices.Last()->SetNumNewLinesAfter(NumTrailingNewLines);
+		}
 
-		// Will eventually look something like this:
-		// return String(Snippet, Splices);
+		// Create a temporary clause to hold the individual elements that form the markup content here.
+		return TNodeRef<Clause>::New(Splices, AsLocus(Snippet), Clause::EForm::Synthetic);
 	}
 
-	//-------------------------------------------------------------------------------------------------
-	// [MaxVerse] Form markup content array from Content array
+	// Form markup content array from Content array
 	ResultType Contents(const SSnippet& Snippet, const CaptureType& Leading,
 		const SyntaxesType& Splices) const
 	{
-		return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_Unimplemented,
-			"Markup from content array is not yet supported.");
-
-		// Will eventually look something like this:
-		// return Call(Snippet, EMode::Open, TNodeRef<Identifier>::New("array",
-		// AsLocus0(Snippet)), BlockType{ Snippet, Splices });
+		// Create a temporary clause to hold the individual elements that form the markup content here.
+		const int32_t NumLeadingNewLines = Leading.CountNumTrailingNewLines();
+		TNodeRef<Clause> Result = TNodeRef<Clause>::New(AsLocus(Snippet), Clause::EForm::MarkupList);
+		if (Splices.Num() != 0)
+		{
+			Splices[0]->SetNumNewLinesBefore(NumLeadingNewLines);
+		}
+		Result->AppendChildren(Splices);
+		return Result;
 	}
 
-	//-------------------------------------------------------------------------------------------------
-	// [MaxVerse] Macro invocation constructing markup from Content(s)
+	/**
+	 * Macro invocation constructing markup from Content(s).
+	 *
+	 * @param Snippet       The snippet of the source text associated with this markup.
+	 *
+	 * @param StartToken    The token that begins the snippet.
+	 *
+	 * @param Leading       The leading space that precedes the macro, including comments.
+	 *
+	 * @param Macro         The syntax element that encompasses the tag macro.
+	 *                      If there are clauses in the tag, the macro will also contain them as well.
+	 *                      i.e. for the syntax `<C (true) do {false} until {true}; contents>`, an
+	 *                      identifier and 3 separate clauses would be produced.
+	 *
+	 * @param Clause1       If a tag invocation is present, this will contain the clause for it.
+	 *                      (i.e. for `<A(true); contents>`, this would contain the `true` clause.)
+	 *
+	 * @param DoClause      If a tag invocation has a follow-up block, this will contain the clause for it.
+	 *                      i.e. for `<Foo(true) {false}; contents>`, this would contain the `false` clause,
+	 *                      or for a `do` clause (without the `until` clause), this would also be in here.
+	 *
+	 * @param TokenLeading
+	 *
+	 * @param PreContent    The leading content. In this case, limited to newlines and spaces.
+	 *
+	 * @param Content       The content for this specific markup tag. In the case of multiple markup tags, this
+	 *                      could be the nested markup parent syntax element, along with its content.
+	 *
+	 * @param PostContent   Content following the markup invocation. This is the actual content of the markup.
+	 *
+	 * @return              The markup syntax element with the content attached to it, if any.
+	 */
 	ResultType InvokeMarkup(const SSnippet& Snippet, SText StartToken,
 		const CaptureType& Leading, const SyntaxType& Macro,
 		BlockType* Clause1, BlockType* DoClause,
@@ -1313,25 +1464,187 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		const SyntaxType& Content,
 		const CaptureType& PostContent) const
 	{
-		return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_Unimplemented,
-			"Markup construction is not yet supported.");
+		// TODO: (yiliang.siew) Need to capture comments in the pre/post content and attach them to the tags.
+		/// Convenience helper that can be called to determine the markup properties.
+		auto DetermineMarkupProperty = [&PreContent, &PostContent]() -> Verse::Vst::Markup::EMarkupProperty {
+			/*
+			 * This works because even if you had:
+			 * ```
+			 * <A             :>                     <#blkcmt#>
+			 *     Contents here
+			 * ```
+			 *
+			 * The final character determined in the `PreContent` is still the newline that we capture in `MarkupStart`.
+			 */
+			const CUTF8StringView PreContentView = PreContent.ToStringView();
+			if (PreContentView.EndsWith("\n"))
+			{
+				return Verse::Vst::Markup::EMarkupProperty::IsIndentedContent;
+			}
+			// This works because we only capture closing tags in `MarkupTag`.
+			else if (!PostContent.Nodes.IsEmpty())
+			{
+				return Verse::Vst::Markup::EMarkupProperty::IsPaired;
+			}
+			return Verse::Vst::Markup::EMarkupProperty::Default;
+		};
+
+		// NOTE: (yiliang.siew) We pattern-match pretty heavily here because depending on the presence of certain
+		// clauses, the elements being provided to this callback can change and we want to maintain the correct order
+		// in which the clauses appear in.
+		NodeArray InvocationClauses;
+
+		/*
+		 * Since the macro doesn't necessarily have to be an identifier, i.e.
+		 * `<(/B/A:)C (true) do {false} until {true}; contents>`
+		 * or
+		 * `<Foo(false).Z(true); contents>`
+		 * we just find the first identifier which should be the tag identifier itself.
+		 */
+		TNodePtr<Identifier> TagIdentifier = nullptr;
+		if (Macro->IsA<Identifier>())
+		{
+			TagIdentifier = Macro.As<Identifier>();
+		}
+		else
+		{
+			// There would only be 5 clauses for an invocation as a maximum, i.e.
+			// `<Ident {A1} (A2) do {A3} until {A4} {A5} ; Contents>`
+			InvocationClauses.Reserve(5);
+
+			// The tag identifier is the first child of the innermost macro in the chain of first children, and the
+			// remaining children of each macro in that chain are the invocation clauses, innermost first.
+			TArray<Node*> MacroChain;
+			Node* CurNode = Macro.Get();
+			while (CurNode->IsA<Verse::Vst::Macro>() && CurNode->GetChildCount() != 0)
+			{
+				MacroChain.Add(CurNode);
+				const TNodeRef<Node>& FirstChild = CurNode->GetChildren()[0];
+				if (FirstChild->IsA<Identifier>())
+				{
+					TagIdentifier = FirstChild.As<Identifier>();
+					break;
+				}
+				CurNode = FirstChild.Get();
+			}
+			if (TagIdentifier)
+			{
+				for (int32_t ChainIndex = MacroChain.Num() - 1; ChainIndex >= 0; --ChainIndex)
+				{
+					Node* ChainNode = MacroChain[ChainIndex];
+					if (ChainNode->GetChildCount() > 1)
+					{
+						for (const TNodeRef<Node>& CurClause : ChainNode->TakeChildren(1, ChainNode->GetChildCount() - 1))
+						{
+							InvocationClauses.Add(CurClause);
+						}
+					}
+				}
+			}
+		}
+		if (!TagIdentifier)
+		{
+			return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_Unimplemented, CUTF8String("Could not determine a valid tag identifier for the markup syntax `%.*s`.", Verse::Grammar::Length(Snippet.Text), Snippet.Text.Start));
+		}
+
+		if (Clause1->Specifiers.IsFilled())
+		{
+			AppendSpecifiers(TagIdentifier.AsRef(), Clause1->Specifiers);
+		}
+		if (!Clause1->Elements.IsEmpty() || Clause1->Punctuation != Verse::Grammar::EPunctuation::None)
+		{
+			TNodeRef<Clause> NewClause = TNodeRef<Clause>::New(uint8_t(TokenToRes(*Clause1)), AsLocus(Clause1->BlockSnippet), Clause::EForm::HasSemicolonOrNewline);
+			NewClause->AppendChildren(Clause1->Elements);
+			SetClausePunctuation(*Clause1, *NewClause);
+			InvocationClauses.Add(NewClause);
+		}
+		if (DoClause != nullptr)
+		{
+			if (DoClause->Specifiers.IsFilled())
+			{
+				AppendSpecifiers(TagIdentifier.AsRef(), DoClause->Specifiers);
+			}
+			TNodeRef<Clause> NewClause = TNodeRef<Clause>::New(uint8_t(TokenToRes(*DoClause)), AsLocus(DoClause->BlockSnippet), Clause::EForm::HasSemicolonOrNewline);
+			NewClause->AppendChildren(DoClause->Elements);
+			SetClausePunctuation(*DoClause, *NewClause);
+			InvocationClauses.Add(NewClause);
+		}
+		if (TagIdentifier->HasParent())
+		{
+			TagIdentifier->RemoveFromParent();
+		}
+		TNodePtr<Verse::Vst::MarkupTag> NewTag = nullptr;
+		if (InvocationClauses.IsEmpty())
+		{
+			NewTag = TNodeRef<Verse::Vst::MarkupTag>::New(TagIdentifier.AsRef(), TagIdentifier->Whence());
+		}
+		else
+		{
+			const TNodeRef<Clause> Invocation = TNodeRef<Clause>::New(InvocationClauses, CombineLocus(InvocationClauses), Clause::EForm::HasSemicolonOrNewline, Clause::EPunctuation::None);
+			NewTag = TNodeRef<Verse::Vst::MarkupTag>::New(TagIdentifier.AsRef(), CombineLocus({TagIdentifier.AsRef(), Invocation}), Invocation);
+		}
+		ULANG_ASSERTF(NewTag.IsValid(), "Failed to generate the tag for the markup: %s!", CUTF8String(AsStringView(Snippet.Text)).AsCString());
+
+		// Handle comments interposed with the tag declaration.
+		if (!Leading.Nodes.IsEmpty())
+		{
+			for (const TNodeRef<Node>& CurNode : Leading.Nodes)
+			{
+				if (CurNode->IsA<Comment>())
+				{
+					NewTag->AppendPrefixComment(CurNode);
+				}
+			}
+		}
+		// Handle newlines after tags, if any.
+		NewTag->SetNumNewLinesBefore(Leading.CountNumTrailingNewLines());
+
+		if (Content->IsA<Markup>())
+		{
+			// This means that we are encountering multiple markup tags for the same content. In this case,
+			// for organization purposes, we coalesce the markup tags together and generate a single syntax element.
+			Markup& ContentMarkup = Content->As<Markup>();
+
+			// We transfer properties from nested markup as well since this is the only way to know if
+			// the parent markup tag is a paired closing tag or not.
+			TNodeRef<Markup> Result = TNodeRef<Markup>::New(NewTag.AsRef(), AsLocus(Snippet), ContentMarkup.GetProperties());
+			Result->AppendChildren(ContentMarkup.TakeChildren());
+			return Result;
+		}
+		else if (Content->IsA<Clause>())
+		{
+			if (Content->IsEmpty())
+			{
+				return TNodeRef<Markup>::New(NewTag.AsRef(), AsLocus(Snippet), DetermineMarkupProperty());
+			}
+			else
+			{
+				return TNodeRef<Markup>::New(NewTag.AsRef(), AsLocus(Snippet), Content.As<Clause>(), DetermineMarkupProperty());
+			}
+		}
+		else
+		{
+			return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_Unimplemented, CUTF8String("Could not determine the markup contents for the syntax `%.*s`.", Verse::Grammar::Length(Snippet.Text), Snippet.Text.Start));
+		}
 	}
 
 	//-------------------------------------------------------------------------------------------------
+	// Newline in text
 	void NewLine(CaptureType& Capture, const SSnippet& Snippet,
 		const EPlace Place) const
 	{
 		// If we are currently capturing space information, we want to know if there
 		// is a newline after the current capture.
 		const CUTF8StringView& SnippetStringView = AsStringView(Snippet.Text);
-		// The check against `EPlace::Space` keeps this limited to only being
-		// applied to comments for now.
-		if (Place == EPlace::Space && Capture.Nodes.Num() != 0)
+		// Limit capturing the extra newline information to only being applied to comments/markup for now
+		// since the pretty printer is very fragile at handling this logic.
+		if (Capture.Nodes.Num() != 0 && (Place == EPlace::Space || Place == EPlace::Content))
 		{
-			const int32_t NumTrailingNewLines =
-				CountNumTrailingNewLines(SnippetStringView);
-			TNodeRef<Node> LastNodeInCapture = Capture.Nodes.Last();
-			LastNodeInCapture->SetNumNewLinesAfter(NumTrailingNewLines);
+			if (Place == EPlace::Content)
+			{
+				Capture.Nodes[0]->SetNumNewLinesBefore(CountNumLeadingNewLines(SnippetStringView));
+			}
+			Capture.Nodes.Last()->SetNumNewLinesAfter(CountNumTrailingNewLines(SnippetStringView));
 		}
 		Capture.Append(Snippet.Text);
 	}
@@ -2259,11 +2572,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	//===============================================================================
 	// Optional string callbacks which don't contribute to abstract syntax.
 
-	// void BlankLine(CaptureType& Capture, const SSnippet& Snippet, EPlace Place)
-	// const  {} void LinePrefix(CaptureType& Capture, const SSnippet& Snippet)
-	// const              {}
-
-	//-------------------------------------------------------------------------------------------------
+	// Leading indentation consistent with indented block it’s in
 	void Indent(CaptureType& Capture, const SSnippet& Snippet,
 		EPlace Place) const {}
 
@@ -2310,24 +2619,55 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	}
 
 	//-------------------------------------------------------------------------------------------------
+	// Markup space that’s trimmed away in parsing
 	void MarkupTrim(CaptureType& Capture) const { Capture.Reset(); }
 
 	//-------------------------------------------------------------------------------------------------
+	// Markup start text
 	void MarkupStart(CaptureType& Capture, const SSnippet& Snippet) const
 	{
-		// Capture.String.IsEmpty();
+		Capture.Append(Snippet.Text);
 	}
 
 	//-------------------------------------------------------------------------------------------------
+	// Markup tag text
 	void MarkupTag(CaptureType& Capture, const SSnippet& Snippet) const
 	{
-		// Capture.String.IsEmpty();
+		Capture.Append(Snippet.Text);
+		Capture.Nodes.Add(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), AsStringView(Snippet.Text)));
 	}
 
 	//-------------------------------------------------------------------------------------------------
+	// Markup end text
 	void MarkupStop(CaptureType& Capture, const SSnippet& Snippet) const
 	{
-		// Capture.String.IsEmpty();
+		Capture.Append(Snippet.Text);
+	}
+
+	// Line prefix character for markup templating `&expr;`
+	void LinePrefix(CaptureType& Capture, const SSnippet& Snippet) const
+	{
+		Capture.Append(Snippet.Text);
+	}
+
+	// A blank line, consisting of all spaces and tabs, which may be unrelated to the indentation of the indented block it’s in.
+	void BlankLine(CaptureType& Capture, const SSnippet& Snippet, EPlace Place) const
+	{
+		/*
+		 * For Markup purposes, we want to capture blank lines such as:
+		 * ```
+		 * @<tag:>
+		 *
+		 *
+		 *     Contents
+		 * ```
+		 * So that the newlines preceding `Contents` can be reproduced accurately.
+		 * In this case, 3 newlines + 4 spaces should be getting prefixed.
+		 */
+		if (Place == EPlace::Content) // This check pattern-matches against Markup.
+		{
+			Capture.Append(Snippet.Text);
+		}
 	}
 
 	//-------------------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ assert_semantic_error(3553){F()<computes>:int=1; @F() X:int=0}
 # semicolon.
 assert_syntax_error(3100){"@doc; X:int=4"}
 assert_syntax_error(3100){"@doc foo X:int=4"}
-assert_syntax_error(3101){"@<doc<foo>> X:int=4"}
+assert_syntax_error(3100){"@<doc<foo>> X:int=4"}
 assert_syntax_error(3100){"@doc:foo X:int=4"}
 
 assert_valid_syntax {"@doc X:int=4"}
@@ -21,9 +21,9 @@ assert_valid_syntax {"@doc X:int=4"}
 assert_valid_syntax {"@doc\nX:int=4"}
 
 # specifiers don't go where attributes go
-assert_syntax_error(3101){"<doc> X:int=4"}
-assert_syntax_error(3101){"<doc>\nX:int=4"}
-assert_syntax_error(3101){"<doc> \nX:int=4"}
+assert_syntax_error(3100){"<doc> X:int=4"}
+assert_syntax_error(3100){"<doc>\nX:int=4"}
+assert_syntax_error(3100){"<doc> \nX:int=4"}
 
 assert_valid_syntax {"@doc @moc X:int=4"}
 assert_valid_syntax {"@doc@moc X:int=4"}
@@ -39,8 +39,8 @@ assert_syntax_error(3101){"X:int=4@doc()"}
 
 # specifiers go in some of these places
 assert_valid_syntax      {"X<doc()>:int=4"}
-assert_syntax_error(3101){"X:<doc()>int=4"}
-assert_syntax_error(3101){"X:int=<doc()>4"}
+assert_syntax_error(3100){"X:<doc()>int=4"}
+assert_syntax_error(3100){"X:int=<doc()>4"}
 assert_valid_syntax      {"X:int=4<doc()>"}
 
 # access specifiers are only allowed with postfix specifier syntax, not as prefix attributes

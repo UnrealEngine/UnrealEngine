@@ -6,6 +6,8 @@ assert_roundtrip{15.0}
 assert_roundtrip{"literal"}
 assert_roundtrip{"interpolated {10 + 1} literal"}
 assert_roundtrip{"interpolated {Y} literal"}
+assert_roundtrip{"escaped \n\t\r\"\\\{\} literal"}
+assert_roundtrip{"interpolated {Y} \n\"\\ literal"}
 assert_roundtrip("hidden {
        } newline"
 ){"hidden {} newline"

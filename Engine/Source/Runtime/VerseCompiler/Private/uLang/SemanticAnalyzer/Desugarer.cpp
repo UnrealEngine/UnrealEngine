@@ -240,7 +240,7 @@ private:
         // Desugar all the snippet's top-level expressions.
         for (const Vst::TNodeRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
         {
-            if (!VstNode->IsA<Vst::Comment>())
+            if (!VstNode->IsA<Vst::Comment>() && !VstNode->IsA<Vst::Markup>())
             {
                 AstSnippet->AppendMember(DesugarExpressionVst(*VstNode));
             }
@@ -361,7 +361,7 @@ private:
             const Vst::Node* NonCommentChild = nullptr;
             for (const Vst::Node* ChildVst : ClauseVst.GetChildren())
             {
-                if (!ChildVst->IsA<Vst::Comment>())
+                if (!ChildVst->IsA<Vst::Comment>() && !ChildVst->IsA<Vst::Markup>())
                 {
                     if (NonCommentChild == nullptr)
                     {
@@ -1847,7 +1847,8 @@ private:
                     using res_t = vsyntax::res_t;
                     switch (ThisClause.GetTag<res_t>())
                     {
-                    case res_t::res_none: return uLang::EMacroClauseTag::None;
+                    case res_t::res_none:
+                    case res_t::res_until: return uLang::EMacroClauseTag::None;
                     case res_t::res_of: return uLang::EMacroClauseTag::Of;
                     case res_t::res_do: return uLang::EMacroClauseTag::Do;
 
@@ -1857,7 +1858,6 @@ private:
                     case res_t::res_where:
                     case res_t::res_catch:
                     case res_t::res_then:
-                    case res_t::res_until:
                     case res_t::res_return:
                     case res_t::res_yield:
                     case res_t::res_break:
@@ -1898,8 +1898,8 @@ private:
         uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredExpressions;
         for (const Vst::Node* Child : Expressions)
         {
-            // Ignore comments in the subexpression list.
-            if (!Child->IsA<Vst::Comment>())
+            // Ignore comments and markup in the subexpression list.
+            if (!Child->IsA<Vst::Comment>() && !Child->IsA<Vst::Markup>())
             {
                 DesugaredExpressions.Add(DesugarExpressionVst(*Child));
             }
@@ -1983,7 +1983,10 @@ private:
     uLang::TSRef<uLang::CExpressionBase> DesugarCommas(const Vst::Commas& Commas)
     {
         uLang::TArray<uLang::TSRef<uLang::CExpressionBase>> DesugaredChildren = DesugarExpressionList(Commas.GetChildren());
-        ULANG_ASSERT(DesugaredChildren.Num() > 1);
+        if (DesugaredChildren.Num() <= 1)
+        {
+            return MakeExpressionFromExpressionList(uLang::Move(DesugaredChildren), Vst::Clause::EForm::NoSemicolonOrNewline, Commas);
+        }
 
         uLang::TSRef<uLang::CExprMakeTuple> Tuple = WrapExpressionListInTuple(uLang::Move(DesugaredChildren), Commas, true);
 
@@ -2089,6 +2092,7 @@ private:
             case Vst::Clause::EForm::Synthetic:
             case Vst::Clause::EForm::NoSemicolonOrNewline:
             case Vst::Clause::EForm::HasSemicolonOrNewline:
+            case Vst::Clause::EForm::MarkupList:
             default:
                 ULANG_UNREACHABLE();
                 break;
@@ -2096,7 +2100,7 @@ private:
 
             const Vst::Node& AttributeExprVst = *AttributeClauseVst.GetChildren()[0];
 
-            if (FilterPredicate(AttributeExprVst))
+            if (!AttributeExprVst.IsA<Vst::Markup>() && FilterPredicate(AttributeExprVst))
             {
                 uLang::TSRef<uLang::CExpressionBase> AttributeExprAst = DesugarExpressionVst(AttributeExprVst);
 
@@ -2149,6 +2153,8 @@ private:
         case Vst::NodeType::Placeholder:                return DesugarPlaceholder(static_cast<const Vst::Placeholder&>(VstNode));
         case Vst::NodeType::ParseError:                 goto unexpected_node_type;
         case Vst::NodeType::Escape:                     return DesugarEscape(static_cast<const Vst::Escape&>(VstNode));
+        case Vst::NodeType::MarkupTag:                  goto unexpected_node_type;
+        case Vst::NodeType::Markup:                     return WrapExpressionListInCodeBlock({}, VstNode, true);
         case Vst::NodeType::Comment:                    goto unexpected_node_type;
         default:
         unexpected_node_type:

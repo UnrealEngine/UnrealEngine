@@ -18,6 +18,7 @@
 #include "uLang/SourceProject/VerseScope.h"
 #include "uLang/CompilerPasses/VerseDialect.h"
 #include "uLang/Syntax/NodeDecls.inl"
+#include "uLang/Syntax/vsyntax_types.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -537,6 +538,26 @@ namespace Vst
             }
             return Move(_Children);
         }
+
+        NodeArray TakeChildren(const int32_t StartIndex, const int32_t EndIndex)
+        {
+            ULANG_ASSERTF(StartIndex >= 0 && StartIndex < _Children.Num() && EndIndex >= 0 && EndIndex < _Children.Num() && StartIndex <= EndIndex, "Out-of-bounds access!");
+            NodeArray Result;
+            Result.Reserve(EndIndex - StartIndex + 1);
+            for (int32_t Index = StartIndex; Index <= EndIndex; ++Index)
+            {
+                const TNodeRef<Node>& Child = _Children[Index];
+                Result.Add(Child);
+            }
+
+            for (const TNodeRef<Node>& Child : Result)
+            {
+                Child->RemoveFromParent();
+            }
+
+            return Result;
+        }
+
         TNodePtr<Node> GetRightmostChild() const
         {
             return GetChildCount() > 0
@@ -569,6 +590,7 @@ namespace Vst
         bool IsElementType(NodeType InType) const { return InType == _Type; }
 
         UE_API const CAtom* AsAtomNullable() const;
+        UE_API CAtom* AsAtomNullable();
 
         bool IsChildElementType(int32_t idx, NodeType InType) const { return _Children.Num() > idx && _Children[idx]->IsElementType(InType); }
 
@@ -955,16 +977,51 @@ namespace Vst
             IsPrependAttributeHolder,
             /// Used for clauses that have a single attribute identifier VST node within it. This means the clause is
             /// after the element it attributes, and so is written in angle brackets (i.e. `class<pure>`).
-            IsAppendAttributeHolder
+            IsAppendAttributeHolder,
+
+            /*
+             * Used for clauses that are holding markup list elements. e.g.
+             * ```
+             * <A:>
+             *     ~ListElementA
+             *     ~ListElementB
+             *     ~ListElementC
+             * ```
+             */
+            MarkupList
         };
 
+// Helper macro for clause punctuation and the associated properties.
+// Name, OpeningToken, ClosingToken, DelimiterBetweenChildren, bIndentAfterOpeningToken
+#define VERSE_ENUM_CLAUSE_PUNCTUATION(v)        \
+        v(Unknown, "", "", "", false)           \
+        v(Braces, "{", "}", ",", false)         \
+        v(Colon, ":", "", "", true)             \
+        v(Indentation, "", "", "", true)        \
+        v(AngleBrackets, "<", ">", ",", false)  \
+        v(Brackets, "[", "]", ",", false)       \
+        v(Dot, ".", "", "", false)              \
+        v(None, "", "", " ", false)             \
+        v(Parentheses, "(", ")", ",", false)    \
+        v(Qualifier, "(", ":)", ",", false)
+        struct STokens
+        {
+            const char* OpeningToken;
+            const char* ClosingToken;
+            const char* DelimiterBetweenChildren;
+            bool bIndentAfterOpeningToken;
+        };
+
+        /// The various types of punctuation that this clause can be invoked with.
         enum class EPunctuation : int8_t
         {
-            Unknown,
-            Braces,
-            Colon,
-            Indentation
+#define VISIT_PUNCTUATION(Name, OpeningToken, ClosingToken, DelimiterBetweenChildren, IndentAfterOpeningToken) Name,
+            VERSE_ENUM_CLAUSE_PUNCTUATION(VISIT_PUNCTUATION)
+#undef VISIT_PUNCTUATION
         };
+
+        /// The various clause types supported by the parser.
+        using EClauseType = vsyntax::res_t;
 
         Clause(const SLocus& Whence, const EForm Form, const EPunctuation Punctuation) : Node(StaticType, Whence), _Form(Form), _Punctuation(Punctuation) {}
 
@@ -982,6 +1039,12 @@ namespace Vst
 
         Clause(const NodeArray& Children, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
         {
+            AppendChildren(Children);
+        }
+
+        Clause(const NodeArray& Children, const SLocus& Whence, const EForm Form, const EPunctuation Punctuation) : Clause(0, Whence, Form)
+        {
+            _Punctuation = Punctuation;
             AppendChildren(Children);
         }
 
@@ -1005,12 +1068,30 @@ namespace Vst
             this->_Punctuation = InPunctuation;
         }
 
+        STokens GetDelimiterTokens() const
+        {
+            return _ClauseDelimiterTokens[static_cast<int8_t>(_Punctuation)];
+        }
+
+        const char* GetClauseTypeToken() const
+        {
+            ULANG_ASSERTF(_Tag < vsyntax::res_t::res_max, "Invalid clause type encountered!");
+            return vsyntax::scan_reserved_t()[_Tag];
+        }
+
         VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
     private:
+        static constexpr STokens _ClauseDelimiterTokens[] = {
+#define VISIT_TOKENSET(Name, OpeningToken, ClosingToken, DelimiterBetweenChildren, IndentAfterOpeningToken) {OpeningToken, ClosingToken, DelimiterBetweenChildren, IndentAfterOpeningToken},
+            VERSE_ENUM_CLAUSE_PUNCTUATION(VISIT_TOKENSET)
+#undef VISIT_TOKENSET
+        };
+#undef VERSE_ENUM_CLAUSE_PUNCTUATION
+
         EForm _Form;
 
-        /// Tells us whether the clause should be using either colon and newlines, or curly braces and semicolons to separate expressions.
+        /// The punctuation of this clause that is used for the opening and closing delimiters.
         EPunctuation _Punctuation;
     };
 
@@ -2015,6 +2096,8 @@ namespace Vst
         VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
+    /// This is a string that can contain interpolants (e.g. `{}`) within the string literal itself,
+    /// or a string comprised of multiple child string literals.
     struct InterpolatedString : public CAtom
     {
         static const Vst::NodeType StaticType = NodeType::InterpolatedString;
@@ -2202,6 +2285,164 @@ namespace Vst
         VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
+    /// Represents a single markup tag with an optional invocation clause.
+    /// The tag expression is the first child, and the invocation clause (if any) is the second child.
+    struct MarkupTag : public Node
+    {
+    public:
+        static const Vst::NodeType StaticType = NodeType::MarkupTag;
+
+        MarkupTag(const TNodeRef<Node>& InNode, const SLocus& InWhence, const TNodeRef<Clause>& InInvocation) : Node(StaticType, InWhence)
+        {
+            AppendChild(InNode);
+            AppendChild(InInvocation);
+        }
+
+        MarkupTag(const TNodeRef<Identifier>& InTag, const SLocus& InWhence, const TNodeRef<Clause>& InInvocation) : Node(StaticType, InWhence)
+        {
+            AppendChild(InTag);
+            AppendChild(InInvocation);
+        }
+
+        MarkupTag(const TNodeRef<Identifier>& InTag, const SLocus& InWhence) : Node(StaticType, InWhence)
+        {
+            AppendChild(InTag);
+        }
+
+        // cloning
+        MarkupTag(const SLocus& InWhence) : Node(StaticType, InWhence)
+        {}
+
+        /// The tag. This could be an identifier, or a `PrePostCall`, etc.
+        const TNodeRef<Node>& GetTag() const
+        {
+            return GetChildren()[0];
+        }
+
+        /// The invocation is stored as an explicit clause so that the punctuation of the clause is also preserved.
+        TNodePtr<Clause> GetInvocation() const
+        {
+            return GetChildCount() > 1 ? TNodePtr<Clause>(GetChildren()[1].As<Clause>()) : TNodePtr<Clause>(nullptr);
+        }
+
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
+    };
+
+    /// Represents a single Verse markup syntax element. i.e. `<tag:markup content>`
+    /// The tags are the leading `MarkupTag` children, and the remaining children are the markup's contents.
+    struct Markup : public Node
+    {
+        /// The various properties a given markup syntax element can have.
+        enum class EMarkupProperty : uint32_t
+        {
+            /// If this is set, no other properties should be set.
+            Default = 0,
+
+            /// Whether or not this tag represents one of a set of pairs. If set, this tag is inferred to be the opening
+            /// tag and the ending tag is inferred to be after the contents.
+            IsPaired = 1 << 0,
+
+            /*
+             * Whether or not this tag's contents are indented in terms of the formatting. i.e.
+             * ```
+             * <doc:>
+             *     Multi-line stuff
+             *     Goes here
+             * ```
+             * If this flag is not set, it is assumed that this is of the form `<tag; contents>` or `<tag> contents </tag>`.
+             */
+            IsIndentedContent = 1 << 1,
+
+            /// If this markup's contents are in list format.
+            IsList = 1 << 2
+        };
+        ULANG_ENUM_BIT_FLAGS(EMarkupProperty, friend);
+
+        static const Vst::NodeType StaticType = NodeType::Markup;
+
+        Markup(const LArray<TNodeRef<MarkupTag>>& InTags, const SLocus& InWhence, const EMarkupProperty InProperties) :
+                Node(StaticType, InWhence),
+                _Properties(InProperties)
+        {
+            for (const TNodeRef<MarkupTag>& Tag : InTags)
+            {
+                AppendChild(Tag);
+            }
+        }
+
+        Markup(const LArray<TNodeRef<MarkupTag>>& InTags, const SLocus& InWhence) : Markup(InTags, InWhence, EMarkupProperty::Default)
+        {}
+
+        Markup(const LArray<TNodeRef<MarkupTag>>& InTags, const SLocus& InWhence, const TNodeRef<Clause>& InContent) : Markup(InTags, InWhence)
+        {
+            AppendClauseChildrenInternal(InContent);
+        }
+
+        Markup(const LArray<TNodeRef<MarkupTag>>& InTags, const SLocus& InWhence, const TNodeRef<Clause>& InContent, const EMarkupProperty InProperties) : Markup(InTags, InWhence, InProperties)
+        {
+            AppendClauseChildrenInternal(InContent);
+        }
+
+        Markup(const TNodeRef<MarkupTag>& InTag, const SLocus& InWhence, const EMarkupProperty InProperties) :
+                Node(StaticType, InWhence),
+                _Properties(InProperties)
+        {
+            AppendChild(InTag);
+        }
+
+        Markup(const TNodeRef<MarkupTag>& InTag, const SLocus& InWhence) : Markup(InTag, InWhence, EMarkupProperty::Default)
+        {}
+
+        Markup(const TNodeRef<MarkupTag>& InTag, const SLocus& InWhence, const TNodeRef<Clause>& InContent, const EMarkupProperty InProperties) : Markup(InTag, InWhence, InProperties)
+        {
+            AppendClauseChildrenInternal(InContent);
+        }
+
+        // cloning
+        Markup(const SLocus& InWhence, const EMarkupProperty InProperties) :
+                Node(StaticType, InWhence),
+                _Properties(InProperties)
+        {}
+
+        /// The individual tag elements of the markup. i.e. `<tag1,tag2,tag3:>`
+        int32_t GetNumTags() const
+        {
+            int32_t NumTags = 0;
+            while (NumTags < GetChildCount() && GetChildren()[NumTags]->IsA<MarkupTag>())
+            {
+                ++NumTags;
+            }
+            return NumTags;
+        }
+
+        TNodeRef<MarkupTag> GetTag(const int32_t Index) const
+        {
+            ULANG_ASSERTF(Index >= 0 && Index < GetNumTags(), "Out-of-bounds markup tag access!");
+            return GetChildren()[Index].As<MarkupTag>();
+        }
+
+        EMarkupProperty GetProperties() const
+        {
+            return _Properties;
+        }
+
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
+
+    private:
+        void AppendClauseChildrenInternal(const TNodeRef<Clause>& InContent)
+        {
+            // The contents cannot have different types of punctuation, so we're overloading the node's children to act
+            // as the markup's contents.
+            if (InContent->GetForm() == Clause::EForm::MarkupList)
+            {
+                _Properties |= EMarkupProperty::IsList;
+            }
+            this->AppendChildren(InContent->TakeChildren());
+        }
+
+        EMarkupProperty _Properties;
+    };
+
     /**
      * WHY THIS DESIGN ?
      * -----------------
@@ -2270,16 +2511,6 @@ struct SPathToNode
     // @sree @nicka This should be a UID into a Map of Snippets, or something. Anything but a ptr.
 };
 
-enum class EPrettyPrintBehaviour : uint32_t
-{
-    Default                          = 0,
-    NewlinesAfterDefinitions         = 1 << 0,
-    NewlinesAfterAttributes          = 1 << 1,
-    NewlinesBetweenModuleMembers     = 1 << 2,
-    UseVerticalFormForEnumerations   = 1 << 3
-};
-ULANG_ENUM_BIT_FLAGS(EPrettyPrintBehaviour, inline);
-
 /**
  * Appends the text code version of this syntax snippet as compilable source. 
  * @param Source string to append to
@@ -2301,7 +2532,6 @@ inline CUTF8String PrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
  **/
 VERSECOMPILER_API void VstAsCodeSourceAppendWithIndent(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
-VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, CUTF8StringBuilder& Source);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, CUTF8StringBuilder& OutSource, int32_t FirstChildIndex, int32_t LastChildIndex);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Clause>& VstClause, CUTF8StringBuilder& OutSource, int32_t InitialIndent, CUTF8String const& Separator);
 
@@ -2313,11 +2543,6 @@ inline CUTF8String PrettyPrintVstWithIndent(const Vst::TNodeRef<Vst::Node>& VstN
 inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Source); return Source.MoveToString();
-}
-
-inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags)
-{
-    CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Flags, Source); return Source.MoveToString();
 }
 
 inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, int32_t FirstChildIndex, int32_t LastChildIndex)
