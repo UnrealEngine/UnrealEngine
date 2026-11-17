@@ -28,8 +28,9 @@ namespace UE::DisplayClusterShaders::Private::Bloom
 	static constexpr float MinMapTexelsPerSigma = 2.f;
 
 	// A narrow stage's result sits at the pyramid level where its kernel's minor axis is at least this many texels
-	// everywhere in the view, and the apply pass reads it back with a cubic B-spline.
-	static constexpr float MinNarrowOutputTexelsPerSigma = 1.5f;
+	// everywhere in the view, and the apply pass reads it back with a cubic B-spline. Fewer texels would leave more of the
+	// kernel to the pyramid's and the reads' own blur, which is only estimated.
+	static constexpr float MinNarrowOutputTexelsPerSigma = 1.25f;
 
 	// Most taps on each side of a narrow stage's one dimensional pass, a bound on its cost in very oblique views.
 	static constexpr int32 NarrowMaxHalfTaps = 256;
@@ -497,8 +498,8 @@ FScreenPassTexture FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderT
 		}
 	}
 
-	// Each narrow stage at the coarsest pyramid level that still gives its kernel's minor axis 1.5 texels everywhere in
-	// the view. The kernel is smallest in pixels at the view's point nearest its principal point.
+	// Each narrow stage at the coarsest pyramid level that still gives its kernel's minor axis MinNarrowOutputTexelsPerSigma
+	// texels everywhere in the view. The kernel is smallest in pixels at the view's point nearest its principal point.
 	FRDGTextureRef NarrowTextures[NumStages] = {};
 	uint32 NarrowLevels = 0;
 	uint32 CoarseNarrowMask = 0;
