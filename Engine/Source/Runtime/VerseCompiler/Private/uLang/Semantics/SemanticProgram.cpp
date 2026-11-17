@@ -564,14 +564,12 @@ CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, 
     ULANG_ASSERTF(NegativeType, "Unexpected null value type for negative type");
     ULANG_ASSERTF(PositiveType, "Unexpected null value type for positive type");
 
-    CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType});
-    if (!TypeType)
+    const CTypeType::Key Key{NegativeType, PositiveType};
+    if (TURef<CTypeType>* TypeType = _TypeTypes.Find(Key))
     {
-        TURef<CTypeType> NewTypeType = TURef<CTypeType>::New(*this, NegativeType, PositiveType);
-        TypeType = NewTypeType;
-        _TypeTypes.Add(Move(NewTypeType));
+        return **TypeType;
     }
-    return *TypeType;
+    return *_TypeTypes.Insert(Key, TURef<CTypeType>::New(*this, NegativeType, PositiveType))._Value;
 }
 
 CTypeType& CSemanticProgram::GetOrCreateSubtypeType(const CTypeBase* NegativeType)

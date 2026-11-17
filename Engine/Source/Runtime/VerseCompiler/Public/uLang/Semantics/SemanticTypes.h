@@ -460,6 +460,11 @@ public:
             }
             return Left.NegativeType < Right.NegativeType;
         }
+
+        friend uint32_t GetTypeHash(const Key& InKey)
+        {
+            return HashCombineFast(GetTypeHash(InKey.NegativeType), GetTypeHash(InKey.PositiveType));
+        }
     };
 
     operator Key() const

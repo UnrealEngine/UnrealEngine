@@ -2424,7 +2424,7 @@ public:
     // Keeps track of which classes have had their overrides linked already.
     struct SLinkOverridesState
     {
-        TArray<const CClass*> _Visited;
+        TSet<const CClass*> _Visited;
     };
     
     //-------------------------------------------------------------------------------------------------
@@ -2432,7 +2432,7 @@ public:
     {
         if (!State._Visited.Contains(Class))
         {
-            State._Visited.Add(Class);
+            State._Visited.Insert(Class);
             // Link all inherited functions before this type's functions.
             if (Class->_Superclass)
             {

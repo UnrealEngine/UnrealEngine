@@ -799,7 +799,7 @@ private:
     TURefSet<COptionType, const CTypeBase*> _OptTypes;
 
     // Type types
-    TURefSet<CTypeType, CTypeType::Key> _TypeTypes;
+    TMap<CTypeType::Key, TURef<CTypeType>> _TypeTypes;
 
     // Castable types
     TURefSet<CCastableType, CCastableType::Key> _CastableTypes;
