@@ -348,12 +348,6 @@ bool FLandscapeComponentDataInterface::GetWeightmapTextureData(ULandscapeLayerIn
 	return true;
 }
 
-// Deprecated
-FColor* FLandscapeComponentDataInterface::GetXYOffsetData(int32 LocalX, int32 LocalY) const
-{
-	return nullptr;
-}
-
 FVector FLandscapeComponentDataInterface::GetLocalVertex(int32 LocalX, int32 LocalY) const
 {
 	const float ScaleFactor = (float)ComponentSizeQuads / (float)(ComponentSizeVerts - 1);

@@ -14,9 +14,6 @@ LandscapeDataAccess.h: Classes for the editor to access to Landscape data
 #define LANDSCAPE_ZSCALE		(1.0f/128.0f)
 #define LANDSCAPE_INV_ZSCALE	128.0f
 
-#define LANDSCAPE_XYOFFSET_SCALE UE_DEPRECATED_MACRO(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") (1.0f/256.f)
-#define LANDSCAPE_INV_XYOFFSET_SCALE UE_DEPRECATED_MACRO(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes") 256.f
-
 #define LANDSCAPE_VISIBILITY_THRESHOLD (2.0f/3.0f)
 
 class ULandscapeComponent;
@@ -397,9 +394,6 @@ struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfac
 		
 		return &HeightMipData[TexelX + HeightmapComponentOffsetX + (TexelY + HeightmapComponentOffsetY) * HeightmapStride];
 	}
-
-	UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes")
-	LANDSCAPE_API FColor* GetXYOffsetData(int32 LocalX, int32 LocalY) const;
 
 	uint16 GetHeight( int32 LocalX, int32 LocalY ) const
 	{

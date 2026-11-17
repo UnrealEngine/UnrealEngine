@@ -268,19 +268,6 @@ public:
 };
 
 
-/** vertex factory for VTF-heightmap terrain  */
-class UE_DEPRECATED(5.7, "XYOffset deprecated with the removal of non-edit layer landscapes") FLandscapeXYOffsetVertexFactory : public FLandscapeVertexFactory
-{
-	DECLARE_VERTEX_FACTORY_TYPE_API(FLandscapeXYOffsetVertexFactory, LANDSCAPE_API);
-
-public:
-	FLandscapeXYOffsetVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
-		: FLandscapeVertexFactory(InFeatureLevel)
-	{
-	}
-};
-
-
 /** Vertex factory for fixed grid runtime virtual texture lod  */
 class FLandscapeFixedGridVertexFactory : public FLandscapeVertexFactory
 {
@@ -897,7 +884,6 @@ public:
 
 	friend class ULandscapeComponent;
 	friend class FLandscapeVertexFactoryVertexShaderParameters;
-	friend class FLandscapeXYOffsetVertexFactoryVertexShaderParameters;
 	friend class FLandscapeVertexFactoryPixelShaderParameters;
 	friend struct FLandscapeBatchElementParams;
 
