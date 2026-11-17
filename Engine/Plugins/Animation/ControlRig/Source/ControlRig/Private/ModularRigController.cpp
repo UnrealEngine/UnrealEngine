@@ -38,20 +38,6 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 		return NAME_None;
 	}
 
-	// UControlRigRuntimeAsset::IsRigModule reads ControlRigType, which only PreSave writes, so read RigModuleSettings to see an unsaved module
-	UControlRigRuntimeAsset* OwnerRuntimeAsset = Cast<UControlRigRuntimeAsset>(GetOuter());
-	const bool bIsOwnedByRigModule = OwnerRuntimeAsset ?
-		OwnerRuntimeAsset->GetRigModuleSettings().IsValidModule(false) :
-		FControlRigAssetStrongReference(GetOuter()).IsRigModule();
-	if (bIsOwnedByRigModule)
-	{
-		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(
-			TEXT("%hs: %s is a rig module and cannot hold modules."),
-			__FUNCTION__,
-			*GetOuter()->GetPathName()));
-		return NAME_None;
-	}
-
 	if (!InClass)
 	{
 		UE_LOGF(LogControlRig, Error, "Invalid InClass");
@@ -94,20 +80,6 @@ FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleNa
 	if (!Model)
 	{
 		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
-		return NAME_None;
-	}
-
-	// UControlRigRuntimeAsset::IsRigModule reads ControlRigType, which only PreSave writes, so read RigModuleSettings to see an unsaved module
-	UControlRigRuntimeAsset* OwnerRuntimeAsset = Cast<UControlRigRuntimeAsset>(GetOuter());
-	const bool bIsOwnedByRigModule = OwnerRuntimeAsset ?
-		OwnerRuntimeAsset->GetRigModuleSettings().IsValidModule(false) :
-		FControlRigAssetStrongReference(GetOuter()).IsRigModule();
-	if (bIsOwnedByRigModule)
-	{
-		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(
-			TEXT("%hs: %s is a rig module and cannot hold modules."),
-			__FUNCTION__,
-			*GetOuter()->GetPathName()));
 		return NAME_None;
 	}
 

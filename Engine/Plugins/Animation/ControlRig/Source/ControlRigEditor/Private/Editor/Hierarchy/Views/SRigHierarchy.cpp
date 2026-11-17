@@ -3532,8 +3532,7 @@ FReply SRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDro
 	}
 	
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOp = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	const bool bIsAssetDropOntoModularRig = AssetDragDropOp.IsValid() && ControlRigBlueprint->IsModularRig();
-	if (bIsAssetDropOntoModularRig)
+	if (AssetDragDropOp.IsValid())
 	{
 		for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 		{
