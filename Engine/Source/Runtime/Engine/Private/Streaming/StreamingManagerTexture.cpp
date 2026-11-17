@@ -980,6 +980,7 @@ void FRenderAssetStreamingManager::RemoveLevel( ULevel* Level )
 			FLevelRenderAssetManager* LevelManager = LevelRenderAssetManagers[Index];
 			if (LevelManager!=nullptr && LevelManager->GetLevel() == Level)
 			{
+				RetryIfStaticInstanceTasksOutstanding();
 				LevelRenderAssetManagers[Index] = nullptr;
 
 				if (LevelRenderAssetManagersLock)
@@ -1015,6 +1016,7 @@ void FRenderAssetStreamingManager::NotifyLevelOffset(ULevel* Level, const FVecto
 	{
 		if (LevelManager!=nullptr && LevelManager->GetLevel() == Level)
 		{
+			RetryIfStaticInstanceTasksOutstanding();
 			LevelManager->NotifyLevelOffset(Offset);
 			break;
 		}
@@ -1162,6 +1164,36 @@ bool FRenderAssetStreamingManager::IsFullyStreamedIn(UStreamableRenderAsset* Ren
 	return false;
 }
 
+void FRenderAssetStreamingManager::RetryIfStaticInstanceTasksOutstanding()
+{
+	if (!AutoRTFM::IsClosed())
+	{
+		return;
+	}
+
+	// The caller holds CriticalSection, so the level list is stable while observing native task state.
+	for (const FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
+	{
+		if (LevelManager != nullptr && !LevelManager->GetStaticInstances().AreTasksDone())
+		{
+			AutoRTFM::OnRetry([this]
+			{
+				// Rollback releases the transaction's locks and restores the list before this runs.
+				// Use the current owner list, never a borrowed per-level task pointer.
+				UE::TScopeLock ScopeLock(CriticalSection);
+				for (FLevelRenderAssetManager* CurrentLevelManager : LevelRenderAssetManagers)
+				{
+					if (CurrentLevelManager != nullptr)
+					{
+						CurrentLevelManager->SyncStaticInstances();
+					}
+				}
+			});
+			AutoRTFM::CascadingRetryTransaction();
+		}
+	}
+}
+
 /** Called when a spawned primitive is deleted, or when an actor is destroyed in the editor. */
 void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 {
@@ -1179,6 +1211,10 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 	TInlineComponentArray<UPrimitiveComponent*> Components;
 	Actor->GetComponents(Components);
 	Components.Remove(nullptr);
+	if (!Components.IsEmpty())
+	{
+		RetryIfStaticInstanceTasksOutstanding();
+	}
 
 	// Here we assume that level can not be changed in game, to allow an optimized path.
 	ULevel* Level = !GIsEditor ? Actor->GetLevel() : nullptr;
@@ -1224,6 +1260,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const IPrimitiveCompon
 
 	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
+		RetryIfStaticInstanceTasksOutstanding();
 		FRemovedRenderAssetArray RemovedRenderAssets;
 		ULevel* Level = Primitive->GetComponentLevel();
 		check(!LevelRenderAssetManagersLock);
@@ -1268,6 +1305,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const IPrimitiveComp
 
 	if (StreamingState.IsAttachedToStreamingManagerAsStatic())
 	{
+		RetryIfStaticInstanceTasksOutstanding();
 		// Here we assume that level can not be changed in game, to allow an optimized path.
 		// If there is not level, then we assume it could be in any level.
 		ULevel* Level = !GIsEditor ? Primitive->GetComponentLevel() : nullptr;
@@ -2716,6 +2754,7 @@ void FRenderAssetStreamingManager::PropagateLightingScenarioChange()
 	
 	TArray<ULevel*, TInlineAllocator<32> > Levels;
 	check(!LevelRenderAssetManagersLock);
+	RetryIfStaticInstanceTasksOutstanding();
 	for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
 	{
 		if (LevelManager!=nullptr)

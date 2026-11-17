@@ -227,9 +227,15 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	static bool IsParallelForAllowedDuringIncrementalUpdate(int32 NumElementsToProcess, int32& OutParallelForMinBatchSize);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend class FScopedAutoRTFMStreamingActorDeletionFixture;
+#endif
 //BEGIN: Thread-safe functions and data
 		friend class FRenderAssetStreamingMipCalcTask;
 		friend class FUpdateStreamingRenderAssetsTask;
+
+		/** Retry closed static mutations after draining native work. Caller must hold CriticalSection. */
+		void RetryIfStaticInstanceTasksOutstanding();
 
 		/** Remove any references in level managers to this component */
 		void RemoveStaticReferences(const IPrimitiveComponent* Primitive);

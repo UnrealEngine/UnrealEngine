@@ -44,6 +44,7 @@ namespace UnrealBuildTool.Rules
 			new string[] {
 				"AssetDefinition",
 				"AssetRegistry",
+				"AutoRTFM",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"ClassViewer",

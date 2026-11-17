@@ -8,6 +8,7 @@ public class Foliage: ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AutoRTFM",
 				"Core",
 				"CoreUObject",
                 "Engine",

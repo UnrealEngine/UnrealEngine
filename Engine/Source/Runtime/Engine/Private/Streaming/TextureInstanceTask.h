@@ -9,6 +9,8 @@ TextureInstanceTask.h: Definitions of classes used for texture streaming.
 #include "CoreMinimal.h"
 #include "Streaming/TextureInstanceState.h"
 #include "Async/AsyncWork.h"
+#include "AutoRTFM.h"
+#include <atomic>
 
 namespace RenderAssetInstanceTask {
 
@@ -31,44 +33,48 @@ public:
 
 	virtual ~TDoWorkTask() = default;
 
+	bool IsDone() const { return TaskState.load() == TS_Done; }
+
 	// Whether to run the work
 	FORCEINLINE_DEBUGGABLE void TryWork(bool bAsync) 
 	{ 
 		// Force inline as this is only called from a single place.
-		if (FPlatformAtomics::InterlockedCompareExchange(&TaskState, TS_WorkInProgress, TS_WorkPending) == TS_WorkPending)
+		ETaskState Expected = TS_WorkPending;
+		if (TaskState.compare_exchange_strong(Expected, TS_WorkInProgress))
 		{
 			Work(bAsync);
-			TaskState = TS_SyncPending;
+			TaskState.store(TS_SyncPending);
 		}
 	}
 
 	// Force inline as this is only called from a single place.
 	FORCEINLINE_DEBUGGABLE void TrySync()
 	{ 
-		if (TaskState != TS_Done)
+		if (TaskState.load() != TS_Done)
 		{
-			while (TaskState != TS_SyncPending)
+			while (TaskState.load() != TS_SyncPending)
 			{
 				FPlatformProcess::Sleep(0);
 			}
 			Work.Sync();
 		}
-		TaskState = TS_Done;
+		TaskState.store(TS_Done);
 	}
 
 	/** Forwarding constructor. */
 	template<typename...T> 
 	FORCEINLINE void Init(T&&... Args)
 	{
-		check(TaskState == TS_Done);
+		AutoRTFM::UnreachableIfClosed("Render asset instance tasks must be initialized outside transactions");
+		check(TaskState.load() == TS_Done);
 		Work.Init(Forward<T>(Args)...);
-		TaskState = TS_WorkPending;
+		TaskState.store(TS_WorkPending);
 	}
 
 private:
 
 	TWork Work;
-	volatile int32 TaskState;
+	std::atomic<ETaskState> TaskState;
 };
 
 /** Refresh component visibility. */

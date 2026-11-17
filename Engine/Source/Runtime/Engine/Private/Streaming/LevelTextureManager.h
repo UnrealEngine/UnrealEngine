@@ -44,6 +44,9 @@ public:
 
 	const FStaticRenderAssetInstanceManager& GetStaticInstances() const { return StaticInstances; }
 
+	// Synchronize static instance work without advancing the level's incremental update.
+	void SyncStaticInstances() { StaticInstances.Sync(); }
+
 	float GetWorldTime() const;
 
 	FORCEINLINE FRenderAssetInstanceAsyncView GetAsyncView() { return FRenderAssetInstanceAsyncView(StaticInstances.GetAsyncView(true)); }
@@ -60,6 +63,9 @@ public:
 	void NotifyLevelOffset(const FVector& Offset);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend class FScopedAutoRTFMStreamingActorDeletionFixture;
+#endif
 
 	ULevel* Level;
 

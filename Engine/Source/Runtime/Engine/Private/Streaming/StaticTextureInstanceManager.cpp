@@ -9,9 +9,17 @@
 
 void FStaticRenderAssetInstanceManager::FTasks::SyncResults()
 {
+	if (AutoRTFM::IsClosed() && AutoRTFM::Open([&] { return IsDone(); }))
+	{
+		// Already-synchronized access is safe during replay and destruction.
+		return;
+	}
+
+	AutoRTFM::UnreachableIfClosed("Static instance tasks must be synchronized by the streaming owner outside transactions");
+
 	RefreshVisibilityTask->TryWork(false);
 	NormalizeLightmapTexelFactorTask->TryWork(false);
-	// All (async) work must be completed before synching the results as the work assume a constant state.
+	// All (async) work must be completed before syncing the results as the work assume a constant state.
 	RefreshVisibilityTask->TrySync();
 	NormalizeLightmapTexelFactorTask->TrySync();
 

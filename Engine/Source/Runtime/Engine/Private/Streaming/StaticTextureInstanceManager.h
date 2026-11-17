@@ -17,6 +17,12 @@ public:
 	FStaticRenderAssetInstanceManager(RenderAssetInstanceTask::FDoWorkTask& AsyncTask);
 	~FStaticRenderAssetInstanceManager() { StateSync.Sync(); }
 
+	/** Whether all native task results have been synchronized. */
+	bool AreTasksDone() const { return AutoRTFM::Open([&] { return StateSync.GetTasks().IsDone(); }); }
+
+	/** Synchronize outstanding static instance work without scheduling new tasks. */
+	void Sync() { StateSync.Sync(); }
+
 	/** Normalize lightmap texel factors, this is ran on an async tasks. */
 	void NormalizeLightmapTexelFactor();
 
@@ -73,6 +79,7 @@ private:
 	{
 		~FTasks() { SyncResults(); }
 		void SyncResults();
+		bool IsDone() const { return RefreshVisibilityTask->IsDone() && NormalizeLightmapTexelFactorTask->IsDone(); }
 		TRefCountPtr<FRefreshVisibilityTask> RefreshVisibilityTask;
 		TRefCountPtr<FNormalizeLightmapTexelFactorTask> NormalizeLightmapTexelFactorTask;
 	};
