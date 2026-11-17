@@ -9,6 +9,8 @@
 
 class UWidgetBlueprint;
 class UWidgetAnimation;
+class UMovieScene2DTransformSection;
+class UMovieSceneWidgetMaterialTrack;
 
 /**
  * Widget animation summary. Returned by ListWidgetAnimations / FindWidgetAnimation /
@@ -39,6 +41,68 @@ struct FWidgetAnimationInfo
 	/** Number of bindings (possessables) registered on this animation. */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
 	int32 BindingCount = 0;
+};
+
+/**
+ * One binding on a widget animation and the widget it animates. Returned by GetWidgetAnimationBindingInfos.
+ */
+USTRUCT(BlueprintType)
+struct FWidgetAnimationBindingInfo
+{
+	GENERATED_BODY()
+
+	/** The binding. Pass its BindingID to RemoveWidgetBinding, or the proxy to any SequencerScripting tool. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
+	FMovieSceneBindingProxy Binding;
+
+	/** Name of the widget this binding animates. When the binding animates several widgets, the first one. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
+	FName WidgetName;
+
+	/** For a binding to a widget's slot, the name of the widget that owns the slot. None otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
+	FName SlotWidgetName;
+
+	/** True when the binding animates the Widget Blueprint's root (the user widget itself). */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
+	bool bIsRootWidget = false;
+
+	/**
+	 * False when none of the widgets this binding animates is in the Widget Blueprint's widget tree, or when the
+	 * binding has no widget entry at all (an orphaned binding that is safe to remove).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetAnimationToolset")
+	bool bWidgetExists = false;
+};
+
+/**
+ * The active channels of a 2D transform section. A channel that is false keeps its keys but does not drive the widget.
+ */
+USTRUCT(BlueprintType)
+struct FWidgetAnimation2DTransformChannels
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bTranslationX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bTranslationY = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bRotation = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bScaleX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bScaleY = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bShearX = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "WidgetAnimationToolset")
+	bool bShearY = false;
 };
 
 /**
@@ -136,4 +200,40 @@ public:
 	/** Remove a binding (by GUID) from a widget animation. Removes both the MovieScene possessable and the UMG binding entry. */
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Bindings")
 	static bool RemoveWidgetBinding(UWidgetAnimation* Animation, FGuid BindingGuid);
+
+	/**
+	 * Lists the bindings on a widget animation with the widget each one animates and whether it still exists, so a
+	 * binding left behind by a deleted or renamed widget can be found and passed to RemoveWidgetBinding.
+	 * @param WidgetBlueprint The Widget Blueprint that owns the animation.
+	 * @param Animation The animation to inspect.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Bindings")
+	static TArray<FWidgetAnimationBindingInfo> GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation);
+
+	/**
+	 * Reads which channels of a 2D transform section are active (translation X/Y, rotation, scale X/Y, shear X/Y).
+	 * Inactive channels keep their keys but do not drive the widget.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Tracks")
+	static FWidgetAnimation2DTransformChannels GetTransformMask2D(UMovieScene2DTransformSection* Section);
+
+	/**
+	 * Sets which channels of a 2D transform section are active. This is the scripted form of the Active Channels
+	 * menu in the animation editor. Inactive channels keep their keys. Returns false for a null section.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Tracks")
+	static bool SetTransformMask2D(UMovieScene2DTransformSection* Section, const FWidgetAnimation2DTransformChannels& Channels);
+
+	/**
+	 * Sets the brush property that a Widget Material track animates, as the chain of property names from the
+	 * bound widget to the brush that holds the material (for example ["Brush"] on an Image, or
+	 * ["BackgroundImage"] on a Border). A track with no brush property path animates nothing.
+	 * Also sets the track's name from the path. Returns false for a null track or an empty path.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Write"), Category = "WidgetAnimation|Tracks")
+	static bool SetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track, const TArray<FName>& BrushPropertyPath);
+
+	/** Gets the brush property path of a Widget Material track. Empty for a null track or a track that has none set. */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetAnimation|Tracks")
+	static TArray<FName> GetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track);
 };
