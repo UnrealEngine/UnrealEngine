@@ -466,13 +466,13 @@ public:
 
 	void AllocateBuffer();
 	void ReleaseBuffer();
-	void SwitchBuffer(FRHICommandListBase& RHICmdList);
 
 	/**
 	 * Completes an orphan-on-write lock whose replacement backing store was allocated up front and
-	 * written directly by the caller. Must run bottom-of-pipe: it relinks views like SwitchBuffer.
+	 * written directly by the caller. Must run bottom-of-pipe: it relinks views.
+	 * When WriteOffset is nonzero, bytes outside [WriteOffset, WriteOffset + WriteSize) are copied from the outgoing backing on the GPU.
 	 */
-	void SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer);
+	void SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer, uint32 WriteOffset, uint32 WriteSize);
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
@@ -484,7 +484,7 @@ public:
 	 */
 	void Unlock(FRHICommandListBase& RHICmdList);
 	
-	void UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadSize);
+	void UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadOffset, uint32 UploadSize);
 
 	// We need to allocate here because buffer backed textures can be created without an Allocated buffer
 	const FMetalBufferPtr& GetCurrentBuffer()
@@ -568,7 +568,8 @@ public:
 	// Current lock mode. RLM_Num indicates this buffer is not locked.
 	EResourceLockMode CurrentLockMode = RLM_Num;
 	
-	bool bIsFirstLock = true;
+	// A UAV buffer could be in flight on a command list before its first lock, so only its initial data write may skip the rename.
+	bool bMemoryUntouched;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
 	void UpdateAllocationTags(); 

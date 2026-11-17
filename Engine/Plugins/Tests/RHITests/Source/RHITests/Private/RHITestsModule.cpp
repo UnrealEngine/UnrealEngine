@@ -101,6 +101,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	{
 		RUN_TEST(FRHIBufferTests::Test_RHICreateBuffer(RHICmdList));
 		RUN_TEST(FRHIBufferTests::Test_RHICreateBuffer_Parallel(RHICmdList));
+		RUN_TEST(FRHIBufferTests::Test_RHIFirstLockAfterUAVWrite(RHICmdList));
 	}
 
 	// ------------------------------------------------

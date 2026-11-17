@@ -975,9 +975,15 @@ public:
 		return CurrentBufferAlloc.HostPtr;
 	}
 
-	void IncrementLockCounter()
+	// For the buffer initializer: nothing can reference a buffer before its initial write, so that write may skip ordering even for UAV usage
+	void MarkMemoryUntouchedForInitialWrite()
 	{
-		LockCounter++;
+		bMemoryUntouched = !EnumHasAnyFlags(GetUsage(), BUF_ReservedResource);
+	}
+
+	void MarkMemoryTouched()
+	{
+		bMemoryUntouched = false;
 	}
 
 	// FRHIResource overrides
@@ -1013,7 +1019,10 @@ protected:
 	} LockStatus = ELockStatus::Unlocked;
 
 	FBufferAlloc CurrentBufferAlloc;
-	uint32 LockCounter = 0;
+
+	// While set, a write lock can skip ordering against GPU work (write the host pointer directly, or copy on the upload context).
+	// A UAV buffer could be in flight on a command list before its first lock, and a sparse buffer has no host pointer, so neither starts untouched.
+	bool bMemoryUntouched;
 
 	TUniquePtr<FVulkanReservedResourceData> ReservedResourceData;
 

@@ -135,6 +135,7 @@ VkBufferUsageFlags FVulkanBuffer::UEToVKBufferUsageFlags(FVulkanDevice& InDevice
 FVulkanBuffer::FVulkanBuffer(FVulkanDevice& InDevice, const FRHIBufferCreateDesc& CreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
 	: FRHIBuffer(CreateDesc)
 	, Device(InDevice)
+	, bMemoryUntouched(!EnumHasAnyFlags(CreateDesc.Usage, BUF_UnorderedAccess) && !EnumHasAnyFlags(CreateDesc.Usage, BUF_ReservedResource))
 {
 	VULKAN_TRACK_OBJECT_CREATE(FVulkanBuffer, this);
 
@@ -361,7 +362,6 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 	check(LockStatus == ELockStatus::Unlocked);
 
 	LockStatus = ELockStatus::Locked;
-	const bool bIsFirstLock = (0 == LockCounter++);
 
 	// Dynamic:    Allocate a new Host_Visible buffer, swap this new buffer in on RHI thread and update views.  
 	//             GPU reads directly from host memory, but no copy is required so it can be used in render passes.
@@ -444,9 +444,9 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 		// we can use a new allocation instead of staging+copy (at no extra cost since all memory is host visible)
 		const bool bEntireBuffer = bUnifiedMem && (LockSize == GetSize()) && (Offset == 0);
 
-		// If this is the first lock on host visible memory, then the memory is still untouched so use it directly
+		// If host visible memory is still untouched, use it directly
 		const bool bIsHostVisible = (bUnifiedMem || bDynamic);
-		if (bIsHostVisible && (bIsFirstLock || (LockMode == RLM_WriteOnly_NoOverwrite)))
+		if (bIsHostVisible && (bMemoryUntouched || (LockMode == RLM_WriteOnly_NoOverwrite)))
 		{
 			check(CurrentBufferAlloc.HostPtr);
 			Data = CurrentBufferAlloc.HostPtr;
@@ -459,7 +459,7 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			PendingLock.Offset = Offset;
 			PendingLock.Size = LockSize;
 			PendingLock.LockMode = LockMode; 
-			PendingLock.FirstLock = bIsFirstLock;
+			PendingLock.FirstLock = bMemoryUntouched;
 
 			VulkanRHI::FStagingBuffer* StagingBuffer = Device.GetStagingManager().AcquireBuffer(LockSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 			PendingLock.StagingBuffer = StagingBuffer;
@@ -493,6 +493,8 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			LockStatus = ELockStatus::PersistentMapping;
 		}
 	}
+
+	bMemoryUntouched = false;
 
 	check(Data);
 	return (uint8*)Data + DataOffset;
@@ -727,6 +729,7 @@ FRHIBufferInitializer FVulkanDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 		if (void* HostPointer = Buffer->GetCurrentHostPointer())
 		{
 			FMemory::Memzero(HostPointer, CreateDesc.Size);
+			Buffer->MarkMemoryTouched();
 
 			Buffer->RegisterPoolOwner(RHICmdList);
 			return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
@@ -776,10 +779,11 @@ FRHIBufferInitializer FVulkanDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 	if (void* HostPointer = Buffer->GetCurrentHostPointer())
 	{
 		WritableData = HostPointer;
-		Buffer->IncrementLockCounter();
+		Buffer->MarkMemoryTouched();
 	}
 	else
 	{
+		Buffer->MarkMemoryUntouchedForInitialWrite();
 		WritableData = Buffer->Lock(RHICmdList, RLM_WriteOnly, CreateDesc.Size, 0);
 		bUsingLock = true;
 	}

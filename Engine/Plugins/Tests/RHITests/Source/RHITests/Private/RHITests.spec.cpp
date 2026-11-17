@@ -137,6 +137,15 @@ void FAutomationRHITest::Define()
 		});
 	});
 
+	Describe("Test RHI First Lock After UAV Write", [this]
+	{
+		It("RHIFirstLockAfterUAVWrite", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBufferTests::Test_RHIFirstLockAfterUAVWrite);
+			TestEqual("RHIFirstLockAfterUAVWrite", bResult, 1);
+		});
+	});
+
 	Describe("Test RHI Draw", [this]()
 	{
 		It("RHI DrawBaseVertexAndInstanceDirect", [this]()

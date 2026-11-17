@@ -509,6 +509,60 @@ public:
 		return bResult;
 	}
 
+	// A GPU write to a UAV buffer, then its first write lock, all recorded before anything is submitted. The lock's data must land after the GPU write.
+	static bool Test_RHIFirstLockAfterUAVWrite_Buffer(FRHICommandListImmediate& RHICmdList, uint32 LockOffset)
+	{
+		const uint32 BufferSize = 256;
+		const uint32 ClearValue = 0x01234567;
+		const uint32 LockValue = 0x89abcdef;
+
+		FString TestName = FString::Printf(TEXT("Test_RHIFirstLockAfterUAVWrite LockOffset: %d"), LockOffset);
+
+		const FRHIBufferCreateDesc Desc =
+			FRHIBufferCreateDesc::Create(*TestName, BufferSize, 0, BUF_ByteAddressBuffer | BUF_ShaderResource | BUF_UnorderedAccess | BUF_SourceCopy)
+			.SetInitialState(ERHIAccess::UAVCompute);
+
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(Desc);
+		FUnorderedAccessViewRHIRef UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
+
+		RHICmdList.ClearUAVUint(UAV, FUintVector4(ClearValue, ClearValue, ClearValue, ClearValue));
+		RHICmdList.Transition(FRHITransitionInfo(Buffer, ERHIAccess::UAVCompute, ERHIAccess::CopyDest));
+
+		const uint32 LockSize = BufferSize - LockOffset;
+		uint32* LockData = (uint32*)RHICmdList.LockBuffer(Buffer, LockOffset, LockSize, RLM_WriteOnly);
+		for (uint32 Index = 0; Index < LockSize / sizeof(uint32); ++Index)
+		{
+			LockData[Index] = LockValue;
+		}
+		RHICmdList.UnlockBuffer(Buffer);
+
+		RHICmdList.Transition(FRHITransitionInfo(Buffer, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
+
+		TArray<uint32> Expected;
+		Expected.Init(LockValue, BufferSize / sizeof(uint32));
+		for (uint32 Index = 0; Index < LockOffset / sizeof(uint32); ++Index)
+		{
+			Expected[Index] = ClearValue;
+		}
+
+		return VerifyBufferContents(*TestName, RHICmdList, Buffer, MakeArrayView(reinterpret_cast<const uint8*>(Expected.GetData()), Expected.Num() * sizeof(uint32)));
+	}
+
+	static bool Test_RHIFirstLockAfterUAVWrite(FRHICommandListImmediate& RHICmdList)
+	{
+		bool bResult = true;
+
+		RUN_TEST(Test_RHIFirstLockAfterUAVWrite_Buffer(RHICmdList, 0));
+
+		// D3D11 uploads the whole buffer when a non-dynamic write lock is unlocked, so it doesn't keep the bytes outside a partial lock.
+		if (RHIGetInterfaceType() != ERHIInterfaceType::D3D11)
+		{
+			RUN_TEST(Test_RHIFirstLockAfterUAVWrite_Buffer(RHICmdList, 128));
+		}
+
+		return bResult;
+	}
+
 	static bool Test_RHICreateBuffer_Parallel(FRHICommandListImmediate& RHICmdList)
 	{
 		if (!GRHISupportsMultithreadedResources)

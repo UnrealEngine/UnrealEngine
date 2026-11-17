@@ -586,16 +586,16 @@ FRHIBufferInitializer FD3D12DynamicRHI::RHICreateBufferInitializer(FRHICommandLi
 	constexpr bool bCreateAsCopyDest = false;
 	FCreateBufferInternalResult CreateResult = CreateBufferInternal(CreateDesc, bCreateAsCopyDest, nullptr);
 
+	// The GPU may read initial data before the first lock, so that lock must rename instead of writing in place.
+	if (CreateDesc.InitAction != ERHIBufferInitAction::Default)
+	{
+		CreateResult.Buffer->LockedData.bHasNeverBeenLocked = false;
+	}
+
 	const FD3D12ResourceLocation& UploadLocation = CreateResult.Buffer->ResourceLocation;
 
 	void* const WritableData = reinterpret_cast<void*>(UploadLocation.GetGPUVirtualAddress());
 	const uint64 WritableSize = UploadLocation.GetSize();
-
-	// The GPU may read initial data before the first lock, so that lock must rename instead of writing in place.
-	if (CreateDesc.InitAction != ERHIBufferInitAction::Default && EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::AnyDynamic))
-	{
-		CreateResult.Buffer->LockedData.bHasNeverBeenLocked = false;
-	}
 
 	return UE::RHICore::CreateUnifiedMemoryBufferInitializer(RHICmdList, CreateDesc, CreateResult.Buffer, WritableData);
 #else

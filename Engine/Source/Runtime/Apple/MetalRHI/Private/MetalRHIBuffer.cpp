@@ -116,6 +116,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 	, Mode(BUFFER_STORAGE_MODE)
 	, PlacementHeap(InPlacementHeap)
 	, PlacementOffset(InPlacementOffset)
+	, bMemoryUntouched(!EnumHasAnyFlags(CreateDesc.Usage, BUF_UnorderedAccess) || CreateDesc.InitAction != ERHIBufferInitAction::Default)
 {
 #if METAL_RHI_RAYTRACING
 	if (EnumHasAnyFlags(CreateDesc.Usage, BUF_AccelerationStructure))
@@ -181,6 +182,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 		{
 			FMetalBufferPtr TheBuffer = GetCurrentBuffer();
 			FMemory::Memcpy(TheBuffer->Contents(), InResourceArray->GetResourceData(), CreateDesc.Size);
+			bMemoryUntouched = false;
 		}
 
 		// Discard the resource array's contents.
@@ -193,22 +195,38 @@ FMetalRHIBuffer::~FMetalRHIBuffer()
     ReleaseOwnership();
 }
 
-void FMetalRHIBuffer::SwitchBuffer(FRHICommandListBase& RHICmdList)
+void FMetalRHIBuffer::SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer, uint32 WriteOffset, uint32 WriteSize)
 {
 	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
 
-	AllocateBuffer();
-	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
-}
-
-void FMetalRHIBuffer::SetupWriteLockBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InBuffer)
-{
-	checkf(!PlacementHeap, TEXT("Cannot orphan-on-write a transient, heap-placed buffer."));
-
+	FMetalBufferPtr OldBuffer = CurrentBuffer;
 	SetupBackingBuffer(MoveTemp(InBuffer));
-	bIsFirstLock = false;
+	bMemoryUntouched = false;
 
-	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
+	FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
+
+	// A partial lock at a nonzero offset keeps the bytes it doesn't write; a partial lock at offset 0 discards them.
+	// Volatile buffers can be locked inside a render pass, where no blit can be encoded, so like a D3D12 rename they discard them too.
+	// The copies are recorded on the graphics context, so they read the old backing after the GPU work recorded before this lock.
+	const bool bPreservesUnlockedBytes = OldBuffer && WriteOffset > 0 && !EnumHasAnyFlags(GetUsage(), BUF_Volatile);
+	if (bPreservesUnlockedBytes)
+	{
+		const MTL::Stages GPUAccessStages = MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure;
+		const bool bResourceAlias = false;
+		Context.SetIntraPassBarrier(GPUAccessStages, MTL::StageBlit, bResourceAlias);
+
+		const uint32 WriteEnd = WriteOffset + WriteSize;
+		Context.CopyFromBufferToBuffer(OldBuffer, 0, CurrentBuffer, 0, WriteOffset);
+		if (WriteEnd < Size)
+		{
+			Context.CopyFromBufferToBuffer(OldBuffer, WriteEnd, CurrentBuffer, WriteEnd, Size - WriteEnd);
+		}
+
+		// Lock copies aren't modeled by RHI transitions, so order later readers in this encoder after them.
+		Context.SetIntraPassBarrier(MTL::StageBlit, GPUAccessStages, bResourceAlias);
+	}
+
+	UpdateLinkedViews(&Context);
 }
 
 void FMetalRHIBuffer::GetAllocationSizeAndAlignment(EBufferUsageFlags InUsage, uint32 InSize, uint32& OutAllocSize, uint32& OutAlignment)
@@ -486,13 +504,23 @@ bool FMetalRHIBuffer::RequiresTransferBuffer()
 	return (Mode == MTL::StorageModePrivate || (Mode == MTL::StorageModeShared && bIsStatic)) || PlacementHeap != nullptr;
 }
 
-static uint32 AdjustLockSize(uint32 Size, uint32 Offset)
+static uint32 AdjustLockSize(uint32 InLockSize, uint32 Offset, uint32 BufferSize)
 {
 #if PLATFORM_MAC
 	// Blit encoder validation error, lock size and subsequent blit copy unlock operations need to be in 4 byte multiples on macOS
-	return FMath::Min(Align(Size, 4), Size - Offset);
+	return FMath::Min(Align(InLockSize, 4), BufferSize - Offset);
 #else
-	return Size;
+	return InLockSize;
+#endif
+}
+
+static void CheckWriteLockRange(uint32 Offset, uint32 InLockSize, uint32 LogicalBufferSize)
+{
+#if PLATFORM_MAC
+	// Blit offsets and sizes must be 4-byte multiples on macOS, so an unaligned lock inside the buffer can't be copied exactly.
+	// Rounding up is only harmless for a lock that runs to the logical end: the extra bytes land in the alignment padding.
+	const bool bLockEndsAtBufferEnd = Offset + InLockSize == LogicalBufferSize;
+	checkf(Offset == 0 || (Offset % 4 == 0 && (InLockSize % 4 == 0 || bLockEndsAtBufferEnd)), TEXT("Write locks at a nonzero offset need a 4-byte aligned offset and size (offset %u, size %u)."), Offset, InLockSize);
 #endif
 }
 
@@ -501,10 +529,15 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 	check(CurrentLockMode == RLM_Num);
 	check(LockSize == 0 && LockOffset == 0);	
 	check(!TransferBuffer);
-	
-	InSize = AdjustLockSize(InSize, Offset);
 
 	const bool bWriteLock = InLockMode == RLM_WriteOnly;
+	if (bWriteLock)
+	{
+		CheckWriteLockRange(Offset, InSize, GetSize());
+	}
+
+	InSize = AdjustLockSize(InSize, Offset, Size);
+
 	const bool bIsStatic = EnumHasAnyFlags(GetUsage(), EBufferUsageFlags::Static);
 
 	void* ReturnPointer = nullptr;
@@ -516,15 +549,15 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 	{
 		const bool bUseTransferBuffer = RequiresTransferBuffer();
 
-		// If we are locking for the first time then use the current buffer
-		bool bValidFirstLock = bIsFirstLock && CurrentBuffer;
+		// If the memory is still untouched then use the current buffer
+		bool bValidFirstLock = bMemoryUntouched && CurrentBuffer;
 
 		if (!bValidFirstLock && (!bIsStatic || bUseTransferBuffer))
 		{
-			SwitchBuffer(RHICmdList);
+			SetupWriteLockBuffer(RHICmdList, CreateBackingBuffer(), Offset, InSize ? InSize : Size);
 		}
 
-		bIsFirstLock = false;
+		bMemoryUntouched = false;
 
 		check(!PlacementHeap);
 
@@ -605,8 +638,7 @@ void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 	
 	if (bWriteLock)
 	{
-		check(LockOffset == 0);
-		check(LockSize <= CurrentBufferToUnlock->GetLength());
+		check(LockOffset + LockSize <= CurrentBufferToUnlock->GetLength());
 
 		// Use transfer buffer for writing into 'Static' buffers as they could be in use by GPU atm
 		// Initialization of 'Static' buffers still uses direct copy when possible
@@ -616,9 +648,9 @@ void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 		{
 			FMetalRHIUploadContext& UploadContext = static_cast<FMetalRHIUploadContext&>(RHICmdList.GetUploadContext());
 			
-			UploadContext.EnqueueFunction([&InDevice=Device, Size=LockSize, Dest=CurrentBufferToUnlock, InTransferBuffer=TransferBuffer](FMetalRHICommandContext* Context)
+			UploadContext.EnqueueFunction([&InDevice=Device, Offset=LockOffset, Size=LockSize, Dest=CurrentBufferToUnlock, InTransferBuffer=TransferBuffer](FMetalRHICommandContext* Context)
 			{
-				Context->CopyFromBufferToBuffer(InTransferBuffer, 0, Dest, 0, Size);
+				Context->CopyFromBufferToBuffer(InTransferBuffer, Offset, Dest, Offset, Size);
 				FMetalDynamicRHI::Get().DeferredDelete(InTransferBuffer);
 			});
 			
@@ -647,28 +679,28 @@ void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 	LockOffset = 0;
 }
 
-void FMetalRHIBuffer::UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadSize)
+void FMetalRHIBuffer::UploadTransferBuffer(FRHICommandListBase& RHICmdList, FMetalBufferPtr&& InTransferBuffer, uint32 UploadOffset, uint32 UploadSize)
 {
 	check(InTransferBuffer);
 	check(UploadSize);
 	check(!PlacementHeap);
 
 	RHICmdList.EnqueueLambda(
-		[this, InTransferBuffer = MoveTemp(InTransferBuffer), UploadSize](FRHICommandListBase& RHICmdList) mutable
+		[this, InTransferBuffer = MoveTemp(InTransferBuffer), UploadOffset, UploadSize](FRHICommandListBase& RHICmdList) mutable
 		{
-			if (!(bIsFirstLock && CurrentBuffer))
+			if (!(bMemoryUntouched && CurrentBuffer))
 			{
-				SwitchBuffer(RHICmdList);
+				SetupWriteLockBuffer(RHICmdList, CreateBackingBuffer(), UploadOffset, UploadSize);
 			}
 			
-			bIsFirstLock = false;
+			bMemoryUntouched = false;
 				
 			FMetalRHIUploadContext& UploadContext = static_cast<FMetalRHIUploadContext&>(RHICmdList.GetUploadContext());
 
 			UploadContext.EnqueueFunction(
-				[InTransferBuffer = MoveTemp(InTransferBuffer), CurrentBuffer=CurrentBuffer, UploadSize](FMetalRHICommandContext* Context)
+				[InTransferBuffer = MoveTemp(InTransferBuffer), CurrentBuffer=CurrentBuffer, UploadOffset, UploadSize](FMetalRHICommandContext* Context)
 				{
-					Context->CopyFromBufferToBuffer(InTransferBuffer, 0, CurrentBuffer, 0, UploadSize);
+					Context->CopyFromBufferToBuffer(InTransferBuffer, 0, CurrentBuffer, UploadOffset, UploadSize);
 					FMetalDynamicRHI::Get().DeferredDelete(InTransferBuffer);
 				});
 		});
@@ -811,10 +843,13 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 		else
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_LockBuffer_Malloc);
+			CheckWriteLockRange(Offset, SizeRHI, Buffer->GetSize());
 			
 			if (Buffer->RequiresTransferBuffer())
 			{
-				FMetalBufferPtr TempBuffer = Device->GetResourceHeap().CreateBuffer(SizeRHI, BufferBackedLinearTextureOffsetAlignment, BUF_Dynamic, MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared, true);
+				// Unlock copies AdjustLockSize bytes (a 4-byte multiple on macOS), so the staging memory has to cover that much.
+				const uint32 TempSize = AdjustLockSize(SizeRHI, Offset, Buffer->Size);
+				FMetalBufferPtr TempBuffer = Device->GetResourceHeap().CreateBuffer(TempSize, BufferBackedLinearTextureOffsetAlignment, BUF_Dynamic, MTL::ResourceCPUCacheModeDefaultCache | MTL::ResourceStorageModeShared, true);
 
 				Result = TempBuffer->Contents();
 
@@ -826,10 +861,8 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 				// own memory: the caller writes straight into what the GPU will read, with no shadow
 				// copy at unlock. The outgoing backing stays live for in-flight work until
 				// ReleaseBuffer's deferred delete retires it.
-				check(Offset == 0);
-
 				FMetalBufferPtr PendingBuffer = Buffer->CreateBackingBuffer();
-				Result = PendingBuffer->Contents();
+				Result = (uint8*)PendingBuffer->Contents() + Offset;
 
 				GBufferLockTracker.Lock(Buffer, new FMetalRHILockBuffer(MoveTemp(PendingBuffer)), Offset, SizeRHI, LockMode);
 			}
@@ -858,12 +891,13 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 		}
 		else
 		{
+			const uint32 WriteSize = AdjustLockSize(Params.BufferSize, Params.Offset, Buffer->Size);
+
 			if (Buffer->RequiresTransferBuffer())
 			{
 				FMetalRHILockBuffer* LockBuffer = reinterpret_cast<FMetalRHILockBuffer*>(Params.Buffer);
 
-				const uint32 UploadSize = AdjustLockSize(Params.BufferSize, Params.Offset);
-				Buffer->UploadTransferBuffer(RHICmdList, MoveTemp(LockBuffer->Buffer), UploadSize);
+				Buffer->UploadTransferBuffer(RHICmdList, MoveTemp(LockBuffer->Buffer), Params.Offset, WriteSize);
 
 				delete LockBuffer;
 			}
@@ -875,11 +909,11 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 				FMetalBufferPtr PendingBuffer = MoveTemp(LockBuffer->Buffer);
 				delete LockBuffer;
 
-				RHICmdList.EnqueueLambda([Buffer, PendingBuffer = MoveTemp(PendingBuffer)](FRHICommandListBase& RHICmdList) mutable
+				RHICmdList.EnqueueLambda([Buffer, PendingBuffer = MoveTemp(PendingBuffer), WriteOffset = Params.Offset, WriteSize](FRHICommandListBase& RHICmdList) mutable
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateBuffer_Execute);
 
-					Buffer->SetupWriteLockBuffer(RHICmdList, MoveTemp(PendingBuffer));
+					Buffer->SetupWriteLockBuffer(RHICmdList, MoveTemp(PendingBuffer), WriteOffset, WriteSize);
 				});
 				RHICmdList.RHIThreadFence(true);
 			}
