@@ -350,7 +350,7 @@ namespace uba
 		if (fileName[0] == '~')
 		{
 			const char* homeDir = getenv("HOME");
-			if (!homeDir || !*homeDir || TStrlen(homeDir) + fileNameLen >= tmp.capacity)
+			if (!homeDir || !*homeDir)
 				return false;
 			tmp.Append(homeDir).EnsureEndsWithSlash().Append(fileName + 1, fileNameLen - 1);
 			fileName = tmp.data;
@@ -462,22 +462,6 @@ namespace uba
 #endif
 	}
 
-	inline bool FixPath(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, StringBufferBase& buffer)
-	{
-		u32 count = buffer.count;
-		bool res = FixPath2(fileName, ~0u, workingDir, workingDirCharLen, buffer.data + count, buffer.capacity - count, &buffer.count);
-		buffer.count += count;
-		return res;
-	}
-
-	inline bool FixPath(StringBufferBase& out, StringView fileName, StringView workingDir)
-	{
-		u32 count = out.count;
-		bool res = FixPath2(fileName.data, fileName.count, workingDir.data, workingDir.count, out.data + count, out.capacity - count, &out.count);
-		out.count += count;
-		return res;
-	}
-
 	inline bool IsAbsolutePath(const tchar* path)
 	{
 		if (!path)
@@ -497,4 +481,35 @@ namespace uba
 		else
 			return path[0] == '/';
 	}
+	inline bool FixPath(StringBufferBase& out, StringView fileName, StringView workingDir)
+	{
+		StringView name = fileName.count && fileName[0] == '\"' ? fileName.Skip(1) : fileName;
+		u64 needed = u64(out.count) + fileName.count + (IsAbsolutePath(name) ? 0 : workingDir.count) + 1;
+		#if !PLATFORM_WINDOWS
+		if (name.count && name[0] == '~')
+			if (const char* home = getenv("HOME"))
+				needed += TStrlen(home) + 1;
+		#endif
+		if (needed >= out.capacity)
+		{
+			uintptr_t fileOffset = uintptr_t(fileName.data) - uintptr_t(out.data);
+			uintptr_t dirOffset = uintptr_t(workingDir.data) - uintptr_t(out.data);
+			// Fixed buffers are checked by FixPath2 after normalization.
+			(void)out.TryReserve(needed);
+			if (fileOffset <= out.count * sizeof(tchar))
+				fileName.data = out.data + fileOffset / sizeof(tchar);
+			if (dirOffset <= out.count * sizeof(tchar))
+				workingDir.data = out.data + dirOffset / sizeof(tchar);
+		}
+		u32 count = out.count;
+		bool res = FixPath2(fileName.data, fileName.count, workingDir.data, workingDir.count, out.data + count, out.capacity - count, &out.count);
+		out.count += count;
+		return res;
+	}
+
+	inline bool FixPath(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, StringBufferBase& buffer)
+	{
+		return FixPath(buffer, ToView(fileName), StringView(workingDir, u32(workingDirCharLen)));
+	}
+
 }

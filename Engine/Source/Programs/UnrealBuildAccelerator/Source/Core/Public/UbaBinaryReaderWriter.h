@@ -490,10 +490,12 @@ namespace uba
 
 	void BinaryReader::ReadString(StringBufferBase& out)
 	{
-		#if defined(__clang_analyzer__) // Loses the bound on the previous string read into a message and reports the next member's count as garbage
-		[[clang::suppress]]
-		#endif
-		out.count += u32(ReadString(out.data + out.count, (out.capacity - out.count)));
+		u64 charLen = Read7BitEncoded();
+		UBA_ASSERT_READ(charLen);
+		out.Reserve(u64(out.count) + charLen);
+		InternalReadString(out.data + out.count, charLen);
+		out.count += u32(charLen);
+		out.data[out.count] = 0;
 	}
 
 	TString BinaryReader::ReadString()
@@ -588,7 +590,7 @@ namespace uba
 		if (!TryRead7BitEncoded(charLen))
 			return false;
 		// Each character needs at least one input byte and the output needs room for its terminator.
-		if (out.count >= out.capacity || charLen >= out.capacity - out.count || charLen > GetLeft())
+		if (charLen > GetLeft() || !out.TryReserve(u64(out.count) + charLen))
 			return false;
 		#if PLATFORM_WINDOWS
 		tchar* it = out.data + out.count;

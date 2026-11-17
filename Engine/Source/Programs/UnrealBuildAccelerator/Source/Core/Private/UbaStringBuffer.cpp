@@ -187,6 +187,53 @@ namespace uba
 		return path;
 	}
 
+	void StringBufferBase::FreeData()
+	{
+		#if UBA_STUB_BUILD
+		munmap(data, u64(capacity) * sizeof(tchar));
+		#else
+		Allocator().Deallocate(data, u64(capacity) * sizeof(tchar), alignof(tchar));
+		#endif
+	}
+
+	bool StringBufferBase::Grow(u64 charCount)
+	{
+		if (!m_allowOverflow || charCount >= ~u32(0))
+			return false;
+		u32 newCapacity = u32(Max(charCount + 1, Min(u64(capacity) * 2, u64(~u32(0)))));
+		u64 bytes = u64(newCapacity) * sizeof(tchar);
+		#if UBA_STUB_BUILD
+		// The stub's shared arena is unsynchronized. Overflow storage has independent lifetime.
+		tchar* newData = (tchar*)mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (newData == MAP_FAILED)
+			FatalError(1350, TC("Failed to allocate StringBuffer"));
+		#else
+		tchar* newData = (tchar*)Allocator().Allocate(bytes, alignof(tchar));
+		if (!newData)
+			FatalError(1350, TC("Failed to allocate StringBuffer"));
+		#endif
+		memcpy(newData, data, (u64(count) + 1) * sizeof(tchar));
+		if (m_ownsData)
+			FreeData();
+		data = newData;
+		capacity = newCapacity;
+		m_ownsData = true;
+		return true;
+	}
+
+	void StringBufferBase::Reserve(u64 charCount)
+	{
+		if (!TryReserve(charCount))
+			FatalError(1350, TC("StringBuffer capacity exceeded (%llu characters, capacity %u)"), charCount, capacity);
+	}
+
+	StringBufferBase& StringBufferBase::operator=(const StringBufferBase& str)
+	{
+		if (this != &str)
+			Clear().Append(str);
+		return *this;
+	}
+
 	StringBufferBase& StringBufferBase::Append(const tchar* str)
 	{
 		return Append(str, u32(TStrlen(str)));
@@ -194,8 +241,16 @@ namespace uba
 
 	StringBufferBase& StringBufferBase::Append(const tchar* str, u64 charCount)
 	{
-		UBA_ASSERTF(count + charCount < capacity, TC("Trying to append %llu character string to buffer which is %u long and has %u capacity left"), charCount, count, capacity - count);
-		memcpy(data + count, str, charCount * sizeof(tchar));
+		if (charCount >= u64(~u32(0)) - count)
+			FatalError(1350, TC("StringBuffer size overflow"));
+		if (count + charCount >= capacity)
+		{
+			uintptr_t offset = uintptr_t(str) - uintptr_t(data);
+			Reserve(count + charCount);
+			if (offset <= count * sizeof(tchar))
+				str = data + offset / sizeof(tchar);
+		}
+		memmove(data + count, str, charCount * sizeof(tchar));
 		count += u32(charCount);
 		data[count] = 0;
 		return *this;
@@ -277,6 +332,7 @@ namespace uba
 		}
 		while (v);
 
+		Reserve(count + u64(i));
 		for (int j = 0; j < i; ++j)
 			data[count++] = inverse[i - j - 1];
 		data[count] = 0;
@@ -286,7 +342,7 @@ namespace uba
 
 	StringBufferBase& ReplaceEnd(StringBufferBase& sb, const tchar* str)
 	{
-		auto len = TStrlen(str);
+		u64 len = Min(u64(TStrlen(str)), u64(sb.capacity - 1));
 		if (sb.count > sb.capacity - len - 1)
 			sb.count = sb.capacity - len - 1;
 		return sb.Append(str, len);
@@ -307,8 +363,16 @@ namespace uba
 		if (len < 0)
 			return ReplaceEnd(*this, TC("PRINTF ERROR!"));
 
-		if (len >= int(capacity - count) - 1)
-			return ReplaceEnd(*this, TC("BUFFEROVERFLOW!"));
+		if (u64(len) >= capacity - count)
+		{
+			if (!m_allowOverflow)
+				return ReplaceEnd(*this, TC("BUFFEROVERFLOW!"));
+			// Format before growing this buffer: arguments can point into its current storage.
+			StringBuffer<> temp;
+			temp.Resize(len);
+			int res = Tvsprintf_s(temp.data, temp.capacity, format, args2);
+			return res < 0 ? ReplaceEnd(*this, TC("SPRINTF_ERROR!")) : Append(temp.data, u32(res));
+		}
 
 		int res = Tvsprintf_s(data + count, capacity - count, format, args2);
 
@@ -322,9 +386,30 @@ namespace uba
 
 	StringBufferBase& StringBufferBase::Prepend(StringView view, u32 overwriteCount)
 	{
-		UBA_ASSERT(count + view.count - overwriteCount < capacity);
-		memmove(data+view.count - overwriteCount, data, (count+1)*sizeof(tchar));
-		memcpy(data, view.data, view.count*sizeof(tchar));
+		UBA_ASSERT(overwriteCount <= count);
+		uintptr_t offset = uintptr_t(view.data) - uintptr_t(data);
+		bool aliases = offset <= count * sizeof(tchar);
+		Reserve(u64(count) + view.count - overwriteCount);
+		if (aliases)
+			view.data = data + offset / sizeof(tchar);
+		if (view.count <= overwriteCount)
+		{
+			memmove(data, view.data, view.count * sizeof(tchar));
+			memmove(data + view.count, data + overwriteCount, (count - overwriteCount + 1) * sizeof(tchar));
+		}
+		else
+		{
+			memmove(data + view.count, data + overwriteCount, (count - overwriteCount + 1) * sizeof(tchar));
+			if (aliases)
+			{
+				u32 start = u32(offset / sizeof(tchar));
+				u32 head = start < overwriteCount ? Min(view.count, overwriteCount - start) : 0;
+				memmove(data, data + start, head * sizeof(tchar));
+				memmove(data + head, data + start + head + view.count - overwriteCount, (view.count - head) * sizeof(tchar));
+			}
+			else
+				memcpy(data, view.data, view.count * sizeof(tchar));
+		}
 		count += view.count - overwriteCount;
 		return *this;
 	}
@@ -332,20 +417,14 @@ namespace uba
 	#if PLATFORM_WINDOWS
 	StringBufferBase& StringBufferBase::Append(const char* str)
 	{
-		u32 capacityEnd = capacity - 1;
-		for (const char* i = str; *i; ++i)
-			if (count < capacityEnd)
-				data[count++] = *i;
-		data[count] = 0;
-		return *this;
+		return Append(str, u32(strlen(str)));
 	}
 	
 	StringBufferBase& StringBufferBase::Append(const char* str, u32 charCount)
 	{
-		u32 capacityEnd = capacity - 1;
+		Reserve(u64(count) + charCount);
 		for (const char* i = str; charCount && *i; ++i, --charCount)
-			if (count < capacityEnd)
-				data[count++] = *i;
+			data[count++] = *i;
 		data[count] = 0;
 		return *this;
 	}
@@ -353,7 +432,7 @@ namespace uba
 
 	StringBufferBase& StringBufferBase::Resize(u64 newSize)
 	{
-		UBA_ASSERT(newSize < capacity);
+		Reserve(newSize);
 		data[newSize] = 0;
 		count = u32(newSize);
 		return *this;
@@ -412,7 +491,7 @@ namespace uba
 		UBA_ASSERT(count);
 		if (data[count - 1] == PathSeparator)
 			return *this;
-		UBA_ASSERT(count < capacity - 1);
+		Reserve(u64(count) + 1);
 		data[count++] = PathSeparator;
 		data[count] = 0;
 		return *this;

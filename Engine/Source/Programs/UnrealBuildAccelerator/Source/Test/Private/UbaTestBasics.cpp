@@ -94,10 +94,10 @@ namespace uba
 
 		StackBinaryWriter<64> writer;
 		writer.WriteString(TC("abc"));
-		StringBuffer<8> text;
+		StringBuffer<8, false> text;
 		BinaryReader truncatedString(writer.GetData(), 0, writer.GetPosition() - 1);
 		CHECK_TRUE(!truncatedString.TryReadString(text));
-		StringBuffer<3> tooSmall;
+		StringBuffer<3, false> tooSmall;
 		BinaryReader oversizedString(writer.GetData(), 0, writer.GetPosition());
 		CHECK_TRUE(!oversizedString.TryReadString(tooSmall));
 		text.Append(TC("12345")); // Room for three characters but not their terminator.
@@ -1059,9 +1059,9 @@ namespace uba
 			BinaryReader reader(mem);
 			StringBuffer<3> str;
 			reader.ReadString(str);
-			CHECK_TRUE(str.Equals(TC("Fo")));
+			CHECK_TRUE(str.Equals(TC("Foo")));
 			reader.ReadString(str.Clear());
-			CHECK_TRUE(str.Equals(TC("Ba")));
+			CHECK_TRUE(str.Equals(TC("Bar")));
 		}
 
 		return true;

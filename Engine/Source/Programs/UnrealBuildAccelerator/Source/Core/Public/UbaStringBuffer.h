@@ -30,6 +30,10 @@ namespace uba
 	class StringBufferBase
 	{
 	public:
+		StringBufferBase& operator=(const StringBufferBase& str);
+		// Character counts exclude the terminator. Growth invalidates pointers and views into the buffer.
+		void Reserve(u64 charCount);
+		[[nodiscard]] bool TryReserve(u64 charCount) { return charCount < capacity || Grow(charCount); }
 		StringBufferBase& Append(const StringBufferBase& str) { return Append(str.data, str.count); }
 		StringBufferBase& Append(const TString& str) { return Append(str.data(), str.size()); }
 		StringBufferBase& Append(const tchar* str);
@@ -95,10 +99,15 @@ namespace uba
 
 		u32 count;
 		u32 capacity;
-		tchar data[1];
+		tchar* data;
 
 	protected:
-		StringBufferBase(u32 c) : capacity(c) { count = 0; *data = 0; }
+		StringBufferBase(tchar* buffer, u32 c, bool allowOverflow) : count(0), capacity(c), data(buffer), m_allowOverflow(allowOverflow) { *data = 0; }
+		StringBufferBase(const StringBufferBase&) = delete;
+		void FreeData();
+		bool Grow(u64 charCount);
+		bool m_allowOverflow;
+		bool m_ownsData = false;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -165,22 +174,27 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	template<u32 Capacity = 512>
+	template<u32 Capacity = 512, bool AllowOverflow = true>
 	class StringBuffer : public StringBufferBase
 	{
 	public:
-		StringBuffer() : StringBufferBase(Capacity) { *buf = 0; }
-		explicit StringBuffer(const TString& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
-		explicit StringBuffer(const tchar* str) : StringBufferBase(Capacity) { *buf = 0; if (str) Append(str); }
-		StringBuffer(const StringBufferBase& str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
-		StringBuffer(StringView str) : StringBufferBase(Capacity) { *buf = 0; Append(str); }
+		static_assert(Capacity > 0);
+		StringBuffer() : StringBufferBase(buf, Capacity, AllowOverflow) {}
+		~StringBuffer() { if (data != buf) FreeData(); }
+		explicit StringBuffer(const TString& str) : StringBuffer() { Append(str); }
+		explicit StringBuffer(const tchar* str) : StringBuffer() { if (str) Append(str); }
+		StringBuffer(const StringBufferBase& str) : StringBuffer() { Append(str); }
+		StringBuffer(StringView str) : StringBuffer() { Append(str); }
+		StringBuffer(const StringBuffer& str) : StringBuffer() { Append(str); }
+		StringBuffer& operator=(const StringBufferBase& str) { StringBufferBase::operator=(str); return *this; }
+		StringBuffer& operator=(const StringBuffer& str) { StringBufferBase::operator=(str); return *this; }
 	private:
 		tchar buf[Capacity];
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct LastErrorToText : StringBuffer<256>
+	struct LastErrorToText : StringBuffer<256, false>
 	{
 		LastErrorToText();
 		LastErrorToText(u32 lastError);
