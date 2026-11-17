@@ -6901,6 +6901,12 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 		return;
 	}
 
+	// Store the key, so the code below never reads InConnectorElement after a topology copy or a listener frees it
+	const FRigElementKey ConnectorKey = InConnectorElement->GetKey();
+
+	// Look the connector up without the redirector, which maps a connector key to the connector's targets
+	constexpr bool bFollowRedirector = false;
+
 	const FRigConnectorSettings PreviousSettings = InConnectorElement->Settings;
 	if(!bForce && PreviousSettings == InSettings)
 	{
@@ -6930,30 +6936,13 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 		FRigHierarchyMutationGuard TopologyMutationGuard(this, FRigHierarchyMutationGuard::EBumpFlags::Topology);
 		if (TopologyMutationGuard.WasTopologyCopied())
 		{
-			ConnectorElement = CastChecked<FRigConnectorElement>(Find(InConnectorElement->GetKey()));
+			ConnectorElement = CastChecked<FRigConnectorElement>(Get(GetIndex(ConnectorKey, bFollowRedirector)));
 		}
 		ConnectorElement->Settings = Settings;
 	}
-	Notify(ERigHierarchyNotification::ConnectorSettingChanged, ConnectorElement);
-	
-#if WITH_EDITOR
-	if (!bPropagatingChange)
-	{
-		TGuardValue<bool> bPropagatingChangeGuardValue(bPropagatingChange, true);
-			
-		ForEachListeningHierarchy([this, InConnectorElement, &InSettings, bForce](const FRigHierarchyListener& Listener)
-		{
-			if (URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
-			{	
-				if(FRigConnectorElement* ListeningElement = Cast<FRigConnectorElement>(ListeningHierarchy->Find(InConnectorElement->GetKey())))
-				{
-					// bSetupUndo = false such that all listening hierarchies performs undo at the same time the root hierarchy undos
-					ListeningHierarchy->SetElementConnectorSettings(ListeningElement, InSettings, false, bForce);
-				}
-			}
-		});
-	}
 
+#if WITH_EDITOR
+	// Print before the listeners run, so a logged change from a listener's callback comes after this call in the log
 	if (bPrintPythonCommands)
 	{
 		const FString PageTitle = GetPythonLogPageTitle();
@@ -6962,7 +6951,7 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 		{
 			const FString SettingsName = TEXT("connector_settings");
 			TArray<FString> Commands = ConnectorSettingsToPythonCommands(
-				ConnectorElement->Settings,
+				Settings,
 				SettingsName);
 
 			for (const FString& Command : Commands)
@@ -6972,11 +6961,36 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 			
 			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_connector_settings(%s, %s)"),
-				*InConnectorElement->GetKey().ToPythonString(),
+				*ConnectorKey.ToPythonString(),
 				*SettingsName));
 		}
 	}
+
+	if (!bPropagatingChange)
+	{
+		TGuardValue<bool> bPropagatingChangeGuardValue(bPropagatingChange, true);
+			
+		ForEachListeningHierarchy([&ConnectorKey, &Settings, bForce](const FRigHierarchyListener& Listener)
+		{
+			if (URigHierarchy* ListeningHierarchy = Listener.Hierarchy.Get())
+			{	
+				if(FRigConnectorElement* ListeningElement = Cast<FRigConnectorElement>(ListeningHierarchy->Find(ConnectorKey)))
+				{
+					// bSetupUndo = false such that all listening hierarchies performs undo at the same time the root hierarchy undos
+					ListeningHierarchy->SetElementConnectorSettings(ListeningElement, Settings, false, bForce);
+				}
+			}
+		});
+	}
 #endif
+
+	// Notify after the Python log and the listeners, so a callback that changes the connector runs after both took the settings of this call.
+	// Build the subject from the key, so Notify doesn't read a connector that a listener's callback freed.
+	FRigNotificationSubject ConnectorSubject(ConnectorKey);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ConnectorSubject.Element = Get(GetIndex(ConnectorKey, bFollowRedirector));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Notify(ERigHierarchyNotification::ConnectorSettingChanged, ConnectorSubject);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
