@@ -1473,6 +1473,20 @@ void SWidget::EnableToolTipForceField( const bool bEnableForceField )
 	bToolTipForceFieldEnabled = bEnableForceField;
 }
 
+TOptional<FSlateRect> SWidget::GetToolTipForceFieldRect(const FGeometry& InAllottedGeometry) const
+{
+	FSlateRect ForceFieldRect = InAllottedGeometry.GetLayoutBoundingRect();
+			
+	// Expand based on the attribute to specify a custom zone
+	TOptional<FSlateRect> ExpansionRect = GetToolTipForceFieldExpansion();
+	if (ExpansionRect.IsSet())
+	{
+		ForceFieldRect = ForceFieldRect.Expand(ExpansionRect.GetValue());
+	}
+	
+	return ForceFieldRect;
+}
+
 void SWidget::SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect)
 {
 	const TSharedRef<FSlateToolTipForceFieldExpansionMetaData> DefaultMetaData = FindOrAddMetaData<FSlateToolTipForceFieldExpansionMetaData>();

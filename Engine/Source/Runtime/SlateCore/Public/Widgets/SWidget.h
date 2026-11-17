@@ -1048,7 +1048,18 @@ public:
 		return bToolTipForceFieldEnabled;
 	}
 	
-	/** Sets a custom repel zone for the tooltip, bToolTipForceFieldEnabled must be true */
+	/** Returns the computed repel (force field) zone for the tooltip. Only called if bToolTipForceFieldEnabled is true.
+	 *  Override this function if a fully custom repel zone is required. Return an unset value if no repel zone is
+	 *  needed, regardless of the state of bToolTipForceFieldEnabled. The returned rectangle is not required to be
+	 *  within the widget's layout boundary.
+	 *  @param InAllottedGeometry The widget's layout geometry.
+	 *  @return An optional rectangle, in layout space, that the tooltip is required not to overlap.
+	 */
+	SLATECORE_API virtual TOptional<FSlateRect> GetToolTipForceFieldRect(const FGeometry& InAllottedGeometry) const;
+	
+	/** Sets a custom repel zone for the tooltip, bToolTipForceFieldEnabled must be true 
+	 *  @param InExpansionRect A rectangle, in layout space, that the tooltip repel zone should include.
+	 */
 	SLATECORE_API void SetToolTipForceFieldExpansion(const TAttribute<TOptional<FSlateRect>>& InExpansionRect);
 	
 	/** @return FSlateRect that combines all FSlateToolTipForceFieldExpansionMetaData attribute values */
@@ -1918,7 +1929,7 @@ protected:
 
 private:
 	/**
-	 * Whether this widget is a "tool tip force field".  That is, tool-tips should never spawn over the area
+	 * Whether this widget is a "tooltip force field".  That is, tooltips should never spawn over the area
 	 * occupied by this widget, and will instead be repelled to an outside edge
 	 */
 	uint8 bToolTipForceFieldEnabled : 1;

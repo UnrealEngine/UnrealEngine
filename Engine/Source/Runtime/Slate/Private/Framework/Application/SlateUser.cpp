@@ -1404,7 +1404,6 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	const double MotionLessDurationBeforeAllowingNewToolTip = 0.05;
 	bCanSpawnNewTooltip = bCanSpawnNewTooltip && (bCanDrawCursor || bAllowTooltipsWithHiddenCursor) && (FPlatformTime::Seconds() - LastCursorSignificantMoveTime > MotionLessDurationBeforeAllowingNewToolTip);
 
-	float DPIScaleFactor = 1.0f; //todo: this value is never changed, we should investigate if it is necessary or not to handle it for the force field.
 	FWidgetPath WidgetsToQueryForTooltip;
 
 	const bool bCheckForTooltipChanges =
@@ -1464,31 +1463,22 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		// Make sure we account for all widgets in the path with a force field, even if we've already found the tooltip we'll be showing
 		if (CurWidget->HasToolTipForceField())
 		{
-			const FSlateRect WidgetRect = ArrangedWidget->Geometry.GetLayoutBoundingRect();
+			TOptional<FSlateRect> WidgetForceFieldRect = CurWidget->GetToolTipForceFieldRect(ArrangedWidget->Geometry);
 			if (!ForceFieldRect.IsSet())
 			{
-				ForceFieldRect = WidgetRect;
+				ForceFieldRect = WidgetForceFieldRect;
 			}
-			else
+			else if (WidgetForceFieldRect.IsSet())
 			{
 				// Grow the rect to encompass this geometry to be super safe
 				// The parent's rect should always be inclusive of its child, so this should usually be overkill.
-				ForceFieldRect = ForceFieldRect->Expand(WidgetRect);
+				ForceFieldRect = ForceFieldRect->Expand(WidgetForceFieldRect.GetValue());
 			}
 			
-			// Expand based on the attribute to specify a custom zone
-			TOptional<FSlateRect> ExpansionRect = CurWidget->GetToolTipForceFieldExpansion();
-			if (ExpansionRect.IsSet())
-			{
-				ForceFieldRect = ForceFieldRect->Expand(ExpansionRect.GetValue());
-			}
-			
-			ForceFieldRect = (1.0f / DPIScaleFactor) * ForceFieldRect.GetValue();
-
 #if WITH_SLATE_DEBUGGING
-			if (bEnableTooltipForceFieldDraw)
+			if (bEnableTooltipForceFieldDraw && WidgetForceFieldRect.IsSet())
 			{
-				DebugForceFieldRects.Add(WidgetRect);
+				DebugForceFieldRects.Add((1.0f/ArrangedWidget->Geometry.Scale) * WidgetForceFieldRect.GetValue());
 			}
 #endif
 		}
