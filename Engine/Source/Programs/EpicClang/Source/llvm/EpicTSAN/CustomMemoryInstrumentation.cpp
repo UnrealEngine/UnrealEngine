@@ -742,7 +742,7 @@ bool CustomMemoryInstrumentationPass::instrumentModule(Module &M) {
           MemTransfers.push_back(MemCpy);
         } else if (MemSetInst *MemSet = dyn_cast<MemSetInst>(&Instruction)) {
           MemSets.push_back(MemSet);
-        } else if (CallInst *Call = dyn_cast<CallInst>(&Instruction)) {
+        } else if (isa<CallInst>(&Instruction)) {
           ContainsCalls = true;
         }
       }
@@ -857,8 +857,13 @@ void CustomMemoryInstrumentationPass::applyFuncletOperandBundles(Function &F) {
 
 bool CustomMemoryInstrumentationPass::instrumentFunctionEntry(Function &F) {
   InstrumentationIRBuilder Builder(&*F.getEntryBlock().getFirstNonPHIIt());
+  SmallVector<Type *, 1> ReturnAddressTypes;
+  if (Intrinsic::isOverloaded(Intrinsic::returnaddress)) {
+    ReturnAddressTypes.push_back(Builder.getPtrTy());
+  }
   Value *ReturnAddress = Builder.CreateCall(
-      Intrinsic::getOrInsertDeclaration(F.getParent(), Intrinsic::returnaddress),
+      Intrinsic::getOrInsertDeclaration(F.getParent(), Intrinsic::returnaddress,
+                                        ReturnAddressTypes),
       Builder.getInt32(0));
   Builder.CreateCall(FuncEntryInstrumentFunction, ReturnAddress);
   return true;

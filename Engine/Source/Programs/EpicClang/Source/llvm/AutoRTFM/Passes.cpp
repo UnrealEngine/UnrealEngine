@@ -13,6 +13,7 @@
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/PostDominators.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/DebugInfo.h"
@@ -233,8 +234,32 @@ void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, V
             mapToSelfIfNew(CU);
         }
 
+        // Static locals describe shared storage, not a second variable in the clone.
+        for (DIGlobalVariableExpression* const GVE : DIFinder.global_variables())
+        {
+            mapToSelfIfNew(GVE);
+        }
+
         for (DIType* const Type : DIFinder.types())
         {
+            // Scopeless type wrappers (including arrays) may refer to local types.
+            // Let ValueMapper reuse them only when their operands are unchanged.
+            if (!Type->getScope() && !isa<DIBasicType>(Type))
+            {
+                continue;
+            }
+
+            // Nested types inherit the ownership of their enclosing local type.
+            const DIScope* Scope = Type->getScope();
+            while (const auto* EnclosingType = dyn_cast_or_null<DIType>(Scope))
+            {
+                Scope = EnclosingType->getScope();
+            }
+            const auto* LocalScope = dyn_cast_or_null<DILocalScope>(Scope);
+            if (LocalScope && Subprograms.contains(LocalScope->getSubprogram()))
+            {
+                continue;
+            }
             mapToSelfIfNew(Type);
         }
     }
@@ -267,6 +292,26 @@ void CloneInstrumentedFunctions(Module& M, const InstrumentedFunctionMap& IFM, V
         {
             Check(Subprogram != Open->getSubprogram() && Subprogram->isDistinct());
             Subprogram->replaceLinkageName(MDString::get(M.getContext(), Fns.Closed->getName()));
+
+            // Static locals keep the original scope and storage, as in LLVM's
+            // CloneFunctionInto. Only the original subprogram retains them.
+            SmallVector<Metadata*, 8> RetainedNodes;
+            bool HasStaticLocal = false;
+            for (MDNode* const Node : Subprogram->getRetainedNodes())
+            {
+                if (isa<DIGlobalVariableExpression>(Node))
+                {
+                    HasStaticLocal = true;
+                }
+                else
+                {
+                    RetainedNodes.push_back(Node);
+                }
+            }
+            if (HasStaticLocal)
+            {
+                Subprogram->replaceRetainedNodes(MDTuple::get(M.getContext(), RetainedNodes));
+            }
         }
     }
 
@@ -971,7 +1016,7 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
         F->setUWTableKind(UWTableKind::Default);
         F->addFnAttr(Attribute::MinSize);
         F->addFnAttr(Attribute::NoUnwind);
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
         F->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
         return F;
@@ -1450,7 +1495,11 @@ struct AutoRTFMEarlyPassImpl final
                 // must be re-enabled before transferring control.
                 if (isa<ReturnInst>(Term))
                 {
+#if LLVM_VERSION_MAJOR >= 22
+                    if (auto* Prev = Term->getPrevNode())
+#else
                     if (auto* Prev = Term->getPrevNonDebugInstruction())
+#endif
                     {
                         if (auto* CI = dyn_cast<CallInst>(Prev))
                         {
@@ -2134,6 +2183,7 @@ struct AutoRTFMInstrumentationPassImpl final
                             CallI->replaceAllUsesWith(CallK);
                             CallI->eraseFromParent();
                             SizeCallPairs[I] = std::make_pair(0, nullptr);
+                            break;
                         }
                     }
                 }
@@ -2446,7 +2496,7 @@ struct AutoRTFMInstrumentationPassImpl final
             NewArg->setName(Arg->getName());
         }
 
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
         Dst.setIsNewDbgInfoFormat(Src.IsNewDbgInfoFormat);
 #endif
 
@@ -2591,7 +2641,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
         M.getFunctionList().insertAfter(OpenFunction->getIterator(), ClosedFunction);
 
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
         ClosedFunction->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 
@@ -2686,7 +2736,7 @@ struct AutoRTFMInstrumentationPassImpl final
             NewF->setVisibility(GlobalValue::HiddenVisibility);
             NewF->setDSOLocal(true);
 
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
             NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 
@@ -2703,7 +2753,7 @@ struct AutoRTFMInstrumentationPassImpl final
                         F->getName(),
                         SP->getFile(),
                         0,
-                        DB.createSubroutineType(DB.getOrCreateTypeArray(std::nullopt)),
+                        DB.createSubroutineType(DB.getOrCreateTypeArray({})),
                         0,
                         // Lie and say this method is a thunk so that we step through!
                         DINode::DIFlags::FlagThunk,
@@ -2808,7 +2858,7 @@ struct AutoRTFMInstrumentationPassImpl final
             SlowF->setVisibility(GlobalValue::HiddenVisibility);
             SlowF->setDSOLocal(true);
 
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
             SlowF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 
@@ -2872,7 +2922,7 @@ struct AutoRTFMInstrumentationPassImpl final
             NewF->setVisibility(GlobalValue::HiddenVisibility);
             NewF->setDSOLocal(true);
 
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
             NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 
@@ -3978,7 +4028,7 @@ struct AutoRTFMInstrumentationPassImpl final
 
         Ctor->setUWTableKind(UWTableKind::Default);
         Ctor->addFnAttr(Attribute::MinSize);
-#if LLVM_VERSION_MAJOR >= 19
+#if LLVM_VERSION_MAJOR >= 19 && LLVM_VERSION_MAJOR < 21
         Ctor->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
 #endif
 

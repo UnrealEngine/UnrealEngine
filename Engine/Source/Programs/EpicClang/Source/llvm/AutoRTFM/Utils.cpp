@@ -13,6 +13,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/ValueTracking.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -197,7 +198,7 @@ bool IsFromAllocationFn(Value* V, GetTLIFn GetTLI)
 	{
 		V = Worklist.pop_back_val();
 
-		if (AllocaInst* const AI = dyn_cast<AllocaInst>(V))
+		if (isa<AllocaInst>(V))
 		{
 			// TODO: Instead of using ValueTracking we could actually combine this check with the IsAlloca check?
 			return false;
@@ -312,9 +313,11 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 		return DoesNotWrite{};
 	}
 
-	if (AtomicMemIntrinsic* const AMI = dyn_cast<AtomicMemIntrinsic>(&I))
+	if (I.getIntrinsicID() == Intrinsic::memcpy_element_unordered_atomic ||
+		I.getIntrinsicID() == Intrinsic::memmove_element_unordered_atomic ||
+		I.getIntrinsicID() == Intrinsic::memset_element_unordered_atomic)
 	{
-		if (IsInstrumentationWrite(I, AMI->getRawDest()))
+		if (IsInstrumentationWrite(I, cast<AnyMemIntrinsic>(&I)->getRawDest()))
 		{
 			return DoesNotWrite{};
 		}
@@ -384,22 +387,23 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 		Value* ValueOperand = nullptr;
 		Value* MaskOperand = nullptr;
 
-		switch (I.arg_size())
+		if (I.getIntrinsicID() == Intrinsic::masked_store)
 		{
-			case 3:
-				// <ptr>, <mask>, <value>
-				PointerOperand = I.getOperand(0);
-				MaskOperand = I.getOperand(1);
-				ValueOperand = I.getOperand(2);
-				break;
-			case 4:
-				// <value>, <ptr>, <alignment>, <mask>
-				ValueOperand = I.getOperand(0);
-				PointerOperand = I.getOperand(1);
-				MaskOperand = I.getOperand(3);
-				break;
-			default:
+			// <value>, <ptr>, [<alignment>,] <mask>
+			if (I.arg_size() != 3 && I.arg_size() != 4)
 				return UnsupportedWrite{"unsupported masked store instruction"};
+			ValueOperand = I.getArgOperand(0);
+			PointerOperand = I.getArgOperand(1);
+			MaskOperand = I.getArgOperand(I.arg_size() - 1);
+		}
+		else
+		{
+			// The x86 intrinsics take <ptr>, <mask>, <value>.
+			if (I.arg_size() != 3)
+				return UnsupportedWrite{"unsupported masked store instruction"};
+			PointerOperand = I.getArgOperand(0);
+			MaskOperand = I.getArgOperand(1);
+			ValueOperand = I.getArgOperand(2);
 		}
 
 		if (dyn_cast<PointerType>(PointerOperand->getType())->getAddressSpace() != 0)
@@ -433,7 +437,7 @@ IntrinsicInstWrites WritesForIntrinsicInst(IntrinsicInst& I, GetTLIFn GetTLI)
 		}
 
 		ElementCount VectorWidth = VectorTypeToWrite->getElementCount();
-		uint32_t VectorElementSizeInBits = VectorTypeToWrite->getScalarSizeInBits();
+		uint32_t VectorElementSizeInBits = M.getDataLayout().getTypeSizeInBits(VectorTypeToWrite->getElementType()).getFixedValue();
 
 		if (VectorElementSizeInBits > PointerSize * 8)
 		{
@@ -671,17 +675,17 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
                     Derived = true;
                 }
             }
-            else if (auto* ZExt = dyn_cast<ZExtInst>(U))
+            else if (isa<ZExtInst>(U))
             {
                 NewPol = Pol;
                 Derived = true;
             }
-            else if (auto* Trunc = dyn_cast<TruncInst>(U))
+            else if (isa<TruncInst>(U))
             {
                 NewPol = Pol;
                 Derived = true;
             }
-            else if (auto* SExt = dyn_cast<SExtInst>(U))
+            else if (isa<SExtInst>(U))
             {
                 NewPol = Pol;
                 Derived = true;
@@ -702,8 +706,13 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
     {
         for (User* U : V->users())
         {
+#if LLVM_VERSION_MAJOR >= 23
+            auto* BI = dyn_cast<CondBrInst>(U);
+            if (!BI)
+#else
             auto* BI = dyn_cast<BranchInst>(U);
             if (!BI || BI->isUnconditional())
+#endif
             {
                 continue;
             }

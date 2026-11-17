@@ -6,7 +6,7 @@ status: 'production'
 
 ## Purpose
 
-The toolchain is a pinned upstream LLVM release carrying a small patch series, with almost all Epic logic out-of-tree.
+The toolchain builds pinned upstream LLVM releases, each carrying a small patch series, with almost all Epic logic out-of-tree.
 One deployment serves every host and target, and covers the compiler driver, clangd and the compiler-rt runtimes together.
 
 ## Usage Notes

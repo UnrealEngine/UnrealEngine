@@ -98,6 +98,14 @@ of a bulleted list. State the point as a full sentence instead.
 Shorter sentences are preferable over ones with lots of conjunction, but do not
 excessively break up sentences.
 
+Do not write counts or exhaustive lists of things that change, such as supported
+versions or numbers of files and patches. Use a placeholder such as `<N>` and
+point to the source of truth instead.
+
+State each fact in one document and link to it from others. `README.md` is a
+front page that orients readers and links to the documentation, not a place to
+restate it.
+
 ---
 
 ## Lit Tests

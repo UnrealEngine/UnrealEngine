@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -174,7 +175,8 @@ func (b *Builder) sysrootArchive(llvmVersion LLVMVersion, host HostType) string 
 // directory inherits the flag when it is created inside one already marked,
 // and fsutil refuses to mark a directory that is not empty. Callers therefore
 // mark each destination while it is still empty, and everything extracted
-// beneath it inherits the flag.
+// beneath it inherits the flag. Setting the flag needs the delete-child right
+// on the directory. Its owner can grant that right without elevation.
 //
 // Do not trust fsutil's exit code. It exits 0 when it refuses, and handed a
 // forward-slash path it prints usage and exits 0 without touching the
@@ -189,12 +191,21 @@ func (b *Builder) mkdirCaseSensitive(dir string) error {
 	// Native separators: everything else here composes paths with path.Join, so
 	// dir arrives with forward slashes, and fsutil does not reliably accept them.
 	native := filepath.FromSlash(dir)
+	current, err := user.Current()
+	if err != nil {
+		return fmt.Errorf("failed to resolve the current user for '%v': %w", dir, err)
+	}
+	// On Windows Uid is the SID; the '*' makes icacls resolve it as a SID
+	// rather than a name, avoiding local/domain account-name ambiguity.
+	if _, err := b.invoke("icacls", path.Dir(dir), native, "/grant", "*"+current.Uid+":(DC)"); err != nil {
+		return fmt.Errorf("failed to grant the current user delete-child access to '%v': %w", dir, err)
+	}
 	if _, err := b.invoke("fsutil", path.Dir(dir), "file", "setCaseSensitiveInfo", native, "enable"); err != nil {
 		return fmt.Errorf("failed to mark '%v' case sensitive: %w\n"+
 			"The sysroot contains headers whose names differ only in case, so staging it\n"+
 			"into a case-insensitive directory would silently drop some of them.\n"+
-			"'fsutil file setCaseSensitiveInfo' requires an elevated prompt and Windows 10\n"+
-			"1803 or newer; re-run this build as administrator.", dir, err)
+			"'fsutil file setCaseSensitiveInfo' requires delete-child access to the directory\n"+
+			"and Windows 10 1803 or newer.", dir, err)
 	}
 	// Shipping a bundle that is quietly missing headers is the exact failure
 	// this is here to prevent, so test the directory's behaviour rather than
@@ -208,7 +219,7 @@ func (b *Builder) mkdirCaseSensitive(dir string) error {
 			"Staging the sysroot here would silently drop headers whose names differ only\n"+
 			"in case. Check that this is a local NTFS volume (the flag is unsupported on\n"+
 			"network and some virtual volumes), that the directory was empty when marked,\n"+
-			"and that the prompt is elevated.", dir)
+			"and that the current user has delete-child access to the directory.", dir)
 	}
 	return nil
 }

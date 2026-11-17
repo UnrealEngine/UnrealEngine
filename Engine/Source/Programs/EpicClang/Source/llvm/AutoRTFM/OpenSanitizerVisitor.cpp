@@ -493,7 +493,7 @@ void OpenSanitizerVisitor::visitIntrinsicInst(IntrinsicInst& I)
 		return;
 	}
 
-	if (MaskedWrite* Write = std::get_if<MaskedWrite>(&Writes))
+	if (std::holds_alternative<MaskedWrite>(Writes))
 	{
 		return; // TODO(SOL-8801): Handle masked writes.
 	}

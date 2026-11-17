@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-11-05
+Last updated: 2026-11-16
 
 AutoRTFM's compiler instrumentation is implemented across Clang and LLVM. This
 document covers the compilation pipeline, where the code lives, and the
@@ -145,19 +145,21 @@ All substantive implementation lives out-of-tree under
 | `Source/llvm/AutoRTFM/Diagnostics.h` | RAII diagnostic emission for the passes |
 | `Lit/AutoRTFM/` | The FileCheck-based lit test suite |
 
-The in-tree hooks are delivered by `Patches/LLVM20/0001-AutoRTFM-core.patch`
-and `0002-AutoRTFM-clangd.patch`, and they land in these files.
+The in-tree hooks are delivered by `0001-AutoRTFM-core.patch` and
+`0002-AutoRTFM-clangd.patch` in each `Patches/LLVM<N>/` series (see
+[Out-of-Tree Sources and LLVM Patches](EpicClang.md#out-of-tree-sources-and-llvm-patches)),
+and land in the files below.
 
 | Area | Files |
 |------|-------|
-| Driver and language options | `Driver/Options.td`, `Basic/LangOptions.def/.h`, `Basic/Sanitizers.def`, `Basic/Features.def`, `Driver/ToolChains/Clang.cpp`, `Driver/ToolChain.cpp`, `Frontend/InitPreprocessor.cpp` |
+| Driver and language options | `Driver/Options.td` (before LLVM 22) or `Options/Options.td`, `Basic/LangOptions.def/.h`, `Basic/Sanitizers.def`, `Basic/Features.def`, `Driver/ToolChains/Clang.cpp`, `Driver/ToolChain.cpp`, `Frontend/InitPreprocessor.cpp` |
 | Attributes and diagnostics | `Basic/Attr.td`, `Basic/DiagnosticSemaKinds.td`, `Basic/DiagnosticASTKinds.td`, `Basic/DiagnosticFrontendKinds.td`, `Sema/SemaDeclAttr.cpp` |
 | Mode tracker ownership | `Sema/Sema.h/.cpp` (owns the tracker), `AST/ASTContext.h` (raw alias for non-Sema callers) |
 | Body recording and finalization | `Sema/Sema.cpp` (`ActOnFinishFunctionBody`, `ActOnEndOfTranslationUnit`), `Analysis/CFG.cpp` |
 | Skipped function bodies | `Sema/SemaDecl.cpp` (`canSkipFunctionBody`) |
-| Intrinsic keywords | `Basic/TokenKinds.def`, `AST/Stmt.h`, `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
+| Intrinsic keywords | `Basic/TokenKinds.def`, `AST/Stmt.h` (LLVM 20 only), `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
 | Lambdas, templates, redeclarations | `Parse/ParseExprCXX.cpp`, `Sema/SemaLambda.cpp`, `Sema/SemaTemplateInstantiateDecl.cpp`, `Sema/SemaDecl.cpp`, `Sema/SemaExpr.cpp`, `Sema/SemaOverload.cpp` |
-| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGException.cpp` (outlined SEH helper stamping), `CodeGen/CGCall.cpp` (call-site markers), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
+| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGException.cpp` (outlined SEH helper stamping), `CodeGen/CGCall.cpp` (call-site markers and destructor `dead_on_return` suppression (LLVM 23 onwards)), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
 | LLVM IR | `IR/Attributes.td`, `IR/Attributes.cpp`, `IR/CallingConv.h`, `Bitcode/LLVMBitCodes.h`, `Bitcode/Reader/BitcodeReader.cpp`, `Bitcode/Writer/BitcodeWriter.cpp`, `AsmParser/LLParser.cpp` |
 | LLVM passes and backend | `Passes/PassRegistry.def`, `Passes/PassBuilder.cpp`, `Transforms/IPO/FunctionAttrs.cpp`, `Transforms/Utils/CodeExtractor.cpp`, `CodeGen/TargetLoweringObjectFileImpl.cpp`, `Target/X86/X86CallingConv.td`, `Target/X86/X86RegisterInfo.cpp` |
 | Linker | `lld/COFF/InputFiles.cpp` |
@@ -169,6 +171,8 @@ The out-of-tree `.cpp` files are listed by absolute path in the patched
 `llvm/AutoRTFM` files they share with the passes), and `clang/lib/CodeGen` for
 `CodeGen.cpp`. The Instrumentation list needs a `PARTIAL_SOURCES_INTENDED`
 directive because that directory enforces source-file coverage.
+The `clang/tools/clang-ssaf-{analyzer,format,linker}/CMakeLists.txt` files, where
+present, also link `clangSema`, which mode resolution in `clangAST` calls into.
 
 ---
 
@@ -608,6 +612,12 @@ would give the helper a mode trampoline for its address-taken uses and the
 exception tables name a filter by its address. The helper inherits the
 no-sanitize property unchanged.
 
+Upstream Clang from LLVM 23 attaches `dead_on_return` to eligible destructor
+`this` arguments under strict lifetime rules. EpicClang's in-tree AutoRTFM hook
+in `CodeGen/CGCall.cpp` suppresses that attribute when AutoRTFM is enabled.
+Destructor writes must survive optimization so they can be recorded for
+rollback before an open constructor reuses the storage.
+
 `BackendUtil.cpp` parses the mapping files, registers `EarlyPass` at
 pipeline-start and `InstrumentationPass` at optimizer-last, and hands both a
 shared mappings object and the language option flags.
@@ -729,6 +739,18 @@ no caller at all. Declarations have no body to clone, and under
 `-autortfm-closed-static-linkage` a declaration instead gets a strong
 declaration of its closed variant so closed call sites can name that symbol
 directly and the link fails if no translation unit defines it.
+
+Debug metadata is remapped with a shared value map across the closed clones.
+Compile units and subprograms without a closed body are shared, including their
+lexical scopes and inlined local types. Types owned by a cloned subprogram,
+including nested types and types in lexical blocks, follow its closed debug
+scope. Scopeless type wrappers are remapped too, so pointers, qualifiers and
+arrays can refer to the remapped local type. Namespace-scoped types remain
+shared. Static-local debug expressions describe the same storage in both
+variants and stay in the original scope; only the original subprogram retains
+those expressions. Other retained nodes are remapped rather than discarded.
+Lookup wrappers have newly constructed subprograms, while mode trampolines do
+not copy the original body's debug metadata.
 
 The final clone fixup always adds LLVM's `optsize` attribute to instrumented
 closed definitions, except those carrying `minsize`, `optnone` or `optdebug`,
@@ -1138,9 +1160,10 @@ per feature area. `build.bat test` runs the whole suite twice, once with
 [Building the Compiler](EpicClang.md#building-the-compiler).
 
 To run one test, pass its path after the action, as in `build.bat test
-AutoRTFM/Linkage/ICFFoldSafety.cpp`. Each argument is a file glob relative to
-the `Lit` directory, and naming a directory runs every test in it. Always run
-tests this way. The build script gives lit the sysroots, the system include
+AutoRTFM/Linkage/ICFFoldSafety.cpp`. Omitting `--version` runs every supported
+version; use `--version <N>` to restrict it to one. Each argument is a file glob
+relative to the `Lit` directory, and naming a directory runs every test in it.
+Always run tests this way. The build script gives lit the sysroots, the system include
 paths and the virtual drive it needs, and that command line is easy to get
 wrong by hand. See [Running Specific Tests](EpicClang.md#running-specific-tests).
 

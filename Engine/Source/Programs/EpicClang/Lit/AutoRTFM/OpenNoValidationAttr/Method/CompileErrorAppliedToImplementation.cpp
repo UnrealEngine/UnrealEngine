@@ -10,5 +10,5 @@ class Class
     void Method();
 };
 
-// CHECK: CompileErrorAppliedToImplementation.cpp:[[# @LINE + 1]]:1: error: 'autortfm' attribute does not appear on the first declaration
+// CHECK: CompileErrorAppliedToImplementation.cpp:[[# @LINE + 1]]:1: error: '{{(clang::)?}}autortfm' attribute does not appear on the first declaration
 AUTORTFM_OPEN_NO_VALIDATION void Class::Method() {}

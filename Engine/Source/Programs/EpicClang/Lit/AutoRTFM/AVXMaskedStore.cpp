@@ -104,7 +104,7 @@ extern "C" void ConstantMaskStore4xf32(float* Vector, __m128d Value)
 
 // CHECK_O3:    %[[Maski64:[0-9a-zA-Z_.]+]] = zext i4 bitcast (<4 x i1> <i1 false, i1 true, i1 true, i1 true> to i4) to i64
 // CHECK_O3:    call void @autortfm_record_masked_write(ptr readonly %{{[0-9a-zA-Z_.]+}}, i64 %[[Maski64]], i32 4, i32 8)
-// CHECK_O3:    call void @llvm.masked.store.v4f64.p0(<4 x double> %{{[0-9a-zA-Z_.]+}}, ptr %{{[0-9a-zA-Z_.]+}}, i32 1, <4 x i1> <i1 false, i1 true, i1 true, i1 true>)
+// CHECK_O3:    call void @llvm.masked.store.v4f64.p0(<4 x double> %{{[0-9a-zA-Z_.]+}}, ptr{{( align 1)?}} %{{[0-9a-zA-Z_.]+}}, {{(i32 1, )?}}<4 x i1> <i1 false, i1 true, i1 true, i1 true>)
 // CHECK:       ret
 __attribute__((__target__("avx2")))
 extern "C" void ConstantMaskStore4xf64(double* Vector, __m256d Value)

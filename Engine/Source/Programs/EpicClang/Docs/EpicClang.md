@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-10-27
+Last updated: 2026-11-16
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -8,6 +8,11 @@ with a small series of patches applied on top and a body of out-of-tree source
 that implements Epic-specific compiler features. This document covers how its
 sources and patches are organized and how `build.go` builds, tests, and deploys
 it.
+
+The build supports several LLVM versions, listed in `allLLVMVersions` in
+`Scripts/cmd/build/build.go`, sharing the out-of-tree sources and lit tests.
+Versions with `deployToP4` set are deployed to P4. Some versions have a PGO
+profile and some do not.
 
 Three features are hosted here.
 
@@ -48,6 +53,7 @@ tree are in [StyleGuide.md](StyleGuide.md).
     - [Directory Layout](#directory-layout)
     - [PGO (Profile-Guided Optimization)](#pgo-profile-guided-optimization)
     - [Working on LLVM Source Changes](#working-on-llvm-source-changes)
+    - [Adding an LLVM Version](#adding-an-llvm-version)
   - [Linux Toolchain](#linux-toolchain)
     - [Sysroots](#sysroots)
     - [C++ Standard Library](#c-standard-library)
@@ -124,10 +130,11 @@ subtrees with a per-feature subdirectory beneath each (for example
 specific files.
 
 The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
-git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`.
-Each file carries the hooks for one feature rather than the hooks from one
-change, so a feature's patch grows as the feature does. The series currently
-holds thirteen files.
+git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM<N>/`.
+Each file carries the hooks for one feature rather than one change, so a
+feature's patch grows as the feature does. A newer version's series drops
+patches whose fix is upstream, so patch numbers can differ between versions.
+The table below shows the LLVM 20 series.
 
 | Patch | Purpose |
 |-------|---------|
@@ -177,7 +184,11 @@ result.
 - **`UE_SDKS_ROOT`** environment variable -- must point to the UE SDK root directory
 - **Perforce (`p4`)** -- required for deployment steps
 - **Git** -- required for fetching LLVM source
-- **An elevated prompt** on Windows, with the Visual Studio environment set up
+- **A Windows prompt** with the Visual Studio environment set up. Sysroot
+  extraction requires a local NTFS volume supporting per-directory case
+  sensitivity (Windows 10 1803 or newer). The script grants the current user
+  delete-child access on the destination directories it creates before marking
+  them case sensitive; this works without elevation when the user owns them.
 - **A sysroot** for the generation being built, under `$UE_SDKS_ROOT/Sysroots/Linux`
   by default (see [Sysroots](#sysroots))
 - **NSIS** (optional) -- needed only to produce the Windows installer from the
@@ -281,7 +292,7 @@ in a full run.
 |------|---------|-------------|
 | `--verbose` | `false` | Print verbose messages (full build output instead of progress bar) |
 | `--build` | `RELEASE` | CMake build type (`RELEASE`, `DEBUG`, etc.) |
-| `--version` | `all` | Comma-separated list of LLVM versions to build (e.g., `20`, `llvm-20`). Default builds all versions. |
+| `--version` | `all` | Comma-separated list of LLVM versions to build (e.g., `23`, `llvm-23`). Default builds all versions. |
 | `--force-deploy` | `false` | Deploy even if the build type is not RELEASE |
 | `--skip-p4-reconcile` | `false` | Skip the p4 reconcile and file-type steps in deploy. Use this when a later step, such as the BuildGraph `<Reconcile>` task, owns p4 submission |
 | `--uba` | `false` | Distribute the ninja build and install step via `UbaNinja.exe` |
@@ -291,11 +302,14 @@ Examples:
 # Debug build
 build.bat --build DEBUG build
 
-# Verbose output
+# Build all versions with verbose output
 build.bat --verbose build
 
-# Build specific LLVM version
-build.bat --version 20 build
+# Build and test a specific LLVM version without deploying
+build.bat --version 23 build test
+
+# Build and test all versions without deploying
+build.bat build test
 ```
 
 ### What the Build Does
@@ -303,10 +317,11 @@ build.bat --version 20 build
 The build script performs these steps in order:
 
 1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
-   the tag specified for the version (currently `llvmorg-20.1.8` for LLVM 20). The
-   source is checked out to `Engine/Intermediate/EpicClang/llvm-20/source/`. The
+   the tag pinned for the version in `allLLVMVersions` (for example
+   `llvmorg-20.1.8`). The source is checked out to
+   `Engine/Intermediate/EpicClang/llvm-<N>/source/`. The
    script then applies the series of git format-patch files from
-   `Engine/Source/Programs/EpicClang/Patches/LLVM20/` on top of the tag, one file
+   `Engine/Source/Programs/EpicClang/Patches/LLVM<N>/` on top of the tag, one file
    per feature. See [Out-of-Tree Sources and LLVM
    Patches](#out-of-tree-sources-and-llvm-patches) for the current series. The
    script bidirectionally syncs between the local source
@@ -340,6 +355,8 @@ The build script performs these steps in order:
    arm64. The Windows x64 host is built natively with a bootstrap Clang from
    `$UE_SDKS_ROOT`; the other three are cross-built from that same x64 machine
    and reuse its native LLVM tools (tblgen, etc.) via `-DLLVM_NATIVE_TOOL_DIR`.
+   A version's `bootstrapVersion` overrides the default bootstrap compiler
+   when its libc++ needs a newer one.
    The Windows arm64 host uses the aarch64 import libraries and
    `CrossCompileForWindowsArm64Toolchain.cmake`. The Linux hosts are
    cross-built with the bootstrap Clang against the extracted sysroot through
@@ -355,7 +372,7 @@ The build script performs these steps in order:
      include paths for the out-of-tree headers
 
    The Windows hosts additionally use the PGO profile data if available
-   (`llvm20-instrumented.profdata`, generated once on x64 and reused by the
+   (`llvm<N>-instrumented.profdata`, generated once on x64 and reused by the
    arm64 host), static CRT linkage (`/MT`), and PDB generation for release
    builds. The native Windows x64 host also links the rpmalloc CRT allocator
    for build performance.
@@ -372,16 +389,26 @@ The build script performs these steps in order:
    a single test while working on it. See
    [Running Specific Tests](#running-specific-tests).
 
-8. **Deploy** -- Copies the built binaries to the deployment directories, one
-   root per host operating system:
+8. **Deploy** -- For versions with `deployToP4` enabled, copies the built
+   binaries to the deployment directories, one root per host operating system:
    - Windows: `Engine/Binaries/Win64/EpicClang/<version>/`
    - Linux: `Engine/Binaries/Linux/EpicClang/<version>/`
 
    Beneath each root the layout is keyed by architecture. Each host's compiler
    binaries live under `bin/<hostArch>` (`bin/x64`, `bin/arm64`), the shared
    clang resource headers under `include`, and the per-target compiler-rt
-   runtimes under `lib/<targetArch>`. The per-host binaries are the ones listed
+   runtimes under `lib/<targetArch>`. Linux roots also retain `lib/<triple>`
+   for the clang driver's resource-directory lookup. System sanitizer ignorelists
+   and the DFSan ABI list live under `share` in both roots.
+   The per-host binaries are the ones listed
    in [Overview](#overview).
+
+   Deploy clears both roots and recopies every deployed version, so the
+   `deploy` action is an error unless `--version` selects all of them.
+
+For Linux AutoRTFM targets, UnrealBuildTool uses the deployed EpicClang whose
+major matches the Linux SDK's clang (currently LLVM 20), with the SDK's sysroot,
+resource directory, compiler-rt and libc++.
 
 Every Windows image the build links carries a hash of its own contents in the
 COFF `TimeDateStamp` field, rather than the wall-clock time, which is what
@@ -403,7 +430,7 @@ Engine/Intermediate/EpicClang/
   llvm-repo/                          # Clean LLVM git checkout (fetch-only)
   rpmalloc/                           # rpmalloc source
   sysroots/<tag>/HostWin64/           # Sysroot extracted for compiling
-  llvm-20/
+  llvm-<N>/                           # Separate trees for each supported version
     source/                           # LLVM source with patches applied
     compiler-rt-release-<tag>/
       build/<triple>/                 # compiler-rt build artifacts, per target triple
@@ -435,44 +462,64 @@ Engine/Source/Programs/EpicClang/
   CMake/                              # CMake toolchain and include-injection files
   Docs/                               # Compiler design docs and the style guide
   Lit/                                # Lit test suite, one directory per feature
-  Patches/LLVM20/                     # Per-CL git format-patch files for LLVM
+  Patches/LLVM<N>/                    # Feature patches for each supported version
   ProfData/
-    llvm20-instrumented.profdata      # PGO profile data
+    llvm<N>-instrumented.profdata     # PGO profile data where configured
   Source/
     clang/AutoRTFM/                   # Out-of-tree Clang sources (AutoRTFM)
     clang/Diagnostics/                # Out-of-tree Clang sources (UE diagnostics)
     llvm/AutoRTFM/                    # Out-of-tree LLVM sources (AutoRTFM)
     llvm/EpicTSAN/                    # Out-of-tree LLVM sources (EpicTSAN)
 
-Engine/Binaries/Win64/EpicClang/<version>/  # Windows deployment
+Engine/Binaries/Win64/EpicClang/<version>/   # Windows deployment
   Build.version                              #   semantic version and build id
   bin/x64/                                   #   Windows x64 host compiler binaries
   bin/arm64/                                 #   Windows arm64 host compiler binaries
   include/                                   #   shared clang resource headers
+  share/                                     #   system sanitizer ignorelists and DFSan ABI list
   lib/x64/  lib/arm64/                       #   per-target compiler-rt runtimes
-Engine/Binaries/Linux/EpicClang/<version>/  # Linux deployment
+Engine/Binaries/Linux/EpicClang/<version>/   # Linux deployment
   Build.version                              #   semantic version and build id
   bin/x64/  bin/arm64/                       #   Linux host compiler binaries
   include/                                   #   shared clang resource headers
   lib/x64/  lib/arm64/                       #   per-target compiler-rt runtimes
+  lib/x86_64-unknown-linux-gnu/              #   identical runtimes in clang driver layout
+  lib/aarch64-unknown-linux-gnueabi/         #   identical runtimes in clang driver layout
+  share/                                     #   system sanitizer ignorelists and DFSan ABI list
 ```
 
 ### PGO (Profile-Guided Optimization)
 
 The build supports PGO to optimize the compiler itself:
 
-1. Run `build.bat genpgo` to:
-   - Build a PGO-instrumented version of Clang
-   - Temporarily deploy it
-   - Compile the profiling targets to collect profiles
-   - Merge the `.profraw` files into `llvm20-instrumented.profdata`
-2. Subsequent `build` runs will automatically use the profdata if it exists.
+1. Run `build.bat --version <N> genpgo` to:
+   - Build a PGO-instrumented version of Clang.
+   - Temporarily deploy the Windows x64 compiler and resources with a
+     `Build.version` file for UBT's version and build-id validation, plus
+     Linux compiler-rt runtimes for cross-compilation.
+   - Compile the profiling targets to collect profiles.
+   - Merge the `.profraw` files into `ProfData/llvm<N>-instrumented.profdata`
+     using the version's bootstrap `llvm-profdata`.
+2. Subsequent `build` runs automatically use the profdata for both Windows
+   hosts if it exists. The Linux hosts build without compiler PGO.
+
+Versions without a `profdata` entry in `allLLVMVersions` build without PGO,
+and `genpgo` skips them.
+
+Profile generation temporarily swaps both deployment roots and uses deferred
+restoration on success or failure. Do not run another compiler
+build, deployment or UBT workload concurrently. The profiling targets run with
+`-NoUBA -NoVFS -NoRadObj`, since native execution cannot resolve UBA virtual
+paths or produce RadObj files. `-NoVFS` and `-NoRadObj` are passed inside each
+target argument list. The raw profiles are removed after the merge or a failed
+action. Allow ample free space before starting; profiling can produce hundreds
+of GiB of raw profiles.
 
 ### Working on LLVM Source Changes
 
 The build script bidirectionally syncs between the local LLVM source tree
-(`Engine/Intermediate/EpicClang/llvm-20/source/`) and the patch files in
-`Engine/Source/Programs/EpicClang/Patches/LLVM20/`. Each patch file is one commit
+(`Engine/Intermediate/EpicClang/llvm-<N>/source/`) and the patch files in
+`Engine/Source/Programs/EpicClang/Patches/LLVM<N>/`. Each patch file is one commit
 on top of the upstream LLVM tag, and each carries the hooks for a single feature,
 so extending a feature means amending its commit rather than adding another one.
 
@@ -490,6 +537,28 @@ so extending a feature means amending its commit rather than adding another one.
   with a descriptive message, which becomes the patch subject, then run
   `build.bat`, which exports the new commit as a numbered patch file and
   reconciles it.
+
+### Adding an LLVM Version
+
+Add an `allLLVMVersions` entry with its pinned release, patch directory and
+sysroot generation. Leave `profdata` empty and `deployToP4` false until profiling
+and deployment are ready. Override `bootstrapVersion` only when the new libc++
+requires a newer host compiler; keep existing versions' bootstrap unchanged.
+
+Create the new version's intermediate checkout at the previous upstream tag,
+copy the previous version's patches into it as feature commits, then rebase
+those commits onto the new tag. Resolve hook conflicts and drop patches whose
+behavior is already upstream. Keep the new P4 patch directory empty for the
+first sync so `build.go` exports the rebased commits rather than resetting them.
+Run `build.bat --version <N> build test` and check the exported patches are
+opened for add and apply cleanly to the new tag. Subsequent syncs should be
+no-ops.
+
+Keep `Source/`, `CMake/` and `Lit/` shared. Prefer code and checks valid for all
+versions; use version guards only where their APIs or output genuinely differ.
+Amend the relevant feature commit for any in-tree hook fix and let the script
+re-export it. Complete `build test` for every supported version, including both
+verifier modes, after the final shared change.
 
 ---
 
@@ -543,7 +612,10 @@ SetupToolchain.sh read.
 
 Bundles are produced for the x64 hosts. On Windows, staging marks the directories
 holding case-colliding headers as case sensitive before writing into them, which
-needs an elevated prompt. The installer script refuses to compile without
+requires delete-child access on those directories. The shared directory helper
+grants that right to their owner before setting the flag. Sysroot extraction
+with this helper is verified unelevated; full bundle staging is not. The
+installer script refuses to compile without
 `TOOLCHAIN_VERSION`, so it is built only through `bundle`.
 
 ### Distribution through AutoSDK

@@ -44,7 +44,7 @@ AUTORTFM_DISABLE static unsigned DisabledCallee(int x)
     return static_cast<unsigned>(x);
 }
 
-// CHECK: error: 'autortfm' attribute does not appear on the first declaration
+// CHECK: error: '{{(clang::)?}}autortfm' attribute does not appear on the first declaration
 // CHECK: note: previous declaration is here
-// CHECK: note: the first declaration is a friend declaration which cannot carry 'autortfm'; add a namespace-scope forward declaration of the function with 'autortfm' before the class definition
+// CHECK: note: the first declaration is a friend declaration which cannot carry '{{(clang::)?}}autortfm'; add a namespace-scope forward declaration of the function with '{{(clang::)?}}autortfm' before the class definition
 // CHECK-NOT: error: call to AutoRTFM-disabled

@@ -7,5 +7,5 @@
 
 void MyFunction();
 
-// CHECK: CompileErrorAppliedToImplementation.cpp:[[# @LINE + 1]]:3: error: 'autortfm' attribute does not appear on the first declaration
+// CHECK: CompileErrorAppliedToImplementation.cpp:[[# @LINE + 1]]:3: error: '{{(clang::)?}}autortfm' attribute does not appear on the first declaration
 [[clang::autortfm(autortfm_mode_internal)]] void MyFunction() {}

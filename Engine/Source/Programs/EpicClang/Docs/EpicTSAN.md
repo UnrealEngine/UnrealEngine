@@ -1,6 +1,6 @@
 # EpicTSAN Compiler Design
 
-Last updated: 2026-09-09
+Last updated: 2026-11-16
 
 **EpicTSAN** is a lightweight memory-access instrumentation feature hosted by the
 EpicClang compiler toolchain. It is independent of AutoRTFM (see
@@ -43,7 +43,7 @@ CodeGen. The emitted `__Instrument_*` callbacks are resolved at link time agains
 the `Instrumentation` runtime module (see [The Runtime](#the-runtime)).
 
 All EpicTSAN changes to upstream LLVM/Clang are minimal hooks delivered by
-`Engine/Source/Programs/EpicClang/Patches/LLVM20/0004-EpicTSAN.patch`; the
+`Engine/Source/Programs/EpicClang/Patches/LLVM<N>/0004-EpicTSAN.patch`; the
 substantive pass implementation lives out-of-tree under
 `Engine/Source/Programs/EpicClang/Source/llvm/EpicTSAN/` (see
 [Out-of-Tree Sources](#out-of-tree-sources)).
@@ -53,7 +53,8 @@ substantive pass implementation lives out-of-tree under
 ## Enabling EpicTSAN
 
 **Flag:** `-fepictsan` / `-fno-epictsan` (default off)
-- Defined in `clang/include/clang/Driver/Options.td` via `BoolFOption<"epictsan", ...>`,
+- Defined in `clang/include/clang/Driver/Options.td` (before LLVM 22) or
+  `clang/include/clang/Options/Options.td` via `BoolFOption<"epictsan", ...>`,
   available as a `-cc1`, clang-driver, and clang-cl (`CLOption`) flag.
 - Sets `LangOpts.EpicTSAN` (defined in `clang/include/clang/Basic/LangOptions.def`).
 - Forwarded from the driver to `-cc1` by `clang/lib/Driver/ToolChains/Clang.cpp`.

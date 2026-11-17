@@ -13,6 +13,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/EpicTSAN/CustomMemoryInstrumentation.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -353,7 +354,11 @@ void ClosedInstrumentationVisitor::processDeferredLoadsStores()
 				// redirect pointers 'less than zero'
 				// the original load instruction gets moved to the LoadOkBlock
 				BasicBlock* LoadOkBlock = Block->splitBasicBlock(LI, ".load_ok_block");
+#if LLVM_VERSION_MAJOR >= 22
+				BasicBlock* MergeBlock = LoadOkBlock->splitBasicBlock(LI->getNextNode(), ".load_merge_block");
+#else
 				BasicBlock* MergeBlock = LoadOkBlock->splitBasicBlock(LI->getNextNonDebugInstruction(), ".load_merge_block");
+#endif
 
 				BasicBlock* LoadRedirectBlock = BasicBlock::Create(C, ".load_redirect_block", LI->getFunction());
 				LoadRedirectBlock->moveBefore(MergeBlock);
@@ -473,7 +478,11 @@ void ClosedInstrumentationVisitor::processDeferredLoadsStores()
 				// if redirection instrumentation is turned on, then every store needs to be evaluated. we
 				// say that pointers that compare 'less than zero' are meant to get redirected
 				BasicBlock* StoreOkBlock = Block->splitBasicBlock(SI, ".store_ok_block");
+#if LLVM_VERSION_MAJOR >= 22
+				BasicBlock* MergeBlock = StoreOkBlock->splitBasicBlock(SI->getNextNode(), ".store_merge_block");
+#else
 				BasicBlock* MergeBlock = StoreOkBlock->splitBasicBlock(SI->getNextNonDebugInstruction(), ".store_merge_block");
+#endif
 
 				BasicBlock* StoreRedirectBlock = BasicBlock::Create(C, ".store_redirect_block", SI->getFunction());
 				StoreRedirectBlock->moveBefore(MergeBlock);
@@ -619,30 +628,6 @@ void ClosedInstrumentationVisitor::visitMemMoveInst(MemMoveInst& I)
 	else
 	{
 		replaceMemInst(Import.Memmove(), I);
-	}
-}
-
-void ClosedInstrumentationVisitor::visitMemSetInlineInst(MemSetInlineInst& I)
-{
-	if (bEnableRedirectionInstrumentation)
-	{
-		replaceMemInst(Import.MemsetRedirectable(), I);
-	}
-	else
-	{
-		replaceMemInst(Import.Memset(), I);
-	}
-}
-
-void ClosedInstrumentationVisitor::visitMemCpyInlineInst(MemCpyInlineInst& I)
-{
-	if (bEnableRedirectionInstrumentation)
-	{
-		replaceMemInst(Import.MemcpyRedirectable(), I);
-	}
-	else
-	{
-		replaceMemInst(Import.Memcpy(), I);
 	}
 }
 

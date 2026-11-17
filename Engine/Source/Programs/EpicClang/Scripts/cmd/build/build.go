@@ -161,6 +161,42 @@ var (
 			profdata:   "llvm20-instrumented.profdata",
 			deployToP4: true,
 		},
+		{
+			major:      21,
+			minor:      1,
+			patch:      8,
+			revision:   "v26",
+			sysrootTag: "rockylinux8",
+
+			patchDir:         "LLVM21",
+			profdata:         "",
+			deployToP4:       false,
+			bootstrapVersion: "19.1.7",
+		},
+		{
+			major:      22,
+			minor:      1,
+			patch:      8,
+			revision:   "v26",
+			sysrootTag: "rockylinux8",
+
+			patchDir:         "LLVM22",
+			profdata:         "",
+			deployToP4:       false,
+			bootstrapVersion: "20.1.8",
+		},
+		{
+			major:      23,
+			minor:      1,
+			patch:      5,
+			revision:   "v26",
+			sysrootTag: "rockylinux8",
+
+			patchDir:         "LLVM23",
+			profdata:         "llvm23-instrumented.profdata",
+			deployToP4:       true,
+			bootstrapVersion: "21.1.8",
+		},
 	}
 
 	// The compiler-rt runtimes to build. These are target artifacts (the code
@@ -295,17 +331,17 @@ type RootPaths struct {
 	ZLib           string
 	UESdksRoot     string
 
-	// Bootstrap is the host compiler everything here is built with. The
-	// runtimes set the floor, not LLVM: each libc++ release rejects host
-	// compilers older than roughly its own version minus two
-	// (libcxx/include/__configuration/compiler.h).
+	// Bootstrap is the default host compiler, LLVM 18.1.8. The runtimes set the
+	// floor, not LLVM: libc++ warns on compilers older than roughly its own
+	// version minus two (libcxx/include/__configuration/compiler.h), and
+	// the warnings-as-errors build turns that warning into a failure.
+	// LLVMVersion.bootstrapVersion overrides it when that version's libc++
+	// needs a newer compiler.
 	//
-	// It is independent of allLLVMVersions, since the toolchain being built is
-	// usually newer than anything available to build it with. Raise it when
-	// the libc++ floor moves, and not before: a newer host compiler reports
-	// warnings that LLVM_ENABLE_WERROR turns into failures in the out-of-tree
-	// sources, and it invalidates the PGO profile in ProfData until genpgo
-	// regenerates it.
+	// Raise the bootstrap only when the libc++ floor moves. A newer host
+	// compiler reports warnings that LLVM_ENABLE_WERROR turns into failures
+	// in the out-of-tree sources, and invalidates the PGO profile in ProfData
+	// until genpgo regenerates it.
 	Bootstrap       string
 	CarefullyRedist string
 
@@ -379,6 +415,9 @@ type LLVMVersion struct {
 	patchDir   string
 	profdata   string
 	deployToP4 bool
+
+	// bootstrapVersion overrides the default SDK compiler for this version.
+	bootstrapVersion string
 }
 
 // toolchainVersion returns the toolchain version identifier, e.g.
@@ -515,6 +554,16 @@ flags:
 		}
 	}
 
+	// Deploy wipes the deploy directories and recopies every deployed version,
+	// so each of them has to be selected.
+	if actions.Deploy {
+		for _, deployed := range allLLVMVersions {
+			if deployed.deployToP4 && !slices.Contains(llvmVersionsToBuild, deployed) {
+				return fmt.Errorf("deploy requires every deployed LLVM version, but %v is not in --version %v", deployed, *llvmVersionsToBuildStr)
+			}
+		}
+	}
+
 	// Find the project root.
 	projectRoot, err := uepaths.ProjectRoot()
 	if err != nil {
@@ -580,6 +629,8 @@ flags:
 		// nothing about whether the specific generation a toolchain wants is
 		// present. Validated per LLVM version in build() instead.
 		"SysrootsRoot": true,
+		// The effective bootstrap is validated for each selected LLVM version.
+		"Bootstrap": true,
 		// NSIS is an optional external dependency; absence only costs the
 		// Windows installer, not the rest of the build.
 		"NSISBin": true,
@@ -592,6 +643,13 @@ flags:
 		}
 		if !optionalPaths[name] && !isDir(path) {
 			return fmt.Errorf("'%v' not found at '%v'", name, path)
+		}
+	}
+
+	for _, llvmVersion := range llvmVersionsToBuild {
+		bootstrap := llvmVersion.bootstrapDir(rootPaths)
+		if !isDir(bootstrap) {
+			return fmt.Errorf("bootstrap prerequisite for LLVM %v not found at '%v'", llvmVersion.semver(), bootstrap)
 		}
 	}
 
@@ -691,6 +749,20 @@ type Builder struct {
 }
 
 func (v LLVMVersion) name() string { return fmt.Sprintf("llvm-%d", v.major) }
+
+func (v LLVMVersion) bootstrapDir(paths RootPaths) string {
+	if v.bootstrapVersion != "" {
+		return path.Join(paths.UESdksRoot, "HostWin64/Win64/LLVM", v.bootstrapVersion)
+	}
+	return paths.Bootstrap
+}
+
+// pathReplacements returns template paths with this version's bootstrap compiler.
+func (v LLVMVersion) pathReplacements(paths RootPaths) map[string]string {
+	replacements := structToMap(paths)
+	replacements["Bootstrap"] = v.bootstrapDir(paths)
+	return replacements
+}
 
 // buildNinja returns the ninja executable used to build the `all` target. That
 // is UbaNinja.exe, distributed via Horde, when -uba is set, and local ninja
@@ -1585,7 +1657,7 @@ func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
 	if !needsP4Update && len(patches) == nP4 {
 		for i, m := range patches {
 			sanitized := stripPatchMetadata(m.content)
-			if i < len(p4Patches) && p4Patches[i].content != sanitized {
+			if i < len(p4Patches) && strings.ReplaceAll(p4Patches[i].content, "\r\n", "\n") != sanitized {
 				needsP4Update = true
 				break
 			}
@@ -1723,7 +1795,7 @@ func (b *Builder) crossToolchainEnv(llvmVersion LLVMVersion, triple string) map[
 	}
 	return map[string]string{
 		"EPIC_TOOLCHAIN_CAREFULLY_REDIST_DIR":    subst(b.sysrootDir(llvmVersion)),
-		"EPIC_TOOLCHAIN_BOOTSTRAP_INSTALL_DIR":   subst(b.paths.Bootstrap),
+		"EPIC_TOOLCHAIN_BOOTSTRAP_INSTALL_DIR":   subst(llvmVersion.bootstrapDir(b.paths)),
 		"EPIC_TOOLCHAIN_EPIC_CLANG_ARCH":         triple,
 		"EPIC_TOOLCHAIN_EPIC_CLANG_PROJECT_ROOT": subst(b.paths.ProjectRoot),
 		"EPIC_TOOLCHAIN_EPIC_CLANG_SDK_ROOT":     subst(b.paths.UESdksRoot),
@@ -1952,7 +2024,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 	// Apply string expansions to all the arguments, then route every
 	// project-root-relative path through substDrive so cmake's source-tree
 	// analysis produces drive-independent .obj output paths.
-	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	cmakeArgs, err := expandList(cmakeArgs, llvmVersion.pathReplacements(b.paths))
 	if err != nil {
 		return err
 	}
@@ -2047,7 +2119,7 @@ func (b *Builder) buildLibCxx(llvmVersion LLVMVersion, target compilerRTTarget) 
 		`-DLLVM_APPEND_VC_REV=OFF`,
 	}
 
-	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	cmakeArgs, err := expandList(cmakeArgs, llvmVersion.pathReplacements(b.paths))
 	if err != nil {
 		return err
 	}
@@ -2231,6 +2303,11 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 
 		// Pin Python so configure does not rely on one being on PATH.
 		`-DPython3_EXECUTABLE=` + b.tools.python,
+	}
+	if cfg.Version.major >= 23 {
+		// LLVM's shared PCH lacks the per-target LLVM_BUILD_STATIC and
+		// CLANG_BUILD_STATIC definitions, so clang-cl rejects its reuse.
+		cmakeArgs = append(cmakeArgs, `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`)
 	}
 	// Cross builds (Linux, and Windows arm64) consume the native LLVM build
 	// tools (tblgen, etc.) from the natively-built Windows x64 clang build.
@@ -2434,7 +2511,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 	// Apply string expansions to all the arguments, then route every
 	// project-root-relative path through substDrive so cmake's source-tree
 	// analysis produces drive-independent .obj output paths.
-	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	cmakeArgs, err := expandList(cmakeArgs, cfg.Version.pathReplacements(b.paths))
 	if err != nil {
 		return err
 	}
@@ -2514,13 +2591,20 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 	}
 
 	// Deploy the instrumented Windows host so RunUBT drives it during profiling.
-	// The profiled targets are all built from the Windows host (the Linux target
-	// cross-compiles from it), so only the Windows host binaries and resources
-	// are needed.
+	// All targets use the Windows host binaries and resources. Linux linking
+	// also needs matching compiler-rt runtimes in the Linux deploy root, but
+	// does not need a Linux host compiler.
 	if err := b.copyHostBinaries(cfg); err != nil {
 		return err
 	}
 	if err := b.copySharedResources(cfg); err != nil {
+		return err
+	}
+	if err := b.copyCompilerRTRuntimes(linuxX64, cfg.Version); err != nil {
+		return err
+	}
+	// UBT validates the compiler's version and keys its caches on this build id.
+	if err := b.writeBuildVersionFile(cfg.Host, cfg.Version); err != nil {
 		return err
 	}
 
@@ -2535,11 +2619,12 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 		// The targets compiled to collect profiles. UBT splits each `-Target=`
 		// value into its own argument list, so an option written inside one of
 		// these strings applies to that target alone and cannot affect the
-		// others.
+		// others. Native execution with -NoUBA cannot resolve UBA virtual paths
+		// or produce RadObj files, so disable both for the profiling targets.
 		targets := []string{
-			`-Target=FortniteServerVkPlay Win64 Shipping`,
-			`-Target=FortniteServerVkPlay LinuxArm64 Shipping`,
-			`-Target=UnrealEditorFortnite Win64 Development -VkLinkType=Modular`,
+			`-Target=FortniteServerVkPlay Win64 Shipping -NoVFS -NoRadObj`,
+			`-Target=FortniteServerVkPlay LinuxArm64 Shipping -NoVFS -NoRadObj`,
+			`-Target=UnrealEditorFortnite Win64 Development -VkLinkType=Modular -NoVFS -NoRadObj`,
 		}
 		// Spell out the full path to RunUBT.bat. cmd resolves a bare name against
 		// the working directory only when NoDefaultCurrentDirectoryInExePath is
@@ -2563,7 +2648,7 @@ func (b *Builder) generatePGOProfdata(cfg ClangBuildConfig) error {
 				return err
 			}
 		}
-		_, err := b.invoke(path.Join(b.paths.Bootstrap, "bin/llvm-profdata.exe"),
+		_, err := b.invoke(path.Join(cfg.Version.bootstrapDir(b.paths), "bin/llvm-profdata.exe"),
 			b.paths.ProfDataDir,
 			"merge",
 			"-output="+profdata,
@@ -2631,7 +2716,7 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 	// compiler actually ships in.
 	runLit := func(extraArgs string) error {
 		args := append(slices.Clone(args), `--param`, `EXTRA_ARGS=`+extraArgs)
-		args, err := expandList(args, structToMap(b.paths))
+		args, err := expandList(args, cfg.Version.pathReplacements(b.paths))
 		if err != nil {
 			return err
 		}
@@ -2789,7 +2874,8 @@ func (b *Builder) copyHostBinaries(cfg ClangBuildConfig) error {
 // clang resource headers are taken from cfg's clang install (any host of the OS
 // produces identical headers). Only the targets applicable to the host OS are
 // shipped, keyed by target architecture: Windows-target runtimes under the Win64
-// root's lib/{x64,arm64}, Linux targets under the Linux root's lib/{x64,arm64}.
+// root's lib/{x64,arm64}, Linux targets under the Linux root's lib/{x64,arm64}
+// and lib/<triple>. System sanitizer ignorelists live under share/ in both roots.
 // This is idempotent and only needs to run once per OS root.
 func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 	clangInstall := b.realInstallDir(cfg.Version, clang, cfg.flavor())
@@ -2812,21 +2898,40 @@ func (b *Builder) copySharedResources(cfg ClangBuildConfig) error {
 		return err
 	}
 
+	// System sanitizer ignorelists are target independent.
+	shareSrc := path.Join(b.realInstallDir(cfg.Version, compilerRT, "x86_64-unknown-linux-gnu"), "share")
+	if err := copyDir(path.Join(b.deployVersionDir(cfg.Host, cfg.Version), "share"), shareSrc); err != nil {
+		return err
+	}
+
+	return b.copyCompilerRTRuntimes(cfg.Host, cfg.Version)
+}
+
+// copyCompilerRTRuntimes copies the applicable runtimes into a host OS deploy
+// root without requiring a clang host install.
+func (b *Builder) copyCompilerRTRuntimes(host HostType, llvmVersion LLVMVersion) error {
 	// Per-target compiler-rt runtimes -> <root>/lib/<targetArch>. With
 	// LLVM_ENABLE_PER_TARGET_RUNTIME_DIR the runtimes install into
-	// lib/<os>/<triple> with un-suffixed file names; we flatten each into the
+	// lib/<triple> with un-suffixed file names; we flatten each into the
 	// arch-named deploy directory under the matching host OS root.
 	for _, target := range compilerRTTargets {
-		if target.os != cfg.Host.os {
+		if target.os != host.os {
 			continue
 		}
-		rtInstall := b.realInstallDir(cfg.Version, compilerRT, target.triple)
+		rtInstall := b.realInstallDir(llvmVersion, compilerRT, target.triple)
 		src := path.Join(rtInstall, "lib", target.triple)
 		if !isDir(src) {
 			return fmt.Errorf("directory '%s' does not exist", src)
 		}
-		if err := copyDir(b.deployTargetLibDir(cfg.Host, cfg.Version, target.arch), src); err != nil {
+		if err := copyDir(b.deployTargetLibDir(host, llvmVersion, target.arch), src); err != nil {
 			return err
+		}
+		// The Linux clang driver resolves un-suffixed runtimes under lib/<triple>.
+		if target.os == platform.Linux {
+			dst := path.Join(b.deployVersionDir(host, llvmVersion), "lib", target.triple)
+			if err := copyDir(dst, src); err != nil {
+				return err
+			}
 		}
 	}
 

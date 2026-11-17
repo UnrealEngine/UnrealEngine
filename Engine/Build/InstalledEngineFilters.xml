@@ -859,6 +859,8 @@
 		<!-- Linux cross build Debug tools -->
 		Engine/Binaries/Linux/dump_syms.exe
 		Engine/Binaries/Linux/BreakpadSymbolEncoder.exe
+		<!-- Linux-target compiler-rt runtimes that EpicClang links when cross-compiling -->
+		Engine/Binaries/Linux/EpicClang/*/lib/...
 	</Property>
 
 	<!-- @todo these are the same for Windows, Mac and Linux, deduplicate -->

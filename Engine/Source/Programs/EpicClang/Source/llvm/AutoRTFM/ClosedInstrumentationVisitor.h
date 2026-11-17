@@ -107,9 +107,6 @@ private:
 	void visitMemCpyInst(MemCpyInst& I);
 	void visitMemMoveInst(MemMoveInst& I);
 
-	void visitMemSetInlineInst(MemSetInlineInst& I);
-	void visitMemCpyInlineInst(MemCpyInlineInst& I);
-
 	void visitIntrinsicInst(IntrinsicInst& I);
 
 	void visitCallBase(CallBase& Call);
