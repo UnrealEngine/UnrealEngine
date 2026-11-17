@@ -211,12 +211,24 @@ FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 		const int2 Texel00 = PixelPos >> DownsampleShift;
 		const int2 Offset = PixelPos & (DownsampleFactor - 1);
 
-		// Gather the 4 baked texels around this pixel at their shared corner, returned as texels (0,1), (1,1), (1,0), (0,0) in .xyzw.
-		// Gathering rather than loading keeps every read of this texture on one sampler, which GLES binds as a single combined sampler.
+		// The 4 baked texels around this pixel at their shared corner, as texels (0,1), (1,1), (1,0), (0,0) in .xyzw.
+#if COMPILER_SUPPORTS_GATHER_UINT
 		// The UV lands between the centers of texels Texel00 and Texel00 + 1 for both factors and for even and odd buffer sizes, without dividing by the texture size.
 		const float2 GatherUV = (float2(Texel00 * DownsampleFactor) + 0.75f * DownsampleFactor) * View.BufferSizeAndInvSize.zw;
 		const uint4 GatheredX = AmbientLightingVolumeBakedTintsTexture.GatherRed(View.SharedPointClampedSampler, GatherUV);
 		const uint4 GatheredY = AmbientLightingVolumeBakedTintsTexture.GatherGreen(View.SharedPointClampedSampler, GatherUV);
+#else
+		// Integer formats can't be gathered on every platform, so load the same texels, clamped like the sampler.
+		uint2 TextureSize;
+		AmbientLightingVolumeBakedTintsTexture.GetDimensions(TextureSize.x, TextureSize.y);
+		const int2 Texel11 = min(Texel00 + 1, int2(TextureSize) - 1);
+		const uint2 S01 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel00.x, Texel11.y, 0));
+		const uint2 S11 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel11, 0));
+		const uint2 S10 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel11.x, Texel00.y, 0));
+		const uint2 S00 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel00, 0));
+		const uint4 GatheredX = uint4(S01.x, S11.x, S10.x, S00.x);
+		const uint4 GatheredY = uint4(S01.y, S11.y, S10.y, S00.y);
+#endif
 
 		// The top left sample, S00, holds the SelectionBits for every pixel of its 2x2 block.
 		const uint SelectionBits = UnpackALVBakedSelectionBits(uint2(GatheredX.w, GatheredY.w));
