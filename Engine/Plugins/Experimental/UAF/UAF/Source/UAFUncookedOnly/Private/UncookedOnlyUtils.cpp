@@ -2701,12 +2701,27 @@ void FUtils::DeleteVariable(UAnimNextVariableEntry* VariableEntry, bool bSetupUn
 	}
 }
 
-void FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName NewName, bool bSetupUndoRedo, bool bPrintPythonCommands)
+bool FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName NewName, bool bSetupUndoRedo, bool bPrintPythonCommands)
 {
+	// A variable named None cannot be compiled, and an empty string converts to None
+	if (NewName.IsNone())
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("FUtils::RenameVariable: Invalid name supplied."));
+		return false;
+	}
+
 	if (VariableEntry)
 	{
 		UUAFRigVMAsset* OuterRigVMAsset = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
 		check(OuterRigVMAsset);
+
+		// Two entries with the same name would make references to either of them ambiguous
+		const UUAFRigVMAssetEntry* ExistingEntry = GetEditorData(OuterRigVMAsset)->FindEntry(NewName);
+		if (ExistingEntry && ExistingEntry != VariableEntry)
+		{
+			UUAFRigVMAssetEditorData::ReportError(*FString::Printf(TEXT("FUtils::RenameVariable: Name '%s' is already used by another entry."), *NewName.ToString()));
+			return false;
+		}
 
 		FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_RenameVariable", "Modified Assets Rename Variable"), OuterRigVMAsset);
 		
@@ -2727,9 +2742,13 @@ void FUtils::RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName N
 		else
 		{
 			// Otherwise replace, potential, local references only 
-			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(ReplaceReference), bSetupUndoRedo, bPrintPythonCommands);		
+			ReplaceVariableReferences(GetEditorData(OuterRigVMAsset), FAnimNextSoftVariableReference(FindReference), FAnimNextSoftVariableReference(ReplaceReference), bSetupUndoRedo, bPrintPythonCommands);
 		}
-	}	
+
+		return true;
+	}
+
+	return false;
 }
 
 UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* VariableEntry, UUAFRigVMAsset* NewOuter, bool bSetupUndoRedo, bool bPrintPythonCommands)

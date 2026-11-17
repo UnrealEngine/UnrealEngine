@@ -116,6 +116,12 @@ void FAnimNextGraphItemDetails::Rename(const FWorkspaceOutlinerItemExport& Expor
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
 		UUAFRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UUAFRigVMAssetEditorData>();
 		FName NewName = FName(*InName.ToString());
+		// An empty name converts to None. A graph must keep a name that FindEntry can look up.
+		if (NewName.IsNone())
+		{
+			return;
+		}
+
 		UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(NewName);
 		if (ExistingEntry == nullptr && GraphData.GetEntry()->GetEntryName() != NewName)
 		{
@@ -130,9 +136,22 @@ bool FAnimNextGraphItemDetails::ValidateName(const FWorkspaceOutlinerItemExport&
 	const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
+		if (InName.IsEmptyOrWhitespace())
+		{
+			OutErrorMessage = LOCTEXT("EmptyNameError", "Empty names are not allowed");
+			return false;
+		}
+
+		const FName NewName = FName(*InName.ToString());
+		if (NewName.IsNone())
+		{
+			OutErrorMessage = LOCTEXT("NoneNameError", "None is a reserved name");
+			return false;
+		}
+
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
 		UUAFRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UUAFRigVMAssetEditorData>();
-		UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
+		UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(NewName);
 		if(ExistingEntry && GraphData.GetEntry() != ExistingEntry)
 		{
 			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this system");
