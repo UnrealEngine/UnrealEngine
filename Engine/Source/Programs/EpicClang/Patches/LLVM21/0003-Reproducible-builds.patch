@@ -1,0 +1,80 @@
+Subject: Reproducible builds
+
+Add -fmacro-prefix-map and -fdebug-prefix-map for EPIC_CLANG_PROJECT_ROOT and
+EPIC_CLANG_SDK_ROOT to strip absolute paths from all compiled objects.
+---
+ lld/COFF/Writer.cpp                        | 21 ++++++++++++++--
+ llvm/cmake/modules/HandleLLVMOptions.cmake | 29 ++++++++++++++++++++++
+ 2 files changed, 48 insertions(+), 2 deletions(-)
+
+diff --git a/lld/COFF/Writer.cpp b/lld/COFF/Writer.cpp
+--- a/lld/COFF/Writer.cpp
++++ b/lld/COFF/Writer.cpp
+@@ -1031,9 +1031,26 @@ void Writer::sortSections() {
+   if (!ctx.config.callGraphProfile.empty()) {
+     DenseMap<const SectionChunk *, int> order =
+         computeCallGraphProfileOrder(ctx);
++    // Several chunks can map to the same symbol name, because internal linkage
++    // symbols do not have to be unique across object files. TableGen emits
++    // identically named file static tables and functions into every target
++    // backend, so a single link can see several distinct MatchRegisterName or
++    // BuiltinInfo chunks, each with its own call graph priority. The priorities
++    // below are keyed by name, so all of those chunks collapse onto one entry,
++    // and a plain assignment would let whichever chunk this hash table happens
++    // to visit last decide the value. That visit order follows heap addresses
++    // and therefore varies from run to run, which makes the section layout, and
++    // with it the whole image, unreproducible. Keeping the lowest priority for
++    // each name is a commutative reduction, so the result no longer depends on
++    // the order the chunks are visited in. It also matches how the ELF port
++    // merges the priorities it derives from a symbol ordering file.
+     for (auto it : order) {
+-      if (DefinedRegular *sym = it.first->sym)
+-        ctx.config.order[sym->getName()] = it.second;
++      if (DefinedRegular *sym = it.first->sym) {
++        auto [entry, inserted] =
++            ctx.config.order.try_emplace(sym->getName(), it.second);
++        if (!inserted)
++          entry->second = std::min(entry->second, it.second);
++      }
+     }
+   }
+   if (!ctx.config.order.empty())
+diff --git a/llvm/cmake/modules/HandleLLVMOptions.cmake b/llvm/cmake/modules/HandleLLVMOptions.cmake
+--- a/llvm/cmake/modules/HandleLLVMOptions.cmake
++++ b/llvm/cmake/modules/HandleLLVMOptions.cmake
+@@ -1423,6 +1423,35 @@ if(LLVM_USE_RELATIVE_PATHS_IN_FILES)
+   endif()
+ endif()
+ 
++# AutoRTFM: Strip project root and SDK root from all embedded paths.
++# This ensures deployed binaries are identical regardless of checkout location.
++if(DEFINED EPIC_CLANG_PROJECT_ROOT AND NOT "${EPIC_CLANG_PROJECT_ROOT}" STREQUAL "")
++  if(MSVC)
++    # clang-cl: -ffile-prefix-map is not a recognized driver flag.
++    # Use -Xclang to pass cc1 flags directly. Need both forward-slash and
++    # backslash variants because __FILE__ on Windows uses backslashes.
++    string(REPLACE "/" "\\" _EPIC_CLANG_ROOT_NATIVE "${EPIC_CLANG_PROJECT_ROOT}")
++    append("-Xclang -fmacro-prefix-map=${EPIC_CLANG_PROJECT_ROOT}/=" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fmacro-prefix-map=${_EPIC_CLANG_ROOT_NATIVE}\\=" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fdebug-prefix-map=${EPIC_CLANG_PROJECT_ROOT}/=" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fdebug-prefix-map=${_EPIC_CLANG_ROOT_NATIVE}\\=" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++  else()
++    append("-ffile-prefix-map=${EPIC_CLANG_PROJECT_ROOT}/=" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++  endif()
++endif()
++
++if(DEFINED EPIC_CLANG_SDK_ROOT AND NOT "${EPIC_CLANG_SDK_ROOT}" STREQUAL "")
++  if(MSVC)
++    string(REPLACE "/" "\\" _EPIC_CLANG_SDK_NATIVE "${EPIC_CLANG_SDK_ROOT}")
++    append("-Xclang -fmacro-prefix-map=${EPIC_CLANG_SDK_ROOT}/=sdk/" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fmacro-prefix-map=${_EPIC_CLANG_SDK_NATIVE}\\=sdk/" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fdebug-prefix-map=${EPIC_CLANG_SDK_ROOT}/=sdk/" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++    append("-Xclang -fdebug-prefix-map=${_EPIC_CLANG_SDK_NATIVE}\\=sdk/" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++  else()
++    append("-ffile-prefix-map=${EPIC_CLANG_SDK_ROOT}/=sdk/" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
++  endif()
++endif()
++
+ set(LLVM_THIRD_PARTY_DIR  ${CMAKE_CURRENT_SOURCE_DIR}/../third-party CACHE STRING
+     "Directory containing third party software used by LLVM (e.g. googletest)")
+ 

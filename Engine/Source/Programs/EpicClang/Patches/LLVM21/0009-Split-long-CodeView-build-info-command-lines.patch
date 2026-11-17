@@ -1,0 +1,67 @@
+Subject: Split long CodeView build-info command lines
+
+A CodeView record cannot exceed 64 KB, so an LF_STRING_ID that carried a
+longer string had it silently truncated. Unreal Engine target command
+lines reach well past that, and a truncated command line breaks Live++
+hot reload, which reads the command line back out of the object file.
+
+Emit a string that does not fit in one record as a chain of LF_STRING_ID
+chunks gathered by an LF_SUBSTR_LIST, with the LF_STRING_ID that the
+LF_BUILDINFO points at carrying the trailing chunk and referring to the
+list. Strings that fit keep the single-record form.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp | 38 ++++++++++++++++++-
+ 1 file changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp b/llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp
+--- a/llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp
++++ b/llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp
+@@ -952,9 +952,45 @@ void CodeViewDebug::emitCompilerInformation() {
+   endSymbolRecord(CompilerEnd);
+ }
+ 
++// MaxStringIdChunkLength is how many string bytes one LF_STRING_ID record
++// carries when a string has to be split across several of them. A CodeView
++// record cannot exceed MaxRecordLength bytes, and an LF_STRING_ID spends some
++// of that budget on a record prefix, a type index and a null terminator. This
++// value sits far enough below the ceiling that the overhead never has to be
++// accounted for exactly.
++static constexpr size_t MaxStringIdChunkLength = 0xF000;
++
++// Writes S into the type table as an LF_STRING_ID and returns its type index.
++// A string too long for a single record is split into a chain of LF_STRING_ID
++// chunks that an LF_SUBSTR_LIST gathers, and the LF_STRING_ID this returns then
++// refers to that list and carries the trailing chunk. A reader recovers the
++// original string by concatenating the substrings in the list and then the
++// string on the record itself. Either form therefore hands the caller a single
++// index that names the whole string.
+ static TypeIndex getStringIdTypeIdx(GlobalTypeTableBuilder &TypeTable,
+                                     StringRef S) {
+-  StringIdRecord SIR(TypeIndex(0x0), S);
++  if (S.size() <= MaxStringIdChunkLength) {
++    StringIdRecord SIR(TypeIndex(0x0), S);
++    return TypeTable.writeLeafType(SIR);
++  }
++
++  // Everything but the trailing chunk goes into the substring list, and the
++  // trailing chunk stays on the LF_STRING_ID that points at the list. The loop
++  // therefore stops while a whole chunk is still in hand, which is also what
++  // keeps the tail from coming out empty when S divides evenly into chunks.
++  SmallVector<TypeIndex, 4> Substrings;
++  StringRef Tail = S;
++  while (Tail.size() > MaxStringIdChunkLength) {
++    StringIdRecord ChunkSIR(TypeIndex(0x0),
++                            Tail.take_front(MaxStringIdChunkLength));
++    Substrings.push_back(TypeTable.writeLeafType(ChunkSIR));
++    Tail = Tail.drop_front(MaxStringIdChunkLength);
++  }
++
++  StringListRecord SLR(TypeRecordKind::StringList, Substrings);
++  TypeIndex SubstrListIndex = TypeTable.writeLeafType(SLR);
++
++  StringIdRecord SIR(SubstrListIndex, Tail);
+   return TypeTable.writeLeafType(SIR);
+ }
+ 

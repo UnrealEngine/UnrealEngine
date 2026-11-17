@@ -1,0 +1,1774 @@
+Subject: AutoRTFM core
+
+---
+ clang/include/clang/AST/ASTContext.h          | 19 ++++
+ clang/include/clang/Basic/Attr.td             | 93 ++++++++++++++++++
+ .../include/clang/Basic/DiagnosticASTKinds.td | 22 +++++
+ .../clang/Basic/DiagnosticFrontendKinds.td    |  3 +
+ clang/include/clang/Basic/DiagnosticGroups.td |  9 ++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 96 +++++++++++++++++++
+ clang/include/clang/Basic/Features.def        |  2 +
+ clang/include/clang/Basic/LangOptions.def     |  1 +
+ clang/include/clang/Basic/LangOptions.h       | 22 +++++
+ clang/include/clang/Basic/Sanitizers.def      |  3 +
+ clang/include/clang/Basic/TokenKinds.def      |  4 +
+ clang/include/clang/Driver/Options.td         | 17 ++++
+ clang/include/clang/Sema/Sema.h               |  9 ++
+ clang/lib/AST/CMakeLists.txt                  |  6 ++
+ clang/lib/AST/ComputeDependence.cpp           |  2 +
+ clang/lib/AST/ExprConstant.cpp                | 13 +++
+ clang/lib/AST/ItaniumMangle.cpp               | 16 ++++
+ clang/lib/Analysis/CFG.cpp                    |  6 +-
+ clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
+ clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
+ clang/lib/CodeGen/CGDeclCXX.cpp               | 29 ++++++
+ clang/lib/CodeGen/CGException.cpp             |  3 +
+ clang/lib/CodeGen/CMakeLists.txt              |  2 +
+ clang/lib/CodeGen/CodeGenModule.cpp           |  5 +
+ clang/lib/CodeGen/ItaniumCXXABI.cpp           | 11 ++-
+ clang/lib/CodeGen/MicrosoftCXXABI.cpp         | 12 +++
+ clang/lib/Driver/ToolChain.cpp                |  3 +-
+ clang/lib/Driver/ToolChains/Clang.cpp         |  4 +
+ clang/lib/Frontend/InitPreprocessor.cpp       |  3 +
+ clang/lib/Parse/ParseExpr.cpp                 | 16 +++-
+ clang/lib/Parse/ParseExprCXX.cpp              | 16 +++-
+ clang/lib/Sema/Sema.cpp                       | 28 ++++++
+ clang/lib/Sema/SemaDecl.cpp                   | 61 ++++++++++++
+ clang/lib/Sema/SemaDeclAttr.cpp               | 25 +++++
+ clang/lib/Sema/SemaExpr.cpp                   | 14 ++-
+ clang/lib/Sema/SemaLambda.cpp                 |  7 ++
+ clang/lib/Sema/SemaOverload.cpp               |  9 ++
+ .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 86 +++++++++++++++++
+ lld/COFF/InputFiles.cpp                       | 38 +++++++-
+ llvm/include/llvm/Bitcode/LLVMBitCodes.h      |  3 +
+ llvm/include/llvm/IR/Attributes.td            |  4 +
+ llvm/include/llvm/IR/CallingConv.h            |  2 +
+ llvm/lib/AsmParser/LLParser.cpp               | 12 +++
+ llvm/lib/Bitcode/Reader/BitcodeReader.cpp     |  6 ++
+ llvm/lib/Bitcode/Writer/BitcodeWriter.cpp     |  4 +
+ .../CodeGen/TargetLoweringObjectFileImpl.cpp  |  9 ++
+ llvm/lib/IR/Attributes.cpp                    |  8 ++
+ llvm/lib/Passes/PassBuilder.cpp               |  1 +
+ llvm/lib/Passes/PassRegistry.def              |  2 +
+ llvm/lib/Target/X86/X86CallingConv.td         |  2 +
+ llvm/lib/Target/X86/X86RegisterInfo.cpp       |  4 +
+ llvm/lib/Transforms/IPO/FunctionAttrs.cpp     |  4 +-
+ .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
+ llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
+ 54 files changed, 819 insertions(+), 17 deletions(-)
+
+diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
+--- a/clang/include/clang/AST/ASTContext.h
++++ b/clang/include/clang/AST/ASTContext.h
+@@ -42,6 +42,7 @@
+ #include "llvm/ADT/StringSet.h"
+ #include "llvm/ADT/TinyPtrVector.h"
+ #include "llvm/Support/TypeSize.h"
++#include <memory>
+ #include <optional>
+ 
+ namespace llvm {
+@@ -113,6 +114,11 @@ class VarTemplateDecl;
+ class VTableContextBase;
+ class XRayFunctionFilter;
+ 
++namespace AutoRTFM {
++class FModuleDefaults;
++class ModeTracker;
++} // namespace AutoRTFM
++
+ /// A simple array of base specifiers.
+ typedef SmallVector<CXXBaseSpecifier *, 4> CXXCastPath;
+ 
+@@ -737,6 +743,19 @@ public:
+   IntrusiveRefCntPtr<ExternalASTSource> ExternalSource;
+   ASTMutationListener *Listener = nullptr;
+ 
++  /// Raw alias to Sema::AutoRTFMModeTracker. Set by Sema when -fautortfm is
++  /// enabled; null otherwise. Lets non-Sema callers (CodeGen, constant-
++  /// expression evaluation) reach the tracker without going through Sema.
++  clang::AutoRTFM::ModeTracker *AutoRTFMModeTracker = nullptr;
++
++  /// The AutoRTFM module default-mode table parsed from
++  /// -autortfm-module-defaults, built on the first query by
++  /// clang::AutoRTFM::GetModuleDefaults(). Held here rather than in Sema so that
++  /// a tooling client which never builds a Sema still reads it, and so that a
++  /// process holding several translation units at once, which is what a language
++  /// server does, keeps their command lines apart.
++  std::shared_ptr<clang::AutoRTFM::FModuleDefaults> AutoRTFMModuleDefaults;
++
+   /// Returns the clang bytecode interpreter context.
+   interp::Context &getInterpContext();
+ 
+diff --git a/clang/include/clang/Basic/Attr.td b/clang/include/clang/Basic/Attr.td
+--- a/clang/include/clang/Basic/Attr.td
++++ b/clang/include/clang/Basic/Attr.td
+@@ -2325,6 +2325,99 @@ def NoConvergent : InheritableAttr {
+ 
+ def : MutualExclusions<[Convergent, NoConvergent]>;
+ 
++def AutoRTFM : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm">, GCC<"autortfm">];
++  let Args = [UnsignedArgument<"Mode">,
++              ExprArgument<"Condition", /*opt=*/1>];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function, Record]>;
++  let LateParsed = LateAttrParseStandard;
++  let TemplateDependent = 1;
++  let PragmaAttributeSupport = 1;
++}
++
++def AutoRTFMImplicitMode : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm_implicit_mode">, GCC<"autortfm_implicit_mode">];
++  let Args = [UnsignedArgument<"Mode">];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[ParmVar]>;
++}
++
++def AutoRTFMNoSanitize : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm_no_sanitize">, GCC<"autortfm_no_sanitize">];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function, Record]>;
++  let LateParsed = LateAttrParseStandard;
++  let TemplateDependent = 1;
++  let PragmaAttributeSupport = 1;
++}
++
++def AutoRTFMInlinedQuery : InheritableAttr {
++  let Spellings = [CXX11<"clang", "autortfm_inlined_query">, GCC<"autortfm_inlined_query">];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function]>;
++}
++
++def AutoRTFMOverrideMayDisable : InheritableAttr {
++  let Spellings = [CXX11<"clang", "autortfm_override_may_disable">, GCC<"autortfm_override_may_disable">];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function, Record]>;
++}
++
++def AutoRTFMCallerMustBeEnabled : DeclOrStmtAttr {
++  let Spellings = [CXX11<"clang", "autortfm_caller_must_be_enabled">, GCC<"autortfm_caller_must_be_enabled">];
++  let Args = [ExprArgument<"Condition", /*opt=*/1>];
++  let Documentation = [Undocumented];
++  let Subjects = SubjectList<[Function, Record]>;
++  let LateParsed = LateAttrParseStandard;
++  let TemplateDependent = 1;
++  let PragmaAttributeSupport = 1;
++}
++
++def AutoRTFMResolvedMode : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It carries the AutoRTFM mode that inference settled on for a function
++  // whose body lives in an AST file, stamped there while that file was
++  // produced. A mode depends only on the transitive callee closure, which is
++  // a property of the source, so a frozen answer is the same in every
++  // translation unit and a consumer can read it here instead of re-deriving
++  // it from a call graph it would first have to rebuild.
++  let Spellings = [];
++  let Args = [UnsignedArgument<"Mode">];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
++def AutoRTFMInferredDisableReason : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It names the callee whose own disabled mode is why inference settled on
++  // `disable` for the annotated function, and accompanies an
++  // AutoRTFMResolvedMode carrying that answer. Following the reason from one
++  // function to the next reaches the explicitly disabled function at the root,
++  // which is what the disabled-call diagnostic reports as the cause. Without
++  // it a consumer that reads a mode out of an AST file, rather than deriving
++  // it, has no way to name anything but the immediate callee.
++  let Spellings = [];
++  let Args = [DeclArgument<Function, "Reason">];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
++def AutoRTFMValidated : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It marks a function whose outgoing call edges were all decidable, and were
++  // decided, while the AST file that owns its body was produced, and for which
++  // the same holds of everything reachable from it. Consumers of that file
++  // neither re-record nor re-validate such a body, and do not walk through it
++  // looking for one that still needs either.
++  let Spellings = [];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
+ def NoInline : DeclOrStmtAttr {
+   let Spellings = [CustomKeyword<"__noinline__">, GCC<"noinline">,
+                    CXX11<"clang", "noinline">, C23<"clang", "noinline">,
+diff --git a/clang/include/clang/Basic/DiagnosticASTKinds.td b/clang/include/clang/Basic/DiagnosticASTKinds.td
+--- a/clang/include/clang/Basic/DiagnosticASTKinds.td
++++ b/clang/include/clang/Basic/DiagnosticASTKinds.td
+@@ -1061,4 +1061,26 @@ def warn_unpacked_field
+ def warn_unaligned_access : Warning<
+   "field %1 within %0 is less aligned than %2 and is usually due to %0 being "
+   "packed, which can lead to unaligned accesses">, InGroup<UnalignedAccess>, DefaultIgnore;
++
++// AutoRTFM errors
++def err_autortfm_exclusive_attributes : Error<
++  "attribute %1 cannot be used with %0">;
++def err_autortfm_repeated_different_mode : Error<
++  "[[clang::autortfm]] attribute mode %0 cannot be used with mode %1">;
++def err_autortfm_repeated_with_condition : Error<
++  "[[clang::autortfm]] attribute mode %0 cannot be repeated with conditions">;
++def err_autortfm_mode_not_constant_expr : Error<
++  "[[clang::autortfm]] attribute mode is not a constant int expression">;
++def err_autortfm_mode_not_int : Error<
++  "[[clang::autortfm]] attribute mode needs to be an int, but was %1">;
++def err_autortfm_mode_invalid_value : Error<
++  "[[clang::autortfm]] attribute mode has invalid value: %1">;
++def err_autortfm_condition_not_bool_or_int : Error<
++  "[[clang::autortfm]] attribute condition needs to be an int or bool, but was %1">;
++def err_autortfm_invalid_condition : Error<
++  "invalid condition expression for [[clang::autortfm]] attribute">;
++def err_autortfm_declcall_invalid_usage : Error<
++  "__autortfm_declcall can only be used directly within __autortfm_get_mode">;
++def err_autortfm_declcall_invalid_expr : Error<
++  "__autortfm_declcall can only be used with a call expression">;
+ }
+diff --git a/clang/include/clang/Basic/DiagnosticFrontendKinds.td b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
+--- a/clang/include/clang/Basic/DiagnosticFrontendKinds.td
++++ b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
+@@ -400,4 +400,7 @@ def err_cir_to_cir_transform_failed : Error<
+ def err_cir_verification_failed_pre_passes : Error<
+     "CIR module verification error before running CIR-to-CIR passes">,
+     DefaultFatal;
++def err_autortfm_error_reading_mapping_files : Error<"error reading AutoRTFM mapping file(s): %0">;
++def err_autortfm_error_reading_module_defaults_files : Error<"error reading AutoRTFM module defaults file(s): %0">;
++
+ }
+diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
+--- a/clang/include/clang/Basic/DiagnosticGroups.td
++++ b/clang/include/clang/Basic/DiagnosticGroups.td
+@@ -1752,6 +1752,15 @@ def BitIntExtension : DiagGroup<"bit-int-extension">;
+ // Warnings about misuse of ExtractAPI options.
+ def ExtractAPIMisuse : DiagGroup<"extractapi-misuse">;
+ 
++// -Wautortfm-undeclared-default-mode fires when the AutoRTFM default mode of a
++// declaration is asked for and the file it was written in belongs to no module
++// named by -autortfm-module-defaults, and is not a system header. The build
++// system did not describe that file, so the mode resolved here can disagree with
++// the mode published by the module that does own it. It is an error by default;
++// -Wno-error=autortfm-undeclared-default-mode downgrades it while a tree is
++// migrated.
++def AutoRTFMUndeclaredDefaultMode : DiagGroup<"autortfm-undeclared-default-mode">;
++
+ // Warnings about using the non-standard extension having an explicit specialization
+ // with a storage class specifier.
+ def ExplicitSpecializationStorageClass : DiagGroup<"explicit-specialization-storage-class">;
+diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+--- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
++++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+@@ -13482,4 +13482,100 @@ def err_acc_device_type_multiple_archs
+ // AMDGCN builtins diagnostics
+ def err_amdgcn_load_lds_size_invalid_value : Error<"invalid size value">;
+ def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
++
++// AutoRTFM errors
++def err_autortfm_condition_not_supported_here : Error<
++  "[[clang::autortfm]] attribute with condition cannot be used here">;
++def note_autortfm_first_decl_is_friend : Note<
++  "the first declaration is a friend declaration which cannot carry %0; "
++  "add a namespace-scope forward declaration of the function with %0 before "
++  "the class definition">;
++
++def err_autortfm_infer_without_body : Error<
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 annotated with autortfm(infer) must have a visible body">;
++
++def err_autortfm_call_disabled_from_enabled : Error<
++  "call to AutoRTFM-disabled "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 from AutoRTFM-enabled "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}2 "
++  "%3">;
++def note_autortfm_call_chain_via_inferred : Note<
++  "via AutoRTFM-inferred "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1">;
++def note_autortfm_disabled_callee_declared_here : Note<
++  "declaration of AutoRTFM-disabled "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 here">;
++def note_autortfm_mode_attribute_declared_here : Note<
++  "%0 declared here">;
++def note_autortfm_mode_attribute_declared_on_here : Note<
++  "%0 declared on %1 %2 here">;
++def note_autortfm_unrecognized_guard : Note<
++  "this condition was not recognized as an AutoRTFM closed-context guard; "
++  "supported guard shapes are direct or negated calls to AutoRTFM::IsClosed / "
++  "IsTransactional / IsIdle / IsCommitting / IsAborting / IsRetrying / "
++  "ContextStatus(), and AutoRTFM::UnreachableIfClosed / "
++  "UnreachableIfTransactional preceding the call">;
++def note_autortfm_disabled_call_fixit : Note<
++  "to fix, either: (1) Add AUTORTFM_DISABLE to the caller if it should not be "
++  "called in a transaction; (2) add AutoRTFM::UnreachableIfClosed() before the "
++  "call if the code path is unreachable in a transaction; or (3) add "
++  "AUTORTFM_INFER to the callee if it is a template that should adapt to its "
++  "instantiation">;
++def note_autortfm_see_modes_and_attributes_doc : Note<
++  "see Engine/Source/Runtime/AutoRTFM/Documentation/ModesAndAttributes.md "
++  "for more information">;
++def note_autortfm_mode_from_module_default : Note<"%0 is the default AutoRTFM mode for module '%1'">;
++
++def warn_autortfm_undeclared_default_mode : Warning<
++  "no AutoRTFM module default mode is declared for '%0'">,
++  InGroup<AutoRTFMUndeclaredDefaultMode>, DefaultError;
++def note_autortfm_undeclared_default_mode_fixit : Note<
++  "this file is not part of any known module definition">;
++def note_autortfm_undeclared_default_mode_suppresses : Note<
++  "mode errors that depend on the AutoRTFM default mode of this file are "
++  "not reported">;
++
++def err_autortfm_override_mode_mismatch : Error<
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 has AutoRTFM mode %2 but overrides "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}3 "
++  "which has mode %4">;
++def note_autortfm_overridden_method_declared_here : Note<
++  "overridden "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 declared here with mode %2">;
++def note_autortfm_override_mode_fixit : Note<
++  "to fix, either: (1) change the override to a mode other than "
++  "AUTORTFM_DISABLE; (2) change the base virtual to AUTORTFM_DISABLE; or "
++  "(3) annotate the base virtual with AUTORTFM_OVERRIDE_MAY_DISABLE "
++  "if every closed-context call site of the base virtual is guarded">;
++
++def err_autortfm_call_requires_enabled_caller : Error<
++  "call to "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 must be made from an AutoRTFM-enabled function, but "
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}2 "
++  "%3 has mode %4">;
++def note_autortfm_caller_must_be_enabled_declared_here : Note<
++  "%select{function|lambda|default constructor|copy constructor|move constructor|"
++  "constructor|destructor|copy assignment operator|move assignment operator}0 "
++  "%1 requires an AutoRTFM-enabled caller; declared here">;
++def note_autortfm_caller_must_be_enabled_fixit : Note<
++  "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
++  "from a AutoRTFM-open or AutoRTFM-disabled function">;
++
+ } // end of sema component.
+diff --git a/clang/include/clang/Basic/Features.def b/clang/include/clang/Basic/Features.def
+--- a/clang/include/clang/Basic/Features.def
++++ b/clang/include/clang/Basic/Features.def
+@@ -377,6 +377,8 @@ EXTENSION(cuda_implicit_host_device_templates, LangOpts.CUDA && LangOpts.Offload
+ 
+ // C++2d type-aware allocators
+ EXTENSION(cxx_type_aware_allocators, true)
++// AutoRTFM Features
++FEATURE(autortfm_sanitizer, LangOpts.Sanitize.has(SanitizerKind::AutoRTFM))
+ 
+ #undef EXTENSION
+ #undef FEATURE
+diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
+--- a/clang/include/clang/Basic/LangOptions.def
++++ b/clang/include/clang/Basic/LangOptions.def
+@@ -116,6 +116,7 @@ LANGOPT(Coroutines        , 1, 0, NotCompatible, "C++20 coroutines")
+ LANGOPT(CoroAlignedAllocation, 1, 0, NotCompatible, "prefer Aligned Allocation according to P2014 Option 2")
+ LANGOPT(DllExportInlines  , 1, 1, NotCompatible, "dllexported classes dllexport inline methods")
+ LANGOPT(ExperimentalLibrary, 1, 0, NotCompatible, "enable unstable and experimental library features")
++LANGOPT(AutoRTFM          , 1, 0, NotCompatible, "AutoRTFM")
+ 
+ LANGOPT(PointerAuthIntrinsics, 1, 0, NotCompatible, "pointer authentication intrinsics")
+ LANGOPT(PointerAuthCalls  , 1, 0, NotCompatible, "function pointer authentication")
+diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic/LangOptions.h
+--- a/clang/include/clang/Basic/LangOptions.h
++++ b/clang/include/clang/Basic/LangOptions.h
+@@ -554,6 +554,28 @@ public:
+   /// (files, functions) should or should not be instrumented.
+   std::vector<std::string> ProfileListFiles;
+ 
++  /// Paths to AutoRTFM function mapping definition files (-autortfm-mappings).
++  /// Consumed by the frontend AutoRTFM ModeTracker (for disable-mode overrides
++  /// applied at end of Sema) and by the LLVM AutoRTFM passes (for open-to-closed
++  /// function mappings emitted into the IR).
++  std::vector<std::string> AutoRTFMFunctionMappingFiles;
++
++  /// Paths to AutoRTFM module default-mode definition files
++  /// (-autortfm-module-defaults). Each one maps a directory to the AutoRTFM mode
++  /// that declarations written under it default to, which is how the build system
++  /// tells the frontend what a module publishes. Consumed by the frontend only:
++  /// the LLVM AutoRTFM passes read the mode CodeGen resolved from this and
++  /// stamped, never the file.
++  std::vector<std::string> AutoRTFMModuleDefaultsFiles;
++
++  /// When true, AutoRTFM does not report a mode error that rests on the stand-in
++  /// default of a file no module default declares, and the undeclared-mode
++  /// diagnostic says so. Such a file is already reported by that diagnostic, and
++  /// a tool that routinely parses a header under another module's command line
++  /// sets this so the stand-in does not produce errors a build would not. It has
++  /// no command-line spelling.
++  bool AutoRTFMSkipUndeclaredDefaultModeErrors = false;
++
+   clang::ObjCRuntime ObjCRuntime;
+ 
+   CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;
+diff --git a/clang/include/clang/Basic/Sanitizers.def b/clang/include/clang/Basic/Sanitizers.def
+--- a/clang/include/clang/Basic/Sanitizers.def
++++ b/clang/include/clang/Basic/Sanitizers.def
+@@ -195,6 +195,9 @@ SANITIZER_GROUP("bounds", Bounds, ArrayBounds | LocalBounds)
+ // Scudo hardened allocator
+ SANITIZER("scudo", Scudo)
+ 
++// AutoRTFMSanitizer
++SANITIZER("autortfm", AutoRTFM)
++
+ // Magic group, containing all sanitizers. For example, "-fno-sanitize=all"
+ // can be used to disable all the sanitizers.
+ SANITIZER_GROUP("all", All, ~SanitizerMask())
+diff --git a/clang/include/clang/Basic/TokenKinds.def b/clang/include/clang/Basic/TokenKinds.def
+--- a/clang/include/clang/Basic/TokenKinds.def
++++ b/clang/include/clang/Basic/TokenKinds.def
+@@ -801,6 +801,10 @@ KEYWORD(__builtin_bit_cast               , KEYALL)
+ KEYWORD(__builtin_available              , KEYALL)
+ KEYWORD(__builtin_sycl_unique_stable_name, KEYSYCL)
+ 
++// AutoRTFM Extensions.
++UNARY_EXPR_OR_TYPE_TRAIT(__autortfm_get_mode, AutoRTFMGetMode, KEYCXX)
++UNARY_EXPR_OR_TYPE_TRAIT(__autortfm_declcall, AutoRTFMDeclcall, KEYCXX)
++
+ // Keywords defined by Attr.td.
+ // The "EMPTY ## X" is used to prevent early macro-expansion of the keyword.
+ #ifndef KEYWORD_ATTRIBUTE
+diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/Options.td
+--- a/clang/include/clang/Driver/Options.td
++++ b/clang/include/clang/Driver/Options.td
+@@ -1653,6 +1653,23 @@ defm coro_aligned_allocation : BoolFOption<"coro-aligned-allocation",
+           "Prefer aligned allocation for C++ Coroutines">,
+   NegFlag<SetFalse>>;
+ 
++defm autortfm : BoolFOption<"autortfm",
++  LangOpts<"AutoRTFM">, DefaultFalse,
++  PosFlag<SetTrue, [], [CC1Option, ClangOption, CLOption], "Enable AutoRTFM">,
++  NegFlag<SetFalse>>;
++
++def autortfm_mappings : JoinedOrSeparate<["-"], "autortfm-mappings">,
++  LangOpts<"AutoRTFM">,
++  Visibility<[CC1Option, ClangOption, CLOption]>,
++  HelpText<"Path to an AutoRTFM function-map definition file">,
++  MarshallingInfoStringVector<LangOpts<"AutoRTFMFunctionMappingFiles">>;
++
++def autortfm_module_defaults : JoinedOrSeparate<["-"], "autortfm-module-defaults">,
++  LangOpts<"AutoRTFM">,
++  Visibility<[CC1Option, ClangOption, CLOption]>,
++  HelpText<"Path to an AutoRTFM module default-mode definition file">,
++  MarshallingInfoStringVector<LangOpts<"AutoRTFMModuleDefaultsFiles">>;
++
+ defm experimental_library : BoolFOption<"experimental-library",
+   LangOpts<"ExperimentalLibrary">, DefaultFalse,
+   PosFlag<SetTrue, [], [ClangOption, CC1Option, CLOption],
+diff --git a/clang/include/clang/Sema/Sema.h b/clang/include/clang/Sema/Sema.h
+--- a/clang/include/clang/Sema/Sema.h
++++ b/clang/include/clang/Sema/Sema.h
+@@ -194,6 +194,10 @@ class UnresolvedSetImpl;
+ class UnresolvedSetIterator;
+ class VisibleDeclConsumer;
+ 
++namespace AutoRTFM {
++class ModeTracker;
++} // namespace AutoRTFM
++
+ namespace sema {
+ class BlockScopeInfo;
+ class Capture;
+@@ -888,6 +892,11 @@ public:
+        CodeCompleteConsumer *CompletionConsumer = nullptr);
+   ~Sema();
+ 
++  /// Per-Sema AutoRTFM mode tracker, owned via unique_ptr so it auto-destructs
++  /// with Sema. Set when -fautortfm is enabled, otherwise null. ASTContext
++  /// holds a raw alias (Context.AutoRTFMModeTracker) for non-Sema callers.
++  std::unique_ptr<clang::AutoRTFM::ModeTracker> AutoRTFMModeTracker;
++
+   /// Perform initialization that occurs after the parser has been
+   /// initialized but before it parses anything.
+   void Initialize();
+diff --git a/clang/lib/AST/CMakeLists.txt b/clang/lib/AST/CMakeLists.txt
+--- a/clang/lib/AST/CMakeLists.txt
++++ b/clang/lib/AST/CMakeLists.txt
+@@ -134,6 +134,12 @@ add_clang_library(clangAST
+   VTableBuilder.cpp
+   VTTBuilder.cpp
+ 
++  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/AutoRTFM.cpp"
++  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/ModeResolution.cpp"
++  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/ModuleDefaults.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ParseExternalMappings.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Utils.cpp"
++
+   LINK_LIBS
+   clangBasic
+   clangLex
+diff --git a/clang/lib/AST/ComputeDependence.cpp b/clang/lib/AST/ComputeDependence.cpp
+--- a/clang/lib/AST/ComputeDependence.cpp
++++ b/clang/lib/AST/ComputeDependence.cpp
+@@ -89,6 +89,8 @@ ExprDependence clang::computeDependence(UnaryExprOrTypeTraitExpr *E) {
+   // Check to see if we are in the situation where alignof(decl) should be
+   // dependent because decl's alignment is dependent.
+   auto ExprKind = E->getKind();
++  if (ExprKind == UETT_AutoRTFMGetMode || ExprKind == UETT_AutoRTFMDeclcall)
++    Deps |= ArgDeps & ExprDependence::Value;
+   if (ExprKind != UETT_AlignOf && ExprKind != UETT_PreferredAlignOf)
+     return Deps;
+   if ((Deps & ExprDependence::Value) && (Deps & ExprDependence::Instantiation))
+diff --git a/clang/lib/AST/ExprConstant.cpp b/clang/lib/AST/ExprConstant.cpp
+--- a/clang/lib/AST/ExprConstant.cpp
++++ b/clang/lib/AST/ExprConstant.cpp
+@@ -50,6 +50,7 @@
+ #include "clang/AST/StmtVisitor.h"
+ #include "clang/AST/Type.h"
+ #include "clang/AST/TypeLoc.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/Builtins.h"
+ #include "clang/Basic/DiagnosticSema.h"
+ #include "clang/Basic/TargetBuiltins.h"
+@@ -14997,6 +14998,18 @@ bool IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr(
+     Info.FFDiag(E->getBeginLoc());
+     return false;
+   }
++  case UETT_AutoRTFMGetMode: {
++    autortfm_mode Mode = autortfm_mode_enable;
++    if (clang::AutoRTFM::EvaluateAutoRTFMGetMode(Info.Ctx, E, Mode)) {
++      return Success(static_cast<int>(Mode), E);
++    }
++    return false;
++  }
++  case UETT_AutoRTFMDeclcall: {
++    Info.CCEDiag(E, diag::err_autortfm_declcall_invalid_usage)
++        << E->getSourceRange();
++    return false;
++  }
+   }
+ 
+   llvm_unreachable("unknown expr/type trait");
+diff --git a/clang/lib/AST/ItaniumMangle.cpp b/clang/lib/AST/ItaniumMangle.cpp
+--- a/clang/lib/AST/ItaniumMangle.cpp
++++ b/clang/lib/AST/ItaniumMangle.cpp
+@@ -5469,6 +5469,22 @@ recurse:
+       Diags.Report(E->getExprLoc(), DiagID) << getTraitSpelling(SAE->getKind());
+       return;
+     }
++    case UETT_AutoRTFMGetMode: {
++      DiagnosticsEngine &Diags = Context.getDiags();
++      unsigned DiagID = Diags.getCustomDiagID(
++          DiagnosticsEngine::Error,
++          "cannot yet mangle __autortfm_get_mode expression");
++      Diags.Report(DiagID);
++      return;
++    }
++    case UETT_AutoRTFMDeclcall: {
++      DiagnosticsEngine &Diags = Context.getDiags();
++      unsigned DiagID = Diags.getCustomDiagID(
++          DiagnosticsEngine::Error,
++          "cannot yet mangle __autortfm_declcall expression");
++      Diags.Report(DiagID);
++      return;
++    }
+     }
+     break;
+   }
+diff --git a/clang/lib/Analysis/CFG.cpp b/clang/lib/Analysis/CFG.cpp
+--- a/clang/lib/Analysis/CFG.cpp
++++ b/clang/lib/Analysis/CFG.cpp
+@@ -2103,7 +2103,7 @@ void CFGBuilder::addImplicitDtorsForDestructor(const CXXDestructorDecl *DD) {
+     // (which is different from the current class) is responsible for
+     // destroying them.
+     const CXXRecordDecl *CD = VI.getType()->getAsCXXRecordDecl();
+-    if (CD && !CD->hasTrivialDestructor()) {
++    if (CD && CD->hasDefinition() && !CD->hasTrivialDestructor()) {
+       autoCreateBlock();
+       appendBaseDtor(Block, &VI);
+     }
+@@ -2113,7 +2113,7 @@ void CFGBuilder::addImplicitDtorsForDestructor(const CXXDestructorDecl *DD) {
+   for (const auto &BI : RD->bases()) {
+     if (!BI.isVirtual()) {
+       const CXXRecordDecl *CD = BI.getType()->getAsCXXRecordDecl();
+-      if (CD && !CD->hasTrivialDestructor()) {
++      if (CD && CD->hasDefinition() && !CD->hasTrivialDestructor()) {
+         autoCreateBlock();
+         appendBaseDtor(Block, &BI);
+       }
+@@ -2134,7 +2134,7 @@ void CFGBuilder::addImplicitDtorsForDestructor(const CXXDestructorDecl *DD) {
+     }
+ 
+     if (const CXXRecordDecl *CD = QT->getAsCXXRecordDecl())
+-      if (!CD->hasTrivialDestructor()) {
++      if (CD->hasDefinition() && !CD->hasTrivialDestructor()) {
+         autoCreateBlock();
+         appendMemberDtor(Block, FI);
+       }
+diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.cpp
+--- a/clang/lib/CodeGen/BackendUtil.cpp
++++ b/clang/lib/CodeGen/BackendUtil.cpp
+@@ -21,6 +21,7 @@
+ #include "llvm/Analysis/GlobalsModRef.h"
+ #include "llvm/Analysis/TargetLibraryInfo.h"
+ #include "llvm/Analysis/TargetTransformInfo.h"
++#include "llvm/AutoRTFM/Passes.h"
+ #include "llvm/Bitcode/BitcodeReader.h"
+ #include "llvm/Bitcode/BitcodeWriter.h"
+ #include "llvm/Bitcode/BitcodeWriterPass.h"
+@@ -1086,6 +1087,19 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
+     // Don't add sanitizers if we are here from ThinLTO PostLink. That already
+     // done on PreLink stage.
+     if (!IsThinLTOPostLink) {
++      if (auto Result = llvm::AutoRTFM::ParseExternalMappings(*VFS, LangOpts.AutoRTFMFunctionMappingFiles)) {
++        auto ExternalMappings = std::make_shared<llvm::AutoRTFM::FExternalMappings>(std::move(*Result));
++        bool const AutoRTFMSanitizer = LangOpts.Sanitize.has(SanitizerKind::AutoRTFM);
++        PB.registerPipelineStartEPCallback([this, ExternalMappings, AutoRTFMSanitizer](ModulePassManager &MPM, OptimizationLevel Level) {
++          MPM.addPass(llvm::AutoRTFM::EarlyPass(ExternalMappings, LangOpts.AutoRTFM, LangOpts.CXXExceptions, AutoRTFMSanitizer));
++        });
++        PB.registerOptimizerLastEPCallback([this, ExternalMappings, AutoRTFMSanitizer](ModulePassManager &MPM, OptimizationLevel Level, ThinOrFullLTOPhase) {
++          MPM.addPass(llvm::AutoRTFM::InstrumentationPass(ExternalMappings, LangOpts.AutoRTFM, AutoRTFMSanitizer));
++        });
++      } else {
++        Diags.Report(diag::err_autortfm_error_reading_mapping_files)
++            << toString(Result.takeError());
++      }
+       addSanitizers(TargetTriple, CodeGenOpts, LangOpts, PB);
+       addKCFIPass(TargetTriple, LangOpts, PB);
+     }
+diff --git a/clang/lib/CodeGen/CGCall.cpp b/clang/lib/CodeGen/CGCall.cpp
+--- a/clang/lib/CodeGen/CGCall.cpp
++++ b/clang/lib/CodeGen/CGCall.cpp
+@@ -27,6 +27,7 @@
+ #include "clang/AST/Decl.h"
+ #include "clang/AST/DeclCXX.h"
+ #include "clang/AST/DeclObjC.h"
++#include "clang/AutoRTFM/CodeGen.h"
+ #include "clang/Basic/CodeGenOptions.h"
+ #include "clang/Basic/TargetInfo.h"
+ #include "clang/CodeGen/CGFunctionInfo.h"
+@@ -5843,6 +5844,17 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
+     pushFullExprCleanup<CallLifetimeEnd>(NormalEHLifetimeMarker, SRetPtr,
+                                          UnusedReturnSizePtr);
+ 
++  // AutoRTFM mode-marker emission. When the resolved mode of the call site
++  // differs from the caller's mode (and is not a default mode), wrap the
++  // call with autortfm_begin_mode / autortfm_end_mode so that downstream
++  // passes (`ComputeInstructionModes`, `ConvertModeMarkers`) can recover
++  // the per-instruction mode after inlining. The matrix and emission
++  // shapes (regular call / throwing call with EH cleanup / musttail
++  // operand-bundle) are implemented in clang/AutoRTFM/CodeGen.cpp.
++  clang::AutoRTFM::CodeGen::CallSiteMarker AutoRTFMMarker =
++      clang::AutoRTFM::CodeGen::BeginCallSiteMarker(*this, TargetDecl,
++                                                    IsMustTail);
++
+   llvm::BasicBlock *InvokeDest = CannotThrow ? nullptr : getInvokeDest();
+ 
+   SmallVector<llvm::OperandBundleDef, 1> BundleList =
+@@ -5855,6 +5867,13 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
+   // Add the pointer-authentication bundle.
+   EmitPointerAuthOperandBundle(ConcreteCallee.getPointerAuthInfo(), BundleList);
+ 
++  // For musttail calls we cannot place end_mode between the call and the
++  // ret, so the (handle, mode) pair travels as an operand bundle that
++  // `ConvertModeMarkers` later turns into an explicit end_mode if the
++  // musttail decays during inlining.
++  clang::AutoRTFM::CodeGen::AddMustTailBundle(*this, AutoRTFMMarker,
++                                              IsMustTail, BundleList);
++
+   if (const FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(CurFuncDecl))
+     if (FD->hasAttr<StrictFPAttr>())
+       // All calls within a strictfp function are marked strictfp
+@@ -5883,6 +5902,20 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
+   if (callOrInvoke)
+     *callOrInvoke = CI;
+ 
++  // AutoRTFM mode-marker emission - normal-path end_mode + pop EH
++  // cleanup. The matching begin_mode and the (possibly invoke-promoting)
++  // EH cleanup were emitted before the call above; here we close the
++  // region on the straight-line path and tear the cleanup down. Musttail
++  // calls were closed via the operand bundle and AutoRTFMMarker.HasCleanup
++  // is false for them, so this is a no-op.
++  //
++  // Passing `CI` lets the helper run the noexcept fix-up: when the
++  // caller is noexcept, Clang's EHScopeStack silently drops the EH side
++  // of our cleanup (terminate scope absorbs all EH cleanups), so we
++  // need to manually splice an end_mode block onto the invoke's unwind
++  // edge.
++  clang::AutoRTFM::CodeGen::EndCallSiteMarker(*this, AutoRTFMMarker, CI);
++
+   // If this is within a function that has the guard(nocf) attribute and is an
+   // indirect call, add the "guard_nocf" attribute to this call to indicate that
+   // Control Flow Guard checks should not be added, even if the call is inlined.
+diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
+--- a/clang/lib/CodeGen/CGDeclCXX.cpp
++++ b/clang/lib/CodeGen/CGDeclCXX.cpp
+@@ -18,6 +18,7 @@
+ #include "CodeGenFunction.h"
+ #include "TargetInfo.h"
+ #include "clang/AST/Attr.h"
++#include "clang/AutoRTFM/CodeGen.h"
+ #include "clang/Basic/LangOptions.h"
+ #include "llvm/ADT/StringExtras.h"
+ #include "llvm/IR/Intrinsics.h"
+@@ -207,6 +208,23 @@ void CodeGenFunction::EmitCXXGlobalVarDeclInit(const VarDecl &D,
+   ConstantAddress DeclAddr(
+       DeclPtr, GV->getValueType(), getContext().getDeclAlign(&D));
+ 
++  // For block-scope static locals under -fautortfm in enable-mode
++  // callers, bracket the initializer evaluation with
++  //   autortfm_pre_static_local_initializer()
++  //   autortfm_begin_mode(open)
++  //     ... init body ...
++  //   autortfm_end_mode(handle, open)
++  //   autortfm_post_static_local_initializer()
++  // so the init runs in open mode at runtime (not in the enclosing
++  // function's transactional context) and the runtime sees the
++  // entering/leaving transitions for NonTransactionalScope state.
++  //
++  // The wrap is implemented in clang/AutoRTFM/CodeGen.cpp; the prologue
++  // / epilogue calls below are no-ops when D is not a block-scope
++  // static-local or the caller is not enable-mode.
++  clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
++      clang::AutoRTFM::CodeGen::BeginStaticInitMarker(*this, D);
++
+   if (!T->isReferenceType()) {
+     if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd &&
+         D.hasAttr<OMPThreadPrivateDeclAttr>()) {
+@@ -222,6 +240,7 @@ void CodeGenFunction::EmitCXXGlobalVarDeclInit(const VarDecl &D,
+       EmitDeclInvariant(*this, D, DeclPtr);
+     else
+       EmitDeclDestroy(*this, D, DeclAddr);
++    clang::AutoRTFM::CodeGen::EndStaticInitMarker(*this, AutoRTFMMarker);
+     return;
+   }
+ 
+@@ -229,6 +248,7 @@ void CodeGenFunction::EmitCXXGlobalVarDeclInit(const VarDecl &D,
+          "destruction for reference");
+   RValue RV = EmitReferenceBindingToExpr(Init);
+   EmitStoreOfScalar(RV.getScalarVal(), DeclAddr, false, T);
++  clang::AutoRTFM::CodeGen::EndStaticInitMarker(*this, AutoRTFMMarker);
+ }
+ 
+ /// Create a stub function, suitable for being passed to atexit,
+@@ -1088,6 +1108,10 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
+     // Emit an artificial location for this function.
+     auto AL = ApplyDebugLocation::CreateArtificial(*this);
+ 
++    // The ABI-generated namespace/TLS dispatcher owns one open-mode region
++    // around its guard and calls. TLS variable bodies add only their status
++    // hooks, so the two levels do not create duplicate mode brackets.
++    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker;
+     llvm::BasicBlock *ExitBlock = nullptr;
+     if (Guard.isValid()) {
+       // If we have a guard variable, check whether we've already performed
+@@ -1100,6 +1124,9 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
+       EmitCXXGuardedInitBranch(Uninit, InitBlock, ExitBlock,
+                                GuardKind::TlsGuard, nullptr);
+       EmitBlock(InitBlock);
++      // The guard-hit edge goes directly to exit. Open only the path that
++      // actually initializes, otherwise the marker stack would leak there.
++      AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(*this);
+       // Mark as initialized before initializing anything else. If the
+       // initializers use previously-initialized thread_local vars, that's
+       // probably supposed to be OK, but the standard doesn't say.
+@@ -1127,6 +1154,8 @@ CodeGenFunction::GenerateCXXGlobalInitFunc(llvm::Function *Fn,
+ 
+     Scope.ForceCleanup();
+ 
++    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(*this, AutoRTFMMarker);
++
+     if (ExitBlock) {
+       Builder.CreateBr(ExitBlock);
+       EmitBlock(ExitBlock);
+diff --git a/clang/lib/CodeGen/CGException.cpp b/clang/lib/CodeGen/CGException.cpp
+--- a/clang/lib/CodeGen/CGException.cpp
++++ b/clang/lib/CodeGen/CGException.cpp
+@@ -21,6 +21,7 @@
+ #include "clang/AST/StmtCXX.h"
+ #include "clang/AST/StmtObjC.h"
+ #include "clang/AST/StmtVisitor.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/DiagnosticSema.h"
+ #include "llvm/IR/IntrinsicInst.h"
+ #include "llvm/IR/Intrinsics.h"
+@@ -2067,6 +2068,8 @@ void CodeGenFunction::startOutlinedSEHHelper(CodeGenFunction &ParentCGF,
+   CurSEHParent = ParentCGF.CurSEHParent;
+ 
+   CGM.SetInternalFunctionAttributes(GlobalDecl(), CurFn, FnInfo);
++  clang::AutoRTFM::SetOutlinedSEHHelperAttributes(CurSEHParent.getDecl(),
++                                                  CurFn);
+   EmitCapturedLocals(ParentCGF, OutlinedStmt, IsFilter);
+ }
+ 
+diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
+--- a/clang/lib/CodeGen/CMakeLists.txt
++++ b/clang/lib/CodeGen/CMakeLists.txt
+@@ -157,6 +157,8 @@ add_clang_library(clangCodeGen
+   Targets/XCore.cpp
+   VarBypassDetector.cpp
+ 
++  "${EPIC_CLANG_DIR}/Source/clang/AutoRTFM/CodeGen.cpp"
++
+   DEPENDS
+   vt_gen
+   intrinsics_gen
+diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
+--- a/clang/lib/CodeGen/CodeGenModule.cpp
++++ b/clang/lib/CodeGen/CodeGenModule.cpp
+@@ -37,6 +37,7 @@
+ #include "clang/AST/Mangle.h"
+ #include "clang/AST/RecursiveASTVisitor.h"
+ #include "clang/AST/StmtVisitor.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/Builtins.h"
+ #include "clang/Basic/CodeGenOptions.h"
+ #include "clang/Basic/Diagnostic.h"
+@@ -2742,6 +2743,8 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
+     }
+   }
+ 
++  AutoRTFM::SetLLVMFunctionAttributesForDefinition(D, F);
++
+   // Add other optimization related attributes if we are optimizing this
+   // function.
+   if (!D->hasAttr<OptimizeNoneAttr>()) {
+@@ -3165,6 +3168,8 @@ void CodeGenModule::SetFunctionAttributes(GlobalDecl GD, llvm::Function *F,
+                                                CalleeIdx, PayloadIndices,
+                                                /* VarArgsArePassed */ false)}));
+   }
++
++  AutoRTFM::SetFunctionAttributes(FD, F, getLangOpts());
+ }
+ 
+ void CodeGenModule::addUsedGlobal(llvm::GlobalValue *GV) {
+diff --git a/clang/lib/CodeGen/ItaniumCXXABI.cpp b/clang/lib/CodeGen/ItaniumCXXABI.cpp
+--- a/clang/lib/CodeGen/ItaniumCXXABI.cpp
++++ b/clang/lib/CodeGen/ItaniumCXXABI.cpp
+@@ -25,6 +25,7 @@
+ #include "CodeGenFunction.h"
+ #include "CodeGenModule.h"
+ #include "TargetInfo.h"
++#include "clang/AutoRTFM/CodeGen.h"
+ #include "clang/AST/Attr.h"
+ #include "clang/AST/Mangle.h"
+ #include "clang/AST/StmtCXX.h"
+@@ -2802,6 +2803,7 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
+   // initialization do not restart initialization.
+ 
+   // Variables used when coping with thread-safe statics and exceptions.
++  clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker;
+   if (threadsafe) {
+     // Call __cxa_guard_acquire.
+     llvm::Value *V
+@@ -2816,7 +2818,13 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
+     CGF.EHStack.pushCleanup<CallGuardAbort>(EHCleanup, guard);
+ 
+     CGF.EmitBlock(InitBlock);
+-  } else if (!D.isLocalVarDecl()) {
++    // The guard-acquire failure edge bypasses this block, so it stays in the
++    // caller's mode. The successful ABI path, including its cleanup, is open.
++    AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
++  } else {
++    AutoRTFMMarker = clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
++  }
++  if (!threadsafe && !D.isLocalVarDecl()) {
+     // For non-local variables, store 1 into the first byte of the guard
+     // variable before the object initialization begins so that references
+     // to the variable during initialization don't restart initialization.
+@@ -2842,6 +2850,7 @@ void ItaniumCXXABI::EmitGuardedInit(CodeGenFunction &CGF,
+                         guardAddr.withElementType(CGM.Int8Ty));
+   }
+ 
++  clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
+   CGF.EmitBlock(EndBlock);
+ }
+ 
+diff --git a/clang/lib/CodeGen/MicrosoftCXXABI.cpp b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
+--- a/clang/lib/CodeGen/MicrosoftCXXABI.cpp
++++ b/clang/lib/CodeGen/MicrosoftCXXABI.cpp
+@@ -21,6 +21,7 @@
+ #include "CodeGenModule.h"
+ #include "CodeGenTypes.h"
+ #include "TargetInfo.h"
++#include "clang/AutoRTFM/CodeGen.h"
+ #include "clang/AST/Attr.h"
+ #include "clang/AST/CXXInheritance.h"
+ #include "clang/AST/Decl.h"
+@@ -2479,8 +2480,13 @@ static void emitDynamicTlsInitializationCall(CodeGenFunction &CGF,
+   llvm::FunctionCallee Initializer = getDynTlsOnDemandInitFn(CGF.CGM);
+   llvm::Function *InitializerFunction =
+       cast<llvm::Function>(Initializer.getCallee());
++  // The slow path can synchronously enter a dynamic TLS initializer. Do not
++  // touch the steady-state guard-hit path, but make that call run open.
++  clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
++      clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF);
+   llvm::CallInst *CallVal = CGF.Builder.CreateCall(InitializerFunction);
+   CallVal->setCallingConv(InitializerFunction->getCallingConv());
++  clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
+ 
+   CGF.Builder.CreateBr(ContinueBB);
+ }
+@@ -2712,10 +2718,13 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+     // Set our bit in the guard variable and emit the initializer and add a global
+     // destructor if appropriate.
+     CGF.EmitBlock(InitBlock);
++    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
++        clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
+     Builder.CreateStore(Builder.CreateOr(LI, Bit), GuardAddr);
+     CGF.EHStack.pushCleanup<ResetGuardBit>(EHCleanup, GuardAddr, GuardNum);
+     CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
+     CGF.PopCleanupBlock();
++    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
+     Builder.CreateBr(EndBlock);
+ 
+     // Continue.
+@@ -2759,11 +2768,14 @@ void MicrosoftCXXABI::EmitGuardedInit(CodeGenFunction &CGF, const VarDecl &D,
+ 
+     // Ok, we ended up getting selected as the initializing thread.
+     CGF.EmitBlock(InitBlock);
++    clang::AutoRTFM::CodeGen::StaticInitMarker AutoRTFMMarker =
++        clang::AutoRTFM::CodeGen::BeginGlobalInitMarker(CGF, &D);
+     CGF.EHStack.pushCleanup<CallInitThreadAbort>(EHCleanup, GuardAddr);
+     CGF.EmitCXXGlobalVarDeclInit(D, GV, PerformInit);
+     CGF.PopCleanupBlock();
+     CGF.EmitNounwindRuntimeCall(getInitThreadFooterFn(CGM),
+                                 GuardAddr.getPointer());
++    clang::AutoRTFM::CodeGen::EndGlobalInitMarker(CGF, AutoRTFMMarker);
+     Builder.CreateBr(EndBlock);
+ 
+     CGF.EmitBlock(EndBlock);
+diff --git a/clang/lib/Driver/ToolChain.cpp b/clang/lib/Driver/ToolChain.cpp
+--- a/clang/lib/Driver/ToolChain.cpp
++++ b/clang/lib/Driver/ToolChain.cpp
+@@ -1601,7 +1601,8 @@ SanitizerMask ToolChain::getSupportedSanitizers() const {
+       SanitizerKind::CFICastStrict | SanitizerKind::FloatDivideByZero |
+       SanitizerKind::KCFI | SanitizerKind::UnsignedIntegerOverflow |
+       SanitizerKind::UnsignedShiftBase | SanitizerKind::ImplicitConversion |
+-      SanitizerKind::Nullability | SanitizerKind::LocalBounds;
++      SanitizerKind::Nullability | SanitizerKind::LocalBounds |
++      SanitizerKind::AutoRTFM;
+   if (getTriple().getArch() == llvm::Triple::x86 ||
+       getTriple().getArch() == llvm::Triple::x86_64 ||
+       getTriple().getArch() == llvm::Triple::arm ||
+diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
+--- a/clang/lib/Driver/ToolChains/Clang.cpp
++++ b/clang/lib/Driver/ToolChains/Clang.cpp
+@@ -7365,6 +7365,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
+ 
+   // Unwind v2 (epilog) information for x64 Windows.
+   Args.AddLastArg(CmdArgs, options::OPT_winx64_eh_unwindv2);
++  if (Args.hasFlag(options::OPT_fautortfm, options::OPT_fno_autortfm,
++                   false)) {
++    CmdArgs.push_back("-fautortfm");
++  }
+ 
+   // C++ "sane" operator new.
+   Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
+diff --git a/clang/lib/Frontend/InitPreprocessor.cpp b/clang/lib/Frontend/InitPreprocessor.cpp
+--- a/clang/lib/Frontend/InitPreprocessor.cpp
++++ b/clang/lib/Frontend/InitPreprocessor.cpp
+@@ -389,6 +389,9 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
+                                                const LangOptions &LangOpts,
+                                                const FrontendOptions &FEOpts,
+                                                MacroBuilder &Builder) {
++  Builder.defineMacro("__epic_clang__", "1");
++  Builder.defineMacro("__AUTORTFM__", LangOpts.AutoRTFM ? "1" : "0");
++
+   if (LangOpts.HLSL) {
+     Builder.defineMacro("__hlsl_clang");
+     // HLSL Version
+diff --git a/clang/lib/Parse/ParseExpr.cpp b/clang/lib/Parse/ParseExpr.cpp
+--- a/clang/lib/Parse/ParseExpr.cpp
++++ b/clang/lib/Parse/ParseExpr.cpp
+@@ -1203,6 +1203,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
+   case tok::kw___builtin_omp_required_simd_align:
+   case tok::kw___builtin_vectorelements:
+   case tok::kw__Countof:
++  case tok::kw___autortfm_get_mode:
++  case tok::kw___autortfm_declcall:
+     if (NotPrimaryExpression)
+       *NotPrimaryExpression = true;
+     AllowSuffix = false;
+@@ -2054,7 +2056,9 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
+                        tok::kw___datasizeof, tok::kw___alignof, tok::kw_alignof,
+                        tok::kw__Alignof, tok::kw_vec_step,
+                        tok::kw___builtin_omp_required_simd_align,
+-                       tok::kw___builtin_vectorelements, tok::kw__Countof) &&
++                       tok::kw___builtin_vectorelements, tok::kw__Countof,
++                       tok::kw___autortfm_get_mode,
++                       tok::kw___autortfm_declcall) &&
+          "Not a typeof/sizeof/alignof/vec_step expression!");
+ 
+   ExprResult Operand;
+@@ -2189,7 +2193,9 @@ ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
+   assert(Tok.isOneOf(tok::kw_sizeof, tok::kw___datasizeof, tok::kw___alignof,
+                      tok::kw_alignof, tok::kw__Alignof, tok::kw_vec_step,
+                      tok::kw___builtin_omp_required_simd_align,
+-                     tok::kw___builtin_vectorelements, tok::kw__Countof) &&
++                     tok::kw___builtin_vectorelements, tok::kw__Countof,
++                     tok::kw___autortfm_get_mode,
++                     tok::kw___autortfm_declcall) &&
+          "Not a sizeof/alignof/vec_step expression!");
+   Token OpTok = Tok;
+   ConsumeToken();
+@@ -2288,6 +2294,12 @@ ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
+     if (!getLangOpts().C2y)
+       Diag(OpTok, diag::ext_c2y_feature) << OpTok.getName();
+     break;
++  case tok::kw___autortfm_get_mode:
++    ExprKind = UETT_AutoRTFMGetMode;
++    break;
++  case tok::kw___autortfm_declcall:
++    ExprKind = UETT_AutoRTFMDeclcall;
++    break;
+   default:
+     break;
+   }
+diff --git a/clang/lib/Parse/ParseExprCXX.cpp b/clang/lib/Parse/ParseExprCXX.cpp
+--- a/clang/lib/Parse/ParseExprCXX.cpp
++++ b/clang/lib/Parse/ParseExprCXX.cpp
+@@ -1295,11 +1295,19 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
+   // in all language modes that support lambdas.
+   if (isCXX11AttributeSpecifier() !=
+       CXX11AttributeKind::NotAttributeSpecifier) {
+-    Diag(Tok, getLangOpts().CPlusPlus23
+-                  ? diag::warn_cxx20_compat_decl_attrs_on_lambda
+-                  : diag::ext_decl_attrs_on_lambda)
+-        << Tok.getIdentifierInfo() << Tok.isRegularKeywordAttribute();
+     MaybeParseCXX11Attributes(D);
++    for (ParsedAttr& Attr : D.getAttributes()) {
++      // We allow for [[clang::autortfm]] and [[clang::autortfm_no_sanitize]]
++      // attributes on lambdas.
++      if (Attr.getKind() != AttributeCommonInfo::Kind::AT_AutoRTFM &&
++          Attr.getKind() != AttributeCommonInfo::Kind::AT_AutoRTFMNoSanitize) {
++        Diag(Attr.getLoc(), getLangOpts().CPlusPlus23
++                      ? diag::warn_cxx20_compat_decl_attrs_on_lambda
++                      : diag::ext_decl_attrs_on_lambda)
++            << Attr.getAttrName() << Attr.isRegularKeywordAttribute();
++        break;
++      }
++    }
+   }
+ 
+   TypeResult TrailingReturnType;
+diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
+--- a/clang/lib/Sema/Sema.cpp
++++ b/clang/lib/Sema/Sema.cpp
+@@ -12,6 +12,7 @@
+ //===----------------------------------------------------------------------===//
+ 
+ #include "UsedDeclVisitor.h"
++#include "clang/AutoRTFM/ModeResolution.h"
+ #include "clang/AST/ASTContext.h"
+ #include "clang/AST/ASTDiagnostic.h"
+ #include "clang/AST/Decl.h"
+@@ -359,6 +360,12 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
+   SemaPPCallbackHandler->set(*this);
+ 
+   CurFPFeatures.setFPEvalMethod(PP.getCurrentFPEvalMethod());
++
++  if (getLangOpts().AutoRTFM) {
++    AutoRTFMModeTracker =
++        std::make_unique<clang::AutoRTFM::ModeTracker>(*this);
++    Context.AutoRTFMModeTracker = AutoRTFMModeTracker.get();
++  }
+ }
+ 
+ // Anchor Sema's type info to this TU.
+@@ -624,6 +631,10 @@ Sema::~Sema() {
+   // Detach from the PP callback handler which outlives Sema since it's owned
+   // by the preprocessor.
+   SemaPPCallbackHandler->reset();
++
++  // Clear the ASTContext alias before the AutoRTFMModeTracker unique_ptr
++  // member auto-destructs at end of ~Sema.
++  Context.AutoRTFMModeTracker = nullptr;
+ }
+ 
+ void Sema::runWithSufficientStackSpace(SourceLocation Loc,
+@@ -1253,6 +1264,13 @@ void Sema::ActOnEndOfTranslationUnit() {
+       LateTemplateParserCleanup(OpaqueParser);
+ 
+     CheckDelayedMemberExceptionSpecs();
++
++    // After pending instantiations have run, the call graph of every
++    // `infer`-mode function should be visible. Drive the whole-TU AutoRTFM
++    // infer-resolution pass, apply external mappings, and emit any
++    // enabled->disabled-call diagnostics.
++    if (AutoRTFMModeTracker)
++      AutoRTFMModeTracker->Finalize();
+   } else {
+     // If we are building a TU prefix for serialization, it is safe to transfer
+     // these over, even though they are not parsed. The end of the TU should be
+@@ -1268,6 +1286,16 @@ void Sema::ActOnEndOfTranslationUnit() {
+       llvm::TimeTraceScope TimeScope("PerformPendingInstantiations");
+       PerformPendingInstantiations();
+     }
++
++    // The function bodies parsed into this prefix are never parsed again:
++    // every consumer of the resulting AST file deserializes them without
++    // replaying a parser action, so ActOnFinishFunctionBody never fires for
++    // them there. This is the only point at which the frontend sees them, and
++    // validating here reports each violation once instead of once per
++    // consumer. Finalize decides only the verdicts that rest on settled facts,
++    // so the vtables and instantiations a prefix lacks cannot mislead it.
++    if (AutoRTFMModeTracker)
++      AutoRTFMModeTracker->Finalize();
+   }
+ 
+   DiagnoseUnterminatedPragmaAlignPack();
+diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
+--- a/clang/lib/Sema/SemaDecl.cpp
++++ b/clang/lib/Sema/SemaDecl.cpp
+@@ -11,6 +11,8 @@
+ //===----------------------------------------------------------------------===//
+ 
+ #include "TypeLocBuilder.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
++#include "clang/AutoRTFM/ModeResolution.h"
+ #include "clang/AST/ASTConsumer.h"
+ #include "clang/AST/ASTContext.h"
+ #include "clang/AST/ASTLambda.h"
+@@ -3694,6 +3696,52 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
+     }
+   }
+ 
++  if (auto *E = New->getAttr<AutoRTFMAttr>()) {
++    auto *Canon = Old->getCanonicalDecl();
++    if (!Canon->hasAttr<AutoRTFMAttr>()) {
++      Diag(E->getLocation(), diag::err_attribute_missing_on_first_decl) << E;
++      Diag(Old->getLocation(), diag::note_previous_declaration);
++      if (OldD->getFriendObjectKind() != Decl::FOK_None)
++        Diag(Old->getLocation(), diag::note_autortfm_first_decl_is_friend) << E;
++      // Error recovery: copy the attribute onto the canonical decl (as
++      // implicit) so subsequent mode resolution and CodeGen see the
++      // function in the user's intended mode. Without this the function
++      // would fall back to enable, producing a confusing cascade error
++      // from the disabled-call validator on calls inside its body.
++      Canon->addAttr(AutoRTFMAttr::CreateImplicit(
++          Context, E->getMode(), E->getCondition()));
++      New->dropAttr<AutoRTFMAttr>();
++    }
++  }
++
++  if (auto *E = New->getAttr<AutoRTFMNoSanitizeAttr>()) {
++    auto *Canon = Old->getCanonicalDecl();
++    if (!Canon->hasAttr<AutoRTFMNoSanitizeAttr>()) {
++      Diag(E->getLocation(), diag::err_attribute_missing_on_first_decl) << E;
++      Diag(Old->getLocation(), diag::note_previous_declaration);
++      if (OldD->getFriendObjectKind() != Decl::FOK_None)
++        Diag(Old->getLocation(), diag::note_autortfm_first_decl_is_friend) << E;
++      Canon->addAttr(AutoRTFMNoSanitizeAttr::CreateImplicit(Context));
++      New->dropAttr<AutoRTFMNoSanitizeAttr>();
++    }
++  }
++
++  if (auto *E = New->getAttr<AutoRTFMCallerMustBeEnabledAttr>()) {
++    auto *Canon = Old->getCanonicalDecl();
++    if (!Canon->hasAttr<AutoRTFMCallerMustBeEnabledAttr>()) {
++      Diag(E->getLocation(), diag::err_attribute_missing_on_first_decl) << E;
++      Diag(Old->getLocation(), diag::note_previous_declaration);
++      if (OldD->getFriendObjectKind() != Decl::FOK_None)
++        Diag(Old->getLocation(), diag::note_autortfm_first_decl_is_friend) << E;
++      // Error recovery: copy the attribute onto the canonical decl (as
++      // implicit) so the end-of-TU caller-must-be-enabled validator still sees
++      // the requirement even though the user placed it on a later declaration.
++      Canon->addAttr(AutoRTFMCallerMustBeEnabledAttr::CreateImplicit(
++          Context, E->getCondition()));
++      New->dropAttr<AutoRTFMCallerMustBeEnabledAttr>();
++    }
++  }
++
+   if (CheckRedeclarationInModule(New, Old))
+     return true;
+ 
+@@ -16139,6 +16187,12 @@ bool Sema::canSkipFunctionBody(Decl *D) {
+     if (FD->getReturnType()->getContainedDeducedType())
+       return false;
+   }
++  // AutoRTFM mode resolution reads function bodies. Skipping one leaves it
++  // unable to see the calls that body makes, so it falls back on `enable` and a
++  // mode query answers differently from an ordinary compilation.
++  if (getLangOpts().AutoRTFM &&
++      clang::AutoRTFM::BodyIsNeededForModeResolution(D))
++    return false;
+   return Consumer.shouldSkipFunctionBody(D);
+ }
+ 
+@@ -16703,6 +16757,13 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
+   if (FD && !FD->isDeleted())
+     checkTypeSupport(FD->getType(), FD->getLocation(), FD);
+ 
++  // Record the function body's outgoing call edges in the AutoRTFM mode
++  // tracker so the whole-TU infer-resolution pass (and on-demand
++  // __autortfm_get_mode resolver) has the edges it needs.
++  if (FD && Body && AutoRTFMModeTracker) {
++    AutoRTFMModeTracker->RecordFunctionBody(FD, Body);
++  }
++
+   return dcl;
+ }
+ 
+diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
+--- a/clang/lib/Sema/SemaDeclAttr.cpp
++++ b/clang/lib/Sema/SemaDeclAttr.cpp
+@@ -23,6 +23,7 @@
+ #include "clang/AST/ExprCXX.h"
+ #include "clang/AST/Mangle.h"
+ #include "clang/AST/Type.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/CharInfo.h"
+ #include "clang/Basic/Cuda.h"
+ #include "clang/Basic/DarwinSDKInfo.h"
+@@ -7875,6 +7876,30 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
+     handleSimpleAttribute<UsingIfExistsAttr>(S, D, AL);
+     break;
+ 
++  case ParsedAttr::AT_AutoRTFM:
++    clang::AutoRTFM::handleAutoRTFMAttr(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMImplicitMode:
++    clang::AutoRTFM::handleAutoRTFMImplicitModeAttr(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMNoSanitize:
++    handleSimpleAttribute<AutoRTFMNoSanitizeAttr>(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMInlinedQuery:
++    handleSimpleAttribute<AutoRTFMInlinedQueryAttr>(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMOverrideMayDisable:
++    handleSimpleAttribute<AutoRTFMOverrideMayDisableAttr>(S, D, AL);
++    break;
++
++  case ParsedAttr::AT_AutoRTFMCallerMustBeEnabled:
++    clang::AutoRTFM::handleAutoRTFMCallerMustBeEnabledAttr(S, D, AL);
++    break;
++
+   case ParsedAttr::AT_TypeNullable:
+     handleNullableTypeAttr(S, D, AL);
+     break;
+diff --git a/clang/lib/Sema/SemaExpr.cpp b/clang/lib/Sema/SemaExpr.cpp
+--- a/clang/lib/Sema/SemaExpr.cpp
++++ b/clang/lib/Sema/SemaExpr.cpp
+@@ -31,6 +31,7 @@
+ #include "clang/AST/OperationKinds.h"
+ #include "clang/AST/Type.h"
+ #include "clang/AST/TypeLoc.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/Builtins.h"
+ #include "clang/Basic/DiagnosticSema.h"
+ #include "clang/Basic/PartialDiagnostic.h"
+@@ -4319,7 +4320,7 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
+             diag::err_sizeof_alignof_incomplete_or_sizeless_type,
+             getTraitSpelling(ExprKind), E->getSourceRange()))
+       return true;
+-  } else {
++  } else if (ExprKind != UETT_AutoRTFMDeclcall) {
+     if (RequireCompleteSizedExprType(
+             E, diag::err_sizeof_alignof_incomplete_or_sizeless_type,
+             getTraitSpelling(ExprKind), E->getSourceRange()))
+@@ -4730,7 +4731,9 @@ Sema::CreateUnaryExprOrTypeTraitExpr(Expr *E, SourceLocation OpLoc,
+     Diag(E->getExprLoc(), diag::err_sizeof_alignof_typeof_bitfield) << 0;
+     isInvalid = true;
+   } else if (ExprKind == UETT_VectorElements || ExprKind == UETT_SizeOf ||
+-             ExprKind == UETT_CountOf) { // FIXME: __datasizeof?
++             ExprKind == UETT_CountOf || // FIXME: __datasizeof?
++             ExprKind == UETT_AutoRTFMGetMode ||
++             ExprKind == UETT_AutoRTFMDeclcall) {
+     isInvalid = CheckUnaryExprOrTypeTraitOperand(E, ExprKind);
+   }
+ 
+@@ -4744,9 +4747,12 @@ Sema::CreateUnaryExprOrTypeTraitExpr(Expr *E, SourceLocation OpLoc,
+     E = PE.get();
+   }
+ 
++  const QualType Type = (ExprKind == UETT_AutoRTFMGetMode) 
++      ? Context.IntTy : Context.getSizeType();
++
+   // C99 6.5.3.4p4: the type (an unsigned integer type) is size_t.
+   return new (Context) UnaryExprOrTypeTraitExpr(
+-      ExprKind, E, Context.getSizeType(), OpLoc, E->getSourceRange().getEnd());
++      ExprKind, E, Type, OpLoc, E->getSourceRange().getEnd());
+ }
+ 
+ ExprResult
+@@ -6079,6 +6085,8 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
+         return true;
+ 
+       Arg = ArgE.getAs<Expr>();
++
++      AutoRTFM::ApplyImplicitAutoRTFMMode(Arg, Param);
+     } else {
+       assert(Param && "can't use default arguments without a known callee");
+ 
+diff --git a/clang/lib/Sema/SemaLambda.cpp b/clang/lib/Sema/SemaLambda.cpp
+--- a/clang/lib/Sema/SemaLambda.cpp
++++ b/clang/lib/Sema/SemaLambda.cpp
+@@ -1846,6 +1846,13 @@ static void addFunctionPointerConversion(Sema &S, SourceRange IntroducerRange,
+       Class->addDecl(StaticInvokerTemplate);
+     } else
+       Class->addDecl(Invoke);
++    // Propagate AutoRTFM attribute from lambda call operator to invoker
++    if (AutoRTFMAttr* A = CallOperator->getAttr<AutoRTFMAttr>()) {
++      Invoke->addAttr(AutoRTFMAttr::CreateImplicit(S.Context, A->getMode(), A->getCondition()));
++    }
++    if (CallOperator->hasAttr<AutoRTFMNoSanitizeAttr>()) {
++      Invoke->addAttr(AutoRTFMNoSanitizeAttr::CreateImplicit(S.Context));
++    }
+   }
+ }
+ 
+diff --git a/clang/lib/Sema/SemaOverload.cpp b/clang/lib/Sema/SemaOverload.cpp
+--- a/clang/lib/Sema/SemaOverload.cpp
++++ b/clang/lib/Sema/SemaOverload.cpp
+@@ -20,6 +20,7 @@
+ #include "clang/AST/ExprCXX.h"
+ #include "clang/AST/ExprObjC.h"
+ #include "clang/AST/Type.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/Diagnostic.h"
+ #include "clang/Basic/DiagnosticOptions.h"
+ #include "clang/Basic/OperatorKinds.h"
+@@ -15818,6 +15819,8 @@ static bool PrepareArgumentsForCallToObjectOfClassType(
+                                       SourceLocation(), Arg);
+       IsError |= InputInit.isInvalid();
+       Arg = InputInit.getAs<Expr>();
++
++      ::clang::AutoRTFM::ApplyImplicitAutoRTFMMode(Arg, Method->getParamDecl(i));
+     } else {
+       ExprResult DefArg =
+           S.BuildCXXDefaultArgExpr(LParenLoc, Method, Method->getParamDecl(i));
+@@ -16557,6 +16560,12 @@ Sema::BuildCallToObjectOfClassType(Scope *S, Expr *Obj,
+   const auto *Proto = Method->getType()->castAs<FunctionProtoType>();
+   unsigned NumParams = Proto->getNumParams();
+ 
++  // Apply the implicit AutoRTFM mode before calling CreateFunctionRefExpr() to
++  // ensure the evaluated logic sees the implicit mode.
++  for (unsigned I = 0, N = std::min<unsigned>(NumParams, Args.size()); I < N; I++) {
++    AutoRTFM::ApplyImplicitAutoRTFMMode(Args[I], Method->getParamDecl(I));
++  }
++
+   DeclarationNameInfo OpLocInfo(
+                Context.DeclarationNames.getCXXOperatorName(OO_Call), LParenLoc);
+   OpLocInfo.setCXXOperatorNameRange(SourceRange(LParenLoc, RParenLoc));
+diff --git a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
+--- a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
++++ b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
+@@ -264,6 +264,28 @@ static Expr *instantiateDependentFunctionAttrCondition(
+   return Cond;
+ }
+ 
++static Expr *instantiateDependentRecordAttrCondition(
++    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
++    const Attr *A, Expr *OldCond, const Decl *Tmpl, RecordDecl *New) {
++  Expr *Cond = nullptr;
++  {
++    Sema::ContextRAII SwitchContext(S, New);
++    EnterExpressionEvaluationContext Unevaluated(
++        S, Sema::ExpressionEvaluationContext::ConstantEvaluated);
++    ExprResult Result = S.SubstExpr(OldCond, TemplateArgs);
++    if (Result.isInvalid())
++      return nullptr;
++    Cond = Result.getAs<Expr>();
++  }
++  if (!Cond->isTypeDependent()) {
++    ExprResult Converted = S.PerformContextuallyConvertToBool(Cond);
++    if (Converted.isInvalid())
++      return nullptr;
++    Cond = Converted.get();
++  }
++  return Cond;
++}
++
+ static void instantiateDependentEnableIfAttr(
+     Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
+     const EnableIfAttr *EIA, const Decl *Tmpl, FunctionDecl *New) {
+@@ -288,6 +310,40 @@ static void instantiateDependentDiagnoseIfAttr(
+         DIA->getArgDependent(), New));
+ }
+ 
++static void instantiateDependentAutoRTFMAttr(
++    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
++    const AutoRTFMAttr *A, const Decl *Tmpl, Decl *New) {
++  Expr *Condition = nullptr;
++  if (Expr *const OldCondition = A->getCondition()) {
++    if (FunctionDecl* NewFn = dyn_cast<FunctionDecl>(New)) {
++      Condition = instantiateDependentFunctionAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewFn);
++    } else if (RecordDecl* NewRecord = dyn_cast<RecordDecl>(New)) {
++      Condition = instantiateDependentRecordAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewRecord);
++    } else {
++      S.Diag(A->getLocation(), diag::err_autortfm_condition_not_supported_here) << A;
++    }
++  }
++  New->addAttr(new (S.getASTContext()) AutoRTFMAttr(
++      S.getASTContext(), *A, A->getMode(), Condition));
++}
++
++static void instantiateDependentAutoRTFMCallerMustBeEnabledAttr(
++    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
++    const AutoRTFMCallerMustBeEnabledAttr *A, const Decl *Tmpl, Decl *New) {
++  Expr *Condition = nullptr;
++  if (Expr *const OldCondition = A->getCondition()) {
++    if (FunctionDecl* NewFn = dyn_cast<FunctionDecl>(New)) {
++      Condition = instantiateDependentFunctionAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewFn);
++    } else if (RecordDecl* NewRecord = dyn_cast<RecordDecl>(New)) {
++      Condition = instantiateDependentRecordAttrCondition(S, TemplateArgs, A, OldCondition, Tmpl, NewRecord);
++    } else {
++      S.Diag(A->getLocation(), diag::err_autortfm_condition_not_supported_here) << A;
++    }
++  }
++  New->addAttr(new (S.getASTContext()) AutoRTFMCallerMustBeEnabledAttr(
++      S.getASTContext(), *A, Condition));
++}
++
+ // Constructs and adds to New a new instance of CUDALaunchBoundsAttr using
+ // template A as the base and arguments from TemplateArgs.
+ static void instantiateDependentCUDALaunchBoundsAttr(
+@@ -836,6 +892,36 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
+       continue;
+     }
+ 
++    if (const auto *AutoRTFM = dyn_cast<AutoRTFMAttr>(TmplAttr)) {
++      instantiateDependentAutoRTFMAttr(*this, TemplateArgs, AutoRTFM, Tmpl, New);
++      continue;
++    }
++
++    if (isa<AutoRTFMNoSanitizeAttr>(TmplAttr)) {
++      New->addAttr(AutoRTFMNoSanitizeAttr::CreateImplicit(getASTContext()));
++      continue;
++    }
++
++    // These attributes record what one translation unit worked out about one
++    // particular function, not anything its author declared, so they must not
++    // travel from a template pattern to its specializations. Two
++    // specializations of one pattern legitimately have different callee
++    // closures and therefore different modes, so a copied attribute would hand
++    // all but one of them an answer computed for a different one. Nothing
++    // stamps a pattern today, and this keeps it that way. See
++    // StampSettledFacts in ModeResolution.cpp.
++    if (isa<AutoRTFMResolvedModeAttr, AutoRTFMInferredDisableReasonAttr,
++            AutoRTFMValidatedAttr>(TmplAttr)) {
++      continue;
++    }
++
++    if (const auto *AutoRTFMCallerMustBeEnabled =
++            dyn_cast<AutoRTFMCallerMustBeEnabledAttr>(TmplAttr)) {
++      instantiateDependentAutoRTFMCallerMustBeEnabledAttr(
++          *this, TemplateArgs, AutoRTFMCallerMustBeEnabled, Tmpl, New);
++      continue;
++    }
++
+     if (const auto *CUDALaunchBounds =
+             dyn_cast<CUDALaunchBoundsAttr>(TmplAttr)) {
+       instantiateDependentCUDALaunchBoundsAttr(*this, TemplateArgs,
+diff --git a/lld/COFF/InputFiles.cpp b/lld/COFF/InputFiles.cpp
+--- a/lld/COFF/InputFiles.cpp
++++ b/lld/COFF/InputFiles.cpp
+@@ -758,9 +758,43 @@ void ObjFile::handleComdatSelection(
+     symtab.reportDuplicate(leader, this);
+     break;
+ 
+-  case IMAGE_COMDAT_SELECT_ANY:
+-    // Nothing to do.
++  case IMAGE_COMDAT_SELECT_ANY: {
++    // AutoRTFM: prefer COMDAT sections whose prefix data is non-zero
++    // over sections without prefix data (or with all-zero prefix).
++    // LLVM emits prefix data at the start of a function's section
++    // before the function entry point, with the function symbol's
++    // value indicating the prefix size. AutoRTFM's instrumented builds
++    // tag open functions with a magic constant which embeds the address of
++    // the closed function.
++    //
++    // Without this preference, a competing weak/COMDAT copy of the
++    // same template instantiation (e.g. shared-pointer helpers) from a
++    // TU built without -fautortfm ties under first-wins and the linker
++    // picks by link order. When the uninstrumented copy wins, the
++    // prefix is lost and the closed variant cannot be found.
++    auto hasNonZeroPrefix = [](const SectionChunk *chunk,
++                               uint32_t prefixSize) {
++      if (prefixSize == 0)
++        return false;
++      ArrayRef<uint8_t> contents = chunk->getContents();
++      if (contents.size() < prefixSize)
++        return false;
++      for (uint32_t i = 0; i < prefixSize; ++i)
++        if (contents[i] != 0)
++          return true;
++      return false;
++    };
++    SectionChunk newChunk(this, getSection(sym));
++    if (hasNonZeroPrefix(&newChunk, sym.getValue()) &&
++        !hasNonZeroPrefix(leaderChunk, leader->getValue())) {
++      StringRef name = check(coffObj->getSymbolName(sym));
++      replaceSymbol<DefinedRegular>(leader, this, name, /*IsCOMDAT*/ true,
++                                    /*IsExternal*/ true, sym.getGeneric(),
++                                    nullptr);
++      prevailing = true;
++    }
+     break;
++  }
+ 
+   case IMAGE_COMDAT_SELECT_SAME_SIZE:
+     if (leaderChunk->getSize() != getSection(sym)->SizeOfRawData) {
+diff --git a/llvm/include/llvm/Bitcode/LLVMBitCodes.h b/llvm/include/llvm/Bitcode/LLVMBitCodes.h
+--- a/llvm/include/llvm/Bitcode/LLVMBitCodes.h
++++ b/llvm/include/llvm/Bitcode/LLVMBitCodes.h
+@@ -799,6 +799,9 @@ enum AttributeKindCodes {
+   ATTR_KIND_SANITIZE_TYPE = 101,
+   ATTR_KIND_CAPTURES = 102,
+   ATTR_KIND_DEAD_ON_RETURN = 103,
++
++  ATTR_KIND_AUTORTFM = 500,
++  ATTR_KIND_AUTORTFM_NO_SANITIZE = 501,
+ };
+ 
+ enum ComdatSelectionKindCodes {
+diff --git a/llvm/include/llvm/IR/Attributes.td b/llvm/include/llvm/IR/Attributes.td
+--- a/llvm/include/llvm/IR/Attributes.td
++++ b/llvm/include/llvm/IR/Attributes.td
+@@ -484,3 +484,7 @@ def : MergeRule<"adjustCallerStackProbeSize">;
+ def : MergeRule<"adjustMinLegalVectorWidth">;
+ def : MergeRule<"adjustNullPointerValidAttr">;
+ def : MergeRule<"setAND<MustProgressAttr>">;
++
++/// AutoRTFM attributes
++def AutoRTFM : IntAttr<"autortfm", IntersectPreserve, [FnAttr]>;
++def AutoRTFMNoSanitize : EnumAttr<"autortfm_no_sanitize", IntersectAnd, [FnAttr]>;
+diff --git a/llvm/include/llvm/IR/CallingConv.h b/llvm/include/llvm/IR/CallingConv.h
+--- a/llvm/include/llvm/IR/CallingConv.h
++++ b/llvm/include/llvm/IR/CallingConv.h
+@@ -283,6 +283,8 @@ namespace CallingConv {
+     RISCV_VLSCall_16384 = 121,
+     RISCV_VLSCall_32768 = 122,
+     RISCV_VLSCall_65536 = 123,
++    /// AutoRTFM_Access
++    AutoRTFM_Access = 1022,
+ 
+     /// The highest possible ID. Must be some 2^k - 1.
+     MaxID = 1023
+diff --git a/llvm/lib/AsmParser/LLParser.cpp b/llvm/lib/AsmParser/LLParser.cpp
+--- a/llvm/lib/AsmParser/LLParser.cpp
++++ b/llvm/lib/AsmParser/LLParser.cpp
+@@ -1628,6 +1628,18 @@ bool LLParser::parseEnumAttribute(Attribute::AttrKind Attr, AttrBuilder &B,
+ 
+     return true;
+   }
++  case Attribute::AutoRTFM: {
++    Lex.Lex();
++    if (parseToken(lltok::lparen, "expected '(' after 'autortfm'"))
++      return true;
++    uint32_t Mode;
++    if (parseUInt32(Mode))
++      return true;
++    if (parseToken(lltok::rparen, "expected ')' in 'autortfm'"))
++      return true;
++    B.addRawIntAttr(Attribute::AutoRTFM, Mode);
++    return false;
++  }
+   case Attribute::Range:
+     return parseRangeAttr(B);
+   case Attribute::Initializes:
+diff --git a/llvm/lib/Bitcode/Reader/BitcodeReader.cpp b/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
+--- a/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
++++ b/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
+@@ -2246,6 +2246,10 @@ static Attribute::AttrKind getAttrFromCode(uint64_t Code) {
+     return Attribute::Captures;
+   case bitc::ATTR_KIND_DEAD_ON_RETURN:
+     return Attribute::DeadOnReturn;
++  case bitc::ATTR_KIND_AUTORTFM:
++    return Attribute::AutoRTFM;
++  case bitc::ATTR_KIND_AUTORTFM_NO_SANITIZE:
++    return Attribute::AutoRTFMNoSanitize;
+   }
+ }
+ 
+@@ -2414,6 +2418,8 @@ Error BitcodeReader::parseAttributeGroupBlock() {
+           else if (Kind == Attribute::NoFPClass)
+             B.addNoFPClassAttr(
+                 static_cast<FPClassTest>(Record[++i] & fcAllFlags));
++          else if (Kind == Attribute::AutoRTFM)
++            B.addRawIntAttr(Attribute::AutoRTFM, Record[++i]);
+         } else if (Record[i] == 3 || Record[i] == 4) { // String attribute
+           bool HasValue = (Record[i++] == 4);
+           SmallString<64> KindStr;
+diff --git a/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp b/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
+--- a/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
++++ b/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
+@@ -940,6 +940,10 @@ static uint64_t getAttrKindEncoding(Attribute::AttrKind Kind) {
+     return bitc::ATTR_KIND_RANGE;
+   case Attribute::Initializes:
+     return bitc::ATTR_KIND_INITIALIZES;
++  case Attribute::AutoRTFM:
++    return bitc::ATTR_KIND_AUTORTFM;
++  case Attribute::AutoRTFMNoSanitize:
++    return bitc::ATTR_KIND_AUTORTFM_NO_SANITIZE;
+   case Attribute::NoExt:
+     return bitc::ATTR_KIND_NO_EXT;
+   case Attribute::Captures:
+diff --git a/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp b/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
+--- a/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
++++ b/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
+@@ -680,6 +680,15 @@ getELFSectionNameForGlobal(const GlobalObject *GO, SectionKind Kind,
+   if (UniqueSectionName) {
+     Name.push_back('.');
+     TM.getNameWithPrefix(Name, GO, Mang, /*MayAlwaysUsePrivate*/true);
++    if (Name.starts_with(".text.__RTFM.")) {
++      // Have the closed function use the same section as the open function.
++      // This is required for function prefix data that holds the relative
++      // address between the open and closed functions.
++      SmallString<128> NameNoRTFM;
++      NameNoRTFM.append(".text.");
++      NameNoRTFM.append(Name.slice(13, Name.size()));
++      Name = std::move(NameNoRTFM);
++    }
+   } else if (HasPrefix)
+     // For distinguishing between .text.${text-section-prefix}. (with trailing
+     // dot) and .text.${function-name}
+diff --git a/llvm/lib/IR/Attributes.cpp b/llvm/lib/IR/Attributes.cpp
+--- a/llvm/lib/IR/Attributes.cpp
++++ b/llvm/lib/IR/Attributes.cpp
+@@ -22,6 +22,7 @@
+ #include "llvm/ADT/StringExtras.h"
+ #include "llvm/ADT/StringRef.h"
+ #include "llvm/ADT/StringSwitch.h"
++#include "llvm/AutoRTFM/Utils.h"
+ #include "llvm/Config/llvm-config.h"
+ #include "llvm/IR/AttributeMask.h"
+ #include "llvm/IR/ConstantRange.h"
+@@ -725,6 +726,13 @@ std::string Attribute::getAsString(bool InAttrGrp) const {
+     return Result;
+   }
+ 
++  if (hasAttribute(Attribute::AutoRTFM)) {
++    std::string Result;
++    raw_string_ostream OS(Result);
++    OS << "autortfm(" << getValueAsInt() << ")";
++    return Result;
++  }
++
+   llvm_unreachable("Unknown attribute");
+ }
+ 
+diff --git a/llvm/lib/Passes/PassBuilder.cpp b/llvm/lib/Passes/PassBuilder.cpp
+--- a/llvm/lib/Passes/PassBuilder.cpp
++++ b/llvm/lib/Passes/PassBuilder.cpp
+@@ -77,6 +77,7 @@
+ #include "llvm/Analysis/TargetTransformInfo.h"
+ #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
+ #include "llvm/Analysis/UniformityAnalysis.h"
++#include "llvm/AutoRTFM/Passes.h"
+ #include "llvm/CodeGen/AssignmentTrackingAnalysis.h"
+ #include "llvm/CodeGen/AtomicExpand.h"
+ #include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
+diff --git a/llvm/lib/Passes/PassRegistry.def b/llvm/lib/Passes/PassRegistry.def
+--- a/llvm/lib/Passes/PassRegistry.def
++++ b/llvm/lib/Passes/PassRegistry.def
+@@ -49,6 +49,8 @@ MODULE_ALIAS_ANALYSIS("globals-aa", GlobalsAA())
+ #ifndef MODULE_PASS
+ #define MODULE_PASS(NAME, CREATE_PASS)
+ #endif
++MODULE_PASS("autortfm-early", AutoRTFM::EarlyPass())
++MODULE_PASS("autortfm-instrumentation", AutoRTFM::InstrumentationPass())
+ MODULE_PASS("always-inline", AlwaysInlinerPass())
+ MODULE_PASS("annotation2metadata", Annotation2MetadataPass())
+ MODULE_PASS("assign-guid", AssignGUIDPass())
+diff --git a/llvm/lib/Target/X86/X86CallingConv.td b/llvm/lib/Target/X86/X86CallingConv.td
+--- a/llvm/lib/Target/X86/X86CallingConv.td
++++ b/llvm/lib/Target/X86/X86CallingConv.td
+@@ -1223,3 +1223,5 @@ def CSR_SysV64_RegCall_NoSSE : CalleeSavedRegs<(add RBX, RBP,
+                                                (sequence "R%u", 12, 15))>;
+ def CSR_SysV64_RegCall       : CalleeSavedRegs<(add CSR_SysV64_RegCall_NoSSE,               
+                                                (sequence "XMM%u", 8, 15))>;
++
++include "llvm/AutoRTFM/CallingConv.td"
+diff --git a/llvm/lib/Target/X86/X86RegisterInfo.cpp b/llvm/lib/Target/X86/X86RegisterInfo.cpp
+--- a/llvm/lib/Target/X86/X86RegisterInfo.cpp
++++ b/llvm/lib/Target/X86/X86RegisterInfo.cpp
+@@ -317,6 +317,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+     return CSR_64_RT_AllRegs_SaveList;
+   case CallingConv::PreserveNone:
+     return CSR_64_NoneRegs_SaveList;
++  case CallingConv::AutoRTFM_Access:
++    return CSR_64_AutoRTFM_Access_SaveList;
+   case CallingConv::CXX_FAST_TLS:
+     if (Is64Bit)
+       return MF->getInfo<X86MachineFunctionInfo>()->isSplitCSR() ?
+@@ -445,6 +447,8 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
+     return CSR_64_RT_AllRegs_RegMask;
+   case CallingConv::PreserveNone:
+     return CSR_64_NoneRegs_RegMask;
++  case CallingConv::AutoRTFM_Access:
++    return CSR_64_AutoRTFM_Access_RegMask;
+   case CallingConv::CXX_FAST_TLS:
+     if (Is64Bit)
+       return CSR_64_TLS_Darwin_RegMask;
+diff --git a/llvm/lib/Transforms/IPO/FunctionAttrs.cpp b/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
+--- a/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
++++ b/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
+@@ -33,6 +33,7 @@
+ #include "llvm/Analysis/LazyCallGraph.h"
+ #include "llvm/Analysis/MemoryLocation.h"
+ #include "llvm/Analysis/ValueTracking.h"
++#include "llvm/AutoRTFM/Utils.h"
+ #include "llvm/IR/Argument.h"
+ #include "llvm/IR/Attributes.h"
+ #include "llvm/IR/BasicBlock.h"
+@@ -2230,7 +2231,8 @@ static SCCNodesResult createSCCNodeSet(ArrayRef<Function *> Functions) {
+   Res.HasUnknownCall = false;
+   for (Function *F : Functions) {
+     if (!F || F->hasOptNone() || F->hasFnAttribute(Attribute::Naked) ||
+-        F->isPresplitCoroutine()) {
++        F->isPresplitCoroutine() ||
++        llvm::AutoRTFM::GetStampedMode(*F) == autortfm_mode_open /* SOL-8428 */) {
+       // Treat any function we're trying not to optimize as if it were an
+       // indirect call and omit it from the node set used below.
+       Res.HasUnknownCall = true;
+diff --git a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
+--- a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
++++ b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
+@@ -27,6 +27,17 @@ add_llvm_component_library(LLVMInstrumentation
+   HWAddressSanitizer.cpp
+   RealtimeSanitizer.cpp
+ 
++  PARTIAL_SOURCES_INTENDED
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/BasicTypes.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ClosedInstrumentationVisitor.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ForceFixupCall.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ImportedFunctions.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/InstrumentedFunctionMap.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/OpenSanitizerVisitor.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/ParseExternalMappings.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Passes.cpp"
++  "${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Utils.cpp"
++
+   ADDITIONAL_HEADER_DIRS
+   ${LLVM_MAIN_INCLUDE_DIR}/llvm/Transforms
+ 
+diff --git a/llvm/lib/Transforms/Utils/CodeExtractor.cpp b/llvm/lib/Transforms/Utils/CodeExtractor.cpp
+--- a/llvm/lib/Transforms/Utils/CodeExtractor.cpp
++++ b/llvm/lib/Transforms/Utils/CodeExtractor.cpp
+@@ -936,6 +936,8 @@ Function *CodeExtractor::constructFunctionDeclaration(
+         continue;
+       // Those attributes should be safe to propagate to the extracted function.
+       case Attribute::AlwaysInline:
++      case Attribute::AutoRTFM:
++      case Attribute::AutoRTFMNoSanitize:
+       case Attribute::Cold:
+       case Attribute::DisableSanitizerInstrumentation:
+       case Attribute::FnRetThunkExtern:

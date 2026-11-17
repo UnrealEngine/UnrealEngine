@@ -1,0 +1,136 @@
+Subject: Export diagnostics
+
+---
+ clang/include/clang/Basic/DiagnosticGroups.td  | 15 +++++++++++++++
+ .../include/clang/Basic/DiagnosticSemaKinds.td | 17 +++++++++++++++++
+ clang/lib/Sema/CMakeLists.txt                  |  2 ++
+ clang/lib/Sema/Sema.cpp                        | 18 ++++++++++++++++++
+ clang/lib/Sema/SemaDecl.cpp                    |  8 ++++++++
+ 5 files changed, 60 insertions(+)
+
+diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang/Basic/DiagnosticGroups.td
+--- a/clang/include/clang/Basic/DiagnosticGroups.td
++++ b/clang/include/clang/Basic/DiagnosticGroups.td
+@@ -1810,3 +1810,18 @@ def TrivialAutoVarInit : DiagGroup<"trivial-auto-var-init">;
+ 
+ // A warning for options that enable a feature that is not yet complete
+ def ExperimentalOption : DiagGroup<"experimental-option">;
++
++// Diagnostics for Unreal Engine conventions. The -Wunreal-engine umbrella group
++// enables all of the sub-groups below, each of which is off by default.
++//
++// -Wunreal-engine-symbol-export covers the symbol-export convention for code
++// shared across module (DLL or shared library) boundaries.
++def UnrealEngineSymbolExport : DiagGroup<"unreal-engine-symbol-export">;
++
++// -Wunreal-engine-minimal-api covers reflected types declared with UCLASS,
++// USTRUCT, or UINTERFACE that omit the MinimalAPI specifier.
++def UnrealEngineMinimalApi : DiagGroup<"unreal-engine-minimal-api">;
++
++// The umbrella group enables every Unreal Engine convention diagnostic at once.
++def UnrealEngine : DiagGroup<"unreal-engine",
++                             [UnrealEngineSymbolExport, UnrealEngineMinimalApi]>;
+diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+--- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
++++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
+@@ -13958,4 +13958,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
+   "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
+   "from a AutoRTFM-open or AutoRTFM-disabled function">;
+ 
++// Symbol-export convention diagnostics (-Wunreal-engine-symbol-export).
++def warn_export_entire_type : Warning<
++  "%select{class|struct|union|interface}1 %0 should not be exported; export "
++  "its individual members instead">,
++  InGroup<UnrealEngineSymbolExport>, DefaultIgnore;
++def warn_export_unneeded_member : Warning<
++  "%0 does not need to be exported; "
++  "%select{inline|pure virtual|template}1 functions do not require an "
++  "export annotation">,
++  InGroup<UnrealEngineSymbolExport>, DefaultIgnore;
++
++// Unreal Engine reflected-type diagnostics (-Wunreal-engine-minimal-api).
++def warn_reflected_type_needs_minimal_api : Warning<
++  "%0 is an exported reflected type; use the MinimalAPI specifier instead of "
++  "exporting the whole type">,
++  InGroup<UnrealEngineMinimalApi>, DefaultIgnore;
++
+ } // end of sema component.
+diff --git a/clang/lib/Sema/CMakeLists.txt b/clang/lib/Sema/CMakeLists.txt
+--- a/clang/lib/Sema/CMakeLists.txt
++++ b/clang/lib/Sema/CMakeLists.txt
+@@ -14,6 +14,8 @@ clang_tablegen(OpenCLBuiltins.inc -gen-clang-opencl-builtins
+   )
+ 
+ add_clang_library(clangSema
++  "${EPIC_CLANG_DIR}/Source/clang/Diagnostics/MinimalApi.cpp"
++  "${EPIC_CLANG_DIR}/Source/clang/Diagnostics/SymbolExport.cpp"
+   AnalysisBasedWarnings.cpp
+   CheckExprLifetime.cpp
+   CodeCompleteConsumer.cpp
+diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
+--- a/clang/lib/Sema/Sema.cpp
++++ b/clang/lib/Sema/Sema.cpp
+@@ -29,6 +29,8 @@
+ #include "clang/Basic/PartialDiagnostic.h"
+ #include "clang/Basic/SourceManager.h"
+ #include "clang/Basic/TargetInfo.h"
++#include "clang/Diagnostics/MinimalApi.h"
++#include "clang/Diagnostics/SymbolExport.h"
+ #include "clang/Lex/HeaderSearch.h"
+ #include "clang/Lex/HeaderSearchOptions.h"
+ #include "clang/Lex/Preprocessor.h"
+@@ -376,6 +378,15 @@ void Sema::addImplicitTypedef(StringRef Name, QualType T) {
+ }
+ 
+ void Sema::Initialize() {
++  // Install the preprocessor callback that records UCLASS / USTRUCT / UINTERFACE
++  // MinimalAPI specifiers, before any of those macros are expanded. No-op unless
++  // the -Wunreal-engine-minimal-api reflected-type diagnostic is enabled.
++  clang::unreal::registerMinimalApiTracker(*this);
++
++  // Install the per-translation-unit state that holds the symbol-export checks
++  // which cannot be decided when a class completes.
++  clang::unreal::registerSymbolExportTracker(*this);
++
+   // Create BuiltinVaListDecl *before* ExternalSemaSource::InitializeSema(this)
+   // because during initialization ASTReader can emit globals that require
+   // name mangling. And the name mangling uses BuiltinVaListDecl.
+@@ -1267,6 +1278,13 @@ void Sema::ActOnEndOfTranslationUnit() {
+     // enabled->disabled-call diagnostics.
+     if (AutoRTFMModeTracker)
+       AutoRTFMModeTracker->Finalize();
++
++    // Emit the symbol-export diagnostics that turn on where a member's
++    // definition is. An inline-specified declaration with no body in the class
++    // may be defined in a header, where every consumer has it, or in a source
++    // file, where the export is what lets consumers link; only the whole
++    // translation unit distinguishes the two.
++    clang::unreal::finishSymbolExportChecks(*this);
+   } else {
+     // If we are building a TU prefix for serialization, it is safe to transfer
+     // these over, even though they are not parsed. The end of the TU should be
+diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
+--- a/clang/lib/Sema/SemaDecl.cpp
++++ b/clang/lib/Sema/SemaDecl.cpp
+@@ -37,6 +37,8 @@
+ #include "clang/Basic/PartialDiagnostic.h"
+ #include "clang/Basic/SourceManager.h"
+ #include "clang/Basic/TargetInfo.h"
++#include "clang/Diagnostics/MinimalApi.h"
++#include "clang/Diagnostics/SymbolExport.h"
+ #include "clang/Lex/HeaderSearch.h" // TODO: Sema shouldn't depend on Lex
+ #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
+ #include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
+@@ -18956,6 +18958,12 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
+ 
+   if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
+     FieldCollector->FinishClass();
++
++    // Diagnose declarations that break the symbol-export convention.
++    clang::unreal::checkSymbolExport(*this, RD);
++
++    // Diagnose exported Unreal reflected types that omit MinimalAPI.
++    clang::unreal::checkMinimalApi(*this, RD);
+     if (RD->hasAttr<SYCLSpecialClassAttr>()) {
+       auto *Def = RD->getDefinition();
+       assert(Def && "The record is expected to have a completed definition");
