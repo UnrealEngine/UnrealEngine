@@ -48,8 +48,12 @@ namespace UE::Subsonic
 	 * in from the onset and DecayTime fades out up to the window's end, whether or not the source is
 	 * stopped.
 	 * On the wave path the window and both fades are measured along the wave, so a pitch shift speeds
-	 * or slows them with the playback; ReleaseTime runs on the clock. A looping wave goes back from the
-	 * window's end to StartTime until it is stopped, so it has no decay and no cut.
+	 * or slows them with the playback; ReleaseTime runs on the clock. The cut lands on the frame at
+	 * the window's end under a steady pitch, stacked or not. A PitchShift write takes the new ratio at
+	 * once while the resampler ramps to it over 64 frames, so a cut in the block of such a write lands
+	 * up to half the ramp early when the pitch rises, and late when it falls: about 97 frames for two
+	 * octaves down. A looping wave goes back from the window's end to StartTime until it is stopped, so
+	 * it has no decay and no cut.
 	 * StartTime and AttackTime are ignored once the first graph-ready block renders, so a live write
 	 * cannot seek or restart the ramp under a playing sound. A MetaSound has no timeline to seek and
 	 * no end known ahead, so the MetaSound path has no window and no decay. ReleaseTime is ignored

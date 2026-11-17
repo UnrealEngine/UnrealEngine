@@ -398,6 +398,9 @@ inserting a test can silently stop an existing one's expectations from matching.
 - **Sound mode loads a pick it then refuses at its Max Count.** Only the sound tells whether the limit applies, as a
   MetaSound has none, so Play Source loads a Sound mode pick that is not loaded yet before the count can refuse it. A pick
   that played stays loaded, so the load is spent only on a wave a binding supplies that has not played yet.
+- **A live pitch fall can carry a wave past its window's end.** The resampler ramps to a new ratio over 64 frames, so in
+  the block a Set Parameters pitch write lands in, a cut plays up to about 97 frames (2 ms at 48 kHz) past StopTime for
+  a fall of two octaves, and up to 32 frames short of it for a rise.
 - **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
   generator's life even when set back to zero.
 
@@ -424,7 +427,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The Mix action views: Activate Mix (mix picker, lifetime and active indicator in the row; a body with the mixer view of the mix's stages on Audio Widget Toolkit faders, or a slot to pick a mix) and Deactivate Mix (header only); an asset picker in Asset mode and a separate Asset or Instance source drop-down, a copy from an asset and creating a new asset from the mix; stage edits write the mix, one transaction per gesture; the asset-edit warning and read-only reasons. An instanced mix's name is a `ControlBusMix` name type, picked in the row header's name selector | `SubsonicEditor/Private/SubsonicControlBusMixActionEventViewCustomization.h`, `SSubsonicControlBusMixerView.h`, `SSubsonicMixFader.h` |
 | The dashed slot that takes a picked or dropped asset, shared by the Play Source and Activate Mix cards | `SubsonicEditor/Private/SSubsonicAssetSlot.h` |
 | The source drop-down, an input-styled button over a paged menu, shared by the Play Source and Mix rows | `SubsonicEditor/Private/SSubsonicSourceDropdown.h` |
-| Generators, DSP chain, block reconciliation, thread ownership, a selector wave's own level, pitch and filters kept stacked under live writes | `SubsonicEngine/Private/StandardDataStores/SubsonicGenerator.h` |
+| Generators, DSP chain, block reconciliation, thread ownership, a selector wave's own level, pitch and filters kept stacked under live writes, where the window's cut lands under a live pitch write | `SubsonicEngine/Private/StandardDataStores/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |
 | Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardDataStores/SubsonicMetaSoundTemplateDataStore.h` |
