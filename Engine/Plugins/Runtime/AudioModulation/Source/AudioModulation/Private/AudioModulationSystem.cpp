@@ -85,8 +85,39 @@ namespace AudioModulation
 		COUNT
 	};
 
+#if ENABLE_AUDIO_DEBUG
+	namespace AudioModulationSystemPrivate
+	{
+		// Adds or removes the given mix, returning whether the set changed
+		bool SetBusMixIdContained(TSet<FBusMixId>& OutBusMixIds, FBusMixId InBusMixId, bool bInContained)
+		{
+			if (!bInContained)
+			{
+				return OutBusMixIds.Remove(InBusMixId) > 0;
+			}
+
+			bool bAlreadyContained = false;
+			OutBusMixIds.Add(InBusMixId, &bAlreadyContained);
+			return !bAlreadyContained;
+		}
+
+		// Matches FAudioDebugger's sound solo & mute: while any mix is soloed, every other mix is muted and explicit mutes are ignored
+		bool IsBusMixMuted(const TSet<FBusMixId>& InSoloedBusMixIds, const TSet<FBusMixId>& InMutedBusMixIds, FBusMixId InBusMixId)
+		{
+			if (!InSoloedBusMixIds.IsEmpty())
+			{
+				return !InSoloedBusMixIds.Contains(InBusMixId);
+			}
+
+			return InMutedBusMixIds.Contains(InBusMixId);
+		}
+	} // namespace AudioModulationSystemPrivate
+#endif // ENABLE_AUDIO_DEBUG
+
 	FAudioModulationSystem::~FAudioModulationSystem()
 	{
+		FTSTicker::RemoveTicker(GameThreadTickHandle);
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -107,6 +138,8 @@ namespace AudioModulation
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		AudioDeviceId = InitializationParams.AudioDevicePtr->DeviceID;
+
+		GameThreadTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAudioModulationSystem::OnGameThreadTick));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -140,10 +173,14 @@ namespace AudioModulation
 
 	void FAudioModulationSystem::ActivateBusMix(FModulatorBusMixSettings&& InSettings)
 	{
+		const uint32 ActivationSerial = ++LastBusMixActivationSerial;
 		ActiveBusMixIds.Add(InSettings.GetId());
+		BusMixActivationSerials.Add(InSettings.GetId(), ActivationSerial);
 
-		RunCommandOnProcessingThread([this, Settings = MoveTemp(InSettings)]() mutable
+		RunCommandOnProcessingThread([this, ActivationSerial, Settings = MoveTemp(InSettings)]() mutable
 		{
+			ProcessingBusMixActivationSerials.Add(Settings.GetId(), ActivationSerial);
+
 			FBusMixHandle BusMixHandle = FBusMixHandle::Get(Settings.GetId(), RefProxies.BusMixes);
 			if (BusMixHandle.IsValid())
 			{
@@ -563,7 +600,7 @@ namespace AudioModulation
 		for (TPair<FBusMixId, FModulatorBusMixProxy>& Pair : RefProxies.BusMixes)
 		{
 			const FModulatorBusMixProxy::EStatus LastStatus = Pair.Value.GetStatus();
-			Pair.Value.Update(InElapsed, RefProxies.Buses);
+			Pair.Value.Update(InElapsed, RefProxies.Buses, IsBusMixDebugMutedOnProcessingThread(Pair.Key));
 			const FModulatorBusMixProxy::EStatus CurrentStatus = Pair.Value.GetStatus();
 
 			switch (CurrentStatus)
@@ -605,6 +642,13 @@ namespace AudioModulation
 			check(MixHandle.FindProxy().GetRefCount() == 2);
 
 			ManuallyActivatedBusMixes.Remove(MoveTemp(MixHandle));
+
+			// The game thread is told, as it is unaware of when mixes finish stopping
+			uint32 ActivationSerial = 0;
+			if (ProcessingBusMixActivationSerials.RemoveAndCopyValue(MixId, ActivationSerial))
+			{
+				StoppedBusMixes.Enqueue({ MixId, ActivationSerial });
+			}
 		}
 
 		for (TPair<FPatchId, FModulationPatchRefProxy>& Pair : RefProxies.Patches)
@@ -1017,9 +1061,14 @@ namespace AudioModulation
 		ActiveBusMixIds.Reset();
 		ActiveBusMixIds.Add(Settings.GetId());
 
-		RunCommandOnProcessingThread([this, BusMixSettings = MoveTemp(Settings)]() mutable
+		const uint32 ActivationSerial = ++LastBusMixActivationSerial;
+		BusMixActivationSerials.Add(Settings.GetId(), ActivationSerial);
+
+		RunCommandOnProcessingThread([this, ActivationSerial, BusMixSettings = MoveTemp(Settings)]() mutable
 		{
 			const FBusMixId SoloMixId = BusMixSettings.GetId();
+			ProcessingBusMixActivationSerials.Add(SoloMixId, ActivationSerial);
+
 			bool bMixActive = false;
 			for (TPair<FBusMixId, FModulatorBusMixProxy>& Pair : RefProxies.BusMixes)
 			{
@@ -1045,6 +1094,142 @@ namespace AudioModulation
 				ManuallyActivatedBusMixes.Add(MoveTemp(BusMixHandle));
 			}
 		});
+	}
+
+#if ENABLE_AUDIO_DEBUG
+	void FAudioModulationSystem::SetDebugBusMixSolo(FBusMixId InBusMixId, bool bInSolo)
+	{
+		check(IsInGameThread());
+
+		// Debug solo & mute can only be set until the mix stops, and last until then
+		if (bInSolo && !CanSetDebugBusMixSoloMute(InBusMixId))
+		{
+			return;
+		}
+
+		if (AudioModulationSystemPrivate::SetBusMixIdContained(DebugSoloedBusMixIds, InBusMixId, bInSolo))
+		{
+			UpdateProcessingThreadDebugSoloAndMute();
+		}
+	}
+
+	void FAudioModulationSystem::SetDebugBusMixMute(FBusMixId InBusMixId, bool bInMute)
+	{
+		check(IsInGameThread());
+
+		// Debug solo & mute can only be set until the mix stops, and last until then
+		if (bInMute && !CanSetDebugBusMixSoloMute(InBusMixId))
+		{
+			return;
+		}
+
+		if (AudioModulationSystemPrivate::SetBusMixIdContained(DebugMutedBusMixIds, InBusMixId, bInMute))
+		{
+			UpdateProcessingThreadDebugSoloAndMute();
+		}
+	}
+
+	bool FAudioModulationSystem::IsDebugBusMixSoloed(FBusMixId InBusMixId) const
+	{
+		check(IsInGameThread());
+		return DebugSoloedBusMixIds.Contains(InBusMixId);
+	}
+
+	bool FAudioModulationSystem::IsDebugBusMixMuted(FBusMixId InBusMixId) const
+	{
+		check(IsInGameThread());
+		return AudioModulationSystemPrivate::IsBusMixMuted(DebugSoloedBusMixIds, DebugMutedBusMixIds, InBusMixId);
+	}
+
+	bool FAudioModulationSystem::IsDebugBusMixExplicitlyMuted(FBusMixId InBusMixId) const
+	{
+		check(IsInGameThread());
+		return DebugMutedBusMixIds.Contains(InBusMixId);
+	}
+
+	void FAudioModulationSystem::ClearDebugBusMixSoloAndMute()
+	{
+		check(IsInGameThread());
+
+		if (DebugSoloedBusMixIds.IsEmpty() && DebugMutedBusMixIds.IsEmpty())
+		{
+			return;
+		}
+
+		DebugSoloedBusMixIds.Reset();
+		DebugMutedBusMixIds.Reset();
+		UpdateProcessingThreadDebugSoloAndMute();
+	}
+
+	bool FAudioModulationSystem::CanSetDebugBusMixSoloMute(FBusMixId InBusMixId) const
+	{
+		check(IsInGameThread());
+
+		// Mixes are tracked from activation until they stop, so this includes those releasing after being deactivated
+		return BusMixActivationSerials.Contains(InBusMixId);
+	}
+
+	void FAudioModulationSystem::ClearDebugBusMixSoloAndMuteByID(FBusMixId InBusMixId)
+	{
+		check(IsInGameThread());
+
+		const bool bSoloChanged = AudioModulationSystemPrivate::SetBusMixIdContained(DebugSoloedBusMixIds, InBusMixId, false);
+		const bool bMuteChanged = AudioModulationSystemPrivate::SetBusMixIdContained(DebugMutedBusMixIds, InBusMixId, false);
+		if (bSoloChanged || bMuteChanged)
+		{
+			UpdateProcessingThreadDebugSoloAndMute();
+		}
+	}
+
+	void FAudioModulationSystem::UpdateProcessingThreadDebugSoloAndMute()
+	{
+		RunCommandOnProcessingThread([this, Soloed = DebugSoloedBusMixIds, Muted = DebugMutedBusMixIds]() mutable
+		{
+			ProcessingDebugSoloedBusMixIds = MoveTemp(Soloed);
+			ProcessingDebugMutedBusMixIds = MoveTemp(Muted);
+		});
+	}
+#endif // ENABLE_AUDIO_DEBUG
+
+	bool FAudioModulationSystem::IsBusMixDebugMutedOnProcessingThread(FBusMixId InBusMixId) const
+	{
+		check(IsInProcessingThread());
+
+#if ENABLE_AUDIO_DEBUG
+		return AudioModulationSystemPrivate::IsBusMixMuted(ProcessingDebugSoloedBusMixIds, ProcessingDebugMutedBusMixIds, InBusMixId);
+#else // !ENABLE_AUDIO_DEBUG
+		return false;
+#endif // !ENABLE_AUDIO_DEBUG
+	}
+
+	bool FAudioModulationSystem::OnGameThreadTick(float InDeltaTime)
+	{
+		ProcessStoppedBusMixes();
+		return true;
+	}
+
+	void FAudioModulationSystem::ProcessStoppedBusMixes()
+	{
+		check(IsInGameThread());
+
+		FStoppedBusMix StoppedBusMix;
+		while (StoppedBusMixes.Dequeue(StoppedBusMix))
+		{
+			// Keep the mix active (with its debug solo & mute) if this stop was of an earlier activation, as the mix has since been reactivated
+			const uint32* const ActivationSerial = BusMixActivationSerials.Find(StoppedBusMix.BusMixId);
+			if (!ActivationSerial || *ActivationSerial != StoppedBusMix.ActivationSerial)
+			{
+				continue;
+			}
+
+			BusMixActivationSerials.Remove(StoppedBusMix.BusMixId);
+			ActiveBusMixIds.Remove(StoppedBusMix.BusMixId);
+
+#if ENABLE_AUDIO_DEBUG
+			// Debug solo & mute last until the mix stops, rather than ending when it's deactivated, so a muted mix stays muted through its release
+			ClearDebugBusMixSoloAndMuteByID(StoppedBusMix.BusMixId);
+#endif // ENABLE_AUDIO_DEBUG
+		}
 	}
 
 	void FAudioModulationSystem::UnregisterModulator(const Audio::FModulatorHandle& InHandle)

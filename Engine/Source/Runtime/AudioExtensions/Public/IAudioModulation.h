@@ -213,6 +213,27 @@ public:
 	virtual bool OnToggleStat(FCommonViewportClient* ViewportClient, const TCHAR* Stream) = 0;
 #endif //!UE_BUILD_SHIPPING
 
+#if ENABLE_AUDIO_DEBUG
+	/**
+	 * Debug solo & mute of Control Bus Mixes.
+	 * Allows for auditioning mixes without changing them. Consistent with the Audio Debugger's sound solo & mute.
+	 * While a mix is soloed, every other mix is muted. Debug builds only, game thread only.
+	 */
+	virtual void SetDebugBusMixSolo(uint32 InBusMixId, bool bInSolo) { }
+	virtual void SetDebugBusMixMute(uint32 InBusMixId, bool bInMute) { }
+	virtual bool IsDebugBusMixSoloed(uint32 InBusMixId) const { return false; }
+
+	/** Whether the mix is muted, either explicitly or by another mix being soloed */
+	virtual bool IsDebugBusMixMuted(uint32 InBusMixId) const { return false; }
+
+	/** Whether the mix is explicitly muted, regardless of solos */
+	virtual bool IsDebugBusMixExplicitlyMuted(uint32 InBusMixId) const { return false; }
+	virtual void ClearDebugBusMixSoloAndMute() { }
+
+	/** Whether the mix's debug solo & mute can be set, i.e. it hasn't stopped */
+	virtual bool CanSetDebugBusMixSoloMute(uint32 InBusMixId) const { return false; }
+#endif // ENABLE_AUDIO_DEBUG
+
 	/** Processes all modulators Run on the audio render thread prior to processing audio */
 	virtual void ProcessModulators(const double InElapsed) = 0;
 

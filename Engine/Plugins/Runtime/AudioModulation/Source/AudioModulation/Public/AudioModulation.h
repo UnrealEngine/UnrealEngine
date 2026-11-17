@@ -55,6 +55,18 @@ namespace AudioModulation
 		UE_API virtual bool OnToggleStat(FCommonViewportClient* ViewportClient, const TCHAR* Stream) override;
 #endif // !UE_BUILD_SHIPPING
 
+#if ENABLE_AUDIO_DEBUG
+		UE_API virtual void SetDebugBusMixSolo(uint32 InBusMixId, bool bInSolo) override;
+		UE_API virtual void SetDebugBusMixMute(uint32 InBusMixId, bool bInMute) override;
+		UE_API virtual bool IsDebugBusMixSoloed(uint32 InBusMixId) const override;
+		UE_API virtual bool IsDebugBusMixMuted(uint32 InBusMixId) const override;
+		UE_API virtual bool IsDebugBusMixExplicitlyMuted(uint32 InBusMixId) const override;
+		UE_API virtual void ClearDebugBusMixSoloAndMute() override;
+
+		// Whether the mix's debug solo & mute can be set, i.e. it hasn't stopped (it's active, or releasing after being deactivated)
+		UE_API virtual bool CanSetDebugBusMixSoloMute(uint32 InBusMixId) const override;
+#endif // ENABLE_AUDIO_DEBUG
+
 		UE_API virtual void ProcessModulators(const double InElapsed) override;
 		UE_API virtual void UpdateModulator(const USoundModulatorBase& InModulator) override;
 

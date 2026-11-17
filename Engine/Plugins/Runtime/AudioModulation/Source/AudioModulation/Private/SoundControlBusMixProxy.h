@@ -93,7 +93,7 @@ namespace AudioModulation
 		// Set the stage values of all buses which satisfy the input filter data. If any of the filters (Address, Parameter type, or specific parameter) are satisfied, that stage's value will be set 
 		void SetMixByFilter(const FString& InAddressFilter, uint32 InParamClassId, uint32 InParamId, float InValue, float InFadeTime);
 
-		void Update(const double Elapsed, FBusProxyMap& ProxyMap);
+		void Update(const double Elapsed, FBusProxyMap& ProxyMap, bool bInMuted = false);
 
 		// If the Control Bus Mix is using a timer, returns the amount of time left before deactivation (seconds). Otherwise returns -1.
 		double GetTimeRemaining() const;

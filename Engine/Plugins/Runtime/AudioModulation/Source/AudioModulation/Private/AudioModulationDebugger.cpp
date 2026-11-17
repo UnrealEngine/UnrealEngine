@@ -5,6 +5,7 @@
 #if WITH_AUDIOMODULATION
 #if !UE_BUILD_SHIPPING
 #include "CoreMinimal.h"
+#include "Algo/AllOf.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Tasks/Task.h"
 #include "AudioModulation.h"
@@ -17,7 +18,9 @@
 #include "IAudioModulation.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/CoreDelegates.h"
+#include "SoundControlBusMix.h"
 #include "SoundControlBusProxy.h"
+#include "UObject/UObjectIterator.h"
 #include "SoundModulationPatch.h"
 #include "SoundModulationProxy.h"
 #include "SoundModulationValue.h"
@@ -195,6 +198,101 @@ static FAutoConsoleCommandWithWorldAndArgs CVarAudioModulationDebugShowGlobalMix
 			}
 		});
 	}));
+
+#if ENABLE_AUDIO_DEBUG
+namespace AudioModulation
+{
+	namespace Debug
+	{
+		// An all-digit argument is a mix id. Otherwise it's the name or path name of mixes, which can match several (e.g. the same name in different folders).
+		TArray<uint32> FindMixIds(const FString& InMixIdOrName)
+		{
+			const bool bIsAllDigits = !InMixIdOrName.IsEmpty() && Algo::AllOf(InMixIdOrName, [](TCHAR InChar) { return FChar::IsDigit(InChar); });
+
+			uint32 MixId = 0;
+			if (bIsAllDigits && LexTryParseString(MixId, *InMixIdOrName))
+			{
+				return { MixId };
+			}
+
+			TArray<uint32> MixIds;
+			for (TObjectIterator<USoundControlBusMix> Iter; Iter; ++Iter)
+			{
+				const USoundControlBusMix* const Mix = *Iter;
+				if (Mix->GetName().Equals(InMixIdOrName, ESearchCase::IgnoreCase) || Mix->GetPathName().Equals(InMixIdOrName, ESearchCase::IgnoreCase))
+				{
+					MixIds.Add(Mix->GetUniqueID());
+				}
+			}
+
+			return MixIds;
+		}
+
+		// Parses "<MixId or MixName> <Enabled>" console arguments, calling the given function on all modulation managers
+		void SetMixState(const TArray<FString>& Args, const TCHAR* InCommandName, TFunctionRef<void(FAudioModulationManager& /*OutModulation*/, uint32 /*InMixId*/, bool /*bInEnabled*/)> InSetFunc)
+		{
+			if (Args.Num() < 2)
+			{
+				UE_LOGF(LogAudioModulation, Warning, "Usage: %ls <MixId or MixName> <Enabled>", InCommandName);
+				return;
+			}
+
+			const TArray<uint32> MixIds = FindMixIds(Args[0]);
+			if (MixIds.IsEmpty())
+			{
+				UE_LOGF(LogAudioModulation, Warning, "%ls: No loaded Control Bus Mix named '%ls'", InCommandName, *Args[0]);
+				return;
+			}
+
+			const bool bEnabled = Args[1].ToBool();
+			IterateModulationManagers([&InSetFunc, &MixIds, bEnabled](FAudioModulationManager& OutModulation)
+			{
+				for (const uint32 MixId : MixIds)
+				{
+					InSetFunc(OutModulation, MixId, bEnabled);
+				}
+			});
+		}
+	}
+}
+
+static FAutoConsoleCommand CVarAudioModulationSetMixSolo(
+	TEXT("au.Debug.Modulation.SetMixSolo"),
+	TEXT("Sets whether a Control Bus Mix is soloed in all active worlds. Arguments:\n"
+		"MixId or MixName - Unique id, name or path name of the Control Bus Mix.\n"
+		"Enabled - Whether or not the mix is soloed.\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		AudioModulation::Debug::SetMixState(Args, TEXT("au.Debug.Modulation.SetMixSolo"), [](AudioModulation::FAudioModulationManager& OutModulation, uint32 InMixId, bool bInEnabled)
+		{
+			OutModulation.SetDebugBusMixSolo(InMixId, bInEnabled);
+		});
+	}));
+
+static FAutoConsoleCommand CVarAudioModulationSetMixMute(
+	TEXT("au.Debug.Modulation.SetMixMute"),
+	TEXT("Sets whether a Control Bus Mix is muted in all active worlds. Arguments:\n"
+		"MixId or MixName - Unique id, name or path name of the Control Bus Mix.\n"
+		"Enabled - Whether or not the mix is muted.\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		AudioModulation::Debug::SetMixState(Args, TEXT("au.Debug.Modulation.SetMixMute"), [](AudioModulation::FAudioModulationManager& OutModulation, uint32 InMixId, bool bInEnabled)
+		{
+			OutModulation.SetDebugBusMixMute(InMixId, bInEnabled);
+		});
+	}));
+
+static FAutoConsoleCommand CVarAudioModulationClearMixSoloMute(
+	TEXT("au.Debug.Modulation.ClearMixSoloMute"),
+	TEXT("Clears the solo & mute state of all Control Bus Mixes in all active worlds."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		AudioModulation::IterateModulationManagers([](AudioModulation::FAudioModulationManager& OutModulation)
+		{
+			OutModulation.ClearDebugBusMixSoloAndMute();
+		});
+	}));
+#endif // ENABLE_AUDIO_DEBUG
 
 namespace AudioModulation
 {
@@ -426,7 +524,7 @@ namespace AudioModulation
 						continue;
 					}
 					
-					const FString BusMixInfo = FString::Printf(TEXT("%s - Timer: %.3f - Total Ref Count: %i"), *DebugMix.Name, DebugMix.Timer, DebugMix.RefCount);
+					const FString BusMixInfo = FString::Printf(TEXT("%s - Id: %u - Timer: %.3f - Total Ref Count: %i"), *DebugMix.Name, DebugMix.Id, DebugMix.Timer, DebugMix.RefCount);
 					const FColor& TextColor = (FColor::White);
 					Canvas.DrawShadowedString(X, Y, *BusMixInfo, &Font, TextColor);
 					Y += Height;

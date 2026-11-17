@@ -252,6 +252,43 @@ namespace AudioModulation
 	}
 #endif // !UE_BUILD_SHIPPING
 
+#if ENABLE_AUDIO_DEBUG
+	void FAudioModulationManager::SetDebugBusMixSolo(uint32 InBusMixId, bool bInSolo)
+	{
+		ModSystem->SetDebugBusMixSolo(InBusMixId, bInSolo);
+	}
+
+	void FAudioModulationManager::SetDebugBusMixMute(uint32 InBusMixId, bool bInMute)
+	{
+		ModSystem->SetDebugBusMixMute(InBusMixId, bInMute);
+	}
+
+	bool FAudioModulationManager::IsDebugBusMixSoloed(uint32 InBusMixId) const
+	{
+		return ModSystem->IsDebugBusMixSoloed(InBusMixId);
+	}
+
+	bool FAudioModulationManager::IsDebugBusMixMuted(uint32 InBusMixId) const
+	{
+		return ModSystem->IsDebugBusMixMuted(InBusMixId);
+	}
+
+	bool FAudioModulationManager::IsDebugBusMixExplicitlyMuted(uint32 InBusMixId) const
+	{
+		return ModSystem->IsDebugBusMixExplicitlyMuted(InBusMixId);
+	}
+
+	void FAudioModulationManager::ClearDebugBusMixSoloAndMute()
+	{
+		ModSystem->ClearDebugBusMixSoloAndMute();
+	}
+
+	bool FAudioModulationManager::CanSetDebugBusMixSoloMute(uint32 InBusMixId) const
+	{
+		return ModSystem->CanSetDebugBusMixSoloMute(InBusMixId);
+	}
+#endif // ENABLE_AUDIO_DEBUG
+
 	void FAudioModulationManager::ProcessModulators(const double InElapsed)
 	{
 		if (!AudioModulationCVars::bAudioModulationEnabledCVar)

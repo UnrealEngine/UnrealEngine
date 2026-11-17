@@ -33,6 +33,7 @@ public class AudioModulationInsights : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AudioExtensions",
 					"AudioInsightsEditor",
 					"Engine",
 				}

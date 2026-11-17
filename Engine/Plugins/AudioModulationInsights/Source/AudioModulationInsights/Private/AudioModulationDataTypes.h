@@ -117,6 +117,8 @@ namespace AudioModulationInsights
 		const FName ModulatorValueColumnName{"ModulatorValue"};
 		const FName ModulatorAssetColumnName{"Asset"};
 		const FName ModulatorBypassedColumnName{"Bypassed"};
+		const FName ModulatorSoloedColumnName{"Soloed"};
+		const FName ModulatorMutedColumnName{"Muted"};
 	}
 
 	namespace ModulationDestinationColumnNames

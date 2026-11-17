@@ -15,10 +15,20 @@
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Providers/AudioModulationTraceProvider.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
+
+#if WITH_EDITOR
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "IAudioModulation.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AudioModulationInsights"
 
@@ -80,6 +90,163 @@ namespace AudioModulationInsights
 
 			return ReachableModulators;
 		}
+
+#if WITH_EDITOR
+#if ENABLE_AUDIO_DEBUG
+		// Control Bus Mix debug solo & mute go through the audio device's modulation manager (as the Sounds dashboard's mute & solo go
+		// through FAudioDebugger), reading & setting the live state rather than traced data
+		IAudioModulationManager* FindModulationManager(const ::Audio::FDeviceId InDeviceId)
+		{
+			FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager)
+			{
+				return nullptr;
+			}
+
+			FAudioDevice* const AudioDevice = DeviceManager->GetAudioDeviceRaw(InDeviceId);
+			if (!AudioDevice || !AudioDevice->IsModulationPluginEnabled())
+			{
+				return nullptr;
+			}
+
+			return AudioDevice->ModulationInterface.Get();
+		}
+
+		struct FMixDebugSoloMuteState
+		{
+			bool bIsSoloed = false;
+
+			// Explicitly muted, or by another mix being soloed (which makes explicit mutes ignored)
+			bool bIsMuted = false;
+			bool bIsExplicitlyMuted = false;
+		};
+
+		FMixDebugSoloMuteState GetMixDebugSoloMuteState(const FAudioModulationDashboardEntry& InEntry)
+		{
+			const IAudioModulationManager* const Modulation = FindModulationManager(InEntry.DeviceId);
+			if (!Modulation)
+			{
+				return { };
+			}
+
+			return
+			{
+				.bIsSoloed = Modulation->IsDebugBusMixSoloed(InEntry.ModulatorId),
+				.bIsMuted = Modulation->IsDebugBusMixMuted(InEntry.ModulatorId),
+				.bIsExplicitlyMuted = Modulation->IsDebugBusMixExplicitlyMuted(InEntry.ModulatorId)
+			};
+		}
+
+		// Solo & mute only apply until the mix stops, so are still available while it releases after being deactivated
+		bool CanSetMixDebugSoloMute(const FAudioModulationDashboardEntry& InEntry)
+		{
+			const IAudioModulationManager* const Modulation = FindModulationManager(InEntry.DeviceId);
+			return Modulation && Modulation->CanSetDebugBusMixSoloMute(InEntry.ModulatorId);
+		}
+
+		// Matches Audio Insights' Submix dashboard mute & solo buttons
+		TSharedRef<SWidget> CreateMixMuteSoloButton(const TSharedRef<UE::Audio::Insights::IDashboardDataViewEntry>& InRowData, const bool bInIsMute)
+		{
+			return SNew(SCheckBox)
+				.Style(&UE::Audio::Insights::FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("SoundDashboard.MuteSoloButton"))
+				.IsChecked(ECheckBoxState::Unchecked)
+				.IsEnabled_Lambda([InRowData]()
+				{
+					return CanSetMixDebugSoloMute(FAudioModulationDashboardEntry::CastEntry(*InRowData));
+				})
+				.OnCheckStateChanged_Lambda([InRowData, bInIsMute](ECheckBoxState)
+				{
+					const FAudioModulationDashboardEntry& Entry = FAudioModulationDashboardEntry::CastEntry(*InRowData);
+					IAudioModulationManager* const Modulation = FindModulationManager(Entry.DeviceId);
+					if (!Modulation)
+					{
+						return;
+					}
+
+					// Toggles the explicit state
+					if (bInIsMute)
+					{
+						Modulation->SetDebugBusMixMute(Entry.ModulatorId, !Modulation->IsDebugBusMixExplicitlyMuted(Entry.ModulatorId));
+						return;
+					}
+
+					Modulation->SetDebugBusMixSolo(Entry.ModulatorId, !Modulation->IsDebugBusMixSoloed(Entry.ModulatorId));
+				})
+				[
+					SNew(SImage)
+					.Image(UE::Audio::Insights::FSlateStyle::Get().CreateIcon(bInIsMute ? "AudioInsights.Icon.SoundDashboard.Mute" : "AudioInsights.Icon.SoundDashboard.Solo").GetIcon())
+					.ToolTipText_Lambda([InRowData, bInIsMute]()
+					{
+						const FAudioModulationDashboardEntry& Entry = FAudioModulationDashboardEntry::CastEntry(*InRowData);
+						if (!CanSetMixDebugSoloMute(Entry))
+						{
+							return LOCTEXT("AudioModulation_SoloMuteInactiveTooltip", "Activate this mix to solo or mute it.");
+						}
+
+						const FMixDebugSoloMuteState State = GetMixDebugSoloMuteState(Entry);
+						if (!bInIsMute)
+						{
+							return State.bIsSoloed
+								? LOCTEXT("AudioModulation_UnsoloMixTooltip", "Soloed: while any mix is soloed, every other mix is muted. Click to unsolo.")
+								: LOCTEXT("AudioModulation_SoloMixTooltip", "Solo this mix: while any mix is soloed, every other mix is muted.");
+						}
+
+						if (!State.bIsMuted)
+						{
+							return State.bIsExplicitlyMuted
+								? LOCTEXT("AudioModulation_MuteIgnoredTooltip", "Explicitly muted, but ignored while a mix is soloed. Click to unmute.")
+								: LOCTEXT("AudioModulation_MuteMixTooltip", "Mute this mix: it remains active but is not applied. Ignored while any mix is soloed.");
+						}
+
+						return State.bIsExplicitlyMuted
+							? LOCTEXT("AudioModulation_UnmuteMixTooltip", "Explicitly muted: active but not applied. Click to remove the mute (it stays muted while another mix is soloed).")
+							: LOCTEXT("AudioModulation_MutedBySoloTooltip", "Muted due to another mix being soloed: active but not applied.");
+					})
+					.ColorAndOpacity_Lambda([InRowData, bInIsMute]()
+					{
+						// As in the Signal Flow graph: muted (explicitly or by another mix's solo) is solid, and an explicit mute ignored due to a solo is dimmed
+						const FMixDebugSoloMuteState State = GetMixDebugSoloMuteState(FAudioModulationDashboardEntry::CastEntry(*InRowData));
+						if (!bInIsMute)
+						{
+							return State.bIsSoloed ? FStyleColors::AccentYellow : FStyleColors::White25;
+						}
+
+						if (State.bIsMuted)
+						{
+							return FStyleColors::AccentBlue;
+						}
+
+						return State.bIsExplicitlyMuted ? FSlateColor(FStyleColors::AccentBlue.GetSpecifiedColor().CopyWithNewOpacity(ImpliedMuteSoloAlpha)) : FStyleColors::White25;
+					})
+				];
+		}
+
+		TSharedRef<SWidget> CreateClearMixMuteSoloButton()
+		{
+			return SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("AudioModulation_ClearMixMutesAndSolosTooltip", "Clears the debug solo & mute state of all Control Bus Mixes."))
+				.OnClicked_Lambda([]()
+				{
+					if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+					{
+						DeviceManager->IterateOverAllDevices([](::Audio::FDeviceId InDeviceId, FAudioDevice* InAudioDevice)
+						{
+							if (IAudioModulationManager* const Modulation = FindModulationManager(InDeviceId))
+							{
+								Modulation->ClearDebugBusMixSoloAndMute();
+							}
+						});
+					}
+
+					return FReply::Handled();
+				})
+				[
+					UE::Audio::Insights::FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("AudioModulation_ClearMixMutesAndSolosText", "Clear All Mix Mutes/Solos"), "SmallButtonText")
+				];
+		}
+#endif // ENABLE_AUDIO_DEBUG
+#endif // WITH_EDITOR
 	} // namespace ModulationDashboardPrivate
 
 	FAudioModulationDashboardViewFactory::FAudioModulationDashboardViewFactory()
@@ -356,6 +523,17 @@ namespace AudioModulationInsights
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0f)
 
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+				// Clear mix solos & mutes button
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Bottom)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ModulationDashboardPrivate::CreateClearMixMuteSoloButton()
+				]
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
+
 				// Settings button
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -465,6 +643,16 @@ namespace AudioModulationInsights
 					ModulatorColumnNames::ModulatorBypassedColumnName,
 					MakeBypassedColumnData()
 				},
+#if WITH_EDITOR
+				{
+					ModulatorColumnNames::ModulatorSoloedColumnName,
+					MakeSoloedColumnData()
+				},
+				{
+					ModulatorColumnNames::ModulatorMutedColumnName,
+					MakeMutedColumnData()
+				},
+#endif // WITH_EDITOR
 				{
 					ModulatorColumnNames::ModulatorAssetColumnName,
 					MakeAssetColumnData()
@@ -473,6 +661,26 @@ namespace AudioModulationInsights
 		};
 		static const TMap<FName, FTraceTableDashboardViewFactory::FColumnData> ColumnData = CreateColumnData();
 		return ColumnData;
+	}
+
+	TSharedRef<SWidget> FAudioModulationDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<UE::Audio::Insights::IDashboardDataViewEntry> InRowData, const FName& InColumnName)
+	{
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		// Mix debug solo & mute are editor only toggle buttons, reading & setting the live state (as with the Sounds dashboard's mute & solo)
+		const bool bIsSoloColumn = (InColumnName == ModulatorColumnNames::ModulatorSoloedColumnName);
+		const bool bIsMuteColumn = (InColumnName == ModulatorColumnNames::ModulatorMutedColumnName);
+		if (bIsSoloColumn || bIsMuteColumn)
+		{
+			if (FAudioModulationDashboardEntry::CastEntry(*InRowData).ModulatorType != EModulatorTraceType::ControlBusMix)
+			{
+				return SNullWidget::NullWidget;
+			}
+
+			return ModulationDashboardPrivate::CreateMixMuteSoloButton(InRowData, bIsMuteColumn);
+		}
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
+
+		return UE::Audio::Insights::FTraceObjectTableDashboardViewFactory::GenerateWidgetForColumn(InRowData, InColumnName);
 	}
 
 	ETextJustify::Type FAudioModulationDashboardViewFactory::GetColumnJustification(const FName& InColumnId) const
@@ -814,6 +1022,18 @@ namespace AudioModulationInsights
 				});
 			}
 		}
+	}
+
+	bool FAudioModulationDashboardViewFactory::IsColumnSortable(const FName& InColumnId) const
+	{
+#if WITH_EDITOR
+		if (InColumnId == ModulatorColumnNames::ModulatorSoloedColumnName || InColumnId == ModulatorColumnNames::ModulatorMutedColumnName)
+		{
+			return false;
+		}
+#endif // WITH_EDITOR
+
+		return true;
 	}
 
 	TSharedPtr<SWidget> FAudioModulationDashboardViewFactory::OnConstructContextMenu()

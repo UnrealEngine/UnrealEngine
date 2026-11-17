@@ -239,8 +239,10 @@ namespace AudioModulation
 		bBypass = bInBypass;
 	}
 
-	void FModulatorBusMixProxy::Update(const double InElapsed, FBusProxyMap& OutProxyMap)
+	void FModulatorBusMixProxy::Update(const double InElapsed, FBusProxyMap& OutProxyMap, bool bInMuted)
 	{
+		const bool bMixIn = !bBypass && !bInMuted;
+
 		if (Status == EStatus::Enabled && Duration >= 0)
 		{
 			TimeRemaining -= InElapsed;
@@ -276,7 +278,7 @@ namespace AudioModulation
 					bRequestStop = false;
 				}
 
-				if (!bBypass)
+				if (bMixIn)
 				{
 					BusProxy->MixIn(CurrentValue);
 				}

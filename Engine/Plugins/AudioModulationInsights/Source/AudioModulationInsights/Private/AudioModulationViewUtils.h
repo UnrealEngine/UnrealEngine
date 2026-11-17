@@ -102,6 +102,49 @@ namespace AudioModulationInsights
 		};
 	}
 
+#if WITH_EDITOR
+	// Matches Audio Insights' implied (rather than explicit) mute/solo opacity
+	constexpr float ImpliedMuteSoloAlpha = 0.6f;
+
+	// Control Bus Mix debug solo & mute columns are editor only, holding toggle buttons that read & set the live debug state rather than
+	// traced data (see FAudioModulationDashboardViewFactory::GenerateWidgetForColumn), as with the Sounds dashboard's mute & solo
+	inline UE::Audio::Insights::FTraceTableDashboardViewFactory::FColumnData MakeSoloedColumnData()
+	{
+		using namespace UE::Audio::Insights;
+
+		return
+		{
+			.DisplayName = NSLOCTEXT("AudioModulationInsights", "AudioModulation_ModulatorSoloedColumnName", "Solo"),
+			.GetDisplayValue = [](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+			.GetIconName = nullptr,
+			.bDefaultHidden = false,
+			.FixedWidth = 30.0f,
+			.Alignment = EHorizontalAlignment::HAlign_Center,
+			.HeaderRowIconName = "AudioInsights.Icon.SoundDashboard.Solo",
+			.HeaderRowTooltip = NSLOCTEXT("AudioModulationInsights", "AudioModulation_ModulatorSoloedColumnTooltip", "Debug solo a Control Bus Mix: while any mix is soloed, every other mix is muted."),
+			.bShowDisplayName = false
+		};
+	}
+
+	inline UE::Audio::Insights::FTraceTableDashboardViewFactory::FColumnData MakeMutedColumnData()
+	{
+		using namespace UE::Audio::Insights;
+
+		return
+		{
+			.DisplayName = NSLOCTEXT("AudioModulationInsights", "AudioModulation_ModulatorMutedColumnName", "Mute"),
+			.GetDisplayValue = [](const IDashboardDataViewEntry& InData) { return FText::GetEmpty(); },
+			.GetIconName = nullptr,
+			.bDefaultHidden = false,
+			.FixedWidth = 30.0f,
+			.Alignment = EHorizontalAlignment::HAlign_Center,
+			.HeaderRowIconName = "AudioInsights.Icon.SoundDashboard.Mute",
+			.HeaderRowTooltip = NSLOCTEXT("AudioModulationInsights", "AudioModulation_ModulatorMutedColumnTooltip", "Debug mute a Control Bus Mix. Muted mixes (explicitly or by another mix being soloed) are solid, and explicit mutes ignored while a mix is soloed are dimmed."),
+			.bShowDisplayName = false
+		};
+	}
+#endif // WITH_EDITOR
+
 	inline UE::Audio::Insights::FTraceTableDashboardViewFactory::FColumnData MakeAssetColumnData()
 	{
 		using namespace UE::Audio::Insights;

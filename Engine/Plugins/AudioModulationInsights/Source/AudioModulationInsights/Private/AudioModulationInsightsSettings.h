@@ -45,6 +45,12 @@ struct FAudioModulationVisibleColumns : public FVisibleColumnsSettings
 	bool bBypassed = true;
 
 	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bSoloed = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
+	bool bMuted = true;
+
+	UPROPERTY(EditAnywhere, config, Category = "Modulation Dashboard")
 	bool bAsset = true;
 
 	virtual const FProperty* FindProperty(const FName& PropertyName) const override

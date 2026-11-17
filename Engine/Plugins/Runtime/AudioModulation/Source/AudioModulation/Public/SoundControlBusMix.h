@@ -47,12 +47,6 @@ protected:
 	UFUNCTION(Category = Mix, meta = (CallInEditor = "true", DisplayPriority = "60"))
 	void SaveMixToProfile();
 
-	// Solos this mix, deactivating all others and activating this
-	// (if its not already active), while testing in-editor in all
-	// active worlds
-	UFUNCTION(Category = Mix, meta = (CallInEditor = "true", DisplayPriority = "40"))
-	void SoloMix();
-
 	// Activates this mix in all active worlds.
 	UFUNCTION(Category = Mix, meta = (CallInEditor = "true", DisplayPriority = "10"))
 	void ActivateMix();
@@ -94,6 +88,24 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	virtual void OnPropertyChanged(FProperty* Property, EPropertyChangeType::Type ChangeType);
+
+#if ENABLE_AUDIO_DEBUG
+	// Debug solo and mute audition this mix in all active worlds without changing it.
+	// Consistent with Audio Debugger's sound solo & mute, while any mix is soloed every other mix is muted.
+	// Only applied on audio devices where the mix is active or releasing after being deactivated.
+	UE_API void SetDebugSoloed(bool bInSoloed);
+	UE_API void SetDebugMuted(bool bInMuted);
+	UE_API bool IsDebugSoloed() const;
+
+	// Whether the mix is debug muted, either explicitly or by another mix being soloed
+	UE_API bool IsDebugMuted() const;
+
+	// Whether the mix is explicitly debug muted (set by SetDebugMuted), regardless of solos
+	UE_API bool IsDebugExplicitlyMuted() const;
+
+	// Whether the mix can be debug soloed or muted on any audio device, i.e. it hasn't stopped (it's active, or releasing after being deactivated)
+	UE_API bool CanSetDebugSoloMute() const;
+#endif // ENABLE_AUDIO_DEBUG
 
 	// Deactivates this mix on the audio devices its editor buttons activated it on.
 	UE_API void DeactivateIfActivatedInEditor();

@@ -7,7 +7,7 @@
 
 class USoundControlBusMix;
 
-// Deactivates a mix's editor button activations once no details panel shows the mix.
+// Adds a mix's Solo & Mute toggles, and deactivates its editor button activations once no details panel shows the mix.
 class FSoundControlBusMixLayoutCustomization final : public IDetailCustomization
 {
 public:

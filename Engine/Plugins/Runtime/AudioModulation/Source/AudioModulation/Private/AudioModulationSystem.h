@@ -5,6 +5,7 @@
 #include "AudioDeviceManager.h"
 #include "AudioModulation.h"
 #include "Containers/Queue.h"
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "IAudioModulation.h"
@@ -100,6 +101,27 @@ namespace AudioModulation
 		void ProcessModulators(const double InElapsed);
 		void SoloBusMix(const USoundControlBusMix& InBusMix);
 
+#if ENABLE_AUDIO_DEBUG
+		/**
+		* Debug solo & mute of Control Bus Mixes.
+		* Allows for auditioning mixes without changing them. Consistent with the Audio Debugger's sound solo & mute.
+		* While a mix is soloed, every other mix is muted. Debug builds only, game thread only.
+		*/
+		void SetDebugBusMixSolo(FBusMixId InBusMixId, bool bInSolo);
+		void SetDebugBusMixMute(FBusMixId InBusMixId, bool bInMute);
+		bool IsDebugBusMixSoloed(FBusMixId InBusMixId) const;
+
+		/* Whether the mix is muted, either explicitly or by another mix being soloed */
+		bool IsDebugBusMixMuted(FBusMixId InBusMixId) const;
+
+		/** Whether the mix is explicitly muted, regardless of solos */
+		bool IsDebugBusMixExplicitlyMuted(FBusMixId InBusMixId) const;
+		void ClearDebugBusMixSoloAndMute();
+
+		/* Whether the mix's debug solo & mute can be set, i.e. it hasn't stopped (it's active, or releasing after being deactivated) */
+		bool CanSetDebugBusMixSoloMute(FBusMixId InBusMixId) const;
+#endif // ENABLE_AUDIO_DEBUG
+
 		Audio::FDeviceId GetAudioDeviceId() const;
 
 		/* Register new handle with given a given modulator that may or may not already be active (i.e. registered).
@@ -181,6 +203,22 @@ namespace AudioModulation
 		/* Runs the provided command on the audio render thread (at the beginning of the ProcessModulators call) */
 		void RunCommandOnProcessingThread(TUniqueFunction<void()> Cmd);
 
+#if ENABLE_AUDIO_DEBUG
+		/* Clears the given mix's debug solo & mute, as a mix stopping ends both */
+		void ClearDebugBusMixSoloAndMuteByID(FBusMixId InBusMixId);
+
+		/* Copies the game thread's debug soloed & muted mixes to the processing thread */
+		void UpdateProcessingThreadDebugSoloAndMute();
+#endif // ENABLE_AUDIO_DEBUG
+
+		/* Whether the given mix is muted by debug solo or mute (never in non-debug builds). Must be called on the processing thread. */
+		bool IsBusMixDebugMutedOnProcessingThread(FBusMixId InBusMixId) const;
+
+		bool OnGameThreadTick(float InDeltaTime);
+
+		/* Ends the activation (and debug solo & mute) of mixes the processing thread stopped (after their release, or once their Duration elapsed). Game thread only. */
+		void ProcessStoppedBusMixes();
+
 		/* Template for register calls that move the modulator settings objects onto the Audio Processing Thread & create proxies.
 		 * If the proxy is already found, adds provided HandleId as reference to given proxy. Does *not* update the proxy with the
 		 * given settings.  If update is desired on an existing proxy, UpdateModulator must be explicitly called.
@@ -251,6 +289,30 @@ namespace AudioModulation
 		TMap<Audio::FModulatorId, float> ModValueScratchMap;
 
 		TSet<FBusMixId> ActiveBusMixIds;
+
+		// Mixes yet to stop (including those deactivated & releasing), each with the serial of its latest activation, so
+		// stops the processing thread reports for earlier activations don't end later ones.
+		TMap<FBusMixId, uint32> BusMixActivationSerials;
+		uint32 LastBusMixActivationSerial = 0;
+		TMap<FBusMixId, uint32> ProcessingBusMixActivationSerials;
+
+		struct FStoppedBusMix
+		{
+			FBusMixId BusMixId = InvalidBusMixId;
+			uint32 ActivationSerial = 0;
+		};
+
+		// Mixes the processing thread stopped, consumed on the game thread by ProcessStoppedBusMixes
+		TQueue<FStoppedBusMix, EQueueMode::Mpsc> StoppedBusMixes;
+		FTSTicker::FDelegateHandle GameThreadTickHandle;
+
+#if ENABLE_AUDIO_DEBUG
+		// Debug soloed & muted mixes, owned by the game thread and copied to the processing thread on change.
+		TSet<FBusMixId> DebugSoloedBusMixIds;
+		TSet<FBusMixId> DebugMutedBusMixIds;
+		TSet<FBusMixId> ProcessingDebugSoloedBusMixIds;
+		TSet<FBusMixId> ProcessingDebugMutedBusMixIds;
+#endif // ENABLE_AUDIO_DEBUG
 
 		TSet<FBusHandle> ManuallyActivatedBuses;
 		TSet<FBusMixHandle> ManuallyActivatedBusMixes;
@@ -413,6 +475,16 @@ namespace AudioModulation
 
 		void ProcessModulators(const double InElapsed) { }
 		void SoloBusMix(const USoundControlBusMix& InBusMix) { }
+
+#if ENABLE_AUDIO_DEBUG
+		void SetDebugBusMixSolo(FBusMixId InBusMixId, bool bInSolo) { }
+		void SetDebugBusMixMute(FBusMixId InBusMixId, bool bInMute) { }
+		bool IsDebugBusMixSoloed(FBusMixId InBusMixId) const { return false; }
+		bool IsDebugBusMixMuted(FBusMixId InBusMixId) const { return false; }
+		bool IsDebugBusMixExplicitlyMuted(FBusMixId InBusMixId) const { return false; }
+		void ClearDebugBusMixSoloAndMute() { }
+		bool CanSetDebugBusMixSoloMute(FBusMixId InBusMixId) const { return false; }
+#endif // ENABLE_AUDIO_DEBUG
 
 		Audio::FModulatorTypeId RegisterModulator(Audio::FModulatorHandleId InHandleId, const FControlBusSettings& InSettings) { return 0; }
 		Audio::FModulatorTypeId RegisterModulator(Audio::FModulatorHandleId InHandleId, const FModulationGeneratorSettings& InSettings) { return 0; }
