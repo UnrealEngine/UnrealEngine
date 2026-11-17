@@ -1904,6 +1904,19 @@ const TSharedRef<FSoundWaveData>& USoundWave::GetWorkingSoundWaveData() const
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 }
 
+#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+void USoundWave::SetWorkingSoundWaveData(TSharedRef<FSoundWaveData> InNewData)
+{
+#if WITH_EDITORONLY_DATA
+	// Once swapped out, the outgoing data's cache task is invisible to IsCompiling() and to
+	// BeginDestroy, but the published proxy can keep it running past this wave's destruction,
+	// reading RawData and RawDataCriticalSection after they are gone.
+	WorkingSoundWaveData->RunningPlatformData.FinishCache();
+#endif // WITH_EDITORONLY_DATA
+	WorkingSoundWaveData = MoveTemp(InNewData);
+}
+#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+
 float USoundWave::GetSubtitlePriority() const
 {
 	return SubtitlePriority;
@@ -2424,7 +2437,7 @@ void USoundWave::InvalidateCompressedData(bool bFreeResources, bool bRebuildStre
 	
 	// make a new copy of working data so we don't affect the published object
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
-	WorkingSoundWaveData = MakeShared<FSoundWaveData>(*this);
+	SetWorkingSoundWaveData(MakeShared<FSoundWaveData>(*this));
 	Proxy->Publish(WorkingSoundWaveData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
@@ -3630,7 +3643,7 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		{
 		#if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			// Avoid modifying FSoundWaveProxy that is still in use by outside systems. 
-			WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+			SetWorkingSoundWaveData(MakeShared<FSoundWaveData>());
 		#endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 			bool bSoundWaveDataNeedsInitialization = true;
 
@@ -4729,7 +4742,7 @@ void USoundWave::OverrideWaveData(int32 InNumChannels, int32 InNumFrames, int32 
 	if (InNumChannels != GetWorkingSoundWaveData()->NumChannels || InNumFrames != GetWorkingSoundWaveData()->NumFrames || InSampleRate != GetWorkingSoundWaveData()->SampleRate)
 	{
 		// Replace our SoundWaveData with one with the bare minimum information needed to use it for playback.
-		WorkingSoundWaveData = MakeShared<FSoundWaveData>(); // note: at this point OldSoundWaveData is an invalid reference
+		SetWorkingSoundWaveData(MakeShared<FSoundWaveData>()); // note: at this point OldSoundWaveData is an invalid reference
 		GetWorkingSoundWaveData()->NumChannels = InNumChannels;
 		GetWorkingSoundWaveData()->NumFrames = InNumFrames;
 		GetWorkingSoundWaveData()->SampleRate = InSampleRate;
