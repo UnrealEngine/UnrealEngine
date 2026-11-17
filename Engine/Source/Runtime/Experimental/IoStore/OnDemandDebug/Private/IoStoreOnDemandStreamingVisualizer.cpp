@@ -1,0 +1,3320 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "IoStoreOnDemandStreamingVisualizer.h"
+
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+
+#include "Algo/Reverse.h"
+#include "Algo/Sort.h"
+#include "Async/UniqueLock.h"
+#include "CanvasItem.h"
+#include "Containers/BitArray.h"
+#include "Components/ComponentInterfaces.h"
+#include "Components/PrimitiveComponent.h"
+#include "ContentStreaming.h"
+#include "CoreGlobals.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Debug/DebugDrawService.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StreamableRenderAsset.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Engine/Texture2DArray.h"
+#include "Engine/TextureCube.h"
+#include "Engine/TextureCubeArray.h"
+#include "Engine/VolumeTexture.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Materials/Material.h"
+#include "Logging/LogMacros.h"
+#include "Misc/PackageName.h"
+#include "Misc/PersistentCVarSettings.h"
+#include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "SceneInterface.h"
+#include "SceneView.h"
+#include "GlobalRenderResources.h"
+#include "IO/IoDispatcherPriority.h"
+#include "Serialization/BulkData.h"
+#include "Streaming/StreamableRenderResourceState.h"
+#include "TextureResource.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/UObjectHash.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogIasStreamingVisualizer, Log, All);
+
+CSV_DEFINE_CATEGORY(IasVisualizer, true);
+
+namespace UE::IoStore
+{
+
+////////////////////////////////////////////////////////////////////////////////
+// Console variables, read by all the parts below.
+
+static bool GIasStreamingVisualizer = false;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizer(
+	TEXT("ias.StreamingVisualizer"),
+	GIasStreamingVisualizer,
+	TEXT("Shows IAS (on-demand) streaming activity: a HUD table of in-flight and recently finished IAS requests, and optionally ")
+	TEXT("labels on the meshes using the assets involved and a minimap of them (see .Labels.Show and .MiniMap.Show). ")
+	TEXT("Colors: red queued for IAS, yellow downloading, green downloaded, blue served from the IAS cache, light gray canceled.")
+);
+
+static bool GIasStreamingVisualizerShowCacheHits = true;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerShowCacheHits(
+	TEXT("ias.StreamingVisualizer.ShowCacheHits"),
+	GIasStreamingVisualizerShowCacheHits,
+	TEXT("1 = requests served from the local IAS cache show blue on the labels and minimap. 0 = only HTTP downloads show there ")
+	TEXT("(cache hits are still listed on the HUD).")
+);
+
+static bool GIasStreamingVisualizerHudShow = true;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerHudShow(
+	TEXT("ias.StreamingVisualizer.Hud.Show"),
+	GIasStreamingVisualizerHudShow,
+	TEXT("Shows the HUD table of in-flight and recently finished IAS requests.")
+);
+
+static bool GIasStreamingVisualizerHudShowMips = true;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerHudShowMips(
+	TEXT("ias.StreamingVisualizer.Hud.ShowMips"),
+	GIasStreamingVisualizerHudShowMips,
+	TEXT("1 = under each in-flight HUD row covering several mips, list each mip on its own row with its size and state (queued, ")
+	TEXT("downloading, or arrived and waiting for the rest of its stream-in). 0 = one row per asset.")
+);
+
+static bool GIasStreamingVisualizerLabelsShow = true;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerLabelsShow(
+	TEXT("ias.StreamingVisualizer.Labels.Show"),
+	GIasStreamingVisualizerLabelsShow,
+	TEXT("Labels each streaming asset on a dark background, colored by IAS state, with a line to each of its meshes on screen. ")
+	TEXT("Labels stay on screen: those for meshes off screen or behind the view are docked at the screen edge, towards the ")
+	TEXT("meshes. Meshes behind the view are only known while the minimap is shown.")
+);
+
+static bool GIasStreamingVisualizerMiniMapShow = false;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerMiniMapShow(
+	TEXT("ias.StreamingVisualizer.MiniMap.Show"),
+	GIasStreamingVisualizerMiniMapShow,
+	TEXT("Draws a top-down map of the footprints of the meshes around each view, colored by IAS state and rotated so the view ")
+	TEXT("faces up, including meshes behind the camera. Assets being downloaded are numbered by download lane: the number on the ")
+	TEXT("map matches the [n] in the HUD table and on the asset's label.")
+);
+
+// Saved settings are always excluded from shipping builds, even if UE_IAX_DEBUG_EVENTS_ENABLED is turned on there.
+#if !UE_BUILD_SHIPPING
+/**
+ * The display cvars kept across sessions, which double as their config keys. ias.StreamingVisualizer itself is left
+ * out, as the HUD panel does with iax.ShowDebugHud, so a visualizer left on does not reappear next session.
+ */
+static const TCHAR* const PersistentCVarNames[] =
+{
+	TEXT("ias.StreamingVisualizer.ShowCacheHits"),
+	TEXT("ias.StreamingVisualizer.Hud.Show"),
+	TEXT("ias.StreamingVisualizer.Hud.ShowMips"),
+	TEXT("ias.StreamingVisualizer.Labels.Show"),
+	TEXT("ias.StreamingVisualizer.MiniMap.Show"),
+};
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+// Common: request events, tracked assets, attribution and labels.
+
+/** How long an asset flashes its arrival color after its IAS data lands. The flash also lasts at least MinFlashFrames. */
+static constexpr double ArrivalFlashSeconds = 0.12;
+
+/** Frames an arrival flashes for at least, so it is seen even when ArrivalFlashSeconds is shorter than a frame. */
+static constexpr uint64 MinFlashFrames = 2;
+
+/** How long the labels and minimap show an asset in the cancel color after one of its requests is canceled. */
+static constexpr double CancelFlashSeconds = 0.3;
+
+/** A mip that arrived but is still not resident this long after its asset has no stream-in pending was discarded, e.g. by a cancel. */
+static constexpr double ArrivedMipDiscardSeconds = 1.0;
+
+/** An abandoned stream-in is reported once this long passes without another cancel or dropped mip for the asset. */
+static constexpr double AbandonedStreamInSettleSeconds = 1.0;
+
+/** How long a request for a package the index has not seen waits for the package to be indexed before it is reported. */
+static constexpr double DeferredEventSeconds = 2.0;
+
+/** Events queued between ticks beyond this are dropped and counted. */
+static constexpr int32 MaxPendingEvents = 1 << 16;
+
+static constexpr int32 MaxRecentEvents = 64;
+
+namespace StreamingVisualizer
+{
+
+static FPackageId GetPackageId(const FIoChunkId& ChunkId)
+{
+	uint64 Value = 0;
+	FMemory::Memcpy(&Value, ChunkId.GetData(), sizeof(Value));
+	return FPackageId::FromValue(Value);
+}
+
+static const TCHAR* LexToString(EOnDemandDebugStreamingStatus Status)
+{
+	switch (Status)
+	{
+	case EOnDemandDebugStreamingStatus::Issued:
+		return TEXT("issue");
+	case EOnDemandDebugStreamingStatus::SendingHttp:
+		return TEXT("send");
+	case EOnDemandDebugStreamingStatus::CompletedHttp:
+		return TEXT("http");
+	case EOnDemandDebugStreamingStatus::CompletedCache:
+		return TEXT("cache");
+	case EOnDemandDebugStreamingStatus::Failed:
+		return TEXT("FAIL");
+	case EOnDemandDebugStreamingStatus::Canceled:
+		return TEXT("cancel");
+	case EOnDemandDebugStreamingStatus::PriorityChanged:
+		return TEXT("priority");
+	default:
+		return TEXT("?");
+	}
+}
+
+/** The mip layout of any streamable texture type (2D, array, cube, volume), or null for meshes and other assets. */
+static const FTexturePlatformData* GetTexturePlatformData(const UStreamableRenderAsset* Asset)
+{
+	if (const UTexture2D* Texture2D = Cast<UTexture2D>(Asset))
+	{
+		return Texture2D->GetPlatformData();
+	}
+	if (const UTexture2DArray* TextureArray = Cast<UTexture2DArray>(Asset))
+	{
+		return TextureArray->GetPlatformData();
+	}
+	if (const UTextureCube* TextureCube = Cast<UTextureCube>(Asset))
+	{
+		return TextureCube->GetPlatformData();
+	}
+	if (const UTextureCubeArray* TextureCubeArray = Cast<UTextureCubeArray>(Asset))
+	{
+		return TextureCubeArray->GetPlatformData();
+	}
+	if (const UVolumeTexture* VolumeTexture = Cast<UVolumeTexture>(Asset))
+	{
+		return VolumeTexture->GetPlatformData();
+	}
+	return nullptr;
+}
+
+/** "2048x2048", or "256x256x64" for volume textures and texture arrays (depth or slice count). */
+static FString FormatMipSize(const FTexture2DMipMap& Mip)
+{
+	return Mip.SizeZ > 1
+		? FString::Printf(TEXT("%dx%dx%d"), int32(Mip.SizeX), int32(Mip.SizeY), int32(Mip.SizeZ))
+		: FString::Printf(TEXT("%dx%d"), int32(Mip.SizeX), int32(Mip.SizeY));
+}
+
+/** Label for a HUD row covering several mips of one asset: the base label plus the mips and their sizes, e.g. "T_Rock_N mips 0-3 (2048x2048 to 256x256)". */
+static FString FormatGroupLabel(const FString& BaseLabel, TArrayView<const int32> Mips, const UStreamableRenderAsset* Asset)
+{
+	TArray<int32, TInlineAllocator<16>> SortedMips(Mips);
+	SortedMips.Sort();
+
+	FString MipText;
+	if (SortedMips.Num() == 1)
+	{
+		MipText = FString::Printf(TEXT(" mip %d"), SortedMips[0]);
+	}
+	else if (SortedMips.Num() > 1)
+	{
+		if (SortedMips.Last() - SortedMips[0] + 1 == SortedMips.Num())
+		{
+			MipText = FString::Printf(TEXT(" mips %d-%d"), SortedMips[0], SortedMips.Last());
+		}
+		else
+		{
+			MipText = TEXT(" mips ");
+			for (int32 MipIndex = 0; MipIndex < SortedMips.Num(); ++MipIndex)
+			{
+				if (MipIndex > 0)
+				{
+					MipText += TEXT(",");
+				}
+				MipText.AppendInt(SortedMips[MipIndex]);
+			}
+		}
+	}
+
+	const FTexturePlatformData* PlatformData = GetTexturePlatformData(Asset);
+	if (SortedMips.IsEmpty() || !PlatformData || !PlatformData->Mips.IsValidIndex(SortedMips[0]) || !PlatformData->Mips.IsValidIndex(SortedMips.Last()))
+	{
+		return BaseLabel + MipText;
+	}
+
+	const FString LargestSize = FormatMipSize(PlatformData->Mips[SortedMips[0]]);
+	if (SortedMips.Num() == 1)
+	{
+		return FString::Printf(TEXT("%s%s (%s)"), *BaseLabel, *MipText, *LargestSize);
+	}
+	return FString::Printf(TEXT("%s%s (%s to %s)"), *BaseLabel, *MipText, *LargestSize, *FormatMipSize(PlatformData->Mips[SortedMips.Last()]));
+}
+
+/** Text over the scene needs the shadow to stay readable. Text on the HUD's own background does without, since the shadow doubles the glyphs drawn. */
+static void DrawCanvasText(UCanvas* Canvas, const UFont* Font, const FString& Text, FVector2D Position, const FLinearColor& Color, bool bShadow = true)
+{
+	if (Text.IsEmpty())
+	{
+		return;
+	}
+	FCanvasTextItem TextItem(Position, FText::FromString(Text), Font, Color);
+	if (bShadow)
+	{
+		TextItem.EnableShadow(FLinearColor(0.0f, 0.0f, 0.0f, Color.A));
+	}
+	Canvas->DrawItem(TextItem);
+}
+
+} // namespace StreamingVisualizer
+
+FIoStoreOnDemandStreamingVisualizer::FIoStoreOnDemandStreamingVisualizer()
+{
+	EnabledCVarChangedHandle = CVar_IasStreamingVisualizer->OnChangedDelegate().AddRaw(this, &FIoStoreOnDemandStreamingVisualizer::OnEnabledChanged);
+
+	// Always excluded from shipping builds, even if UE_IAX_DEBUG_EVENTS_ENABLED is turned on there.
+#if !UE_BUILD_SHIPPING
+	PersistentSettings = MakeUnique<UE::FPersistentCVarSettings>(
+		TEXT("IoStoreOnDemand.StreamingVisualizer"),
+		PersistentCVarNames,
+		TEXT("ias.StreamingVisualizer.ResetSettings"),
+		TEXT("Clear the saved IAS streaming visualizer settings and restore the built-in defaults."));
+#endif
+
+	// The cvar may already have been set from the command line or an ini before this module loaded.
+	OnEnabledChanged(nullptr);
+}
+
+FIoStoreOnDemandStreamingVisualizer::~FIoStoreOnDemandStreamingVisualizer()
+{
+	CVar_IasStreamingVisualizer->OnChangedDelegate().Remove(EnabledCVarChangedHandle);
+	SetEnabled(false);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::OnEnabledChanged(IConsoleVariable* Variable)
+{
+	SetEnabled(GIasStreamingVisualizer);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::SetEnabled(bool bInEnabled)
+{
+	using namespace StreamingVisualizer;
+
+	if (bInEnabled == bEnabled)
+	{
+		return;
+	}
+	bEnabled = bInEnabled;
+
+	if (bEnabled)
+	{
+		const double Now = FPlatformTime::Seconds();
+		// Listen first, so objects created during the rebuild are not missed. Indexing an object twice is harmless.
+		GUObjectArray.AddUObjectCreateListener(this);
+		bCreateListenerRegistered = true;
+		// Requests are queued until the first tick, so listening before the build misses none issued during it.
+		RequestEventHandle = AddOnDemandDebugStreamingRequestListener(
+			FOnDemandDebugStreamingRequestDelegate::FDelegate::CreateRaw(this, &FIoStoreOnDemandStreamingVisualizer::OnRequestEvent));
+		BuildInitialAssetIndex(Now);
+
+		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FIoStoreOnDemandStreamingVisualizer::Tick));
+
+		// The callback only fires for views with this show flag, so match the existing IAS HUD panel.
+#if WITH_EDITOR
+		const TCHAR* ShowFlagName = TEXT("Editor");
+#else
+		const TCHAR* ShowFlagName = TEXT("Game");
+#endif
+		DebugDrawHandle = UDebugDrawService::Register(ShowFlagName, FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandStreamingVisualizer::OnDraw));
+
+		UE_LOGF(LogIasStreamingVisualizer, Display, "IAS streaming visualizer enabled.");
+	}
+	else
+	{
+		RemoveOnDemandDebugStreamingRequestListener(RequestEventHandle);
+		RequestEventHandle.Reset();
+
+		if (bCreateListenerRegistered)
+		{
+			GUObjectArray.RemoveUObjectCreateListener(this);
+			bCreateListenerRegistered = false;
+		}
+		{
+			TUniqueLock Lock(CreatedObjectsMutex);
+			CreatedObjectIndices.Empty();
+		}
+		LoadingObjectIndices.Empty();
+		PackagesWithLoadingAssets.Empty();
+		bAssetsIndexedSinceReattribution = false;
+
+		FTSTicker::RemoveTicker(TickerHandle);
+		TickerHandle.Reset();
+
+		UDebugDrawService::Unregister(DebugDrawHandle);
+		DebugDrawHandle.Reset();
+
+		{
+			// Removing the listener above waited for any broadcast under way, so no more events can arrive.
+			TUniqueLock Lock(PendingEventsMutex);
+			PendingEvents.Empty();
+			DroppedEvents = 0;
+		}
+		PackagesById.Empty();
+		PackageIndexKeys.Empty();
+		PackageIndexSweepCursor = 0;
+		PackageIndexSweepStartTime = 0.0;
+
+		ProcessingEvents.Empty();
+		DeferredEvents.Empty();
+		AssetsByPackage.Empty();
+		InFlightRequests.Empty();
+		InFlightByHttpRange.Empty();
+		TrackedAssets.Empty();
+		RecentEvents.Empty();
+		OverlayComponents.Empty();
+		ComponentsByAsset.Empty();
+		ColoredComponents.Empty();
+		ActiveOverlayComponents.Empty();
+		OverlaySweepKeys.Empty();
+		OverlaySweepCursor = 0;
+		PendingAssetGather.Empty();
+		AssetNumbers.Empty();
+		HttpRequestLanes.Empty();
+		MiniMapViews.Empty();
+		MiniMapViewsThisFrame.Empty();
+		NumLabelsDrawn = 0;
+		PendingIasRequests = 0;
+		NumHttpCompleted = 0;
+		NumCacheCompleted = 0;
+		NumFailed = 0;
+		NumCanceled = 0;
+		HttpBytes = 0;
+		CacheBytes = 0;
+		DroppedEventsTotal = 0;
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::OnRequestEvent(const FOnDemandDebugStreamingRequestParams& Event)
+{
+	TUniqueLock Lock(PendingEventsMutex);
+	if (PendingEvents.Num() < MaxPendingEvents)
+	{
+		PendingEvents.Add(Event);
+	}
+	else
+	{
+		// A dropped completion leaves its request shown in flight until the visualizer is toggled. The HUD shows the count.
+		++DroppedEvents;
+	}
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::Tick(float DeltaTime)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, Tick);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_Tick);
+
+	const double Now = FPlatformTime::Seconds();
+	IndexCreatedObjects();
+	ReattributeInFlightRequests(Now);
+	PruneAssetIndex(Now);
+	ProcessEvents(Now);
+	ResolveDeferredEvents(Now);
+	UpdateTrackedAssets(Now);
+	UpdateAssetNumbers();
+	// The views drawn last frame decide what the minimap covers. Keep the previous ones if nothing was drawn.
+	if (!MiniMapViewsThisFrame.IsEmpty())
+	{
+		Swap(MiniMapViews, MiniMapViewsThisFrame);
+		MiniMapViewsThisFrame.Reset();
+	}
+	// The labels and minimap draw from the same set of rendered components.
+	if (GIasStreamingVisualizerLabelsShow || GIasStreamingVisualizerMiniMapShow)
+	{
+		// TODO: GetAssetComponents returns nothing when FSimpleStreamableAssetManager is enabled, so no labels or minimap shapes are drawn then.
+		AddTrackedAssetComponents(Now);
+		GatherComponentAssets();
+		UpdateOverlayComponents(Now);
+	}
+
+	CSV_CUSTOM_STAT(IasVisualizer, OverlayComponents, OverlayComponents.Num(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(IasVisualizer, TrackedAssets, TrackedAssets.Num(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(IasVisualizer, DeferredEvents, DeferredEvents.Num(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(IasVisualizer, IndexedPackages, PackagesById.Num(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(IasVisualizer, IndexedAssetPackages, AssetsByPackage.Num(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(IasVisualizer, IndexedPackageKeys, PackageIndexKeys.Num(), ECsvCustomStatOp::Set);
+	return true;
+}
+
+void FIoStoreOnDemandStreamingVisualizer::OnDraw(UCanvas* Canvas, APlayerController* PlayerController)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, OnDraw);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_OnDraw);
+
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	DrawLabels(Canvas, Now);
+	DrawMiniMap(Canvas, Now);
+	DrawHud(Canvas, Now);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::ProcessEvents(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, ProcessEvents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_ProcessEvents);
+
+	{
+		TUniqueLock Lock(PendingEventsMutex);
+		Swap(PendingEvents, ProcessingEvents);
+		DroppedEventsTotal += DroppedEvents;
+		DroppedEvents = 0;
+	}
+
+	// Events are timed when the tick processes them, so durations are rounded to the tick.
+	for (FOnDemandDebugStreamingRequestParams& Event : ProcessingEvents)
+	{
+		const FInFlightKey Key{ Event.ChunkId, Event.Offset, Event.Size };
+		FAttribution Attribution;
+
+		if (Event.Status == EOnDemandDebugStreamingStatus::Issued)
+		{
+			Attribution = Attribute(Event, Now);
+
+			FInFlightRequest& InFlight = InFlightRequests.FindOrAdd(Key);
+			InFlight.Asset = FObjectKey(Attribution.Asset);
+			InFlight.MipIndex = Attribution.MipIndex;
+			if (InFlight.Count == 0)
+			{
+				InFlight.IssueTime = Now;
+				InFlight.HttpRangeMin = Event.HttpRangeMin;
+				InFlight.HttpRangeMax = Event.HttpRangeMax;
+				InFlightByHttpRange.FindOrAdd({ Event.ChunkId, Event.HttpRangeMin, Event.HttpRangeMax }).Add(Key);
+			}
+			InFlight.Size = Event.Size;
+			InFlight.Priority = Event.Priority;
+			++InFlight.Count;
+
+			++PendingIasRequests;
+			if (Attribution.Asset)
+			{
+				FTrackedAsset& Tracked = TrackedAssets.FindOrAdd(FObjectKey(Attribution.Asset));
+				Tracked.Asset = Attribution.Asset;
+				++Tracked.PendingIasRequests;
+			}
+			continue;
+		}
+
+		if (Event.Status == EOnDemandDebugStreamingStatus::PriorityChanged)
+		{
+			if (FInFlightRequest* InFlight = InFlightRequests.Find(Key))
+			{
+				InFlight->Priority = Event.Priority;
+			}
+			continue;
+		}
+
+		if (Event.Status == EOnDemandDebugStreamingStatus::SendingHttp)
+		{
+			// Requests issued before the visualizer was enabled are not in flight here. The first unsent read with this
+			// range is taken, as the event does not say which one was sent.
+			FInFlightRequest* InFlight = nullptr;
+			if (const TArray<FInFlightKey, TInlineAllocator<1>>* Candidates = InFlightByHttpRange.Find({ Event.ChunkId, Event.HttpRangeMin, Event.HttpRangeMax }))
+			{
+				for (const FInFlightKey& Candidate : *Candidates)
+				{
+					FInFlightRequest* Request = InFlightRequests.Find(Candidate);
+					if (Request && Request->NumSending < Request->Count)
+					{
+						InFlight = Request;
+						break;
+					}
+				}
+			}
+			if (!InFlight)
+			{
+				continue;
+			}
+
+			++InFlight->NumSending;
+			InFlight->HttpRequestId = Event.HttpRequestId;
+			if (FTrackedAsset* SendingTracked = InFlight->Asset != FObjectKey() ? TrackedAssets.Find(InFlight->Asset) : nullptr)
+			{
+				++SendingTracked->SendingIasRequests;
+			}
+			continue;
+		}
+
+		FTrackedAsset* Tracked = nullptr;
+		uint32 DurationMs = 0;
+		if (FInFlightRequest* InFlight = InFlightRequests.Find(Key))
+		{
+			DurationMs = uint32(FMath::Clamp((Now - InFlight->IssueTime) * 1000.0, 0.0, double(MAX_uint32)));
+			Attribution.Asset = Cast<UStreamableRenderAsset>(InFlight->Asset.ResolveObjectPtr());
+			Attribution.MipIndex = InFlight->MipIndex;
+			const bool bWasAttributed = InFlight->Asset != FObjectKey();
+
+			// Requests sharing a key are not told apart, so a completion takes the furthest along one.
+			bool bWasSending = false;
+			if (InFlight->NumSending > 0)
+			{
+				--InFlight->NumSending;
+				bWasSending = true;
+			}
+			if (Event.Status == EOnDemandDebugStreamingStatus::CompletedHttp)
+			{
+				Event.HttpRequestId = InFlight->HttpRequestId;
+			}
+
+			if (--InFlight->Count <= 0)
+			{
+				const FHttpRangeKey RangeKey{ Event.ChunkId, InFlight->HttpRangeMin, InFlight->HttpRangeMax };
+				if (TArray<FInFlightKey, TInlineAllocator<1>>* Keys = InFlightByHttpRange.Find(RangeKey))
+				{
+					Keys->RemoveSingleSwap(Key);
+					if (Keys->IsEmpty())
+					{
+						InFlightByHttpRange.Remove(RangeKey);
+					}
+				}
+				InFlightRequests.Remove(Key);
+			}
+
+			PendingIasRequests = FMath::Max(0, PendingIasRequests - 1);
+			if (bWasAttributed)
+			{
+				Tracked = Attribution.Asset ? TrackedAssets.Find(FObjectKey(Attribution.Asset)) : nullptr;
+				if (Tracked)
+				{
+					Tracked->PendingIasRequests = FMath::Max(0, Tracked->PendingIasRequests - 1);
+					if (bWasSending)
+					{
+						Tracked->SendingIasRequests = FMath::Max(0, Tracked->SendingIasRequests - 1);
+					}
+				}
+			}
+			else
+			{
+				// The asset index may have been updated since the request was issued.
+				Attribution = Attribute(Event, Now);
+			}
+		}
+		else
+		{
+			// Issued before the visualizer was enabled.
+			Attribution = Attribute(Event, Now);
+		}
+
+		switch (Event.Status)
+		{
+		case EOnDemandDebugStreamingStatus::CompletedHttp:
+			++NumHttpCompleted;
+			HttpBytes += Event.Size;
+			break;
+		case EOnDemandDebugStreamingStatus::CompletedCache:
+			++NumCacheCompleted;
+			CacheBytes += Event.Size;
+			break;
+		case EOnDemandDebugStreamingStatus::Failed:
+			++NumFailed;
+			break;
+		case EOnDemandDebugStreamingStatus::Canceled:
+			++NumCanceled;
+			break;
+		default:
+			break;
+		}
+
+		// A package missing from the index, or with assets still loading, has not had its assets indexed yet. Hold the
+		// request for a while rather than reporting it as unknown.
+		const FPackageId PackageId = StreamingVisualizer::GetPackageId(Event.ChunkId);
+		const bool bUnindexedPackage = !Attribution.Asset && IsBulkDataType(Event.ChunkId.GetChunkType())
+			&& (!IsPackageIndexed(PackageId) || PackagesWithLoadingAssets.Contains(PackageId));
+		if (bUnindexedPackage)
+		{
+			DeferredEvents.Add({ Event, DurationMs, Now });
+			continue;
+		}
+
+		FinishEvent(Event, Attribution, Tracked, Now, DurationMs);
+	}
+
+	ProcessingEvents.Reset();
+}
+
+void FIoStoreOnDemandStreamingVisualizer::FinishEvent(const FOnDemandDebugStreamingRequestParams& Event, const FAttribution& Attribution, FTrackedAsset* Tracked, double Now, uint32 DurationMs)
+{
+	const bool bArrived = Event.Status == EOnDemandDebugStreamingStatus::CompletedHttp || Event.Status == EOnDemandDebugStreamingStatus::CompletedCache;
+	if (bArrived && Attribution.Asset)
+	{
+		if (!Tracked)
+		{
+			Tracked = &TrackedAssets.FindOrAdd(FObjectKey(Attribution.Asset));
+			Tracked->Asset = Attribution.Asset;
+		}
+		const bool bHttp = Event.Status == EOnDemandDebugStreamingStatus::CompletedHttp;
+		if (bHttp || GIasStreamingVisualizerShowCacheHits)
+		{
+			Tracked->LastArrivalTime = Now;
+			Tracked->LastArrivalFrame = GFrameCounter;
+			Tracked->LastArrivalSource = bHttp ? EArrivalSource::IasHttp : EArrivalSource::IasCache;
+		}
+
+		if (Attribution.MipIndex != INDEX_NONE)
+		{
+			const int32 MipIndex = Attribution.MipIndex;
+			FArrivedMip* Arrived = Tracked->ArrivedMips.FindByPredicate([MipIndex](const FArrivedMip& Mip)
+			{
+				return Mip.MipIndex == MipIndex;
+			});
+			if (!Arrived)
+			{
+				Arrived = &Tracked->ArrivedMips.AddDefaulted_GetRef();
+				Arrived->MipIndex = MipIndex;
+			}
+			Arrived->Offset = Event.Offset;
+			Arrived->Size = Event.Size;
+			Arrived->ArrivalTime = Now;
+		}
+	}
+
+	if (Event.Status == EOnDemandDebugStreamingStatus::Canceled && Attribution.Asset)
+	{
+		if (!Tracked)
+		{
+			Tracked = &TrackedAssets.FindOrAdd(FObjectKey(Attribution.Asset));
+			Tracked->Asset = Attribution.Asset;
+		}
+		FAbandonedStreamIn& Abandoned = Tracked->Abandoned;
+		const double IssueTime = Now - double(DurationMs) / 1000.0;
+		if (!Abandoned.bActive)
+		{
+			Abandoned = FAbandonedStreamIn();
+			Abandoned.bActive = true;
+			Abandoned.StartTime = IssueTime;
+		}
+		Abandoned.StartTime = FMath::Min(Abandoned.StartTime, IssueTime);
+		Abandoned.LastActivityTime = Now;
+		if (Attribution.MipIndex != INDEX_NONE)
+		{
+			Abandoned.CanceledMips.AddUnique(Attribution.MipIndex);
+		}
+		else
+		{
+			++Abandoned.NumOtherCanceled;
+		}
+		Tracked->LastCancelTime = Now;
+	}
+
+	if (Event.Status != EOnDemandDebugStreamingStatus::Canceled || !Attribution.Asset)
+	{
+		FRecentEvent Recent;
+		Recent.Time = Now;
+		Recent.Label = MakeEventLabel(Event, Attribution);
+		Recent.GroupLabel = MakeGroupLabel(Event, Attribution);
+		Recent.Asset = Attribution.Asset;
+		Recent.ChunkId = Event.ChunkId;
+		Recent.MipIndex = Attribution.MipIndex;
+		Recent.HttpRequestId = Event.HttpRequestId;
+		Recent.Size = Event.Size;
+		Recent.DurationMs = DurationMs;
+		Recent.Status = Event.Status;
+		AddRecentEvent(MoveTemp(Recent));
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::AddRecentEvent(FRecentEvent&& Recent)
+{
+	if (RecentEvents.Num() >= MaxRecentEvents)
+	{
+		RecentEvents.RemoveAt(0, EAllowShrinking::No);
+	}
+	RecentEvents.Add(MoveTemp(Recent));
+}
+
+void FIoStoreOnDemandStreamingVisualizer::ReportAbandonedStreamIn(FTrackedAsset& Tracked, double Now)
+{
+	FAbandonedStreamIn& Abandoned = Tracked.Abandoned;
+	UStreamableRenderAsset* Asset = Tracked.Asset.Get();
+
+	TArray<int32, TInlineAllocator<16>> Mips(Abandoned.CanceledMips);
+	for (int32 MipIndex : Abandoned.DroppedMips)
+	{
+		Mips.AddUnique(MipIndex);
+	}
+
+	FString Label = Asset ? Asset->GetName() : FString(TEXT("?"));
+	if (!Mips.IsEmpty())
+	{
+		Label = StreamingVisualizer::FormatGroupLabel(Label, Mips, Asset);
+	}
+	Label += TEXT("  canceled");
+	if (!Abandoned.DroppedMips.IsEmpty())
+	{
+		Label += FString::Printf(TEXT(", %d of %d mips had arrived"), Abandoned.DroppedMips.Num(), Mips.Num());
+	}
+
+	FRecentEvent Recent;
+	Recent.Time = Now;
+	Recent.Label = Label;
+	Recent.GroupLabel = MoveTemp(Label);
+	Recent.Asset = Tracked.Asset;
+	Recent.bSummary = true;
+	Recent.Size = Abandoned.DroppedBytes;
+	Recent.DurationMs = uint32(FMath::Clamp((Abandoned.LastActivityTime - Abandoned.StartTime) * 1000.0, 0.0, double(MAX_uint32)));
+	Recent.Status = EOnDemandDebugStreamingStatus::Canceled;
+	AddRecentEvent(MoveTemp(Recent));
+
+	Abandoned = FAbandonedStreamIn();
+}
+
+void FIoStoreOnDemandStreamingVisualizer::ResolveDeferredEvents(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, ResolveDeferredEvents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_ResolveDeferredEvents);
+
+	if (DeferredEvents.IsEmpty())
+	{
+		return;
+	}
+
+	// Events are deferred in order, so the ones that have waited long enough are at the front.
+	int32 NumToResolve = 0;
+	while (NumToResolve < DeferredEvents.Num() && Now - DeferredEvents[NumToResolve].Time >= DeferredEventSeconds)
+	{
+		++NumToResolve;
+	}
+	if (NumToResolve == 0)
+	{
+		return;
+	}
+
+	TArray<FDeferredEvent> Events(DeferredEvents.GetData(), NumToResolve);
+	DeferredEvents.RemoveAt(0, NumToResolve, EAllowShrinking::No);
+	for (const FDeferredEvent& Deferred : Events)
+	{
+		FinishEvent(Deferred.Event, Attribute(Deferred.Event, Now), nullptr, Now, Deferred.DurationMs);
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::ReattributeInFlightRequests(double Now)
+{
+	if (!bAssetsIndexedSinceReattribution)
+	{
+		return;
+	}
+	bAssetsIndexedSinceReattribution = false;
+
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, ReattributeInFlightRequests);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_ReattributeInFlightRequests);
+
+	for (TPair<FInFlightKey, FInFlightRequest>& Pair : InFlightRequests)
+	{
+		FInFlightRequest& InFlight = Pair.Value;
+		if (InFlight.Asset != FObjectKey() || !IsBulkDataType(Pair.Key.ChunkId.GetChunkType()))
+		{
+			continue;
+		}
+
+		FOnDemandDebugStreamingRequestParams Event;
+		Event.ChunkId = Pair.Key.ChunkId;
+		Event.Offset = Pair.Key.Offset;
+		Event.Size = Pair.Key.Size;
+		const FAttribution Attribution = Attribute(Event, Now);
+		if (!Attribution.Asset)
+		{
+			continue;
+		}
+
+		// Counted as ProcessEvents would have at issue, so the completion's bookkeeping matches.
+		InFlight.Asset = FObjectKey(Attribution.Asset);
+		InFlight.MipIndex = Attribution.MipIndex;
+		FTrackedAsset& Tracked = TrackedAssets.FindOrAdd(InFlight.Asset);
+		Tracked.Asset = Attribution.Asset;
+		Tracked.PendingIasRequests += InFlight.Count;
+		Tracked.SendingIasRequests += InFlight.NumSending;
+	}
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::IsArrivalFlashing(const FTrackedAsset& Tracked, double Now)
+{
+	return Tracked.LastArrivalSource != EArrivalSource::None
+		&& (Now - Tracked.LastArrivalTime < ArrivalFlashSeconds || GFrameCounter - Tracked.LastArrivalFrame < MinFlashFrames);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateTrackedAssets(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, UpdateTrackedAssets);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_UpdateTrackedAssets);
+
+	for (TMap<FObjectKey, FTrackedAsset>::TIterator It = TrackedAssets.CreateIterator(); It; ++It)
+	{
+		FTrackedAsset& Tracked = It.Value();
+		const UStreamableRenderAsset* Asset = Tracked.Asset.Get();
+		if (!Asset)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		const FStreamableRenderResourceState State = Asset->GetStreamableResourceState();
+		const bool bInFlight = State.NumRequestedLODs != State.NumResidentLODs;
+
+		// Arrived mips become visible when the stream-in they belong to completes; until then the HUD shows them waiting.
+		if (!Tracked.ArrivedMips.IsEmpty())
+		{
+			const int32 FirstResidentMip = State.LODCountToAssetFirstLODIdx(State.NumResidentLODs);
+			const bool bStreamInPending = bInFlight || Tracked.PendingIasRequests > 0;
+			FAbandonedStreamIn& Abandoned = Tracked.Abandoned;
+			Tracked.ArrivedMips.RemoveAll([FirstResidentMip, bStreamInPending, Now, &Abandoned](const FArrivedMip& Mip)
+			{
+				if (Mip.MipIndex >= FirstResidentMip)
+				{
+					return true;
+				}
+				if (bStreamInPending || Now - Mip.ArrivalTime <= ArrivedMipDiscardSeconds)
+				{
+					return false;
+				}
+				// Never became visible, so the stream-in it belonged to was abandoned after it downloaded.
+				if (!Abandoned.bActive)
+				{
+					Abandoned = FAbandonedStreamIn();
+					Abandoned.bActive = true;
+					Abandoned.StartTime = Mip.ArrivalTime;
+				}
+				Abandoned.StartTime = FMath::Min(Abandoned.StartTime, Mip.ArrivalTime);
+				Abandoned.LastActivityTime = Now;
+				Abandoned.DroppedMips.AddUnique(Mip.MipIndex);
+				Abandoned.DroppedBytes += Mip.Size;
+				return true;
+			});
+		}
+
+		if (Tracked.Abandoned.bActive && Now - Tracked.Abandoned.LastActivityTime > AbandonedStreamInSettleSeconds)
+		{
+			ReportAbandonedStreamIn(Tracked, Now);
+		}
+
+		const bool bCancelFlashing = Tracked.LastCancelTime >= 0.0 && Now - Tracked.LastCancelTime < CancelFlashSeconds;
+		if (!bInFlight && !IsArrivalFlashing(Tracked, Now) && !bCancelFlashing && Tracked.PendingIasRequests == 0 && Tracked.ArrivedMips.IsEmpty()
+			&& !Tracked.Abandoned.bActive)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateAssetNumbers()
+{
+	// Each HTTP request being downloaded holds a lane, the lowest free one, until its last read completes or is
+	// canceled. The dispatcher caps how many are sent at once, so lanes stay within iax.HttpMaxInflight.
+	struct FOldestSending
+	{
+		uint32 HttpRequestId = 0;
+		double IssueTime = 0.0;
+	};
+	TSet<uint32> SendingRequestIds;
+	TMap<FObjectKey, FOldestSending> OldestSendingByAsset;
+	for (const TPair<FInFlightKey, FInFlightRequest>& Pair : InFlightRequests)
+	{
+		const FInFlightRequest& Request = Pair.Value;
+		if (Request.NumSending <= 0)
+		{
+			continue;
+		}
+		SendingRequestIds.Add(Request.HttpRequestId);
+		if (Request.Asset != FObjectKey())
+		{
+			// As in the HUD table, an asset with mips in several HTTP requests goes with its oldest.
+			FOldestSending* Oldest = OldestSendingByAsset.Find(Request.Asset);
+			if (!Oldest || Request.IssueTime < Oldest->IssueTime)
+			{
+				OldestSendingByAsset.Add(Request.Asset, { Request.HttpRequestId, Request.IssueTime });
+			}
+		}
+	}
+
+	TBitArray<> UsedLanes;
+	for (TMap<uint32, int32>::TIterator It = HttpRequestLanes.CreateIterator(); It; ++It)
+	{
+		if (!SendingRequestIds.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (UsedLanes.Num() <= It.Value())
+		{
+			UsedLanes.SetNum(It.Value() + 1, false);
+		}
+		UsedLanes[It.Value()] = true;
+	}
+
+	// Request ids increase as requests are sent, so requests that started in the same frame take lanes in send order.
+	TArray<uint32, TInlineAllocator<16>> NewRequestIds;
+	for (uint32 HttpRequestId : SendingRequestIds)
+	{
+		if (!HttpRequestLanes.Contains(HttpRequestId))
+		{
+			NewRequestIds.Add(HttpRequestId);
+		}
+	}
+	NewRequestIds.Sort();
+	int32 NextLane = 1;
+	for (uint32 HttpRequestId : NewRequestIds)
+	{
+		while (NextLane < UsedLanes.Num() && UsedLanes[NextLane])
+		{
+			++NextLane;
+		}
+		HttpRequestLanes.Add(HttpRequestId, NextLane++);
+	}
+
+	AssetNumbers.Reset();
+	for (const TPair<FObjectKey, FOldestSending>& Pair : OldestSendingByAsset)
+	{
+		if (const int32* Lane = HttpRequestLanes.Find(Pair.Value.HttpRequestId))
+		{
+			AssetNumbers.Add(Pair.Key, *Lane);
+		}
+	}
+}
+
+FIoStoreOnDemandStreamingVisualizer::FAttribution FIoStoreOnDemandStreamingVisualizer::Attribute(const FOnDemandDebugStreamingRequestParams& Event, double Now)
+{
+	FAttribution Attribution;
+	if (!IsBulkDataType(Event.ChunkId.GetChunkType()))
+	{
+		return Attribution;
+	}
+
+	const FPackageId PackageId = StreamingVisualizer::GetPackageId(Event.ChunkId);
+	TArray<TWeakObjectPtr<UStreamableRenderAsset>>* Assets = AssetsByPackage.Find(PackageId);
+	if (!Assets)
+	{
+		return Attribution;
+	}
+
+	// A read no mip claims is credited to the package's asset only when there is just one to choose from.
+	UStreamableRenderAsset* OnlyAsset = nullptr;
+	int32 NumAssets = 0;
+
+	for (const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset : *Assets)
+	{
+		UStreamableRenderAsset* Asset = WeakAsset.Get();
+		if (!Asset)
+		{
+			continue;
+		}
+
+		OnlyAsset = NumAssets++ == 0 ? Asset : nullptr;
+
+		const FTexturePlatformData* PlatformData = StreamingVisualizer::GetTexturePlatformData(Asset);
+		if (!PlatformData)
+		{
+			continue;
+		}
+
+		for (int32 MipIndex = 0; MipIndex < PlatformData->Mips.Num(); ++MipIndex)
+		{
+			const FByteBulkData& BulkData = PlatformData->Mips[MipIndex].BulkData;
+			const int64 BulkDataSize = BulkData.GetBulkDataSize();
+			if (BulkDataSize <= 0 || BulkData.CreateChunkId() != Event.ChunkId)
+			{
+				continue;
+			}
+
+			const int64 BulkDataOffset = BulkData.GetBulkDataOffsetInFile();
+			if (int64(Event.Offset) >= BulkDataOffset && int64(Event.Offset) < BulkDataOffset + BulkDataSize)
+			{
+				Attribution.Asset = Asset;
+				Attribution.MipIndex = MipIndex;
+				return Attribution;
+			}
+		}
+	}
+
+	Attribution.Asset = NumAssets == 1 ? OnlyAsset : nullptr;
+	return Attribution;
+}
+
+FString FIoStoreOnDemandStreamingVisualizer::MakeEventLabel(const FOnDemandDebugStreamingRequestParams& Event, const FAttribution& Attribution) const
+{
+	if (!Attribution.Asset)
+	{
+		const FPackageId PackageId = StreamingVisualizer::GetPackageId(Event.ChunkId);
+		const TWeakObjectPtr<UPackage>* WeakPackage = PackagesById.Find(PackageId);
+		if (const UPackage* Package = WeakPackage ? WeakPackage->Get() : nullptr)
+		{
+			return FString::Printf(TEXT("%s (%s)"), *FPackageName::GetShortName(Package->GetName()), *LexToString(Event.ChunkId.GetChunkType()));
+		}
+		return FString::Printf(TEXT("%s pkg 0x%016llx"), *LexToString(Event.ChunkId.GetChunkType()), PackageId.Value());
+	}
+
+	if (Attribution.MipIndex != INDEX_NONE)
+	{
+		const FTexturePlatformData* PlatformData = StreamingVisualizer::GetTexturePlatformData(Attribution.Asset);
+		if (PlatformData && PlatformData->Mips.IsValidIndex(Attribution.MipIndex))
+		{
+			return FString::Printf(TEXT("%s mip %d (%s)"), *Attribution.Asset->GetName(), Attribution.MipIndex,
+				*StreamingVisualizer::FormatMipSize(PlatformData->Mips[Attribution.MipIndex]));
+		}
+	}
+
+	return FString::Printf(TEXT("%s (%s)"), *Attribution.Asset->GetName(), *Attribution.Asset->GetClass()->GetName());
+}
+
+FString FIoStoreOnDemandStreamingVisualizer::MakeGroupLabel(const FOnDemandDebugStreamingRequestParams& Event, const FAttribution& Attribution) const
+{
+	return Attribution.Asset ? Attribution.Asset->GetName() : MakeEventLabel(Event, Attribution);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Package index: the loaded packages and streamable assets, to attribute requests to them.
+
+namespace StreamingVisualizer::PackageIndex
+{
+
+/** Objects with these flags are still being loaded, so they are indexed later. */
+static const EInternalObjectFlags StillLoadingInternalFlags = EInternalObjectFlags::Async | EInternalObjectFlags::PendingConstruction | EInternalObjectFlags_AsyncLoading;
+
+/** Indexed packages checked per tick for having been unloaded. Each check misses the cache, so this is kept small. */
+static constexpr int32 SweepPerFrame = 64;
+
+/** Minimum time between the starts of passes over the package index, which only needs to keep up with unloads. */
+static constexpr double SweepIntervalSeconds = 10.0;
+
+} // namespace StreamingVisualizer::PackageIndex
+
+void FIoStoreOnDemandStreamingVisualizer::BuildInitialAssetIndex(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, BuildInitialAssetIndex);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_BuildInitialAssetIndex);
+
+	using namespace StreamingVisualizer;
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	// GetObjectsOfClass skips objects that are still loading, and their creation has already been reported, so they are
+	// queued to be indexed once loaded. They are found first, so one that finishes loading in between is still found below.
+	LoadingObjectIndices.Reset();
+	for (int32 ObjectIndex = 0; ObjectIndex < GUObjectArray.GetObjectArrayNum(); ++ObjectIndex)
+	{
+		FUObjectItem* Item = GUObjectArray.IndexToObject(ObjectIndex);
+		if (!Item || !Item->GetObject() || !Item->HasAnyFlags(PackageIndex::StillLoadingInternalFlags))
+		{
+			continue;
+		}
+		const UObject* Object = static_cast<UObject*>(Item->GetObject());
+		if (Object->IsA<UPackage>() || Object->IsA<UStreamableRenderAsset>())
+		{
+			LoadingObjectIndices.Add(ObjectIndex);
+		}
+	}
+
+	TArray<UObject*> Objects;
+	// GetObjectsOfClass skips most loading objects but not all, so the rest are excluded here too: the scan above queued them.
+	GetObjectsOfClass(UStreamableRenderAsset::StaticClass(), Objects, /*bIncludeDerivedClasses*/ true, RF_ClassDefaultObject,
+		EInternalObjectFlags::Garbage | PackageIndex::StillLoadingInternalFlags);
+
+	AssetsByPackage.Reset();
+	for (UObject* Object : Objects)
+	{
+		UStreamableRenderAsset* Asset = static_cast<UStreamableRenderAsset*>(Object);
+		if (const UPackage* Package = Asset->GetPackage())
+		{
+			AssetsByPackage.FindOrAdd(Package->GetPackageId()).Add(Asset);
+		}
+	}
+
+	// Lets requests for other bulk data owners (audio, for example) be reported by package and class.
+	Objects.Reset();
+	GetObjectsOfClass(UPackage::StaticClass(), Objects, /*bIncludeDerivedClasses*/ false, RF_ClassDefaultObject,
+		EInternalObjectFlags::Garbage | PackageIndex::StillLoadingInternalFlags);
+	PackagesById.Reset();
+	for (UObject* Object : Objects)
+	{
+		UPackage* Package = static_cast<UPackage*>(Object);
+		PackagesById.Add(Package->GetPackageId(), Package);
+	}
+	RebuildPackageIndexKeys();
+
+	UE_LOGF(LogIasStreamingVisualizer, Verbose, "Indexed %d packages with streamable assets and %d packages in %.2fms",
+		AssetsByPackage.Num(), PackagesById.Num(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::NotifyUObjectCreated(const UObjectBase* Object, int32 Index)
+{
+	const UClass* Class = Object->GetClass();
+	if (!Class || (Class != UPackage::StaticClass() && !Class->IsChildOf(UStreamableRenderAsset::StaticClass())))
+	{
+		return;
+	}
+
+	TUniqueLock Lock(CreatedObjectsMutex);
+	CreatedObjectIndices.Add(Index);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::OnUObjectArrayShutdown()
+{
+	if (bCreateListenerRegistered)
+	{
+		GUObjectArray.RemoveUObjectCreateListener(this);
+		bCreateListenerRegistered = false;
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::IndexCreatedObjects()
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, IndexCreatedObjects);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_IndexCreatedObjects);
+
+	using namespace StreamingVisualizer;
+
+	{
+		TUniqueLock Lock(CreatedObjectsMutex);
+		LoadingObjectIndices.Append(CreatedObjectIndices);
+		CreatedObjectIndices.Reset();
+	}
+	PackagesWithLoadingAssets.Reset();
+
+	// The slots are checked again here, since an object may have been destroyed and its slot reused since it was queued.
+	int32 NumStillLoading = 0;
+	for (int32 LoadingIndex = 0; LoadingIndex < LoadingObjectIndices.Num(); ++LoadingIndex)
+	{
+		const int32 ObjectIndex = LoadingObjectIndices[LoadingIndex];
+		FUObjectItem* Item = GUObjectArray.IndexToObject(ObjectIndex);
+		UObject* Object = Item ? static_cast<UObject*>(Item->GetObject()) : nullptr;
+		if (!Object || Item->HasAnyFlags(EInternalObjectFlags::Garbage | EInternalObjectFlags::Unreachable))
+		{
+			continue;
+		}
+		const bool bStillLoading = Item->HasAnyFlags(PackageIndex::StillLoadingInternalFlags);
+
+		if (UPackage* Package = ExactCast<UPackage>(Object))
+		{
+			// The loader sets the id while it loads the package, so it is only read once loading is done. Packages it does
+			// not load never get one.
+			if (bStillLoading)
+			{
+				LoadingObjectIndices[NumStillLoading++] = ObjectIndex;
+			}
+			else if (Package->GetPackageId().IsValid())
+			{
+				if (TWeakObjectPtr<UPackage>* IndexedPackage = PackagesById.Find(Package->GetPackageId()))
+				{
+					*IndexedPackage = Package;
+				}
+				else
+				{
+					if (!AssetsByPackage.Contains(Package->GetPackageId()))
+					{
+						PackageIndexKeys.Add(Package->GetPackageId());
+					}
+					PackagesById.Add(Package->GetPackageId(), Package);
+				}
+			}
+			continue;
+		}
+
+		// Attribution reads the asset's streaming data, so it is only indexed once loaded.
+		UStreamableRenderAsset* Asset = Cast<UStreamableRenderAsset>(Object);
+		if (!Asset || Asset->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			continue;
+		}
+		if (bStillLoading)
+		{
+			if (const UPackage* Package = Asset->GetPackage())
+			{
+				PackagesWithLoadingAssets.Add(Package->GetPackageId());
+			}
+			LoadingObjectIndices[NumStillLoading++] = ObjectIndex;
+			continue;
+		}
+		IndexAsset(*Asset);
+	}
+	LoadingObjectIndices.SetNum(NumStillLoading, EAllowShrinking::No);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::IndexAsset(UStreamableRenderAsset& Asset)
+{
+	const UPackage* Package = Asset.GetPackage();
+	if (!Package)
+	{
+		return;
+	}
+
+	const FPackageId PackageId = Package->GetPackageId();
+	TArray<TWeakObjectPtr<UStreamableRenderAsset>>* Assets = AssetsByPackage.Find(PackageId);
+	if (!Assets)
+	{
+		if (!PackagesById.Contains(PackageId))
+		{
+			PackageIndexKeys.Add(PackageId);
+		}
+		Assets = &AssetsByPackage.Add(PackageId);
+	}
+	if (!Assets->Contains(&Asset))
+	{
+		// Drop assets of earlier loads of the package as new ones are found, so reloaded packages do not grow the list.
+		Assets->RemoveAllSwap([](const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset) { return !WeakAsset.IsValid(); }, EAllowShrinking::No);
+		Assets->Add(&Asset);
+		bAssetsIndexedSinceReattribution = true;
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::PruneAssetIndex(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, PruneAssetIndex);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_PruneAssetIndex);
+
+	using namespace StreamingVisualizer;
+
+	if (PackageIndexSweepCursor >= PackageIndexKeys.Num())
+	{
+		if (Now - PackageIndexSweepStartTime < PackageIndex::SweepIntervalSeconds)
+		{
+			return;
+		}
+		PackageIndexSweepStartTime = Now;
+		PackageIndexSweepCursor = 0;
+	}
+
+	for (int32 NumChecked = 0; NumChecked < PackageIndex::SweepPerFrame && PackageIndexSweepCursor < PackageIndexKeys.Num(); ++NumChecked)
+	{
+		const FPackageId PackageId = PackageIndexKeys[PackageIndexSweepCursor];
+		bool bIndexed = false;
+		if (const TWeakObjectPtr<UPackage>* Package = PackagesById.Find(PackageId))
+		{
+			if (Package->IsValid())
+			{
+				bIndexed = true;
+			}
+			else
+			{
+				PackagesById.Remove(PackageId);
+			}
+		}
+		if (TArray<TWeakObjectPtr<UStreamableRenderAsset>>* Assets = AssetsByPackage.Find(PackageId))
+		{
+			Assets->RemoveAllSwap([](const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset) { return !WeakAsset.IsValid(); });
+			if (Assets->IsEmpty())
+			{
+				AssetsByPackage.Remove(PackageId);
+			}
+			else
+			{
+				bIndexed = true;
+			}
+		}
+
+		// The key that is swapped in is checked next, so none are skipped.
+		if (bIndexed)
+		{
+			++PackageIndexSweepCursor;
+		}
+		else
+		{
+			PackageIndexKeys.RemoveAtSwap(PackageIndexSweepCursor, EAllowShrinking::No);
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::RebuildPackageIndexKeys()
+{
+	PackagesById.GenerateKeyArray(PackageIndexKeys);
+	for (const TPair<FPackageId, TArray<TWeakObjectPtr<UStreamableRenderAsset>>>& Pair : AssetsByPackage)
+	{
+		if (!PackagesById.Contains(Pair.Key))
+		{
+			PackageIndexKeys.Add(Pair.Key);
+		}
+	}
+	PackageIndexSweepCursor = 0;
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::IsPackageIndexed(const FPackageId& PackageId) const
+{
+	if (const TWeakObjectPtr<UPackage>* Package = PackagesById.Find(PackageId); Package && Package->IsValid())
+	{
+		return true;
+	}
+	if (const TArray<TWeakObjectPtr<UStreamableRenderAsset>>* Assets = AssetsByPackage.Find(PackageId))
+	{
+		return Assets->ContainsByPredicate([](const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset) { return WeakAsset.IsValid(); });
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Overlay: the meshes using assets with IAS activity and their colors and shapes, shared by the labels and the minimap.
+
+namespace StreamingVisualizer::Overlay
+{
+
+/** Maximum shapes drawn on each minimap. The most interesting states are drawn first. */
+static constexpr int32 MaxShapes = 512;
+
+/** How often the texture streamer is asked again which components use a tracked asset, to find ones that come into view. */
+static constexpr double ComponentLookupSeconds = 0.5;
+
+/** Newly found components per frame whose textures and meshes are gathered. Ones gathered late can miss a short arrival flash. */
+static constexpr int32 MaxGathersPerFrame = 32;
+
+/** Overlay components checked for expiry per tick, beyond those of tracked assets which are updated every tick. */
+static constexpr int32 SweepPerFrame = 256;
+
+/** Components not rendered for this long are dropped, and found again if their asset streams while they are in view. */
+static constexpr double ComponentTimeoutSeconds = 3.0;
+
+static constexpr int32 NumColors = int32(EColor::Count);
+
+static const FLinearColor Palette[NumColors] =
+{
+	FLinearColor(0.35f, 0.35f, 0.35f),   // Resident
+	FLinearColor(0.85f, 0.4f, 0.4f),     // QueuedIas
+	FLinearColor(1.0f, 0.9f, 0.0f),      // DownloadingIas
+	FLinearColor(0.25f, 0.5f, 1.0f),     // ArrivedIasCache
+	FLinearColor(0.0f, 1.0f, 0.2f),      // ArrivedIasHttp
+	FLinearColor(0.75f, 0.75f, 0.75f)    // Canceled
+};
+
+static const TCHAR* const PaletteNames[NumColors] =
+{
+	TEXT("resident"),
+	TEXT("queued"),
+	TEXT("downloading"),
+	TEXT("cache hit"),
+	TEXT("downloaded"),
+	TEXT("canceled")
+};
+
+static FLinearColor GetColor(EColor Color)
+{
+	return Palette[FMath::Min(int32(Color), NumColors - 1)];
+}
+
+static const TCHAR* GetColorName(EColor Color)
+{
+	return PaletteNames[FMath::Min(int32(Color), NumColors - 1)];
+}
+
+static bool IsColorShown(EColor Color)
+{
+	switch (Color)
+	{
+	case Overlay::EColor::Canceled:
+	case Overlay::EColor::QueuedIas:
+	case Overlay::EColor::DownloadingIas:
+	case Overlay::EColor::ArrivedIasHttp:
+		return true;
+	case Overlay::EColor::ArrivedIasCache:
+		return GIasStreamingVisualizerShowCacheHits;
+	default:
+		return false;
+	}
+}
+
+/** Convex hull of 2D points, counter-clockwise (monotone chain). Returns the number of hull points written to OutHull. */
+static int32 ComputeConvexHull(TArrayView<FVector2D> Points, FVector2D (&OutHull)[16])
+{
+	check(Points.Num() <= 8);
+
+	Algo::Sort(Points, [](const FVector2D& A, const FVector2D& B)
+	{
+		return A.X != B.X ? A.X < B.X : A.Y < B.Y;
+	});
+
+	auto Cross = [](const FVector2D& Origin, const FVector2D& A, const FVector2D& B)
+	{
+		return (A.X - Origin.X) * (B.Y - Origin.Y) - (A.Y - Origin.Y) * (B.X - Origin.X);
+	};
+
+	int32 NumHull = 0;
+	for (const FVector2D& Point : Points)
+	{
+		while (NumHull >= 2 && Cross(OutHull[NumHull - 2], OutHull[NumHull - 1], Point) <= 0.0)
+		{
+			--NumHull;
+		}
+		OutHull[NumHull++] = Point;
+	}
+	const int32 LowerHullSize = NumHull + 1;
+	for (int32 PointIndex = Points.Num() - 2; PointIndex >= 0; --PointIndex)
+	{
+		while (NumHull >= LowerHullSize && NumHull >= 2 && Cross(OutHull[NumHull - 2], OutHull[NumHull - 1], Points[PointIndex]) <= 0.0)
+		{
+			--NumHull;
+		}
+		OutHull[NumHull++] = Points[PointIndex];
+	}
+
+	// The last point repeats the first.
+	return FMath::Max(0, NumHull - 1);
+}
+
+/** What box corners cover seen from above, counter-clockwise, and their lowest height. Returns the number of hull points. */
+static int32 ComputeFootprint(const FVector (&WorldCorners)[8], FVector2D (&OutHull)[16], double& OutMinZ)
+{
+	FVector2D TopDown[8];
+	OutMinZ = TNumericLimits<double>::Max();
+	for (int32 CornerIndex = 0; CornerIndex < 8; ++CornerIndex)
+	{
+		TopDown[CornerIndex] = FVector2D(WorldCorners[CornerIndex].X, WorldCorners[CornerIndex].Y);
+		OutMinZ = FMath::Min(OutMinZ, WorldCorners[CornerIndex].Z);
+	}
+	return Overlay::ComputeConvexHull(MakeArrayView(TopDown), OutHull);
+}
+
+} // namespace StreamingVisualizer::Overlay
+
+void FIoStoreOnDemandStreamingVisualizer::AddTrackedAssetComponents(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, AddTrackedAssetComponents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_AddTrackedAssetComponents);
+
+	using namespace StreamingVisualizer;
+
+	const bool bMiniMap = GIasStreamingVisualizerMiniMapShow && !MiniMapViews.IsEmpty();
+	IRenderAssetStreamingManager& StreamingManager = IStreamingManager::Get().GetRenderAssetStreamingManager();
+	TArray<const IPrimitiveComponent*> Components;
+	for (TMap<FObjectKey, FTrackedAsset>::TIterator It = TrackedAssets.CreateIterator(); It; ++It)
+	{
+		FTrackedAsset& Tracked = It.Value();
+		if (Tracked.LastComponentLookupTime >= 0.0 && Now - Tracked.LastComponentLookupTime < Overlay::ComponentLookupSeconds)
+		{
+			continue;
+		}
+		Tracked.LastComponentLookupTime = Now;
+
+		const UStreamableRenderAsset* Asset = Tracked.Asset.Get();
+		if (!Asset)
+		{
+			continue;
+		}
+
+		Components.Reset();
+		StreamingManager.GetAssetComponents(Asset, Components);
+		const bool bNumbered = bMiniMap && AssetNumbers.Contains(It.Key());
+		bool bAnyInRange = false;
+		UPrimitiveComponent* NearestOutOfRange = nullptr;
+		double NearestDistanceSquared = TNumericLimits<double>::Max();
+		for (const IPrimitiveComponent* ComponentInterface : Components)
+		{
+			// The streamer hands out const interfaces. The overlay only reads the component, but GetUsedTextures is not const.
+			UPrimitiveComponent* Component = const_cast<UPrimitiveComponent*>(ComponentInterface->GetUObject<UPrimitiveComponent>());
+			if (!Component || Component->IsTemplate() || !Component->IsRegistered())
+			{
+				continue;
+			}
+			if (!Component->WasRecentlyRendered(0.5f) && !(bMiniMap && Component->ShouldRender() && IsInMiniMapRange(Component->Bounds)))
+			{
+				if (bNumbered && Component->ShouldRender())
+				{
+					for (const FVector& ViewLocation : MiniMapViews)
+					{
+						const double DistanceSquared = FVector2D(Component->Bounds.Origin - ViewLocation).SizeSquared();
+						if (DistanceSquared < NearestDistanceSquared)
+						{
+							NearestDistanceSquared = DistanceSquared;
+							NearestOutOfRange = Component;
+						}
+					}
+				}
+				continue;
+			}
+			AddOverlayComponent(*Component, Now);
+			bAnyInRange = true;
+		}
+		if (!bAnyInRange && NearestOutOfRange)
+		{
+			AddOverlayComponent(*NearestOutOfRange, Now);
+			if (FOverlayComponent* Entry = OverlayComponents.Find(FObjectKey(NearestOutOfRange)))
+			{
+				Entry->bMiniMapEdge = true;
+			}
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::AddOverlayComponent(UPrimitiveComponent& Component, double Now)
+{
+	const FObjectKey Key(&Component);
+	// A component's assets are gathered once, so a material change while it stays tracked is not seen.
+	if (!OverlayComponents.Contains(Key))
+	{
+		FOverlayComponent& Entry = OverlayComponents.Add(Key);
+		Entry.Component = &Component;
+		Entry.LastRenderedTime = Now;
+		PendingAssetGather.Add(Key);
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::GatherComponentAssets()
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, GatherComponentAssets);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_GatherComponentAssets);
+
+	using namespace StreamingVisualizer;
+
+	const int32 NumToGather = FMath::Min(PendingAssetGather.Num(), Overlay::MaxGathersPerFrame);
+
+	TArray<UTexture*> Textures;
+	for (int32 GatherIndex = 0; GatherIndex < NumToGather; ++GatherIndex)
+	{
+		FOverlayComponent* Entry = OverlayComponents.Find(PendingAssetGather[GatherIndex]);
+		UPrimitiveComponent* Component = Entry ? Entry->Component.Get() : nullptr;
+		if (!Component)
+		{
+			continue;
+		}
+
+		Textures.Reset();
+		Component->GetUsedTextures(Textures, GetCurrentMaterialQualityLevelChecked());
+		for (UTexture* Texture : Textures)
+		{
+			if (Texture && Texture->IsStreamable())
+			{
+				Entry->Assets.Add(Texture);
+			}
+		}
+
+		UStreamableRenderAsset* MeshAsset = nullptr;
+		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component))
+		{
+			MeshAsset = StaticMeshComponent->GetStaticMesh();
+		}
+		else if (const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(Component))
+		{
+			MeshAsset = SkinnedMeshComponent->GetSkinnedAsset();
+		}
+		if (MeshAsset && MeshAsset->IsStreamable())
+		{
+			Entry->Assets.Add(MeshAsset);
+		}
+
+		for (const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset : Entry->Assets)
+		{
+			const FObjectKey AssetKey(WeakAsset.Get());
+			Entry->AssetKeys.AddUnique(AssetKey);
+			ComponentsByAsset.FindOrAdd(AssetKey).AddUnique(PendingAssetGather[GatherIndex]);
+		}
+
+		// Bounds in component space. Skinned meshes that include their location in their bounds take it from the transform
+		// passed in, so identity adds nothing.
+		Entry->LocalBounds = Component->CalcBounds(FTransform::Identity).GetBox();
+		Entry->bAssetsGathered = true;
+	}
+
+	PendingAssetGather.RemoveAt(0, NumToGather, EAllowShrinking::No);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateOverlayComponents(double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, UpdateOverlayComponents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_UpdateOverlayComponents);
+
+	using namespace StreamingVisualizer;
+
+	AssetColorCache.Reset();
+	const bool bMiniMap = GIasStreamingVisualizerMiniMapShow && !MiniMapViews.IsEmpty();
+	++OverlayUpdateSerial;
+
+	// Every color but Resident comes from a tracked asset, so only the components of tracked assets, and those still colored
+	// from one, can change color. The rest are only checked for expiry by the sweep below.
+	ActiveOverlayComponents.Reset();
+	for (const FObjectKey& Key : ColoredComponents)
+	{
+		ActiveOverlayComponents.Add(Key);
+	}
+	for (TMap<FObjectKey, FTrackedAsset>::TConstIterator It = TrackedAssets.CreateConstIterator(); It; ++It)
+	{
+		if (const TArray<FObjectKey, TInlineAllocator<4>>* Components = ComponentsByAsset.Find(It.Key()))
+		{
+			ActiveOverlayComponents.Append(*Components);
+		}
+	}
+
+	for (const FObjectKey& Key : ActiveOverlayComponents)
+	{
+		FOverlayComponent* Entry = OverlayComponents.Find(Key);
+		if (!Entry || Entry->UpdateSerial == OverlayUpdateSerial)
+		{
+			continue;
+		}
+		Entry->UpdateSerial = OverlayUpdateSerial;
+
+		if (!UpdateOverlayVisibility(*Entry, Now, bMiniMap))
+		{
+			RemoveOverlayComponent(Key);
+			continue;
+		}
+
+		Entry->Color = Overlay::EColor::Resident;
+		Entry->PulseAge = -1.0f;
+		Entry->LabelAsset.Reset();
+		// Nothing draws a component that is neither rendered nor on the minimap, so it stays Resident until it is.
+		if (Entry->bVisible || Entry->bOnMiniMap)
+		{
+			UpdateOverlayColor(*Entry, Now);
+		}
+
+		if (Entry->Color != Overlay::EColor::Resident)
+		{
+			ColoredComponents.Add(Key);
+		}
+		else
+		{
+			ColoredComponents.Remove(Key);
+		}
+	}
+
+	if (OverlaySweepCursor >= OverlaySweepKeys.Num())
+	{
+		OverlayComponents.GenerateKeyArray(OverlaySweepKeys);
+		OverlaySweepCursor = 0;
+	}
+	const int32 SweepEnd = FMath::Min(OverlaySweepKeys.Num(), OverlaySweepCursor + Overlay::SweepPerFrame);
+	for (; OverlaySweepCursor < SweepEnd; ++OverlaySweepCursor)
+	{
+		const FObjectKey Key = OverlaySweepKeys[OverlaySweepCursor];
+		FOverlayComponent* Entry = OverlayComponents.Find(Key);
+		if (Entry && Entry->UpdateSerial != OverlayUpdateSerial && !UpdateOverlayVisibility(*Entry, Now, bMiniMap))
+		{
+			RemoveOverlayComponent(Key);
+		}
+	}
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::UpdateOverlayVisibility(FOverlayComponent& Entry, double Now, bool bMiniMap)
+{
+	using namespace StreamingVisualizer;
+
+	const UPrimitiveComponent* Component = Entry.Component.Get();
+	if (!Component || !Component->IsRegistered())
+	{
+		return false;
+	}
+
+	// Components the minimap covers keep their color up to date even when not rendered, so it can show what streams
+	// behind the camera. bVisible stays render-only, so the world overlay is unaffected.
+	Entry.bVisible = Component->WasRecentlyRendered(0.1f);
+	const bool bDockedDownload = Entry.bMiniMapEdge && Entry.AssetKeys.ContainsByPredicate([this](const FObjectKey& AssetKey)
+	{
+		return AssetNumbers.Contains(AssetKey);
+	});
+	Entry.bOnMiniMap = bMiniMap && Component->ShouldRender() && (bDockedDownload || IsInMiniMapRange(Component->Bounds));
+	if (!Entry.bVisible && !Entry.bOnMiniMap)
+	{
+		return Now - Entry.LastRenderedTime <= Overlay::ComponentTimeoutSeconds;
+	}
+	Entry.LastRenderedTime = Now;
+	return true;
+}
+
+void FIoStoreOnDemandStreamingVisualizer::RemoveOverlayComponent(const FObjectKey& Key)
+{
+	const FOverlayComponent* Entry = OverlayComponents.Find(Key);
+	if (!Entry)
+	{
+		return;
+	}
+
+	for (const FObjectKey& AssetKey : Entry->AssetKeys)
+	{
+		if (TArray<FObjectKey, TInlineAllocator<4>>* Components = ComponentsByAsset.Find(AssetKey))
+		{
+			Components->RemoveSingleSwap(Key, EAllowShrinking::No);
+			if (Components->IsEmpty())
+			{
+				ComponentsByAsset.Remove(AssetKey);
+			}
+		}
+	}
+	ColoredComponents.Remove(Key);
+	OverlayComponents.Remove(Key);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateOverlayColor(FOverlayComponent& Entry, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	for (const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset : Entry.Assets)
+	{
+		UStreamableRenderAsset* Asset = WeakAsset.Get();
+		if (!Asset)
+		{
+			continue;
+		}
+
+		FCachedAssetColor* Cached = AssetColorCache.Find(Asset);
+		if (!Cached)
+		{
+			Cached = &AssetColorCache.Add(Asset);
+			Cached->Color = GetAssetColor(*Asset, Now, Cached->PulseAge);
+		}
+		const Overlay::EColor Color = Cached->Color;
+		const float PulseAge = Cached->PulseAge;
+		if (!Overlay::IsColorShown(Color))
+		{
+			continue;
+		}
+		const bool bNewerPulse = Color == Entry.Color && PulseAge >= 0.0f && (Entry.PulseAge < 0.0f || PulseAge < Entry.PulseAge);
+		if (Color > Entry.Color || bNewerPulse)
+		{
+			Entry.Color = Color;
+			Entry.PulseAge = PulseAge;
+			Entry.LabelAsset = Asset;
+		}
+	}
+}
+
+StreamingVisualizer::Overlay::EColor FIoStoreOnDemandStreamingVisualizer::GetAssetColor(UStreamableRenderAsset& Asset, double Now, float& OutPulseAge)
+{
+	using namespace StreamingVisualizer;
+
+	OutPulseAge = -1.0f;
+
+	const FTrackedAsset* Tracked = TrackedAssets.Find(FObjectKey(&Asset));
+
+	Overlay::EColor ArrivalColor = Overlay::EColor::Resident;
+	double ArrivalAge = 0.0;
+	if (Tracked && Tracked->LastArrivalSource != EArrivalSource::None)
+	{
+		ArrivalAge = Now - Tracked->LastArrivalTime;
+		switch (Tracked->LastArrivalSource)
+		{
+		case EArrivalSource::IasHttp:
+			ArrivalColor = Overlay::EColor::ArrivedIasHttp;
+			break;
+		case EArrivalSource::IasCache:
+			ArrivalColor = Overlay::EColor::ArrivedIasCache;
+			break;
+		default:
+			break;
+		}
+	}
+
+	if (Tracked && Tracked->LastCancelTime >= 0.0 && Now - Tracked->LastCancelTime < CancelFlashSeconds
+		&& (ArrivalColor == Overlay::EColor::Resident || Tracked->LastCancelTime >= Tracked->LastArrivalTime))
+	{
+		OutPulseAge = float(Now - Tracked->LastCancelTime);
+		return Overlay::EColor::Canceled;
+	}
+
+	// The flash wins over everything so an arrival is always seen, for at least MinFlashFrames even at a low frame rate.
+	if (ArrivalColor != Overlay::EColor::Resident && IsArrivalFlashing(*Tracked, Now))
+	{
+		OutPulseAge = ArrivalAge < ArrivalFlashSeconds ? float(ArrivalAge) : 0.0f;
+		return ArrivalColor;
+	}
+
+	if (Tracked && Tracked->SendingIasRequests > 0)
+	{
+		return Overlay::EColor::DownloadingIas;
+	}
+	if (Tracked && Tracked->PendingIasRequests > 0)
+	{
+		return Overlay::EColor::QueuedIas;
+	}
+	return Overlay::EColor::Resident;
+}
+
+void FIoStoreOnDemandStreamingVisualizer::GetOverlayWorldCorners(const FOverlayComponent& Entry, const UPrimitiveComponent& Component, FVector (&OutCorners)[8])
+{
+	// Component-space bounds follow the component's rotation, so the box reads as the object. Fall back to the
+	// world-space bounds until the local ones have been gathered.
+	const bool bUseLocalBounds = Entry.LocalBounds.IsValid != 0;
+	const FBox Bounds = bUseLocalBounds ? Entry.LocalBounds : Component.Bounds.GetBox();
+	const FTransform& Transform = bUseLocalBounds ? Component.GetComponentTransform() : FTransform::Identity;
+	for (int32 CornerIndex = 0; CornerIndex < 8; ++CornerIndex)
+	{
+		const FVector LocalCorner(
+			(CornerIndex & 1) ? Bounds.Max.X : Bounds.Min.X,
+			(CornerIndex & 2) ? Bounds.Max.Y : Bounds.Min.Y,
+			(CornerIndex & 4) ? Bounds.Max.Z : Bounds.Min.Z);
+		OutCorners[CornerIndex] = Transform.TransformPosition(LocalCorner);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Labels: one per asset, with lines to its meshes, drawn over the scene.
+
+namespace StreamingVisualizer::Labels
+{
+
+/** Most labels drawn per frame, most interesting first. */
+static constexpr int32 MaxLabels = 48;
+
+/** Most meshes a label draws a line to: its nearest one, and others of the same asset close to it on screen. */
+static constexpr int32 MaxLinesPerLabel = 4;
+
+/** How close on screen, in pixels, other meshes must be to a label's nearest one to get a line too. */
+static constexpr double LineClusterRadius = 150.0;
+
+/** A mesh whose bounds radius is more than this fraction of its distance surrounds the view, so it gets no line. */
+static constexpr double SurroundingBoundsFraction = 0.5;
+
+/** How far above its meshes a label sits, in pixels. */
+static constexpr double LabelRaise = 40.0;
+
+/** Places a label tries, either side of its first one, before it is left out. */
+static constexpr int32 MaxLabelPlacementAttempts = 9;
+
+/** Length of the line out of a docked label towards its meshes, in pixels. */
+static constexpr double DockedPointerLength = 10.0;
+
+} // namespace StreamingVisualizer::Labels
+
+void FIoStoreOnDemandStreamingVisualizer::DrawLabels(UCanvas* Canvas, double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, DrawLabels);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_DrawLabels);
+
+	using namespace StreamingVisualizer;
+
+	NumLabelsDrawn = 0;
+	if (!GIasStreamingVisualizerLabelsShow || !Canvas->SceneView)
+	{
+		return;
+	}
+
+	const FSceneView& View = *Canvas->SceneView;
+	const UWorld* ViewWorld = View.Family && View.Family->Scene ? View.Family->Scene->GetWorld() : nullptr;
+	const FMatrix& TranslatedViewMatrix = View.ViewMatrices.GetTranslatedViewMatrix();
+	const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
+	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	const FVector2D ScreenSize(Canvas->ClipX, Canvas->ClipY);
+	const FVector2D ScreenCenter = ScreenSize * 0.5;
+
+	struct FAnchor
+	{
+		FVector2D Position;
+		double DistanceSquared = 0.0;
+		/** The mesh surrounds the view (landscape, say), so its origin says little about where it is. */
+		bool bSurrounding = false;
+	};
+	struct FAssetLabel
+	{
+		const UStreamableRenderAsset* Asset = nullptr;
+		Overlay::EColor Color = Overlay::EColor::Resident;
+		TArray<FAnchor, TInlineAllocator<8>> Anchors;
+		/** Sum of the screen directions towards the meshes that are off screen or behind the view. */
+		FVector2D OffScreenDirection = FVector2D::ZeroVector;
+		int32 NumMeshes = 0;
+		double NearestDistanceSquared = TNumericLimits<double>::Max();
+	};
+	TArray<FAssetLabel> Labels;
+	TMap<const UStreamableRenderAsset*, int32> LabelIndexByAsset;
+
+	for (const FObjectKey& Key : ColoredComponents)
+	{
+		const FOverlayComponent* EntryPtr = OverlayComponents.Find(Key);
+		if (!EntryPtr)
+		{
+			continue;
+		}
+		const FOverlayComponent& Entry = *EntryPtr;
+		const UPrimitiveComponent* Component = Entry.Component.Get();
+		const UStreamableRenderAsset* Asset = Entry.LabelAsset.Get();
+		if (!Component || !Asset || (!Entry.bVisible && !Entry.bOnMiniMap) || Entry.Color == Overlay::EColor::Resident
+			|| (ViewWorld && Component->GetWorld() != ViewWorld))
+		{
+			continue;
+		}
+
+		int32& LabelIndex = LabelIndexByAsset.FindOrAdd(Asset, INDEX_NONE);
+		if (LabelIndex == INDEX_NONE)
+		{
+			LabelIndex = Labels.Num();
+			Labels.AddDefaulted_GetRef().Asset = Asset;
+		}
+		FAssetLabel& Label = Labels[LabelIndex];
+		Label.Color = FMath::Max(Label.Color, Entry.Color);
+		++Label.NumMeshes;
+
+		const FVector Origin = Component->Bounds.Origin;
+		const double DistanceSquared = FVector::DistSquared(Origin, ViewOrigin);
+		Label.NearestDistanceSquared = FMath::Min(Label.NearestDistanceSquared, DistanceSquared);
+		const FVector Projected = Canvas->Project(Origin);
+		const bool bOnScreen = Projected.Z > 0.0 && Projected.X >= 0.0 && Projected.Y >= 0.0 && Projected.X <= ScreenSize.X && Projected.Y <= ScreenSize.Y;
+		if (bOnScreen)
+		{
+			const double Radius = Component->Bounds.SphereRadius;
+			Label.Anchors.Add({ FVector2D(Projected.X, Projected.Y), DistanceSquared,
+				Radius * Radius > DistanceSquared * Labels::SurroundingBoundsFraction * Labels::SurroundingBoundsFraction });
+		}
+		else
+		{
+			// View space is x right, y up, z forward, so x and y give the way to the mesh even when it is behind the view.
+			const FVector4 ViewSpace = TranslatedViewMatrix.TransformPosition(Origin + PreViewTranslation);
+			Label.OffScreenDirection += FVector2D(ViewSpace.X, -ViewSpace.Y).GetSafeNormal();
+		}
+	}
+
+	// The most interesting state first, then downloads by lane, then the nearest, so they get the best places.
+	Labels.Sort([this](const FAssetLabel& A, const FAssetLabel& B)
+	{
+		if (A.Color != B.Color)
+		{
+			return A.Color > B.Color;
+		}
+		const int32* NumberA = AssetNumbers.Find(FObjectKey(A.Asset));
+		const int32* NumberB = AssetNumbers.Find(FObjectKey(B.Asset));
+		if ((NumberA != nullptr) != (NumberB != nullptr))
+		{
+			return NumberA != nullptr;
+		}
+		if (NumberA && *NumberA != *NumberB)
+		{
+			return *NumberA < *NumberB;
+		}
+		return A.NearestDistanceSquared < B.NearestDistanceSquared;
+	});
+
+	const UFont* Font = GEngine->GetSmallFont();
+	const double Padding = 3.0;
+	const double Margin = 8.0;
+	const double LineHeight = Font->GetMaxCharHeight();
+	const FLinearColor BackgroundColor(0.0f, 0.0f, 0.05f, 0.75f);
+	TArray<FBox2D, TInlineAllocator<64>> PlacedBoxes;
+	// The HUD panel and minimap are drawn over the labels, so labels keep clear of where they were last frame.
+	TArray<FBox2D, TInlineAllocator<2>> ReservedBoxes;
+	for (const FBox2D& Reserved : { LastHudBox, LastMiniMapBox })
+	{
+		if (Reserved.bIsValid)
+		{
+			ReservedBoxes.Add(Reserved.ExpandBy(4.0));
+		}
+	}
+	int32 NumDrawn = 0;
+	for (const FAssetLabel& Label : Labels)
+	{
+		if (NumDrawn >= Labels::MaxLabels)
+		{
+			break;
+		}
+
+		FString Text = Label.Asset->GetName();
+		if (const int32* Number = AssetNumbers.Find(FObjectKey(Label.Asset)))
+		{
+			Text = FString::Printf(TEXT("[%d] %s"), *Number, *Text);
+		}
+		if (Label.NumMeshes > 1)
+		{
+			Text += FString::Printf(TEXT(" x%d"), Label.NumMeshes);
+		}
+		const FVector2D Size(GetSmallFontTextWidth(Canvas, Text) + 2.0 * Padding, LineHeight + 2.0 * Padding);
+		const FVector2D MinPosition(Margin);
+		const FVector2D MaxPosition = FVector2D::Max(MinPosition, ScreenSize - Size - FVector2D(Margin));
+
+		// A label for meshes on screen sits above them. One for meshes only off screen is docked where the way to them
+		// meets the screen edge.
+		const bool bDocked = Label.Anchors.IsEmpty();
+		FVector2D Direction = FVector2D::ZeroVector;
+		FVector2D Position;
+		// Lines go to the nearest mesh and the others of the asset close to it on screen. Many instances, or meshes
+		// that surround the view, would otherwise send lines in every direction.
+		TArray<FVector2D, TInlineAllocator<Labels::MaxLinesPerLabel>> LineEnds;
+		FVector2D LabelTarget = FVector2D::ZeroVector;
+		if (!bDocked)
+		{
+			const FAnchor* Nearest = &Label.Anchors[0];
+			for (const FAnchor& Anchor : Label.Anchors)
+			{
+				if (Anchor.DistanceSquared < Nearest->DistanceSquared)
+				{
+					Nearest = &Anchor;
+				}
+			}
+			LabelTarget = Nearest->Position;
+			for (const FAnchor& Anchor : Label.Anchors)
+			{
+				if (!Anchor.bSurrounding && LineEnds.Num() < Labels::MaxLinesPerLabel
+					&& FVector2D::DistSquared(Anchor.Position, LabelTarget) <= Labels::LineClusterRadius * Labels::LineClusterRadius)
+				{
+					LineEnds.Add(Anchor.Position);
+				}
+			}
+			Position = LabelTarget - FVector2D(Size.X * 0.5, Size.Y + Labels::LabelRaise);
+		}
+		else
+		{
+			Direction = Label.OffScreenDirection.GetSafeNormal();
+			if (Direction.IsNearlyZero())
+			{
+				Direction = FVector2D(0.0, 1.0);
+			}
+			const FVector2D HalfExtent = ScreenCenter - Size * 0.5 - FVector2D(Margin);
+			const double ToEdgeX = FMath::Abs(Direction.X) > UE_KINDA_SMALL_NUMBER ? HalfExtent.X / FMath::Abs(Direction.X) : TNumericLimits<double>::Max();
+			const double ToEdgeY = FMath::Abs(Direction.Y) > UE_KINDA_SMALL_NUMBER ? HalfExtent.Y / FMath::Abs(Direction.Y) : TNumericLimits<double>::Max();
+			Position = ScreenCenter + Direction * FMath::Min(ToEdgeX, ToEdgeY) - Size * 0.5;
+		}
+
+		// Labels that would overlap one already placed move aside: along the edge when docked, otherwise upwards.
+		const bool bSlideAcross = bDocked && FMath::Abs(Direction.Y) > FMath::Abs(Direction.X);
+		const FVector2D Step = bSlideAcross ? FVector2D(Size.X + 4.0, 0.0) : FVector2D(0.0, -(Size.Y + 2.0));
+		FBox2D LabelBox(ForceInit);
+		bool bPlaced = false;
+		for (int32 Attempt = 0; Attempt < Labels::MaxLabelPlacementAttempts && !bPlaced; ++Attempt)
+		{
+			// Alternate either side of the first place, further each time.
+			const double Offset = double((Attempt + 1) / 2) * (Attempt % 2 == 1 ? 1.0 : -1.0);
+			FVector2D Candidate = FVector2D::Max(MinPosition, FVector2D::Min(MaxPosition, Position + Step * Offset));
+			// A label landing on the HUD or minimap moves out of its way. A docked label moves along its screen edge to the
+			// nearer end of the area, so it slides rather than jumps as the view turns. Others move beside it, towards the
+			// middle of the screen.
+			for (const FBox2D& Reserved : ReservedBoxes)
+			{
+				if (!Reserved.Intersect(FBox2D(Candidate, Candidate + Size)))
+				{
+					continue;
+				}
+				const FVector2D LabelCenter = Candidate + Size * 0.5;
+				// One pixel clear, as FBox2D::Intersect counts touching edges as overlapping.
+				if (bDocked && !bSlideAcross)
+				{
+					Candidate.Y = LabelCenter.Y < Reserved.GetCenter().Y ? Reserved.Min.Y - Size.Y - 1.0 : Reserved.Max.Y + 1.0;
+				}
+				else if (bDocked)
+				{
+					Candidate.X = LabelCenter.X < Reserved.GetCenter().X ? Reserved.Min.X - Size.X - 1.0 : Reserved.Max.X + 1.0;
+				}
+				else
+				{
+					Candidate.X = Reserved.GetCenter().X < ScreenCenter.X ? Reserved.Max.X + 1.0 : Reserved.Min.X - Size.X - 1.0;
+				}
+				Candidate = FVector2D::Max(MinPosition, FVector2D::Min(MaxPosition, Candidate));
+			}
+			LabelBox = FBox2D(Candidate, Candidate + Size);
+			auto Overlaps = [&LabelBox](const FBox2D& Other) { return Other.Intersect(LabelBox); };
+			bPlaced = !PlacedBoxes.ContainsByPredicate(Overlaps) && !ReservedBoxes.ContainsByPredicate(Overlaps);
+		}
+		if (!bPlaced)
+		{
+			continue;
+		}
+		PlacedBoxes.Add(LabelBox);
+		++NumDrawn;
+
+		FLinearColor Color = Overlay::GetColor(Label.Color);
+		Color.A = 1.0f;
+		for (const FVector2D& Anchor : LineEnds)
+		{
+			// From the nearest point of the label, so lines do not cross its text.
+			const FVector2D Start(FMath::Clamp(Anchor.X, LabelBox.Min.X, LabelBox.Max.X), FMath::Clamp(Anchor.Y, LabelBox.Min.Y, LabelBox.Max.Y));
+			FCanvasLineItem Line(Start, Anchor);
+			Line.LineThickness = 1.5f;
+			Line.SetColor(Color);
+			Canvas->DrawItem(Line);
+			FCanvasTileItem Dot(Anchor - FVector2D(2.0), FVector2D(4.0), Color);
+			Canvas->DrawItem(Dot);
+		}
+		if (bDocked)
+		{
+			// A short line out of the label towards the screen edge, pointing the way to the meshes.
+			const FVector2D Center = LabelBox.GetCenter();
+			const FVector2D HalfSize = LabelBox.GetExtent();
+			const double ToBoxEdge = FMath::Min(
+				FMath::Abs(Direction.X) > UE_KINDA_SMALL_NUMBER ? HalfSize.X / FMath::Abs(Direction.X) : TNumericLimits<double>::Max(),
+				FMath::Abs(Direction.Y) > UE_KINDA_SMALL_NUMBER ? HalfSize.Y / FMath::Abs(Direction.Y) : TNumericLimits<double>::Max());
+			const FVector2D Start = Center + Direction * ToBoxEdge;
+			FCanvasLineItem Line(Start, Start + Direction * Labels::DockedPointerLength);
+			Line.LineThickness = 2.0f;
+			Line.SetColor(Color);
+			Canvas->DrawItem(Line);
+		}
+
+		FCanvasTileItem Background(LabelBox.Min, LabelBox.GetSize(), BackgroundColor);
+		Background.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Background);
+		DrawCanvasText(Canvas, Font, Text, LabelBox.Min + FVector2D(Padding), Color, /*bShadow*/ false);
+	}
+
+	NumLabelsDrawn = NumDrawn;
+	CSV_CUSTOM_STAT(IasVisualizer, Labels, NumDrawn, ECsvCustomStatOp::Set);
+}
+
+float FIoStoreOnDemandStreamingVisualizer::GetSmallFontTextWidth(UCanvas* Canvas, const FString& Text)
+{
+	const UFont* Font = GEngine->GetSmallFont();
+	float Width = 0.0f;
+	for (TCHAR Character : Text)
+	{
+		float* CharacterWidth = SmallFontCharacterWidths.Find(Character);
+		if (!CharacterWidth)
+		{
+			float TextWidth = 0.0f;
+			float TextHeight = 0.0f;
+			Canvas->TextSize(Font, FString::ConstructFromPtrSize(&Character, 1), TextWidth, TextHeight);
+			CharacterWidth = &SmallFontCharacterWidths.Add(Character, TextWidth);
+		}
+		Width += *CharacterWidth;
+	}
+	return Width;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Minimap: a top-down map of the meshes around each view.
+
+namespace StreamingVisualizer::MiniMap
+{
+
+/** Distance from the view to the edge of the minimap, in meters. */
+static constexpr double RangeMeters = 100.0;
+
+/** Clips a convex polygon to a rectangle (Sutherland-Hodgman). Returns the number of points written to OutPoints. */
+static int32 ClipPolygonToRect(const FVector2D* Points, int32 NumPoints, const FVector2D& RectMin, const FVector2D& RectMax, FVector2D (&OutPoints)[24])
+{
+	FVector2D Buffers[2][24];
+	int32 NumIn = FMath::Min(NumPoints, 16);
+	FMemory::Memcpy(Buffers[0], Points, NumIn * sizeof(FVector2D));
+	int32 Current = 0;
+	for (int32 Edge = 0; Edge < 4 && NumIn > 0; ++Edge)
+	{
+		const int32 Axis = Edge & 1;
+		const bool bMinEdge = Edge < 2;
+		const double Limit = bMinEdge ? RectMin[Axis] : RectMax[Axis];
+		auto IsInside = [Axis, bMinEdge, Limit](const FVector2D& Point)
+		{
+			return bMinEdge ? Point[Axis] >= Limit : Point[Axis] <= Limit;
+		};
+
+		const FVector2D* In = Buffers[Current];
+		FVector2D* Out = Buffers[Current ^ 1];
+		int32 NumOut = 0;
+		for (int32 PointIndex = 0; PointIndex < NumIn && NumOut + 2 <= 24; ++PointIndex)
+		{
+			const FVector2D& A = In[PointIndex];
+			const FVector2D& B = In[(PointIndex + 1) % NumIn];
+			const bool bInsideA = IsInside(A);
+			const bool bInsideB = IsInside(B);
+			if (bInsideA)
+			{
+				Out[NumOut++] = A;
+			}
+			if (bInsideA != bInsideB)
+			{
+				const double Alpha = (Limit - A[Axis]) / (B[Axis] - A[Axis]);
+				Out[NumOut++] = A + (B - A) * Alpha;
+			}
+		}
+		NumIn = NumOut;
+		Current ^= 1;
+	}
+	FMemory::Memcpy(OutPoints, Buffers[Current], NumIn * sizeof(FVector2D));
+	return NumIn;
+}
+
+} // namespace StreamingVisualizer::MiniMap
+
+bool FIoStoreOnDemandStreamingVisualizer::IsInMiniMapRange(const FBoxSphereBounds& Bounds) const
+{
+	using namespace StreamingVisualizer;
+
+	// The map is a square that turns with the view, so its corners reach the range times root two.
+	const double Reach = MiniMap::RangeMeters * 100.0 * FMath::Sqrt(2.0);
+	const FVector2D Origin(Bounds.Origin.X, Bounds.Origin.Y);
+	const double Radius = FVector2D(Bounds.BoxExtent.X, Bounds.BoxExtent.Y).Size();
+	for (const FVector& ViewLocation : MiniMapViews)
+	{
+		if (FVector2D::Distance(Origin, FVector2D(ViewLocation.X, ViewLocation.Y)) - Radius <= Reach)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FIoStoreOnDemandStreamingVisualizer::DrawMiniMap(UCanvas* Canvas, double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, DrawMiniMap);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_DrawMiniMap);
+
+	using namespace StreamingVisualizer;
+
+	LastMiniMapBox = FBox2D(ForceInit);
+	if (!GIasStreamingVisualizerMiniMapShow || !Canvas->SceneView)
+	{
+		return;
+	}
+
+	// Each split screen view draws its own map, centered on its own view.
+	const FSceneView& View = *Canvas->SceneView;
+	const FVector ViewOrigin = View.ViewMatrices.GetViewOrigin();
+	if (MiniMapViewsThisFrame.Num() < 8)
+	{
+		MiniMapViewsThisFrame.Add(ViewOrigin);
+	}
+
+	// Right side, below 'stat unit' and the game's own map.
+	const double MapSize = double(Canvas->ClipY) * 0.25;
+	const FVector2D MapMin(double(Canvas->ClipX) * 0.98 - MapSize, double(Canvas->ClipY) * 0.43);
+	const FVector2D MapMax = MapMin + FVector2D(MapSize);
+	LastMiniMapBox = FBox2D(MapMin, MapMax);
+	const FVector2D MapCenter = (MapMin + MapMax) * 0.5;
+	const double MapArea = MapSize * MapSize;
+	const double RangeMeters = MiniMap::RangeMeters;
+	const double Scale = MapSize * 0.5 / (RangeMeters * 100.0);
+	// Turned so the view faces up, taken from the view matrix the scene was rendered with. Looking straight down, the
+	// top of the screen is the way the view faces.
+	const FVector ViewDirection = View.GetViewDirection();
+	const FVector ViewUp = View.GetViewUp();
+	FVector2D Forward = FVector2D(ViewDirection.X, ViewDirection.Y).GetSafeNormal();
+	if (Forward.IsNearlyZero())
+	{
+		Forward = FVector2D(ViewUp.X, ViewUp.Y).GetSafeNormal();
+	}
+	if (Forward.IsNearlyZero())
+	{
+		Forward = FVector2D(1.0, 0.0);
+	}
+	const FVector2D Right(-Forward.Y, Forward.X);
+	const FVector2D ViewOrigin2D(ViewOrigin.X, ViewOrigin.Y);
+	auto ToMap = [&MapCenter, &ViewOrigin2D, &Forward, &Right, Scale](const FVector2D& WorldPoint)
+	{
+		const FVector2D Relative = WorldPoint - ViewOrigin2D;
+		return MapCenter + FVector2D(FVector2D::DotProduct(Relative, Right), -FVector2D::DotProduct(Relative, Forward)) * Scale;
+	};
+
+	FCanvasTileItem Background(MapMin, GWhiteTexture, FVector2D(MapSize), FLinearColor(0.0f, 0.0f, 0.0f, 0.65f));
+	Background.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Background);
+
+	// The view: the edges of its field of view, meeting at the center. Dark magenta under the shapes, so it is not
+	// mistaken for a queued outline.
+	const FLinearColor ViewColor(0.4f, 0.0f, 0.4f, 1.0f);
+	const double HalfFov = View.ViewMatrices.ComputeHalfFieldOfViewPerAxis().X;
+	for (const double Side : { -1.0, 1.0 })
+	{
+		const FVector2D Edge(FMath::Sin(HalfFov) * Side, -FMath::Cos(HalfFov));
+		FCanvasLineItem Line(MapCenter, MapCenter + Edge * MapSize * 0.45);
+		Line.SetColor(ViewColor);
+		Canvas->DrawItem(Line);
+	}
+
+	struct FMapShape
+	{
+		FVector2D Points[24];
+		int32 NumPoints = 0;
+		FVector2D Centroid;
+		FVector2D BoundsMin;
+		FVector2D BoundsMax;
+		double Area = 0.0;
+		const FOverlayComponent* Entry = nullptr;
+		bool bPrimary = true;
+		/** Too small to read as an outline, so its number is drawn instead when it has one. */
+		bool bNumberOnly = false;
+	};
+	/** A numbered asset with nothing on the map, shown at the edge in its direction. */
+	struct FDockedNumber
+	{
+		const FOverlayComponent* Entry = nullptr;
+		FVector2D Direction;
+		double Distance = 0.0;
+	};
+	const UWorld* ViewWorld = View.Family && View.Family->Scene ? View.Family->Scene->GetWorld() : nullptr;
+	TArray<FMapShape> Shapes;
+	TMap<const UStreamableRenderAsset*, FDockedNumber> DockedNumbers;
+	for (const FObjectKey& Key : ColoredComponents)
+	{
+		const FOverlayComponent* EntryPtr = OverlayComponents.Find(Key);
+		if (!EntryPtr)
+		{
+			continue;
+		}
+		const FOverlayComponent& Entry = *EntryPtr;
+		const UPrimitiveComponent* Component = Entry.Component.Get();
+		if (!Component || (!Entry.bVisible && !Entry.bOnMiniMap) || Entry.Color == Overlay::EColor::Resident
+			|| (ViewWorld && Component->GetWorld() != ViewWorld))
+		{
+			continue;
+		}
+
+		FVector WorldCorners[8];
+		GetOverlayWorldCorners(Entry, *Component, WorldCorners);
+		FVector2D Hull[16];
+		double MinZ = 0.0;
+		const int32 NumHull = Overlay::ComputeFootprint(WorldCorners, Hull, MinZ);
+		if (NumHull < 3)
+		{
+			continue;
+		}
+		FVector2D HullCenter = FVector2D::ZeroVector;
+		for (int32 PointIndex = 0; PointIndex < NumHull; ++PointIndex)
+		{
+			Hull[PointIndex] = ToMap(Hull[PointIndex]);
+			HullCenter += Hull[PointIndex] / double(NumHull);
+		}
+
+		FMapShape Shape;
+		Shape.NumPoints = MiniMap::ClipPolygonToRect(Hull, NumHull, MapMin, MapMax, Shape.Points);
+		if (Shape.NumPoints < 3)
+		{
+			const UStreamableRenderAsset* Asset = Entry.LabelAsset.Get();
+			if (Asset && AssetNumbers.Contains(FObjectKey(Asset)))
+			{
+				const FVector2D Direction = HullCenter - MapCenter;
+				const double Distance = Direction.Size();
+				FDockedNumber* Docked = DockedNumbers.Find(Asset);
+				if (!Docked || Distance < Docked->Distance)
+				{
+					DockedNumbers.Add(Asset, { &Entry, Direction, Distance });
+				}
+			}
+			continue;
+		}
+
+		double SignedArea = 0.0;
+		FVector2D Centroid = FVector2D::ZeroVector;
+		Shape.BoundsMin = Shape.Points[0];
+		Shape.BoundsMax = Shape.Points[0];
+		for (int32 PointIndex = 0; PointIndex < Shape.NumPoints; ++PointIndex)
+		{
+			const FVector2D& A = Shape.Points[PointIndex];
+			const FVector2D& B = Shape.Points[(PointIndex + 1) % Shape.NumPoints];
+			const double Cross = A.X * B.Y - B.X * A.Y;
+			SignedArea += Cross;
+			Centroid += (A + B) * Cross;
+			Shape.BoundsMin = FVector2D::Min(Shape.BoundsMin, A);
+			Shape.BoundsMax = FVector2D::Max(Shape.BoundsMax, A);
+		}
+		SignedArea *= 0.5;
+		Shape.Area = FMath::Abs(SignedArea);
+		Shape.Centroid = FMath::Abs(SignedArea) > UE_KINDA_SMALL_NUMBER ? Centroid / (6.0 * SignedArea) : Shape.Points[0];
+		// Sky domes and other meshes around the view would cover the whole map.
+		if (Shape.Area > MapArea * 0.6)
+		{
+			continue;
+		}
+		Shape.Entry = &Entry;
+		Shapes.Add(Shape);
+	}
+
+	// As on the overlay, the largest use of each asset is its primary shape, which pulses and carries its number.
+	TMap<const UStreamableRenderAsset*, int32> PrimaryShapeByAsset;
+	for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
+	{
+		const UStreamableRenderAsset* Asset = Shapes[ShapeIndex].Entry->LabelAsset.Get();
+		if (!Asset)
+		{
+			continue;
+		}
+		if (int32* PrimaryIndex = PrimaryShapeByAsset.Find(Asset))
+		{
+			if (Shapes[ShapeIndex].Area > Shapes[*PrimaryIndex].Area)
+			{
+				Shapes[*PrimaryIndex].bPrimary = false;
+				*PrimaryIndex = ShapeIndex;
+			}
+			else
+			{
+				Shapes[ShapeIndex].bPrimary = false;
+			}
+		}
+		else
+		{
+			PrimaryShapeByAsset.Add(Asset, ShapeIndex);
+		}
+	}
+
+	Shapes.Sort([](const FMapShape& A, const FMapShape& B)
+	{
+		if (A.Entry->Color != B.Entry->Color)
+		{
+			return A.Entry->Color > B.Entry->Color;
+		}
+		if (A.bPrimary != B.bPrimary)
+		{
+			return A.bPrimary;
+		}
+		return A.Entry->PulseAge < B.Entry->PulseAge;
+	});
+	const int32 NumShapes = FMath::Min(Shapes.Num(), Overlay::MaxShapes);
+
+	// Numbers are placed before anything is drawn, in priority order, skipping any that would overlap one already
+	// placed. A shape too small to read as an outline shows only its number, if that number found room.
+	struct FPlacedNumber
+	{
+		FString Text;
+		FVector2D Position;
+		FLinearColor Color;
+		FBox2D Box;
+	};
+	TArray<FPlacedNumber, TInlineAllocator<64>> PlacedNumbers;
+	const UFont* Font = GEngine->GetTinyFont();
+	auto TryPlaceNumber = [this, Canvas, Font, &PlacedNumbers, &MapMin, &MapMax](const FOverlayComponent& Entry, const FVector2D& Center) -> FPlacedNumber*
+	{
+		const UStreamableRenderAsset* Asset = Entry.LabelAsset.Get();
+		const int32* Number = Asset ? AssetNumbers.Find(FObjectKey(Asset)) : nullptr;
+		if (!Number)
+		{
+			return nullptr;
+		}
+		FString Text = FString::FromInt(*Number);
+		float TextWidth = 0.0f;
+		float TextHeight = 0.0f;
+		Canvas->TextSize(Font, Text, TextWidth, TextHeight);
+		const FVector2D TextSize(TextWidth, TextHeight);
+		const FVector2D TextMin = FVector2D::Max(MapMin, FVector2D::Min(Center - TextSize * 0.5, MapMax - TextSize));
+		// Padding for the backing.
+		const FBox2D TextBox(TextMin - FVector2D(2.0, 1.0), TextMin + TextSize + FVector2D(2.0, 1.0));
+		if (PlacedNumbers.ContainsByPredicate([&TextBox](const FPlacedNumber& Placed) { return Placed.Box.Intersect(TextBox); }))
+		{
+			return nullptr;
+		}
+		// Steady and at full brightness, so they read against the pulsing shapes.
+		FLinearColor Color = Overlay::GetColor(Entry.Color);
+		Color.A = 1.0f;
+		return &PlacedNumbers.Add_GetRef({ MoveTemp(Text), TextMin, Color, TextBox });
+	};
+	const double NumberOnlySize = 8.0;
+	for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
+	{
+		FMapShape& Shape = Shapes[ShapeIndex];
+		if (Shape.bPrimary && TryPlaceNumber(*Shape.Entry, Shape.Centroid))
+		{
+			const FVector2D Size = Shape.BoundsMax - Shape.BoundsMin;
+			Shape.bNumberOnly = FMath::Max(Size.X, Size.Y) < NumberOnlySize;
+		}
+	}
+
+	// Assets with nothing on the map sit on its edge, in the direction of their nearest use, with a tick pointing out.
+	struct FEdgeTick
+	{
+		FVector2D Start;
+		FVector2D End;
+		FLinearColor Color;
+	};
+	TArray<FEdgeTick, TInlineAllocator<16>> EdgeTicks;
+	const double HalfMapSize = MapSize * 0.5;
+	for (const TPair<const UStreamableRenderAsset*, FDockedNumber>& Pair : DockedNumbers)
+	{
+		if (PrimaryShapeByAsset.Contains(Pair.Key) || Pair.Value.Distance < UE_KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		const FVector2D Direction = Pair.Value.Direction / Pair.Value.Distance;
+		const double ToEdge = HalfMapSize / FMath::Max(FMath::Abs(Direction.X), FMath::Abs(Direction.Y));
+		const FVector2D EdgePoint = MapCenter + Direction * ToEdge;
+		// Inside the edge by about half a number, so the clamp in TryPlaceNumber keeps it on the edge.
+		if (FPlacedNumber* Placed = TryPlaceNumber(*Pair.Value.Entry, MapCenter + Direction * FMath::Max(0.0, ToEdge - 6.0)))
+		{
+			EdgeTicks.Add({ EdgePoint, EdgePoint + Direction * 5.0, Placed->Color });
+		}
+	}
+
+	// Drawn back to front, so the most interesting shapes end up on top.
+	for (int32 ShapeIndex = NumShapes - 1; ShapeIndex >= 0; --ShapeIndex)
+	{
+		const FMapShape& Shape = Shapes[ShapeIndex];
+		if (Shape.bNumberOnly)
+		{
+			continue;
+		}
+		const FOverlayComponent& Entry = *Shape.Entry;
+		FLinearColor Color = Overlay::GetColor(Entry.Color);
+		Color.A = 1.0f;
+
+		for (int32 PointIndex = 0; PointIndex < Shape.NumPoints; ++PointIndex)
+		{
+			FCanvasLineItem Line(Shape.Points[PointIndex], Shape.Points[(PointIndex + 1) % Shape.NumPoints]);
+			Line.LineThickness = 1.0f;
+			Line.SetColor(Color);
+			Canvas->DrawItem(Line);
+		}
+	}
+
+	for (const FEdgeTick& EdgeTick : EdgeTicks)
+	{
+		FCanvasLineItem Line(EdgeTick.Start, EdgeTick.End);
+		Line.LineThickness = 2.0f;
+		Line.SetColor(EdgeTick.Color);
+		Canvas->DrawItem(Line);
+	}
+	// A dark backing keeps them readable over the shapes.
+	for (const FPlacedNumber& Placed : PlacedNumbers)
+	{
+		FCanvasTileItem Backing(Placed.Box.Min, GWhiteTexture, Placed.Box.GetSize(), FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+		Backing.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Backing);
+		FCanvasTextItem TextItem(Placed.Position, FText::FromString(Placed.Text), Font, Placed.Color);
+		Canvas->DrawItem(TextItem);
+	}
+
+	const FLinearColor BorderColor(0.6f, 0.6f, 0.6f, 1.0f);
+	const FVector2D Corners[4] = { MapMin, FVector2D(MapMax.X, MapMin.Y), MapMax, FVector2D(MapMin.X, MapMax.Y) };
+	for (int32 CornerIndex = 0; CornerIndex < 4; ++CornerIndex)
+	{
+		FCanvasLineItem Line(Corners[CornerIndex], Corners[(CornerIndex + 1) % 4]);
+		Line.SetColor(BorderColor);
+		Canvas->DrawItem(Line);
+	}
+	DrawCanvasText(Canvas, Font, FString::Printf(TEXT("%.0f m"), RangeMeters), FVector2D(MapMin.X + 4.0, MapMax.Y - 14.0), BorderColor);
+
+	CSV_CUSTOM_STAT(IasVisualizer, MiniMapShapes, NumShapes, ECsvCustomStatOp::Set);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// HUD: the table of in-flight and recently finished requests.
+
+namespace StreamingVisualizer::Hud
+{
+
+/** How long a finished IAS request stays on the HUD. Rows fade out over the last quarter of this time. */
+static constexpr double CompletedSeconds = 10.0;
+
+/** How quickly the HUD table columns narrow when their widest row goes away (FInterpTo speed; they widen at once). */
+static constexpr float ColumnShrinkSpeed = 3.0f;
+
+/** How long labels keep clear of the HUD panel's tallest recent height after it shrinks. */
+static constexpr double ReservedHeightHoldSeconds = 2.0;
+
+/** Maximum HUD lines for in-flight IAS requests, also cut to fit the screen. */
+static constexpr int32 MaxInFlightLines = 30;
+
+/** Recently finished IAS requests listed on the HUD below the in-flight ones. */
+static constexpr int32 MaxCompletedLines = 8;
+
+static FLinearColor GetStatusColor(EOnDemandDebugStreamingStatus Status)
+{
+	switch (Status)
+	{
+	case EOnDemandDebugStreamingStatus::CompletedHttp:
+		return Overlay::GetColor(Overlay::EColor::ArrivedIasHttp);
+	case EOnDemandDebugStreamingStatus::CompletedCache:
+		return Overlay::GetColor(Overlay::EColor::ArrivedIasCache);
+	case EOnDemandDebugStreamingStatus::Failed:
+		return FLinearColor::Red;
+	case EOnDemandDebugStreamingStatus::Canceled:
+		return Overlay::GetColor(Overlay::EColor::Canceled);
+	default:
+		return FLinearColor::Gray;
+	}
+}
+
+/** Size column of the HUD table. */
+static FString FormatKiB(uint64 Bytes)
+{
+	return FString::Printf(TEXT("%.1f"), double(Bytes) / 1024.0);
+}
+
+/** Priority column of the HUD table: the nearest IoDispatcherPriority_* name, with any offset from it (e.g. "medium-1"). */
+static FString FormatPriority(int32 Priority)
+{
+	static const TPair<int32, const TCHAR*> Names[] =
+	{
+		{ IoDispatcherPriority_Min, TEXT("min") },
+		{ IoDispatcherPriority_Low, TEXT("low") },
+		{ IoDispatcherPriority_Medium, TEXT("medium") },
+		{ IoDispatcherPriority_High, TEXT("high") },
+		{ IoDispatcherPriority_Max, TEXT("max") },
+	};
+	const TPair<int32, const TCHAR*>* Nearest = &Names[0];
+	for (const TPair<int32, const TCHAR*>& Name : Names)
+	{
+		if (FMath::Abs(int64(Priority) - int64(Name.Key)) < FMath::Abs(int64(Priority) - int64(Nearest->Key)))
+		{
+			Nearest = &Name;
+		}
+	}
+	const int64 Offset = int64(Priority) - int64(Nearest->Key);
+	return Offset == 0 ? FString(Nearest->Value) : FString::Printf(TEXT("%s%+lld"), Nearest->Value, Offset);
+}
+
+/** Time column of the HUD table. */
+static FString FormatSeconds(double Seconds)
+{
+	return FString::Printf(TEXT("%.1fs"), Seconds);
+}
+
+} // namespace StreamingVisualizer::Hud
+
+struct FIoStoreOnDemandStreamingVisualizer::FHudLine
+{
+	FString Text;
+	FLinearColor Color;
+	/** Table rows draw Text indented by Depth, then right-aligned Priority, Size and Time columns. */
+	FString Priority;
+	FString Size;
+	FString Time;
+	int32 Depth = 0;
+	bool bTableRow = false;
+
+	static void AddTableRow(TArray<FHudLine>& Lines, FString Text, const FLinearColor& Color, FString Size, FString Time, int32 Depth, FString Priority = FString())
+	{
+		FHudLine& Line = Lines.AddDefaulted_GetRef();
+		Line.Text = MoveTemp(Text);
+		Line.Color = Color;
+		Line.Priority = MoveTemp(Priority);
+		Line.Size = MoveTemp(Size);
+		Line.Time = MoveTemp(Time);
+		Line.Depth = Depth;
+		Line.bTableRow = true;
+	}
+};
+
+struct FIoStoreOnDemandStreamingVisualizer::FHudLayout
+{
+	const UFont* Font = nullptr;
+	float LineHeight = 0.0f;
+	float Padding = 0.0f;
+	FVector2D Origin = FVector2D::ZeroVector;
+};
+
+void FIoStoreOnDemandStreamingVisualizer::DrawHud(UCanvas* Canvas, double Now)
+{
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, DrawHud);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_DrawHud);
+
+	LastHudBox = FBox2D(ForceInit);
+	if (!GIasStreamingVisualizerHudShow)
+	{
+		return;
+	}
+
+	FHudLayout Layout;
+	Layout.Font = GEngine->GetSmallFont();
+	Layout.LineHeight = Layout.Font->GetMaxCharHeight() + 2.0f;
+	Layout.Padding = 6.0f;
+	// Left side, below the top-left stats and above the squad list, so it does not cover 'stat unit' on the right.
+	Layout.Origin = FVector2D(Canvas->ClipX * 0.02f, Canvas->ClipY * 0.36f);
+	// Lines that fit between the top of the table and the bottom of the screen, so nothing is built that cannot be seen.
+	const int32 MaxVisibleLines = FMath::Max(0, FMath::FloorToInt32((Canvas->ClipY - float(Layout.Origin.Y) - 2.0f * Layout.Padding) / Layout.LineHeight));
+
+	TArray<FHudLine> Lines;
+	Lines.Add({ FString::Printf(TEXT("IAS  http %llu (%.1f MiB)  cache %llu (%.1f MiB)  failed %llu  canceled %llu%s"),
+		NumHttpCompleted, double(HttpBytes) / (1024.0 * 1024.0),
+		NumCacheCompleted, double(CacheBytes) / (1024.0 * 1024.0),
+		NumFailed, NumCanceled,
+		DroppedEventsTotal > 0 ? *FString::Printf(TEXT("  dropped %u"), DroppedEventsTotal) : TEXT("")), FLinearColor::White });
+	// The legend is one line of differently colored words, so it is laid out separately and drawn after the first lines.
+	const int32 LegendLineIndex = Lines.Num();
+
+	// Finished requests come first, at a fixed height, so the in-flight list below them does not move as they come and go.
+	AddHudCompletedLines(Lines, MaxVisibleLines, Now);
+	AddHudInFlightLines(Lines, MaxVisibleLines, Now);
+	DrawHudLines(Canvas, Layout, Lines, LegendLineIndex, Now);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::AddHudInFlightLines(TArray<FHudLine>& Lines, int32 MaxVisibleLines, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	// In-flight requests, one entry per asset: downloading first, since that is what the player is waiting on, then the
+	// queue, then assets whose data arrived but is not visible yet. Assets the HTTP dispatcher downloads in one request
+	// are listed together under a shared header, and with HudMips each mip of an asset gets its own row.
+	enum class EMipState : uint8
+	{
+		Queued,
+		Downloading,
+		Arrived
+	};
+	struct FMipRow
+	{
+		int32 MipIndex = INDEX_NONE;
+		uint64 Offset = 0;
+		uint64 Size = 0;
+		double Time = 0.0;
+		EMipState State = EMipState::Queued;
+	};
+	struct FAssetRows
+	{
+		FIoChunkId ChunkId;
+		FObjectKey Asset;
+		TArray<FMipRow, TInlineAllocator<16>> Mips;
+		double Time = TNumericLimits<double>::Max();
+		uint64 Size = 0;
+		/** The HTTP request carrying the asset's oldest downloading mip, which decides the shared group it is listed in. */
+		uint32 HttpRequestId = 0;
+		double HttpRequestTime = TNumericLimits<double>::Max();
+		/** Where the asset's downloading data starts in the CDN resource, to list a shared download's assets in file order. */
+		uint32 HttpRangeMin = MAX_uint32;
+		/** Highest I/O dispatcher priority of the asset's in-flight requests, or MIN_int32 when none are in flight. */
+		int32 Priority = MIN_int32;
+		EMipState State = EMipState::Arrived;
+	};
+
+	auto GetStateColor = [](EMipState State) -> FLinearColor
+	{
+		switch (State)
+		{
+		case EMipState::Queued:
+			return Overlay::GetColor(Overlay::EColor::QueuedIas);
+		case EMipState::Downloading:
+			return Overlay::GetColor(Overlay::EColor::DownloadingIas);
+		default:
+		{
+			FLinearColor Color = Overlay::GetColor(Overlay::EColor::ArrivedIasHttp) * 0.75f;
+			Color.A = 1.0f;
+			return Color;
+		}
+		}
+	};
+
+	TArray<FAssetRows> Assets;
+	TMap<FObjectKey, int32> AssetIndexByObject;
+	TMap<FIoChunkId, int32> AssetIndexByChunk;
+	auto FindOrAddAsset = [&Assets, &AssetIndexByObject, &AssetIndexByChunk](const FObjectKey& Asset, const FIoChunkId& ChunkId) -> FAssetRows&
+	{
+		int32& Index = Asset != FObjectKey() ? AssetIndexByObject.FindOrAdd(Asset, INDEX_NONE) : AssetIndexByChunk.FindOrAdd(ChunkId, INDEX_NONE);
+		if (Index == INDEX_NONE)
+		{
+			Index = Assets.Num();
+			FAssetRows& NewRows = Assets.AddDefaulted_GetRef();
+			NewRows.Asset = Asset;
+			NewRows.ChunkId = ChunkId;
+		}
+		return Assets[Index];
+	};
+	auto AddMip = [](FAssetRows& Rows, int32 MipIndex, uint64 Offset, uint64 Size, double Time, EMipState State)
+	{
+		Rows.Time = FMath::Min(Rows.Time, Time);
+		// Repeated reads of the same mip are counted once, keeping the one furthest along.
+		FMipRow* Existing = MipIndex == INDEX_NONE ? nullptr : Rows.Mips.FindByPredicate([MipIndex](const FMipRow& Row)
+		{
+			return Row.MipIndex == MipIndex;
+		});
+		if (Existing)
+		{
+			if (State > Existing->State)
+			{
+				Existing->State = State;
+			}
+			Existing->Time = FMath::Min(Existing->Time, Time);
+			return;
+		}
+		Rows.Mips.Add({ MipIndex, Offset, Size, Time, State });
+		Rows.Size += Size;
+	};
+
+	for (const TPair<FInFlightKey, FInFlightRequest>& Pair : InFlightRequests)
+	{
+		const FInFlightRequest& Request = Pair.Value;
+		const bool bSending = Request.NumSending > 0;
+		FAssetRows& Rows = FindOrAddAsset(Request.Asset, Pair.Key.ChunkId);
+		AddMip(Rows, Request.MipIndex, Pair.Key.Offset, Request.Size, Request.IssueTime, bSending ? EMipState::Downloading : EMipState::Queued);
+		Rows.Priority = FMath::Max(Rows.Priority, Request.Priority);
+		if (bSending && Request.HttpRangeMax > Request.HttpRangeMin)
+		{
+			Rows.HttpRangeMin = FMath::Min(Rows.HttpRangeMin, Request.HttpRangeMin);
+		}
+		if (bSending && Request.IssueTime < Rows.HttpRequestTime)
+		{
+			Rows.HttpRequestId = Request.HttpRequestId;
+			Rows.HttpRequestTime = Request.IssueTime;
+		}
+	}
+	for (const TPair<FObjectKey, FTrackedAsset>& Pair : TrackedAssets)
+	{
+		for (const FArrivedMip& Arrived : Pair.Value.ArrivedMips)
+		{
+			AddMip(FindOrAddAsset(Pair.Key, FIoChunkId()), Arrived.MipIndex, Arrived.Offset, Arrived.Size, Arrived.ArrivalTime, EMipState::Arrived);
+		}
+	}
+
+	// An asset is as far along as its least advanced mip: anything still queued or downloading holds the rest back.
+	struct FSharedDownload
+	{
+		uint32 HttpRequestId = 0;
+		double Time = TNumericLimits<double>::Max();
+		uint64 Size = 0;
+		TArray<int32, TInlineAllocator<4>> Members;
+	};
+	TArray<FSharedDownload> Downloads;
+	TMap<uint32, int32> DownloadIndexById;
+	TArray<int32> QueuedAssets;
+	TArray<int32> WaitingAssets;
+	for (int32 AssetIndex = 0; AssetIndex < Assets.Num(); ++AssetIndex)
+	{
+		FAssetRows& Rows = Assets[AssetIndex];
+		// In the order the mips sit in the chunk, which is also their order in the CDN resource.
+		Rows.Mips.Sort([](const FMipRow& A, const FMipRow& B)
+		{
+			return A.Offset < B.Offset;
+		});
+		const bool bDownloading = Rows.Mips.ContainsByPredicate([](const FMipRow& Mip) { return Mip.State == EMipState::Downloading; });
+		const bool bQueued = Rows.Mips.ContainsByPredicate([](const FMipRow& Mip) { return Mip.State == EMipState::Queued; });
+		Rows.State = bDownloading ? EMipState::Downloading : (bQueued ? EMipState::Queued : EMipState::Arrived);
+		if (Rows.State == EMipState::Downloading)
+		{
+			int32& DownloadIndex = DownloadIndexById.FindOrAdd(Rows.HttpRequestId, INDEX_NONE);
+			if (DownloadIndex == INDEX_NONE)
+			{
+				DownloadIndex = Downloads.Num();
+				Downloads.AddDefaulted_GetRef().HttpRequestId = Rows.HttpRequestId;
+			}
+			FSharedDownload& Download = Downloads[DownloadIndex];
+			Download.Members.Add(AssetIndex);
+			Download.Time = FMath::Min(Download.Time, Rows.Time);
+			for (const FMipRow& Mip : Rows.Mips)
+			{
+				Download.Size += Mip.State == EMipState::Downloading ? Mip.Size : 0;
+			}
+		}
+		else
+		{
+			(Rows.State == EMipState::Queued ? QueuedAssets : WaitingAssets).Add(AssetIndex);
+		}
+	}
+	auto SortByTime = [&Assets](int32 A, int32 B)
+	{
+		return Assets[A].Time < Assets[B].Time;
+	};
+	for (FSharedDownload& Download : Downloads)
+	{
+		Download.Members.Sort([&Assets](int32 A, int32 B)
+		{
+			return Assets[A].HttpRangeMin != Assets[B].HttpRangeMin ? Assets[A].HttpRangeMin < Assets[B].HttpRangeMin : Assets[A].Time < Assets[B].Time;
+		});
+	}
+	// In lane order, matching the numbers on the rows and the minimap.
+	Downloads.Sort([this](const FSharedDownload& A, const FSharedDownload& B)
+	{
+		const int32* LaneA = HttpRequestLanes.Find(A.HttpRequestId);
+		const int32* LaneB = HttpRequestLanes.Find(B.HttpRequestId);
+		const int32 SortLaneA = LaneA ? *LaneA : MAX_int32;
+		const int32 SortLaneB = LaneB ? *LaneB : MAX_int32;
+		return SortLaneA != SortLaneB ? SortLaneA < SortLaneB : A.Time < B.Time;
+	});
+	// The HTTP queue sends the highest priority first and otherwise in issue order, so the queue is listed the same way.
+	QueuedAssets.Sort([&Assets](int32 A, int32 B)
+	{
+		return Assets[A].Priority != Assets[B].Priority ? Assets[A].Priority > Assets[B].Priority : Assets[A].Time < Assets[B].Time;
+	});
+	WaitingAssets.Sort(SortByTime);
+
+	// Column titles only: the colors say which rows are in flight.
+	if (!Assets.IsEmpty())
+	{
+		FHudLine::AddTableRow(Lines, FString(), FLinearColor::White, TEXT("KiB"), TEXT("waiting"), 0, TEXT("priority"));
+	}
+	const int32 FirstInFlightLine = Lines.Num();
+	// The in-flight list may use what fits after the lines above (plus the legend, drawn between them) and its "more" line.
+	const int32 MaxInFlightLines = FMath::Clamp(MaxVisibleLines - (Lines.Num() + 1) - 1, 0, Hud::MaxInFlightLines);
+	auto HasRoom = [&Lines, FirstInFlightLine, MaxInFlightLines]()
+	{
+		return Lines.Num() - FirstInFlightLine < MaxInFlightLines;
+	};
+	int32 NumAssetsShown = 0;
+	int32 NumShownByState[3] = {};
+	auto AddAssetLines = [this, &Lines, &HasRoom, &GetStateColor, &NumAssetsShown, &NumShownByState, Now](const FAssetRows& Rows, int32 Depth)
+	{
+		FOnDemandDebugStreamingRequestParams Event;
+		Event.ChunkId = Rows.ChunkId;
+		FAttribution Attribution;
+		Attribution.Asset = Cast<UStreamableRenderAsset>(Rows.Asset.ResolveObjectPtr());
+
+		TArray<int32, TInlineAllocator<16>> MipIndices;
+		int32 NumArrived = 0;
+		for (const FMipRow& Mip : Rows.Mips)
+		{
+			if (Mip.MipIndex != INDEX_NONE)
+			{
+				MipIndices.Add(Mip.MipIndex);
+			}
+			NumArrived += Mip.State == EMipState::Arrived ? 1 : 0;
+		}
+
+		FString Label;
+		if (MipIndices.Num() > 1)
+		{
+			Label = FormatGroupLabel(MakeGroupLabel(Event, Attribution), MipIndices, Attribution.Asset);
+		}
+		else
+		{
+			Attribution.MipIndex = MipIndices.Num() == 1 ? MipIndices[0] : INDEX_NONE;
+			Label = MakeEventLabel(Event, Attribution);
+		}
+		// Assets in a shared download take its lane from the heading above them.
+		const int32* Number = Depth == 0 ? AssetNumbers.Find(Rows.Asset) : nullptr;
+		if (!Number && Depth == 0 && Rows.State == EMipState::Downloading)
+		{
+			Number = HttpRequestLanes.Find(Rows.HttpRequestId);
+		}
+		if (Number)
+		{
+			Label = FString::Printf(TEXT("[%d] %s"), *Number, *Label);
+		}
+		if (Rows.State == EMipState::Arrived)
+		{
+			Label += TEXT("  not visible yet");
+		}
+		else if (NumArrived > 0)
+		{
+			Label += FString::Printf(TEXT("  %d of %d mips arrived"), NumArrived, Rows.Mips.Num());
+		}
+
+		const bool bExpandMips = GIasStreamingVisualizerHudShowMips && MipIndices.Num() > 1;
+		FHudLine::AddTableRow(Lines, MoveTemp(Label), GetStateColor(Rows.State), Hud::FormatKiB(Rows.Size), Hud::FormatSeconds(Now - Rows.Time), Depth,
+			Rows.Priority != MIN_int32 ? Hud::FormatPriority(Rows.Priority) : FString());
+		++NumAssetsShown;
+		++NumShownByState[int32(Rows.State)];
+
+		if (!bExpandMips)
+		{
+			return;
+		}
+		const FTexturePlatformData* PlatformData = GetTexturePlatformData(Attribution.Asset);
+		for (const FMipRow& Mip : Rows.Mips)
+		{
+			if (Mip.MipIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			if (!HasRoom())
+			{
+				break;
+			}
+			FString MipLabel = FString::Printf(TEXT("mip %d"), Mip.MipIndex);
+			if (PlatformData && PlatformData->Mips.IsValidIndex(Mip.MipIndex))
+			{
+				MipLabel += FString::Printf(TEXT(" (%s)"), *FormatMipSize(PlatformData->Mips[Mip.MipIndex]));
+			}
+			if (Mip.State == EMipState::Arrived)
+			{
+				MipLabel += TEXT("  arrived");
+			}
+			FHudLine::AddTableRow(Lines, MoveTemp(MipLabel), GetStateColor(Mip.State), Hud::FormatKiB(Mip.Size), Hud::FormatSeconds(Now - Mip.Time), Depth + 1);
+		}
+	};
+
+	for (const FSharedDownload& Download : Downloads)
+	{
+		if (!HasRoom())
+		{
+			break;
+		}
+		const bool bShared = Download.Members.Num() > 1;
+		if (bShared)
+		{
+			// A shared heading needs room for at least its first asset, or it would end the list on its own.
+			if (Lines.Num() - FirstInFlightLine + 2 > MaxInFlightLines)
+			{
+				break;
+			}
+			const int32* Lane = HttpRequestLanes.Find(Download.HttpRequestId);
+			FHudLine::AddTableRow(Lines, FString::Printf(TEXT("%sshared download (%d assets)"), Lane ? *FString::Printf(TEXT("[%d] "), *Lane) : TEXT(""), Download.Members.Num()),
+				GetStateColor(EMipState::Downloading),
+				Hud::FormatKiB(Download.Size), Hud::FormatSeconds(Now - Download.Time), 0);
+		}
+		for (int32 AssetIndex : Download.Members)
+		{
+			if (!HasRoom())
+			{
+				break;
+			}
+			AddAssetLines(Assets[AssetIndex], bShared ? 1 : 0);
+		}
+	}
+	for (const TArray<int32>* AssetList : { &QueuedAssets, &WaitingAssets })
+	{
+		for (int32 AssetIndex : *AssetList)
+		{
+			if (!HasRoom())
+			{
+				break;
+			}
+			AddAssetLines(Assets[AssetIndex], 0);
+		}
+	}
+	if (Assets.Num() > NumAssetsShown)
+	{
+		int32 NumByState[3] = {};
+		for (const FAssetRows& Rows : Assets)
+		{
+			++NumByState[int32(Rows.State)];
+		}
+		const int32 HiddenDownloading = NumByState[int32(EMipState::Downloading)] - NumShownByState[int32(EMipState::Downloading)];
+		const int32 HiddenQueued = NumByState[int32(EMipState::Queued)] - NumShownByState[int32(EMipState::Queued)];
+		const int32 HiddenWaiting = NumByState[int32(EMipState::Arrived)] - NumShownByState[int32(EMipState::Arrived)];
+		TArray<FString, TInlineAllocator<3>> Parts;
+		if (HiddenDownloading > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d downloading"), HiddenDownloading));
+		}
+		if (HiddenQueued > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d queued"), HiddenQueued));
+		}
+		if (HiddenWaiting > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d waiting"), HiddenWaiting));
+		}
+		// Yellow when downloads are among the hidden rows, since those are what the player is waiting on.
+		FHudLine::AddTableRow(Lines, FString::Printf(TEXT("%s%d %sin flight: %s"), NumAssetsShown > 0 ? TEXT("... ") : TEXT(""), Assets.Num() - NumAssetsShown, NumAssetsShown > 0 ? TEXT("more ") : TEXT(""), *FString::Join(Parts, TEXT(", "))),
+			GetStateColor(HiddenDownloading > 0 ? EMipState::Downloading : EMipState::Queued), FString(), FString(), 0);
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::AddHudCompletedLines(TArray<FHudLine>& Lines, int32 MaxVisibleLines, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	// Rows expire so an empty list means nothing has arrived recently. Mips of one asset that arrived in the same HTTP
+	// response, or consecutive cache hits on the same chunk, share a row.
+	const int32 FirstCompletedLine = Lines.Num();
+	const double HudSeconds = Hud::CompletedSeconds;
+	// Rows the completed list may use: Hud::MaxCompletedLines, but at most half of what is left on screen after its heading.
+	// It is padded to its full height, and the in-flight list below needs room too.
+	const int32 MaxCompletedRows = FMath::Min(Hud::MaxCompletedLines, (MaxVisibleLines - (Lines.Num() + 1) - 1) / 2);
+	auto HasCompletedRoom = [&Lines, FirstCompletedLine, MaxCompletedRows]()
+	{
+		// The column titles line that starts the completed list does not count against the budget.
+		return MaxCompletedRows > 0 && Lines.Num() - FirstCompletedLine <= MaxCompletedRows;
+	};
+	int32 RecentIndex = RecentEvents.Num() - 1;
+	while (RecentIndex >= 0 && HasCompletedRoom())
+	{
+		const FRecentEvent& Recent = RecentEvents[RecentIndex];
+		const double Age = Now - Recent.Time;
+		if (Age > HudSeconds)
+		{
+			break;
+		}
+
+		if (Recent.bSummary)
+		{
+			if (Lines.Num() == FirstCompletedLine)
+			{
+				FHudLine::AddTableRow(Lines, FString(), FLinearColor::White, TEXT("KiB"), TEXT("took"), 0);
+			}
+			FLinearColor SummaryColor = Hud::GetStatusColor(Recent.Status);
+			SummaryColor.A = float(FMath::Clamp((HudSeconds - Age) / (0.25 * HudSeconds), 0.0, 1.0));
+			FHudLine::AddTableRow(Lines, Recent.Label, SummaryColor, Hud::FormatKiB(Recent.Size), Hud::FormatSeconds(double(Recent.DurationMs) / 1000.0), 0);
+			--RecentIndex;
+			continue;
+		}
+
+		TArray<TPair<int32, uint64>, TInlineAllocator<16>> MipSizes;
+		uint64 Size = 0;
+		uint32 DurationMs = 0;
+		int32 GroupIndex = RecentIndex;
+		for (; GroupIndex >= 0; --GroupIndex)
+		{
+			const FRecentEvent& Other = RecentEvents[GroupIndex];
+			const bool bSameGroup = !Other.bSummary && Other.Status == Recent.Status && Other.ChunkId == Recent.ChunkId && Other.HttpRequestId == Recent.HttpRequestId
+				&& Other.Asset == Recent.Asset && Now - Other.Time <= HudSeconds;
+			if (!bSameGroup)
+			{
+				break;
+			}
+			// Repeated reads of the same mip are counted once, so the size is the data the mips hold.
+			const int32 MipIndex = Other.MipIndex;
+			const bool bNewMip = MipIndex == INDEX_NONE || !MipSizes.ContainsByPredicate([MipIndex](const TPair<int32, uint64>& Mip)
+			{
+				return Mip.Key == MipIndex;
+			});
+			if (MipIndex != INDEX_NONE && bNewMip)
+			{
+				MipSizes.Add({ MipIndex, Other.Size });
+			}
+			if (bNewMip)
+			{
+				Size += Other.Size;
+			}
+			DurationMs = FMath::Max(DurationMs, Other.DurationMs);
+		}
+		RecentIndex = GroupIndex;
+		MipSizes.Sort([](const TPair<int32, uint64>& A, const TPair<int32, uint64>& B)
+		{
+			return A.Key < B.Key;
+		});
+
+		if (Lines.Num() == FirstCompletedLine)
+		{
+			FHudLine::AddTableRow(Lines, FString(), FLinearColor::White, TEXT("KiB"), TEXT("took"), 0);
+		}
+
+		TArray<int32, TInlineAllocator<16>> Mips;
+		for (const TPair<int32, uint64>& Mip : MipSizes)
+		{
+			Mips.Add(Mip.Key);
+		}
+
+		FLinearColor Color = Hud::GetStatusColor(Recent.Status);
+		Color.A = float(FMath::Clamp((HudSeconds - Age) / (0.25 * HudSeconds), 0.0, 1.0));
+		FHudLine::AddTableRow(Lines, Mips.Num() > 1 ? FormatGroupLabel(Recent.GroupLabel, Mips, Recent.Asset.Get()) : Recent.Label, Color,
+			Hud::FormatKiB(Size), Hud::FormatSeconds(double(DurationMs) / 1000.0), 0);
+	}
+
+	// Listed oldest first, so the newest row sits just above the in-flight list. The padding that keeps the list at its full
+	// height, so the in-flight list below stays put, goes between the titles and the rows.
+	const int32 NumRows = FMath::Max(0, Lines.Num() - FirstCompletedLine - 1);
+	if (NumRows > 1)
+	{
+		Algo::Reverse(MakeArrayView(Lines).Slice(FirstCompletedLine + 1, NumRows));
+	}
+	if (MaxCompletedRows > 0)
+	{
+		const int32 NumPadding = MaxCompletedRows + 1 - (Lines.Num() - FirstCompletedLine);
+		const int32 PaddingIndex = NumRows > 0 ? FirstCompletedLine + 1 : FirstCompletedLine;
+		for (int32 PaddingLine = 0; PaddingLine < NumPadding; ++PaddingLine)
+		{
+			Lines.Insert(FHudLine{ FString(), FLinearColor::White }, PaddingIndex);
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::DrawHudLines(UCanvas* Canvas, const FHudLayout& Layout, const TArray<FHudLine>& Lines, int32 LegendLineIndex, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	const UFont* Font = Layout.Font;
+	const float LineHeight = Layout.LineHeight;
+
+	// Only list the states the current overlay level can show.
+	TArray<FString, TInlineAllocator<Overlay::NumColors>> LegendNames;
+	TArray<int32, TInlineAllocator<Overlay::NumColors>> LegendColors;
+	// In the order a request moves through them, downloads before cache hits. EColor's own order is the priority between
+	// states, so it is not used here.
+	static const Overlay::EColor LegendOrder[] =
+	{
+		Overlay::EColor::Resident,
+		Overlay::EColor::QueuedIas,
+		Overlay::EColor::DownloadingIas,
+		Overlay::EColor::ArrivedIasHttp,
+		Overlay::EColor::ArrivedIasCache,
+		Overlay::EColor::Canceled,
+	};
+	static_assert(UE_ARRAY_COUNT(LegendOrder) == Overlay::NumColors, "LegendOrder must list every color");
+	for (Overlay::EColor LegendColor : LegendOrder)
+	{
+		if (Overlay::IsColorShown(LegendColor))
+		{
+			LegendNames.Add(FString::Printf(TEXT("%s  "), Overlay::GetColorName(LegendColor)));
+			LegendColors.Add(int32(LegendColor));
+		}
+	}
+	if (HudLegendWidths.Num() != Overlay::NumColors)
+	{
+		HudLegendWidths.Reset();
+		for (int32 ColorIndex = 0; ColorIndex < Overlay::NumColors; ++ColorIndex)
+		{
+			float TextWidth = 0.0f;
+			float TextHeight = 0.0f;
+			Canvas->TextSize(Font, FString::Printf(TEXT("%s  "), Overlay::GetColorName(Overlay::EColor(ColorIndex))), TextWidth, TextHeight);
+			HudLegendWidths.Add(TextWidth);
+		}
+	}
+	float LegendWidth = 0.0f;
+	for (int32 ColorIndex : LegendColors)
+	{
+		LegendWidth += HudLegendWidths[ColorIndex];
+	}
+
+	// Measuring whole strings is slow, so widths are summed from per-character widths measured once (kerning is ignored).
+	auto GetTextWidth = [this, Canvas](const FString& Text)
+	{
+		return GetSmallFontTextWidth(Canvas, Text);
+	};
+
+	const float IndentWidth = GetTextWidth(TEXT("MMM"));
+	const float ColumnGap = GetTextWidth(TEXT("MM"));
+	float MaxWidth = LegendWidth;
+	float TextColumnWidth = 0.0f;
+	float PriorityColumnWidth = 0.0f;
+	float SizeColumnWidth = 0.0f;
+	float TimeColumnWidth = 0.0f;
+	for (const FHudLine& Line : Lines)
+	{
+		if (Line.bTableRow)
+		{
+			TextColumnWidth = FMath::Max(TextColumnWidth, float(Line.Depth) * IndentWidth + GetTextWidth(Line.Text));
+			PriorityColumnWidth = FMath::Max(PriorityColumnWidth, GetTextWidth(Line.Priority));
+			SizeColumnWidth = FMath::Max(SizeColumnWidth, GetTextWidth(Line.Size));
+			TimeColumnWidth = FMath::Max(TimeColumnWidth, GetTextWidth(Line.Time));
+		}
+		else
+		{
+			MaxWidth = FMath::Max(MaxWidth, GetTextWidth(Line.Text));
+		}
+	}
+
+	// Columns widen at once so nothing overlaps, but narrow gradually, so the right-hand columns do not judder as rows come and go.
+	const float DeltaSeconds = float(FMath::Clamp(Now - HudLastDrawTime, 0.0, 0.25));
+	HudLastDrawTime = Now;
+	auto SmoothWidth = [DeltaSeconds](float& Smoothed, float Target)
+	{
+		Smoothed = Target >= Smoothed ? Target : FMath::FInterpTo(Smoothed, Target, DeltaSeconds, Hud::ColumnShrinkSpeed);
+		return Smoothed;
+	};
+	TextColumnWidth = SmoothWidth(HudColumnWidths[0], TextColumnWidth);
+	PriorityColumnWidth = SmoothWidth(HudColumnWidths[1], PriorityColumnWidth);
+	SizeColumnWidth = SmoothWidth(HudColumnWidths[2], SizeColumnWidth);
+	TimeColumnWidth = SmoothWidth(HudColumnWidths[3], TimeColumnWidth);
+	// The table's right-hand columns end at the box's right edge, so when other lines make the box wider they stay there
+	// rather than pulling in towards the text.
+	const float TimeColumnRight = FMath::Max(MaxWidth, TextColumnWidth + ColumnGap + PriorityColumnWidth + ColumnGap + SizeColumnWidth + ColumnGap + TimeColumnWidth);
+	const float SizeColumnRight = TimeColumnRight - TimeColumnWidth - ColumnGap;
+	const float PriorityColumnRight = SizeColumnRight - SizeColumnWidth - ColumnGap;
+	MaxWidth = TimeColumnRight;
+
+	const int32 NumRows = Lines.Num() + 1;
+	FCanvasTileItem Background(Layout.Origin - FVector2D(Layout.Padding), FVector2D(MaxWidth + 2.0f * Layout.Padding, float(NumRows) * LineHeight + 2.0f * Layout.Padding), FLinearColor(0.0f, 0.0f, 0.05f, 0.7f));
+	// Labels keep clear of the tallest the panel has been recently, so they do not flip sides as rows come and go.
+	const double PanelBottom = Background.Position.Y + Background.Size.Y;
+	if (PanelBottom >= HudReservedBottom || Now - HudReservedBottomTime > Hud::ReservedHeightHoldSeconds)
+	{
+		HudReservedBottom = PanelBottom;
+		HudReservedBottomTime = Now;
+	}
+	LastHudBox = FBox2D(Background.Position, FVector2D(Background.Position.X + Background.Size.X, FMath::Max(PanelBottom, HudReservedBottom)));
+	Background.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Background);
+
+	FVector2D Position = Layout.Origin;
+	// Index Lines.Num() is visited too, so the legend is drawn when no rows follow it.
+	for (int32 LineIndex = 0; LineIndex <= Lines.Num(); ++LineIndex)
+	{
+		if (LineIndex == LegendLineIndex)
+		{
+			FVector2D LegendPosition = Position;
+			for (int32 LegendIndex = 0; LegendIndex < LegendNames.Num(); ++LegendIndex)
+			{
+				const int32 ColorIndex = LegendColors[LegendIndex];
+				DrawCanvasText(Canvas, Font, LegendNames[LegendIndex], LegendPosition, Overlay::GetColor(Overlay::EColor(ColorIndex)), /*bShadow*/ false);
+				LegendPosition.X += HudLegendWidths[ColorIndex];
+			}
+			Position.Y += LineHeight;
+		}
+		if (LineIndex == Lines.Num())
+		{
+			break;
+		}
+
+		const FHudLine& Line = Lines[LineIndex];
+		if (Line.bTableRow)
+		{
+			const double TextX = Position.X + double(Line.Depth) * IndentWidth;
+			DrawCanvasText(Canvas, Font, Line.Text, FVector2D(TextX, Position.Y), Line.Color, /*bShadow*/ false);
+			DrawCanvasText(Canvas, Font, Line.Priority, FVector2D(Position.X + PriorityColumnRight - GetTextWidth(Line.Priority), Position.Y), Line.Color, /*bShadow*/ false);
+			DrawCanvasText(Canvas, Font, Line.Size, FVector2D(Position.X + SizeColumnRight - GetTextWidth(Line.Size), Position.Y), Line.Color, /*bShadow*/ false);
+			DrawCanvasText(Canvas, Font, Line.Time, FVector2D(Position.X + TimeColumnRight - GetTextWidth(Line.Time), Position.Y), Line.Color, /*bShadow*/ false);
+		}
+		else
+		{
+			DrawCanvasText(Canvas, Font, Line.Text, Position, Line.Color, /*bShadow*/ false);
+		}
+		Position.Y += LineHeight;
+	}
+}
+
+} // namespace UE::IoStore
+
+#endif // UE_IAX_DEBUG_EVENTS_ENABLED

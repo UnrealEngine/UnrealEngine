@@ -10,6 +10,7 @@
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandDebugEvents.h"
 #include "OnDemandBackendStatus.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandHttpIoDispatcher.h" // EHttpRequestType
@@ -50,6 +51,35 @@ static FIoHash GetHttpCacheKey(const FOnDemandChunkHash& ChunkHash, const FIoHtt
 
 	return HashBuilder.Finalize();
 }
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+static void BroadcastStreamingRequestEvent(const FIoRequestImpl& Request, EOnDemandDebugStreamingStatus Status, const FIoHttpRange& HttpRange = FIoHttpRange())
+{
+	if (!HasOnDemandDebugStreamingRequestListeners())
+	{
+		return;
+	}
+
+	FOnDemandDebugStreamingRequestParams Event;
+	Event.ChunkId	= Request.ChunkId;
+	Event.Offset	= Request.Options.GetOffset();
+	Event.Size		= Request.Options.GetSize();
+	// Only these are raised on the I/O dispatcher thread, which also applies priority changes. Completions run on worker
+	// threads, where the read would race with UpdatePriority.
+	if (Status == EOnDemandDebugStreamingStatus::Issued || Status == EOnDemandDebugStreamingStatus::PriorityChanged)
+	{
+		Event.Priority = Request.Priority;
+	}
+	Event.Status	= Status;
+	if (HttpRange.IsValid())
+	{
+		Event.HttpRangeMin = HttpRange.GetMin();
+		Event.HttpRangeMax = HttpRange.GetMax();
+	}
+	BroadcastOnDemandDebugStreamingRequest(Event);
+}
+#endif // UE_IAX_DEBUG_EVENTS_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpIoDispatcherBackend
@@ -246,6 +276,10 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				CompleteRequest(*ResolvedRequest, MoveTemp(HttpResponse));
 			});
 
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+		BroadcastStreamingRequestEvent(*Request, EOnDemandDebugStreamingStatus::Issued, HttpRange);
+#endif
+
 		RequestCount++;
 	}
 
@@ -290,6 +324,9 @@ void FHttpIoDispatcherBackend::CancelIoRequest(FIoRequestImpl* Request)
 			if (Resolved->bCompleted.compare_exchange_strong(bExpected, true))
 			{
 				Resolved->DispatcherRequest = nullptr;
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+				BroadcastStreamingRequestEvent(*Request, EOnDemandDebugStreamingStatus::Canceled);
+#endif
 				{
 					TUniqueLock Lock(CompletedRequestMutex);
 					CompletedRequests.AddTail(Request);
@@ -305,6 +342,9 @@ void FHttpIoDispatcherBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Reques
 	if (FResolvedRequest* Resolved = FResolvedRequest::Get(*Request))
 	{
 		Resolved->HttpRequest.UpdatePriorty(Request->Priority);
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+		BroadcastStreamingRequestEvent(*Request, EOnDemandDebugStreamingStatus::PriorityChanged);
+#endif
 	}
 }
 
@@ -409,6 +449,25 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 	}
 	
 	LogRequest(ResolvedRequest, DispatcherRequest, bDecoded, HttpResponse.IsCached(), bCancelled, DurationMs);
+
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+	if (HasOnDemandDebugStreamingRequestListeners())
+	{
+		// Checked again, as the request can be canceled while it decodes and then completes as canceled. This is the same
+		// unsynchronized read as bCancelled above, made only while a debug listener is added. The IoDispatcher makes the
+		// final call, so a cancel after this point is reported as completed, which only affects the debug display.
+		EOnDemandDebugStreamingStatus Status = EOnDemandDebugStreamingStatus::Failed;
+		if (bCancelled || DispatcherRequest.IsCancelled())
+		{
+			Status = EOnDemandDebugStreamingStatus::Canceled;
+		}
+		else if (bDecoded)
+		{
+			Status = HttpResponse.IsCached() ? EOnDemandDebugStreamingStatus::CompletedCache : EOnDemandDebugStreamingStatus::CompletedHttp;
+		}
+		BroadcastStreamingRequestEvent(DispatcherRequest, Status);
+	}
+#endif
 	FResolvedRequest::Release(&ResolvedRequest);
 
 	{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreOnDemandHudPanel.h"
+#include "IoStoreOnDemandStreamingVisualizer.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
@@ -15,15 +16,24 @@ public:
 	{
 		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing 'IoStoreOnDemandDebug'");
 		HudPanel = MakeUnique<FIoStoreOnDemandHudPanel>();
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+		StreamingVisualizer = MakeUnique<FIoStoreOnDemandStreamingVisualizer>();
+#endif
 	}
 
 	virtual void ShutdownModule() override
 	{
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+		StreamingVisualizer.Reset();
+#endif
 		HudPanel.Reset();
 	}
 
 private:
 	TUniquePtr<FIoStoreOnDemandHudPanel> HudPanel;
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+	TUniquePtr<FIoStoreOnDemandStreamingVisualizer> StreamingVisualizer;
+#endif
 };
 
 } // namespace UE::IoStore

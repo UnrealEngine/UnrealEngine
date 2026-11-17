@@ -23,6 +23,7 @@
 #include "IO/IoStoreChunkLifecycle.h"     // backend-generic NotifyChunkCompleted
 #include "IO/IoStoreChunkMetadata.h"      // still needed for the !UE_BUILD_SHIPPING display path
 #include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandDebugEvents.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
 #include "IasHostGroup.h"
@@ -2516,6 +2517,40 @@ FIoHttpRequest FHttpDispatcher::CreateRequest(
 	return FIoHttpRequest(Request);
 }
 
+/**
+ * Reports that the IAS requests in a dequeued list are being sent, as one HTTP request identified by the first
+ * request's sequence number. Only the chunk id and range are known here, so listeners match them to the IAS backend's
+ * Issued events.
+ */
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+static void BroadcastStreamingRequestsSending(const FHttpRequest* Requests)
+{
+	if (!HasOnDemandDebugStreamingRequestListeners())
+	{
+		return;
+	}
+
+	for (const FHttpRequest* It = Requests; It != nullptr; It = It->Next)
+	{
+		const FIoChunkId& ChunkId = It->Options.GetMetadata().GetChunkId();
+		const FIoHttpRange& Range = It->Options.GetRange();
+		if (It->GetHttpRequestType() != EHttpRequestType::Streaming || !ChunkId.IsValid() || !Range.IsValid())
+		{
+			continue;
+		}
+
+		// SeqNo comes from a plain counter, so a rare duplicate only merges two downloads' lanes in the debug display.
+		FOnDemandDebugStreamingRequestParams Event;
+		Event.ChunkId		= ChunkId;
+		Event.HttpRequestId	= Requests->SeqNo;
+		Event.HttpRangeMin	= Range.GetMin();
+		Event.HttpRangeMax	= Range.GetMax();
+		Event.Status		= EOnDemandDebugStreamingStatus::SendingHttp;
+		BroadcastOnDemandDebugStreamingRequest(Event);
+	}
+}
+#endif // UE_IAX_DEBUG_EVENTS_ENABLED
+
 void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::IssueRequest);
@@ -3014,6 +3049,9 @@ FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
 	if (FHttpRequest* Requests = HttpQueue.Dequeue())
 	{
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
+#if UE_IAX_DEBUG_EVENTS_ENABLED
+		BroadcastStreamingRequestsSending(Requests);
+#endif
 		return Requests;
 	}
 
