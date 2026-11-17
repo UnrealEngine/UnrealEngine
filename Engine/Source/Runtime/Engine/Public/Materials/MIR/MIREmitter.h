@@ -850,11 +850,13 @@ public:
 	// Unassigned attributes use the value in the prototype (if provided) or default initialized otherwise.
 	[[nodiscard]] UE_API FValueRef Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
 
-	// Returns the tuple type with the given primitive element types, recorded and deduplicated in the module.
+	// Returns the tuple type with the given element types, recorded and deduplicated in the module. Elements must be
+	// storable (see FType::IsStorable) and not column vectors.
 	[[nodiscard]] UE_API FType TupleType(TConstArrayView<FType> Elements);
 
 	// Constructs a tuple value holding the given elements in order. Its type is the tuple of the element types.
-	// Elements must be primitive. Returns null if any element is null, and the error value if any is poison or not primitive.
+	// Elements can be primitives, aggregates or tuples. Returns null if any element is null, and the error value if any is
+	// poison or of another type.
 	[[nodiscard]] UE_API FValueRef Tuple(TConstArrayView<FValueRef> Elements);
 
 	// Constructs a tuple value from two or more elements, see Tuple(TConstArrayView<FValueRef>).
@@ -882,7 +884,7 @@ public:
 	// Returns the iteration value, i.e. the value at the beginning of the current iteration, which also identifies the loop.
 	// Build the loop body from it and from LoopIterationIndex(), then close the loop with Loop(). Values depending on the
 	// loop must only flow out of it through Loop(), which the analyzer verifies.
-	// Type is the type of the iteration value and of the loop result, and must be a primitive or aggregate.
+	// Type is the type of the iteration value and of the loop result, and must be a primitive, an aggregate or a tuple.
 	//
 	//    FValueRef Value = Em.LoopIterationValue(FType::MakeFloatScalar());
 	//    FValueRef Sum = Em.Loop(Value, Em.ConstantFloat(0.0f), Em.ConstantInt(8), Em.Add(Value, Em.CastToFloat(Em.LoopIterationIndex(Value), 1)));
@@ -1503,8 +1505,9 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 
 	using TConcreteExtern = typename Internal::TConcreteExtern<TDefinition, sizeof...(Arguments)>;
 
-	// Read the value type from the definition prototype
+	// Read the value type from the definition prototype. Externs don't produce tuples.
 	MIR::FType Type = DefinitionPrototype.GetInfo().Type;
+	checkf(!Type.AsTuple(), TEXT("An extern cannot produce a tuple."));
 
 	// Create the concrete extern instruction prototype.
 	TTypeCompatibleBytes<TConcreteExtern> ProtoStorage;

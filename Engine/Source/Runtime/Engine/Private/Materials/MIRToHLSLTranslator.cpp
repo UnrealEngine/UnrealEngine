@@ -732,43 +732,82 @@ struct FEntryPointCodeGen
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
 	}
 
-	// Tuples have no HLSL type. Instead, each live element of a tuple instruction gets a local of its own, named after the
-	// instruction local and the element index, e.g. "float3 _4_0; float2 _4_1;". Elements are declared at full precision.
-	void LowerTupleLocalDeclaration(const MIR::FInstruction* Instr, int32 LocalIndex)
+	// The path of an element in a tuple, outermost index first: an element of a tuple held by another tuple is the index of
+	// the held tuple followed by the index of the element in it.
+	using FTupleElementPath = TArray<int32, TInlineAllocator<4>>;
+
+	// Calls Visit on each element under Path that isn't a tuple itself, Type being the type at Path and
+	// FirstLeafComponent the index of its first leaf component in the outermost tuple (see
+	// MIR::FType::GetNumLeafComponents). Visit takes the type and path of the element, and the range of its leaf
+	// components in the outermost tuple: one leaf component, or those of the aggregate the element holds.
+	template <typename TVisit>
+	static void ForEachTupleLeafComponent(const MIR::FType& Type, FTupleElementPath& Path, int32 FirstLeafComponent, TVisit&& Visit)
 	{
-		TConstArrayView<MIR::FType> Elements = Instr->Type.AsTuple()->Elements;
-		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+		const MIR::FTupleType* Tuple = Type.AsTuple();
+		if (!Tuple)
 		{
-			if (Instr->IsComponentLive(ElementIndex, CurrentEntryPointIndex))
-			{
-				EmitTypeAtPrecision(Elements[ElementIndex], /* bIsHalf */ false);
-				Printer << TEXT(' ');
-				PrintTupleElementLocal(LocalIndex, ElementIndex);
-				Printer << EndOfStatement;
-			}
+			Visit(Type, TConstArrayView<int32>(Path), FirstLeafComponent, Type.IsCompound() ? Type.GetNumLeafComponents() : 1);
+			return;
+		}
+		for (int32 ElementIndex = 0; ElementIndex < Tuple->Elements.Num(); ++ElementIndex)
+		{
+			Path.Push(ElementIndex);
+			ForEachTupleLeafComponent(Tuple->Elements[ElementIndex], Path, FirstLeafComponent + Type.GetFirstLeafComponentIn(ElementIndex), Visit);
+			Path.Pop();
 		}
 	}
 
-	// Prints the identifier of the local holding element ElementIndex of the tuple stored in LocalIndex.
-	void PrintTupleElementLocal(int32 LocalIndex, int32 ElementIndex)
+	// Tuples have no HLSL type. Instead, each live element of a tuple instruction gets a local of its own, named after the
+	// instruction local and the element index, e.g. "float3 _4_0; float2 _4_1;". An element that is a tuple gets a local per
+	// live element in turn, e.g. "float _4_2_0;". Elements are declared at full precision.
+	void LowerTupleLocalDeclaration(const MIR::FInstruction* Instr, int32 LocalIndex)
 	{
-		Printer << TEXT('_') << LocalIndex << TEXT('_') << ElementIndex;
+		FTupleElementPath Path;
+		ForEachTupleLeafComponent(Instr->Type, Path, 0, [this, Instr, LocalIndex](const MIR::FType& Type, TConstArrayView<int32> LeafComponentPath, int32 FirstLeafComponent, int32 NumLeafComponents)
+		{
+			if (!Instr->IsAnyLeafComponentLive(FirstLeafComponent, NumLeafComponents, CurrentEntryPointIndex))
+			{
+				return;
+			}
+			EmitTypeAtPrecision(Type, /* bIsHalf */ false);
+			Printer << TEXT(' ');
+			PrintTupleElementLocal(LocalIndex, LeafComponentPath);
+			Printer << EndOfStatement;
+		});
 	}
 
-	// Lowers element ElementIndex of a tuple value.
-	void LowerTupleElement(const MIR::FValue* Tuple, int32 ElementIndex)
+	// Prints the identifier of the local holding the element at Path of the tuple stored in LocalIndex.
+	void PrintTupleElementLocal(int32 LocalIndex, TConstArrayView<int32> Path)
 	{
-		check(Tuple->Type.AsTuple());
+		Printer << TEXT('_') << LocalIndex;
+		for (int32 ElementIndex : Path)
+		{
+			Printer << TEXT('_') << ElementIndex;
+		}
+	}
 
-		// Stage switches and side effects are inlined, so they have no locals of their own: read through them.
+	// Lowers the element at Path of a tuple value, which isn't a tuple itself.
+	void LowerTupleElement(const MIR::FValue* Tuple, TConstArrayView<int32> Path)
+	{
+		check(Tuple->Type.AsTuple() && !Path.IsEmpty());
+
+		// Stage switches, side effects and subscripts are inlined, so they have no locals of their own: read through them.
 		if (const MIR::FStageSwitch* StageSwitch = Tuple->As<MIR::FStageSwitch>())
 		{
-			LowerTupleElement(StageSwitch->Args[CurrentStage], ElementIndex);
+			LowerTupleElement(StageSwitch->Args[CurrentStage], Path);
 			return;
 		}
 		if (const MIR::FSideEffect* SideEffect = Tuple->As<MIR::FSideEffect>())
 		{
-			LowerTupleElement(SideEffect->PassthroughValue, ElementIndex);
+			LowerTupleElement(SideEffect->PassthroughValue, Path);
+			return;
+		}
+		if (const MIR::FSubscript* Subscript = Tuple->As<MIR::FSubscript>())
+		{
+			// The tuple is an element of another tuple.
+			FTupleElementPath OuterPath{ Subscript->Index };
+			OuterPath.Append(Path.GetData(), Path.Num());
+			LowerTupleElement(Subscript->Arg, OuterPath);
 			return;
 		}
 
@@ -776,14 +815,29 @@ struct FEntryPointCodeGen
 		check(Instr);
 		if (const uint32* LocalIndex = InstrToLocalIndex.Find(Instr))
 		{
-			PrintTupleElementLocal(*LocalIndex, ElementIndex);
+			PrintTupleElementLocal(*LocalIndex, Path);
 		}
 		else
 		{
-			// A composite not lowered yet, e.g. the argument of the branch arm currently being lowered.
+			// A composite without locals: its elements are read from its components (see InstructionShouldBeInlined).
 			const MIR::FComposite* Composite = Tuple->As<MIR::FComposite>();
-			check(Composite && Composite->GetComponents()[ElementIndex]);
-			LowerValue(Composite->GetComponents()[ElementIndex]);
+			check(Composite);
+			LowerCompositeTupleElement(Composite, Path);
+		}
+	}
+
+	// Lowers the element at Path of a tuple composite from its components.
+	void LowerCompositeTupleElement(const MIR::FComposite* Composite, TConstArrayView<int32> Path)
+	{
+		const MIR::FValue* Component = Composite->GetComponents()[Path[0]];
+		check(Component);
+		if (Path.Num() == 1)
+		{
+			LowerValue(Component);
+		}
+		else
+		{
+			LowerTupleElement(Component, Path.RightChop(1));
 		}
 	}
 
@@ -792,26 +846,34 @@ struct FEntryPointCodeGen
 	{
 		check(Target && Source);
 		const MIR::FComposite* SourceComposite = Source->As<MIR::FComposite>();
-		const int32 NumElements = Target->Type.AsTuple()->Elements.Num();
-		for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+		TConstArrayView<MIR::FType> Elements = Target->Type.AsTuple()->Elements;
+		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
 		{
 			// Composites built by branch collapsing leave the elements they don't carry null.
-			if (!Target->IsComponentLive(ElementIndex, CurrentEntryPointIndex) || (SourceComposite && !SourceComposite->GetComponents()[ElementIndex]))
+			if (SourceComposite && !SourceComposite->GetComponents()[ElementIndex])
 			{
 				continue;
 			}
 
-			PrintTupleElementLocal(TargetLocal, ElementIndex);
-			Printer << TEXTVIEW(" = ");
-			if (SourceComposite == Target)
+			FTupleElementPath Path{ ElementIndex };
+			ForEachTupleLeafComponent(Elements[ElementIndex], Path, Target->Type.GetFirstLeafComponentIn(ElementIndex), [this, Target, TargetLocal, Source, SourceComposite](const MIR::FType&, TConstArrayView<int32> LeafComponentPath, int32 FirstLeafComponent, int32 NumLeafComponents)
 			{
-				LowerValue(SourceComposite->GetComponents()[ElementIndex]);
-			}
-			else
-			{
-				LowerTupleElement(Source, ElementIndex);
-			}
-			Printer << EndOfStatement;
+				if (!Target->IsAnyLeafComponentLive(FirstLeafComponent, NumLeafComponents, CurrentEntryPointIndex))
+				{
+					return;
+				}
+				PrintTupleElementLocal(TargetLocal, LeafComponentPath);
+				Printer << TEXTVIEW(" = ");
+				if (SourceComposite == Target)
+				{
+					LowerCompositeTupleElement(SourceComposite, LeafComponentPath);
+				}
+				else
+				{
+					LowerTupleElement(Source, LeafComponentPath);
+				}
+				Printer << EndOfStatement;
+			});
 		}
 	}
 
@@ -1997,7 +2059,8 @@ struct FEntryPointCodeGen
 		}
 		else if (Subscript->Arg->Type.AsTuple())
 		{
-			LowerTupleElement(Subscript->Arg, Subscript->Index);
+			const int32 Path[] = { Subscript->Index };
+			LowerTupleElement(Subscript->Arg, Path);
 		}
 		else
 		{
@@ -2497,11 +2560,19 @@ struct FEntryPointCodeGen
 		InstrToLocalIndex.Add(IterationValue, PhiLocal);
 
 		// An aggregate phi is declared on its own, as a branch result is, while a primitive one is initialized by its declaration.
-		if (InstructionUsesPhiValue(Loop))
+		// A tuple phi has a local per element, assigned one by one.
+		if (Loop->Type.AsTuple())
 		{
-			Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ");
+			LowerTupleAssignment(Loop, PhiLocal, Loop->InitArg);
 		}
-		Printer << LowerValue(Loop->InitArg) << EndOfStatement;
+		else
+		{
+			if (InstructionUsesPhiValue(Loop))
+			{
+				Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ");
+			}
+			Printer << LowerValue(Loop->InitArg) << EndOfStatement;
+		}
 
 		Printer << TEXTVIEW("for (int ") << LowerLoopCounter(IterationValue) << TEXTVIEW(" = 0; ")
 			<< LowerLoopCounter(IterationValue) << TEXTVIEW(" < ") << LowerValue(Loop->CountArg) << TEXTVIEW("; ++")
@@ -2513,7 +2584,14 @@ struct FEntryPointCodeGen
 		{
 			Printer << TEXTVIEW("bool _c") << PhiLocal << TEXTVIEW(" = ") << LowerValue(Loop->ConditionArg) << EndOfStatement;
 		}
-		Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ") << LowerValue(Loop->NextArg) << EndOfStatement;
+		if (Loop->Type.AsTuple())
+		{
+			LowerTupleAssignment(Loop, PhiLocal, Loop->NextArg);
+		}
+		else
+		{
+			Printer << TEXTVIEW("_") << PhiLocal << TEXTVIEW(" = ") << LowerValue(Loop->NextArg) << EndOfStatement;
+		}
 		if (Loop->ConditionArg)
 		{
 			Printer << TEXTVIEW("if (!_c") << PhiLocal << TEXTVIEW(")") << OpenBlock;
@@ -2873,6 +2951,33 @@ struct FEntryPointCodeGen
 			}
 			return !Instr->Type.IsPrimitive() || Instr->GetNumUsers(CurrentEntryPointIndex) <= 1;
 		}
+		if (Instr->Kind == MIR::VK_Composite && Instr->Type.AsTuple())
+		{
+			// The elements of a tuple composite are read straight from its components, without locals of their own. Unless
+			// a component is half, as tuple elements are read at full precision, or is inlined itself: it could then read
+			// a loop value that is assigned before the element is read, e.g. the next value of a loop swapping two of its
+			// elements.
+			TConstArrayView<MIR::FValue*> Components = static_cast<const MIR::FComposite*>(Instr)->GetComponents();
+			for (int32 Index = 0; Index < Components.Num(); ++Index)
+			{
+				// A component nothing reads was not analyzed, and no element is read from it.
+				if (!Instr->IsComponentLive(Index, CurrentEntryPointIndex))
+				{
+					continue;
+				}
+
+				const MIR::FValue* Component = Components[Index];
+				const MIR::FInstruction* ComponentInstr = Component ? MIR::AsInstruction(Component) : nullptr;
+				const bool bIsTupleComposite = ComponentInstr && ComponentInstr->Kind == MIR::VK_Composite && ComponentInstr->Type.AsTuple();
+				const bool bIsHalf = Component && Component->Type.IsFloat() && Component->HasFlags(MIR::EValueFlags::Analysis_Half);
+				const bool bIsInlined = ComponentInstr && !bIsTupleComposite && !ComponentInstr->IsConstant() && InstructionShouldBeInlined(ComponentInstr);
+				if (bIsHalf || bIsInlined)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
 		return Instr->Kind == MIR::VK_Subscript
 			|| Instr->Kind == MIR::VK_Scalar
 			|| Instr->Kind == MIR::VK_StageSwitch
@@ -2979,7 +3084,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Composite:
 				return Instr->Type.IsCompound();
 			case MIR::VK_Loop:
-				return Instr->Type.AsAggregate() != nullptr;
+				return Instr->Type.IsCompound();
 			default:
 				return false;
 		}

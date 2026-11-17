@@ -606,12 +606,12 @@ namespace MaterialLoopTests
 	// A small aggregate for the tests, with a float A, a float3 B and a float C.
 	static const MIR::FAggregate* GetTestAggregate()
 	{
-		static const MIR::FAggregateAttribute Attributes[] = {
+		static MIR::FAggregateAttribute Attributes[] = {
 			{ .Name = TEXT("A"), .Type = MIR::FType::MakeFloatScalar() },
 			{ .Name = TEXT("B"), .Type = MIR::FType::MakeFloatVector(3) },
 			{ .Name = TEXT("C"), .Type = MIR::FType::MakeFloatScalar() },
 		};
-		static const MIR::FAggregate Aggregate{ .Name = TEXT("LoopTestAggregate"), .Attributes = Attributes };
+		static const MIR::FAggregate Aggregate = MIR::FAggregate::Declare(TEXT("LoopTestAggregate"), Attributes);
 		return &Aggregate;
 	}
 
@@ -1415,7 +1415,7 @@ namespace MaterialLoopTests
 		{
 			const FValueRef Loop = Em.LoopIterationValue(MIR::FType::MakeSubstrateData());
 			return Em.Loop(Loop, Float(Em, 0.0f), Int(Em, 2), Loop);
-		}, {}, TEXT("Expected a primitive or aggregate") });
+		}, {}, TEXT("Expected a primitive, an aggregate or a tuple") });
 
 		return Cases;
 	}

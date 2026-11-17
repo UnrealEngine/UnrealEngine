@@ -465,67 +465,11 @@ static bool IsTupleElementRead(const MIR::FValue* Value)
 	return Subscript && Subscript->Arg && Subscript->Arg->Type.AsTuple();
 }
 
-// Calls Visit on each value element Index of a tuple value can come from, looking through branches, side effects and stage
-// switches. Visits each tuple value once, as tuple values can be shared.
-template <typename TVisit>
-static void VisitTupleElementSources(MIR::FValue* Tuple, int32 Index, TVisit&& Visit)
-{
-	TArray<MIR::FValue*, TInlineAllocator<8>> Stack{ Tuple };
-	TSet<MIR::FValue*, DefaultKeyFuncs<MIR::FValue*>, TInlineSetAllocator<8>> Visited;
-	while (!Stack.IsEmpty())
-	{
-		MIR::FValue* Value = Stack.Pop();
-		bool bAlreadyVisited = false;
-		Visited.Add(Value, &bAlreadyVisited);
-		if (bAlreadyVisited)
-		{
-			continue;
-		}
-
-		if (MIR::FComposite* Composite = Value->As<MIR::FComposite>())
-		{
-			if (MIR::FValue* Element = Composite->GetComponents()[Index])
-			{
-				Visit(Element);
-			}
-		}
-		else if (MIR::FBranch* Branch = Value->As<MIR::FBranch>())
-		{
-			Stack.Push(Branch->TrueArg);
-			Stack.Push(Branch->FalseArg);
-		}
-		else if (MIR::FSideEffect* SideEffect = Value->As<MIR::FSideEffect>())
-		{
-			Stack.Push(SideEffect->PassthroughValue);
-		}
-		else if (MIR::FStageSwitch* StageSwitch = Value->As<MIR::FStageSwitch>())
-		{
-			for (MIR::FValue* Arg : StageSwitch->Args)
-			{
-				if (Arg && Arg->Type.AsTuple())
-				{
-					Stack.Push(Arg);
-				}
-			}
-		}
-	}
-}
-
-// Whether element Index of a tuple value comes from an Unbounded value. Elements are analyzed before the reads out of them.
-static bool IsTupleElementUnbounded(MIR::FValue* Tuple, int32 Index)
-{
-	bool bIsUnbounded = false;
-	VisitTupleElementSources(Tuple, Index, [&bIsUnbounded](const MIR::FValue* Element)
-	{
-		bIsUnbounded |= EnumHasAnyFlags(Element->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
-	});
-	return bIsUnbounded;
-}
-
 // Resolve EValueFlags::Analysis_Half for a single value, given that all of its inputs have already been resolved
 // by earlier Analyze() calls in dependency order.  Also handles propagation of EPrecisionFlags::Unbounded and
-// EValueFlags::Analysis_BoundedOutput.
-static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
+// EValueFlags::Analysis_BoundedOutput.  bReadsUnboundedTupleElement is whether the value reads an element of a tuple
+// that comes from an Unbounded value, as tuples have no precision of their own (see FLeafComponentState).
+static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf, bool bReadsUnboundedTupleElement)
 {
 	// Bools, integers, textures, aggregates and the like carry neither a magnitude that can overflow half nor a half
 	// representation of their own, so they terminate both the Unbounded propagation and the precision inheritance below.
@@ -547,14 +491,7 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	// world position getting demoted in precision by an LWC bounded output op (WSCos, WSSaturateDemote, etc).
 	// All bounded output LWC functions implicitly demote to float, so further demotion to half precision will
 	// only be applied to the float output for that case, never to the LWC input.
-	bool bIsUnbounded = EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
-
-	// Tuples have no precision of their own, so a read out of one looks through it to the values the element comes from.
-	if (!bIsUnbounded && IsTupleElementRead(Value))
-	{
-		const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
-		bIsUnbounded = IsTupleElementUnbounded(Subscript->Arg, Subscript->Index);
-	}
+	bool bIsUnbounded = EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded) || bReadsUnboundedTupleElement;
 
 	if (!bIsUnbounded)
 	{
@@ -956,6 +893,25 @@ struct MIR::Internal::FModuleAnalyzer
 
 	// Preshader intermediate representation
 	FPreshaderEmitter Preshader;
+
+	// The state the analyzer keeps for a tuple value, one bit per leaf component (see
+	// MIR::FType::GetNumLeafComponents). It is relayed between the value and the values it is made of the way live components
+	// are (see MIR::FValue::MapComponentsToUse).
+	//
+	// Tuples have no precision of their own, so this holds that of their elements for the precision passes.
+	struct FLeafComponentState
+	{
+		// The elements of a tuple coming from an Unbounded value. Set by the forward pass.
+		MIR::FComponentMask Unbounded = 0;
+
+		// The elements of a tuple the backward pass voted Full on, and those it voted Half on.
+		MIR::FComponentMask VotedFull = 0;
+		MIR::FComponentMask VotedHalf = 0;
+	};
+
+	// The state of the leaf components of the aggregate and tuple values that have any, which refer to it by index (see
+	// MIR::FValueAnalysisData::Analysis_LeafComponentStateIndex).
+	TArray<FLeafComponentState> LeafComponentStates;
 
 	// Entry point currently driving Analyze / AnalyzeInStage. INDEX_NONE outside an analyzer call.
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
@@ -1398,6 +1354,13 @@ struct MIR::Internal::FModuleAnalyzer
 		check(!Value->HasFlags(MIR::EValueFlags::Analysis_PreAnalyzed));
 		Value->SetFlags(MIR::EValueFlags::Analysis_PreAnalyzed);
 
+		// The emitter rejects the aggregates and tuples it makes with more leaf components than a component mask addresses.
+		// This catches the values of such types made any other way (e.g. the iteration value of a loop).
+		if (const int32 NumLeafComponents = Value->Type.GetNumLeafComponents(); NumLeafComponents > MIR::MaxLeafComponentsPerValue)
+		{
+			ReportError(Value, FString::Printf(TEXT("A value of type '%s' has %d components, counting those of the aggregates and tuples it holds, which exceeds maximum allowed (%d)."), *Value->Type.GetSpelling(), NumLeafComponents, MIR::MaxLeafComponentsPerValue));
+		}
+
 		#define EXPAND_CASE(ValueType) \
 			case MIR::VK_##ValueType: \
 			{ \
@@ -1414,7 +1377,81 @@ struct MIR::Internal::FModuleAnalyzer
 		#undef EXPAND_CASE
 	}
 
-	// Performs stage-agnostic analysis on the given value.
+	// Returns the state of the leaf components of an aggregate or tuple value, or null if it has none yet.
+	const FLeafComponentState* FindLeafComponentState(const MIR::FValue* Value) const
+	{
+		const int32 Index = int32(Value->Analysis_LeafComponentStateIndex) - 1;
+		return LeafComponentStates.IsValidIndex(Index) ? &LeafComponentStates[Index] : nullptr;
+	}
+
+	// Returns the state of the leaf components of an aggregate or tuple value, adding it if it has none yet, which
+	// invalidates the ones returned before.
+	FLeafComponentState& FindOrAddLeafComponentState(MIR::FValue* Value)
+	{
+		if (!FindLeafComponentState(Value))
+		{
+			// The module is invalid past the error, so the state of another value will do.
+			if (LeafComponentStates.Num() == MAX_uint16)
+			{
+				ReportError(Value, TEXT("Too many aggregate and tuple values."));
+				return LeafComponentStates.Last();
+			}
+			LeafComponentStates.AddDefaulted();
+			Value->Analysis_LeafComponentStateIndex = uint16(LeafComponentStates.Num());
+		}
+		return LeafComponentStates[Value->Analysis_LeafComponentStateIndex - 1];
+	}
+
+	// Resolves which elements of a tuple value come from an Unbounded value, from the values the tuple is made of, which are
+	// analyzed first. Called again as more components of the tuple become live, and more of those values analyzed with them.
+	void ResolveTupleUnboundedElements(MIR::FValue* Value)
+	{
+		// An element carried by a loop may come from an unbounded one in an earlier iteration, as the back edge from the loop
+		// to its iteration value isn't followed. Like the iteration value of a primitive loop, it is never narrowed. Neither
+		// are the elements of a kind that isn't known to be made of its uses.
+		const bool bIsMadeOfItsUses = Value->HasPerComponentUses() || Value->IsA(MIR::VK_AnalysisError);
+		ensureMsgf(bIsMadeOfItsUses || Value->IsA(MIR::VK_LoopIterationValue), TEXT("Unhandled kind of tuple value '%s' in precision analysis."), MIR::LexToString(Value->Kind));
+
+		MIR::FComponentMask Unbounded = bIsMadeOfItsUses ? 0 : MIR::AllComponentsMask;
+		if (bIsMadeOfItsUses)
+		{
+			TConstArrayView<MIR::FValue*> Uses = Value->GetUses();
+			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+			{
+				const MIR::FValue* Use = Uses[UseIndex];
+				if (!Use)
+				{
+					continue;
+				}
+
+				// A tuple brings the state of its elements, any other value its own.
+				const FLeafComponentState* UseState = FindLeafComponentState(Use);
+				const MIR::FComponentMask UseUnbounded = Use->Type.AsTuple()
+					? (UseState ? UseState->Unbounded : 0)
+					: (EnumHasAnyFlags(Use->PrecisionFlags, MIR::EPrecisionFlags::Unbounded) ? MIR::AllComponentsMask : 0);
+				Unbounded |= Value->MapComponentsFromUse(UseIndex, UseUnbounded);
+			}
+		}
+
+		Unbounded &= MIR::MakeComponentRangeMask(0, Value->Type.GetNumLeafComponents());
+		if (Unbounded != 0)
+		{
+			FindOrAddLeafComponentState(Value).Unbounded |= Unbounded;
+		}
+	}
+
+	// Whether Value reads an element of a tuple that comes from an Unbounded value. The tuple is analyzed before the read.
+	bool ReadsUnboundedTupleElement(const MIR::FValue* Value) const
+	{
+		if (!IsTupleElementRead(Value))
+		{
+			return false;
+		}
+		const MIR::FValue* Tuple = static_cast<const MIR::FSubscript*>(Value)->Arg;
+		const FLeafComponentState* State = FindLeafComponentState(Tuple);
+		return State && Value->MapComponentsFromUse(0, State->Unbounded) != 0;
+	}
+
 	void Analyze(MIR::FValue* Value)
 	{
 		#define EXPAND_CASE(ValueType) \
@@ -1446,7 +1483,11 @@ struct MIR::Internal::FModuleAnalyzer
 		// Precision resolution must run before AnalyzeForPreshader so that the preshader fixup pass downstream
 		// (FPreshaderEmitter::PreshaderFixup) can see Analysis_Half on PreshaderOut values to split the buffer
 		// into full and half regions.
-		ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf);
+		if (Value->Type.AsTuple())
+		{
+			ResolveTupleUnboundedElements(Value);
+		}
+		ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf, ReadsUnboundedTupleElement(Value));
 
 		AnalyzeForPreshader(&Preshader, Value);
 	}
@@ -1526,7 +1567,7 @@ struct MIR::Internal::FModuleAnalyzer
 			// A block-scoped use is depended on through its scope even when none of its components are read (e.g. by a loop
 			// iteration index).
 			MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-			if (!UseInstr || (!UseInstr->IsBlockScoped() && Instr->GetMaskReadFromUse(UseIndex, NewComponents) == 0))
+			if (!UseInstr || (!UseInstr->IsBlockScoped() && Instr->MapComponentsToUse(UseIndex, NewComponents) == 0))
 			{
 				continue;
 			}
@@ -1572,6 +1613,119 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 		Linkage.ScopeMask |= ScopeMask & ~ClosedScopeBits;
 		ClosedScopeBits |= OwnedScopeMask;
+	}
+
+	// Returns the innermost aggregate attribute holding a leaf component of the given type, or null if no aggregate holds it.
+	static const MIR::FAggregateAttribute* FindAttributeAtLeafComponent(MIR::FType Type, int32 LeafComponent)
+	{
+		const MIR::FAggregateAttribute* Attribute = nullptr;
+
+		// An empty aggregate has a leaf component but no attribute to hold it.
+		while (Type.IsCompound() && Type.GetNumComponents() > 0)
+		{
+			// The component holding the leaf component: the last one starting at or before it.
+			int32 ComponentIndex = Type.GetNumComponents() - 1;
+			while (ComponentIndex > 0 && Type.GetFirstLeafComponentIn(ComponentIndex) > LeafComponent)
+			{
+				--ComponentIndex;
+			}
+			if (const MIR::FAggregate* Aggregate = Type.AsAggregate())
+			{
+				Attribute = &Aggregate->Attributes[ComponentIndex];
+			}
+			LeafComponent -= Type.GetFirstLeafComponentIn(ComponentIndex);
+			Type = Type.GetComponentType(ComponentIndex);
+		}
+		return Attribute;
+	}
+
+	// Returns whether the analyzer resolves which leaf components of the value have no value (see
+	// MIR::FInstructionLinkage::UnsetComponentMask): it does for the values an aggregate or a tuple flows through, and for
+	// the components read out of one. The iteration value of a loop is one of them, but stays unresolved.
+	static bool TracksUnsetLeafComponents(const MIR::FValue* Value)
+	{
+		// The analyzer reports the values with more leaf components than a mask addresses.
+		if (Value->Type.GetNumLeafComponents() > MIR::MaxLeafComponentsPerValue)
+		{
+			return false;
+		}
+		if (Value->HasPerComponentUses())
+		{
+			return true;
+		}
+		if (Value->IsA(MIR::VK_LoopIterationValue))
+		{
+			return Value->Type.IsCompound();
+		}
+		const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
+		return Subscript && Subscript->Arg && Subscript->Arg->Type.IsCompound() && Subscript->Arg->Type.GetNumLeafComponents() <= MIR::MaxLeafComponentsPerValue;
+	}
+
+	// Resolves which leaf components of an instruction have a value and which have none, in an entry point, from those of
+	// its uses as they stand: those not analyzed there leave theirs unresolved. Called each time the instruction is
+	// analyzed for new components. Reports the Optional attributes that only one arm of a branch sets, as the other arm
+	// leaves them uninitialized.
+	void ResolveUnsetLeafComponents(MIR::FInstruction* Instr, TConstArrayView<MIR::FValue*> Uses, int32 EntryPointIndex)
+	{
+		if (!TracksUnsetLeafComponents(Instr))
+		{
+			return;
+		}
+
+		auto GetResolved = [EntryPointIndex](const MIR::FValue* Use)
+		{
+			// Any other value has all of its leaf components, by definition.
+			if (!TracksUnsetLeafComponents(Use))
+			{
+				return MIR::AllComponentsMask;
+			}
+			const MIR::FInstruction* UseInstr = MIR::AsInstruction(Use);
+			return UseInstr->Linkage.IsEmpty() ? MIR::FComponentMask(0) : UseInstr->Linkage[EntryPointIndex].ResolvedComponentMask;
+		};
+		auto GetUnset = [EntryPointIndex](const MIR::FValue* Use)
+		{
+			const MIR::FInstruction* UseInstr = MIR::AsInstruction(Use);
+			return UseInstr && !UseInstr->Linkage.IsEmpty() ? UseInstr->Linkage[EntryPointIndex].UnsetComponentMask : MIR::FComponentMask(0);
+		};
+
+		const MIR::FType Type = Instr->Type;
+		const MIR::FComponentMask AllLeafComponents = Type.IsCompound() ? MIR::MakeComponentRangeMask(0, Type.GetNumLeafComponents()) : 1;
+		MIR::FComponentMask Resolved = 0;
+		MIR::FComponentMask Unset = 0;
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			const MIR::FValue* Use = Uses[UseIndex];
+			if (Use)
+			{
+				Resolved |= Instr->MapComponentsFromUse(UseIndex, GetResolved(Use));
+				Unset |= Instr->MapComponentsFromUse(UseIndex, GetUnset(Use));
+			}
+			else if (Instr->IsA(MIR::VK_Composite))
+			{
+				// A null component is unset.
+				const MIR::FComponentMask ComponentMask = MIR::MakeComponentRangeMask(Type.GetFirstLeafComponentIn(UseIndex), Type.GetNumLeafComponentsIn(UseIndex));
+				Resolved |= ComponentMask;
+				Unset |= ComponentMask;
+			}
+		}
+
+		MIR::FInstructionLinkage& Linkage = Instr->Linkage[EntryPointIndex];
+		Linkage.ResolvedComponentMask |= Resolved & AllLeafComponents;
+		Linkage.UnsetComponentMask |= Unset & AllLeafComponents;
+
+		const MIR::FBranch* Branch = Instr->As<MIR::FBranch>();
+		if (!Branch || !Branch->TrueArg || !Branch->FalseArg || Branch->TrueArg->Type != Type || Branch->FalseArg->Type != Type)
+		{
+			return;
+		}
+
+		const MIR::FComponentMask ResolvedInBothArms = GetResolved(Branch->TrueArg) & GetResolved(Branch->FalseArg) & AllLeafComponents;
+		const MIR::FComponentMask SetInOneArmOnly = (GetUnset(Branch->TrueArg) ^ GetUnset(Branch->FalseArg)) & ResolvedInBothArms;
+		if (SetInOneArmOnly != 0)
+		{
+			const MIR::FAggregateAttribute* Attribute = FindAttributeAtLeafComponent(Type, (int32)FMath::CountTrailingZeros64(SetInOneArmOnly));
+			ReportError(Instr, FString::Printf(TEXT("Attribute '%s' is set on only one branch of an If -- must be set on both or neither."), Attribute ? *Attribute->Name.ToString() : TEXT("?")));
+		}
 	}
 
 	// Starting from the output instructions of each entry point, crawl the IR graph backwards in order
@@ -1670,7 +1824,7 @@ struct MIR::Internal::FModuleAnalyzer
 			}
 
 			// Get the mask of the new components we need from this use, early out if no components are needed.
-			const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
+			const MIR::FComponentMask UseComponentsNeeded = TopValue->MapComponentsToUse(UseIndex, NewComponentsToVisit);
 			if (UseComponentsNeeded == 0)
 			{
 				continue;
@@ -1740,7 +1894,7 @@ struct MIR::Internal::FModuleAnalyzer
 				}
 
 				// Get the mask of the new components we need from this use, early out if no components are needed.
-				const MIR::FComponentMask UseComponentsNeeded = TopValue->GetMaskReadFromUse(UseIndex, NewComponentsToVisit);
+				const MIR::FComponentMask UseComponentsNeeded = TopValue->MapComponentsToUse(UseIndex, NewComponentsToVisit);
 				if (UseComponentsNeeded == 0)
 				{
 					continue;
@@ -1777,6 +1931,18 @@ struct MIR::Internal::FModuleAnalyzer
 			// an aggregate (or any value with HasPerComponentUses), as new components become live, and a StageSwitch, whose
 			// dep set is per-stage (see GetUsesInStage) so the arms of the stages not yet walked had not been analyzed yet.
 			MarkLivePreshaderFringe(TopValue);
+
+			// The same goes for the precision state of the elements of a tuple, resolved from the values it is made of.
+			if (TopValue->Type.AsTuple())
+			{
+				ResolveTupleUnboundedElements(TopValue);
+			}
+		}
+
+		// So are the leaf components that have no value.
+		if (TopInstr)
+		{
+			ResolveUnsetLeafComponents(TopInstr, Uses, EntryPointIndex);
 		}
 
 		// If value hasn't been analyzed in this stage yet, do so.
@@ -1806,7 +1972,7 @@ struct MIR::Internal::FModuleAnalyzer
 	// interpolated to any pixel-stage consumer).
 	//
 	// Per (instruction, entry point) it records:
-	//   - LiveComponentMask  : the union of bits any consumer demanded.
+	//   - LiveComponentMask  : the union of the leaf components any consumer demanded.
 	//   - GraphProperties    : OR-merge of dependency-side graph properties (PixelStageOnly, ReadsPixelNormal, ...).
 	//
 	// It also runs the per-kind analyzer hooks: PreAnalyze() and Analyze() once per value (across all entry points) and
@@ -1947,6 +2113,82 @@ struct MIR::Internal::FModuleAnalyzer
 		}
 	}
 
+	// Relays the votes of the backward precision pass on the elements of a tuple value to the values the tuple is made of,
+	// the way live components are: to the elements themselves, or to the tuples holding them, which relay them in turn
+	// when the pass reaches them.
+	void RelayTupleVotes(const MIR::FValue* Value, bool bLoopVotesFull)
+	{
+		// Copied, as relaying votes to other tuples can add their state.
+		const FLeafComponentState* State = FindLeafComponentState(Value);
+		FLeafComponentState Votes = State ? *State : FLeafComponentState{};
+
+		// A loop and its iteration value are kept at full precision, as the back edge between them isn't followed (see
+		// FEmitter::Loop). A tuple loop has no precision of its own to vote on its operands with, so it votes Full on
+		// every element of its initial value and of the next one instead.
+		if (Value->IsA(MIR::VK_Loop) && bLoopVotesFull)
+		{
+			Votes.VotedFull = MIR::AllComponentsMask;
+		}
+
+		const MIR::FComponentMask AllElements = MIR::MakeComponentRangeMask(0, Value->Type.GetNumLeafComponents());
+		Votes.VotedFull &= AllElements;
+		Votes.VotedHalf &= AllElements;
+		if ((Votes.VotedFull | Votes.VotedHalf) == 0)
+		{
+			return;
+		}
+
+		auto Vote = [](MIR::FValue* Operand, bool bFull, bool bHalf)
+		{
+			if (Operand && Operand->Type.IsFloat() && !Operand->IsConstant())
+			{
+				Operand->PrecisionFlags |= bFull ? MIR::EPrecisionFlags::BackwardVotedFull : MIR::EPrecisionFlags::None;
+				Operand->PrecisionFlags |= bHalf ? MIR::EPrecisionFlags::BackwardVotedHalf : MIR::EPrecisionFlags::None;
+			}
+		};
+
+		TConstArrayView<MIR::FValue*> Uses = Value->GetUses();
+		if (!Value->HasPerComponentUses())
+		{
+			// How this kind makes up its elements isn't known, so everything it is made of is kept at full precision.
+			if (!ensureMsgf(Value->IsA(MIR::VK_LoopIterationValue) || Value->IsA(MIR::VK_AnalysisError), TEXT("Unhandled kind of tuple value '%s' in precision analysis."), MIR::LexToString(Value->Kind)))
+			{
+				for (MIR::FValue* Use : Uses)
+				{
+					Vote(Use, true, false);
+				}
+			}
+			return;
+		}
+
+		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
+		{
+			MIR::FValue* Use = Uses[UseIndex];
+			if (!Use)
+			{
+				continue;
+			}
+
+			// The votes on the leaf components this value reads from the use.
+			const MIR::FComponentMask VotedFull = Value->MapComponentsToUse(UseIndex, Votes.VotedFull);
+			const MIR::FComponentMask VotedHalf = Value->MapComponentsToUse(UseIndex, Votes.VotedHalf);
+			if (Use->Type.AsTuple())
+			{
+				if ((VotedFull | VotedHalf) != 0)
+				{
+					FLeafComponentState& UseVotes = FindOrAddLeafComponentState(Use);
+					UseVotes.VotedFull |= VotedFull;
+					UseVotes.VotedHalf |= VotedHalf;
+				}
+			}
+			else if (Value->IsA(MIR::VK_Composite))
+			{
+				// An element of the tuple.
+				Vote(Use, VotedFull != 0, VotedHalf != 0);
+			}
+		}
+	}
+
 	// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
 	// (and potentially texture coordinate sinks if r.Material.Translator.PrecisionTexCoordFull is set)
 	// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
@@ -2026,8 +2268,14 @@ struct MIR::Internal::FModuleAnalyzer
 				BackwardPass_SeedTexCoordFull(Value);
 			}
 
-			// Tuples have no precision of their own, so a read out of one relays the votes it received to the values its
-			// element comes from.
+			// Tuples have no precision of their own: they relay the votes on their elements to the values they are made of.
+			if (Value->Type.AsTuple())
+			{
+				RelayTupleVotes(Value, bConsumerPropagation);
+				continue;
+			}
+
+			// A read out of a tuple relays the votes it received to the element it reads, through the tuple.
 			const bool bRelaysVotes = IsTupleElementRead(Value);
 			if (!bRelaysVotes && !BackwardPass_VotesOnOperands(Value))
 			{
@@ -2053,15 +2301,9 @@ struct MIR::Internal::FModuleAnalyzer
 				// never narrowed) all relay Full.
 				const bool bRelaysFull = EnumHasAnyFlags(Value->PrecisionFlags, VotedFull | MIR::EPrecisionFlags::FullRequested | MIR::EPrecisionFlags::Unbounded)
 					|| (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::MaterialOutput) && !EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::HalfRequested));
-				const MIR::EPrecisionFlags RelayedVoteBit = bRelaysFull ? VotedFull : VotedHalf;
-				const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
-				VisitTupleElementSources(Subscript->Arg, Subscript->Index, [RelayedVoteBit](MIR::FValue* Element)
-				{
-					if (Element->Type.IsFloat() && !Element->IsConstant())
-					{
-						Element->PrecisionFlags |= RelayedVoteBit;
-					}
-				});
+				MIR::FValue* Tuple = static_cast<const MIR::FSubscript*>(Value)->Arg;
+				FLeafComponentState& TupleVotes = FindOrAddLeafComponentState(Tuple);
+				(bRelaysFull ? TupleVotes.VotedFull : TupleVotes.VotedHalf) |= Value->MapComponentsToUse(0, MIR::AllComponentsMask);
 				continue;
 			}
 
@@ -2484,7 +2726,7 @@ struct MIR::Internal::FModuleAnalyzer
 			MIR::FValue* Value = const_cast<MIR::FValue*>(InsightData.Output);
 			if (!Value->IsAnalyzedInAnyStage())
 			{
-				ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf);
+				ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf, ReadsUnboundedTupleElement(Value));
 			}
 		}
 
@@ -2556,7 +2798,7 @@ struct MIR::Internal::FModuleAnalyzer
 		for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 		{
 			MIR::FInstruction* UseInstr = MIR::AsInstruction(Uses[UseIndex]);
-			if (UseInstr && InInstr->GetMaskReadFromUse(UseIndex, LiveMask) != 0)
+			if (UseInstr && InInstr->MapComponentsToUse(UseIndex, LiveMask) != 0)
 			{
 				InFunc(UseIndex, UseInstr);
 			}

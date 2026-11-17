@@ -145,16 +145,26 @@ enum EValueKind
 // Returns the string representation of given value kind.
 const TCHAR* LexToString(EValueKind Kind);
 
-// Bitmask describing which components of a value are addressed.
-// Bit i corresponds to component i (a vector lane, a matrix entry, or an aggregate attribute).
-// A value can address at most as many components as fit in this mask.
+// Bitmask describing which leaf components of a value are addressed (see FType::GetNumLeafComponents): a vector lane, a
+// matrix entry, a tuple element or an aggregate attribute, those of nested aggregates and tuples included.
+// Bit i corresponds to leaf component i. A value can have at most as many leaf components as fit in this mask.
 using FComponentMask = uint64;
 
-// Maximum number of distinct components a single value can carry, dictated by FComponentMask's width.
-inline constexpr int32 MaxComponentsPerValue = 64;
+// Maximum number of leaf components a single value can have, dictated by FComponentMask's width.
+inline constexpr int32 MaxLeafComponentsPerValue = 64;
 
-// Component mask with every bit set, denoting "every component of the value".
+// Component mask with every bit set, denoting "every leaf component of the value".
 inline constexpr FComponentMask AllComponentsMask = ~FComponentMask(0);
+
+// Returns the mask of the leaf components in [First, First + Num). Those the mask can't address are left out.
+inline constexpr FComponentMask MakeComponentRangeMask(int32 First, int32 Num)
+{
+	if (First >= MaxLeafComponentsPerValue)
+	{
+		return 0;
+	}
+	return (Num >= MaxLeafComponentsPerValue ? AllComponentsMask : (FComponentMask(1) << Num) - 1) << First;
+}
 
 // Values
 
@@ -166,6 +176,10 @@ struct FValueAnalysisData
 
 	// Graph properties this value declares for itself.
 	EGraphProperties GraphProperties;
+
+	// Index plus one of the state the module analyzer keeps for the leaf components of this value when it is an aggregate
+	// or a tuple. Zero if it keeps none.
+	uint16 Analysis_LeafComponentStateIndex;
 
 	// Offset where this value will be written in the Preshader buffer plus one, with zero
 	// indicating the value is not a Preshader.  During value analyze, before PreshaderFixup has
@@ -251,20 +265,31 @@ struct FValue : FValueAnalysisData
 	// Returns the immutable array of uses.
 	TConstArrayView<FValue*> GetUsesInStage(MIR::EStage Stage) const;
 
-	// Returns the component mask of use with specified index that this value actually reads given the caller wants
-	// ConsumerMask of this value's output components.
-	FComponentMask GetMaskReadFromUse(int32 UseIndex, FComponentMask ConsumerMask) const;
+	// Returns the leaf components this value reads from its use with specified index (in GetUses or GetUsesInStage),
+	// given the caller wants the ConsumerMask leaf components of this value.
+	FComponentMask MapComponentsToUse(int32 UseIndex, FComponentMask ConsumerMask) const;
+
+	// The other way around: returns the leaf components of this value that are the UseMask leaf components of its use
+	// with specified index. Zero if this value isn't made of that use (e.g. the condition of a branch) or doesn't have
+	// leaf components of its own to map them to.
+	FComponentMask MapComponentsFromUse(int32 UseIndex, FComponentMask UseMask) const;
 
 	// Returns true iff this value's use set, or the components it reads from its uses, depend on the live components it has.
 	bool HasPerComponentUses() const;
 
-	// Returns the mask of the components live for this value, in the specified entry point.
+	// Returns the mask of the leaf components live for this value, in the specified entry point.
 	// Note that only instructions have per-entry-point dynamic component mask; values simply
 	// return all-components mask.
 	FComponentMask GetLiveComponents(int32 EntryPointIndex) const;
 
-	// Returns whether the given output component is live in the given entry point. Convenience over GetLiveComponents.
+	// Returns whether the given component (a vector lane, a matrix entry, an aggregate attribute or a tuple element) is
+	// live in the given entry point. A component holding an aggregate or a tuple is live when any of its leaf
+	// components is.
 	bool IsComponentLive(int32 ComponentIndex, int32 EntryPointIndex) const;
+
+	// Returns whether any of the leaf components in [FirstLeafComponent, FirstLeafComponent + NumLeafComponents) is
+	// live in the given entry point.
+	bool IsAnyLeafComponentLive(int32 FirstLeafComponent, int32 NumLeafComponents, int32 EntryPointIndex) const;
 
 	// Returns whether this value is of specified kind.
 	bool IsA(EValueKind InKind) const { return Kind == InKind; }
@@ -677,10 +702,16 @@ struct FInstructionLinkage
 	// later, as more of its components are analyzed, means it is used outside of the block of that value.
 	uint32 UnavailableScopeMask;
 
-	// Bitmask of the components of this instruction that some downstream consumer requested in this entry point.
+	// Bitmask of the leaf components of this instruction that some downstream consumer requested in this entry point.
 	// Populated by the component-aware analysis pass; consumed by code generation and instruction linking to skip
-	// dead components. Bits beyond the instruction's actual component count are unused.
+	// dead components. Bits beyond the instruction's actual leaf component count are unused.
 	FComponentMask LiveComponentMask;
+
+	// Bitmask of the leaf components of this instruction known to have a value or not in this entry point, and bitmask of
+	// those of them that have none: the Optional attributes left unassigned. Resolved by the analysis pass from the uses
+	// of this instruction, for the values an aggregate or a tuple flows through and the components read out of one.
+	FComponentMask ResolvedComponentMask;
+	FComponentMask UnsetComponentMask;
 
 	// Graph properties accumulated for this instruction in this entry point.
 	// Propagated upward as the analysis pass visits each consumer. Holds only what came from dependencies.

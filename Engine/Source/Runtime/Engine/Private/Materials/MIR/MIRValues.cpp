@@ -406,30 +406,88 @@ TConstArrayView<FValue*> FValue::GetUsesInStage(MIR::EStage Stage) const
 	return GetUses();
 }
 
-FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask ConsumerMask) const
+// Returns the type of the use of a value with specified index, in GetUses or GetUsesInStage. A stage switch holds
+// values of its own type (see FEmitter::StageSwitch), whichever of the two the index is in.
+static FType GetUseType(const FValue& Value, int32 UseIndex)
 {
+	if (Value.IsA(VK_StageSwitch))
+	{
+		return Value.Type;
+	}
+	const FValue* Use = Value.GetUses()[UseIndex];
+	check(Use);
+	return Use->Type;
+}
+
+FComponentMask FValue::MapComponentsToUse(int32 UseIndex, FComponentMask ConsumerMask) const
+{
+	const FType UseType = GetUseType(*this, UseIndex);
+
+	// A value with more leaf components than a mask addresses is an error the analyzer reports. Its uses are read whole.
+	if (Type.GetNumLeafComponents() > MaxLeafComponentsPerValue || UseType.GetNumLeafComponents() > MaxLeafComponentsPerValue)
+	{
+		return AllComponentsMask;
+	}
+
+	// Reads the leaf components in Mask from a use expected to have ExpectedType, so that Mask addresses its leaf
+	// components. A use of another type (e.g. a poison value holding a deferred error) is read whole instead.
+	auto ReadLeafComponents = [UseType](FType ExpectedType, FComponentMask Mask)
+	{
+		return UseType == ExpectedType || Mask == 0 ? Mask : AllComponentsMask;
+	};
+
 	switch (Kind)
 	{
 		case VK_Composite:
-			// Aggregate and tuple Composite: bit UseIndex of ConsumerMask gates whether the component is read at all. Primitive Composite needs every component whole.
-			if (Type.IsCompound())
+		{
+			// Primitive Composite needs every component whole.
+			if (!Type.IsCompound())
 			{
-				return ((ConsumerMask >> UseIndex) & FComponentMask(1)) ? AllComponentsMask : 0;
+				return AllComponentsMask;
 			}
-			return AllComponentsMask;
+
+			// Aggregate and tuple Composite: a component holding an aggregate or a tuple is read with the leaf
+			// components the consumer reads from it. Any other component is a single leaf component, which gates
+			// whether it is read at all.
+			const int32 FirstLeafComponent = Type.GetFirstLeafComponentIn(UseIndex);
+			const FComponentMask ReadFromComponent = ConsumerMask & MakeComponentRangeMask(FirstLeafComponent, Type.GetNumLeafComponentsIn(UseIndex));
+			const FType ComponentType = Type.GetComponentType(UseIndex);
+			if (ComponentType.IsCompound())
+			{
+				return ReadLeafComponents(ComponentType, ReadFromComponent >> FirstLeafComponent);
+			}
+			return ReadFromComponent != 0 ? AllComponentsMask : 0;
+		}
 
 		case VK_Subscript:
-			// Project a single lane: which lane is read is fixed by Index, regardless of ConsumerMask.
-			return FComponentMask(1) << static_cast<const FSubscript*>(this)->Index;
+		{
+			const int32 Index = static_cast<const FSubscript*>(this)->Index;
+			if (!UseType.IsCompound())
+			{
+				// Project a single lane: which lane is read is fixed by Index, regardless of ConsumerMask.
+				return FComponentMask(1) << Index;
+			}
+
+			// Out of a component holding an aggregate or a tuple, only the leaf components the consumer reads are read.
+			// Any other component is a single leaf component.
+			const int32 FirstLeafComponent = UseType.GetFirstLeafComponentIn(Index);
+			const FComponentMask ComponentMask = MakeComponentRangeMask(FirstLeafComponent, UseType.GetNumLeafComponentsIn(Index));
+			const FType ComponentType = UseType.GetComponentType(Index);
+			if (ComponentType.IsCompound() && Type == ComponentType)
+			{
+				return (ConsumerMask << FirstLeafComponent) & ComponentMask;
+			}
+			return ComponentMask;
+		}
 
 		case VK_Branch:
 			// Use 0 is the condition (read whole); uses 1 and 2 are the arms, read with the consumer's mask.
-			return UseIndex == 0 ? AllComponentsMask : ConsumerMask;
+			return UseIndex == 0 ? AllComponentsMask : ReadLeafComponents(Type, ConsumerMask);
 
 		case VK_Loop:
-			// An aggregate loop reads the attributes of its initial, iteration and next values its consumer reads. The count
-			// and condition are read whole.
-			return Type.AsAggregate() && UseIndex != 1 && UseIndex != 4 ? ConsumerMask : AllComponentsMask;
+			// An aggregate or tuple loop reads the components of its initial, iteration and next values its consumer reads.
+			// The count and condition are read whole.
+			return Type.IsCompound() && UseIndex != 1 && UseIndex != 4 ? ReadLeafComponents(Type, ConsumerMask) : AllComponentsMask;
 
 		case VK_LoopIterationIndex:
 			// The index only depends on the scope of its iteration value, not on its components.
@@ -438,7 +496,7 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 		case VK_SideEffect:
 			// Use 0 is the passthrough value, whose aggregate or tuple components are read with the consumer's mask; use 1 is
 			// the side effect itself, read whole.
-			return UseIndex == 0 && Type.IsCompound() ? ConsumerMask : AllComponentsMask;
+			return UseIndex == 0 && Type.IsCompound() ? ReadLeafComponents(Type, ConsumerMask) : AllComponentsMask;
 
 		case VK_StageSwitch:
 			// Each use is the value in one stage, whose aggregate or tuple components are read with the consumer's mask.
@@ -450,11 +508,78 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 	}
 }
 
+FComponentMask FValue::MapComponentsFromUse(int32 UseIndex, FComponentMask UseMask) const
+{
+	const FType UseType = GetUseType(*this, UseIndex);
+	if (Type.GetNumLeafComponents() > MaxLeafComponentsPerValue || UseType.GetNumLeafComponents() > MaxLeafComponentsPerValue)
+	{
+		return 0;
+	}
+
+	switch (Kind)
+	{
+		case VK_Composite:
+		{
+			if (!Type.IsCompound())
+			{
+				return 0;
+			}
+
+			// A component holding an aggregate or a tuple brings its leaf components. Any other component is a single one.
+			const int32 FirstLeafComponent = Type.GetFirstLeafComponentIn(UseIndex);
+			const FComponentMask ComponentMask = MakeComponentRangeMask(FirstLeafComponent, Type.GetNumLeafComponentsIn(UseIndex));
+			if (ComponentMask == 0 || UseMask == 0)
+			{
+				return 0;
+			}
+			if (!Type.GetComponentType(UseIndex).IsCompound())
+			{
+				return ComponentMask;
+			}
+			return UseType.IsCompound() ? (UseMask << FirstLeafComponent) & ComponentMask : 0;
+		}
+
+		case VK_Subscript:
+		{
+			if (!UseType.IsCompound())
+			{
+				return 0;
+			}
+
+			// The leaf components of the component read out of the use.
+			const int32 Index = static_cast<const FSubscript*>(this)->Index;
+			const int32 FirstLeafComponent = UseType.GetFirstLeafComponentIn(Index);
+			const FComponentMask ReadFromUse = UseMask & MakeComponentRangeMask(FirstLeafComponent, UseType.GetNumLeafComponentsIn(Index));
+			return ReadFromUse != 0 ? ReadFromUse >> FirstLeafComponent : 0;
+		}
+
+		case VK_Branch:
+			// The arms.
+			return UseIndex != 0 && UseType == Type ? UseMask : 0;
+
+		case VK_Loop:
+			// The initial and next values. The iteration value is the loop itself.
+			return (UseIndex == 0 || UseIndex == 3) && UseType == Type ? UseMask : 0;
+
+		case VK_SideEffect:
+			// The passthrough value.
+			return UseIndex == 0 && UseType == Type ? UseMask : 0;
+
+		case VK_StageSwitch:
+			// The value in one stage.
+			return UseMask;
+
+		default:
+			return 0;
+	}
+}
+
 bool FValue::HasPerComponentUses() const
 {
-	// Aggregate and tuple composites, branches, side effects and stage switches, and aggregate loops, read their uses per
-	// component; everything else reads the same use components regardless of which output bits are live. Loops are never tuples.
-	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.IsCompound();
+	// Aggregate and tuple composites, branches, loops, side effects and stage switches read their uses per component,
+	// as do subscripts yielding a nested aggregate or tuple, which read the leaf components of their argument their
+	// consumers read out of it. Everything else reads the same use components regardless of which output bits are live.
+	return (Kind == VK_Composite || Kind == VK_Subscript || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.IsCompound();
 }
 
 FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
@@ -471,7 +596,12 @@ FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
 
 bool FValue::IsComponentLive(int32 ComponentIndex, int32 EntryPointIndex) const
 {
-	return ((GetLiveComponents(EntryPointIndex) >> ComponentIndex) & FComponentMask(1)) != 0;
+	return IsAnyLeafComponentLive(Type.GetFirstLeafComponentIn(ComponentIndex), Type.GetNumLeafComponentsIn(ComponentIndex), EntryPointIndex);
+}
+
+bool FValue::IsAnyLeafComponentLive(int32 FirstLeafComponent, int32 NumLeafComponents, int32 EntryPointIndex) const
+{
+	return (GetLiveComponents(EntryPointIndex) & MakeComponentRangeMask(FirstLeafComponent, NumLeafComponents)) != 0;
 }
 
 bool FValue::IsTrue() const

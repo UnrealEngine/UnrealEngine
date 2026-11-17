@@ -463,11 +463,7 @@ static const MIR::FAggregate* CreateMaterialAggregateDeclaration(MIR::FEmitter& 
 		};
 	}
 
-	return Em.ModuleUserData().New<MIR::FAggregate>(MIR::FAggregate{
-		.Name = Aggregate->GetFName(),
-		.Attributes = Attributes,
-		.Constructor = Constructor,
-	});
+	return Em.ModuleUserData().New<MIR::FAggregate>(MIR::FAggregate::Declare(Aggregate->GetFName(), Attributes, Constructor));
 }
 
 // Records Declared as the MIR equivalent of the given material aggregate in the module user data.

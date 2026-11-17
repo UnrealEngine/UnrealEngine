@@ -256,7 +256,7 @@ public:
 	FStringView InternString(FStringView InString);
 
 	// Returns the tuple type with the given element types, recording it if this is the first request. Equal element lists
-	// return the same descriptor, so tuple types compare by address. Elements must be primitive.
+	// return the same descriptor, so tuple types compare by address. Elements must be storable and not column vectors.
 	const FTupleType* FindOrAddTupleType(TConstArrayView<FType> Elements);
 
 	// Checks if the module is valid (i.e., contains no errors).

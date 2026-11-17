@@ -437,7 +437,7 @@ struct FDebugDumpIRUseGraphState
 
 				// An edge is live in this entry point iff the consumer reads any bits of the use given its live
 				// mask. Stays sticky-true once any traversed entry point finds it live.
-				if (Value->GetMaskReadFromUse(UseIndex, ConsumerLiveMask) != 0)
+				if (Value->MapComponentsToUse(UseIndex, ConsumerLiveMask) != 0)
 				{
 					Slot.bLive = true;
 				}

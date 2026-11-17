@@ -143,14 +143,27 @@ const FTupleType* FModule::FindOrAddTupleType(TConstArrayView<FType> Elements)
 
 	for (const FType& Element : Elements)
 	{
-		checkf(Element.IsPrimitive() && !Element.GetPrimitive().IsColumnVector(), TEXT("Tuple elements must be primitive and not column vectors, got '%s'."), *Element.GetSpelling());
+		checkf(Element.IsStorable() && !(Element.IsPrimitive() && Element.GetPrimitive().IsColumnVector()), TEXT("Tuple elements must be storable and not column vectors, got '%s'."), *Element.GetSpelling());
 	}
 
 	// The descriptor and its elements live in the module allocator, as FType is trivially destructible.
 	FType* StoredElements = reinterpret_cast<FType*>(Allocator.PushBytes(sizeof(FType) * Elements.Num(), alignof(FType)));
 	FMemory::Memcpy(StoredElements, Elements.GetData(), sizeof(FType) * Elements.Num());
 
-	FTupleType* TupleType = new (Allocator.PushBytes(sizeof(FTupleType), alignof(FTupleType))) FTupleType{ TConstArrayView<FType>{ StoredElements, Elements.Num() } };
+	int32* FirstLeafComponents = reinterpret_cast<int32*>(Allocator.PushBytes(sizeof(int32) * Elements.Num(), alignof(int32)));
+	FTupleType* TupleType = new (Allocator.PushBytes(sizeof(FTupleType), alignof(FTupleType))) FTupleType{
+		.Elements = TConstArrayView<FType>{ StoredElements, Elements.Num() },
+		.FirstLeafComponents = TConstArrayView<int32>{ FirstLeafComponents, Elements.Num() },
+	};
+
+	// Lay out the leaf components of the elements in order, nested aggregates and tuples contributing their own leaf
+	// components.
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		FirstLeafComponents[Index] = TupleType->NumLeafComponents;
+		TupleType->NumLeafComponents += TupleType->GetElementNumLeafComponents(Index);
+	}
+	checkf(TupleType->NumLeafComponents <= MaxLeafComponentsPerValue, TEXT("Tuple type has %d leaf components, more than the %d a component mask holds."), TupleType->NumLeafComponents, MaxLeafComponentsPerValue);
 	TupleTypes.AddByHash(KeyHash, TupleType);
 	return TupleType;
 }

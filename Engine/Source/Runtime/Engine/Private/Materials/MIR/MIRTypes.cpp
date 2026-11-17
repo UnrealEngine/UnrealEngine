@@ -145,6 +145,8 @@ FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns
 
 FType FType::MakeAggregate(const FAggregate* InAggregate)
 {
+	checkf(InAggregate && InAggregate->NumLeafComponents >= InAggregate->Attributes.Num(), TEXT("Aggregates must be made with FAggregate::Declare()."));
+
 	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
 	Type.Aggregate = InAggregate;
@@ -338,6 +340,63 @@ int32 FType::GetNumComponents() const
 	return 0;
 }
 
+// Returns the number of leaf components a component of the given type contributes to the aggregate or tuple holding it:
+// its own leaf components if it is an aggregate or a tuple itself, and one otherwise.
+static int32 GetNumLeafComponentsInComponent(FType ComponentType)
+{
+	return ComponentType.IsCompound() ? ComponentType.GetNumLeafComponents() : 1;
+}
+
+int32 FType::GetNumLeafComponents() const
+{
+	if (const FAggregate* TypeAggregate = AsAggregate())
+	{
+		return FMath::Max(TypeAggregate->NumLeafComponents, 1);
+	}
+	if (const FTupleType* TupleType = AsTuple())
+	{
+		return FMath::Max(TupleType->NumLeafComponents, 1);
+	}
+	return FMath::Max(GetNumComponents(), 1);
+}
+
+FType FType::GetComponentType(int32 ComponentIndex) const
+{
+	if (const FAggregate* TypeAggregate = AsAggregate())
+	{
+		return TypeAggregate->Attributes[ComponentIndex].Type;
+	}
+	const FTupleType* TupleType = AsTuple();
+	check(TupleType);
+	return TupleType->Elements[ComponentIndex];
+}
+
+int32 FType::GetFirstLeafComponentIn(int32 ComponentIndex) const
+{
+	if (const FAggregate* TypeAggregate = AsAggregate())
+	{
+		return TypeAggregate->GetAttributeFirstLeafComponent(ComponentIndex);
+	}
+	if (const FTupleType* TupleType = AsTuple())
+	{
+		return TupleType->GetElementFirstLeafComponent(ComponentIndex);
+	}
+	return ComponentIndex;
+}
+
+int32 FType::GetNumLeafComponentsIn(int32 ComponentIndex) const
+{
+	if (const FAggregate* TypeAggregate = AsAggregate())
+	{
+		return TypeAggregate->GetAttributeNumLeafComponents(ComponentIndex);
+	}
+	if (const FTupleType* TupleType = AsTuple())
+	{
+		return TupleType->GetElementNumLeafComponents(ComponentIndex);
+	}
+	return 1;
+}
+
 FType FPrimitive::ToScalarKind(EScalarKind InScalarKind) const
 {
 	return FType::MakePrimitive(InScalarKind, NumRows, NumColumns);
@@ -450,6 +509,30 @@ uint32 GetTypeHash(const FType& T)
 		Hash = HashCombine(Hash, ::GetTypeHash(T.UserType));
 	}
 	return Hash;
+}
+
+FAggregate FAggregate::Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor)
+{
+	FAggregate Aggregate{ .Name = Name, .Attributes = Attributes, .Constructor = Constructor };
+	Aggregate.Validate();
+
+	for (int32 AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
+	{
+		Attributes[AttributeIndex].FirstLeafComponent = Aggregate.NumLeafComponents;
+		// Saturates rather than overflowing: an aggregate this large can't be used anyway (see MaxLeafComponentsPerValue).
+		Aggregate.NumLeafComponents = int32(FMath::Min<int64>(int64(Aggregate.NumLeafComponents) + Aggregate.GetAttributeNumLeafComponents(AttributeIndex), MAX_int32));
+	}
+	return Aggregate;
+}
+
+int32 FAggregate::GetAttributeNumLeafComponents(int32 AttributeIndex) const
+{
+	return GetNumLeafComponentsInComponent(Attributes[AttributeIndex].Type);
+}
+
+int32 FTupleType::GetElementNumLeafComponents(int32 ElementIndex) const
+{
+	return GetNumLeafComponentsInComponent(Elements[ElementIndex]);
 }
 
 void FAggregate::Validate() const

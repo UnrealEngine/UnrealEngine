@@ -22,7 +22,7 @@ enum class ETypeKind : uint8
 	Void,  		// The void type, representing no value.
 	Primitive, 	// A numeric, vector, or matrix type (e.g. float, float4, float4x4).
 	Aggregate,	// An aggregate declared in the module (see FAggregate).
-	Tuple,		// An ordered list of primitive elements recorded in the module (see FTupleType).
+	Tuple,		// An ordered list of elements recorded in the module (see FTupleType).
 	UserType,	// A user-defined type.
 
 	// Opaque Objects
@@ -315,8 +315,9 @@ struct FType
 	// Returns true if the given type is a primitive that supports arithmetic operations.
 	bool IsPrimitive() const { return Is(ETypeKind::Primitive); }
 
-	// Returns whether values of this type can be merged across dynamic branches.
-	bool SupportsPhi() const
+	// Returns whether a local can hold values of this type: a primitive, an aggregate or a tuple. Only these can be merged
+	// across dynamic branches, carried by loops and be elements of tuples, unlike opaque objects (e.g. textures).
+	bool IsStorable() const
 	{
 		return IsPrimitive() || IsCompound();
 	}
@@ -406,6 +407,32 @@ struct FType
 	// Returns the number of components of a primitive, aggregate or tuple type. Other types have no components and return zero.
 	UE_API int32 GetNumComponents() const;
 
+	// Returns the number of leaf components of this type. Never less than one.
+	//
+	// A leaf component is a component that holds no component of its own, the unit live analysis tracks: a lane of a
+	// vector, an entry of a matrix, or an attribute or element that isn't an aggregate or a tuple itself, however deeply
+	// it is nested. Such an attribute or element is tracked whole, even when it is a vector. Any other type is a single
+	// leaf component.
+	//
+	// Leaf components are numbered depth first across the whole type, so those of a nested aggregate or tuple follow
+	// each other: tuple<float2, Pair>, with Pair { float A; float3 B; }, has leaf components 0 (the float2), 1 (A) and
+	// 2 (B).
+	UE_API int32 GetNumLeafComponents() const;
+
+	// Returns the type of the component at ComponentIndex of an aggregate or tuple type: an attribute or an element.
+	UE_API FType GetComponentType(int32 ComponentIndex) const;
+
+	// Returns the index of the first leaf component of the component at ComponentIndex among the leaf components of
+	// this type (see GetNumLeafComponents). Forwards to the aggregate or tuple, which lay out the leaf components of
+	// their components when declared (see FAggregate::GetAttributeFirstLeafComponent and
+	// FTupleType::GetElementFirstLeafComponent). A primitive component is its own leaf component.
+	UE_API int32 GetFirstLeafComponentIn(int32 ComponentIndex) const;
+
+	// Returns the number of leaf components of the component at ComponentIndex, which start at GetFirstLeafComponentIn.
+	// Forwards to the aggregate or tuple (see FAggregate::GetAttributeNumLeafComponents and
+	// FTupleType::GetElementNumLeafComponents). A primitive component is a single leaf component.
+	UE_API int32 GetNumLeafComponentsIn(int32 ComponentIndex) const;
+
 	// If this is a user type, returns its descriptor. Otherwise, returns nullptr.
 	const FUserType* AsUserType() const
 	{
@@ -489,6 +516,10 @@ struct FAggregateAttribute
 
 	// Additional attribute flags.
 	EAggregateAttributeFlags Flags = EAggregateAttributeFlags::None;
+
+	// Index of the first leaf component of this attribute among the leaf components of its aggregate (see
+	// FType::GetNumLeafComponents). Set by FAggregate::Declare.
+	int32 FirstLeafComponent = 0;
 };
 
 // Emits the value of the non-optional attribute at AttributeIndex when an aggregate is constructed without assigning it.
@@ -497,9 +528,15 @@ struct FAggregateAttribute
 using FAggregateConstructor = FValueRef (*)(FEmitter& Emitter, const FAggregate& Aggregate, int32 AttributeIndex);
 
 // An aggregate (a struct of named attributes). Its address identifies the type. The user owns it and must keep it, and
-// the attributes it views, alive as long as any module referencing it.
+// the attributes it views, alive as long as any module referencing it. Aggregates are made with Declare.
 struct FAggregate
 {
+	// Declares an aggregate with the given attributes, laying out their leaf components so that the leaf components of
+	// any attribute are found in constant time. Aggregates nested in the attributes must be declared first. The layout
+	// is written to the attributes, which must not be shared with another aggregate. Asserts that the aggregate is well
+	// formed (see Validate).
+	[[nodiscard]] UE_API static FAggregate Declare(FName Name, TArrayView<FAggregateAttribute> Attributes, FAggregateConstructor Constructor = nullptr);
+
 	// The aggregate name, used in diagnostics and as its type name in generated code.
 	FName Name;
 
@@ -509,6 +546,20 @@ struct FAggregate
 	// Optional. Emits the value of attributes left unassigned when constructing the aggregate. When null, attributes
 	// get their default (see FAggregateConstructor).
 	FAggregateConstructor Constructor = nullptr;
+
+	// Total number of leaf components of the attributes (see FType::GetNumLeafComponents). Set by Declare.
+	int32 NumLeafComponents = 0;
+
+	// Returns the index of the first leaf component of the attribute at AttributeIndex among the leaf components of the
+	// aggregate.
+	int32 GetAttributeFirstLeafComponent(int32 AttributeIndex) const
+	{
+		return Attributes[AttributeIndex].FirstLeafComponent;
+	}
+
+	// Returns the number of leaf components of the attribute at AttributeIndex: those of a nested aggregate, and one
+	// for any other attribute, which is tracked whole.
+	UE_API int32 GetAttributeNumLeafComponents(int32 AttributeIndex) const;
 
 	// Asserts that the aggregate is well formed: attribute types are primitive, SubstrateData or aggregate, and no
 	// attribute is both half and full precision. Attribute names are not checked, as they come from user content.
@@ -521,13 +572,30 @@ struct FAggregate
 	bool HasAttributeFlags(int32 AttributeIndex, EAggregateAttributeFlags InFlags) const { return EnumHasAllFlags(Attributes[AttributeIndex].Flags, InFlags); }
 };
 
-// Describes a tuple: an ordered list of primitive element types. Tuples are recorded and deduplicated by the module
+// Describes a tuple: an ordered list of element types. Tuples are recorded and deduplicated by the module
 // (see FModule::FindOrAddTupleType), so two tuple types are equal exactly when their descriptors are the same object.
 // The module owns the descriptor and its elements, which live as long as the module.
 struct FTupleType
 {
-	// The element types in order. Each is a primitive.
+	// The element types in order. Each is storable (see FType::IsStorable) and not a column vector.
 	TConstArrayView<FType> Elements;
+
+	// Index of the first leaf component of each element among the leaf components of the tuple (see
+	// FType::GetNumLeafComponents).
+	TConstArrayView<int32> FirstLeafComponents;
+
+	// Total number of leaf components of the elements.
+	int32 NumLeafComponents = 0;
+
+	// Returns the index of the first leaf component of the element at ElementIndex among the leaf components of the tuple.
+	int32 GetElementFirstLeafComponent(int32 ElementIndex) const
+	{
+		return FirstLeafComponents[ElementIndex];
+	}
+
+	// Returns the number of leaf components of the element at ElementIndex: those of a nested aggregate or tuple, and
+	// one for any other element.
+	UE_API int32 GetElementNumLeafComponents(int32 ElementIndex) const;
 };
 
 } // namespace MIR
