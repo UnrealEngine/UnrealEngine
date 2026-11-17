@@ -8,9 +8,8 @@
 #include "TextureResource.h"
 
 /**
- * Override for font textures that saves data between Init and ReleaseRHI to 
- * ensure all characters in the font texture exist if the rendering resource has to be recreated 
- * between caching new characters
+ * RHI texture resource for font atlases and non-atlased font textures.
+ * Note: the texture contents are not preserved by this resource across ReleaseRHI/InitRHI.
  */
 class FSlateFontTextureRHIResource : public TSlateTexture<FTextureRHIRef>, public FTextureResource
 {
@@ -47,8 +46,6 @@ private:
 	uint32 Height;
 	/** Type of content */
 	ESlateFontAtlasContentType ContentType;
-	/** Temporary data stored between Release and InitRHI */
-	TArray<uint8> TempData;
 };
 
 /** 

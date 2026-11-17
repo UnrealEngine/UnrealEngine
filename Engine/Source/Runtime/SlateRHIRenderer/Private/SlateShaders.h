@@ -105,7 +105,7 @@ public:
 	/**
 	 * Sets the texture used by this shader 
 	 *
-	 * @param Texture	Texture resource to use when this pixel shader is bound
+	 * @param InTexture	Texture resource to use when this pixel shader is bound
 	 * @param SamplerState	Sampler state to use when sampling this texture
 	 */
 	void SetTexture(FMeshDrawSingleShaderBindings& ShaderBindings, FRHITexture* InTexture, const FSamplerStateRHIRef SamplerState)
@@ -132,9 +132,11 @@ public:
 	}
 
 	/**
-	 * Sets the display gamma.
+	 * Sets the display gamma, the alpha mode and the contrast.
 	 *
-	 * @param DisplayGamma The display gamma to use
+	 * @param InDisplayGamma The display gamma to use
+	 * @param InAlphaMode How the shader outputs the alpha channel (keep, invert or opaque)
+	 * @param InContrast The contrast to use
 	 */
 	void SetDisplayGammaAndAlphaModeAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, ESlateElementAlphaMode InAlphaMode, float InContrast)
 	{
@@ -214,7 +216,7 @@ public:
 };
 
 /** 
- * Pixel shader for debugging Slate overdraw
+ * Pixel shader for debugging Slate batching
  */
 class FSlateDebugBatchingPS : public FSlateElementPS
 {	
@@ -238,9 +240,9 @@ public:
 	}
 
 	/**
-	* Sets shader params used by the shader
+	* Sets the color used to visualize the current batch
 	*
-	* @param InShaderParams Shader params to use
+	* @param InBatchColor Batch color to use
 	*/
 	void SetBatchColor(FMeshDrawSingleShaderBindings& ShaderBindings, const FLinearColor& InBatchColor)
 	{

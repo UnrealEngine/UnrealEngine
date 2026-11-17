@@ -74,8 +74,8 @@ public:
 	 * Renders the batched draw elements of the draw buffer to the given render target.
 	 * Call after preparing the draw buffer and render target on the game thread.
 	 *
-	 * @param RenderTarget The render target to render the contents of the draw buffer to
-	 * @param InDrawBuffer The draw buffer containing the batched elements to render
+	 * @param GraphBuilder The render graph builder used to record the rendering passes
+	 * @param Context The update context holding the render target and the draw buffer containing the batched elements to render
 	 */
 	virtual void DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder, const struct FRenderThreadUpdateContext& Context) = 0;
 

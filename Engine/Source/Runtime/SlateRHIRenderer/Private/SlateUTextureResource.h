@@ -54,7 +54,7 @@ protected:
 	UTexture* TextureObject;
 
 #if SLATE_CHECK_UOBJECT_RENDER_RESOURCES
-	// Used to guard against crashes when the material object is deleted.  This is expensive so we do not do it in shipping
+	// Used to guard against crashes when the texture object is deleted.  This is expensive so we do not do it in shipping
 	TWeakObjectPtr<UTexture> ObjectWeakPtr;
 	FName DebugName;
 #endif

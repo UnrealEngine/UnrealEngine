@@ -27,7 +27,7 @@ public:
 	/**
 	 * Finds or creates the rendering proxy for a given atlas'ed object.
 	 * @param InAtlasedObject The atlased object to find a rendering proxy for.
-	 * @param InAtlasedObjectInterface The Interface pointer for the InAtlasedObject.
+	 * @param AtlasData The atlas data (sub-region UVs) of the InAtlasedObject.
 	 */
 	FSlateShaderResourceProxy* FindOrCreateAtlasedProxy(UObject* InAtlasedObject, const FSlateAtlasData& AtlasData);
 	

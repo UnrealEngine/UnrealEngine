@@ -121,7 +121,7 @@ public:
 	int32 GetMinBufferSize() const { return MinBufferSize; }
 
 private:
-	/** Resizes the buffer to the passed in size.  Preserves internal data*/
+	/** Resizes the buffer to the passed in size (at least MinBufferSize). Does not preserve the previous contents. */
 	void ResizeBuffer(FRHICommandListBase& RHICmdList, int32 NewSizeBytes)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(Slate_RTResizeBuffer);

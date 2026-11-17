@@ -162,7 +162,7 @@ private:
 	/** Keep a pointer around for when we have deferred drawing happening */
 	FSlateDrawBuffer* EnqueuedWindowDrawBuffer = nullptr;
 
-	/** Double buffered draw buffers so that the rendering thread can be rendering windows while the game thread is setting up for next frame */
+	/** Multiple draw buffers so that the rendering thread can be rendering windows while the game thread is setting up for next frame */
 	FSlateDrawBuffer DrawBuffers[NumDrawBuffers];
 
 	/** The draw buffer which is currently free for use by the game thread */
