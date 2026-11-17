@@ -9,7 +9,7 @@
 
 class UGameplayEffect;
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FGameplayEffectCreationData
 {
 	GENERATED_BODY()
@@ -36,7 +36,7 @@ public:
 
 	UE_API UGameplayEffectCreationMenu();
 	
-	// Set this in your project to programatically define default GE names
+	// Set this in your project to programmatically define default GE names
 	static UE_API TFunction< FString(FString BaseName, FString Path) > GetDefaultAssetNameFunc;
 
 

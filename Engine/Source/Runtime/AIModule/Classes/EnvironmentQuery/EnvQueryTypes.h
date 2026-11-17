@@ -56,7 +56,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Num Items"),STAT_AI_EQS_NumItems,STATGRO
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Instance memory"),STAT_AI_EQS_InstanceMemory,STATGROUP_AI_EQS, AIMODULE_API);
 DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT("Avg Instance Response Time (ms)"), STAT_AI_EQS_AvgInstanceResponseTime, STATGROUP_AI_EQS, );
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestPurpose
 {
 	enum Type : int
@@ -67,7 +67,7 @@ namespace EEnvTestPurpose
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestFilterType
 {
 	enum Type : int
@@ -83,7 +83,7 @@ namespace EEnvTestFilterType
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestScoreEquation
 {
 	enum Type : int
@@ -136,7 +136,7 @@ namespace EEnvTestCost
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestFilterOperator
 {
 	enum Type : int
@@ -146,7 +146,7 @@ namespace EEnvTestFilterOperator
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvTestScoreOperator
 {
 	enum Type : int
@@ -267,7 +267,7 @@ namespace EEnvDirection
 	};
 }
 
-UENUM()
+UENUM(meta=(PythonType))
 namespace EEnvQueryTestClamping
 {
 	enum Type : int

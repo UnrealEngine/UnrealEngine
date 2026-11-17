@@ -19,7 +19,7 @@ struct FWorldCondition_SmartObjectActorTagQueryState
 /**
  * World condition to match tags of the Smart Object's owning Actor (which must implement IGameplayTagAssetInterface or have an AbilitySystemComponent).
  */
-USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor"))
+USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor", PythonType))
 struct FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()
