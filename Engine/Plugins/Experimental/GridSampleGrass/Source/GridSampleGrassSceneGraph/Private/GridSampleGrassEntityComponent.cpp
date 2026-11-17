@@ -1212,11 +1212,12 @@ public:
 		{
 			return;
 		}
+		// Only names saved at registration are used here. The Verse classes are already gone at editor shutdown, and asking for one crashes.
 		UE::SceneGraphEditorUtil::UnregisterEntityComponentBridgeVisualizer(CustomizedClass);
-		UE::SceneGraphEditorUtil::UnregisterEntityComponentBridgeVisualizer(verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName());
+		UE::SceneGraphEditorUtil::UnregisterEntityComponentBridgeVisualizer(CustomizedExclusionClass);
 		if (GUnrealEd)
 		{
-			GUnrealEd->UnregisterComponentVisualizer(UGridSampleGrassOutlineComponent::StaticClass()->GetFName());
+			GUnrealEd->UnregisterComponentVisualizer(OutlineComponentClass);
 		}
 		if (FPropertyEditorModule* Properties = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
 		{
@@ -1230,6 +1231,7 @@ public:
 private:
 	FName CustomizedClass;
 	FName CustomizedExclusionClass;
+	FName OutlineComponentClass;
 
 	void RegisterDetails()
 	{
@@ -1238,10 +1240,12 @@ private:
 			return;
 		}
 		CustomizedClass = verse::grid_sample_grass_component::StaticClass()->GetFName();
+		CustomizedExclusionClass = verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName();
+		OutlineComponentClass = UGridSampleGrassOutlineComponent::StaticClass()->GetFName();
 		TSharedRef<FGridSampleGrassOutlineVisualizer> Visualizer = MakeShared<FGridSampleGrassOutlineVisualizer>();
-		GUnrealEd->RegisterComponentVisualizer(UGridSampleGrassOutlineComponent::StaticClass()->GetFName(), Visualizer);
+		GUnrealEd->RegisterComponentVisualizer(OutlineComponentClass, Visualizer);
 		UE::SceneGraphEditorUtil::RegisterEntityComponentBridgeVisualizer(CustomizedClass, Visualizer, [](verse::component* Component) { return CastChecked<verse::grid_sample_grass_component>(Component)->GetOutlinePreview(); });
-		UE::SceneGraphEditorUtil::RegisterEntityComponentBridgeVisualizer(verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName(), Visualizer, [](verse::component* Component) { return CastChecked<verse::grid_sample_grass_exclusion_component>(Component)->GetOutlinePreview(); });
+		UE::SceneGraphEditorUtil::RegisterEntityComponentBridgeVisualizer(CustomizedExclusionClass, Visualizer, [](verse::component* Component) { return CastChecked<verse::grid_sample_grass_exclusion_component>(Component)->GetOutlinePreview(); });
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedClass, FOnGetDetailCustomizationInstance::CreateLambda([]()
 		{
 			return MakeShared<FGridSampleGrassEntityDetails>(GridSampleGrassEditing::MakePresetDetails([](UObject* Object)
@@ -1261,7 +1265,6 @@ private:
 				return Target;
 			}));
 		}));
-		CustomizedExclusionClass = verse::grid_sample_grass_exclusion_component::StaticClass()->GetFName();
 		FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RegisterCustomClassLayout(CustomizedExclusionClass, FOnGetDetailCustomizationInstance::CreateLambda([]() -> TSharedRef<IDetailCustomization> { return MakeShared<FGridSampleGrassExclusionDetails>(); }));
 	}
 #endif
