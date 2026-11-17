@@ -28,7 +28,7 @@ struct FMassUpdateRenderStateContext;
 
 namespace UE::Mass::Signals
 {
-	/** The entity-wide primitive rebuild sweep, raised by FMassPrimitiveRenderStateHelper::InvalidateRenderState. */
+	/** The entity-wide primitive rebuild sweep, raised by FMassPrimitiveRenderStateHelper::PostInvalidateRenderState. */
 	inline const FName RenderStateDirty = FName(TEXT("RenderStateDirty"));
 } // UE::Mass::Signals
 
@@ -62,11 +62,22 @@ enum class EMassRenderStateChange : uint16
 };
 ENUM_CLASS_FLAGS(EMassRenderStateChange);
 
+/** What a kind's FMassRenderStateHelper::PreCreateRenderState tells the create rule before it looks at the gate. */
+enum class EMassRenderStatePreCreateResult : uint8
+{
+	/** Nothing stands in the way: the create rule goes on. */
+	Ready,
+	/** Creation waits on something outside Mass: TryCreateRenderState answers Pending. */
+	Pending,
+	/** The entity has nothing left to present: TryCreateRenderState answers DestroyEntity. */
+	NothingToPresent,
+};
+
 /** What the create pass does with an entity after FMassRenderStateHelper::TryCreateRenderState. */
 enum class EMassRenderStateCreateResult : uint8
 {
 	/**
-	 * Nothing is left to do, whether a proxy was added or none is wanted:
+	 * Nothing is left to do, whether the render state was created, none is wanted, or none could be created:
 	 * the entity gets the kind's created tag (GetSceneProxyCreatedTagType) and leaves the create query.
 	 */
 	Done,
@@ -86,7 +97,7 @@ enum class EMassRenderStateApplyResult : uint8
 	Applied,
 	/**
 	 * The proxy takes the change at construction only:
-	 * the dirty pass destroys it and clears the kind's created tag for the next create pass.
+	 * the dirty pass destroys it and, if the entity carries the kind's created tag, clears it for the next create pass.
 	 */
 	RebuildProxy,
 };
@@ -198,8 +209,15 @@ static_assert(sizeof(FMassPrimitiveRenderStateFragment) == sizeof(FMassRenderSta
  *
  * The passes know nothing about kinds: UMassCreateRenderStateProcessor, UMassRenderStateDirtyUpdateProcessor
  * and UMassDestroyRenderStateProcessor call this contract on whatever helper a render-state fragment holds.
- * Everything kind-specific,
- * from how the scene proxy is built to which changes the live proxy takes in place, is behind it.
+ * The lifecycle rules are the same for every kind and live here, in the non-virtual entry points:
+ * when a create is done, when a change is a rebuild, and what an invalidation releases.
+ * TryCreateRenderState, ApplyChanges and DestroyRenderState leave the kind's created tag to their caller, which for the generic passes is the pass.
+ * InvalidateRenderState and ReleaseRenderStateForRecreate clear it themselves, unless the kind refuses through PreInvalidateRenderState.
+ * A kind implements the operations the rules call: its gate, whether it holds render state,
+ * and how that state is created, updated in place and released.
+ * Everything kind-specific is behind those,
+ * from the renderer handle (a scene proxy or a state stream entity) to which changes it takes in place.
+ * This base holds no lifecycle state: each kind keeps its gate and its handle.
  * A helper reads the entity's authored fragments by handle through the entity manager.
  * The derived fragments its setup added are present by the time any pass runs.
  *
@@ -218,36 +236,64 @@ public:
 	UE_API FMassRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager);
 	virtual ~FMassRenderStateHelper() = default;
 
+	//~ Begin entry points
+	// Not virtual: the rules are the same for every kind.
+	// A kind implements the operations further down.
+
 	/**
-	 * Adds the proxy to the scene when the state calls for one, batching through Context.
-	 * The create pass calls this on every entity of the kind not yet carrying the kind's created tag,
-	 * so answering Done for a state that already has its proxy must be cheap.
+	 * The create rule, batching through Context.
+	 * Done when the kind already holds render state or its gate refuses one, and the kind's CreateRenderStateAfterGate otherwise.
+	 * PreCreateRenderState runs first and can answer Pending or DestroyEntity ahead of both.
+	 * The create pass calls this on every entity of the kind not yet carrying the kind's created tag.
 	 */
-	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) = 0;
+	UE_API EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context);
 
 	/**
-	 * Re-derives the render state from the entity's authored fragments for Changes,
-	 * and pushes what the live proxy takes in place through Context.
-	 * Returns RebuildProxy when the rest needs a proxy rebuild.
-	 * The dirty pass then destroys the proxy and clears the created tag.
+	 * The change rule.
+	 * The kind re-derives its state from the entity's authored fragments for Changes
+	 * and pushes what its render state takes in place through Context.
+	 * Returns RebuildProxy when the rest needs the render state rebuilt.
+	 * The dirty pass then destroys it and clears the created tag if the entity carries it.
+	 * A rebuild request is dropped when the kind holds no render state and its gate is closed:
+	 * there is nothing to destroy and nothing to create.
 	 */
-	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) = 0;
+	UE_API EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context);
 
 	/**
-	 * Removes the proxy from the scene, through Context when one is given and directly otherwise.
+	 * Releases the render state, through Context when one is given and directly otherwise.
+	 * The created tag is the caller's to clear.
 	 */
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) = 0;
-
-	virtual bool IsRenderStateCreated() const = 0;
+	UE_API void DestroyRenderState(FMassDestroyRenderStateContext* Context);
 
 	/**
-	 * Destroys the live proxy now and clears the created tag,
+	 * The invalidation rule: releases the render state now and clears the created tag,
 	 * so the next create pass rebuilds it (see UE::MassEngine::Mesh::RefreshAllRenderStateEntities).
-	 * Whether a kind without a live proxy also clears its tag is the kind's call: the light does, the primitive kinds do not.
-	 * For engine-wide invalidations no signal carries, such as a shader-map recompile completing.
-	 * Synchronous on purpose: the caller may be reacting to a recompile the live proxy must not dispatch through again.
+	 * The tag is cleared even with nothing held, so a kind that could not create when it was last tagged gets another look.
+	 * A kind refuses an invalidation through PreInvalidateRenderState.
+	 * Called for engine-wide invalidations no signal carries, such as a shader-map recompile completing.
+	 * Synchronous on purpose: the caller may be reacting to a recompile the live render state must not dispatch through again.
 	 */
-	virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) = 0;
+	UE_API void InvalidateRenderState(FMassDestroyRenderStateContext* Context);
+
+	/**
+	 * The recreate rule: releases the render state now and clears the created tag, so the next create pass builds it again.
+	 * PostInvalidateRenderState does not run: a primitive kind keeps its PSO precache and raises no RenderStateDirty.
+	 * For a change that leaves what the kind derived from the entity's authored fragments current.
+	 * The ISM processors call it when an instance is removed from its group or re-keyed.
+	 * Returns whether the kind accepted, which it refuses through PreInvalidateRenderState.
+	 * True does not mean render state was held: a kind that never refuses accepts with nothing to release.
+	 */
+	UE_API bool ReleaseRenderStateForRecreate(FMassDestroyRenderStateContext* Context);
+	//~ End entry points
+
+	/**
+	 * The gate: whether the entity gets render state at all, from what it authors and what the process can render.
+	 * Read by the create rule, and by the change rule once ApplyChangesInPlace returns, so it must be current by then.
+	 */
+	virtual bool ShouldCreateRenderState() const = 0;
+
+	/** Whether the kind holds render state right now. */
+	virtual bool IsRenderStateCreated() const = 0;
 
 	/**
 	 * The changes this kind acts on.
@@ -283,6 +329,54 @@ public:
 	}
 
 protected:
+	/**
+	 * Creates the render state, batching through Context.
+	 * Called once the create rule found none held and the gate open.
+	 * Done when nothing is left to do, even if nothing could be created, and Pending to be asked again next pass.
+	 */
+	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) = 0;
+
+	/**
+	 * Re-derives the kind's state from the entity's authored fragments for Changes,
+	 * and pushes what the render state takes in place through Context.
+	 * Returns RebuildProxy when the rest is only taken at creation.
+	 * A kind answers for the change alone: ApplyChanges drops a rebuild that has nothing to destroy and nothing to create.
+	 */
+	virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) = 0;
+
+	/**
+	 * Releases the render state, through Context when one is given and directly otherwise.
+	 * Called whether or not any is held.
+	 */
+	virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) = 0;
+
+	/**
+	 * Optional, first in the create rule and ahead of the gate.
+	 * Pending makes the pass retry, for a creation waiting on something outside Mass.
+	 * NothingToPresent has the create pass destroy the entity.
+	 * Ready unless a kind overrides it.
+	 */
+	UE_API virtual EMassRenderStatePreCreateResult PreCreateRenderState();
+
+	/**
+	 * Optional, called when the create rule answers Done because the gate refused the render state.
+	 * For a kind that must remember the entity is tagged without render state.
+	 */
+	UE_API virtual void OnCreateGatedOut();
+
+	/**
+	 * Optional, called first by InvalidateRenderState and ReleaseRenderStateForRecreate.
+	 * Returning false refuses either: nothing is released and the created tag stays.
+	 * True unless a kind overrides it.
+	 */
+	UE_API virtual bool PreInvalidateRenderState();
+
+	/**
+	 * Optional, called last by an InvalidateRenderState that was not refused.
+	 * The render state is released by then, and the created tag's removal is issued: deferred inside a processing window.
+	 */
+	UE_API virtual void PostInvalidateRenderState();
+
 	/**
 	 * Clears the kind's created tag: deferred inside a processing window, immediately outside one.
 	 * InvalidateRenderState can be reached from engine callbacks outside any Mass processing window

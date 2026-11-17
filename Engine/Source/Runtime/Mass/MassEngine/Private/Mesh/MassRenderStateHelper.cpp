@@ -8,6 +8,7 @@
 #include "Mass/CommandBuffer.h"
 #include "Mass/EntityManager.h"
 #include "MassEngineTypes.h"
+#include "MassRenderStateCreatedTagCommands.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderTransformFragments.h"
 #include "Sprite/MassEngineSpriteFragments.h"
@@ -30,6 +31,85 @@ TSharedPtr<FMassRenderStateHelper> FMassRenderStateFragmentBase::ReleaseRenderSt
 FMassRenderStateHelper::FMassRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager)
 	: EntityHandle(InEntityHandle)
 	, EntityManager(InEntityManager->AsShared())
+{
+}
+
+EMassRenderStateCreateResult FMassRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+{
+	switch (PreCreateRenderState())
+	{
+	case EMassRenderStatePreCreateResult::Pending:
+		return EMassRenderStateCreateResult::Pending;
+	case EMassRenderStatePreCreateResult::NothingToPresent:
+		return EMassRenderStateCreateResult::DestroyEntity;
+	case EMassRenderStatePreCreateResult::Ready:
+		break;
+	}
+
+	if (IsRenderStateCreated())
+	{
+		return EMassRenderStateCreateResult::Done;
+	}
+	if (!ShouldCreateRenderState())
+	{
+		// Done, so the entity is tagged and leaves the create query: only an invalidation or a rebuild runs the gate again.
+		OnCreateGatedOut();
+		return EMassRenderStateCreateResult::Done;
+	}
+	return CreateRenderStateAfterGate(Context);
+}
+
+EMassRenderStateApplyResult FMassRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+{
+	const EMassRenderStateApplyResult Result = ApplyChangesInPlace(Changes, Context);
+	// The gate is read after the kind took the change, which may have moved it.
+	if (Result == EMassRenderStateApplyResult::RebuildProxy && !IsRenderStateCreated() && !ShouldCreateRenderState())
+	{
+		return EMassRenderStateApplyResult::Applied;
+	}
+	return Result;
+}
+
+void FMassRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+{
+	ReleaseRenderState(Context);
+}
+
+void FMassRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
+{
+	if (ReleaseRenderStateForRecreate(Context))
+	{
+		PostInvalidateRenderState();
+	}
+}
+
+bool FMassRenderStateHelper::ReleaseRenderStateForRecreate(FMassDestroyRenderStateContext* Context)
+{
+	if (!PreInvalidateRenderState())
+	{
+		return false;
+	}
+
+	ReleaseRenderState(Context);
+	RemoveSceneProxyCreatedTag();
+	return true;
+}
+
+EMassRenderStatePreCreateResult FMassRenderStateHelper::PreCreateRenderState()
+{
+	return EMassRenderStatePreCreateResult::Ready;
+}
+
+void FMassRenderStateHelper::OnCreateGatedOut()
+{
+}
+
+bool FMassRenderStateHelper::PreInvalidateRenderState()
+{
+	return true;
+}
+
+void FMassRenderStateHelper::PostInvalidateRenderState()
 {
 }
 
@@ -58,11 +138,11 @@ FMassEntityManager& FMassRenderStateHelper::GetEntityManager() const
 
 void FMassRenderStateHelper::RemoveSceneProxyCreatedTag()
 {
-	const UScriptStruct* TagType = GetSceneProxyCreatedTagType();
+	const TNotNull<const UScriptStruct*> TagType = GetSceneProxyCreatedTagType();
 	FMassEntityManager& Manager = GetEntityManager();
 	if (Manager.IsProcessing())
 	{
-		Manager.Defer().RemoveElements(EntityHandle, MakeArrayView(&TagType, 1));
+		Manager.Defer().PushCommand<UE::MassEngine::RenderState::Private::FMassCommandRemoveCreatedTags>(EntityHandle, TagType);
 	}
 	else
 	{

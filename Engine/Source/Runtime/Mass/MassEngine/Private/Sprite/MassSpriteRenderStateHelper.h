@@ -66,11 +66,10 @@ public:
 		return EMassRenderStateChange::Transform | EMassRenderStateChange::Selection | EMassRenderStateChange::EditorSpriteVisualization
 			| EMassRenderStateChange::RenderStateDirty;
 	}
+
 	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
-	/** Each of these takes the annotation path while the icon renders as an annotation, and the proxy path otherwise. */
-	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
-	virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
+
+	/** A live annotation counts as render state, as a live proxy does. */
 	virtual bool IsRenderStateCreated() const override;
 	//~ End FMassRenderStateHelper interface
 
@@ -102,11 +101,23 @@ protected:
 	 * The desc refreshes every time, since every change this kind hears about feeds it.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+
 	/**
 	 * The annotation in place of the proxy while annotations are enabled, retried rather than falling back to the proxy when its creation fails.
-	 * The base create pass has already answered a live annotation through IsRenderStateCreated.
+	 * The create rule has already answered a live annotation through IsRenderStateCreated.
 	 */
-	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
+	virtual EMassRenderStateCreateResult CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context) override;
+
+	/** Each of these two takes the annotation path while the icon renders as an annotation, and the proxy path otherwise. */
+	virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+	virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+
+	/**
+	 * A live annotation is always invalidated, and without the primitive rebuild sweep:
+	 * it has no PSO precache to re-arm, and the other primitive kinds on the entity are not its to rebuild.
+	 */
+	virtual bool PreInvalidateRenderState() override;
+	virtual void PostInvalidateRenderState() override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
@@ -129,6 +140,12 @@ private:
 
 	/** The hit proxy the annotation draws with, released with the annotation entity rather than with stream history. */
 	TRefCountPtr<HHitProxy> AnnotationHitProxy;
+
+	/**
+	 * Set by PreInvalidateRenderState when it invalidates an annotation, whose handle the release that follows resets.
+	 * PostInvalidateRenderState reads it, only ever right after the PreInvalidateRenderState that wrote it.
+	 */
+	bool bInvalidatingAnnotation = false;
 };
 
 #endif // WITH_EDITOR

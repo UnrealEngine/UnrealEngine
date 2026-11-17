@@ -112,17 +112,20 @@ protected:
 	 * Everything else authored on a group arrives through its instances, via UMassDirtyRenderISMInstanceProcessor.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+
 	/**
-	 * A group with no live instances must not build a proxy, a zombie rendering nothing, so the create pass destroys the group entity instead.
+	 * NothingToPresent for a group with no live instances, ahead of the precache wait.
+	 * Such a group must not create render state, a zombie rendering nothing, so the create pass destroys the group entity instead.
 	 * The tombstone paths queue that destroy themselves, and the command dedupes.
 	 * A group an external producer populates empty has no pending destroy, so this check is what destroys it.
 	 */
-	virtual bool HasSomethingToPresent() const override;
+	virtual EMassRenderStatePreCreateResult PreCreateRenderState() override;
+
 	/**
 	 * Rebuilds the group bounds right before each proxy build attempt,
 	 * coalescing every instance move and removal since the last proxy into one walk of the group per attempt.
 	 */
-	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
+	virtual EMassRenderStateCreateResult CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;

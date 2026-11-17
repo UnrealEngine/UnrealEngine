@@ -18,7 +18,7 @@ struct FMassLightRadianceFragment;
 struct FMassLocalLightProxyBuilder;
 
 /**
- * The render state of one light entity: the FMassRenderStateHelper contract over an FLightSceneProxy.
+ * The render state of one light entity: the FMassRenderStateHelper operations over an FLightSceneProxy.
  *
  * Owns the live proxy, the create gate and the light component id, plus the FMassLocalLightProxyBuilder holding the desc for the light type the entity authors.
  * A light type change swaps the builder for one seeded for the new type, so the entity keeps its render state through it.
@@ -60,18 +60,38 @@ public:
 		return SceneProxy;
 	}
 
-	/** Whether the light gets a proxy: the authored fragments describe one that renders and the process can render. */
-	bool ShouldCreateRenderState() const
-	{
-		return bShouldCreateRenderState;
-	}
-
 	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * Creates the light's entity with a new proxy and its transform when the gate is open and a scene renders.
+	 * Whether the light gets render state: the authored fragments describe a light that renders, the process can render,
+	 * and a builder exists for the light type.
+	 */
+	virtual bool ShouldCreateRenderState() const override
+	{
+		return bShouldCreateRenderState && Builder.IsValid();
+	}
+
+	virtual bool IsRenderStateCreated() const override
+	{
+		return SceneProxy != nullptr;
+	}
+
+	/** Not RenderStateDirty: that is the primitive sweep, and the light's own rebuild request is LightRenderStateInvalidated. */
+	virtual EMassRenderStateChange GetHandledChanges() const override
+	{
+		return EMassRenderStateChange::Transform | EMassRenderStateChange::LightDynamicProperty | EMassRenderStateChange::LightRenderStateInvalidated;
+	}
+
+	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
+	//~ End FMassRenderStateHelper interface
+
+private:
+	//~ Begin FMassRenderStateHelper interface
+	/**
+	 * Creates the light's entity with a new proxy and its transform when a scene renders.
 	 * Done either way, so the light leaves the create query.
 	 */
-	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
+	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
+
 	/**
 	 * LightRenderStateInvalidated refreshes the desc and rebuilds.
 	 * LightDynamicProperty updates the live proxy in place when the builder can
@@ -79,26 +99,15 @@ public:
 	 * Transform updates the live proxy in place.
 	 * The desc holds no transform.
 	 */
-	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+	virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+
 	/**
 	 * Releases the light's entity: FLightSceneExtension removes the light and deletes the proxy when it consumes the deletion.
 	 * The scene owns the proxy from the moment the entity carries it, so nothing is deleted here.
 	 */
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
-	virtual bool IsRenderStateCreated() const override
-	{
-		return SceneProxy != nullptr;
-	}
-	virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
-	/** Not RenderStateDirty: that is the primitive sweep, and the light's own rebuild request is LightRenderStateInvalidated. */
-	virtual EMassRenderStateChange GetHandledChanges() const override
-	{
-		return EMassRenderStateChange::Transform | EMassRenderStateChange::LightDynamicProperty | EMassRenderStateChange::LightRenderStateInvalidated;
-	}
-	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
+	virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
 	//~ End FMassRenderStateHelper interface
 
-private:
 	/** The authored light fragments of the entity, read by handle. */
 	struct FAuthoredFragments
 	{

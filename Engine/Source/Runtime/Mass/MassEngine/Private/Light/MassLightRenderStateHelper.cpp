@@ -102,13 +102,8 @@ void FMassLightRenderStateHelper::ResetBuilderForLightType(const EMassLightType 
 	}
 }
 
-EMassRenderStateCreateResult FMassLightRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+EMassRenderStateCreateResult FMassLightRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
 {
-	if (SceneProxy || !bShouldCreateRenderState || !Builder)
-	{
-		return EMassRenderStateCreateResult::Done;
-	}
-
 	// Without a scene the pass still runs, so the light leaves the query tagged and is not re-examined every frame.
 	FSceneInterface* Scene = Context.GetScene();
 	if (!Scene)
@@ -133,7 +128,7 @@ EMassRenderStateCreateResult FMassLightRenderStateHelper::TryCreateRenderState(F
 	return EMassRenderStateCreateResult::Done;
 }
 
-EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
 	const bool bInvalidated = EnumHasAnyFlags(Changes, EMassRenderStateChange::LightRenderStateInvalidated);
 	const bool bRadianceChanged = EnumHasAnyFlags(Changes, EMassRenderStateChange::LightDynamicProperty);
@@ -184,12 +179,8 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMas
 		}
 		else
 		{
-			// With neither a proxy to drop nor one to create, the refreshed desc is all the change amounts to.
-			const bool bCreates = RefreshDesc(Authored);
-			if (SceneProxy || bCreates)
-			{
-				return EMassRenderStateApplyResult::RebuildProxy;
-			}
+			RefreshDesc(Authored);
+			return EMassRenderStateApplyResult::RebuildProxy;
 		}
 	}
 
@@ -202,7 +193,7 @@ EMassRenderStateApplyResult FMassLightRenderStateHelper::ApplyChanges(const EMas
 	return EMassRenderStateApplyResult::Applied;
 }
 
-void FMassLightRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+void FMassLightRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
 	if (!SceneProxy)
 	{
@@ -216,12 +207,4 @@ void FMassLightRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateCont
 TNotNull<const UScriptStruct*> FMassLightRenderStateHelper::GetSceneProxyCreatedTagType() const
 {
 	return FMassLightSceneProxyCreatedTag::StaticStruct();
-}
-
-void FMassLightRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
-{
-	DestroyRenderState(Context);
-	// Cleared even without a proxy: a light that could not be added when it was last tagged
-	// gets another look at the next create pass.
-	RemoveSceneProxyCreatedTag();
 }

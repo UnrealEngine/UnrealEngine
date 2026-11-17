@@ -16,7 +16,7 @@ struct FMassDecalUpdateContext;
 #define UE_API MASSENGINE_API
 
 /**
- * The render state of one decal entity: the FMassRenderStateHelper contract over an FDeferredDecalProxy, with no UDecalComponent and no actor.
+ * The render state of one decal entity: the FMassRenderStateHelper operations over an FDeferredDecalProxy, with no UDecalComponent and no actor.
  * Derives straight from FMassRenderStateHelper: like lights, decals build from a plain desc and have no primitive component.
  * Every FSceneInterface decal call goes through FMassDecalUpdateContext or FMassDestroyRenderStateContext.
  *
@@ -35,31 +35,16 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 	virtual ~FMassDecalRenderStateHelper() override = default;
 
 	//~ Begin FMassRenderStateHelper interface
-	/**
-	 * Builds the proxy and queues its addition through the context's decal batch when the gate is open and the world has a render scene.
-	 * Done either way, so the decal leaves the create query.
-	 */
-	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
-
-	/**
-	 * DecalRenderStateInvalidated refreshes the gate and rebuilds.
-	 * Transform and DecalVisualProperty update the live proxy in place.
-	 * A DecalVisualProperty change that flips the gate or touches a field the proxy cannot take in place rebuilds instead.
-	 */
-	UE_API virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
-
-	/**
-	 * Queues the proxy for removal through Context, or removes it from the scene right away without one.
-	 * The scene owns the proxy from the moment it was added, so nothing is deleted here.
-	 */
-	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	/** Whether the decal gets render state, from the cached gate. */
+	virtual bool ShouldCreateRenderState() const override
+	{
+		return bShouldCreateRenderState;
+	}
 
 	virtual bool IsRenderStateCreated() const override
 	{
 		return SceneProxy != nullptr;
 	}
-
-	UE_API virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
 
 	/** Not RenderStateDirty: that is the primitive sweep, and the decal's own rebuild request is DecalRenderStateInvalidated. */
 	virtual EMassRenderStateChange GetHandledChanges() const override
@@ -69,12 +54,6 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 
 	UE_API virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
 	//~ End FMassRenderStateHelper interface
-
-	/** Whether the decal gets a proxy, from the cached gate. */
-	bool ShouldCreateRenderState() const
-	{
-		return bShouldCreateRenderState;
-	}
 
 	/**
 	 * Recomputes the cached gate from the authored fragment and returns it.
@@ -95,6 +74,28 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 	{
 		return SceneProxy;
 	}
+
+protected:
+	//~ Begin FMassRenderStateHelper interface
+	/**
+	 * Builds the proxy and queues its addition through the context's decal batch when the world has a render scene.
+	 * Done either way, so the decal leaves the create query.
+	 */
+	UE_API virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
+
+	/**
+	 * DecalRenderStateInvalidated refreshes the gate and rebuilds.
+	 * Transform and DecalVisualProperty update the live proxy in place.
+	 * A DecalVisualProperty change that flips the gate or touches a field the proxy cannot take in place rebuilds instead.
+	 */
+	UE_API virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+
+	/**
+	 * Queues the proxy for removal through Context, or removes it from the scene right away without one.
+	 * The scene owns the proxy from the moment it was added, so nothing is deleted here.
+	 */
+	UE_API virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+	//~ End FMassRenderStateHelper interface
 
 private:
 	/** The authored decal fragments of the entity, read by handle. */

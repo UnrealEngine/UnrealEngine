@@ -192,13 +192,8 @@ void FMassDecalRenderStateHelper::UpdateDecalRenderState(const FAuthoredFragment
 		, UE::MassEngine::Decal::Private::MakeUpdateParams(Desc, SceneProxy, FDeferredDecalUpdateParams::EOperationType::Update), Scene);
 }
 
-EMassRenderStateCreateResult FMassDecalRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+EMassRenderStateCreateResult FMassDecalRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
 {
-	if (SceneProxy || !bShouldCreateRenderState)
-	{
-		return EMassRenderStateCreateResult::Done;
-	}
-
 	// Defensive: the only context without a decal batch is a world without a scene, and the create pass does not run for one.
 	FMassDecalUpdateContext* DecalContext = Context.GetDecalContext();
 	if (!DecalContext)
@@ -213,7 +208,7 @@ EMassRenderStateCreateResult FMassDecalRenderStateHelper::TryCreateRenderState(F
 	return EMassRenderStateCreateResult::Done;
 }
 
-EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
 	// A move cannot open the gate, so without a proxy only the decal signals have anything to do.
 	if (!SceneProxy && !EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalVisualProperty | EMassRenderStateChange::DecalRenderStateInvalidated))
@@ -229,9 +224,8 @@ EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChanges(const EMas
 
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalRenderStateInvalidated))
 	{
-		// With neither a proxy to drop nor one to create, the refreshed gate is all the change amounts to.
-		const bool bCreates = RefreshShouldCreateRenderState(Authored->Decal);
-		return (SceneProxy || bCreates) ? EMassRenderStateApplyResult::RebuildProxy : EMassRenderStateApplyResult::Applied;
+		RefreshShouldCreateRenderState(Authored->Decal);
+		return EMassRenderStateApplyResult::RebuildProxy;
 	}
 
 	if (EnumHasAnyFlags(Changes, EMassRenderStateChange::DecalVisualProperty))
@@ -251,7 +245,7 @@ EMassRenderStateApplyResult FMassDecalRenderStateHelper::ApplyChanges(const EMas
 	return EMassRenderStateApplyResult::Applied;
 }
 
-void FMassDecalRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+void FMassDecalRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
 	if (!SceneProxy)
 	{
@@ -264,13 +258,6 @@ void FMassDecalRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateCont
 
 	// Ownership passed to the scene: the RemoveFromSceneAndDelete operation deletes the proxy on the render thread.
 	SceneProxy = nullptr;
-}
-
-void FMassDecalRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
-{
-	DestroyRenderState(Context);
-	// Cleared even without a proxy: a decal that could not be added when it was last tagged gets another look at the next create pass.
-	RemoveSceneProxyCreatedTag();
 }
 
 TNotNull<const UScriptStruct*> FMassDecalRenderStateHelper::GetSceneProxyCreatedTagType() const

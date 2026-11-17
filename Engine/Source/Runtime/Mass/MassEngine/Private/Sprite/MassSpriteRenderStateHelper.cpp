@@ -176,7 +176,7 @@ void FMassSpriteRenderStateHelper::WriteAnnotationComponents(const EMassRenderSt
 	}
 }
 
-EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
+EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context)
 {
 	// The cvar picks the path for render state created from here on; an entity created before a change keeps its proxy until rebuilt.
 	if (UE::StateStream::Annotation::IsEnabled())
@@ -202,21 +202,21 @@ EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreateRenderStateAfte
 		return EMassRenderStateCreateResult::Done;
 	}
 
-	return Super::CreateRenderStateAfterGate(Context);
+	return Super::CreatePrimitiveRenderState(Context);
 }
 
-EMassRenderStateApplyResult FMassSpriteRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+EMassRenderStateApplyResult FMassSpriteRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
 	if (!AnnotationHandle.IsHandleValid())
 	{
-		return Super::ApplyChanges(Changes, Context);
+		return Super::ApplyChangesInPlace(Changes, Context);
 	}
 
 	WriteAnnotationComponents(Changes);
 	return EMassRenderStateApplyResult::Applied;
 }
 
-void FMassSpriteRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+void FMassSpriteRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
 	if (AnnotationHandle.IsHandleValid())
 	{
@@ -224,19 +224,23 @@ void FMassSpriteRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateCon
 		AnnotationHitProxy.SafeRelease();
 		return;
 	}
-	Super::DestroyRenderState(Context);
+	Super::ReleaseRenderState(Context);
 }
 
-void FMassSpriteRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
+bool FMassSpriteRenderStateHelper::PreInvalidateRenderState()
 {
-	if (AnnotationHandle.IsHandleValid())
+	bInvalidatingAnnotation = AnnotationHandle.IsHandleValid();
+	return bInvalidatingAnnotation || Super::PreInvalidateRenderState();
+}
+
+void FMassSpriteRenderStateHelper::PostInvalidateRenderState()
+{
+	if (bInvalidatingAnnotation)
 	{
-		AnnotationHandle.ReleaseEntityData();
-		AnnotationHitProxy.SafeRelease();
-		RemoveSceneProxyCreatedTag();
+		bInvalidatingAnnotation = false;
 		return;
 	}
-	Super::InvalidateRenderState(Context);
+	Super::PostInvalidateRenderState();
 }
 
 bool FMassSpriteRenderStateHelper::IsRenderStateCreated() const

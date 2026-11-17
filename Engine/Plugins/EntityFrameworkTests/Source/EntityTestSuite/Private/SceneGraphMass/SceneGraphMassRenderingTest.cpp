@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
+#include "HAL/PlatformProcess.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
 #include "Mass/Executor.h"
@@ -27,6 +28,7 @@
 #include "Misc/ScopeExit.h"
 #include "ObjectCacheContext.h"
 #include "ObjectCacheEventSink.h"
+#include "RenderingThread.h"
 #include "SceneGraphMassCVarNames.h"
 #include "SceneGraphTestFixtures.h"
 #include "SceneTypes.h"
@@ -211,6 +213,7 @@ static verse::material* CreateWrappedSlotMaterial(const bool bUsableWithInstance
 static const TCHAR* BatchingProcessorClassPath = TEXT("/Script/MassEngine.MassInstantiateStaticMeshAndCreateISMRenderStateProcessor");
 static const TCHAR* SetupProcessorClassPath = TEXT("/Script/MassEngine.MassSetupRenderStateProcessor");
 static const TCHAR* DirtyInstanceProcessorClassPath = TEXT("/Script/MassEngine.MassDirtyRenderISMInstanceProcessor");
+static const TCHAR* CreateProcessorClassPath = TEXT("/Script/MassEngine.MassCreateRenderStateProcessor");
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMMaterialUsageOptOutTest, TEST_NAME_ROOT ".ISMBatching.MaterialWithoutUsageFlagOptsOut", WorldTestFlags)
 bool FSceneGraphMassISMMaterialUsageOptOutTest::RunTest(const FString& Parameters)
@@ -943,6 +946,133 @@ bool FSceneGraphMassISMGroupChunkSharingTest::RunTest(const FString& Parameters)
 	UTEST_NOT_NULL(TEXT("The sphere batches into an ISM group"), SphereLink);
 	UTEST_TRUE(TEXT("Different meshes batch into different groups"), CubeLink->LinkedEntityHandle != SphereLink->LinkedEntityHandle);
 	UTEST_TRUE(TEXT("The two groups share a chunk"), DoEntitiesShareAChunk(*Fixture.EntityManager, CubeLink->LinkedEntityHandle, SphereLink->LinkedEntityHandle));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// An instance leaving its group, re-keyed by the dirty-instance processor or removed with its entity,
+// releases the group's render state and returns the group to the create query.
+// The group's mesh and materials did not change, so it is not invalidated: no RenderStateDirty rebuild is pending.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMInstanceChangeRecreatesGroupTest
+	, TEST_NAME_ROOT ".ISMBatching.InstanceChangeRecreatesItsGroupWithoutInvalidatingIt", WorldTestFlags)
+bool FSceneGraphMassISMInstanceChangeRecreatesGroupTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// Three instances of one group: one is re-keyed, one is removed, and the third keeps the group alive.
+	verse::entity* RekeyedChild = nullptr;
+	verse::mesh_component* RekeyedMesh = Fixture.CreateDetachedMeshChild(*this, RekeyedChild);
+	verse::entity* RemovedChild = nullptr;
+	verse::mesh_component* RemovedMesh = Fixture.CreateDetachedMeshChild(*this, RemovedChild);
+	verse::entity* RemainingChild = nullptr;
+	verse::mesh_component* RemainingMesh = Fixture.CreateDetachedMeshChild(*this, RemainingChild);
+	if (!RekeyedMesh || !RemovedMesh || !RemainingMesh)
+	{
+		return false;
+	}
+	UTEST_TRUE(TEXT("Adding the mesh children outside Mass processing succeeds")
+		, Fixture.RootEntity->AddEntitiesNative({ RekeyedChild, RemovedChild, RemainingChild }));
+	verse::material* Material = CreateWrappedSlotMaterial(true);
+	RekeyedMesh->SetMaterial(Material, 0);
+	RemovedMesh->SetMaterial(Material, 0);
+	RemainingMesh->SetMaterial(Material, 0);
+
+	// The dirty-instance processor subscribes to its signals during initialization, so it must exist before the visual change below raises them.
+	// Outered to the test world so its initialization can reach the signal subsystem.
+	UMassProcessor* DirtyProcessor = CreateProcessorByPath(*this, Fixture, DirtyInstanceProcessorClassPath, Fixture.WorldWrapper.GetTestWorld());
+	UMassProcessor* BatchingProcessor = CreateProcessorByPath(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* CreateProcessor = CreateProcessorByPath(*this, Fixture, CreateProcessorClassPath);
+	if (!DirtyProcessor || !BatchingProcessor || !CreateProcessor)
+	{
+		return false;
+	}
+
+	RunProcessor(Fixture, BatchingProcessor);
+	const FMassRenderISMLinkFragment* RekeyedLink = UE::SceneGraphAPI::Mass::GetEntityView(RekeyedChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	const FMassRenderISMLinkFragment* RemovedLink = UE::SceneGraphAPI::Mass::GetEntityView(RemovedChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	const FMassRenderISMLinkFragment* RemainingLink = UE::SceneGraphAPI::Mass::GetEntityView(RemainingChild).GetConstSharedFragmentDataPtr<FMassRenderISMLinkFragment>();
+	UTEST_TRUE(TEXT("The three meshes batch into ISM groups"), RekeyedLink && RemovedLink && RemainingLink);
+	const FMassEntityHandle GroupHandle = RemainingLink->LinkedEntityHandle;
+	UTEST_TRUE(TEXT("The three meshes share one group"), RekeyedLink->LinkedEntityHandle == GroupHandle && RemovedLink->LinkedEntityHandle == GroupHandle);
+
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+	const auto IsGroupTagged = [&EntityManager, GroupHandle]()
+	{
+		return EntityManager.IsEntityValid(GroupHandle) && FMassEntityView(EntityManager, GroupHandle).HasTag<FMassSceneProxyCreatedTag>();
+	};
+	// A create waits while the group's PSOs compile, so the pass runs until the group is tagged.
+	const auto RunCreatePassUntilGroupIsTagged = [&Fixture, CreateProcessor, &IsGroupTagged]()
+	{
+		constexpr int32 MaxPassRuns = 500;
+		constexpr float SecondsBetweenPassRuns = 0.005f;
+		for (int32 PassRun = 0; PassRun < MaxPassRuns; ++PassRun)
+		{
+			RunProcessor(Fixture, CreateProcessor);
+			FlushRenderingCommands();
+			if (IsGroupTagged())
+			{
+				return true;
+			}
+			FPlatformProcess::Sleep(SecondsBetweenPassRuns);
+		}
+		return false;
+	};
+	const auto CheckGroupAwaitsRecreate = [this, &EntityManager, GroupHandle, &IsGroupTagged](const TCHAR* When)
+	{
+		if (!EntityManager.IsEntityValid(GroupHandle))
+		{
+			AddError(FString::Printf(TEXT("%s: the group is gone"), When));
+			return;
+		}
+		const FMassPrimitiveRenderStateHelper& GroupHelper = FMassEntityView(EntityManager, GroupHandle)
+			.GetFragmentData<FMassPrimitiveRenderStateFragment>().GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+		TestFalse(FString::Printf(TEXT("%s: the group is back in the create query"), When), IsGroupTagged());
+		TestFalse(FString::Printf(TEXT("%s: the group holds no render state"), When), GroupHelper.IsRenderStateCreated());
+		TestFalse(FString::Printf(TEXT("%s: the group is not invalidated, so no RenderStateDirty rebuild is pending"), When), GroupHelper.IsRenderStateDirty());
+	};
+
+	// Without a rendering RHI the gate refuses every create, so a tagged group holds nothing and the recreate has nothing live to release.
+	const auto CheckTaggedGroupHoldsRenderState = [this, &EntityManager, GroupHandle](const TCHAR* When)
+	{
+		if (!FApp::CanEverRender())
+		{
+			return;
+		}
+		const FMassPrimitiveRenderStateHelper& GroupHelper = FMassEntityView(EntityManager, GroupHandle)
+			.GetFragmentData<FMassPrimitiveRenderStateFragment>().GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+		TestTrue(FString::Printf(TEXT("%s: the tagged group holds render state"), When), GroupHelper.IsRenderStateCreated());
+	};
+
+	UTEST_TRUE(TEXT("The create pass tags the group"), RunCreatePassUntilGroupIsTagged());
+	CheckTaggedGroupHoldsRenderState(TEXT("Before the re-key"));
+
+	// Swaps the visualization shared fragment and raises MeshVisualPropertyChanged on the entity.
+	// The dirty-instance processor answers with a re-key.
+	RekeyedMesh->SetCastShadow(!RekeyedMesh->GetCastShadow());
+	RunProcessor(Fixture, DirtyProcessor);
+	UTEST_NULL(TEXT("The visual change unlinks the instance from the group")
+		, UE::SceneGraphAPI::Mass::GetEntityView(RekeyedChild).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	CheckGroupAwaitsRecreate(TEXT("After a re-key"));
+
+	UTEST_TRUE(TEXT("The create pass tags the group again"), RunCreatePassUntilGroupIsTagged());
+	CheckTaggedGroupHoldsRenderState(TEXT("After the re-key recreate"));
+
+	UTEST_TRUE(TEXT("Removing a mesh child from the scene succeeds"), Fixture.RootEntity->RemoveEntitiesNative({ RemovedChild }));
+	// The removal defers the destroy to the next command flush, where the ISM destroy observer runs.
+	EntityManager.FlushCommands();
+	CheckGroupAwaitsRecreate(TEXT("After a removal"));
+
+	UTEST_TRUE(TEXT("The create pass tags the group once more"), RunCreatePassUntilGroupIsTagged());
+	CheckTaggedGroupHoldsRenderState(TEXT("After the removal recreate"));
 	return true;
 }
 

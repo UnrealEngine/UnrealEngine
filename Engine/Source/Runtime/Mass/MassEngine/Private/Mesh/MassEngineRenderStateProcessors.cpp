@@ -12,6 +12,7 @@
 #include "MassEngineSceneUtils.h"
 #include "MassEngineTypes.h"
 #include "MassRenderStateBindings.h"
+#include "MassRenderStateCreatedTagCommands.h"
 #include "MassSignalSubsystem.h"
 #include "MassUpdateRenderStateContext.h"
 #include "Mesh/MassEngineMeshUtils.h"
@@ -160,34 +161,22 @@ namespace UE::MassEngine::RenderState::Private
 		}
 	}
 
-	// The binding names its created tag at runtime, so the tag goes to a runtime-typed list command as a one-element view.
-	// One command for the entities of one binding that one query run tags, pushed for the first of them:
-	// a command per entity changes the composition of one entity at a time when the buffer is flushed.
-	// Past the first entity the adds go straight to the cached command, without the checks of PushUniqueCommand:
-	// the chunks of the query run must be visited one after the other, against the same command buffer (ForEachEntityChunk, not ParallelForEachEntityChunk).
-	static void AppendToAddCreatedTagCommand(FMassExecutionContext& Context, const FMassEntityHandle Entity, const FMassRenderStateBinding& Binding, FMassCommandAddElementList*& InOutCommand)
+	// One batched command per command buffer: its runtime-typed AddElements and RemoveElements push one command per call.
+	// A pass pushes the entities of one chunk in one call.
+	static void AddCreatedTag(FMassExecutionContext& Context, const TConstArrayView<FMassEntityHandle> Entities, const FMassRenderStateBinding& Binding)
 	{
-		if (InOutCommand == nullptr)
+		if (!Entities.IsEmpty())
 		{
-			InOutCommand = &Context.Defer().PushUniqueCommand<FMassCommandAddElementList>(MakeArrayView(&Binding.SceneProxyCreatedTagType, 1));
+			Context.Defer().PushCommand<FMassCommandAddCreatedTags>(Entities, Binding.SceneProxyCreatedTagType);
 		}
-		InOutCommand->Add(Entity);
 	}
 
-	// One command for the entities of one binding that one query run untags, like AppendToAddCreatedTagCommand; the dirty pass runs its queries once per signalled archetype.
-	static void AppendToRemoveCreatedTagCommand(FMassExecutionContext& Context, const FMassEntityHandle Entity, const FMassRenderStateBinding& Binding, FMassCommandRemoveElementList*& InOutCommand)
+	static void RemoveCreatedTag(FMassExecutionContext& Context, const TConstArrayView<FMassEntityHandle> Entities, const FMassRenderStateBinding& Binding)
 	{
-		if (InOutCommand == nullptr)
+		if (!Entities.IsEmpty())
 		{
-			InOutCommand = &Context.Defer().PushUniqueCommand<FMassCommandRemoveElementList>(MakeArrayView(&Binding.SceneProxyCreatedTagType, 1));
+			Context.Defer().PushCommand<FMassCommandRemoveCreatedTags>(Entities, Binding.SceneProxyCreatedTagType);
 		}
-		InOutCommand->Add(Entity);
-	}
-
-	// One command for the entities of a chunk.
-	static void RemoveCreatedTagFromChunk(FMassExecutionContext& Context, const TConstArrayView<FMassEntityHandle> Entities, const FMassRenderStateBinding& Binding)
-	{
-		Context.Defer().RemoveElements(Entities, MakeArrayView(&Binding.SceneProxyCreatedTagType, 1));
 	}
 
 	// The binding's render-state fragments of one chunk,
@@ -199,8 +188,9 @@ namespace UE::MassEngine::RenderState::Private
 	}
 
 	static void CreateChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassCreateRenderStateContext& CreateContext
-		, FMassCommandAddElementList*& InOutCreatedTagCommand)
+		, TArray<FMassEntityHandle>& CreatedEntitiesScratch)
 	{
+		CreatedEntitiesScratch.Reset();
 		const TArrayView<FMassRenderStateFragmentBase> RenderStateFragments = GetRenderStateFragments(Context, Binding);
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
@@ -212,7 +202,7 @@ namespace UE::MassEngine::RenderState::Private
 			switch (Helper.TryCreateRenderState(CreateContext))
 			{
 			case EMassRenderStateCreateResult::Done:
-				AppendToAddCreatedTagCommand(Context, Entity, Binding, InOutCreatedTagCommand);
+				CreatedEntitiesScratch.Add(Entity);
 				break;
 			case EMassRenderStateCreateResult::Pending:
 				break;
@@ -221,12 +211,17 @@ namespace UE::MassEngine::RenderState::Private
 				break;
 			}
 		}
+		AddCreatedTag(Context, CreatedEntitiesScratch, Binding);
 	}
 
 	static void ApplyChangesChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassSignalNameLookup& EntitySignals, TArray<FName>& SignalsScratch
-		, FMassUpdateRenderStateContext& UpdateContext, FMassCommandRemoveElementList*& InOutRemoveCreatedTagCommand)
+		, FMassUpdateRenderStateContext& UpdateContext, TArray<FMassEntityHandle>& RebuiltEntitiesScratch)
 	{
+		RebuiltEntitiesScratch.Reset();
 		const TArrayView<FMassRenderStateFragmentBase> RenderStateFragments = GetRenderStateFragments(Context, Binding);
+		// An invalidation clears the tag before this pass sees its signal, and the create pass of this stage then rebuilds and tags the entity.
+		// A removal issued here would land after that addition in the stage's flush, and leave the rebuilt entity untagged.
+		const bool bEntitiesCarryCreatedTag = Context.DoesArchetypeHaveTag(Binding.SceneProxyCreatedTagType);
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FMassEntityHandle Entity = Context.GetEntity(*EntityIt);
@@ -251,9 +246,13 @@ namespace UE::MassEngine::RenderState::Private
 			if (Helper.ApplyChanges(Changes, UpdateContext) == EMassRenderStateApplyResult::RebuildProxy)
 			{
 				Helper.DestroyRenderState(UpdateContext.GetDestroyContext());
-				AppendToRemoveCreatedTagCommand(Context, Entity, Binding, InOutRemoveCreatedTagCommand);
+				if (bEntitiesCarryCreatedTag)
+				{
+					RebuiltEntitiesScratch.Add(Entity);
+				}
 			}
 		}
+		RemoveCreatedTag(Context, RebuiltEntitiesScratch, Binding);
 	}
 
 	static void DestroyChunk(FMassExecutionContext& Context, const FMassRenderStateBinding& Binding, FMassDestroyRenderStateContext* DestroyContext
@@ -270,7 +269,7 @@ namespace UE::MassEngine::RenderState::Private
 		}
 		if (!bEntityDestroyed)
 		{
-			RemoveCreatedTagFromChunk(Context, Context.GetEntities(), Binding);
+			RemoveCreatedTag(Context, Context.GetEntities(), Binding);
 		}
 	}
 }
@@ -375,16 +374,15 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 	}
 
 	FMassCreateRenderStateContext CreateContext(EntityManager);
+	TArray<FMassEntityHandle> CreatedEntitiesScratch;
 
 	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
 	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 	{
 		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
-		// Valid only within this ForEachEntityChunk call: not to be kept across calls
-		FMassCommandAddElementList* CreatedTagCommand = nullptr;
-		BindingQueries[BindingIndex].ForEachEntityChunk(ExecutionContext, [&Binding, &CreateContext, &CreatedTagCommand](FMassExecutionContext& Context)
+		BindingQueries[BindingIndex].ForEachEntityChunk(ExecutionContext, [&Binding, &CreateContext, &CreatedEntitiesScratch](FMassExecutionContext& Context)
 			{
-				UE::MassEngine::RenderState::Private::CreateChunk(Context, Binding, CreateContext, CreatedTagCommand);
+				UE::MassEngine::RenderState::Private::CreateChunk(Context, Binding, CreateContext, CreatedEntitiesScratch);
 			});
 	}
 
@@ -461,16 +459,16 @@ void UMassRenderStateDirtyUpdateProcessor::SignalEntities(FMassEntityManager& En
 	// so the batches span the entities of one archetype, not the frame.
 	FMassUpdateRenderStateContext UpdateContext(EntityManager);
 	TArray<FName> SignalsScratch;
+	TArray<FMassEntityHandle> RebuiltEntitiesScratch;
 
 	const TConstArrayView<FMassRenderStateBinding> Bindings = UE::MassEngine::RenderState::GetBindings();
 	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 	{
 		const FMassRenderStateBinding& Binding = Bindings[BindingIndex];
-		// Valid only within this ForEachEntityChunk call: not to be kept across calls
-		FMassCommandRemoveElementList* RemoveCreatedTagCommand = nullptr;
-		GetBindingQuery(BindingIndex).ForEachEntityChunk(ExecutionContext, [&Binding, &EntitySignals, &SignalsScratch, &UpdateContext, &RemoveCreatedTagCommand](FMassExecutionContext& Context)
+		GetBindingQuery(BindingIndex).ForEachEntityChunk(ExecutionContext
+			, [&Binding, &EntitySignals, &SignalsScratch, &UpdateContext, &RebuiltEntitiesScratch](FMassExecutionContext& Context)
 			{
-				UE::MassEngine::RenderState::Private::ApplyChangesChunk(Context, Binding, EntitySignals, SignalsScratch, UpdateContext, RemoveCreatedTagCommand);
+				UE::MassEngine::RenderState::Private::ApplyChangesChunk(Context, Binding, EntitySignals, SignalsScratch, UpdateContext, RebuiltEntitiesScratch);
 			});
 	}
 	// The context flushes as it goes out of scope, on the game thread the pass runs on.

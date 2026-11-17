@@ -27,7 +27,7 @@ enum EShaderPlatform : uint16;
 /**
  * Helper to handle all the communication to the renderer from Mass for all type of primitives.
  *
- * Implements the FMassRenderStateHelper contract over an FPrimitiveSceneProxy: the proxy creation state machine, PSO precaching,
+ * Implements the FMassRenderStateHelper operations over an FPrimitiveSceneProxy: the proxy creation state machine, PSO precaching,
  * the entity hit proxy and the in-place transform, selection and level-editing updates are shared by every primitive kind.
  * A kind supplies the desc, the proxy construction and RefreshFromFragments,
  * which re-derives the desc from the kind's authored fragments.
@@ -95,37 +95,15 @@ public:
 	EComponentMobility::Type GetMobility() const;
 
 	//~ Begin FMassRenderStateHelper interface
-	/**
-	 * The create pass over one primitive, and the owner of its create state:
-	 * DestroyEntity unless HasSomethingToPresent, then waits out a delayed PSO precache,
-	 * Done when the render state exists or ShouldCreateRenderState refuses it, and CreateRenderStateAfterGate otherwise.
-	 * Pending while precaching, or when the creation produced no render state, so the pass retries.
-	 * A kind customizes the creation through HasSomethingToPresent and CreateRenderStateAfterGate.
-	 */
-	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) final override;
-	/**
-	 * RefreshFromFragments for the kind, then the in-place updates the live proxy takes:
-	 * transform, and in the editor selection and level-editing state.
-	 * Any other handled change moved fields the proxy copied at construction,
-	 * so the PSO precache is re-armed and RebuildProxy returned.
-	 */
-	UE_API virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
-	UE_API virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	/** The entry point taking a removal batch, which the IPrimitiveComponent overload below would otherwise hide. */
+	using FMassRenderStateHelper::DestroyRenderState;
+
 	/**
 	 * Detaches from the render asset streamer.
 	 * The streamer keeps the primitive across proxy rebuilds, as it keeps a component across render state recreation.
 	 */
 	UE_API virtual void OnReleased() override;
-	/**
-	 * Destroys the proxy within the calling frame and clears the created tag,
-	 * then raises RenderStateDirty so the dirty pass re-arms the PSO precache.
-	 * Also acts without a proxy on a primitive the create pass gated out, so the next create pass runs ShouldCreateRenderState again.
-	 * Deferring the destruction is not safe:
-	 * dirty can mean the proxy's cached material state (e.g. the raw MaterialUB captured in its Nanite shading pipelines)
-	 * already references a uniform buffer released by a shader recompile,
-	 * and any dispatch before a deferred rebuild binds freed memory.
-	 */
-	UE_API virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
+
 	/**
 	 * FMassSceneProxyCreatedTag, the primitive kinds' tag.
 	 * A primitive kind that must be gated apart from the meshes overrides it.
@@ -144,14 +122,17 @@ public:
 	UE_API virtual UWorld* GetWorld() const override;
 	UE_API virtual FSceneInterface* GetScene() const override;
 	UE_API virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
+
 	/** The IPrimitiveComponent form of InvalidateRenderState, with no removal batch. */
 	UE_API virtual void MarkRenderStateDirty() override;
+
 	/**
 	 * The engine's entry, reached outside the destroy pass by sweeps such as UStaticMesh::PreEditChange.
-	 * Invalidates the render state when a proxy exists,
-	 * so the passes rebuild the proxy from the asset as it stands whether or not the sweep recreates it.
+	 * Invalidates the render state when it is created or its creation was gated out.
+	 * The passes then rebuild it from the asset as it stands, or run the gate again, whether or not the sweep recreates it.
 	 */
 	UE_API virtual void DestroyRenderState() override;
+
 	/**
 	 * The creation, reached from the create pass and from engine sweeps
 	 * such as FStaticMeshComponentRecreateRenderStateContext on a mesh reimport.
@@ -198,26 +179,71 @@ public:
 protected:
 	/**
 	 * Re-derives the desc, and the bounds where the kind computes them, from the entity's authored fragments for Changes.
-	 * Called by ApplyChanges before anything is pushed to the proxy,
+	 * Called by ApplyChangesInPlace before anything is pushed to the proxy,
 	 * so both the in-place updates and a rebuild read a current desc.
 	 * Reads by entity handle: the derived fragments the kind's setup added
 	 * are present by the time a signal reaches the entity.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) = 0;
 
+	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * Whether the primitive has anything to draw: when it has not, the create pass destroys its entity instead of building render state.
-	 * Checked first, ahead of the gate, and true unless a kind overrides it.
+	 * Waits out a delayed PSO precache: Pending while it runs, and the delayed state reset once it is over.
+	 * A kind that can run out of things to draw overrides it to answer NothingToPresent first.
 	 */
-	UE_API virtual bool HasSomethingToPresent() const;
+	UE_API virtual EMassRenderStatePreCreateResult PreCreateRenderState() override;
+
+	/** Remembers the entity is tagged without render state, so an invalidation runs the gate again. */
+	UE_API virtual void OnCreateGatedOut() override;
 
 	/**
-	 * The creation, once TryCreateRenderState found no render state, no precache to wait on, and a gate that passed.
+	 * Clears the gated-out and rebuild-pending states, then hands over to CreatePrimitiveRenderState.
+	 * Final so a kind replacing the creation cannot skip the clearing: past the gate, neither state holds.
+	 */
+	UE_API virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) final override;
+
+	/**
+	 * RefreshFromFragments for the kind, then the in-place updates the live proxy takes:
+	 * transform, and in the editor selection and level-editing state.
+	 * Any other handled change moved fields the proxy copied at construction,
+	 * so the PSO precache is re-armed and RebuildProxy returned.
+	 * A creation delayed on PSO precaching is released with the re-arm, since it waited on the stale collect.
+	 */
+	UE_API virtual EMassRenderStateApplyResult ApplyChangesInPlace(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
+
+	/**
+	 * Removes the proxy from the scene and resets the creation state, a delayed creation included.
+	 * Also drops the gated-out state: a caller reaching a gated-out primitive clears the created tag, releases the helper, or destroys the entity.
+	 * The other callers, the resets of a delayed creation for two, never reach a gated-out primitive.
+	 */
+	UE_API virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+
+	/**
+	 * Refuses the invalidation without live or delayed render state or a gated-out creation, and while a rebuild is already pending.
+	 * An invalidation also arrives from a PSO callback that may land after the entity died,
+	 * and from inside the create pass, where a tag removal would cancel the tag the pass is adding.
+	 * A gated-out primitive is invalidated without render state, so the next create pass runs ShouldCreateRenderState again.
+	 */
+	UE_API virtual bool PreInvalidateRenderState() override;
+
+	/**
+	 * Marks the rebuild pending and raises RenderStateDirty, so the dirty pass re-arms the PSO precache.
+	 * The render state is gone within the calling frame by then.
+	 * Deferring its destruction is not safe:
+	 * dirty can mean the proxy's cached material state (e.g. the raw MaterialUB captured in its Nanite shading pipelines)
+	 * already references a uniform buffer released by a shader recompile,
+	 * and any dispatch before a deferred rebuild binds freed memory.
+	 */
+	UE_API virtual void PostInvalidateRenderState() override;
+	//~ End FMassRenderStateHelper interface
+
+	/**
+	 * The creation, once the create rule found no render state, no precache to wait on, and a gate that passed.
 	 * The gated-out and rebuild-pending states are already cleared.
 	 * Precaches the PSOs and creates the proxy: Done once it exists, Pending otherwise, so the pass retries.
 	 * A kind that prepares state the proxy build reads, or presents through something other than a proxy, overrides it.
 	 */
-	UE_API virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context);
+	UE_API virtual EMassRenderStateCreateResult CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context);
 
 	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
 	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
@@ -301,9 +327,10 @@ protected:
 
 	EProxyCreationState ProxyState = EProxyCreationState::None;
 	bool bRenderStateDirty = false;
+
 	/**
 	 * Set when the create pass tagged the entity without a proxy because ShouldCreateRenderState refused it, so an invalidation re-runs the gate.
-	 * Cleared by DestroyRenderState, whose callers clear the tag or release the helper, and by a create pass that gets past the gate.
+	 * Cleared by ReleaseRenderState, and by a create pass that gets past the gate.
 	 */
 	bool bCreateGatedOut = false;
 

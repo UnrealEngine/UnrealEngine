@@ -12,7 +12,12 @@
 #include "EntityMassHelper.h"
 #include "Light/MassEngineLightFragments.h"
 #include "LightEntityComponent.h"
+#include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
+#include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineISMGroupUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
@@ -440,6 +445,143 @@ bool FSceneGraphMassGlobalReregisterReevaluatesGatedOutTest::RunTest(const FStri
 namespace SceneGraphMassSceneRecreateTests
 {
 	/**
+	 * A kind without a renderer, held by a primitive render-state fragment so the passes drive it under any RHI.
+	 * Its gate is open, a create holds render state, and a RenderStateDirty change always asks for a rebuild.
+	 */
+	struct FFakeRebuildingRenderStateHelper final : public FMassRenderStateHelper
+	{
+		using Super = FMassRenderStateHelper;
+
+		FFakeRebuildingRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager)
+			: Super(InEntityHandle, InEntityManager)
+		{
+		}
+
+		//~ Begin FMassRenderStateHelper interface
+		virtual bool ShouldCreateRenderState() const override
+		{
+			return true;
+		}
+
+		virtual bool IsRenderStateCreated() const override
+		{
+			return bLive;
+		}
+
+		virtual EMassRenderStateChange GetHandledChanges() const override
+		{
+			return EMassRenderStateChange::RenderStateDirty;
+		}
+
+		virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override
+		{
+			return FMassSceneProxyCreatedTag::StaticStruct();
+		}
+		//~ End FMassRenderStateHelper interface
+
+		bool bLive = false;
+		int32 NumCreateCalls = 0;
+
+	protected:
+		//~ Begin FMassRenderStateHelper interface
+		virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override
+		{
+			++NumCreateCalls;
+			bLive = true;
+			return EMassRenderStateCreateResult::Done;
+		}
+
+		virtual EMassRenderStateApplyResult ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override
+		{
+			return EMassRenderStateApplyResult::RebuildProxy;
+		}
+
+		virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override
+		{
+			bLive = false;
+		}
+		//~ End FMassRenderStateHelper interface
+	};
+}
+
+/**
+ * An invalidation releases the render state and clears the created tag before the dirty pass sees its RenderStateDirty signal.
+ * The dirty pass then asks for the rebuild of an entity that carries no tag, in the stage whose create pass rebuilds and tags it.
+ * Both passes defer into one flush, where a tag removal lands after the tag addition and would leave the rebuilt entity untagged.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassRebuildOfUntaggedEntityTest, UE_TEST_NAME_ROOT ".RebuildOfAnUntaggedEntityEndsTheStageTagged"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassRebuildOfUntaggedEntityTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this, EWorldType::Editor))
+	{
+		return false;
+	}
+	FRenderStatePasses Passes;
+	if (!Passes.Initialize(*this, Fixture, /*bWithDirtyPass*/true))
+	{
+		return false;
+	}
+	UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Fixture.WorldWrapper.GetTestWorld());
+	UTEST_NOT_NULL(TEXT("The test world has a signal subsystem"), SignalSubsystem);
+
+	FMassEntityManager& EntityManager = *Fixture.EntityManager;
+	const UScriptStruct* Composition[] =
+		{
+			FTransformFragment::StaticStruct(),
+			FMassPrimitiveRenderStateFragment::StaticStruct(),
+		};
+	const FMassEntityHandle Entity = EntityManager.CreateEntity(EntityManager.CreateArchetype(Composition));
+	FFakeRebuildingRenderStateHelper* Helper = EntityManager.GetFragmentDataChecked<FMassPrimitiveRenderStateFragment>(Entity)
+		.CreateRenderStateHelper<FFakeRebuildingRenderStateHelper>(Entity, &EntityManager);
+
+	// The dirty and create passes as one Apply stage runs them: their deferred commands land in one flush, after both.
+	auto RunApplyStage = [&Fixture, &Passes]()
+	{
+		UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
+		UMassProcessor* Processors[] = {Passes.DirtyUpdateProcessor, Passes.CreateProcessor};
+		UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
+	};
+	auto HasCreatedTag = [&EntityManager, Entity]()
+	{
+		return FMassEntityView(EntityManager, Entity).HasTag<FMassSceneProxyCreatedTag>();
+	};
+
+	RunApplyStage();
+	UTEST_TRUE(TEXT("The create pass creates the render state"), Helper->bLive);
+	UTEST_TRUE(TEXT("The create pass tags the entity"), HasCreatedTag());
+
+	// What an invalidation leaves behind: nothing held, no created tag, and the signal the primitive kinds raise for the next dirty pass.
+	Helper->InvalidateRenderState(/*Context*/nullptr);
+	UTEST_FALSE(TEXT("The invalidation clears the created tag"), HasCreatedTag());
+	SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, Entity);
+
+	RunApplyStage();
+	UTEST_EQUAL(TEXT("The stage that consumes the signal rebuilds the render state"), Helper->NumCreateCalls, 2);
+	UTEST_TRUE(TEXT("The rebuilt entity ends the stage with its created tag"), HasCreatedTag());
+
+	// A rebuild of an entity that carries the tag still clears it: the create pass of the same stage does not visit a tagged entity.
+	SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, Entity);
+	RunApplyStage();
+	UTEST_FALSE(TEXT("A rebuild request releases the render state of a tagged entity"), Helper->bLive);
+	UTEST_FALSE(TEXT("A rebuild request clears the created tag of a tagged entity"), HasCreatedTag());
+
+	RunApplyStage();
+	UTEST_TRUE(TEXT("The next stage rebuilds the render state"), Helper->bLive);
+	UTEST_TRUE(TEXT("The next stage tags the entity"), HasCreatedTag());
+
+	EntityManager.DestroyEntity(Entity);
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+namespace SceneGraphMassSceneRecreateTests
+{
+	/**
 	 * The editor sprite's helper on the light's current Mass entity, seen through the primitive base it derives from.
 	 * The sprite's render-state fragment is private to MassEngine, so it is found by name.
 	 */
@@ -462,8 +604,9 @@ namespace SceneGraphMassSceneRecreateTests
 }
 
 /**
- * With scene annotations on, the editor sprite renders as an annotation entity that FMassSpriteRenderStateHelper::CreateRenderStateAfterGate creates.
- * The base create pass answers a live annotation as created and clears the gated-out and rebuild-pending states before calling that hook,
+ * With scene annotations on, the editor sprite renders as an annotation entity that FMassSpriteRenderStateHelper::CreatePrimitiveRenderState creates.
+ * FMassRenderStateHelper::TryCreateRenderState answers a live annotation as created,
+ * and FMassPrimitiveRenderStateHelper clears the gated-out and rebuild-pending states before calling that hook,
  * so the sprite is tagged, with no scene proxy and no rebuild pending, before and after a global sweep releases and recreates it.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassSpriteAnnotationCreateHookTest, UE_TEST_NAME_ROOT ".SpriteAnnotationGoesThroughTheCreateHook"

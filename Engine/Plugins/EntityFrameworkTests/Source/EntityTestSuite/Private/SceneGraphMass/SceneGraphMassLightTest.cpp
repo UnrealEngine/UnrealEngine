@@ -13,6 +13,7 @@
 #include "Light/MassEngineLightFragments.h"
 #include "LightEntityComponent.h"
 #include "Mass/EntityView.h"
+#include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/App.h"
 #include "SceneGraphMassCVarNames.h"
@@ -68,6 +69,45 @@ bool ExpectActorPath(FAutomationTestBase& Test, const bool bMassLightsEnabled)
 	// Removed while the world still has its context, so the proxy actor is not left to the world wrapper's teardown.
 	return Test.TestTrue(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 }
+
+/**
+ * Counts the light signals raised for one Mass entity while in scope.
+ * The created tag only shows a rebuild where the process can render, so the setter tests also check the signal a setter raises.
+ */
+struct FScopedLightSignalCounter
+{
+	FScopedLightSignalCounter(UMassSignalSubsystem& InSignalSubsystem, const FMassEntityHandle InEntity)
+		: SignalSubsystem(InSignalSubsystem)
+		, InvalidatedHandle(Subscribe(UE::Mass::Signals::LightRenderStateInvalidated, InEntity, NumInvalidated))
+		, DynamicPropertyChangedHandle(Subscribe(UE::Mass::Signals::LightDynamicPropertyChanged, InEntity, NumDynamicPropertyChanged))
+	{
+	}
+
+	~FScopedLightSignalCounter()
+	{
+		SignalSubsystem.GetSignalDelegateByName(UE::Mass::Signals::LightRenderStateInvalidated).Remove(InvalidatedHandle);
+		SignalSubsystem.GetSignalDelegateByName(UE::Mass::Signals::LightDynamicPropertyChanged).Remove(DynamicPropertyChangedHandle);
+	}
+
+	UE_NONCOPYABLE(FScopedLightSignalCounter);
+
+	int32 NumInvalidated = 0;
+	int32 NumDynamicPropertyChanged = 0;
+
+private:
+	FDelegateHandle Subscribe(const FName SignalName, const FMassEntityHandle Entity, int32& OutCount)
+	{
+		return SignalSubsystem.GetSignalDelegateByName(SignalName).AddLambda(
+			[Entity, &OutCount](FName, const TConstArrayView<FMassEntityHandle> Entities)
+			{
+				OutCount += Entities.Contains(Entity) ? 1 : 0;
+			});
+	}
+
+	UMassSignalSubsystem& SignalSubsystem;
+	FDelegateHandle InvalidatedHandle;
+	FDelegateHandle DynamicPropertyChangedHandle;
+};
 
 } // namespace SceneGraphMassLightTests
 
@@ -193,7 +233,7 @@ bool FSceneGraphMassLightRadianceUpdatesInPlaceTest::RunTest(const FString& Para
 	Light->SetAttenuationRadius(Eaccessor{}, TOptional<double>(1234.0));
 	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 
-	// The created tag is the observable: a rebuild drops it for one tick, an in-place update never touches it.
+	// The created tag is the observable where the process can render: a rebuild drops it for one tick, an in-place update never touches it.
 	const auto TickAndHasProxyTag = [&Fixture, Child](const int32 TickCount)
 	{
 		for (int32 Index = 0; Index < TickCount; ++Index)
@@ -203,25 +243,35 @@ bool FSceneGraphMassLightRadianceUpdatesInPlaceTest::RunTest(const FString& Para
 		return UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>();
 	};
 	// Two frames cover the entity's deferred creation and the pass that adds the render-state fragment, the proxy and the tag.
-	UTEST_TRUE(TEXT("The light's proxy is created"), TickAndHasProxyTag(2));
+	UTEST_TRUE(TEXT("The light carries the created tag"), TickAndHasProxyTag(2));
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
 
 	Light->SetIntensity(Eaccessor{}, 42.0);
-	TestTrue(TEXT("An intensity change updates the proxy in place"), TickAndHasProxyTag(1));
+	TestTrue(TEXT("An intensity change keeps the created tag"), TickAndHasProxyTag(1));
+	TestEqual(TEXT("An intensity change raises the dynamic property signal"), Signals.NumDynamicPropertyChanged, 1);
+	TestEqual(TEXT("An intensity change does not invalidate the render state"), Signals.NumInvalidated, 0);
+
+	// A process that cannot render creates no render state and keeps the light's gate closed.
+	// A rebuild there has nothing to destroy or create, so it is dropped and reads like the in-place case above.
+	const bool bCanRender = FApp::CanEverRender();
 
 	Light->SetSourceRadius(Eaccessor{}, 25.0);
-	TestFalse(TEXT("A source radius change rebuilds the proxy"), TickAndHasProxyTag(1));
-	TestTrue(TEXT("The rebuilt proxy is created on the following tick"), TickAndHasProxyTag(1));
+	TestTrue(TEXT("A source radius change rebuilds the proxy where the process can render"), TickAndHasProxyTag(1) == !bCanRender);
+	TestEqual(TEXT("A source radius change invalidates the render state"), Signals.NumInvalidated, 1);
+	TestTrue(TEXT("The light carries the created tag after the following tick"), TickAndHasProxyTag(1));
 
-	// A process that cannot render creates no proxy, so there a specular change has nothing to rebuild and reads like the in-place case above.
-	if (FApp::CanEverRender())
-	{
-		Light->SetSpecularScale(Eaccessor{}, 0.5);
-		TestFalse(TEXT("A specular scale change is radiance-only but the proxy only takes it at construction, so it rebuilds"), TickAndHasProxyTag(1));
-		TestTrue(TEXT("The rebuilt proxy is created on the following tick"), TickAndHasProxyTag(1));
-	}
+	Light->SetSpecularScale(Eaccessor{}, 0.5);
+	TestTrue(TEXT("A specular scale change is radiance-only but the proxy only takes it at construction, so it rebuilds where the process can render")
+		, TickAndHasProxyTag(1) == !bCanRender);
+	TestEqual(TEXT("A specular scale change raises the dynamic property signal"), Signals.NumDynamicPropertyChanged, 2);
+	TestTrue(TEXT("The light carries the created tag after the following tick"), TickAndHasProxyTag(1));
 
 	Light->Disable();
-	TestFalse(TEXT("Disabling the light rebuilds"), TickAndHasProxyTag(1));
+	TestTrue(TEXT("Disabling the light rebuilds where the process can render"), TickAndHasProxyTag(1) == !bCanRender);
+	TestEqual(TEXT("Disabling the light invalidates the render state"), Signals.NumInvalidated, 2);
 
 	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 	return true;
@@ -258,7 +308,11 @@ bool FSceneGraphMassLightAssetsChangeSwapsSharedFragmentTest::RunTest(const FStr
 		}
 		return UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>();
 	};
-	UTEST_TRUE(TEXT("The light's proxy is created"), TickAndHasProxyTag(2));
+	UTEST_TRUE(TEXT("The light carries the created tag"), TickAndHasProxyTag(2));
+
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	SceneGraphMassLightTests::FScopedLightSignalCounter Signals(*SignalSubsystem, UE::SceneGraphAPI::Mass::GetEntityView(Child).GetEntity());
 
 	const FMassLightAssetsFragment* AssetsBefore = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassLightAssetsFragment>();
 	UTEST_NOT_NULL(TEXT("The entity carries the const shared assets fragment"), AssetsBefore);
@@ -267,11 +321,13 @@ bool FSceneGraphMassLightAssetsChangeSwapsSharedFragmentTest::RunTest(const FStr
 	// A transient profile resolves by path like a loaded asset, which is all the Verse texture wrapper needs.
 	UTextureLightProfile* Profile = NewObject<UTextureLightProfile>(GetTransientPackage(), NAME_None, RF_Transient);
 	Light->SetIESProfileTextureFromProfileTexture(Profile);
-	TestFalse(TEXT("An asset change rebuilds the proxy"), TickAndHasProxyTag(1));
+	// A process that cannot render holds no render state behind a closed gate, so there the rebuild is dropped and the tag stays.
+	TestTrue(TEXT("An asset change rebuilds the proxy where the process can render"), TickAndHasProxyTag(1) == !FApp::CanEverRender());
+	TestEqual(TEXT("An asset change invalidates the render state"), Signals.NumInvalidated, 1);
 	const FMassLightAssetsFragment* AssetsAfter = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetConstSharedFragmentDataPtr<FMassLightAssetsFragment>();
 	UTEST_NOT_NULL(TEXT("The entity still carries an assets fragment"), AssetsAfter);
 	TestEqual(TEXT("The shared fragment was swapped for one holding the profile"), AssetsAfter->IESTexture.Get(), Profile);
-	TestTrue(TEXT("The rebuilt proxy is created on the following tick"), TickAndHasProxyTag(1));
+	TestTrue(TEXT("The light carries the created tag after the following tick"), TickAndHasProxyTag(1));
 
 	UTEST_TRUE(TEXT("Removing the entity from the scene succeeds"), Child->RemoveFromParentNative());
 	return true;
@@ -301,7 +357,7 @@ bool FSceneGraphMassLightComponentRemovalStripsFragmentsTest::RunTest(const FStr
 	UTEST_TRUE(TEXT("Adding the light entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
 	Fixture.TickWorldAndSendEndOfFrameUpdates();
 	Fixture.TickWorldAndSendEndOfFrameUpdates();
-	UTEST_TRUE(TEXT("The light's proxy is created"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
+	UTEST_TRUE(TEXT("The light carries the created tag"), UE::SceneGraphAPI::Mass::GetEntityView(Child).HasTag<FMassLightSceneProxyCreatedTag>());
 
 	// The entity stays in the scene: this is the path where the component's own removal must strip what it published.
 	UTEST_TRUE(TEXT("Removing the light component succeeds"), Child->RemoveComponent(Light));

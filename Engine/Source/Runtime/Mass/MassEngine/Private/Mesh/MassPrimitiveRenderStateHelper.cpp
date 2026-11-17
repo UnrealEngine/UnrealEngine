@@ -143,7 +143,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 
 	SceneDesc.RenderMatrix = GetRenderMatrix();
 	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
-	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which ApplyChanges runs first.
+	// Published as they stand: a kind whose bounds depend on the transform refreshes them in RefreshFromFragments, which runs first.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = GetFragmentWorldBounds();
 
@@ -281,11 +281,13 @@ void FMassPrimitiveRenderStateHelper::OnReleased()
 	DetachFromStreamingManager();
 }
 
-void FMassPrimitiveRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+void FMassPrimitiveRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
 	//FWriteScopeLock WriteLock(*Lock.Get());
-	// Every caller either clears the created tag, so the next create pass runs the gate again, or releases the helper.
+	// A caller reaching a gated-out primitive clears the created tag, releases the helper, or destroys the entity, whose destroy pass releases it.
+	// A cleared tag lets the next create pass run the gate again.
 	// A released helper must not keep the gated-out state, which would let a late PSO callback reach its dead entity.
+	// The other callers never reach one: the resets of a delayed creation, which is never gated out, and the engine sweep's bare destroy.
 	bCreateGatedOut = false;
 
 	if (GetSceneProxy())
@@ -337,51 +339,39 @@ bool FMassPrimitiveRenderStateHelper::IsRenderStateDelayed() const
 	return ProxyState == EProxyCreationState::Delayed;
 }
 
-EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+EMassRenderStatePreCreateResult FMassPrimitiveRenderStateHelper::PreCreateRenderState()
 {
-	// Ahead of the gate, so an empty primitive is destroyed even when the gate refuses it.
-	if (!HasSomethingToPresent())
-	{
-		return EMassRenderStateCreateResult::DestroyEntity;
-	}
-
 	// Delayed entities are never tagged,
 	// so the create query keeps matching them until the completion task resets the state to None.
-	// DestroyRenderState below guards a force-completion path that could advance the job set without resetting the state.
+	// The release below guards a force-completion path that could advance the job set without resetting the state.
 	// CreateRenderState requires None on entry.
 	if (IsRenderStateDelayed())
 	{
 		if (IsPSOPrecaching())
 		{
-			return EMassRenderStateCreateResult::Pending;
+			return EMassRenderStatePreCreateResult::Pending;
 		}
-		DestroyRenderState(nullptr);
+		ReleaseRenderState(nullptr);
 	}
-
-	if (IsRenderStateCreated())
-	{
-		return EMassRenderStateCreateResult::Done;
-	}
-	if (!ShouldCreateRenderState())
-	{
-		// The gate reads state that can change behind the entity's back, r.DetailMode for one, and only an invalidation re-runs it.
-		bCreateGatedOut = true;
-		bRenderStateDirty = false;
-		return EMassRenderStateCreateResult::Done;
-	}
-	// Cleared here rather than in CreateRenderStateAfterGate, which a kind may replace: past the gate, neither state holds.
-	bCreateGatedOut = false;
-	bRenderStateDirty = false;
-
-	return CreateRenderStateAfterGate(Context);
+	return EMassRenderStatePreCreateResult::Ready;
 }
 
-bool FMassPrimitiveRenderStateHelper::HasSomethingToPresent() const
+void FMassPrimitiveRenderStateHelper::OnCreateGatedOut()
 {
-	return true;
+	// The gate reads state that can change behind the entity's back, r.DetailMode for one, and only an invalidation re-runs it.
+	bCreateGatedOut = true;
+	bRenderStateDirty = false;
 }
 
 EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
+{
+	bCreateGatedOut = false;
+	bRenderStateDirty = false;
+
+	return CreatePrimitiveRenderState(Context);
+}
+
+EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context)
 {
 	// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
 	// Both calls are no-ops on a retry or once precached.
@@ -394,7 +384,7 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::CreateRenderStateA
 	return IsRenderStateCreated() ? EMassRenderStateCreateResult::Done : EMassRenderStateCreateResult::Pending;
 }
 
-EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
+EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChangesInPlace(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)
 {
 	RefreshFromFragments(Changes);
 
@@ -425,33 +415,41 @@ EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChanges(const 
 	}
 
 	// A full rebuild changes mesh, materials, or visual flags feeding the PSO collect, so precaching must re-arm here.
+	// A creation delayed on the stale collect is dropped with it.
+	// ApplyChanges drops the rebuild behind a closed gate, and the delayed state would then wait out the stale job set.
+	if (IsRenderStateDelayed())
+	{
+		ReleaseRenderState(nullptr);
+	}
 	InvalidatePSOPrecache();
 	return EMassRenderStateApplyResult::RebuildProxy;
 }
 
-void FMassPrimitiveRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
+bool FMassPrimitiveRenderStateHelper::PreInvalidateRenderState()
 {
-	// Nothing without a live or pending proxy or a gated-out creation: this also runs from a PSO callback that may land after the entity died,
+	// Nothing without live or delayed render state or a gated-out creation: this also runs from a PSO callback that may land after the entity died,
 	// and from inside the create pass, where a tag removal would cancel the tag the pass is adding.
 	if ((IsRenderStateCreated() || IsRenderStateDelayed() || bCreateGatedOut) && !bRenderStateDirty)
 	{
 		check(IsInGameThread());
+		return true;
+	}
+	return false;
+}
 
-		// Destroying within the notifying frame guarantees no further dispatch through the stale material state.
-		// The rebuild lands on the next create pass,
-		// the same one-frame proxy gap the RenderStateDirty signal path always had.
-		// The destroy also clears the gated-out state, so the next create pass runs the gate again.
-		DestroyRenderState(Context);
-		// Set after the destroy call, which resets the flag:
-		// dirty means "destroyed, rebuild pending" until the create path clears it.
-		bRenderStateDirty = true;
+void FMassPrimitiveRenderStateHelper::PostInvalidateRenderState()
+{
+	// The release within the notifying frame guarantees no further dispatch through the stale material state.
+	// The rebuild lands on the next create pass,
+	// the same one-frame gap the RenderStateDirty signal path always had.
+	// The release also cleared the gated-out state, so the next create pass runs the gate again.
+	// Set after the release, which resets the flag:
+	// dirty means "destroyed, rebuild pending" until the create path clears it.
+	bRenderStateDirty = true;
 
-		RemoveSceneProxyCreatedTag();
-
-		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(GetWorld()))
-		{
-			SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, EntityHandle);
-		}
+	if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(GetWorld()))
+	{
+		SignalSubsystem->SignalEntity(UE::Mass::Signals::RenderStateDirty, EntityHandle);
 	}
 }
 
@@ -702,7 +700,7 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 				, ENamedThreads::GameThread);
 		}
 		// Inert on every reachable path: PrecachePSOs runs pre-proxy, so the state is None,
-		// and TryCreateRenderState clears the gated-out state before it calls CreateRenderStateAfterGate, so the dirty guard passes on nothing here.
+		// and CreateRenderStateAfterGate has cleared the gated-out state, so the invalidation guard passes on nothing here.
 		// The inertness is load-bearing - removing this call lets the create pass's own precache
 		// re-raise RenderStateDirty on every rebuild.
 		MarkRenderStateDirty();

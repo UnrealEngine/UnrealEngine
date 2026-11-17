@@ -549,7 +549,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 		BatchingContext.Emplace(Scene);
 	}
 
-	// Groups whose recreate has already been scheduled by the slow path this pass; dedupes the deferred RemoveTag per group.
+	// Groups the slow path tore down this pass, which the refresh drain below skips.
 	TSet<FMassEntityHandle> SlowPathGroups;
 
 	// Drained once after all chunks: a group's instances can span chunks, and both the bounds rebuild and UpdateInstances cover the whole group.
@@ -621,23 +621,23 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 					bGroupInstanceDataChanged = true;
 
 					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-					GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 					Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(Context.GetEntity(*EntityIt));
 
 					if (bGroupHasNoLiveInstances)
 					{
-						// Last live instance: destroy the group entity instead of scheduling a recreate that would rebuild a zombie proxy from an all-tombstone array.
+						// Last live instance: destroy the group entity instead of scheduling a recreate.
+						// The create pass destroys an emptied group only while it is untagged (FMassISMRenderStateHelper::PreCreateRenderState).
+						// A group that still carries its created tag is not visited, so the DestroyEntity below is what removes it.
+						GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 						Context.Defer().DestroyEntity(LinkedISMEntityFragment.LinkedEntityHandle);
 					}
 					else
 					{
-						// Schedule the recreate once per group, not once per slow-path instance, and never for a group whose destroy is queued above.
-						bool bAlreadyScheduled = false;
-						SlowPathGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle, &bAlreadyScheduled);
-						if (!bAlreadyScheduled)
-						{
-							Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
-						}
+						// Not an invalidation: the group's mesh and materials are unchanged, so its PSO precache stands.
+						// The recreate is scheduled once per group, not once per slow-path instance.
+						// The helper refuses a second release once it holds nothing.
+						GroupHelper.ReleaseRenderStateForRecreate(BatchingContext.GetPtrOrNull());
+						SlowPathGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle);
 					}
 				}
 			}
@@ -708,10 +708,6 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 	// so deferring their removal would only queue an extra archetype move per entity for nothing; it is only meaningful on the explicit fragment-removal path.
 	const bool bEntityDestroyed = UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext);
 
-	// The proxy destroy + recreation schedule targets the shared ISM group entity,
-	// so issue it once per group rather than once per destroyed instance (a group's instances can span chunks).
-	TSet<FMassEntityHandle> ProcessedGroups;
-
 	// One batching context for the whole pass: proxy destroys across all affected groups collapse
 	// into a single BatchRemovePrimitives, mirroring UMassDestroyRenderStateProcessor.
 	TOptional<FMassDestroyRenderStateContext> BatchingContext;
@@ -721,7 +717,7 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 	}
 
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntityManager, bEntityDestroyed, &ProcessedGroups, &BatchingContext](FMassExecutionContext& Context)
+		[&EntityManager, bEntityDestroyed, &BatchingContext](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetMutableFragmentView<FMassRenderISMInstanceFragment>();
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
@@ -763,29 +759,26 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 				}
 			}
 
-			// Mirror the dirty-transform path: destroy the current proxy and schedule recreation so the tombstoned slots are reflected on the GPU.
+			// Like the slow path of UMassDirtyRenderISMInstanceProcessor: release the group's render state and schedule its recreation,
+			// so the tombstoned slots are reflected on the GPU.
 			// Unlike the original RemoveAt approach, the instance count stays the same, which avoids the stale-index corruption that was causing the visible flicker.
 			if (bAnyInstanceTombstoned)
 			{
+				FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
 				if (bGroupHasNoLiveInstances)
 				{
-					// Last live instance gone: destroy the group entity rather than scheduling a recreate that would rebuild a zombie proxy from an all-tombstone array.
-					// Marked processed so a later chunk, which can only carry already-dead instances of it, does not schedule one either.
-					ProcessedGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle);
-					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+					// Last live instance gone: destroy the group entity rather than scheduling a recreate.
+					// The create pass destroys an emptied group only while it is untagged (FMassISMRenderStateHelper::PreCreateRenderState).
+					// A group that still carries its created tag is not visited, so the DestroyEntity below is what removes it.
+					// A later chunk can only carry already-dead instances of it, so it schedules nothing either.
 					GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
 					Context.Defer().DestroyEntity(LinkedISMEntityFragment.LinkedEntityHandle);
 				}
 				else
 				{
-					bool bAlreadyProcessed = false;
-					ProcessedGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle, &bAlreadyProcessed);
-					if (!bAlreadyProcessed)
-					{
-						FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
-						GroupHelper.DestroyRenderState(BatchingContext.GetPtrOrNull());
-						Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
-					}
+					// The release and the recreation target the shared ISM group entity, whose instances can span chunks.
+					// The helper issues them once per group: it refuses a second release once it holds nothing.
+					GroupHelper.ReleaseRenderStateForRecreate(BatchingContext.GetPtrOrNull());
 				}
 			}
 		});

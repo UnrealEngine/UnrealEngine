@@ -268,12 +268,16 @@ FMassRenderISMFragment& FMassISMRenderStateHelper::GetMutableRenderISMFragment()
 	return GetEntityManager().GetFragmentDataChecked<FMassRenderISMFragment>(EntityHandle);
 }
 
-bool FMassISMRenderStateHelper::HasSomethingToPresent() const
+EMassRenderStatePreCreateResult FMassISMRenderStateHelper::PreCreateRenderState()
 {
-	return GetRenderISMFragment().NumLiveInstances > 0;
+	if (GetRenderISMFragment().NumLiveInstances == 0)
+	{
+		return EMassRenderStatePreCreateResult::NothingToPresent;
+	}
+	return Super::PreCreateRenderState();
 }
 
-EMassRenderStateCreateResult FMassISMRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
+EMassRenderStateCreateResult FMassISMRenderStateHelper::CreatePrimitiveRenderState(FMassCreateRenderStateContext& Context)
 {
 	// This covers proxy creation only.
 	// UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
@@ -287,7 +291,7 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::CreateRenderStateAfterGa
 			, RenderPrimitiveFragment.WorldBounds);
 	}
 
-	return Super::CreateRenderStateAfterGate(Context);
+	return Super::CreatePrimitiveRenderState(Context);
 }
 
 void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)

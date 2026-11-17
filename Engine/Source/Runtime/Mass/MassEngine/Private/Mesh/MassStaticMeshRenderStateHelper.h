@@ -75,12 +75,13 @@ public:
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+
 	/** Marks the helper released, after which GetStaticMesh reports no mesh (see NotifyRenderStateChanged). */
 	virtual void OnReleased() override;
 #if WITH_EDITOR
 	/**
 	 * Emits the static-mesh reverse-lookup change notify on top of the base primitive notify.
-	 * Suppressed while DestroyRenderState runs, which emits the key-only unregistration instead.
+	 * Suppressed while ReleaseRenderState runs, which emits the key-only unregistration instead.
 	 */
 	virtual void NotifyRenderStateChanged() override;
 #endif
@@ -91,7 +92,8 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError = nullptr) override;
-	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
+	virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+
 	/** The category authored on the entity's FMassVisualizationMeshFragment, or the primitive default when it carries none. */
 	virtual FName GetMeshDrawCommandStatsCategory() const override;
 	virtual bool HasStreamableRenderAssets() const override;
@@ -127,7 +129,7 @@ protected:
 	 */
 	bool bReleased = false;
 #if WITH_EDITOR
-	/** True for the duration of DestroyRenderState, so NotifyRenderStateChanged skips the change notify the teardown would otherwise raise. */
+	/** True for the duration of ReleaseRenderState, so NotifyRenderStateChanged skips the change notify the teardown would otherwise raise. */
 	bool bDestroyingRenderState = false;
 #endif
 

@@ -44,7 +44,8 @@ void FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged()
 
 	if (bDestroyingRenderState)
 	{
-		// The teardown needs no change notify: DestroyRenderState follows up with NotifyStaticMeshComponentDestroyed_Concurrent, which clears the entry by key alone.
+		// The teardown needs no change notify.
+		// ReleaseRenderState follows up with NotifyStaticMeshComponentDestroyed_Concurrent, which clears the entry by key alone.
 		return;
 	}
 
@@ -267,14 +268,14 @@ void FMassBaseStaticMeshRenderStateHelper::OnReleased()
 	bReleased = true;
 }
 
-void FMassBaseStaticMeshRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+void FMassBaseStaticMeshRenderStateHelper::ReleaseRenderState(FMassDestroyRenderStateContext* Context)
 {
 #if WITH_EDITOR
 	// Suppresses the static-mesh change notify that Super's teardown raises through NotifyRenderStateChanged (see that override).
 	TGuardValue<bool> DestroyingRenderStateGuard(bDestroyingRenderState, true);
 #endif
 
-	Super::DestroyRenderState(Context);
+	Super::ReleaseRenderState(Context);
 
 #if WITH_EDITOR
 	// Clear this helper's entry in the editor's mesh-to-component reverse-lookup cache.
