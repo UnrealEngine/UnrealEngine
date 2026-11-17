@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderCodeArchive.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Misc/CoreDelegatesInternal.h"
 #include "IShaderRuntimeMaterializer.h"
 #include "ShaderRuntimeColumnGroup.h"
@@ -233,6 +236,31 @@ bool FSerializedShaderArchive::FindOrAddShaderMapNonEditorInternal(const FShader
 bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FShaderHash& Hash, int32& OutIndex,
 	const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource)
 {
+	// Temporary, selected-package diagnostic; no output file I/O under archive locks.
+	static const TArray<FString> ParityFilters = []
+	{
+		FString S; FParse::Value(FCommandLine::Get(), TEXT("ShaderParityAssets="), S);
+		TArray<FString> Values; S.ParseIntoArray(Values, TEXT(";"));
+		if (!Values.IsEmpty()) { TRACE_BOOKMARK(TEXT("ShaderParity.Ready associations")); }
+		return Values;
+	}();
+	auto TraceParityAssociations = [&](const TCHAR* Phase)
+	{
+		if (ParityFilters.IsEmpty() || !AssociatedAssets) { return; }
+		for (FName Asset : *AssociatedAssets)
+		{
+			const FString Name = Asset.ToString();
+			if (!ParityFilters.ContainsByPredicate([&Name](const FString& F) { return Name.Contains(F, ESearchCase::IgnoreCase); })) { continue; }
+			const FShaderMapAssetAssociations::FAssociatedAssetData* Data = ShaderMapAssetAssociations.FindAsset(Asset);
+			FString Maps;
+			if (Data) { for (const FShaderHash& Map : Data->ShaderMaps) { Maps += Map.ToString() + TEXT(";"); } }
+			TRACE_BOOKMARK(TEXT("ShaderParity.Association phase=%s archive=%p asset=%s incomingMap=%s source=%d exists=%d latest=%d oplog=%d stage=%d maps=%s"),
+				Phase, this, *Name, *Hash.ToString(), static_cast<int32>(CookSource), Data != nullptr,
+				Data ? static_cast<int32>(Data->LatestSource) : -1,
+				Data ? Data->bReferencedByOplog : false, Data ? Data->bReferencedByStaging : false, *Maps);
+		}
+	};
+	TraceParityAssociations(TEXT("merge.before"));
 	const bool bResult = FindOrAddShaderMapNonEditorInternal(Hash, OutIndex);
 
 	FShaderMapAssetPaths AssociatedAssetsProxy;
@@ -304,6 +332,7 @@ bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FShaderHash& Hash,
 		}
 	}
 
+	TraceParityAssociations(TEXT("merge.after"));
 	return bResult;
 }
 #else // WITH_EDITOR
@@ -745,17 +774,17 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 		{
 			return ShaderHashes[AIndex] < ShaderHashes[BIndex];
 		});
-	TMap<uint32, uint32> ShaderIndexRemap;
-	ShaderIndexRemap.Reserve(NumShaders);
+	TArray<uint32> ShaderIndexRemap;
+	ShaderIndexRemap.SetNumUninitialized(NumShaders);
 	for (uint32 NewIndex = 0; NewIndex < NumShaders; ++NewIndex)
 	{
-		ShaderIndexRemap.Add(ShaderSortOrder[NewIndex], NewIndex);
+		ShaderIndexRemap[ShaderSortOrder[NewIndex]] = NewIndex;
 	}
 
 	// Remap all values that store an index into ShaderEntries (except ShaderHashTable, that's done below).
 	for (uint32& ShaderIndex : ShaderIndices)
 	{
-		ShaderIndex = ShaderIndexRemap.FindChecked(ShaderIndex);
+		ShaderIndex = ShaderIndexRemap[ShaderIndex];
 	}
 
 	// Shuffle Shaders into the new order
