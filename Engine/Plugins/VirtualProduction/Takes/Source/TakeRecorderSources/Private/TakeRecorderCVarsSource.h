@@ -103,6 +103,12 @@ private:
 	 */
 	bool GetCachedTimecodeAndFrame(FTimecode& OutTimecode, FFrameNumber& OutFrame) const;
 
+	/**
+	 * Resume the track recorders of CVars that are currently in the set at the given timecode and tick resolution frame. Recorders for CVars
+	 * removed from the set stay paused. Called by TickRecording for a pending resume, so the frame passed is the one about to be sampled.
+	 */
+	void ResumeTrackRecorders(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame);
+
 	/** Returns the number of unique and named CVars set on this source. */
 	int32 UniqueCVarCount() const;
 
@@ -144,4 +150,12 @@ private:
 
 	/** Boolean specifying if we are currently recording or not. */
 	bool bIsRecording = false;
+
+	/**
+	 * True from a resume until the next TickRecording. The frame cached at resume is the last tick the owning sources processed, not the next
+	 * frame this source samples, so the track-recorder resume is deferred to the next TickRecording, which resumes them at the frame it
+	 * samples so the resumed section opens at its first sampled value.
+	 * A pause before that tick cancels the pending resume instead, as the track recorders are still paused.
+	 */
+	bool bResumePending = false;
 };

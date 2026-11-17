@@ -103,6 +103,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PreRecording(ULevelSequen
 	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::PreRecording);
 	TargetLevelSequence = InSequence;
 	RootLevelSequence = InRootSequence;
+	bResumePending = false;
 	UMovieScene* TargetMovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
 
 	if (!TargetMovieScene)
@@ -142,8 +143,23 @@ void UTakeRecorderCVarsSource::StartRecording(const FTimecode& InSectionStartTim
 void UTakeRecorderCVarsSource::TickRecording(const FQualifiedFrameTime& CurrentTime)
 {
 	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::TickRecording);
-	// Check if we have had any additions since last frame
 	UMovieScene* MovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
+
+	// Resumed before the set diff below, so a CVar removed during the pause is left paused by ResumeTrackRecorders and the diff then
+	// pauses or resumes recorders against an up to date paused state. Resumed at this tick's frame as it is the next one sampled.
+	if (bResumePending)
+	{
+		bResumePending = false;
+		if (MovieScene)
+		{
+			FTimecode ResumeTimecode;
+			FFrameNumber ResumeFrame;
+			UE::TakeRecorderCVarsSource::Private::ConvertToTimecodeAndFrame(CurrentTime, RootLevelSequence.Get(), *MovieScene, ResumeTimecode, ResumeFrame);
+			ResumeTrackRecorders(ResumeTimecode, ResumeFrame);
+		}
+	}
+
+	// Check if we have had any additions since last frame
 	if (MovieScene)
 	{
 		const TSet<FName> Added = CVars.CVars.Difference(CVarsRecordedLastFrame);
@@ -202,6 +218,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PostRecording(ULevelSeque
 	}
 
 	bIsRecording = false;
+	bResumePending = false;
 
 	TrackRecorders.Reset();
 	LastUsedFolder.Reset();
@@ -339,6 +356,13 @@ bool UTakeRecorderCVarsSource::GetCachedTimecodeAndFrame(FTimecode& OutTimecode,
 bool UTakeRecorderCVarsSource::PauseRecordingImpl()
 {
 	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::PauseRecordingImpl);
+	// The track recorders are still paused from the earlier pause, so cancelling the pending resume is all that is needed.
+	if (bResumePending)
+	{
+		bResumePending = false;
+		return true;
+	}
+
 	// Fails until this source's PreRecording has started recording, so a source added part way through a take cannot be paused before it starts.
 	FTimecode Timecode;
 	FFrameNumber Frame;
@@ -368,18 +392,26 @@ bool UTakeRecorderCVarsSource::ResumeRecordingImpl()
 		return false;
 	}
 
+	// The cached frame is the last tick the owning sources processed, not the frame this source samples next, so resuming there could
+	// open a section before its first sampled value. The track recorders are resumed by the next TickRecording instead, at the frame it samples.
+	bResumePending = true;
+
+	return true;
+}
+
+void UTakeRecorderCVarsSource::ResumeTrackRecorders(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame)
+{
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderCVarsSource::ResumeTrackRecorders);
 	for (UMovieSceneCVarTrackRecorder* TrackRecorder : TrackRecorders)
 	{
 		// Only CVars currently in the set are resumed, so a removed CVar stays paused. The current set is used rather than
-		// CVarsRecordedLastFrame because that is not filled until StartRecording, and a resume before then would leave every
-		// recorder paused for the whole take. The next TickRecording still processes any set changes made whilst paused.
+		// CVarsRecordedLastFrame because, once StartRecording has set it, that is only updated by the set diff in TickRecording, which
+		// runs after this. That diff still processes any set changes made whilst paused.
 		if (::IsValid(TrackRecorder) && CVars.CVars.Contains(TrackRecorder->GetCVarName()))
 		{
-			TrackRecorder->ResumeRecording(Timecode, Frame);
+			TrackRecorder->ResumeRecording(InSectionStartTimecode, InSectionFirstFrame);
 		}
 	}
-
-	return true;
 }
 
 int32 UTakeRecorderCVarsSource::UniqueCVarCount() const

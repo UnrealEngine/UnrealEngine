@@ -53,15 +53,18 @@ public:
 	using UMovieSceneTrackRecorder::ResumeRecording;
 
 	/**
-	 * Pauses recording, for callers without a timecode and frame of their own. Passes the take's start timecode and the last sampled
-	 * frame to the base PauseRecording. Neither positions anything, as pausing only closes the open section.
+	 * Pauses recording, for callers without a timecode and frame of their own. Passes the take's start timecode and LastSampledFrame to the
+	 * base PauseRecording. This recorder ignores both, as its PauseRecordingImpl only closes the open section, which already ends at the
+	 * last sample.
 	 */
 	UE_API void PauseRecording();
 
 	/**
-	 * Resumes recording after a pause, for callers without a timecode and frame of their own. Passes the take's start timecode and the
-	 * last sampled frame to the base ResumeRecording. Neither positions anything, as no section is open on resume; the next sample opens
-	 * one at its own frame.
+	 * Resumes recording after a pause, for callers without a timecode and frame of their own. Passes the take's start timecode and
+	 * LastSampledFrame to the base ResumeRecording. This recorder ignores the resume frame: pausing closes the open section, so the base
+	 * ResumeRecording has no section to position and this recorder does not implement SetSectionStartTimecodeImpl. The next sample then
+	 * opens a new section at its own frame. LastSampledFrame is the frame of the last sample before the pause, not of the next sample, so a
+	 * recorder that did position a section here could open it before its first new sample.
 	 */
 	UE_API void ResumeRecording();
 
