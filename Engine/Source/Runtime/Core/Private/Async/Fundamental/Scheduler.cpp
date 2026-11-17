@@ -243,6 +243,9 @@ namespace LowLevelTasks
 			GTaskGraphUseDynamicThreadCreation = Value != 0;
 		}
 
+		// Read again on every start, otherwise a config value for TaskGraph.OversubscriptionRatio replaces the command line's at the next restart.
+		FParse::Value(FCommandLine::Get(), TEXT("-oversubscriptionratio="), GTaskGraphOversubscriptionRatio);
+
 		if (NumForegroundWorkers == 0 && NumBackgroundWorkers == 0)
 		{
 			NumForegroundWorkers = FMath::Max<int32>(1, FMath::Min<int32>(2, FPlatformMisc::NumberOfWorkerThreadsToSpawn() - 1));
