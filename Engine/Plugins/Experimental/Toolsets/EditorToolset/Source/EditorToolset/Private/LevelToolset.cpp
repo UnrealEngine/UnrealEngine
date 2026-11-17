@@ -360,18 +360,15 @@ namespace
 		for (const TPair<FGuid, const FWorldPartitionActorDescInstance*>& Entry : Snapshot.Descriptors)
 		{
 			const FName Folder = Entry.Value->GetFolderPath();
-			if (Folder.IsNone() || IsDestroyedPendingSave(Entry.Value->GetActorSoftPath().ToString(), Entry.Value->GetActorPackage()))
+			if (Folder.IsNone() || 
+				Snapshot.ListedActors.Contains(Entry.Key) || // Its live folder is already listed, the descriptor could differ if unsaved.
+				IsDestroyedPendingSave(Entry.Value->GetActorSoftPath().ToString(), Entry.Value->GetActorPackage()))
 			{
 				continue;
 			}
 			const FGuid Owner = Owners.FindRef(Entry.Key);
 			AddPath(Owner, Folder.ToString());
-			// An actor the outliner lists is already a member. A loaded actor it doesn't list, such as
-			// one in a hidden level, is a member through its descriptor.
-			if (!Snapshot.ListedActors.Contains(Entry.Key))
-			{
-				Snapshot.Members.Add({Owner, Folder.ToString(), nullptr, Entry.Value});
-			}
+			Snapshot.Members.Add({Owner, Folder.ToString(), nullptr, Entry.Value});
 		}
 		return Snapshot;
 	}
