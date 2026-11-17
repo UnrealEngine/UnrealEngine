@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Containers/Set.h"
+#include "Templates/UniquePtr.h"
 
 
 namespace
@@ -388,9 +389,13 @@ static inline FName GetSectionString(const FConfigSection& Section, FName Key, F
 #if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
 static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ParsePreviewPlatforms);
 #if UE_ENABLE_CONFIG_SYSTEM
 	if (!FParse::Param(FCommandLine::Get(), TEXT("NoPreviewPlatforms")))
 	{
+		// Several PreviewPlatform sections in one DDPI file redirect to the same (BaseIni, Platform) hierarchy; load each once per file
+		TMap<FString, TUniquePtr<FConfigFile>> LocalIniCache;
+
 		// walk over the file looking for PreviewPlatform sections
 		for (const auto& Section : IniFile)
 		{
@@ -405,13 +410,17 @@ static void ParsePreviewPlatforms(const FConfigFile& IniFile)
 						GetSectionString(Section.Value, KeyName).ParseIntoArray(Tokens, TEXT(":"));
 						if (Tokens.Num() == 5)
 						{
-							// now load a local version of the ini hierarchy
-							FConfigFile LocalIni;
-							FConfigCacheIni::LoadLocalIniFile(LocalIni, *Tokens[1], true, *Tokens[2]);
+							// now load a local version of the ini hierarchy (cached per DDPI file)
+							TUniquePtr<FConfigFile>& LocalIni = LocalIniCache.FindOrAdd(Tokens[1] + TEXT(":") + Tokens[2]);
+							if (!LocalIni.IsValid())
+							{
+								LocalIni = MakeUnique<FConfigFile>();
+								FConfigCacheIni::LoadLocalIniFile(*LocalIni, *Tokens[1], true, *Tokens[2]);
+							}
 
 							// and get the enabled cvar's value
 							bool bEnabled = false;
-							LocalIni.GetBool(*Tokens[3], *Tokens[4], bEnabled);
+							LocalIni->GetBool(*Tokens[3], *Tokens[4], bEnabled);
 							if (bEnabled == bValueToEarlyOut)
 							{
 								return true;
