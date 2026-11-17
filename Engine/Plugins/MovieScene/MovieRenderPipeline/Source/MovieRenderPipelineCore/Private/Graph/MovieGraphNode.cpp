@@ -5,6 +5,8 @@
 #include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "UObject/Stack.h"
 #include "UObject/TextProperty.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphNode)
@@ -231,11 +233,33 @@ void UMovieGraphNode::PromotePropertyToPin(const FName& PropertyName)
 	}
 	else
 	{
-		// They requested a property that didn't exist, throw a kismet exception so scripts can know.
-		FFrame::KismetExecutionMessage(
-			*FString::Printf(
-				TEXT("%hs: Could not find a property with the name '%s' to promote to pin."), __FUNCTION__, *PropertyName.ToString()),
-			ELogVerbosity::Error);
+		FString ErrorMessage = FString::Printf(
+			TEXT("%hs: Could not find a property with the name '%s' to promote to pin."), __FUNCTION__, *PropertyName.ToString());
+
+#if WITH_METADATA
+		// Scripts written before a property was deprecated still request it by name, so point them at its replacement
+		static const FName DeprecationMessageMetaDataKey(TEXT("DeprecationMessage"));
+		const FProperty* RequestedProperty = FindFProperty<FProperty>(GetClass(), PropertyName);
+		if (RequestedProperty && RequestedProperty->HasMetaData(DeprecationMessageMetaDataKey))
+		{
+			ErrorMessage += FString::Printf(TEXT(" The property is deprecated: %s"), *RequestedProperty->GetMetaData(DeprecationMessageMetaDataKey));
+		}
+#endif
+
+		// They requested a property that didn't exist, so throw a script exception so scripts can know. RaiseScriptError() only reports errors
+		// raised from a script in the editor, so other callers log the error instead.
+		bool bRaisedScriptError = false;
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+			bRaisedScriptError = true;
+		}
+#endif
+		if (!bRaisedScriptError)
+		{
+			FFrame::KismetExecutionMessage(*ErrorMessage, ELogVerbosity::Error);
+		}
 	}
 	
 	UpdatePins();
@@ -859,6 +883,10 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 void UMovieGraphNode::CreateNewGuid()
 {
 	Guid = FGuid::NewGuid();
+}
+
+void UMovieGraphSettingNode::PrepareForEvaluation()
+{
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphSettingNode::GetInputPinProperties() const

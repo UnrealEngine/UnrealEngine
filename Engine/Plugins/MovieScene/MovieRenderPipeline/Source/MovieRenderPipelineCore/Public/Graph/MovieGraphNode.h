@@ -575,6 +575,12 @@ public:
 	 */
 	virtual FString GetNodeInstanceName() const { return FString(); }
 
+	/**
+	 * Called on the authored node before its identity and properties are evaluated. Normalize compatibility data here so
+	 * property copying and connected pin resolution use the same values. This may be called more than once per evaluation.
+	 */
+	MOVIERENDERPIPELINECORE_API virtual void PrepareForEvaluation();
+
 #if WITH_EDITOR
 	/** Gets the instance name used in user-facing labels. Defaults to the identity used during graph flattening. */
 	virtual FString GetNodeInstanceNameForDisplay() const { return GetNodeInstanceName(); }

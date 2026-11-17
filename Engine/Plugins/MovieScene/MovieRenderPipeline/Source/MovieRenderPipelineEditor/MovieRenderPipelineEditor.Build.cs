@@ -68,6 +68,7 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"AutomationMessages",
 				"ToolWidgets",
 				"ConsoleVariablesEditor",
+				"ConsoleVariablesEditorRuntime",
 				"GraphEditor",
 				"StructUtilsEditor",
 				"ApplicationCore",

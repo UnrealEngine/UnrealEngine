@@ -27,6 +27,7 @@ public class MovieRenderPipelineCore : ModuleRules
 				"ImageCore",
 				"ChaosClothAssetEngine",
 				"Renderer",
+				"ConsoleVariablesEditorRuntime", // For UMovieGraphApplyCVarPresetNode
 			}
 		);
 

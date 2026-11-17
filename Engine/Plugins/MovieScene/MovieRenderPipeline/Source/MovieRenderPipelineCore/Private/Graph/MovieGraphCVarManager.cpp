@@ -2,6 +2,7 @@
 
 #include "Graph/MovieGraphCVarManager.h"
 
+#include "ConsoleVariablesAsset.h"
 #include "Engine/World.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
@@ -123,7 +124,7 @@ void FMovieGraphCVarManager::AddEvaluatedGraph(const UMovieGraphEvaluatedConfig*
 		}
 		else if (const UMovieGraphApplyCVarPresetNode* ApplyPresetNode = Cast<UMovieGraphApplyCVarPresetNode>(Node))
 		{
-			AddPreset(ApplyPresetNode->ConsoleVariablePreset);
+			AddPreset(TScriptInterface<IMovieSceneConsoleVariableTrackInterface>(ApplyPresetNode->GetPresetAsset()));
 
 			// Preset nodes can optionally have overrides on top of the preset via promoted pins (and variables connected to them)
 			for (const TPair<FString, float>& CvarOverride : ApplyPresetNode->GetConsoleVariableOverrides())

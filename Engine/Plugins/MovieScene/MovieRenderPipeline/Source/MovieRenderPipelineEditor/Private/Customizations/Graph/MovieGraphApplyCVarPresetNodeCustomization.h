@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ConsoleVariablesAsset.h"
 #include "Customizations/ConsoleVariableSettingCustomization.h"
 #include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
@@ -71,7 +72,7 @@ protected:
 			: EMoviePipelineConsoleVariableType::Float;
 
 		// Populate the default value of the override from the cvar in the preset
-		if (const TScriptInterface<IMovieSceneConsoleVariableTrackInterface>& PresetAsset = InPresetNode->ConsoleVariablePreset)
+		if (IMovieSceneConsoleVariableTrackInterface* PresetAsset = InPresetNode->GetPresetAsset())
 		{
 			constexpr bool bOnlyIncludeChecked = false;
 			TArray<TTuple<FString, FString>> ConsoleVariables;
@@ -140,7 +141,7 @@ protected:
 		for (const TWeakObjectPtr<UMovieGraphApplyCVarPresetNode>& ApplyPresetNode : DetailBuilder.GetObjectsOfTypeBeingCustomized<UMovieGraphApplyCVarPresetNode>())
 		{
 			IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Settings"));
-			const TSharedRef<IPropertyHandle> ConsoleVariablePresetHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphApplyCVarPresetNode, ConsoleVariablePreset));
+			const TSharedRef<IPropertyHandle> ConsoleVariablePresetHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphApplyCVarPresetNode, ConsoleVariablePresetAsset));
 
 			// Regenerate the preset details when the preset is updated
 			ConsoleVariablePresetHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&DetailBuilder]()
@@ -157,13 +158,21 @@ protected:
 			ConsoleVariablePresetHandle->MarkHiddenByCustomization();
 
 			const FStringView PresetPropName = ConsoleVariablePresetHandle->GetPropertyPath();
-			IDetailGroup& PresetGroup = SettingsCategory.AddGroup(FName(PresetPropName), FText::FromStringView(PresetPropName));
+			IDetailGroup& PresetGroup = SettingsCategory.AddGroup(FName(PresetPropName), ConsoleVariablePresetHandle->GetPropertyDisplayName());
 
 			// Since we're making a group to replace the default property for the preset, the EditCondition checkbox won't come along for the ride for
 			// free. Supplying an attr which provides the EditCondition is required.
 			TAttribute<bool> PresetEnabledAttr = TAttribute<bool>::Create([ApplyPresetNode]()
 			{
-				return ApplyPresetNode.IsValid() ? ApplyPresetNode->bOverride_ConsoleVariablePreset > 0 : false;
+				return ApplyPresetNode.IsValid() ? ApplyPresetNode->bOverride_ConsoleVariablePresetAsset > 0 : false;
+			});
+
+			// ApplyConnectedPinLockToNodeProperties() can't reach the preset because it is hidden and rebuilt here, so the group disables itself
+			// while the preset's pin is connected. The cvar rows show the authored preset, which a connected pin replaces, so they're disabled too.
+			const TAttribute<bool> ConnectedPinEnabledAttr = UE::MovieRenderPipelineEditor::MakeConnectedPinEnabledAttribute(ConsoleVariablePresetHandle);
+			const TAttribute<bool> PresetRowsEnabledAttr = TAttribute<bool>::Create([PresetEnabledAttr, ConnectedPinEnabledAttr]()
+			{
+				return PresetEnabledAttr.Get(false) && ConnectedPinEnabledAttr.Get(true);
 			});
 
 			// The group's header should look like the default preset property w/ the asset picker widget
@@ -171,6 +180,7 @@ protected:
 			.FilterString(ConsoleVariablePresetHandle->GetPropertyDisplayName())
 			.PropertyHandleList({ConsoleVariablePresetHandle})
 			.ShouldAutoExpand(true)
+			.IsEnabled(ConnectedPinEnabledAttr)
 			.EditCondition(
 				PresetEnabledAttr,
 				FOnBooleanValueChanged::CreateLambda([ApplyPresetNode, &DetailBuilder](const bool bNewValue)
@@ -179,7 +189,7 @@ protected:
 					{
 						FScopedTransaction Transaction(LOCTEXT("PresetEditConditionChanged", "Edit Condition Changed"));
 						ApplyPresetNode->Modify();
-						ApplyPresetNode->bOverride_ConsoleVariablePreset = bNewValue;
+						ApplyPresetNode->bOverride_ConsoleVariablePresetAsset = bNewValue;
 
 						// This is kinda hack-ish. The details panel doesn't fully refresh in some circumstances when the edit condition is toggled.
 						// However, when set the normal way, a refresh seems to be triggered anyway, so maybe there's no better way to accomplish this.
@@ -198,9 +208,10 @@ protected:
 			];
 
 			// Add all of the cvars as rows under the preset group
-			if (TScriptInterface<IMovieSceneConsoleVariableTrackInterface> CVarPreset = ApplyPresetNode->ConsoleVariablePreset)
+			if (UConsoleVariablesAsset* CVarPreset = ApplyPresetNode->GetPresetAsset())
 			{
-				FConsoleVariablesSettingDetailsCustomization::AddConsoleVariablePresetRowsToGroup(CVarPreset, PresetGroup, &DetailBuilder, PresetEnabledAttr,
+				FConsoleVariablesSettingDetailsCustomization::AddConsoleVariablePresetRowsToGroup(
+					TScriptInterface<IMovieSceneConsoleVariableTrackInterface>(CVarPreset), PresetGroup, &DetailBuilder, PresetRowsEnabledAttr,
 					FGetCVarMenu::CreateStatic(&CreateCVarOverrideMenu, ApplyPresetNode));
 			}
 		}

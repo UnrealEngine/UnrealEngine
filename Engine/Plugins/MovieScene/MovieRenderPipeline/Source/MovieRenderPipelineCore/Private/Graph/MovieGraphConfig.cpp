@@ -2634,7 +2634,8 @@ bool UMovieGraphConfig::CreateFlattenedGraph_Recursive(UMovieGraphEvaluatedConfi
 		// passthrough and have no properties.
 		if (!Node->IsA<UMovieGraphRerouteNode>())
 		{
-			const UMovieGraphSettingNode* NodeAsSetting = CastChecked<UMovieGraphSettingNode>(Node);
+			UMovieGraphSettingNode* NodeAsSetting = CastChecked<UMovieGraphSettingNode>(Node);
+			NodeAsSetting->PrepareForEvaluation();
 			const FString& NodeInstanceName = NodeAsSetting->GetNodeInstanceName();
 		
 			UMovieGraphSettingNode* ExistingNode = Cast<UMovieGraphSettingNode>(OutBranchConfig.GetNodeByClassExactMatch(Node->GetClass(), NodeInstanceName));
