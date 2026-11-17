@@ -688,7 +688,9 @@ namespace UnrealGameSync
 		{
 			if (_startupTimer != null)
 			{
-				if (FindChangeToSync(_settings.SyncTypeId, out _))
+				// Polled on every update of the change list until startup completes, and the result isn't used: no Lore mirror dialog here
+				// (it cancelled the background check each time and opened one dialog per poll and per tab). The sync that follows asks.
+				if (FindChangeToSync(_settings.SyncTypeId, out _, false))
 				{
 					StartupTimerElapsed(false);
 				}
@@ -8031,11 +8033,11 @@ namespace UnrealGameSync
 			}
 		}
 
-		bool FindChangeToSync(string? changeTypeId, out int changeNumber)
+		bool FindChangeToSync(string? changeTypeId, out int changeNumber, bool waitForLoreMirror = true)
 		{
 			// No type chosen, or one that no longer exists: Latest Good is the default. Callers that need to say so do it themselves;
 			// this also runs at startup and for the Sync button, where the default is normal and not worth a log line.
-			return FindChangeToSync(FindLatestChangeType(changeTypeId) ?? LatestChangeType.LatestGoodChange(), out changeNumber);
+			return FindChangeToSync(FindLatestChangeType(changeTypeId) ?? LatestChangeType.LatestGoodChange(), out changeNumber, waitForLoreMirror);
 		}
 
 		/// <summary>
@@ -8057,7 +8059,7 @@ namespace UnrealGameSync
 			return null;
 		}
 
-		bool FindChangeToSync(LatestChangeType changeType, out int changeNumber)
+		bool FindChangeToSync(LatestChangeType changeType, out int changeNumber, bool waitForLoreMirror = true)
 		{
 			if (!String.IsNullOrEmpty(changeType.ReadFrom))
 			{
@@ -8083,7 +8085,10 @@ namespace UnrealGameSync
 				}
 			}
 
-			EnsureLoreMirrorChangeKnown();
+			if (waitForLoreMirror)
+			{
+				EnsureLoreMirrorChangeKnown();
+			}
 			for (int idx = 0; idx < BuildList.Items.Count; idx++)
 			{
 				ChangesRecord? change = (ChangesRecord?)BuildList.Items[idx].Tag;
