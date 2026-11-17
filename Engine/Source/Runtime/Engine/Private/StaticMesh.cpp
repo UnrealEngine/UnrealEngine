@@ -5067,8 +5067,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			// the composition key); the composition stream above already carries only LOD metadata
 			// and inlined buffers. The legacy framing appends the streamed buffers to the
 			// composition stream. The two are never confused because the framing token re-keys.
+			const bool bRejectEmptyNaniteLOD0 = bUsesNaniteBuild && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty());
 			const bool bPerLODRecords = CVarStaticMeshPerLODCacheRecords.GetValueOnAnyThread();
-			const bool bSuppressLODRecordPut = GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid();
+			const bool bSuppressLODRecordPut = (GIsAutomationTesting && Owner->BuildCacheAutomationTestGuid.IsValid()) || bRejectEmptyNaniteLOD0;
 			FRequestOwner LODRecordPutOwner(EPriority::Normal);
 			for (int32 LODIdx = 0; LODIdx < LODResources.Num(); ++LODIdx)
 			{
@@ -5114,17 +5115,17 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				bSaveDDC = false;
 			}
 #endif
-			if (bSaveDDC && NaniteData->HasValidNaniteData() && (LODResources.IsEmpty() || LODResources[0].Sections.IsEmpty()))
+			if (bSaveDDC && bRejectEmptyNaniteLOD0)
 			{
-				UE_LOGFMT(LogStaticMesh, Warning, "Not saving render data with an empty Nanite fallback LOD0 to DDC. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
+				UE_LOGFMT(LogStaticMesh, Warning, "Not saving render data with an empty LOD0 for a Nanite mesh to DDC. Asset: {Asset}. Cache Key: {CacheKey}", UE::FAssetLog(Owner), CacheKey);
 
 				TStringBuilder<256> LODDetails;
 				for (int32 LODIndex = 0; LODIndex < LODResources.Num(); ++LODIndex)
 				{
 					LODDetails.Appendf(TEXT("[LOD%d: %d sections, %u vertices] "), LODIndex, LODResources[LODIndex].Sections.Num(), LODResources[LODIndex].GetNumVertices());
 				}
-				ensureMsgf(false, TEXT("Empty Nanite fallback LOD0 for '%s' (Platform: %s, GameThread: %d, NaniteInputTriangles: %u) %s"),
-					*Owner->GetPathName(), (TargetPlatform != nullptr) ? *TargetPlatform->PlatformName() : TEXT("None"), IsInGameThread(), NaniteData->Resources.NumInputTriangles, LODDetails.ToString());
+				ensureMsgf(false, TEXT("Empty Nanite fallback LOD0 for '%s' (Platform: %s, GameThread: %d, HasValidNaniteData: %d, NaniteInputTriangles: %u) %s"),
+					*Owner->GetPathName(), (TargetPlatform != nullptr) ? *TargetPlatform->PlatformName() : TEXT("None"), IsInGameThread(), NaniteData->HasValidNaniteData(), NaniteData->Resources.NumInputTriangles, LODDetails.ToString());
 
 				bSaveDDC = false;
 			}
