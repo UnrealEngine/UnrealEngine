@@ -1008,8 +1008,12 @@ float FSearchContext::GetSampleCurveValueInternal(float SampleTime, const FName&
 
 	float OutCurveValue = 0.0f;
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-	check(PoseHistory);
-	
+	if (!PoseHistory)
+	{
+		UE_LOGF(LogPoseSearch, Error, "FSearchContext::GetSampleCurveValueInternal - Couldn't find the IPoseHistory for Role '%ls' to sample Curve %ls requested by %ls. The Role has not been added to the search context!", *SampleRole.ToString(), *CurveName.ToString(), *Schema->GetName());
+		return OutCurveValue;
+	}
+
 #if !NO_LOGGING
 	const bool bSuccess = 
 #endif // !NO_LOGGING
@@ -1080,7 +1084,12 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 
 	FTransform PoseHistoryTransformAtTime;
 	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-	check(PoseHistory)
+	if (!PoseHistory)
+	{
+		UE_LOGF(LogPoseSearch, Error, "FSearchContext::GetWorldRootBoneTransformAtTime - Couldn't find the IPoseHistory for Role '%ls' requested by %ls. The Role has not been added to the search context!", *SampleRole.ToString(), *Schema->GetName());
+		return FTransform::Identity;
+	}
+
 	if (PoseHistory->GetTransformAtTime(SampleTime, PoseHistoryTransformAtTime, Schema->GetSkeleton(SampleRole), RootBoneIndexType, WorldSpaceIndexType))
 	{
 		// PoseHistoryTransformAtTime contains the WorldRootBoneTransform (RootBoneTransform from the blended entry in the pose history times ComponentToWorldTransform from the trajectory)
@@ -1147,17 +1156,22 @@ bool FSearchContext::ArePoseHistoriesValid() const
 
 const IPoseHistory* FSearchContext::GetPoseHistory(const FRole& Role) const
 {
-	return PoseHistories[RoleToIndex[Role]];
+	const int32* RoleIndex = RoleToIndex.Find(Role);
+	return RoleIndex ? PoseHistories[*RoleIndex] : nullptr;
 }
 
 const FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role) const
 {
-	return AnimContexts[RoleToIndex[Role]];
+	const int32* RoleIndex = RoleToIndex.Find(Role);
+	UE_CLOGF(!RoleIndex, LogPoseSearch, Error, "FSearchContext::GetContext - Role '%ls' has not been added to the search context!", *Role.ToString());
+	return RoleIndex ? AnimContexts[*RoleIndex] : nullptr;
 }
 	
 FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role)
 {
-	return AnimContexts[RoleToIndex[Role]];
+	const int32* RoleIndex = RoleToIndex.Find(Role);
+	UE_CLOGF(!RoleIndex, LogPoseSearch, Error, "FSearchContext::GetContext - Role '%ls' has not been added to the search context!", *Role.ToString());
+	return RoleIndex ? AnimContexts[*RoleIndex] : nullptr;
 }
 
 FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx)
@@ -1167,7 +1181,22 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 	const UPoseSearchSchema* Schema = CachedQueries.Last().GetSchema();
 	check(Schema);
 
-	const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : Schema->GetBoneReferences(SampleRole)[SchemaBoneIdx].BoneIndex;
+	const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
+	if (!PoseHistory)
+	{
+		UE_LOGF(LogPoseSearch, Error, "FSearchContext::GetWorldBoneTransformAtTime - Couldn't find the IPoseHistory for Role '%ls' requested by %ls. The Role has not been added to the search context!", *SampleRole.ToString(), *Schema->GetName());
+		return FTransform::Identity;
+	}
+
+	// the motion matching trace samples every role of the search context against the last built query, whose schema might not declare them all
+	const FPoseSearchRoledSkeleton* RoledSkeleton = Schema->GetRoledSkeleton(SampleRole);
+	if (!RoledSkeleton)
+	{
+		UE_LOGF(LogPoseSearch, Error, "FSearchContext::GetWorldBoneTransformAtTime - Couldn't find Role '%ls' in %ls", *SampleRole.ToString(), *Schema->GetName());
+		return FTransform::Identity;
+	}
+
+	const FBoneIndexType BoneIndexType = SchemaBoneIdx == TrajectorySchemaBoneIdx ? ComponentSpaceIndexType : RoledSkeleton->BoneReferences[SchemaBoneIdx].BoneIndex;
 
 	const uint32 SampleTimeHash = GetTypeHash(SampleTime);
 	const uint32 SampleRoleHash = GetTypeHash(SampleRole);
@@ -1187,7 +1216,7 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 		// trajectory and the search quietly degrades. Reported once per role per search rather than per sample.
 		const int32 RoleIndex = RoleToIndex[SampleRole];
 		const uint32 RoleBit = RoleIndex < 32 ? 1u << RoleIndex : 0u;
-		if ((MissingTrajectoryWarnedRoles & RoleBit) == 0 && GetPoseHistory(SampleRole)->GetTrajectory().Samples.IsEmpty())
+		if ((MissingTrajectoryWarnedRoles & RoleBit) == 0 && PoseHistory->GetTrajectory().Samples.IsEmpty())
 		{
 			MissingTrajectoryWarnedRoles |= RoleBit;
 			UE_LOGF(LogPoseSearch, Warning, "FSearchContext::GetWorldBoneTransformAtTime - Schema '%ls' samples %.2fs in the future for Role '%ls', but the input IPoseHistory has no trajectory. Provide a trajectory to the Pose History node (or let it generate one), otherwise the search runs against an empty trajectory!", *Schema->GetName(), SampleTime, *SampleRole.ToString());
@@ -1216,9 +1245,6 @@ FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const F
 		}
 
 		// collecting the local bone transforms from the IPoseHistory
-		const IPoseHistory* PoseHistory = GetPoseHistory(SampleRole);
-		check(PoseHistory);
-		
 		const USkeleton* Skeleton = Schema->GetSkeleton(SampleRole);
 		FTransform LocalBoneTransform;
 		if (!PoseHistory->GetTransformAtTime(SampleTime, LocalBoneTransform, Skeleton, BoneIndexType, RootBoneIndexType))
@@ -1345,6 +1371,7 @@ TConstArrayView<float> FSearchContext::GetCachedQuery(const UPoseSearchSchema* S
 	return TConstArrayView<float>();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FSearchContext::AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, FRole* OutUnregisteredRole) const
 {
 	check(Schema);
@@ -1361,6 +1388,7 @@ bool FSearchContext::AreSchemaRolesRegistered(const UPoseSearchSchema* Schema, F
 	}
 	return true;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* Schema)
 {

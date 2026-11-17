@@ -53,7 +53,7 @@ void UPoseSearchFeatureChannel_Curve::BuildQuery(UE::PoseSearch::FSearchContext&
 	if (bUseBlueprintQueryOverride)
 	{
 		FChooserEvaluationContext* ChooserContext = SearchContext.GetContext(SampleRole);
-		const float CurveValue = ensure(ChooserContext) ? BP_GetCurveValueFromContext(*ChooserContext) : 0.f;
+		const float CurveValue = ChooserContext ? BP_GetCurveValueFromContext(*ChooserContext) : 0.f;
 		FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, CurveValue);
 		return;
 	}

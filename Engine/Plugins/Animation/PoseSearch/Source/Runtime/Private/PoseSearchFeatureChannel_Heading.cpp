@@ -138,7 +138,7 @@ void UPoseSearchFeatureChannel_Heading::BuildQuery(UE::PoseSearch::FSearchContex
 	if (bUseBlueprintQueryOverride)
 	{
 		FChooserEvaluationContext* ChooserContext = SearchContext.GetContext(SampleRole);
-		const FQuat BoneRotationWorld = ensure(ChooserContext) ? BP_GetWorldRotationFromContext(*ChooserContext) : FQuat::Identity;
+		const FQuat BoneRotationWorld = ChooserContext ? BP_GetWorldRotationFromContext(*ChooserContext) : FQuat::Identity;
 		const FQuat BoneRotation = SearchContext.GetSampleRotation(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, EPermutationTimeType::UseSampleTime, &BoneRotationWorld);
 		FFeatureVectorHelper::EncodeVector(SearchContext.EditFeatureVector(), ChannelDataOffset, GetAxis(BoneRotation), ComponentStripping, true);
 		return;

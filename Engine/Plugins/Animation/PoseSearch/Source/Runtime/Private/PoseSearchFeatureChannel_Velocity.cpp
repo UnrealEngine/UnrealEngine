@@ -66,7 +66,7 @@ void UPoseSearchFeatureChannel_Velocity::BuildQuery(UE::PoseSearch::FSearchConte
 	if (bUseBlueprintQueryOverride)
 	{
 		FChooserEvaluationContext* ChooserContext = SearchContext.GetContext(SampleRole);
-		const FVector LinearVelocityWorld = ensure(ChooserContext) ? BP_GetWorldVelocityFromContext(*ChooserContext) : FVector::ZeroVector;
+		const FVector LinearVelocityWorld = ChooserContext ? BP_GetWorldVelocityFromContext(*ChooserContext) : FVector::ZeroVector;
 	
 		FVector LinearVelocity = SearchContext.GetSampleVelocity(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, bUseCharacterSpaceVelocities, EPermutationTimeType::UseSampleTime, &LinearVelocityWorld);
 		if (bNormalize)
