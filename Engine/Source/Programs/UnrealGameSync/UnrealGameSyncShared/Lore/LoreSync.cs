@@ -2039,14 +2039,19 @@ namespace UnrealGameSync.Lore
 		/// </summary>
 		public static bool IsReadOnly(FileReference file)
 		{
-			try
-			{
-				return (File.GetAttributes(file.FullName) & FileAttributes.ReadOnly) != 0;
-			}
-			catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-			{
-				return false;
-			}
+			FileAttributes? attributes = GetAttributesIfExists(file);
+			return attributes != null && (attributes.Value & FileAttributes.ReadOnly) != 0;
+		}
+
+		/// <summary>
+		/// Gets the attributes of a file or directory, or null if it doesn't exist. Other errors throw, as from File.GetAttributes.
+		/// </summary>
+		static FileAttributes? GetAttributesIfExists(FileReference file)
+		{
+			// FileInfo reads a missing path as -1 rather than throwing (unlike File.GetAttributes), which matters when restoring attributes
+			// after a failed sync walks thousands of files Lore never wrote
+			FileAttributes attributes = new FileInfo(file.FullName).Attributes;
+			return ((int)attributes == -1) ? null : attributes;
 		}
 
 		/// <summary>
@@ -2509,20 +2514,27 @@ namespace UnrealGameSync.Lore
 		/// </summary>
 		public static bool SetReadOnly(FileReference file, bool readOnly)
 		{
+			FileAttributes? existing = GetAttributesIfExists(file);
+			if (existing == null)
+			{
+				return false;
+			}
+			FileAttributes attributes = existing.Value;
+			bool isReadOnly = (attributes & FileAttributes.ReadOnly) != 0;
+			if (isReadOnly == readOnly)
+			{
+				return false;
+			}
 			try
 			{
-				FileAttributes attributes = File.GetAttributes(file.FullName);
-				bool isReadOnly = (attributes & FileAttributes.ReadOnly) != 0;
-				if (isReadOnly != readOnly)
-				{
-					File.SetAttributes(file.FullName, readOnly ? (attributes | FileAttributes.ReadOnly) : (attributes & ~FileAttributes.ReadOnly));
-					return true;
-				}
+				File.SetAttributes(file.FullName, readOnly ? (attributes | FileAttributes.ReadOnly) : (attributes & ~FileAttributes.ReadOnly));
+				return true;
 			}
 			catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
 			{
+				// Deleted since the check above
+				return false;
 			}
-			return false;
 		}
 
 		/// <summary>
