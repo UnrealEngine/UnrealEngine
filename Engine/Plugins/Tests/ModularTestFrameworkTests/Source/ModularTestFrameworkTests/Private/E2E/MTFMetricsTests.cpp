@@ -21,7 +21,7 @@
 
 namespace
 {
-	const TCHAR* const KillSwitchCVarName = TEXT("MTF.E2E.Metrics");
+	const TCHAR* const MetricsKillSwitchCVarName = TEXT("MTF.E2E.Metrics");
 
 	FMTFMetricEntry MakeEntry(const TCHAR* Name, EMTFMetricKind Kind, double Value, double UpdateSeconds = 0.0)
 	{
@@ -310,7 +310,7 @@ void UMTFMetrics_Store_CombinesWorkers::RunTest_Implementation(UModularTestSuite
 
 void UMTFMetrics_KillSwitch_Off::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	IConsoleVariable* KillSwitch = IConsoleManager::Get().FindConsoleVariable(KillSwitchCVarName);
+	IConsoleVariable* KillSwitch = IConsoleManager::Get().FindConsoleVariable(MetricsKillSwitchCVarName);
 	TEST_REQUIRE_TRUE(TEXT("kill switch cvar exists"), KillSwitch != nullptr);
 	const int32 PriorValue = KillSwitch->GetInt();
 
