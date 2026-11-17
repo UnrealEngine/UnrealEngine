@@ -1159,6 +1159,11 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		}
 	}
 
+	int32 GetMaxElements() const
+	{
+		return Owner->MaxElements > 0 ? Owner->MaxElements : kSafeMaxElements;
+	}
+
 	void VMClear(FVectorVMExternalFunctionContext& Context)
 	{
 		ensureMsgf(Context.GetNumInstances() == 1, TEXT("Setting the number of values in an array with more than one instance, which doesn't make sense"));
@@ -1179,7 +1184,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		FWriteArrayRef ArrayData(Owner, InstanceData);
 
 		const int32 OldNum = ArrayData.GetArray().Num();
-		const int32 NewNum = FMath::Min(NewNumParam.GetAndAdvance(), kSafeMaxElements);
+		const int32 NewNum = FMath::Clamp(NewNumParam.GetAndAdvance(), 0, GetMaxElements());
 		ArrayData.GetArray().SetNumUninitialized(NewNum);
 
 		if (NewNum > OldNum)
@@ -1205,7 +1210,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		FWriteArrayRef ArrayData(Owner, InstanceData);
 
 		const int32 OldNum = ArrayData.GetArray().Num();
-		const int32 NewNum = FMath::Min(InNewNum.GetAndAdvance(), kSafeMaxElements);
+		const int32 NewNum = FMath::Clamp(InNewNum.GetAndAdvance(), 0, GetMaxElements());
 		ArrayData.GetArray().SetNumUninitialized(NewNum);
 
 		const int32 FirstToFill	= InFillNewOnly.GetAndAdvance() ? OldNum : 0;
