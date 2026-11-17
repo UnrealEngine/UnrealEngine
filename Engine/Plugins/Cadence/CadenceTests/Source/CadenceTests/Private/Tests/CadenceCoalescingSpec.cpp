@@ -748,7 +748,7 @@ void FCadenceCoalescingSpec::Define()
 		const uint64 SlotsWritten = Cache->GetCounters().NumSlotsInterpolated - SlotsBefore;
 		TestTrue(FString::Printf(TEXT("the step passed over captures (%d)"), NumPassedOver), NumPassedOver > 0);
 		TestEqual(TEXT("the captures are usable again, the sources the step left out notwithstanding"), CountStale(), 0);
-		TestEqual(TEXT("a slot was written for each predicted source in each capture, none for a played-back one"), SlotsWritten, static_cast<uint64>(NumPassedOver * Sources.Num()));
+		TestEqual(TEXT("a slot was written for each predicted source in each capture, none for a played-back one"), SlotsWritten, static_cast<uint64>(NumPassedOver) * static_cast<uint64>(Sources.Num()));
 
 		/** A var landed in a passed-over slot: the summary beside it is the step's to rewrite, the var stays the server's. */
 		UCadencePerfTrackedObject* Moved = Predicted.IsEmpty() ? nullptr : Cast<UCadencePerfTrackedObject>(Predicted[0]);
