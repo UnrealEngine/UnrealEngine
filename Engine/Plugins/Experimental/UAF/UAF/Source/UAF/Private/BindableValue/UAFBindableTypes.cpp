@@ -2,6 +2,7 @@
 
 #include "BindableValue/UAFBindableTypes.h"
 
+#include "BindableValue/UAFBindableUtils.h"
 #include "EngineLogs.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/MemStack.h"
@@ -848,7 +849,7 @@ FAnimNextParamType FBindableValueBase::GetBindableValueType(const TInstancedStru
 	return GetBindableValueType(InBindable.GetScriptStruct(), InBindable.GetPtr());
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 UScriptStruct* FBindableValueBase::GetBindableStructForType(const FAnimNextParamType& InType)
 {
 	using EValueType = EPropertyBagPropertyType;
@@ -897,7 +898,9 @@ UScriptStruct* FBindableValueBase::GetBindableStructForType(const FAnimNextParam
 		return nullptr;
 	}
 }
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITOR
 namespace UE::UAF::Private
 {
 	// Sets InOutBindable's constant from InText, the text of a RigVM pin default.
@@ -981,20 +984,7 @@ TInstancedStruct<FBindableValueBase> FBindableValueBase::MakeBindableForType(con
 	else
 	{
 		Bindable.InitializeAsScriptStruct(BindableStruct);
-
-		UObject* ValueTypeObject = const_cast<UObject*>(InType.GetValueTypeObject());
-		if (BindableStruct == FBindableEnum::StaticStruct())
-		{
-			Bindable.GetMutable<FBindableEnum>().SetEnumClass(Cast<UEnum>(ValueTypeObject));
-		}
-		else if (BindableStruct == FBindableObject::StaticStruct())
-		{
-			Bindable.GetMutable<FBindableObject>().SetObjectClass(Cast<UClass>(ValueTypeObject));
-		}
-		else if (BindableStruct == FBindableStruct::StaticStruct())
-		{
-			Bindable.GetMutable<FBindableStruct>().SetStructClass(Cast<UScriptStruct>(ValueTypeObject));
-		}
+		UE::UAF::BindableValue::ConfigureBindableForType(Bindable.GetMutable(), BindableStruct, InType);
 	}
 
 	UE::UAF::Private::ImportPinDefaultValue(Bindable, InPinDefaultValue);

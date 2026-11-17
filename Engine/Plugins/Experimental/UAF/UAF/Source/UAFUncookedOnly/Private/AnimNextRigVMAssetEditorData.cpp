@@ -4702,6 +4702,12 @@ EUAFVariableScope UUAFRigVMAssetEditorData::GetClosestDeclarableVariableScope(EU
 		return InScope;
 	}
 
+	// Parameter is Internal with a node-side binding, and sits outside the access ordering below.
+	if (InScope == EUAFVariableScope::Parameter)
+	{
+		return CanDeclareVariableScope(EUAFVariableScope::Internal) ? EUAFVariableScope::Internal : EUAFVariableScope::Local;
+	}
+
 	// Enum values order from widest access (Input) to narrowest (Local).
 	EUAFVariableScope ClosestScope = EUAFVariableScope::Local;
 	for (const EUAFVariableScope AllowedScope : GetAllowedVariableScopes())

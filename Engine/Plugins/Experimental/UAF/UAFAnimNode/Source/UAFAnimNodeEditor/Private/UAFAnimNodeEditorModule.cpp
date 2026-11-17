@@ -16,6 +16,8 @@
 #include "UAFAnimNodeDescFactory.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescExDetails.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindingsDetails.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "UAF/AnimNodes/UAFCompositePlayerNode.h"
 #include "RewindDebugger/UAFAnimNodeTrack.h"
@@ -371,6 +373,9 @@ void FModule::StartupModule()
 
 	PropertiesToUnregisterOnShutdown.Add(FUAFAnimNodeDescEx::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FUAFAnimNodeDescExDetails::MakeInstance));
+
+	PropertiesToUnregisterOnShutdown.Add(FUAFAssetParameterBindings::StaticStruct()->GetFName());
+	PropertyModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAssetParameterBindingsDetails::MakeInstance));
 
 	PropertiesToUnregisterOnShutdown.Add(FUAFAnimStructDebugProperties::StaticStruct()->GetFName());
 	PropertyModule.RegisterCustomPropertyTypeLayout(

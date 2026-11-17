@@ -118,7 +118,45 @@ void UUAFAnimTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSetting
 		return;
 	}
 
-	BakeGraphToNodeDesc(UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset), UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason::Compile);
+	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset);
+
+	// Pick up Parameter variables added, removed or retyped on the instanced assets since the graph's nodes were last edited.
+	if (Graph != nullptr)
+	{
+		bool bAnyRefreshed = false;
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
+			{
+				TArray<FName> DroppedBindings;
+				if (AnimNode->RefreshParameterBindingsForCompile(&DroppedBindings))
+				{
+					// The asset the node plays renamed, retyped or removed these parameters, so their bindings are gone.
+					for (const FName DroppedBinding : DroppedBindings)
+					{
+						const FText Message = FText::Format(LOCTEXT("DroppedParameterBinding", "@@ lost its binding for parameter '{0}', because the parameter changed on the asset the node plays."), FText::FromName(DroppedBinding));
+						Log.Warning(*Message.ToString(), AnimNode);
+					}
+
+					// The asset is already compiling, so flag the rebake directly rather than request another compile.
+					Graph->bModifiedSinceCompile = true;
+
+					// The refresh changed the descriptor outside the property system, so details panels that show the node still hold the old layout.
+					// PostEditChange reports a change with no property, which the node itself ignores.
+					AnimNode->PostEditChange();
+					bAnyRefreshed = true;
+				}
+			}
+		}
+
+		if (bAnyRefreshed)
+		{
+			// The node widgets build their inline rows from the descriptor, so rebuild them for the new layout.
+			Graph->NotifyGraphChanged();
+		}
+	}
+
+	BakeGraphToNodeDesc(Log, UE::UAF::UncookedOnly::AnimTreeGraph::ECompileReason::Compile);
 }
 
 void UUAFAnimTree_EditorData::ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const
@@ -234,6 +272,25 @@ bool UUAFAnimTree_EditorData::MutateOutputBindableAtSite(const UE::UAF::Uncooked
 	return Super::MutateOutputBindableAtSite(InSite, InMutate, bSetupUndoRedo)
 		|| UE::UAF::UncookedOnly::Private::MutateAnimTreeBindableAtSite<FBindableOutputBase>(
 			InSite, GetTypedOuter<UE::UAF::UUAFAnimTree>(), &UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToOutputBindable, InMutate, bSetupUndoRedo);
+}
+
+TConstArrayView<EUAFVariableScope> UUAFAnimTree_EditorData::GetAllowedVariableScopes() const
+{
+	// Derived asset types opt in to Parameter with their own override.
+	if (GetClass() == UUAFAnimTree_EditorData::StaticClass())
+	{
+		// Only the Anim Tree node binds parameters, and the Modifier Tree node that plays a modifier tree has no bindings.
+		const UE::UAF::UUAFAnimTree* Asset = GetTypedOuter<UE::UAF::UUAFAnimTree>();
+		if (Asset != nullptr && UE::UAF::GetAnimTreePlayer(Asset->InputKind) == UE::UAF::EUAFAnimTreePlayer::ModifierTreeNode)
+		{
+			static const EUAFVariableScope ModifierTreeScopes[] = { EUAFVariableScope::Internal, EUAFVariableScope::Local };
+			return ModifierTreeScopes;
+		}
+
+		static const EUAFVariableScope AnimTreeScopes[] = { EUAFVariableScope::Internal, EUAFVariableScope::Parameter, EUAFVariableScope::Local };
+		return AnimTreeScopes;
+	}
+	return Super::GetAllowedVariableScopes();
 }
 
 TSubclassOf<UAssetUserData> UUAFAnimTree_EditorData::GetAssetUserDataClass() const

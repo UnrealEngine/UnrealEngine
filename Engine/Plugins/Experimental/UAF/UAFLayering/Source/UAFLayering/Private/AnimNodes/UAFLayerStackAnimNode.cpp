@@ -40,8 +40,20 @@ namespace UE::UAF::Layering
 			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
 		}
 
+		if (Id == IAnimNodeDescHasParameterBindings::InterfaceId)
+		{
+			return static_cast<IAnimNodeDescHasParameterBindings*>(this);
+		}
+
 		return nullptr;
 	}
+
+#if WITH_EDITOR
+	bool FUAFLayerStackNodeDesc::RefreshParameterBindings(TArray<FName>* OutDroppedBindings)
+	{
+		return Parameters.Refresh(LayerStack, OutDroppedBindings);
+	}
+#endif
 
 	UObject* FUAFLayerStackNodeDesc::GetAsset() const
 	{
@@ -84,6 +96,9 @@ namespace UE::UAF::Layering
 		// The layers can reference this layer stack, and building it inside itself would recurse without end.
 		// Checked before our own instance becomes the variables owner, so that the check does not find it.
 		const bool bCanUseLayerStack = Context.CanUseAsset(NodeDesc.LayerStack);
+
+		// Parameters resolve against the enclosing variables owner, and are in place before the layers are built.
+		ParameterBindingsInstance.Initialize(NodeDesc.Parameters, AssetInstance, Context.GetVariablesOwner());
 
 		// Construct the layers inside our variable scope
 		Context.PushVariablesOwner(&AssetInstance);
@@ -146,8 +161,14 @@ namespace UE::UAF::Layering
 			// Asset Data has changed, reinitialize
 			Reinitialize(Context);
 		}
+		else
 #endif
-		
+		{
+			// Bound parameters track their sources every update, and constants were applied once on creation.
+			// Sources resolve against the enclosing variables owner, so this runs before this node pushes its own asset instance.
+			ParameterBindingsInstance.Update(AssetInstance, Context.GetVariablesOwner());
+		}
+
 		FUAFAnimNode::PreUpdate(Context);
 
 		Context.PushScoped(&LayerStackScope);

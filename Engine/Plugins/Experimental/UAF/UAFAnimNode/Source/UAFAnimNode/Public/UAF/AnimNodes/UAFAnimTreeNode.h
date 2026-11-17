@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "IUAFAnimNodeDescHasAsset.h"
+#include "IUAFAnimNodeDescHasParameterBindings.h"
 #include "UAFAssetInstance.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAssetParameterBindings.h"
 
 #include "UAFAnimTreeNode.generated.h"
 
@@ -21,6 +23,7 @@ namespace UE::UAF
 	struct FUAFAnimTreeNodeDesc : public FUAFAnimNodeDesc
 #if CPP
 , public IUAFAnimNodeDescHasAsset
+, public IAnimNodeDescHasParameterBindings
 #endif
 	{
 		GENERATED_BODY()
@@ -32,6 +35,10 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFAnimTree> AnimTree;
 
+		/** Values for the anim tree's Parameter-scope variables, applied to each instance of the tree. */
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
+		FUAFAssetParameterBindings Parameters;
+
 		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id, FUAFAnimNodeDescVisitorStack& VisitorStack) override;
 
 		// IAnimNodeDataHasAsset impl
@@ -42,6 +49,16 @@ namespace UE::UAF
 		// FUAFAnimNodeDesc impl
 		/** Rejects an anim tree that only a Modifier Tree node can play, or that no node can play. */
 		UE_API virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const override;
+#endif
+
+		// IAnimNodeDescHasParameterBindings impl
+		[[nodiscard]] virtual const FUAFAssetParameterBindings& GetParameterBindings() const override
+		{
+			return Parameters;
+		}
+
+#if WITH_EDITOR
+		UE_API virtual bool RefreshParameterBindings(TArray<FName>* OutDroppedBindings = nullptr) override;
 #endif
 	};
 
@@ -60,8 +77,11 @@ namespace UE::UAF
 			friend class FUAFModifierTreeNode;
 		};
 
-		/** Plays only a tree that an Anim Tree node can play (see GetAnimTreePlayer), and outputs the empty pose for any other tree. */
-		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset);
+		/**
+		 * Plays only a tree that an Anim Tree node can play (see GetAnimTreePlayer), and outputs the empty pose for any other tree.
+		 * @param	InParameterBindings		Values for the tree's Parameter variables, or null. Must outlive the node.
+		 */
+		UE_API FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, const FUAFAssetParameterBindings* InParameterBindings = nullptr);
 
 		/**
 		 * Plays the modifier tree of a Modifier Tree node.
@@ -91,10 +111,16 @@ namespace UE::UAF
 		// rather than against the enclosing module or graph
 		FUAFAssetInstance AssetInstance;
 
-	private:
-		FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree);
+		// The desc's parameter bindings, or null when the node has none.
+		const FUAFAssetParameterBindings* ParameterBindings = nullptr;
 
-		// Adds the only child of this node.
+		// Applies ParameterBindings to AssetInstance.
+		FAssetParameterBindingsInstance ParameterBindingsInstance;
+
+	private:
+		FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset, bool bInIsHostedModifierTree, const FUAFAssetParameterBindings* InParameterBindings);
+
+		// Adds the only child of this node, after applying the parameter bindings.
 		// The child is the root of the tree, or the null pose node when this node cannot build the tree.
 		void BuildChild(FUAFAnimGraphUpdateContext& Context);
 

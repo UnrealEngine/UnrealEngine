@@ -22,6 +22,8 @@
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Workspace/UAFLayerStackWorkspaceAssetUserData.h"
 #include "AnimNodes/UAFLayerStackAnimNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasParameterBindings.h"
+#include "UAFCompilationScope.h"
 
 #define LOCTEXT_NAMESPACE "UUAFLayerStack_EditorData"
 
@@ -179,6 +181,29 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 		if (Layer->CreateLayerAnimNodeDesc(LayerCreationContext, LayerDesc))
 		{
 			LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Add(MoveTemp(LayerDesc));
+		}
+	}
+}
+
+void UUAFLayerStack_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
+{
+	Super::OnPreCompileAsset(InSettings);
+
+	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(GetOuter());
+
+	// Pick up Parameter variables added, removed or retyped on the assets the layers play since the layers were last edited.
+	for (const TObjectPtr<UUAFLayer>& Layer : GetAllLayers())
+	{
+		if (UUAFLayer* LayerObject = Layer.Get())
+		{
+			TArray<FName> DroppedBindings;
+			UE::UAF::RefreshParameterBindingsIn(*LayerObject, &DroppedBindings);
+
+			for (const FName DroppedBinding : DroppedBindings)
+			{
+				const FText Message = FText::Format(LOCTEXT("DroppedParameterBinding", "@@ lost its binding for parameter '{0}', because the parameter changed on the asset the layer plays."), FText::FromName(DroppedBinding));
+				Log.Warning(*Message.ToString(), LayerObject);
+			}
 		}
 	}
 }
@@ -678,6 +703,17 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFLayerStack_EditorData::Get
 	};
 
 	return Classes;
+}
+
+TConstArrayView<EUAFVariableScope> UUAFLayerStack_EditorData::GetAllowedVariableScopes() const
+{
+	// Derived asset types opt in to Parameter with their own override.
+	if (GetClass() == UUAFLayerStack_EditorData::StaticClass())
+	{
+		static const EUAFVariableScope LayerStackScopes[] = { EUAFVariableScope::Internal, EUAFVariableScope::Parameter, EUAFVariableScope::Local };
+		return LayerStackScopes;
+	}
+	return Super::GetAllowedVariableScopes();
 }
 
 #undef LOCTEXT_NAMESPACE
