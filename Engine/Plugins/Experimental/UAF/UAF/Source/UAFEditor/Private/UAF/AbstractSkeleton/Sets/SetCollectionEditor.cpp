@@ -10,9 +10,9 @@
 
 namespace UE::UAF::Editor
 {
-	void FSetCollectionEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+	void FSetCollectionEditorToolkit::InitEditor(TNonNullPtr<UAbstractSkeletonSetCollection> InSetCollection)
 	{
-		SetCollection = CastChecked<UAbstractSkeletonSetCollection>(InObjects[0]);
+		SetCollection = InSetCollection.Get();
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("AbstractSkeletonSetCollectionEditorToolkit")
 			->AddArea
@@ -26,7 +26,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonSetCollectionEditorToolkit", Layout, true, true, InObjects);
+		InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonSetCollectionEditorToolkit", Layout, true, true, InSetCollection.Get());
 	}
 
 	void FSetCollectionEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)

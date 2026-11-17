@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
 class FAnimationViewportClient;
@@ -22,7 +23,7 @@ namespace UE::UAF::Editor
 	public:
 		virtual ~FSetBindingEditor();
 		
-		void InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost);
+		void InitEditor(TNonNullPtr<UAbstractSkeletonSetBinding> InSetBinding, const TSharedPtr<IToolkitHost> InToolkitHost);
 		
 		// Begin FWorkflowCentricApplication
 		virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

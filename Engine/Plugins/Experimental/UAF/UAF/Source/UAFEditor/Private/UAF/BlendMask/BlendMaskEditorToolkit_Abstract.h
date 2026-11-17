@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/NonNullPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 class UUAFAbstractBlendMask;
@@ -13,7 +14,7 @@ namespace UE::UAF
 class FBlendMaskEditorToolkit_Abstract : public FAssetEditorToolkit
 {
 public:
-	void InitEditor(const TArray<UObject*>& InObjects);
+	void InitEditor(TNonNullPtr<UUAFAbstractBlendMask> InBlendMask);
 
 	// Begin FAssetEditorToolkit
 	void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

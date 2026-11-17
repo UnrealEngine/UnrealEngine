@@ -39,11 +39,11 @@ namespace UE::UAF::Editor
 		static const FName TabId_Bindings(TEXT("Bindings"));
 	}
 
-	void FLabelBindingEditor::InitEditor(const TArray<UObject*>& InObjects, const TSharedPtr<IToolkitHost> InToolkitHost)
+	void FLabelBindingEditor::InitEditor(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, const TSharedPtr<IToolkitHost> InToolkitHost)
 	{
 		using namespace LabelBindingEditorTabs;
 
-		LabelBinding = CastChecked<UAbstractSkeletonLabelBinding>(InObjects[0]);
+		LabelBinding = InLabelBinding.Get();
 
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 		PersonaToolkit = PersonaModule.CreatePersonaToolkit(LabelBinding.Get(), FPersonaToolkitArgs(), LabelBinding->GetSkeleton());
@@ -96,7 +96,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, InToolkitHost, "LabelBindingEditor", Layout, true, true, InObjects);
+		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, InToolkitHost, "LabelBindingEditor", Layout, true, true, InLabelBinding.Get());
 
 		ExtendToolbar();
 		RegenerateMenusAndToolbars();
