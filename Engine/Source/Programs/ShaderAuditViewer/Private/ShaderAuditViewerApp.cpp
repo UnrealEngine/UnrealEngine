@@ -213,11 +213,12 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				LOCTEXT("AttachShaderArchive_Label", "Attach Shader Archives..."),
 				LOCTEXT("AttachShaderArchive_Tooltip", "Load .ushaderbytecode files into the active session."),
 				FSlateIcon(),
-				FExecuteAction::CreateLambda([&Sessions]()
+				FUIAction(
+				FExecuteAction::CreateLambda([&Sessions, &AuditWidget]()
 				{
 					// Use most recently loaded session
 					TSharedPtr<FShaderAuditSession> Session = Sessions.Num() > 0 ? Sessions.Last() : nullptr;
-					if (!Session.IsValid())
+					if (!Session.IsValid() || (AuditWidget.IsValid() && AuditWidget->HasWorkInFlight()))
 					{
 						return;
 					}
@@ -243,7 +244,11 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 						UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
 						UE_LOGF(LogShaderAuditViewer, Log, "Attached shader archives from '%ls'.", *SelectedDir);
 					}
-				})
+				}),
+				FCanExecuteAction::CreateLambda([&Sessions, &AuditWidget]()
+				{
+					return Sessions.Num() > 0 && AuditWidget.IsValid() && !AuditWidget->HasWorkInFlight();
+				}))
 			);
 
 			Builder.AddSeparator();

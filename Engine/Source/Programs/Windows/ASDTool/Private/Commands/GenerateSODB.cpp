@@ -22,6 +22,13 @@
 #include "PipelineCacheUtilities.h"
 #include "PipelineFileCache.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
+#include "Async/ParallelFor.h"
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "ShaderCompilerCore.h"
+#include <atomic>
 
 #include "ShaderCore.h"
 #include "Serialization/BufferReader.h"
@@ -422,114 +429,137 @@ static int32 SetupGroups(
 
 //--------------------------------------------------------------------------------------------------
 // PreloadShaderCache
-// Reads all SM6 .ushaderbytecode archives and builds a map of every shader hash to its raw DXBC
-// and full uncompressed blob. Iterates files serially but processes entries within each file in
-// parallel, since the number of entries per archive vastly outnumbers the number of archive files.
+// Read ordinary archives in reverse order, preserving last-source selection without
+// extracting shaders already supplied by later files. Source I/O stays on the caller thread.
 //--------------------------------------------------------------------------------------------------
 
-static void PreloadShaderCache(
+static bool PreloadShaderCache(
 	const FGenerateSODBArgs& Args,
 	FShaderCacheMap& OutCache)
 {
-	uint64 StartCycles = FPlatformTime::Cycles64();
+	const uint64 StartCycles = FPlatformTime::Cycles64();
+	FCriticalSection CacheLock;
+	TAtomic<int32> TotalCached{0};
+	int32 ArchivesProcessed = 0;
+
+	auto ProcessInput = [&](const FString& SourceName, IShaderLibraryInput& Input) -> bool
+	{
+		const FSerializedShaderArchive& Metadata = Input.GetMetadata();
+		const TConstArrayView<FShaderHash> Hashes = Metadata.GetShaderHashes();
+		const TConstArrayView<FShaderCodeEntry> Entries = Metadata.GetShaderEntries();
+		if (Hashes.Num() != Entries.Num())
+		{
+			UE_LOGF(LogASDTool, Error, "Invalid shader metadata for %ls", *SourceName);
+			return false;
+		}
+
+		// Retain the existing within-source selection, excluding hashes supplied by later sources.
+		TArray<int32> SelectedIndices;
+		SelectedIndices.Reserve(Hashes.Num());
+		for (int32 Index = 0; Index < Hashes.Num(); ++Index)
+		{
+			SelectedIndices.Add(Index);
+		}
+		Algo::Sort(SelectedIndices, [Hashes](int32 A, int32 B)
+		{
+			return Hashes[A] < Hashes[B];
+		});
+		SelectedIndices.SetNum(Algo::UniqueBy(SelectedIndices, [Hashes](int32 Index) -> const FShaderHash&
+		{
+			return Hashes[Index];
+		}), EAllowShrinking::No);
+		SelectedIndices.RemoveAll([&](int32 Index) { return OutCache.Contains(Hashes[Index]); });
+		if (SelectedIndices.IsEmpty())
+		{
+			++ArchivesProcessed;
+			return true;
+		}
+
+		TArray<FSharedBuffer> StoredCode;
+		FString Error;
+		if (!Input.ReadShaderCode(SelectedIndices, StoredCode, Error))
+		{
+			UE_LOGF(LogASDTool, Error, "Cannot read shader code from %ls: %ls", *SourceName, *Error);
+			return false;
+		}
+		if (StoredCode.Num() != SelectedIndices.Num())
+		{
+			UE_LOGF(LogASDTool, Error, "Incomplete shader code from %ls", *SourceName);
+			return false;
+		}
+
+		std::atomic<bool> bValid{true};
+		ParallelFor(SelectedIndices.Num(), [&](int32 JobIndex)
+		{
+			const FShaderCodeEntry& Entry = Entries[SelectedIndices[JobIndex]];
+			FSharedBuffer& Stored = StoredCode[JobIndex];
+			if (Stored.GetSize() != Entry.Size)
+			{
+				UE_LOGF(LogASDTool, Error, "Shader code size mismatch in %ls", *SourceName);
+				bValid.store(false, std::memory_order_relaxed);
+				return;
+			}
+			FCachedShaderEntry Cached;
+			Cached.Frequency = Entry.GetFrequency();
+			TArrayView64<const uint8> ShaderCode, SRTData;
+			DecompressAndExtract(Entry, static_cast<const uint8*>(Stored.GetData()),
+				Cached.FullBlob, ShaderCode, SRTData);
+			Stored = FSharedBuffer();
+			if (ShaderCode.GetData() == nullptr)
+			{
+				UE_LOGF(LogASDTool, Error, "Malformed SRT in %ls", *SourceName);
+				bValid.store(false, std::memory_order_relaxed);
+				return;
+			}
+			Cached.DXBCData.Append(ShaderCode.GetData(), static_cast<int32>(ShaderCode.Num()));
+			FShaderCodeReader CodeReader(Cached.FullBlob);
+			if (const FShaderCodeFeatures* Features = CodeReader.FindOptionalData<FShaderCodeFeatures>())
+			{
+				Cached.CodeFeatures = Features->CodeFeatures;
+			}
+			int32 NameSize = 0;
+			const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
+			if (NameData && NameSize > 0)
+			{
+				FBufferReader NameReader((void*)NameData, NameSize, false);
+				NameReader << Cached.EntryPointName;
+			}
+			{
+				FScopeLock Lock(&CacheLock);
+				OutCache.Emplace(Hashes[SelectedIndices[JobIndex]], MoveTemp(Cached));
+			}
+			++TotalCached;
+		}, Args.bSingleThreaded);
+		++ArchivesProcessed;
+		return bValid.load(std::memory_order_relaxed);
+	};
 
 	TArray<FString> AllFiles;
 	IFileManager::Get().FindFiles(AllFiles, *Args.ShaderCodeDir, TEXT(".ushaderbytecode"));
-
-	TArray<FString> SM6Files;
-	for (const FString& File : AllFiles)
+	for (int32 SourceIndex = AllFiles.Num() - 1; SourceIndex >= 0; --SourceIndex)
 	{
+		const FString& File = AllFiles[SourceIndex];
 		if (File.Contains(TEXT("SM6")) && File.Contains(TEXT("PCD3D")))
 		{
-			SM6Files.Add(File);
-		}
-	}
-
-	// Build a key list from all archive hashes so ProcessArchive will visit everything.
-	// We read archive headers only (no decompression) to enumerate hashes.
-	TArray<ASDTool::FShaderKeyEntry> AllKeys;
-	TSet<FShaderHash> KeysSeen;
-
-	for (const FString& File : SM6Files)
-	{
-		const FString CodeFilePath = Args.ShaderCodeDir / File;
-		TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(*CodeFilePath));
-		if (!LibraryAr)
-		{
-			continue;
-		}
-
-		uint32 Version = 0;
-		*LibraryAr << Version;
-
-		FSerializedShaderArchive SerializedShaders;
-		*LibraryAr << SerializedShaders;
-
-		for (const FShaderHash& Hash : SerializedShaders.GetShaderHashes())
-		{
-			bool bAlreadyAdded = false;
-			KeysSeen.Add(Hash, &bAlreadyAdded);
-			if (!bAlreadyAdded)
+			const FString FilePath = Args.ShaderCodeDir / File;
+			FString Error;
+			TUniquePtr<IShaderLibraryInput> Input = OpenOrdinaryShaderLibraryInputWhole(FilePath, Error);
+			if (!Input)
 			{
-				ASDTool::FShaderKeyEntry& Key = AllKeys.Emplace_GetRef();
-				Key.Hash = Hash;
+				UE_LOGF(LogASDTool, Error, "Cannot open shader archive %ls: %ls", *FilePath, *Error);
+				return false;
+			}
+			if (!ProcessInput(FilePath, *Input))
+			{
+				return false;
 			}
 		}
 	}
 
-	// Sort keys for merge-join in ProcessArchive
-	AllKeys.Sort([](const ASDTool::FShaderKeyEntry& A, const ASDTool::FShaderKeyEntry& B)
-	{
-		return A.Hash < B.Hash;
-	});
-
-	// Iterate files serially, process entries within each file in parallel.
-	// Entry count per archive vastly outnumbers the number of archive files.
-	FCriticalSection CacheLock;
-	TAtomic<int32> TotalCached{0};
-
-	for (const FString& File : SM6Files)
-	{
-		const FString CodeFilePath = Args.ShaderCodeDir / File;
-		TSet<FShaderHash> LocalSeen;
-		ASDTool::ProcessArchive(CodeFilePath, AllKeys, LocalSeen,
-			[&](ASDTool::FShaderArchiveEntry& Entry)
-			{
-				FCachedShaderEntry CacheEntry;
-				CacheEntry.Frequency = Entry.Frequency;
-				CacheEntry.DXBCData.Append(Entry.ShaderCode.GetData(), Entry.ShaderCode.Num());
-				if (Entry.UncompressedBuffer)
-				{
-					CacheEntry.FullBlob = *Entry.UncompressedBuffer;
-
-					// Mirrors the RHI read path in D3D12Shaders.cpp (ReadShaderOptionalData). The reader
-					// locates optional data from the trailing size field, so it operates on the whole blob
-					// and needs no coordination with the SRT/bytecode split computed during extraction.
-					FShaderCodeReader CodeReader(CacheEntry.FullBlob);
-					if (const FShaderCodeFeatures* CodeFeatures = CodeReader.FindOptionalData<FShaderCodeFeatures>())
-					{
-						CacheEntry.CodeFeatures = CodeFeatures->CodeFeatures;
-					}
-
-					int32 NameSize = 0;
-					const uint8* NameData = CodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
-					if (NameData && NameSize > 0)
-					{
-						FBufferReader NameReader((void*)NameData, NameSize, /*bInFreeOnClose=*/false);
-						NameReader << CacheEntry.EntryPointName;
-					}
-				}
-				{
-					FScopeLock Lock(&CacheLock);
-					OutCache.Emplace(Entry.Hash, MoveTemp(CacheEntry));
-				}
-				++TotalCached;
-			},
-			/*bSingleThreaded=*/Args.bSingleThreaded);  // Respect -OneThread flag
-	}
-
-	double LoadSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
-	UE_LOGF(LogASDTool, Display, "  Cached %d shaders from %d SM6 archives (%.2f s)", (int32)TotalCached, SM6Files.Num(), LoadSeconds);
+	const double Seconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+	UE_LOGF(LogASDTool, Display, "  Cached %d shaders from %d SM6 archives (%.2f s)",
+		(int32)TotalCached, ArchivesProcessed, Seconds);
+	return true;
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -1333,7 +1363,10 @@ int32 GenerateSODBs(const ASDCore::FApplicationDesc& AppDesc)
 	// -------------------------------------------------------------------------
 
 	FShaderCacheMap ShaderCache;
-	PreloadShaderCache(Args, ShaderCache);
+	if (!PreloadShaderCache(Args, ShaderCache))
+	{
+		return 1;
+	}
 
 	// -------------------------------------------------------------------------
 	// Step 4a: Collect compute PSOs from shader cache

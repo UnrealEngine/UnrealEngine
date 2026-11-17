@@ -5,21 +5,14 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
-#include "HAL/FileManager.h"
-#include "Logging/LogMacros.h"
 #include "Misc/Char.h"
 #include "Misc/Paths.h"
-#include "Serialization/Archive.h"
 #include "ShaderAuditSession.h"
 #include "ShaderBytecodeDatabase.h"
 #include "ShaderCodeArchive.h"
-#include "ShaderCodeLibrary.h"
 #include "ShaderPlatformHashes.h"
 #include "ShaderMapAssetAssociation.h"
 #include "String/HexToBytes.h"
-#include "Templates/UniquePtr.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogShaderHashResolver, Log, All);
 
 namespace UE::ShaderAudit
 {
@@ -134,23 +127,37 @@ namespace UE::ShaderAudit
 		TArray<TSet<FShaderHash>> SiblingHashes;
 		SiblingHashes.SetNum(Results.Num());
 
-		for (const FShaderArchiveSource& Source : Session.BytecodeDatabase->GetArchives())
+		struct FArchivePathKeyFuncs : TDefaultMapHashableKeyFuncs<FString, const FSerializedShaderArchive*, false>
 		{
-			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Source.FilePath));
-			FSerializedShaderArchive Archive;
-			if (!Reader || !FSerializedShaderArchive::SerializeHeaderVersion(*Reader))
+			static bool Matches(KeyInitType A, KeyInitType B)
 			{
-				UE_LOGF(LogShaderHashResolver, Warning, "Cannot read shader archive header: %ls", *Source.FilePath);
+				return A.Equals(B, PLATFORM_MICROSOFT ? ESearchCase::IgnoreCase : ESearchCase::CaseSensitive);
+			}
+		};
+		const auto GetSourcePath = [](const FShaderArchiveSource& Source)
+		{
+			FString Path = FPaths::ConvertRelativePathToFull(Source.FilePath);
+			FPaths::RemoveDuplicateSlashes(Path);
+			return Path;
+		};
+		const TArray<FShaderArchiveSource>& Sources = Session.BytecodeDatabase->GetArchives();
+		TMap<FString, const FSerializedShaderArchive*, FDefaultSetAllocator, FArchivePathKeyFuncs> LatestMetadata;
+		LatestMetadata.Reserve(Sources.Num());
+		// Reattachment replaces metadata for the same path, not associations from other archives.
+		for (const FShaderArchiveSource& Source : Sources)
+		{
+			LatestMetadata.Add(GetSourcePath(Source), Source.Metadata);
+		}
+
+		// Consume each path once, preserving its first position in the source order.
+		for (const FShaderArchiveSource& Source : Sources)
+		{
+			const FSerializedShaderArchive* Metadata = nullptr;
+			if (!LatestMetadata.RemoveAndCopyValue(GetSourcePath(Source), Metadata) || !Metadata)
+			{
 				continue;
 			}
-			Archive.Serialize(*Reader);
-			if (Reader->IsError())
-			{
-				UE_LOGF(LogShaderHashResolver, Warning, "Malformed shader archive header: %ls", *Source.FilePath);
-				continue;
-			}
-			Reader->Close();
-			Reader.Reset();
+			const FSerializedShaderArchive& Archive = *Metadata;
 
 			const TConstArrayView<FShaderHash> ShaderHashes = Archive.GetShaderHashes();
 			TMap<uint32, const TArray<int32>*> Hits;
@@ -169,19 +176,6 @@ namespace UE::ShaderAudit
 			{
 				continue;
 			}
-
-#if WITH_EDITORONLY_DATA
-			FString ArchiveName = FPaths::GetBaseFilename(Source.FilePath);
-			if (ArchiveName.RemoveFromStart(TEXT("ShaderArchive-")))
-			{
-				const FString AssetInfoPath = FPaths::Combine(FPaths::GetPath(Source.FilePath),
-					TEXT("ShaderAssetInfo-") + ArchiveName + TEXT(".assetinfo.json"));
-				if (IFileManager::Get().FileExists(*AssetInfoPath) && !Archive.LoadAssetInfo(AssetInfoPath))
-				{
-					UE_LOGF(LogShaderHashResolver, Warning, "Cannot load shader asset info: %ls", *AssetInfoPath);
-				}
-			}
-#endif
 
 			const TConstArrayView<FShaderMapEntry> Maps = Archive.GetShaderMapEntries();
 			const TConstArrayView<FShaderHash> MapHashes = Archive.GetShaderMapHashes();

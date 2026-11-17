@@ -35,6 +35,7 @@ public:
 	virtual ~SShaderSessionView() override;
 
 private:
+	void RefreshBytecodeViews();
 	TSharedPtr<FShaderAuditSession> Session;
 	TSharedPtr<class SInspectShaderSessionWidget> InspectWidget;
 	TSharedPtr<class SShaderCostTreeMap> CostTreeMapWidget;

@@ -221,11 +221,13 @@ void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 
 void SSHKEntryListWidget::SetSession(TSharedPtr<FShaderAuditSession> InSession)
 {
+	if (Session != InSession)
+	{
+		ActiveFilters.Empty();
+		ActiveFilterStrings.Empty();
+		AllEntryIndices.Empty();
+	}
 	Session = InSession;
-	ActiveFilters.Empty();
-	ActiveFilterStrings.Empty();
-
-	AllEntryIndices.Empty();
 
 	RebuildFilterTags();
 	ApplyFilters();

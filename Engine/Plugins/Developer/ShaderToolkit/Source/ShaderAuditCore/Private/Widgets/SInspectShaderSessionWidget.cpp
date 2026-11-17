@@ -47,12 +47,18 @@ void SInspectShaderSessionWidget::Construct(const FArguments& InArgs)
 
 void SInspectShaderSessionWidget::SetSession(TSharedPtr<FShaderAuditSession> InSession)
 {
+	const float ScrollOffset = Session == InSession && ScrollBox.IsValid() ? ScrollBox->GetScrollOffset() : 0.0f;
 	Session = InSession;
 	RebuildFromSession();
+	if (ScrollBox.IsValid())
+	{
+		ScrollBox->SetScrollOffset(ScrollOffset);
+	}
 }
 
 void SInspectShaderSessionWidget::RebuildFromSession()
 {
+	ScrollBox.Reset();
 	if (Session.IsValid())
 	{
 		ChildSlot
@@ -64,7 +70,7 @@ void SInspectShaderSessionWidget::RebuildFromSession()
 			]
 			+ SVerticalBox::Slot().FillHeight(1.0f)
 			[
-				SNew(SScrollBox)
+				SAssignNew(ScrollBox, SScrollBox)
 				.Orientation(Orient_Vertical)
 				+ SScrollBox::Slot()
 				[

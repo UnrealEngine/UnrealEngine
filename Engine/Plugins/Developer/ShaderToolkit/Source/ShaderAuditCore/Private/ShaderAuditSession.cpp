@@ -226,7 +226,7 @@ bool FShaderAuditSession::GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& 
 	return true;
 }
 
-int32 FShaderAuditSession::ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
+int32 FShaderAuditSession::ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, FSharedBuffer>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
 {
 	if (!BytecodeDatabase.IsValid())
 	{

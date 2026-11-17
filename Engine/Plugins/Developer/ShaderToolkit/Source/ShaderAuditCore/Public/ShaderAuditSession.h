@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
 #include "Misc/SecureHash.h"
+#include "Memory/SharedBuffer.h"
 #include "ShaderCodeLibrary.h"
 
 #include "ShaderAuditCore.h"
@@ -154,6 +155,9 @@ public:
 
 	// --- Bytecode database public API (hides FShaderBytecodeDatabase from extensions) ---
 
+	/** Broadcast after bytecode rows and platform hashes are refreshed, so existing views can rebuild their indices. */
+	FSimpleMulticastDelegate OnBytecodeChanged;
+
 	/** Returns true if a bytecode database is loaded for this session. */
 	SHADERAUDITCORE_API bool HasBytecodeDatabase() const;
 
@@ -177,10 +181,10 @@ public:
 	 * Returns the number of blobs read. OutBlobs maps OutputHash -> compressed bytes.
 	 * Optional OutArchivesDone atomic is incremented as each archive file completes (for progress).
 	 */
-	SHADERAUDITCORE_API int32 ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+	SHADERAUDITCORE_API int32 ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, FSharedBuffer>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
 
 	/** Convenience: read every shader. Thin wrapper over ReadCompressedShaderBlobs. */
-	int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const
+	int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, FSharedBuffer>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const
 	{
 		return ReadCompressedShaderBlobs({}, OutBlobs, OutArchivesDone);
 	}

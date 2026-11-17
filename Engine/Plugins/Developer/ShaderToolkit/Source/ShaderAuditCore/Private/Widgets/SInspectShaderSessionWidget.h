@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 struct FShaderAuditSession;
+class SScrollBox;
 
 class SInspectShaderSessionWidget : public SCompoundWidget
 {
@@ -20,4 +21,5 @@ public:
 private:
 	void RebuildFromSession();
 	TSharedPtr<FShaderAuditSession> Session;
+	TSharedPtr<SScrollBox> ScrollBox;
 };

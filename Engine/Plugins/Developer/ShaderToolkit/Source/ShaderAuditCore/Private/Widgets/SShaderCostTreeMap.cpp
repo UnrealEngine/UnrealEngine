@@ -115,10 +115,18 @@ private:
 void SShaderCostTreeMap::SetSession(TSharedPtr<FShaderAuditSession> InSession)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SShaderCostTreeMap::SetSession);
+	const bool bSessionChanged = Session != InSession;
 	Session = InSession;
 
 	ApplyFilters();
-	NavigateTo(TEXT("/"));
+	if (bSessionChanged || !FolderNodeMap.Contains(GetCurrentPath()))
+	{
+		NavigateTo(TEXT("/"));
+	}
+	else
+	{
+		ExpandFolderTreeTo(GetCurrentPath());
+	}
 }
 
 void SShaderCostTreeMap::ClearData()
@@ -401,7 +409,8 @@ void SShaderCostTreeMap::OnGetFolderChildren(TSharedPtr<FShaderFolderNode> Item,
 void SShaderCostTreeMap::OnFolderSelectionChanged(TSharedPtr<FShaderFolderNode> Item, ESelectInfo::Type SelectInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SShaderCostTreeMap::OnFolderSelectionChanged);
-	if (!Item.IsValid())
+	// Programmatic selection synchronizes the sidebar without adding navigation history.
+	if (!Item.IsValid() || SelectInfo == ESelectInfo::Direct)
 	{
 		return;
 	}

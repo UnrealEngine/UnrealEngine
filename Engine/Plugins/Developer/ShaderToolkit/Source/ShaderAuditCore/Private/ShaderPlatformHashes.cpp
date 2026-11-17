@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "ShaderAuditSession.h"
 #include "ShaderBytecodeDatabase.h"
 #include "ShaderCompileWorkerUtil.h"
@@ -226,9 +227,9 @@ namespace UE::ShaderAudit
 		for (int32 Start = 0; Start < Hashes.Num(); Start += BatchSize)
 		{
 			const TConstArrayView<FShaderHash> Batch = Hashes.Slice(Start, FMath::Min(BatchSize, Hashes.Num() - Start));
-			TMap<FShaderHash, TArray<uint8>> Blobs;
+			TMap<FShaderHash, FSharedBuffer> Blobs;
 			Database.ReadCompressedBlobs(Batch, Blobs);
-			const TMap<FShaderHash, TArray<uint8>>& ConstBlobs = Blobs;
+			const TMap<FShaderHash, FSharedBuffer>& ConstBlobs = Blobs;
 			TArray<FShaderPlatformHash> Results;
 			Results.SetNum(Batch.Num());
 			ParallelFor(Batch.Num(), [&Database, Batch, &ConstBlobs, &Results, &bAllRead, &Formats](int32 Index)
@@ -240,18 +241,18 @@ namespace UE::ShaderAudit
 				}
 				const IShaderFormat& ShaderFormat = *Formats[Info->ArchiveIndex].ShaderFormat;
 				const FName Format = Formats[Info->ArchiveIndex].Format;
-				const TArray<uint8>* Blob = ConstBlobs.Find(Batch[Index]);
-				if (!Blob || static_cast<uint32>(Blob->Num()) != Info->CompressedSize || Info->UncompressedSize > MAX_int32)
+				const FSharedBuffer* Blob = ConstBlobs.Find(Batch[Index]);
+				if (!Blob || Blob->GetSize() != Info->CompressedSize || Info->UncompressedSize > MAX_int32)
 				{
 					bAllRead = false;
 					return;
 				}
 				TArray<uint8> Decompressed;
-				TConstArrayView<uint8> Code = *Blob;
+				TConstArrayView<uint8> Code(static_cast<const uint8*>(Blob->GetData()), Info->CompressedSize);
 				if (Info->CompressedSize != Info->UncompressedSize)
 				{
 					Decompressed.SetNumUninitialized(Info->UncompressedSize);
-					if (!FCompression::UncompressMemory(NAME_Oodle, Decompressed.GetData(), Decompressed.Num(), Blob->GetData(), Blob->Num()))
+					if (!FCompression::UncompressMemory(NAME_Oodle, Decompressed.GetData(), Decompressed.Num(), Blob->GetData(), Blob->GetSize()))
 					{
 						bAllRead = false;
 						return;
@@ -287,34 +288,52 @@ namespace UE::ShaderAudit
 
 	static void AddBytecodeDatabaseShaders(FShaderAuditSession& Session, const FShaderBytecodeDatabase& Database)
 	{
-		for (const TPair<FShaderHash, FShaderBytecodeInfo>& Pair : Database.GetEntries())
+		for (const FShaderHash& Hash : Database.GetHashes())
 		{
-			int32& UniqueShaderId = Session.ShaderHashToIndex.FindOrAdd(Pair.Key, INDEX_NONE);
+			const FShaderBytecodeInfo& Info = *Database.Find(Hash);
+			int32& UniqueShaderId = Session.ShaderHashToIndex.FindOrAdd(Hash, INDEX_NONE);
 			if (UniqueShaderId == INDEX_NONE)
 			{
 				UniqueShaderId = Session.UniqueShaders.Num();
-				Session.UniqueShaders.AddDefaulted_GetRef().OutputHash = Pair.Key;
+				Session.UniqueShaders.AddDefaulted_GetRef().OutputHash = Hash;
 			}
 			FShaderAuditSession::FUniqueShader& UniqueShader = Session.UniqueShaders[UniqueShaderId];
-			UniqueShader.CompressedSize = Pair.Value.CompressedSize;
-			UniqueShader.UncompressedSize = Pair.Value.UncompressedSize;
-			UniqueShader.ArchiveCount = Pair.Value.ArchiveCount;
+			UniqueShader.CompressedSize = Info.CompressedSize;
+			UniqueShader.UncompressedSize = Info.UncompressedSize;
+			UniqueShader.ArchiveCount = Info.ArchiveCount;
 		}
 	}
 
 	bool LoadOrComputePlatformHashes(FShaderAuditSession& Session)
 	{
-		for (FShaderAuditSession::FUniqueShader& UniqueShader : Session.UniqueShaders)
+		FPlatformHashesFile File;
+		// Progress can pump Slate; publish row/hash changes only when preparation is complete.
+		ON_SCOPE_EXIT
 		{
-			UniqueShader.PlatformHash.Reset();
-			UniqueShader.PlatformHashSecondary.Reset();
-		}
+			if (Session.BytecodeDatabase)
+			{
+				AddBytecodeDatabaseShaders(Session, *Session.BytecodeDatabase);
+			}
+			for (FShaderAuditSession::FUniqueShader& UniqueShader : Session.UniqueShaders)
+			{
+				UniqueShader.PlatformHash.Reset();
+				UniqueShader.PlatformHashSecondary.Reset();
+			}
+			for (int32 Index = 0; Index < File.OutputHashes.Num(); ++Index)
+			{
+				if (const int32* UniqueShaderId = Session.ShaderHashToIndex.Find(File.OutputHashes[Index]))
+				{
+					Session.UniqueShaders[*UniqueShaderId].PlatformHash = MoveTemp(File.PlatformHashes[Index]);
+					Session.UniqueShaders[*UniqueShaderId].PlatformHashSecondary = MoveTemp(File.SecondaryHashes[Index]);
+				}
+			}
+			Session.OnBytecodeChanged.Broadcast();
+		};
 		if (!Session.BytecodeDatabase)
 		{
 			return false;
 		}
 		const FShaderBytecodeDatabase& Database = *Session.BytecodeDatabase;
-		AddBytecodeDatabaseShaders(Session, Database);
 		const TArray<FArchiveFormat> Formats = GetArchiveFormats(Database);
 		if (!HasShaderFormat(Formats))
 		{
@@ -323,7 +342,6 @@ namespace UE::ShaderAudit
 
 		const FString FilePath = FPaths::GetBaseFilename(Database.GetArchives()[0].FilePath, false) + TEXT(".platformhashes");
 		const FString ArchivesKey = GetArchivesKey(Database, Formats);
-		FPlatformHashesFile File;
 		if (!LoadPlatformHashesFile(FilePath, ArchivesKey, File))
 		{
 			File = {};
@@ -339,14 +357,6 @@ namespace UE::ShaderAudit
 			if (bAllRead)
 			{
 				SavePlatformHashesFile(FilePath, ArchivesKey, File);
-			}
-		}
-		for (int32 Index = 0; Index < File.OutputHashes.Num(); ++Index)
-		{
-			if (const int32* UniqueShaderId = Session.ShaderHashToIndex.Find(File.OutputHashes[Index]))
-			{
-				Session.UniqueShaders[*UniqueShaderId].PlatformHash = MoveTemp(File.PlatformHashes[Index]);
-				Session.UniqueShaders[*UniqueShaderId].PlatformHashSecondary = MoveTemp(File.SecondaryHashes[Index]);
 			}
 		}
 		return true;

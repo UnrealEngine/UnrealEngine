@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderBytecodeDatabase.h"
+#include "ShaderLibrary/ShaderLibraryInput.h"
 #include "ShaderCodeArchive.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogShaderBytecodeDatabase, Log, All);
+
+FShaderBytecodeDatabase::FShaderBytecodeDatabase() = default;
+FShaderBytecodeDatabase::~FShaderBytecodeDatabase() = default;
 
 int32 FShaderBytecodeDatabase::ImportDirectory(const FString& DirectoryPath)
 {
@@ -40,92 +44,56 @@ int32 FShaderBytecodeDatabase::ImportDirectory(const FString& DirectoryPath)
 int32 FShaderBytecodeDatabase::ImportShaderArchive(const FString& FilePath)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBytecodeDatabase::ImportShaderArchive);
-
-	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*FilePath));
-	if (!Ar)
+	FString Error;
+	TUniquePtr<IShaderLibraryInput> Input = OpenOrdinaryShaderLibraryInput(FilePath, Error);
+	if (!Input)
 	{
-		UE_LOGF(LogShaderBytecodeDatabase, Error, "Failed to open: %ls", *FilePath);
+		UE_LOGF(LogShaderBytecodeDatabase, Error, "Cannot import %ls: %ls", *FilePath, *Error);
 		return -1;
 	}
-
-	// Read and verify version
-	FSerializedShaderArchive SerializedShaders;
-	if (!FSerializedShaderArchive::SerializeHeaderVersion(*Ar))
-	{
-		if (Ar->IsError())
-		{
-			UE_LOGF(LogShaderBytecodeDatabase, Error, "Malformed archive: %ls", *FilePath);
-		}
-		else
-		{
-			UE_LOGF(LogShaderBytecodeDatabase, Error, "Version mismatch in: %ls", *FilePath);
-		}
-		return -1;
-	}
-
-	// Deserialize the header arrays (ShaderHashes, ShaderEntries, etc.).
-	// This reads only the header portion of the file -- the bytecode blob
-	// that follows is not touched.
-	SerializedShaders.Serialize(*Ar);
-
-	// The code blob starts right after the header
-	const uint64 CodeBlobFileOffset = static_cast<uint64>(Ar->Tell());
-
-	// Done with the file -- close immediately to avoid holding handles
-	Ar->Close();
-	Ar.Reset();
-
-	// Register this archive
 	if (Archives.Num() >= MAX_uint16)
 	{
 		UE_LOGF(LogShaderBytecodeDatabase, Error, "Too many archives loaded (max %d)", (int32)MAX_uint16);
 		return -1;
 	}
-	const uint16 ArchiveIdx = static_cast<uint16>(Archives.Num());
-
-	FShaderArchiveSource& Source = Archives.AddDefaulted_GetRef();
-	Source.FilePath = FilePath;
-	Source.CodeBlobFileOffset = CodeBlobFileOffset;
-
-	// Extract per-shader metadata
-	const TArrayView<const FShaderHash> ShaderHashes = SerializedShaders.GetShaderHashes();
-	const TArrayView<const FShaderCodeEntry> ShaderEntries = SerializedShaders.GetShaderEntries();
-	if (ShaderHashes.Num() != ShaderEntries.Num())
+	const FSerializedShaderArchive& Metadata = Input->GetMetadata();
+	const TConstArrayView<FShaderHash> Hashes = Metadata.GetShaderHashes();
+	const TConstArrayView<FShaderCodeEntry> CodeEntries = Metadata.GetShaderEntries();
+	if (Hashes.Num() != CodeEntries.Num())
 	{
-		UE_LOGF(LogShaderBytecodeDatabase, Warning, "Mismatched hash/entry count in '%ls' (%d vs %d) -- skipping archive.",
-			*FilePath, ShaderHashes.Num(), ShaderEntries.Num());
-		Archives.Pop(EAllowShrinking::No);
+		UE_LOGF(LogShaderBytecodeDatabase, Warning, "Mismatched hash/entry count in '%ls' (%d vs %d)",
+			*FilePath, Hashes.Num(), CodeEntries.Num());
 		return -1;
 	}
 
-	int32 NewCount = 0;
-	for (int32 Idx = 0; Idx < ShaderHashes.Num(); ++Idx)
-	{
-		const FShaderHash& Hash = ShaderHashes[Idx];
-		const FShaderCodeEntry& Entry = ShaderEntries[Idx];
+	const uint16 ArchiveIndex = static_cast<uint16>(Archives.Num());
+	FShaderArchiveSource& Source = Archives.AddDefaulted_GetRef();
+	Source.FilePath = FilePath;
+	Source.Metadata = &Metadata;
+	Inputs.Add(MoveTemp(Input));
 
-		// Same shader can appear in multiple chunk archives.
-		// Track the first occurrence for metadata, but count all archives for duplication metrics.
-		FShaderBytecodeInfo* Existing = Entries.Find(Hash);
-		if (Existing)
+	int32 NewCount = 0;
+	for (int32 Index = 0; Index < Hashes.Num(); ++Index)
+	{
+		const FShaderHash& Hash = Hashes[Index];
+		const FShaderCodeEntry& Entry = CodeEntries[Index];
+		if (FShaderBytecodeInfo* Existing = Entries.Find(Hash))
 		{
 			++Existing->ArchiveCount;
 		}
 		else
 		{
-			FShaderBytecodeInfo& Info = Entries.Add(Hash);
+			FEntry& Info = Entries.Add(Hash);
 			Info.CompressedSize = Entry.Size;
 			Info.UncompressedSize = Entry.GetUncompressedSize();
 			Info.Frequency = Entry.GetFrequency();
-			Info.ArchiveIndex = ArchiveIdx;
-			Info.OffsetInArchive = Entry.Offset;
+			Info.ArchiveIndex = ArchiveIndex;
+			Info.ShaderIndex = Index;
 			++NewCount;
 		}
 	}
-
-	UE_LOGF(LogShaderBytecodeDatabase, Log, "Imported %ls: %d shaders (%d new). Header ends at file offset %llu.",
-		*FPaths::GetCleanFilename(FilePath), ShaderHashes.Num(), NewCount, CodeBlobFileOffset);
-
+	UE_LOGF(LogShaderBytecodeDatabase, Log, "Imported %ls: %d shaders (%d new).",
+		*FilePath, Hashes.Num(), NewCount);
 	return NewCount;
 }
 
@@ -136,101 +104,88 @@ const FShaderBytecodeInfo* FShaderBytecodeDatabase::Find(const FShaderHash& Hash
 
 void FShaderBytecodeDatabase::Reset()
 {
-	Archives.Empty();
 	Entries.Empty();
+	Archives.Empty();
+	Inputs.Empty();
 }
 
-int32 FShaderBytecodeDatabase::ReadCompressedBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
+int32 FShaderBytecodeDatabase::ReadCompressedBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, FSharedBuffer>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBytecodeDatabase::ReadCompressedBlobs);
-
-	const bool bReadAll = WantedHashes.IsEmpty();
-
-	// Build a set of hashes to read so we can skip unknown hashes quickly.
+	TArray<TArray<TPair<int32, FShaderHash>>> Requests;
+	Requests.SetNum(Inputs.Num());
 	TSet<FShaderHash> WantedSet;
-	if (!bReadAll)
+	if (!WantedHashes.IsEmpty())
 	{
 		WantedSet.Reserve(WantedHashes.Num());
 		for (const FShaderHash& Hash : WantedHashes)
 		{
-			if (Entries.Contains(Hash))
+			if (const FEntry* Info = Entries.Find(Hash))
 			{
-				WantedSet.Add(Hash);
+				bool bAlreadyRequested = false;
+				WantedSet.Add(Hash, &bAlreadyRequested);
+				if (!bAlreadyRequested)
+				{
+					Requests[Info->ArchiveIndex].Emplace(Info->ShaderIndex, Hash);
+				}
 			}
 		}
 		if (WantedSet.IsEmpty())
 		{
 			return 0;
 		}
-		OutBlobs.Reserve(WantedSet.Num());
 	}
 	else
 	{
-		OutBlobs.Reserve(Entries.Num());
-	}
-
-	using FSortedShaderArray = TArray<TPair<uint64, const FShaderHash*>>;
-	TArray<FSortedShaderArray> SortedShaderArrays;
-	{
-		SortedShaderArrays.SetNum(Archives.Num());
-		// Gather entries belonging to this archive, sorted by offset for sequential I/O
-		for (const auto& [Hash, Info] : Entries)
+		for (const auto& Pair : Entries)
 		{
-			if (bReadAll || WantedSet.Contains(Hash))
-			{
-				SortedShaderArrays[Info.ArchiveIndex].Add({ Info.OffsetInArchive, &Hash });
-			}
-		}
-
-		for (FSortedShaderArray& Sorted : SortedShaderArrays)
-		{
-			Sorted.Sort([](const TPair<uint64, const FShaderHash*>& A, const TPair<uint64, const FShaderHash*>& B) { return A.Key < B.Key; });
+			const FEntry& Info = Pair.Value;
+			Requests[Info.ArchiveIndex].Emplace(Info.ShaderIndex, Pair.Key);
 		}
 	}
-
-	for (int32 ArchiveIdx = 0; ArchiveIdx < Archives.Num(); ++ArchiveIdx)
+	OutBlobs.Reserve(OutBlobs.Num() + (WantedHashes.IsEmpty() ? Entries.Num() : WantedSet.Num()));
+	for (int32 ArchiveIndex = 0; ArchiveIndex < Requests.Num(); ++ArchiveIndex)
 	{
-		const FSortedShaderArray& Sorted = SortedShaderArrays[ArchiveIdx];
-		if (Sorted.IsEmpty())
+		const TArray<TPair<int32, FShaderHash>>& Selected = Requests[ArchiveIndex];
+		if (Selected.IsEmpty())
 		{
 			continue;
 		}
-
-		const FShaderArchiveSource& Source = Archives[ArchiveIdx];
-
-		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*Source.FilePath));
-		if (!Ar)
+		TArray<int32> Indices;
+		Indices.Reserve(Selected.Num());
+		for (const auto& Request : Selected)
 		{
-			UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadCompressedBlobs: Failed to open archive: %ls", *Source.FilePath);
-			continue;
+			Indices.Add(Request.Key);
 		}
-
-		for (const auto& [Offset, HashPtr] : Sorted)
+		TArray<FSharedBuffer> Code;
+		FString Error;
+		if (!Inputs[ArchiveIndex]->ReadShaderCode(Indices, Code, Error))
 		{
-			const FShaderBytecodeInfo& Info = Entries[*HashPtr];
-			const int64 AbsOffset = static_cast<int64>(Source.CodeBlobFileOffset + Offset);
-			Ar->Seek(AbsOffset);
-
-			TArray<uint8>& Blob = OutBlobs.Add(*HashPtr);
-			Blob.SetNumUninitialized(Info.CompressedSize);
-			Ar->Serialize(Blob.GetData(), Info.CompressedSize);
-			if (Ar->IsError())
+			UE_LOGF(LogShaderBytecodeDatabase, Error, "Cannot read shader code from %ls: %ls",
+				*Archives[ArchiveIndex].FilePath, *Error);
+		}
+		for (int32 Index = 0; Index < Selected.Num(); ++Index)
+		{
+			const FSharedBuffer& Blob = Code[Index];
+			if (!Blob)
 			{
-				UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadCompressedBlobs: I/O error reading shader blob at offset %lld in '%ls'", AbsOffset, *FPaths::GetCleanFilename(Source.FilePath));
-				OutBlobs.Remove(*HashPtr);
-				break;
+				OutBlobs.Remove(Selected[Index].Value);
+				continue;
 			}
+			const FShaderBytecodeInfo& Info = Entries[Selected[Index].Value];
+			if (Blob.GetSize() != Info.CompressedSize || Blob.GetSize() > MAX_int32)
+			{
+				UE_LOGF(LogShaderBytecodeDatabase, Error, "Invalid stored shader size in %ls", *Archives[ArchiveIndex].FilePath);
+				Code[Index] = FSharedBuffer();
+				OutBlobs.Remove(Selected[Index].Value);
+				continue;
+			}
+			OutBlobs.Add(Selected[Index].Value, MoveTemp(Code[Index]));
 		}
-
-		UE_LOGF(LogShaderBytecodeDatabase, Log, "ReadCompressedBlobs: Read %d shaders from %ls",
-			Sorted.Num(), *FPaths::GetCleanFilename(Source.FilePath));
-
 		if (OutArchivesDone)
 		{
 			OutArchivesDone->fetch_add(1, std::memory_order_relaxed);
 		}
 	}
-
 	return OutBlobs.Num();
 }
-

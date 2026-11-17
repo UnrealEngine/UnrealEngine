@@ -2,6 +2,7 @@
 
 #include "Widgets/SShaderSessionView.h"
 
+#include "Features/IModularFeatures.h"
 #include "IShaderAuditExtension.h"
 #include "ShaderAuditSession.h"
 #include "Widgets/Input/SButton.h"
@@ -160,18 +161,8 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 	// Initialize with session data
 	if (Session.IsValid())
 	{
-		if (InspectWidget.IsValid())
-		{
-			InspectWidget->SetSession(Session);
-		}
-		if (CostTreeMapWidget.IsValid())
-		{
-			CostTreeMapWidget->SetSession(Session);
-		}
-		if (RawSHKWidget.IsValid())
-		{
-			RawSHKWidget->SetSession(Session);
-		}
+		Session->OnBytecodeChanged.AddSP(this, &SShaderSessionView::RefreshBytecodeViews);
+		RefreshBytecodeViews();
 	}
 
 	// Discover and integrate registered extensions
@@ -188,8 +179,16 @@ void SShaderSessionView::Construct(const FArguments& InArgs)
 
 SShaderSessionView::~SShaderSessionView()
 {
+	if (Session.IsValid()) { Session->OnBytecodeChanged.RemoveAll(this); }
 	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 	IModularFeatures::Get().OnModularFeatureUnregistered().RemoveAll(this);
+}
+
+void SShaderSessionView::RefreshBytecodeViews()
+{
+	if (InspectWidget.IsValid()) { InspectWidget->SetSession(Session); }
+	if (RawSHKWidget.IsValid()) { RawSHKWidget->SetSession(Session); }
+	if (CostTreeMapWidget.IsValid()) { CostTreeMapWidget->SetSession(Session); }
 }
 
 void SShaderSessionView::AddExtensionContributions(IShaderAuditExtension& Extension)
