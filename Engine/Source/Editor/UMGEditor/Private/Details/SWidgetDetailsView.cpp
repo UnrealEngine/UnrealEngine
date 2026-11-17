@@ -446,17 +446,9 @@ void SWidgetDetailsView::HandleCategoryTextCommitted(const FText& Text, ETextCom
 		{
 			ensureMsgf(IsWidgetCDOSelected(), TEXT("You can ony change the category if you are the preview widget."));
 
-			UUserWidget* WidgetCDO = Widget->GetClass()->GetDefaultObject<UUserWidget>();
-			WidgetCDO->PaletteCategory = Text;
+			UWidgetBlueprintEditorSubsystem::Get()->SetPaletteCategory(BlueprintEditor.Pin()->GetWidgetBlueprintObj(), Text);
 
-			// Set the new category on the widget blueprint as well so that it's available when the blueprint isn't loaded.
-			UWidgetBlueprint* Blueprint = BlueprintEditor.Pin()->GetWidgetBlueprintObj();
-			Blueprint->PaletteCategory = Text.ToString();
-
-			// Immediately force a rebuild so that all palettes update to show it in a new category.
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-
-			// MarkBlueprintAsStructurallyModified will invalidate the selection. Reselect it.
+			// SetPaletteCategory marks the blueprint structurally modified, which invalidates the selection. Reselect it.
 			if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
 			{
 				if (Editor->GetPreview())
