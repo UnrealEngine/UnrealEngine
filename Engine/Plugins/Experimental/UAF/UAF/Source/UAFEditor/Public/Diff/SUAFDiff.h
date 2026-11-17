@@ -60,6 +60,19 @@ public:
 	// Ticks our FAsyncDetailViewDiff so SDetailsSplitter highlighting actually fires.
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	/**
+	 * Runs the Next and Prev difference shortcuts.
+	 * Slate bubbles unhandled key events from children such as the diff tree or a graph panel up to this widget.
+	 * Returns Unhandled for keys without a binding, so they keep bubbling.
+	 */
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	/**
+	 * Returns the widget that should get keyboard focus when the diff window opens.
+	 * SUAFDiff does not support keyboard focus itself, and the Next and Prev shortcuts only reach OnKeyDown when focus is inside it.
+	 */
+	UE_API TSharedRef<SWidget> GetWidgetToFocusOnOpen() const;
+
 private:
 	/** Per-side state: asset, current graph being displayed, graph editor. Details views live on SUAFDiff itself. */
 	struct FUAFDiffPanel
