@@ -1374,9 +1374,10 @@ BEGIN_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec, "Niagara.Editor.ParameterBi
 	UNiagaraMeshRendererProperties* MeshRenderer = nullptr;
 	UNiagaraSpriteRendererProperties* SpriteRenderer = nullptr;
 	UNiagaraSimulationStageGeneric* Stage = nullptr;
-	const FNiagaraVariableBase LOD{ FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), FName("Emitter.TestLOD") };
-	const FNiagaraVariableBase Count{ FNiagaraTypeDefinition::GetIntDef(), FName("Emitter.TestCount") };
-	const FNiagaraVariableBase Color{ FNiagaraTypeDefinition::GetColorDef(), FName("Particles.TestColor") };
+	// Set per test: the spec is constructed at static init, which can run before Niagara registers its type definitions.
+	FNiagaraVariableBase LOD;
+	FNiagaraVariableBase Count;
+	FNiagaraVariableBase Color;
 
 	bool Bind(const TCHAR* What, UObject& Owner, FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter)
 	{
@@ -1471,6 +1472,9 @@ void FNiagaraParameterBindingPanelSpec::Define()
 {
 	BeforeEach([this]()
 	{
+		LOD = FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), FName("Emitter.TestLOD"));
+		Count = FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), FName("Emitter.TestCount"));
+		Color = FNiagaraVariableBase(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.TestColor"));
 		UNiagaraEmitter* Emitter = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
 		Emitter->bIsInheritable = false;
 		TestTrue("The stack writes are added", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Emitter, { LOD, Count, Color }));
