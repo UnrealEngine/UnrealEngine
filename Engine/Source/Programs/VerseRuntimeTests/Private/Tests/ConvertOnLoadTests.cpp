@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConvertOnLoadTests.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/Thread.h"
 #include "IVerseNativeModule.h"
 #include "Serialization/DuplicatedDataReader.h"
 #include "Serialization/DuplicatedDataWriter.h"
@@ -15,9 +18,16 @@
 #include "VerseRuntimeTests.ConvertOnLoad.some_class.gen.ipp"
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMIntType.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMType.h"
+#include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include <atomic>
 
 ULANG_THIRD_PARTY_INCLUDES_START
 #include "Misc/AutomationTest.h"
@@ -78,6 +88,133 @@ struct FDuplicateDataHelper
 // FVerseVMConvertOnLoadTestFixture
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 //-------------------------------------------------------------------------------------------------
+
+class FScopedLegacyPropertyGenerationEnvironment final : public Verse::IEngineEnvironment
+{
+public:
+	FScopedLegacyPropertyGenerationEnvironment(
+		FVRestValueProperty* InTargetProperty,
+		std::atomic<int32>& InNumGenerations,
+		FEventRef& InFirstCallerParkedEvent,
+		FEventRef& InReleaseFirstCallerEvent,
+		FEventRef& InAdditionalGenerationEvent,
+		Verse::FRunningContext*& InFirstCallerContext)
+		: OriginalEnvironment(Verse::VerseVM::GetEngineEnvironment())
+		, TargetProperty(InTargetProperty)
+		, NumGenerations(InNumGenerations)
+		, FirstCallerParkedEvent(InFirstCallerParkedEvent)
+		, ReleaseFirstCallerEvent(InReleaseFirstCallerEvent)
+		, AdditionalGenerationEvent(InAdditionalGenerationEvent)
+		, FirstCallerContext(InFirstCallerContext)
+	{
+		check(OriginalEnvironment);
+		// SetEngineEnvironment only permits installing into an empty slot.
+		Verse::VerseVM::SetEngineEnvironment(nullptr);
+		Verse::VerseVM::SetEngineEnvironment(this);
+	}
+
+	~FScopedLegacyPropertyGenerationEnvironment()
+	{
+		Verse::VerseVM::SetEngineEnvironment(nullptr);
+		Verse::VerseVM::SetEngineEnvironment(OriginalEnvironment);
+	}
+
+	virtual TSharedRef<Verse::IVersePersistence> GetPersistence() override
+	{
+		return OriginalEnvironment->GetPersistence();
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual bool FitsInPlayerMap(Verse::VValue Value) override
+	{
+		return OriginalEnvironment->FitsInPlayerMap(Value);
+	}
+
+	virtual bool IsValidWeakMapKey(Verse::VValue Value) override
+	{
+		return OriginalEnvironment->IsValidWeakMapKey(Value);
+	}
+#endif
+
+	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) override
+	{
+		OriginalEnvironment->ArchiveType(Slot, Type);
+	}
+
+	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) override
+	{
+		return OriginalEnvironment->ImportRuntimeTypeFromText(InputCursor, ErrorText);
+	}
+
+	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) override
+	{
+		OriginalEnvironment->ExportRuntimeTypeToText(OutputString, Type);
+	}
+
+#if WITH_VERSE_BPVM
+	virtual void TryBindVniType(UField* Type) override
+	{
+		OriginalEnvironment->TryBindVniType(Type);
+	}
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AUTORTFM_DISABLE virtual FProperty* CreateProperty(Verse::FAllocationContext Context, UPackage* Package, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, Verse::VValue Type, bool bIsNative, bool bIsInstanced) override
+	{
+		return OriginalEnvironment->CreateProperty(Context, Package, Struct, PropertyName, CRCPropertyName, Type, bIsNative, bIsInstanced);
+	}
+
+	AUTORTFM_DISABLE virtual FProperty* CreateLegacyProperty(Verse::FAllocationContext Context, FVRestValueProperty* Property) override
+	{
+		FProperty* Result = OriginalEnvironment->CreateLegacyProperty(Context, Property);
+		if (Property != TargetProperty)
+		{
+			return Result;
+		}
+
+		if (NumGenerations.fetch_add(1) != 0)
+		{
+			AdditionalGenerationEvent->Trigger();
+			return Result;
+		}
+
+		FirstCallerParkedEvent->Trigger();
+		FirstCallerContext->RelinquishAccess([this](Verse::FIOContext) {
+			ReleaseFirstCallerEvent->Wait();
+		});
+		return Result;
+	}
+
+	AUTORTFM_DISABLE virtual bool ValidateProperty(Verse::FAllocationContext Context, const FName& Name, Verse::VType* Type, const FProperty* ExistingProperty, bool bIsNative, bool bIsInstanced) override
+	{
+		return OriginalEnvironment->ValidateProperty(Context, Name, Type, ExistingProperty, bIsNative, bIsInstanced);
+	}
+
+	virtual void TryBindVniType(Verse::VPackage* Scope, UStruct* Struct) override
+	{
+		OriginalEnvironment->TryBindVniType(Scope, Struct);
+	}
+
+	virtual void TryBindVniModule(Verse::VPackage* Scope, const FTopLevelAssetPath& Path) override
+	{
+		OriginalEnvironment->TryBindVniModule(Scope, Path);
+	}
+
+	virtual UPackage* CreateUPackage(Verse::FAllocationContext Context, const TCHAR* PackageName) override
+	{
+		return OriginalEnvironment->CreateUPackage(Context, PackageName);
+	}
+#endif
+
+private:
+	Verse::IEngineEnvironment* OriginalEnvironment;
+	FVRestValueProperty* TargetProperty;
+	std::atomic<int32>& NumGenerations;
+	FEventRef& FirstCallerParkedEvent;
+	FEventRef& ReleaseFirstCallerEvent;
+	FEventRef& AdditionalGenerationEvent;
+	Verse::FRunningContext*& FirstCallerContext;
+};
 
 BEGIN_DEFINE_SPEC(FVerseVMConvertOnLoadTestFixture,
 	"VerseVMVNI",
@@ -301,6 +438,169 @@ void FVerseVMConvertOnLoadTestFixture::Define()
 
 			// 5) Clean up
 			DeserializedObject->ClearFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects); // Gets set by duplication
+		});
+
+		It("Legacy numeric properties should not add constraints to their owning Verse class", [this]() {
+			FRunningContext Context = FRunningContextPromise{};
+			UVerseClass* VerseVMClass = CastChecked<UVerseClass>(verse::serialize_me::StaticClass());
+			VIntType& ConstrainedIntType = VIntType::New(Context, VInt(Context, 0), VInt(Context, 10));
+
+			FVRestValueProperty* ConstrainedIntProperty = new FVRestValueProperty(VerseVMClass, TEXT("ConstrainedInt_Metadata"));
+			ConstrainedIntProperty->Type.Set(Context, ConstrainedIntType);
+			FProperty* LegacyIntProperty = ConstrainedIntProperty->GetOrCreateLegacyProperty(Context);
+			if (TestNotNull(TEXT("Constrained int legacy property"), LegacyIntProperty))
+			{
+				TestNull(TEXT("Constrained int owner metadata"), VerseVMClass->PropertyMetadata.Find(LegacyIntProperty));
+			}
+			delete ConstrainedIntProperty;
+
+			VArrayType& ConstrainedIntArrayType = VArrayType::New(Context, ConstrainedIntType);
+			FVRestValueProperty* ConstrainedIntArrayProperty = new FVRestValueProperty(VerseVMClass, TEXT("ConstrainedIntArray_Metadata"));
+			ConstrainedIntArrayProperty->Type.Set(Context, ConstrainedIntArrayType);
+			FArrayProperty* LegacyArrayProperty = CastField<FArrayProperty>(ConstrainedIntArrayProperty->GetOrCreateLegacyProperty(Context));
+			if (TestNotNull(TEXT("Constrained int array legacy property"), LegacyArrayProperty))
+			{
+				TestNull(TEXT("Nested constrained int owner metadata"), VerseVMClass->PropertyMetadata.Find(LegacyArrayProperty->Inner));
+			}
+			delete ConstrainedIntArrayProperty;
+
+			const FVRestValueProperty* TupleProperty = nullptr;
+			for (TFieldIterator<FVRestValueProperty> It(VerseVMClass, EFieldIterationFlags::None); It; ++It)
+			{
+				if (It->GetName().EndsWith(TEXT("_MyTuple")))
+				{
+					TupleProperty = *It;
+					break;
+				}
+			}
+			if (TestNotNull(TEXT("MyTuple property"), TupleProperty))
+			{
+				FStructProperty* LegacyTupleProperty = CastField<FStructProperty>(const_cast<FVRestValueProperty*>(TupleProperty)->GetOrCreateLegacyProperty(Context));
+				if (TestNotNull(TEXT("MyTuple legacy property"), LegacyTupleProperty))
+				{
+					UVerseStruct* TupleStruct = CastChecked<UVerseStruct>(LegacyTupleProperty->Struct);
+					TFieldIterator<FDoubleProperty> TupleFloatPropertyIt(TupleStruct, EFieldIterationFlags::None);
+					FDoubleProperty* TupleFloatProperty = TupleFloatPropertyIt ? *TupleFloatPropertyIt : nullptr;
+					if (TestNotNull(TEXT("MyTuple float property"), TupleFloatProperty))
+					{
+						TestNotNull(TEXT("Separately reflected tuple constraint metadata"), TupleStruct->PropertyMetadata.Find(TupleFloatProperty));
+					}
+				}
+			}
+		});
+
+		It("GetOrCreateLegacyProperty should block a concurrent caller until the legacy property is linked and published", [this]() {
+			if (!FPlatformProcess::SupportsMultithreading())
+			{
+				AddWarning(TEXT("Skipped: multithreading is not supported."));
+				return;
+			}
+
+			FRunningContext Context = FRunningContextPromise{};
+
+			// A tuple maps to an FStructProperty, whose element size is only known once it is linked.
+			UClass* VerseVMClass = verse::serialize_me::StaticClass();
+			const FVRestValueProperty* SourceProperty = nullptr;
+			for (TFieldIterator<FVRestValueProperty> It(VerseVMClass, EFieldIterationFlags::None); It; ++It)
+			{
+				if (It->GetName().EndsWith(TEXT("_MyTuple")))
+				{
+					SourceProperty = *It;
+					break;
+				}
+			}
+			if (!TestNotNull(TEXT("MyTuple property"), SourceProperty))
+			{
+				return;
+			}
+
+			// A never-converted copy, so both callers take the lazy creation path.
+			FVRestValueProperty* FreshProperty = new FVRestValueProperty(VerseVMClass, TEXT("MyTuple_ConcurrentCreation"));
+			FreshProperty->SetPropertyFlags(SourceProperty->GetPropertyFlags());
+			FreshProperty->Type.Set(Context, SourceProperty->Type.Get());
+			FreshProperty->bNativeRepresentation = SourceProperty->bNativeRepresentation;
+
+			std::atomic<int32> NumGenerations = 0;
+			FEventRef FirstCallerParkedEvent;
+			FEventRef ReleaseFirstCallerEvent;
+			FEventRef SecondCallerStartedEvent;
+			FEventRef AdditionalGenerationEvent;
+			FRunningContext* FirstCallerContext = nullptr;
+			FProperty* FirstResult = nullptr;
+			FProperty* SecondResult = nullptr;
+			int32 SecondResultElementSize = -1;
+
+			// The first target generation is parked immediately before the factory returns it.
+			FScopedLegacyPropertyGenerationEnvironment ScopedEnvironment(
+				FreshProperty,
+				NumGenerations,
+				FirstCallerParkedEvent,
+				ReleaseFirstCallerEvent,
+				AdditionalGenerationEvent,
+				FirstCallerContext);
+
+			auto RunFirstCaller = [&]() {
+				FRunningContext::Create([&](FRunningContext WorkerContext) {
+					FirstCallerContext = &WorkerContext;
+					FirstResult = FreshProperty->GetOrCreateLegacyProperty(WorkerContext);
+				});
+			};
+
+			auto RunSecondCaller = [&]() {
+				FRunningContext::Create([&](FRunningContext WorkerContext) {
+					SecondCallerStartedEvent->Trigger();
+					SecondResult = FreshProperty->GetOrCreateLegacyProperty(WorkerContext);
+					SecondResultElementSize = SecondResult ? SecondResult->GetElementSize() : -1;
+				});
+			};
+
+			bool bFirstCallerParked = false;
+			bool bSecondCallerStarted = false;
+			auto RunCallers = [&]() {
+				FThread FirstThread(TEXT("LegacyPropertyFirstCaller"), RunFirstCaller);
+				bFirstCallerParked = FirstCallerParkedEvent->Wait(30'000);
+
+				TOptional<FThread> SecondThread;
+				if (bFirstCallerParked)
+				{
+					SecondThread.Emplace(TEXT("LegacyPropertySecondCaller"), RunSecondCaller);
+					bSecondCallerStarted = SecondCallerStartedEvent->Wait(30'000);
+
+					// No API exposes the mutex waiter state, so give an unlocked second caller a bounded window to enter the factory.
+					AdditionalGenerationEvent->Wait(250);
+				}
+
+				ReleaseFirstCallerEvent->Trigger();
+				FirstThread.Join();
+				if (SecondThread)
+				{
+					SecondThread->Join();
+				}
+			};
+
+			// This thread must not hold heap access while it waits for the worker threads.
+			if (Context.UsesManualStackScanning())
+			{
+				FIOContext IOContext = Context.RelinquishAccessForManualStackScanning();
+				RunCallers();
+				IOContext.AcquireAccessForManualStackScanning();
+			}
+			else
+			{
+				Context.RelinquishAccess([&RunCallers](FIOContext) { RunCallers(); });
+			}
+
+			TestTrue(TEXT("First caller was parked mid-creation"), bFirstCallerParked);
+			TestTrue(TEXT("Second caller started"), bSecondCallerStarted);
+			TestEqual(TEXT("Legacy property generations"), NumGenerations.load(), 1);
+			TestTrue(TEXT("Both callers got the published legacy property"), FirstResult && FirstResult == SecondResult && FirstResult == FreshProperty->LegacyProperty);
+			if (FirstResult)
+			{
+				TestTrue(TEXT("Legacy property is linked"), FirstResult->GetElementSize() > 0);
+				TestEqual(TEXT("Second caller observed the linked element size"), SecondResultElementSize, FirstResult->GetElementSize());
+			}
+
+			delete FreshProperty;
 		});
 
 		It("VNI test helper should shut down without issue", [this]() {

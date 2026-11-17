@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/VerseValueProperty.h"
+#include "Async/UniqueLock.h"
 #include "AutoRTFM.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/DynamicallyTypedValue.h"
@@ -244,6 +245,7 @@ void FVRestValueProperty::AddCppProperty(FProperty* Property)
 
 FField* FVRestValueProperty::GetInnerFieldByName(const FName& InName)
 {
+	UE::TUniqueLock Lock(LegacyPropertyMutex);
 	if (LegacyProperty && LegacyProperty->GetFName() == InName)
 	{
 		return LegacyProperty;
@@ -253,6 +255,7 @@ FField* FVRestValueProperty::GetInnerFieldByName(const FName& InName)
 
 void FVRestValueProperty::GetInnerFields(TArray<FField*>& OutFields)
 {
+	UE::TUniqueLock Lock(LegacyPropertyMutex);
 	if (LegacyProperty)
 	{
 		OutFields.Add(LegacyProperty);
@@ -262,18 +265,23 @@ void FVRestValueProperty::GetInnerFields(TArray<FField*>& OutFields)
 
 FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)
 {
-	if (LegacyProperty == nullptr)
+	UE::TUniqueLock Lock(LegacyPropertyMutex);
+	if (LegacyProperty)
 	{
-		AutoRTFM::Open([&] {
-			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
-
-			FArchive Ar;
-			LegacyProperty->Link(Ar);
-		});
+		return LegacyProperty;
 	}
 
-	return LegacyProperty;
+	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+	FProperty* Result = Environment->CreateLegacyProperty(Context, this);
+	if (!Result)
+	{
+		return nullptr;
+	}
+
+	FArchive Ar;
+	Result->Link(Ar);
+	LegacyProperty = Result;
+	return Result;
 }
 
 // Construct a default-initialized value of legacy property type, to be deserialized into.
@@ -312,6 +320,7 @@ void FVRestValueProperty::PostDuplicate(const FField& InField)
 {
 	Verse::FAccessContext Context = Verse::FAccessContextPromise{};
 	const FVRestValueProperty& Source = static_cast<const FVRestValueProperty&>(InField);
+	UE::TUniqueLock Lock(Source.LegacyPropertyMutex);
 	Type.SetTransactionallyIfClosed(Context, Source.Type.Get());
 	if (Source.LegacyProperty)
 	{
