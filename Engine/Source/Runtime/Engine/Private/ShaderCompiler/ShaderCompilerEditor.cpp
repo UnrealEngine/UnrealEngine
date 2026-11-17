@@ -622,7 +622,9 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 		}
 		else
 		{
-			UE_LOGFMT_NSLOC(LogShaders, Display, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
+			// LogShaders is at Error verbosity outside r.ShaderDevelopmentMode: a Display line there never shows, so the messages
+			// a shader format forces to the log (bForceLogDiagnosticMessages) go to LogShaderCompilers, as for material shaders
+			UE_LOGFMT_NSLOC(LogShaderCompilers, Display, "Shaders", "GlobalShaderCompileWarning", "{WarningMessage}", ("WarningMessage", WarningString));
 		}
 	}
 
