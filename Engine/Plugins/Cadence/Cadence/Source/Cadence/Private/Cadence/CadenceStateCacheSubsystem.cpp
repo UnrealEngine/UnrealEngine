@@ -602,12 +602,12 @@ void UCadenceStateCacheSubsystem::RemoveTrackingProvider(ICadenceTrackingProvide
 	}
 }
 
-void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access)
+bool UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access)
 {
 	check(IsInGameThread());
 	if (Object == nullptr)
 	{
-		return;
+		return false;
 	}
 
 	/**
@@ -616,7 +616,7 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 	 */
 	if (Access == IReplicatedMovementHandler::EPredictedAccess::Read && GCadenceStateCacheTrackPredictedReads == 0)
 	{
-		return;
+		return false;
 	}
 
 	/** An add is a write too, the one that created the object. */
@@ -654,6 +654,8 @@ void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicat
 	{
 		Provider->TrackPredictedState_GameThread(*Object);
 	}
+
+	return true;
 }
 
 void UCadenceStateCacheSubsystem::UntrackProviderObjects(const ICadenceTrackingProvider* Provider, const TCHAR* Reason)

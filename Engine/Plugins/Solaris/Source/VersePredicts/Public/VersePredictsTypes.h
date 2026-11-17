@@ -225,7 +225,9 @@ struct FVersePredictsManagedObjectHandler
 	//
 	// Frameworks can optionally define `ClientIsObjectValid` to handle cases where objects might
 	// become invalid for framework-specific reasons. This check is only supported for handlers that
-	// implement `ClientFindObjectWithID`.
+	// implement `ClientFindObjectWithID`. Checks that need only the object can instead define
+	// `ClientIsObjectValidWithoutID`, avoiding construction of the managed-ID reader on each check.
+	// Define at most one of the two validity callbacks.
 	//
 	// Register handlers via `IVersePredictsModule::WithManagedObjectHandler`.
 
@@ -235,6 +237,7 @@ struct FVersePredictsManagedObjectHandler
 	TFunction<void(UObject*, FVersePredictsManagedObjectClient&)> ClientSetObjectID;
 	TFunction<UObject*(FVersePredictsManagedObjectClient&)> ClientFindObjectWithID;
 	TFunction<bool(const UObject*, FVersePredictsManagedObjectClient&)> ClientIsObjectValid;
+	TFunction<bool(const UObject*)> ClientIsObjectValidWithoutID;
 
 	bool IsValid() const
 	{
@@ -250,8 +253,12 @@ struct FVersePredictsManagedObjectHandler
 		{
 			return false;
 		}
-		// `ClientIsObjectValid` only makes sense for framework-owned objects (FindObjectWithID).
-		if (ClientIsObjectValid && !ClientFindObjectWithID)
+		// Validity callbacks only make sense for framework-owned objects (FindObjectWithID).
+		if ((ClientIsObjectValid || ClientIsObjectValidWithoutID) && !ClientFindObjectWithID)
+		{
+			return false;
+		}
+		if (ClientIsObjectValid && ClientIsObjectValidWithoutID)
 		{
 			return false;
 		}

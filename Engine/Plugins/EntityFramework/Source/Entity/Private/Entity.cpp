@@ -32,6 +32,7 @@
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "SimulationEntity.h"
 #include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
+#include "TransformEntityComponent.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/LinkerLoad.h"
@@ -3702,6 +3703,22 @@ component* entity::GetComponentByClass(const UClass* ComponentClass) const
 	}
 
 	return FEntitySerializedDataAccess::FindComponentByClass(this, ComponentClass);
+}
+
+transform_component* entity::GetTransformComponent() const
+{
+	// TransformComponentIndexHint must stay in the padding ahead of World: entity must not grow.
+	static_assert(STRUCT_OFFSET(entity, World) == Align(STRUCT_OFFSET(entity, NotificationStateForReentrance) + sizeof(EEntityNotificationState), alignof(TWeakObjectPtr<UWorld>)));
+
+	const UClass* TransformClass = transform_component::StaticClass();
+
+	// A pending operation can add or remove the component ahead of the serialized list.
+	if (GEntityOperationLists != nullptr)
+	{
+		return static_cast<transform_component*>(GetComponentByClass(TransformClass));
+	}
+
+	return static_cast<transform_component*>(FEntitySerializedDataAccess::FindComponentByClass(this, TransformClass, &TransformComponentIndexHint));
 }
 
 void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync)

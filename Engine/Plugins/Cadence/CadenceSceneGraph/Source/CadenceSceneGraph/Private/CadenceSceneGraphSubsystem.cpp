@@ -226,7 +226,7 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	if (UCadenceSubsystem* Cadence = Collection.InitializeDependency<UCadenceSubsystem>())
 	{
 		PerfCounters = &Cadence->GetPerfCountersMutable();
-		FootprintSource = Cadence;
+		CadenceSubsystem = Cadence;
 		MemoryFootprintHandle = Cadence->OnMemoryFootprint.AddUObject(this, &UCadenceSceneGraphSubsystem::AddMemoryFootprint);
 		FrameRecordCapacity = Cadence->GetHistoryBudget().FrameRecords;
 		EngagementChangedHandle = Cadence->OnEngagementChanged().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleEngagementChanged);
@@ -267,14 +267,14 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 	}
 	RegisteredWith.Reset();
 
-	if (UCadenceSubsystem* Cadence = FootprintSource.Get())
+	if (UCadenceSubsystem* Cadence = CadenceSubsystem.Get())
 	{
 		Cadence->OnMemoryFootprint.Remove(MemoryFootprintHandle);
 		Cadence->OnEngagementChanged().Remove(EngagementChangedHandle);
 		Cadence->OnHistoryBudgetChanged().Remove(HistoryBudgetChangedHandle);
 		Cadence->OnForwardFrameComplete().Remove(ForwardFrameCompleteHandle);
 	}
-	FootprintSource.Reset();
+	CadenceSubsystem.Reset();
 	MemoryFootprintHandle.Reset();
 	HistoryBudgetChangedHandle.Reset();
 	ForwardFrameCompleteHandle.Reset();
@@ -928,7 +928,7 @@ void UCadenceSceneGraphSubsystem::GetSubscribedDrivers(const verse::entity* Enti
 
 void UCadenceSceneGraphSubsystem::HandleEngagementChanged(bool bRunning)
 {
-	if (const UCadenceSubsystem* Cadence = bRunning ? FootprintSource.Get() : nullptr)
+	if (const UCadenceSubsystem* Cadence = bRunning ? CadenceSubsystem.Get() : nullptr)
 	{
 		FrameRecordCapacity = Cadence->GetHistoryBudget().FrameRecords;
 	}
@@ -1033,10 +1033,25 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object)
 {
 	verse::transform_component* Transform = Cast<verse::transform_component>(&Object);
-	if (Transform == nullptr || Transform->GetWorld() != GetWorld())
+	if (Transform == nullptr)
 	{
 		return;
 	}
+
+	const UCadenceSubsystem* Cadence = CadenceSubsystem.Get();
+	const uint64 Frame = (Cadence != nullptr) ? Cadence->GetCadenceFrameNumber() : 0;
+
+	auto&& NoteNewAccess = [this, Frame](verse::transform_component* Accessed)
+	{
+		FPredictedAccess& Access = PredictedAccesses.FindOrAdd(TObjectKey<verse::transform_component>(Accessed));
+		if (Access.Transform.Get() == Accessed && Access.LastAccessFrame >= Frame)
+		{
+			return false;
+		}
+		Access.Transform = Accessed;
+		Access.LastAccessFrame = Frame;
+		return true;
+	};
 
 	/**
 	 * The transform and every transform its global follows up the chain,
@@ -1046,18 +1061,17 @@ void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object
 	 * A transform noted at this frame or later noted its chain with it, so the walk ends there.
 	 * That also ends an origin loop, which nothing refuses at runtime.
 	 */
-	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(GetWorld());
-	for (const verse::entity* Entity = Transform->GetEntity(); Entity != nullptr; Entity = verse::transform_component::GetOriginParentEntity(Entity))
+	if (!NoteNewAccess(Transform))
 	{
-		if (verse::transform_component* Ancestor = Entity->GetComponentByType<verse::transform_component>())
+		return;
+	}
+
+	for (const verse::entity* Entity = verse::transform_component::GetOriginParentEntity(Transform->GetEntityChecked()); Entity != nullptr; Entity = verse::transform_component::GetOriginParentEntity(Entity))
+	{
+		verse::transform_component* Ancestor = Entity->GetComponentByType<verse::transform_component>();
+		if (Ancestor != nullptr && !NoteNewAccess(Ancestor))
 		{
-			FPredictedAccess& Access = PredictedAccesses.FindOrAdd(TObjectKey<verse::transform_component>(Ancestor));
-			if (Access.Transform.Get() == Ancestor && Access.LastAccessFrame >= Frame)
-			{
-				return;
-			}
-			Access.Transform = Ancestor;
-			Access.LastAccessFrame = Frame;
+			return;
 		}
 	}
 }

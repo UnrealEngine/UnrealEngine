@@ -539,8 +539,9 @@ public:
 	 * and as its last real state, so a rewind to before the add and a timeout correction both put that state back.
 	 * Written again before it registers, the source asks for one replay from the add, which records the captures taken since.
 	 * Every tracking provider hears of the access and may track Object from the next sync on; GT.
+	 * Returns false when the access was not tracked: a null Object, or a read while cadence.StateCache.TrackPredictedReads is off.
 	 */
-	CADENCE_API void TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access);
+	CADENCE_API bool TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access);
 
 	/** Diff every provider's candidates against what they tracked before: register new ones, unregister vanished ones; explicit RegisterSource registrations are never diffed away; once per outer frame before the sub-ticks; GT. */
 	CADENCE_API void SyncTrackedObjects();

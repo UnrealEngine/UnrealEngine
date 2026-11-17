@@ -240,7 +240,7 @@ namespace VerseInputModule_Internal
 				return PlayerInput->GetOrCreateInputEventsForClient(InputAction);
 			};
 
-			Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient&) -> bool
+			Handler.ClientIsObjectValidWithoutID = [](const UObject* Obj) -> bool
 			{
 				if (!IsValid(Obj))
 				{

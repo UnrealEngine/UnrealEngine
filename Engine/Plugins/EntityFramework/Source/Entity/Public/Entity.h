@@ -186,6 +186,7 @@ namespace verse {
 
 class component;
 class diagnostic;
+class transform_component;
 
 //EC-TODO!!! Finish writing the E/C overview 
 /**
@@ -436,6 +437,9 @@ public:
 		// GetComponentByClass will never return an incompatible class
 		return static_cast<T*>(GetComponentByClass(T::StaticClass()));
 	}
+
+	/** This entity's transform component, or null: GetComponentByType<transform_component>(), faster when asked again. */
+	ENTITY_API transform_component* GetTransformComponent() const;
 
 	/** 
 	 * Version of GetComponentByType that takes a verse castable subtype.
@@ -827,6 +831,12 @@ private:
 
 	EEntityNotificationState NotificationState = EEntityNotificationState::Created;
 	EEntityNotificationState NotificationStateForReentrance = EEntityNotificationState::Unset;
+
+	/**
+	 * Where GetTransformComponent last found the transform component among the components.
+	 * Only a hint: every use checks that the slot still holds one, so nothing has to keep it current.
+	 */
+	mutable uint8 TransformComponentIndexHint = 0;
 
 	TWeakObjectPtr<UWorld> World;
 

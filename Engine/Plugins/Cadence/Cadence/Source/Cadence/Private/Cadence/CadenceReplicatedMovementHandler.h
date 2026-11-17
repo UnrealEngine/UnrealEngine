@@ -3,32 +3,28 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "UObject/WeakObjectPtr.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
-#include "Engine/World.h"
 #include "Net/ReplicatedMovementHandler.h"
 
 /** Per-world movement handler for every replicated object Cadence tracks, actors and entities alike: stamps outgoing movement with the simulation frame and routes received movement into the state cache. */
 class FCadenceReplicatedMovementHandler : public IReplicatedMovementHandler
 {
 public:
-	explicit FCadenceReplicatedMovementHandler(UWorld* InWorld)
-		: World(InWorld)
+	/**
+	 * InCadence owns the handler, and keeps it only while it is running.
+	 * InStateCache is the same world's. It outlives the handler: the world destroys its subsystems after InCadence has disengaged.
+	 */
+	FCadenceReplicatedMovementHandler(const UCadenceSubsystem& InCadence, UCadenceStateCacheSubsystem& InStateCache)
+		: Cadence(InCadence)
+		, StateCache(InStateCache)
 	{
 	}
 
 	virtual int32 GetReplicatedServerFrame(const UObject* Replicated) const override
 	{
-		UWorld* ResolvedWorld = World.Get();
-		if (ResolvedWorld == nullptr)
-		{
-			return INDEX_NONE;
-		}
-
-		/** Tracked objects only, cheap otherwise (one map lookup + IsRunning bool for every replicated object per frame). */
-		UCadenceStateCacheSubsystem* StateCache = ResolvedWorld->GetSubsystem<UCadenceStateCacheSubsystem>();
-		if (StateCache == nullptr || !StateCache->IsTracked(Replicated))
+		/** Tracked objects only, cheap otherwise (one map lookup for every replicated object per frame). */
+		if (!StateCache.IsTracked(Replicated))
 		{
 			return INDEX_NONE;
 		}
@@ -38,25 +34,12 @@ public:
 
 	virtual int32 GetCurrentReplicatedServerFrame() const override
 	{
-		UWorld* ResolvedWorld = World.Get();
-		if (ResolvedWorld == nullptr || !UCadenceSubsystem::IsRunning(ResolvedWorld))
-		{
-			return INDEX_NONE;
-		}
-
-		const UCadenceSubsystem* Cadence = ResolvedWorld->GetSubsystem<UCadenceSubsystem>();
-		return Cadence ? Cadence->GetReplicatedStateFrame(nullptr) : INDEX_NONE;
+		return Cadence.GetReplicatedStateFrame(nullptr);
 	}
 
 	virtual bool TryConsumeReplicatedMovement(EChannel Channel, UObject* Replicated, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
 		const FVector* Scale, const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics) override
 	{
-		UWorld* ResolvedWorld = World.Get();
-		if (ResolvedWorld == nullptr)
-		{
-			return false;
-		}
-
 		/** A body Chaos now simulates belongs to the physics resim and the stock correction, not the game-thread state cache. */
 		if (bSimulatingPhysics != nullptr && *bSimulatingPhysics)
 		{
@@ -64,21 +47,25 @@ public:
 		}
 
 		/** Returns false (built-in apply unchanged) when Cadence state replication is off or the object is not tracked. */
-		UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(ResolvedWorld);
-		return StateCache != nullptr
-			&& StateCache->TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, Scale, LinearVelocity, AngularVelocity, bSleeping, Channel);
+		return StateCache.TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, Scale, LinearVelocity, AngularVelocity, bSleeping, Channel);
 	}
 
-	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access) override
+	virtual uint32 TrackPredictedState(UObject* Replicated, EPredictedAccess Access) override
 	{
-		UWorld* ResolvedWorld = World.Get();
-		UCadenceStateCacheSubsystem* StateCache = ResolvedWorld != nullptr ? UCadenceStateCacheSubsystem::GetActiveFor(ResolvedWorld) : nullptr;
-		if (StateCache != nullptr)
+		if (!StateCache.TrackPredictedState(Replicated, Access))
 		{
-			StateCache->TrackPredictedState(Replicated, Access);
+			return 0;
 		}
+
+		/**
+		 * The Cadence frame, made odd so it is never 0. Cadence moves it only between predicted calls.
+		 * A caller may skip a read it already reported at this frame:
+		 * the state cache keeps nothing for a read, and a provider takes a repeated read as nothing new.
+		 */
+		return (static_cast<uint32>(Cadence.GetCadenceFrameNumber()) << 1) | 1;
 	}
 
 private:
-	TWeakObjectPtr<UWorld> World;
+	const UCadenceSubsystem& Cadence;
+	UCadenceStateCacheSubsystem& StateCache;
 };

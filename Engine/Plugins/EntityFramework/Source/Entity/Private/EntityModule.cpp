@@ -295,7 +295,7 @@ void FEntityModule::RegisterPredictsTypes()
 			}
 		};
 
-		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient& Info) -> bool
+		Handler.ClientIsObjectValidWithoutID = [](const UObject* Obj) -> bool
 		{
 			if (!IsValid(Obj))
 			{
@@ -356,7 +356,7 @@ void FEntityModule::RegisterPredictsTypes()
 			return Listenable;
 		};
 
-		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient&) -> bool
+		Handler.ClientIsObjectValidWithoutID = [](const UObject* Obj) -> bool
 		{
 			return IsValid(Obj);
 		};

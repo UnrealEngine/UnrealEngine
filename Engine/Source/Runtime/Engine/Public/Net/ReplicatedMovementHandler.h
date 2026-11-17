@@ -59,8 +59,12 @@ public:
 	 * so a rewind restores it, and a write marks the frame as the replay's to recompute.
 	 * An add is a write too, and a rewind to a frame before it restores the identity.
 	 * Replicated is what the handler correlates by: an actor, or an entity's transform component.
+	 * Returns an id of the frame the access was tracked at, never 0, or 0 when the handler did not track it.
+	 * Every access tracked within one top-level predicted call gets the same id,
+	 * and a read of an object whose last tracked access got that id need not be reported again.
 	 */
-	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access)
+	virtual uint32 TrackPredictedState(UObject* Replicated, EPredictedAccess Access)
 	{
+		return 0;
 	}
 };

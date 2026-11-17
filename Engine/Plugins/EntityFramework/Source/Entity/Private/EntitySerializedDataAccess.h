@@ -264,19 +264,33 @@ struct FEntitySerializedDataAccess
 	 *
  	 * @param Entity Reference to the owning entity.
 	 * @param ComponentClass Class that must be a child of component.
+	 * @param InOutIndexHint Optional. The slot the component was last found in: tried first, and updated when the component is found elsewhere.
 	 * @return NULL if no matching component object reference was found in the data.
 	 */
-	static verse::component* FindComponentByClass(TNotNull<const verse::entity*> Entity, const UClass* ComponentClass)
+	static verse::component* FindComponentByClass(TNotNull<const verse::entity*> Entity, const UClass* ComponentClass, uint8* InOutIndexHint = nullptr)
 	{
 		check(ComponentClass && ComponentClass->IsChildOf(verse::component::StaticClass()));
-		for (const TObjectPtr<UObject>& ComponentPtr : Entity->Components)
+
+		const TArray<TObjectPtr<UObject>>& Components = Entity->Components;
+		if (InOutIndexHint != nullptr && Components.IsValidIndex(*InOutIndexHint))
 		{
-			if (UObject* ObjectPtr = ComponentPtr.Get())
+			UObject* HintedObject = Components[*InOutIndexHint].Get();
+			if (HintedObject != nullptr && HintedObject->IsA(ComponentClass))
 			{
-				if (ObjectPtr->IsA(ComponentClass))
+				return static_cast<verse::component*>(HintedObject);
+			}
+		}
+
+		for (int32 Index = 0; Index < Components.Num(); ++Index)
+		{
+			UObject* ObjectPtr = Components[Index].Get();
+			if (ObjectPtr != nullptr && ObjectPtr->IsA(ComponentClass))
+			{
+				if (InOutIndexHint != nullptr)
 				{
-					return static_cast<verse::component*>(ObjectPtr);
+					*InOutIndexHint = static_cast<uint8>(FMath::Min(Index, static_cast<int32>(MAX_uint8)));
 				}
+				return static_cast<verse::component*>(ObjectPtr);
 			}
 		}
 		return nullptr;

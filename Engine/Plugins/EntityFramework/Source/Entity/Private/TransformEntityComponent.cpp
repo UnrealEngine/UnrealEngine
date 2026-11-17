@@ -27,6 +27,7 @@
 #include "SpatialMath/Transform.h"
 #include "Templates/Function.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VersePredictsContext.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -224,6 +225,26 @@ struct UE::FTransformPredictUtils
 		return true;
 	}
 
+	// What the running top-level client <predicts> call has found out, kept until the call ends:
+	// none of it changes while one call runs.
+	// Game thread only, as client <predicts> code is.
+	struct FClientPredictsCall
+	{
+		// The world of the last transform tracked, and its movement handler: null when the world is not a client's or has none.
+		const UWorld* World = nullptr;
+		IReplicatedMovementHandler* MovementHandler = nullptr;
+		// What MovementHandler returned for the accesses it tracked in this call, 0 before the first.
+		uint32 AccessFrameId = 0;
+	};
+	// Defined after the struct: FClientPredictsCall's default member initializers are usable only once the enclosing struct is complete.
+	static FClientPredictsCall ClientPredictsCall;
+	static inline FDelegateHandle ClientPredictsCallEndedHandle;
+
+	static void ForgetClientPredictsCall()
+	{
+		ClientPredictsCall = FClientPredictsCall();
+	}
+
 	// A client's predicted code read or wrote Transform, from Verse or from a native on its behalf.
 	// The world's movement handler, installed only while a prediction system such as Cadence runs,
 	// starts tracking it so a rewind restores it.
@@ -232,11 +253,35 @@ struct UE::FTransformPredictUtils
 	// so the const read path's component is passed on as is.
 	static void TrackPredictedTransform(TNotNull<const verse::transform_component*> Transform, IReplicatedMovementHandler::EPredictedAccess Access)
 	{
-		UWorld* World = Transform->GetWorld();
-		IReplicatedMovementHandler* Handler = (World != nullptr && UE::Net::EntityReplicationUtil::IsClientWorld(World)) ? World->GetReplicatedMovementHandler() : nullptr;
-		if (Handler != nullptr)
+		FClientPredictsCall& Call = ClientPredictsCall;
+
+		// The handler already tracked Transform in this call, and a repeated read tells it nothing new.
+		if (Access == IReplicatedMovementHandler::EPredictedAccess::Read && Call.AccessFrameId != 0 && Transform->PredictedAccessFrameId == Call.AccessFrameId)
 		{
-			Handler->TrackPredictedState(const_cast<verse::transform_component*>(NotNullGet(Transform)), Access);
+			return;
+		}
+
+		UWorld* World = Transform->GetWorld();
+		if (World == nullptr)
+		{
+			return;
+		}
+
+		if (World != Call.World)
+		{
+			Call.World = World;
+			Call.MovementHandler = UE::Net::EntityReplicationUtil::IsClientWorld(World) ? World->GetReplicatedMovementHandler() : nullptr;
+			Call.AccessFrameId = 0;
+		}
+
+		if (Call.MovementHandler != nullptr)
+		{
+			const uint32 AccessFrameId = Call.MovementHandler->TrackPredictedState(const_cast<verse::transform_component*>(NotNullGet(Transform)), Access);
+			if (AccessFrameId != 0)
+			{
+				Call.AccessFrameId = AccessFrameId;
+				Transform->PredictedAccessFrameId = AccessFrameId;
+			}
 		}
 	}
 
@@ -281,7 +326,7 @@ struct UE::FTransformPredictUtils
 	// the component's own bit exists only once it is in its entity, after the write that adds it.
 	static bool IsAllowedToAddTransformComponent(TNotNull<verse::entity*> Entity)
 	{
-		if (!VersePredicts().IsRunningInClientPredictsContext())
+		if (!verse::GetTLSPredictsClientContextNodeID().IsClient())
 		{
 			return true;
 		}
@@ -301,6 +346,8 @@ struct UE::FTransformPredictUtils
 		return IsAllowedToWriteOriginBasedTransform(Entity, ParentTransform->bOriginBasedTransform);
 	}
 };
+
+UE::FTransformPredictUtils::FClientPredictsCall UE::FTransformPredictUtils::ClientPredictsCall;
 
 namespace verse
 {
@@ -445,7 +492,7 @@ FVTransform transform_component::GetGlobalTransform() const
 	const FVTransform GlobalTransform = GetGlobalTransformUntracked();
 	// Healed first, so the bit is the current dependency's.
 	// A read the policy lets through is tracked so a rewind restores what it read.
-	if (VersePredicts().IsRunningInClientPredictsContext())
+	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
 		if (!UE::FTransformPredictUtils::IsAllowedToReadOriginBasedTransform(*this))
 		{
@@ -482,7 +529,7 @@ FVTransform transform_component::GetLocalTransform() const
 {
 	const FVTransform LocalTransform = GetLocalTransformUntracked();
 	// As in GetGlobalTransform
-	if (VersePredicts().IsRunningInClientPredictsContext())
+	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
 		if (!UE::FTransformPredictUtils::IsAllowedToReadOriginBasedTransform(*this))
 		{
@@ -769,7 +816,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 	// The component's own healed read, ahead of the gates: the origin gate reads the bit the heal derived
 	const FTransform CurrentGlobalTransform = GetGlobalFTransformUntracked();
 	// A write the policies let through is tracked so a rewind restores it
-	if (VersePredicts().IsRunningInClientPredictsContext())
+	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
 		if (!UE::FTransformPredictUtils::IsAllowedToWriteDrivenTransform(*this) || 
 			!UE::FTransformPredictUtils::IsAllowedToWriteOriginBasedTransform(*this))
@@ -820,7 +867,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 	// The component's own healed read, ahead of the gates: the origin gate reads the bit the heal derived
 	const FTransform CurrentLocalTransform = GetLocalFTransformUntracked();
 	// A write the policies let through is tracked so a rewind restores it
-	if (VersePredicts().IsRunningInClientPredictsContext())
+	if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 	{
 		if (!UE::FTransformPredictUtils::IsAllowedToWriteDrivenTransform(*this) || 
 			!UE::FTransformPredictUtils::IsAllowedToWriteOriginBasedTransform(*this))
@@ -1021,12 +1068,15 @@ void transform_component::RegisterPredictsTransformReplication()
 {
 	VersePredicts().RegisterNativeReplicatedField(StaticClass(), UE::TransformUtils::LocalTransformFieldName, UE::TransformUtils::LocalTransformPropertyName);
 	UE::TransformUtils::PredictsFieldsReceivedHandle = IVersePredictsModule::ClientOnFieldsReceived.AddStatic(&UE::TransformUtils::OnPredictsFieldsReceived);
+	UE::FTransformPredictUtils::ClientPredictsCallEndedHandle = verse::FPredictsContextDelegates::OnTopLevelPredictsContextExited.AddStatic(&UE::FTransformPredictUtils::ForgetClientPredictsCall);
 }
 
 void transform_component::UnregisterPredictsTransformReplication()
 {
 	IVersePredictsModule::ClientOnFieldsReceived.Remove(UE::TransformUtils::PredictsFieldsReceivedHandle);
 	UE::TransformUtils::PredictsFieldsReceivedHandle.Reset();
+	verse::FPredictsContextDelegates::OnTopLevelPredictsContextExited.Remove(UE::FTransformPredictUtils::ClientPredictsCallEndedHandle);
+	UE::FTransformPredictUtils::ClientPredictsCallEndedHandle.Reset();
 }
 
 void transform_component::DisableTransformReplication()
@@ -1734,7 +1784,7 @@ verse::transform_component* UE::SceneGraphAPI::AddTransformComponent(TNotNull<ve
 			// registered now that the component is in its entity, where the prediction's provider finds it.
 			// Until this write the entity stood at an identity local, which the add tells the handler to rewind to.
 			// An origin given with the component changes what that local composes over, so that add stays a plain write.
-			if (VersePredicts().IsRunningInClientPredictsContext())
+			if (verse::GetTLSPredictsClientContextNodeID().IsClient())
 			{
 				UE::FTransformPredictUtils::TrackPredictedTransform(TransformComponent,
 					Origin.IsSet() ? IReplicatedMovementHandler::EPredictedAccess::Write : IReplicatedMovementHandler::EPredictedAccess::Add);
@@ -1996,7 +2046,7 @@ const verse::transform_component* UE::SceneGraphAPI::GetRelevantTransformCompone
 	const verse::entity* CurrentEntity = Entity;
 	while (CurrentEntity != nullptr)
 	{
-		if (const verse::transform_component* OwnerTransformComponent = CurrentEntity->GetComponentByType<verse::transform_component>())
+		if (const verse::transform_component* OwnerTransformComponent = CurrentEntity->GetTransformComponent())
 		{
 			// Make sure this component is not being removed
 			if (!CurrentEntity->IsRemovingComponent() || OwnerTransformComponent->IsInitialized())

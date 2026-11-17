@@ -2735,9 +2735,9 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 		const FVersePredictsManagedObjectHandler* Handler = Node.Module._ManagedObjectHandlers.Find(Header.ManagedContext);
 		check(Handler);
-		if (!Handler->ClientIsObjectValid)
+		if (!Handler->ClientIsObjectValid && !Handler->ClientIsObjectValidWithoutID)
 		{
-			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, no ClientIsObjectValid impl)");
+			PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, no validity callback)");
 			return true;
 		}
 
@@ -2749,18 +2749,29 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (world tearing down / connection gone)");
 				return false;
 			}
-			TArray<uint8> EmptyManagedID;
-			FVersePredictsManagedObjectClient Info{
-				Context, Conn->GetNetConnection(), Node.NodeID,
-				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
-			if (!Handler->ClientIsObjectValid(Obj, Info))
+
+			bool bIsValid = false;
+			if (Handler->ClientIsObjectValidWithoutID)
 			{
-				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (<predicts> object, managed, ClientIsObjectValid() == `false`)");
+				bIsValid = Handler->ClientIsObjectValidWithoutID(Obj);
+			}
+			else
+			{
+				TArray<uint8> EmptyManagedID;
+				FVersePredictsManagedObjectClient Info{
+					Context, Conn->GetNetConnection(), Node.NodeID,
+					FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
+				bIsValid = Handler->ClientIsObjectValid(Obj, Info);
+			}
+
+			if (!bIsValid)
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (<predicts> object, managed, validity callback returned `false`)");
 				return false;
 			}
 		}
 
-		PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, ClientIsObjectValid() == `true`)");
+		PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> valid (<predicts> object, managed, validity callback returned `true`)");
 		return true;
 	}
 
@@ -4307,6 +4318,18 @@ FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, UObjec
 {
 }
 
+#if WITH_VERSE_BPVM
+namespace UE::VersePredicts::Private
+{
+	static bool IsEmptyTupleType(const UE::Verse::FRuntimeType& Type)
+	{
+		// Tuple types are interned, so kind and element count identify the empty tuple.
+		return Type.Kind == UE::Verse::FRuntimeType::EKind::Tuple
+			&& static_cast<const UE::Verse::FRuntimeTypeTuple&>(Type).NumElements() == 0;
+	}
+}
+#endif
+
 void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 {
 #if WITH_VERSE_BPVM
@@ -4341,7 +4364,7 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	FMemory::Memzero(Buffer, Function->ParmsSize);
 	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 
-	if (Argument.IsInitialized() && !Argument.Is<verse::tuple<>>())
+	if (Argument.IsInitialized() && !UE::VersePredicts::Private::IsEmptyTupleType(Argument.GetType()))
 	{
 		void* ArgDest = Buffer + ArgProperty->GetOffset_ForUFunction();
 		if (CastField<FVerseDynamicProperty>(ArgProperty))

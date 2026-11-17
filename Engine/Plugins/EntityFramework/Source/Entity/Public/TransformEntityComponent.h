@@ -196,7 +196,7 @@ public:
 
 	/**
 	 * Module startup and shutdown: the local transform as a native field of the <predicts> payload,
-	 * and the client listener that lands it.
+	 * the client listener that lands it, and the listener for the end of a client <predicts> call.
 	 */
 	static void RegisterPredictsTransformReplication();
 	static void UnregisterPredictsTransformReplication();
@@ -321,6 +321,11 @@ private:
 
 	FUpdateConnectorList LastDependentTransformUpdateConnectors;
 	FDependentTag LastDependentTag;
+	/**
+	 * What the world's movement handler returned when it last tracked a client <predicts> access of this transform, 0 before any:
+	 * a read within a <predicts> call whose accesses get the same id is not reported again (IReplicatedMovementHandler::TrackPredictedState).
+	 */
+	mutable uint32 PredictedAccessFrameId = 0;
 	// Signal serial of UpdateTransformsConnector consumed by the last ReevaluateOriginAndUpdateTransform;
 	// the getters and UpdateTransforms reevaluate only when FExecutionManager::NeedsUpdate reports newer.
 	uint64 LastUpdateTransformsSignalSerial:56 = 0;

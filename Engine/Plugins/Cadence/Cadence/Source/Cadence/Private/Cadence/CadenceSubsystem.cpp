@@ -3302,7 +3302,7 @@ void UCadenceSubsystem::InstallMovementHandler(UWorld* World)
 	}
 
 	LLM_SCOPE_BYTAG(Cadence_Simulation);
-	ReplicatedMovementHandler = MakeUnique<FCadenceReplicatedMovementHandler>(World);
+	ReplicatedMovementHandler = MakeUnique<FCadenceReplicatedMovementHandler>(*this, *World->GetSubsystem<UCadenceStateCacheSubsystem>());
 	World->SetReplicatedMovementHandler(ReplicatedMovementHandler.Get());
 }
 
@@ -5242,6 +5242,9 @@ void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	ClientCircuitBreakerChangedHandle = verse::FPredictsContextDelegates::OnClientCircuitBreakerChanged.AddUObject(this, &UCadenceSubsystem::HandleClientCircuitBreakerChanged);
 
+	/** TryEngage installs the movement handler, which takes the state cache. */
+	Collection.InitializeDependency<UCadenceStateCacheSubsystem>();
+
 	/** Engagement must be settled before FIRST tick: components query IsRunning() from OnRegister during level load. */
 	EnsureCadenceCVarHooks();
 	AppliedEngagementGeneration = GCadenceEngagementGeneration;
@@ -6400,7 +6403,7 @@ bool UCadenceSubsystem::TryEngage()
 		SweepExistingPlayerControllers();
 	}
 
-	/** Install replication AFTER bRunning is set: claim path resolves state cache via GetActiveFor (gated on running). */
+	/** The movement handler never asks whether Cadence is running: it is installed only after bRunning is set, and Disengage releases it before clearing bRunning. */
 	InstallMovementHandler(GetWorld());
 
 	if (!bWasRunning)

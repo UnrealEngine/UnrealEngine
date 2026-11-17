@@ -113,9 +113,9 @@ private:
 	FDelegateHandle PossessableAddedHandle;
 	FDelegateHandle PossessableRemovingHandle;
 
-	/** The Cadence subsystem's counters the Verse replay and the gather time into, and the memory footprint request this subsystem answers. */
+	/** This world's Cadence subsystem, its counters the Verse replay and the gather time into, and the memory footprint request this subsystem answers. */
 	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
-	TWeakObjectPtr<UCadenceSubsystem> FootprintSource;
+	TWeakObjectPtr<UCadenceSubsystem> CadenceSubsystem;
 	FDelegateHandle MemoryFootprintHandle;
 	FDelegateHandle EngagementChangedHandle;
 	FDelegateHandle HistoryBudgetChangedHandle;

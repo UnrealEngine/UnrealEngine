@@ -106,7 +106,7 @@ namespace UE::CadenceSceneGraph::Private
 				return Subsystem->GetOrCreateClientEvents(Host, InputAction);
 			};
 
-			Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient&) -> bool
+			Handler.ClientIsObjectValidWithoutID = [](const UObject* Obj) -> bool
 			{
 				const UVerseInputEventsBase* Events = Cast<UVerseInputEventsBase>(Obj);
 				return IsValid(Obj) && Events && IsValid(ResolveOwningPossessedInput(Events));
