@@ -185,6 +185,17 @@ public:
 		}
 	}
 	
+	ItemType GetRangeSelectionStart() const
+	{
+		return this->RangeSelectionStart;
+	}
+
+	void SetRangeSelectionStart(const ItemType& InItem)
+	{
+		this->RangeSelectionStart = InItem;
+		this->SelectorItem = InItem;
+	}
+
 private:
 	/** Holds the last known sparse item infos */
 	STreeView<ItemType>::TSparseItemMap CachedSparseItemInfos;
@@ -229,6 +240,11 @@ void SSkeletonTree::Construct(const FArguments& InArgs, const TSharedRef<FEditab
 	SetPreviewComponentSocketFilter();
 
 	// Register delegates
+
+	if (TSharedPtr<FEditableSkeleton> EditableSkeletonPtr = EditableSkeleton.Pin())
+	{
+		EditableSkeletonPtr->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateSP(this, &SSkeletonTree::HandleSkeletonHierarchyChanged));
+	}
 
 	if(PreviewScene.IsValid())
 	{
@@ -637,6 +653,9 @@ struct FScopedSavedSelection
 
 		/** Index used to disambiguate otherwise identical Items */
 		int32 ItemOccurrenceIndex = 0;
+
+		/** Whether the item anchors range selection */
+		bool bIsRangeSelectionStart = false;
 	};
 
 	TSharedPtr<SSkeletonTree> SkeletonTree;
@@ -797,6 +816,12 @@ void SSkeletonTree::CreateTreeColumns()
 
 void SSkeletonTree::CreateFromSkeleton()
 {
+	if (const TSharedPtr<FActiveTimerHandle> PendingRefresh = HierarchyRefreshTimer.Pin())
+	{
+		UnRegisterActiveTimer(PendingRefresh.ToSharedRef());
+	}
+	HierarchyRefreshTimer.Reset();
+
 	SkeletonTreeView->StoreSparseItemInfos();
 
 	{
@@ -1770,6 +1795,11 @@ void SSkeletonTree::HandlePackageReloaded(const EPackageReloadPhase InPackageRel
 			{
 				if (&GetEditableSkeletonInternal()->GetSkeleton() == NewObject)
 				{
+					if (USkeleton* OldSkeleton = Cast<USkeleton>(RepointedObjectPair.Key))
+					{
+						OldSkeleton->UnregisterOnSkeletonHierarchyChanged(this);
+					}
+					GetEditableSkeletonInternal()->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateSP(this, &SSkeletonTree::HandleSkeletonHierarchyChanged));
 					Refresh();
 				}
 			}
@@ -1952,6 +1982,21 @@ bool SSkeletonTree::IsBlendProfileSelected(FName ProfileName) const
 void SSkeletonTree::Refresh()
 {
 	CreateFromSkeleton();
+}
+
+void SSkeletonTree::HandleSkeletonHierarchyChanged()
+{
+	if (!HierarchyRefreshTimer.IsValid())
+	{
+		HierarchyRefreshTimer = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SSkeletonTree::RefreshAfterHierarchyChange));
+	}
+}
+
+EActiveTimerReturnType SSkeletonTree::RefreshAfterHierarchyChange(double InCurrentTime, float InDeltaTime)
+{
+	HierarchyRefreshTimer.Reset();
+	CreateFromSkeleton();
+	return EActiveTimerReturnType::Stop;
 }
 
 void SSkeletonTree::RefreshFilter()
@@ -2863,9 +2908,11 @@ FScopedSavedSelection::FScopedSavedSelection(TSharedPtr<SSkeletonTree> InSkeleto
 	if (SkeletonTree.IsValid() && SkeletonTree->SkeletonTreeView.IsValid())
 	{
 		const TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTree->SkeletonTreeView->GetSelectedItems();
+		const TSharedPtr<ISkeletonTreeItem> RangeSelectionStart = SkeletonTree->SkeletonTreeView->GetRangeSelectionStart();
 		for (const TSharedPtr<ISkeletonTreeItem>& SelectedItem : SelectedItems)
 		{
 			FSavedSelection SavedSelection{ SelectedItem->GetRowItemName(), SelectedItem->GetTypeName(), SelectedItem->GetObject() };
+			SavedSelection.bIsRangeSelectionStart = SelectedItem == RangeSelectionStart;
 
 			// Name/type/object aren't always unique so also record which occurrence was selected.
 			for (const TSharedPtr<ISkeletonTreeItem>& Item : SkeletonTree->LinearItems)
@@ -2889,6 +2936,10 @@ FScopedSavedSelection::~FScopedSavedSelection()
 {
 	if (SkeletonTree.IsValid() && SkeletonTree->SkeletonTreeView.IsValid())
 	{
+		SkeletonTree->SkeletonTreeView->Private_ClearSelection();
+		SkeletonTree->SkeletonTreeView->SetRangeSelectionStart(nullptr);
+		bool bRestoredAny = false;
+
 		// restore selection
 		for (const FSavedSelection& SavedSelection : SavedSelections)
 		{
@@ -2907,10 +2958,20 @@ FScopedSavedSelection::~FScopedSavedSelection()
 				}
 			}
 
-			if (BestMatch.IsValid() && BestMatch->GetFilterResult() != ESkeletonTreeFilterResult::Hidden)
+			if (BestMatch.IsValid() && (SkeletonTree->bAllowInvisibleItemSelection || BestMatch->GetFilterResult() != ESkeletonTreeFilterResult::Hidden))
 			{
 				SkeletonTree->SkeletonTreeView->SetItemSelection(BestMatch, true);
+				bRestoredAny = true;
+				if (SavedSelection.bIsRangeSelectionStart)
+				{
+					SkeletonTree->SkeletonTreeView->SetRangeSelectionStart(BestMatch);
+				}
 			}
+		}
+
+		if (!SavedSelections.IsEmpty() && !bRestoredAny)
+		{
+			SkeletonTree->SkeletonTreeView->Private_SignalSelectionChanged(ESelectInfo::Direct);
 		}
 	}
 }

@@ -481,6 +481,12 @@ private:
 	/** Selection recursion guard flag */
 	bool bSelecting;
 
+	// Defers the rebuild to the next paint, so that a batch of hierarchy changes rebuilds the tree once
+	void HandleSkeletonHierarchyChanged();
+	EActiveTimerReturnType RefreshAfterHierarchyChange(double InCurrentTime, float InDeltaTime);
+
+	TWeakPtr<FActiveTimerHandle> HierarchyRefreshTimer;
+
 	/** Hold onto the filter combo button to set its foreground color */
 	TSharedPtr<SComboButton> FilterComboButton;
 

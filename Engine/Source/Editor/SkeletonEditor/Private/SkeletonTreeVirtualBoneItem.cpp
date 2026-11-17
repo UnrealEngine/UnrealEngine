@@ -20,13 +20,19 @@
 
 #define LOCTEXT_NAMESPACE "FSkeletonTreeVirtualBoneItem"
 
+namespace UE::SkeletonTreeVirtualBoneItem::Private
+{
+	FString GetBoneProxyName(const ISkeletonTree& SkeletonTree, const FName BoneName)
+	{
+		return FString::Printf(TEXT("VIRTUALBONEPROXY_%p%s"), &SkeletonTree, *BoneName.ToString());
+	}
+}
+
 FSkeletonTreeVirtualBoneItem::FSkeletonTreeVirtualBoneItem(const FName& InBoneName, const TSharedRef<class ISkeletonTree>& InSkeletonTree)
 	: FSkeletonTreeItem(InSkeletonTree)
 	, BoneName(InBoneName)
 {
-	static const FString BoneProxyPrefix(TEXT("VIRTUALBONEPROXY_"));
-
-	BoneProxy = NewObject<UBoneProxy>(GetTransientPackage(), *(BoneProxyPrefix + FString::Printf(TEXT("%p"), &InSkeletonTree.Get()) + InBoneName.ToString()));
+	BoneProxy = NewObject<UBoneProxy>(GetTransientPackage(), *UE::SkeletonTreeVirtualBoneItem::Private::GetBoneProxyName(InSkeletonTree.Get(), InBoneName));
 	BoneProxy->SetFlags(RF_Transactional);
 	BoneProxy->BoneName = InBoneName;
 	BoneProxy->bIsTransformEditable = false;
@@ -374,6 +380,13 @@ void FSkeletonTreeVirtualBoneItem::OnCommitVirtualBoneName(const FText& InText, 
 	// Notify skeleton tree of rename
 	GetEditableSkeleton()->RenameVirtualBone(CachedBoneNameForRename, NewName);
 	BoneName = NewName;
+
+	const FString NewProxyName = UE::SkeletonTreeVirtualBoneItem::Private::GetBoneProxyName(GetSkeletonTree().Get(), NewName);
+	if (BoneProxy->Rename(*NewProxyName, nullptr, REN_Test))
+	{
+		BoneProxy->Rename(*NewProxyName, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+	BoneProxy->BoneName = NewName;
 }
 
 EVisibility FSkeletonTreeVirtualBoneItem::GetVirtualBonePrefixVisibility() const
