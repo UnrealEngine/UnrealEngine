@@ -201,15 +201,17 @@ TArray<FPhysicsShapeInfo> UPhysicsAssetToolset::GetBodyShapes(
 
 	TArray<FPhysicsShapeInfo> Shapes;
 
-	for (const EAggCollisionShape::Type ShapeType : AllShapeTypes)
+	// AggShapeType rather than ShapeType, so the engine side enum we iterate on does not read like
+	// the EPhysicsShapeType we convert it into just below
+	for (const EAggCollisionShape::Type AggShapeType : AllShapeTypes)
 	{
-		const int32 Count = Subsystem->GetPrimitiveCount(PhysicsAsset, BodyIndex, ShapeType);
+		const int32 Count = Subsystem->GetPrimitiveCount(PhysicsAsset, BodyIndex, AggShapeType);
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			FPhysicsShapeInfo& Info = Shapes.AddDefaulted_GetRef();
-			Info.ShapeType = FromAggShapeType(ShapeType);
+			Info.ShapeType = FromAggShapeType(AggShapeType);
 
-			if (!HasShapeElement(ShapeType))
+			if (!HasShapeElement(AggShapeType))
 			{
 				// a level set or one of its skinned variants. We cannot say anything about it
 				// beyond the fact that it is there, which is still worth reporting so that the
@@ -218,16 +220,16 @@ TArray<FPhysicsShapeInfo> UPhysicsAssetToolset::GetBodyShapes(
 			}
 
 			Info.ShapeName =
-				Subsystem->GetPrimitiveName(PhysicsAsset, BodyIndex, ShapeType, Index).ToString();
+				Subsystem->GetPrimitiveName(PhysicsAsset, BodyIndex, AggShapeType, Index).ToString();
 
 			// the transform is the one thing every reachable primitive can answer, so start from
 			// it and let the typed accessors below fill in the dimensions where they exist
 			const FTransform Transform =
-				Subsystem->GetPrimitiveTransform(PhysicsAsset, BodyIndex, ShapeType, Index);
+				Subsystem->GetPrimitiveTransform(PhysicsAsset, BodyIndex, AggShapeType, Index);
 			Info.Center = Transform.GetLocation();
 			Info.Rotation = Transform.Rotator();
 
-			switch (ShapeType)
+			switch (AggShapeType)
 			{
 			case EAggCollisionShape::Sphere:
 				Subsystem->GetSphereProperties(
