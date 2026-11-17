@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class AnimationWarpingRuntimeTests : TestModuleRules
@@ -27,5 +28,8 @@ public class AnimationWarpingRuntimeTests : TestModuleRules
 			"AnimGraphRuntime",
 			"AnimationWarpingRuntime",
 		});
+
+		// Foot placement math helpers live in a private header of the runtime module.
+		PrivateIncludePaths.Add(Path.Combine(GetModuleDirectory("AnimationWarpingRuntime"), "Private"));
 	}
 }

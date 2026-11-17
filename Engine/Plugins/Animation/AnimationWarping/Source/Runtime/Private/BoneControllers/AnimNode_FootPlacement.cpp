@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "BoneControllers/AnimNode_FootPlacement.h"
+#include "BoneControllers/FootPlacementMath.h"
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimTrace.h"
 #include "AnimationRuntime.h"
@@ -125,18 +126,6 @@ namespace UE::Anim::FootPlacement
 
 		return InNormal;
 	}
-
-	// Since we are calculating in world-space, when too far from the origin FMath::LinePlaneIntersection can introduce numerical error
-	// and consider the line's start/end to be at the same location.
-	// Use point-direction instead to avoid this
-	// See UE-162275
-	static FVector PointDirectionPlaneIntersection(const FVector Point, const FVector Direction, const FPlane Plane)
-	{
-		return
-			Point
-			+ Direction
-			* ((Plane.W - (Point | Plane)) / (Direction | Plane));
-	};
 
 	static bool FindPlantTraceImpact(
 		const FEvaluationContext& Context,
@@ -433,8 +422,12 @@ void FAnimNode_FootPlacement::AlignPlantToGround(
 		Context.ApproachDirWS,
 		PlantPlaneWS);
 
-	const FVector CorrectedLocationWS =
-		CorrectedPlaneIntersectionWS - (Context.ApproachDirWS * IKFootRootToFootRootTargetDistance.Get(0.0f));
+	// With the approach direction parallel to the plant plane the intersection falls back to the unaligned foot, and
+	// offsetting it by the IK root height would slide it along the plane instead of lifting it off the ground.
+	const bool bApproachDirParallelToPlantPlane = FMath::Abs(Context.ApproachDirWS | PlantPlaneWS) <= UE_DELTA;
+	const FVector CorrectedLocationWS = bApproachDirParallelToPlantPlane
+		? CorrectedPlaneIntersectionWS
+		: CorrectedPlaneIntersectionWS - (Context.ApproachDirWS * IKFootRootToFootRootTargetDistance.Get(0.0f));
 
 	// The relationship between the ik reference and the normal of the plane defined by the ik foot root must also be 
 	// respected
@@ -591,7 +584,11 @@ void FAnimNode_FootPlacement::UpdatePlantingPlaneInterpolation(
 			InterpolationSettings.FloorAngularDamping,
 			Context.UpdateDeltaTime, 1.0f, 0.0f);
 
-		const FVector PlantPlaneSpringNormal = FloorSpringNormalRotation.RotateVector(LastPlantPlane.GetNormal());
+		// A plane collapsed by a zero-scale component has no normal to rotate, and springing from it would keep the
+		// normal zero on every later frame, so start again from the new plane's normal.
+		const FVector PlantPlaneSpringNormal = LastPlantPlane.GetNormal().IsNearlyZero()
+			? InOutPlantPlane.GetNormal()
+			: FloorSpringNormalRotation.RotateVector(LastPlantPlane.GetNormal());
 		const FPlane PlantingPlane = FPlane(CurrPlaneIntersection, PlantPlaneSpringNormal);
 
 		InOutPlantPlane = PlantingPlane;
