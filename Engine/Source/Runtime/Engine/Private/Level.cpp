@@ -655,13 +655,15 @@ void ULevel::CleanupLevel(bool bCleanupResources, bool bUnloadFromEditor)
 	check(!bUnloadFromEditor || bCleanupResources);
 	if (bUnloadFromEditor || bTrashPackage)
 	{
-		ForEachObjectWithOuter(this, [LevelPackage, ProcessPackage](UObject* InObject)
+		TArray<UObject*> OuteredObjects;
+		GetObjectsWithOuter(this, OuteredObjects, EGetObjectsFlags::IncludeNestedObjects);
+		for (UObject* OuteredObject : OuteredObjects)
 		{
-			if (UPackage* ObjectPackage = InObject->GetPackage(); ObjectPackage && LevelPackage != ObjectPackage)
+			if (UPackage* ObjectPackage = OuteredObject->GetPackage(); ObjectPackage && LevelPackage != ObjectPackage)
 			{
 				ProcessPackage(ObjectPackage, true);
 			}
-		}, EGetObjectsFlags::IncludeNestedObjects);
+		}
 	}
 #endif
 }
