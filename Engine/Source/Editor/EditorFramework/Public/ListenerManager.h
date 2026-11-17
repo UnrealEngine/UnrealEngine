@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeRWLock.h"
 
 template<typename TType, typename TChangeInfo>
 class INotifyOnChanged
@@ -36,25 +38,28 @@ public:
 
 private:
 	TSet<BaseNotifyOnChanged*> Listeners;
+	mutable FRWLock ListenersLock;
 
 public:
 	void AddListener(BaseNotifyOnChanged* Listener)
 	{
 		if (Listener)
 		{
+			UE::TWriteScopeLock<FRWLock> Lock(ListenersLock);
 			Listeners.Add(Listener);
 		}
 	}
 
 	void RemoveListener(BaseNotifyOnChanged* Listener)
 	{
+		UE::TWriteScopeLock<FRWLock> Lock(ListenersLock);
 		Listeners.Remove(Listener);
 	}
 
 	void PreChange(const TType* Changed, TChangeInfo Info)
 	{
 		// Iterate over a copy so listeners can add/remove listeners during the callback.
-		for (BaseNotifyOnChanged* Listener : Listeners.Array())
+		for (BaseNotifyOnChanged* Listener : GetListeners())
 		{
 			Listener->PreChange(Changed, Info);
 		}
@@ -63,14 +68,15 @@ public:
 	void PostChange(const TType* Changed, TChangeInfo Info)
 	{
 		// Iterate over a copy so listeners can add/remove listeners during the callback.
-		for (BaseNotifyOnChanged* Listener : Listeners.Array())
+		for (BaseNotifyOnChanged* Listener : GetListeners())
 		{
 			Listener->PostChange(Changed, Info);
 		}
 	}
 	
-	const TSet<BaseNotifyOnChanged*>& GetListeners() const
+	TArray<BaseNotifyOnChanged*> GetListeners() const
 	{
-		return Listeners;
+		UE::TReadScopeLock<FRWLock> Lock(ListenersLock);
+		return Listeners.Array();
 	}
 };
