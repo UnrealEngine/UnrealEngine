@@ -296,6 +296,13 @@ public:
 	void WaitForGathererIdle(float TimeoutSeconds);
 	/** Consume any results from the gatherer and return its status */
 	Impl::EGatherStatus TickGatherer(Impl::FTickContext& TickContext);
+#if WITH_EDITOR
+	/**
+	 * Log the progress of the initial search if AssetRegistry.InitialSearchProgressLogPeriodSeconds have elapsed since
+	 * the last log.
+	 */
+	void LogInitialSearchProgressIfNeeded(Impl::FTickContext& TickContext);
+#endif
 	/**
 	 * During gamethread tick, if we find that the background thread is active in TickGatherer, process any classes
 	 * that the background requested from the gamethread tick.
@@ -683,6 +690,13 @@ private:
 
 	/** Time the initial async search was started */
 	double InitialSearchStartTime = 0.0f;
+#if WITH_EDITOR
+	/**
+	 * Time of the last initial search progress log, or InitialSearchStartTime if not yet logged. Negative before the
+	 * initial search starts.
+	 */
+	double LastInitialSearchProgressLogTime = -1.0;
+#endif
 	/** Time the additional mount async search was started */
 	double AdditionalMountSearchStartTime = 0.0f;
 	/** Flag to indicate if we used an initial async search */
@@ -930,6 +944,8 @@ public:
 	void SetNumGatherFromDiskPendingDirty();
 	/** Run the expression to calculate the value used in GetNumGatherFromDiskPending. */
 	int32 CalculateNumGatherFromDiskPending();
+	/** Update the high-water mark of GetNumPending and return the progress data reported by SetIntermediateStatus. */
+	IAssetRegistry::FFileLoadProgressUpdateData CalculateProgressUpdateData();
 
 	/**
 	 * Store the result of TickGatherer in the AssetRegistry's status variable and send the progress event.

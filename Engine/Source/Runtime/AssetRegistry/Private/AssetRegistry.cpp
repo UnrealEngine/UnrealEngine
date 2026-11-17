@@ -212,6 +212,14 @@ namespace UE::AssetRegistry::Impl
 		TEXT("Time budget, in seconds, for one Tick to process the gathered results that only the game thread can process and complete ")
 		TEXT("the initial search, once only game thread work is all that is left of it. <= 0 disables this and uses AssetRegistry.MaxSecondsPerFrame time-slices."));
 
+#if WITH_EDITOR
+	float InitialSearchProgressLogPeriodSeconds = 120.f;
+	static FAutoConsoleVariableRef CVarAssetRegistryInitialSearchProgressLogPeriodSeconds(
+		TEXT("AssetRegistry.InitialSearchProgressLogPeriodSeconds"),
+		UE::AssetRegistry::Impl::InitialSearchProgressLogPeriodSeconds,
+		TEXT("While the initial search is in progress, log its progress every this many seconds. <= 0 disables the log."));
+#endif
+
 	/** The max number of gathered asset/dependency results ready for processing in BackgroundResults when no GathererScope is provided. */
 	int32 MaxBackgroundResultsToConsumePerTick = 16*1024;
 	static FAutoConsoleVariableRef CVarAssetRegistryMaxBackgroundResultsToConsumePerTick(
@@ -2083,6 +2091,7 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 		bInitialSearchStarted = true;
 		bInitialSearchCompleted.store(false, std::memory_order_relaxed);
 #if WITH_EDITOR
+		LastInitialSearchProgressLogTime = InitialSearchStartTime;
 		bGatherNeedsApplyObjectRedirects = true;
 #endif
 		UpdateMaxSecondsPerFrame(); // MaxSecondsPerFrame only depends on initial search
@@ -5221,6 +5230,34 @@ bool FAssetRegistryImpl::ShouldFlushGameThreadOnlyResults() const
 	return GlobalGatherer->IsComplete();
 }
 
+#if WITH_EDITOR
+void FAssetRegistryImpl::LogInitialSearchProgressIfNeeded(Impl::FTickContext& TickContext)
+{
+	const float LogPeriodSeconds = UE::AssetRegistry::Impl::InitialSearchProgressLogPeriodSeconds;
+	if (LogPeriodSeconds <= 0.f || LastInitialSearchProgressLogTime < 0.0 || IsInitialSearchCompleted()
+		|| !GlobalGatherer.IsValid())
+	{
+		return;
+	}
+	const double CurrentTime = FPlatformTime::Seconds();
+	if (CurrentTime - LastInitialSearchProgressLogTime < LogPeriodSeconds)
+	{
+		return;
+	}
+	LastInitialSearchProgressLogTime = CurrentTime;
+
+	const IAssetRegistry::FFileLoadProgressUpdateData ProgressUpdateData = TickContext.CalculateProgressUpdateData();
+	UE_LOGF(LogAssetRegistry, Display,
+		"Initial search in progress for %.0fs: %d/%d processed, %d pending data load%s. Cache writes are %s.",
+		CurrentTime - InitialSearchStartTime,
+		ProgressUpdateData.NumAssetsProcessedByAssetRegistry,
+		ProgressUpdateData.NumTotalAssets,
+		ProgressUpdateData.NumAssetsPendingDataLoad,
+		ProgressUpdateData.bIsDiscoveringAssetFiles ? ", still discovering asset files" : "",
+		GlobalGatherer->IsCacheWriteEnabled() ? "enabled" : "disabled");
+}
+#endif
+
 namespace
 {
 /**
@@ -5359,6 +5396,12 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	{
 		TickContext.RecordTimer();
 	};
+#if WITH_EDITOR
+	ON_SCOPE_EXIT
+	{
+		LogInitialSearchProgressIfNeeded(TickContext);
+	};
+#endif
 
 	// We will be modifying the arrays that contribute to NumGatherFromDiskPending below, and we will need the updated
 	// value after we finish them or when we early exit, so mark it dirty now.
@@ -5909,20 +5952,26 @@ int32 FTickContext::CalculateNumGatherFromDiskPending()
 		;
 };
 
-EGatherStatus FTickContext::SetIntermediateStatus(EGatherStatus Status)
+IAssetRegistry::FFileLoadProgressUpdateData FTickContext::CalculateProgressUpdateData()
 {
 	// Report total pending and highest pending for this run so we can show a good progress bar
 	int32 LocalNumPending = GetNumPending();
 	int32& HighestPending = GuardedData.HighestPending;
 	HighestPending = FMath::Max(HighestPending, LocalNumPending);
+	return IAssetRegistry::FFileLoadProgressUpdateData(
+		HighestPending,						// NumTotalAssets
+		HighestPending - LocalNumPending,	// NumAssetsProcessedByAssetRegistry
+		LocalNumPending / 2,				// NumAssetsPendingDataLoad, divided by 2 because assets are double counted due to dependencies
+		ResultContext.bIsDiscoveringFiles	// bIsDiscoveringAssetFiles
+	);
+}
+
+EGatherStatus FTickContext::SetIntermediateStatus(EGatherStatus Status)
+{
+	IAssetRegistry::FFileLoadProgressUpdateData ProgressUpdateData = CalculateProgressUpdateData();
 	if (ResultContext.bIsSearching || bHadAssetsToProcess)
 	{
-		EventContext.ProgressUpdateData.Emplace(
-			HighestPending,						// NumTotalAssets
-			HighestPending - LocalNumPending,	// NumAssetsProcessedByAssetRegistry
-			LocalNumPending / 2,				// NumAssetsPendingDataLoad, divided by 2 because assets are double counted due to dependencies
-			ResultContext.bIsDiscoveringFiles	// bIsDiscoveringAssetFiles
-		);
+		EventContext.ProgressUpdateData.Emplace(ProgressUpdateData);
 	}
 	GuardedData.GatherStatus = Status;
 	return Status;
