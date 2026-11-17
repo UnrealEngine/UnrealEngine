@@ -3,11 +3,7 @@
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
-using System.Text.Json;
-using System.Threading.Tasks;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -24,7 +20,7 @@ namespace AutomationScripts
 	/// </summary>
 	public sealed class PluginHierarchy
 	{
-		// Populated by the parallel scan in ReadFromProject
+		// Populated from UBT's discovery defaults in ReadFromProject.
 		private readonly IReadOnlyDictionary<string, PluginDescriptor> _descriptors;
 		private readonly IReadOnlyDictionary<string, FileReference>    _pluginFiles;
 
@@ -48,7 +44,8 @@ namespace AutomationScripts
 		public IReadOnlyDictionary<string, PluginDescriptor> GetPluginDescriptors() => _descriptors;
 
 		/// <summary>
-		/// Tries to return the <c>.uplugin</c> <see cref="FileReference"/> for the given plugin.
+		/// Tries to return the source <c>.uplugin</c> <see cref="FileReference"/> for the given plugin,
+		/// not its staged location. Staging may remap plugins from <c>AdditionalPluginDirectories</c>.
 		/// Callers that need to read additional non-standard JSON fields (e.g. game-specific metadata)
 		/// or inspect the on-disk location of a plugin can use this to open the file directly.
 		/// </summary>
@@ -58,19 +55,24 @@ namespace AutomationScripts
 		// ---- Factory ----
 
 		/// <summary>
-		/// Scans <c>.uplugin</c> files under <c>{root}/Engine/Plugins/</c> and
-		/// <c>{root}/{projectName}/Plugins/</c> in parallel and builds the hierarchy.
+		/// Discovers available plugins using UBT's cached descriptors and default override/version selection.
+		/// This is not target-specific plugin resolution; <c>RequestedVersion</c> references are resolved by
+		/// <c>UEBuildTarget.AddPlugin</c>. Malformed descriptors fail discovery, matching UBT.
+		/// Callers modifying descriptors must invalidate UBT's cache before rediscovery.
 		/// </summary>
 		public static PluginHierarchy ReadFromProject(FileReference projectFile)
 		{
-			DirectoryReference enginePluginsDir  = new DirectoryReference(Path.Combine(Unreal.RootDirectory.FullName, "Engine"));
-			DirectoryReference projectPluginsDir = new DirectoryReference(Path.Combine(Unreal.RootDirectory.FullName, projectFile.GetFileNameWithoutAnyExtensions(), "Plugins"));
-
-			var descriptors  = new ConcurrentDictionary<string, PluginDescriptor>(StringComparer.OrdinalIgnoreCase);
-			var pluginFiles  = new ConcurrentDictionary<string, FileReference>(StringComparer.OrdinalIgnoreCase);
-
-			ScanPluginDirectory(enginePluginsDir,  descriptors, pluginFiles);
-			ScanPluginDirectory(projectPluginsDir, descriptors, pluginFiles);
+			ProjectDescriptor project = ProjectDescriptor.FromFile(projectFile);
+			Dictionary<string, PluginSet> plugins = Plugins.ToFilteredDictionary(
+				Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, projectFile.Directory, project.AdditionalPluginDirectories));
+			var descriptors = new Dictionary<string, PluginDescriptor>(plugins.Count, StringComparer.OrdinalIgnoreCase);
+			var pluginFiles = new Dictionary<string, FileReference>(plugins.Count, StringComparer.OrdinalIgnoreCase);
+			foreach (PluginSet pluginSet in plugins.Values)
+			{
+				PluginInfo plugin = pluginSet.ChoiceVersion!;
+				descriptors.Add(plugin.Name, plugin.Descriptor);
+				pluginFiles.Add(plugin.Name, plugin.File);
+			}
 
 			Log.Logger.LogInformation("PluginHierarchy: scanned {Count} plugins.", descriptors.Count);
 
@@ -111,39 +113,6 @@ namespace AutomationScripts
 			return new PluginHierarchy(descriptors, pluginFiles);
 		}
 
-		// ---- Scanning ----
-
-		private static void ScanPluginDirectory(
-			DirectoryReference dir,
-			ConcurrentDictionary<string, PluginDescriptor> descriptors,
-			ConcurrentDictionary<string, FileReference>    pluginFiles)
-		{
-			if (!DirectoryReference.Exists(dir))
-			{
-				return;
-			}
-
-			List<FileReference> PluginsList = PluginsBase.EnumeratePlugins(dir);
-			Parallel.ForEach(PluginsList, upluginFile =>
-			{
-				string pluginName = upluginFile.GetFileNameWithoutExtension();
-				try
-				{
-					PluginDescriptor descriptor = PluginDescriptor.FromFile(upluginFile);
-
-					// Use TryAdd so that if engine and project have the same plugin name the first
-					// entry (engine) wins and the project override is silently skipped.
-					if (descriptors.TryAdd(pluginName, descriptor))
-					{
-						pluginFiles[pluginName] = upluginFile;
-					}
-				}
-				catch (JsonException ex)
-				{
-					Log.Logger.LogWarning("PluginHierarchy: failed to read {File}: {Message}", upluginFile, ex.Message);
-				}
-			});
-		}
 	}
 #nullable disable
 }
