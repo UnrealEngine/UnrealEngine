@@ -423,19 +423,23 @@ namespace TraceServices
 		Waiting.Tasks = MoveTemp(InTasks);
 		Waiting.StartedTimestamp = Timestamp;
 
-		WaitingThreads.FindOrAdd(ThreadId).Add(MoveTemp(Waiting));
+		TArray64<FWaitingForTasks>& Thread = WaitingThreads.FindOrAdd(ThreadId);
+		UnfinishedWaitingIndices.FindOrAdd(ThreadId).Push(Thread.Num());
+		Thread.Add(MoveTemp(Waiting));
 	}
 
 	void FTasksProvider::WaitingFinished(double Timestamp, uint32 ThreadId)
 	{
-		TArray64<FWaitingForTasks>* Thread = WaitingThreads.Find(ThreadId);
-		if (Thread == nullptr)
+		// No unfinished wait: ex. the task channel was enabled while the thread was waiting, so the trace has no WaitingStarted event for this wait.
+		TArray<int64>* UnfinishedIndices = UnfinishedWaitingIndices.Find(ThreadId);
+		if (UnfinishedIndices == nullptr || UnfinishedIndices->IsEmpty())
 		{
 			UE_LOGF(LogTraceServices, Log, "WaitingFinished task event (Thread %d, Timestamp %.6f) skipped.", ThreadId, Timestamp);
 			return;
 		}
 
-		Thread->Last().FinishedTimestamp = Timestamp;
+		const int64 WaitingIndex = UnfinishedIndices->Pop(EAllowShrinking::No);
+		WaitingThreads.FindChecked(ThreadId)[WaitingIndex].FinishedTimestamp = Timestamp;
 	}
 
 	void FTasksProvider::InitTaskIdToIndexConversion(TaskTrace::FId InFirstTaskId)

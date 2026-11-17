@@ -74,6 +74,10 @@ namespace TraceServices
 
 		TMap<uint32, TArray64<FWaitingForTasks>> WaitingThreads; // ThreadId -> [Waiting]
 
+		// Waiting scopes on a thread can nest (ex. a task executed while the thread waits can wait for other tasks).
+		// A WaitingFinished event finishes the innermost wait that is not finished yet.
+		TMap<uint32, TArray<int64>> UnfinishedWaitingIndices; // ThreadId -> [index into WaitingThreads[ThreadId]], innermost last
+
 		// task ID of the first trace. as traces can race, it's possible some traces of the previous task will be lost, which is not a probem
 		TaskTrace::FId FirstTaskId = TaskTrace::InvalidId;
 
