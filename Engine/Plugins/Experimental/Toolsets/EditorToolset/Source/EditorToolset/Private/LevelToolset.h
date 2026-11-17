@@ -432,6 +432,13 @@ public:
 	static void SaveActor(AActor* Actor);
 
 	/**
+	 * Saves the current level together with its unsaved external packages, such as One File Per Actor (OFPA) actors
+	 * and entities stored as external files. The level must already have a path on disk.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
+	static void SaveCurrentLevel();
+
+	/**
 	 * Creates a new Data Layer asset in the content browser.
 	 *
 	 * A Data Layer asset is reusable across levels; assign it to actors in the current world by
@@ -485,6 +492,9 @@ private:
 
 	/** Returns true if PIE (Play In Editor) is currently active. */
 	static bool IsPie();
+
+	/** Raises a script error and returns true if PIE is active. */
+	static bool ReportIfPlayInEditor();
 
 	/** Returns the active world: the PIE world if PIE is running, otherwise the editor world. */
 	static UWorld* GetActiveWorld();
