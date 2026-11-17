@@ -19,7 +19,7 @@
 	[
 		{
 			"Name" : "ContentBrowserFileDataSource",
-			"Type" : "EditorAndProgram",
+			"Type" : "Editor",
 			"LoadingPhase" : "Default"
 		}
 	]

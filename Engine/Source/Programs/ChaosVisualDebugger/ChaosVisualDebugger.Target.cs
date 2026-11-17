@@ -53,6 +53,7 @@ public class ChaosVisualDebuggerTarget : TargetRules
 		EnablePlugins.Add("GeometryProcessing");
 		EnablePlugins.Add("ChaosVD");
 		EnablePlugins.Add("PropertyAccessEditor");
+		EnablePlugins.Add("UdpMessaging");
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
 		GlobalDefinitions.Add("ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR=1");

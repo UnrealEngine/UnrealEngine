@@ -22,6 +22,7 @@ public class IasToolTarget : TargetRules
 		bCompileNavmeshSegmentLinks = false;
 		bCompileRecast = false;
 		bCompileWithPluginSupport = true;
+		EnablePlugins.Add("PlatformCrypto");
 		bForceEnableExceptions = true;
 		bIsBuildingConsoleApplication = true;
 		bUsesSlate = false;

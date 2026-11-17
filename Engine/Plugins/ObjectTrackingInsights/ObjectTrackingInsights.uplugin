@@ -34,7 +34,8 @@
 	"Plugins": [
 		{
 			"Name": "GameFeatures",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [ "Program" ]
 		}
 	]
 }

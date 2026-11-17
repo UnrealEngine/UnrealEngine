@@ -18,6 +18,8 @@ public class UnrealPakTarget : TargetRules
 		bUseLoggingInShipping				= true;
 		bCompileWithAccessibilitySupport	= false;
 		bCompileWithPluginSupport			= true;
+		EnablePlugins.Add("PlatformCrypto");
+		EnablePlugins.Add("TcpMessaging");
 		bIncludePluginsForTargetPlatforms	= true;
 		bWithServerCode						= false;
 		bCompileNavmeshClusterLinks			= false;
