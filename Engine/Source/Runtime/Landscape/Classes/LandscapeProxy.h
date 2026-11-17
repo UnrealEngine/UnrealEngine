@@ -553,9 +553,6 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TMap<FName, TObjectPtr<ULandscapeLayerInfoObject>> TargetLayersForFixup;
-
-	UE_DEPRECATED(5.7, "Use private SectionBase with GetSectionBase instead.")
-	FIntPoint LandscapeSectionOffset;
 #endif //WITH_EDITORONLY_DATA
 
 	/** Max LOD level to use when rendering, -1 means the max available */
@@ -1025,9 +1022,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	bool bHasLayersContent_DEPRECATED = false;
 
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	TOptional<bool> HadLayersContentAtPostLoadTime;
-
 	/** Strip Physics/collision components when cooked for client */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeOverridable))
 	bool bStripPhysicsWhenCookedClient = false;
@@ -1304,9 +1298,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Export Heightmap to RenderTarget", Keywords = "Push Landscape Heightmap to RenderTarget", UnsafeDuringActorConstruction = "true"), Category = Rendering)
 	bool LandscapeExportHeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, bool InExportHeightIntoRGChannel = false, bool InExportLandscapeProxies = true);
 
-	UE_DEPRECATED(5.7, "Use GetSectionBase instead.")
-	LANDSCAPE_API FIntPoint GetSectionBaseOffset() const;
-
 	/** Get landscape position in section space */
 	LANDSCAPE_API FIntPoint GetSectionBase() const;
 
@@ -1405,11 +1396,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void UpdateProxyLayersWeightmapUsage();
 	void RequestProxyLayersWeightmapUsageUpdate();
 
-	UE_DEPRECATED(5.8, "Use UE::Landscape::RetrieveTargetLayerNamesFromMaterial")
-	LANDSCAPE_API static const TArray<FName> GetLayersFromMaterial(UMaterialInterface* Material);
-	UE_DEPRECATED(5.8, "Use RetrieveTargetLayerNamesFromMaterials")
-	LANDSCAPE_API const TArray<FName> GetLayersFromMaterial() const;
-
 	// Get all Layer names used by the materials assigned the proxy and components (Proxy Material, Component, Component LOD Material and Hole Material)
 	LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterials(bool bIncludeVisibilityLayer = true) const;
 	
@@ -1437,9 +1423,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Assign only mismatching data and mark proxy package dirty
 	LANDSCAPE_API void FixupSharedData(ALandscape* Landscape, bool bMapCheck = false, const bool bInExecutePostEditChangeProperty = true);
-
-	UE_DEPRECATED(5.7, "Use SetSectionBase instead.")
-	LANDSCAPE_API void SetAbsoluteSectionBase(FIntPoint SectionOffset);
 
 	/** Set landscape location in section space */
 	LANDSCAPE_API void SetSectionBase(FIntPoint SectionOffset);
@@ -1630,19 +1613,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Landscape Import Weightmap from RenderTarget", Keywords = "Push RenderTarget to Landscape Weightmap", UnsafeDuringActorConstruction = "true"), Category = Rendering)
 	bool LandscapeImportWeightmapFromRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName, int32 InEditLayerIndex = 0);
 
-	UE_DEPRECATED(5.7, "Deprecating placeholder function. Not needed after non-edit layer landscape deprecation. ")
-	UFUNCTION()
-	bool LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName);
-
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	LANDSCAPE_API virtual bool HasLayersContent() const;
-
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	LANDSCAPE_API bool CanHaveLayersContent() const;
-
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool InCheckComponentDataIntegrity = false);
-
 	FAsyncWorkMonitor& GetAsyncWorkMonitor() { return AsyncWorkMonitor; }
 
 	/**
@@ -1698,9 +1668,6 @@ protected:
 	* @return True if some layers were removed.
 	*/
 	LANDSCAPE_API bool RemoveObsoleteEditLayers(bool bShowMapCheckWarning);
-
-	UE_DEPRECATED(5.7, "Use RemoveObsoleteEditLayers based on ALandscape or use DeleteLayer to directly remove layers")
-	LANDSCAPE_API bool RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers);
 
 	// Returns a map of this Proxy's LandscapeComponents obsolete edit layers Guids to Debug Names
 	TMap<FGuid, FName> GetObsoleteEditLayersInComponents();

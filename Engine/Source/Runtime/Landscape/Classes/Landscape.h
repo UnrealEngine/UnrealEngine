@@ -208,15 +208,6 @@ public:
 	TObjectPtr<ULandscapeEditLayerBase> EditLayer;
 };
 
-
-enum class UE_DEPRECATED(5.7, "Edit layers are now fully processed via BatchedMerge") ELandscapeEditLayersMergeMode : uint8
-{
-	GlobalMerge = 0,
-	LocalMerge, 
-	BatchedMerge,
-	Invalid 
-};
-
 // TODO [jonathan.bard] : When global merge is a thing of the past, we should pass FOnRenderBatchTargetGroupDoneParams here, or extract some of its higher-level information, because there
 //  is a lot more useful information accessible in there (components being rendered, target layers, validity render targets, etc.)
 struct FOnLandscapeEditLayersMergedParams
@@ -426,10 +417,6 @@ public:
 	void RegisterLandscapeEdMode(ILandscapeEdModeInterface* InLandscapeEdMode) { LandscapeEdMode = InLandscapeEdMode; }
 	void UnregisterLandscapeEdMode() { LandscapeEdMode = nullptr; }
 	bool HasLandscapeEdMode() const { return LandscapeEdMode != nullptr; }
-	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	LANDSCAPE_API virtual bool HasLayersContent() const override;
-	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
 	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);
 	LANDSCAPE_API void RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask = ELandscapeLayerUpdateMode::Update_All, bool bInUserTriggered = false, bool bInAllowDebounce = false);
@@ -505,20 +492,11 @@ public:
 	LANDSCAPE_API void ClearPaintLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo);
 	LANDSCAPE_API void ClearPaintLayer(const FGuid& InLayerGuid, ULandscapeLayerInfoObject* InLayerInfo);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "ELandscapeClearMode is deprecated, use ClearEditLayer with ELandscapeToolTargetType instead.")
-	LANDSCAPE_API void ClearLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents = nullptr, ELandscapeClearMode InClearMode = ELandscapeClearMode::Clear_All);
-	UE_DEPRECATED(5.7, "ELandscapeClearMode is deprecated, use ClearEditLayer with ELandscapeToolTargetType instead.")
-	LANDSCAPE_API void ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents = nullptr, ELandscapeClearMode InClearMode = ELandscapeClearMode::Clear_All, bool bMarkPackageDirty = true);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	LANDSCAPE_API void ClearEditLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeComponent>>* InComponents = nullptr, ELandscapeToolTargetTypeFlags InClearMode = ELandscapeToolTargetTypeFlags::All);
 	LANDSCAPE_API void ClearEditLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscapeComponent>>* InComponents = nullptr, ELandscapeToolTargetTypeFlags InClearMode = ELandscapeToolTargetTypeFlags::All, bool bMarkPackageDirty = true);
 	
 	LANDSCAPE_API bool DeleteLayer(int32 InLayerIndex);
 	LANDSCAPE_API void CollapseLayer(int32 InLayerIndex);
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated. Use CollapseAllEditLayers to flatten data to the base edit layer.")
-	LANDSCAPE_API void DeleteLayers();
 	LANDSCAPE_API void CollapseAllEditLayers();
 	LANDSCAPE_API void SetEditingLayer(const FGuid& InLayerGuid = FGuid());
 	LANDSCAPE_API void SetGrassUpdateEnabled(bool bInGrassUpdateEnabled);
@@ -526,8 +504,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API bool IsMaxLayersReached() const;
 	LANDSCAPE_API void ShowOnlySelectedLayer(int32 InLayerIndex);
 	LANDSCAPE_API void ShowAllLayers();
-	UE_DEPRECATED(5.7, "Use UpdateLandscapeSplines without bInUpdateOnlySelected. Edit layer landscapes update all splines regardless of selection state")
-	LANDSCAPE_API void UpdateLandscapeSplines(const FGuid& InLayerGuid = FGuid(), bool bInUpdateOnlySelected = false, bool bInForceUpdateAllCompoments = false);
 	LANDSCAPE_API void UpdateAllLandscapeSplines(const FGuid& InLayerGuid = FGuid(), bool bInForceUpdateAllCompoments = false);
 	LANDSCAPE_API void SetSelectedEditLayerIndex(const int32 InEditLayerIndex);
 	LANDSCAPE_API const int32 GetSelectedEditLayerIndex() const;
@@ -550,11 +526,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void ClearDirtyData(ULandscapeComponent* InLandscapeComponent);
 	
 	LANDSCAPE_API void ConvertNonEditLayerLandscape();
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated. Use ConvertNonEditLayerLandscape to convert to non-edit layer landscapes to edit layer based landscapes.")
-	LANDSCAPE_API void ToggleCanHaveLayersContent();
 	LANDSCAPE_API void ForceUpdateLayersContent();
-	UE_DEPRECATED(5.7, "Intermediate renders are a thing of the past. You should now use SelectiveRenderEditLayersHeightmaps/SelectiveRenderEditLayersWeightmaps to render the landscape edit layers in an \"intermediate\" state")
-	LANDSCAPE_API void ForceUpdateLayersContent(bool bIntermediateRender);
 
 	LANDSCAPE_API bool SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRenderHeightParams& InSelectiveRenderParams);
 	LANDSCAPE_API bool SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRenderWeightParams& InSelectiveRenderParams);
@@ -715,14 +687,6 @@ public:
 	UPROPERTY()
 	TArray<FLandscapeLayer> LandscapeLayers_DEPRECATED;
 
-	UE_DEPRECATED(5.7, "Edit layers are now fully processed via BatchedMerge")
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextureRenderTarget2D>> HeightmapRTList_DEPRECATED;
-
-	UE_DEPRECATED(5.7, "Edit layers are now fully processed via BatchedMerge")
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextureRenderTarget2D>> WeightmapRTList_DEPRECATED;
-
 	/** List of textures that are not fully streamed in yet (updated every frame to track textures that have finished streaming in) */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)	
 	TArray<TWeakObjectPtr<UTexture2D>> TrackedStreamingInTextures;
@@ -765,10 +729,6 @@ private:
 	// TODO [jonathan.bard] : remove : this isn't really used anymore
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreInitialized; 
-
-	UE_DEPRECATED(5.8, "WasCompilingShaders property is no longer used.")
-	UPROPERTY(Transient)
-	bool WasCompilingShaders_DEPRECATED = false;
 
 	UPROPERTY(Transient, NonTransactional)
 	uint32 LayerContentUpdateModes;

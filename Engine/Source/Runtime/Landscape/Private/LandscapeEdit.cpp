@@ -3114,18 +3114,6 @@ struct FHeightmapInfo
 	TArray<FColor*> HeightmapTextureMipData;
 };
 
-// Deprecated
-const TArray<FName> ALandscapeProxy::GetLayersFromMaterial(UMaterialInterface* MaterialInterface)
-{
-	return UE::Landscape::RetrieveTargetLayerNamesFromMaterial(MaterialInterface);
-}
-
-// Deprecated
-const TArray<FName> ALandscapeProxy::GetLayersFromMaterial() const
-{
-	return RetrieveTargetLayerNamesFromMaterials();
-}
-
 TArray<FName> ALandscapeProxy::RetrieveTargetLayerNamesFromMaterials(bool bIncludeVisibilityLayer) const
 {
 	TSet<UMaterialInterface*> LandscapeMaterials;
@@ -5450,12 +5438,6 @@ void ULandscapeInfo::RemoveXYOffsets()
 		Proxy->RemoveXYOffsets();
 		return true;
 	});
-}
-
-// Deprecated
-bool ULandscapeInfo::CanHaveLayersContent() const
-{
-	return true;
 }
 
 void ULandscapeInfo::ClearDirtyData()
@@ -8545,12 +8527,6 @@ bool ALandscapeProxy::LandscapeImportWeightmapFromRenderTarget(UTextureRenderTar
 		}
 	}
 	FMessageLog("Blueprint").Error(LOCTEXT("LandscapeImportRenderTarget_NullLandscape.", "LandscapeImportWeightmapFromRenderTarget: Landscape must be non-null."));
-	return false;
-}
-
-// Deprecated
-bool ALandscapeProxy::LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName)
-{
 	return false;
 }
 

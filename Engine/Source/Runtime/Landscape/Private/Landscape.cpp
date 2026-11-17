@@ -2255,11 +2255,6 @@ TArray<ULandscapeGrassType*> ULandscapeComponent::GetGrassTypesBP() const
 	return GrassTypes;
 }
 
-TArray<TObjectPtr<ULandscapeGrassType>> ULandscapeComponent::GetGrassTypes() const
-{
-	return ObjectPtrWrap(GetGrassTypesBP());
-}
-
 void ULandscapeComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
@@ -4573,15 +4568,6 @@ const FLandscapeTargetLayerSettings* FLandscapeInfoLayerSettings::GetTargetLayer
 	return LandscapeInfo->GetTargetLayerSettingsPtr(LayerInfoObj);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-const FLandscapeTargetLayerSettings& FLandscapeInfoLayerSettings::GetTargetLayerSettings() const
-{
-	const FLandscapeTargetLayerSettings* Result = GetTargetLayerSettingsPtr();
-	check(Result != nullptr);
-	return *Result;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FString FLandscapeInfoLayerSettings::GetReimportLayerFilePath() const
 {
 	const FLandscapeTargetLayerSettings* TargetLayerSettings = GetTargetLayerSettingsPtr();
@@ -4603,15 +4589,6 @@ const FLandscapeTargetLayerSettings* ULandscapeInfo::GetTargetLayerSettingsPtr(c
 
 	return nullptr;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-const FLandscapeTargetLayerSettings& ULandscapeInfo::GetTargetLayerSettings(ULandscapeLayerInfoObject* LayerInfo) const
-{
-	const FLandscapeTargetLayerSettings* Result = GetTargetLayerSettingsPtr(static_cast<const ULandscapeLayerInfoObject*>(LayerInfo));
-	check(Result != nullptr);
-	return *Result;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ULandscapeInfo::CreateTargetLayerSettingsFor(ULandscapeLayerInfoObject* LayerInfo)
 {
@@ -5186,12 +5163,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		HLODMeshSourceLODPolicy = ELandscapeHLODMeshSourceLODPolicy::AutomaticLOD;
 	}
 #endif // WITH_EDITOR
-}
-
-// Deprecated
-FIntPoint ALandscapeProxy::GetSectionBaseOffset() const
-{
-	return SectionBase;
 }
 
 FIntPoint ALandscapeProxy::GetSectionBase() const
@@ -5821,11 +5792,6 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	CheckOverriddenSharedProperties();
 
 	OnLandscapeProxyFixupSharedDataDelegate.Broadcast(/*Proxy = */this, FOnLandscapeProxyFixupSharedDataParams { .Landscape = Landscape, .bUpgradeSharedPropertiesPerformed = bUpgradeSharedPropertiesPerformedBefore });
-}
-
-// Deprecated
-void ALandscapeProxy::SetAbsoluteSectionBase(FIntPoint InSectionBase)
-{
 }
 
 void ALandscapeProxy::RecreateComponentsState()

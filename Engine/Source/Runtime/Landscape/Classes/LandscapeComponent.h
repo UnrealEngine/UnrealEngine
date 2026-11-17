@@ -415,14 +415,6 @@ static const uint32 DefaultSplineHash = 0xFFFFFFFF;
 
 #endif
 
-UENUM()
-enum UE_DEPRECATED(5.7, "Use ELandscapeToolTargetTypeFlags instead.") ELandscapeClearMode : int
-{
-	Clear_Weightmap = 1 << 0 UMETA(DisplayName = "Paint"),
-	Clear_Heightmap = 1 << 1 UMETA(DisplayName = "Sculpt"),
-	Clear_All = Clear_Weightmap | Clear_Heightmap UMETA(DisplayName = "All")
-};
-
 UCLASS(MinimalAPI)
 class ULandscapeLODStreamingProxy_DEPRECATED : public UStreamableRenderAsset
 {
@@ -916,10 +908,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Landscape|Grass", meta=(DisplayName = "GetGrassTypes", Tooltip = "Returns the grass types used by the landscape material on this component"))
 	TArray<ULandscapeGrassType*> GetGrassTypesBP() const;
-
-	/** Returns the array of grass types used by the landscape material. Call UpdateGrassTypes first to ensure this array is up to date. */
-	UE_DEPRECATED(5.8, "Use GetNamedGrassTypes")
-	TArray<TObjectPtr<ULandscapeGrassType>> GetGrassTypes() const;
 
 	const TMap<FName, TObjectPtr<ULandscapeGrassType>>& GetNamedGrassTypes() const { return NamedGrassTypes; }
 
