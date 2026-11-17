@@ -33,9 +33,13 @@ namespace UE::ToolsetRegistry
 
 	namespace
 	{
-		TSharedRef<FJsonObject> FunctionInputParamsJsonToValidJsonObject(
+		// Returns the input params as a JSON object, or a null pointer with OutError set if
+		// non-empty input JSON text can't be parsed into a JSON object. Empty input means {}.
+		TSharedPtr<FJsonObject> FunctionInputParamsJsonToValidJsonObject(
+			const FString& FunctionName,
 			const TOptional<FObjectFunctionToolCall::FFunctionInputParamsJson>&
-				FunctionInputParamsJson)
+				FunctionInputParamsJson,
+			FString& OutError)
 		{
 			if (FunctionInputParamsJson.IsSet())
 			{
@@ -51,8 +55,23 @@ namespace UE::ToolsetRegistry
 				}
 				else
 				{
-					return JsonObjectOrEmpty(
-						JsonStringToJsonObject(FunctionInputParamsJson->Get<FString>()));
+					const FString& JsonString = FunctionInputParamsJson->Get<FString>();
+					if (JsonString.TrimStartAndEnd().IsEmpty())
+					{
+						return MakeShared<FJsonObject>();
+					}
+
+					// Unparseable text, or valid JSON that isn't an object (e.g. "[1,2]"), must
+					// be reported instead of silently running with default params.
+					TSharedPtr<FJsonObject> ParsedJsonObject = JsonStringToJsonObject(JsonString);
+					if (!ParsedJsonObject.IsValid())
+					{
+						OutError = FString::Printf(
+							TEXT("Function \"%s\": incoming function input params is not a valid "
+								"JSON object.\nInput -\n%s"),
+							*FunctionName, *JsonString);
+					}
+					return ParsedJsonObject;
 				}
 			}
 
@@ -865,8 +884,16 @@ namespace UE::ToolsetRegistry
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
 	{
 		// Get incoming function params as JSON object.
+		FString ParseErrorString;
+		const TSharedPtr<FJsonObject> FunctionInputParamsJsonObjectPtr =
+			FunctionInputParamsJsonToValidJsonObject(
+				FunctionName, FunctionInputParamsJson, ParseErrorString);
+		if (!FunctionInputParamsJsonObjectPtr.IsValid())
+		{
+			return MakeError(ParseErrorString);
+		}
 		const TSharedRef<FJsonObject> FunctionInputParamsJsonObject =
-			FunctionInputParamsJsonToValidJsonObject(FunctionInputParamsJson);
+			FunctionInputParamsJsonObjectPtr.ToSharedRef();
 
 		// With function schema JSON -
 		// (1) Validate the function input JSON against the function schema's input schema JSON.
