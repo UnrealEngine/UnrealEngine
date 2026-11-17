@@ -1460,14 +1460,26 @@ struct WorkerUpdateLock
 
 			if (TimedOut())
 			{
-				break;
+				return;
 			}
 		}
+
+		bAcquired = true;
 	}
 
 	~WorkerUpdateLock()
 	{
-		AtomicExchangeRelease(&GUpdateInProgress, 0u);
+		// After a timeout the lock belongs to its holder (the worker's update, another
+		// snapshot, or Writer_Panic, which keeps it for good), so it is left alone.
+		if (bAcquired)
+		{
+			AtomicExchangeRelease(&GUpdateInProgress, 0u);
+		}
+	}
+
+	bool IsAcquired() const
+	{
+		return bAcquired;
 	}
 
 	double GetTime()
@@ -1483,6 +1495,7 @@ struct WorkerUpdateLock
 
 	uint64 CyclesPerSecond;
 	double StartSeconds;
+	bool bAcquired = false;
 	inline const static double MaxWaitSeconds = 1.0;
 };
 
@@ -1546,7 +1559,7 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 
 	// We have a timeout just in case the worker thread goes off the rails
 	//  We are called by diagnostic handlers like crash reporter, do not deadlock
-	if (UpdateLock.TimedOut())
+	if (!UpdateLock.IsAcquired())
 	{
 		return false;
 	}
