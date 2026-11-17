@@ -187,7 +187,12 @@ namespace UnrealGameSync
 			FileHashCache cache = FileHashCache.Load(project.LocalRootPath);
 			int count = 0;
 
-			List<string> chunkSpecs = await GetBackfillChunksAsync(perforce, project.ClientRootPath, logger, cancellationToken);
+			// Its own connection rather than the caller's, since a chunk that times out drops the
+			// connection it ran on, and replaced after each timeout or failure so that the chunks after
+			// it are still scanned (see ReopenableConnection).
+			using ReopenableConnection connection = new ReopenableConnection(perforce);
+
+			List<string> chunkSpecs = await GetBackfillChunksAsync(connection, project.ClientRootPath, logger, cancellationToken);
 			logger.LogInformation("Cross-branch cache backfill: scanning {Count} directory chunks under {Root}...", chunkSpecs.Count, project.ClientRootPath);
 
 			for (int chunkIdx = 0; chunkIdx < chunkSpecs.Count; chunkIdx++)
@@ -207,7 +212,9 @@ namespace UnrealGameSync
 					// gather (and the client has to parse/transfer) every field it returns, so limiting
 					// it to what this loop uses cuts real time off a scan that can cover millions of
 					// files.
-					await foreach (PerforceResponse<FStatRecord> response in perforce.TryFStatAsync(-1, -1, null, "clientFile,digest,fileSize,headType,haveRev", -1, FStatOptions.OnlyHave | FStatOptions.IncludeFileSizes, $"{chunkSpec}#have", chunkCts.Token))
+					// Inside the chunk's timeout, which also stops a stalled attempt to open a connection
+					IPerforceConnection perforceForChunk = await connection.GetAsync(chunkCts.Token);
+					await foreach (PerforceResponse<FStatRecord> response in perforceForChunk.TryFStatAsync(-1, -1, null, "clientFile,digest,fileSize,headType,haveRev", -1, FStatOptions.OnlyHave | FStatOptions.IncludeFileSizes, $"{chunkSpec}#have", chunkCts.Token))
 					{
 						if (!response.Succeeded)
 						{
@@ -259,6 +266,7 @@ namespace UnrealGameSync
 				}
 				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 				{
+					connection.Reset();
 					logger.LogWarning("Cross-branch cache backfill: timed out scanning {Chunk} after {Minutes} minutes; skipping it for now (already-recorded files are unaffected).", chunkSpec, BackfillChunkTimeout.TotalMinutes);
 				}
 				catch (PerforceException ex)
@@ -269,6 +277,7 @@ namespace UnrealGameSync
 					// catches it. Confirmed in production: a WSAENOBUFS TCP failure from this exact call
 					// propagated uncaught and aborted an entire sync. This is still the same best-effort
 					// feature that must never fail the whole backfill over one chunk.
+					connection.Reset();
 					logger.LogWarning(ex, "Cross-branch cache backfill: Perforce error scanning {Chunk}; skipping it for now (already-recorded files are unaffected).", chunkSpec);
 				}
 
@@ -299,7 +308,7 @@ namespace UnrealGameSync
 		/// is a pragmatic fixed depth -- enough to turn one giant scan into dozens of independently
 		/// timed-out/checkpointed pieces without a fully general recursive tree walk.
 		/// </summary>
-		static async Task<List<string>> GetBackfillChunksAsync(IPerforceConnection perforce, string clientRootPath, ILogger logger, CancellationToken cancellationToken)
+		static async Task<List<string>> GetBackfillChunksAsync(ReopenableConnection connection, string clientRootPath, ILogger logger, CancellationToken cancellationToken)
 		{
 			List<string> chunks = new List<string> { $"{clientRootPath}/*" };
 
@@ -319,10 +328,14 @@ namespace UnrealGameSync
 				dirsCts.CancelAfter(BackfillChunkTimeout);
 				try
 				{
+					IPerforceConnection perforce = await connection.GetAsync(dirsCts.Token);
 					return await perforce.TryGetDirsAsync(DirsOptions.OnlyHave, null, spec, dirsCts.Token);
 				}
 				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 				{
+					// The timeout dropped the connection; without a new one, every later listing would
+					// come back empty, as if there were no directories, rather than failing
+					connection.Reset();
 					logger.LogWarning("Cross-branch cache backfill: listing directories under {Spec} timed out after {Minutes} minutes.", spec, BackfillChunkTimeout.TotalMinutes);
 					return null;
 				}
@@ -330,6 +343,7 @@ namespace UnrealGameSync
 				{
 					// See the same catch in BackfillAsync's fstat loop: a hard connection failure
 					// throws immediately rather than hanging, so it isn't caught by the timeout above.
+					connection.Reset();
 					logger.LogWarning(ex, "Cross-branch cache backfill: Perforce error listing directories under {Spec}.", spec);
 					return null;
 				}
@@ -476,34 +490,65 @@ namespace UnrealGameSync
 			int completedBatches = 0;
 			object updateLock = new object();
 
-			async Task RunWorkerAsync(IPerforceConnection workerConnection)
+			async Task RunWorkerAsync()
 			{
+				// Each worker has its own connection, and never uses the caller's: the caller goes on to
+				// run the main sync on it, and a batch that times out drops the connection it ran on (see
+				// ReopenableConnection). For the same reason the worker opens a new connection after a
+				// timeout or failure instead of carrying on with the old one, which would make every later
+				// batch return nothing at once.
+				//
 				// Circuit breaker: a persistent connection failure (VPN drop, sleep/wake -- the exact
 				// scenario BatchTimeout exists for) would otherwise make every remaining batch on this
-				// connection individually stall for the full BatchTimeout before being skipped, one
+				// worker individually stall for the full BatchTimeout before being skipped, one
 				// after another -- with thousands of batches possible for a large candidate set, that
 				// could stall resolution for hours instead of falling back to the normal sync path
 				// promptly. After a couple of consecutive timeouts, stop drawing more batches from the
-				// shared queue on this connection; any batches left unprocessed when every worker has
+				// shared queue on this worker; any batches left unprocessed when every worker has
 				// done this simply never get a cross-branch lookup and fall through to the normal sync,
 				// same as any other cache miss -- this feature is an optimization, never required for
 				// correctness.
 				const int MaxConsecutiveTimeouts = 2;
 				int consecutiveTimeouts = 0;
 
+				using ReopenableConnection workerConnection = new ReopenableConnection(perforce);
 				while (batchQueue.TryDequeue(out List<CrossBranchCandidate>? batch))
 				{
-					bool timedOut = await ResolveBatchAsync(workerConnection, project, batch, resolvedRelativePaths, onInstalling, updateLock, logger, cancellationToken);
+					// Opened only once there is a batch for it, so idle workers open no connection. Opening
+					// one gets the same time limit as a batch, since it is most likely to stall right after a
+					// timeout. A worker that can't open one stops; its batch falls through to the normal sync,
+					// like any other cache miss, and the other workers carry on.
+					IPerforceConnection batchConnection;
+					try
+					{
+						using CancellationTokenSource connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+						connectCts.CancelAfter(BatchTimeout);
+						batchConnection = await workerConnection.GetAsync(connectCts.Token);
+					}
+					catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+					{
+						logger.LogWarning("Cross-branch cache: opening a Perforce connection timed out after {Minutes} minutes; stopping this worker, and falling back to syncing its files from Perforce normally.", BatchTimeout.TotalMinutes);
+						return;
+					}
+					catch (PerforceException ex)
+					{
+						logger.LogWarning(ex, "Cross-branch cache: couldn't open a Perforce connection; stopping this worker, and falling back to syncing its files from Perforce normally.");
+						return;
+					}
+
+					bool timedOut = await ResolveBatchAsync(batchConnection, project, batch, resolvedRelativePaths, onInstalling, updateLock, logger, cancellationToken);
 
 					int done = Interlocked.Increment(ref completedBatches);
 					onProgress?.Invoke(Math.Min(done * BatchSize, candidates.Count), candidates.Count);
 
 					if (timedOut)
 					{
+						workerConnection.Reset();
+
 						consecutiveTimeouts++;
 						if (consecutiveTimeouts >= MaxConsecutiveTimeouts)
 						{
-							logger.LogWarning("Cross-branch cache: abandoning this connection after {Count} consecutive batch timeouts; remaining batches will go to other workers, or fall through to the normal sync path if none are left.", consecutiveTimeouts);
+							logger.LogWarning("Cross-branch cache: stopping this worker after {Count} consecutive batch timeouts; remaining batches will go to other workers, or fall through to the normal sync path if none are left.", consecutiveTimeouts);
 							return;
 						}
 					}
@@ -514,49 +559,15 @@ namespace UnrealGameSync
 				}
 			}
 
+			// Every worker disposes its own connection before its task completes, so there is nothing
+			// left to clean up here.
 			int numWorkers = Math.Max(Math.Min(totalBatches, numThreads), 1);
-			List<IPerforceConnection> childConnections = new List<IPerforceConnection>();
-			// Declared outside the try so the finally below can wait on whatever workers actually got
-			// started, even if we get there via an exception thrown before Task.WhenAll is reached
-			// (see the comment in finally for why that matters).
 			List<Task> workerTasks = new List<Task>();
-			try
+			for (int workerIdx = 0; workerIdx < numWorkers; workerIdx++)
 			{
-				for (int workerIdx = 1; workerIdx < numWorkers; workerIdx++)
-				{
-					IPerforceConnection childConnection = await PerforceConnection.CreateAsync(perforce.Settings, perforce.Logger);
-					childConnections.Add(childConnection);
-					workerTasks.Add(Task.Run(() => RunWorkerAsync(childConnection), cancellationToken));
-				}
-
-				// Run one worker on the caller's own connection alongside the others -- rather than
-				// awaiting it alone first -- and add it to the same WhenAll. If this one throws (e.g.
-				// on cancellation) while awaited on its own, control would jump straight to the finally
-				// below and dispose every child connection while the other workers' tasks are still
-				// actively reading/writing through them. WhenAll only completes once every task here
-				// has finished (successfully or not), so by the time finally runs, nothing is still
-				// using a connection it's about to dispose.
-				workerTasks.Add(RunWorkerAsync(perforce));
-
-				await Task.WhenAll(workerTasks);
+				workerTasks.Add(Task.Run(RunWorkerAsync, cancellationToken));
 			}
-			finally
-			{
-				// The above WhenAll guarantee only covers the case where every worker actually got
-				// started. If PerforceConnection.CreateAsync itself throws partway through spinning
-				// workers up (e.g. a VPN drop mid-sync -- exactly the kind of failure this feature has
-				// to tolerate), control reaches here directly, skipping Task.WhenAll entirely, while
-				// workers started on earlier iterations are still actively using their connections.
-				// Wait for every task that did get started (swallowing any exception via ContinueWith,
-				// since a fault here is already being handled/reported by the caller of this method)
-				// before disposing anything it might still be touching.
-				await Task.WhenAll(workerTasks.Select(t => t.ContinueWith(_ => { }, TaskScheduler.Default)));
-
-				foreach (IPerforceConnection childConnection in childConnections)
-				{
-					childConnection.Dispose();
-				}
-			}
+			await Task.WhenAll(workerTasks);
 
 			onProgress?.Invoke(candidates.Count, candidates.Count);
 		}
@@ -571,10 +582,10 @@ namespace UnrealGameSync
 		/// outside the lock since it touches a different file per candidate.
 		/// </summary>
 		/// <returns>
-		/// True if this batch's Perforce lookup timed out (see <see cref="BatchTimeout"/>) -- callers
-		/// use this to detect a worker connection that's gone bad (VPN drop, sleep/wake) and stop
-		/// feeding it more batches, rather than let every remaining batch on that connection stall for
-		/// the full timeout one after another.
+		/// True if a Perforce command for this batch timed out (see <see cref="BatchTimeout"/>) or failed
+		/// -- callers use this to replace the worker's connection, which a timeout drops, and to detect
+		/// a connection problem that persists (VPN drop, sleep/wake) and stop feeding the worker more
+		/// batches, rather than let every remaining batch stall for the full timeout one after another.
 		/// </returns>
 		async Task<bool> ResolveBatchAsync(IPerforceConnection perforce, ProjectInfo project, List<CrossBranchCandidate> batch, HashSet<string> resolvedRelativePaths, Action<FileReference>? onInstalling, object updateLock, ILogger logger, CancellationToken cancellationToken)
 		{
@@ -789,7 +800,9 @@ namespace UnrealGameSync
 			if (resolvedInBatch.Count > 0)
 			{
 				// Only publish as resolved once the whole batch is flagged; otherwise it falls through to the normal sync
-				if (await FlagBatchSyncedAsync(perforce, resolvedInBatch, logger, cancellationToken))
+				(bool flagged, bool flagTimedOut) = await FlagBatchSyncedAsync(perforce, resolvedInBatch, logger, cancellationToken);
+				timedOut |= flagTimedOut;
+				if (flagged)
 				{
 					lock (updateLock)
 					{
@@ -966,8 +979,10 @@ namespace UnrealGameSync
 		/// per-batch keeps that window to a handful of seconds. Returns true only if the command
 		/// completed with no error responses, the same success rule the main transfer uses (see
 		/// StaticSyncFileRevisions); on false the caller lets the normal transfer sync the batch.
+		/// ConnectionFailed is true if the command timed out or failed, which (for a timeout) drops the
+		/// connection, so the caller must not use it again.
 		/// </summary>
-		static async Task<bool> FlagBatchSyncedAsync(IPerforceConnection perforce, List<CrossBranchCandidate> resolvedInBatch, ILogger logger, CancellationToken cancellationToken)
+		static async Task<(bool Succeeded, bool ConnectionFailed)> FlagBatchSyncedAsync(IPerforceConnection perforce, List<CrossBranchCandidate> resolvedInBatch, ILogger logger, CancellationToken cancellationToken)
 		{
 			// DepotFile is already in escaped form from the server -- see the same note in
 			// ResolveBatchAsync's fstatSpecs.
@@ -995,7 +1010,7 @@ namespace UnrealGameSync
 			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 			{
 				logger.LogWarning("Flagging locally-reused files as synced timed out after {Minutes} minutes for a batch of {Count} files; syncing them from Perforce normally instead.", BatchTimeout.TotalMinutes, resolvedInBatch.Count);
-				return false;
+				return (false, true);
 			}
 			catch (PerforceException ex)
 			{
@@ -1003,9 +1018,9 @@ namespace UnrealGameSync
 				// connection failure throws immediately rather than hanging, so it isn't caught by the
 				// timeout above, and must not be allowed to propagate and fail the whole sync.
 				logger.LogWarning(ex, "Failed to flag locally-reused files as synced in Perforce for a batch of {Count} files; syncing them from Perforce normally instead.", resolvedInBatch.Count);
-				return false;
+				return (false, true);
 			}
-			return succeeded;
+			return (succeeded, false);
 		}
 
 		/// <summary>
@@ -1014,5 +1029,63 @@ namespace UnrealGameSync
 		/// sibling copy was found), so this workspace can serve as a source for its siblings later.
 		/// </summary>
 		public void SaveLocalCache() => _localCache.Save();
+	}
+
+	/// <summary>
+	/// A Perforce connection of its own, which can be closed and opened again. Every command in this file has a timeout, and
+	/// the native client cancels a running command by dropping its connection to the server for good: every later command on
+	/// it returns nothing and reports no error (or, with newer native libraries, fails). So the cross-branch cache never times
+	/// out a command on a connection its caller goes on to use (the main sync would then silently sync nothing), and opens a
+	/// new connection after a timeout rather than carrying on with the old one. Not thread-safe: each user owns one.
+	/// </summary>
+	sealed class ReopenableConnection : IDisposable
+	{
+		readonly IPerforceSettings _settings;
+		readonly ILogger _logger;
+		IPerforceConnection? _connection;
+
+		/// <summary>
+		/// Opens connections with the same settings as <paramref name="template"/>, which is never used itself
+		/// </summary>
+		public ReopenableConnection(IPerforceConnection template)
+		{
+			_settings = template.Settings;
+			_logger = template.Logger;
+		}
+
+		/// <summary>
+		/// Returns the open connection, opening one first if there is none. Opening one waits on the server like any command,
+		/// so it can stall too: <paramref name="cancellationToken"/> (normally the caller's command timeout) stops the wait.
+		/// </summary>
+		public async Task<IPerforceConnection> GetAsync(CancellationToken cancellationToken)
+		{
+			if (_connection == null)
+			{
+				Task<IPerforceConnection> connectTask = PerforceConnection.CreateAsync(_settings, _logger);
+				try
+				{
+					_connection = await connectTask.WaitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					// The native client cannot cancel a connection attempt, so close the connection if it is made after all
+					_ = connectTask.ContinueWith(task => task.Result.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+					throw;
+				}
+			}
+			return _connection;
+		}
+
+		/// <summary>
+		/// Closes the connection after a command on it timed out or failed, so that the next <see cref="GetAsync"/> opens a new one
+		/// </summary>
+		public void Reset()
+		{
+			_connection?.Dispose();
+			_connection = null;
+		}
+
+		/// <inheritdoc/>
+		public void Dispose() => Reset();
 	}
 }
