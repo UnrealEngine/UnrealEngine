@@ -239,6 +239,11 @@ UObject* FEntityExternalObjectsOverrideHelper::GetEmptyPackageDummyEntityOuter(v
 {
 	const UObject* EntityOuterToUse = (OuteredIn) ? OuteredIn : Entity->GetOuter();
 	UObject* DummyEntityOuter = Entity->GetLevel();
+	if (!DummyEntityOuter)
+	{
+		// A child of a level entity that is being destroyed no longer resolves its level through GetLevel(), but its outer chain still reaches it.
+		DummyEntityOuter = Entity->GetTypedOuter<ULevel>();
+	}
 
 	if (Entity->IsTemplate())
 	{
@@ -1852,7 +1857,7 @@ bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 			{
 				// Create a dummy entity in the old package for deleted entities so it gets properly deleted on save
 				UObject* DummyEntityOuter = FEntityExternalObjectsOverrideHelper::GetEmptyPackageDummyEntityOuter(this, OldOuter);
-				NewObject<verse::entity>(DummyEntityOuter, OldName, RF_Standalone | RF_Transactional | RF_Transient, nullptr, false, nullptr, ExternalPackage);
+				FExternalObjectsOverrideHelper::CreateDeletePlaceholder(DummyEntityOuter, verse::entity::StaticClass(), OldName, ExternalPackage);
 			}
 
 			// Detach from the external package
@@ -1871,7 +1876,8 @@ bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 
 		if (bPackageChanged)
 		{
-			if (IsAsset() && !bWasAsset)
+			// The registry still lists the asset of a package taken over from a pending delete, and AssetCreated would flag it newly created
+			if (IsAsset() && !bWasAsset && GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
 				FAssetRegistryModule::AssetCreated(this);
 			}
@@ -5352,17 +5358,12 @@ FString UE::EntityPackage::GetEntityPackageName(TNotNull<const verse::entity*> E
 
 UPackage* UE::EntityPackage::CreateEntityPackage(const FString& EntityPackageName, bool bForTemplate)
 {
-	// Create the entity package
-	UPackage* EntityPackage = CreatePackage(*EntityPackageName);
+	// An entity moving back to a path it left earlier in the session finds its old package still holding the placeholder that
+	// would delete the file on save; it takes the package over instead
+	UPackage* EntityPackage = FExternalObjectsOverrideHelper::CreateOrTakeOverExternalPackage(EntityPackageName, bForTemplate);
 
-	if (ensureMsgf(EntityPackage, TEXT("CreatePackage returned null")))
+	if (EntityPackage)
 	{
-		if (EntityPackage->HasAnyFlags(RF_MirroredGarbage))
-		{
-			// It's possible we're reusing an empty package marked for garbage, so we clear the garbage flags to avoid unsavable packages
-			EntityPackage->ClearGarbage();
-		}
-
 		bool bPackageIsEmpty = true;
 		// ensure pacakge is empty
 		ForEachObjectWithPackage(EntityPackage, [&EntityPackageName, &bPackageIsEmpty](UObject* InObject)
@@ -5374,7 +5375,6 @@ UPackage* UE::EntityPackage::CreateEntityPackage(const FString& EntityPackageNam
 
 		ensureAlwaysMsgf(bPackageIsEmpty, TEXT("Newly created Entity package: %s already contains objects but it should have been empty"), *EntityPackageName);
 		
-		EntityPackage->SetPackageFlags(PKG_EditorOnly | (bForTemplate ? 0 : PKG_ContainsMapData) | PKG_NewlyCreated);
 		EntityPackage->MarkPackageDirty();
 	}
 

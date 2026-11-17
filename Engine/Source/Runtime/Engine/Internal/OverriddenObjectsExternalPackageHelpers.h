@@ -79,6 +79,22 @@ class FExternalObjectsOverrideHelper
 
 	ENGINE_API static void ImportExternalOverrides(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports);
 
+	/**
+	 * An emptied external package that exists on disk keeps a transient placeholder object, so that the save still visits the
+	 * package and deletes its file. The placeholder is outered to the object that proxies the save (the level, or the prefab
+	 * asset for templates) and externally packaged into the emptied package.
+	 */
+	static constexpr EObjectFlags DeletePlaceholderFlags = RF_Standalone | RF_Transient | RF_Transactional;
+	ENGINE_API static UObject* CreateDeletePlaceholder(UObject* Outer, UClass* Class, FName Name, UPackage* Package);
+	ENGINE_API static bool IsDeletePlaceholder(const UObject* Object, const UPackage* Package);
+	ENGINE_API static void DiscardDeletePlaceholders(UPackage* Package);
+
+	/**
+	 * Creates the external package of the given name, or takes over one still in memory from an earlier externalization that
+	 * was emptied and marked for deletion.
+	 */
+	ENGINE_API static UPackage* CreateOrTakeOverExternalPackage(const FString& PackageName, bool bForTemplate);
+
 	template<class T, typename RemoveFn, typename AddFn, typename ModFn>
 	void ApplyTo(TArray<T>& Objects, RemoveFn RemoveFunctor, AddFn AddFunctor, ModFn ModifyFunctor)
 	{

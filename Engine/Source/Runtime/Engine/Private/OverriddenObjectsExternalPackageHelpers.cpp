@@ -537,9 +537,9 @@ void FExternalObjectsOverrideHelper::RemoveExternalObjectPackage(FString Externa
 		// make sure package is "empty" (contains a appropriately named transient object to that it gets deleted)
 		ForEachObjectWithPackage(Package, [&ObjectsToMoveOutOfPackage, DummyObjectName, DummyObjectOuter, &bNeedCreateDummyObject, Package](UObject* Object)
 		{
-			if (Object->GetName() == DummyObjectName && 
-				Object->GetOuter() == DummyObjectOuter && 
-				Object->HasAllFlags(RF_Standalone | RF_Public |RF_Transient|RF_Transactional))
+			if (IsDeletePlaceholder(Object, Package) &&
+				Object->GetName() == DummyObjectName &&
+				Object->GetOuter() == DummyObjectOuter)
 			{
 				bNeedCreateDummyObject = false;
 			}
@@ -576,28 +576,78 @@ void FExternalObjectsOverrideHelper::RemoveExternalObjectPackage(FString Externa
 	{
 		if(!bPackageWasNewlyCreated)
 		{
-			UObject* DummyObject = nullptr;
-
 			// Objects is outered on the object that'll proxy it's save that it appears in the correct save contexts
-			if (bForAnExternalRemove)
-			{
-				DummyObject = NewObject<UOverrideRemovePlaceholder>(DummyObjectOuter, FName(DummyObjectName));
-			}
-			else
-			{	
-				DummyObject = NewObject<UObject>(DummyObjectOuter, DesiredClass, FName(DummyObjectName));
-			}
-			DummyObject->SetExternalPackage(Package);
-			DummyObject->SetFlags(RF_Standalone | RF_Public |RF_Transient|RF_Transactional);
-		
-			Package->SetDirtyFlag(true);
+			CreateDeletePlaceholder(DummyObjectOuter, bForAnExternalRemove ? UOverrideRemovePlaceholder::StaticClass() : DesiredClass, FName(DummyObjectName), Package);
 		}
 		else
 		{
 			Package->SetDirtyFlag(false);
 			Package->MarkAsGarbage();
 		}
-	}		
+	}
+}
+
+UObject* FExternalObjectsOverrideHelper::CreateDeletePlaceholder(UObject* Outer, UClass* Class, FName Name, UPackage* Package)
+{
+	UObject* Placeholder = NewObject<UObject>(Outer, Class, Name, DeletePlaceholderFlags, nullptr, false, nullptr, Package);
+	Placeholder->SetFlags(RF_Public);
+	// Saves that only look at dirty external packages still have to visit this one to delete its file
+	Package->SetDirtyFlag(true);
+	return Placeholder;
+}
+
+bool FExternalObjectsOverrideHelper::IsDeletePlaceholder(const UObject* Object, const UPackage* Package)
+{
+	return IsValid(Object) && Object->HasAllFlags(DeletePlaceholderFlags) && Object->GetExternalPackage() == Package;
+}
+
+void FExternalObjectsOverrideHelper::DiscardDeletePlaceholders(UPackage* Package)
+{
+	TArray<UObject*> Placeholders;
+	ForEachObjectWithPackage(Package, [Package, &Placeholders](UObject* Object)
+	{
+		if (IsDeletePlaceholder(Object, Package))
+		{
+			Placeholders.Add(Object);
+		}
+		return true;
+	});
+
+	for (UObject* Placeholder : Placeholders)
+	{
+		UE_LOGF(LogExternalOverrides, Verbose, "Discarding delete placeholder %ls, its package is being externalized into again", *Placeholder->GetFullName());
+		// Recorded so that undoing the takeover puts the placeholder back in its package, alive: undo restores the name, outer,
+		// external package and garbage state. Flags are left alone since undo wouldn't restore them.
+		Placeholder->Modify();
+		Placeholder->SetExternalPackage(nullptr);
+		Placeholder->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty);
+		Placeholder->MarkAsGarbage();
+	}
+}
+
+UPackage* FExternalObjectsOverrideHelper::CreateOrTakeOverExternalPackage(const FString& PackageName, bool bForTemplate)
+{
+	const bool bPackageIsOnDisk = FPackageName::DoesPackageExist(PackageName);
+	UPackage* Package = CreatePackage(*PackageName);
+	if (!ensureMsgf(Package, TEXT("CreatePackage returned null")))
+	{
+		return nullptr;
+	}
+
+	if (Package->HasAnyFlags(RF_MirroredGarbage))
+	{
+		// An emptied package that never reached disk is marked garbage when it is emptied; reusing it needs it alive again
+		Package->ClearGarbage();
+	}
+
+	DiscardDeletePlaceholders(Package);
+
+	if (bPackageIsOnDisk)
+	{
+		Package->ClearPackageFlags(PKG_NewlyCreated);
+	}
+	Package->SetPackageFlags(PKG_EditorOnly | (bForTemplate ? 0 : PKG_ContainsMapData) | (bPackageIsOnDisk ? 0 : PKG_NewlyCreated));
+	return Package;
 }
 
 void FExternalObjectsOverrideHelper::CreateExternalObjectPackage(UObject* Object, bool bCanDirtyPackage)
@@ -620,22 +670,16 @@ void FExternalObjectsOverrideHelper::CreateExternalObjectPackage(UObject* Object
 	checkf(Object->GetOuter() == Outer, TEXT("FExternalObjectsOverrideHelper incorrectly setup for CreateExternalObjectPackage, expected object to be outered to %s, instead is outered to %s"), *Outer->GetFullName(), *Object->GetOuter()->GetFullName());
 	checkf(FPropertyArrayExternalObjectHandler::Get().IsSavingExternal(Outer, Outer->GetClass()->FindPropertyByName(ExternalsPropertyName)), TEXT("Trying to create an external packager for Outer %s which doesn't use external packages"), *Outer->GetFullName());
 	
-	FString PackageName = GetPackageName(Object);
-	UPackage* Package = CreatePackage(*PackageName);
-	bool bForTemplate = Object->IsTemplate();
-
-	if (ensureMsgf(Package, TEXT("CreatePackage returned null")))
+	UPackage* Package = CreateOrTakeOverExternalPackage(GetPackageName(Object), Object->IsTemplate());
+	if (Package && bShouldDirty)
 	{
-		Package->SetPackageFlags(PKG_EditorOnly | (bForTemplate ? 0 : PKG_ContainsMapData) | PKG_NewlyCreated);
-		if (bShouldDirty)
-		{
-			Package->MarkPackageDirty();
-		}
-	}		
+		Package->MarkPackageDirty();
+	}
 
 	Object->SetExternalPackage(Package);
 	
-	if (Object->IsAsset() && !bWasAsset)
+	// The asset registry still lists the asset of a package taken over from a pending delete, and AssetCreated would flag it newly created
+	if (Package && Package->HasAnyPackageFlags(PKG_NewlyCreated) && Object->IsAsset() && !bWasAsset)
 	{
 		FAssetRegistryModule::AssetCreated(Object);
 	}
