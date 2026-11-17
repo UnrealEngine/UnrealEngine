@@ -42,18 +42,15 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	// This takes a priority queue for performance so as to minimize allocations between calls.
 	int32 FindBestSiblingBranchAndBound(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const FAABB3& NewAabb, TArray<TPair<int32, FReal>>& PriorityQueue);
 
-	template <typename QueryDataType, typename LeafCallbackType>
-	EVisitResult Query(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const QueryDataType& QueryData, LeafCallbackType LeafCallback)
+	// Overlap query. Leaves are visited in no particular order.
+	template <typename LeafCallbackType>
+	EVisitResult Query(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const FOverlapQueryRuntimeData& QueryData, LeafCallbackType LeafCallback)
 	{
 		if (RootIndex == INDEX_NONE)
 		{
 			return EVisitResult::Continue;
 		}
 
-		// TODO: Investigate the traversal order for rays/sweeps. 
-		// The previous implementation would push onto the stack so that sooner hits were traversed first, 
-		// however this is more difficult when the child aabbs are not embedded in the parent. 
-		// In addition, legacy only ordered the direct children and did not do a full priority queue.
 		constexpr int32 MaxNodeStackNumOnSystemStack = 255;
 		TArray<int32, TSizedInlineAllocator<MaxNodeStackNumOnSystemStack, 32> > NodeStack;
 
@@ -80,6 +77,82 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 			{
 				NodeStack.Push(Node.Left);
 				NodeStack.Push(Node.Right);
+			}
+		}
+		return EVisitResult::Continue;
+	}
+
+	// Raycast/sweep query. Nearer nodes are visited first and nodes beyond the current length are skipped, so a visitor
+	// that shrinks the length prunes the rest of the tree. Assumes node aabbs contain their children and the length never grows.
+	template <typename QueryDataType, typename LeafCallbackType>
+	EVisitResult Query(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const QueryDataType& QueryData, LeafCallbackType LeafCallback)
+	{
+		if (RootIndex == INDEX_NONE)
+		{
+			return EVisitResult::Continue;
+		}
+
+		struct FStackEntry
+		{
+			int32 NodeIndex;
+			FReal EntryTime;
+		};
+
+		constexpr int32 MaxNodeStackNumOnSystemStack = 255;
+		TArray<FStackEntry, TSizedInlineAllocator<MaxNodeStackNumOnSystemStack, 32>> NodeStack;
+
+		FReal RootEntryTime;
+		if (!QueryData.Test(Nodes[RootIndex].Aabb, RootEntryTime))
+		{
+			return EVisitResult::Continue;
+		}
+		NodeStack.Push(FStackEntry{ RootIndex, RootEntryTime });
+
+		while (!NodeStack.IsEmpty())
+		{
+			const FStackEntry Entry = NodeStack.Pop(EAllowShrinking::No);
+			// The length may have shrunk since this node was pushed.
+			if (Entry.EntryTime > QueryData.GetCurrentLength())
+			{
+				continue;
+			}
+
+			const FAabbTreeNode& Node = Nodes[Entry.NodeIndex];
+			if (AabbTreeAlgorithm::IsLeaf(Node))
+			{
+				EVisitResult VisitResult = LeafCallback(Entry.NodeIndex, Node);
+				if (VisitResult == EVisitResult::Stop)
+				{
+					return EVisitResult::Stop;
+				}
+				continue;
+			}
+
+			FReal LeftEntryTime;
+			FReal RightEntryTime;
+			const bool bLeftHit = QueryData.Test(Nodes[Node.Left].Aabb, LeftEntryTime);
+			const bool bRightHit = QueryData.Test(Nodes[Node.Right].Aabb, RightEntryTime);
+			if (bLeftHit && bRightHit)
+			{
+				// Farther child first, so the nearer one is popped first.
+				if (LeftEntryTime <= RightEntryTime)
+				{
+					NodeStack.Push(FStackEntry{ Node.Right, RightEntryTime });
+					NodeStack.Push(FStackEntry{ Node.Left, LeftEntryTime });
+				}
+				else
+				{
+					NodeStack.Push(FStackEntry{ Node.Left, LeftEntryTime });
+					NodeStack.Push(FStackEntry{ Node.Right, RightEntryTime });
+				}
+			}
+			else if (bLeftHit)
+			{
+				NodeStack.Push(FStackEntry{ Node.Left, LeftEntryTime });
+			}
+			else if (bRightHit)
+			{
+				NodeStack.Push(FStackEntry{ Node.Right, RightEntryTime });
 			}
 		}
 		return EVisitResult::Continue;

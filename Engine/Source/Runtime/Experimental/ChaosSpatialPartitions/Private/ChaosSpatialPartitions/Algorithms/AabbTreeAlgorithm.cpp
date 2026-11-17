@@ -487,6 +487,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	int32 FindBestSiblingBranchAndBound(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const FAABB3& NewAabb)
 	{
+		checkSlow(RootIndex != INDEX_NONE);
 		TArray<TPair<int32, FReal>> PriorityQueue;
 		// Estimate how much memory we'll need from the height of the tree.
 		// A multiple of 2 is used since the algorithm may go down multiple branches.
@@ -578,6 +579,8 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	int32 FindBestSiblingBranchAndBound(const TArray<FAabbTreeNode>& Nodes, const int32 RootIndex, const FAABB3& NewAabb, TArray<TPair<int32, FReal>>& Queue)
 	{
+		checkSlow(RootIndex != INDEX_NONE);
+
 		// The cost for inserting a new node at the current node is how much surface area we're adding to the tree. There's two kinds of SA increases:
 		// 1. The inherited cost: This is how much every parent aabb has been enlarged to reach here.
 		// 2. The direct cost: This is the new parent node that has to be added.

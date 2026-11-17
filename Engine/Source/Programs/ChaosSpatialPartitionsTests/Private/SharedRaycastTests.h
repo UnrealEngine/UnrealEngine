@@ -440,6 +440,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Positive X Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
@@ -452,6 +453,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Negative X Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
@@ -464,6 +466,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Positive Y Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
@@ -476,6 +479,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Negative Y Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
@@ -488,6 +492,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Positive Z Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
@@ -500,6 +505,7 @@ namespace Chaos::SpatialPartition
 			BENCHMARK("Length Trimming: Negative Z Axis")
 			{
 				Visitor.Reset();
+				QueryRuntimeData.SetCurrentLength(QueryData.Length);
 				SpatialPartition.Raycast(QueryRuntimeData, Visitor);
 				return Visitor.FirstHitUserData;
 			};
