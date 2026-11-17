@@ -55,7 +55,7 @@ public:
 
 	virtual IMediaClock& GetClock() override
 	{
-		return Clock;
+		return Clock.Get();
 	}
 
 	virtual const TArray<IMediaPlayerFactory*>& GetPlayerFactories() const override
@@ -146,19 +146,19 @@ public:
 	{
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickFetch);
-			Clock.TickFetch();
+			Clock->TickFetch();
 		}
 
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickRender);
-			Clock.TickRender();
+			Clock->TickRender();
 		}
 	}
 
 	virtual void TickPostRender() override
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickOutput);
-		Clock.TickOutput();
+		Clock->TickOutput();
 	}
 
 	virtual void TickPreEngine() override
@@ -167,11 +167,11 @@ public:
 
 		if (TimeSource.IsValid())
 		{
-			Clock.UpdateTimecode(TimeSource->GetTimecode(), TimecodeLocked);
+			Clock->UpdateTimecode(TimeSource->GetTimecode(), TimecodeLocked);
 		}
 
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Media_TickInput);
-		Clock.TickInput();
+		Clock->TickInput();
 
 		OnTickPreEngineCompleted.Broadcast();
 	}
@@ -231,8 +231,8 @@ private:
 	/** The registered capture device support objects. */
 	TArray<IMediaCaptureSupport*> CaptureSupports;
 
-	/** The media clock. */
-	FMediaClock Clock;
+	/** The module's global media clock, driven from the engine loop. */
+	TSharedRef<FMediaClock, ESPMode::ThreadSafe> Clock = MakeShared<FMediaClock, ESPMode::ThreadSafe>();
 
 	/** Realtime at which frame started. */
 	double FrameStartTime;
