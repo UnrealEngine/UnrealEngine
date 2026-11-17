@@ -101,7 +101,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 	} // namespace SoundContainerPrivate
 
-	int32 FSoundContainerShuffle::Next(TConstArrayView<int32> Candidates, int32 NumEntries)
+	int32 FSoundContainerShuffle::Next(TConstArrayView<int32> Candidates, TConstArrayView<uint32> EntryWaveKeys)
 	{
 		const int32 NumCandidates = Candidates.Num();
 		if (NumCandidates <= 0)
@@ -109,21 +109,19 @@ namespace UE::Subsonic
 			return INDEX_NONE;
 		}
 
-		if (NumEntries != NumEntriesSeen)
+		const auto MakeSlot = [EntryWaveKeys](int32 Candidate)
 		{
-			Order.Reset();
-			NextPosition = 0;
-			LastIndex = INDEX_NONE;
-			NumEntriesSeen = NumEntries;
-		}
+			return TPair<int32, uint32>(Candidate, EntryWaveKeys.IsValidIndex(Candidate) ? EntryWaveKeys[Candidate] : 0);
+		};
 
-		const bool bIsSamePass = Algo::AllOf(Candidates, [this](int32 Candidate)
+		// Every candidate in the pass with the wave it named, so a slot whose entry is a candidate still names its wave.
+		const bool bIsSamePass = Algo::AllOf(Candidates, [this, &MakeSlot](int32 Candidate)
 		{
-			return Order.Contains(Candidate);
+			return Order.Contains(MakeSlot(Candidate));
 		});
 		if (bIsSamePass)
 		{
-			while (NextPosition < Order.Num() && !Candidates.Contains(Order[NextPosition]))
+			while (NextPosition < Order.Num() && !Candidates.Contains(Order[NextPosition].Key))
 			{
 				++NextPosition;
 			}
@@ -131,23 +129,43 @@ namespace UE::Subsonic
 
 		if (!bIsSamePass || NextPosition >= Order.Num())
 		{
-			Order = TArray<int32>(Candidates.GetData(), NumCandidates);
+			Order.Reset(NumCandidates);
+			for (const int32 Candidate : Candidates)
+			{
+				Order.Add(MakeSlot(Candidate));
+			}
+
 			for (int32 Index = NumCandidates - 1; Index > 0; --Index)
 			{
 				Order.Swap(Index, FMath::RandRange(0, Index));
 			}
 
-			// Any later entry swapped to the front keeps the pass a permutation and moves the repeat out of first place.
-			if (NumCandidates > 1 && Order[0] == LastIndex)
+			// A later slot naming another wave, swapped to the front, keeps the pass a permutation and moves the repeat out of
+			// first place. Entries can share a wave, so a slot naming the same one would not. Without such a slot every
+			// candidate names the wave that played last, and the pass begins with it.
+			if (NumCandidates > 1 && LastWaveKey.IsSet() && Order[0].Value == LastWaveKey.GetValue())
 			{
-				Order.Swap(0, FMath::RandRange(1, NumCandidates - 1));
+				TArray<int32, TInlineAllocator<16>> OtherWavePositions;
+				for (int32 Position = 1; Position < NumCandidates; ++Position)
+				{
+					if (Order[Position].Value != LastWaveKey.GetValue())
+					{
+						OtherWavePositions.Add(Position);
+					}
+				}
+
+				if (!OtherWavePositions.IsEmpty())
+				{
+					Order.Swap(0, OtherWavePositions[FMath::RandRange(0, OtherWavePositions.Num() - 1)]);
+				}
 			}
 
 			NextPosition = 0;
 		}
 
-		LastIndex = Order[NextPosition++];
-		return LastIndex;
+		const TPair<int32, uint32>& Slot = Order[NextPosition++];
+		LastWaveKey = Slot.Value;
+		return Slot.Key;
 	}
 
 	void FSoundContainerMode::ConformEntries(TArray<FSoundContainerEntry>& Entries, const FSoundContainerRules& Rules) const
@@ -208,7 +226,18 @@ namespace UE::Subsonic
 	int32 FSoundContainerMode_Shuffle::PickIndex(TConstArrayView<FSoundContainerEntry> Entries, TFunctionRef<FSoundContainerShuffle&()> GetShuffleState) const
 	{
 		const TArray<int32, TInlineAllocator<16>> Candidates = GetPickableIndices(Entries);
-		return Candidates.IsEmpty() ? INDEX_NONE : GetShuffleState().Next(Candidates, Entries.Num());
+		if (Candidates.IsEmpty())
+		{
+			return INDEX_NONE;
+		}
+
+		TArray<uint32, TInlineAllocator<16>> WaveKeys;
+		WaveKeys.Reserve(Entries.Num());
+		for (const FSoundContainerEntry& Entry : Entries)
+		{
+			WaveKeys.Add(SoundContainer::GetWaveKey(Entry));
+		}
+		return GetShuffleState().Next(Candidates, WaveKeys);
 	}
 
 #if WITH_EDITOR
@@ -341,6 +370,11 @@ namespace UE::Subsonic
 
 	namespace SoundContainer
 	{
+		uint32 GetWaveKey(const FSoundContainerEntry& Entry)
+		{
+			return GetTypeHash(Entry.SoundWave.ToSoftObjectPath());
+		}
+
 		float StackDecibels(float SharedDecibels, float EntryDecibels)
 		{
 			return SharedDecibels + EntryDecibels;

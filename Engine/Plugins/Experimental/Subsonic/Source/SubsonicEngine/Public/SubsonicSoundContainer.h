@@ -5,8 +5,10 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/Optional.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 #include "UObject/SoftObjectPtr.h"
 
 #include "SubsonicSoundContainer.generated.h"
@@ -146,23 +148,24 @@ namespace UE::Subsonic
 	// Container shuffle state, including the order of the current pass, and how far plays have got through it.
 	struct FSoundContainerShuffle
 	{
-		// The entry index, one of Candidates, the next play of a container of NumEntries entries takes. A pass takes each
-		// candidate once in random order, and the next pass never starts with the entry that played last unless it is the
-		// only candidate. A pass follows entries, not positions: it goes on while it holds every candidate, passing over an
-		// entry that is not one now, as when a binding takes its wave away, and a candidate it does not hold starts a new
-		// one. A change in NumEntries, as an edit that adds or removes an entry makes, starts over and forgets the entry
-		// that played last, as the indices may have moved. INDEX_NONE without candidates, which leaves the pass as it is:
+		// The entry index, one of Candidates, the next play takes. EntryWaveKeys holds a key of the wave each entry of the
+		// container names, by entry index (see SoundContainer::GetWaveKey). A pass takes each candidate once in random
+		// order, and the next pass never starts with the wave that played last unless every candidate names it. A pass
+		// follows the waves entries name, not positions: it goes on while every candidate is an entry it holds, naming the
+		// wave it named as the pass began, passing over an entry that is not a candidate now, as when a binding takes its
+		// wave away. A candidate it does not hold, or one that names another wave, as after an edit that moves entries or a
+		// binding that swaps a wave, starts a new one. INDEX_NONE without candidates, which leaves the pass as it is:
 		// nothing played, so it resumes when they return. A caller that sets a pick aside unplayed calls this on a copy, so
 		// only a pick that plays moves the pass on.
-		UE_INTERNAL UE_API int32 Next(TConstArrayView<int32> Candidates, int32 NumEntries);
+		UE_INTERNAL UE_API int32 Next(TConstArrayView<int32> Candidates, TConstArrayView<uint32> EntryWaveKeys);
 
 	private:
-		TArray<int32> Order;
+		// The pass: each entry index in the order it plays, with the key of the wave it named as the pass began.
+		TArray<TPair<int32, uint32>> Order;
 		int32 NextPosition = 0;
-		int32 LastIndex = INDEX_NONE;
 
-		// The number of entries the pass was made for.
-		int32 NumEntriesSeen = INDEX_NONE;
+		// The key of the wave that played last; unset before the first play.
+		TOptional<uint32> LastWaveKey;
 	};
 
 	// What a consumer of containers can play, and the metadata types it reads. A null member allows or changes nothing.
@@ -251,9 +254,11 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API virtual int32 PickIndex(TConstArrayView<FSoundContainerEntry> Entries, TFunctionRef<FSoundContainerShuffle&()> GetShuffleState) const override;
 	};
 
-	// Every entry once, in random order, before shuffling them again, and never the same entry twice in a row while the
-	// number of entries it picks among holds: a change in that number starts a new pass, whose first pick can repeat the
-	// entry that just played.
+	// Every entry once, in random order, before shuffling them again, and a new pass never begins with the wave that
+	// played last unless every entry names it, so a wave plays twice in a row only when two entries name it and play
+	// back to back within a pass, or when no other wave is there to play. A pass follows the waves the entries
+	// name, as the play reads them with their bindings applied, so an edit or a binding that moves or swaps them starts
+	// a new pass, which does not begin with the wave that just played either.
 	USTRUCT(MinimalAPI, DisplayName = "Shuffle")
 	struct FSoundContainerMode_Shuffle : public FSoundContainerMode_Selector
 	{
@@ -350,6 +355,9 @@ namespace UE::Subsonic
 
 	namespace SoundContainer
 	{
+		// A key of the wave Entry names, the same for every entry that names it, which FSoundContainerShuffle follows.
+		UE_INTERNAL UE_API uint32 GetWaveKey(const FSoundContainerEntry& Entry);
+
 		// The level an entry plays at: its decibels added to the container's.
 		UE_INTERNAL UE_API float StackDecibels(float SharedDecibels, float EntryDecibels);
 

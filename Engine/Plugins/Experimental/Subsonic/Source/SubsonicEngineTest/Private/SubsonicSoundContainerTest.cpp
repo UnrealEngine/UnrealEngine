@@ -121,6 +121,9 @@ namespace UE::Subsonic::Test
 			constexpr int32 NumPasses = 50;
 			const int32 Candidates[NumEntries] = { 0, 1, 2, 3, 4 };
 
+			// A key per entry's wave, each entry naming a wave of its own.
+			const uint32 WaveKeys[NumEntries] = { 10, 11, 12, 13, 14 };
+
 			FSoundContainerShuffle Shuffle;
 			int32 PreviousIndex = INDEX_NONE;
 			TSet<FString> PassOrders;
@@ -130,7 +133,7 @@ namespace UE::Subsonic::Test
 				FString PassOrder;
 				for (int32 Play = 0; Play < NumEntries; ++Play)
 				{
-					const int32 Index = Shuffle.Next(Candidates, NumEntries);
+					const int32 Index = Shuffle.Next(Candidates, WaveKeys);
 					ASSERT_THAT(IsTrue(Index >= 0 && Index < NumEntries));
 					ASSERT_THAT(IsTrue(Index != PreviousIndex));
 					Played.Add(Index);
@@ -148,11 +151,11 @@ namespace UE::Subsonic::Test
 			// One entry has nothing to alternate with, none gives nothing, and new candidates start a pass among them.
 			const int32 OnlyEntry[] = { 3 };
 			FSoundContainerShuffle OneEntry;
-			ASSERT_THAT(AreEqual(3, OneEntry.Next(OnlyEntry, 4)));
-			ASSERT_THAT(AreEqual(3, OneEntry.Next(OnlyEntry, 4)));
-			ASSERT_THAT(AreEqual(INDEX_NONE, OneEntry.Next({ }, 4)));
+			ASSERT_THAT(AreEqual(3, OneEntry.Next(OnlyEntry, WaveKeys)));
+			ASSERT_THAT(AreEqual(3, OneEntry.Next(OnlyEntry, WaveKeys)));
+			ASSERT_THAT(AreEqual(INDEX_NONE, OneEntry.Next({ }, WaveKeys)));
 			const int32 TwoEntries[] = { 0, 1 };
-			const int32 Index = Shuffle.Next(TwoEntries, NumEntries);
+			const int32 Index = Shuffle.Next(TwoEntries, WaveKeys);
 			ASSERT_THAT(IsTrue(Index == 0 || Index == 1));
 
 			// The pass follows entries, not positions: once entry 1 has played, other candidates that still hold it start a
@@ -161,48 +164,132 @@ namespace UE::Subsonic::Test
 			int32 Last = INDEX_NONE;
 			for (int32 Play = 0; Play < 100 && Last != 1; ++Play)
 			{
-				Last = Swapped.Next(TwoEntries, 3);
+				Last = Swapped.Next(TwoEntries, WaveKeys);
 			}
 			ASSERT_THAT(AreEqual(1, Last));
 			const int32 OtherTwoEntries[] = { 1, 2 };
-			ASSERT_THAT(AreEqual(2, Swapped.Next(OtherTwoEntries, 3)));
+			ASSERT_THAT(AreEqual(2, Swapped.Next(OtherTwoEntries, WaveKeys)));
 		}
 
-		TEST_METHOD(ShuffleGoesOnPastAnEntryTakenAwayAndStartsOverWhenEntriesChange)
+		TEST_METHOD(ShuffleNeverBeginsAPassWithTheWaveThatPlayedLastWhenEntriesShareIt)
+		{
+			// Entries 0 and 1 name one wave and entry 2 another, so a pass can begin with either entry of the wave that
+			// just played.
+			constexpr int32 NumEntries = 3;
+			constexpr int32 NumPasses = 100;
+			const int32 Candidates[NumEntries] = { 0, 1, 2 };
+			const uint32 WaveKeys[NumEntries] = { 10, 10, 11 };
+
+			FSoundContainerShuffle Shuffle;
+			uint32 PreviousKey = 0;
+			for (int32 Pass = 0; Pass < NumPasses; ++Pass)
+			{
+				for (int32 Play = 0; Play < NumEntries; ++Play)
+				{
+					const int32 Index = Shuffle.Next(Candidates, WaveKeys);
+					ASSERT_THAT(IsTrue(Index >= 0 && Index < NumEntries));
+					CA_ASSUME(Index >= 0 && Index < NumEntries);
+
+					// Each pass takes the three once, so a pass begins every third play.
+					if (Play == 0 && Pass > 0)
+					{
+						ASSERT_THAT(IsTrue(WaveKeys[Index] != PreviousKey));
+					}
+					PreviousKey = WaveKeys[Index];
+				}
+			}
+
+			// When every entry names the wave that played last, a pass begins with it, as nothing else can.
+			const uint32 OneWave[NumEntries] = { 10, 10, 10 };
+			FSoundContainerShuffle SameWave;
+			for (int32 Play = 0; Play < 2 * NumEntries; ++Play)
+			{
+				ASSERT_THAT(IsTrue(SameWave.Next(Candidates, OneWave) != INDEX_NONE));
+			}
+		}
+
+		TEST_METHOD(ShuffleGoesOnPastAnEntryTakenAwayAndStartsOverWhenAnEntryNamesAnotherWave)
 		{
 			constexpr int32 NumEntries = 4;
 			const int32 AllEntries[NumEntries] = { 0, 1, 2, 3 };
+			const uint32 WaveKeys[NumEntries] = { 20, 21, 22, 23 };
 
 			// The order of the pass under way, read off a copy, which goes on through it as the original would.
 			FSoundContainerShuffle Shuffle;
-			const int32 First = Shuffle.Next(AllEntries, NumEntries);
+			const int32 First = Shuffle.Next(AllEntries, WaveKeys);
 			FSoundContainerShuffle Peek = Shuffle;
-			const int32 Second = Peek.Next(AllEntries, NumEntries);
-			const int32 Third = Peek.Next(AllEntries, NumEntries);
-			const int32 Fourth = Peek.Next(AllEntries, NumEntries);
+			const int32 Second = Peek.Next(AllEntries, WaveKeys);
+			const int32 Third = Peek.Next(AllEntries, WaveKeys);
+			const int32 Fourth = Peek.Next(AllEntries, WaveKeys);
 			ASSERT_THAT(AreEqual(NumEntries, TSet<int32>({ First, Second, Third, Fourth }).Num()));
 
 			// With the third taken away, as a binding that clears its wave does, the pass goes on past it rather than start
 			// over: the next two plays are the second and the fourth.
 			TArray<int32> WithoutThird(AllEntries, NumEntries);
 			WithoutThird.Remove(Third);
-			ASSERT_THAT(AreEqual(Second, Shuffle.Next(WithoutThird, NumEntries)));
-			ASSERT_THAT(AreEqual(Fourth, Shuffle.Next(WithoutThird, NumEntries)));
+			ASSERT_THAT(AreEqual(Second, Shuffle.Next(WithoutThird, WaveKeys)));
+			ASSERT_THAT(AreEqual(Fourth, Shuffle.Next(WithoutThird, WaveKeys)));
 
-			// The pass done, the next never begins with the entry that played last, unless the number of entries changed,
-			// which starts over, as the indices may name other entries now.
+			// The pass done, the next never begins with the wave that played last, nor does one an added entry starts.
+			const int32 FiveEntries[] = { 0, 1, 2, 3, 4 };
+			const uint32 FiveWaveKeys[] = { 20, 21, 22, 23, 24 };
 			for (int32 Try = 0; Try < 20; ++Try)
 			{
 				FSoundContainerShuffle Copy = Shuffle;
-				ASSERT_THAT(IsTrue(Copy.Next(AllEntries, NumEntries) != Fourth));
+				ASSERT_THAT(IsTrue(Copy.Next(AllEntries, WaveKeys) != Fourth));
+				FSoundContainerShuffle Grown = Shuffle;
+				ASSERT_THAT(IsTrue(Grown.Next(FiveEntries, FiveWaveKeys) != Fourth));
 			}
-			bool bStartsWithLast = false;
-			for (int32 Try = 0; Try < 200 && !bStartsWithLast; ++Try)
+
+			// The count kept, an entry that names another wave starts a new pass, which plays every entry once, beginning
+			// with any but the wave that played last, wherever it moved. Here, one play into a pass, the wave that played
+			// trades entries with the one the pass names next.
+			FSoundContainerShuffle MidPass;
+			const int32 Played = MidPass.Next(AllEntries, WaveKeys);
+			FSoundContainerShuffle MidPassPeek = MidPass;
+			const int32 NamedNext = MidPassPeek.Next(AllEntries, WaveKeys);
+			TArray<uint32> MovedKeys(WaveKeys, NumEntries);
+			const uint32 PlayedKey = MovedKeys[Played];
+			MovedKeys.Swap(Played, NamedNext);
+			TSet<int32> NewPass;
+			for (int32 Play = 0; Play < NumEntries; ++Play)
 			{
-				FSoundContainerShuffle Copy = Shuffle;
-				bStartsWithLast = Copy.Next(AllEntries, NumEntries + 1) == Fourth;
+				const int32 Index = MidPass.Next(AllEntries, MovedKeys);
+				ASSERT_THAT(IsTrue(MovedKeys.IsValidIndex(Index)));
+				ASSERT_THAT(IsTrue(Play > 0 || MovedKeys[Index] != PlayedKey));
+				NewPass.Add(Index);
 			}
-			ASSERT_THAT(IsTrue(bStartsWithLast));
+			ASSERT_THAT(AreEqual(NumEntries, NewPass.Num()));
+		}
+
+		TEST_METHOD(ShuffleNeverPlaysAWaveTwiceInARowWhenAnEditMovesItThoughTheCountHolds)
+		{
+			using namespace SoundContainerTestPrivate;
+
+			FSoundContainerShuffle ShuffleState;
+			const auto GetShuffleState = [&ShuffleState]() -> FSoundContainerShuffle&
+			{
+				return ShuffleState;
+			};
+
+			FSoundContainer Container;
+			Container.SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Container.Mode = MakeMode<FSoundContainerMode_Shuffle>();
+
+			// The pass under way plays First now and Second next, as a copy of it shows.
+			const int32 First = Container.PickIndex(GetShuffleState);
+			ASSERT_THAT(IsTrue(Container.SoundData.IsValidIndex(First)));
+			FSoundContainerShuffle Peek = ShuffleState;
+			const int32 Second = Container.PickIndex([&Peek]() -> FSoundContainerShuffle& { return Peek; });
+			ASSERT_THAT(IsTrue(Container.SoundData.IsValidIndex(Second) && Second != First));
+
+			// Two waves trade entries between plays, as a removal and an addition, or a binding that swaps them, can make
+			// them do: the entry the pass names next now holds the wave that just played, and the next play is another.
+			const TSoftObjectPtr<USoundWave> JustPlayed = Container.SoundData[First].SoundWave;
+			Swap(Container.SoundData[First].SoundWave, Container.SoundData[Second].SoundWave);
+			const int32 Next = Container.PickIndex(GetShuffleState);
+			ASSERT_THAT(IsTrue(Container.SoundData.IsValidIndex(Next)));
+			ASSERT_THAT(IsTrue(Container.SoundData[Next].SoundWave != JustPlayed));
 		}
 
 		TEST_METHOD(ConformingFollowsTheConsumersRulesAndMetadataTypes)
