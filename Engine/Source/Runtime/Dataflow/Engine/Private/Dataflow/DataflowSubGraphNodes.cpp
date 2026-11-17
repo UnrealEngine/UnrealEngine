@@ -425,17 +425,22 @@ void FDataflowCallSubGraphNode::RegisterHandlers(UDataflowSubGraph* SubGraph)
 
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.AddRaw(this, &FDataflowCallSubGraphNode::OnSubGraphLoaded);
 		FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &FDataflowCallSubGraphNode::OnSomeSubGraphsChanged);
+		bHandlersRegistered = true;
 	}
 }
 
 void FDataflowCallSubGraphNode::UnregisterHandlers(UDataflowSubGraph* SubGraph)
 {
-	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
-	FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
-
-	if (SubGraph)
+	if (bHandlersRegistered)
 	{
-		SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
+		FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
+		FDataflowSubGraphDelegates::OnSubGraphLoaded.RemoveAll(this);
+
+		if (SubGraph)
+		{
+			SubGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
+		}
+		bHandlersRegistered = false;
 	}
 }
 
@@ -447,16 +452,41 @@ void FDataflowCallSubGraphNode::PostSerialize(const FArchive& Ar)
 	}
 }
 
+void FDataflowCallSubGraphNode::PostLoad()
+{
+	if (!bHandlersRegistered)
+	{
+		if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+		{
+			UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
+			RegisterHandlers(SubGraph);
+			if (SubGraph && SubGraph->IsLoaded())
+			{
+				OnSubGraphLoaded(*SubGraph);  // The subgraph load broadcast happened before the handlers were bound
+			}
+		}
+	}
+}
+
 void FDataflowCallSubGraphNode::SetSubGraphGuid(const FGuid& InSubGraphGuid)
 {
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+		// The handlers bind global delegates, which is only safe on the game thread.
+		// A node loaded on a worker thread binds them from PostLoad instead.
+		const bool bBindHandlers = IsInGameThread();
+		if (bBindHandlers)
+		{
+			UnregisterHandlers(DataflowAsset->FindSubGraphByGuid(SubGraphGuid));
+		}
 
 		SubGraphGuid = InSubGraphGuid;
 
 		UDataflowSubGraph* NewSubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid);
-		RegisterHandlers(NewSubGraph);
+		if (bBindHandlers)
+		{
+			RegisterHandlers(NewSubGraph);
+		}
 		SubGraphName = NewSubGraph? NewSubGraph->GetFName(): NAME_None;
 
 		SyncInputsPropertyBagWithSubGraph();

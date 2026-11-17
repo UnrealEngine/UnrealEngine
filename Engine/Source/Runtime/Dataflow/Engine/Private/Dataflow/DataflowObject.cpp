@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowSubGraph.h"
+#include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowCompiler.h"
 #include "Dataflow/DataflowCompiledGraph.h"
 #include "EdGraph/EdGraphSchema.h"
@@ -200,6 +201,14 @@ void UDataflow::PostEditUndo()
 
 void UDataflow::PostLoad()
 {
+	for (const TSharedPtr<FDataflowNode>& Node : Dataflow->GetNodes())
+	{
+		if (FDataflowCallSubGraphNode* const CallSubGraphNode = Node ? Node->AsType<FDataflowCallSubGraphNode>() : nullptr)
+		{
+			CallSubGraphNode->PostLoad();
+		}
+	}
+
 #if WITH_EDITOR
 	const TSet<FName>& DisabledNodes = Dataflow->GetDisabledNodes();
 
