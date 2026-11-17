@@ -67,6 +67,7 @@
 #include "Assets/AssetTypes.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Components/AssetComponentHelpers.h"
 #include "Components/ComponentInterfaces.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Array.h"
@@ -1375,19 +1376,20 @@ namespace FPCGAddVersePackedMeshTests
 		{
 			It("WaitsForAMeshThatIsNotInMemoryInsteadOfLoadingItSynchronously", [this]()
 			{
-				// Engine meshes an automation run has little reason to have loaded already; the first one still out of memory is used.
+				// Meshes Verse exposes as basic shapes, which an automation run has little reason to have loaded already. The node
+				// leaves out a mesh without a Verse class, so the first one that has a class and is still out of memory is used.
 				const TCHAR* CandidatePaths[] =
 				{
-					TEXT("/Engine/EditorMeshes/PhAT_FloorBox.PhAT_FloorBox"),
-					TEXT("/Engine/EditorMeshes/AnimTreeEd_PreviewFloor.AnimTreeEd_PreviewFloor"),
-					TEXT("/Engine/EngineMeshes/SM_Projectile.SM_Projectile"),
-					TEXT("/Engine/EngineMeshes/ParticleCube.ParticleCube")
+					TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),
+					TEXT("/Engine/BasicShapes/Plane.Plane"),
+					TEXT("/VerseEngineAssets/Sphere.Sphere"),
+					TEXT("/VerseEngineAssets/Cube.Cube")
 				};
 				FSoftObjectPath MeshPath;
 				for (const TCHAR* CandidatePath : CandidatePaths)
 				{
 					const FSoftObjectPath Candidate(CandidatePath);
-					if (Candidate.ResolveObject() == nullptr)
+					if (Candidate.ResolveObject() == nullptr && FAssetComponentHelpers::FindAssetComponentChildClassForAssetPath(Candidate.GetAssetPath()).Get() != nullptr)
 					{
 						MeshPath = Candidate;
 						break;
@@ -1395,7 +1397,7 @@ namespace FPCGAddVersePackedMeshTests
 				}
 				if (MeshPath.IsNull())
 				{
-					AddInfo(TEXT("Skipped: every candidate mesh is already in memory, so there is no load to wait for"));
+					AddInfo(TEXT("Skipped: every candidate mesh is already in memory or has no Verse class in this editor, so there is no load to wait for"));
 					return;
 				}
 
