@@ -44,6 +44,24 @@ namespace Metasound
 			TEXT("0: Don't auto-update native classes of the same version with interface discrepancies, !0: Auto-update native classes of the same version with interface discrepancies (default)"),
 			ECVF_Default);
 
+#if WITH_EDITOR
+		static bool bShowExperimentalNodesCVar = false;
+		FAutoConsoleVariableRef CVarShowExperimentalNodes(
+			TEXT("au.MetaSound.Editor.ShowExperimentalNodes"),
+			bShowExperimentalNodesCVar,
+			TEXT("Offer node classes flagged Experimental in the add menus, editor scripting search and the builder. Nodes already in a graph are unaffected."),
+			ECVF_Default);
+
+		bool IsNodeClassOffered(EMetasoundFrontendClassAccessFlags InAccessFlags)
+		{
+			if (EnumHasAnyFlags(InAccessFlags, EMetasoundFrontendClassAccessFlags::Hidden))
+			{
+				return false;
+			}
+			return bShowExperimentalNodesCVar || !EnumHasAnyFlags(InAccessFlags, EMetasoundFrontendClassAccessFlags::Experimental);
+		}
+#endif // WITH_EDITOR
+
 		namespace DocumentPrivate
 		{
 			template <typename ResolveType>
@@ -324,6 +342,12 @@ FString LexToString(const EMetasoundFrontendClassAccessFlags& InFlags)
 
 		case EMetasoundFrontendClassAccessFlags::Referenceable:
 			return TEXT("Referenceable");
+
+		case EMetasoundFrontendClassAccessFlags::Experimental:
+			return TEXT("Experimental");
+
+		case EMetasoundFrontendClassAccessFlags::Hidden:
+			return TEXT("Hidden");
 
 		default:
 			return TEXT("Unset");

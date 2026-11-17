@@ -181,6 +181,12 @@ public:
 	UE_DEPRECATED(5.4, "This version of AddNodeByClassName is deprecated. Use the one with a default MajorVersion of 1.")
 	UE_API UPARAM(DisplayName = "Node Handle") FMetaSoundNodeHandle AddNodeByClassName(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, EMetaSoundBuilderResult& OutResult);
 
+#if WITH_EDITOR
+	// AddNodeByClassName without the editor's Experimental/Hidden gate, for editor operations that place a class the
+	// user didn't name, such as converter insertion.
+	UE_API FMetaSoundNodeHandle AddNodeByClassNameUngated(const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion = 1);
+#endif // WITH_EDITOR
+
 	// Adds transaction listener which allows objects to respond to when certain graph operations are applied from anywhere (adding or removing nodes, edges, pages, etc.)
 	// Currently there is no guarantee all transactions will be represented until the Controller API is fully deprecated! (ex. if a node or edge is added or removed via a
 	// controller API call, the transaction will be missed). OnBuilderReloaded is however guaranteed to be called on mutable controller creation.
@@ -715,6 +721,7 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 private:
+	UE_API FMetaSoundNodeHandle AddNodeByClassNameInternal(const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion, bool bEnforceOfferedGate);
 	UE_API void BuildInternal(TScriptInterface<IMetaSoundDocumentInterface> NewMetaSound, const FMetasoundFrontendClassName* InDocClassName) const;
 	UE_API void OnDependencyAdded(int32 Index);
 	UE_API void OnRemoveSwappingDependency(int32 Index, int32 LastIndex);

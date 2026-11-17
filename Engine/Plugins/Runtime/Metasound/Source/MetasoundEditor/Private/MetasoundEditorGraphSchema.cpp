@@ -4167,6 +4167,10 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 		TArray<FMetaSoundClassInfo> ClassInfos = ISearchEngine::Get().FindAllClasses(Options, bIncludeUnloadedAssets);
 		for (const FMetaSoundClassInfo& ClassInfo: ClassInfos)
 		{
+			if (!Metasound::Frontend::IsNodeClassOffered(ClassInfo.AccessFlags))
+			{
+				continue;
+			}
 			OnClassFound(MakeUnique<SchemaPrivate::FSchemaQueryResult>(AssetManager, ClassInfo));
 		}
 	}

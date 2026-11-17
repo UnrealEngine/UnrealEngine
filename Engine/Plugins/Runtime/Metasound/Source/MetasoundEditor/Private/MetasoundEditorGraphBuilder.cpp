@@ -498,7 +498,8 @@ namespace Metasound
 
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
 			EMetaSoundBuilderResult Result;
-			const FMetaSoundNodeHandle NewNodeHandle = Builder.AddNodeByClassName(InMetadata.GetClassName(), Result, InMetadata.GetVersion().Major);
+			// The menus offer only what the gate allows; converter insertion picks its own class and must still work.
+			const FMetaSoundNodeHandle NewNodeHandle = Builder.AddNodeByClassNameUngated(InMetadata.GetClassName(), Result, InMetadata.GetVersion().Major);
 			if (Result == EMetaSoundBuilderResult::Succeeded && NewNodeHandle.IsSet())
 			{
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();

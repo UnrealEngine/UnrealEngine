@@ -10,6 +10,7 @@
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -423,10 +424,23 @@ FMetaSoundNodeClassPins UE::MetaSoundToolset::Library::GetClassInterfaceForNode(
 	return FMetaSoundNodeClassPins(*Lookup.ClassInterface);
 }
 
+TOptional<FMetasoundFrontendClass> UE::MetaSoundToolset::Library::FindHighestOfferedClass(
+	const FMetasoundFrontendClassName& ClassName)
+{
+	TOptional<FMetasoundFrontendClass> Match = UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(ClassName);
+
+	// Search hides gated classes, so a name known from elsewhere must not get around it.
+	if (Match.IsSet() && !Metasound::Frontend::IsNodeClassOffered(Match->Metadata.GetAccessFlags()))
+	{
+		Match.Reset();
+	}
+	return Match;
+}
+
 FMetasoundFrontendVersionNumber UE::MetaSoundToolset::Library::GetHighestClassVersion(
 	const FMetasoundFrontendClassName& ClassName)
 {
-	const TOptional<FMetasoundFrontendClass> Match = UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(ClassName);
+	const TOptional<FMetasoundFrontendClass> Match = FindHighestOfferedClass(ClassName);
 	return Match.IsSet() ? Match->Metadata.GetVersion() : FMetasoundFrontendVersionNumber();
 }
 

@@ -1324,7 +1324,6 @@ FMetasoundFrontendVersionNumber UMetasoundEditorGraphExternalNode::FindHighestVe
 {
 	using namespace Metasound::Frontend;
 
-	FMetasoundFrontendClass HighestVersionClass;
 	FMetasoundFrontendVersionNumber HighestVersionNumber = FMetasoundFrontendVersionNumber::GetInvalid();
 
 	const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderChecked().GetConstBuilder();
@@ -1340,9 +1339,14 @@ FMetasoundFrontendVersionNumber UMetasoundEditorGraphExternalNode::FindHighestVe
 		return HighestVersionNumber;
 	}
 
-	if (ISearchEngine::Get().FindClassWithHighestVersion(Class->Metadata.GetClassName(), HighestVersionClass))
+	// A gated version isn't an upgrade: updating onto it would add a class the editor won't offer.
+	const TArray<FMetasoundFrontendClass> SortedClasses = ISearchEngine::Get().FindClassesWithName(Class->Metadata.GetClassName().ToNodeClassName(), true /* bSortByVersion */);
+	if (const FMetasoundFrontendClass* HighestOffered = SortedClasses.FindByPredicate([](const FMetasoundFrontendClass& Candidate)
+		{
+			return Metasound::Frontend::IsNodeClassOffered(Candidate.Metadata.GetAccessFlags());
+		}))
 	{
-		HighestVersionNumber = HighestVersionClass.Metadata.GetVersion();
+		HighestVersionNumber = HighestOffered->Metadata.GetVersion();
 	}
 
 	return HighestVersionNumber;
@@ -1657,36 +1661,38 @@ void UMetasoundEditorGraphExternalNode::Validate(const FMetaSoundFrontendDocumen
 		const FMetasoundFrontendClass& HighestRegistryClass = SortedClasses[0];
 		if (HighestRegistryClass.Metadata.GetVersion() > CurrentVersion)
 		{
-			FMetasoundFrontendClass HighestMinorVersionClass;
-			FString NodeMsg;
-			EMessageSeverity::Type Severity;
-
 			const bool bClassVersionExists = SortedClasses.ContainsByPredicate([InCurrentVersion = &CurrentVersion](const FMetasoundFrontendClass& AvailableClass)
 			{
 				return AvailableClass.Metadata.GetVersion() == *InCurrentVersion;
 			});
 			if (bClassVersionExists)
 			{
-				NodeMsg = FString::Format(TEXT("Node class '{0} {1}' is prior version: Eligible for upgrade to {2}"),
+				// Only an offered version is an upgrade; newer gated versions alone leave nothing to report.
+				const FMetasoundFrontendClass* HighestOfferedClass = SortedClasses.FindByPredicate([](const FMetasoundFrontendClass& Candidate)
 				{
-					*Metadata.GetClassName().ToString(),
-					*Metadata.GetVersion().ToString(),
-					*HighestRegistryClass.Metadata.GetVersion().ToString()
+					return Metasound::Frontend::IsNodeClassOffered(Candidate.Metadata.GetAccessFlags());
 				});
-				Severity = EMessageSeverity::Warning;
+				if (HighestOfferedClass && HighestOfferedClass->Metadata.GetVersion() > CurrentVersion)
+				{
+					OutResult.SetMessage(EMessageSeverity::Warning,
+						FString::Format(TEXT("Node class '{0} {1}' is prior version: Eligible for upgrade to {2}"),
+						{
+							*Metadata.GetClassName().ToString(),
+							*Metadata.GetVersion().ToString(),
+							*HighestOfferedClass->Metadata.GetVersion().ToString()
+						}));
+				}
 			}
 			else
 			{
-				NodeMsg = FString::Format(TEXT("Node class '{0} {1}' is missing and ineligible for auto-update.  Highest version '{2}' found."),
-				{
-					*Metadata.GetClassName().ToString(),
-					*Metadata.GetVersion().ToString(),
-					*HighestRegistryClass.Metadata.GetVersion().ToString()
-				});
-				Severity = EMessageSeverity::Error;
+				OutResult.SetMessage(EMessageSeverity::Error,
+					FString::Format(TEXT("Node class '{0} {1}' is missing and ineligible for auto-update.  Highest version '{2}' found."),
+					{
+						*Metadata.GetClassName().ToString(),
+						*Metadata.GetVersion().ToString(),
+						*HighestRegistryClass.Metadata.GetVersion().ToString()
+					}));
 			}
-
-			OutResult.SetMessage(Severity, NodeMsg);
 		}
 		else if (HighestRegistryClass.Metadata.GetVersion() == CurrentVersion)
 		{

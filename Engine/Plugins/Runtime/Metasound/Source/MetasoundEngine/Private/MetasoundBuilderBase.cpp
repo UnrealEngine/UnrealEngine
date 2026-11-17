@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -353,6 +354,18 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassName(const FMetasoundF
 
 FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassName(const FMetasoundFrontendClassName& InClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion)
 {
+	return AddNodeByClassNameInternal(InClassName, OutResult, MajorVersion, /*bEnforceOfferedGate*/ true);
+}
+
+#if WITH_EDITOR
+FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassNameUngated(const FMetasoundFrontendClassName& InClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion)
+{
+	return AddNodeByClassNameInternal(InClassName, OutResult, MajorVersion, /*bEnforceOfferedGate*/ false);
+}
+#endif // WITH_EDITOR
+
+FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassNameInternal(const FMetasoundFrontendClassName& InClassName, EMetaSoundBuilderResult& OutResult, int32 MajorVersion, bool bEnforceOfferedGate)
+{
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
@@ -373,6 +386,18 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNodeByClassName(const FMetasoundF
 		OutResult = EMetaSoundBuilderResult::Failed;
 		return NewHandle;
 	}
+
+#if WITH_EDITOR
+	// Scripts reach classes by name, so the menus hiding them isn't enough. Game code in PIE and commandlets behaves as cooked.
+	const bool bIsAuthoring = GIsEditor && !IsRunningCommandlet() && !GIsPlayInEditorWorld;
+	if (bEnforceOfferedGate && bIsAuthoring && !IsNodeClassOffered(ClassInfo.AccessFlags))
+	{
+		UE_LOGF(LogMetaSound, Warning, "Failed to add new node by name of class '%ls': Class is Hidden, or Experimental and au.MetaSound.Editor.ShowExperimentalNodes is off.",
+			*InClassName.ToString());
+		OutResult = EMetaSoundBuilderResult::Failed;
+		return NewHandle;
+	}
+#endif // WITH_EDITOR
 
 	ModifyDocumentAsset();
 	if (const FMetasoundFrontendNode* NewNode = Builder.AddNodeByClassName(InClassName, MajorVersion))
