@@ -28,8 +28,8 @@ class ScriptExecutor : LoreExecutor
 	/// </summary>
 	internal TimeSpan TimeoutUnit { get; set; } = TimeSpan.FromMinutes(1);
 
-	public ScriptExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, Tracer tracer, ILogger logger)
-		: base(options, workspace, autoSdkWorkspace: null, tracer, logger)
+	public ScriptExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, Tracer tracer, ILogger logger, bool trackStepInputs)
+		: base(options, workspace, autoSdkWorkspace: null, tracer, logger, trackStepInputs)
 	{
 		_workspace = workspace;
 	}
@@ -219,7 +219,7 @@ class ScriptExecutorFactory : IJobExecutorFactory
 		try
 		{
 			workspaceMaterializer = await _loreExecutorFactory.CreateMaterializerAsync(options.JobOptions, workspaceInfo, options.WorkingDir, forAutoSdk: false, cancellationToken);
-			return new ScriptExecutor(options, workspaceMaterializer, _tracer, _loggerFactory.CreateLogger<ScriptExecutor>());
+			return new ScriptExecutor(options, workspaceMaterializer, _tracer, _loggerFactory.CreateLogger<ScriptExecutor>(), LoreExecutor.ShouldCleanupStepInputs(workspaceInfo.Method));
 		}
 		catch
 		{

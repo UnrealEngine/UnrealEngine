@@ -316,6 +316,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <param name="ViewHash">Hash of the view the workspace was synced with</param>
 	/// <param name="SwfsInstance">True while SyncVfs holds an SWFS instance this workspace created and has not released. Written before the clone starts, so an interrupted clone still leaves a marker for the next sync or conform to release. Absent in state written by older drivers.</param>
 	/// <param name="Vfs">"swfs" when the last completed sync went through SWFS. The files-on-disk workspace was not kept current then, so the next files-on-disk sync must not trust it. Absent otherwise.</param>
+	/// <param name="Operation">"clone" or "sync": the operation that was running when the state was written as Dirty. Absent when Clean and in state written by older drivers, which reads as "clone".</param>
 	internal record State(
 		int Version,
 		TransactionStatus Status,
@@ -326,7 +327,12 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		List<WorkspaceFile> DirtyFiles,
 		string? ViewHash = null,
 		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwfsInstance = null,
-		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Vfs = null);
+		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Vfs = null,
+		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Operation = null);
+
+	internal const string CloneOperation = "clone";
+	internal const string SyncOperation = "sync";
+	internal const string DirtyTargetsFilename = "dirty-targets.txt";
 
 	/// <summary>
 	/// The Lore CLI a command runs, and whether it relays to the Lore service
@@ -356,7 +362,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// The mode the last sync materialized this workspace through
 	/// </summary>
-	internal LoreVfsMode Mode { get; private set; } = LoreVfsMode.None;
+	internal LoreVfsMode Mode { get; set; } = LoreVfsMode.None;
 
 	private static readonly JsonSerializerOptions s_jsonOptions = new() { WriteIndented = true };
 	private static readonly Regex s_tokenRedactRegex = new Regex(@"(--(?:api-key|token)\s+)\S+", RegexOptions.Compiled);
@@ -541,7 +547,9 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			|| (previousState == null && Directory.Exists(_vfsDir.FullName));
 		SetSwfsInstanceMarker(_holdsSwfsInstance == true);
 
-		await SaveStateAsync(TransactionStatus.Dirty, changeNum, shelveChangeNum, [], cancellationToken);
+		List<WorkspaceFile> dirtyFiles = previousState?.DirtyFiles ?? [];
+		string? initialOperation = GetInitialOperation(previousState, swfsCli != null);
+		await SaveStateAsync(TransactionStatus.Dirty, changeNum, shelveChangeNum, dirtyFiles, initialOperation, cancellationToken);
 
 		if (swfsCli != null)
 		{
@@ -616,7 +624,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			}
 		}
 
-		await SaveStateAsync(TransactionStatus.Clean, changeNum, shelveChangeNum, [], cancellationToken);
+		await SaveStateAsync(TransactionStatus.Clean, changeNum, shelveChangeNum, [], null, cancellationToken);
 
 		_logger.LogInformation("Lore workspace ready at {Path} through {Mode} in {Elapsed:0.0}s", _workspaceDir.FullName, FormatMode(Mode), syncTimer.Elapsed.TotalSeconds);
 		syncStatus.Progress = $"({syncTimer.Elapsed.TotalSeconds:0.0}s)";
@@ -627,16 +635,29 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// </summary>
 	private async Task SyncPlainAsync(LoreCli cli, string cliRevision, State? previousState, SyncOptions options, CancellationToken cancellationToken)
 	{
+		bool reset = false;
+		bool purged = false;
+
 		// Step 2: Check if workspace already has a valid Lore repository (the CLI is the
 		// authority). If so, use incremental sync instead of full clone
 		bool hasExistingRepo = await IsValidLoreRepositoryAsync(cancellationToken);
 
 		// Step 2a: If the previous sync didn't complete cleanly, don't trust the workspace.
 		// A partial clone/sync may have left a metadata directory but the files are incomplete.
+		// An interrupted sync is repaired by a reset sync. An interrupted clone can look like a valid
+		// repository with files missing, and state without a recorded operation is treated as one.
 		if (hasExistingRepo && previousState?.Status == TransactionStatus.Dirty)
 		{
-			_logger.LogInformation("Previous sync did not complete cleanly (state is Dirty). Forcing clean clone.");
-			hasExistingRepo = false;
+			if (previousState.Operation == SyncOperation)
+			{
+				_logger.LogInformation("Previous sync did not complete cleanly (state is Dirty, operation sync). Repairing with a reset sync.");
+				reset = true;
+			}
+			else
+			{
+				_logger.LogInformation("Previous sync did not complete cleanly (state is Dirty, operation {Operation}). Forcing clean clone.", previousState.Operation ?? CloneOperation);
+				hasExistingRepo = false;
+			}
 		}
 
 		// Step 2a1: The previous sync went through SWFS, so this directory - if anything survived the
@@ -687,28 +708,40 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		if (hasExistingRepo)
 		{
-			// A conform removes untracked files first. Modified files are discarded by the sync
-			// below (--reset); untracked ones are not. "lore reset" requires a path argument; "."
-			// covers the workspace since the process runs from the workspace root, and the CLI's
-			// metadata survives, keeping the sync incremental.
+			await SetOperationAsync(SyncOperation, cancellationToken);
+
+			// A full conform purges first: "lore reset" needs a path, and "." is the workspace root. Unlike a
+			// sync, it also restores modified tracked files.
 			if (options.RemoveUntracked)
 			{
 				_logger.LogInformation("Removing untracked files from Lore workspace at {Path}", _plainDir.FullName);
 				int exitCode = await ExecuteLoreAsync(cli, "reset . --purge", _plainDir.FullName, cancellationToken);
 				if (exitCode != 0)
 				{
-					// Best effort, matching PerforceMaterializer's clean: if the CLI is genuinely
-					// broken the sync below fails too, and its clone fallback rebuilds the workspace
-					_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}; continuing with sync", exitCode);
+					// Do not sync a tree that could not be cleaned
+					_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}; syncing with a reset sync", exitCode);
+					reset = true;
+				}
+				else
+				{
+					// The purge restored the tracked files, so a plain sync is enough
+					reset = false;
+					purged = true;
 				}
 			}
 
 			// Use incremental sync - only downloads changed files
 			_logger.LogInformation("Using incremental sync for existing Lore workspace");
-			await SyncToRevisionAsync(cli, cliRevision, cancellationToken);
+			bool cloned = await SyncToRevisionAsync(cli, cliRevision, reset, cancellationToken);
+			if (!cloned && !purged)
+			{
+				await RestoreDirtyFilesAsync(cli, cliRevision, previousState?.DirtyFiles ?? [], cancellationToken);
+			}
 		}
 		else
 		{
+			await SetOperationAsync(CloneOperation, cancellationToken);
+
 			// First sync, corrupted workspace, or view changed - do full clone
 			{
 				_logger.LogInformation("Cleaning Lore workspace at {Path}", _plainDir.FullName);
@@ -1256,13 +1289,15 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <param name="cancellationToken">Cancellation token</param>
 	/// <param name="extraEnvironment">Variables to add, such as a token that must not appear in arguments</param>
 	/// <param name="timeout">How long the command may run; on expiry it is killed and the result is -1</param>
+	/// <param name="output">Receives the command's raw output instead of it being logged, for commands that print machine-readable output</param>
 	private async Task<int> ExecuteLoreAsync(
 		LoreCli cli,
 		string arguments,
 		string? workingDirectory,
 		CancellationToken cancellationToken,
 		IReadOnlyDictionary<string, string>? extraEnvironment = null,
-		TimeSpan? timeout = null)
+		TimeSpan? timeout = null,
+		StringBuilder? output = null)
 	{
 		string executable = cli.Executable;
 		Dictionary<string, string> environmentVariables = GetCliEnvironment(cli);
@@ -1281,7 +1316,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		}
 		try
 		{
-			return await ExecuteLoreCoreAsync(executable, arguments, workingDirectory, environmentVariables, cli.UseService, timeoutSource.Token);
+			return await ExecuteLoreCoreAsync(executable, arguments, workingDirectory, environmentVariables, cli.UseService, timeoutSource.Token, output);
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout != null)
 		{
@@ -1295,7 +1330,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// </summary>
 	internal Action<string>? OnCommand { get; set; }
 
-	private async Task<int> ExecuteLoreCoreAsync(string executable, string arguments, string? workingDirectory, Dictionary<string, string> environmentVariables, bool useService, CancellationToken cancellationToken)
+	private async Task<int> ExecuteLoreCoreAsync(string executable, string arguments, string? workingDirectory, Dictionary<string, string> environmentVariables, bool useService, CancellationToken cancellationToken, StringBuilder? output = null)
 	{
 
 		// Every invocation carries the global options (interactivity guards, parallelism caps)
@@ -1316,8 +1351,19 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		// Capture and log output, filtering repetitive progress lines
 		string? lastProgressLine = null;
+		// A stateful decoder joins a multi-byte character split across two buffers
+		Decoder outputDecoder = Encoding.UTF8.GetDecoder();
 		await process.CopyToAsync((buffer, offset, length) =>
 		{
+			// Captured output is machine-readable and the caller reports on it, so it is not logged
+			if (output != null)
+			{
+				char[] chars = new char[outputDecoder.GetCharCount(buffer, offset, length, flush: false)];
+				int count = outputDecoder.GetChars(buffer, offset, length, chars, 0, flush: false);
+				output.Append(chars, 0, count);
+				return;
+			}
+
 			string text = Encoding.UTF8.GetString(buffer, offset, length).Trim();
 
 			// Skip empty lines
@@ -1711,34 +1757,42 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
-	/// Syncs an existing Lore workspace to a specific revision using incremental sync.
-	/// This is more efficient than clone as it only downloads changed files.
+	/// A sync touches only the files that differ between the recorded and the target revision; a reset sync (--reset)
+	/// also walks the tree and restores every tracked file.
 	/// </summary>
-	private async Task SyncToRevisionAsync(LoreCli cli, string cliRevision, CancellationToken cancellationToken)
+	internal static string GetSyncArguments(string cliRevision, bool reset)
+	{
+		// - a hash revision may live on any branch; sync fetches it and moves the workspace branch
+		// - --force skips conflict verification
+		return reset ? $"sync {cliRevision} --force --reset" : $"sync {cliRevision} --force";
+	}
+
+	/// <summary>
+	/// Syncs, retries as a reset sync on failure, then clones. Returns whether it cloned.
+	/// </summary>
+	private async Task<bool> SyncToRevisionAsync(LoreCli cli, string cliRevision, bool reset, CancellationToken cancellationToken)
 	{
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(SyncToRevisionAsync)}");
 		using ILoggerProgress status = _logger.BeginProgressScope($"Syncing to revision {cliRevision}...");
 		Stopwatch timer = Stopwatch.StartNew();
 
-		// Build the sync command:
-		// - a hash revision may live on any branch; sync fetches it and moves the workspace branch
-		// - --force skips conflict verification
-		// - --reset discards local modifications to match the target revision
-		List<string> args = new List<string>
-		{
-			"sync",
-			cliRevision,
-			"--force",
-			"--reset"
-		};
+		string step = reset ? "reset-sync" : "sync";
+		_logger.LogInformation("Lore {Step} to {Revision}", step, cliRevision);
+		int exitCode = await ExecuteLoreAsync(cli, GetSyncArguments(cliRevision, reset), _plainDir.FullName, cancellationToken);
 
-		string arguments = String.Join(" ", args);
-
-		int exitCode = await ExecuteLoreAsync(cli, arguments, _plainDir.FullName, cancellationToken);
-		if (exitCode != 0)
+		if (exitCode != 0 && !reset)
 		{
-			// If sync fails, fall back to full clone
-			_logger.LogWarning("Lore sync failed with exit code {ExitCode}, falling back to full clone", exitCode);
+			_logger.LogWarning("Lore sync failed with exit code {ExitCode}, retrying as a reset sync", exitCode);
+			exitCode = await ExecuteLoreAsync(cli, GetSyncArguments(cliRevision, reset: true), _plainDir.FullName, cancellationToken);
+			step = "reset-sync";
+		}
+
+		bool cloned = exitCode != 0;
+		if (cloned)
+		{
+			_logger.LogWarning("Lore {Step} failed with exit code {ExitCode}, falling back to full clone", step, exitCode);
+
+			await SetOperationAsync(CloneOperation, cancellationToken);
 
 			using ILoggerProgress cleanStatus = _logger.BeginProgressScope("Cleaning workspace for fresh clone...");
 			Stopwatch cleanTimer = Stopwatch.StartNew();
@@ -1747,9 +1801,199 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 			Directory.CreateDirectory(_plainDir.FullName);
 			await CloneWithRevisionAsync(cli, cliRevision, cancellationToken);
+			step = "clone";
 		}
 
+		span.SetAttribute("horde.lore.sync_step", step);
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
+		return cloned;
+	}
+
+	/// <summary>
+	/// Puts back the files a previous job left behind, after a sync. If the reset by path fails, a reset sync
+	/// repairs the tracked files and the listed files the revision does not hold are deleted, so nothing is left to restore.
+	/// </summary>
+	private async Task RestoreDirtyFilesAsync(LoreCli cli, string cliRevision, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
+	{
+		dirtyFiles = [.. dirtyFiles.Where(x =>
+		{
+			FileReference file = new FileReference(x.LocalFile);
+			return file.IsUnderDirectory(_plainDir) && !IsInMetadataOrNestedRepository(file);
+		})];
+		if (dirtyFiles.Count == 0)
+		{
+			return;
+		}
+
+		_logger.LogInformation("Restoring {Count} dirty files from a previous job", dirtyFiles.Count);
+		int exitCode = await ResetTargetsAsync(cli, dirtyFiles.Select(x => x.LocalFile), cancellationToken);
+		if (exitCode == 0)
+		{
+			return;
+		}
+
+		_logger.LogWarning("Lore reset of dirty files failed with exit code {ExitCode}; running a reset sync", exitCode);
+		bool cloned = await SyncToRevisionAsync(cli, cliRevision, reset: true, cancellationToken);
+		if (!cloned)
+		{
+			await DeleteUntrackedDirtyFilesAsync(cli, dirtyFiles, cancellationToken);
+		}
+	}
+
+	/// <summary>
+	/// Deletes the listed files that "lore --json file info" reports as not in the revision (untracked or ignored)
+	/// </summary>
+	private async Task DeleteUntrackedDirtyFilesAsync(LoreCli cli, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
+	{
+		Dictionary<string, FileReference> candidates = new Dictionary<string, FileReference>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+		foreach (WorkspaceFile dirtyFile in dirtyFiles)
+		{
+			FileReference file = new FileReference(dirtyFile.LocalFile);
+			if (File.Exists(file.FullName))
+			{
+				candidates[file.MakeRelativeTo(_plainDir).Replace('\\', '/')] = file;
+			}
+		}
+
+		if (candidates.Count == 0)
+		{
+			return;
+		}
+
+		StringBuilder output = new StringBuilder();
+		LoreFileInfoResult info;
+		try
+		{
+			string targetsFile = await WriteTargetsFileAsync(candidates.Keys, cancellationToken);
+			int exitCode = await ExecuteLoreAsync(cli, $"--json file info --targets {QuoteArgument(targetsFile)}", _plainDir.FullName, cancellationToken, output: output);
+			info = ParseFileInfo(output.ToString());
+			if (exitCode != 0 || info.Status != 0)
+			{
+				string excerpt = output.ToString().Trim();
+				_logger.LogWarning("Lore file info failed with exit code {ExitCode}, status {Status}: {Error}; not deleting {Count} dirty files. Output: {Output}", exitCode, info.Status, info.Error, candidates.Count, excerpt.Length > 300 ? excerpt[..300] : excerpt);
+				return;
+			}
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogWarning(ex, "Lore file info failed; not deleting {Count} dirty files", candidates.Count);
+			return;
+		}
+
+		foreach (string relative in info.AddedFiles)
+		{
+			if (!candidates.TryGetValue(relative, out FileReference? file))
+			{
+				continue;
+			}
+
+			try
+			{
+				_logger.LogInformation("Deleting {File}: the revision does not track it", relative);
+				FileUtils.ForceDeleteFile(file, usePosixFallback: true, _logger);
+			}
+			catch (Exception ex) when (ex is not OperationCanceledException)
+			{
+				_logger.LogWarning(ex, "Failed to delete {File}", relative);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The files "lore --json file info" reports as not in the revision, and the status and error of its complete event
+	/// </summary>
+	internal sealed record LoreFileInfoResult(List<string> AddedFiles, int? Status, string? Error);
+
+	/// <summary>
+	/// Reads the output of "lore --json", one JSON object per line. Lines that are not JSON objects are skipped.
+	/// </summary>
+	internal static LoreFileInfoResult ParseFileInfo(string output)
+	{
+		List<string> added = [];
+		int? status = null;
+		string? error = null;
+		foreach (string line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+		{
+			string trimmed = line.Trim();
+			if (!trimmed.StartsWith('{'))
+			{
+				continue;
+			}
+
+			try
+			{
+				using JsonDocument document = JsonDocument.Parse(trimmed);
+				JsonElement root = document.RootElement;
+				if (!root.TryGetProperty("tagName", out JsonElement tagName) || tagName.ValueKind != JsonValueKind.String
+					|| !root.TryGetProperty("data", out JsonElement data) || data.ValueKind != JsonValueKind.Object)
+				{
+					continue;
+				}
+
+				string? tag = tagName.GetString();
+				if (tag == "fileInfo")
+				{
+					if (data.TryGetProperty("path", out JsonElement path) && path.ValueKind == JsonValueKind.String
+						&& data.TryGetProperty("isFile", out JsonElement isFile) && isFile.ValueKind == JsonValueKind.True
+						&& data.TryGetProperty("flagAdded", out JsonElement flagAdded) && flagAdded.ValueKind == JsonValueKind.True)
+					{
+						added.Add(path.GetString()!.Replace('\\', '/'));
+					}
+				}
+				else if (tag == "complete")
+				{
+					if (data.TryGetProperty("status", out JsonElement statusElement) && statusElement.TryGetInt32(out int statusValue))
+					{
+						status = statusValue;
+					}
+					if (data.TryGetProperty("error", out JsonElement errorElement) && errorElement.ValueKind == JsonValueKind.Object
+						&& errorElement.TryGetProperty("message", out JsonElement message) && message.ValueKind == JsonValueKind.String)
+					{
+						error = message.GetString();
+					}
+				}
+			}
+			catch (JsonException)
+			{
+			}
+		}
+		return new LoreFileInfoResult(added, status, error);
+	}
+
+	/// <summary>
+	/// Whether a file in the workspace is in the CLI's metadata directory or in a nested Lore repository. Resetting
+	/// by path would delete a tracked file of a nested repository, so such files are left alone.
+	/// </summary>
+	private bool IsInMetadataOrNestedRepository(FileReference file)
+	{
+		for (DirectoryReference? directory = file.Directory; directory != null && !directory.Equals(_plainDir); directory = directory.ParentDirectory)
+		{
+			if (directory.GetDirectoryName() is ".lore" or ".urc" || Directory.Exists(Path.Join(directory.FullName, ".lore")) || Directory.Exists(Path.Join(directory.FullName, ".urc")))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// Writes a targets file for the CLI: one path per line, which the CLI does not trim, so no CRLF
+	/// </summary>
+	private async Task<string> WriteTargetsFileAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
+	{
+		Directory.CreateDirectory(_metadataDir.FullName);
+		string targetsFile = Path.Join(_metadataDir.FullName, DirtyTargetsFilename);
+		await File.WriteAllTextAsync(targetsFile, String.Concat(paths.Select(x => x + "\n")), cancellationToken);
+		return targetsFile;
+	}
+
+	/// <summary>
+	/// Resets the given absolute paths to the recorded revision and deletes any that it does not hold
+	/// </summary>
+	private async Task<int> ResetTargetsAsync(LoreCli cli, IEnumerable<string> paths, CancellationToken cancellationToken)
+	{
+		string targetsFile = await WriteTargetsFileAsync(paths, cancellationToken);
+		return await ExecuteLoreAsync(cli, $"reset --targets {QuoteArgument(targetsFile)} --purge", _plainDir.FullName, cancellationToken);
 	}
 
 	/// <summary>
@@ -1859,15 +2103,6 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		_logger.LogInformation("LoreMaterializer.FinalizeAsync");
 
-		// Local modifications are discarded by the next sync (--reset), so there is no
-		// persistent state to revert. Just clear the dirty files list if any are tracked.
-		State? state = await LoadStateAsync(cancellationToken);
-		if (state is { DirtyFiles.Count: > 0 })
-		{
-			_logger.LogInformation("Clearing {Count} tracked dirty files", state.DirtyFiles.Count);
-			await SaveStateAsync(state with { Status = TransactionStatus.Clean, DirtyFiles = [] }, cancellationToken);
-		}
-
 		if (_lastSyncOptions is { RemoveUntracked: true })
 		{
 			await CleanAsync(cancellationToken);
@@ -1881,10 +2116,63 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <inheritdoc/>
-	public Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
+	public async Task<int> PreserveTrackedFilesAsync(HashSet<FileReference> files, ILogger logger, CancellationToken cancellationToken)
 	{
-		// TODO: re-evaluate as Lore comes online.
-		return Task.FromResult(0);
+		// Nothing can be restored by path in the mount, and the next sync replaces the instance
+		if (Mode == LoreVfsMode.Swfs)
+		{
+			int count = files.Count;
+			files.Clear();
+			return count;
+		}
+
+		List<FileReference> inWorkspace = [];
+		List<FileReference> inRepository = [];
+		foreach (FileReference file in files.Where(x => x.IsUnderDirectory(_plainDir)))
+		{
+			(IsInMetadataOrNestedRepository(file) ? inRepository : inWorkspace).Add(file);
+		}
+
+		if (inRepository.Count > 0)
+		{
+			_logger.LogInformation("Leaving {Count} files alone that are inside a nested Lore repository", inRepository.Count);
+			files.ExceptWith(inRepository);
+		}
+
+		if (inWorkspace.Count == 0)
+		{
+			return inRepository.Count;
+		}
+
+		logger.LogInformation("Restoring {Count} files Horde wrote into the Lore workspace", inWorkspace.Count);
+		int exitCode = await ResetTargetsAsync(PlainCli, inWorkspace.Select(x => x.FullName), cancellationToken);
+		if (exitCode == 0)
+		{
+			files.ExceptWith(inWorkspace);
+			return inWorkspace.Count + inRepository.Count;
+		}
+
+		// The files stay in the set and are deleted; the next sync restores them
+		logger.LogWarning("Lore reset of {Count} files failed with exit code {ExitCode}; recording them for the next sync", inWorkspace.Count, exitCode);
+
+		// Without saved state the next sync clones anyway
+		State? state = await LoadStateAsync(cancellationToken);
+		if (state == null)
+		{
+			return inRepository.Count;
+		}
+
+		HashSet<string> known = state.DirtyFiles.Select(x => x.LocalFile).ToHashSet();
+		List<WorkspaceFile> dirtyFiles = new List<WorkspaceFile>(state.DirtyFiles);
+		foreach (FileReference file in inWorkspace)
+		{
+			if (known.Add(file.FullName))
+			{
+				dirtyFiles.Add(new WorkspaceFile(file.MakeRelativeTo(_plainDir).Replace('\\', '/'), file.FullName));
+			}
+		}
+		await SaveStateAsync(state with { DirtyFiles = dirtyFiles }, cancellationToken);
+		return inRepository.Count;
 	}
 
 	/// <inheritdoc/>
@@ -1895,11 +2183,9 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		_logger.LogInformation("LoreMaterializer.ConformAsync: RemoveUntracked={RemoveUntracked}", removeUntrackedFiles);
 
-		// Sync to the branch head, matching PerforceMaterializer.ConformAsync. The sync owns the
-		// cleaning for both modes: on disk it purges untracked files of a trusted workspace (keeping
-		// the next sync incremental) and re-clones an untrusted one; through SWFS it replaces the
-		// instance. It also owns the state transitions and finishes Clean, so the next job sync is
-		// not forced into a clean clone by a dirty conform state.
+		// Sync to the branch head, matching PerforceMaterializer.ConformAsync. A full conform purges first, which
+		// restores tracked files and deletes the rest. The sync finishes Clean, so the next job sync is not
+		// forced into a clone by a dirty conform state.
 		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, new SyncOptions { RemoveUntracked = removeUntrackedFiles }, cancellationToken);
 	}
 
@@ -1944,11 +2230,35 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 	}
 
-	private Task SaveStateAsync(TransactionStatus status, int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
+	private Task SaveStateAsync(TransactionStatus status, int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, string? operation, CancellationToken cancellationToken)
 	{
 		string viewHash = ComputeViewHash(_options.AgentWorkspace.View);
-		State state = new(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, viewHash, SwfsInstanceMarker, (Mode == LoreVfsMode.Swfs) ? FormatMode(Mode) : null);
+		State state = new(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles, viewHash, SwfsInstanceMarker, (Mode == LoreVfsMode.Swfs) ? FormatMode(Mode) : null, operation);
 		return SaveStateAsync(state, cancellationToken);
+	}
+
+	/// <summary>
+	/// The operation to record when a sync starts, before it is known which one will run
+	/// </summary>
+	private static string? GetInitialOperation(State? previousState, bool swfs)
+	{
+		if (swfs || previousState == null || previousState.Vfs != null)
+		{
+			return CloneOperation;
+		}
+		return (previousState.Status == TransactionStatus.Dirty) ? previousState.Operation : SyncOperation;
+	}
+
+	/// <summary>
+	/// Records which operation is running
+	/// </summary>
+	private async Task SetOperationAsync(string operation, CancellationToken cancellationToken)
+	{
+		State? state = await LoadStateAsync(cancellationToken);
+		if (state != null)
+		{
+			await SaveStateAsync(state with { Operation = operation }, cancellationToken);
+		}
 	}
 
 	/// <summary>
@@ -1961,7 +2271,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	{
 		string viewHash = ComputeViewHash(_options.AgentWorkspace.View);
 		State state = await LoadStateAsync(cancellationToken) ?? new State(CurrentStateVersion, status, Identifier, _options.AgentWorkspace.Stream, -1, -1, [], viewHash);
-		state = state with { Status = status, ViewHash = viewHash };
+		state = state with { Status = status, ViewHash = viewHash, Operation = (status == TransactionStatus.Clean) ? null : state.Operation };
 
 		// Only overwrite the marker once this instance knows it; a finalize without a sync keeps what is stored
 		if (_holdsSwfsInstance.HasValue)

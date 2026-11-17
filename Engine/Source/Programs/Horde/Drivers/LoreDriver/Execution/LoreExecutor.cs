@@ -25,12 +25,28 @@ class LoreExecutor : JobExecutor
 	private DirectoryReference? _sharedStorageDir;
 	private readonly IWorkspaceMaterializer _workspace;
 	private readonly IWorkspaceMaterializer? _autoSdkWorkspace;
+	private readonly bool _trackStepInputs;
 
-	public LoreExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, IWorkspaceMaterializer? autoSdkWorkspace, Tracer tracer, ILogger logger)
+	public LoreExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, IWorkspaceMaterializer? autoSdkWorkspace, Tracer tracer, ILogger logger, bool trackStepInputs)
 		: base(options, tracer, logger)
 	{
 		_workspace = workspace;
 		_autoSdkWorkspace = autoSdkWorkspace;
+		_trackStepInputs = trackStepInputs;
+	}
+
+	/// <summary>
+	/// Whether step inputs are tracked and cleaned up for a workspace method string. On unless the string has cleanupStepInputs=false.
+	/// </summary>
+	internal static bool ShouldCleanupStepInputs(string? method)
+	{
+		if (String.IsNullOrEmpty(method))
+		{
+			return true;
+		}
+
+		NameValueCollection nameValues = HttpUtility.ParseQueryString(method);
+		return !String.Equals(nameValues["cleanupStepInputs"], "false", StringComparison.OrdinalIgnoreCase);
 	}
 
 	protected override void Dispose(bool disposing)
@@ -160,6 +176,25 @@ class LoreExecutor : JobExecutor
 	}
 
 	/// <inheritdoc/>
+	protected override bool ShouldTrackStepInputs => _trackStepInputs;
+
+	/// <inheritdoc/>
+	protected override async Task FilterExtractedFilesAsync(ILogger logger, CancellationToken cancellationToken)
+	{
+		if (ExtractedStepInputFiles.Count == 0)
+		{
+			return;
+		}
+
+		// Files the materializer does not take out of the set are deleted by the base FinalizeAsync
+		int preserved = await _workspace.PreserveTrackedFilesAsync(ExtractedStepInputFiles, logger, cancellationToken);
+		if (preserved > 0)
+		{
+			logger.LogInformation("Removed {Count} step input files from cleanup: the materializer restored or kept them.", preserved);
+		}
+	}
+
+	/// <inheritdoc/>
 	public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 	{
 		DirectoryReference workspaceDir = _workspace.SyncDir;
@@ -171,7 +206,15 @@ class LoreExecutor : JobExecutor
 			await _autoSdkWorkspace.FinalizeAsync(cancellationToken);
 		}
 
-		await _workspace.FinalizeAsync(cancellationToken);
+		// Handle step inputs before finalizing the workspace, while it is as the job left it
+		try
+		{
+			await base.FinalizeAsync(logger, cancellationToken);
+		}
+		finally
+		{
+			await _workspace.FinalizeAsync(cancellationToken);
+		}
 	}
 }
 
@@ -205,7 +248,7 @@ class LoreExecutorFactory : IJobExecutorFactory
 				autoSdkMaterializer = await CreateMaterializerAsync(options.JobOptions, autoSdkWorkspaceInfo, options.WorkingDir, forAutoSdk: true, cancellationToken);
 			}
 
-			return new LoreExecutor(options, workspaceMaterializer, autoSdkMaterializer, _tracer, _loggerFactory.CreateLogger<LoreExecutor>());
+			return new LoreExecutor(options, workspaceMaterializer, autoSdkMaterializer, _tracer, _loggerFactory.CreateLogger<LoreExecutor>(), LoreExecutor.ShouldCleanupStepInputs(workspaceInfo.Method));
 		}
 		catch
 		{

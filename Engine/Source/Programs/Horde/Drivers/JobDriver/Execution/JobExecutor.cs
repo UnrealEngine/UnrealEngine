@@ -370,6 +370,11 @@ namespace JobDriver.Execution
 		internal HashSet<FileReference> _extractedStepInputFiles = new HashSet<FileReference>();
 
 		/// <summary>
+		/// Gives derived executors access to <see cref="_extractedStepInputFiles"/>
+		/// </summary>
+		protected HashSet<FileReference> ExtractedStepInputFiles => _extractedStepInputFiles;
+
+		/// <summary>
 		/// Whether extracted step input files should be tracked in <see cref="_extractedStepInputFiles"/>
 		/// for cleanup during finalization. Defaults to false so executors that operate on a real/local
 		/// workspace (e.g. LocalExecutor) never track (and therefore never delete) extracted inputs.

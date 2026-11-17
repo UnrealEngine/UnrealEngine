@@ -3,8 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -290,7 +292,140 @@ namespace LoreDriver.Tests.Execution
 			Assert.AreEqual(1, (int)LoreMaterializer.TransactionStatus.Dirty);
 		}
 
+		[TestMethod]
+		[DataRow("main@5", false, "sync main@5 --force")]
+		[DataRow("main@5", true, "sync main@5 --force --reset")]
+		[DataRow("abc123def", false, "sync abc123def --force")]
+		[DataRow("abc123def", true, "sync abc123def --force --reset")]
+		public void GetSyncArguments_BuildsCommand(string revision, bool reset, string expected)
+		{
+			Assert.AreEqual(expected, LoreMaterializer.GetSyncArguments(revision, reset));
+		}
+
+		[TestMethod]
+		[DataRow("clone")]
+		[DataRow("sync")]
+		public void State_Operation_RoundTripsAsString(string operation)
+		{
+			LoreMaterializer.State state = new(4, LoreMaterializer.TransactionStatus.Dirty, "id", "stream", 1, 0, [], "hash", Operation: operation);
+
+			string json = JsonSerializer.Serialize(state);
+			LoreMaterializer.State? loaded = JsonSerializer.Deserialize<LoreMaterializer.State>(json);
+
+			Assert.IsTrue(json.Contains($"\"Operation\":\"{operation}\"", StringComparison.Ordinal));
+			Assert.AreEqual(operation, loaded?.Operation);
+		}
+
+		[TestMethod]
+		public void State_WithoutOperation_ReadsAsMissing()
+		{
+			LoreMaterializer.State state = new(4, LoreMaterializer.TransactionStatus.Dirty, "id", "stream", 1, 0, [], "hash");
+
+			string json = JsonSerializer.Serialize(state);
+			LoreMaterializer.State? loaded = JsonSerializer.Deserialize<LoreMaterializer.State>(json);
+
+			Assert.IsFalse(json.Contains("Operation", StringComparison.Ordinal));
+			Assert.IsNull(loaded?.Operation);
+		}
+
 		#endregion
+
+		private const string FileInfoUntracked = """
+		{"tagName":"fileInfo","data":{"path":"untracked.txt","context":"00000000000000000000000000000000","hash":"0000000000000000000000000000000000000000000000000000000000000000","isFile":true,"isDir":false,"flagModified":false,"flagDeleted":false,"flagAdded":true,"flagConflict":false,"mode":0,"size":0,"localSize":3,"localHash":"0000000000000000000000000000000000000000000000000000000000000000","filterSize":0}}
+		""";
+		private const string FileInfoIgnored = """
+		{"tagName":"fileInfo","data":{"path":"Logs/a.log","context":"00000000000000000000000000000000","hash":"0000000000000000000000000000000000000000000000000000000000000000","isFile":true,"isDir":false,"flagModified":false,"flagDeleted":false,"flagAdded":true,"flagConflict":false,"mode":0,"size":0,"localSize":3,"localHash":"0000000000000000000000000000000000000000000000000000000000000000","filterSize":0}}
+		""";
+		private const string FileInfoModified = """
+		{"tagName":"fileInfo","data":{"path":"main.cpp","context":"01a1ea6a7a577441a7ed0e21ade894c6","hash":"f6b606a721263a692ced681eedcd3a77d8ad49cac062f5c48ebdbe6ce6a1b5e5","isFile":true,"isDir":false,"flagModified":true,"flagDeleted":false,"flagAdded":false,"flagConflict":false,"mode":0,"size":20,"localSize":2,"localHash":"0000000000000000000000000000000000000000000000000000000000000000","filterSize":0}}
+		""";
+		private const string FileInfoDeleted = """
+		{"tagName":"fileInfo","data":{"path":"shared.h","context":"01a1ea6a7a577441a7ed0e1efe816b1b","hash":"9922eb79c83999fdcdaa82fbd2c4c06a3871fa61e2b1eb3e9ebd2ba221966ecb","isFile":true,"isDir":false,"flagModified":false,"flagDeleted":true,"flagAdded":false,"flagConflict":false,"mode":0,"size":20,"localSize":0,"localHash":"0000000000000000000000000000000000000000000000000000000000000000","filterSize":0}}
+		""";
+		private const string FileInfoDirectory = """
+		{"tagName":"fileInfo","data":{"path":"Source","context":"00000000000000000000000000000000","hash":"b0167b8dac027dbdc7836c68549f170ad7bbcc711b17fea08f2c99cd4c7e237a","isFile":false,"isDir":true,"flagModified":false,"flagDeleted":false,"flagAdded":false,"flagConflict":false,"mode":0,"size":28,"localSize":0,"localHash":"0000000000000000000000000000000000000000000000000000000000000000","filterSize":0}}
+		""";
+		private const string FileInfoLogError = """
+		{"tagName":"log","data":{"level":"error","category":0,"timestamp":1794943550365,"location":"lore_revision::relay","message":"invalid path: /tmp/out.txt"}}
+		""";
+		private const string FileInfoComplete = """
+		{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":"","traceLocations":[]}}}
+		""";
+		private const string FileInfoCompleteFailed = """
+		{"tagName":"complete","data":{"status":4,"error":{"errorCode":4,"message":"invalid path: /tmp/out.txt","traceLocations":[{"file":"path.rs","line":1307,"column":14,"context":""}]}}}
+		""";
+
+		[TestMethod]
+		[DataRow(FileInfoUntracked, new[] { "untracked.txt" }, DisplayName = "Untracked file")]
+		[DataRow(FileInfoIgnored, new[] { "Logs/a.log" }, DisplayName = "Ignored file")]
+		[DataRow(FileInfoModified, new string[0], DisplayName = "Tracked file that is modified")]
+		[DataRow(FileInfoDeleted, new string[0], DisplayName = "Tracked file that is deleted locally")]
+		[DataRow(FileInfoDirectory, new string[0], DisplayName = "Directory")]
+		[DataRow(FileInfoLogError, new string[0], DisplayName = "Log event")]
+		[DataRow("Not JSON at all", new string[0], DisplayName = "Line that is not JSON")]
+		[DataRow("{ broken json", new string[0], DisplayName = "Line that starts like JSON and is not")]
+		[DataRow("[1, 2]", new string[0], DisplayName = "Line that is not an object")]
+		[DataRow("", new string[0], DisplayName = "No output for a missing path")]
+		public void ParseFileInfo_ReportsOnlyFilesTheRevisionDoesNotHold(string output, string[] expected)
+		{
+			CollectionAssert.AreEqual(expected, LoreMaterializer.ParseFileInfo(output).AddedFiles);
+		}
+
+		[TestMethod]
+		public void ParseFileInfo_MixedOutputInAnyOrder_ReturnsTheAddedFilesAndTheStatus()
+		{
+			string output = String.Join("\r\n", FileInfoModified, "warning: something else", FileInfoUntracked, FileInfoDirectory, FileInfoLogError, FileInfoDeleted, FileInfoIgnored, FileInfoComplete);
+
+			LoreMaterializer.LoreFileInfoResult result = LoreMaterializer.ParseFileInfo(output);
+
+			CollectionAssert.AreEqual(new[] { "untracked.txt", "Logs/a.log" }, result.AddedFiles);
+			Assert.AreEqual(0, result.Status);
+			Assert.AreEqual(String.Empty, result.Error);
+		}
+
+		[TestMethod]
+		public void ParseFileInfo_CompleteWithFailure_ReturnsTheStatusAndMessage()
+		{
+			LoreMaterializer.LoreFileInfoResult result = LoreMaterializer.ParseFileInfo(String.Join("\n", FileInfoLogError, FileInfoCompleteFailed));
+
+			Assert.AreEqual(4, result.Status);
+			Assert.AreEqual("invalid path: /tmp/out.txt", result.Error);
+			Assert.AreEqual(0, result.AddedFiles.Count);
+		}
+
+		[TestMethod]
+		public void ParseFileInfo_NoCompleteEvent_HasNoStatus()
+		{
+			Assert.IsNull(LoreMaterializer.ParseFileInfo(FileInfoUntracked).Status);
+		}
+
+		[TestMethod]
+		public async Task PreserveTrackedFiles_Swfs_TakesEveryFileOutOfTheSet_Async()
+		{
+			using LoreMaterializer materializer = CreateMaterializer("/test/workspace", "test-id");
+			materializer.Mode = LoreVfsMode.Swfs;
+			HashSet<FileReference> files = [new FileReference("/test/workspace/a.txt"), new FileReference("/elsewhere/b.txt")];
+
+			int count = await materializer.PreserveTrackedFilesAsync(files, s_logger, CancellationToken.None);
+
+			Assert.AreEqual(2, count);
+			Assert.AreEqual(0, files.Count);
+		}
+
+		[TestMethod]
+		public async Task PreserveTrackedFiles_NoFilesInWorkspace_LeavesSetAndRunsNothing_Async()
+		{
+			using LoreMaterializer materializer = CreateMaterializer("/test/workspace", "test-id");
+			List<string> commands = [];
+			materializer.OnCommand = commands.Add;
+			HashSet<FileReference> files = [new FileReference("/elsewhere/b.txt")];
+
+			int count = await materializer.PreserveTrackedFilesAsync(files, s_logger, CancellationToken.None);
+
+			Assert.AreEqual(0, count);
+			Assert.AreEqual(1, files.Count);
+			Assert.AreEqual(0, commands.Count);
+		}
 
 		#region Dispose Tests
 

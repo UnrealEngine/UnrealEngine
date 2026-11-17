@@ -122,7 +122,7 @@ namespace JobDriver.Execution
 		/// <inheritdoc/>
 		protected override async Task FilterExtractedFilesAsync(ILogger logger, CancellationToken cancellationToken)
 		{
-			if (_extractedStepInputFiles.Count == 0)
+			if (ExtractedStepInputFiles.Count == 0)
 			{
 				return;
 			}
@@ -130,7 +130,7 @@ namespace JobDriver.Execution
 			// Let the materializer remove tracked files from the cleanup set (preserving them, and
 			// for Perforce queuing them for restoration on the next sync). Files left behind are deleted
 			// by the base FinalizeAsync.
-			int preserved = await _workspace.PreserveTrackedFilesAsync(_extractedStepInputFiles, logger, cancellationToken);
+			int preserved = await _workspace.PreserveTrackedFilesAsync(ExtractedStepInputFiles, logger, cancellationToken);
 			if (preserved > 0)
 			{
 				logger.LogInformation("Preserved {Count} tracked files from step input cleanup, materalizer will reconicle during next batch.", preserved);

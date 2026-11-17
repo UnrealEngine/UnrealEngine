@@ -566,7 +566,7 @@ public sealed class ScriptExecutorTests
 		public TimeSpan? ParsedTimeout => Timeout;
 
 		public InspectableScriptExecutor(JobExecutorOptions options, IWorkspaceMaterializer workspace, Tracer tracer, Microsoft.Extensions.Logging.ILogger logger)
-			: base(options, workspace, tracer, logger)
+			: base(options, workspace, tracer, logger, trackStepInputs: true)
 		{
 		}
 	}
