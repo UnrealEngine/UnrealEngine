@@ -332,7 +332,7 @@ int32 FShaderMapResource_SharedCode::GetLibraryShaderIndex(int32 ShaderIndex) co
 
 void FShaderMapResource_SharedCode::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
 {
-	if (HasShader(ShaderIndex))
+	if (HasShader(ShaderIndex) || LibraryInstance == nullptr)
 	{
 		return;
 	}
