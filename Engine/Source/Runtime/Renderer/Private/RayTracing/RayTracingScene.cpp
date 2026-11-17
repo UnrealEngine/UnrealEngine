@@ -18,6 +18,10 @@
 #include "RayTracingInstanceCulling.h"
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "Misc/CoreDelegates.h"
+#include "RayTracing.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingSceneBuildMode(
 	TEXT("r.RayTracing.Scene.BuildMode"),
@@ -94,6 +98,192 @@ bool IsRayTracingSceneCompactInstancesEnabled()
 	return CVarRayTracingSceneCompactInstances.GetValueOnRenderThread();
 }
 
+static TAutoConsoleVariable<int32> CVarRayTracingSceneInstanceStats(
+	TEXT("r.RayTracing.Scene.InstanceStats"),
+	0,
+	TEXT("Ray tracing scene counters, shown by 'stat RayTracingScene' and reported to trace (RayTracingScene/*) and CSV (RayTracing category).\n")
+	TEXT(" 0: basic counters, which cost no per-instance work (default)\n")
+	TEXT(" 1: also counters that scan visible instances"),
+	ECVF_RenderThreadSafe
+);
+
+// Sorted by stat name, so the two-digit number in each name sets the display order.
+DECLARE_STATS_GROUP_SORTBYNAME(TEXT("RayTracingScene"), STATGROUP_RayTracingScene, STATCAT_Advanced);
+
+CSV_DECLARE_CATEGORY_EXTERN(RayTracing);
+
+// Each counter is a stat in STATGROUP_RayTracingScene plus a trace counter and a CSV stat named without the order number,
+// so it is visible in every build that has one of them.
+// The trace counters are unchecked so every frame emits a sample: a checked counter skips unchanged values,
+// so a trace started while a value is steady would not show that counter until the value changes.
+#define UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(Order, Name, Description) \
+	DECLARE_DWORD_COUNTER_STAT(TEXT(Description), STAT_RayTracingScene##Order##_##Name, STATGROUP_RayTracingScene); \
+	TRACE_DECLARE_UNCHECKED_INT_COUNTER(RayTracingScene_##Name, TEXT("RayTracingScene/" #Name))
+
+#define UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT(Order, Name, Description) \
+	DECLARE_FLOAT_COUNTER_STAT(TEXT(Description), STAT_RayTracingScene##Order##_##Name, STATGROUP_RayTracingScene); \
+	TRACE_DECLARE_UNCHECKED_FLOAT_COUNTER(RayTracingScene_##Name, TEXT("RayTracingScene/" #Name))
+
+#define UE_RAYTRACING_SCENE_SET_DWORD_STAT(Order, Name, Value) \
+	SET_DWORD_STAT(STAT_RayTracingScene##Order##_##Name, uint32(Value)); \
+	TRACE_COUNTER_SET(RayTracingScene_##Name, int64(Value)); \
+	CSV_CUSTOM_STAT(RayTracing, RayTracingScene_##Name, int32(Value), ECsvCustomStatOp::Set)
+
+#define UE_RAYTRACING_SCENE_SET_FLOAT_STAT(Order, Name, Value) \
+	SET_FLOAT_STAT(STAT_RayTracingScene##Order##_##Name, float(Value)); \
+	TRACE_COUNTER_SET(RayTracingScene_##Name, double(Value)); \
+	CSV_CUSTOM_STAT(RayTracing, RayTracingScene_##Name, float(Value), ECsvCustomStatOp::Set)
+
+// Counts are totals over every scene, scene renderer, layer and view of the frame; a TLAS instance is one transform.
+// Stats marked (1) need r.RayTracing.Scene.InstanceStats >= 1, and are 0 otherwise. The sub-items of TLAS Instances only add up with them.
+
+// Sent to the build command: Cached + Transient + Nanite + Nanite Append (Reserved), including inactive (culled) instances.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(00, TLASInstances,                   "TLAS Instances");
+// Survived per-instance culling, including the Nanite assembly part instances actually appended on the GPU.
+// Read back from the GPU, so a few frames late; views without view state never get a readback and count as 0.
+// Without STATS, only reported when r.RayTracing.Scene.CompactInstances is on.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(01, ActiveTLASInstances,             "   Active");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(02, CachedTLASInstances,             "   Cached (1)");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(03, TransientTLASInstances,          "   Transient (1)");
+// Nanite ray tracing instances known on the CPU. Assembly part instances are appended on the GPU and not counted here.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(04, NaniteTLASInstances,             "   Nanite");
+// Slots reserved for the assembly part instances appended on the GPU
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(05, NaniteAppendTLASInstances,       "   Nanite Append (Reserved)");
+
+// Primitives that passed ray tracing culling, counted once per view.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(10, VisiblePrimitives,               "Visible Primitives");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(11, VisibleStaticPrimitives,         "   Static");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(12, VisibleDynamicPrimitives,        "   Dynamic");
+
+// Instances the static gather produced from the visible static primitives, before transient instances are built.
+// Primitives with no usable instance this frame (Nanite not ready, LOD not resident, no SBT allocation) produce none.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(15, VisibleStaticInstances,          "Visible Static Instances");
+// Main and decal instances count separately.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(16, VisibleCachedStaticInstances,    "   Cached");
+// Instances of the LOD each uncached primitive selected.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(17, VisibleUncachedStaticInstances,  "   Uncached");
+
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(20, CachedInstances,                 "Cached Instances");
+// Live records plus free slots: the size a persistent record buffer would need.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(21, CachedInstanceRecords,           "   Records (incl. Free)");
+// Changes since the scene's previous ray tracing frame, each of which would dirty a persistent record before the next upload.
+// Frames without ray tracing carry their changes over, so the first ray tracing frame after a load can show a large count.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(24, CachedInstancesAdded,            "   Added");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(25, CachedInstancesFreed,            "   Freed");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(26, CachedInstanceGeometryUpdates,   "   Geometry Updates");
+
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(30, TransientInstances,              "Transient Instances");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(31, TransientStaticInstances,        "   Static");
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(32, TransientDynamicInstances,       "   Dynamic");
+
+// Unique geometries of each layer/view's regular instance stream; each is a per-frame hash insert and a BLAS address write.
+// Nanite ray tracing BLASes are resolved on the GPU and are not counted.
+UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT(40, ReferencedGeometries,            "Referenced Geometries");
+
+// Instance descriptors, instance groups and CPU transforms, excluding BLAS addresses (8 bytes per referenced geometry).
+UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT(50, InstanceUploadKB,                "Instance Upload (KB)");
+
+#undef UE_RAYTRACING_SCENE_DECLARE_DWORD_STAT
+#undef UE_RAYTRACING_SCENE_DECLARE_FLOAT_STAT
+
+#if STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
+
+namespace UE::RayTracingScene::Private
+{
+	// Totals of every FRayTracingScene::SubmitStats() since the last publish. Render thread only.
+	struct FFrameStats
+	{
+		uint64 NumTLASInstances = 0;
+		uint64 NumActiveTLASInstances = 0;
+		uint64 NumCachedTLASInstances = 0;
+		uint64 NumTransientTLASInstances = 0;
+		uint64 NumNaniteTLASInstances = 0;
+		uint64 NumNaniteAppendTLASInstances = 0;
+
+		uint64 NumStaticPrimitives = 0;
+		uint64 NumDynamicPrimitives = 0;
+		uint64 NumCachedStaticInstances = 0;
+		uint64 NumUncachedStaticInstances = 0;
+
+		uint64 NumCachedInstances = 0;
+		uint64 NumCachedInstanceRecords = 0;
+		uint64 NumCachedInstancesAdded = 0;
+		uint64 NumCachedInstancesFreed = 0;
+		uint64 NumCachedInstanceGeometryUpdates = 0;
+
+		uint64 NumTransientStaticInstances = 0;
+		uint64 NumTransientDynamicInstances = 0;
+
+		uint64 NumReferencedGeometries = 0;
+		uint64 InstanceUploadBytes = 0;
+	};
+
+	static FFrameStats GFrameStats;
+
+	// Advanced by every publish, starting above the initial FRayTracingScene::StatsFrame so a new scene counts its cached instances.
+	static uint32 GStatsFrame = 1;
+
+	static FDelegateHandle GPublishFrameStatsHandle;
+
+	// Publishes once per render thread frame, so the counters hold the whole frame whatever the number of scenes and renderers,
+	// and drop to 0 in frames that don't render ray tracing.
+	static void PublishFrameStats()
+	{
+		check(IsInRenderingThread());
+
+		const FFrameStats& Stats = GFrameStats;
+
+		// The instance builders only write the active count in STATS builds or when compacting (see FRayTracingScene::Update()), so otherwise the readback holds 0.
+#if STATS
+		const bool bActiveCountValid = true;
+#else
+		const bool bActiveCountValid = IsRayTracingSceneCompactInstancesEnabled();
+#endif
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(00, TLASInstances, Stats.NumTLASInstances);
+
+		if (bActiveCountValid)
+		{
+			UE_RAYTRACING_SCENE_SET_DWORD_STAT(01, ActiveTLASInstances, Stats.NumActiveTLASInstances);
+		}
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(02, CachedTLASInstances, Stats.NumCachedTLASInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(03, TransientTLASInstances, Stats.NumTransientTLASInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(04, NaniteTLASInstances, Stats.NumNaniteTLASInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(05, NaniteAppendTLASInstances, Stats.NumNaniteAppendTLASInstances);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(10, VisiblePrimitives, Stats.NumStaticPrimitives + Stats.NumDynamicPrimitives);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(11, VisibleStaticPrimitives, Stats.NumStaticPrimitives);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(12, VisibleDynamicPrimitives, Stats.NumDynamicPrimitives);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(15, VisibleStaticInstances, Stats.NumCachedStaticInstances + Stats.NumUncachedStaticInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(16, VisibleCachedStaticInstances, Stats.NumCachedStaticInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(17, VisibleUncachedStaticInstances, Stats.NumUncachedStaticInstances);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(20, CachedInstances, Stats.NumCachedInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(21, CachedInstanceRecords, Stats.NumCachedInstanceRecords);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(24, CachedInstancesAdded, Stats.NumCachedInstancesAdded);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(25, CachedInstancesFreed, Stats.NumCachedInstancesFreed);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(26, CachedInstanceGeometryUpdates, Stats.NumCachedInstanceGeometryUpdates);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(30, TransientInstances, Stats.NumTransientStaticInstances + Stats.NumTransientDynamicInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(31, TransientStaticInstances, Stats.NumTransientStaticInstances);
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(32, TransientDynamicInstances, Stats.NumTransientDynamicInstances);
+
+		UE_RAYTRACING_SCENE_SET_DWORD_STAT(40, ReferencedGeometries, Stats.NumReferencedGeometries);
+
+		UE_RAYTRACING_SCENE_SET_FLOAT_STAT(50, InstanceUploadKB, double(Stats.InstanceUploadBytes) / 1024.0);
+
+		GFrameStats = {};
+		++GStatsFrame;
+	}
+}
+
+#endif // STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
+
+#undef UE_RAYTRACING_SCENE_SET_DWORD_STAT
+#undef UE_RAYTRACING_SCENE_SET_FLOAT_STAT
+
 const FRayTracingScene::FInstanceHandle FRayTracingScene::INVALID_INSTANCE_HANDLE = FInstanceHandle();
 const FRayTracingScene::FViewHandle FRayTracingScene::INVALID_VIEW_HANDLE = FViewHandle();
 
@@ -165,6 +355,99 @@ void FRayTracingScene::BuildInitializationData(bool bUseLightingChannels, bool b
 	}
 
 	bInitializationDataBuilt = true;
+}
+
+#if STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
+// Instance data uploaded every frame for one instance stream: descriptors, instance groups and CPU transforms.
+static uint64 GetInstanceStreamUploadBytes(const FRayTracingInstanceStreamData& Data)
+{
+	const uint64 NumInstanceDescriptors = uint64(Data.NumGPUInstanceDescriptors) + Data.NumCPUInstanceDescriptors;
+	const uint64 NumInstanceGroups = uint64(Data.NumGPUInstanceGroups) + Data.NumCPUInstanceGroups;
+
+	return NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor)
+		+ NumInstanceGroups * sizeof(FRayTracingInstanceGroup)
+		+ uint64(Data.NumTransformsToUpload) * 3 * sizeof(FVector4f);
+}
+#endif // STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
+
+void FRayTracingScene::SubmitStats(const RayTracing::FGatherStats& GatherStats)
+{
+#if STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
+	using namespace UE::RayTracingScene::Private;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingScene::SubmitStats);
+
+	check(IsInRenderingThread());
+
+	if (!GPublishFrameStatsHandle.IsValid())
+	{
+		GPublishFrameStatsHandle = FCoreDelegates::OnEndFrameRT.AddStatic(&PublishFrameStats);
+	}
+
+	const bool bScanVisibleInstances = CVarRayTracingSceneInstanceStats.GetValueOnRenderThread() >= 1;
+
+	FFrameStats& Stats = GFrameStats;
+
+	Stats.NumStaticPrimitives += GatherStats.NumStaticPrimitives;
+	Stats.NumDynamicPrimitives += GatherStats.NumDynamicPrimitives;
+	Stats.NumCachedStaticInstances += GatherStats.NumCachedStaticInstances;
+	Stats.NumUncachedStaticInstances += GatherStats.NumUncachedStaticInstances;
+
+	Stats.NumCachedInstancesAdded += NumCachedInstancesAdded;
+	Stats.NumCachedInstancesFreed += NumCachedInstancesFreed;
+	Stats.NumCachedInstanceGeometryUpdates += NumCachedInstanceGeometryUpdates;
+	NumCachedInstancesAdded = 0;
+	NumCachedInstancesFreed = 0;
+	NumCachedInstanceGeometryUpdates = 0;
+
+	const bool bCountCachedInstances = StatsFrame != GStatsFrame;
+	StatsFrame = GStatsFrame;
+
+	for (const FLayer& Layer : Layers)
+	{
+		const int32 CachedSectionSize = int32(Layer.GetCachedInstanceSectionSize());
+
+		if (bCountCachedInstances)
+		{
+			Stats.NumCachedInstances += Layer.NumCachedInstances;
+			Stats.NumCachedInstanceRecords += CachedSectionSize;
+		}
+
+		Stats.NumTransientStaticInstances += Layer.NumTransientStaticInstances;
+		Stats.NumTransientDynamicInstances += Layer.NumTransientDynamicInstances;
+
+		for (int32 ViewIndex : CurrentRendererViewIndices)
+		{
+			const FLayerView& LayerView = Layer.Views[ViewIndex];
+			const FRayTracingInstanceStreamData& StreamData = LayerView.InstanceStream.GetData();
+			const uint32 NumNaniteInstances = GetNumNaniteInstances(LayerView);
+
+			Stats.NumTLASInstances += LayerView.MaxNumInstances;
+			// NumActiveInstances is from a readback of an earlier frame, which could have had more instances.
+			Stats.NumActiveTLASInstances += FMath::Min(LayerView.NumActiveInstances, LayerView.MaxNumInstances);
+			Stats.NumNaniteTLASInstances += NumNaniteInstances;
+			// Update() sizes the TLAS as the regular stream plus the Nanite instances plus the append slots.
+			Stats.NumNaniteAppendTLASInstances += LayerView.MaxNumInstances - LayerView.InstanceStream.GetNumTLASInstances() - NumNaniteInstances;
+			Stats.NumReferencedGeometries += StreamData.ReferencedGeometries.Num();
+			Stats.InstanceUploadBytes += GetInstanceStreamUploadBytes(StreamData);
+			Stats.InstanceUploadBytes += GetInstanceStreamUploadBytes(LayerView.NaniteInstanceStreamData);
+
+			if (bScanVisibleInstances)
+			{
+				// Cached and transient instances share the regular stream, so its TLAS instances are split by scanning the visible cached section.
+				uint64 NumViewCachedTLASInstances = 0;
+
+				for (TConstSetBitIterator BitIt(LayerView.VisibleInstances); BitIt && BitIt.GetIndex() < CachedSectionSize; ++BitIt)
+				{
+					NumViewCachedTLASInstances += Layer.Instances[BitIt.GetIndex()].NumTransforms;
+				}
+
+				Stats.NumCachedTLASInstances += NumViewCachedTLASInstances;
+				Stats.NumTransientTLASInstances += StreamData.NumTLASInstances - NumViewCachedTLASInstances;
+			}
+		}
+	}
+#endif // STATS || COUNTERSTRACE_ENABLED || CSV_PROFILER_STATS
 }
 
 FRayTracingScene::FViewHandle FRayTracingScene::AddView(uint32 ViewKey)
@@ -260,7 +543,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 	bUsedThisFrame = true;
 
-	// Before Build() reads NumActiveInstances to size the compacted TLAS.
+	// Before Build() and SubmitStats() read NumActiveInstances.
 	ProcessStatsReadbacks();
 
 	FRHICommandListBase& RHICmdList = GraphBuilder.RHICmdList;
@@ -282,11 +565,6 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 	const bool bCompactInstanceBuffer = IsRayTracingSceneCompactInstancesEnabled();
 	const bool bNaniteRayTracingCLAS = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS;
-
-	for (int32 ViewIndex : CurrentRendererViewIndices)
-	{
-		ViewParameters[ViewIndex].bUpdatedThisFrame = true;
-	}
 
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
@@ -973,37 +1251,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	// Ready readbacks are applied by ProcessStatsReadbacks() in Update(), before TLAS compaction reads them.
-
-#if STATS
-	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
-
-	// A readback only covers the views of the renderer that enqueued it, so the totals are summed from the per-view results instead,
-	// which hold the newest readback of each view. Every renderer's PostRender overwrites the stats, so the last one of the frame reports all views updated this frame.
-	uint32 NumTLASInstances = 0;
-	uint32 NumActiveInstances = 0;
-
-	for (int32 ViewIndex : ActiveViews)
-	{
-		const FViewParameters& ViewParams = ViewParameters[ViewIndex];
-
-		// Transient views never receive readback results (see the recorded views below) and are already destroyed when a later renderer gets here.
-		if (!ViewParams.bUpdatedThisFrame || ViewParams.ViewKey == 0)
-		{
-			continue;
-		}
-
-		for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
-		{
-			const FLayerView& LayerView = Layers[LayerIndex].Views[ViewIndex];
-			NumTLASInstances += LayerView.MaxNumInstances;
-			NumActiveInstances += FMath::Min(LayerView.NumActiveInstances, LayerView.MaxNumInstances);
-		}
-	}
-
-	SET_DWORD_STAT(STAT_RayTracingTotalInstances, NumTLASInstances);
-	SET_DWORD_STAT(STAT_RayTracingActiveInstances, NumActiveInstances);
-#endif // STATS
+	// Ready readbacks are applied by ProcessStatsReadbacks() in Update(), before TLAS compaction and SubmitStats() read them.
 
 	// copy stats to readback buffer
 	if (InstanceStatsBuffer != nullptr && StatsReadbackNumPending < MaxReadbackBuffers)
@@ -1141,6 +1389,8 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
 	}
 
+	++NumCachedInstancesAdded;
+
 	return { InLayer, InstanceIndex };
 }
 
@@ -1161,6 +1411,8 @@ void FRayTracingScene::FreeCachedInstance(FInstanceHandle Handle)
 	Layer.NaniteInstanceMask[Handle.Index] = false;
 	Layer.CachedInstancesFreeList.Push(Handle.Index);
 	--Layer.NumCachedInstances;
+
+	++NumCachedInstancesFreed;
 }
 
 void FRayTracingScene::FreeCachedInstance(uint32 PackedHandle)
@@ -1189,6 +1441,8 @@ void FRayTracingScene::UpdateCachedInstanceGeometry(FInstanceHandle Handle, FRHI
 		FRayTracingInstanceDebugData& InstanceDebugData = Layer.InstancesDebugData[Handle.Index];
 		InstanceDebugData.GeometryAddress = uint64(GeometryRHI);
 	}
+
+	++NumCachedInstanceGeometryUpdates;
 }
 
 void FRayTracingScene::UpdateCachedInstanceGeometry(uint32 PackedHandle, FRHIRayTracingGeometry* GeometryRHI, int32 InstanceContributionToHitGroupIndex)
@@ -1243,6 +1497,15 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTra
 		check(Layer.Instances.Num() == Layer.InstancesDebugData.Num());
 	}
 
+	if (bDynamic)
+	{
+		++Layer.NumTransientDynamicInstances;
+	}
+	else
+	{
+		++Layer.NumTransientStaticInstances;
+	}
+
 	FLayerView& LayerView = Layer.Views[InViewHandle];
 
 	MarkInstanceVisibleInStream(Layer, LayerView, InstanceIndex);
@@ -1290,7 +1553,7 @@ void FRayTracingScene::MarkInstanceVisible(uint32 Handle, FViewHandle InViewHand
 	MarkInstanceVisible(FInstanceHandle(ERayTracingSceneLayer(Handle >> 24), Handle & 0xFFFFFF), InViewHandle);
 }
 
-uint32 FRayTracingScene::FLayer::GetCachedInstanceSectionSize()
+uint32 FRayTracingScene::FLayer::GetCachedInstanceSectionSize() const
 {
 	return NumCachedInstances + CachedInstancesFreeList.Num();
 }
@@ -1335,6 +1598,8 @@ void FRayTracingScene::Reset()
 
 		Layer.Instances.SetNum(CachedInstanceSectionSize);
 		Layer.NaniteInstanceMask.SetNum(CachedInstanceSectionSize, false);
+		Layer.NumTransientStaticInstances = 0;
+		Layer.NumTransientDynamicInstances = 0;
 		Layer.InstancesDebugData.SetNum(bInstanceDebugDataEnabled ? CachedInstanceSectionSize : 0);
 
 		Layer.InstanceGeometryHandleBuffer = nullptr;
@@ -1384,11 +1649,6 @@ void FRayTracingScene::Reset()
 void FRayTracingScene::EndFrame()
 {
 	Reset();
-
-	for (int32 ViewIndex : ActiveViews)
-	{
-		ViewParameters[ViewIndex].bUpdatedThisFrame = false;
-	}
 
 	// Release the resources if ray tracing wasn't used
 	if (!bUsedThisFrame)

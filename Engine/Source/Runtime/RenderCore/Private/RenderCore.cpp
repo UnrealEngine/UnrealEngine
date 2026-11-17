@@ -147,11 +147,8 @@ DEFINE_STAT(STAT_UpdateAlwaysVisible);
 DEFINE_STAT(STAT_DecompressPrecomputedOcclusion);
 DEFINE_STAT(STAT_ViewVisibilityTime);
 
-DEFINE_STAT(STAT_RayTracingTotalInstances);
-DEFINE_STAT(STAT_RayTracingActiveInstances);
 DEFINE_STAT(STAT_ProcessedPrimitives);
 DEFINE_STAT(STAT_CulledPrimitives);
-DEFINE_STAT(STAT_VisibleRayTracingPrimitives);
 DEFINE_STAT(STAT_StaticallyOccludedPrimitives);
 DEFINE_STAT(STAT_OccludedPrimitives);
 DEFINE_STAT(STAT_OcclusionQueries);

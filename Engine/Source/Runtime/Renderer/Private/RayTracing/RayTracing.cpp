@@ -1888,8 +1888,6 @@ namespace RayTracing
 #endif
 			}
 		}
-
-		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num());
 	}
 
 	struct FAutoInstanceBatch
@@ -2244,8 +2242,6 @@ namespace RayTracing
 					for (int32 ViewIndex = 0; ViewIndex < TaskData.ViewTaskDatas.Num(); ++ViewIndex)
 					{
 						const FGatherInstancesViewTaskData& ViewTaskData = TaskData.ViewTaskDatas[ViewIndex];
-
-						INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, ViewTaskData.DynamicPrimitivesIndices.Num());
 
 						DynamicPrimitivesIndices.Reserve(DynamicPrimitivesIndices.Num() + ViewTaskData.DynamicPrimitivesIndices.Num());
 
@@ -2614,6 +2610,21 @@ namespace RayTracing
 	TConstArrayView<FRayTracingShaderBindingData> GetVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
 	{
 		return TaskData.VisibleShaderBindings;
+	}
+
+	FGatherStats GetGatherStats(const FGatherInstancesTaskData& TaskData)
+	{
+		FGatherStats GatherStats;
+
+		for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+		{
+			GatherStats.NumStaticPrimitives += ViewTaskData.StaticPrimitivesIndices.Num();
+			GatherStats.NumDynamicPrimitives += ViewTaskData.DynamicPrimitivesIndices.Num();
+			GatherStats.NumCachedStaticInstances += ViewTaskData.CachedStaticPrimitives.Num();
+			GatherStats.NumUncachedStaticInstances += ViewTaskData.StaticPrimitives.Num();
+		}
+
+		return GatherStats;
 	}
 
 	bool ShouldExcludeDecals()

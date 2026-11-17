@@ -82,6 +82,21 @@ namespace RayTracing
 	// Must be called after FinishGatherVisibleShaderBindings(...) completes
 	TConstArrayView<FRayTracingShaderBindingData> GetVisibleShaderBindings(FGatherInstancesTaskData& TaskData);
 
+	// Results of the instance gather, summed over the views of one scene renderer.
+	struct FGatherStats
+	{
+		uint32 NumStaticPrimitives = 0;
+		uint32 NumDynamicPrimitives = 0;
+
+		// Visible cached instances, main and decal counted separately.
+		uint32 NumCachedStaticInstances = 0;
+		// Ray tracing instances of the LOD selected by each visible uncached static primitive.
+		uint32 NumUncachedStaticInstances = 0;
+	};
+
+	// Must be called after the ray tracing scene's InitTask completes.
+	FGatherStats GetGatherStats(const FGatherInstancesTaskData& TaskData);
+
 	bool ShouldExcludeDecals();
 }
 
