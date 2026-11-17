@@ -36,6 +36,7 @@
 #include "Styling/AppStyle.h"
 #include "Engine/EngineTypes.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "RenderingThread.h"
 #include "GameFramework/Actor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/CoreSettings.h"
@@ -782,6 +783,16 @@ void UEditorEngine::TeardownPlaySession(FWorldContext& PieWorldContext)
 
 				// Viewport client is cleaned up.  Make sure it's not being accessed.
 				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport->SetViewportClient(nullptr);
+				// Drain in-flight Slate render commands before dropping our last strong reference to
+				// the FSceneViewport. The Slate RHI renderer pins SWindow::GetViewport() into a
+				// transient TSharedPtr on the render thread for the duration of the draw
+				// (FSlateRHIRenderer::DrawWindow_RenderThread). Without this flush, under an uncapped
+				// frame rate (e.g. -UseFixedTimeStep) the game thread can drop this last reference
+				// while that render-thread draw is still running, leaving the RT ref as the last one:
+				// ~FSceneViewport()/Destroy() then runs on the render thread and trips
+				// check(IsInGameThread()) (SceneViewport.cpp). Flushing here guarantees the
+				// destruction runs on the game thread.
+				FlushRenderingCommands();
 				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport.Reset();
 
 				// The window may have already been destroyed in the case that the PIE window close box was pressed 

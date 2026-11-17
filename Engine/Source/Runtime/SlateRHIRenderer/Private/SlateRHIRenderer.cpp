@@ -4,6 +4,7 @@
 #include "Fonts/FontCache.h"
 #include "SlateRHIRenderingPolicy.h"
 #include "SlateRHIRendererSettings.h"
+#include "Async/Async.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
@@ -603,6 +604,7 @@ struct FSlateDrawWindowPassInputs
 	FSlateRHIRenderer* Renderer = nullptr;
 	FSlateWindowElementList* WindowElementList = nullptr;
 	SWindow* Window = nullptr;
+	ISlateViewport* WindowViewport = nullptr;
 	FSlateViewportInfo* ViewportInfo = nullptr;
 	// Snapshot because the game thread sets and clears the renderer's request while earlier draws still run.
 	FSlateScreenshotRequest Screenshot;
@@ -1255,7 +1257,7 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		FRHITexture* OutputTextureRHI = nullptr;
 
 		DrawWindowViewport_RenderThread(
-			  Inputs.Window->GetViewport().Get()
+			  Inputs.WindowViewport
 			, GraphBuilder
 			, Inputs
 			, &ViewportTextureRHI
@@ -1441,7 +1443,28 @@ struct FSlateDrawWindowsCommand : public TConcurrentLinearObject<FSlateDrawWindo
 
 	TArray<FSlateDrawWindowPassInputs, FConcurrentLinearArrayAllocator> Windows;
 	TArray<FRenderThreadUpdateContext, FConcurrentLinearArrayAllocator> DeferredUpdates;
+
+	/**
+	 * Viewports of a draw gathered off the game thread (Slate loading thread), kept alive until the render thread is done with them.
+	 * The game thread can release its own reference at any time there, so the pass inputs' raw viewport pointer is only safe while these are held.
+	 */
+	TArray<TSharedPtr<ISlateViewport>> NonGameThreadViewportReferences;
 };
+
+namespace UE::Slate::Private
+{
+	/** Viewports such as FSceneViewport must be destroyed on the game thread, so the last references are never released on the loading or render thread. */
+	static void ReleaseViewportReferencesOnGameThread(TArray<TSharedPtr<ISlateViewport>>&& ViewportReferences)
+	{
+		if (!ViewportReferences.IsEmpty())
+		{
+			AsyncTask(ENamedThreads::GameThread, [ViewportReferences = MoveTemp(ViewportReferences)]() mutable
+			{
+				ViewportReferences.Reset();
+			});
+		}
+	}
+}
 
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 void FSlateRHIRenderer::CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindow, void* NativeViewHandle)
@@ -1551,6 +1574,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 	struct FWindowToRender
 	{
 		SWindow* Window;
+		ISlateViewport* WindowViewport;
 		FSlateWindowElementList* WindowElementList;
 		FSlateViewportInfo* ViewportInfo;
 		FIntPoint ViewportOffset;
@@ -1565,6 +1589,12 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 	};
 
 	TArray<FWindowToRender, FConcurrentLinearArrayAllocator> WindowsToRender;
+
+	const bool bIsGameThread = IsInGameThread();
+
+	// The pass inputs keep raw viewport pointers, which a viewport's destruction only protects once its draw is queued,
+	// so every gathered viewport stays referenced at least until then (a flush while gathering can pump messages).
+	TArray<TSharedPtr<ISlateViewport>> GatheredViewportReferences;
 
 	if (bAppCanRender)
 	{
@@ -1599,7 +1629,14 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 			float ViewportScaleUI = Window->GetViewportScaleUIOverride();
 			bool bCameraCut = false;
 
-			if (ISlateViewport* Viewport = Window->GetViewport().Get())
+			TSharedPtr<ISlateViewport> PinnedViewport = Window->GetViewport();
+			ISlateViewport* const WindowViewport = PinnedViewport.Get();
+			if (PinnedViewport)
+			{
+				GatheredViewportReferences.Add(MoveTemp(PinnedViewport));
+			}
+
+			if (ISlateViewport* Viewport = WindowViewport)
 			{
 				TSharedPtr<SWidget> ViewportWidget = Viewport->GetWidget().Pin();
 
@@ -1654,6 +1691,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				WindowsToRender.Emplace(FWindowToRender
 				{
 					  .Window                    = Window
+					, .WindowViewport            = WindowViewport
 					, .WindowElementList         = WindowElementList
 					, .ViewportInfo              = ViewportInfo
 					, .ViewportOffset            = ViewportOffset
@@ -1735,6 +1773,7 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 				  .Renderer                  = this
 				, .WindowElementList         = WindowToRender.WindowElementList
 				, .Window                    = WindowToRender.Window
+				, .WindowViewport            = WindowToRender.WindowViewport
 				, .ViewportInfo              = WindowToRender.ViewportInfo
 				, .Screenshot                = ScreenshotState
 				, .CursorPosition            = WindowToRender.CursorPosition
@@ -1756,12 +1795,23 @@ void FSlateRHIRenderer::DrawWindows_Private(FSlateDrawBuffer& WindowDrawBuffer)
 
 	if (!DrawWindowsCommand->IsEmpty())
 	{
+		if (!bIsGameThread)
+		{
+			// Off the game thread, the game thread can drop its own references at any time, so these must outlive the render thread's use.
+			DrawWindowsCommand->NonGameThreadViewportReferences = MoveTemp(GatheredViewportReferences);
+		}
+
 		ENQUEUE_RENDER_COMMAND(SlateDrawWindowsCommand)([this, DrawWindowsCommand = MoveTemp(DrawWindowsCommand)](FRHICommandListImmediate& RHICmdList)
 		{
 			DrawWindows_RenderThread(RHICmdList, DrawWindowsCommand->Windows, DrawWindowsCommand->DeferredUpdates);
+			UE::Slate::Private::ReleaseViewportReferencesOnGameThread(MoveTemp(DrawWindowsCommand->NonGameThreadViewportReferences));
 		});
 
 		check(DeferredUpdateContexts.IsEmpty());
+	}
+	else if (!bIsGameThread)
+	{
+		UE::Slate::Private::ReleaseViewportReferencesOnGameThread(MoveTemp(GatheredViewportReferences));
 	}
 
 	// The caller may release the array after this draw, even if the window was skipped.
