@@ -433,7 +433,10 @@ public sealed class PluginAssemblyGraph
 	/// Writes the analysis to the log.
 	/// </summary>
 	/// <param name="logger">The logger to write to</param>
-	/// <param name="asErrors">Log findings as errors rather than at low verbosity</param>
+	/// <param name="asErrors">
+	/// Log findings as errors rather than at low verbosity, and out of date allowed conflicts as warnings rather than
+	/// at debug verbosity
+	/// </param>
 	/// <returns>True if there are findings, as <see cref="HasFindings"/> counts them</returns>
 	public bool LogFindings(ILogger logger, bool asErrors)
 	{
@@ -471,10 +474,13 @@ public sealed class PluginAssemblyGraph
 			AllowedConflicts,
 			x => LogHostConflict(logger, detailLevel, x));
 
-		LogCategory(logger, LogLevel.Warning, "Unmatched allowed conflicts",
+		// Only a check can say an entry is out of date. Otherwise the plugin assemblies that need it may just not be
+		// among those analysed, as in a staged build that leaves them out.
+		LogLevel unmatchedLevel = asErrors ? LogLevel.Warning : LogLevel.Debug;
+		LogCategory(logger, unmatchedLevel, "Unmatched allowed conflicts",
 			"Nothing conflicts with the host like this any more, so remove these from the allowed list.",
 			UnmatchedAllowedHostConflicts,
-			x => logger.LogWarning("{Detail}", x.Describe()));
+			x => logger.Log(unmatchedLevel, "{Detail}", x.Describe()));
 
 		LogCategory(logger, severeLevel, "Plugin assemblies loaded twice",
 			"Each is also loaded independently, so its types would exist twice, and anything that discovers types across plugin assemblies would miss those built against the other copy. Align the versions concerned, or move the types plugin assemblies share into a host assembly.",

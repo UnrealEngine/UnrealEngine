@@ -649,6 +649,25 @@ public sealed class PluginAssemblyGraphTests
 	}
 
 	[TestMethod]
+	public void UnmatchedAllowedHostConflictIsOnlyWarnedAboutWhenChecking()
+	{
+		// Outside a check, the plugin assemblies that need the entry may just not be among those analysed.
+		AllowedHostConflict allowed = new("Divergent", new Version(3, 3, 0, 0), "3.3.0");
+		FileReference host = WritePluginAssembly("Host", [Package("Divergent", "4.0.1", "4.0.0.0")]);
+		FileReference plugin = WritePluginAssembly("Plugin", []);
+		PluginAssemblyGraph graph = PluginAssemblyGraph.Create([plugin], host, [], [allowed], (_, _) => null);
+		CapturingLogger running = new();
+		CapturingLogger checking = new();
+
+		graph.LogFindings(running, asErrors: false);
+		graph.LogFindings(checking, asErrors: true);
+
+		Assert.IsFalse(running.Entries.Any(x => x.Level > LogLevel.Debug), "nothing should be logged above debug verbosity outside a check");
+		CollectionAssert.Contains(running.Entries.Where(x => x.Level == LogLevel.Debug).Select(x => x.Message).ToArray(), allowed.Describe());
+		CollectionAssert.Contains(checking.Entries.Where(x => x.Level == LogLevel.Warning).Select(x => x.Message).ToArray(), allowed.Describe());
+	}
+
+	[TestMethod]
 	public void AllowedHostConflictForAPlatformNameNothingUsesIsUnmatched()
 	{
 		// The platform's names count whether or not a plugin assembly uses them, so an entry outlasting every use
