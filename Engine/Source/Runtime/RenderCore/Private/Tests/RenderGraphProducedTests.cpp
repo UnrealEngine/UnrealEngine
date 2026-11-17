@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/AutomationTest.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphPrivate.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 
@@ -180,6 +182,104 @@ bool FRenderGraphHasBeenProducedTest::RunTest(const FString& Parameters)
 
 	TestProducedResults(*this, TEXT("SerialSetup"), SerialSetup);
 	TestProducedResults(*this, TEXT("ParallelSetup"), ParallelSetup);
+	return true;
+}
+
+namespace UE::RenderCore::RenderGraphNeverMergeTests
+{
+	BEGIN_SHADER_PARAMETER_STRUCT(FRasterParameters, )
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	EShaderPlatform FindTiledShaderPlatform()
+	{
+		if (FDataDrivenShaderPlatformInfo::IsValid(GMaxRHIShaderPlatform) && FDataDrivenShaderPlatformInfo::GetTargetsTiledGPU(GMaxRHIShaderPlatform))
+		{
+			return GMaxRHIShaderPlatform;
+		}
+
+		for (int32 PlatformIndex = 0; PlatformIndex < SP_NumPlatforms; ++PlatformIndex)
+		{
+			const EShaderPlatform ShaderPlatform = (EShaderPlatform)PlatformIndex;
+
+			if (FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) && FDataDrivenShaderPlatformInfo::GetTargetsTiledGPU(ShaderPlatform))
+			{
+				return ShaderPlatform;
+			}
+		}
+
+		return SP_NumPlatforms;
+	}
+
+	bool ExecuteMergeCase(FRHICommandListImmediate& RHICmdList, EShaderPlatform ShaderPlatform, ERDGPassFlags EmptyPassFlags)
+	{
+		bool bFirstPassSkipsRenderPassEnd = false;
+
+		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("NeverMergeTest"), ERDGBuilderFlags::None, ShaderPlatform);
+
+		const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
+			FIntPoint(4, 4),
+			PF_R8G8B8A8,
+			FClearValueBinding::Black,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+
+		FRDGTextureRef RenderTarget = GraphBuilder.CreateTexture(ColorDesc, TEXT("NeverMergeTest.RenderTarget"));
+
+		FRasterParameters* FirstParameters = GraphBuilder.AllocParameters<FRasterParameters>();
+		FirstParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
+
+		FRDGPass* FirstPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.First"), FirstParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRHICommandList&) {});
+
+		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Empty"), EmptyPassFlags, [FirstPass, &bFirstPassSkipsRenderPassEnd](FRHICommandListImmediate&)
+		{
+			bFirstPassSkipsRenderPassEnd = FirstPass->SkipRenderPassEnd();
+		});
+
+		FRasterParameters* SecondParameters = GraphBuilder.AllocParameters<FRasterParameters>();
+		SecondParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+
+		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Second"), SecondParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRHICommandList&) {});
+
+		GraphBuilder.Execute();
+
+		return bFirstPassSkipsRenderPassEnd;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRenderGraphNeverMergeEmptyPassTest,
+	"System.RenderCore.RDG.NeverMergeEmptyPass",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRenderGraphNeverMergeEmptyPassTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RenderCore::RenderGraphNeverMergeTests;
+
+	const EShaderPlatform ShaderPlatform = FindTiledShaderPlatform();
+
+	if (ShaderPlatform == SP_NumPlatforms)
+	{
+		AddInfo(TEXT("No valid tiled GPU shader platform; render pass merging cannot be exercised."));
+		return true;
+	}
+
+	if (!IsRenderPassMergeEnabled(ShaderPlatform))
+	{
+		AddInfo(TEXT("Render pass merging is disabled; NeverMerge cannot be exercised."));
+		return true;
+	}
+
+	bool bDefaultMerged = false;
+	bool bNeverMergeMerged = false;
+
+	ENQUEUE_RENDER_COMMAND(TestNeverMergeEmptyPass)([ShaderPlatform, &bDefaultMerged, &bNeverMergeMerged](FRHICommandListImmediate& RHICmdList)
+	{
+		bDefaultMerged = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::None);
+		bNeverMergeMerged = ExecuteMergeCase(RHICmdList, ShaderPlatform, ERDGPassFlags::NeverMerge);
+	});
+	FlushRenderingCommands();
+
+	TestTrue(TEXT("Default.FirstPassSkipsRenderPassEnd"), bDefaultMerged);
+	TestFalse(TEXT("NeverMerge.FirstPassSkipsRenderPassEnd"), bNeverMergeMerged);
 	return true;
 }
 
