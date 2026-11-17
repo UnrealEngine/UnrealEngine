@@ -165,9 +165,9 @@ void FLevelSequencePreviewLanguageSpec::Define()
 		}
 		{
 			// The editor drops a transaction that changes nothing, and the undo below would then reach an earlier one.
+			// The edit is on the section because undoing a change to the sound rebuilds its audio, and this wave has none.
 			const FScopedTransaction Transaction(FText::FromString(Title));
-			SourceSound->Modify();
-			SourceSound->Volume += 0.1f;
+			Section->SetIsLocked(!Section->IsLocked());
 			SetPreviewLanguage(Sequence, TEXT("fr"));
 		}
 		if (!TestEqual(TEXT("The transaction is kept"), GetNextUndoTitle(), Title))
