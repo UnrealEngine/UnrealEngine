@@ -3896,7 +3896,8 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 		NumVisiblePrimitives = 0;
 	}
 
-	const uint32 NumWorkerThreads = FMath::Min(LowLevelTasks::FScheduler::Get().GetNumWorkers(), 16u);
+	// note: The worker count can read zero while FScheduler::RestartWorkers is joining and restarting workers
+	const uint32 NumWorkerThreads = FMath::Clamp(LowLevelTasks::FScheduler::Get().GetNumWorkers(), 1u, 16u);
 
 	// These values tune the task granularity based on number of primitives in the scene and the number of worker tasks available.
 	const uint32 NumAlwaysVisibleTasksPerThread = 2;
@@ -3958,7 +3959,7 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 			}
 			else if (FSceneViewState* ViewState = GetSceneViewState(*Views[ViewIndex]))
 			{
-				MaxQueriesPerTask = FMath::DivideAndRoundUp(ViewState->Occlusion.NumRequestedQueries, FMath::Max(1u, NumWorkerThreads) * NumOcclusionCullTasksPerThread);
+				MaxQueriesPerTask = FMath::DivideAndRoundUp(ViewState->Occlusion.NumRequestedQueries, NumWorkerThreads * NumOcclusionCullTasksPerThread);
 			}
 
 			MaxQueriesPerTask = FMath::Max(MaxQueriesPerTask, OcclusionCull.MinQueriesPerTask);
