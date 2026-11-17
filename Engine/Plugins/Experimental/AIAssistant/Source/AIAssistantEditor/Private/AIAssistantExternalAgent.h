@@ -19,11 +19,33 @@ class UAIAssistantContextUser;
 
 namespace UE::AIAssistant
 {
+	// What a search for a program name did about the npm directory.
+	enum class EExternalAgentNpmSearch : uint8
+	{
+		// The search did not get to the directory: PATH has the program, the platform is Mac or Linux, or
+		// APPDATA is unset.
+		NotConsidered,
+		// The search looked in the directory after PATH.
+		Searched,
+		// The search did not look in the directory after PATH, because PATH has no node. When PATH has the
+		// directory, the search of PATH looked in it.
+		SkippedWithoutNode,
+	};
+
+	// What a search for a program name found, and where the search looked.
+	struct FExternalAgentProgramSearch
+	{
+		// The full path of the program found, or an empty string.
+		FString Program;
+		// What the search did about the npm directory after PATH.
+		EExternalAgentNpmSearch NpmSearch = EExternalAgentNpmSearch::NotConsidered;
+	};
+
 	// The editor services and project directory used to resolve and approve settings agents.
 	struct FExternalAgentEnvironment
 	{
-		// Returns the full path of the program found for a program name, or an empty string.
-		TFunction<FString(const FString&)> FindProgram;
+		// Searches for a program name.
+		TFunction<FExternalAgentProgramSearch(const FString&)> FindProgram;
 		// Returns whether the user approved the command line with this approval key.
 		TFunction<bool(const FString&)> IsApproved;
 		// Asks the user to approve the agent, whose command is a full path, under the approval key
@@ -226,8 +248,9 @@ namespace UE::AIAssistant
 	// the program, the function also searches AppDataVariable\npm. The Node.js installer configures
 	// npm to install the programs of global packages there, and adds that directory to PATH only
 	// for the account that ran the installer. Those programs start node by name, so the function
-	// searches the directory only when PathVariable has node.
-	FString FindProgramOnPathOrInNpmDirectory(
+	// searches the directory only when PathVariable has node. The result tells whether the function
+	// searched the directory, or skipped it because PathVariable has no node.
+	FExternalAgentProgramSearch FindProgramOnPathOrInNpmDirectory(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable, const FString& AppDataVariable);
 
 	// Approval notifications waiting for the user's answer, by approval key.

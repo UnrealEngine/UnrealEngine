@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
@@ -171,18 +172,74 @@ namespace UE::AIAssistant
 #endif
 		}
 
+		// Returns the first runnable file that the name matches in the absolute directories, or an empty
+		// string. On Windows, a name without an extension also matches each extension in PathExtVariable.
+		FString FindProgramInDirectories(
+			const FString& Name, TConstArrayView<FString> Directories, const FString& PathExtVariable)
+		{
+			TArray<FString> Extensions = {FString()};
+#if PLATFORM_WINDOWS
+			if (FPaths::GetExtension(Name).IsEmpty())
+			{
+				Extensions.Reset();
+				(PathExtVariable.IsEmpty() ? FString(TEXT(".COM;.EXE;.BAT;.CMD")) : PathExtVariable)
+					.ParseIntoArray(Extensions, TEXT(";"));
+			}
+#else
+			(void)PathExtVariable;
+#endif
+			for (const FString& Directory : Directories)
+			{
+				// A relative entry would resolve against the editor's working directory.
+				if (Directory.IsEmpty() || FPaths::IsRelative(Directory))
+				{
+					continue;
+				}
+				for (const FString& Extension : Extensions)
+				{
+					const FString Candidate = FPaths::Combine(Directory, Name + Extension);
+					if (IsRunnableFile(Candidate))
+					{
+						return Candidate;
+					}
+				}
+			}
+			return FString();
+		}
+
 		// Restarting the editor keeps the PATH of the program that started it, which predates an install that changed PATH.
 		FText AddLauncherRestartHint(const FText& Message)
 		{
 			return FText::Format(LOCTEXT("LauncherRestartHint", "{0} If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."), Message);
 		}
 
+		// Says that the editor found no program by the name, and names the places the editor searched.
+		FText DescribeProgramSearch(const FText& Command, EExternalAgentNpmSearch NpmSearch)
+		{
+			// The directory is an argument, because the text gatherer would read its backslash and n as a line break.
+			const FText NpmDirectory = FText::FromString(TEXT("%APPDATA%\\npm"));
+			switch (NpmSearch)
+			{
+			case EExternalAgentNpmSearch::Searched:
+				return FText::Format(
+					LOCTEXT("ProgramNotInNpmDirectory", "Could not find {0} on PATH or in {1}."), Command, NpmDirectory);
+			case EExternalAgentNpmSearch::SkippedWithoutNode:
+				return FText::Format(
+					LOCTEXT("ProgramNotOnPathWithoutNode", "Could not find {0} on PATH, and did not add {1} to the search because PATH has no node."),
+					Command, NpmDirectory);
+			default:
+				return FText::Format(LOCTEXT("ProgramNotOnPath", "Could not find {0} on PATH."), Command);
+			}
+		}
+
 		struct FProgramError
 		{
-			// Whether PATH has no program by the name, as opposed to a command the editor refuses.
+			// Whether the search found no program by the name, as opposed to a command the editor refuses.
 			bool bNotFound = false;
 			// A sentence that names the command.
 			FText Reason;
+			// What the search that found no program did about the npm directory.
+			EExternalAgentNpmSearch NpmSearch = EExternalAgentNpmSearch::NotConsidered;
 		};
 
 		// Returns the full path of the program to run, or why the command cannot run.
@@ -190,6 +247,7 @@ namespace UE::AIAssistant
 		{
 			const FText Shown = FText::FromString(FormatCommandLine(FExternalAgentLaunch{Command, {}}));
 			FString Program;
+			EExternalAgentNpmSearch NpmSearch = EExternalAgentNpmSearch::NotConsidered;
 			if (FPaths::IsRelative(Command))
 			{
 				// Search only bare program names, because relative paths depend on the editor's working directory.
@@ -197,7 +255,12 @@ namespace UE::AIAssistant
 				{
 					return MakeError(FProgramError{false, FText::Format(LOCTEXT("ProgramRelative", "{0} is a relative path, which depends on the editor's working directory. Give a full path, or a program name found on PATH."), Shown)});
 				}
-				Program = Environment.FindProgram ? Environment.FindProgram(Command) : FString();
+				if (Environment.FindProgram)
+				{
+					FExternalAgentProgramSearch Search = Environment.FindProgram(Command);
+					Program = MoveTemp(Search.Program);
+					NpmSearch = Search.NpmSearch;
+				}
 			}
 			else if (!FPaths::FileExists(Command))
 			{
@@ -213,7 +276,12 @@ namespace UE::AIAssistant
 			}
 			if (Program.IsEmpty())
 			{
-				return MakeError(FProgramError{true, AddLauncherRestartHint(FText::Format(LOCTEXT("ProgramNotFound", "{0} could not be found. Install it, then restart the editor so it can find the program on PATH, or give a full path."), Shown))});
+				return MakeError(FProgramError{
+					true,
+					AddLauncherRestartHint(FText::Format(
+						LOCTEXT("ProgramNotFoundAdvice", "{0} Install it, then restart the editor, or give a full path."),
+						DescribeProgramSearch(Shown, NpmSearch))),
+					NpmSearch});
 			}
 			if (!IsFullPath(Program))
 			{
@@ -314,6 +382,8 @@ namespace UE::AIAssistant
 			FString ApprovalKey;
 			// Why the command cannot run, while not found or refused.
 			FText Problem;
+			// What the search that found no program did about the npm directory.
+			EExternalAgentNpmSearch NpmSearch = EExternalAgentNpmSearch::NotConsidered;
 		};
 
 		FResolvedAgent ResolveAgent(const TOptional<FExternalAgentLaunch>& Selected, const FExternalAgentEnvironment& Environment)
@@ -329,6 +399,7 @@ namespace UE::AIAssistant
 			{
 				Resolved.State = Program.GetError().bNotFound ? EResolvedAgentState::NotFound : EResolvedAgentState::Refused;
 				Resolved.Problem = Program.GetError().Reason;
+				Resolved.NpmSearch = Program.GetError().NpmSearch;
 				return Resolved;
 			}
 			// Approve the program found, so the editor asks again when PATH later finds a different program.
@@ -351,28 +422,64 @@ namespace UE::AIAssistant
 			return Resolved;
 		}
 
-		FText DescribeMissingProgram(EAIAssistantExternalAgent Agent, const FText& Command)
+		// Describes an agent whose program the editor did not find: where the editor searched, how to install the
+		// agent, and for a preset how to run a program in another directory as the Custom agent.
+		FText DescribeMissingProgram(EAIAssistantExternalAgent Agent, const FResolvedAgent& Resolved)
 		{
+			// Until a program is found, the command is shown as written, with the same escapes.
+			const FText NotFound = DescribeProgramSearch(
+				FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}})), Resolved.NpmSearch);
 			FText Message;
+			// The program of an npm package starts the node beside it, or else node by name.
+			bool bStartsNode = false;
 			switch (Agent)
 			{
 			case EAIAssistantExternalAgent::ClaudeCode:
-				Message = FText::Format(LOCTEXT("StatusNotFoundClaudeCode", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusInstallClaudeCode", "{0} Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor."), NotFound);
+				bStartsNode = true;
 				break;
 			case EAIAssistantExternalAgent::Codex:
-				Message = FText::Format(LOCTEXT("StatusNotFoundCodex", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusInstallCodex", "{0} Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor."), NotFound);
+				bStartsNode = true;
 				break;
 			case EAIAssistantExternalAgent::Cursor:
-				Message = FText::Format(LOCTEXT("StatusNotFoundCursor", "Could not find {0}. Install the Cursor CLI, then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusInstallCursor", "{0} Install the Cursor CLI, then restart the editor."), NotFound);
 				break;
 			case EAIAssistantExternalAgent::OpenCode:
-				Message = FText::Format(LOCTEXT("StatusNotFoundOpenCode", "Could not find {0}. Install the OpenCode CLI, then restart the editor."), Command);
+				Message = FText::Format(LOCTEXT("StatusInstallOpenCode", "{0} Install the OpenCode CLI, then restart the editor."), NotFound);
 				break;
 			default:
-				Message = FText::Format(LOCTEXT("StatusCustomNotFound", "Could not find {0} on PATH. Give its full path, or install it and restart the editor."), Command);
-				break;
+				return AddLauncherRestartHint(FText::Format(
+					LOCTEXT("StatusCustomGivePath", "{0} Give its full path, or install it and restart the editor."), NotFound));
 			}
-			return AddLauncherRestartHint(Message);
+			Message = AddLauncherRestartHint(Message);
+			// The settings list the Custom agent under this name, which a localized editor translates.
+			const FText Custom = StaticEnum<EAIAssistantExternalAgent>()->GetDisplayNameTextByValue(
+				static_cast<int64>(EAIAssistantExternalAgent::Custom));
+			// On Windows the editor starts a full path as written, and npm writes a script without an extension
+			// beside each .cmd file, so the Windows texts name the extension.
+			if (bStartsNode)
+			{
+#if PLATFORM_WINDOWS
+				return FText::Format(
+					LOCTEXT("StatusUseCustomWithNodeWindows", "{0} If the program is in another directory and PATH has node, select {1} and enter the full path of its .cmd file."),
+					Message, Custom);
+#else
+				return FText::Format(
+					LOCTEXT("StatusUseCustomWithNode", "{0} If the program is in another directory and PATH has node, select {1} and enter its full path."),
+					Message, Custom);
+#endif
+			}
+			const FText Arguments = FText::FromString(FString::Join(Resolved.Agent.Arguments, TEXT(" ")));
+#if PLATFORM_WINDOWS
+			return FText::Format(
+				LOCTEXT("StatusUseCustomWithArgumentsWindows", "{0} If the program is in another directory, select {1}, add {2} to its arguments, and enter the program's full path with its file extension."),
+				Message, Custom, Arguments);
+#else
+			return FText::Format(
+				LOCTEXT("StatusUseCustomWithArguments", "{0} If the program is in another directory, select {1}, add {2} to its arguments, and enter the program's full path."),
+				Message, Custom, Arguments);
+#endif
 		}
 
 		FString DescribeResolvedAgent(const UAIAssistantContextUser& Settings, const FResolvedAgent& Resolved)
@@ -383,9 +490,7 @@ namespace UE::AIAssistant
 			case EResolvedAgentState::NoCommand:
 				return LOCTEXT("StatusNoCommand", "Enter the program for the Custom agent.").ToString();
 			case EResolvedAgentState::NotFound:
-				// Until a program is found, the command is shown as written, with the same escapes.
-				return DescribeMissingProgram(
-					Settings.ExternalAgent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
+				return DescribeMissingProgram(Settings.ExternalAgent, Resolved).ToString();
 			case EResolvedAgentState::Refused:
 				return Resolved.Problem.ToString();
 			case EResolvedAgentState::NotApproved:
@@ -555,7 +660,7 @@ namespace UE::AIAssistant
 			FExternalAgentEnvironment Environment;
 			// Searched each time: PATH can change while the editor runs, and a found program can stop being
 			// runnable. The list resolves a handful of programs, and only when it is sent.
-			Environment.FindProgram = [](const FString& Name) -> FString
+			Environment.FindProgram = [](const FString& Name) -> FExternalAgentProgramSearch
 			{
 				return FindProgramOnPathOrInNpmDirectory(
 					Name,
@@ -738,8 +843,7 @@ namespace UE::AIAssistant
 			case EResolvedAgentState::NotFound:
 				Entry.bSelectable = false;
 				Entry.Status = TEXT("not_found");
-				Entry.StatusText = DescribeMissingProgram(
-					Preset.Agent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
+				Entry.StatusText = DescribeMissingProgram(Preset.Agent, Resolved).ToString();
 				break;
 			// The page offers approval for both, and a refused command explains itself in the status text.
 			case EResolvedAgentState::Refused:
@@ -1215,52 +1319,40 @@ namespace UE::AIAssistant
 	FString FindProgramOnPath(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable)
 	{
-		TArray<FString> Extensions = {FString()};
-#if PLATFORM_WINDOWS
-		if (FPaths::GetExtension(Name).IsEmpty())
-		{
-			Extensions.Reset();
-			(PathExtVariable.IsEmpty() ? FString(TEXT(".COM;.EXE;.BAT;.CMD")) : PathExtVariable)
-				.ParseIntoArray(Extensions, TEXT(";"));
-		}
-#else
-		(void)PathExtVariable;
-#endif
 		TArray<FString> Directories;
 		PathVariable.ParseIntoArray(Directories, FPlatformMisc::GetPathVarDelimiter());
 		for (FString& Directory : Directories)
 		{
 			Directory.TrimQuotesInline();
-			// A relative entry would resolve against the editor's working directory.
-			if (Directory.IsEmpty() || FPaths::IsRelative(Directory))
-			{
-				continue;
-			}
-			for (const FString& Extension : Extensions)
-			{
-				const FString Candidate = FPaths::Combine(Directory, Name + Extension);
-				if (IsRunnableFile(Candidate))
-				{
-					return Candidate;
-				}
-			}
 		}
-		return FString();
+		return FindProgramInDirectories(Name, Directories, PathExtVariable);
 	}
 
-	FString FindProgramOnPathOrInNpmDirectory(
+	FExternalAgentProgramSearch FindProgramOnPathOrInNpmDirectory(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable, const FString& AppDataVariable)
 	{
-		FString Program = FindProgramOnPath(Name, PathVariable, PathExtVariable);
+		FExternalAgentProgramSearch Search;
+		Search.Program = FindProgramOnPath(Name, PathVariable, PathExtVariable);
 #if PLATFORM_WINDOWS
-		if (Program.IsEmpty() && !FindProgramOnPath(TEXT("node"), PathVariable, PathExtVariable).IsEmpty())
+		const FString NpmDirectory = FPaths::Combine(AppDataVariable, TEXT("npm"));
+		// An unset APPDATA gives a relative directory, which no search looks in.
+		if (Search.Program.IsEmpty() && !FPaths::IsRelative(NpmDirectory))
 		{
-			Program = FindProgramOnPath(Name, FPaths::Combine(AppDataVariable, TEXT("npm")), PathExtVariable);
+			if (FindProgramOnPath(TEXT("node"), PathVariable, PathExtVariable).IsEmpty())
+			{
+				Search.NpmSearch = EExternalAgentNpmSearch::SkippedWithoutNode;
+			}
+			else
+			{
+				// Searched as one directory, because a profile path can contain the delimiter of PATH.
+				Search.Program = FindProgramInDirectories(Name, MakeArrayView(&NpmDirectory, 1), PathExtVariable);
+				Search.NpmSearch = EExternalAgentNpmSearch::Searched;
+			}
 		}
 #else
 		(void)AppDataVariable;
 #endif
-		return Program;
+		return Search;
 	}
 
 	void FExternalAgentSwitchWait::HandleConversationUpdated(const FConversationUpdateEvent& Event, double NowSeconds)
