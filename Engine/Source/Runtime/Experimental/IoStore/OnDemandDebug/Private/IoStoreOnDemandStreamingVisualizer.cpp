@@ -1791,10 +1791,14 @@ StreamingVisualizer::Overlay::EColor FIoStoreOnDemandStreamingVisualizer::GetAss
 	OutPulseAge = -1.0f;
 
 	const FTrackedAsset* Tracked = TrackedAssets.Find(FObjectKey(&Asset));
+	if (!Tracked)
+	{
+		return Overlay::EColor::Resident;
+	}
 
 	Overlay::EColor ArrivalColor = Overlay::EColor::Resident;
 	double ArrivalAge = 0.0;
-	if (Tracked && Tracked->LastArrivalSource != EArrivalSource::None)
+	if (Tracked->LastArrivalSource != EArrivalSource::None)
 	{
 		ArrivalAge = Now - Tracked->LastArrivalTime;
 		switch (Tracked->LastArrivalSource)
@@ -1810,7 +1814,7 @@ StreamingVisualizer::Overlay::EColor FIoStoreOnDemandStreamingVisualizer::GetAss
 		}
 	}
 
-	if (Tracked && Tracked->LastCancelTime >= 0.0 && Now - Tracked->LastCancelTime < CancelFlashSeconds
+	if (Tracked->LastCancelTime >= 0.0 && Now - Tracked->LastCancelTime < CancelFlashSeconds
 		&& (ArrivalColor == Overlay::EColor::Resident || Tracked->LastCancelTime >= Tracked->LastArrivalTime))
 	{
 		OutPulseAge = float(Now - Tracked->LastCancelTime);
@@ -1824,11 +1828,11 @@ StreamingVisualizer::Overlay::EColor FIoStoreOnDemandStreamingVisualizer::GetAss
 		return ArrivalColor;
 	}
 
-	if (Tracked && Tracked->SendingIasRequests > 0)
+	if (Tracked->SendingIasRequests > 0)
 	{
 		return Overlay::EColor::DownloadingIas;
 	}
-	if (Tracked && Tracked->PendingIasRequests > 0)
+	if (Tracked->PendingIasRequests > 0)
 	{
 		return Overlay::EColor::QueuedIas;
 	}
