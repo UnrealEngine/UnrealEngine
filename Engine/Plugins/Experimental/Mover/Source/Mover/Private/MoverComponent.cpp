@@ -28,11 +28,13 @@
 #include "Engine/ScopedMovementUpdate.h"
 #include "Engine/World.h"
 #include "GameFramework/PhysicsVolume.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectIterator.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
 #include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
@@ -96,6 +98,15 @@ namespace MoverComponentConstants
 
 
 static constexpr float ROTATOR_TOLERANCE = (1e-3f);
+
+static bool IsAvailableBackendClass(const UClass* Class)
+{
+	return Class
+		&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+		&& Class->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass())
+		&& !Class->GetName().StartsWith(TEXT("SKEL_"))
+		&& !Class->GetName().StartsWith(TEXT("REINST_"));
+}
 
 UMoverComponent::UMoverComponent()
 {
@@ -214,6 +225,84 @@ void UMoverComponent::UninitializeComponent()
 	}
 
 	Super::UninitializeComponent();
+}
+
+
+void UMoverComponent::SetBackendClass(TSubclassOf<UObject> InBackendClass)
+{
+	if (!IsAvailableBackendClass(InBackendClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: '%s' is not a valid backend class. GetAvailableBackendClasses lists the valid classes."),
+			*GetNameSafe(InBackendClass)));
+		return;
+	}
+
+	if (!InBackendClass->IsChildOf<UActorComponent>())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: '%s' is not an actor component. BackendClass can only create actor component liaisons."),
+			*InBackendClass->GetName()));
+		return;
+	}
+
+	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s is a class default or template object, so the change would apply to every instance."),
+			*GetPathName()));
+		return;
+	}
+
+	if (!ShouldCreateBackend())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s has an injected backend, so BackendClass is not used."),
+			*GetPathName()));
+		return;
+	}
+
+	// BackendClass does not replicate, so a change in a game world could give the server and clients different liaison classes.
+	const UWorld* MyWorld = GetWorld();
+	if (MyWorld && MyWorld->IsGameWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s is in a game world. Set it in the editor world before PIE starts."),
+			*GetPathName()));
+		return;
+	}
+
+	const AActor* MyOwner = GetOwner();
+	if (const UActorComponent* ExistingLiaison = MyOwner ? MyOwner->FindComponentByInterface(UMoverBackendLiaisonInterface::StaticClass()) : nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s already has the liaison component '%s', which is used instead of BackendClass."),
+			*GetNameSafe(MyOwner), *ExistingLiaison->GetName()));
+		return;
+	}
+
+	Modify();
+	BackendClass = InBackendClass.Get();
+}
+
+
+UObject* UMoverComponent::GetBackendLiaison() const
+{
+	UObject* Liaison = BackendLiaisonComp.GetObject();
+	const UWorld* MyWorld = GetWorld();
+	if (!Liaison && MyWorld && MyWorld->IsGameWorld())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetBackendLiaison: %s has no backend liaison."), *GetPathName()));
+	}
+	return Liaison;
+}
+
+
+TArray<TSubclassOf<UObject>> UMoverComponent::GetAvailableBackendClasses()
+{
+	TArray<TSubclassOf<UObject>> BackendClasses;
+	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	{
+		if (IsAvailableBackendClass(*ClassIt))
+		{
+			BackendClasses.Add(*ClassIt);
+		}
+	}
+	return BackendClasses;
 }
 
 

@@ -781,6 +781,22 @@ public:	// Queries
 	UFUNCTION(BlueprintPure, Category = Mover)
 	bool IsBackendAsync() const { return BackendLiaisonComp && BackendLiaisonComp->IsAsync(); }
 
+	/**
+	 * Overrides BackendClass on this instance only. Reports a script error and changes nothing in a game world, on a class default
+	 * or template object, if the component's backend is injected, if the owner already has a liaison component, or if the class is
+	 * not an actor component, because BackendClass can only create actor component liaisons.
+	 */
+	UFUNCTION(Category = Mover, meta = (PythonCallable))
+	MOVER_API void SetBackendClass(TSubclassOf<UObject> InBackendClass);
+
+	/** Returns null outside of play. Reports a script error in a game world if the component has no liaison. */
+	UFUNCTION(Category = Mover, meta = (PythonCallable))
+	MOVER_API UObject* GetBackendLiaison() const;
+
+	/** Returns the loaded classes that implement MoverBackendLiaisonInterface. SetBackendClass accepts only the actor components among them. */
+	UFUNCTION(Category = Mover, meta = (PythonCallable))
+	static MOVER_API TArray<TSubclassOf<UObject>> GetAvailableBackendClasses();
+
 	// Find a ticking function by Mover tick phase, queried from the backend liaison.
 	// It's fine to use the returned tick function to add tick dependencies, but don't enable or disable it manually: the backend manages that,
 	// and may rely on its tick functions being enabled together.
@@ -943,7 +959,8 @@ protected:
 	MOVER_API bool ValidateSetup(class FDataValidationContext& ValidationErrors) const;
 	MOVER_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
-	UFUNCTION()
+	/** Returns the valid values for StartingMovementMode: an empty entry for none, then each key of MovementModes. */
+	UFUNCTION(meta = (PythonCallable))
 	MOVER_API TArray<FString> GetStartingMovementModeNames();
 	#endif // WITH_EDITOR
 
