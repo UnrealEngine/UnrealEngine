@@ -1303,6 +1303,8 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 
 	if (bIsRequestInvalid)
 	{
+		UE_LOGF(LogMediaUtils, Warning, "Player open rejected (Reason=CreateFailed, Factory=%ls, Instance=%llu, Player=%ls)",
+			PlayerFactory ? *PlayerFactory->GetPlayerName().ToString() : TEXT("None"), (unsigned long long)NewPlayerInstanceID, *PlayerGuid.ToString());
 		NotifyLifetimeManagerDelegate_PlayerCreateFailed();
 		// Make sure we don't get called from the "tickable" thread anymore - no need as we have no player
 		MediaModule->GetTicker().RemoveTickable(AsShared());
@@ -1326,6 +1328,8 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 	// open the new media source
 	if (!Player->Open(Url, Options, PlayerOptions))
 	{
+		UE_LOGF(LogMediaUtils, Warning, "Player open rejected (Reason=PlayerOpenFailed, Factory=%ls, Instance=%llu, Player=%ls)",
+			PlayerFactory ? *PlayerFactory->GetPlayerName().ToString() : TEXT("None"), (unsigned long long)NewPlayerInstanceID, *PlayerGuid.ToString());
 		NotifyLifetimeManagerDelegate_PlayerCreateFailed();
 		CurrentUrl.Empty();
 		ActivePlayerOptions.Reset();
@@ -1753,6 +1757,8 @@ bool FMediaPlayerFacade::SetRate(float Rate)
 	// Attempt to set the rate...
 	if (!Player->GetControls().SetRate(Rate))
 	{
+		UE_LOGF(LogMediaUtils, Warning, "Playback rate change failed (Requested=%.3f, Effective=%.3f, Reason=PlayerRejected, Player=%ls)",
+			RequestedRate, CurrentRate, *PlayerGuid.ToString());
 		return false;
 	}
 
@@ -2391,6 +2397,8 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 				}
 				else
 				{
+					UE_LOGF(LogMediaUtils, Warning, "Media track selection rejected (Reason=PlayerRejected, TrackType=%ls, Requested=%d, Effective=%d, Available=%d, Player=%ls)",
+						*MediaUtils::TrackTypeToString(static_cast<EMediaTrackType>(Idx)), UserSelection, TrackSelection.PlayerSelection[Idx], Tracks.GetNumTracks(static_cast<EMediaTrackType>(Idx)), *PlayerGuid.ToString());
 					// Track selection failed. Patch the user selection to be what we know of the player's, so we do not reattempt this over and over...
 					TrackSelection.UserSelection[Idx] = TrackSelection.PlayerSelection[Idx];
 				}
@@ -2400,6 +2408,14 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 
 	if (bChanges)
 	{
+		UE_LOGF(LogMediaUtils, Log, "Applied media track selection (Audio=%d/%d '%ls', Video=%d/%d, Subtitle=%d/%d '%ls', Caption=%d/%d, Metadata=%d/%d, Player=%ls)",
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Audio], Tracks.GetNumTracks(EMediaTrackType::Audio),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Audio] >= 0 ? *Tracks.GetTrackLanguage(EMediaTrackType::Audio, TrackSelection.PlayerSelection[(int32)EMediaTrackType::Audio]) : TEXT(""),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Video], Tracks.GetNumTracks(EMediaTrackType::Video),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Subtitle], Tracks.GetNumTracks(EMediaTrackType::Subtitle),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Subtitle] >= 0 ? *Tracks.GetTrackLanguage(EMediaTrackType::Subtitle, TrackSelection.PlayerSelection[(int32)EMediaTrackType::Subtitle]) : TEXT(""),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Caption], Tracks.GetNumTracks(EMediaTrackType::Caption),
+			TrackSelection.PlayerSelection[(int32)EMediaTrackType::Metadata], Tracks.GetNumTracks(EMediaTrackType::Metadata), *PlayerGuid.ToString());
 		if (!Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::IsTrackSwitchSeamless))
 		{
 			Flush();

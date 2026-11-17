@@ -277,6 +277,7 @@ void UMediaSoundComponent::UpdatePlayer()
 		CachedTime = FTimespan::Zero();
 
 		UE::TScopeLock Lock(CriticalSection);
+		UE_CLOGF(SampleQueue.IsValid(), LogMediaAssets, Log, "Detached audio sink (Reason=PlayerCleared, Component=%ls, Owner=%ls)", *GetName(), *GetNameSafe(GetOwner()));
 		SampleQueue.Reset();
 		MediaSoundGenerator.Reset();
 		return;
@@ -306,6 +307,8 @@ void UMediaSoundComponent::UpdatePlayer()
 				}
 			}
 			CurrentPlayerFacade = PlayerFacade;
+			UE_LOGF(LogMediaAssets, Log, "Attached audio sink (Component=%ls, Owner=%ls, OutputChannels=%d, Spectral=%d, Envelope=%d, Player=%ls)",
+				*GetName(), *GetNameSafe(GetOwner()), NumChannels, (int32)bSpectralAnalysisEnabled, (int32)bEnvelopeFollowingEnabled, *PlayerFacade->GetGuid().ToString());
 		}
 	}
 	else
@@ -315,6 +318,7 @@ void UMediaSoundComponent::UpdatePlayer()
 		if(!IsActive())
 		{
 			UE::TScopeLock Lock(CriticalSection);
+			UE_CLOGF(SampleQueue.IsValid(), LogMediaAssets, Log, "Detached audio sink (Reason=Inactive, Component=%ls, Owner=%ls, Player=%ls)", *GetName(), *GetNameSafe(GetOwner()), *PlayerFacade->GetGuid().ToString());
 			SampleQueue.Reset();
 			CurrentPlayerFacade.Reset();
 		}
@@ -384,6 +388,7 @@ void UMediaSoundComponent::OnUnregister()
 {
 	{
 		UE::TScopeLock Lock(CriticalSection);
+		UE_CLOGF(SampleQueue.IsValid(), LogMediaAssets, Log, "Detached audio sink (Reason=Unregistered, Component=%ls, Owner=%ls)", *GetName(), *GetNameSafe(GetOwner()));
 		SampleQueue.Reset();
 	}
 	CurrentPlayerFacade.Reset();
@@ -421,6 +426,7 @@ void UMediaSoundComponent::Deactivate()
 		SetComponentTickEnabled(false);
 		{
 			UE::TScopeLock Lock(CriticalSection);
+			UE_CLOGF(SampleQueue.IsValid(), LogMediaAssets, Log, "Detached audio sink (Reason=Deactivated, Component=%ls, Owner=%ls)", *GetName(), *GetNameSafe(GetOwner()));
 			SampleQueue.Reset();
 		}
 		CurrentPlayerFacade.Reset();

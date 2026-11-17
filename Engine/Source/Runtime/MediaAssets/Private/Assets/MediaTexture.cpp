@@ -263,6 +263,9 @@ void UMediaTexture::BeginDestroy()
 		ClockSink.Reset();
 	}
 
+	UE_CLOGF(CurrentGuid.IsValid() && CurrentGuid != DefaultGuid, LogMediaAssets, Log, "Unbound media player from texture (Texture=%ls, Reason=Destroyed, Player=%ls)",
+		*GetName(), *CurrentGuid.ToString());
+
 	//Unregister the last rendered Guid
 	const FGuid LastRendered = GetExternalTextureGuid();
 	if (LastRendered.IsValid())
@@ -599,6 +602,8 @@ void UMediaTexture::JustInTimeRender()
 
 void UMediaTexture::UpdateSampleInfo(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> & Sample)
 {
+	const float PreviousAspectRatio = CurrentAspectRatio;
+	const MediaTextureOrientation PreviousOrientation = CurrentOrientation;
 	CurrentAspectRatio = (float)Sample->GetAspectRatio();
 	switch (Sample->GetOrientation())
 	{
@@ -607,6 +612,14 @@ void UMediaTexture::UpdateSampleInfo(const TSharedPtr<IMediaTextureSample, ESPMo
 		case EMediaOrientation::CW180: CurrentOrientation = MTORI_CW180; break;
 		case EMediaOrientation::CW270: CurrentOrientation = MTORI_CW270; break;
 		default: CurrentOrientation = MTORI_Original;
+	}
+	if ((FMath::IsFinite(CurrentAspectRatio) && !FMath::IsNearlyEqual(PreviousAspectRatio, CurrentAspectRatio, 0.01f)) || PreviousOrientation != CurrentOrientation)
+	{
+		UE_LOGF(LogMediaAssets, Log, "Media texture video format changed (Texture=%ls, First=%ls, Format=%ls, Dim=%dx%d, OutputDim=%dx%d, Aspect=%.3f, Orientation=%d, Srgb=%ls, Encoding=%d, FullRange=%ls, Protection=%d, TimeS=%.3f, Player=%ls)",
+			*GetName(), PreviousAspectRatio == 0.0f ? TEXT("true") : TEXT("false"), MediaTextureSampleFormat::EnumToString(Sample->GetFormat()),
+			Sample->GetDim().X, Sample->GetDim().Y, Sample->GetOutputDim().X, Sample->GetOutputDim().Y, CurrentAspectRatio, (int32)CurrentOrientation, Sample->IsOutputSrgb() ? TEXT("true") : TEXT("false"),
+			(int32)Sample->GetEncodingType(), Sample->GetFullRange() ? TEXT("true") : TEXT("false"), (int32)Sample->GetOutputProtection(),
+			Sample->GetTime().Time.GetTotalSeconds(), *CurrentGuid.ToString());
 	}
 }
 
@@ -624,9 +637,17 @@ void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> In
 				MediaResource->FlushPendingData();
 			}
 
+			UE_CLOGF(CurrentGuid.IsValid() && CurrentGuid != DefaultGuid, LogMediaAssets, Log, "Unbound media player from texture (Texture=%ls, Reason=Rebound, Player=%ls)",
+				*GetName(), *CurrentGuid.ToString());
 			SampleQueue = InSampleQueue ? MoveTemp(InSampleQueue) : MakeShared<FMediaTextureSampleQueue, ESPMode::ThreadSafe>();
 			CurrentPlayerPtr->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
 			CurrentGuid = PlayerGuid;
+			UE_LOGF(LogMediaAssets, Log, "Bound media player to texture (Texture=%ls, PlayerName=%ls, AutoClear=%ls, ClearColor=(%.2f,%.2f,%.2f,%.2f), NewStyleOutput=%ls, GenMips=%ls, RenderMode=%ls, ColorspaceOverride=%d, HasResource=%ls, Player=%ls)",
+				*GetName(), *CurrentPlayerPtr->GetName(),
+				AutoClear ? TEXT("true") : TEXT("false"), ClearColor.R, ClearColor.G, ClearColor.B, ClearColor.A,
+				NewStyleOutput ? TEXT("true") : TEXT("false"), EnableGenMips ? TEXT("true") : TEXT("false"),
+				(RenderMode == ERenderMode::JustInTime) ? TEXT("JustInTime") : TEXT("Default"),
+				(int32)ColorspaceOverride, GetResource() ? TEXT("true") : TEXT("false"), *PlayerGuid.ToString());
 			UpdateClockSinkBinding();
 		}
 	}
@@ -635,6 +656,8 @@ void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> In
 		// No player. Did we already reset to default?
 		if (CurrentGuid != DefaultGuid)
 		{
+			UE_CLOGF(CurrentGuid.IsValid(), LogMediaAssets, Log, "Unbound media player from texture (Texture=%ls, Reason=Unbound, Player=%ls)",
+				*GetName(), *CurrentGuid.ToString());
 			// No, do so now...
 			SampleQueue.Reset();
 			CurrentGuid = DefaultGuid;

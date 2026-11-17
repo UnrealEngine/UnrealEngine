@@ -625,6 +625,8 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				// Sample dimensions are invalid
 				//
 				ClearTexture(RHICmdList, FLinearColor::Red, false); // mark corrupt sample
+				UE_LOGF(LogMediaAssets, Verbose, "Media texture could not display sample (Reason=InvalidOutputDim, Format=%ls, OutputDim=%dx%d, TimeS=%.3f, Texture=%ls)",
+					MediaTextureSampleFormat::EnumToString(Sample->GetFormat()), Sample->GetOutputDim().X, Sample->GetOutputDim().Y, Sample->GetTime().Time.GetTotalSeconds(), *Owner.GetName());
 			}
 			else if (IMediaTextureSampleConverter *Converter = Sample->GetMediaTextureSampleConverter())
 			{
@@ -700,6 +702,8 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				if (!Sample->IsExternalImage() && Sample->GetTexture() == nullptr && Sample->GetBuffer() == nullptr)
 				{
 					UseSample = false;
+					UE_LOGF(LogMediaAssets, Verbose, "Media texture could not display sample (Reason=NoSampleData, Format=%ls, TimeS=%.3f, Texture=%ls)",
+						MediaTextureSampleFormat::EnumToString(Sample->GetFormat()), Sample->GetTime().Time.GetTotalSeconds(), *Owner.GetName());
 				}
 				else
 				{
@@ -1614,6 +1618,8 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 				{
 					// This should not happen in normal use: still - end the render pass to avoid any trouble with RHI
 					RHICmdList.EndRenderPass();
+					UE_LOGF(LogMediaAssets, Verbose, "Media texture could not display sample (Reason=UnsupportedFormat, Format=%ls, TimeS=%.3f, Texture=%ls)",
+						MediaTextureSampleFormat::EnumToString(Sample->GetFormat()), Sample->GetTime().Time.GetTotalSeconds(), *Owner.GetName());
 					return; // unsupported format (either illegal value or needing a custom converter)
 				}
 			}
@@ -1769,6 +1775,8 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 			{
 				// We never should get here, but could should a player pass us a "valid" sample with neither texture or buffer based data in it (and we don't have ExternalTexture support)
 
+				UE_LOGF(LogMediaAssets, Verbose, "Media texture could not display sample (Reason=NoImageExternalSupport, Format=%ls, TimeS=%.3f, Texture=%ls)",
+					MediaTextureSampleFormat::EnumToString(Sample->GetFormat()), Sample->GetTime().Time.GetTotalSeconds(), *Owner.GetName());
 				// Just clear the texture so we don't show any random memory contents...
 				RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
 				FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::Clear_Store);
@@ -1809,6 +1817,8 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 		if (!FExternalTextureRegistry::Get().GetExternalTexture(nullptr, TextureGUID, SampleTexture, SamplerState))
 		{
 			// This should never happen: we could not find the external texture data. Still, if it does we clear the output...
+			UE_LOGF(LogMediaAssets, Verbose, "Media texture could not display sample (Reason=ExternalTextureMissing, Format=%ls, TimeS=%.3f, Texture=%ls)",
+				MediaTextureSampleFormat::EnumToString(Sample->GetFormat()), Sample->GetTime().Time.GetTotalSeconds(), *Owner.GetName());
 			FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::Clear_Store);
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("ClearTexture"));
 			RHICmdList.EndRenderPass();

@@ -313,6 +313,7 @@ bool FElectraSubtitleDecoderTX3G::InitializeStreamWithCSD(const TArray<uint8>& I
 		{
 			if (!r.ReadString(fr.FontName, FontNameLength))
 			{
+				UE_LOGF(LogElectraSubtitles, Error, "TX3G CSD has an unreadable font name!");
 				return false;
 			}
 		}

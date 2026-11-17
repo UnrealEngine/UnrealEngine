@@ -2628,6 +2628,10 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 			// and is also not a replay event.
 			if (Manifest->GetPresentationType() != IManifest::EType::OnDemand && Manifest->GetReplayType() == IManifest::EReplayEventType::NoReplay)
 			{
+				if (CurrentLoopParam.bEnableLooping)
+				{
+					PostLog(Facility::EFacility::Player, IInfoLog::ELevel::Info, FString(TEXT("Looping request ignored: presentation is Live and not a replay event")));
+				}
 				CurrentLoopParam.bEnableLooping = false;
 			}
 
