@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
+#include <atomic>
 
 class FRunnable;
 class FMoviePlayerWidgetRenderer;
@@ -50,6 +52,9 @@ public:
 	/** The main loop could not be initialized */
 	void SlateThreadInitFailed();
 
+	/** Never blocks, so a resize waiting on it can keep pumping messages between tries. */
+	bool IsLoadingThreadIdle();
+
 private:
 
 	/** Used as a spin lock when we're running the primary loading loop, so that we can shutdown safely. */
@@ -85,4 +90,10 @@ private:
 
 	/** Triggered when the render thread takes a draw pass, so the loop's shutdown wait ends right away (MoviePlayer.FrameExactLoadingThread). */
 	class FEvent* DrawPassTakenEvent = nullptr;
+
+	/** Held across each draw. Taken inside the renderer resource lock, so a game thread holding that lock never inverts with it. */
+	FCriticalSection RenderCycleCS;
+
+	/** The streamer ticks use the RHI but run outside RenderCycleCS, since taking it there could invert with the renderer resource lock. */
+	std::atomic<bool> bStreamerTickInFlight{ false };
 };

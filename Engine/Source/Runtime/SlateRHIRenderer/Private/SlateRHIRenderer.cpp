@@ -17,6 +17,7 @@ static TAutoConsoleVariable<int32> CVarSlateForceNonSharedPostRenderTargets(
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "PreLoadScreenManager.h"
+#include "MoviePlayerProxy.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
@@ -547,10 +548,12 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 
 	if (bHDRStale || Extent != ExtentToResizeTo || bFullscreen != bInFullscreen)
 	{
-		// FlushRenderingCommands below isn't enough on its own — the preload screen's slate loading
-		// thread can enqueue a draw against this viewport between the flush and the resize.
+		// FlushRenderingCommands below isn't enough on its own, since the preload screen's or movie player's slate
+		// loading thread can enqueue a draw against this viewport between the flush and the resize.
 		const bool bPreviousPreLoadRenderingEnabled = FPreLoadScreenManager::SuspendRenderingForViewportResize();
 		ON_SCOPE_EXIT{ FPreLoadScreenManager::ResumeRenderingAfterViewportResize(bPreviousPreLoadRenderingEnabled); };
+		FMoviePlayerProxy::SuspendRenderingForViewportResize();
+		ON_SCOPE_EXIT{ FMoviePlayerProxy::ResumeRenderingAfterViewportResize(); };
 
 		// Prevent the texture update logic to use the RHI while the viewport is resized. 
 		// This could happen if a streaming IO request completes and throws a callback.

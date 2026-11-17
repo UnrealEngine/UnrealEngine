@@ -31,5 +31,8 @@ public:
 
 	/** True on the frame the movie hands the screen back to the game after the game drew underneath it (MoviePlayer.DetachedHoldExtraFrames), so that frame shows the game picture. */
 	virtual bool IsMovieHandBackFrame() const { return false; }
+
+	/** Return once nothing the loading thread started before the pause is still running. Commands it already queued still need the caller's flush. Game thread only. */
+	virtual void WaitForRenderingPausedForViewportResize() {}
 };
 

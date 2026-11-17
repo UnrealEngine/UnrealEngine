@@ -14,6 +14,7 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Timespan.h"
+#include "MoviePlayerProxy.h"
 
 FThreadSafeCounter FSlateLoadingSynchronizationMechanism::LoadingThreadInstanceCounter;
 
@@ -167,6 +168,17 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadInitFailed()
 	bMainLoopRunning = false;
 }
 
+bool FSlateLoadingSynchronizationMechanism::IsLoadingThreadIdle()
+{
+	if (bStreamerTickInFlight || !RenderCycleCS.TryLock())
+	{
+		return false;
+	}
+
+	RenderCycleCS.Unlock();
+	return true;
+}
+
 void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 {
 	double LastTime = FPlatformTime::Seconds();
@@ -209,8 +221,16 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 			// Tick engine stuff.
 			if (MovieStreamer.IsValid())
 			{
-				MovieStreamer->TickPreEngine();
-				MovieStreamer->TickPostEngine();
+				// Raised before the pause check, so a resize either sees it and waits or this thread sees the pause.
+				bStreamerTickInFlight = true;
+
+				if (!FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
+				{
+					MovieStreamer->TickPreEngine();
+					MovieStreamer->TickPostEngine();
+				}
+
+				bStreamerTickInFlight = false;
 			}
 
 			// Slate ticks take their own lock before the renderer lock on the game thread too.
@@ -219,37 +239,42 @@ void FSlateLoadingSynchronizationMechanism::SlateThreadRunMainLoop()
 				FSlateApplication::Get().Tick(ESlateTickType::Time);
 			}
 
-			// Opt-in behavior (MoviePlayer.FrameExactLoadingThread): the movie moves on exactly once right before each draw, so every picture is shown once. Otherwise the render thread ticks it whenever it gets to it, which can land before or after the draw and drop or repeat a picture.
-			if (IsFrameExactLoadingThread())
-			{
-				ENQUEUE_RENDER_COMMAND(TickMovieStreamerBeforeSlateDraw)([DeltaTime](FRHICommandListImmediate& RHICmdList)
-				{
-					// The movie player can be torn down while this command is still queued.
-					if (FDefaultGameMoviePlayer* DefaultMoviePlayer = FDefaultGameMoviePlayer::Get())
-					{
-						DefaultMoviePlayer->TickStreamerBeforeSlateDraw(RHICmdList, (float)DeltaTime);
-					}
-				});
-			}
-
 			FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 			FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
+			FScopeLock RenderCycleLock(&RenderCycleCS);
 
-			// Prevent a black flash during video transitions; skipping an empty picture adds no pause to playback.
-			const TSharedPtr<ISlateViewport> MovieViewport = bRequireMovieFrame && MovieStreamer.IsValid() ? MovieStreamer->GetViewportInterface() : nullptr;
-			const bool bSkipMoviePaint = bRequireMovieFrame && (!MovieViewport.IsValid() || MovieViewport->GetViewportRenderTargetTexture() == nullptr);
-
-			if (!bSkipMoviePaint)
+			// No pass is flagged while paused, so a teardown inside the resize has nothing to wait on.
+			if (!FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
 			{
-				WidgetRenderer->DrawWindow((float)DeltaTime);
-			}
+				// Opt-in behavior (MoviePlayer.FrameExactLoadingThread): the movie moves on exactly once right before each draw, so every picture is shown once. Otherwise the render thread ticks it whenever it gets to it, which can land before or after the draw and drop or repeat a picture.
+				if (IsFrameExactLoadingThread())
+				{
+					ENQUEUE_RENDER_COMMAND(TickMovieStreamerBeforeSlateDraw)([DeltaTime](FRHICommandListImmediate& RHICmdList)
+					{
+						// The movie player can be torn down while this command is still queued.
+						if (FDefaultGameMoviePlayer* DefaultMoviePlayer = FDefaultGameMoviePlayer::Get())
+						{
+							DefaultMoviePlayer->TickStreamerBeforeSlateDraw(RHICmdList, (float)DeltaTime);
+						}
+					});
+				}
 
-			SetSlateDrawPassEnqueued();
+				// Prevent a black flash during video transitions; skipping an empty picture adds no pause to playback.
+				const TSharedPtr<ISlateViewport> MovieViewport = bRequireMovieFrame && MovieStreamer.IsValid() ? MovieStreamer->GetViewportInterface() : nullptr;
+				const bool bSkipMoviePaint = bRequireMovieFrame && (!MovieViewport.IsValid() || MovieViewport->GetViewportRenderTargetTexture() == nullptr);
 
-			// Tick after rendering.
-			if (MovieStreamer.IsValid())
-			{
-				MovieStreamer->TickPostRender();
+				if (!bSkipMoviePaint)
+				{
+					WidgetRenderer->DrawWindow((float)DeltaTime);
+				}
+
+				SetSlateDrawPassEnqueued();
+
+				// Tick after rendering.
+				if (MovieStreamer.IsValid())
+				{
+					MovieStreamer->TickPostRender();
+				}
 			}
 		}
 

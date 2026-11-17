@@ -29,6 +29,8 @@
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
@@ -964,13 +966,43 @@ void FDefaultGameMoviePlayer::SetIsSlateThreadAllowed(bool bInIsSlateThreadAllow
 	}
 }
 
+void FDefaultGameMoviePlayer::WaitForRenderingPausedForViewportResize()
+{
+	check(IsInGameThread());
+
+	bool bWaited = false;
+
+	// No SyncMechanismCriticalSection: the render thread takes it, and the loading thread can be waiting on the render thread.
+	// Re-read every pass, since a pumped message can tear the movie down and delete the mechanism.
+	while (SyncMechanism != nullptr && !SyncMechanism->IsLoadingThreadIdle())
+	{
+		bWaited = true;
+
+		// Pump messages as FlushRenderingCommands does, since a draw in flight can wait on a present that needs this thread.
+		CheckRenderingThreadHealth();
+		FPlatformProcess::YieldThread();
+	}
+
+	if (bWaited)
+	{
+		UE_LOGF(LogMoviePlayer, Verbose, "Viewport resize waited for the movie's loading thread to finish its draw. frame=%llu", (unsigned long long)GFrameCounter);
+	}
+}
+
 void FDefaultGameMoviePlayer::Tick( FRHICommandListImmediate& RHICmdList, float DeltaTime )
 {
 	check(IsInRenderingThread());
 	if (MainWindow.IsValid() && VirtualRenderWindow.IsValid() && !IsLoadingFinished() && GDynamicRHI && !GDynamicRHI->RHIIsRenderingSuspended())
 	{
 		FScopeLock SyncMechanismLock(&SyncMechanismCriticalSection);
-		if(SyncMechanism)
+
+		if (SyncMechanism && FMoviePlayerProxy::IsRenderingSuspendedForViewportResize())
+		{
+			// The streamer tick and EndFrame use the RHI mid-resize, but a teardown inside the resize still waits on this ack.
+			SyncMechanism->ResetSlateDrawPassEnqueued();
+			UE_LOGF(LogMoviePlayer, Verbose, "Viewport resize pause: the render tick skipped the movie's streamer tick and EndFrame. frame=%u", GFrameNumberRenderThread);
+		}
+		else if (SyncMechanism)
 		{
 			if(SyncMechanism->IsSlateDrawPassEnqueued())
 			{

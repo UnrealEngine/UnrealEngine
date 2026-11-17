@@ -25,7 +25,8 @@ public class SlateRHIRenderer : ModuleRules
 				"Renderer",
                 "ImageCore",
 				"HeadMountedDisplay",
-				"PreLoadScreen"
+				"PreLoadScreen",
+				"MoviePlayerProxy"
 			}
 		);
 	}

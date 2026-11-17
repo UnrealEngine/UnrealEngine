@@ -114,6 +114,7 @@ public:
 	virtual bool IsMovieOwningBackBuffer() const override;
 	virtual bool IsMovieBlockingViewportRedraw() const override;
 	virtual bool IsMovieHandBackFrame() const override;
+	virtual void WaitForRenderingPausedForViewportResize() override;
 	virtual void RequestPlaylistOutro(const FString& OutroMoviePath) override;
 
 	/** FTickableObjectRenderThread interface */
