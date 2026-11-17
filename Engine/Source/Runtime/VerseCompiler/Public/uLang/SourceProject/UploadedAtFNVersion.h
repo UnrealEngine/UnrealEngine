@@ -88,7 +88,6 @@ namespace VerseFN
         inline bool CapNonClassPersistentVars(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         AUTORTFM_ENABLE inline bool EnableMaterialRedirectorAliases(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         AUTORTFM_ENABLE inline bool EnableVerseRelativeAssetRemapping(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
-        inline bool DecayControlFlowResultReferences(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool FirstIsAlwaysFallible(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         AUTORTFM_ENABLE inline bool ReflectPublicSceneGraphUIWidget(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
         inline bool EnforceSceneGraphUIModuleGate(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
