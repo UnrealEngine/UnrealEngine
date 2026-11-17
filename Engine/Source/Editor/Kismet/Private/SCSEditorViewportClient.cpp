@@ -859,10 +859,11 @@ UE::Widget::EWidgetMode FSCSEditorViewportClient::GetWidgetMode() const
 							if (Data && Data->CanEdit())
 							{
 								const bool bIsNotRootComponent = !RootNodes.Contains(CurrentNodePtr) && !Data->IsRootComponent();
-								const bool bIsISM = 
-									Data->GetObject<UInstancedStaticMeshComponent>() && 
-									CastChecked<UInstancedStaticMeshComponent>(Data->FindComponentInstanceInActor(GetPreviewActor()))->SelectedInstances.Contains(true);
-								const bool bHasInstanceInActor = Data->FindComponentInstanceInActor(PreviewActor) != nullptr;
+								// Null if the preview actor didn't run this SCS node (e.g. Blueprint in BS_Error)
+								const UActorComponent* ComponentInstance = Data->FindComponentInstanceInActor(PreviewActor);
+								const UInstancedStaticMeshComponent* ISMInstance = Cast<UInstancedStaticMeshComponent>(ComponentInstance);
+								const bool bIsISM = ISMInstance && ISMInstance->SelectedInstances.Contains(true);
+								const bool bHasInstanceInActor = ComponentInstance != nullptr;
 
 								if ((bIsNotRootComponent || bIsISM) && bHasInstanceInActor)
 								{
