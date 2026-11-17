@@ -49,13 +49,6 @@ static FAutoConsoleVariableRef CVarAddCreationDependencyToStableRootParent(
 	TEXT("Set to false to go back to the previous behavior or not adding a creation dependency between stable roots and their children."),
 	ECVF_Default);
 
-static bool bAllowAsyncStopReplication = false;
-static FAutoConsoleVariableRef CVarAllowAsyncStopReplication(
-	TEXT("Entity.Net.AllowAsyncStopReplication"),
-	bAllowAsyncStopReplication,
-	TEXT("When true, we use async stopreplication which will allow resuming replication of a NetObject pending end replication if StartReplication is called before end replication has been confirmed by all clients."),
-	ECVF_Default);
-
 static bool bMakeVerseComponentPropertiesPushModel = true;
 static FAutoConsoleVariableRef CVarMakeVerseComponentPropertiesPushModel(
 	TEXT("Entity.Net.MakeVerseComponentPropertiesPushModel"),
@@ -563,14 +556,6 @@ void StopReplicatingEntity(verse::entity* Entity, verse::replication_component* 
 		});
 		
 		EEndReplicationFlags Flags = Bridge->ConvertToEndReplicationFlags(StopReplicatingReason);
-		
-		if (Private::bAllowAsyncStopReplication)
-		{			
-			// Allow replication to be restarted using the same NetObject/NetRefHandle if a call to StartReplication is made before all clients have confirmed end replication.
-			// TODO: Should we do this only for static objects or for all? Currently we do it for all objects
-			Flags = Flags | EEndReplicationFlags::AllowAsyncStopReplication;
-			//Flags = Flags | (RefHandle.IsStatic() ? EEndReplicationFlags::AllowAsyncStopReplication : EEndReplicationFlags::None);
-		}
 
 		Bridge->StopReplicatingNetRefHandle(RefHandle, Flags);
 	});
@@ -599,13 +584,6 @@ void StopReplicatingEntity(const verse::entity* Entity, const verse::replication
 
 		// Stop replicating the subobject
 		EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
-
-		if (Private::bAllowAsyncStopReplication)
-		{			
-			// TODO: Should we do this only for static objects or for all? Currently we do it for all objects
-			EndReplicationFlags = EndReplicationFlags | EEndReplicationFlags::AllowAsyncStopReplication;
-			//EndReplicationFlags = EndReplicationFlags | (RefHandle.IsStatic() ? EEndReplicationFlags::AllowAsyncStopReplication : EEndReplicationFlags::None);
-		}
 
 		Bridge->StopReplicatingNetRefHandle(RefHandle, EndReplicationFlags);
 
@@ -638,12 +616,6 @@ void StopReplicatingSubObject(const verse::entity* Entity, verse::replication_co
 	}
 
 	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
-
-	if (Private::bAllowAsyncStopReplication)
-	{			
-		// TODO: Should we do this only for static objects or for all? Currently we do it for all objects
-		EndReplicationFlags = EndReplicationFlags | EEndReplicationFlags::AllowAsyncStopReplication;
-	}
 
 	// TODO: Once we know all subobjects are registered with their proper outer, we should tell Iris to only stop replicating the top-level subobject. It will automatically remove all the child subobjects automatically.
 	TArray<UObject*> SubObjectChain;
@@ -690,12 +662,6 @@ void StopReplicatingSubObjects(const verse::entity* Entity, verse::replication_c
 	}
 
 	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
-
-	if (Private::bAllowAsyncStopReplication)
-	{			
-		// TODO: Should we do this only for static objects or for all? Currently we do it for all objects
-		EndReplicationFlags = EndReplicationFlags | EEndReplicationFlags::AllowAsyncStopReplication;
-	}
 
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{

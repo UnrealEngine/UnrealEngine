@@ -2323,9 +2323,6 @@ void FEntityReplication_BasicStable::Define()
 		{
 			using namespace UE::Net;
 
-			// We need this enabled for this test to work as it relies on being able to stop and start replication on the same tick. 
-			TGuardConsoleVariable<bool> CVarOverride(TEXT("Entity.Net.AllowAsyncStopReplication"), true, ECVF_SetByConsole);
-
 			// Keep a strong ref on the server components before removing them
 			TStrongObjectPtr<UObject> StrongServerStableComponent(ServerStableEntity.StableComponent);
 			TStrongObjectPtr<UObject> StrongServerDynamicComponent(ServerStableEntity.DynamicComponent);
@@ -2351,7 +2348,11 @@ void FEntityReplication_BasicStable::Define()
 				ServerStableEntity.Entity->AddComponentsNative({ ServerStableEntity.StableComponent, ServerStableEntity.DynamicComponent });
 			}
 
-			TestWorld->TickAll();
+			TestWorld->TickAllUntil([this]()
+				{
+					return TestWorld->FindReplicatedObjectOnClient(ServerStableEntity.DynamicComponent, ClientId) != nullptr
+						&& ClientStableEntity.StableComponent->IsSimulating().IsSet();
+				});
 
 			// Test the client entity
 			{
@@ -2373,7 +2374,7 @@ void FEntityReplication_BasicStable::Define()
 
 				ENTITY_TEST_TRUE(TEXT("Client dynamic component should be assigned correctly"), NewClientDynamicComponent == TestWorld->FindReplicatedObjectOnClient(ServerStableEntity.DynamicComponent, ClientId));
 
-				ENTITY_TEST_TRUE(TEXT("Client dynamic component should be same as before"), NewClientDynamicComponent == WeakClientDynamicComponent);
+				ENTITY_TEST_TRUE(TEXT("Client dynamic component should be a different object"), FWeakObjectPtr(NewClientDynamicComponent) != WeakClientDynamicComponent);
 
 				ENTITY_TEST_TRUE(TEXT("Client dynamic component should be simulating"), NewClientDynamicComponent->IsSimulating().IsSet());
 
