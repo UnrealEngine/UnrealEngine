@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoEncryption.h"
 #include "IO/IoStatus.h"
@@ -12,6 +13,7 @@
 #include "Templates/UniquePtr.h"
 
 class FIoChunkId;
+class FIoContainerId;
 struct FIoContainerHeader;
 struct FIoOffsetAndLength;
 struct FIoSignatureError;

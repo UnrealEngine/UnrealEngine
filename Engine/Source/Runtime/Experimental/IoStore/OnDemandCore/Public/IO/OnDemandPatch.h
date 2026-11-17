@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "IO/IoHash.h"
 #include "IO/IoStatus.h"
 #include "Misc/IEngineCrypto.h"
 
@@ -14,14 +18,13 @@ namespace UE::IoStore
 struct FOnDemandTocPatchResult
 {
 	/** Number of chunk(s) before patching. */
-	int32 ChunkCount = 0;
-	/** Number of chunk(s) removed. */
-	int32 RemovedChunkCount = 0;
+	int32 OriginalChunkCount = 0;
 	/** Number of chunk(s) remaining after patching. */
-	int32 RemainingChunkCount = 0;
+	int32 PatchedChunkCount = 0;
+	uint64 OriginalEncodedBytes = 0;
 	/** Total encoded size of the removed chunk(s). */
 	uint64 RemovedEncodedBytes = 0;
-	/** Number of chunk(s) marked as deleted in the patched container TOC. */
+	/** Number of chunk(s) marked as deleted in the patched container TOC(s). */
 	int32 DeletedChunkCount = 0;
 };
 
@@ -32,26 +35,68 @@ struct FOnDemandTocPatchOptions
 	FRSAKeyHandle SigningKey = InvalidRSAKeyHandle;
 	/** Write the patched container TOC unsigned, even if the container is signed. */
 	bool bSkipSigning = false;
-	/** Keep the original on-demand container TOC next to the patched one, with the extension .ubackup. */
+	/** Move the original on-demand container TOC to a file next to it with the extension .ubackup, otherwise the original is left unchanged. */
 	bool bKeepBackup = false;
-	/** Also write an empty container file (.ucas) next to the patched container TOC. */
-	bool bWriteEmptyContainerFile = true;
+	FString PatchInfoPath;
+};
+
+struct FOnDemandPatchPaths
+{
+	FString InputPath;
+	FString OutputPath;
+};
+
+/** An on-demand container TOC to patch and the container TOC(s) to patch it against. */
+struct FOnDemandTocPatchInput
+{
+	FOnDemandPatchPaths OnDemandToc;
+	TArray<FOnDemandPatchPaths> UTocs;
 };
 
 /**
- * Patch an on-demand container TOC by removing all chunk(s) already present in a container, and write a patched
- * container TOC where every chunk remaining in the on-demand container TOC is marked as deleted. A chunk is present
- * if the container has the same chunk ID with the same encoded hash. Only the on-demand container with the same
- * container ID as the container is patched, any other container(s) are kept unchanged.
- * @param	OnDemandTocPath	Path to the on-demand container TOC (.uondemandtoc), overwritten with the patched TOC.
- * @param	UTocPath		Path to the container TOC (.utoc) holding the chunk(s) to remove.
- * @param	PatchedUTocPath	Path to write the patched container TOC (.utoc) to.
- * @param	Options			Signing and backup options.
+ * Describes a completed patch, written last by PatchOnDemandContainerTocs when PatchInfoPath is set.
+ * Records the hash of every file the patch depends on: the patched and backup on-demand container TOC(s),
+ * the built-in container TOC(s) and the deletion-only patch container TOC(s). Verify checks that the files
+ * on disk still match before the patch is mounted, so an interrupted patch or a change to any of the files,
+ * e.g. a game update of the built-in content, invalidates the patch.
+ * The hashes are not keyed, this detects stale or incomplete patches but is not a protection against tampering.
  */
-UE_API TIoStatusOr<FOnDemandTocPatchResult> PatchOnDemandContainerToc(
-	const TCHAR* OnDemandTocPath,
-	const TCHAR* UTocPath,
-	const TCHAR* PatchedUTocPath,
+struct FOnDemandPatchInfo
+{
+	struct FOnDemandTocEntry
+	{
+		FString RelPath;
+		FIoHash PatchedHash;
+		FIoHash BackupHash;
+	};
+
+	struct FFileEntry
+	{
+		FString Name;
+		FIoHash Hash;
+	};
+
+	UE_API static TIoStatusOr<FOnDemandPatchInfo>	Load(const FString& PatchInfoPath);
+	UE_API FIoStatus								Save(const FString& PatchInfoPath) const;
+	UE_API FIoStatus								Verify(const FString& PatchInfoPath, TConstArrayView<FOnDemandTocPatchInput> Inputs) const;
+
+	TArray<FOnDemandTocEntry>	OnDemandTocs;
+	TArray<FFileEntry>			PatchedUTocs;
+	TArray<FFileEntry>			BuiltInUTocs;
+};
+
+/**
+ * Patch on-demand container TOC(s) by removing all chunk(s) already present in the container(s) each TOC is patched
+ * against, and write a patched container TOC for each container where every chunk remaining in any of the on-demand
+ * container TOC(s) is marked as deleted. A chunk is present if a container has the same chunk ID with the same encoded
+ * hash. Every container in each on-demand container TOC is patched. A container shared by several on-demand container
+ * TOCs gets a single patched container TOC, which is only written when there are chunk(s) to mark as deleted.
+ * @param	Inputs	The on-demand container TOC(s) to patch.
+ * @param	Options	Signing and backup options.
+ * @return			One result for each input.
+ */
+UE_API TIoStatusOr<TArray<FOnDemandTocPatchResult>> PatchOnDemandContainerTocs(
+	TConstArrayView<FOnDemandTocPatchInput> Inputs,
 	const FOnDemandTocPatchOptions& Options = FOnDemandTocPatchOptions());
 
 /**

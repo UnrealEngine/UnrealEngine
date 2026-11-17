@@ -13,6 +13,7 @@
 #include "UObject/NameBatchSerialization.h"
 
 class FArchive;
+class FIoChunkId;
 struct FShaderHash;
 
 /**
@@ -174,4 +175,5 @@ struct FIoContainerHeader
 	CORE_API void SerializeSoftPackageReferences(FArchive& Ar);
 
 	[[nodiscard]] static CORE_API TIoStatusOr<FIoContainerHeader> Trim(const FIoContainerHeader& Header, TConstArrayView<FPackageId> ToKeep);
+	[[nodiscard]] static CORE_API FIoContainerHeader CreatePatch(const FIoContainerId& ContainerId, TConstArrayView<FIoChunkId> DeletedChunkIds);
 };

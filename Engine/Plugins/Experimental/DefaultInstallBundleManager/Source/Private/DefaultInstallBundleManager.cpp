@@ -7,12 +7,14 @@
 #include "InstallBundleSourceInterface.h"
 #include "InstallBundleManagerModule.h"
 
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Base64.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/CommandLine.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Paths.h"
 #include "MountPaksExArgs.h"
 #include "PatchCheck.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -1423,9 +1425,14 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 			TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> CreatedOnDemandMountArgs;
 			for (FString& ContentPath : ResultInfo.ContentPaths)
 			{
-				// We only need to keep track of the pak paths for unmounting so 
-				// lets save a little memory
-				if (FPakFileExt::IsPakFile(*ContentPath))
+				// Only keep the paths that are mounted and unmounted through MountPaksEx. A .utoc is normally mounted
+				// together with its .pak, except for standalone deletion-only patch containers (_P.utoc without a .pak).
+				// These hide stale chunks in lower priority containers and are mounted on their own. The replacement
+				// chunks live in the bundle's patched on-demand TOC, so only mount the patch container when on-demand
+				// mounting is allowed. Otherwise the chunks would be hidden with nothing replacing them.
+				const bool bIsStandaloneContainerTocPatch = FPakFileExt::IsContainerTocPatch(*ContentPath)
+					&& !IFileManager::Get().FileExists(*FPaths::ChangeExtension(ContentPath, TEXT(".pak")));
+				if (bIsStandaloneContainerTocPatch ? AllowIoStoreOnDemandMount(Request, BundleInfo) : FPakFileExt::IsPakFile(*ContentPath))
 				{
 					BundleInfo.ContentPaths.ContentPaths.Emplace(MoveTemp(ContentPath), ResultInfo.MountOptions);
 				}

@@ -55,6 +55,7 @@ public:
 	void SetEncryptionKey(const FAES::FAESKey& Key) { ContainerFile.EncryptionKey = Key; }
 	const FAES::FAESKey& GetEncryptionKey() const { return ContainerFile.EncryptionKey; }
 	TIoStatusOr<FIoContainerHeader> ReadContainerHeader(bool bReadSoftRefs) const;
+	void GetDeletedChunkIds(TArray<FIoChunkId>& Out) const;
 	void ReopenAllFileHandles();
 #if !UE_BUILD_SHIPPING
 	void GetChunkIds(TArray<FIoChunkId>& Out) const;

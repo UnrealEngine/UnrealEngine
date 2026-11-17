@@ -63,7 +63,8 @@ enum class EOnDemandContainerFlags : uint8
 	Encrypted				= (1 << 4),
 	WithSoftReferences		= (1 << 5),
 	PendingHostGroup		= (1 << 6),
-	Last = PendingHostGroup
+	Patch					= (1 << 7),
+	Last = Patch
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 

@@ -1156,6 +1156,32 @@ void FFileIoStoreReader::ReopenAllFileHandles()
 	}
 }
 
+void FFileIoStoreReader::GetDeletedChunkIds(TArray<FIoChunkId>& Out) const
+{
+	if (bHasPerfectHashMap)
+	{
+		if (!PerfectHashMap.DeletedSlots.IsEmpty())
+		{
+			for (int32 Slot = 0; Slot < PerfectHashMap.TocChunkIds.Num(); ++Slot)
+			{
+				if (PerfectHashMap.DeletedSlots[Slot])
+				{
+					Out.Add(PerfectHashMap.TocChunkIds[Slot]);
+				}
+			}
+		}
+		return;
+	}
+
+	for (const TPair<FIoChunkId, FChunkEntry>& Kv : TocImperfectHashMapFallback)
+	{
+		if (EnumHasAnyFlags(Kv.Value.PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			Out.Add(Kv.Key);
+		}
+	}
+}
+
 #if !UE_BUILD_SHIPPING
 void FFileIoStoreReader::GetChunkIds(TArray<FIoChunkId>& Out) const
 {
@@ -1688,29 +1714,24 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 		}
 	}
 
-	TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader(
-		EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::WithSoftReferences));
 	FIoContainerHeader ContainerHeader;
-	if (ContainerHeaderReadResult.IsOk())
-	{
-		ContainerHeader = ContainerHeaderReadResult.ConsumeValueOrDie();
-	}
-	else if (EIoErrorCode::NotFound != ContainerHeaderReadResult.Status().GetErrorCode())
-	{
-		return ContainerHeaderReadResult;
-	}
-
 	if (Reader->GetContainerFile() != nullptr && EnumHasAnyFlags(Reader->GetContainerFile()->ContainerFlags, EIoContainerFlags::Patch))
 	{
-		ContainerHeader.PatchFlags.SetNumZeroed(ContainerHeader.PackageIds.Num());
-		for (int32 Idx = 0; Idx < ContainerHeader.PackageIds.Num(); ++Idx)
+		TArray<FIoChunkId> DeletedChunkIds;
+		Reader->GetDeletedChunkIds(DeletedChunkIds);
+		ContainerHeader = FIoContainerHeader::CreatePatch(Reader->GetContainerId(), DeletedChunkIds);
+	}
+	else
+	{
+		TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader(
+			EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::WithSoftReferences));
+		if (ContainerHeaderReadResult.IsOk())
 		{
-			EIoStoreTocPatchFlags ChunkPatchFlags;
-			Reader->Resolve(CreatePackageDataChunkId(ContainerHeader.PackageIds[Idx]), ChunkPatchFlags);
-			if (EnumHasAnyFlags(ChunkPatchFlags, EIoStoreTocPatchFlags::Deleted))
-			{
-				ContainerHeader.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
-			}
+			ContainerHeader = ContainerHeaderReadResult.ConsumeValueOrDie();
+		}
+		else if (EIoErrorCode::NotFound != ContainerHeaderReadResult.Status().GetErrorCode())
+		{
+			return ContainerHeaderReadResult;
 		}
 	}
 

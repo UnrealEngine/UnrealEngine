@@ -90,6 +90,7 @@ private:
 struct FChunkLookup
 {
 	const FIoOffsetAndLength*	Find(const FIoChunkId& ChunkId, EIoStoreTocPatchFlags& OutPatchFlags) const;
+	void						GetDeletedChunkIds(TArray<FIoChunkId>& Out) const;
 #if !UE_BUILD_SHIPPING
 	void						GetChunkIds(TArray<FIoChunkId>& Out);
 #endif
@@ -186,6 +187,32 @@ const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId, EIoStore
 
 	return nullptr;
 };
+
+void FChunkLookup::GetDeletedChunkIds(TArray<FIoChunkId>& Out) const
+{
+	if (Type == EType::Perfect)
+	{
+		if (PerfectMap.DeletedSlots.IsEmpty() == false)
+		{
+			for (int32 Slot = 0; Slot < PerfectMap.ChunkIds.Num(); ++Slot)
+			{
+				if (PerfectMap.DeletedSlots[Slot])
+				{
+					Out.Add(PerfectMap.ChunkIds[Slot]);
+				}
+			}
+		}
+		return;
+	}
+
+	for (const TPair<FIoChunkId, FChunkEntry>& Kv : DefaultMap)
+	{
+		if (EnumHasAnyFlags(Kv.Value.PatchFlags, EIoStoreTocPatchFlags::Deleted))
+		{
+			Out.Add(Kv.Key);
+		}
+	}
+}
 
 #if !UE_BUILD_SHIPPING
 void FChunkLookup::GetChunkIds(TArray<FIoChunkId>& Out)
@@ -461,6 +488,14 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		Part.Filename	= Sb.ToString();
 		Part.FileHandle = Handle.ConsumeValueOrDie();
 		Part.FileSize	= FileStats.FileSize;
+	}
+
+	if (EnumHasAnyFlags(Container->ContainerFlags, EIoContainerFlags::Patch))
+	{
+		TArray<FIoChunkId> DeletedChunkIds;
+		Container->ChunkLookup.GetDeletedChunkIds(DeletedChunkIds);
+		OutContainerHeader = FIoContainerHeader::CreatePatch(Container->ContainerId, DeletedChunkIds);
+		return Container;
 	}
 
 	// Read the container header information 
@@ -804,19 +839,6 @@ TIoStatusOr<FIoContainerHeader>	FFileIoStore::Mount(const TCHAR* TocPath, int32 
 	const EIoContainerFlags ContainerFlags	= Container->ContainerFlags;
 	int32 MountIndex						= INDEX_NONE;
 
-	if (EnumHasAnyFlags(ContainerFlags, EIoContainerFlags::Patch))
-	{
-		Hdr.PatchFlags.SetNumZeroed(Hdr.PackageIds.Num());
-		for (int32 Idx = 0; Idx < Hdr.PackageIds.Num(); ++Idx)
-		{
-			EIoStoreTocPatchFlags ChunkPatchFlags;
-			Container->ChunkLookup.Find(CreatePackageDataChunkId(Hdr.PackageIds[Idx]), ChunkPatchFlags);
-			if (EnumHasAnyFlags(ChunkPatchFlags, EIoStoreTocPatchFlags::Deleted))
-			{
-				Hdr.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
-			}
-		}
-	}
 	{
 		FWriteScopeLock _(RwLock);
 

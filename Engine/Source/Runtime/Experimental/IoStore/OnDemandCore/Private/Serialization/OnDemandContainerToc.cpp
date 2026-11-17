@@ -620,6 +620,7 @@ void FOnDemandTocPatchWriter::BeginContainer(
 	check(!Impl->CurrentContainer.IsSet());
 
 	Impl->CurrentContainer.Emplace(ContainerEntry);
+	Impl->CurrentContainer->ContainerFlags |= uint32(EOnDemandContainerEntryFlags::Patch);
 	Impl->PartitionEntries	= TArray<V2::FOnDemandPartitionEntry>(ContainerToc.PartitionEntries);
 	Impl->TagSets			= TArray<V2::FOnDemandTagSetEntry>(ContainerToc.TagSets);
 	Impl->TagSetIndices		= TArray<uint32>(ContainerToc.TagSetIndices);
@@ -1271,6 +1272,7 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::Serializatio
 		TEXT("None"),
 		TEXT("InstallOnDemand"),
 		TEXT("StreamOnDemand"),
+		TEXT("Patch"),
 	};
 
 	if (Flags == EOnDemandContainerEntryFlags::None)

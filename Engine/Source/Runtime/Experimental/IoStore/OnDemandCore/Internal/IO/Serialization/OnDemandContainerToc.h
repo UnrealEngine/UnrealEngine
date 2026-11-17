@@ -145,8 +145,9 @@ enum class EOnDemandContainerEntryFlags : uint32
 	None			= 0,
 	InstallOnDemand	= (1 << 0),
 	StreamOnDemand	= (1 << 1),
+	Patch			= (1 << 2),
 
-	Last			= StreamOnDemand
+	Last			= Patch
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerEntryFlags);
 

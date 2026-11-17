@@ -353,11 +353,18 @@ static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntry
 	int32 FirstBlockIndex = int32(ChunkInfo.Offset / CompressionBlockSize);
 	int32 LastBlockIndex = int32((Align(ChunkInfo.Offset + ChunkInfo.Size, CompressionBlockSize) - 1) / CompressionBlockSize);
 
-	ChunkInfo.NumCompressedBlocks = LastBlockIndex - FirstBlockIndex + 1;
-	ChunkInfo.OffsetOnDisk = Toc.CompressionBlocks[FirstBlockIndex].GetOffset();
 	ChunkInfo.CompressedSize = 0;
 	ChunkInfo.PartitionIndex = -1;
 	ChunkInfo.SizeOnDisk = 0;
+	if (!Toc.CompressionBlocks.IsValidIndex(FirstBlockIndex) || !Toc.CompressionBlocks.IsValidIndex(LastBlockIndex))
+	{
+		ChunkInfo.NumCompressedBlocks = 0;
+		ChunkInfo.OffsetOnDisk = 0;
+		return ChunkInfo;
+	}
+
+	ChunkInfo.NumCompressedBlocks = LastBlockIndex - FirstBlockIndex + 1;
+	ChunkInfo.OffsetOnDisk = Toc.CompressionBlocks[FirstBlockIndex].GetOffset();
 	for (int32 BlockIndex = FirstBlockIndex; BlockIndex <= LastBlockIndex; ++BlockIndex)
 	{
 		const FIoStoreTocCompressedBlockEntry& CompressionBlock = Toc.CompressionBlocks[BlockIndex];
@@ -1495,8 +1502,9 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	}
 
 	// Chunk block signatures
-	const bool bIsSigned = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Signed);
-	if (IsSigningEnabled() || bIsSigned)
+	const bool bIsSigned	= EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Signed);
+	const bool bIsPatch		= EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Patch);
+	if ((IsSigningEnabled() && !bIsPatch) || bIsSigned)
 	{
 		if (!bIsSigned)
 		{
@@ -1532,9 +1540,34 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	}
 
 	// Patch containers have patch flags for each TOC entry
-	if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::TocPatchFlags) && EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Patch))
+	if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::TocPatchFlags) && bIsPatch)
 	{
 		OutTocResource.PatchFlags = TocStorage.ChopView<EIoStoreTocPatchFlags>(Header.TocEntryCount);
+	}
+
+	if (bIsPatch)
+	{
+		const bool bHasPatchFlags = OutTocResource.PatchFlags.Num() == static_cast<int32>(Header.TocEntryCount)
+			&& (OutTocResource.PatchFlags.IsEmpty() || OutTocResource.PatchFlags.GetData() != nullptr);
+
+		bool bHasOnlyDeletedChunks = Header.PartitionCount == 0 && bHasPatchFlags;
+		if (bHasOnlyDeletedChunks)
+		{
+			for (const EIoStoreTocPatchFlags PatchFlags : OutTocResource.PatchFlags)
+			{
+				bHasOnlyDeletedChunks &= EnumHasAnyFlags(PatchFlags, EIoStoreTocPatchFlags::Deleted);
+			}
+		}
+
+		if (!bHasOnlyDeletedChunks)
+		{
+			return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Patch container '") << TocFilePath << TEXT("' contains chunk(s) that are not deleted");
+		}
+
+		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FPaths::ChangeExtension(TocFilePath, TEXT(".ucas"))))
+		{
+			return FIoStatusBuilder(EIoErrorCode::SignatureError) << TEXT("Patch container '") << TocFilePath << TEXT("' must not have a container file (.ucas)");
+		}
 	}
 
 	// Directory index
@@ -1742,7 +1775,8 @@ TIoStatusOr<uint64> FIoStoreTocResource::Write(
 	TocHeader.ContainerFlags = ContainerSettings.ContainerFlags;
 	TocHeader.EncryptionMethod = EncryptionMethod;
 	TocHeader.EncryptionIVCount = TocResource.EncryptionIVs.Num();
-	if (TocHeader.TocEntryCount == 0)
+	if (TocHeader.TocEntryCount == 0
+		|| (EnumHasAnyFlags(TocHeader.ContainerFlags, EIoContainerFlags::Patch) && TocResource.CompressionBlocks.IsEmpty()))
 	{
 		TocHeader.PartitionCount = 0;
 		TocHeader.PartitionSize = MAX_uint64;

@@ -270,10 +270,33 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(FSharedOnD
 		return Empty;
 	}
 
-	return Private::DeserializeContainerHeader(
+	TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
 		ChunkInfo,
 		EncodedHeaderChunk,
 		EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
+
+	if (!Header.IsOk() || !EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Patch))
+	{
+		return Header;
+	}
+
+	FIoContainerHeader& ContainerHeader = *Header.ValueOrDie();
+	ContainerHeader.PatchFlags.SetNumZeroed(ContainerHeader.PackageIds.Num());
+
+	int32 DeletedPackageCount = 0;
+	for (int32 Idx = 0; Idx < ContainerHeader.PackageIds.Num(); ++Idx)
+	{
+		if (Algo::BinarySearch(Container->ChunkIds, CreatePackageDataChunkId(ContainerHeader.PackageIds[Idx])) == INDEX_NONE)
+		{
+			ContainerHeader.PatchFlags[Idx] = EIoContainerHeaderPatchFlags::Deleted;
+			++DeletedPackageCount;
+		}
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "Patched container '%ls' marked %d of %d package(s) as deleted in its container header",
+		*Container->Name(), DeletedPackageCount, ContainerHeader.PackageIds.Num());
+
+	return Header;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2116,6 +2139,10 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
 		}
+		if (EnumHasAnyFlags(View.Header.ContainerFlags(), EOnDemandContainerEntryFlags::Patch))
+		{
+			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Patch);
+		}
 
 		check(Algo::IsSorted(Container->ChunkIds));
 
@@ -2495,6 +2522,30 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 					}
 				}
 			}
+
+			// TODO: Temporary solution. Unchanged packages in a patched container are served by the built-in container and are not
+			// installed, so changed packages only reachable through them would never be installed. Install every package remaining
+			// in the patched container until the dependency walk handles patched containers.
+			if (FUtf8StringView(Utf8Tag).Equals(UTF8TEXTVIEW("required")) && Container->HasAnyFlags(EOnDemandContainerFlags::Patch))
+			{
+				const FIoContainerHeader& Header	= *Container->Header;
+				const bool bHasPatchFlags			= Header.PatchFlags.Num() == Header.PackageIds.Num();
+				int32 NumPatchedPackages			= 0;
+				for (int32 Idx = 0; Idx < Header.PackageIds.Num(); ++Idx)
+				{
+					const FPackageId PackageId = Header.PackageIds[Idx];
+					if ((bHasPatchFlags && EnumHasAnyFlags(Header.PatchFlags[Idx], EIoContainerHeaderPatchFlags::Deleted)) || ExcludedPackageIds.Contains(PackageId))
+					{
+						continue;
+					}
+
+					OutPackageIdsToInstall.Add(PackageId);
+					++NumPatchedPackages;
+				}
+
+				UE_LOGF(LogIoStoreOnDemand, Log, "Installing all %d patched package(s) with tag '%s' from patched container '%ls'",
+					NumPatchedPackages, *Utf8Tag, *Container->UniqueName());
+			}
 			UE_LOGF(LogIoStoreOnDemand, Log, "Installing total %d package(s) with tag '%ls'", OutPackageIdsToInstall.Num() - NumBeforeTag, *Tag)
 		}
 	}
@@ -2793,6 +2844,17 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 				bFirst = false;
 			}
 
+			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Patch))
+			{
+				if (!bFirst)
+				{
+					FlagsSb << TEXT(", ");
+				}
+
+				FlagsSb << TEXT("Patch");
+				bFirst = false;
+			}
+
 			UE_LOGFMT(LogIoStoreOnDemand, Display, "\t Container: {Name}, Flags: {Flags}", *Container->UniqueName(), FlagsSb);
 		};
 
@@ -3039,7 +3101,8 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::EOnDemandCon
 		TEXT("InstallOnDemand"),
 		TEXT("Encrypted"),
 		TEXT("WithSoftReferences"),
-		TEXT("PendingHostGroup")
+		TEXT("PendingHostGroup"),
+		TEXT("Patch")
 	};
 
 	if (Flags == EOnDemandContainerFlags::None)

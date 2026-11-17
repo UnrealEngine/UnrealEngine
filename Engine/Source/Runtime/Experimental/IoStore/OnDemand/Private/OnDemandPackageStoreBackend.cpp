@@ -416,8 +416,17 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 			Container.SoftRefs.Reserve(Hdr.PackageIds.Num());
 		}
 
+		const bool bHasPatchFlags = Hdr.PatchFlags.Num() == Hdr.PackageIds.Num();
 		for (int32 EntryIdx = 0; const FFilePackageStoreEntry& Entry : Entries)
 		{
+			if (bHasPatchFlags && EnumHasAnyFlags(Hdr.PatchFlags[EntryIdx], EIoContainerHeaderPatchFlags::Deleted))
+			{
+				UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Skipping deleted package 0x%llX in patched container '%ls'",
+					Hdr.PackageIds[EntryIdx].Value(), *MountedContainer->Name());
+				++EntryIdx;
+				continue;
+			}
+
 			const FPackageId PkgId = Hdr.PackageIds[EntryIdx];
 			const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
 			const int32 PkgChunkIdx = MountedContainer->FindChunkEntryIndex(PkgChunkId);

@@ -4,6 +4,7 @@
 #include "Algo/BinarySearch.h"
 #include "Containers/Set.h"
 #include "Hash/ShaderHash.h"
+#include "IO/IoChunkId.h"
 #include "UObject/NameBatchSerialization.h"
 
 namespace IoContainerHeader
@@ -468,4 +469,31 @@ TIoStatusOr<FIoContainerHeader> FIoContainerHeader::Trim(const FIoContainerHeade
 	}
 
 	return Result;
+}
+
+FIoContainerHeader FIoContainerHeader::CreatePatch(const FIoContainerId& ContainerId, TConstArrayView<FIoChunkId> DeletedChunkIds)
+{
+	FIoContainerHeader ContainerHeader;
+	ContainerHeader.ContainerId = ContainerId;
+
+	for (const FIoChunkId& ChunkId : DeletedChunkIds)
+	{
+		if (ChunkId.GetChunkType() != EIoChunkType::ExportBundleData)
+		{
+			continue;
+		}
+
+		uint64 PackageIdValue = 0;
+		FMemory::Memcpy(&PackageIdValue, ChunkId.GetData(), sizeof(PackageIdValue));
+		const FPackageId PackageId = FPackageId::FromValue(PackageIdValue);
+		if (CreatePackageDataChunkId(PackageId) == ChunkId)
+		{
+			ContainerHeader.PackageIds.Add(PackageId);
+		}
+	}
+
+	ContainerHeader.StoreEntries.SetNumZeroed(ContainerHeader.PackageIds.Num() * sizeof(FFilePackageStoreEntry));
+	ContainerHeader.PatchFlags.Init(EIoContainerHeaderPatchFlags::Deleted, ContainerHeader.PackageIds.Num());
+
+	return ContainerHeader;
 }

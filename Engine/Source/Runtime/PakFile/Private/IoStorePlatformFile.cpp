@@ -1894,8 +1894,15 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(const FString& Path,
 
 	if (!LowerLevel->FileExists(*UCasPath))
 	{
-		UE_LOGF(LogPakFile, Log, "Skipping on demand container '%ls'", *UCasPath);
-		return FIoStatus(EIoErrorCode::NotFound);
+		TIoStatusOr<FIoStoreTocHeader> MaybeHeader = UE::IoStore::TryReadIoContainerTocHeader(*UTocPath);
+		const bool bIsDeletionOnlyPatch = MaybeHeader.IsOk()
+			&& EnumHasAnyFlags(MaybeHeader.ValueOrDie().ContainerFlags, EIoContainerFlags::Patch)
+			&& MaybeHeader.ValueOrDie().PartitionCount == 0;
+		if (!bIsDeletionOnlyPatch)
+		{
+			UE_LOGF(LogPakFile, Log, "Skipping on demand container '%ls'", *UCasPath);
+			return FIoStatus(EIoErrorCode::NotFound);
+		}
 	}
 
 	if (Order == INDEX_NONE)
