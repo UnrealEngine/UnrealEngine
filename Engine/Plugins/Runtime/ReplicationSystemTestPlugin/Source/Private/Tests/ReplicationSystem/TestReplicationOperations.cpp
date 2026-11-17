@@ -492,7 +492,7 @@ protected:
 		CvarIrisPushModel = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.PushModelMode"));
 		check(CvarIrisPushModel != nullptr && CvarIrisPushModel->IsVariableInt());
 		PushModelMode = CvarIrisPushModel->GetInt();
-		CvarIrisPushModel->Set(1, ECVF_SetByCode);
+		CvarIrisPushModel->Set(2, ECVF_SetByCode);
 
 		FTestReplicationOperationsFixture::SetUp();
 	}
