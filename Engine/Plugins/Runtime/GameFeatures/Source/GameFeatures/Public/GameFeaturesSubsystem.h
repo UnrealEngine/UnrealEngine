@@ -569,6 +569,12 @@ public:
 	  */
 	static UE_API bool ParsePluginURL(FStringView PluginURL, EGameFeaturePluginProtocol* OutProtocol = nullptr, FStringView* OutPath = nullptr, FStringView* OutOptions = nullptr);
 
+	/**
+	 * True when both name the same descriptor file. Relative and full forms, separators and duplicate slashes match.
+	 * Letter case is ignored on every platform, since plugins and their state machines are keyed by name without case.
+	 */
+	static UE_API bool IsSamePluginDescriptorPath(FStringView DescriptorPathA, FStringView DescriptorPathB);
+
 	/** Parse options from a plugin URL or the options subpart of the plugin URL */
 	static UE_API bool ParsePluginURLOptions(FStringView URLOptionsString,
 		TFunctionRef<void(EGameFeatureURLOptions Option, FStringView OptionString, FStringView OptionValue)> Output);
@@ -1171,6 +1177,16 @@ private:
 
 	/** Returns the URL */
 	const FString& GetPluginURL(const UGameFeaturePluginStateMachine* This) const;
+
+	/**
+	 * Machines are found by plugin name, so a request for PluginURL can find a machine created for a descriptor at another
+	 * path: another copy of the plugin. Returns an error for that, and ensures, rather than act on the other copy.
+	 * A different protocol, different options or another form of the same path (IsSamePluginDescriptorPath) is not a mismatch.
+	 */
+	UE::GameFeatures::FResult CheckSamePluginPath(const UGameFeaturePluginStateMachine* This, const FString& PluginURL) const;
+
+	/** As CheckSamePluginPath, for a descriptor path, such as an in-build plugin's. RequestedBy names the request in the error. */
+	UE::GameFeatures::FResult CheckSameDescriptorPath(const UGameFeaturePluginStateMachine* This, FStringView DescriptorPath, const FString& RequestedBy) const;
 
 	/** Returns protocol medata */
 	const FGameFeatureProtocolMetadata& GetProtocolMetadata(const UGameFeaturePluginStateMachine* This) const;

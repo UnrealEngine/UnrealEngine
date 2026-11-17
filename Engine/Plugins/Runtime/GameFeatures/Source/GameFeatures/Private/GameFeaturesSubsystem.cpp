@@ -82,6 +82,7 @@ namespace UE::GameFeatures
 		const TCHAR* DependencyFailedRegister = TEXT("Failed_Dependency_Register");
 		const TCHAR* BadURL = TEXT("Bad_URL");
 		const TCHAR* UnreachableState = TEXT("State_Currently_Unreachable");
+		const TCHAR* PluginPathMismatch = TEXT("Plugin_Path_Mismatch");
 
 		const TCHAR* CancelAddonCode = TEXT("_Cancel");
 	}
@@ -1246,6 +1247,18 @@ bool UGameFeaturesSubsystem::ParsePluginURL(FStringView PluginURL, EGameFeatureP
 	return false;
 }
 
+bool UGameFeaturesSubsystem::IsSamePluginDescriptorPath(FStringView DescriptorPathA, FStringView DescriptorPathB)
+{
+	auto NormalizeDescriptorPath = [](FStringView DescriptorPath)
+	{
+		FString Normalized = FPaths::ConvertRelativePathToFull(FString(DescriptorPath));
+		FPaths::RemoveDuplicateSlashes(Normalized);
+		return Normalized;
+	};
+
+	return NormalizeDescriptorPath(DescriptorPathA).Equals(NormalizeDescriptorPath(DescriptorPathB), ESearchCase::IgnoreCase);
+}
+
 namespace GameFeaturesSubsystem
 {
 	static bool SplitOption(FStringView OptionPair, FStringView& OutOptionName, FStringView& OutOptionValue)
@@ -1677,6 +1690,11 @@ void UGameFeaturesSubsystem::LoadGameFeaturePlugin(const FString& PluginURL, con
 	}
 
 	UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
+	if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+	{
+		CompleteDelegate.ExecuteIfBound(PathResult);
+		return;
+	}
 
 	if (!IsRunning(StateMachine) && GetCurrentState(StateMachine) == EGameFeaturePluginState::Active)
 	{
@@ -1772,6 +1790,11 @@ void UGameFeaturesSubsystem::RegisterGameFeaturePlugin(const FString& PluginURL,
 	}
 
 	UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
+	if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+	{
+		CompleteDelegate.ExecuteIfBound(PathResult);
+		return;
+	}
 
 	if (!IsRunning(StateMachine) && GetCurrentState(StateMachine) == EGameFeaturePluginState::Active)
 	{
@@ -1911,6 +1934,12 @@ void UGameFeaturesSubsystem::ChangeGameFeatureTargetState(const FString& PluginU
 	
 	check(StateMachine);
 
+	if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+	{
+		CompleteDelegate.ExecuteIfBound(PathResult);
+		return;
+	}
+
 	if (!bIsPluginAllowed)
 	{
 		if (TargetPluginState > GetCurrentState(StateMachine) || TargetPluginState > GetDestination(StateMachine))
@@ -2005,6 +2034,18 @@ void UGameFeaturesSubsystem::ChangeGameFeatureTargetState(TConstArrayView<FStrin
 UE::GameFeatures::FResult UGameFeaturesSubsystem::UpdateGameFeatureProtocolOptions(const FString& PluginURL, const FGameFeatureProtocolOptions& NewOptions, bool* bOutDidUpdate /*= nullptr*/)
 {
 	UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL);
+	if (StateMachine)
+	{
+		if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+		{
+			if (bOutDidUpdate)
+			{
+				*bOutDidUpdate = false;
+			}
+			return PathResult;
+		}
+	}
+
 	return UpdateGameFeatureProtocolOptions(StateMachine, NewOptions, bOutDidUpdate);
 }
 
@@ -2596,6 +2637,12 @@ void UGameFeaturesSubsystem::DeactivateGameFeaturePlugin(const FString& PluginUR
 {
 	if (UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
 	{
+		if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+		{
+			CompleteDelegate.ExecuteIfBound(PathResult);
+			return;
+		}
+
 		ChangeGameFeatureDestination(StateMachine, FGameFeaturePluginStateRange(EGameFeaturePluginState::Terminal, EGameFeaturePluginState::Loaded), CompleteDelegate);
 	}
 	else
@@ -2639,6 +2686,12 @@ void UGameFeaturesSubsystem::UnloadGameFeaturePlugin(const FString& PluginURL, c
 {
 	if (UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
 	{
+		if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+		{
+			CompleteDelegate.ExecuteIfBound(PathResult);
+			return;
+		}
+
 		EGameFeaturePluginState TargetPluginState = bKeepRegistered ? EGameFeaturePluginState::Registered : EGameFeaturePluginState::Installed;
 		ChangeGameFeatureDestination(StateMachine, FGameFeaturePluginStateRange(EGameFeaturePluginState::Terminal, TargetPluginState), CompleteDelegate);
 	}
@@ -2700,6 +2753,12 @@ void UGameFeaturesSubsystem::ReleaseGameFeaturePlugin(const FString& PluginURL, 
 {
 	if (UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
 	{
+		if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+		{
+			CompleteDelegate.ExecuteIfBound(PathResult);
+			return;
+		}
+
 		ChangeGameFeatureDestination(StateMachine, FGameFeaturePluginStateRange(EGameFeaturePluginState::Terminal, EGameFeaturePluginState::StatusKnown), CompleteDelegate);
 	}
 	else
@@ -2757,6 +2816,11 @@ void UGameFeaturesSubsystem::InstallGameFeaturePlugin(const FString& PluginURL, 
 	}
 
 	UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
+	if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+	{
+		CompleteDelegate.ExecuteIfBound(PathResult);
+		return;
+	}
 
 	if (ShouldUpdatePluginProtocolOptions(StateMachine, ProtocolOptions))
 	{
@@ -2820,6 +2884,11 @@ void UGameFeaturesSubsystem::UninstallGameFeaturePlugin(const FString& PluginURL
 	// to uninstall
 	UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, InProtocolOptions);
 	check(StateMachine);
+	if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+	{
+		CompleteDelegate.ExecuteIfBound(PathResult);
+		return;
+	}
 
 	// We may need to update our ProtocolOptions to force certain metadata changes to facilitate this uninstall
 	FGameFeatureProtocolOptions ProtocolOptions = GetProtocolOptions(StateMachine);
@@ -2886,6 +2955,12 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(const FString& PluginURL
 {
 	if (UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
 	{
+		if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(StateMachine, PluginURL); PathResult.HasError())
+		{
+			CompleteDelegate.ExecuteIfBound(PathResult);
+			return;
+		}
+
 		ChangeGameFeatureDestination(StateMachine, FGameFeaturePluginStateRange(EGameFeaturePluginState::Terminal), CompleteDelegate);
 	}
 	else
@@ -3207,6 +3282,15 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 
 			bool bFoundExisting = false;
 			UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions, &bFoundExisting);
+			if (bFoundExisting)
+			{
+				// PluginURL may be the found machine's own URL (looked up by name), so compare the machine with the in-build descriptor.
+				if (UE::GameFeatures::FResult PathResult = CheckSameDescriptorPath(StateMachine, Plugin->GetDescriptorFileName(), PluginURL); PathResult.HasError())
+				{
+					CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(PathResult));
+					return;
+				}
+			}
 			if (bFoundExisting && ShouldUpdatePluginProtocolOptions(StateMachine, ProtocolOptions))
 			{
 				const UE::GameFeatures::FResult Result = UpdateGameFeatureProtocolOptions(StateMachine, ProtocolOptions);
@@ -4920,6 +5004,41 @@ UGameFeaturePluginStateMachine* UGameFeaturesSubsystem::FindOrCreateGameFeatureP
 	return NewStateMachine;
 }
 
+UE::GameFeatures::FResult UGameFeaturesSubsystem::CheckSamePluginPath(const UGameFeaturePluginStateMachine* This, const FString& PluginURL) const
+{
+	const FString& MachinePluginURL = GetPluginURL(This);
+	if (MachinePluginURL.Equals(PluginURL, ESearchCase::CaseSensitive))
+	{
+		return MakeValue();
+	}
+
+	FStringView RequestedPluginPath;
+	if (!ParsePluginURL(PluginURL, nullptr, &RequestedPluginPath))
+	{
+		return MakeValue();
+	}
+
+	return CheckSameDescriptorPath(This, RequestedPluginPath, PluginURL);
+}
+
+UE::GameFeatures::FResult UGameFeaturesSubsystem::CheckSameDescriptorPath(const UGameFeaturePluginStateMachine* This, FStringView DescriptorPath, const FString& RequestedBy) const
+{
+	const FString& MachinePluginURL = GetPluginURL(This);
+	FStringView MachinePluginPath;
+	if (!ParsePluginURL(MachinePluginURL, nullptr, &MachinePluginPath)
+		|| IsSamePluginDescriptorPath(MachinePluginPath, DescriptorPath))
+	{
+		return MakeValue();
+	}
+
+	UE_LOGF(LogGameFeatures, Error, "Refusing %ls (%.*ls): the state machine for that plugin name was created for another descriptor path, %ls. Two copies of one plugin were requested.",
+		*RequestedBy, DescriptorPath.Len(), DescriptorPath.GetData(), *MachinePluginURL);
+	ensureMsgf(false, TEXT("GameFeature plugin %s (%.*s) is held by a state machine for %s, at another path. A plugin was loaded from the wrong copy, or by two separate load calls."),
+		*RequestedBy, DescriptorPath.Len(), DescriptorPath.GetData(), *MachinePluginURL);
+
+	return MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginPathMismatch);
+}
+
 void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginComplete(const UE::GameFeatures::FResult& Result, UGameFeaturePluginStateMachine* Machine, FGameFeaturePluginStateRange RequestedDestination)
 {
 	check(Machine);
@@ -5094,6 +5213,15 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			UGameFeaturePluginStateMachine* ResolvedDependency = FindOrCreateGameFeaturePluginStateMachine(DependencyURL, DepProtocolOptions, &bFoundExisting);
 			check(ResolvedDependency);
 
+			if (bFoundExisting)
+			{
+				if (UE::GameFeatures::FResult PathResult = CheckSamePluginPath(ResolvedDependency, DependencyURL); PathResult.HasError())
+				{
+					SetExplanationForNotMountingPlugin(PluginURL, FString::Printf(TEXT("Game feature plugin '%s' dependency '%s' [%s]."), *PluginFilename, *DependencyName, *UE::GameFeatures::ToString(PathResult)));
+					return false;
+				}
+			}
+
 			if (!bFoundExisting)
 			{
 				// Propogate bWasLoadedAsBuiltInGameFeaturePlugin
@@ -5148,6 +5276,10 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToActivate(const F
 		UGameFeaturePluginStateMachine* Dependency = FindGameFeaturePluginStateMachine(DependencyURL);
 		if (Dependency)
 		{
+			if (CheckSamePluginPath(Dependency, DependencyURL).HasError())
+			{
+				return false;
+			}
 			OutDependencyMachines.Add(Dependency);
 			return true;
 		}
