@@ -381,7 +381,7 @@ namespace MaterialExportTranslatorTests
 			{ TEXT("WorldSpaceNormalToTangentSpace"),{ .BuildMaterial = &BuildBakeWorldSpaceNormal, .Properties = WorldSpaceNormalProperties, .bTangentSpaceNormal = true } },
 			{ TEXT("MaterialAttributes"),			{ .BuildMaterial = &BuildBakeMaterialAttributes, .Properties = OpaqueProperties } },
 			{ TEXT("Translucent"),					{ .BuildMaterial = &BuildBakeTranslucent, .Properties = { MP_BaseColor, MP_Opacity }, .BakeBlendMode = BLEND_Translucent } },
-			{ TEXT("Masked"),						{ .BuildMaterial = &BuildBakeMasked, .Properties = { MP_BaseColor, MP_OpacityMask }, .BakeBlendMode = BLEND_Masked } },
+			{ TEXT("Masked"),						{ .BuildMaterial = &BuildBakeMasked, .Properties = { MP_BaseColor, MP_OpacityMask } } },
 			{ TEXT("Decal"),						{ .BuildMaterial = &BuildBakeDecal, .Properties = { MP_BaseColor, MP_Roughness, MP_Normal, MP_Opacity } } },
 			{ TEXT("ParameterCollection"),			{ .BuildMaterial = &BuildBakeParameterCollection, .Properties = { MP_BaseColor, MP_Metallic } } },
 			{ TEXT("MaterialInstance"),				{ .BuildMaterial = &BuildBakeScalarParameter, .Properties = { MP_BaseColor, MP_Roughness }, .bBakeMaterialInstance = true } },
