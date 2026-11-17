@@ -366,7 +366,16 @@ void TMeshTangents<RealType>::ComputeSeparatePerTriangleTangents(const FDynamicM
 		FVector2f TriUVs[3];
 		UVOverlay->GetTriElements(TriangleID, TriUVs[0], TriUVs[1], TriUVs[2]);
 		FVector3f TriNormals[3];
-		NormalOverlay->GetTriElements(TriangleID, TriNormals[0], TriNormals[1], TriNormals[2]);
+
+		if (NormalOverlay->IsSetTriangle(TriangleID))
+		{
+			NormalOverlay->GetTriElements(TriangleID, TriNormals[0], TriNormals[1], TriNormals[2]);
+		}
+		else
+		{
+			// If Normal is not set we fall back to triangle normal
+			TriNormals[0] = TriNormals[1] = TriNormals[2] = (FVector3f)Mesh->GetTriNormal(TriangleID);
+		}
 
 		FVector3d Tangent, Bitangent;
 		FVector2d Magnitudes;
