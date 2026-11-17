@@ -244,11 +244,15 @@ namespace UE::StateStream
 				// frame) record their tags; AddDebugElements bails out otherwise. Only where the
 				// counts get drawn and reset, so nothing is counted while state stream is disabled.
 				IStateStreamDebugRenderer::GetDebugElements().MarkActive();
+				IStateStreamDebugRenderer::GetDebugTimings().MarkActive();
 
 				Private::FStateStreamStatRenderer StatRenderer(Canvas, Viewport, static_cast<float>(X), static_cast<float>(Y));
 
 				// Group name (no background, matching stat system style)
 				StatRenderer.DrawGroupName(FStringView(TEXT("StateStream [STATGROUP_StateStream]")), FColor::White);
+
+				// The producers' and consumers' timings, before the streams
+				IStateStreamDebugRenderer::GetDebugTimings().DrawDebugTimings(StatRenderer);
 
 				// Only the game lane: its producer runs on this thread, so its producer proxies are safe to read here.
 				for (IStateStream* Stream : StateStreamManager->GetStateStreams(GetProducerTypeId<UE::StateStream::FGameProducerType>()))

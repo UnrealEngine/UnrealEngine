@@ -16,9 +16,10 @@ static TAutoConsoleVariable<bool> CVarEnableStateStream(
 	TEXT("r.StateStream.EnableStateStream"),
 	true,
 	TEXT("Use state stream instead of render commands to transfer data from GT to RT.\n")
-	TEXT("0: Transfer will be done through standard enqueue render command\n")
-	TEXT("1: Transfer will use state stream (WIP)\n"),
-	ECVF_RenderThreadSafe
+	TEXT("Read-only. Whether the query systems (ENQUEUE_RENDER_STATE) and the scene annotations go through the state stream\n")
+	TEXT("0: query systems are enqueued as render commands, and there are no scene annotations\n")
+	TEXT("1: they go through the state stream\n"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
 #if UE_STATESTREAM_DEBUG
@@ -84,6 +85,16 @@ static TAutoConsoleVariable<int32> CVarDebugEntityIndex(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLogPageCloses(
+	TEXT("r.StateStream.LogPageCloses"),
+	0,
+	TEXT("Log the pages each producer close lists, narrowed to one entity type by r.StateStream.DebugEntityName.\n")
+	TEXT("0: no log\n")
+	TEXT("1: per component closed, its pages listed and written, its entities written per page, its bases rebuilt and values carried\n")
+	TEXT("2: also per page listed, its partition (source type, mobility), its counts, and what the close did with its base\n"),
+	ECVF_Default
+);
+
 DEFINE_LOG_CATEGORY(LogStateStream);
 
 CSV_DEFINE_CATEGORY_MODULE(STATESTREAM_API, StateStream, true);
@@ -113,6 +124,11 @@ int32 GetDebugEntityIndex()
 	return CVarDebugEntityIndex.GetValueOnAnyThread();
 }
 
+int32 GetLogPageCloses()
+{
+	return CVarLogPageCloses.GetValueOnAnyThread();
+}
+
 void FStateStreamManager::ClaimProducerLane(uint32 LaneId, UE::StateStream::FStateStreamProducer& Producer)
 {
 	checkf(LaneId < Private::MaxLanes,
@@ -140,7 +156,7 @@ static void JoinConsumerStreams(uint32 LaneId, Private::FStateStreamLane& Lane, 
 	TArray<UE::StateStream::FPublishedProducerTick> NewestTicks;
 	for (IStateStream* Stream : Streams)
 	{
-		Stream->GetConsumerProxy(Consumer.GetConsumerTypeId());
+		Stream->AttachConsumerProxy(Consumer.GetConsumerTypeId());
 		if (const UE::StateStream::FPublishedProducerTick* Newest = Lane.NewestTicks.FindByPredicate(
 			[Stream](const UE::StateStream::FPublishedProducerTick& Entry) { return Entry.Stream == Stream; }))
 		{
@@ -282,8 +298,6 @@ void FStateStreamManager::ClaimLaneStreams(uint32 LaneId, TConstArrayView<uint32
 	const uint32 ConsumerTypeId = Consumer.GetConsumerTypeId();
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
 	UE::TUniqueLock Lock(Lane.ConsumerLock);
-	checkf(!Lane.RetiredConsumerTypes[ConsumerTypeId],
-		TEXT("Lane %u: consumer type %u was retired, and a consumer cannot join after the producer reclaimed ticks"), LaneId, ConsumerTypeId);
 
 	TArray<IStateStream*> JoiningStreams;
 	for (uint32 StreamId : StreamIds)
@@ -334,8 +348,6 @@ void FStateStreamManager::ReserveLaneStreams(uint32 LaneId, TConstArrayView<uint
 	const uint32 ConsumerTypeId = Consumer.GetConsumerTypeId();
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
 	UE::TUniqueLock Lock(Lane.ConsumerLock);
-	checkf(!Lane.RetiredConsumerTypes[ConsumerTypeId],
-		TEXT("Lane %u: consumer type %u was retired, and a consumer cannot join after the producer reclaimed ticks"), LaneId, ConsumerTypeId);
 
 	TArray<IStateStream*> Streams;
 	for (uint32 StreamId : StreamIds)
@@ -353,7 +365,6 @@ void FStateStreamManager::ReserveLaneStreams(uint32 LaneId, TConstArrayView<uint
 			TEXT("Lane %u: %s is already reserved for a consumer of type %u"), LaneId, Stream->GetDebugName(), ConsumerTypeId);
 		Subscription.ReservedConsumer = &Consumer;
 	}
-	Lane.bForceClose = true;
 	JoinConsumerStreams(LaneId, Lane, Streams, Consumer);
 }
 
@@ -374,26 +385,6 @@ void FStateStreamManager::CancelConsumerReservations(UE::StateStream::FStateStre
 					Lane.Subscriptions.RemoveAtSwap(Index);
 				}
 			}
-		}
-	}
-}
-
-void FStateStreamManager::RetireConsumerType(uint32 ConsumerTypeId)
-{
-	checkf(ConsumerTypeId < Private::MaxConsumerTypes,
-		TEXT("Consumer type id %u exceeds MaxConsumerTypes - raise the cap in StateStreamLane.h"), ConsumerTypeId);
-	for (uint32 LaneId = 0; LaneId < Private::MaxLanes; ++LaneId)
-	{
-		Private::FStateStreamLane& Lane = Lanes[LaneId];
-		UE::TUniqueLock Lock(Lane.ConsumerLock);
-		checkf(!Lane.Subscriptions.ContainsByPredicate(
-			[ConsumerTypeId](const Private::FStreamSubscription& Entry) { return Entry.ConsumerTypeId == ConsumerTypeId; }),
-			TEXT("Consumer type %u retired while lane %u still has a consumer of that type"), ConsumerTypeId, LaneId);
-
-		Lane.RetiredConsumerTypes[ConsumerTypeId] = true;
-		for (IStateStream* Stream : Lane.CreatedStreams)
-		{
-			Stream->RetireConsumerProxy(ConsumerTypeId);
 		}
 	}
 }
@@ -434,32 +425,28 @@ bool FStateStreamManager::FindStreamLaneId(uint32 StreamId, uint32& OutLaneId) c
 	return Private::FStateStreamCreator::FindDeclaredLaneId(StreamId, OutLaneId);
 }
 
-bool FStateStreamManager::OpenLaneTick(uint32 LaneId)
+void FStateStreamManager::OpenLaneTick(uint32 LaneId)
 {
 	check(LaneId < Private::MaxLanes);
 
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
+	UE::TUniqueLock Lock(Lane.ConsumerLock);
 	if (Lane.bHasQueuedStreams.load(std::memory_order_relaxed))
 	{
-		UE::TUniqueLock Lock(Lane.ConsumerLock);
-		// A resumed fused tick skips the producer's open, so its new streams open here instead.
-		AdoptQueuedStreams(LaneId, Lane.bIsFused);
+		// Opened by the producer with the lane's other streams
+		AdoptQueuedStreams(LaneId, false /*bOpenTick*/);
 	}
 
-	if (Lane.bIsFused)
+	// Under the lock a consumer proxy attaches under: an attached proxy holds back every tick until it took its first ones
+	// in, so no retirement unlinks the chain its first frame walks
+	for (IStateStream* Stream : Lane.StateStreams)
 	{
-		Lane.bIsFused = false;
-		return false;
+		Stream->GetProducerProxy().ReclaimRetiredTicks();
 	}
-	return true;
 }
 
 bool FStateStreamManager::HaveConsumersReachedLatestTick()
 {
-	// A fused close would leave sealed writes unpublished, which neither the newest published tick nor the watermark reflects,
-	// and the resume that follows clears bIsFused before a readback could look at it.
-	static_assert(!UE_STATESTREAM_ALLOW_TICK_FUSING, "Track whether the last close published, across the resume, before enabling tick fusing");
-
 	for (Private::FStateStreamLane& Lane : Lanes)
 	{
 		UE::TUniqueLock Lock(Lane.ConsumerLock);
@@ -479,7 +466,7 @@ bool FStateStreamManager::HaveConsumersReachedLatestTick()
 
 			// GC leaves the consumer retaining only the ticks its last window needed, so a frame that interpolated exactly at the
 			// newest tick retains that tick alone.
-			if (Subscription.Stream->GetConsumerProxy(Subscription.ConsumerTypeId).GetOldestRetainedTickIndex() != Newest->Tick->TickIndex)
+			if (Subscription.Stream->GetConsumerProxy(Subscription.ConsumerTypeId).GetConsumedTickIndex() != Newest->Tick->TickIndex)
 			{
 				return false;
 			}
@@ -488,73 +475,71 @@ bool FStateStreamManager::HaveConsumersReachedLatestTick()
 	return true;
 }
 
-#if UE_STATESTREAM_ALLOW_TICK_FUSING
-
-bool FStateStreamManager::FuseLaneTick(uint32 LaneId)
+void FStateStreamManager::CheckRetainedTicks(uint32 LaneId)
 {
 	check(LaneId < Private::MaxLanes);
 
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
-	check(!Lane.bIsFused);
-
-	// A fused lane never reopens its ticks, so this is where it frees what its consumer has caught up on.
+	IStateStream* StalledStream = nullptr;
+	int32 StalledConsumerTypeId = INDEX_NONE;
 	for (IStateStream* Stream : Lane.StateStreams)
 	{
-		Stream->GetProducerProxy().ReclaimRetiredTicks();
-	}
-
-	// Lane-wide, so a consumer never sees one stream of the lane newer than another.
-	IStateStream** CappedStream = Lane.StateStreams.FindByPredicate(
-		[](IStateStream* Stream) { return Stream->GetProducerProxy().IsAtTickCap(); });
-	if (!CappedStream)
-	{
-		return false;
-	}
-
-	IStateStream* StalledStream = *CappedStream;
-	const int32 StalledConsumerTypeId = StalledStream->GetSlowestConsumerTypeId();
-	bool bIsStalledTypeSubscribed = false;
-	{
-		UE::TUniqueLock Lock(Lane.ConsumerLock);
-		if (Lane.bForceClose)
+		IProducerProxy& ProducerProxy = Stream->GetProducerProxy();
+		while (ProducerProxy.HoldsManyTicks())
 		{
-			return false;
-		}
-		bIsStalledTypeSubscribed = Lane.Subscriptions.ContainsByPredicate(
-			[StalledStream, StalledConsumerTypeId](const Private::FStreamSubscription& Entry)
+			// Under the lock a proxy attaches under: no proxy appears while ticks are retired (see OpenLaneTick)
+			UE::TUniqueLock Lock(Lane.ConsumerLock);
+			const int32 SlowestConsumerTypeId = Stream->GetSlowestConsumerTypeId();
+			if (SlowestConsumerTypeId == INDEX_NONE)
 			{
-				return Entry.Stream == StalledStream && static_cast<int32>(Entry.ConsumerTypeId) == StalledConsumerTypeId;
-			});
+				ProducerProxy.RetireUnconsumedTicks();
+				break;
+			}
+
+			const bool bIsSlowestTypeSubscribed = Lane.Subscriptions.ContainsByPredicate(
+				[Stream, SlowestConsumerTypeId](const Private::FStreamSubscription& Entry)
+				{
+					return Entry.Stream == Stream && static_cast<int32>(Entry.ConsumerTypeId) == SlowestConsumerTypeId;
+				});
+			if (bIsSlowestTypeSubscribed)
+			{
+				if (!StalledStream || ProducerProxy.NumProducerTicks() > StalledStream->GetProducerProxy().NumProducerTicks())
+				{
+					StalledStream = Stream;
+					StalledConsumerTypeId = SlowestConsumerTypeId;
+				}
+				break;
+			}
+
+			// The dropped proxy holds back nothing anymore: the next slowest decides
+			Stream->DropConsumerProxy(static_cast<uint32>(SlowestConsumerTypeId));
+			ProducerProxy.ReclaimRetiredTicks();
+		}
 	}
 
-	for (IStateStream* Stream : Lane.StateStreams)
+	if (StalledStream)
 	{
-		Stream->GetProducerProxy().FuseCurrentTick();
+		const uint32 NumTicks = StalledStream->GetProducerProxy().NumProducerTicks();
+		if (NumTicks >= 2 * Lane.WarnedRetainedTicks)
+		{
+			Lane.WarnedRetainedTicks = NumTicks;
+			UE_LOGF(LogStateStream, Warning,
+				"[Lane=%u][Stream=%ls][ConsumerType=%d]-%u ticks retained: that type's consumer stopped collecting, so the producer keeps every tick and its memory until it does",
+				LaneId, StalledStream->GetDebugName(), StalledConsumerTypeId, NumTicks);
+		}
 	}
-	Lane.bIsFused = true;
-
-	// Without a consumer of the stalled type, fusing is the expected steady state (e.g. no scene), so only a
-	// stalled consumer is reported.
-	const double NowSeconds = FPlatformTime::Seconds();
-	if (bIsStalledTypeSubscribed && NowSeconds - Lane.LastFuseWarningSeconds >= 1.0)
+	else if (Lane.WarnedRetainedTicks != 0)
 	{
-		Lane.LastFuseWarningSeconds = NowSeconds;
-		UE_LOGF(LogStateStream, Warning,
-			"[Lane=%u][ConsumerType=%d]-Retained-tick cap reached: that type's consumer has stopped collecting, so new writes are fused into the open tick until it does",
-			LaneId, StalledConsumerTypeId);
+		UE_LOGF(LogStateStream, Display, "[Lane=%u]-The stalled consumer collected again, after %u or more ticks retained", LaneId, Lane.WarnedRetainedTicks);
+		Lane.WarnedRetainedTicks = 0;
 	}
-	return true;
 }
-#endif // UE_STATESTREAM_ALLOW_TICK_FUSING
 
 void FStateStreamManager::CloseLaneTick(uint32 LaneId, TArray<UE::StateStream::FPublishedProducerTick>&& Batch)
 {
 	check(LaneId < Private::MaxLanes);
 
 	Private::FStateStreamLane& Lane = Lanes[LaneId];
-
-	// A Force close of a fused lane (e.g. at teardown) closes the fused tick, which is still open
-	Lane.bIsFused = false;
 
 	if (Batch.IsEmpty())
 	{
@@ -564,7 +549,6 @@ void FStateStreamManager::CloseLaneTick(uint32 LaneId, TArray<UE::StateStream::F
 	// Held across the hand-off rather than just the pointer read: releasing it in between would leave
 	// a window for the consumer to be destroyed after it was chosen but before it is called.
 	UE::TUniqueLock Lock(Lane.ConsumerLock);
-	Lane.bForceClose = false;
 
 	// Kept for consumers joining later, e.g. across a scene recreate. Only the newest tick per stream, since
 	// a consumer walks back through the chain for the rest.

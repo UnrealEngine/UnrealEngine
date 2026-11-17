@@ -212,9 +212,7 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  * Before the command is enqueued, this seals the state-stream game tick on the game thread for every
  * distinct world referenced by Scenes: the currently open game tick is closed and a new one opened, so
  * all game-thread writes that preceded this enqueue are published before the render thread consumes
- * them in FScene::Update. The exception is a stream at its retained-tick cap: the tick stays open
- * (fused) and those writes are published by a later seal, once the consumer catches up. Game thread only,
- * since sealing advances the game thread's producer tick.
+ * them in FScene::Update. Game thread only, since sealing advances the game thread's producer tick.
  *
  *   Name   - render command name (as for ENQUEUE_RENDER_COMMAND).
  *   Scenes - a single scene pointer, or a named forward-iterable range of them (a TArray<FSceneInterface*>,

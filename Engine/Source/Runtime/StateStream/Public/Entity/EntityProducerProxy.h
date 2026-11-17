@@ -2,20 +2,20 @@
 #pragma once
 
 // Internal to the entity state stream: include "EntityStateStream.h" rather than this header
-// directly. TProducerProxy: the game-thread entry points (ticks, entities, component writes).
+// directly. TEntityProducerProxy: the game-thread entry points (ticks, entities, component writes).
 
 #include "Entity/EntityComponentUtils.h"
-#include "Entity/EntityComponentAccessor.h"
 #include "Entity/EntityStreamHandle.h"
-#include "Entity/EntityDataArray.h"
-#include "Entity/ComponentDataArray.h"
+#include "Entity/EntityDataStore.h"
+#include "Entity/EntityStreamStats.h"
+#include "Entity/ProducerComponentState.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "Containers/Set.h"
+#include "HAL/PlatformTLS.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Pow2ChunkedArray.h"
 #include "Containers/PublishOncePtr.h"
-#include "Containers/UnrealString.h"
-#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStreamDebugRenderer.h"
@@ -25,70 +25,55 @@ namespace UE::StateStream::Private
 {
 	/** Producer side of an entity stream: records entity and component writes into the open tick. */
 	template<typename EntityType>
-	struct TProducerProxy final : public IProducerProxy
+	struct TEntityProducerProxy final : public IProducerProxy
 	{
-		explicit TProducerProxy(TEntityStateStream<EntityType>& InputStream) : StateStream(InputStream)
-		{
-			ProducerComponents.SetNumZeroed(TEntityStateStream<EntityType>::MaxComponentTypes);
-			StreamSystems.SetNumZeroed(TEntityStateStream<EntityType>::MaxComponentTypes);
-		}
+		/** Per component type id, its store; and per payload component type id, its system */
+		using FComponentTable = TPublishOnceTable<TProducerBaseState<EntityType>, MaxTickComponentTypes>;
+		using FSystemTable = TPublishOnceTable<TSystemInterface<EntityType>, MaxTickComponentTypes>;
+
+		/** Sizes the tables of component types, so a component's store is found by its type id */
+		explicit TEntityProducerProxy(TEntityStateStream<EntityType>& InputStream);
 
 		/** Releases the tick chain one tick at a time: letting PrevTick cascade would recurse once per retained tick */
-		~TProducerProxy()
-		{
-			CurrentTick = nullptr;
-			OldestProducerTick = nullptr;
-			TickPool.Empty();
-			TRefCountPtr<FProducerTick<EntityType>> Tick = MoveTemp(NewestTick);
-			while (Tick && Tick->GetRefCount() == 1)
-			{
-				TRefCountPtr<FProducerTick<EntityType>> PrevTick = MoveTemp(Tick->PrevTick);
-				Tick = MoveTemp(PrevTick);
-			}
-		}
+		~TEntityProducerProxy();
 
 		/** Owned by the stream and handed out by reference: a copy would split the producer state */
-		TProducerProxy(const TProducerProxy&) = delete;
-		TProducerProxy& operator=(const TProducerProxy&) = delete;
+		TEntityProducerProxy(const TEntityProducerProxy&) = delete;
+		TEntityProducerProxy& operator=(const TEntityProducerProxy&) = delete;
 
 		/** Asserts the caller may write this stream. The lane's thread validator decides when its producer type
 		 *  declares one (see GetProducerTypeId), otherwise only the thread that opened the current tick may. */
-		void CheckProducerThread() const
-		{
-#if DO_CHECK
-			if (const FThreadValidator Validator = StateStream.ProducerThreadValidator)
-			{
-				checkf(Validator(), TEXT("%s written from thread %u, which its lane does not allow to produce."),
-					EntityType::DebugName, FPlatformTLS::GetCurrentThreadId());
-			}
-			else
-			{
-				const uint32 OwningThreadId = ProducerThreadId.load(std::memory_order_relaxed);
-				checkf(OwningThreadId == 0 || OwningThreadId == FPlatformTLS::GetCurrentThreadId(),
-					TEXT("%s written from thread %u, not the thread its lane's producer opened the tick on (%u)."),
-					EntityType::DebugName, FPlatformTLS::GetCurrentThreadId(), OwningThreadId);
-			}
-#endif
-		}
+		void CheckProducerThread() const;
 
 		/** Asserts a tick is open: every write records into the current tick */
-		void CheckInTick() const
-		{
-			checkf(IsInTick(), TEXT("%s written outside a producer tick: writes are only legal between BeginProducerTick and EndProducerTick."),
-				EntityType::DebugName);
-		}
+		void CheckInTick() const;
 
-		/** Add entity data to the state stream and return a handle. SourceTypeId picks the immutable id
-		 *  partition (0 = none), read back via TConsumerProxy::GetSourceType / Filter::Source. */
-		TStateStreamHandle<EntityType> AddEntityData(EntityType&& EntityData, const int32 SourceTypeId = 0);
+		/** Add entity data to the state stream and return a handle. SourceTypeId and Mobility pick the immutable id
+		 *  partition (source 0 = none), the source read back via TEntityConsumerProxy::GetSourceType / Filter::Source. */
+		TStateStreamHandle<EntityType> AddEntityData(EntityType&& EntityData, const int32 SourceTypeId = 0, const EEntityMobility Mobility = EEntityMobility::Static);
+
+		/** The batch functions of TEntityStateStream build on the three below */
+
+		/** Add NumEntities entities: MakeEntityData(int32 BatchIndex) returns the data of each, and StoreEntityIndex(int32
+		 *  BatchIndex, uint32 EntityIndex) receives its index. SourceTypeId and Mobility as for AddEntityData. */
+		template<typename MakeFunctionType, typename StoreFunctionType>
+		void AddEntityBatch(const int32 NumEntities, const MakeFunctionType& MakeEntityData, const StoreFunctionType& StoreEntityIndex,
+			const int32 SourceTypeId, const EEntityMobility Mobility);
+
+		/** Write one component of NumWrites entities: GetEntityIndex(int32 WriteIndex) names the entity of each, INDEX_NONE
+		 *  skipping it, and WriteFunction(int32 WriteIndex, ComponentType& Value) writes it. The value starts from the
+		 *  previous one when bInitFromPrevious. GetEntityIndex is called once per write, in order, ahead of the write. */
+		template<typename ComponentType, bool bInitFromPrevious, typename EntityIndexFunctionType, typename WriteFunctionType>
+		void WriteComponentBatch(const int32 NumWrites, const EntityIndexFunctionType& GetEntityIndex, const WriteFunctionType& WriteFunction);
+
+		/** Remove NumRemovals entities: GetEntityIndex(int32 RemovalIndex) names each, INDEX_NONE skipping it */
+		template<typename EntityIndexFunctionType>
+		void RemoveEntityBatch(const int32 NumRemovals, const EntityIndexFunctionType& GetEntityIndex);
 
 		/** Sugar: add entity data sourced from a source type (any empty struct; see GetSourceTypeId) */
 		template<typename SourceType>
-		TStateStreamHandle<EntityType> AddEntityData(EntityType&& EntityData)
-		{
-			return AddEntityData(MoveTemp(EntityData), GetSourceTypeId<SourceType>());
-		}
-		
+		TStateStreamHandle<EntityType> AddEntityData(EntityType&& EntityData, const EEntityMobility Mobility = EEntityMobility::Static);
+
 		/** Remove entity data from the state stream given a persistent id */
 		void RemoveEntityData(const TStateStreamHandle<EntityType>& EntityHandle);
 
@@ -103,107 +88,115 @@ namespace UE::StateStream::Private
 
 		/** Get the number of stored entities */
 		int32 NumStoredEntities() const;
-		
-		/** Get the number of stored components */
+
+		/** The number of entities holding a value of the component, deleted ones included until their deletion tick
+		 *  retires. Producer thread. */
 		template<typename ComponentType>
 		int32 NumStoredComponents() const;
-		
+
 		/** Get the number of component types */
 		int32 NumComponentTypes() const;
-		
+
 		/** Start building the current tick, on whichever thread the lane's producer runs */
 		virtual void OpenCurrentTick() override;
 
 		/** End building the current tick and return it, now the newest one, for publication */
 		virtual TRefCountPtr<FStateStreamTick> CloseCurrentTick(StateStreamTime AbsoluteTime) override;
 
-		/** Free every tick below the oldest one a consumer proxy retains, with its dropped component data and
-		 *  deleted entities, and pool it for reuse */
+		/** Retire every tick below the oldest one a consumer proxy retains (see RetireTicksBefore). Under the lane's consumer
+		 *  lock (see IProducerProxy::ReclaimRetiredTicks). */
 		virtual void ReclaimRetiredTicks() override;
 
-		virtual bool IsAtTickCap() const override
-		{
-			return NumRetainedTicks.load(std::memory_order_relaxed) >= TEntityStateStream<EntityType>::MaxRetainedTicks;
-		}
+		/** Whether the closed ticks not reclaimed yet reached RetainedTicksWarning */
+		virtual bool HoldsManyTicks() const override;
 
-		virtual void FuseCurrentTick() override;
+		/** Retire every tick but the newest, no consumer proxy holding any (see IProducerProxy::RetireUnconsumedTicks) */
+		virtual void RetireUnconsumedTicks() override;
+
+		/** A consumer proxy must start from a join tick, its stream's first tick retired: the next close lists every page
+		 *  holding values (see FProducerTickUpdates::bIsJoinTick). Any thread. */
+		void RequestJoinTick()
+		{
+			bJoinRequested.store(true, std::memory_order_release);
+		}
 
 		/** Draws the stream's stat statestream rows from the snapshot the producer built at its last tick close, and
 		 *  asks for the next one. Any thread: it never touches the tick chain. */
 		virtual void RenderDebugData(IStateStreamDebugRenderer& Renderer) override;
 
+		/** Rebuilds the snapshot RenderDebugData draws if a draw asked for one since the last rebuild. Producer thread, after
+		 *  the tick closes. */
+		virtual void RefreshDebugData() override;
+
 		/** Best-effort release of the leaked entity so it does not ghost. Only legal while a tick is open:
 		  * the only closed-tick window is teardown, where the stream dies anyway */
-		virtual void OnRemoveHandle(uint32 HandleId) override
-		{
-			if (bIsTickOpen.load(std::memory_order_acquire))
-			{
-				CheckProducerThread();
-				RemoveEntityData(HandleId - 1);
-			}
-		}
+		virtual void OnRemoveHandle(uint32 HandleId) override;
 
 		/** True between OpenCurrentTick and CloseCurrentTick: entity add/remove and component writes record
 		 *  into the current tick, so they are only legal while one is open */
-		bool IsInTick() const { return CurrentTick.IsValid(); }
+		bool IsInTick() const;
 
 		/** Get a producer-owned tick: the open one (Current) or the newest closed one (Newest) */
 		template<EComponentTickType TickType>
-		const TRefCountPtr<FProducerTick<EntityType>>& GetProducerTick() const
-		{
-			static_assert(TickType == EComponentTickType::Current || TickType == EComponentTickType::Newest,
-				"The producer owns the Current and Newest ticks, the consumer proxy the others");
-			if constexpr (TickType == EComponentTickType::Current)
-			{
-				return CurrentTick;
-			}
-			else
-			{
-				return NewestTick;
-			}
-		}
+		const TRefCountPtr<TProducerPublishedTick<EntityType>>& GetProducerTick() const;
 
-		/** Per-tick component history, indexed by component TypeId. The consumer reads it lock-free. */
-		const TArray<TPublishOncePtr<TComponentInterface<EntityType>>>& GetProducerComponents() const { return ProducerComponents; }
+		/** Per-component stores, indexed by component TypeId. The consumer reads them lock-free. */
+		const FComponentTable& GetProducerComponents() const;
 
 		/** Entities of the stream. Only the producer adds and frees them; the consumer reads them lock-free. */
-		const TEntityArray<EntityType>& GetStreamEntities() const { return StreamEntities; }
+		const TEntityDataStore<EntityType>& GetStreamEntities() const;
 
 		/** Systems the consumers run after interpolation, each only on its own consumer type's proxy. Indexed by
 		 *  payload component TypeId. */
-		const TArray<TPublishOncePtr<TSystemInterface<EntityType>>>& GetStreamSystems() const { return StreamSystems; }
+		const FSystemTable& GetStreamSystems() const;
 
-		/** Get the number of retained ticks (for debug only) */
-		uint32 NumProducerTicks() const;
+		/** Number of systems registered, counted after each is published: a consumer rescans GetStreamSystems when it
+		 *  changes. Any thread. */
+		uint32 GetNumSystems() const;
+
+		/** Get the number of retained ticks */
+		virtual uint32 NumProducerTicks() const override;
 
 		/** Get the number of reclaimed ticks waiting for reuse (for debug only) */
-		int32 NumPooledTicks() const { return TickPool.Num(); }
+		int32 NumPooledTicks() const;
+
+		/** Bytes the producer holds: its entities, its components and its overhead. A component's bytes are its value blocks
+		 *  wherever they are held, its state's tables and bits, the writer threads' bits of it and its values in the ticks; per
+		 *  component type id in OutComponentBytes when given (MaxTickComponentTypes of them). Producer thread: walks the tick
+		 *  chain. */
+		FStreamMemoryStats GetMemoryStats(TArrayView<uint64> OutComponentBytes = TArrayView<uint64>()) const;
+
 
 		/** Register the system the proxies of ConsumerTypeId run for a payload component. The first registration
 		 *  per payload type wins, so every call site with the same PayloadName must pass an equivalent function. */
 		template<typename ComponentType, typename FunctionType>
 		void AddSystemFunction(uint32 ConsumerTypeId, FunctionType&& SystemFunction);
-		
+
 		/** Check if the entity component data has its mask valid */
 		bool IsEntityValid(const TStateStreamHandle<EntityType>& EntityHandle) const;
-		
-		/** Check if the entity component data has its mask valid */
-		template<typename ComponentType, EComponentTagType TagType>
-		bool HasComponentTag(const TStateStreamHandle<EntityType>& EntityHandle, const FEntityAccessor& EntityAccessor) const;
-		
+
+		/** True when the entity has the component in the open tick */
+		template<typename ComponentType>
+		bool IsComponentValid(const TStateStreamHandle<EntityType>& EntityHandle) const;
+
+		/** True when the entity has the component in the open tick, and the tick wrote it */
+		template<typename ComponentType>
+		bool IsComponentDirty(const TStateStreamHandle<EntityType>& EntityHandle) const;
+
 		/** Set the component data */
 		template<typename ComponentType>
 		void SetComponentData(const TStateStreamHandle<EntityType>& EntityHandle, ComponentType&& ComponentData);
-		
+
 		/** Modify the entity data store in state stream */
 		EntityType& ModifyEntityData(const TStateStreamHandle<EntityType>& EntityHandle);
-		
-		/** Modify the component data store in state stream */
+
+		/** Modify the component data store in state stream. The reference stays valid until this thread's next write of
+		 *  the component type. */
 		template<typename ComponentType>
 		ComponentType& ModifyComponentData(const TStateStreamHandle<EntityType>& EntityHandle);
 
-		/** Full-overwrite variant: skips the init-from-previous payload copy on a fresh per-tick slot.
-		 *  CONTRACT: assign every member; a recycled slot arrives holding arbitrary parked data. */
+		/** Full-overwrite variant: a new value of the tick is default-constructed rather than copied from the previous
+		 *  one. CONTRACT: assign every member it reads back. */
 		template<typename ComponentType>
 		ComponentType& OverwriteComponentData(const TStateStreamHandle<EntityType>& EntityHandle);
 
@@ -214,338 +207,491 @@ namespace UE::StateStream::Private
 
 		/** Modify the components given a type */
 		template <typename ComponentType>
-		TComponentArray<EntityType,ComponentType>* ModifyComponentArray();
-		
+		TProducerComponentState<EntityType,ComponentType>* ModifyComponentArray();
+
 		/** Get the components given a type */
 		template <typename ComponentType>
-		const TComponentArray<EntityType,ComponentType>* GetComponentArray() const;
-	private : 
-		
+		const TProducerComponentState<EntityType,ComponentType>* GetComponentArray() const;
+	private :
+
+		/** The entity's value of a component on a producer tick: the open one (Current), with its writes, or the newest
+		 *  closed one (Newest). Null without one. */
+		template<typename ComponentType>
+		const ComponentType* FindComponentValue(const EComponentTickType TickType, const int32 EntityIndex) const;
+
+		/** This thread's writes in the open tick, taken on its first write of the tick */
+		FTickThreadWriter& FindThreadWriter();
+
+		/** This thread's writes in the open tick, null before its first write of the tick */
+		const FTickThreadWriter* FindOwnWriter() const;
+
+		/** A cached (proxy, tick) pair a thread wrote, so its writes find their writer without a lock */
+		struct FCachedThreadWriter
+		{
+			/** The proxy's WriterKey and the tick */
+			uint64 CacheKey = 0;
+
+			/** The thread's writer for them */
+			FTickThreadWriter* ThreadWriter = nullptr;
+		};
+
+		/** The last pairs this thread wrote, newest first */
+		static TArrayView<FCachedThreadWriter> GetCachedWriters();
+
+		/** The context of a write on this thread */
+		FComponentWriteContext MakeWriteContext();
+
+		/** The open tick takes the newest values of what the writer threads wrote. Producer thread, once the tick's writers
+		 *  are done. bListsAllPages: a join tick, which also closes every component holding values (see RequestJoinTick). */
+		void TakeWriterValues(const bool bListsAllPages);
+
+		/** The entities live as of the closing tick, its deletions not taken in yet: the valid ones but those an earlier
+		 *  retained tick deleted */
+		void FindJoinEntities(FChunkedBitArray& OutEntities) const;
+
+		/** This thread's data of the entity's component in the open tick, null when it did not write it. Only one thread writes
+		 *  an entity's component in a tick, and another thread's data may grow meanwhile: no other writer is read. */
+		const FWriterTickData* FindWriterData(const uint32 ComponentTypeId, const int32 EntityIndex) const;
+
+		/** Retire the ticks below ConsumedTickIndex, the newest aside: each one's write values return to the spare, its deleted
+		 *  entities are freed, and it is pooled once no consumer holds it */
+		void RetireTicksBefore(uint32 ConsumedTickIndex);
+
+		/** Pool a tick no consumer can name anymore, when the producer holds its sole reference */
+		void PoolRetiredTick(TRefCountPtr<TProducerPublishedTick<EntityType>>&& Tick);
+
+		/** Function(uint32 ComponentTypeId, TProducerBaseState& State) for each component type the stream holds, in type id order */
+		template<typename FunctionType>
+		void ForEachComponentState(const FunctionType& Function) const;
+
 		/** State stream the proxy is linked to */
 		TEntityStateStream<EntityType>& StateStream;
 
-		/** Per-tick component history, indexed by component TypeId: written and reclaimed here */
-		TArray<TPublishOncePtr<TComponentInterface<EntityType>>> ProducerComponents;
+		/** Per-component stores, indexed by component TypeId: written and retired here */
+		FComponentTable ProducerComponents;
 
 		/** List of scene entities within that stream: added here, freed once their deletion tick retires */
-		TEntityArray<EntityType> StreamEntities;
+		TEntityDataStore<EntityType> StreamEntities;
+
+		/** The retained ticks, the open one included: the values of the closed ones, and those a retiring tick checks for the
+		 *  entities written again */
+		FRetainedTickRing RetainedTicks;
+
+		/** A key unique to each proxy, for the writer threads' caches (see WriterKey) */
+		static uint32 AllocateWriterKey();
+
+		/** The writer threads' bits, one per thread, kept across ticks. Added under WritersLock, each constructed before the count
+		 *  shows it: read without the lock, in buckets that never move. */
+		FPow2ChunkedArray<TUniquePtr<FTickThreadWriter>> ThreadWriters;
+
+		/** Serializes the writers taking or adding a thread writer, and the walks over the writers' lists */
+		mutable UE::FMutex WritersLock;
+
+		/** Unique to this proxy, so a thread never mistakes its cached writes of another proxy for this one's */
+		const uint32 WriterKey = AllocateWriterKey();
 
 		/** System functions registered here and executed by the consumer, indexed by payload component TypeId */
-		TArray<TPublishOncePtr<TSystemInterface<EntityType>>> StreamSystems;
+		FSystemTable StreamSystems;
 
 		/** Tick being built between OpenCurrentTick and CloseCurrentTick, null otherwise */
-		TRefCountPtr<FProducerTick<EntityType>> CurrentTick;
+		TRefCountPtr<TProducerPublishedTick<EntityType>> CurrentTick;
 
 		/** Mirrors CurrentTick for OnRemoveHandle. A handle may only die off the producer thread at teardown, while no
 		 *  tick is open, and this lets that case skip the release without reading CurrentTick. */
 		std::atomic<bool> bIsTickOpen = false;
 
-		/** Last closed tick, which the next one copies its topology forward from */
-		TRefCountPtr<FProducerTick<EntityType>> NewestTick;
+		/** Last closed tick */
+		TRefCountPtr<TProducerPublishedTick<EntityType>> NewestTick;
 
-		/** Oldest tick not reclaimed yet, where ReclaimRetiredTicks resumes */
-		TRefCountPtr<FProducerTick<EntityType>> OldestProducerTick;
+		/** Oldest tick not retired yet, where ReclaimRetiredTicks resumes */
+		TRefCountPtr<TProducerPublishedTick<EntityType>> OldestTick;
 
 		/** Reclaimed ticks reused by OpenCurrentTick, so steady-state ticks are allocation-free. Capped to
 		 *  avoid hoarding after burst frames. */
-		TArray<TRefCountPtr<FProducerTick<EntityType>>> TickPool;
+		TArray<TRefCountPtr<TProducerPublishedTick<EntityType>>> TickPool;
 
-		/** Max number of ticks stored in the pool */
-		static constexpr int32 MaxPooledTicks = 8;
+		/** The pages a component's close takes from the writers (see FWriterPageMask::TakeSetWords), shared by the components,
+		 *  which close one after the other: kept for its capacity, it holds nothing from one close to the next. Producer thread. */
+		TArray<FIndexedBitWord> ClosingPages;
 
 		/** Closed ticks not reclaimed yet. Atomic because the debug overlay reads it from any thread. */
-		std::atomic<int32> NumRetainedTicks = 0;
+		std::atomic<int32> NumTicks = 0;
+
+		/** Set by a consumer proxy that must start from a join tick (see RequestJoinTick), taken by the next close */
+		std::atomic<bool> bJoinRequested = false;
+
+		/** Entities the closed ticks not reclaimed yet deleted: none, and a close checks no first value against a deletion.
+		 *  Producer thread. */
+		int32 NumRetainedDeletions = 0;
 
 		/** Tick counter used to increment tick indices */
 		uint32 TickCounter = 1;
 
-		/** What RenderDebugData draws, built on the producer thread, the only one allowed to walk the tick chain */
-		struct FDebugSnapshot
-		{
-			struct FComponentRow
-			{
-				FString Name;
-				int32 NumData = 0;
-				int32 ComponentByteSize = 0;
-				int64 MemorySize = 0;
-				int32 NumValid = 0;
+		/** Function(const TProducerPublishedTick&) for every tick the producer holds: the open one, the chain, the retiring and
+		 *  the pooled ones. Producer thread. */
+		template<typename FunctionType>
+		void ForEachHeldTick(const FunctionType& Function) const;
 
-				/** Written since the last draw. While fusing, every write since the fuse began: the open tick's
-				 *  dirty tags cannot be split per frame. */
-				int32 NumDirty = 0;
-			};
+		/** The snapshot RenderDebugData draws, which RefreshDebugData builds */
+		FEntityStreamStats DebugStats;
 
-			/** Newest closed tick the snapshot was built at, 0 before the first one */
-			uint32 TickIndex = 0;
-			int32 NumLiveEntities = 0;
-			int32 NumRemovedEntities = 0;
-			int32 NumComponents = 0;
-			int64 TotalMemory = 0;
-			uint64 TopologyMemory = 0;
-			int32 NumPooledTicks = 0;
-
-			/** Filled only while the stream's details are expanded */
-			TArray<FComponentRow> ComponentRows;
-		};
-
-		/** Rebuild DebugSnapshot if a draw asked for one since the last rebuild. Producer thread, at tick close or fuse. */
-		void UpdateDebugSnapshot();
-
-		FDebugSnapshot DebugSnapshot;
-		UE::FMutex DebugSnapshotLock;
-
-		/** Set by each draw, consumed by the next rebuild: one rebuild per draw, none once the overlay closes.
-		 *  Set after LastDebugDrawnTickIndex, so the rebuild that consumes it reads that draw's index. */
-		std::atomic<bool> bDebugSnapshotRequested = false;
-
-		/** Whether the last draw had the details expanded, so the producer only builds the rows then */
-		std::atomic<bool> bDebugRowsRequested = false;
-
-		/** Newest tick the overlay already drew, so the next snapshot accumulates Dirty over the ticks after it */
-		std::atomic<uint32> LastDebugDrawnTickIndex = 0;
-
-		/** Serializes first-time system registration in AddSystemFunction */
-		UE::FMutex SystemRegistrationLock;
-
-		/** Serializes first-time component type registration in ModifyComponentArray */
-		UE::FMutex ComponentRegistrationLock;
+		/** See GetNumSystems */
+		std::atomic<uint32> NumSystems = 0;
 
 #if DO_CHECK
 		/** Thread that opened the current tick, checked when the lane declares no thread validator */
 		std::atomic<uint32> ProducerThreadId = 0;
 #endif
 	};
-	
+
 	template<typename EntityType>
-	int32 TProducerProxy<EntityType>::NumComponentTypes() const
+	TEntityProducerProxy<EntityType>::TEntityProducerProxy(TEntityStateStream<EntityType>& InputStream)
+		: StateStream(InputStream)
+	{
+	}
+
+	template<typename EntityType>
+	TEntityProducerProxy<EntityType>::~TEntityProducerProxy()
+	{
+		CurrentTick = nullptr;
+		OldestTick = nullptr;
+		TickPool.Empty();
+		TRefCountPtr<TProducerPublishedTick<EntityType>> Tick = MoveTemp(NewestTick);
+		while (Tick && Tick->GetRefCount() == 1)
+		{
+			TRefCountPtr<TProducerPublishedTick<EntityType>> PrevTick = MoveTemp(Tick->PreviousTick);
+			Tick = MoveTemp(PrevTick);
+		}
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::CheckProducerThread() const
+	{
+#if DO_CHECK
+		if (const FThreadValidator Validator = StateStream.ProducerThreadValidator)
+		{
+			checkf(Validator(), TEXT("%s written from thread %u, which its lane does not allow to produce."),
+				EntityType::DebugName, FPlatformTLS::GetCurrentThreadId());
+		}
+		else
+		{
+			const uint32 OwningThreadId = ProducerThreadId.load(std::memory_order_relaxed);
+			checkf(OwningThreadId == 0 || OwningThreadId == FPlatformTLS::GetCurrentThreadId(),
+				TEXT("%s written from thread %u, not the thread its lane's producer opened the tick on (%u)."),
+				EntityType::DebugName, FPlatformTLS::GetCurrentThreadId(), OwningThreadId);
+		}
+#endif
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::CheckInTick() const
+	{
+		checkf(IsInTick(), TEXT("%s written outside a producer tick: writes are only legal between BeginProducerTick and EndProducerTick."),
+			EntityType::DebugName);
+	}
+
+	template<typename EntityType>
+	template<typename SourceType>
+	TStateStreamHandle<EntityType> TEntityProducerProxy<EntityType>::AddEntityData(EntityType&& EntityData, const EEntityMobility Mobility)
+	{
+		return AddEntityData(MoveTemp(EntityData), GetSourceTypeId<SourceType>(), Mobility);
+	}
+
+	template<typename EntityType>
+	bool TEntityProducerProxy<EntityType>::HoldsManyTicks() const
+	{
+		return NumTicks.load(std::memory_order_relaxed) >= TEntityStateStream<EntityType>::RetainedTicksWarning;
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::RetireUnconsumedTicks()
+	{
+		checkSlow(StateStream.GetSlowestConsumerTypeId() == INDEX_NONE);
+		RetireTicksBefore(MAX_uint32);
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::OnRemoveHandle(uint32 HandleId)
+	{
+		if (bIsTickOpen.load(std::memory_order_acquire))
+		{
+			CheckProducerThread();
+			RemoveEntityData(HandleId - 1);
+		}
+	}
+
+	template<typename EntityType>
+	bool TEntityProducerProxy<EntityType>::IsInTick() const
+	{
+		return CurrentTick.IsValid();
+	}
+
+	template<typename EntityType>
+	template<EComponentTickType TickType>
+	const TRefCountPtr<TProducerPublishedTick<EntityType>>& TEntityProducerProxy<EntityType>::GetProducerTick() const
+	{
+		static_assert(TickType == EComponentTickType::Current || TickType == EComponentTickType::Newest,
+			"The producer owns the Current and Newest ticks, the consumer proxy the others");
+		if constexpr (TickType == EComponentTickType::Current)
+		{
+			return CurrentTick;
+		}
+		else
+		{
+			return NewestTick;
+		}
+	}
+
+	template<typename EntityType>
+	const typename TEntityProducerProxy<EntityType>::FComponentTable& TEntityProducerProxy<EntityType>::GetProducerComponents() const
+	{
+		return ProducerComponents;
+	}
+
+	template<typename EntityType>
+	const TEntityDataStore<EntityType>& TEntityProducerProxy<EntityType>::GetStreamEntities() const
+	{
+		return StreamEntities;
+	}
+
+	template<typename EntityType>
+	const typename TEntityProducerProxy<EntityType>::FSystemTable& TEntityProducerProxy<EntityType>::GetStreamSystems() const
+	{
+		return StreamSystems;
+	}
+
+	template<typename EntityType>
+	uint32 TEntityProducerProxy<EntityType>::GetNumSystems() const
+	{
+		return NumSystems.load(std::memory_order_acquire);
+	}
+
+	template<typename EntityType>
+	int32 TEntityProducerProxy<EntityType>::NumPooledTicks() const
+	{
+		return TickPool.Num();
+	}
+
+	template<typename EntityType>
+	FComponentWriteContext TEntityProducerProxy<EntityType>::MakeWriteContext()
+	{
+		return FComponentWriteContext{FindThreadWriter(), StreamEntities.EntityState.GetValidItems(), CurrentTick->TickIndex};
+	}
+
+	template<typename EntityType>
+	uint32 TEntityProducerProxy<EntityType>::AllocateWriterKey()
+	{
+		static std::atomic<uint32> NextWriterKey = 1;
+		return NextWriterKey.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	template<typename EntityType>
+	int32 TEntityProducerProxy<EntityType>::NumComponentTypes() const
 	{
 		return ProducerComponents.Num();
 	}
 
 	template<typename EntityType>
-	int32 TProducerProxy<EntityType>::NumStoredEntities() const
+	int32 TEntityProducerProxy<EntityType>::NumStoredEntities() const
 	{
 		return StreamEntities.EntityState.GetUsedCount();
 	}
-	
+
 	template<typename EntityType>
 	template<typename ComponentType>
-	int32 TProducerProxy<EntityType>::NumStoredComponents() const
+	int32 TEntityProducerProxy<EntityType>::NumStoredComponents() const
 	{
-		const TComponentArray<EntityType,ComponentType>* ComponentArray = GetComponentArray<ComponentType>();
-		return ComponentArray ? ComponentArray->ComponentState.GetUsedCount() : 0;
-	}
-	
-	template<typename EntityType>
-	uint32 TProducerProxy<EntityType>::NumProducerTicks() const
-	{
-		return static_cast<uint32>(NumRetainedTicks.load(std::memory_order_relaxed));
+		// The values of the closed ticks: StoredBits holds ValueBits
+		const TProducerComponentState<EntityType,ComponentType>* ComponentArray = GetComponentArray<ComponentType>();
+		return ComponentArray ? ComponentArray->StoredBits.NumSetBits() : 0;
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::UpdateDebugSnapshot()
+	uint32 TEntityProducerProxy<EntityType>::NumProducerTicks() const
 	{
-		// The plain load keeps the closed-overlay case free of a locked exchange on every tick close
-		if (!bDebugSnapshotRequested.load(std::memory_order_relaxed) || !bDebugSnapshotRequested.exchange(false, std::memory_order_acquire))
-		{
-			return;
-		}
+		return static_cast<uint32>(NumTicks.load(std::memory_order_relaxed));
+	}
 
-		FDebugSnapshot Snapshot;
+	template<typename EntityType>
+	FStreamMemoryStats TEntityProducerProxy<EntityType>::GetMemoryStats(const TArrayView<uint64> OutComponentBytes) const
+	{
+		FStreamMemoryStats Stats;
+		uint64 ComponentBytes[MaxTickComponentTypes] = {};
 
-		// Counted rather than taken from ProducerComponents.Num(): that is the size of the array component type
-		// ids index into, a fixed capacity identical for every stream, not the components this one defines.
-		for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
+		// Per entity: their state and life ticks, and the ticks' lists of them. Neither: the proxy, its tables, the writer threads
+		// and the ticks with their tables of components.
+		Stats.EntityBytes = StreamEntities.EntityState.GetAllocatedSize() + StreamEntities.LifeTicks.GetAllocatedSize();
+		Stats.OverheadBytes = sizeof(*this) + ProducerComponents.GetAllocatedSize() + StreamSystems.GetAllocatedSize() + RetainedTicks.GetAllocatedSize() + ThreadWriters.GetAllocatedSize()
+			+ TickPool.GetAllocatedSize() + ClosingPages.GetAllocatedSize();
+		ForEachComponentState([&Stats, &ComponentBytes](const uint32 ComponentTypeId, const TProducerBaseState<EntityType>& State)
 		{
-			if (ProducerComponents[ComponentId])
+			Stats.ValueBytes += uint64(State.GetMemorySize());
+			ComponentBytes[ComponentTypeId] += uint64(State.GetMemorySize()) + State.GetAllocatedSize();
+		});
+		{
+			UE::TUniqueLock Lock(WritersLock);
+			for (uint32 Slot = 0; Slot < ThreadWriters.Num(); ++Slot)
 			{
-				++Snapshot.NumComponents;
-				Snapshot.TotalMemory += ProducerComponents[ComponentId]->GetMemorySize();
+				const FTickThreadWriter& Writer = *ThreadWriters[Slot];
+				Stats.OverheadBytes += sizeof(FTickThreadWriter) + Writer.ComponentData.GetAllocatedSize();
+				for (int32 ComponentTypeId = 0; ComponentTypeId < Writer.ComponentData.Num(); ++ComponentTypeId)
+				{
+					if (const FWriterTickData* WrittenData = Writer.ComponentData.Find(ComponentTypeId))
+					{
+						ComponentBytes[ComponentTypeId] += sizeof(FWriterTickData) + WrittenData->WrittenBits.GetAllocatedSize() + WrittenData->WriterValues->GetAllocatedSize();
+						Stats.ValueBytes += WrittenData->WriterValues->GetAllocatedSize();
+					}
+				}
 			}
 		}
+		ForEachHeldTick([&Stats, &ComponentBytes](const TProducerPublishedTick<EntityType>& Tick)
+		{
+			Stats.EntityBytes += Tick.TickUpdates.GetEntitySize();
+			Stats.OverheadBytes += sizeof(Tick) + Tick.TickUpdates.TickComponents.GetAllocatedSize();
+			for (int32 ComponentTypeId = 0; ComponentTypeId < Tick.TickUpdates.TickComponents.Num(); ++ComponentTypeId)
+			{
+				if (const FTickBaseState* TickValues = Tick.TickUpdates.TickComponents[ComponentTypeId].Get())
+				{
+					ComponentBytes[ComponentTypeId] += TickValues->GetAllocatedSize();
+					Stats.ValueBytes += TickValues->GetValueSize();
+				}
+			}
+		});
+		for (int32 ComponentTypeId = 0; ComponentTypeId < MaxTickComponentTypes; ++ComponentTypeId)
+		{
+			Stats.ComponentBytes += ComponentBytes[ComponentTypeId];
+		}
+		if (!OutComponentBytes.IsEmpty())
+		{
+			check(OutComponentBytes.Num() == MaxTickComponentTypes);
+			FMemory::Memcpy(OutComponentBytes.GetData(), ComponentBytes, sizeof(ComponentBytes));
+		}
+		return Stats;
+	}
 
-		// A removed entity keeps its slot and component data until the tick that deleted it retires, so leave those
-		// out of the counts.
-		TArray<const FEntityAccessor*, TInlineAllocator<8>> RetainedAccessors;
+	template<typename EntityType>
+	template<typename FunctionType>
+	void TEntityProducerProxy<EntityType>::ForEachComponentState(const FunctionType& Function) const
+	{
+		for (int32 ComponentTypeId = 0; ComponentTypeId < ProducerComponents.Num(); ++ComponentTypeId)
+		{
+			if (TProducerBaseState<EntityType>* const State = ProducerComponents.Find(ComponentTypeId))
+			{
+				Function(static_cast<uint32>(ComponentTypeId), *State);
+			}
+		}
+	}
+
+	template<typename EntityType>
+	template<typename FunctionType>
+	void TEntityProducerProxy<EntityType>::ForEachHeldTick(const FunctionType& Function) const
+	{
 		if (CurrentTick)
 		{
-			RetainedAccessors.Add(&CurrentTick->EntityAccessor);
+			Function(*CurrentTick);
 		}
-		for (const FProducerTick<EntityType>* Tick = NewestTick.GetReference(); Tick; Tick = Tick->PrevTick.GetReference())
+		for (const TProducerPublishedTick<EntityType>* Tick = NewestTick.GetReference(); Tick; Tick = Tick->PreviousTick.GetReference())
 		{
-			RetainedAccessors.Add(&Tick->EntityAccessor);
+			Function(*Tick);
 		}
-
-		// Every retained and pooled tick keeps its own copy of the topology, on top of the component stores above
-		for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
+		for (const TRefCountPtr<TProducerPublishedTick<EntityType>>& PooledTick : TickPool)
 		{
-			Snapshot.TopologyMemory += RetainedAccessor->GetTopologySize();
+			Function(*PooledTick);
 		}
-		for (const TRefCountPtr<FProducerTick<EntityType>>& PooledTick : TickPool)
-		{
-			Snapshot.TopologyMemory += PooledTick->EntityAccessor.GetTopologySize();
-		}
-		Snapshot.NumPooledTicks = TickPool.Num();
-
-		const FChunkedBitArray& ValidEntities = StreamEntities.EntityState.GetValidItems();
-		FChunkedBitArray RemovedEntities;
-		for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
-		{
-			RemovedEntities.CombineWithBitwiseOR(RetainedAccessor->EntityTag(EEntityTagType::Deleted));
-		}
-		FChunkedBitArray LiveEntities(ValidEntities);
-		for (FChunkedBitArray::FSetBitIterator It = RemovedEntities.IterateSetBits(); It; ++It)
-		{
-			if (LiveEntities.IsSet(It.GetIndex()))
-			{
-				LiveEntities.ClearBit(It.GetIndex());
-			}
-		}
-		Snapshot.NumLiveEntities = LiveEntities.NumSetBits();
-		Snapshot.NumRemovedEntities = ValidEntities.NumSetBits() - Snapshot.NumLiveEntities;
-
-		if (NewestTick)
-		{
-			Snapshot.TickIndex = NewestTick->TickIndex;
-		}
-
-		// While fusing, the open tick holds the writes since the newest close
-		const FProducerTick<EntityType>* RowsTick = CurrentTick ? CurrentTick.GetReference() : NewestTick.GetReference();
-		if (RowsTick && bDebugRowsRequested.load(std::memory_order_relaxed))
-		{
-			const FEntityAccessor& Accessor = RowsTick->EntityAccessor;
-
-			// A tick closes on every scene update, so a frame's writes spread over several ticks
-			const uint32 DrawnTickIndex = LastDebugDrawnTickIndex.load(std::memory_order_relaxed);
-			TArray<const FEntityAccessor*, TInlineAllocator<8>> DirtyAccessors;
-			if (CurrentTick)
-			{
-				DirtyAccessors.Add(&CurrentTick->EntityAccessor);
-			}
-			for (const FProducerTick<EntityType>* Tick = NewestTick.GetReference(); Tick && Tick->TickIndex > DrawnTickIndex;
-				Tick = Tick->PrevTick.GetReference())
-			{
-				DirtyAccessors.Add(&Tick->EntityAccessor);
-			}
-			if (DirtyAccessors.IsEmpty())
-			{
-				DirtyAccessors.Add(&Accessor);
-			}
-
-			for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
-			{
-				const TComponentInterface<EntityType>* Component = ProducerComponents[ComponentId].Get();
-				if (!Component)
-				{
-					continue;
-				}
-
-				typename FDebugSnapshot::FComponentRow& Row = Snapshot.ComponentRows.AddDefaulted_GetRef();
-				Row.Name = Component->GetDebugName();
-				Row.ComponentByteSize = Component->ComponentByteSize;
-				Row.MemorySize = Component->GetMemorySize();
-
-				if (Accessor.IsComponentValid(ComponentId))
-				{
-					Row.NumValid = LiveEntities.NumSetBitsInAnd(
-						Accessor.ComponentTags[static_cast<uint8>(EComponentTagType::Valid)][ComponentId]);
-				}
-
-				FChunkedBitArray DirtyEntities;
-				for (const FEntityAccessor* DirtyAccessor : DirtyAccessors)
-				{
-					if (DirtyAccessor->IsComponentValid(ComponentId))
-					{
-						DirtyEntities.CombineWithBitwiseOR(
-							DirtyAccessor->ComponentTags[static_cast<uint8>(EComponentTagType::Dirty)][ComponentId]);
-					}
-				}
-				Row.NumDirty = LiveEntities.NumSetBitsInAnd(DirtyEntities);
-
-				TSet<int32> RemovedSlots;
-				for (FChunkedBitArray::FSetBitIterator It = RemovedEntities.IterateSetBits(); It; ++It)
-				{
-					for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
-					{
-						const int32 ComponentOffset = RetainedAccessor->GetComponentOffset(ComponentId, It.GetIndex());
-						if (ComponentOffset != INDEX_NONE)
-						{
-							RemovedSlots.Add(ComponentOffset);
-						}
-					}
-				}
-				Row.NumData = Component->GetNumData() - RemovedSlots.Num();
-			}
-		}
-
-		UE::TUniqueLock Lock(DebugSnapshotLock);
-		DebugSnapshot = MoveTemp(Snapshot);
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::RenderDebugData(IStateStreamDebugRenderer& Renderer)
+	void TEntityProducerProxy<EntityType>::RefreshDebugData()
 	{
-		const bool bExpanded = IsStreamExpanded(EntityType::DebugName);
-		bDebugRowsRequested.store(bExpanded, std::memory_order_relaxed);
-
-		FDebugSnapshot Snapshot;
+		if (!DebugStats.TakeSnapshotRequest())
 		{
-			UE::TUniqueLock Lock(DebugSnapshotLock);
-			Snapshot = DebugSnapshot;
-		}
-		LastDebugDrawnTickIndex.store(Snapshot.TickIndex, std::memory_order_relaxed);
-		bDebugSnapshotRequested.store(true, std::memory_order_release);
-
-		// Ticks comes from the live counter, the rest from the snapshot, at most one producer tick old
-		TStringBuilder<256> EntityLine;
-		EntityLine.Appendf(TEXT("%s [%s]  Entities: %d (+%d removed)  |  Components: %d  |  Ticks: %d (+%d pooled)  |  Memory = %lld  |  Topology = %.1f MB"),
-			bExpanded ? TEXT("-") : TEXT("+"),
-			EntityType::DebugName,
-			Snapshot.NumLiveEntities,
-			Snapshot.NumRemovedEntities,
-			Snapshot.NumComponents,
-			NumProducerTicks(), Snapshot.NumPooledTicks, Snapshot.TotalMemory,
-			double(Snapshot.TopologyMemory) / (1024.0 * 1024.0));
-
-		if (!bExpanded)
-		{
-			Renderer.DrawText(*EntityLine, FColor::Yellow);
 			return;
 		}
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::RefreshDebugData);
 
-		// Column headers first, then entity info, then component rows
-		const FStringView ColumnNames[] = {
-			FStringView(TEXT("Component")), FStringView(TEXT("Count")), FStringView(TEXT("Size (B)")),
-			FStringView(TEXT("Memory (B)")), FStringView(TEXT("Valid")), FStringView(TEXT("Dirty"))
-		};
-		Renderer.DrawHeader(ColumnNames, FColor(255, 51, 0));
-		Renderer.DrawText(*EntityLine, FColor::Yellow);
+		FEntityStreamSnapshot Snapshot;
+		uint64 ComponentBytes[MaxTickComponentTypes];
+		Snapshot.ProducerMemory = GetMemoryStats(ComponentBytes);
+		Snapshot.NumPooledTicks = TickPool.Num();
 
-		const int32 MaxItems = IStateStreamDebugRenderer::GetMaxItemsPerGroup();
-		for (int32 RowIndex = 0; RowIndex < Snapshot.ComponentRows.Num(); ++RowIndex)
+		// A removed entity keeps its index until the tick that deleted it retires, so leave those out of the counts
+		const FChunkedBitArray& ValidEntities = StreamEntities.EntityState.GetValidItems();
+		FChunkedBitArray LiveEntities(ValidEntities);
+		ValidEntities.ForEachSetWord([this, &LiveEntities](const int32 WordIndex, uint64 Bits)
 		{
-			if (RowIndex >= MaxItems)
+			for (; Bits; Bits &= Bits - 1)
 			{
-				Renderer.DrawMoreItemsMessage(Snapshot.ComponentRows.Num() - MaxItems);
-				break;
+				const int32 EntityIndex = (WordIndex << WordShift) + static_cast<int32>(FMath::CountTrailingZeros64(Bits));
+				if (StreamEntities.FindLifeTicks(EntityIndex).DeletionTick != 0)
+				{
+					LiveEntities.ClearWordBit(EntityIndex);
+				}
 			}
+		});
+		Snapshot.NumLiveEntities = LiveEntities.NumSetBits();
+		Snapshot.NumRemovedEntities = ValidEntities.NumSetBits() - Snapshot.NumLiveEntities;
+		Snapshot.TickIndex = NewestTick ? NewestTick->TickIndex : 0;
 
-			const typename FDebugSnapshot::FComponentRow& Row = Snapshot.ComponentRows[RowIndex];
-			const FString RowValues[] = {
-				Row.Name,
-				FString::Printf(TEXT("%d"), Row.NumData),
-				FString::Printf(TEXT("%d"), Row.ComponentByteSize),
-				FString::Printf(TEXT("%lld"), Row.MemorySize),
-				FString::Printf(TEXT("%d"), Row.NumValid),
-				FString::Printf(TEXT("%d"), Row.NumDirty)
-			};
-			const FStringView RowViews[] = { RowValues[0], RowValues[1], RowValues[2], RowValues[3], RowValues[4], RowValues[5] };
-			Renderer.DrawRow(RowViews, FColor::Green, FColor::Green);
+		// A tick closes on every scene update, so a frame's writes spread over several ticks
+		const bool bWithRows = (CurrentTick || NewestTick) && DebugStats.AreRowsRequested();
+		const uint32 DrawnTickIndex = DebugStats.GetDrawnTickIndex();
+		ForEachComponentState([this, &Snapshot, &ComponentBytes, &LiveEntities, bWithRows, DrawnTickIndex](const uint32 ComponentTypeId,
+			const TProducerBaseState<EntityType>& State)
+		{
+			++Snapshot.NumComponents;
+			if (!bWithRows)
+			{
+				return;
+			}
+			FEntityStreamSnapshot::FComponentRow& Row = Snapshot.ComponentRows.AddDefaulted_GetRef();
+			Row.Name = State.GetDebugName();
+			Row.ComponentTypeId = ComponentTypeId;
+			Row.ByteSize = State.ByteSize;
+			Row.ValuesMemory = uint64(State.GetMemorySize());
+			Row.ProducerMemory = ComponentBytes[ComponentTypeId];
+
+			// Dirty: written by a closed tick after the drawn one
+			FChunkedBitArray WrittenSinceDrawn;
+			WrittenSinceDrawn.PadToNum(State.StoredBits.Num());
+			for (uint32 TickIndex = FMath::Max(DrawnTickIndex, RetainedTicks.RetiredIndex) + 1; NewestTick && TickIndex <= NewestTick->TickIndex; ++TickIndex)
+			{
+				if (const FTickBaseState* TickValues = RetainedTicks.GetTickUpdates(TickIndex).FindComponentValues(ComponentTypeId))
+				{
+					TickValues->OrEntityBits(WrittenSinceDrawn);
+				}
+			}
+			Row.NumValid = State.StoredBits.NumSetBitsInAnd(LiveEntities);
+			Row.NumDirty = WrittenSinceDrawn.NumSetBitsInAnd(LiveEntities);
+		});
+		DebugStats.PublishSnapshot(MoveTemp(Snapshot));
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::RenderDebugData(IStateStreamDebugRenderer& Renderer)
+	{
+		const bool bExpanded = IsStreamExpanded(EntityType::DebugName);
+		const FEntityStreamSnapshot Snapshot = DebugStats.ReadSnapshot(bExpanded);
+
+		// The producer's memory, and the consumers' as they last published it (see TEntityConsumerProxy::GetStatMemory)
+		FStreamMemoryStats StreamMemory = Snapshot.ProducerMemory;
+		TArray<uint64, TInlineAllocator<32>> ConsumerRowMemory;
+		ConsumerRowMemory.SetNumZeroed(Snapshot.ComponentRows.Num());
+		for (const TPublishOncePtr<TEntityConsumerProxy<EntityType>>& ConsumerProxy : StateStream.ConsumerProxies)
+		{
+			if (const TEntityConsumerProxy<EntityType>* Proxy = ConsumerProxy.Get())
+			{
+				StreamMemory += Proxy->GetStatMemory();
+				for (int32 RowIndex = 0; RowIndex < Snapshot.ComponentRows.Num(); ++RowIndex)
+				{
+					ConsumerRowMemory[RowIndex] += Proxy->GetComponentMemory(Snapshot.ComponentRows[RowIndex].ComponentTypeId);
+				}
+			}
 		}
+		DrawEntityStreamStats(Renderer, EntityType::DebugName, bExpanded, Snapshot, NumTicks.load(std::memory_order_relaxed), StreamMemory, ConsumerRowMemory);
 	}
 	
 	template<typename EntityType>
-	TStateStreamHandle<EntityType> TProducerProxy<EntityType>::AddEntityData(EntityType&& EntityData, const int32 SourceTypeId)
+	TStateStreamHandle<EntityType> TEntityProducerProxy<EntityType>::AddEntityData(EntityType&& EntityData, const int32 SourceTypeId, const EEntityMobility Mobility)
 	{
 		CheckInTick();
 
@@ -555,23 +701,12 @@ namespace UE::StateStream::Private
 			// binding, slot alloc, valid bit, free lists, count) via its own FreeListLock, so parallel producer
 			// workers stay consistent on it. Only the producer frees entities (ReclaimRetiredTicks). The source
 			// type is a property of the minted id (its chunk's partition), so there is no per-entity side array.
-			EntityIndex = StreamEntities.EntityState.Emplace(SourceTypeId, MoveTemp(EntityData));
+			EntityIndex = StreamEntities.EntityState.Emplace(GetEntityPartition(SourceTypeId, Mobility), MoveTemp(EntityData));
 		}
 
-		{
-			// Conditional grow on the open tick accessor: the lock is taken only when the entity isn't
-			// covered yet (new high-water or first touch after the tick's copy-forward reset the tags).
-			// EnsureEntityCapacity sizes the transient tags LAST, so a passing probe means everything
-			// SetEntityTag needs is grown, and the tag write below is a lock-free atomic bit set.
-			FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
-			if (!Accessor.HasEntityCapacity(EntityIndex))
-			{
-				UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
-				Accessor.EnsureEntityCapacity(EntityIndex);
-			}
-			// Tag the entity as created on the current tick (transient; consumed once by interpolation).
-			Accessor.SetEntityTag(EEntityTagType::Created, EntityIndex);
-		}
+		// A recycled index starts a new life: no deletion yet
+		StreamEntities.GetLifeTicks(EntityIndex) = FEntityLifeTicks{CurrentTick->TickIndex, 0};
+		CurrentTick->TickUpdates.CreatedEntities.Add(EntityIndex);
 
 		if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 		{
@@ -583,7 +718,98 @@ namespace UE::StateStream::Private
 	}
 	
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::RemoveEntityData(const TStateStreamHandle<EntityType>& EntityHandle)
+	template<typename MakeFunctionType, typename StoreFunctionType>
+	void TEntityProducerProxy<EntityType>::AddEntityBatch(const int32 NumEntities, const MakeFunctionType& MakeEntityData,
+		const StoreFunctionType& StoreEntityIndex, const int32 SourceTypeId, const EEntityMobility Mobility)
+	{
+		CheckInTick();
+		if (NumEntities <= 0)
+		{
+			return;
+		}
+
+		TArray<uint32> EntityIndices;
+		StreamEntities.EntityState.AddUninitializedBatch(NumEntities, GetEntityPartition(SourceTypeId, Mobility), EntityIndices);
+		uint32 MaxEntityIndex = 0;
+		for (int32 BatchIndex = 0; BatchIndex < NumEntities; ++BatchIndex)
+		{
+			const uint32 EntityIndex = EntityIndices[BatchIndex];
+			new (&StreamEntities.EntityState[EntityIndex]) EntityType(MakeEntityData(BatchIndex));
+			MaxEntityIndex = FMath::Max(MaxEntityIndex, EntityIndex);
+		}
+
+		// A recycled index starts a new life: no deletion yet
+		StreamEntities.GetLifeTicks(MaxEntityIndex);
+		FLifeTickArray::FLastBucketCursor LifeTicks(StreamEntities.LifeTicks);
+		FPow2ChunkedArray<int32>& CreatedEntities = CurrentTick->TickUpdates.CreatedEntities;
+		const uint32 FirstCreatedIndex = CreatedEntities.AddRange(static_cast<uint32>(NumEntities), INDEX_NONE);
+		for (int32 BatchIndex = 0; BatchIndex < NumEntities; ++BatchIndex)
+		{
+			const uint32 EntityIndex = EntityIndices[BatchIndex];
+			LifeTicks[EntityIndex] = FEntityLifeTicks{CurrentTick->TickIndex, 0};
+			CreatedEntities[FirstCreatedIndex + BatchIndex] = static_cast<int32>(EntityIndex);
+			StoreEntityIndex(BatchIndex, EntityIndex);
+		}
+	}
+
+	template<typename EntityType>
+	template<typename EntityIndexFunctionType>
+	void TEntityProducerProxy<EntityType>::RemoveEntityBatch(const int32 NumRemovals, const EntityIndexFunctionType& GetEntityIndex)
+	{
+		// RemoveEntityData for each, the checks and the tick's list taken once for the batch
+		CheckInTick();
+		const bool bCanDebug = CanDebugStateStream();
+		TArray<int32, TInlineAllocator<16>> RemovedEntities;
+		RemovedEntities.Reserve(NumRemovals);
+
+		// A live entity's life ticks are covered since its creation. The entities' bits are read a word at a time: the ones
+		// of a batch are live from before it, whatever other threads add alongside.
+		const FChunkedBitArray& LiveEntities = StreamEntities.EntityState.GetValidItems();
+		int32 LiveWordIndex = INDEX_NONE;
+		uint64 LiveWord = 0;
+		FLifeTickArray::FLastBucketCursor EntityLifeTicks(StreamEntities.LifeTicks);
+		for (int32 RemovalIndex = 0; RemovalIndex < NumRemovals; ++RemovalIndex)
+		{
+			const int32 EntityIndex = GetEntityIndex(RemovalIndex);
+			if (EntityIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			if ((EntityIndex >> ValuePageShift) != LiveWordIndex)
+			{
+				LiveWordIndex = EntityIndex >> ValuePageShift;
+				LiveWord = LiveEntities.GetWordBits(LiveWordIndex);
+			}
+			if ((LiveWord & (1ull << (EntityIndex & (ValuePageSize - 1)))) == 0)
+			{
+				continue;
+			}
+			if (bCanDebug && CanDebugEntity<EntityType>(EntityIndex))
+			{
+				UE_LOGF(LogStateStream, Log, "[GT][%ls][Entity=%d][Tick=%d][Stream=%p]-Removing entity data",
+					EntityType::DebugName, EntityIndex, CurrentTick->TickIndex, &StateStream);
+			}
+			FEntityLifeTicks& LifeTicks = EntityLifeTicks[static_cast<uint32>(EntityIndex)];
+			if (LifeTicks.DeletionTick == 0)
+			{
+				LifeTicks.DeletionTick = CurrentTick->TickIndex;
+				RemovedEntities.Add(EntityIndex);
+			}
+		}
+		if (RemovedEntities.IsEmpty())
+		{
+			return;
+		}
+		FPow2ChunkedArray<int32>& DeletedEntities = CurrentTick->TickUpdates.DeletedEntities;
+		const uint32 FirstDeletedIndex = DeletedEntities.AddRange(static_cast<uint32>(RemovedEntities.Num()), INDEX_NONE);
+		for (int32 RemovedIndex = 0; RemovedIndex < RemovedEntities.Num(); ++RemovedIndex)
+		{
+			DeletedEntities[FirstDeletedIndex + RemovedIndex] = RemovedEntities[RemovedIndex];
+		}
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::RemoveEntityData(const TStateStreamHandle<EntityType>& EntityHandle)
 	{
 		if (IsEntityValid(EntityHandle))
 		{
@@ -592,49 +818,14 @@ namespace UE::StateStream::Private
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::RemoveEntityData(const uint32 EntityIndex)
+	void TEntityProducerProxy<EntityType>::RemoveEntityData(const uint32 EntityIndex)
 	{
-		CheckInTick();
-
-		if (StreamEntities.IsValidIndex(EntityIndex))
-		{
-			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
-			{
-				UE_LOGF(LogStateStream, Log, "[GT][%ls][Entity=%d][Tick=%d][Stream=%p]-Removing entity data",
-					EntityType::DebugName, EntityIndex, CurrentTick->TickIndex, &StateStream);
-			}
-			{
-				// Conditional grow (see AddEntityData), then lock-free atomic tag/mask writes on the open
-				// tick accessor. Deletion no longer touches a shared parallel array (the Deleted tag lives
-				// on the tick).
-				FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
-				if (!Accessor.HasEntityCapacity(EntityIndex))
-				{
-					UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
-					Accessor.EnsureEntityCapacity(EntityIndex);
-				}
-				Accessor.SetEntityTag(EEntityTagType::Deleted, EntityIndex);
-				Accessor.MarkAllValidComponentsDirty(EntityIndex);
-				// Clear the component VALID tags on the deletion tick (AFTER the dirty-marking above,
-				// which iterates them). The render accessor's Equal-base lags one render frame behind
-				// the window: without this, a deleted entity stayed visible for one EXTRA frame after
-				// its one-shot Deleted tag was consumed, an untagged "ghost" visit with stale
-				// pick-last data. With the clear, the OR-combined window still delivers exactly one
-				// final visit (valid via the pre-deletion base, Deleted tag set), and the next frame's
-				// Equal-base hides the entity.
-				// A same-tick creation has no pre-deletion base, so it keeps its tags for the consumer to read
-				// its data once; the consumer hides it when this tick becomes its base.
-				if (!Accessor.HasEntityTag(EEntityTagType::Created, EntityIndex))
-				{
-					Accessor.ResetComponentsTags<EComponentTagType::Valid>(EntityIndex, false);
-				}
-			}
-		}
+		RemoveEntityBatch(1, [EntityIndex](int32) { return static_cast<int32>(EntityIndex); });
 	}
 	
 	template<typename EntityType>
 	template<typename TagType>
-	void TProducerProxy<EntityType>::TriggerTagData(const TStateStreamHandle<EntityType>& EntityHandle)
+	void TEntityProducerProxy<EntityType>::TriggerTagData(const TStateStreamHandle<EntityType>& EntityHandle)
 	{
 		CheckInTick();
 
@@ -642,15 +833,7 @@ namespace UE::StateStream::Private
 		if (IsEntityValid(EntityHandle) && StreamEntities.IsValidIndex(EntityIndex))
 		{
 			const int32 TagId = Private::GetTagTypeId<EntityType, TagType>();
-			// Conditional grow (same shape as component writes): only the first trigger per tick or a new
-			// entity high-water takes the lock; the bit set itself is lock-free.
-			FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
-			if (!Accessor.HasTagCapacity(TagId, EntityIndex))
-			{
-				UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
-				Accessor.EnsureTagCapacity(TagId, EntityIndex);
-			}
-			Accessor.SetEntityTag(TagId, EntityIndex);
+			CurrentTick->TickUpdates.TaggedEntities.Add(FEntityTagEvent{TagId, static_cast<int32>(EntityIndex)});
 
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
@@ -662,31 +845,31 @@ namespace UE::StateStream::Private
 
 	template<typename EntityType>
 	template<typename ComponentType, typename FunctionType>
-	void TProducerProxy<EntityType>::AddSystemFunction(uint32 ConsumerTypeId, FunctionType&& SystemFunction)
+	void TEntityProducerProxy<EntityType>::AddSystemFunction(uint32 ConsumerTypeId, FunctionType&& SystemFunction)
 	{
-		static const uint32 ComponentIndex = TComponentArray<EntityType,ComponentType>::TypeId;
+		const uint32 ComponentIndex = TProducerComponentState<EntityType,ComponentType>::TypeId;
 		checkf(ComponentIndex < TEntityStateStream<EntityType>::MaxComponentTypes,
 			TEXT("Component TypeId exceeds MaxComponentTypes: raise the cap on TEntityStateStream"));
 
-		// Same shape as ModifyComponentArray: StreamSystems is presized and never reallocates, so this
-		// check is lock-free once the system exists.
-		if (StreamSystems[ComponentIndex].IsValid())
+		// StreamSystems never reallocates: the first registration of a payload type publishes its system
+		if (StreamSystems.Find(static_cast<int32>(ComponentIndex)))
 		{
 			return;
 		}
-
-		UE::TUniqueLock Lock(SystemRegistrationLock);
-		TPublishOncePtr<TSystemInterface<EntityType>>& Slot = StreamSystems[ComponentIndex];
-		if (!Slot.IsValid())
+		TUniquePtr<TSystemInterface<EntityType>> System = MakeUnique<TStateStreamSystem<EntityType,ComponentType,std::decay_t<FunctionType>>>(ConsumerTypeId, Forward<FunctionType>(SystemFunction));
+		const TSystemInterface<EntityType>* const Registered = System.Get();
+		if (StreamSystems.PublishOrGet(static_cast<int32>(ComponentIndex), MoveTemp(System)) == Registered)
 		{
-			Slot.Publish(MakeUnique<TStateStreamSystem<EntityType,ComponentType,std::decay_t<FunctionType>>>(ConsumerTypeId, Forward<FunctionType>(SystemFunction)));
+			NumSystems.fetch_add(1, std::memory_order_release);
 		}
 	}
 	
+
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::OpenCurrentTick()
+	void TEntityProducerProxy<EntityType>::OpenCurrentTick()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::OpenCurrentTick);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(EntityType::DebugName);
 #if DO_CHECK
 		// Recorded before anything else: this tick's writes are checked against it
 		ProducerThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
@@ -695,60 +878,237 @@ namespace UE::StateStream::Private
 
 		check(!CurrentTick);
 
-		ReclaimRetiredTicks();
-
-		// Reuse a retired tick so the copy-forward below is allocation-free. Only with a previous tick,
-		// whose copy-forward overwrites the pooled accessor's stale topology.
-		if (NewestTick && TickPool.Num() > 0)
+		// Reuse a retired tick so its lists and values keep their allocations
+		if (TickPool.Num() > 0)
 		{
 			CurrentTick = TickPool.Pop(EAllowShrinking::No);
 		}
 		if (!CurrentTick)
 		{
-			CurrentTick = MakeRefCount<FProducerTick<EntityType>>();
+			CurrentTick = MakeRefCount<TProducerPublishedTick<EntityType>>();
 		}
 		CurrentTick->TickIndex = TickCounter++;
-		CurrentTick->bFusedPast.store(false, std::memory_order_relaxed);
+		RetainedTicks.SetTickUpdates(CurrentTick->TickIndex, &CurrentTick->TickUpdates);
+
+		// The views the tick's writers write in place, before any write
+		ForEachComponentState([this](uint32, TProducerBaseState<EntityType>& State)
+		{
+			State.OpenTickValues(CurrentTick->TickUpdates);
+		});
 		bIsTickOpen.store(true, std::memory_order_release);
 
 		if (CanDebugStateStream() && CanDebugType<EntityType>())
 		{
-			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-Begin game tick", 
+			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-Begin game tick",
 				EntityType::DebugName, CurrentTick->TickIndex);
 		}
-		if (NewestTick)
-		{
-			// Copy-forward the latest topology; it also clears the Dirty component tags and the transient
-			// entity tags, so the tick begins with no events.
-			CurrentTick->EntityAccessor.CopyForwardFrom(NewestTick->EntityAccessor);
-			CSV_CUSTOM_STAT(StateStream, TopologyCopiedMB, double(CurrentTick->EntityAccessor.GetTopologySize()) / (1024.0 * 1024.0), ECsvCustomStatOp::Accumulate);
+	}
 
-			// Drop the component data of entities deleted on the tick we copied from. Their Deleted tag is
-			// transient (not carried onto this tick), and the copy-forward keeps the data dropped thereafter.
-			for (auto It = NewestTick->EntityAccessor.EntityTag(EEntityTagType::Deleted).IterateSetBits(); It; ++It)
+	template<typename EntityType>
+	TArrayView<typename TEntityProducerProxy<EntityType>::FCachedThreadWriter> TEntityProducerProxy<EntityType>::GetCachedWriters()
+	{
+		static thread_local FCachedThreadWriter CachedWriters[4];
+		return TArrayView<FCachedThreadWriter>(CachedWriters, UE_ARRAY_COUNT(CachedWriters));
+	}
+
+	template<typename EntityType>
+	const FTickThreadWriter* TEntityProducerProxy<EntityType>::FindOwnWriter() const
+	{
+		const uint64 CacheKey = (uint64(WriterKey) << 32) | CurrentTick->TickIndex;
+		for (const FCachedThreadWriter& Cached : GetCachedWriters())
+		{
+			if (Cached.CacheKey == CacheKey)
 			{
-				CurrentTick->EntityAccessor.RemoveEntityData(It.GetIndex());
+				return Cached.ThreadWriter;
+			}
+		}
+
+		// Evicted from the cache by writes to other streams: the writers' threads and ticks change under the lock
+		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+		UE::TUniqueLock Lock(WritersLock);
+		for (uint32 Slot = 0; Slot < ThreadWriters.Num(); ++Slot)
+		{
+			const FTickThreadWriter& Writer = *ThreadWriters[Slot];
+			if (Writer.ThreadId == ThreadId && Writer.TickIndex.load(std::memory_order_relaxed) == CurrentTick->TickIndex)
+			{
+				return &Writer;
+			}
+		}
+		return nullptr;
+	}
+
+	template<typename EntityType>
+	FTickThreadWriter& TEntityProducerProxy<EntityType>::FindThreadWriter()
+	{
+		const TArrayView<FCachedThreadWriter> CachedWriters = GetCachedWriters();
+		const uint64 CacheKey = (uint64(WriterKey) << 32) | CurrentTick->TickIndex;
+		for (const FCachedThreadWriter& Cached : CachedWriters)
+		{
+			if (Cached.CacheKey == CacheKey)
+			{
+				return *Cached.ThreadWriter;
+			}
+		}
+
+		// This thread's writer, else one no thread wrote with in this tick: the writer threads come and go
+		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+		FTickThreadWriter* Writer = nullptr;
+		{
+			UE::TUniqueLock Lock(WritersLock);
+			for (uint32 Slot = 0; !Writer && Slot < ThreadWriters.Num(); ++Slot)
+			{
+				if (ThreadWriters[Slot]->ThreadId == ThreadId)
+				{
+					Writer = ThreadWriters[Slot].Get();
+				}
+			}
+			for (uint32 Slot = 0; !Writer && Slot < ThreadWriters.Num(); ++Slot)
+			{
+				if (ThreadWriters[Slot]->TickIndex.load(std::memory_order_relaxed) != CurrentTick->TickIndex)
+				{
+					Writer = ThreadWriters[Slot].Get();
+				}
+			}
+			if (!Writer)
+			{
+				Writer = new FTickThreadWriter();
+				ThreadWriters.GrowToNumConstructed(ThreadWriters.Num() + 1, Writer);
+			}
+			Writer->ThreadId = ThreadId;
+			Writer->TickIndex.store(CurrentTick->TickIndex, std::memory_order_relaxed);
+		}
+		for (int32 CacheIndex = CachedWriters.Num() - 1; CacheIndex > 0; --CacheIndex)
+		{
+			CachedWriters[CacheIndex] = CachedWriters[CacheIndex - 1];
+		}
+		CachedWriters[0] = FCachedThreadWriter{CacheKey, Writer};
+		return *Writer;
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::TakeWriterValues(const bool bListsAllPages)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::TakeWriterValues);
+		// Per component written or holding values, in type id order, the writer threads that wrote it: its values go to the tick
+		// once, from all of them. A component nobody wrote still carries its values, until they are in its pages' bases.
+		UE::TUniqueLock Lock(WritersLock);
+		uint64 ClosedTypes[MaxTickComponentTypes / WordBits] = {};
+		for (uint32 Slot = 0; Slot < ThreadWriters.Num(); ++Slot)
+		{
+			FTickThreadWriter& Writer = *ThreadWriters[Slot];
+			for (int32 TypeWord = 0; TypeWord < UE_ARRAY_COUNT(ClosedTypes); ++TypeWord)
+			{
+				// A component the thread wrote last tick and not in this one: its values' memory goes (the spawn of the world writes it all)
+				for (uint64 IdleTypes = Writer.PreviousTypes[TypeWord] & ~Writer.WrittenTypes[TypeWord]; IdleTypes; IdleTypes &= IdleTypes - 1)
+				{
+					const uint32 ComponentTypeId = (TypeWord << WordShift) + static_cast<uint32>(FMath::CountTrailingZeros64(IdleTypes));
+					if (FWriterTickData* const WriterData = Writer.ComponentData.Find(ComponentTypeId))
+					{
+						WriterData->WriterValues->TrimIdleValues();
+						WriterData->WrittenBits.EmptyBitWords();
+#if DO_CHECK
+						WriterData->ModifiedBits.EmptyBitWords();
+#endif
+					}
+				}
+				Writer.PreviousTypes[TypeWord] = Writer.WrittenTypes[TypeWord];
+				ClosedTypes[TypeWord] |= Writer.WrittenTypes[TypeWord];
+				Writer.WrittenTypes[TypeWord] = 0;
+			}
+		}
+		ForEachComponentState([&ClosedTypes, bListsAllPages](const uint32 ComponentTypeId, const TProducerBaseState<EntityType>& State)
+		{
+			if (State.HasReservedPages() || (bListsAllPages && State.HasStoredValues()))
+			{
+				ClosedTypes[ComponentTypeId >> WordShift] |= 1ull << (ComponentTypeId & (WordBits - 1));
+			}
+		});
+		FTickCloseContext CloseContext{StreamEntities.LifeTicks, StreamEntities.EntityState.GetValidItems(), CurrentTick->TickIndex, NumRetainedDeletions > 0,
+			bListsAllPages};
+		CloseContext.LogPageCloses = CanDebugType<EntityType>() ? GetLogPageCloses() : 0;
+		if (CloseContext.LogPageCloses > 0)
+		{
+			CloseContext.FindPartition = [this](const int32 EntityIndex)
+			{
+				return StreamEntities.EntityState.GetPartition(static_cast<uint32>(EntityIndex));
+			};
+		}
+		TArray<FWriterTickData*, TInlineAllocator<16>> TickWriters;
+		for (int32 TypeWord = 0; TypeWord < UE_ARRAY_COUNT(ClosedTypes); ++TypeWord)
+		{
+			for (uint64 Types = ClosedTypes[TypeWord]; Types; Types &= Types - 1)
+			{
+				const uint32 ComponentTypeId = (TypeWord << WordShift) + static_cast<uint32>(FMath::CountTrailingZeros64(Types));
+				TickWriters.Reset();
+				for (uint32 Slot = 0; Slot < ThreadWriters.Num(); ++Slot)
+				{
+					FWriterTickData* const WriterData = ThreadWriters[Slot]->ComponentData.Find(ComponentTypeId);
+					if (WriterData && WriterData->bIsListed)
+					{
+						WriterData->bIsListed = false;
+						TickWriters.Add(WriterData);
+					}
+				}
+				ProducerComponents.Find(ComponentTypeId)->CloseTickValues(CurrentTick->TickUpdates, TickWriters, CloseContext, ClosingPages);
 			}
 		}
 	}
-	
+
 	template<typename EntityType>
-	TRefCountPtr<FStateStreamTick> TProducerProxy<EntityType>::CloseCurrentTick(StateStreamTime AbsoluteTime)
+	const FWriterTickData* TEntityProducerProxy<EntityType>::FindWriterData(const uint32 ComponentTypeId, const int32 EntityIndex) const
+	{
+		const FTickThreadWriter* const Writer = CurrentTick ? FindOwnWriter() : nullptr;
+		const FWriterTickData* const WrittenData = Writer ? Writer->ComponentData.Find(ComponentTypeId) : nullptr;
+		return WrittenData && WrittenData->bIsListed && WrittenData->WrittenBits.IsBitSet(EntityIndex) ? WrittenData : nullptr;
+	}
+
+	template<typename EntityType>
+	TRefCountPtr<FStateStreamTick> TEntityProducerProxy<EntityType>::CloseCurrentTick(StateStreamTime AbsoluteTime)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::CloseCurrentTick);
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(EntityType::DebugName);
 		CheckProducerThread();
 		check(CurrentTick);
-		
+
 		if (CanDebugStateStream() && CanDebugType<EntityType>())
 		{
 			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-End game tick | Time=%f",
 				EntityType::DebugName, CurrentTick->TickIndex, static_cast<double>(AbsoluteTime));
 		}
-		
+
 		// The returned tick is published to the lane's consumer by FStateStreamManager::CloseLaneTick.
 
+		// A join tick, which a consumer proxy asked for: it lists every page holding values, and the entities live as of it
+		const bool bIsJoinTick = bJoinRequested.exchange(false, std::memory_order_acq_rel);
+		TakeWriterValues(bIsJoinTick);
+		if (bIsJoinTick)
+		{
+			CurrentTick->TickUpdates.JoinEntities = MakeUnique<FChunkedBitArray>();
+			FindJoinEntities(*CurrentTick->TickUpdates.JoinEntities);
+			CurrentTick->TickUpdates.bIsJoinTick = true;
+		}
+
+		// The entities deleted on the tick keep their values for the consumers until it retires, and take no write after it
+		const FPow2ChunkedArray<int32>& DeletedEntities = CurrentTick->TickUpdates.DeletedEntities;
+		if (DeletedEntities.Num() > 0)
+		{
+			ForEachComponentState([&DeletedEntities](uint32, TProducerBaseState<EntityType>& State)
+			{
+				State.ForgetDeletedValues(DeletedEntities);
+			});
+			NumRetainedDeletions += static_cast<int32>(DeletedEntities.Num());
+		}
+#if CSV_PROFILER_STATS
+		// The size walks every component's values: only while a capture records it
+		if (FCsvProfiler::IsCapturing())
+		{
+			CSV_CUSTOM_STAT(StateStream, TickUpdatesMB, double(CurrentTick->TickUpdates.GetAllocatedSize()) / (1024.0 * 1024.0), ECsvCustomStatOp::Accumulate);
+		}
+#endif
+
 		CurrentTick->TickTime = AbsoluteTime;
-		CurrentTick->PrevTick = NewestTick;
+		CurrentTick->RetiredIndex = RetainedTicks.RetiredIndex;
+		CurrentTick->PreviousTick = NewestTick;
 		if (NewestTick)
 		{
 			check(NewestTick->TickTime <= AbsoluteTime);
@@ -757,237 +1117,277 @@ namespace UE::StateStream::Private
 
 		// the current tick is being reset and the newest one available to rendering
 		// is getting updated
-		if (!OldestProducerTick)
+		if (!OldestTick)
 		{
-			OldestProducerTick = CurrentTick;
+			OldestTick = CurrentTick;
 		}
 		NewestTick = CurrentTick;
 		bIsTickOpen.store(false, std::memory_order_release);
 		CurrentTick = nullptr;
-		++NumRetainedTicks;
-
-		UpdateDebugSnapshot();
+		++NumTicks;
 
 		return TRefCountPtr<FStateStreamTick>(NewestTick.GetReference());
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::ReclaimRetiredTicks()
+	void TEntityProducerProxy<EntityType>::FindJoinEntities(FChunkedBitArray& OutEntities) const
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::ReclaimRetiredTicks);
-		CheckProducerThread();
-
-		// Acquire pairs with the consumer's release in GarbageCollectData: everything it did with these ticks
-		// happened before, and it never reads the PrevTick of the retained tick, the one link written here.
-		// The newest closed tick always stays: a consumer joining later starts from it, and it is the one the
-		// watermark reaches when only retired proxies remain.
-		const uint32 RetainedTickIndex = StateStream.GetOldestRetainedTickIndex();
-		while (OldestProducerTick && OldestProducerTick != NewestTick && OldestProducerTick->TickIndex < RetainedTickIndex)
+		// An index stays valid until the tick deleting it retires: those of the retained ticks are not live anymore
+		OutEntities = StreamEntities.EntityState.GetValidItems();
+		for (const TProducerPublishedTick<EntityType>* Tick = OldestTick.GetReference(); Tick; Tick = Tick->NextTick)
 		{
-			TRefCountPtr<FProducerTick<EntityType>> RetiredTick = MoveTemp(OldestProducerTick);
-			FProducerTick<EntityType>* NextTick = RetiredTick->NextTick;
-			check(NextTick);
-
-			// Before unlinking: CleanDirtyData compares the retired tick against its NextTick
-			for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
+			Tick->TickUpdates.DeletedEntities.ForEachElement([&OutEntities](const int32 EntityIndex)
 			{
-				if (ProducerComponents[ComponentId])
+				if (EntityIndex < OutEntities.Num())
 				{
-					ProducerComponents[ComponentId]->CleanDirtyData(StreamEntities, RetiredTick);
+					OutEntities.ClearWordBitsSingleWriter(EntityIndex >> WordShift, 1ull << (EntityIndex & (WordBits - 1)));
 				}
-			}
-			StreamEntities.RemoveDeletedEntities(RetiredTick->EntityAccessor, RetiredTick->TickIndex);
-
-			RetiredTick->NextTick = nullptr;
-			NextTick->PrevTick = nullptr;
-			OldestProducerTick = NextTick;
-			--NumRetainedTicks;
-
-			// Pool it (keeps its accessor allocations) when we hold the sole reference
-			if (RetiredTick->GetRefCount() == 1 && TickPool.Num() < MaxPooledTicks)
-			{
-				TickPool.Add(MoveTemp(RetiredTick));
-			}
+			});
 		}
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::FuseCurrentTick()
+	void TEntityProducerProxy<EntityType>::ReclaimRetiredTicks()
 	{
-		CheckProducerThread();
-		check(CurrentTick);
+		// Acquire pairs with the consumer's release in GarbageCollectData: everything it did with these ticks
+		// happened before, and it never reads the PrevTick of the retained tick, the one link written here.
+		RetireTicksBefore(StateStream.GetConsumedTickIndex());
+	}
 
-		if (CanDebugStateStream() && CanDebugType<EntityType>())
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::RetireTicksBefore(const uint32 ConsumedTickIndex)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::ReclaimRetiredTicks);
+		// No CheckProducerThread: the lane's producer reclaims before it opens the tick, which records its thread, and it may
+		// open each tick on another thread
+
+		// The newest closed tick always stays: the next one links to it, and a consumer taking over a proxy reads on from it
+		while (OldestTick && OldestTick != NewestTick && OldestTick->TickIndex < ConsumedTickIndex)
 		{
-			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-Fuse game tick | Retained=%d",
-				EntityType::DebugName, CurrentTick->TickIndex, NumRetainedTicks.load(std::memory_order_relaxed));
-		}
+			TRefCountPtr<TProducerPublishedTick<EntityType>> RetiredTick = MoveTemp(OldestTick);
+			TProducerPublishedTick<EntityType>* NextTick = RetiredTick->NextTick;
+			check(NextTick);
 
-		if (NewestTick)
+			// Every consumer applied the tick, and a later tick listed every page holding values: nothing points into the
+			// tick's values anymore, its write values are let go of
+			FProducerTickUpdates& TickUpdates = RetiredTick->TickUpdates;
+			ForEachComponentState([&TickUpdates](const uint32 ComponentTypeId, TProducerBaseState<EntityType>& State)
+			{
+				if (FTickBaseState* const ComponentValues = TickUpdates.TickComponents.IsValidIndex(ComponentTypeId) ? TickUpdates.TickComponents[ComponentTypeId].Get() : nullptr)
+				{
+					State.RetireTickValues(*ComponentValues);
+				}
+			});
+
+			// Every consumer dropped the entities the tick deleted: their indices are free, their components gone, and the
+			// pages left with no value let go of their values
+			if (TickUpdates.DeletedEntities.Num() > 0)
+			{
+				ForEachComponentState([&TickUpdates](uint32, TProducerBaseState<EntityType>& State)
+				{
+					State.RemoveDeletedValues(TickUpdates.DeletedEntities);
+				});
+				StreamEntities.RemoveDeletedEntities(TickUpdates.DeletedEntities, RetiredTick->TickIndex);
+				NumRetainedDeletions -= static_cast<int32>(TickUpdates.DeletedEntities.Num());
+			}
+
+			RetiredTick->NextTick = nullptr;
+			NextTick->PreviousTick = nullptr;
+			OldestTick = NextTick;
+			--NumTicks;
+			RetainedTicks.RetiredIndex = RetiredTick->TickIndex;
+			PoolRetiredTick(MoveTemp(RetiredTick));
+		}
+	}
+
+	template<typename EntityType>
+	void TEntityProducerProxy<EntityType>::PoolRetiredTick(TRefCountPtr<TProducerPublishedTick<EntityType>>&& Tick)
+	{
+		// Pooled (keeping its allocations) when we hold the sole reference and it has memory to reuse: a stream holding nothing
+		// keeps no tick it does not need. It lets go of its values now rather than at its next use: a tick low in the pool may
+		// wait long for one, and would keep alive the blocks it shares.
+		if (Tick->GetRefCount() == 1 && TickPool.Num() < MaxPooledTicks && Tick->TickUpdates.HasReusedMemory())
 		{
-			NewestTick->bFusedPast.store(true, std::memory_order_relaxed);
+			Tick->TickUpdates.ResetForReuse();
+			TickPool.Add(MoveTemp(Tick));
 		}
-
-		// A fused lane stops closing ticks, so refresh here too or the overlay would freeze while the lane stalls.
-		// The rows then read the open tick, which holds the fused writes.
-		UpdateDebugSnapshot();
+		Tick = nullptr;
 	}
 
 	template<typename EntityType>
 	template <typename ComponentType>
-	TComponentArray<EntityType,ComponentType>* TProducerProxy<EntityType>::ModifyComponentArray()
+	TProducerComponentState<EntityType,ComponentType>* TEntityProducerProxy<EntityType>::ModifyComponentArray()
 	{
-		static const uint32 ComponentIndex = TComponentArray<EntityType,ComponentType>::TypeId;
+		// Not a function-local static: its thread-safe initialization guard would be checked on every write
+		const uint32 ComponentIndex = TProducerComponentState<EntityType,ComponentType>::TypeId;
 		static_assert(sizeof(ComponentType) > 0);
+		checkSlow(ComponentIndex < TEntityStateStream<EntityType>::MaxComponentTypes);
+
+		// Lock-free (a read lock measurably taxed bulk publishes): ProducerComponents never reallocates once made, and each slot
+		// goes from null to valid once.
+		if (TProducerBaseState<EntityType>* ComponentArray = ProducerComponents.Find(ComponentIndex))
+		{
+			checkSlow(ComponentArray->ByteSize == sizeof(ComponentType));
+			return static_cast<TProducerComponentState<EntityType,ComponentType>*>(ComponentArray);
+		}
+
+		// First registration of the component type: the first thread to publish its state wins
 		checkf(ComponentIndex < TEntityStateStream<EntityType>::MaxComponentTypes,
 			TEXT("Component TypeId exceeds MaxComponentTypes: raise the cap on TEntityStateStream"));
-
-		// Lock-free fast path (a read lock measurably taxed bulk publishes): ProducerComponents is presized
-		// and never reallocates, and each slot goes from null to valid once, under the write lock below.
-		if (TComponentInterface<EntityType>* ComponentArray = ProducerComponents[ComponentIndex].Get())
-		{
-			check(ComponentArray->ComponentByteSize == sizeof(ComponentType));
-			return static_cast<TComponentArray<EntityType,ComponentType>*>(ComponentArray);
-		}
-
-		{
-			// Slow path: first-time registration of this component type, serialized by the write lock
-			// (re-check under the lock: another thread may have registered while we raced here).
-			UE::TUniqueLock Lock(ComponentRegistrationLock);
-
-			TPublishOncePtr<TComponentInterface<EntityType>>& Slot = ProducerComponents[ComponentIndex];
-			if (!Slot.Get())
-			{
-				Slot.Publish(MakeUnique<TComponentArray<EntityType,ComponentType>>());
-			}
-
-			TComponentInterface<EntityType>* ComponentArray = Slot.Get();
-			check(ComponentArray->ComponentByteSize == sizeof(ComponentType));
-			return static_cast<TComponentArray<EntityType,ComponentType>*>(ComponentArray);
-		}
+		TProducerBaseState<EntityType>* const ComponentArray = ProducerComponents.PublishOrGet(ComponentIndex, MakeUnique<TProducerComponentState<EntityType,ComponentType>>());
+		check(ComponentArray->ByteSize == sizeof(ComponentType));
+		return static_cast<TProducerComponentState<EntityType,ComponentType>*>(ComponentArray);
 	}
-	
+
 	template<typename EntityType>
-	bool TProducerProxy<EntityType>::IsEntityValid(const TStateStreamHandle<EntityType>& EntityHandle) const
+	bool TEntityProducerProxy<EntityType>::IsEntityValid(const TStateStreamHandle<EntityType>& EntityHandle) const
 	{
 		const int32 EntityIndex = EntityHandle.GetEntityIndex();
 		return (EntityHandle.IsHandleValid() && StreamEntities.IsValidIndex(EntityIndex));
 	}
-		
-	template<typename EntityType>
-	template<typename ComponentType, EComponentTagType TagType>
-	bool TProducerProxy<EntityType>::HasComponentTag(const TStateStreamHandle<EntityType>& EntityHandle, const FEntityAccessor& EntityAccessor) const
-	{
-		const int32 EntityIndex = EntityHandle.GetEntityIndex();
-		if (IsEntityValid(EntityHandle))
-		{
-			return EntityAccessor.template HasComponentTag<TagType>(
-				TComponentArray<EntityType, ComponentType>::TypeId, EntityIndex);
-		}
-		return false;
-	}
-	
+
 	template<typename EntityType>
 	template<typename ComponentType>
-	void TProducerProxy<EntityType>::SetComponentData(const TStateStreamHandle<EntityType>& EntityHandle, ComponentType&& ComponentData)
+	const ComponentType* TEntityProducerProxy<EntityType>::FindComponentValue(const EComponentTickType TickType, const int32 EntityIndex) const
+	{
+		const TProducerComponentState<EntityType, ComponentType>* ComponentArray = GetComponentArray<ComponentType>();
+		if (!ComponentArray)
+		{
+			return nullptr;
+		}
+		const FEntityLifeTicks LifeTicks = StreamEntities.FindLifeTicks(EntityIndex);
+		if (TickType == EComponentTickType::Current)
+		{
+			// The newest value, the open tick's writes included: a first value is in ValueBits once its tick closes. A deletion
+			// hides the components from the tick it happens on, unless the tick also created the entity; once that tick closed,
+			// the entity has no newest value.
+			const FWriterTickData* const WrittenBy = FindWriterData(TProducerComponentState<EntityType, ComponentType>::TypeId, EntityIndex);
+			if (!CurrentTick || (!WrittenBy && !ComponentArray->ValueBits.IsSet(EntityIndex))
+				|| (LifeTicks.DeletionTick == CurrentTick->TickIndex && LifeTicks.CreationTick != CurrentTick->TickIndex))
+			{
+				return nullptr;
+			}
+			return &ComponentArray->GetLatestValue(EntityIndex, WrittenBy);
+		}
+
+		// The newest closed tick's value: the producer's newest values, no tick being open. That tick shows a deleted
+		// entity's values only when it also created it.
+		if (!ComponentArray->StoredBits.IsSet(EntityIndex) || !NewestTick || (LifeTicks.DeletionTick != 0 && LifeTicks.DeletionTick <= NewestTick->TickIndex
+			&& !(LifeTicks.DeletionTick == NewestTick->TickIndex && LifeTicks.CreationTick == NewestTick->TickIndex)))
+		{
+			return nullptr;
+		}
+		return &ComponentArray->GetLatestValue(EntityIndex, nullptr /*WrittenBy*/);
+	}
+
+	template<typename EntityType>
+	template<typename ComponentType>
+	bool TEntityProducerProxy<EntityType>::IsComponentValid(const TStateStreamHandle<EntityType>& EntityHandle) const
+	{
+		return IsEntityValid(EntityHandle) && FindComponentValue<ComponentType>(EComponentTickType::Current, EntityHandle.GetEntityIndex()) != nullptr;
+	}
+
+	template<typename EntityType>
+	template<typename ComponentType>
+	bool TEntityProducerProxy<EntityType>::IsComponentDirty(const TStateStreamHandle<EntityType>& EntityHandle) const
+	{
+		return IsComponentValid<ComponentType>(EntityHandle)
+			&& FindWriterData(TProducerComponentState<EntityType, ComponentType>::TypeId, EntityHandle.GetEntityIndex()) != nullptr;
+	}
+
+	template<typename EntityType>
+	template<typename ComponentType>
+	void TEntityProducerProxy<EntityType>::SetComponentData(const TStateStreamHandle<EntityType>& EntityHandle, ComponentType&& ComponentData)
 	{
 		CheckInTick();
 
 		if (IsEntityValid(EntityHandle))
 		{
-			if (TComponentArray<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>())
+			if (TProducerComponentState<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>())
 			{
-				ComponentArray->SetComponentData(EntityHandle.GetEntityIndex(),
-					MoveTemp(ComponentData), CurrentTick->EntityAccessor);
+				ComponentArray->SetComponentData(EntityHandle.GetEntityIndex(), MoveTemp(ComponentData), MakeWriteContext());
 			}
 		}
 	}
 
 	template<typename EntityType>
-	EntityType& TProducerProxy<EntityType>::ModifyEntityData(const TStateStreamHandle<EntityType>& EntityHandle)
+	EntityType& TEntityProducerProxy<EntityType>::ModifyEntityData(const TStateStreamHandle<EntityType>& EntityHandle)
 	{
 		CheckInTick();
 		check(IsEntityValid(EntityHandle));
 		// Entity data is not snapshotted per tick and consumers read it lock-free once published
-		checkf(CurrentTick->EntityAccessor.HasEntityTag(EEntityTagType::Created, EntityHandle.GetEntityIndex()),
+		checkf(StreamEntities.FindLifeTicks(EntityHandle.GetEntityIndex()).CreationTick == CurrentTick->TickIndex,
 			TEXT("%s entity data is immutable once published - put per-tick data in a component"), EntityType::DebugName);
 		return StreamEntities.EntityState[EntityHandle.GetEntityIndex()];
 	}
 
 	template<typename EntityType>
-    template<typename ComponentType>
-    ComponentType& TProducerProxy<EntityType>::ModifyComponentData(const TStateStreamHandle<EntityType>& EntityHandle)
-    {
+	template<typename ComponentType>
+	ComponentType& TEntityProducerProxy<EntityType>::ModifyComponentData(const TStateStreamHandle<EntityType>& EntityHandle)
+	{
 		CheckInTick();
-    	TComponentArray<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>();
-		// Raw pointer on purpose: the current tick is owned by CurrentTick for the whole game tick, and a
-		// TRefCountPtr copy here costs two interlocked ops per component write (the publish hot path).
-		FProducerTick<EntityType>* Tick = CurrentTick.GetReference();
+		TProducerComponentState<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>();
 		check(ComponentArray);
+		ComponentType& ComponentData = ComponentArray->ModifyComponentData(EntityHandle.GetEntityIndex(), MakeWriteContext());
 
-		ComponentType& ComponentData = ComponentArray->ModifyComponentData(EntityHandle.GetEntityIndex(), Tick->EntityAccessor);
-		
 		if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityHandle.GetEntityIndex()))
 		{
-			static const uint32 ComponentIndex = TComponentArray<EntityType,ComponentType>::TypeId;
-
-			// Fast path: component already registered, no lock needed
-			if (ProducerComponents.IsValidIndex(ComponentIndex)
-				&& ProducerComponents[ComponentIndex].Get() && CanDebugEntity<EntityType>(EntityHandle.GetEntityIndex()))
-			{
-				UE_LOGF(LogStateStream, Log, "[GT][%ls][Entity=%d][%ls][Component=%d][Tick=%d]-Modifying game component",
-					EntityType::DebugName, EntityHandle.GetEntityIndex(), ProducerComponents[ComponentIndex]->GetDebugName(),
-					 Tick->EntityAccessor.GetComponentOffset(ComponentIndex, EntityHandle.GetEntityIndex()), Tick->TickIndex);
-			}
+			UE_LOGF(LogStateStream, Log, "[GT][%ls][Entity=%d][%ls][Tick=%d]-Modifying game component",
+				EntityType::DebugName, EntityHandle.GetEntityIndex(), ComponentArray->GetDebugName(), CurrentTick->TickIndex);
 		}
 
 		return ComponentData;
-    }
-
-	template<typename EntityType>
-    template<typename ComponentType>
-    ComponentType& TProducerProxy<EntityType>::OverwriteComponentData(const TStateStreamHandle<EntityType>& EntityHandle)
-    {
-		CheckInTick();
-    	TComponentArray<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>();
-		// Raw pointer on purpose: see ModifyComponentData.
-		FProducerTick<EntityType>* Tick = CurrentTick.GetReference();
-		check(ComponentArray);
-
-		return ComponentArray->OverwriteComponentData(EntityHandle.GetEntityIndex(), Tick->EntityAccessor);
-    }
+	}
 
 	template<typename EntityType>
 	template<typename ComponentType>
-	const ComponentType* TProducerProxy<EntityType>::ReadComponentData(const TStateStreamHandle<EntityType>& EntityHandle) const
+	ComponentType& TEntityProducerProxy<EntityType>::OverwriteComponentData(const TStateStreamHandle<EntityType>& EntityHandle)
 	{
-		// The newest closed tick is safe to read here: the consumer only retires ticks older than it.
-		const FProducerTick<EntityType>* Tick = CurrentTick.GetReference();
-		if (!Tick)
-		{
-			Tick = NewestTick.GetReference();
-		}
-
-		const TComponentArray<EntityType,ComponentType>* ComponentArray = GetComponentArray<ComponentType>();
-		if (Tick && ComponentArray && HasComponentTag<ComponentType, EComponentTagType::Valid>(EntityHandle, Tick->EntityAccessor))
-		{
-			return &ComponentArray->GetComponentData(EntityHandle.GetEntityIndex(), Tick->EntityAccessor);
-		}
-		return nullptr;
+		CheckInTick();
+		TProducerComponentState<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>();
+		check(ComponentArray);
+		return ComponentArray->OverwriteComponentData(EntityHandle.GetEntityIndex(), MakeWriteContext());
 	}
-	
+
+	template<typename EntityType>
+	template<typename ComponentType, bool bInitFromPrevious, typename EntityIndexFunctionType, typename WriteFunctionType>
+	void TEntityProducerProxy<EntityType>::WriteComponentBatch(const int32 NumWrites, const EntityIndexFunctionType& GetEntityIndex,
+		const WriteFunctionType& WriteFunction)
+	{
+		CheckInTick();
+		if (NumWrites <= 0)
+		{
+			return;
+		}
+		TProducerComponentState<EntityType,ComponentType>* ComponentArray = ModifyComponentArray<ComponentType>();
+		check(ComponentArray);
+		ComponentArray->template WriteProducerComponents<bInitFromPrevious>(MakeWriteContext(), NumWrites, GetEntityIndex, WriteFunction);
+	}
+
+	template<typename EntityType>
+	template<typename ComponentType>
+	const ComponentType* TEntityProducerProxy<EntityType>::ReadComponentData(const TStateStreamHandle<EntityType>& EntityHandle) const
+	{
+		// The producer thread's own reads: the values it reads are not reused before the next open
+		if (!IsEntityValid(EntityHandle))
+		{
+			return nullptr;
+		}
+		return FindComponentValue<ComponentType>(CurrentTick ? EComponentTickType::Current : EComponentTickType::Newest, EntityHandle.GetEntityIndex());
+	}
+
 	template<typename EntityType>
 	template <typename ComponentType>
-	const TComponentArray<EntityType,ComponentType>* TProducerProxy<EntityType>::GetComponentArray() const
+	const TProducerComponentState<EntityType,ComponentType>* TEntityProducerProxy<EntityType>::GetComponentArray() const
 	{
-		static const uint32 ComponentIndex = TComponentArray<EntityType,ComponentType>::TypeId;
+		const uint32 ComponentIndex = TProducerComponentState<EntityType,ComponentType>::TypeId;
 
 		if (ProducerComponents.IsValidIndex(ComponentIndex))
 		{
-			if (TComponentInterface<EntityType>* ComponentArray = ProducerComponents[ComponentIndex].Get())
+			if (TProducerBaseState<EntityType>* ComponentArray = ProducerComponents.Find(ComponentIndex))
 			{
-				check(ComponentArray->ComponentByteSize == sizeof(ComponentType));
-				return static_cast<TComponentArray<EntityType,ComponentType>*>(ComponentArray);
+				check(ComponentArray->ByteSize == sizeof(ComponentType));
+				return static_cast<TProducerComponentState<EntityType,ComponentType>*>(ComponentArray);
 			}
 		}
 		return nullptr;

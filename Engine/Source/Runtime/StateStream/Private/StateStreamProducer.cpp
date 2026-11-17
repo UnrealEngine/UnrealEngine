@@ -2,6 +2,7 @@
 
 #include "StateStreamProducer.h"
 
+#include "StateStreamDebugRenderer.h"
 #include "StateStreamManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -29,14 +30,10 @@ namespace UE::StateStream
 	void FStateStreamProducer::BeginProducerTick()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::BeginProducerTick);
+		const FScopedProducerTiming Timing(LaneId, EProducerTimingStep::Open);
 		// The producer drives its own streams, the same way a consumer drives the streams of the lanes it
 		// reads. The manager owns only the lane state and, on close, the hand-off to the consumer.
-		if (!Manager->OpenLaneTick(LaneId))
-		{
-			check(bIsInTick);
-			return;
-		}
-
+		Manager->OpenLaneTick(LaneId);
 		check(!bIsInTick);
 		bIsInTick = true;
 
@@ -50,28 +47,33 @@ namespace UE::StateStream
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::EndProducerTick);
 		check(bIsInTick);
-#if UE_STATESTREAM_ALLOW_TICK_FUSING
-		if (CloseMode == ETickCloseMode::AllowFuse && Manager->FuseLaneTick(LaneId))
-		{
-			CSV_CUSTOM_STAT(StateStream, FusedTicks, 1, ECsvCustomStatOp::Accumulate);
-			return;
-		}
-#endif
-
-		// Built in full before CloseLaneTick so a consumer never observes part of the lane's snapshot.
 		const TArray<IStateStream*>& LaneStreams = Manager->GetStateStreams(LaneId);
-		TArray<FPublishedProducerTick> Batch;
-		Batch.Reserve(LaneStreams.Num());
-		for (IStateStream* Stream : LaneStreams)
 		{
-			if (TRefCountPtr<FStateStreamTick> ClosedTick = Stream->GetProducerProxy().CloseCurrentTick(Time))
+			const FScopedProducerTiming Timing(LaneId, EProducerTimingStep::Close);
+			Manager->CheckRetainedTicks(LaneId);
 			{
-				Batch.Add(FPublishedProducerTick{Stream, MoveTemp(ClosedTick)});
+				// Built in full before CloseLaneTick so a consumer never observes part of the lane's snapshot.
+				TArray<FPublishedProducerTick> Batch;
+				Batch.Reserve(LaneStreams.Num());
+				for (IStateStream* Stream : LaneStreams)
+				{
+					if (TRefCountPtr<FStateStreamTick> ClosedTick = Stream->GetProducerProxy().CloseCurrentTick(Time))
+					{
+						Batch.Add(FPublishedProducerTick{Stream, MoveTemp(ClosedTick)});
+					}
+				}
+
+				Manager->CloseLaneTick(LaneId, MoveTemp(Batch));
+				bIsInTick = false;
+				IStateStreamDebugRenderer::GetDebugTimings().AddProducerTick(LaneId);
+				CSV_CUSTOM_STAT(StateStream, ClosedTicks, 1, ECsvCustomStatOp::Accumulate);
 			}
 		}
 
-		Manager->CloseLaneTick(LaneId, MoveTemp(Batch));
-		bIsInTick = false;
-		CSV_CUSTOM_STAT(StateStream, ClosedTicks, 1, ECsvCustomStatOp::Accumulate);
+		// Outside the timed close: the snapshots the stat asks for are not part of the cost it draws
+		for (IStateStream* Stream : LaneStreams)
+		{
+			Stream->GetProducerProxy().RefreshDebugData();
+		}
 	}
 }

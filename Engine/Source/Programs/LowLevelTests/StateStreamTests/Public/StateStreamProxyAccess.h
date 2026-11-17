@@ -10,15 +10,15 @@
 namespace UE::StateStream
 {
 	template<typename EntityType>
-	Private::TProducerProxy<EntityType>& GetProducerProxy(TEntityStateStream<EntityType>& StateStream)
+	Private::TEntityProducerProxy<EntityType>& GetProducerProxy(TEntityStateStream<EntityType>& StateStream)
 	{
-		return static_cast<Private::TProducerProxy<EntityType>&>(StateStream.GetProducerProxy());
+		return static_cast<Private::TEntityProducerProxy<EntityType>&>(StateStream.GetProducerProxy());
 	}
 
 	/** Defaults to the proxy the test consumers read. */
 	template<typename EntityType>
-	Private::TConsumerProxy<EntityType>& GetConsumerProxy(TEntityStateStream<EntityType>& StateStream, uint32 ConsumerTypeId = GetConsumerTypeId<FTestConsumerType>())
+	Private::TEntityConsumerProxy<EntityType>& GetConsumerProxy(TEntityStateStream<EntityType>& StateStream, uint32 ConsumerTypeId = GetConsumerTypeId<FTestConsumerType>())
 	{
-		return static_cast<Private::TConsumerProxy<EntityType>&>(StateStream.GetConsumerProxy(ConsumerTypeId));
+		return static_cast<Private::TEntityConsumerProxy<EntityType>&>(StateStream.GetConsumerProxy(ConsumerTypeId));
 	}
 }

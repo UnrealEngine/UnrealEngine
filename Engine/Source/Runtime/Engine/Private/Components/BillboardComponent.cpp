@@ -560,7 +560,7 @@ void UBillboardComponent::PushEditorVisibilityToProxy(const uint64 InVisibility)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 void UBillboardComponent::PushPrimitiveColorToProxy(const FLinearColor& InPrimitiveColor)
 {
-	AnnotationHandle.ModifyComponentData([&InPrimitiveColor](UE::StateStream::Annotation::FEditorStateComponent& EditorState)
+	AnnotationHandle.ModifyComponentData([InPrimitiveColor](UE::StateStream::Annotation::FEditorStateComponent& EditorState)
 	{
 		EditorState.PrimitiveColor = InPrimitiveColor;
 	});

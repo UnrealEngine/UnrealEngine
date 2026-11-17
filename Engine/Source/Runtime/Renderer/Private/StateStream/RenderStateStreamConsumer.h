@@ -30,6 +30,36 @@ namespace UE::StateStream
 		struct TBindsSceneData<EntityType, std::void_t<typename TEntitySceneDataId<EntityType>::Type>> : std::true_type {};
 	}
 
+	/** A walk context that also carries the scene data bound to the entity. A callable of an FRenderStateStreamConsumer walk
+	 *  taking it as its second parameter, instead of TEntityConsumerContext, gets SceneDataId filled in rather than asking
+	 *  GetSceneDataId. Only for entity types with a TEntitySceneDataId, and not in created walks: those entities are unbound. */
+	template<typename EntityType>
+	struct TRenderEntityContext : public TEntityConsumerContext<EntityType>
+	{
+		/** The id type TEntitySceneDataId declares for EntityType. */
+		using FSceneDataId = typename TEntitySceneDataId<EntityType>::Type;
+
+		/** The scene data bound to the entity the walk is visiting. */
+		FSceneDataId SceneDataId;
+
+		/** The walk's own context, and the scene data bound to its entity. */
+		TRenderEntityContext(const TEntityConsumerContext<EntityType>& ConsumerContext, const FSceneDataId InSceneDataId)
+		:	TEntityConsumerContext<EntityType>(ConsumerContext)
+		,	SceneDataId(InSceneDataId)
+		{
+		}
+	};
+
+	namespace Private
+	{
+		/** True for a TRenderEntityContext, the context type the render walks fill the scene data id of. */
+		template<typename ContextType>
+		struct TIsRenderEntityContext : std::false_type {};
+
+		template<typename EntityType>
+		struct TIsRenderEntityContext<TRenderEntityContext<EntityType>> : std::true_type {};
+	}
+
 	/** Consumer that reads its lanes on the render thread, and owns the binding between an entity and
 	 *  the scene-side data allocated for it.
 	 *
@@ -96,6 +126,53 @@ namespace UE::StateStream
 			return typename TEntitySceneDataId<EntityType>::Type(GetRenderIndex<EntityType>(Context.EntityIndex));
 		}
 
+		/** The walks of TEntityConsumerQueries. Each also takes a callable whose second parameter is a TRenderEntityContext,
+		 *  which then gets the scene data bound to the visited entity. */
+		template<typename FunctionType> void ForeachValidEntities(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachValidEntities(WithSceneDataId(VisitFunction));
+		}
+		/** See ForeachValidEntities. */
+		template<typename FunctionType> void ForeachDirtyEntities(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachDirtyEntities(WithSceneDataId(VisitFunction));
+		}
+		/** Created entities are unbound, so a created walk takes no TRenderEntityContext. */
+		template<typename FunctionType> void ForeachCreatedEntities(const FunctionType& VisitFunction) const
+		{
+			static_assert(!Private::TIsRenderEntityContext<Private::TSecondArgOf<FunctionType>>::value, "A created entity has no scene data yet");
+			FEntityQueries::ForeachCreatedEntities(VisitFunction);
+		}
+		/** See ForeachValidEntities. */
+		template<typename FunctionType> void ForeachDeletedEntities(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachDeletedEntities(WithSceneDataId(VisitFunction));
+		}
+		/** See ForeachValidEntities. */
+		template<typename FunctionType> void ForeachValidComponents(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachValidComponents(WithSceneDataId(VisitFunction));
+		}
+		/** See ForeachValidEntities. */
+		template<typename FunctionType> void ForeachDirtyComponents(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachDirtyComponents(WithSceneDataId(VisitFunction));
+		}
+		/** See ForeachValidEntities. A filter restricted to created entities takes no TRenderEntityContext. */
+		template<typename FilterType, typename FunctionType>
+		void ForeachFilteredComponents(const FilterType& ComponentFilter, const FunctionType& VisitFunction) const
+		{
+			static_assert(!Filter::TRequiresCreated<FilterType>::Value || !Private::TIsRenderEntityContext<Private::TSecondArgOf<FunctionType>>::value,
+				"A created entity has no scene data yet");
+			FEntityQueries::ForeachFilteredComponents(ComponentFilter, WithSceneDataId(VisitFunction));
+		}
+		/** See ForeachValidEntities. */
+		template<typename TagType, typename FunctionType>
+		void ForeachTaggedEntities(const FunctionType& VisitFunction) const
+		{
+			FEntityQueries::ForeachTaggedEntities<TagType>(WithSceneDataId(VisitFunction));
+		}
+
 		/** The gate TEntityConsumerQueries asks per entity: created walks visit only unbound entities, every
 		 *  other walk only bound ones. Entity types without scene data are not gated. */
 		template<typename EntityType>
@@ -113,6 +190,30 @@ namespace UE::StateStream
 		}
 
 	private:
+		/** The walks the ones above forward to. */
+		using FEntityQueries = TEntityConsumerQueries<FRenderStateStreamConsumer>;
+
+		/** VisitFunction itself, or, when it takes a TRenderEntityContext, a callable that builds that context from the walk's own
+		 *  and passes it on. The callable refers to VisitFunction, so it must not outlive the walk call. */
+		template<typename FunctionType>
+		decltype(auto) WithSceneDataId(const FunctionType& VisitFunction) const
+		{
+			using ContextType = Private::TSecondArgOf<FunctionType>;
+			if constexpr (Private::TIsRenderEntityContext<ContextType>::value)
+			{
+				using EntityType = typename ContextType::FEntityType;
+				using WalkDataType = Private::TFirstArgOf<FunctionType>;
+				return [this, &VisitFunction](const WalkDataType& WalkData, const TEntityConsumerContext<EntityType>& ConsumerContext)
+				{
+					VisitFunction(WalkData, ContextType(ConsumerContext, GetSceneDataId(ConsumerContext)));
+				};
+			}
+			else
+			{
+				return (VisitFunction);
+			}
+		}
+
 		/** Render-side data per entity type, indexed by entity index. */
 		TArray<TArray<FEntityRenderData>> RenderData;
 

@@ -12,9 +12,9 @@ namespace UE::StateStream
 	template<typename EntityType>
 	struct TComponentIterator
 	{
-		friend Private::TConsumerProxy<EntityType>;
+		friend Private::TEntityConsumerProxy<EntityType>;
 
-		explicit TComponentIterator(const Private::TConsumerProxy<EntityType>& InProxy) : Proxy(InProxy) {}
+		explicit TComponentIterator(const Private::TEntityConsumerProxy<EntityType>& InProxy) : Proxy(InProxy) {}
 		
 		/** Index of the entity the iterator currently points at */
 		int32 GetEntityIndex() const { return EntityIndex; }
@@ -40,7 +40,7 @@ namespace UE::StateStream
 
 	private:
 		/** Render proxy the iterator reads from */
-		const Private::TConsumerProxy<EntityType>& Proxy;
+		const Private::TEntityConsumerProxy<EntityType>& Proxy;
 
 		/** Entity index the iterator currently points at */
 		int32 EntityIndex = INDEX_NONE;

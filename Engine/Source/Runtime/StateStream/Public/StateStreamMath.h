@@ -80,11 +80,26 @@ FORCEINLINE typename TEnableIf<!Private::THasMathLerp<Type>::value && Private::T
 		});
 }
 
+/** What the StateStreamInterpolate overloads that only snap to the target return, and no other: a consumer tells by it the
+ *  types nothing blends (CSnapsValues), and shows their values from the ticks with no copy */
+struct FSnappedTargetValue
+{
+};
+
 /** State stream function to interpolate in between 2 values given a state stream context - snap to target */
 template <typename Type>
-FORCEINLINE typename TEnableIf<!Private::THasMathLerp<Type>::value && !Private::THasInterpolatedMembers<Type>::value, void>::Type StateStreamInterpolate(const FStateStreamInterpolateContext& Context, Type& Out, const Type& From, const Type& To)
+FORCEINLINE typename TEnableIf<!Private::THasMathLerp<Type>::value && !Private::THasInterpolatedMembers<Type>::value, FSnappedTargetValue>::Type StateStreamInterpolate(const FStateStreamInterpolateContext& Context, Type& Out, const Type& From, const Type& To)
 {
 	Out = To;
+	return FSnappedTargetValue();
+}
+
+namespace Private
+{
+	/** Whether the StateStreamInterpolate overload Type resolves to only snaps to the target (see CSnapsValues) */
+	template<typename Type>
+	inline constexpr bool bSnapsToTarget = std::is_same_v<decltype(StateStreamInterpolate(std::declval<const FStateStreamInterpolateContext&>(),
+		std::declval<Type&>(), std::declval<const Type&>(), std::declval<const Type&>())), FSnappedTargetValue>;
 }
 
 FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, FTransform& Out, const FTransform& From, const FTransform& To)
@@ -92,32 +107,107 @@ FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Co
 	Out.Blend(From, To, float(Context.Factor));
 }
 
+namespace Private
+{
+	/** One matrix of StateStreamInterpolateAdaptive below, for a factor strictly between 0 and 1: the element-wise lerp,
+	 *  plus a per-axis length restoration once the endpoints' rotation delta is large enough for the chord's shrink to
+	 *  show. */
+	template<typename RealType>
+	FORCEINLINE void InterpolateMatrixAdaptive(UE::Math::TMatrix<RealType>& Out, const UE::Math::TMatrix<RealType>& From,
+		const UE::Math::TMatrix<RealType>& To, const RealType Factor)
+	{
+		// cos^2(11.5 deg): per-axis rotation-delta gate for skipping the length restoration
+		constexpr RealType MinCosSqForLinear = RealType(0.9605);
+
+		RealType FromLenSq[3], ToLenSq[3];
+		bool bSmallDelta = true;
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			const RealType* F = From.M[Axis];
+			const RealType* T = To.M[Axis];
+			FromLenSq[Axis] = F[0] * F[0] + F[1] * F[1] + F[2] * F[2];
+			ToLenSq[Axis] = T[0] * T[0] + T[1] * T[1] + T[2] * T[2];
+			const RealType AxisDot = F[0] * T[0] + F[1] * T[1] + F[2] * T[2];
+			bSmallDelta &= AxisDot > RealType(0) && AxisDot * AxisDot >= MinCosSqForLinear * FromLenSq[Axis] * ToLenSq[Axis];
+		}
+
+		// Both regimes start from the element-wise lerp: translation exact, shear preserved, and for identical endpoints the
+		// output is bit-identical to them
+		const auto FactorVector = MakeVectorRegister(Factor, Factor, Factor, Factor);
+		for (int32 RowIndex = 0; RowIndex < 4; ++RowIndex)
+		{
+			const auto FromRow = VectorLoad(&From.M[RowIndex][0]);
+			const auto ToRow = VectorLoad(&To.M[RowIndex][0]);
+			VectorStore(VectorMultiplyAdd(VectorSubtract(ToRow, FromRow), FactorVector, FromRow), &Out.M[RowIndex][0]);
+		}
+		if (bSmallDelta)
+		{
+			return;
+		}
+
+		// Large rotation delta: restore each axis to its interpolated endpoint length. A collapsed axis (rotation delta near
+		// 180 deg in one tick) is left on the chord: any reconstruction there is as arbitrary as the collapse, and it lasts
+		// at most the sub-frames of one tick
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			RealType* O = Out.M[Axis];
+			const RealType LenSq = O[0] * O[0] + O[1] * O[1] + O[2] * O[2];
+			const RealType TargetLen = FMath::Lerp(FMath::Sqrt(FromLenSq[Axis]), FMath::Sqrt(ToLenSq[Axis]), Factor);
+			if (LenSq > FMath::Square(TargetLen * RealType(0.25)) && LenSq > RealType(0))
+			{
+				const RealType AxisScale = TargetLen * FMath::InvSqrt(LenSq);
+				O[0] *= AxisScale;
+				O[1] *= AxisScale;
+				O[2] *= AxisScale;
+			}
+		}
+	}
+}
+
+/** Matrices, double or float, blend adaptively (see StateStreamInterpolateAdaptive): no decompose, so far cheaper, and
+ *  shear is kept. A component whose transform can rotate a lot between two ticks and needs a rigid blend opts into
+ *  Private::InterpolateMatrixDecomposed from its own StateStreamInterpolate overload. */
 FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, FMatrix& Out, const FMatrix& From, const FMatrix& To)
 {
-	// Endpoint shortcut BEFORE the expensive decompose: a factor at/beyond the ends is a plain copy.
-	// (FTransform::Blend has its own endpoint check, but only after both matrices were decomposed.)
-	const float Factor = float(Context.Factor);
-	if (Factor <= 0.0f)
+	if (Context.Factor <= 0.0)
 	{
 		Out = From;
 		return;
 	}
-	if (Factor >= 1.0f)
+	if (Context.Factor >= 1.0)
 	{
 		Out = To;
 		return;
 	}
+	Private::InterpolateMatrixAdaptive(Out, From, To, Context.Factor);
+}
 
-	FTransform FromTransform(From), ToTransform(To), OutTransform;
+namespace Private
+{
+	/** Rigid matrix blend: decomposes both endpoints, blends rotation, translation and scale, and recomposes */
+	FORCEINLINE void InterpolateMatrixDecomposed(FMatrix& Out, const FMatrix& From, const FMatrix& To, const double Factor)
+	{
+		// Endpoint shortcut BEFORE the expensive decompose: a factor at/beyond the ends is a plain copy.
+		// (FTransform::Blend has its own endpoint check, but only after both matrices were decomposed.)
+		if (Factor <= 0.0)
+		{
+			Out = From;
+			return;
+		}
+		if (Factor >= 1.0)
+		{
+			Out = To;
+			return;
+		}
 
-	StateStreamInterpolate(Context, OutTransform, FromTransform, ToTransform);
-	Out = OutTransform.ToMatrixWithScale();
+		FTransform OutTransform;
+		OutTransform.Blend(FTransform(From), FTransform(To), float(Factor));
+		Out = OutTransform.ToMatrixWithScale();
+	}
 }
 
 FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, FMatrix44f& Out, const FMatrix44f& From, const FMatrix44f& To)
 {
-	// Endpoint shortcut BEFORE the double-precision conversion + decompose (per bone per frame on
-	// skeletal components - this is the hottest interpolation path).
 	const float Factor = float(Context.Factor);
 	if (Factor <= 0.0f)
 	{
@@ -129,14 +219,7 @@ FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Co
 		Out = To;
 		return;
 	}
-
-	const FMatrix FromMatrix = FMatrix(From);
-	const FMatrix ToMatrix = FMatrix(To);
-
-	FTransform FromTransform(FromMatrix),  ToTransform(ToMatrix), OutTransform;
-
-	StateStreamInterpolate(Context, OutTransform, FromTransform, ToTransform);
-	Out = FMatrix44f(OutTransform.ToMatrixWithScale());
+	Private::InterpolateMatrixAdaptive(Out, From, To, Factor);
 }
 
 /** Linear (element-wise) matrix interpolation - the opt-in fast path for high-volume matrix arrays
@@ -145,7 +228,7 @@ FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Co
  *  rotation delta between the endpoints - O(theta^2), far below what linear blend skinning itself
  *  introduces mixing different bones' matrices (6 deg/tick -> 0.14%). Translation is exact and the
  *  endpoints are exact. Do NOT use it for standalone transforms that can rotate a lot between two
- *  ticks (the decompose+blend StateStreamInterpolate specialization above stays correct there); a
+ *  ticks (StateStreamInterpolateAdaptive below or Private::InterpolateMatrixDecomposed stay correct there); a
  *  component opts in from its own StateStreamInterpolate overload. Accuracy (including the pinned
  *  large-delta failure mode) is guarded by the StateStream::LinearMatrixLerp LLT test. */
 FORCEINLINE void StateStreamInterpolateLinear(const FStateStreamInterpolateContext& Context, FMatrix44f& Out, const FMatrix44f& From, const FMatrix44f& To)
@@ -254,58 +337,10 @@ FORCEINLINE void StateStreamInterpolateAdaptive(const FStateStreamInterpolateCon
 		return;
 	}
 
-	// cos^2(11.5 deg): per-axis rotation-delta gate for skipping the length restoration.
-	constexpr float MinCosSqForLinear = 0.9605f;
-
 	Out.SetNum(NumElements);
-	const VectorRegister4Float FactorVector = VectorSetFloat1(Factor);
 	for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
 	{
-		const FMatrix44f& FromMatrix = From[ElementIndex];
-		const FMatrix44f& ToMatrix = To[ElementIndex];
-		FMatrix44f& OutMatrix = Out[ElementIndex];
-
-		float FromLenSq[3], ToLenSq[3];
-		bool bSmallDelta = true;
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			const float* F = FromMatrix.M[Axis];
-			const float* T = ToMatrix.M[Axis];
-			FromLenSq[Axis] = F[0] * F[0] + F[1] * F[1] + F[2] * F[2];
-			ToLenSq[Axis] = T[0] * T[0] + T[1] * T[1] + T[2] * T[2];
-			const float AxisDot = F[0] * T[0] + F[1] * T[1] + F[2] * T[2];
-			bSmallDelta &= AxisDot > 0.0f && AxisDot * AxisDot >= MinCosSqForLinear * FromLenSq[Axis] * ToLenSq[Axis];
-		}
-
-		// Both regimes start from the element-wise lerp: translation exact, shear preserved, and for
-		// identical endpoints the output is bit-identical to them.
-		for (int32 RowIndex = 0; RowIndex < 4; ++RowIndex)
-		{
-			const VectorRegister4Float FromRow = VectorLoad(&FromMatrix.M[RowIndex][0]);
-			const VectorRegister4Float ToRow = VectorLoad(&ToMatrix.M[RowIndex][0]);
-			VectorStore(VectorMultiplyAdd(VectorSubtract(ToRow, FromRow), FactorVector, FromRow), &OutMatrix.M[RowIndex][0]);
-		}
-		if (bSmallDelta)
-		{
-			continue;
-		}
-
-		// Large rotation delta: restore each axis to its interpolated endpoint length. A collapsed
-		// axis (rotation delta near 180 deg in one tick) is left on the chord - any reconstruction
-		// there is as arbitrary as the collapse, and it lasts at most the sub-frames of one tick.
-		for (int32 Axis = 0; Axis < 3; ++Axis)
-		{
-			float* O = OutMatrix.M[Axis];
-			const float LenSq = O[0] * O[0] + O[1] * O[1] + O[2] * O[2];
-			const float TargetLen = FMath::Lerp(FMath::Sqrt(FromLenSq[Axis]), FMath::Sqrt(ToLenSq[Axis]), Factor);
-			if (LenSq > FMath::Square(TargetLen * 0.25f) && LenSq > 0.0f)
-			{
-				const float AxisScale = TargetLen * FMath::InvSqrt(LenSq);
-				O[0] *= AxisScale;
-				O[1] *= AxisScale;
-				O[2] *= AxisScale;
-			}
-		}
+		Private::InterpolateMatrixAdaptive(Out[ElementIndex], From[ElementIndex], To[ElementIndex], Factor);
 	}
 }
 
@@ -316,9 +351,18 @@ FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Co
 	StateStreamInterpolate(Context, Out.SphereRadius, From.SphereRadius, To.SphereRadius);
 }
 
+/** An array blends element-wise; an array of elements that only snap snaps whole */
 template<typename Type>
-FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, TArray<Type>& Out, const TArray<Type>& From, const TArray<Type>& To)
+FORCEINLINE std::conditional_t<Private::bSnapsToTarget<Type>, FSnappedTargetValue, void> StateStreamInterpolate(const FStateStreamInterpolateContext& Context,
+	TArray<Type>& Out, const TArray<Type>& From, const TArray<Type>& To)
 {
+	if constexpr (Private::bSnapsToTarget<Type>)
+	{
+		Out = To;
+		return FSnappedTargetValue();
+	}
+	else
+	{
 	const int32 NumElements = To.Num();
 
 	if (From.Num() != NumElements)
@@ -345,6 +389,7 @@ FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Co
 	for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
 	{
 		StateStreamInterpolate(Context, Out[ElementIndex], From[ElementIndex], To[ElementIndex]);
+	}
 	}
 }
 
@@ -377,6 +422,14 @@ FORCEINLINE bool StateStreamEquals(const TArray<Type>& A, const TArray<Type>& B)
 	}
 	return true;
 }
+
+/** A component type nothing blends: the StateStreamInterpolate overload it resolves to only snaps to the target (no lerp, no
+ *  DECLARE_COMPONENT_INTERPOLATED_MEMBERS, no overload of its own, or an array of such). Its value between two ticks is the
+ *  newer tick's as is, so a consumer frame between ticks copies none of its values: it shows them from the ticks' snapshots,
+ *  a value holding memory (an array) allocating nothing. Defined after every overload here, which the lookup must see. */
+template<typename ValueType>
+concept CSnapsValues = std::is_same_v<decltype(StateStreamInterpolate(std::declval<const FStateStreamInterpolateContext&>(),
+	std::declval<ValueType&>(), std::declval<const ValueType&>(), std::declval<const ValueType&>())), FSnappedTargetValue>;
 
 }
 

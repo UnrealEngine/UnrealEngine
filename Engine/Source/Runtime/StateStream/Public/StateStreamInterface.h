@@ -34,21 +34,34 @@ public:
 	/** Close the current tick, stamped with Time. Returns it type-erased for publication (no RenderCore needed), or null if the stream publishes none. */
 	virtual TRefCountPtr<FStateStreamTick> CloseCurrentTick(StateStreamTime Time) = 0;
 
-	/** Free the ticks, entities and component data older than what the consumer still retains */
+	/** Free the ticks, entities and component data older than what the consumer still retains. Under the lane's consumer
+	 *  lock, which a consumer proxy attaches under: a new proxy's first frame walks the chain these unlink. */
 	virtual void ReclaimRetiredTicks() {}
 
-	/** True when the stream already retains as many ticks as it may, so its lane fuses instead of closing */
-	virtual bool IsAtTickCap() const
+	/** Whether the stream retains enough ticks to be checked at the close (see FStateStreamManager::CheckRetainedTicks). There
+	 *  is no cap: a stalled consumer keeps them all. */
+	virtual bool HoldsManyTicks() const
 	{
 		return false;
 	}
 
-	/** Keep the current tick open past a close. Marks the newest closed tick as fused past, so a consumer
-	 *  running ahead of it holds there instead of asserting. */
-	virtual void FuseCurrentTick() {}
+	/** The closed ticks not reclaimed yet */
+	virtual uint32 NumProducerTicks() const
+	{
+		return 0;
+	}
+
+	/** With no consumer proxy, the ticks are kept for a first consumer to read the stream from its first tick: retire every
+	 *  one but the newest instead, a consumer coming later starts from a join tick. Under the lane's consumer lock, which
+	 *  creating a proxy takes. */
+	virtual void RetireUnconsumedTicks() {}
 
 	/** Draw the producer's debug data. Any thread, so it must not read state only the producer may touch. */
 	virtual void RenderDebugData(IStateStreamDebugRenderer& Renderer) {}
+
+	/** Rebuild the debug data a draw asked for since the last refresh. Producer thread, after the tick closes, outside the
+	 *  timings the stat draws. */
+	virtual void RefreshDebugData() {}
 
 	/** Leak backstop (see ~TStateStreamHandle): a still-valid handle died while its stream is alive */
 	virtual void OnRemoveHandle(uint32 HandleId) {}
@@ -75,10 +88,14 @@ public:
 
 	/** Index of the oldest tick this proxy still retains, published by GarbageCollectData. Any thread. Equal to the newest
 	 *  published tick's index once a frame interpolated exactly at that tick and ended. */
-	virtual uint32 GetOldestRetainedTickIndex() const
+	virtual uint32 GetConsumedTickIndex() const
 	{
 		return 0;
 	}
+
+	/** Publish the debug data the stat draws from the game thread. Consumer thread, after GarbageCollectData, outside the
+	 *  timings the stat draws. */
+	virtual void RefreshDebugData() {}
 
 	virtual ~IConsumerProxy() = default;
 };
@@ -139,11 +156,20 @@ public:
 	 *  which may come from any thread; from then on it holds back the producer's reclaim until it collects. */
 	virtual IConsumerProxy& GetConsumerProxy(uint32 ConsumerTypeId) = 0;
 
-	/** Stop the proxy of a consumer type from holding back reclaim, once no consumer of that type is left */
-	virtual void RetireConsumerProxy(uint32 ConsumerTypeId) = 0;
-
-	/** Consumer type whose proxy retains the oldest tick, or INDEX_NONE when no live proxy exists */
+	/** Consumer type whose proxy retains the oldest tick, or INDEX_NONE when no proxy exists */
 	virtual int32 GetSlowestConsumerTypeId() const = 0;
+
+	/** A consumer claims the stream: its type's proxy made, or brought back from a drop (see DropConsumerProxy). Under the
+	 *  lane's consumer lock. */
+	virtual void AttachConsumerProxy(uint32 ConsumerTypeId)
+	{
+		GetConsumerProxy(ConsumerTypeId);
+	}
+
+	/** The proxy of a consumer type that has no consumer anymore stops holding back the producer's ticks, which reached their
+	 *  cap: it lets go of everything it holds, and a consumer claiming it later starts from a join tick. Under the lane's
+	 *  consumer lock, no consumer of the type subscribed. */
+	virtual void DropConsumerProxy(uint32 ConsumerTypeId) {}
 
 	/** Lane this stream is bound to, set once at registration */
 	void SetLaneId(uint32 InLaneId)

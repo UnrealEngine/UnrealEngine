@@ -6,6 +6,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "StateStreamDebugRenderer.h"
 #include "StateStreamInterface.h"
 #include "StateStreamManager.h"
 
@@ -216,6 +217,8 @@ namespace UE::StateStream
 			Batches = MoveTemp(PendingBatches);
 		}
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::ApplyPublishedTicks);
+		const FScopedConsumerTiming Timing(ConsumerTypeId, EConsumerTimingStep::Apply);
 		for (FPendingBatch& Batch : Batches)
 		{
 			ApplyPublishedBatch(Batch.LaneId, Batch.Ticks);
@@ -233,6 +236,8 @@ namespace UE::StateStream
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::BeginConsumerFrame);
 		OpenConsumerFrame();
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::InterpolateFrameData);
+		const FScopedConsumerTiming Timing(ConsumerTypeId, EConsumerTimingStep::Blend);
 		for (IStateStream* Stream : ConsumedStreams)
 		{
 			Stream->GetConsumerProxy(ConsumerTypeId).InterpolateFrameData(InterpolationTime);
@@ -242,6 +247,7 @@ namespace UE::StateStream
 	void FStateStreamConsumer::ExecuteRegisteredSystems()
 	{
 		CheckConsumerThread(TEXT("ExecuteRegisteredSystems"));
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::ExecuteRegisteredSystems);
 
 		for (IStateStream* Stream : ConsumedStreams)
 		{
@@ -255,10 +261,15 @@ namespace UE::StateStream
 		CheckConsumerThread(TEXT("EndConsumerFrame"));
 
 		// Inline, never as an async task: garbage collection is only safe once every reader of this frame
-		// is done (see TConsumerProxy::GarbageCollectData).
+		// is done (see TEntityConsumerProxy::GarbageCollectData).
 		for (IStateStream* Stream : ConsumedStreams)
 		{
 			Stream->GetConsumerProxy(ConsumerTypeId).GarbageCollectData();
+		}
+		IStateStreamDebugRenderer::GetDebugTimings().AddConsumerFrame(ConsumerTypeId);
+		for (IStateStream* Stream : ConsumedStreams)
+		{
+			Stream->GetConsumerProxy(ConsumerTypeId).RefreshDebugData();
 		}
 
 		bIsFrameOpen = false;

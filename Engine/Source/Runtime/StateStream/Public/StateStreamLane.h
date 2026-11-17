@@ -25,13 +25,11 @@ namespace UE::StateStream
 		TRefCountPtr<FStateStreamTick> Tick;
 	};
 
-	/** Whether closing a lane's tick may fuse it instead (see FStateStreamManager::FuseLaneTick). */
+	/** How a lane's tick closes. Every close publishes now (tick fusing is gone): both modes close the same way, kept for
+	 *  their callers until they stop passing one. */
 	enum class ETickCloseMode : uint8
 	{
-		/** Past the retained-tick cap, keep the tick open and fold the next frame's writes into it. */
 		AllowFuse,
-
-		/** Always close, for teardown: nothing will close a fused tick later. */
 		Force,
 	};
 }
@@ -88,21 +86,12 @@ namespace UE::StateStream::Private
 		/** A closed tick is published to the consumers subscribed to its stream. */
 		TArray<FStreamSubscription> Subscriptions;
 
-		/** Set by FStateStreamManager::RetireConsumerType: no consumer of that type may join again */
-		bool RetiredConsumerTypes[MaxConsumerTypes] = {};
-
 		/** Newest closed tick per stream, delivered to each consumer joining that stream. Older ticks stay
 		 *  reachable through the chain. Guarded by ConsumerLock. */
 		TArray<FPublishedProducerTick> NewestTicks;
 
-		/** Set by a reservation so the next close is never fused: the incoming consumer needs a tick at the
-		 *  current time. Guarded by ConsumerLock. */
-		bool bForceClose = false;
-
-		/** True from a fused close to the next open, which resumes the still-open tick. Producer thread only. */
-		bool bIsFused = false;
-
-		/** Last time a stalled consumer was reported, to warn at most once per second. Producer thread only. */
-		double LastFuseWarningSeconds = 0.0;
+		/** The retained ticks the last stalled-consumer warning reported, 0 while none is stalled: the next warning comes at
+		 *  twice as many (see FStateStreamManager::CheckRetainedTicks). Producer thread only. */
+		uint32 WarnedRetainedTicks = 0;
 	};
 }

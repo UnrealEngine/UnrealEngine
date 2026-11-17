@@ -3,13 +3,67 @@
 
 // Internal to the entity state stream: include "EntityStateStream.h" rather than this header directly.
 
+#include "AutoRTFM.h"
 #include "StateStreamInterface.h"
 #include "StateStreamTypeId.h"
 #include "Entity/EntityComponentUtils.h"
 
+#include <type_traits>
+
 namespace UE::StateStream
 {
-	/** Entity handle to know where the data are stored on a state stream */
+	/** Unowned id of an entity on a state stream, for owners that manage entity lifetime themselves and move their
+	 *  storage bitwise (Mass fragments): trivially copyable, no stream reference, nothing released on destruction. The
+	 *  caller knows the stream and keeps it alive, and releases its entities before
+	 *  dropping their ids: a dropped id leaks its entity. Minted, written and released through the batch functions of
+	 *  TEntityStateStream. */
+	template<typename EntityType>
+	struct TStateStreamEntityId
+	{
+		/** True once minted, until released */
+		bool IsValid() const;
+
+		/** The entity's index in the stream. The id must be valid. */
+		uint32 GetEntityIndex() const;
+
+		/** Whether both name the same entity, or are both empty */
+		bool operator==(const TStateStreamEntityId& Other) const;
+
+	private:
+		template<typename> friend class TEntityStateStream;
+
+		/** Entity index + 1, 0 when none */
+		uint32 Id = 0;
+	};
+	static_assert(std::is_trivially_copyable_v<TStateStreamEntityId<void>>, "Entity ids are moved and copied bitwise (Mass fragments)");
+
+	template<typename EntityType>
+	bool TStateStreamEntityId<EntityType>::IsValid() const
+	{
+		return Id != 0;
+	}
+
+	template<typename EntityType>
+	uint32 TStateStreamEntityId<EntityType>::GetEntityIndex() const
+	{
+		return Id - 1;
+	}
+
+	template<typename EntityType>
+	bool TStateStreamEntityId<EntityType>::operator==(const TStateStreamEntityId& Other) const
+	{
+		return Id == Other.Id;
+	}
+
+	/**
+	 * Entity handle to know where the data are stored on a state stream.
+	 * From closed (AutoRTFM) code the stream behaves as render commands do, since its locks and atomics are not
+	 * transactional: FStateStreamProducer::CreateEntityData mints the entity at once and an abort removes it,
+	 * ReleaseEntityData detaches the handle at once and removes the entity at commit, and the callable writes,
+	 * SetComponentData, TriggerTagData and EnqueueQuerySystem run at commit. Their callables must therefore own what
+	 * they capture (no references to locals), and the handle must stay where it is until the commit. The writes that
+	 * return a reference and the reads are open-only.
+	 */
 	template<typename EntityType>
 	struct TStateStreamHandle
 	{
@@ -84,7 +138,8 @@ namespace UE::StateStream
 		ComponentType& ModifyComponentData() const;
 
 		/** Like ModifyComponentData but skips copying the previous tick's payload, for components rewritten every
-		 *  tick (bone poses). The caller must assign every member: the slot may hold stale recycled data. */
+		 *  tick (bone poses). The caller must assign every member: a value that needs no construction arrives
+		 *  uninitialized. */
 		template<typename ComponentType>
 		ComponentType& OverwriteComponentData() const;
 
@@ -106,7 +161,8 @@ namespace UE::StateStream
 		void SetComponentData(ComponentType&& ComponentData) const;
 
 		/** The component as the producer last wrote it (open tick, else newest closed), or null. Unlike
-		 *  ModifyComponentData it neither dirties the component nor claims a slot. */
+		 *  ModifyComponentData it neither dirties the component nor adds a value to the tick. The open tick's writes are
+		 *  this thread's: another thread's show from the close on. */
 		template<typename ComponentType>
 		const ComponentType* ReadComponentData() const;
 
@@ -114,13 +170,13 @@ namespace UE::StateStream
 		template<TFixedString PayloadName, typename ConsumerType, typename... AllArgs>
 		void EnqueueQuerySystem(AllArgs&&... Args) const;
 
-		/** Check if a component has been written on a producer tick (the open one by default). Consumer
-		 *  code asks the consumer instead: it sees the consumed window, not the tick being built. */
-		template<typename ComponentType, EComponentTickType TickType = EComponentTickType::Current>
+		/** Check if this thread wrote a component in the open producer tick. Consumer code asks the consumer
+		 *  instead: it sees the consumed window, not the tick being built. */
+		template<typename ComponentType>
 		bool IsComponentDirty() const;
 
-		/** Check if a component is valid on a producer tick (the open one by default) */
-		template<typename ComponentType, EComponentTickType TickType = EComponentTickType::Current>
+		/** Check if a component is valid in the open producer tick: a first value another thread gave it shows from the close on */
+		template<typename ComponentType>
 		bool IsComponentValid() const;
 		
 		/** Check if an entiy is valid */
@@ -131,9 +187,36 @@ namespace UE::StateStream
 		TEntityStateStream<EntityType>* GetStateStream() const;
 		
 	private:
+		/** Mints entities from closed code through AdoptOpenEntity and DetachKeepingReference */
+		friend class FStateStreamProducer;
 
 		/** Private: only the stream mints entity ids, through the constructor */
 		void SetEntityIndex(const uint32 EntityIndex) { Id = EntityIndex+1; }
+
+		/** Takes an entity minted in the open whose stream reference was already taken (see DetachKeepingReference).
+		 *  Plain writes only, so that from closed code an abort rolls the handle back. */
+		void AdoptOpenEntity(IStateStream& Owner, const uint32 EntityIndex)
+		{
+			OwnerRawPtr = &Owner;
+			SetEntityIndex(EntityIndex);
+		}
+
+		/** Forgets the entity and the stream but keeps the stream reference, for the handle adopting them */
+		void DetachKeepingReference() { OwnerRawPtr = nullptr; Id = 0; }
+
+		/** From closed (AutoRTFM) code: runs Write at commit, unless the handle no longer holds this entity by then
+		 *  (released, or released and created again within the transaction, on this stream or another). */
+		template<typename FunctionType>
+		void DeferClosedWrite(FunctionType&& Write) const
+		{
+			AutoRTFM::OnCommit([this, EntityId = Id, EntityStream = OwnerRawPtr, Write = Forward<FunctionType>(Write)]() mutable
+			{
+				if (Id == EntityId && OwnerRawPtr == EntityStream)
+				{
+					Write();
+				}
+			});
+		}
 
 		/** True while the stream is usable. Its memory outlives its owner, which disables handle access at world teardown. */
 		bool CanAccessStream() const { return OwnerRawPtr && !OwnerRawPtr->IsHandleAccessDisabled(); }
@@ -210,6 +293,24 @@ namespace UE::StateStream
 	template<typename EntityType>
 	void TStateStreamHandle<EntityType>::ReleaseEntityData()
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			// The handle detaches now, which an abort rolls back; the entity goes at commit, so an aborted release keeps it.
+			if (IsHandleValid())
+			{
+				AutoRTFM::OnCommit([StateStream = static_cast<TEntityStateStream<EntityType>*>(OwnerRawPtr), EntityIndex = GetEntityIndex()]()
+				{
+					if (!StateStream->IsHandleAccessDisabled())
+					{
+						StateStream->TypedProducerProxy().RemoveEntityData(EntityIndex);
+					}
+					StateStream->ReleaseReference();
+				});
+			}
+			DetachKeepingReference();
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			StateStream->TypedProducerProxy().RemoveEntityData(*this);
@@ -222,6 +323,12 @@ namespace UE::StateStream
 	template<typename TagType>
 	void TStateStreamHandle<EntityType>::TriggerTagData() const
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this]() { this->template TriggerTagData<TagType>(); });
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			StateStream->TypedProducerProxy().template TriggerTagData<TagType>(*this);
@@ -229,39 +336,23 @@ namespace UE::StateStream
 	}
 	
 	template<typename EntityType>
-	template<typename ComponentType, EComponentTickType TickType>
+	template<typename ComponentType>
 	bool TStateStreamHandle<EntityType>::IsComponentDirty() const
 	{
-		// The consumer-side ticks are advanced and retired on the consumer thread
-		static_assert(TickType == EComponentTickType::Current || TickType == EComponentTickType::Newest,
-			"IsComponentDirty reads a producer tick: Current or Newest");
-
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
-			if (const Private::FProducerTick<EntityType>* Tick = StateStream->TypedProducerProxy().template GetProducerTick<TickType>().GetReference())
-			{
-				// Lock-free: atomic mask reads on bucket-stable storage, safe against concurrent growth.
-				return	StateStream->TypedProducerProxy().template HasComponentTag<ComponentType, Private::EComponentTagType::Valid>(*this, Tick->EntityAccessor) &&
-						StateStream->TypedProducerProxy().template HasComponentTag<ComponentType, Private::EComponentTagType::Dirty>(*this, Tick->EntityAccessor);
-			}
+			return StateStream->TypedProducerProxy().template IsComponentDirty<ComponentType>(*this);
 		}
 		return false;
 	}
 
 	template<typename EntityType>
-	template<typename ComponentType, EComponentTickType TickType>
+	template<typename ComponentType>
 	bool TStateStreamHandle<EntityType>::IsComponentValid() const
 	{
-		static_assert(TickType == EComponentTickType::Current || TickType == EComponentTickType::Newest,
-			"IsComponentValid reads a producer tick: Current or Newest");
-
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
-			if (const Private::FProducerTick<EntityType>* Tick = StateStream->TypedProducerProxy().template GetProducerTick<TickType>().GetReference())
-			{
-				// Lock-free: atomic mask read on bucket-stable storage, safe against concurrent growth.
-				return StateStream->TypedProducerProxy().template HasComponentTag<ComponentType, Private::EComponentTagType::Valid>(*this, Tick->EntityAccessor);
-			}
+			return StateStream->TypedProducerProxy().template IsComponentValid<ComponentType>(*this);
 		}
 		return false;
 	}
@@ -296,6 +387,12 @@ namespace UE::StateStream
 	template<typename FunctionType>
 	void TStateStreamHandle<EntityType>::ModifyComponentData(const FunctionType& ModifyFunction) const
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this, ModifyFunction]() { ModifyComponentData(ModifyFunction); });
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			ModifyFunction(StateStream->TypedProducerProxy().template ModifyComponentData<Private::TFirstArgOf<FunctionType>>(*this));
@@ -306,6 +403,12 @@ namespace UE::StateStream
 	template<typename FunctionType>
 	void TStateStreamHandle<EntityType>::OverwriteComponentData(const FunctionType& ModifyFunction) const
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this, ModifyFunction]() { OverwriteComponentData(ModifyFunction); });
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			ModifyFunction(StateStream->TypedProducerProxy().template OverwriteComponentData<Private::TFirstArgOf<FunctionType>>(*this));
@@ -316,6 +419,12 @@ namespace UE::StateStream
 	template<typename FunctionType>
 	void TStateStreamHandle<EntityType>::ModifyEntityData(const FunctionType& ModifyFunction) const
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this, ModifyFunction]() { ModifyEntityData(ModifyFunction); });
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
 			ModifyFunction(StateStream->TypedProducerProxy().ModifyEntityData(*this));
@@ -328,6 +437,12 @@ namespace UE::StateStream
 	{
 		static_assert(!std::is_lvalue_reference_v<ComponentType>,
 			"SetComponentData moves from its argument: pass MoveTemp(Value), or use ModifyComponentData to copy");
+
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this, Value = MoveTemp(ComponentData)]() mutable { SetComponentData(MoveTemp(Value)); });
+			return;
+		}
 
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{
@@ -350,6 +465,15 @@ namespace UE::StateStream
 	template<TFixedString TagName, typename ConsumerType, typename ComponentType, typename FunctionType>
 	void TStateStreamHandle<EntityType>::AddSystemFunction(const ComponentType& ComponentData, FunctionType&& SystemFunction) const
 	{
+		if (AutoRTFM::IsClosed())
+		{
+			DeferClosedWrite([this, ComponentData, SystemFunction = Forward<FunctionType>(SystemFunction)]() mutable
+			{
+				this->template AddSystemFunction<TagName, ConsumerType>(ComponentData, MoveTemp(SystemFunction));
+			});
+			return;
+		}
+
 		// No stream means no consumer reads it, so the query has nobody to run for.
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream())
 		{

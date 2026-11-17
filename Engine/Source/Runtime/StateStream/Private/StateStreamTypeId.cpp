@@ -31,6 +31,12 @@ namespace UE::StateStream::Private
 		/** Consumer thread validator per consumer type id */
 		FThreadValidator ConsumerThreadValidators[MaxConsumerTypes] = {};
 #endif
+
+		/** Producer type name per lane id, for debug output */
+		const char* ProducerTypeNames[MaxLanes] = {};
+
+		/** Consumer type name per consumer type id, for debug output */
+		const char* ConsumerTypeNames[MaxConsumerTypes] = {};
 	};
 
 	static FTypeIdRegistry& GetTypeIdRegistry()
@@ -56,16 +62,28 @@ namespace UE::StateStream::Private
 		return AssignedId;
 	}
 
-	uint32 RegisterProducerType(int32 LaneId, FThreadValidator ProducerThreadValidator)
+	uint32 RegisterProducerType(int32 LaneId, FThreadValidator ProducerThreadValidator, const char* TypeName)
 	{
 		checkf(LaneId >= 0 && static_cast<uint32>(LaneId) < MaxLanes, TEXT("Lane id %d exceeds MaxLanes (%u)"), LaneId, MaxLanes);
 
-#if DO_CHECK
 		FTypeIdRegistry& Registry = GetTypeIdRegistry();
 		UE::TUniqueLock Lock(Registry.RegistryLock);
+#if DO_CHECK
 		Registry.LaneProducerThreadValidators[LaneId] = ProducerThreadValidator;
 #endif
+		Registry.ProducerTypeNames[LaneId] = TypeName;
 		return static_cast<uint32>(LaneId);
+	}
+
+	const char* GetProducerTypeName(uint32 LaneId)
+	{
+		if (LaneId >= MaxLanes)
+		{
+			return nullptr;
+		}
+		FTypeIdRegistry& Registry = GetTypeIdRegistry();
+		UE::TUniqueLock Lock(Registry.RegistryLock);
+		return Registry.ProducerTypeNames[LaneId];
 	}
 
 	FThreadValidator GetProducerThreadValidator(uint32 LaneId)
@@ -81,16 +99,28 @@ namespace UE::StateStream::Private
 		return nullptr;
 	}
 
-	uint32 RegisterConsumerType(int32 ConsumerTypeId, FThreadValidator ConsumerThreadValidator)
+	uint32 RegisterConsumerType(int32 ConsumerTypeId, FThreadValidator ConsumerThreadValidator, const char* TypeName)
 	{
 		checkf(ConsumerTypeId >= 0 && static_cast<uint32>(ConsumerTypeId) < MaxConsumerTypes, TEXT("Consumer type id %d exceeds MaxConsumerTypes (%u) - raise the cap in StateStreamLane.h"), ConsumerTypeId, MaxConsumerTypes);
 
-#if DO_CHECK
 		FTypeIdRegistry& Registry = GetTypeIdRegistry();
 		UE::TUniqueLock Lock(Registry.RegistryLock);
+#if DO_CHECK
 		Registry.ConsumerThreadValidators[ConsumerTypeId] = ConsumerThreadValidator;
 #endif
+		Registry.ConsumerTypeNames[ConsumerTypeId] = TypeName;
 		return static_cast<uint32>(ConsumerTypeId);
+	}
+
+	const char* GetConsumerTypeName(uint32 ConsumerTypeId)
+	{
+		if (ConsumerTypeId >= MaxConsumerTypes)
+		{
+			return nullptr;
+		}
+		FTypeIdRegistry& Registry = GetTypeIdRegistry();
+		UE::TUniqueLock Lock(Registry.RegistryLock);
+		return Registry.ConsumerTypeNames[ConsumerTypeId];
 	}
 
 	FThreadValidator GetConsumerThreadValidator(uint32 ConsumerTypeId)

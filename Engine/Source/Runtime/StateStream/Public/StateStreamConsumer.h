@@ -10,10 +10,10 @@
 #include "EntityStateStream.h"
 #include "HAL/PlatformTLS.h"
 #include "Misc/Optional.h"
+#include "StateStreamDebugRenderer.h"
 #include "StateStreamDefinitions.h"
 #include "StateStreamLane.h"
 #include "StateStreamTypeId.h"
-#include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 
 #include <atomic>
@@ -237,7 +237,7 @@ namespace UE::StateStream
 		/** The consumer proxy this consumer reads on EntityType's stream, or null while nothing reads it.
 		 *  Checked like GetStateStream. */
 		template<typename EntityType>
-		Private::TConsumerProxy<EntityType>* FindConsumerProxy() const;
+		Private::TEntityConsumerProxy<EntityType>* FindConsumerProxy() const;
 
 		/** ApplyPublishedTicks for a batch from the default queue, checking it came from a lane this
 		 *  consumer reads. */
@@ -334,11 +334,20 @@ namespace UE::StateStream
 		bool bIsDeleted = false;
 		bool bIsDirty = false;
 
-		TEntityConsumerContext(const int32 InEntityIndex, const Private::TConsumerProxy<EntityType>& ConsumerProxy)
+		TEntityConsumerContext(const int32 InEntityIndex, const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy)
 		:	EntityIndex(InEntityIndex)
-		,	bIsCreated(ConsumerProxy.HasCreatedEntity(InEntityIndex))
-		,	bIsDeleted(ConsumerProxy.HasDeletedEntity(InEntityIndex))
-		,	bIsDirty(ConsumerProxy.HasDirtyEntity(InEntityIndex))
+		,	bIsCreated(ConsumerProxy.HasEntityTag(Private::EEntityTagType::Created, InEntityIndex))
+		,	bIsDeleted(ConsumerProxy.HasEntityTag(Private::EEntityTagType::Deleted, InEntityIndex))
+		,	bIsDirty(ConsumerProxy.HasEntityTag(Private::EEntityTagType::Dirty, InEntityIndex))
+		{
+		}
+
+		/** For a walk reading the window's tags a word of entities at a time (see TEntityConsumerProxy::QueryEntityBits) */
+		TEntityConsumerContext(const int32 InEntityIndex, const bool bInIsCreated, const bool bInIsDeleted, const bool bInIsDirty)
+		:	EntityIndex(InEntityIndex)
+		,	bIsCreated(bInIsCreated)
+		,	bIsDeleted(bInIsDeleted)
+		,	bIsDirty(bInIsDirty)
 		{
 		}
 	};
@@ -408,6 +417,11 @@ namespace UE::StateStream
 		void ForeachEntityData(const FunctionType& Function, const EFilterDataState DataState) const;
 		template<typename FunctionType>
 		void ForeachComponentData(const FunctionType& Function, const bool bDirtyOnly) const;
+
+		/** Function(EntityData, Context) for the entities of the bits GetBits(const TEntityConsumerProxy&) picks (null for none),
+		 *  each visited when IsQueryValid for DataState */
+		template<typename FunctionType, typename BitsFunctionType>
+		void ForeachEntityBits(const FunctionType& Function, const EFilterDataState DataState, const BitsFunctionType& GetBits) const;
 	};
 
 	template<typename EntityType>
@@ -425,7 +439,7 @@ namespace UE::StateStream
 	}
 
 	template<typename EntityType>
-	Private::TConsumerProxy<EntityType>* FStateStreamConsumer::FindConsumerProxy() const
+	Private::TEntityConsumerProxy<EntityType>* FStateStreamConsumer::FindConsumerProxy() const
 	{
 		TEntityStateStream<EntityType>* StateStream = GetStateStream<EntityType>();
 		return StateStream ? &StateStream->TypedConsumerProxy(ConsumerTypeId) : nullptr;
@@ -435,7 +449,7 @@ namespace UE::StateStream
 	void FStateStreamConsumer::InterpolateStreamEntity()
 	{
 		OpenConsumerFrame();
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
 			ConsumerProxy->InterpolateFrameData(InterpolationTime);
 		}
@@ -445,7 +459,7 @@ namespace UE::StateStream
 	void FStateStreamConsumer::InterpolateStreamComponent()
 	{
 		OpenConsumerFrame();
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
 			ConsumerProxy->template InterpolateComponentData<ComponentType>(InterpolationTime);
 		}
@@ -455,57 +469,71 @@ namespace UE::StateStream
 	template<typename FunctionType>
 	void TEntityConsumerQueries<DerivedConsumer>::ForeachEntityData(const FunctionType& Function, const EFilterDataState DataState) const
 	{
-		using ContextType = Private::TSecondArgOf<FunctionType>;
-		using EntityType = typename ContextType::FEntityType;
-
-		// Not const: the Query* entry points below are non-const, though everything the context reads through it is.
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
+		using EntityType = typename Private::TSecondArgOf<FunctionType>::FEntityType;
+		ForeachEntityBits(Function, DataState, [DataState](const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy) -> const Private::FChunkedBitArray*
 		{
-			Private::TConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
-
-			auto QueryFunction = [this, &Function, &ConsumerProxy, DataState](const EntityType& EntityData, const int32 EntityIndex)
-			{
-				const ContextType Context(EntityIndex, ConsumerProxy);
-				if (Self().IsQueryValid(Context, DataState))
-				{
-					Function(EntityData, Context);
-				}
-			};
-
 			switch (DataState)
 			{
-				case EFilterDataState::Valid:   ConsumerProxy.QueryValidEntities(QueryFunction);   break;
-				case EFilterDataState::Dirty:   ConsumerProxy.QueryDirtyEntities(QueryFunction);   break;
-				case EFilterDataState::Created: ConsumerProxy.QueryCreatedEntities(QueryFunction); break;
-				case EFilterDataState::Deleted: ConsumerProxy.QueryDeletedEntities(QueryFunction); break;
-				default: break;
+				case EFilterDataState::Valid:   return &ConsumerProxy.GetValidItems();
+				case EFilterDataState::Dirty:   return &ConsumerProxy.GetEntityTag(Private::EEntityTagType::Dirty);
+				case EFilterDataState::Created: return &ConsumerProxy.GetEntityTag(Private::EEntityTagType::Created);
+				case EFilterDataState::Deleted: return &ConsumerProxy.GetEntityTag(Private::EEntityTagType::Deleted);
+				default:                        return nullptr;
 			}
+		});
+	}
+
+	template<typename DerivedConsumer>
+	template<typename FunctionType, typename BitsFunctionType>
+	void TEntityConsumerQueries<DerivedConsumer>::ForeachEntityBits(const FunctionType& Function, const EFilterDataState DataState, const BitsFunctionType& GetBits) const
+	{
+		const FScopedConsumerTiming Timing(Self().GetConsumerTypeId(), EConsumerTimingStep::Query);
+		using ContextType = Private::TSecondArgOf<FunctionType>;
+		using EntityType = typename ContextType::FEntityType;
+		const Private::TEntityConsumerProxy<EntityType>* const ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>();
+		const Private::FChunkedBitArray* const Bits = ConsumerProxyPtr ? GetBits(*ConsumerProxyPtr) : nullptr;
+		if (!Bits)
+		{
+			return;
 		}
+		const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
+		ConsumerProxy.QueryEntityBits(*Bits, [this, &Function, &ConsumerProxy, DataState](const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted,
+			const bool bIsDirty)
+		{
+			const ContextType Context(EntityIndex, bIsCreated, bIsDeleted, bIsDirty);
+			if (Self().IsQueryValid(Context, DataState))
+			{
+				Function(ConsumerProxy.GetEntityData(EntityIndex), Context);
+			}
+		});
 	}
 
 	template<typename DerivedConsumer>
 	template<typename FunctionType>
 	void TEntityConsumerQueries<DerivedConsumer>::ForeachComponentData(const FunctionType& Function, const bool bDirtyOnly) const
 	{
+		const FScopedConsumerTiming Timing(Self().GetConsumerTypeId(), EConsumerTimingStep::Query);
 		using ComponentType = Private::TFirstArgOf<FunctionType>;
 		using ContextType = Private::TSecondArgOf<FunctionType>;
 		using EntityType = typename ContextType::FEntityType;
 
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
 		{
-			Private::TConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
+			Private::TEntityConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
 			const EFilterDataState DataState = bDirtyOnly ? EFilterDataState::Dirty : EFilterDataState::Valid;
 
-			auto QueryFunction = [this, &Function, &ConsumerProxy, DataState](const EntityType&, const ComponentType& ComponentData, const int32 EntityIndex)
+			auto QueryFunction = [this, &Function, DataState](const ComponentType& ComponentData, const int32 EntityIndex, const bool bIsCreated,
+				const bool bIsDirty)
 			{
-				const ContextType Context(EntityIndex, ConsumerProxy);
+				// A component walk never visits a deleted entity
+				const ContextType Context(EntityIndex, bIsCreated, false /*bIsDeleted*/, bIsDirty);
 				if (Self().IsQueryValid(Context, DataState))
 				{
 					Function(ComponentData, Context);
 				}
 			};
 
-			ConsumerProxy.template QueryComponents<ComponentType>(QueryFunction, bDirtyOnly);
+			ConsumerProxy.template QueryComponentData<ComponentType>(QueryFunction, bDirtyOnly);
 		}
 	}
 
@@ -513,21 +541,22 @@ namespace UE::StateStream
 	template<typename FilterType, typename FunctionType>
 	void TEntityConsumerQueries<DerivedConsumer>::ForeachFilteredComponents(const FilterType& Filter, const FunctionType& Function) const
 	{
+		const FScopedConsumerTiming Timing(Self().GetConsumerTypeId(), EConsumerTimingStep::Query);
 		using ContextType = Private::TSecondArgOf<FunctionType>;
 		using EntityType = typename ContextType::FEntityType;
 
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
 		{
-			Private::TConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
+			Private::TEntityConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
 
 			// The filter expression already selected the entities, so the gate only needs to know which
 			// side of the binding the walk is on: a walk restricted to created entities is the one that binds them.
 			constexpr EFilterDataState DataState = Filter::TRequiresCreated<FilterType>::Value ? EFilterDataState::Created : EFilterDataState::Valid;
 
 			ConsumerProxy.QueryFilteredEntities(Filter,
-				[this, &Function, &ConsumerProxy](const EntityType&, const int32 EntityIndex, const TComponentIterator<EntityType>& Iterator)
+				[this, &Function](const TComponentIterator<EntityType>& Iterator, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty)
 				{
-					const ContextType Context(EntityIndex, ConsumerProxy);
+					const ContextType Context(Iterator.GetEntityIndex(), bIsCreated, bIsDeleted, bIsDirty);
 					if (Self().IsQueryValid(Context, DataState))
 					{
 						Function(Iterator, Context);
@@ -540,104 +569,92 @@ namespace UE::StateStream
 	template<typename TagType, typename FunctionType>
 	void TEntityConsumerQueries<DerivedConsumer>::ForeachTaggedEntities(const FunctionType& Function) const
 	{
-		using ContextType = Private::TSecondArgOf<FunctionType>;
-		using EntityType = typename ContextType::FEntityType;
-
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxyPtr = Self().template FindConsumerProxy<EntityType>())
+		// A trigger is a write, so a tagged entity is by definition dirty this window
+		using EntityType = typename Private::TSecondArgOf<FunctionType>::FEntityType;
+		ForeachEntityBits(Function, EFilterDataState::Dirty, [](const Private::TEntityConsumerProxy<EntityType>& ConsumerProxy)
 		{
-			Private::TConsumerProxy<EntityType>& ConsumerProxy = *ConsumerProxyPtr;
-
-			ConsumerProxy.template QueryTaggedEntities<TagType>(
-				[this, &Function, &ConsumerProxy](const EntityType& EntityData, const int32 EntityIndex)
-				{
-					// A trigger is a write, so a tagged entity is by definition dirty this window.
-					const ContextType Context(EntityIndex, ConsumerProxy);
-					if (Self().IsQueryValid(Context, EFilterDataState::Dirty))
-					{
-						Function(EntityData, Context);
-					}
-				});
-		}
+			return ConsumerProxy.GetEntityTagPtr(Private::GetTagTypeId<EntityType, TagType>());
+		});
 	}
 
 	template<typename EntityType, typename ComponentType>
 	int32 FStateStreamConsumer::NumValidComponents() const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy ? ConsumerProxy->template NumValidComponents<ComponentType>() : 0;
 	}
 
 	template<typename EntityType, typename ComponentType>
 	int32 FStateStreamConsumer::NumDirtyComponents() const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy ? ConsumerProxy->template NumDirtyComponents<ComponentType>() : 0;
 	}
 
 	template<typename EntityType>
 	int32 FStateStreamConsumer::NumValidEntities() const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy ? ConsumerProxy->NumValidEntities() : 0;
 	}
 
 	template<typename EntityType>
 	int32 FStateStreamConsumer::NumDirtyEntities() const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy ? ConsumerProxy->NumDirtyEntities() : 0;
 	}
 
 	template<typename EntityType, typename ComponentType>
 	bool FStateStreamConsumer::HasValidComponent(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy && ConsumerProxy->template HasValidComponent<ComponentType>(EntityIndex);
 	}
 
 	template<typename EntityType, typename ComponentType>
 	bool FStateStreamConsumer::HasDirtyComponent(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
 		return ConsumerProxy && ConsumerProxy->template HasDirtyComponent<ComponentType>(EntityIndex);
 	}
 
 	template<typename EntityType>
 	bool FStateStreamConsumer::HasCreatedEntity(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy && ConsumerProxy->HasCreatedEntity(EntityIndex);
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy && ConsumerProxy->HasEntityTag(Private::EEntityTagType::Created, EntityIndex);
 	}
 
 	template<typename EntityType>
 	bool FStateStreamConsumer::HasDeletedEntity(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy && ConsumerProxy->HasDeletedEntity(EntityIndex);
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy && ConsumerProxy->HasEntityTag(Private::EEntityTagType::Deleted, EntityIndex);
 	}
 
 	template<typename EntityType>
 	bool FStateStreamConsumer::HasDirtyEntity(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy && ConsumerProxy->HasDirtyEntity(EntityIndex);
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy && ConsumerProxy->HasEntityTag(Private::EEntityTagType::Dirty, EntityIndex);
 	}
 
 	template<typename EntityType, typename TagType>
 	bool FStateStreamConsumer::HasTaggedEntity(const int32 EntityIndex) const
 	{
-		const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
-		return ConsumerProxy && ConsumerProxy->template HasTaggedEntity<TagType>(EntityIndex);
+		const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>();
+		return ConsumerProxy && ConsumerProxy->HasEntityTag(Private::GetTagTypeId<EntityType, TagType>(), EntityIndex);
 	}
 
 	template<typename EntityType, typename ComponentType>
 	bool FStateStreamConsumer::ExtractComponentData(const int32 EntityIndex, ComponentType& OutComponentData) const
 	{
-		if (const Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		if (const Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
-			if (EntityIndex != INDEX_NONE && ConsumerProxy->template HasValidComponent<ComponentType>(EntityIndex))
+			if (const ComponentType* ComponentData = EntityIndex != INDEX_NONE ? ConsumerProxy->template FindComponentData<ComponentType>(EntityIndex) : nullptr)
 			{
-				OutComponentData = ConsumerProxy->template GetComponentData<ComponentType>(EntityIndex);
+				OutComponentData = *ComponentData;
 				return true;
 			}
 		}
@@ -647,7 +664,7 @@ namespace UE::StateStream
 	template<typename EntityType>
 	void FStateStreamConsumer::EnqueueCreateCommand(const uint32 EntityIndex) const
 	{
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
@@ -662,7 +679,7 @@ namespace UE::StateStream
 	template<typename EntityType>
 	void FStateStreamConsumer::EnqueueDeleteCommand(const uint32 EntityIndex) const
 	{
-		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
+		if (Private::TEntityConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{

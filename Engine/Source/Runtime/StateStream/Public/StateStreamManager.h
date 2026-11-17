@@ -19,12 +19,6 @@
 #define UE_STATESTREAM_DEBUG !UE_BUILD_SHIPPING
 #endif
 
-/** Tick fusing (FStateStreamManager::FuseLaneTick) folds writes past the retained-tick cap into the still-open tick. Off: a
- *  consumer that runs every frame never reaches the cap, and readbacks such as hit proxies rely on every seal publishing. */
-#ifndef UE_STATESTREAM_ALLOW_TICK_FUSING
-#define UE_STATESTREAM_ALLOW_TICK_FUSING 0
-#endif
-
 STATESTREAM_API DECLARE_LOG_CATEGORY_EXTERN(LogStateStream, Log, All);
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(STATESTREAM_API, StateStream);
@@ -50,6 +44,10 @@ UE_API uint64 GetDebugEntityNameId();
  *  index filtering. Driven by r.StateStream.DebugEntityIndex. */
 UE_API int32 GetDebugEntityIndex();
 
+/** How much a producer close logs of its pages, for r.StateStream.LogPageCloses: 0 nothing, 1 a line per component closed,
+ *  2 also a line per page listed. Narrowed to one entity type by r.StateStream.DebugEntityName. */
+UE_API int32 GetLogPageCloses();
+
 /** Owns the lanes and their state streams, which it creates as consumers subscribe to them. Producers and
  *  consumers hold it shared; there is one per world. */
 class FStateStreamManager
@@ -60,15 +58,18 @@ public:
 	
 	/** Open this lane's tick. Lane state only - the producer ticks its own streams (see
 	 *  FStateStreamProducer::BeginProducerTick), the same way a consumer drives its own - except for the streams
-	 *  consumers created off the producer's timeline, which the producer adopts here. Returns false when resuming
-	 *  a fused tick, whose streams are still open. */
-	[[nodiscard]] UE_API bool OpenLaneTick(uint32 LaneId);
+	 *  consumers created off the producer's timeline, which the producer adopts here, and the retired ticks, reclaimed here
+	 *  under the consumer lock (see IProducerProxy::ReclaimRetiredTicks). */
+	UE_API void OpenLaneTick(uint32 LaneId);
 
-#if UE_STATESTREAM_ALLOW_TICK_FUSING
-	/** Instead of closing, keep the lane's tick open when one of its streams is at its retained-tick cap, so
-	 *  memory stays bounded while nothing collects. Returns true when fused; the caller then skips the close. */
-	[[nodiscard]] UE_API bool FuseLaneTick(uint32 LaneId);
-#endif
+	/** For each of the lane's streams holding many ticks (see IProducerProxy::HoldsManyTicks), what holds them:
+	 *  - no consumer proxy: the stream retires them, a first consumer starts from a join tick;
+	 *  - a consumer type with no consumer left (its scene gone): its proxy lets go of them, and a consumer claiming it later
+	 *    starts from a join tick;
+	 *  - a subscribed consumer that stopped collecting: the ticks are kept, however many, and a warning is logged, again
+	 *    each time they double, then once it caught up.
+	 *  Producer thread, before the lane's close. */
+	UE_API void CheckRetainedTicks(uint32 LaneId);
 
 	/** Close this lane's tick and hand each consumer the part of Batch on the streams it reads, under
 	 *  ConsumerLock so none can be destroyed between being chosen and being called. */
@@ -92,10 +93,6 @@ public:
 
 	/** Drop every reservation this consumer still holds, for a consumer destroyed before its claim ran. */
 	UE_API void CancelConsumerReservations(UE::StateStream::FStateStreamConsumer& Consumer);
-
-	/** Stop a consumer type's proxies from holding back reclaim, once its last consumer is destroyed and no other
-	 *  will come: a consumer cannot join after the producer reclaimed ticks, so claiming the type then asserts. */
-	UE_API void RetireConsumerType(uint32 ConsumerTypeId);
 
 	/** Register a state stream on ProducerLane's lane, produced from then on whether a consumer reads it or not.
 	 *  For streams created outside STATESTREAM_CREATOR_INSTANCE, such as the low-level tests'. The manager takes

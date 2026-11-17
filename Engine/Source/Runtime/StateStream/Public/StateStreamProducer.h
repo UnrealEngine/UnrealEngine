@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "EntityStateStream.h"
 #include "StateStreamDefinitions.h"
 #include "StateStreamLane.h"
@@ -33,16 +34,14 @@ namespace UE::StateStream
 		FStateStreamProducer(const FStateStreamProducer&) = delete;
 		FStateStreamProducer& operator=(const FStateStreamProducer&) = delete;
 
-		/** Open a tick on this lane's streams, or resume the one the last EndProducerTick fused. */
+		/** Open a tick on this lane's streams */
 		UE_API void BeginProducerTick();
 
 		/** Close this lane's tick at Time. Every lane must use the same clock (world time): a consumer
-		 *  interpolates all its lanes at a single position. Past the retained-tick cap the tick stays open
-		 *  instead, unless CloseMode is Force, which teardown must use. */
+		 *  interpolates all its lanes at a single position. CloseMode changes nothing (see ETickCloseMode). */
 		UE_API void EndProducerTick(StateStreamTime Time, ETickCloseMode CloseMode = ETickCloseMode::AllowFuse);
 
-		/** True between BeginProducerTick and EndProducerTick, and after a fused EndProducerTick. A single
-		 *  frame may open and close several ticks. */
+		/** True between BeginProducerTick and EndProducerTick. A single frame may open and close several ticks. */
 		bool IsInTick() const { return bIsInTick; }
 
 		/** Lane this producer drives. */
@@ -53,11 +52,13 @@ namespace UE::StateStream
 		template<typename EntityType>
 		TEntityStateStream<EntityType>* GetStateStream() const;
 
-		/** Create an entity inside a tick, unless OutHandle already holds one. SourceTypeId picks the id
-		 *  partition (0 = none, see GetSourceTypeId). Released by TStateStreamHandle::ReleaseEntityData, which needs
-		 *  no producer: removal must still work at teardown and for handles from another world's stream. */
+		/** Create an entity inside a tick, unless OutHandle already holds one. SourceTypeId and Mobility pick the id
+		 *  partition (source 0 = none, see GetSourceTypeId and EEntityMobility). Released by TStateStreamHandle::ReleaseEntityData, which needs
+		 *  no producer: removal must still work at teardown and for handles from another world's stream.
+		 *  From closed (AutoRTFM) code the entity is minted at once and an abort removes it, see TStateStreamHandle. */
 		template<typename EntityType>
-		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId = 0);
+		void CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId = 0,
+			EEntityMobility Mobility = EEntityMobility::Static);
 
 	private:
 		/** See the typed constructor, which keeps setup code from passing a raw lane id. */
@@ -69,7 +70,7 @@ namespace UE::StateStream
 		/** Lane claimed by this producer, from GetProducerTypeId<ProducerType>(). */
 		uint32 LaneId;
 
-		/** See IsInTick. A fused tick stays open, so only a real close clears it. */
+		/** See IsInTick */
 		bool bIsInTick = false;
 	};
 
@@ -87,16 +88,47 @@ namespace UE::StateStream
 	}
 
 	template<typename EntityType>
-	void FStateStreamProducer::CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId)
+	void FStateStreamProducer::CreateEntityData(TStateStreamHandle<EntityType>& OutHandle, EntityType&& EntityData, int32 SourceTypeId,
+		EEntityMobility Mobility)
 	{
 		if (OutHandle.IsHandleValid())
 		{
 			return;
 		}
 
+		if (AutoRTFM::IsClosed())
+		{
+			// The stream's locks and atomics are not transactional: the entity is minted in the open, the handle is
+			// written in the closed so that an abort rolls it back, and the abort removes the entity again. The stream
+			// takes a copy made in the open: an abort frees what the closed data allocated, which a moved value would share.
+			TEntityStateStream<EntityType>* StateStream = nullptr;
+			uint32 EntityIndex = 0;
+			AutoRTFM::Open([&]()
+			{
+				StateStream = GetStateStream<EntityType>();
+				if (StateStream)
+				{
+					TStateStreamHandle<EntityType> NewHandle = StateStream->TypedProducerProxy().AddEntityData(EntityType(EntityData), SourceTypeId, Mobility);
+					EntityIndex = NewHandle.GetEntityIndex();
+					NewHandle.DetachKeepingReference();
+				}
+			});
+
+			if (StateStream)
+			{
+				OutHandle.AdoptOpenEntity(*StateStream, EntityIndex);
+				AutoRTFM::OnAbort([StateStream, EntityIndex]()
+				{
+					StateStream->TypedProducerProxy().RemoveEntityData(EntityIndex);
+					StateStream->ReleaseReference();
+				});
+			}
+			return;
+		}
+
 		if (TEntityStateStream<EntityType>* StateStream = GetStateStream<EntityType>())
 		{
-			OutHandle = StateStream->TypedProducerProxy().AddEntityData(MoveTemp(EntityData), SourceTypeId);
+			OutHandle = StateStream->TypedProducerProxy().AddEntityData(MoveTemp(EntityData), SourceTypeId, Mobility);
 		}
 	}
 }

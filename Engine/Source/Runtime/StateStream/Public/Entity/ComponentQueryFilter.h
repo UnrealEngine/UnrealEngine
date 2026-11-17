@@ -6,6 +6,7 @@
 #include "Containers/ChunkedBitArray.h"
 #include "Entity/ComponentConsumerIterator.h"
 #include "Entity/EntityConsumerProxy.h"
+#include "Templates/Requires.h"
 
 namespace UE::StateStream
 {
@@ -21,7 +22,7 @@ namespace UE::StateStream
 		template<Private::EEntityTagType TagType>
 		struct TEntityLeaf {};
 
-		/** Dynamic-tag leaf: tests a user-defined one-shot tag (TProducerProxy::TriggerTagData<TagType>) */
+		/** Dynamic-tag leaf: tests a user-defined one-shot tag (TEntityProducerProxy::TriggerTagData<TagType>) */
 		template<typename TagType>
 		struct TDynamicTagLeaf {};
 
@@ -95,23 +96,24 @@ namespace UE::StateStream
 	}
 
 	template<typename EntityType>
-	const Private::FChunkedBitArray* Private::TConsumerProxy<EntityType>::GetComponentTagPtr(const int32 ComponentId, const EComponentTagType TagType) const
+	const Private::FChunkedBitArray* Private::TEntityConsumerProxy<EntityType>::GetComponentTagPtr(const int32 ComponentId, const EComponentTagType TagType) const
 	{
-		// GetPtr is bucket-tolerant: nullptr when the component isn't covered (treated as an empty mask).
-		return EntityAccessor.ComponentTags[static_cast<uint8>(TagType)].GetPtr(ComponentId);
+		// Null for a component the consumer holds no store of yet (treated as an empty mask)
+		const TConsumerBaseState<EntityType>* ComponentStore = ConsumerComponents.IsValidIndex(ComponentId) ? ConsumerComponents.Find(ComponentId) : nullptr;
+		return ComponentStore ? (TagType == EComponentTagType::Valid ? &ComponentStore->GetValidBits() : &ComponentStore->GetDirtyBits()) : nullptr;
 	}
 
 	template<typename EntityType>
-	const Private::FChunkedBitArray& Private::TConsumerProxy<EntityType>::GetValidItems() const
+	const Private::FChunkedBitArray& Private::TEntityConsumerProxy<EntityType>::GetValidItems() const
 	{
 		return ConsumerEntities;
 	}
 
 	template<typename EntityType>
-	const Private::FChunkedBitArray& Private::TConsumerProxy<EntityType>::GetEntityTag(const EEntityTagType TagType) const
+	const Private::FChunkedBitArray& Private::TEntityConsumerProxy<EntityType>::GetEntityTag(const EEntityTagType TagType) const
 	{
-		// Built-in tags always exist (FEntityAccessor::InitBuiltinEntityTags); zero-word = empty set.
-		return EntityAccessor.EntityTag(TagType);
+		// Built-in tags always exist (fixed ids of EntityTags); zero-word = empty set.
+		return EntityTags.GetBits(static_cast<int32>(TagType));
 	}
 
 	namespace Filter
@@ -121,8 +123,8 @@ namespace UE::StateStream
 
 		// These helpers stay in Filter so their mutual recursion resolves through ADL on the leaf types.
 		using Private::FChunkedBitArray;
-		using Private::TConsumerProxy;
-		using Private::TComponentArray;
+		using Private::TEntityConsumerProxy;
+		using Private::TProducerComponentState;
 		using Private::EComponentTagType;
 		using Private::EEntityTagType;
 
@@ -141,21 +143,21 @@ namespace UE::StateStream
 
 		/** Reference to the exact stored mask backing a leaf node (no allocation). */
 		template<typename EntityType, typename ComponentType, EComponentTagType TagType>
-		const FChunkedBitArray& GetLeafTag(const TConsumerProxy<EntityType>& Proxy, TComponentLeaf<ComponentType, TagType>)
+		const FChunkedBitArray& GetLeafTag(const TEntityConsumerProxy<EntityType>& Proxy, TComponentLeaf<ComponentType, TagType>)
 		{
-			const FChunkedBitArray* Tag = Proxy.GetComponentTagPtr(TComponentArray<EntityType, ComponentType>::TypeId, TagType);
+			const FChunkedBitArray* Tag = Proxy.GetComponentTagPtr(TProducerComponentState<EntityType, ComponentType>::TypeId, TagType);
 			return Tag ? *Tag : EmptyTag();
 		}
 
 		template<typename EntityType, EEntityTagType TagType>
-		const FChunkedBitArray& GetLeafTag(const TConsumerProxy<EntityType>& Proxy, TEntityLeaf<TagType>)
+		const FChunkedBitArray& GetLeafTag(const TEntityConsumerProxy<EntityType>& Proxy, TEntityLeaf<TagType>)
 		{
 			// Exact per-entity tag (Dirty / Created / Deleted), filled during interpolation.
 			return Proxy.GetEntityTag(TagType);
 		}
 
 		template<typename EntityType, typename TagType>
-		const FChunkedBitArray& GetLeafTag(const TConsumerProxy<EntityType>& Proxy, TDynamicTagLeaf<TagType>)
+		const FChunkedBitArray& GetLeafTag(const TEntityConsumerProxy<EntityType>& Proxy, TDynamicTagLeaf<TagType>)
 		{
 			// Dynamic one-shot tag, window-unioned during interpolation; absent id = never triggered.
 			const FChunkedBitArray* Tag = Proxy.GetEntityTagPtr(UE::StateStream::Private::GetTagTypeId<EntityType, TagType>());
@@ -163,26 +165,14 @@ namespace UE::StateStream
 		}
 
 		/** Leaf: the accumulator is the referenced stored mask (single copy). */
-		template<typename EntityType, typename ComponentType, EComponentTagType TagType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TComponentLeaf<ComponentType, TagType> Node, FChunkedBitArray& Out)
+		template<typename EntityType, typename LeafType UE_REQUIRES(TIsTagLeaf<LeafType>::Value)>
+		void Evaluate(const TEntityConsumerProxy<EntityType>& Proxy, LeafType Leaf, FChunkedBitArray& Out)
 		{
-			Out = GetLeafTag(Proxy, Node);
-		}
-
-		template<typename EntityType, EEntityTagType TagType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TEntityLeaf<TagType> Node, FChunkedBitArray& Out)
-		{
-			Out = GetLeafTag(Proxy, Node);
-		}
-
-		template<typename EntityType, typename TagType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TDynamicTagLeaf<TagType> Node, FChunkedBitArray& Out)
-		{
-			Out = GetLeafTag(Proxy, Node);
+			Out = GetLeafTag(Proxy, Leaf);
 		}
 
 		template<typename EntityType, typename SourceType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TSourceLeaf<SourceType>, FChunkedBitArray& Out)
+		void Evaluate(const TEntityConsumerProxy<EntityType>& Proxy, TSourceLeaf<SourceType>, FChunkedBitArray& Out)
 		{
 			// Whole-word build: the source partition's ids are whole 64-entity chunks == bitset words.
 			// Freed-but-bound slots are excluded by QueryFilteredEntities' final AND with the valid set.
@@ -192,76 +182,81 @@ namespace UE::StateStream
 
 		/** Not: exact complement within the alive set: validItems minus the child's matches. */
 		template<typename EntityType, typename ExprType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TNot<ExprType>, FChunkedBitArray& Out)
+		void Evaluate(const TEntityConsumerProxy<EntityType>& Proxy, TNot<ExprType>, FChunkedBitArray& Out)
 		{
 			FChunkedBitArray Child;
 			Evaluate(Proxy, ExprType{}, Child);
 			Out.CopyFrom(Proxy.GetValidItems());
-			for (auto It = Child.IterateSetBits(); It; ++It)
+			Child.ForEachSetWord([&Out](const int32 WordIndex, const uint64 Bits)
 			{
-				const int32 EntityIndex = It.GetIndex();
-				if (Out.IsValidIndex(EntityIndex))
+				if (WordIndex < Out.GetNumWords())
 				{
-					Out.ClearBit(EntityIndex);
+					Out.ClearWordBitsSingleWriter(WordIndex, Bits);
 				}
-			}
+			});
 		}
 
-		template<typename EntityType, typename LhsType, typename RhsType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TAnd<LhsType, RhsType>, FChunkedBitArray& Out)
+		/** And (bAnd), else Or: the left side evaluated into the accumulator, then combined with the right, a leaf read in place */
+		template<bool bAnd, typename EntityType, typename LhsType, typename RhsType>
+		void EvaluateBinary(const TEntityConsumerProxy<EntityType>& Proxy, FChunkedBitArray& Out)
 		{
 			Evaluate(Proxy, LhsType{}, Out);
+			const auto CombineWith = [&Out](const FChunkedBitArray& Rhs)
+			{
+				if constexpr (bAnd)
+				{
+					Out.CombineWithBitwiseAND(Rhs);
+				}
+				else
+				{
+					Out.CombineWithBitwiseOR(Rhs);
+				}
+			};
 			if constexpr (TIsTagLeaf<RhsType>::Value)
 			{
-				Out.CombineWithBitwiseAND(GetLeafTag(Proxy, RhsType{}));
+				CombineWith(GetLeafTag(Proxy, RhsType{}));
 			}
 			else
 			{
 				FChunkedBitArray Scratch;
 				Evaluate(Proxy, RhsType{}, Scratch);
-				Out.CombineWithBitwiseAND(Scratch);
+				CombineWith(Scratch);
 			}
 		}
 
 		template<typename EntityType, typename LhsType, typename RhsType>
-		void Evaluate(const TConsumerProxy<EntityType>& Proxy, TOr<LhsType, RhsType>, FChunkedBitArray& Out)
+		void Evaluate(const TEntityConsumerProxy<EntityType>& Proxy, TAnd<LhsType, RhsType>, FChunkedBitArray& Out)
 		{
-			Evaluate(Proxy, LhsType{}, Out);
-			if constexpr (TIsTagLeaf<RhsType>::Value)
-			{
-				Out.CombineWithBitwiseOR(GetLeafTag(Proxy, RhsType{}));
-			}
-			else
-			{
-				FChunkedBitArray Scratch;
-				Evaluate(Proxy, RhsType{}, Scratch);
-				Out.CombineWithBitwiseOR(Scratch);
-			}
+			EvaluateBinary<true, EntityType, LhsType, RhsType>(Proxy, Out);
+		}
+
+		template<typename EntityType, typename LhsType, typename RhsType>
+		void Evaluate(const TEntityConsumerProxy<EntityType>& Proxy, TOr<LhsType, RhsType>, FChunkedBitArray& Out)
+		{
+			EvaluateBinary<false, EntityType, LhsType, RhsType>(Proxy, Out);
 		}
 	}
 
 	template<typename EntityType>
 	template<typename FilterType, typename FunctionType>
-	void Private::TConsumerProxy<EntityType>::QueryFilteredEntities(const FilterType& InFilter, const FunctionType& SystemFunction) const
+	void Private::TEntityConsumerProxy<EntityType>::QueryFilteredEntities(const FilterType& InFilter, const FunctionType& Function) const
 	{
 		// Lock-free: reads the pointer-stable valid set + component/entity masks (see the StreamEntities concurrency model).
 
 		// 1. Evaluate the filter to the exact matching set (one accumulator alloc; masks combined by ref).
 		FChunkedBitArray Match;
 		Filter::Evaluate(*this, InFilter, Match);
-		
+
 		// 2. Restrict to alive entities (clears any stale bits from component masks for freed slots).
 		Match.CombineWithBitwiseAND(GetValidItems());
 
-		// 3. Iterate the matching entities directly; no per-element predicate is needed.
+		// 3. Walk the matching entities directly; no per-element predicate is needed.
 		TComponentIterator<EntityType> Iterator(*this);
-		for (auto It = Match.IterateSetBits(); It; ++It)
+		QueryEntityBits(Match, [this, &Function, &Iterator](const int32 EntityIndex, const bool bIsCreated, const bool bIsDeleted, const bool bIsDirty)
 		{
-			const int32 EntityIndex = It.GetIndex();
-			const EntityType& EntityData = StateStream.ProducerProxy.GetStreamEntities().EntityState[EntityIndex];
 			Iterator.EntityIndex = EntityIndex;
-			Iterator.EntityData = &EntityData;
-			SystemFunction(EntityData, EntityIndex, Iterator);
-		}
+			Iterator.EntityData = &GetEntityData(EntityIndex);
+			Function(Iterator, bIsCreated, bIsDeleted, bIsDirty);
+		});
 	}
 }

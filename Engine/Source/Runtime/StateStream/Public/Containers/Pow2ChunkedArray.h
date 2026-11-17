@@ -13,33 +13,46 @@
 namespace UE::StateStream::Private
 {
 
+/** Buckets of an FPow2ChunkedArray: 16 elements in the first, each twice the previous, 16M elements in all */
+inline constexpr uint32 Pow2BucketCount = 21;
+
 /** Array of chunks, each twice the size of the previous. Add and access are O(1), and Add is thread-safe.
- *  It never reallocates, so references stay valid. */
-template<typename T, uint32 MinSize = 16, uint32 MaxSize = 16777216>
+ *  It never reallocates, so references stay valid. The first InlineBuckets chunks are found inline, the others through a
+ *  table allocated with the first of them: an empty array holds no memory, and one within its inline chunks no table. All
+ *  of them inline (Pow2BucketCount) for an array of the stream a hot path reads per entity: one load less per access, for
+ *  the table's size held inline. */
+template<typename T, uint32 InlineBuckets = 1>
 class FPow2ChunkedArray
 {
 public:
+	/** Elements of the first bucket, and of all of them at most */
+	static constexpr uint32 MinSize = 16;
+	static constexpr uint32 MaxSize = 16777216;
+
+	/** Buckets skipped below MinSize: the first bucket holds MinSize elements */
 	enum : uint32 { SkipCount = FGenericPlatformMath::CeilLogTwo(MinSize) };
+
+	/** Buckets up to MaxSize elements */
 	enum : uint32 { BucketCount = FGenericPlatformMath::CeilLogTwo(MaxSize) - SkipCount + 1 };
+	static_assert(BucketCount == Pow2BucketCount && InlineBuckets >= 1 && InlineBuckets <= BucketCount);
 
-	// GetBucketIndex / GetBucketStart assume 16-element first bucket
-	static_assert(MinSize == 16, "FPow2ChunkedArray bucket index math only supports MinSize == 16");
+	/** Buckets found through the table */
+	static constexpr uint32 TableBuckets = BucketCount - InlineBuckets;
 
+	/** Empty, no bucket allocated */
 	inline FPow2ChunkedArray();
+
+	/** Destructs the elements and frees the buckets */
 	inline ~FPow2ChunkedArray();
 
-	/** Deep copy - element-wise (nested containers copy recursively). NOT thread-safe: the source must
-	 *  not be concurrently grown and the destination must not be concurrently accessed. */
-	inline FPow2ChunkedArray(const FPow2ChunkedArray& Other);
-	inline FPow2ChunkedArray& operator=(const FPow2ChunkedArray& Other);
+	/** Held in place: readers keep references to its elements */
+	FPow2ChunkedArray(const FPow2ChunkedArray&) = delete;
+	FPow2ChunkedArray& operator=(const FPow2ChunkedArray&) = delete;
 
-	/** Move - steals the buckets and empties the source (its destructor becomes a no-op). NOT thread-safe. */
-	inline FPow2ChunkedArray(FPow2ChunkedArray&& Other);
-	inline FPow2ChunkedArray& operator=(FPow2ChunkedArray&& Other);
-
-	inline T& Add(const T& Value, uint32& OutIndex);
-	inline T& Add(const T& Value);
-	inline T& Add(T&& Value);
+	/** Append a copy or a move of Value, from any thread; OutIndex receives its index */
+	FORCEINLINE T& Add(const T& Value, uint32& OutIndex);
+	FORCEINLINE T& Add(const T& Value);
+	FORCEINLINE T& Add(T&& Value);
 
 	/** Append a default-constructed element (grow-to-cover helper) */
 	inline T& AddDefaulted();
@@ -51,90 +64,201 @@ public:
 	/** Bulk grow that COPY-CONSTRUCTS every new slot from InitValue BEFORE publishing Size - the
 	 *  grow primitive for a lock-SERIALIZED grower racing lock-free probes (IsValidIndex / GetPtr /
 	 *  GetOr): a probe either fails on the old Size or sees fully constructed elements. Add /
-	 *  AddUninitialized do NOT give this guarantee - their concurrent-adder contract claims Size
+	 *  AddUninitialized / AddRange do NOT give this guarantee - their concurrent-adder contract claims Size
 	 *  first and writes the element after, so a racing prober can pass the bounds check and read an
 	 *  unconstructed slot. Single-threaded with respect to other growers. No-op when NewNum <= Num(). */
 	template<typename InitType>
 	inline void GrowToNumConstructed(uint32 NewNum, const InitType& InitValue);
 
-	inline const T& operator[](uint32 Index) const;
-	inline T& operator[](uint32 Index);
+	/** An element below Num */
+	FORCEINLINE const T& operator[](uint32 Index) const;
+	FORCEINLINE T& operator[](uint32 Index);
 
-	inline uint32 Num() const;
-	inline bool IsValidIndex(uint32 Index) const { return Index < Size; }
+	/** Number of elements */
+	FORCEINLINE uint32 Num() const;
 
-	inline const T& GetElementAt(uint32 Index) const;
+	/** Whether Index is below Num */
+	FORCEINLINE bool IsValidIndex(uint32 Index) const;
+
+	/** An element below Num */
+	FORCEINLINE const T& GetElementAt(uint32 Index) const;
 
 	/** Lock-free tolerant element access: returns nullptr when Index is out of range OR when the
 	 *  element's bucket is not yet published by a concurrent Add (Size is incremented before the
 	 *  bucket CAS, so a racing reader can observe the count without the bucket). */
-	inline const T* GetPtr(uint32 Index) const;
-	inline T* GetPtr(uint32 Index) { return const_cast<T*>(static_cast<const FPow2ChunkedArray*>(this)->GetPtr(Index)); }
+	FORCEINLINE const T* GetPtr(uint32 Index) const;
+	FORCEINLINE T* GetPtr(uint32 Index);
 
 	/** Lock-free tolerant read by value: Default when out of range or bucket unpublished. */
-	inline T GetOr(uint32 Index, const T& Default) const
+	FORCEINLINE T GetOr(uint32 Index, const T& Default) const;
+
+	/** Append an unconstructed element, from any thread, for the caller to construct; OutIndex receives its index */
+	FORCEINLINE void* AddUninitialized(uint32& OutIndex);
+
+	/** Reserve Count consecutive elements in one atomic step and copy-construct them from Value, so concurrent adders
+	 *  each fill a block of their own. Returns the first index. */
+	inline uint32 AddRange(uint32 Count, const T& Value);
+
+	/** Call Function(const T&) on every element in index order, a bucket at a time rather than an index lookup per
+	 *  element. The elements must not be added to meanwhile. */
+	template<typename FunctionType>
+	inline void ForEachElement(const FunctionType& Function) const;
+
+	/** Element access remembering the last bucket it used, for runs of nearby indices. Every index must be below Num. */
+	class FLastBucketCursor
 	{
-		const T* Ptr = GetPtr(Index);
-		return Ptr ? *Ptr : Default;
-	}
+	public:
+		explicit FLastBucketCursor(FPow2ChunkedArray& InArray);
 
-	inline void* AddUninitialized(uint32& OutIndex);
+		/** An element below Num */
+		FORCEINLINE T& operator[](uint32 Index);
 
-	inline uint32 GetBucketIndex(uint32 Index) const;
-	inline uint32 GetBucketStart(uint32 BucketIndex) const;
-	inline uint32 GetBucketSize(uint32 BucketIndex) const;
+	private:
+		/** The array read */
+		FPow2ChunkedArray& OwnerArray;
+
+		/** The last bucket used: its elements, first index and size */
+		T* BucketElements = nullptr;
+		uint32 BucketStart = 0;
+		uint32 BucketSize = 0;
+	};
+
+	/** The bucket of an element */
+	FORCEINLINE uint32 GetBucketIndex(uint32 Index) const;
+
+	/** The index of a bucket's first element */
+	FORCEINLINE uint32 GetBucketStart(uint32 BucketIndex) const;
+
+	/** Number of elements a bucket holds */
+	FORCEINLINE uint32 GetBucketSize(uint32 BucketIndex) const;
+
+	/** Destruct every element and free every bucket. NOT thread-safe. */
 	inline void Reset();
 
+	/** Destruct every element. Keeps the buckets they filled plus the next one, so a refill of about the same
+	 *  size allocates nothing, and frees the rest, so one large fill is not held for good (pooled per-tick lists).
+	 *  NOT thread-safe. */
+	inline void ResetKeepingCapacity();
+
+	/** Number of elements the allocated buckets hold */
+	inline uint32 GetCapacity() const;
+
+	/** Bytes of the buckets and of their table */
+	inline uint64 GetAllocatedSize() const;
+
 private:
-	/** In-place deep copy: REUSES already-allocated buckets (mallocs only missing ones, never frees
-	 *  surplus capacity) and copy-assigns over live elements - so repeated copies into the same target
-	 *  (e.g. the per-tick accessor copy-forward) are allocation-free in steady state. Also correct on an
-	 *  empty target (the copy-ctor path). Single-threaded (the target must not be concurrently accessed). */
-	inline void CopyFrom(const FPow2ChunkedArray& Other);
+	/** A bucket, null when unpublished */
+	FORCEINLINE void* LoadBucket(const uint32 BucketIndex, const std::memory_order MemoryOrder = std::memory_order_relaxed) const
+	{
+		if constexpr (TableBuckets == 0)
+		{
+			return InlineSlots[BucketIndex].load(MemoryOrder);
+		}
+		else
+		{
+			if (BucketIndex < InlineBuckets)
+			{
+				return InlineSlots[BucketIndex].load(MemoryOrder);
+			}
+			const std::atomic<void*>* const Table = BucketTable.load(std::memory_order_acquire);
+			return Table ? Table[BucketIndex - InlineBuckets].load(MemoryOrder) : nullptr;
+		}
+	}
+
+	/** A bucket's slot, the table published by the first thread needing one */
+	inline std::atomic<void*>& GetBucketSlot(uint32 BucketIndex);
 
 	/** Raw slot address without the liveness check (for constructing into not-yet-published slots) */
-	inline T* GetSlotPtr(uint32 Index)
-	{
-		const uint32 BucketIndex = GetBucketIndex(Index);
-		return static_cast<T*>(Buckets[BucketIndex].load(std::memory_order_relaxed)) + (Index - GetBucketStart(BucketIndex));
-	}
+	inline T* GetSlotPtr(uint32 Index);
 
 	/** Publish a bucket at BucketIndex unless another thread already has, and return the published one */
 	inline void* PublishBucket(uint32 BucketIndex);
 
-	/** Null every bucket pointer without freeing. Single-threaded. */
-	inline void ClearBuckets()
-	{
-		for (std::atomic<void*>& Bucket : Buckets)
-		{
-			Bucket.store(nullptr, std::memory_order_relaxed);
-		}
-	}
+	/** Number of elements, claimed before they are written by concurrent adders */
+	std::atomic<uint32> Size = 0;
 
-	/** Take Other's buckets and leave it empty, so its destructor frees nothing. Single-threaded. */
-	inline void StealBuckets(FPow2ChunkedArray& Other)
-	{
-		Size = Other.Size.load();
-		for (uint32 BucketIndex = 0; BucketIndex < BucketCount; ++BucketIndex)
-		{
-			Buckets[BucketIndex].store(Other.Buckets[BucketIndex].load(std::memory_order_relaxed), std::memory_order_relaxed);
-		}
-		Other.Size = 0;
-		Other.ClearBuckets();
-	}
+	/** The first InlineBuckets buckets, each published once */
+	std::atomic<void*> InlineSlots[InlineBuckets] = {};
 
-	std::atomic<uint32> Size;
-	std::atomic<void*> Buckets[BucketCount];
+	/** The TableBuckets others, each twice the size of the previous, published once; the table published with the first */
+	std::atomic<std::atomic<void*>*> BucketTable = nullptr;
 };
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-void FPow2ChunkedArray<T, MinSize, MaxSize>::Reset()
+template<typename T, uint32 InlineBuckets>
+FORCEINLINE bool FPow2ChunkedArray<T, InlineBuckets>::IsValidIndex(uint32 Index) const
 {
-	// Visit every bucket, not only those covering Size: CopyFrom keeps surplus buckets when it shrinks
+	return Index < Size;
+}
+
+template<typename T, uint32 InlineBuckets>
+FORCEINLINE T* FPow2ChunkedArray<T, InlineBuckets>::GetPtr(uint32 Index)
+{
+	return const_cast<T*>(static_cast<const FPow2ChunkedArray*>(this)->GetPtr(Index));
+}
+
+template<typename T, uint32 InlineBuckets>
+FORCEINLINE T FPow2ChunkedArray<T, InlineBuckets>::GetOr(uint32 Index, const T& Default) const
+{
+	const T* Ptr = GetPtr(Index);
+	return Ptr ? *Ptr : Default;
+}
+
+template<typename T, uint32 InlineBuckets>
+template<typename FunctionType>
+void FPow2ChunkedArray<T, InlineBuckets>::ForEachElement(const FunctionType& Function) const
+{
+	const uint32 NumElements = Size;
+	for (uint32 BucketIndex = 0, BucketStart = 0; BucketStart < NumElements; ++BucketIndex)
+	{
+		const T* Elements = static_cast<const T*>(LoadBucket(BucketIndex));
+		const uint32 BucketEnd = FPlatformMath::Min(BucketStart + GetBucketSize(BucketIndex), NumElements);
+		for (uint32 Index = BucketStart; Index < BucketEnd; ++Index)
+		{
+			Function(Elements[Index - BucketStart]);
+		}
+		BucketStart = BucketEnd;
+	}
+}
+
+template<typename T, uint32 InlineBuckets>
+FPow2ChunkedArray<T, InlineBuckets>::FLastBucketCursor::FLastBucketCursor(FPow2ChunkedArray& InArray)
+	: OwnerArray(InArray)
+{
+}
+
+template<typename T, uint32 InlineBuckets>
+FORCEINLINE T& FPow2ChunkedArray<T, InlineBuckets>::FLastBucketCursor::operator[](uint32 Index)
+{
+	// Unsigned, so an index before the bucket wraps around and also misses
+	if (Index - BucketStart >= BucketSize)
+	{
+		const uint32 BucketIndex = OwnerArray.GetBucketIndex(Index);
+		BucketStart = OwnerArray.GetBucketStart(BucketIndex);
+		BucketSize = OwnerArray.GetBucketSize(BucketIndex);
+		BucketElements = static_cast<T*>(OwnerArray.LoadBucket(BucketIndex));
+	}
+	return BucketElements[Index - BucketStart];
+}
+
+template<typename T, uint32 InlineBuckets>
+T* FPow2ChunkedArray<T, InlineBuckets>::GetSlotPtr(uint32 Index)
+{
+	const uint32 BucketIndex = GetBucketIndex(Index);
+	return static_cast<T*>(LoadBucket(BucketIndex)) + (Index - GetBucketStart(BucketIndex));
+}
+
+template<typename T, uint32 InlineBuckets>
+void FPow2ChunkedArray<T, InlineBuckets>::Reset()
+{
+	// Visit every bucket, not only those covering Size: ResetKeepingCapacity keeps one past them
 	uint32 Left = Size;
 	for (uint32 BucketIndex=0; BucketIndex < BucketCount; ++BucketIndex)
 	{
-		T* Elements = static_cast<T*>(Buckets[BucketIndex].load(std::memory_order_relaxed));
+		T* Elements = static_cast<T*>(LoadBucket(BucketIndex));
+		if (!Elements)
+		{
+			continue;
+		}
 		uint32 LeftInBucket = FPlatformMath::Min(Left, GetBucketSize(BucketIndex));
 		if (!std::is_trivially_destructible_v<T>)
 		{
@@ -146,137 +270,101 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::Reset()
 		Left -= LeftInBucket;
 		FMemory::Free(Elements);
 	}
-	// Return to a valid empty state (required by move-assign, which Resets then steals the buckets)
 	Size = 0;
-	ClearBuckets();
+	for (std::atomic<void*>& Slot : InlineSlots)
+	{
+		Slot.store(nullptr, std::memory_order_relaxed);
+	}
+	delete[] BucketTable.exchange(nullptr, std::memory_order_relaxed);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-void FPow2ChunkedArray<T, MinSize, MaxSize>::CopyFrom(const FPow2ChunkedArray<T, MinSize, MaxSize>& Other)
+template<typename T, uint32 InlineBuckets>
+void FPow2ChunkedArray<T, InlineBuckets>::ResetKeepingCapacity()
 {
-	const uint32 OldNum = Size;
-	const uint32 NewNum = Other.Size;
-
-	// Ensure buckets cover the target range (reuse existing ones)
-	for (uint32 BucketIndex = 0, LastBucket = NewNum ? GetBucketIndex(NewNum - 1) : 0; NewNum && BucketIndex <= LastBucket; ++BucketIndex)
+	const uint32 NumElements = Size;
+	if constexpr (!std::is_trivially_destructible_v<T>)
 	{
-		if (!Buckets[BucketIndex].load(std::memory_order_relaxed))
+		for (uint32 Index = 0; Index < NumElements; ++Index)
 		{
-			Buckets[BucketIndex].store(FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T)), std::memory_order_relaxed);
+			GetSlotPtr(Index)->~T();
 		}
 	}
-
-	if constexpr (std::is_trivially_copyable_v<T>)
+	std::atomic<void*>* const Table = BucketTable.load(std::memory_order_relaxed);
+	const uint32 FirstFreedBucket = NumElements ? GetBucketIndex(NumElements - 1) + 2 : 1;
+	for (uint32 BucketIndex = FirstFreedBucket; BucketIndex < BucketCount; ++BucketIndex)
 	{
-		// Bucket-wise memcpy of the covered range (no element lifetimes to manage)
-		uint32 Left = NewNum;
-		for (uint32 BucketIndex = 0; Left; ++BucketIndex)
+		if (BucketIndex < InlineBuckets)
 		{
-			const uint32 CountInBucket = FPlatformMath::Min(Left, GetBucketSize(BucketIndex));
-			FMemory::Memcpy(Buckets[BucketIndex].load(std::memory_order_relaxed),
-				Other.Buckets[BucketIndex].load(std::memory_order_relaxed), CountInBucket * sizeof(T));
-			Left -= CountInBucket;
+			FMemory::Free(InlineSlots[BucketIndex].exchange(nullptr, std::memory_order_relaxed));
+		}
+		else if (Table)
+		{
+			FMemory::Free(Table[BucketIndex - InlineBuckets].exchange(nullptr, std::memory_order_relaxed));
 		}
 	}
-	else
-	{
-		// Copy-assign over live elements (they reuse their own allocations), construct into fresh
-		// slots, destruct any surplus when shrinking.
-		const uint32 OverlapNum = FPlatformMath::Min(OldNum, NewNum);
-		for (uint32 I = 0; I < OverlapNum; ++I)
-		{
-			(*this)[I] = Other[I];
-		}
-		for (uint32 I = OldNum; I < NewNum; ++I)
-		{
-			new (GetSlotPtr(I)) T(Other[I]);
-		}
-		for (uint32 I = NewNum; I < OldNum; ++I)
-		{
-			(*this)[I].~T();
-		}
-	}
-	Size = NewNum;
-}
-
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray(const FPow2ChunkedArray<T, MinSize, MaxSize>& Other)
-{
 	Size = 0;
-	ClearBuckets();
-	CopyFrom(Other);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>& FPow2ChunkedArray<T, MinSize, MaxSize>::operator=(const FPow2ChunkedArray<T, MinSize, MaxSize>& Other)
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::GetCapacity() const
 {
-	if (this != &Other)
+	uint32 Capacity = 0;
+	for (uint32 BucketIndex = 0; BucketIndex < BucketCount; ++BucketIndex)
 	{
-		// In-place: reuses this container's buckets and its elements' allocations (see CopyFrom).
-		CopyFrom(Other);
+		if (LoadBucket(BucketIndex))
+		{
+			Capacity += GetBucketSize(BucketIndex);
+		}
 	}
-	return *this;
+	return Capacity;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray(FPow2ChunkedArray<T, MinSize, MaxSize>&& Other)
+template<typename T, uint32 InlineBuckets>
+uint64 FPow2ChunkedArray<T, InlineBuckets>::GetAllocatedSize() const
 {
-	// Empties the source so its destructor is a no-op (the critical double-free guard)
-	StealBuckets(Other);
+	return uint64(GetCapacity()) * sizeof(T) + (BucketTable.load(std::memory_order_relaxed) ? TableBuckets * sizeof(std::atomic<void*>) : 0);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>& FPow2ChunkedArray<T, MinSize, MaxSize>::operator=(FPow2ChunkedArray<T, MinSize, MaxSize>&& Other)
+template<typename T, uint32 InlineBuckets>
+FPow2ChunkedArray<T, InlineBuckets>::FPow2ChunkedArray()
 {
-	if (this != &Other)
-	{
-		Reset();
-		StealBuckets(Other);
-	}
-	return *this;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray()
-{
-	ClearBuckets();
-}
-
-template<typename T, uint32 MinSize, uint32 MaxSize>
-FPow2ChunkedArray<T, MinSize, MaxSize>::~FPow2ChunkedArray()
+template<typename T, uint32 InlineBuckets>
+FPow2ChunkedArray<T, InlineBuckets>::~FPow2ChunkedArray()
 {
 	Reset();
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-T& FPow2ChunkedArray<T, MinSize, MaxSize>::Add(const T& Value, uint32& OutIndex)
+template<typename T, uint32 InlineBuckets>
+T& FPow2ChunkedArray<T, InlineBuckets>::Add(const T& Value, uint32& OutIndex)
 {
 	return *new (AddUninitialized(OutIndex)) T(Value);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-T& FPow2ChunkedArray<T, MinSize, MaxSize>::Add(const T& Value)
+template<typename T, uint32 InlineBuckets>
+T& FPow2ChunkedArray<T, InlineBuckets>::Add(const T& Value)
 {
 	uint32 OutIndex;
 	return *new (AddUninitialized(OutIndex)) T(Value);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-T& FPow2ChunkedArray<T, MinSize, MaxSize>::Add(T&& Value)
+template<typename T, uint32 InlineBuckets>
+T& FPow2ChunkedArray<T, InlineBuckets>::Add(T&& Value)
 {
 	uint32 OutIndex;
 	return *new (AddUninitialized(OutIndex)) T(MoveTemp(Value));
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-T& FPow2ChunkedArray<T, MinSize, MaxSize>::AddDefaulted()
+template<typename T, uint32 InlineBuckets>
+T& FPow2ChunkedArray<T, InlineBuckets>::AddDefaulted()
 {
 	uint32 OutIndex;
 	return *new (AddUninitialized(OutIndex)) T();
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNum(uint32 NewNum)
+template<typename T, uint32 InlineBuckets>
+void FPow2ChunkedArray<T, InlineBuckets>::GrowToNum(uint32 NewNum)
 {
 	// Single-threaded bulk grow (caller serializes growers, e.g. under an allocator lock). The grown
 	// slots are UNINITIALIZED - the caller owns element lifetime (placement-new before use, and it must
@@ -298,9 +386,9 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNum(uint32 NewNum)
 	Size = NewNum;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
+template<typename T, uint32 InlineBuckets>
 template<typename InitType>
-void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNumConstructed(uint32 NewNum, const InitType& InitValue)
+void FPow2ChunkedArray<T, InlineBuckets>::GrowToNumConstructed(uint32 NewNum, const InitType& InitValue)
 {
 	const uint32 CurrentNum = Size;
 	if (NewNum <= CurrentNum)
@@ -322,48 +410,49 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNumConstructed(uint32 NewNum,
 	Size = NewNum;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-const T* FPow2ChunkedArray<T, MinSize, MaxSize>::GetPtr(uint32 Index) const
+template<typename T, uint32 InlineBuckets>
+const T* FPow2ChunkedArray<T, InlineBuckets>::GetPtr(uint32 Index) const
 {
 	if (Index >= Size)
 	{
 		return nullptr;
 	}
 	const uint32 BucketIndex = GetBucketIndex(Index);
-	const T* BucketPtr = static_cast<const T*>(Buckets[BucketIndex].load());
+	const T* BucketPtr = static_cast<const T*>(LoadBucket(BucketIndex, std::memory_order_seq_cst));
 	return BucketPtr ? BucketPtr + (Index - GetBucketStart(BucketIndex)) : nullptr;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-const T& FPow2ChunkedArray<T, MinSize, MaxSize>::operator[](uint32 Index) const
+template<typename T, uint32 InlineBuckets>
+const T& FPow2ChunkedArray<T, InlineBuckets>::operator[](uint32 Index) const
 {
 	return GetElementAt(Index);
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-T& FPow2ChunkedArray<T, MinSize, MaxSize>::operator[](uint32 Index)
+template<typename T, uint32 InlineBuckets>
+T& FPow2ChunkedArray<T, InlineBuckets>::operator[](uint32 Index)
 {
 	return const_cast<T&>(GetElementAt(Index));
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-uint32 FPow2ChunkedArray<T, MinSize, MaxSize>::Num() const
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::Num() const
 {
 	return Size;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-const T& FPow2ChunkedArray<T, MinSize, MaxSize>::GetElementAt(uint32 Index) const
+template<typename T, uint32 InlineBuckets>
+const T& FPow2ChunkedArray<T, InlineBuckets>::GetElementAt(uint32 Index) const
 {
-	check(Index < Size);
+	// Most element accesses come through here (FLastBucketCursor and ForEachElement walk the buckets directly): debug builds only
+	checkSlow(Index < Size);
 	uint32 BucketIndex = GetBucketIndex(Index);
 	uint32 BucketStart = GetBucketStart(BucketIndex);
 	uint32 BucketOffset = Index - BucketStart;
-	return static_cast<const T*>(Buckets[BucketIndex].load(std::memory_order_relaxed))[BucketOffset];
+	return static_cast<const T*>(LoadBucket(BucketIndex))[BucketOffset];
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-void* FPow2ChunkedArray<T, MinSize, MaxSize>::AddUninitialized(uint32& OutIndex)
+template<typename T, uint32 InlineBuckets>
+void* FPow2ChunkedArray<T, InlineBuckets>::AddUninitialized(uint32& OutIndex)
 {
 	uint32 Index = Size++;
 	uint32 BucketIndex = GetBucketIndex(Index);
@@ -379,10 +468,27 @@ void* FPow2ChunkedArray<T, MinSize, MaxSize>::AddUninitialized(uint32& OutIndex)
 	return static_cast<T*>(Bucket) + BucketOffset;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-void* FPow2ChunkedArray<T, MinSize, MaxSize>::PublishBucket(uint32 BucketIndex)
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::AddRange(uint32 Count, const T& Value)
 {
-	std::atomic<void*>& Bucket = Buckets[BucketIndex];
+	const uint32 FirstIndex = Size.fetch_add(Count);
+	const uint32 EndIndex = FirstIndex + Count;
+	check(Count > 0 && GetBucketIndex(EndIndex - 1) < BucketCount);
+	for (uint32 BucketIndex = GetBucketIndex(FirstIndex), LastBucket = GetBucketIndex(EndIndex - 1); BucketIndex <= LastBucket; ++BucketIndex)
+	{
+		PublishBucket(BucketIndex);
+	}
+	for (uint32 Index = FirstIndex; Index < EndIndex; ++Index)
+	{
+		new (GetSlotPtr(Index)) T(Value);
+	}
+	return FirstIndex;
+}
+
+template<typename T, uint32 InlineBuckets>
+void* FPow2ChunkedArray<T, InlineBuckets>::PublishBucket(uint32 BucketIndex)
+{
+	std::atomic<void*>& Bucket = GetBucketSlot(BucketIndex);
 	void* Published = Bucket.load();
 	if (!Published)
 	{
@@ -400,20 +506,44 @@ void* FPow2ChunkedArray<T, MinSize, MaxSize>::PublishBucket(uint32 BucketIndex)
 	return Published;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-uint32 FPow2ChunkedArray<T, MinSize, MaxSize>::GetBucketIndex(uint32 Index) const
+template<typename T, uint32 InlineBuckets>
+std::atomic<void*>& FPow2ChunkedArray<T, InlineBuckets>::GetBucketSlot(const uint32 BucketIndex)
+{
+	if (BucketIndex < InlineBuckets)
+	{
+		return InlineSlots[BucketIndex];
+	}
+	std::atomic<void*>* Table = BucketTable.load(std::memory_order_acquire);
+	if (UNLIKELY(!Table))
+	{
+		std::atomic<void*>* const NewTable = new std::atomic<void*>[TableBuckets]();
+		if (BucketTable.compare_exchange_strong(Table, NewTable, std::memory_order_acq_rel))
+		{
+			Table = NewTable;
+		}
+		else
+		{
+			// Another thread published first, and the exchange loaded its table into Table
+			delete[] NewTable;
+		}
+	}
+	return Table[BucketIndex - InlineBuckets];
+}
+
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::GetBucketIndex(uint32 Index) const
 {
 	return uint32(FPlatformMath::FloorLog2(Index / 16 + 1));
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-uint32 FPow2ChunkedArray<T, MinSize, MaxSize>::GetBucketStart(uint32 BucketIndex) const
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::GetBucketStart(uint32 BucketIndex) const
 {
 	return BucketIndex ? 16 * ((1 << BucketIndex) - 1) : 0;
 }
 
-template<typename T, uint32 MinSize, uint32 MaxSize>
-uint32 FPow2ChunkedArray<T, MinSize, MaxSize>::GetBucketSize(uint32 BucketIndex) const
+template<typename T, uint32 InlineBuckets>
+uint32 FPow2ChunkedArray<T, InlineBuckets>::GetBucketSize(uint32 BucketIndex) const
 {
 	return FPlatformMath::Max(MinSize, 1u << (BucketIndex + SkipCount));
 }

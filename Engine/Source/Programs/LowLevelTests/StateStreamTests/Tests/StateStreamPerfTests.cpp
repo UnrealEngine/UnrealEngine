@@ -25,6 +25,7 @@
 #include "StateStreamProducer.h"
 #include "EntityStateStream.h"
 #include "StateStreamProxyAccess.h"
+#include "StateStreamTestTransform.h"
 #include "StateStreamTestLane.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -33,6 +34,7 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/Thread.h"
 #include "Math/VectorRegister.h"
+#include "Math/RandomStream.h"
 #include <atomic>
 #include <cstdio>
 
@@ -57,6 +59,19 @@ namespace UE::StateStream
 		const FPerfTransformComponent& From, const FPerfTransformComponent& To)
 	{
 		StateStreamInterpolate(Context, Out.Matrix, From.Matrix, To.Matrix);
+	}
+
+	/** The same transform as FPerfTransformComponent in the compact blendable form */
+	struct FPerfCompactTransformComponent
+	{
+		static inline constexpr const TCHAR* DebugName = TEXT("PerfCompactTransform");
+		FInterpolatedTransform Transform;
+	};
+
+	FORCEINLINE void StateStreamInterpolate(const FStateStreamInterpolateContext& Context, FPerfCompactTransformComponent& Out,
+		const FPerfCompactTransformComponent& From, const FPerfCompactTransformComponent& To)
+	{
+		StateStreamInterpolate(Context, Out.Transform, From.Transform, To.Transform);
 	}
 
 	/** Interpolated bounds - a mid-weight per-member interpolated component */
@@ -91,6 +106,7 @@ namespace UE::StateStream
 	struct FPerfBonesComponent
 	{
 		static inline constexpr const TCHAR* DebugName = TEXT("PerfBones");
+		static constexpr bool bKeepsValues = true;
 		TArray<FMatrix44f> Bones;
 	};
 
@@ -107,6 +123,7 @@ namespace UE::StateStream
 	struct FPerfBonesLinearComponent
 	{
 		static inline constexpr const TCHAR* DebugName = TEXT("PerfBonesLinear");
+		static constexpr bool bKeepsValues = true;
 		TArray<FMatrix44f> Bones;
 	};
 
@@ -139,6 +156,7 @@ namespace UE::StateStream
 	struct FPerfBonesDecomposedComponent
 	{
 		static inline constexpr const TCHAR* DebugName = TEXT("PerfBonesDecomposed");
+		static constexpr bool bKeepsValues = true;
 		TArray<FPerfBoneTransform> Bones;
 	};
 
@@ -198,8 +216,8 @@ namespace
 			Consumer->AddStateStream(StateStreamPtr);
 		}
 
-		Private::TProducerProxy<FPerfEntity>& Game() { return GetProducerProxy(StateStream); }
-		Private::TConsumerProxy<FPerfEntity>& Render() { return GetConsumerProxy(StateStream); }
+		Private::TEntityProducerProxy<FPerfEntity>& Game() { return GetProducerProxy(StateStream); }
+		Private::TEntityConsumerProxy<FPerfEntity>& Render() { return GetConsumerProxy(StateStream); }
 
 		double TickTime() const { return double(Frame) * 100.0; }
 
@@ -222,6 +240,18 @@ namespace
 					MakeUnique<FStateStreamConsumer>(ManagerPtr, ExtraConsumerTypeIds[ExtraIndex]));
 				ExtraConsumer->AddStateStream(StateStreamPtr);
 			}
+		}
+
+		/** The producer's bookkeeping plus every consumer's */
+		FStreamMemoryStats GetMemoryStats()
+		{
+			FStreamMemoryStats Stats = Game().GetMemoryStats();
+			Stats += Render().GetMemoryStats();
+			for (const TUniquePtr<FStateStreamConsumer>& ExtraConsumer : ExtraConsumers)
+			{
+				Stats += GetConsumerProxy(StateStream, ExtraConsumer->GetConsumerTypeId()).GetMemoryStats();
+			}
+			return Stats;
 		}
 
 		/** Close and reopen the tick at the frame's time, like each ENQUEUE_SCENE_UPDATE does mid-frame */
@@ -650,6 +680,14 @@ namespace
 		return double(Bytes) / (1024.0 * 1024.0);
 	}
 
+	/** One row of what the producer and its consumers hold besides the component values */
+	void PrintMemoryStats(const char* Scenario, const char* Config, const FStreamMemoryStats& Stats, const uint32 NumRetainedTicks, const int32 NumPooledTicks)
+	{
+		printf("  %-22s | %-38s | held %8.1f MB = entities %8.1f + components %8.1f + overhead %8.1f (%u retained + %d pooled ticks)\n",
+			Scenario, Config, ToMB(Stats.GetBookkeepingBytes()), ToMB(Stats.EntityBytes), ToMB(Stats.ComponentBytes - Stats.ValueBytes),
+			ToMB(Stats.OverheadBytes), NumRetainedTicks, NumPooledTicks);
+	}
+
 	void RunScaleAndSealsCase(const int32 NumEntities, const int32 DirtyPercent, const int32 NumSeals, const int32 NumConsumers)
 	{
 		FPerfPipeline Pipeline;
@@ -700,7 +738,7 @@ namespace
 
 		CHECK_EQUAL(Pipeline.Game().NumStoredEntities(), NumEntities);
 
-		const uint64 TopologyBytes = Pipeline.Game().GetProducerTick<EComponentTickType::Newest>()->EntityAccessor.GetTopologySize();
+		const FStreamMemoryStats MemoryStats = Pipeline.GetMemoryStats();
 		const uint32 NumRetainedTicks = Pipeline.Game().NumProducerTicks();
 		const int32 NumPooledTicks = Pipeline.Game().NumPooledTicks();
 
@@ -709,10 +747,8 @@ namespace
 		ProducerSamples.PrintRow("ScaleAndSeals", Config, "Producer frame");
 		ConsumerSamples.PrintRow("ScaleAndSeals", Config, "BeginConsumerFrame");
 		GarbageCollectSamples.PrintRow("ScaleAndSeals", Config, "EndConsumerFrame");
-		printf("  %-22s | %-38s | topology %7.1f MB/tick, copied %7.1f MB/frame, held %7.1f MB (%u retained + %d pooled + %d consumers) | memory +%8.1f MB\n",
-			"ScaleAndSeals", Config, ToMB(TopologyBytes), ToMB(TopologyBytes * NumSeals),
-			ToMB(TopologyBytes * (NumRetainedTicks + NumPooledTicks + NumConsumers)), NumRetainedTicks, NumPooledTicks, NumConsumers,
-			UsedPhysicalMB() - StartMB);
+		PrintMemoryStats("ScaleAndSeals", Config, MemoryStats, NumRetainedTicks, NumPooledTicks);
+		printf("  %-22s | %-38s | process memory +%8.1f MB\n", "ScaleAndSeals", Config, UsedPhysicalMB() - StartMB);
 
 		ReleaseHandles(Pipeline, Handles);
 		Pipeline.Exit();
@@ -749,12 +785,8 @@ namespace
 
 		const double StartMB = UsedPhysicalMB();
 		double PeakMB = StartMB;
-		uint64 PeakTopologyBytes = 0;
+		uint64 PeakHeldBytes = 0;
 		uint32 PeakRetainedTicks = 0;
-		int32 FuseFrame = INDEX_NONE;
-		int32 NumFastBlockedFrames = 0;
-		int32 RecoveryFrames = INDEX_NONE;
-		uint32 LastFastTickIndex = 0;
 
 		const int32 StallStart = GWarmupFrames;
 		const int32 StallEnd = StallStart + StallFrames;
@@ -781,16 +813,11 @@ namespace
 				}
 			}
 
-			// Exact-time frames: a fused lane clamps them to its newest published tick
 			FastConsumer.BeginConsumerFrame(Pipeline.TickTime());
 			if (!bIsStalled)
 			{
 				StalledConsumer.BeginConsumerFrame(Pipeline.TickTime());
 			}
-
-			const uint32 FastTickIndex = Pipeline.Render().GetConsumerTick<EComponentTickType::Interpolated>()->TickIndex;
-			const bool bFastAdvanced = FastTickIndex != LastFastTickIndex;
-			LastFastTickIndex = FastTickIndex;
 
 			FastConsumer.EndConsumerFrame();
 			if (!bIsStalled)
@@ -798,33 +825,17 @@ namespace
 				StalledConsumer.EndConsumerFrame();
 			}
 
-			if (bIsStalled && !bFastAdvanced)
-			{
-				++NumFastBlockedFrames;
-				if (FuseFrame == INDEX_NONE)
-				{
-					FuseFrame = FrameIndex - StallStart;
-				}
-			}
-			if (FrameIndex >= StallEnd && RecoveryFrames == INDEX_NONE && bFastAdvanced)
-			{
-				RecoveryFrames = FrameIndex - StallEnd;
-			}
-
-			const uint32 NumRetainedTicks = Pipeline.Game().NumProducerTicks();
-			const uint64 TopologyBytes = Pipeline.Game().GetProducerTick<EComponentTickType::Newest>()->EntityAccessor.GetTopologySize();
-			PeakRetainedTicks = FMath::Max(PeakRetainedTicks, NumRetainedTicks);
-			PeakTopologyBytes = FMath::Max(PeakTopologyBytes, TopologyBytes * NumRetainedTicks);
+			PeakRetainedTicks = FMath::Max(PeakRetainedTicks, Pipeline.Game().NumProducerTicks());
+			PeakHeldBytes = FMath::Max(PeakHeldBytes, Pipeline.GetMemoryStats().GetTotalBytes());
 			PeakMB = FMath::Max(PeakMB, UsedPhysicalMB());
 		}
 
 		char Config[64];
 		snprintf(Config, sizeof(Config), "%d ent, %d%% dirty, %d seal, stall %d", NumEntities, DirtyPercent, NumSeals, StallFrames);
-		printf("  %-22s | %-38s | fused after %d stalled frames, fast consumer blocked %d frames, recovered after %d frames\n",
-			"StalledConsumer", Config, FuseFrame, NumFastBlockedFrames, RecoveryFrames);
-		printf("  %-22s | %-38s | peak %u retained ticks, %7.1f MB topology | memory peak +%8.1f MB, end +%8.1f MB, retained after resume %u\n",
-			"StalledConsumer", Config, PeakRetainedTicks, ToMB(PeakTopologyBytes), PeakMB - StartMB, UsedPhysicalMB() - StartMB,
+		printf("  %-22s | %-38s | peak %u retained ticks, %7.1f MB held | process memory peak +%8.1f MB, end +%8.1f MB, retained after resume %u\n",
+			"StalledConsumer", Config, PeakRetainedTicks, ToMB(PeakHeldBytes), PeakMB - StartMB, UsedPhysicalMB() - StartMB,
 			Pipeline.Game().NumProducerTicks());
+		PrintMemoryStats("StalledConsumer", Config, Pipeline.GetMemoryStats(), Pipeline.Game().NumProducerTicks(), Pipeline.Game().NumPooledTicks());
 
 		ReleaseHandles(Pipeline, Handles);
 		Pipeline.Exit();
@@ -947,6 +958,16 @@ TEST_CASE("StateStream::AdaptiveMatrixLerp", "[StateStream]")
 		CHECK(FMath::Abs(OutArray[1].GetScaledAxis(EAxis::X).Size() - 1.0f) < 0.005f);
 	}
 
+	// The single-matrix overload takes the same kernel: no shrink, the translation lerped
+	{
+		const FMatrix44f From = MakeYawMatrix(10.0f, FVector3f::ZeroVector);
+		const FMatrix44f To = MakeYawMatrix(75.0f, FVector3f(10.0f, 20.0f, 30.0f));
+		FMatrix44f Out;
+		StateStreamInterpolate(MidContext, Out, From, To);
+		CHECK(FMath::Abs(Out.GetScaledAxis(EAxis::X).Size() - 1.0f) < 0.005f);
+		CHECK((Out.GetOrigin() - FVector3f(5.0f, 10.0f, 15.0f)).Size() < 0.001f);
+	}
+
 	// Sheared/scaled bone at rest (the retargeted-clavicle regression): identical endpoints must come
 	// back BIT-identical. FTransform cannot represent shear, so any decompose-based blend returns the
 	// true matrix at the endpoints but a flattened one mid-blend - alternating the bone between two
@@ -966,11 +987,153 @@ TEST_CASE("StateStream::AdaptiveMatrixLerp", "[StateStream]")
 	}
 }
 
+TEST_CASE("StateStream::AdaptiveMatrixLerpDouble", "[StateStream]")
+{
+	// FMatrix blends take the adaptive kernel: the plain lerp for small rotation deltas, the axis lengths restored for
+	// large ones, the endpoints exact and shear kept
+	using namespace UE::StateStream;
+
+	const auto MakeYawMatrix = [](const double Degrees, const FVector& Translation)
+	{
+		return FTransform(FQuat(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(Degrees)), Translation, FVector::OneVector).ToMatrixWithScale();
+	};
+
+	FStateStreamInterpolateContext MidContext;
+	MidContext.Factor = 0.5;
+
+	// 65-degree delta: no shrink, and within a tenth of a unit of the rigid blend on a 100-unit lever arm
+	{
+		const FMatrix From = MakeYawMatrix(10.0, FVector::ZeroVector);
+		const FMatrix To = MakeYawMatrix(75.0, FVector(10.0, 20.0, 30.0));
+		FMatrix Out;
+		StateStreamInterpolate(MidContext, Out, From, To);
+		CHECK(FMath::Abs(Out.GetScaledAxis(EAxis::X).Size() - 1.0) < 0.005);
+		CHECK(FMath::Abs(Out.GetScaledAxis(EAxis::Y).Size() - 1.0) < 0.005);
+
+		FMatrix Reference;
+		Private::InterpolateMatrixDecomposed(Reference, From, To, MidContext.Factor);
+		const FVector TestPoints[] = { FVector(100, 0, 0), FVector(0, 100, 0), FVector(0, 0, 100) };
+		for (const FVector& Point : TestPoints)
+		{
+			CHECK((Out.TransformPosition(Point) - Reference.TransformPosition(Point)).Size() < 0.1);
+		}
+	}
+
+	// 6-degree delta: the element-wise lerp
+	{
+		const FMatrix From = MakeYawMatrix(10.0, FVector::ZeroVector);
+		const FMatrix To = MakeYawMatrix(16.0, FVector(10.0, 20.0, 30.0));
+		FMatrix Out;
+		StateStreamInterpolate(MidContext, Out, From, To);
+		for (int32 RowIndex = 0; RowIndex < 4; ++RowIndex)
+		{
+			for (int32 ColumnIndex = 0; ColumnIndex < 4; ++ColumnIndex)
+			{
+				CHECK(Out.M[RowIndex][ColumnIndex] == From.M[RowIndex][ColumnIndex] + (To.M[RowIndex][ColumnIndex] - From.M[RowIndex][ColumnIndex]) * 0.5);
+			}
+		}
+	}
+
+	// The endpoints, and a sheared matrix blended with itself, come back bit-identical
+	{
+		const FMatrix Sheared =
+			FTransform(FQuat(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(30.0)), FVector(5.0, 6.0, 7.0), FVector(1.0, 1.3, 0.7)).ToMatrixWithScale() *
+			FTransform(FQuat(FVector(1.0, 0.0, 0.0), FMath::DegreesToRadians(25.0)), FVector::ZeroVector, FVector::OneVector).ToMatrixWithScale();
+		const FMatrix Other = MakeYawMatrix(40.0, FVector(1.0, 2.0, 3.0));
+		FMatrix Out;
+		StateStreamInterpolate(MidContext, Out, Sheared, Sheared);
+		CHECK(FMemory::Memcmp(&Out, &Sheared, sizeof(FMatrix)) == 0);
+
+		FStateStreamInterpolateContext EndpointContext;
+		EndpointContext.Factor = 0.0;
+		StateStreamInterpolate(EndpointContext, Out, Sheared, Other);
+		CHECK(FMemory::Memcmp(&Out, &Sheared, sizeof(FMatrix)) == 0);
+		EndpointContext.Factor = 1.0;
+		StateStreamInterpolate(EndpointContext, Out, Sheared, Other);
+		CHECK(FMemory::Memcmp(&Out, &Other, sizeof(FMatrix)) == 0);
+	}
+}
+
+TEST_CASE("StateStream::InterpolatedTransformLerp", "[StateStream]")
+{
+	// FInterpolatedTransform blends rigidly and gives back the matrix of the FTransform it came from
+	using namespace UE::StateStream;
+
+	const auto MakeTransform = [](const double YawDegrees, const FVector& Translation, const FVector& Scale)
+	{
+		return FTransform(FQuat(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(YawDegrees)), Translation, Scale);
+	};
+	const auto IsNearMatrix = [](const FMatrix& A, const FMatrix& B, const double Tolerance)
+	{
+		for (int32 RowIndex = 0; RowIndex < 4; ++RowIndex)
+		{
+			for (int32 ColumnIndex = 0; ColumnIndex < 4; ++ColumnIndex)
+			{
+				if (!(FMath::Abs(A.M[RowIndex][ColumnIndex] - B.M[RowIndex][ColumnIndex]) <= Tolerance))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+	static_assert(sizeof(FInterpolatedTransform) < sizeof(FMatrix) / 2);
+
+	// The matrix of a large-world, rotated, non-uniformly scaled transform: float rotation and scale, double translation
+	{
+		const FTransform Transform = FTransform(FQuat(FVector(1.0, 2.0, 3.0).GetSafeNormal(), 0.7), FVector(2.0e7, -3.0e6, 1234.5),
+			FVector(1.5, 0.25, -2.0));
+		const FMatrix Matrix = FInterpolatedTransform(Transform).ToMatrixWithScale();
+		CHECK(IsNearMatrix(Matrix, Transform.ToMatrixWithScale(), 1.0e-5));
+		CHECK(Matrix.M[3][0] == 2.0e7);
+		CHECK(Matrix.M[3][1] == -3.0e6);
+	}
+
+	FStateStreamInterpolateContext MidContext;
+	MidContext.Factor = 0.5;
+
+	// Halfway between two yaws is the middle yaw, scale and translation halfway too: no shrink, at any delta
+	{
+		const FInterpolatedTransform From(MakeTransform(10.0, FVector(0.0, 0.0, 0.0), FVector(1.0, 1.0, 1.0)));
+		const FInterpolatedTransform To(MakeTransform(130.0, FVector(10.0, 20.0, 30.0), FVector(3.0, 1.0, 1.0)));
+		FInterpolatedTransform Out;
+		StateStreamInterpolate(MidContext, Out, From, To);
+		CHECK(IsNearMatrix(Out.ToMatrixWithScale(), MakeTransform(70.0, FVector(5.0, 10.0, 15.0), FVector(2.0, 1.0, 1.0)).ToMatrixWithScale(), 1.0e-5));
+	}
+
+	// -Q is the rotation of Q: the blend between them stays on it instead of turning a full circle
+	{
+		const FTransform Transform = MakeTransform(40.0, FVector(1.0, 2.0, 3.0), FVector::OneVector);
+		const FInterpolatedTransform From(Transform);
+		FInterpolatedTransform To(Transform);
+		const FQuat Rotation = Transform.GetRotation();
+		To.SetRotation(FQuat(-Rotation.X, -Rotation.Y, -Rotation.Z, -Rotation.W));
+		CHECK(To.Rotation[3] * From.Rotation[3] < 0.0f);
+		FInterpolatedTransform Out;
+		StateStreamInterpolate(MidContext, Out, From, To);
+		CHECK(IsNearMatrix(Out.ToMatrixWithScale(), Transform.ToMatrixWithScale(), 1.0e-6));
+	}
+
+	// The endpoints come back bit-identical
+	{
+		const FInterpolatedTransform From(MakeTransform(10.0, FVector(1.0, 2.0, 3.0), FVector(1.0, 2.0, 3.0)));
+		const FInterpolatedTransform To(MakeTransform(50.0, FVector(4.0, 5.0, 6.0), FVector(2.0, 2.0, 2.0)));
+		FStateStreamInterpolateContext EndpointContext;
+		FInterpolatedTransform Out;
+		EndpointContext.Factor = 0.0;
+		StateStreamInterpolate(EndpointContext, Out, From, To);
+		CHECK(Out == From);
+		EndpointContext.Factor = 1.0;
+		StateStreamInterpolate(EndpointContext, Out, From, To);
+		CHECK(Out == To);
+	}
+}
+
 TEST_CASE("StateStream::ParallelBoneInterpolation", "[StateStream]")
 {
 	// End-to-end correctness of the shipped design at production scale, through the REAL stream API:
 	// 1000 entities x 128 FMatrix44f bones, linear-lerp component, with the task graph running so
-	// InterpolateConsumerData takes its ParallelFor branch (1000 dirty > the 256 threshold). Every one
+	// ReplayComponent takes its ParallelFor branch (1000 blending > the 256 threshold). Every one
 	// of the 128k blended values is verified exactly: translations are chosen so the factor-0.5 lerp
 	// is representable (integers < 2^24), making == comparisons legitimate.
 	using namespace UE::StateStream;
@@ -1085,7 +1248,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 	// thread consumes them through the production hand-off (PublishProducerTicks on the game thread
 	// -> ApplyPublishedTicks on the render thread, modeling the render command), runs the parallel
 	// interpolation, reads every visible entity and garbage-collects. This exercises every documented
-	// lock-free boundary at once: RT retirement watermark vs GT tick reclaim (OldestRetainedTickIndex), GT
+	// lock-free boundary at once: RT retirement watermark vs GT tick reclaim (ConsumedTickIndex), GT
 	// accessor growth vs RT tick reads (bucket stability + GrowToNumConstructed), tick-chain writes
 	// vs the RT window walk, and parallel writers inside one tick (claim lock, probes).
 	//
@@ -1192,10 +1355,11 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 				static thread_local uint32 PrevRenderedTick; // diagnostic: detect coalesced windows
 				Consumer.BeginConsumerFrame(bExactTick ? Handoff.TickTime : (Handoff.TickTime - 50.0));
 
-				Private::TConsumerProxy<FPerfEntity>& Render = GetConsumerProxy(StateStream);
+				Private::TEntityConsumerProxy<FPerfEntity>& Render = GetConsumerProxy(StateStream);
 				Render.QueryFilteredEntities(Filter::Valid<FPerfBonesLinearComponent>,
-					[&Render, Tick, bExactTick, &BadValues, &TornReads, &BadPrints, &EntitiesVerified](const FPerfEntity&, const int32 EntityIndex, const TComponentIterator<FPerfEntity>&)
+					[&Render, Tick, bExactTick, &BadValues, &TornReads, &BadPrints, &EntitiesVerified](const TComponentIterator<FPerfEntity>& Iterator, bool, bool, bool)
 					{
+						const int32 EntityIndex = Iterator.GetEntityIndex();
 						const FPerfBonesLinearComponent& Component = Render.GetComponentData<FPerfBonesLinearComponent>(EntityIndex);
 						if (Component.Bones.Num() != NumBones)
 						{
@@ -1219,7 +1383,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 						// to MaxTicksAhead old when the render thread coalesced ticks. Their strong
 						// invariants (no tearing, correct entity/bone fields) still apply above; only
 						// the recency bound is relaxed.
-						const bool bDeletedThisWindow = Render.HasDeletedEntity(EntityIndex);
+						const bool bDeletedThisWindow = Render.HasEntityTag(UE::StateStream::Private::EEntityTagType::Deleted, EntityIndex);
 						const bool bTickFieldOk = (TickField == float(Tick)) ||
 							(!bExactTick && TickField == float(Tick) - 0.5f) ||
 							(bDeletedThisWindow && TickField > 0.0f && TickField < float(Tick));
@@ -1233,9 +1397,9 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 								Component.Bones.Num() > 0 ? Component.Bones[0].M[3][0] : -1.0f,
 								Component.Bones.Num() > 0 ? Component.Bones[0].M[3][1] : -1.0f,
 								Component.Bones.Num() > 0 ? Component.Bones[0].M[3][2] : -1.0f,
-								Render.HasDeletedEntity(EntityIndex) ? 1 : 0,
-								Render.HasCreatedEntity(EntityIndex) ? 1 : 0,
-								Render.HasDirtyEntity(EntityIndex) ? 1 : 0);
+								Render.HasEntityTag(UE::StateStream::Private::EEntityTagType::Deleted, EntityIndex) ? 1 : 0,
+								Render.HasEntityTag(UE::StateStream::Private::EEntityTagType::Created, EntityIndex) ? 1 : 0,
+								Render.HasEntityTag(UE::StateStream::Private::EEntityTagType::Dirty, EntityIndex) ? 1 : 0);
 						}
 						++EntitiesVerified;
 					});
@@ -1331,7 +1495,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 TEST_CASE("StateStreamPerf::SteadyStateTick", "[StateStream][Perf][.]")
 {
 	printf("\n-- SteadyStateTick: per-phase cost vs entity count and dirty ratio (6 components/entity) --\n");
-	printf("   Decision input: dirty=0%% isolates pure per-tick copy-forward (CoW tick sharing worth it?)\n");
+	printf("   Decision input: dirty=0%% isolates the fixed per-tick cost, which no longer grows with the entity count\n");
 	for (const int32 NumEntities : {1000, 10000, 50000})
 	{
 		for (const int32 DirtyPercent : {0, 1, 10, 100})
@@ -1344,7 +1508,7 @@ TEST_CASE("StateStreamPerf::SteadyStateTick", "[StateStream][Perf][.]")
 TEST_CASE("StateStreamPerf::ScaleAndSeals", "[StateStream][Perf][.]")
 {
 	printf("\n-- ScaleAndSeals: cost and topology footprint vs entities, dirty ratio, seals/frame, consumers (6 components/entity) --\n");
-	printf("   Decision input: dirty=0%% rows are pure copy-forward cost, seals=4 the per-seal tax, held MB the per-tick snapshot footprint\n");
+	printf("   Decision input: dirty=0%% rows are the fixed per-tick cost, seals=4 the per-seal tax, held MB the bookkeeping besides component values\n");
 	printf("   Needs several GB of memory for the 1000000-entity rows\n");
 	for (const int32 NumEntities : {100000, 1000000})
 	{
@@ -1960,7 +2124,7 @@ TEST_CASE("StateStreamPerf::QueryFilter", "[StateStream][Perf][.]")
 
 		// Queries run between interpolation and GC, matching the production consumer order.
 		int64 FrameVisited = 0;
-		const auto CountVisit = [&FrameVisited](const FPerfEntity&, const int32, const TComponentIterator<FPerfEntity>&) { ++FrameVisited; };
+		const auto CountVisit = [&FrameVisited](const TComponentIterator<FPerfEntity>&, bool, bool, bool) { ++FrameVisited; };
 
 		const double ValidSeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities(Valid<FSmall0>, CountVisit); });
@@ -1999,4 +2163,1188 @@ TEST_CASE("StateStreamPerf::QueryFilter", "[StateStream][Perf][.]")
 
 	ReleaseHandles(Pipeline, Handles);
 	Pipeline.Exit();
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// BatchWrites
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	using FPerfEntityId = TStateStreamEntityId<FPerfEntity>;
+
+	/** Every entity's transform written each frame, by handle or by id batch */
+	void RunBatchWritesCase(const int32 NumEntities, const bool bBatched, const int32 NumWriters)
+	{
+		FPerfPipeline Pipeline;
+		TArray<FPerfHandle> Handles;
+		TArray<FPerfEntityId> EntityIds;
+		Pipeline.BeginTick();
+		if (bBatched)
+		{
+			EntityIds.SetNum(NumEntities);
+			Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+			Pipeline.StateStream.OverwriteComponentBatch<FPerfTransformComponent>(EntityIds, [](const int32 IdIndex, FPerfTransformComponent& Transform)
+			{
+				Transform.Matrix = FMatrix::Identity;
+				Transform.Matrix.M[3][0] = double(IdIndex);
+			});
+		}
+		else
+		{
+			Handles.Reserve(NumEntities);
+			for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+			{
+				FPerfHandle& Handle = Handles.Add_GetRef(Pipeline.Game().AddEntityData(FPerfEntity()));
+				FPerfTransformComponent Transform;
+				Transform.Matrix.M[3][0] = double(EntityIndex);
+				Handle.SetComponentData(MoveTemp(Transform));
+			}
+		}
+		Pipeline.EndTick();
+
+		const auto WriteSlice = [&Pipeline, &Handles, &EntityIds, bBatched](const int32 Begin, const int32 End, const double Seed)
+		{
+			if (bBatched)
+			{
+				Pipeline.StateStream.OverwriteComponentBatch<FPerfTransformComponent>(TConstArrayView<FPerfEntityId>(EntityIds.GetData() + Begin, End - Begin),
+					[Seed, Begin](const int32 IdIndex, FPerfTransformComponent& Transform)
+					{
+						Transform.Matrix = FMatrix::Identity;
+						Transform.Matrix.M[3][0] = Seed + double(Begin + IdIndex);
+					});
+			}
+			else
+			{
+				for (int32 HandleIndex = Begin; HandleIndex < End; ++HandleIndex)
+				{
+					FPerfTransformComponent Transform;
+					Transform.Matrix.M[3][0] = Seed + double(HandleIndex);
+					Handles[HandleIndex].SetComponentData(MoveTemp(Transform));
+				}
+			}
+		};
+
+		FPhaseSamples WriteSamples;
+		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames / 2; ++FrameIndex)
+		{
+			Pipeline.BeginTick();
+			const double Seed = double(FrameIndex) * double(NumEntities);
+			const double StartSeconds = FPlatformTime::Seconds();
+			if (NumWriters == 1)
+			{
+				WriteSlice(0, NumEntities, Seed);
+			}
+			else
+			{
+				TArray<TUniquePtr<FThread>> Writers;
+				for (int32 WriterIndex = 0; WriterIndex < NumWriters; ++WriterIndex)
+				{
+					const int32 Begin = NumEntities / NumWriters * WriterIndex;
+					const int32 End = (WriterIndex + 1 == NumWriters) ? NumEntities : Begin + NumEntities / NumWriters;
+					Writers.Add(MakeUnique<FThread>(TEXT("StateStreamPerfWriter"), [&WriteSlice, Begin, End, Seed]()
+					{
+						FTaskTagScope WriterScope(ETaskTag::EParallelGameThread);
+						WriteSlice(Begin, End, Seed);
+					}));
+				}
+				for (TUniquePtr<FThread>& Writer : Writers)
+				{
+					Writer->Join();
+				}
+			}
+			const double WriteSeconds = FPlatformTime::Seconds() - StartSeconds;
+			Pipeline.EndTick();
+			Pipeline.RenderExact();
+			Pipeline.GarbageCollect();
+			if (FrameIndex >= GWarmupFrames)
+			{
+				WriteSamples.Add(WriteSeconds);
+			}
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %s, %d writer%s", NumEntities, bBatched ? "id batch" : "handles", NumWriters, NumWriters > 1 ? "s" : "");
+		WriteSamples.PrintRow("BatchWrites", Config, "Transform writes");
+		if (bBatched)
+		{
+			Pipeline.BeginTick();
+			Pipeline.StateStream.ReleaseEntityBatch(EntityIds);
+			Pipeline.EndTick();
+		}
+		ReleaseHandles(Pipeline, Handles);
+		Pipeline.Exit();
+	}
+}
+
+namespace
+{
+	void RunBatchSpawnCase(const int32 NumEntities, const bool bBatched)
+	{
+		FPhaseSamples SpawnSamples;
+		for (int32 RunIndex = 0; RunIndex < 6; ++RunIndex)
+		{
+			FPerfPipeline Pipeline;
+			TArray<FPerfHandle> Handles;
+			TArray<FPerfEntityId> EntityIds;
+			Handles.Reserve(bBatched ? 0 : NumEntities);
+			EntityIds.SetNum(bBatched ? NumEntities : 0);
+			Pipeline.BeginTick();
+			const double StartSeconds = FPlatformTime::Seconds();
+			if (bBatched)
+			{
+				Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+			}
+			else
+			{
+				for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+				{
+					Handles.Add(Pipeline.Game().AddEntityData(FPerfEntity()));
+				}
+			}
+			const double SpawnSeconds = FPlatformTime::Seconds() - StartSeconds;
+			Pipeline.EndTick();
+			if (RunIndex > 0)
+			{
+				SpawnSamples.Add(SpawnSeconds);
+			}
+			Pipeline.BeginTick();
+			Pipeline.StateStream.ReleaseEntityBatch(EntityIds);
+			Pipeline.EndTick();
+			ReleaseHandles(Pipeline, Handles);
+			Pipeline.Exit();
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %s", NumEntities, bBatched ? "id batch" : "handles");
+		SpawnSamples.PrintRow("BatchWrites", Config, "Spawn entities");
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// MassChunks
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Entities in Mass-like chunks of ids: created, partly written each frame, then released a chunk at a time, by
+	 *  per-entity handles or by id batches */
+	void RunMassChunksCase(const int32 NumEntities, const int32 DirtyPercent, const bool bBatched)
+	{
+		constexpr int32 ChunkSize = 1024;
+		const int32 NumChunks = NumEntities / ChunkSize;
+		TArray<int32> DirtyRows;
+		const int32 DirtyStep = FMath::Max(100 / FMath::Max(DirtyPercent, 1), 1);
+		for (int32 Row = 0; Row < ChunkSize; Row += DirtyStep)
+		{
+			DirtyRows.Add(Row);
+		}
+
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		TArray<FPerfHandle> Handles;
+		if (bBatched)
+		{
+			EntityIds.SetNum(NumEntities);
+		}
+		else
+		{
+			Handles.Reserve(NumEntities);
+		}
+		const auto ChunkIds = [&EntityIds](const int32 ChunkIndex)
+		{
+			return TArrayView<FPerfEntityId>(EntityIds.GetData() + ChunkIndex * ChunkSize, ChunkSize);
+		};
+
+		Pipeline.BeginTick();
+		double StartSeconds = FPlatformTime::Seconds();
+		for (int32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
+		{
+			if (bBatched)
+			{
+				Pipeline.StateStream.AddEntityBatch(ChunkIds(ChunkIndex), [](const int32) { return FPerfEntity(); });
+				Pipeline.StateStream.OverwriteComponentBatch<FPerfTransformComponent>(ChunkIds(ChunkIndex), [](const int32 Row, FPerfTransformComponent& Transform)
+				{
+					Transform.Matrix = FMatrix::Identity;
+					Transform.Matrix.M[3][0] = double(Row);
+				});
+			}
+			else
+			{
+				for (int32 Row = 0; Row < ChunkSize; ++Row)
+				{
+					FPerfHandle& Handle = Handles.Add_GetRef(Pipeline.Game().AddEntityData(FPerfEntity()));
+					FPerfTransformComponent Transform;
+					Transform.Matrix.M[3][0] = double(Row);
+					Handle.SetComponentData(MoveTemp(Transform));
+				}
+			}
+		}
+		const double CreateSeconds = FPlatformTime::Seconds() - StartSeconds;
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		FPhaseSamples WriteSamples;
+		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames / 2; ++FrameIndex)
+		{
+			Pipeline.BeginTick();
+			const double Seed = double(FrameIndex) * double(NumEntities);
+			StartSeconds = FPlatformTime::Seconds();
+			for (int32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
+			{
+				if (bBatched)
+				{
+					Pipeline.StateStream.OverwriteComponentBatch<FPerfTransformComponent>(ChunkIds(ChunkIndex), DirtyRows,
+						[Seed](const int32 Row, FPerfTransformComponent& Transform)
+						{
+							Transform.Matrix = FMatrix::Identity;
+							Transform.Matrix.M[3][0] = Seed + double(Row);
+						});
+				}
+				else
+				{
+					for (const int32 Row : DirtyRows)
+					{
+						FPerfTransformComponent Transform;
+						Transform.Matrix.M[3][0] = Seed + double(Row);
+						Handles[ChunkIndex * ChunkSize + Row].SetComponentData(MoveTemp(Transform));
+					}
+				}
+			}
+			const double WriteSeconds = FPlatformTime::Seconds() - StartSeconds;
+			Pipeline.EndTick();
+			Pipeline.RenderExact();
+			Pipeline.GarbageCollect();
+			if (FrameIndex >= GWarmupFrames)
+			{
+				WriteSamples.Add(WriteSeconds);
+			}
+		}
+
+		Pipeline.BeginTick();
+		StartSeconds = FPlatformTime::Seconds();
+		for (int32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
+		{
+			if (bBatched)
+			{
+				Pipeline.StateStream.ReleaseEntityBatch(ChunkIds(ChunkIndex));
+			}
+			else
+			{
+				for (int32 Row = 0; Row < ChunkSize; ++Row)
+				{
+					Handles[ChunkIndex * ChunkSize + Row].ReleaseEntityData();
+				}
+			}
+		}
+		const double ReleaseSeconds = FPlatformTime::Seconds() - StartSeconds;
+		Pipeline.EndTick();
+		Pipeline.Exit();
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %d%% written, %s", NumEntities, DirtyPercent, bBatched ? "id batches" : "handles");
+		printf("  %-22s | %-38s | create %8.3f ms | release %8.3f ms\n", "MassChunks", Config, CreateSeconds * 1000.0, ReleaseSeconds * 1000.0);
+		WriteSamples.PrintRow("MassChunks", Config, "Chunk writes");
+	}
+}
+
+TEST_CASE("StateStreamPerf::MassChunks", "[StateStream][Perf][.]")
+{
+	printf("\n-- MassChunks: entities in chunks of 1024 ids, created with a transform, part written each frame, released --\n");
+	printf("   Decision input: what Mass gains from id batches over per-entity handles (create, selected writes, release)\n");
+	for (const int32 NumEntities : {102400, 1024000})
+	{
+		for (const int32 DirtyPercent : {10, 100})
+		{
+			RunMassChunksCase(NumEntities, DirtyPercent, false);
+			RunMassChunksCase(NumEntities, DirtyPercent, true);
+		}
+	}
+}
+
+TEST_CASE("StateStreamPerf::BatchWrites", "[StateStream][Perf][.]")
+{
+	printf("\n-- BatchWrites: entities spawned, then one FMatrix transform written on each, by handle or by id batch --\n");
+	printf("   Decision input: what the id batch API saves per write, and how writers scale (a 4-thread write includes starting the threads)\n");
+	for (const int32 NumEntities : {100000, 1000000})
+	{
+		RunBatchSpawnCase(NumEntities, false);
+		RunBatchSpawnCase(NumEntities, true);
+		for (const int32 NumWriters : {1, 4})
+		{
+			RunBatchWritesCase(NumEntities, false, NumWriters);
+			RunBatchWritesCase(NumEntities, true, NumWriters);
+		}
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// TransformShapes
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** The rotations entities alternate between from frame to frame, computed once so the writes measure only the copy */
+	struct FShapeRotations
+	{
+		explicit FShapeRotations(const int32 NumEntities)
+		{
+			for (int32 Parity = 0; Parity < 2; ++Parity)
+			{
+				Rotations[Parity].Reserve(NumEntities);
+				for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+				{
+					Rotations[Parity].Add(FQuat(FVector(0.0, 0.0, 1.0), double(Parity) * 0.05 + double(EntityIndex) * 1.0e-6));
+				}
+			}
+		}
+		TArray<FQuat> Rotations[2];
+	};
+
+	/** The transform of an entity on a frame: producers start from FTransform (component transforms) */
+	FTransform MakeShapeTransform(const FShapeRotations& ShapeRotations, const int32 EntityIndex, const int32 FrameIndex)
+	{
+		return FTransform(ShapeRotations.Rotations[FrameIndex & 1][EntityIndex], FVector(double(EntityIndex), double(FrameIndex), 0.0), FVector(1.0, 1.0, 2.0));
+	}
+
+	/** Every entity's transform written each frame, by batch, as ComponentType: the write (from FTransform), a frame
+	 *  between two ticks, a frame on a tick, and reading every entity's value back as the FMatrix rendering needs */
+	template<typename ComponentType, typename SetFunctionType, typename ToMatrixFunctionType>
+	void RunTransformShapeCase(const char* ShapeName, const int32 NumEntities, const SetFunctionType& SetTransform, const ToMatrixFunctionType& ToMatrix)
+	{
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+		const FShapeRotations ShapeRotations(NumEntities);
+		const auto WriteAll = [&Pipeline, &EntityIds, &SetTransform, &ShapeRotations](const int32 FrameIndex)
+		{
+			Pipeline.StateStream.OverwriteComponentBatch<ComponentType>(EntityIds,
+				[&SetTransform, &ShapeRotations, FrameIndex](const int32 IdIndex, ComponentType& Component)
+				{
+					SetTransform(Component, MakeShapeTransform(ShapeRotations, IdIndex, FrameIndex));
+				});
+		};
+
+		Pipeline.BeginTick();
+		Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+		WriteAll(0);
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		TArray<int32> EntityIndices;
+		EntityIndices.Reserve(NumEntities);
+		for (const FPerfEntityId& EntityId : EntityIds)
+		{
+			EntityIndices.Add(EntityId.GetEntityIndex());
+		}
+
+		FPhaseSamples WriteSamples, MidFrameSamples, OnTickSamples, ToMatrixSamples;
+		double Checksum = 0.0;
+		for (int32 FrameIndex = 1; FrameIndex <= GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			const bool bIsMeasured = FrameIndex > GWarmupFrames;
+			Pipeline.BeginTick();
+			const double WriteSeconds = FPerfPipeline::Time([&WriteAll, FrameIndex] { WriteAll(FrameIndex); });
+			Pipeline.EndTick();
+
+			// Alternating, so each kind of frame blends one tick's worth of changes
+			const bool bIsMidFrame = (FrameIndex % 2) == 0;
+			const double FrameSeconds = bIsMidFrame ? Pipeline.RenderMid() : Pipeline.RenderExact();
+			const double ToMatrixSeconds = FPerfPipeline::Time([&Pipeline, &EntityIndices, &ToMatrix, &Checksum]
+			{
+				const Private::TEntityConsumerProxy<FPerfEntity>& Render = Pipeline.Render();
+				for (const int32 EntityIndex : EntityIndices)
+				{
+					Checksum += ToMatrix(Render.GetComponentData<ComponentType>(EntityIndex)).M[3][0];
+				}
+			});
+			Pipeline.GarbageCollect();
+			if (bIsMeasured)
+			{
+				WriteSamples.Add(WriteSeconds);
+				(bIsMidFrame ? MidFrameSamples : OnTickSamples).Add(FrameSeconds);
+				ToMatrixSamples.Add(ToMatrixSeconds);
+			}
+		}
+		CHECK(Checksum != 0.0);
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %s (%d B)", NumEntities, ShapeName, int32(sizeof(ComponentType)));
+		WriteSamples.PrintRow("TransformShapes", Config, "Batch writes");
+		MidFrameSamples.PrintRow("TransformShapes", Config, "Mid-frame");
+		OnTickSamples.PrintRow("TransformShapes", Config, "On-tick frame");
+		ToMatrixSamples.PrintRow("TransformShapes", Config, "Read as FMatrix");
+		Pipeline.BeginTick();
+		Pipeline.StateStream.ReleaseEntityBatch(EntityIds);
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+}
+
+TEST_CASE("StateStreamPerf::TransformShapes", "[StateStream][Perf][.]")
+{
+	printf("\n-- TransformShapes: one transform component on every entity, written each frame: FMatrix vs FInterpolatedTransform --\n");
+	printf("   Decision input: what the compact blendable transform saves on writes and blends, against rebuilding the matrix on read\n");
+	for (const int32 NumEntities : {100000, 1000000})
+	{
+		RunTransformShapeCase<FPerfTransformComponent>("FMatrix", NumEntities,
+			[](FPerfTransformComponent& Component, const FTransform& Transform) { Component.Matrix = Transform.ToMatrixWithScale(); },
+			[](const FPerfTransformComponent& Component) -> const FMatrix& { return Component.Matrix; });
+		RunTransformShapeCase<FPerfCompactTransformComponent>("FInterpolatedTransform", NumEntities,
+			[](FPerfCompactTransformComponent& Component, const FTransform& Transform) { Component.Transform = FInterpolatedTransform(Transform); },
+			[](const FPerfCompactTransformComponent& Component) { return Component.Transform.ToMatrixWithScale(); });
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// ReadPaths
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** A consumer with the entity walks, taking the default gate like a consumer binding nothing */
+	class FPerfQueryConsumer
+	:	public FStateStreamConsumer
+	,	public TEntityConsumerQueries<FPerfQueryConsumer>
+	{
+	public:
+		using FStateStreamConsumer::FStateStreamConsumer;
+	};
+}
+
+TEST_CASE("StateStreamPerf::ReadPaths", "[StateStream][Perf][.]")
+{
+	printf("\n-- ReadPaths: every entity's transform written each frame, then read back on the consumer by each read API --\n");
+	printf("   Decision input: the per-entity cost of reading values, against the frame that produced them\n");
+	for (const int32 NumEntities : {100000, 1000000})
+	{
+		TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+		TEntityStateStream<FPerfEntity>* StateStreamPtr = new TEntityStateStream<FPerfEntity>();
+		TEntityStateStream<FPerfEntity>& StateStream = *StateStreamPtr;
+		ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+		TUniquePtr<FStateStreamProducer> Producer = MakeUnique<FStateStreamProducer>(ManagerPtr, FTestProducerType());
+		FPerfQueryConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+		Consumer.AddStateStream(StateStreamPtr);
+
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+		Producer->BeginProducerTick();
+		StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+		Producer->EndProducerTick(100);
+		TArray<int32> EntityIndices;
+		EntityIndices.Reserve(NumEntities);
+		for (const FPerfEntityId& EntityId : EntityIds)
+		{
+			EntityIndices.Add(EntityId.GetEntityIndex());
+		}
+
+		FPhaseSamples FrameSamples, ProxyReadSamples, ExtractSamples, WalkSamples;
+		double Checksum = 0.0;
+		for (int32 FrameIndex = 2; FrameIndex <= GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			Producer->BeginProducerTick();
+			StateStream.OverwriteComponentBatch<FPerfTransformComponent>(EntityIds, [FrameIndex](const int32 IdIndex, FPerfTransformComponent& Component)
+			{
+				Component.Matrix = FMatrix::Identity;
+				Component.Matrix.M[3][0] = double(IdIndex + FrameIndex);
+			});
+			Producer->EndProducerTick(FrameIndex * 100);
+
+			const double FrameSeconds = FPerfPipeline::Time([&Consumer, FrameIndex] { Consumer.BeginConsumerFrame(FrameIndex * 100 - 50); });
+			const Private::TEntityConsumerProxy<FPerfEntity>& Render = GetConsumerProxy(StateStream);
+			const double ProxyReadSeconds = FPerfPipeline::Time([&Render, &EntityIndices, &Checksum]
+			{
+				for (const int32 EntityIndex : EntityIndices)
+				{
+					Checksum += Render.GetComponentData<FPerfTransformComponent>(EntityIndex).Matrix.M[3][0];
+				}
+			});
+			const double ExtractSeconds = FPerfPipeline::Time([&Consumer, &EntityIndices, &Checksum]
+			{
+				FPerfTransformComponent Component;
+				for (const int32 EntityIndex : EntityIndices)
+				{
+					if (Consumer.ExtractComponentData<FPerfEntity>(EntityIndex, Component))
+					{
+						Checksum += Component.Matrix.M[3][0];
+					}
+				}
+			});
+			const double WalkSeconds = FPerfPipeline::Time([&Consumer, &Checksum]
+			{
+				Consumer.ForeachDirtyComponents([&Checksum](const FPerfTransformComponent& Component, const TEntityConsumerContext<FPerfEntity>&)
+				{
+					Checksum += Component.Matrix.M[3][0];
+				});
+			});
+			Consumer.EndConsumerFrame();
+			if (FrameIndex > GWarmupFrames)
+			{
+				FrameSamples.Add(FrameSeconds);
+				ProxyReadSamples.Add(ProxyReadSeconds);
+				ExtractSamples.Add(ExtractSeconds);
+				WalkSamples.Add(WalkSeconds);
+			}
+		}
+		CHECK(Checksum != 0.0);
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, FMatrix, mid-frame", NumEntities);
+		FrameSamples.PrintRow("ReadPaths", Config, "BeginConsumerFrame");
+		ProxyReadSamples.PrintRow("ReadPaths", Config, "Proxy GetComponentData");
+		ExtractSamples.PrintRow("ReadPaths", Config, "ExtractComponentData");
+		WalkSamples.PrintRow("ReadPaths", Config, "ForeachDirtyComponents");
+
+		Producer->BeginProducerTick();
+		StateStream.ReleaseEntityBatch(EntityIds);
+		Producer->EndProducerTick((GWarmupFrames + GMeasuredFrames + 1) * 100);
+		Consumer.RemoveStateStream(StateStreamPtr);
+		Producer.Reset();
+	}
+}
+
+TEST_CASE("StateStreamPerf::TransformBlendAccuracy", "[StateStream][Perf][.]")
+{
+	printf("\n-- TransformBlendAccuracy: each transform blend against the exact one (slerped rotation, lerped scale and translation) --\n");
+	printf("   Decision input: worst error over the blend, as the distance a point 100 units from the origin lands from where it should,\n");
+	printf("   and the worst axis-length error (shrink); scale (1, 2, 0.5), rotation about (1, 2, 3)\n");
+
+	const FVector RotationAxis = FVector(1.0, 2.0, 3.0).GetSafeNormal();
+	const FVector Scale(1.0, 2.0, 0.5);
+	struct FBlendError
+	{
+		double MaxPointError = 0.0;
+		double MaxAxisLengthError = 0.0;
+		void Add(const FMatrix& Blended, const FTransform& Reference)
+		{
+			const FMatrix ReferenceMatrix = Reference.ToMatrixWithScale();
+			const FVector TestPoints[] = { FVector(100.0, 0.0, 0.0), FVector(0.0, 100.0, 0.0), FVector(0.0, 0.0, 100.0) };
+			for (const FVector& Point : TestPoints)
+			{
+				MaxPointError = FMath::Max(MaxPointError, (Blended.TransformPosition(Point) - ReferenceMatrix.TransformPosition(Point)).Size());
+			}
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Length = Blended.GetScaledAxis(EAxis::Type(Axis + 1)).Size();
+				const double ReferenceLength = ReferenceMatrix.GetScaledAxis(EAxis::Type(Axis + 1)).Size();
+				MaxAxisLengthError = FMath::Max(MaxAxisLengthError, FMath::Abs(Length - ReferenceLength) / ReferenceLength);
+			}
+		}
+	};
+
+	for (const double DeltaDegrees : {2.0, 5.0, 11.0, 20.0, 45.0, 90.0, 150.0})
+	{
+		const FQuat FromRotation(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(30.0));
+		const FQuat ToRotation = FQuat(RotationAxis, FMath::DegreesToRadians(DeltaDegrees)) * FromRotation;
+		const FTransform From(FromRotation, FVector(1000.0, 2000.0, 3000.0), Scale);
+		const FTransform To(ToRotation, FVector(1010.0, 2020.0, 3030.0), Scale);
+
+		FBlendError MatrixError, Matrix44fError, CompactError;
+		for (int32 Step = 1; Step < 20; ++Step)
+		{
+			FStateStreamInterpolateContext Context;
+			Context.Factor = double(Step) / 20.0;
+			const FTransform Reference(FQuat::Slerp(FromRotation, ToRotation, Context.Factor),
+				FMath::Lerp(From.GetTranslation(), To.GetTranslation(), Context.Factor), Scale);
+
+			FMatrix BlendedMatrix;
+			StateStreamInterpolate(Context, BlendedMatrix, From.ToMatrixWithScale(), To.ToMatrixWithScale());
+			MatrixError.Add(BlendedMatrix, Reference);
+
+			FMatrix44f BlendedMatrix44f;
+			StateStreamInterpolate(Context, BlendedMatrix44f, FMatrix44f(From.ToMatrixWithScale()), FMatrix44f(To.ToMatrixWithScale()));
+			Matrix44fError.Add(FMatrix(BlendedMatrix44f), Reference);
+
+			FInterpolatedTransform BlendedCompact;
+			StateStreamInterpolate(Context, BlendedCompact, FInterpolatedTransform(From), FInterpolatedTransform(To));
+			CompactError.Add(BlendedCompact.ToMatrixWithScale(), Reference);
+		}
+
+		printf("  %-22s | delta %5.0f deg | FMatrix adaptive   point %10.6f  axis length %8.5f%%\n", "TransformBlendAccuracy", DeltaDegrees,
+			MatrixError.MaxPointError, MatrixError.MaxAxisLengthError * 100.0);
+		printf("  %-22s | delta %5.0f deg | FMatrix44f adaptive point %10.6f  axis length %8.5f%%\n", "TransformBlendAccuracy", DeltaDegrees,
+			Matrix44fError.MaxPointError, Matrix44fError.MaxAxisLengthError * 100.0);
+		printf("  %-22s | delta %5.0f deg | FInterpolatedTransform point %10.6f  axis length %8.5f%%\n", "TransformBlendAccuracy", DeltaDegrees,
+			CompactError.MaxPointError, CompactError.MaxAxisLengthError * 100.0);
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// ProducerTick
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Part of 1M entities written each tick, by id batch, a 56-byte FInterpolatedTransform each, from NumWriters task
+	 *  graph workers: the writes, the close copying the written values into the tick (on workers too), and the whole
+	 *  producer tick */
+	void RunProducerTickCase(const int32 DirtyPercent, const bool bShuffled, const int32 NumWriters)
+	{
+		constexpr int32 NumEntities = 1000000;
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+		Pipeline.BeginTick();
+		Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+		Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(EntityIds, [](const int32, FPerfCompactTransformComponent& Component)
+		{
+			Component.Transform = FInterpolatedTransform(FTransform::Identity);
+		});
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		// Every Nth entity, in id order or shuffled
+		TArray<FPerfEntityId> WrittenIds;
+		for (int32 IdIndex = 0; IdIndex < NumEntities; IdIndex += 100 / DirtyPercent)
+		{
+			WrittenIds.Add(EntityIds[IdIndex]);
+		}
+		if (bShuffled)
+		{
+			FRandomStream Random(1234);
+			for (int32 IdIndex = WrittenIds.Num() - 1; IdIndex > 0; --IdIndex)
+			{
+				WrittenIds.Swap(IdIndex, Random.RandRange(0, IdIndex));
+			}
+		}
+		const FInterpolatedTransform Transforms[2] = {
+			FInterpolatedTransform(FTransform(FQuat(FVector(0.0, 0.0, 1.0), 0.0), FVector(1.0, 2.0, 3.0))),
+			FInterpolatedTransform(FTransform(FQuat(FVector(0.0, 0.0, 1.0), 0.05), FVector(4.0, 5.0, 6.0)))};
+		const auto WriteSlice = [&Pipeline, &WrittenIds, &Transforms](const int32 Begin, const int32 End, const int32 FrameIndex)
+		{
+			Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(TConstArrayView<FPerfEntityId>(WrittenIds.GetData() + Begin, End - Begin),
+				[&Transforms, FrameIndex](const int32, FPerfCompactTransformComponent& Component)
+				{
+					Component.Transform = Transforms[FrameIndex & 1];
+				});
+		};
+
+		FPhaseSamples WriteSamples, CloseSamples, TickSamples;
+		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			const double OpenSeconds = Pipeline.BeginTick();
+			const double WriteSeconds = FPerfPipeline::Time([&]
+			{
+				const int32 SliceSize = (WrittenIds.Num() + NumWriters - 1) / NumWriters;
+				ParallelFor(NumWriters, [&WriteSlice, &WrittenIds, SliceSize, FrameIndex](const int32 WriterIndex)
+				{
+					// The game's parallel work writes to the producer like this
+					FTaskTagScope WriterScope(ETaskTag::EParallelGameThread);
+					WriteSlice(WriterIndex * SliceSize, FMath::Min(WrittenIds.Num(), (WriterIndex + 1) * SliceSize), FrameIndex);
+				}, NumWriters == 1 ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
+			});
+			const double CloseSeconds = Pipeline.EndTick();
+			Pipeline.RenderExact();
+			Pipeline.GarbageCollect();
+			if (FrameIndex >= GWarmupFrames)
+			{
+				WriteSamples.Add(WriteSeconds);
+				CloseSamples.Add(CloseSeconds);
+				TickSamples.Add(OpenSeconds + WriteSeconds + CloseSeconds);
+			}
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%3d%% %s, %d writer%s", DirtyPercent, bShuffled ? "shuffled" : "in order", NumWriters, NumWriters > 1 ? "s" : "");
+		WriteSamples.PrintRow("ProducerTick", Config, "writes");
+		CloseSamples.PrintRow("ProducerTick", Config, "close");
+		TickSamples.PrintRow("ProducerTick", Config, "producer tick");
+
+		Pipeline.BeginTick();
+		Pipeline.StateStream.ReleaseEntityBatch(TArrayView<FPerfEntityId>(EntityIds));
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+}
+
+TEST_CASE("StateStreamPerf::ProducerTick", "[StateStream][Perf][.]")
+{
+	printf("\n-- ProducerTick: 1M entities, a 56-byte transform written by id batch on 1 or 8 workers, the close on workers --\n");
+	const bool bStartedTaskGraph = !FTaskGraphInterface::IsRunning();
+	if (bStartedTaskGraph)
+	{
+		InitTaskGraph(true /*bMultiThreaded*/);
+	}
+	for (const int32 DirtyPercent : {100, 10, 1})
+	{
+		for (const bool bShuffled : {false, true})
+		{
+			for (const int32 NumWriters : {1, 8})
+			{
+				RunProducerTickCase(DirtyPercent, bShuffled, NumWriters);
+			}
+		}
+	}
+	if (bStartedTaskGraph)
+	{
+		CleanupTaskGraph();
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Retirement
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** 1M entities spawned with a 56-byte FInterpolatedTransform (every page written whole), then every Nth written each tick:
+	 *  retirement's cost when the producer opens a tick, as the spawn tick retires and then steadily, and the Base values held */
+	void RunRetirementCase(const int32 DirtyPercent)
+	{
+		constexpr int32 NumEntities = 1000000;
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+		Pipeline.BeginTick();
+		Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+		Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(EntityIds, [](const int32, FPerfCompactTransformComponent& Component)
+		{
+			Component.Transform = FInterpolatedTransform(FTransform::Identity);
+		});
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		TArray<FPerfEntityId> WrittenIds;
+		for (int32 IdIndex = 0; DirtyPercent > 0 && IdIndex < NumEntities; IdIndex += 100 / DirtyPercent)
+		{
+			WrittenIds.Add(EntityIds[IdIndex]);
+		}
+		FPhaseSamples OpenSamples;
+		double SpawnRetireSeconds = 0.0;
+		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			// The first opens retire the spawn tick, once the consumer moved past it
+			const double OpenSeconds = Pipeline.BeginTick();
+			if (FrameIndex < GWarmupFrames)
+			{
+				SpawnRetireSeconds = FMath::Max(SpawnRetireSeconds, OpenSeconds);
+			}
+			else
+			{
+				OpenSamples.Add(OpenSeconds);
+			}
+			Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(WrittenIds, [FrameIndex](const int32 IdIndex, FPerfCompactTransformComponent& Component)
+			{
+				Component.Transform.Translation = FVector(double(IdIndex), double(FrameIndex), 0.0);
+			});
+			Pipeline.EndTick();
+			Pipeline.RenderExact();
+			Pipeline.GarbageCollect();
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%3d%% written per tick after the spawn", DirtyPercent);
+		OpenSamples.PrintRow("Retirement", Config, "steady open");
+		const double BaseMB = double(Pipeline.Game().template GetComponentArray<FPerfCompactTransformComponent>()->GetMemorySize()) / (1024.0 * 1024.0);
+		printf("  %-22s | %-38s | spawn tick retired in %.3f ms | component stores %.1f MB\n", "Retirement", Config, SpawnRetireSeconds * 1000.0, BaseMB);
+
+		Pipeline.BeginTick();
+		Pipeline.StateStream.ReleaseEntityBatch(TArrayView<FPerfEntityId>(EntityIds));
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+}
+
+TEST_CASE("StateStreamPerf::Retirement", "[StateStream][Perf][.]")
+{
+	printf("\n-- Retirement: 1M entities spawned (pages written whole), then part written each tick; retirement runs as the producer opens a tick --\n");
+	for (const int32 DirtyPercent : {0, 1, 10, 100})
+	{
+		RunRetirementCase(DirtyPercent);
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// FewMoving
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Where the moving entities are: picked at random, in one run of ids, or picked at random and created dynamic, so their ids
+	 *  are in value pages of their own (see EEntityMobility) */
+	enum class EMoverLayout : uint8
+	{
+		Scattered,
+		OneRun,
+		Dynamic,
+	};
+
+	/** A static world of 1M 56-byte transforms in which a few move every tick: each phase of a frame and the bytes held, against
+	 *  the floor of doing only the moving entities' work */
+	void RunFewMovingCase(const int32 NumMoving, const EMoverLayout Layout)
+	{
+		constexpr int32 NumEntities = 1000000;
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+
+		// The movers' rows, picked before the spawn: dynamic ones are created apart from the static entities
+		TArray<int32> MovingRows;
+		TBitArray<> MovingBits(false, NumEntities);
+		FRandomStream Random(1234);
+		const int32 RunStart = NumEntities / 3;
+		for (int32 MovingIndex = 0; MovingIndex < NumMoving; ++MovingIndex)
+		{
+			const int32 Row = Layout == EMoverLayout::OneRun ? RunStart + MovingIndex : Random.RandHelper(NumEntities);
+			MovingRows.Add(Row);
+			MovingBits[Row] = true;
+		}
+
+		Pipeline.BeginTick();
+		const auto MakeEntity = [](const int32) { return FPerfEntity(); };
+		if (Layout == EMoverLayout::Dynamic)
+		{
+			TArray<int32> StaticRows;
+			TArray<int32> DynamicRows;
+			for (int32 Row = 0; Row < NumEntities; ++Row)
+			{
+				(MovingBits[Row] ? DynamicRows : StaticRows).Add(Row);
+			}
+			Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), StaticRows, MakeEntity, 0, EEntityMobility::Static);
+			Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), DynamicRows, MakeEntity, 0, EEntityMobility::Dynamic);
+		}
+		else
+		{
+			Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), MakeEntity);
+		}
+		Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(EntityIds, [](const int32, FPerfCompactTransformComponent& Component)
+		{
+			Component.Transform = FInterpolatedTransform(FTransform::Identity);
+		});
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		TArray<FPerfEntityId> MovingIds;
+		for (const int32 Row : MovingRows)
+		{
+			MovingIds.Add(EntityIds[Row]);
+		}
+		FPhaseSamples OpenSamples, WriteSamples, CloseSamples, RenderSamples, CollectSamples, FrameSamples;
+		for (int32 FrameIndex = 0; FrameIndex < 4 * GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			const double Open = Pipeline.BeginTick();
+			const double Write = FPerfPipeline::Time([&Pipeline, &MovingIds, FrameIndex]
+			{
+				Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(MovingIds, [FrameIndex](const int32 IdIndex, FPerfCompactTransformComponent& Component)
+				{
+					Component.Transform = FInterpolatedTransform(FTransform(FVector(double(IdIndex), double(FrameIndex), 0.0)));
+				});
+			});
+			const double Close = Pipeline.EndTick();
+			const double Render = Pipeline.RenderMid();
+			const double Collect = Pipeline.GarbageCollect();
+			if (FrameIndex >= 4 * GWarmupFrames)
+			{
+				OpenSamples.Add(Open);
+				WriteSamples.Add(Write);
+				CloseSamples.Add(Close);
+				RenderSamples.Add(Render);
+				CollectSamples.Add(Collect);
+				FrameSamples.Add(Open + Write + Close + Render + Collect);
+			}
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%5d moving, %s", NumMoving, Layout == EMoverLayout::Scattered ? "scattered" : (Layout == EMoverLayout::OneRun ? "one run" : "dynamic"));
+		OpenSamples.PrintRow("FewMoving", Config, "open (retire)");
+		WriteSamples.PrintRow("FewMoving", Config, "writes");
+		CloseSamples.PrintRow("FewMoving", Config, "close");
+		RenderSamples.PrintRow("FewMoving", Config, "consumer frame");
+		CollectSamples.PrintRow("FewMoving", Config, "consumer GC");
+		FrameSamples.PrintRow("FewMoving", Config, "whole frame");
+		const FStreamMemoryStats ProducerStats = Pipeline.Game().GetMemoryStats();
+		const FStreamMemoryStats ConsumerStats = Pipeline.Render().GetMemoryStats();
+		printf("  %-22s | %-38s | MB: value blocks %.1f (one copy %.1f) | producer bookkeeping %.1f | consumer %.1f\n",
+			"FewMoving", Config, ToMB(ProducerStats.ValueBytes), double(NumEntities) * sizeof(FPerfCompactTransformComponent) / (1024.0 * 1024.0),
+			ToMB(ProducerStats.GetBookkeepingBytes()), ToMB(ConsumerStats.GetBookkeepingBytes()));
+
+		Pipeline.BeginTick();
+		Pipeline.StateStream.ReleaseEntityBatch(TArrayView<FPerfEntityId>(EntityIds));
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+}
+
+TEST_CASE("StateStreamPerf::FewMoving", "[StateStream][Perf][.]")
+{
+	printf("\n-- FewMoving: 1M transforms spawned, then a few moving every tick; one consumer blending mid-frame --\n");
+	for (const int32 NumMoving : {0, 200, 2000})
+	{
+		for (const EMoverLayout Layout : {EMoverLayout::Scattered, EMoverLayout::OneRun, EMoverLayout::Dynamic})
+		{
+			RunFewMovingCase(NumMoving, Layout);
+		}
+	}
+}
+
+namespace
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Spikes
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Samples of the one-off phases of a run, kept in the order the run takes them, one sample per run */
+	struct FSpikeSamples
+	{
+		TArray<TPair<FString, FPhaseSamples>> Phases;
+		int32 Next = 0;
+
+		void Add(const TCHAR* Phase, const double Seconds)
+		{
+			if (Next == Phases.Num())
+			{
+				Phases.Emplace(Phase, FPhaseSamples());
+			}
+			check(Phases[Next].Key == Phase);
+			Phases[Next++].Value.Add(Seconds);
+		}
+
+		void Print(const char* Config)
+		{
+			for (TPair<FString, FPhaseSamples>& Phase : Phases)
+			{
+				Phase.Value.PrintRow("Spikes", Config, TCHAR_TO_ANSI(*Phase.Key));
+			}
+		}
+	};
+
+	/** 1M 56-byte transforms spawned in one tick, then a share of them modified every tick (the first writes after the spawn,
+	 *  and the spawn tick retiring), then all of them released in one tick and spawned again into the recycled indices */
+	void RunSpikesRun(const int32 WrittenPercent, FSpikeSamples& Samples, TArray<double>& MemoryMB)
+	{
+		constexpr int32 NumEntities = 1000000;
+		FPerfPipeline Pipeline;
+		TArray<FPerfEntityId> EntityIds;
+		EntityIds.SetNum(NumEntities);
+		TArray<FPerfEntityId> WrittenIds;
+		const auto ValuesMB = [&Pipeline]
+		{
+			return double(Pipeline.Game().template GetComponentArray<FPerfCompactTransformComponent>()->GetMemorySize()) / (1024.0 * 1024.0);
+		};
+		const auto BookkeepingMB = [&Pipeline]
+		{
+			return double(Pipeline.GetMemoryStats().GetBookkeepingBytes()) / (1024.0 * 1024.0);
+		};
+		int32 MemoryIndex = 0;
+		const auto AddMemory = [&MemoryMB, &MemoryIndex](const double MB)
+		{
+			if (MemoryIndex == MemoryMB.Num())
+			{
+				MemoryMB.Add(0.0);
+			}
+			MemoryMB[MemoryIndex] = FMath::Max(MemoryMB[MemoryIndex], MB);
+			++MemoryIndex;
+		};
+
+		const auto Spawn = [&](const TCHAR* Event)
+		{
+			Samples.Add(*FString::Printf(TEXT("%s open"), Event), Pipeline.BeginTick());
+			Samples.Add(*FString::Printf(TEXT("%s mint"), Event), FPerfPipeline::Time([&]
+			{
+				Pipeline.StateStream.AddEntityBatch(TArrayView<FPerfEntityId>(EntityIds), [](const int32) { return FPerfEntity(); });
+			}));
+			Samples.Add(*FString::Printf(TEXT("%s write"), Event), FPerfPipeline::Time([&]
+			{
+				// A value made once and placed per entity: the stream's cost, not the transform's conversion
+				const FInterpolatedTransform SpawnTransform(FTransform::Identity);
+				Pipeline.StateStream.OverwriteComponentBatch<FPerfCompactTransformComponent>(EntityIds, [&SpawnTransform](const int32 IdIndex, FPerfCompactTransformComponent& Component)
+				{
+					Component.Transform = SpawnTransform;
+					Component.Transform.Translation.X = double(IdIndex);
+				});
+			}));
+			Samples.Add(*FString::Printf(TEXT("%s close"), Event), Pipeline.EndTick());
+			Samples.Add(*FString::Printf(TEXT("%s consumer"), Event), Pipeline.RenderExact());
+			Samples.Add(*FString::Printf(TEXT("%s consumer GC"), Event), Pipeline.GarbageCollect());
+		};
+		const auto WriteTicks = [&](const TCHAR* Event, const int32 NumTicks)
+		{
+			WrittenIds.Reset();
+			for (int32 IdIndex = 0; WrittenPercent > 0 && IdIndex < NumEntities; IdIndex += 100 / WrittenPercent)
+			{
+				WrittenIds.Add(EntityIds[IdIndex]);
+			}
+			for (int32 Tick = 1; Tick <= NumTicks; ++Tick)
+			{
+				Samples.Add(*FString::Printf(TEXT("%s %d open"), Event, Tick), Pipeline.BeginTick());
+				const int32 Frame = Pipeline.Frame;
+				Samples.Add(*FString::Printf(TEXT("%s %d write"), Event, Tick), FPerfPipeline::Time([&]
+				{
+					Pipeline.StateStream.ModifyComponentBatch<FPerfCompactTransformComponent>(WrittenIds, [Frame](const int32, FPerfCompactTransformComponent& Component)
+					{
+						Component.Transform.Translation.Y = double(Frame);
+					});
+				}));
+				Samples.Add(*FString::Printf(TEXT("%s %d close"), Event, Tick), Pipeline.EndTick());
+				Samples.Add(*FString::Printf(TEXT("%s %d mid-frame"), Event, Tick), Pipeline.RenderMid());
+				Samples.Add(*FString::Printf(TEXT("%s %d consumer GC"), Event, Tick), Pipeline.GarbageCollect());
+			}
+		};
+
+		Spawn(TEXT("spawn"));
+		AddMemory(ValuesMB());
+		AddMemory(BookkeepingMB());
+		WriteTicks(TEXT("tick"), 4);
+		AddMemory(ValuesMB());
+		AddMemory(BookkeepingMB());
+
+		Samples.Add(TEXT("despawn open"), Pipeline.BeginTick());
+		Samples.Add(TEXT("despawn release"), FPerfPipeline::Time([&]
+		{
+			Pipeline.StateStream.ReleaseEntityBatch(TArrayView<FPerfEntityId>(EntityIds));
+		}));
+		Samples.Add(TEXT("despawn close"), Pipeline.EndTick());
+		Samples.Add(TEXT("despawn consumer"), Pipeline.RenderExact());
+		Samples.Add(TEXT("despawn consumer GC"), Pipeline.GarbageCollect());
+		for (int32 Tick = 1; Tick <= 3; ++Tick)
+		{
+			Samples.Add(*FString::Printf(TEXT("empty %d open"), Tick), Pipeline.BeginTick());
+			Pipeline.EndTick();
+			Samples.Add(*FString::Printf(TEXT("empty %d consumer"), Tick), Pipeline.RenderExact());
+			Samples.Add(*FString::Printf(TEXT("empty %d consumer GC"), Tick), Pipeline.GarbageCollect());
+		}
+		// Past the blocks' trim window: the ones nobody needs went back to the system
+		for (int32 Tick = 4; Tick <= 20; ++Tick)
+		{
+			Pipeline.BeginTick();
+			Pipeline.EndTick();
+			Pipeline.RenderExact();
+			Pipeline.GarbageCollect();
+		}
+		AddMemory(ValuesMB());
+		AddMemory(BookkeepingMB());
+
+		Spawn(TEXT("respawn"));
+		WriteTicks(TEXT("respawn tick"), 6);
+		AddMemory(ValuesMB());
+		AddMemory(BookkeepingMB());
+
+		Pipeline.BeginTick();
+		Pipeline.StateStream.ReleaseEntityBatch(TArrayView<FPerfEntityId>(EntityIds));
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+}
+
+TEST_CASE("StateStreamPerf::Spikes", "[StateStream][Perf][.]")
+{
+	printf("\n-- Spikes: 1M 56-byte transforms spawned in one tick, then part modified each tick, all released in one tick, spawned again; 5 runs --\n");
+	for (const int32 WrittenPercent : {100, 1})
+	{
+		FSpikeSamples Samples;
+		TArray<double> MemoryMB;
+		for (int32 Run = 0; Run < 5; ++Run)
+		{
+			Samples.Next = 0;
+			RunSpikesRun(WrittenPercent, Samples, MemoryMB);
+		}
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%3d%% modified per tick", WrittenPercent);
+		Samples.Print(Config);
+		printf("  %-22s | %-38s | MB values / bookkeeping: after spawn %.1f / %.1f, after 4 ticks %.1f / %.1f, 20 ticks after despawn %.1f / %.1f, after respawn and 6 ticks %.1f / %.1f\n",
+			"Spikes", Config, MemoryMB[0], MemoryMB[1], MemoryMB[2], MemoryMB[3], MemoryMB[4], MemoryMB[5], MemoryMB[6], MemoryMB[7]);
+	}
+}
+
+// A stream where nothing happens, like the lights of a level: a few entities written once, then empty ticks. Every phase
+// should cost next to nothing. With the stat shown, its own work (the producer's snapshot, the consumers' memory) adds in.
+TEST_CASE("StateStreamPerf::IdleStream", "[StateStream][Perf][.]")
+{
+	printf("\n-- IdleStream: 12 entities, 3 components written once, then 3 empty ticks and a consumer frame per game frame --\n");
+	// With workers, as in game: a parallel replay of the components would wake them every frame
+	const bool bStartedTaskGraph = !FTaskGraphInterface::IsRunning();
+	if (bStartedTaskGraph)
+	{
+		InitTaskGraph(true /*bMultiThreaded*/);
+	}
+
+	// What waking the workers for the 3 components costs, for reference
+	{
+		FPhaseSamples DispatchSamples;
+		for (int32 FrameIndex = 0; FrameIndex < 200; ++FrameIndex)
+		{
+			DispatchSamples.Add(FPerfPipeline::Time([] { ParallelFor(3, [](const int32 Index) {}); }));
+			FPlatformProcess::Sleep(0.001f);
+		}
+		DispatchSamples.PrintRow("IdleStream", "reference", "empty ParallelFor(3)");
+	}
+
+	for (const bool bStatShown : {false, true})
+	{
+		FPerfPipeline Pipeline;
+		TArray<FPerfHandle> Handles;
+		Pipeline.BeginTick();
+		for (int32 EntityIndex = 0; EntityIndex < 12; ++EntityIndex)
+		{
+			FPerfHandle& Handle = Handles.Add_GetRef(Pipeline.Game().AddEntityData(FPerfEntity()));
+			Handle.SetComponentData(FSmall0());
+			Handle.SetComponentData(FSmall1());
+			Handle.SetComponentData(FSmall2());
+		}
+		Pipeline.EndTick();
+		Pipeline.RenderExact();
+		Pipeline.GarbageCollect();
+
+		class FNullDebugRenderer : public IStateStreamDebugRenderer
+		{
+		public:
+			virtual void DrawText(const FStringView& Text, const FColor& Color) override {}
+		};
+		FNullDebugRenderer NullRenderer;
+		FPhaseSamples OpenSamples, CloseSamples, InterpolateSamples, SystemsSamples, CollectSamples;
+		constexpr int32 NumFrames = 200;
+		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
+		{
+			if (bStatShown)
+			{
+				IStateStreamDebugRenderer::GetDebugTimings().MarkActive();
+				Pipeline.Game().RenderDebugData(NullRenderer);
+			}
+			double OpenSeconds = 0.0;
+			double CloseSeconds = 0.0;
+			for (int32 TickIndex = 0; TickIndex < 3; ++TickIndex)
+			{
+				OpenSeconds += Pipeline.BeginTick();
+				CloseSeconds += Pipeline.EndTick();
+			}
+			const double InterpolateSeconds = Pipeline.RenderMid();
+			const double SystemsSeconds = FPerfPipeline::Time([&Pipeline] { Pipeline.Consumer->ExecuteRegisteredSystems(); });
+			const double CollectSeconds = Pipeline.GarbageCollect();
+			OpenSamples.Add(OpenSeconds);
+			CloseSamples.Add(CloseSeconds);
+			InterpolateSamples.Add(InterpolateSeconds);
+			SystemsSamples.Add(SystemsSeconds);
+			CollectSamples.Add(CollectSeconds);
+		}
+		const char* Config = bStatShown ? "stat shown" : "stat hidden";
+		OpenSamples.PrintRow("IdleStream", Config, "3 opens");
+		CloseSamples.PrintRow("IdleStream", Config, "3 closes");
+		InterpolateSamples.PrintRow("IdleStream", Config, "interpolate");
+		SystemsSamples.PrintRow("IdleStream", Config, "systems");
+		CollectSamples.PrintRow("IdleStream", Config, "consumer GC");
+		const FStreamMemoryStats ProducerMemory = Pipeline.Game().GetMemoryStats();
+		const FStreamMemoryStats ConsumerMemory = Pipeline.Render().GetMemoryStats();
+		printf("  IdleStream             | %-38s | producer memory  | entities %llu B | components %llu B (values %llu B) | overhead %llu B\n", Config,
+			ProducerMemory.EntityBytes, ProducerMemory.ComponentBytes, ProducerMemory.ValueBytes, ProducerMemory.OverheadBytes);
+		printf("  IdleStream             | %-38s | consumer memory  | entities %llu B | components %llu B | overhead %llu B\n", Config,
+			ConsumerMemory.EntityBytes, ConsumerMemory.ComponentBytes, ConsumerMemory.OverheadBytes);
+
+		Pipeline.BeginTick();
+		for (FPerfHandle& Handle : Handles)
+		{
+			Handle.ReleaseEntityData();
+		}
+		Pipeline.EndTick();
+		Pipeline.Exit();
+	}
+
+	if (bStartedTaskGraph)
+	{
+		CleanupTaskGraph();
+	}
 }

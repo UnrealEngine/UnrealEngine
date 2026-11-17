@@ -14,15 +14,22 @@ namespace UE::StateStream::Private
 	/** Build a dense type id from a key/value hash: ids count up from 0 per KeyHash */
 	STATESTREAM_API int32 BuildTypeId(uint64 KeyHash, uint64 ValueHash);
 
-	/** Record the producer thread validator of a newly created lane id, and return the id. Only kept with DO_CHECK. */
-	STATESTREAM_API uint32 RegisterProducerType(int32 LaneId, FThreadValidator ProducerThreadValidator);
+	/** Record the producer thread validator (only kept with DO_CHECK) and the type name (a GetTypeName string) of a newly
+	 *  created lane id, and return the id */
+	STATESTREAM_API uint32 RegisterProducerType(int32 LaneId, FThreadValidator ProducerThreadValidator, const char* TypeName);
+
+	/** The type name of a lane's producer type (a GetTypeName string), null for a lane not created */
+	STATESTREAM_API const char* GetProducerTypeName(uint32 LaneId);
 
 	/** Producer thread validator of a lane, or null when its producer type declares none */
 	STATESTREAM_API FThreadValidator GetProducerThreadValidator(uint32 LaneId);
 
-	/** Check a newly created consumer type id fits the presized consumer proxies, record its consumer thread
-	 *  validator, and return it. The validator is only kept with DO_CHECK. */
-	STATESTREAM_API uint32 RegisterConsumerType(int32 ConsumerTypeId, FThreadValidator ConsumerThreadValidator);
+	/** Check a newly created consumer type id fits the presized consumer proxies, record its consumer thread validator
+	 *  (only kept with DO_CHECK) and its type name (a GetTypeName string), and return it */
+	STATESTREAM_API uint32 RegisterConsumerType(int32 ConsumerTypeId, FThreadValidator ConsumerThreadValidator, const char* TypeName);
+
+	/** The type name of a consumer type (a GetTypeName string), null for a type not created */
+	STATESTREAM_API const char* GetConsumerTypeName(uint32 ConsumerTypeId);
 
 	/** Consumer thread validator of a consumer type, or null when it declares none */
 	STATESTREAM_API FThreadValidator GetConsumerThreadValidator(uint32 ConsumerTypeId);
@@ -125,6 +132,27 @@ FORCEINLINE int32 GetSourceTypeId()
 	return Id;
 }
 
+/** Source type id of a source only known at runtime (a UClass, say), from a hash of its name: the same hash always gives the
+ *  same id. Ids are shared with GetSourceTypeId, so the hash must not collide with another source's. Takes the registry lock:
+ *  cache the result on hot paths. */
+FORCEINLINE int32 GetHashedSourceTypeId(const uint64 SourceHash)
+{
+	// +1: source id 0 is reserved for "no source / default partition", as in GetSourceTypeId
+	return 1 + UE::StateStream::Private::BuildTypeId(static_cast<int32>(UE::StateStream::Private::EKeyOffset::SourceOffset), SourceHash);
+}
+
+/** How often an entity's components change, picked when it is created with its source type: a source's static and dynamic
+ *  entities get their ids apart, so the value pages of the dynamic ones hold no static one, and a page of static ones stays one
+ *  block shared by the producer, the ticks and the consumers. An entity keeps its ids when it changes behaviour. */
+enum class EEntityMobility : uint8
+{
+	/** Written seldom after its creation, if ever */
+	Static,
+
+	/** Written most ticks */
+	Dynamic,
+};
+
 /** Dense id of the lane a producer type drives (ProducerType is any empty struct, e.g. FGameProducerType in
  *  Engine). Indexes the manager's presized lane table, so it must stay below MaxLanes. A producer type may
  *  declare static bool IsProducerThread() to say which threads may write its streams; without one, only the
@@ -135,7 +163,8 @@ FORCEINLINE uint32 GetProducerTypeId()
 	static const uint32 Id = UE::StateStream::Private::RegisterProducerType(
 		UE::StateStream::Private::BuildTypeId(static_cast<int32>(UE::StateStream::Private::EKeyOffset::ProducerOffset),
 			UE::StateStream::Private::GetTypeHash<ProducerType>()),
-		UE::StateStream::Private::GetProducerTypeThreadValidator<ProducerType>());
+		UE::StateStream::Private::GetProducerTypeThreadValidator<ProducerType>(),
+		UE::StateStream::Private::GetTypeName<ProducerType>());
 
 	return Id;
 }
@@ -150,7 +179,8 @@ FORCEINLINE uint32 GetConsumerTypeId()
 	static const uint32 Id = UE::StateStream::Private::RegisterConsumerType(
 		UE::StateStream::Private::BuildTypeId(static_cast<int32>(UE::StateStream::Private::EKeyOffset::ConsumerOffset),
 			UE::StateStream::Private::GetTypeHash<ConsumerType>()),
-		UE::StateStream::Private::GetConsumerTypeThreadValidator<ConsumerType>());
+		UE::StateStream::Private::GetConsumerTypeThreadValidator<ConsumerType>(),
+		UE::StateStream::Private::GetTypeName<ConsumerType>());
 
 	return Id;
 }

@@ -4,6 +4,7 @@
 // Shared entity/component utilities (debug filters, enums, TFixedString, TComponentPayload, system interfaces).
 // Every other Entity/ header includes it.
 
+#include "Containers/UnrealString.h"
 #include "StateStreamManager.h"
 #include "StateStreamMath.h"
 #include "StateStreamTypeId.h"
@@ -17,22 +18,34 @@ namespace UE::StateStream
 	namespace Private
 	{
 		template<typename EntityType>
-		struct FProducerTick;
+		struct TProducerPublishedTick;
 
 		template<typename EntityType>
-		struct TConsumerProxy;
+		struct TEntityConsumerProxy;
 
 		template<typename EntityType>
-		struct TProducerProxy;
+		struct TEntityProducerProxy;
 
 		template<typename EntityType>
-		struct TEntityArray;
+		struct TEntityDataStore;
 
 		template<typename EntityType>
-		struct TComponentInterface;
+		struct TProducerBaseState;
 
 		template<typename EntityType, typename ComponentType>
-		struct TComponentArray;
+		struct TProducerComponentState;
+
+		/** The struct or class name of a __FUNCSIG__ / __PRETTY_FUNCTION__ string (see GetTypeName):
+		 *  "... GetTypeName<struct UE::StateStream::Light::FUpdateLightTransformComponent>(void)" gives "FUpdateLightTransformComponent" */
+		STATESTREAM_API FString ExtractTypeName(const char* FunctionSignature);
+
+		/** A component type's short name, for debug output */
+		template<typename ComponentType>
+		const TCHAR* GetDebugName()
+		{
+			static const FString CachedName = ExtractTypeName(GetTypeName<ComponentType>());
+			return *CachedName;
+		}
 
 		/** First parameter type of a callable's operator(), so callers name the component type once.
 		 *  Needs a CONCRETE parameter: a generic lambda (const auto&) fails to compile here. */
@@ -109,17 +122,47 @@ namespace UE::StateStream
 		Num
 	};
 
+	/** Bytes one side of a stream holds, each byte held for an entity, for a component, or for neither (overhead) */
+	struct FStreamMemoryStats
+	{
+		/** Held per entity, whatever its components: the entities' state and life ticks, the ticks' lists of created, deleted
+		 *  and tagged entities, a consumer's entity tags and live entities */
+		uint64 EntityBytes = 0;
+
+		/** Held per component, summed over them: the bases of the newest values (which the ticks' and the consumers' snapshots
+		 *  share), the states' tables and bits, the writer threads' bits and values, the ticks' values, a consumer's states */
+		uint64 ComponentBytes = 0;
+
+		/** The values of ComponentBytes: the producer's bases, its ticks' and its writer threads' values. A base a newer one
+		 *  replaced, which older snapshots still hold, is uncounted. */
+		uint64 ValueBytes = 0;
+
+		/** Held for neither: the proxies, the ticks and their tables, the writer threads */
+		uint64 OverheadBytes = 0;
+
+		uint64 GetTotalBytes() const
+		{
+			return EntityBytes + ComponentBytes + OverheadBytes;
+		}
+
+		/** Everything but the values */
+		uint64 GetBookkeepingBytes() const
+		{
+			return GetTotalBytes() - ValueBytes;
+		}
+
+		FStreamMemoryStats& operator+=(const FStreamMemoryStats& Other)
+		{
+			EntityBytes += Other.EntityBytes;
+			ComponentBytes += Other.ComponentBytes;
+			ValueBytes += Other.ValueBytes;
+			OverheadBytes += Other.OverheadBytes;
+			return *this;
+		}
+	};
+
 	namespace Private
 	{
-		/** Enum to pick which one of the combine method to use */
-		enum class ETagCombineType : uint8
-		{
-			Equal,
-			And,
-			Or,
-			Num
-		};
-
 		/** Enum to deal with the different component tag types */
 		enum class EComponentTagType : uint8
 		{
@@ -218,7 +261,7 @@ namespace UE::StateStream
 		virtual ~TSystemInterface() = default;
 
 		/** Execute the system function against one consumer's proxy */
-		virtual void ExecuteSystemFunction(Private::TConsumerProxy<EntityType>& ConsumerProxy) {}
+		virtual void ExecuteSystemFunction(Private::TEntityConsumerProxy<EntityType>& ConsumerProxy) {}
 
 		/** Consumer type whose proxies run this system */
 		const uint32 ConsumerTypeId;
@@ -235,7 +278,7 @@ namespace UE::StateStream
 		,	SystemFunction(MoveTemp(InputFunction))
 		{}
 		/** Execute the system function against one consumer's proxy */
-		virtual void ExecuteSystemFunction(Private::TConsumerProxy<EntityType>& ConsumerProxy) override;
+		virtual void ExecuteSystemFunction(Private::TEntityConsumerProxy<EntityType>& ConsumerProxy) override;
 		
 	private :
 		
@@ -244,8 +287,11 @@ namespace UE::StateStream
 	};
 	
 	template<typename EntityType, typename ComponentType, typename SystemType>
-	void TStateStreamSystem<EntityType,ComponentType,SystemType>::ExecuteSystemFunction(Private::TConsumerProxy<EntityType>& ConsumerProxy)
+	void TStateStreamSystem<EntityType,ComponentType,SystemType>::ExecuteSystemFunction(Private::TEntityConsumerProxy<EntityType>& ConsumerProxy)
 	{
-		ConsumerProxy.template QueryComponents<ComponentType,SystemType>(SystemFunction);
+		ConsumerProxy.template QueryComponentData<ComponentType>([this, &ConsumerProxy](const ComponentType& ComponentData, const int32 EntityIndex, bool, bool)
+		{
+			SystemFunction(ConsumerProxy.GetEntityData(EntityIndex), ComponentData, EntityIndex);
+		}, true /*bDirtyData*/);
 	}
 }
