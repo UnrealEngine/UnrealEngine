@@ -698,46 +698,6 @@ TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, FLandscape
 	return MakeValue(MakeTuple(OutputRect, FoundPassChannelIndex->ChannelIndex));
 }
 
-namespace UE::Landscape::Private
-{
-// Remove once the old FLandscapeGrassWeightExporter constructor is deprecated : 
-UE::Landscape::Grass::EGrassWeightExporterFlags BuildLandscapeGrassWeightExporterConstructionFlags(bool bInNeedsGrassmap, bool bInNeedsHeightmap, bool bInRenderImmediately, bool bInReadbackToCPU)
-{
-	using namespace UE::Landscape::Grass;
-
-	EGrassWeightExporterFlags LandscapeGrassWeightExporterFlags = EGrassWeightExporterFlags::None;
-	if (bInNeedsGrassmap)
-	{
-		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::NeedsGrassmap;
-	}
-	if (bInNeedsHeightmap)
-	{
-		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::NeedsHeightmap;
-	}
-	if (bInRenderImmediately)
-	{
-		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::RenderImmediately;
-	}
-	if (bInReadbackToCPU)
-	{
-		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::ReadbackToCPU;
-	}
-	return LandscapeGrassWeightExporterFlags;
-}
-} // namespace UE::Landscape::Private
-
-
-// Deprecated
-FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips, bool bInRenderImmediately, bool bInReadbackToCPU)
-	: FLandscapeGrassWeightExporter(
-		InLandscapeProxy->GetLandscapeActor(),
-		InLandscapeComponents,
-		UE::Landscape::Private::BuildLandscapeGrassWeightExporterConstructionFlags(bInNeedsGrassmap, bInNeedsHeightmap, bInRenderImmediately, bInReadbackToCPU),
-		/*InRequestedGrassNames = */{},
-		MakeArrayView(InHeightMips))
-{
-}
-
 FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscape* InLandscape, TArrayView<ULandscapeComponent* const> InRequestedComponents, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
 	TConstArrayView<FName> InRequestedGrassNames, TConstArrayView<int32> InRequestedHeightMips)
 	: FLandscapeGrassWeightExporter_RenderThread(/*ComponentSizeVerts = */InLandscape->ComponentSizeQuads + 1, InLandscape->SubsectionSizeQuads, InLandscape->NumSubsections, InRequestedHeightMips, InFlags)

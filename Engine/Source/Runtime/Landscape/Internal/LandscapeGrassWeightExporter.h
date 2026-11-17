@@ -16,14 +16,6 @@ class FTextureRenderTarget2DResource;
 class UTextureRenderTarget2D;
 using FRDGTextureRef = FRDGTexture*;
 
-namespace UE::Landscape
-{
-	UE_DEPRECATED(5.8, "Use ULandscapeComponent::CanRenderGrassMap instead")
-	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
-	UE_DEPRECATED(5.8, "Renamed to SupportsRuntimeGrassMapGeneration (LandscapeUtils.h)")
-	LANDSCAPE_API bool IsRuntimeGrassMapGenerationSupported();
-} // namespace UE::Landscape
-
 namespace UE::Landscape::Grass
 {
 	enum class EGrassWeightExporterFlags
@@ -179,9 +171,6 @@ class FLandscapeGrassWeightExporter : public FLandscapeGrassWeightExporter_Rende
 	friend class FLandscapeGrassMapsBuilder;
 
 public:
-	UE_DEPRECATED(5.8, "Use the new constructor with explicit flags and explicit grass names")
-	LANDSCAPE_API FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap = true, bool bInNeedsHeightmap = true, const TArray<int32>& InHeightMips = {}, bool bInRenderImmediately = true, bool bInReadbackToCPU = true);
-
 	/**
 	 * @param InLandscape - Parent landscape. All requested component must share the same parent landscape
 	 * @param InRequestedComponents - List of components for which to export weight (/height) maps
