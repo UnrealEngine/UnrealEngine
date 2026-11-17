@@ -995,6 +995,27 @@ NAVMESH_API void rcMarkWalkableTrianglesCos(rcContext* ctx, const rcReal walkabl
 							    const int* tris, int nt, unsigned char* areas);
 
 //@UE BEGIN
+/// Does what rcMarkWalkableTriangles does for the triangles that rcRasterizeTriangles can add a span of to the heightfield, and lists them.
+/// The other triangles are skipped: rcRasterizeTriangles rejects them by the same bounds test, so they add no span.
+/// Rasterizing the listed triangles with their areas adds the same spans as rasterizing all triangles with rcMarkWalkableTriangles areas.
+///  @ingroup recast
+///  @param[in,out]	ctx					The build context to use during the operation.
+///  @param[in]		walkableSlopeAngle	The maximum slope that is considered walkable.
+///  									[Limits: 0 <= value < 90] [Units: Degrees]
+///  @param[in]		verts				The vertices. [(x, y, z) * @p nv]
+///  @param[in]		nv					The number of vertices.
+///  @param[in]		tris				The triangle vertex indices. [(vertA, vertB, vertC) * @p nt]
+///  @param[in]		nt					The number of triangles.
+///  @param[in]		solid				The heightfield that the triangles will be rasterized into.
+///  @param[out]	overlappingTris		The vertex indices of the triangles that overlap the heightfield, in their order in @p tris.
+///  									[Length: >= 3 * @p nt]
+///  @param[out]	areas				The area ids of the listed triangles: #RC_WALKABLE_AREA or #RC_NULL_AREA. [Length: >= @p nt]
+///  @returns The number of triangles listed.
+NAVMESH_API int rcMarkWalkableTrianglesOverlappingHeightfield(rcContext* ctx, const rcReal walkableSlopeAngle, const rcReal* verts, int nv
+							    , const int* tris, int nt, const rcHeightfield& solid, int* overlappingTris, unsigned char* areas);
+//@UE END
+
+//@UE BEGIN
 /// Replaces all RC_WALKABLE_AREA triangles with a area id.
 ///  @ingroup recast
 ///  @param[in,out]	areas				The triangle area ids. [Length: >= @p nt]

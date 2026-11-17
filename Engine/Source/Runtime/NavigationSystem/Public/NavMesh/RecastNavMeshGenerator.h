@@ -578,6 +578,11 @@ protected:
 	int32 RasterizeTrianglesTimeSlicedRawGeomIdx;
 	int32 RasterizeTrianglesTimeSlicedInstTransformIdx;
 	TNavStatArray<uint8> RasterizeGeomRecastTriAreas;
+	/**
+	 * Holds the vertex indices of the triangles in RasterizeGeomRecastTriAreas: the triangles of the element that can reach SolidHF, or every
+	 * triangle when the collision geometry debug draw needs all of their areas.
+	 */
+	TNavStatArray<int32> RasterizeGeomRecastTris;
 	const FNavRegenTimeSliceManager* TimeSliceManager;
 
 	TUniquePtr<struct FTileCacheAllocator> GenNavDataTimeSlicedAllocator;
@@ -650,6 +655,16 @@ protected:
 #endif
 
 private:
+	/**
+	 * Fills RasterizeGeomRecastTris with the triangles of the element that can add a span to SolidHF, in their order, and
+	 * RasterizeGeomRecastTriAreas with their areas: walkable by slope, then AreaClass applied. The other triangles add no span.
+	 */
+	void MarkWalkableTrianglesToRasterize(FNavMeshBuildContext& BuildContext, TConstArrayView<FVector::FReal> Coords, TConstArrayView<int32> Indices
+		, TSubclassOf<UNavAreaBase> AreaClass);
+
+	/** Replaces the walkable area of the triangles in RasterizeGeomRecastTriAreas with the area id of AreaClass, when it has one. */
+	void ApplyAreaClassToTriangles(TSubclassOf<UNavAreaBase> AreaClass);
+
 	bool IsModifiersHeightFieldNeeded() const;
 	bool CreateModifiersHeightField(FNavMeshBuildContext& BuildContext);
 	void BuildModifiersHeightFieldFromModifierAreas(FNavMeshBuildContext& BuildContext);

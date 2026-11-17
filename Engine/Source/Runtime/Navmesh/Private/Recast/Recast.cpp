@@ -388,6 +388,83 @@ void rcMarkWalkableTrianglesCos(rcContext* /*ctx*/, const rcReal walkableSlopeCo
 }
 
 //@UE BEGIN
+// Returns false when rasterizeTri (RecastRasterization.cpp) returns before adding a span: the same bounds test, on the same expressions.
+static bool triOverlapsHeightfield(const rcReal* v0, const rcReal* v1, const rcReal* v2, const rcHeightfield& solid, const rcReal ics)
+{
+	const rcReal* bmin = solid.bmin;
+	const rcReal* bmax = solid.bmax;
+#if EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+	const int w = solid.width;
+	const int h = solid.height;
+
+	const int x00 = (int)rcFloor((v0[0] - bmin[0])*ics);
+	const int y00 = (int)rcFloor((v0[2] - bmin[2])*ics);
+	const int x10 = (int)rcFloor((v1[0] - bmin[0])*ics);
+	const int y10 = (int)rcFloor((v1[2] - bmin[2])*ics);
+	const int x20 = (int)rcFloor((v2[0] - bmin[0])*ics);
+	const int y20 = (int)rcFloor((v2[2] - bmin[2])*ics);
+
+	const int x0 = rcMin(x00, rcMin(x10, x20));
+	const int x1 = rcMax(x00, rcMax(x10, x20));
+	const int y0 = rcMin(y00, rcMin(y10, y20));
+	const int y1 = rcMax(y00, rcMax(y10, y20));
+
+	if (x1 < 0 || x0 >= w || y1 < 0 || y0 >= h)
+		return false;
+
+	const rcReal by = bmax[1] - bmin[1];
+	rcReal triangle_smin = rcMin(rcMin(v0[1], v1[1]), v2[1]);
+	rcReal triangle_smax = rcMax(rcMax(v0[1], v1[1]), v2[1]);
+	triangle_smin -= bmin[1];
+	triangle_smax -= bmin[1];
+	if (triangle_smax < 0.f) return false;
+	if (triangle_smin > by) return false;
+	return true;
+#else
+	(void)ics;
+	rcReal tmin[3], tmax[3];
+	rcVcopy(tmin, v0);
+	rcVcopy(tmax, v0);
+	rcVmin(tmin, v1);
+	rcVmin(tmin, v2);
+	rcVmax(tmax, v1);
+	rcVmax(tmax, v2);
+	return !(bmin[0] > tmax[0] || bmax[0] < tmin[0]) && !(bmin[1] > tmax[1] || bmax[1] < tmin[1]) && !(bmin[2] > tmax[2] || bmax[2] < tmin[2]);
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+}
+
+int rcMarkWalkableTrianglesOverlappingHeightfield(rcContext* /*ctx*/, const rcReal walkableSlopeAngle, const rcReal* verts, int /*nv*/
+							    , const int* tris, int nt, const rcHeightfield& solid, int* overlappingTris, unsigned char* areas)
+{
+	// The threshold of rcMarkWalkableTriangles, and the inverse cell size of rcRasterizeTriangles.
+	const rcReal walkableThr = rcCos(walkableSlopeAngle/180.f*RC_PI);
+	const rcReal ics = 1.f/solid.cs;
+
+	int numOverlapping = 0;
+	rcReal norm[3];
+	for (int i = 0; i < nt; ++i)
+	{
+		const int* tri = &tris[i*3];
+		const rcReal* v0 = &verts[tri[0]*3];
+		const rcReal* v1 = &verts[tri[1]*3];
+		const rcReal* v2 = &verts[tri[2]*3];
+		if (!triOverlapsHeightfield(v0, v1, v2, solid, ics))
+			continue;
+
+		int* outTri = &overlappingTris[numOverlapping*3];
+		outTri[0] = tri[0];
+		outTri[1] = tri[1];
+		outTri[2] = tri[2];
+
+		// Check if the face is walkable, as rcMarkWalkableTrianglesCos does.
+		calcTriNormal(v0, v1, v2, norm);
+		areas[numOverlapping] = norm[1] > walkableThr ? RC_WALKABLE_AREA : RC_NULL_AREA;
+		++numOverlapping;
+	}
+
+	return numOverlapping;
+}
+
 void rcApplyAreaToTriangles(unsigned char* areas, const int nt, const unsigned char areaId)
 {
 	if (areaId != RC_WALKABLE_AREA)

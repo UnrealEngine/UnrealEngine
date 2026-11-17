@@ -480,6 +480,9 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 	int y0 = intMin(intverts[0][1], intMin(intverts[1][1], intverts[2][1]));
 	int y1 = intMax(intverts[0][1], intMax(intverts[1][1], intverts[2][1]));
 
+	//@UE BEGIN
+	// triOverlapsHeightfield (Recast.cpp) repeats this test and the height test below: it must not reject a triangle that they accept.
+	//@UE END
 	if (x1 < 0 || x0 >= w || y1 < 0 || y0 >= h)
 		return;
 
@@ -997,6 +1000,7 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 	rcVmax(tmax, v2);
 	
 	// If the triangle does not touch the bbox of the heightfield, skip the triangle.
+	// triOverlapsHeightfield (Recast.cpp) repeats this test: it must not reject a triangle that this test accepts. //@UE
 	if (!overlapBounds(bmin, bmax, tmin, tmax))
 		return;
 	

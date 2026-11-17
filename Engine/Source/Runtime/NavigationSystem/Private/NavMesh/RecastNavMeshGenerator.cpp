@@ -3314,15 +3314,38 @@ void FRecastTileGenerator::AddConvexDataToModifiersHeightField(const FConvexNavA
 		smax = (rcSpanUInt)FMath::Floor((bmax[1] - orig[1]) * ich);
 	}
 
+	// This is PointInPoly at each cell center. The x at which an edge crosses a row depends on the row only, so it is computed once per row,
+	// with the expression of PointInPoly, and each cell counts the crossings to its right.
+	TArray<FVector::FReal, TInlineAllocator<16>> RowCrossingsX;
 	for (int z = minz; z <= maxz; ++z)
 	{
+		const FVector::FReal pz = orig[2] + ((FVector::FReal)z + 0.5f) * ModifiersHF->cs;
+		RowCrossingsX.Reset();
+		for (int32 i = 0, j = nv - 1; i < nv; j = i++)
+		{
+			const FVector::FReal* vi = &Verts[i * 3];
+			const FVector::FReal* vj = &Verts[j * 3];
+			if ((vi[2] > pz) != (vj[2] > pz))
+			{
+				RowCrossingsX.Add((vj[0] - vi[0]) * (pz - vi[2]) / (vj[2] - vi[2]) + vi[0]);
+			}
+		}
+
+		if (RowCrossingsX.IsEmpty())
+		{
+			continue;
+		}
+
 		for (int x = minx; x <= maxx; ++x)
 		{
-			FVector::FReal p[3];
-			p[0] = orig[0] + ((FVector::FReal)x + 0.5f) * ModifiersHF->cs;
-			p[1] = 0.0f;
-			p[2] = orig[2] + ((FVector::FReal)z + 0.5f) * ModifiersHF->cs;
-			if (UE::NavMesh::Private::PointInPoly(Verts, nv, p))
+			const FVector::FReal px = orig[0] + ((FVector::FReal)x + 0.5f) * ModifiersHF->cs;
+			bool bInside = false;
+			for (const FVector::FReal CrossingX : RowCrossingsX)
+			{
+				bInside ^= px < CrossingX;
+			}
+
+			if (bInside)
 			{
 				rcAddSpan(nullptr, *ModifiersHF, x, z, smin, smax, RC_WALKABLE_AREA, 0);
 			}
@@ -3338,7 +3361,6 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 
 	check(TimeSliceManager);
 
-	const int32 NumFaces = Indices.Num() / 3;
 	const int32 NumVerts = Coords.Num() / 3;
 
 	switch (RasterizeGeomRecastState)
@@ -3347,21 +3369,7 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_MarkWalkableTriangles);
 
-		RasterizeGeomRecastTriAreas.AddZeroed(NumFaces);
-
-		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
-			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
-			RasterizeGeomRecastTriAreas.GetData());
-
-		// Apply surface area if specified
-		if (AreaClass)
-		{
-			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
-			if (AreaIDPtr)
-			{
-				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
-			}
-		}
+		MarkWalkableTrianglesToRasterize(BuildContext, Coords, Indices, AreaClass);
 
 		RasterizeGeomRecastState = ERasterizeGeomRecastTimeSlicedState::RasterizeTriangles;
 
@@ -3383,14 +3391,15 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 		const TInlineMaskArray::ElementType* MaskArray = RasterContext.RasterizationMasks.Num() > 0 ? RasterContext.RasterizationMasks.GetData() : nullptr;
 		rcRasterizeTriangles(&BuildContext,
 			Coords.GetData(), NumVerts,
-			Indices.GetData(), RasterizeGeomRecastTriAreas.GetData(), NumFaces,
+			RasterizeGeomRecastTris.GetData(), RasterizeGeomRecastTriAreas.GetData(), RasterizeGeomRecastTriAreas.Num(),
 			*SolidHF, TileConfig.walkableClimb, RasterizationFlags, MaskArray, BoundsMin, BoundsMax);
 
 #if RECAST_INTERNAL_DEBUG_DATA	
-		BuildContext.InternalDebugData.TriangleCount += NumFaces;
+		BuildContext.InternalDebugData.TriangleCount += Indices.Num() / 3;
 #endif // RECAST_INTERNAL_DEBUG_DATA
 			
 		RasterizeGeomRecastTriAreas.Reset();
+		RasterizeGeomRecastTris.Reset();
 
 		//reset this so next call we start by marking walkable triangles
 		RasterizeGeomRecastState = ERasterizeGeomRecastTimeSlicedState::MarkWalkableTriangles;
@@ -3418,23 +3427,30 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 	const int32 NumFaces = Indices.Num() / 3;
 	const int32 NumVerts = Coords.Num() / 3;
 
-	RasterizeGeomRecastTriAreas.AddZeroed(NumFaces);
+#if RECAST_INTERNAL_DEBUG_DATA
+	// The debug draw of the collision geometry shows the area of every triangle, so every triangle is marked.
+	const bool bMarkEveryTriangle = IsTileDebugActive() && TileDebugSettings.bCollisionGeometry;
+#else
+	constexpr bool bMarkEveryTriangle = false;
+#endif // RECAST_INTERNAL_DEBUG_DATA
 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_MarkWalkableTriangles);
 
-		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
-			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
-			RasterizeGeomRecastTriAreas.GetData());
-
-		// Apply surface area if specified
-		if (AreaClass)
+		if (bMarkEveryTriangle)
 		{
-			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
-			if (AreaIDPtr)
-			{
-				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
-			}
+			RasterizeGeomRecastTriAreas.AddZeroed(NumFaces);
+			RasterizeGeomRecastTris.Append(Indices.GetData(), Indices.Num());
+
+			rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle
+				, Coords.GetData(), NumVerts, Indices.GetData(), NumFaces
+				, RasterizeGeomRecastTriAreas.GetData());
+
+			ApplyAreaClassToTriangles(AreaClass);
+		}
+		else
+		{
+			MarkWalkableTrianglesToRasterize(BuildContext, Coords, Indices, AreaClass);
 		}
 	}
 
@@ -3446,14 +3462,14 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 		const TInlineMaskArray::ElementType* MaskArray = RasterContext.RasterizationMasks.Num() > 0 ? RasterContext.RasterizationMasks.GetData() : nullptr;
 		rcRasterizeTriangles(&BuildContext,
 			Coords.GetData(), NumVerts,
-			Indices.GetData(), RasterizeGeomRecastTriAreas.GetData(), NumFaces,
+			RasterizeGeomRecastTris.GetData(), RasterizeGeomRecastTriAreas.GetData(), RasterizeGeomRecastTriAreas.Num(),
 			*SolidHF, TileConfig.walkableClimb, RasterizationFlags, MaskArray, BoundsMin, BoundsMax);
 	}
 
 #if RECAST_INTERNAL_DEBUG_DATA
 	BuildContext.InternalDebugData.TriangleCount += NumFaces;
 
-	if (IsTileDebugActive() && TileDebugSettings.bCollisionGeometry) 
+	if (bMarkEveryTriangle)
 	{
 		TArray<FVector::FReal> Normals;
 		Normals.AddZeroed(NumFaces*3);
@@ -3466,6 +3482,50 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 #endif // RECAST_INTERNAL_DEBUG_DATA
 
 	RasterizeGeomRecastTriAreas.Reset();
+	RasterizeGeomRecastTris.Reset();
+}
+
+void FRecastTileGenerator::MarkWalkableTrianglesToRasterize(FNavMeshBuildContext& BuildContext, TConstArrayView<FVector::FReal> Coords
+	, TConstArrayView<int32> Indices, TSubclassOf<UNavAreaBase> AreaClass)
+{
+	constexpr int32 NumIndicesPerTriangle = 3;
+	// Limits the unused array slots to one batch, for an element with many triangles and few of them on SolidHF.
+	constexpr int32 MaxTrianglesPerBatch = 1024;
+
+	const int32 NumFaces = Indices.Num() / NumIndicesPerTriangle;
+	const int32 NumVerts = Coords.Num() / 3;
+	check(SolidHF);
+
+	int32 NumListed = 0;
+	for (int32 FirstFace = 0; FirstFace < NumFaces; FirstFace += MaxTrianglesPerBatch)
+	{
+		// Makes room for the whole batch after the listed triangles. The next batch writes over the slots that this batch did not use.
+		const int32 NumFacesInBatch = FMath::Min(MaxTrianglesPerBatch, NumFaces - FirstFace);
+		RasterizeGeomRecastTriAreas.SetNumUninitialized(NumListed + NumFacesInBatch, EAllowShrinking::No);
+		RasterizeGeomRecastTris.SetNumUninitialized((NumListed + NumFacesInBatch) * NumIndicesPerTriangle, EAllowShrinking::No);
+		const int32 NumListedInBatch = rcMarkWalkableTrianglesOverlappingHeightfield(&BuildContext, TileConfig.walkableSlopeAngle
+			, Coords.GetData(), NumVerts, Indices.GetData() + FirstFace * NumIndicesPerTriangle, NumFacesInBatch, *SolidHF
+			, RasterizeGeomRecastTris.GetData() + NumListed * NumIndicesPerTriangle, RasterizeGeomRecastTriAreas.GetData() + NumListed);
+		NumListed += NumListedInBatch;
+	}
+
+	RasterizeGeomRecastTriAreas.SetNum(NumListed, EAllowShrinking::No);
+	RasterizeGeomRecastTris.SetNum(NumListed * NumIndicesPerTriangle, EAllowShrinking::No);
+
+	ApplyAreaClassToTriangles(AreaClass);
+}
+
+void FRecastTileGenerator::ApplyAreaClassToTriangles(TSubclassOf<UNavAreaBase> AreaClass)
+{
+	// Apply surface area if specified
+	if (AreaClass)
+	{
+		const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
+		if (AreaIDPtr)
+		{
+			rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), RasterizeGeomRecastTriAreas.Num(), IntCastChecked<uint8>(*AreaIDPtr));
+		}
+	}
 }
 
 void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld)

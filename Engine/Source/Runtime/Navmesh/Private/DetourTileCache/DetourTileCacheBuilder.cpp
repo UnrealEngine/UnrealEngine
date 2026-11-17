@@ -2558,6 +2558,36 @@ namespace TileCacheFunc
 		}
 		return c;
 	}
+
+//@UE BEGIN
+	// The most polygon vertices that the row test below handles; a larger polygon uses pointInPoly.
+	static constexpr int MAX_ROW_CROSSINGS = 64;
+
+	// Writes the x at which each edge of the polygon crosses the line z = pz, computed as pointInPoly does for a point of that line, so
+	// pointInPoly at (px, pz) is the parity of the crossings above px. Returns the number of crossings.
+	static int getPolyCrossingsAtZ(int nvert, const dtReal* verts, const dtReal pz, dtReal* crossingsX)
+	{
+		int ncrossings = 0;
+		for (int i = 0, j = nvert - 1; i < nvert; j = i++)
+		{
+			const dtReal* vi = &verts[i * 3];
+			const dtReal* vj = &verts[j * 3];
+			if ((vi[2] > pz) != (vj[2] > pz))
+				crossingsX[ncrossings++] = (vj[0] - vi[0]) * (pz - vi[2]) / (vj[2] - vi[2]) + vi[0];
+		}
+
+		return ncrossings;
+	}
+
+	// Returns pointInPoly at (px, pz), from the crossings of getPolyCrossingsAtZ for pz.
+	static bool isInsideCrossings(const dtReal px, const dtReal* crossingsX, const int ncrossings)
+	{
+		bool inside = false;
+		for (int i = 0; i < ncrossings; ++i)
+			inside ^= px < crossingsX[i];
+		return inside;
+	}
+//@UE END
 }
 
 dtStatus dtMarkConvexArea(dtTileCacheLayer& layer, const dtReal* orig, const dtReal cs, const dtReal ch,
@@ -2598,8 +2628,16 @@ dtStatus dtMarkConvexArea(dtTileCacheLayer& layer, const dtReal* orig, const dtR
 	if (maxz >= h) maxz = h-1;
 
 	// TODO: Optimize.
+	const bool useRowCrossings = nverts <= TileCacheFunc::MAX_ROW_CROSSINGS; //@UE
+	dtReal crossingsX[TileCacheFunc::MAX_ROW_CROSSINGS]; //@UE
 	for (int z = minz; z <= maxz; ++z)
 	{
+//@UE BEGIN
+		const int ncrossings = useRowCrossings ? TileCacheFunc::getPolyCrossingsAtZ(nverts, verts, orig[2] + (dtReal(z)+0.5f)*cs, crossingsX) : 0;
+		if (useRowCrossings && ncrossings == 0)
+			continue;
+//@UE END
+
 		for (int x = minx; x <= maxx; ++x)
 		{
 			if (layer.areas[x+z*w] == DT_TILECACHE_NULL_AREA)
@@ -2614,7 +2652,7 @@ dtStatus dtMarkConvexArea(dtTileCacheLayer& layer, const dtReal* orig, const dtR
 			p[1] = 0.0f;
 			p[2] = orig[2] + (dtReal(z)+0.5f)*cs;
 
-			if (TileCacheFunc::pointInPoly(nverts, verts, p))
+			if (useRowCrossings ? TileCacheFunc::isInsideCrossings(p[0], crossingsX, ncrossings) : TileCacheFunc::pointInPoly(nverts, verts, p)) //@UE
 			{
 				layer.areas[x+z*w] = areaId;
 			}
@@ -2768,8 +2806,16 @@ dtStatus dtReplaceConvexArea(dtTileCacheLayer& layer, const dtReal* orig, const 
 	if (maxz >= h) maxz = h - 1;
 
 	// TODO: Optimize.
+	const bool useRowCrossings = nverts <= TileCacheFunc::MAX_ROW_CROSSINGS; //@UE
+	dtReal crossingsX[TileCacheFunc::MAX_ROW_CROSSINGS]; //@UE
 	for (int z = minz; z <= maxz; ++z)
 	{
+//@UE BEGIN
+		const int ncrossings = useRowCrossings ? TileCacheFunc::getPolyCrossingsAtZ(nverts, verts, orig[2] + (dtReal(z) + 0.5f)*cs, crossingsX) : 0;
+		if (useRowCrossings && ncrossings == 0)
+			continue;
+//@UE END
+
 		for (int x = minx; x <= maxx; ++x)
 		{
 			if (layer.areas[x + z*w] != filterAreaId)
@@ -2784,7 +2830,7 @@ dtStatus dtReplaceConvexArea(dtTileCacheLayer& layer, const dtReal* orig, const 
 			p[1] = 0.0f;
 			p[2] = orig[2] + (dtReal(z) + 0.5f)*cs;
 
-			if (TileCacheFunc::pointInPoly(nverts, verts, p))
+			if (useRowCrossings ? TileCacheFunc::isInsideCrossings(p[0], crossingsX, ncrossings) : TileCacheFunc::pointInPoly(nverts, verts, p)) //@UE
 			{
 				layer.areas[x + z*w] = areaId;
 			}
