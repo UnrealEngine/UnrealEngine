@@ -3513,6 +3513,59 @@ void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& Nam
 	InvalidateNodeTypeCache(Blueprint);
 }
 
+void UBlueprintToolset::MoveVariable(UBlueprint* Blueprint, const FString& VariableName, const FString& RelativeToName, bool bAbove)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return;
+	}
+	if (VariableName == RelativeToName)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("VariableName and RelativeToName must differ."));
+		return;
+	}
+	if (!AssertVariableExists(Blueprint, VariableName) || !AssertVariableExists(Blueprint, RelativeToName))
+	{
+		return;
+	}
+
+	// The engine move does not call Modify, so register the Blueprint for undo here.
+	Blueprint->Modify();
+	const bool bMoved = bAbove
+		? FBlueprintEditorUtils::MoveVariableBeforeVariable(Blueprint, Blueprint->GetClass(), FName(*VariableName), FName(*RelativeToName), /*bDontRecompile=*/false)
+		: FBlueprintEditorUtils::MoveVariableAfterVariable(Blueprint, Blueprint->GetClass(), FName(*VariableName), FName(*RelativeToName), /*bDontRecompile=*/false);
+	if (!bMoved)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to move variable \"%s\" %s \"%s\"."),
+			*VariableName, bAbove ? TEXT("above") : TEXT("below"), *RelativeToName));
+		return;
+	}
+	InvalidateNodeTypeCache(Blueprint);
+}
+
+FString UBlueprintToolset::GetBlueprintDescription(UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return FString();
+	}
+	return Blueprint->BlueprintDescription;
+}
+
+void UBlueprintToolset::SetBlueprintDescription(UBlueprint* Blueprint, const FString& Description)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return;
+	}
+	Blueprint->Modify();
+	Blueprint->BlueprintDescription = Description;
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+}
+
 // -------------------------------------------------------------------------
 // Event dispatchers
 // -------------------------------------------------------------------------

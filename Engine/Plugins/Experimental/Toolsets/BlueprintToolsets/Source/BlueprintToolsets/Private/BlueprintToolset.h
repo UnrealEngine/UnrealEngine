@@ -1086,6 +1086,34 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
 	static void RemoveVariable(UBlueprint* Blueprint, const FString& Name, UEdGraph* Graph = nullptr);
 
+	/**
+	 * Places one member variable directly above or below another, as shown in the My Blueprint panel and a Property
+	 * Interface's field list. Only the order changes: a variable keeps its category, so the two look adjacent only
+	 * when they share one. The generated class keeps its previous variable order until the Blueprint is compiled.
+	 * @param Blueprint The Blueprint containing both variables.
+	 * @param VariableName The member variable to move.
+	 * @param RelativeToName The member variable to place it next to. Must differ from VariableName.
+	 * @param bAbove True to place VariableName directly above RelativeToName, false for directly below.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
+	static void MoveVariable(UBlueprint* Blueprint, const FString& VariableName, const FString& RelativeToName, bool bAbove = true);
+
+	/**
+	 * Gets the Blueprint's description: the text shown in the editor's Blueprint Properties and as the
+	 * tooltip for the Blueprint asset. For a Property Interface this is its description.
+	 * @param Blueprint The Blueprint to read.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BlueprintToolset")
+	static FString GetBlueprintDescription(UBlueprint* Blueprint);
+
+	/**
+	 * Sets the Blueprint's description. Pass an empty string to clear it.
+	 * @param Blueprint The Blueprint to modify.
+	 * @param Description The new description text.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
+	static void SetBlueprintDescription(UBlueprint* Blueprint, const FString& Description);
+
 	// -------------------------------------------------------------------------
 	// Event dispatchers
 	// -------------------------------------------------------------------------

@@ -2275,6 +2275,84 @@ void FBlueprintToolsetSpec::Define()
 			TestTrue(TEXT("Missing member raises the not-found error"), Error.Contains(TEXT("not found")));
 		});
 
+		It(TEXT("moves a member variable above or below another and keeps its metadata"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			FBlueprintAddVariableOptions Options;
+			Options.Tooltip = FString(TEXT("Kept tooltip."));
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("A"), TEXT("int"), {});
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("B"), TEXT("int"), {});
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("C"), TEXT("int"), Options);
+			auto OrderString = [Blueprint]()
+			{
+				FString Order;
+				for (const FBlueprintVariableInfo& V : UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false))
+				{
+					Order += V.Name;
+				}
+				return Order;
+			};
+			TestEqual(TEXT("Initial order"), OrderString(), FString(TEXT("ABC")));
+
+			UBlueprintToolset::MoveVariable(Blueprint, TEXT("C"), TEXT("A"), true);
+			TestEqual(TEXT("C above A"), OrderString(), FString(TEXT("CAB")));
+			UBlueprintToolset::MoveVariable(Blueprint, TEXT("C"), TEXT("B"), false);
+			TestEqual(TEXT("C below B"), OrderString(), FString(TEXT("ABC")));
+			UBlueprintToolset::MoveVariable(Blueprint, TEXT("A"), TEXT("C"), false);
+			TestEqual(TEXT("A below C"), OrderString(), FString(TEXT("BCA")));
+			TestEqual(TEXT("Tooltip survives the move"), UBlueprintToolset::GetVariableTooltip(Blueprint, TEXT("C"), nullptr), FString(TEXT("Kept tooltip.")));
+		});
+
+		It(TEXT("MoveVariable raises for a null Blueprint, the same name, or a missing variable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("A"), TEXT("int"), {});
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("B"), TEXT("int"), {});
+
+			FString Error = CaptureError([&]() { UBlueprintToolset::MoveVariable(nullptr, TEXT("A"), TEXT("B"), true); });
+			TestFalse(TEXT("Null Blueprint raises"), Error.IsEmpty());
+			Error = CaptureError([&]() { UBlueprintToolset::MoveVariable(Blueprint, TEXT("A"), TEXT("A"), true); });
+			TestFalse(TEXT("Same name raises"), Error.IsEmpty());
+			Error = CaptureError([&]() { UBlueprintToolset::MoveVariable(Blueprint, TEXT("Missing"), TEXT("B"), true); });
+			TestTrue(TEXT("Missing variable raises not-found"), Error.Contains(TEXT("not found")));
+			Error = CaptureError([&]() { UBlueprintToolset::MoveVariable(Blueprint, TEXT("A"), TEXT("Missing"), true); });
+			TestTrue(TEXT("Missing anchor raises not-found"), Error.Contains(TEXT("not found")));
+		});
+
+		It(TEXT("moves a member variable in a Blueprint with no event graph, such as a Property Interface"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			Blueprint->UbergraphPages.Reset();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("A"), TEXT("int"), {});
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("B"), TEXT("int"), {});
+			FString Error = CaptureError([&]() { UBlueprintToolset::MoveVariable(Blueprint, TEXT("B"), TEXT("A"), true); });
+			const TArray<FBlueprintVariableInfo> Variables = UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false);
+			TestTrue(TEXT("No error"), Error.IsEmpty());
+			TestEqual(TEXT("Two variables"), Variables.Num(), 2);
+			if (Variables.Num() == 2)
+			{
+				TestEqual(TEXT("B is now first"), Variables[0].Name, FString(TEXT("B")));
+			}
+		});
+
+		It(TEXT("sets and reads the Blueprint description, clears it, and raises for a null Blueprint"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			TestTrue(TEXT("A new Blueprint has no description"), UBlueprintToolset::GetBlueprintDescription(Blueprint).IsEmpty());
+
+			UBlueprintToolset::SetBlueprintDescription(Blueprint, TEXT("Holds the widget's score fields."));
+			TestEqual(TEXT("Round trip"), UBlueprintToolset::GetBlueprintDescription(Blueprint), FString(TEXT("Holds the widget's score fields.")));
+			TestEqual(TEXT("Stored on the Blueprint"), Blueprint->BlueprintDescription, FString(TEXT("Holds the widget's score fields.")));
+
+			UBlueprintToolset::SetBlueprintDescription(Blueprint, FString());
+			TestTrue(TEXT("Cleared"), UBlueprintToolset::GetBlueprintDescription(Blueprint).IsEmpty());
+
+			FString Error = CaptureError([&]() { UBlueprintToolset::GetBlueprintDescription(nullptr); });
+			TestFalse(TEXT("Get on null raises"), Error.IsEmpty());
+			Error = CaptureError([&]() { UBlueprintToolset::SetBlueprintDescription(nullptr, TEXT("x")); });
+			TestFalse(TEXT("Set on null raises"), Error.IsEmpty());
+		});
+
 		It(TEXT("list_variables: member, local, and component scopes; writability; inherited; scope/graph mismatches"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
