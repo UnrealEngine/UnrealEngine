@@ -50,10 +50,19 @@ void FMeshRegionGraph::BuildFromTriangleSets(const FDynamicMesh3& Mesh,
 	TFunctionRef<int32(int32)> ExternalIDFunc,
 	TFunctionRef<bool(int32, int32)> TrisConnectedPredicate)
 {
+	BuildFromTriangleSets(Mesh.MaxTriangleID(), [&Mesh](int32 TID) { return Mesh.GetTriNeighbourTris(TID); }, TriangleSets, ExternalIDFunc, TrisConnectedPredicate);
+}
+
+void FMeshRegionGraph::BuildFromTriangleSets(int32 MaxTriangleID,
+	TFunctionRef<FIndex3i(int32)> GetTriNeighbourTris,
+	const TArray<TArray<int32>>& TriangleSets,
+	TFunctionRef<int32(int32)> ExternalIDFunc,
+	TFunctionRef<bool(int32, int32)> TrisConnectedPredicate)
+{
 	int32 N = TriangleSets.Num();
 	Regions.SetNum(N);
-	TriangleToRegionMap.Init(INDEX_NONE, Mesh.MaxTriangleID());
-	TriangleNbrTris.Init(FIndex3i(INDEX_NONE, INDEX_NONE, INDEX_NONE), Mesh.MaxTriangleID());
+	TriangleToRegionMap.Init(INDEX_NONE, MaxTriangleID);
+	TriangleNbrTris.Init(FIndex3i(INDEX_NONE, INDEX_NONE, INDEX_NONE), MaxTriangleID);
 
 	for (int32 k = 0; k < N; ++k)
 	{
@@ -63,7 +72,7 @@ void FMeshRegionGraph::BuildFromTriangleSets(const FDynamicMesh3& Mesh,
 		for (int32 tid : TriangleSets[k])
 		{
 			TriangleToRegionMap[tid] = k;
-			FIndex3i NbrTris = Mesh.GetTriNeighbourTris(tid);
+			FIndex3i NbrTris = GetTriNeighbourTris(tid);
 			for (int j = 0; j < 3; ++j)
 			{
 				if (NbrTris[j] >= 0 && TrisConnectedPredicate(tid, NbrTris[j]) == false)
@@ -212,10 +221,9 @@ bool FMeshRegionGraph::MergeRegionUnsafe(int32 RemoveRgnIdx, int32 MergeToRgnIdx
 	FRegion& AppendToRegion = Regions[MergeToRgnIdx];
 
 	// append triangles to the new region
-	AppendToRegion.Triangles.Reserve(AppendToRegion.Triangles.Num() + RemoveRegion.Triangles.Num());
+	AppendToRegion.Triangles.Append(RemoveRegion.Triangles);
 	for (int32 tid : RemoveRegion.Triangles)
 	{
-		AppendToRegion.Triangles.Add(tid);
 		TriangleToRegionMap[tid] = MergeToRgnIdx;
 	}
 	RemoveRegion.Triangles.Reset();

@@ -47,6 +47,16 @@ public:
 							 TFunctionRef<int32(int32)> ExternalIDFunc,
 		                     TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
 
+	/**
+	 * Build a region graph over triangles 0..MaxTriangleID-1 of a mesh, using the given triangle sets. Each triangle may be in at most one set.
+	 * @param GetTriNeighbourTris Returns the three edge-neighbor triangles of a triangle, INDEX_NONE where there is none. Must be symmetric.
+	 */
+	UE_API void BuildFromTriangleSets(int32 MaxTriangleID,
+							 TFunctionRef<FIndex3i(int32)> GetTriNeighbourTris,
+							 const TArray<TArray<int32>>& TriangleSets,
+							 TFunctionRef<int32(int32)> ExternalIDFunc,
+							 TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
+
 	/** 
 	 * @return Max valid region index. Some region indices may be invalid. 
 	 */
@@ -97,6 +107,14 @@ public:
 	UE_API bool MergeSmallRegions(int32 SmallThreshold,
 						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
 						   TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc = [](int32, int32) { return true; });
+
+	/**
+	 * Apply one merge pass of MergeSmallRegions at a fixed SmallThreshold.
+	 * @return true if any regions merged
+	 */
+	UE_API bool MergeSmallRegionsPass(int32 SmallThreshold,
+						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
+						   TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc);
 
 	/**
 	 * Merge one existing Region into another
@@ -153,10 +171,6 @@ public:
 protected:
 	UE_API void BuildNeigbours(int32 RegionIdx);
 	
-	UE_API bool MergeSmallRegionsPass(int32 SmallThreshold,
-						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
-						   TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc);
-
 private:
 	// MergeRegion without validation, for internal use where we know the inputs are valid neighbors
 	bool MergeRegionUnsafe(int32 RemoveRgnIdx, int32 MergeToRgnIdx);
