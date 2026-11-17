@@ -11,6 +11,7 @@
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraEditorSettings.h"
+#include "NiagaraEditorUtilities.h"
 #include "AssetRegistry/AssetData.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "NiagaraConstants.h"
@@ -92,7 +93,7 @@ bool UNiagaraEmitterFactoryNew::ConfigurePropertiesAsync(FOnFactoryConfigureProp
 			.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
 			.InterfaceOverrideProfiles(OverrideProfiles)
 			.RecentAndFavoritesList(FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList())
-			.OnAdditionalShouldFilterAsset_UObject(this, &UNiagaraEmitterFactoryNew::OnAdditionalShouldFilterAsset)
+			.OnAdditionalShouldFilterAsset_Static(&FNiagaraEditorUtilities::ShouldFilterAssetInAssetBrowser)
 			.OnGetExtraFrontendFilters_UObject(this, &UNiagaraEmitterFactoryNew::OnGetExtraFrontendFilters)
 			.OnExtendAddFilterMenu_UObject(this, &UNiagaraEmitterFactoryNew::OnExtendAddFilterMenu)
 			.AdditionalReferencingAssets({ PseudoReferencingAsset });
@@ -313,22 +314,6 @@ void UNiagaraEmitterFactoryNew::OnAssetsActivated(const TArray<FAssetData>& Asse
 		bUseInheritance = true;
 		bAddDefaultModulesAndRenderersToEmptyEmitter = false;
 	}
-}
-
-bool UNiagaraEmitterFactoryNew::OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const
-{
-	const UNiagaraEditorSettings* Settings = GetDefault<UNiagaraEditorSettings>();
-	if(Settings->IsAllowedAssetInNiagaraAssetBrowser(AssetData) == false)
-	{
-		return true;
-	}
-	
-	if(Settings->IsAllowedAssetByClassUsage(AssetData) == false)
-	{
-		return true;
-	}
-
-	return false;
 }
 
 void UNiagaraEmitterFactoryNew::OnExtendAddFilterMenu(UToolMenu* ToolMenu) const

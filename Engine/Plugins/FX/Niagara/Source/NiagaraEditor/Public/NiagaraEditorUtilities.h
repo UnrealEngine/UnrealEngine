@@ -271,6 +271,9 @@ namespace FNiagaraEditorUtilities
 
 	NIAGARAEDITOR_API bool IsEnginePluginAsset(const FTopLevelAssetPath& InTopLevelAssetPath);
 
+	/** Returns true if the asset must be hidden from Niagara asset browsers because the current editor context restricts it. */
+	NIAGARAEDITOR_API bool ShouldFilterAssetInAssetBrowser(const FAssetData& AssetData);
+
 	NIAGARAEDITOR_API int32 GetWeightForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& Item, FName FavoriteActionsProfile, const TArray<FString>& FilterTerms);
 
 	NIAGARAEDITOR_API bool DoesItemMatchFilterText(const FText& FilterText, const TSharedPtr<FNiagaraMenuAction_Generic>& Item);

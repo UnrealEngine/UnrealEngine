@@ -33,7 +33,6 @@ public:
 
 private:
 	void OnAssetsActivated(const TArray<FAssetData>& AssetData, EAssetTypeActivationMethod::Type Method);
-	bool OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const;
 	void OnExtendAddFilterMenu(UToolMenu* ToolMenu) const;
 	TArray<TSharedRef<FFrontendFilter>> OnGetExtraFrontendFilters() const;
 

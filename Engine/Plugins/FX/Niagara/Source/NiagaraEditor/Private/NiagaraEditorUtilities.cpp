@@ -1974,6 +1974,12 @@ bool FNiagaraEditorUtilities::IsEnginePluginAsset(const FTopLevelAssetPath& InTo
 		FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir() + "FX/Niagara");
 }
 
+bool FNiagaraEditorUtilities::ShouldFilterAssetInAssetBrowser(const FAssetData& AssetData)
+{
+	const UNiagaraEditorSettings* Settings = GetDefault<UNiagaraEditorSettings>();
+	return Settings->IsAllowedAssetInNiagaraAssetBrowser(AssetData) == false || Settings->IsAllowedAssetByClassUsage(AssetData) == false;
+}
+
 int32 FNiagaraEditorUtilities::GetWeightForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& InCurrentAction, FName FavoriteActionsProfile, const TArray<FString>& InFilterTerms)
 {
 	// The overall 'weight'

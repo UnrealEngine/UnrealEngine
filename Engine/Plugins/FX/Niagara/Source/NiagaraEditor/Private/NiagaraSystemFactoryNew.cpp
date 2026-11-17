@@ -71,6 +71,7 @@ bool UNiagaraSystemFactoryNew::ConfigurePropertiesAsync(FOnFactoryConfigurePrope
 			.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
 			.InterfaceOverrideProfiles(OverrideProfiles)
 			.RecentAndFavoritesList(FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList())
+			.OnAdditionalShouldFilterAsset_Static(&FNiagaraEditorUtilities::ShouldFilterAssetInAssetBrowser)
 			.OnGetExtraFrontendFilters_UObject(this, &UNiagaraSystemFactoryNew::OnGetExtraFrontendFilters)
 			.OnExtendAddFilterMenu_UObject(this, &UNiagaraSystemFactoryNew::OnExtendAddFilterMenu)
 			.AdditionalReferencingAssets({ PseudoReferencingAsset });
@@ -239,22 +240,6 @@ void UNiagaraSystemFactoryNew::OnAssetsActivated(const TArray<FAssetData>& Asset
 			EmittersToAddToNewSystem.Add(VersionedNiagaraEmitter);
 		}
 	}
-}
-
-bool UNiagaraSystemFactoryNew::OnAdditionalShouldFilterAsset(const FAssetData& AssetData) const
-{
-	const UNiagaraEditorSettings* Settings = GetDefault<UNiagaraEditorSettings>();
-	if(Settings->IsAllowedAssetInNiagaraAssetBrowser(AssetData) == false)
-	{
-		return true;
-	}
-	
-	if(Settings->IsAllowedAssetByClassUsage(AssetData) == false)
-	{
-		return true;
-	}
-
-	return false;
 }
 
 void UNiagaraSystemFactoryNew::OnExtendAddFilterMenu(UToolMenu* ToolMenu) const
