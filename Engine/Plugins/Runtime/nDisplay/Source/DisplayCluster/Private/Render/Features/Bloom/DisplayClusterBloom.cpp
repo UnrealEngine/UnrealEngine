@@ -13,7 +13,9 @@
 #include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_ICVFX.h"
+#include "DisplayClusterEnums.h"
 #include "DisplayClusterRootActor.h"
+#include "IDisplayCluster.h"
 #include "Misc/DisplayClusterLog.h"
 
 #include "IDisplayClusterShaders.h"
@@ -400,19 +402,23 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 		Target->Init(InCaptureSize, PF_FloatRGBA);
 	}
 
-	// Each of the averaged frames turns the cube by its own fraction of a capture texel about each axis.
+	// Each of the averaged frames turns the cube by its own fraction of a capture texel about each axis. On a cluster, where
+	// every node renders its views each frame, the turn follows the frame counter, which advances in step on every node
+	// (frame-locked media relies on it), so the nodes that render the same map turn it the same way each frame, whenever
+	// each started. Elsewhere it follows the captures, as an editor preview may render the map only every few frames.
 	const int32 NumFrames = FMath::Max(InTemporalFrames, 1);
+	const uint64 SampleCounter = IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster ? GFrameCounter : RenderedFrames;
+	++RenderedFrames;
 	FQuat Rotation = FQuat::Identity;
 	if (NumFrames > 1)
 	{
-		const uint32 SampleIndex = (RenderedFrames % static_cast<uint32>(NumFrames)) + 1;
+		const uint32 SampleIndex = static_cast<uint32>(SampleCounter % static_cast<uint64>(NumFrames)) + 1;
 		const float TexelDegrees = FMath::RadiansToDegrees(2.f / static_cast<float>(InCaptureSize));
 		Rotation = FQuat(FRotator(
 			(Halton(SampleIndex, 3) - 0.5f) * TexelDegrees,
 			(Halton(SampleIndex, 2) - 0.5f) * TexelDegrees,
 			(Halton(SampleIndex, 5) - 0.5f) * TexelDegrees));
 	}
-	++RenderedFrames;
 
 	CaptureActor->SetActorLocationAndRotation(InEyeLocation, Rotation);
 

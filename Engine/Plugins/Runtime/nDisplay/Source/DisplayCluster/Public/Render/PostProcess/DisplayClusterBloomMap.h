@@ -106,7 +106,7 @@ namespace UE::DisplayCluster::Bloom
 		/** The capture actor, spawned in the root actor's level so the two unload together (game thread) */
 		TWeakObjectPtr<ASceneCaptureCube> Capture;
 
-		/** Frames rendered, which picks each frame's jitter (game thread) */
+		/** Frames rendered, which picks each frame's jitter outside a cluster (game thread) */
 		uint32 RenderedFrames = 0;
 
 		/** The last capture, returned again to later users in the same frame (game thread) */
