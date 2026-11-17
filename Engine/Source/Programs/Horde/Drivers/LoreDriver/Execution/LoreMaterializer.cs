@@ -1290,11 +1290,17 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		}
 	}
 
+	/// <summary>
+	/// Test seam: called with the arguments of every lore command before it runs
+	/// </summary>
+	internal Action<string>? OnCommand { get; set; }
+
 	private async Task<int> ExecuteLoreCoreAsync(string executable, string arguments, string? workingDirectory, Dictionary<string, string> environmentVariables, bool useService, CancellationToken cancellationToken)
 	{
 
 		// Every invocation carries the global options (interactivity guards, parallelism caps)
 		arguments = $"{arguments} {_options.GetGlobalCliArguments()}";
+		OnCommand?.Invoke(arguments);
 
 		// Redact sensitive arguments (API keys) before logging
 		_logger.LogInformation("Executing: {Executable} {Arguments}{Relay}", executable, RedactArguments(arguments), useService ? " (through the Lore service)" : String.Empty);
@@ -1458,9 +1464,8 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			return;
 		}
 
-		// Normalize server URL for Lore CLI - strip protocol and port
-		// Lore CLI expects just the hostname (e.g., "lore.example.com")
-		string normalizedUrl = NormalizeServerUrl(serverUrl);
+		// Server address as the Lore CLI expects it: a host name, or a lore:// or lores:// URL kept whole
+		string normalizedUrl = GetCliServerAddress(serverUrl);
 
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(LoginAsync)}");
 
@@ -1584,6 +1589,20 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
+	/// Gets the server address the Lore CLI receives. A lore:// or lores:// URL is kept whole (scheme,
+	/// host and port; the path is dropped), so the CLI uses that scheme and port. Anything else goes
+	/// through <see cref="NormalizeServerUrl"/>: a host name, which the CLI expands to lores://host:41337.
+	/// </summary>
+	internal static string GetCliServerAddress(string serverUrl)
+	{
+		if (Uri.TryCreate(serverUrl, UriKind.Absolute, out Uri? uri) && (uri.Scheme == "lore" || uri.Scheme == "lores"))
+		{
+			return uri.GetLeftPart(UriPartial.Authority);
+		}
+		return NormalizeServerUrl(serverUrl);
+	}
+
+	/// <summary>
 	/// Selects the revision argument for the Lore CLI. The shipped CLI resolves
 	/// "branch@N" (revision numbers are per-branch), "branch@HEAD" (branch head) and raw
 	/// hash signatures, which may live on any branch - syncing to one fetches it and moves
@@ -1681,7 +1700,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// </summary>
 	private string GetRepositoryUrl()
 	{
-		string serverUrl = NormalizeServerUrl(_options.AgentWorkspace.ServerAndPort ?? String.Empty);
+		string serverUrl = GetCliServerAddress(_options.AgentWorkspace.ServerAndPort ?? String.Empty);
 
 		if (String.IsNullOrEmpty(_options.Repository))
 		{

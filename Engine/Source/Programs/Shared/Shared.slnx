@@ -28,6 +28,7 @@
     <Project Path="EpicGames.MsBuild.Tests/EpicGames.MsBuild.Tests.csproj" />
     <Project Path="EpicGames.OpenTelemetry.Exporters.Tests/EpicGames.OpenTelemetry.Exporters.Tests.csproj" />
     <Project Path="EpicGames.ParallelZip.Tests/EpicGames.ParallelZip.Tests.csproj" />
+    <Project Path="EpicGames.Lore.Fixture/EpicGames.Lore.Fixture.csproj" />
     <Project Path="EpicGames.Perforce.Fixture/EpicGames.Perforce.Fixture.csproj" />
     <Project Path="EpicGames.Perforce.Managed.Tests/EpicGames.Perforce.Managed.Tests.csproj" />
     <Project Path="EpicGames.Perforce.Tests/EpicGames.Perforce.Tests.csproj" />

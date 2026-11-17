@@ -1,0 +1,658 @@
+{
+  "Revisions": [
+    {
+      "Branch": "main",
+      "Number": 1,
+      "Files": [
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "common.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "D942BAB78B8824E539BF477C54AC0EACC35965E30794FB5C879D80BAB5F0CC1E",
+          "Content": "This is main.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "8802ACB39BABC9B5E0EBBDE4208A4FFE06774D0C7A4A61DAFC0807797AAB3E02",
+          "Content": "This is main.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "unused.cpp",
+          "Size": 22,
+          "Digest": "71753BD6AF90B324549A87389A4C5C9D1C4F9698B2A42367B48907485073DACD",
+          "Content": "This is unused.cpp #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@1"
+    },
+    {
+      "Branch": "main",
+      "Number": 2,
+      "Files": [
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "common.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "018FF05C2FAE58DD7071918F9AFACFAC1413236B38BB8169997C9EB2F9642AEE",
+          "Content": "This is main.cpp #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "8802ACB39BABC9B5E0EBBDE4208A4FFE06774D0C7A4A61DAFC0807797AAB3E02",
+          "Content": "This is main.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "unused.cpp",
+          "Size": 22,
+          "Digest": "71753BD6AF90B324549A87389A4C5C9D1C4F9698B2A42367B48907485073DACD",
+          "Content": "This is unused.cpp #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@2"
+    },
+    {
+      "Branch": "main",
+      "Number": 3,
+      "Files": [
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "common.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "018FF05C2FAE58DD7071918F9AFACFAC1413236B38BB8169997C9EB2F9642AEE",
+          "Content": "This is main.cpp #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "8802ACB39BABC9B5E0EBBDE4208A4FFE06774D0C7A4A61DAFC0807797AAB3E02",
+          "Content": "This is main.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@3"
+    },
+    {
+      "Branch": "main",
+      "Number": 4,
+      "Files": [
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "018FF05C2FAE58DD7071918F9AFACFAC1413236B38BB8169997C9EB2F9642AEE",
+          "Content": "This is main.cpp #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "8802ACB39BABC9B5E0EBBDE4208A4FFE06774D0C7A4A61DAFC0807797AAB3E02",
+          "Content": "This is main.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "shared.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@4"
+    },
+    {
+      "Branch": "main",
+      "Number": 5,
+      "Files": [
+        {
+          "Path": ".loreignore",
+          "Size": 20,
+          "Digest": "D65F372F81B618808C32CF04339CE0B78674176FE5E05FE3D90F53EDCCAF807B",
+          "Content": "*.tmp\nIntermediate/\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "24CFAFAA06985C8BDBE15783D90CE561C76E11A2D369442E76206CF4F1344FB7",
+          "Content": "This is main.cpp #3\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "85DCC1C2B7CDEDD040A04B6EA58DB2D87A5EEE1DB79360144192C6BB58025722",
+          "Content": "This is main.h #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "shared.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@5"
+    },
+    {
+      "Branch": "main",
+      "Number": 6,
+      "Files": [
+        {
+          "Path": ".loreignore",
+          "Size": 26,
+          "Digest": "CF479F9A25F2A1381050B1E628A450186DF3AA6B68B0E7F76401F10893E9395B",
+          "Content": "*.tmp\nIntermediate/\nLogs/\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/empty.txt",
+          "Size": 0,
+          "Digest": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": true
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "24CFAFAA06985C8BDBE15783D90CE561C76E11A2D369442E76206CF4F1344FB7",
+          "Content": "This is main.cpp #3\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "85DCC1C2B7CDEDD040A04B6EA58DB2D87A5EEE1DB79360144192C6BB58025722",
+          "Content": "This is main.h #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "shared.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@6"
+    },
+    {
+      "Branch": "main",
+      "Number": 7,
+      "Files": [
+        {
+          "Path": ".loreignore",
+          "Size": 26,
+          "Digest": "CF479F9A25F2A1381050B1E628A450186DF3AA6B68B0E7F76401F10893E9395B",
+          "Content": "*.tmp\nIntermediate/\nLogs/\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/empty.txt",
+          "Size": 0,
+          "Digest": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Readme.txt",
+          "Size": 22,
+          "Digest": "B26FCF9D6A323029C7B55F95EA4A4AC77D0329DC7752E044F09432E22680BA57",
+          "Content": "This is Readme.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": true
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "24CFAFAA06985C8BDBE15783D90CE561C76E11A2D369442E76206CF4F1344FB7",
+          "Content": "This is main.cpp #3\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "85DCC1C2B7CDEDD040A04B6EA58DB2D87A5EEE1DB79360144192C6BB58025722",
+          "Content": "This is main.h #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "shared.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@7"
+    },
+    {
+      "Branch": "main",
+      "Number": 8,
+      "Files": [
+        {
+          "Path": ".loreignore",
+          "Size": 26,
+          "Digest": "CF479F9A25F2A1381050B1E628A450186DF3AA6B68B0E7F76401F10893E9395B",
+          "Content": "*.tmp\nIntermediate/\nLogs/\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/data.txt",
+          "Size": 25,
+          "Digest": "977BB3B3DD3D02A5729B37D5009B5C4EF73F7CDB5028EF2814AB27E433D06F8E",
+          "Content": "This is Data/data.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Data/empty.txt",
+          "Size": 0,
+          "Digest": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "README.txt",
+          "Size": 22,
+          "Digest": "B26FCF9D6A323029C7B55F95EA4A4AC77D0329DC7752E044F09432E22680BA57",
+          "Content": "This is Readme.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": true
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "24CFAFAA06985C8BDBE15783D90CE561C76E11A2D369442E76206CF4F1344FB7",
+          "Content": "This is main.cpp #3\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.h",
+          "Size": 18,
+          "Digest": "85DCC1C2B7CDEDD040A04B6EA58DB2D87A5EEE1DB79360144192C6BB58025722",
+          "Content": "This is main.h #2\n",
+          "Executable": false
+        },
+        {
+          "Path": "shared.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "main@8"
+    },
+    {
+      "Branch": "preflight",
+      "Number": 4,
+      "Files": [
+        {
+          "Path": "Excluded/big.bin",
+          "Size": 288894,
+          "Digest": "44969D026ED4164DBE77D48D4D359E98AC4057008CAFD61723BE72BFF83E5FD4",
+          "Content": "",
+          "Executable": false
+        },
+        {
+          "Path": "Preflight/only.txt",
+          "Size": 30,
+          "Digest": "09D53AB81B427F2FD5EBE7C1631F94EBFF4111F979F34E49124ACDAC7587C504",
+          "Content": "This is Preflight/only.txt #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Source/A/B/c.cpp",
+          "Size": 28,
+          "Digest": "97A207B0EFF4F41782E4FFF41C71B578B72A12DE2FA51D146ED7F3781EF93847",
+          "Content": "This is Source/A/B/c.cpp #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "Tools/run.sh",
+          "Size": 19,
+          "Digest": "A4E0317EAFAB5CF1BC4A0041C7C8AEB6ECE56FE72E7B2B3017A8A6574614CD35",
+          "Content": "#!/bin/sh\necho run\n",
+          "Executable": false
+        },
+        {
+          "Path": "common.h",
+          "Size": 20,
+          "Digest": "08DC434F24F187D7D4E6BA4C686F5504225453C5C1070AECE8A88633F6BD2956",
+          "Content": "This is common.h #1\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.cpp",
+          "Size": 20,
+          "Digest": "4086B4E8E551B97999D6142FC1E5101D8B83F45BF0D4F364D018EB072802BFF4",
+          "Content": "This is main.cpp #4\n",
+          "Executable": false
+        },
+        {
+          "Path": "main.hpp",
+          "Size": 18,
+          "Digest": "8802ACB39BABC9B5E0EBBDE4208A4FFE06774D0C7A4A61DAFC0807797AAB3E02",
+          "Content": "This is main.h #1\n",
+          "Executable": false
+        }
+      ],
+      "Directories": [
+        "Data",
+        "Excluded",
+        "Preflight",
+        "Source",
+        "Source/A",
+        "Source/A/B",
+        "Tools"
+      ],
+      "Spec": "preflight@4"
+    }
+  ]
+}

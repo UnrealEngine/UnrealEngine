@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -107,84 +108,83 @@ namespace LoreDriver.Tests.Execution
 		#region NormalizeServerUrl Tests
 
 		[TestMethod]
-		public void NormalizeServerUrl_StripsProtocol_Https()
+		[DataRow("https://lore.example.com", "lore.example.com")]
+		[DataRow("http://lore.example.com", "lore.example.com")]
+		[DataRow("https://lore.example.com:8080", "lore.example.com")]
+		[DataRow("https://lore.example.com/api/v1", "lore.example.com")]
+		[DataRow("lore.example.com", "lore.example.com")]
+		[DataRow("grpc://lore.example.com", "lore.example.com")]
+		[DataRow("grpcs://lore.example.com", "lore.example.com")]
+		[DataRow("https://lore.example.com:443/v1/api", "lore.example.com")]
+		[DataRow("lore://127.0.0.1:41337", "127.0.0.1")]
+		[DataRow("lores://lore.example.com:41337/some/repo", "lore.example.com")]
+		public void NormalizeServerUrl_ReturnsHostOnly(string serverUrl, string expected)
 		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("https://lore.example.com");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
+			Assert.AreEqual(expected, LoreMaterializer.NormalizeServerUrl(serverUrl));
 		}
 
 		[TestMethod]
-		public void NormalizeServerUrl_StripsProtocol_Http()
+		[DynamicData(nameof(ServerUrlCombinations))]
+		public void NormalizeServerUrl_Combinations_ReturnsHostOnly(string scheme, string host, string port, string path)
 		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("http://lore.example.com");
+			Assert.AreEqual(host, LoreMaterializer.NormalizeServerUrl(BuildServerUrl(scheme, host, port, path)));
+		}
 
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
+		#endregion
+
+		#region GetCliServerAddress Tests
+
+		[TestMethod]
+		[DataRow("lore://127.0.0.1:41337", "lore://127.0.0.1:41337")]
+		[DataRow("lores://lore.example.com:41337", "lores://lore.example.com:41337")]
+		[DataRow("lores://lore.example.com", "lores://lore.example.com")]
+		[DataRow("lore://127.0.0.1:41337/some/repo", "lore://127.0.0.1:41337")]
+		[DataRow("LORE://127.0.0.1:41337", "lore://127.0.0.1:41337")]
+		[DataRow("https://lore.example.com:8080/api", "lore.example.com")]
+		[DataRow("grpcs://lore.example.com", "lore.example.com")]
+		[DataRow("lore.example.com", "lore.example.com")]
+		public void GetCliServerAddress_ReturnsWhatTheCliReceives(string serverUrl, string expected)
+		{
+			Assert.AreEqual(expected, LoreMaterializer.GetCliServerAddress(serverUrl));
 		}
 
 		[TestMethod]
-		public void NormalizeServerUrl_StripsPort()
+		[DynamicData(nameof(ServerUrlCombinations))]
+		public void GetCliServerAddress_Combinations_KeepsLoreUrlsAndReducesOthersToHost(string scheme, string host, string port, string path)
 		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("https://lore.example.com:8080");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
+			// The URI parser lower-cases the scheme
+			string expectedScheme = scheme == "LORE" ? "lore" : scheme;
+			string expected = expectedScheme is "lore" or "lores"
+				? $"{expectedScheme}://{host}{(port.Length > 0 ? ":" + port : String.Empty)}"
+				: host;
+			Assert.AreEqual(expected, LoreMaterializer.GetCliServerAddress(BuildServerUrl(scheme, host, port, path)));
 		}
 
-		[TestMethod]
-		public void NormalizeServerUrl_StripsPath()
+		private static IEnumerable<object[]> ServerUrlCombinations()
 		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("https://lore.example.com/api/v1");
+			foreach (string scheme in new[] { "https", "http", "grpc", "grpcs", "", "lore", "lores", "LORE" })
+			{
+				foreach (string host in new[] { "lore.example.com", "127.0.0.1" })
+				{
+					foreach (string port in new[] { "", "8080", "41337" })
+					{
+						foreach (string path in new[] { "", "/", "/a/b" })
+						{
+							// A host name with a port and no scheme parses as a URI whose scheme is the host name, and both methods return an empty string
+							if (scheme.Length == 0 && port.Length > 0 && host != "127.0.0.1")
+							{
+								continue;
+							}
 
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
+							yield return new object[] { scheme, host, port, path };
+						}
+					}
+				}
+			}
 		}
 
-		[TestMethod]
-		public void NormalizeServerUrl_HandlesHostnameOnly()
-		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("lore.example.com");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
-		}
-
-		[TestMethod]
-		public void NormalizeServerUrl_HandlesGrpcProtocol()
-		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("grpc://lore.example.com");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
-		}
-
-		[TestMethod]
-		public void NormalizeServerUrl_HandlesGrpcsProtocol()
-		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("grpcs://lore.example.com");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
-		}
-
-		[TestMethod]
-		public void NormalizeServerUrl_HandlesComplexUrl()
-		{
-			// Act
-			string result = LoreMaterializer.NormalizeServerUrl("https://lore.example.com:443/v1/api");
-
-			// Assert
-			Assert.AreEqual("lore.example.com", result);
-		}
+		private static string BuildServerUrl(string scheme, string host, string port, string path)
+			=> $"{(scheme.Length > 0 ? scheme + "://" : String.Empty)}{host}{(port.Length > 0 ? ":" + port : String.Empty)}{path}";
 
 		#endregion
 
@@ -484,6 +484,33 @@ namespace LoreDriver.Tests.Execution
 		#endregion
 
 		#region GetCliRevision Tests
+
+		private const string Signature = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+
+		[TestMethod]
+		[DataRow(IWorkspaceMaterializer.LatestChangeNumber, null, null, "main@HEAD")]
+		[DataRow(IWorkspaceMaterializer.LatestChangeNumber, null, "release", "release@HEAD")]
+		[DataRow(IWorkspaceMaterializer.LatestChangeNumber, "451126", null, "main@HEAD")]
+		[DataRow(IWorkspaceMaterializer.LatestChangeNumber, Signature, "release", "release@HEAD")]
+		[DataRow(451126, "451126", null, "main@451126")]
+		[DataRow(451126, "451126", "release", "release@451126")]
+		[DataRow(123, Signature, null, Signature)]
+		[DataRow(123, Signature, "release", Signature)]
+		[DataRow(12345, null, null, "main@12345")]
+		[DataRow(12345, "", "release", "release@12345")]
+		[DataRow(12345, null, "", "main@12345")]
+		public void GetCliRevision_Table(int changeNum, string? revisionHash, string? branch, string expected)
+		{
+			Assert.AreEqual(expected, LoreMaterializer.GetCliRevision(changeNum, revisionHash, branch));
+		}
+
+		[TestMethod]
+		[DataRow(0, null, null)]
+		[DataRow(-1, "", "main")]
+		public void GetCliRevision_NothingUsable_Throws(int changeNum, string? revisionHash, string? branch)
+		{
+			Assert.ThrowsExactly<WorkspaceMaterializationException>(() => LoreMaterializer.GetCliRevision(changeNum, revisionHash, branch));
+		}
 
 		[TestMethod]
 		public void GetCliRevision_LatestChangeNumber_ReturnsBranchHead()
