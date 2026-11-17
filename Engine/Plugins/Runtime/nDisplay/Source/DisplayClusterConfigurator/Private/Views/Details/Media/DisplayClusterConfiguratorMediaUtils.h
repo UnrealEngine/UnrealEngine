@@ -41,8 +41,11 @@ public:
 	/** Sets up a full-frame media object for its owner with the media initializer that supports it. Returns false if none does. */
 	bool InitializeMediaObjectForFullFrame(UObject* InMediaObject, const FMediaObjectOwnerInfo& InOwnerInfo) const;
 
-	/** Returns the owner info of the seamless bloom map's media (Stage Settings > Bloom Settings). */
-	static FMediaObjectOwnerInfo GetBloomMapOwnerInfo();
+	/**
+	 * Returns the owner info of a seamless bloom map's media: the ViewPoint's (Stage Settings > Bloom Settings) for an empty
+	 * camera name, or an ICVFX camera's (its Bloom Map), given the camera's index among its root actor's cameras in name order.
+	 */
+	static FMediaObjectOwnerInfo GetBloomMapOwnerInfo(const FString& InCameraName = FString(), uint8 InCameraIndex = 0);
 
 	/** Builds a picker of the classes derived from InBaseClass that can be instanced, with a None option. */
 	static TSharedRef<SWidget> MakeMediaClassPicker(UClass* InBaseClass, const FOnClassPicked& InOnClassPicked);

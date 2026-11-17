@@ -376,6 +376,9 @@ private:
 	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.TemporalFrames", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled&&CurrentConfigData.StageSettings.BloomSettings.bTemporalAntiAliasing"))
 	FDisplayClusterEditorPropertyReference BloomTemporalFramesRef;
 
+	UPROPERTY(EditAnywhere, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.bInnerFrustum", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
+	FDisplayClusterEditorPropertyReference BloomInnerFrustumRef;
+
 	// The map's transport is set with the nDisplay configuration, like the other media.
 	UPROPERTY(EditDefaultsOnly, Transient, Category = "Bloom", meta = (PropertyPath = "CurrentConfigData.StageSettings.BloomSettings.Encoding", EditConditionPath = "CurrentConfigData.StageSettings.BloomSettings.bEnabled"))
 	FDisplayClusterEditorPropertyReference BloomMapEncodingRef;

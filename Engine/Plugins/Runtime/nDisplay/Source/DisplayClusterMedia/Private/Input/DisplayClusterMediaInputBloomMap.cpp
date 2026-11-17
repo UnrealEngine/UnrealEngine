@@ -4,6 +4,7 @@
 
 #include "DisplayClusterMediaLog.h"
 
+#include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_Bloom.h"
 #include "DisplayClusterRootActor.h"
@@ -28,9 +29,11 @@ FDisplayClusterMediaInputBloomMap::FDisplayClusterMediaInputBloomMap(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	const FDisplayClusterConfiguration_BloomSettings& InBloomSettings,
+	const FString& InCameraId,
 	UMediaSource* InMediaSource
 )
 	: FDisplayClusterMediaInputBase(InMediaId, InClusterNodeId, InMediaSource)
+	, CameraId(InCameraId)
 	, MapSize(InBloomSettings.GetMapSize())
 	, bDecodePQ(InBloomSettings.Encoding == EDisplayClusterConfigurationBloomMapEncoding::PQ)
 	, TransportScale(InBloomSettings.GetTransportScale())
@@ -63,9 +66,9 @@ void FDisplayClusterMediaInputBloomMap::Stop()
 
 	if (TSharedPtr<IDisplayClusterViewportManagerProxy, ESPMode::ThreadSafe> ViewportManagerProxy = ViewportManagerProxyWeakPtr.Pin())
 	{
-		ENQUEUE_RENDER_COMMAND(DisplayClusterMediaBloomMapStop)([ViewportManagerProxy](FRHICommandListImmediate&)
+		ENQUEUE_RENDER_COMMAND(DisplayClusterMediaBloomMapStop)([CameraId = CameraId, ViewportManagerProxy](FRHICommandListImmediate&)
 			{
-				UE::DisplayCluster::Bloom::SetReceivedMap_RenderThread(*ViewportManagerProxy, nullptr);
+				SetMap_RenderThread(*ViewportManagerProxy, CameraId, nullptr);
 			});
 	}
 	ViewportManagerProxyWeakPtr.Reset();
@@ -75,11 +78,34 @@ void FDisplayClusterMediaInputBloomMap::Stop()
 
 void FDisplayClusterMediaInputBloomMap::OnPreSubmitViewFamilies(TArray<FSceneViewFamilyContext*>&)
 {
-	// A frame-locked source waits for each frame, and the map node stops sending while the bloom is off.
+	// A frame-locked source waits for each frame, so this reads only a map the map node sent: it stops sending while the
+	// bloom is off, and a camera's map while the camera needs none. A bloom map's source reads the frame before, so this
+	// frame reads what was decided last frame; reading every frame the map node sent also keeps it from waiting for acks.
 	const ADisplayClusterRootActor* RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor();
 	const UDisplayClusterConfigurationData* ConfigData = RootActor ? RootActor->GetConfigData() : nullptr;
-	if (!ConfigData || !ConfigData->StageSettings.BloomSettings.bEnabled)
+	bool bMapSentThisFrame = false;
+	if (ConfigData && CameraId.IsEmpty())
 	{
+		bMapSentThisFrame = ConfigData->StageSettings.BloomSettings.bEnabled;
+	}
+	else if (UDisplayClusterICVFXCameraComponent* Camera = ConfigData ? RootActor->GetComponentByName<UDisplayClusterICVFXCameraComponent>(CameraId) : nullptr)
+	{
+		bMapSentThisFrame = UE::DisplayCluster::Bloom::IsCameraMapSent(*RootActor, *Camera);
+	}
+
+	const bool bReadsMap = bMapSentLastFrame;
+	bMapSentLastFrame = bMapSentThisFrame;
+	if (!bReadsMap)
+	{
+		// The last map received would show an old eye's glow once the map is sent again, so the bloom stops using it.
+		if (TSharedPtr<IDisplayClusterViewportManagerProxy, ESPMode::ThreadSafe> ViewportManagerProxy = ViewportManagerProxyWeakPtr.Pin())
+		{
+			ENQUEUE_RENDER_COMMAND(DisplayClusterMediaBloomMapClear)([CameraId = CameraId, ViewportManagerProxy](FRHICommandListImmediate&)
+				{
+					SetMap_RenderThread(*ViewportManagerProxy, CameraId, nullptr);
+				});
+		}
+		ViewportManagerProxyWeakPtr.Reset();
 		return;
 	}
 
@@ -147,5 +173,17 @@ void FDisplayClusterMediaInputBloomMap::ImportMap_RenderThread(FRHICommandListIm
 	GraphBuilder.QueueTextureExtraction(MapCube, &PooledMap);
 	GraphBuilder.Execute();
 
-	UE::DisplayCluster::Bloom::SetReceivedMap_RenderThread(ViewportManagerProxy, PooledMap);
+	SetMap_RenderThread(ViewportManagerProxy, CameraId, PooledMap);
+}
+
+void FDisplayClusterMediaInputBloomMap::SetMap_RenderThread(IDisplayClusterViewportManagerProxy& ViewportManagerProxy, const FString& InCameraId, const TRefCountPtr<IPooledRenderTarget>& Map)
+{
+	if (InCameraId.IsEmpty())
+	{
+		UE::DisplayCluster::Bloom::SetReceivedMap_RenderThread(ViewportManagerProxy, Map);
+	}
+	else
+	{
+		UE::DisplayCluster::Bloom::SetReceivedCameraMap_RenderThread(ViewportManagerProxy, InCameraId, Map);
+	}
 }

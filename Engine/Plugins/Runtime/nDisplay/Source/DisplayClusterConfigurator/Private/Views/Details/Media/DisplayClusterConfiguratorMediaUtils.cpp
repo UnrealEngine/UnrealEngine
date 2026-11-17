@@ -73,14 +73,23 @@ bool FDisplayClusterConfiguratorMediaUtils::InitializeMediaObjectForFullFrame(UO
 	return false;
 }
 
-FMediaObjectOwnerInfo FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo()
+FMediaObjectOwnerInfo FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(const FString& InCameraName, uint8 InCameraIndex)
 {
-	// Map nodes and render nodes share one name, so their media objects pair up. Shared Memory Media stays on its host,
-	// which pairs each host's map node with that host's render nodes; a network stream goes from one map node to all.
+	// Map nodes and render nodes share one name per map, so their media objects pair up. Shared Memory Media stays on its
+	// host, which pairs each host's map node with that host's render nodes; a network stream goes from one map node to all.
+	// Each camera's map gets a name and stream of its own, apart from the ViewPoint's map and the camera's other media.
 	FMediaObjectOwnerInfo OwnerInfo;
 	OwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap;
-	OwnerInfo.OwnerName = TEXT("BloomMap");
-	OwnerInfo.OwnerUniqueIdx = 0;
+	if (InCameraName.IsEmpty())
+	{
+		OwnerInfo.OwnerName = TEXT("BloomMap");
+		OwnerInfo.OwnerUniqueIdx = 0;
+	}
+	else
+	{
+		OwnerInfo.OwnerName = FString::Printf(TEXT("BloomMap_%s"), *InCameraName);
+		OwnerInfo.OwnerUniqueIdx = static_cast<uint8>(FMath::Min(InCameraIndex + 1, static_cast<int32>(TNumericLimits<uint8>::Max())));
+	}
 	return OwnerInfo;
 }
 

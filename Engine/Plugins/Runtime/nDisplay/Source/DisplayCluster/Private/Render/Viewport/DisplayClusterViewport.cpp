@@ -414,7 +414,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 
 	SetupSceneViewImpl(ContextNum, World, InOutViewFamily, InOutView);
 
-	// nDisplay's bloom also renders in a movie render that adds its pass (FDisplayClusterViewport_RenderFeatures::bEnableBloom).
+	// nDisplay's bloom also renders in a movie render that adds its pass (FDisplayClusterViewport_RenderFeatures::bEnableSeamlessBloom).
 	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{
 		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);

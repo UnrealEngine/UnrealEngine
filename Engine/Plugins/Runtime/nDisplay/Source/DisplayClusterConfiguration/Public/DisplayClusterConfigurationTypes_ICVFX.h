@@ -563,6 +563,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = NDisplay, meta = (DisplayName = "Media", ShowOnlyInnerProperties))
 	FDisplayClusterConfigurationMediaICVFX Media;
 
+	/** The media this camera's seamless bloom map travels by, with Stage Settings > Bloom Settings > Inner Frustum on. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = NDisplay, meta = (DisplayName = "Bloom Map"))
+	FDisplayClusterConfiguration_BloomCameraMap BloomMap;
+
 	UPROPERTY()
 	FDisplayClusterConfigurationPostRender_BlurPostprocess PostprocessBlur;
 
@@ -983,7 +987,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chromakey")
 	FDisplayClusterConfigurationICVFX_GlobalChromakeySettings GlobalChromakey;
 
-	/** Bloom on the outer viewports that crosses viewport and cluster node edges without a seam. */
+	/** Bloom on the outer viewports, and optionally the inner frustum, that crosses viewport and cluster node edges without a seam. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bloom", meta = (DisplayName = "Bloom Settings"))
 	FDisplayClusterConfiguration_BloomSettings BloomSettings;
 };

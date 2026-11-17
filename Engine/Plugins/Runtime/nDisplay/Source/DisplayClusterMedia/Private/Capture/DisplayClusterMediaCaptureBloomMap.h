@@ -11,25 +11,31 @@ struct FDisplayClusterConfiguration_BloomSettings;
 
 
 /**
- * Bloom map output, on a map node. Every frame it renders a cube capture at the bloom ViewPoint's eye and sends it
- * through a media output, averaged down to the map size and packed into a 3 x 2 image of faces.
+ * Bloom map output, on a map node. Every frame it renders a cube capture at the bloom ViewPoint's eye, or at an ICVFX
+ * camera's eye for its inner frustum, and sends it through a media output, averaged down to the map size and packed
+ * into a 3 x 2 image of faces. A camera's map is sent only while its inner frustum renders and needs a map of its own.
  *
  * A capture larger than the map supersamples it. With temporal anti-aliasing the cube is turned by a different fraction
  * of a texel each frame and the map sent is the average of the last frames, each turned back to world axes.
  *
- * Enable Seamless Bloom and the ViewPoint are read every frame; the map's sizes, encoding and transport are fixed when
- * the capture is created.
+ * Enable Seamless Bloom, Inner Frustum and the ViewPoint are read every frame; the map's sizes, encoding and transport
+ * are fixed when the capture is created.
  */
 class FDisplayClusterMediaCaptureBloomMap
 	: public FDisplayClusterMediaCaptureBase
 {
 public:
 
-	/** The map renderer is shared by the node's bloom map outputs, which then send the same capture. */
+	/**
+	 * The map renderer is shared by the node's outputs of the same map, which then send the same capture.
+	 *
+	 * @param CameraId - Name of the ICVFX camera whose map is sent; empty for the ViewPoint's map
+	 */
 	FDisplayClusterMediaCaptureBloomMap(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
 		const FDisplayClusterConfiguration_BloomSettings& BloomSettings,
+		const FString& CameraId,
 		const TSharedRef<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe>& SharedMapRenderer,
 		UMediaOutput* MediaOutput,
 		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
@@ -64,6 +70,9 @@ private:
 	/** RenderMap's binding to the cluster post-tick */
 	FDelegateHandle PostTickHandle;
 
+	/** Name of the ICVFX camera whose map is sent; empty for the ViewPoint's map */
+	const FString CameraId;
+
 	/** Face size of the map sent */
 	const int32 MapSize;
 
@@ -85,6 +94,6 @@ private:
 	/** Whether the six faces fit in the image; the map is not sent otherwise */
 	bool bFacesFit = true;
 
-	/** Renders the capture and keeps the history the map is averaged from, shared by the node's bloom map outputs */
+	/** Renders the capture and keeps the history the map is averaged from, shared by the node's outputs of the same map */
 	const TSharedRef<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe> MapRenderer;
 };

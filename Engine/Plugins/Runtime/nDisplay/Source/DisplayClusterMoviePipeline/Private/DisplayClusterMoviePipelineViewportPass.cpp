@@ -508,7 +508,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 					RenderFeatures.bEnableOCIO = false;
 
 					// Nothing adds nDisplay's bloom pass to these view families, so the views keep the engine's bloom.
-					RenderFeatures.bEnableBloom = false;
+					RenderFeatures.bEnableSeamlessBloom = false;
 
 					ViewportManager->GetConfiguration().SetRenderFeatures(RenderFeatures);
 				}

@@ -14,6 +14,9 @@ class FSceneViewFamilyContext;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationViewport;
 class UDisplayClusterICVFXCameraComponent;
+class UMediaSource;
+struct FDisplayClusterConfigurationMediaOutputGroup;
+struct FDisplayClusterConfiguration_BloomSettings;
 
 
 /**
@@ -80,8 +83,17 @@ private:
 	/** ICVFX camera output initializer (uniform tiles) */
 	void InitializeICVFXCameraUniformTilesOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
 
-	/** Bloom map output (map nodes) and input (render nodes) initializer */
+	/** Bloom map output (map nodes) and input (render nodes) initializer, for the ViewPoint's map and with Inner Frustum each ICVFX camera's */
 	void InitializeBloomMap(const ADisplayClusterRootActor* RootActor, const FString& RootActorName, const FString& ClusterNodeId);
+
+	/** Creates the node's outputs and input of one bloom map: an ICVFX camera's, or the ViewPoint's for an empty CameraId */
+	void InitializeBloomMapMedia(
+		const FDisplayClusterConfiguration_BloomSettings& BloomSettings,
+		const FString& CameraId,
+		const TArray<FDisplayClusterConfigurationMediaOutputGroup>& MediaOutputGroups,
+		UMediaSource* MediaSource,
+		const FString& RootActorName,
+		const FString& ClusterNodeId);
 
 private:
 

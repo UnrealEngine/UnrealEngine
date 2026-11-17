@@ -16,10 +16,10 @@ struct FDisplayClusterViewport_RenderFeatures
 	// Apply warp blend to the viewports.
 	uint8 bEnableWarpBlend : 1 = 1;
 
-	// Replace the engine's bloom on the outer viewports with nDisplay's seamless bloom, when the Stage Settings turn it on.
-	// Clear it when the views are rendered without the nDisplay view extensions and nothing adds the bloom pass in their place,
-	// or they would get no bloom at all.
-	uint8 bEnableBloom : 1 = 1;
+	// Replace the engine's bloom on the outer viewports, and on the inner frustum, with nDisplay's seamless bloom, when the
+	// Stage Settings turn it on. Clear it when the views are rendered without the nDisplay view extensions and nothing adds the
+	// bloom pass in their place, or they would get no bloom at all.
+	uint8 bEnableSeamlessBloom : 1 = 1;
 
 public: // ICVFX features
 

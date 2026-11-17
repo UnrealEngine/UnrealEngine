@@ -7,6 +7,7 @@
 #include "Components/DisplayClusterICVFXCameraComponent.h"
 
 #include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterConfigurationTypes_Bloom.h"
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfiguratorUtils.h"
@@ -16,6 +17,7 @@
 #include "IPropertyUtilities.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
+#include "UObject/UnrealType.h"
 
 
 #define LOCTEXT_NAMESPACE "FDisplayClusterConfiguratorMediaFullFrameCustomizationBase"
@@ -35,6 +37,17 @@ FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::~FDisplayClusterConf
 
 void FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
+	bBloomCameraMapMedia = false;
+	for (TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle->GetParentHandle(); ParentHandle.IsValid(); ParentHandle = ParentHandle->GetParentHandle())
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(ParentHandle->GetProperty());
+		if (StructProperty && StructProperty->Struct == FDisplayClusterConfiguration_BloomCameraMap::StaticStruct())
+		{
+			bBloomCameraMapMedia = true;
+			break;
+		}
+	}
+
 	if (CVarMediaAutoInitializationEnabled.GetValueOnGameThread())
 	{
 		// Subscribe for change callbacks
@@ -161,6 +174,12 @@ bool FDisplayClusterConfiguratorMediaFullFrameCustomizationBase::GetOwnerData(co
 			{
 				if (ICVFXCameras[CameraIdx]->GetName().Equals(OrigCameraName, ESearchCase::IgnoreCase))
 				{
+					if (bBloomCameraMapMedia)
+					{
+						OutOwnerInfo = FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(OrigCameraName, CameraIdx);
+						return true;
+					}
+
 					OutOwnerInfo.OwnerType = FMediaObjectOwnerInfo::EMediaObjectOwnerType::ICVFXCamera;
 					OutOwnerInfo.OwnerName = OrigCameraName;
 					OutOwnerInfo.OwnerUniqueIdx = CameraIdx;

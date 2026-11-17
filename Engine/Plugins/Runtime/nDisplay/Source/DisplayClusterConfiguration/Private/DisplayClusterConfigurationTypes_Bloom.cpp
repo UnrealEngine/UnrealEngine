@@ -21,36 +21,56 @@ namespace UE::DisplayClusterConfiguration::Bloom
 		return static_cast<int32>(FMath::RoundUpToPowerOfTwo(static_cast<uint32>(FMath::Clamp(InSize, InMinSize, InMaxSize))));
 	}
 
+	static TArray<FDisplayClusterConfigurationMediaOutputGroup> GetNodeMediaOutputGroups(const TArray<FDisplayClusterConfigurationMediaOutputGroup>& InGroups, const FString& InClusterNodeId)
+	{
+		TArray<FDisplayClusterConfigurationMediaOutputGroup> Result;
+		for (const FDisplayClusterConfigurationMediaOutputGroup& Group : InGroups)
+		{
+			if (IsValid(Group.MediaOutput) && ContainsNode(Group.ClusterNodes, InClusterNodeId))
+			{
+				Result.Add(Group);
+			}
+		}
+
+		return Result;
+	}
+
+	static UMediaSource* GetNodeMediaSource(const TArray<FDisplayClusterConfigurationMediaInputGroup>& InGroups, const FString& InClusterNodeId)
+	{
+		for (const FDisplayClusterConfigurationMediaInputGroup& Group : InGroups)
+		{
+			if (IsValid(Group.MediaSource) && ContainsNode(Group.ClusterNodes, InClusterNodeId))
+			{
+				return Group.MediaSource;
+			}
+		}
+
+		return nullptr;
+	}
+
 	// Transport Exposure's range, which keeps the transport scale a finite, non-zero float.
 	static constexpr float MinTransportExposure = -20.f;
 	static constexpr float MaxTransportExposure = 40.f;
 }
 
+TArray<FDisplayClusterConfigurationMediaOutputGroup> FDisplayClusterConfiguration_BloomCameraMap::GetMapMediaOutputGroups(const FString& InClusterNodeId) const
+{
+	return UE::DisplayClusterConfiguration::Bloom::GetNodeMediaOutputGroups(MediaOutputGroups, InClusterNodeId);
+}
+
+UMediaSource* FDisplayClusterConfiguration_BloomCameraMap::GetMapMediaSource(const FString& InClusterNodeId) const
+{
+	return UE::DisplayClusterConfiguration::Bloom::GetNodeMediaSource(MediaInputGroups, InClusterNodeId);
+}
+
 TArray<FDisplayClusterConfigurationMediaOutputGroup> FDisplayClusterConfiguration_BloomSettings::GetMapMediaOutputGroups(const FString& InClusterNodeId) const
 {
-	TArray<FDisplayClusterConfigurationMediaOutputGroup> Result;
-	for (const FDisplayClusterConfigurationMediaOutputGroup& Group : MediaOutputGroups)
-	{
-		if (IsValid(Group.MediaOutput) && UE::DisplayClusterConfiguration::Bloom::ContainsNode(Group.ClusterNodes, InClusterNodeId))
-		{
-			Result.Add(Group);
-		}
-	}
-
-	return Result;
+	return UE::DisplayClusterConfiguration::Bloom::GetNodeMediaOutputGroups(MediaOutputGroups, InClusterNodeId);
 }
 
 UMediaSource* FDisplayClusterConfiguration_BloomSettings::GetMapMediaSource(const FString& InClusterNodeId) const
 {
-	for (const FDisplayClusterConfigurationMediaInputGroup& Group : MediaInputGroups)
-	{
-		if (IsValid(Group.MediaSource) && UE::DisplayClusterConfiguration::Bloom::ContainsNode(Group.ClusterNodes, InClusterNodeId))
-		{
-			return Group.MediaSource;
-		}
-	}
-
-	return nullptr;
+	return UE::DisplayClusterConfiguration::Bloom::GetNodeMediaSource(MediaInputGroups, InClusterNodeId);
 }
 
 int32 FDisplayClusterConfiguration_BloomSettings::GetMapSize() const

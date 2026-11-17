@@ -4,6 +4,7 @@
 
 #include "DisplayClusterMediaLog.h"
 
+#include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_Bloom.h"
 #include "DisplayClusterRootActor.h"
@@ -22,11 +23,13 @@ FDisplayClusterMediaCaptureBloomMap::FDisplayClusterMediaCaptureBloomMap(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	const FDisplayClusterConfiguration_BloomSettings& InBloomSettings,
+	const FString& InCameraId,
 	const TSharedRef<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe>& InMapRenderer,
 	UMediaOutput* InMediaOutput,
 	UDisplayClusterMediaOutputSynchronizationPolicy* InSyncPolicy
 )
 	: FDisplayClusterMediaCaptureBase(InMediaId, InClusterNodeId, InMediaOutput, InSyncPolicy)
+	, CameraId(InCameraId)
 	, MapSize(InBloomSettings.GetMapSize())
 	, CaptureSize(InBloomSettings.GetCaptureSize())
 	, TemporalFrames(InBloomSettings.GetTemporalFrames())
@@ -109,14 +112,21 @@ void FDisplayClusterMediaCaptureBloomMap::RenderMap()
 	}
 
 	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
-	if (!BloomSettings.bEnabled)
+	UDisplayClusterICVFXCameraComponent* Camera = CameraId.IsEmpty() ? nullptr : RootActor->GetComponentByName<UDisplayClusterICVFXCameraComponent>(CameraId);
+
+	// The render nodes read a camera's map on the frames after this sends one.
+	const bool bSendsMap = CameraId.IsEmpty() ? BloomSettings.bEnabled : Camera && UE::DisplayCluster::Bloom::IsCameraMapSent(*RootActor, *Camera);
+	if (!bSendsMap)
 	{
 		MapRenderer->Release_GameThread();
 		return;
 	}
 
 	UE::DisplayCluster::Bloom::FMapCaptureFrame Frame;
-	if (!MapRenderer->RenderCapture_GameThread(*RootActor, BloomSettings.ViewPoint, CaptureSize, TemporalFrames, Frame))
+	const bool bCaptured = Camera
+		? MapRenderer->RenderCameraCapture_GameThread(*RootActor, *Camera, CaptureSize, TemporalFrames, Frame)
+		: MapRenderer->RenderCapture_GameThread(*RootActor, BloomSettings.ViewPoint, CaptureSize, TemporalFrames, Frame);
+	if (!bCaptured)
 	{
 		UE_LOGF(LogDisplayClusterMedia, Verbose, "Bloom map '%ls': no capture this frame.", *GetMediaId());
 		return;

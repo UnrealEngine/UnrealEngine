@@ -520,17 +520,39 @@ void FDisplayClusterMediaModule::InitializeBloomMap(const ADisplayClusterRootAct
 	}
 
 	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
+	InitializeBloomMapMedia(BloomSettings, FString(), BloomSettings.GetMapMediaOutputGroups(ClusterNodeId), BloomSettings.GetMapMediaSource(ClusterNodeId), RootActorName, ClusterNodeId);
 
-	// The node's outputs send the same map, rendered once a frame.
+	if (BloomSettings.bInnerFrustum)
+	{
+		TArray<UDisplayClusterICVFXCameraComponent*> ICVFXCameraComponents;
+		RootActor->GetComponents(ICVFXCameraComponents);
+
+		for (const UDisplayClusterICVFXCameraComponent* const ICVFXCameraComponent : ICVFXCameraComponents)
+		{
+			const FDisplayClusterConfiguration_BloomCameraMap& CameraMap = ICVFXCameraComponent->GetCameraSettingsICVFX().RenderSettings.BloomMap;
+			InitializeBloomMapMedia(BloomSettings, ICVFXCameraComponent->GetCameraUniqueId(), CameraMap.GetMapMediaOutputGroups(ClusterNodeId), CameraMap.GetMapMediaSource(ClusterNodeId), RootActorName, ClusterNodeId);
+		}
+	}
+}
+
+void FDisplayClusterMediaModule::InitializeBloomMapMedia(
+	const FDisplayClusterConfiguration_BloomSettings& BloomSettings,
+	const FString& CameraId,
+	const TArray<FDisplayClusterConfigurationMediaOutputGroup>& MediaOutputGroups,
+	UMediaSource* MediaSource,
+	const FString& RootActorName,
+	const FString& ClusterNodeId)
+{
+	// The node's outputs of a map send the same map, rendered once a frame.
 	const TSharedRef<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe> MapRenderer = MakeShared<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe>();
 
 	uint8 CaptureIdx = 0;
-	for (const FDisplayClusterConfigurationMediaOutputGroup& MediaOutputItem : BloomSettings.GetMapMediaOutputGroups(ClusterNodeId))
+	for (const FDisplayClusterConfigurationMediaOutputGroup& MediaOutputItem : MediaOutputGroups)
 	{
 		const FString MediaCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
 			DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
 			DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::BloomMap,
-			ClusterNodeId, RootActorName, FString(), CaptureIdx);
+			ClusterNodeId, RootActorName, CameraId, CaptureIdx);
 
 		UE_LOGF(LogDisplayClusterMedia, Log, "Initializing bloom map capture [%u]: '%ls'", CaptureIdx, *MediaCaptureId);
 
@@ -538,6 +560,7 @@ void FDisplayClusterMediaModule::InitializeBloomMap(const ADisplayClusterRootAct
 			MediaCaptureId,
 			ClusterNodeId,
 			BloomSettings,
+			CameraId,
 			MapRenderer,
 			MediaOutputItem.MediaOutput,
 			MediaOutputItem.OutputSyncPolicy);
@@ -547,12 +570,12 @@ void FDisplayClusterMediaModule::InitializeBloomMap(const ADisplayClusterRootAct
 		++CaptureIdx;
 	}
 
-	if (UMediaSource* MediaSource = BloomSettings.GetMapMediaSource(ClusterNodeId))
+	if (MediaSource)
 	{
 		const FString MediaInputId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
 			DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Input,
 			DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::BloomMap,
-			ClusterNodeId, RootActorName, FString(), 0);
+			ClusterNodeId, RootActorName, CameraId, 0);
 
 		UE_LOGF(LogDisplayClusterMedia, Log, "Initializing bloom map input '%ls'", *MediaInputId);
 
@@ -560,6 +583,7 @@ void FDisplayClusterMediaModule::InitializeBloomMap(const ADisplayClusterRootAct
 			MediaInputId,
 			ClusterNodeId,
 			BloomSettings,
+			CameraId,
 			MediaSource);
 
 		InputDevices.Emplace(MediaInputId, MoveTemp(NewBloomMapInput));

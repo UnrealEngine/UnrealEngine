@@ -71,7 +71,7 @@ namespace UE::DisplayClusterMoviePipeline
 			RenderFeatures.bEnableOCIO = bIncludeOCIO;
 
 			// nDisplay's seamless bloom, when the Stage Settings turn it on: ApplyViewportSettingsToSceneView() adds its pass.
-			RenderFeatures.bEnableBloom = bAllowSeamlessBloom;
+			RenderFeatures.bEnableSeamlessBloom = bAllowSeamlessBloom;
 
 			return RenderFeatures;
 		}

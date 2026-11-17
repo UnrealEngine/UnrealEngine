@@ -143,7 +143,7 @@ void FDisplayClusterMovieGraphRenderCameraSource::ApplyViewportSettingsToSceneVi
 	}
 
 	// The seamless bloom pass, for the views that SetupSceneView() above hands over from the engine's bloom.
-	if (RenderSettings->GetRenderFeatures().bEnableBloom)
+	if (RenderSettings->GetRenderFeatures().bEnableSeamlessBloom)
 	{
 		InOutViewFamily.ViewExtensions.Add(MakeShareable(new FDisplayClusterMoviePipelineBloomViewExtension(DCViewport->GetViewportProxy(), static_cast<uint32>(ContextNum))));
 	}

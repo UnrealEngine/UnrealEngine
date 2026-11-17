@@ -69,6 +69,9 @@ protected:
 
 	/** MediaSource or MediaOutput property handle, depending on the child implementation. */
 	TSharedPtr<IPropertyHandle> MediaObjectHandle;
+
+	/** Whether the media is an ICVFX camera's seamless bloom map's (its Bloom Map) rather than the camera's own. */
+	bool bBloomCameraMapMedia = false;
 };
 
 
