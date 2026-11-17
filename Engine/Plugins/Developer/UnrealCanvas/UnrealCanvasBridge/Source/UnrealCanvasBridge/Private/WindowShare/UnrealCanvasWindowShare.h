@@ -19,11 +19,13 @@
  *   UnrealCanvas.WindowShare.Close [ShareId|all]                closes a share (the newest by default)
  *   UnrealCanvas.WindowShare.Status                              logs the stream port and the shares
  *   UnrealCanvas.WindowShare.Shot <ShareId> <File.png>           writes the share's next frame (0: the newest share)
+ *   UnrealCanvas.WindowShare.ShotGpu <ShareId> <File.png>        writes the share's next GPU composite
  *
  * The window is routed with a proxy tab manager set only for the open call, placed in a part of the null
  * application's virtual desktop no other window uses, and captured from its back buffer (FUnrealCanvasWindowCapture).
  * Frames and input go over FUnrealCanvasWindowStreamer's port, which the editor registry entry carries as
- * windowSharePort once the first share opens.
+ * windowSharePort once the first share opens. While a client asks for it, a share is also composited on the GPU and
+ * published as a SharedMemoryMedia texture named UnrealCanvasWindow.<pid>.<salt>.<windowId>, which the frames name.
  */
 namespace UE::UnrealCanvasBridge::WindowShare
 {

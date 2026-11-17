@@ -25,6 +25,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "UnrealCanvasBridgeModule.h"
+#include "UnrealCanvasSharedTextureOutput.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
 #include "WindowShare/UnrealCanvasWindowCapture.h"
@@ -59,6 +60,16 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	static FAutoConsoleVariableRef CVarWrapApplication(TEXT("UnrealCanvas.WindowShare.WrapApplication"), GWrapApplication,
 		TEXT("While windows are shared, stand in for the null platform application, so popups are clamped to the shared window "
 			 "they open in, the held modifier keys are reported, and the cursor shape reaches the stream. Read when the first share opens."));
+
+	static bool GGpuComposite = true;
+	static FAutoConsoleVariableRef CVarGpuComposite(TEXT("UnrealCanvas.WindowShare.GpuComposite"), GGpuComposite,
+		TEXT("Composite a share on the GPU and publish it as a SharedMemoryMedia texture while a client asks for that (the stream's "
+			 "Configure message), so a host that draws live punches shows the window with a GPU copy. Off, every client draws "
+			 "the stream's pixels."));
+
+	/** A share's output is kept this long after the last client that wanted it went, so a client that reconnects (a
+	 *  server restart, a page reload) finds the same textures. */
+	static constexpr double SharedTextureGraceSeconds = 2.0;
 
 	/** At most this many shares at once: every window is painted every frame offscreen, watched or not. */
 	static constexpr int32 MaxShares = 4;
@@ -161,6 +172,14 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		bool bDeletePending = false;
 		TArray<FString> PendingShots;
 		uint32 ShotAfterFrameId = 0;
+		/** GPU composites asked for and not yet back (UnrealCanvas.WindowShare.ShotGpu). */
+		int32 PendingGpuShots = 0;
+		/** When the host is next read back at the highest pixel rate the clients asked for (NextPixelsDueTime). */
+		double NextReadbackTime = 0.0;
+		/** Publishes the GPU composite while a client wants the shared texture; from FManager's pool. */
+		TSharedPtr<FUnrealCanvasSharedTextureOutput, ESPMode::ThreadSafe> SharedOutput;
+		/** When a client last wanted the shared texture, for SharedTextureGraceSeconds. */
+		double SharedTextureWantedTime = 0.0;
 	};
 
 	static ECursorShape ToCursorShape(EMouseCursor::Type Type)
@@ -378,6 +397,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 		void LogStatus();
 		void RequestShot(uint32 ShareId, const FString& Path);
+		void RequestGpuShot(uint32 ShareId, const FString& Path);
 		void SetHidden(uint32 ShareId, bool bHidden);
 
 	private:
@@ -385,6 +405,11 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		void Shutdown();
 		void CloseForQuit();
 		void OnPreTick(float DeltaTime);
+		void OnPostTick(float DeltaTime);
+		/** Starts, keeps or stops the share's SharedMemoryMedia output for what the clients want, and ticks it. */
+		void UpdateSharedOutput(FShare& Share, bool bWanted, double Now);
+		/** Stops the share's output and puts it back in the pool. Flushes rendering if the output was started. */
+		void ReleaseSharedOutput(FShare& Share);
 		void EnsureRunning();
 		void EnsureWorkArea();
 		void KeepSlotsClear(const FPlatformRect& Original);
@@ -417,8 +442,18 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		FUnrealCanvasWindowStreamer Streamer;
 		FUnrealCanvasWindowCapture Capture;
 		TSharedPtr<FShareApplication> Application;
+		/** Outputs no share uses now, kept for the next: a capture that is let go keeps its GPU resources until garbage
+		 *  collection. At most MaxShares exist. Released at shutdown, while the capture objects can still be. */
+		TArray<TSharedRef<FUnrealCanvasSharedTextureOutput, ESPMode::ThreadSafe>> IdleOutputs;
 		FSimpleMulticastDelegate StreamPortChanged;
 		FDelegateHandle PreTickHandle;
+		FDelegateHandle PostTickHandle;
+		/** GFrameCounter at the last Slate tick. A Slate tick that sees it again is nested in a modal loop or a slow task,
+		 *  which ends no engine frame, so no capture can take a frame. */
+		uint64 LastPreTickFrameCounter = ~uint64(0);
+		bool bInNestedTick = false;
+		/** Some plan asks for the GPU composite, so the post tick enqueues it. */
+		bool bAnyGpuComposite = false;
 		FDelegateHandle AssetClosedHandle;
 		FDelegateHandle AssetsPreDeleteHandle;
 		FDelegateHandle EditorPreExitHandle;
@@ -455,6 +490,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		for (const TSharedRef<FShare>& Share : Shares)
 		{
 			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] share %u (%ls): %ls", Share->Id, *Share->AssetPath, LexToString(EClosedReason::EditorQuitting));
+			ReleaseSharedOutput(Share.Get());
 			Streamer.MarkClosed(Share->Id, EClosedReason::EditorQuitting);
 		}
 		Shares.Reset();
@@ -462,12 +498,22 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		Streamer.FlushClosedFrames(0.25);
 		UninstallApplication();
 		Capture.Stop();
+		// After the capture's flush, which let go of the last plans that held them.
+		IdleOutputs.Reset();
 		Streamer.Stop();
-		if (PreTickHandle.IsValid() && FSlateApplication::IsInitialized())
+		if (FSlateApplication::IsInitialized())
 		{
-			FSlateApplication::Get().OnPreTick().Remove(PreTickHandle);
+			if (PreTickHandle.IsValid())
+			{
+				FSlateApplication::Get().OnPreTick().Remove(PreTickHandle);
+			}
+			if (PostTickHandle.IsValid())
+			{
+				FSlateApplication::Get().OnPostTick().Remove(PostTickHandle);
+			}
 		}
 		PreTickHandle.Reset();
+		PostTickHandle.Reset();
 		if (AssetClosedHandle.IsValid() && GEditor)
 		{
 			if (UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
@@ -646,6 +692,12 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		if (!PreTickHandle.IsValid())
 		{
 			PreTickHandle = FSlateApplication::Get().OnPreTick().AddRaw(this, &FManager::OnPreTick);
+		}
+		if (!PostTickHandle.IsValid())
+		{
+			// Slate draws every window of a tick in one render command before the post tick, so a command queued here
+			// runs after every window's back buffer callback of the tick, and before the engine frame ends.
+			PostTickHandle = FSlateApplication::Get().OnPostTick().AddRaw(this, &FManager::OnPostTick);
 		}
 		if (!AssetClosedHandle.IsValid())
 		{
@@ -994,7 +1046,42 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 		Share.Host.Reset();
 		Share.TabManager.Reset();
+		// Before the closed frame: a client that reads it no longer finds the name published.
+		ReleaseSharedOutput(Share);
 		Streamer.MarkClosed(Share.Id, Reason);
+	}
+
+	void FManager::UpdateSharedOutput(FShare& Share, bool bWanted, double Now)
+	{
+		if (bWanted)
+		{
+			Share.SharedTextureWantedTime = Now;
+		}
+		const bool bCanPublish = GGpuComposite && FUnrealCanvasSharedTextureOutput::IsSupported() && !Capture.IsGpuCompositeUnsupported(Share.Id);
+		const bool bInGrace = Share.SharedOutput.IsValid() && Now - Share.SharedTextureWantedTime < SharedTextureGraceSeconds;
+		if (!bCanPublish || (!bWanted && !bInGrace))
+		{
+			ReleaseSharedOutput(Share);
+			return;
+		}
+		if (!Share.SharedOutput.IsValid())
+		{
+			Share.SharedOutput = IdleOutputs.Num() > 0 ? IdleOutputs.Pop(EAllowShrinking::No) : MakeShared<FUnrealCanvasSharedTextureOutput, ESPMode::ThreadSafe>();
+			// One name for the share's whole life, resizes included; share ids are never reused in a session.
+			Share.SharedOutput->Start(FString::Printf(TEXT("%s.%u"), *FUnrealCanvasSharedTextureOutput::MakeProcessUniqueName(TEXT("UnrealCanvasWindow")), Share.Id));
+		}
+		Share.SharedOutput->Tick();
+	}
+
+	void FManager::ReleaseSharedOutput(FShare& Share)
+	{
+		if (!Share.SharedOutput.IsValid())
+		{
+			return;
+		}
+		Share.SharedOutput->Stop();
+		IdleOutputs.Add(Share.SharedOutput.ToSharedRef());
+		Share.SharedOutput.Reset();
 	}
 
 	void FManager::Close(uint32 ShareId, EClosedReason Reason)
@@ -1056,6 +1143,9 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			AverageFrameMs, Stats.Copies, Stats.Copies ? Stats.CopyMs / Stats.Copies : 0.0, Stats.Conversions,
 			Stats.Conversions ? Stats.ConvertMs / Stats.Conversions : 0.0, Stats.Composites,
 			Stats.Composites ? Stats.CompositeMs / Stats.Composites : 0.0, Stats.Skipped, Stats.StallSubmits);
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] GPU path %ls (shared textures %ls): layer copies %llu, composites %llu, published %llu%ls",
+			GGpuComposite ? TEXT("on") : TEXT("off"), FUnrealCanvasSharedTextureOutput::IsSupported() ? TEXT("supported") : TEXT("not supported by this RHI"),
+			Stats.GpuCopies, Stats.GpuComposites, Stats.GpuPublishes, bInNestedTick ? TEXT("; in a nested Slate tick, publishing paused") : TEXT(""));
 		for (const TSharedRef<FShare>& Share : Shares)
 		{
 			uint32 FrameId = 0;
@@ -1067,6 +1157,12 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				Share->Host.IsValid() && Share->Host->IsActive() ? TEXT("yes") : TEXT("no"),
 				FrameId, Frame.IsValid() ? Frame->Width : 0, Frame.IsValid() ? Frame->Height : 0, Frame.IsValid() ? Frame->Layers : 0,
 				Share->Popups.Num(), Share->AppliedSeq);
+			FUnrealCanvasWindowShareDemand Demand;
+			const bool bWanted = Streamer.GetShareDemand(Share->Id, Demand);
+			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare]     clients %ls, pixel rate %d, shared texture %ls; output %ls%ls",
+				bWanted ? TEXT("watching") : TEXT("none"), Demand.MaxPixelFps, Demand.bSharedTexture ? TEXT("wanted") : TEXT("not wanted"),
+				Share->SharedOutput.IsValid() ? *Share->SharedOutput->Describe() : TEXT("none"),
+				Capture.IsGpuCompositeUnsupported(Share->Id) ? TEXT(" (a window's back buffer is float: the GPU path cannot composite it)") : TEXT(""));
 		}
 		TArray<TSharedRef<SWindow>> Ordered;
 		FSlateApplication::Get().GetAllVisibleWindowsOrdered(Ordered);
@@ -1092,6 +1188,18 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		Share->PendingShots.Add(Path);
 	}
 
+	void FManager::RequestGpuShot(uint32 ShareId, const FString& Path)
+	{
+		FShare* Share = ShareId == 0 ? NewestShare() : FindShare(ShareId);
+		if (!Share)
+		{
+			UE_LOGF(LogUnrealCanvasBridge, Warning, "[WindowShare] no share %u", ShareId);
+			return;
+		}
+		++Share->PendingGpuShots;
+		Capture.RequestGpuShot(Share->Id, Path);
+	}
+
 	void FManager::SetHidden(uint32 ShareId, bool bHidden)
 	{
 		FShare* Share = ShareId == 0 ? NewestShare() : FindShare(ShareId);
@@ -1114,6 +1222,21 @@ namespace UE::UnrealCanvasBridge::WindowShare
 
 	void FManager::WriteShots()
 	{
+		for (const FUnrealCanvasWindowCapture::FGpuShot& Shot : Capture.TakeGpuShots())
+		{
+			if (FShare* Share = FindShare(Shot.ShareId))
+			{
+				Share->PendingGpuShots = FMath::Max(0, Share->PendingGpuShots - 1);
+			}
+			IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+			const TSharedPtr<IImageWrapper> Png = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+			const bool bSaved = Shot.Pixels.Num() > 0 && Png.IsValid()
+				&& Png->SetRaw(Shot.Pixels.GetData(), Shot.Pixels.Num() * sizeof(FColor), Shot.Size.X, Shot.Size.Y, ERGBFormat::BGRA, 8)
+				&& FFileHelper::SaveArrayToFile(Png->GetCompressed(), *Shot.Path);
+			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] share %u GPU composite (%dx%d) %ls %ls", Shot.ShareId, Shot.Size.X, Shot.Size.Y,
+				bSaved ? TEXT("written to") : TEXT("NOT written to"), *Shot.Path);
+		}
+
 		for (const TSharedRef<FShare>& Share : Shares)
 		{
 			if (Share->PendingShots.Num() == 0)
@@ -1419,6 +1542,11 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			OnTop.Add(&Window.Get());
 		}
 
+		// The engine frame cannot end inside a modal loop or a slow task, so no capture takes a frame until it does.
+		const bool bPublishPaused = bInNestedTick || Slate.GetActiveModalWindow().IsValid();
+		const double Now = FPlatformTime::Seconds();
+		bAnyGpuComposite = false;
+
 		TArray<FUnrealCanvasWindowCapture::FPlan> Plans;
 		for (const TSharedRef<FShare>& Share : Shares)
 		{
@@ -1427,6 +1555,23 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			{
 				continue;
 			}
+
+			FUnrealCanvasWindowShareDemand Demand;
+			const bool bWanted = Streamer.GetShareDemand(Share->Id, Demand);
+			UpdateSharedOutput(Share.Get(), bWanted && Demand.bSharedTexture, Now);
+			const FVector2D HostSize = Share->Host->GetSizeInScreen();
+			FUnrealCanvasWindowShareState State;
+			State.Width = FMath::RoundToInt32(HostSize.X);
+			State.Height = FMath::RoundToInt32(HostSize.Y);
+			State.DpiScale = Share->DpiScale;
+			State.Cursor = GetCursorShape(Share.Get());
+			if (Share->SharedOutput.IsValid() && Share->SharedOutput->IsPublishing())
+			{
+				State.SharedTextureName = Share->SharedOutput->GetUniqueName();
+				State.bSharedTexturePaused = bPublishPaused;
+			}
+			Streamer.SetShareState(Share->Id, State);
+
 			const int32 HostIndex = Ordered.IndexOfByKey(Share->Host.ToSharedRef());
 			if (HostIndex == INDEX_NONE)
 			{
@@ -1438,7 +1583,7 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			Plan.ShareId = Share->Id;
 			Plan.AppliedSeq = Share->AppliedSeq;
 			Plan.AppliedTime = Share->AppliedTime;
-			Plan.Cursor = GetCursorShape(Share.Get());
+			Plan.Cursor = State.Cursor;
 			Plan.Layers.Add({Share->Host.Get(), FIntPoint::ZeroValue, 1.0f});
 			auto AddLayer = [&Plan, &Share, &HostRect, &HostPosition, this](const TSharedRef<SWindow>& Window)
 			{
@@ -1461,7 +1606,21 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			{
 				AddLayer(Window);
 			}
-			Plan.bActive = GAlwaysCapture || Share->PendingShots.Num() > 0 || Streamer.IsShareWanted(Share->Id);
+			const bool bShotPending = Share->PendingShots.Num() > 0;
+			Plan.bActive = GAlwaysCapture || bShotPending || Share->PendingGpuShots > 0 || bWanted;
+			// A client that never sent Configure wants every frame, so the readback is paced only when every client
+			// watching asked for less.
+			const bool bPaced = Demand.MaxPixelFps > 0 && Demand.MaxPixelFps < EveryFramePixelFps;
+			const bool bPacedDue = bPaced && Now >= Share->NextReadbackTime;
+			Plan.bReadback = GAlwaysCapture || bShotPending || Demand.MaxPixelFps == EveryFramePixelFps || bPacedDue;
+			if (bPacedDue)
+			{
+				Share->NextReadbackTime = NextPixelsDueTime(Share->NextReadbackTime, Now, Demand.MaxPixelFps);
+			}
+			Plan.SharedOutput = Share->SharedOutput;
+			Plan.bGpuComposite = Share->SharedOutput.IsValid() || Share->PendingGpuShots > 0;
+			Plan.bPublishPaused = bPublishPaused;
+			bAnyGpuComposite |= Plan.bActive && Plan.bGpuComposite;
 			Plans.Add(MoveTemp(Plan));
 		}
 		Capture.SetPlans(MoveTemp(Plans));
@@ -1472,6 +1631,8 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::WindowSharePreTick);
 		const double FrameMs = DeltaTime * 1000.0;
 		AverageFrameMs = AverageFrameMs > 0.0 ? AverageFrameMs * 0.9 + FrameMs * 0.1 : FrameMs;
+		bInNestedTick = GFrameCounter == LastPreTickFrameCounter;
+		LastPreTickFrameCounter = GFrameCounter;
 		EnsureWorkArea();
 
 		TArray<FWindowInput> Inputs;
@@ -1548,6 +1709,14 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			}
 			UE_LOGF(LogUnrealCanvasBridge, Log, "[WindowShare] in a modal: copies %llu, conversions %llu, composites %llu, skipped %llu;%ls; last composite %ls",
 				Stats.Copies, Stats.Conversions, Stats.Composites, Stats.Skipped, *Layers, *Capture.GetLastLayerReport());
+		}
+	}
+
+	void FManager::OnPostTick(float DeltaTime)
+	{
+		if (bAnyGpuComposite)
+		{
+			Capture.CompositeGpu();
 		}
 	}
 
@@ -1689,5 +1858,19 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				return;
 			}
 			FManager::Get().RequestShot(static_cast<uint32>(FCString::Atoi(*Args[0])), Args[1]);
+		}));
+
+	static FAutoConsoleCommand GShotGpuCommand(
+		TEXT("UnrealCanvas.WindowShare.ShotGpu"),
+		TEXT("Writes a share's next GPU composite, what its SharedMemoryMedia output publishes, to a PNG, to compare with Shot. "
+			 "Arguments: <ShareId (0: the newest)> <File.png>."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (Args.Num() < 2)
+			{
+				UE_LOGF(LogUnrealCanvasBridge, Warning, "usage: UnrealCanvas.WindowShare.ShotGpu <ShareId> <File.png>");
+				return;
+			}
+			FManager::Get().RequestGpuShot(static_cast<uint32>(FCString::Atoi(*Args[0])), Args[1]);
 		}));
 }

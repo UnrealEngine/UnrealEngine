@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Math/UnrealMathUtility.h"
 
 /**
  * The window stream's wire format: frames of one shared asset-editor window (and the popups over it) to a client,
@@ -22,11 +23,18 @@
  *             A message of an unknown kind is skipped by its length.
  *   A client sends SelectWindow before its first request. Without one it sees the newest share, which changes as
  *   shares open and close, so it would never see its own window's closed block.
+ *   A client may send Configure (kind 10) at any time after 0xC3, as often as what it wants changes. A client that
+ *   never sends one gets the bytes an editor that does not know Configure sends: every frame with pixels, no size or
+ *   shared texture sub-block. Sending [flags = 0][pixel_fps = 255] is not the same: that client is configured, so it
+ *   gets the size sub-block, frame ids of its own, and frames without pixels when only the window's state changed.
  *
  * Editor to client, per request, the viewport stream's frame block:
  *   [0x02][version:u8 = 2][frame_id:u32][W:u32][H:u32][len:u32 = W*H*4][RGBA bytes][flags:u8]
  *   flags 0x80: the editor reads this client's input messages (the client sent 0xC3).
  *   flags 0x40: a window block follows: [window_len:u32][window_len bytes]. This editor always sets it.
+ *   A frame without pixels, W = H = len = 0 and no RGBA bytes, carries only the flags and the window block. Only a
+ *   client that sent Configure gets one: when the window's state changed (cursor, size, DPI, shared texture) and its
+ *   pixel_fps holds the pixels back, or the pixels have not changed. A closed frame always carries pixels.
  *
  * The window block, byte offsets from its start:
  *    0  window_id:u32
@@ -49,13 +57,29 @@
  *             editor went away (it crashed or was killed); a quitting editor sends EditorQuitting first.
  *   tag 0x02, cursor: [shape:u8] (ECursorShape). In every frame: the pointer shape the editor wants over the
  *             window, Default while the pointer is over another shared window. A frame goes out when only the
- *             cursor changed, with the same pixels.
+ *             cursor changed, with the same pixels (without them for a client that sent Configure).
+ *   tag 0x03, size: [width:u32][height:u32][dpi:f32]. In every frame to a client that sent Configure: the window's
+ *             size in pixels now, and the UI's scale (ResizeSharedWindow's dpiScale). Input positions are in that
+ *             size. Right after a resize a frame's pixels can still be the old size, until the window is drawn at
+ *             the new one. A frame without pixels still says how big the window is.
+ *   tag 0x04, shared texture: [flags:u8][name_len:u16][name: name_len bytes of UTF-8]. Present while the window is
+ *             published as a SharedMemoryMedia texture under that unique name for a client that asked (Configure's
+ *             ConfigureSharedTextureFlag); absent, the client draws the frames' pixels itself. The name is the same
+ *             for the window's whole life, resizes included. flags SharedTexturePausedFlag: the texture is not being
+ *             updated for now (a modal dialog or a slow task holds the engine's frame), so the client draws the
+ *             pixels until the flag clears. Never in a closed frame: publishing stops when the window closes.
  *
  *   Example, the last frame of window 3 closed by CloseSharedWindow, pointer over a text field: window_len = 43, then
  *   03 00 00 00 | 01 | <applied_seq> | <3 x f64> | <layers> | 02 | 02 01 00 02 | 01 01 00 01
+ *   To a client that sent Configure, the same frame also carries 03 0C 00 <width:u32> <height:u32> <dpi:f32>.
  *
  * frame_id counts the frames of one window. A frame identical to the window's previous one, pixels and cursor, is
- * not sent again: a still window answers no request until something changes.
+ * not sent again: a still window answers no request until something changes. To a client that sent Configure it goes
+ * up with every frame it is sent, with or without pixels, and may skip numbers; it never goes back, also across a
+ * client that configures after its first frames, or reconnects.
+ *
+ * In a frame without pixels, applied_seq, the three times and layers are those of the window's latest composited
+ * picture, which the client may not have been sent.
  */
 namespace UE::UnrealCanvasBridge::WindowShare
 {
@@ -71,6 +95,26 @@ namespace UE::UnrealCanvasBridge::WindowShare
 	inline constexpr int32 WindowBlockFixedBytes = 35;
 	inline constexpr uint8 ClosedBlockTag = 0x01;
 	inline constexpr uint8 CursorBlockTag = 0x02;
+	inline constexpr uint8 SizeBlockTag = 0x03;
+	inline constexpr uint8 SharedTextureBlockTag = 0x04;
+	/** Bit 0 of the shared texture sub-block's flags. */
+	inline constexpr uint8 SharedTexturePausedFlag = 0x01;
+	/** Bit 0 of Configure's flags: publish the window as a shared texture for this client. */
+	inline constexpr uint8 ConfigureSharedTextureFlag = 0x01;
+	/** Configure's pixel_fps meaning every frame: what a client that never sends Configure gets. */
+	inline constexpr uint8 EveryFramePixelFps = 255;
+
+	/**
+	 * When pixels are next due at a pixel_fps of 1-254, after a frame due at Due (0 for a first one) went at Now. Frames
+	 * come only with the editor's ticks, so waiting a whole interval from each would round every interval up to a tick:
+	 * this keeps the average at PixelFps, with no two frames closer than half an interval. A schedule that fell more
+	 * than an interval behind (a stall) starts again from Now rather than catching up in a burst.
+	 */
+	inline double NextPixelsDueTime(double Due, double Now, uint8 PixelFps)
+	{
+		const double Interval = 1.0 / FMath::Max<int32>(PixelFps, 1);
+		return Due > 0.0 && Due + Interval > Now ? FMath::Max(Due + Interval, Now + Interval * 0.5) : Now + Interval;
+	}
 
 	/** [kind][seq][mods]. */
 	inline constexpr int32 MessageBodyHeaderBytes = 1 + 4 + 2;
@@ -150,6 +194,13 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		Char = 8,
 		/** window_id:u32: frames and later input of this client go to that share. 0 is the newest share. */
 		SelectWindow = 9,
+		/**
+		 * flags:u8, pixel_fps:u8. What this client wants of the frames from now on. flags ConfigureSharedTextureFlag:
+		 * publish the window as a shared texture and name it in the frames. pixel_fps: 0 sends frames without pixels
+		 * only, 1-254 frames with pixels at most that many times a second, 255 every frame with pixels. Frames for a
+		 * change of state (cursor, size, shared texture) go out at once either way.
+		 */
+		Configure = 10,
 	};
 
 	/** Modifier bits of a message, as the browser reports them at the time of the event. */
@@ -220,6 +271,30 @@ namespace UE::UnrealCanvasBridge::WindowShare
 			return SelectedShare;
 		}
 
+		/** Whether the client sent Configure; until it does it is served exactly as before Configure existed. */
+		bool IsConfigured() const
+		{
+			return bConfigured;
+		}
+
+		bool WantsSharedTexture() const
+		{
+			return bWantsSharedTexture;
+		}
+
+		/** EveryFramePixelFps until the client configures otherwise. */
+		uint8 GetPixelFps() const
+		{
+			return PixelFps;
+		}
+
+		/** Counts the Configures that changed what the client wants: a client is sent a frame after each, since the
+		 *  shared texture sub-block or the pixels it gets may change with no change of the window. */
+		uint32 GetConfigureCount() const
+		{
+			return ConfigureCount;
+		}
+
 	private:
 		void ReadMessage(TConstArrayView<uint8> Body, double Now, TArray<FWindowInput>& OutInputs);
 
@@ -227,5 +302,9 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		uint32 SelectedShare = 0;
 		bool bPendingRequest = false;
 		bool bSendsInput = false;
+		bool bConfigured = false;
+		bool bWantsSharedTexture = false;
+		uint8 PixelFps = EveryFramePixelFps;
+		uint32 ConfigureCount = 0;
 	};
 }

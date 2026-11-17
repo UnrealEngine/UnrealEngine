@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Thread.h"
 #include "Templates/SharedPointer.h"
@@ -37,6 +38,36 @@ struct FUnrealCanvasWindowFrame
 	bool bClosed = false;
 	UE::UnrealCanvasBridge::WindowShare::EClosedReason ClosedReason = UE::UnrealCanvasBridge::WindowShare::EClosedReason::NotShared;
 	uint64 Hash = 0;
+};
+
+/** What a shared window shows besides its pixels, as the game thread last saw it. A client that sent Configure is sent
+ *  a frame as soon as it changes. */
+struct FUnrealCanvasWindowShareState
+{
+	/** The host window's size in pixels: the size of the frames to come. */
+	int32 Width = 0;
+	int32 Height = 0;
+	float DpiScale = 1.0f;
+	UE::UnrealCanvasBridge::WindowShare::ECursorShape Cursor = UE::UnrealCanvasBridge::WindowShare::ECursorShape::Default;
+	/** The SharedMemoryMedia unique name the window is published under; empty while it is not. */
+	FString SharedTextureName;
+	/** Published, but not updated for now: a modal loop or a slow task holds the engine's frame. */
+	bool bSharedTexturePaused = false;
+
+	bool operator==(const FUnrealCanvasWindowShareState& Other) const
+	{
+		return Width == Other.Width && Height == Other.Height && DpiScale == Other.DpiScale && Cursor == Other.Cursor
+			&& SharedTextureName == Other.SharedTextureName && bSharedTexturePaused == Other.bSharedTexturePaused;
+	}
+};
+
+/** What the clients watching one share want of it. */
+struct FUnrealCanvasWindowShareDemand
+{
+	/** Some client asked for the shared texture (Configure). */
+	bool bSharedTexture = false;
+	/** The highest pixel rate a client asked for; EveryFramePixelFps while any client has not sent Configure. */
+	uint8 MaxPixelFps = 0;
 };
 
 /**
@@ -74,6 +105,10 @@ public:
 	 *  has closed. Any thread. */
 	void Publish(const TSharedRef<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe>& Frame);
 
+	/** Records an open share's state; clients that sent Configure are sent a frame when it changed. Game thread, every
+	 *  tick. */
+	void SetShareState(uint32 ShareId, const FUnrealCanvasWindowShareState& State);
+
 	/** Publishes the share's last frame again flagged closed, so a waiting client learns the window went away and why.
 	 *  Nothing the share publishes later replaces it. */
 	void MarkClosed(uint32 ShareId, UE::UnrealCanvasBridge::WindowShare::EClosedReason Reason);
@@ -90,6 +125,9 @@ public:
 
 	/** Whether a connected client is watching ShareId. */
 	bool IsShareWanted(uint32 ShareId) const;
+
+	/** What the clients watching ShareId want of it; false when none is. */
+	bool GetShareDemand(uint32 ShareId, FUnrealCanvasWindowShareDemand& OutDemand) const;
 
 	/** The share a client that selected none sees: the newest. */
 	void SetDefaultShare(uint32 ShareId)
@@ -109,13 +147,31 @@ private:
 		UE::UnrealCanvasBridge::WindowShare::FClientChannel Channel;
 		uint32 LastSentShare = 0;
 		uint32 LastSentFrameId = 0;
+		/** The PixelsId and StateId of the share's last frame with pixels, and last frame, this client was sent:
+		 *  a client that raises its pixel rate gets the picture it missed. 0 for none. */
+		uint32 LastSentPixelsId = 0;
+		uint32 LastSentStateId = 0;
+		/** The channel's ConfigureCount when this client was last sent a frame. */
+		uint32 LastSentConfigureCount = 0;
+		/** When pixels are next due at this client's pixel_fps (NextPixelsDueTime), 0 before the first. */
+		double NextPixelsTime = 0.0;
 		bool bHasSentFrame = false;
 	};
 
 	struct FPublished
 	{
 		TSharedPtr<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe> Frame;
+		/** Counts the share's distinct frames, by pixels or cursor, and its closing. */
 		uint32 FrameId = 0;
+		/** Counts the share's distinct pictures, by pixels or size, and its closing: a cursor change is not one. */
+		uint32 PixelsId = 0;
+		/** Replaced, never changed, so a client can hold it outside the lock. Null until the game thread sets one. */
+		TSharedPtr<const FUnrealCanvasWindowShareState, ESPMode::ThreadSafe> State;
+		uint32 StateId = 0;
+		/** The frame_id last sent to a client that sent Configure. Each such frame takes the next, at least
+		 *  FrameId + StateId, so it goes up even for pixels held back from the frame before, and never below what a
+		 *  client that did not configure was sent. */
+		uint32 LastConfiguredFrameId = 0;
 	};
 
 	bool OnClientConnected(FSocket* ClientSocket, const FIPv4Endpoint& Endpoint);
@@ -148,7 +204,7 @@ private:
 	TArray<UE::UnrealCanvasBridge::WindowShare::FWindowInput> PendingInput;
 
 	mutable FCriticalSection WantedMutex;
-	TSet<uint32> WantedShares;
+	TMap<uint32, FUnrealCanvasWindowShareDemand> Demands;
 
 	std::atomic<uint32> DefaultShare{0};
 };

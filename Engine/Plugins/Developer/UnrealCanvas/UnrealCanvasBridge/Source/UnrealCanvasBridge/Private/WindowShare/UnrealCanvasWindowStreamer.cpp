@@ -164,6 +164,20 @@ namespace UE::UnrealCanvasBridge::WindowShare
 				SelectedShare = ReadValue<uint32>(Payload);
 			}
 			return;
+		case EInputKind::Configure:
+			if (PayloadBytes >= 2)
+			{
+				const bool bWants = (Payload[0] & ConfigureSharedTextureFlag) != 0;
+				const uint8 Fps = Payload[1];
+				if (!bConfigured || bWants != bWantsSharedTexture || Fps != PixelFps)
+				{
+					++ConfigureCount;
+				}
+				bConfigured = true;
+				bWantsSharedTexture = bWants;
+				PixelFps = Fps;
+			}
+			return;
 		default:
 			return;
 		}
@@ -242,10 +256,16 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		AppendValue<uint8>(Out, Value);
 	}
 
-	static TArray<uint8> MakeWindowBlock(const FUnrealCanvasWindowFrame& Frame)
+	/**
+	 * The window block of Frame. State is null for a client that never sent Configure, which gets the block as it was
+	 * before Configure existed. Otherwise its cursor wins over the frame's, it adds the size sub-block, and the shared
+	 * texture's when bSharedTexture.
+	 */
+	static TArray<uint8> MakeWindowBlock(const FUnrealCanvasWindowFrame& Frame, const FUnrealCanvasWindowShareState* State, bool bSharedTexture)
 	{
+		const ECursorShape Cursor = State ? State->Cursor : Frame.Cursor;
 		TArray<uint8> Block;
-		Block.Reserve(WindowBlockFixedBytes + 8);
+		Block.Reserve(WindowBlockFixedBytes + 96);
 		AppendValue<uint32>(Block, Frame.ShareId);
 		AppendValue<uint8>(Block, Frame.bClosed ? 1 : 0);
 		AppendValue<uint32>(Block, Frame.AppliedSeq);
@@ -253,12 +273,31 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		AppendValue<double>(Block, Frame.CopyTime);
 		AppendValue<double>(Block, Frame.PublishTime);
 		AppendValue<uint8>(Block, Frame.Layers);
-		AppendValue<uint8>(Block, static_cast<uint8>(Frame.Cursor));
+		AppendValue<uint8>(Block, static_cast<uint8>(Cursor));
 		check(Block.Num() == WindowBlockFixedBytes);
-		AppendByteSubBlock(Block, CursorBlockTag, static_cast<uint8>(Frame.Cursor));
+		AppendByteSubBlock(Block, CursorBlockTag, static_cast<uint8>(Cursor));
 		if (Frame.bClosed)
 		{
 			AppendByteSubBlock(Block, ClosedBlockTag, static_cast<uint8>(Frame.ClosedReason));
+		}
+		if (!State)
+		{
+			return Block;
+		}
+		AppendValue<uint8>(Block, SizeBlockTag);
+		AppendValue<uint16>(Block, 4 + 4 + 4);
+		AppendValue<uint32>(Block, static_cast<uint32>(FMath::Max(State->Width, 0)));
+		AppendValue<uint32>(Block, static_cast<uint32>(FMath::Max(State->Height, 0)));
+		AppendValue<float>(Block, State->DpiScale);
+		if (bSharedTexture && !Frame.bClosed && !State->SharedTextureName.IsEmpty())
+		{
+			const FTCHARToUTF8 Name(*State->SharedTextureName);
+			const uint16 NameBytes = static_cast<uint16>(FMath::Min(Name.Length(), 1024));
+			AppendValue<uint8>(Block, SharedTextureBlockTag);
+			AppendValue<uint16>(Block, static_cast<uint16>(1 + 2 + NameBytes));
+			AppendValue<uint8>(Block, State->bSharedTexturePaused ? SharedTexturePausedFlag : 0);
+			AppendValue<uint16>(Block, NameBytes);
+			Block.Append(reinterpret_cast<const uint8*>(Name.Get()), NameBytes);
 		}
 		return Block;
 	}
@@ -334,7 +373,7 @@ void FUnrealCanvasWindowStreamer::Stop()
 	}
 	{
 		FScopeLock Lock(&WantedMutex);
-		WantedShares.Reset();
+		Demands.Reset();
 	}
 }
 
@@ -367,13 +406,34 @@ void FUnrealCanvasWindowStreamer::Publish(const TSharedRef<FUnrealCanvasWindowFr
 		return;
 	}
 	FPublished& Published = Frames.FindOrAdd(Frame->ShareId);
-	if (Published.Frame.IsValid() && Published.Frame->Hash == Frame->Hash && Published.Frame->Cursor == Frame->Cursor
-		&& Published.Frame->Width == Frame->Width && Published.Frame->Height == Frame->Height)
+	const bool bSamePicture = Published.Frame.IsValid() && Published.Frame->Hash == Frame->Hash
+		&& Published.Frame->Width == Frame->Width && Published.Frame->Height == Frame->Height;
+	if (bSamePicture && Published.Frame->Cursor == Frame->Cursor)
 	{
 		return;
 	}
 	Published.Frame = Frame;
 	++Published.FrameId;
+	if (!bSamePicture)
+	{
+		++Published.PixelsId;
+	}
+}
+
+void FUnrealCanvasWindowStreamer::SetShareState(uint32 ShareId, const FUnrealCanvasWindowShareState& State)
+{
+	FScopeLock Lock(&FramesMutex);
+	if (!OpenShares.Contains(ShareId))
+	{
+		return;
+	}
+	FPublished& Published = Frames.FindOrAdd(ShareId);
+	if (Published.State.IsValid() && *Published.State == State)
+	{
+		return;
+	}
+	Published.State = MakeShared<const FUnrealCanvasWindowShareState, ESPMode::ThreadSafe>(State);
+	++Published.StateId;
 }
 
 void FUnrealCanvasWindowStreamer::MarkClosed(uint32 ShareId, UE::UnrealCanvasBridge::WindowShare::EClosedReason Reason)
@@ -392,6 +452,7 @@ void FUnrealCanvasWindowStreamer::MarkClosed(uint32 ShareId, UE::UnrealCanvasBri
 	}
 	Published.Frame = Closed;
 	++Published.FrameId;
+	++Published.PixelsId;
 	ShrinkOldClosedFrames(Closed->PublishTime);
 }
 
@@ -448,7 +509,19 @@ void FUnrealCanvasWindowStreamer::DrainInput(TArray<UE::UnrealCanvasBridge::Wind
 bool FUnrealCanvasWindowStreamer::IsShareWanted(uint32 ShareId) const
 {
 	FScopeLock Lock(&WantedMutex);
-	return WantedShares.Contains(ShareId);
+	return Demands.Contains(ShareId);
+}
+
+bool FUnrealCanvasWindowStreamer::GetShareDemand(uint32 ShareId, FUnrealCanvasWindowShareDemand& OutDemand) const
+{
+	FScopeLock Lock(&WantedMutex);
+	if (const FUnrealCanvasWindowShareDemand* Demand = Demands.Find(ShareId))
+	{
+		OutDemand = *Demand;
+		return true;
+	}
+	OutDemand = FUnrealCanvasWindowShareDemand();
+	return false;
 }
 
 uint32 FUnrealCanvasWindowStreamer::ResolveShare(uint32 Selected) const
@@ -472,7 +545,7 @@ int32 FUnrealCanvasWindowStreamer::ServiceClients()
 
 	const double Now = FPlatformTime::Seconds();
 	TArray<FWindowInput> Inputs;
-	TSet<uint32> Wanted;
+	TMap<uint32, FUnrealCanvasWindowShareDemand> NewDemands;
 	int32 AwaitingClosed = 0;
 
 	FScopeLock Lock(&ClientsMutex);
@@ -493,28 +566,60 @@ int32 FUnrealCanvasWindowStreamer::ServiceClients()
 		Client.Channel.Receive(MakeArrayView(Received, BytesRead), Now, Inputs);
 
 		const uint32 ShareId = ResolveShare(Client.Channel.GetSelectedShare());
+		const bool bConfigured = Client.Channel.IsConfigured();
 		if (ShareId != 0)
 		{
-			Wanted.Add(ShareId);
+			FUnrealCanvasWindowShareDemand& Demand = NewDemands.FindOrAdd(ShareId);
+			Demand.bSharedTexture |= Client.Channel.WantsSharedTexture();
+			Demand.MaxPixelFps = FMath::Max(Demand.MaxPixelFps, Client.Channel.GetPixelFps());
 		}
 
 		uint32 FrameId = 0;
+		uint32 PixelsId = 0;
+		uint32 StateId = 0;
 		TSharedPtr<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe> Frame;
+		TSharedPtr<const FUnrealCanvasWindowShareState, ESPMode::ThreadSafe> State;
 		{
 			FScopeLock FramesLock(&FramesMutex);
 			if (const FPublished* Published = Frames.Find(ShareId))
 			{
 				Frame = Published->Frame;
 				FrameId = Published->FrameId;
+				PixelsId = Published->PixelsId;
+				State = Published->State;
+				StateId = Published->StateId;
 			}
 			else if (ShareId != 0 && !OpenShares.Contains(ShareId))
 			{
 				Frame = MakeTinyClosedFrame(ShareId, EClosedReason::NotShared);
 				FrameId = 1;
+				PixelsId = 1;
 			}
 		}
-		const bool bFrameIsNew = Frame.IsValid() && Frame->Rgba.Num() > 0
-			&& !(Client.bHasSentFrame && Client.LastSentShare == ShareId && Client.LastSentFrameId == FrameId);
+		const bool bSameShare = Client.bHasSentFrame && Client.LastSentShare == ShareId;
+		const bool bHasPicture = Frame.IsValid() && Frame->Rgba.Num() > 0;
+		bool bSend = false;
+		bool bWithPixels = false;
+		bool bClosedNotSent = false;
+		if (!bConfigured)
+		{
+			bSend = bHasPicture && !(bSameShare && Client.LastSentFrameId == FrameId);
+			bWithPixels = true;
+			bClosedNotSent = bSend && Frame->bClosed;
+		}
+		else
+		{
+			const bool bPixelsNew = bHasPicture && !(bSameShare && Client.LastSentPixelsId == PixelsId);
+			const bool bStateNew = State.IsValid() && !(bSameShare && Client.LastSentStateId == StateId);
+			// What the client wants changed: the frame it holds may lack or carry the shared texture wrongly.
+			const bool bConfigureNew = Client.LastSentConfigureCount != Client.Channel.GetConfigureCount();
+			const uint8 PixelFps = Client.Channel.GetPixelFps();
+			const bool bPixelsDue = PixelFps == EveryFramePixelFps || (PixelFps > 0 && Now >= Client.NextPixelsTime);
+			// A closed frame is the card's last picture, whatever its pixel rate.
+			bWithPixels = bPixelsNew && (bPixelsDue || Frame->bClosed);
+			bSend = bWithPixels || bStateNew || bConfigureNew;
+			bClosedNotSent = bPixelsNew && Frame->bClosed;
+		}
 
 		if (!Client.Channel.HasPendingRequest())
 		{
@@ -524,13 +629,13 @@ int32 FUnrealCanvasWindowStreamer::ServiceClients()
 				Clients.RemoveAt(Index);
 				ClientCount.fetch_sub(1, std::memory_order_relaxed);
 			}
-			else if (bFrameIsNew && Frame->bClosed)
+			else if (bClosedNotSent)
 			{
 				++AwaitingClosed;
 			}
 			continue;
 		}
-		if (!bFrameIsNew)
+		if (!bSend)
 		{
 			continue;
 		}
@@ -538,27 +643,68 @@ int32 FUnrealCanvasWindowStreamer::ServiceClients()
 		Client.bHasSentFrame = true;
 		Client.LastSentShare = ShareId;
 		Client.LastSentFrameId = FrameId;
+		Client.LastSentStateId = StateId;
+		Client.LastSentConfigureCount = Client.Channel.GetConfigureCount();
+		if (bWithPixels)
+		{
+			Client.LastSentPixelsId = PixelsId;
+			const uint8 PixelFps = Client.Channel.GetPixelFps();
+			if (PixelFps > 0 && PixelFps < EveryFramePixelFps)
+			{
+				// The time of this send, not of the loop's start: a slow send to another client can come between them.
+				Client.NextPixelsTime = NextPixelsDueTime(Client.NextPixelsTime, FPlatformTime::Seconds(), PixelFps);
+			}
+		}
+		else if (!bSameShare)
+		{
+			Client.LastSentPixelsId = 0;
+		}
+
+		// A state without a picture yet still goes to a configured client, in a frame of nothing but that state.
+		FUnrealCanvasWindowFrame NoPicture;
+		NoPicture.ShareId = ShareId;
+		const FUnrealCanvasWindowFrame& Source = Frame.IsValid() ? *Frame : NoPicture;
+		FUnrealCanvasWindowShareState FrameState;
+		if (bConfigured && !State.IsValid())
+		{
+			FrameState.Width = Source.Width;
+			FrameState.Height = Source.Height;
+			FrameState.Cursor = Source.Cursor;
+		}
+		const FUnrealCanvasWindowShareState* BlockState = !bConfigured ? nullptr : State.IsValid() ? State.Get() : &FrameState;
+		const int32 PixelBytes = bWithPixels ? Source.Rgba.Num() : 0;
+
+		uint32 SentFrameId = FrameId;
+		if (bConfigured)
+		{
+			FScopeLock FramesLock(&FramesMutex);
+			if (FPublished* Published = Frames.Find(ShareId))
+			{
+				Published->LastConfiguredFrameId = FMath::Max(Published->LastConfiguredFrameId + 1, FrameId + StateId);
+				SentFrameId = Published->LastConfiguredFrameId;
+			}
+		}
 
 		TArray<uint8> Header;
 		Header.Reserve(32);
 		AppendValue<uint8>(Header, FrameProto);
 		AppendValue<uint8>(Header, FrameProtoVersion);
-		AppendValue<uint32>(Header, FrameId);
-		AppendValue<uint32>(Header, static_cast<uint32>(Frame->Width));
-		AppendValue<uint32>(Header, static_cast<uint32>(Frame->Height));
-		AppendValue<uint32>(Header, static_cast<uint32>(Frame->Rgba.Num()));
+		AppendValue<uint32>(Header, SentFrameId);
+		AppendValue<uint32>(Header, static_cast<uint32>(bWithPixels ? Source.Width : 0));
+		AppendValue<uint32>(Header, static_cast<uint32>(bWithPixels ? Source.Height : 0));
+		AppendValue<uint32>(Header, static_cast<uint32>(PixelBytes));
 
 		TArray<uint8> Trailer;
-		Trailer.Reserve(64);
+		Trailer.Reserve(128);
 		AppendValue<uint8>(Trailer, WindowBlockFlag | (Client.Channel.SendsInput() ? InputAcceptedFlag : 0));
-		const TArray<uint8> Block = MakeWindowBlock(*Frame);
+		const TArray<uint8> Block = MakeWindowBlock(Source, BlockState, Client.Channel.WantsSharedTexture());
 		AppendValue<uint32>(Trailer, static_cast<uint32>(Block.Num()));
 		Trailer.Append(Block);
 
 		// Qualified: a unity build can also see the viewport streamer's file-scope SendBytes.
 		namespace WindowShare = UE::UnrealCanvasBridge::WindowShare;
 		const bool bOk = WindowShare::SendBytes(Client.Socket, Header.GetData(), Header.Num())
-			&& WindowShare::SendBytes(Client.Socket, Frame->Rgba.GetData(), Frame->Rgba.Num())
+			&& (PixelBytes == 0 || WindowShare::SendBytes(Client.Socket, Source.Rgba.GetData(), PixelBytes))
 			&& WindowShare::SendBytes(Client.Socket, Trailer.GetData(), Trailer.Num());
 		if (!bOk)
 		{
@@ -571,7 +717,7 @@ int32 FUnrealCanvasWindowStreamer::ServiceClients()
 
 	{
 		FScopeLock WantedLock(&WantedMutex);
-		WantedShares = MoveTemp(Wanted);
+		Demands = MoveTemp(NewDemands);
 	}
 	if (Inputs.Num() > 0)
 	{

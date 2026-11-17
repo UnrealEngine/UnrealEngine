@@ -2,8 +2,11 @@
 
 #include "WindowShare/UnrealCanvasWindowCapture.h"
 
+#include "CommonRenderResources.h"
 #include "Containers/Map.h"
+#include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GlobalShader.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -12,14 +15,19 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
+#include "RHIStaticStates.h"
 #include "RHISurfaceDataConversion.h"
 #include "Rendering/SlateRenderer.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RenderTargetPool.h"
 #include "RenderingThread.h"
+#include "ScreenPass.h"
 #include "Slate/SlateViewportProvider.h"
+#include "SystemTextures.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
+#include "UnrealCanvasSharedTextureOutput.h"
 #include "WindowShare/UnrealCanvasWindowStreamer.h"
 
 #include <atomic>
@@ -45,11 +53,73 @@ namespace UE::UnrealCanvasBridge::WindowShare
 		}
 	}
 
+	/** What the GPU composite blends into its 8-bit picture: display-encoded values, as the CPU composite reads them.
+	 *  The editor's back buffers are 10-bit by default (r.DefaultBackBufferPixelFormat), the same encoding at more bits.
+	 *  A float back buffer holds linear HDR values, which the shared texture's sRGB label would misdescribe. */
+	static bool IsGpuCompositable(const EPixelFormat Format)
+	{
+		switch (Format)
+		{
+		case PF_B8G8R8A8:
+		case PF_R8G8B8A8:
+		case PF_A2B10G10R10:
+		case PF_A2R10G10B10:
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	struct FPixels
 	{
 		TArray<FColor> Pixels;
 		FIntPoint Size = FIntPoint::ZeroValue;
 	};
+
+	static bool IsSameLayers(TConstArrayView<FUnrealCanvasWindowCapture::FLayer> A, TConstArrayView<FUnrealCanvasWindowCapture::FLayer> B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			if (A[Index].Window != B[Index].Window || A[Index].Offset != B[Index].Offset || A[Index].Opacity != B[Index].Opacity)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Draws InputRect of Input into OutputRect of Output, texel for texel, through BlendState with BlendFactor as the
+	 *  RHI's constant blend factor. */
+	static void AddLayerDrawPass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, const FIntRect& InputRect, FRDGTextureRef Output,
+		const FIntRect& OutputRect, FRHIBlendState* BlendState, const FLinearColor& BlendFactor, ERenderTargetLoadAction LoadAction)
+	{
+		const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
+		TShaderMapRef<FScreenPassVS> VertexShader(ShaderMap);
+		TShaderMapRef<FCopyRectPS> PixelShader(ShaderMap);
+		FCopyRectPS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+		Parameters->InputTexture = Input;
+		Parameters->InputSampler = TStaticSamplerState<SF_Point>::GetRHI();
+		Parameters->RenderTargets[0] = FRenderTargetBinding(Output, LoadAction);
+
+		const FScreenPassViewInfo ViewInfo;
+		const FScreenPassTextureViewport InputViewport(Input->Desc.Extent, InputRect);
+		const FScreenPassTextureViewport OutputViewport(Output->Desc.Extent, OutputRect);
+		const FScreenPassPipelineState PipelineState(VertexShader, PixelShader, BlendState);
+		GraphBuilder.AddPass(RDG_EVENT_NAME("UnrealCanvasWindowShareLayer"), Parameters, ERDGPassFlags::Raster,
+			[ViewInfo, InputViewport, OutputViewport, PipelineState, PixelShader, Parameters, BlendFactor](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				DrawScreenPass(RHICmdList, ViewInfo, OutputViewport, InputViewport, PipelineState, EScreenPassDrawFlags::None,
+					[PixelShader, Parameters, BlendFactor](FRHICommandList& SetupCmdList)
+					{
+						SetupCmdList.SetBlendFactor(BlendFactor);
+						SetShaderParameters(SetupCmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
+					});
+			});
+	}
 }
 
 struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanvasWindowCapture::FShared, ESPMode::ThreadSafe>
@@ -86,12 +156,50 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 		}
 	};
 
+	/** A window's latest picture on the GPU, for the GPU composite. Kept while it is not drawn, as LatestPixels is. */
+	struct FGpuLayer
+	{
+		TRefCountPtr<IPooledRenderTarget> Texture;
+		/** Which copy filled it, from NextGpuCopySerial. */
+		uint64 CopySerial = 0;
+	};
+
+	/** What a share's last GPU composite was drawn from. */
+	struct FGpuShare
+	{
+		uint64 CompositedSerial = 0;
+		TArray<FLayer> Layers;
+	};
+
+	struct FPendingGpuShot
+	{
+		uint32 ShareId = 0;
+		FString Path;
+		/** Null until a composite is copied into it. */
+		TUniquePtr<FRHIGPUTextureReadback> Readback;
+		FIntPoint Size = FIntPoint::ZeroValue;
+	};
+
 	// Render thread only.
 	TArray<FPlan> Plans;
 	TMap<const SWindow*, TUniquePtr<FRing>> Rings;
-	/** When each share's host was last copied. Slate draws only the modal (and tooltips, notifications) while one is
+	/** When each share's host was last drawn. Slate draws only the modal (and tooltips, notifications) while one is
 	 *  up, so a host can stop being drawn while the windows over it still change. */
-	TMap<uint32, double> LastHostCopyTime;
+	TMap<uint32, double> LastHostDrawTime;
+	TMap<const SWindow*, FGpuLayer> GpuLayers;
+	TMap<uint32, FGpuShare> GpuShares;
+	uint64 NextGpuCopySerial = 0;
+	TArray<FPendingGpuShot> PendingGpuShots;
+
+	FCriticalSection GpuShotsLock;
+	TArray<FGpuShot> FinishedGpuShots;
+
+	mutable FCriticalSection GpuUnsupportedLock;
+	TSet<uint32> GpuUnsupportedShares;
+
+	std::atomic<uint64> GpuCopies{0};
+	std::atomic<uint64> GpuComposites{0};
+	std::atomic<uint64> GpuPublishes{0};
 
 	// Every planned window's latest pixels, written and read by worker tasks.
 	FCriticalSection PixelsLock;
@@ -133,6 +241,12 @@ struct FUnrealCanvasWindowCapture::FShared : public TSharedFromThis<FUnrealCanva
 	void SetPlans_RenderThread(TArray<FPlan>&& InPlans);
 	/** Composites the plan's windows from their latest pixels; nothing until the host has some. */
 	void Composite(const FPlan& Plan, double CopyTime);
+
+	void CompositeGpu_RenderThread(FRHICommandListImmediate& RHICmdList);
+	/** Draws the plan's layer textures into a new texture the host's size, the host opaque and each popup over it with
+	 *  the CPU composite's straight-alpha blend. */
+	FRDGTextureRef AddGpuComposite(FRDGBuilder& GraphBuilder, const FPlan& Plan, const FGpuLayer& Host) const;
+	void PollGpuShots();
 };
 
 void FUnrealCanvasWindowCapture::FShared::SetPlans_RenderThread(TArray<FPlan>&& InPlans)
@@ -140,11 +254,21 @@ void FUnrealCanvasWindowCapture::FShared::SetPlans_RenderThread(TArray<FPlan>&& 
 	Plans = MoveTemp(InPlans);
 
 	TSet<const SWindow*> Planned;
+	TSet<const SWindow*> GpuPlanned;
+	TSet<uint32> GpuPlannedShares;
 	for (const FPlan& Plan : Plans)
 	{
 		for (const FLayer& Layer : Plan.Layers)
 		{
 			Planned.Add(Layer.Window);
+			if (Plan.bGpuComposite)
+			{
+				GpuPlanned.Add(Layer.Window);
+			}
+		}
+		if (Plan.bGpuComposite)
+		{
+			GpuPlannedShares.Add(Plan.ShareId);
 		}
 	}
 	for (auto It = Rings.CreateIterator(); It; ++It)
@@ -154,10 +278,43 @@ void FUnrealCanvasWindowCapture::FShared::SetPlans_RenderThread(TArray<FPlan>&& 
 			It.RemoveCurrent();
 		}
 	}
-	FScopeLock Lock(&PixelsLock);
-	for (auto It = LastHostCopyTime.CreateIterator(); It; ++It)
+	// Up to 16 MB a window: they go as soon as no share wants the GPU path.
+	for (auto It = GpuLayers.CreateIterator(); It; ++It)
 	{
-		if (!Plans.ContainsByPredicate([ShareId = It.Key()](const FPlan& Plan) { return Plan.ShareId == ShareId; }))
+		if (!GpuPlanned.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = GpuShares.CreateIterator(); It; ++It)
+	{
+		if (!GpuPlannedShares.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	auto IsPlanned = [this](uint32 ShareId)
+	{
+		return Plans.ContainsByPredicate([ShareId](const FPlan& Plan) { return Plan.ShareId == ShareId; });
+	};
+	PendingGpuShots.RemoveAll([&IsPlanned](const FPendingGpuShot& Shot)
+	{
+		return !Shot.Readback.IsValid() && !IsPlanned(Shot.ShareId);
+	});
+	{
+		FScopeLock UnsupportedLock(&GpuUnsupportedLock);
+		for (auto It = GpuUnsupportedShares.CreateIterator(); It; ++It)
+		{
+			if (!IsPlanned(*It))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	FScopeLock Lock(&PixelsLock);
+	for (auto It = LastHostDrawTime.CreateIterator(); It; ++It)
+	{
+		if (!IsPlanned(It.Key()))
 		{
 			It.RemoveCurrent();
 		}
@@ -201,69 +358,108 @@ void FUnrealCanvasWindowCapture::FShared::OnBackBufferReady(SWindow& Window, ISl
 	{
 		return;
 	}
-	static constexpr double HostStaleSeconds = 0.1;
-	const double* LastHostCopy = LastHostCopyTime.Find(OwningPlan->ShareId);
-	const bool bComposites = bIsHost || !LastHostCopy || Start - *LastHostCopy > HostStaleSeconds;
 
 	// Fetched every frame, never kept: the renderer makes a new texture whenever the window is resized.
 	FRHITexture* BackBuffer = ViewportProvider.GetBackBufferResource();
-	if (!BackBuffer || !IsConvertible(BackBuffer->GetFormat()))
+	if (!BackBuffer)
 	{
 		return;
 	}
 	const FIntPoint Size = BackBuffer->GetSizeXY();
+	const EPixelFormat Format = BackBuffer->GetFormat();
 	if (Size.X <= 0 || Size.Y <= 0)
 	{
 		return;
 	}
 
-	TUniquePtr<FRing>& Ring = Rings.FindOrAdd(&Window);
-	if (!Ring.IsValid())
+	static constexpr double HostStaleSeconds = 0.1;
+	const double* LastHostDraw = LastHostDrawTime.Find(OwningPlan->ShareId);
+	const bool bHostStale = !LastHostDraw || Start - *LastHostDraw > HostStaleSeconds;
+	if (bIsHost)
 	{
-		Ring = MakeUnique<FRing>();
+		LastHostDrawTime.Add(OwningPlan->ShareId, Start);
 	}
-	FSlot* Free = nullptr;
-	for (FSlot& Slot : Ring->Slots)
+	// A host copy composites its share's frame, and so does a popup's while its host is not being drawn, but only on a
+	// tick the plan reads the host back for.
+	const bool bComposites = bIsHost || (OwningPlan->bReadback && bHostStale);
+
+	const bool bGpuCopy = OwningPlan->bGpuComposite && IsGpuCompositable(Format);
+	if (OwningPlan->bGpuComposite && !bGpuCopy)
 	{
-		if (!Slot.bInUse)
+		FScopeLock UnsupportedLock(&GpuUnsupportedLock);
+		GpuUnsupportedShares.Add(OwningPlan->ShareId);
+	}
+
+	FSlot* Free = nullptr;
+	if (IsConvertible(Format) && (!bIsHost || OwningPlan->bReadback))
+	{
+		TUniquePtr<FRing>& Ring = Rings.FindOrAdd(&Window);
+		if (!Ring.IsValid())
 		{
-			Free = &Slot;
-			break;
+			Ring = MakeUnique<FRing>();
+		}
+		for (FSlot& Slot : Ring->Slots)
+		{
+			if (!Slot.bInUse)
+			{
+				Free = &Slot;
+				break;
+			}
+		}
+		if (!Free)
+		{
+			// Every copy of this window is still on its way back: this frame is skipped.
+			Skipped.fetch_add(1, std::memory_order_relaxed);
+		}
+		else if (!Free->Readback.IsValid() || Free->Format != Format || Free->Size != Size)
+		{
+			Free->Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("UnrealCanvasWindowShare"));
+			Free->Format = Format;
+			Free->Size = Size;
 		}
 	}
-	if (!Free)
+	if (!Free && !bGpuCopy)
 	{
-		// Every copy of this window is still on its way back: this frame is skipped.
-		Skipped.fetch_add(1, std::memory_order_relaxed);
 		return;
-	}
-	if (!Free->Readback.IsValid() || Free->Format != BackBuffer->GetFormat() || Free->Size != Size)
-	{
-		Free->Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("UnrealCanvasWindowShare"));
-		Free->Format = BackBuffer->GetFormat();
-		Free->Size = Size;
 	}
 
 	{
 		// Slate's own graph leaves the back buffer in Present; it goes back to that after the copy.
 		FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get(), RDG_EVENT_NAME("UnrealCanvasWindowShareCopy"));
 		FRDGTextureRef Source = RegisterExternalTexture(GraphBuilder, BackBuffer, TEXT("UnrealCanvasWindowShareSource"));
-		AddEnqueueCopyPass(GraphBuilder, Free->Readback.Get(), Source);
+		if (bGpuCopy)
+		{
+			FGpuLayer& Layer = GpuLayers.FindOrAdd(&Window);
+			if (!Layer.Texture.IsValid() || Layer.Texture->GetDesc().Extent != Size || Layer.Texture->GetDesc().Format != Format)
+			{
+				Layer.Texture = AllocatePooledTexture(FRDGTextureDesc::Create2D(Size, Format, FClearValueBinding::None, TexCreate_ShaderResource),
+					TEXT("UnrealCanvasWindowShareLayer"));
+			}
+			AddCopyTexturePass(GraphBuilder, Source, GraphBuilder.RegisterExternalTexture(Layer.Texture));
+			Layer.CopySerial = ++NextGpuCopySerial;
+			GpuCopies.fetch_add(1, std::memory_order_relaxed);
+		}
+		if (Free)
+		{
+			AddEnqueueCopyPass(GraphBuilder, Free->Readback.Get(), Source);
+		}
 		GraphBuilder.SetTextureAccessFinal(Source, ERHIAccess::Present);
 		GraphBuilder.Execute();
+	}
+	if (!Free)
+	{
+		return;
 	}
 
 	Free->bInUse = true;
 	Free->bCopyPending = true;
 	PendingCopies.fetch_add(1, std::memory_order_relaxed);
 	Free->CopyTime = FPlatformTime::Seconds();
-	if (bIsHost)
-	{
-		LastHostCopyTime.Add(OwningPlan->ShareId, Free->CopyTime);
-	}
 	if (bComposites)
 	{
 		Free->CompositePlan = *OwningPlan;
+		// The worker composite has no use for it, and the output's capture objects must be let go on the game thread.
+		Free->CompositePlan->SharedOutput.Reset();
 	}
 	else
 	{
@@ -474,6 +670,154 @@ void FUnrealCanvasWindowCapture::FShared::Composite(const FPlan& Plan, double Co
 	}
 }
 
+FRDGTextureRef FUnrealCanvasWindowCapture::FShared::AddGpuComposite(FRDGBuilder& GraphBuilder, const FPlan& Plan, const FGpuLayer& Host) const
+{
+	using namespace UE::UnrealCanvasBridge::WindowShare;
+
+	FRDGTextureRef HostTexture = GraphBuilder.RegisterExternalTexture(Host.Texture);
+	const FIntPoint HostSize = HostTexture->Desc.Extent;
+	const FIntRect HostRect(FIntPoint::ZeroValue, HostSize);
+	FRDGTextureRef Composite = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(HostSize, PF_B8G8R8A8, FClearValueBinding(FLinearColor::Black), TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		TEXT("UnrealCanvasWindowShareComposite"));
+
+	// Opaque: receivers draw the picture blended, and the CPU composite forces the host's alpha to 255 too. Cleared to
+	// alpha 1, then only the color is drawn.
+	AddLayerDrawPass(GraphBuilder, HostTexture, HostRect, Composite, HostRect, TStaticBlendState<CW_RGB>::GetRHI(), FLinearColor::White,
+		ERenderTargetLoadAction::EClear);
+
+	// The CPU composite's straight alpha, Src * a + Dst * (1 - a) with a = Src.a * opacity, in the same display-encoded
+	// values. No blend factor multiplies two values, so a is drawn into the composite's alpha first and the color blend
+	// reads it from there; the alpha is made opaque again after each popup.
+	FRHIBlendState* AlphaFromPopup = TStaticBlendState<CW_ALPHA, BO_Add, BF_One, BF_Zero, BO_Add, BF_ConstantBlendFactor, BF_Zero>::GetRHI();
+	FRHIBlendState* ColorOverDest = TStaticBlendState<CW_RGB, BO_Add, BF_DestAlpha, BF_InverseDestAlpha>::GetRHI();
+	FRHIBlendState* AlphaOnly = TStaticBlendState<CW_ALPHA>::GetRHI();
+	FRDGTextureRef White = nullptr;
+	for (int32 LayerIndex = 1; LayerIndex < Plan.Layers.Num(); ++LayerIndex)
+	{
+		const FLayer& Layer = Plan.Layers[LayerIndex];
+		const float Opacity = FMath::Min(Layer.Opacity, 1.0f);
+		const FGpuLayer* Popup = GpuLayers.Find(Layer.Window);
+		if (Opacity <= 0.0f || !Popup || !Popup->Texture.IsValid())
+		{
+			continue;
+		}
+		const FIntPoint PopupSize = Popup->Texture->GetDesc().Extent;
+		FIntRect Dest(Layer.Offset, Layer.Offset + PopupSize);
+		Dest.Clip(HostRect);
+		if (Dest.IsEmpty())
+		{
+			continue;
+		}
+		const FIntRect Source(Dest.Min - Layer.Offset, Dest.Max - Layer.Offset);
+		FRDGTextureRef PopupTexture = GraphBuilder.RegisterExternalTexture(Popup->Texture);
+		AddLayerDrawPass(GraphBuilder, PopupTexture, Source, Composite, Dest, AlphaFromPopup, FLinearColor(Opacity, Opacity, Opacity, Opacity),
+			ERenderTargetLoadAction::ELoad);
+		AddLayerDrawPass(GraphBuilder, PopupTexture, Source, Composite, Dest, ColorOverDest, FLinearColor::White, ERenderTargetLoadAction::ELoad);
+		if (!White)
+		{
+			White = GSystemTextures.GetWhiteDummy(GraphBuilder);
+		}
+		AddLayerDrawPass(GraphBuilder, White, FIntRect(0, 0, 1, 1), Composite, Dest, AlphaOnly, FLinearColor::White, ERenderTargetLoadAction::ELoad);
+	}
+	return Composite;
+}
+
+void FUnrealCanvasWindowCapture::FShared::CompositeGpu_RenderThread(FRHICommandListImmediate& RHICmdList)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealCanvas::WindowShareGpuComposite);
+	using namespace UE::UnrealCanvasBridge::WindowShare;
+	check(IsInRenderingThread());
+
+	PollGpuShots();
+	for (const FPlan& Plan : Plans)
+	{
+		if (!Plan.bActive || !Plan.bGpuComposite || Plan.Layers.Num() == 0)
+		{
+			continue;
+		}
+		const FGpuLayer* Host = GpuLayers.Find(Plan.Layers[0].Window);
+		if (!Host || !Host->Texture.IsValid())
+		{
+			continue;
+		}
+		uint64 NewestCopy = 0;
+		for (const FLayer& Layer : Plan.Layers)
+		{
+			if (const FGpuLayer* Copied = GpuLayers.Find(Layer.Window))
+			{
+				NewestCopy = FMath::Max(NewestCopy, Copied->CopySerial);
+			}
+		}
+		FUnrealCanvasSharedTextureOutput* Output = Plan.bPublishPaused ? nullptr : Plan.SharedOutput.Get();
+		const bool bShotWaiting = PendingGpuShots.ContainsByPredicate([&Plan](const FPendingGpuShot& Shot)
+		{
+			return Shot.ShareId == Plan.ShareId && !Shot.Readback.IsValid();
+		});
+		if (!Output && !bShotWaiting)
+		{
+			continue;
+		}
+		FGpuShare& GpuShare = GpuShares.FindOrAdd(Plan.ShareId);
+		const bool bChanged = NewestCopy > GpuShare.CompositedSerial || !IsSameLayers(GpuShare.Layers, Plan.Layers);
+		if (!bChanged && !bShotWaiting && !(Output && Output->WantsFrame_RenderThread()))
+		{
+			continue;
+		}
+		GpuShare.CompositedSerial = NewestCopy;
+		GpuShare.Layers = Plan.Layers;
+
+		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("UnrealCanvasWindowShareComposite"));
+		FRDGTextureRef Composite = AddGpuComposite(GraphBuilder, Plan, *Host);
+		if (Output && Output->Publish_RenderThread(GraphBuilder, Composite))
+		{
+			GpuPublishes.fetch_add(1, std::memory_order_relaxed);
+		}
+		for (FPendingGpuShot& Shot : PendingGpuShots)
+		{
+			if (Shot.ShareId == Plan.ShareId && !Shot.Readback.IsValid())
+			{
+				Shot.Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("UnrealCanvasWindowShareGpuShot"));
+				Shot.Size = Composite->Desc.Extent;
+				AddEnqueueCopyPass(GraphBuilder, Shot.Readback.Get(), Composite);
+			}
+		}
+		GraphBuilder.Execute();
+		GpuComposites.fetch_add(1, std::memory_order_relaxed);
+	}
+}
+
+void FUnrealCanvasWindowCapture::FShared::PollGpuShots()
+{
+	for (int32 Index = PendingGpuShots.Num() - 1; Index >= 0; --Index)
+	{
+		FPendingGpuShot& Shot = PendingGpuShots[Index];
+		if (!Shot.Readback.IsValid() || !Shot.Readback->IsReady())
+		{
+			continue;
+		}
+		FGpuShot Finished;
+		Finished.ShareId = Shot.ShareId;
+		Finished.Path = MoveTemp(Shot.Path);
+		Finished.Size = Shot.Size;
+		int32 RowPitchPixels = 0;
+		const FColor* Mapped = static_cast<const FColor*>(Shot.Readback->Lock(RowPitchPixels));
+		if (Mapped && RowPitchPixels >= Shot.Size.X)
+		{
+			// The composite is BGRA8, FColor's own byte order.
+			Finished.Pixels.SetNumUninitialized(Shot.Size.X * Shot.Size.Y);
+			for (int32 Y = 0; Y < Shot.Size.Y; ++Y)
+			{
+				FMemory::Memcpy(Finished.Pixels.GetData() + Y * Shot.Size.X, Mapped + Y * RowPitchPixels, Shot.Size.X * sizeof(FColor));
+			}
+		}
+		Shot.Readback->Unlock();
+		PendingGpuShots.RemoveAt(Index);
+		FScopeLock Lock(&GpuShotsLock);
+		FinishedGpuShots.Add(MoveTemp(Finished));
+	}
+}
+
 FUnrealCanvasWindowCapture::FUnrealCanvasWindowCapture()
 	: Shared(MakeShared<FShared, ESPMode::ThreadSafe>())
 {
@@ -544,6 +888,9 @@ void FUnrealCanvasWindowCapture::Stop()
 	{
 		Shared->bStopped = true;
 		Shared->Plans.Reset();
+		Shared->GpuLayers.Reset();
+		Shared->GpuShares.Reset();
+		Shared->PendingGpuShots.Reset();
 		Shared->PendingCopies.store(0, std::memory_order_relaxed);
 		for (TPair<const SWindow*, TUniquePtr<FShared::FRing>>& Entry : Shared->Rings)
 		{
@@ -579,6 +926,9 @@ FUnrealCanvasWindowCapture::FStats FUnrealCanvasWindowCapture::GetStats() const
 	Stats.CompositeMs = Shared->CompositeMicros.load(std::memory_order_relaxed) / 1000.0;
 	Stats.Skipped = Shared->Skipped.load(std::memory_order_relaxed);
 	Stats.StallSubmits = Shared->StallSubmits.load(std::memory_order_relaxed);
+	Stats.GpuCopies = Shared->GpuCopies.load(std::memory_order_relaxed);
+	Stats.GpuComposites = Shared->GpuComposites.load(std::memory_order_relaxed);
+	Stats.GpuPublishes = Shared->GpuPublishes.load(std::memory_order_relaxed);
 	return Stats;
 }
 
@@ -588,4 +938,38 @@ void FUnrealCanvasWindowCapture::SetPlans(TArray<FPlan> Plans)
 	{
 		Shared->SetPlans_RenderThread(MoveTemp(Plans));
 	});
+}
+
+void FUnrealCanvasWindowCapture::CompositeGpu()
+{
+	if (!IsRunning())
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(UnrealCanvasWindowShareGpuComposite)([Shared = Shared](FRHICommandListImmediate& RHICmdList)
+	{
+		Shared->CompositeGpu_RenderThread(RHICmdList);
+	});
+}
+
+void FUnrealCanvasWindowCapture::RequestGpuShot(uint32 ShareId, const FString& Path)
+{
+	ENQUEUE_RENDER_COMMAND(UnrealCanvasWindowShareGpuShot)([Shared = Shared, ShareId, Path](FRHICommandListImmediate&)
+	{
+		FShared::FPendingGpuShot& Shot = Shared->PendingGpuShots.AddDefaulted_GetRef();
+		Shot.ShareId = ShareId;
+		Shot.Path = Path;
+	});
+}
+
+TArray<FUnrealCanvasWindowCapture::FGpuShot> FUnrealCanvasWindowCapture::TakeGpuShots()
+{
+	FScopeLock Lock(&Shared->GpuShotsLock);
+	return MoveTemp(Shared->FinishedGpuShots);
+}
+
+bool FUnrealCanvasWindowCapture::IsGpuCompositeUnsupported(uint32 ShareId) const
+{
+	FScopeLock Lock(&Shared->GpuUnsupportedLock);
+	return Shared->GpuUnsupportedShares.Contains(ShareId);
 }
