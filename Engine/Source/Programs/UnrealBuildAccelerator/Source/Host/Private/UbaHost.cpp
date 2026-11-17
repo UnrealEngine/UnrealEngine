@@ -359,7 +359,7 @@ extern "C"
 		auto oldDir = info.rootDir;
 		auto oldZone = info.zone;
 		StringBuffer<> fixedRootDir;
-		fixedRootDir.count = GetFullPathNameW(info.rootDir, fixedRootDir.capacity, fixedRootDir.data, NULL);
+		GetFullPathNameW(fixedRootDir, info.rootDir);
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 		info.rootDir = fixedRootDir.data;
 		Cloud cloud;

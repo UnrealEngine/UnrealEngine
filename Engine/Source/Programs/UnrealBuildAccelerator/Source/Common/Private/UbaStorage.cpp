@@ -1363,7 +1363,7 @@ namespace uba
 
 		m_exclusiveMutex = info.exclusiveMutex;
 
-		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
+		GetFullPathNameW(m_rootDir, info.rootDir);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
 		// The mapping backing and its fd-transfer server are process-wide, so resolve once even if
@@ -1502,17 +1502,16 @@ namespace uba
 
 		m_casTableLoaded = true;
 		u64 startTime = GetTime();
-		tchar isRunningName[256];
-		TStrcpy_s(isRunningName, sizeof_array(isRunningName), m_rootDir.data);
-		TStrcat_s(isRunningName, sizeof_array(isRunningName), TC(".isRunning"));
-		bool wasTerminated = FileExists(m_logger, isRunningName);
+		StringBuffer<256> isRunningName;
+		isRunningName.Append(m_rootDir).Append(TCV(".isRunning"));
+		bool wasTerminated = FileExists(m_logger, isRunningName.data);
 
 		if (outWasTerminated)
 			*outWasTerminated = wasTerminated;
 
 		if (!wasTerminated)
 		{
-			FileAccessor isRunningFile(m_logger, isRunningName);
+			FileAccessor isRunningFile(m_logger, isRunningName.data);
 			if (!isRunningFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data) || !isRunningFile.Close())
 				return m_logger.Error(TC("Failed to create temporary \".isRunning\" file"));
 		}
@@ -1648,11 +1647,11 @@ namespace uba
 		if (wasTerminated)
 		{
 			u64 fileTime = 0;
-			FileHandle fh = uba::CreateFileW(isRunningName, 0, FILE_SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
-			auto fhg = MakeGuard([&]() { uba::CloseFile(isRunningName, fh); });
+			FileHandle fh = uba::CreateFileW(isRunningName.data, 0, FILE_SHARE_ALL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
+			auto fhg = MakeGuard([&]() { uba::CloseFile(isRunningName.data, fh); });
 			if (fh != InvalidFileHandle)
 				if (!GetFileLastWriteTime(fileTime, fh))
-					m_logger.Warning(TC("Failed to get lastwritetime of %s (%s)"), isRunningName, LastErrorToText().data);
+					m_logger.Warning(TC("Failed to get lastwritetime of %s (%s)"), isRunningName.data, LastErrorToText().data);
 
 			m_logger.Info(TC("Previous run was not gracefully shutdown. Reparsing cas directory %s to check for added/missing/corrupt files (Saved %s)"), m_rootDir.data, DateToText(fileTime).str);
 

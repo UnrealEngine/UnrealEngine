@@ -18,7 +18,7 @@ namespace uba
 
 	u32 GetEnvironmentVariableW(const tchar* name, tchar* buffer, u32 nSize);
 	bool SetEnvironmentVariableW(const tchar* name, const tchar* value);
-	u32 ExpandEnvironmentStringsW(const tchar* lpSrc, tchar* lpDst, u32 nSize);
+	bool ExpandEnvironmentStringsW(StringBufferBase& out, const tchar* source);
 	u32 GetLogicalProcessorCount();
 	u32 GetProcessorGroupCount();
 

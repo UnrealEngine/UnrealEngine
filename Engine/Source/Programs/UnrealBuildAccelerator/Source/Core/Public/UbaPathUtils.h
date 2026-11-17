@@ -51,9 +51,9 @@ namespace uba
 		}
 
 		StringBuffer<1024> fullName;
+		tchar temp[1024];
 		while (true)
 		{
-			tchar temp[1024];
 			if (read == fullName.data)
 			{
 				TStrcpy_s(temp, sizeof_array(temp), read);
@@ -394,8 +394,6 @@ namespace uba
 		{
 			char* write = buffer;
 			char* read = write;
-			char* folders[128];
-			u32 folderCount = 0;
 
 			char lastLastLastChar = 0;
 			char lastLastChar = 0;
@@ -408,27 +406,19 @@ namespace uba
 				{
 					if (lastChar == '.' && lastLastChar == '.' && lastLastLastChar == '/')
 					{
-						if (folderCount > 1)
-							--folderCount;
-						write = folders[folderCount - 1];
+						write -= 3;
+						while (write > buffer && write[-1] != '/')
+							--write;
+						if (write > buffer)
+							--write;
 					}
 					else if (lastChar == '.' && lastLastChar == '/')
 					{
-						//folderCount -= 1;
-						write = folders[folderCount - 1];
+						write -= 2;
 					}
 					else if (lastChar == '/')
 					{
 						--write;
-					}
-					else
-					{
-						if (folderCount == sizeof_array(folders))
-						{
-							*write = 0;
-							return false;
-						}
-						folders[folderCount++] = write;
 					}
 					if (c == 0)
 						break;
@@ -484,8 +474,14 @@ namespace uba
 	inline bool FixPath(StringBufferBase& out, StringView fileName, StringView workingDir)
 	{
 		StringView name = fileName.count && fileName[0] == '\"' ? fileName.Skip(1) : fileName;
-		u64 needed = u64(out.count) + fileName.count + (IsAbsolutePath(name) ? 0 : workingDir.count) + 1;
-		#if !PLATFORM_WINDOWS
+		u64 needed = u64(out.count) + fileName.count + (IsAbsolutePath(name) ? 0 : workingDir.count);
+		#if PLATFORM_WINDOWS
+		if (workingDir.IsEmpty() && !IsAbsolutePath(name))
+			++needed;
+		needed = Max(needed, u64(out.count) + 3); // A drive root needs its trailing slash.
+		if (name.Contains('~'))
+			needed = Max(needed, u64(out.count) + 1023 + workingDir.count); // FixPath2 expands short names in a 1024-character buffer.
+		#else
 		if (name.count && name[0] == '~')
 			if (const char* home = getenv("HOME"))
 				needed += TStrlen(home) + 1;

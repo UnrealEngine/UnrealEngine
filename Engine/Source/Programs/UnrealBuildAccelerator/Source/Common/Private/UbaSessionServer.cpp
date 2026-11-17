@@ -769,11 +769,11 @@ namespace uba
 			return;
 		}
 		StringBuffer<> workingDir;
-		FixFileName(workingDir, workingDir_, nullptr);
+		FixPath(workingDir, ToView(workingDir_), {});
 		if (!workingDir.count || workingDir[workingDir.count - 1] != '\\')
 			workingDir.Append(TCV("\\"));
 		StringBuffer<> fileName;
-		FixFileName(fileName, fileName_, workingDir.data);
+		FixPath(fileName, ToView(fileName_), workingDir);
 		StringKey fileNameKey = ToStringKey(fileName);
 		
 		SCOPED_FUTEX(m_customCasKeysLock, lock);
@@ -789,22 +789,21 @@ namespace uba
 
 	bool SessionServer::GetCasKeyFromTrackedInputs(CasKey& out, const tchar* fileName, const tchar* workingDir, const u8* data, u32 dataLen)
 	{
-		u64 workingDirLen = TStrlen(workingDir);
-
-		BinaryReader reader(data);
+		BinaryReader reader(data, 0, dataLen);
 
 		CasKeyHasher hasher;
 
 		while (reader.GetPosition() < dataLen)
 		{
-			tchar str[512] = { 0 };
-			reader.ReadString(str, sizeof_array(str));
-			tchar* path = str;
+			StringBuffer<> str;
+			if (!reader.TryReadString(str))
+				return false;
+			StringView path = str;
 
-			tchar temp[512];
-			if (str[1] != ':' && (TStrstr(str, TC(".dll")) || TStrstr(str, TC(".exe"))))
+			StringBuffer<> temp;
+			if (str.count > 1 && str[1] != ':' && (TStrstr(str.data, TC(".dll")) || TStrstr(str.data, TC(".exe"))))
 			{
-				bool res = SearchPathW(NULL, str, NULL, 512, temp, NULL);
+				bool res = SearchPathW(temp, str.data);
 				UBA_ASSERT(res);
 				if (!res)
 					return false;
@@ -812,7 +811,8 @@ namespace uba
 			}
 			
 			StringBuffer<> inputFileName;
-			FixPath(path, workingDir, workingDirLen, inputFileName);
+			if (!FixPath(inputFileName, path, ToView(workingDir)))
+				return false;
 
 			if (inputFileName.StartsWith(m_tempPath.data))
 				continue;
@@ -823,9 +823,9 @@ namespace uba
 
 			CasKey casKey;
 			bool deferCreation = true;
-			if (!m_storage.StoreCasFile(casKey, path, CasKeyZero, deferCreation))
+			if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation))
 				return false;
-			UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas for %s when calculating key for tracked inputs on %s"), path, fileName);
+			UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas for %s when calculating key for tracked inputs on %s"), path.data, fileName);
 			hasher.Update(&casKey, sizeof(CasKey));
 		}
 
@@ -2384,7 +2384,15 @@ namespace uba
 
 			u64 processStart = writer.GetPosition();
 			writer.WriteU32(process->m_processId);
-			startInfo.Write(writer, applicationOverride);
+			if (!startInfo.TryWrite(writer, applicationOverride, 64)) // Leave room for the response trailer.
+			{
+				writer.Reset(writer.GetData(), processStart, writer.GetPosition() + writer.GetCapacityLeft());
+				if (!addCount && !commonKnownInputCount && processesLostRace.empty())
+					failProcess(44324, TC("Process start info exceeds the network response capacity"));
+				else
+					returnProcess();
+				break;
+			}
 
 			if (!startInfo.overlayFilesStr.empty() || !startInfo.overlayDirsStr.empty())
 			{

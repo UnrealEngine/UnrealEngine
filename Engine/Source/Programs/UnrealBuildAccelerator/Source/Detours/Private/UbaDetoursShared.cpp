@@ -422,7 +422,7 @@ namespace uba
 
 		SCOPED_FUTEX(g_trackInputsLock, l);
 
-		if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
+		if (g_trackInputsBufPos + u64(file.count) * (IsWindows ? 3 : 1) + 5 > TrackInputsMemCapacity)
 			SendInputNoLock();
 		UBA_ASSERTF(!file.StartsWith(TCV("\\")), TC("Error %s is not an absolute path. All tracked files must be absolute"), file.data);
 
@@ -443,12 +443,12 @@ namespace uba
 
 	bool FixPath(StringBufferBase& out, const tchar* path, u32 pathLen)
 	{
-		return FixPath2(path, pathLen, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
+		return uba::FixPath(out.Clear(), StringView(path, pathLen == ~0u ? TStrlen(path) : pathLen), g_virtualWorkingDir);
 	}
 
 	bool FixPath(StringBufferBase& out, const StringView path)
 	{
-		return FixPath2(path.data, path.count, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
+		return uba::FixPath(out.Clear(), path, g_virtualWorkingDir);
 	}
 
 	struct VfsEntry { StringView vfs; StringView local; bool fromHostInit; VfsEntry() : vfs(NoInit), local(NoInit), fromHostInit(false) {}; };
@@ -1452,7 +1452,7 @@ namespace uba
 			{
 				StringBuffer<> temp;
 				u32 closeId;
-				Rpc_CreateFileW(fileName, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, true);
+				Rpc_CreateFileW(fileName, fileNameKey, AccessFlag_Read, temp, fileSize, closeId, true);
 			}
 		}
 

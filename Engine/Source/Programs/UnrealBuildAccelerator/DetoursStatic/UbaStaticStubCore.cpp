@@ -1248,14 +1248,12 @@ u64 SyscallDispatch(u64* saved)
 		case SYS_nr_clone3:
 		{
 			handled = 1;
-			constexpr u64 vwdMaxSnap = 1024;
-			char savedVwdData[vwdMaxSnap];
-			u32 savedVwdCount = 0;
-			const bool snap = (g_virtualWorkingDir.count > 0 && g_virtualWorkingDir.count < vwdMaxSnap);
-			if (snap) { savedVwdCount = g_virtualWorkingDir.count; for (u32 i = 0; i <= savedVwdCount; ++i) savedVwdData[i] = g_virtualWorkingDir.data[i]; }
+			u32 savedVwdCount = g_virtualWorkingDir.count;
+			char* savedVwdData = (char*)__builtin_alloca(u64(savedVwdCount) + 1);
+			if (savedVwdCount) { for (u32 i = 0; i <= savedVwdCount; ++i) savedVwdData[i] = g_virtualWorkingDir.data[i]; }
 			s64 r = RawSyscall6((s64)trap, (s64)a1, (s64)a2, (s64)a3, (s64)a4, (s64)a5, (s64)a6);
-			if (snap) { g_virtualWorkingDir.count = savedVwdCount; for (u32 i = 0; i <= savedVwdCount; ++i) g_virtualWorkingDir.data[i] = savedVwdData[i]; }
-			DEBUG_LOG(TC("clone%s: -> %lld (vwd-snap=%s)"), trap == SYS_nr_clone3 ? "3" : "", (long long)r, snap ? "yes" : "no");
+			if (savedVwdCount) { g_virtualWorkingDir.count = savedVwdCount; for (u32 i = 0; i <= savedVwdCount; ++i) g_virtualWorkingDir.data[i] = savedVwdData[i]; }
+			DEBUG_LOG(TC("clone%s: -> %lld"), trap == SYS_nr_clone3 ? "3" : "", (long long)r);
 			WriteSavedFromKernelRet(saved, r);
 			break;
 		}

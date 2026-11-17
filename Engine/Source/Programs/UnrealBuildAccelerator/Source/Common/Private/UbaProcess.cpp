@@ -2873,7 +2873,12 @@ namespace uba
 				#if !UBA_DEBUG_LOG_ENABLED
 				static bool runOnce = [&]() { logger.Warning(TC("Build has log files disabled so no logs will be produced")); return false; }();
 				#endif
-				payload.logFile.Append(m_startInfo.logFile);
+				if (TStrlen(m_startInfo.logFile) >= sizeof_array(payload.logFile))
+				{
+					logger.Error(TC("Detour log path is too long"));
+					return UBA_EXIT_CODE(9);
+				}
+				TStrcpy_s(payload.logFile, sizeof_array(payload.logFile), m_startInfo.logFile);
 			}
 
 			if (!DetourCopyPayloadToProcess((HANDLE)m_nativeProcessHandle, DetoursPayloadGuid, &payload, sizeof(payload)))

@@ -11,19 +11,6 @@ namespace uba
 {
 	class Config;
 
-	inline void FixFileName(StringBufferBase& out, const tchar* fileName, const tchar* workingDir)
-	{
-		// FixPath2 can fail after writing part of a path without a terminator; the old behaviour of appending what it wrote is kept
-		tchar buffer[1024] = {};
-		u32 charLen;
-		u64 workingDirLen = 0;
-		if (workingDir)
-			workingDirLen = TStrlen(workingDir);
-		FixPath2(fileName, ~0u, workingDir, workingDirLen, buffer, sizeof_array(buffer), &charLen);
-		buffer[sizeof_array(buffer) - 1] = 0;
-		out.Append(buffer);
-	}
-
 	struct ProcessStartInfoHolder : public ProcessStartInfo
 	{
 		ProcessStartInfoHolder() = default;
@@ -33,7 +20,7 @@ namespace uba
 			*(ProcessStartInfo*)this = si;
 
 			StringBuffer<512> temp;
-			FixFileName(temp, si.workingDir, nullptr);
+			FixPath(temp, ToView(si.workingDir), {});
 			if (temp.count)
 				temp.EnsureEndsWithSlash();
 			workingDirStr = temp.data;
@@ -62,14 +49,19 @@ namespace uba
 			overlayDirs = overlayDirsStr.c_str();
 		}
 
-		void Write(BinaryWriter& writer, const StringView& applicationOverride)
+		bool TryWrite(BinaryWriter& writer, StringView applicationOverride, u32 reserve)
 		{
+			StringView app = applicationOverride.count ? applicationOverride : StringView(applicationStr);
+			BinaryWriter::PreparedLongString args(argumentsStr, 1000);
+			u64 size = sizeof(u32) + 2 + 2 * sizeof(u64) + args.GetWriteSize();
+			for (StringView str : { StringView(descriptionStr), app, StringView(workingDirStr), StringView(logFileStr) })
+				size += GetStringWriteSize(str.data, str.count);
+			if (size + reserve > writer.GetCapacityLeft())
+				return false;
+
 			writer.WriteString(descriptionStr);
-			if (applicationOverride.count)
-				writer.WriteString(applicationOverride);
-			else
-				writer.WriteString(applicationStr);
-			writer.WriteLongString(argumentsStr, 1000);
+			writer.WriteString(app);
+			writer.WriteLongString(args);
 			writer.WriteString(workingDirStr);
 			writer.WriteString(logFileStr);
 			// ignore breadcrumbs here
@@ -78,6 +70,7 @@ namespace uba
 			writer.WriteBool(writeOutputFilesOnFail);
 			writer.WriteU64(processReuseKey);
 			writer.WriteU64(rootsHandle);
+			return true;
 		}
 
 		void Read(BinaryReader& reader)

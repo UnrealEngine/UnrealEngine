@@ -174,13 +174,13 @@ namespace uba
 
 	struct StorageProxy::BeginMessage
 	{
-		BeginMessage(StorageProxy& p, FileEntry& f, const tchar* h) : proxy(p), file(f), hint(h), message(p.m_client, ServiceId, StorageMessageType_FetchBegin, writer) {}
+		BeginMessage(StorageProxy& p, FileEntry& f, const tchar* h, u64 requestSize) : proxy(p), file(f), hint(h), writer(p.m_client.GetMessageHeaderSize() + requestSize), message(p.m_client, ServiceId, StorageMessageType_FetchBegin, writer) {}
 		StorageProxy& proxy;
 		FileEntry& file;
 		TString hint;
 		struct DeferredResponse { u32 clientId; MessageInfo info; };
 		List<DeferredResponse> deferredResponses;
-		StackBinaryWriter<1024> writer;
+		StackBinaryWriterWithOverflow<1024> writer;
 		StackBinaryReader<SendMaxSize> reader;
 		NetworkMessage message;
 	};
@@ -195,7 +195,8 @@ namespace uba
 		if (connectionInfo.GetStorageVersion() >= 5)
 			keyHint = reader.ReadStringKey();
 		StringBuffer<> hint;
-		reader.ReadString(hint);
+		if (!reader.TryReadString(hint))
+			return m_logger.Error(TC("Invalid file hint"));
 
 		workContext.tracker.AddHint(StringView(hint).GetFileName());
 
@@ -229,7 +230,7 @@ namespace uba
 		if (file.beginMessage == nullptr)
 		{
 			file.casKey = casKey;
-			file.beginMessage = new BeginMessage(*this, file, hint.data);
+			file.beginMessage = new BeginMessage(*this, file, hint.data, 1 + sizeof(CasKey) + sizeof(StringKey) + GetStringWriteSize(hint.data, hint.count) + reader.GetLeft());
 
 			file.trackId = m_client.TrackWorkStart(AsView(TC("ProxyFetch")), ColorWork);
 			m_client.TrackWorkHint(file.trackId, StringView(hint).GetFileName());

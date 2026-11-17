@@ -47,15 +47,15 @@ namespace uba
 	constexpr u32	DefaultCapacityGb = 20;
 	constexpr u32	DefaultListenTimeout = 5;
 	const tchar*	DefaultRootDir = [](){
-		static tchar buf[256];
+		static StringBuffer<256> buf;
 		if constexpr (IsWindows)
-			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
+			ExpandEnvironmentStringsW(buf, TC("%ProgramData%\\Epic\\" UE_APP_NAME));
 		else
 		{
 			const char* home = getenv("HOME");
-			GetFullPathNameW(home && *home ? TC("~/" UE_APP_NAME) : TC("./" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
+			GetFullPathNameW(buf, home && *home ? TC("~/" UE_APP_NAME) : TC("./" UE_APP_NAME));
 		}
-		return buf;
+		return buf.data;
 	}();
 	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();
 	u32				DefaultMaxConnectionCount = 4;
@@ -570,7 +570,7 @@ namespace uba
 					return PrintHelp(TC("-dir needs a value"));
 				if (!ExpandEnvironmentVariables(value, PrintHelp))
 					return false;
-				if ((g_rootDir.count = GetFullPathNameW(value.Replace('\\', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
+				if (!GetFullPathNameW(g_rootDir, value.Replace('\\', PathSeparator).data))
 					return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), value.data).data);
 			}
 			else if (name.Equals(TCV("-name")))
@@ -636,7 +636,7 @@ namespace uba
 					return PrintHelp(TC("-eventfile needs a value"));
 				if (!ExpandEnvironmentVariables(value, PrintHelp))
 					return false;
-				if ((eventFile.count = GetFullPathNameW(value.Replace('\\', PathSeparator).data, eventFile.capacity, eventFile.data, nullptr)) == 0)
+				if (!GetFullPathNameW(eventFile, value.Replace('\\', PathSeparator).data))
 					return PrintHelp(StringBuffer<>().Appendf(TC("-eventfile has invalid path %s"), value.data).data);
 			}
 			else if (name.Equals(TCV("-killrandom")))

@@ -2709,11 +2709,13 @@ namespace uba
 		FileAccessor f(m_session.GetLogger(), inputsFile.data);
 		auto writeLine = [&](StringView str)
 			{
-				u8 buffer[1024];
-				BinaryWriter writer(buffer, 0, sizeof(buffer));
-				writer.WriteUtf8String(str.data, str.count);
+				StackBinaryWriterWithOverflow<1024> writer((IsWindows ? GetUtf8WrittenBytes(str.data, str.count) : str.count) + 1);
+				if constexpr (IsWindows)
+					writer.WriteUtf8String(str.data, str.count);
+				else
+					writer.WriteBytes(str.data, str.count);
 				writer.WriteByte('\n');
-				f.Write(buffer, writer.GetPosition());
+				f.Write(writer.GetData(), writer.GetPosition());
 			};
 		auto writeLines = [&](const Vector<u8>& files)
 			{

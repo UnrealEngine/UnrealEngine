@@ -63,7 +63,7 @@ namespace uba
 		// Relative source paths are tried in the working directory and trace directory.
 		auto open = [&](const TString& candidate) {
 			wchar_t full[32768];
-			DWORD length = GetFullPathNameW(candidate.c_str(), DWORD(sizeof_array(full)), full, nullptr);
+			DWORD length = ::GetFullPathNameW(candidate.c_str(), DWORD(sizeof_array(full)), full, nullptr);
 			if (!length || length >= sizeof_array(full) || !IsSourceFilePath(StringView(full, length))) return false;
 			DWORD attributes = GetFileAttributesW(full);
 			if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;

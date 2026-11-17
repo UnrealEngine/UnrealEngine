@@ -362,10 +362,12 @@ namespace uba
 
 		if (len < 0)
 			return ReplaceEnd(*this, TC("PRINTF ERROR!"));
+		if (!len)
+			return *this;
 
-		if (u64(len) >= capacity - count)
+		if (u64(len) >= capacity - count - 1)
 		{
-			if (!m_allowOverflow)
+			if (!m_allowOverflow && u64(len) >= capacity - count)
 				return ReplaceEnd(*this, TC("BUFFEROVERFLOW!"));
 			// Format before growing this buffer: arguments can point into its current storage.
 			StringBuffer<> temp;
@@ -374,12 +376,13 @@ namespace uba
 			return res < 0 ? ReplaceEnd(*this, TC("SPRINTF_ERROR!")) : Append(temp.data, u32(res));
 		}
 
-		int res = Tvsprintf_s(data + count, capacity - count, format, args2);
+		// Leave the current terminator intact while format and arguments may reference it.
+		int res = Tvsprintf_s(data + count + 1, capacity - count - 1, format, args2);
 
-		if (res > 0)
-			count += u32(res);
-		else
+		if (res < 0)
 			return ReplaceEnd(*this, TC("SPRINTF_ERROR!"));
+		memmove(data + count, data + count + 1, (u64(res) + 1) * sizeof(tchar));
+		count += u32(res);
 
 		return *this;
 	}
@@ -422,9 +425,10 @@ namespace uba
 	
 	StringBufferBase& StringBufferBase::Append(const char* str, u32 charCount)
 	{
+		charCount = u32(strnlen(str, charCount));
 		Reserve(u64(count) + charCount);
-		for (const char* i = str; charCount && *i; ++i, --charCount)
-			data[count++] = *i;
+		for (u32 i = 0; i != charCount; ++i)
+			data[count++] = str[i];
 		data[count] = 0;
 		return *this;
 	}

@@ -346,7 +346,7 @@ namespace uba
 		CHECK_TRUEF(!TestPath(TC("\"")) && buffer[0] == 0, TC("FixPath2 should leave a terminated buffer when it fails before writing"));
 		CHECK_TRUEF(!TestPath(MakeLongInput(TC("~/"), 2999)), TC("FixPath2 should fail when the home dir and input exceed its internal buffer"));
 		CHECK_TRUEF(TestPath(MakeDeepInput(100)) && lengthResult == 206, TC("FixPath2 should clean up .. in a deep path"));
-		CHECK_TRUEF(!TestPath(MakeDeepInput(200)), TC("FixPath2 should fail when a path has more folders than it can clean up"));
+		CHECK_TRUEF(TestPath(MakeDeepInput(200)) && lengthResult == 406, TC("FixPath2 should clean up .. beyond 128 folders"));
 #endif
 
 		CHECK_TRUEF(FixPath2(TC("../Foo"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult), TC("FixPath2 (1) failed"));
@@ -499,6 +499,40 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Basic, ProcessStartInfoCapacity)
+	{
+		ProcessStartInfoHolder info;
+		info.applicationStr = TC("tool");
+		info.workingDirStr.assign(5000, 'w');
+		StackBinaryWriter<4096> small;
+		CHECK_TRUE(!info.TryWrite(small, {}, 64) && small.GetPosition() == 0);
+		StackBinaryWriter<16384> writer;
+		CHECK_TRUE(info.TryWrite(writer, {}, 64));
+		BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+		ProcessStartInfoHolder copy;
+		copy.Read(reader);
+		CHECK_TRUE(copy.workingDirStr == info.workingDirStr && reader.GetLeft() == 0);
+		return true;
+	}
+
+	UBA_TEST(Basic, FullPathGrowth)
+	{
+		StringBuffer<> path(IsWindows ? TCV("C:\\") : TCV("/"));
+		for (u32 i = 0; i != 25; ++i)
+			path.Append(TCV("abcdefghijklmnopqrstuvwxyz")).EnsureEndsWithSlash();
+		path.Append(TCV("file"));
+		StringBuffer<4> full;
+		CHECK_TRUE(GetFullPathNameW(full, path.data));
+		CHECK_TRUE(full.Equals(path));
+		StringBuffer<8, false> fixed;
+		CHECK_TRUE(!GetFullPathNameW(fixed, path.data) && fixed.capacity == 8);
+		#if PLATFORM_WINDOWS
+		CHECK_TRUE(ExpandEnvironmentStringsW(full, path.data) && full.Equals(path));
+		CHECK_TRUE(!ExpandEnvironmentStringsW(fixed, path.data) && fixed.IsEmpty());
+		#endif
+		return true;
+	}
+
 	#if !PLATFORM_WINDOWS
 	UBA_TEST(Basic, MissingHome)
 	{
@@ -509,14 +543,27 @@ namespace uba
 		unsetenv("HOME");
 		StringBuffer<> path;
 		CHECK_TRUE(!FixPath(path, TCV("~/file"), TCV("/work/")));
-		char buffer[64] = "untouched";
-		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) == 0);
-		CHECK_TRUE(Equals(buffer, "untouched"));
+		CHECK_TRUE(!GetFullPathNameW(path, "~/file") && path.IsEmpty());
 		setenv("HOME", "/some/home", 1);
-		CHECK_TRUE(GetFullPathNameW("~/file", 4, buffer, nullptr) == 0);
-		CHECK_TRUE(Equals(buffer, "untouched"));
-		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) != 0);
-		CHECK_TRUE(Equals(buffer, "/some/home/file"));
+		StringBuffer<4, false> fixed;
+		CHECK_TRUE(!GetFullPathNameW(fixed, "~/file") && fixed.IsEmpty());
+		CHECK_TRUE(GetFullPathNameW(path, "~/file"));
+		CHECK_TRUE(path.Equals(TCV("/some/home/file")));
+		CHECK_TRUE(GetFullPathNameW(path, "~/link/../file"));
+		CHECK_TRUE(path.Equals(TCV("/some/home/link/../file")));
+		StringBuffer<> deep(TCV("~/"));
+		for (u32 i = 0; i != 130; ++i)
+			deep.Append(TCV("a/"));
+		CHECK_TRUE(GetFullPathNameW(path, deep.data));
+		CHECK_TRUE(path.count == 10 + deep.count - 1);
+		StringBuffer<> absolute(TCV("/"));
+		for (u32 i = 0; i != 256; ++i)
+			absolute.Append(TCV("a/"));
+		CHECK_TRUE(FixPath(path.Clear(), absolute, {}));
+		CHECK_TRUE(path.count == absolute.count - 1);
+		absolute.Append(TCV("./../b"));
+		CHECK_TRUE(FixPath(path.Clear(), absolute, {}));
+		CHECK_TRUE(path.count == 512 && path.EndsWith(TCV("/a/b")));
 		return true;
 	}
 
@@ -708,6 +755,27 @@ namespace uba
 		return true;
 	}
 
+	#if PLATFORM_LINUX
+	UBA_TEST(Basic, TraverseDirLongPath)
+	{
+		StringBuffer<> directory(testRootDir);
+		while (directory.count < 2500)
+		{
+			directory.EnsureEndsWithSlash().Append(TCV("abcdefghijklmnopqrstuvwxyz0123456789"));
+			CHECK_TRUE(CreateDirectoryW(directory.data));
+		}
+		CHECK_TRUE(CreateTestFile(logger, directory, TCV("entry"), TCV("contents")));
+		u32 foundCount = 0;
+		CHECK_TRUE(TraverseDir(logger, directory, [&](const DirectoryEntry& entry)
+			{
+				if (Equals(entry.name, TC("entry")) && entry.size == 8 && !IsDirectory(entry.attributes))
+					++foundCount;
+			}, true));
+		CHECK_TRUE(foundCount == 1);
+		return true;
+	}
+	#endif
+
 	UBA_TEST(Basic, OverlappedIO)
 	{
 		if (!EventIsNative)
@@ -858,6 +926,18 @@ namespace uba
 		UBA_TEST_CHECK(CheckFail(TC("100xb")), "ParseBytes bad suffix should fail");
 		UBA_TEST_CHECK(CheckFail(TC("100mbx")), "ParseBytes trailing garbage should fail");
 		UBA_TEST_CHECK(CheckFail(TC("-100mb")), "ParseBytes negative should fail");
+		return true;
+	}
+
+	UBA_TEST(Basic, ProcessStartInfoLongWorkingDir)
+	{
+		StringBuffer<> path(IsWindows ? TC("C:\\") : TC("/"));
+		for (u32 i = 0; i != 100; ++i)
+			path.Append(TCV("long-component")).Append(PathSeparator);
+		ProcessStartInfo info;
+		info.workingDir = path.data;
+		ProcessStartInfoHolder holder(info);
+		CHECK_TRUE(path.Equals(holder.workingDir));
 		return true;
 	}
 

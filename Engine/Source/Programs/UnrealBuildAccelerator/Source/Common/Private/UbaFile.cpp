@@ -648,7 +648,7 @@ namespace uba
 			Dl_info info;
 			if (!dladdr((void*)&GetDirectoryOfCurrentModule, &info))
 				return logger.Error("dladdr failed to get info for address to GetDirectoryOfCurrentModule");
-			out.count = GetFullPathNameW(info.dli_fname, out.capacity, out.data, nullptr);
+			GetFullPathNameW(out, info.dli_fname);
 			if (!out.count)
 				return logger.Error("GetFullPathNameW failed to return full name for %s", info.dli_fname);
 			char* lastSlash = strrchr(out.data, '/');
@@ -1475,75 +1475,58 @@ namespace uba
 #endif
 	}
 
-	u32 GetFullPathNameW(const tchar* fileName, u32 nBufferLength, tchar* lpBuffer, tchar** lpFilePart)
+	bool GetFullPathNameW(StringBufferBase& out, const tchar* fileName)
 	{
 #if PLATFORM_WINDOWS
-		return ::GetFullPathNameW(fileName, nBufferLength, lpBuffer, lpFilePart);
+		u32 len = ::GetFullPathNameW(fileName, out.capacity, out.data, nullptr);
+		if (len >= out.capacity && out.TryReserve(len))
+			len = ::GetFullPathNameW(fileName, out.capacity, out.data, nullptr);
+		if (!len || len >= out.capacity)
+		{
+			out.Clear();
+			return false;
+		}
+		out.count = len;
+		return true;
 #else
-		char source[1024];
-		size_t sourceStart = 0;
-		size_t fileNameStart = 0;
-
+		out.Clear();
 		if (fileName[0] == '~' && fileName[1] == '/')
 		{
 			const char* home = getenv("HOME");
 			if (!home || !*home)
 			{
 				SetLastError(ERROR_PATH_NOT_FOUND);
-				return 0;
+				return false;
 			}
-			size_t length = strlen(home) + 1 + strlen(fileName + 2);
-			if (length >= sizeof(source) || length >= nBufferLength)
+			if (!out.TryReserve(u64(strlen(home)) + strlen(fileName + 1)))
 			{
 				SetLastError(ENAMETOOLONG);
-				return 0;
+				return false;
 			}
-			strcpy(source, home);
-			sourceStart = strlen(source);
-			source[sourceStart++] = '/';
-			fileNameStart = 2;
-			TSprintf_s(source + sourceStart, 1024 - sourceStart, "%s", fileName + fileNameStart);
-			return strlen(strcpy(lpBuffer, source));
+			out.Append(home).Append(fileName + 1);
+			return true;
 		}
-
-#if 0
-		char fullPath[1024];
-		if (!realpath(fileName, fullPath))
-		{
-			UBA_ASSERTF(false, TC("realpath error handling not implemented for path %s (%s)"), fileName, strerror(errno));
-			return 0;
-		}
-		u32 len = TStrlen(fullPath);
-		UBA_ASSERT(len < sizeof_array(fullPath));
-#elif 0
-		const char* fullPath = canonicalize_file_name(fileName);
-		u32 len = TStrlen(fullPath);
-#else
-		char cwd[PATH_MAX];
-		if (!getcwd(cwd, PATH_MAX))
-		{
-			UBA_ASSERT(false);
-			return 0;
-		}
-		u32 cwdlen = u32(strlen(cwd));
-		cwd[cwdlen++] = '/';
-		cwd[cwdlen] = 0;
-
-		char fullPath[1024];
-		u32 len;
-		if (!FixPath2(fileName, ~0u, cwd, cwdlen, fullPath, sizeof(fullPath), &len))
-			return 0;
-#endif
-		UBA_ASSERT(len < nBufferLength);
-		memcpy(lpBuffer, fullPath, len + 1);
-		return len;
+		StringBuffer<PATH_MAX> cwd;
+		if (!GetCurrentDirectoryW(cwd))
+			return false;
+		cwd.EnsureEndsWithSlash();
+		return FixPath(out, ToView(fileName), cwd);
 #endif
 	}
 
-	bool SearchPathW(const tchar* a, const tchar* b, const tchar* c, u32 d, tchar* e, tchar** f)
+	bool SearchPathW(StringBufferBase& out, const tchar* fileName)
 	{
 #if PLATFORM_WINDOWS
-		return ::SearchPathW(a, b, c, d, e, f) != 0;
+		u32 length = ::SearchPathW(nullptr, fileName, nullptr, out.capacity, out.data, nullptr);
+		if (length >= out.capacity && out.TryReserve(length))
+			length = ::SearchPathW(nullptr, fileName, nullptr, out.capacity, out.data, nullptr);
+		if (!length || length >= out.capacity)
+		{
+			out.Clear();
+			return false;
+		}
+		out.count = length;
+		return true;
 #else
 		UBA_ASSERTF(false, TC("SearchPathW not implemented"));
 		return false;

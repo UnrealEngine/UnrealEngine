@@ -271,7 +271,7 @@ namespace uba
 				return true;
 			}
 
-			StackBinaryWriter<1024> writer;
+			StackBinaryWriterWithOverflow<1024> writer(m_client.GetMessageHeaderSize() + sizeof(u32) + sizeof(StringKey) + GetStringWriteSize(fileName.data, fileName.count));
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetFileFromServer, writer);
 			writer.WriteU32(processId);
 			writer.WriteString(fileName);
@@ -586,7 +586,7 @@ namespace uba
 		BinaryReader reader(mem, 0, SendMaxSize);
 
 		{
-			StackBinaryWriter<1024> writer;
+			StackBinaryWriterWithOverflow<1024> writer(m_client.GetMessageHeaderSize() + 3 + GetStringWriteSize(application.data, application.count) + GetStringWriteSize(workingDir.data, workingDir.count));
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
 			writer.WriteBool(IsLinux);
 			writer.WriteBool(IsRunningArm());
@@ -1082,7 +1082,7 @@ namespace uba
 
 		StackBinaryReader<128> reader;
 		{
-			StackBinaryWriter<1024> writer;
+			StackBinaryWriterWithOverflow<1024> writer(m_client.GetMessageHeaderSize() + 2 * sizeof(u32) + sizeof(StringKey) + sizeof(CasKey) + GetStringWriteSize(file.name.data(), file.name.size()));
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_SendFileToServer, writer);
 			writer.WriteU32(processId);
 			writer.WriteString(file.name);
@@ -1365,7 +1365,7 @@ namespace uba
 	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
 	{
 		TrackWorkScope tws(m_client, AsView(TC("GetListDir")), ColorWork);
-		StackBinaryWriter<1024> writer;
+		StackBinaryWriterWithOverflow<1024> writer(m_client.GetMessageHeaderSize() + sizeof(u32) + sizeof(StringKey) + GetStringWriteSize(dirName.data, dirName.count));
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ListDirectory, writer);
 		writer.WriteU32(m_sessionId);
 		writer.WriteString(dirName);

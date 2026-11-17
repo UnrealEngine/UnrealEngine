@@ -164,8 +164,7 @@ namespace uba
 			}
 
 			u32 n = u32(expandBuf.size());
-			if (n + 1 > tcharBuf.capacity) n = tcharBuf.capacity - 1;
-			tcharBuf.count = n;
+			tcharBuf.Resize(n);
 			for (u32 i = 0; i < n; ++i)
 			{
 				char c = expandBuf[i];
@@ -1018,15 +1017,15 @@ namespace uba
 					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
 				}
 
-				tchar fullPath[4096];
-				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
+				StringBuffer<MaxPath> fullPath;
+				if (!GetFullPathNameW(fullPath, combined.data))
 					return;
 
-				u32 attr = GetFileAttributesW(fullPath);
+				u32 attr = GetFileAttributesW(fullPath.data);
 				if (attr == INVALID_FILE_ATTRIBUTES || IsDirectory(attr))
 					return;
 
-				DeleteFileW(fullPath);
+				DeleteFileW(fullPath.data);
 			};
 
 			Atomic<u32> deletedEdges = 0;
@@ -1839,8 +1838,7 @@ namespace uba
 					if (!primaryOutExpandBuf.empty())
 					{
 						StringBuffer<MaxPath> wide;
-						wide.count = u32(primaryOutExpandBuf.size());
-						if (wide.count + 1 > wide.capacity) wide.count = wide.capacity - 1;
+						wide.Resize(primaryOutExpandBuf.size());
 						for (u32 k = 0; k < wide.count; ++k)
 						{
 							char c = primaryOutExpandBuf[k];

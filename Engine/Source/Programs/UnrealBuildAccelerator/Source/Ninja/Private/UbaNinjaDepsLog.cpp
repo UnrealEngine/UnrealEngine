@@ -707,12 +707,9 @@ namespace uba
 		bool RelativePathToAbsKey(StringKey& key, const char* data, u32 len, StringView workingDir,
 			StringBufferBase& tcharScratch, StringBufferBase& absScratch)
 		{
-			if (!len || len >= tcharScratch.capacity || memchr(data, 0, len))
+			if (!len || memchr(data, 0, len))
 				return false;
-			bool absolute = data[0] == '/' || data[0] == '\\' || (IsWindows && len >= 2 && data[1] == ':');
-			if (u64(len) + (absolute ? 0 : workingDir.count) >= absScratch.capacity)
-				return false;
-			tcharScratch.count = len;
+			tcharScratch.Resize(len);
 			for (u32 i = 0; i < len; ++i)
 			{
 				char c = data[i];

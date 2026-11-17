@@ -187,22 +187,16 @@ namespace uba
 {
 	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
-		char dirPath2[MaxPath + NAME_MAX + 2]; // Path, separator, entry name and terminator
-		u32 dirPathLen = dirPath.count;
-		if (!dirPathLen)
+		if (dirPath.IsEmpty())
 			return !errorOnNotFound;
-		if (dirPathLen > MaxPath)
-			return logger.Error("TraverseDir path is longer than %u characters: %.*s", MaxPath, int(dirPathLen), dirPath.data);
+		StringBuffer<MaxPath + NAME_MAX + 2> dirPath2(dirPath);
 
-		memcpy(dirPath2, dirPath.data, dirPathLen);
-		dirPath2[dirPathLen] = 0;
-
-		DIR* dir = opendir(dirPath2);
+		DIR* dir = opendir(dirPath2.data);
 		if (!dir)
 		{
 			if (errno == ENOENT || errno == ENOTDIR)
 				return !errorOnNotFound;
-			UBA_ASSERTF(false, "TraverseDir error handling not implemented %s (%s)", dirPath2, strerror(errno));
+			UBA_ASSERTF(false, "TraverseDir error handling not implemented %s (%s)", dirPath2.data, strerror(errno));
 			return false;
 		}
 
@@ -232,8 +226,8 @@ namespace uba
 		}
 
 
-		if (dirPath2[dirPathLen - 1] != '/')
-			dirPath2[dirPathLen++] = '/';
+		dirPath2.EnsureEndsWithSlash();
+		u32 dirPathLen = dirPath2.count;
 
 		while (true)
 		{
@@ -253,9 +247,7 @@ namespace uba
 				continue;
 
 			u32 fileNameLen = u32(strlen(fileName));
-			if (dirPathLen + fileNameLen >= sizeof_array(dirPath2)) // Darwin entry names can be longer than NAME_MAX
-				return logger.Error("TraverseDir entry path is too long: %.*s%s", int(dirPathLen), dirPath2, fileName);
-			memcpy(dirPath2 + dirPathLen, fileName, fileNameLen + 1);
+			dirPath2.Resize(dirPathLen).Append(fileName, fileNameLen);
 
 			struct stat attr;
 			bool skipEntry = false;
@@ -263,13 +255,13 @@ namespace uba
 			while (true)
 			{
 				#if !UBA_SUPPORT_SYMLINKS
-				int res = stat(dirPath2, &attr);
+				int res = stat(dirPath2.data, &attr);
 				if (res == 0)
 					break;
 				if (errno == ENOENT)
 				#endif
 
-				if (lstat(dirPath2, &attr) == 0)
+				if (lstat(dirPath2.data, &attr) == 0)
 					break;
 
 				if (errno == EAGAIN)
@@ -279,7 +271,7 @@ namespace uba
 				// ENOENT is a benign race: readdir returned an entry that was
 				// unlinked before we could stat it. Common for /proc/<pid> dirs
 				// where the process exits mid-traversal.
-				UBA_ASSERTF(errno == ENODEV || errno == EACCES || errno == EPERM || errno == ENOENT, "TraverseDir:lstat error handling not added for file %s (error %s)", dirPath2, strerror(errno));
+				UBA_ASSERTF(errno == ENODEV || errno == EACCES || errno == EPERM || errno == ENOENT, "TraverseDir:lstat error handling not added for file %s (error %s)", dirPath2.data, strerror(errno));
 				break;
 			}
 

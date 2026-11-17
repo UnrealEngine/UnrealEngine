@@ -628,7 +628,8 @@ namespace uba
 			case StorageMessageType_Connect:
 			{
 				StringBuffer<> clientName;
-				reader.ReadString(clientName);
+				if (!reader.TryReadString(clientName))
+					return m_logger.Error(TC("Invalid client name"));
 				u32 clientVersion = reader.ReadU32();
 				if (clientVersion < 4 || clientVersion > 5)
 					return m_logger.Error(TC("Unsupported network version. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
@@ -697,7 +698,8 @@ namespace uba
 				if (connectionInfo.GetStorageVersion() >= 5)
 					keyHint = reader.ReadStringKey();
 
-				reader.ReadString(hint);
+				if (!reader.TryReadString(hint))
+					return m_logger.Error(TC("Invalid file hint"));
 				bool isKnownInput = hint.Equals(TCV("KnownInput"));
 
 				StringBuffer<16> temp;
@@ -1249,7 +1251,8 @@ namespace uba
 				u64 actualSize = reader.ReadU64();
 				//UBA_ASSERT(IsCompressed(casKey));
 				StringBuffer<> hint;
-				reader.ReadString(hint);
+				if (!reader.TryReadString(hint))
+					return m_logger.Error(TC("Invalid file hint"));
 
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
 				auto casInsres = m_casLookup.try_emplace(casKey, casKey);
@@ -1536,7 +1539,8 @@ namespace uba
 			{
 				CasKey casKey = reader.ReadCasKey();
 				StringBuffer<> hint;
-				reader.ReadString(hint);
+				if (!reader.TryReadString(hint))
+					return m_logger.Error(TC("Invalid file hint"));
 				if (m_trace)
 					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, hint);
 				return true;

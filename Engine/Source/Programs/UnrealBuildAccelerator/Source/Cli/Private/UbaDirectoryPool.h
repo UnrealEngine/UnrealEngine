@@ -33,13 +33,8 @@ namespace uba
 			#endif
 		}
 
-		bool Acquire(Logger& logger, const StringBufferBase& poolDir, StringBufferBase& rootDir)
+		bool Acquire(Logger& logger, StringView poolDir, StringBufferBase& rootDir)
 		{
-			// Leave room for the separator, a 64-bit slot number and the lock suffix.
-			// DirectoryCache also uses a 512-character buffer for parent paths.
-			if (poolDir.count + 32 >= rootDir.capacity || poolDir.count + 32 >= 512)
-				return logger.Error(TC("-dirpool path is too long: %s"), poolDir.data);
-
 			DirectoryCache directories;
 			u32 poolAttributes = GetFileAttributesW(poolDir.data);
 			if (poolAttributes == INVALID_FILE_ATTRIBUTES)

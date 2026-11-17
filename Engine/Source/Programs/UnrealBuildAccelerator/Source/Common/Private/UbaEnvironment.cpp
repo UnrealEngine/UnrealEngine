@@ -120,13 +120,22 @@ namespace uba
 		#endif
 	}
 
-	u32 ExpandEnvironmentStringsW(const tchar* lpSrc, tchar* lpDst, u32 nSize)
+	bool ExpandEnvironmentStringsW(StringBufferBase& out, const tchar* source)
 	{
 		#if PLATFORM_WINDOWS
-		return ::ExpandEnvironmentStringsW(lpSrc, lpDst, nSize);
+		u32 length = ::ExpandEnvironmentStringsW(source, out.data, out.capacity);
+		if (length > out.capacity && out.TryReserve(length - 1))
+			length = ::ExpandEnvironmentStringsW(source, out.data, out.capacity);
+		if (!length || length > out.capacity)
+		{
+			out.Clear();
+			return false;
+		}
+		out.count = length - 1;
+		return true;
 		#else
-		UBA_ASSERTF(false, TC("ExpandEnvironmentStringsW not implemented (%s)"), lpSrc);
-		return 0;
+		UBA_ASSERTF(false, TC("ExpandEnvironmentStringsW not implemented (%s)"), source);
+		return false;
 		#endif
 	}
 

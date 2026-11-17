@@ -697,14 +697,8 @@ namespace uba
 			return -1;
 		}
 		size_t pathlen = strlen(path);
-		if (pathlen >= g_virtualWorkingDir.capacity)
-		{
-			error = ENAMETOOLONG;
-			DEBUG_LOG_TRUE(func, "(TOO_LONG) %s -> -1", path);
-			return -1;
-		}
 		StringBuffer<> fixedName;
-		if (!FixPath(fixedName, StringView(path, pathlen)) || fixedName.count >= g_virtualWorkingDir.capacity)
+		if (!FixPath(fixedName, StringView(path, pathlen)))
 		{
 			error = ENAMETOOLONG;
 			return -1;
@@ -744,8 +738,7 @@ namespace uba
 			}
 		}
 
-		memcpy(g_virtualWorkingDir.data, fixedName.data, fixedName.count + 1);
-		g_virtualWorkingDir.count = fixedName.count;
+		g_virtualWorkingDir = fixedName;
 #if !UBA_STUB_BUILD
 		// Some glibc-using tools read PWD directly instead of
 		// calling getcwd. Keep it in sync on the LD_PRELOAD path.
@@ -1371,8 +1364,8 @@ namespace uba
 		u16 vfsSize = 0;
 		const u8* vfsBytes = nullptr;
 		#if UBA_STUB_BUILD
-		char virtualApp[512];     u64 virtualAppLen     = 0;
-		char virtualWorkDir[512]; u64 virtualWorkDirLen = 0;
+		StringBuffer<> virtualApp;
+		StringBuffer<> virtualWorkDir;
 		#endif
 
 		{
@@ -1388,8 +1381,8 @@ namespace uba
 			reader.ReadString(g_virtualApplication);
 			reader.ReadString(g_virtualWorkingDir);
 			#else
-			virtualAppLen     = reader.ReadString(virtualApp,     sizeof(virtualApp));
-			virtualWorkDirLen = reader.ReadString(virtualWorkDir, sizeof(virtualWorkDir));
+			reader.ReadString(virtualApp);
+			reader.ReadString(virtualWorkDir);
 			#endif
 			u64 sharedMemoryAllocatorHandle = reader.ReadU64();
 			#if !UBA_STUB_BUILD
@@ -1489,18 +1482,17 @@ namespace uba
 		(void)vfsBytes;
 		{
 			auto& app = g_virtualApplication;
-			if (virtualAppLen >= app.capacity)
-				FatalError(1341, TC("Static application path exceeds buffer capacity"));
+			app.Reserve(virtualApp.count);
 			volatile char* dest = app.data;
-			for (u32 i = 0; i < virtualAppLen; ++i)
+			for (u32 i = 0; i < virtualApp.count; ++i)
 				dest[i] = virtualApp[i];
-			dest[virtualAppLen] = 0;
-			app.count = u32(virtualAppLen);
+			dest[virtualApp.count] = 0;
+			app.count = u32(virtualApp.count);
 		}
 		{
 			auto& wd = g_virtualWorkingDir;
-			u32 n = (u32)virtualWorkDirLen;
-			if (n >= wd.capacity - 1) n = wd.capacity - 2;
+			u32 n = virtualWorkDir.count;
+			wd.Reserve(u64(n) + 1);
 			for (u32 i = 0; i < n; ++i) wd.data[i] = virtualWorkDir[i];
 			wd.data[n] = 0;
 			wd.count = n;

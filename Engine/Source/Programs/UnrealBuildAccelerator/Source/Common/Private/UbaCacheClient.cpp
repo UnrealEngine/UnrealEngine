@@ -381,8 +381,8 @@ namespace uba
 			#if PLATFORM_WINDOWS
 			if (path[1] != ':' && (path.EndsWith(TCV(".dll")) || path.EndsWith(TCV(".exe"))))
 			{
-				tchar temp[512];
-				bool res = SearchPathW(NULL, path.data, NULL, 512, temp, NULL);
+				StringBuffer<> temp;
+				bool res = SearchPathW(temp, path.data);
 				if (!res)
 				{
 					m_logger.Info(TC("Can't find file: %s"), path.data);

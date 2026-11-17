@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "UbaStringBuffer.h"
 #include "UbaPlatform.h"
+#include <type_traits>
 
 #if PLATFORM_WINDOWS
 
@@ -31,8 +31,10 @@ namespace uba
 		bool readIntermediateFilesCompressed = false;
 		bool reportAllExceptions = false;
 		int uiLanguage = 0;
-		StringBuffer<512> logFile;
+		tchar logFile[512] = {};
 	};
+
+	static_assert(std::is_trivially_copyable_v<DetoursPayload>);
 
 	static const _GUID DetoursPayloadGuid = __uuidof(DetoursPayload);
 }

@@ -3,6 +3,9 @@
 #include "UbaTest.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaPathUtils.h"
+#if PLATFORM_WINDOWS
+#include "UbaDetoursPayload.h"
+#endif
 
 UBA_DEFINE_TEST_GROUP(StringBuffer, 15)
 
@@ -91,8 +94,20 @@ namespace uba
 		StringBuffer<4> format(TCV("%s"));
 		format.Appendf(format.data, TC("long argument"));
 		CHECK_TRUE(format.Equals(TCV("%slong argument")));
+		StringBuffer<5> smallFormat(TCV("%s"));
+		smallFormat.Appendf(smallFormat.data, TC("a"));
+		CHECK_TRUE(smallFormat.Equals(TCV("%sa")));
+		StringBuffer<16> fitting(TCV("abc"));
+		fitting.Appendf(TC("%s"), fitting.data);
+		CHECK_TRUE(fitting.Equals(TCV("abcabc")));
+		fitting.Appendf(TC("%s"), TC(""));
+		CHECK_TRUE(fitting.Equals(TCV("abcabc")));
 		StringBuffer<4, false> fixed;
 		CHECK_TRUE(!fixed.TryReserve(4) && fixed.capacity == 4);
+		fixed.Appendf(TC("%s"), TC("abc"));
+		CHECK_TRUE(fixed.Equals(TCV("abc")) && fixed.capacity == 4);
+		fixed.Appendf(TC("%s"), TC(""));
+		CHECK_TRUE(fixed.Equals(TCV("abc")));
 		fixed.Appendf(TC("%s"), TC("long argument"));
 		CHECK_TRUE(fixed.count == 3 && fixed.data[3] == 0);
 		return true;
@@ -120,9 +135,40 @@ namespace uba
 		return true;
 	}
 
+	#if PLATFORM_WINDOWS
+	UBA_TEST(StringBuffer, WindowsBounds)
+	{
+		StringBuffer<4, false> text;
+		text.Append("ab", 4);
+		CHECK_TRUE(text.Equals(TCV("ab")));
+		StackBinaryWriter<1024> writer;
+		writer.Write7BitEncoded(512);
+		for (u32 i = 0; i != 511; ++i)
+			writer.WriteByte('a');
+		writer.WriteByte(0xc2);
+		BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
+		StringBuffer<4> growing(TCV("pre"));
+		CHECK_TRUE(!reader.TryReadString(growing));
+		CHECK_TRUE(growing.Equals(TCV("pre")) && growing.count == 3 && growing.data[3] == 0);
+		DetoursPayload payload;
+		TStrcpy_s(payload.logFile, sizeof_array(payload.logFile), TC("log.txt"));
+		DetoursPayload copied;
+		memcpy(&copied, &payload, sizeof(payload));
+		payload.logFile[0] = 0;
+		CHECK_TRUE(Equals(copied.logFile, TC("log.txt")));
+		return true;
+	}
+	#endif
+
 	UBA_TEST(StringBuffer, Paths)
 	{
+		StringBuffer<4> exact;
+		tchar* initial = exact.data;
+		CHECK_TRUE(FixPath(exact, IsWindows ? TCV("C:\\") : TCV("/ab"), {}));
+		CHECK_TRUE(exact.count == 3 && exact.data == initial);
 		#if PLATFORM_WINDOWS
+		StringBuffer<5> driveRelative;
+		CHECK_TRUE(FixPath(driveRelative, TCV("D:ab"), {}) && driveRelative.Equals(TCV("D:\\ab")));
 		StringBuffer<> dir(TCV("C:\\root\\"));
 		#else
 		StringBuffer<> dir(TCV("/root/"));

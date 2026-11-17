@@ -1327,27 +1327,20 @@ namespace uba
 
 	#if PLATFORM_LINUX
 	// Release the larger scratch buffer before recursively visiting imports.
-	static UBA_NOINLINE bool ResolveImportDirectory(Logger& logger, StringBufferBase& out, const tchar* path)
+	static UBA_NOINLINE void ResolveImportDirectory(StringBufferBase& out, const tchar* path)
 	{
 		StringBuffer<PATH_MAX> real;
 		if (!realpath(path, real.data))
-			return true;
+			return;
 		u32 length = u32(TStrrchr(real.data, PathSeparator) - real.data) + 1;
-		if (length >= out.capacity)
-			return logger.Error(TC("Canonical directory is too long to resolve imports for %s"), path);
 		out.Append(real.data, length);
-		return true;
 	}
 	#endif
 
-	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
+	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
 	{
 		// The loader matches dll names case insensitively, and the client writes every module by file name alone
 		StringBuffer<> importKey;
-		#if !PLATFORM_WINDOWS
-		if (TStrlen(library) >= importKey.capacity)
-			return m_logger.Error(TC("Import name is too long for %s"), hint);
-		#endif
 		importKey.Append(library);
 		#if PLATFORM_WINDOWS
 		if (!isLinuxBinary)
@@ -1355,26 +1348,16 @@ namespace uba
 		#endif
 		if (!handledImports.insert(importKey.data).second)
 			return true;
-		const tchar* applicationName = applicationDir;
-		u32 attr = INVALID_FILE_ATTRIBUTES;
-		#if !PLATFORM_WINDOWS
-		if (importKey.count >= 512 - (applicationDirEnd - applicationDir))
-			*applicationDirEnd = 0;
-		else
-		#endif
-		{
-			TSprintf_s(applicationDirEnd, 512 - (applicationDirEnd - applicationDir), TC("%s"), library);
-			attr = GetFileAttributesW(applicationName); // TODO: Use attributes table
-		}
-		tchar temp[512];
-		tchar temp2[512];
-		StringBuffer<512> temp3;
-		bool result = true;
+		StringBuffer<> applicationPath(applicationDir);
+		applicationPath.Append(library);
+		u32 attr = GetFileAttributesW(applicationPath.data); // TODO: Use attributes table
+		StringBuffer<> temp;
+		StringBuffer<> temp3;
 
 		if (attr == INVALID_FILE_ATTRIBUTES)
 		{
 #if PLATFORM_WINDOWS
-			if (!SearchPathW(NULL, library, NULL, 512, temp, NULL))
+			if (!SearchPathW(temp, library))
 				return true; // TODO: We have to return true here because there are scenarios where failing is actually ok (it seems it can return false on crt shim libraries such as api-ms-win-crt*)
 #else
 			u32 loaderPathCount = 0;
@@ -1382,50 +1365,36 @@ namespace uba
 				{
 					++loaderPathCount;
 					StringBuffer<> absolutePath;
-					u32 loaderLength = TStrlen(loaderPath);
-					bool hasSlash = loaderLength ? loaderPath[loaderLength - 1] == '/' : applicationPath.count && applicationPath.data[applicationPath.count - 1] == '/';
-					u64 length = u64(loaderLength) + (loaderPath[0] == '/' ? 0 : applicationPath.count) + !hasSlash + TStrlen(library);
-					if (length >= absolutePath.capacity)
-					{
-						result = m_logger.Error(TC("Import path is too long for %s requested by %s"), library, hint);
-						return false;
-					}
 					if (loaderPath[0] == '/')
 						absolutePath.Append(loaderPath);
 					else
 						absolutePath.Append(applicationPath).Append(loaderPath);
 					absolutePath.EnsureEndsWithSlash().Append(library);
-					FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
-					attr = GetFileAttributesW(temp3.data);
-					if (attr == INVALID_FILE_ATTRIBUTES)
-						return false;
-					memcpy(temp, temp3.data, temp3.count+1);
-					return true;
+					FixPath(temp.Clear(), absolutePath, {});
+					attr = GetFileAttributesW(temp.data);
+					return attr != INVALID_FILE_ATTRIBUTES;
 				};
 
 			if (loaderPaths)
 			{
-				StringView applicationPath(applicationDir, u32(applicationDirEnd - applicationDir));
 				for (auto it = loaderPaths; *it; ++it)
-					if (handleLoaderPath(applicationPath, *it) || !result)
+					if (handleLoaderPath(applicationDir, *it))
 						break;
 			}
 
 			// TODO: Linux has hard coded paths. should probably parse /etc/ld.so.conf.d/*.conf and get the paths from there instead
 			#if PLATFORM_LINUX
 			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", IsHostArm ? "/lib/aarch64-linux-gnu" : "/lib/x86_64-linux-gnu", IsHostArm ? "/usr/lib/aarch64-linux-gnu/" : "/usr/lib/x86_64-linux-gnu/" };
-			if (attr == INVALID_FILE_ATTRIBUTES && result)
+			if (attr == INVALID_FILE_ATTRIBUTES)
 				for (auto hardcodedPath : hardcodedPaths)
-					if (handleLoaderPath({}, hardcodedPath) || !result)
+					if (handleLoaderPath({}, hardcodedPath))
 						break;
 			#endif
-			if (!result)
-				return false;
 
 			if (attr == INVALID_FILE_ATTRIBUTES)
 			{
 				LogEntryType logType = IsLinux ? LogEntryType_Warning : LogEntryType_Error;
-				m_logger.Logf(logType, "CopyImports - Failed to find file %s requested by %s (%u loader paths)", applicationName, hint, loaderPathCount);
+				m_logger.Logf(logType, "CopyImports - Failed to find file %s requested by %s (%u loader paths)", applicationPath.data, hint, loaderPathCount);
 				return logType != LogEntryType_Error;
 			}
 
@@ -1449,15 +1418,9 @@ namespace uba
 			#endif
 #endif
 
-			applicationName = temp;
+			applicationPath = temp;
 			attr = DefaultAttributes();
-
-			tchar* lastSlash = TStrrchr(temp, PathSeparator);
-			UBA_ASSERTF(lastSlash, TC("No slash found in path %s"), temp);
-			u64 applicationDirLen = u64(lastSlash + 1 - temp);
-			memcpy(temp2, temp, applicationDirLen * sizeof(tchar));
-			applicationDir = temp2;
-			applicationDirEnd = temp2 + applicationDirLen;
+			applicationDir = ToView(temp).GetPath(true);
 		}
 		else
 		{
@@ -1466,10 +1429,10 @@ namespace uba
 			#endif
 		}
 
-		FixPath(applicationName, nullptr, 0, temp3.Clear());
+		FixPath(temp3.Clear(), applicationPath, {});
 
-		bool isInSystemFolder = StartsWith(applicationName, m_systemPath.data);
-		if (isInSystemFolder && IsKnownSystemFile(applicationName))
+		bool isInSystemFolder = temp3.StartsWith(m_systemPath.data);
+		if (isInSystemFolder && IsKnownSystemFile(temp3.data))
 			return true;
 
 		#if PLATFORM_WINDOWS
@@ -1482,7 +1445,7 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		// Ahead of the import walk, which marks the assembly's DLLs as handled without finding them in its subfolder
 		if (out.modules.size() == 1 && !isLinuxBinary)
-			if (!CopyPrivateAssemblies(out, temp3.data, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), handledImports, hint))
+			if (!CopyPrivateAssemblies(out, temp3.data, applicationDir, handledImports, hint))
 				return false;
 		#endif
 
@@ -1503,19 +1466,19 @@ namespace uba
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
+		bool result = true;
 		auto handleImport = [&](const tchar* importName, bool isKnown, const tchar* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
-					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths, isLinuxBinary, hint);
+					result = CopyImports(out, importName, applicationDir, handledImports, importLoaderPaths, isLinuxBinary, hint);
 			};
 
 		bool parseRes;
 		// $ORIGIN for RUNPATH: realpath the binary so symlinks resolve to lib parent (ld.so semantics).
-		StringView originalDir(applicationDir, u32(applicationDirEnd - applicationDir));
+		StringView originalDir = applicationDir;
 		#if PLATFORM_LINUX
 		StringBuffer<512> realDir;
-		if (!ResolveImportDirectory(m_logger, realDir, temp3.data))
-			return false;
+		ResolveImportDirectory(realDir, temp3.data);
 		if (realDir.count)
 			originalDir = realDir;
 		#endif
@@ -1557,11 +1520,11 @@ namespace uba
 						out.isShebang = true;
 						if (IsAbsolutePath(shebang))
 							temp3.Clear().Append(shebang);
-						else if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, StringView(applicationDir, u32(applicationDirEnd - applicationDir)), {}))
+						else if (!m_searchPathCache.SearchPathForFile(m_logger, temp3.Clear(), shebang, applicationDir, {}))
 							return m_logger.Error(TC("Failed to find binary for shebang %.*s"), shebang.count, shebang.data);
 						readFile.Close();
 						handledImports.clear();
-						return CopyImports(out, temp3.data, temp, temp, handledImports, nullptr, isLinuxBinary, hint);
+						return CopyImports(out, temp3.data, {}, handledImports, nullptr, isLinuxBinary, hint);
 					}
 				}
 			}
@@ -1611,7 +1574,7 @@ namespace uba
 	,	m_dependencyCrawler(m_logger, workManager, GetCrawlerBottleneck(runningRemote, info.linkCrawlerMaxParallel))
 	{
 		UBA_ASSERTF(info.rootDir && *info.rootDir, TC("No root dir set when creating session"));
-		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
+		GetFullPathNameW(m_rootDir, info.rootDir);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
 		m_sessionDir.Append(m_rootDir).Append(TCV("sessions")).Append(PathSeparator);
@@ -2861,14 +2824,11 @@ namespace uba
 			}
 
 			// Walked from the application folder, like the loader resolves their imports
-			tchar dir[512];
-			UBA_ASSERT(applicationDir.count < 512);
-			memcpy(dir, applicationDir.data, applicationDir.count * sizeof(tchar));
 			for (const TString& fileName : fileNames)
 			{
 				StringBuffer<> library;
 				library.Append(assemblyName).Append(PathSeparator).Append(fileName);
-				if (!CopyImports(out, library.data, dir, dir + applicationDir.count, handledImports, nullptr, false, hint))
+				if (!CopyImports(out, library.data, applicationDir, handledImports, nullptr, false, hint))
 					return false;
 			}
 		}
@@ -2878,19 +2838,9 @@ namespace uba
 
 	bool Session::GetBinaryModules(BinaryAndDeps& out, const tchar* application, bool isLinuxBinary)
 	{
-		const tchar* applicationName = application;
-
-		if (tchar* lastSlash = TStrrchr((tchar*)application, PathSeparator))
-			applicationName = lastSlash + 1;
-
-		u64 applicationDirLen = u64(applicationName - application);
-		tchar applicationDir[512];
-		UBA_ASSERT(applicationDirLen < 512);
-		memcpy(applicationDir, application, applicationDirLen * sizeof(tchar));
-		tchar* applicationDirEnd = applicationDir + applicationDirLen;
-
+		StringView path = ToView(application);
 		UnorderedSet<TString> handledImports;
-		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr, isLinuxBinary, application);
+		return CopyImports(out, path.GetFileName().data, path.GetPath(true), handledImports, nullptr, isLinuxBinary, application);
 	}
 
 	void Session::Free(BinaryAndDeps& v)

@@ -105,15 +105,15 @@ namespace uba
 		sourceInfo.lastDesiredAccess = 0;
 	}
 
-	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 access, tchar* outNewName, u64 newNameCapacity, u64& outSize, u32& outCloseId, bool lock)
+	void Rpc_CreateFileW(const StringView& fileName, const StringKey& fileNameKey, u8 access, StringBufferBase& outNewName, u64& outSize, u32& outCloseId, bool lock)
 	{
 		RPC_MESSAGE(CreateFile, createFile)
 		writer.WriteString(fileName);
 		writer.WriteStringKey(fileNameKey);
 		writer.WriteByte(access);
 		BinaryReader reader = writer.Flush();
-		reader.ReadString(outNewName, newNameCapacity);
-		UBA_ASSERTF(!*outNewName || IsAbsolutePath(outNewName) || outNewName[0] == '#' || outNewName[0] == '$' || outNewName[0] == MemoryHandleChar || outNewName[0] == FreeableMemoryHandleChar || outNewName[0] == WrittenMemoryHandleChar, TC("Rpc_CreateFileW: response path must be absolute or marker, got %s (sent %s)"), outNewName, fileName.data);
+		reader.ReadString(outNewName.Clear());
+		UBA_ASSERTF(outNewName.IsEmpty() || IsAbsolutePath(outNewName) || outNewName[0] == '#' || outNewName[0] == '$' || outNewName[0] == MemoryHandleChar || outNewName[0] == FreeableMemoryHandleChar || outNewName[0] == WrittenMemoryHandleChar, TC("Rpc_CreateFileW: response path must be absolute or marker, got %s (sent %s)"), outNewName.data, fileName.data);
 		outSize = reader.ReadU64();
 		outCloseId = reader.ReadU32();
 		u32 mappedFileTableSize = reader.ReadU32();

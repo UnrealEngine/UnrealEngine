@@ -123,7 +123,7 @@ namespace uba
 	TString MakeFullPath(const tchar* path)
 	{
 		StringBuffer<32 * 1024> out;
-		out.count = GetFullPathNameW(path, out.capacity, out.data, nullptr);
+		GetFullPathNameW(out, path);
 		return out.count ? out.ToString() : TString(path);
 	}
 

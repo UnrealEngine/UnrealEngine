@@ -34,12 +34,12 @@ namespace uba
 	u32				DefaultExpiration = 3*24*60*60;
 	u32				DefaultReportIntervalSeconds = 5*60; // Five minutes
 	const tchar*	DefaultRootDir = []() {
-		static tchar buf[256];
+		static StringBuffer<256> buf;
 		if constexpr (IsWindows)
-			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
+			ExpandEnvironmentStringsW(buf, TC("%ProgramData%\\Epic\\" UE_APP_NAME));
 		else
-			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
-		return buf;
+			GetFullPathNameW(buf, TC("~/" UE_APP_NAME));
+		return buf.data;
 		}();
 	u32				DefaultWorkerCount = []() { return GetLogicalProcessorCount()*10; }();
 
@@ -266,7 +266,7 @@ namespace uba
 			{
 				if (value.IsEmpty())
 					return PrintHelp(TC("-dir needs a value"));
-				if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
+				if (!GetFullPathNameW(g_rootDir, value.Replace('/', PathSeparator).data))
 					return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
 			}
 			else if (name.Equals(TCV("-capacity")))

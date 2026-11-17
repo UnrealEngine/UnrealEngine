@@ -375,26 +375,28 @@ namespace uba
 				});
 
 			{
+				u64 hintLength = TStrlen(hint);
+				u64 hintBytes = GetStringWriteSize(hint, hintLength);
 				#if UBA_REPORT_PROXYFETCH
 				if (proxy && !proxyFetchSent)
 				{
 					proxyFetchSent = true;
-					StackBinaryWriter<1024> writer;
+					StackBinaryWriterWithOverflow<1024> writer(m_client.GetMessageHeaderSize() + sizeof(CasKey) + hintBytes);
 					NetworkMessage msg(m_client, ServiceId, StorageMessageType_ProxyFetchBegin, writer);
 					writer.WriteCasKey(AsProxyCasKey(casKey));
-					writer.WriteString(hint);
+					writer.WriteString(hint, hintLength);
 					StackBinaryReader<32> reader;
 					msg.Send(reader); // Need to use reader just to make sure this reaches server before the ProxyFetchEnd
 				}
 				#endif
 
-				StackBinaryWriter<1024> writer;
+				StackBinaryWriterWithOverflow<1024> writer(client->GetMessageHeaderSize() + 1 + sizeof(CasKey) + sizeof(StringKey) + hintBytes);
 				NetworkMessage msg(*client, ServiceId, StorageMessageType_FetchBegin, writer);
 				writer.WriteByte(wantsProxy ? 1 : 0);
 				writer.WriteCasKey(casKey);
 				if constexpr (StorageNetworkVersion >= 5)
 					writer.WriteStringKey(keyHint);
-				writer.WriteString(hint);
+				writer.WriteString(hint, hintLength);
 				BinaryReader reader(slot, 0, SendMaxSize);
 				if (!msg.Send(reader))
 				{

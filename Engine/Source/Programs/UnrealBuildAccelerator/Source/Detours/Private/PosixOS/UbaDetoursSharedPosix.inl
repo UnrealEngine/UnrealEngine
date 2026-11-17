@@ -364,10 +364,10 @@ namespace uba
 			info.name = info.originalName;
 			if (!keepInMemory)
 			{
-				char newFileName[512];
-				Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, sizeof_array(newFileName), size, prep.closeId, false);
-				UBA_ASSERTF(*newFileName, "%s: Rpc_CreateFileW returned empty backedName for %s", funcName, prep.fileName.data); // host wire-format invariant
-				info.name = g_memoryBlock.Strdup(newFileName);
+				StringBuffer<> newFileName;
+				Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, size, prep.closeId, false);
+				UBA_ASSERTF(!newFileName.IsEmpty(), "%s: Rpc_CreateFileW returned empty backedName for %s", funcName, prep.fileName.data); // host wire-format invariant
+				info.name = g_memoryBlock.Strdup(newFileName).data;
 				realFileName = info.name;
 			}
 
@@ -400,10 +400,10 @@ namespace uba
 				shouldReport = shouldReport && !keepInMemory;
 				if (shouldReport)
 				{
-					char newFileName[1024];
-					Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, sizeof_array(newFileName), size, prep.closeId, false);
-					UBA_ASSERTF(*newFileName, "%s: Rpc_CreateFileW returned empty backedName for %s (write reopen)", funcName, prep.fileName.data);
-					info.name = g_memoryBlock.Strdup(newFileName);
+					StringBuffer<1024> newFileName;
+					Rpc_CreateFileW(prep.fileName, prep.fileNameKey, u8(prep.desiredAccess), newFileName, size, prep.closeId, false);
+					UBA_ASSERTF(!newFileName.IsEmpty(), "%s: Rpc_CreateFileW returned empty backedName for %s (write reopen)", funcName, prep.fileName.data);
+					info.name = g_memoryBlock.Strdup(newFileName).data;
 					realFileName = info.name;
 				}
 				if (prep.desiredAccess == 0 || info.lastDesiredAccess == 0)
@@ -1253,9 +1253,9 @@ namespace uba
 					fo.newName = fixedNewPath.data;
 					if (!fo.closeId)
 					{
-						char temp[1024];
+						StringBuffer<1024> temp;
 						u64 size;
-						Rpc_CreateFileW(fixedNewPath, newKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo.closeId, true);
+						Rpc_CreateFileW(fixedNewPath, newKey, AccessFlag_Write, temp, size, fo.closeId, true);
 					}
 
 					// Cache rekey so same-process read of newpath resolves to fi.name (open file's backed path).
@@ -1604,15 +1604,6 @@ namespace uba
 			if (originalName && Equals(originalName, path, false))
 				originalName = nullptr;
 			u64 originalNameLen = originalName ? TStrlen(originalName) : 0;
-
-			// Append has no capacity check in shipping builds
-			constexpr u64 maxNumberChars = 20;
-			u64 entryMaxLen = 3 * maxNumberChars + 4 + pathLen + (originalName ? maxNumberChars + 2 + originalNameLen : 0);
-			if (out.count + entryMaxLen >= out.capacity)
-			{
-				DEBUG_LOG(TC("[inherit] No room left to hand fd=%i closeId=%u to the new program"), kv.first, fo->closeId);
-				continue;
-			}
 
 			out.AppendValue((u64)kv.first).Append(':')
 			   .AppendValue((u64)fo->closeId).Append(':')

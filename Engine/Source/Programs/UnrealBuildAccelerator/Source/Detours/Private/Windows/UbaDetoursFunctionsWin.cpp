@@ -1280,10 +1280,10 @@ void PreInit(const DetoursPayload& payload)
 		g_validateFileAccess = false;
 	#endif
 
-	if (!payload.logFile.IsEmpty())
+	if (*payload.logFile)
 	{
 		g_logName.Append(payload.logFile);
-		HANDLE debugFile = CreateFileW(payload.logFile.data, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		HANDLE debugFile = CreateFileW(payload.logFile, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 		#if UBA_DEBUG_LOG_ENABLED
 		g_debugFile = (FileHandle)(u64)debugFile;
 		#else

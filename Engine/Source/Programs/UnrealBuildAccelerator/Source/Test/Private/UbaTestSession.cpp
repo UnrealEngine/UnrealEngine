@@ -963,6 +963,28 @@ namespace uba
 			});
 	}
 
+	UBA_TEST(Session, OversizedProcessStartInfo)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient&)
+			{
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+				TString description(SendMaxSize, 'd');
+				ProcessStartInfo info;
+				info.application = testApp.data;
+				info.workingDir = workingDir.data;
+				info.description = description.c_str();
+				ProcessHandle process = sessionServer.RunProcessRemote(info);
+				CHECK_TRUE(process.IsValid());
+				CHECK_TRUE(process.WaitForExit(GetTimeoutTime()));
+				CHECK_TRUE(process.GetExitCode() == 44324);
+				CHECK_TRUE(process.GetLogLines().size() == 1);
+				CHECK_TRUE(process.GetLogLines()[0].text == TC("Process start info exceeds the network response capacity"));
+				return true;
+			});
+	}
+
 	UBA_TEST_IF(Session, MultipleDetouredProcesses, !IsMac)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)

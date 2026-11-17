@@ -220,7 +220,7 @@ namespace uba
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const SharedMemoryBuffer& fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
-		bool CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
+		bool CopyImports(BinaryAndDeps& out, const tchar* library, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
 		#if PLATFORM_WINDOWS
 		bool CopyPrivateAssemblies(BinaryAndDeps& out, const tchar* application, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* hint);
 		#endif

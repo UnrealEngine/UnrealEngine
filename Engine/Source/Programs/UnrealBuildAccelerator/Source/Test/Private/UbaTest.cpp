@@ -154,7 +154,7 @@ namespace uba
 		testRootDir.count = GetLongPathNameW(temp.data, testRootDir.data, testRootDir.capacity);
 		testRootDir.EnsureEndsWithSlash().Append(L"UbaTest");
 		#else
-		testRootDir.count = GetFullPathNameW("~/UbaTest", testRootDir.capacity, testRootDir.data, nullptr);
+		GetFullPathNameW(testRootDir, "~/UbaTest");
 		#endif
 		CreateDirectoryW(testRootDir.data);
 		testRootDir.EnsureEndsWithSlash();

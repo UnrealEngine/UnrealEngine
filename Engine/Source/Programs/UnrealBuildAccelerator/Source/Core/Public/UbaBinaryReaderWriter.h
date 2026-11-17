@@ -99,6 +99,7 @@ namespace uba
 	{
 		StackBinaryWriterWithOverflow(u64 worstCaseSize) : BinaryWriter(worstCaseSize <= Capacity ? buffer : new u8[worstCaseSize], 0, worstCaseSize <= Capacity ? u64(Capacity) : worstCaseSize) {}
 		~StackBinaryWriterWithOverflow() { if (m_begin != buffer) delete[] m_begin; }
+		StackBinaryWriterWithOverflow& Reset() { m_pos = m_begin; return *this; }
 		u8 buffer[Capacity];
 	};
 
@@ -491,7 +492,8 @@ namespace uba
 	void BinaryReader::ReadString(StringBufferBase& out)
 	{
 		u64 charLen = Read7BitEncoded();
-		UBA_ASSERT_READ(charLen);
+		if (charLen > GetLeft() || charLen >= u64(~u32(0)) - out.count)
+			FatalError(1350, TC("Invalid binary string length"));
 		out.Reserve(u64(out.count) + charLen);
 		InternalReadString(out.data + out.count, charLen);
 		out.count += u32(charLen);
@@ -593,6 +595,7 @@ namespace uba
 		if (charLen > GetLeft() || !out.TryReserve(u64(out.count) + charLen))
 			return false;
 		#if PLATFORM_WINDOWS
+		auto terminate = MakeGuard([&]() { out.data[out.count] = 0; });
 		tchar* it = out.data + out.count;
 		u64 left = charLen;
 		while (left--)
@@ -623,7 +626,6 @@ namespace uba
 			}
 			return false;
 		}
-		*it = 0;
 		out.count = u32(it - out.data);
 		#else
 		ReadBytes(out.data + out.count, charLen);

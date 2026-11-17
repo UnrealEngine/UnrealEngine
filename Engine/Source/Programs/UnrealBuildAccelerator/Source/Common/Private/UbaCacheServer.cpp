@@ -487,7 +487,7 @@ namespace uba
 		m_maxMetadataCount = info.maxMetadataCount;
 		m_bucketMaxMetadataCount = info.bucketMaxMetadataCount;
 
-		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
+		GetFullPathNameW(m_rootDir, info.rootDir);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
 		m_storage.m_trackedDeletes = &m_trackedDeletes;
@@ -5119,10 +5119,9 @@ namespace uba
 	bool CacheServer::HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<> command;
-		reader.ReadString(command);
-
 		StringBuffer<> additionalInfo;
-		reader.ReadString(additionalInfo);
+		if (!reader.TryReadString(command) || !reader.TryReadString(additionalInfo))
+			return m_logger.Error(TC("Invalid command"));
 
 		StringBuffer<> tempFile(m_storage.GetTempPath());
 		Guid guid;

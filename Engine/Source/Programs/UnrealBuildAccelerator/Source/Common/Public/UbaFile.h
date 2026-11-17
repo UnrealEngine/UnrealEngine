@@ -105,8 +105,8 @@ namespace uba
 	u32 DefaultAttributes(bool execute = false);
 	u32 DefaultDirAttributes();
 	bool CreateHardLinkW(const tchar* newFileName, const tchar* existingFileName);
-	u32 GetFullPathNameW(const tchar* fileName, u32 nBufferLength, tchar* lpBuffer, tchar** lpFilePart);
-	bool SearchPathW(const tchar* a, const tchar* b, const tchar* c, u32 d, tchar* e, tchar** f);
+	bool GetFullPathNameW(StringBufferBase& out, const tchar* fileName);
+	bool SearchPathW(StringBufferBase& out, const tchar* fileName);
 	u64 GetSystemTimeAsFileTime();
 	u64 GetFileTimeAsSeconds(u64 fileTime);
 	u64 GetFileTimeAsTime(u64 fileTime);

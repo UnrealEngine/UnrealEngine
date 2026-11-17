@@ -63,43 +63,37 @@ wchar_t* Detoured__wfullpath(wchar_t* absPath, const wchar_t* relPath, size_t ma
 char* Detoured__fullpath(char* absPath, const char* relPath, size_t maxLength)
 {
 	DETOURED_CALL(_fullpath);
-	u64 relLen = 0;
-	if (relPath)
-		relLen = strlen(relPath);
-
 	StringBuffer<> wideRelPath;
-	wideRelPath.Appendf(L"%hs", relPath);
-
-	char* res = nullptr;
-	if (!absPath)
+	wideRelPath.Appendf(L"%hs", relPath && *relPath ? relPath : ".");
+	StringBuffer<> fullPath;
+	if (!FixPath(fullPath, wideRelPath))
 	{
-		maxLength = relLen + g_virtualWorkingDir.count + 1;
+		errno = EINVAL;
+		return nullptr;
+	}
+	int length = _scprintf("%ls", fullPath.data);
+	if (length < 0)
+		return nullptr;
 
-		if (g_isRunningWine)
-			res = (char*)malloc(maxLength); // Same as wine implementation
-		else
-			res = (char*)_malloc_base(maxLength);
+	char* res = absPath;
+	if (!res)
+	{
+		maxLength = size_t(length) + 1;
+		res = (char*)(g_isRunningWine ? malloc(maxLength) : _malloc_base(maxLength));
 		if (!res)
 			return nullptr;
-
-		StringBuffer<> wres;
-		FixPath(wres, wideRelPath.data);
-		sprintf_s(res, maxLength, "%ls", wres.data);
-		UBA_ASSERT(res && wideRelPath.count < maxLength - 1);
 	}
-	else if ((relPath && relPath[1] == ':' && relLen < maxLength) || (relLen + g_virtualWorkingDir.count <= maxLength))
+	else if (size_t(length) >= maxLength)
 	{
-		StringBuffer<> wres;
-		FixPath(wres, wideRelPath.data);
-		sprintf_s(absPath, maxLength, "%ls", wres.data);
-		UBA_ASSERT(wres.count < maxLength);
-		res = absPath;
+		errno = ERANGE;
+		return nullptr;
 	}
+	sprintf_s(res, maxLength, "%ls", fullPath.data);
 
 	DEBUG_LOG_DETOURED(L"_fullpath", L"(%hs) -> %hs", relPath, res);
 
 #if UBA_DEBUG_VALIDATE
-	if (g_validateFileAccess && !g_runningRemote)
+	if (g_validateFileAccess && !g_runningRemote && maxLength <= 1024)
 	{
 		char otherBuf[1024] = {};
 		SuppressDetourScope _;

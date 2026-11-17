@@ -1761,9 +1761,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		info.name = info.originalName;
 
 		u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
-		wchar_t newFileName[512];
-		Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
-		info.name = g_memoryBlock.Strdup(newFileName);
+		StringBuffer<> newFileName;
+		Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, size, closeId, false);
+		info.name = g_memoryBlock.Strdup(newFileName).data;
 		lpFileName = info.name;
 
 		info.size = size;
@@ -1794,10 +1794,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			if (shouldReport)
 			{
 				u64 size = InvalidValue;
-				wchar_t newFileName[1024];
+				StringBuffer<1024> newFileName;
 				u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
-				Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
-				info.name = g_memoryBlock.Strdup(newFileName);
+				Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, size, closeId, false);
+				info.name = g_memoryBlock.Strdup(newFileName).data;
 				//info.size = size; // TODO: Should this be set?
 				lpFileName = info.name;
 			}
@@ -2793,7 +2793,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	SharedMemoryHandle memoryHandle;
 	FileInfo& fi = *fo->fileInfo;
 	const wchar_t* path = fi.name;
-	wchar_t temp[512];
+	StringBuffer<> temp;
 
 	u64 fileSize = InvalidValue;
 	u64 lastWriteTime = 0;
@@ -2847,7 +2847,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			// Need to report this file to host so it can be tracked in directory table
 			if (!mf->isReported && !fo->closeId)
 			{
-				path = temp;
 				mf->isReported = true;
 				const wchar_t* fileName = fi.originalName;
 				if (!fo->newName.empty())
@@ -2859,7 +2858,8 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 					fileNameKey = ToStringKeyLower(fixedName);
 
 				u64 size;
-				Rpc_CreateFileW(fixedName, fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+				Rpc_CreateFileW(fixedName, fileNameKey, AccessFlag_Write, temp, size, fo->closeId, true);
+				path = temp.data;
 			}
 
 			PROCESS_MEMORY_COUNTERS_EX pmc;
@@ -2877,7 +2877,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		{
 			// If file was DeleteOnClose but never got a closeId we need to create one so we can delete the file on session side.
 			u64 size;
-			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, size, fo->closeId, true);
 		}
 		fo->newName.clear();
 	}
@@ -2888,7 +2888,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		{
 			// If file was DeleteOnClose but never got a closeId we need to create one so we can delete the file on session side.
 			u64 size;
-			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
+			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, size, fo->closeId, true);
 		}
 
 		UBA_ASSERTF(!fo->deleteOnClose, TC("DeleteOnClose for file rename not implemented (%s -> %s)"), fi.originalName, fo->newName.c_str());

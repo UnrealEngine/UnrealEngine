@@ -54,12 +54,12 @@ namespace uba
 	u32				DefaultCapacityGb = 20;
 	u64				DefaultCapacityCount = 1'500'000; // Keep number of cas files bounded to not run out of file records on the volume
 	const tchar*	DefaultRootDir = []() {
-		static tchar buf[256];
+		static StringBuffer<256> buf;
 		if constexpr (IsWindows)
-			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
+			ExpandEnvironmentStringsW(buf, TC("%ProgramData%\\Epic\\" UE_APP_NAME));
 		else
-			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
-		return buf;
+			GetFullPathNameW(buf, TC("~/" UE_APP_NAME));
+		return buf.data;
 		}();
 	u32				DefaultProcessorCount = []() { return GetLogicalProcessorCount(); }();
 
@@ -423,7 +423,7 @@ namespace uba
 				{
 					if (value.IsEmpty())
 						return PrintHelp(TC("-workdir needs a value"));
-					if ((workDir.count = GetFullPathNameW(value.data, workDir.capacity, workDir.data, nullptr)) == 0)
+					if (!GetFullPathNameW(workDir, value.data))
 						return PrintHelp(StringBuffer<>().Appendf(TC("-workdir has invalid path %s"), value.data).data);
 				}
 				else if (name.Equals(TCV("-config")))
@@ -531,7 +531,7 @@ namespace uba
 					if (value.IsEmpty())
 						return PrintHelp(TC("-checkfiletable needs a value"));
 					StringBuffer<> temp;
-					if ((temp.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, temp.capacity, temp.data, nullptr)) == 0)
+					if (!GetFullPathNameW(temp, value.Replace('/', PathSeparator).data))
 						return PrintHelp(StringBuffer<>().Appendf(TC("-checkfiletable has invalid path %s"), temp.data).data);
 					checkFileTable = temp.data;
 				}
@@ -704,7 +704,7 @@ namespace uba
 					if (value.IsEmpty())
 						return PrintHelp(TC("-dir needs a value"));
 					hasExplicitDir = true;
-					if ((g_rootDir.count = GetFullPathNameW(value.Replace('/', PathSeparator).data, g_rootDir.capacity, g_rootDir.data, nullptr)) == 0)
+					if (!GetFullPathNameW(g_rootDir, value.Replace('/', PathSeparator).data))
 						return PrintHelp(StringBuffer<>().Appendf(TC("-dir has invalid path %s"), g_rootDir.data).data);
 				}
 				else if (name.Equals(TCV("-dirpool")))
@@ -713,13 +713,8 @@ namespace uba
 						return PrintHelp(TC("-dir and -dirpool cannot be combined"));
 					if (value.IsEmpty())
 						return PrintHelp(TC("-dirpool needs a value"));
-					// The POSIX path helper resolves through a 1024-character buffer.
-					StringBuffer<1024> fullPath;
-					u32 length = GetFullPathNameW(value.Replace('/', PathSeparator).data, fullPath.capacity, fullPath.data, nullptr);
-					if (!length || length + 32 >= directoryPoolPath.capacity)
-						return PrintHelp(TC("-dirpool has an invalid or too long path"));
-					fullPath.count = length;
-					directoryPoolPath.Clear().Append(fullPath);
+					if (!GetFullPathNameW(directoryPoolPath, value.Replace('/', PathSeparator).data))
+						return PrintHelp(TC("-dirpool has an invalid path"));
 				}
 				else if (name.Equals(TCV("-delete")))
 				{
@@ -1398,7 +1393,7 @@ namespace uba
 		StringBuffer<> logFile;
 		if (logToFile)
 		{
-			logFile.count = GetFullPathNameW(g_rootDir.data, logFile.capacity, logFile.data, nullptr);
+			GetFullPathNameW(logFile, g_rootDir.data);
 			logFile.EnsureEndsWithSlash().Append(TCV("debuglog.log"));
 			logger.Info(TC("Logging to file: %s"), logFile.data);
 		}

@@ -140,18 +140,25 @@ namespace uba
 		CHECK_TRUE(deps.modules.size() == 2 && deps.modules[1].path == imported.data);
 
 		StringBuffer<PATH_MAX> leaf;
-		CHECK_TRUE(CreateElfImports(leaf, logger, root, name, {}));
-		CHECK_TRUE(CreateElfImports(imported, logger, directory, importName, {name.data}, root.data));
+		StringBuffer<128> leafName(name);
+		leafName.Append(TCV("-leaf"));
+		CHECK_TRUE(CreateElfImports(leaf, logger, root, leafName, {}));
+		CHECK_TRUE(CreateElfImports(imported, logger, directory, importName, {leafName.data}, root.data));
 		StringBuffer<128> truncated;
-		truncated.Append(name.data, importName.count);
+		truncated.Append(leafName.data, importName.count);
 		StringBuffer<PATH_MAX> decoy;
 		CHECK_TRUE(CreateElfImports(decoy, logger, directory, truncated, {}));
 		deps.modules.clear();
 		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
 		CHECK_TRUE(deps.modules.size() == 3 && deps.modules[2].path == leaf.data);
 		CHECK_TRUE(CreateElfImports(target, logger, directory, name, {importName.data}, "$ORIGIN/overflow"));
+		StringBuffer<> overflowDir(directory);
+		overflowDir.Append(TCV("/overflow"));
+		CHECK_TRUE(storage.CreateDirectory(overflowDir.data));
+		CHECK_TRUE(CreateElfImports(imported, logger, overflowDir, importName, {}));
 		deps.modules.clear();
-		CHECK_TRUE(!session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(deps.modules.size() == 2 && deps.modules[1].path == imported.data);
 
 		while (directory.count < 600)
 			directory.Append(TCV("/abcdefghijklmnopqrstuvwxyz0123456789"));
@@ -160,7 +167,15 @@ namespace uba
 		link.Clear().Append(root).Append(TCV("/long-directory"));
 		CHECK_TRUE(symlink(target.data, link.data) == 0);
 		deps.modules.clear();
-		CHECK_TRUE(!session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(deps.modules.size() == 1 && deps.modules[0].path == link.data);
+		while (directory.count < 1100)
+			directory.Append(TCV("/abcdefghijklmnopqrstuvwxyz0123456789"));
+		CHECK_TRUE(storage.CreateDirectory(directory.data));
+		CHECK_TRUE(CreateElfImports(target, logger, directory, TCV("long-directory.elf"), {}));
+		deps.modules.clear();
+		CHECK_TRUE(session.GetBinaryModules(deps, target.data, true));
+		CHECK_TRUE(deps.modules.size() == 1 && deps.modules[0].path == target.data);
 		return true;
 	}
 #endif
