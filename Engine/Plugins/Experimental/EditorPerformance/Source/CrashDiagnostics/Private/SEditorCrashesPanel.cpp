@@ -367,7 +367,7 @@ void SEditorCrashesPanel::OnSelectionChanged(UE::Editor::DataStorage::RowHandle 
 				ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				if (SelectedRowHandle == RowHandle && DataStorage)
 				{
-					DataStorage->RemoveColumn(RowHandle, FEditorCrashIsNewTag::StaticStruct());
+					FCrashDiagnosticsModule::GetChecked().MarkCrashAsRead(*DataStorage, RowHandle);
 				}
 				NewCrashTimer.Reset();
 				return EActiveTimerReturnType::Stop;

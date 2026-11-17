@@ -11,6 +11,7 @@
 
 struct FPrimaryCrashProperties;
 struct FSlateBrush;
+struct FTedsRowHandle;
 class SWidget;
 namespace UE::Editor::DataStorage
 {
@@ -61,6 +62,9 @@ public:
 
 	bool HasCrashedLastSession() const;
 	bool HasUnreadCrashes() const;
+
+	/** Mark the given crash as read, and remove the last-session crash warning if no unread crash is left */
+	void MarkCrashAsRead(UE::Editor::DataStorage::ICoreProvider& DataStorage, FTedsRowHandle CrashRow);
 
 	UE_API TSharedRef<SWidget> CreateCrashLogPanel();
 	/**

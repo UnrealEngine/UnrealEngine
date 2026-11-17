@@ -231,7 +231,11 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 				DataStorage.AddColumn<FEditorCrashIsOOMTag>(Row);
 			}
 
-			if (PreviousSessionStartTime != FDateTime() && CrashTime > PreviousSessionStartTime)
+			// The crash panel does not list ensures or crashes with no error message, so they must not count as new
+			if (PreviousSessionStartTime != FDateTime()
+				&& CrashTime > PreviousSessionStartTime
+				&& !Crash->bIsEnsure
+				&& DataStorage.HasColumns<FEditorCrashErrorMessageColumn>(Row))
 			{
 				bHadCrashLastSession = true;
 				if (!DataStorage.HasColumns<FEditorCrashIsNewTag>(Row))
@@ -365,6 +369,23 @@ bool FCrashDiagnosticsModule::HasUnreadCrashes() const
 	const QueryHandle Handle = ensure(Factory) ? Factory->GetHasUnreadCrashesQueryHandle() : InvalidQueryHandle;
 	const FQueryResult Result = Handle != InvalidQueryHandle ? DataStorage->RunQuery(Handle) : FQueryResult();
 	return Result.Count > 0;
+}
+
+void FCrashDiagnosticsModule::MarkCrashAsRead(UE::Editor::DataStorage::ICoreProvider& DataStorage, FTedsRowHandle CrashRow)
+{
+	using namespace UE::Editor::DataStorage;
+	DataStorage.RemoveColumn<FEditorCrashIsNewTag>(CrashRow);
+
+	if (HasUnreadCrashes())
+	{
+		return;
+	}
+
+	const FTedsRowHandle StateRow = DataStorage.LookupMappedRow(MappingDomain, FMapKey(LastSessionCrashStateRowKey));
+	if (DataStorage.IsRowAvailable(StateRow))
+	{
+		DataStorage.RemoveColumn<FEditorPerformanceWarningColumn>(StateRow);
+	}
 }
 
 TSharedRef<SWidget> FCrashDiagnosticsModule::CreateCrashLogPanel()
