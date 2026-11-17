@@ -32,6 +32,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#include <atomic>
+
 class FMediaFrameRateMonitor;
 class FMediaSampleCache;
 class IMediaClock;
@@ -1197,8 +1199,11 @@ private:
 	/** The clock set with SetMediaClock; unset means the global clock. */
 	TSharedPtr<IMediaClock, ESPMode::ThreadSafe> MediaClockOverride;
 
-	/** Set when the player closed on a thread ticking a local clock: the next Close, on the game thread, destroys it. */
-	bool bDestroyPlayerOnGameThread = false;
+	/**
+	 * Set when the player closed on a thread ticking a local clock: the next Close, on the game thread, destroys it.
+	 * Atomic: written on that thread, read and reset on the game thread.
+	 */
+	std::atomic<bool> bDestroyPlayerOnGameThread = false;
 
 	/** Control interface for lifecycle manager delegate */
 	IMediaPlayerLifecycleManagerDelegate::IControlRef LifecycleManagerDelegateControl;
