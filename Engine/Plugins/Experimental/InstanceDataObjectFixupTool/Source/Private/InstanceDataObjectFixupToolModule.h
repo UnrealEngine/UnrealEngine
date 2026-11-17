@@ -43,6 +43,9 @@ public:
 	void RequestOpenTabIfAnyPlaceholders();
 	void RequestCloseTabIfNoPlaceholders();
 
+	/** Opens the Save Content dialog the next time the tab closes because no placeholders remain. */
+	void RequestSavePromptOnCloseTabIfNoPlaceholders();
+
 private:
 	void RegisterLoosePropertyTabSpawner();
 	void RegisterPlaceholderTabSpawner();
@@ -77,6 +80,8 @@ private:
 	bool bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 	bool bCloseTabIfNoPlaceholdersOnNextUpdate = false;
 	UE::Editor::DataStorage::RowHandle RowToSelectOnNextUpdate = UE::Editor::DataStorage::InvalidRowHandle;
+
+	bool bIsSavePromptRequested = false;
 
 	/** Updated by OnDataStorageUpdateCompleted whenever placeholder rows are added or removed. */
 	uint32 CachedPlaceholderCount = 0;

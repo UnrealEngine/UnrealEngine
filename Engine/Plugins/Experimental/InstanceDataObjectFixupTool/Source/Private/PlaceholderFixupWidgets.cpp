@@ -37,6 +37,7 @@
 #include "GameFramework/Actor.h"
 #include "ILevelEditor.h"
 #include "InstanceDataObjectFixupDataStorageFactory.h"
+#include "InstanceDataObjectFixupToolModule.h"
 #include "InstanceDataObjectFixupToolUtils.h"
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
@@ -453,6 +454,8 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 			DeleteSubobjectPlaceholders(DataStorage, *Compatibility, UnhandledRows);
 		}
 
+		FInstanceDataObjectFixupToolModule::Get().RequestSavePromptOnCloseTabIfNoPlaceholders();
+
 		// Refresh the details panels so they rebuild their component trees.
 		if (GUnrealEd)
 		{
@@ -757,6 +760,8 @@ namespace UE::InstanceDataObjectFixupTool::Placeholders::Private
 		{
 			Package->MarkPackageDirty();
 		}
+
+		FInstanceDataObjectFixupToolModule::Get().RequestSavePromptOnCloseTabIfNoPlaceholders();
 	}
 
 	void ConfirmAndReplaceAllPlaceholdersOfType(

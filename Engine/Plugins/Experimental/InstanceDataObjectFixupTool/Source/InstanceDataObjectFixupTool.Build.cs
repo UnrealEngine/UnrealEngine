@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor", 
 					"WorkspaceMenuStructure", 
 					"UnrealEd",
+					"UnsavedAssetsTracker",
 					"TedsActorCompatibility",
 					"TedsAlerts",
 					"TypedElementFramework",

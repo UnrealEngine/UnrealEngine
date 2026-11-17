@@ -10,6 +10,8 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Algo/AnyOf.h"
+#include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -19,6 +21,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IDetailsView.h"
 #include "IDetailTreeNode.h"
+#include "Misc/App.h"
 #include "Misc/NamePermissionList.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorDelegates.h"
@@ -26,6 +29,7 @@
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
+#include "UnsavedAssetsTrackerModule.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UnrealType.h"
@@ -51,6 +55,13 @@ namespace InstanceDataObjectFixupToolModuleLocals
 		TEXT("IDO.PlaceholderFixupTool.Enable"),
 		bEnablePlaceholderFixupTool,
 		TEXT("Enable the placeholder fixup tool, for recovering data whose type could not be resolved on load."));
+
+	bool bPromptToSaveOnPlaceholderFixupToolClose = true;
+
+	FAutoConsoleVariableRef CVarPromptToSaveOnPlaceholderFixupToolClose(
+		TEXT("IDO.PlaceholderFixupTool.PromptToSaveOnClose"),
+		bPromptToSaveOnPlaceholderFixupToolClose,
+		TEXT("Prompt to save unsaved assets when the placeholder fixup tool auto-closes after placeholders were replaced or deleted with it."));
 
 	// Changes to these cvars are observed to recompute the enabled state and update tool registration at runtime.
 	static const TCHAR* const ToolEnableCVarNames[] =
@@ -297,6 +308,11 @@ void FInstanceDataObjectFixupToolModule::RequestOpenTabIfAnyPlaceholders()
 	bOpenTabIfAnyPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
 }
 
+void FInstanceDataObjectFixupToolModule::RequestSavePromptOnCloseTabIfNoPlaceholders()
+{
+	bIsSavePromptRequested = IsPlaceholderFixupToolEnabled();
+}
+
 void FInstanceDataObjectFixupToolModule::OnCVarChanged(IConsoleVariable* /*Variable*/)
 {
 	RefreshRegistration();
@@ -370,6 +386,7 @@ void FInstanceDataObjectFixupToolModule::RefreshRegistration()
 			bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 			bCloseTabIfNoPlaceholdersOnNextUpdate = false;
 			RowToSelectOnNextUpdate = InvalidRowHandle;
+			bIsSavePromptRequested = false;
 		}
 
 		bPlaceholderToolRegistered = bPlaceholderToolEnabled;
@@ -442,7 +459,23 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 					if (const TSharedPtr<SDockTab> PlaceholderFixupTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName)))
 					{
 						PlaceholderFixupTab->RequestCloseTab();
+
+						if (bIsSavePromptRequested)
+						{
+							// Saving collects garbage and runs a modal loop, neither of which may happen inside the data storage tick.
+							ExecuteOnGameThread(TEXT("PlaceholderFixupToolSavePrompt"), []()
+								{
+									if (InstanceDataObjectFixupToolModuleLocals::bPromptToSaveOnPlaceholderFixupToolClose
+										&& !FApp::IsUnattended()
+										&& !GIsRunningUnattendedScript)
+									{
+										FUnsavedAssetsTrackerModule::Get().PromptToSavePackages();
+									}
+								});
+						}
 					}
+
+					bIsSavePromptRequested = false;
 				}
 			}
 		}
