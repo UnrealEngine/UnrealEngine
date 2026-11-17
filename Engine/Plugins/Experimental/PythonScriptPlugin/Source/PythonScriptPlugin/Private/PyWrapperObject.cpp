@@ -151,7 +151,7 @@ void FPyWrapperObject::Deinit(FPyWrapperObject* InSelf)
 {
 	if (InSelf->ObjectInstance)
 	{
-		FPyWrapperObjectFactory::Get().UnmapInstance(InSelf->ObjectInstance, Py_TYPE(InSelf));
+		FPyWrapperObjectFactory::Get().UnmapInstance(InSelf->ObjectInstance, InSelf);
 	}
 	InSelf->ObjectInstance = nullptr;
 }
@@ -174,7 +174,7 @@ void FPyWrapperObject::RetypeInstance(FPyWrapperObject* InSelf, UObject* InOldMa
 	check(PyType_IsSubtype(InNewType, &PyWrapperObjectType) && InNewType->tp_basicsize == Py_TYPE(InSelf)->tp_basicsize);
 
 	PyTypeObject* OldPyType = Py_TYPE(InSelf);
-	FPyWrapperObjectFactory::Get().UnmapInstance(InOldMappedObject, OldPyType);
+	FPyWrapperObjectFactory::Get().UnmapInstance(InOldMappedObject, InSelf);
 
 	// Instances only own a reference to heap types (taken by tp_alloc, released by subtype_dealloc), so mirror the __class__ assignment logic in CPython
 	if (!!PyType_HasFeature(InNewType, Py_TPFLAGS_HEAPTYPE))
@@ -1422,7 +1422,7 @@ void FPyWrapperObjectMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 		}
 		else
 		{
-			FPyWrapperObjectFactory::Get().UnmapInstance(OldInstance, Py_TYPE(Self));
+			FPyWrapperObjectFactory::Get().UnmapInstance(OldInstance, Self);
 			Self->ObjectInstance = nullptr;
 		}
 	}

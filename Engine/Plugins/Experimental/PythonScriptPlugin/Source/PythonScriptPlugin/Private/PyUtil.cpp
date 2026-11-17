@@ -1677,37 +1677,67 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	return nullptr;
 }
 
-/** Get the owner context of the given wrapped value (a struct, container or delegate), or null if it isn't one, along with whether it's a copy (it owns its memory) */
-static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bool& bOutIsCopy)
+/** Get the owner context of the given wrapped value (a struct, container or delegate), or null if it isn't one, along with whether it's a copy (it owns its memory) and the memory it wraps */
+static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bool& bOutIsCopy, const void** OutValueMemory = nullptr)
 {
+	if (OutValueMemory)
+	{
+		*OutValueMemory = nullptr;
+	}
+
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperStructType))
 	{
 		FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyObj;
 		bOutIsCopy = PyStruct->bOwnsStructInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PyStruct->StructInstance;
+		}
 		return &PyStruct->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
 		bOutIsCopy = PyArray->bOwnsArrayInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PyArray->ArrayInstance;
+		}
 		return &PyArray->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
 	{
 		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
 		bOutIsCopy = PyFixedArray->bOwnsArrayInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PyFixedArray->ArrayInstance;
+		}
 		return &PyFixedArray->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
 		bOutIsCopy = PySet->bOwnsSetInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PySet->SetInstance;
+		}
 		return &PySet->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
 		bOutIsCopy = PyMap->bOwnsMapInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PyMap->MapInstance;
+		}
 		return &PyMap->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
@@ -1715,12 +1745,29 @@ static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bo
 		// Delegate copies are held in the internal instance
 		FPyWrapperDelegate* PyDelegate = (FPyWrapperDelegate*)InPyObj;
 		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+
+		if (OutValueMemory)
+		{
+			*OutValueMemory = PyDelegate->DelegateInstance;
+		}
 		return &PyDelegate->OwnerContext;
 	}
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
 	{
 		FPyWrapperMulticastDelegateBase* PyDelegate = reinterpret_cast<FPyWrapperMulticastDelegateBase*>(InPyObj);
 		bOutIsCopy = FPyWrapperMulticastDelegateBase::IsOwned(PyDelegate);
+		if (OutValueMemory && !bOutIsCopy)
+		{
+			if (PyObject_TypeCheck(InPyObj, &PyWrapperSparseMulticastDelegateType))
+			{
+				const FPyWrapperSparseMulticastDelegate::FSparseDelegateReference* Reference = static_cast<FPyWrapperSparseMulticastDelegate*>(PyDelegate)->Storage.TryGet<FPyWrapperSparseMulticastDelegate::FSparseDelegateReference>();
+				*OutValueMemory = Reference ? Reference->Address : nullptr;
+			}
+			else
+			{
+				*OutValueMemory = static_cast<FPyWrapperMulticastDelegate*>(PyDelegate)->DelegateInstance;
+			}
+		}
 		return &PyDelegate->OwnerContext;
 	}
 
@@ -1765,12 +1812,39 @@ bool IsWrappedValueMemoryValid(PyObject* InPyObj)
 		}
 
 		bool bIsCopy = false;
-		const FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(PyObj, bIsCopy);
+		const void* ValueMemory = nullptr;
+		const FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(PyObj, bIsCopy, &ValueMemory);
 		if (!OwnerContext || bIsCopy)
 		{
 			break;
 		}
-		PyObj = OwnerContext->GetOwnerObject();
+
+		PyObject* OwnerPyObj = OwnerContext->GetOwnerObject();
+		if (OwnerPyObj && ValueMemory && PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
+		{
+			// Reinstancing repoints the owner wrapper to the new instance, while a reference into the old instance keeps its address
+			const UObject* OwnerObject = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
+			if (!OwnerObject)
+			{
+				return false;
+			}
+
+			const auto IsWithin = [ValueMemory](const void* InStart, const int32 InSize)
+			{
+				return InStart && ValueMemory >= InStart && ValueMemory < static_cast<const uint8*>(InStart) + InSize;
+			};
+
+			if (IsWithin(OwnerObject, OwnerObject->GetClass()->GetStructureSize()))
+			{
+				return true;
+			}
+
+			// Sparse class data is allocated separately from the object
+			UClass* OwnerClass = OwnerObject->GetClass();
+			const UScriptStruct* SparseDataStruct = OwnerClass->GetSparseClassDataStruct();
+			return SparseDataStruct && IsWithin(OwnerClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull), SparseDataStruct->GetStructureSize());
+		}
+		PyObj = OwnerPyObj;
 	}
 
 	return true;

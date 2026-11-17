@@ -23,7 +23,7 @@ void FPyWrapperName::InitValue(FPyWrapperName* InSelf, const FName InValue)
 
 void FPyWrapperName::DeinitValue(FPyWrapperName* InSelf)
 {
-	FPyWrapperNameFactory::Get().UnmapInstance(InSelf->Value, Py_TYPE(InSelf));
+	FPyWrapperNameFactory::Get().UnmapInstance(InSelf->Value, InSelf);
 	Super::DeinitValue(InSelf);
 }
 
