@@ -415,6 +415,17 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// How much newer (in seconds) a prerequisite must be than the action's oldest produced item before the action is
+		/// considered outdated.
+		/// </summary>
+		static readonly double s_prerequisiteTimestampSlopSeconds = ParsePrerequisiteTimestampSlop(Environment.GetEnvironmentVariable("UBT_PREREQUISITE_TIMESTAMP_SLOP_SECONDS"));
+
+		static double ParsePrerequisiteTimestampSlop(string? value)
+		{
+			return Double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) && seconds >= 0.0 ? seconds : 0.0;
+		}
+
 		static async Task InternalExecuteActionsAsync(ActionExecutor executor, List<LinkedAction> actionsToExecute, ILogger logger)
 		{
 			logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", executor.Name, actionsToExecute.Count);
@@ -782,9 +793,8 @@ namespace UnrealBuildTool
 
 					if (prerequisiteItem.Exists)
 					{
-						// allow a 1 second slop for network copies
 						TimeSpan timeDifference = prerequisiteItem.LastWriteTimeUtc - lastExecutionTimeUtc;
-						bool prerequisiteItemIsNewerThanLastExecution = timeDifference.TotalSeconds > 1;
+						bool prerequisiteItemIsNewerThanLastExecution = timeDifference.TotalSeconds > s_prerequisiteTimestampSlopSeconds;
 						if (prerequisiteItemIsNewerThanLastExecution)
 						{
 							logger.LogTrace("{StatusDescription}: Prerequisite {PrerequisiteItem} is newer than the last execution of the action: {Message}", rootAction.StatusDescription, prerequisiteItem.Location,
