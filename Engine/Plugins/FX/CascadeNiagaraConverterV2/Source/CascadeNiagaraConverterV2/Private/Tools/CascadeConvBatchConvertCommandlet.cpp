@@ -345,7 +345,7 @@ namespace
 				const FString Owner = EmitterHandle ? EmitterHandle->GetName().ToString() : TEXT("System");
 				for (const FNiagaraCompileEvent& Event : ExeData.LastCompileEvents)
 				{
-					if (Event.Severity == FNiagaraCompileEventSeverity::Error)
+					if (Event.Severity == ENiagaraCompileEventSeverity::Error)
 					{
 						Report.CompileErrors.Add(FString::Printf(TEXT("%s [%s]: %s"), *Owner, *Script->GetName(), *Event.Message));
 					}

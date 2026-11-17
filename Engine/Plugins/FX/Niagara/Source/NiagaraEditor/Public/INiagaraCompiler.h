@@ -52,8 +52,8 @@ struct FNiagaraCompileResults
 		for (const auto& CompileEvent : InCompileEvents)
 		{
 			CompileEvents.Add(CompileEvent);
-			NumErrors += (CompileEvent.Severity == FNiagaraCompileEventSeverity::Error) ? 1 : 0;
-			NumWarnings += (CompileEvent.Severity == FNiagaraCompileEventSeverity::Warning) ? 1 : 0;
+			NumErrors += (CompileEvent.Severity == ENiagaraCompileEventSeverity::Error) ? 1 : 0;
+			NumWarnings += (CompileEvent.Severity == ENiagaraCompileEventSeverity::Warning) ? 1 : 0;
 		}
 	}
 };

@@ -39,7 +39,7 @@ struct FSimulationStageMetaData;
 
 /** Defines the compile event types for translation/compilation.*/
 UENUM()
-enum class FNiagaraCompileEventSeverity : uint8
+enum class ENiagaraCompileEventSeverity : uint8
 {
 	Log = 0,
 	Display = 1,
@@ -47,12 +47,16 @@ enum class FNiagaraCompileEventSeverity : uint8
 	Error = 3
 };
 
+using FNiagaraCompileEventSeverity UE_DEPRECATED(6.0, "Use ENiagaraCompileEventSeverity.") = ENiagaraCompileEventSeverity;
+
 UENUM()
-enum class FNiagaraCompileEventSource : uint8
+enum class ENiagaraCompileEventSource : uint8
 {
 	Unset = 0, // No specific source of compile event.
 	ScriptDependency = 1 // Compile event is from a dependency to other scripts.
 };
+
+using FNiagaraCompileEventSource UE_DEPRECATED(6.0, "Use ENiagaraCompileEventSource.") = ENiagaraCompileEventSource;
 
 /** Well known FNiagaraCompileEvent::ShortDescription values, letting validation identify events without matching their message text. */
 namespace NiagaraCompileEventDescriptions
@@ -72,23 +76,23 @@ struct FNiagaraCompileEvent
 public:
 	FNiagaraCompileEvent()
 	{
-		Severity = FNiagaraCompileEventSeverity::Display;
+		Severity = ENiagaraCompileEventSeverity::Display;
 		Message = FString();
 		ShortDescription = FString();
 		NodeGuid = FGuid();
 		PinGuid = FGuid();
 		StackGuids.Empty();
-		Source = FNiagaraCompileEventSource::Unset;
+		Source = ENiagaraCompileEventSource::Unset;
 	}
  
 	FNiagaraCompileEvent(
-		FNiagaraCompileEventSeverity InSeverity,
+		ENiagaraCompileEventSeverity InSeverity,
 		const FString& InMessage,
 		FString InShortDescription = FString(),
 		FGuid InNodeGuid = FGuid(),
 		FGuid InPinGuid = FGuid(),
 		const TArray<FGuid>& InCallstackGuids = TArray<FGuid>(),
-		FNiagaraCompileEventSource InSource = FNiagaraCompileEventSource::Unset
+		ENiagaraCompileEventSource InSource = ENiagaraCompileEventSource::Unset
 	)
 		: Severity(InSeverity)
 		, Message(InMessage)
@@ -101,7 +105,7 @@ public:
  
 	/** Whether or not this is an error, warning, or info*/
 	UPROPERTY()
-	FNiagaraCompileEventSeverity Severity;
+	ENiagaraCompileEventSeverity Severity;
 	/** The message itself*/
 	UPROPERTY()
 	FString Message;
@@ -119,7 +123,7 @@ public:
 	TArray<FGuid> StackGuids;
 	/** The source of the compile event for partial invalidation purposes. */
 	UPROPERTY()
-	FNiagaraCompileEventSource Source;
+	ENiagaraCompileEventSource Source;
 
 	bool operator==(const FNiagaraCompileEvent& Other) const
 	{
@@ -1024,6 +1028,6 @@ extern NIAGARASHADER_API int32 GbNiagaraEnableTraversalCache;
 
 namespace FNiagaraCVarUtilities
 {
-	NIAGARASHADER_API FNiagaraCompileEventSeverity GetCompileEventSeverityForFailIfNotSet();
+	NIAGARASHADER_API ENiagaraCompileEventSeverity GetCompileEventSeverityForFailIfNotSet();
 	NIAGARASHADER_API bool GetShouldEmitMessagesForFailIfNotSet();
 };

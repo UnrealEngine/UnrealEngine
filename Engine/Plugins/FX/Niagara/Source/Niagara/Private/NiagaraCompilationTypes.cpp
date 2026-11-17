@@ -250,7 +250,7 @@ public:
 					}
 
 					FNiagaraCompileEvent AttributeMismatchEvent(
-						FNiagaraCompileEventSeverity::Error,
+						ENiagaraCompileEventSeverity::Error,
 						FText::Format(LOCTEXT("SystemScriptAttributeMismatchError", "System Spawn/Update scripts have attributes which don't match!\n\tMissing update attributes: {0}\n\tAdditional update attributes: {1}"),
 							FText::FromString(MissingAttributes),
 							FText::FromString(AdditionalAttributes))

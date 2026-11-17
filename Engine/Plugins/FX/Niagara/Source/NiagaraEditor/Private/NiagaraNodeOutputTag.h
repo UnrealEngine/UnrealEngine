@@ -37,7 +37,7 @@ public:
 	bool bEmitMessageOnFailure = true;
 
 	UPROPERTY(EditAnywhere, Category = Tag)
-	FNiagaraCompileEventSeverity FailureSeverity = FNiagaraCompileEventSeverity::Display;
+	ENiagaraCompileEventSeverity FailureSeverity = ENiagaraCompileEventSeverity::Display;
 
 protected:
 

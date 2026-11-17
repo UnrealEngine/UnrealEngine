@@ -1605,7 +1605,7 @@ FString TNiagaraHlslTranslator<GraphBridge>::BuildParameterMapHlslDefinitions(TA
 					}
 					else if (Settings->ConflictingParameterTypeSeverity == ENiagaraCompileErrorSeverity::LogOnly)
 					{
-						Message(FNiagaraCompileEventSeverity::Log, ConflictText, nullptr, nullptr);
+						Message(ENiagaraCompileEventSeverity::Log, ConflictText, nullptr, nullptr);
 					}
 				}
 				else
@@ -6547,7 +6547,7 @@ void TNiagaraHlslTranslator<GraphBridge>::ParameterMapSet(const FParamMapSetNode
 				}
 				else if (Settings->InvalidNamespaceWriteSeverity == ENiagaraCompileErrorSeverity::LogOnly)
 				{
-					Message(FNiagaraCompileEventSeverity::Log, WriteErrorText, SetNode, Inputs[i].Pin);
+					Message(ENiagaraCompileEventSeverity::Log, WriteErrorText, SetNode, Inputs[i].Pin);
 				}
 				continue;
 			}
@@ -8760,7 +8760,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FunctionCall(const FFunctionCallNode* 
 				FNiagaraTypeDefinition TypeDef = GraphBridge::GetPinType(CallInputs[i], ENiagaraStructConversion::UserFacing);
 				if (!(TypeDef.IsDataInterface() || TypeDef == FNiagaraTypeDefinition::GetParameterMapDef()))
 				{
-					WriteCompilerTag(Inputs[i], CallInputs[i], false, false, FNiagaraCompileEventSeverity::Display, ResolvedVariable.GetName().ToString());
+					WriteCompilerTag(Inputs[i], CallInputs[i], false, false, ENiagaraCompileEventSeverity::Display, ResolvedVariable.GetName().ToString());
 				}
 			}
 		}
@@ -10787,7 +10787,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FindConstantValue(int32 InputCompileRe
 }
 
 template<typename GraphBridge>
-void TNiagaraHlslTranslator<GraphBridge>::WriteCompilerTag(int32 InputCompileResult, const FPin* Pin, bool bEditorOnly, bool bEmitMessageOnFailure, FNiagaraCompileEventSeverity FailureSeverity, const FString& Prefix)
+void TNiagaraHlslTranslator<GraphBridge>::WriteCompilerTag(int32 InputCompileResult, const FPin* Pin, bool bEditorOnly, bool bEmitMessageOnFailure, ENiagaraCompileEventSeverity FailureSeverity, const FString& Prefix)
 {
 	FString Value;
 	FNiagaraTypeDefinition TypeDef = GraphBridge::GetPinType(Pin, ENiagaraStructConversion::UserFacing);
@@ -11000,7 +11000,7 @@ FString TNiagaraHlslTranslator<GraphBridge>::NodePinToMessage(FText MessageText,
 }
 
 template<typename GraphBridge>
-void TNiagaraHlslTranslator<GraphBridge>::Message(FNiagaraCompileEventSeverity Severity, FText MessageText, const FNode* InNode, const FPin* Pin, FStringView ShortDescription)
+void TNiagaraHlslTranslator<GraphBridge>::Message(ENiagaraCompileEventSeverity Severity, FText MessageText, const FNode* InNode, const FPin* Pin, FStringView ShortDescription)
 {
 	const FNode* CurContextNode = ActiveHistoryForFunctionCalls.GetCallingContext();
 	const FNode* TargetNode = InNode ? InNode : CurContextNode;
@@ -11008,18 +11008,18 @@ void TNiagaraHlslTranslator<GraphBridge>::Message(FNiagaraCompileEventSeverity S
 	FString MessageString = NodePinToMessage(MessageText, TargetNode, Pin);
 	TranslateResults.CompileEvents.Add(FNiagaraCompileEvent(Severity, MessageString, FString(ShortDescription), TargetNode ? TargetNode->NodeGuid : FGuid(), Pin ? Pin->PersistentGuid : FGuid(), GetCallstackGuids()));
  
-	if (Severity == FNiagaraCompileEventSeverity::Error)
+	if (Severity == ENiagaraCompileEventSeverity::Error)
 	{
 		TranslateResults.NumErrors++;
 	}
-	else if (Severity == FNiagaraCompileEventSeverity::Warning)
+	else if (Severity == ENiagaraCompileEventSeverity::Warning)
 	{
 		TranslateResults.NumWarnings++;
 	}
 }
 
 template<typename GraphBridge>
-void TNiagaraHlslTranslator<GraphBridge>::Message(FNiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription)
+void TNiagaraHlslTranslator<GraphBridge>::Message(ENiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription)
 {
 	Message(Severity, MessageText, nullptr, nullptr, ShortDescription);
 }
@@ -11027,7 +11027,7 @@ void TNiagaraHlslTranslator<GraphBridge>::Message(FNiagaraCompileEventSeverity S
 template<typename GraphBridge>
 void TNiagaraHlslTranslator<GraphBridge>::Error(FText ErrorText, const FNode* InNode, const FPin* Pin, FStringView ShortDescription)
 {
-	Message(FNiagaraCompileEventSeverity::Error, ErrorText, InNode, Pin, ShortDescription);
+	Message(ENiagaraCompileEventSeverity::Error, ErrorText, InNode, Pin, ShortDescription);
 }
 
 template<typename GraphBridge>
@@ -11039,7 +11039,7 @@ void TNiagaraHlslTranslator<GraphBridge>::Error(FText ErrorText, FStringView Sho
 template<typename GraphBridge>
 void TNiagaraHlslTranslator<GraphBridge>::Warning(FText WarningText, const FNode* InNode, const FPin* Pin, FStringView ShortDescription)
 {
-	Message(FNiagaraCompileEventSeverity::Warning, WarningText, InNode, Pin, ShortDescription);
+	Message(ENiagaraCompileEventSeverity::Warning, WarningText, InNode, Pin, ShortDescription);
 }
 
 template<typename GraphBridge>

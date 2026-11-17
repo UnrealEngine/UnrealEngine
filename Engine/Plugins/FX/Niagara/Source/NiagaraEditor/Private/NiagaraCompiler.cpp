@@ -1656,7 +1656,7 @@ TSharedPtr<FNiagaraVMExecutableData> FNiagaraEditorModule::GetCompilationResult(
 		#if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
 			UE_LOGF(LogNiagaraCompiler, Log, "%ls", *Message.Message);
 		#endif
-		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
+		if (Message.Severity == ENiagaraCompileEventSeverity::Error)
 		{
 			// Write the error messages to the string as well so that they can be echoed up the chain.
 			if (OutGraphLevelErrorMessages.Len() > 0)
@@ -2440,8 +2440,8 @@ FHlslNiagaraCompiler::FHlslNiagaraCompiler()
 void FHlslNiagaraCompiler::Error(FText ErrorText)
 {
 	FString ErrorString = FString::Printf(TEXT("%s"), *ErrorText.ToString());
-	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Error, ErrorString));
-	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Error, ErrorString));
+	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(ENiagaraCompileEventSeverity::Error, ErrorString));
+	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(ENiagaraCompileEventSeverity::Error, ErrorString));
 	CompileResults.NumErrors++;
 }
 
@@ -2453,8 +2453,8 @@ void FHlslNiagaraCompiler::Warning(FText WarningText)
 void FHlslNiagaraCompiler::Warning(FText WarningText, FStringView ShortDescription)
 {
 	FString WarnString = FString::Printf(TEXT("%s"), *WarningText.ToString());
-	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
-	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
+	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(ENiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
+	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(ENiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
 	CompileResults.NumWarnings++;
 }
 

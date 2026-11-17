@@ -1113,7 +1113,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::RetrieveTranslateResult()
 #if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
 		UE_LOGF(LogNiagaraEditor, Log, "%ls", *Message.Message);
 #endif
-		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
+		if (Message.Severity == ENiagaraCompileEventSeverity::Error)
 		{
 			// Write the error messages to the string as well so that they can be echoed up the chain.
 			if (ExeData->ErrorMsg.Len() > 0)

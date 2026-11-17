@@ -40,17 +40,17 @@ TSharedRef<FTokenizedMessage> FNiagaraMessageCompileEvent::GenerateTokenizedMess
 {
 	EMessageSeverity::Type MessageSeverity = EMessageSeverity::Info;
 	switch (CompileEvent.Severity) {
-	case FNiagaraCompileEventSeverity::Error:
+	case ENiagaraCompileEventSeverity::Error:
 		MessageSeverity = EMessageSeverity::Error;
 		break;
-	case FNiagaraCompileEventSeverity::Warning:
+	case ENiagaraCompileEventSeverity::Warning:
 		MessageSeverity = EMessageSeverity::Warning;
 		break;
-	case FNiagaraCompileEventSeverity::Display:
+	case ENiagaraCompileEventSeverity::Display:
 		MessageSeverity = EMessageSeverity::Info;
 		break;
 	// log is still treated like an info
-	case FNiagaraCompileEventSeverity::Log:
+	case ENiagaraCompileEventSeverity::Log:
 		MessageSeverity = EMessageSeverity::Info;
 		break;
 	default:
@@ -148,13 +148,13 @@ FText FNiagaraMessageCompileEvent::GenerateMessageTitle() const
 	EStackIssueSeverity StackIssueSeverity;
 	switch (CompileEvent.Severity)
 	{
-	case FNiagaraCompileEventSeverity::Error:
+	case ENiagaraCompileEventSeverity::Error:
 		StackIssueSeverity = EStackIssueSeverity::Error;
 		break;
-	case FNiagaraCompileEventSeverity::Warning:
+	case ENiagaraCompileEventSeverity::Warning:
 		StackIssueSeverity = EStackIssueSeverity::Warning;
 		break;
-	case FNiagaraCompileEventSeverity::Display:
+	case ENiagaraCompileEventSeverity::Display:
 		StackIssueSeverity = EStackIssueSeverity::Info;
 		break;
 	default:

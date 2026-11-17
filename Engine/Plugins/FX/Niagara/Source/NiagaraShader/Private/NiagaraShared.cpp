@@ -843,17 +843,17 @@ bool FNiagaraShaderScript::BeginCompileShaderMap(
 	return true;
 }
 
-FNiagaraCompileEventSeverity FNiagaraCVarUtilities::GetCompileEventSeverityForFailIfNotSet()
+ENiagaraCompileEventSeverity FNiagaraCVarUtilities::GetCompileEventSeverityForFailIfNotSet()
 {
 	switch (GNiagaraTranslatorFailIfNotSetSeverity) {
 	case 3:
-		return FNiagaraCompileEventSeverity::Error;
+		return ENiagaraCompileEventSeverity::Error;
 	case 2:
-		return FNiagaraCompileEventSeverity::Warning;
+		return ENiagaraCompileEventSeverity::Warning;
 	case 1:
-		return FNiagaraCompileEventSeverity::Log;
+		return ENiagaraCompileEventSeverity::Log;
 	default:
-		return FNiagaraCompileEventSeverity::Log;
+		return ENiagaraCompileEventSeverity::Log;
 	};
 }
 

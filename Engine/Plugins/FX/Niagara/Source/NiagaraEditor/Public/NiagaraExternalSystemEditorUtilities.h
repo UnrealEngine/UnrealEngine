@@ -229,7 +229,7 @@ enum class ENiagaraExt_ScriptCompileStatus : uint8
 	ComputeUpToDateWithWarnings,
 };
 
-/** Mirror of FNiagaraCompileEventSeverity for external/AI use. */
+/** Mirror of ENiagaraCompileEventSeverity for external/AI use. */
 UENUM(BlueprintType)
 enum class ENiagaraExt_CompileEventSeverity : uint8
 {

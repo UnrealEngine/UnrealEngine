@@ -3463,14 +3463,14 @@ namespace
 		}
 	}
 
-	ENiagaraExt_CompileEventSeverity MapCompileEventSeverity(FNiagaraCompileEventSeverity Severity)
+	ENiagaraExt_CompileEventSeverity MapCompileEventSeverity(ENiagaraCompileEventSeverity Severity)
 	{
 		switch (Severity)
 		{
-		case FNiagaraCompileEventSeverity::Log:     return ENiagaraExt_CompileEventSeverity::Log;
-		case FNiagaraCompileEventSeverity::Display: return ENiagaraExt_CompileEventSeverity::Display;
-		case FNiagaraCompileEventSeverity::Warning: return ENiagaraExt_CompileEventSeverity::Warning;
-		case FNiagaraCompileEventSeverity::Error:   return ENiagaraExt_CompileEventSeverity::Error;
+		case ENiagaraCompileEventSeverity::Log:     return ENiagaraExt_CompileEventSeverity::Log;
+		case ENiagaraCompileEventSeverity::Display: return ENiagaraExt_CompileEventSeverity::Display;
+		case ENiagaraCompileEventSeverity::Warning: return ENiagaraExt_CompileEventSeverity::Warning;
+		case ENiagaraCompileEventSeverity::Error:   return ENiagaraExt_CompileEventSeverity::Error;
 		default:                                    return ENiagaraExt_CompileEventSeverity::Log;
 		}
 	}
@@ -3519,7 +3519,7 @@ namespace
 			DstEvent.ShortDescription      = SrcEvent.ShortDescription;
 			DstEvent.NodeGuid              = SrcEvent.NodeGuid;
 			DstEvent.PinGuid               = SrcEvent.PinGuid;
-			DstEvent.bFromScriptDependency = (SrcEvent.Source == FNiagaraCompileEventSource::ScriptDependency);
+			DstEvent.bFromScriptDependency = (SrcEvent.Source == ENiagaraCompileEventSource::ScriptDependency);
 		}
 #endif
 

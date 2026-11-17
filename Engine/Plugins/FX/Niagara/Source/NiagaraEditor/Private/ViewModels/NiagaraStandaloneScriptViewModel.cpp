@@ -86,11 +86,11 @@ void FNiagaraStandaloneScriptViewModel::SendLastCompileMessages(const FVersioned
 	for (int i = CurrentCompileEvents.Num() - 1; i >= 0; --i)
 	{
 		const FNiagaraCompileEvent& CompileEvent = CurrentCompileEvents[i];
-		if (CompileEvent.Severity == FNiagaraCompileEventSeverity::Error)
+		if (CompileEvent.Severity == ENiagaraCompileEventSeverity::Error)
 		{
 			ErrorCount++;
 		}
-		else if (CompileEvent.Severity == FNiagaraCompileEventSeverity::Warning)
+		else if (CompileEvent.Severity == ENiagaraCompileEventSeverity::Warning)
 		{
 			WarningCount++;
 		}

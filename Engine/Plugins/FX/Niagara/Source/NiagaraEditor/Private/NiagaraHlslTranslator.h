@@ -422,7 +422,7 @@ public:
 
 	// collection of functions that rely on the graph implementation and so must be relegated to the TNiagaraHlslTranslator
 	virtual void DefineDataSetVariableWrites(FString& HlslOutput, const FNiagaraDataSetID& Id, int32 DataSetIndex, const TArray<FNiagaraVariable>& WriteVars) = 0;
-	virtual void Message(FNiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription = FStringView()) = 0;
+	virtual void Message(ENiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription = FStringView()) = 0;
 	virtual void Error(FText ErrorText, FStringView ShortDescription = FStringView()) = 0;
 	virtual void Warning(FText WarningText, FStringView ShortDescription = FStringView()) = 0;
 
@@ -693,15 +693,15 @@ public:
 
 	void CullMapSetInputPin(const FPin* InputPin);
 
-	void WriteCompilerTag(int32 InputCompileResult, const FPin* Pin, bool bEditorOnly, bool bEmitMessageOnFailure, FNiagaraCompileEventSeverity FailureSeverity, const FString& Prefix = FString());
+	void WriteCompilerTag(int32 InputCompileResult, const FPin* Pin, bool bEditorOnly, bool bEmitMessageOnFailure, ENiagaraCompileEventSeverity FailureSeverity, const FString& Prefix = FString());
 
-	void Message(FNiagaraCompileEventSeverity Severity, FText MessageText, const FNode* Node, const FPin* Pin, FStringView ShortDescription = FStringView());
+	void Message(ENiagaraCompileEventSeverity Severity, FText MessageText, const FNode* Node, const FPin* Pin, FStringView ShortDescription = FStringView());
 	void Error(FText ErrorText, const FNode* Node, const FPin* Pin, FStringView ShortDescription = FStringView());
 	void Warning(FText WarningText, const FNode* Node, const FPin* Pin, FStringView ShortDescription = FStringView());
 	void RegisterCompileDependency(const FNiagaraVariableBase& InVar, FText ErrorText, const FNode* Node, const FPin* Pin, bool bEmitAsLinker, int32 ParamMapHistoryIdx);
 	ENiagaraScriptUsage GetCurrentUsage() const;
 
-	virtual void Message(FNiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription = FStringView()) override;
+	virtual void Message(ENiagaraCompileEventSeverity Severity, FText MessageText, FStringView ShortDescription = FStringView()) override;
 	virtual void Error(FText ErrorText, FStringView ShortDescription = FStringView()) override;
 	virtual void Warning(FText WarningText, FStringView ShortDescription = FStringView()) override;
 	FString NodePinToMessage(FText MessageText, const FNode* Node, const FPin* Pin);

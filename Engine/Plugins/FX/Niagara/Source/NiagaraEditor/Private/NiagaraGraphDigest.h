@@ -123,7 +123,7 @@ public:
 class INiagaraCompilationFeedbackInterface
 {
 public:
-	virtual void Message(FNiagaraCompileEventSeverity Severity, FText MessageText, const FNiagaraCompilationNode* Node, const FNiagaraCompilationPin* Pin, FString ShortDescription = FString(), bool bDismissable = false) {};
+	virtual void Message(ENiagaraCompileEventSeverity Severity, FText MessageText, const FNiagaraCompilationNode* Node, const FNiagaraCompilationPin* Pin, FString ShortDescription = FString(), bool bDismissable = false) {};
 	virtual void Error(FText ErrorText, const FNiagaraCompilationNode* Node, const FNiagaraCompilationPin* Pin, FString ShortDescription = FString(), bool bDismissable = false) {};
 	virtual void Warning(FText WarningText, const FNiagaraCompilationNode* Node, const FNiagaraCompilationPin* Pin, FString ShortDescription = FString(), bool bDismissable = false) {};
 };
@@ -556,7 +556,7 @@ public:
 
 	bool bEmitMessageOnFailure;
 	bool bEditorOnly;
-	FNiagaraCompileEventSeverity FailureSeverity;
+	ENiagaraCompileEventSeverity FailureSeverity;
 
 };
 

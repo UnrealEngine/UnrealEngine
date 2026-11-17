@@ -770,7 +770,7 @@ void UNiagaraNodeStaticSwitch::CheckForOutdatedEnum(FTranslator* Translator) con
 		int NumChoices = IsSetByPin() ? InputPins.Num() - 1 : InputPins.Num();
 		if (NumChoices != NumOptionsPerVariable * OutputVars.Num())
 		{
-			Translator->Message(FNiagaraCompileEventSeverity::Error, LOCTEXT("InternalCalculationPinCountError", "An internal calculation error has occurred. Please refresh the node."), this, nullptr);
+			Translator->Message(ENiagaraCompileEventSeverity::Error, LOCTEXT("InternalCalculationPinCountError", "An internal calculation error has occurred. Please refresh the node."), this, nullptr);
 		}
 
 		// this checks the new, up to date pin count against the old pin count
@@ -778,11 +778,11 @@ void UNiagaraNodeStaticSwitch::CheckForOutdatedEnum(FTranslator* Translator) con
 		{
 			if(NewPinNames.Num() == 0)
 			{
-				Translator->Message(FNiagaraCompileEventSeverity::Display, LOCTEXT("EmptyEnumEntries", "A static switch either has no enum assigned or the enum has no entries. A node refresh is advised."), this, nullptr, FString());
+				Translator->Message(ENiagaraCompileEventSeverity::Display, LOCTEXT("EmptyEnumEntries", "A static switch either has no enum assigned or the enum has no entries. A node refresh is advised."), this, nullptr, FString());
 			}
 			else
 			{
-				Translator->Message(FNiagaraCompileEventSeverity::Log, LOCTEXT("PinCountMismatch", "Static switch pins reflect outdated enum entries. While the static switch is fully functional, a node refresh is advised."), this, nullptr, FString());
+				Translator->Message(ENiagaraCompileEventSeverity::Log, LOCTEXT("PinCountMismatch", "Static switch pins reflect outdated enum entries. While the static switch is fully functional, a node refresh is advised."), this, nullptr, FString());
 			}
 		}
 		else
@@ -799,7 +799,7 @@ void UNiagaraNodeStaticSwitch::CheckForOutdatedEnum(FTranslator* Translator) con
 
 			if (bAnyPinNameChangeDetected)
 			{
-				Translator->Message(FNiagaraCompileEventSeverity::Log, LOCTEXT("EnumPinNameChangeDetected", "Static switch pins reflect outdated enum entries. While the static switch is fully functional, a node refresh is advised."), this, nullptr, FString());
+				Translator->Message(ENiagaraCompileEventSeverity::Log, LOCTEXT("EnumPinNameChangeDetected", "Static switch pins reflect outdated enum entries. While the static switch is fully functional, a node refresh is advised."), this, nullptr, FString());
 			}
 		}
 	}

@@ -116,7 +116,7 @@ public:
 
 	virtual const FName GetMessageTopic() const override { return FNiagaraMessageTopics::CompilerTopicName; };
 
-	virtual bool ShouldOnlyLog() const override { return CompileEvent.Severity == FNiagaraCompileEventSeverity::Log; }
+	virtual bool ShouldOnlyLog() const override { return CompileEvent.Severity == ENiagaraCompileEventSeverity::Log; }
 	
 	const FNiagaraCompileEvent& GetCompileEvent() const { return CompileEvent; }
 private:

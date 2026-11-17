@@ -2018,11 +2018,11 @@ void FNiagaraSystemViewModel::SendLastCompileMessageJobs() const
 		for (int j = CurrentCompileEvents.Num() - 1; j >= 0; --j)
 		{
 			const FNiagaraCompileEvent& CompileEvent = CurrentCompileEvents[j];
-			if (CompileEvent.Severity == FNiagaraCompileEventSeverity::Error)
+			if (CompileEvent.Severity == ENiagaraCompileEventSeverity::Error)
 			{
 				ErrorCount++;
 			}
-			else if (CompileEvent.Severity == FNiagaraCompileEventSeverity::Warning)
+			else if (CompileEvent.Severity == ENiagaraCompileEventSeverity::Warning)
 			{
 				WarningCount++;
 			}
@@ -2038,10 +2038,10 @@ void FNiagaraSystemViewModel::SendLastCompileMessageJobs() const
 			const TArray<FString>& GPUCompileErrors = ShaderScript->GetCompileErrors();
 			for (const FString& String : GPUCompileErrors)
 			{
-				FNiagaraCompileEventSeverity Severity = FNiagaraCompileEventSeverity::Warning;
+				ENiagaraCompileEventSeverity Severity = ENiagaraCompileEventSeverity::Warning;
 				if (String.Contains(TEXT("err0r")))
 				{
-					Severity = FNiagaraCompileEventSeverity::Error;
+					Severity = ENiagaraCompileEventSeverity::Error;
 					ErrorCount++;
 				}
 				else

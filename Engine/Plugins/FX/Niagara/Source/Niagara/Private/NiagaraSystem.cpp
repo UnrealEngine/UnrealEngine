@@ -3630,11 +3630,11 @@ void UNiagaraSystem::EvaluateCompileResultDependencies() const
 
 			for (const FNiagaraCompileEvent& Event : CompileResults->LastCompileEvents)
 			{
-				if (Event.Severity == FNiagaraCompileEventSeverity::Error)
+				if (Event.Severity == ENiagaraCompileEventSeverity::Error)
 				{
 					NumErrors++;
 				}
-				else if (Event.Severity == FNiagaraCompileEventSeverity::Warning)
+				else if (Event.Severity == ENiagaraCompileEventSeverity::Warning)
 				{
 					NumWarnings++;
 				}
@@ -3667,7 +3667,7 @@ void UNiagaraSystem::EvaluateCompileResultDependencies() const
 		for (int32 Idx = CompileEvents.Num() - 1; Idx > -1; --Idx)
 		{
 			const FNiagaraCompileEvent& Event = CompileEvents[Idx];
-			if (Event.Source == FNiagaraCompileEventSource::ScriptDependency)
+			if (Event.Source == ENiagaraCompileEventSource::ScriptDependency)
 			{
 				CompileEvents.RemoveAt(Idx);
 				ValidationInfo.bCompileResultStatusDirty = true;
@@ -3827,7 +3827,7 @@ void UNiagaraSystem::EvaluateCompileResultDependencies() const
 			if (!bDependencyMet)
 			{
 				FNiagaraCompileEvent LinkerErrorEvent(
-					FNiagaraCVarUtilities::GetCompileEventSeverityForFailIfNotSet(), Dependency.LinkerErrorMessage, FString(), Dependency.NodeGuid, Dependency.PinGuid, Dependency.StackGuids, FNiagaraCompileEventSource::ScriptDependency);
+					FNiagaraCVarUtilities::GetCompileEventSeverityForFailIfNotSet(), Dependency.LinkerErrorMessage, FString(), Dependency.NodeGuid, Dependency.PinGuid, Dependency.StackGuids, ENiagaraCompileEventSource::ScriptDependency);
 				ValidationInfo.CompileResults->LastCompileEvents.Add(LinkerErrorEvent);
 				ValidationInfo.bCompileResultStatusDirty = true;
 			}

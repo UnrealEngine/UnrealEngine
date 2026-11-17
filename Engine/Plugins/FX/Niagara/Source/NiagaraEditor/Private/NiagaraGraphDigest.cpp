@@ -3908,7 +3908,7 @@ void FNiagaraCompilationNodeParameterMapFor::Compile(FTranslator* Translator, TA
 	else
 	{
 		FNiagaraCompilationNodeParameterMapSet::Compile(Translator, Outputs);
-		//Translator->Message(FNiagaraCompileEventSeverity::Log,LOCTEXT("UnsupportedParamMapFor", "Parameter map for is not yet supported on cpu."), this, nullptr);
+		//Translator->Message(ENiagaraCompileEventSeverity::Log,LOCTEXT("UnsupportedParamMapFor", "Parameter map for is not yet supported on cpu."), this, nullptr);
 	}
 }
 
@@ -3949,7 +3949,7 @@ void FNiagaraCompilationNodeParameterMapForWithContinue::Compile(FTranslator* Tr
 	else
 	{
 		FNiagaraCompilationNodeParameterMapSet::Compile(Translator, Outputs);
-		//Translator->Message(FNiagaraCompileEventSeverity::Log,LOCTEXT("UnsupportedParamMapFor", "Parameter map for is not yet supported on cpu."), this, nullptr);
+		//Translator->Message(ENiagaraCompileEventSeverity::Log,LOCTEXT("UnsupportedParamMapFor", "Parameter map for is not yet supported on cpu."), this, nullptr);
 	}
 }
 
