@@ -549,6 +549,22 @@ const stackLines = (stack) => String(stack).split('\n').map((l) => l.trim()).fil
   .map((l) => l.replace(/\?(?!>)[^\s]*?(?=(?::\d+){1,2}\)?(?:\s|$)|:wasm-function\[|\)?(?:\s|$))/g, '')).join('\n');
 // A URL's file name (no folders, query or fragment): a stack frame's and a staged file's, as a report names them
 const urlFile = (u) => String(u).replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
+// A stack frame's file as a report names it: the URL's last path segment only when it is a script, module or page file name
+// (Game.js, Game.wasm, index.html); a frame whose URL names no file (an inline script of the page, at its folder URL), a host,
+// credentials or a path token reads <page>, and a wasm: or blob: URL <wasm> or <blob>
+function frameFile(u) {
+  let path = String(u).replace(/[?#].*$/, '');
+  try {
+    const parsed = new URL(path);
+    if (parsed.protocol === 'wasm:') return '<wasm>';
+    if (parsed.protocol === 'blob:') return '<blob>';
+    path = parsed.pathname;
+  } catch (e) { /* not an absolute URL: its last segment, checked the same way */ }
+  // (a path that ends in a folder names no file, also after the URL parser resolved its dot segments)
+  if (path.endsWith('/')) return '<page>';
+  const file = path.split('/').pop();
+  return /^[A-Za-z0-9_.~+-]{1,100}\.(?:m?js|wasm|html?)$/i.test(file) ? file : '<page>';
+}
 // A call stack as a report sends it: only its frames, each as "at <function> (<file>:<location>)" (V8) or
 // "<function>@<file>:<location>" (SpiderMonkey, JavaScriptCore), the URL reduced to its file name; a function name is kept only
 // when it is an identifier path (Module._main, $func12, Object.<anonymous>, Foo::Bar), else it reads <function>. Every other
@@ -564,10 +580,10 @@ function reportStack(stack) {
     let m = v8Frame.exec(l);
     // (a named frame closes its parenthesis, an unnamed one has none)
     if (m && (m[1] === undefined) === (m[5] === '')) {
-      const at = m[4] || urlFile(m[2]) + m[3];
+      const at = m[4] || frameFile(m[2]) + m[3];
       out.push(m[1] === undefined ? 'at ' + at : 'at ' + (frameName(m[1]) || '<function>') + ' (' + at + ')');
     } else if ((m = otherFrame.exec(l))) {
-      out.push(frameName(m[1]) + '@' + (m[4] || urlFile(m[2]) + m[3]));
+      out.push(frameName(m[1]) + '@' + (m[4] || frameFile(m[2]) + m[3]));
     }
   }
   return out.slice(0, 200).join('\n');
@@ -762,7 +778,9 @@ async function crashBuild(url, kind, xml) {
     type = 'application/octet-stream';
     // FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal build),
     // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId, each empty: a report carries no id of the player or browser)
-    const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion'),
+    // (Data Router refuses a report without an AppVersion: the minimal context the page builds before the engine registered its
+    // crash block has no EngineVersion)
+    const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion') || 'Wasm-unknown',
       AppEnvironment: /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild')) ? 'Dev' : 'Release', UploadType: 'crashreports', UserID: '||' });
     const u = new URL(url);
     u.hash = '';

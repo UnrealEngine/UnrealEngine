@@ -200,6 +200,14 @@ async function swKilled() {
 const SW_OFF_DELETE_MS = 2000;
 const SW_OFF_UNREGISTER_MS = 1000;
 let dataCacheOff = null;
+// The registration scope of the worker that controls this page, once a registration list showed it ('': not known). A worker's
+// script may sit outside its scope (Service-Worker-Allowed), so its script URL does not tell which folder it serves
+let controllerScope = '';
+function noteControllerScope(registrations) {
+  const controller = navigator.serviceWorker.controller;
+  const own = controller && registrations.find((r) => r.active === controller);
+  if (own) controllerScope = own.scope;
+}
 function turnOffDataCache() {
   if (!dataCacheOff) {
     dataCacheOff = (async () => {
@@ -216,8 +224,11 @@ function turnOffDataCache() {
       };
       tell(navigator.serviceWorker.controller);
       const unregistered = (async () => {
-        const registrations = await navigator.serviceWorker.getRegistrations();
-        for (const r of registrations) if (r.scope === folder) for (const w of [r.installing, r.waiting, r.active]) tell(w);
+        // only this page's folder's: other games and apps on the origin keep their workers
+        const all = await navigator.serviceWorker.getRegistrations();
+        noteControllerScope(all);
+        const registrations = all.filter((r) => r.scope === folder);
+        for (const r of registrations) for (const w of [r.installing, r.waiting, r.active]) tell(w);
         const results = await Promise.allSettled(registrations.map((registration) => registration.unregister()));
         const failed = results.find((r) => r.status === 'rejected');
         if (failed) console.log('PAGE SW_OFF: a worker could not be unregistered: ' + failed.reason);
@@ -560,10 +571,16 @@ async function deleteDataCache() {
   let swScope = null;   // the data cache's scope: the module's URL in 'module-compiled' is resolved against it, as sw.js lists it
   if ('serviceWorker' in navigator) {
     if (query.get('sw') === '0' || swOff) {
-      // a page the worker still controls would keep reading through it: reload once it is gone
-      const controlled = !!navigator.serviceWorker.controller;
       // the kill switch's unregister and delete started where the page read it (turnOffDataCache); ?sw=0 only unregisters
-      if (!swOff) for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
+      // (only the worker of this page's folder: other games and apps on the origin keep theirs)
+      const folder = new URL('.', location.href).href;
+      const all = swOff ? [] : await navigator.serviceWorker.getRegistrations();
+      noteControllerScope(all);
+      // a page this folder's worker still controls would keep reading through it: reload once it is gone. A worker of another
+      // scope (a parent folder's), which is left registered, would control the reload too: no reload for it. A controller whose
+      // scope is not known (its registration already gone) counts as this folder's
+      const controlled = !!navigator.serviceWorker.controller && (!controllerScope || controllerScope === folder);
+      for (const registration of all) if (registration.scope === folder) await registration.unregister();
       let reloaded = false;
       try { reloaded = sessionStorage.getItem('ue.sw.unregistered') === '1'; } catch (e) { reloaded = true; }
       if (controlled && !reloaded) {
