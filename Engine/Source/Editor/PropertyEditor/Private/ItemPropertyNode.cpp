@@ -11,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorArrayItem.h"
 
+#include "GameFramework/Actor.h"
 #include "UObject/PropertyOptional.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -111,8 +112,12 @@ void FItemPropertyNode::InitBeforeNodeFlags()
 
 	// Dynamic instancing in the property editor is the per-value counterpart of EditInline: an instanced value is expanded inline, while
 	// any other value is shown as a reference. A property marked NoEditInline must never be expanded, so don't allow dynamic instancing for it.
+	// Actors are never instanced as subobjects (they always live in a level), so actor references are always references as well. Otherwise
+	// an actor placed in the same level as the holder is classified as an internal reference (see UE::GetReferenceValueType), which marks
+	// the node EditInline and makes FPropertyHandleObject::SetValue reject any new value.
 	static const FName Name_NoEditInline("NoEditInline");
-	if (ObjectProperty && !ObjectProperty->HasMetaData(Name_NoEditInline))
+	const bool bIsActorReference = ObjectProperty && ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf<AActor>();
+	if (ObjectProperty && !bIsActorReference && !ObjectProperty->HasMetaData(Name_NoEditInline))
 	{
 		if (Verse::CVarUseDynamicSubobjectInstancing->GetBool())
 		{
