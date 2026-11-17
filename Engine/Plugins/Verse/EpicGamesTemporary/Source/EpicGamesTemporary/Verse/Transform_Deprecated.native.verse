@@ -3,7 +3,6 @@
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
 
-@deprecated{Message := "Use /Verse.org/SpatialMath instead."}
 SpatialMath<public> := module:
     @doc("A combination of scale, rotation, and translation, applied in that order.")
     transform<native><public> := struct<concrete><computes>:

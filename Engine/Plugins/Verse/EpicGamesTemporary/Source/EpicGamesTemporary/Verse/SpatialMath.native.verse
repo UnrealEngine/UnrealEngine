@@ -1,11 +1,11 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 using { /UnrealEngine.com }
+using { /UnrealEngine.com/Temporary/SpatialMath }
 using { /Verse.org/Native }
 using { /Verse.org/Simulation }
 using { /Verse.org/SpatialMath }
 
-@deprecated{Message := "Use /Verse.org/SpatialMath instead."}
 SpatialMath<public> := module:
     # What number should this actually be in verse? For now we use 0.00000001 = 1.e-8 = UE_DOUBLE_SMALL_NUMBER
     InternalTolerance<internal>:float= 0.00000001
