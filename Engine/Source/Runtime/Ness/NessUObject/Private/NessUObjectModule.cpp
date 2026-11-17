@@ -430,6 +430,7 @@ struct FNessBindingScope
 	TScopedStructBinding<FGuid, FDefaultRuntime> Guid;
 	TScopedStructBinding<FColor, FDefaultRuntime> Color;
 	TScopedStructBinding<FLinearColor, FDefaultRuntime> LinearColor;
+	TScopedStructBinding<FFrameNumber, FDefaultRuntime> FrameNumber;
 	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath{GIds.Structs.FieldPath};
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GIds.Structs.Delegate};
 	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GIds.Structs.InstancedStruct};

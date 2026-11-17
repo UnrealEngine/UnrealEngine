@@ -220,6 +220,7 @@ template<> struct TExternallyBound<FGuid, Ness::UE::FDefaultRuntime> : std::true
 template<> struct TExternallyBound<FLinearColor, Ness::UE::FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FText, Ness::UE::FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FTransform, Ness::UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FFrameNumber, Ness::UE::FDefaultRuntime> : std::true_type {};
 } // namespace Ness
 
 #undef UE_API

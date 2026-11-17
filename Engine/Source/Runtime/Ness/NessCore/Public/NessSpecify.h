@@ -47,6 +47,7 @@ public:
 	template<typename T> requires (std::is_convertible_v<T, FDeclId>)
 	FMemberSpec(T Id)				: FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0}, FInnerId(FDeclId(Id))) {}
 	FMemberSpec(ESpecDynamicStruct) : FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0}, NoId) {}
+	FMemberSpec(TConstArrayView<ESizeType> Rs, FMemberType Type, FOptionalInnerId Id) : InnermostType(Type), InnermostId(Id), Ranges(Rs) { check(!Type.IsRange()); }
 
 	UE_API FMemberSpec(ESizeType MaxSize, FMemberSpec Inner);
 	UE_API FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId);

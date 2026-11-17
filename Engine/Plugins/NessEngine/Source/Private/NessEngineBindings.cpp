@@ -159,12 +159,6 @@ struct FTexture2DCook : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Temporary solution, should name FFrameNumber and make a generic TRange struct binding
-static FStructId NameStruct(TId<TRange<FFrameNumber>>)
-{
-	return FIds::IndexStruct(GIds.Scopes.CoreUObject, "FrameNumberRange");
-}
-
 struct FMovieSceneFrameRangeBinding : ICustomBinding
 {
 	using Type = FMovieSceneFrameRange;
@@ -175,7 +169,7 @@ struct FMovieSceneFrameRangeBinding : ICustomBinding
 
 	FMovieSceneFrameRangeBinding(TPropertySpecifier<1>& Spec)
 	: MemberIds{Ids::IndexMember("Value")}
-	, ValueId(NameStruct(TId<TRange<FFrameNumber>>{}))
+	, ValueId(Ness::IndexStruct<Ids, ::TRange<FFrameNumber>>())
 	{
 		Spec.Members[0] = ValueId;
 	}
@@ -359,6 +353,7 @@ void CustomBindEngineTypes(EBindMode Mode)
 	{ DbgVis::FLoadStructPlan _; DbgVis::FIdVisualizer{}.KeepDebugInfo(&_); }
 
 	// Todo: Ownership / memory leak
+	new TScopedStructBinding<TRange<FFrameNumber>, FDefaultRuntime, TRangeCustomBinding<FFrameNumber>>();
 	new TScopedDefaultUStructBinding<FGameplayEffectVersion, FGameplayEffectVersionBinding>();
 	new TScopedDefaultUStructBinding<FGameplayTagContainer, FGameplayTagContainerBinding>();
 	new TScopedDefaultUStructBinding<FMovieSceneFrameRange, FMovieSceneFrameRangeBinding>();

@@ -10,6 +10,7 @@
 #include "Math/Range.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
+#include "Misc/FrameNumber.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "NessIndexCpp.h"
@@ -638,6 +639,25 @@ struct FLinearColorBinding : ICustomBinding
 
 //////////////////////////////////////////////////////////////////////////
 
+struct FFrameNumberBinding : ICustomBinding
+{
+	using Type = FFrameNumber;
+	const FMemberId MemberIds[1];
+
+	template<class Ids>
+	FFrameNumberBinding(TCustomSpecifier<Ids, 1>& Spec)
+	: MemberIds{Ids::IndexMember("Value")}
+	{
+		Spec.Members[0] = SpecS32;
+	}
+
+	inline void			Save(FMemberBuilder& Dst, const FFrameNumber& Src, const FFrameNumber*, const FSaveContext&) const { Dst.Add(MemberIds[0], Src.Value); }
+	inline static void	Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
+	inline static bool	Diff(FFrameNumber A, FFrameNumber B, const FBindContext&) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
 struct FBaseDeltaBinding
 {
 	enum class EOp { Assign, Remove, Insert };
@@ -1081,13 +1101,99 @@ struct TVariantBinding : ICustomBinding
 	}
 };
 
+template <typename T>
+struct TRangeCustomBinding : ICustomBinding
+{
+	using Type = TRange<T>;
+	using BoundType = TRangeBound<T>;
+	using EBoundType = ERangeBoundTypes::Type;
+	static constexpr EMemberPresence Occupancy = EMemberPresence::RequireAll;
+	// Bind as byte to match TEnumAsByte<ERangeBoundTypes::Type>
+	static constexpr FUnpackedLeafType BoundTypeLeaf{ELeafType::Enum, ELeafWidth::B8};
+
+	template<class Ids>
+	TRangeCustomBinding(TCustomSpecifier<Ids, 4>& Spec)
+	: MemberIds{Ids::IndexMember("LowerBound"), Ids::IndexMember("UpperBound"), Ids::IndexMember("LowerType"), Ids::IndexMember("UpperType")}
+	, Values(Spec, { MemberIds[0], MemberIds[1] })
+	, BoundTypeId(GetEnumId<Ids, EBoundType>())
+	{
+		Spec.Members[0] = Values.SpecMember();
+		Spec.Members[1] = Values.SpecMember();
+		Spec.Members[2] = FMemberSpec(BoundTypeLeaf, BoundTypeId);
+		Spec.Members[3] = FMemberSpec(BoundTypeLeaf, BoundTypeId);
+	}
+
+	inline void Save(FMemberBuilder& Dst, const TRange<T>& Src, const Type* Default, const FSaveContext& Ctx) const
+	{
+		const BoundType Lower = Src.GetLowerBound();
+		const BoundType Upper = Src.GetUpperBound();
+		Dst.Add(MemberIds[0], Values.SaveMember(GetBoundValue(Lower), Ctx));
+		Dst.Add(MemberIds[1], Values.SaveMember(GetBoundValue(Upper), Ctx));
+		Dst.AddEnum(MemberIds[2], BoundTypeId, static_cast<uint8>(GetBoundType(Lower)));
+		Dst.AddEnum(MemberIds[3], BoundTypeId, static_cast<uint8>(GetBoundType(Upper)));
+	}
+
+	inline void Load(TRange<T>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		FMemberLoader Members(Src);
+		T LowerValue, UpperValue;
+		Values.LoadMember(/* out */ LowerValue, /* in-out */ Members);
+		Values.LoadMember(/* out */ UpperValue, /* in-out */ Members);
+		const EBoundType LowerType = static_cast<EBoundType>(Members.GrabLeaf().As<uint8, BoundTypeLeaf>());
+		const EBoundType UpperType = static_cast<EBoundType>(Members.GrabLeaf().As<uint8, BoundTypeLeaf>());
+
+		TRange<T> Range(MakeBound(LowerType, MoveTemp(LowerValue)), MakeBound(UpperType, MoveTemp(UpperValue)));
+		if (Method == ECustomLoadMethod::Construct)
+		{
+			new (&Dst) TRange<T>(MoveTemp(Range));
+		}
+		else
+		{
+			Dst = MoveTemp(Range);
+		}
+	}
+
+	template<typename ContextType>
+	static bool Diff(const TRange<T>& A, const TRange<T>& B, ContextType& Ctx)
+	{
+		return A != B;
+	}
+
+	const FMemberId				MemberIds[4];
+	const TMemberSerializer<T>	Values;
+	const FEnumId				BoundTypeId;
+
+private:
+	static EBoundType GetBoundType(const BoundType& Bound)
+	{
+		return Bound.IsOpen() ? ERangeBoundTypes::Open : Bound.IsInclusive() ? ERangeBoundTypes::Inclusive : ERangeBoundTypes::Exclusive;
+	}
+
+	// Open bounds have no value, save a default-constructed one to keep all members present
+	static T GetBoundValue(const BoundType& Bound)
+	{
+		return Bound.IsClosed() ? Bound.GetValue() : T();
+	}
+
+	static BoundType MakeBound(EBoundType Type, T&& Value)
+	{
+		switch (Type)
+		{
+		case ERangeBoundTypes::Inclusive:	return BoundType::Inclusive(MoveTemp(Value));
+		case ERangeBoundTypes::Exclusive:	return BoundType::Exclusive(MoveTemp(Value));
+		case ERangeBoundTypes::Open:		return BoundType::Open();
+		default:							check(false); return BoundType::Open();
+		}
+	}
+};
+
 UE_API FEnumId DeclarePixelFormat();
 
 } // namespace Ness::UE
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace Ness
 {
-
 template <> struct TTypename<FName>					{ inline static constexpr std::string_view DeclName = "Name"; };
 template <> struct TTypename<FText>					{ inline static constexpr std::string_view DeclName = "Text"; };
 template <> struct TTypename<FIntPoint>				{ inline static constexpr std::string_view DeclName = "IntPoint"; };
@@ -1113,6 +1219,7 @@ namespace UEName
 	inline static constexpr std::string_view Pair = "Pair";
 	inline static constexpr std::string_view EnumAsByte = "EnumAsByte";
 	inline static constexpr std::string_view Variant = "Variant";
+	inline static constexpr std::string_view Range = "Range";
 
 	// Unscoped unique RangeBindName for template parameters
 
@@ -1146,6 +1253,13 @@ template<typename T, typename Allocator>
 struct TTypename<TArray<T, Allocator>>
 {
 	inline static constexpr std::string_view RangeBindName = Concat<UEName::ArrayRange, BindParameterSuffix<Allocator>>;
+};
+
+template <typename T>
+struct TTypename<TRange<T>>
+{
+	inline static constexpr std::string_view DeclName = UEName::Range;
+	using Parameters = std::tuple<T>;
 };
 
 template<>
@@ -1235,12 +1349,13 @@ template<> struct TOccupancyOf<FIntPoint> : FRequireAll {};
 template<> struct TOccupancyOf<FGuid> : FRequireAll {};
 template<> struct TOccupancyOf<FColor> : FRequireAll {};
 template<> struct TOccupancyOf<FLinearColor> : FRequireAll {};
+template<> struct TOccupancyOf<FFrameNumber> : FRequireAll {};
 
 template<> struct TCustomBind<FTransform> {	using Type = Ness::UE::FTransformBinding; };
 template<> struct TCustomBind<FGuid> { using Type = Ness::UE::FGuidBinding; };
 template<> struct TCustomBind<FColor> { using Type = Ness::UE::FColorBinding; };
 template<> struct TCustomBind<FLinearColor> { using Type = Ness::UE::FLinearColorBinding; };
-
+template<> struct TCustomBind<FFrameNumber> { using Type = Ness::UE::FFrameNumberBinding; };
 
 template<typename K, typename V>
 struct TOccupancyOf<TPair<K, V>> : FRequireAll {};

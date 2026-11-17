@@ -11,8 +11,10 @@
 
 #define UE_API NESSUOBJECT_API
 
+struct FFrameNumber;
 struct FPropertyBagPropertyDesc;
 template <typename T> struct TObjectPtr;
+template <typename T> class TRange;
 
 namespace Ness::UE
 {
@@ -354,6 +356,11 @@ inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)		{ return Ness::UE::GIds.S
 
 template <typename K, typename V, typename A, typename F>
 inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)	{ return Ness::UE::GIds.Scopes.CoreUObject; }
+
+template <typename T>
+inline FScopeId GetUEModule(TTypename<TRange<T>>)			{ return Ness::UE::GIds.Scopes.CoreUObject; }
+
+inline FScopeId GetUEModule(TTypename<FFrameNumber>)		{ return Ness::UE::GIds.Scopes.CoreUObject; }
 } // namespace Ness
 
 template<typename T>

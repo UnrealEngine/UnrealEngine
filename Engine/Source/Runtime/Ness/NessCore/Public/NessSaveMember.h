@@ -91,23 +91,6 @@ struct TStructSerializer : FSplitStructId
 
 //////////////////////////////////////////////////////////////////////////
 
-template<typename T>
-inline constexpr FMemberType ReflectInnermostType()
-{
-	return DefaultStructType;
-}
-
-template<Arithmetic T>
-inline constexpr FMemberType ReflectInnermostType()
-{
-	return ReflectArithmetic<T>.Pack();
-}
-template<Enumeration T>
-inline constexpr FMemberType ReflectInnermostType()
-{
-	return ReflectEnum<T>.Pack();
-}
-
 // TRangeSerializer constructor helper, FMemberBindType isn't default-constructible 
 union FMemberBindTypeInitializer
 {

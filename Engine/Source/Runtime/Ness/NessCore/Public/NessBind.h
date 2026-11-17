@@ -222,13 +222,6 @@ UE_API FStructMemberBinding GetInnerStruct(FRangeMemberBinding In); // @pre In.I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Helps raise lowered FDeclId by seeing which FBindId a particular named member has
-struct FInnerStruct
-{
-	FMemberId				Name; // Of outer Range or Struct
-	FBindId					Id;
-};
-
 enum ECustomLoadMethod { Construct, Assign };
 
 /// Load/save a struct with custom code to handle:

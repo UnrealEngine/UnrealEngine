@@ -462,6 +462,19 @@ auto IndexStruct() requires (TaggedStruct<Ids, T>)
 	return Private::IndexTaggedStructId<Ids>(NameStruct(typename Ids::template Tag<T>{}));
 }
 
+// Index name of E in Ids namespace
+template<class Ids, Enumeration E>
+FEnumId IndexEnum()
+{
+	return Ids::IndexEnum(IndexEnumName<Ids, E>());
+}
+
+template<class Ids, Enumeration E>
+FEnumId IndexEnum() requires (TaggedEnum<Ids, E>)
+{
+	return Private::IndexEnum<Ids>(NameEnum(typename Ids::template Tag<E>{}));
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Below caching heuristics are not tuned, code bloat might be more important than perf.
 // Currently only member struct ids use cache, parameter ids and TScopedStructBinding do not.
@@ -486,13 +499,13 @@ auto GetStructId() requires (TaggedStruct<Ids, T>)
 template<class Ids, Enumeration E>
 FEnumId GetEnumId()
 {
-	static auto FromTypename = Ids::IndexEnum(IndexEnumName<Ids, E>());
+	static auto FromTypename = IndexEnum<Ids, E>();
 	return FromTypename;
 }
 template<class Ids, Enumeration E>
 FEnumId GetEnumId() requires (TaggedEnum<Ids, E>)
 {
-	return Private::IndexEnum<Ids>(NameEnum(typename Ids::template Tag<E>{}));
+	return IndexEnum<Ids, E>();
 }
 
 } // namespace Ness

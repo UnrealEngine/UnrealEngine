@@ -94,6 +94,18 @@ inline constexpr FMemberType DefaultStructType =	FMemberType(FStructType{EMember
 inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 1});
 inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
 
+template<typename T>
+inline constexpr FMemberType ReflectInnermostType()
+{
+	if constexpr (LeafType<T>)
+	{
+		return ReflectLeaf<T>.Pack();
+	}
+	else
+	{
+		return DefaultStructType;
+	}
+}
 
 inline FMemberDeclaration MakeStructRangeDeclaration(ESizeType SizeType, FStructId Id)
 {

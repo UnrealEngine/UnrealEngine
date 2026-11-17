@@ -6,72 +6,14 @@
 #include "NessBindTraits.h"
 #include "NessCtti.h"
 #include "NessIndexCpp.h"
+#include "NessInitCpp.h"
 #include "NessSpecify.h"
 #include "NessTypename.h"
 #include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
-#include <tuple>
 
 namespace Ness
 {
-
-// Works around C++'s lack of templated nullary constructors
-template<class Ids>
-struct TInit {};
-
-using InnerStructArray = TArray<FInnerStruct, TInlineAllocator<8>>;
-
-struct FCustomInit
-{
-	UE_NONCOPYABLE(FCustomInit);
-	FCustomInit() = default;
-
-	InnerStructArray				LoweredInners;
-
-	// Only needed for inner structs that might get type-erased/lowered
-	void RegisterInnerStruct(FSplitStructId InnerId, TConstArrayView<FMemberId> Names)
-	{
-		if (InnerId.IsLowered())
-		{
-			for (FMemberId Name : Names)
-			{
-				LoweredInners.Add({Name, InnerId.BindId});
-			}
-		}
-	}
-};
-
-// Helps custom binding constructors create ids and register types that might get type-erased 
-template<class Ids>
-struct TCustomInit : FCustomInit, TInit<Ids>
-{};
-
-// Constructor API for static custom bindings to create ids, register type-erased inner structs
-// and specify member types, inheritance and version 
-template<class Ids, uint32 N>
-struct TCustomSpecifier : TCustomInit<Ids>
-{
-	FOptionalDeclId					Super;
-	uint16							Version = 0;
-	FMemberSpec						Members[N];
-
-	template <typename... Ts>
-    void SetMembers(Ts&&... Specs) requires (N == sizeof...(Specs))
-    {
-		FMemberSpec* It = &Members[0];
-		((*It++ = FMemberSpec(Forward<Ts>(Specs))), ...);
-    }
-
-	void FillMembers(FMemberSpec Same)
-	{
-		for (FMemberSpec& Member : Members)
-		{
-			Member = Same;
-		}
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
 
 template<typename CustomBinding>
 consteval EMemberPresence GetOccupancyOf()
@@ -127,7 +69,7 @@ struct TScopedStructBinding : FSplitStructId, CustomBinding
 		checkf(N > 0 && CustomBinding::MemberIds[N - 1] != FMemberId{},
 			TEXT("Invalid members in custom binding for '%s' (Num=%u)"),
 			*FDebugIds(Ids::GetIndexer()).Print(Both.BindId), N);
-		FStructSpec Decl = { DeclId, Init.Super, Init.Version, GetOccupancyOf<CustomBinding>(), CustomBinding::MemberIds, Init.Members };
+		FStructSpec Decl = { DeclId, Init.Super, Init.Version, GetOccupancyOf<CustomBinding>(), CustomBinding::MemberIds, MakeArrayView(Init.Members.data(), N) };
 		Runtime::GetCustoms().BindStruct(BindId, *this, Decl, Init.LoweredInners);
 	}
 

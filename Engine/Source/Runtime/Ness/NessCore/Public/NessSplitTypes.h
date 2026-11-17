@@ -53,6 +53,13 @@ struct FSplitStructId
 	bool					IsLowered() const { return BindId != DeclId; }
 };
 
+// Helps raise lowered FDeclId by seeing which FBindId a particular named member has
+struct FInnerStruct
+{
+	FMemberId				Name; // Of outer Range or Struct
+	FBindId					Id;
+};
+
 // FType with template parameters
 template<typename... Ts>
 struct TType : FType
