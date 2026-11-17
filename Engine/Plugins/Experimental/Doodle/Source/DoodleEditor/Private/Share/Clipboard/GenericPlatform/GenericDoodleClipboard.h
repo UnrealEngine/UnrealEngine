@@ -17,7 +17,7 @@ struct FGenericDoodleClipboard
 		return false;
 	}
 
-	/** Copies the image to the OS clipboard. Returns false if the copy failed or the platform has no support. */
+	/** Copies the image to the OS clipboard, even when the in-process clipboard is on. Returns false if the copy failed or the platform has no support. */
 	static bool CopyImage(FImageView InImageView)
 	{
 		return false;
