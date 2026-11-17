@@ -711,7 +711,7 @@ namespace uba
 		}
 		CONTEXT* contextPtr = ExceptionInfo->ContextRecord;
 
-		StringBuffer<> text;
+		StringBuffer<512, false> text;
 		if (exceptionCode == EXCEPTION_ACCESS_VIOLATION)
 			text.Appendf(L"ERROR: Access violation %s at address: 0x%p", (record.ExceptionInformation[0] == 1 ? L"writing" : L"reading"), (void*)record.ExceptionInformation[1]);
 		else
@@ -725,7 +725,7 @@ namespace uba
 	{
 		if (code != EXCEPTION_ACCESS_VIOLATION)
 			return EXCEPTION_CONTINUE_SEARCH;
-		StringBuffer<> buf;
+		StringBuffer<512, false> buf;
 		buf.Appendf(L"ERROR: Access violation reading %s", fileName);
 		UbaAssert(buf.data, __FILE__, __LINE__, "", true, code, info->ContextRecord, 0);
 		return EXCEPTION_EXECUTE_HANDLER;

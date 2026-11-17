@@ -147,11 +147,10 @@ DWORD Detoured_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)
 
 bool Shared_SetCurrentDirectory(const wchar_t* workingDirBuffer)
 {
-	u32 charLen = 0;
-	wchar_t temp[MAX_PATH];
-	if (!FixPath2(workingDirBuffer, ~0u, g_virtualWorkingDir.data, g_virtualWorkingDir.count, temp, sizeof_array(temp), &charLen))
+	StringBuffer<> temp;
+	if (!FixPath(temp, workingDirBuffer))
 		return false;
-	g_virtualWorkingDir.Clear().Append(temp).Append('\\');
+	g_virtualWorkingDir.Clear().Append(temp).EnsureEndsWithSlash();
 	return true;
 }
 
@@ -2843,19 +2842,34 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 		return DWORD(pathLen);
 	}
 
-	DWORD res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
-	if (res && IsVfsEnabled() && (!g_systemRoot.count || !StartsWith(lpBuffer, g_systemRoot.data)))
+	DWORD res;
+	if (!IsVfsEnabled())
+		res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
+	else
 	{
-		UBA_ASSERT(res < nBufferLength);
-		StringBuffer<> temp(lpBuffer);
-		if (VirtualizePath(temp))
+		StringBuffer<> temp;
+		res = True_SearchPathW(lpPath, lpFileName, lpExtension, temp.capacity, temp.data, nullptr);
+		if (res >= temp.capacity)
 		{
-			memcpy(lpBuffer, temp.data, sizeof(tchar)*temp.count+1);
-			res = temp.count;
-			if (lpFilePart)
-				*lpFilePart = TStrrchr(lpBuffer, '\\') + 1;
+			temp.Reserve(res - 1);
+			res = True_SearchPathW(lpPath, lpFileName, lpExtension, temp.capacity, temp.data, nullptr);
 		}
-
+		if (!res)
+			return 0;
+		if (res >= temp.capacity)
+		{
+			SetLastError(ERROR_INSUFFICIENT_BUFFER);
+			return 0;
+		}
+		temp.count = res;
+		if (!g_systemRoot.count || !StartsWith(temp.data, g_systemRoot.data))
+			VirtualizePath(temp);
+		if (temp.count >= nBufferLength)
+			return temp.count + 1;
+		memcpy(lpBuffer, temp.data, sizeof(tchar) * (temp.count + 1));
+		res = temp.count;
+		if (lpFilePart)
+			*lpFilePart = TStrrchr(lpBuffer, '\\') + 1;
 	}
 	DEBUG_LOG_TRUE(L"SearchPathW", L"%ls %ls -> %s", lpPath, lpFileName, lpBuffer);
 	return res;

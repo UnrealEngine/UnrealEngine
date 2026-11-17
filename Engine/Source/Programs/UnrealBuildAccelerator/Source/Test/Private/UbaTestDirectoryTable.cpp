@@ -14,7 +14,7 @@ UBA_DEFINE_TEST_GROUP(DirectoryTable, 50)
 namespace uba
 {
 	#if UBA_SUPPORT_SYMLINKS
-	UBA_TEST(DirectoryTable, LongRealpathRejected)
+	UBA_TEST(DirectoryTable, LongRealpath)
 	{
 		StringBuffer<PATH_MAX> path;
 		CHECK_TRUE(realpath(testRootDir.data, path.data));
@@ -38,23 +38,30 @@ namespace uba
 			if (path.count > 700) break;
 			path.Append(TCV("/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
 		} while (true);
-		CHECK_TRUE(CreateTestFile(file, logger, path, TCV("file"), TCV("data")));
 		CHECK_TRUE(symlink(path.data, alias.data) == 0);
 
-		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
-		u32 before = holder.GetDirectoryTableSize(nullptr).main;
-		errno = 0;
-		CHECK_TRUE(!holder.RefreshDirectory(alias.data, true) && errno == ENAMETOOLONG);
-		errno = 0;
-		CHECK_TRUE(!holder.RegisterNewDirectory(alias.data, true) && errno == ENAMETOOLONG);
-		StringBuffer<MaxPath> fileAlias(alias);
+		StringBuffer<> fileAlias(alias);
 		fileAlias.Append(TCV("/file"));
-		errno = 0;
-		CHECK_TRUE(!holder.RegisterNewFile(fileAlias.data) && errno == ENAMETOOLONG);
-		errno = 0;
-		holder.RegisterDeleteFile(fileAlias.data);
-		CHECK_TRUE(errno == ENAMETOOLONG);
-		CHECK_TRUE(holder.GetDirectoryTableSize(nullptr).main == before);
+		for (bool refresh : {false, true})
+		{
+			DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+			CHECK_TRUE(refresh ? holder.RefreshDirectory(alias.data, true) : holder.RegisterNewDirectory(alias.data, true));
+			MemoryBlock dirMem(TC("Mem"));
+			DirectoryTable dir(dirMem);
+			dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+			CHECK_TRUE(dir.EntryExists(path, true) == DirectoryTable::Exists_Yes);
+			CHECK_TRUE(CreateTestFile(file, logger, path, TCV("file"), TCV("data")));
+			CHECK_TRUE(dir.EntryExists(file, true) == DirectoryTable::Exists_No);
+			CHECK_TRUE(holder.RegisterNewFile(fileAlias.data));
+			dir.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
+			CHECK_TRUE(dir.EntryExists(file, true) == DirectoryTable::Exists_Yes);
+			holder.RegisterDeleteFile(fileAlias.data);
+			dir.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
+			DirTableOffset deleted;
+			CHECK_TRUE(dir.EntryExists(file, true, &deleted) == DirectoryTable::Exists_Yes);
+			CHECK_TRUE(dir.GetAttributes(deleted) == 0);
+			CHECK_TRUE(unlink(file.data) == 0);
+		}
 		return true;
 	}
 	#endif

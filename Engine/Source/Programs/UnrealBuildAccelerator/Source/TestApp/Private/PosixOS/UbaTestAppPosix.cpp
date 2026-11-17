@@ -1736,11 +1736,14 @@ static int VRunVerb(const char* arg)
 // UbaTestSession.h
 #if PLATFORM_LINUX
 #include "UbaTestAppUserIdentity.h"
+#include "UbaTestAppVfsBounds.h"
 #endif
 
 int main(int argc, char* argv[])
 {
 	#if PLATFORM_LINUX
+	if (argc == 4 && !strcmp(argv[1], "-vfsBounds"))
+		return TestVfsBounds(atoi(argv[2]), argv[3]);
 	if (argc == 3 && !strcmp(argv[1], "-userIdentityNative"))
 		return TestUserIdentity(argv[2], false);
 	if (argc == 3 && !strcmp(argv[1], "-userIdentity"))

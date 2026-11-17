@@ -16,16 +16,11 @@
 namespace uba
 {
 	#if UBA_SUPPORT_SYMLINKS
-	static bool ResolveDirectoryTablePath(StringBuffer<PATH_MAX>& out, const tchar* path, u32 pathCapacity)
+	static bool ResolveDirectoryTablePath(StringBuffer<PATH_MAX>& out, const tchar* path)
 	{
 		if (!realpath(path, out.data))
 			return false;
 		out.count = TStrlen(out.data);
-		if (out.count >= pathCapacity)
-		{
-			errno = ENAMETOOLONG;
-			return false;
-		}
 		return true;
 	}
 	#endif
@@ -154,7 +149,7 @@ namespace uba
 		StringBuffer<> fixedDirPath;
 		#if UBA_SUPPORT_SYMLINKS
 		StringBuffer<PATH_MAX> real;
-		if (!ResolveDirectoryTablePath(real, dirPath, fixedDirPath.capacity))
+		if (!ResolveDirectoryTablePath(real, dirPath))
 			return false;
 		dirPath = real.data;
 		#endif
@@ -206,7 +201,7 @@ namespace uba
 		StringBuffer<> fixedFilePath;
 		#if UBA_SUPPORT_SYMLINKS
 		StringBuffer<PATH_MAX> real;
-		if (!ResolveDirectoryTablePath(real, filePath, fixedFilePath.capacity))
+		if (!ResolveDirectoryTablePath(real, filePath))
 			return false;
 		filePath = real.data;
 		#endif
@@ -221,7 +216,7 @@ namespace uba
 		StringBuffer<> fixedFilePath;
 		#if UBA_SUPPORT_SYMLINKS
 		StringBuffer<PATH_MAX> real;
-		if (!ResolveDirectoryTablePath(real, filePath, fixedFilePath.capacity))
+		if (!ResolveDirectoryTablePath(real, filePath))
 			return;
 		filePath = real.data;
 		#endif
@@ -236,7 +231,7 @@ namespace uba
 		StringBuffer<> fixedDirPath;
 		#if UBA_SUPPORT_SYMLINKS
 		StringBuffer<PATH_MAX> real;
-		if (!ResolveDirectoryTablePath(real, directoryPath, fixedDirPath.capacity))
+		if (!ResolveDirectoryTablePath(real, directoryPath))
 			return false;
 		directoryPath = real.data;
 		#endif
@@ -1355,7 +1350,7 @@ namespace uba
 			{
 				StringBuffer<PATH_MAX> real;
 				StringBuffer<> terminated(dirPath);
-				bool resolved = ResolveDirectoryTablePath(real, terminated.data, terminated.capacity);
+				bool resolved = ResolveDirectoryTablePath(real, terminated.data);
 				UBA_ASSERT(resolved);
 				UBA_ASSERTF(terminated.Equals(real), TC("Traversing non-real dir path (path: %s  real: %s"), terminated.data, real.data);
 			}
