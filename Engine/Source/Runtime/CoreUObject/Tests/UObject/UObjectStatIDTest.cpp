@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CoreTypes.h" // WITH_LOW_LEVEL_TESTS, ENABLE_STATNAMEDEVENTS_UOBJECT and STATS must be defined before the #if
+
 #if WITH_LOW_LEVEL_TESTS && ENABLE_STATNAMEDEVENTS_UOBJECT && !STATS
 
 #include "../ObjectPtrTestClass.h"
