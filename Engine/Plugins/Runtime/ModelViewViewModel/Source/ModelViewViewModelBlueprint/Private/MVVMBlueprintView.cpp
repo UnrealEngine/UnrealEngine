@@ -781,7 +781,7 @@ namespace UE::MVVM::Private
 	};
 
 	template<typename Predicate>
-	void ForEachPropertyPath_Update(UMVVMBlueprintView* BlueprintView, Predicate Pred, bool bGenerateGraph)
+	void ForEachPropertyPath_Update(UMVVMBlueprintView* BlueprintView, Predicate Pred, bool bIsRename)
 	{
 		auto PredPin = [&Pred](const FMVVMBlueprintPin& Pin) -> TOptional<FMVVMBlueprintPropertyPath>
 		{
@@ -809,11 +809,11 @@ namespace UE::MVVM::Private
 					if (NewPath.IsSet())
 					{
 						// The wrapper graph is renamed in place by OnFieldRenamed. Rebuilding it here runs before the field owner recompiled.
-						if (bGenerateGraph)
+						if (bIsRename)
 						{
 							Binding.Conversion.DestinationToSourceConversion->Modify();
 						}
-						const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
+						const_cast<FMVVMBlueprintPropertyPath&>(Pin.GetPath()) = NewPath.GetValue();
 					}
 				}
 			}
@@ -825,11 +825,11 @@ namespace UE::MVVM::Private
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
 					if (NewPath.IsSet())
 					{
-						if (bGenerateGraph)
+						if (bIsRename)
 						{
 							Binding.Conversion.SourceToDestinationConversion->Modify();
 						}
-						const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
+						const_cast<FMVVMBlueprintPropertyPath&>(Pin.GetPath()) = NewPath.GetValue();
 					}
 				}
 			}
@@ -839,12 +839,12 @@ namespace UE::MVVM::Private
 		{
 			if (Event)
 			{
-				auto PredEventPath = [Event, &Pred, bGenerateGraph](const FMVVMBlueprintPropertyPath& PropertyPath, bool bEventPath)
+				auto PredEventPath = [Event, &Pred, bIsRename](const FMVVMBlueprintPropertyPath& PropertyPath, bool bEventPath)
 				{
 					FMVVMBlueprintPropertyPath NewPropertyPath = PropertyPath;
 					if (Pred(NewPropertyPath))
 					{
-						if (bGenerateGraph)
+						if (bIsRename)
 						{
 							if (bEventPath)
 							{
@@ -875,7 +875,7 @@ namespace UE::MVVM::Private
 				PredEventPath(Event->GetDestinationPath(), false);
 				for (TTuple<FMVVMBlueprintPinId, FMVVMBlueprintPropertyPath>& Pin : NewPins)
 				{
-					if (bGenerateGraph)
+					if (bIsRename)
 					{
 						Event->SetPinPath(Pin.Get<0>(), Pin.Get<1>());
 					}
@@ -891,12 +891,12 @@ namespace UE::MVVM::Private
 		{
 			if (Condition)
 			{
-				auto PredConditionPath = [Condition, &Pred, bGenerateGraph](const FMVVMBlueprintPropertyPath& PropertyPath, EConditionPath TypePath)
+				auto PredConditionPath = [Condition, &Pred, bIsRename](const FMVVMBlueprintPropertyPath& PropertyPath, EConditionPath TypePath)
 					{
 						FMVVMBlueprintPropertyPath NewPropertyPath = PropertyPath;
 						if (Pred(NewPropertyPath))
 						{
-							if (bGenerateGraph)
+							if (bIsRename)
 							{
 								if (TypePath == EConditionPath::ConditionPath)
 								{
@@ -927,7 +927,7 @@ namespace UE::MVVM::Private
 				PredConditionPath(Condition->GetDestinationPath(), EConditionPath::DestinationPath);
 				for (TTuple<FMVVMBlueprintPinId, FMVVMBlueprintPropertyPath>& Pin : NewPins)
 				{
-					if (bGenerateGraph)
+					if (bIsRename)
 					{
 						Condition->SetPinPath(Pin.Get<0>(), Pin.Get<1>());
 					}
