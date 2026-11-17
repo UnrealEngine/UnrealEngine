@@ -2311,7 +2311,17 @@ bool g_stdFileHasPendingByte[2];
 
 void FlushStdFile(StringBufferBase& stdFile, bool isError)
 {
-	Rpc_WriteLog(stdFile.data, stdFile.count, false, isError);
+	// The log message is written as utf8 (up to 3 bytes per char) and must fit in the communication memory
+	constexpr u32 maxCharsPerMessage = (CommunicationMemSize - 64) / 3;
+
+	u32 offset = 0;
+	do
+	{
+		u32 charCount = Min(stdFile.count - offset, maxCharsPerMessage);
+		Rpc_WriteLog(stdFile.data + offset, charCount, false, isError);
+		offset += charCount;
+	}
+	while (offset < stdFile.count);
 	stdFile.Clear();
 }
 

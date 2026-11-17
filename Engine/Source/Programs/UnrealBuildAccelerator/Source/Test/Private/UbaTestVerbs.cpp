@@ -50,6 +50,7 @@ namespace uba
 	VN(Basics,                  TC("write=a.txt,hello read=a.txt,hello size=a.txt,5 stat=a.txt isfile=a.txt unlink=a.txt notexists=a.txt"))
 	#if PLATFORM_WINDOWS
 	VN(LongNames,               TC("longnames=1100"))
+	VN(StdoutBinary,            TC("stdoutbinary=40000")) // Fills the detour's stdout line buffer with chars that are 3 bytes in utf8
 	#endif
 	#if PLATFORM_LINUX
 	VN(SessionTagOwner, TC("sessiontagowner=1"))

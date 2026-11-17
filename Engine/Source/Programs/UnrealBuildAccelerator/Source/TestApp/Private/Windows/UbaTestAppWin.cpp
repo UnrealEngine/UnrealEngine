@@ -331,6 +331,14 @@ static int VRunVerb(const wchar_t* arg)
 		if (!GetCurrentDirectoryW(1024, after) || _wcsicmp(before, after) != 0) return VErr(L"longnames cwd changed to %s", after);
 		return 0;
 	}
+	if (VEq(arg,nL,L"stdoutbinary")) // stdoutbinary=byteCount. Writes 0xff bytes to stdout with no newline, like a tool printing binary data
+	{
+		static char buf[64*1024];
+		DWORD len = (DWORD)_wtoi(v);
+		if (len > sizeof(buf)) return VErr(L"stdoutbinary %s too large", v);
+		for (DWORD i=0;i<len;++i) buf[i]=(char)(unsigned char)0xff;
+		DWORD wn=0; return (WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), buf, len, &wn, NULL) && wn==len) ? 0 : VErr(L"stdoutbinary %s", v);
+	}
 	if (VEq(arg,nL,L"envset"))   { wchar_t b[256]; return GetEnvironmentVariableW(v, b, 256) ? 0 : VErr(L"envset %s", v); }
 	if (VEq(arg,nL,L"envunset")) { wchar_t b[256]; return !GetEnvironmentVariableW(v, b, 256) ? 0 : VErr(L"envunset %s is set", v); }
 	if (VEq(arg,nL,L"mustfail")) return VRunVerb(v) != 0 ? 0 : VErr(L"mustfail succeeded: %s", v); // Inverts inner result; inner's failure print is expected.
