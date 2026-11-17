@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Sound/SoundWave.h"
+#include "SoundWaveCompiler.h"
 #include "ThumbnailRendering/SoundWaveThumbnailRenderer.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/Package.h"
@@ -34,6 +35,8 @@ void FSoundWaveThumbnailRendererSpec::Define()
 
 	AfterEach([this]()
 	{
+		// An edit queues an async build of the empty wave, which would log its error during the next spec.
+		FSoundWaveCompilingManager::Get().FinishCompilation({ SoundWave.Get() });
 		SoundWave.Reset();
 		Renderer = nullptr;
 	});
