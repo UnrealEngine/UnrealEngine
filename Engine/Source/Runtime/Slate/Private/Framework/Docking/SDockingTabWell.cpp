@@ -4,6 +4,7 @@
 #include "Types/PaintArgs.h"
 #include "Layout/ArrangedChildren.h"
 #include "Framework/Docking/FDockingDragOperation.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 const FVector2D FDockingConstants::MaxMinorTabSize(160.f, 25.0f);
@@ -110,7 +111,7 @@ void SDockingTabWell::AddTab( const TSharedRef<SDockTab>& InTab, int32 AtIndex, 
 void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const
 {
 	// The specialized TabWell is dedicated to arranging tabs.
-	// Tabs have uniform sizing (all tabs the same size).
+	// Tabs have uniform sizing (all tabs the same size), unless they are sized to fit their labels.
 	// TabWell also ignores widget visibility, as it is not really
 	// relevant.
 
@@ -120,27 +121,24 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 		
 	const int32 NumChildren = Tabs.Num();
 
-	// Tabs have a uniform size.
-	const FVector2D ChildSize = ComputeChildSize(AllottedGeometry);
+	const FTabSizing TabSizing = ComputeTabSizing(AllottedGeometry);
 
 	int32 ExpectedTabDropIndex = INDEX_NONE;
+	float DraggedChildWidthWithOverlap = 0.f;
 	if (TabBeingDragged.IsValid())
 	{
 		// Get the expected DropIndex of the tab being dragged
 		ExpectedTabDropIndex = ComputeChildDropIndex(AllottedGeometry, TabBeingDragged.ToSharedRef());
+		DraggedChildWidthWithOverlap = GetTabSize(TabBeingDragged, TabSizing).X - TabBeingDragged->GetOverlapWidth();
 	}
 
 	// Arrange all the tabs left to right, shifted by the scroll when a MinTabWidth makes them overflow the well.
 	float XOffset = -GetClampedScrollOffset(AllottedGeometry);
 
-	int32 TabDropIndexVisualGap = INDEX_NONE;
-
 	for( int32 TabIndex=0; TabIndex < NumChildren; ++TabIndex )
 	{
 		const TSharedRef<SDockTab> CurTab = Tabs[TabIndex];
-		FVector2D ChildSizeToUse = GetTabSize(CurTab, ChildSize);
-
-		const float DraggedChildCenter = ChildBeingDraggedOffset + ChildSizeToUse.X / 2;
+		FVector2D ChildSizeToUse = GetTabSize(CurTab, TabSizing);
 
 		const float ChildWidthWithOverlap = ChildSizeToUse.X - CurTab->GetOverlapWidth();
 
@@ -150,18 +148,11 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 			continue;
 		}
 
-		// Is this spot reserved from the tab that is being dragged?
-		if (TabBeingDragged.IsValid() && XOffset <= DraggedChildCenter && DraggedChildCenter < (XOffset + ChildWidthWithOverlap))
+		// Leave a gap where the dragged tab would be dropped, so the preview always matches the drop, including the LevelEditor clamp.
+		// The dragged tab is either not in Tabs or was appended last by OnDragEnter, so the drop index matches TabIndex here.
+		if (TabIndex == ExpectedTabDropIndex)
 		{
-			// If the expected tab index is greater than the current tab index it means that we are not allowed to place it in this current TabIndex, so visually don't add the gap, but force it at the same Expected Index
-			// Otherwise add it at the same TabIndex
-			TabDropIndexVisualGap = ExpectedTabDropIndex > TabIndex ? ExpectedTabDropIndex : TabIndex;
-		}
-
-		// If the gap is expected at this TabIndex add the offset here
-		if (TabDropIndexVisualGap == TabIndex)
-		{
-			XOffset += ChildWidthWithOverlap;
+			XOffset += DraggedChildWidthWithOverlap;
 		}
 
 		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(CurTab, FVector2D(XOffset, 0), ChildSizeToUse) );
@@ -172,25 +163,134 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 	// Arrange the tab currently being dragged by the user, if any
 	if ( TabBeingDragged.IsValid() )
 	{
-		const FVector2D ChildSizeToUse = GetTabSize(TabBeingDragged, ChildSize);
+		const FVector2D ChildSizeToUse = GetTabSize(TabBeingDragged, TabSizing);
 		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2D(ChildBeingDraggedOffset,0), ChildSizeToUse) );
 	}
 }
 
-FVector2D SDockingTabWell::GetTabSize( const TSharedPtr<SDockTab>& InTab, const FVector2D& ChildSize ) const
+FVector2D SDockingTabWell::GetTabSize( const TSharedPtr<SDockTab>& InTab, const FTabSizing& TabSizing )
 {
 	if (InTab.IsValid() && InTab->IsTabNameHidden())
 	{
 		const float NoNameWidth = InTab->CanCloseTab() ? FDockingConstants::MaxTabSizeNoNameWidth : FDockingConstants::MaxTabSizeNoNameCantCloseWidth;
-		return FVector2D(NoNameWidth, ChildSize.Y);
+		return FVector2D(NoNameWidth, TabSizing.ChildSize.Y);
 	}
 
-	return ChildSize;
+	if (InTab.IsValid() && TabSizing.bSizeToFitLabels)
+	{
+		const float LabelTabWidth = FMath::Clamp(static_cast<float>(InTab->GetDesiredSize().X), TabSizing.MinLabelTabWidth, TabSizing.MaxLabelTabWidth);
+		return FVector2D(LabelTabWidth, TabSizing.ChildSize.Y);
+	}
+
+	return TabSizing.ChildSize;
+}
+
+void SDockingTabWell::ComputeFitLabelsWidthLimits( float WellWidth, float StandardTabWidth, FTabSizing& InOutTabSizing ) const
+{
+	TArray<TSharedRef<SDockTab>> TabsToArrange = Tabs.AsArrayCopy();
+	if (TabBeingDraggedPtr.IsValid() && !TabsToArrange.Contains(TabBeingDraggedPtr.ToSharedRef()))
+	{
+		TabsToArrange.Add(TabBeingDraggedPtr.ToSharedRef());
+	}
+
+	if (TabsToArrange.Num() == 0)
+	{
+		return;
+	}
+
+	// Tabs overlap their right neighbor, so their widths can add up to more than the well, except for the last tab
+	float WidthBudget = WellWidth - TabsToArrange.Last()->GetOverlapWidth();
+	TArray<float, TInlineAllocator<16>> LabelWidths;
+	for (const TSharedRef<SDockTab>& SomeTab : TabsToArrange)
+	{
+		WidthBudget += SomeTab->GetOverlapWidth();
+		if (SomeTab->IsTabNameHidden())
+		{
+			// Tabs with a hidden name have a fixed width
+			WidthBudget -= GetTabSize(SomeTab, FTabSizing()).X;
+		}
+		else
+		{
+			LabelWidths.Add(static_cast<float>(SomeTab->GetDesiredSize().X));
+		}
+	}
+
+	if (LabelWidths.Num() == 0)
+	{
+		return;
+	}
+
+	LabelWidths.Sort();
+	ComputeLabelWidthLimits(LabelWidths, WidthBudget, StandardTabWidth, MinTabWidth, InOutTabSizing);
+}
+
+void SDockingTabWell::ComputeLabelWidthLimits( TConstArrayView<float> LabelWidths, float WidthBudget, float StandardTabWidth, float InMinTabWidth, FTabSizing& InOutTabSizing )
+{
+	float TotalLabelWidth = 0.f;
+	float TotalStandardWidth = 0.f;
+	for (const float LabelWidth : LabelWidths)
+	{
+		TotalLabelWidth += LabelWidth;
+		TotalStandardWidth += FMath::Max(LabelWidth, StandardTabWidth);
+	}
+
+	if (TotalStandardWidth <= WidthBudget)
+	{
+		InOutTabSizing.MinLabelTabWidth = StandardTabWidth;
+	}
+	else if (TotalLabelWidth <= WidthBudget)
+	{
+		// Pad the shortest tabs up to the widest common width the well allows
+		float LongerLabelsWidth = TotalLabelWidth;
+		for (int32 NumPaddedTabs = 1; NumPaddedTabs <= LabelWidths.Num(); ++NumPaddedTabs)
+		{
+			LongerLabelsWidth -= LabelWidths[NumPaddedTabs - 1];
+			const float PaddedWidth = (WidthBudget - LongerLabelsWidth) / NumPaddedTabs;
+			if (NumPaddedTabs == LabelWidths.Num() || PaddedWidth <= LabelWidths[NumPaddedTabs])
+			{
+				InOutTabSizing.MinLabelTabWidth = FMath::Clamp(PaddedWidth, 0.f, StandardTabWidth);
+				break;
+			}
+		}
+	}
+	else
+	{
+		// Truncate the longest labels to the common width that fills the well, the shorter ones keep their full width
+		float RemainingWidth = WidthBudget;
+		for (int32 Index = 0; Index < LabelWidths.Num(); ++Index)
+		{
+			const int32 NumRemainingTabs = LabelWidths.Num() - Index;
+			if (LabelWidths[Index] * NumRemainingTabs > RemainingWidth)
+			{
+				// With a MinTabWidth the well scrolls instead of shrinking the tabs further
+				InOutTabSizing.MaxLabelTabWidth = FMath::Max(RemainingWidth / NumRemainingTabs, InMinTabWidth);
+				break;
+			}
+			RemainingWidth -= LabelWidths[Index];
+		}
+	}
+}
+
+float SDockingTabWell::ComputeSingleTabWidth( const TSharedRef<SDockTab>& InTab, float WellWidth )
+{
+	// Matches ComputeTabSizing for a well holding only InTab: with one tab, the overlap does not reduce the width
+	const float MaxTabWidth = static_cast<float>(FDockingConstants::GetMaxTabSizeFor(InTab->GetVisualTabRole()).X);
+
+	FTabSizing TabSizing;
+	TabSizing.ChildSize.X = FMath::Min(WellWidth, MaxTabWidth);
+	if (FGlobalTabmanager::Get()->GetShouldSizeDockTabsToFitLabels() && !InTab->IsTabNameHidden())
+	{
+		TabSizing.bSizeToFitLabels = true;
+		const float LabelWidth = static_cast<float>(InTab->GetDesiredSize().X);
+		ComputeLabelWidthLimits(MakeArrayView(&LabelWidth, 1), WellWidth, MaxTabWidth, 0.f, TabSizing);
+	}
+
+	return static_cast<float>(GetTabSize(InTab, TabSizing).X);
 }
 
 float SDockingTabWell::ComputeTotalTabsWidth( const FGeometry& AllottedGeometry ) const
 {
-	const FVector2D ChildSize = ComputeChildSize(AllottedGeometry);
+	const FTabSizing TabSizing = ComputeTabSizing(AllottedGeometry);
 
 	float TotalWidth = 0.f;
 	float LastOverlapWidth = 0.f;
@@ -198,13 +298,13 @@ float SDockingTabWell::ComputeTotalTabsWidth( const FGeometry& AllottedGeometry 
 	{
 		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
 		LastOverlapWidth = SomeTab->GetOverlapWidth();
-		TotalWidth += GetTabSize(SomeTab, ChildSize).X - LastOverlapWidth;
+		TotalWidth += GetTabSize(SomeTab, TabSizing).X - LastOverlapWidth;
 	}
 
 	if (TabBeingDraggedPtr.IsValid() && Tabs.Find(TabBeingDraggedPtr.ToSharedRef()) == INDEX_NONE)
 	{
 		LastOverlapWidth = TabBeingDraggedPtr->GetOverlapWidth();
-		TotalWidth += GetTabSize(TabBeingDraggedPtr, ChildSize).X - LastOverlapWidth;
+		TotalWidth += GetTabSize(TabBeingDraggedPtr, TabSizing).X - LastOverlapWidth;
 	}
 
 	// Nothing overlaps the last tab, which keeps its full width
@@ -259,7 +359,7 @@ void SDockingTabWell::ScrollByTabs( int32 NumTabs )
 		return;
 	}
 
-	const FVector2D ChildSize = ComputeChildSize(WellGeometry);
+	const FTabSizing TabSizing = ComputeTabSizing(WellGeometry);
 	const float CurrentScroll = GetClampedScrollOffset(WellGeometry);
 
 	TArray<float, TInlineAllocator<16>> TabStarts;
@@ -268,7 +368,7 @@ void SDockingTabWell::ScrollByTabs( int32 NumTabs )
 	{
 		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
 		TabStarts.Add(TabStart);
-		TabStart += GetTabSize(SomeTab, ChildSize).X - SomeTab->GetOverlapWidth();
+		TabStart += GetTabSize(SomeTab, TabSizing).X - SomeTab->GetOverlapWidth();
 	}
 
 	// Count from the first tab start past the current scroll in the scroll direction
@@ -310,13 +410,13 @@ void SDockingTabWell::ScrollTabIntoView( int32 TabIndex, const FGeometry& WellGe
 		return;
 	}
 
-	const FVector2D ChildSize = ComputeChildSize(WellGeometry);
+	const FTabSizing TabSizing = ComputeTabSizing(WellGeometry);
 	float TabStart = 0.f;
 	for (int32 Index = 0; Index < TabIndex; ++Index)
 	{
-		TabStart += GetTabSize(Tabs[Index], ChildSize).X - Tabs[Index]->GetOverlapWidth();
+		TabStart += GetTabSize(Tabs[Index], TabSizing).X - Tabs[Index]->GetOverlapWidth();
 	}
-	const float TabEnd = TabStart + GetTabSize(Tabs[TabIndex], ChildSize).X;
+	const float TabEnd = TabStart + GetTabSize(Tabs[TabIndex], TabSizing).X;
 
 	const float CurrentScroll = GetClampedScrollOffset(WellGeometry);
 	if (TabStart < CurrentScroll)
@@ -468,7 +568,7 @@ FChildren* SDockingTabWell::GetChildren()
 }
 
 
-FVector2D SDockingTabWell::ComputeChildSize( const FGeometry& AllottedGeometry ) const
+SDockingTabWell::FTabSizing SDockingTabWell::ComputeTabSizing( const FGeometry& AllottedGeometry ) const
 {
 	const int32 NumChildren = Tabs.Num();
 
@@ -501,6 +601,19 @@ FVector2D SDockingTabWell::ComputeChildSize( const FGeometry& AllottedGeometry )
 		MaxTabSize = FDockingConstants::MaxMinorTabSize;
 	}
 
+	FTabSizing TabSizing;
+
+	if (FGlobalTabmanager::Get()->GetShouldSizeDockTabsToFitLabels())
+	{
+		TabSizing.bSizeToFitLabels = true;
+		ComputeFitLabelsWidthLimits(static_cast<float>(AllottedGeometry.GetLocalSize().X), static_cast<float>(MaxTabSize.X), TabSizing);
+		TabSizing.ChildSize = FVector2D(
+			FMath::Min( TabSizing.MaxLabelTabWidth, static_cast<float>(MaxTabSize.X) ),
+			FMath::Min( ChildSize.Y, MaxTabSize.Y )
+		);
+		return TabSizing;
+	}
+
 	// Don't let the tabs get too big, or they'll look ugly.
 	FVector2D ClampedChildSize(
 		FMath::Min( ChildSize.X, MaxTabSize.X ),
@@ -513,13 +626,14 @@ FVector2D SDockingTabWell::ComputeChildSize( const FGeometry& AllottedGeometry )
 		ClampedChildSize.X = FMath::Max( ClampedChildSize.X, FMath::Min( MinTabWidth, static_cast<float>(MaxTabSize.X) ) );
 	}
 
-	return ClampedChildSize;
+	TabSizing.ChildSize = ClampedChildSize;
+	return TabSizing;
 }
 
 
-float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& InTabGrabOffsetFraction ) const
+float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& InTabGrabOffsetFraction, const TSharedPtr<SDockTab>& DraggedTab ) const
 {
-	const FVector2D ChildSizeToUse = GetTabSize(TabBeingDraggedPtr, ComputeChildSize(MyGeometry));
+	const FVector2D ChildSizeToUse = GetTabSize(DraggedTab, ComputeTabSizing(MyGeometry));
 
 	return MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ).X - InTabGrabOffsetFraction .X * ChildSizeToUse.X;
 }
@@ -527,35 +641,30 @@ float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, con
 
 int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged) const
 {
-	const float ChildWidth = ComputeChildSize(MyGeometry).X;
-	const float ChildWidthWithOverlap = ChildWidth - TabBeingDragged->GetOverlapWidth();
+	const FTabSizing TabSizing = ComputeTabSizing(MyGeometry);
 
 	// The dragged offset is in visible (well) space, the tab positions below are in unscrolled content space
-	const float DraggedChildOffset = ChildBeingDraggedOffset + GetClampedScrollOffset(MyGeometry);
-	float DraggedChildCenter = DraggedChildOffset + ChildWidth / 2;
+	const float DraggedChildStart = ChildBeingDraggedOffset + GetClampedScrollOffset(MyGeometry);
 
-	// Consider difference in TabSize to adjust the dropped index to the correct one
-	float XOffset = 0.f;
-	for ( int32 TabIndex=0; TabIndex < Tabs.Num(); ++TabIndex )
+	// The dragged tab goes after a tab once its left edge passes the middle of that tab.
+	// The dragged tab is skipped: it is either not in Tabs or was appended last by OnDragEnter.
+	int32 DropLocationIndex = 0;
+	float TabStart = 0.f;
+	for (int32 TabIndex = 0; TabIndex < Tabs.Num(); ++TabIndex)
 	{
-		if (XOffset >= DraggedChildOffset)
+		const TSharedRef<SDockTab> SomeTab = Tabs[TabIndex];
+		if (SomeTab == TabBeingDragged)
+		{
+			continue;
+		}
+
+		const float TabStep = GetTabSize(SomeTab, TabSizing).X - SomeTab->GetOverlapWidth();
+		if (DraggedChildStart <= TabStart + TabStep / 2)
 		{
 			break;
 		}
-
-		XOffset += ChildWidth;
-		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
-		if (SomeTab->IsTabNameHidden())
-		{
-			if (!SomeTab->CanCloseTab())
-			{
-				DraggedChildCenter += ChildWidth - FDockingConstants::MaxTabSizeNoNameCantCloseWidth;
-			}
-			else
-			{
-				DraggedChildCenter += ChildWidth - FDockingConstants::MaxTabSizeNoNameWidth;
-			}
-		}
+		TabStart += TabStep;
+		++DropLocationIndex;
 	}
 
 	// If this is the LevelEditor Area other Tabs are not allowed to be placed in the first and/or second position as those position are fixed for the HomeScreen (if enabled) and the LevelEditor
@@ -575,8 +684,7 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 		MinClamp = bIsHomeScreenEnabled ? /** First 2 are locked from the HomeScreen and the LevelEditor */ 2 : /** First is locked from the LevelEditor */ 1;
 	}
 
-	const int32 DropLocationIndex = FMath::Clamp(static_cast<int32>(DraggedChildCenter / ChildWidthWithOverlap), MinClamp, Tabs.Num());
-	return DropLocationIndex;
+	return FMath::Clamp(DropLocationIndex, MinClamp, Tabs.Num());
 }
 
 
@@ -590,8 +698,9 @@ FReply SDockingTabWell::StartDraggingTab( TSharedRef<SDockTab> TabToStartDraggin
 
 	const bool bCanLeaveTabWell = TabManager->GetPrivateApi().CanTabLeaveTabWell( TabToStartDragging );
 
-	// We are about to start dragging a tab, so make sure its offset is correct
-	this->ChildBeingDraggedOffset = ComputeDraggedTabOffset( MouseEvent.FindGeometry(SharedThis(this)), MouseEvent, InTabGrabOffsetFraction );
+	// We are about to start dragging a tab, so make sure its offset is correct.
+	// TabBeingDraggedPtr is not set yet, so that the tab sizing still counts the tab once while it is in Tabs; pass the tab explicitly instead.
+	this->ChildBeingDraggedOffset = ComputeDraggedTabOffset( MouseEvent.FindGeometry(SharedThis(this)), MouseEvent, InTabGrabOffsetFraction, TabToStartDragging );
 
 	// Tha tab well keeps track of which tab we are dragging; we treat is specially during rendering and layout.
 	TabBeingDraggedPtr = TabToStartDragging;	
@@ -716,7 +825,7 @@ FReply SDockingTabWell::OnDragOver( const FGeometry& MyGeometry, const FDragDrop
 		{
 			// We are dragging the tab through a TabWell.
 			// Update the position of the Tab that we are dragging in the panel.
-			this->ChildBeingDraggedOffset = ComputeDraggedTabOffset(MyGeometry, DragDropEvent, TabGrabOffsetFraction);
+			this->ChildBeingDraggedOffset = ComputeDraggedTabOffset(MyGeometry, DragDropEvent, TabGrabOffsetFraction, TabBeingDraggedPtr);
 			return FReply::Handled();
 		}
 	}
@@ -819,7 +928,7 @@ FReply SDockingTabWell::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 	{
 		// We are dragging the tab through a TabWell.
 		// Update the position of the Tab that we are dragging in the panel.
-		this->ChildBeingDraggedOffset = ComputeDraggedTabOffset(MyGeometry, MouseEvent, TabGrabOffsetFraction);
+		this->ChildBeingDraggedOffset = ComputeDraggedTabOffset(MyGeometry, MouseEvent, TabGrabOffsetFraction, TabBeingDraggedPtr);
 		return FReply::Handled();
 	}
 	else
@@ -837,7 +946,7 @@ FReply SDockingTabWell::OnMouseWheel( const FGeometry& MyGeometry, const FPointe
 	}
 
 	// About one tab per wheel notch (tabs with a hidden name are narrower); wheel up scrolls back towards the first tab
-	const float ScrollStep = ComputeChildSize(MyGeometry).X - (Tabs.Num() > 0 ? Tabs[0]->GetOverlapWidth() : 0.f);
+	const float ScrollStep = ComputeTabSizing(MyGeometry).ChildSize.X - (Tabs.Num() > 0 ? Tabs[0]->GetOverlapWidth() : 0.f);
 	SetScrollOffset(FMath::Clamp(GetClampedScrollOffset(MyGeometry) - MouseEvent.GetWheelDelta() * ScrollStep, 0.f, MaxScrollOffset));
 	return FReply::Handled();
 }

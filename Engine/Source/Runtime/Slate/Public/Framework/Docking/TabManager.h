@@ -1699,6 +1699,16 @@ public:
 	/** Set whether the DockTab label should use the MiddleEllipsis overflow policy */
 	SLATE_API void SetShouldUseMiddleEllipsisForDockTabLabel(const bool bInShouldUseMiddleEllipsis);
 
+	/** @return Whether dock tabs grow to fit their label rather than sharing a uniform width capped by FDockingConstants. */
+	SLATE_API bool GetShouldSizeDockTabsToFitLabels() const;
+
+	/**
+	 * Sets whether dock tabs are sized to fit their label. Tabs are at least as wide as regular tabs and grow for long labels.
+	 * When the tabs of a well do not all fit, tabs with short labels shrink to their label first, then only the longest labels
+	 * are truncated. Takes effect immediately on all open tab wells.
+	 */
+	SLATE_API void SetShouldSizeDockTabsToFitLabels(const bool bInShouldSizeDockTabsToFitLabels);
+
 	DECLARE_DELEGATE(FOnOverrideDockableAreaRestore);
 	/** Used to override dockable area restoration behavior */
 	FOnOverrideDockableAreaRestore OnOverrideDockableAreaRestore_Handler;
@@ -1763,6 +1773,9 @@ private:
 
 	/** Whether tabs label should use MiddleEllipsis OverflowPolicy*/
 	bool bShouldUseMiddleEllipsisForDockTabLabel = false;
+
+	/** See SetShouldSizeDockTabsToFitLabels. */
+	bool bShouldSizeDockTabsToFitLabels = false;
 
 	/** Pairs of Major Tab and the TabManager that manages tabs within it. */
 	struct FSubTabManager

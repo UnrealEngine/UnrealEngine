@@ -3481,6 +3481,25 @@ void FGlobalTabmanager::SetShouldUseMiddleEllipsisForDockTabLabel(const bool bIn
 	bShouldUseMiddleEllipsisForDockTabLabel = bInShouldUseMiddleEllipsis;
 }
 
+bool FGlobalTabmanager::GetShouldSizeDockTabsToFitLabels() const
+{
+	return bShouldSizeDockTabsToFitLabels;
+}
+
+void FGlobalTabmanager::SetShouldSizeDockTabsToFitLabels(const bool bInShouldSizeDockTabsToFitLabels)
+{
+	if (bShouldSizeDockTabsToFitLabels != bInShouldSizeDockTabsToFitLabels)
+	{
+		bShouldSizeDockTabsToFitLabels = bInShouldSizeDockTabsToFitLabels;
+
+		// Tab wells read the setting during layout; cached (invalidated) widgets would otherwise keep the old tab sizes
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().InvalidateAllWidgets(false);
+		}
+	}
+}
+
 TArray<TSharedPtr<SWindow>> FGlobalTabmanager::GetDockableWindows() const
 {
 	TArray<TSharedPtr<SWindow>> Windows;

@@ -2,6 +2,7 @@
 
 #include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "Math/Color.h"
@@ -130,6 +131,11 @@ void UEditorStyleSettings::OnPropertyChanged(FName InPropertyName)
 		{
 			FSlateApplication::Get().SetApplicationScale(ApplicationScale);
 		}
+	}
+
+	if (InPropertyName.IsNone() || InPropertyName == GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, bSizeTabsToFitLabels))
+	{
+		FGlobalTabmanager::Get()->SetShouldSizeDockTabsToFitLabels(bSizeTabsToFitLabels);
 	}
 	
 	SaveConfig();

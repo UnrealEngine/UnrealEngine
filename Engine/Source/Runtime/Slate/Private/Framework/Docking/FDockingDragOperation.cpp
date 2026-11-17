@@ -3,6 +3,7 @@
 #include "Framework/Docking/FDockingDragOperation.h"
 #include "DockingUtilities.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 /** 
@@ -335,8 +336,9 @@ const FVector2D FDockingDragOperation::GetDecoratorOffsetFromCursor()
 	const FVector2D TabDesiredSize = TabBeingDragged->GetDesiredSize();
 	const FVector2D MaxTabSize = FDockingConstants::GetMaxTabSizeFor(RoleToUse);
 
+	// The dragged tab is the only tab of the drag window, so use its width in a well as wide as that window
 	return TabGrabOffsetFraction * FVector2D (
-		FMath::Min( TabDesiredSize.X, MaxTabSize.X ),
+		SDockingTabWell::ComputeSingleTabWidth( TabBeingDragged.ToSharedRef(), static_cast<float>(LastContentSize.X) ),
 		FMath::Min( TabDesiredSize.Y, MaxTabSize.Y )
 	);
 }

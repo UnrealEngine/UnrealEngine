@@ -197,6 +197,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=UserInterface)
 	uint32 bEnableColorizedEditorTabs : 1;
 
+	/** When enabled, editor tabs with long labels grow to show their full label, while other tabs keep the regular width. When tabs run out of room, tabs with short labels shrink first, then only the longest labels are shortened. */
+	UPROPERTY(EditAnywhere, config, Category=UserInterface, meta = (DisplayName = "Size Tabs to Fit Labels"))
+	bool bSizeTabsToFitLabels = false;
+
 	UPROPERTY(config)
 	FGuid CurrentAppliedTheme; 
 

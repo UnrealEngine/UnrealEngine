@@ -3471,6 +3471,7 @@ void FStarshipEditorStyle::FStyle::SetupDockingStyles()
 {
 	// Use the Docking Styles defined in StarshipCoreStyle
 	FGlobalTabmanager::Get()->SetShouldUseMiddleEllipsisForDockTabLabel(GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis);
+	FGlobalTabmanager::Get()->SetShouldSizeDockTabsToFitLabels(GetDefault<UEditorStyleSettings>()->bSizeTabsToFitLabels);
 }
 
 void FStarshipEditorStyle::FStyle::SetupTutorialStyles()

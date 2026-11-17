@@ -117,9 +117,10 @@ public:
 	 */
 	FReply StartDraggingTab( TSharedRef<SDockTab> TabToStartDragging, FVector2D TabGrabOffsetFraction, const FPointerEvent& MouseEvent );
 
-public:
-	FVector2D ComputeChildSize( const FGeometry& AllottedGeometry ) const;
+	/** @return The width of a tab that is the only tab of a well of the given width without a MinTabWidth, such as the well of the drag window. */
+	static float ComputeSingleTabWidth( const TSharedRef<SDockTab>& InTab, float WellWidth );
 
+public:
 	// SWidget interface
 	virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
 	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
@@ -138,8 +139,33 @@ public:
 
 private:
 
-	/** Tab size for one tab: tabs with a hidden name are narrower than the uniform ChildSize. */
-	FVector2D GetTabSize( const TSharedPtr<SDockTab>& InTab, const FVector2D& ChildSize ) const;
+	/** How the tabs of the well are sized for a given geometry. */
+	struct FTabSizing
+	{
+		/** Uniform tab size. Only Y applies to tabs sized to fit their labels, X is then a typical tab width. */
+		FVector2D ChildSize = FVector2D::ZeroVector;
+
+		/** Whether tabs are sized to fit their labels, clamped between MinLabelTabWidth and MaxLabelTabWidth. */
+		bool bSizeToFitLabels = false;
+		float MinLabelTabWidth = 0.f;
+		float MaxLabelTabWidth = TNumericLimits<float>::Max();
+	};
+
+	FTabSizing ComputeTabSizing( const FGeometry& AllottedGeometry ) const;
+
+	/**
+	 * Width limits for tabs sized to fit their label, by priority as the well gets narrower:
+	 * 1. Every tab is at least as wide as a regular tab (StandardTabWidth) and long labels are shown in full.
+	 * 2. Tabs with a short label give up their padding, down to their label width, so long labels stay in full.
+	 * 3. The longest labels are truncated to a common width; never below MinTabWidth, so the well scrolls instead.
+	 */
+	void ComputeFitLabelsWidthLimits( float WellWidth, float StandardTabWidth, FTabSizing& InOutTabSizing ) const;
+
+	/** Applies the priorities of ComputeFitLabelsWidthLimits to the sorted label widths of the tabs with a name, which share WidthBudget. */
+	static void ComputeLabelWidthLimits( TConstArrayView<float> SortedLabelWidths, float WidthBudget, float StandardTabWidth, float InMinTabWidth, FTabSizing& InOutTabSizing );
+
+	/** Tab size for one tab: tabs with a hidden name are narrower than the uniform ChildSize, and tabs sized to fit their label follow their label width. */
+	static FVector2D GetTabSize( const TSharedPtr<SDockTab>& InTab, const FTabSizing& TabSizing );
 
 	/** Width of all tabs laid side by side, including the tab being dragged. */
 	float ComputeTotalTabsWidth( const FGeometry& AllottedGeometry ) const;
@@ -162,10 +188,11 @@ private:
 	 * @param MyGeomtry                The tab well's geometry
 	 * @param MouseEvent               The mouse event that is effecting the drag
 	 * @param TabGrabOffsetFraction    How far into the tab the user grabbed it, as a fraction of the tab's size
+	 * @param DraggedTab               The tab being dragged, whose width the grab fraction applies to
 	 *
 	 * @return the offset of the tab from the beginning of the TabWell
 	 */
-	float ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& TabGrabOffsetFraction ) const;
+	float ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& TabGrabOffsetFraction, const TSharedPtr<SDockTab>& DraggedTab ) const;
 
 	/**
 	 * The user is dropping a tab on this TabWell, and the TabWell's geometry is currently MyGeometry.
