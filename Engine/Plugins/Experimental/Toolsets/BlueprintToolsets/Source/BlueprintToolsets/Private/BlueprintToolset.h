@@ -263,7 +263,7 @@ struct FBlueprintFunctionParamOptions
 {
 	GENERATED_BODY()
 
-	/** MAP uses FString as the key type. */
+	/** Wraps the type in an Array, Set or Map (with a String key). Leave unset when the type text already names a container, such as "Array of Integer". */
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
 	TOptional<EBlueprintContainerType> ContainerType;
 
@@ -286,7 +286,7 @@ struct FBlueprintAddVariableOptions
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
 	TOptional<TObjectPtr<UEdGraph>> Graph;
 
-	/** MAP uses FString as the key type. */
+	/** Wraps the type in an Array, Set or Map (with a String key). Leave unset when the type text already names a container, such as "Array of Integer". */
 	UPROPERTY(BlueprintReadWrite, Category = "BlueprintToolset")
 	TOptional<EBlueprintContainerType> ContainerType;
 
@@ -329,12 +329,15 @@ public:
 
 	/**
 	 * Compiles the given Blueprint. Blueprints should be compiled after all graph modifications
-	 * are complete.
+	 * are complete. Raises if the compile fails, listing the compiler's errors, or if
+	 * bWarningsAsErrors is set and the compile produced warnings, listing those too.
 	 * @param Blueprint The Blueprint to compile.
 	 * @param bWarningsAsErrors If true, treat compile warnings as errors too.
+	 * @return The compiler's errors and warnings, each listed once and prefixed "Error: " or
+	 *         "Warning: ", including those not attached to a node. Empty for a clean compile.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "BlueprintToolset")
-	static void CompileBlueprint(UBlueprint* Blueprint, bool bWarningsAsErrors = false);
+	static TArray<FString> CompileBlueprint(UBlueprint* Blueprint, bool bWarningsAsErrors = false);
 
 	/**
 	 * Returns the Class Default Object (CDO) for a Blueprint.
@@ -433,13 +436,16 @@ public:
 	 * Adds an input or output to a function or event dispatcher. Output params are not supported
 	 * on event dispatchers.
 	 *
-	 * Supported parameter types: primitives (bool, int, float, byte, string, name, text),
-	 * structs (Vector, Rotator, Transform, Vector2D, LinearColor), and the bare name or object
-	 * path of any UEnum or UScriptStruct.
-	 *
 	 * @param Graph The function or event dispatcher graph to add the parameter to.
 	 * @param ParamName The name of the new parameter.
-	 * @param ParamType The parameter type as a string (see above).
+	 * @param ParamType The parameter type, worded as the Blueprint editor words types: "Integer", "Float",
+	 *        "Boolean", "String", "Vector Structure", "Actor Object Reference", "Pawn Class Reference",
+	 *        "Actor Soft Object Reference", "Actor Soft Class Reference", "EMyEnum Enum", "Array of Integer",
+	 *        "Set of Name", "Map of Name to Float". Native classes, structs and enums use their native name
+	 *        ("SceneComponent Object Reference"); assets use their /Package/Asset path. Also accepts the
+	 *        shorthands bool, int, float, byte, name, string, text, Vector, Rotator, Transform, Vector2D,
+	 *        LinearColor, and the name or object path of a UEnum or UScriptStruct. Pass by reference with
+	 *        Options.bPassByReference, not " (by ref)".
 	 * @param bInputParam True to add an input param, false to add an output.
 	 * @param Options Container type and passing-mode settings for the parameter.
 	 * @return The FBlueprintPinID of the newly created parameter.
@@ -932,19 +938,22 @@ public:
 	// -------------------------------------------------------------------------
 
 	/**
-	 * Adds a member or local variable to a Blueprint.
-	 *
-	 * Supported type names: primitives (bool, int, float, byte, string, name, text), structs
-	 * (Vector, Rotator, Transform, Vector2D, LinearColor), and the bare name or object path of
-	 * any UEnum or UScriptStruct.
+	 * Adds a member or local variable to a Blueprint. Function Library, Interface and Macro Library
+	 * Blueprints hold no member variables.
 	 *
 	 * @param Blueprint The Blueprint to add the variable to.
-	 * @param Name The variable name.
-	 * @param TypeName The variable type as a string (see above).
+	 * @param VariableName The variable name.
+	 * @param TypeName The variable type, worded as the Blueprint editor words types: "Integer", "Float",
+	 *        "Boolean", "String", "Vector Structure", "Actor Object Reference", "Pawn Class Reference",
+	 *        "Actor Soft Object Reference", "Actor Soft Class Reference", "EMyEnum Enum", "Array of Integer",
+	 *        "Set of Name", "Map of Name to Float". Native classes, structs and enums use their native name
+	 *        ("SceneComponent Object Reference"); assets use their /Package/Asset path. Also accepts the
+	 *        shorthands bool, int, float, byte, name, string, text, Vector, Rotator, Transform, Vector2D,
+	 *        LinearColor, and the name or object path of a UEnum or UScriptStruct.
 	 * @param Options Local-graph, container-type, tooltip, and category settings.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "BlueprintToolset")
-	static void AddVariable(UBlueprint* Blueprint, const FString& Name, const FString& TypeName,
+	static void AddVariable(UBlueprint* Blueprint, const FString& VariableName, const FString& TypeName,
 		const FBlueprintAddVariableOptions& Options = FBlueprintAddVariableOptions());
 
 	/**
@@ -952,24 +961,36 @@ public:
 	 * of any UStruct type, including custom structs and engine structs not in the basic list
 	 * supported by AddVariable (e.g. HitResult, GameplayTag).
 	 * @param Blueprint The Blueprint to add the variable to.
-	 * @param Name The variable name.
+	 * @param VariableName The variable name.
 	 * @param StructType The struct type for this variable.
 	 * @param Options Local-graph, container-type, tooltip, and category settings.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
-	static void AddStructVariable(UBlueprint* Blueprint, const FString& Name, UScriptStruct* StructType,
+	static void AddStructVariable(UBlueprint* Blueprint, const FString& VariableName, UScriptStruct* StructType,
 		const FBlueprintAddVariableOptions& Options = FBlueprintAddVariableOptions());
 
 	/**
 	 * Adds a member or local variable that holds an object reference to a Blueprint.
 	 * @param Blueprint The Blueprint to add the variable to.
-	 * @param Name The variable name.
+	 * @param VariableName The variable name.
 	 * @param ObjectClass The class of object this variable will reference.
 	 * @param Options Local-graph, container-type, tooltip, and category settings.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "BlueprintToolset")
-	static void AddObjectVariable(UBlueprint* Blueprint, const FString& Name, UClass* ObjectClass,
+	static void AddObjectVariable(UBlueprint* Blueprint, const FString& VariableName, UClass* ObjectClass,
 		const FBlueprintAddVariableOptions& Options = FBlueprintAddVariableOptions());
+
+	/**
+	 * Changes the type of a member variable, container included, and refreshes the variable's getter and
+	 * setter nodes in the Blueprint and its loaded child Blueprints to the new type. Local variables and
+	 * components are not accepted.
+	 * @param Blueprint The Blueprint that declares the variable.
+	 * @param VariableName The name of the member variable to retype.
+	 * @param TypeText The new type, in the wording AddVariable's TypeName accepts: "Integer", "Array of Integer",
+	 *        "Set of Name", "Map of Name to Float", "Actor Object Reference", and so on.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "BlueprintToolset")
+	static void ChangeVariableType(UBlueprint* Blueprint, const FString& VariableName, const FString& TypeText);
 
 	/**
 	 * Lists a Blueprint's variables in one scope, leaving out ones a graph cannot read.
@@ -1080,11 +1101,11 @@ public:
 	/**
 	 * Removes a member or local variable from a Blueprint.
 	 * @param Blueprint The Blueprint to remove the variable from.
-	 * @param Name The name of the variable to remove.
+	 * @param VariableName The name of the variable to remove.
 	 * @param Graph If set, removes a local variable from this function graph instead of a member variable.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BlueprintToolset")
-	static void RemoveVariable(UBlueprint* Blueprint, const FString& Name, UEdGraph* Graph = nullptr);
+	static void RemoveVariable(UBlueprint* Blueprint, const FString& VariableName, UEdGraph* Graph = nullptr);
 
 	/**
 	 * Places one member variable directly above or below another, as shown in the My Blueprint panel and a Property
@@ -1242,6 +1263,9 @@ private:
 	 */
 	static FString CreateNodeRefusal(UEdGraph* Graph, const FString& Reference, const FString& LibraryError);
 
+	/** Raises and returns false if Graph is null or its Blueprint has no generated class, which leaves it without a node palette. */
+	static bool RequirePaletteGraph(UEdGraph* Graph);
+
 	/** Creates a node with Create, reads its NodeInfo and removes it, leaving the package's dirty flag as it was. Empty if Create returns null. */
 	static FBlueprintNodeInfo ProbeNodePins(UEdGraph* Graph, TFunctionRef<UEdGraphNode*()> Create);
 
@@ -1273,8 +1297,12 @@ private:
 	/** Applies each set (non-unset) field of Flags via its individual setter. */
 	static void ApplyFunctionFlags(UBlueprintGraphEditor* GraphEditor, const FBlueprintFunctionFlags& Flags);
 
-	/** Converts a type name string ("bool", "Vector", "EMyEnum", ...) to a pin type. Raises and returns unset on an unknown name. */
-	static TOptional<FEdGraphPinType> MakeVariableType(const FString& TypeName);
+	/**
+	 * Converts a type name to a pin type: the type words PinTypeFromText reads ("Integer", "Pawn Class Reference", "Map of Name to Float"),
+	 * then the shorthands ("bool", "Vector", "EMyEnum", ...). Raises and returns unset on an unknown name, a by-ref spelling, a container
+	 * spelling when ContainerType is also set, or a type that is not a Blueprint type. bForParam words the by-ref refusal for a param.
+	 */
+	static TOptional<FEdGraphPinType> MakeVariableType(const FString& TypeName, TOptional<EBlueprintContainerType> ContainerType, bool bForParam);
 
 	/** Resolves a UEnum or UScriptStruct from a bare name or a full object path. Returns null if not found. */
 	static UObject* ResolveEnumOrStruct(const FString& TypeName);

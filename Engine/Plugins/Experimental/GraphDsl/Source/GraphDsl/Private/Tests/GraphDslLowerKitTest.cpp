@@ -184,6 +184,55 @@ void FGraphDslLowerKitSpec::Define()
 				{ TEXT("event"), TEXT("fn") }, Documents, CrossHead));
 			TestEqual(TEXT("two documents"), Documents.Num(), 2);
 		});
+
+		It(TEXT("keeps each occurrence of a document the dialect lets repeat"), [this]()
+		{
+			if (!ParseInto(TEXT("(event Twice 1)\n(event Once)\n(event TWICE 2)")))
+			{
+				return;
+			}
+			auto CanRepeat = [](const FString& Head, const FString& Name)
+			{
+				return Head == TEXT("event") && Name.Equals(TEXT("Twice"), ESearchCase::IgnoreCase);
+			};
+			TArray<Forms::FDslDocument> Documents;
+			FGraphDslError Error;
+			if (!TestTrue(TEXT("repeat accepted"), Forms::PartitionDocuments(Parsed, { TEXT("event") }, CanRepeat, Documents, Error))
+				|| !TestEqual(TEXT("three documents"), Documents.Num(), 3))
+			{
+				return;
+			}
+			TestEqual(TEXT("in text order"), Documents[2].Name, FString(TEXT("TWICE")));
+			TestTrue(TEXT("each occurrence keeps its own form"), Documents[0].Form == &Parsed[0] && Documents[2].Form == &Parsed[2]);
+
+			// Any other name is still a duplicate.
+			if (!ParseInto(TEXT("(event Twice)\n(event Once)\n(event once)")))
+			{
+				return;
+			}
+			FGraphDslError Duplicate;
+			TestFalse(TEXT("other duplicate refused"), Forms::PartitionDocuments(Parsed, { TEXT("event") }, CanRepeat, Documents, Duplicate));
+			TestTrue(TEXT("names the duplicate"), Duplicate.FormatForModel().Contains(TEXT("duplicate (event once ...)")));
+		});
+
+		It(TEXT("repeats a name only when every spelling of it may repeat"), [this]()
+		{
+			// Names fold case for duplicates, so a predicate that does not fold case must hold for the earlier spelling too.
+			auto CanRepeatExact = [](const FString& Head, const FString& Name)
+			{
+				return Head == TEXT("event") && Name.Equals(TEXT("Twice"), ESearchCase::CaseSensitive);
+			};
+			TArray<Forms::FDslDocument> Documents;
+			for (const TCHAR* Text : { TEXT("(event twice)\n(event Twice)"), TEXT("(event Twice)\n(event twice)") })
+			{
+				if (!ParseInto(Text))
+				{
+					return;
+				}
+				FGraphDslError Duplicate;
+				TestFalse(FString::Printf(TEXT("refused: %s"), Text), Forms::PartitionDocuments(Parsed, { TEXT("event") }, CanRepeatExact, Documents, Duplicate));
+			}
+		});
 	});
 
 	Describe(TEXT("MatchScopedDocument"), [this]()

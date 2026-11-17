@@ -59,6 +59,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintReferences/BlueprintPaletteIndex.h"
 
 #define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
 
@@ -2086,7 +2087,8 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
 	Result.Reset();
-	if (!IsValid())
+	// Some nodes' graph checks read the generated class's default object, so a Blueprint without a class lists none.
+	if (!IsValid() || !Blueprint->GeneratedClass)
 	{
 		return;
 	}
@@ -2105,6 +2107,8 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
 	FBlueprintActionDatabase::FActionRegistry const& ActionRegistry = ActionDatabase.GetAllActions();
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 
 	for (auto Iterator(ActionRegistry.CreateConstIterator()); Iterator; ++Iterator)
 	{
@@ -2200,7 +2204,12 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 			{
 				FBlueprintActionInfo BlueprintAction(ActionObject, NodeSpawner);
 
-				bool bPassedFilter = !Filter.IsFiltered(BlueprintAction);
+				// The spawn below must stay in the caller's transaction; only the template queries leave it.
+				const bool bPassedFilter = [&Filter, &BlueprintAction]()
+				{
+					const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+					return !Filter.IsFiltered(BlueprintAction);
+				}();
 
 				if (bPassedFilter)
 				{
@@ -2209,7 +2218,11 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 					{
 						continue;
 					}
-					FBlueprintActionUiSpec UISpec = Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					FBlueprintActionUiSpec UISpec = [Action, &FilterContext, &BlueprintAction]()
+					{
+						const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
+						return Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
+					}();
 					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
 					{
 						if (DeclaringClass)
@@ -2295,6 +2308,8 @@ FString UBlueprintGraphEditor::GetCreationNameForNode(UEdGraphNode* Node) const
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
 	FilterContext.Blueprints.Add(Blueprint);
+	// A read: every filter test and UI spec below stays out of the caller's transaction.
+	const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 
 	// Last resort when no single menu spawner matches (e.g. several spawners share the node class).
 	// Use the single-line list title, not the multi-line FullTitle: FullTitle appends a "Target is X"

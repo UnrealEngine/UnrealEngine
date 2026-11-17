@@ -92,7 +92,7 @@ namespace UE::GraphDsl::Private
 		const FDslForm* Node = nullptr;
 	};
 
-	// One domain statement in document order. Statements have positional identity.
+	// One domain statement in document order. Statements are paired across a diff by AlignStatements.
 	struct FScopeStatement
 	{
 		const FDslForm* Form = nullptr;

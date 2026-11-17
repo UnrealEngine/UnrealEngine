@@ -3,20 +3,28 @@
 #include "BlueprintToolset.h"
 
 #include "AssetToolsModule.h"
+#include "Audio/ActorSoundParameterInterface.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Components/ActorComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
+#include "Engine/LevelScriptActor.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Factories/BlueprintFactory.h"
+#include "Factories/BlueprintFunctionLibraryFactory.h"
 #include "Factories/BlueprintInterfaceFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -33,6 +41,8 @@
 #include "K2Node_MacroInstance.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "LayeredGraphLayout.h"
 #include "Misc/AutomationTest.h"
@@ -97,6 +107,35 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 			Name, Sandbox->Folder(), UBlueprint::StaticClass(), NewObject<UBlueprintInterfaceFactory>()));
 		UBlueprintToolset::CompileBlueprint(Blueprint, false);
 		return Blueprint;
+	}
+
+	// Creates a Blueprint of a type the asset factories for actor Blueprints do not make, such as a function or macro library.
+	UBlueprint* CreateTypedBlueprint(const FString& NamePrefix, UClass* ParentClass, EBlueprintType Type)
+	{
+		const FString Name = FTestAssetSandbox::UniqueName(*FString::Printf(TEXT("BP_BlueprintToolsetTest_%s"), *NamePrefix));
+		UPackage* Package = CreatePackage(*(Sandbox->Folder() / Name));
+		return FKismetEditorUtilities::CreateBlueprint(ParentClass, Package, FName(*Name), Type,
+			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+	}
+
+	// Adds a member variable spelled TypeName and returns the type it was created with, or unset if none was.
+	TOptional<FEdGraphPinType> AddedVariableType(UBlueprint* Blueprint, const FString& Name, const FString& TypeName,
+		const FBlueprintAddVariableOptions& Options = FBlueprintAddVariableOptions())
+	{
+		const FString Error = CaptureError([Blueprint, &Name, &TypeName, &Options]() { UBlueprintToolset::AddVariable(Blueprint, Name, TypeName, Options); });
+		TestEqual(FString::Printf(TEXT("%s: no error"), *TypeName), Error, FString());
+		return UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, Name);
+	}
+
+	void ExpectTerminalType(const FString& What, const TOptional<FEdGraphPinType>& Type, FName Category, const UObject* Object)
+	{
+		if (!TestTrue(FString::Printf(TEXT("%s: variable exists"), *What), Type.IsSet()))
+		{
+			return;
+		}
+		TestEqual(FString::Printf(TEXT("%s: category"), *What), Type->PinCategory, Category);
+		TestEqual(FString::Printf(TEXT("%s: type object"), *What), static_cast<const UObject*>(Type->PinSubCategoryObject.Get()), Object);
+		TestEqual(FString::Printf(TEXT("%s: container"), *What), Type->ContainerType, EPinContainerType::None);
 	}
 
 	UEdGraph* EventGraph(UBlueprint* Blueprint)
@@ -287,6 +326,169 @@ void FBlueprintToolsetSpec::Define()
 			// here since this node has no user-authored comment.
 			TestTrue(TEXT("Includes the real compiler diagnostic, not empty comment text"),
 				Error.Contains(TEXT("is undetermined")) || Error.Contains(TEXT("is invalid")));
+		});
+	});
+
+	Describe(TEXT("Compile"), [this]()
+	{
+		It(TEXT("ReportsNonNodeErrorsAndWarnings"), [this]()
+		{
+			// A member variable fails a function library's compile with an error attached to the Blueprint, not to a node.
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+			UBlueprint* Broken = Cast<UBlueprint>(AssetTools.CreateAsset(FTestAssetSandbox::UniqueName(TEXT("BPFL_BlueprintToolsetTest_NonNodeError")),
+				Sandbox->Folder(), UBlueprint::StaticClass(), NewObject<UBlueprintFunctionLibraryFactory>()));
+			if (!TestNotNull(TEXT("the function library"), Broken))
+			{
+				return;
+			}
+			check(Broken);
+			AddExpectedErrorPlain(TEXT("cannot be declared in FunctionLibrary"), EAutomationExpectedErrorFlags::Contains, -1);
+			FBlueprintEditorUtils::AddMemberVariable(Broken, TEXT("Unwanted"), FEdGraphPinType(UEdGraphSchema_K2::PC_Boolean, NAME_None, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()));
+			const FString Error = CaptureError([Broken]() { UBlueprintToolset::CompileBlueprint(Broken, false); });
+			TestTrue(FString::Printf(TEXT("the error names the variable's problem (got: %s)"), *Error),
+				Error.Contains(TEXT("Unwanted")) && Error.Contains(TEXT("cannot be declared in FunctionLibrary")));
+			int32 Occurrences = 0;
+			for (int32 Index = Error.Find(TEXT("cannot be declared in FunctionLibrary")); Index != INDEX_NONE;
+				Index = Error.Find(TEXT("cannot be declared in FunctionLibrary"), ESearchCase::IgnoreCase, ESearchDir::FromStart, Index + 1))
+			{
+				++Occurrences;
+			}
+			TestEqual(FString::Printf(TEXT("the error is listed once (got: %s)"), *Error), Occurrences, 1);
+
+			// Expose on Spawn without Instance Editable warns about the variable, not about a node.
+			UBlueprint* Warned = CreateActorBlueprint(TEXT("NonNodeWarning"));
+			AddExpectedMessagePlain(TEXT("Expose on Spawn"), EAutomationExpectedMessageFlags::Contains, -1);
+			FBlueprintEditorUtils::AddMemberVariable(Warned, TEXT("Spawned"), FEdGraphPinType(UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Float, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()));
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(Warned, TEXT("Spawned"), nullptr, FBlueprintMetadata::MD_ExposeOnSpawn, TEXT("true"));
+			TArray<FString> Messages;
+			const FString WarningError = CaptureError([&Messages, Warned]() { Messages = UBlueprintToolset::CompileBlueprint(Warned, false); });
+			TestTrue(FString::Printf(TEXT("warnings alone do not raise (got: %s)"), *WarningError), WarningError.IsEmpty());
+			const FString Joined = FString::Join(Messages, TEXT("\n"));
+			TestEqual(FString::Printf(TEXT("the warning is returned once (got: %s)"), *Joined),
+				Messages.FilterByPredicate([](const FString& Message) { return Message.Contains(TEXT("Expose on Spawn")); }).Num(), 1);
+			TestTrue(FString::Printf(TEXT("the warning is marked as one (got: %s)"), *Joined),
+				Messages.ContainsByPredicate([](const FString& Message) { return Message.StartsWith(TEXT("Warning: ")) && Message.Contains(TEXT("Spawned")); }));
+
+			const FString AsError = CaptureError([Warned]() { UBlueprintToolset::CompileBlueprint(Warned, true); });
+			TestTrue(FString::Printf(TEXT("warnings as errors raises with the warning (got: %s)"), *AsError),
+				AsError.Contains(TEXT("Expose on Spawn")) && AsError.Contains(TEXT("Spawned")));
+		});
+
+		It(TEXT("KeepsPlacedActorsWhenItsTransactionIsUndone"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("PlacedUndo"));
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!TestNotNull(TEXT("the editor world"), World) || !TestNotNull(TEXT("the generated class"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			check(World && GEditor);
+			const auto Placed = [World, Blueprint]()
+			{
+				TArray<AActor*> Actors;
+				for (AActor* Actor : World->PersistentLevel ? World->PersistentLevel->Actors : TArray<TObjectPtr<AActor>>())
+				{
+					if (IsValid(Actor) && Actor->IsA(Blueprint->GeneratedClass))
+					{
+						Actors.Add(Actor);
+					}
+				}
+				return Actors;
+			};
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				World->SpawnActor<AActor>(Blueprint->GeneratedClass);
+			}
+			if (!TestEqual(TEXT("three placed"), Placed().Num(), 3))
+			{
+				return;
+			}
+			// As a script does: change the Blueprint and compile it inside one transaction, then undo that.
+			GEditor->BeginTransaction(INVTEXT("Compile inside a transaction"));
+			FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("Added"), FEdGraphPinType(UEdGraphSchema_K2::PC_Boolean, NAME_None, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()));
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			GEditor->EndTransaction();
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("still three placed after undo"), Placed().Num(), 3);
+			for (AActor* Actor : Placed())
+			{
+				World->DestroyActor(Actor);
+			}
+		});
+
+		It(TEXT("ReturnsNothingForACleanCompile"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("CleanCompile"));
+			TArray<FString> Messages;
+			const FString Error = CaptureError([&Messages, Blueprint]() { Messages = UBlueprintToolset::CompileBlueprint(Blueprint, true); });
+			TestTrue(FString::Printf(TEXT("no error (got: %s)"), *Error), Error.IsEmpty());
+			TestEqual(FString::Printf(TEXT("no messages (got: %s)"), *FString::Join(Messages, TEXT("\n"))), Messages.Num(), 0);
+		});
+
+		It(TEXT("KeepsAMessageWhoseFirstWordStartsWithItsSeverity"), [this]()
+		{
+			// A custom event named like a parent Blueprint's function fails with "<event name> name conflicts with a '<class>' function".
+			UBlueprint* Parent = CreateActorBlueprint(TEXT("SeverityWordParent"));
+			if (!TestNotNull(TEXT("the parent's function"), UBlueprintToolset::AddFunctionGraph(Parent, TEXT("ErrorHandler"), {})))
+			{
+				return;
+			}
+			UBlueprintToolset::CompileBlueprint(Parent, false);
+			if (!TestNotNull(TEXT("the parent's class"), Parent->GeneratedClass.Get()))
+			{
+				return;
+			}
+			UBlueprint* Child = CreateTestBlueprint(TEXT("SeverityWordChild"), Parent->GeneratedClass);
+			UEdGraph* Graph = EventGraph(Child);
+			if (!TestNotNull(TEXT("the child's event graph"), Graph))
+			{
+				return;
+			}
+			check(Graph);
+			UK2Node_CustomEvent* Event = NewObject<UK2Node_CustomEvent>(Graph);
+			Event->CustomFunctionName = TEXT("ErrorHandler");
+			Event->CreateNewGuid();
+			Graph->AddNode(Event, false, false);
+			Event->AllocateDefaultPins();
+			AddExpectedErrorPlain(TEXT("name conflicts with"), EAutomationExpectedErrorFlags::Contains, -1);
+			TArray<FString> Messages;
+			const FString Error = CaptureError([&Messages, Child]() { Messages = UBlueprintToolset::CompileBlueprint(Child, false); });
+			// Echoed as information: an assertion that quoted the compiler's text could be taken for an expected error.
+			AddInfo(FString::Printf(TEXT("compile messages: %s"), *FString::Join(Messages, TEXT(" | "))));
+			TestTrue(TEXT("the message keeps the event's whole name"),
+				Messages.Contains(TEXT("Error: ErrorHandler name conflicts with a '") + Parent->GeneratedClass->GetName() + TEXT("' function")));
+			TestTrue(TEXT("and so does the raised error"), Error.Contains(TEXT("Error: ErrorHandler name conflicts")));
+		});
+	});
+
+	Describe(TEXT("NodeTypeLookup"), [this]()
+	{
+		It(TEXT("LooksUpNodeTypesInAGraphWhoseBlueprintHasNoClass"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("NoClass"));
+			UEdGraph* Graph = EventGraph(Blueprint);
+			if (!TestNotNull(TEXT("the event graph"), Graph))
+			{
+				return;
+			}
+			TGuardValue<TSubclassOf<UObject>> NoSkeleton(Blueprint->SkeletonGeneratedClass, nullptr);
+			TGuardValue<TSubclassOf<UObject>> NoGenerated(Blueprint->GeneratedClass, nullptr);
+			AddExpectedErrorPlain(TEXT("has no generated class"), EAutomationExpectedErrorFlags::Contains, -1);
+			const TPair<const TCHAR*, TFunction<void()>> Lookups[] =
+			{
+				{ TEXT("FindNodeReferences"), [Graph]() { UBlueprintToolset::FindNodeReferences(Graph, TEXT("PrintString"), {}); } },
+				{ TEXT("FindNodeTypes"), [Graph]() { UBlueprintToolset::FindNodeTypes(Graph, TEXT("PrintString"), {}); } },
+				{ TEXT("FindNodeCategories"), [Graph]() { UBlueprintToolset::FindNodeCategories(Graph, {}, {}); } },
+				{ TEXT("FindReferencesForPaletteEntry"), [Graph]() { UBlueprintToolset::FindReferencesForPaletteEntry(Graph, TEXT("Print String")); } },
+				{ TEXT("GetNodeTypePins"), [Graph]() { UBlueprintToolset::GetNodeTypePins(Graph, TEXT("KismetSystemLibrary.PrintString")); } },
+				{ TEXT("GetNodeTypePinsByPaletteId"), [Graph]() { UBlueprintToolset::GetNodeTypePinsByPaletteId(Graph, TEXT("Development|PrintString")); } },
+			};
+			for (const TPair<const TCHAR*, TFunction<void()>>& Lookup : Lookups)
+			{
+				const FString Error = CaptureError(Lookup.Value);
+				TestTrue(FString::Printf(TEXT("%s refuses, naming the missing class (got: %s)"), Lookup.Key, *Error), Error.Contains(TEXT("has no generated class")));
+			}
 		});
 	});
 
@@ -1537,6 +1739,23 @@ void FBlueprintToolsetSpec::Define()
 			TestEqual(TEXT("Disconnected"), NodeInfo(ToLowerNode).OutputPins[0].ConnectedPins.Num(), 0);
 		});
 
+		It(TEXT("connecting an object to an input of one of its subclasses raises with a cast hint"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			FBlueprintEditorUtils::AddMemberVariable(Blueprint, TEXT("MyPawn"),
+				FEdGraphPinType(UEdGraphSchema_K2::PC_Object, NAME_None, APawn::StaticClass(), EPinContainerType::None, false, FEdGraphTerminalType()));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* SetNode = UBlueprintToolset::CreateNode(Graph, TEXT("set self.MyPawn"), FIntPoint(200, 0));
+			UEdGraphNode* OwnerNode = UBlueprintToolset::CreateNode(Graph, TEXT("self.GetOwner"), FIntPoint::ZeroValue);
+			const FString Error = CaptureError([this, OwnerNode, SetNode]()
+			{
+				UBlueprintToolset::ConnectPins(FindPin(NodeInfo(OwnerNode), TEXT("ReturnValue"), false).PinId, FindPin(NodeInfo(SetNode), TEXT("MyPawn"), true).PinId);
+			});
+			TestTrue(FString::Printf(TEXT("names the cast reference (got: %s)"), *Error), Error.Contains(TEXT("\"cast Pawn\"")));
+			TestFalse(FString::Printf(TEXT("leaves out the pin lists (got: %s)"), *Error), Error.Contains(TEXT("Pins on")));
+		});
+
 		It(TEXT("connecting exec to data raises, blaming exec/data and listing only the requested side"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
@@ -2464,6 +2683,295 @@ void FBlueprintToolsetSpec::Define()
 	});
 
 	// -------------------------------------------------------------------------
+	// Type wording shared by AddVariable, AddFunctionParam and the DSL
+	// -------------------------------------------------------------------------
+
+	Describe(TEXT("TypeWording"), [this]()
+	{
+		It(TEXT("ClassSoftInterfaceMap"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("TypeWording"));
+			ExpectTerminalType(TEXT("class reference"), AddedVariableType(Blueprint, TEXT("PawnClass"), TEXT("Pawn Class Reference")),
+				UEdGraphSchema_K2::PC_Class, APawn::StaticClass());
+			ExpectTerminalType(TEXT("soft object reference"), AddedVariableType(Blueprint, TEXT("SoftActor"), TEXT("Actor Soft Object Reference")),
+				UEdGraphSchema_K2::PC_SoftObject, AActor::StaticClass());
+			ExpectTerminalType(TEXT("soft class reference"), AddedVariableType(Blueprint, TEXT("SoftActorClass"), TEXT("Actor Soft Class Reference")),
+				UEdGraphSchema_K2::PC_SoftClass, AActor::StaticClass());
+
+			FEdGraphPinType InterfaceType;
+			InterfaceType.PinCategory = UEdGraphSchema_K2::PC_Interface;
+			InterfaceType.PinSubCategoryObject = UActorSoundParameterInterface::StaticClass();
+			const FString InterfaceText = UE::BlueprintReferences::PinTypeToText(InterfaceType);
+			ExpectTerminalType(InterfaceText, AddedVariableType(Blueprint, TEXT("SoundParameters"), InterfaceText),
+				UEdGraphSchema_K2::PC_Interface, UActorSoundParameterInterface::StaticClass());
+
+			const UEnum* Enum = StaticEnum<EEndPlayReason::Type>();
+			const FString MapText = FString::Printf(TEXT("Map of %s Enum to Float"), *Enum->GetName());
+			const TOptional<FEdGraphPinType> MapType = AddedVariableType(Blueprint, TEXT("ReasonWeights"), MapText);
+			if (TestTrue(TEXT("map variable exists"), MapType.IsSet()))
+			{
+				TestEqual(TEXT("map container"), MapType->ContainerType, EPinContainerType::Map);
+				TestEqual(TEXT("map key category"), MapType->PinCategory, UEdGraphSchema_K2::PC_Byte);
+				TestEqual(TEXT("map key enum"), static_cast<const UObject*>(MapType->PinSubCategoryObject.Get()), static_cast<const UObject*>(Enum));
+				TestEqual(TEXT("map value category"), MapType->PinValueType.TerminalCategory, UEdGraphSchema_K2::PC_Real);
+				TestEqual(TEXT("map value precision"), MapType->PinValueType.TerminalSubCategory, UEdGraphSchema_K2::PC_Double);
+			}
+
+			UEdGraph* FuncGraph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("TakesPawnClass"), {});
+			const FString ParamError = CaptureError([FuncGraph]()
+			{
+				UBlueprintToolset::AddFunctionParam(FuncGraph, TEXT("PawnClass"), TEXT("Pawn Class Reference"), true, {});
+			});
+			TestEqual(TEXT("param: no error"), ParamError, FString());
+			const UEdGraphPin* ParamPin = nullptr;
+			for (const UEdGraphNode* Node : FuncGraph->Nodes)
+			{
+				if (const UK2Node_FunctionEntry* Entry = Cast<UK2Node_FunctionEntry>(Node))
+				{
+					ParamPin = Entry->FindPin(TEXT("PawnClass"), EGPD_Output);
+				}
+			}
+			if (TestNotNull(TEXT("param added"), ParamPin))
+			{
+				TestEqual(TEXT("param category"), ParamPin->PinType.PinCategory, UEdGraphSchema_K2::PC_Class);
+				TestEqual(TEXT("param class"), static_cast<const UObject*>(ParamPin->PinType.PinSubCategoryObject.Get()), static_cast<const UObject*>(APawn::StaticClass()));
+			}
+		});
+
+		It(TEXT("NonBlueprintTypeRefused"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("NonBlueprintType"));
+			const FString TextError = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("ByText"), TEXT("LevelScriptActor Object Reference"), {});
+			});
+			TestTrue(FString::Printf(TEXT("wording names the class (got: %s)"), *TextError), TextError.Contains(TEXT("LevelScriptActor")));
+			TestFalse(TEXT("no variable from wording"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("ByText")).IsSet());
+
+			const FString ClassError = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddObjectVariable(Blueprint, TEXT("ByClass"), ALevelScriptActor::StaticClass(), {});
+			});
+			TestTrue(FString::Printf(TEXT("class argument names the class (got: %s)"), *ClassError), ClassError.Contains(TEXT("LevelScriptActor")));
+			TestFalse(TEXT("no Integer variable from the class argument"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("ByClass")).IsSet());
+		});
+
+		It(TEXT("DisplayNameHint"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("DisplayNameHint"));
+			const FString Error = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("Primitive"), TEXT("Primitive Component Object Reference"), {});
+			});
+			TestTrue(FString::Printf(TEXT("AddVariable suggests the native spelling (got: %s)"), *Error),
+				Error.Contains(TEXT("PrimitiveComponent Object Reference")));
+
+			// The DSL reads :type through PinTypeFromText, so its error carries the same hint.
+			FEdGraphPinType Type;
+			FString DslError;
+			TestFalse(TEXT("the display spelling does not read"),
+				UE::BlueprintReferences::PinTypeFromText(TEXT("Array of Primitive Component Object Reference"), Type, DslError));
+			TestTrue(FString::Printf(TEXT("PinTypeFromText suggests the native spelling (got: %s)"), *DslError),
+				DslError.Contains(TEXT("PrimitiveComponent Object Reference")));
+		});
+
+		It(TEXT("ContainerConflictRefused"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("ContainerConflict"));
+			FBlueprintAddVariableOptions ArrayOptions;
+			ArrayOptions.ContainerType = EBlueprintContainerType::Array;
+			const FString ContainerError = CaptureError([Blueprint, &ArrayOptions]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("Both"), TEXT("Array of Integer"), ArrayOptions);
+			});
+			TestTrue(FString::Printf(TEXT("container conflict names ContainerType (got: %s)"), *ContainerError), ContainerError.Contains(TEXT("ContainerType")));
+			TestFalse(TEXT("no variable from the conflict"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("Both")).IsSet());
+
+			const FString ByRefError = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("ByRef"), TEXT("Integer (by ref)"), {});
+			});
+			TestTrue(FString::Printf(TEXT("by-ref names the suffix (got: %s)"), *ByRefError), ByRefError.Contains(TEXT("(by ref)")));
+			TestNotEqual(TEXT("each refusal has its own message"), ByRefError, ContainerError);
+			TestFalse(TEXT("no by-ref variable"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("ByRef")).IsSet());
+
+			UEdGraph* FuncGraph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("TakesInteger"), {});
+			const FString ParamError = CaptureError([FuncGraph]()
+			{
+				UBlueprintToolset::AddFunctionParam(FuncGraph, TEXT("Value"), TEXT("Integer (by ref)"), true, {});
+			});
+			TestTrue(FString::Printf(TEXT("param by-ref points at bPassByReference (got: %s)"), *ParamError), ParamError.Contains(TEXT("bPassByReference")));
+		});
+
+		It(TEXT("ShorthandByRefRefused"), [this]()
+		{
+			// Shorthands are read only by the fallback path, so " (by ref)" must be refused before either path reads the type.
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("ShorthandByRef"));
+			const FString VariableError = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("ByRef"), TEXT("int (by ref)"), {});
+			});
+			TestTrue(FString::Printf(TEXT("variable by-ref refusal for a shorthand (got: %s)"), *VariableError),
+				VariableError.Contains(TEXT("ends in \" (by ref)\", which a variable cannot be")));
+			TestFalse(TEXT("no by-ref shorthand variable"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("ByRef")).IsSet());
+
+			UEdGraph* FuncGraph = UBlueprintToolset::AddFunctionGraph(Blueprint, TEXT("TakesShorthand"), {});
+			for (const TCHAR* TypeName : { TEXT("int (by ref)"), TEXT("Vector (by ref)") })
+			{
+				const FString ParamError = CaptureError([FuncGraph, TypeName]()
+				{
+					UBlueprintToolset::AddFunctionParam(FuncGraph, TEXT("Value"), TypeName, true, {});
+				});
+				TestTrue(FString::Printf(TEXT("param by-ref refusal for \"%s\" points at bPassByReference (got: %s)"), TypeName, *ParamError),
+					ParamError.Contains(TEXT("ends in \" (by ref)\". Spell the type without it, and set Options.bPassByReference")));
+			}
+		});
+
+		It(TEXT("UnknownTypeLeadsWithExamples"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("UnknownType"));
+			const FString Error = CaptureError([Blueprint]()
+			{
+				UBlueprintToolset::AddVariable(Blueprint, TEXT("Mystery"), TEXT("NoSuchTypeAnywhere"), {});
+			});
+			for (const TCHAR* Example : { TEXT("Integer"), TEXT("Pawn Class Reference"), TEXT("Map of") })
+			{
+				TestTrue(FString::Printf(TEXT("names %s (got: %s)"), Example, *Error), Error.Contains(Example));
+			}
+		});
+
+		It(TEXT("BasicFloatIsReal"), [this]()
+		{
+			for (const TCHAR* Name : { TEXT("float"), TEXT("double") })
+			{
+				const FEdGraphPinType Type = UBlueprintEditorLibrary::GetBasicTypeByName(Name);
+				TestEqual(FString::Printf(TEXT("%s is real"), Name), Type.PinCategory, UEdGraphSchema_K2::PC_Real);
+			}
+		});
+	});
+
+	Describe(TEXT("AddVariable"), [this]()
+	{
+		It(TEXT("LibraryRefused"), [this]()
+		{
+			UBlueprint* FunctionLibrary = CreateTypedBlueprint(TEXT("FunctionLibrary"), UBlueprintFunctionLibrary::StaticClass(), BPTYPE_FunctionLibrary);
+			UBlueprint* MacroLibrary = CreateTypedBlueprint(TEXT("MacroLibrary"), AActor::StaticClass(), BPTYPE_MacroLibrary);
+			UBlueprint* Interface = CreateInterfaceBlueprint(TEXT("LibraryRefused"));
+			for (UBlueprint* Blueprint : { FunctionLibrary, MacroLibrary, Interface })
+			{
+				if (!TestNotNull(TEXT("fixture created"), Blueprint))
+				{
+					continue;
+				}
+				const FString Error = CaptureError([Blueprint]() { UBlueprintToolset::AddVariable(Blueprint, TEXT("Count"), TEXT("Integer"), {}); });
+				TestTrue(FString::Printf(TEXT("%s refuses (got: %s)"), *Blueprint->GetName(), *Error), Error.Contains(Blueprint->GetName()));
+				TestFalse(FString::Printf(TEXT("%s holds no variable"), *Blueprint->GetName()),
+					UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("Count")).IsSet());
+			}
+		});
+	});
+
+	Describe(TEXT("ChangeVariableType"), [this]()
+	{
+		It(TEXT("IncludesContainer"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("ChangeVariableType"));
+			ExpectTerminalType(TEXT("added"), AddedVariableType(Blueprint, TEXT("Score"), TEXT("Integer")), UEdGraphSchema_K2::PC_Int, nullptr);
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Getter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|GetScore"), FIntPoint(0, 0));
+			UEdGraphNode* Setter = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("Variables|SetScore"), FIntPoint(400, 0));
+			if (!TestNotNull(TEXT("getter created"), Getter) || !TestNotNull(TEXT("setter created"), Setter))
+			{
+				return;
+			}
+			// The value pin of each node, which carries the variable's type.
+			const auto ValuePinType = [](UEdGraphNode* Node, EEdGraphPinDirection Direction)
+			{
+				const UEdGraphPin* Pin = Node->FindPin(TEXT("Score"), Direction);
+				return Pin ? Pin->PinType : FEdGraphPinType();
+			};
+
+			const FString ToArrayError = CaptureError([Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("Score"), TEXT("Array of Integer")); });
+			TestEqual(TEXT("to array: no error"), ToArrayError, FString());
+			const TOptional<FEdGraphPinType> ArrayType = UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("Score"));
+			if (TestTrue(TEXT("still a variable"), ArrayType.IsSet()))
+			{
+				TestEqual(TEXT("array container"), ArrayType->ContainerType, EPinContainerType::Array);
+				TestEqual(TEXT("array element"), ArrayType->PinCategory, UEdGraphSchema_K2::PC_Int);
+			}
+			TestEqual(TEXT("getter refreshed to array"), ValuePinType(Getter, EGPD_Output).ContainerType, EPinContainerType::Array);
+			TestEqual(TEXT("setter refreshed to array"), ValuePinType(Setter, EGPD_Input).ContainerType, EPinContainerType::Array);
+
+			const FString BackError = CaptureError([Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("Score"), TEXT("Integer")); });
+			TestEqual(TEXT("back: no error"), BackError, FString());
+			ExpectTerminalType(TEXT("back"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("Score")), UEdGraphSchema_K2::PC_Int, nullptr);
+			TestEqual(TEXT("getter refreshed back"), ValuePinType(Getter, EGPD_Output).ContainerType, EPinContainerType::None);
+			TestEqual(TEXT("getter category back"), ValuePinType(Getter, EGPD_Output).PinCategory, UEdGraphSchema_K2::PC_Int);
+			TestEqual(TEXT("setter refreshed back"), ValuePinType(Setter, EGPD_Input).ContainerType, EPinContainerType::None);
+
+			const FString MissingError = CaptureError([Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("Scroe"), TEXT("Integer")); });
+			TestTrue(FString::Printf(TEXT("unknown variable is named (got: %s)"), *MissingError), MissingError.Contains(TEXT("Scroe")));
+			const FString BadTypeError = CaptureError([Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("Score"), TEXT("NoSuchTypeAnywhere")); });
+			TestTrue(FString::Printf(TEXT("unknown type is named (got: %s)"), *BadTypeError), BadTypeError.Contains(TEXT("NoSuchTypeAnywhere")));
+			ExpectTerminalType(TEXT("unchanged after refusals"), UBlueprintEditorLibrary::GetMemberVariableType(Blueprint, TEXT("Score")), UEdGraphSchema_K2::PC_Int, nullptr);
+			UBlueprintToolset::CompileBlueprint(Blueprint, false);
+			TestEqual(TEXT("compiles after the round trip"), Blueprint->Status, BS_UpToDate);
+		});
+
+		It(TEXT("RefusesEventDispatcher"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("ChangeVariableTypeDispatcher"));
+			if (!TestNotNull(TEXT("dispatcher added"), UBlueprintToolset::AddEventDispatcher(Blueprint, TEXT("OnDamaged"))))
+			{
+				return;
+			}
+			const FString Error = CaptureError([Blueprint]() { UBlueprintToolset::ChangeVariableType(Blueprint, TEXT("OnDamaged"), TEXT("Integer")); });
+			TestTrue(FString::Printf(TEXT("the refusal names the dispatcher (got: %s)"), *Error),
+				Error.Contains(TEXT("\"OnDamaged\"")) && Error.Contains(TEXT("event dispatcher")));
+			const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, TEXT("OnDamaged"));
+			if (TestNotEqual(TEXT("the dispatcher survives"), VarIndex, static_cast<int32>(INDEX_NONE)))
+			{
+				TestEqual(TEXT("still a dispatcher"), Blueprint->NewVariables[VarIndex].VarType.PinCategory, UEdGraphSchema_K2::PC_MCDelegate);
+			}
+		});
+	});
+
+	Describe(TEXT("VariableTools"), [this]()
+	{
+		It(TEXT("ParameterNamesConsistent"), [this]()
+		{
+			// Every tool that acts on one named variable takes that name as VariableName.
+			TArray<FString> Checked;
+			for (TFieldIterator<UFunction> FunctionIt(UBlueprintToolset::StaticClass(), EFieldIterationFlags::None); FunctionIt; ++FunctionIt)
+			{
+				const UFunction* Function = *FunctionIt;
+				const FString FunctionName = Function->GetName();
+				const bool bIsTool = Function->HasMetaData(TEXT("AICallable")) || Function->HasMetaData(TEXT("PythonCallable"));
+				if (!bIsTool || !FunctionName.Contains(TEXT("Variable")) || FunctionName.Contains(TEXT("Variables")))
+				{
+					continue;
+				}
+				TArray<FString> ParamNames;
+				for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+				{
+					if (!ParamIt->HasAnyPropertyFlags(CPF_ReturnParm))
+					{
+						ParamNames.Add(ParamIt->GetName());
+					}
+				}
+				TestTrue(FString::Printf(TEXT("%s takes VariableName (params: %s)"), *FunctionName, *FString::Join(ParamNames, TEXT(", "))),
+					ParamNames.Contains(TEXT("VariableName")));
+				TestFalse(FString::Printf(TEXT("%s has no bare Name param"), *FunctionName), ParamNames.Contains(TEXT("Name")));
+				Checked.Add(FunctionName);
+			}
+			for (const TCHAR* Expected : { TEXT("AddVariable"), TEXT("AddStructVariable"), TEXT("AddObjectVariable"), TEXT("RemoveVariable"), TEXT("SetVariableCategory") })
+			{
+				TestTrue(FString::Printf(TEXT("%s was checked (checked: %s)"), Expected, *FString::Join(Checked, TEXT(", "))), Checked.Contains(Expected));
+			}
+		});
+	});
+
+	// -------------------------------------------------------------------------
 	// Variable get/set node creation & resolution
 	// -------------------------------------------------------------------------
 
@@ -2971,6 +3479,22 @@ void FBlueprintToolsetSpec::Define()
 			check(Event.IsValid());
 			const UEdGraphPin* Then = Event->FindPin(TEXT("then"), EGPD_Output);
 			TestTrue(TEXT("Then link intact"), Then != nullptr && Then->LinkedTo.Num() == 1 && Then->LinkedTo[0]->GetOwningNode() == Print);
+		});
+
+		It(TEXT("an event id for an event the Blueprint has leaves that node where it is"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* EventNode = UBlueprintToolset::CreateNodeByPaletteId(Graph, TEXT("AddEvent|EventBeginPlay"), FIntPoint(640, 320));
+			if (!TestNotNull(TEXT("BeginPlay placed"), EventNode))
+			{
+				return;
+			}
+			const FGuid Guid = EventNode->NodeGuid;
+			SettleBlueprint(Blueprint);
+			ExpectProbeLeavesNothing(Blueprint, Graph, TEXT("AddEvent|EventBeginPlay"));
+			TestEqual(TEXT("Event keeps its position"), FIntPoint(EventNode->NodePosX, EventNode->NodePosY), FIntPoint(640, 320));
+			TestEqual(TEXT("Event keeps its GUID"), EventNode->NodeGuid, Guid);
 		});
 
 		It(TEXT("a node id probed on a composite sub-graph"), [this]()

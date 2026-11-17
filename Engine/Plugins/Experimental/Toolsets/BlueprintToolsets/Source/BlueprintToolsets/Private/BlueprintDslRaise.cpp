@@ -2,7 +2,6 @@
 
 #include "BlueprintDslRaise.h"
 
-#include "Algo/StableSort.h"
 #include "BlueprintDslShared.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -52,9 +51,16 @@ namespace UE::GraphDsl::BlueprintDsl
 			return true;
 		}
 
+		// VisitedGraphs ends the walk on a corrupt asset whose collapsed graphs contain each other.
 		void CollectLevelActorReferences(const UEdGraph& Graph, const FString& Label,
-			const TSet<const UEdGraphNode*>* ScopeNodes, TArray<FString>& OutReferences)
+			const TSet<const UEdGraphNode*>* ScopeNodes, TSet<const UEdGraph*>& VisitedGraphs, TArray<FString>& OutReferences)
 		{
+			bool bAlreadyVisited = false;
+			VisitedGraphs.Add(&Graph, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				return;
+			}
 			for (const UEdGraphNode* Node : Graph.Nodes)
 			{
 				if (!Node)
@@ -70,7 +76,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					// A scoped entry can sit inside a collapsed graph whose composite is outside the scope.
 					CollectLevelActorReferences(*Composite->BoundGraph,
-						FString::Printf(TEXT("%s/%s"), *Label, *Composite->BoundGraph->GetName()), bInScope ? nullptr : ScopeNodes, OutReferences);
+						FString::Printf(TEXT("%s/%s"), *Label, *Composite->BoundGraph->GetName()), bInScope ? nullptr : ScopeNodes, VisitedGraphs, OutReferences);
 				}
 			}
 		}
@@ -79,11 +85,18 @@ namespace UE::GraphDsl::BlueprintDsl
 	bool CheckNoLevelActorReferences(TConstArrayView<const UEdGraph*> Graphs, const TSet<const UEdGraphNode*>* ScopeNodes, FGraphDslError& OutError)
 	{
 		TArray<FString> References;
+		TArray<FString> ReferencingGraphs;
+		TSet<const UEdGraph*> VisitedGraphs;
 		for (const UEdGraph* Graph : Graphs)
 		{
 			if (Graph)
 			{
-				CollectLevelActorReferences(*Graph, Graph->GetName(), ScopeNodes, References);
+				const int32 NumBefore = References.Num();
+				CollectLevelActorReferences(*Graph, Graph->GetName(), ScopeNodes, VisitedGraphs, References);
+				if (References.Num() > NumBefore)
+				{
+					ReferencingGraphs.Add(FString::Printf(TEXT("\"%s\""), *Graph->GetName()));
+				}
 			}
 		}
 		if (References.IsEmpty())
@@ -91,7 +104,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			return true;
 		}
 		OutError = FGraphDslError::Make(ErrorCodes::LevelActorReference, EGraphDslErrorKind::BadArgs, FString::Printf(
-			TEXT("Level actor references (actor literals and actor-bound events) have no Graph DSL representation yet; edit these graphs in the Blueprint editor: %s"),
+			TEXT("Level actor references (actor literals and actor-bound events) have no Graph DSL representation yet; edit %s %s in the Blueprint editor: %s"),
+			ReferencingGraphs.Num() == 1 ? TEXT("graph") : TEXT("graphs"), *FString::Join(ReferencingGraphs, TEXT(", ")),
 			*FString::Join(References, TEXT(", "))));
 		return false;
 	}
@@ -1112,10 +1126,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				RecordEntryNodes.Add(Entry);
 			}
 		}
-		Algo::StableSort(EntryNodes, [this](const FNodeKey A, const FNodeKey B)
-		{
-			return InfoFor(A).Position.Y < InfoFor(B).Position.Y;
-		});
+		SortEntryNodesInReadOrder(EntryNodes, [this](const UEdGraphNode* Node) { return InfoFor(Node).Position; });
 
 		// Create Event targets use the same labels as their defining entries.
 		EntryLabelByFunc.Reset();
@@ -1159,6 +1170,14 @@ namespace UE::GraphDsl::BlueprintDsl
 					FString::Printf(TEXT("No entry named \"%s\" in this graph. Available: %s"), *EntryName, *NameListText(Labels)));
 				return false;
 			}
+			if (Matches.Num() > 1)
+			{
+				// Only a repeatable kind gets this far with two matches: the duplicate check below refuses the rest.
+				OutError = FGraphDslError::Make(ErrorCodes::DuplicateEntryLabel, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("%d entries in this graph share the label \"%s\", so a scope cannot pick one. Read the whole graph (drop the entry from the scope) instead."),
+					Matches.Num(), *EntryName));
+				return false;
+			}
 			const FNodeKey Target = Matches[0];
 			// An entry is isolatable only when it shares no reachable nodes with another entry.
 			const TSet<FNodeKey> Reachable = UndirectedReachableNodes(Target,
@@ -1185,13 +1204,14 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 		/** One label addresses one entry. The engine allows duplicates for some kinds (two
-		 *  input-key nodes for the same key), and a write would silently collapse them. */
+		 *  input-key nodes for the same key), and a write would silently collapse them. A
+		 *  repeatable kind prints once per node instead, and a write matches its occurrences in order. */
 		{
 			TSet<FString> SeenLabels;
 			for (const FNodeKey Entry : EntryNodes)
 			{
 				const FString Label = EntryLabel(Entry);
-				if (SeenLabels.Contains(Label.ToLower()))
+				if (SeenLabels.Contains(Label.ToLower()) && !IsRepeatableEntryLabel(Label))
 				{
 					Fail(ErrorCodes::DuplicateEntryLabel, EGraphDslErrorKind::Schema, FString::Printf(
 						TEXT("Two entries in this graph share the label \"%s\", so text cannot address them. Remove or rename one in the editor."),

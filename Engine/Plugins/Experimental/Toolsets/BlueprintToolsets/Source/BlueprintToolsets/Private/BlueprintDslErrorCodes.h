@@ -13,6 +13,10 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	// --- Asset and entry routing ---
 	inline constexpr FLazyName MacroLibraryUnsupported(TEXT("macro-library-unsupported"));
 	inline constexpr FLazyName UnsupportedGraph(TEXT("unsupported-graph"));
+	inline constexpr FLazyName WidgetDesignerUnsupported(TEXT("widget-designer-unsupported"));
+	// A function a Widget Blueprint's designer binding names may not be deleted, or have its signature changed, from text.
+	inline constexpr FLazyName BoundFunctionDelete(TEXT("bound-function-delete"));
+	inline constexpr FLazyName BoundFunctionSignature(TEXT("bound-function-signature"));
 	inline constexpr FLazyName LevelNotOpen(TEXT("level-not-open"));
 	inline constexpr FLazyName LevelActorReference(TEXT("level-actor-reference"));
 	inline constexpr FLazyName EventDeleteNeedsScope(TEXT("event-delete-needs-scope"));

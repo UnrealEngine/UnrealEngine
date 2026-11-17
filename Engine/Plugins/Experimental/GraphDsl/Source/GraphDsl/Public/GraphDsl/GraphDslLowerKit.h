@@ -92,6 +92,13 @@ namespace UE::GraphDsl::Forms
 		const TArray<FString>& ContainerHeads, TArray<FDslDocument>& OutDocuments,
 		FGraphDslError& OutError);
 
+	/** As above, but a document for which CanRepeat(Head, Name) holds, for every spelling of its name, may appear more than once; each
+	 * occurrence routes as its own document, in text order. For dialects whose graphs can hold several
+	 * entries with one identity. */
+	GRAPHDSL_API bool PartitionDocuments(const TArray<FDslForm>& Forms,
+		const TArray<FString>& ContainerHeads, TFunctionRef<bool(const FString& Head, const FString& Name)> CanRepeat,
+		TArray<FDslDocument>& OutDocuments, FGraphDslError& OutError);
+
 	// Matches the single document permitted by a scoped write. Names fold case; RequiredHead does not.
 	GRAPHDSL_API const FDslDocument* MatchScopedDocument(const TArray<FDslDocument>& Documents,
 		const FString& Scope, const FString& EntryName, const FString& RequiredHead,

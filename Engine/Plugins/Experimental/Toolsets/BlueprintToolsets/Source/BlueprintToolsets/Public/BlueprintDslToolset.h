@@ -31,7 +31,7 @@ public:
 	 * @param Scope            Sub-document selector; empty selects the whole asset.
 	 * @param bIncludePositions Include :!pos metadata on each named bind's node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FGraphDslReadResult Read(
 		const FString& AssetPath,
 		const FString& Scope = TEXT(""),
@@ -53,7 +53,7 @@ public:
 	 * @param Dsl       Complete DSL document to apply to the selected scope.
 	 * @param Scope     Sub-document selector; empty selects the whole asset.
 	 */
-	UFUNCTION(meta = (AICallable, NonTransactableToolCall), Category = "GraphDsl")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", NonTransactableToolCall), Category = "GraphDsl")
 	static FGraphDslWriteResult Write(
 		const FString& AssetPath,
 		const FString& Dsl,
@@ -75,7 +75,7 @@ public:
 	 * @param Revision  Revision token from the most recent Read/Write/Edit on this asset.
 	 * @param Scope     Sub-document selector from the operation that returned Revision.
 	 */
-	UFUNCTION(meta = (AICallable, NonTransactableToolCall), Category = "GraphDsl")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", NonTransactableToolCall), Category = "GraphDsl")
 	static FGraphDslWriteResult Edit(
 		const FString& AssetPath,
 		const TArray<FGraphDslTextReplacement>& Edits,
@@ -86,7 +86,7 @@ public:
 	 * Returns the common grammar followed by the Blueprint dialect reference. Read it before the
 	 * first Write or Edit.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FString Docs();
 
 	/**
@@ -105,12 +105,13 @@ public:
 	 * @param AssetPath Path to the Blueprint the node would be created in.
 	 * @param NodeType  Node type as it appears as a DSL call head; backticks are optional.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GraphDsl")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")
 	static FString Schema(const FString& AssetPath, const FString& NodeType);
 
 	/**
-	 * Returns a line diff between two Blueprints' graphs, as DSL, and their class defaults. Empty
-	 * when they match.
+	 * Returns a line diff of two Blueprints: their graphs as DSL, their macro graphs as one line per
+	 * node, and their class defaults. A line that differs only in whitespace or letter case is shown
+	 * old and new, each between bars. Empty when they match.
 	 *
 	 * @param OldAssetPath Path to the Blueprint on the old side of the diff.
 	 * @param NewAssetPath Path to the Blueprint on the new side of the diff.
@@ -123,7 +124,7 @@ public:
 	 * (case and spaces ignored), with each one's palette category and name. The reference, not the
 	 * palette name, is what goes in a Write or Edit call head.
 	 *
-	 * @param AssetPath Path to the Blueprint whose event graph (else first function graph) is searched.
+	 * @param AssetPath Path to the Blueprint whose main event graph (else first other event graph, else first function graph) is searched.
 	 * @param Query     Text to look for, e.g. "print string".
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GraphDsl")

@@ -16,6 +16,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
 #include "GraphDiffControl.h"
 #include "K2Node_CallParentFunction.h"
 #include "K2Node_ComponentBoundEvent.h"
@@ -29,7 +30,9 @@
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "LayeredBlueprintLayoutLibrary.h"
+#include "Logging/TokenizedMessage.h"
 #include "Misc/PackageName.h"
 #include "PackageTools.h"
 #include "Serialization/JsonReader.h"
@@ -41,6 +44,7 @@
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetPermissionProvider.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -189,6 +193,29 @@ namespace
 			}
 		}
 		return Message;
+	}
+
+	/**
+	 * Raises and returns false when Type is a class, struct or enum that a Blueprint variable cannot hold. TypeName, when set,
+	 * is the type text that named it.
+	 */
+	bool CheckBlueprintType(const UObject* Type, const FString& TypeName = FString())
+	{
+		const UClass* Class = Cast<UClass>(Type);
+		const UScriptStruct* Struct = Cast<UScriptStruct>(Type);
+		const UEnum* Enum = Cast<UEnum>(Type);
+		const bool bAllowed = Class ? UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Class)
+			: Struct ? UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Struct)
+			: Enum ? UEdGraphSchema_K2::IsAllowableBlueprintVariableType(Enum)
+			: true;
+		if (!bAllowed)
+		{
+			const FString Named = TypeName.IsEmpty() ? FString() : FString::Printf(TEXT("Type \"%s\" names "), *TypeName);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s%s, which is not a Blueprint type (it is not marked BlueprintType), so no variable or param can hold it."),
+				*Named, *UE::BlueprintReferences::GetTypeReference(*Type)));
+		}
+		return bAllowed;
 	}
 }
 
@@ -637,6 +664,23 @@ FString UBlueprintToolset::SummarizeOptions(const TArray<FString>& Items, const 
 // Blueprint creation, compilation, and graph listing
 // -------------------------------------------------------------------------
 
+bool UBlueprintToolset::RequirePaletteGraph(UEdGraph* Graph)
+{
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
+		return false;
+	}
+	const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
+	if (Blueprint && !Blueprint->GeneratedClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Blueprint %s has no generated class, so graph %s has no node palette. Compile the Blueprint with %s first."),
+			*Blueprint->GetName(), *Graph->GetName(), *GET_FUNCTION_NAME_CHECKED(UBlueprintToolset, CompileBlueprint).ToString()));
+		return false;
+	}
+	return true;
+}
+
 UBlueprint* UBlueprintToolset::Create(const FString& FolderPath, const FString& AssetName, UClass* AssetType)
 {
 	if (!AssetType || !AssetType->IsChildOf(UObject::StaticClass()))
@@ -671,37 +715,81 @@ UBlueprint* UBlueprintToolset::Create(const FString& FolderPath, const FString& 
 	return Blueprint;
 }
 
-void UBlueprintToolset::CompileBlueprint(UBlueprint* Blueprint, bool bWarningsAsErrors)
+TArray<FString> UBlueprintToolset::CompileBlueprint(UBlueprint* Blueprint, bool bWarningsAsErrors)
 {
 	if (!Blueprint)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
-		return;
+		return {};
 	}
-	UBlueprintEditorLibrary::CompileBlueprint(Blueprint);
-	if (Blueprint->Status == BS_UpToDate)
+	FCompilerResultsLog Results;
+	UBlueprintEditorLibrary::CompileBlueprintWithResults(Blueprint, Results);
+	// The skeleton and full passes report many messages twice, so each line is kept once.
+	TArray<FString> Errors;
+	TArray<FString> Warnings;
+	for (const TSharedRef<FTokenizedMessage>& Message : Results.Messages)
 	{
-		return;
-	}
-	if (Blueprint->Status == BS_UpToDateWithWarnings && !bWarningsAsErrors)
-	{
-		return;
-	}
-	TArray<FString> ErrorMsgs;
-	for (UEdGraph* Graph : UBlueprintEditorLibrary::ListGraphs(Blueprint))
-	{
-		if (UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(Graph))
+		const EMessageSeverity::Type Severity = Message->GetSeverity();
+		if (Severity != EMessageSeverity::Error && Severity != EMessageSeverity::Warning)
 		{
-			TArray<UK2Node*> ErrorNodes;
-			Editor->ListNodesWithErrors(ErrorNodes);
-			for (UK2Node* Node : ErrorNodes)
+			continue;
+		}
+		// ToText spells the severity word when the message has no leading severity token, so the text is built from the other tokens; stripping
+		// the word from ToText's result would also cut a message whose first word merely starts with it ("ErrorHandler ...").
+		FString Text;
+		const TArray<TSharedRef<IMessageToken>>& Tokens = Message->GetMessageTokens();
+		for (int32 Index = 0; Index < Tokens.Num(); ++Index)
+		{
+			if (Index == 0 && Tokens[Index]->GetType() == EMessageToken::Severity)
 			{
-				ErrorMsgs.Add(Node->ErrorMsg);
+				continue;
+			}
+			Text += TEXT(" ") + Tokens[Index]->ToText().ToString();
+		}
+		TArray<FString> Words;
+		Text.ParseIntoArrayWS(Words);
+		const FString Line = FString::Join(Words, TEXT(" "));
+		if (!Line.IsEmpty())
+		{
+			(Severity == EMessageSeverity::Error ? Errors : Warnings).AddUnique(Line);
+		}
+	}
+	if (Errors.IsEmpty() && Blueprint->Status == BS_Error)
+	{
+		for (UEdGraph* Graph : UBlueprintEditorLibrary::ListGraphs(Blueprint))
+		{
+			if (UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(Graph))
+			{
+				TArray<UK2Node*> ErrorNodes;
+				Editor->ListNodesWithErrors(ErrorNodes);
+				for (const UK2Node* Node : ErrorNodes)
+				{
+					Errors.AddUnique(Node->ErrorMsg);
+				}
 			}
 		}
 	}
-	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Blueprint %s failed to compile. Compile Errors: %s"),
-		*Blueprint->GetName(), *FString::Join(ErrorMsgs, TEXT("; "))));
+	TArray<FString> Messages;
+	Messages.Reserve(Errors.Num() + Warnings.Num());
+	for (const FString& Error : Errors)
+	{
+		Messages.Add(TEXT("Error: ") + Error);
+	}
+	for (const FString& Warning : Warnings)
+	{
+		Messages.Add(TEXT("Warning: ") + Warning);
+	}
+	if (Blueprint->Status == BS_Error)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Blueprint %s failed to compile. Compile Errors: %s"),
+			*Blueprint->GetName(), *FString::Join(Messages, TEXT("; "))));
+	}
+	else if (bWarningsAsErrors && (!Warnings.IsEmpty() || Blueprint->Status == BS_UpToDateWithWarnings))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Blueprint %s compiled with warnings, which bWarningsAsErrors treats as errors. Compile Warnings: %s"),
+			*Blueprint->GetName(), *FString::Join(Messages, TEXT("; "))));
+	}
+	return Messages;
 }
 
 UObject* UBlueprintToolset::GetDefaultObject(UBlueprint* Blueprint)
@@ -1309,7 +1397,7 @@ FBlueprintPinID UBlueprintToolset::AddFunctionParam(UEdGraph* Graph, const FStri
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return FBlueprintPinID();
 	}
-	TOptional<FEdGraphPinType> PinType = MakeVariableType(ParamType);
+	TOptional<FEdGraphPinType> PinType = MakeVariableType(ParamType, Options.ContainerType, true);
 	if (!PinType.IsSet())
 	{
 		return FBlueprintPinID();
@@ -1379,6 +1467,10 @@ FBlueprintPinID UBlueprintToolset::AddStructFunctionParam(UEdGraph* Graph, const
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph and StructType must not be null."));
 		return FBlueprintPinID();
 	}
+	if (!CheckBlueprintType(StructType))
+	{
+		return FBlueprintPinID();
+	}
 	return AddFunctionParamWithType(Graph, ParamName, UBlueprintEditorLibrary::GetStructType(StructType), bInputParam, Options);
 }
 
@@ -1387,6 +1479,10 @@ FBlueprintPinID UBlueprintToolset::AddObjectFunctionParam(UEdGraph* Graph, const
 	if (!Graph || !ObjectClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph and ObjectClass must not be null."));
+		return FBlueprintPinID();
+	}
+	if (!CheckBlueprintType(ObjectClass))
+	{
 		return FBlueprintPinID();
 	}
 	return AddFunctionParamWithType(Graph, ParamName, UBlueprintEditorLibrary::GetObjectReferenceType(ObjectClass), bInputParam, Options);
@@ -1923,9 +2019,8 @@ FString UBlueprintToolset::CanonicalizeTypeId(UEdGraph* Graph, const FString& Ty
 
 TArray<FString> UBlueprintToolset::FindNodeTypes(UEdGraph* Graph, const FString& TypeIdFilter, TOptional<TArray<FBlueprintPinID>> ContextPins)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return {};
 	}
 	const FString FilterLower = TypeIdFilter.ToLower();
@@ -1985,9 +2080,8 @@ FBlueprintNodeInfo UBlueprintToolset::ProbeNodePins(UEdGraph* Graph, TFunctionRe
 
 TArray<FBlueprintNodeReferenceMatch> UBlueprintToolset::FindNodeReferences(UEdGraph* Graph, const FString& Query, TOptional<TArray<FBlueprintPinID>> ContextPins)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return {};
 	}
 	if (Query.TrimStartAndEnd().IsEmpty())
@@ -2021,9 +2115,8 @@ TArray<FBlueprintNodeReferenceMatch> UBlueprintToolset::FindNodeReferences(UEdGr
 
 TArray<FBlueprintNodeReferenceMatch> UBlueprintToolset::FindReferencesForPaletteEntry(UEdGraph* Graph, const FString& MenuText)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return {};
 	}
 	return UE::BlueprintReferences::FindReferencesForPaletteEntry(*Graph, MenuText);
@@ -2051,9 +2144,8 @@ FBlueprintNodeInfo UBlueprintToolset::GetNodeTypePinsByPaletteId(UEdGraph* Graph
 
 TArray<FString> UBlueprintToolset::FindNodeCategories(UEdGraph* Graph, TOptional<FString> CategoryFilter, TOptional<TArray<FBlueprintPinID>> ContextPins)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return {};
 	}
 	const FString FilterLower = CategoryFilter.Get(FString()).ToLower();
@@ -2485,9 +2577,8 @@ FString UBlueprintToolset::CreateNodeRefusal(UEdGraph* Graph, const FString& Ref
 
 UEdGraphNode* UBlueprintToolset::CreateNode(UEdGraph* Graph, const FString& Reference, const FIntPoint& Pos)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return nullptr;
 	}
 	// The library goes first: a family reference such as "InstancedStruct|<Function>" is shaped like a palette id.
@@ -2505,9 +2596,8 @@ UEdGraphNode* UBlueprintToolset::CreateNode(UEdGraph* Graph, const FString& Refe
 
 UEdGraphNode* UBlueprintToolset::CreateNodeByPaletteId(UEdGraph* Graph, const FString& TypeId, const FIntPoint& Pos, UClass* DeclaringClass)
 {
-	if (!Graph)
+	if (!RequirePaletteGraph(Graph))
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return nullptr;
 	}
 	UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(Graph);
@@ -2960,6 +3050,22 @@ void UBlueprintToolset::ConnectPins(const FBlueprintPinID& OutputPin, const FBlu
 	}
 	UEdGraphNode* OutNode = UBlueprintGraphPinLibrary::GetOwningNode(Out);
 	UEdGraphNode* InNode = UBlueprintGraphPinLibrary::GetOwningNode(In);
+	const auto ObjectClass = [](const FBlueprintGraphPin& Pin) -> const UClass*
+	{
+		const FEdGraphPinType Type = UBlueprintGraphPinLibrary::GetPinType(Pin);
+		const bool bObject = Type.PinCategory == UEdGraphSchema_K2::PC_Object || Type.PinCategory == UEdGraphSchema_K2::PC_Interface;
+		return bObject && !Type.IsContainer() ? Cast<UClass>(Type.PinSubCategoryObject.Get()) : nullptr;
+	};
+	const UClass* Produced = ObjectClass(Out);
+	const UClass* Needed = ObjectClass(In);
+	if (Produced && Needed && Needed != Produced && Needed->IsChildOf(Produced))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Could not connect \"%s\".%s to \"%s\".%s: the input needs a %s, a subclass of the output's class. ")
+			TEXT("Insert a cast between them: CreateNode with the reference \"%s\", then connect the output to its Object input and its typed output to the input."),
+			*NodeTitleString(OutNode), *PinLabel(Out, OutputPin), *NodeTitleString(InNode), *PinLabel(In, InputPin), *UE::BlueprintReferences::GetTypeReference(*Needed),
+			*UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Cast, UE::BlueprintReferences::GetTypeReference(*Needed))));
+		return;
+	}
 	const bool bOutIsExec = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Out).ToString() == TEXT("Exec");
 	const bool bInIsExec = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(In).ToString() == TEXT("Exec");
 	FString Reason;
@@ -3135,8 +3241,45 @@ UObject* UBlueprintToolset::ResolveEnumOrStruct(const FString& TypeName)
 	return nullptr;
 }
 
-TOptional<FEdGraphPinType> UBlueprintToolset::MakeVariableType(const FString& TypeName)
+TOptional<FEdGraphPinType> UBlueprintToolset::MakeVariableType(const FString& TypeName, TOptional<EBlueprintContainerType> ContainerType, bool bForParam)
 {
+	const auto RefuseByRef = [&TypeName, bForParam]()
+	{
+		UKismetSystemLibrary::RaiseScriptError(bForParam
+			? FString::Printf(TEXT("Type \"%s\" ends in \" (by ref)\". Spell the type without it, and set Options.bPassByReference to pass the param by reference."), *TypeName)
+			: FString::Printf(TEXT("Type \"%s\" ends in \" (by ref)\", which a variable cannot be. Spell the type without it."), *TypeName));
+	};
+
+	// Recognised before either parsing path, so a shorthand that only the fallback reads, such as "int (by ref)", is refused the same way as type words.
+	if (TypeName.EndsWith(TEXT(" (by ref)"), ESearchCase::IgnoreCase))
+	{
+		RefuseByRef();
+		return {};
+	}
+
+	FEdGraphPinType Read;
+	FString WordingError;
+	if (UE::BlueprintReferences::PinTypeFromText(TypeName, Read, WordingError))
+	{
+		if (Read.bIsReference)
+		{
+			RefuseByRef();
+			return {};
+		}
+		if (Read.IsContainer() && ContainerType.IsSet())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+				"Type \"%s\" already names a container, and Options.ContainerType asks for another. Leave ContainerType unset, or spell only the element type."),
+				*TypeName));
+			return {};
+		}
+		if (!CheckBlueprintType(Read.PinSubCategoryObject.Get(), TypeName) || !CheckBlueprintType(Read.PinValueType.TerminalSubCategoryObject.Get(), TypeName))
+		{
+			return {};
+		}
+		return Read;
+	}
+
 	FString Normalized = TypeName.ToLower();
 	if (Normalized == TEXT("float")) { Normalized = TEXT("real"); }
 
@@ -3168,8 +3311,12 @@ TOptional<FEdGraphPinType> UBlueprintToolset::MakeVariableType(const FString& Ty
 		return {};
 	}
 	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
-		"Unknown type \"%s\". Supported: bool, int, float, byte, name, string, text, Vector, Rotator, Transform, Vector2D, LinearColor, or the name or object path of any UEnum or UScriptStruct (e.g. \"EMyEnum\" or \"/Script/MyModule.EMyEnum\")."),
-		*TypeName));
+		"Unknown type \"%s\". Spell a type as the Blueprint editor words it, such as \"Integer\", \"Float\", \"Boolean\", \"String\", \"Vector Structure\", "
+		"\"Actor Object Reference\", \"Pawn Class Reference\", \"Actor Soft Object Reference\", \"Array of Integer\" or \"Map of Name to Float\"; "
+		"a native class, struct or enum by its native name, such as \"SceneComponent Object Reference\", and an asset by its /Package/Asset path. "
+		"The shorthands bool, int, float, byte, name, string, text, Vector, Rotator, Transform, Vector2D and LinearColor, and the name or object path "
+		"of a UEnum or UScriptStruct, are also accepted. Reading it as type words: %s"),
+		*TypeName, *WordingError));
 	return {};
 }
 
@@ -3246,6 +3393,20 @@ void UBlueprintToolset::AddVariableWithType(UBlueprint* Blueprint, const FString
 {
 	VarType = ApplyContainer(VarType, Options.ContainerType);
 	UEdGraph* Graph = Options.Graph.IsSet() ? Options.Graph.GetValue().Get() : nullptr;
+	if (!Graph)
+	{
+		const TCHAR* Kind = Blueprint->BlueprintType == BPTYPE_FunctionLibrary ? TEXT("Blueprint Function Library")
+			: Blueprint->BlueprintType == BPTYPE_Interface ? TEXT("Blueprint Interface")
+			: Blueprint->BlueprintType == BPTYPE_MacroLibrary ? TEXT("Blueprint Macro Library")
+			: nullptr;
+		if (Kind)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("\"%s\" is a %s, which cannot hold member variables.%s"),
+				*Blueprint->GetName(), Kind, Blueprint->BlueprintType == BPTYPE_FunctionLibrary
+					? TEXT(" Set Options.Graph to add a local variable to one of its functions.") : TEXT("")));
+			return;
+		}
+	}
 	const bool bReadOnly = Options.bReadOnly.Get(false);
 	if (bReadOnly && Graph)
 	{
@@ -3288,36 +3449,122 @@ void UBlueprintToolset::AddVariableWithType(UBlueprint* Blueprint, const FString
 	}
 }
 
-void UBlueprintToolset::AddVariable(UBlueprint* Blueprint, const FString& Name, const FString& TypeName, const FBlueprintAddVariableOptions& Options)
+void UBlueprintToolset::AddVariable(UBlueprint* Blueprint, const FString& VariableName, const FString& TypeName, const FBlueprintAddVariableOptions& Options)
 {
 	if (!Blueprint)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
 		return;
 	}
-	TOptional<FEdGraphPinType> VarType = MakeVariableType(TypeName);
+	TOptional<FEdGraphPinType> VarType = MakeVariableType(TypeName, Options.ContainerType, false);
 	if (!VarType.IsSet()) { return; }
-	AddVariableWithType(Blueprint, Name, VarType.GetValue(), Options);
+	AddVariableWithType(Blueprint, VariableName, VarType.GetValue(), Options);
 }
 
-void UBlueprintToolset::AddStructVariable(UBlueprint* Blueprint, const FString& Name, UScriptStruct* StructType, const FBlueprintAddVariableOptions& Options)
+void UBlueprintToolset::AddStructVariable(UBlueprint* Blueprint, const FString& VariableName, UScriptStruct* StructType, const FBlueprintAddVariableOptions& Options)
 {
 	if (!Blueprint || !StructType)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint and StructType must not be null."));
 		return;
 	}
-	AddVariableWithType(Blueprint, Name, UBlueprintEditorLibrary::GetStructType(StructType), Options);
+	if (!CheckBlueprintType(StructType))
+	{
+		return;
+	}
+	AddVariableWithType(Blueprint, VariableName, UBlueprintEditorLibrary::GetStructType(StructType), Options);
 }
 
-void UBlueprintToolset::AddObjectVariable(UBlueprint* Blueprint, const FString& Name, UClass* ObjectClass, const FBlueprintAddVariableOptions& Options)
+void UBlueprintToolset::AddObjectVariable(UBlueprint* Blueprint, const FString& VariableName, UClass* ObjectClass, const FBlueprintAddVariableOptions& Options)
 {
 	if (!Blueprint || !ObjectClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint and ObjectClass must not be null."));
 		return;
 	}
-	AddVariableWithType(Blueprint, Name, UBlueprintEditorLibrary::GetObjectReferenceType(ObjectClass), Options);
+	if (!CheckBlueprintType(ObjectClass))
+	{
+		return;
+	}
+	AddVariableWithType(Blueprint, VariableName, UBlueprintEditorLibrary::GetObjectReferenceType(ObjectClass), Options);
+}
+
+void UBlueprintToolset::ChangeVariableType(UBlueprint* Blueprint, const FString& VariableName, const FString& TypeText)
+{
+	if (!Blueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Blueprint must not be null."));
+		return;
+	}
+	if (!AssertVariableExists(Blueprint, VariableName))
+	{
+		return;
+	}
+	const FName VarName(*VariableName);
+	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VarName);
+	if (VarIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"\"%s\" in \"%s\" is a component, not a member variable, so ChangeVariableType cannot retype it. Pass a member variable from ListVariables that is not a component."),
+			*VariableName, *Blueprint->GetName()));
+		return;
+	}
+	if (Blueprint->NewVariables[VarIndex].VarType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"\"%s\" in \"%s\" is an event dispatcher, not a member variable, so ChangeVariableType cannot retype it. Pass a member variable from ListVariables that is not an event dispatcher."),
+			*VariableName, *Blueprint->GetName()));
+		return;
+	}
+	const TOptional<FEdGraphPinType> NewType = MakeVariableType(TypeText, {}, false);
+	if (!NewType.IsSet())
+	{
+		return;
+	}
+	if (Blueprint->NewVariables[VarIndex].VarType == NewType.GetValue())
+	{
+		return;
+	}
+
+	// Loaded Blueprints that inherit the variable hold getters and setters of it too.
+	TArray<UBlueprint*> ChildBlueprints;
+	for (TObjectIterator<UBlueprint> BlueprintIt; BlueprintIt; ++BlueprintIt)
+	{
+		if (*BlueprintIt == Blueprint || !BlueprintIt->ParentClass)
+		{
+			continue;
+		}
+		TArray<UBlueprint*> Ancestors;
+		UBlueprint::GetBlueprintHierarchyFromClass(BlueprintIt->ParentClass, Ancestors);
+		if (Ancestors.Contains(Blueprint))
+		{
+			ChildBlueprints.Add(*BlueprintIt);
+		}
+	}
+	TArray<UBlueprint*> Holders = ChildBlueprints;
+	Holders.Add(Blueprint);
+	TArray<UK2Node*> VariableNodes;
+	for (const UBlueprint* Holder : Holders)
+	{
+		TArray<UK2Node*> Nodes;
+		FBlueprintEditorUtils::GetAllNodesOfClass<UK2Node>(Holder, Nodes);
+		VariableNodes.Append(Nodes.FilterByPredicate([&VarName](const UK2Node* Node) { return Node->ReferencesVariable(VarName, nullptr); }));
+	}
+
+	UBlueprintEditorLibrary::ChangeMemberVariableType(Blueprint, VarName, NewType.GetValue());
+	// The library regenerates the skeleton class before it stores the new type, so regenerate it again
+	// for the nodes below to read the new type from it.
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	for (UBlueprint* ChildBlueprint : ChildBlueprints)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(ChildBlueprint);
+	}
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	for (UK2Node* VariableNode : VariableNodes)
+	{
+		Schema->ReconstructNode(*VariableNode, /*bIsBatchRequest=*/true);
+	}
+	InvalidateNodeTypeCache(Blueprint);
 }
 
 TArray<FBlueprintVariableInfo> UBlueprintToolset::ListVariables(UBlueprint* Blueprint, TOptional<EBlueprintVariableScope> Scope, UEdGraph* Graph, bool bIncludeInherited)
@@ -3475,7 +3722,7 @@ void UBlueprintToolset::SetVariableTooltip(UBlueprint* Blueprint, const FString&
 	UBlueprintEditorLibrary::SetBlueprintVariableTooltip(Blueprint, FName(*VariableName), Tooltip, Graph);
 }
 
-void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& Name, UEdGraph* Graph)
+void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& VariableName, UEdGraph* Graph)
 {
 	if (!Blueprint)
 	{
@@ -3486,30 +3733,30 @@ void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& Nam
 	{
 		UBlueprintGraphEditor* Editor = FunctionGraphEditor(Graph);
 		if (!Editor) { return; }
-		if (!Editor->RemoveLocalVariable(FName(*Name)))
+		if (!Editor->RemoveLocalVariable(FName(*VariableName)))
 		{
 			TArray<FString> Names = VariableNames(Blueprint, EBlueprintVariableScope::Local, Graph).Get(TArray<FString>());
 			Names.Sort();
-			SortStringsClosestTo(Names, Name);
+			SortStringsClosestTo(Names, VariableName);
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
 				"Local variable \"%s\" not found in graph \"%s\". Available local variables: %s"),
-				*Name, *Graph->GetName(), *SummarizeOptions(Names, TEXT("call ListVariables"))));
+				*VariableName, *Graph->GetName(), *SummarizeOptions(Names, TEXT("call ListVariables"))));
 			return;
 		}
 		InvalidateNodeTypeCache(Blueprint);
 		return;
 	}
-	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, FName(*Name)) == INDEX_NONE)
+	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, FName(*VariableName)) == INDEX_NONE)
 	{
 		TArray<FString> Names = VariableNames(Blueprint, EBlueprintVariableScope::Member, nullptr).Get(TArray<FString>());
 		Names.Sort();
-		SortStringsClosestTo(Names, Name);
+		SortStringsClosestTo(Names, VariableName);
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
 			"Member variable \"%s\" not found in \"%s\". Available variables: %s"),
-			*Name, *Blueprint->GetName(), *SummarizeOptions(Names, TEXT("call ListVariables and ListEventDispatchers"))));
+			*VariableName, *Blueprint->GetName(), *SummarizeOptions(Names, TEXT("call ListVariables and ListEventDispatchers"))));
 		return;
 	}
-	FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, FName(*Name));
+	FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, FName(*VariableName));
 	InvalidateNodeTypeCache(Blueprint);
 }
 

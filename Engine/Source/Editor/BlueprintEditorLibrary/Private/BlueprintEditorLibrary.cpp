@@ -11,6 +11,7 @@
 #include "BlueprintEditorModule.h"
 #include "BlueprintEditor.h"
 #include "Kismet2/CompilerResultsLog.h"
+#include "Misc/ITransaction.h"
 #include "AnimGraphNode_Base.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
@@ -650,9 +651,25 @@ bool UBlueprintEditorLibrary::CompileBlueprint(UBlueprint* Blueprint)
 	{
 		return false;
 	}
+	// A compile inside a caller's transaction would record the reinstanced actors, and undoing it
+	// would remove them from their level while the actors they replaced are already gone.
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
 	// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
 	EBlueprintCompileOptions Flags = EBlueprintCompileOptions::SkipSave;
 	FKismetEditorUtilities::CompileBlueprint(Blueprint, Flags);
+	return Blueprint->Status != BS_Error;
+}
+
+bool UBlueprintEditorLibrary::CompileBlueprintWithResults(UBlueprint* Blueprint, FCompilerResultsLog& OutResults)
+{
+	if (!Blueprint)
+	{
+		return false;
+	}
+	// Kept out of a caller's transaction, as CompileBlueprint is.
+	TGuardValue<ITransaction*> NoTransaction(GUndo, nullptr);
+	// Skip saving this to avoid possible tautologies when saving and allow the user to manually save
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave, &OutResults);
 	return Blueprint->Status != BS_Error;
 }
 
@@ -2637,6 +2654,11 @@ FEdGraphPinType UBlueprintEditorLibrary::GetBasicTypeByName(FName TypeName)
 		UEdGraphSchema_K2::PC_String,
 		UEdGraphSchema_K2::PC_Text,
 	};
+	// "float" and "double" name the two precisions of the real category.
+	if (TypeName == UEdGraphSchema_K2::PC_Float || TypeName == UEdGraphSchema_K2::PC_Double)
+	{
+		TypeName = UEdGraphSchema_K2::PC_Real;
+	}
 	if(!PrimitiveTypes.Contains(TypeName))
 	{
 		UE_LOGF(LogBlueprintEditorLib, Warning, "Primitive type: %ls not recognized, defaulting to int", *TypeName.ToString());

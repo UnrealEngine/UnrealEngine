@@ -591,14 +591,18 @@ void FBlueprintDslToolsetSpec::Define()
 			TestNotNull(TEXT("edited statement"), PrintOf(*A, TEXT("goodbye")));
 		});
 
-		It(TEXT("takes the whole-document path for a new entry"), [this]()
+		// The Blueprint domain matches statements, so a new entry rebuilds only itself.
+		It(TEXT("rebuilds only a new entry and keeps the others' nodes"), [this]()
 		{
 			UBlueprint* A = Make(TEXT("A"));
-			UBlueprint* B = Make(TEXT("B"));
-			const FGraphDslWriteResult Edited = EditAndCompare(A, B, TwoEventsDsl, TEXT("(event `Stable`"),
-				TEXT("(event Added\n\t(KismetSystemLibrary.PrintString \"new\"))\n\n(event `Stable`"));
-			TestTrue(TEXT("whole-document path"), HasWarning(Edited.Warnings, FullRebuild));
-			TestTrue(TEXT("added"), Edited.Dsl.Contains(TEXT("Added")));
+			const FGraphDslWriteResult Written = Write(A, TwoEventsDsl);
+			UEdGraphNode* Stable = PrintOf(*A, TEXT("left alone"));
+			UEdGraphNode* Edited = PrintOf(*A, TEXT("hello"));
+			const FGraphDslWriteResult Result = Edit(A, TEXT("(event `Stable`"),
+				TEXT("(event Added\n\t(KismetSystemLibrary.PrintString \"new\"))\n\n(event `Stable`"), Written.Revision);
+			TestFalse(TEXT("no whole-document path"), HasWarning(Result.Warnings, FullRebuild));
+			TestNotNull(TEXT("added"), PrintOf(*A, TEXT("new")));
+			TestTrue(TEXT("the other entries keep their nodes"), Stable && PrintOf(*A, TEXT("left alone")) == Stable && Edited && PrintOf(*A, TEXT("hello")) == Edited);
 		});
 
 		// A :default edit has no granular op, so it rebuilds the entry, which sets a default the function declares itself.

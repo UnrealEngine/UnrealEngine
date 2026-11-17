@@ -895,6 +895,12 @@ namespace UE::GraphDsl::BlueprintDsl
 		return FString(UE::BlueprintReferences::CustomEventPrefix) + Label;
 	}
 
+	bool IsRepeatableEntryLabel(const FString& Label)
+	{
+		// The family prefix is canonical, as entry creation reads it; only the label after it folds case, like the duplicate checks.
+		return Label.StartsWith(UE::BlueprintReferences::WidgetAnimationEventPrefix, ESearchCase::CaseSensitive);
+	}
+
 	namespace
 	{
 		// The member-op kind each wrapping verb stands for; verbs that head their own statement forms have none.
@@ -1201,10 +1207,15 @@ namespace UE::GraphDsl::BlueprintDsl
 	bool ParseStringTableForm(const FDslForm& Form, FString& OutTableId, FString& OutKey, FString& OutError)
 	{
 		if (!IsStringTableForm(Form) || Form.Items.Num() != 3
-			|| Form.Items[1].Kind != EDslFormKind::String || Form.Items[2].Kind != EDslFormKind::String
-			|| Form.Items[1].StringValue.IsEmpty() || Form.Items[2].StringValue.IsEmpty())
+			|| Form.Items[1].Kind != EDslFormKind::String || Form.Items[2].Kind != EDslFormKind::String)
 		{
 			OutError = FString::Printf(TEXT("%s is not a string table entry - spell one as (loctable \"TableId\" \"Key\")"), *DescribeForm(Form));
+			return false;
+		}
+		if (Form.Items[1].StringValue.IsEmpty() || Form.Items[2].StringValue.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("%s names no %s - spell the entry's table id and key, as in (loctable \"TableId\" \"Key\")"),
+				*DescribeForm(Form), Form.Items[1].StringValue.IsEmpty() ? TEXT("table id") : TEXT("key"));
 			return false;
 		}
 		OutTableId = Form.Items[1].StringValue;
@@ -1435,4 +1446,10 @@ namespace UE::GraphDsl::BlueprintDsl
 		return Members;
 	}
 
+	FString WidgetDesignerRefusalMessage(const FString& Name)
+	{
+		return FString::Printf(TEXT("\"%s\" is Widget Blueprint designer data (the widget tree, property bindings, and animation tracks), ")
+			TEXT("which the Blueprint Graph DSL doesn't edit; edit it in the Widget Blueprint editor's Designer. ")
+			TEXT("Script graphs read widget and animation variables through their getters."), *Name);
+	}
 }

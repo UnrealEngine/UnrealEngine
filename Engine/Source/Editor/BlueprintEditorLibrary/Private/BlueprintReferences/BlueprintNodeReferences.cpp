@@ -64,12 +64,25 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
 #include "Subsystems/Subsystem.h"
+#include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::BlueprintReferences::Private
 {
+	UClass* WidgetAnimationEventClass()
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = FindObject<UClass>(FTopLevelAssetPath(TEXT("/Script/UMGEditor"), TEXT("K2Node_WidgetAnimationEvent")));
+		}
+		return Cached.Get();
+	}
+
 	namespace
 	{
 		FName DeclaringTimeline()
@@ -87,6 +100,7 @@ namespace UE::BlueprintReferences::Private
 			{ &UK2Node_FunctionEntry::StaticClass, EBuiltInRole::Entry, EReferenceVerb::None, true, nullptr },
 			{ &UK2Node_CustomEvent::StaticClass, EBuiltInRole::Entry, EReferenceVerb::None, false, nullptr },
 			{ &UK2Node_ComponentBoundEvent::StaticClass, EBuiltInRole::Entry, EReferenceVerb::None, false, nullptr },
+			{ &WidgetAnimationEventClass, EBuiltInRole::Entry, EReferenceVerb::None, false, nullptr },
 			{ &UK2Node_Timeline::StaticClass, EBuiltInRole::Anchor, EReferenceVerb::None, false, &DeclaringTimeline },
 			{ &UK2Node_AddComponent::StaticClass, EBuiltInRole::Anchor, EReferenceVerb::None, false, &DeclaringComponent },
 			{ &UK2Node_AddDelegate::StaticClass, EBuiltInRole::Plain, EReferenceVerb::Add, false, nullptr },
@@ -272,7 +286,8 @@ namespace UE::BlueprintReferences::Private
 		}
 
 		// Creation builds a dispatcher handler as a custom event with the dispatcher's parameters as output pins and keeps no link to it, so an
-		// event whose pins are a dispatcher's parameters reads back as that dispatcher's handler. When several match, the first wins: the
+		// event whose pins are a dispatcher's parameters reads back as that dispatcher's handler, unless creation would refuse a handler of it
+		// on this Blueprint (an inherited private dispatcher), which leaves a plain custom event. When several match, the first wins: the
 		// Blueprint's own class before its parents, each in declaration order. A custom event without pins is a plain custom event, which
 		// creation rebuilds as it is.
 		FString DispatcherHandlerIdentity(const UK2Node_CustomEvent& CustomEvent, const UBlueprint& Blueprint)
@@ -287,7 +302,7 @@ namespace UE::BlueprintReferences::Private
 			for (TFieldIterator<FMulticastDelegateProperty> It(Scope); It; ++It)
 			{
 				const UFunction* Signature = It->SignatureFunction.Get();
-				if (!Signature || !MemberOperationRefusal(**It, *Scope, EReferenceVerb::Add).IsEmpty())
+				if (!Signature || !MemberOperationRefusal(**It, *Scope, EReferenceVerb::Add, Blueprint).IsEmpty())
 				{
 					continue;
 				}
@@ -343,6 +358,14 @@ namespace UE::BlueprintReferences::Private
 						+ BoundEventNode->DelegatePropertyName.ToString();
 				}
 				return FString();
+			}
+			if (Node.GetClass() == WidgetAnimationEventClass())
+			{
+				// A binding to an animation the Blueprint no longer has names nothing; the compiled binding would not find it either.
+				FWidgetAnimationEventFields Fields;
+				const UClass* SelfClass = BlueprintSelfScope(Blueprint);
+				return ReadWidgetAnimationEventFields(Node, Fields) && SelfClass && FindFProperty<FObjectProperty>(SelfClass, Fields.Animation)
+					? MakeWidgetAnimationEventIdentity(Fields) : FString();
 			}
 			if (const UK2Node_Event* EventNode = Node.IsA<UK2Node_ActorBoundEvent>() ? nullptr : Cast<UK2Node_Event>(&Node))
 			{
@@ -453,6 +476,8 @@ namespace UE::BlueprintReferences::Private
 			return FString();
 		}
 		const EReferenceVerb Verb = VerbForNodeClass(*Spawner.NodeClass.Get());
+		// Rows read the spawner's template node.
+		const FTemplateCacheScope TemplateScope;
 		const FString Body = Row.FromSpawner(Spawner);
 		return Body.IsEmpty() || Verb == EReferenceVerb::None ? FString() : MakeReference(Verb, Body);
 	}
@@ -501,8 +526,23 @@ namespace UE::BlueprintReferences::Private
 		}
 	}
 
-	FString MemberOperationRefusal(const FProperty& Property, const UClass& Scope, EReferenceVerb Verb)
+	FString MemberOperationRefusal(const FProperty& Property, const UClass& Scope, EReferenceVerb Verb, const UBlueprint& Accessor)
 	{
+		// Mirrors the palette's access filter: private members belong to their own class, protected ones to it and its subclasses.
+		const UClass* PropertyOwner = Property.GetOwnerClass();
+		const UClass* AccessorClass = AuthoritativeOrSelf(BlueprintSelfScope(Accessor));
+		if (AccessorClass && PropertyOwner)
+		{
+			const UClass* Owner = AuthoritativeOrSelf(PropertyOwner);
+			if (Property.HasMetaData(FBlueprintMetadata::MD_Private) && AccessorClass != Owner)
+			{
+				return FString::Printf(TEXT("is private to %s; only that class's own graphs can use it"), *GetTypeReference(*Owner));
+			}
+			if (Property.HasMetaData(FBlueprintMetadata::MD_Protected) && !AccessorClass->IsChildOf(Owner))
+			{
+				return FString::Printf(TEXT("is protected in %s; only that class and its subclasses can use it"), *GetTypeReference(*Owner));
+			}
+		}
 		if (CastField<FMulticastDelegateProperty>(&Property))
 		{
 			const bool bAssignable = Property.HasAnyPropertyFlags(CPF_BlueprintAssignable);
@@ -703,6 +743,7 @@ namespace UE::BlueprintReferences::Private
 		static const FBuiltInEntryPrefix Prefixes[] = {
 			{ CustomEventPrefix, EBuiltInEntry::Custom },
 			{ SignatureEventPrefix, EBuiltInEntry::Signature },
+			{ WidgetAnimationEventPrefix, EBuiltInEntry::WidgetAnimation },
 		};
 		return Prefixes;
 	}
@@ -797,6 +838,71 @@ namespace UE::BlueprintReferences::Private
 	UClass* BlueprintSelfScope(const UBlueprint& Blueprint)
 	{
 		return Blueprint.SkeletonGeneratedClass ? Blueprint.SkeletonGeneratedClass.Get() : Blueprint.GeneratedClass.Get();
+	}
+
+	bool ReadWidgetAnimationEventFields(const UEdGraphNode& Node, FWidgetAnimationEventFields& OutFields)
+	{
+		const UClass* NodeClass = WidgetAnimationEventClass();
+		if (!NodeClass || !Node.IsA(NodeClass))
+		{
+			return false;
+		}
+		const FNameProperty* AnimationProperty = FindFProperty<FNameProperty>(NodeClass, TEXT("AnimationPropertyName"));
+		const FNameProperty* UserTagProperty = FindFProperty<FNameProperty>(NodeClass, TEXT("UserTag"));
+		const FEnumProperty* ActionProperty = FindFProperty<FEnumProperty>(NodeClass, TEXT("Action"));
+		if (!AnimationProperty || !UserTagProperty || !ActionProperty || !ActionProperty->GetEnum())
+		{
+			return false;
+		}
+		OutFields.Animation = AnimationProperty->GetPropertyValue_InContainer(&Node);
+		OutFields.UserTag = UserTagProperty->GetPropertyValue_InContainer(&Node);
+		const int64 ActionValue = ActionProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(ActionProperty->ContainerPtrToValuePtr<void>(&Node));
+		OutFields.Action = ActionProperty->GetEnum()->GetNameStringByValue(ActionValue);
+		return !OutFields.Animation.IsNone() && !OutFields.Action.IsEmpty();
+	}
+
+	FString MakeWidgetAnimationEventIdentity(const FWidgetAnimationEventFields& Fields)
+	{
+		const FString Animation = Fields.Animation.ToString();
+		const FString UserTag = Fields.UserTag.IsNone() ? FString() : Fields.UserTag.ToString();
+		if (Animation.Contains(PartSeparator) || Fields.Action.Contains(PartSeparator) || UserTag.Contains(PartSeparator))
+		{
+			return FString();
+		}
+		FString Identity = WidgetAnimationEventPrefix + Animation + PartSeparator + Fields.Action;
+		if (!UserTag.IsEmpty())
+		{
+			Identity += PartSeparator + UserTag;
+		}
+		return Identity;
+	}
+
+	bool ParseWidgetAnimationEventIdentity(const FString& Body, FWidgetAnimationEventFields& OutFields, FString& OutError)
+	{
+		TArray<FString> Parts;
+		Body.Mid(FCString::Strlen(WidgetAnimationEventPrefix)).ParseIntoArray(Parts, PartSeparator, /*bCullEmpty*/ false);
+		if (!Body.StartsWith(WidgetAnimationEventPrefix, ESearchCase::CaseSensitive) || Parts.Num() < 2 || Parts.Num() > 3
+			|| Parts.ContainsByPredicate([](const FString& Part) { return Part.IsEmpty(); }))
+		{
+			OutError = FString::Printf(TEXT("\"%s\" is not a widget animation event. Spell %s<Animation>%sStarted or %s<Animation>%sFinished, with %s<UserTag> after it for a tagged one."),
+				*Body, WidgetAnimationEventPrefix, PartSeparator, WidgetAnimationEventPrefix, PartSeparator, PartSeparator);
+			return false;
+		}
+		// FName asserts on a name too long to hold, so an overlong part is refused before it becomes one.
+		const TPair<int32, const TCHAR*> NameParts[] = { { 0, TEXT("animation name") }, { 2, TEXT("user tag") } };
+		for (const TPair<int32, const TCHAR*>& NamePart : NameParts)
+		{
+			FString LengthError;
+			if (Parts.IsValidIndex(NamePart.Key) && !CheckNameLength(Parts[NamePart.Key], LengthError))
+			{
+				OutError = FString::Printf(TEXT("\"%s...\": the %s is too long. %s"), *Body.Left(60), NamePart.Value, *LengthError);
+				return false;
+			}
+		}
+		OutFields.Animation = FName(*Parts[0]);
+		OutFields.Action = Parts[1];
+		OutFields.UserTag = Parts.IsValidIndex(2) ? FName(*Parts[2]) : NAME_None;
+		return true;
 	}
 
 	const UClass* MemberAccessScope(const UClass& Owner, const UBlueprint& Blueprint)

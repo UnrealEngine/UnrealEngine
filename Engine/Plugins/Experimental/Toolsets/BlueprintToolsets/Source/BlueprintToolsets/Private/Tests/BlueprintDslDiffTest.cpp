@@ -12,8 +12,13 @@
 #include "Components/SceneComponent.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Pawn.h"
+#include "K2Node_Composite.h"
+#include "K2Node_MacroInstance.h"
+#include "K2Node_Tunnel.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "GraphDsl/GraphDslService.h"
+#include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -41,6 +46,70 @@ namespace
 	AActor* DefaultsOf(UBlueprint* Blueprint)
 	{
 		return Blueprint->GeneratedClass ? Cast<AActor>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
+	}
+
+	UK2Node_CallFunction* AddPrint(UEdGraph& Graph, const TCHAR* Text)
+	{
+		UK2Node_CallFunction* Node = NewObject<UK2Node_CallFunction>(&Graph);
+		Node->FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString), UKismetSystemLibrary::StaticClass());
+		Graph.AddNode(Node, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+		Node->CreateNewGuid();
+		Node->PostPlacedNewNode();
+		Node->AllocateDefaultPins();
+		GetDefault<UEdGraphSchema_K2>()->TrySetDefaultValue(*Node->FindPinChecked(TEXT("InString")), Text);
+		return Node;
+	}
+
+	void Link(UEdGraphNode& From, const TCHAR* OutputPin, UEdGraphNode& To, const TCHAR* InputPin)
+	{
+		From.FindPinChecked(FName(OutputPin), EGPD_Output)->MakeLinkTo(To.FindPinChecked(FName(InputPin), EGPD_Input));
+	}
+
+	/** A macro of Blueprint with an exec input In and an exec output Out, left unwired. */
+	struct FDiffMacro
+	{
+		UEdGraph* Graph = nullptr;
+		UK2Node_Tunnel* Entry = nullptr;
+		UK2Node_Tunnel* Exit = nullptr;
+	};
+
+	FDiffMacro AddMacro(UBlueprint& Blueprint, const TCHAR* Name = TEXT("DiffMacro"))
+	{
+		FDiffMacro Macro;
+		Macro.Graph = FBlueprintEditorUtils::CreateNewGraph(&Blueprint, FName(Name), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddMacroGraph(&Blueprint, Macro.Graph, /*bIsUserCreated*/ false, nullptr);
+		for (UEdGraphNode* Node : Macro.Graph->Nodes)
+		{
+			if (UK2Node_Tunnel* Tunnel = Cast<UK2Node_Tunnel>(Node))
+			{
+				(Tunnel->bCanHaveOutputs ? Macro.Entry : Macro.Exit) = Tunnel;
+			}
+		}
+		check(Macro.Entry && Macro.Exit);
+		Macro.Entry->CreateUserDefinedPin(TEXT("In"), PinType(UEdGraphSchema_K2::PC_Exec), EGPD_Output);
+		Macro.Exit->CreateUserDefinedPin(TEXT("Out"), PinType(UEdGraphSchema_K2::PC_Exec), EGPD_Input);
+		return Macro;
+	}
+
+	/** A macro that runs In through one PrintString of Text to Out. */
+	UK2Node_CallFunction* AddPrintMacro(UBlueprint& Blueprint, const TCHAR* Text)
+	{
+		const FDiffMacro Macro = AddMacro(Blueprint);
+		UK2Node_CallFunction* Print = AddPrint(*Macro.Graph, Text);
+		Link(*Macro.Entry, TEXT("In"), *Print, TEXT("execute"));
+		Link(*Print, TEXT("then"), *Macro.Exit, TEXT("Out"));
+		return Print;
+	}
+
+	template <typename TNode>
+	TNode* SpawnIn(UEdGraph& Graph)
+	{
+		TNode* Node = NewObject<TNode>(&Graph);
+		Graph.AddNode(Node, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+		Node->CreateNewGuid();
+		Node->PostPlacedNewNode();
+		Node->AllocateDefaultPins();
+		return Node;
 	}
 }
 
@@ -455,6 +524,227 @@ void FBlueprintDslDiffSpec::Define()
 		{
 			ExpectEditAfterDiff(TEXT("SessionGraph"), UEdGraphSchema_K2::GN_EventGraph.ToString());
 		});
+	});
+
+	Describe(TEXT("macro graphs"), [this]()
+	{
+		It(TEXT("is empty for two matching macros"), [this]()
+		{
+			UBlueprint* Old = Make(TEXT("MacroSameOld"));
+			UBlueprint* New = Make(TEXT("MacroSameNew"));
+			AddPrintMacro(*Old, TEXT("hello"));
+			AddPrintMacro(*New, TEXT("hello"));
+			TestEqualSensitive(TEXT("diff"), Diff(Old, New), FString());
+		});
+
+		It(TEXT("shows a node's comment, comment bubble and enabled state"), [this]()
+		{
+			struct FCase
+			{
+				const TCHAR* Name;
+				TFunction<void(UEdGraphNode&)> Both;
+				TFunction<void(UEdGraphNode&)> NewOnly;
+			};
+			auto Comment = [](UEdGraphNode& Node) { Node.NodeComment = TEXT("prints the greeting"); };
+			const FCase Cases[] = {
+				{ TEXT("Comment"), [](UEdGraphNode&) {}, Comment },
+				{ TEXT("Bubble"), Comment, [](UEdGraphNode& Node) { Node.bCommentBubbleVisible = true; } },
+				{ TEXT("Pinned"), Comment, [](UEdGraphNode& Node) { Node.bCommentBubblePinned = true; } },
+				{ TEXT("Enabled"), [](UEdGraphNode&) {}, [](UEdGraphNode& Node) { Node.SetEnabledState(ENodeEnabledState::Disabled); } },
+			};
+			for (const FCase& Case : Cases)
+			{
+				UBlueprint* Old = Make(*FString::Printf(TEXT("Macro%sOld"), Case.Name));
+				UBlueprint* New = Make(*FString::Printf(TEXT("Macro%sNew"), Case.Name));
+				UK2Node_CallFunction* OldPrint = AddPrintMacro(*Old, TEXT("hello"));
+				UK2Node_CallFunction* NewPrint = AddPrintMacro(*New, TEXT("hello"));
+				Case.Both(*OldPrint);
+				Case.Both(*NewPrint);
+				Case.NewOnly(*NewPrint);
+				const FString Result = Diff(Old, New);
+				TestTrue(FString::Printf(TEXT("%s: the macro differs (got: %s)"), Case.Name, *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+				TestEqual(FString::Printf(TEXT("%s: one line changed"), Case.Name), CountChanges(Result), 1);
+			}
+		});
+
+		It(TEXT("keeps a multi-line comment on its node's line"), [this]()
+		{
+			UBlueprint* Old = Make(TEXT("MacroLinesOld"));
+			UBlueprint* New = Make(TEXT("MacroLinesNew"));
+			AddPrintMacro(*Old, TEXT("hello"));
+			AddPrintMacro(*New, TEXT("hello"))->NodeComment = TEXT("first\nsecond");
+			TestEqual(TEXT("one line changed"), CountChanges(Diff(Old, New)), 1);
+		});
+
+		It(TEXT("shows a changed macro input or output type"), [this]()
+		{
+			for (const EEdGraphPinDirection Direction : { EGPD_Output, EGPD_Input })
+			{
+				const TCHAR* Side = Direction == EGPD_Output ? TEXT("Input") : TEXT("Output");
+				UBlueprint* Old = Make(*FString::Printf(TEXT("MacroType%sOld"), Side));
+				UBlueprint* New = Make(*FString::Printf(TEXT("MacroType%sNew"), Side));
+				const FDiffMacro OldMacro = AddMacro(*Old);
+				const FDiffMacro NewMacro = AddMacro(*New);
+				UK2Node_Tunnel* OldTunnel = Direction == EGPD_Output ? OldMacro.Entry : OldMacro.Exit;
+				UK2Node_Tunnel* NewTunnel = Direction == EGPD_Output ? NewMacro.Entry : NewMacro.Exit;
+				OldTunnel->CreateUserDefinedPin(TEXT("Count"), IntType(), Direction);
+				NewTunnel->CreateUserDefinedPin(TEXT("Count"), FloatType(), Direction);
+				const FString Result = Diff(Old, New);
+				TestTrue(FString::Printf(TEXT("%s: the macro differs (got: %s)"), Side, *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+			}
+		});
+
+		It(TEXT("shows a link moved between two nodes of the same title and pins"), [this]()
+		{
+			auto Build = [this](const TCHAR* Name, bool bLinkFirst)
+			{
+				UBlueprint* Blueprint = Make(Name);
+				const FDiffMacro Macro = AddMacro(*Blueprint);
+				UK2Node_CallFunction* First = AddPrint(*Macro.Graph, TEXT("first"));
+				UK2Node_CallFunction* Second = AddPrint(*Macro.Graph, TEXT("second"));
+				Link(*Macro.Entry, TEXT("In"), bLinkFirst ? *First : *Second, TEXT("execute"));
+				return Blueprint;
+			};
+			const FString Result = Diff(Build(TEXT("MacroRewireOld"), true), Build(TEXT("MacroRewireNew"), false));
+			TestTrue(FString::Printf(TEXT("the macro differs (got: %s)"), *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+		});
+
+		It(TEXT("is empty for equal macros whose nodes and links were made in another order"), [this]()
+		{
+			auto Build = [this](const TCHAR* Name, bool bFirstFirst)
+			{
+				UBlueprint* Blueprint = Make(Name);
+				const FDiffMacro Macro = AddMacro(*Blueprint);
+				Macro.Entry->CreateUserDefinedPin(TEXT("Text"), StringType(), EGPD_Output);
+				const TCHAR* Durations[] = { TEXT("1.0"), TEXT("2.0") };
+				UK2Node_CallFunction* Prints[2] = {};
+				for (int32 Index = 0; Index < 2; ++Index)
+				{
+					const int32 Which = bFirstFirst ? Index : 1 - Index;
+					Prints[Which] = AddPrint(*Macro.Graph, TEXT(""));
+					GetDefault<UEdGraphSchema_K2>()->TrySetDefaultValue(*Prints[Which]->FindPinChecked(TEXT("Duration")), Durations[Which]);
+				}
+				for (int32 Index = 0; Index < 2; ++Index)
+				{
+					Link(*Macro.Entry, TEXT("Text"), *Prints[bFirstFirst ? Index : 1 - Index], TEXT("InString"));
+				}
+				Link(*Macro.Entry, TEXT("In"), *Prints[0], TEXT("execute"));
+				Link(*Prints[0], TEXT("then"), *Prints[1], TEXT("execute"));
+				return Blueprint;
+			};
+			TestEqualSensitive(TEXT("diff"), Diff(Build(TEXT("MacroOrderOld"), true), Build(TEXT("MacroOrderNew"), false)), FString());
+		});
+
+		It(TEXT("shows a macro instance replaced by a same-named macro of another library"), [this]()
+		{
+			UBlueprint* Libraries[2] = {};
+			for (int32 Index = 0; Index < 2; ++Index)
+			{
+				Temp.Assets.Add(MakeUnique<UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprint>>(
+					*FString::Printf(TEXT("/Temp/GraphDslDiff_MacroLibrary%d"), Index), TEXT("DiffMacros"),
+					[this](UPackage* Package, const TCHAR* AssetName)
+					{
+						Package->ClearFlags(RF_Transient);
+						UBlueprint* Created = FKismetEditorUtilities::CreateBlueprint(
+							AActor::StaticClass(), Package, FName(AssetName), BPTYPE_MacroLibrary,
+							UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+						Temp.Fixtures.Fixtures.Add(Created);
+						return Created;
+					}));
+				Libraries[Index] = Temp.Assets.Last()->Asset;
+				AddMacro(*Libraries[Index], TEXT("DiffShared"));
+			}
+			auto Build = [this](const TCHAR* Name, UBlueprint& Library)
+			{
+				UBlueprint* Blueprint = Make(Name);
+				const FDiffMacro Macro = AddMacro(*Blueprint);
+				UK2Node_MacroInstance* Instance = NewObject<UK2Node_MacroInstance>(Macro.Graph);
+				Instance->SetMacroGraph(Library.MacroGraphs[0]);
+				Macro.Graph->AddNode(Instance, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+				Instance->CreateNewGuid();
+				Instance->PostPlacedNewNode();
+				Instance->AllocateDefaultPins();
+				Link(*Macro.Entry, TEXT("In"), *Instance, TEXT("In"));
+				return Blueprint;
+			};
+			const FString Result = Diff(Build(TEXT("MacroLibraryOld"), *Libraries[0]), Build(TEXT("MacroLibraryNew"), *Libraries[1]));
+			TestTrue(FString::Printf(TEXT("the macro differs (got: %s)"), *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+			TestTrue(TEXT("the new library is named"), Result.Contains(TEXT("GraphDslDiff_MacroLibrary1")));
+		});
+
+		It(TEXT("is empty for two Blueprints that each use their own same-named macro"), [this]()
+		{
+			auto Build = [this](const TCHAR* Name)
+			{
+				UBlueprint* Blueprint = Make(Name);
+				const FDiffMacro Inner = AddMacro(*Blueprint, TEXT("DiffInner"));
+				const FDiffMacro Outer = AddMacro(*Blueprint);
+				UK2Node_MacroInstance* Instance = NewObject<UK2Node_MacroInstance>(Outer.Graph);
+				Instance->SetMacroGraph(Inner.Graph);
+				Outer.Graph->AddNode(Instance, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+				Instance->CreateNewGuid();
+				Instance->PostPlacedNewNode();
+				Instance->AllocateDefaultPins();
+				Link(*Outer.Entry, TEXT("In"), *Instance, TEXT("In"));
+				return Blueprint;
+			};
+			TestEqualSensitive(TEXT("diff"), Diff(Build(TEXT("MacroOwnOld")), Build(TEXT("MacroOwnNew"))), FString());
+		});
+
+		It(TEXT("shows a change inside a collapsed graph in a macro"), [this]()
+		{
+			auto Build = [this](const TCHAR* Name, const TCHAR* Text)
+			{
+				UBlueprint* Blueprint = Make(Name);
+				const FDiffMacro Macro = AddMacro(*Blueprint);
+				UK2Node_Composite* Collapsed = SpawnIn<UK2Node_Composite>(*Macro.Graph);
+				check(Collapsed->BoundGraph);
+				AddPrint(*Collapsed->BoundGraph, Text);
+				return Blueprint;
+			};
+			const FString Result = Diff(Build(TEXT("MacroCollapsedOld"), TEXT("hello")), Build(TEXT("MacroCollapsedNew"), TEXT("goodbye")));
+			TestTrue(FString::Printf(TEXT("the macro differs (got: %s)"), *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+			TestTrue(TEXT("the inner change is shown"), Result.Contains(TEXT("goodbye")));
+		});
+
+		It(TEXT("ends on a macro whose collapsed graphs contain each other"), [this]()
+		{
+			// Only a corrupt asset has a collapsed graph that contains its own composite.
+			UBlueprint* Old = Make(TEXT("MacroCycleOld"));
+			UBlueprint* New = Make(TEXT("MacroCycleNew"));
+			const FDiffMacro Macro = AddMacro(*Old);
+			UK2Node_Composite* Outer = SpawnIn<UK2Node_Composite>(*Macro.Graph);
+			UEdGraph* OuterGraph = Outer->BoundGraph;
+			if (!TestNotNull(TEXT("collapsed graph"), OuterGraph))
+			{
+				return;
+			}
+			UK2Node_Composite* Inner = SpawnIn<UK2Node_Composite>(*OuterGraph);
+			UEdGraph* InnerGraph = Inner->BoundGraph;
+			if (!TestNotNull(TEXT("nested collapsed graph"), InnerGraph))
+			{
+				return;
+			}
+			Inner->BoundGraph = OuterGraph;
+			ON_SCOPE_EXIT
+			{
+				Inner->BoundGraph = InnerGraph;
+			};
+			const FString Result = Diff(Old, New);
+			TestTrue(FString::Printf(TEXT("the macro differs (got: %s)"), *Result), Result.StartsWith(TEXT("macro DiffMacro\n")));
+		});
+	});
+
+	It(TEXT("shows a graph or macro on one side only without a phantom blank line"), [this]()
+	{
+		UBlueprint* Old = Make(TEXT("OneSideOld"));
+		UBlueprint* New = Make(TEXT("OneSideNew"));
+		AddOwnFunction(*New, TEXT("DiffExtra"), TEXT("Test"));
+		AddMacro(*New);
+		const FString Result = Diff(Old, New);
+		TestTrue(FString::Printf(TEXT("both are shown (got: %s)"), *Result), Result.Contains(TEXT("graph DiffExtra\n")) && Result.Contains(TEXT("macro DiffMacro\n")));
+		TestFalse(TEXT("no blank line pairs with the added lines"), Result.Contains(TEXT("whitespace or case only")));
+		TestFalse(TEXT("no line is removed"), Result.Contains(TEXT("- [")));
 	});
 }
 

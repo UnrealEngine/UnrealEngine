@@ -21,6 +21,7 @@
 
 #define UE_API BLUEPRINTEDITORLIBRARY_API
 
+class FCompilerResultsLog;
 class FProperty;
 class UBlueprint;
 class UClass;
@@ -199,6 +200,15 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools")
 	static UE_API bool CompileBlueprint(UBlueprint* Blueprint);
+
+	/**
+	 * Compiles the given blueprint like CompileBlueprint and records every compiler message in
+	 * OutResults, including those not attached to a node. Not reflected: FCompilerResultsLog is not
+	 * a scriptable type.
+	 *
+	 * @return True if compilation succeeded with no errors
+	 */
+	static UE_API bool CompileBlueprintWithResults(UBlueprint* Blueprint, FCompilerResultsLog& OutResults);
 
 	/**
 	* Adds a function to the given blueprint
@@ -755,7 +765,7 @@ public:
 	static UE_API bool RemoveEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
 		FName ParamName);
 	
-	/** @return a pintype for 'int', 'byte', 'bool', 'real', 'name', 'string' or 'text' - returns 'int' type if invalid type is provided */
+	/** @return a pintype for 'int', 'int64', 'byte', 'bool', 'real', 'float', 'double', 'name', 'string' or 'text' ('float' and 'double' give the double-precision real type) - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetBasicTypeByName(FName TypeName);
 	

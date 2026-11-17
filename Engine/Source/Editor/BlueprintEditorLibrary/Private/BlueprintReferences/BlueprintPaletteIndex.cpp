@@ -343,7 +343,7 @@ namespace UE::BlueprintReferences::Private
 				const FMulticastDelegateProperty* Property = DelegateSpawner->GetDelegateProperty();
 				// A dispatcher operation lists only when creation accepts it.
 				if (Property && Property->GetOwnerClass() && NodeSpawner.NodeClass && IsMemberDelegateNodeClass(*NodeSpawner.NodeClass.Get())
-					&& MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb).IsEmpty())
+					&& MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb, Blueprint).IsEmpty())
 				{
 					return MemberReference(*Property->GetOwnerClass(), MemberSpelling(*Property));
 				}
@@ -380,7 +380,7 @@ namespace UE::BlueprintReferences::Private
 						return MakeReference(Verb, FString(LocalOwner) + MemberSeparator + MemberSpelling(*Property));
 					}
 					// A getter or setter lists only when creation accepts it.
-					if (Property->GetOwnerClass() && MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb).IsEmpty())
+					if (Property->GetOwnerClass() && MemberOperationRefusal(*Property, *MemberAccessScope(*Property->GetOwnerClass(), Blueprint), Verb, Blueprint).IsEmpty())
 					{
 						return MemberReference(*Property->GetOwnerClass(), MemberSpelling(*Property));
 					}
@@ -480,7 +480,11 @@ namespace UE::BlueprintReferences::Private
 				{
 					CastChecked<UK2Node_MacroInstance>(NewNode)->SetMacroGraph(MacroGraph);
 				});
-			UEdGraphNode* Template = Spawner->GetTemplateNode(&Graph);
+			UEdGraphNode* Template = nullptr;
+			{
+				const FTemplateCacheScope TemplateScope;
+				Template = Spawner->GetTemplateNode(&Graph);
+			}
 			FString Reasons;
 			const bool bAllowed = Template && IsNodeAllowedInGraph(*Template, Graph, Blueprint, Reasons);
 			// Left cached, the template would hold the macro library until the spawner is collected.
@@ -570,6 +574,13 @@ namespace UE::BlueprintReferences::Private
 	void ForEachRegistryAction(UEdGraph& Graph, UBlueprint& Blueprint, TConstArrayView<UEdGraphPin*> ContextPins,
 		TFunctionRef<bool(FBlueprintActionFilter& Filter, UObject* ActionObject, UBlueprintNodeSpawner* NodeSpawner)> Visit)
 	{
+		// Some nodes' graph checks read the generated class's default object, so a Blueprint without a class has no palette.
+		if (!Blueprint.GeneratedClass)
+		{
+			return;
+		}
+		// Visits test filters and read template nodes; callers spawn after the walk, outside this scope.
+		const FTemplateCacheScope TemplateScope;
 		// Registration mutates the registry, so it happens before the iterator exists.
 		EnsureOwnActionsRegistered(&Blueprint);
 		FBlueprintActionFilter Filter = MakePaletteFilter(Graph, Blueprint, ContextPins);
@@ -643,6 +654,7 @@ namespace UE::BlueprintReferences::Private
 		const UClass* WantedOwner = AuthoritativeOrSelf(Signature.GetOwnerClass());
 		bool bFound = false;
 		bool bUnknown = false;
+		const FTemplateCacheScope TemplateScope;
 		const FBlueprintActionDatabase::FActionRegistry& Registry = Database.GetAllActions();
 		for (auto It(Registry.CreateConstIterator()); It && !bFound; ++It)
 		{

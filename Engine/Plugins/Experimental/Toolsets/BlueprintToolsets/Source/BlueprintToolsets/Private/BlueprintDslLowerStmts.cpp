@@ -111,8 +111,9 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		// The parser attaches each own-line comment group to the following statement.
 		TArray<FStmtItem> Result;
-		for (const FDslForm& Item : Stmts)
+		for (int32 SourceIndex = 0; SourceIndex < Stmts.Num(); ++SourceIndex)
 		{
+			const FDslForm& Item = Stmts[SourceIndex];
 			if (!Item.LeadingCommentLines.IsEmpty())
 			{
 				// Split pooled groups when semicolon depth changes so nesting remains explicit.
@@ -141,6 +142,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				return Result;
 			}
 			FStmtItem StmtItem;
+			StmtItem.SourceIndex = SourceIndex;
 			StmtItem.Stmt = Item;
 			ExtractStmtNote(StmtItem);
 			if (bFailed)
@@ -211,6 +213,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return;
 		}
+		// Only the entry body's own statements take claims; a nested body lowers within its statement's.
+		const bool bClaimsApply = bCurrentBodyClaims && StmtDepth == 0;
+		TGuardValue<int32> Depth(StmtDepth, StmtDepth + 1);
 		/** A depth-N header closes groups at depth N or deeper, including groups opened outside
 		 *  the body it sits in. Creating inner boxes first registers each child box as a member
 		 *  of its parent. The end of a statement list closes only the groups it opened. */
@@ -259,6 +264,8 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 
 			const FDslForm& Stmt = Item.Stmt;
+			TGuardValue<const TArray<UEdGraphNode*>*> Claims(ActiveClaims,
+				bClaimsApply ? Setup.StatementClaims->Find(CurrentBodyStart + Item.SourceIndex) : ActiveClaims);
 			// Only bind and call statements survive note validation.
 			const FString* StmtNote = Item.Note.IsEmpty() ? nullptr : &Item.Note;
 			const bool bExecBefore = !Ctx.PendingExec.IsEmpty();

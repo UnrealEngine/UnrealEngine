@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GraphDsl/DslForm.h"
 #include "GraphDsl/GraphDslDomain.h"
+#include "GraphDsl/GraphDslStatementMatch.h"
 #include "Math/IntPoint.h"
 #include "Templates/Function.h"
 
@@ -65,7 +66,8 @@ namespace UE::GraphDsl
 		// New bind name for creation or renaming.
 		FString BindName;
 
-		// Node, value, or entry form required by the selected Kind.
+		/** Node or value form required by the selected Kind. For a ReLowerEntry carrying
+		 *  StatementMatches, the annotated baseline entry the matches index into. */
 		FDslForm Form;
 
 		// Value key or parameter name required by the selected Kind.
@@ -88,6 +90,14 @@ namespace UE::GraphDsl
 
 		// 1-based source line for error reporting; zero when unknown.
 		int32 Line = 0;
+
+		/** ReLowerEntry only, for domains with bStatementMatching: the entry body aligned against
+		 *  the baseline (see IGraphDslDomain::LowerEntryMatched). Empty for added entries and changed
+		 *  signatures, which rebuild the entry. */
+		TArray<FStatementMatch> StatementMatches;
+
+		// ReLowerEntry only: statement matching could not decide, so the entry rebuilds and counts as a fallback.
+		bool bMatchUndecided = false;
 	};
 
 	/** An entry whose comment boxes must be rebuilt after its deltas. BindRefs lets the service
@@ -137,6 +147,9 @@ namespace UE::GraphDsl
 	 * Comment-box changes are reconciled after the node operations. Removing an authored
 	 * :!pos also requires a rebuild so layout can assign a new position. Domains with container heads
 	 * can rebuild one entry; domains without them rebuild the whole document.
+	 *
+	 * With Info.bStatementMatching, an entry's ReLowerEntry carries its body aligned by
+	 * AlignStatements, and an added entry plans as a ReLowerEntry of that entry alone.
 	 */
 	GRAPHDSL_API FGraphDslEditPlan Plan(
 		const TArray<FDslForm>& BaselineAnnotated,

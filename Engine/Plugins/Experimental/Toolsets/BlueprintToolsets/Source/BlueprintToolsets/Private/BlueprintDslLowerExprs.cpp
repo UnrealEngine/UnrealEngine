@@ -17,6 +17,8 @@
 #include "K2Node_CastByteToEnum.h"
 #include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
+#include "K2Node_Knot.h"
+#include "K2Node_VariableSet.h"
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -868,22 +870,161 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				continue;
 			}
-			AdoptedNodes.Add(Node);
-			// The form's statement owns all of the node's wiring, as it would a fresh node's.
-			SeverAnchorLinks(Node);
+			return TakeOver(Node);
+		}
+		return nullptr;
+	}
+
+	UEdGraphNode* FBlueprintDslLower::TakeOver(UEdGraphNode* Node)
+	{
+		AdoptedNodes.Add(Node);
+		// The form's statement owns all of the node's wiring, as it would a fresh node's.
+		SeverAnchorLinks(Node);
+		if (bFailed)
+		{
+			return nullptr;
+		}
+		const FBlueprintDslOpResult Reset = Setup.Ops->ResetNodeForReuse(Node);
+		if (!Reset.bSuccess)
+		{
+			Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Reset.Error);
+			return nullptr;
+		}
+		return Node;
+	}
+
+	UEdGraphNode* FBlueprintDslLower::TakeStatementClaim(const FString& TypeId, EBpMemberOpKind Kind)
+	{
+		if (ActiveClaims == nullptr || bFailed)
+		{
+			return nullptr;
+		}
+		const FString Reference = Setup.Ops->ReferenceForForm(TypeId, Kind);
+		for (UEdGraphNode* Node : *ActiveClaims)
+		{
+			if (AdoptedNodes.Contains(Node) || !Setup.Graph->Nodes.Contains(Node))
+			{
+				continue;
+			}
+			/** A form without a reference (an operator token) takes the node its read printed with that type id, so a node
+			 *  the token stands for keeps its exact function, as a case-insensitive string comparison does. */
+			const bool bSameNode = Reference.IsEmpty()
+				? OpNodeInfo(Node).TypeId.Equals(TypeId, ESearchCase::CaseSensitive)
+				: UE::BlueprintReferences::GetNodeReference(*Node).Equals(Reference, ESearchCase::CaseSensitive);
 			if (bFailed)
 			{
 				return nullptr;
 			}
-			const FBlueprintDslOpResult Reset = Setup.Ops->ResetNodeForReuse(Node);
-			if (!Reset.bSuccess)
+			if (bSameNode)
 			{
-				Fail(ErrorCodes::NodeCreateFailed, EGraphDslErrorKind::ApplyFailed, Reset.Error);
-				return nullptr;
+				return TakeOver(Node);
 			}
-			return Node;
 		}
 		return nullptr;
+	}
+
+	void FBlueprintDslLower::RecordKnots()
+	{
+		HeldKnots.Reset();
+		auto EndsOf = [](const UEdGraphPin* Pin)
+		{
+			TArray<FKnotEnd> Ends;
+			for (const UEdGraphPin* Linked : Pin ? Pin->LinkedTo : TArray<UEdGraphPin*>())
+			{
+				if (Linked && Linked->GetOwningNode())
+				{
+					Ends.Add({ Linked->GetOwningNode(), Linked->PinName });
+				}
+			}
+			return Ends;
+		};
+		for (UEdGraphNode* Node : PreexistingNodes)
+		{
+			if (UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Node))
+			{
+				HeldKnots.Add({ Knot, EndsOf(Knot->GetInputPin()), EndsOf(Knot->GetOutputPin()) });
+			}
+		}
+	}
+
+	void FBlueprintDslLower::RestoreKnots()
+	{
+		const UEdGraphSchema* Schema = Setup.Graph->GetSchema();
+		TMap<UEdGraphNode*, const FHeldKnot*> KnotByNode;
+		for (const FHeldKnot& Held : HeldKnots)
+		{
+			KnotByNode.Add(Held.Knot, &Held);
+		}
+		auto PinOf = [this](const FKnotEnd& End, EEdGraphPinDirection Direction) -> UEdGraphPin*
+		{
+			if (!End.Node || !Setup.Graph->Nodes.Contains(End.Node))
+			{
+				return nullptr;
+			}
+			if (UK2Node_Knot* Knot = Cast<UK2Node_Knot>(End.Node))
+			{
+				return Direction == EGPD_Input ? Knot->GetInputPin() : Knot->GetOutputPin();
+			}
+			return End.Node->FindPin(End.PinName, Direction);
+		};
+		// Several merging exec paths restore the same knot links, which must not be made twice.
+		auto LinkOnce = [Schema](UEdGraphPin* Out, UEdGraphPin* In)
+		{
+			if (Out && In && !Out->LinkedTo.Contains(In))
+			{
+				Schema->TryCreateConnection(Out, In);
+			}
+		};
+		/** Restores Held's links toward every end Source now reaches directly, then the link into Held. True when any wire
+		 *  went back through the knot. Source is a non-knot output the knot chain starts from. Pins are found afresh
+		 *  after each break: breaking a link can reconstruct a macro instance at either end, replacing its pins. */
+		auto Restore = [this, &KnotByNode, &PinOf, &LinkOnce, Schema](const FHeldKnot& Held, const FKnotEnd& SourceEnd, auto&& Self) -> bool
+		{
+			UK2Node_Knot* Knot = Cast<UK2Node_Knot>(Held.Knot);
+			if (!Knot || !Setup.Graph->Nodes.Contains(Knot))
+			{
+				return false;
+			}
+			bool bRestored = false;
+			for (const FKnotEnd& Target : Held.Targets)
+			{
+				if (const FHeldKnot* Next = KnotByNode.FindRef(Target.Node))
+				{
+					if (Self(*Next, SourceEnd, Self))
+					{
+						LinkOnce(Knot->GetOutputPin(), PinOf(Target, EGPD_Input));
+						bRestored = true;
+					}
+					continue;
+				}
+				UEdGraphPin* Source = PinOf(SourceEnd, EGPD_Output);
+				UEdGraphPin* TargetPin = PinOf(Target, EGPD_Input);
+				if (Source && TargetPin && Source->LinkedTo.Contains(TargetPin))
+				{
+					Schema->BreakSinglePinLink(Source, TargetPin);
+					LinkOnce(Knot->GetOutputPin(), PinOf(Target, EGPD_Input));
+					bRestored = true;
+				}
+			}
+			return bRestored;
+		};
+		for (const FHeldKnot& Held : HeldKnots)
+		{
+			// Each chain restores from its knot that non-knot outputs feed; merging exec paths feed one knot from several.
+			const bool bFedByKnot = Held.Sources.ContainsByPredicate(
+				[&KnotByNode](const FKnotEnd& End) { return KnotByNode.Contains(End.Node); });
+			if (Held.Sources.IsEmpty() || bFedByKnot)
+			{
+				continue;
+			}
+			for (const FKnotEnd& SourceEnd : Held.Sources)
+			{
+				if (PinOf(SourceEnd, EGPD_Output) && Restore(Held, SourceEnd, Restore))
+				{
+					LinkOnce(PinOf(SourceEnd, EGPD_Output), Cast<UK2Node_Knot>(Held.Knot)->GetInputPin());
+				}
+			}
+		}
 	}
 
 	FBlueprintDslNodeInfo FBlueprintDslLower::CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames, const FString* StmtNote, EBpMemberOpKind MemberKind, const FString* SelectedOutput, bool bAsValue)
@@ -998,6 +1139,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			else
 			{
+				if (KwArgs.IsEmpty() && ExecConts.IsEmpty() && !MetaArgs.IsEmpty())
+				{
+					Fail(ErrorCodes::PositionalAfterKeyword, EGraphDslErrorKind::BadArgs, FString::Printf(
+						TEXT("Positional arg after metadata in (%s ...); metadata keywords come after the arguments, so move each :!key value pair to the end of the form"),
+						*TypeId));
+					return FBlueprintDslNodeInfo();
+				}
 				if (!KwArgs.IsEmpty() || !ExecConts.IsEmpty() || !MetaArgs.IsEmpty())
 				{
 					Fail(ErrorCodes::PositionalAfterKeyword, EGraphDslErrorKind::BadArgs, FString::Printf(TEXT("Positional arg after keyword arg or exec continuation in (%s ...)"), *TypeId));
@@ -1286,12 +1434,25 @@ namespace UE::GraphDsl::BlueprintDsl
 				break;
 			}
 		}
-		// Omit an implicit self pin only when the positional count leaves room for it.
-		auto PositionalPins = [&PosArgs](const TArray<const FBlueprintDslPinInfo*>& Ins)
+		/** Omit an implicit self pin only when the positional count leaves room for it. A shown
+		 *  world context pin takes no position, as where its Blueprint hides it. */
+		const bool bTargetLeads = NodeClassIs(Info.NodeClass, *UK2Node_VariableSet::StaticClass());
+		auto PositionalPins = [&PosArgs, bTargetLeads](const TArray<const FBlueprintDslPinInfo*>& Ins)
 		{
-			TArray<const FBlueprintDslPinInfo*> Result = Ins;
-			if (!Ins.IsEmpty() && Names::EqualsNoCase(Ins[0]->Name, TEXT("self"))
-				&& PosArgs.Num() < Ins.Num())
+			TArray<const FBlueprintDslPinInfo*> Result = Ins.FilterByPredicate(
+				[](const FBlueprintDslPinInfo* Pin) { return !Pin->bWorldContext; });
+			// A variable set's pins list the value before the target; its text takes the target first.
+			const int32 TargetIndex = bTargetLeads
+				? Result.IndexOfByPredicate([](const FBlueprintDslPinInfo* Pin) { return Names::EqualsNoCase(Pin->Name, TEXT("self")); })
+				: INDEX_NONE;
+			if (TargetIndex > 0)
+			{
+				const FBlueprintDslPinInfo* Target = Result[TargetIndex];
+				Result.RemoveAt(TargetIndex);
+				Result.Insert(Target, 0);
+			}
+			if (!Result.IsEmpty() && Names::EqualsNoCase(Result[0]->Name, TEXT("self"))
+				&& PosArgs.Num() < Result.Num())
 			{
 				Result.RemoveAt(0);
 			}

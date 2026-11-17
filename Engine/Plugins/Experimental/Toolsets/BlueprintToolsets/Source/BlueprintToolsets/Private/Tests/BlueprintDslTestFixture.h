@@ -6,8 +6,16 @@
 
 #include "BlueprintDslDomain.h"
 
+#include "Animation/WidgetAnimation.h"
 #include "BlueprintActionDatabase.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/PanelWidget.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
@@ -31,8 +39,12 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
+#include "MovieScene.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
+#include "WidgetBlueprint.h"
 
 // Real-Blueprint fixtures and builders shared by round-trip, graph-shape, and refusal specs.
 namespace BlueprintDslTest
@@ -240,6 +252,77 @@ namespace BlueprintDslTest
 		}
 	}
 
+	/** Adds a button variable under the widget tree's root, as the designer does. The compile
+	 *  generates its member property and the refresh gives it a getter action. */
+	inline void AddButtonWidget(UWidgetBlueprint& Blueprint, const TCHAR* WidgetName)
+	{
+		UButton* Button = Blueprint.WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), FName(WidgetName));
+		Button->bIsVariable = true;
+		CastChecked<UPanelWidget>(Blueprint.WidgetTree->RootWidget)->AddChild(Button);
+		Blueprint.OnVariableAdded(Button->GetFName());
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
+		FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+		FBlueprintActionDatabase::Get().RefreshAssetActions(&Blueprint);
+	}
+
+	// Adds an empty widget animation, as the designer's Animations tab does, and compiles its member property.
+	inline void AddWidgetAnimation(UWidgetBlueprint& Blueprint, const TCHAR* AnimationName)
+	{
+		UWidgetAnimation* Animation = NewObject<UWidgetAnimation>(&Blueprint, FName(AnimationName), RF_Transactional);
+		Animation->SetDisplayLabel(AnimationName);
+		Animation->MovieScene = NewObject<UMovieScene>(Animation, FName(AnimationName), RF_Transactional);
+		Blueprint.Animations.Add(Animation);
+		Blueprint.OnVariableAdded(Animation->GetFName());
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
+		FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+		FBlueprintActionDatabase::Get().RefreshAssetActions(&Blueprint);
+	}
+
+	/** Adds a text block variable and binds its Text to a new function, as the designer's Bind > Create Binding does:
+	 *  a pure function graph made from the delegate's signature and a function binding that names it. */
+	inline UEdGraph* AddTextBinding(UWidgetBlueprint& Blueprint, const TCHAR* WidgetName, const TCHAR* FunctionName)
+	{
+		UTextBlock* TextBlock = Blueprint.WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(WidgetName));
+		TextBlock->bIsVariable = true;
+		CastChecked<UPanelWidget>(Blueprint.WidgetTree->RootWidget)->AddChild(TextBlock);
+		Blueprint.OnVariableAdded(TextBlock->GetFName());
+		const FDelegateProperty* TextDelegate = FindFProperty<FDelegateProperty>(UTextBlock::StaticClass(), TEXT("TextDelegate"));
+		check(TextDelegate);
+		UEdGraph* Function = FBlueprintEditorUtils::CreateNewGraph(
+			&Blueprint, FName(FunctionName), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		FBlueprintEditorUtils::AddFunctionGraph(&Blueprint, Function, /*bIsUserCreated*/ true, TextDelegate->SignatureFunction.Get());
+		// A getter binding must call a pure function, so the designer marks the new one pure.
+		GetDefault<UEdGraphSchema_K2>()->AddExtraFunctionFlags(Function, FUNC_BlueprintPure);
+		FDelegateEditorBinding Binding;
+		Binding.ObjectName = WidgetName;
+		Binding.PropertyName = TEXT("Text");
+		Binding.FunctionName = Function->GetFName();
+		Binding.MemberGuid = Function->GraphGuid;
+		Binding.Kind = EBindingKind::Function;
+		Blueprint.Bindings.Add(Binding);
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(&Blueprint);
+		FKismetEditorUtilities::CompileBlueprint(&Blueprint);
+		FBlueprintActionDatabase::Get().RefreshAssetActions(&Blueprint);
+		return Function;
+	}
+
+	/** Points Binding at Function through a one-segment SourcePath, which UMG resolves ahead of the legacy
+	 *  MemberGuid and FunctionName. bByGuid false leaves the segment's member guid unset, so it names the
+	 *  function only by member name. */
+	inline void SetSourcePathBinding(FDelegateEditorBinding& Binding, const UEdGraph& Function, bool bByGuid)
+	{
+		FEditorPropertyPathSegment Segment(&Function);
+		if (!bByGuid)
+		{
+			// MemberGuid is private; a segment made from a native function has none, as this leaves it.
+			const FStructProperty* GuidProperty = FindFProperty<FStructProperty>(FEditorPropertyPathSegment::StaticStruct(), TEXT("MemberGuid"));
+			check(GuidProperty);
+			*GuidProperty->ContainerPtrToValuePtr<FGuid>(&Segment) = FGuid();
+		}
+		Binding.SourcePath.Segments.Reset();
+		Binding.SourcePath.Segments.Add(MoveTemp(Segment));
+	}
+
 	// A timeline node is never created from text; the case starts from an existing one.
 	inline void AddTimelineNode(UBlueprint& Blueprint, const TCHAR* TimelineName)
 	{
@@ -370,6 +453,20 @@ namespace BlueprintDslTest
 			return Blueprint;
 		}
 
+		/** A Widget Blueprint, or a subclass such as an Editor Utility Widget Blueprint, with the
+		 *  canvas root the widget factory gives a new one. */
+		UWidgetBlueprint* MakeWidget(UPackage* Package, const TCHAR* AssetName, UClass* ParentClass = UUserWidget::StaticClass(),
+			UClass* BlueprintClass = UWidgetBlueprint::StaticClass())
+		{
+			UWidgetBlueprint* Blueprint = CastChecked<UWidgetBlueprint>(
+				Make(Package, AssetName, ParentClass, BlueprintClass, UWidgetBlueprintGeneratedClass::StaticClass()));
+			UCanvasPanel* Root = Blueprint->WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CanvasPanel_0"));
+			Blueprint->WidgetTree->RootWidget = Root;
+			Blueprint->OnVariableAdded(Root->GetFName());
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+			return Blueprint;
+		}
+
 		/** An action-database entry left behind outlives its Blueprint, and the next palette
 		 *  query would walk the spawners of a dead one. */
 		void Release()
@@ -446,7 +543,9 @@ namespace BlueprintDslTest
 
 		~FLevelScriptFixture()
 		{
+			// Creating the level Blueprint registered actions for the world as well as for the Blueprint.
 			FBlueprintActionDatabase::Get().ClearAssetActions(Blueprint);
+			FBlueprintActionDatabase::Get().ClearAssetActions(World);
 			UPackage* Package = World->GetPackage();
 			// Restored so nothing downstream considers this package for saving.
 			Package->SetDirtyFlag(false);

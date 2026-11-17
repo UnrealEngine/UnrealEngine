@@ -3,11 +3,13 @@
 #include "BlueprintDslLower.h"
 
 #include "BlueprintDslShared.h"
+#include "BlueprintDslSupport.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
 #include "K2Node_CustomEvent.h"
@@ -247,9 +249,32 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	UEdGraphNode* FBlueprintDslLower::Create(const FString& TypeId, EBpMemberOpKind MemberKind)
 	{
+		/** Widget and animation variables are designer-owned, so only their getters are script; the
+		 *  widget tree has no script member at all, and the generic lookup failure would hide that. */
+		const UBlueprint* Blueprint = Setup.Graph ? Setup.Graph->GetTypedOuter<UBlueprint>() : nullptr;
+		const TCHAR* SelfPrefix = TEXT("self.");
+		if (!bFailed && Blueprint && TypeId.StartsWith(SelfPrefix, ESearchCase::CaseSensitive))
+		{
+			const FString MemberName = TypeId.RightChop(FCString::Strlen(SelfPrefix));
+			const bool bDesignerMember = UE::BlueprintDsl::IsWidgetDesignerName(*Blueprint, MemberName)
+				&& (MemberKind == EBpMemberOpKind::Set || MemberName.Equals(UE::BlueprintDsl::WidgetTreeName, ESearchCase::IgnoreCase));
+			if (bDesignerMember)
+			{
+				Fail(ErrorCodes::WidgetDesignerUnsupported, EGraphDslErrorKind::BadArgs, WidgetDesignerRefusalMessage(MemberName));
+				return nullptr;
+			}
+		}
 		// Auto-layout owns placement unless :!pos overrides this origin.
 		if (MemberKind != EBpMemberOpKind::CallOrGet)
 		{
+			if (bFailed)
+			{
+				return nullptr;
+			}
+			if (UEdGraphNode* Claimed = TakeStatementClaim(TypeId, MemberKind))
+			{
+				return Claimed;
+			}
 			if (bFailed)
 			{
 				return nullptr;
@@ -340,22 +365,44 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	// Graph lookup
 
-	UEdGraphNode* FBlueprintDslLower::FindEntryNode(const FString& Name)
+	TArray<UEdGraphNode*> FBlueprintDslLower::FindEntryNodes(const FString& Name)
 	{
+		TArray<UEdGraphNode*> Matches;
+		TMap<const UEdGraphNode*, FIntPoint> Positions;
 		for (UEdGraphNode* Node : OpGetNodes())
 		{
 			const FBlueprintDslNodeInfo Info = OpNodeInfo(Node);
 			if (bFailed)
 			{
-				return nullptr;
+				return {};
 			}
 			/** An entry the library names, or a function entry; an entry shaped node the library cannot name reads
 			 *  as unresolved and is left alone. */
 			const bool bEntry = IsEntryTypeId(Info.TypeId) || (IsFunctionEntryInfo(Info) && IsEntryNode(Info));
 			if (bEntry && Names::EqualsNoCase(EntryLabelFor(Info), Name))
 			{
-				return Node;
+				Matches.Add(Node);
+				Positions.Add(Node, Info.Position);
 			}
+		}
+		SortEntryNodesInReadOrder(Matches, [&Positions](const UEdGraphNode* Node) { return Positions.FindChecked(Node); });
+		return Matches;
+	}
+
+	UEdGraphNode* FBlueprintDslLower::FindEntryNode(const FString& Name, int32 Occurrence)
+	{
+		const TArray<UEdGraphNode*> Matches = FindEntryNodes(Name);
+		if (bFailed)
+		{
+			return nullptr;
+		}
+		if (Matches.IsValidIndex(Occurrence))
+		{
+			return Matches[Occurrence];
+		}
+		if (Occurrence > 0)
+		{
+			return nullptr;
 		}
 		/** Rebuilding dissolves collapsed graphs, so first adopt a nested custom event into the
 		 *  containing graph without changing its name or identity. */
@@ -1133,6 +1180,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		GhostClaims.Reset();
 		PreexistingCustomEvents.Reset();
 		AdoptedNodes.Reset();
+		ActiveClaims = nullptr;
+		StmtDepth = 0;
+		HeldKnots.Reset();
 		ReusableByEntry.Reset();
 		CurrentEntryNode = nullptr;
 		PreexistingNodes = OpGetNodes();
@@ -1157,11 +1207,22 @@ namespace UE::GraphDsl::BlueprintDsl
 			Snapshot.Emplace();
 			BuildSnapshot(Snapshot.GetValue());
 		}
+		if (Setup.StatementClaims != nullptr)
+		{
+			RecordKnots();
+		}
 
 		/** For a scoped single-entry write, capture the target's existing footprint before
 		 *  processing so cleanup can be restricted to it. */
 		TOptional<TSet<FString>> RestrictPaths;
 		TOptional<TSet<FString>> RestrictBoxPaths;
+		if (!EntryName.IsEmpty() && FindEntryNodes(EntryName).Num() > 1)
+		{
+			OutError = FGraphDslError::Make(ErrorCodes::DuplicateEntryLabel, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("Several entries in this graph share the label \"%s\", so a scoped write cannot pick one. Write the whole graph (drop the entry from the scope) instead."),
+				*EntryName));
+			return false;
+		}
 		if (!EntryName.IsEmpty() && Snapshot.IsSet())
 		{
 			UEdGraphNode* Target = FindEntryNode(EntryName);
@@ -1198,10 +1259,14 @@ namespace UE::GraphDsl::BlueprintDsl
 			FDslForm Form;
 			UEdGraphNode* EventNode = nullptr;
 			FSignatureSections Sections;
+			// The item index of the first body statement.
+			int32 BodyStart = 0;
 			// The function whose signature the entry borrows through :!signature, or empty.
 			FString SignatureSpelling;
 			// Entry keyword arguments; applied as node configuration on every write.
 			TArray<TPair<FString, FString>> Config;
+			// Which form of a repeatable label this is, counted from zero; zero for any other label.
+			int32 Occurrence = 0;
 		};
 
 		auto FailAndRollback = [this, &Snapshot, &OutError]()
@@ -1218,6 +1283,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Create every entry before processing bodies so forward references are available.
 		TArray<FPreparedEntry> Prepared;
 		int32 EventY = 0;
+		// How many earlier forms named each repeatable label (lowercase), so each occurrence takes its own node.
+		TMap<FString, int32> RepeatedLabelCounts;
 		for (const FDslForm& Form : Forms)
 		{
 			if (!IsListLike(Form) || Form.Items.Num() < 2)
@@ -1397,7 +1464,12 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			TArray<FDslForm> BodyStmts = SliceBody(Form, BodyStart);
 
-			UEdGraphNode* EventNode = FindEntryNode(Name);
+			int32 Occurrence = 0;
+			if (IsRepeatableEntryLabel(Name))
+			{
+				Occurrence = RepeatedLabelCounts.FindOrAdd(Name.ToLower())++;
+			}
+			UEdGraphNode* EventNode = FindEntryNode(Name, Occurrence);
 			if (EventNode && !bFailed)
 			{
 				/** One spelling per node: the entry and the node it adopts must agree on the
@@ -1494,8 +1566,10 @@ namespace UE::GraphDsl::BlueprintDsl
 			Entry.Form = Form;
 			Entry.EventNode = EventNode;
 			Entry.Sections = Sections;
+			Entry.BodyStart = BodyStart;
 			Entry.SignatureSpelling = SignatureSpelling;
 			Entry.Config = MoveTemp(ConfigPairs);
+			Entry.Occurrence = Occurrence;
 			Prepared.Add(MoveTemp(Entry));
 			EventY += 600; // vertical stride between newly created entry nodes
 		}
@@ -1534,6 +1608,11 @@ namespace UE::GraphDsl::BlueprintDsl
 					}
 				}
 			}
+		}
+
+		if (Setup.bDeclareOnly)
+		{
+			return true;
 		}
 
 		/** The held nodes a form may take over are those of its own entry, found before any body severs a link: never another
@@ -1586,7 +1665,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		for (const FPreparedEntry& Entry : Prepared)
 		{
 			// An entry present in the document owns a binding table even when it is empty.
-			CurrentLedgerKey = Entry.Name.ToLower();
+			/** Each occurrence of a repeatable label is its own entry with its own bindings. A qualified (stale ...) names
+			 *  the label, so the first occurrence keeps the bare key. */
+			CurrentLedgerKey = Entry.Occurrence > 0
+				? FString::Printf(TEXT("%s\x1f%d"), *Entry.Name.ToLower(), Entry.Occurrence)
+				: Entry.Name.ToLower();
 			CurrentEntryNode = Entry.EventNode;
 			StaleLedgers.FindOrAdd(CurrentLedgerKey);
 
@@ -1637,8 +1720,26 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 
+			/** A held entry's old flow goes, whatever the body runs now: an empty body would otherwise leave it wired, and
+			 *  the first statement relinks the then pin in any case. */
+			if (!bFailed && ThenPin.IsSet() && PreexistingNodes.Contains(Entry.EventNode))
+			{
+				for (const FBlueprintDslPinInfo& Pin : EventInfo.OutputPins)
+				{
+					if (IsExecPin(Pin) && Pin.Name.Equals(PinThen, ESearchCase::CaseSensitive))
+					{
+						for (const FBlueprintDslPinRef& Linked : Pin.ConnectedPins)
+						{
+							OpDisconnect(Pin.PinId, Linked);
+						}
+					}
+				}
+			}
+
 			if (!bFailed)
 			{
+				CurrentBodyStart = Entry.BodyStart;
+				bCurrentBodyClaims = Setup.StatementClaims != nullptr && ThenPin.IsSet();
 				if (ThenPin.IsSet())
 				{
 					ProcessStmts(Entry.BodyStmts, Bindings, ChildCtx);
@@ -1697,6 +1798,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (bFailed)
 		{
 			return FailAndRollback();
+		}
+
+		if (Setup.StatementClaims != nullptr)
+		{
+			RestoreKnots();
 		}
 
 		if (Snapshot.IsSet())
@@ -1979,7 +2085,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 
-		// Exclude existing entry nodes whose type this lowerer has just recreated.
+		/** Exclude existing entry nodes whose type this lowerer has just recreated. An entry a form wrote stays a
+		 *  root: a repeatable label's later occurrence makes a node with the same type as the one an earlier occurrence kept. */
+		TSet<FString> WrittenEntryPaths;
+		for (const TPair<UEdGraphNode*, FIntPoint>& Placed : PlacedEntries)
+		{
+			WrittenEntryPaths.Add(Placed.Key->GetPathName());
+		}
 		TSet<FDslName> NewRootTypeIds;
 		for (const TPair<FString, bool>& Pair : IsRootByPath)
 		{
@@ -1991,8 +2103,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		TArray<FString> RootPaths;
 		for (const TPair<FString, bool>& Pair : IsRootByPath)
 		{
-			if (Pair.Value && !(Snapshot.PreExistingPaths.Contains(Pair.Key)
-				&& NewRootTypeIds.Contains(FDslName(TypeIdByPath.FindChecked(Pair.Key)))))
+			if (Pair.Value && (WrittenEntryPaths.Contains(Pair.Key) || !(Snapshot.PreExistingPaths.Contains(Pair.Key)
+				&& NewRootTypeIds.Contains(FDslName(TypeIdByPath.FindChecked(Pair.Key))))))
 			{
 				RootPaths.Add(Pair.Key);
 			}

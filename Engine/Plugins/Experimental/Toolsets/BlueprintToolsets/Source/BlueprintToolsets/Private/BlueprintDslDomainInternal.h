@@ -18,7 +18,8 @@ namespace UE::GraphDsl::BlueprintDsl
 	// The one production provider. Constructed on first use; editor-only by module gating.
 	FBlueprintDslOps& NativeOps();
 
-	// Accept only Blueprints of a served class (see IsServedBlueprintClass) that are not macro libraries.
+	/** Accept only Blueprints of a served class (see IsServedBlueprintClass) that are not macro libraries.
+	 *  A refused class with a known reason (see GetAssetClassRefusalReason) is refused with that reason. */
 	UBlueprint* RequireBlueprint(UObject* Asset, FGraphDslError& OutError);
 
 	// Null means RequireBlueprint refuses the asset or its running mutation is refused; the provider itself always exists.

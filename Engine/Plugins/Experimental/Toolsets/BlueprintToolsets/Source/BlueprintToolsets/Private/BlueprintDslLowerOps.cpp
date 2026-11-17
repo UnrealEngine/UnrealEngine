@@ -98,6 +98,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			return nullptr;
 		}
+		if (UEdGraphNode* Claimed = TakeStatementClaim(TypeId, EBpMemberOpKind::CallOrGet))
+		{
+			return Claimed;
+		}
+		if (bFailed)
+		{
+			return nullptr;
+		}
 		const FBlueprintDslNodeResult Result = Setup.Ops->CreateNode(Setup.Graph, TypeId, Position);
 		if (!Result.bSuccess)
 		{

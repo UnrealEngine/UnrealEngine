@@ -14,8 +14,9 @@ Blueprint graphs combine statement exec flow with data expressions. Preserve gra
 exactly as Read returns them.
 
 Level Blueprints are supported while their map is open in the editor; actor literals and
-actor-bound events are not. A Level Blueprint's path is `<MapPath>.<MapName>:PersistentLevel.<MapName>`,
-for example `/Game/Maps/Arena.Arena:PersistentLevel.Arena`.
+actor-bound events are not. A Level Blueprint's path is
+`<MapPath>.<MapName>:PersistentLevel.<MapName>`, for example
+`/Game/Maps/Arena.Arena:PersistentLevel.Arena`.
 
 NODE NAMES
 
@@ -29,6 +30,10 @@ ENTRIES
 
     (event `EventName` [(params ...)] stmt ...)
     (fn `FunctionName` [(params ...)] stmt ...)
+
+An actor Blueprint's construction script is its function `UserConstructionScript`:
+
+    (fn `UserConstructionScript` stmt ...)
 
 An engine or interface override uses the implemented member reference:
 
@@ -69,7 +74,7 @@ SIGNATURES
 The sections follow the entry name and configuration keywords, each at most once and in this order.
 `(returns ...)` declares a function's outputs and `(locals ...)` its local variables; neither fits
 an `(event ...)`. A section that is present is the exact set: listed items are added or updated,
-and unlisted ones are removed, so `(params)` removes every parameter. A section that is absent leaves
+and unlisted ones are removed, so `(params)` removes every parameter. An absent section leaves
 that part alone. A new item needs `:type`; a listed one is retyped when its `:type` names another
 type, and its `:default` is set when it differs. The order of the section is the order of the
 pins. Items match by name, so a renamed item is a removal plus an addition. A function's first
@@ -151,8 +156,8 @@ MULTI-EXEC CALLS
       (:`ExecOut1` stmt ...)
       (:`ExecOut2` stmt ...))
 
-Named exec sections follow data arguments. Trailing statements run after their continuations rejoin.
-``(:`Pin`)`` leaves an output unwired; ``(:`Pin` _)`` connects it directly to the trailing statement.
+Named exec sections follow data arguments. Trailing statements run after the continuations rejoin.
+``(:`Pin`)`` leaves an output unwired; ``(:`Pin` _)`` connects it to the trailing statement.
 
 Continuation bodies expose each data output as an implicit local: lowercase the pin name, replace
 spaces with underscores, and prefix `_` (`Return Value` becomes `_return_value`). Bind the call to
@@ -211,8 +216,8 @@ Use `null` to clear an object, class, soft, or interface reference. The bare loc
 owning Blueprint object; a parameter named `self` shadows it.
 
 A plain string on a text pin writes new localizable text. ``(loctable "TableId" "Key")`` names a
-string table entry instead, and a pin holding one reads back that way. It is valid only on a text pin
-passed by value, and it spells Text where literals type a Select or Make container.
+string table entry instead, and a pin holding one reads back that way. It is valid only on a text
+pin passed by value, and it spells Text where literals type a Select or Make container.
 
 COMPONENT AND OUTPUT ACCESS
 
@@ -240,7 +245,7 @@ by-reference pin splits and fills that pin. An incompatible struct form fails th
 MEMBERS AND NODE TYPES
 
 Members use `Owner.Member`. `self` means this Blueprint's class chain; another owner is a native
-class name or Blueprint class path. Every member is spelled by its authored name, as Read returns it:
+class name or Blueprint class path. Every member is spelled by its authored name, as Read prints it:
 `K2_SetActorLocation`, not `SetActorLocation`. A variable of this Blueprint's own class chain that a
 node reaches through a target pin is spelled with its class instead of `self`.
 
@@ -297,7 +302,7 @@ use a type reference. Integer cases are consecutive from the lowest. String and 
 create their pin names. Gameplay-tag cases must be registered. `Default` names the default arm.
 
 ``(select `Type` value :`Case` result ...)`` uses `bool`, `int`, `byte`, or an enum reference as its
-index type. Cases are `true`/`false`, numbers, or enum entries. An `int` or `byte` select lists every
+index type. Cases are `true`/`false`, numbers, or enum entries. An `int` or `byte` select lists each
 numbered option. Read adds `:!type` when replaying the options would infer a different type, as with
 literal-only options or options narrower than the Select's type.
 
@@ -332,8 +337,10 @@ forms cannot carry notes.
 			TEXT(R"BPDSL(
 COLLAPSED GRAPHS
 
-If Read expands a collapsed graph, a write that changes its entry permanently replaces the
-collapsed node with flat nodes.
+Read prints the statements inside a collapsed graph inline, under a `;` comment header naming the
+graph. Read refuses a collapsed graph whose exec flow has no statement order, such as one that
+leaves through its boundary out of order; expand it in the Blueprint editor first. A write that
+changes the entry around a collapsed graph replaces the collapsed node with flat nodes.
 
 GOTO AND LABELS
 
@@ -344,8 +351,8 @@ goto:
     (if (`KismetMathLibrary.RandomBool`) (goto target))
 
 Place `:!label name` on a call or bind, or after an `if`, `for`, `while`, or `switch` signature.
-Labels are graph-unique. Statements enter the first exec input unless ``:!via `Pin` `` names another;
-gotos use the same annotation:
+Labels are graph-unique. Statements enter the first exec input unless ``:!via `Pin` `` names
+another; gotos use the same annotation:
 
     (`/Engine/EditorBlueprintResources/StandardMacros.Gate` :!via `Open` :!label _gate)
     (for (_actor _i) (`self.Candidates`) :!label _scan (if (== _actor (`self.Target`)) (break)))

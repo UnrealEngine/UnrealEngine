@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Algo/StableSort.h"
 #include "BlueprintDslErrorCodes.h"
 #include "BlueprintDslOps.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
@@ -313,6 +314,22 @@ namespace UE::GraphDsl::BlueprintDsl
 	// The event function name a label addresses: the label minus a leading Custom| marker.
 	FString CustomEventFuncNameForLabel(const FString& Label);
 
+	/** Whether an (event Label ...) names an entry kind the editor lets one graph hold more than once with
+	 *  the same identity: a widget animation event, whose palette action places as often as it is used.
+	 *  A document may repeat such a label; each occurrence is its own node, matched to the existing nodes
+	 *  of that label in read order (SortEntryNodesInReadOrder). */
+	bool IsRepeatableEntryLabel(const FString& Label);
+
+	/** Orders entry nodes as a read prints them: top to bottom, ties in the given order. */
+	template <typename NodeType>
+	void SortEntryNodesInReadOrder(TArray<NodeType*>& Nodes, TFunctionRef<FIntPoint(const UEdGraphNode*)> PositionOf)
+	{
+		Algo::StableSort(Nodes, [&PositionOf](const UEdGraphNode* A, const UEdGraphNode* B)
+		{
+			return PositionOf(A).Y < PositionOf(B).Y;
+		});
+	}
+
 	bool IsExecPin(const FBlueprintDslPinInfo& Pin);
 
 	FString NodeSchemaText(const FBlueprintDslNodeInfo& Info);
@@ -377,4 +394,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	// The heads of the sections an entry's header declares its signature with: params, returns and locals.
 	bool IsSignatureSectionHead(const FString& Head);
+
+	/** The WidgetDesignerUnsupported message for Name, which addresses Widget Blueprint designer data
+	 *  (see UE::BlueprintDsl::IsWidgetDesignerName). */
+	FString WidgetDesignerRefusalMessage(const FString& Name);
 }

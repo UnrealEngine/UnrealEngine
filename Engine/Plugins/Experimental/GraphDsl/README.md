@@ -286,6 +286,17 @@ op costs you everything downstream of it:
 4. `DeleteNode`, which is the only op useful on its own.
 5. Everything else, as the profile demands.
 
+**Statement matching is opt-in.** Set `FGraphDslDomainInfo::bStatementMatching` and
+implement `LowerEntryMatched` to keep nodes across statement edits. An entry the
+planner cannot express as granular ops then reaches `LowerEntryMatched` with its body
+aligned against the baseline by `AlignStatements` (`GraphDslStatementMatch.h`):
+keep `Unchanged` statements, update `Changed` ones in place, create `Added` and
+delete `Removed`. The baseline entry's statements carry the `InternalNodeId`s your
+`Raise` stamped. `NotImplemented` falls back to `LowerEntry`. An alignment that
+cannot decide rebuilds only that entry and counts in `FGraphDslResult::EntryFallbacks`.
+The same flag makes an added entry rebuild only itself and lets an edit carrying
+`(head Name :!delete)` delete only that entry.
+
 **Two decisions with no default.**
 
 *`EUnresolvedIdPolicy`.* Choose `FailStale` only if you can prove your node ids are

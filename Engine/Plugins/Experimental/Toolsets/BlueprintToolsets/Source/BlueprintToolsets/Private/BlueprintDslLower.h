@@ -33,6 +33,13 @@ namespace UE::GraphDsl::BlueprintDsl
 			bool bWithPurity = false;
 			bool bWithGrowPin = false;
 			bool bWithCreateDelegate = false;
+			/** A statement-aligned rewrite of one entry: the held nodes each top-level body statement
+			 *  takes back instead of creating fresh ones, keyed by the statement's index among the entry
+			 *  form's items. Null for an ordinary write. */
+			const TMap<int32, TArray<UEdGraphNode*>>* StatementClaims = nullptr;
+			/** Find or create the entries and apply their signature sections, then stop before any body
+			 *  lowers, so a later pass over other graphs can call what this one declares. */
+			bool bDeclareOnly = false;
 		};
 
 		explicit FBlueprintDslLower(const FSetup& InSetup);
@@ -82,6 +89,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		struct FStmtItem
 		{
+			// The statement's index in the list PrepareStmtItems was given; INDEX_NONE for a header.
+			int32 SourceIndex = INDEX_NONE;
 			bool bHeader = false;
 			FDslCommentHeader Header;
 			FDslForm Stmt;
@@ -250,6 +259,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		 * are severed and it is reset as a fresh node would be. Null when no held node matches, so the refusal stands.
 		 */
 		UEdGraphNode* AdoptPreexisting(const FString& TypeId, EBpMemberOpKind Kind);
+		/** The held node the current statement takes back under Setup.StatementClaims: the first unclaimed one
+		 *  with the form's reference, or its type id when the form has no reference. Null when none matches. */
+		UEdGraphNode* TakeStatementClaim(const FString& TypeId, EBpMemberOpKind Kind);
+		// Takes a held node over for a form: severs its old links and resets it as a fresh node.
+		UEdGraphNode* TakeOver(UEdGraphNode* Node);
+		// Records each held knot's links, so RestoreKnots can route kept wires back through it.
+		void RecordKnots();
+		/** Routes a wire the write made directly between two ends a held knot used to join back through
+		 *  that knot, so a statement-aligned rewrite keeps hand-placed knots between kept nodes. */
+		void RestoreKnots();
 		// Nodes reached from Root the way DeleteStale walks: exec outputs forward, data inputs back to their producers.
 		TSet<UEdGraphNode*> DirectedFootprint(UEdGraphNode* Root);
 		// A node where execution starts, as DeleteStale counts roots: exec outputs and no exec input.
@@ -356,7 +375,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Warns about each declaration keyword and flag other than :type and :default.
 		void WarnUnknownDeclKeys(const FString& Context, const TMap<FDslName, const FDslForm*>& Spec, const TSet<FDslName>& Flags);
 
-		UEdGraphNode* FindEntryNode(const FString& Name);
+		/** The entry node Name labels, or null. Occurrence picks among the nodes a repeatable label
+		 *  names (IsRepeatableEntryLabel), counted in read order. */
+		UEdGraphNode* FindEntryNode(const FString& Name, int32 Occurrence = 0);
+		// The entry nodes Name labels, in read order.
+		TArray<UEdGraphNode*> FindEntryNodes(const FString& Name);
 		TSet<FString> ReachableNodePaths(UEdGraphNode* StartNode);
 		bool OtherEntryIn(const TSet<FString>& SubgraphPaths, UEdGraphNode* Target);
 		TSet<FString> OwnedBoxPaths(const TSet<FString>& NodePaths);
@@ -489,6 +512,26 @@ namespace UE::GraphDsl::BlueprintDsl
 		UEdGraphNode* CurrentEntryNode = nullptr;
 		// Held nodes a form has taken over; each satisfies one form.
 		TSet<UEdGraphNode*> AdoptedNodes;
+		// The held nodes the top-level statement being lowered takes back; see FSetup::StatementClaims.
+		const TArray<UEdGraphNode*>* ActiveClaims = nullptr;
+		// How deep ProcessStmts is nested; claims apply to the entry body's own statements.
+		int32 StmtDepth = 0;
+		// The item index of the current entry's first body statement, and whether its body takes claims.
+		int32 CurrentBodyStart = 0;
+		bool bCurrentBodyClaims = false;
+		// A held knot's links by node and pin name, which survive the pin reallocation a reconnect can cause.
+		struct FKnotEnd
+		{
+			UEdGraphNode* Node = nullptr;
+			FName PinName;
+		};
+		struct FHeldKnot
+		{
+			UEdGraphNode* Knot = nullptr;
+			TArray<FKnotEnd> Sources;
+			TArray<FKnotEnd> Targets;
+		};
+		TArray<FHeldKnot> HeldKnots;
 		// Shared by nested statement lists so a header inside a body can close an outer box.
 		TArray<FOpenGroup> OpenGroups;
 		/** Every connection OpConnect made this run ("src-path|src-idx|dst-path|dst-idx"):
