@@ -17,12 +17,15 @@
 #include "BoneIndices.h"
 #include "BonePose.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
 #include "Misc/FrameRate.h"
 #include "Misc/MemStack.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "ReferenceSkeleton.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/Package.h"
@@ -83,11 +86,19 @@ namespace UE::AnimationWarping::OrientationWarpingLookAheadTests
 	}
 
 	// Ensures latch per call site, so an earlier test or session that tripped the extraction ensure would hide it from the count.
+	// Goes through the console command because the ResetEnsureState function is not available in every stream that this file is merged to.
 	static void ReArmEnsures(FAutomationTestBase& Test)
 	{
-		Test.AddInfo(TEXT("This test calls ResetEnsureState, which re-arms every ensure in the process. An ensure that already reported can report again."));
+		Test.AddInfo(TEXT("This test runs core.ResetEnsureState, which re-arms every ensure in the process. An ensure that already reported can report again."));
 		Test.AddInfo(TEXT("This test relies on full ensure handling. With HandleEnsurePercent in [Core.System] below 100, an ensure can skip the handler and the test can pass without detecting it."));
-		ResetEnsureState();
+		IConsoleObject* ConsoleObject = IConsoleManager::Get().FindConsoleObject(TEXT("core.ResetEnsureState"));
+		IConsoleCommand* ResetCommand = ConsoleObject ? ConsoleObject->AsCommand() : nullptr;
+		if (ResetCommand == nullptr)
+		{
+			Test.AddError(TEXT("The core.ResetEnsureState console command is not registered, so ensures that already reported cannot be counted."));
+			return;
+		}
+		ResetCommand->Execute(TArray<FString>(), nullptr, *GLog);
 	}
 
 	static FVector3f GetRootPosition(const float Time, const bool bTurns)
