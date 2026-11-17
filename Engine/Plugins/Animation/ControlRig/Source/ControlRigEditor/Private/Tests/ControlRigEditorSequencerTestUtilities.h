@@ -23,9 +23,11 @@
 #include "ISequencer.h"
 #include "KeyParams.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "LevelEditorViewport.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Logging/LogMacros.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "MovieScene.h"
@@ -195,6 +197,12 @@ namespace UE::ControlRigEditor::Tests
 			Binding = FMovieSceneBindingProxy(Guid, Sequence.Get());
 
 			Package->SetDirtyFlag(false);
+
+			// Exits the level editor modes pending deactivation, such as an Animation Mode left by a closed sequence.
+			if (!GEditor->GetLevelViewportClients().IsEmpty())
+			{
+				GLevelEditorModeTools().Tick(GEditor->GetLevelViewportClients()[0], 0.0f);
+			}
 			bOpened = ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Sequence.Get());
 			if (!bOpened)
 			{
@@ -472,7 +480,10 @@ namespace UE::ControlRigEditor::Tests
 		TOptional<FScopedConfigRestore> RestoreSettings;
 	};
 
-	/** Loads the first Mannequin mesh and Control Rig pair on the same skeleton that exists; both are null when none loads. */
+	/**
+	 * Loads the first Mannequin mesh and Control Rig pair on the same skeleton that exists and whose rig a level sequence under
+	 * /Game/Automation may reference, as FControlRigSequenceFixture's does. Both are null when there is no such pair.
+	 */
 	inline TPair<USkeletalMesh*, UObject*> LoadMannequinMeshAndRig()
 	{
 		static const TCHAR* const MeshAndRigPaths[][2] = {
@@ -485,16 +496,26 @@ namespace UE::ControlRigEditor::Tests
 			const FString ObjectPath = FString::Printf(TEXT("%s.%s"), InPackagePath, *FPaths::GetBaseFilename(InPackagePath));
 			return LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 		};
+		// Stands in for the fixture's sequence when asking whether a rig may be referenced.
+		UPackage* ProbePackage = CreatePackage(*FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s/ReferenceProbe"), *FGuid::NewGuid().ToString()));
+		ULevelSequence* ProbeSequence = NewObject<ULevelSequence>(ProbePackage, TEXT("ReferenceProbe"), RF_Public | RF_Standalone);
+
+		TPair<USkeletalMesh*, UObject*> Found(nullptr, nullptr);
 		for (const TCHAR* const* Pair : MeshAndRigPaths)
 		{
 			USkeletalMesh* Mesh = Cast<USkeletalMesh>(LoadAsset(Pair[0]));
 			UObject* Rig = LoadAsset(Pair[1]);
-			if (Mesh && Rig)
+			FString ReferenceError;
+			if (Mesh && Rig && UControlRigSequencerEditorLibrary::IsControlRigReferenceAllowed(ProbeSequence, FControlRigAssetStrongReference(Rig), ReferenceError))
 			{
-				return { Mesh, Rig };
+				Found = { Mesh, Rig };
+				break;
 			}
 		}
-		return { nullptr, nullptr };
+
+		ProbeSequence->ClearFlags(RF_Public | RF_Standalone);
+		ProbePackage->SetDirtyFlag(false);
+		return Found;
 	}
 
 	/** Loads the BasicIKChain mesh and BasicControls_CtrlRig (MainSRT moves every other control; Box drives the two-bone IK end effector), or nulls if either is missing. */
