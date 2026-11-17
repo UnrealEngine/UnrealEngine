@@ -8,8 +8,7 @@
 #include "PhysicsAssetToolset.generated.h"
 
 class UPhysicsAsset;
-class UPhysicsConstraintTemplate;
-class USkeletalBodySetup;
+class UPhysicsAssetEditorSubsystem;
 
 /** The type of collision primitive. */
 UENUM(BlueprintType)
@@ -18,6 +17,14 @@ enum class EPhysicsShapeType : uint8
 	Sphere,
 	Capsule,
 	Box,
+	/** A capsule with a different radius at each end. Readable, but not writable from here. */
+	TaperedCapsule,
+	/**
+	 * Any primitive type this toolset does not describe, convex hulls and level sets among them.
+	 * Reported so that reading a body never silently loses a shape, but only the name and the
+	 * bone-space transform are filled in. Use UPhysicsAssetEditorSubsystem to work on these.
+	 */
+	Other,
 };
 
 /** Controls whether a physics body participates in world simulation. */
@@ -47,6 +54,9 @@ enum class EConstraintMotion : uint8
 /**
  * Describes a single collision primitive on a physics body.
  * All positions and rotations are in the bone's local space.
+ * Only the fields that apply to ShapeType are filled in, the rest keep their defaults.
+ * A shape that comes back as Other reports its name, type and transform only, so that reading a
+ * body never silently drops a shape even when this toolset cannot describe it.
  */
 USTRUCT(BlueprintType)
 struct FPhysicsShapeInfo
@@ -72,12 +82,22 @@ struct FPhysicsShapeInfo
 	UPROPERTY(BlueprintReadWrite, Category = "PhysicsShape")
 	FRotator Rotation = FRotator::ZeroRotator;
 
-	/** Radius (cm). Used by Sphere and Capsule. */
+	/**
+	 * Radius (cm). Used by Sphere and Capsule.
+	 * For TaperedCapsule this is the radius at the near end (@see TaperedCapsuleFarRadius).
+	 */
 	UPROPERTY(BlueprintReadWrite, Category = "PhysicsShape")
 	float Radius = 0.f;
 
 	/**
-	 * Cylinder section length (cm). Used by Capsule only.
+	 * Radius at the far end of a tapered capsule (cm), the end reached by travelling along
+	 * positive local Z. Used by TaperedCapsule only, where Radius is the near end.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "PhysicsShape")
+	float TaperedCapsuleFarRadius = 0.f;
+
+	/**
+	 * Cylinder section length (cm). Used by Capsule and TaperedCapsule only.
 	 * Total capsule height = Length + 2 * Radius.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "PhysicsShape")
@@ -139,7 +159,15 @@ struct FPhysicsConstraintInfo
 	float TwistLimitDegrees = 45.f;
 };
 
-/** Provides tools for creating and managing Physics Assets. */
+/**
+ * Provides tools for creating and managing Physics Assets.
+ *
+ * This is a name-addressed wrapper over UPhysicsAssetEditorSubsystem in the engine
+ * PhysicsAssetEditor module, which is where all the work actually happens.
+ * Bodies are addressed by bone name and shapes by shape name rather than by index, because
+ * indices shift whenever something is deleted and names are what an agent can reason about.
+ * Argument validation and the script errors stay here, the editing is all forwarded.
+ */
 UCLASS(BlueprintType, MinimalAPI)
 class UPhysicsAssetToolset : public UToolsetDefinition
 {
@@ -166,7 +194,9 @@ public:
 	static TArray<FString> GetBodyNames(UPhysicsAsset* PhysicsAsset);
 
 	/**
-	 * Returns all collision shapes assigned to a body.
+	 * Returns all collision shapes assigned to a body, whatever their type.
+	 * Spheres, capsules, boxes and tapered capsules come back fully described. Anything else
+	 * comes back as Other with just its name and transform, so a body is never under-reported.
 	 * @param PhysicsAsset The physics asset to query.
 	 * @param BoneName The name of the bone whose body shapes to retrieve.
 	 * @return A list of shape descriptors. Raises a script error if no body exists for the bone.
@@ -339,33 +369,36 @@ public:
 		UPhysicsAsset* PhysicsAsset, const FString& Bone1Name, const FString& Bone2Name);
 
 private:
-	/** Returns the body for BoneName, or nullptr if not found. */
-	static USkeletalBodySetup* FindBody(UPhysicsAsset* PhysicsAsset, const FString& BoneName);
-
-	/** Removes all shapes named Name from Body across all primitive types. */
-	static void RemoveShapeByName(USkeletalBodySetup* Body, const FName& Name);
+	/**
+	 * Returns the subsystem every function here forwards to.
+	 * Raises a script error and returns nullptr when it is not available.
+	 */
+	static UPhysicsAssetEditorSubsystem* GetSubsystem();
 
 	/**
-	 * Validates PhysicsAsset is non-null, ShapeName is non-empty, and a body exists for
-	 * BoneName. Raises a script error and returns nullptr on the first failed check.
+	 * Validates PhysicsAsset is non-null and a body exists for BoneName.
+	 * Raises a script error and returns INDEX_NONE on the first failed check.
 	 */
-	static USkeletalBodySetup* FindBodyForShape(
+	static int32 FindBodyIndex(UPhysicsAsset* PhysicsAsset, const FString& BoneName);
+
+	/**
+	 * Same as FindBodyIndex, and also validates that ShapeName is not empty, so the shape
+	 * functions can do all their checking in one call.
+	 */
+	static int32 FindBodyIndexForShape(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName, const FString& ShapeName);
 
 	/**
-	 * Marks PhysicsAsset and Body dirty, removes any existing shape named ShapeName,
-	 * and returns the FName to assign to the new element.
+	 * Removes every primitive named ShapeName from the body, across all primitive types.
+	 * @return the number of primitives removed.
 	 */
-	static FName BeginShapeEdit(
-		UPhysicsAsset* PhysicsAsset, USkeletalBodySetup* Body, const FString& ShapeName);
-
-	/** Marks the asset dirty and triggers editor refresh. */
-	static void NotifyAssetChanged(UPhysicsAsset* PhysicsAsset);
+	static int32 RemoveShapesByName(
+		UPhysicsAsset* PhysicsAsset, int32 BodyIndex, const FString& ShapeName);
 
 	/**
-	 * Returns the constraint template between the two bones, or nullptr if not found.
+	 * Returns the index of the constraint between the two bones, or INDEX_NONE if not found.
 	 * Tries both orderings of the bone names.
 	 */
-	static UPhysicsConstraintTemplate* FindConstraintTemplate(
+	static int32 FindConstraintIndex(
 		UPhysicsAsset* PhysicsAsset, const FString& Bone1Name, const FString& Bone2Name);
 };

@@ -20,10 +20,11 @@ public class PhysicsToolsets : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AssetRegistry",
 				"CoreUObject",
 				"EditorScriptingUtilities",
 				"Engine",
+				// the toolset forwards everything to UPhysicsAssetEditorSubsystem in here
+				"PhysicsAssetEditor",
 				"PhysicsUtilities",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
