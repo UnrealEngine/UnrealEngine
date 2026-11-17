@@ -152,11 +152,11 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Location in the cook output where the chunk assigner writes GameFeatureVersePaths.bin.
+		/// Staging intermediate for the chunk assigner's packaging-specific verse lookup.
 		/// </summary>
-		public static FileReference GetGameFeatureVersePathsBinFile(FileReference ProjectFile, string cookDir)
+		public static FileReference GetGameFeatureVersePathsBinFile(FileReference ProjectFile, string cookPlatform)
 		{
-			return new FileReference($"{cookDir}/{ProjectFile.GetFileNameWithoutAnyExtensions()}/GameFeatureVersePaths.bin");
+			return FileReference.Combine(ProjectFile.Directory, "Intermediate", "Staging", cookPlatform, "GameFeatureVersePaths.bin");
 		}
 
 		/// <summary>
@@ -355,12 +355,21 @@ namespace AutomationScripts.Oplog
 
 			string normalizedCookDir = cookDir.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
 
-			if (Receipt != null)
+			// DLC staging does not consume the base project's lookup and must not replace or delete it.
+			if (stagingContext?.DLCRoot == null)
 			{
-				// ---- Emit GameFeatureVersePaths.bin during pak ----
-				FileReference versePathsBin = GetGameFeatureVersePathsBinFile(ProjectFile, normalizedCookDir);
-				assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
-				Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
+				FileReference versePathsBin = GetGameFeatureVersePathsBinFile(ProjectFile, cookPlatform);
+				// An assigner without lookup output must not reuse a previous invocation's file.
+				if (FileReference.Exists(versePathsBin))
+				{
+					FileReference.Delete(versePathsBin);
+				}
+				if (Receipt != null)
+				{
+					// ---- Emit GameFeatureVersePaths.bin during pak ----
+					assigner.WriteGameFeatureVersePaths(Receipt, TargetPlatform, jsonPath: null, binPath: versePathsBin);
+					Logger.LogInformation("OplogChunkAssigner: requested GameFeatureVersePaths.bin at {Path} (no-op if the assigner does not override it).", versePathsBin.FullName);
+				}
 			}
 
 			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----

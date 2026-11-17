@@ -2342,7 +2342,7 @@ namespace AutomationScripts
 					// The chunk assignment holds each of these files as "../../../<staged path>" (ApplyUfsPathPrefix). The pak
 					// step matches PakFileInternalRoot plus the staged path, so each file goes to the pak of its chunk.
 					// A DLC build uses the DLC branch above, which stages the source localization of the DLC plugin.
-					if (Params.RunChunkAssigner)
+					if (Params.RunChunkAssigner && ShouldCreateIoStoreContainerFiles(Params, SC))
 					{
 						DirectoryReference LocalizationChunksDir = OplogChunkAssigner.GetLocalizationChunksDir(SC.ProjectRoot, SC.CookPlatform);
 						if (DirectoryReference.Exists(LocalizationChunksDir))
@@ -2556,6 +2556,22 @@ namespace AutomationScripts
 				}
 
 				StageCookerSupportFilesFromReceipt(SC);
+			}
+
+			// Generated lookup overrides a cooked lookup only in this staging manifest, never in the cook directory.
+			bool bStandaloneVersePaths = !Params.SkipPak && !ShouldCreatePak(Params, SC);
+			if (!Params.HasDLCName && Params.ShouldRunChunkAssigner(SC)
+				&& (bStandaloneVersePaths || (ShouldCreateIoStoreContainerFiles(Params, SC) && SC.PackageStoreData?.ZenServerStore != null)))
+			{
+				FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, SC.CookPlatform);
+				if (FileReference.Exists(VersePathsBin))
+				{
+					StagedFileReference StagedVersePathsBin = new StagedFileReference($"{SC.ShortProjectName}/GameFeatureVersePaths.bin");
+					// File-server stages do not copy UFS files; this lookup is generated locally, not served by Zen.
+					StagedFileType VersePathsBinType = bStandaloneVersePaths && Params.ShouldTreatAsFileServer(SC) ? StagedFileType.NonUFS : StagedFileType.UFS;
+					Logger.LogInformation("Staging {VersePathsBin} as {VersePathsBinType} {StagedVersePathsBin}", VersePathsBin, VersePathsBinType, StagedVersePathsBin);
+					SC.StageFile(VersePathsBinType, VersePathsBin, StagedVersePathsBin);
+				}
 			}
 
 			// Allow the calling scripts to make modifications to the deployment context before we finalize it
@@ -6512,15 +6528,12 @@ namespace AutomationScripts
 					EarlyPakFileFilter.AddRule(FileFilter);
 				}
 
-				List<string> FilesToFilter = new List<string>();
 				foreach (var ResponseFile in StagingManifestResponseFile)
 				{
-					FilesToFilter.Add(ResponseFile.Key);
-				}
-
-				foreach ( string FilteredFile in EarlyPakFileFilter.ApplyTo(FilesToFilter) )
-				{
-					EarlyPakFile.TryAdd(FilteredFile, StagingManifestResponseFile[FilteredFile]);
+					if (EarlyPakFileFilter.Matches(ResponseFile.Key))
+					{
+						EarlyPakFile.TryAdd(ResponseFile.Key, ResponseFile.Value);
+					}
 				}
 
 				ChunkDefinitions.Add(EarlyChunk);
@@ -7514,7 +7527,7 @@ namespace AutomationScripts
 			if (Params.ShouldRunChunkAssigner(DeployContext) && !Params.SkipPak && !ShouldCreatePak(Params, DeployContext))
 			{
 				// No chunk assignment without paks, but the runtime still needs the verse paths lookup.
-				FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, DeployContext.PlatformCookDir.FullName);
+				FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, DeployContext.CookPlatform);
 				if (!Params.HasDLCName)
 				{
 					if (FileReference.Exists(VersePathsBin))
@@ -7522,17 +7535,9 @@ namespace AutomationScripts
 						FileReference.Delete(VersePathsBin);
 					}
 					OplogChunkAssigner.WriteGameFeatureVersePathsFromStagingContext(Params, DeployContext, VersePathsBin);
-					if (FileReference.Exists(VersePathsBin))
-					{
-						// UFS files are not copied when served by a file server (zen), and the generated file is not in its oplog.
-						StagedFileType VersePathsBinType = Params.ShouldTreatAsFileServer(DeployContext) ? StagedFileType.NonUFS : StagedFileType.UFS;
-						StagedFileReference StagedVersePathsBin = new StagedFileReference(VersePathsBin.MakeRelativeTo(DeployContext.PlatformCookDir));
-						Logger.LogInformation("Staging {VersePathsBin} as {VersePathsBinType} {StagedVersePathsBin}", VersePathsBin, VersePathsBinType, StagedVersePathsBin);
-						DeployContext.StageFile(VersePathsBinType, VersePathsBin, StagedVersePathsBin);
-					}
 				}
 			}
-			else if (Params.ShouldRunChunkAssigner(DeployContext))
+			else if (ShouldCreateIoStoreContainerFiles(Params, DeployContext) && Params.ShouldRunChunkAssigner(DeployContext))
 			{
 				// Staging takes the localization chunks under this flag, so delete the output of an earlier run here. The
 				// chunk assigner below can skip its run, and then nothing else clears them.
@@ -7542,27 +7547,11 @@ namespace AutomationScripts
 				if (DeployContext.PackageStoreData != null && DeployContext.PackageStoreData.ZenServerStore != null)
 				{
 					Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
-					// The chunk assigner may emit GameFeatureVersePaths.bin into the cook output. Delete any copy left by an
-					// earlier run first; the cook dir scan in CreateStagingManifest would otherwise pak a stale one.
-					FileReference VersePathsBin = OplogChunkAssigner.GetGameFeatureVersePathsBinFile(Params.RawProjectPath, DeployContext.PlatformCookDir.FullName);
-					if (!Params.HasDLCName && FileReference.Exists(VersePathsBin))
-					{
-						Logger.LogInformation("Deleting previous {VersePathsBin} before running the chunk assigner", VersePathsBin);
-						FileReference.Delete(VersePathsBin);
-					}
 
 					// The chunk assigner reads the oplog straight from ZenServer, and this runs before anything else in
 					// staging launches it. Under LimitProcessLifetime it exits once the cook's processes are gone.
 					EnsureZenServerReadyForStage(Params, DeployContext, "ProjectStore", DeployContext.PackageStoreData.MarkerFullPath);
 					OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
-
-					// Stage it explicitly as UFS rather than relying on the cook dir scan to pick it up.
-					if (!Params.HasDLCName && FileReference.Exists(VersePathsBin))
-					{
-						StagedFileReference StagedVersePathsBin = new StagedFileReference(VersePathsBin.MakeRelativeTo(DeployContext.PlatformCookDir));
-						Logger.LogInformation("Staging {VersePathsBin} as {StagedVersePathsBin}", VersePathsBin, StagedVersePathsBin);
-						DeployContext.StageFile(StagedFileType.UFS, VersePathsBin, StagedVersePathsBin);
-					}
 
 					// Fast-iteration path: stop the build gracefully once chunk assignment is done, before the
 					// pak/stage step.
