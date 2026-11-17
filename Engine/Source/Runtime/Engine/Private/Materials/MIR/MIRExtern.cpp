@@ -170,7 +170,7 @@ MIR::FExternInfo FExternSimpleHLSL::GetInfo() const
 	{
 		.Name = TEXT("ExternSimpleHLSL"),
 		.Type = ToType(Type),
-		.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+		.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		.EstimatedTextureSamples = EstimatedTextureSamples,
 	};
 }

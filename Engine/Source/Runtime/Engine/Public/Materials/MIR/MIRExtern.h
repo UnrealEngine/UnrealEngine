@@ -91,6 +91,7 @@ enum class EExternFlags : uint8
 	//
 	// Note: This is only a hint for readability. Also, the translator will only inline the expression if it has
 	//       only one user, meaning it is not shared computation used by more than one other instruction.
+	// Requires Pure, as inlining may change when the code runs (checked when the extern is emitted).
 	Inline = 1 << 0,
 
 
@@ -244,7 +245,7 @@ struct FExternInfo
 //                 {
 //                     .Name = TEXT("ColorConversionExtern"),
 //                     .Type = MIR::FType::MakeFloatVector(4),
-//                     .Flags = MIR::EExternFlags::Inline,
+//                     .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 //                 };
 //         }
 //
@@ -361,7 +362,7 @@ struct FExternInlineDeclaration
 	MIR::FType DifferentialType{};
 
 	// The set of behavioral flags this extern adheres to.
-	MIR::EExternFlags Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials;
+	MIR::EExternFlags Flags = MIR::EExternFlags::ZeroDifferentials;
 
 	// The HLSL code snippet this extern evaluates to. This field is used when the printer
 	// `Differential` field is `Value` (the original, non-differential value).
@@ -462,6 +463,8 @@ enum class EExternSimpleType : uint8
 //
 //     Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("RGBToHSV($0)") }, RGBValue);
 //
+// Important: The snippet is assumed to have no side effects (see EExternFlags::Pure). Use a custom extern
+//            definition for code that writes state.
 struct FExternSimpleHLSL
 {
 	// Snippet of inlined HLSL for the non differential case.

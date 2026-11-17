@@ -27,6 +27,9 @@ void FMaterialExternalCodeDeclaration::UpdateHash(FXxHash64Builder& Hasher) cons
 	const uint8 bIsInlinedByte = bIsInlined ? 1 : 0;
 	Hasher.Update(&bIsInlinedByte, sizeof(bIsInlinedByte));
 
+	const uint8 bIsPureByte = bIsPure ? 1 : 0;
+	Hasher.Update(&bIsPureByte, sizeof(bIsPureByte));
+
 	Hasher.Update(&ReturnType, sizeof(ReturnType));
 
 	FString NameString = Name.ToString();

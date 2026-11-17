@@ -290,7 +290,7 @@ struct FVirtualTextureSourceExtern
 		return {
 			.Name = TEXTVIEW("VirtualTextureSource"),
 			.Type = Type,
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -352,7 +352,7 @@ struct FVirtualTextureCustomHLSLInputExtern
 		return {
 			.Name = TEXTVIEW("VirtualTextureCustomHLSLInput"),
 			.Type = MIR::FType::MakeTexture2D(),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -372,7 +372,7 @@ struct FMeshPaintTextureExtern
 		return {
 			.Name = TEXTVIEW("MeshPaintVirtualTexture"),
 			.Type = GetMeshPaintType(),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -401,7 +401,7 @@ struct FVirtualTextureCollectionExtern
 		return {
 			.Name = TEXTVIEW("VirtualTextureCollection"),
 			.Type = MIR::FType::MakeUserType(&GVirtualTextureCollectionType),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -480,7 +480,7 @@ struct FIndirectVirtualTextureExtern
 		return {
 			.Name = TEXTVIEW("IndirectVirtualTexture"),
 			.Type = MIR::FType::MakeUserType(&GIndirectVirtualTextureType),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -520,7 +520,7 @@ struct FVirtualTextureCollectionCountExtern
 		return {
 			.Name = TEXTVIEW("VirtualTextureCollectionCount"),
 			.Type = MIR::FType::MakeIntScalar(),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -547,7 +547,7 @@ struct FMaterialCacheTextureExtern
 		return {
 			.Name = TEXTVIEW("MaterialCacheVirtualTexture"),
 			.Type = MIR::FType::MakeUserType(&GMaterialCacheVirtualTextureType),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -586,7 +586,7 @@ struct FMaterialCacheBindingExtern
 		return {
 			.Name = TEXTVIEW("MaterialCacheBinding"),
 			.Type = MIR::FType::MakeUserType(&GMaterialCacheVirtualTextureType),
-			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ForceInline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -928,7 +928,7 @@ struct FVirtualTextureSampleExtern
 		return {
 			.Name = TEXTVIEW("VirtualTextureSample"),
 			.Type = MIR::FType::MakeFloatVector(4),
-			.Flags = MIR::EExternFlags::NoDifferentials,
+			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 			.EstimatedTextureSamples = 1,
 			.OutputPrecision = OutputPrecision,
 		};

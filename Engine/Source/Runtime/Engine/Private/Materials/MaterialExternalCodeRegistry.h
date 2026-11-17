@@ -120,6 +120,10 @@ public:
 	UPROPERTY(Config)
 	uint32 bIsInlined:1 = false;
 
+	/** Whether the code has no side effects, so the material translator may evaluate it anywhere its arguments are available (e.g. hoisted out of a loop). */
+	UPROPERTY(Config)
+	uint32 bIsPure:1 = false;
+
 	UPROPERTY(Config)
 	EMaterialValueTypeBridge ReturnType = EMaterialValueTypeBridge::Unknown;
 

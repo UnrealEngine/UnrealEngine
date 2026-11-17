@@ -2190,7 +2190,7 @@ struct FScreenTextureExtern
 			.Type = MIR::FType::MakeIntScalar(),
 			// If no expression is emitted we force inline to avoid assigning an empty string to a local.
 			// Otherwise we just set the inline hint and allow the lowering to control inlining.
-			.Flags = EmitsHLSLExpression() ? MIR::EExternFlags::Inline : MIR::EExternFlags::ForceInline,
+			.Flags = (EmitsHLSLExpression() ? MIR::EExternFlags::Inline : MIR::EExternFlags::ForceInline) | MIR::EExternFlags::Pure,
 			// Every kind resolves to a screen texture fetch except ForceNeeds, which only turns defines on.
 			.EstimatedTextureSamples = (Kind == EScreenTexture::SceneTextureForceNeeds || bViewSizeOnly) ? 0 : 1,
 		};
@@ -2505,7 +2505,10 @@ static FValueRef SceneTextureExpressionTexCoords(MIR::FEmitter& Em, FValueRef Sc
 static void SceneTextureExpressionBuild(MIR::FEmitter& Em, FValueRef SceneTextureInput, const FExpressionInput& Coordinates, const FVector2D* DefaultOffset, bool bClamped, bool bFiltered, FValueRef ViewSizeSceneTextureInput = {})
 {
 	FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, SceneTextureInput, Coordinates, DefaultOffset, bClamped);
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("SceneTextureLookup(Parameters, $0, $1, $2)") }, TexCoords, SceneTextureInput, Em.ConstantBool(bFiltered)));
+
+	// Not pure, so not inline either: with POST_PROCESS_PROPAGATE_ALPHA_INPUT, the first lookup of the input writes PropagatedAlpha (see MaterialTemplate.ush).
+	static const MIR::FExternInlineDeclaration SceneTextureLookupDecl{ .Type = MIR::FType::MakeFloatVector(4), .Flags = MIR::EExternFlags::ZeroDifferentials, .CodeHLSL = TEXT("SceneTextureLookup(Parameters, $0, $1, $2)") };
+	Em.Output(0, Em.Extern<MIR::FExternFromInlineDecl>(&SceneTextureLookupDecl, TexCoords, SceneTextureInput, Em.ConstantBool(bFiltered)));
 
 	FValueRef SceneTextureViewSize = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4, TEXT("GetSceneTextureViewSize($0)") }, ViewSizeSceneTextureInput ? ViewSizeSceneTextureInput : SceneTextureInput);
 	Em.Output(1, Em.Swizzle(SceneTextureViewSize, MIR::FSwizzleMask::XY()));
@@ -2580,7 +2583,7 @@ void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 			return {
 				.Name  = TEXTVIEW("ShadingModel"),
 				.Type  = MIR::FType::MakeIntScalar(),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -3839,7 +3842,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 			return {
 				.Name  = TEXTVIEW("SVTMipLevel"),
 				.Type  = MIR::FType::MakeFloatScalar(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -3901,7 +3904,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 			return {
 				.Name  = TEXTVIEW("SVTPageTableSample"),
 				.Type  = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 				.EstimatedTextureSamples = 1, // The page table read.
 			};
 		}
@@ -3951,7 +3954,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 			return {
 				.Name  = TEXTVIEW("SVTPhysicalSample"),
 				.Type  = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 				.EstimatedTextureSamples = 1, // The physical tile data read.
 			};
 		}
@@ -3994,7 +3997,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 			return {
 				.Name  = TEXTVIEW("SVTCombineMips"),
 				.Type  = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -4238,7 +4241,7 @@ struct FMaterialCacheFieldParameterExtern
 		return {
 			.Name  = TEXTVIEW("MaterialCacheFieldParameter"),
 			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
-			.Flags = MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4274,7 +4277,7 @@ struct FLoadMaterialCacheFieldExtern
 		return {
 			.Name  = TEXTVIEW("LoadMaterialCacheField"),
 			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
-			.Flags = MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4305,7 +4308,7 @@ struct FLoadMaterialCacheFieldAtExtern
 		return {
 			.Name  = TEXTVIEW("LoadMaterialCacheFieldAt"),
 			.Type  = MaterialToMIR::VirtualTexture::GetMaterialCacheFieldType(),
-			.Flags = MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4329,7 +4332,7 @@ struct FMaterialCacheFieldTagOffsetExtern
 		return {
 			.Name  = TEXTVIEW("MaterialCacheFieldTagOffset"),
 			.Type  = MIR::FType::MakeIntScalar(),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4346,7 +4349,7 @@ struct FMaterialCachePrimitiveTagOffsetExtern
 		return {
 			.Name  = TEXTVIEW("MaterialCachePrimitiveTagOffset"),
 			.Type  = MIR::FType::MakeIntScalar(),
-			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+			.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4363,7 +4366,7 @@ struct FSampleMaterialCacheFieldUVExtern
 		return {
 			.Name  = TEXTVIEW("SampleMaterialCacheFieldUV"),
 			.Type  = MIR::FType::MakeFloatVector(2),
-			.Flags = MIR::EExternFlags::NoDifferentials,
+			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4395,7 +4398,7 @@ struct FDitherMaterialCacheSampleUVExtern
 		return {
 			.Name  = TEXTVIEW("DitherMaterialCacheSampleUV"),
 			.Type  = MIR::FType::MakeFloatVector(2),
-			.Flags = MIR::EExternFlags::NoDifferentials,
+			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4417,7 +4420,7 @@ struct FMaterialCacheSurfaceDistanceExtern
 		return {
 			.Name  = TEXTVIEW("MaterialCacheSurfaceDistance"),
 			.Type  = MIR::FType::MakeFloatScalar(),
-			.Flags = MIR::EExternFlags::NoDifferentials,
+			.Flags = MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 		};
 	}
 
@@ -4538,7 +4541,7 @@ void UMaterialExpressionMaterialCache::Build(MIR::FEmitter& Em)
 			return {
 				.Name  = TEXTVIEW("MaterialCacheMakeABuffer"),
 				.Type  = Type,
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -5096,9 +5099,9 @@ static FValueRef EmitMultiplyTranslatedMatrix(MIR::FEmitter& Em, FValueRef Vecto
 
 static FValueRef EmitMultiplyLWCMatrix(MIR::FEmitter& Em, FValueRef VectorValue, FValueRef MatrixValue, bool bHasWComponent, bool bDemote)
 {
-	static const MIR::FExternInlineDeclaration DeclA{ .Type = MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("WSMultiplyDemote($0, $1)") };
-	static const MIR::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .CodeHLSL = TEXT("WSMultiply($0, $1)") };
-	static const MIR::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
+	static const MIR::FExternInlineDeclaration DeclA{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyDemote($0, $1)") };
+	static const MIR::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiply($0, $1)") };
+	static const MIR::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
 
 	const MIR::FExternInlineDeclaration& Decl = bHasWComponent ? ( bDemote ? DeclA : DeclB ) : DeclC;
 	const bool bRequiresVectorDouble = (bHasWComponent && bDemote);
@@ -6967,7 +6970,7 @@ void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 			return {
 				.Name  = TEXTVIEW("GlobalDistanceField"),
 				.Type  = MIR::FType::MakeFloatScalar(),
-				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 	
@@ -7013,7 +7016,7 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 			return {
 				.Name = TEXTVIEW("DistanceFieldHelper"),
 				.Type = Type,
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -7621,7 +7624,7 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 			return {
 				.Name = TEXTVIEW("DynamicParameter"),
 				.Type = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -7855,7 +7858,7 @@ void UMaterialExpressionPreviousFrameSwitch::Build(MIR::FEmitter& Em)
 			return {
 				.Name  = TEXTVIEW("PreviousFrameExtern"),
 				.Type  = MIR::FType::MakeBoolScalar(),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 	
@@ -8263,7 +8266,7 @@ void UMaterialExpressionDistanceCullFade::Build(MIR::FEmitter& Em)
 			return {
 				.Name = TEXTVIEW("DistanceCullFade"),
 				.Type = MIR::FType::MakeFloatScalar(),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -8399,7 +8402,7 @@ void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
 				{
 					.Name = TEXT("PathTracingBufferTexture"),
 					.Type  = MIR::FType::MakeFloatVector(4),
-					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 					.EstimatedTextureSamples = 1, // The buffer lookup.
 				};
 		}
@@ -8679,7 +8682,7 @@ void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
 			{
 				.Name = TEXT("SpeedTree"),
 				.Type = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -8818,7 +8821,7 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 			return {
 				.Name = TEXT("NeuralNetworkOutputExtern"),
 				.Type = MIR::FType::MakeFloatVector(4),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 				.EstimatedTextureSamples = 1,
 			};
 		}
@@ -9160,7 +9163,7 @@ FValueRef EmitSubstrateSharedLocalBasis(MIR::FEmitter& Em, const FSubstrateRegis
 				{
 					.Name = TEXT("SubstrateSharedLocalBasis"),
 					.Type = MIR::FType::MakeIntScalar(),
-					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::NoDifferentials,
+					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::NoDifferentials | MIR::EExternFlags::Pure,
 				};
 		}
 

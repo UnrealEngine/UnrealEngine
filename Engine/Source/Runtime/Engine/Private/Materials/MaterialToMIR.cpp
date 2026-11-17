@@ -669,6 +669,7 @@ MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName ExternName, T
 				Info.DifferentialType = Info.Type;
 				// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
 				Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
+				Info.Flags           |= Declaration->bIsPure ? MIR::EExternFlags::Pure : MIR::EExternFlags::None;
 				Info.EstimatedTextureSamples = Declaration->EstimatedTextureSamples;
 
 				switch (Declaration->Derivative)
@@ -1182,7 +1183,7 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 			{
 				.Name  = TEXTVIEW("TexCoord"),
 				.Type  = MIR::FType::MakeFloatVector(2),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1246,7 +1247,7 @@ MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValue
 			return {
 				.Name  = TEXTVIEW("PotentiallyManipulatedTexCoord"),
 				.Type  = SourceType,
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::PassthroughDifferentials,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::PassthroughDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1281,7 +1282,7 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 			return {
 				.Name = TEXTVIEW("LocalPosition"),
 				.Type = MIR::FType::MakeFloatVector(3),
-				.Flags = MIR::EExternFlags::Inline,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1369,6 +1370,7 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 				.Type = (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
 				            ? MIR::FType::MakeDoubleVector(3)
 				            : MIR::FType::MakeFloatVector(3),
+				.Flags = MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1483,6 +1485,7 @@ MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPositi
 			return {
 				.Name = TEXTVIEW("ActorAndObjectPosition"),
 				.Type = bIsAbsolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3),
+				.Flags = MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1536,7 +1539,7 @@ MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)
 		return EmitVertexNormal(Em);
 	}
 
-	static const MIR::FExternInlineDeclaration Decl{ .Type =MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal, .PrecisionFlags = MIR::EPrecisionFlags::HalfRequested };
+	static const MIR::FExternInlineDeclaration Decl{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal, .PrecisionFlags = MIR::EPrecisionFlags::HalfRequested };
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl);
 }
 
@@ -1555,7 +1558,7 @@ MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty 
 			return {
 				.Name = TEXT("ViewProperty"),
 				.Type = Type,
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 
@@ -1703,7 +1706,7 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, con
 				{
 					.Name = TEXT("CustomPrimitive"),
 					.Type = MIR::FType::MakeFloatScalar(),
-					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 				};
 		}
 

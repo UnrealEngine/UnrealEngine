@@ -177,7 +177,7 @@ namespace MaterialExpression
 			{
 				.Name  = TEXTVIEW("MeshPartitionChannelTableWord"),
 				.Type  = MIR::FType::MakeIntScalar(),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure,
 			};
 		}
 

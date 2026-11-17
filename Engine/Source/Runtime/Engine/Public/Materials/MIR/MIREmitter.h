@@ -1506,8 +1506,13 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 	using TConcreteExtern = typename Internal::TConcreteExtern<TDefinition, sizeof...(Arguments)>;
 
 	// Read the value type from the definition prototype. Externs don't produce tuples.
-	MIR::FType Type = DefinitionPrototype.GetInfo().Type;
+	const MIR::FExternInfo Info = DefinitionPrototype.GetInfo();
+	MIR::FType Type = Info.Type;
 	checkf(!Type.AsTuple(), TEXT("An extern cannot produce a tuple."));
+
+	// Inlining moves the extern's code into its user's expression, which may change when it runs or whether it runs at all.
+	checkf(!EnumHasAnyFlags(Info.Flags, MIR::EExternFlags::Inline) || EnumHasAnyFlags(Info.Flags, MIR::EExternFlags::Pure),
+		TEXT("Extern '%.*s' is Inline but not Pure."), Info.Name.Len(), Info.Name.GetData());
 
 	// Create the concrete extern instruction prototype.
 	TTypeCompatibleBytes<TConcreteExtern> ProtoStorage;
