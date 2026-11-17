@@ -27,14 +27,15 @@
 
 #if LUMEN_WORLD_CACHE_RW
 RWStructuredBuffer<uint> RWLumenWorldCacheHashKeys;
-RWBuffer<float3> RWLumenWorldCacheLighting;
+// float4 instead of float3 to work around a console shader compiler bug (11/17/2026)
+RWBuffer<float4> RWLumenWorldCacheLighting;
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-		RWBuffer<float3> RWLumenWorldCacheIndirectLighting;
+		RWBuffer<float4> RWLumenWorldCacheIndirectLighting;
 	#endif
 #else
 StructuredBuffer<uint> LumenWorldCacheHashKeys;
-Buffer<float3> LumenWorldCacheLighting;
-Buffer<float3> LumenWorldCacheIndirectLighting;
+Buffer<float4> LumenWorldCacheLighting;
+Buffer<float4> LumenWorldCacheIndirectLighting;
 #endif
 
 uint LumenWorldCacheMaxEntries;
@@ -156,9 +157,9 @@ float3 UnpackWorldCacheLighting(float3 PackedLighting)
 float3 LoadWorldCacheLighting(uint EntryIndex)
 {
 #if LUMEN_WORLD_CACHE_RW
-	return UnpackWorldCacheLighting(RWLumenWorldCacheLighting[EntryIndex]);
+	return UnpackWorldCacheLighting(RWLumenWorldCacheLighting[EntryIndex].xyz);
 #else
-	return UnpackWorldCacheLighting(LumenWorldCacheLighting[EntryIndex]);
+	return UnpackWorldCacheLighting(LumenWorldCacheLighting[EntryIndex].xyz);
 #endif
 }
 
@@ -166,12 +167,12 @@ float3 LoadWorldCacheIndirectLighting(uint EntryIndex)
 {
 #if LUMEN_WORLD_CACHE_RW
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-		return UnpackWorldCacheLighting(RWLumenWorldCacheIndirectLighting[EntryIndex]);
+		return UnpackWorldCacheLighting(RWLumenWorldCacheIndirectLighting[EntryIndex].xyz);
 	#else
 		return 0.0;
 	#endif
 #else
-	return UnpackWorldCacheLighting(LumenWorldCacheIndirectLighting[EntryIndex]);
+	return UnpackWorldCacheLighting(LumenWorldCacheIndirectLighting[EntryIndex].xyz);
 #endif
 }
 

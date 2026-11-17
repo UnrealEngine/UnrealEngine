@@ -340,9 +340,9 @@ void FLumenWorldCacheState::SafeRelease()
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenWorldCacheHashKeys)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLumenWorldCacheEntryState)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenWorldCacheLighting)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWLumenWorldCacheLighting)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenWorldCacheAccumulation)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenWorldCacheIndirectLighting)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWLumenWorldCacheIndirectLighting)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint3>, RWLumenWorldCacheIndirectAccumulation)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathStateRay)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathStateVertex)
@@ -450,19 +450,6 @@ IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheDebugStatsCS, "/Engine/Private/Lumen/Lum
 
 #if RHI_RAYTRACING
 
-// Material bounces are RayGen only and need Nanite ray tracing permutations in order to extract geometry normals from inline shadow ray hits
-#define IMPLEMENT_LUMEN_WORLD_CACHE_RAYGEN_RAYTRACING_SHADER(ShaderClass) \
-	class ShaderClass##RGS : public ShaderClass \
-	{ \
-		DECLARE_STOCHASTIC_LIGHTING_RAYGEN_RAYTRACING_SHADER(ShaderClass, /*bNaniteRayTracing*/ true) \
-		static void AddLumenWorldCacheRayTracingDispatch(FRDGBuilder& GraphBuilder, FRDGEventName&& EventName, const FViewInfo& View, ShaderClass::FPermutationDomain PermutationVector, \
-			ShaderClass::FParameters* PassParameters, FIntPoint DispatchResolution, ERDGPassFlags ComputePassFlags) \
-		{ \
-			TShaderRef<ShaderClass##RGS> RayGenerationShader = View.ShaderMap->GetShader<ShaderClass##RGS>(MakePermutationVector(PermutationVector, View)); \
-			AddStochasticLightingRayTraceDispatchPass(GraphBuilder, std::move(EventName), RayGenerationShader, PassParameters, PassParameters->SharedParameters.TracingParameters.Scene, PassParameters->SharedParameters.NaniteRayTracing, DispatchResolution, View, ComputePassFlags); \
-		} \
-	};
-
 class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 {
 	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenWorldCacheTracePaths)
@@ -524,9 +511,8 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 
-		// Shadow rays and the last path segment are traced inline from the RayGen shader
-		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
+		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_ANY_HIT_SHADER"), 0);
+		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_MISS_SHADER"), 0);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FDebugMode>())
@@ -541,7 +527,7 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_WORLD_CACHE_RAYGEN_RAYTRACING_SHADER(FLumenWorldCacheTracePaths)
+IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(FLumenWorldCacheTracePaths)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheTracePathsRGS, "/Engine/Private/Lumen/LumenWorldCacheTracePaths.usf", "LumenWorldCacheTracePathsRGS", SF_RayGen);
 
@@ -616,7 +602,7 @@ void LumenWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseI
 		FLumenWorldCacheTracePathsRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FDebugMode>(LumenWorldCache::IsDebugEnabled());
 		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FStoreIndirectLighting>(LumenWorldCache::ShouldStoreIndirectLighting(View, DiffuseIndirectMethod));
-		TShaderRef<FLumenWorldCacheTracePathsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenWorldCacheTracePathsRGS>(FLumenWorldCacheTracePathsRGS::MakePermutationVector(PermutationVector, View));
+		TShaderRef<FLumenWorldCacheTracePathsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenWorldCacheTracePathsRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
 }
@@ -877,7 +863,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			PermutationVector.Set<FLumenWorldCacheTracePaths::FDebugMode>(bDebug);
 			PermutationVector.Set<FLumenWorldCacheTracePaths::FStoreIndirectLighting>(bStoreIndirectLighting);
 
-			FLumenWorldCacheTracePathsRGS::AddLumenWorldCacheRayTracingDispatch(
+			FLumenWorldCacheTracePathsRGS::AddLumenRayTracingDispatch(
 				GraphBuilder,
 				RDG_EVENT_NAME("TracePaths Bounce%d %dx%d", BounceIndex, NumPathTiles.X, NumPathTiles.Y),
 				View,

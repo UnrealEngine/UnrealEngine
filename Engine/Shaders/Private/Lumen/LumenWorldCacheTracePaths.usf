@@ -34,9 +34,11 @@
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
 RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+#endif
 
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
@@ -139,9 +141,11 @@ FRayTracedLightingContext CreateRayContext(uint2 TraceCoord, uint LinearCoord)
 		MaxTraversalIterations,
 		MeshSectionVisibilityTest != 0);
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 	Context.HitGroupData = HitGroupData;
 	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+#endif
 	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
 
 	return Context;
@@ -390,22 +394,37 @@ float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 Transla
 
 		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
 
-		bool bRayHit = false;
-		float RayHitT = Ray.TMax;
+		bool bShadowRayHit = false;
+		float ShadowRayHitT = Ray.TMax;
 
 		if (LightData.bCastShadows)
 		{
-			FRayTracedLightingContext Context = CreateRayContext(TraceCoord, LinearCoord);
-			Context.bAcceptFirstHitAndEndSearch = true;
-			Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
-			Context.bIsShadowRay = true;
+			// Debug mode runs the shadow slot closest hit shader to get the hit distance for the debug lines
+			const uint ShadowRayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE | (DEBUG_MODE ? 0 : RAY_FLAG_SKIP_CLOSEST_HIT_SHADER);
 
-			const FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
-			bRayHit = RayResult.bHit;
-			RayHitT = RayResult.bHit ? RayResult.HitT : Ray.TMax;
+			FPackedMaterialClosestHitPayload ShadowPayload = (FPackedMaterialClosestHitPayload)0;
+
+			#if DEBUG_MODE && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+			{
+				ShadowPayload.SetShadowRay();
+				ShadowPayload.SetMinimalPayloadMode();
+				ShadowPayload.SetIgnoreTranslucentMaterials();
+			}
+			#endif
+
+			// TraceRay as some platforms don't allow tracing inline from an RGS
+			TraceRay(TLAS, ShadowRayFlags, RAY_TRACING_MASK_OPAQUE_SHADOW, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, RAY_TRACING_MISS_SHADER_SLOT_DEFAULT, Ray.GetNativeDesc(), ShadowPayload);
+			bShadowRayHit = ShadowPayload.IsHit();
+
+			#if DEBUG_MODE
+			if (bShadowRayHit)
+			{
+				ShadowRayHitT = ShadowPayload.HitT;
+			}
+			#endif
 		}
 
-		if (!bRayHit)
+		if (!bShadowRayHit)
 		{
 			DirectIrradiance = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * View.OneOverPreExposure;
 		}
@@ -415,7 +434,7 @@ float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 Transla
 		{
 			const float MaxIrradiance = max3(DirectIrradiance.x, DirectIrradiance.y, DirectIrradiance.z);
 			const float3 RayColor = MaxIrradiance > 0.0 ? DirectIrradiance / MaxIrradiance : 0.0;
-			AddLineTWS(DebugContext, Ray.Origin, Ray.Origin + Ray.Direction * RayHitT, float4(RayColor, 1.0));
+			AddLineTWS(DebugContext, Ray.Origin, Ray.Origin + Ray.Direction * ShadowRayHitT, float4(RayColor, 1.0));
 		}
 		#endif
 	}
