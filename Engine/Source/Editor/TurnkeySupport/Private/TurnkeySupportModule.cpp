@@ -209,6 +209,13 @@ protected:
 				FString TargetName;
 				if (Target == nullptr)
 				{
+					// A code project stages its own target's receipt, not the engine's UnrealGame one, so a promoted UnrealGame receipt
+					// does not mean it is built (UE-413063)
+					if (FTurnkeyEditorSupport::DoesProjectHaveCode())
+					{
+						UE_LOGF(LogTurnkeySupport, Warning, "No build target is known for this code project, so it will be built. If packaging fails with a missing receipt, restart the editor.");
+						return true;
+					}
 					TargetName = TEXT("UnrealGame");
 				}
 				else
@@ -602,6 +609,11 @@ public:
 				{
 					BuildCookRunParams += FString::Printf(TEXT(" -clientconfig=%s"), LexToString(ConfigurationInfo.Configuration));
 				}
+			}
+			else
+			{
+				// no known build target (UE-413063): still package the selected configuration rather than UAT's default (Development)
+				BuildCookRunParams += FString::Printf(TEXT(" -clientconfig=%s"), LexToString(ConfigurationInfo.Configuration));
 			}
 
 			if (ConfigurationInfo.Configuration == EBuildConfiguration::Shipping && !PackagingSettings->IncludeDebugFiles)
