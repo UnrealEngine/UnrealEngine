@@ -332,6 +332,13 @@ namespace UnrealBuildTool
 		{
 			base.GetCompileArguments_Optimizations(compileEnvironment, arguments);
 
+			if ((compileEnvironment.PGOProfile || compileEnvironment.PGOOptimize) && !Options.HasFlag(ClangToolChainOptions.SampleBasedPGO))
+			{
+				// LLVM matches static and anonymous namespace functions to their profile data by source file path. Unity files are in a per-target
+				// directory, so the instrumented and optimized builds never matched. This makes it so we match by file names only (not full paths).
+				arguments.Add("-mllvm -static-func-full-module-prefix=false");
+			}
+
 			if (compileEnvironment.CodeCoverage)
 			{
 				arguments.Add("-O0");
