@@ -523,8 +523,8 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 		FVulkanShader* MeshOrVertexShader = Pipeline ? Pipeline->GetStageShader(MeshOrVertexStage) : nullptr;
 		FVulkanShader* PixelShader = Pipeline ? Pipeline->GetStageShader(ShaderStage::Pixel) : nullptr;
 
-		// Execution sets only switch the bundle mode's two stages
-		bool bNative = Pipeline && Pipeline->UsesHeapBindings() &&
+		// Execution sets only switch the bundle mode's two stages, and bind shader objects: regular pipelines (multiview) are emulated
+		bool bNative = Pipeline && Pipeline->UsesHeapBindings() && Pipeline->UsesShaderObjects() &&
 			MeshOrVertexShader && MeshOrVertexShaderRHI && MeshOrVertexShaderRHI->HasShaderBundleUsage() &&
 			PixelShader && PixelShaderRHI && PixelShaderRHI->HasShaderBundleUsage() &&
 			!Pipeline->GetStageShader(ShaderStage::Geometry) && !Pipeline->GetStageShader(ShaderStage::Task);

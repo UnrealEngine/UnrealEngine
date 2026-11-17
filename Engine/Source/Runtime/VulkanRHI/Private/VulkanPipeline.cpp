@@ -1498,7 +1498,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	if (PSO->UsesBindless())
 	{
 		// When shader objects are used, create linked shader objects instead of pipelines
-		if (Device->SupportsShaderObjects())
+		// Shader objects can't be used with multiview (VUID-vkCmdDraw*-None-10772), those use regular pipelines (see UsesShaderObjects)
+		if (PSO->UsesShaderObjects())
 		{
 			Device->GetShaderObjectManager()->CreateLinkedShaderObjects(*PSO, PSOCompileType);
 			return true;
@@ -1679,6 +1680,8 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	{
 		ZeroVulkanStruct(PipelineRenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO);
 		FillDynamicRenderingCreateInfo(PSO->Desc.RenderTargets, PipelineRenderingCreateInfo, ColorAttachmentFormats);
+		// Must match VkRenderingInfo::viewMask set in FillDynamicRenderingInfo
+		PipelineRenderingCreateInfo.viewMask = (0b1 << PSO->MultiViewCount) - 1;
 		AddToPNext(PipelineInfo, PipelineRenderingCreateInfo);
 
 		InputAttachmentIndexInfo = GetDefaultRenderingInputAttachmentIndexInfo(PSO->Desc.RenderTargets.NumColorAttachments);
@@ -2463,6 +2466,7 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice& InDevi
 	}
 	checkf((BindlessShaderCount == 0) || (ActiveShaderCount == BindlessShaderCount), TEXT("Pipelines can't be created with mix of bindless and non-bindless shaders."));
 	bUsesBindless = (BindlessShaderCount != 0);
+	bUsesShaderObjects = InDevice.SupportsShaderObjects() && bUsesBindless && (MultiViewCount == 0);
 
 #if VULKAN_PSO_CACHE_DEBUG
 	VertexDeclarationRHI = PSOInitializer_.BoundShaderState.VertexDeclarationRHI;
@@ -3244,7 +3248,8 @@ void FVulkanGraphicsPipelineState::SetOptimizedPipeline(VkPipeline FastLinkedPip
 
 void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
-	if (Device.SupportsShaderObjects() && UsesBindless())
+	// Multiview PSOs are created as regular pipelines, see UsesShaderObjects
+	if (UsesShaderObjects())
 	{
 		// Use the link shaders if they're ready
 		ELinkedShaderObjectState CurrentLinkState = LinkedShaderObjectState.load(std::memory_order_acquire);

@@ -662,10 +662,14 @@ void FVulkanPendingGfxState::ApplyUniformBlockOffsets(FVulkanCommandListContext&
 
 void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 {
-	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1 || Device.SupportsShaderObjects();
-	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2 || Device.SupportsShaderObjects();
-	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3 || Device.SupportsShaderObjects();
-	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState || Device.SupportsShaderObjects();
+	// Shader objects have all graphics state dynamic. A regular pipeline (e.g. multiview on a shader object device) only has the dynamic state
+	// declared by FillDynamicStates, setting anything else is invalid (VUID-vkCmdDraw-None-08608). Switching back to shader objects forces a
+	// full update through bPipelineInvalidatedDynamicState.
+	const bool bUsesShaderObjects = CurrentPipeline->UsesShaderObjects();
+	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1 || bUsesShaderObjects;
+	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2 || bUsesShaderObjects;
+	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3 || bUsesShaderObjects;
+	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState || bUsesShaderObjects;
 
 	const bool bNeedsUpdateViewport = !CommandBuffer.bHasViewport || Viewports.Num() != CommandBuffer.CurrentViewports.Num() ||
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentViewports.GetData(), (const void*)Viewports.GetData(), Viewports.Num() * sizeof(VkViewport)) != 0);
@@ -727,8 +731,8 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 	const bool bHasMeshShader = (CurrentPipeline->GetVulkanShader(SF_Mesh) != nullptr);
 	const bool bHasGeometryShader = (CurrentPipeline->GetVulkanShader(SF_Geometry) != nullptr);
 
-	// Set the unused graphic states at least once when we use a command buffer for graphics the first time
-	if (bForceUpdate)
+	// Set the unused graphic states at least once when we use a command buffer for graphics the first time, they are only dynamic with shader objects
+	if (bForceUpdate && bUsesShaderObjects)
 	{
 		CommandBuffer.SetUnusedGraphicsDynamicStates();
 	}
@@ -958,7 +962,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
-	if (Device.SupportsShaderObjects())
+	if (bUsesShaderObjects)
 	{
 		VULKAN_DYNAMIC_STATE_BLOCK_START(DepthStencil.FrontCompareMask);
 		VulkanRHI::vkCmdSetStencilCompareMask(CommandBuffer.GetHandle(), VK_STENCIL_FACE_FRONT_BIT, NewDynamicState.DepthStencil.FrontCompareMask);

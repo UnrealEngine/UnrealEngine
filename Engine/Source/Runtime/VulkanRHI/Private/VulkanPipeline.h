@@ -860,6 +860,13 @@ public:
 
 	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
+	// True when this PSO is bound as shader objects (all graphics state dynamic), false when it is a regular pipeline (dynamic state from FillDynamicStates).
+	// Shader objects can't be used with multiview (VUID-vkCmdDraw*-None-10772), so multiview PSOs are regular pipelines even on shader object devices.
+	bool UsesShaderObjects() const
+	{
+		return bUsesShaderObjects;
+	}
+
 	FRHIGraphicsShader* GetShader(EShaderFrequency Frequency) const
 	{
 		switch (Frequency)
@@ -916,6 +923,10 @@ public:
 	FVertexDeclarationRHIRef VertexDeclarationRHI;
 	FGraphicsPipelineStateInitializer PSOInitializer;
 #endif
+
+private:
+	// Set once at construction, see UsesShaderObjects()
+	bool bUsesShaderObjects = false;
 };
 
 // Returns a structure with all input attachments pre-configured
