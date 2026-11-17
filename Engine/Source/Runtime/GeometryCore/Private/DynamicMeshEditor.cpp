@@ -2138,12 +2138,8 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 		if (AppendMesh->Attributes()->HasBones() && Mesh->Attributes()->HasBones())
 		{
 			const bool bSameSkeletons = AppendMesh->Attributes()->GetBoneNames()->IsSameAs(*Mesh->Attributes()->GetBoneNames());
+			const bool bBonesMerged = bSameSkeletons || Mesh->Attributes()->AppendBonesUnique(*AppendMesh->Attributes());
 
-			if (!bSameSkeletons)
-			{
-				Mesh->Attributes()->AppendBonesUnique(*AppendMesh->Attributes());
-			}
-			
 			for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : AppendMesh->Attributes()->GetSkinWeightsAttributes())
 			{
 				FDynamicMeshVertexSkinWeightsAttribute* ToAttrib = Mesh->Attributes()->GetSkinWeightsAttribute(AttribPair.Key);
@@ -2156,14 +2152,25 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 					}
 					else
 					{
-						// Make a copy of the append mesh skinning weights and reindex them with respect to the new skeleton
-						FDynamicMeshVertexSkinWeightsAttribute CopyAppendMeshAttrib;
-						CopyAppendMeshAttrib.Copy(*AttribPair.Value.Get());
-						CopyAppendMeshAttrib.ReindexBoneIndicesToSkeleton(AppendMesh->Attributes()->GetBoneNames()->GetAttribValues(),
-						 											  	  Mesh->Attributes()->GetBoneNames()->GetAttribValues());
+						if (bBonesMerged)
+						{
+							// Make a copy of the append mesh skinning weights and reindex them with respect to the new skeleton
+							FDynamicMeshVertexSkinWeightsAttribute CopyAppendMeshAttrib;
+							CopyAppendMeshAttrib.Copy(*AttribPair.Value.Get());
+							CopyAppendMeshAttrib.ReindexBoneIndicesToSkeleton(AppendMesh->Attributes()->GetBoneNames()->GetAttribValues(),
+																			  Mesh->Attributes()->GetBoneNames()->GetAttribValues());
 
-						// Now copy re-indexed weights to the mesh we are appending to
-						ToAttrib->CopyThroughMapping(&CopyAppendMeshAttrib, IndexMapsOut);
+							// Now copy re-indexed weights to the mesh we are appending to
+							ToAttrib->CopyThroughMapping(&CopyAppendMeshAttrib, IndexMapsOut);
+						}
+						else
+						{
+							// The appended weights index bones that were not merged in, so leave the appended vertices unweighted
+							for (const TPair<int32, int32>& MapVID : IndexMapsOut.GetVertexMap().GetForwardMap())
+							{
+								ToAttrib->SetValue(MapVID.Value, UE::AnimationCore::FBoneWeights());
+							}
+						}
 					}
 				}
 			}

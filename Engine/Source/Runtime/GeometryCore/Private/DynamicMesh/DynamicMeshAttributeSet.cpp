@@ -274,21 +274,26 @@ void FDynamicMeshAttributeSet::Append(const FDynamicMeshAttributeSet& ToAppend, 
 	if (HasBones() && ToAppend.HasBones())
 	{
 		const bool bSameSkeletons = GetBoneNames()->IsSameAs(*ToAppend.GetBoneNames());
-		if (!bSameSkeletons)
-		{
-			AppendBonesUnique(ToAppend);
-		}
+		const bool bBonesMerged = bSameSkeletons || AppendBonesUnique(ToAppend);
 		for (TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
 		{
 			FDynamicMeshVertexSkinWeightsAttribute* ToAttrib = ToAppend.GetSkinWeightsAttribute(AttribPair.Key);
 			if (ToAttrib && !bSameSkeletons)
 			{
-				// Make a copy of the to-append skinning weights so we can reindex them w.r.t the new skeleton
-				// TODO: add a method to do this reindexing in-place on just the appended weights
-				FDynamicMeshVertexSkinWeightsAttribute CopyAppendMeshAttrib;
-				CopyAppendMeshAttrib.Copy(*ToAttrib);
-				CopyAppendMeshAttrib.ReindexBoneIndicesToSkeleton(ToAppend.GetBoneNames()->GetAttribValues(), GetBoneNames()->GetAttribValues());
-				AppendHelper(*AttribPair.Value, &CopyAppendMeshAttrib);
+				if (bBonesMerged)
+				{
+					// Make a copy of the to-append skinning weights so we can reindex them w.r.t the new skeleton
+					// TODO: add a method to do this reindexing in-place on just the appended weights
+					FDynamicMeshVertexSkinWeightsAttribute CopyAppendMeshAttrib;
+					CopyAppendMeshAttrib.Copy(*ToAttrib);
+					CopyAppendMeshAttrib.ReindexBoneIndicesToSkeleton(ToAppend.GetBoneNames()->GetAttribValues(), GetBoneNames()->GetAttribValues());
+					AppendHelper(*AttribPair.Value, &CopyAppendMeshAttrib);
+				}
+				else
+				{
+					// The appended weights index bones that were not merged in, so append them unweighted
+					AttribPair.Value->AppendDefaulted(AppendInfo);
+				}
 			}
 			else
 			{
@@ -2791,7 +2796,6 @@ bool FDynamicMeshAttributeSet::AppendBonesUnique(const FDynamicMeshAttributeSet&
 {
 	if (!Other.CheckBoneValidity(EValidityCheckFailMode::ReturnOnly))
 	{
-		checkSlow(false);
 		return false; // don't append from an invalid bone data
 	}
 
@@ -2838,9 +2842,10 @@ bool FDynamicMeshAttributeSet::CheckBoneValidity(EValidityCheckFailMode FailMode
 	{
 		const int32 NumBones = GetNumBones();
 	
-		bValid = (BoneParentIndexAttrib->Num() == NumBones || BoneParentIndexAttrib->IsEmpty()) && bValid;
-		bValid = (BoneColorAttrib->Num() == NumBones || BoneColorAttrib->IsEmpty()) && bValid;
-		bValid = (BonePoseAttrib->Num() == NumBones || BonePoseAttrib->IsEmpty()) && bValid;
+		// Every bone attribute holds one value per bone
+		bValid = BoneParentIndexAttrib && BoneParentIndexAttrib->Num() == NumBones && bValid;
+		bValid = BoneColorAttrib && BoneColorAttrib->Num() == NumBones && bValid;
+		bValid = BonePoseAttrib && BonePoseAttrib->Num() == NumBones && bValid;
 	}
 
 	if (FailMode == EValidityCheckFailMode::Check)

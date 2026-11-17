@@ -581,8 +581,7 @@ public:
 	GEOMETRYCORE_API bool IsSameBoneAttributesAs(const FDynamicMeshAttributeSet& Other) const;
 
 	/**
-	 * The attribute is valid if either all attributes are empty or if the bone name attribute is not empty then all the other
-	 * attributes must be either empty or their size is equal to the bone name attribute size.
+	 * The bone attributes are valid if either none are set, or all are set and hold one value per bone name.
 	 */
 	GEOMETRYCORE_API bool CheckBoneValidity(EValidityCheckFailMode FailMode) const;
 
