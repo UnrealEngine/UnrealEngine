@@ -548,9 +548,9 @@ FString FCadenceInputNetStats::ToString() const
 {
 	return FString::Printf(
 		TEXT("c2s: batches=%llu windows=%llu (byId=%llu, unsubscribedSkipped=%llu) entries=%llu payloadBytes=%llu | ")
-		TEXT("server recv: batches=%llu entries=%llu rejected(unknownId=%llu stamp=%llu sanitize=%llu) | ")
+		TEXT("server recv: batches=%llu entries=%llu rejected(unknownId=%llu stamp=%llu sanitize=%llu) tickOffsetBuffer(grows=%llu shrinks=%llu) | ")
 		TEXT("s2c: batches=%llu entries=%llu payloadBytes=%llu | client recv: batches=%llu entries=%llu"),
 		BatchesSent, WindowsSent, WindowsSentById, WindowsFilteredUnsubscribed, EntriesSent, PayloadBytesSent,
-		BatchesReceived, EntriesReceived, WindowsRejectedUnknownId, EntriesRejectedStamp, EntriesRejectedSanitize,
+		BatchesReceived, EntriesReceived, WindowsRejectedUnknownId, EntriesRejectedStamp, EntriesRejectedSanitize, TickOffsetBufferGrows, TickOffsetBufferShrinks,
 		FanOutBatchesSent, FanOutEntriesSent, FanOutPayloadBytesSent, FanOutBatchesReceived, FanOutEntriesReceived);
 }

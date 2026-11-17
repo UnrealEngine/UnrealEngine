@@ -36,7 +36,32 @@ namespace
 	int32 GCadenceTickOffsetBufferTime = 90;
 	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferTime(
 		TEXT("cadence.TickOffset.BufferTime"), GCadenceTickOffsetBufferTime,
-		TEXT("Milliseconds of server-side buffer added to the local->server offset."), ECVF_Default);
+		TEXT("Milliseconds of server-side buffer added to the local->server offset; with cadence.TickOffset.DynamicBuffer the ceiling of each connection's buffer, or under the variable frame the controller's own buffer if that is larger."), ECVF_Default);
+
+	int32 GCadenceTickOffsetDynamicBuffer = 1;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetDynamicBuffer(
+		TEXT("cadence.TickOffset.DynamicBuffer"), GCadenceTickOffsetDynamicBuffer,
+		TEXT("Server: 1 (default) sizes each connection's tick offset buffer from how early its input arrives, in milliseconds between cadence.TickOffset.BufferMinTime and cadence.TickOffset.BufferTime that the handshake rounds up to whole physics steps: a late arrival adds cadence.TickOffset.BufferGrowSteps of a step, and a step every arrival had to spare for cadence.TickOffset.BufferShrinkSeconds is given back. Under the variable frame it starts from the controller's own buffer. A networked physics driver that sizes a controller's buffer wins while it does. 0 keeps the static buffer."), ECVF_Default);
+
+	float GCadenceTickOffsetBufferMinTime = 0.0f;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferMinTime(
+		TEXT("cadence.TickOffset.BufferMinTime"), GCadenceTickOffsetBufferMinTime,
+		TEXT("Server, cadence.TickOffset.DynamicBuffer: milliseconds a connection's buffer never comes down below."), ECVF_Default);
+
+	float GCadenceTickOffsetBufferGrowSteps = 0.2f;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferGrowSteps(
+		TEXT("cadence.TickOffset.BufferGrowSteps"), GCadenceTickOffsetBufferGrowSteps,
+		TEXT("Server, cadence.TickOffset.DynamicBuffer: physics steps a server frame with a late input arrival adds to the buffer: always while the buffer is under the static one, above that when the ceiling could have saved the arrival. Below 1 it takes several late arrivals to grow a whole step, and one now and then is forgiven by the arrivals in time around it; at 1 the buffer saws."), ECVF_Default);
+
+	float GCadenceTickOffsetBufferShrinkSeconds = 30.0f;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferShrinkSeconds(
+		TEXT("cadence.TickOffset.BufferShrinkSeconds"), GCadenceTickOffsetBufferShrinkSeconds,
+		TEXT("Server, cadence.TickOffset.DynamicBuffer: seconds in which every input arrival had a physics step of slack or more before the buffer gives a step back; what a late arrival added is forgiven at a step per this long. Keep it well above the few seconds the dilation takes to settle the client: at 10 the buffer saws."), ECVF_Default);
+
+	float GCadenceTickOffsetBufferDriverGraceSeconds = 1.0f;
+	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferDriverGraceSeconds(
+		TEXT("cadence.TickOffset.BufferDriverGraceSeconds"), GCadenceTickOffsetBufferDriverGraceSeconds,
+		TEXT("Server, cadence.TickOffset.DynamicBuffer: seconds after a networked physics driver last set a controller's buffer (APlayerController::SetTickOffsetBufferTime) in which Cadence follows that buffer and writes none of its own."), ECVF_Default);
 
 	int32 GCadenceTickOffsetCorrectionSizeTimeLimit = 2000;
 	FAutoConsoleVariableRef CVarCadenceTickOffsetCorrectionSizeTimeLimit(
@@ -201,6 +226,7 @@ void ACadenceClientManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		PC->SetNetworkPhysicsTickOffsetExternallyDriven(false);
 		PC->SetInputReplicatedExternally(false);
 	}
+	ServerRestoreControllerTickOffsetBuffer();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -254,6 +280,7 @@ void ACadenceClientManager::Tick(float DeltaSeconds)
 	if (HasAuthority())
 	{
 		ServerPublishProgress(DeltaSeconds);
+		ServerUpdateTickOffsetBuffer(DeltaSeconds);
 		return;
 	}
 
@@ -363,7 +390,7 @@ void ACadenceClientManager::ServerCadenceSendLatestTimestamp_Implementation(int3
 
 	/** Server's current frame plus configured buffer. */
 	const int32 ServerLocalFrame = GetCadenceLocalFrame();
-	const int32 BufferTickSize = FMath::CeilToInt((GCadenceTickOffsetBufferTime * 0.001f) / AsyncFixedTimeStepSize);
+	const int32 BufferTickSize = FMath::CeilToInt((GetServerTickOffsetBufferTimeMs() * 0.001f) / AsyncFixedTimeStepSize);
 	const int32 ActualServerFrame = ServerLocalFrame + BufferTickSize;
 
 	/** Per-connection offset for input replication: client frame F maps to server frame F + Offset. Widened to int64 to guard against attacker-chosen overflow. */
@@ -675,6 +702,7 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 		return;
 	}
 
+	TOptional<uint64> NewestAcceptedFrame;
 	for (const FCadenceNetInputEntry& ReceivedEntry : Entries)
 	{
 		/** Security: bound frame stamp (exclusive, so the oldest and newest accepted stamps never share a ring slot) before it can poison other clients' sim-proxies via the fan-out. */
@@ -711,6 +739,14 @@ void ACadenceClientManager::ServerReceiveInputWindow(APlayerController* PC, int3
 
 		/** Entry.Frame IS the target server frame (client resolved it); slot directly without offset. */
 		UCadenceInputSubsystem::IngestReplicatedServerInput(PC, Action, static_cast<uint64>(Entry.Frame), Entry);
+		NewestAcceptedFrame = static_cast<uint64>(Entry.Frame);
+	}
+
+	/** The window's newest entry is the frame the client just ran: under the variable frame several client frames share a step, and each one's arrival is a slack sample. */
+	const APlayerState* PS = PC->PlayerState;
+	if (InputSubsystem != nullptr && PS != nullptr && NewestAcceptedFrame.IsSet())
+	{
+		InputSubsystem->NoteServerInputWindowHead(PS->GetPlayerId(), Action, NewestAcceptedFrame.GetValue());
 	}
 }
 
@@ -769,6 +805,164 @@ void ACadenceClientManager::ServerPublishProgress(float DeltaSeconds)
 		Produced = static_cast<uint64>(FMath::Max<int64>(Step, 0));
 	}
 	ServerProgressFrame = Produced;
+}
+
+float ACadenceClientManager::GetServerTickOffsetBufferTimeMs() const
+{
+	return TickOffsetBufferTimeMs.IsSet() ? TickOffsetBufferTimeMs.GetValue() : static_cast<float>(GCadenceTickOffsetBufferTime);
+}
+
+void ACadenceClientManager::ServerRestoreControllerTickOffsetBuffer()
+{
+	if (ControllerTickOffsetBufferBeforeSizing.IsEmpty())
+	{
+		return;
+	}
+	TArray<APlayerController*> Controllers;
+	GetConnectionPlayerControllers(Controllers);
+	for (APlayerController* PC : Controllers)
+	{
+		/** A networked physics driver that sizes the buffer now keeps its own value. */
+		const float* BufferBeforeSizing = ControllerTickOffsetBufferBeforeSizing.Find(PC);
+		if (BufferBeforeSizing != nullptr && !PC->HasNetworkPhysicsTickOffsetBufferDriver(GCadenceTickOffsetBufferDriverGraceSeconds))
+		{
+			PC->SetTickOffsetBufferTimeExternal(*BufferBeforeSizing);
+		}
+	}
+	ControllerTickOffsetBufferBeforeSizing.Reset();
+}
+
+void ACadenceClientManager::ServerUpdateTickOffsetBuffer(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	UCadenceInputSubsystem* InputSubsystem = World ? World->GetSubsystem<UCadenceInputSubsystem>() : nullptr;
+	TArray<APlayerController*> Controllers;
+	GetConnectionPlayerControllers(Controllers);
+
+	/** Read every frame, sized or not, so a sample never outlives the frame it arrived in. */
+	TOptional<int32> Slack;
+	bool bDriver = false;
+	float DriverBufferMs = 0.0f;
+	for (const APlayerController* PC : Controllers)
+	{
+		const APlayerState* PS = PC->GetPlayerState<APlayerState>();
+		int32 PlayerSlack = 0;
+		if (InputSubsystem != nullptr && PS != nullptr && InputSubsystem->ConsumeServerInputSlack(PS->GetPlayerId(), PlayerSlack))
+		{
+			Slack = Slack.IsSet() ? FMath::Min(Slack.GetValue(), PlayerSlack) : PlayerSlack;
+		}
+		if (PC->HasNetworkPhysicsTickOffsetBufferDriver(GCadenceTickOffsetBufferDriverGraceSeconds))
+		{
+			bDriver = true;
+			DriverBufferMs = FMath::Max(DriverBufferMs, PC->GetTickOffsetBufferTime());
+		}
+	}
+
+	if (Slack.IsSet())
+	{
+		TickOffsetSlackStats.Min = (TickOffsetSlackStats.Count == 0) ? Slack.GetValue() : FMath::Min(TickOffsetSlackStats.Min, Slack.GetValue());
+		TickOffsetSlackStats.Max = (TickOffsetSlackStats.Count == 0) ? Slack.GetValue() : FMath::Max(TickOffsetSlackStats.Max, Slack.GetValue());
+		TickOffsetSlackStats.Sum += Slack.GetValue();
+		TickOffsetSlackStats.Late += (Slack.GetValue() < 0) ? 1 : 0;
+		++TickOffsetSlackStats.Count;
+	}
+	/** Logged with the buffer the sample arrived under, before this frame sizes it. */
+	UE_CLOGF(GCadenceDebugLogTickOffset >= 2 && Slack.IsSet(), LogCadence, Log, "TICKOFFSETSLACK|%ls|steps=%d|ms=%.2f|spare=%.2f|slack=%d", *GetName(), TickOffsetBufferSteps, GetServerTickOffsetBufferTimeMs(), TickOffsetBuffer.GetSpareSteps(), Slack.GetValue());
+
+	const float StepSeconds = static_cast<float>(UCadenceSubsystem::GetPhysicsStepSeconds(World));
+	const bool bVariableFrame = UCadenceSubsystem::IsVariableFrame(World);
+	if (GCadenceTickOffsetDynamicBuffer == 0 || StepSeconds <= 0.0f || !UCadenceSubsystem::IsRunning(World))
+	{
+		ServerRestoreControllerTickOffsetBuffer();
+		TickOffsetBuffer.Reset();
+		TickOffsetBufferSteps = INDEX_NONE;
+		TickOffsetBufferTimeMs.Reset();
+		bTickOffsetBufferDriver = false;
+		return;
+	}
+
+	/** What each controller holds with no sizing, kept to give back: its buffer before this manager first wrote it, or what a driver last left there. The largest of them is the variable frame's static buffer. */
+	TOptional<float> ControllersStaticMs;
+	if (bVariableFrame)
+	{
+		for (const APlayerController* PC : Controllers)
+		{
+			const float* BufferBeforeSizing = ControllerTickOffsetBufferBeforeSizing.Find(PC);
+			if (BufferBeforeSizing == nullptr || PC->HasNetworkPhysicsTickOffsetBufferDriver(GCadenceTickOffsetBufferDriverGraceSeconds))
+			{
+				BufferBeforeSizing = &ControllerTickOffsetBufferBeforeSizing.Add(PC, PC->GetTickOffsetBufferTime());
+			}
+			ControllersStaticMs = FMath::Max(ControllersStaticMs.Get(0.0f), *BufferBeforeSizing);
+		}
+
+		/** Every controller of the connection has an entry now, so more entries than controllers means one of them left; a destroyed controller the connection still lists keeps its entry. */
+		if (ControllerTickOffsetBufferBeforeSizing.Num() > Controllers.Num())
+		{
+			for (auto It = ControllerTickOffsetBufferBeforeSizing.CreateIterator(); It; ++It)
+			{
+				if (!Controllers.Contains(It.Key().ResolveObjectPtrEvenIfGarbage()))
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
+
+	/** The fixed tick's static buffer is cadence.TickOffset.BufferTime itself; the ceiling is never under the static buffer, so turning the sizing on moves no client. */
+	FCadenceTickOffsetBuffer::FSettings Settings;
+	Settings.StepSeconds = StepSeconds;
+	Settings.StaticMs = ControllersStaticMs.Get(static_cast<float>(GCadenceTickOffsetBufferTime));
+	Settings.MinMs = GCadenceTickOffsetBufferMinTime;
+	Settings.MaxMs = FMath::Max(static_cast<float>(GCadenceTickOffsetBufferTime), Settings.StaticMs);
+	Settings.GrowSteps = GCadenceTickOffsetBufferGrowSteps;
+	Settings.ShrinkSeconds = GCadenceTickOffsetBufferShrinkSeconds;
+
+	if (TickOffsetBufferSteps == INDEX_NONE && bVariableFrame && !bDriver && !Controllers.IsEmpty())
+	{
+		TickOffsetBuffer.Follow(Settings.StaticMs);
+	}
+
+	const int32 StepsBefore = (TickOffsetBufferSteps != INDEX_NONE) ? TickOffsetBufferSteps : TickOffsetBuffer.GetSteps(Settings);
+	if (bDriver)
+	{
+		/** The driver wins: its buffer is the connection's, its controller is not written, and the sizing continues from it when the driver leaves. */
+		TickOffsetBuffer.Follow(DriverBufferMs);
+	}
+	else
+	{
+		TickOffsetBuffer.Update(Slack, DeltaSeconds, Settings);
+	}
+	TickOffsetBufferTimeMs = TickOffsetBuffer.GetMilliseconds(Settings);
+	TickOffsetBufferSteps = TickOffsetBuffer.GetSteps(Settings);
+
+	/** The variable frame runs the stock handshake, which reads the controller's buffer and rounds it up; the fixed tick's handshake is this manager's and does the same with GetServerTickOffsetBufferTimeMs. A driver's controller keeps what the driver wrote, and the connection's other controllers get the buffer followed from it: their handshakes dilate one client clock, so they share one target. */
+	if (bVariableFrame)
+	{
+		for (APlayerController* PC : Controllers)
+		{
+			if (!PC->HasNetworkPhysicsTickOffsetBufferDriver(GCadenceTickOffsetBufferDriverGraceSeconds))
+			{
+				PC->SetTickOffsetBufferTimeExternal(TickOffsetBufferTimeMs.GetValue());
+			}
+		}
+	}
+
+	const bool bDriverChanged = bDriver != bTickOffsetBufferDriver;
+	bTickOffsetBufferDriver = bDriver;
+	if (TickOffsetBufferSteps != StepsBefore || bDriverChanged)
+	{
+		if (InputSubsystem != nullptr && !bDriver)
+		{
+			InputSubsystem->NetStats.TickOffsetBufferGrows += static_cast<uint64>(FMath::Max(TickOffsetBufferSteps - StepsBefore, 0));
+			InputSubsystem->NetStats.TickOffsetBufferShrinks += static_cast<uint64>(FMath::Max(StepsBefore - TickOffsetBufferSteps, 0));
+		}
+		if (GCadenceDebugLogTickOffset != 0)
+		{
+			UE_CADENCE_LOG(Log, "ClientManager %ls [server %ls, owner %ls] tick offset buffer %d -> %d steps (%.1f ms, ceiling %.1f ms, slack %ls, %ls)",
+				*GetName(), *CadenceWorldTag(GetWorld()), *GetNameSafe(GetOwner()), StepsBefore, TickOffsetBufferSteps, TickOffsetBufferTimeMs.GetValue(), Settings.MaxMs,
+				Slack.IsSet() ? *FString::FromInt(Slack.GetValue()) : TEXT("none"), bDriver ? TEXT("networked physics driver") : TEXT("sized by input slack"));
+		}
+	}
 }
 
 void ACadenceClientManager::OnRep_ServerProgressFrame()

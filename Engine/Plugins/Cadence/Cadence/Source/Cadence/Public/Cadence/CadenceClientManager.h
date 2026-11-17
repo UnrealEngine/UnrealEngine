@@ -3,14 +3,18 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Math/NumericLimits.h"
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 #include "Misc/AssertionMacros.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 #include "GameFramework/Actor.h"
 #include "Cadence/CadenceNetInput.h"
+#include "Cadence/CadenceTickOffsetBuffer.h"
+#include "Misc/Optional.h"
 #include "CadenceClientManager.generated.h"
 
 class UNetConnection;
@@ -83,6 +87,42 @@ public:
 	/** Server: per-connection offset (ClientLocalFrame + Offset == ServerFrame) derived from handshake; false until handshake completes; used by input-replication ingest to map client-tagged frames. */
 	CADENCE_API bool GetServerFrameOffset(int32& OutOffset) const;
 
+	/** Server: this connection's tick offset buffer in physics steps while cadence.TickOffset.DynamicBuffer sizes it, INDEX_NONE while the static cadence.TickOffset.BufferTime stands. */
+	int32 GetTickOffsetBufferSteps() const
+	{
+		return TickOffsetBufferSteps;
+	}
+
+	/** Server: the milliseconds those steps are rounded up from, negative while the static buffer stands. */
+	float GetTickOffsetBufferTimeMs() const
+	{
+		return TickOffsetBufferTimeMs.Get(-1.0f);
+	}
+
+	/** Server: the slack of this connection's input arrivals since ResetTickOffsetSlackStats, in physics steps (see UCadenceInputSubsystem::ConsumeServerInputSlack): how much earlier than needed the buffer makes input arrive, measured whether or not the buffer is sized. */
+	struct FSlackStats
+	{
+		int64 Count = 0;
+		int64 Sum = 0;
+		int32 Min = 0;
+		int32 Max = 0;
+		int64 Late = 0;
+	};
+	const FSlackStats& GetTickOffsetSlackStats() const
+	{
+		return TickOffsetSlackStats;
+	}
+	void ResetTickOffsetSlackStats()
+	{
+		TickOffsetSlackStats = FSlackStats();
+	}
+
+	/** Server: whether a networked physics driver sizes the buffer of one of this connection's controllers, so Cadence follows it instead of sizing its own. */
+	bool HasTickOffsetBufferDriver() const
+	{
+		return bTickOffsetBufferDriver;
+	}
+
 	/** Unreliable, self-healing batch C->S input for SourcePlayerId, every action's window in one RPC: frame-stamp bound-check rejects poisoned stamps before landing; SourcePlayerId on wire (not redundant: one manager serves whole connection, so split-screen must attribute per-player not per-controller); server validates against sending connection's own players. */
 	UFUNCTION(Server, Unreliable, WithValidation)
 	CADENCE_API void ServerReceiveCadenceInput(int32 SourcePlayerId, const FCadenceNetInputBatch& Batch);
@@ -134,6 +174,15 @@ private:
 	/** Server: ServerProgressFrame every cadence.Progress.PublishIntervalTime, read before this frame's steps so it never claims a state not yet produced. */
 	void ServerPublishProgress(float DeltaSeconds);
 
+	/** Server: sizes the connection's tick offset buffer from the slack its input arrived with this frame, or follows a networked physics driver's; under the variable frame the result goes to every controller no driver sizes, whose stock handshake reads it. */
+	void ServerUpdateTickOffsetBuffer(float DeltaSeconds);
+
+	/** Server: the buffer the fixed tick's handshake adds, in milliseconds: the sized one, else cadence.TickOffset.BufferTime. */
+	float GetServerTickOffsetBufferTimeMs() const;
+
+	/** Server: every controller whose buffer this manager wrote gets back the one it held before, so the stock handshake does not keep a sized buffer nothing sizes any more. */
+	void ServerRestoreControllerTickOffsetBuffer();
+
 	/** Server: bound-check, sanitise and land one received action window. */
 	void ServerReceiveInputWindow(APlayerController* PC, int32 SourcePlayerId, const UInputAction* Action, const TArray<FCadenceNetInputEntry>& Entries);
 
@@ -159,6 +208,14 @@ private:
 	/** Server: per-connection frame offset for input replication (ClientLocalFrame + Offset == ServerFrame). */
 	int32 ServerFrameOffset = 0;
 	bool bServerFrameOffsetAssigned = false;
+
+	/** Server, cadence.TickOffset.DynamicBuffer: the connection's buffer, its size in milliseconds (unset while not sized) and in the whole steps the handshake rounds them up to (INDEX_NONE while not sized), whether a networked physics driver sizes it, and the buffer each of the variable frame's controllers holds with no sizing: what it had before this manager wrote it, or what a driver left there since (empty until the first sized frame, and under the fixed tick, which writes no controller). */
+	FCadenceTickOffsetBuffer TickOffsetBuffer;
+	int32 TickOffsetBufferSteps = INDEX_NONE;
+	TOptional<float> TickOffsetBufferTimeMs;
+	bool bTickOffsetBufferDriver = false;
+	TMap<TObjectKey<const APlayerController>, float> ControllerTickOffsetBufferBeforeSizing;
+	FSlackStats TickOffsetSlackStats;
 
 	/** Client: dropped state pushes whose object did not resolve (not yet, or not at all, replicated to this connection); an unreliable RPC with an unmapped reference executes with null instead of waiting. */
 	int32 UnresolvedStateReceiveCount = 0;

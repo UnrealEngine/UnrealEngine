@@ -205,6 +205,10 @@ struct FCadenceInputNetStats
 	uint64 EntriesRejectedStamp = 0;
 	uint64 EntriesRejectedSanitize = 0;
 
+	/** Server: steps the connections' tick offset buffers grew and shrank by (cadence.TickOffset.DynamicBuffer). */
+	uint64 TickOffsetBufferGrows = 0;
+	uint64 TickOffsetBufferShrinks = 0;
+
 	/** Server -> clients (counted once per connection sent to). */
 	uint64 FanOutBatchesSent = 0;
 	uint64 FanOutEntriesSent = 0;

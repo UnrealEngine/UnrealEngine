@@ -2364,6 +2364,9 @@ private:
 	/** Time to add to the tick offset, works as a buffer on the server to handle fluctuating network conditions */
 	float TickOffsetBufferTime;
 
+	/** World time of the last SetTickOffsetBufferTime call, negative before the first; see HasNetworkPhysicsTickOffsetBufferDriver. */
+	double TickOffsetBufferTimeDriverSetTime = -1.0;
+
 	/** Time that tick offset has been desynced for since it was last in sync, used to trigger a correction */
 	float NetworkPhysicsTickOffsetDesyncAccumulatedTime = 0.0f;
 
@@ -2427,8 +2430,14 @@ public:
 	/** Get the current buffer added to the physics tick-offset */
 	float GetTickOffsetBufferTime() const { return TickOffsetBufferTime; }
 
-	/** Set a new buffer time to add to the physics tick-offset */
+	/** Set a new buffer time to add to the physics tick-offset; the entry of the networked physics drivers that size the buffer from their input, see HasNetworkPhysicsTickOffsetBufferDriver. */
 	ENGINE_API void SetTickOffsetBufferTime(float NewBufferTime);
+
+	/** Whether SetTickOffsetBufferTime was called within the last WithinSeconds of world time: a networked physics driver sizes the buffer, and any other system that sizes it stands down. */
+	ENGINE_API bool HasNetworkPhysicsTickOffsetBufferDriver(double WithinSeconds) const;
+
+	/** Set the buffer time from a system other than a networked physics driver: the same store, not counted as a driver. */
+	ENGINE_API void SetTickOffsetBufferTimeExternal(float NewBufferTime);
 
 	/** Return the handshake cookie of the connection this player controller is associated. */
 	ENGINE_API uint32 GetClientHandshakeId() const;

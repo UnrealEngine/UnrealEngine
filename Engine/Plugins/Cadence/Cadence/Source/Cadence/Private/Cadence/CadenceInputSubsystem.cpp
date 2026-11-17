@@ -935,7 +935,7 @@ UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindOrAddRing(int32
 	FSourceBuffer& SourceBuffer = SourceBuffers.FindOrAdd(SourcePlayerId);
 
 	/** Untrusted clients must not allocate unbounded per-source action rings; capped at MaxInputActionsPerSource. */
-	if (SourceBuffer.Actions.Num() >= UE::Cadence::MaxInputActionsPerSource && !SourceBuffer.Actions.Contains(Action))
+	if (SourceBuffer.IsRefusedByActionCap(Action))
 	{
 		/** Once per source: a hostile sender reaches this per entry, so an unthrottled warning would flood the log. */
 		if (SourceBuffer.bLoggedActionCap)
@@ -958,6 +958,20 @@ UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindOrAddRing(int32
 		Ring.Slots.SetNum(Capacity);
 	}
 	return &Ring;
+}
+
+FCadenceInputArrivalSlack* UCadenceInputSubsystem::FSourceBuffer::FindOrAddWindowArrivalSlack(const UInputAction* Action)
+{
+	if (FCadenceInputArrivalSlack* Arrivals = FindWindowArrivalSlack(Action))
+	{
+		return Arrivals;
+	}
+	if (WindowArrivalSlack.Num() >= UE::Cadence::MaxInputActionsPerSource || IsRefusedByActionCap(Action))
+	{
+		return nullptr;
+	}
+	LLM_SCOPE_BYTAG(Cadence_Input);
+	return &WindowArrivalSlack.Add(Action);
 }
 
 const UCadenceInputSubsystem::FActionRing* UCadenceInputSubsystem::FindRing(int32 SourcePlayerId, const UInputAction* Action) const
@@ -2350,6 +2364,41 @@ void UCadenceInputSubsystem::ResolveServerAppliedInput(int32 SourcePlayerId, uin
 	SourceBuffer->LastAppliedFrame = ServerFrame;
 }
 
+void UCadenceInputSubsystem::NoteServerInputWindowHead(int32 SourcePlayerId, const UInputAction* Action, uint64 ServerFrame)
+{
+	check(IsInGameThread());
+	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	if (SourceBuffer == nullptr)
+	{
+		return;
+	}
+	if (FCadenceInputArrivalSlack* Arrivals = SourceBuffer->FindWindowArrivalSlack(Action))
+	{
+		Arrivals->NoteWindowHead(ServerFrame, SourceBuffer->LastAppliedFrame);
+	}
+}
+
+bool UCadenceInputSubsystem::ConsumeServerInputSlack(int32 SourcePlayerId, int32& OutSlackSteps)
+{
+	check(IsInGameThread());
+	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	if (SourceBuffer == nullptr)
+	{
+		return false;
+	}
+	bool bSampled = SourceBuffer->EventArrivalSlack.Consume(OutSlackSteps);
+	for (TPair<TObjectKey<const UInputAction>, FCadenceInputArrivalSlack>& Window : SourceBuffer->WindowArrivalSlack)
+	{
+		int32 WindowSlack = 0;
+		if (Window.Value.Consume(WindowSlack))
+		{
+			OutSlackSteps = bSampled ? FMath::Min(OutSlackSteps, WindowSlack) : WindowSlack;
+			bSampled = true;
+		}
+	}
+	return bSampled;
+}
+
 const FCadenceInputEntry* UCadenceInputSubsystem::FindAppliedEntry(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action) const
 {
 	const FActionRing* Ring = FindRing(SourcePlayerId, Action);
@@ -2481,8 +2530,13 @@ void UCadenceInputSubsystem::IngestServerEntry(int32 SourcePlayerId, uint64 Serv
 		return;
 	}
 
+	FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	if (FCadenceInputArrivalSlack* Arrivals = SourceBuffer ? SourceBuffer->FindOrAddWindowArrivalSlack(Action) : nullptr)
+	{
+		Arrivals->NoteWindowEntry(ServerFrame, IsEntryActive(Entry), SourceBuffer->LastAppliedFrame);
+	}
+
 	/** A frame already applied cannot change: storing it would make the fan-out report input the server never ran. */
-	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
 	if (SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame)
 	{
 		CarryLateEdges(SourcePlayerId, ServerFrame, Action, Entry);
@@ -3318,6 +3372,14 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	};
 	/** The owner hears back only when the server changed what it sent: its prediction stands otherwise. */
 	auto Changed = [&Input, &Accepted]() { return !Accepted.InputValue.Equals(Input.InputValue, UE_KINDA_SMALL_NUMBER) || Accepted.ServerFrame != Input.ServerFrame || Accepted.TriggerEvent != Input.TriggerEvent; };
+	/** The arrival of an event the validation let through is a slack sample; one the server refuses says nothing about the buffer. */
+	auto NoteArrival = [this, SourcePlayerId, ServerFrame]()
+	{
+		if (FSourceBuffer* Arrived = SourceBuffers.Find(SourcePlayerId))
+		{
+			Arrived->EventArrivalSlack.NoteEvent(ServerFrame, Arrived->LastAppliedFrame);
+		}
+	};
 	/** A frame the server already ran, in the ring or past it, is raised at once with no step of its own left to sum into: the amounts raised in one server step share one step's bound. */
 	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
 	/** The ring holds a lead of steps ahead of the server's step and the rest of its capacity behind it, the boundary excluded so the oldest late frame and the furthest lead never share a slot; an older frame is raised whole instead. */
@@ -3353,6 +3415,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 			Raiser.Server_PatchOwnerInput(&InputAction, MakeRejectedVerseEntry(Accepted));
 			return true;
 		}
+		NoteArrival();
 		Accepted.InputValue = LateEvent.Value.Get<FVector>();
 		Accepted.TriggerEvent = LateEvent.TriggerEventMask;
 		SpendLateBudget();
@@ -3387,6 +3450,7 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		Raiser.Server_PatchOwnerInput(&InputAction, MakeRejectedVerseEntry(Accepted));
 		return true;
 	}
+	NoteArrival();
 
 	/** The observers and the owner get this event as the server applies it, with the value and the event the bounds and the validation left, not the ones the owner sent. */
 	Accepted.InputValue = Event.Value.Get<FVector>();

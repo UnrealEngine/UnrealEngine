@@ -144,6 +144,22 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 		CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
 		CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), CoalescePassFrames);
 	}
+	/** CADENCE_TEST_CVARS="name=value;name=value" in the environment sets those cvars on the worlds of every spec after the mode set, whatever their defaults: the passes a change of a default is judged by. */
+	static const FString PassCVars = FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_TEST_CVARS"));
+	if (Mode != ECadenceMode::Off && !PassCVars.IsEmpty())
+	{
+		TArray<FString> Pairs;
+		PassCVars.ParseIntoArray(Pairs, TEXT(";"));
+		for (const FString& Pair : Pairs)
+		{
+			FString Name;
+			FString Value;
+			if (Pair.Split(TEXT("="), &Name, &Value))
+			{
+				CVars.SetString(*Name.TrimStartAndEnd(), *Value.TrimStartAndEnd());
+			}
+		}
+	}
 }
 
 TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()

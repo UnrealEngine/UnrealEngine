@@ -17,6 +17,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Cadence/CadenceHistoryBudget.h"
 #include "Cadence/CadenceNetInput.h"
+#include "Cadence/CadenceTickOffsetBuffer.h"
 #include "CadenceInputActionInstance.h"
 #include "CadenceInputReplicationComponent.h"
 #include "CadencePerfCounters.h"
@@ -301,6 +302,12 @@ public:
 	/** NEWEST-landed result or nullptr; OutFrame receives returned entry's frame; GT only; NOT replay-safe: newest overall can be later than simulated frame, resim using it would consume future info, use ReadNewestEntryAtOrBefore for resim. */
 	CADENCE_API const FCadenceInputEntry* ReadNewestEntry(int32 SourcePlayerId, const UInputAction* Action, uint64& OutFrame) const;
 
+	/** Server: the least slack of the input that arrived from SourcePlayerId since the last call, in steps (0 = for the next frame applied, negative = for a frame already applied); false when none arrived. GT only. */
+	CADENCE_API bool ConsumeServerInputSlack(int32 SourcePlayerId, int32& OutSlackSteps);
+
+	/** Server: ServerFrame is the newest entry of Action's C->S window just ingested, the frame the client sent it from (FCadenceInputArrivalSlack::NoteWindowHead). GT only. */
+	CADENCE_API void NoteServerInputWindowHead(int32 SourcePlayerId, const UInputAction* Action, uint64 ServerFrame);
+
 	/** Newest result at frame <= Frame or nullptr; OutFrame receives entry's source frame (staleness = Frame - OutFrame); GT only; replay-safe (bound prevents consuming input server applied AFTER F). */
 	CADENCE_API const FCadenceInputEntry* ReadNewestEntryAtOrBefore(int32 SourcePlayerId, uint64 Frame, const UInputAction* Action, uint64& OutFrame) const;
 
@@ -457,6 +464,25 @@ private:
 
 		/** Server: the newest frame this source's input was applied at (Max = none); C->S stamps at or before it are late. */
 		uint64 LastAppliedFrame = TNumericLimits<uint64>::Max();
+
+		/** Server: the slack this source's C->S input arrives with against LastAppliedFrame: a stream per action's re-sent window, capped as the rings are (FindOrAddWindowArrivalSlack), and one for the events that arrive once. */
+		TMap<TObjectKey<const UInputAction>, FCadenceInputArrivalSlack> WindowArrivalSlack;
+		FCadenceInputArrivalSlack EventArrivalSlack;
+
+		/** Whether the action cap refuses Action a ring: the source holds MaxInputActionsPerSource distinct actions and Action is not one of them. */
+		bool IsRefusedByActionCap(const UInputAction* Action) const
+		{
+			return Actions.Num() >= UE::Cadence::MaxInputActionsPerSource && !Actions.Contains(Action);
+		}
+
+		/** Server: the slack stream of Action's window; null when it has none, or while the action cap refuses Action a ring: input the server drops is not sampled. */
+		FCadenceInputArrivalSlack* FindWindowArrivalSlack(const UInputAction* Action)
+		{
+			return IsRefusedByActionCap(Action) ? nullptr : WindowArrivalSlack.Find(Action);
+		}
+
+		/** Server: as FindWindowArrivalSlack, with the stream added on first use; also null once the source holds MaxInputActionsPerSource streams, so an untrusted sender cannot grow one per action it can name. */
+		FCadenceInputArrivalSlack* FindOrAddWindowArrivalSlack(const UInputAction* Action);
 
 		/** Server, forward on accept: the actions a frame was accepted for since the last forward to the other clients, per action the newest frame forwarded (Max = none), and the server frame through which the newest windows are re-sent after a send, so a lost forward of a stream's last frames heals as the owner's own re-sends do. */
 		TSet<TObjectKey<const UInputAction>> PendingAcceptForwards;

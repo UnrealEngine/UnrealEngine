@@ -3729,6 +3729,9 @@ void APlayerController::PostSeamlessTravel()
 	// Track the last completed seamless travel for the player
 	LastCompletedSeamlessTravelCount = SeamlessTravelCount;
 
+	/** The last SetTickOffsetBufferTime call was timed on the clock of the world this controller left. */
+	TickOffsetBufferTimeDriverSetTime = -1.0;
+
 	CleanUpAudioComponents();
 
 	if (PlayerCameraManager == nullptr)
@@ -6757,7 +6760,28 @@ void APlayerController::SetClientHandshakeId(uint32 InClientHandshakeId)
 void APlayerController::SetTickOffsetBufferTime(float NewBufferTime)
 {
 	TickOffsetBufferTime = FMath::Max(0.0f, NewBufferTime);
+	if (const UWorld* World = GetWorld())
+	{
+		TickOffsetBufferTimeDriverSetTime = World->GetTimeSeconds();
+	}
 };
+
+bool APlayerController::HasNetworkPhysicsTickOffsetBufferDriver(double WithinSeconds) const
+{
+	const UWorld* World = GetWorld();
+	if (World == nullptr || TickOffsetBufferTimeDriverSetTime < 0.0)
+	{
+		return false;
+	}
+	/** A call stamped ahead of the clock was made in a world this controller has since travelled out of. */
+	const double SecondsSinceCall = World->GetTimeSeconds() - TickOffsetBufferTimeDriverSetTime;
+	return SecondsSinceCall >= 0.0 && SecondsSinceCall <= WithinSeconds;
+}
+
+void APlayerController::SetTickOffsetBufferTimeExternal(float NewBufferTime)
+{
+	TickOffsetBufferTime = FMath::Max(0.0f, NewBufferTime);
+}
 
 void APlayerController::UpdateServerAsyncPhysicsTickOffset()
 {
