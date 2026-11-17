@@ -462,7 +462,7 @@ namespace uba
 				appEnv.virtualApplication = application.ToString();
 				return true;
 			}
-			return m_logger.Warning(TC("Failed to get modules from server for %s"), application);
+			return m_logger.Warning(TC("Failed to get modules from server for %.*s"), int(application.count), application.data);
 		}
 		
 #if PLATFORM_LINUX

@@ -4,6 +4,13 @@
 
 #include "UbaBase.h"
 
+// C varargs do not convert StringView/StringBuffer to string pointers.
+#if defined(__clang__)
+	#pragma clang diagnostic error "-Wclass-varargs"
+#elif defined(_MSC_VER)
+	#pragma warning(error: 4840)
+#endif
+
 #if PLATFORM_WINDOWS
 	#define WINDOWS_LEAN_AND_MEAN
 	#define NOMINMAX

@@ -597,21 +597,21 @@ namespace uba
 
 			Vector<u8> blob;
 			if (!ReadAll(logger, stubBlobPath, blob))
-				return logger.Error(TC("Failed to read stub blob: %s"), stubBlobPath);
+				return logger.Error(TC("Failed to read stub blob: %.*s"), int(stubBlobPath.count), stubBlobPath.data);
 
 			if (image.size() < 64)
-				return logger.Error(TC("Input too small to be ELF: %s"), inputPath);
+				return logger.Error(TC("Input too small to be ELF: %.*s"), int(inputPath.count), inputPath.data);
 			if (memcmp(image.data(), ElfMagic, sizeof(ElfMagic)) != 0)
-				return logger.Error(TC("Not an ELF file: %s"), inputPath);
+				return logger.Error(TC("Not an ELF file: %.*s"), int(inputPath.count), inputPath.data);
 			if (image[OffEiClass] != ElfClass64)
-				return logger.Error(TC("Only ELF64 supported: %s"), inputPath);
+				return logger.Error(TC("Only ELF64 supported: %.*s"), int(inputPath.count), inputPath.data);
 			if (image[OffEiData] != ElfData2Lsb)
-				return logger.Error(TC("Only little-endian ELF supported: %s"), inputPath);
+				return logger.Error(TC("Only little-endian ELF supported: %.*s"), int(inputPath.count), inputPath.data);
 
 			u16 eMachine = 0;
 			ReadLE(image.data(), OffEMachine, eMachine);
 			if (eMachine != EmX86_64)
-				return logger.Error(TC("Only x86_64 supported (got e_machine=%u): %s"), (u32)eMachine, inputPath);
+				return logger.Error(TC("Only x86_64 supported (got e_machine=%u): %.*s"), (u32)eMachine, int(inputPath.count), inputPath.data);
 
 			u64 eEntry = 0, ePhoff = 0;
 			u16 ePhentsize = 0, ePhnum = 0;
@@ -636,7 +636,7 @@ namespace uba
 				ReadLE(image.data(), phdrOff + 16, pVaddr);
 				ReadLE(image.data(), phdrOff + 40, pMemsz);
 				if (pType == PtInterp)
-					return logger.Error(TC("%s is dynamically linked (PT_INTERP present) — use LD_PRELOAD path instead"), inputPath);
+					return logger.Error(TC("%.*s is dynamically linked (PT_INTERP present) — use LD_PRELOAD path instead"), int(inputPath.count), inputPath.data);
 				if (pType == PtLoad)
 				{
 					u64 end = pVaddr + pMemsz;
@@ -645,7 +645,7 @@ namespace uba
 				}
 			}
 			if (maxVaddrEnd == 0)
-				return logger.Error(TC("No PT_LOAD segments in %s"), inputPath);
+				return logger.Error(TC("No PT_LOAD segments in %.*s"), int(inputPath.count), inputPath.data);
 
 			u64 sentinelOffset = 0;
 			bool foundSentinel = false;
@@ -661,7 +661,7 @@ namespace uba
 				}
 			}
 			if (!foundSentinel)
-				return logger.Error(TC("Sentinel 0xDEADBEEFCAFEBABE not found in %s — rebuild stub"), stubBlobPath);
+				return logger.Error(TC("Sentinel 0xDEADBEEFCAFEBABE not found in %.*s — rebuild stub"), int(stubBlobPath.count), stubBlobPath.data);
 
 			u64 newPhdrCount       = u64(ePhnum) + 1;
 			u64 newPhdrTableSize   = newPhdrCount * PhdrEntSize;
@@ -711,7 +711,7 @@ namespace uba
 			out.blobSize       = blob.size();
 
 			#if 0
-			logger.Info(TC("Patched static binary: %s"), inputPath);
+			logger.Info(TC("Patched static binary: %.*s"), int(inputPath.count), inputPath.data);
 			logger.Info(TC("  original e_entry    = 0x%llx"), (unsigned long long)eEntry);
 			logger.Info(TC("  new e_entry         = 0x%llx (stub)"), (unsigned long long)newEntry);
 			logger.Info(TC("  new PT_LOAD vaddr   = 0x%llx (size 0x%llx)"), (unsigned long long)newVaddr, (unsigned long long)segMemsz);
@@ -779,11 +779,11 @@ namespace uba
 		#if 0
 		logger.Info(TC("  syscall6 VA         = 0x%llx (%s)"), (unsigned long long)sys6Addr, (sys6Addr != 0 ? TC("baked") : TC("not found — stub won't install Go hook")));
 		logger.Info(TC("  runtime.exit VA     = 0x%llx (%s)"), (unsigned long long)exitAddr, (exitAddr != 0 ? TC("baked") : TC("not found — stub won't send Exit RPC")));
-		logger.Info(TC("  output -> %s"), outputPath);
+		logger.Info(TC("  output -> %.*s"), int(outputPath.count), outputPath.data);
 		#endif
 
 		if (!WriteAll(logger, outputPath, stub.out.data(), stub.out.size()))
-			return logger.Error(TC("Failed to write output: %s"), outputPath);
+			return logger.Error(TC("Failed to write output: %.*s"), int(outputPath.count), outputPath.data);
 
 		if (chmod(outputPath.CheckTerminated(), 0755) == -1)
 			return logger.Error(TC("chmod failed!"));
@@ -800,7 +800,7 @@ namespace uba
 		SymtabInfo dummy;
 		if (!LocateSymtab(inputData, inputSize, dummy))
 		{
-			logger.Info(TC("%s has no .symtab — glibc-static detector cannot identify hooks (likely musl-static or stripped)"), path);
+			logger.Info(TC("%.*s has no .symtab — glibc-static detector cannot identify hooks (likely musl-static or stripped)"), int(path.count), path.data);
 			return false;
 		}
 
@@ -968,10 +968,10 @@ namespace uba
 			hookedCount, importStamped, importMissing, skippedCount, entryCount);
 
 		if (hookedCount == 0)
-			return logger.Error(TC("PatchGlibcStaticBinary: no MVP libc wrappers were resolvable in %s — would not detour anything"), inputPath);
+			return logger.Error(TC("PatchGlibcStaticBinary: no MVP libc wrappers were resolvable in %.*s — would not detour anything"), int(inputPath.count), inputPath.data);
 
 		if (!WriteAll(logger, outputPath, stub.out.data(), stub.out.size()))
-			return logger.Error(TC("Failed to write output: %s"), outputPath);
+			return logger.Error(TC("Failed to write output: %.*s"), int(outputPath.count), outputPath.data);
 
 		if (chmod(outputPath.CheckTerminated(), 0755) == -1)
 			return logger.Error(TC("chmod failed!"));
@@ -1017,7 +1017,7 @@ namespace uba
 			return PatchGoStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
 		if (IsGlibcStaticBinary(logger, inputPath, inputData, inputSize))
 			return PatchGlibcStaticBinary(logger, inputPath, inputData, inputSize, outputPath, stubBlobPath);
-		return logger.Error(TC("PatchBinary: %s is not a recognised static-detour target (neither Go-static nor glibc-static)"), inputPath);
+		return logger.Error(TC("PatchBinary: %.*s is not a recognised static-detour target (neither Go-static nor glibc-static)"), int(inputPath.count), inputPath.data);
 	}
 }
 
