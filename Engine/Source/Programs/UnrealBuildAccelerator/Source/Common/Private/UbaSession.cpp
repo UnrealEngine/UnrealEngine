@@ -3680,8 +3680,7 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote); // Only implemented for local
 		auto& shared = msg.process.m_shared;
 
-		out.result = true;
-		bool deleteRealFile = true;
+		bool mustExistOnDisk = true;
 
 		if (msg.closeId != 0)
 		{
@@ -3704,7 +3703,7 @@ namespace uba
 					// to a new WrittenFile, otherwise process teardown releases it.
 					[[maybe_unused]] auto insres = shared.sharedMemoryHandles.insert(writtenFile.memoryHandle);
 					UBA_ASSERTF(insres.second, TC("Deleted output handle was already process-owned (%s)"), writtenFile.name.c_str());
-					deleteRealFile = false;
+					mustExistOnDisk = false;
 				}
 				shared.writtenFiles.erase(findIt);
 			}
@@ -3712,8 +3711,8 @@ namespace uba
 
 		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
-		if (deleteRealFile)
-			out.result = uba::DeleteFileW(msg.fileName.data);
+		// A memory output can replace a file that is still on disk.
+		out.result = uba::DeleteFileW(msg.fileName.data) || !mustExistOnDisk;
 		out.errorCode = GetLastError();
 
 		{
@@ -3935,7 +3934,23 @@ namespace uba
 		// To consider. In the future we might have all output files in memory (or backed by guid-based file)
 		// And then we can remove these create directory and only add them after process has finished
 		if (!m_runningRemote)
-			uba::CreateDirectoryW(msg.name.data);
+		{
+			#if PLATFORM_WINDOWS
+			if (!uba::CreateDirectoryW(msg.name.data))
+				out.errorCode = GetLastError();
+			#else
+			if (::mkdir(msg.name.data, 0777) != 0)
+				out.errorCode = errno;
+			#endif
+			// The directory table decides existence; concurrent actions can already have backing on disk.
+			if (out.errorCode == ERROR_ALREADY_EXISTS)
+				out.errorCode = 0;
+			if (out.errorCode)
+			{
+				out.directoryTableSize = GetDirectoryTableSize(&overlay);
+				return true;
+			}
+		}
 
 		{
 			OverlayEditScope scope(overlay);
@@ -3957,6 +3972,24 @@ namespace uba
 		auto& shared = msg.process.m_shared;
 		auto& overlay = shared.overlay;
 
+		if (!m_runningRemote)
+		{
+			#if PLATFORM_WINDOWS
+			if (!uba::RemoveDirectoryW(msg.name.data))
+				out.errorCode = GetLastError();
+			#else
+			if (::rmdir(msg.name.data) != 0)
+				out.errorCode = errno;
+			#endif
+			if (out.errorCode == ERROR_FILE_NOT_FOUND || out.errorCode == ERROR_PATH_NOT_FOUND)
+				out.errorCode = 0;
+			if (out.errorCode)
+			{
+				out.directoryTableSize = GetDirectoryTableSize(&overlay);
+				return true;
+			}
+		}
+
 		{
 			OverlayEditScope scope(overlay);
 			RegisterOverlayDelete(scope, msg.nameKey, msg.name);
@@ -3967,9 +4000,6 @@ namespace uba
 
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
-		// Read comment in CreateDirectory
-		if (!m_runningRemote)
-			uba::RemoveDirectoryW(msg.name.data);
 		return true;
 	}
 

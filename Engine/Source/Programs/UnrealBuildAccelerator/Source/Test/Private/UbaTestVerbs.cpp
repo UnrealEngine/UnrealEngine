@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaConfig.h"
 #include "UbaProcess.h"
 #include "UbaSessionServer.h"
 #include "UbaBinaryReaderWriter.h"
@@ -53,6 +54,64 @@ namespace uba
 	VN(StdoutBinary,            TC("stdoutbinary=40000")) // Fills the detour's stdout line buffer with chars that are 3 bytes in utf8
 	#endif
 	#if PLATFORM_LINUX
+	UBA_TEST(Verb, DirectoryBackingState)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction& rp, uintptr_t)
+			{
+				StringBuffer<> removed(wd), created(wd);
+				removed.Append(TCV("removed"));
+				created.Append(TCV("created"));
+				CHECK_TRUE(mkdir(removed.data, 0755) == 0);
+				CHECK_TRUE(session.RefreshDirectory(wd, true));
+				// Independent actions can change the backing before publishing their overlay.
+				CHECK_TRUE(rmdir(removed.data) == 0);
+				CHECK_TRUE(mkdir(created.data, 0755) == 0);
+				CHECK_TRUE(RunV(logger, wd, rp, TC("mkdir=created isdir=created touch=created/file rmdir=removed notexists=removed")));
+				return RunV(logger, wd, rp, TC("isdir=created isfile=created/file notexists=removed"));
+			});
+	}
+	UBA_TEST(Verb, DirectoryMemoryOutputs)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, [](LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t)
+			{
+				StringBuffer<> dir(wd);
+				dir.Append(TCV("objects"));
+				CHECK_TRUE(mkdir(dir.data, 0755) == 0);
+				CHECK_TRUE(CreateTestFile(logger, dir, TCV("replaced.o"), TCV("old")));
+				CHECK_TRUE(RunV(logger, wd, rp, TC("write=objects/replaced.o,new unlink=objects/replaced.o write=objects/new.o,new unlink=objects/new.o rmdir=objects")));
+				return RunV(logger, wd, rp, TC("notexists=objects"));
+			});
+	}
+	UBA_TEST(Verb, DirectoryNativeErrors)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t)
+			{
+				StringBuffer<> parent(wd);
+				parent.Append(TCV("readonly"));
+				CHECK_TRUE(mkdir(parent.data, 0755) == 0);
+				StringBuffer<> child(parent);
+				child.Append(TCV("/empty"));
+				CHECK_TRUE(mkdir(child.data, 0755) == 0);
+				auto restore = MakeGuard([&]() { chmod(parent.data, 0755); });
+				CHECK_TRUE(chmod(parent.data, 0555) == 0);
+				child.Clear().Append(parent).Append(TCV("/new"));
+				if (mkdir(child.data, 0755) == 0)
+				{
+					CHECK_TRUE(rmdir(child.data) == 0);
+					logger.Info(TC("DirectoryNativeErrors skipped: native permissions allow creation"));
+					return true;
+				}
+				CHECK_TRUE(errno == EACCES);
+				CHECK_TRUE(RunV(logger, wd, rp, TC("mkdirpatherror=readonly/new,access notexists=readonly/new")));
+				CHECK_TRUE(RunV(logger, wd, rp, TC("rmdiraccess=readonly/empty isdir=readonly/empty")));
+				CHECK_TRUE(RunV(logger, wd, rp, TC("notexists=readonly/new isdir=readonly/empty mkdir=after-errors rmdir=after-errors")));
+				CHECK_TRUE(chmod(parent.data, 0755) == 0);
+				CHECK_TRUE(RunV(logger, wd, rp, TC("mkdir=readonly/new rmdir=readonly/empty")));
+				return RunV(logger, wd, rp, TC("isdir=readonly/new notexists=readonly/empty"));
+			});
+	}
 	VN(SessionTagOwner, TC("sessiontagowner=1"))
 	VN(CloneNamespace, TC("clonenamespace=success stat=/etc/hosts"))
 	VN(CloneNamespaceFailure, TC("clonenamespace=failure stat=/etc/hosts spawn=stat=/etc/hosts"))

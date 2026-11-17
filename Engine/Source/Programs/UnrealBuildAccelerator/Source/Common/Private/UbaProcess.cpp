@@ -1565,6 +1565,7 @@ namespace uba
 		CreateDirectoryResponse response;
 		CallSession(MessageType_CreateDirectory, m_session.CreateDirectory(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
+		writer.WriteU32(response.errorCode);
 		return true;
 	}
 
@@ -1577,6 +1578,7 @@ namespace uba
 		RemoveDirectoryResponse response;
 		CallSession(MessageType_RemoveDirectory, m_session.RemoveDirectory(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
+		writer.WriteU32(response.errorCode);
 		return true;
 	}
 

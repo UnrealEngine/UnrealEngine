@@ -280,15 +280,17 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToStringKeyLower(parentDirPath), parentDirPath, false))
 		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
 
-	// This should be a guaranteed create
 	RPC_MESSAGE(CreateDirectory, createFile)
 	writer.WriteStringKey(dirPathKey);
 	writer.WriteString(dirPath);
 	BinaryReader reader = writer.Flush();
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	u32 errorCode = reader.ReadU32();
 	RPC_MESSAGE_END
 
 	g_directoryTable->ParseDirectoryTable(directoryTableSize);
+	if (errorCode)
+		return runError(errorCode, LastErrorToText(errorCode).data);
 
 	SetLastError(ERROR_SUCCESS);
 	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
@@ -361,9 +363,15 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 	writer.WriteString(dirPath);
 	BinaryReader reader = writer.Flush();
 	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	u32 errorCode = reader.ReadU32();
 	RPC_MESSAGE_END;
 
 	dirTable.ParseDirectoryTable(directoryTableSize);
+	if (errorCode)
+	{
+		SetLastError(errorCode);
+		return false;
+	}
 
 	SetLastError(ERROR_SUCCESS);
 	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s", dirPath.data, ToString(true));

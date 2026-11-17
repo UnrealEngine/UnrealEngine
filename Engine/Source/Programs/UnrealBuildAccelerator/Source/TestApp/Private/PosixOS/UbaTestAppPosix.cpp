@@ -116,7 +116,7 @@ static int VRunVerb(const char* arg)
 	{
 		char path[512], expected[32];
 		VSplit(v, path, sizeof(path), expected, sizeof(expected));
-		int wanted = !strcmp(expected, "exists") ? EEXIST : !strcmp(expected, "notdir") ? ENOTDIR : 0;
+		int wanted = !strcmp(expected, "exists") ? EEXIST : !strcmp(expected, "notdir") ? ENOTDIR : !strcmp(expected, "access") ? EACCES : 0;
 		if (!wanted) return VErr("unknown mkdir error %s", expected);
 		// Repeating the call also detects a failed mkdir incorrectly registered in the overlay.
 		for (int attempt = 0; attempt != 2; ++attempt)
@@ -127,6 +127,21 @@ static int VRunVerb(const char* arg)
 				int error = errno;
 				if (result != -1 || error != wanted)
 					return VErr("%s %s returned %d/%d, expected -1/%d", at ? "mkdirat" : "mkdir", path, result, error, wanted);
+			}
+		return 0;
+	}
+	if (VEq(arg,nL,"rmdiraccess"))
+	{
+		for (int attempt = 0; attempt != 2; ++attempt)
+			for (bool at : {false, true})
+			{
+				errno = 0;
+				int result = at ? unlinkat(AT_FDCWD, v, AT_REMOVEDIR) : rmdir(v);
+				int error = errno;
+				if (result != -1 || error != EACCES)
+					return VErr("%s %s returned %d/%d, expected EACCES", at ? "unlinkat" : "rmdir", v, result, error);
+				struct stat st;
+				if (stat(v, &st) || !S_ISDIR(st.st_mode)) return VErr("failed rmdir %s hid the directory", v);
 			}
 		return 0;
 	}

@@ -967,18 +967,6 @@ namespace uba
 
 		StringKey fixedPathKey = ToFilenameKey(fixedPath);
 
-		// Probe the dirtable first — the dirtable is ground truth for
-		// tracked paths. If the dirtable doesn't know about the target,
-		// the dir doesn't exist (any on-disk content is illegitimate
-		// leftover that UBA never knew about). Mirror what
-		// Shared_prepareDelete does for unlink and Shared_mkdir does for
-		// mkdir. If we see the bug "Go's RemoveAll thinks the dir was
-		// removed when it wasn't", look at why the dirtable thinks the
-		// dir is gone — almost certainly an upstream code path that's
-		// reporting a failed disk op as a successful overlay delete (e.g.
-		// Session::DeleteFile / Session::RemoveDirectory unconditionally
-		// calling RegisterOverlayDelete even when uba::DeleteFileW /
-		// uba::RemoveDirectoryW failed).
 		DirectoryTableEntryInformation dirEntryInfo;
 		// followSymlink=false: rmdir doesn't follow leaf symlinks; symlink-to-dir → ENOTDIR.
 		if (!Rpc_GetEntryInformation(dirEntryInfo, fixedPathKey, fixedPath, false, /*followSymlink=*/false))
@@ -1004,23 +992,7 @@ namespace uba
 
 		auto& dirTable = *g_directoryTable;
 
-		// Empty-dir pre-check: only send the RemoveDirectory RPC when we're
-		// confident the operation will succeed. Mirror Detoured_RemoveDirectoryW
-		// (Windows: UbaDetoursFunctionsKernelBase.inl): look up the directory
-		// in g_directoryTable.m_lookup, populate its children if not yet up
-		// to date, and walk dir.files for any entry with non-zero attributes
-		// (an entry exists when its attributes are non-zero; deleted entries
-		// stay in the table but with attributes=0). If any child still exists
-		// the dir isn't empty — return -1/ENOTEMPTY without an RPC.
-		//
-		// Why this matters: the host-side RemoveDirectory unconditionally
-		// fires RegisterOverlayDelete (DIRTABLE says deleted) even if the
-		// underlying uba::RemoveDirectoryW fails on disk. Pre-checking here
-		// keeps DIRTABLE and the kernel's view in sync — Go's os.RemoveAll
-		// gets the ENOTEMPTY signal and falls into its recursive branch
-		// (issuing per-child unlinks that go through DIRTABLE-aware paths)
-		// instead of receiving a phantom "deleted" success on a dir UBA
-		// never enumerated.
+		// Remote directories are virtual, so check their contents in the table.
 		{
 			StringBuffer<> dirNameForHash(fixedPath);
 			if (CaseInsensitiveFs)
@@ -1055,9 +1027,15 @@ namespace uba
 		writer.WriteString(fixedPath);
 		BinaryReader reader = writer.Flush();
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+		u32 errorCode = reader.ReadU32();
 		RPC_MESSAGE_END;
 
 		dirTable.ParseDirectoryTable(directoryTableSize);
+		if (errorCode)
+		{
+			error = int(errorCode);
+			return -1;
+		}
 
 		DEBUG_LOG_DETOURED(funcName, "%s -> 0", fixedPath.data);
 		return 0;
@@ -1123,8 +1101,7 @@ namespace uba
 		parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir);
 	#endif
 
-		// Bind-mount implicit parent: kernel synthesizes intermediate dirs in a real NS, dirtable
-		// doesn't. Recurse Shared_mkdir on virtual parent if it's a strict ancestor of any vfs entry.
+		// VFS ancestors already exist virtually. Materialize their backing before creating a child.
 		if (!parentExists)
 		{
 			const tchar* virtLastSep = virtPath.Last(PathSeparator);
@@ -1137,14 +1114,16 @@ namespace uba
 					virtParentBuf.Append(virtParent);
 					int subErr = 0;
 					int subRes = Shared_mkdir(funcName, virtParentBuf.data, mode, subErr, trueMkdir);
-					if (subRes == 0 || subErr == EEXIST)
+					if (subRes != 0 && subErr != EEXIST)
 					{
-					#if UBA_SUPPORT_SYMLINKS
-						parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir, true, &resolvedParent, &resolvedParentKey);
-					#else
-						parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir);
-					#endif
+						error = subErr;
+						return subRes;
 					}
+				#if UBA_SUPPORT_SYMLINKS
+					parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir, true, &resolvedParent, &resolvedParentKey);
+				#else
+					parentExists = Rpc_GetEntryInformation(parentDirEntryInfo, ToFilenameKey(parentDirPath), parentDirPath, checkDir);
+				#endif
 				}
 			}
 		}
@@ -1177,9 +1156,15 @@ namespace uba
 		writer.WriteString(dirPath);
 		BinaryReader reader = writer.Flush();
 		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+		u32 errorCode = reader.ReadU32();
 		RPC_MESSAGE_END
 
 		g_directoryTable->ParseDirectoryTable(directoryTableSize);
+		if (errorCode)
+		{
+			error = int(errorCode);
+			return -1;
+		}
 		DEBUG_LOG_DETOURED(funcName, "%s -> 0", path);
 		return 0;
 	}

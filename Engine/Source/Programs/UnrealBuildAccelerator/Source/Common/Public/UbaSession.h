@@ -648,6 +648,7 @@ namespace uba
 	struct CreateDirectoryResponse
 	{
 		DirTableSize directoryTableSize;
+		u32 errorCode = 0;
 	};
 
 	struct RemoveDirectoryMessage
@@ -660,6 +661,7 @@ namespace uba
 	struct RemoveDirectoryResponse
 	{
 		DirTableSize directoryTableSize;
+		u32 errorCode = 0;
 	};
 
 	struct ListDirectoryMessage
