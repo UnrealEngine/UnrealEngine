@@ -42,6 +42,7 @@ VolumetricFog.cpp
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "RayTracing/RayTracing.h"
 #include "PipelineStateCache.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PSOPrecache.h"
@@ -699,7 +700,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 	}
 }
 
-void FDeferredShadingSceneRenderer::PrepareRayTracingVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void RayTracing::PrepareVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	const bool bEnabled = View.bHasRayTracingShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && ShouldInjectRayTracedLights(View.GetShaderPlatform());
 	if (!bEnabled)

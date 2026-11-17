@@ -224,7 +224,7 @@ IMPLEMENT_MEGALIGHT_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FMegaLightsVisualizeHa
 IMPLEMENT_GLOBAL_SHADER(FMegaLightsVisualizeHardwareRayTracingRGS, "/Engine/Private/MegaLights/MegaLightsVisualizeHardwareRayTracing.usf", "MegaLightsVisualizeHardwareRayTracingRGS", SF_RayGen);
 IMPLEMENT_GLOBAL_SHADER(FMegaLightsVisualizeHardwareRayTracingCS, "/Engine/Private/MegaLights/MegaLightsVisualizeHardwareRayTracing.usf", "MegaLightsVisualizeHardwareRayTracingCS", SF_Compute);
 
-void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualize(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void MegaLights::PrepareHardwareRayTracingVisualize(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(View.GetShaderPlatform());
 

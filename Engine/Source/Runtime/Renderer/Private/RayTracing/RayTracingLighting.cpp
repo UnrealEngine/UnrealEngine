@@ -11,6 +11,7 @@
 #include "ShadowRendering.h"
 #include "SceneRendering.h"
 #include "RayTracingMaterialHitShaders.h"
+#include "RayTracing/RayTracing.h"
 #include "RayTracingTypes.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "ScenePrivate.h"
@@ -111,7 +112,7 @@ static int32 BindParameters(const TShaderRef<ShaderClass>& Shader, typename Shad
 	return MaxUniformBufferUsed + 1;
 }
 
-void FDeferredShadingSceneRenderer::SetupRayTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
+void RayTracing::SetupDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
 {
 	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetRayTracingDefaultMissShader(View.ShaderMap), true);
 

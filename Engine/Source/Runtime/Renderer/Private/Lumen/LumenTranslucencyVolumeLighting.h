@@ -107,6 +107,12 @@ namespace LumenTranslucencyVolumeRadianceCache
 	extern LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
 	extern int32 GetClipmapBias();
 	extern bool ShareWithOpaque();
+
+	LumenRadianceCache::FUpdateInputs GetUpdateInputs(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		int32 ViewIndex,
+		ERDGPassFlags ComputePassFlags);
 };
 
 extern void MarkRadianceProbesUsedByTranslucencyVolume(

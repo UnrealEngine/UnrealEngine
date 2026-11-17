@@ -10,10 +10,14 @@
 #include "DeferredShadingRendererTypes.h"
 #include "LumenDefinitions.h"
 
+class FViewFamilyInfo;
 class FViewInfo;
 class FSceneViewState;
 class FFrontLayerTranslucencyGBufferParameters;
+struct FFrontLayerTranslucencyData;
+struct FLumenSceneFrameTemporaries;
 struct FMinimalSceneTextures;
+struct FSceneTextures;
 enum class EReflectionsMethod;
 
 class FLumenSharedRT
@@ -158,4 +162,31 @@ namespace StochasticLighting
 		const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
 		TConstArrayView<FRunConfig> RunConfigs,
 		EMaterialSource MaterialSource);
+
+	/** Whether any view runs a lighting method that needs the stochastic lighting tile classification. The method arrays hold one entry per view. */
+	bool RequiresPass(const FViewFamilyInfo& ViewFamily, TConstArrayView<EDiffuseIndirectMethod> DiffuseIndirectMethods, TConstArrayView<EReflectionsMethod> ReflectionsMethods);
+
+	/** Classifies the GBuffer tiles of every view that requires it, storing the result in FrameTemporaries. The method arrays hold one entry per view. */
+	void TileClassificationMarkGBuffer(
+		FRDGBuilder& GraphBuilder,
+		const FViewFamilyInfo& ViewFamily,
+		TConstArrayView<FViewInfo> Views,
+		EShaderPlatform ShaderPlatform,
+		TConstArrayView<EDiffuseIndirectMethod> DiffuseIndirectMethods,
+		TConstArrayView<EReflectionsMethod> ReflectionsMethods,
+		FLumenSceneFrameTemporaries& FrameTemporaries,
+		const FSceneTextures& SceneTextures,
+		bool bAsyncMegaLightsGenerateSamples);
+
+	/** Classifies the front layer translucency tiles of every view that requires it, storing the result in FrontLayerTranslucencyData. ReflectionsMethods holds one entry per view. */
+	void TileClassificationMarkFrontLayerTranslucency(
+		FRDGBuilder& GraphBuilder,
+		TConstArrayView<FViewInfo> Views,
+		TConstArrayView<EReflectionsMethod> ReflectionsMethods,
+		const FMinimalSceneTextures& SceneTextures,
+		FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		ERDGPassFlags ComputePassFlags);
+
+	/** Extract current frame opaque (no water) depth and normal scene textures to use as history data. */
+	void QueueExtractHistory(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures);
 }

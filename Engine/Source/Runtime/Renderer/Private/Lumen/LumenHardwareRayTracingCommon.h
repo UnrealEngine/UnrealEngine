@@ -53,6 +53,11 @@ namespace LumenHardwareRayTracing
 	bool UseShaderExecutionReordering(EShaderPlatform InPlatform);
 
 	void SetRayTracingSceneOptions(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, RayTracing::FSceneOptions& SceneOptions);
+
+#if RHI_RAYTRACING
+	/** Creates the view's Lumen hardware ray tracing uniform buffer. */
+	void SetupUniformBuffer(FViewInfo& View);
+#endif
 }
 
 #if RHI_RAYTRACING

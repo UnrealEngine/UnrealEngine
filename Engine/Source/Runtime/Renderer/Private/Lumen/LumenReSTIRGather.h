@@ -36,3 +36,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FReSTIRParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FReservoirUAVs, UAVs)
 	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 END_SHADER_PARAMETER_STRUCT()
+
+#if RHI_RAYTRACING
+namespace LumenReSTIRGather
+{
+	void PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+}
+#endif

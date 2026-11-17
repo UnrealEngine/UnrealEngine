@@ -416,11 +416,11 @@ IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenInitialSampling)
 IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingCS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingRGS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingRGS", SF_RayGen);
 
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenReSTIRGather::PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
+	if (Lumen::GetFinalGatherMethod(*View.Family, View.GetShaderPlatform()) == ELumenFinalGatherMethod::ReSTIRGather)
 	{
-		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
+		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, DiffuseIndirectMethod);
 
 		if (bUseHitLighting)
 		{

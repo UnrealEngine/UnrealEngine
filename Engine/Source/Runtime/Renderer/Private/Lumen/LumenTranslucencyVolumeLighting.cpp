@@ -700,11 +700,10 @@ void TraceVoxelsTranslucencyVolume(
 		GroupSize);
 }
 
-LumenRadianceCache::FUpdateInputs FDeferredShadingSceneRenderer::GetLumenTranslucencyGIVolumeRadianceCacheInputs(
+LumenRadianceCache::FUpdateInputs LumenTranslucencyVolumeRadianceCache::GetUpdateInputs(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	int32 ViewIndex,
-	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	ERDGPassFlags ComputePassFlags)
 {
 	const FLumenTranslucencyLightingVolumeParameters VolumeParameters = GetTranslucencyLightingVolumeParameters(GraphBuilder, View);
@@ -768,11 +767,10 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			LumenRadianceCache::TInlineArray<LumenRadianceCache::FUpdateInputs> InputArray;
 			LumenRadianceCache::TInlineArray<LumenRadianceCache::FUpdateOutputs> OutputArray;
 
-			LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
+			LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = LumenTranslucencyVolumeRadianceCache::GetUpdateInputs(
 				GraphBuilder,
 				View,
 				ViewIndex,
-				FrameTemporaries,
 				ComputePassFlags);
 
 			if (TranslucencyVolumeRadianceCacheUpdateInputs.IsAnyCallbackBound())

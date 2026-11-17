@@ -8,6 +8,7 @@
 #include "Substrate/Substrate.h"
 
 class FSkyLightSceneProxy;
+class FViewInfo;
 
 namespace HybridIndirectLighting
 {
@@ -54,6 +55,11 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCommonParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 END_SHADER_PARAMETER_STRUCT()
+
+void SetupCommonParameters(
+	const FSceneTextureParameters& SceneTextures,
+	const FViewInfo& View,
+	FCommonParameters& OutCommonDiffuseParameters);
 
 } // HybridIndirectLighting
 

@@ -67,6 +67,10 @@ namespace LumenVisualize
 		bool bVisualizeModeWithHitLighting,
 		EDiffuseIndirectMethod DiffuseIndirectMethod);
 
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
+
 	bool IsHitLightingForceEnabled(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseSurfaceCacheFeedback(const FEngineShowFlags& ShowFlags);

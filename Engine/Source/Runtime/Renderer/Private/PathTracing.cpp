@@ -2724,7 +2724,7 @@ FRHIRayTracingShader* GetGPULightmassDefaultMissShader(const FGlobalShaderMap* S
 	return ShaderMap->GetShader<FGPULightmassDefaultMS>().GetRayTracingShader();
 }
 
-void FDeferredShadingSceneRenderer::SetupPathTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
+void PathTracing::SetupDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
 {
 	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetPathTracingDefaultMissShader(View.ShaderMap), true);
 
@@ -3910,7 +3910,7 @@ static void AddRayGenShader(FGlobalShaderMap* ShaderMap, typename TShaderType::F
     OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 }
 
-void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void PathTracing::PrepareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	check(View.Family != nullptr);
 

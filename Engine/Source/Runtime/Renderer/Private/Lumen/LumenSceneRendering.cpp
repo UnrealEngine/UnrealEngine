@@ -3209,7 +3209,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				}
 			}
 
-			DilateCardPageOneTexel(
+			LumenScene::DilateCardPageOneTexel(
 				GraphBuilder,
 				Views[0],
 				NumPagesNeedDilation,

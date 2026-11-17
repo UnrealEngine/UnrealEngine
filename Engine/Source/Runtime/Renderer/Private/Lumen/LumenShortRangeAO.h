@@ -3,8 +3,12 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ContainersFwd.h"
+#include "RHIDefinitions.h"
 
 enum EPixelFormat : uint8;
+class FRHIRayTracingShader;
+class FViewInfo;
 
 namespace LumenShortRangeAO
 {
@@ -16,4 +20,8 @@ namespace LumenShortRangeAO
 	bool UseTemporal();
 	float GetTemporalNeighborhoodClampScale();
 	float GetFoliageOcclusionStrength();
+
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
 };

@@ -366,7 +366,7 @@ class FCopyCapturedCardPageCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FCopyCapturedCardPageCS, "/Engine/Private/Lumen/SurfaceCache/LumenSurfaceCache.usf", "CopyCapturedCardPageCS", SF_Compute);
 
-void FDeferredShadingSceneRenderer::DilateCardPageOneTexel(
+void LumenScene::DilateCardPageOneTexel(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	int32 NumPagesNeedDilation,

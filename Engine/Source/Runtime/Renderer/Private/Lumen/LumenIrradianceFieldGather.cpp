@@ -12,6 +12,7 @@
 #include "LumenReflections.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenShortRangeAO.h"
+#include "LumenTranslucencyVolumeLighting.h"
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
 #include "AmbientLightingVolumeRendering.h"
@@ -581,11 +582,10 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 
 	if (!bTranslucencyVolumeShareRadianceCacheWithOpaque)
 	{
-		LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
+		LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = LumenTranslucencyVolumeRadianceCache::GetUpdateInputs(
 			GraphBuilder,
 			View,
 			ViewIndex,
-			FrameTemporaries,
 			ComputePassFlags);
 
 		if (TranslucencyVolumeRadianceCacheUpdateInputs.IsAnyCallbackBound())

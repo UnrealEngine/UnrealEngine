@@ -65,6 +65,10 @@ namespace LumenScreenProbeGather
 	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
 	bool SupportsHairScreenTraces();
 
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
+
 	float GetMaxFramesAccumulated(const FViewInfo& View);
 	float GetSpatialFilterDisocclusionMaxFrames();
 	float GetSpatialFilterDisocclusionFraction();

@@ -14,6 +14,7 @@
 #include "Substrate/Substrate.h"
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
+#include "LumenTranslucencyVolumeLighting.h"
 #include "ShaderPrintParameters.h"
 #include "SceneViewState.h"
 #include "../StochasticLighting/StochasticLighting.h"
@@ -2582,11 +2583,10 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 			// Add the Translucency Volume radiance cache to the update so its dispatches can overlap
 			if (!bTranslucencyVolumeShareRadianceCacheWithOpaque)
 			{
-				LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
+				LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = LumenTranslucencyVolumeRadianceCache::GetUpdateInputs(
 					GraphBuilder,
 					View,
 					ViewIndex,
-					FrameTemporaries,
 					ComputePassFlags);
 
 				if (TranslucencyVolumeRadianceCacheUpdateInputs.IsAnyCallbackBound())

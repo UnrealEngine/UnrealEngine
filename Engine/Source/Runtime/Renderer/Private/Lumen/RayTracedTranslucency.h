@@ -14,6 +14,10 @@ namespace RayTracedTranslucency
 	uint32 GetDownsampleFactor(const TArray<FViewInfo>& Views);
 	uint32 GetMaxPrimaryHitEvents(const FViewInfo& View);
 	uint32 GetMaxSecondaryHitEvents(const FViewInfo& View);
+
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, const TArray<FViewInfo>& Views, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
 }
 
 extern void TraceTranslucency(

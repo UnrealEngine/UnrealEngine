@@ -2074,6 +2074,7 @@ struct FComputeLightGridOutput
 };
 
 struct FSceneRenderUpdateInputs;
+class FSceneRenderer;
 class FDeferredShadingSceneRenderer;
 
 /** Per-view data that can't live in FViewInfo, which is memcpy'd into snapshots. FViewInfo holds raw pointers into it. */
@@ -2145,6 +2146,7 @@ public:
 	/** 
 	 * The view family being rendered. This references the Views array, if it exsists. 
 	 * A view family is not always set up by all rendering paths, notably not the VT rendering path.
+	 * Non-null exactly when this renderer is an FSceneRenderer.
 	 */
 	virtual FViewFamilyInfo* GetViewFamily() { return nullptr; }
 
@@ -2155,6 +2157,9 @@ public:
 	 * 2. you intend to fix this later, pinky promise!
 	 */
 	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() { return nullptr; }
+
+	/** Returns this renderer as a scene renderer, or null when it renders without a view family. */
+	FSceneRenderer* AsSceneRenderer();
 
 	/**
 	* Utility function to retrieve from a View the appropriate ViewRect used to create an HZB
@@ -2344,7 +2349,7 @@ public:
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
 
 	// FSceneRendererBase interface
-	virtual FViewFamilyInfo* GetViewFamily() override { return &ViewFamily; }
+	virtual FViewFamilyInfo* GetViewFamily() override final { return &ViewFamily; }
 
 	// FSceneRenderer interface
 	virtual void Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs) = 0;
@@ -2569,7 +2574,11 @@ protected:
 
 	FDynamicShadowsTaskData* BeginInitDynamicShadows(FRDGBuilder& GraphBuilder, bool bRunningEarly, IVisibilityTaskData* VisibilityTaskData, FInstanceCullingManager& InstanceCullingManager);
 	void FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* TaskData);
+
+public:
 	void FinishDynamicShadowMeshPassSetup(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* TaskData);
+
+protected:
 	FDynamicShadowsTaskData* InitDynamicShadows(FRDGBuilder& GraphBuilder, FInstanceCullingManager& InstanceCullingManager);
 
 	void CreateDynamicShadows(FDynamicShadowsTaskData& TaskData);
@@ -2697,10 +2706,12 @@ protected:
 	/** Initialized the fog constants for each view. */
 	void InitFogConstants();
 
+public:
 	/** Returns whether there are translucent primitives to be rendered. */
 	bool ShouldRenderTranslucency() const;
 	static bool ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews);
 
+protected:
 	/** Called at the begin / finish of the scene render. */
 	IVisibilityTaskData* OnRenderBegin(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs);
 	void OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef ViewFamilyTexture);
@@ -2713,8 +2724,6 @@ protected:
 		TConstArrayView<Nanite::FPackedView> PrimaryNaniteViews);
 
 	void UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList);
-
-	void RenderPlanarReflection(class FPlanarReflectionSceneProxy* ReflectionSceneProxy);
 
 	/** Initialise sky atmosphere resources.*/
 	void InitSkyAtmosphereForViews(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder);
@@ -2751,11 +2760,13 @@ protected:
 	 */
 	void GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLights, bool bShadowedLightsInClustered = false);
 
+public:
 	/**
 	 * Whether to build world-space light grid, which allows to query lights outside of the view frustum
 	 */
 	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
 
+protected:
 	/**
 	 * Register all lights with the light function atlas and updates it.
 	 */
@@ -2784,6 +2795,7 @@ protected:
 
 	void SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate& RHICmdList);
 
+public:
 	void RenderVelocities(
 		FRDGBuilder& GraphBuilder,
 		TArrayView<FViewInfo> InViews,
@@ -2803,6 +2815,7 @@ protected:
 		FRDGTextureRef TargetDepth,
 		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = TArrayView<const FInstanceCullingDrawParams*>());
 
+protected:
 
 #if !UE_BUILD_SHIPPING
 	static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TArray<const FSceneViewFamily*>& OutViewFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage);
@@ -2839,6 +2852,11 @@ private:
 	friend class FSceneRenderProcessor;
 	friend class FMobileSceneRenderer;
 };
+
+inline FSceneRenderer* FSceneRendererBase::AsSceneRenderer()
+{
+	return GetViewFamily() ? static_cast<FSceneRenderer*>(this) : nullptr;
+}
 
 /** A set of show flags thare are guaranteed to be common among all renderers in the set. */
 enum class ESceneRenderCommonShowFlags

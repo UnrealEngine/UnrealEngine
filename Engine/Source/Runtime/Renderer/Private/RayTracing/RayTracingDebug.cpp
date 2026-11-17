@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "RayTracingDebug.h"
 #include "RHI.h"
 #include "RenderUtils.h"
 #include "ScenePrivate.h"
@@ -978,7 +979,7 @@ static bool IsRayTracingPickingEnabled(uint32 DebugVisualizationMode)
 	return DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_PICKER;
 }
 
-void FDeferredShadingSceneRenderer::PrepareRayTracingDebug(const FSceneViewFamily& ViewFamily, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void RayTracingDebug::PrepareRayTracing(const FSceneViewFamily& ViewFamily, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	// Declare all RayGen shaders that require material closest hit shaders to be bound
 	bool bEnabled = ViewFamily.EngineShowFlags.RayTracingDebug && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline | ERayTracingPipelineCompatibilityFlags::SimplifiedMaterialPipeline, ViewFamily);
@@ -2004,7 +2005,7 @@ void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const 
 	}
 }
 
-void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPickingFeedback& PickingFeedback, FScreenMessageWriter& Writer)
+void RayTracingDebug::DisplayPicking(const FScene& Scene, const FRayTracingPickingFeedback& PickingFeedback, FScreenMessageWriter& Writer)
 {
 	if (PickingFeedback.InstanceIndex == ~uint32(0))
 	{
@@ -2057,7 +2058,7 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	Writer.EmptyLine();
 
 	FRHIRayTracingGeometry* Geometry = nullptr;
-	for (const FRayTracingGeometryInstance& Instance : Scene->RayTracingScene.GetInstances(LayerToTrace))
+	for (const FRayTracingGeometryInstance& Instance : Scene.RayTracingScene.GetInstances(LayerToTrace))
 	{
 		if (Instance.GeometryRHI)
 		{

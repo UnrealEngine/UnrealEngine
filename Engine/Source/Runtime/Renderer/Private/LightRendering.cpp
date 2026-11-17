@@ -1964,11 +1964,13 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			bool bRenderSimpleLightsStandardDeferred = SortedLightSet.SimpleLights.InstanceData.Num() > 0;
 
-			UE_CLOGF(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()) && !AreLightsInLightGrid(), LogRenderer, Warning,
+			const bool bUseClusteredDeferredShading = ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform(), Scene->GetFeatureLevel());
+
+			UE_CLOGF(bUseClusteredDeferredShading && !AreLightsInLightGrid(), LogRenderer, Warning,
 				"Clustered deferred shading is enabled, but lights were not injected in grid, falling back to other methods (hint 'r.LightCulling.Quality' may cause this).");
 
 			// True if the clustered shading is enabled and the feature level is there, and that the light grid had lights injected.
-			if (ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()) && AreLightsInLightGrid())
+			if (bUseClusteredDeferredShading && AreLightsInLightGrid())
 			{
 				// Tell the trad. deferred that the clustered deferred capable lights are taken care of.
 				// This includes the simple lights

@@ -346,9 +346,9 @@ class FLumenReflectionHardwareRayTracingIndirectArgsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FLumenReflectionHardwareRayTracingIndirectArgsCS, "/Engine/Private/Lumen/LumenReflectionHardwareRayTracing.usf", "FLumenReflectionHardwareRayTracingIndirectArgsCS", SF_Compute);
 
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflections(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenReflections::PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracing(*View.Family) && LumenReflections::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && LumenReflections::UseHitLighting(View, DiffuseIndirectMethod))
 	{
 		const bool bFarFieldOcclusionOnly = Lumen::UseFarFieldOcclusionOnly();
 
@@ -759,7 +759,7 @@ IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(FRayTracedTranslucencyHardwareRayTracin
 
 IMPLEMENT_GLOBAL_SHADER(FRayTracedTranslucencyHardwareRayTracingRGS, "/Engine/Private/Lumen/RayTracedTranslucency.usf", "RayTracedTranslucencyHardwareRayTracingRGS", SF_RayGen);
 
-void FDeferredShadingSceneRenderer::PrepareHardwareRayTracingTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void RayTracedTranslucency::PrepareHardwareRayTracing(const FViewInfo& View, const TArray<FViewInfo>& Views, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	if (RayTracedTranslucency::IsEnabled(View))
 	{

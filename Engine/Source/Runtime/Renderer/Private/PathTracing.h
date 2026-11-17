@@ -54,4 +54,12 @@ namespace PathTracing
 	bool NeedsAntiAliasing(const FViewInfo& View);
 	bool NeedsTonemapping();
 	bool IsOutputInvalidateAllowed(EInvalidateReason InvalidateReason);
+
+#if RHI_RAYTRACING
+	/** Add the ray generation shaders the path tracer may dispatch for the view. */
+	void PrepareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+
+	/** Setup the path tracing default miss shader of the view's material ray tracing pipeline. */
+	void SetupDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
+#endif
 }

@@ -39,6 +39,7 @@
 #include "Math/Color.h"
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsViewState.h"
+#include "RayTracing/RayTracing.h"
 #include "LumenPT/LumenPT.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
@@ -768,7 +769,7 @@ bool ShouldRenderPluginRayTracingGlobalIllumination(const FViewInfo& View)
 	return ShouldRenderRayTracingEffect(bAnyRayTracingPassEnabled, ERayTracingPipelineCompatibilityFlags::FullPipeline, View);
 }
 
-void FDeferredShadingSceneRenderer::PrepareRayTracingGlobalIlluminationPlugin(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void RayTracing::PrepareGlobalIlluminationPlugin(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	// Call the GI plugin delegate function to prepare ray tracing
 	FGlobalIlluminationPluginDelegates::FPrepareRayTracing& Delegate = FGlobalIlluminationPluginDelegates::PrepareRayTracing();
@@ -776,14 +777,12 @@ void FDeferredShadingSceneRenderer::PrepareRayTracingGlobalIlluminationPlugin(co
 }
 #endif // RHI_RAYTRACING
 
-void FDeferredShadingSceneRenderer::SetupCommonDiffuseIndirectParameters(
-	FRDGBuilder& GraphBuilder,
+// TODO: Address tech debt to that directly in RenderDiffuseIndirectAndAmbientOcclusion()
+void HybridIndirectLighting::SetupCommonParameters(
 	const FSceneTextureParameters& SceneTextures,
 	const FViewInfo& View,
-	HybridIndirectLighting::FCommonParameters& OutCommonDiffuseParameters)
+	FCommonParameters& OutCommonDiffuseParameters)
 {
-	using namespace HybridIndirectLighting;
-
 	int32 DownscaleFactor = CVarDiffuseIndirectHalfRes.GetValueOnRenderThread() ? 2 : 1;
 
 	int32 RayCountPerPixel = FMath::Clamp(
@@ -1010,7 +1009,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 		// Setup the common diffuse parameter for this view.
 		FCommonParameters CommonDiffuseParameters;
-		SetupCommonDiffuseIndirectParameters(GraphBuilder, SceneTextureParameters, View, /* out */ CommonDiffuseParameters);
+		HybridIndirectLighting::SetupCommonParameters(SceneTextureParameters, View, /* out */ CommonDiffuseParameters);
 
 		FSSDSignalTextures DenoiserOutputs;
 		IScreenSpaceDenoiser::FDiffuseIndirectInputs DenoiserInputs;

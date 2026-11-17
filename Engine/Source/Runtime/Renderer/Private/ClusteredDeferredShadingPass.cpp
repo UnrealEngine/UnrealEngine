@@ -30,6 +30,7 @@
 #include "PostProcess/PostProcessSubsurface.h"
 #include "Substrate/Substrate.h"
 #include "LightFunctionAtlas.h"
+#include "LightRendering.h"
 #include "AnisotropyRendering.h"
 #include "HairStrands/HairStrandsTransmittance.h"
 #include "HairStrands/HairStrandsVolumetricScattering.h"
@@ -57,12 +58,12 @@ DECLARE_GPU_STAT_NAMED(ClusteredShading, TEXT("Clustered Shading"));
 
 using namespace LightFunctionAtlas;
 
-bool FDeferredShadingSceneRenderer::ShouldUseClusteredDeferredShading(EShaderPlatform InPlatform) const
+bool ShouldUseClusteredDeferredShading(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel)
 {
 	// The feature level is the same as in the shader compile conditions below, maybe we don't need SM5?
 	// NOTE: should also take into account the conditions for building the light grid, since these 
 	//       shaders might have another feature level.
-	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM6 && DoesPlatformSupportVirtualShadowMaps(InPlatform);
+	return CVarClusteredDeferredShadingEnableForProject.GetValueOnAnyThread() > 0 && GUseClusteredDeferredShading != 0 && FeatureLevel >= ERHIFeatureLevel::SM6 && DoesPlatformSupportVirtualShadowMaps(ShaderPlatform);
 }
 
 bool FDeferredShadingSceneRenderer::AreLightsInLightGrid() const
@@ -339,7 +340,7 @@ void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 	FRDGTextureRef HairStrandsShadowMaskBits,
 	FRDGTextureRef LightingChannelsTexture)
 {
-	check(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()));
+	check(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform(), Scene->GetFeatureLevel()));
 
 	const int32 NumLightsToRender = SortedLightsSet.ClusteredSupportedEnd;
 

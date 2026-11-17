@@ -107,6 +107,9 @@ private:
 	LAYOUT_FIELD(FShaderParameter, LightFunctionParameters)
 };
 
+/** True if the 'r.UseClusteredDeferredShading' flag is 1 and sufficient feature level. */
+bool ShouldUseClusteredDeferredShading(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel);
+
 /** Utility functions for drawing a sphere */
 namespace StencilingGeometry
 {

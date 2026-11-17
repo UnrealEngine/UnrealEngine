@@ -1235,7 +1235,7 @@ namespace MegaLights
 }
 
 #if RHI_RAYTRACING
-void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void MegaLights::PrepareHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(View.GetShaderPlatform());
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family);

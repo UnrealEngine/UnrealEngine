@@ -962,12 +962,13 @@ static bool InternalRequiresStochasticLightingPass(const FViewFamilyInfo& ViewFa
 		|| Substrate::UsesStochasticLightingClassification(ViewFamily.GetShaderPlatform());
 }
 
-bool FDeferredShadingSceneRenderer::RequiresStochasticLightingPass()
+bool StochasticLighting::RequiresPass(const FViewFamilyInfo& ViewFamily, TConstArrayView<EDiffuseIndirectMethod> DiffuseIndirectMethods, TConstArrayView<EReflectionsMethod> ReflectionsMethods)
 {
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	check(DiffuseIndirectMethods.Num() == ReflectionsMethods.Num());
+
+	for (int32 ViewIndex = 0; ViewIndex < DiffuseIndirectMethods.Num(); ++ViewIndex)
 	{
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(Views[ViewIndex]);
-		if (InternalRequiresStochasticLightingPass(ViewFamily, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod))
+		if (InternalRequiresStochasticLightingPass(ViewFamily, DiffuseIndirectMethods[ViewIndex], ReflectionsMethods[ViewIndex]))
 		{
 			return true;
 		}
@@ -980,8 +981,19 @@ bool FDeferredShadingSceneRenderer::RequiresStochasticLightingPass()
  * Load GBuffer data once and transform it for subsequent lighting passes
  * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
  */
-void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures, bool bAsyncMegaLightsGenerateSamples)
+void StochasticLighting::TileClassificationMarkGBuffer(
+	FRDGBuilder& GraphBuilder,
+	const FViewFamilyInfo& ViewFamily,
+	TConstArrayView<FViewInfo> Views,
+	EShaderPlatform ShaderPlatform,
+	TConstArrayView<EDiffuseIndirectMethod> DiffuseIndirectMethods,
+	TConstArrayView<EReflectionsMethod> ReflectionsMethods,
+	FLumenSceneFrameTemporaries& FrameTemporaries,
+	const FSceneTextures& SceneTextures,
+	bool bAsyncMegaLightsGenerateSamples)
 {
+	check(DiffuseIndirectMethods.Num() == Views.Num() && ReflectionsMethods.Num() == Views.Num());
+
 	if (Views.IsEmpty())
 	{
 		return;
@@ -992,17 +1004,18 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		FViewInfo& View = Views[ViewIndex];
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FViewInfo& View = Views[ViewIndex];
+		const EDiffuseIndirectMethod DiffuseIndirectMethod = DiffuseIndirectMethods[ViewIndex];
+		const EReflectionsMethod ReflectionsMethod = ReflectionsMethods[ViewIndex];
 
-		if (InternalRequiresStochasticLightingPass(ViewFamily, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod))
+		if (InternalRequiresStochasticLightingPass(ViewFamily, DiffuseIndirectMethod, ReflectionsMethod))
 		{
 			const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 			const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::GBuffer, View.GetShaderPlatform(), *View.Family);
 			const ELumenFinalGatherMethod LumenFinalGatherMethod = Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform);
-			const bool bLumenScreenProbeGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::ScreenProbeGather;
-			const bool bLumenIrradianceFieldGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather;
-			const bool bTileClassifyLumen = bLumenScreenProbeGather || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
+			const bool bLumenScreenProbeGather = DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::ScreenProbeGather;
+			const bool bLumenIrradianceFieldGather = DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather;
+			const bool bTileClassifyLumen = bLumenScreenProbeGather || ReflectionsMethod == EReflectionsMethod::Lumen;
 			const bool bTileClassifyMegaLights = MegaLights::IsEnabled(ViewFamily);
 			const bool bTileClassifySubstrate = Substrate::UsesStochasticLightingClassification(View.GetShaderPlatform());
 			const bool bNeedsReprojection = bLumenScreenProbeGather || bTileClassifyMegaLights;
@@ -1026,7 +1039,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 					}
 					else if (bLumenIrradianceFieldGather)
 					{
-						const bool bLumenFinalGatherUseAsyncCompute = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, ViewPipelineState.DiffuseIndirectMethod);
+						const bool bLumenFinalGatherUseAsyncCompute = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, DiffuseIndirectMethod);
 						ComputePassFlags = bLumenFinalGatherUseAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 					}
 				}
@@ -1037,7 +1050,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			}
 
 			RunConfig.ComputePassFlags = ComputePassFlags;
-			RunConfig.ReflectionsMethod = ViewPipelineState.ReflectionsMethod;
+			RunConfig.ReflectionsMethod = ReflectionsMethod;
 			RunConfig.bCopyDepthAndNormal = bCopyDepthAndNormal;
 			RunConfig.bDownsampleDepthAndNormal2x1 = bDownsampleDepthAndNormal2x1;
 			RunConfig.bDownsampleDepthAndNormal2x2 = bDownsampleDepthAndNormal2x2;
@@ -1069,8 +1082,16 @@ namespace Lumen
 	bool UseFrontLayerTranslucencyReflections(const FViewInfo& View);
 }
 
-void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTileClassificationMark(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, FFrontLayerTranslucencyData& FrontLayerTranslucencyData, ERDGPassFlags ComputePassFlags)
+void StochasticLighting::TileClassificationMarkFrontLayerTranslucency(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<FViewInfo> Views,
+	TConstArrayView<EReflectionsMethod> ReflectionsMethods,
+	const FMinimalSceneTextures& SceneTextures,
+	FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+	ERDGPassFlags ComputePassFlags)
 {
+	check(ReflectionsMethods.Num() == Views.Num());
+
 	const FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer = GetFrontLayerTranslucencyGBufferParameters(FrontLayerTranslucencyData);
 
 	if (Views.IsEmpty())
@@ -1083,12 +1104,12 @@ void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTile
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		FViewInfo& View = Views[ViewIndex];
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FViewInfo& View = Views[ViewIndex];
+		const EReflectionsMethod ViewReflectionsMethod = ReflectionsMethods[ViewIndex];
 
 		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::FrontLayerGBuffer, View.GetShaderPlatform(), *View.Family);
 
-		const bool bLumenReflectionsFrontLayer = (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && Lumen::UseFrontLayerTranslucencyReflections(View));
+		const bool bLumenReflectionsFrontLayer = (ViewReflectionsMethod == EReflectionsMethod::Lumen && Lumen::UseFrontLayerTranslucencyReflections(View));
 		const bool bTileClassifyLumen = View.bTranslucentSurfaceLighting && (bLumenReflectionsFrontLayer || RayTracedTranslucency::IsEnabled(View));
 		const bool bTileClassifyMegaLights = MegaLights::UseFrontLayerTranslucencyDirectLighting(View);
 
@@ -1137,12 +1158,10 @@ void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTile
 		StochasticLighting::EMaterialSource::FrontLayerGBuffer);
 }
 
-void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures)
+void StochasticLighting::QueueExtractHistory(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures)
 {
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	for (const FViewInfo& View : Views)
 	{
-		FViewInfo& View = Views[ViewIndex];
-
 		if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 		{
 			FStochasticLightingViewState& ViewState = View.ViewState->StochasticLighting;

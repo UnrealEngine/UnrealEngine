@@ -12,6 +12,8 @@ namespace EMegaLightsShadowMethod
 	enum Type : int;
 }
 
+class FRHIRayTracingShader;
+class FScene;
 class FSceneViewFamily;
 class FSceneViewState;
 class FViewInfo;
@@ -118,4 +120,9 @@ namespace MegaLights
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters);
 
 	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform, const FSceneViewFamily& ViewFamily);
+
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+	void PrepareHardwareRayTracingVisualize(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
 };

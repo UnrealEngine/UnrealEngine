@@ -309,9 +309,9 @@ bool UseFarFieldForRadianceCache(const FSceneViewFamily& ViewFamily)
 	return Lumen::UseFarField(ViewFamily) && CVarLumenRadianceCacheHardwareRayTracingFarField.GetValueOnRenderThread();
 }
 
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadianceCache(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+void LumenRadianceCache::PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
+	const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod);
 
 	if (Lumen::UseHardwareRayTracing(*View.Family) && bUseHitLighting)
 	{

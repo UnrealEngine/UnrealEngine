@@ -144,6 +144,10 @@ namespace LumenReflections
 	uint32 GetMaxReflectionBounces(const FViewInfo& View);
 	uint32 GetMaxRefractionBounces(const FViewInfo& View);
 
+#if RHI_RAYTRACING
+	void PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+#endif
+
 	enum ETraceCompactionMode
 	{
 		Default,

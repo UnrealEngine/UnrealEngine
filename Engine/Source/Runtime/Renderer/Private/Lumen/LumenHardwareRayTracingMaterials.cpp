@@ -37,7 +37,7 @@ static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingSkipTwoSidedHitDis
 
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FLumenHardwareRayTracingUniformBufferParameters, "LumenHardwareRayTracingUniformBuffer");
 
-void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingUniformBuffer(FViewInfo& View)
+void LumenHardwareRayTracing::SetupUniformBuffer(FViewInfo& View)
 {
 	FLumenHardwareRayTracingUniformBufferParameters LumenHardwareRayTracingUniformBufferParameters;
 	LumenHardwareRayTracingUniformBufferParameters.SkipBackFaceHitDistance	= CVarLumenHardwareRayTracingSkipBackFaceHitDistance.GetValueOnRenderThread();

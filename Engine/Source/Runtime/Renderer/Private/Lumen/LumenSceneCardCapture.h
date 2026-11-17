@@ -120,6 +120,15 @@ void AddCardCaptureDraws(
 	FMeshCommandOneFrameArray& VisibleMeshCommands
 );
 
+void DilateCardPageOneTexel(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	int32 NumPagesNeedDilation,
+	FRDGBufferSRVRef CardCaptureRectBufferSRV,
+	TConstArrayView<FCardPageRenderData> CardPagesToRender,
+	FCardCaptureAtlas& CardCaptureAtlas
+);
+
 }
 
 /**   

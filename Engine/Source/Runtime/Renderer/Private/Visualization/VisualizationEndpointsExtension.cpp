@@ -33,14 +33,14 @@ namespace UE::Renderer::Visualization
 			DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FVisualizationEndpointsExtension);
 
 		public:
-			explicit FRenderer(FSceneRendererBase& InSceneRenderer)
+			explicit FRenderer(FSceneRenderer& InSceneRenderer)
 				: ISceneExtensionRenderer(InSceneRenderer)
+				, SceneRenderer(InSceneRenderer)
 			{
 			}
 
 			virtual void PostRender(FRDGBuilder& GraphBuilder) override
 			{
-				const FSceneRenderer& SceneRenderer = static_cast<const FSceneRenderer&>(GetSceneRenderer());
 				CSMDepthBuffers::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				GBufferHints::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				IESAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
@@ -54,18 +54,22 @@ namespace UE::Renderer::Visualization
 				Subsurface::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				ToonProfile::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 			}
+
+		private:
+			const FSceneRenderer& SceneRenderer;
 		};
 
 		using ISceneExtension::ISceneExtension;
 
 		virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override
 		{
-			if (EngineShowFlags.HitProxies || !InSceneRenderer.GetViewFamily() || InSceneRenderer.Views.IsEmpty())
+			FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
+			if (EngineShowFlags.HitProxies || !SceneRenderer || InSceneRenderer.Views.IsEmpty())
 			{
 				return nullptr;
 			}
 
-			return new FRenderer(InSceneRenderer);
+			return new FRenderer(*SceneRenderer);
 		}
 	};
 

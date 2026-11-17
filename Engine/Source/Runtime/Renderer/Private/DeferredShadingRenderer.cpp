@@ -70,9 +70,15 @@
 #include "LogRenderer.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
+#include "Lumen/LumenRadianceCache.h"
+#include "Lumen/LumenReflections.h"
+#include "Lumen/LumenReSTIRGather.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenScreenProbeGather.h"
+#include "Lumen/LumenShortRangeAO.h"
+#include "Lumen/LumenVisualize.h"
 #include "Lumen/LumenWorldCache.h"
+#include "Lumen/RayTracedTranslucency.h"
 #include "MaterialCache/MaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheFieldVisualize.h"
 #include "MaterialCache/MaterialCacheGlobalFieldVisualize.h"
@@ -111,11 +117,13 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/TagTrace.h"
 #include "RayTracing/RayTracing.h"
+#include "RayTracing/RayTracingDebug.h"
 #include "RayTracing/RayTracingDecals.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingShaderBindingTable.h"
+#include "RayTracing/RayTracingShadows.h"
 #include "RayTracingDebugTypes.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
 #include "RayTracingGeometryManagerInterface.h"
@@ -171,6 +179,7 @@
 #include "SkyAtmosphereRendering.h"
 #include "SparseVolumeTexture/ISparseVolumeTextureStreamingManager.h"
 #include "SparseVolumeTexture/SparseVolumeTextureViewerRendering.h"
+#include "StochasticLighting/StochasticLighting.h"
 #include "Stats/Stats.h"
 #include "StereoRendering.h"
 #include "Substrate/Glint/GlintShadingLUTs.h"
@@ -422,11 +431,6 @@ namespace Nanite
 {
 	extern bool IsStatFilterActive(const FString& FilterName);
 	extern void ListStatFilters(FSceneRenderer* SceneRenderer);
-}
-
-namespace RayTracingDebug
-{
-	extern bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 }
 
 DECLARE_CYCLE_STAT(TEXT("InitViews Intentional Stall"), STAT_InitViews_Intentional_Stall, STATGROUP_InitViews);
@@ -780,8 +784,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 	if (GRHISupportsRayTracingShaders)
 	{
-		// #dxr_todo: UE-72565: refactor ray tracing effects to not be member functions of DeferredShadingRenderer. 
-		// Should register each effect at startup and just loop over them automatically to gather all required shaders.
+		// #dxr_todo: UE-72565: Should register each effect at startup and just loop over them automatically to gather all required shaders.
 
 		TArray<FRHIRayTracingShader*> RayGenShaders;
 
@@ -794,13 +797,13 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			// passes should be disabled.
 			for (const FViewInfo& View : Views)
 			{
-				PreparePathTracing(View, *Scene, RayGenShaders);
+				PathTracing::PrepareRayTracing(View, *Scene, RayGenShaders);
 			}
 		}
 		else
 		{
 			// Path tracing is disabled, get all other possible raygen shaders
-			PrepareRayTracingDebug(ViewFamily, RayGenShaders);
+			RayTracingDebug::PrepareRayTracing(ViewFamily, RayGenShaders);
 
 			// These other cases do potentially depend on the camera position since they are
 			// driven by FinalPostProcessSettings, which is why we need to merge them across views
@@ -808,30 +811,31 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 			{
 				for (const FViewInfo& View : Views)
 				{
-					PrepareRayTracingShadows(View, *Scene, RayGenShaders);
-					PrepareRayTracingGlobalIlluminationPlugin(View, RayGenShaders);
-					PrepareRayTracingTranslucency(View, RayGenShaders);
-					PrepareRayTracingVolumetricFogShadows(View, *Scene, RayGenShaders);
+					RayTracingShadows::PrepareRayTracing(View, RayGenShaders);
+					RayTracing::PrepareGlobalIlluminationPlugin(View, RayGenShaders);
+					RayTracing::PrepareTranslucency(View, RayGenShaders);
+					RayTracing::PrepareVolumetricFogShadows(View, *Scene, RayGenShaders);
 
 					if (DoesPlatformSupportLumenGI(ShaderPlatform) 
 						&& Lumen::UseHardwareRayTracing(ViewFamily))
 					{
 						if (IsLumenEnabled(View))
 						{
-							PrepareLumenHardwareRayTracingScreenProbeGather(View, RayGenShaders);
-							PrepareLumenHardwareRayTracingShortRangeAO(View, RayGenShaders);
-							PrepareLumenHardwareRayTracingRadianceCache(View, RayGenShaders);
-							PrepareLumenHardwareRayTracingReflections(View, RayGenShaders);
-							PrepareLumenHardwareRayTracingReSTIR(View, RayGenShaders);
-							PrepareLumenHardwareRayTracingVisualize(View, RayGenShaders);
-							LumenWorldCache::PrepareHardwareRayTracing(View, GetViewPipelineState(View).DiffuseIndirectMethod, RayGenShaders);
+							const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
+							LumenScreenProbeGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
+							LumenShortRangeAO::PrepareHardwareRayTracing(View, RayGenShaders);
+							LumenRadianceCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
+							LumenReflections::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
+							LumenReSTIRGather::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
+							LumenVisualize::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
+							LumenWorldCache::PrepareHardwareRayTracing(View, DiffuseIndirectMethod, RayGenShaders);
 						}
 
-						PrepareHardwareRayTracingTranslucency(View, RayGenShaders);
+						RayTracedTranslucency::PrepareHardwareRayTracing(View, Views, RayGenShaders);
 					}
 
-					PrepareMegaLightsHardwareRayTracing(View, *Scene, RayGenShaders);
-					PrepareMegaLightsHardwareRayTracingVisualize(View, *Scene, RayGenShaders);
+					MegaLights::PrepareHardwareRayTracing(View, *Scene, RayGenShaders);
+					MegaLights::PrepareHardwareRayTracingVisualize(View, RayGenShaders);
 
 					LumenPT::PrepareHardwareRayTracing(View, RayGenShaders);
 					LumenPTWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
@@ -1054,7 +1058,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	{
 		if (View.bHasAnyRayTracingPass)
 		{
-			SetupLumenHardwareRayTracingUniformBuffer(View);
+			LumenHardwareRayTracing::SetupUniformBuffer(View);
 		}
 		
 		if (Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
@@ -1155,12 +1159,12 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 					if (bIsPathTracing)
 					{
-						SetupPathTracingDefaultMissShader(RHICmdList, View);
+						PathTracing::SetupDefaultMissShader(RHICmdList, View);
 						BindLightFunctionShadersPathTracing(RHICmdList, Scene, PathTracingLightFunctionMap, View);
 					}
 					else
 					{
-						SetupRayTracingDefaultMissShader(RHICmdList, View);
+						RayTracing::SetupDefaultMissShader(RHICmdList, View);
 					}
 
 					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
@@ -2205,7 +2209,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			extern UE::Tasks::FTask GetGatherAndSortLightsPrerequisiteTask(const FDynamicShadowsTaskData* TaskData);
 
 			auto* SortedLightSet = GraphBuilder.AllocObject<FSortedLightSetSceneInfo>();
-			const bool bShadowedLightsInClustered = ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform())
+			const bool bShadowedLightsInClustered = ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform(), Scene->GetFeatureLevel())
 				&& IsVSMOnePassProjectionEnabled(ViewFamily.EngineShowFlags)
 				&& VirtualShadowMapArray.IsEnabled();
 
@@ -3063,6 +3067,20 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderHeterogeneousVolumeShadows(GraphBuilder, SceneTextures);
 		}
 
+		TArray<EDiffuseIndirectMethod, TInlineAllocator<1>> ViewDiffuseIndirectMethods;
+		TArray<EReflectionsMethod, TInlineAllocator<1>> ViewReflectionsMethods;
+		ViewDiffuseIndirectMethods.Reserve(Views.Num());
+		ViewReflectionsMethods.Reserve(Views.Num());
+
+		for (const FViewInfo& View : Views)
+		{
+			const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+			ViewDiffuseIndirectMethods.Add(ViewPipelineState.DiffuseIndirectMethod);
+			ViewReflectionsMethods.Add(ViewPipelineState.ReflectionsMethod);
+		}
+
+		const bool bRequiresStochasticLighting = StochasticLighting::RequiresPass(ViewFamily, ViewDiffuseIndirectMethods, ViewReflectionsMethods);
+
 		// Post base pass for material classification
 		// This needs to run before virtual shadow map, in order to have ready&cleared classified SSS data
 		if (Substrate::IsSubstrateEnabled() && !bHasRayTracedOverlay)
@@ -3077,8 +3095,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				Substrate::AddSubstrateDBufferBasePass(GraphBuilder, Views, SceneTextures, *SceneTextures.DBufferTextures, InitViewTaskDatas.Decals, InstanceCullingManager, *SceneTextures.SubstrateSceneData);
 			}
 
-			// Substrate classifation is done either in a standalone pass (here) or done within the StochasticLightingTileClassificationMark pass
-			const bool bNeedsClassificationPass = !(RequiresStochasticLightingPass() && Substrate::UsesStochasticLightingClassification(ShaderPlatform));
+			// Substrate classifation is done either in a standalone pass (here) or done within the StochasticLighting::TileClassificationMarkGBuffer pass
+			const bool bNeedsClassificationPass = !(bRequiresStochasticLighting && Substrate::UsesStochasticLightingClassification(ShaderPlatform));
 			if (bNeedsClassificationPass)
 			{
 				Substrate::AddSubstrateMaterialClassificationPass(GraphBuilder, SceneTextures, Views);
@@ -3092,7 +3110,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		FAsyncLumenIndirectLightingOutputs AsyncLumenIndirectLightingOutputs;
 		const bool bAsyncMegaLightsGenerateSamples = MegaLights::GenerateSamplesUseAsyncCompute(MegaLightsContext);
 
-		if (!bHasRayTracedOverlay && RequiresStochasticLightingPass())
+		if (!bHasRayTracedOverlay && bRequiresStochasticLighting)
 		{
 			// Decals may modify GBuffers so they need to be done first. Can decals read velocities and/or custom depth? If so, they need to be rendered earlier too.
 			CompositionLighting.ProcessAfterBasePass(GraphBuilder, InstanceCullingManager, FCompositionLighting::EProcessAfterBasePassMode::OnlyBeforeLightingDecals, *SceneTextures.SubstrateSceneData);
@@ -3100,7 +3118,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "StochasticLighting");
 
-			StochasticLightingTileClassificationMark(GraphBuilder, LumenFrameTemporaries, SceneTextures, bAsyncMegaLightsGenerateSamples);
+			StochasticLighting::TileClassificationMarkGBuffer(GraphBuilder, ViewFamily, Views, ShaderPlatform, ViewDiffuseIndirectMethods, ViewReflectionsMethods, LumenFrameTemporaries, SceneTextures, bAsyncMegaLightsGenerateSamples);
 		}
 
 		// Copy lighting channels out of stencil before deferred decals which overwrite those values
@@ -3427,7 +3445,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (FrontLayerTranslucencyData.IsValid())
 			{
-				StochasticLightingFrontLayerTranslucencyTileClassificationMark(GraphBuilder, SceneTextures, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
+				StochasticLighting::TileClassificationMarkFrontLayerTranslucency(GraphBuilder, Views, ViewReflectionsMethods, SceneTextures, FrontLayerTranslucencyData, FrontLayerTranslucencyComputePassFlags);
 			}
 
 			if (MegaLightsContext.IsValid())
@@ -4127,7 +4145,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					OnGetOnScreenMessages.AddLambda([this, &View, PickingFeedback, bViewHasFarFieldInstances](FScreenMessageWriter& ScreenMessageWriter)->void
 						{
 							RayTracingDebugDisplayOnScreenMessages(ScreenMessageWriter, View, bViewHasFarFieldInstances);
-							RayTracingDisplayPicking(PickingFeedback, ScreenMessageWriter);
+							RayTracingDebug::DisplayPicking(*Scene, PickingFeedback, ScreenMessageWriter);
 						});
 				}
 			}
@@ -4340,7 +4358,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback
 		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries, SceneTextures);
 
-		QueueExtractStochasticLighting(GraphBuilder, LumenFrameTemporaries, FrontLayerTranslucencyData, SceneTextures);
+		StochasticLighting::QueueExtractHistory(GraphBuilder, Views, LumenFrameTemporaries, FrontLayerTranslucencyData, SceneTextures);
 
 #if RHI_RAYTRACING
 		RayTracingScene.PostRender(GraphBuilder);
@@ -4542,7 +4560,6 @@ void FDeferredShadingSceneRenderer::InitializeRayTracingFlags_RenderThread()
 		bRayTracing |= bViewHasRayTracing;
 	}
 
-	FamilyPipelineState.Set(&FFamilyPipelineState::bRayTracingShadows, bRayTracingShadows);
 	FamilyPipelineState.Set(&FFamilyPipelineState::bRayTracing, bRayTracing);
 }
 #endif // RHI_RAYTRACING

@@ -18,6 +18,8 @@ class FScene;
 class FViewInfo;
 class FViewFamilyInfo;
 class FGlobalDynamicReadBuffer;
+class FRHICommandList;
+class FRHIRayTracingShader;
 struct FSceneRenderUpdateInputs;
 
 // Settings controlling ray tracing instance caching
@@ -98,6 +100,14 @@ namespace RayTracing
 	FGatherStats GetGatherStats(const FGatherInstancesTaskData& TaskData);
 
 	bool ShouldExcludeDecals();
+
+	/** Add the ray generation shaders each effect may dispatch with the material ray tracing pipeline. */
+	void PrepareGlobalIlluminationPlugin(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+	void PrepareTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+	void PrepareVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
+
+	/** Setup the default miss shader (required for any raytracing pipeline) */
+	void SetupDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 }
 
 #endif // RHI_RAYTRACING
